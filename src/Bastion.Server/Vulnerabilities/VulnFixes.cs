@@ -14,7 +14,7 @@ public sealed record VulnFix(string Version, string Source, IReadOnlyDictionary<
     public string Action => Args.GetValueOrDefault("op") == "appupgrade" ? "apps.appupgrade" : "updates.install";
 
     /// <summary>„quelle:paket“ für „Neu installieren“, null bei Windows-Updates und mehreren Paketen auf einmal.</summary>
-    public string? Package => Args.GetValueOrDefault("op") == "appupgrade" ? Args.GetValueOrDefault("id") : Source is "apt" or "dnf" or "zypper" or "pacman" && Args.GetValueOrDefault("ids") is { } ids && !ids.Contains(',') ? $"{Source}:{ids.Split(':')[0]}" : null;
+    public string? Package => Args.GetValueOrDefault("op") == "appupgrade" ? Args.GetValueOrDefault("id") : Source is "apt" or "dnf" or "zypper" or "pacman" or "apk" or "pkg" && Args.GetValueOrDefault("ids") is { } ids && !ids.Contains(',') ? $"{Source}:{VulnFixes.Name(ids, Source)}" : null;
 }
 
 /// <summary>Gleiche Lücken eines Programms zusammengefasst: Für den Vergleich zählt nur, ab wann sie behoben sind.</summary>
@@ -48,12 +48,16 @@ internal static partial class VulnFixes
         return update is null || closes == 0 ? null : new VulnFix(update.Kb ?? update.Title, "Windows Update", new Dictionary<string, string> { ["op"] = "install", ["ids"] = update.Id }, closes, Permissions.UpdatesInstall);
     }
 
+    /// <summary>„curl:amd64“ (apt) und „apk:curl“ → curl</summary>
+    internal static string Name(string id, string? source) => source is not null && id.StartsWith(source + ":", StringComparison.Ordinal) ? id[(source.Length + 1)..] : id.Split(':')[0];
+
+    /// <summary>Die OPNsense aktualisiert sich nur im Ganzen und startet dabei neu. Das geht nur bewusst unter „Updates“, nicht von hier aus.</summary>
     private static VulnFix? Packages(VulnProgramEntity program, IReadOnlyCollection<VulnGap> gaps, IReadOnlyList<UpdateDto> updates)
     {
         var names = (program.Packages ?? program.Name).Split(' ', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
-        var mine = updates.Where(u => u.Status == "available" && UpdateId().IsMatch(u.Id) && names.Contains(u.Id.Split(':')[0])).ToList();
+        var mine = updates.Where(u => u.Status == "available" && UpdateId().IsMatch(u.Id) && names.Contains(Name(u.Id, u.Source)) && u.Source != "opnsense").ToList();
         if (mine.Count == 0) return null;
-        var scheme = program.Match.Length > 0 && mine[0].Source == "dnf" ? VersionOrder.Rpm : VersionOrder.Dpkg;
+        var scheme = mine[0].Source switch { "dnf" when program.Match.Length > 0 => VersionOrder.Rpm, "zypper" => VersionOrder.Rpm, "apk" => VersionOrder.Apk, "pkg" => VersionOrder.Pkg, _ => VersionOrder.Dpkg };
         var version = mine.Select(u => u.NewVersion).OfType<string>().FirstOrDefault();
         var closes = gaps.Where(g => g.Fixed is { } f && (version is null || VersionOrder.Compare(scheme, Epoch(version, f), f) >= 0)).Sum(g => g.Count);
         return closes == 0 ? null : new VulnFix(version ?? "Paketupdate", mine[0].Source ?? "Paketupdate", new Dictionary<string, string> { ["op"] = "install", ["ids"] = string.Join(',', mine.Select(u => u.Id).Distinct()) }, closes, Permissions.UpdatesInstall);

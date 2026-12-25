@@ -91,7 +91,7 @@ remove_files() {
     homes | while IFS= read -r home; do
         desktop=$(sed -n 's/^ *XDG_DESKTOP_DIR="\$HOME\/\([^"]*\)".*/\1/p' "$home/.config/user-dirs.dirs" 2>/dev/null | tail -n 1)
         rm -f "$home/${desktop:-Desktop}/bastion-agent-window.desktop"
-        rm -rf "$home/.net/bastion-agent" "$home/.net/bastion-agent-previous" "$home/.net/bastion-agent.new"
+        rm -rf "$home/.net/bastion-agent" "$home/.net/bastion-agent-previous" "$home/.net/bastion-agent.new" "$home/.net/bastion-agent-dotnet"
         rm -f "$home/.config/Bastion/agent-window.json" "$home/.config/Bastion/agent-window-search.json" "$home/.local/share/bastion/remote-desktop"
         rmdir "$home/.net" "$home/.config/Bastion" "$home/.local/share/bastion" 2>/dev/null
     done

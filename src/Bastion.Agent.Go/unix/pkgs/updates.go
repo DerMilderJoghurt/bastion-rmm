@@ -48,9 +48,10 @@ type manager struct {
 	scanned, appsScanned *time.Time
 	source               string
 	available, history   []Update
-	job, message         string
+	scanning, installing *work  // Suchen und Installieren dürfen zugleich laufen.
+	due                  string // Suche, die nach der Warteschlange oder der laufenden Suche fällig ist
+	current              *job   // Eintrag, den execute gerade abarbeitet
 	lastError            string
-	progress             int
 	apps                 []App
 	managers             []string
 	extras               []Extra // nil, solange noch nicht gesucht wurde
@@ -60,26 +61,39 @@ type manager struct {
 	successes            kept[Update]
 	runs                 runs
 	output               *sys.Output
-	installs             jobs
+	installs             *jobs
 	installerCode        *int
 
 	finished chan Finished
 	revision atomic.Int64
 }
 
+// work ist, was gerade läuft, mit dem Stand für den Balken.
+type work struct {
+	asked       bool // Jemand hat die Suche angestoßen.
+	op, message string
+	percent     int
+}
+
+type workKey struct{}
+
 // Updates ist der eine Stand des Agents.
 var Updates = newManager()
 
 func newManager() *manager {
-	m := &manager{output: sys.NewOutput(48_000), finished: make(chan Finished, 200)}
+	m := &manager{output: sys.NewOutput(48_000), finished: make(chan Finished, 200), installs: newJobs()}
 	m.failures.file, m.successes.file = inData("update-failures.json"), inData("update-successes.json")
 	m.runs.index = -1
 	m.installs.done = m.complete
 	m.installs.upgraded = func(id, name, problem string) { m.track(id, name, problem, nil) }
+	m.installs.execute = m.execute
 	m.installs.idle = func() {
-		if err := m.appScan(context.Background()); err == nil {
-			m.revision.Add(1)
-		}
+		// Erst wenn alles abgearbeitet ist, lohnt sich der Blick auf den neuen Stand.
+		m.mu.Lock()
+		op := or(m.due, "appscan")
+		m.due = ""
+		m.mu.Unlock()
+		m.search(op, "", true)
 	}
 	return m
 }
@@ -122,10 +136,14 @@ func (m *manager) Count() *int {
 	if !Supported() {
 		return nil
 	}
-	old := func(t *time.Time) bool { return t == nil || time.Since(*t) > scanInterval }
+	interval := scanInterval
+	if small() != nil {
+		interval = 2 * scanInterval
+	}
+	old := func(t *time.Time) bool { return t == nil || time.Since(*t) > interval }
 	m.mu.Lock()
 	op := ""
-	if m.job == "" {
+	if s := small(); m.scanning == nil && (s == nil || s.ready == nil || s.ready()) {
 		if old(m.scanned) {
 			op = "scan"
 		} else if m.appsScanned != nil && old(m.appsScanned) {
@@ -138,7 +156,7 @@ func (m *manager) Count() *int {
 	}
 	m.mu.Unlock()
 	if op != "" {
-		m.start(op, nil, "", quitLeave)
+		m.search(op, "", false)
 	}
 	return count
 }
@@ -169,15 +187,22 @@ func (m *manager) state(withInstalls bool) State {
 	reboot, _ := RebootPending()
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	now := m.installing
+	if now == nil {
+		now = m.scanning
+	}
+	if now == nil {
+		now = &work{}
+	}
 	s := State{ScannedUtc: m.scanned, Source: sys.Str(m.source), Available: sys.List(slices.Clone(m.available)), History: sys.List(newest(append(slices.Clone(m.history), m.successes.all()...), 1000)),
-		Job: sys.Str(m.job), Progress: m.progress, JobMessage: sys.Str(m.message), LastError: sys.Str(m.lastError), RebootPending: reboot, Supported: Supported(),
+		Job: sys.Str(now.op), Progress: now.percent, JobMessage: sys.Str(now.message), LastError: sys.Str(m.lastError), RebootPending: reboot, Supported: Supported(),
 		Apps: sys.List(slices.Clone(m.apps)), Managers: sys.List(slices.Clone(m.managers)), Installable: Installable(), Extras: slices.Clone(m.extras), Compared: slices.Clone(m.compared),
-		Failures: sys.List(m.failures.all()), Runs: m.runs.states(), Flatpak: flatpakState.Load()}
+		Failures: sys.List(m.failures.all()), Runs: m.runs.states(), Flatpak: flatpakState.Load(), Queue: true}
 	if len(m.extraNotes) > 0 {
 		s.ExtraNotes = slices.Clone(m.extraNotes)
 	}
 	if withInstalls {
-		s.Installs, s.Output = m.installs.snapshot(), sys.Ptr(m.output.String())
+		s.Installs, s.Output = m.installs.snapshot(true), sys.Ptr(m.output.String())
 	}
 	return s
 }
@@ -193,11 +218,14 @@ func (m *manager) Snapshot() any {
 	return m.state(false)
 }
 
+// Peek ist der Stand für das Agent-Fenster, ohne zu suchen und ohne die Ausgaben der Aufträge.
+func (m *manager) Peek() State { return m.state(false) }
+
 // List antwortet auf updates.list.
 func (m *manager) List(_ context.Context, r sys.Request) sys.Result {
 	// Fortschritt laufender Aufträge: nur die Aufträge, ohne Suche und ohne die langen Listen.
 	if r.Args["jobs"] == "1" {
-		return sys.Data("", State{Available: []Update{}, History: []Update{}, Supported: Supported(), Installs: m.installs.snapshot()})
+		return sys.Data("", State{Available: []Update{}, History: []Update{}, Supported: Supported(), Installs: m.installs.snapshot(true)})
 	}
 	// Beim ersten Öffnen gleich suchen; der Dialog „Software installieren“ braucht nur die Anwendungen.
 	op, appsOnly := "scan", r.Args["apps"] == "1"
@@ -205,10 +233,10 @@ func (m *manager) List(_ context.Context, r sys.Request) sys.Result {
 		op = "appscan"
 	}
 	m.mu.Lock()
-	first := m.scanned == nil && !(appsOnly && m.appsScanned != nil) && m.job == "" && m.lastError == ""
+	first := m.scanned == nil && !(appsOnly && m.appsScanned != nil) && m.scanning == nil && m.lastError == ""
 	m.mu.Unlock()
 	if first && Supported() {
-		m.start(op, nil, "", quitLeave)
+		m.search(op, "", false)
 	}
 	return sys.Data("", m.state(true))
 }
@@ -227,22 +255,29 @@ func split(list string) []string {
 
 var extraId = regexp.MustCompile(`^(macos|adopt|msproducts|store|vendor):[A-Za-z0-9][A-Za-z0-9.+_-]{0,127}$`)
 
+func queued(id, text string) sys.Result {
+	if id == "" {
+		return sys.Fail(text)
+	}
+	return sys.Result{Ok: true, Message: text, Output: sys.Ptr(sys.JobPrefix + id)}
+}
+
 // Action antwortet auf updates.action.
 func (m *manager) Action(_ context.Context, r sys.Request) sys.Result {
 	if !Supported() {
-		return sys.Fail("Auf diesem Gerät gibt es keine bekannte Paketverwaltung (apt, dnf, zypper, pacman).")
+		return sys.Fail("Auf diesem Gerät gibt es keine Paketverwaltung, die Bastion kennt.")
 	}
 	op, id := r.Args["op"], r.Args["id"]
-	quit := map[string]quitMode{"ask": quitAsk, "force": quitForce}[r.Args["quit"]]
-	started := func(message, job string) sys.Result {
-		return sys.Result{Ok: true, Message: message, Output: sys.Ptr(sys.JobPrefix + job)}
-	}
-	begin := func(message string, ids []string) sys.Result {
-		job := sys.NewId()
-		if !m.start(op, ids, job, quit) {
-			return sys.Fail("Es läuft gerade ein anderer Auftrag. Bitte kurz warten.")
+	search := func(message string) sys.Result {
+		m.mu.Lock()
+		running := m.scanning != nil
+		m.mu.Unlock()
+		if running {
+			return sys.Fail("Es wird gerade nach Updates gesucht.")
 		}
-		return started(message, job)
+		job := sys.NewId()
+		m.search(op, job, false)
+		return queued(job, message)
 	}
 	switch op {
 	case "appdismiss":
@@ -250,6 +285,11 @@ func (m *manager) Action(_ context.Context, r sys.Request) sys.Result {
 			return sys.Ok("Eintrag entfernt.")
 		}
 		return sys.Fail("Der Eintrag läuft noch oder ist schon weg.")
+	case "appcancel":
+		if m.installs.cancel(id) {
+			return sys.Ok("Aus der Warteschlange entfernt.")
+		}
+		return sys.Fail("Der Eintrag läuft schon oder ist nicht mehr da.")
 	case "wingetinstall":
 		return sys.Fail("winget gibt es nur unter Windows.")
 	case "sourceinstall":
@@ -261,7 +301,7 @@ func (m *manager) Action(_ context.Context, r sys.Request) sys.Result {
 			}
 			return sys.Fail("Homebrew gibt es hier nur auf dem Mac.")
 		}
-		return begin("Homebrew wird installiert.", nil)
+		return queued(m.installs.add(op, "Homebrew", map[string]string{"op": op}))
 	case "flathubinstall":
 		if !slices.Contains(Installable(), flathub) {
 			if FlatpakInstalled() {
@@ -269,12 +309,17 @@ func (m *manager) Action(_ context.Context, r sys.Request) sys.Result {
 			}
 			return sys.Fail("Flatpak ist auf diesem Gerät nicht installiert.")
 		}
-		return begin("Flathub wird eingerichtet.", nil)
+		return queued(m.installs.add(op, "Flathub", map[string]string{"op": op}))
 	case "appscan":
-		return begin("Anwendungen werden geprüft.", nil)
-	case "appinstall", "appupgrade", "appuninstall":
+		return search("Anwendungen werden geprüft.")
+	case "scan":
+		return search("Suche nach Updates gestartet.")
+	case opInstall, opUpgrade, opReinstall, opUninstall:
 		if !ValidId(id) {
 			return sys.Fail("Ungültige Paket-Kennung.")
+		}
+		if s := small(); s != nil && s.bundle != nil && op == opUpgrade {
+			return sys.Fail("Dieses Gerät aktualisiert sich nur im Ganzen. Das geht im Reiter „Updates“.")
 		}
 		if !ValidVersion(r.Args["version"]) {
 			return sys.Fail("Ungültige Version.")
@@ -289,82 +334,91 @@ func (m *manager) Action(_ context.Context, r sys.Request) sys.Result {
 		if _, ok := SplitArguments(r.Args["extra"]); !ok {
 			return sys.Fail("Die weiteren Parameter enthalten unerlaubte Zeichen (& | < > ^ % !) oder ein offenes Anführungszeichen.")
 		}
-		message := map[string]string{"appinstall": "Installation gestartet.", "appupgrade": "Aktualisierung gestartet.", "appuninstall": "Deinstallation gestartet."}[op]
-		return started(message, m.installs.add(op, id, name, r.Args["version"], r.Args["extra"]))
+		args := map[string]string{"op": op, "id": id, "name": name}
+		if op == opReinstall {
+			if args["mode"] = or(r.Args["mode"], modeOver); !reinstallAllowed(id, args["mode"]) {
+				return sys.Fail("So lässt sich dieses Programm nicht neu installieren.")
+			}
+		} else {
+			for _, key := range []string{"version", "extra"} {
+				if v := r.Args[key]; strings.TrimSpace(v) != "" {
+					args[key] = v
+				}
+			}
+		}
+		return queued(m.installs.add(op, name, args))
 	case "extra":
 		// Mehrere Einträge stehen in „ids“, ein einzelner in „id“.
-		ids := split(or(r.Args["ids"], id))
-		slices.Sort(ids)
-		ids = slices.Compact(ids)
+		ids := unique(split(or(r.Args["ids"], id)))
 		if len(ids) > maxExtras {
 			return sys.Fail(fmt.Sprintf("Höchstens %d Einträge auf einmal.", maxExtras))
 		}
 		if len(ids) == 0 || slices.ContainsFunc(ids, func(i string) bool { return !extraId.MatchString(i) }) {
 			return sys.Fail("Unbekannter Eintrag.")
 		}
-		return begin("Gestartet. Das kann eine Weile dauern.", ids)
-	case "scan", "install":
+		return queued(m.batch(op, ids, r.Args["quit"]))
+	case "install":
 		ids := split(r.Args["ids"])
 		if slices.ContainsFunc(ids, func(i string) bool { return !safeId.MatchString(i) }) {
 			return sys.Fail("Ungültige Update-Kennung.")
 		}
 		m.mu.Lock()
-		running, available := m.job, len(m.available)
+		available := len(m.available)
 		m.mu.Unlock()
-		switch {
-		case running == "scan":
-			return sys.Fail("Es wird gerade nach Updates gesucht.")
-		case running != "":
-			return sys.Fail("Es werden gerade Updates installiert.")
-		case op == "install" && len(ids) == 0 && available == 0:
+		if len(ids) == 0 && available == 0 {
 			return sys.Fail("Es sind keine Updates verfügbar.")
-		case op == "scan":
-			return begin("Suche nach Updates gestartet.", nil)
 		}
-		return begin("Installation gestartet. Das kann eine Weile dauern.", ids)
+		if s := small(); s != nil && s.noAll != "" && len(ids) == 0 {
+			return sys.Fail(s.noAll)
+		}
+		return queued(m.batch(op, ids, r.Args["quit"]))
 	}
 	return sys.Fail("Unbekannte Aktion.")
 }
 
-// start beginnt einen Auftrag im Hintergrund; false, wenn schon einer läuft.
-func (m *manager) start(op string, ids []string, id string, quit quitMode) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.job != "" {
-		return false
-	}
-	m.job, m.progress, m.lastError = op, 0, ""
-	if op != "scan" && op != "appscan" {
-		m.output.Clear()
-		m.runs.clear()
-	}
-	switch op {
-	case "scan":
-		m.message = "Suche nach Updates …"
-	case "install":
-		m.message = "Updates werden heruntergeladen …"
-	case "extra":
-		m.message = fmt.Sprintf("%d Programme werden vorbereitet …", len(ids))
-		if len(ids) == 1 {
-			m.message = m.extraName(ids[0]) + " wird vorbereitet …"
-		}
-	case "appscan":
-		m.message = "Anwendungen werden geprüft …"
-	case "brewinstall":
-		m.message = "Homebrew wird installiert …"
-	case "flathubinstall":
-		m.message = "Flathub wird eingerichtet …"
-	}
-	go func() {
-		problem := m.work(context.Background(), op, ids, quit)
-		m.revision.Add(1)
-		m.mu.Lock()
-		m.lastError, m.job, m.message, m.progress = problem, "", "", 0
-		m.mu.Unlock()
-		m.complete(id, problem)
-	}()
-	return true
+func unique(ids []string) []string {
+	seen := map[string]bool{}
+	return slices.DeleteFunc(ids, func(i string) bool { again := seen[i]; seen[i] = true; return again })
 }
+
+// batch reiht mehrere Updates in einem Eintrag ein. Was schon wartet oder läuft, kommt nicht ein zweites Mal dazu.
+func (m *manager) batch(op string, ids []string, quit string) (string, string) {
+	if left := m.installs.left(op, ids); len(left) > 0 {
+		ids = left
+	}
+	name := fmt.Sprintf("%d Updates", len(ids))
+	m.mu.Lock()
+	switch {
+	case len(ids) == 0:
+		name = "Alle verfügbaren Updates"
+	case len(ids) == 1 && op == "extra":
+		name = m.extraName(ids[0])
+	case len(ids) == 1:
+		if name = ids[0]; find(m.available, name) != nil {
+			name = find(m.available, name).Title
+		}
+	case op == "extra":
+		name = fmt.Sprintf("%d Programme", len(ids))
+	}
+	m.mu.Unlock()
+	return m.installs.add(op, name, map[string]string{"op": op, "ids": strings.Join(ids, ","), "quit": quit})
+}
+
+// Restore nimmt nach dem Start wieder auf, was noch wartete.
+func (m *manager) Restore() {
+	if Supported() {
+		m.installs.restore()
+	}
+}
+
+// Watch schickt den Stand der Warteschlange, sobald er sich ändert (ReportInstallQueue).
+func (m *manager) Watch(ctx context.Context, send func([]Job) error) { m.installs.watch(ctx, send) }
+
+// Hold beginnt vor dem Update des Agents nichts Neues mehr und wartet auf das, was gerade läuft. Release hebt das wieder auf.
+func (m *manager) Hold(ctx context.Context, limit time.Duration) bool {
+	return m.installs.hold(ctx, limit)
+}
+func (m *manager) Release() { m.installs.release() }
 
 func text(err error) string {
 	if err == nil {
@@ -373,52 +427,158 @@ func text(err error) string {
 	return err.Error()
 }
 
-func (m *manager) work(ctx context.Context, op string, ids []string, quit quitMode) (problem string) {
+func guard(run func() string) (problem string) {
 	defer func() {
 		if r := recover(); r != nil {
 			problem = fmt.Sprintf("Der Auftrag ist gescheitert: %v", r)
 		}
 	}()
-	changes := op == "install" || op == "extra"
-	switch op {
-	case "brewinstall":
-		problem = text(installBrew(ctx))
-	case "flathubinstall":
-		problem = text(addFlathub(ctx, nil))
-	case "extra":
-		problem = m.runExtras(ctx, ids, quit)
-	case "install":
-		problem = m.install(ctx, ids, quit)
+	return run()
+}
+
+// search sucht im Hintergrund: scan = alles, appscan = nur Anwendungen. again: Läuft schon eine Suche, folgt danach eine zweite, weil die
+// laufende den neuen Stand nicht kennt.
+func (m *manager) search(op, id string, again bool) {
+	now := &work{op: op, message: "Anwendungen werden geprüft …", asked: id != ""}
+	if op == "scan" {
+		now.message = "Suche nach Updates …"
 	}
-	if changes {
-		// Eingespielt ist jetzt alles. Was noch kommt, ist nur die Suche nach dem neuen Stand.
-		m.output.Line("[programm] Neue Suche nach Updates")
-		m.mu.Lock()
-		m.job, m.progress, m.message = "scan", 0, "Neue Suche nach Updates …"
+	m.mu.Lock()
+	if m.scanning != nil {
+		if again && m.due != "scan" {
+			m.due = op
+		}
 		m.mu.Unlock()
+		if id != "" {
+			m.complete(id, "Es wurde gerade schon gesucht.")
+		}
+		return
 	}
-	var err error
-	if op == "install" || op == "scan" {
-		// Scheitert die Hauptsuche, sollen die weiteren Quellen trotzdem erscheinen.
-		err = m.scan(ctx)
-	} else if op != "extra" || slices.ContainsFunc(ids, func(i string) bool { return strings.HasPrefix(i, "adopt:") }) {
-		err = m.appScan(ctx)
+	m.scanning = now
+	// Woran das Installieren gescheitert ist, soll die Suche danach nicht verdecken.
+	if !again {
+		m.lastError = ""
 	}
-	problem = or(problem, text(err))
-	// Auf dem Mac braucht der Reiter „Software“ den Vergleich der Apps, dort gehört er auch zur Suche nach Anwendungen.
-	if changes || op == "scan" || op == "appscan" && sys.Mac {
-		m.extraScan(ctx)
+	m.mu.Unlock()
+	go func() {
+		ctx := context.WithValue(context.Background(), workKey{}, now)
+		problem := guard(func() string {
+			var err error
+			if op == "scan" {
+				// Scheitert die Hauptsuche, sollen die weiteren Quellen trotzdem erscheinen.
+				err = m.scan(ctx)
+			} else {
+				err = m.appScan(ctx)
+			}
+			// Auf dem Mac braucht der Reiter „Software“ den Vergleich der Apps, dort gehört er auch zur Suche nach Anwendungen.
+			if op == "scan" || sys.Mac && err == nil {
+				m.extraScan(ctx)
+			}
+			if again && err == errNoLists {
+				return ""
+			}
+			return text(err)
+		})
+		m.revision.Add(1)
+		busy, next := m.installs.busy(), ""
+		m.mu.Lock()
+		if problem != "" {
+			m.lastError = problem
+		}
+		m.scanning = nil
+		// Solange noch etwas in der Schlange steht, sucht sie am Ende selbst.
+		if !busy {
+			next, m.due = m.due, ""
+		}
+		m.mu.Unlock()
+		if id != "" {
+			m.complete(id, problem)
+		}
+		if next != "" {
+			m.search(next, "", true)
+		}
+	}()
+}
+
+// execute erledigt einen Eintrag der Warteschlange, der kein einzelnes Paket ist, und gibt den Fehler zurück.
+func (m *manager) execute(ctx context.Context, x *job) string {
+	if x.Op == opRemove {
+		m.mu.Lock()
+		m.due = or(m.due, "appscan")
+		m.mu.Unlock()
+		return m.installs.uninstall(ctx, x)
 	}
-	if changes {
-		m.output.Line("Die Listen sind auf dem neuen Stand.")
+	ids, quit := x.Items, map[string]quitMode{"ask": quitAsk, "force": quitForce}[x.args["quit"]]
+	now := &work{op: x.Op, message: x.Name + " wird installiert …"}
+	switch {
+	case x.Op == "install":
+		now.message = "Updates werden heruntergeladen …"
+	case x.Op == "extra" && len(ids) == 1:
+		now.message = x.Name + " wird vorbereitet …"
+	case x.Op == "extra":
+		now.message = fmt.Sprintf("%d Programme werden vorbereitet …", len(ids))
+	case x.Op == "flathubinstall":
+		now.message = "Flathub wird eingerichtet …"
 	}
+	m.output.Clear()
+	m.runs.clear()
+	m.mu.Lock()
+	m.installing, m.current, m.lastError = now, x, ""
+	if m.due = or(m.due, "appscan"); x.Op == "install" || x.Op == "extra" {
+		m.due = "scan"
+	}
+	m.mu.Unlock()
+	ctx = context.WithValue(ctx, workKey{}, now)
+	problem := guard(func() string {
+		switch x.Op {
+		case "brewinstall":
+			return text(installBrew(ctx))
+		case "flathubinstall":
+			return text(addFlathub(ctx, nil))
+		case "extra":
+			return m.runExtras(ctx, ids, quit)
+		case "install":
+			return m.install(ctx, ids, quit)
+		}
+		return "Diesen Auftrag kennt der Agent nicht."
+	})
+	m.mu.Lock()
+	m.installing, m.current = nil, nil
+	if problem != "" {
+		m.lastError = problem
+	}
+	m.mu.Unlock()
+	// Der nächste Eintrag beginnt mit leerer Ausgabe, das Ende bleibt deshalb am Eintrag stehen.
+	x.log.Add(m.output.String())
 	return problem
 }
 
-func (m *manager) show(percent int, message string) {
+// repeat wiederholt innerhalb eines Eintrags, was nur an einer anderen Installation scheitert.
+func (m *manager) repeat(ctx context.Context, own *sys.Output, run func() (*int, string)) (*int, string) {
 	m.mu.Lock()
-	m.progress, m.message = percent, message
+	x := m.current
 	m.mu.Unlock()
+	if x == nil {
+		return run()
+	}
+	code, problem, err := m.installs.repeat(ctx, x, m.output.Line, func() (*int, string, string) {
+		own.Clear()
+		code, problem := run()
+		return code, problem, own.String()
+	})
+	if err != nil {
+		return nil, err.Error()
+	}
+	return code, problem
+}
+
+// show setzt den Balken. Wozu ein Fortschritt gehört, sagt der Kontext, aus dem er kommt.
+func (m *manager) show(ctx context.Context, percent int, message string) {
+	if now, ok := ctx.Value(workKey{}).(*work); ok {
+		m.mu.Lock()
+		now.percent, now.message = percent, message
+		m.mu.Unlock()
+	}
 }
 
 // ---------- Suchen ----------
@@ -427,14 +587,14 @@ func updatesOf(apps []App) []Update {
 	var list []Update
 	for _, a := range apps {
 		if sys.Val(a.Available) != "" {
-			list = append(list, Update{Id: a.Source + ":" + a.Id, Title: a.Name, Category: sys.Ptr(labelOf(a.Source)), Status: "available", Source: &a.Source, CurrentVersion: &a.Version, NewVersion: a.Available})
+			list = append(list, Update{Id: a.Source + ":" + a.Id, Title: a.Name, Category: sys.Ptr(labelOf(a.Source)), Status: "available", Source: &a.Source, CurrentVersion: &a.Version, NewVersion: a.Available, RebootRequired: a.Reboot})
 		}
 	}
 	return list
 }
 
 func (m *manager) scan(ctx context.Context) error {
-	m.show(10, "Paketlisten werden aktualisiert …")
+	m.show(ctx, 10, "Paketlisten werden aktualisiert …")
 	var available, history []Update
 	var apps []App
 	source := main()
@@ -505,7 +665,7 @@ func (m *manager) appScan(ctx context.Context) error {
 // extraScan sammelt die weiteren Quellen. Jede steht für sich: Fällt eine aus, steht das als Hinweis in der Liste und die
 // übrigen erscheinen trotzdem.
 func (m *manager) extraScan(ctx context.Context) {
-	m.show(90, "Weitere Quellen werden geprüft …")
+	m.show(ctx, 90, "Weitere Quellen werden geprüft …")
 	m.mu.Lock()
 	brew := map[string]bool{}
 	for _, a := range m.apps {
@@ -572,7 +732,7 @@ func (m *manager) runExtras(ctx context.Context, ids []string, quit quitMode) st
 		}
 		return "wird aktualisiert"
 	}
-	return m.runAll(items, 100, doing, func(id, _ string) error {
+	return m.runAll(ctx, items, 100, doing, func(id, _ string) error {
 		if !sys.Mac {
 			return errors.New("Das gibt es auf diesem System nicht.")
 		}
@@ -588,11 +748,11 @@ func (m *manager) runExtras(ctx context.Context, ids []string, quit quitMode) st
 
 // runAll arbeitet alles nacheinander ab, ein Fehler hält die übrigen nicht auf. share ist der Anteil am Balken, den diese
 // Programme zusammen haben.
-func (m *manager) runAll(items []target, share int, doing func(string) string, run func(id, name string) error) string {
+func (m *manager) runAll(ctx context.Context, items []target, share int, doing func(string) string, run func(id, name string) error) string {
 	var problems []string
 	show := func() {
 		if percent, text := m.runs.now(share); text != "" {
-			m.show(percent, text)
+			m.show(ctx, percent, text)
 		}
 	}
 	m.runs.plan(items)
@@ -609,8 +769,10 @@ func (m *manager) runAll(items []target, share int, doing func(string) string, r
 		show()
 		m.output.Line("[programm] " + i.name)
 		own.Clear()
-		m.installerCode = nil
-		problem := text(run(i.id, i.name))
+		_, problem := m.repeat(ctx, own, func() (*int, string) {
+			m.installerCode = nil
+			return nil, guard(func() string { return text(run(i.id, i.name)) })
+		})
 		if problem == "" {
 			m.output.Line("[fertig] " + i.name + " ist fertig.")
 		} else {
@@ -637,7 +799,7 @@ func (m *manager) upgradeAll(ctx context.Context, ids []string, known []Update, 
 		}
 		items = append(items, target{id, name})
 	}
-	return m.runAll(items, share, func(string) string { return "wird aktualisiert" }, func(id, name string) error {
+	return m.runAll(ctx, items, share, func(string) string { return "wird aktualisiert" }, func(id, name string) error {
 		update := func() error {
 			if !ValidId(id) {
 				return errors.New("Ungültige Paket-Kennung.")
@@ -647,7 +809,7 @@ func (m *manager) upgradeAll(ctx context.Context, ids []string, known []Update, 
 				return err
 			}
 			m.output.Line("[start] " + command.Display())
-			code, out := command.run(30*time.Minute).Stream(ctx, m.output.Add)
+			code, out := command.stream(ctx, 30*time.Minute, m.output.Add)
 			m.installerCode = &code
 			m.output.Line(fmt.Sprintf("[ende] Exit-Code %d", code))
 			if problem := failure(command, code, out); problem != "" {
@@ -698,6 +860,10 @@ func (m *manager) track(id, title, problem string, p *proof) {
 	}
 	m.mu.Unlock()
 	recordFailure(&m.failures, id, title, source, version, problem)
+	// Erledigtes verschwindet sofort aus den Listen. Gesucht wird erst, wenn die Warteschlange leer ist.
+	if problem == "" {
+		m.drop(id)
+	}
 	if p != nil {
 		report.Reports.Add(report.Run{Action: report.Upgrade, Key: id, Title: title, Source: source, Error: problem, Code: p.code, Output: p.output, Version: version})
 	}
@@ -712,6 +878,19 @@ func (m *manager) track(id, title, problem string, p *proof) {
 	}
 }
 
+func (m *manager) drop(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.available = slices.DeleteFunc(slices.Clone(m.available), func(u Update) bool { return strings.EqualFold(u.Id, id) })
+	m.extras = slices.DeleteFunc(slices.Clone(m.extras), func(x Extra) bool { return x.Id == id })
+	m.apps = slices.Clone(m.apps)
+	for i := range m.apps {
+		if a := &m.apps[i]; sys.Val(a.Available) != "" && strings.EqualFold(a.Source+":"+a.Id, id) {
+			a.Version, a.Available = *a.Available, nil
+		}
+	}
+}
+
 func (m *manager) install(ctx context.Context, ids []string, quit quitMode) string {
 	m.mu.Lock()
 	known := slices.Clone(m.available)
@@ -722,6 +901,14 @@ func (m *manager) install(ctx context.Context, ids []string, quit quitMode) stri
 			for _, u := range known {
 				ids = append(ids, u.Id)
 			}
+		}
+		if s := small(); s != nil && s.bundle != nil && len(ids) > 0 {
+			if all {
+				if ids = slices.DeleteFunc(ids, func(id string) bool { return id == s.apart }); len(ids) == 0 {
+					return "Es gibt nur eine neue Hauptversion. Die startet nur, wenn sie allein ausgewählt ist."
+				}
+			}
+			ids = s.bundle(ids)
 		}
 		// pacman: ein Systemupdate (-Syu) erledigt alle Pakete auf einmal.
 		if main() == "pacman" && len(ids) > 1 {
@@ -772,7 +959,7 @@ func (m *manager) install(ctx context.Context, ids []string, quit quitMode) stri
 func (m *manager) installSystemPackages(ctx context.Context, packages []string, known []Update) string {
 	own := sys.NewOutput(reportOutput)
 	m.output.SetWatch(own.Add)
-	m.show(50, "Updates werden installiert …")
+	m.show(ctx, 50, "Updates werden installiert …")
 	c := sys.Command{File: "dnf", Args: []string{"-y", "upgrade"}, Timeout: 2 * time.Hour}
 	source := main()
 	if source == "apt" {
@@ -786,17 +973,21 @@ func (m *manager) installSystemPackages(ctx context.Context, packages []string, 
 	} else if len(packages) > 0 {
 		c.Args = append(append(c.Args, "--"), packages...)
 	}
-	code, out := c.Stream(ctx, m.output.Add)
+	code, problem := m.repeat(ctx, own, func() (*int, string) {
+		code, out := c.Stream(ctx, m.output.Add)
+		if code != 0 {
+			return &code, fmt.Sprintf("Installation fehlgeschlagen (Code %d): %s", code, sys.LastLine(out))
+		}
+		return &code, ""
+	})
 	m.output.SetWatch(nil)
-	problem := ""
-	if code != 0 {
-		problem = fmt.Sprintf("Installation fehlgeschlagen (Code %d): %s", code, sys.LastLine(out))
+	if problem != "" {
 		m.output.Line("[fehler] " + problem)
 	}
-	p := &proof{&code, own.String()}
+	p := &proof{code, own.String()}
 	// Mehrere Pakete gehen in einem Lauf. Woran er scheitert, gilt für alle zusammen.
 	if len(packages) != 1 {
-		report.Reports.Add(report.Run{Action: report.Upgrade, Key: allPackages, Title: "Systempakete", Source: source, Error: problem, Code: &code, Output: p.output, Custom: len(packages) > 1})
+		report.Reports.Add(report.Run{Action: report.Upgrade, Key: allPackages, Title: "Systempakete", Source: source, Error: problem, Code: code, Output: p.output, Custom: len(packages) > 1})
 	}
 	covered := true
 	if len(packages) == 0 {

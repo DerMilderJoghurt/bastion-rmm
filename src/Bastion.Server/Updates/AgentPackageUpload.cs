@@ -59,7 +59,7 @@ public static class AgentPackageUpload
             var manifest = await ReadManifestAsync(zip, ct);
             Validate(manifest, serverVersion);
             Directory.CreateDirectory(target);
-            foreach (var platform in AgentPackageCatalog.Platforms)
+            foreach (var platform in AgentPackageCatalog.Contents)
             {
                 if (!manifest.Files.TryGetValue(platform.Rid, out var expected)) continue;
                 // Der Dateiname kommt aus der festen Plattformliste, nie aus dem Paket.
@@ -97,7 +97,7 @@ public static class AgentPackageUpload
             throw new AgentPackageException("Die Version im Paket ist ungültig.");
         if (m.MinServer is not null && (!UpdateSignature.IsValidVersion(m.MinServer) || UpdateSignature.CompareVersions(serverVersion, m.MinServer) < 0))
             throw new AgentPackageException($"Agent {m.Version} braucht den Webdienst ab Version {m.MinServer}, hier läuft {serverVersion}.");
-        if (m.Files is not { Count: > 0 } || m.Files.Keys.Any(rid => AgentPackageCatalog.Platforms.All(p => p.Rid != rid)))
+        if (m.Files is not { Count: > 0 } || m.Files.Keys.Any(rid => AgentPackageCatalog.Contents.All(p => p.Rid != rid)))
             throw new AgentPackageException("Das Paket nennt keine oder unbekannte Plattformen.");
     }
 
@@ -115,10 +115,11 @@ public static class AgentPackageUpload
 
     private static bool ContainsAgent(string path, AgentPlatform platform)
     {
-        if (platform.IsWindows)
+        if (platform.IsWindows || platform.Os == AgentOs.Screen)
         {
+            var program = platform.IsWindows ? "bastion-agent.exe" : "bastion-agent";
             using var zip = ZipFile.OpenRead(path);
-            return zip.Entries.Any(e => e.FullName.TrimStart('.', '/') == "bastion-agent.exe" && e.Length > 0);
+            return zip.Entries.Any(e => e.FullName.TrimStart('.', '/') == program && e.Length > 0);
         }
         using var tar = new TarReader(new GZipStream(File.OpenRead(path), CompressionMode.Decompress));
         while (tar.GetNextEntry() is { } entry)

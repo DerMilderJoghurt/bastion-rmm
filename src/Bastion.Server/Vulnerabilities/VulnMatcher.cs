@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Bastion.Server.Agents;
 using Bastion.Server.Data;
 using Bastion.Shared.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -19,11 +20,15 @@ public static partial class VulnMatcher
 
     internal sealed record Hit(Target Target, string Match, bool Certain, IReadOnlyList<Range> Ranges);
 
+    /// <summary>Für die Pakete von OpenWrt, Synology, QNAP, Unraid und TrueNAS gibt es keine Quelle. Allgemeine Treffer wären dort meist falsch, deshalb vergleicht Bastion dort nichts.</summary>
+    public static bool Covers(AgentEntity agent) => Covers(agent.SmallJson, agent.OsPlatform, agent.OsDescription);
+    public static bool Covers(string? smallJson, string platform, string description)
+        => smallJson is null || SmallAgents.Parse(smallJson)?.System is not ("synology" or "qnap" or "unraid" or "truenas" or "openwrt") && DistroFeeds.Of(platform, description) is not null;
+
     // ---- Was ist auf dem Gerät? ----
     internal static List<Target> Targets(AgentEntity agent, IReadOnlyList<SoftwareDto> software, IReadOnlyList<FoundProgramDto> found, FolderFilter? folders = null)
     {
-        // Für FreeBSD und die Paketlisten von NAS und Routern gibt es noch keine Quelle. Allgemeine Treffer wären dort meist falsch.
-        if (agent.SmallJson is not null) return [];
+        if (!Covers(agent)) return [];
         var targets = new List<Target>();
         var platform = agent.OsPlatform switch { "windows" => VulnNames.Windows, "macos" => VulnNames.Mac, _ => VulnNames.Linux };
         var system = DistroFeeds.Of(agent.OsPlatform, agent.OsDescription);
@@ -33,7 +38,19 @@ public static partial class VulnMatcher
         if (agent.OsPlatform == "macos" && agent.OsVersion.Length > 0)
             targets.Add(new Target("os", agent.OsDescription, "macOS " + agent.OsVersion.Split('.')[0], agent.OsVersion, "Apple", "os", null, null, agent.OsVersion, "", null, [new("apple", "macos"), new("apple", "mac_os_x")], true, platform));
 
-        var distro = agent.OsPlatform == "linux" ? system : null;
+        // Alpine führt seine Lücken je Quellpaket, FreeBSD je Paket. Der laufende Kern zählt nur beim reinen FreeBSD: OPNsense und pfSense bauen ihren eigenen.
+        var (only, order) = system == "freebsd" ? ("pkg", VersionOrder.Pkg) : system?.StartsWith("alpine:", StringComparison.Ordinal) == true ? ("apk", VersionOrder.Apk) : (null, "");
+        if (only is not null)
+            foreach (var group in software.Where(s => s.Source == only && s.Version is not null).GroupBy(s => (Package: s.FromSource ?? s.Name, Version: s.Version!)))
+            {
+                var packages = string.Join(' ', group.Select(s => s.Name).Distinct().Order(StringComparer.Ordinal));
+                targets.Add(new Target("pkg|" + group.Key.Package + "|" + group.Key.Version, group.Key.Package, $"{group.Key.Package} ({VulnFeeds.Label(system!)})", group.Key.Version, group.First().Publisher, "package", null, packages.Length > 4000 ? packages[..4000] : packages,
+                    group.Key.Version, order, system, [new("", group.Key.Package)], true, platform));
+            }
+        if (system == "freebsd" && FreeBsdRelease().Match(agent.OsVersion) is { Success: true } release && agent.OsDescription.StartsWith("FreeBSD", StringComparison.OrdinalIgnoreCase))
+            targets.Add(new Target("os", agent.OsDescription, "FreeBSD", agent.OsVersion, "FreeBSD", "os", null, null, release.Groups[1].Value + (release.Groups[2].Success ? "_" + release.Groups[2].Value : ""), order, system, [new("", "FreeBSD-kernel")], true, platform));
+
+        var distro = agent.OsPlatform == "linux" && only is null ? system : null;
         if (distro is not null)
         {
             var dpkg = distro.StartsWith("debian:", StringComparison.Ordinal) || distro.StartsWith("ubuntu:", StringComparison.Ordinal);
@@ -53,6 +70,7 @@ public static partial class VulnMatcher
         var places = new List<(IReadOnlyList<KnownPrograms.Candidate> Candidates, string Version, string? Folder)>();
         foreach (var s in software)
         {
+            if (s.Source == only) continue;
             var package = s.Source is "dpkg" or "rpm";
             // Pakete aus fremden Quellen (Chrome, Edge, Docker) kennt die Distribution nicht. Nur fest hinterlegte Namen, sonst träfe es auch deren eigene Pakete.
             if (package && !Foreign.Contains(s.Name)) continue;
@@ -102,6 +120,8 @@ public static partial class VulnMatcher
     [
         "google-chrome-stable", "microsoft-edge-stable", "brave-browser", "opera-stable", "vivaldi-stable", "teamviewer", "teamviewer-host", "anydesk", "rustdesk", "docker-ce", "code", "powershell", "grafana", "zoom", "slack-desktop", "signal-desktop",
     ];
+
+    [GeneratedRegex(@"^(\d+\.\d+)-RELEASE(?:-p(\d+))?$")] private static partial Regex FreeBsdRelease();
 
     /// <summary>linux-signed-hwe-6.8 → linux-hwe-6.8: Die signierten Kernel tragen einen eigenen Namen, gemeint ist derselbe.</summary>
     private static string Unsigned(string package)
@@ -191,6 +211,7 @@ public static partial class VulnMatcher
     {
         var agent = await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId, ct);
         if (agent is null) return false;
+        if (!Covers(agent)) return true;
         var scan = await db.VulnScans.AsNoTracking().FirstOrDefaultAsync(s => s.AgentId == agentId, ct);
         var software = Read<List<SoftwareDto>>(agent.SoftwareJson) ?? [];
         var found = Read<List<FoundProgramDto>>(scan?.FilesJson) ?? [];

@@ -88,7 +88,7 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
         return kind switch
         {
             "nvd" => rest.Length > 0 ? "NVD " + rest : "NVD", "cve" => "CVE.org", "kev" => "CISA KEV", Epss => "EPSS (FIRST.org)", Euvd => "EUVD (ENISA)", "msrc" => "Microsoft " + rest, "debian" => "Debian " + rest, "ubuntu" => "Ubuntu " + rest,
-            "almalinux" => "AlmaLinux " + rest, "rocky" => "Rocky Linux " + rest, "redhat" => "Red Hat Enterprise Linux " + rest, "opensuse" => "openSUSE Leap " + rest, _ => key,
+            "almalinux" => "AlmaLinux " + rest, "rocky" => "Rocky Linux " + rest, "redhat" => "Red Hat Enterprise Linux " + rest, "opensuse" => "openSUSE Leap " + rest, "alpine" => "Alpine Linux " + rest, "freebsd" => "FreeBSD (VuXML)", _ => key,
         };
     }
 
@@ -207,6 +207,8 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
         foreach (var name in distros.Where(d => d.StartsWith("debian:", StringComparison.Ordinal))) jobs.Add(new(name, every, (d, f, t) => DebianAsync(d, f, name[7..], t)));
         foreach (var name in distros.Where(d => d.StartsWith("ubuntu:", StringComparison.Ordinal))) jobs.Add(new(name, every, (d, f, t) => UbuntuAsync(d, f, name[7..], t)));
         foreach (var name in distros.Where(d => OsvArchive(d) is not null)) jobs.Add(new(name, every, (d, f, t) => OsvAsync(d, f, name, t)));
+        foreach (var name in distros.Where(d => d.StartsWith("alpine:", StringComparison.Ordinal))) jobs.Add(new(name, every, (d, f, t) => AlpineAsync(d, f, name[7..], t)));
+        if (distros.Contains("freebsd")) jobs.Add(new("freebsd", every, FreeBsdAsync));
         if (systems.Contains("windows"))
             for (var i = 0; i < MicrosoftMonths; i++)
             {
@@ -457,6 +459,38 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
             }
         }
         await VulnStore.ReplaceAllAsync(db, feed.Id, Items(), ct);
+        return true;
+    }
+
+    private async Task<bool> AlpineAsync(BastionDbContext db, VulnFeedEntity feed, string version, CancellationToken ct)
+    {
+        var (items, tags) = (new List<VulnItem>(), new List<string>());
+        // Die Liste besteht aus zwei Dateien. Hat sich nur eine geändert, braucht es trotzdem beide.
+        foreach (var part in new[] { "main", "community" })
+        {
+            var one = new VulnFeedEntity { Key = feed.Key };
+            if (await GetAsync($"https://secdb.alpinelinux.org/v{version}/{part}.json", one, ct) is not { } r) return false;
+            using var _ = r.Response;
+            await using var body = r.Body;
+            using var doc = await JsonDocument.ParseAsync(body, cancellationToken: ct);
+            items.AddRange(VulnParsers.Alpine(doc.RootElement));
+            tags.Add(one.State ?? "");
+        }
+        if (items.Count == 0) throw new InvalidDataException("Die Liste ist leer.");
+        var state = tags.All(t => t.Length > 0) ? string.Join('|', tags) : null;
+        if (state is not null && state == feed.State) return false;
+        await VulnStore.ReplaceAllAsync(db, feed.Id, items, ct);
+        feed.State = state is { Length: <= 300 } ? state : null;
+        return true;
+    }
+
+    private async Task<bool> FreeBsdAsync(BastionDbContext db, VulnFeedEntity feed, CancellationToken ct)
+    {
+        if (await GetAsync("https://vuxml.freebsd.org/freebsd/vuln.xml.bz2", feed, ct) is not { } r) return false;
+        using var _ = r.Response;
+        await using var file = r.Body;
+        await using var xml = new BZip2Reader(file);
+        await VulnStore.ReplaceAllAsync(db, feed.Id, VulnParsers.VuXml(xml), ct);
         return true;
     }
 

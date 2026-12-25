@@ -18,7 +18,7 @@ public sealed record SoftwareUpdateList(IReadOnlyList<SoftwareUpdateList.Program
     public static string SourceLabel(string source) => source switch
     {
         "winget" => "winget", "brew" => "Homebrew (Terminal)", "cask" => "Homebrew (App)",
-        "snap" => "Snap", "flatpak" => "Flatpak", "mau" => "Microsoft AutoUpdate", "office" => "Microsoft 365 / Office", _ => source,
+        "snap" => "Snap", "flatpak" => "Flatpak", "apk" => "APK", "opkg" => "OPKG", "opnsense" => "OPNsense", "truenas" => "TrueNAS", "plugin" => "Unraid", "mau" => "Microsoft AutoUpdate", "office" => "Microsoft 365 / Office", _ => source,
     };
 
     public static async Task<SoftwareUpdateList> LoadAsync(BastionDbContext db, AgentConnectionTracker tracker, EffectiveAccess access, TimeSpan offlineAfter,

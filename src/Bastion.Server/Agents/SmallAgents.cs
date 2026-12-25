@@ -41,15 +41,15 @@ public static class SmallAgents
     public static bool Can(string? smallJson, string kind) => Parse(smallJson) is not { } small || small.Actions?.Contains(kind) == true;
     public static bool HasChannel(AgentEntity agent, string kind) => Of(agent) is not { } small || small.Channels?.Contains(kind) == true;
 
-    /// <summary>Checks misst er noch nicht selbst, auch nicht für Netzwerkgeräte (geplant).</summary>
-    public static bool Measures(string? smallJson) => Can(smallJson, "checks");
+    /// <summary>Checks misst er selbst ab Agent 0.86.0, auch für Netzwerkgeräte.</summary>
+    public static bool Measures(string? smallJson) => Can(smallJson, AgentActions.Check);
 
     /// <summary>Gehört dieser Punkt ins Rechtsklickmenü des Geräts? Schlüssel wie in <see cref="Pages.IndexModel"/>.</summary>
     public static bool Offers(AgentEntity agent, string menuKey) => agent.SmallJson is null || menuKey switch
     {
         "shell" => HasChannel(agent, RemoteChannelKinds.Shell), "files" => HasChannel(agent, RemoteChannelKinds.Files), "tunnel" => HasChannel(agent, RemoteChannelKinds.Tunnel),
         "vpn" or "vpnnet" => HasChannel(agent, RemoteChannelKinds.Net), "power" => Can(agent, AgentActions.Restart), "speedtest" => Can(agent, AgentActions.SpeedTest),
-        "autostart" => Can(agent, AgentActions.Autostart), "remote" or "rustdesk" or "events" or "registry" or "checks" or "bitlocker" => false, _ => true,
+        "autostart" => Can(agent, AgentActions.Autostart), "remote" or "rustdesk" or "events" or "registry" or "bitlocker" => false, "checks" => Measures(agent.SmallJson), _ => true,
     };
 
     /// <summary>Auf Firewalls und Routern liegt neben den eigenen Netzen das des Anbieters. Dort muss jedes Netz für das VPN einzeln gewählt werden.</summary>

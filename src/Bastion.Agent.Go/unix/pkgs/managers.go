@@ -28,6 +28,9 @@ func BrewPath() string {
 
 // Managers ist die Paketverwaltung des Systems: unter Linux die erste vorhandene, auf dem Mac Homebrew (Formeln und Casks).
 func Managers() []string {
+	if s := small(); s != nil {
+		return []string{s.id}
+	}
 	switch {
 	case sys.Mac:
 		if BrewPath() != "" {
@@ -70,6 +73,9 @@ func AdditionalManagers() []string {
 
 // DialogManagers sind die Reiter im Dialog „Software installieren“.
 func DialogManagers() []string {
+	if s := small(); s != nil && s.search == nil {
+		return []string{}
+	}
 	return append(Managers(), slices.DeleteFunc(AdditionalManagers(), func(m string) bool { return m == "mau" })...)
 }
 
@@ -113,6 +119,10 @@ func scanAdditional(ctx context.Context) []App {
 }
 
 func scanMain(ctx context.Context) ([]App, error) {
+	if s := small(); s != nil {
+		now, _ := ctx.Value(workKey{}).(*work)
+		return s.scan(ctx, now != nil && now.asked)
+	}
 	switch main() {
 	case "":
 		return nil, nil
@@ -182,6 +192,9 @@ func Search(ctx context.Context, r sys.Request) sys.Result {
 		return sys.Fail("Diese Paketquelle gibt es auf dem Gerät nicht.")
 	}
 	var hits []App
+	if s := small(); s != nil && s.id == manager {
+		return s.find(ctx, q)
+	}
 	switch manager {
 	case "flatpak":
 		hits = rank(flatpakSearch(ctx, q), q)
@@ -305,7 +318,7 @@ func Versions(ctx context.Context, r sys.Request) sys.Result {
 	return sys.Data(fmt.Sprintf("%d Versionen", len(list)), list)
 }
 
-var names = []string{"apt", "dnf", "zypper", "pacman", "brew", "cask", "snap", "flatpak", "mau"}
+var names = []string{"apt", "dnf", "zypper", "pacman", "brew", "cask", "snap", "flatpak", "mau", "apk", "opkg", "pkg", "opnsense", "truenas", "plugin"}
 
 // ValidId prüft „quelle:paket“.
 func ValidId(id string) bool {
@@ -349,6 +362,9 @@ func command(ctx context.Context, manager, name, verb, version string, extra []s
 	}
 	if !slices.Contains(Managers(), manager) {
 		return Command{}, errors.New("Diese Paketquelle gibt es auf dem Gerät nicht.")
+	}
+	if s := small(); s != nil {
+		return s.command(name, verb, version)
 	}
 	if verb == "uninstall" {
 		version = ""
@@ -408,6 +424,9 @@ func failure(c Command, code int, output string) string {
 		if text := explainMac(output); text != "" {
 			return text
 		}
+	}
+	if text := explainSmall(c.Tool, output); text != "" {
+		return text
 	}
 	return fmt.Sprintf("%s meldet %d: %s", c.Tool, code, sys.LastLine(output))
 }

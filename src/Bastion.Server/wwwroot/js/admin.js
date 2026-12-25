@@ -318,7 +318,7 @@
     // Weitere Quellen (Agent ab 0.67.0): jede Zeile für sich, nichts davon läuft über „Alle installieren“.
     const sources = window.bastionSources || [], sourceNames = Object.fromEntries(sources.map(s => [s.id, s.name]));
     const ExtraSource = { ...Object.fromEntries(sources.map(s => [`without:${s.id}`, `Ohne ${s.name}`])), macos: 'macOS', brewadopt: 'Ohne Homebrew', sparkle: 'Eigener Updater', docker: 'Docker-Image', firmware: 'Firmware', service: 'Dienst mit altem Stand', msproducts: 'Windows Update', store: 'Microsoft Store', vendor: 'BIOS und Treiber', office: 'Microsoft 365 / Office' };
-    const SourceName = { winget: 'Winget', ...sourceNames, brew: 'Homebrew', cask: 'Homebrew', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate', office: 'Microsoft 365 / Office', windows: 'Windows Update' };
+    const SourceName = { winget: 'Winget', ...sourceNames, brew: 'Homebrew', cask: 'Homebrew', snap: 'Snap', flatpak: 'Flatpak', apk: 'APK', opkg: 'OPKG', pkg: 'pkg', opnsense: 'OPNsense', truenas: 'TrueNAS', plugin: 'Unraid', mau: 'Microsoft AutoUpdate', office: 'Microsoft 365 / Office', windows: 'Windows Update' };
     const ExtraAction = { install: 'Installieren', adopt: 'Übernehmen', restart: 'Neu starten', enable: 'Einschalten', trigger: 'Aktualisieren', scan: 'Suchen', setup: 'Einrichten' };
     function extraQuestion(x) {
         if (x.id === 'vendor:bios') return `BIOS-Update „${x.name}“ einspielen? Das Gerät muss am Netzteil hängen. BitLocker wird bis zum nächsten Neustart angehalten. Bastion startet nicht neu, das BIOS wird erst beim nächsten Neustart beschrieben. Dabei darf das Gerät nicht ausgeschaltet werden.`;
@@ -404,7 +404,7 @@
     });
 
     // Fehlgeschlagen und seither nicht nachgeholt (FailedUpdates auf dem Server). „Erneut versuchen“ nur, wenn das Update noch ansteht.
-    const FailedSource = { ...ExtraSource, winget: 'Winget', ...sourceNames, brew: 'Homebrew (Terminal)', cask: 'Homebrew (App)', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate', adopt: 'Homebrew (Übernahme)', apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman' };
+    const FailedSource = { ...ExtraSource, winget: 'Winget', ...sourceNames, brew: 'Homebrew (Terminal)', cask: 'Homebrew (App)', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate', adopt: 'Homebrew (Übernahme)', apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman', apk: 'APK', opkg: 'OPKG', pkg: 'pkg', opnsense: 'OPNsense', truenas: 'TrueNAS', plugin: 'Unraid' };
     function retry(f, preset = '') {
         const extra = (state.extras || []).find(x => x.id === f.id && x.action);
         if (extra) return runExtra(extra, preset);
@@ -571,7 +571,16 @@
         if (op === 'install') {
             const question = only ? `„${name}“ aktualisieren?` : ids.length ? `${ids.length} Updates installieren?` : `Alle ${state.available.length} verfügbaren Updates installieren?`;
             const apps = state.available.filter(u => (!ids.length || ids.includes(u.id)) && closable(u));
-            if (apps.length) {
+            if (state.source === 'opnsense') {
+                // Die Firewall aktualisiert sich nur im Ganzen. Eine neue Hauptversion gibt es nur, wenn sie allein gewählt ist.
+                const Major = 'opnsense:major', major = ids.length === 1 && ids[0] === Major, rest = state.available.filter(u => u.id !== Major);
+                if (!major && !rest.length) { toast('Es gibt nur eine neue Hauptversion. Starte sie über den Knopf in ihrer Zeile.', false); return; }
+                const restart = major || rest.some(u => u.rebootRequired);
+                const text = (major ? `Auf ${state.available.find(u => u.id === Major)?.title || 'die neue Hauptversion'} umsteigen? Das dauert länger als ein normales Update, bitte sichere vorher die Einstellungen.`
+                    : `Alle ${rest.length} Updates der OPNsense installieren? Sie aktualisiert sich immer im Ganzen, auch wenn nur einzelne ausgewählt sind.`)
+                    + (restart ? ' Danach startet die Firewall von selbst neu, so lange ist das Netz dahinter ohne Internet.' : ' Dabei kann das Internet kurz ausfallen.');
+                if (!await bastionConfirm(text, { title: 'Firewall aktualisieren?', ok: 'Jetzt aktualisieren', danger: true })) return;
+            } else if (apps.length) {
                 quit = await askQuit(question, preset, apps.length === 1, 'Bastion rührt geöffnete Programme nicht an. Manche Updates klappen trotzdem, andere scheitern oder schließen das Programm selbst.');
                 if (quit === null) return;
             } else if (!await bastionConfirm(question)) return;

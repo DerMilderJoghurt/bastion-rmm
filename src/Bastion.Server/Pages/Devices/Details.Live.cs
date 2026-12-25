@@ -359,7 +359,7 @@ public sealed partial class DetailsModel
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.SoftwareInstall, track: false, ct);
         if (agent is null) return denied!;
-        if (manager is not ("winget" or "apt" or "dnf" or "zypper" or "pacman" or "brew" or "cask" or "flatpak" or "snap") && (manager is null || !extensions.IsSource(manager)) || string.IsNullOrWhiteSpace(q) || q.Length > 64) return BadRequest();
+        if (manager is not ("winget" or "apt" or "dnf" or "zypper" or "pacman" or "brew" or "cask" or "flatpak" or "snap" or "apk" or "opkg" or "pkg" or "opnsense") && (manager is null || !extensions.IsSource(manager)) || string.IsNullOrWhiteSpace(q) || q.Length > 64) return BadRequest();
         return await LiveAsync(agent.Id, AgentActions.AppSearch, new() { ["manager"] = manager, ["q"] = q.Trim() }, ct);
     }
 
@@ -598,8 +598,8 @@ public sealed partial class DetailsModel
                 : new Dictionary<string, string> { ["op"] = op, ["ids"] = string.Join(',', extras), ["quit"] = quit ?? "" },
                 "updates.extra", (extras.Length == 1 ? $"{Short(name)} ({Short(extras[0])})" : $"{extras.Length} Programme: {Short(name)}") + QuitText(quit), ct), null);
         }
-        // Der kleine Agent installiert keine Updates, sucht aber mit demselben Auftrag, der sie auflistet.
-        if (op == "scan" && SmallAgents.Of(agent) is not null)
+        // Wo der kleine Agent keine Updates installieren kann, sucht er mit demselben Auftrag, der sie auflistet.
+        if (op == "scan" && !SmallAgents.Can(agent, AgentActions.UpdateAction))
             return Json(await deviceActions.RunAsync(agent, Permissions.UpdatesView, AgentActions.Updates, new Dictionary<string, string> { ["scan"] = "1" }, "updates.scan", "", ct), null);
         // Agent 0.67.0 lehnt Office ab, wenn sonst nichts offen ist, und sagt dann nur „keine Updates verfügbar“.
         if (op == "install" && ids == Updates.OfficeVersions.UpdateId && !AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.UpdateFailuresMinVersion))

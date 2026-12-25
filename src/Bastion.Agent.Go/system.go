@@ -14,6 +14,9 @@ import (
 var system = sync.OnceValue(func() string { return detectSystem("/") })
 
 func detectSystem(root string) string {
+	if osPlatform == "macos" {
+		return osPlatform
+	}
 	at := func(path string) bool { return tool.Exists(root + strings.TrimPrefix(path, "/")) }
 	switch {
 	case at("/usr/local/opnsense/version/core") || at("/usr/local/sbin/opnsense-version"):
@@ -43,6 +46,8 @@ var serviceManager = sync.OnceValue(func() string {
 		return s
 	case osPlatform == "freebsd":
 		return "freebsd"
+	case osPlatform == "macos":
+		return "launchd"
 	case tool.IsDir("/run/systemd/system"):
 		return "systemd"
 	case s == "openwrt":
@@ -110,6 +115,9 @@ var osDescription = sync.OnceValue(func() string {
 		if v := tool.FirstOf(tool.ReadText("/etc/version")); v != "" {
 			return "TrueNAS " + strings.TrimPrefix(strings.TrimPrefix(v, "TrueNAS-"), "SCALE-")
 		}
+	}
+	if osPlatform == "macos" {
+		return "macOS " + kernelVersion()
 	}
 	release := readPairs("/etc/os-release")
 	if name := tool.FirstOf(release["PRETTY_NAME"], release["NAME"]); name != "" {

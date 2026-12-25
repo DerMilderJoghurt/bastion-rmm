@@ -6,8 +6,8 @@
       sich die Agents. Nie senken und nie kleiner als 0.47.0, das ist die letzte gemeinsame Version.
       .github/scripts/agent-version.sh prüft, ob das Anheben vergessen wurde.
     -->
-    <AgentVersion>0.85.0</AgentVersion>
+    <AgentVersion>0.86.0</AgentVersion>
     <!-- Älteste Version des Webdienstes, mit der dieser Agent arbeitet. Prüft der Webdienst beim Hochladen eines Agent-Pakets. -->
-    <AgentMinServer>0.59.0</AgentMinServer>
+    <AgentMinServer>0.82.0</AgentMinServer>
   </PropertyGroup>
 </Project>

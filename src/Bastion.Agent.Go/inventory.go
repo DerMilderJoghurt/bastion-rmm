@@ -289,7 +289,7 @@ func collectInventory(ctx context.Context, full bool) *inventory {
 	host, _ := os.Hostname()
 	memory, _ := memoryState()
 	i := &inventory{
-		Hostname: tool.Clip(tool.Clean(host), 255), OsPlatform: osPlatform, OsDescription: tool.Clip(osDescription(), 255), OsVersion: tool.Clip(kernelVersion(), 64),
+		Hostname: tool.Clip(tool.Clean(host), 255), OsPlatform: osPlatform, OsDescription: tool.Clip(osDescription(), 255), OsVersion: tool.Clip(reportedVersion(), 64),
 		Architecture: architecture(), CPUModel: tool.Clip(cpuModel(), 255), CPUCores: runtime.NumCPU(), TotalMemoryBytes: memory,
 		AgentVersion: version, RuntimeIdentifier: ownRid(),
 	}
@@ -392,6 +392,9 @@ func collectInventory(ctx context.Context, full bool) *inventory {
 	}
 	return i
 }
+
+// reportedVersion steht in der Geräteliste. Ein vollständiger Agent schreibt sie so wie der .NET-Agent.
+var reportedVersion = func() string { return kernelVersion() }
 
 func cap32(list []drive) []drive { return list[:min(len(list), maxDrives)] }
 

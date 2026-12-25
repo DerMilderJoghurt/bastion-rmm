@@ -23,7 +23,7 @@ public static class DeviceStatusEndpoint
         // Kopf des Geräts und „Benutzer / Gruppen“ fragen alle paar Sekunden nach (ab 0.70.4).
         app.MapGet("/api/devices/{id:guid}/sessions", async (Guid id, UserAccess users, BastionDbContext db, AgentConnectionTracker tracker, CancellationToken ct) =>
             await UserAccess.FilterDevices(db.Agents.AsNoTracking(), await users.GetAsync(ct), Permissions.DevicesView).FirstOrDefaultAsync(a => a.Id == id, ct) is { } agent
-                ? Results.Json(DeviceSessions.View(agent, tracker.IsConnected(id))) : Results.NotFound()).RequireAuthorization();
+                ? Results.Json(DeviceSessions.View(agent, tracker.IsConnected(id)) with { Desktop = AgentFeatures.HasRemoteDesktop(agent) }) : Results.NotFound()).RequireAuthorization();
         return app;
     }
 }

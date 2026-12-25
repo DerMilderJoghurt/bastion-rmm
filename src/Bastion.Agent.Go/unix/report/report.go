@@ -19,6 +19,7 @@ import (
 
 const (
 	Install, Upgrade, Uninstall = "install", "upgrade", "uninstall"
+	Reinstall, CleanReinstall   = "reinstall", "cleanreinstall"
 
 	maxWaiting = 500
 	maxLog     = 200_000

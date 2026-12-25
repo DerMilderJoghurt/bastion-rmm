@@ -1,10 +1,11 @@
 //go:build unix
 
 // Package pkgs verwaltet Software unter Linux und auf dem Mac: installierte Programme, Paketquellen (apt, dnf, zypper,
-// pacman, Flatpak, Snap, Homebrew, Microsoft AutoUpdate), Updates, Installationen und Deinstallationen.
+// pacman, Flatpak, Snap, Homebrew, Microsoft AutoUpdate, dazu die der kleinen Systeme, siehe small.go), Updates, Installationen und Deinstallationen.
 package pkgs
 
 import (
+	"context"
 	"strings"
 	"time"
 
@@ -41,6 +42,7 @@ type App struct {
 	Note        *string `json:"note"`
 	Origin      *string `json:"origin,omitempty"`
 	Classic     *bool   `json:"classic,omitempty"`
+	Reboot      bool    `json:"-"` // Das Update startet das Gerät neu.
 }
 
 // Update ist UpdateDto.
@@ -108,6 +110,13 @@ type Job struct {
 	FinishedUtc *time.Time `json:"finishedUtc"`
 	ExitCode    *int       `json:"exitCode"`
 	Message     *string    `json:"message"`
+	// Place ist der Platz unter den wartenden, 0 = wartet nicht. Wait sagt, worauf es wartet, wenn es nicht an der Reihenfolge liegt.
+	Place int     `json:"place"`
+	Wait  *string `json:"wait"`
+	// Items sind die Kennungen darin, nil = alle verfügbaren Updates.
+	Items []string `json:"items"`
+	// Missing: Das Neuinstallieren hat das Programm entfernt und konnte es nicht wieder installieren.
+	Missing bool `json:"missing"`
 }
 
 // FlatpakState ist FlatpakDto.
@@ -141,6 +150,7 @@ type State struct {
 	Matches       any           `json:"matches"`
 	Runs          []RunState    `json:"runs"`
 	Flatpak       *FlatpakState `json:"flatpak"`
+	Queue         bool          `json:"queue"` // Der Agent reiht alles ein, auch während er sucht oder installiert.
 }
 
 // Command ist ein fertiger Paketbefehl. Tool steht in den Meldungen.
@@ -149,6 +159,8 @@ type Command struct {
 	Args []string
 	Tool string
 	Env  map[string]string
+	// do läuft statt des Programms, wenn das nur anstößt und jemand anderes die Arbeit macht.
+	do func(ctx context.Context, write func(string)) (int, string)
 }
 
 // Display ist die Kurzform für die erste Zeile der Ausgabe.
@@ -163,6 +175,10 @@ func (c Command) Display() string {
 	return strings.Join(parts, " ")
 }
 
-func (c Command) run(timeout time.Duration) sys.Command {
-	return sys.Command{File: c.File, Args: c.Args, Env: c.Env, Timeout: timeout}
+// stream führt den Befehl aus und gibt die Ausgabe schon unterwegs weiter.
+func (c Command) stream(ctx context.Context, timeout time.Duration, write func(string)) (int, string) {
+	if c.do != nil {
+		return c.do(ctx, write)
+	}
+	return sys.Command{File: c.File, Args: c.Args, Env: c.Env, Timeout: timeout}.Stream(ctx, write)
 }

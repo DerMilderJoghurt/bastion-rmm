@@ -1,7 +1,7 @@
 name: CodeQL
 
 # Prüft den eigenen Programmcode. Ersetzt das „Default setup“ aus den Einstellungen, weil das bei Go nur die Dateien für
-# Linux sieht. Hier wird Bastion Connect für alle drei Systeme gebaut, damit auch der Code für Windows und Mac dabei ist.
+# Linux sieht. Hier werden Bastion Connect und der Agent für alle ihre Systeme gebaut, damit auch der Code für Windows, Mac und FreeBSD dabei ist.
 # Das Default setup muss dafür aus sein, sonst lehnt GitHub die Ergebnisse ab.
 on:
   push:
@@ -62,11 +62,11 @@ jobs:
           done
           CGO_ENABLED=0 GOOS=darwin go build -o /dev/null ./macos/remote
 
-      - name: Kleinen Agent für Linux und FreeBSD bauen
+      - name: Agent in Go für Linux, Mac und FreeBSD bauen
         if: matrix.language == 'go'
         working-directory: src/Bastion.Agent.Go
         run: |
-          for os in linux freebsd; do
+          for os in linux darwin freebsd; do
             CGO_ENABLED=0 GOOS=$os go build -o /dev/null .
           done
 

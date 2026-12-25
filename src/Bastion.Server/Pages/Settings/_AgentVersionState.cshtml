@@ -61,6 +61,27 @@
     </div>
 </section>
 
+@if (Model.OldAgents > 0)
+{
+    <section class="card block av-source">
+        <div>
+        <h2 class="block-title">Neuer Agent für Linux und macOS @if (Model.SwitchForAll) { <span class="badge ok">Für alle freigegeben</span> }</h2>
+        <p class="muted">@Devices(Model.OldAgents) @(Model.OldAgents == 1 ? "läuft" : "laufen") noch mit dem bisherigen Agent. Der neue ist kleiner und braucht weniger Speicher. Kennung, Verlauf und Einstellungen bleiben. Meldet er sich nach dem Wechsel nicht, startet der bisherige nach zehn Minuten von selbst wieder. Zurückstellen geht auch später noch auf der Seite des Geräts.</p>
+        <p class="muted fine">Sichere Bastion vorher und stelle zuerst ein eigenes Testgerät um, unten in der Liste mit „Umstellen“.</p>
+        </div>
+        <div class="av-source-actions">
+        @if (Model.SwitchForAll)
+        {
+            <form method="post" asp-page="/Settings/AgentVersion" asp-page-handler="Switch"><input type="hidden" name="on" value="false" /><button type="submit" class="button secondary">Umstieg anhalten</button></form>
+        }
+        else
+        {
+            <form method="post" asp-page="/Settings/AgentVersion" asp-page-handler="Switch" data-confirm-title="Alle Geräte umstellen?" data-confirm-ok="Umstieg für alle freigeben" data-confirm="Alle Geräte unter Linux und macOS wechseln auf den neuen Agent, sobald ihre Version freigegeben ist. Zurückgestellte Geräte bleiben beim bisherigen."><input type="hidden" name="on" value="true" /><button type="submit" class="button secondary">Umstieg für alle freigeben</button></form>
+        }
+        </div>
+    </section>
+}
+
 <section class="card tokens-card">
     <h2 class="block-title ui-customers-title">Geräte</h2>
     <div class="av-total"><span class="upd-bar"><i style="width:@(total == 0 ? 0 : 100 * Model.Current / total)%"></i></span><span class="muted fine">@Model.Current von @total auf dem Stand, der für sie freigegeben ist</span></div>
@@ -80,6 +101,10 @@
                         {
                             <span class="inf-below">@d.Hint</span>
                             <form method="post" asp-page="/Settings/AgentVersion" asp-page-handler="Now" class="av-now"><input type="hidden" name="version" value="@d.Planned" /><input type="hidden" name="agent" value="@d.Id" /><button type="submit" class="button secondary small">Jetzt aktualisieren</button></form>
+                        }
+                        else if (d.Switch != Bastion.Server.Updates.AgentSwitchWait.None)
+                        {
+                            <form method="post" asp-page="/Settings/AgentVersion" asp-page-handler="Switch" class="av-now" data-confirm-title="Gerät umstellen?" data-confirm-ok="Umstellen" data-confirm="Das Gerät wechselt auf den neuen Agent und ist kurz offline."><input type="hidden" name="agent" value="@d.Id" /><button type="submit" class="button secondary small">Umstellen</button></form>
                         }</td>
                 </tr>
             }

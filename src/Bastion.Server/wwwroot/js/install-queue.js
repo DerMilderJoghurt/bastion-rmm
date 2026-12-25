@@ -9,7 +9,7 @@
     'use strict';
     const { el, icon, button, iconButton, call } = window.bastionDom, base = location.pathname;
     // Die Paketquellen aus Erweiterungen nennt erst der Reiter.
-    const manager = m => ({ winget: 'Winget', ...Object.fromEntries((window.bastionSources || []).map(s => [s.id, s.name])), apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman', brew: 'Homebrew (Terminal)', cask: 'Homebrew (App)', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate', office: 'Microsoft 365 / Office' })[m] || m;
+    const manager = m => ({ winget: 'Winget', ...Object.fromEntries((window.bastionSources || []).map(s => [s.id, s.name])), apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman', apk: 'APK', opkg: 'OPKG', pkg: 'pkg', opnsense: 'OPNsense', truenas: 'TrueNAS', plugin: 'Unraid', brew: 'Homebrew (Terminal)', cask: 'Homebrew (App)', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate', office: 'Microsoft 365 / Office' })[m] || m;
     const Title = { appinstall: 'Installation', appupgrade: 'Aktualisierung', appreinstall: 'Neuinstallation', appuninstall: 'Deinstallation', uninstall: 'Deinstallation', install: 'Updates', extra: 'Weitere Quellen' };
     const Done = { appinstall: 'installiert', appupgrade: 'aktualisiert', appreinstall: 'neu installiert', appuninstall: 'deinstalliert', uninstall: 'deinstalliert' };
     const Path = { ok: 'M5 12l5 5L20 7', bad: 'M6 6l12 12M18 6L6 18', console: 'M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM7 9l3 3-3 3M12 15h5' };

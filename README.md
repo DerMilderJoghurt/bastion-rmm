@@ -1,8 +1,8 @@
 # Bastion RMM
 
-Eigenes Remote Monitoring & Management: ein .NET-Agent für Windows, Linux und macOS, ein kleiner Agent für OPNsense, NAS und Router und ein Server mit Weboberfläche, der als genau **zwei Docker-Container** läuft (PostgreSQL + Bastion-Server).
+Eigenes Remote Monitoring & Management: ein Agent für Windows (.NET), Linux und macOS (Go), ein kleiner Agent für OPNsense, NAS und Router und ein Server mit Weboberfläche, der als genau **zwei Docker-Container** läuft (PostgreSQL + Bastion-Server).
 
-*Self-hosted remote monitoring and management: a .NET agent for Windows, Linux and macOS, a small agent for OPNsense, NAS and routers and a server that runs as two Docker containers. The user interface is available in German and English. Release notes are available in [English](CHANGELOG.en.md).*
+*Self-hosted remote monitoring and management: an agent for Windows (.NET), Linux and macOS (Go), a small agent for OPNsense, NAS and routers and a server that runs as two Docker containers. The user interface is available in German and English. Release notes are available in [English](CHANGELOG.en.md).*
 
 - Geräte, Kunden, Standorte und Inventar (Hardware, Software, Dienste, Netzwerk, Benutzerprofile, Serverrollen, Datensicherung und mehr) mit Suche über alles, Filtern in jeder Tabelle, Zuweisungen und eigenen Feldern
 - Weltkarte und Topologie aus den Angaben der Agents, Aufträge für Offline-Geräte vormerken
@@ -40,8 +40,8 @@ Danach `https://<dein-server>/` öffnen und mit dem Administrator aus der `.env`
 src/
   Bastion.Shared/   Gemeinsame Verträge (DTOs, Hub-Schnittstellen, Pfade, Protokollversion)
   Bastion.Server/   ASP.NET Core: REST-API, SignalR-Hub für Agents, Weboberfläche (Razor Pages), EF Core + PostgreSQL
-  Bastion.Agent/    Worker Service: läuft als Windows-Dienst, systemd-Dienst oder launchd-Daemon
-  Bastion.Agent.Go/ Kleiner Agent in Go für OPNsense, pfSense, NAS, Router und Linux ohne systemd
+  Bastion.Agent/    Agent für Windows in .NET, dazu der Bildschirmteil für Linux und macOS
+  Bastion.Agent.Go/ Agent in Go: vollständig für Linux mit systemd und macOS (unix/), klein für OPNsense, pfSense, NAS, Router und Linux ohne systemd
   Bastion.Sensors.*/ Je Sensor ein eigenes Projekt, daraus entsteht ein signiertes Paket
 tests/
   Bastion.Tests/    Unit-Tests
@@ -73,7 +73,7 @@ Auf der Geräteseite startet **Fernwartung** eine Sitzung im Browser (Bild, Maus
 
 - Unter **X11** geht alles, auch der Anmeldebildschirm.
 - Unter **Wayland** kommt das Bild über PipeWire, bei GNOME direkt vom Desktop, sonst über die Bildschirmfreigabe des Systems (zum Beispiel KDE Plasma). Dort fragt der Desktop beim ersten Mal selbst nach. Anmelde- und Sperrbildschirm gibt Wayland nicht heraus. Beim Eintippen von Text fehlen Zeichen, die es auf der Tastatur des Geräts nicht gibt, über die Zwischenablage kommen sie an.
-- Code: `src/Bastion.Agent/Remote/Linux`.
+- Code: `src/Bastion.Agent/Remote/Linux`. Ab Agent 0.86.0 startet ihn der Agent in Go als eigenes Programm (`src/Bastion.Agent.Go/unix/screen`), nur Geräte mit Desktop laden es.
 
 **Mac** (ab Agent 0.61.0): macOS verlangt einmalig zwei Freigaben, die nur jemand mit Administrator-Kennwort am Mac selbst geben kann. Unter Systemeinstellungen → „Datenschutz & Sicherheit“ braucht **„Bastion Fernwartung“** „Bildschirmaufnahme“ für das Bild und für Maus und Tastatur „Bedienungshilfen“. Ab macOS 27.3 heißt die zweite Freigabe „System- und App-Schutz außer Kraft setzen“: auf + klicken, „Bastion Fernwartung“ wählen (notfalls über ⌘⇧G im Ordner `/usr/local/bastion-agent`) und den ganzen Schutz außer Kraft setzen, nicht einzelne Apps auswählen. Fehlt eine Freigabe, steht die Anleitung in der Fernwartung, und das Bild erscheint danach von allein. Damit die Freigaben Updates überstehen, gehören sie einem kleinen Startprogramm (`src/Bastion.Connect/macos/remote`), das sich mit neuen Agents nicht ändert. Das Anmeldefenster des Macs lässt sich nicht übertragen, es muss jemand angemeldet sein. In der Leiste lässt sich einstellen, dass Strg wie ⌘ wirkt. Code: `src/Bastion.Agent/Remote/Mac`.
 
@@ -225,25 +225,27 @@ Das Menü „VPN“ verbindet den PC des Technikers mit einem Gerät (SSH, RDP, 
 
 ### Kleiner Agent für OPNsense, NAS und Router
 
-Der .NET-Agent braucht unter Linux systemd und eine halbwegs neue glibc, FreeBSD kennt er gar nicht. Für alles andere gibt es ab 0.81.0 den kleinen Agent (`src/Bastion.Agent.Go`), eine einzelne, statisch gebaute Datei ohne weitere Voraussetzungen. Er trägt dieselbe Versionsnummer, seine Pakete stehen neben den anderen unter „Agent-Version“ und heißen `go-linux-…` und `go-freebsd-…`.
+Der vollständige Agent läuft unter Windows, Linux mit systemd und macOS. Für alles andere gibt es ab 0.81.0 den kleinen Agent (`src/Bastion.Agent.Go`), eine einzelne, statisch gebaute Datei ohne weitere Voraussetzungen. Er trägt dieselbe Versionsnummer, seine Pakete stehen neben den anderen unter „Agent-Version“ und heißen `go-linux-…` und `go-freebsd-…`.
 
 | System | Programm | Stand |
 |---|---|---|
-| OPNsense, FreeBSD | `/usr/local/bastion-agent` | OPNsense 26.7 und FreeBSD 14.5 in virtuellen Maschinen geprüft (x64) |
+| OPNsense, FreeBSD | `/usr/local/bastion-agent` | OPNsense 26.7 (auch Updates und Plugins) und FreeBSD 14.5 in virtuellen Maschinen geprüft (x64) |
 | pfSense | `/usr/local/bastion-agent` | noch nicht auf einem echten System geprüft |
 | Synology | `/usr/local/bastion-agent` | noch nicht auf einem echten Gerät geprüft |
 | QNAP | `.qpkg/BastionAgent` auf dem Standardvolume | noch nicht auf einem echten Gerät geprüft |
 | Unraid | `/usr/local/bastion-agent`, Kopie und Daten auf dem USB-Stick | noch nicht auf einem echten Gerät geprüft |
 | TrueNAS | `.bastion-agent` im ersten Pool | noch nicht auf einem echten Gerät geprüft |
-| OpenWrt | `/opt/bastion-agent` | 24.10 im Container geprüft, nicht auf einem Router |
+| OpenWrt | `/opt/bastion-agent` | 24.10 und 25.12 im Container geprüft, nicht auf einem Router |
 | Alpine, Gentoo, CentOS 6, anderes Linux ohne systemd | `/opt/bastion-agent` | die drei genannten im Container geprüft. CentOS 6 selbst hat mit 2.6.32 einen zu alten Kernel |
 
 Die Daten (`config.json`, `state.json`) liegen im Unterordner `data` neben dem Programm.
 
 Pakete gibt es für x64, x86, ARM64, ARM, RISC-V und MIPS (Linux) und für x64, x86, ARM64 und ARM (FreeBSD). Nötig ist Linux ab 3.2. Ausgenommen sind ESXi, Drucker und Switches, die fragt Bastion per SNMP ab.
 
-- **Was er kann**, meldet er mit jedem Inventar (`SmallAgentDto`). Der Server blendet danach alles andere aus und schickt es auch nicht hin (`Agents/SmallAgents.cs`). Checks, Installationen, das Einspielen von Updates und der Bildschirm fehlen noch.
-- **OPNsense und pfSense**: Der Agent liest `/conf/config.xml` und fragt über `configctl` und `pkg`, er schreibt dort nichts. Regeln ändert Bastion nicht. Nach Updates sucht er in einer Kopie der Paketdatenbank (`pkgcheck.go`), denn die eigene Suche der OPNsense erneuert dabei ihre Paketverwaltung.
+- **Was er kann**, meldet er mit jedem Inventar (`SmallAgentDto`). Der Server blendet danach alles andere aus und schickt es auch nicht hin (`Agents/SmallAgents.cs`). Der Bildschirm fehlt.
+- **Programme und Updates** (ab Agent 0.86.0, `unix/pkgs/small.go` und `opnsense.go`): apk, opkg und pkg suchen, installieren, aktualisieren und entfernen. Eine OPNsense aktualisiert sich über `configctl firmware` immer im Ganzen und nur auf Knopfdruck, entfernen lassen sich dort nur Plugins. TrueNAS aktualisiert Apps, Unraid Plugins. pfSense, Synology, QNAP und TrueNAS CORE zeigen Updates nur an.
+- **Schwachstellen**: Der Server vergleicht die Paketliste mit den Daten von Alpine und FreeBSD (`Vulnerabilities/DistroFeeds.cs`). Eine Suche nach Dateien am Gerät gibt es nicht.
+- **OPNsense und pfSense**: Der Agent liest `/conf/config.xml` und fragt über `configctl` und `pkg`, er schreibt dort nur, wenn jemand ein Update oder ein Plugin einspielt. Regeln ändert Bastion nicht. Nach Updates sucht er in einer Kopie der Paketdatenbank (`pkgcheck.go`), denn die eigene Suche der OPNsense erneuert dabei ihre Paketverwaltung.
 - **Sicherung der Einstellungen** (`Agents/ConfigBackups.cs`): Mit dem Inventar kommt die Prüfsumme der `config.xml`. Ist sie neu, holt der Server die Datei und legt sie verschlüsselt ab, je Gerät bis zu 50 Stände. Herunterladen braucht das Recht `configbackup`, jeder Abruf steht im Activity Feed. Am Gerät lässt sich die Automatik abschalten.
 - **VPN über Firewalls und Router** (OPNsense, pfSense und OpenWrt): Hinter ihnen liegen mehrere Netze. Das VPN verbindet nur, was beim Verbinden einzeln ausgewählt ist, der Agent weist alles andere ab. Netze mit eigenem Gateway oder einer Adresse vom Anbieter bietet er nicht an.
 - **Installieren**: „Agent installieren“ → „OPNsense, NAS und andere“, als root. Auf der OPNsense geht das in der Shell (Punkt 8 im Menü).
@@ -415,7 +417,9 @@ Du gibst eine neue Version zuerst an Testgeräte und danach für alle frei, bei 
 
 Ältere Agents arbeiten mit einem neueren Server weiter. Braucht eine Funktion einen neueren Agent, steht das am Gerät (`Agents/AgentFeatures.cs`).
 
-**So läuft ein Update** (ab Agent 0.57.0, `src/Bastion.Agent/Updates`):
+**Linux und macOS ab Agent 0.86.0:** Dort ersetzt ein Agent in Go den bisherigen in .NET. Die Pakete behalten ihre Namen (`linux-x64`, `osx-arm64` …), der Wechsel ist ein normales Agent-Update. Er wartet aber auf eine eigene Freigabe je Gerät, über Testgeräte oder für alle. Die alte Programmdatei bleibt als `bastion-agent-dotnet` liegen, „Agent zurückstellen“ auf der Geräteseite startet sie wieder und hält das Gerät dort. Code: `Updates/AgentSwitch.cs` am Server, auch für den Bildschirmteil, `takeover_unix.go` im Agent. Den Bildschirmteil in .NET bekommen nur Geräte mit grafischer Oberfläche, aus demselben Agent-Paket (`screen-linux-x64` …).
+
+**So läuft ein Update** (ab Agent 0.57.0, `src/Bastion.Agent/Updates` und `src/Bastion.Agent.Go/update.go`):
 
 1. Angebot prüfen, Paket laden, Prüfsumme prüfen. Jeder Agent nimmt nur an, was sein eigener Server signiert hat. Dessen Schlüssel merkt er sich beim ersten Verbinden.
 2. Die neue Version startet neben der alten und muss sich mit den Zugangsdaten des Geräts am Server anmelden können. Klappt das nicht, bleibt die alte.

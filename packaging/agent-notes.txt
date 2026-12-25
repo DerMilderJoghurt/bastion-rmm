@@ -1,2 +1,3 @@
-Neu ist ein kleiner Agent für Geräte, auf denen der bisherige nicht läuft: OPNsense, pfSense, NAS, Router mit OpenWrt und Linux ohne systemd.
-Für Windows, Linux und Mac ändert sich in dieser Version nichts.
+Linux und Mac bekommen einen neuen, schlankeren Agent. Er wartet auf deine Freigabe, zurückstellen geht jederzeit. Sichere Bastion vorher und beginne mit einem Testgerät.
+Der kleine Agent für OPNsense, NAS und Router spielt jetzt Updates ein, installiert Programme und misst Checks.
+Für Windows ändert sich in dieser Version nichts.

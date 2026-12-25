@@ -1,0 +1,77 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "ping",
+  "name": "Ping",
+  "version": "1.0.0",
+  "minServer": "0.76.0",
+  "minAgent": "0.81.0",
+  "entry": "Bastion.Sensors.Ping.PingSensor",
+  "category": "Netzwerk",
+  "description": "Prüft vom Gerät aus, ob eine Adresse antwortet, wie lange die Antwort braucht und wie viele Pakete verloren gehen.",
+  "icon": "M12 12h.01M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M5.6 18.4a9 9 0 0 1 0-12.8M18.4 5.6a9 9 0 0 1 0 12.8",
+  "tags": ["ICMP"],
+  "intervalSeconds": 900,
+  "timeoutSeconds": 240,
+  "liveSeconds": 5,
+  "liveSettings": { "count": "1" },
+  "subject": "address",
+  "fields": [
+    { "key": "address", "label": "Adresse", "type": "host", "required": true, "placeholder": "zum Beispiel 192.0.2.1 oder server.example.com", "hint": "Name oder IP-Adresse, so wie das Gerät sie erreicht." },
+    { "key": "count", "label": "Anzahl Pings", "type": "number", "default": "4", "min": 1, "max": 20, "hint": "Mehr Pings machen den Paketverlust genauer." },
+    { "key": "timeout", "label": "Zeitlimit je Ping", "type": "number", "default": "1000", "min": 100, "max": 10000, "unit": "ms", "hint": "Kommt bis dahin keine Antwort, gilt der Ping als verloren." }
+  ],
+  "values": [
+    { "key": "avg", "label": "Antwortzeit", "unit": "ms", "decimals": 1 },
+    { "key": "max", "label": "Längste Antwortzeit", "unit": "ms", "decimals": 1 },
+    { "key": "min", "label": "Kürzeste Antwortzeit", "unit": "ms", "decimals": 1 },
+    { "key": "loss", "label": "Paketverlust", "unit": "%", "decimals": 0 }
+  ],
+  "limits": [
+    { "key": "avgWarning", "label": "Warnung ab Antwortzeit", "value": "avg", "level": "warning", "default": 200, "min": 1, "max": 10000 },
+    { "key": "avgError", "label": "Kritisch ab Antwortzeit", "value": "avg", "level": "error", "default": 500, "min": 1, "max": 10000 },
+    { "key": "lossWarning", "label": "Warnung ab Paketverlust", "value": "loss", "level": "warning", "min": 1, "max": 100 },
+    { "key": "lossError", "label": "Kritisch ab Paketverlust", "value": "loss", "level": "error", "default": 50, "min": 1, "max": 100 }
+  ],
+  "view": {
+    "title": "Antwortzeit",
+    "main": "avg",
+    "lines": [ { "value": "avg", "label": "Ø" }, { "value": "max", "label": "Max" } ],
+    "tiles": [
+      { "label": "Letzte", "value": "avg", "of": "last" },
+      { "label": "Ø (Zeitraum)", "value": "avg", "of": "avg" },
+      { "label": "Max (Zeitraum)", "value": "max", "of": "max" },
+      { "label": "Paketverlust", "value": "loss", "of": "avg" }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Netzwerk": "Network",
+      "Prüft vom Gerät aus, ob eine Adresse antwortet, wie lange die Antwort braucht und wie viele Pakete verloren gehen.": "Checks from the device whether an address responds, how long the reply takes and how many packets are lost.",
+      "Adresse": "Address",
+      "zum Beispiel 192.0.2.1 oder server.example.com": "for example 192.0.2.1 or server.example.com",
+      "Name oder IP-Adresse, so wie das Gerät sie erreicht.": "Name or IP address as the device reaches it.",
+      "Anzahl Pings": "Number of pings",
+      "Mehr Pings machen den Paketverlust genauer.": "More pings make the packet loss more precise.",
+      "Zeitlimit je Ping": "Timeout per ping",
+      "Kommt bis dahin keine Antwort, gilt der Ping als verloren.": "If there is no reply by then, the ping counts as lost.",
+      "Antwortzeit": "Response time",
+      "Längste Antwortzeit": "Longest response time",
+      "Kürzeste Antwortzeit": "Shortest response time",
+      "Paketverlust": "Packet loss",
+      "Warnung ab Antwortzeit": "Warning from response time",
+      "Kritisch ab Antwortzeit": "Critical from response time",
+      "Warnung ab Paketverlust": "Warning from packet loss",
+      "Kritisch ab Paketverlust": "Critical from packet loss",
+      "Letzte": "Latest",
+      "Ø (Zeitraum)": "Avg (period)",
+      "Max (Zeitraum)": "Max (period)",
+      "Ø": "Avg",
+      "Max": "Max",
+      "{0}/{1} Antworten, Ø {2} ms": "{0}/{1} replies, avg {2} ms",
+      "Keine Antwort von {0}": "No reply from {0}",
+      "Der Name {0} ließ sich nicht auflösen": "The name {0} could not be resolved",
+      "Ping geht auf diesem Gerät nicht: {0}": "Ping does not work on this device: {0}"
+    }
+  }
+}

@@ -136,7 +136,7 @@ function run(argv) {
 var macProcess = regexp.MustCompile(`^\s*(\d+)\s+(\d+)\s+(.+?)\s*$`)
 
 func (m macControl) running(ctx context.Context) []runningApp {
-	_, out := sys.Run(ctx, 15*time.Second, "/bin/ps", "-axo", "pid=,uid=,comm=")
+	_, out := sys.Run(ctx, 15*time.Second, "/bin/ps", "-ax", "-o", "pid=", "-o", "uid=", "-o", "comm=")
 	return selectApps(out, string(m))
 }
 

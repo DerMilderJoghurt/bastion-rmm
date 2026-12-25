@@ -25,16 +25,17 @@ var snapSocket = "/run/snapd.socket"
 func SnapInstalled() bool { return sys.Linux && sys.IsFile(snapExe) && sys.Exists(snapSocket) }
 
 type snap struct {
-	Name          string `json:"name"`
-	Title         string `json:"title"`
-	Summary       string `json:"summary"`
-	Version       string `json:"version"`
-	Status        string `json:"status"`
-	Type          string `json:"type"`
-	Confinement   string `json:"confinement"`
-	InstallDate   string `json:"install-date"`
-	InstalledSize int64  `json:"installed-size"`
-	Publisher     struct {
+	Name            string `json:"name"`
+	Title           string `json:"title"`
+	Summary         string `json:"summary"`
+	Version         string `json:"version"`
+	Status          string `json:"status"`
+	Type            string `json:"type"`
+	Confinement     string `json:"confinement"`
+	InstallDate     string `json:"install-date"`
+	InstalledSize   int64  `json:"installed-size"`
+	TrackingChannel string `json:"tracking-channel"`
+	Publisher       struct {
 		DisplayName string `json:"display-name"`
 	} `json:"publisher"`
 }

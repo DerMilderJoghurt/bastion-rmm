@@ -110,6 +110,8 @@ type software struct {
 	Installed    *string `json:"installed"` // JJJJ-MM-TT
 	SizeBytes    *int64  `json:"sizeBytes"`
 	CanUninstall bool    `json:"canUninstall"`
+	// FromSource ist das Quellpaket. Alpine führt Schwachstellen darunter.
+	FromSource *string `json:"fromSource,omitempty"`
 }
 
 type service struct {

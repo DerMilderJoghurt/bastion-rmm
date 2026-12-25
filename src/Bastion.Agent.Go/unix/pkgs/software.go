@@ -140,38 +140,57 @@ func SoftwareAction(ctx context.Context, _ sys.Request) sys.Result {
 	return sys.Data(fmt.Sprintf("%d Anwendungen", len(list)), list)
 }
 
-// Uninstall entfernt „dpkg|curl“, „rpm|curl“, „flatpak|org.example.App@max“ oder „snap|firefox“. Nimmt apt dabei weitere
-// Pakete mit, passiert zuerst nichts: Die Antwort nennt sie, und erst mit der bestätigten Liste in „with“ wird entfernt.
-func Uninstall(ctx context.Context, r sys.Request) sys.Result {
-	if sys.Mac {
-		return sys.Fail("Deinstallieren geht hier nur unter Windows und Linux, auf dem Mac über „Software installieren“.")
+// splitSoftware zerlegt „dpkg|curl“, „rpm|curl“, „flatpak|org.example.App@max“ oder „snap|firefox“; shown ist der Name für Meldungen.
+func splitSoftware(args sys.Args) (source, name, manager, shown string) {
+	if s := small(); s != nil {
+		// Die Liste kommt vom Kern, dort trennt ein Doppelpunkt.
+		if source, name, _ = strings.Cut(args["id"], ":"); source != cmp.Or(s.listed, s.id) || !ValidName(name) {
+			return "", "", "", ""
+		}
+		return source, name, s.id, name
 	}
-	source, name, _ := strings.Cut(r.Args["id"], "|")
-	manager := source
+	source, name, _ = strings.Cut(args["id"], "|")
 	switch source {
 	case "dpkg":
 		manager = "apt"
 	case "rpm":
 		manager = main()
 	case "flatpak", "snap":
+		manager = source
 	default:
-		return sys.Fail("Ungültige Anwendung.")
+		return "", "", "", ""
 	}
 	if !ValidName(name) {
-		return sys.Fail("Ungültige Anwendung.")
+		return "", "", "", ""
+	}
+	shown = name
+	if app, user := splitUser(name); source == "flatpak" && user != "" {
+		shown = app + " (" + user + ")"
+	}
+	return source, name, manager, shown
+}
+
+// checkUninstall sagt, ob sich das Programm deinstallieren lässt: seinen Namen oder, warum nicht. Nimmt apt weitere Pakete mit, nennt die
+// Antwort sie, und erst mit der bestätigten Liste in „with“ geht es weiter.
+func checkUninstall(ctx context.Context, args sys.Args) (refusal *sys.Result, shown string) {
+	no := func(text string) (*sys.Result, string) { return sys.Ptr(sys.Fail(text)), shown }
+	if sys.Mac {
+		return no("Deinstallieren geht hier nur unter Windows und Linux, auf dem Mac über „Software installieren“.")
+	}
+	source, name, manager, shown := splitSoftware(args)
+	if name == "" {
+		return no("Ungültige Anwendung.")
+	}
+	if s := small(); s != nil {
+		return s.checkRemoval(ctx, name, args["with"]), shown
 	}
 	if manager == "apt" {
 		code, plan := sys.Run(ctx, 30*time.Second, "/usr/bin/apt-get", "-s", "remove", "--", name)
 		if code != 0 {
-			return sys.Fail("„" + name + "“ lässt sich nicht entfernen: " + sys.LastLine(plan))
+			return no("„" + name + "“ lässt sich nicht entfernen: " + sys.LastLine(plan))
 		}
-		others := slices.DeleteFunc(aptRemovals(plan), func(n string) bool { return n == name })
-		if len(others) > maxRemovals {
-			return sys.Fail(fmt.Sprintf("Ohne „%s“ müssten %d weitere Pakete weg. So viel entfernt Bastion nicht auf einmal, bitte am Gerät erledigen.", name, len(others)))
-		}
-		agreed := strings.Split(r.Args["with"], ",")
-		if slices.ContainsFunc(others, func(n string) bool { return !slices.Contains(agreed, n) }) {
-			return sys.Result{Message: fmt.Sprintf("Dabei würden auch %d weitere Pakete entfernt: %s", len(others), strings.Join(others, ", ")), Output: sys.Ptr(strings.Join(others, ","))}
+		if refusal := agree(name, slices.DeleteFunc(aptRemovals(plan), func(n string) bool { return n == name }), args["with"]); refusal != nil {
+			return refusal, shown
 		}
 	} else if source == "rpm" {
 		if code, needed := sys.Run(ctx, 30*time.Second, "/usr/bin/rpm", "-e", "--test", "--", name); code != 0 {
@@ -181,39 +200,55 @@ func Uninstall(ctx context.Context, r sys.Request) sys.Result {
 			for i := range lines {
 				lines[i] = strings.TrimSpace(lines[i])
 			}
-			return sys.Fail("„" + name + "“ lässt sich nicht entfernen, andere Pakete brauchen es: " + strings.Join(lines, ", "))
+			return no("„" + name + "“ lässt sich nicht entfernen, andere Pakete brauchen es: " + strings.Join(lines, ", "))
 		}
 	}
-	command, err := command(ctx, manager, name, "uninstall", "", nil)
-	if err != nil {
-		return sys.Fail(err.Error())
+	if _, err := command(ctx, manager, name, "uninstall", "", nil); err != nil {
+		return no(err.Error())
 	}
-	shown := name
-	if source == "flatpak" {
-		if app, user := splitUser(name); user != "" {
-			shown = app + "“ für „" + user
+	return nil, shown
+}
+
+// Uninstall antwortet auf sw.uninstall. Was dagegen spricht, steht sofort in der Antwort, sonst reiht es den Auftrag ein.
+func Uninstall(ctx context.Context, r sys.Request) sys.Result {
+	refusal, shown := checkUninstall(ctx, r.Args)
+	if refusal != nil {
+		return *refusal
+	}
+	args := map[string]string{"id": r.Args["id"]}
+	if with := r.Args["with"]; with != "" {
+		args["with"] = with
+	}
+	return queued(Updates.installs.add(opRemove, shown, args))
+}
+
+// uninstall entfernt einen Eintrag aus dem Reiter „Software“ und meldet das Ergebnis.
+func (q *jobs) uninstall(ctx context.Context, x *job) string {
+	source, name, manager, shown := splitSoftware(x.args)
+	tool, problem := or(source, "dpkg"), ""
+	// Seit dem Einreihen kann sich etwas geändert haben, auch welche Pakete mit gehen.
+	refusal, _ := checkUninstall(ctx, x.args)
+	if refusal != nil {
+		problem = refusal.Message
+	} else if c, err := command(ctx, manager, name, "uninstall", "", nil); err != nil {
+		problem = err.Error()
+	} else {
+		tool = c.Tool
+		code, text, err := q.repeat(ctx, x, x.log.Line, func() (*int, string, string) {
+			x.log.Line("[start] " + c.Display())
+			exit, out := c.stream(ctx, 30*time.Minute, x.log.Add)
+			x.log.Line(fmt.Sprintf("[ende] Exit-Code %d", exit))
+			if exit == 0 {
+				return &exit, "", out
+			}
+			return &exit, "Deinstallation von „" + shown + "“ fehlgeschlagen: " + or(sys.LastLine(out), fmt.Sprintf("Code %d", exit)), out
+		})
+		if x.ExitCode = code; err != nil {
+			problem = err.Error()
+		} else if problem = text; problem == "" {
+			x.log.Line("[fertig] „" + shown + "“ deinstalliert.")
 		}
 	}
-	// Der Server wartet höchstens 45 Sekunden. Dauert es länger, läuft die Deinstallation im Hintergrund weiter.
-	done := make(chan sys.Result, 1)
-	go func() {
-		code, out := command.run(30 * time.Minute).Run(context.WithoutCancel(ctx))
-		problem := ""
-		if code != 0 {
-			problem = "Deinstallation von „" + shown + "“ fehlgeschlagen: " + or(sys.LastLine(out), fmt.Sprintf("Code %d", code))
-		}
-		job := sys.NewId()
-		report.Reports.Add(report.Run{Action: report.Uninstall, Key: source + "|" + name, Title: name, Source: command.Tool, Error: problem, Code: &code, Output: out, JobId: job})
-		if problem != "" {
-			done <- sys.Result{Message: problem, Output: sys.Ptr(sys.ReportPrefix + job)}
-			return
-		}
-		done <- sys.Ok("„" + shown + "“ deinstalliert.")
-	}()
-	select {
-	case result := <-done:
-		return result
-	case <-time.After(25 * time.Second):
-		return sys.Ok("Deinstallation von „" + shown + "“ läuft noch im Hintergrund. Bitte die Liste gleich neu laden.")
-	}
+	report.Reports.Add(report.Run{Action: report.Uninstall, Key: x.args["id"], Title: or(shown, x.Name), Source: tool, Error: problem, Code: x.ExitCode, Output: x.log.String(), JobId: x.Id})
+	return problem
 }

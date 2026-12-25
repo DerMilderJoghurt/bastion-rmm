@@ -84,7 +84,7 @@ remove_files() {
     done
     for home in /var/root /Users/*; do
         [ -d "$home" ] || continue
-        rm -rf "$home/.net/bastion-agent" "$home/.net/bastion-agent-previous" "$home/.net/bastion-agent.new"
+        rm -rf "$home/.net/bastion-agent" "$home/.net/bastion-agent-previous" "$home/.net/bastion-agent.new" "$home/.net/bastion-agent-dotnet"
         rm -f "$home/Library/Application Support/Bastion/agent-window.json" "$home/Library/Application Support/Bastion/agent-window-search.json"
         rmdir "$home/.net" "$home/Library/Application Support/Bastion" 2>/dev/null
     done

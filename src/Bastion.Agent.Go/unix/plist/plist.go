@@ -285,3 +285,6 @@ func (d Dict) Int(key string) (int64, bool) {
 	}
 	return 0, false
 }
+
+// On sagt, ob ein Schalter ausdrücklich an ist.
+func (d Dict) On(key string) bool { on, _ := d[key].(bool); return on }

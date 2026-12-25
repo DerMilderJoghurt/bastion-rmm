@@ -9,8 +9,9 @@ namespace Bastion.Server.Agents;
 /// <param name="Kind">active, locked, disconnected, empty (an, aber niemand angemeldet) oder null (Gerät nicht online oder Agent zu alt).</param>
 /// <param name="Since">Seit wann, bei „active“ immer null.</param>
 /// <param name="Users">Alle Angemeldeten, die wichtigsten zuerst.</param>
+/// <param name="Desktop">Der Bildschirm lässt sich fernsteuern. Unter Linux kann eine grafische Oberfläche später dazukommen.</param>
 /// <param name="Last">Zuletzt angemeldeter Benutzer, wenn gerade niemand da ist oder es nicht bekannt ist.</param>
-public sealed record SessionView(string? Kind, DateTimeOffset? Since, IReadOnlyList<SessionUserView> Users, string? Last, string? Note = null);
+public sealed record SessionView(string? Kind, DateTimeOffset? Since, IReadOnlyList<SessionUserView> Users, string? Last, string? Note = null, bool Desktop = false);
 /// <param name="User">Mit Domäne oder Gerätename davor, siehe <see cref="DeviceSessions.Full(string, string)"/>.</param>
 public sealed record SessionUserView(string User, string State, DateTimeOffset? Since);
 

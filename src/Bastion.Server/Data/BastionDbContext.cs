@@ -197,6 +197,8 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.InventoryErrorsJson).HasColumnType("jsonb");
             e.Property(x => x.SessionsJson).HasColumnType("jsonb");
             e.Property(x => x.AgentUpdateJson).HasColumnType("jsonb");
+            e.Property(x => x.OldAgentVersion).HasMaxLength(64);
+            e.Property(x => x.AgentSwitch).HasMaxLength(8);
             e.Property(x => x.ShutdownKind).HasMaxLength(16);
             e.Property(x => x.LogPosition).HasMaxLength(64);
             e.Property(x => x.SoftwareJson).HasColumnType("jsonb");

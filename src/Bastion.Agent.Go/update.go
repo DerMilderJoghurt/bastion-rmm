@@ -309,6 +309,9 @@ func freeSpace(dir string) int64 {
 
 func previousOf(installed string) string { return installed + "-previous" }
 
+// keepOld darf das bisherige Programm aufheben, bevor es nach einem gelungenen Update verschwindet.
+var keepOld = func(previous string) {}
+
 // duplicate legt eine zweite Datei mit demselben Inhalt an, wo es geht als weiteren Namen, der keinen Platz braucht.
 func duplicate(from, to string) error {
 	os.Remove(to)
@@ -494,6 +497,7 @@ func (u *updater) delivered() {
 		return
 	}
 	c.confirmUpdate()
+	keepOld(previousOf(p.Installed))
 	logs.Info("Update", "Agent %s hat übernommen, %s wird entfernt", p.To, p.From)
 	u.report(p.To, "done", "")
 	os.Remove(previousOf(p.Installed))
@@ -542,20 +546,21 @@ func startGuard(c *config, previous string) error {
 	return errors.New("Der Wächter für das Update startet nicht.")
 }
 
-// detached startet ein Programm des Agents, das ihn überlebt. Der Zwischenschritt „detach“ sorgt dafür, dass kein beendeter Prozess liegen bleibt.
+// detached startet ein Programm, das den Agent überlebt. Der Zwischenschritt „detach“ sorgt dafür, dass kein beendeter Prozess liegen bleibt.
+// Ihn macht immer die eigene Programmdatei: Nach dem Wechsel vom .NET-Agent ist der Wächter dessen Programm, und das kennt ihn nicht.
 func detached(c *config, exe string, args ...string) error {
-	cmd := exec.Command(exe, append([]string{"detach"}, args...)...)
+	cmd := exec.Command(c.program(), append([]string{"detach", exe}, args...)...)
 	cmd.Env = append(os.Environ(), "BASTION_DATA_DIR="+c.dir)
 	cmd.Dir = "/"
 	return cmd.Run()
 }
 
 func detachCommand(args []string) int {
-	exe, err := os.Executable()
-	if err != nil || len(args) == 0 {
+	if len(args) < 2 {
 		return 1
 	}
-	cmd := exec.Command(exe, args...)
+	leaveGroup()
+	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Dir = "/"
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {

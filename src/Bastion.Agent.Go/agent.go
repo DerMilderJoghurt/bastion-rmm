@@ -77,7 +77,8 @@ func (a *agent) run(ctx context.Context) {
 		if a.reset.Swap(false) {
 			attempt = 0
 		} else if err != nil {
-			logs.Warn("Verbindung", "%v", err)
+			// install.sh sucht diesen Text und den des abgelehnten Tokens im Log.
+			logs.Warn("Verbindung", "Verbindung fehlgeschlagen: %v", err)
 		}
 		pause := delays[min(attempt, len(delays)-1)]*time.Second + time.Duration(rand.IntN(3000))*time.Millisecond
 		attempt++
@@ -232,7 +233,7 @@ func register(ctx context.Context, c *config) (*agentState, error) {
 	defer response.Body.Close()
 	answer, _ := io.ReadAll(io.LimitReader(response.Body, 64*1024))
 	if response.StatusCode == http.StatusUnauthorized {
-		return nil, errors.New("der Server nimmt das Installations-Token nicht an")
+		return nil, errors.New("das Enrollment-Token wurde vom Server abgelehnt")
 	}
 	if response.StatusCode/100 != 2 {
 		return nil, fmt.Errorf("der Server antwortet mit %s", response.Status)

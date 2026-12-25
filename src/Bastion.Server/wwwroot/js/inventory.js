@@ -66,10 +66,10 @@
 
     // ---- Software ----
     const Badges = { dpkg: 'outline', rpm: 'outline', flatpak: 'brand', snap: 'brand' };
-    const SourceText = { msi: 'MSI', msi32: 'MSI (32 Bit)', exe: 'Setup', exe32: 'Setup (32 Bit)', dpkg: 'APT', rpm: 'RPM', flatpak: 'Flatpak', snap: 'Snap', app: 'App', brew: 'Homebrew (Terminal)', cask: 'Homebrew (App)', agent: 'Bastion' };
+    const SourceText = { msi: 'MSI', msi32: 'MSI (32 Bit)', exe: 'Setup', exe32: 'Setup (32 Bit)', dpkg: 'APT', rpm: 'RPM', flatpak: 'Flatpak', snap: 'Snap', apk: 'APK', opkg: 'OPKG', pkg: 'pkg', plugin: 'Plugin', app: 'App', brew: 'Homebrew (Terminal)', cask: 'Homebrew (App)', agent: 'Bastion' };
     // Abgleich mit der Paketverwaltung (nur wenn das Gerät online ist; ab 0.22.0, Linux/macOS und „Aktualisieren“ ab 0.23.0).
     const appsWanted = root.dataset.apps === '1', windows = root.dataset.os === 'windows', canInstall = root.dataset.canInstall === '1';
-    const MgrName = { winget: 'Winget', ...Object.fromEntries((window.bastionSources || []).map(s => [s.id, s.name])), apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman', brew: 'Homebrew', cask: 'Homebrew', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate', office: 'Office' };
+    const MgrName = { winget: 'Winget', ...Object.fromEntries((window.bastionSources || []).map(s => [s.id, s.name])), apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman', apk: 'APK', opkg: 'OPKG', pkg: 'pkg', opnsense: 'OPNsense', truenas: 'TrueNAS', plugin: 'Unraid', brew: 'Homebrew', cask: 'Homebrew', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate', office: 'Office' };
     let apps = null, managers = [], extras = [], matches = new Map(), adopting = null, compared = new Set(), searching = false, queue = false;
     const Queue = window.bastionInstalls;
     const takeApps = d => { apps = d.apps || []; managers = d.managers || []; extras = d.extras || []; compared = new Set(d.compared || []); searching = !!d.job; queue = !!d.queue; matches = new Map((d.matches || []).map(c => [c.app, c])); };
@@ -175,12 +175,12 @@
                 box.append(el('span', 'badge upd', `↑ ${m.available}`));
                 const waits = Queue?.find(`${m.source}:${m.id}`, false, true);
                 if (waits) box.append(Queue.badge(waits));
-                else if (canInstall && window.bastionApps) {
+                else if (canInstall && window.bastionApps && m.source !== 'opnsense') {
                     const b = el('button', 'button small secondary', 'Aktualisieren'); b.type = 'button';
                     b.addEventListener('click', () => { b.disabled = true; window.bastionApps.upgrade(m.source, m.id, s.name); });
                     box.append(b);
                 }
-                u.append(box); u.title = `${MgrName[m.source] || m.source}: ${m.id}`;
+                u.append(box); u.title = m.source === 'opnsense' ? 'Die OPNsense aktualisiert sich nur im Ganzen. Das geht im Reiter „Updates“.' : `${MgrName[m.source] || m.source}: ${m.id}`;
             }
             else if (m?.note) { u.append(el('span', 'badge outline', 'Über Windows')); u.title = m.note; }
             else { u.append(el('span', 'muted fine', 'Aktuell')); if (m) u.title = `${MgrName[m.source] || m.source}: ${m.id}`; }

@@ -70,6 +70,11 @@ func query(ctx context.Context, path string) (sys.Node, error) {
 	return sys.Parse(string(data))
 }
 
+// Raw, Describe und Moment braucht auch der Bereich „Container“ im Reiter „System“.
+func Raw(ctx context.Context, path string) (sys.Node, error) { return query(ctx, path) }
+func Describe(row sys.Node) Container                        { return container(row) }
+func Moment(n sys.Node) *time.Time                           { return moment(n) }
+
 func silent(err error) sys.Result { return sys.Fail("Docker antwortet nicht: " + err.Error()) }
 
 // Container ist ContainerDto.

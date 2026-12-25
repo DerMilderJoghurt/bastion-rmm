@@ -7,7 +7,7 @@ namespace Bastion.Server.Demo;
 internal static class DemoInventory
 {
     /// <summary>Die Demo zeigt Geräte mit der Agent-Version, die zu diesem Server gehört. Nur dann ist alles freigeschaltet.</summary>
-    public const string AgentVersion = "0.85.0";
+    public const string AgentVersion = "0.86.0";
     internal const long MB = 1L << 20, GB = 1L << 30;
 
     private sealed record Release(string Version, string Build, string? Kb);
@@ -293,6 +293,8 @@ internal static class DemoInventory
             new(m.Container ? null : m.Maker, m.Container ? null : m.Model, m.Container ? null : (m.Virtual ? "VM-" : "DEMO") + (40000 + m.Index * 73), m.Joined ? DemoData.DomainOf(m.Site) : "WORKGROUP", m.IsServer ? "Server" : "Workstation", user, now.AddDays(-(m.Behind == 2 ? 47 : m.IsServer ? 12 : 1 + m.Index % 4)).AddMinutes(-m.Index * 11),
                 release.Build, display, "Europe/Berlin", m.Laptop, m.Joined ? $"OU={(m.IsServer ? "Server" : "Arbeitsplätze")},DC={string.Join(",DC=", DemoData.DomainOf(m.Site).Split('.'))}" : null,
                 m.Container ? VirtualKinds.Lxc : m.Platform != "linux" ? null : m.Virtual ? VirtualKinds.Kvm : VirtualKinds.None),
-            Drives(m), [new(m.Laptop ? "WLAN" : "Ethernet", m.MacAddress, [m.Ip], true)], Health(m, updates, now), Software(m, now), Services(m), Hardware(m), Users(m, now), Roles(m), snapshots, BitLocker(m), BitLockerIssue: m is { Windows: true, IsServer: true } ? new(BitLockerIssueDto.Feature) : null);
+            Drives(m), [new(m.Laptop ? "WLAN" : "Ethernet", m.MacAddress, [m.Ip], true)], Health(m, updates, now), Software(m, now), Services(m), Hardware(m), Users(m, now), Roles(m), snapshots, BitLocker(m), BitLockerIssue: m is { Windows: true, IsServer: true } ? new(BitLockerIssueDto.Feature) : null,
+            // Ein Gerät, das vom bisherigen Agent in .NET kam und zurückgestellt werden kann.
+            OldAgent: m.Name == "DO-DB-01" ? "0.85.0" : null);
     }
 }

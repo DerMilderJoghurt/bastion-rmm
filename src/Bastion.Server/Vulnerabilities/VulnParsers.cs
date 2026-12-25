@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml;
+using System.Xml.Linq;
 
 namespace Bastion.Server.Vulnerabilities;
 
@@ -484,6 +485,58 @@ internal static partial class VulnParsers
         => Rebuild().Match(ecosystem) is { Success: true } a ? (ecosystem[0] == 'A' ? "almalinux:" : "rocky:") + a.Groups[1].Value
             : RedHat().Match(ecosystem) is { Success: true } r ? "redhat:" + r.Groups[1].Value
             : ecosystem.StartsWith("openSUSE:Leap ", StringComparison.Ordinal) ? "opensuse:" + ecosystem[14..] : null;
+
+    // ---- Alpine: Quellpaket → erste behobene Version → Kennungen ----
+    [GeneratedRegex(@"\bCVE-\d{4}-\d{4,}\b")] private static partial Regex CveIn();
+
+    public static IEnumerable<VulnItem> Alpine(JsonElement root)
+    {
+        // Steht eine Lücke bei mehreren Versionen, gilt sie erst mit der neuesten als behoben.
+        var found = new Dictionary<(long Cve, string Package), string>();
+        foreach (var package in root.Arr("packages").Select(p => p.Obj("pkg")))
+        {
+            if (package.Str("name") is not { Length: > 0 } name || package.Obj("secfixes") is not { ValueKind: JsonValueKind.Object } fixes) continue;
+            // „0“ heißt: Alpine war nie betroffen.
+            foreach (var fix in fixes.EnumerateObject().Where(f => f.Name is { Length: > 1 and <= MaxVersion } && f.Value.ValueKind == JsonValueKind.Array))
+                foreach (var id in fix.Value.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String).SelectMany(e => CveIn().Matches(e.GetString()!)).Select(m => CveId.Parse(m.Value)).OfType<long>())
+                    if (!found.TryGetValue((id, name), out var old) || VersionOrder.Compare(VersionOrder.Apk, fix.Name, old) > 0) found[(id, name)] = fix.Name;
+        }
+        return found.GroupBy(f => f.Key.Cve).Select(g => new VulnItem(new CveRow(g.Key, null, null, null, null, null, 0), g.Select(f => new RangeRow(g.Key, "", f.Key.Package, null, false, f.Value, false)).ToList()));
+    }
+
+    // ---- FreeBSD: VuXML ----
+    public static IEnumerable<VulnItem> VuXml(Stream xml)
+    {
+        // Die Datei nennt eine DTD im Netz. Sie wird nicht geladen.
+        using var reader = XmlReader.Create(xml, new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null, IgnoreWhitespace = true, IgnoreComments = true });
+        reader.MoveToContent();
+        reader.Read();
+        while (!reader.EOF)
+        {
+            if (reader.NodeType != XmlNodeType.Element || reader.LocalName != "vuln") { reader.Read(); continue; }
+            var vuln = (XElement)XNode.ReadFrom(reader);
+            IEnumerable<XElement> Of(XElement e, string name) => e.Elements().Where(x => x.Name.LocalName == name);
+            if (Of(vuln, "cancelled").Any()) continue;
+            var ids = vuln.Descendants().Where(e => e.Name.LocalName == "cvename").Select(e => CveId.Parse(e.Value.Trim())).OfType<long>().Distinct().Take(500).ToList();
+            if (ids.Count == 0) continue;
+            var ranges = new List<(string Package, string? From, bool Exclusive, string? To, bool Inclusive)>();
+            foreach (var part in Of(vuln, "affects").Elements().Where(e => e.Name.LocalName is "package" or "system"))
+            {
+                var names = Of(part, "name").Select(n => n.Value.Trim()).Where(n => n.Length is > 0 and <= 200).Distinct().ToList();
+                foreach (var range in Of(part, "range"))
+                {
+                    string? Value(string name) => Of(range, name).FirstOrDefault()?.Value.Trim() is { Length: > 0 and <= MaxVersion } v ? v : null;
+                    var (lt, le, gt, ge, eq) = (Value("lt"), Value("le"), Value("gt"), Value("ge"), Value("eq"));
+                    if ((lt ?? le ?? gt ?? ge ?? eq) is null) continue;
+                    foreach (var name in names) ranges.Add(eq is not null ? (name, eq, false, eq, true) : (name, gt ?? ge, gt is not null, lt ?? le, lt is null && le is not null));
+                }
+            }
+            if (ranges.Count is 0 or > 5000) continue;
+            var text = VulnNames.Clip(Of(vuln, "topic").FirstOrDefault()?.Value.Trim(), MaxText);
+            foreach (var id in ids)
+                yield return new VulnItem(new CveRow(id, null, null, text, null, null, 0), ranges.Distinct().Select(r => new RangeRow(id, "", r.Package, r.From, r.Exclusive, r.To, r.Inclusive)).ToList());
+        }
+    }
 
     // ---- Microsoft ----
     /// <summary>Hersteller und Produkt der Zeilen, die nur sagen, welches Update (KB) eine Version bringt, z. B. 6.0.25 bei .NET. Ob ein Programm betroffen ist, entscheiden sie nicht.</summary>

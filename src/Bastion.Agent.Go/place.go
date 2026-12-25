@@ -52,6 +52,8 @@ func newPlace(dir string) (*place, error) {
 	switch p.kind {
 	case "freebsd", "opnsense", "pfsense", "synology":
 		folder = "/usr/local/bastion-agent"
+	case "launchd":
+		folder = "/usr/local/bastion-agent"
 	case "procd":
 		p.logs, p.size = "/tmp/bastion-agent-log", 1
 	case "qnap":
@@ -87,6 +89,9 @@ func newPlace(dir string) (*place, error) {
 		// Unter Linux mit systemd liegen die Daten dort, wo sie der .NET-Agent hat.
 		if p.kind == "systemd" && dir == "" {
 			p.data = "/var/lib/bastion-agent"
+		}
+		if p.kind == "launchd" && dir == "" {
+			p.data = "/Library/Application Support/BastionRMM"
 		}
 	}
 	return p, nil
@@ -353,6 +358,17 @@ WantedBy=multi-user.target
 			restartCommand: [][]string{{"-", "systemctl", "daemon-reload"}, {"-", "systemctl", "reset-failed", serviceName}, {"systemctl", "restart", serviceName}},
 			stopCommand:    [][]string{{"-", "systemctl", "stop", serviceName}},
 		}
+	case "launchd":
+		const label = "system/de.bastion-rmm.agent"
+		file := "/Library/LaunchDaemons/de.bastion-rmm.agent.plist"
+		return &serviceSetup{
+			files:   []serviceFile{{path: file, mode: 0o644, text: launchdFile(p)}},
+			enable:  [][]string{{"-", "launchctl", "enable", label}},
+			disable: [][]string{{"-", "launchctl", "bootout", label}},
+			// Der alte Dienst verschwindet erst nach einem Moment, so lange lehnt launchd den neuen ab.
+			restartCommand: [][]string{{"/bin/sh", "-c", "launchctl bootout " + label + " 2>/dev/null; n=0; until launchctl bootstrap system " + file + " 2>/dev/null; do n=$((n + 1)); [ $n -lt 30 ] || exit 1; sleep 1; done"}},
+			stopCommand:    [][]string{{"-", "launchctl", "bootout", label}},
+		}
 	case "openrc":
 		return &serviceSetup{
 			files: []serviceFile{{path: "/etc/init.d/bastion-agent", mode: 0o755, text: `#!/sbin/openrc-run
@@ -469,6 +485,23 @@ run_rc_command "$1"
 		}
 	}
 	return self
+}
+
+func launchdFile(p *place) string {
+	text := func(s string) string { return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s) }
+	return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>de.bastion-rmm.agent</string>
+    <key>ProgramArguments</key><array><string>` + text(p.program) + `</string></array>
+    <key>EnvironmentVariables</key><dict><key>BASTION_DATA_DIR</key><string>` + text(p.data) + `</string></dict>
+    <key>WorkingDirectory</key><string>/</string>
+    <key>RunAtLoad</key><true/>
+    <key>KeepAlive</key><true/>
+</dict>
+</plist>
+`
 }
 
 func sysvFiles(script, run string) []serviceFile {

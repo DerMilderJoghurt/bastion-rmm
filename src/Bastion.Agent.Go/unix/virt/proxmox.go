@@ -81,21 +81,22 @@ func pveGet(ctx context.Context, timeout time.Duration, path string, more ...str
 
 // Guest ist PveGuestDto.
 type Guest struct {
-	Id       string  `json:"id"`
-	VmId     int64   `json:"vmId"`
-	Type     string  `json:"type"`
-	Name     string  `json:"name"`
-	Node     string  `json:"node"`
-	Status   string  `json:"status"`
-	Cpu      float64 `json:"cpu"`
-	Cpus     int64   `json:"cpus"`
-	Mem      int64   `json:"mem"`
-	MaxMem   int64   `json:"maxMem"`
-	MaxDisk  int64   `json:"maxDisk"`
-	Uptime   int64   `json:"uptime"`
-	Template bool    `json:"template"`
-	Lock     *string `json:"lock"`
-	Tags     *string `json:"tags"`
+	Id        string  `json:"id"`
+	VmId      int64   `json:"vmId"`
+	Type      string  `json:"type"`
+	Name      string  `json:"name"`
+	Node      string  `json:"node"`
+	Status    string  `json:"status"`
+	Cpu       float64 `json:"cpu"`
+	Cpus      int64   `json:"cpus"`
+	Mem       int64   `json:"mem"`
+	MaxMem    int64   `json:"maxMem"`
+	MaxDisk   int64   `json:"maxDisk"`
+	Uptime    int64   `json:"uptime"`
+	Template  bool    `json:"template"`
+	Lock      *string `json:"lock"`
+	Tags      *string `json:"tags"`
+	Snapshots *int    `json:"snapshots"`
 }
 
 func percent(n sys.Node) float64 { return math.Round(sys.Val(n.Real())*1000) / 10 }
@@ -129,7 +130,7 @@ func listGuests(ctx context.Context, _ sys.Request) sys.Result {
 	if problem != "" {
 		return sys.Fail(problem)
 	}
-	result := sys.Data(fmt.Sprintf("%d Gäste", len(list)), list)
+	result := sys.Data(fmt.Sprintf("%d Gäste", len(list)), withSnapshots(list, config))
 	if len(*result.Output) > maxOutput {
 		return sys.Fail(fmt.Sprintf("Zu viele Gäste (%d) für eine Antwort.", len(list)))
 	}
@@ -155,16 +156,24 @@ type Snapshot struct {
 	Time        *time.Time `json:"time"`
 	Parent      *string    `json:"parent"`
 	VmState     bool       `json:"vmState"`
+	Current     bool       `json:"current"` // Der Gast läuft auf diesem Snapshot weiter.
 }
 
 func parseSnapshots(all sys.Node) []Snapshot {
 	list := []Snapshot{}
+	// „current“ ist kein Snapshot, sondern der laufende Stand. Sein Vorgänger sagt, wo man gerade ist.
+	here := ""
+	for _, s := range all.Items() {
+		if s.Get("name").Str() == "current" {
+			here = s.Get("parent").Str()
+		}
+	}
 	for _, s := range all.Items() {
 		name := s.Get("name").Str()
 		if name == "" || name == "current" {
 			continue
 		}
-		one := Snapshot{Name: name, Description: sys.Str(strings.TrimSpace(s.Get("description").Str())), Parent: sys.Str(s.Get("parent").Str()), VmState: s.Get("vmstate").Text() == "1"}
+		one := Snapshot{Name: name, Description: sys.Str(strings.TrimSpace(s.Get("description").Str())), Parent: sys.Str(s.Get("parent").Str()), VmState: s.Get("vmstate").Text() == "1", Current: name == here}
 		if at := sys.Val(s.Get("snaptime").Int()); at > 0 {
 			one.Time = sys.Ptr(time.Unix(at, 0).UTC())
 		}

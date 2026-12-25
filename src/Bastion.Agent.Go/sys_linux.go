@@ -470,8 +470,9 @@ func isAgentProcess(pid int) bool {
 }
 
 // leaveGroup holt den Wächter eines Updates aus der cgroup des Dienstes, sonst beendet ihn die Dienstverwaltung gleich mit.
+// Im Container (LXC) nimmt die oberste Gruppe keine Prozesse auf, dort geht init.scope.
 func leaveGroup() {
-	for _, file := range []string{"/sys/fs/cgroup/cgroup.procs", "/sys/fs/cgroup/unified/cgroup.procs", "/sys/fs/cgroup/openrc/cgroup.procs"} {
+	for _, file := range []string{"/sys/fs/cgroup/init.scope/cgroup.procs", "/sys/fs/cgroup/cgroup.procs", "/sys/fs/cgroup/systemd/cgroup.procs", "/sys/fs/cgroup/unified/cgroup.procs", "/sys/fs/cgroup/openrc/cgroup.procs"} {
 		if f, err := os.OpenFile(file, os.O_WRONLY, 0); err == nil {
 			_, _ = f.WriteString(strconv.Itoa(os.Getpid()))
 			f.Close()

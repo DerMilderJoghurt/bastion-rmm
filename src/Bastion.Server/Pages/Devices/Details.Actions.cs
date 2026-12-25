@@ -233,6 +233,33 @@ public sealed partial class DetailsModel
         return Done(id, new(true, $"Update auf {PendingUpdate} angefordert. Der Agent testet die neue Version neben der alten, startet danach neu und ist kurz offline."));
     }
 
+    /// <summary>„Zurückstellen“ (ab 0.82.0): Linux und macOS wechseln auf den bisherigen .NET-Agent und bleiben dort.</summary>
+    public async Task<IActionResult> OnPostAgentOldAsync(Guid id, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.AgentsUpdate, track: false, ct);
+        if (agent is null) return denied!;
+        if (agent.OldAgentVersion is not { } old) return await FailedAsync("agent.old", agent, "Der bisherige Agent liegt auf diesem Gerät nicht mehr.", ct);
+        if (!tracker.IsConnected(id)) return await FailedAsync("agent.old", agent, "Das Gerät ist offline.", ct);
+        var result = await actions.RunAsync(id, AgentActions.OldAgent, new Dictionary<string, string>(), CurrentUser, ct);
+        if (!result.Ok) return await FailedAsync("agent.old", agent, result.Message, ct);
+        // Erst danach: Sonst bliebe ein Gerät ohne Updates, das gar nicht gewechselt hat.
+        await switches.SetAsync(db, [id], AgentSwitch.Old, CancellationToken.None);
+        await audit.WriteAsync("agent.old", agent, $"{agent.AgentVersion} → {old}", CancellationToken.None);
+        return Done(id, new(true, $"Das Gerät wechselt zurück auf Agent {old} und ist kurz offline. Es bleibt dabei, bis du es wieder umstellst."));
+    }
+
+    /// <summary>„Auf den neuen Agent umstellen“ (ab 0.82.0): gibt den Umstieg für dieses Gerät frei.</summary>
+    public async Task<IActionResult> OnPostAgentGoAsync(Guid id, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.AgentsUpdate, track: false, ct);
+        if (agent is null) return denied!;
+        await switches.SetAsync(db, [id], AgentSwitch.Go, ct);
+        await audit.WriteAsync("agent.go", agent, agent.AgentVersion, ct);
+        Device = agent;
+        if (PendingUpdate is not { } version) return Done(id, new(true, "Das Gerät ist für den neuen Agent freigegeben. Es wechselt, sobald eine passende Version verteilt wird."));
+        return Done(id, new(true, await offers.PushAsync(agent) ? $"Das Gerät wechselt jetzt auf Agent {version} und ist kurz offline. Meldet er sich nicht, startet der bisherige nach zehn Minuten wieder." : $"Das Gerät wechselt auf Agent {version}, sobald es online ist."));
+    }
+
     /// <summary>„Agent neu starten“ (ab 0.68.8): nur der Dienst, nicht das Gerät.</summary>
     public async Task<IActionResult> OnPostAgentRestartAsync(Guid id, CancellationToken ct)
     {

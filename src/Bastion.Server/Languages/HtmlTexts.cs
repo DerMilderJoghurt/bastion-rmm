@@ -16,7 +16,7 @@ public static class HtmlTexts
     /// <summary>Attribute, die Menschen lesen.</summary>
     private static readonly HashSet<string> Readable = new(StringComparer.OrdinalIgnoreCase)
     {
-        "title", "placeholder", "aria-label", "alt", "label", "data-tip", "data-confirm", "data-title", "data-label", "data-empty", "data-ask", "data-text", "data-hint", "data-none", "data-what", "data-name-label",
+        "title", "placeholder", "aria-label", "alt", "label", "data-tip", "data-confirm", "data-confirm-title", "data-confirm-ok", "data-title", "data-label", "data-empty", "data-ask", "data-ask-ok", "data-text", "data-hint", "data-none", "data-what", "data-name-label",
     };
 
     public static bool IsReadable(string attribute) => Readable.Contains(attribute);

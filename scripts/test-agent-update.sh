@@ -2,7 +2,7 @@
 # Prüft, ob sich lange nicht verbundene Agents noch aktualisieren: Veröffentlichte alte Agents melden sich am Server aus diesem Stand an und
 # müssen sich selbst auf den Agent aus diesem Stand bringen. Läuft nur unter Linux, dort startet eine Schleife den Agent neu statt systemd.
 #   ./scripts/test-agent-update.sh [Release:Agent-Version ...]
-# Braucht .NET SDK, curl, psql und eine leere PostgreSQL-Datenbank:
+# Braucht .NET SDK, Go, curl, psql und eine leere PostgreSQL-Datenbank:
 #   BASTION_TEST_DB="Host=localhost;Database=bastion_update;Username=bastion;Password=bastion"  (dazu PGHOST, PGDATABASE, PGUSER, PGPASSWORD für psql)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -30,19 +30,24 @@ value() { psql -XtAc "$1"; }
 [ -z "$(value "select to_regclass('agents')")" ] || { echo "Die Datenbank ist nicht leer." >&2; exit 1; }
 
 echo "Baue Agent $version und Server"
-mkdir -p "$work/packages" "$work/new"
-dotnet publish src/Bastion.Agent/Bastion.Agent.csproj -c Release -r linux-x64 -o "$work/new" -v quiet --nologo
-cp packaging/linux/* packaging/unix/* "$work/new/"
-chmod 0755 "$work/new/bastion-agent" "$work/new"/*.sh
-tar -czf "$work/packages/bastion-agent-linux-x64.tar.gz" -C "$work/new" --owner=0 --group=0 .
+mkdir -p "$work/packages"
+src/Bastion.Agent.Go/build.sh "$version" "$work/packages" linux-x64
 dotnet publish src/Bastion.Server/Bastion.Server.csproj -c Release -o "$work/server" -v quiet --nologo
 
-(cd "$work/server" && ConnectionStrings__Default="$db" \
-  Bastion__Tls__Mode=Off Bastion__Tls__HttpPort="$port" Bastion__Tls__DataDirectory="$work/data" Bastion__EnrollmentToken="$token" Bastion__AgentPackagesPath="$work/packages" \
-  Bastion__Admin__Username=test Bastion__Admin__Password="$token" exec dotnet Bastion.Server.dll) > "$work/server.log" 2>&1 &
-pids+=($!)
-for _ in $(seq 60); do kill -0 "${pids[0]}" 2>/dev/null || break; curl -sf -o /dev/null "http://127.0.0.1:$port/login" && break; sleep 1; done
-curl -sf -o /dev/null "http://127.0.0.1:$port/login" || { echo "Der Server startet nicht." >&2; exit 1; }
+serve() {
+  (cd "$work/server" && ConnectionStrings__Default="$db" \
+    Bastion__Tls__Mode=Off Bastion__Tls__HttpPort="$port" Bastion__Tls__DataDirectory="$work/data" Bastion__EnrollmentToken="$token" Bastion__AgentPackagesPath="$work/packages" \
+    Bastion__Admin__Username=test Bastion__Admin__Password="$token" exec dotnet Bastion.Server.dll) >> "$work/server.log" 2>&1 &
+  server=$!
+  pids+=("$server")
+  for _ in $(seq 60); do kill -0 "$server" 2>/dev/null || break; curl -sf -o /dev/null "http://127.0.0.1:$port/login" && return; sleep 1; done
+  echo "Der Server startet nicht." >&2; exit 1
+}
+serve
+# Der Umstieg vom Agent in .NET auf den in Go braucht eine Freigabe. Der Server liest sie beim Start, die Tabelle legt er selbst an.
+value "insert into settings (key, value) values ('agent.go', 'go')" > /dev/null
+kill "$server"; wait "$server" || true
+serve
 
 old=()
 for entry in "$@"; do

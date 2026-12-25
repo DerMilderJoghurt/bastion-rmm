@@ -187,9 +187,9 @@
         </div>
     </div>
     <div class="device-actions">
-        @if (Model.CanRemote)
+        @if (Model.CanRemote || Model.AwaitsDesktop)
         {
-            <form method="post" asp-page-handler="Remote" data-fn="remote" data-needs-online data-tip="@offTip" class="@offClass" target="bastion-remote-@d.Id.ToString("N")" data-popup="max">
+            <form method="post" asp-page-handler="Remote" data-fn="remote" data-needs-desktop hidden="@Model.AwaitsDesktop" data-needs-online data-tip="@offTip" class="@offClass" target="bastion-remote-@d.Id.ToString("N")" data-popup="max">
                 <button type="submit" class="button" disabled="@(!Model.Online)" title="@(Model.CanControl ? "Bildschirm im Browser sehen und steuern" : "Bildschirm im Browser ansehen (ohne Steuerung)")">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4M10 8l4 2-4 2z" /></svg>
                     Fernwartung
@@ -388,6 +388,10 @@
                     {
                         <form method="post" asp-page-handler="AgentUpdate" asp-route-tab="@Model.Tab"><button type="submit" class="menu-item"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V8M7 13l5-5 5 5M4 4h16" /></svg> Agent jetzt aktualisieren</button></form>
                         <form method="post" asp-page-handler="AgentRestart" asp-route-tab="@Model.Tab" data-ask="Den Agent auf „@d.Hostname“ neu starten? Das Gerät selbst läuft weiter. Offene Fernwartungen, Shells und Übertragungen dorthin brechen ab." data-ask-ok="Neu starten"><button type="submit" class="menu-item" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Agent neu starten</button></form>
+                        @if (d.OldAgentVersion is { } oldAgent)
+                        {
+                            <form method="post" asp-page-handler="AgentOld" asp-route-tab="@Model.Tab" data-ask="„@d.Hostname“ auf den bisherigen Agent @oldAgent zurückstellen? Kennung, Verlauf und Einstellungen bleiben. Das Gerät bekommt danach keine Agent-Updates mehr, bis du es wieder umstellst. Offene Fernwartungen, Shells und Übertragungen dorthin brechen ab." data-ask-ok="Agent zurückstellen"><button type="submit" class="menu-item" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" /></svg> Agent zurückstellen</button></form>
+                        }
                     }
                     @if (Model.CanLog)
                     {
@@ -991,6 +995,11 @@ else
                     @if (wu is { } w) { <p class="muted fine">Windows-Update: <span class="badge @w.Style">@w.Text</span></p> }
                     @if (Model.PendingUpdate is { } upd) { <p class="muted fine">@(Model.AutoUpdate ? $"Update auf {upd} folgt automatisch." : $"Update auf {upd} verfügbar.")</p> }
                     @if (Model.AutoUpdate && Model.PlannedUpdate is { } planned) { <p class="muted fine">@planned</p> }
+                    @if (Model.SwitchWait is not Bastion.Server.Updates.AgentSwitchWait.None and var wait)
+                    {
+                        <p class="muted fine">@(wait == Bastion.Server.Updates.AgentSwitchWait.Old ? "Zurückgestellt: Das Gerät bleibt beim bisherigen Agent und bekommt keine Agent-Updates." : "Für dieses Gerät gibt es einen neuen Agent. Der Umstieg wartet auf deine Freigabe.")</p>
+                        @if (Model.CanUpdateAgent) { <form method="post" asp-page-handler="AgentGo" asp-route-tab="@Model.Tab" data-ask="„@d.Hostname“ auf den neuen Agent umstellen? Kennung, Verlauf und Einstellungen bleiben. Meldet er sich nicht, startet der bisherige nach zehn Minuten von selbst wieder." data-ask-ok="Umstellen"><button type="submit" class="button secondary small">Auf den neuen Agent umstellen</button></form> }
+                    }
                     @if (Model.FailedUpdate is { } failedUpdate) { <p class="fine agent-update-failed">Letzter Versuch @Local(failedUpdate.Utc, "dd.MM. HH:mm"): @failedUpdate.Message</p> }
                 </div>
                 <div>

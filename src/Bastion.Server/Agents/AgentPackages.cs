@@ -4,8 +4,11 @@ using Microsoft.Extensions.Options;
 
 namespace Bastion.Server.Agents;
 
-/// <summary>Small: der kleine Agent in Go für Firewalls, NAS, Router und Linux, auf denen kein .NET läuft (ab 0.81.0).</summary>
-public enum AgentOs { Windows, Linux, MacOs, Small }
+/// <summary>
+/// Small: der kleine Agent in Go für Firewalls, NAS, Router und Linux ohne systemd (ab 0.81.0).
+/// Screen: kein Agent, sondern der .NET-Teil für den Bildschirm unter Linux und macOS (ab 0.82.0), siehe <see cref="Updates.ScreenPackages"/>.
+/// </summary>
+public enum AgentOs { Windows, Linux, MacOs, Small, Screen }
 
 /// <summary>Eine Zielplattform des Agents, z. B. linux-x64.</summary>
 public sealed record AgentPlatform(string Rid, AgentOs Os, string Name, string Architecture)
@@ -14,8 +17,9 @@ public sealed record AgentPlatform(string Rid, AgentOs Os, string Name, string A
     public bool IsSmall => Os == AgentOs.Small;
     /// <summary>Unter diesem Namen sucht das Installations-Skript sein Paket: x64 oder arm64, beim kleinen Agent die ganze Kennung.</summary>
     public string ListName => IsSmall ? Rid : Rid.Split('-')[1];
-    public string FileName => $"bastion-agent-{Rid}{(IsWindows ? ".zip" : ".tar.gz")}";
-    public string ContentType => IsWindows ? "application/zip" : "application/gzip";
+    private bool IsZip => IsWindows || Os == AgentOs.Screen;
+    public string FileName => $"bastion-agent-{Rid}{(IsZip ? ".zip" : ".tar.gz")}";
+    public string ContentType => IsZip ? "application/zip" : "application/gzip";
 }
 
 /// <summary>Ein vorhandenes Agent-Paket auf dem Server.</summary>
@@ -50,6 +54,18 @@ public sealed class AgentPackageCatalog(IOptions<BastionOptions> options, IWebHo
         new("go-linux-riscv64", AgentOs.Small, "NAS, Router, kleines Linux", "RISC-V"),
     ];
 
+    /// <summary>Bildschirmteile. Sie stecken im selben Paket, sind aber nichts zum Installieren und stehen deshalb nicht in <see cref="Platforms"/>.</summary>
+    public static readonly IReadOnlyList<AgentPlatform> Screens =
+    [
+        new("screen-linux-x64", AgentOs.Screen, "Linux", "x64"),
+        new("screen-linux-arm64", AgentOs.Screen, "Linux", "ARM64"),
+        new("screen-osx-x64", AgentOs.Screen, "macOS", "Intel"),
+        new("screen-osx-arm64", AgentOs.Screen, "macOS", "Apple Silicon"),
+    ];
+
+    /// <summary>Alles, was in einem Agent-Paket stecken kann.</summary>
+    public static IEnumerable<AgentPlatform> Contents => Platforms.Concat(Screens);
+
     private readonly ConcurrentDictionary<string, (DateTime Stamp, long Size, string Hash)> _hashes = new();
 
     public string Directory
@@ -75,7 +91,7 @@ public sealed class AgentPackageCatalog(IOptions<BastionOptions> options, IWebHo
         => (FindPlatform(reported) ?? FindPlatform((osPlatform switch { "windows" => "win", "macos" => "osx", var os => os }) + "-" + architecture))?.Rid;
 
     /// <summary>Alle Plattformen zusammen, ohne die Dateien zu lesen.</summary>
-    public long SizeOf(string? directory = null) => Platforms.Select(p => new FileInfo(System.IO.Path.Combine(directory ?? Directory, p.FileName))).Where(f => f.Exists).Sum(f => f.Length);
+    public long SizeOf(string? directory = null) => Contents.Select(p => new FileInfo(System.IO.Path.Combine(directory ?? Directory, p.FileName))).Where(f => f.Exists).Sum(f => f.Length);
 
     /// <summary>Liefert das Paket für eine Plattform oder null, wenn es auf dem Server fehlt.</summary>
     /// <param name="directory">Ordner eines hochgeladenen Pakets, sonst das Paket aus dem Image.</param>

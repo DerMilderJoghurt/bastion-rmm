@@ -12,9 +12,9 @@ internal static class DemoFirewall
     private const string Version = "26.7.5", Newer = "26.7.6";
 
     private static readonly SmallAgentDto Small = new("opnsense", "freebsd",
-        [AgentActions.AgentRestart, AgentActions.Folders, AgentActions.InventorySection, AgentActions.Log, AgentActions.LogVerbose, AgentActions.Message, AgentActions.NetCheck, AgentActions.NetControl, AgentActions.NetDevice, AgentActions.NetScan,
-            AgentActions.FirewallConfig, AgentActions.ProcessKill, AgentActions.Processes, AgentActions.Restart, AgentActions.Shutdown, AgentActions.ServiceControl, AgentActions.Services, AgentActions.SnmpWalk, AgentActions.Software,
-            AgentActions.SpeedTest, AgentActions.SystemList, AgentActions.Updates, AgentActions.LocalUsers, AgentActions.WakeOnLan],
+        [AgentActions.AgentRestart, AgentActions.Check, AgentActions.Folders, AgentActions.InventorySection, AgentActions.Log, AgentActions.LogVerbose, AgentActions.Message, AgentActions.NetCheck, AgentActions.NetControl, AgentActions.NetDevice, AgentActions.NetScan,
+            AgentActions.FirewallConfig, AgentActions.ProcessKill, AgentActions.Processes, AgentActions.Restart, AgentActions.Shutdown, AgentActions.ServiceControl, AgentActions.Services, AgentActions.SnmpWalk, AgentActions.Software, AgentActions.SoftwareUninstall,
+            AgentActions.SpeedTest, AgentActions.SystemList, AgentActions.UpdateAction, AgentActions.Updates, AgentActions.LocalUsers, AgentActions.WakeOnLan],
         [RemoteChannelKinds.Files, RemoteChannelKinds.Net, RemoteChannelKinds.Shell, RemoteChannelKinds.Tunnel]);
 
     private static readonly (string Name, string Version, string Text)[] Packages =
@@ -67,7 +67,7 @@ internal static class DemoFirewall
         var outside = $"198.51.100.{20 + m.Site}";
         string Card(int n) => $"02:00:5E:{m.Site:X2}:FF:{n:X2}";
         var updates = new UpdateStateDto(now.AddHours(-3), "OPNsense",
-            [new("opnsense", "opnsense", null, null, null, null, "available", null, false, "OPNsense", Version, Newer), new("os-acme-client", "os-acme-client", null, null, null, null, "available", null, false, "OPNsense", "4.10", "4.11"), new("kernel", "kernel", null, null, null, null, "available", null, true, "OPNsense", Version, Newer)],
+            [new("opnsense:opnsense", "opnsense", null, null, null, null, "available", null, false, "OPNsense", Version, Newer), new("opnsense:os-acme-client", "os-acme-client", null, null, null, null, "available", null, false, "OPNsense", "4.10", "4.11"), new("opnsense:kernel", "kernel", null, null, null, null, "available", null, true, "OPNsense", Version, Newer)],
             [], null, 0, null, null, false, true);
         var snapshots = new Dictionary<string, object>
         {
@@ -93,7 +93,7 @@ internal static class DemoFirewall
             [new("/", null, "zfs", disk, (long)(disk * (1 - m.Used)), true, true)],
             [new("igc0", Card(1), [outside], true), new("igc1", Card(2), [m.Ip], true)],
             new(null, false, [], [], OsUpdates: 3, OsUpdateList: updates.Available),
-            [.. Packages.Select((p, i) => new SoftwareDto("pkg|" + p.Name, p.Name, p.Version, null, null, "pkg", "machine", null, DateOnly.FromDateTime(now.AddDays(-34 - i).DateTime), (2 + i * 3) * DemoInventory.MB, false, Detail: p.Text))],
+            [.. Packages.Select((p, i) => new SoftwareDto("pkg:" + p.Name, p.Name, p.Version, null, null, "pkg", "machine", null, DateOnly.FromDateTime(now.AddDays(-34 - i).DateTime), (2 + i * 3) * DemoInventory.MB, p.Name.StartsWith("os-", StringComparison.Ordinal), Detail: p.Text))],
             [.. Services.Select((s, i) => new ServiceDto(s.Name, s.Text, s.On ? "running" : "stopped", s.On ? "auto" : "manual", s.On ? 700 + i * 311 : 0, null, null))],
             new(new(m.Cpu, m.Cores, m.Cores, 1, "x64", "Beispiel Systems", "1.21.1", "2026-05-12", m.Maker, m.Model, null),
                 [new("igc0", "Beispiel 2.5-Gigabit Ethernet", "ethernet", true, Card(1), [outside], ["198.51.100.1"], ["127.0.0.1"], 1_000_000_000, true, null, true, [24]), new("igc1", "Beispiel 2.5-Gigabit Ethernet", "ethernet", true, Card(2), [m.Ip], [], [], 2_500_000_000, false, null, false, [24])],

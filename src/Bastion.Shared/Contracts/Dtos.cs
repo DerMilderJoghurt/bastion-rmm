@@ -44,7 +44,8 @@ public sealed record InventoryDto(
     InventorySyncDto? Sync = null,
     IReadOnlyDictionary<string, string>? SnapshotErrors = null,
     IReadOnlyList<string>? Incomplete = null,
-    SmallAgentDto? Small = null);
+    SmallAgentDto? Small = null,
+    string? OldAgent = null);
 
 /// <summary>Meldet nur der kleine Agent in Go (ab 0.81.0): was er auf diesem System kann. Alles andere bietet der Server dort nicht an.</summary>
 /// <param name="System">opnsense, pfsense, openwrt, synology, qnap, unraid, truenas, alpine …, sonst freebsd oder linux.</param>
@@ -318,6 +319,8 @@ public static class AgentActions
     /// damit neu. Das Geheimnis steht in den Args, sie gehören nie ins Log.
     /// </summary>
     public const string Rejoin = "agent.rejoin";
+    /// <summary>Linux und macOS: zurück auf den bisherigen .NET-Agent, der seit dem Umstieg auf Go auf dem Gerät liegt (ab 0.86.0). Keine Args.</summary>
+    public const string OldAgent = "agent.old";
 
     /// <summary>Nur den Dienst des Agents neu starten (ab Agent 0.72.0).</summary>
     public const string AgentRestart = "agent.restart";

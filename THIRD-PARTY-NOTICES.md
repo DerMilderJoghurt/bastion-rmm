@@ -39,6 +39,8 @@ Bastion liefert diese Daten nicht mit, der Server lädt sie im Betrieb direkt be
 | [Security Update Guide](https://msrc.microsoft.com/update-guide) | Microsoft |
 | [Debian Security Tracker](https://security-tracker.debian.org/) | Debian |
 | [Ubuntu OVAL](https://security-metadata.canonical.com/oval/) | Canonical |
+| [Alpine secdb](https://secdb.alpinelinux.org/) | Alpine Linux |
+| [FreeBSD VuXML](https://vuxml.freebsd.org/) | FreeBSD Project |
 | [OSV](https://osv.dev/) für Red Hat, AlmaLinux, Rocky Linux und openSUSE | die jeweilige Distribution |
 
 ## Daten für die Weltkarte und den Internetanbieter
@@ -51,7 +53,7 @@ Auch diese Daten lädt der Server im Betrieb selbst, sie liegen weder im Reposit
 | [GeoNames](https://www.geonames.org/) (Postleitzahlen) | CC BY 4.0 |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright), nur wenn die Straßenkarte eingeschaltet ist, der Browser lädt sie dann direkt | ODbL |
 
-## Kleiner Agent (Go)
+## Agent in Go
 
 | Modul | Lizenz |
 |---|---|
@@ -59,6 +61,7 @@ Auch diese Daten lädt der Server im Betrieb selbst, sie liegen weder im Reposit
 | github.com/creack/pty | MIT |
 | github.com/andybalholm/brotli | MIT |
 | github.com/gosnmp/gosnmp | BSD-2-Clause |
+| github.com/ebitengine/purego (nur macOS) | Apache-2.0 |
 | golang.org/x/sys | BSD-3-Clause |
 | golang.org/x/crypto/x509roots/fallback (Liste der Zertifizierungsstellen von Mozilla) | BSD-3-Clause, Liste MPL-2.0 |
 

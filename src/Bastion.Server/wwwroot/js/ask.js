@@ -111,7 +111,7 @@
         e.preventDefault();
         e.stopImmediatePropagation();
         const submitter = e.submitter;
-        if (await window.bastionConfirm(form.dataset.ask)) {
+        if (await window.bastionConfirm(form.dataset.ask, { ok: form.dataset.askOk })) {
             form.dataset.asked = '1';
             form.requestSubmit(submitter && submitter.form === form ? submitter : undefined);
         }

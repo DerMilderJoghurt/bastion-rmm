@@ -52,9 +52,9 @@ jobs:
         run: |
           touch assets/wintun.dll assets/wintun-LICENSE.txt
           go vet . && GOOS=windows go vet . && GOOS=darwin go vet ./... && go test .
-      - name: Kleinen Agent testen
+      - name: Agent in Go testen
         working-directory: src/Bastion.Agent.Go
-        run: go vet ./... && GOOS=freebsd go vet $(GOOS=freebsd go list -deps . | grep ^bastion-agent) && go test ./... && sh -n install.sh && sh -n uninstall.sh
+        run: go vet ./... && GOOS=darwin go vet ./... && GOOS=freebsd go vet $(GOOS=freebsd go list -deps . | grep ^bastion-agent) && go test ./... && sh -n install.sh && sh -n uninstall.sh
       - run: dotnet restore BastionRmm.slnx
       - run: dotnet build BastionRmm.slnx -c Release --no-restore
       - run: dotnet test BastionRmm.slnx -c Release --no-build
@@ -82,6 +82,10 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: src/Bastion.Agent.Go/go.mod
+          cache-dependency-path: src/Bastion.Agent.Go/go.sum
       - run: ./scripts/test-agent-update.sh
 
   server-image:
@@ -154,21 +158,17 @@ jobs:
 
       - name: Installationsdateien beilegen
         run: |
-          case "${{ matrix.rid }}" in
-            win-*)   cp packaging/windows/* publish/${{ matrix.rid }}/ ;;
-            linux-*) cp packaging/linux/* packaging/unix/*   publish/${{ matrix.rid }}/ ;;
-            osx-*)   cp packaging/macos/* packaging/unix/*   publish/${{ matrix.rid }}/ ;;
-          esac
+          case "${{ matrix.rid }}" in win-*) cp packaging/windows/* publish/${{ matrix.rid }}/ ;; esac
 
       - name: Paket packen
         run: |
           mkdir -p dist
           out="publish/${{ matrix.rid }}"
-          name="bastion-agent-${{ env.AGENT_VERSION }}-${{ matrix.rid }}"
+          # Für Linux und macOS entsteht hier nur der Bildschirmteil, der Agent selbst kommt aus Go.
           case "${{ matrix.rid }}" in
-            win-*) (cd "$out" && zip -qr "$GITHUB_WORKSPACE/dist/$name.zip" .) ;;
-            *)     chmod 0755 "$out/bastion-agent" "$out"/*.sh
-                   tar -czf "dist/$name.tar.gz" -C "$out" --owner=0 --group=0 . ;;
+            win-*) (cd "$out" && zip -qr "$GITHUB_WORKSPACE/dist/bastion-agent-${{ env.AGENT_VERSION }}-${{ matrix.rid }}.zip" .) ;;
+            *)     chmod 0755 "$out/bastion-agent"
+                   (cd "$out" && zip -q "$GITHUB_WORKSPACE/dist/bastion-agent-${{ env.AGENT_VERSION }}-screen-${{ matrix.rid }}.zip" bastion-agent) ;;
           esac
           ls -l dist
 
@@ -178,8 +178,8 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  small-agent:
-    name: Kleiner Agent
+  go-agent:
+    name: Agent in Go
     needs: [version, build]
     runs-on: ubuntu-latest
     steps:
@@ -197,14 +197,14 @@ jobs:
           ls -l
       - uses: actions/upload-artifact@v7
         with:
-          name: bastion-agent-small
+          name: bastion-agent-go
           path: dist/*
           if-no-files-found: error
 
   release:
     name: GitHub-Release
     if: needs.version.outputs.release == 'true'
-    needs: [version, server-image, agent, small-agent]
+    needs: [version, server-image, agent, go-agent]
     runs-on: ubuntu-latest
     permissions:
       contents: write

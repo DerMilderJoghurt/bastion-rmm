@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/tls"
@@ -52,36 +54,56 @@ func loadConfig() (*config, error) {
 			}
 		}
 	}
-	c, err := loadConfigFrom(dir)
-	if err != nil {
+	// Der .NET-Agent liest auch appsettings.json neben dem Programm. Wer dort etwas eingetragen hat, behält es beim Umstieg.
+	c := &config{dir: dir, file: filepath.Join(dir, "config.json")}
+	if err := c.read(filepath.Join(filepath.Dir(ownProgram), "appsettings.json")); err != nil {
+		return nil, err
+	}
+	if err := c.read(c.file); err != nil {
 		return nil, err
 	}
 	_ = os.Setenv("BASTION_DATA_DIR", dir) // auch die Programme, die der Agent von sich selbst startet, sollen dieselben Daten finden
-	for name, field := range map[string]*string{"BASTION_SERVER_URL": &c.ServerURL, "BASTION_ENROLLMENT_TOKEN": &c.EnrollmentToken, "BASTION_SERVER_THUMBPRINT": &c.ServerCertificateThumbprint} {
-		if v := os.Getenv(name); v != "" {
+	// Bastion__… sind die Namen, die der .NET-Agent kennt.
+	for name, field := range map[string]*string{"SERVER_URL ServerUrl": &c.ServerURL, "ENROLLMENT_TOKEN EnrollmentToken": &c.EnrollmentToken, "SERVER_THUMBPRINT ServerCertificateThumbprint": &c.ServerCertificateThumbprint} {
+		if v := environment(name); v != "" {
 			*field = v
 		}
 	}
-	if v := os.Getenv("BASTION_ALLOW_INSECURE_HTTP"); v != "" {
+	if v := environment("ALLOW_INSECURE_HTTP AllowInsecureHttp"); v != "" {
 		c.AllowInsecureHTTP = v == "1" || strings.EqualFold(v, "true")
+	}
+	if v := environment("AUTO_UPDATE AutoUpdate"); v != "" {
+		on := v == "1" || strings.EqualFold(v, "true")
+		c.AutoUpdate = &on
 	}
 	return c, nil
 }
 
 func loadConfigFrom(dir string) (*config, error) {
 	c := &config{dir: dir, file: filepath.Join(dir, "config.json")}
-	data, err := os.ReadFile(c.file)
+	return c, c.read(c.file)
+}
+
+// read übernimmt, was in der Datei steht. Fehlt sie, bleibt alles, wie es ist.
+func (c *config) read(file string) error {
+	data, err := os.ReadFile(file)
 	if errors.Is(err, os.ErrNotExist) {
-		return c, nil
+		return nil
 	}
 	if err != nil {
-		return c, err
+		return err
 	}
-	file := struct{ Bastion *config }{c}
-	if err := json.Unmarshal(data, &file); err != nil {
-		return c, fmt.Errorf("%s ist nicht lesbar: %w", c.file, err)
+	content := struct{ Bastion *config }{c}
+	if err := json.Unmarshal(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")), &content); err != nil {
+		return fmt.Errorf("%s ist nicht lesbar: %w", file, err)
 	}
-	return c, nil
+	return nil
+}
+
+// environment sucht „SERVER_URL ServerUrl“ als BASTION_SERVER_URL, sonst als Bastion__ServerUrl.
+func environment(names string) string {
+	own, dotnet, _ := strings.Cut(names, " ")
+	return cmp.Or(os.Getenv("BASTION_"+own), os.Getenv("Bastion__"+dotnet))
 }
 
 func (c *config) save() error {

@@ -22,7 +22,7 @@ COPY src/Bastion.Agent.Go/install.sh src/Bastion.Agent.Go/uninstall.sh src/Basti
 RUN dotnet publish src/Bastion.Server/Bastion.Server.csproj -c Release -a $TARGETARCH \
       --no-restore -o /app ${VERSION:+-p:Version=$VERSION} -p:UseAppHost=false
 
-# ---- Agent-Pakete für alle Plattformen (einmal gebaut, für beide Image-Architekturen gleich) ----
+# ---- Agent für Windows und der Bildschirmteil für Linux und macOS, beide in .NET (einmal gebaut, für beide Image-Architekturen gleich) ----
 # Die Version kommt aus AgentVersion.props, nicht aus VERSION. Ohne Änderung am Agent nimmt Docker diese Stufe aus dem Cache.
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS agents
 ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
@@ -32,29 +32,26 @@ WORKDIR /src
 COPY Directory.Build.props AgentVersion.props ./
 COPY src/Bastion.Shared/ src/Bastion.Shared/
 COPY src/Bastion.Agent/ src/Bastion.Agent/
+# Der Agent trägt die Skripte zum Entfernen für Linux und macOS in sich, deshalb der ganze Ordner.
 COPY packaging/ packaging/
 RUN set -eu; mkdir -p /packages; \
     for rid in win-x64 win-arm64 linux-x64 linux-arm64 osx-x64 osx-arm64; do \
       out=/out/$rid; \
       dotnet publish src/Bastion.Agent/Bastion.Agent.csproj -c Release -r $rid -o $out; \
       case $rid in \
-        win-*)   cp packaging/windows/* $out/ && (cd $out && zip -qr /packages/bastion-agent-$rid.zip .) ;; \
-        linux-*) cp packaging/linux/* packaging/unix/* $out/ ;; \
-        osx-*)   cp packaging/macos/* packaging/unix/* $out/ ;; \
-      esac; \
-      case $rid in \
-        win-*) ;; \
-        *) chmod 0755 $out/bastion-agent $out/*.sh && tar -czf /packages/bastion-agent-$rid.tar.gz -C $out --owner=0 --group=0 . ;; \
+        win-*) cp packaging/windows/* $out/ && (cd $out && zip -qr /packages/bastion-agent-$rid.zip .) ;; \
+        *)     chmod 0755 $out/bastion-agent && (cd $out && zip -q /packages/bastion-agent-screen-$rid.zip bastion-agent) ;; \
       esac; \
     done; \
     ls -l /packages
 
-# ---- Kleiner Agent in Go für OPNsense, NAS, Router und Linux ohne systemd (dieselbe Version aus AgentVersion.props) ----
-FROM --platform=$BUILDPLATFORM golang:1.27 AS small-agents
-WORKDIR /src/agent
+# ---- Agent in Go für Linux und macOS, dazu der kleine für OPNsense, NAS, Router und Linux ohne systemd (dieselbe Version aus AgentVersion.props) ----
+FROM --platform=$BUILDPLATFORM golang:1.27 AS go-agents
+WORKDIR /src/src/Bastion.Agent.Go
 COPY src/Bastion.Agent.Go/go.mod src/Bastion.Agent.Go/go.sum ./
 RUN go mod download
 COPY AgentVersion.props /src/
+COPY packaging/ /src/packaging/
 COPY src/Bastion.Agent.Go/ ./
 RUN ./build.sh "$(sed -n 's:.*<AgentVersion>\(.*\)</AgentVersion>.*:\1:p' /src/AgentVersion.props)" /packages && ls -l /packages
 
@@ -148,7 +145,7 @@ COPY --from=build /app ./
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
 COPY LICENSE THIRD-PARTY-NOTICES.md ./
 COPY --from=agents /packages ./agents
-COPY --from=small-agents /packages ./agents
+COPY --from=go-agents /packages ./agents
 COPY --from=tools /tools ./tools
 COPY --from=connect /tools ./tools
 COPY --from=connect /connect ./connect

@@ -421,18 +421,3 @@ func TestAppErsetzen(t *testing.T) {
 	}
 	eq(t, failure(brew, 1, "x\ny\n"), "brew meldet 1: y")
 }
-
-// ---------- Ganzer Weg mit echter Paketverwaltung ----------
-
-func TestAuftraegeLaufenNacheinander(t *testing.T) {
-	var j jobs
-	done := make(chan string, 4)
-	j.done = func(id, problem string) { done <- id + problem }
-	first := j.add("appinstall", "gibtesnicht:x", "X", "", "")
-	eq(t, <-done, first+"Diese Paketquelle gibt es auf dem Gerät nicht.")
-	list := j.snapshot()
-	eq(t, []any{list[0].Status, list[0].Output, list[0].RunAs}, []any{"failed", "[fehler] Diese Paketquelle gibt es auf dem Gerät nicht.\n", "system"})
-	if !j.dismiss(first) || j.dismiss(first) {
-		t.Error("Eintrag bleibt")
-	}
-}

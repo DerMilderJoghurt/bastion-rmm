@@ -57,7 +57,10 @@
             if (document.hidden) return;
             try {
                 const r = await fetch(`/api/devices/${chip.dataset.sessDevice}/sessions`, { headers: { Accept: 'application/json' }, cache: 'no-store' });
-                if (r.ok) { now = await r.json(); draw(); }
+                if (!r.ok) return;
+                now = await r.json(); draw();
+                // Unter Linux kann eine grafische Oberfläche später dazukommen oder wieder verschwinden.
+                document.querySelectorAll('[data-needs-desktop]').forEach(f => { f.hidden = !now.desktop; });
             } catch { }
         }
         draw();

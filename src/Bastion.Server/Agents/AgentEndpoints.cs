@@ -45,8 +45,17 @@ public static class AgentEndpoints
         return app;
     }
 
-    private static IResult ToolDownload(string name, string rid, string? version, HttpContext http, Bastion.Server.Updates.AgentToolCatalog tools, Bastion.Server.Updates.ToolReleases releases, ILogger<AgentHub> logger)
+    private static IResult ToolDownload(string name, string rid, string? version, HttpContext http, Bastion.Server.Updates.AgentToolCatalog tools, Bastion.Server.Updates.ToolReleases releases,
+        Bastion.Server.Updates.ScreenPackages screens, ILogger<AgentHub> logger)
     {
+        // Der Bildschirmteil gehört zum Agent-Paket.
+        if (name == Bastion.Server.Updates.ScreenPackages.Tool)
+        {
+            if (screens.FileFor(version, rid) is not { } screen) return Results.NotFound();
+            logger.LogInformation("Agent {AgentId} lädt den Bildschirmteil {File}", http.User.FindFirst(AgentAuthenticationHandler.AgentIdClaim)?.Value, Path.GetFileName(screen));
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.File(screen, "application/zip", Path.GetFileName(screen), enableRangeProcessing: true);
+        }
         // Name und Plattform nur aus den festen Listen, nie direkt aus der Anfrage. Die Version muss es hier geben.
         var tool = Bastion.Server.Updates.AgentToolCatalog.Names.FirstOrDefault(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
         var platform = Bastion.Server.Updates.AgentToolCatalog.Rids.FirstOrDefault(r => string.Equals(r, rid, StringComparison.OrdinalIgnoreCase));

@@ -18,6 +18,8 @@ public sealed class AgentHub(
     AgentUpdateOffers updateOffers,
     AgentToolCatalog toolCatalog,
     ToolReleases toolReleases,
+    ScreenPackages screens,
+    AgentSwitches switches,
     InstallQueues installs,
     AuditLog audit,
     ConnectLauncher connect,
@@ -162,6 +164,7 @@ public sealed class AgentHub(
                 .SetProperty(a => a.AgentVersion, Clip(inventory.AgentVersion, 64))
                 .SetProperty(a => a.AgentRid, ClipOrNull(inventory.RuntimeIdentifier, 32))
                 .SetProperty(a => a.SmallJson, SmallAgents.Write(inventory.Small))
+                .SetProperty(a => a.OldAgentVersion, a => partial || section ? a.OldAgentVersion : ClipOrNull(inventory.OldAgent, 64))
                 .SetProperty(a => a.LastSeenUtc, now));
             if (before is not null)
             {
@@ -338,6 +341,8 @@ public sealed class AgentHub(
         if (!partial) await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.LastInventoryUtc, now));
         tracker.InventoryFinished(id);
 
+        await switches.ReportedAsync(db, id, inventory.AgentVersion, inventory.RuntimeIdentifier, Context.ConnectionAborted);
+
         // Kommt der Agent nach einem Neustart wegen eines hängenden Updates zurück, soll er es gleich noch einmal versuchen statt erst nach seiner Pause.
         var lastUpdate = await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.AgentUpdateJson).FirstOrDefaultAsync();
         var retry = AgentUpdateStatus.StuckFor(lastUpdate, inventory.AgentVersion, now) is { RestartUtc: { } restarted } && now - restarted < TimeSpan.FromMinutes(30);
@@ -352,6 +357,10 @@ public sealed class AgentHub(
             // Erst nach einem Update: der neue Agent bekommt die Angebote beim nächsten Inventar.
             await Clients.Caller.OfferTools(tools);
         }
+        // Bei jedem Inventar neu: Kommt ein Desktop erst später dazu, meldet der Agent das gleich und bekommt den Bildschirmteil ohne Neustart.
+        if (offer is null && inventory.Small is null && !AgentSwitch.IsOld(inventory.AgentVersion, inventory.RuntimeIdentifier) && screens.Offer(inventory.AgentVersion, inventory.RuntimeIdentifier) is { } screen
+            && (inventory.OsPlatform == "macos" || HealthStore.Parse(await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.HealthJson).FirstOrDefaultAsync())?.Desktop == true))
+            await Clients.Caller.OfferTools([screen]);
         if (offer is null && PackageRepositories.Supports(inventory.OsPlatform, inventory.AgentVersion) && await packages.ForAsync(db, id, Context.ConnectionAborted) is { } setup) await packages.SendAsync(Clients.Caller, id, setup);
         if (offer is null && inventory.Small is null && Checks.CheckService.Supports(inventory.AgentVersion)) await Part("Checks", () => checks.SendAsync(db, Clients.Caller, id, Context.ConnectionAborted));
         var ui = await interfaces.ForAsync(db, id, Context.ConnectionAborted);

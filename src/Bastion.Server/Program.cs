@@ -213,6 +213,8 @@ builder.Services.AddSingleton<ConnectSetup>();
 builder.Services.AddSingleton<UpdateSigningKey>();
 builder.Services.AddSingleton<AgentSchedule>();
 builder.Services.AddSingleton<AgentReleases>();
+builder.Services.AddSingleton<ScreenPackages>();
+builder.Services.AddSingleton<AgentSwitches>();
 builder.Services.AddSingleton<AgentImport>();
 builder.Services.AddHttpClient(AgentSource.HttpClientName, AgentSource.Configure);
 builder.Services.AddHttpClient(OfficeVersions.HttpClientName, OfficeVersions.Configure);

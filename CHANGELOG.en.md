@@ -3,6 +3,38 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.82.0] - 2026-12-25
+
+Agent version: 0.86.0, Bastion Connect: 1.17.1 (unchanged). Bastion extends the database on the first start.
+
+**Before you update:**
+- **Back up Bastion first**, meaning the database and the data folder. This version replaces the agent on Linux and macOS.
+- **No device switches by itself.** Linux and Mac devices wait for your approval under Settings → “Agent version”. Start with a test device of your own.
+- **The new agent has not been tried on a Mac yet**, it has only been built. “Full Disk Access” under “Privacy & Security” probably applies to the old program only and has to be granted again afterwards.
+- **The small agent has not run on pfSense, Synology, QNAP, Unraid or TrueNAS yet.** Installing and updating was checked on OPNsense 26.7 in a virtual machine and in containers with Alpine 3.18 and 3.22 and OpenWrt 24.10 and 25.12.
+- For vulnerabilities in Alpine and FreeBSD the server loads data from `secdb.alpinelinux.org` and `vuxml.freebsd.org`.
+
+### Added
+- **New agent for Linux and macOS**: It is written in Go and consists of a single file of about 13 MB. It can do the same as the previous one. Windows keeps the existing agent.
+  - A device keeps its ID, history and settings when switching. The switch runs as a normal, signed agent update.
+  - You can approve it per device, through test devices or for all at once.
+  - If the new agent does not report in, the previous one starts again by itself after ten minutes.
+  - **Switching back** is also possible later, in the menu on the device's page. The device then stays on the previous agent until you switch it again.
+- **Remote control of the screen as a separate part**: On Linux and macOS only devices with a graphical desktop get it, servers stay lean. If you install a desktop later, the agent notices this by itself and fetches the part, without a restart and without a new installation.
+- **Small agent: updates and programs**. Bastion installs updates on OPNsense, FreeBSD, Alpine, OpenWrt, Unraid and TrueNAS. Searching, installing and removing programs works on OPNsense (plugins only), FreeBSD, Alpine and OpenWrt.
+  - An OPNsense always updates as a whole, only at the press of a button and only after a confirmation. It restarts by itself afterwards if necessary. A new major version only starts on its own.
+  - On OpenWrt only selected packages can be updated, because the router might no longer start after updating all packages.
+  - Bastion does not remove what other packages or the system need, or only after asking.
+  - Bastion still does not change any firewall rules. pfSense, Synology, QNAP and TrueNAS CORE only display updates.
+- **Small agent: checks**. It measures checks itself, also for network devices.
+- **Vulnerabilities for Alpine and FreeBSD**, including the packages of an OPNsense. They are compared with the advisories of the two projects.
+
+### Fixed
+- **SNMP**: Responses from devices are checked more strictly, for example community, user and authentication (library Lextm.SharpSnmpLib 12.5.12).
+- **Agent window on Linux**: “Install updates” always said there were none. With the new agent this is no longer the case.
+- **Vulnerabilities on Linux**: For system packages Bastion offers the matching update as soon as the new agent is running.
+- **Installation with a wrong token**: On Linux and macOS the next attempt with the correct token could still report “token rejected”.
+
 ## [0.81.0] - 2026-12-25
 
 Agent version: 0.85.0, Bastion Connect: 1.17.1 (unchanged). Bastion extends the database on the first start. Nothing changes in the agent for Windows, Linux and Mac, it only gets the new version number.

@@ -24,9 +24,13 @@ public sealed class AgentReleases(AgentPackageCatalog catalog, IOptions<BastionO
     private static readonly TimeSpan OfferValid = TimeSpan.FromHours(1);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, (Guid Release, DateTimeOffset Utc)> _offered = [];
     private volatile IReadOnlyList<AgentRelease> _all = [];
+    private volatile IReadOnlyDictionary<Guid, string> _switches = new Dictionary<Guid, string>();
 
     /// <summary>Alle verfügbaren Versionen, die höchste zuerst.</summary>
     public IReadOnlyList<AgentRelease> All => _all;
+
+    /// <summary>Der Umstieg auf den Go-Agent ist für alle Geräte unter Linux und macOS freigegeben.</summary>
+    public bool SwitchForAll { get; private set; }
 
     /// <summary>Geholte und hochgeladene Pakete liegen im Datenverzeichnis und überstehen damit ein neues Image.</summary>
     public string UploadDirectory => options.Value.AgentUploadsPath is { Length: > 0 } path ? path : Path.Combine(tls.Value.DataDirectory, "agent-packages");
@@ -51,11 +55,27 @@ public sealed class AgentReleases(AgentPackageCatalog catalog, IOptions<BastionO
     }
 
     public async Task ReloadAsync(BastionDbContext db, CancellationToken ct = default)
-        => _all = (await db.AgentReleases.AsNoTracking().Where(r => r.Kind == AgentReleaseEntity.AgentKind).ToListAsync(ct))
+    {
+        SwitchForAll = await db.Settings.AsNoTracking().Where(s => s.Key == AgentSwitch.Key).Select(s => s.Value).FirstOrDefaultAsync(ct) == AgentSwitch.Go;
+        _switches = await db.Agents.AsNoTracking().Where(a => a.AgentSwitch != null).ToDictionaryAsync(a => a.Id, a => a.AgentSwitch!, ct);
+        _all = (await db.AgentReleases.AsNoTracking().Where(r => r.Kind == AgentReleaseEntity.AgentKind).ToListAsync(ct))
             .Where(IsAvailable)
             .Select(r => new AgentRelease(r.Id, r.Version, r.Stored,
                 r.Stored ? r.Platforms.ToHashSet() : null, r.TestAgents.ToHashSet(), r.ReleasedUtc is not null, r.ReleasedUtc))
             .OrderByDescending(r => r.Version, Comparer<string>.Create(UpdateSignature.CompareVersions)).ToList();
+    }
+
+    /// <summary>Hält der Umstieg auf den Go-Agent diese Version bei diesem Gerät auf?</summary>
+    private AgentSwitchWait Switch(Guid agentId, string? installed, AgentRelease release, string? rid)
+        => AgentSwitch.WaitFor(installed, release.Version, rid, _switches.GetValueOrDefault(agentId), SwitchForAll, release.TestAgents.Contains(agentId));
+
+    /// <summary>Jemand hat das Gerät auf den bisherigen Agent zurückgestellt.</summary>
+    public bool IsHeld(Guid agentId) => _switches.GetValueOrDefault(agentId) == AgentSwitch.Old;
+
+    /// <summary>Worauf der Umstieg dieses Geräts wartet, sonst <see cref="AgentSwitchWait.None"/>.</summary>
+    public AgentSwitchWait SwitchWait(Guid agentId, string? installed, string? rid)
+        => _switches.GetValueOrDefault(agentId) == AgentSwitch.Old && AgentSwitch.IsOld(installed, rid) ? AgentSwitchWait.Old
+            : _all.Where(r => r.Released && r.Has(rid)).Select(r => Switch(agentId, installed, r, rid)).FirstOrDefault(w => w != AgentSwitchWait.None);
 
     /// <summary>Pakete eines früheren Images sind mit ihm verschwunden.</summary>
     public bool IsAvailable(AgentReleaseEntity release)
@@ -70,7 +90,7 @@ public sealed class AgentReleases(AgentPackageCatalog catalog, IOptions<BastionO
     /// <summary>Freigegebene Version, auf die das Gerät laut Reihenfolge noch wartet. null, wenn es nichts zu warten gibt oder gerade schon eine andere dran ist.</summary>
     public (AgentRelease Release, AgentWait Wait)? PlannedFor(Guid agentId, string? installed, string? rid)
     {
-        if (!schedule.IsActive || !UpdateSignature.IsValidVersion(installed) || PendingFor(agentId, installed, rid) is not null) return null;
+        if (!schedule.IsActive || !UpdateSignature.IsValidVersion(installed) || PendingFor(agentId, installed, rid) is not null || SwitchWait(agentId, installed, rid) != AgentSwitchWait.None) return null;
         foreach (var r in _all.Where(r => r.Released && r.Has(rid) && !r.TestAgents.Contains(agentId) && UpdateSignature.CompareVersions(r.Version, installed!) > 0))
             if (schedule.WaitFor(agentId, r.Version, r.ReleasedUtc) is { } wait) return (r, wait);
         return null;
@@ -85,7 +105,8 @@ public sealed class AgentReleases(AgentPackageCatalog catalog, IOptions<BastionO
 
     /// <summary>Angebotene Version, wenn sie neuer ist als die installierte, sonst null.</summary>
     public string? PendingFor(Guid agentId, string? installed, string? rid)
-        => UpdateSignature.IsValidVersion(installed) && For(agentId, rid) is { } release && UpdateSignature.CompareVersions(release.Version, installed!) > 0 ? release.Version : null;
+        => UpdateSignature.IsValidVersion(installed) && For(agentId, rid) is { } release && UpdateSignature.CompareVersions(release.Version, installed!) > 0
+            && Switch(agentId, installed, release, rid) == AgentSwitchWait.None ? release.Version : null;
 
     /// <summary>Neueste Version, die noch auf ihre Freigabe wartet (nur wenn sie neuer ist als die freigegebene).</summary>
     public string? Waiting => _all.FirstOrDefault() is { Released: false } newest ? newest.Version : null;

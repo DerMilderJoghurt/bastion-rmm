@@ -98,7 +98,7 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
     /// <param name="monitor">Name des überwachenden Geräts, wenn der Check zu einem Netzwerkgerät gehört.</param>
     private string? ProblemOf(CheckEntity c, string? platform, string? version, string? small, string? monitor)
     {
-        if (!SmallAgents.Measures(small)) return monitor is null ? "Der kleine Agent auf diesem Gerät misst noch keine Checks." : $"Der kleine Agent auf „{monitor}“ misst noch keine Checks. Wähle ein anderes Gerät zum Überwachen.";
+        if (!SmallAgents.Measures(small)) return monitor is null ? "Der kleine Agent auf diesem Gerät misst Checks erst ab Version 0.86.0." : $"Der kleine Agent auf „{monitor}“ misst Checks erst ab Version 0.86.0. Wähle ein anderes Gerät zum Überwachen.";
         if (sensors.Find(c.Sensor) is not { } sensor) return $"Der Sensor „{c.Sensor}“ fehlt.";
         if (!sensor.Runs(platform)) return monitor is null ? $"Der Sensor „{sensor.Name}“ läuft auf diesem Betriebssystem nicht." : $"Der Sensor „{sensor.Name}“ läuft auf dem Betriebssystem von „{monitor}“ nicht.";
         var min = UpdateSignature.CompareVersions(sensor.MinAgent, AgentFeatures.ChecksMinVersion) > 0 ? sensor.MinAgent : AgentFeatures.ChecksMinVersion;

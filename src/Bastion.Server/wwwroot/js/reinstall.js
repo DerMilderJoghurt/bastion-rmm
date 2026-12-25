@@ -7,7 +7,7 @@
     'use strict';
     const { button, call } = window.bastionDom, me = document.currentScript, may = { install: me.dataset.install === '1', uninstall: me.dataset.uninstall === '1' };
     // Dieselbe Liste wie Reinstall.Modes in Bastion.Shared.
-    const Both = ['winget', 'choco', 'apt', 'dnf', 'zypper', 'pacman', 'brew', 'cask', 'flatpak'], None = ['office', 'mau', 'agent', ''];
+    const Both = ['winget', 'choco', 'apt', 'dnf', 'zypper', 'pacman', 'brew', 'cask', 'flatpak'], None = ['office', 'mau', 'agent', 'apk', 'opkg', 'pkg', 'opnsense', 'truenas', 'plugin', ''];
     // Diese Quellen laden das Paket erst beim Einspielen.
     const Early = ['winget', 'apt', 'dnf', 'zypper', 'pacman', 'brew', 'cask', 'snap'];
     const source = p => (p || '').includes(':') ? p.slice(0, p.indexOf(':')) : '';
@@ -17,6 +17,7 @@
         if (!source(p)) return 'Neu installieren geht nicht: Dieses Programm kennt keine der Paketquellen, Bastion hat also kein Installationsprogramm dafür.';
         if (source(p) === 'office') return 'Office kann Bastion nur aktualisieren.';
         if (source(p) === 'mau') return 'Microsoft AutoUpdate kann Programme nur aktualisieren.';
+        if (None.includes(source(p))) return 'Neu installieren geht mit der Paketquelle dieses Geräts nicht.';
         return modes(p).length ? '' : 'Diese Paketverwaltung müsste das Programm erst deinstallieren, dafür fehlt dir das Recht.';
     }
     const can = p => !why(p);

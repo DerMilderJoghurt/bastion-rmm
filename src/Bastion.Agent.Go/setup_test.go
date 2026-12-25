@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -146,5 +147,29 @@ func TestOwnFolder(t *testing.T) {
 		if ownFolder(path) != want {
 			t.Error(path)
 		}
+	}
+}
+
+// Wer dem .NET-Agent etwas in appsettings.json oder in die Umgebung geschrieben hat, behält es nach dem Umstieg.
+func TestConfigReadsDotnetSettings(t *testing.T) {
+	program, data := t.TempDir(), t.TempDir()
+	defer func(old string) { ownProgram = old }(ownProgram)
+	ownProgram = filepath.Join(program, "bastion-agent")
+	write := func(file, text string) {
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(program, "appsettings.json"), "\xef\xbb\xbf"+`{"Logging":{"LogLevel":{"Default":"Information"}},"Bastion":{"ServerUrl":"","AllowInsecureHttp":true,"AutoUpdate":false}}`)
+	write(filepath.Join(data, "config.json"), `{"Bastion":{"ServerUrl":"https://rmm.example.com","EnrollmentToken":"t"}}`)
+	t.Setenv("BASTION_DATA_DIR", data)
+	c, err := loadConfig()
+	if err != nil || c.ServerURL != "https://rmm.example.com" || !c.AllowInsecureHTTP || c.AutoUpdate == nil || *c.AutoUpdate {
+		t.Fatal(c, err)
+	}
+	t.Setenv("Bastion__ServerUrl", "https://other.example.com")
+	t.Setenv("Bastion__AllowInsecureHttp", "false")
+	if c, err = loadConfig(); err != nil || c.ServerURL != "https://other.example.com" || c.AllowInsecureHTTP {
+		t.Fatal(c, err)
 	}
 }

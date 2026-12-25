@@ -21,6 +21,7 @@ public sealed class AgentVersionModel(
     AgentSource source,
     AgentRollout rollout,
     AgentSchedule schedule,
+    AgentSwitches switches,
     Bastion.Server.Sensors.SensorCatalog sensors,
     AgentConnectionTracker tracker,
     IOptions<BastionOptions> options,
@@ -32,14 +33,17 @@ public sealed class AgentVersionModel(
 
     public sealed record VersionRow(AgentReleaseEntity Release, string Style, string State, int Installed, int Tested, int TestFailed, int Waiting, long Size);
     public sealed record DeviceRow(Guid Id, string Name, string? Customer, string Platform, string Installed, string? Target, bool Test, bool Online,
-        string Style, string State, string? Hint, string? Planned = null);
+        string Style, string State, string? Hint, string? Planned = null, AgentSwitchWait Switch = AgentSwitchWait.None, bool OldAgent = false);
 
     public IReadOnlyList<VersionRow> Versions { get; private set; } = [];
     public IReadOnlyList<DeviceRow> Devices { get; private set; } = [];
     public UpdateCards Cards { get; private set; } = null!;
     public bool Ordered => schedule.IsActive;
     public bool AutoUpdate => options.Value.AgentAutoUpdate;
-    public int Current => Devices.Count(d => d.Target is null);
+    public int Current => Devices.Count(d => d.Target is null && d.Switch != AgentSwitchWait.Approval);
+    /// <summary>Linux und macOS: Geräte mit dem bisherigen Agent in .NET (ab 0.82.0).</summary>
+    public int OldAgents => Devices.Count(d => d.OldAgent);
+    public bool SwitchForAll => releases.SwitchForAll;
     [TempData] public string? Message { get; set; }
     [TempData] public bool MessageBad { get; set; }
 
@@ -76,7 +80,10 @@ public sealed class AgentVersionModel(
             string? planned = null;
             if (target is null && releases.PlannedFor(a.Id, a.AgentVersion, rid) is { } plan)
                 (planned, style, state, hint) = (plan.Release.Version, plan.Wait.Reason == AgentWaitReason.Failed ? "warn" : "", plan.Wait.Reason == AgentWaitReason.Failed ? "Angehalten" : "Geplant", UpdateCards.Explain(plan.Wait));
-            return new DeviceRow(a.Id, a.Hostname, a.Customer, platform is null ? a.OsPlatform : $"{platform.Name} {platform.Architecture}", a.AgentVersion, target, testing.Contains(a.Id), online, style, state, hint, planned);
+            var wait = target is null ? releases.SwitchWait(a.Id, a.AgentVersion, rid) : AgentSwitchWait.None;
+            if (wait != AgentSwitchWait.None)
+                (style, state, hint) = wait == AgentSwitchWait.Old ? ("", "Auf bisherigen zurückgestellt", "Bleibt beim bisherigen Agent.") : ("warn", "Wartet auf Umstieg", "Der neue Agent braucht einmal deine Freigabe.");
+            return new DeviceRow(a.Id, a.Hostname, a.Customer, platform is null ? a.OsPlatform : $"{platform.Name} {platform.Architecture}", a.AgentVersion, target, testing.Contains(a.Id), online, style, state, hint, planned, wait, AgentSwitch.IsOld(a.AgentVersion, rid));
         }).OrderByDescending(d => d.Test).ThenByDescending(d => d.Target is not null).ThenByDescending(d => d.Planned is not null).ToList();
 
         var byId = Devices.ToDictionary(d => d.Id);
@@ -170,6 +177,24 @@ public sealed class AgentVersionModel(
         return Back(agents.Count == 1 ? $"„{agents[0].Hostname}“ bekommt Agent {release.Version} jetzt." : $"{agents.Count} Geräte bekommen Agent {release.Version} jetzt.");
     }
 
+    /// <summary>Umstieg auf den Go-Agent unter Linux und macOS, für ein Gerät oder für alle (ab 0.82.0).</summary>
+    public async Task<IActionResult> OnPostSwitchAsync(Guid? agent, bool on, CancellationToken ct)
+    {
+        if (agent is { } id)
+        {
+            if (await db.Agents.AsNoTracking().Where(a => a.Id == id).WithoutInventory().FirstOrDefaultAsync(ct) is not { } device) return Back("Dieses Gerät gibt es nicht mehr.", bad: true);
+            await switches.SetAsync(db, [id], AgentSwitch.Go, ct);
+            await audit.WriteAsync("agent.go", device, device.AgentVersion, ct);
+            offers.PushInBackground([device], logger);
+            return Back($"„{device.Hostname}“ wechselt auf den neuen Agent, sobald es online ist.");
+        }
+        await switches.ForAllAsync(db, on, ct);
+        await audit.WriteAsync("agentversion.switch", null, on ? "ein" : "aus", ct);
+        if (!on) return Back("Der Umstieg ist angehalten. Geräte mit dem bisherigen Agent warten wieder auf deine Freigabe.");
+        offers.PushInBackground(await db.Agents.AsNoTracking().WithoutInventory().ToListAsync(ct), logger);
+        return Back("Der Umstieg ist für alle freigegeben. Zurückgestellte Geräte bleiben beim bisherigen Agent.");
+    }
+
     private JsonResult Fail(string message) => new(new { ok = false, message }) { StatusCode = StatusCodes.Status400BadRequest };
 
     public async Task<IActionResult> OnPostTestAsync(Guid id, Guid[]? agents, CancellationToken ct)
@@ -180,6 +205,8 @@ public sealed class AgentVersionModel(
         release.TestAgents = chosen.Select(a => a.Id).ToList();
         if (chosen.Count > 0) release.WithdrawnUtc = null;
         await db.SaveChangesAsync(ct);
+        // Wer ein zurückgestelltes Gerät neu als Testgerät auswählt, will es umstellen.
+        if (added.Where(a => releases.IsHeld(a.Id)).Select(a => a.Id).ToList() is { Count: > 0 } held) await switches.SetAsync(db, held, null, ct);
         await releases.ReloadAsync(db, ct);
         await audit.WriteAsync("agentversion.test", release.Version, chosen.Count == 0 ? "keine Testgeräte mehr" : string.Join(", ", chosen.Select(a => a.Hostname)), ct);
         // Auch schon ausgewählte Geräte, damit ein gescheiterter Versuch so wiederholt werden kann.

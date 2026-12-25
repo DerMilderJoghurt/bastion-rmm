@@ -223,7 +223,7 @@
 
     // ---------------- Geräte ----------------
     const pv = split(d => `<li><span class="asg-dev-ico">${ico(Paths.device)}</span><a href="/devices/${esc(d.id)}?tab=checks">${esc(d.name)}</a> <span class="muted">${d.customer ? esc(d.customer) : 'nicht zugeordnet'}</span>
-            <span class="asg-dev-tags">${d.change === 'new' && canEdit ? '<span class="badge ok">kommt dazu</span>' : ''}${d.none ? '<span class="badge warn" data-tip="Der kleine Agent für OPNsense, NAS und andere misst noch keine Checks.">ohne Checks</span>' : d.old ? '<span class="badge warn" data-tip="Checks laufen erst nach dem Update des Agents">Agent zu alt</span>' : ''}${d.block ? `<button type="button" class="badge brand" data-goto="${esc(d.block)}">${esc(labelOf(d.block))}</button>` : blocks.length ? '<span class="badge">Nur „Immer“</span>' : ''}</span></li>`, d => [d.name, d.customer, d.block && labelOf(d.block), d.by]);
+            <span class="asg-dev-tags">${d.change === 'new' && canEdit ? '<span class="badge ok">kommt dazu</span>' : ''}${d.none ? '<span class="badge warn" data-tip="Der kleine Agent für OPNsense, NAS und andere misst Checks ab Version 0.86.0.">ohne Checks</span>' : d.old ? '<span class="badge warn" data-tip="Checks laufen erst nach dem Update des Agents">Agent zu alt</span>' : ''}${d.block ? `<button type="button" class="badge brand" data-goto="${esc(d.block)}">${esc(labelOf(d.block))}</button>` : blocks.length ? '<span class="badge">Nur „Immer“</span>' : ''}</span></li>`, d => [d.name, d.customer, d.block && labelOf(d.block), d.by]);
     let timer = 0, run = 0;
     function schedule() { clearTimeout(timer); pv.busy(); timer = setTimeout(preview, 300); }
     async function preview() {

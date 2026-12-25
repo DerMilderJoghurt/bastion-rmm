@@ -242,6 +242,8 @@ install_files() {
     # Zugangsdaten eines anderen Servers gelten hier nicht. Ohne sie meldet sich der Agent neu an.
     [ "$moving" = 0 ] || rm -f "$data/state.json"
     [ "$system" = Linux ] || mkdir -p /Library/Logs/BastionRMM
+    # Ein früher abgelehntes Token steht noch im Log und zählt nicht.
+    seen=$(cat "$data"/log/agent-*.log 2>/dev/null | wc -l)
     { cp "$files/$(basename "$unit")" "$unit" && chmod 644 "$unit" && chown 0:0 "$unit" && mv -f "$new" "$exe"; } || fail 7 "Der Dienst ließ sich nicht einrichten."
     restart_service || fail 7 "Der Dienst startet nicht."
 }
@@ -256,7 +258,7 @@ wait_for_server() {
             if [ "$answer" = trial:ok ]; then return 0; fi
             problem=${answer#trial:error }
         else
-            problem=$(cat "$data"/log/agent-*.log 2>/dev/null | sed -n 's/.*Verbindung fehlgeschlagen: //p' | tail -n 1)
+            problem=$(cat "$data"/log/agent-*.log 2>/dev/null | tail -n "+$((seen + 1))" | sed -n 's/.*Verbindung fehlgeschlagen: //p' | tail -n 1)
             case "$problem" in *Enrollment-Token*abgelehnt*) return 5 ;; esac
         fi
         [ "$(date +%s)" -lt "$until" ] || return 8

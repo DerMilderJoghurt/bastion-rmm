@@ -35,6 +35,8 @@ type Command struct {
 	Stdin string
 	// StdoutOnly lässt die Fehlerausgabe weg.
 	StdoutOnly bool
+	// Quiet lässt den Aufruf aus dem ausführlichen Log weg, für alles, was alle paar Sekunden läuft.
+	Quiet bool
 	// Dir ist ohne Angabe /tmp.
 	Dir string
 }
@@ -44,7 +46,7 @@ type Command struct {
 var Trace func(text string)
 
 func trace(c Command) {
-	if Trace == nil {
+	if Trace == nil || c.Quiet {
 		return
 	}
 	text := "starte " + c.File[strings.LastIndexByte(c.File, '/')+1:]

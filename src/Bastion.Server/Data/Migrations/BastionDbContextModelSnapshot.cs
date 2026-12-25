@@ -294,6 +294,15 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("agent_rid");
 
+                    b.Property<string>("AgentSwitch")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("agent_switch");
+
+                    b.Property<DateTimeOffset?>("AgentSwitchUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("agent_switch_utc");
+
                     b.Property<string>("AgentUpdateJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("agent_update_json");
@@ -466,6 +475,11 @@ namespace Bastion.Server.Data.Migrations
                     b.Property<bool?>("OfflineMonitoring")
                         .HasColumnType("boolean")
                         .HasColumnName("offline_monitoring");
+
+                    b.Property<string>("OldAgentVersion")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("old_agent_version");
 
                     b.Property<string>("OsBuild")
                         .HasMaxLength(64)

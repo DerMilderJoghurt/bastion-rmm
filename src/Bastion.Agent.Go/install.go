@@ -236,7 +236,7 @@ func waitForServer(c *config) (problem string, code int) {
 			problem = err.Error() + "."
 			continue
 		}
-		if problem = lastProblem(c); strings.Contains(problem, "nimmt das Installations-Token nicht an") {
+		if problem = lastProblem(c); strings.Contains(problem, "Enrollment-Token wurde vom Server abgelehnt") {
 			return problem, exitToken
 		}
 	}

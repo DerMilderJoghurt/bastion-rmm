@@ -152,6 +152,9 @@ func oldServices() []Extra {
 
 // RebootPending: Steht ein Neustart aus, und warum?
 func RebootPending() (bool, []string) {
+	if small() != nil && Reboot != nil {
+		return Reboot()
+	}
 	if sys.Linux && sys.Exists("/var/run/reboot-required") {
 		return true, []string{"Systemupdate"}
 	}

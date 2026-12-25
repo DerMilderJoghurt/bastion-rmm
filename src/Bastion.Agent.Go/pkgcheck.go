@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -116,7 +117,14 @@ func findPkgUpdates() (*pkgFindings, error) {
 			text, _ := tool.Output(time.Minute, "opnsense-update", args...)
 			return strings.TrimSpace(text)
 		}
-		found.packages = append(baseSets(found.packages, value("-vb"), value("-vk")), found.packages...)
+		pending := found.packages
+		if !slices.ContainsFunc(pending, func(u pkgUpdate) bool { return u.name == "opnsense-update" }) {
+			// Die Pakete sind schon neu, Grundsystem und Kern vielleicht noch nicht: Ein Update kann dazwischen abbrechen.
+			if _, err := tool.Output(time.Minute, "opnsense-update", "-bk", "-c"); err == nil {
+				pending = []pkgUpdate{{name: "opnsense-update", to: value("-v")}}
+			}
+		}
+		found.packages = append(baseSets(pending, value("-vb"), value("-vk")), found.packages...)
 		// Eine Größe gibt es nur, wenn die nächste Hauptversion bereitsteht.
 		if value("-SRp") != "" {
 			found.major = value("-vR")
@@ -133,7 +141,7 @@ func baseSets(packages []pkgUpdate, base, kernel string) (sets []pkgUpdate) {
 		}
 		from, _, _ := strings.Cut(u.from, "_")
 		to, _, _ := strings.Cut(u.to, "_")
-		if from == to {
+		if from == to || to == "" {
 			continue
 		}
 		if base != "" && base != to {

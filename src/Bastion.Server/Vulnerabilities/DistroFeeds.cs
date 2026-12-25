@@ -17,6 +17,8 @@ public static partial class DistroFeeds
     public static string? Of(string platform, string description)
     {
         if (platform is "windows" or "macos") return platform;
+        // Auch OPNsense und pfSense nehmen die Pakete von FreeBSD, dieselbe Liste gilt für alle.
+        if (platform == "freebsd") return "freebsd";
         if (platform != "linux") return null;
         var name = description.Trim();
         var number = Number().Match(name);
@@ -26,6 +28,8 @@ public static partial class DistroFeeds
         if (Is("Ubuntu")) return Ubuntu.TryGetValue(full, out var u) ? "ubuntu:" + u : null;
         if (Is("Linux Mint")) return major switch { "21" => "ubuntu:jammy", "22" => "ubuntu:noble", _ => null };
         if (major.Length == 0) return null;
+        // „3.23_alpha…“ ist der Entwicklungszweig, für den gibt es keine eigene Liste.
+        if (Is("Alpine Linux")) return full != major && !name.Contains('_') ? "alpine:" + full : null;
         return Is("AlmaLinux") ? "almalinux:" + major : Is("Rocky Linux") ? "rocky:" + major : Is("Red Hat Enterprise Linux") ? "redhat:" + major : Is("openSUSE Leap") ? "opensuse:" + full : null;
     }
 }

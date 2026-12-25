@@ -1,0 +1,164 @@
+=T=
+# Angelegt mit Bastion RMM eyJuYW1lIjoiQlx1MDBGQ3JvIFx1MDAyNiAxMDAgJSBcdUQ4M0RcdURFMDAiLCJraW5kIjoid2Vla2x5IiwiY29tbWFuZCI6ImVjaG8gXHUwMDIyJEhPTUVcdTAwMjIgNSUgXHUwMDI3YVx1MDAyNyBcdTAwNjBiXHUwMDYwIFx1MDAzQ2NcdTAwM0UgXHUwMDJCIFxcZCIsInVzZXIiOiJhbm5hIiwidGltZSI6IjAzOjA1Iiwid2Vla2RheXMiOlsxLDddfQ==
+[Unit]
+Description=Büro & 100 %% 😀
+
+[Timer]
+OnCalendar=Mon,Sun *-*-* 03:05:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+
+=S=
+# Angelegt mit Bastion RMM
+[Unit]
+Description=Büro & 100 %% 😀
+
+[Service]
+Type=oneshot
+User=anna
+ExecStart=/bin/sh -c "echo \"$$HOME\" 5%% 'a' `b` <c> + \\d"
+
+=M=
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--Angelegt mit Bastion RMM eyJuYW1lIjoiQlx1MDBGQ3JvIFx1MDAyNiAxMDAgJSBcdUQ4M0RcdURFMDAiLCJraW5kIjoid2Vla2x5IiwiY29tbWFuZCI6ImVjaG8gXHUwMDIyJEhPTUVcdTAwMjIgNSUgXHUwMDI3YVx1MDAyNyBcdTAwNjBiXHUwMDYwIFx1MDAzQ2NcdTAwM0UgXHUwMDJCIFxcZCIsInVzZXIiOiJhbm5hIiwidGltZSI6IjAzOjA1Iiwid2Vla2RheXMiOlsxLDddfQ== -->
+<plist version="1.0">
+  <dict>
+    <key>Label</key>
+    <string>de.bastion-rmm.task.a</string>
+    <key>ProgramArguments</key>
+    <array>
+      <string>/bin/sh</string>
+      <string>-c</string>
+      <string>echo "$HOME" 5% 'a' `b` &lt;c&gt; + \d</string>
+    </array>
+    <key>UserName</key>
+    <string>anna</string>
+    <key>StartCalendarInterval</key>
+    <array>
+      <dict>
+        <key>Hour</key>
+        <integer>3</integer>
+        <key>Minute</key>
+        <integer>5</integer>
+        <key>Weekday</key>
+        <integer>1</integer>
+      </dict>
+      <dict>
+        <key>Hour</key>
+        <integer>3</integer>
+        <key>Minute</key>
+        <integer>5</integer>
+        <key>Weekday</key>
+        <integer>7</integer>
+      </dict>
+    </array>
+  </dict>
+</plist>
+
+=M=
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--Angelegt mit Bastion RMM eyJuYW1lIjoiQlx1MDBGQ3JvIFx1MDAyNiAxMDAgJSBcdUQ4M0RcdURFMDAiLCJraW5kIjoiYm9vdCIsImNvbW1hbmQiOiJlY2hvIFx1MDAyMiRIT01FXHUwMDIyIDUlIFx1MDAyN2FcdTAwMjcgXHUwMDYwYlx1MDA2MCBcdTAwM0NjXHUwMDNFIFx1MDAyQiBcXGQiLCJ1c2VyIjoic3lzdGVtIn0= -->
+<plist version="1.0">
+  <dict>
+    <key>Label</key>
+    <string>de.bastion-rmm.task.a</string>
+    <key>ProgramArguments</key>
+    <array>
+      <string>/bin/sh</string>
+      <string>-c</string>
+      <string>echo "$HOME" 5% 'a' `b` &lt;c&gt; + \d</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true />
+  </dict>
+</plist>
+
+=M=
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--Angelegt mit Bastion RMM eyJuYW1lIjoiQlx1MDBGQ3JvIFx1MDAyNiAxMDAgJSBcdUQ4M0RcdURFMDAiLCJraW5kIjoiaW50ZXJ2YWwiLCJjb21tYW5kIjoiZWNobyBcdTAwMjIkSE9NRVx1MDAyMiA1JSBcdTAwMjdhXHUwMDI3IFx1MDA2MGJcdTAwNjAgXHUwMDNDY1x1MDAzRSBcdTAwMkIgXFxkIiwidXNlciI6ImFubmEiLCJtaW51dGVzIjo1fQ== -->
+<plist version="1.0">
+  <dict>
+    <key>Label</key>
+    <string>de.bastion-rmm.task.a</string>
+    <key>ProgramArguments</key>
+    <array>
+      <string>/bin/sh</string>
+      <string>-c</string>
+      <string>echo "$HOME" 5% 'a' `b` &lt;c&gt; + \d</string>
+    </array>
+    <key>UserName</key>
+    <string>anna</string>
+    <key>StartInterval</key>
+    <integer>300</integer>
+  </dict>
+</plist>
+
+=M=
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--Angelegt mit Bastion RMM eyJuYW1lIjoiQlx1MDBGQ3JvIFx1MDAyNiAxMDAgJSBcdUQ4M0RcdURFMDAiLCJraW5kIjoiZGFpbHkiLCJjb21tYW5kIjoiZWNobyBcdTAwMjIkSE9NRVx1MDAyMiA1JSBcdTAwMjdhXHUwMDI3IFx1MDA2MGJcdTAwNjAgXHUwMDNDY1x1MDAzRSBcdTAwMkIgXFxkIiwidXNlciI6ImFubmEiLCJ0aW1lIjoiMDM6MDUifQ== -->
+<plist version="1.0">
+  <dict>
+    <key>Label</key>
+    <string>de.bastion-rmm.task.a</string>
+    <key>ProgramArguments</key>
+    <array>
+      <string>/bin/sh</string>
+      <string>-c</string>
+      <string>echo "$HOME" 5% 'a' `b` &lt;c&gt; + \d</string>
+    </array>
+    <key>UserName</key>
+    <string>anna</string>
+    <key>StartCalendarInterval</key>
+    <dict>
+      <key>Hour</key>
+      <integer>3</integer>
+      <key>Minute</key>
+      <integer>5</integer>
+    </dict>
+  </dict>
+</plist>
+
+=M=
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--Angelegt mit Bastion RMM eyJuYW1lIjoiQlx1MDBGQ3JvIFx1MDAyNiAxMDAgJSBcdUQ4M0RcdURFMDAiLCJraW5kIjoibW9udGhseSIsImNvbW1hbmQiOiJlY2hvIFx1MDAyMiRIT01FXHUwMDIyIDUlIFx1MDAyN2FcdTAwMjcgXHUwMDYwYlx1MDA2MCBcdTAwM0NjXHUwMDNFIFx1MDAyQiBcXGQiLCJ1c2VyIjoiYW5uYSIsInRpbWUiOiIwMzowNSIsImRheXMiOlsxLDE1XX0= -->
+<plist version="1.0">
+  <dict>
+    <key>Label</key>
+    <string>de.bastion-rmm.task.a</string>
+    <key>ProgramArguments</key>
+    <array>
+      <string>/bin/sh</string>
+      <string>-c</string>
+      <string>echo "$HOME" 5% 'a' `b` &lt;c&gt; + \d</string>
+    </array>
+    <key>UserName</key>
+    <string>anna</string>
+    <key>StartCalendarInterval</key>
+    <array>
+      <dict>
+        <key>Hour</key>
+        <integer>3</integer>
+        <key>Minute</key>
+        <integer>5</integer>
+        <key>Day</key>
+        <integer>1</integer>
+      </dict>
+      <dict>
+        <key>Hour</key>
+        <integer>3</integer>
+        <key>Minute</key>
+        <integer>5</integer>
+        <key>Day</key>
+        <integer>15</integer>
+      </dict>
+    </array>
+  </dict>
+</plist>
+

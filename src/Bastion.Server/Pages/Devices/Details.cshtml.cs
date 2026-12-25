@@ -37,6 +37,7 @@ public sealed partial class DetailsModel(
     AgentReleases releases,
     AgentUpdateOffers offers,
     AgentRestarts restarts,
+    AgentSwitches switches,
     OfflineSettings offline,
     RebootRules reboots,
     InventorySettings inventorySettings,
@@ -63,6 +64,8 @@ public sealed partial class DetailsModel(
     public bool CanRemove { get; private set; }
     public bool CanUninstall { get; private set; }
     public bool CanRemote { get; private set; }
+    /// <summary>Ein Linux ohne grafische Oberfläche: Kommt eine dazu, erscheint der Knopf auf der offenen Seite von selbst (ab 0.82.0).</summary>
+    public bool AwaitsDesktop { get; private set; }
     public bool CanEvents { get; private set; }
     public bool CanTunnel { get; private set; }
     public bool CanRegistry { get; private set; }
@@ -350,6 +353,8 @@ public sealed partial class DetailsModel(
     /// <summary>Freigegebene Version, auf die das Gerät laut Reihenfolge noch wartet.</summary>
     public string? PlannedUpdate => releases.PlannedFor(Device.Id, Device.AgentVersion, AgentPackageCatalog.RidOf(Device)) is { } plan
         ? $"Update auf {plan.Release.Version} geplant{(plan.Wait.From is { } from ? $" ab {from.ToLocalTime():dd.MM. HH:mm}" : "")}." : null;
+    /// <summary>Linux und macOS: Worauf der Umstieg auf den neuen Agent wartet (ab 0.82.0).</summary>
+    public AgentSwitchWait SwitchWait => releases.SwitchWait(Device.Id, Device.AgentVersion, AgentPackageCatalog.RidOf(Device));
     public string? PendingUpdate => releases.PendingFor(Device.Id, Device.AgentVersion, AgentPackageCatalog.RidOf(Device));
 
     /// <summary>Meldung des Agents zu einem gescheiterten Update auf die angebotene Version (ab 0.59.0).</summary>
@@ -426,6 +431,7 @@ public sealed partial class DetailsModel(
         CanRemove = access.Has(Permissions.DevicesRemove, customer);
         CanUninstall = access.Has(Permissions.AgentsUninstall, customer);
         CanRemote = AgentFeatures.HasRemoteDesktop(agent) && access.Has(Permissions.RemoteView, customer);
+        AwaitsDesktop = !CanRemote && agent is { OsPlatform: "linux", SmallJson: null } && access.Has(Permissions.RemoteView, customer);
         CanControl = access.Has(Permissions.RemoteControl, customer);
         Remote = await Gate.SourceAsync(agent, ct);
         await LoadRustDeskAsync(agent, access, customer, ct);
@@ -573,7 +579,7 @@ public sealed partial class DetailsModel(
         (CanInventory, CanMessage, CanLog, CanPower) = (CanInventory, CanMessage && Can(AgentActions.Message), CanLog && Can(AgentActions.Log), CanPower && Can(AgentActions.Restart));
         (CanProcesses, CanKill) = (CanProcesses && Can(AgentActions.Processes), CanKill && Can(AgentActions.ProcessKill));
         (CanServices, CanControlServices, CanDeleteServices) = (CanServices && Can(AgentActions.Services), CanControlServices && Can(AgentActions.ServiceControl), false);
-        (CanSoftware, CanUninstallSoftware, CanInstallSoftware) = (CanSoftware && Can(AgentActions.Software), CanUninstallSoftware && Can(AgentActions.SoftwareUninstall), CanInstallSoftware && Can(AgentActions.UpdateAction));
+        (CanSoftware, CanUninstallSoftware, CanInstallSoftware) = (CanSoftware && Can(AgentActions.Software), CanUninstallSoftware && Can(AgentActions.SoftwareUninstall), CanInstallSoftware && Can(AgentActions.AppSearch));
         (CanUpdates, CanInstallUpdates) = (CanUpdates && Can(AgentActions.Updates), CanInstallUpdates && Can(AgentActions.UpdateAction));
         SeesInstalls = SeesInstalls && Can(AgentActions.UpdateAction);
         (CanLocalUsers, CanManageUsers, CanUserPassword) = (CanLocalUsers && Can(AgentActions.LocalUsers), CanManageUsers && Can(AgentActions.LocalUserAction), CanUserPassword && Can(AgentActions.LocalUserAction));
@@ -581,7 +587,9 @@ public sealed partial class DetailsModel(
         if (!Can(AgentActions.SystemAction)) SystemRights = "";
         if (CanConfigBackup) SystemRights = $"{SystemRights} {SystemAreas.FirewallHistory}:config".Trim();
         CanRoles = CanHyperV = CanSessions = CanDocker = CanProxmox = CanFirewall = false;
-        CanChecks = CanEditChecks = CanVulnerabilities = CanManageVulnerabilities = CanAdminAccount = CanLocalGroups = CanChat = CanBackground = CanEvents = CanRegistry = false;
+        if (!SmallAgents.Measures(agent.SmallJson)) CanChecks = CanEditChecks = false;
+        if (!Vulnerabilities.VulnMatcher.Covers(agent)) CanVulnerabilities = CanManageVulnerabilities = false;
+        CanAdminAccount = CanLocalGroups = CanChat = CanBackground = CanEvents = CanRegistry = false;
         (InterfaceDialog, PasswordRuleDialog) = (null, null);
     }
 

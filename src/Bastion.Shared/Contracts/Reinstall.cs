@@ -13,7 +13,7 @@ public static class Reinstall
     public static IReadOnlyList<string> Modes(string manager) => manager switch
     {
         "winget" or "choco" or "apt" or "dnf" or "zypper" or "pacman" or "brew" or "cask" or "flatpak" => [Over, Clean],
-        "office" or "mau" or "" => [],
+        "office" or "mau" or "apk" or "opkg" or "pkg" or "opnsense" or "truenas" or "plugin" or "" => [],
         _ => [Clean],
     };
 

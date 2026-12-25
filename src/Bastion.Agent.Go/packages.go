@@ -11,11 +11,20 @@ import (
 
 	"bastion-agent/logs"
 	"bastion-agent/tool"
+	"bastion-agent/unix/pkgs"
 )
 
 // Installierte Programme und verfügbare Updates aus der Paketverwaltung des Systems.
 
 func collectSoftware() []software {
+	list := installedSoftware()
+	for i := range list {
+		list[i].CanUninstall = list[i].CanUninstall || pkgs.Removable(list[i].Source, list[i].Name)
+	}
+	return list
+}
+
+func installedSoftware() []software {
 	list := []software{}
 	switch system() {
 	case "synology":
@@ -122,6 +131,9 @@ func parseApk(text string) []software {
 			continue
 		}
 		row := packageRow("apk", v['P'], v['P'], v['V'], "")
+		if v['o'] != "" && v['o'] != v['P'] {
+			row.FromSource = tool.Ptr(tool.Clip(v['o'], 200))
+		}
 		if size := tool.Number(v['I']); size > 0 {
 			row.SizeBytes = tool.Ptr(size)
 		}

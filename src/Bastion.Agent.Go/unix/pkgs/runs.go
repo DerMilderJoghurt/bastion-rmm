@@ -245,9 +245,15 @@ func labelOf(source string) string {
 	case "macos":
 		return "macOS"
 	case "brew":
-		return "Homebrew"
+		return "Homebrew (Terminal)"
 	case "cask":
-		return "Homebrew (Apps)"
+		return "Homebrew (App)"
+	case "opnsense":
+		return "OPNsense"
+	case "truenas":
+		return "App"
+	case "plugin":
+		return "Plugin"
 	}
 	return source
 }
