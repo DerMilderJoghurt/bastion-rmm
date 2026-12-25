@@ -186,14 +186,14 @@ public sealed partial class IndexModel(
             .ToList();
     }
 
-    /// <summary>Erste IPv4 eines aktiven Adapters, ohne APIPA.</summary>
+    /// <summary>Erste private IPv4 eines aktiven Adapters, ohne APIPA.</summary>
     internal static string? LanIp(string? networkJson)
     {
         if (string.IsNullOrEmpty(networkJson)) return null;
         try
         {
             var nics = System.Text.Json.JsonSerializer.Deserialize<List<NetworkAdapterDto>>(networkJson) ?? [];
-            return nics.OrderByDescending(n => n.Up).SelectMany(n => n.IPv4).FirstOrDefault(ip => !ip.StartsWith("169.254.", StringComparison.Ordinal) && ip != "127.0.0.1");
+            return nics.OrderByDescending(n => n.Up).SelectMany(n => n.IPv4).FirstOrDefault(DeviceOverview.IsPrivateV4);
         }
         catch (System.Text.Json.JsonException) { return null; }
     }

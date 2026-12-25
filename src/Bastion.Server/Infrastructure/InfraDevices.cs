@@ -91,7 +91,7 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
                 : remote is not null
                 ? RustDesk(remote[a.Id], RustDeskService.Effective((f.CustomerId is { } id ? rules!.GetValueOrDefault(id) : null) ?? rustDesk.Global, a, remote[a.Id].Access, asked?[a.Id]))
                 : volumes is not null ? BitLocker(a, volumes[a.Id]) : hardware ? Hardware(a, custom!.Values(a, f.CustomerId)) : section.Key == "support" ? Support(a, DateOnly.FromDateTime(DateTime.UtcNow)) : section.Key == "age" ? Age(a, DateOnly.FromDateTime(DateTime.UtcNow)) : Network(a);
-            return new InfraRow(a.Id, a.Hostname, a.EffectiveDeviceType == "Server", a.IsLaptop, tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff,
+            return new InfraRow(a.Id, a.Hostname, a.ServerLike, a.IsNotebook, tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff,
                 f.Customer, f.CustomerId, f.Site, values, bitLocker && access.Has(Permissions.BitLockerManage, f.CustomerId) || accounts is not null && access.Has(Permissions.AdminPasswordsRotate, f.CustomerId), a.SystemHostname);
         }).ToList();
         // Der Prozessor einer virtuellen Maschine ist der des Hosts, ihr Alter sagt also nichts.
@@ -114,7 +114,7 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
         // Was der Benutzer in diesem Bereich tun darf, je Kunde gleich.
         var ops = found.Select(f => f.CustomerId ?? Guid.Empty).Distinct().ToDictionary(c => c, c => (IReadOnlyList<string>)[.. Queue.SystemOps.Allowed(kind, p => access.Has(p, c == Guid.Empty ? null : c))]);
         return found.OrderBy(f => f.Hostname, StringComparer.OrdinalIgnoreCase).SelectMany(f => (section.Area is null ? SystemValues(section.Key, f.DataJson, now) : AreaRows.Read(f.DataJson).Select(r => AreaRows.Short(kind, r)))
-            .Select(v => new InfraRow(f.Id, f.Hostname, f.Type == "Server", f.IsLaptop, tracker.IsConnected(f.Id) && f.LastSeenUtc >= cutoff, f.Customer, f.CustomerId, f.Site, v, Computer: f.SystemHostname, Platform: f.OsPlatform, Ops: ops[f.CustomerId ?? Guid.Empty]))).ToList();
+            .Select(v => new InfraRow(f.Id, f.Hostname, AgentEntity.IsServerLike(AgentEntity.Normalize(f.Type)), f.IsLaptop == true && AgentEntity.Normalize(f.Type) != NetworkDevices.NetworkDeviceKinds.Class, tracker.IsConnected(f.Id) && f.LastSeenUtc >= cutoff, f.Customer, f.CustomerId, f.Site, v, Computer: f.SystemHostname, Platform: f.OsPlatform, Ops: ops[f.CustomerId ?? Guid.Empty]))).ToList();
     }
 
     public sealed record Target(Guid Id, string Name, string Platform, string? Computer, string? Customer, string? Site, bool Online, IReadOnlyList<string> Ops);
@@ -145,7 +145,7 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
         var cutoff = DateTimeOffset.UtcNow - options.Value.OfflineAfter;
         return found.Select(f => (Row: f, Reason: MissingReason(section.Area?.Kind == BackupAreas.Space && f.Windows && !AgentFeatures.Supports(f.AgentVersion, AgentFeatures.VeeamSpaceMinVersion) ? AgentFeatures.VeeamSpaceMinVersion : section.Area is not null && AgentFeatures.AreaMinVersion(section.Area.Kind) is var area && !AgentFeatures.Supports(f.AgentVersion, area) ? area : AgentFeatures.SystemMinVersion, f.AgentVersion, SnapshotStore.ParseErrors(f.InventoryErrorsJson).GetValueOrDefault(kind), f.Has, f.Any))).Where(f => f.Reason is not null)
             .OrderBy(f => f.Row.Hostname, StringComparer.OrdinalIgnoreCase)
-            .Select(f => new Missing(f.Row.Id, f.Row.Hostname, f.Row.Type == "Server", f.Row.Customer, f.Row.Site, tracker.IsConnected(f.Row.Id) && f.Row.LastSeenUtc >= cutoff, f.Reason!)).ToList();
+            .Select(f => new Missing(f.Row.Id, f.Row.Hostname, AgentEntity.IsServerLike(AgentEntity.Normalize(f.Row.Type)), f.Row.Customer, f.Row.Site, tracker.IsConnected(f.Row.Id) && f.Row.LastSeenUtc >= cutoff, f.Reason!)).ToList();
     }
 
     /// <param name="needed">So neu muss der Agent für diesen Bereich sein.</param>
@@ -197,7 +197,7 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
         Put(v, "class", a.EffectiveDeviceType);
         Put(v, "virtual", o.Virtualization);
         Put(v, "machine", Virtual.MachineKind.Of(a).Group);
-        if (a.IsLaptop is { } laptop) v["laptop"] = laptop ? "Ja" : "Nein";
+        if (a.IsLaptop is not null) v["laptop"] = a.IsNotebook ? "Ja" : "Nein";
         if (a.LastSeenUtc is { } seen) v["seen"] = seen.ToUnixTimeMilliseconds();
         foreach (var (key, value) in extra) if (key.StartsWith("cf:", StringComparison.Ordinal)) v[key] = value;
         return v;

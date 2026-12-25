@@ -66,7 +66,7 @@ internal static class DemoFirewall
         var guest = lan[..lan.LastIndexOf('.')] + ".40";
         var outside = $"198.51.100.{20 + m.Site}";
         string Card(int n) => $"02:00:5E:{m.Site:X2}:FF:{n:X2}";
-        var updates = new UpdateStateDto(now.AddHours(-3), "OPNsense",
+        var updates = new UpdateStateDto(now.AddHours(-3), "opnsense",
             [new("opnsense:opnsense", "opnsense", null, null, null, null, "available", null, false, "OPNsense", Version, Newer), new("opnsense:os-acme-client", "os-acme-client", null, null, null, null, "available", null, false, "OPNsense", "4.10", "4.11"), new("opnsense:kernel", "kernel", null, null, null, null, "available", null, true, "OPNsense", Version, Newer)],
             [], null, 0, null, null, false, true);
         var snapshots = new Dictionary<string, object>

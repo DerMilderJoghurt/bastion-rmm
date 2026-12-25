@@ -321,8 +321,11 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
             .Select(d => ToRow(d, NetworkDevices.NetworkDeviceLink.For(d, access, tracker, networkLocks[d.Id]))).ToList();
         if (CanSeeDevices) Devices = [.. Devices, .. network];
         // Zähler (Übersicht) auch ohne Geräterecht, nur Anzahlen.
-        (AgentCount, NetworkCount, DeviceCount) = (agents.Count, network.Count, agents.Count + network.Count);
+        (AgentCount, DeviceCount) = (agents.Count, agents.Count + network.Count);
+        var networkAgents = agents.Count(a => a.EffectiveDeviceType == NetworkDevices.NetworkDeviceKinds.Class);
+        NetworkCount = network.Count + networkAgents;
         ServerCount = agents.Count(a => a.EffectiveDeviceType == "Server");
+        WorkstationCount = agents.Count - ServerCount - networkAgents;
         AgentsOffline = agents.Count(a => !IsOnline(a));
         OfflineCount = AgentsOffline + network.Count(d => d.State.Key == "offline");
         var states = agents.Select(a => DeviceState.For(a, IsOnline(a), Maintenance.Active(a, now) || inherited.Contains(a.SiteId!.Value) || setup.Contains(a.SiteId.Value), now, offline.Current)).ToList();
@@ -343,6 +346,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
 
     public int DeviceCount { get; private set; }
     public int ServerCount { get; private set; }
+    public int WorkstationCount { get; private set; }
     public bool CanAddNetwork { get; private set; }
     public int NetworkCount { get; private set; }
     /// <summary>Geräte mit Agent, nur sie können Nachrichten zeigen.</summary>

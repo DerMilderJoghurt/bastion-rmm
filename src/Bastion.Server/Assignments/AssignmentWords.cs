@@ -62,7 +62,7 @@ public sealed class AssignmentWords(IReadOnlyDictionary<Guid, string> names)
         return node.Field switch
         {
             "devicePick" => d.Name, "customerPick" or "customer" => d.Customer ?? "keinem Kunden zugeordnet", "sitePick" or "site" => d.Site ?? "keinem Standort zugeordnet",
-            "name" => d.ComputerName ?? d.Name, "class" => List(d.Classes, d.Classes.Count), "category" => d.Category is null ? "kein Netzwerkgerät" : NetworkDeviceKinds.Find(d.Category).Label,
+            "name" => d.ComputerName ?? d.Name, "class" => List(d.Classes, d.Classes.Count), "category" => d.Category is null ? "keine (Gerät mit Agent)" : NetworkDeviceKinds.Find(d.Category).Label,
             "os" => Text(d.Os), "manufacturer" => Text(d.Manufacturer), "model" => Text(d.Model), "domain" => Text(d.Domain), "id" => d.Id.ToString(), "ou" => Text(d.AdOu),
             "customerNumber" => Text(d.CustomerNumber), "tags" => List(d.Tags, d.Tags.Count), "customerTags" => List(d.CustomerTags ?? [], d.CustomerTags?.Count ?? 0),
             "armed" => d.Armed ? "Ja" : "Nein",

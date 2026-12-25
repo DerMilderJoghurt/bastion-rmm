@@ -52,7 +52,7 @@ public sealed partial class DetailsModel
         var (windows, domain) = (agent.OsPlatform == "windows", DomainOf(agent));
         List<ComputerNames.Risk> risks = [.. ComputerNames.Of(EnabledServices(agent.ServicesJson))];
         if (domain is not null && !risks.Any(r => r.Blocks)) risks.Add(new($"Das Gerät gehört zur Domäne „{domain}“. Sein Computerkonto wird dort mit umbenannt. Meist braucht es dafür ein Domänenkonto.", false));
-        if (agent.EffectiveDeviceType == "server") risks.Add(new("Freigaben, Drucker, Sicherungen und Programme auf anderen Geräten, die diesen Server beim Namen nennen, finden ihn danach nicht mehr.", false));
+        if (agent.EffectiveDeviceType == "Server") risks.Add(new("Freigaben, Drucker, Sicherungen und Programme auf anderen Geräten, die diesen Server beim Namen nennen, finden ihn danach nicht mehr.", false));
         return new JsonResult(new
         {
             name = agent.ComputerName, windows, domain, max = ComputerNames.MaxLength(windows), risks = risks.Select(r => new { r.Text, r.Blocks }), own = agent.SystemHostname is null ? null : agent.Hostname,

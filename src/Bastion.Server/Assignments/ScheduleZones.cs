@@ -99,6 +99,6 @@ public sealed record AvailabilityRule : IScopedRule<AvailabilityRule>
 public sealed class AvailabilityRules() : ScopedRules<AvailabilityRule>("availability")
 {
     public bool Shows(string? type, Guid agent, Guid? site, Guid? customer)
-        => type == "Server" || (Own(Device, agent) ?? (site is { } s ? Own(Site, s) : null) ?? (customer is { } c ? Own(Customer, c) : null) ?? Global).Show;
+        => AgentEntity.IsServerLike(type) || (Own(Device, agent) ?? (site is { } s ? Own(Site, s) : null) ?? (customer is { } c ? Own(Customer, c) : null) ?? Global).Show;
     public bool Shows(AgentEntity a) => Shows(a.EffectiveDeviceType, a.Id, a.SiteId, a.Site?.CustomerId);
 }

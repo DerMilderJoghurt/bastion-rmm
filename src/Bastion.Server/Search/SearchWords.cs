@@ -19,6 +19,9 @@ public sealed record SearchWord(string Text, string Like, IReadOnlyDictionary<Gu
     public bool Server => Kinds.Contains("server");
     public bool Notebook => Kinds.Contains("notebook");
     public bool Workstation => Kinds.Contains("workstation");
+    /// <summary>Netzwerkgeräte mit Agent: „nas“ findet jedes NAS, „netzwerkgerät“ alle.</summary>
+    public List<string> NetworkTypes { get; } = [.. Text.Length > 3 && NetworkDeviceKinds.Class.Contains(Text, StringComparison.CurrentCultureIgnoreCase) ? AgentEntity.NetworkTypes
+        : AgentEntity.NetworkTypes.Where(t => Kinds.Contains(t.ToLowerInvariant()))];
 }
 
 /// <summary>

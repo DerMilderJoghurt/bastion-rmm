@@ -1,3 +1,6 @@
+using Bastion.Server.Agents;
+using Bastion.Server.NetworkDevices;
+
 namespace Bastion.Server.Data;
 
 public sealed class AgentEntity : Customers.IMaintainable
@@ -60,7 +63,7 @@ public sealed class AgentEntity : Customers.IMaintainable
     public string? Model { get; set; }
     public string? SerialNumber { get; set; }
     public string? Domain { get; set; }
-    /// <summary>"Server" oder "Workstation" (ältere Agents melden noch "Laptop", das zählt als Workstation).</summary>
+    /// <summary>"Server", "Workstation" (ältere Agents melden noch "Laptop", das zählt als Workstation) oder ein Wort aus <see cref="NetworkTypes"/>, siehe <see cref="DeviceTypes"/>.</summary>
     public string? DeviceType { get; set; }
     /// <summary>Zuletzt an der Konsole angemeldeter Benutzer (bleibt stehen, wenn sich niemand mehr anmeldet).</summary>
     public string? LastUser { get; set; }
@@ -93,11 +96,21 @@ public sealed class AgentEntity : Customers.IMaintainable
     /// <summary>Angezeigter Gerätetyp: vom Admin gesetzt oder erkannt.</summary>
     // Linux und FreeBSD zählen immer als Server, außer der Admin setzt es anders (ab 0.21.0).
     /// <summary>Server überwacht Bastion von selbst. Arbeitsplätze dürfen aus sein, dort muss es jemand einschalten.</summary>
-    public bool Watched => OfflineMonitoring ?? EffectiveDeviceType == "Server";
-    public string? EffectiveDeviceType => Normalize(DeviceTypeOverride ?? (OsPlatform == "linux" || OsPlatform == "freebsd" ? "Server" : DeviceType));
+    public bool Watched => OfflineMonitoring ?? ServerLike;
+    public string? EffectiveDeviceType => TypeOf(OsPlatform, DeviceType, DeviceTypeOverride);
+    /// <summary>Server und Netzwerkgeräte mit Agent (ab 0.82.1). Beide laufen immer, deshalb gelten für sie dieselben Regeln: Überwachung, Fernwartung, Zuweisungen an „Server“.</summary>
+    public bool ServerLike => IsServerLike(EffectiveDeviceType);
+    public static bool IsServerLike(string? type) => type is "Server" or NetworkDeviceKinds.Class;
+    /// <summary>Ein NAS mit Notebook-Prozessor meldet mitunter das Gehäuse eines Notebooks.</summary>
+    public bool IsNotebook => IsLaptop == true && EffectiveDeviceType != NetworkDeviceKinds.Class;
 
-    /// <summary>Bastion unterscheidet nur Server und Workstation.</summary>
-    public static string? Normalize(string? type) => type switch { null or "" => null, "Server" => "Server", _ => "Workstation" };
+    /// <summary>Was in <see cref="DeviceType"/> für ein Netzwerkgerät steht: erkannt oder von Hand gewählt.</summary>
+    public static readonly string[] NetworkTypes = [DeviceTypes.Nas, DeviceTypes.Firewall, DeviceTypes.Router, NetworkDeviceKinds.Class];
+    public static string? TypeOf(string? platform, string? detected, string? chosen)
+        => Normalize(chosen ?? (platform is "linux" or "freebsd" && !NetworkTypes.Contains(detected) ? "Server" : detected));
+
+    /// <summary>Bastion unterscheidet Server, Workstation und Netzwerkgerät.</summary>
+    public static string? Normalize(string? type) => type switch { null or "" => null, "Server" => "Server", _ => NetworkTypes.Contains(type) ? NetworkDeviceKinds.Class : "Workstation" };
 
     /// <summary>Agent-Zustand als JSON (AgentHealthDto: Windows-Update, ausstehender Neustart, wiederkehrende Fehler; ab 0.17.0).</summary>
     public string? HealthJson { get; set; }

@@ -48,7 +48,7 @@ public static class DeviceMap
             var online = tracker.IsConnected(a.Id);
             var kind = NetworkDeviceKinds.ForAgent(a);
             return new(a.Id, a.Hostname, a.OsDescription, online, kind.View, $"/devices/{a.Id}", false, a.SystemHostname, DeviceState.For(a, online, false, now, offline.Current).Label)
-            { Ip = DeviceOverview.PublicIpOf(a), Gateway = rules.Roaming ? DeviceOverview.GatewayOf(a) : null, Laptop = a.IsLaptop == true };
+            { Ip = DeviceOverview.PublicIpOf(a), Gateway = rules.Roaming ? DeviceOverview.GatewayOf(a) : null, Laptop = a.IsNotebook };
         }
         MapDevice OfNetwork(NetworkDeviceEntity d)
         {

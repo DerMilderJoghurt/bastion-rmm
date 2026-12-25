@@ -66,7 +66,7 @@ public sealed record RemoteRule
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
     public string ToJson() => JsonSerializer.Serialize(Clean(), Json);
 
-    public string AccessFor(AgentEntity agent) => agent.EffectiveDeviceType == "Server" ? ServerAccess : Access;
+    public string AccessFor(AgentEntity agent) => agent.ServerLike ? ServerAccess : Access;
 
     /// <summary>Kurz für Listen: „Workstations mit Abfrage, Server unbeaufsichtigt“.</summary>
     [System.Text.Json.Serialization.JsonIgnore]

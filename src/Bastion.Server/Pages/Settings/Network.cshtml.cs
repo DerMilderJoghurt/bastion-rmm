@@ -45,9 +45,9 @@ public sealed class NetworkModel(BastionDbContext db, DeviceCategories categorie
     // ---- Kategorien ----
     private async Task<object> StateAsync(CancellationToken ct)
     {
-        var agents = await db.Agents.AsNoTracking().Where(a => a.RemovalRequestedUtc == null).Select(a => new { Type = a.DeviceTypeOverride ?? a.DeviceType, a.IsLaptop })
-            .GroupBy(a => a).Select(g => new { g.Key.Type, g.Key.IsLaptop, Count = g.Count() }).ToListAsync(ct);
-        var count = agents.Select(a => (NetworkDeviceKinds.ForAgent(a.Type, a.IsLaptop).Key, a.Count))
+        var agents = await db.Agents.AsNoTracking().Where(a => a.RemovalRequestedUtc == null).Select(a => new { a.OsPlatform, a.DeviceType, a.DeviceTypeOverride, a.IsLaptop })
+            .GroupBy(a => a).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct);
+        var count = agents.Select(a => (NetworkDeviceKinds.ForAgent(a.Key.OsPlatform, a.Key.DeviceType, a.Key.DeviceTypeOverride, a.Key.IsLaptop).Key, a.Count))
             .Concat((await db.NetworkDevices.AsNoTracking().GroupBy(d => d.Kind).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct)).Select(g => (NetworkDeviceKinds.Find(g.Key).Key, g.Count)))
             .GroupBy(x => x.Key).ToDictionary(g => g.Key, g => g.Sum(x => x.Count));
         return new

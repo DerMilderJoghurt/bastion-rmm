@@ -137,9 +137,11 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : AuditPa
         query = query.Where(DeviceIds, x => { var ids = x.Ids(); return a => a.AgentId != null && ids.Contains(a.AgentId.Value); });
         query = query.Where(DeviceClass, x =>
         {
-            bool server = x.Contains("Server"), other = x.Contains("Workstation");
-            return a => Db.Agents.Any(d => d.Id == a.AgentId && ((d.DeviceTypeOverride ?? (d.OsPlatform == "linux" || d.OsPlatform == "freebsd" ? "Server" : d.DeviceType)) == "Server" ? server
-                : (d.DeviceTypeOverride ?? (d.OsPlatform == "linux" || d.OsPlatform == "freebsd" ? "Server" : d.DeviceType)) != null && other));
+            bool server = x.Contains("Server"), other = x.Contains("Workstation"), network = x.Contains(NetworkDevices.NetworkDeviceKinds.Class);
+            var networks = AgentEntity.NetworkTypes;
+            // Wie AgentEntity.TypeOf, nur für die Datenbank.
+            return a => Db.Agents.Where(d => d.Id == a.AgentId).Select(d => d.DeviceTypeOverride ?? ((d.OsPlatform == "linux" || d.OsPlatform == "freebsd") && !networks.Contains(d.DeviceType) ? "Server" : d.DeviceType))
+                .Any(t => t != null && (t == "Server" ? server : networks.Contains(t) ? network : other));
         });
         query = query.Where(UserFilter, x => a => x.Contains(a.UserName));
         query = query.Where(CustomerTag, x => a => Db.Customers.Any(c => c.Id == a.CustomerId && c.Tags.Any(t => x.Contains(t))));

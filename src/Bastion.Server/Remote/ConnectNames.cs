@@ -86,7 +86,7 @@ public sealed record ConnectNames(string Zone, IReadOnlyDictionary<string, IRead
         try
         {
             return (JsonSerializer.Deserialize<List<NetworkAdapterDto>>(json) ?? []).Where(n => n.Up).SelectMany(n => n.IPv4)
-                .Where(ip => !ip.StartsWith("169.254.", StringComparison.Ordinal) && !ip.StartsWith("127.", StringComparison.Ordinal)).Distinct().Take(8).ToList();
+                .Where(ip => !ip.StartsWith("169.254.", StringComparison.Ordinal) && !ip.StartsWith("127.", StringComparison.Ordinal)).Distinct().OrderByDescending(Agents.DeviceOverview.IsPrivateV4).Take(8).ToList();
         }
         catch (JsonException) { return []; }
     }

@@ -9,7 +9,7 @@
     string Local(DateTimeOffset? t, string format = "dd.MM.yyyy HH:mm") => t?.ToLocalTime().ToString(format) ?? "–";
     string Pct(double v) => v.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',');
     var look = Bastion.Server.NetworkDevices.NetworkDeviceKinds.ForAgent(d).View;
-    var typeLabel = d.EffectiveDeviceType switch { "Server" => "Server", "Workstation" => "Workstation", _ => null };
+    var typeLabel = d.EffectiveDeviceType;
     var ov = Bastion.Server.Agents.DeviceOverview.From(d, Model.Hardware, Model.Network);
     // Zeile der Übersicht: leere Angaben bleiben als „—“ sichtbar.
     Microsoft.AspNetCore.Html.IHtmlContent Fact(string label, string? value, bool mono = false, bool copy = false)
@@ -909,7 +909,11 @@ else
                 }
                 @Fact("MAC-Adresse", ov.Mac, mono: true, copy: true)
                 @Fact("Gateway", ov.Gateway, mono: true, copy: true)
-                @Fact("DNS-Server", ov.DnsServers, mono: true, copy: true)
+                @if (ov.DnsServers is { } dns && dns.Split(", ").All(x => System.Net.IPAddress.TryParse(x, out var ip) && System.Net.IPAddress.IsLoopback(ip)))
+                {
+                    <dt>DNS-Server</dt><dd><span class="mono">@dns</span> <span class="muted">(lokaler Dienst)</span></dd>
+                }
+                else { @Fact("DNS-Server", ov.DnsServers, mono: true, copy: true) }
             </dl>
         </section>
 
@@ -1021,14 +1025,14 @@ else
         </section>
 
         <section class="card tile">
-            @{ var isServer = d.EffectiveDeviceType == "Server"; }
+            @{ var (isServer, isNetwork) = (d.EffectiveDeviceType == "Server", d.EffectiveDeviceType == Bastion.Server.NetworkDevices.NetworkDeviceKinds.Class); }
             <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg> Überwachung</h2>
             <form method="post" asp-page-handler="OfflineMonitoring" asp-route-tab="@Model.Tab">
-                <label class="asg-switch"><input type="checkbox" name="on" value="true" checked="@d.Watched" disabled="@(!Model.CanConfigure)" onchange="this.form.requestSubmit()" /><span class="asg-switch-track"></span> @(isServer ? "Überwachen, ob der Server offline geht" : "Überwachen, ob der Client offline geht")</label>
+                <label class="asg-switch"><input type="checkbox" name="on" value="true" checked="@d.Watched" disabled="@(!Model.CanConfigure)" onchange="this.form.requestSubmit()" /><span class="asg-switch-track"></span> @(isServer ? "Überwachen, ob der Server offline geht" : isNetwork ? "Überwachen, ob das Netzwerkgerät offline geht" : "Überwachen, ob der Client offline geht")</label>
             </form>
             <p class="muted fine">@(d.Watched ? $"Ohne Ankündigung offline: Warnung nach {Model.OfflineRules.WarnAfter.TotalMinutes:0} Minuten, Störung nach {Model.OfflineRules.FaultAfter.TotalMinutes:0} Minuten."
-                : isServer ? "Der Server wird nur als offline angezeigt, ohne Warnung und Störung." : "Der Client wird nur als offline angezeigt, ohne Warnung und Störung.")
-                @if (d.Watched && !isServer) { <text> Auch Standby und Ruhezustand zählen als offline.</text> }</p>
+                : isServer ? "Der Server wird nur als offline angezeigt, ohne Warnung und Störung." : isNetwork ? "Das Netzwerkgerät wird nur als offline angezeigt, ohne Warnung und Störung." : "Der Client wird nur als offline angezeigt, ohne Warnung und Störung.")
+                @if (d.Watched && !d.ServerLike) { <text> Auch Standby und Ruhezustand zählen als offline.</text> }</p>
         </section>
 
         <section class="card tile">
@@ -1373,7 +1377,8 @@ else
             <h2 id="type-title">Gerätetyp ändern</h2>
             <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
         </div>
-        <p class="muted">Erkannt: @(Bastion.Server.Data.AgentEntity.Normalize(d.DeviceType) ?? "unbekannt").</p>
+        <p class="muted">Erkannt: @(Bastion.Server.Data.AgentEntity.Normalize(d.DeviceType) ?? "unbekannt")@(Bastion.Server.Data.AgentEntity.Normalize(d.DeviceType) == Bastion.Server.NetworkDevices.NetworkDeviceKinds.Class ? $" ({d.DeviceType})" : "").</p>
+        <p class="muted fine">Bei Überwachung, Fernwartung und Zuweisungen zählt ein Netzwerkgerät wie ein Server.</p>
         <label class="field">Gerätetyp
             <select name="type" class="select">
                 @foreach (var (value, label) in Bastion.Server.Pages.Devices.DetailsModel.DeviceTypes)

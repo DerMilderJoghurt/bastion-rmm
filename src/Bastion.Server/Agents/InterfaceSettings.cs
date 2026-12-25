@@ -44,8 +44,8 @@ public sealed record InterfaceRule
     }
     public string ToJson() => JsonSerializer.Serialize(Clean(), JsonSerializerOptions.Web);
 
-    public bool AppliesTo(AgentEntity agent) => Enabled && Sections.Count > 0 && (IsTerminal(agent) ? Terminals && AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.InterfaceTerminalMinVersion) : Servers || agent.EffectiveDeviceType != "Server");
-    public bool AllowsUpdates(AgentEntity agent) => UserUpdates && Sections.Contains(InterfaceSections.Updates) && agent.EffectiveDeviceType != "Server" && !IsTerminal(agent);
+    public bool AppliesTo(AgentEntity agent) => Enabled && Sections.Count > 0 && (IsTerminal(agent) ? Terminals && AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.InterfaceTerminalMinVersion) : Servers || !agent.ServerLike);
+    public bool AllowsUpdates(AgentEntity agent) => UserUpdates && Sections.Contains(InterfaceSections.Updates) && !agent.ServerLike && !IsTerminal(agent);
     private static bool IsTerminal(AgentEntity agent) => HealthStore.Parse(agent.HealthJson)?.TerminalServer == true;
 }
 

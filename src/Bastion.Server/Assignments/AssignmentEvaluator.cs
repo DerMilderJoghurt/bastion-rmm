@@ -408,7 +408,7 @@ public static class AssignmentLoader
             ClassesOf(a.OsPlatform, a.DeviceType, a.DeviceTypeOverride),
             a.OsDescription, a.Manufacturer, a.Model, a.Domain, Customers.TagInheritance.Join(a.Tags, a.FromSite, a.FromCustomer), a.CustomerId, a.Customer, a.SiteId, a.Site,
             ParseSoftware(a.SoftwareJson), ParseServices(a.ServicesJson), ParseRoles(a.RolesJson),
-            a.IsLaptop, a.AdOu, own?.Of(a.Id, a.CustomerId, a.SiteId, CustomFields.CustomFieldRules.KindOf(new AgentEntity { OsPlatform = a.OsPlatform, DeviceType = a.DeviceType, DeviceTypeOverride = a.DeviceTypeOverride })),
+            a.IsLaptop is { } laptop ? laptop && AgentEntity.TypeOf(a.OsPlatform, a.DeviceType, a.DeviceTypeOverride) != NetworkDeviceKinds.Class : null, a.AdOu, own?.Of(a.Id, a.CustomerId, a.SiteId, CustomFields.CustomFieldRules.KindOf(new AgentEntity { OsPlatform = a.OsPlatform, DeviceType = a.DeviceType, DeviceTypeOverride = a.DeviceTypeOverride })),
             a.CustomerNumber, a.CustomerTags, ComputerName: a.SystemHostname, Inventoried: a.LastInventoryUtc is not null, SiteTags: Customers.TagInheritance.Join(a.SiteTags, a.FromCustomer), Virtualization: a.Virtualization, Armed: !a.Setup)).ToList();
     }
 
@@ -468,13 +468,15 @@ public static class AssignmentLoader
 
     /// <summary>
     /// Geräteklassen für Zuweisungen: Linux-Geräte (dazu zählt FreeBSD, etwa die OPNsense) sind zusätzlich Server oder Workstation, damit „Linux und Server“ nur Linux-Server
-    /// trifft (ab 0.59.0). Welches von beiden, bestimmt wie überall der Gerätetyp. Ein Mac ist nur Mac.
+    /// trifft (ab 0.59.0). Welches von beiden, bestimmt wie überall der Gerätetyp. Ein Mac ist nur Mac. Netzwerkgeräte mit Agent zählen weiter auch als Server (ab 0.82.1),
+    /// sonst verlören eine OPNsense oder ein NAS, was ihnen „Server“ zuweist.
     /// </summary>
     internal static IReadOnlyList<string> ClassesOf(string? platform, string? type, string? typeOverride)
     {
         if (platform == "macos") return ["Mac"];
-        var kind = new AgentEntity { OsPlatform = platform ?? "", DeviceType = type, DeviceTypeOverride = typeOverride }.EffectiveDeviceType;
-        return (platform, kind) switch { ("linux" or "freebsd", { } k) => ["Linux", k], ("linux" or "freebsd", null) => ["Linux"], (_, { } k) => [k], _ => [] };
+        List<string> classes = platform is "linux" or "freebsd" ? ["Linux"] : [];
+        if (AgentEntity.TypeOf(platform, type, typeOverride) is { } kind) classes.AddRange(kind == NetworkDeviceKinds.Class ? [kind, "Server"] : [kind]);
+        return classes;
     }
 
     /// <summary>Rollen mit internem Namen und Anzeigenamen, damit beides als Filterwert passt.</summary>

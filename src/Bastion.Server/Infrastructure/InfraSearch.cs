@@ -66,7 +66,7 @@ public sealed class InfraSearch(BastionDbContext db, InfraDevices devices, Infra
         var byRight = new Dictionary<string, Dictionary<Guid, Place>>();
         foreach (var section in sections.DistinctBy(s => s.Permission))
             byRight[section.Permission] = (await InfraDevices.Query(db, access, section, new()).Select(a => new { a.Id, a.Hostname, a.SystemHostname, Customer = a.Site == null ? null : a.Site.Customer!.Name, CustomerId = a.Site == null ? (Guid?)null : a.Site.CustomerId, Site = a.Site == null ? null : a.Site.Name, a.LastSeenUtc, Type = a.DeviceTypeOverride ?? a.DeviceType }).ToListAsync(ct))
-                .ToDictionary(a => a.Id, a => new Place(a.Id, a.Hostname, a.SystemHostname, a.Customer, a.CustomerId, a.Site, tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff, a.Type == "Server"));
+                .ToDictionary(a => a.Id, a => new Place(a.Id, a.Hostname, a.SystemHostname, a.Customer, a.CustomerId, a.Site, tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff, AgentEntity.IsServerLike(AgentEntity.Normalize(a.Type))));
 
         var found = new List<Group>();
         var places = byRight.Values.SelectMany(p => p).DistinctBy(p => p.Key).ToDictionary(p => p.Key, p => p.Value);

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"bastion-agent/tool"
 	"bastion-agent/unix/sys"
 )
 
@@ -353,12 +354,7 @@ func nameservers(text string) (list []string) {
 
 func linuxCards() []Card {
 	list := cards()
-	resolv := sys.File("/etc/resolv.conf")
-	// systemd-resolved trägt sich selbst ein, die echten Server stehen daneben.
-	if real := sys.File("/run/systemd/resolve/resolv.conf"); real != "" && strings.Contains(resolv, "nameserver 127.0.0.53") {
-		resolv = real
-	}
-	dns, routes := nameservers(resolv), defaultRoutes(sys.File("/proc/net/route"), sys.File("/proc/net/ipv6_route"))
+	dns, routes := tool.UpstreamDNS(nameservers(sys.File("/etc/resolv.conf"))), defaultRoutes(sys.File("/proc/net/route"), sys.File("/proc/net/ipv6_route"))
 	for i := range list {
 		c := &list[i]
 		for _, r := range routes {

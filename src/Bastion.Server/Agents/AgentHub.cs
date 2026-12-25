@@ -181,12 +181,13 @@ public sealed class AgentHub(
             if (gaps.Contains(InventorySections.Details) && await db.Agents.AsNoTracking().Where(a => a.Id == id)
                 .Select(a => new SystemDetailsDto(a.Manufacturer, a.Model, a.SerialNumber, a.Domain, a.DeviceType, null, a.BootTimeUtc, a.OsBuild, a.OsDisplayVersion, a.TimeZone, a.IsLaptop, a.AdOu, a.Virtualization)).FirstOrDefaultAsync() is { } was)
                 d = InventoryGaps.Fill(d, was);
+            if (DeviceTypes.Of(inventory.OsPlatform, inventory.Small?.System, d) is { } type) d = d with { DeviceType = type, IsLaptop = false };
             await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s
                 .SetProperty(a => a.Manufacturer, ClipOrNull(d.Manufacturer, 128))
                 .SetProperty(a => a.Model, ClipOrNull(d.Model, 128))
                 .SetProperty(a => a.SerialNumber, ClipOrNull(d.SerialNumber, 128))
                 .SetProperty(a => a.Domain, ClipOrNull(d.Domain, 128))
-                .SetProperty(a => a.DeviceType, AgentEntity.Normalize(d.DeviceType))
+                .SetProperty(a => a.DeviceType, DeviceTypes.IsNetwork(d.DeviceType) ? d.DeviceType : AgentEntity.Normalize(d.DeviceType))
                 .SetProperty(a => a.BootTimeUtc, d.BootTimeUtc)
                 .SetProperty(a => a.OsBuild, ClipOrNull(d.OsBuild, 64))
                 .SetProperty(a => a.OsDisplayVersion, ClipOrNull(d.OsDisplayVersion, 64))
@@ -212,6 +213,9 @@ public sealed class AgentHub(
 
         if (inventory.Network is { } network) await Part("Netzwerkkarten", async () =>
         {
+            if (DeviceTypes.IsRouter(inventory.Small?.System))
+                network = [.. DeviceOverview.LanFirst(network, (inventory.Hardware ?? (await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.HardwareJson).FirstOrDefaultAsync() is { } hardware
+                    ? System.Text.Json.JsonSerializer.Deserialize<HardwareDto>(hardware, System.Text.Json.JsonSerializerOptions.Web) : null))?.Adapters)];
             var json = System.Text.Json.JsonSerializer.Serialize(network.Take(16).Select(n => n with
             {
                 Name = Clip(n.Name, 128), Mac = Clip(n.Mac, 17), IPv4 = n.IPv4.Take(8).Select(ip => Clip(ip, 15)).ToList(),

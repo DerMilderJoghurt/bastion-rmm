@@ -34,6 +34,8 @@ public sealed record CockpitDevice(Guid Id, string Name, Guid? CustomerId, strin
     DateTimeOffset? LastSeen, DateTimeOffset Created, AgentHealthDto? Health, int Problems, bool Outdated, string? Domain, string? Serial, bool Virtual, DateTimeOffset? Restart, bool ShowsAvailability = true, bool Watched = false)
 {
     public bool IsServer => Type == "Server";
+    /// <summary>Netzwerkgerät mit Agent, etwa eine OPNsense oder ein NAS (ab 0.82.1).</summary>
+    public bool IsNetwork => Type == NetworkDevices.NetworkDeviceKinds.Class;
     public bool IsWindows => Platform == "windows";
 }
 
@@ -102,9 +104,9 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
                 // Gezählt wird nur, was ohne Ankündigung fehlt. Wer etwas herunterfährt oder in Wartung setzt, weiß davon. Die Liste zeigt trotzdem alles, was nicht online ist.
                 // Clients zählen nur, wenn ihre Überwachung eingeschaltet ist. Server ohne Überwachung stehen in der Liste, aber nicht in der Zahl.
                 var network = await NetworkOfflineAsync(s.Access, ct);
-                var gone = all.Where(d => !d.Online && (d.IsServer || d.Watched)).ToList();
+                var gone = all.Where(d => !d.Online && (d.IsServer || d.IsNetwork || d.Watched)).ToList();
                 var missing = gone.Where(d => d.State.Key == "offline").ToList();
-                int servers = missing.Count(d => d is { Maintenance: false, IsServer: true, Watched: true }), clients = missing.Count(d => d is { Maintenance: false, IsServer: false }), devices = network.Count(d => !d.Maintenance), removed = gone.Count(d => d.State.Key == "removed");
+                int servers = missing.Count(d => d is { Maintenance: false, IsServer: true, Watched: true }), clients = missing.Count(d => d is { Maintenance: false, IsServer: false, IsNetwork: false }), devices = network.Count(d => !d.Maintenance) + missing.Count(d => d is { Maintenance: false, IsNetwork: true, Watched: true }), removed = gone.Count(d => d.State.Key == "removed");
                 List<Guid> down = Ids(gone.Where(d => d.State.Key == "down")), idle = Ids(missing.Where(d => d is { Maintenance: false, Watched: false })), care = [.. Ids(missing.Where(d => d.Maintenance)), .. network.Where(d => d.Maintenance).Select(d => d.Id)];
                 return new(N(servers + clients + devices), servers + clients + devices > 0 ? "bad" : "ok", OfflineNote(servers, devices, clients) + (removed > 0 ? $" · {N(removed)} ohne Agent (deinstalliert)" : ""),
                     Devices: [.. Ids(gone), .. network.Select(d => d.Id)])
@@ -115,7 +117,7 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
                         .. idle.Count > 0 ? [new TileExtra("idle", $"{N(idle.Count)} ohne Überwachung", "", "Server offline, Überwachung ausgeschaltet", idle)] : Array.Empty<TileExtra>()],
                 };
             }
-            case "clients": return Devices(all.Where(d => !d.IsServer && !d.Online), "") with { Note = "Notebooks und Desktops" };
+            case "clients": return Devices(all.Where(d => d is { IsServer: false, IsNetwork: false, Online: false }), "") with { Note = "Notebooks und Desktops" };
             case "alarms":
             {
                 var rows = await AlarmRowsAsync(s.Access, ct);
@@ -189,7 +191,7 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
             }
             case "patch-ok": return PatchShare(all);
             case "patch-ok-servers": return PatchShare(all.Where(d => d.IsServer));
-            case "patch-ok-clients": return PatchShare(all.Where(d => !d.IsServer));
+            case "patch-ok-clients": return PatchShare(all.Where(d => d is { IsServer: false, IsNetwork: false }));
             case "patch-oldest":
             {
                 var oldest = all.Where(d => d.IsWindows).SelectMany(d => (d.Health?.OsUpdateList ?? []).Where(u => u.Date is not null).Select(u => (Device: d, Update: u))).OrderBy(x => x.Update.Date).FirstOrDefault();
@@ -243,7 +245,7 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
             }
             case "av-share": return AvShare(all);
             case "av-share-servers": return AvShare(all.Where(d => d.IsServer));
-            case "av-share-clients": return AvShare(all.Where(d => !d.IsServer));
+            case "av-share-clients": return AvShare(all.Where(d => d is { IsServer: false, IsNetwork: false }));
             case "av-old":
                 return all.Any(d => d.Health?.Security is not null) ? Devices(all.Where(d => d.Health?.Security?.Antivirus?.Any(a => a is { Active: true, Outdated: true }) == true), "bad", "ok") : NewAgent;
             case "av-scan":

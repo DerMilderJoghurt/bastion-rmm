@@ -45,7 +45,7 @@ public static class RemoteFunctions
     public static string Of(char group, string function) => $"{group}.{function}";
     public static RemoteFunction Find(string key) => All.First(f => f.Key == key);
 
-    public static char GroupOf(AgentEntity agent) => agent.EffectiveDeviceType == "Server" ? Server : Workstation;
+    public static char GroupOf(AgentEntity agent) => agent.ServerLike ? Server : Workstation;
 
     /// <summary>Die Funktion hinter einem Recht. SSH, RDP und VPN zum Gerät teilen sich eins, die unterscheidet <see cref="ForConnect"/>.</summary>
     public static string? For(string permission) => permission switch

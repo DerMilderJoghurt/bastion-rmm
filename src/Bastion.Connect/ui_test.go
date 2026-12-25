@@ -92,7 +92,7 @@ func someVPNs(n int) (out []OpenVPN) {
 }
 
 func TestTrayListButtons(t *testing.T) {
-	for _, n := range []int{0, 1, 2, 3, maxVPNs} {
+	for _, n := range []int{0, 1, 2, 3, 8, maxVPNs} {
 		for _, scale := range []float64{1, 1.5, 2} {
 			list := someVPNs(n)
 			pic := renderTray(list, 0, Pointer{Hover: 0, Focus: 1, Keyboard: true}, scale, true, scale == 2)

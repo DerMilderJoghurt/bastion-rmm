@@ -112,13 +112,18 @@
         // Klick, Pfeiltaste, Enter oder Tippen öffnet, noch ein Klick schließt (kurze Listen). Der Fokus allein öffnet nie.
         let wasOpen = false;
         input.addEventListener('mousedown', () => { wasOpen = isOpen(); });
-        input.addEventListener('focus', () => { if (!input.readOnly) input.select(); });
+        // Nichts markieren, solange die Liste zu ist: Dialoge setzen den Fokus von selbst auf ihr erstes Feld, das sah aus wie ausgewählter Text.
+        // Tippen und Einfügen ersetzen den angezeigten Eintrag trotzdem im Ganzen.
+        input.addEventListener('focus', () => { if (!isOpen()) input.setSelectionRange(0, 0); });
+        const replace = () => { if (!input.readOnly && !isOpen()) input.select(); };
+        input.addEventListener('paste', replace);
         input.addEventListener('click', () => { if (!isOpen()) { fill(''); if (!input.readOnly) input.select(); } else if (wasOpen && input.readOnly) close(); });
         input.addEventListener('input', () => { active = 0; fill(input.value); });
         input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) close(); }, 120));
         let typed = '', typedAt = 0;
         input.addEventListener('keydown', e => {
             const open = isOpen();
+            if ((e.key.length === 1 || ['Dead', 'Process', 'Backspace', 'Delete'].includes(e.key)) && (!e.ctrlKey || e.altKey) && !e.metaKey) replace();
             if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                 e.preventDefault();
                 if (!open) { fill(''); return; }

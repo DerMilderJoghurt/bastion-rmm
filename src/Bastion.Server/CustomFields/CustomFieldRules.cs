@@ -33,7 +33,7 @@ public static partial class CustomFieldRules
     public static string KindOf(string? platform, string? deviceType) => platform switch
     {
         "macos" => "mac", "linux" or "freebsd" => "linux", NetworkDevices.NetworkDeviceKinds.Platform => "network",
-        _ => deviceType == "Server" ? "server" : "client",
+        _ => AgentEntity.IsServerLike(deviceType) ? "server" : "client",
     };
 
     public static readonly IReadOnlyDictionary<string, string> Types = new Dictionary<string, string>

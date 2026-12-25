@@ -323,7 +323,7 @@
         // Dialog vorher geschlossen: Was noch nicht steht, wird abgebrochen. Eine stehende Verbindung läuft weiter.
         if (!shown.startsWith('connected')) stop(r.id);
     }
-    /** Welche Version die Verbindung aufbaut, zum Beispiel „Bastion Connect 1.17.1, aktuell“. */
+    /** Welche Version die Verbindung aufbaut, zum Beispiel „Bastion Connect 1.17.2, aktuell“. */
     function edition(version, current, agent) {
         if (!version) return [];
         const p = el('p', 'connect-version muted'), state = current ? 'aktuell' : current === false && agent ? 'der Agent bringt die neue Version selbst mit' : '';

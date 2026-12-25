@@ -3,6 +3,27 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.82.1] - 2026-12-25
+
+Agent version: 0.86.1, Bastion Connect: 1.17.2.
+
+### Changed
+- **Device type “Network device”**: OPNsense, pfSense, OpenWrt and NAS (Synology, QNAP, Unraid, TrueNAS and others) automatically count as network devices instead of servers as soon as they next report in. “Form factor” and “System type” show “Firewall”, “Router” or “NAS”.
+  - “Network device” can also be chosen by hand under “Change device type”. Anything you have already set there stays.
+  - For monitoring, remote access and assignments, a network device still counts as a server. An assignment to the class “Server” therefore keeps applying.
+  - On the customer page and in the cockpit these devices count as network devices. They no longer count towards “Server availability”.
+- **Up to 15 VPNs at the same time** on one PC, previously 8. From nine on, the list shows only name and address for each VPN.
+- **Uninstall agent**: “Without a prompt on the device, for unattended runs” is always ticked when the dialog opens and can be unticked.
+
+### Fixed
+- **NAS shown as laptop**: Some NAS report a laptop chassis. Bastion no longer shows them as laptops, nor on the map or in the topology.
+- **Private IP of firewalls and routers**: It showed the address of the internet connection. Now it shows the address and MAC address from the LAN, also in the device list. A public address never appears as a private one any more.
+- **DNS servers**: If the device runs its own cache, such as 127.0.1.1 on a QNAP, Bastion shows the servers behind it. If they cannot be determined, it says “local service”.
+- **Change computer name**: For servers, the hint about shares and backups that use the old name was missing.
+- **Install and uninstall agent**: The operating system tiles react to clicks anywhere on the tile again, not only on the icon and text. The same goes for other selection tiles.
+- **Selection fields**: In dialogs such as “Wake-on-LAN”, the text in the first selection field was highlighted on opening, for example in Safari.
+- **Demo**: Updating the OPNsense shows the same warning as on real devices.
+
 ## [0.82.0] - 2026-12-25
 
 Agent version: 0.86.0, Bastion Connect: 1.17.1 (unchanged). Bastion extends the database on the first start.

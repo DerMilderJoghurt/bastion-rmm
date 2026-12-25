@@ -121,7 +121,7 @@ public sealed class AlarmBoard(CheckService checks, AgentConnectionTracker track
             {
                 var entity = new AgentEntity { OsPlatform = d.OsPlatform, DeviceType = d.DeviceType, DeviceTypeOverride = d.DeviceTypeOverride, LastSeenUtc = seen, ShutdownKind = d.ShutdownKind, ShutdownUtc = d.ShutdownUtc, OfflineMonitoring = d.OfflineMonitoring };
                 // Arbeitsplätze dürfen aus sein, sie stünden sonst jeden Abend in der Liste. Es sei denn, jemand will es genau wissen.
-                if (entity.Watched || entity.EffectiveDeviceType == "Server") rows.Add(Missing(entity, seen));
+                if (entity.Watched || entity.ServerLike) rows.Add(Missing(entity, seen));
             }
             if (!all.TryGetValue(d.Id, out var list)) continue;
             foreach (var c in list.Where(c => !c.Removed)) rows.Add(Row(c, d.Id, d.Hostname, d.Customer, d.CustomerId, d.Site, d.SiteId, kind, online, null, may, d.CustomerTags, d.Tags));

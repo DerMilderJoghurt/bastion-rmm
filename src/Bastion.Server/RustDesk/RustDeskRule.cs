@@ -46,7 +46,7 @@ public sealed partial record RustDeskRule
     public string AccessFor(AgentEntity agent, string? own)
     {
         if (own is Ask or Unattended or Off) return own;
-        return !Enabled ? Off : agent.EffectiveDeviceType == "Server" ? ServerAccess : Access;
+        return !Enabled ? Off : agent.ServerLike ? ServerAccess : Access;
     }
 
     public static string Label(string access) => access switch { Ask => "Mit Abfrage", Unattended => "Unbeaufsichtigt", _ => "Aus" };

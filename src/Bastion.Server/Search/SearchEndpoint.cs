@@ -134,6 +134,7 @@ public static class SearchEndpoint
         var agents = UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView);
         var network = NetworkDeviceService.Filter(db.NetworkDevices.AsNoTracking(), access);
         if (s.OnlyStarred) (agents, network) = (agents.Where(a => stars.Contains(a.Id)), network.Where(d => networkStars.Contains(d.Id)));
+        var networkTypes = AgentEntity.NetworkTypes;
         foreach (var w in words)
         {
             var wide = SearchWords.IsWide(w.Text);
@@ -147,8 +148,9 @@ public static class SearchEndpoint
                 || wide && (EF.Functions.ILike(a.Notes, w.Like, "\\") || a.Tags.Any(t => EF.Functions.ILike(t, w.Like, "\\")))
                 || w.Ids.Contains(a.Id)
                 || (w.Server && (a.DeviceTypeOverride ?? a.DeviceType) == "Server")
-                || (w.Notebook && (a.DeviceTypeOverride ?? a.DeviceType) != "Server" && a.IsLaptop == true)
-                || (w.Workstation && (a.DeviceTypeOverride ?? a.DeviceType) != "Server" && a.IsLaptop != true));
+                || (w.Notebook && (a.DeviceTypeOverride ?? a.DeviceType) != "Server" && !networkTypes.Contains(a.DeviceTypeOverride ?? a.DeviceType) && a.IsLaptop == true)
+                || (w.Workstation && (a.DeviceTypeOverride ?? a.DeviceType) != "Server" && !networkTypes.Contains(a.DeviceTypeOverride ?? a.DeviceType) && a.IsLaptop != true)
+                || w.NetworkTypes.Contains(a.DeviceTypeOverride!) || (a.DeviceTypeOverride == null || networkTypes.Contains(a.DeviceTypeOverride)) && w.NetworkTypes.Contains(a.DeviceType!));
             network = network.Where(d => EF.Functions.ILike(d.Name, w.Like, "\\") || EF.Functions.ILike(d.Host, w.Like, "\\") || (d.Ip != null && EF.Functions.ILike(d.Ip, w.Like, "\\")) || (d.Mac != null && EF.Functions.ILike(d.Mac, w.Like, "\\"))
                 || EF.Functions.ILike(d.Customer!.Name, w.Like, "\\") || (d.Site != null && EF.Functions.ILike(d.Site.Name, w.Like, "\\"))
                 || wide && (EF.Functions.ILike(d.Notes, w.Like, "\\") || d.Tags.Any(t => EF.Functions.ILike(t, w.Like, "\\")))
@@ -156,11 +158,11 @@ public static class SearchEndpoint
         }
         // Zuerst, wessen Name passt, dann alles, was über Kunde, Notiz, Tag und so weiter dazukommt.
         var found = await agents.OrderByDescending(a => likes.All(l => EF.Functions.ILike(a.Hostname, l, "\\"))).ThenByDescending(a => likes.Any(l => EF.Functions.ILike(a.Hostname, l, "\\"))).ThenByDescending(a => stars.Contains(a.Id)).ThenBy(a => a.Hostname).Take(s.Take)
-            .Select(a => new { a.Id, a.Hostname, a.SystemHostname, a.OsDescription, a.DeviceType, a.DeviceTypeOverride, a.IsLaptop, a.LastUser, a.SerialNumber, a.Notes, a.Tags, Customer = a.Site != null ? a.Site.Customer!.Name : null, Site = a.Site != null ? a.Site.Name : null })
+            .Select(a => new { a.Id, a.Hostname, a.SystemHostname, a.OsPlatform, a.OsDescription, a.DeviceType, a.DeviceTypeOverride, a.IsLaptop, a.LastUser, a.SerialNumber, a.Notes, a.Tags, Customer = a.Site != null ? a.Site.Customer!.Name : null, Site = a.Site != null ? a.Site.Name : null })
             .ToListAsync(ct);
         var hits = found.Select(d =>
         {
-            var kind = NetworkDeviceKinds.ForAgent(d.DeviceTypeOverride ?? d.DeviceType, d.IsLaptop);
+            var kind = NetworkDeviceKinds.ForAgent(d.OsPlatform, d.DeviceType, d.DeviceTypeOverride, d.IsLaptop);
             string?[] seen = [d.SystemHostname, d.Customer ?? "Nicht zugeordnet", d.Site, d.OsDescription];
             return new Hit("device", d.Hostname, Sub(seen.Concat(Why(words, d.Id, [d.Hostname, .. seen], d.Tags, d.Notes, kind.Label, ("Benutzer", string.IsNullOrEmpty(d.LastUser) ? null : DeviceSessions.Full(d.LastUser, d.SystemHostname ?? d.Hostname)), ("Seriennummer", d.SerialNumber)))),
                 $"/devices/{d.Id}", tracker.IsConnected(d.Id), Look: kind.View, Star: stars.Contains(d.Id));

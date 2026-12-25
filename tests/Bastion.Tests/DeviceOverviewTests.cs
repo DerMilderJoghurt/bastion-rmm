@@ -54,11 +54,11 @@ public class DeviceOverviewTests
         var a = new AgentEntity { Hostname = "SRV-01", OsPlatform = "linux", Manufacturer = "QEMU", Model = "Standard PC (i440FX + PIIX, 1996)", IsLaptop = false, CpuCores = 4 };
         var hw = new HardwareDto(
             new FirmwareDto("Beispiel-CPU", 4, 2, 1, "X64", null, null, null, null, null, null, 1),
-            [Nic("docker0", false, ["172.17.0.1"], [], []), Nic("eth0", true, ["fe80::1", "192.0.2.10"], ["fe80::2", "192.0.2.1"], ["192.0.2.53", "192.0.2.54"])],
+            [Nic("docker0", false, ["172.17.0.1"], [], []), Nic("eth0", true, ["fe80::1", "10.0.0.10"], ["fe80::2", "192.0.2.1"], ["192.0.2.53", "192.0.2.54"])],
             null, null, [new GpuDto("Beispiel-Grafik", null, null)]);
         var o = DeviceOverview.From(a, hw, []);
         Assert.Equal("Linux · Server", o.Type);
-        Assert.Equal("192.0.2.10", o.PrivateIp);
+        Assert.Equal("10.0.0.10", o.PrivateIp);
         Assert.Equal("192.0.2.1", o.Gateway);
         Assert.Equal("192.0.2.53, 192.0.2.54", o.DnsServers);
         Assert.Equal("02:00:00:00:00:01", o.Mac);

@@ -111,7 +111,12 @@ public static class NetworkDeviceKinds
 
     /// <summary>Kategorie eines Geräts mit Agent (ab 0.70.2). Die Geräteklasse in Listen und Zuweisungen bleibt davon unberührt.</summary>
     public static Kind ForAgent(string? type, bool? laptop) => Find(type == "Server" ? "server" : laptop == true ? "notebook" : "workstation");
-    public static Kind ForAgent(Data.AgentEntity a) => ForAgent(a.EffectiveDeviceType, a.IsLaptop);
+    public static Kind ForAgent(Data.AgentEntity a) => ForAgent(a.OsPlatform, a.DeviceType, a.DeviceTypeOverride, a.IsLaptop);
+    /// <summary>Netzwerkgeräte mit Agent (ab 0.82.1) sind NAS, Firewall oder Router. Von Hand so eingestufte bleiben beim Oberbegriff.</summary>
+    public static Kind ForAgent(string? platform, string? detected, string? chosen, bool? laptop)
+        => Data.AgentEntity.TypeOf(platform, detected, chosen) is var type && type != Class ? ForAgent(type, laptop)
+            : detected switch { Agents.DeviceTypes.Nas => Find("nas"), Agents.DeviceTypes.Firewall => Find("firewall"), Agents.DeviceTypes.Router => Find("router"), _ => AnyNetwork };
+    private static readonly Kind AnyNetwork = new(Other, Class, Other, "hellblau");
 
     /// <summary>Bis 0.70.1 stand in den Regeln der Zuweisungen der Name statt der Kennung.</summary>
     public static string? KeyOf(string? value) => All.Any(k => k.Key == value) ? value : BuiltIn.FirstOrDefault(k => string.Equals(k.Label, value, StringComparison.OrdinalIgnoreCase))?.Key ?? value;

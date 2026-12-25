@@ -49,7 +49,7 @@ public static class TopologyData
             devices[a.Id] = new(a.Id, a.Hostname, a.OsDescription, online, DeviceState.For(a, online, false, now, offline.Current).Label, NetworkDeviceKinds.ForAgent(a).View, $"/devices/{a.Id}", false, view.Mac, a.SiteId?.ToString(), a.OsPlatform,
                 Pages.IndexModel.ActsFor(access, a.Site?.CustomerId, a, locks[a.Id], usable.Contains(a.Id)), null,
                 Facts(("Betriebssystem", a.OsDescription), ("Netzwerkkarte", nic is null ? null : nic.SpeedBps > 0 ? $"{nic.Name}, {Speed(nic.SpeedBps)}" : nic.Name), ("IP-Adresse", view.PrivateIp), ("MAC", view.Mac), ("Gateway", view.Gateway), ("DNS", view.DnsServers), ("Öffentliche IP", view.PublicIp)));
-            nodes.Add((a.Site?.CustomerId, new(a.Id, a.SiteId, true, online, a.IsLaptop == true, view.PublicIp, view.Mac, TopologyBuilder.AddressesOf(hardware, old))));
+            nodes.Add((a.Site?.CustomerId, new(a.Id, a.SiteId, true, online, a.IsNotebook, view.PublicIp, view.Mac, TopologyBuilder.AddressesOf(hardware, old))));
         }
 
         var siteOf = agents.ToDictionary(a => a.Id, a => a.SiteId);

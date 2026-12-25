@@ -573,7 +573,7 @@ func collectNetwork() []networkAdapter {
 func collectHardware() *hardware {
 	f := platformFirmware()
 	h := &hardware{Firmware: &f, Adapters: []nic{}}
-	routes, dns := routes(), resolver().DNS
+	routes, dns := routes(), tool.UpstreamDNS(resolver().DNS)
 	names := interfaceNames()
 	for _, a := range adapters() {
 		if len(a.HardwareAddr) != 6 && len(a.v4)+len(a.v6) == 0 {
@@ -647,6 +647,7 @@ func resolver() (n systemNetwork) {
 
 func collectSystemNetwork() *systemNetwork {
 	n := resolver()
+	n.DNS = tool.UpstreamDNS(n.DNS)
 	n.Routes = routes()
 	if n.Routes == nil {
 		n.Routes = []route{}

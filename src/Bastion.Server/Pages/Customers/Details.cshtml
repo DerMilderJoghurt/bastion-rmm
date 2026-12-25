@@ -16,7 +16,7 @@
     string? Web(string url) => Bastion.Server.Customers.WebLinks.NormalizeUrl(url);
     Microsoft.AspNetCore.Html.IHtmlContent Copy(string value) => new Microsoft.AspNetCore.Html.HtmlString(
         $"<button type=\"button\" class=\"copy-mini\" data-copy=\"{System.Net.WebUtility.HtmlEncode(value)}\" aria-label=\"{Texts.Say("Kopieren")}\" data-tip=\"{Texts.Say("Kopieren")}\">{Ico("M9 9h11v11H9zM5 15H4V4h11v1")}</button>");
-    var workstations = Model.AgentCount - Model.ServerCount;
+    var workstations = Model.WorkstationCount;
 }
 
 <nav class="breadcrumb"><a href="/customers">Kunden</a> / <span>@Data(c.Name)</span></nav>
@@ -304,7 +304,7 @@
             {
                 var n = Model.SiteDeviceCounts.GetValueOrDefault(s.Id);
                 var srv = s.Devices.Count(d => d.Class == "Server");
-                var net = s.Devices.Count(d => d.Net is not null);
+                var net = s.Devices.Count(d => d.Class == Bastion.Server.NetworkDevices.NetworkDeviceKinds.Class);
                 <div class="site-block" data-site-block="@s.Id" data-bulk-item>
                     <div class="site-actions">
                         <span class="sel"></span>

@@ -65,20 +65,21 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
             .Select(c => new { c.Id, c.Name, c.Number, c.Matchcode, c.Email, c.Phone, c.City, c.Tags, Sites = c.Sites.Count, c.CreatedUtc, c.InSetup })
             .ToListAsync(ct);
         var ids = customers.Select(c => c.Id).ToList();
-        // Geräteklassen wie in der Geräteliste (Linux zählt als Server).
+        // Geräteklassen wie in der Geräteliste (Linux zählt als Server, eine OPNsense oder ein NAS als Netzwerkgerät).
         var agents = await db.Agents.AsNoTracking().Where(a => a.Site != null && ids.Contains(a.Site.CustomerId))
             .Select(a => new { CustomerId = a.Site!.CustomerId, a.DeviceTypeOverride, a.OsPlatform, a.DeviceType })
             .ToListAsync(ct);
         var counts = agents.GroupBy(a => a.CustomerId).ToDictionary(g => g.Key, g =>
         {
-            var servers = g.Count(a => AgentEntity.Normalize(a.DeviceTypeOverride ?? (a.OsPlatform == "linux" || a.OsPlatform == "freebsd" ? "Server" : a.DeviceType)) == "Server");
-            return (Servers: servers, Workstations: g.Count() - servers);
+            var types = g.Select(a => AgentEntity.TypeOf(a.OsPlatform, a.DeviceType, a.DeviceTypeOverride)).ToList();
+            int servers = types.Count(t => t == "Server"), devices = types.Count(t => t == NetworkDevices.NetworkDeviceKinds.Class);
+            return (Servers: servers, Workstations: types.Count - servers - devices, Network: devices);
         });
         var network = await db.NetworkDevices.Where(d => ids.Contains(d.CustomerId)).GroupBy(d => d.CustomerId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, ct);
         Customers = customers.Select(c =>
         {
             var n = counts.GetValueOrDefault(c.Id);
-            return new Row(c.Id, c.Name, c.Number, c.Matchcode, c.Email, c.Phone, c.City, c.Tags, c.Sites, n.Servers, n.Workstations, network.GetValueOrDefault(c.Id), c.CreatedUtc, c.InSetup);
+            return new Row(c.Id, c.Name, c.Number, c.Matchcode, c.Email, c.Phone, c.City, c.Tags, c.Sites, n.Servers, n.Workstations, network.GetValueOrDefault(c.Id) + n.Network, c.CreatedUtc, c.InSetup);
         }).ToList();
         AllTags = Customers.SelectMany(c => c.Tags).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
         UnassignedDevices = access.HasGlobal(Permissions.DevicesView) ? await db.Agents.CountAsync(a => a.SiteId == null, ct) : 0;

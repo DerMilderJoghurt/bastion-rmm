@@ -95,7 +95,7 @@ public static class NoticeEndpoints
             if (!access.Has(Permissions.DevicesMessage, id) || await db.Customers.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct) is not { } customer) return Results.NotFound();
             if (Problem(request) is { } problem) return No(problem);
             var agents = (await Devices(db, access).Where(a => a.Site != null && a.Site.CustomerId == id && a.RemovalRequestedUtc == null && (request.Site == null || a.SiteId == request.Site)).ToListAsync(ct))
-                .Where(a => request.Target is not ("Workstation" or "Server") || a.EffectiveDeviceType == request.Target).ToList();
+                .Where(a => request.Target is not ("Workstation" or "Server") || a.ServerLike == (request.Target == "Server")).ToList();
             var online = agents.Where(a => tracker.IsConnected(a.Id)).Select(a => a.Id).ToList();
             if (agents.Count == 0 || online.Count == 0 && !request.Later) return No("Keines der gewählten Geräte ist online, es wurde nichts gesendet.");
             var notice = await notices.SendAsync(db, agents, id, users.UserId!.Value, Author(http, users), Title(request), Text(request), request.Timeout, request.Reply, [], request.Later, ct);

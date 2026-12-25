@@ -3,6 +3,27 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.82.1] - 2026-12-25
+
+Agent-Version: 0.86.1, Bastion Connect: 1.17.2.
+
+### Geändert
+- **Gerätetyp „Netzwerkgerät“**: OPNsense, pfSense, OpenWrt und NAS (Synology, QNAP, Unraid, TrueNAS und weitere) gelten von selbst als Netzwerkgerät statt als Server, sobald sie sich das nächste Mal melden. „Bauform“ und „Systemtyp“ zeigen „Firewall“, „Router“ oder „NAS“.
+  - Unter „Gerätetyp ändern“ lässt sich „Netzwerkgerät“ auch von Hand wählen. Was du dort schon festgelegt hast, bleibt.
+  - Bei Überwachung, Fernwartung und Zuweisungen zählt ein Netzwerkgerät weiter wie ein Server. Eine Zuweisung an die Klasse „Server“ gilt also auch dort noch.
+  - Beim Kunden und im Cockpit zählen diese Geräte als Netzwerkgeräte. Aus der „Server-Verfügbarkeit“ fallen sie heraus.
+- **Bis zu 15 VPNs gleichzeitig** auf einem PC, bisher waren es 8. Ab neun zeigt die Liste je VPN nur Name und Adresse.
+- **Agent deinstallieren**: „Ohne Rückfrage am Gerät, für unbeaufsichtigte Läufe“ ist beim Öffnen immer gesetzt und lässt sich abwählen.
+
+### Behoben
+- **NAS als Notebook**: Manches NAS meldet das Gehäuse eines Notebooks. Bastion zeigt es nicht mehr als Notebook, auch nicht auf der Karte und in der Topologie.
+- **Private IP bei Firewalls und Routern**: Dort stand die Adresse am Internetanschluss. Jetzt stehen Adresse und MAC-Adresse aus dem LAN da, auch in der Geräteliste. Eine öffentliche Adresse erscheint nie mehr als private.
+- **DNS-Server**: Läuft auf dem Gerät ein eigener Zwischenspeicher, etwa 127.0.1.1 auf einem QNAP, zeigt Bastion die Server dahinter. Lassen sie sich nicht ermitteln, steht „lokaler Dienst“ dabei.
+- **Computername ändern**: Bei Servern fehlte der Hinweis auf Freigaben und Sicherungen, die den alten Namen nennen.
+- **Agent installieren und deinstallieren**: Die Kacheln für das Betriebssystem reagieren wieder auf der ganzen Fläche, nicht nur auf Symbol und Text. Das gilt auch für andere Kacheln zum Auswählen.
+- **Auswahlfelder**: In Dialogen wie „Wake-on-LAN“ war der Text im ersten Auswahlfeld beim Öffnen markiert, etwa in Safari.
+- **Demo**: Das Update der OPNsense zeigt dieselbe Warnung wie bei echten Geräten.
+
 ## [0.82.0] - 2026-12-25
 
 Agent-Version: 0.86.0, Bastion Connect: 1.17.1 (unverändert). Beim ersten Start erweitert Bastion die Datenbank.

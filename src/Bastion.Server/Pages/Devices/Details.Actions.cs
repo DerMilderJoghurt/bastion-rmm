@@ -61,7 +61,7 @@ public sealed partial class DetailsModel
     public bool HasMenu => CanRemove || CanInventory || CanPower || CanMessage || CanComputerName || CanConfigure || CanMaintenance || CanUpdateAgent || CanLog || CanEdit || CanBitLocker || CanRustDeskManage || CanRustDeskPasswords;
 
     public static readonly (string Value, string Label)[] DeviceTypes =
-        [("", "Automatisch erkennen"), ("Workstation", "Workstation"), ("Server", "Server")];
+        [("", "Automatisch erkennen"), ("Workstation", "Workstation"), ("Server", "Server"), (NetworkDevices.NetworkDeviceKinds.Class, "Netzwerkgerät")];
 
     /// <summary>Gängige Zeitzonen (IANA). Der Agent rechnet sie unter Windows in Windows-IDs um.</summary>
     public static readonly string[] TimeZones =
@@ -172,7 +172,7 @@ public sealed partial class DetailsModel
         catch (System.Text.Json.JsonException) { nics = []; }
         var macs = string.Join(',', nics.Select(n => n.Mac).Distinct());
         if (macs.Length == 0) return await FailedAsync("device.wol", agent, "Keine MAC-Adresse bekannt. Der Agent meldet sie ab Version 0.9.0 beim Inventar.", ct);
-        var ips = string.Join(',', nics.SelectMany(n => n.IPv4).Where(ip => System.Net.IPAddress.TryParse(ip, out var a) && a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork).Distinct().Take(8));
+        var ips = string.Join(',', nics.SelectMany(n => n.IPv4).Where(DeviceOverview.IsPrivateV4).Distinct().Take(8));
 
         List<(Guid Id, string Hostname)> helpers;
         if (via is { } chosen)

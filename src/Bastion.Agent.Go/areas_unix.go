@@ -43,6 +43,7 @@ func likeOldAgent() {
 		name, _ := os.Hostname()
 		n := systemNetwork{Routes: orderRoutes(routes()), Hosts: parseHosts(tool.Clean(string(hosts)), name)}
 		n.DNS, n.Suffixes = parseResolver(tool.Clean(string(resolv)))
+		n.DNS = tool.UpstreamDNS(n.DNS)
 		return n, nil
 	})
 }

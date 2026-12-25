@@ -18,7 +18,7 @@ var (
 )
 
 // maxVPNs gleichzeitig, jedes mit eigener Netzwerkkarte.
-const maxVPNs = 8
+const maxVPNs = 15
 
 // ownAddress ist die Adresse dieses PCs auf der Karte Nummer slot (ab 0).
 func ownAddress(slot int) netip.Addr { return netip.AddrFrom4([4]byte{198, 18, 0, byte(1 + slot)}) }

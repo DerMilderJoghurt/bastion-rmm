@@ -120,8 +120,8 @@ public static class ExtraNetEndpoints
             if (await ExtraNets.FindAsync(db, scope, id, ct) is not { } place) return Results.NotFound();
             if (!MayView(await users.GetAsync(ct), place)) return Results.Forbid();
             var devices = await db.Agents.AsNoTracking().Where(a => a.Site!.CustomerId == place.CustomerId && (place.SiteId == null || a.SiteId == place.SiteId) && a.RemovalRequestedUtc == null)
-                .OrderBy(a => a.Hostname).Select(a => new { a.Id, a.Hostname, a.AgentVersion, Site = a.Site!.Name, Server = (a.DeviceTypeOverride ?? a.DeviceType) == "Server" }).ToListAsync(ct);
-            return Results.Json(devices.Where(d => tracker.IsConnected(d.Id) && AgentFeatures.Supports(d.AgentVersion, AgentFeatures.ExtraNetsMinVersion)).OrderByDescending(d => d.Server).Take(500).Select(d => new { d.Id, name = d.Hostname, d.Site }));
+                .OrderBy(a => a.Hostname).Select(a => new { a.Id, a.Hostname, a.AgentVersion, Site = a.Site!.Name, Type = a.DeviceTypeOverride ?? a.DeviceType }).ToListAsync(ct);
+            return Results.Json(devices.Where(d => tracker.IsConnected(d.Id) && AgentFeatures.Supports(d.AgentVersion, AgentFeatures.ExtraNetsMinVersion)).OrderByDescending(d => AgentEntity.IsServerLike(AgentEntity.Normalize(d.Type))).Take(500).Select(d => new { d.Id, name = d.Hostname, d.Site }));
         });
 
         // nets: nur diese, sonst alle, die am Gerät gelten.

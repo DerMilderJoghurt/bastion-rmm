@@ -71,6 +71,10 @@ func renderTray(list []OpenVPN, copied int, p Pointer, scale float64, border, wi
 	if len(list) > 4 {
 		card, gap = 74, 5
 	}
+	compact := len(list) > 8 // nur Name und Adresse, 15 VPNs passen so gerade noch auf den Bildschirm
+	if compact {
+		card, gap = 40, 4
+	}
 	for i, s := range list {
 		heights[i] = card + 17*float64(len(trayRouteLines(s, len(list))))
 		height += heights[i] + gap
@@ -125,31 +129,41 @@ func renderTray(list []OpenVPN, copied int, p Pointer, scale float64, border, wi
 		c.framed(colCard, colLine, trayPad, y, inner, heights[i], 10, 1)
 		const stopWidth = 74.0
 		x := trayPad + 14
-		c.box(colBrand, x, y+15, 8, 8, 4)
-		c.text(x+16, y+23.5, c.cut(s.Device, true, 13, inner-28-16-stopWidth-10), true, 13, colInk)
-		label := s.label()
-		if !s.Since.IsZero() {
-			label += ", seit " + s.Since.Local().Format("15:04")
+		// Punkt, Name, Knopf und Adresse von oben
+		dot, name, stop, address := 15.0, 23.5, 9.0, 48.0
+		if compact {
+			dot, name, stop, address = 8, 16.5, 7, 19
 		}
-		c.text(x+16, y+40.5, c.cut(tr(label), false, 11.5, inner-28-16), false, 11.5, colMuted)
-		button(trayStop(i), trayPad+inner-stopWidth-10, y+9, stopWidth, 26, tr("Trennen"))
-		pic.Buttons[trayStop(i)] = area(trayPad+inner-stopWidth-10, y+9, stopWidth, 26)
+		c.box(colBrand, x, y+dot, 8, 8, 4)
+		c.text(x+16, y+name, c.cut(s.Device, true, 13, inner-28-16-stopWidth-10), true, 13, colInk)
+		if !compact {
+			label := s.label()
+			if !s.Since.IsZero() {
+				label += ", seit " + s.Since.Local().Format("15:04")
+			}
+			c.text(x+16, y+40.5, c.cut(tr(label), false, 11.5, inner-28-16), false, 11.5, colMuted)
+		}
+		button(trayStop(i), trayPad+inner-stopWidth-10, y+stop, stopWidth, 26, tr("Trennen"))
+		pic.Buttons[trayStop(i)] = area(trayPad+inner-stopWidth-10, y+stop, stopWidth, 26)
 
 		if s.Address != "" {
 			hint := tr("Kopieren")
 			if copied == i {
 				hint = tr("Kopiert")
 			}
-			w := c.width(s.Address, true, 13)
-			ring(trayCopy(i), x+10, y+48, w+12, 22, 6)
+			w, line := c.width(s.Address, true, 13), 22.0
+			if compact {
+				line = 19
+			}
+			ring(trayCopy(i), x+10, y+address, w+12, line, 6)
 			if p.Hover == trayCopy(i) {
-				c.box(colHover, x+10, y+48, w+12, 22, 6)
+				c.box(colHover, x+10, y+address, w+12, line, 6)
 			}
-			c.text(x+16, y+63.5, s.Address, true, 13, colBrandHi)
+			c.text(x+16, y+address+line-6.5, s.Address, true, 13, colBrandHi)
 			if p.Hover == trayCopy(i) || copied == i {
-				c.text(x+16+w+14, y+63.5, hint, false, 11.5, colMuted)
+				c.text(x+16+w+14, y+address+line-6.5, hint, false, 11.5, colMuted)
 			}
-			pic.Buttons[trayCopy(i)] = area(x+10, y+48, w+12, 22)
+			pic.Buttons[trayCopy(i)] = area(x+10, y+address, w+12, line)
 		}
 		for j, l := range trayRouteLines(s, len(list)) {
 			c.text(x+16, y+83+17*float64(j), c.cut(l, false, 11.5, inner-28-16), false, 11.5, colMuted)

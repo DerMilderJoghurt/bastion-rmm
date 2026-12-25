@@ -237,6 +237,8 @@
     const openDialog = async e => {
         const siteId = e?.currentTarget?.dataset?.installSiteId || e?.siteId || '';
         showView('install');
+        // Beim Öffnen immer an, auch wenn es beim letzten Mal abgewählt war.
+        quiet.checked = true; updateRemove();
         dialog.showModal();
         if (options) { preselect(siteId); return; }
         try {
