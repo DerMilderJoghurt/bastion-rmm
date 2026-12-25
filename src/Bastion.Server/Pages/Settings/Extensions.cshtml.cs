@@ -129,7 +129,7 @@ public sealed class ExtensionsModel(BastionDbContext db, ExtensionCatalog extens
         if (AgentSource.NormalizeRepository(repository) is not { } repo) return Back("Nicht gespeichert: Bitte die Adresse des Repositorys auf GitHub angeben, zum Beispiel https://github.com/name/repository.", bad: true);
         token = token?.Trim() ?? "";
         if (token.Length > 0 && !ExtensionSource.IsToken(token)) return Back("Nicht gespeichert: Das ist kein Token von GitHub.", bad: true);
-        if (!AgentSourceSettings.IsInterval(interval)) return Back("Nicht gespeichert: Bitte ein Intervall aus der Liste wählen.", bad: true);
+        if (!AgentSourceSettings.IsInterval(interval)) return Back("Nicht gespeichert: Bitte einen Abstand zwischen 1 Stunde und 30 Tagen wählen.", bad: true);
         var old = string.IsNullOrEmpty(source) ? null : sources.Find(source)?.Repository;
         ExtensionSourceSettings saved;
         try { saved = await sources.SaveAsync(db, string.IsNullOrEmpty(source) ? null : source, repo, token, removeToken, interval, ct); }

@@ -8,7 +8,7 @@
     string Time(DateTimeOffset t) => t.ToLocalTime().ToString("dd.MM.yyyy HH:mm");
     const string close = "M6 6l12 12M18 6L6 18", box = "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5";
     // „täglich“ mitten im Satz, in der Auswahl groß geschrieben.
-    string Interval(int hours) { var label = AgentSourceSettings.Intervals.First(i => i.Hours == hours).Label; return char.ToLower(label[0]) + label[1..]; }
+    string Interval(int hours) { var label = AgentSourceSettings.Label(hours); return char.ToLower(label[0]) + label[1..]; }
 }
 <div class="page-head"><div><h1>Erweiterungen</h1>
     <p class="summary">Eine Erweiterung fügt Bastion eine Paketquelle hinzu. Angenommen wird nur, was der Herausgeber von Bastion signiert hat.</p></div>
@@ -152,7 +152,7 @@
             <label class="field">Zugriffstoken (nur bei einem privaten Repository)<input type="password" name="token" autocomplete="new-password" spellcheck="false" placeholder="@(s?.HasToken == true ? "Hinterlegt, leer lassen zum Behalten" : "github_pat_…")" /></label>
             @if (s?.HasToken == true) { <label class="check"><input type="checkbox" name="removeToken" value="true" /> Hinterlegten Token löschen</label> }
             <p class="muted fine">Am besten ein „Fine-grained token“ nur für dieses Repository mit dem Recht „Contents: Read-only“. Bastion speichert ihn verschlüsselt, zeigt ihn nicht mehr an und schickt ihn nur an GitHub.@(s?.HasToken == true ? " Bei einer anderen Adresse gilt der bisherige Token nicht weiter." : "")</p>
-            <label class="field">Suchen<select name="interval">
+            <label class="field">Suchen<select name="interval" data-duration="hours" data-min="1" data-max="@AgentSourceSettings.MaxInterval" data-value="@(s?.IntervalHours ?? 24)">
                 @foreach (var (hours, label) in AgentSourceSettings.Intervals) { <option value="@hours" selected="@(hours == (s?.IntervalHours ?? 24))">@label</option> }
             </select></label>
             <div class="modal-actions"><button type="button" class="button secondary" data-close>Abbrechen</button><button type="submit" class="button">Speichern und prüfen</button></div>

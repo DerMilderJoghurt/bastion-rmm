@@ -90,6 +90,8 @@ public sealed class AgentReleases(AgentPackageCatalog catalog, IOptions<BastionO
     /// <summary>Neueste Version, die noch auf ihre Freigabe wartet (nur wenn sie neuer ist als die freigegebene).</summary>
     public string? Waiting => _all.FirstOrDefault() is { Released: false } newest ? newest.Version : null;
 
+    public long SizeOf(AgentReleaseEntity release) => catalog.SizeOf(release.Stored ? DirectoryOf(release.Version) : null);
+
     public AgentPackage? Package(AgentRelease release, AgentPlatform platform)
         => release.Has(platform.Rid) ? catalog.Find(platform, release.Stored ? DirectoryOf(release.Version) : null) : null;
 

@@ -294,6 +294,12 @@ public static class AgentActions
     /// <summary>Nur den Dienst des Agents neu starten (ab Agent 0.72.0).</summary>
     public const string AgentRestart = "agent.restart";
 
+    /// <summary>
+    /// Name im Betriebssystem ändern (ab Agent 0.83.0): Args name, bei Geräten in einer Domäne wahlweise joinUser und joinPassword. Windows braucht danach einen Neustart, der ist
+    /// ein eigener Auftrag.
+    /// </summary>
+    public const string ComputerName = "computername";
+
     /// <summary>Neustart: Args delay (Sekunden), message (optional).</summary>
     public const string Restart = "restart";
     /// <summary>Herunterfahren: Args wie <see cref="Restart"/>.</summary>

@@ -35,6 +35,19 @@ public sealed class RebootRules
     public bool? Pending(AgentHealthDto? health)
         => health?.RebootPending is not true ? health?.RebootPending : health.RebootReasons is not { Count: > 0 } || Counting(health).Count > 0;
 
+    /// <summary>Alle Gründe untereinander, für den Hinweis beim Darüberfahren (ab 0.78.0). Ausgeblendete stehen darunter, null = es gibt nichts zu sagen.</summary>
+    public string? Tip(AgentHealthDto? health)
+    {
+        var (counting, hidden) = (Counting(health), Hidden(health));
+        var lines = new List<string>();
+        if (counting.Count > 0) lines.AddRange(counting.Select(LabelOf).Prepend(counting.Count == 1 ? "Grund für den Neustart" : $"{counting.Count} Gründe für den Neustart"));
+        else if (Pending(health) == true) lines.Add("Das Gerät nennt keinen Grund.");
+        if (hidden.Count > 0) lines.AddRange(hidden.Select(LabelOf).Prepend("Gemeldet, zählt aber nicht"));
+        return lines.Count == 0 ? null : string.Join('\n', lines);
+    }
+
+    public static string LabelOf(string name) => All.FirstOrDefault(r => r.Name == name)?.Label ?? name;
+
     public async Task LoadAsync(BastionDbContext db, CancellationToken ct = default)
     {
         var json = await db.Settings.AsNoTracking().Where(s => s.Key == Key).Select(s => s.Value).FirstOrDefaultAsync(ct);

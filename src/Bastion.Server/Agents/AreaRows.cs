@@ -59,12 +59,31 @@ public static class AreaRows
 
     private static readonly string[] Kept = ["end", "processed", "read", "sent", "speed", "neck", "target", "version", BackupAreas.Objects, BackupAreas.Log];
 
-    /// <summary>Für Listen: ohne die langen Angaben zu einzelnen Läufen, die holt sich das Fenster mit den Einzelheiten.</summary>
-    public static string Short(string kind, string json) => kind != BackupAreas.Runs ? json : JsonSerializer.Serialize(Read(json).Select(Short), JsonSerializerOptions.Web);
-    public static Dictionary<string, object> Short(Dictionary<string, object> row)
+    /// <summary>
+    /// Für Listen: ohne die langen Angaben zu einzelnen Läufen, die holt sich das Fenster mit den Einzelheiten. Was vom heutigen Tag abhängt
+    /// (Support-Ende, seit wann unbenutzt), kommt hier dazu und steht nicht im gespeicherten Stand.
+    /// </summary>
+    public static string Short(string kind, string json) => kind is BackupAreas.Runs or SystemAreas.RuntimeArea or SystemAreas.UsageArea ? JsonSerializer.Serialize(Read(json).Select(r => Short(kind, r)), JsonSerializerOptions.Web) : json;
+    public static Dictionary<string, object> Short(string kind, Dictionary<string, object> row)
     {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        if (kind == SystemAreas.RuntimeArea) Updates.RuntimeSupport.Rate(row, today);
+        if (kind == SystemAreas.UsageArea) Usage(row, today);
         if (row.Remove(BackupAreas.Objects) | row.Remove(BackupAreas.Log)) row["more"] = 1L;
         return row;
+    }
+
+    /// <summary>Wie lange ein Programm nicht mehr gestartet wurde. Fehlt das Datum, hat das Gerät keinen Start festgehalten, das Programm kann trotzdem benutzt werden.</summary>
+    internal static void Usage(Dictionary<string, object> row, DateOnly today)
+    {
+        int? Days(string key) => row.GetValueOrDefault(key) is long at ? today.DayNumber - DateOnly.FromDateTime(DateTimeOffset.FromUnixTimeMilliseconds(at).UtcDateTime).DayNumber : null;
+        var (state, tone) = Days("last") switch
+        {
+            null => Days("installed") is < 90 ? ("Neu installiert", null) : ("Kein Start festgehalten", "info"),
+            > 365 => ("Seit über 1 Jahr nicht", "bad"), > 180 => ("Seit über 6 Monaten nicht", "warn"), > 90 => ("Seit über 3 Monaten nicht", (string?)"info"), _ => ("Wird benutzt", "ok"),
+        };
+        row["state"] = state;
+        if (tone is not null) row["tone"] = tone;
     }
 
     public static IEnumerable<Dictionary<string, object>> Read(string? json)

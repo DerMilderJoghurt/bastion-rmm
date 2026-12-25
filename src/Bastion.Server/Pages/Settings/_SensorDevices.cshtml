@@ -1,0 +1,39 @@
+@model Bastion.Server.Pages.Settings.SensorsModel
+@inherits TextView<TModel>
+@{
+    var total = Model.Devices.Count;
+}
+<div data-av-busy="@(Model.Devices.Any(d => d.Style == "info") ? "1" : "0")">
+<section class="card tokens-card">
+    <h2 class="block-title ui-customers-title">Geräte</h2>
+    <div class="av-total"><span class="upd-bar"><i style="width:@(total == 0 ? 0 : 100 * Model.Current / total)%"></i></span><span class="muted fine">@Model.Current von @total auf dem Stand, der für sie freigegeben ist</span></div>
+    <div class="table-scroll">
+        <table class="devices live-table" data-cols="sensor-rollout">
+            <thead><tr><th>Gerät</th><th>Kunde</th><th>Sensor</th><th>Installiert</th><th>Ziel</th><th>Stand</th></tr></thead>
+            <tbody>
+            @foreach (var d in Model.Devices)
+            {
+                <tr data-href="/devices/@d.Id">
+                    <td class="host"><a href="/devices/@d.Id">@Data(d.Name)</a> @if (d.Test) { <span class="badge outline">Testgerät</span> }<span class="inf-below">@d.Platform</span></td>
+                    <td>@(d.Customer ?? "Nicht zugeordnet")</td>
+                    <td>@d.Sensor</td>
+                    <td class="mono">@(d.Installed ?? "–")</td>
+                    <td class="mono">@(d.Target ?? d.Planned ?? "–")</td>
+                    <td><span class="badge @d.Style" title="@(d.Style == "bad" ? null : d.Hint)">@d.State</span>@if (d.Style is "bad" or "warn" && d.Hint is not null && d.Planned is null) { <span class="inf-below av-fail">@d.Hint</span> }
+                        @if (d.Planned is not null)
+                        {
+                            <span class="inf-below">@d.Hint</span>
+                            @if (Model.CanRelease)
+                            {
+                                <form method="post" asp-page="/Settings/Sensors" asp-page-handler="Now" class="av-now"><input type="hidden" name="version" value="@d.PlannedId" /><input type="hidden" name="agent" value="@d.Id" /><button type="submit" class="button secondary small">Jetzt aktualisieren</button></form>
+                            }
+                        }</td>
+                </tr>
+            }
+            @if (total == 0) { <tr><td colspan="6" class="muted">Noch kein Gerät hat einen Check.</td></tr> }
+            </tbody>
+        </table>
+    </div>
+    <p class="muted fine av-foot">Ihre Version melden die Geräte ab Agent @Bastion.Server.Agents.AgentFeatures.SensorStateMinVersion. Lässt sich eine neue nicht starten, misst das Gerät mit der alten weiter.</p>
+</section>
+</div>

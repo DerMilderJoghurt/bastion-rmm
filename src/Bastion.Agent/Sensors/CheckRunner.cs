@@ -34,6 +34,8 @@ public sealed class CheckRunner : BackgroundService
     private readonly SemaphoreSlim _wake = new(0, 1), _slots = new(Parallel), _sending = new(1, 1), _configuring = new(1, 1);
     private Func<IReadOnlyList<CheckResultDto>, CancellationToken, Task>? _send;
     private Func<CheckResultDto, Task>? _show;
+    private Func<IReadOnlyList<SensorStateDto>, Task>? _states;
+    private string _told = "";
     private DateTime _sendAgain;
     private IReadOnlyList<ZoneOffset>? _offsets;
     /// <summary>Wann Checks mit Uhrzeit zuletzt liefen. Steht auch auf dem Gerät, damit es verpasste Läufe erkennt.</summary>
@@ -135,6 +137,7 @@ public sealed class CheckRunner : BackgroundService
                     if (entry.Due < next) next = entry.Due;
                 }
             await FlushAsync(ct);
+            await TellAsync(ct);
             var wait = next - DateTime.UtcNow;
             // Höchstens 30 Sekunden am Stück: Nach dem Aufwachen oder einer umgestellten Uhr geht es so bald weiter.
             try { await _wake.WaitAsync(wait > Longest ? Longest : wait > TimeSpan.FromMilliseconds(100) ? wait : TimeSpan.FromMilliseconds(100), ct); }
@@ -226,12 +229,22 @@ public sealed class CheckRunner : BackgroundService
     // ---------- Verbindung ----------
 
     /// <param name="show">Einzelne Messungen im Live-Betrieb.</param>
-    public void Connected(Func<IReadOnlyList<CheckResultDto>, CancellationToken, Task> send, Func<CheckResultDto, Task> show)
+    /// <param name="states">Fassungen der Sensoren.</param>
+    public void Connected(Func<IReadOnlyList<CheckResultDto>, CancellationToken, Task> send, Func<CheckResultDto, Task> show, Func<IReadOnlyList<SensorStateDto>, Task>? states = null)
     {
-        (_send, _show, _sendAgain) = (send, show, default);
+        (_send, _show, _states, _told, _sendAgain) = (send, show, states, "", default);
         Wake();
     }
-    public void Disconnected() => (_send, _show) = (null, null);
+    public void Disconnected() => (_send, _show, _states) = (null, null, null);
+
+    /// <summary>Meldet, mit welchen Sensoren das Gerät misst, aber nur wenn sich etwas geändert hat. Ein älterer Server kennt das noch nicht.</summary>
+    private async Task TellAsync(CancellationToken ct)
+    {
+        if (_states is not { } tell || _sensors.States() is not { Count: > 0 } states || JsonSerializer.Serialize(states) is var text && text == _told) return;
+        try { await tell(states); }
+        catch (Exception ex) when (!ct.IsCancellationRequested) { _logger.LogDebug("Stand der Sensoren nicht gemeldet: {Message}", ex.Message); }
+        _told = text;
+    }
 
     private async Task FlushAsync(CancellationToken ct)
     {

@@ -104,6 +104,9 @@ internal static class DemoChecks
                 else if (check.Name == "Kasse im Restaurant") (alarm.HandledUtc, alarm.HandledBy, alarm.HandledNote, alarm.SnoozeUntilUtc) = (w.Now.AddHours(-3), w.Admin.DisplayName, "Restaurant hat bis übermorgen Ruhetag", w.Now.AddDays(2));
             }
         }
+        // Was auf den messenden Geräten installiert ist, damit die Einstellungen zu den Sensoren es zeigen (ab 0.78.0).
+        var measuring = await db.CheckStates.AsNoTracking().Select(s => s.DeviceId).Distinct().ToListAsync();
+        db.DeviceSensors.AddRange(w.Machines.Where(m => measuring.Contains(m.Id) || db.CheckStates.Local.Any(s => s.DeviceId == m.Id)).Select(m => new DeviceSensorEntity { AgentId = m.Id, Sensor = ping.Id, Version = ping.Version, AtUtc = w.Now.AddDays(-3) }));
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
         db.ChangeTracker.AutoDetectChangesEnabled = true;

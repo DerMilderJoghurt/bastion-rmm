@@ -57,6 +57,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<CheckAlarmEntity> CheckAlarms => Set<CheckAlarmEntity>();
     public DbSet<CheckResultEntity> CheckResults => Set<CheckResultEntity>();
     public DbSet<SensorPackageEntity> SensorPackages => Set<SensorPackageEntity>();
+    public DbSet<DeviceSensorEntity> DeviceSensors => Set<DeviceSensorEntity>();
     public DbSet<SpeedTestEntity> SpeedTests => Set<SpeedTestEntity>();
     public DbSet<InstallFailureEntity> InstallFailures => Set<InstallFailureEntity>();
     public DbSet<FavoriteEntity> Favorites => Set<FavoriteEntity>();
@@ -650,6 +651,16 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Sha256).HasMaxLength(64);
             e.Property(x => x.AddedBy).HasMaxLength(64);
             e.Property(x => x.ReleasedBy).HasMaxLength(64);
+        });
+        modelBuilder.Entity<DeviceSensorEntity>(e =>
+        {
+            e.ToTable("device_sensors");
+            e.HasKey(x => new { x.AgentId, x.Sensor });
+            e.Property(x => x.Sensor).HasMaxLength(32);
+            e.Property(x => x.Version).HasMaxLength(16);
+            e.Property(x => x.FailedVersion).HasMaxLength(16);
+            e.Property(x => x.Error).HasMaxLength(500);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<SpeedTestEntity>(e =>
         {

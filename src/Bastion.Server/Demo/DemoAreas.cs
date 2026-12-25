@@ -8,7 +8,7 @@ namespace Bastion.Server.Demo;
 /// Beispiele für alles im Reiter „System“ und für die Reiter mit eigenem Stand (Hyper-V, Docker, Proxmox, Sitzungen, Autostart, Firewall).
 /// Ein neuer Bereich in <see cref="SystemAreas"/> braucht hier einen Eintrag, sonst schlägt DemoTests fehl.
 /// </summary>
-internal static class DemoAreas
+internal static partial class DemoAreas
 {
     private const long GB = DemoInventory.GB, MB = DemoInventory.MB;
     /// <summary>Kennung eines Benutzers in Windows, je Gerät und Nummer immer dieselbe.</summary>
@@ -42,6 +42,7 @@ internal static class DemoAreas
         if (m.Windows) d[AgentActions.SystemDrivers] = Drivers(m);
         Virtual(m, now, d);
         Everywhere(m, now, d);
+        Newer(m, now, d);
         if (m.Windows) OnWindows(m, now, d);
         if (m.Mac) OnMac(m, now, d);
         if (m is { Windows: true, IsServer: true }) OnServer(m, now, d);

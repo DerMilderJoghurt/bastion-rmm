@@ -147,8 +147,7 @@
             @if (Model.Maintenances.Count > 0) { <span class="status maint">Wartung</span> }
             @if (Model.RebootPending)
             {
-                var why = Model.RebootReasons is { Count: > 0 } r ? "Grund: " + string.Join(", ", r) : "Das Gerät meldet einen ausstehenden Neustart.";
-                <span class="badge reboot-badge" data-tip="@why"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0" /></svg> Neustart ausstehend</span>
+                <span class="badge reboot-badge" data-tip="@Model.RebootTip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0" /></svg> Neustart ausstehend</span>
             }
         </div>
         <div class="device-sub">
@@ -362,6 +361,7 @@
                 }
                 <div class="menu-sep"></div>
                 <button type="button" class="menu-item" data-queue-show><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 3M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4" /></svg> Vorgemerkte Aufträge</button>
+                <a class="menu-item" href="/devices/compare?a=@d.Id"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h7v14H4zM13 5h7v14h-7zM6.500 9h2M15.500 9h2M6.500 13h2" /></svg> Mit anderem Gerät vergleichen</a>
                 <button type="button" class="menu-item" disabled data-tip="Folgt mit Jobs und Skripten"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7M17 15v6M14 18h6" /></svg> Neuer Job <span class="soon">folgt</span></button>
                 <button type="button" class="menu-item" disabled data-tip="Folgt mit signierten Skripten"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l-4 3 4 3M16 9l4 3-4 3M13 6l-2 12" /></svg> Skript ausführen <span class="soon">folgt</span></button>
                 @if (Model.CanMessage)
@@ -385,9 +385,13 @@
                         <a class="menu-item" href="/devices/@d.Id/log"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM9 11h7M9 15h7M9 19h4" /></svg> Agent-Log abrufen</a>
                     }
                 }
-                @if (Model.CanConfigure || Model.CanEdit || Model.CanMaintenance)
+                @if (Model.CanConfigure || Model.CanComputerName || Model.CanEdit || Model.CanMaintenance)
                 {
                     <div class="menu-sep"></div>
+                    @if (Model.CanComputerName)
+                    {
+                        <button type="button" class="menu-item" data-computer-name="/devices/@d.Id" disabled="@(!Model.Online)" data-tip="@(Model.Online ? "Den Namen im Betriebssystem ändern. Der Name in Bastion ist davon getrennt." : "Dafür muss das Gerät online sein")"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM8 9h8M12 9v6M10 15h4" /></svg> Computername ändern</button>
+                    }
                     @if (Model.CanConfigure)
                     {
                         <button type="button" class="menu-item" data-open-dialog="type-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v11H3zM8 20h8M12 16v4" /></svg> Gerätetyp ändern</button>
@@ -610,6 +614,10 @@ else if (Model.Tab == "hardware")
                     <dt>BIOS-Hersteller</dt><dd>@(fw.BiosVendor ?? "–")</dd>
                     <dt>BIOS-Version</dt><dd class="mono">@(fw.BiosVersion ?? "–")</dd>
                     <dt>BIOS-Datum</dt><dd>@(DateTime.TryParse(fw.BiosDate, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var bd) ? bd.ToString("dd.MM.yyyy") : fw.BiosDate ?? "–")</dd>
+                    @if (!Bastion.Server.Assignments.AssignmentEvaluator.LooksVirtual(d.Manufacturer, d.Model) && Bastion.Server.Infrastructure.DeviceAge.Of(fw.Cpu ?? d.CpuModel, fw.BiosDate, d.Model, DateOnly.FromDateTime(DateTime.UtcNow)) is { } age)
+                    {
+                        <dt>Gerätealter</dt><dd data-tip="Geschätzt aus: @age.Source">@age.Text</dd>
+                    }
                     <dt>Mainboard-Hersteller</dt><dd>@(fw.BoardVendor ?? "–")</dd>
                     <dt>Mainboard-Modell</dt><dd>@(fw.BoardModel ?? "–")</dd>
                     <dt>Mainboard-Seriennummer</dt><dd class="mono">@(fw.BoardSerial ?? "–")</dd>
@@ -997,8 +1005,8 @@ else
             <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 7a8 8 0 1 0 11.4 0" /></svg> Neustart-Status</h2>
             @if (Model.RebootPending)
             {
-                <p class="reboot-pending"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 16H3z" /><path d="M12 10v4M12 17h.01" /></svg>
-                    Neustart ausstehend@(Model.RebootReasons is { Count: > 0 } why ? $" ({string.Join(", ", why)})" : "")</p>
+                <p class="reboot-pending" data-tip="@Model.RebootTip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 16H3z" /><path d="M12 10v4M12 17h.01" /></svg>
+                    Neustart ausstehend@(Model.RebootReasons switch { { Count: 1 } one => $" ({one[0]})", { Count: > 1 } more => $" ({more.Count} Gründe)", _ => "" })</p>
             }
             @if (Model.HiddenRebootReasons is { Count: > 0 } quiet)
             {

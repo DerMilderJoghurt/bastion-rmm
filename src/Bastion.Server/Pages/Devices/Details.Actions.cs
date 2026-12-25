@@ -16,6 +16,7 @@ public sealed partial class DetailsModel
     public bool CanPower { get; private set; }
     public bool CanMessage { get; private set; }
     public bool CanConfigure { get; private set; }
+    public bool CanComputerName { get; private set; }
     public bool CanMaintenance { get; private set; }
     public bool CanUpdateAgent { get; private set; }
     public bool CanLog { get; private set; }
@@ -55,7 +56,7 @@ public sealed partial class DetailsModel
     public HardwareDto? Hardware { get; private set; }
 
     /// <summary>Gibt es überhaupt etwas im „…“-Menü?</summary>
-    public bool HasMenu => CanRemove || CanInventory || CanPower || CanMessage || CanConfigure || CanMaintenance || CanUpdateAgent || CanLog || CanEdit || CanBitLocker || CanRustDeskManage || CanRustDeskPasswords;
+    public bool HasMenu => CanRemove || CanInventory || CanPower || CanMessage || CanComputerName || CanConfigure || CanMaintenance || CanUpdateAgent || CanLog || CanEdit || CanBitLocker || CanRustDeskManage || CanRustDeskPasswords;
 
     public static readonly (string Value, string Label)[] DeviceTypes =
         [("", "Automatisch erkennen"), ("Workstation", "Workstation"), ("Server", "Server")];

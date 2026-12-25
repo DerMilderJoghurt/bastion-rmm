@@ -124,14 +124,16 @@ public class AgentScheduleTests
     [Theory]
     [InlineData("", 0, "", "", true)]
     [InlineData("", 7, "22:00", "06:00", true)]
-    [InlineData("", 5, "", "", false)]
+    [InlineData("", 5, "", "", true)]
+    [InlineData("", 366, "", "", false)]
+    [InlineData("", -2, "", "", false)]
     [InlineData("", 0, "22:00", "", false)]
     [InlineData("", 0, "22:00", "22:00", false)]
     [InlineData("", 0, "25:00", "06:00", false)]
     [InlineData("", AgentStage.Manual, "22:00", "", true)] // Uhrzeit spielt dann keine Rolle
     [InlineData("kaputt", 0, "", "", false)]
     public void Eingaben(string rule, int days, string from, string to, bool ok)
-        => Assert.Equal(ok, AgentVersionModel.ParseStage(rule, days, from, to, out var problem) is not null && problem is null);
+        => Assert.Equal(ok, UpdateCards.ParseStage(rule, days, from, to, out var problem) is not null && problem is null);
 
     [Fact]
     public void Alte_Einstellung_bleibt_gueltig()

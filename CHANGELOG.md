@@ -5,9 +5,27 @@ English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
 ## [0.78.0] - 2026-12-25
 
-Agent-Version: 0.82.0, Bastion Connect: 1.17.1 (beide unverändert). Die Datenbank ändert sich nicht.
+Agent-Version: 0.83.0, Bastion Connect: 1.17.1 (unverändert). Beim ersten Start erweitert Bastion die Datenbank. Die neuen Bereiche im Inventar, der Computername und die Version der Sensoren je Gerät brauchen Agent 0.83.0.
+
+**Vor dem Update beachten:**
+- **Agents und Sensoren aktualisieren sich jetzt ab Werk von selbst.** Das gilt auch für vorhandene Installationen: Agent 0.83.0 geht nach dem Update ohne deine Freigabe an alle Geräte. Hast du „Agent-Updates automatisch installieren“ früher selbst ausgeschaltet, bleibt es aus. Beides lässt sich einzeln abschalten, unter Einstellungen → „Agent-Version“ und „Sensoren“. Hochgeladene Pakete warten weiter auf dich.
+- **„Computername ändern“ ist ein neues Recht.** Nach dem Update hat es nur der Vollzugriff.
 
 ### Neu
+- **Mehr im Inventar**, am Gerät und über alle Kunden:
+  - **Laufzeitumgebungen**: .NET, Java, Visual C++, PowerShell und Python mit Version und Ende der Unterstützung.
+  - **Programmnutzung**: wann ein installiertes Programm zuletzt gestartet wurde. Gespeichert werden nur das Programm und das letzte Datum, nicht wer es benutzt hat.
+  - **Akku**: Restkapazität und Ladezyklen.
+  - **Gerätealter**: geschätzt aus Prozessor und BIOS-Datum, mit „Bald austauschen“ ab 5 und „Austauschen“ ab 7 Jahren.
+  - **Secure-Boot-Zertifikate**: ob das Gerät die neuen Zertifikate von 2023 schon hat.
+  - **Härtung**: Benutzerkontensteuerung, alte Anmeldeverfahren (NTLM, LLMNR), SMB-Signatur und die ASR-Regeln von Defender, jeweils mit Ampel und Erklärung.
+  - **Überwachungsrichtlinien**: was Windows im Sicherheitsprotokoll festhält und was davon empfohlen ist.
+  - **Kamera, Mikrofon, Standort**: welche Apps zugreifen dürfen.
+- **Zwei Geräte vergleichen**: Software, Dienste und Einstellungen nebeneinander, auf Wunsch nur die Unterschiede. In der Geräteliste zwei Geräte markieren und „Vergleichen“ wählen oder am Gerät über das „…“-Menü.
+- **Computername ändern** im „…“-Menü am Gerät: Das ändert den Namen im Betriebssystem unter Windows, Linux und macOS. Der Name in Bastion ist davon getrennt. Bastion warnt vorher bei Domänenmitgliedern und Servern, deren Dienste am Namen hängen, und sperrt es bei Domänencontrollern, Zertifizierungsstellen, Exchange, Failoverclustern und Proxmox VE. Ein Domänenkonto wird nur an das Gerät weitergegeben und nicht gespeichert.
+- **Sensor-Updates wie bei den Agents** (Einstellungen → „Sensoren“): automatisch installieren, Reihenfolge je Zuweisung mit Wartezeit und Uhrzeit, eigener Suchabstand, „Jetzt suchen“ und eine Liste, welches Gerät welche Version hat. Die Einstellungen für Agents und Sensoren sind getrennt, die Quelle auf GitHub ist gemeinsam.
+- **Suchabstand und Wartezeit „Benutzerdefiniert“** bei Agents, Sensoren und Erweiterungen. Versionen von Sensoren lassen sich jetzt auch löschen, wie bei den Agents.
+- **Alle Gründe für einen Neustart**: Fährst du mit der Maus über „Neustart ausstehend“, stehen dort alle Gründe untereinander, zum Beispiel Windows-Update und Dateien, die beim Neustart ersetzt werden. Das geht am Gerät, in der Geräteliste, hinter der Kachel im Cockpit und in der Übersicht des Kunden.
 - **Globale Ausnahmen direkt löschen**: In einer Zuweisung und in einem Check-Paket hat jede globale Ausnahme jetzt einen Papierkorb, ohne Umweg über die Einstellungen. Die Warnung sagt, dass sie überall gelöscht wird, und zeigt, wo dadurch Geräte dazukommen. Nötig ist dasselbe Recht wie in den Einstellungen.
 - **Knopf „Anpassen“ bei den Sensoren** (Einstellungen → „Sensoren“): Er öffnet die Standardwerte für neue Checks direkt aus der Liste. Im Fenster des Sensors heißt „Ändern“ jetzt ebenfalls „Anpassen“.
 

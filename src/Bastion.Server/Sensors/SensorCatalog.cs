@@ -13,6 +13,8 @@ public sealed record SensorVersion(SensorPackage Package, SensorPackageEntity? S
 {
     public string Version => Package.Manifest.Version;
     public string Source => Stored?.Source ?? SensorPackageEntity.FromImage;
+    /// <summary>Etwa „Ping 1.1.0“.</summary>
+    public string Label => $"{Package.Manifest.Name} {Version}";
     public bool Released => Stored is null || Stored.ReleasedUtc is not null;
     /// <summary>Braucht dieser Sensor eine neuere Version von Bastion?</summary>
     public bool Fits => UpdateSignature.CompareVersions(SensorCatalog.Server, Package.Manifest.MinServer) >= 0;
@@ -22,7 +24,7 @@ public sealed record SensorVersion(SensorPackage Package, SensorPackageEntity? S
 /// Sensoren, aus denen die Checks bestehen (ab 0.76.0). Die mitgelieferten gelten sofort. Neuere von GitHub oder aus einer hochgeladenen Datei bekommen die
 /// Geräte erst nach der Freigabe, ohne Update von Bastion selbst.
 /// </summary>
-public sealed class SensorCatalog(UpdateSigningKey signing, LanguageStore languages, SensorStarts starts, ILogger<SensorCatalog> logger)
+public sealed class SensorCatalog(UpdateSigningKey signing, LanguageStore languages, SensorStarts starts, SensorSchedule schedule, ILogger<SensorCatalog> logger)
 {
     /// <summary>So viele geholte Fassungen je Sensor bleiben gespeichert.</summary>
     public const int Keep = 5;
@@ -39,6 +41,7 @@ public sealed class SensorCatalog(UpdateSigningKey signing, LanguageStore langua
     private volatile SensorPlans _plans = ImagePlans;
 
     public SensorStarts Starts => starts;
+    public SensorSchedule Schedule => schedule;
     /// <summary>Alle Fassungen, die neueste zuerst.</summary>
     public IReadOnlyList<SensorVersion> All => _all;
     /// <summary>Was noch kommt. Was es schon gibt, steht hier nicht mehr.</summary>
@@ -51,8 +54,26 @@ public sealed class SensorCatalog(UpdateSigningKey signing, LanguageStore langua
     /// <summary>Was die Geräte bekommen: je Sensor die höchste freigegebene Fassung, die zu diesem Bastion passt.</summary>
     public IReadOnlyList<SensorVersion> Active => [.. _all.Where(v => v.Released && v.Fits).GroupBy(v => v.Package.Manifest.Id).Select(g => g.First()).OrderBy(v => v.Package.Manifest.Name, StringComparer.CurrentCultureIgnoreCase)];
     public SensorVersion? ActiveOf(string? id) => _all.FirstOrDefault(v => v.Package.Manifest.Id == id && v.Released && v.Fits);
-    /// <summary>Testgeräte bekommen eine neuere Fassung schon vor der Freigabe.</summary>
-    private SensorVersion? ActiveOf(string id, Guid agent) => _all.FirstOrDefault(v => v.Package.Manifest.Id == id && v.Fits && (v.Released || v.Stored!.TestDevices.Contains(agent)));
+    /// <summary>
+    /// Was ein Gerät bekommt. Testgeräte haben eine neuere Fassung schon vor der Freigabe, alle anderen, sobald sie laut Reihenfolge dran sind. Mitgelieferte warten nie, und ein Sensor,
+    /// den das Gerät sonst gar nicht hätte, auch nicht.
+    /// </summary>
+    public SensorVersion? ActiveOf(string id, Guid agent)
+    {
+        var mine = _all.Where(v => v.Package.Manifest.Id == id && v.Fits);
+        return mine.FirstOrDefault(v => v.Stored?.TestDevices.Contains(agent) == true || v.Released && (WaitFor(v, agent) is null || schedule.Runs(agent, id, v.Version))) ?? mine.LastOrDefault(v => v.Released);
+    }
+
+    private AgentWait? WaitFor(SensorVersion v, Guid agent) => v.Stored is null ? null : schedule.WaitFor(agent, SensorSchedule.Key(v.Package.Manifest.Id, v.Version), v.Stored.ReleasedUtc);
+
+    /// <summary>Neuere freigegebene Fassung, auf die das Gerät laut Reihenfolge noch wartet.</summary>
+    public (SensorVersion Version, AgentWait Wait)? PlannedFor(string id, Guid agent)
+    {
+        if (!schedule.IsActive || ActiveOf(id, agent) is not { } now) return null;
+        foreach (var v in _all.Where(v => v.Package.Manifest.Id == id && v.Fits && v.Released && UpdateSignature.CompareVersions(v.Version, now.Version) > 0))
+            if (WaitFor(v, agent) is { } wait) return (v, wait);
+        return null;
+    }
     public SensorManifest? Find(string? id) => ActiveOf(id)?.Package.Manifest;
 
     /// <summary>Inhalt für den Agent, nur von der Fassung, die für ihn gerade gilt.</summary>
@@ -134,12 +155,38 @@ public sealed class SensorCatalog(UpdateSigningKey signing, LanguageStore langua
     {
         p.ReleasedUtc = release ? DateTimeOffset.UtcNow : null;
         p.ReleasedBy = release ? by : null;
-        p.TestDevices = [];
+        p.WithdrawnUtc = release ? null : DateTimeOffset.UtcNow;
+        if (!release) p.TestDevices = [];
     }, ct);
 
     /// <summary>Diese Geräte bekommen die Fassung schon vor der Freigabe.</summary>
     public Task<SensorVersion?> TestAsync(BastionDbContext db, Guid id, IReadOnlyList<Guid> agents, string publicKey, CancellationToken ct)
-        => ChangeAsync(db, id, publicKey, v => v is { Fits: true, Released: false }, p => p.TestDevices = [.. agents], ct);
+        => ChangeAsync(db, id, publicKey, v => v is { Fits: true, Released: false }, p =>
+        {
+            p.TestDevices = [.. agents];
+            if (agents.Count > 0) p.WithdrawnUtc = null;
+        }, ct);
+
+    /// <summary>Wartende Geräte bekommen eine freigegebene Fassung sofort, ohne Rücksicht auf die Reihenfolge.</summary>
+    public Task<SensorVersion?> NowAsync(BastionDbContext db, Guid id, IReadOnlyList<Guid> agents, string publicKey, CancellationToken ct)
+        => ChangeAsync(db, id, publicKey, v => v is { Fits: true, Released: true }, p => p.TestDevices = [.. p.TestDevices.Union(agents)], ct);
+
+    /// <summary>Löscht eine Fassung, die nicht freigegeben ist.</summary>
+    public async Task<SensorVersion?> DeleteAsync(BastionDbContext db, Guid id, string publicKey, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
+        SensorVersion found;
+        try
+        {
+            if (_all.FirstOrDefault(v => v.Stored?.Id == id) is not { Released: false } version) return null;
+            found = version;
+            await db.SensorPackages.Where(p => p.Id == id).ExecuteDeleteAsync(ct);
+            await LoadAsync(db, publicKey, ct);
+        }
+        finally { _gate.Release(); }
+        if (Changed is { } changed) await changed(db, ct);
+        return found;
+    }
 
     private async Task<SensorVersion?> ChangeAsync(BastionDbContext db, Guid id, string publicKey, Func<SensorVersion, bool> allowed, Action<SensorPackageEntity> change, CancellationToken ct)
     {

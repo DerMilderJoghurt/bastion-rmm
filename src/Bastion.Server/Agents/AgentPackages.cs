@@ -54,6 +54,9 @@ public sealed class AgentPackageCatalog(IOptions<BastionOptions> options, IWebHo
     public static string? RidOf(string osPlatform, string architecture)
         => FindPlatform((osPlatform switch { "windows" => "win", "macos" => "osx", var os => os }) + "-" + architecture)?.Rid;
 
+    /// <summary>Alle Plattformen zusammen, ohne die Dateien zu lesen.</summary>
+    public long SizeOf(string? directory = null) => Platforms.Select(p => new FileInfo(System.IO.Path.Combine(directory ?? Directory, p.FileName))).Where(f => f.Exists).Sum(f => f.Length);
+
     /// <summary>Liefert das Paket für eine Plattform oder null, wenn es auf dem Server fehlt.</summary>
     /// <param name="directory">Ordner eines hochgeladenen Pakets, sonst das Paket aus dem Image.</param>
     public AgentPackage? Find(AgentPlatform platform, string? directory = null)

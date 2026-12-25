@@ -21,13 +21,13 @@ public class InfrastructureTests
         EffectiveAccess Access(params string[] permissions) => new([.. permissions.Select(p => (p, (Guid?)Customer))]);
         string[] Visible(EffectiveAccess a) => InfraSection.All.Where(s => s.Allowed(a)).Select(s => s.Key).ToArray();
 
-        string[] own = ["software", "services", "rustdesk", "hardware", "support", "printers", "bitlocker", "passwords", "groups", "network", "certificates", "shares", "roles"];
+        string[] own = ["software", "services", "rustdesk", "hardware", "support", "age", "printers", "bitlocker", "passwords", "groups", "network", "certificates", "shares", "roles"];
         Assert.Equal(own.Order(), InfraSection.All.Where(s => s.Area is null).Select(s => s.Key).Order());
         // Die Gruppen des Menüs stehen zusammen und in ihrer Reihenfolge.
         Assert.Equal(SystemAreas.Groups, InfraSection.All.Select(s => s.Group).Distinct());
         // Alles, was aus dem Reiter „System“ kommt, braucht dessen Recht.
         Assert.All(InfraSection.All.Where(s => s.Area is not null), s => Assert.Equal(Permissions.ServicesView, s.Permission));
-        string[] always = ["hardware", "support", "network"];
+        string[] always = ["hardware", "support", "age", "network"];
         string[] With(string key) => [.. always.Append(key).Order()];
         string[] Sorted(params string[] permissions) => [.. Visible(Access([Permissions.DevicesView, .. permissions])).Order()];
         Assert.Equal(always.Order(), Sorted());

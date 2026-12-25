@@ -138,6 +138,7 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
             AgentActions.Message => Played("Nachricht angezeigt"),
             AgentActions.Notice => Notice(Arg("notice")),
             AgentActions.TimeZone => await TimeZoneAsync(Arg("timezone")),
+            AgentActions.ComputerName => await ComputerNameAsync(Arg("name")),
             AgentActions.WakeOnLan => WakeOnLan(Arg("macs")),
             AgentActions.ChatPeople => Ok(DemoLive.People(Machine)),
             AgentActions.Processes => Ok(DemoLive.Processes(Machine, Now, World.Killed(agent))),
@@ -528,6 +529,12 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
     {
         await World.WithAsync(db => db.Agents.Where(a => a.Id == agent).ExecuteUpdateAsync(s => s.SetProperty(a => a.TimeZone, zone)));
         return Played("Zeitzone geändert");
+    }
+
+    private async Task<AgentActionResult> ComputerNameAsync(string name)
+    {
+        await World.WithAsync(db => db.Agents.Where(a => a.Id == agent).ExecuteUpdateAsync(s => s.SetProperty(a => a.Hostname, a => a.SystemHostname == null ? name : a.Hostname).SetProperty(a => a.SystemHostname, a => a.SystemHostname == null ? null : name)));
+        return Played($"Der Computer heißt jetzt „{name}“");
     }
 
     private AgentActionResult WakeOnLan(string macs)

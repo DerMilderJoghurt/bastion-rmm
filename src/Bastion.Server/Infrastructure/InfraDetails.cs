@@ -46,14 +46,24 @@ public static class InfraDetails
         "brew" => "Homebrew", "cask" => "Homebrew (App)", _ => source,
     };
 
+    internal static string StatusName(string status) => status switch
+    {
+        "running" => "Läuft", "stopped" => "Gestoppt", "starting" => "Startet", "stopping" => "Wird gestoppt", "paused" => "Angehalten", "failed" => "Fehlgeschlagen", _ => status,
+    };
+
+    internal static string StartName(string type) => type switch
+    {
+        "auto" => "Automatisch", "delayed" => "Automatisch (verzögert)", "manual" => "Manuell", "disabled" => "Deaktiviert", "boot" => "Boot", "system" => "System", _ => type,
+    };
+
     private static IEnumerable<Block> Services(AgentEntity a, string? key)
     {
         // Dienste je Anmeldung heißen „Name_1a2b3“ und stehen in der Liste ohne die Endung.
         var found = (Json<List<ServiceDto>>(a.ServicesJson) ?? []).Where(s => Same(s.Name, key) || key is not null && s.Name.StartsWith(key + "_", StringComparison.OrdinalIgnoreCase)
             && s.Name.Length - key.Length is >= 5 and <= 9 && s.Name[(key.Length + 1)..].All(char.IsAsciiHexDigit)).Take(20).ToList();
         return found.Select((s, i) => Make(found.Count > 1 ? $"Eintrag {i + 1}" : "", ("Anzeigename", s.DisplayName), ("#Dienstname", s.Name),
-            ("Status", s.Status switch { "running" => "Läuft", "stopped" => "Gestoppt", "starting" => "Startet", "stopping" => "Wird gestoppt", "paused" => "Angehalten", "failed" => "Fehlgeschlagen", _ => s.Status }),
-            ("Starttyp", s.StartType switch { "auto" => "Automatisch", "delayed" => "Automatisch (verzögert)", "manual" => "Manuell", "disabled" => "Deaktiviert", "boot" => "Boot", "system" => "System", _ => s.StartType }),
+            ("Status", StatusName(s.Status)),
+            ("Starttyp", StartName(s.StartType)),
             ("Prozess-ID", s.Pid > 0 ? s.Pid.ToString() : null), ("Beschreibung", s.Description)));
     }
 
@@ -104,7 +114,7 @@ public static class InfraDetails
 
     private static string? Line(params string?[] parts) => string.Join(" · ", parts.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!.Trim())) is { Length: > 0 } line ? line : null;
 
-    private static string? Bytes(long? n) => n is not > 0 ? null : n >= 1L << 40 ? $"{n.Value / (double)(1L << 40):0.##} TB" : n >= 1L << 30 ? $"{n.Value / (double)(1L << 30):0.#} GB" : $"{Math.Max(0.1, n.Value / (double)(1L << 20)):0.#} MB";
+    internal static string? Bytes(long? n) => n is not > 0 ? null : n >= 1L << 40 ? $"{n.Value / (double)(1L << 40):0.##} TB" : n >= 1L << 30 ? $"{n.Value / (double)(1L << 30):0.#} GB" : $"{Math.Max(0.1, n.Value / (double)(1L << 20)):0.#} MB";
 
     private static T? Json<T>(string? json, JsonSerializerOptions? options = null) where T : class
     {

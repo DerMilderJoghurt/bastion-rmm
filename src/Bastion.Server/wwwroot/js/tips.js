@@ -11,7 +11,7 @@
     const find = node => node?.closest?.('[data-tip]:not([data-tip=""])') ?? null;
 
     function show(el, x) {
-        const lines = (el.dataset.tip || '').split('\n');
+        const lines = (el.dataset.tip || '').split('\n').map((l, i, all) => all.length > 1 && window.bastionSay ? window.bastionSay(l) : l);
         if (!lines[0]) { hide(); return; }
         // Im modalen Dialog (oberste Ebene) muss der Hinweis im Dialog liegen, sonst ist er verdeckt.
         const host = el.closest('dialog[open]') || document.body;

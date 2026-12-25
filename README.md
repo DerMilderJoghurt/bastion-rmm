@@ -104,7 +104,7 @@ Ein Check gehört zu einem Gerät, einem Netzwerkgerät oder einem Check-Paket (
 - **Ausnahmen**: Kunden, Standorte, Geräte, Zuweisungen und Tags nimmt man je Check-Paket aus oder für alle Pakete und Zuweisungen unter Einstellungen → „Zuweisungen“.
 - **Aufbewahrung**: Messwerte 90 Tage (Einstellungen → „Daten & Aufbewahrung“).
 
-**Sensoren** sind Pakete aus `sensor.json` (Felder, Messwerte, Grenzwerte, Übersetzungen) und einer DLL (`src/Bastion.Sensors.*`). Ein Gerät lädt nur, wofür es einen Check gibt, und prüft die Signatur. Neue Fassungen legt `.github/workflows/sensor-release.yml` in das Release `sensors`, mit demselben Schlüssel wie beim Agent. Selbst bauen geht mit `scripts/build-sensor-package.sh` und `scripts/sign-sensor-package.sh`. Einstellungen → „Sensoren“ gibt sie erst an Testgeräte und dann für alle frei. Dort legst du auch eigene Standardwerte fest, mit denen neue Checks beginnen.
+**Sensoren** sind Pakete aus `sensor.json` (Felder, Messwerte, Grenzwerte, Übersetzungen) und einer DLL (`src/Bastion.Sensors.*`). Ein Gerät lädt nur, wofür es einen Check gibt, und prüft die Signatur. Neue Fassungen legt `.github/workflows/sensor-release.yml` in das Release `sensors`, mit demselben Schlüssel wie beim Agent. Selbst bauen geht mit `scripts/build-sensor-package.sh` und `scripts/sign-sensor-package.sh`. Ab 0.78.0 verteilen sie sich ab Werk von selbst. Suchabstand, Freigabe an Testgeräte und Reihenfolge je Zuweisung stehen unter Einstellungen → „Sensoren“ und gehen wie bei den Agents, aber getrennt davon (`Sensors/SensorUpdates.cs`, `Sensors/SensorSchedule.cs`). Dort legst du auch eigene Standardwerte fest, mit denen neue Checks beginnen.
 
 Was unter „Neuer Check“ → „Vorschau“ steht, kommt aus `Sensors/plans.json`. Dieselbe Action legt die Liste signiert ins Release `sensors`, sobald ihre `version` steigt, von Hand geht es mit `scripts/sign-sensor-plans.sh`. Bastion holt sie sich mit den Sensoren. Bekommt ein Sensor sein Paket, gehört er dort heraus.
 
@@ -247,6 +247,10 @@ Unter Einstellungen → „Agent-Oberfläche“ schaltet man ein Fenster für di
 
 Das „…“-Menü bündelt Aktionen für ein Gerät: Inventar anfordern, neu starten oder herunterfahren (sofort, verzögert oder geplant), Wake-on-LAN über ein anderes Gerät am Standort, Nachricht an Benutzer, Agent aktualisieren oder neu starten, Agent-Log abrufen, Gerätetyp und Zeitzone setzen, Standort wechseln, Wartungsmodus und Entfernen. Jede Aktion hat ein eigenes Recht und landet im Protokoll. Der Server schickt sie über den Hub (`RunAction`) und wartet bis 45 Sekunden auf die Antwort des Agents; der Agent führt nur fest eingebaute Befehle mit geprüften Parametern aus, keine Shell.
 
+**Computername ändern** (ab Agent 0.83.0, `Contracts/ComputerNames.cs`, im Agent `Actions/ComputerNameActions.cs`) ändert den Namen im Betriebssystem, der Name in Bastion ist davon getrennt. Windows verwendet ihn erst nach einem Neustart. Bei Domänenmitgliedern benennt Windows das Computerkonto mit um. Das Domänenkonto dafür geht nur an das Gerät und wird nicht gespeichert. Domänencontroller, Zertifizierungsstellen, Exchange, Failovercluster und Proxmox VE sind gesperrt.
+
+**Zwei Geräte vergleichen** (`/devices/compare`, `Infrastructure/DeviceCompare.cs`) stellt Software, Dienste und Einstellungen aus dem gespeicherten Inventar nebeneinander. Was je Gerät immer verschieden ist, etwa Seriennummer und freier Speicher, zählt nicht als Unterschied.
+
 ### Nachricht an Benutzer
 
 Ab Agent 0.75.0 zeigt Bastion Connect (`message.go`) die Nachricht in der Sitzung jedes gewählten Benutzers, auch auf Terminalservern. Der Agent hebt sie auf der Festplatte auf, bis jeder Empfänger fertig ist und der Server es weiß (`Interface/NoticeBoard.cs`). Die Zeit bis zum Schließen läuft erst ab dem Anzeigen. Eine Antwort wird eine Unterhaltung im Chat. Fehlt Bastion Connect am Gerät, zeigt das Betriebssystem die Nachricht, eine Bestätigung gibt es dann nicht.
@@ -254,6 +258,8 @@ Ab Agent 0.75.0 zeigt Bastion Connect (`message.go`) die Nachricht in der Sitzun
 ### Inventar
 
 Die Seite „Inventar“ zeigt das gespeicherte Inventar über alle Kunden. Programme, Dienste und Rollen gruppiert und blättert die Datenbank (`Infrastructure/InfraGroups.cs`), Hardware, BitLocker und Netzwerk haben eine Zeile je Gerät (`Infrastructure/InfraDevices.cs`). Ein neuer Bereich ist ein Eintrag in `SystemAreas` (`Bastion.Shared/Contracts/SystemAreas.cs`), der Agent meldet dazu die Zeilen. Reiter „System“, Inventar, Einzelheiten, Suche und Export bauen sich daraus. Bereiche mit eigener Form stehen in `Infrastructure/InfraSection.cs`.
+
+**Laufzeitumgebungen, Programmnutzung, Akku, Secure-Boot-Zertifikate, Härtung, Überwachungsrichtlinien und App-Zugriffe** (ab Agent 0.83.0, im Agent `Platform/Inventory/Areas/Areas.Runtimes.cs` und `Areas.Hardening.cs`): Das Ende der Unterstützung steht im Server in `Updates/RuntimeSupport.cs` und muss mit neuen Versionen gepflegt werden. Von der Programmnutzung kommen nur Programm und letztes Datum an, kein Benutzer und kein Verlauf. Das Gerätealter schätzt der Server aus Prozessor und BIOS-Datum (`Infrastructure/DeviceAge.cs`).
 
 **Datensicherung** (ab Agent 0.79.0, `Contracts/Backup.cs`, im Agent `Actions/BackupActions.cs`): Veeam Backup & Replication liest der Agent über das PowerShell-Modul von Veeam, ab Version 13 braucht das PowerShell 7 auf dem Server. Der Agent läuft als SYSTEM. Dieses Konto braucht in Veeam unter „Users and Roles“ die Rolle „Veeam Backup Administrator“. Zugangsdaten speichert Bastion dafür keine. Reicht der Zugriff nicht, steht der Grund am Gerät.
 
@@ -351,7 +357,7 @@ Server und Agent haben eigene Versionen. Neue Agents gibt es auf drei Wegen, all
 - **Aus dem Image:** Im Server-Image steckt immer ein Agent.
 - **Hochgeladen:** `scripts/build-agent-package.sh` baut ein Paket aus dem Quellcode und nennt die Prüfsumme, die man beim Hochladen einträgt.
 
-Du gibst eine neue Version zuerst an Testgeräte und danach für alle frei, bei mehreren gilt die höchste. Mit **Agent-Updates automatisch installieren** verteilen sich Versionen von GitHub und aus dem Image ohne Freigabe (nach der Installation aus). Neue Installationen bekommen die freigegebene Version. Geholte und hochgeladene Pakete liegen im Volume `server-data`.
+Du gibst eine neue Version zuerst an Testgeräte und danach für alle frei, bei mehreren gilt die höchste. Mit **Agent-Updates automatisch installieren** verteilen sich Versionen von GitHub und aus dem Image ohne Freigabe (ab 0.78.0 ab Werk an). Neue Installationen bekommen die freigegebene Version. Geholte und hochgeladene Pakete liegen im Volume `server-data`.
 
 **Reihenfolge**: Ohne Einstellung bekommen alle Geräte eine freigegebene Version sofort. Unter „Reihenfolge“ legst du je Zuweisung fest, ob sofort, nach einigen Tagen oder nur von Hand, auf Wunsch nur zu bestimmten Uhrzeiten (Zeitzone des Containers, `TZ`). Es gilt die Zuweisung mit der höheren Priorität, bei gleicher die mit der längeren Wartezeit. Scheitert eine Version auf einem Gerät, warten alle Gruppen mit Wartezeit, bis du „Jetzt an alle“ wählst, das Gerät die Version doch noch bekommt oder eine neuere freigegeben ist. Bis ein Gerät dran ist, bekommt es die vorige freigegebene Version, solange deren Paket noch da ist. Der Agent aus einem Image verschwindet mit dem nächsten Image. Der Ablauf steht in `Updates/AgentSchedule.cs`.
 

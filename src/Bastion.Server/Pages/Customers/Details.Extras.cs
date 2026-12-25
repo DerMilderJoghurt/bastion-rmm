@@ -42,6 +42,7 @@ public sealed partial class DetailsModel
 
     // Zustand (Übersicht)
     public int RebootCount { get; private set; }
+    public string? RebootTip { get; private set; }
     public int UpdateCount { get; private set; }
 
     private void SetExtraRights(EffectiveAccess access, Guid customer)
@@ -72,7 +73,11 @@ public sealed partial class DetailsModel
         switch (Tab)
         {
             case "overview":
-                RebootCount = agents.Count(a => reboots.Pending(HealthStore.Parse(a.HealthJson)) == true);
+                var waiting = agents.Select(a => (a.Hostname, Health: HealthStore.Parse(a.HealthJson))).Where(a => reboots.Pending(a.Health) == true).ToList();
+                RebootCount = waiting.Count;
+                // Welche Geräte und warum, damit man dafür nicht jedes öffnen muss.
+                if (waiting.Count > 0) RebootTip = string.Join('\n', waiting.OrderBy(a => a.Hostname, StringComparer.CurrentCultureIgnoreCase).Take(15).Select(a => $"{a.Hostname}: {(reboots.Counting(a.Health) is { Count: > 0 } why ? string.Join(", ", why.Select(r => Languages.Texts.Say(RebootRules.LabelOf(r)))) : Languages.Texts.Say("ohne Grund"))}")
+                    .Prepend("Neustart ausstehend").Concat(waiting.Count > 15 ? [$"und {waiting.Count - 15} weitere"] : []));
                 UpdateCount = agents.Sum(a => Bastion.Server.Pages.IndexModel.UpdateCount(a.HealthJson) ?? 0);
                 break;
             case "contacts":

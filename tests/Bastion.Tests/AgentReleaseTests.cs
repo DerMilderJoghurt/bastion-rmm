@@ -196,7 +196,8 @@ public sealed class AgentReleaseTests : IDisposable
         Assert.False((daily with { Enabled = false }).IsDue(null, now));
         // Vor 0.61.0 gespeichert, ohne Intervall
         Assert.Equal(6, JsonSerializer.Deserialize<AgentSourceSettings>("""{"Enabled":true,"Repository":"a/b","PublicKey":""}""")!.IntervalHours);
-        Assert.Equal([false, true, true], new[] { 2, 6, 168 }.Select(AgentSourceSettings.IsInterval));
+        Assert.Equal([false, true, true, true, false], new[] { 0, 1, 5, 720, 721 }.Select(AgentSourceSettings.IsInterval));
+        Assert.Equal(["Jede Stunde", "Alle 5 Stunden"], new[] { 1, 5 }.Select(AgentSourceSettings.Label));
     }
 
     // ---- Agent ----

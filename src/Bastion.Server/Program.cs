@@ -237,7 +237,9 @@ ExtensionSource.Register(builder.Services);
 builder.Services.AddSingleton<PackageRepositories>();
 if (!demo.Enabled) builder.Services.AddHostedService<PackageRepositoryService>();
 builder.Services.AddSingleton<Bastion.Server.Sensors.SensorStarts>();
+builder.Services.AddSingleton<Bastion.Server.Sensors.SensorSchedule>();
 builder.Services.AddSingleton<Bastion.Server.Sensors.SensorCatalog>();
+builder.Services.AddSingleton<Bastion.Server.Sensors.SensorUpdates>();
 builder.Services.AddSingleton<Bastion.Server.Sensors.SensorSource>();
 if (!demo.Enabled) builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Sensors.SensorSource>());
 builder.Services.AddSingleton<Bastion.Server.Checks.CheckService>();
@@ -371,6 +373,7 @@ await using (var scope = app.Services.CreateAsyncScope())
     await app.Services.GetRequiredService<AgentReleases>().InitializeAsync(db, app.Logger);
     await app.Services.GetRequiredService<AgentSource>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.Sensors.SensorCatalog>().LoadAsync(db, app.Services.GetRequiredService<AgentSource>().Settings.PublicKey);
+    await app.Services.GetRequiredService<Bastion.Server.Sensors.SensorUpdates>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.Sensors.SensorStarts>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.Checks.CheckService>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.Checks.CheckService>().SyncPingAsync(db, db.NetworkDevices, AuditLog.SystemActor, CancellationToken.None);
@@ -380,6 +383,7 @@ await using (var scope = app.Services.CreateAsyncScope())
     await app.Services.GetRequiredService<ExtensionSource>().LoadAsync(db);
     var rollout = app.Services.GetRequiredService<AgentRollout>();
     await rollout.LoadAsync(db);
+    await rollout.AdoptAsync(db, scope.ServiceProvider.GetRequiredService<AuditLog>(), CancellationToken.None);
     await rollout.ApplyAsync(db, scope.ServiceProvider.GetRequiredService<AuditLog>(), CancellationToken.None); // neuer Agent aus einem neuen Image
 }
 

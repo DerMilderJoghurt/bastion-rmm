@@ -1,0 +1,59 @@
+@page "/devices/compare"
+@model CompareModel
+@{
+    ViewData["Title"] = "Geräte vergleichen";
+}
+<div class="page-head">
+    <div>
+        <h1>Geräte vergleichen</h1>
+        <p class="summary">Software, Dienste und Einstellungen zweier Geräte nebeneinander, aus dem gespeicherten Inventar.</p>
+    </div>
+</div>
+<section class="card tokens-card" data-cmp>
+    <form method="get" class="cmp-pick" data-cmp-form>
+        @foreach (var (name, label, chosen) in new[] { ("a", "Erstes Gerät", Model.A), ("b", "Zweites Gerät", Model.B) })
+        {
+            @if (name == "b")
+            {
+                <button type="button" class="icon-button" data-cmp-swap data-tip="Seiten tauschen" aria-label="Seiten tauschen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4" /></svg></button>
+            }
+            <label class="field"><span>@label</span>
+                <select name="@name" class="select" required>
+                    <option value="">Gerät auswählen</option>
+                    @foreach (var d in Model.Devices)
+                    {
+                        <option value="@d.Id" selected="@(d.Id == chosen)" translate="no">@d.Name@(d.Customer is null ? "" : $" · {d.Customer}")</option>
+                    }
+                </select></label>
+        }
+        <noscript><button class="button">Vergleichen</button></noscript>
+    </form>
+    @if (Model.Data.A is null)
+    {
+        <p class="empty cmp-empty">@(Model.A is not null && Model.A == Model.B ? "Das ist zweimal dasselbe Gerät. Wähle ein anderes als zweites." : "Wähle oben zwei Geräte aus. In der Geräteliste geht es auch über zwei markierte Geräte und „Vergleichen“.")</p>
+    }
+    else
+    {
+        <div class="tokens-filter take-filter">
+            <div class="fw-dir" role="group" aria-label="Was verglichen wird">
+                @foreach (var part in Model.Data.Parts)
+                {
+                    <button type="button" data-cmp-part="@part.Key" aria-pressed="false">@part.Title <span class="cmp-count" data-cmp-count></span></button>
+                }
+            </div>
+            <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+                <input type="search" placeholder="Name oder Wert suchen" data-cmp-search aria-label="Name oder Wert suchen" /></label>
+            <label class="check"><input type="checkbox" data-cmp-diff checked /> Nur Unterschiede</label>
+            <span class="muted cmp-sum" data-cmp-sum></span>
+        </div>
+        @foreach (var (key, first, second) in new[] { ("software", "Programm", "Hersteller"), ("services", "Dienst", "Dienstname"), ("settings", "Angabe", "Bereich") })
+        {
+            <div class="table-scroll" data-cmp-table="@key" hidden><table class="devices live-table take-table cmp-table" data-cols="compare-@key">
+                <thead><tr><th>@first</th><th>@second</th><th translate="no">@Model.Data.A.Name</th><th translate="no">@Model.Data.B!.Name</th><th>Vergleich</th></tr></thead>
+                <tbody></tbody>
+            </table></div>
+        }
+    }
+</section>
+<script type="application/json" id="cmp-data">@Html.Raw(Texts.Json(Model.Data))</script>
+<script src="~/js/compare.js" asp-append-version="true"></script>

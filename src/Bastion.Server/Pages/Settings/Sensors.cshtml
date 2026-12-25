@@ -6,22 +6,25 @@
     string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
 }
 @Html.AntiForgeryToken()
-<div class="page-head">
+<div class="page-head sn-head">
     <div><h1>Sensoren</h1><p class="summary">Ein Sensor misst eine Sache, zum Beispiel per Ping. Neue Sensoren und Versionen kommen als eigenes Paket, Bastion und der Agent müssen dafür kein Update bekommen. Ein Gerät lädt nur die Sensoren, für die es dort einen Check gibt.</p></div>
     @if (Model.CanRelease)
     {
         <div class="head-actions">
-            <button type="button" class="button secondary" data-sn-check>@Html.Raw(Ico("M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7")) Jetzt suchen</button>
             <button type="button" class="button" data-sn-upload>@Html.Raw(Ico("M12 19V7M7 12l5-5 5 5M4 21h16")) Paket hochladen</button>
             <input type="file" accept=".bastion-sensor" hidden data-sn-file />
         </div>
     }
 </div>
-<div class="notice error-box" data-sn-error hidden></div>
+@if (Model.Message is not null) { <div class="notice @(Model.MessageBad ? "error-box" : "info")" data-toast="@(Model.MessageBad ? "error" : "ok")">@Model.Message</div> }
+<partial name="_UpdateCards" model="Model.Cards" />
+
 <section class="card" data-sensors data-can-release="@(Model.CanRelease ? "1" : "")">
-    <div class="card-head"><h2>Verfügbare Sensoren</h2><span class="muted fine" data-sn-last></span><label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" /></svg><input type="search" placeholder="Sensor suchen …" aria-label="Sensoren durchsuchen" /></label></div>
+    <div class="card-head"><h2>Verfügbare Sensoren</h2><label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" /></svg><input type="search" placeholder="Sensor suchen …" aria-label="Sensoren durchsuchen" /></label></div>
     <div class="table-scroll"><table class="devices sn-table" data-cols="sensors"><thead><tr><th>Sensor</th><th>Kategorie</th><th>Version</th><th>Status</th><th class="num">Checks</th><th>Systeme</th><th>Intervall</th><th data-filter="off" class="ck-acts"></th></tr></thead><tbody></tbody></table></div>
     <p class="muted fine sn-plans"><span data-sn-plans></span> <span class="hint" tabindex="0" data-tip="Was bei „Neuer Check“ unter „Vorschau“ steht. Eine neuere Liste kommt mit derselben Suche wie die Sensoren und gilt sofort.">i</span></p>
 </section>
+<div data-av-state><partial name="_SensorDevices" model="Model" /></div>
+<script src="~/js/update-settings.js" asp-append-version="true"></script>
 <script src="~/js/check-form.js" asp-append-version="true"></script>
 <script src="~/js/sensors.js" asp-append-version="true"></script>

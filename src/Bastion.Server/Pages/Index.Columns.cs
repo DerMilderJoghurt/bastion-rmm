@@ -89,8 +89,7 @@ public sealed partial class IndexModel
             if (_reboots.Pending(health) is { } reboot)
             {
                 x["reboot"] = reboot ? "Ja" : "Nein";
-                Put("rebootWhy", reboot ? _reboots.Counting(health) is { Count: > 0 } why ? "Grund: " + string.Join(", ", why) : "Das Gerät nennt keinen Grund."
-                    : _reboots.Hidden(health) is { Count: > 0 } hidden ? $"Ausgeblendet: {string.Join(", ", hidden)}" : null);
+                Put("rebootWhy", _reboots.Tip(health));
             }
             if (health is not null) x["health"] = AgentProblems.Current(health, DateTimeOffset.UtcNow) is { Count: > 0 } p ? $"{p.Count} Problem{(p.Count == 1 ? "" : "e")}" : "OK";
             if (online && Updates.AgentUpdateStatus.BlockedFor(a.AgentUpdateJson, a.AgentVersion, DateTimeOffset.UtcNow) is { } blocked)

@@ -34,6 +34,7 @@ public sealed class InfraSearch(BastionDbContext db, InfraDevices devices, Infra
     internal static readonly IReadOnlyDictionary<string, (string Key, string Name, string Type)[]> Labels = new Dictionary<string, (string, string, string)[]>
     {
         ["hardware"] = [("model", "Modell", ""), ("manufacturer", "Hersteller", ""), ("serial", "Seriennummer", "mono"), ("os", "Betriebssystem", ""), ("osFeature", "Funktionsupdate", ""), ("osBuild", "Build", "mono"), ("cpu", "Prozessor", ""), ("gpu", "Grafikkarte", ""), ("class", "Geräteklasse", ""), ("virtual", "Virtualisierung", "")],
+        ["age"] = [("state", "Einschätzung", ""), ("age", "Alter in Jahren", "num"), ("year", "Baujahr um", ""), ("cpu", "Prozessor", ""), ("model", "Modell", ""), ("bios", "BIOS-Datum", "day"), ("source", "Geschätzt aus", ""), ("serial", "Seriennummer", "mono")],
         ["support"] = [("os", "Betriebssystem", ""), ("release", "Ausgabe", ""), ("state", "Updates", ""), ("end", "Ende", "day"), ("newer", "Neue Version", ""), ("text", "Hinweis", "")],
         ["bitlocker"] = [("drive", "Laufwerke", ""), ("protection", "Schutz", ""), ("method", "Verschlüsselung", ""), ("key", "Schlüssel", ""), ("note", "Hinweis", "")],
         ["passwords"] = [("account", "Konto", ""), ("state", "Zustand", ""), ("note", "Hinweis", ""), ("changed", "Letzter Wechsel", "date")],
@@ -136,7 +137,7 @@ public sealed class InfraSearch(BastionDbContext db, InfraDevices devices, Infra
                 var columns = section.Area!.Columns.Where(c => c.Type != "hidden").ToList();
                 result[section.Key] = new(section.Key, section.Title, section.Icon, kind.First().Total, [.. kind.Select(r =>
                 {
-                    var values = AreaRows.Short(AreaRows.Read($"[{r.Json}]").First());
+                    var values = AreaRows.Short(kind.Key, AreaRows.Read($"[{r.Json}]").First());
                     var facts = columns.Where(c => values.GetValueOrDefault(c.Key) is string).Select(c => new Fact(c.Title, (string)values[c.Key])).ToList();
                     var title = values.GetValueOrDefault("title") as string ?? facts.FirstOrDefault()?.Value ?? "";
                     return new Hit(r.Id, title, WhereOf(words, title, facts), Values: values.Where(v => v.Key is SystemAreas.Tone or "more" || columns.Any(c => c.Key == v.Key)).ToDictionary());

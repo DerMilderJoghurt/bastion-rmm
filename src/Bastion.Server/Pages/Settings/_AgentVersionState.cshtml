@@ -13,7 +13,7 @@
     <h2 class="block-title ui-customers-title">Versionen</h2>
     <div class="table-scroll">
         <table class="devices live-table av-versions" data-cols="agent-versions">
-            <thead><tr><th class="sel"></th><th>Version</th><th>Status</th><th>Herkunft</th><th>Installiert</th><th aria-label="Aktionen"></th></tr></thead>
+            <thead><tr><th class="sel"></th><th>Version</th><th>Status</th><th>Herkunft</th><th>Installiert</th><th>Größe</th><th aria-label="Aktionen"></th></tr></thead>
             <tbody>
             @foreach (var v in Model.Versions)
             {
@@ -29,6 +29,7 @@
                     <td>@(r.Source switch { AgentReleaseEntity.FromUpload => "Hochgeladen", AgentReleaseEntity.FromGitHub => "Von GitHub", _ => "Aus dem Image" })
                         <span class="inf-below" title="@(r.Sha256 is null ? null : $"SHA-256 {r.Sha256}")">@Local(r.AddedUtc)@(r.AddedBy is null ? "" : $", {r.AddedBy}")</span></td>
                     <td>@Devices(v.Installed)@if (v.Waiting > 0) { <span class="inf-below">@Devices(v.Waiting) @(v.Waiting == 1 ? "wartet" : "warten")</span> }</td>
+                    <td class="nowrap">@(v.Size == 0 ? "–" : Bastion.Server.Pages.IndexModel.FormatBytes(v.Size))</td>
                     <td class="av-actions">
                         @if (r.ReleasedUtc is null)
                         {

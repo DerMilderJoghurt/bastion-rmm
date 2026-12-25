@@ -2509,6 +2509,42 @@ namespace Bastion.Server.Data.Migrations
                     b.ToTable("device_links", (string)null);
                 });
 
+            modelBuilder.Entity("Bastion.Server.Data.DeviceSensorEntity", b =>
+                {
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agent_id");
+
+                    b.Property<string>("Sensor")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("sensor");
+
+                    b.Property<DateTimeOffset>("AtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at_utc");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("error");
+
+                    b.Property<string>("FailedVersion")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("failed_version");
+
+                    b.Property<string>("Version")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("version");
+
+                    b.HasKey("AgentId", "Sensor")
+                        .HasName("pk_device_sensors");
+
+                    b.ToTable("device_sensors", (string)null);
+                });
+
             modelBuilder.Entity("Bastion.Server.Data.FavoriteEntity", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -3736,6 +3772,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)")
                         .HasColumnName("version");
+
+                    b.Property<DateTimeOffset?>("WithdrawnUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("withdrawn_utc");
 
                     b.HasKey("Id")
                         .HasName("pk_sensor_packages");
@@ -5343,6 +5383,16 @@ namespace Bastion.Server.Data.Migrations
                         .HasForeignKey("NetworkDeviceId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .HasConstraintName("fk_device_links_network_devices_network_device_id");
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.DeviceSensorEntity", b =>
+                {
+                    b.HasOne("Bastion.Server.Data.AgentEntity", null)
+                        .WithMany()
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_device_sensors_agents_agent_id");
                 });
 
             modelBuilder.Entity("Bastion.Server.Data.FavoriteEntity", b =>

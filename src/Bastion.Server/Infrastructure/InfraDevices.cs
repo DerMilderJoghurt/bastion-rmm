@@ -90,10 +90,12 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
             var values = accounts is not null ? Passwords(accounts[a.Id], passwords![a.Id].FirstOrDefault(x => x.State == PasswordStates.Current)?.FromUtc, passwords[a.Id].Any(x => x.State == PasswordStates.Pending))
                 : remote is not null
                 ? RustDesk(remote[a.Id], RustDeskService.Effective((f.CustomerId is { } id ? rules!.GetValueOrDefault(id) : null) ?? rustDesk.Global, a, remote[a.Id].Access, asked?[a.Id]))
-                : volumes is not null ? BitLocker(a, volumes[a.Id]) : hardware ? Hardware(a, custom!.Values(a, f.CustomerId)) : section.Key == "support" ? Support(a, DateOnly.FromDateTime(DateTime.UtcNow)) : Network(a);
+                : volumes is not null ? BitLocker(a, volumes[a.Id]) : hardware ? Hardware(a, custom!.Values(a, f.CustomerId)) : section.Key == "support" ? Support(a, DateOnly.FromDateTime(DateTime.UtcNow)) : section.Key == "age" ? Age(a, DateOnly.FromDateTime(DateTime.UtcNow)) : Network(a);
             return new InfraRow(a.Id, a.Hostname, a.EffectiveDeviceType == "Server", a.IsLaptop, tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff,
                 f.Customer, f.CustomerId, f.Site, values, bitLocker && access.Has(Permissions.BitLockerManage, f.CustomerId) || accounts is not null && access.Has(Permissions.AdminPasswordsRotate, f.CustomerId), a.SystemHostname);
         }).ToList();
+        // Der Prozessor einer virtuellen Maschine ist der des Hosts, ihr Alter sagt also nichts.
+        if (section.Key == "age") rows = rows.Where(r => r.Values.Count > 0).ToList();
         return (rows, custom?.Catalog ?? []);
     }
 
@@ -111,7 +113,7 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
         var (now, cutoff) = (DateTimeOffset.UtcNow, DateTimeOffset.UtcNow - options.Value.OfflineAfter);
         // Was der Benutzer in diesem Bereich tun darf, je Kunde gleich.
         var ops = found.Select(f => f.CustomerId ?? Guid.Empty).Distinct().ToDictionary(c => c, c => (IReadOnlyList<string>)[.. Queue.SystemOps.Allowed(kind, p => access.Has(p, c == Guid.Empty ? null : c))]);
-        return found.OrderBy(f => f.Hostname, StringComparer.OrdinalIgnoreCase).SelectMany(f => (section.Area is null ? SystemValues(section.Key, f.DataJson, now) : AreaRows.Read(f.DataJson).Select(AreaRows.Short))
+        return found.OrderBy(f => f.Hostname, StringComparer.OrdinalIgnoreCase).SelectMany(f => (section.Area is null ? SystemValues(section.Key, f.DataJson, now) : AreaRows.Read(f.DataJson).Select(r => AreaRows.Short(kind, r)))
             .Select(v => new InfraRow(f.Id, f.Hostname, f.Type == "Server", f.IsLaptop, tracker.IsConnected(f.Id) && f.LastSeenUtc >= cutoff, f.Customer, f.CustomerId, f.Site, v, Computer: f.SystemHostname, Platform: f.OsPlatform, Ops: ops[f.CustomerId ?? Guid.Empty]))).ToList();
     }
 
@@ -140,7 +142,7 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
             Has = db.AgentSnapshots.Any(s => s.AgentId == a.Id && s.Kind == kind), Any = db.AgentSnapshots.Any(s => s.AgentId == a.Id && AgentActions.SystemKinds.Contains(s.Kind)),
         }).ToListAsync(ct);
         var cutoff = DateTimeOffset.UtcNow - options.Value.OfflineAfter;
-        return found.Select(f => (Row: f, Reason: MissingReason(section.Area?.Kind == BackupAreas.Space && f.Windows && !AgentFeatures.Supports(f.AgentVersion, AgentFeatures.VeeamSpaceMinVersion) ? AgentFeatures.VeeamSpaceMinVersion : section.Area is not null && !AgentFeatures.Supports(f.AgentVersion, AgentFeatures.ManageMinVersion) ? AgentFeatures.ManageMinVersion : AgentFeatures.SystemMinVersion, f.AgentVersion, SnapshotStore.ParseErrors(f.InventoryErrorsJson).GetValueOrDefault(kind), f.Has, f.Any))).Where(f => f.Reason is not null)
+        return found.Select(f => (Row: f, Reason: MissingReason(section.Area?.Kind == BackupAreas.Space && f.Windows && !AgentFeatures.Supports(f.AgentVersion, AgentFeatures.VeeamSpaceMinVersion) ? AgentFeatures.VeeamSpaceMinVersion : section.Area is not null && AgentFeatures.AreaMinVersion(section.Area.Kind) is var area && !AgentFeatures.Supports(f.AgentVersion, area) ? area : AgentFeatures.SystemMinVersion, f.AgentVersion, SnapshotStore.ParseErrors(f.InventoryErrorsJson).GetValueOrDefault(kind), f.Has, f.Any))).Where(f => f.Reason is not null)
             .OrderBy(f => f.Row.Hostname, StringComparer.OrdinalIgnoreCase)
             .Select(f => new Missing(f.Row.Id, f.Row.Hostname, f.Row.Type == "Server", f.Row.Customer, f.Row.Site, tracker.IsConnected(f.Row.Id) && f.Row.LastSeenUtc >= cutoff, f.Reason!)).ToList();
     }
@@ -218,6 +220,21 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
         v["end"] = new DateTimeOffset(end.ToDateTime(new TimeOnly(12, 0)), TimeSpan.Zero).ToUnixTimeMilliseconds();
         var days = end.DayNumber - today.DayNumber;
         v["note"] = days < 0 ? $"seit {(days == -1 ? "1 Tag" : $"{Numbers.De(-days)} Tagen")}" : days == 1 ? "noch 1 Tag" : $"noch {Numbers.De(days)} Tage";
+        return v;
+    }
+
+    /// <summary>Geschätztes Alter (ab 0.78.0). Bei virtuellen Maschinen ist der Prozessor der des Hosts, sie fehlen in dieser Liste.</summary>
+    internal static Dictionary<string, object> Age(AgentEntity a, DateOnly today)
+    {
+        var (o, v) = (Overview(a), new Dictionary<string, object>());
+        if (Assignments.AssignmentEvaluator.LooksVirtual(a.Manufacturer, a.Model)) return v;
+        var bios = Json<HardwareDto>(a.HardwareJson, JsonSerializerOptions.Web)?.Firmware?.BiosDate;
+        Put(v, "cpu", o.Cpu);
+        Put(v, "model", string.Join(' ', new[] { a.Manufacturer, a.Model }.Where(x => !string.IsNullOrWhiteSpace(x))));
+        Put(v, "serial", a.SerialNumber);
+        if (DateTime.TryParse(bios, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal, out var date)) v["bios"] = new DateTimeOffset(date.Date.AddHours(12), TimeSpan.Zero).ToUnixTimeMilliseconds();
+        if (DeviceAge.Of(o.Cpu, bios, a.Model, today) is not { } age) { v["state"] = "Unbekannt"; return v; }
+        (v["state"], v["age"], v["year"], v["source"]) = (age.State, age.Years, age.Year, age.Source);
         return v;
     }
 

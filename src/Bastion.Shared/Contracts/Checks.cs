@@ -21,6 +21,11 @@ public sealed record CheckDto(Guid Id, string Sensor, string Name, int IntervalS
 /// <param name="Signature">Vom eigenen Server, siehe <see cref="UpdateSignature.SensorPayload"/>.</param>
 public sealed record SensorOfferDto(string Id, string Version, string Sha256, string MinAgent, string Signature);
 
+/// <summary>Womit das Gerät gerade misst (ab Agent 0.83.0).</summary>
+/// <param name="Version">Laufende Fassung, null = noch keine.</param>
+/// <param name="FailedVersion">Diese ließ sich nicht starten. Solange misst die laufende weiter.</param>
+public sealed record SensorStateDto(string Id, string? Version, string? FailedVersion = null, string? Error = null);
+
 /// <summary>Alle Checks eines Geräts und genau die Sensoren, die sie brauchen. Ersetzt den Stand davor.</summary>
 /// <param name="Offsets">Zeitumstellungen für Checks mit Uhrzeit, siehe <see cref="DailyClock"/>.</param>
 public sealed record CheckSetupDto(IReadOnlyList<CheckDto> Checks, IReadOnlyList<SensorOfferDto> Sensors, IReadOnlyList<ZoneOffset>? Offsets = null);

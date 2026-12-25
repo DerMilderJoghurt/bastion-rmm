@@ -139,9 +139,10 @@ public sealed partial class DetailsModel(
     /// <summary>Zustand aus dem letzten Inventar (Windows-Update, Neustart, wiederkehrende Fehler).</summary>
     public AgentHealthDto? Health { get; private set; }
     public bool RebootPending => reboots.Pending(Health) == true;
-    public IReadOnlyList<string> RebootReasons => reboots.Counting(Health);
+    public IReadOnlyList<string> RebootReasons => [.. reboots.Counting(Health).Select(RebootRules.LabelOf)];
+    public string? RebootTip => reboots.Tip(Health);
     /// <summary>Gemeldet, aber in den Einstellungen ausgeblendet.</summary>
-    public IReadOnlyList<string> HiddenRebootReasons => reboots.Hidden(Health);
+    public IReadOnlyList<string> HiddenRebootReasons => [.. reboots.Hidden(Health).Select(RebootRules.LabelOf)];
     /// <summary>Mögliche Ansprechpartner: aktive Bastion-Benutzer.</summary>
     public IReadOnlyList<(Guid Id, string Name)> ContactOptions { get; private set; } = [];
     public string? ContactName { get; private set; }
@@ -435,6 +436,7 @@ public sealed partial class DetailsModel(
         CanBitLockerManage = bitLocker && access.Has(Permissions.BitLockerManage, customer);
         CanMessage = access.Has(Permissions.DevicesMessage, customer);
         CanConfigure = access.Has(Permissions.DevicesConfigure, customer);
+        CanComputerName = access.Has(Permissions.DevicesComputerName, customer);
         CanMaintenance = access.Has(Permissions.DevicesMaintenance, customer);
         if (access.HasGlobal(Permissions.SettingsManage)) RemoteDialog = Shared.RemoteDialog.ForDevice(agent, await remoteRules.ResolveAsync(db, agent, ct, inherited: true));
         if (access.HasGlobal(Permissions.SettingsManage) && (agent.OsPlatform is "windows" or "macos" || agent.OsPlatform == "linux" && AgentFeatures.HasDesktop(agent))) InterfaceDialog = Shared.InterfaceDialog.ForDevice(agent, await interfaces.ResolveAsync(db, agent, ct, inherited: true));

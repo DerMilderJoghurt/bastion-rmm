@@ -55,11 +55,26 @@ public sealed class SensorHost(IOptions<AgentOptions> options, AgentStateStore s
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<string, LoadedSensor> _loaded = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, (string Sha256, string Message, DateTime Again, int Tries)> _failed = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string Sha256, string Message, DateTime Again, int Tries, bool Broken)> _failed = new(StringComparer.Ordinal);
     private volatile IReadOnlyList<SensorOfferDto> _wanted = [];
 
     private string Root => Path.Combine(options.Value.DataDirectory, "sensors");
     private string FileOf(string id) => Path.Combine(Root, id + ".zip");
+
+    /// <summary>
+    /// Stand für den Server. Als gescheitert gilt nur, was am Sensor selbst liegt. Lässt er sich nicht herunterladen oder ist der Agent zu alt, sagt das nichts über die Fassung.
+    /// </summary>
+    internal IReadOnlyList<SensorStateDto> States()
+    {
+        // Lädt gerade einer, kommt der Stand gleich danach.
+        if (!_gate.Wait(0)) return [];
+        try
+        {
+            return [.. _wanted.OrderBy(o => o.Id, StringComparer.Ordinal).Select(o => new SensorStateDto(o.Id, _loaded.GetValueOrDefault(o.Id)?.Manifest.Version,
+                _failed.TryGetValue(o.Id, out var f) && f.Broken && f.Sha256 == o.Sha256 ? o.Version : null, f.Broken && f.Sha256 == o.Sha256 ? f.Message : null))];
+        }
+        finally { _gate.Release(); }
+    }
 
     /// <summary>Das sind ab jetzt alle Sensoren, die dieses Gerät braucht. Andere werden entladen und gelöscht.</summary>
     public async Task WantAsync(IReadOnlyList<SensorOfferDto> offers, CancellationToken ct)
@@ -108,7 +123,8 @@ public sealed class SensorHost(IOptions<AgentOptions> options, AgentStateStore s
             {
                 var tries = last.Sha256 == offer.Sha256 ? last.Tries + 1 : 1;
                 var message = $"Sensor {offer.Id} {offer.Version} ließ sich nicht laden: {ex.Message}";
-                _failed[offer.Id] = (offer.Sha256, message, DateTime.UtcNow.AddMinutes(Math.Min(60, 1 << Math.Min(tries - 1, 6))), tries);
+                _failed[offer.Id] = (offer.Sha256, message, DateTime.UtcNow.AddMinutes(Math.Min(60, 1 << Math.Min(tries - 1, 6))), tries,
+                    ex is not (HttpRequestException or OperationCanceledException or IOException or UnauthorizedAccessException) && UpdateSignature.CompareVersions(InventoryCollector.AgentVersion, offer.MinAgent) >= 0);
                 logger.LogWarning("Sensor {Name} {Version} ließ sich nicht laden: {Message}", offer.Id, offer.Version, ex.Message);
                 // Bis die neue Version da ist, misst die alte weiter.
                 return (sensor, sensor is null ? message : null);

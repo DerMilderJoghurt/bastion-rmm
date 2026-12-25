@@ -220,6 +220,7 @@ else if (signedIn)
             {
                 <a class="search-item" href="@item.Href" data-search-jump>@Html.Raw(Icon(item.Icon))<span class="search-title">@item.Title</span></a>
             }
+            @if (devices) { <a class="search-item" href="/devices/compare" data-search-jump>@Html.Raw(Icon("M4 5h7v14H4zM13 5h7v14h-7zM6.5 9h2M15.5 9h2M6.5 13h2M15.5 13h2"))<span class="search-title">Geräte vergleichen</span></a> }
             <a class="search-item" href="/account" data-search-jump>@Html.Raw(Icon("M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"))<span class="search-title">Mein Konto</span></a>
         </div>
         <div class="search-foot"><button type="button" class="link-button" data-search-slash><kbd>/</kbd> Nur in einem Bereich suchen</button><a href="/account#search">Bereiche auswählen</a></div>

@@ -137,6 +137,10 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
         return result;
     }
 
+    /// <summary>Sensoren, mit denen jedes Gerät gerade misst.</summary>
+    public async Task<Dictionary<Guid, List<string>>> SensorsAsync(BastionDbContext db, CancellationToken ct)
+        => (await MeasuredAsync(db, db.Agents, ct)).ToDictionary(d => d.Key, d => d.Value.Where(c => c.Runs).Select(c => c.Check.Sensor).Distinct().ToList());
+
     /// <summary>
     /// Haken „Ping“ und automatischer Ping-Check gehören zusammen: Er kommt mit dem Haken, folgt der Adresse des Geräts und geht wieder mit ihm. Netzwerkgeräte aus älteren
     /// Versionen bekommen ihn beim Start.

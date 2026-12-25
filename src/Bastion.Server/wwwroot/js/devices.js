@@ -199,6 +199,8 @@
         const a = el('a', 'host-link'); a.href = r.net?.href ?? `/devices/${r.id}`;
         a.append(bastionKind(r.look), r.name); if (r.computer) a.dataset.tip = `Computername: ${r.computer}`; name.classList.add('fav-cell'); name.append(window.bastionFavorite.button(r.net ? 'network' : 'device', r.id), a);
         if (r.tags.length) { const tags = el('div', 'dev-tags'); for (const t of r.tags) { const from = r.tagFrom?.[t], b = el('button', from ? 'tag-badge inherited' : 'tag-badge', t); b.type = 'button'; b.dataset.tagName = t; b.dataset.tip = from ? `${bastionSay(from)}. Klick filtert danach.` : 'Nach diesem Tag filtern'; b.addEventListener('click', () => { state.tag = t; state.page = 1; save(); render(); }); tags.append(b); } name.append(tags); }
+        // Hinter der Kachel „Neustart ausstehend“ gehört der Grund dazu, auch ohne die Spalte.
+        if (tile && tileKey === 'reboot' && r.x?.rebootWhy) { const why = el('span', 'badge reboot-badge', 'Neustart'); why.dataset.tip = r.x.rebootWhy; name.append(why); }
         tr.append(name);
         for (const k of columns) tr.append(cell(k, r));
         return tr;
@@ -271,6 +273,9 @@
             b.disabled = !n || !allowed;
             if (!allowed) b.dataset.tip = 'Dafür fehlt das Recht';
         });
+        // Genau zwei Geräte lassen sich vergleichen (ab 0.78.0). Netzwerkgeräte haben kein Inventar.
+        const two = n === 2 ? rows.filter(r => selected.has(r.id) && !r.net) : [];
+        $('[data-dev-compare]').hidden = two.length !== 2;
         const run = $('[data-bulk-run]');
         run.classList.toggle('disabled', !n);
         if (!n) run.open = false;
@@ -394,6 +399,10 @@
         await refresh(true);
         return r;
     }
+    $('[data-dev-compare]').addEventListener('click', () => {
+        const [a, b] = rows.filter(r => selected.has(r.id));
+        location.href = '/devices/compare?' + new URLSearchParams({ a: a.id, b: b.id });
+    });
     const dialogs = { maintenance: 'bulk-maint-dialog', tags: 'bulk-tags-dialog', remove: 'bulk-remove-dialog' };
     document.querySelectorAll('[data-bulk]').forEach(b => b.addEventListener('click', () => {
         if (b.dataset.bulk === 'site') {

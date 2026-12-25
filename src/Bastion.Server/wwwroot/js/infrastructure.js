@@ -37,7 +37,7 @@
         ],
         bitlocker: [
             ['customer', 'Kunde', true, 'customer'], ['drive', 'Laufwerke', false, 'drives'], ['protection', 'Schutz', true, 'badge', r => r.values.note], ['method', 'Verschlüsselung', true],
-            ['key', 'Schlüssel', true, 'badge'], ['seen', 'Stand', false, 'date'],
+            ['key', 'Schlüssel', true, 'badge'], ['seen', 'Stand vom', false, 'date'],
         ],
         passwords: [
             ['customer', 'Kunde', true, 'customer'], ['account', 'Konto', true], ['state', 'Zustand', true, 'badge', r => r.values.note], ['changed', 'Letzter Wechsel', false, 'date'], ['viewed', 'Zuletzt angesehen', false, 'viewed'],
@@ -45,6 +45,10 @@
         network: [
             ['customer', 'Kunde', true, 'customer'], ['ip', 'IP-Adresse', false, 'ip'], ['mac', 'MAC-Adresse', false, 'mono'], ['gateway', 'Gateway', true, 'ip'], ['dns', 'DNS-Server', true],
             ['publicIp', 'Öffentliche IP', true, 'ip'], ['domain', 'Domäne', true],
+        ],
+        age: [
+            ['customer', 'Kunde', true, 'customer'], ['state', 'Einschätzung', true, 'badge'], ['age', 'Alter in Jahren', true, 'number'], ['year', 'Baujahr um', true, 'year'], ['cpu', 'Prozessor', false, 'cpu'], ['model', 'Modell', true],
+            ['bios', 'BIOS-Datum', false, 'dayOnly'], ['source', 'Geschätzt aus', true],
         ],
         support: [
             ['customer', 'Kunde', true, 'customer'], ['os', 'Betriebssystem', true, 'text', r => r.values.release === r.values.os ? '' : r.values.release], ['state', 'Updates', true, 'badge', r => r.values.note], ['end', 'Ende', false, 'dayOnly'], ['newer', 'Neue Version', true],
@@ -377,12 +381,13 @@
         const facts = {
             certificates: [['Ausgestellt für', v.subject], ['Weitere Namen', v.names], ['Aussteller', v.issuer], ['Gültig ab', date(v.from)], ['Läuft ab', date(v.expires)], ['Zustand', v.state && [v.state, v.note].filter(Boolean).join(', '), 0, v.state],
                 ['Privater Schlüssel', v.key === 'Vorhanden' ? 'Liegt auf dem Gerät' : v.key], ['Fingerabdruck', v.thumbprint, 1], ['Speicherort', v.store, 1]],
+            age: [['Einschätzung', v.state, 0, v.state], ['Alter in Jahren', v.age], ['Baujahr um', v.year], ['Geschätzt aus', v.source], ['Prozessor', v.cpu], ['Modell', v.model], ['BIOS-Datum', v.bios && onlyDay(v.bios)], ['Seriennummer', v.serial, 1]],
             support: [['Betriebssystem', v.os], ['Ausgabe', v.release], ['Updates', v.state && [v.state, v.note].filter(Boolean).join(', '), 0, v.state], ['Ende', v.end && onlyDay(v.end)], ['Neue Version', v.newer], ['Hinweis', v.text]],
             shares: [['Freigabe', v.share], ['Netzwerkpfad', v.type === 'SMB' && (r.computer || r.name) ? `\\\\${r.computer || r.name}\\${v.share}` : null, 1], ['Ordner', v.path, 1], ['Art', v.type], ['Versteckt', v.hidden], ['Beschreibung', v.description]],
             printers: [['Drucker', v.printer], ['Treiber', v.driver], ['Adresse', v.address, 1], ['Anschluss', v.port, 1], ['Standarddrucker', v.standard], ['Freigegeben', v.shareName ? `Ja, als ${v.shareName}` : v.shared], ['Status', v.status, 0, v.status], ['Aufträge', v.jobs], ['Standort', v.location], ['Kommentar', v.comment]],
             passwords: [['Konto', v.account], ['Zustand', v.state, 0, v.state], ['Hinweis', v.note], ['Letzter Wechsel', date(v.changed)], ['Zuletzt angesehen', date(v.viewed) && [date(v.viewed), v.viewedBy].filter(Boolean).join(', ')]],
-        }[section].filter(x => x[1]).map(([name, value, mono, badge]) => ({ name, value: String(value), mono: !!mono, badge }));
-        showDetails(r, { certificates: v.subject, shares: v.share, printers: v.printer, support: 'Support-Ende' }[section] || 'Admin-Konto', [{ title: '', facts }], actionsOf(r));
+        }[section].filter(x => x[1] != null && x[1] !== '' && x[1] !== false).map(([name, value, mono, badge]) => ({ name, value: String(value), mono: !!mono, badge }));
+        showDetails(r, { certificates: v.subject, shares: v.share, printers: v.printer, support: 'Support-Ende', age: 'Gerätealter' }[section] || 'Admin-Konto', [{ title: '', facts }], actionsOf(r));
     }
 
     // ---- Hardware, BitLocker, Netzwerk ----
@@ -401,7 +406,7 @@
     const has = (value, q) => String(value ?? '').toLowerCase().includes(q.trim().toLowerCase());
     function matches(r) {
         const v = r.values;
-        if (f('q') && ![r.name, r.computer, ...(section === 'hardware' ? [v.serial] : section === 'network' ? [v.ip, v.mac, v.publicIp] : kind || section === 'certificates' || section === 'support' ? Object.values(v).filter(x => typeof x === 'string').flatMap(x => [x, bastionSay(x)]) : section === 'rustdesk' ? [v.id, String(v.id ?? '').replace(/\s/g, '')] : [])].some(x => has(x, f('q')))) return false;
+        if (f('q') && ![r.name, r.computer, ...(section === 'hardware' ? [v.serial] : section === 'network' ? [v.ip, v.mac, v.publicIp] : kind || section === 'certificates' || section === 'support' || section === 'age' ? Object.values(v).filter(x => typeof x === 'string').flatMap(x => [x, bastionSay(x)]) : section === 'rustdesk' ? [v.id, String(v.id ?? '').replace(/\s/g, '')] : [])].some(x => has(x, f('q')))) return false;
         if (f('ram')) {
             // Ein Teil des Speichers ist oft reserviert, 16 GB melden sich dann als 15,8 oder 15,3.
             const fits = ['0-8', '8-16', '16-32', '32-64', '64-'].filter(x => { const [from, to] = x.split('-').map(n => n ? Number(n) * 0.9 * 1073741824 : Infinity); return v.ram >= from && v.ram < to; });
@@ -442,7 +447,7 @@
         widths?.apply();
         footer(list.length, part.length);
     }
-    const Tone = { 'Abgelaufen': 'bad', 'Endet bald': 'warn', 'Unterstützt': 'ok', 'Läuft bald ab': 'warn', 'Gültig': 'ok', 'Druckt': 'ok', 'Offline': 'bad', 'Angehalten': 'bad', 'Geschützt': 'ok', 'Nicht geschützt': 'warn', 'Teilweise geschützt': 'info', 'Wird verschlüsselt': 'info', 'Wird entschlüsselt': 'warn', 'Hinterlegt': 'ok', 'Fehlt': 'bad', 'Bereit': 'ok', 'Fehler': 'bad', 'Nicht entschieden': 'warn', 'Wartet': 'info', 'Wird installiert': 'info', 'Wird deinstalliert': 'warn',
+    const Tone = { 'Austauschen': 'bad', 'Bald austauschen': 'warn', 'In Ordnung': 'ok', 'Abgelaufen': 'bad', 'Endet bald': 'warn', 'Unterstützt': 'ok', 'Läuft bald ab': 'warn', 'Gültig': 'ok', 'Druckt': 'ok', 'Offline': 'bad', 'Angehalten': 'bad', 'Geschützt': 'ok', 'Nicht geschützt': 'warn', 'Teilweise geschützt': 'info', 'Wird verschlüsselt': 'info', 'Wird entschlüsselt': 'warn', 'Hinterlegt': 'ok', 'Fehlt': 'bad', 'Bereit': 'ok', 'Fehler': 'bad', 'Nicht entschieden': 'warn', 'Wartet': 'info', 'Wird installiert': 'info', 'Wird deinstalliert': 'warn',
         'Aktuell': 'ok', 'Wechsel offen': 'warn', 'Wechsel vorgemerkt': 'info', 'Wartet auf Abmeldung': 'info', 'Fehlgeschlagen': 'bad', 'Agent zu alt': 'warn', 'Noch kein Kennwort': 'info', 'Domänencontroller': 'outline', 'Windows LAPS': 'outline', 'Nicht mehr verwaltet': 'outline' };
 
     // ---- Admin-Kennwörter (ab 0.70.0) ----
@@ -511,7 +516,7 @@
         if (bulk) { const b = acts.bulk(ctx(r)), x = item(r); tr.append(b && !b.locked(x) ? bulk.cell(`${r.id}|${b.name(x)}|${x.path || x.port || x.id || ''}`, `${r.name}: ${b.name(x)}`, r) : bulk.cell()); }
         tr.append(name);
         for (const k of columns) {
-            const c = Cols.get(k), v = text(r, k), say = shown(k, v), td = el('td', v === '–' ? 'muted' : c.type === 'mono' || c.type === 'ip' || k === 'serial' ? 'mono' : k === 'account' ? 'nowrap' : '');
+            const c = Cols.get(k), v = text(r, k), say = shown(k, v), td = el('td', v === '–' ? 'muted' : c.type === 'mono' || c.type === 'ip' || k === 'serial' ? 'mono' : k === 'account' ? 'nowrap' : k === 'note' ? 'inf-note' : '');
             if (c.type === 'drives' && r.values.drives) {
                 const box = el('div', 'inf-drives');
                 for (const d of r.values.drives) { const b = el('span', 'badge ' + (Tone[d.protection] || ''), d.drive); b.title = [d.label, bastionSay(d.protection)].filter(Boolean).join(' · '); box.append(b); }
@@ -519,7 +524,7 @@
             }
             else if (c.type === 'copy' && v !== '–') copyCell(v, td);
             else if (c.type === 'serial' && v !== '–') { td.className = ''; td.dataset.full = v; copyCell(v, td, 'Seriennummer'); }
-            else if (c.type === 'cpu' && v !== '–') { const s = el('span', 'cut', shortCpu(v)), b = c.below(r); if (s.textContent !== v) s.dataset.tip = v; td.dataset.full = v; td.append(s); if (b) td.append(el('span', 'inf-below', b)); }
+            else if (c.type === 'cpu' && v !== '–') { const s = el('span', 'cut', shortCpu(v)), b = c.below?.(r); if (s.textContent !== v) s.dataset.tip = v; td.dataset.full = v; td.append(s); if (b) td.append(el('span', 'inf-below', b)); }
             else if (c.type === 'gpu' && v !== '–') { td.dataset.full = (r.values.gpus || [v]).join('\n'); for (const g of r.values.gpus || [v]) { const s = el('span', 'cut', shortGpu(g)); if (s.textContent !== g) s.dataset.tip = g; td.append(s); } }
             else if (c.type === 'secret') { if (v === 'Hinterlegt' || v === 'Eingetragen') secretCell(r, td); else { td.className = 'muted'; td.textContent = say; } }
             else if (c.type === 'tone' && v !== '–') td.append(el('span', 'badge nowrap ' + (r.values.tone || ''), say));

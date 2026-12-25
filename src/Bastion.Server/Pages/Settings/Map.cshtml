@@ -35,7 +35,7 @@
     <h2 class="block-title">Ortsdatenbank und Internetanbieter</h2>
     <p class="muted">Bastion lädt die Daten einmal im Monat selbst und sucht nur auf deinem Server. Keine IP-Adresse geht an einen fremden Dienst.</p>
     <div class="table-scroll" data-no-fit>
-        <table class="devices" data-cols="off"><thead><tr><th>Daten</th><th>Stand</th><th>Quelle</th><th>Zustand</th></tr></thead><tbody>
+        <table class="devices" data-cols="off"><thead><tr><th>Daten</th><th>Stand vom</th><th>Quelle</th><th>Zustand</th></tr></thead><tbody>
             @foreach (var s in Model.Sources)
             {
                 <tr><td><strong>@s.Label</strong></td><td>@(s.Month?.ToString("MMMM yyyy", de) ?? "–")</td><td><a href="@s.Url" target="_blank" rel="noopener">@s.From</a></td>

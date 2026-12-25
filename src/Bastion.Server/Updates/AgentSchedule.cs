@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Updates;
 
-/// <summary>Wann eine Gruppe von Geräten eine freigegebene Agent-Version bekommt.</summary>
+/// <summary>Wann eine Gruppe von Geräten eine freigegebene Version des Agents oder eines Sensors bekommt.</summary>
 /// <param name="RuleId">Zuweisung, die die Geräte auswählt. null = alle übrigen.</param>
 /// <param name="Days">Tage nach der Freigabe, <see cref="Manual"/> = nur von Hand.</param>
 /// <param name="From">Beginn der Uhrzeit (HH:mm), null = jederzeit. Liegt das Ende davor, geht es über Mitternacht.</param>
@@ -16,6 +16,9 @@ public sealed record AgentStage(Guid? RuleId = null, int Days = 0, string? From 
     public const int Manual = -1;
     public static readonly IReadOnlyList<(int Days, string Label)> Choices =
         [(0, "Sofort"), (1, "Nach 1 Tag"), (2, "Nach 2 Tagen"), (3, "Nach 3 Tagen"), (7, "Nach 7 Tagen"), (14, "Nach 14 Tagen"), (30, "Nach 30 Tagen"), (Manual, "Nur von Hand")];
+
+    /// <summary>Längste Wartezeit, die man selbst eintragen kann (ab 0.78.0).</summary>
+    public const int MaxDays = 365;
 
     [JsonIgnore] public bool IsManual => Days < 0;
     [JsonIgnore] public bool HasWindow => !IsManual && TryTime(From, out _) && TryTime(To, out _) && From != To;
@@ -44,8 +47,8 @@ public sealed record AgentStage(Guid? RuleId = null, int Days = 0, string? From 
 public sealed record AgentWait(AgentWaitReason Reason, DateTimeOffset? From = null, string? Rule = null);
 public enum AgentWaitReason { Time, Manual, Failed, Pending }
 
-/// <summary>Reihenfolge, in der freigegebene Agent-Versionen an die Geräte gehen (ab 0.63.0). Ohne Stufen bekommen sie alle sofort.</summary>
-public sealed class AgentSchedule(TimeProvider time, ScheduleZones? zones = null)
+/// <summary>Reihenfolge, in der freigegebene Agent-Versionen an die Geräte gehen (ab 0.63.0). Ohne Stufen bekommen sie alle sofort. Für Sensoren gibt es eine eigene.</summary>
+public class AgentSchedule(TimeProvider time, ScheduleZones? zones = null)
 {
     private sealed record Plan(IReadOnlyDictionary<Guid, (AgentStage Stage, string Rule)> Devices, AgentStage Others, bool Staged, bool HoldOnFailure);
     /// <summary>Alle Geräte, die beim Aufbau des Plans da waren. Neue warten kurz, bis feststeht, welche Regel sie trifft.</summary>
@@ -54,6 +57,7 @@ public sealed class AgentSchedule(TimeProvider time, ScheduleZones? zones = null
     private volatile IReadOnlyDictionary<string, IReadOnlySet<Guid>> _failed = new Dictionary<string, IReadOnlySet<Guid>>();
 
     public bool IsActive => _plan.Staged || _plan.Others != new AgentStage();
+    public bool HasFailed(string version) => _failed.ContainsKey(version);
     public Guid? RuleOf(Guid agent) => _plan.Devices.TryGetValue(agent, out var hit) ? hit.Stage.RuleId : null;
 
     /// <summary>null = das Gerät darf die Version jetzt bekommen.</summary>
@@ -91,8 +95,11 @@ public sealed class AgentSchedule(TimeProvider time, ScheduleZones? zones = null
         _plan = new(devices, settings.Others ?? new(), settings.Stages is { Count: > 0 }, settings.HoldOnFailure);
     }
 
-    public async Task ReloadFailedAsync(BastionDbContext db, CancellationToken ct)
-        => _failed = (await db.Agents.AsNoTracking().Where(a => a.AgentUpdateJson != null).Select(a => new { a.Id, a.AgentVersion, a.AgentUpdateJson }).ToListAsync(ct))
+    public async Task ReloadFailedAsync(BastionDbContext db, CancellationToken ct) => _failed = await FailedAsync(db, ct);
+
+    /// <summary>Geräte je Version, auf denen sie gescheitert ist.</summary>
+    protected virtual async Task<IReadOnlyDictionary<string, IReadOnlySet<Guid>>> FailedAsync(BastionDbContext db, CancellationToken ct)
+        => (await db.Agents.AsNoTracking().Where(a => a.AgentUpdateJson != null).Select(a => new { a.Id, a.AgentVersion, a.AgentUpdateJson }).ToListAsync(ct))
             .Select(a => (a.Id, a.AgentVersion, Last: AgentUpdateStatus.Parse(a.AgentUpdateJson)))
             .Where(a => a.Last is { Failed: true } last && last.Version != a.AgentVersion)
             .GroupBy(a => a.Last!.Version).ToDictionary(g => g.Key, g => (IReadOnlySet<Guid>)g.Select(a => a.Id).ToHashSet());

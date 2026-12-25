@@ -7,7 +7,7 @@ namespace Bastion.Server.Demo;
 internal static class DemoInventory
 {
     /// <summary>Die Demo zeigt Geräte mit der Agent-Version, die zu diesem Server gehört. Nur dann ist alles freigeschaltet.</summary>
-    public const string AgentVersion = "0.82.0";
+    public const string AgentVersion = "0.83.0";
     internal const long MB = 1L << 20, GB = 1L << 30;
 
     private sealed record Release(string Version, string Build, string? Kb);
@@ -155,7 +155,7 @@ internal static class DemoInventory
     {
         var system = m.Windows ? PendingUpdates.Windows(updates.Available) : updates.Available;
         var software = PendingUpdates.Software(updates.Apps ?? []);
-        return new(m.Windows ? m.Behind == 2 ? "disabled" : "ok" : null, updates.RebootPending, updates.RebootPending ? ["Windows Update"] : [],
+        return new(m.Windows ? m.Behind == 2 ? "disabled" : "ok" : null, updates.RebootPending, updates.RebootPending ? !m.Windows ? ["Systemupdate"] : m.Index % 3 == 0 ? ["Windows-Update"] : ["Windows-Update", "Windows-Komponenten", "Dateiersetzungen"] : [],
             m.Index % 11 == 1 ? [new("warn", "Updates", "Die Suche nach Updates hat einmal zu lange gedauert.", 2, now.AddHours(-5))] : [],
             m.Has("hyperv"), m is { Windows: true, IsServer: true }, m.Has("docker"), m.Has("proxmox"), system.Count, software.Count, software, m.Windows ? [.. system] : null, m.Has("terminal"),
             m.Windows ? new([new(m.Index % 8 == 3 ? "Beispiel Endpoint Security" : "Microsoft Defender Antivirus", m.Behind < 2, m.Behind > 1, now.AddHours(m.Behind > 1 ? -210 : -6))], m.Laptop ? m.Index % 5 != 3 : m.IsServer ? null : m.Index % 3 == 0, now.AddDays(-m.Index % 20 - 1)) : null,

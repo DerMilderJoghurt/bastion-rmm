@@ -5,9 +5,27 @@ Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
 ## [0.78.0] - 2026-12-25
 
-Agent version: 0.82.0, Bastion Connect: 1.17.1 (both unchanged). The database does not change.
+Agent version: 0.83.0, Bastion Connect: 1.17.1 (unchanged). Bastion extends the database on the first start. The new inventory areas, the computer name and the sensor version per device need agent 0.83.0.
+
+**Before you update:**
+- **Agents and sensors now update themselves by default.** This also applies to existing installations: after the update, agent 0.83.0 goes to all devices without your release. If you turned off “Install agent updates automatically” yourself before, it stays off. Both can be turned off separately under Settings → “Agent version” and “Sensors”. Uploaded packages still wait for you.
+- **“Change computer name” is a new permission.** After the update only full access has it.
 
 ### Added
+- **More in the inventory**, on the device and across all customers:
+  - **Runtimes**: .NET, Java, Visual C++, PowerShell and Python with version and end of support.
+  - **Program usage**: when an installed program was last started. Only the program and the last date are stored, not who used it.
+  - **Battery**: remaining capacity and charge cycles.
+  - **Device age**: estimated from processor and BIOS date, with “Replace soon” from 5 and “Replace” from 7 years.
+  - **Secure Boot certificates**: whether the device already has the new certificates from 2023.
+  - **Hardening**: User Account Control, old sign-in methods (NTLM, LLMNR), SMB signing and the ASR rules of Defender, each with a traffic light and an explanation.
+  - **Audit policies**: what Windows records in the security log and which of it is recommended.
+  - **Camera, microphone, location**: which apps may access them.
+- **Compare two devices**: software, services and settings side by side, on request only the differences. Select two devices in the device list and choose “Compare”, or use the “…” menu on the device.
+- **Change the computer name** in the “…” menu on the device: this changes the name in the operating system on Windows, Linux and macOS. The name in Bastion is separate from it. Bastion warns beforehand for domain members and servers whose services depend on the name, and blocks it for domain controllers, certification authorities, Exchange, failover clusters and Proxmox VE. A domain account is only passed on to the device and not stored.
+- **Sensor updates like those of the agents** (Settings → “Sensors”): install automatically, order per assignment with waiting time and time of day, their own search interval, “Search now” and a list of which device has which version. The settings for agents and sensors are separate, the source on GitHub is shared.
+- **“Custom” search interval and waiting time** for agents, sensors and extensions. Sensor versions can now be deleted too, like those of the agents.
+- **All reasons for a restart**: move the mouse over “Restart pending” to see all reasons below each other, for example Windows update and files that are replaced on restart. This works on the device, in the device list, behind the cockpit tile and in the customer overview.
 - **Delete global exceptions directly**: in an assignment and in a check package, each global exception now has a trash can, without going through the settings. The warning says that it is deleted everywhere and shows where devices are added as a result. It needs the same permission as in the settings.
 - **“Customize” button for sensors** (Settings → “Sensors”): it opens the default values for new checks straight from the list. In the sensor window, “Change” is now also called “Customize”.
 

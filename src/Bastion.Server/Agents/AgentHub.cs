@@ -397,6 +397,8 @@ public sealed class AgentHub(
 
     public Task ReportLive(CheckResultDto result) { checks.Show(AgentId, result); return Task.CompletedTask; }
 
+    public Task ReportSensors(IReadOnlyList<SensorStateDto> sensors) => Bastion.Server.Sensors.SensorSchedule.StoreAsync(db, AgentId, sensors, DateTimeOffset.UtcNow, Context.ConnectionAborted);
+
     public Task ReportSessions(DeviceSessionsDto sessions) => DeviceSessions.SaveAsync(db, AgentId, sessions, DateTimeOffset.UtcNow, Context.ConnectionAborted);
 
     public async Task ReportNotices(IReadOnlyList<NoticeStateDto> states)

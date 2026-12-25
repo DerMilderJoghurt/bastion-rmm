@@ -21,6 +21,7 @@ public sealed class AgentVersionModel(
     AgentSource source,
     AgentRollout rollout,
     AgentSchedule schedule,
+    Bastion.Server.Sensors.SensorCatalog sensors,
     AgentConnectionTracker tracker,
     IOptions<BastionOptions> options,
     AuditLog audit,
@@ -29,21 +30,13 @@ public sealed class AgentVersionModel(
     /// <summary>Ab dieser Version läuft beim Update die neue Version zur Probe neben der alten.</summary>
     public const string ParallelVersion = "0.57.0";
 
-    public sealed record VersionRow(AgentReleaseEntity Release, string Style, string State, int Installed, int Tested, int TestFailed, int Waiting);
-    public sealed record StageRow(AgentStage Stage, string Name, bool Active, int Devices);
+    public sealed record VersionRow(AgentReleaseEntity Release, string Style, string State, int Installed, int Tested, int TestFailed, int Waiting, long Size);
     public sealed record DeviceRow(Guid Id, string Name, string? Customer, string Platform, string Installed, string? Target, bool Test, bool Online,
         string Style, string State, string? Hint, string? Planned = null);
 
     public IReadOnlyList<VersionRow> Versions { get; private set; } = [];
     public IReadOnlyList<DeviceRow> Devices { get; private set; } = [];
-    public AgentSource Source => source;
-    public AgentRolloutSettings Rollout => rollout.Settings;
-    /// <summary>Version, die das Einschalten der automatischen Updates sofort verteilt.</summary>
-    public string? NextAutomatic { get; private set; }
-    public IReadOnlyList<StageRow> Stages { get; private set; } = [];
-    public int OtherDevices { get; private set; }
-    /// <summary>Zuweisungen, die für Agent-Updates gedacht sind (Typ „Agent-Updates“ oder „Alle“) oder schon verwendet werden.</summary>
-    public IReadOnlyList<Bastion.Server.Assignments.AssignmentTarget> Rules { get; private set; } = [];
+    public UpdateCards Cards { get; private set; } = null!;
     public bool Ordered => schedule.IsActive;
     public bool AutoUpdate => options.Value.AgentAutoUpdate;
     public int Current => Devices.Count(d => d.Target is null);
@@ -53,13 +46,11 @@ public sealed class AgentVersionModel(
     public async Task OnGetAsync(CancellationToken ct)
     {
         await LoadAsync(ct);
-        var rules = await Bastion.Server.Assignments.AssignmentTargets.LoadAsync(db, ct);
-        Rules = rules.Where(r => r.Type is "agent" or "all" || rollout.StageOf(r.Id) is not null).ToList();
-        var hits = Devices.Select(d => schedule.RuleOf(d.Id)).ToList();
-        Stages = (rollout.Settings.Stages ?? []).Select(s => (Stage: s, Rule: rules.FirstOrDefault(r => r.Id == s.RuleId))).Where(x => x.Rule is not null)
-            .Select(x => new StageRow(x.Stage, x.Rule!.Name, x.Rule.Active, hits.Count(h => h == x.Stage.RuleId))).ToList();
-        OtherDevices = hits.Count(h => h is null);
-        NextAutomatic = (await rollout.NextAsync(db, ct))?.Version;
+        var order = rollout.Settings;
+        var (stages, others, rules) = await UpdateCards.StagesAsync(db, order, "agent", [.. Devices.Select(d => schedule.RuleOf(d.Id))], ct);
+        // Beim Einschalten der Automatik geht diese Version sofort hinaus.
+        var next = (await rollout.NextAsync(db, ct))?.Version;
+        Cards = new(false, true, order, Ordered, next is null ? null : $"Agent {next}", stages, others, rules, source.Settings.Enabled, source.Settings.IntervalHours, source.Settings, source.LastError, source.LastCheckUtc);
     }
 
     /// <summary>Stand für die Anzeige, solange Updates laufen.</summary>
@@ -84,7 +75,7 @@ public sealed class AgentVersionModel(
             var platform = AgentPackageCatalog.FindPlatform(rid);
             string? planned = null;
             if (target is null && releases.PlannedFor(a.Id, a.AgentVersion, rid) is { } plan)
-                (planned, style, state, hint) = (plan.Release.Version, plan.Wait.Reason == AgentWaitReason.Failed ? "warn" : "", plan.Wait.Reason == AgentWaitReason.Failed ? "Angehalten" : "Geplant", Explain(plan.Wait));
+                (planned, style, state, hint) = (plan.Release.Version, plan.Wait.Reason == AgentWaitReason.Failed ? "warn" : "", plan.Wait.Reason == AgentWaitReason.Failed ? "Angehalten" : "Geplant", UpdateCards.Explain(plan.Wait));
             return new DeviceRow(a.Id, a.Hostname, a.Customer, platform is null ? a.OsPlatform : $"{platform.Name} {platform.Architecture}", a.AgentVersion, target, testing.Contains(a.Id), online, style, state, hint, planned);
         }).OrderByDescending(d => d.Test).ThenByDescending(d => d.Target is not null).ThenByDescending(d => d.Planned is not null).ToList();
 
@@ -95,7 +86,7 @@ public sealed class AgentVersionModel(
             var superseded = releases.All.Any(x => x.Released && UpdateSignature.CompareVersions(x.Version, r.Version) > 0);
             var tests = r.TestAgents.Where(byId.ContainsKey).Select(id => byId[id]).ToList();
             var (style, state) = r.ReleasedUtc is not null ? ("ok", "Freigegeben") : r.WithdrawnUtc is not null ? ("", "Zurückgezogen") : superseded ? ("", "Überholt") : tests.Count > 0 ? ("info", "Im Test") : ("warn", "Wartet auf Freigabe");
-            return new VersionRow(r, style, state, Devices.Count(d => d.Installed == r.Version), tests.Count(d => d.Installed == r.Version), tests.Count(d => d.Target == r.Version && d.Style == "bad"), Devices.Count(d => d.Planned == r.Version));
+            return new VersionRow(r, style, state, Devices.Count(d => d.Installed == r.Version), tests.Count(d => d.Installed == r.Version), tests.Count(d => d.Target == r.Version && d.Style == "bad"), Devices.Count(d => d.Planned == r.Version), releases.SizeOf(r));
         }).ToList();
     }
 
@@ -132,21 +123,19 @@ public sealed class AgentVersionModel(
 
     public async Task<IActionResult> OnPostSourceAsync(bool enabled, string? repository, string? publicKey, int interval, CancellationToken ct)
     {
-        if (AgentSource.NormalizeRepository(repository) is not { } repo) return Back("Die Paketquelle nicht gespeichert: Bitte das GitHub-Repository als „name/repository“ angeben.", bad: true);
-        var key = publicKey?.Trim() ?? "";
-        if (key.Length > 0 && AgentSourceSettings.TryKey(key) is null) return Back("Die Paketquelle nicht gespeichert: Der Schlüssel ist kein öffentlicher Ed25519-Schlüssel (44 Zeichen, Base64).", bad: true);
-        if (!AgentSourceSettings.IsInterval(interval)) return Back("Die Paketquelle nicht gespeichert: Bitte ein Intervall aus der Liste wählen.", bad: true);
         var before = source.Settings;
-        // Die Sperre für gelöschte Versionen gilt nur für die Quelle, aus der sie kamen.
-        await source.SaveAsync(db, new AgentSourceSettings(enabled, repo, key, repo == before.Repository ? before.Skip : null, interval), ct);
-        await audit.WriteAsync("agentversion.source", null, $"{(enabled ? "ein" : "aus")}, {repo}, {source.Settings.IntervalLabel}{(key == before.PublicKey ? "" : ", Schlüssel geändert: " + (key.Length == 0 ? "keiner" : key))}", ct);
+        var (next, problem) = UpdateCards.ReadSource(before, repository, publicKey, interval);
+        if (next is null) return Back(problem!, bad: true);
+        await source.SaveAsync(db, next with { Enabled = enabled, IntervalHours = interval }, ct);
+        if (next.PublicKey != before.PublicKey) await sensors.LoadAsync(db, next.PublicKey, ct);
+        await audit.WriteAsync("agentversion.source", null, UpdateCards.SourceText(enabled, interval, before, next), ct);
         return Back("Paketquelle gespeichert.");
     }
 
     public async Task<IActionResult> OnPostAutomaticAsync(bool automatic, CancellationToken ct)
     {
         if (automatic == rollout.Settings.Automatic) return RedirectToPage();
-        await rollout.SaveAsync(db, rollout.Settings with { Automatic = automatic }, ct);
+        await rollout.SaveAsync(db, rollout.Settings with { Automatic = automatic, Decided = true }, ct);
         await audit.WriteAsync("agentversion.auto", null, automatic ? "ein" : "aus", ct);
         if (!automatic) return Back("Neue Agent-Versionen warten wieder auf deine Freigabe.");
         return Back(await rollout.ApplyAsync(db, audit, ct) is { } version
@@ -154,53 +143,14 @@ public sealed class AgentVersionModel(
             : "Neue Agent-Versionen verteilen sich ab jetzt von selbst.");
     }
 
-    private static string Explain(AgentWait wait)
-    {
-        var text = wait.Reason switch
-        {
-            AgentWaitReason.Manual => "Nur von Hand",
-            AgentWaitReason.Failed => "Die Version ist auf einem anderen Gerät gescheitert",
-            AgentWaitReason.Time when wait.From is { } from => $"Ab {from.ToLocalTime():dd.MM.yyyy HH:mm}",
-            _ => "Wird gleich zugeordnet",
-        };
-        return wait.Rule is null ? text : $"{text} ({wait.Rule})";
-    }
-
-    /// <summary>Reihenfolge speichern. Die Listen gehören zeilenweise zusammen, die letzte Zeile ohne Regel gilt für alle übrigen Geräte.</summary>
+    /// <summary>Reihenfolge speichern.</summary>
     public async Task<IActionResult> OnPostStagesAsync(string[]? rule, int[]? days, string[]? from, string[]? to, bool hold, CancellationToken ct)
     {
-        if (rule is null || days is null || from is null || to is null || rule.Length != days.Length || rule.Length != from.Length || rule.Length != to.Length)
-            return Back("Die Reihenfolge nicht gespeichert: Die Eingabe war unvollständig.", bad: true);
-        var known = (await Bastion.Server.Assignments.AssignmentTargets.LoadAsync(db, ct)).ToDictionary(r => r.Id, r => r.Name);
-        List<AgentStage> stages = [];
-        AgentStage? others = null;
-        for (var i = 0; i < rule.Length; i++)
-        {
-            if (ParseStage(rule[i], days[i], from[i], to[i], out var problem) is not { } stage) return Back($"Die Reihenfolge nicht gespeichert: {problem}", bad: true);
-            if (stage.RuleId is not { } id) { others = stage; continue; }
-            if (!known.ContainsKey(id)) return Back("Die Reihenfolge nicht gespeichert: Eine der Zuweisungen gibt es nicht mehr.", bad: true);
-            if (stages.Any(s => s.RuleId == id)) return Back($"Die Reihenfolge nicht gespeichert: „{known[id]}“ kommt doppelt vor.", bad: true);
-            stages.Add(stage);
-        }
-        if (others == new AgentStage()) others = null;
-        await rollout.SaveAsync(db, rollout.Settings with { Stages = stages.Count == 0 ? null : stages, Others = others, HoldOnFailure = hold }, ct);
-        await audit.WriteAsync("agentversion.stages", null, string.Join("; ", stages.Select(s => $"{known[s.RuleId!.Value]}: {s.Label}").Append($"Alle übrigen: {(others ?? new()).Label}")) + (hold ? "" : "; bei Fehlern nicht anhalten"), ct);
+        var (order, text, problem) = await UpdateCards.ReadStagesAsync(db, rollout.Settings, rule, days, from, to, hold, ct);
+        if (order is null) return Back(problem!, bad: true);
+        await rollout.SaveAsync(db, order, ct);
+        await audit.WriteAsync("agentversion.stages", null, text, ct);
         return Back("Reihenfolge gespeichert. Geräte, die jetzt dran sind, bekommen ihr Update innerhalb einer Minute.");
-    }
-
-    internal static AgentStage? ParseStage(string? rule, int days, string? from, string? to, out string? problem)
-    {
-        problem = null;
-        Guid? id = null;
-        if (!string.IsNullOrEmpty(rule))
-        {
-            if (!Guid.TryParse(rule, out var parsed)) { problem = "Bitte in jeder Zeile eine Zuweisung wählen."; return null; }
-            id = parsed;
-        }
-        if (AgentStage.Choices.All(c => c.Days != days)) { problem = "Bitte eine Wartezeit aus der Liste wählen."; return null; }
-        if (days == AgentStage.Manual || string.IsNullOrEmpty(from) && string.IsNullOrEmpty(to)) return new AgentStage(id, days);
-        if (!AgentStage.TryTime(from, out _) || !AgentStage.TryTime(to, out _) || from == to) { problem = "Bitte zwei verschiedene Uhrzeiten angeben oder beide leer lassen."; return null; }
-        return new AgentStage(id, days, from, to);
     }
 
     /// <summary>„Jetzt“: ein wartendes Gerät oder alle, die auf diese Version warten. „Nur von Hand“ bleibt bei „alle“ außen vor.</summary>

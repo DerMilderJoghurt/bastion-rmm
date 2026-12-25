@@ -27,6 +27,10 @@ public class RebootRulesTests
         Assert.Equal(["Dateiersetzungen"], rules.Hidden(Health(true, "Dateiersetzungen")));
         Assert.True(rules.Pending(Health(true, "Dateiersetzungen", "Windows-Update")));
         Assert.Equal(["Windows-Update"], rules.Counting(Health(true, "Dateiersetzungen", "Windows-Update")));
+        // Beim Darüberfahren stehen alle Gründe da, auch die ausgeblendeten.
+        Assert.Equal("Grund für den Neustart\nWindows-Update\nGemeldet, zählt aber nicht\nDateien beim Neustart ersetzen", rules.Tip(Health(true, "Dateiersetzungen", "Windows-Update")));
+        Assert.Equal("2 Gründe für den Neustart\nWindows-Update\nWindows-Komponenten", rules.Tip(Health(true, "Windows-Update", "Windows-Komponenten")));
+        Assert.Null(rules.Tip(Health(false)));
         // Ohne Grund oder mit einem, den Bastion nicht kennt, zählt die Meldung.
         Assert.True(rules.Pending(Health(true)));
         Assert.True(rules.Pending(Health(true, "Neuer Grund")));

@@ -17,6 +17,7 @@ public static class Permissions
     public const string AgentsUninstall = "agents.uninstall";
     public const string DevicesInventory = "devices.inventory";
     public const string DevicesPower = "devices.power";
+    public const string DevicesComputerName = "devices.computername";
     public const string DevicesMessage = "devices.message";
     public const string DevicesConfigure = "devices.configure";
     public const string DevicesMaintenance = "devices.maintenance";
@@ -119,6 +120,7 @@ public static class Permissions
         new(AgentsUninstall, "Geräte", "Agent deinstallieren", "Beim Entfernen den Agent vom Gerät löschen lassen.", true, [DevicesRemove, DevicesView]),
         new(DevicesInventory, "Geräte", "Inventar anfordern", "„Jetzt inventarisieren“: Agent meldet Inventar sofort neu.", true, [DevicesView]),
         new(DevicesPower, "Geräte", "Neustarten und Herunterfahren", "Sofort oder geplant neu starten, herunterfahren, per Wake-on-LAN wecken.", true, [DevicesView]),
+        new(DevicesComputerName, "Geräte", "Computername ändern", "Den Namen im Betriebssystem des Geräts ändern. Freigaben, Verknüpfungen und die Domäne hängen daran. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
         new(DevicesMessage, "Geräte", "Benachrichtigung senden", "Nachricht auf dem Bildschirm der angemeldeten Benutzer anzeigen.", true, [DevicesView]),
         new(DevicesConfigure, "Geräte", "Geräteeinstellungen ändern", "Gerätetyp und Zeitzone des Geräts festlegen.", true, [DevicesView]),
         new(DevicesMaintenance, "Geräte", "Wartungsmodus", "Wartungsmodus ein- und ausschalten.", true, [DevicesView]),

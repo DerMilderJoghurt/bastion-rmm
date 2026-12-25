@@ -10,11 +10,11 @@ using Microsoft.Extensions.Options;
 namespace Bastion.Server.Sensors;
 
 /// <summary>
-/// Holt neue Sensoren von GitHub (ab 0.76.0), mit derselben Einstellung und demselben Schlüssel wie die Agent-Versionen. Alle liegen in einem einzigen Release, je
-/// Sensor eine Datei mit seiner neuesten Fassung. Verteilt werden sie erst nach der Freigabe.
+/// Holt neue Sensoren von GitHub (ab 0.76.0), aus demselben Repository und mit demselben Schlüssel wie die Agent-Versionen, aber mit eigenen Einstellungen (<see cref="SensorUpdates"/>). Alle liegen in einem einzigen Release, je
+/// Sensor eine Datei mit seiner neuesten Fassung. Verteilt werden sie erst nach der Freigabe, von Hand oder automatisch.
 /// Daneben liegt die Vorschau-Liste, siehe <see cref="SensorPlans"/>.
 /// </summary>
-public sealed partial class SensorSource(IServiceScopeFactory scopes, IHttpClientFactory http, SensorCatalog catalog, AgentSource agents, IOptions<BastionOptions> options, ILogger<SensorSource> logger) : BackgroundService
+public sealed partial class SensorSource(IServiceScopeFactory scopes, IHttpClientFactory http, SensorCatalog catalog, AgentSource agents, SensorUpdates updates, IOptions<BastionOptions> options, ILogger<SensorSource> logger) : BackgroundService
 {
     public const string Tag = "sensors";
     private readonly SemaphoreSlim _busy = new(1, 1);
@@ -29,11 +29,17 @@ public sealed partial class SensorSource(IServiceScopeFactory scopes, IHttpClien
         {
             await Task.Delay(TimeSpan.FromMinutes(3), ct);
             using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
+            var tick = 0;
             do
             {
-                if (!agents.Settings.IsDue(LastCheckUtc, DateTimeOffset.UtcNow)) continue;
-                try { await CheckAsync(ct); }
+                try
+                {
+                    if (agents.Settings.HasKey && updates.Settings.IsDue(LastCheckUtc, DateTimeOffset.UtcNow)) await CheckAsync(ct);
+                    await using var scope = scopes.CreateAsyncScope();
+                    await updates.TickAsync(scope.ServiceProvider.GetRequiredService<BastionDbContext>(), scope.ServiceProvider.GetRequiredService<AuditLog>(), tick++ % 10 == 0, ct);
+                }
                 catch (SensorException ex) { logger.LogWarning("Sensoren: {Message}", ex.Message); }
+                catch (Exception ex) when (ex is Npgsql.NpgsqlException or Microsoft.EntityFrameworkCore.DbUpdateException) { logger.LogWarning(ex, "Sensoren nicht verteilt"); }
             }
             while (await timer.WaitForNextTickAsync(ct));
         }
@@ -43,14 +49,15 @@ public sealed partial class SensorSource(IServiceScopeFactory scopes, IHttpClien
     /// <summary>Sucht nach neueren Fassungen und neuen Sensoren.</summary>
     /// <returns>Was dazugekommen ist, etwa „Ping 1.1.0“, und die Version einer neuen Vorschau-Liste.</returns>
     /// <exception cref="SensorException">Mit einem Text für die Oberfläche.</exception>
-    public async Task<(IReadOnlyList<string> Sensors, string? Plans)> CheckAsync(CancellationToken ct)
+    public async Task<Result> CheckAsync(CancellationToken ct)
     {
         if (!await _busy.WaitAsync(0, ct)) throw new SensorException("Die Suche läuft gerade schon.");
         try
         {
-            var found = await FetchAsync(ct);
+            var (sensors, plans) = await FetchAsync(ct);
             LastError = null;
-            return found;
+            await using var scope = scopes.CreateAsyncScope();
+            return new(sensors, plans, await updates.ApplyAsync(scope.ServiceProvider.GetRequiredService<BastionDbContext>(), scope.ServiceProvider.GetRequiredService<AuditLog>(), ct));
         }
         catch (SensorException ex) { LastError = ex.Message; throw; }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or IOException || ex is OperationCanceledException && !ct.IsCancellationRequested)
@@ -65,6 +72,9 @@ public sealed partial class SensorSource(IServiceScopeFactory scopes, IHttpClien
         }
     }
 
+    /// <param name="Released">Schon automatisch für alle freigegeben.</param>
+    public sealed record Result(IReadOnlyList<string> Sensors, string? Plans, IReadOnlyList<string> Released);
+
     private async Task<(IReadOnlyList<string> Sensors, string? Plans)> FetchAsync(CancellationToken ct)
     {
         var settings = agents.Settings;
@@ -77,7 +87,7 @@ public sealed partial class SensorSource(IServiceScopeFactory scopes, IHttpClien
         var release = await response.Content.ReadFromJsonAsync<AgentSource.GitHubRelease>(ct);
         List<string> added = [];
         SensorException? problem = null;
-        foreach (var (id, version, url) in Newest(release?.Assets ?? [], catalog.All.Select(v => (v.Package.Manifest.Id, v.Version)).ToList()))
+        foreach (var (id, version, url) in Newest(release?.Assets ?? [], [.. catalog.All.Select(v => (v.Package.Manifest.Id, v.Version)), .. (updates.Settings.Skip ?? []).Select(s => s.Split(' ')).Where(s => s.Length == 2).Select(s => (s[0], s[1]))]))
         {
             await using var scope = scopes.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();

@@ -129,6 +129,58 @@
         form.requestSubmit();
     });
 
+    // Computername im Betriebssystem ändern (ab 0.78.0), unabhängig vom Namen in Bastion.
+    document.addEventListener('click', async e => {
+        const b = e.target.closest?.('[data-computer-name]');
+        if (!b) return;
+        b.closest('details')?.removeAttribute('open');
+        const { el, iconButton, button, token, check } = window.bastionDom, url = b.dataset.computerName;
+        const r = await fetch(url + '?handler=ComputerName', { cache: 'no-store' }).then(x => x.ok && !x.redirected ? x.json() : null, () => null);
+        if (!r) { window.bastionToast('Das lässt sich gerade nicht laden.', 'error'); return; }
+        const dialog = el('dialog', 'modal'), form = el('form', 'modal-body'), input = el('input'), blocked = r.risks.some(x => x.blocks);
+        const field = (label, node, hint) => { const f = el('label', 'field', label, node); if (hint) f.append(el('span', 'muted fine', hint)); return f; };
+        input.name = 'name'; input.value = r.name; input.maxLength = r.max; input.required = true; input.autocomplete = 'off'; input.spellcheck = false; input.pattern = '(?!-)(?!.*-$)(?![0-9]+$)[A-Za-z0-9\\-]+'; input.title = 'Buchstaben ohne Umlaute, Ziffern und Bindestriche';
+        form.append(el('div', 'modal-head', el('h2', null, 'Computername ändern'), iconButton('M6 6l12 12M18 6L6 18', 'Schließen', () => dialog.close())),
+            el('p', 'muted', r.own ? `Das ändert den Namen im Betriebssystem. In Bastion hat das Gerät einen eigenen Namen, „${r.own}“, und der bleibt.` : 'Das ändert den Namen im Betriebssystem. Bastion zeigt ihn danach von selbst.'));
+        if (r.risks.length) form.append(el('div', 'notice ' + (blocked ? 'error-box' : 'warn-box'), el('strong', null, blocked ? 'Dieses Gerät lässt sich so nicht umbenennen.' : 'Bitte vorher prüfen'), el('ul', 'cn-risks', ...r.risks.filter(x => !blocked || x.blocks).map(x => el('li', null, x.text)))));
+        const ok = button(r.windows ? 'Ändern' : 'Jetzt ändern', ''), error = el('p', 'av-error');
+        ok.type = 'submit'; error.hidden = true; error.setAttribute('role', 'alert');
+        let restart, account, password, sure = true;
+        if (!blocked) {
+            form.append(field('Neuer Name', input, r.windows ? `Höchstens ${r.max} Zeichen, ohne Umlaute und Leerzeichen` : 'Ohne Umlaute und Leerzeichen'));
+            if (r.domain) {
+                account = el('input'); password = el('input'); account.autocomplete = 'off'; password.type = 'password'; password.autocomplete = 'new-password'; account.placeholder = 'DOMÄNE\\Konto';
+                form.append(el('div', 'form-row', field('Domänenkonto', account), field('Kennwort', password)), el('p', 'muted fine', 'Es braucht das Recht, Computerkonten zu ändern. Bastion gibt es nur an das Gerät weiter und speichert es nicht. Ohne Angabe versucht es der Computer mit seinem eigenen Konto.'));
+            }
+            if (r.windows && r.mayRestart) {
+                restart = el('select');
+                for (const [v, t] of [['-1', 'Später, ich starte selbst neu'], ['300', 'In 5 Minuten, Benutzer werden gewarnt'], ['0', 'Sofort']]) { const o = el('option', null, t); o.value = v; restart.append(o); }
+                Object.assign(restart.dataset, { duration: 'seconds', min: 10, max: 86400 });
+                form.append(field('Neustart', restart));
+            }
+            form.append(el('p', 'muted fine', r.windows ? 'Windows verwendet den neuen Namen erst nach einem Neustart.' : 'Der Name gilt sofort. Offene Programme zeigen bis zu ihrem Neustart den alten.'));
+            if (r.risks.length) { sure = false; form.append(check('Ich habe die Hinweise gelesen', false, on => { sure = on; ok.disabled = !on; })); ok.disabled = true; }
+            form.append(error);
+        }
+        form.append(el('div', 'modal-actions', button(blocked ? 'Schließen' : 'Abbrechen', 'secondary', () => dialog.close()), !blocked && ok));
+        dialog.append(form);
+        form.addEventListener('submit', async ev => {
+            ev.preventDefault();
+            if (!sure) return;
+            ok.disabled = true; error.hidden = true;
+            const body = new URLSearchParams({ name: input.value.trim(), restart: restart?.value ?? '-1' });
+            if (account?.value.trim()) { body.set('account', account.value.trim()); body.set('password', password.value); }
+            const a = await fetch(url + '?handler=ComputerName', { method: 'POST', headers: { RequestVerificationToken: token() }, body })
+                .then(x => x.ok && !x.redirected ? x.json() : { ok: false, message: x.status === 403 ? 'Dafür fehlt dir das Recht.' : `Fehler ${x.status}` }, () => ({ ok: false, message: 'Keine Verbindung zum Server.' }));
+            if (!a.ok) { error.textContent = a.message; error.hidden = false; ok.disabled = false; return; }
+            dialog.close();
+            window.bastionToast(a.message, 'ok', 8000);
+            setTimeout(() => location.reload(), 2500);
+        });
+        dialog.addEventListener('close', () => dialog.remove());
+        document.body.append(dialog); dialog.showModal(); if (!blocked) { input.focus(); input.select(); }
+    });
+
     // „Jetzt inventarisieren“ (ab 0.46.0): Die Seite bleibt stehen, die Einträge werden erst ersetzt, wenn das neue Inventar da ist.
     document.addEventListener('submit', async e => {
         const form = e.target.closest?.('[data-inventory]');

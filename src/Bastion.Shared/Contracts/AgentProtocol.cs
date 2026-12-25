@@ -160,6 +160,9 @@ public interface IAgentHubServer
     /// <summary>Einzelne Messungen von Checks im Live-Betrieb, nur zum Anzeigen (ab Agent 0.81.0). Gespeichert wird, was über <see cref="ReportChecks"/> kommt.</summary>
     Task ReportLive(CheckResultDto result);
 
+    /// <summary>Alle Sensoren, die das Gerät braucht, mit ihrer Fassung (ab Agent 0.83.0). Nach dem Verbinden und wenn sich etwas ändert.</summary>
+    Task ReportSensors(IReadOnlyList<SensorStateDto> sensors);
+
     /// <summary>Ergebnisse der Skripte aus <see cref="IAgentHubClient.RunFieldScripts"/> (ab Agent 0.76.0).</summary>
     Task ReportFieldScripts(Guid run, IReadOnlyList<FieldScriptResultDto> results);
 

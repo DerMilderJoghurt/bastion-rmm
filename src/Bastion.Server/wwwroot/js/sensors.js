@@ -7,10 +7,11 @@
     const table = card.querySelector('table'), box = card.querySelector('.table-scroll'), search = card.querySelector('input[type=search]'), mayRelease = !!card.dataset.canRelease;
     const Icons = { close: 'M6 6l12 12M18 6L6 18', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.500' };
     const From = { image: 'Mitgeliefert', upload: 'Hochgeladen', github: 'Von GitHub' };
-    let all = [], open = null;
+    let all = [], open = null, ordered = false;
 
     const size = b => b < 1048576 ? `${Math.max(1, Math.round(b / 1024)).toLocaleString(bastionLang.numbers)} KB` : `${(b / 1048576).toLocaleString(bastionLang.numbers, { maximumFractionDigits: 1 })} MB`;
     const when = t => new Date(t).toLocaleString(bastionLang.dates, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const devices = n => n === 1 ? '1 Gerät' : `${n} Geräte`;
     const active = s => s.versions.find(v => v.active);
     /** Versionen, die neuer als die laufende sind. Die Liste kommt absteigend sortiert. */
     const newer = s => { const i = s.versions.findIndex(v => v.active); return i < 0 ? s.versions : s.versions.slice(0, i); };
@@ -57,15 +58,17 @@
         if (!s) return;
         const d = open = el('dialog', 'modal sensor-dialog'), [tone, text] = status(s), body = el('tbody');
         for (const v of s.versions) {
-            const state = v.active ? ['ok', 'Läuft auf den Geräten'] : v.needsServer ? ['warn', `Braucht Bastion ${v.needsServer}`] : v.released ? ['', 'Abgelöst'] : v.test.length ? ['info', v.test.length === 1 ? 'Auf 1 Testgerät' : `Auf ${v.test.length} Testgeräten`] : ['warn', 'Nicht freigegeben'];
+            const state = v.active ? ['ok', v.waiting ? 'Freigegeben' : 'Läuft auf den Geräten'] : v.needsServer ? ['warn', `Braucht Bastion ${v.needsServer}`] : v.released ? ['', 'Abgelöst'] : v.test.length ? ['info', v.test.length === 1 ? 'Auf 1 Testgerät' : `Auf ${v.test.length} Testgeräten`] : v.withdrawn ? ['', 'Zurückgezogen'] : ['warn', 'Nicht freigegeben'];
             const acts = el('td', 'asg-actions');
+            if (mayRelease && v.id && v.waiting && v.released) acts.append(button('Jetzt an alle', 'small secondary', () => now(s, v)), ' ');
             if (mayRelease && v.id && !v.needsServer) {
-                if (!v.released) acts.append(button(v.test.length ? 'Testgeräte …' : 'Testen …', 'small secondary', () => testers(s, v)), ' ', button('Für alle freigeben', 'small', () => release(s, v, true)));
+                if (!v.released) acts.append(button(v.test.length ? 'Testgeräte …' : 'Testen …', 'small secondary', () => testers(s, v)), ' ', button(ordered ? 'Freigeben' : 'Für alle freigeben', 'small', () => release(s, v, true)));
                 else if (v.active) acts.append(button('Zurückziehen', 'small secondary', () => release(s, v, false)));
             }
-            body.append(el('tr', null, el('td', null, el('strong', null, v.version)), el('td', null, el('span', 'badge ' + state[0], state[1])), el('td', null, From[v.source] || v.source, v.addedUtc && el('div', 'muted fine', [when(v.addedUtc), v.addedBy].filter(Boolean).join(' · '))), el('td', null, size(v.size)), el('td', null, v.minAgent), mayRelease && acts));
+            if (mayRelease && v.id && !v.released) acts.append(' ', button('Löschen', 'small danger-outline', () => remove(s, v)));
+            body.append(el('tr', null, el('td', null, el('strong', null, v.version)), el('td', null, el('span', 'badge ' + state[0], state[1])), el('td', null, From[v.source] || v.source, v.addedUtc && el('div', 'muted fine', [when(v.addedUtc), v.addedBy].filter(Boolean).join(' · '))), el('td', null, devices(v.installed), v.waiting > 0 && el('div', 'muted fine', v.waiting === 1 ? '1 Gerät wartet' : `${v.waiting} Geräte warten`)), el('td', null, size(v.size)), el('td', null, v.minAgent), mayRelease && acts));
         }
-        const t = el('table', 'devices', el('thead', null, el('tr', null, ...['Version', 'Status', 'Herkunft', 'Größe', 'Agent ab', mayRelease && ''].filter(h => h !== false).map(h => el('th', null, h)))), body);
+        const t = el('table', 'devices', el('thead', null, el('tr', null, ...['Version', 'Status', 'Herkunft', 'Installiert', 'Größe', 'Agent ab', mayRelease && ''].filter(h => h !== false).map(h => el('th', null, h)))), body);
         t.dataset.cols = 'off';
         d.append(el('div', 'modal-body', el('div', 'modal-head', el('div', null, el('h2', null, s.name), el('p', 'muted fine mono', s.id)), iconButton(Icons.close, 'Schließen', () => d.close())), el('p', null, s.description),
             el('div', 'tags', el('span', 'badge brand', s.category), el('span', 'badge ' + tone, text), ...s.tags.map(x => el('span', 'badge outline', x))), s.form && starts(s), el('h3', null, 'Versionen'), el('div', 'table-scroll', t),
@@ -102,10 +105,22 @@
             f.own && s.ownUtc && el('p', 'muted fine', `Geändert ${when(s.ownUtc)}${s.ownBy ? ` von ${s.ownBy}` : ''}. Ein Update des Sensors überschreibt sie nicht.`));
     }
     async function release(s, v, on) {
-        const text = on ? `Alle Geräte mit einem Check dieser Art messen dann mit ${s.name} ${v.version}${s.checks ? '' : '. Zurzeit gibt es noch keinen'}.` : `Danach gilt wieder die Version davor. Gibt es keine, laufen die Checks dieser Art nicht mehr.`;
-        if (!await bastionConfirm(text, { title: on ? `${s.name} ${v.version} freigeben?` : `${s.name} ${v.version} zurückziehen?`, ok: on ? 'Für alle freigeben' : 'Zurückziehen', danger: !on })) return;
+        const text = on ? ordered ? 'Die Geräte bekommen sie in der eingestellten Reihenfolge.' : `Alle Geräte mit einem Check dieser Art messen dann mit ${s.name} ${v.version}${s.checks ? '' : '. Zurzeit gibt es noch keinen'}.` : `Danach gilt wieder die Version davor. Gibt es keine, laufen die Checks dieser Art nicht mehr.`;
+        if (!await bastionConfirm(text, { title: on ? `${s.name} ${v.version} freigeben?` : `${s.name} ${v.version} zurückziehen?`, ok: on ? ordered ? 'Freigeben' : 'Für alle freigeben' : 'Zurückziehen', danger: !on })) return;
         const r = await post('Release', { version: v.id, release: on });
         say(r); await load(); show(s.id);
+    }
+    async function remove(s, v) {
+        if (!await bastionConfirm('Die Datei wird vom Server gelöscht. Auch die Suche auf GitHub holt diese Version dann nicht mehr.', { title: `${s.name} ${v.version} löschen?`, ok: 'Löschen', danger: true })) return;
+        const r = await post('Delete', { version: v.id });
+        say(r); await load(); show(s.id);
+    }
+    async function now(s, v) {
+        if (!await bastionConfirm('Die wartenden Geräte bekommen die Version ohne Rücksicht auf Reihenfolge, Uhrzeit und Fehler. Geräte mit „Nur von Hand“ bleiben außen vor.', { title: `${s.name} ${v.version} jetzt an alle?`, ok: 'Jetzt an alle' })) return;
+        const form = el('form');
+        form.method = 'post'; form.action = '?handler=Now';
+        for (const [name, value] of [['version', v.id], ['__RequestVerificationToken', token()]]) { const i = el('input'); i.type = 'hidden'; i.name = name; i.value = value; form.append(i); }
+        document.body.append(form); form.submit();
     }
     /** Geräte auswählen, die eine Version schon vor der Freigabe bekommen. */
     async function testers(s, v) {
@@ -132,9 +147,8 @@
         document.body.append(d); d.showModal(); q.focus();
     }
 
-    // ---------------- Suchen und hochladen ----------------
-    const find = document.querySelector('[data-sn-check]'), upload = document.querySelector('[data-sn-upload]'), file = document.querySelector('[data-sn-file]');
-    find?.addEventListener('click', async () => { find.disabled = true; const r = await post('Check', {}); find.disabled = false; say(r); load(); });
+    // ---------------- Hochladen ----------------
+    const upload = document.querySelector('[data-sn-upload]'), file = document.querySelector('[data-sn-file]');
     upload?.addEventListener('click', () => file.click());
     file?.addEventListener('change', async () => {
         const f = file.files[0]; file.value = '';
@@ -147,10 +161,8 @@
         const r = await fetch('?handler=List', { cache: 'no-store' }).then(x => x.ok && !x.redirected ? x.json() : null, () => null);
         if (!r) { window.bastionToast('Die Sensoren lassen sich gerade nicht laden.', 'error'); return; }
         all = r.sensors.sort((a, b) => a.name.localeCompare(b.name, bastionLang.numbers));
-        card.querySelector('[data-sn-last]').textContent = r.lastUtc ? `Zuletzt gesucht: ${when(r.lastUtc)}` : '';
         card.querySelector('[data-sn-plans]').textContent = `Vorschau-Liste ${r.plans.version} mit ${r.plans.count} Einträgen, ${bastionSay(r.plans.fetched ? 'von GitHub' : 'mitgeliefert')}`;
-        const error = document.querySelector('[data-sn-error]');
-        error.hidden = !r.error; error.textContent = r.error || '';
+        ordered = r.ordered;
         draw();
     }
     load();

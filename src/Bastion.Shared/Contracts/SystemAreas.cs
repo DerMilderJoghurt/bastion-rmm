@@ -25,6 +25,11 @@ public static class SystemAreas
     /// <summary>Reihenfolge der Gruppen in den Menüs.</summary>
     public static readonly IReadOnlyList<string> Groups = [Programs, Device, Security, People, Network, Server];
 
+    /// <summary>Stand und Support-Ende rechnet der Server aus, damit neue Termine keinen neuen Agent brauchen (ab 0.78.0).</summary>
+    public const string RuntimeArea = "sys.runtimes";
+    /// <summary>Seit wann ein Programm nicht mehr benutzt wurde, rechnet der Server aus dem Datum.</summary>
+    public const string UsageArea = "sys.usage";
+
     /// <summary>Farbe der Spalte „badge“ in der Zeile: ok, warn, bad oder info.</summary>
     public const string Tone = "tone";
 
@@ -48,6 +53,13 @@ public static class SystemAreas
         new("sys.containers", "containers", "Container", Programs, "Docker-Container mit Image, Alter, Ports und ob sie nach einem Neustart von selbst starten.",
             "M3 11h4v4H3zM8 11h4v4H8zM13 11h4v4h-4zM8 6h4v4H8zM3 16h18c0 3-3 5-7 5s-10-1-11-5z", "Keine Container.",
             [new("title", "Container"), new("state", "Stand", "badge"), new("image", "Image", "mono"), new("created", "Angelegt", "date"), new("imageDate", "Image vom", "day"), new("ports", "Ports", "lines"), new("autostart", "Nach Neustart"), new("ident", "Kennung", "mono", true)]),
+        new(RuntimeArea, "runtimes", "Laufzeitumgebungen", Programs, ".NET, Java, Visual C++, PowerShell und Python mit Version und Support-Ende.",
+            "M4 5h16v14H4zM4 9h16M8 13l2 2-2 2M12.5 17H16", "Keine Laufzeitumgebungen gefunden.",
+            [new("title", "Laufzeitumgebung"), new("kind", "Art"), new("version", "Version", "mono"), new("arch", "Bit"), new("state", "Support", "badge"), new("end", "Support-Ende", "day"), new("note", "Hinweis"), new("maker", "Hersteller"), new("path", "Ordner", "mono", true),
+             new("product", "", "hidden"), new("cycle", "", "hidden"), new("system", "", "hidden")], 6),
+        new(UsageArea, "usage", "Programmnutzung", Programs, "Wann ein installiertes Programm zuletzt gestartet wurde. Bastion speichert nur das Programm und das letzte Datum, nicht wer es benutzt hat.",
+            "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l-3 2", "Keine Angaben.",
+            [new("title", "Programm"), new("state", "Nutzung", "badge"), new("last", "Zuletzt gestartet", "day"), new("version", "Version", "mono"), new("maker", "Hersteller"), new("installed", "Installiert", "day"), new("size", "Größe", "bytes")], 12),
         new("sys.attached", "attached", "Angeschlossene Geräte", Device, "USB-Geräte, Webcams, Docks, Bildschirme und Bluetooth, dazu alles mit Treiberfehler.",
             "M10 3h4v6h-4zM8 9h8v6a4 4 0 0 1-8 0zM12 19v2", "Nichts angeschlossen.",
             [new("title", "Gerät"), new("kind", "Art"), new("state", "Stand", "badge"), new("maker", "Hersteller"), new("driver", "Treiber", "", true), new("ident", "Kennung", "mono", true)]),
@@ -63,6 +75,10 @@ public static class SystemAreas
              new("sleepbutton", "Energiespartaste", "", true), new("hibernation_text", "Ruhezustand möglich", "", true), new("menu", "Im Energiemenü", "", true), new("locked_text", "Durch Gruppenrichtlinie festgelegt", "lines", true), new("note", "Hinweis", "", true),
              new("plan", "", "hidden"), new("plans", "", "hidden"), new("locked", "", "hidden"), new("battery", "", "hidden"), new("reset", "", "hidden"),
              .. PowerRules.Settings.SelectMany(s => s.Split ? new[] { s.Key + "_ac", s.Key + "_dc" } : [s.Key]).Select(k => new AreaColumn(k, "", "hidden"))], 1),
+        new("sys.battery", "battery", "Akku", Device, "Wie viel Kapazität der Akku noch hat und wie oft er geladen wurde.",
+            "M3 8h15v9H3zM18 11h3v3h-3M6 11v3M9 11v3M12 11v3", "Kein Akku eingebaut.",
+            [new("title", "Akku"), new("state", "Zustand", "badge"), new("health", "Restkapazität in %", "num"), new("cycles", "Ladezyklen", "num"), new("full", "Volle Ladung (mWh)", "num"), new("design", "Neu (mWh)", "num"), new("maker", "Hersteller"),
+             new("kind", "Art", "", true), new("serial", "Seriennummer", "mono", true)], 12),
         new("sys.win11", "win11", "Windows-11-Eignung", Device, "Ob das Gerät die Voraussetzungen von Microsoft erfüllt und woran es sonst liegt.",
             "M3 4h8v7H3zM13 4h8v7h-8zM3 13h8v7H3zM13 16l2.5 2.5L21 13", "Keine Angaben.",
             [new("title", "Installiert"), new("state", "Windows 11", "badge"), new("reason", "Grund", "lines"), new("cpu", "Prozessor"), new("memory", "Arbeitsspeicher", "bytes"), new("disk", "Systemlaufwerk", "bytes"), new("tpm", "TPM"), new("boot", "Startart")], 24),
@@ -85,6 +101,19 @@ public static class SystemAreas
         new("sys.defender", "defender", "Defender-Ausnahmen", Security, "Was der Virenschutz von Windows nicht prüft.",
             "M12 3l8 3v6c0 5-3.4 8-8 9-4.6-1-8-4-8-9V6zM8 8l8 8", "Keine Ausnahmen eingetragen.",
             [new("title", "Ausgenommen", "mono"), new("kind", "Art"), new("state", "Einschätzung", "badge"), new("origin", "Festgelegt durch")], 1),
+        new("sys.secureboot", "secureboot", "Secure-Boot-Zertifikate", Security, "Microsofts alte Zertifikate von 2011 sind 2026 abgelaufen. Hier steht, ob das Gerät schon die neuen von 2023 hat. Ohne sie startet es weiter, bekommt aber keinen neuen Schutz für den Startvorgang.",
+            "M12 3l8 3v6c0 5-3.4 8-8 9-4.6-1-8-4-8-9V6zM12 8v4l2.5 2.5", "Das Gerät startet ohne UEFI und kennt kein Secure Boot.",
+            [new("title", "Secure Boot"), new("state", "Zertifikate von 2023", "badge"), new("windows", "Windows UEFI CA 2023"), new("kek", "KEK 2K CA 2023"), new("uefi", "Microsoft UEFI CA 2023"), new("boot", "Startprogramm"), new("note", "Hinweis"),
+             new("rom", "Option ROM UEFI CA 2023", "", true), new("step", "Stand der Umstellung", "", true), new("error", "Fehlercode", "mono", true)], 6),
+        new("sys.hardening", "hardening", "Härtung", Security, "Einstellungen, mit denen Windows Angriffe erschwert: Benutzerkontensteuerung, alte Anmeldeverfahren und die Regeln zur Verringerung der Angriffsfläche (ASR) von Defender.",
+            "M12 3l8 3v6c0 5-3.4 8-8 9-4.6-1-8-4-8-9V6zM9 11h6v5H9zM10.5 11V9.5a1.5 1.5 0 0 1 3 0V11", "Keine Angaben.",
+            [new("title", "Einstellung"), new("kind", "Bereich"), new("state", "Stand", "badge"), new("note", "Bedeutung"), new("origin", "Festgelegt durch"), new("ident", "Kennung", "mono", true)], 1),
+        new("sys.audit", "audit", "Überwachungsrichtlinien", Security, "Was Windows im Sicherheitsprotokoll festhält. Ohne diese Einträge lässt sich ein Vorfall später nicht nachvollziehen.",
+            "M5 4h14v16H5zM8 8h8M8 12h4M13 15l1.5 1.5L18 13", "Keine Angaben.",
+            [new("title", "Ereignis"), new("kind", "Bereich"), new("state", "Wird protokolliert", "badge"), new("wanted", "Empfohlen"), new("note", "Bedeutung")], 6),
+        new("sys.privacy", "privacy", "Kamera, Mikrofon, Standort", Security, "Welche Apps auf Kamera, Mikrofon und Standort zugreifen dürfen.",
+            "M4 7h10v10H4zM14 11l6-3v8l-6-3M9 12h.01", "Noch keine App hat danach gefragt.",
+            [new("title", "App"), new("kind", "Zugriff auf"), new("state", "Stand", "badge"), new("accounts", "Benutzer", "lines"), new("type", "Art der App"), new("ident", "Kennung", "mono", true)], 6),
         new("sys.sshkeys", "sshkeys", "SSH-Schlüssel", Security, "Schlüssel, mit denen man sich ohne Kennwort anmelden kann. Nur Name und Fingerabdruck.",
             "M15 7a4 4 0 1 1-3.9 4.9L4 19v2h3v-2h2v-2h2l1.1-1.1A4 4 0 0 1 15 7z", "Keine SSH-Schlüssel eingetragen.",
             [new("title", "Name"), new("account", "Benutzer"), new("kind", "Art"), new("state", "Einschätzung", "badge"), new("finger", "Fingerabdruck", "mono"), new("limits", "Einschränkungen", "", true), new("path", "Datei", "mono", true)], 1),

@@ -157,26 +157,44 @@ internal sealed class PasswordAction(PasswordRules settings, AdminPasswordServic
     }
 }
 
-internal sealed class UpdateAction(AgentRollout rollout) : AssignmentAction<AgentStage>("agent", "Agent-Updates", "Wann die Geräte eine freigegebene Agent-Version bekommen", "agent", Permissions.AgentsRelease, "/settings/agent-version")
+/// <summary>Reihenfolge der Updates, einmal für den Agent und einmal für die Sensoren.</summary>
+internal abstract class StageAction(string key, string label, string hint, string type, string href) : AssignmentAction<AgentStage>(key, label, hint, type, Permissions.AgentsRelease, href)
 {
+    public sealed record Form(AgentStage Stage, string Title, string Hint);
     public override string Partial => "/Pages/Assignments/_StageAction.cshtml";
-    protected override IEnumerable<(Guid, AgentStage)> Rules => (rollout.Settings.Stages ?? []).Where(s => s.RuleId is not null).Select(s => (s.RuleId!.Value, s with { RuleId = null }));
+    protected abstract AgentRolloutSettings Order { get; }
+    protected abstract Task StoreAsync(BastionDbContext db, AgentRolloutSettings order, CancellationToken ct);
+    protected override IEnumerable<(Guid, AgentStage)> Rules => (Order.Stages ?? []).Where(s => s.RuleId is not null).Select(s => (s.RuleId!.Value, s with { RuleId = null }));
     protected override AgentStage Fresh => new(Days: 1);
     protected override string Text(AgentStage rule) => rule.Label;
     protected override int Rank(AgentStage rule) => AgentSchedule.Rank(rule);
-    protected override string? Problem(AgentStage rule) => AgentVersionModel.ParseStage(null, rule.Days, rule.From, rule.To, out var problem) is null ? problem : null;
+    protected override string? Problem(AgentStage rule) => UpdateCards.ParseStage(null, rule.Days, rule.From, rule.To, out var problem) is null ? problem : null;
     protected override AgentStage Read(IFormCollection form, AgentStage before) => Number(form, "days", 0) is var days && days == AgentStage.Manual ? new(null, days)
         : new(null, days, form["from"].FirstOrDefault() is { Length: > 0 } from ? from : null, form["to"].FirstOrDefault() is { Length: > 0 } to ? to : null);
     protected override Task SaveAsync(BastionDbContext db, Guid target, AgentStage? rule, CancellationToken ct)
     {
-        List<AgentStage> stages = [.. rollout.Settings.Stages ?? []];
+        List<AgentStage> stages = [.. Order.Stages ?? []];
         var at = stages.FindIndex(s => s.RuleId == target);
         if (at < 0 && rule is null) return Task.CompletedTask;
         if (rule is null) stages.RemoveAt(at);
         else if (at < 0) stages.Add(rule with { RuleId = target });
         else stages[at] = rule with { RuleId = target };
-        return rollout.SaveAsync(db, rollout.Settings with { Stages = stages.Count == 0 ? null : stages }, ct);
+        return StoreAsync(db, Order with { Stages = stages.Count == 0 ? null : stages }, ct);
     }
+}
+
+internal sealed class UpdateAction(AgentRollout rollout) : StageAction("agent", "Agent-Updates", "Wann die Geräte eine freigegebene Agent-Version bekommen", "agent", "/settings/agent-version")
+{
+    protected override AgentRolloutSettings Order => rollout.Settings;
+    protected override object View(AgentStage rule) => new Form(rule, "Neue Agent-Version installieren", "Gezählt ab der Freigabe der Version unter Einstellungen, „Agent-Version“.");
+    protected override Task StoreAsync(BastionDbContext db, AgentRolloutSettings order, CancellationToken ct) => rollout.SaveAsync(db, order, ct);
+}
+
+internal sealed class SensorUpdateAction(Bastion.Server.Sensors.SensorUpdates updates) : StageAction("sensors", "Sensor-Updates", "Wann die Geräte eine freigegebene Version eines Sensors bekommen", "sensors", "/settings/sensors")
+{
+    protected override AgentRolloutSettings Order => updates.Settings.Order;
+    protected override object View(AgentStage rule) => new Form(rule, "Neue Sensor-Version verwenden", "Gezählt ab der Freigabe der Version unter Einstellungen, „Sensoren“.");
+    protected override Task StoreAsync(BastionDbContext db, AgentRolloutSettings order, CancellationToken ct) => updates.SaveAsync(db, updates.Settings with { Rollout = order }, ct);
 }
 
 /// <summary>Kennungen der Paketquellen, die für die Geräte gelten.</summary>
@@ -236,11 +254,11 @@ public sealed class CheckAction(CheckService checks) : AssignmentAction<CheckCho
 
 /// <summary>Alles, was eine Zuweisung auslösen kann.</summary>
 public sealed class AssignmentActions(InterfaceSettings interfaces, RemoteRules remote, Bastion.Server.RustDesk.RustDeskService rustDesk, PasswordRules passwords, AdminPasswordService passwordService, AgentRollout rollout, PackageRepositories packages,
-    GroupRules groups, LocalGroupService groupService, ScanPlans plans, ScanFolders folders, CheckService checks)
+    GroupRules groups, LocalGroupService groupService, ScanPlans plans, ScanFolders folders, CheckService checks, Bastion.Server.Sensors.SensorUpdates sensorUpdates)
 {
     public IReadOnlyList<AssignmentAction> Kinds { get; } =
     [
-        new InterfaceAction(interfaces), new RemoteAction(remote, rustDesk), new PasswordAction(passwords, passwordService), new UpdateAction(rollout), new PackageAction(packages), new CheckAction(checks),
+        new InterfaceAction(interfaces), new RemoteAction(remote, rustDesk), new PasswordAction(passwords, passwordService), new UpdateAction(rollout), new SensorUpdateAction(sensorUpdates), new PackageAction(packages), new CheckAction(checks),
         new ScopedAction<GroupRule>("groups", "Lokale Gruppen", "all", Permissions.LocalGroupsManage, "/infrastructure/groups", groups, r => r.ModeText, r => r.Enabled ? 1 : 0),
         new ScopedAction<ScanPlan>("scan", "Schwachstellen-Scan", "all", Permissions.VulnerabilitiesManage, "/security#vorgaben", plans, r => r.Text, r => r.Enabled ? 1 : 0),
         new ScopedAction<ScanFolderList>("folders", "Ignorierte Ordner beim Schwachstellen-Scan", "all", Permissions.VulnerabilitiesManage, "/security#vorgaben", folders, r => r.Folders.Count == 1 ? "1 Ordner" : $"{r.Folders.Count} Ordner", _ => 0, adds: true),
@@ -270,6 +288,7 @@ public sealed class AssignmentActions(InterfaceSettings interfaces, RemoteRules 
     public async Task RefreshAsync(BastionDbContext db, CancellationToken ct)
     {
         await rollout.RefreshAsync(db, ct);
+        await sensorUpdates.RefreshAsync(db, ct);
         await interfaces.RefreshAssignedAsync(db, ct);
         await packages.RefreshAsync(db, ct);
         await checks.RefreshAsync(db, ct);

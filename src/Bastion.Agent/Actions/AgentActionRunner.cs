@@ -33,6 +33,7 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
                 AgentActions.Message => await MessageAsync(request.Args),
                 AgentActions.Notice => await notices.AddAsync(Arg(request.Args, "notice")),
                 AgentActions.TimeZone => await TimeZoneAsync(request.Args),
+                AgentActions.ComputerName => await ComputerNameActions.RunAsync(request.Args),
                 AgentActions.WakeOnLan => await WakeOnLanAsync(request.Args),
                 AgentActions.Log => Log(request.Args),
                 AgentActions.LogVerbose => Verbose(request),

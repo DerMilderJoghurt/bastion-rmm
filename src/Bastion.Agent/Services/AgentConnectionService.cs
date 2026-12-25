@@ -228,7 +228,8 @@ public sealed class AgentConnectionService(
         connected();
         ownComputer.Server = connection;
         adminAccount.Connected(access => connection.InvokeAsync(nameof(IAgentHubServer.ReportAdminAccess), access, ct));
-        checks.Connected((results, token) => connection.InvokeAsync(nameof(IAgentHubServer.ReportChecks), results, token), result => connection.SendAsync(nameof(IAgentHubServer.ReportLive), result, ct));
+        checks.Connected((results, token) => connection.InvokeAsync(nameof(IAgentHubServer.ReportChecks), results, token), result => connection.SendAsync(nameof(IAgentHubServer.ReportLive), result, ct),
+            states => connection.SendAsync(nameof(IAgentHubServer.ReportSensors), states, ct));
         ui.ReportInventory = () => ReportInventoryAsync(connection, InventoryReasons.Request, ct);
         log.Resolve(nameof(AgentConnectionService)); // steht die Verbindung, sind frühere Verbindungsfehler erledigt
         var revision = updates.Revision;

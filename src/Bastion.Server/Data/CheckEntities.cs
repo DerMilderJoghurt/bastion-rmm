@@ -191,4 +191,18 @@ public sealed class SensorPackageEntity
     /// <summary>Erst danach bekommen ihn alle Geräte.</summary>
     public DateTimeOffset? ReleasedUtc { get; set; }
     public string? ReleasedBy { get; set; }
+    /// <summary>Von Hand zurückgezogen (ab 0.78.0). Das automatische Verteilen lässt sie dann liegen.</summary>
+    public DateTimeOffset? WithdrawnUtc { get; set; }
+}
+
+/// <summary>Mit welcher Fassung eines Sensors ein Gerät misst (ab 0.78.0, meldet der Agent ab 0.83.0).</summary>
+public sealed class DeviceSensorEntity
+{
+    public Guid AgentId { get; set; }
+    public string Sensor { get; set; } = "";
+    public string? Version { get; set; }
+    /// <summary>Diese Fassung ließ sich auf dem Gerät nicht starten.</summary>
+    public string? FailedVersion { get; set; }
+    public string? Error { get; set; }
+    public DateTimeOffset AtUtc { get; set; }
 }

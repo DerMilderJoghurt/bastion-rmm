@@ -7,11 +7,12 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Updates;
 
 /// <summary>Wie sich neue Agent-Versionen verteilen (Einstellungen → Agent-Version). <see cref="AgentSchedule"/> wertet die Stufen aus.</summary>
-/// <param name="Automatic">Neue Versionen ohne Freigabe von Hand an alle Geräte verteilen.</param>
+/// <param name="Automatic">Neue Versionen ohne Freigabe von Hand an alle Geräte verteilen. Ab Werk an (seit 0.78.0).</param>
 /// <param name="Stages">Gruppen mit eigener Wartezeit oder Uhrzeit (ab 0.63.0).</param>
 /// <param name="Others">Geräte, auf die keine Zuweisung zutrifft. null = sofort.</param>
 /// <param name="HoldOnFailure">Scheitert eine Version auf einem Gerät, bekommen Gruppen mit Wartezeit sie vorerst nicht.</param>
-public sealed record AgentRolloutSettings(bool Automatic = false, IReadOnlyList<AgentStage>? Stages = null, AgentStage? Others = null, bool HoldOnFailure = true)
+/// <param name="Decided">Ob <paramref name="Automatic"/> schon nach der neuen Vorgabe gesetzt ist, siehe <see cref="AgentRollout.AdoptAsync"/>.</param>
+public sealed record AgentRolloutSettings(bool Automatic = true, IReadOnlyList<AgentStage>? Stages = null, AgentStage? Others = null, bool HoldOnFailure = true, bool Decided = false)
 {
     /// <summary>Längste Wartezeit. So lange müssen auch ältere Pakete noch da sein.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public int MaxDays => Math.Max(0, (Stages ?? []).Append(Others ?? new()).Max(s => s.Days));
@@ -36,7 +37,24 @@ public sealed class AgentRollout(AgentReleases releases, AgentUpdateOffers offer
             _settings = JsonSerializer.Deserialize<AgentRolloutSettings>(json) ?? new();
             await schedule.ReloadAsync(db, _settings, ct);
         }
-        catch (JsonException) { logger.LogWarning("Einstellung zur Verteilung der Agents ist nicht lesbar, neue Versionen warten auf die Freigabe"); }
+        catch (JsonException)
+        {
+            logger.LogWarning("Einstellung zur Verteilung der Agents ist nicht lesbar, neue Versionen warten auf die Freigabe");
+            _settings = new(Automatic: false, Decided: true);
+        }
+    }
+
+    /// <summary>
+    /// Bis 0.77.0 war das automatische Verteilen ab Werk aus, jetzt ist es an. Einmal nach dem Update schaltet Bastion es deshalb ein, außer jemand hat es selbst ausgeschaltet.
+    /// Das steht nur im Verlauf, denn gespeichert war in beiden Fällen dasselbe.
+    /// </summary>
+    public async Task AdoptAsync(BastionDbContext db, AuditLog audit, CancellationToken ct)
+    {
+        if (Settings.Decided) return;
+        var was = await db.Settings.AnyAsync(s => s.Key == Key, ct) && Settings.Automatic;
+        var last = was ? null : await db.AuditLog.AsNoTracking().Where(a => a.Action == "agentversion.auto").OrderByDescending(a => a.TimeUtc).Select(a => a.Details).FirstOrDefaultAsync(ct);
+        await SaveAsync(db, Settings with { Automatic = last != "aus", Decided = true }, ct);
+        if (!was && Settings.Automatic && await db.Agents.AnyAsync(ct)) await audit.WriteAsAsync(null, "Bastion", "agentversion.auto", null, "ein, Vorgabe seit Bastion 0.78.0", ct);
     }
 
     public async Task SaveAsync(BastionDbContext db, AgentRolloutSettings settings, CancellationToken ct)
