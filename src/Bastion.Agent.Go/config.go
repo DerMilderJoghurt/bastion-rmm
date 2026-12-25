@@ -135,15 +135,41 @@ func (c *config) client() *http.Client {
 }
 
 func (c *config) newClient() *http.Client {
+	return &http.Client{Transport: &serverTransport{verify: c.verify}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+// serverTransport hat je Gegenstelle eigene Verbindungen, damit die Prüfung des Zertifikats weiß, wer gemeint ist. Aus der Verbindung selbst
+// geht das nicht hervor: Für eine IP-Adresse schickt TLS keinen Namen mit, und ohne ihn gälte jedes Zertifikat eines bekannten Ausstellers.
+type serverTransport struct {
+	verify func(host string, state tls.ConnectionState) error
+	mu     sync.Mutex
+	hosts  map[string]*http.Transport
+}
+
+func (s *serverTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	return s.to(r.URL.Hostname()).RoundTrip(r)
+}
+
+func (s *serverTransport) to(host string) *http.Transport {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if t := s.hosts[host]; t != nil {
+		return t
+	}
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.TLSHandshakeTimeout = 20 * time.Second
 	t.ResponseHeaderTimeout = 60 * time.Second
 	t.ForceAttemptHTTP2 = false
-	t.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}, InsecureSkipVerify: true, VerifyConnection: c.verify}
-	return &http.Client{Transport: t, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	t.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}, InsecureSkipVerify: true,
+		VerifyConnection: func(state tls.ConnectionState) error { return s.verify(cmp.Or(state.ServerName, host), state) }}
+	if s.hosts == nil {
+		s.hosts = map[string]*http.Transport{}
+	}
+	s.hosts[host] = t
+	return t
 }
 
-func (c *config) verify(state tls.ConnectionState) error {
+func (c *config) verify(host string, state tls.ConnectionState) error {
 	if len(state.PeerCertificates) == 0 {
 		return errors.New("der Server zeigt kein Zertifikat")
 	}
@@ -155,7 +181,7 @@ func (c *config) verify(state tls.ConnectionState) error {
 		}
 		return nil
 	}
-	options := x509.VerifyOptions{DNSName: state.ServerName, Intermediates: x509.NewCertPool()}
+	options := x509.VerifyOptions{DNSName: host, Intermediates: x509.NewCertPool()}
 	for _, cert := range state.PeerCertificates[1:] {
 		options.Intermediates.AddCert(cert)
 	}

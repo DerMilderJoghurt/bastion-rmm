@@ -332,7 +332,7 @@ func allowBroadcast(_, _ string, c syscall.RawConn) error {
 // ---- Log ----
 
 func logAction(args map[string]string) feature.Result {
-	count := int(min(max(tool.Number(tool.FirstOf(args["lines"], "200")), 1), 5000))
+	count := min(max(tool.Int(tool.FirstOf(args["lines"], "200")), 1), 5000)
 	level := args["level"]
 	lines, next := logs.Before(args["cursor"], count, level, args["q"])
 	if args["page"] != "1" {
@@ -363,7 +363,7 @@ func verboseAction(args map[string]string, by string) feature.Result {
 // ---- Prozess beenden ----
 
 func killProcess(args map[string]string) feature.Result {
-	pid := int(tool.Number(args["pid"]))
+	pid := tool.Int(args["pid"])
 	if pid <= 1 {
 		return feature.Failed("Diesen Prozess kann man nicht beenden.")
 	}
@@ -400,8 +400,8 @@ func childrenOf(pid int) []int {
 	parents := map[int][]int{}
 	for _, line := range tool.OutputLines(10*time.Second, "ps", "-ax", "-o", "pid=", "-o", "ppid=") {
 		if f := strings.Fields(line); len(f) == 2 {
-			parent := int(tool.Number(f[1]))
-			parents[parent] = append(parents[parent], int(tool.Number(f[0])))
+			parent := tool.Int(f[1])
+			parents[parent] = append(parents[parent], tool.Int(f[0]))
 		}
 	}
 	if len(parents) == 0 { // ps von BusyBox kennt die Angaben nicht
@@ -411,7 +411,7 @@ func childrenOf(pid int) []int {
 			if end := strings.LastIndexByte(text, ')'); end > 0 {
 				if f := strings.Fields(text[end+1:]); len(f) > 1 {
 					id, _ := strconv.Atoi(filepath.Base(filepath.Dir(file)))
-					parents[int(tool.Number(f[1]))] = append(parents[int(tool.Number(f[1]))], id)
+					parents[tool.Int(f[1])] = append(parents[tool.Int(f[1])], id)
 				}
 			}
 		}

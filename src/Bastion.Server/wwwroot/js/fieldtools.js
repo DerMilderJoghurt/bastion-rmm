@@ -52,7 +52,7 @@
     const plain = s => s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
     const Levels = { device: ['Geräte', 'Gerät (Name, Seriennummer oder ID)', ['geraet', 'gerat', 'geratename', 'hostname', 'computer', 'computername', 'seriennummer', 'serial', 'name', 'id']],
         site: ['Standorte', 'Standort (Name oder ID)', ['standort', 'site', 'name', 'id']], customer: ['Kunden', 'Kunde (Name, Nummer oder ID)', ['kunde', 'kundennummer', 'nummer', 'customer', 'name', 'id']] };
-    const KindsOf = { device: ['server', 'client', 'mac', 'linux', 'network'], site: ['site'], customer: ['customer'] };
+    const KindsOf = { device: ['server', 'client', 'mac', 'linux', 'network', 'netagent'], site: ['site'], customer: ['customer'] };
 
     async function importCsv() {
         const info = await known();

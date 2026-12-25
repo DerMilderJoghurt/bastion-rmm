@@ -85,13 +85,13 @@
     }
     const problem = r => r.outdated || r.problems > 0 || r.removing;
     const Quick = {
-        workstation: r => r.class === 'Workstation', server: r => r.class === 'Server', network: r => r.class === 'Netzwerkgerät', online: r => r.online,
+        workstation: r => r.class === 'Workstation', server: r => r.class === 'Server', network: r => r.class === 'Netzwerkgerät', netagent: r => r.class === 'Netzwerkgerät mit Agent', online: r => r.online,
         fault: r => !!r.state?.fault, warning: r => !!r.state?.warning, problems: problem, maintenance: r => r.maintenance, updates: r => r.updates > 0, offline: r => !r.online && r.state?.key !== 'unknown',
         checkbad: r => checkCount(r, 'bad') > 0, checkwarn: r => checkCount(r, 'warn') > 0, checkok: r => checkCount(r, 'ok') > 0,
     };
     // Ein eigenes Feld, das es nicht mehr gibt, darf nicht unsichtbar weiterfiltern.
     for (const k of Object.keys(state.cols)) if (!text[k]) delete state.cols[k];
-    const Either = [['workstation', 'server', 'network'], ['checkbad', 'checkwarn', 'checkok']], InEither = new Set(Either.flat());
+    const Either = [['workstation', 'server', 'network', 'netagent'], ['checkbad', 'checkwarn', 'checkok']], InEither = new Set(Either.flat());
     // Sprung von anderen Seiten: /?quick=server,offline setzt nur diese Schnellfilter, /?customer=… und /?site=… nur diesen Ort, /?tag=… nur dieses Tag.
     const asked = new URLSearchParams(location.search);
     if (['quick', 'customer', 'site', 'tag'].some(k => asked.has(k))) {
@@ -162,6 +162,7 @@
             const set = state.quick.includes(q) || state.quick.includes('!' + q);
             if (q === 'offline') b.hidden = !set;
             if (q === 'network') b.hidden = !set && !rows.some(Quick.network);
+            if (q === 'netagent') b.hidden = !set && !rows.some(Quick.netagent);
             if (q === 'warning') b.hidden = !set && !rows.some(Quick.warning);
             b.querySelector('[data-count]').textContent = `(${rows.filter(Quick[q]).length})`;
         });
@@ -224,7 +225,7 @@
             case 'customer': { const td = el('td'); if (r.customerId) { const l = el('a', 'plain', r.customer); l.href = `/customers/${r.customerId}`; td.append(l); } else td.append(el('span', 'unassigned', 'nicht zugeordnet')); return td; }
             case 'site': { const td = el('td'); if (r.siteId) { const l = el('a', 'plain', r.site); l.href = `/sites/${r.siteId}`; td.append(l); } else td.append(el('span', 'muted', '–')); return td; }
             case 'user': case 'session': return S.cell(el('td', 'nowrap'), r.session, k);
-            case 'class': if (r.class === 'Netzwerkgerät') { const td = el('td', null, r.class); if (r.look.label !== r.class) td.append(el('small', 'dev-kind', r.look.label)); return td; } return el('td', r.class ? '' : 'muted', r.class || '–');
+            case 'class': if (r.class?.startsWith('Netzwerkgerät')) { const td = el('td', null, r.class); if (r.look.label !== r.class) td.append(el('small', 'dev-kind', r.look.label)); return td; } return el('td', r.class ? '' : 'muted', r.class || '–');
             case 'status': {
                 const td = el('td', 'status-cell'), plain = r.removing || r.maintenance;
                 const badge = el('span', 'status ' + (r.removing ? 'removing' : r.maintenance ? 'maint' : r.state?.key ?? (r.online ? 'online' : 'offline')), plain ? statusOf(r) : r.state?.label ?? statusOf(r));

@@ -70,7 +70,7 @@ public static partial class DeviceCompare
             foreach (var block in InfraDetails.Of("hardware", d, null, null, null))
                 foreach (var fact in block.Facts) found.TryAdd(block.Title + "\n" + fact.Name, (block.Title, fact.Name, Lasting().Replace(fact.Value, ""), fact.Mono));
             if (d.Domain is { Length: > 0 }) found.TryAdd("domain", ("Betriebssystem", "Domäne", d.Domain, false));
-            if (d.TimeZone is { Length: > 0 }) found.TryAdd("zone", ("Betriebssystem", "Zeitzone", d.TimeZone, false));
+            if (Assignments.ZoneNames.Of(d.TimeZone) is { } zone) found.TryAdd("zone", ("Betriebssystem", "Zeitzone", zone, false));
             if (d.AgentVersion is { Length: > 0 }) found.TryAdd("agent", ("Betriebssystem", "Bastion-Agent", d.AgentVersion, false));
             return found;
         }

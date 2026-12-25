@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"bastion-agent/tool"
 	"bastion-agent/unix/sys"
 )
 
@@ -36,7 +37,7 @@ var quotedEnd = regexp.MustCompile(`"IOPlatformSerialNumber"\s*=\s*"([^"]*)"`)
 func macDetails(ctx context.Context) details {
 	model, battery := sysctl(ctx, "hw.model"), ask(ctx, "/usr/bin/pmset", "-g", "batt")
 	d := details{Manufacturer: sys.Ptr("Apple"), Model: sys.Str(model), DeviceType: "Workstation", BootTimeUtc: boot(MacBoot(ctx)), OsBuild: sys.Str(ask(ctx, "/usr/bin/sw_vers", "-buildVersion")),
-		OsDisplayVersion: sys.Str(ask(ctx, "/usr/bin/sw_vers", "-productVersion")), TimeZone: sys.Ptr(zoneLabel(ZoneName(), time.Now())), IsLaptop: macLaptop(model, battery)}
+		OsDisplayVersion: sys.Str(ask(ctx, "/usr/bin/sw_vers", "-productVersion")), TimeZone: sys.Ptr(tool.ZoneName()), IsLaptop: macLaptop(model, battery)}
 	if m := quotedEnd.FindStringSubmatch(ask(ctx, "/usr/sbin/ioreg", "-rd1", "-c", "IOPlatformExpertDevice")); m != nil {
 		d.SerialNumber = clean(m[1])
 	}

@@ -163,7 +163,7 @@ public sealed partial class NetworkDeviceMonitor(IServiceScopeFactory scopes, Ag
         var before = NetworkDeviceData.Parse(d.DataJson);
         var data = new NetworkDeviceData(
             r.System is { } system ? system with { Name = Clip(system.Name, 255), Description = Clip(system.Description, 500), Contact = Clip(system.Contact, 255), Location = Clip(system.Location, 255), ObjectId = Clip(system.ObjectId, 255) } : d.Snmp ? before?.System : null,
-            r.Interfaces is { } list ? list.DistinctBy(i => i.Index).Take(MaxInterfaces).Select(i => i with { Name = Clip(i.Name, 255) ?? $"Schnittstelle {i.Index}", Alias = Clip(i.Alias, 255), Status = Clip(i.Status, 16) ?? "unknown", Mac = i.Mac is not null && MacPattern().IsMatch(i.Mac) ? i.Mac : null }).ToList() : d.Snmp ? before?.Interfaces ?? [] : [],
+            r.Interfaces is { } list ? LinkSpeed.WithoutGuesses(list.DistinctBy(i => i.Index).Take(MaxInterfaces).Select(i => i with { Name = Clip(i.Name, 255) ?? $"Schnittstelle {i.Index}", Alias = Clip(i.Alias, 255), Status = Clip(i.Status, 16) ?? "unknown", Mac = i.Mac is not null && MacPattern().IsMatch(i.Mac) ? i.Mac : null }).ToList()) : d.Snmp ? before?.Interfaces ?? [] : [],
             r.Tr064 is { } router ? router with { Hosts = router.Hosts?.Take(MaxHosts).ToList() } : d.Tr064 ? before?.Tr064 : null);
         (d.DataJson, d.DataUtc) = (JsonSerializer.Serialize(data), now);
         return r.System is null ? [] : NetworkTraffic.Between(before, data);

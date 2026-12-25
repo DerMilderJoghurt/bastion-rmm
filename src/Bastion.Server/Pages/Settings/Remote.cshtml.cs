@@ -21,7 +21,7 @@ public sealed class RemoteModel(BastionDbContext db, RemoteRules remoteRules, Ba
 
     /// <summary>Die Felder einer Regel, für das globale Formular und den Dialog.</summary>
     /// <param name="Inherited">Was eine Ebene darüber gilt. null = globaler Standard, dort gibt es nichts zu erben.</param>
-    public sealed record Fields(RemoteRule Rule, RemoteSource? Inherited = null, string Groups = "wsn");
+    public sealed record Fields(RemoteRule Rule, RemoteSource? Inherited = null, string Groups = RemoteFunctions.AllGroups);
 
     /// <summary>Geerbtes für den Dialog in den Einstellungen (js/agent-interface.js).</summary>
     public static string Above(RemoteSource source) => Languages.Texts.Json(new { locks = source.Locks ?? new Dictionary<string, string>(), source.Rule.Declutter, source.Rule.LockServer, source.Rule.ShowDuration, access = $"{source.From}: {source.Rule.Summary}" });
@@ -47,9 +47,9 @@ public sealed class RemoteModel(BastionDbContext db, RemoteRules remoteRules, Ba
 
         List<ScopeRow> rows = [];
         foreach (var c in customers)
-            rows.Add(new("customer", c.Id, c.Name, "", c.Number, c.Tags, "wsn", RemoteRule.Parse(c.RemoteRuleJson), remoteRules.ForCustomer(c), remoteRules.ForGlobal));
+            rows.Add(new("customer", c.Id, c.Name, "", c.Number, c.Tags, RemoteFunctions.AllGroups, RemoteRule.Parse(c.RemoteRuleJson), remoteRules.ForCustomer(c), remoteRules.ForGlobal));
         foreach (var s in sites)
-            rows.Add(new("site", s.Id, s.Name, s.Customer!.Name, s.Customer.Name + " " + s.Customer.Number, s.Customer.Tags, "wsn", RemoteRule.Parse(s.RemoteRuleJson), remoteRules.ForSite(s), remoteRules.ForSite(s, inherited: true)));
+            rows.Add(new("site", s.Id, s.Name, s.Customer!.Name, s.Customer.Name + " " + s.Customer.Number, s.Customer.Tags, RemoteFunctions.AllGroups, RemoteRule.Parse(s.RemoteRuleJson), remoteRules.ForSite(s), remoteRules.ForSite(s, inherited: true)));
         var (now, above) = (await remoteRules.ResolveAsync(db, devices, ct), await remoteRules.ResolveAsync(db, devices, ct, inherited: true));
         foreach (var d in devices)
         {
@@ -76,13 +76,14 @@ public sealed class RemoteModel(BastionDbContext db, RemoteRules remoteRules, Ba
         string? Text(string name) => form[name].FirstOrDefault();
         bool On(string name) => form[name].Contains("true");
         bool? Own(string name, bool? old) => global ? On(name) : !form.ContainsKey(name) ? old : Text(name) switch { "1" => true, "0" => false, _ => null };
-        // Eine Seite von vor dem Update kennt die Funktionen noch nicht, sie soll nicht alles sperren.
+        // Eine Seite von vor dem Update kennt die Funktionen oder die Spalte für Netzwerkgeräte mit Agent noch nicht, sie soll nicht alles sperren.
         var known = form.ContainsKey("functions");
+        var all = Text("functions") == "2";
         Dictionary<string, bool> allow = [];
         foreach (var key in RemoteFunctions.Keys)
         {
             bool? old = before.Allow?.TryGetValue(key, out var v) == true ? v : null;
-            if ((known ? Own("fn." + key, old) : old) is { } value) allow[key] = value;
+            if ((known && (all || key[0] != RemoteFunctions.AgentNetwork) ? Own("fn." + key, old) : old) is { } value) allow[key] = value;
         }
         var inherit = !global && On("inheritAccess");
         var rule = inherit ? before with { InheritAccess = true } : before with

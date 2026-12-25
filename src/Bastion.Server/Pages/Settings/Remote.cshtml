@@ -85,7 +85,7 @@
     <p class="muted fine ui-devices-hint" data-ui-devices-hint hidden>Eine eigene Regel legst du am Gerät unter „Fernwartung einstellen“ an, bei Geräten mit Agent im Menü „…“.</p>
     <div class="table-scroll">
         <table class="devices live-table" data-cols="set-remote">
-            <thead><tr><th>Name</th><th>Regel</th><th>Workstations</th><th>Server</th><th>Netzwerkgeräte</th><th>Abfrage</th><th>Meldung</th><th class="num" aria-label="Bearbeiten"></th></tr></thead>
+            <thead><tr><th>Name</th><th>Regel</th><th>Workstations</th><th>Server</th><th>Netzwerkgeräte mit Agent</th><th>Netzwerkgeräte</th><th>Abfrage</th><th>Meldung</th><th class="num" aria-label="Bearbeiten"></th></tr></thead>
             <tbody>
             @foreach (var c in Model.Rows)
             {
@@ -98,7 +98,7 @@
                     {
                         <td>@if (!c.Groups.Contains(g.Key)) { <span class="muted">–</span> } else if (c.Now.LockedNames(g.Key).ToList() is { Count: > 0 } locked) { <span data-tip="Gesperrt: @string.Join(", ", locked)">@c.Now.Allowed(g.Key)</span> } else { @c.Now.Allowed(g.Key) }</td>
                     }
-                    <td>@(c.Scope == "network" ? "–" : c.Groups.Length > 1 ? c.Now.Rule.Summary : Bastion.Server.RustDesk.RustDeskRule.Label(c.Groups == "s" ? c.Now.Rule.ServerAccess : c.Now.Rule.Access))</td>
+                    <td>@(c.Scope == "network" ? "–" : c.Groups.Length > 1 ? c.Now.Rule.Summary : Bastion.Server.RustDesk.RustDeskRule.Label(c.Groups is "s" or "a" ? c.Now.Rule.ServerAccess : c.Now.Rule.Access))</td>
                     <td>@if (c.Scope == "network") { <span class="muted">–</span> } else if (c.Now.Rule.Notice) { <span class="badge ok">An</span> } else { <span class="muted">Aus</span> }</td>
                     <td class="num"><button type="button" class="icon-button" data-ui-edit aria-label="Regel für @c.Name bearbeiten" data-tip="Bearbeiten">@Html.Raw(Ico("M4 20h4L19 9l-4-4L4 16zM14 6l4 4"))</button></td>
                 </tr>

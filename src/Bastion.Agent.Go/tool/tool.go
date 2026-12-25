@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"math"
 	"os"
 	"os/exec"
 	"regexp"
@@ -79,6 +80,16 @@ func Number(s string) int64 {
 	}
 	n, _ := strconv.ParseInt(s[:end], 10, 64)
 	return n
+}
+
+// Int ist Number für Angaben, die in 32 Bit passen müssen: Prozessnummern, Ports, Anzahlen. Größere wären abgeschnitten eine ganz andere Zahl,
+// auf Geräten mit 32 Bit schon in Go und überall sonst im Kern. Darum gelten sie als 0.
+func Int(s string) int {
+	n := Number(s)
+	if n < math.MinInt32 || n > math.MaxInt32 {
+		return 0
+	}
+	return int(n)
 }
 
 func Ptr[T any](v T) *T { return &v }

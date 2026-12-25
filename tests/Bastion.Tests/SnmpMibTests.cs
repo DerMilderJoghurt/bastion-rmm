@@ -309,4 +309,56 @@ public class SnmpMibTests
         Assert.Equal((1100, true, null), (parts.Sum(p => p.Values.Count), parts[^1].Limited, parts[^1].Error));
         Assert.True(parts.Count >= 3);
     }
+
+    /// <summary>Gerät mit SNMP v3 ohne Anmeldung. Antwortet erst mit den genannten Berichten, danach mit dem Wert.</summary>
+    private static async Task AnswerV3Async(UdpClient socket, params string[] reports)
+    {
+        var users = new UserRegistry();
+        users.Add(new OctetString("lesen"), DefaultPrivacyProvider.DefaultPair);
+        var engine = new OctetString([0x80, 0, 0, 1, 5, 1, 2, 3]);
+        for (var n = 0; ; n++)
+        {
+            UdpReceiveResult asked;
+            try { asked = await socket.ReceiveAsync(); }
+            catch (Exception ex) when (ex is ObjectDisposedException or SocketException) { return; }
+            var m = MessageFactory.ParseMessages(asked.Buffer, users)[0];
+            Pdu pdu = n < reports.Length
+                ? new ReportPdu(m.RequestId(), ErrorCode.NoError, 0, [new Variable(new ObjectIdentifier(reports[n]), new Counter32(1))])
+                : new ResponsePdu(m.RequestId(), ErrorCode.NoError, 0, [new Variable(new ObjectIdentifier(SnmpClient.UpTime), new TimeTicks(500))]);
+            var header = new Header(new Integer32(m.MessageId()), new Integer32(Messenger.MaxMessageSize), 0);
+            var parameters = new SecurityParameters(engine, new Integer32(1), new Integer32(100), n < reports.Length ? OctetString.Empty : new OctetString("lesen"), OctetString.Empty, OctetString.Empty);
+            var scope = new Scope(engine, OctetString.Empty, pdu);
+            ISnmpMessage answer = n < reports.Length
+                ? new ReportMessage(VersionCode.V3, header, parameters, scope, DefaultPrivacyProvider.DefaultPair, null)
+                : new ResponseMessage(VersionCode.V3, header, parameters, scope, DefaultPrivacyProvider.DefaultPair, false, null);
+            await socket.SendAsync(answer.ToBytes(), asked.RemoteEndPoint);
+        }
+    }
+
+    // Der erste Bericht gehört zum Kennenlernen, der zweite beantwortet die eigentliche Anfrage.
+    private const string UnknownEngine = "1.3.6.1.6.3.15.1.1.4.0", OldClock = "1.3.6.1.6.3.15.1.1.2.0";
+
+    [Theory]
+    [InlineData("1.3.6.1.6.3.15.1.1.3.0", "Benutzer")]
+    [InlineData("1.3.6.1.6.3.15.1.1.5.0", "Anmeldung")]
+    [InlineData("1.3.6.1.6.3.15.1.1.6.0", "Verschlüsselung")]
+    public async Task A_v3_report_is_a_failure_and_says_why(string report, string reason)
+    {
+        using var socket = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        var at = (IPEndPoint)socket.Client.LocalEndPoint!;
+        _ = AnswerV3Async(socket, UnknownEngine, report);
+        var failure = await Assert.ThrowsAsync<SnmpFailure>(() => new SnmpClient(at, new("3", at.Port, User: "lesen")).CheckAsync(Limit()));
+        Assert.Contains(reason, failure.Message);
+    }
+
+    [Fact]
+    public async Task A_v3_report_about_the_clock_leads_to_a_second_try()
+    {
+        using var socket = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        var at = (IPEndPoint)socket.Client.LocalEndPoint!;
+        _ = AnswerV3Async(socket, UnknownEngine, OldClock);
+        await new SnmpClient(at, new("3", at.Port, User: "lesen")).CheckAsync(Limit());
+    }
+
+    private static CancellationToken Limit() => new CancellationTokenSource(TimeSpan.FromSeconds(20)).Token;
 }

@@ -246,7 +246,7 @@ func readProcesses(c *counters) []process {
 		if len(f) < 5 {
 			continue
 		}
-		pid := int(tool.Number(f[0]))
+		pid := tool.Int(f[0])
 		// Leerlauf des Kerns zählt nicht als Arbeit.
 		if f[4] == "idle" {
 			continue

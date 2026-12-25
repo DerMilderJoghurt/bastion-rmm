@@ -15,6 +15,27 @@ public sealed record NetworkDeviceData(SnmpSystemDto? System, IReadOnlyList<Snmp
     }
 }
 
+/// <summary>Geschwindigkeit, die ein Gerät nur vorgibt, statt sie zu messen (ab 0.82.2).</summary>
+public static class LinkSpeed
+{
+    private const int Loopback = 24;
+    /// <summary>Mehr nennt der alte Weg von net-snmp nie: Er kennt nur 10 und 100 Mbit/s.</summary>
+    private const long OldLimit = 100_000_000;
+
+    /// <summary>
+    /// Kann das Gerät einen Anschluss nicht fragen, meldet net-snmp unter Linux oft trotzdem 10 oder 100 Mbit/s, etwa für „eth0.1“, während „eth0“ selbst nichts nennt.
+    /// Solche Werte werden zu 0 (unbekannt). Sonst stünde Falsches in der Liste, und schnellerer Verkehr fiele als Messfehler weg.
+    /// </summary>
+    public static IReadOnlyList<SnmpInterfaceDto> WithoutGuesses(IReadOnlyList<SnmpInterfaceDto> list)
+    {
+        var silent = list.Where(i => i.Speed <= 0).Select(i => i.Name).ToHashSet(StringComparer.Ordinal);
+        bool Child(SnmpInterfaceDto i) => i.Speed is > 0 and <= OldLimit && i.Name.LastIndexOf('.') is var dot and > 0 && int.TryParse(i.Name.AsSpan(dot + 1), out _) && silent.Contains(i.Name[..dot]);
+        // Rät das Gerät bei einem VLAN, dann auch bei abgeschalteten Anschlüssen.
+        var guesses = list.Any(Child);
+        return list.Select(i => i.Type == Loopback || Child(i) || guesses && !i.Enabled && i.Speed <= OldLimit ? i with { Speed = 0 } : i).ToList();
+    }
+}
+
 /// <summary>Verkehr einer Schnittstelle in Bit pro Sekunde.</summary>
 public readonly record struct TrafficRate(int Index, long In, long Out);
 

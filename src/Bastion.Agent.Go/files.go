@@ -240,6 +240,8 @@ func fileError(err error) string {
 		return "Kein Platz mehr auf dem Laufwerk."
 	case errors.Is(err, syscall.ENOTEMPTY):
 		return "Der Ordner ist nicht leer."
+	case strings.Contains(err.Error(), "path escapes from parent"): // so meldet es os.Root, eine eigene Variable gibt es dafür nicht
+		return "Im Ziel liegt eine Verknüpfung auf einen anderen Ort. Dorthin schreibt Bastion nichts."
 	}
 	return tool.Clean(err.Error())
 }
@@ -502,11 +504,8 @@ func (s *filesSession) dispatch(r *fileRequest) error {
 			return errors.New("Versteckt heißt hier: Der Name beginnt mit einem Punkt. Bitte umbenennen.")
 		}
 		if r.ReadOnly != nil {
-			mode := info.Mode().Perm() | 0o200
-			if *r.ReadOnly {
-				mode = info.Mode().Perm() &^ 0o222
-			}
-			if err := os.Chmod(path, mode|info.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky)); err != nil {
+			mode, err := setReadOnly(path, *r.ReadOnly)
+			if err != nil {
 				return err
 			}
 			logs.Info("Dateibrowser", "Rechte von %s sind jetzt %o", path, mode)
@@ -703,15 +702,16 @@ func (s *filesSession) chunk(id uint32, data []byte) {
 func (s *filesSession) finishUpload(id uint32) {
 	u := s.uploads[id]
 	temp := u.file.Name()
+	// Eine ersetzte Datei behält ihre Rechte und ihren Besitzer. Gesetzt wird beides an der offenen Datei, nicht über den Pfad: Wem der Ordner
+	// gehört, der könnte sonst inzwischen eine Verknüpfung an ihre Stelle legen und bekäme eine Datei des Systems.
+	if info, old := os.Stat(u.target); old == nil {
+		_ = u.file.Chmod(info.Mode().Perm())
+		if s, ok := info.Sys().(*syscall.Stat_t); ok {
+			_ = u.file.Chown(int(s.Uid), int(s.Gid))
+		}
+	}
 	err := u.file.Close()
 	if err == nil {
-		// Eine ersetzte Datei behält ihre Rechte und ihren Besitzer.
-		if info, old := os.Stat(u.target); old == nil {
-			_ = os.Chmod(temp, info.Mode().Perm())
-			if s, ok := info.Sys().(*syscall.Stat_t); ok {
-				_ = os.Chown(temp, int(s.Uid), int(s.Gid))
-			}
-		}
 		if _, there := os.Lstat(u.target); there == nil && !u.overwrite {
 			err = fs.ErrExist
 		} else {
@@ -913,14 +913,46 @@ func transfer(ctx context.Context, sources []string, target string, move, overwr
 	return len(sources), nil
 }
 
-// copyTree kopiert Dateien, Ordner und Verweise samt Rechten, Besitzer und Datum.
+// setReadOnly ändert die Rechte an der geöffneten Datei. Über den Pfad träfe es bei einer Verknüpfung ihr Ziel, und zwar mit den Rechten der
+// Verknüpfung, also für alle beschreibbar.
+func setReadOnly(path string, on bool) (fs.FileMode, error) {
+	if info, err := os.Lstat(path); err != nil {
+		return 0, err
+	} else if !info.Mode().IsRegular() && !info.IsDir() { // Geräte, Pipes und Sockets gar nicht erst öffnen
+		return 0, errors.New("Das geht nur bei Dateien und Ordnern. Bei einer Verknüpfung bitte das Ziel ändern.")
+	}
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return 0, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return 0, err
+	}
+	mode := info.Mode().Perm() | 0o200
+	if on {
+		mode = info.Mode().Perm() &^ 0o222
+	}
+	return mode, file.Chmod(mode | info.Mode()&specialBits)
+}
+
+const specialBits = os.ModeSetuid | os.ModeSetgid | os.ModeSticky
+
+// copyTree kopiert Dateien, Ordner und Verweise samt Rechten, Besitzer und Datum. Geschrieben wird nur unterhalb des Zielordners: Der Agent
+// läuft als root, und wem ein Ordner gehört, der kann darin jederzeit eine Verknüpfung auf einen anderen Ort anlegen.
 func copyTree(ctx context.Context, source, dest string) error {
+	root, err := os.OpenRoot(filepath.Dir(dest))
+	if err != nil {
+		return err
+	}
+	defer root.Close()
 	type folder struct {
-		path string
-		info fs.FileInfo
+		path       string
+		info, made fs.FileInfo
 	}
 	var folders []folder
-	err := filepath.WalkDir(source, func(path string, d fs.DirEntry, err error) error {
+	err = filepath.WalkDir(source, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -932,64 +964,95 @@ func copyTree(ctx context.Context, source, dest string) error {
 			return err
 		}
 		rel, _ := filepath.Rel(source, path)
-		to := filepath.Join(dest, rel)
+		to := filepath.Join(filepath.Base(dest), rel)
 		switch {
 		case d.IsDir():
-			if err := os.MkdirAll(to, 0o700); err != nil {
+			if err := root.MkdirAll(to, 0o700); err != nil {
 				return err
 			}
-			folders = append(folders, folder{to, info})
+			made, err := root.Stat(to)
+			if err != nil {
+				return err
+			}
+			folders = append(folders, folder{to, info, made})
 			return nil
 		case info.Mode()&os.ModeSymlink != 0:
 			link, err := os.Readlink(path)
 			if err != nil {
 				return err
 			}
-			_ = os.Remove(to)
-			return os.Symlink(link, to)
+			_ = root.Remove(to)
+			return root.Symlink(link, to)
 		case info.Mode().IsRegular():
-			return copyFile(ctx, path, to, info)
+			return copyFile(ctx, path, root, to)
 		}
 		return nil // Pipes, Sockets und Geräte
 	})
 	// Rechte der Ordner zuletzt, sonst ließe sich ein schreibgeschützter nicht füllen.
-	for i := len(folders) - 1; i >= 0; i-- {
-		keepMeta(folders[i].path, folders[i].info)
+	for _, f := range slices.Backward(folders) {
+		file, err := root.Open(f.path)
+		if err != nil {
+			continue
+		}
+		if now, err := file.Stat(); err == nil && os.SameFile(now, f.made) {
+			keepMeta(file, f.info)
+			_ = root.Chtimes(f.path, f.info.ModTime(), f.info.ModTime())
+		}
+		file.Close()
 	}
 	return err
 }
 
-func copyFile(ctx context.Context, source, dest string, info fs.FileInfo) error {
-	in, err := os.Open(source)
+func copyFile(ctx context.Context, source string, root *os.Root, dest string) error {
+	in, err := os.OpenFile(source, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	if old, err := os.Stat(dest); err == nil && os.SameFile(old, info) {
-		return errors.New("Quelle und Ziel sind dieselbe Datei.")
-	}
-	out, err := os.OpenFile(dest, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	// Besitzer und Rechte gehören zu dem, was wirklich gelesen wird, auch wenn unter dem Namen inzwischen etwas anderes liegt.
+	info, err := in.Stat()
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(out, &stoppable{in, ctx})
+	if !info.Mode().IsRegular() {
+		return errors.New("Das ist keine normale Datei.")
+	}
+	full := filepath.Join(root.Name(), dest)
+	if old, err := os.Stat(full); err == nil && os.SameFile(old, info) {
+		return errors.New("Quelle und Ziel sind dieselbe Datei.")
+	}
+	// Eine Verknüpfung wird ersetzt wie beim Hochladen, nicht ihr Ziel überschrieben.
+	if old, err := root.Lstat(dest); err == nil && old.Mode()&os.ModeSymlink != 0 {
+		if tool.IsDir(full) {
+			return fs.ErrExist
+		}
+		if err := root.Remove(dest); err != nil {
+			return err
+		}
+	}
+	out, err := root.OpenFile(dest, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err = io.Copy(out, &stoppable{in, ctx}); err == nil {
+		keepMeta(out, info)
+	}
 	if closing := out.Close(); err == nil {
 		err = closing
 	}
 	if err != nil {
-		os.Remove(dest)
+		_ = root.Remove(dest)
 		return err
 	}
-	keepMeta(dest, info)
+	_ = root.Chtimes(dest, info.ModTime(), info.ModTime())
 	return nil
 }
 
-func keepMeta(path string, info fs.FileInfo) {
+func keepMeta(file *os.File, info fs.FileInfo) {
 	if s, ok := info.Sys().(*syscall.Stat_t); ok {
-		_ = os.Chown(path, int(s.Uid), int(s.Gid))
+		_ = file.Chown(int(s.Uid), int(s.Gid))
 	}
-	_ = os.Chmod(path, info.Mode()&(os.ModePerm|os.ModeSetuid|os.ModeSetgid|os.ModeSticky))
-	_ = os.Chtimes(path, info.ModTime(), info.ModTime())
+	_ = file.Chmod(info.Mode() & (os.ModePerm | specialBits))
 }
 
 type stoppable struct {

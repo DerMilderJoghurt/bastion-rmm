@@ -993,7 +993,7 @@ func parseFirewallServices(data []byte) ([]service, error) {
 		if status := text("status"); strings.Contains(status, "is running") || status == "running" || text("running") == "1" || text("status") == "true" {
 			s.Status = "running"
 			if m := rcRunning.FindStringSubmatch(status); m != nil {
-				s.Pid = int(tool.Number(m[1]))
+				s.Pid = tool.Int(m[1])
 			}
 		}
 		list = append(list, s)

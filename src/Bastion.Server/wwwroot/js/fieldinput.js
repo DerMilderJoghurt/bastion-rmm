@@ -67,7 +67,7 @@
             case 'bool': return el('span', 'badge cf-bool ' + (value === 'true' ? 'yes' : 'no'), value === 'true' ? 'Ja' : 'Nein');
             case 'list': return el('span', 'cf-chips', ...value.split('\n').filter(Boolean).map(v => chip(v, colorOf(f, v))));
             case 'link': return /^https?:\/\//i.test(value) ? link(value, true) : el('span', 'cf-text', text);
-            case 'email': return link('mailto:' + encodeURIComponent(value).replace('%40', '@'));
+            case 'email': return link('mailto:' + encodeURIComponent(value).replaceAll('%40', '@'));
             case 'phone': return link('tel:' + value.replace(/[^+\d]/g, ''));
             case 'multiline': return el('span', 'cf-text cf-lines', text);
             default: return el('span', 'cf-text', text);

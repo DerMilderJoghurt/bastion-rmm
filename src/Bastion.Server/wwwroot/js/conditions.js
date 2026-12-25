@@ -127,7 +127,7 @@
             }
             if (kind === 'date') return `<input type="date" class="asg-in" data-k="value" value="${esc(node.value)}" ${dis} />`;
             if (kind === 'number') return `<input type="text" inputmode="decimal" class="asg-in" data-k="value" value="${esc(node.value)}" placeholder="Zahl" ${dis} autocomplete="off" />`;
-            if (f.kind === 'enum') {
+            if (f.kind === 'enum' || f.kind === 'class' && !op?.multi) {
                 return `<select class="select asg-in" data-k="value" ${dis}><option value="">Bitte wählen</option>${(f.choices || f.options.map(o => ({ value: o, label: o }))).map(o => `<option value="${esc(o.value)}" ${o.value === node.value ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`;
             }
             if (kind === 'bool') {
@@ -143,7 +143,7 @@
                 const values = splitValues(node.value);
                 return `<div class="asg-chips ${canEdit ? '' : 'disabled'}" data-chips ${TagFields.has(node.field) ? 'data-tags' : ''} ${Known[node.field] ? `data-known="${node.field}"` : ''}>
                     ${values.map(v => chipHtml(v, TagFields.has(node.field), node.field)).join('')}
-                    <input type="text" class="asg-chip-input" placeholder="${esc(f.label)} tippen zum Filtern …" ${SuggestFields.has(node.field) ? 'data-suggest' : ''} ${dis} autocomplete="off" />
+                    <input type="text" class="asg-chip-input" placeholder="${esc(f.label)} tippen zum Filtern …" ${SuggestFields.has(node.field) || f.kind === 'class' ? 'data-suggest' : ''} ${dis} autocomplete="off" />
                     <input type="hidden" class="asg-in" data-k="value" value="${esc(values.join(', '))}" />
                 </div>`;
             }
@@ -169,7 +169,9 @@
         function addChip(input, v) {
             const box = input.closest('[data-chips]');
             const values = splitValues(box.querySelector('input.asg-in').value);
-            for (const x of splitValues(v)) if (!values.some(y => y.toLowerCase() === x.toLowerCase())) values.push(x);
+            // Geräteklassen gibt es nur diese, ein angefangenes Wort zählt nicht.
+            const field = fields[find(+input.closest('[data-node]').dataset.node)?.node.field], real = x => field?.kind === 'class' ? field.options.find(o => o.toLowerCase() === x.toLowerCase()) : x;
+            for (const x of splitValues(v).map(real).filter(Boolean)) if (!values.some(y => y.toLowerCase() === x.toLowerCase())) values.push(x);
             input.value = '';
             setChips(box, values);
             input.focus();
@@ -320,7 +322,7 @@
                 if (fields[node.field]?.kind === 'version' && node.version === undefined) node.version = '';
                 // Wechsel zwischen „ist gleich“ (Auswahl) und „ist eines von“ (Text) bei Auswahlfeldern: Wert passt nicht mehr.
                 if (kindOf(node) === 'choice' && was !== node.cmp) node.value = '';
-                if (kindOf(node) === 'pick' && (node.cmp === 'eq' || node.cmp === 'neq')) node.value = splitValues(node.value)[0] || '';
+                if (['pick', 'class'].includes(kindOf(node)) && (node.cmp === 'eq' || node.cmp === 'neq')) node.value = splitValues(node.value)[0] || '';
                 redraw(node);
                 focusK(node, 'value');
             }
@@ -394,6 +396,11 @@
                 const exact = !input.closest('[data-chips]') && !!meaning(node.field, input.value);
                 // Steht schon ein bekannter Wert im Feld, zeigt der Klick alle zur Auswahl.
                 sgItems = Known[node.field].items.filter(i => (exact || words.every(w => `${i.name} ${i.sub || ''} ${i.value}`.toLowerCase().includes(w))) && !taken.has(i.value.toLowerCase())).slice(0, 50);
+                sgActive = -1; sgDraw(); return;
+            }
+            if (fields[node.field]?.kind === 'class') {
+                const q = sgQuery(input).toLowerCase(), taken = splitValues(input.closest('[data-chips]')?.querySelector('input.asg-in').value);
+                sgItems = fields.class.options.filter(o => o.toLowerCase().includes(q) && !taken.includes(o));
                 sgActive = -1; sgDraw(); return;
             }
             const params = new URLSearchParams({ handler: 'Suggest', field: node.field, q: input.value });

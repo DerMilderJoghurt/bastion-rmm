@@ -213,9 +213,11 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
             return new AgentActionResult(false, "Ungültige Zeitzone.");
         if (OperatingSystem.IsWindows())
         {
-            if (!TimeZoneInfo.TryConvertIanaIdToWindowsId(iana, out var windowsId))
-                return new AgentActionResult(false, $"Zu „{iana}“ gibt es keine Windows-Zeitzone.");
-            await RunToolAsync(Tool(Path.Combine(Environment.SystemDirectory, "tzutil.exe"), "/s", windowsId));
+            // Umrechnen kann nur der Server (ab 0.82.2): Der Agent läuft ohne Sprachtabellen, darin stünden auch die Namen der Zeitzonen.
+            var windows = Arg(args, "windows");
+            if (windows.Length is 0 or > 64 || !windows.All(c => char.IsAsciiLetterOrDigit(c) || c is ' ' or '.' or '-' or '+' or '(' or ')'))
+                return new AgentActionResult(false, "Dafür muss der Bastion-Server mindestens Version 0.82.2 haben.");
+            await RunToolAsync(Tool(Path.Combine(Environment.SystemDirectory, "tzutil.exe"), "/s", windows));
         }
         else if (OperatingSystem.IsLinux())
             await RunToolAsync(Tool("/usr/bin/timedatectl", "set-timezone", iana));

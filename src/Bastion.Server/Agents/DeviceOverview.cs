@@ -30,7 +30,7 @@ public sealed record DeviceOverview(
         var fw = hardware?.Firmware;
         var laptop = a.IsLaptop ?? (fw?.ChassisType is { } c ? IsLaptopChassis(c) : null);
         // Das Gehäuse, das ein NAS oder eine Firewall meldet, stimmt oft nicht. Was erkannt ist, gilt auch, wenn jemand den Gerätetyp ändert.
-        var known = DeviceTypes.IsNetwork(a.DeviceType) ? a.DeviceType : a.EffectiveDeviceType == NetworkDeviceKinds.Class ? NetworkDeviceKinds.Class : null;
+        var known = DeviceTypes.IsNetwork(a.DeviceType) ? a.DeviceType : a.EffectiveDeviceType == NetworkDeviceKinds.AgentClass ? NetworkDeviceKinds.Class : null;
         return new DeviceOverview(
             Type: TypeLabel(a.OsPlatform, a.EffectiveDeviceType),
             Domain: Text(a.Domain),

@@ -268,7 +268,7 @@ func openrcPid(dir string) int {
 	files, _ := filepath.Glob(filepath.Join(dir, "*"))
 	for _, file := range files {
 		if pidfile := readPairs(file)["pidfile"]; pidfile != "" {
-			return int(tool.Number(tool.ReadText(pidfile)))
+			return tool.Int(tool.ReadText(pidfile))
 		}
 	}
 	return 0
@@ -364,7 +364,7 @@ func rcServices() []service {
 		}
 		text, _ := tool.Output(5*time.Second, "service", name, "onestatus")
 		if m := rcRunning.FindStringSubmatch(text); m != nil {
-			s.Status, s.Pid = "running", int(tool.Number(m[1]))
+			s.Status, s.Pid = "running", tool.Int(m[1])
 		} else if !strings.Contains(text, "is not running") {
 			s.Description = tool.Ptr("Läuft nur beim Start, ohne eigenen Prozess")
 		}

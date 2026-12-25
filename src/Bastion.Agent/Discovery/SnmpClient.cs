@@ -72,8 +72,8 @@ internal sealed class SnmpClient(IPEndPoint endpoint, SnmpAccess access)
                 Number((high ? inHigh : inLow).GetValueOrDefault(i)), Number((high ? outHigh : outLow).GetValueOrDefault(i)), high,
                 Count(inErrors, i), Count(outErrors, i), Count(inDiscards, i), Count(outDiscards, i));
         }).ToList();
-        var ticks = values.GetValueOrDefault(UpTime) as TimeTicks;
-        return (new SnmpSystemDto(Value(5), Value(1), ticks is null ? null : (long?)(ticks.ToUInt32() / 100), Value(4), Value(6), values.GetValueOrDefault($"{System}.2.0")?.ToString(), measured), interfaces);
+        long? upTime = values.GetValueOrDefault(UpTime) is TimeTicks ticks ? ticks.ToUInt32() / 100 : null;
+        return (new SnmpSystemDto(Value(5), Value(1), upTime, Value(4), Value(6), values.GetValueOrDefault($"{System}.2.0")?.ToString(), measured), interfaces);
     }
 
     private static long Count(Dictionary<int, ISnmpData> column, int index) => (long)Math.Min(Number(column.GetValueOrDefault(index)) ?? 0, long.MaxValue);
@@ -236,11 +236,13 @@ internal sealed class SnmpClient(IPEndPoint endpoint, SnmpAccess access)
             {
                 if (_version == VersionCode.V3 && _report is null) await DiscoverAsync(ct);
                 var reply = await SendAsync(create(), ct);
-                if (reply is ReportMessage report)
+                // An der Art der Nachricht erkennen, nicht an der Klasse: Ab Version 13 der Bibliothek kommt ein Bericht nicht mehr
+                // als ReportMessage. Übersehen hieße, falsche Zugangsdaten als Erfolg zu melden.
+                if (reply.Pdu().TypeCode == SnmpType.ReportPdu)
                 {
-                    var reason = ReportReason(report);
+                    var reason = ReportReason(reply);
                     // Uhr des Geräts abgelaufen oder neu gestartet: einmal neu kennenlernen.
-                    if (reason is null && attempt < Attempts) { _report = report; continue; }
+                    if (reason is null && attempt < Attempts) { _report = reply; continue; }
                     throw new SnmpFailure(reason ?? "Das Gerät lehnt die Anfrage ab.");
                 }
                 var pdu = reply.Pdu();
@@ -250,14 +252,14 @@ internal sealed class SnmpClient(IPEndPoint endpoint, SnmpAccess access)
                 if (status != 0) throw new SnmpFailure($"Das Gerät meldet den SNMP-Fehler {status}.");
                 return pdu.Variables;
             }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            catch (Exception ex) when ((ex is OperationCanceledException or SnmpTimeoutException) && !ct.IsCancellationRequested)
             {
                 if (attempt < Attempts) continue;
                 throw new SnmpFailure(_version == VersionCode.V3 ? "Keine Antwort per SNMP. Ist es am Gerät eingeschaltet, stimmen Port, Verfahren und Passwort für die Verschlüsselung?"
                     : "Keine Antwort per SNMP. Ist es am Gerät eingeschaltet, stimmen Port und Community?");
             }
             catch (SocketException ex) { throw new SnmpFailure(ex.SocketErrorCode == SocketError.ConnectionReset ? "Am Gerät ist SNMP auf diesem Port nicht eingeschaltet." : ex.Message); }
-            catch (Exception ex) when (ex is SnmpException or ArgumentException or InvalidOperationException or global::System.Security.Cryptography.CryptographicException)
+            catch (Exception ex) when (ex is SnmpException or SnmpRequestException or SnmpMessageProcessingException or ArgumentException or InvalidOperationException or global::System.Security.Cryptography.CryptographicException)
             {
                 throw new SnmpFailure(_version == VersionCode.V3 ? "Die Antwort ließ sich nicht lesen. Stimmen Verfahren und Passwörter?" : "Die Antwort des Geräts ist kein gültiges SNMP.");
             }
@@ -284,8 +286,8 @@ internal sealed class SnmpClient(IPEndPoint endpoint, SnmpAccess access)
     }
 
     /// <summary>Ein Bericht statt einer Antwort sagt, woran es liegt. null = nur die Uhr des Geräts passt nicht.</summary>
-    private static string? ReportReason(ReportMessage report)
-        => report.Pdu().Variables.FirstOrDefault()?.Id.ToString() switch
+    private static string? ReportReason(ISnmpMessage report)
+        => report.Pdu().Variables.Select(v => v.Id.ToString()).FirstOrDefault() switch
         {
             "1.3.6.1.6.3.15.1.1.1.0" => "Das Gerät verlangt eine andere Sicherheitsstufe.",
             "1.3.6.1.6.3.15.1.1.3.0" => "Den Benutzer kennt das Gerät nicht.",

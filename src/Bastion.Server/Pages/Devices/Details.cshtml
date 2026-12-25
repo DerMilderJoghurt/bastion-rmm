@@ -884,7 +884,7 @@ else
                 @Fact("Version", d.OsDisplayVersion)
                 @Fact("Build", d.OsBuild ?? d.OsVersion, mono: true)
                 @Fact("Systemstartzeit", d.BootTimeUtc is null ? null : Local(d.BootTimeUtc, "dd.MM.yyyy HH:mm:ss"))
-                @Fact("Zeitzone", d.TimeZone)
+                @Fact("Zeitzone", Bastion.Server.Assignments.ZoneNames.Of(d.TimeZone))
                 @Fact("Hersteller", d.Manufacturer)
                 @Fact("Modell", d.Model)
                 @Fact("Seriennummer", d.SerialNumber, mono: true, copy: true)
@@ -1025,7 +1025,7 @@ else
         </section>
 
         <section class="card tile">
-            @{ var (isServer, isNetwork) = (d.EffectiveDeviceType == "Server", d.EffectiveDeviceType == Bastion.Server.NetworkDevices.NetworkDeviceKinds.Class); }
+            @{ var (isServer, isNetwork) = (d.EffectiveDeviceType == "Server", d.EffectiveDeviceType == Bastion.Server.NetworkDevices.NetworkDeviceKinds.AgentClass); }
             <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg> Überwachung</h2>
             <form method="post" asp-page-handler="OfflineMonitoring" asp-route-tab="@Model.Tab">
                 <label class="asg-switch"><input type="checkbox" name="on" value="true" checked="@d.Watched" disabled="@(!Model.CanConfigure)" onchange="this.form.requestSubmit()" /><span class="asg-switch-track"></span> @(isServer ? "Überwachen, ob der Server offline geht" : isNetwork ? "Überwachen, ob das Netzwerkgerät offline geht" : "Überwachen, ob der Client offline geht")</label>
@@ -1377,8 +1377,8 @@ else
             <h2 id="type-title">Gerätetyp ändern</h2>
             <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
         </div>
-        <p class="muted">Erkannt: @(Bastion.Server.Data.AgentEntity.Normalize(d.DeviceType) ?? "unbekannt")@(Bastion.Server.Data.AgentEntity.Normalize(d.DeviceType) == Bastion.Server.NetworkDevices.NetworkDeviceKinds.Class ? $" ({d.DeviceType})" : "").</p>
-        <p class="muted fine">Bei Überwachung, Fernwartung und Zuweisungen zählt ein Netzwerkgerät wie ein Server.</p>
+        <p class="muted">Erkannt: @(Bastion.Server.Data.AgentEntity.Normalize(d.DeviceType) ?? "unbekannt")@(Bastion.Server.Data.AgentEntity.Normalize(d.DeviceType) == Bastion.Server.NetworkDevices.NetworkDeviceKinds.AgentClass ? $" ({d.DeviceType})" : "").</p>
+        <p class="muted fine">„Netzwerkgerät mit Agent“ ist für Firewalls, NAS und Router, auf denen der Bastion-Agent läuft. Zuweisungen, eigene Felder und die Fernwartung führen es getrennt von den Servern.</p>
         <label class="field">Gerätetyp
             <select name="type" class="select">
                 @foreach (var (value, label) in Bastion.Server.Pages.Devices.DetailsModel.DeviceTypes)
@@ -1400,10 +1400,10 @@ else
             <h2 id="tz-title">Uhr des Geräts umstellen</h2>
             <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
         </div>
-        <p class="muted">Aktuell: @(d.TimeZone ?? "unbekannt"). Die Zeitzone wird sofort auf dem Gerät umgestellt.</p>
+        <p class="muted">Aktuell: @(Bastion.Server.Assignments.ZoneNames.Of(d.TimeZone) ?? "unbekannt"). Die Zeitzone wird sofort auf dem Gerät umgestellt.</p>
         <label class="field">Zeitzone
             <select name="timezone" class="select">
-                @foreach (var tz in Bastion.Server.Pages.Devices.DetailsModel.TimeZones)
+                @foreach (var tz in Bastion.Server.Pages.Devices.DetailsModel.TimeZones.Union(Model.DeviceTimeZoneIana is { } own && own.Contains('/') ? [own] : []))
                 {
                     <option value="@tz" selected="@(tz == (Model.DeviceTimeZoneIana ?? "Europe/Berlin"))">@tz.Replace('_', ' ')</option>
                 }

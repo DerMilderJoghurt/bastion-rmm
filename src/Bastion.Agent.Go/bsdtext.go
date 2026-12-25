@@ -143,7 +143,7 @@ func parseSockstat(text string) []openPort {
 		} else if strings.Contains(ip, ":") {
 			ip = "[" + ip + "]"
 		}
-		list = append(list, openPort{Protocol: strings.ToUpper(f[at][:3]), Port: int(tool.Number(address[colon+1:])), Address: ip, Local: isLocal(ip), Process: tool.Optional(strings.Join(f[1:at-2], " "))})
+		list = append(list, openPort{Protocol: strings.ToUpper(f[at][:3]), Port: tool.Int(address[colon+1:]), Address: ip, Local: isLocal(ip), Process: tool.Optional(strings.Join(f[1:at-2], " "))})
 	}
 	return list
 }

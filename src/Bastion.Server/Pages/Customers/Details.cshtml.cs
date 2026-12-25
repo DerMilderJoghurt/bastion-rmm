@@ -322,8 +322,8 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         if (CanSeeDevices) Devices = [.. Devices, .. network];
         // Zähler (Übersicht) auch ohne Geräterecht, nur Anzahlen.
         (AgentCount, DeviceCount) = (agents.Count, agents.Count + network.Count);
-        var networkAgents = agents.Count(a => a.EffectiveDeviceType == NetworkDevices.NetworkDeviceKinds.Class);
-        NetworkCount = network.Count + networkAgents;
+        var networkAgents = agents.Count(a => a.EffectiveDeviceType == NetworkDevices.NetworkDeviceKinds.AgentClass);
+        (NetworkCount, NetworkAgentCount) = (network.Count, networkAgents);
         ServerCount = agents.Count(a => a.EffectiveDeviceType == "Server");
         WorkstationCount = agents.Count - ServerCount - networkAgents;
         AgentsOffline = agents.Count(a => !IsOnline(a));
@@ -349,6 +349,8 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
     public int WorkstationCount { get; private set; }
     public bool CanAddNetwork { get; private set; }
     public int NetworkCount { get; private set; }
+    /// <summary>OPNsense, NAS und Router mit Agent.</summary>
+    public int NetworkAgentCount { get; private set; }
     /// <summary>Geräte mit Agent, nur sie können Nachrichten zeigen.</summary>
     public int AgentCount { get; private set; }
     public int AgentsOffline { get; private set; }

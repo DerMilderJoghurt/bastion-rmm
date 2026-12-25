@@ -204,7 +204,7 @@ public sealed class AlarmBoard(CheckService checks, AgentConnectionTracker track
         return result;
     }
 
-    public static readonly IReadOnlyList<string> Kinds = ["server", "client", "linux", "mac", Network];
+    public static readonly IReadOnlyList<string> Kinds = ["server", "client", Network, CustomFieldRules.AgentNetwork, "linux", "mac"];
     private const string Network = "network";
-    public static string KindTitle(string kind) => kind switch { "server" => "Server", "client" => "Workstation", "linux" => "Linux", "mac" => "Mac", _ => "Netzwerkgerät" };
+    public static string KindTitle(string kind) => kind switch { "server" => "Server", "client" => "Workstation", "linux" => "Linux", "mac" => "Mac", CustomFieldRules.AgentNetwork => NetworkDevices.NetworkDeviceKinds.AgentClass, _ => "Netzwerkgerät" };
 }

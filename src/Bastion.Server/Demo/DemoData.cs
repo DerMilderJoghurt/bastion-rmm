@@ -228,7 +228,7 @@ internal static class DemoData
         {
             db.CustomFieldValues.Add(new() { FieldId = field.Id, Scope = scope, TargetId = target, Value = value, UpdatedBy = w.Staff[0].Username, UpdatedUtc = w.Now.AddDays(-60) });
         }
-        string[] all = ["server", "client", "mac", "linux"];
+        string[] all = ["server", "client", "mac", "linux", "netagent"];
         var level = Add(contract, "vertrag", "Vertragsart", "list", ["customer"], 0, ["Ohne", "Basis", "Rundum"], ["", "#2563eb", "#16a34a"], "Bestimmt, wie schnell wir reagieren", all);
         var until = Add(contract, "vertrag_bis", "Vertrag läuft bis", "date", ["customer"], 1);
         var bought = Add(device, "anschaffung", "Anschaffung", "date", all, 0);

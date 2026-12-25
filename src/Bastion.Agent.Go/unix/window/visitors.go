@@ -153,7 +153,9 @@ func (d *visitorDesk) Others(v *Visit) bool {
 	return slices.ContainsFunc(d.visits, func(x *Visit) bool { return x != v && x.shown && !x.ViewOnly })
 }
 
-func allowedKey(user string, who uint32) string { return strconv.Itoa(int(who)) + "|" + user }
+func allowedKey(user string, who uint32) string {
+	return strconv.FormatUint(uint64(who), 10) + "|" + user
+}
 
 // Allow kehrt mit einem leeren Text zurück, wenn verbunden werden darf, sonst mit dem Grund für den Techniker. tell zeigt ihm, worauf er wartet.
 func (d *visitorDesk) Allow(ctx context.Context, v *Visit, tell func(string)) (string, error) {

@@ -7,7 +7,7 @@
     const { el, icon, button, input } = window.bastionDom, C = window.bastionChecks, F = window.bastionFilter;
     const $ = name => root.querySelector(`[data-cal-${name}]`), start = JSON.parse($('data').textContent), sensors = new Map(start.sensors.map(s => [s.id, s]));
     const Severity = [['bad', 'Kritisch'], ['warn', 'Warnung']], Source = [['check', 'Check'], ['contact', 'Gerät offline']];
-    const Kinds = [['server', 'Server'], ['client', 'Workstation'], ['mac', 'Mac'], ['linux', 'Linux'], ['network', 'Netzwerkgerät']], Empty = { kinds: [], customers: [], tags: [], severity: [], source: [], onlineOnly: false, count: 10 };
+    const Kinds = [['server', 'Server'], ['client', 'Workstation'], ['network', 'Netzwerkgerät'], ['netagent', 'Netzwerkgerät mit Agent'], ['linux', 'Linux'], ['mac', 'Mac']], Empty = { kinds: [], customers: [], tags: [], severity: [], source: [], onlineOnly: false, count: 10 };
     let card = start.card;
 
     function row(r) {

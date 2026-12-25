@@ -336,7 +336,14 @@
         facts(D('cpu'), [['Virtuelle Prozessoren', String(x.cpus)], ['Aufteilung', x.cpuLayout ?? undefined], ['Typ', x.cpuType ?? undefined], ['Auslastung', run ? percent(x.cpu) : '—']]);
         facts(D('mem'), [['Zugewiesen', fmtBytes(x.maxMem)], ['Belegt', run ? fmtBytes(x.mem) : '—'],
             ['Dynamisch (Ballooning)', !vm ? undefined : x.memoryMin === 0 ? 'Aus' : x.memoryMin && x.memoryMin < x.maxMem ? `Ab ${fmtBytes(x.memoryMin)}` : 'Fester Wert'], ['Swap', vm ? undefined : fmtBytes(x.swap)]]);
-        fill(D('net'), x.network, 5, 'Keine Netzwerkkarten', n => [td(n.name), td(n.switch), lines(n.addresses), td(n.mac, 'mono fine'), td(n.vlan != null ? String(n.vlan) : '—')]);
+        // Eine durchgereichte Karte gehört ganz der VM: Der Host kennt nur Anschluss und Namen, Adresse und MAC sieht erst das System darin.
+        const passed = x.passthrough ?? [], cards = passed.filter(p => p.kind === 'network'), rest = passed.filter(p => p.kind !== 'network');
+        fill(D('net'), [...x.network, ...cards], 5, 'Keine Netzwerkkarten', n => n.slot ? [td(`${n.slot} (${n.name || n.address})`), td('Durchgereicht'), td('—'), td('—'), td('—')]
+            : [td(n.name), td(n.switch), lines(n.addresses), td(n.mac, 'mono fine'), td(n.vlan != null ? String(n.vlan) : '—')]);
+        if (vm) {
+            D('passed-box').hidden = !rest.length;
+            fill(D('passed'), rest, 4, '', p => [td(p.name || 'Unbekannt'), td(p.slot), td({ display: 'Grafikkarte', storage: 'Speicher-Controller', usb: 'USB-Controller', audio: 'Ton' }[p.kind] || 'Sonstiges'), td(p.address, 'mono fine')]);
+        } else if (D('passed-box')) D('passed-box').hidden = true;
         fill(D('disks'), x.disks, 5, 'Keine Festplatten', d => [td(d.path, 'mono fine sw-path'), td(d.controller), td([d.format, d.type].filter(Boolean).join(' · ') || '—'), td(d.size ? fmtBytes(d.size) : '—', 'num'), td(d.used ? fmtBytes(d.used) : '—', 'num')]);
     }
     if (snaps) {

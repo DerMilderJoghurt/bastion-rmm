@@ -3,6 +3,31 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.82.2] - 2026-12-25
+
+Agent-Version: 0.86.2, Bastion Connect: 1.17.2 (unverändert). Beim ersten Start passt Bastion die Datenbank an.
+
+**Vor dem Update beachten:** Seriennummer, Zeitzone, durchgereichte Geräte und die Auslastung virtueller Maschinen kommen vom Agent. Sie stimmen erst, wenn das Gerät die Agent-Version 0.86.2 hat.
+
+### Geändert
+- **SNMP**: Der Agent für Windows nutzt die Bibliothek Lextm.SharpSnmpLib 13. Switches, Drucker und andere Geräte liest er damit wie bisher.
+- **Vier Kategorien**: Bastion unterscheidet überall „Server“, „Workstation“, „Netzwerkgerät“ und „Netzwerkgerät mit Agent“. OPNsense, NAS und Router mit Agent bekommen die neue Kategorie von selbst, unter „Gerätetyp ändern“ lässt sie sich auch wählen.
+  - Vorhandene Zuweisungen gelten weiter für dieselben Geräte: Aus der Bedingung „Klasse ist Server“ wird beim Update „Server oder Netzwerkgerät mit Agent“. Das gilt auch für „Wenn“-Zweige in Check-Paketen und beim Einlesen älterer Dateien.
+  - Eigene Felder, die Rechte der Fernwartung, das Cockpit, die Alarmübersicht und die Kundenliste führen die Kategorie einzeln. Bei der Fernwartung beginnt sie mit den Einstellungen der Server.
+  - Die Klasse in Zuweisungen kennt jetzt auch „ist eines von“ und „ist keines von“.
+- **Zeitzone**: Überall steht der Name der Zone wie „Europe/Berlin“, auch bei Windows.
+- **Knöpfe**: Benutzbare Knöpfe sind in ganz Bastion deutlich zu sehen, mit heller Schrift und Rand. Grau sind nur noch gesperrte.
+- **Virtuelle Maschinen unter Proxmox**: Durchgereichte Netzwerkkarten stehen mit ihrem Namen unter „Netzwerk“. Grafikkarten, Controller und andere durchgereichte Geräte haben eine eigene Tabelle.
+
+### Behoben
+- **Seriennummer bei QNAP**: Bastion zeigt die Seriennummer des NAS.
+- **Zeitzone umstellen unter Windows**: Das Umstellen schlug bei Zonen wie „Europe/Berlin“ fehl.
+- **Auslastung im Fenster einer virtuellen Maschine**: Unter Proxmox standen dort immer 0,0 %.
+- **Geschwindigkeit bei Netzwerkgeräten**: Manche Modems und Router melden über SNMP feste 10 oder 100 Mbit/s, ohne den Anschluss zu messen. Bastion zeigt dort „–“ statt eines falschen Werts und verwirft schnelleren Verkehr nicht mehr als Messfehler.
+- **Agent für Linux, Mac und kleine Geräte**: Ist als Server-Adresse eine IP-Adresse ohne Fingerabdruck eingetragen, muss das Zertifikat jetzt auch für diese Adresse gelten.
+- **Dateibrowser unter Linux und Mac**: Kopieren und Hochladen folgen im Zielordner keinen Verknüpfungen auf andere Orte mehr, und „Schreibgeschützt“ ändert nicht mehr das Ziel einer Verknüpfung.
+- **Weitere Quellen**: Für die Übernahme eines Programms verlangt der Server jetzt in jedem Fall das Recht „Software installieren“.
+
 ## [0.82.1] - 2026-12-25
 
 Agent-Version: 0.86.1, Bastion Connect: 1.17.2.

@@ -191,7 +191,7 @@ public sealed class AgentHub(
                 .SetProperty(a => a.BootTimeUtc, d.BootTimeUtc)
                 .SetProperty(a => a.OsBuild, ClipOrNull(d.OsBuild, 64))
                 .SetProperty(a => a.OsDisplayVersion, ClipOrNull(d.OsDisplayVersion, 64))
-                .SetProperty(a => a.TimeZone, ClipOrNull(d.TimeZone, 128))
+                .SetProperty(a => a.TimeZone, ClipOrNull(Assignments.ZoneNames.Of(d.TimeZone), 128))
                 .SetProperty(a => a.IsLaptop, d.IsLaptop)
                 .SetProperty(a => a.Virtualization, VirtualKinds.IsKnown(d.Virtualization) ? d.Virtualization : null)
                 .SetProperty(a => a.AdOu, ClipOrNull(d.AdOu, 500)));

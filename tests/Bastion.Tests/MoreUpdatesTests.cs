@@ -414,4 +414,14 @@ public class MoreUpdatesTests
     [InlineData("2.1", "2.0b3", false)]
     [InlineData("2.1", null, false)]
     public void AktuellNurBeiLesbarenVersionen(string newest, string? installed, bool comparable) => Assert.Equal(comparable, LooseVersion.Comparable(newest, installed));
+
+    // Der Agent kürzt Leerzeichen weg. Der Server prüft danach das Recht und muss deshalb dieselben Einträge sehen.
+    [Theory]
+    [InlineData(null, " takeover:muster/paket", "takeover:muster/paket")]
+    [InlineData(" takeover:muster/paket", "sparkle:x", "takeover:muster/paket")]
+    [InlineData("sparkle:x,\u00a0takeover:muster/paket ,, ", null, "sparkle:x|takeover:muster/paket")]
+    [InlineData("", "sparkle:x", "sparkle:x")]
+    [InlineData(" , ", null, "")]
+    public void EintraegeWieImAgent(string? ids, string? extra, string expected)
+        => Assert.Equal(expected, string.Join('|', Bastion.Server.Pages.Devices.DetailsModel.ExtraItems(ids, extra)));
 }

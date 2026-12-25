@@ -149,7 +149,7 @@
                     <dl class="facts right">
                         <dt>Standorte</dt><dd>@Model.Sites.Count</dd>
                         <dt>Geräte</dt><dd>@Model.DeviceCount</dd>
-                        <dt>Geräteklassen</dt><dd>@workstations Workstations / @Model.ServerCount Server@(Model.NetworkCount > 0 ? $" / {Model.NetworkCount} Netzwerkgeräte" : "")</dd>
+                        <dt>Geräteklassen</dt><dd>@workstations Workstations / @Model.ServerCount Server@(Model.NetworkCount > 0 ? $" / {Model.NetworkCount} Netzwerkgeräte" : "")@(Model.NetworkAgentCount > 0 ? $" / {Model.NetworkAgentCount} Netzwerkgeräte mit Agent" : "")</dd>
                         <dt>Ansprechpartner</dt><dd>@Model.ContactCount</dd>
                         <dt>Angelegt</dt><dd>@c.CreatedUtc.ToLocalTime().ToString("dd.MM.yyyy")</dd>
                         <dt>Zuletzt geändert</dt><dd>@Local(c.UpdatedUtc)</dd>
@@ -305,6 +305,7 @@
                 var n = Model.SiteDeviceCounts.GetValueOrDefault(s.Id);
                 var srv = s.Devices.Count(d => d.Class == "Server");
                 var net = s.Devices.Count(d => d.Class == Bastion.Server.NetworkDevices.NetworkDeviceKinds.Class);
+                var boxes = s.Devices.Count(d => d.Class == Bastion.Server.NetworkDevices.NetworkDeviceKinds.AgentClass);
                 <div class="site-block" data-site-block="@s.Id" data-bulk-item>
                     <div class="site-actions">
                         <span class="sel"></span>
@@ -348,7 +349,7 @@
                                 <span class="site-name">@Data(s.Name) @if (s.Headquarters) { <span class="badge brand">Hauptsitz</span> } @if (s.InSetup) { <span class="status setup" tabindex="0" data-tip="Checks laufen nicht und es gibt keine Alarme.">In Einrichtung</span> } @if (s.Maintenance) { <span class="status maint" data-tip="@(s.MaintenanceNote ?? "Der ganze Standort ist in Wartung")">Wartung</span> }</span>
                                 <span class="muted">@if (s.Address.Length > 0) { @Data(s.Address) } else { <text>Keine Anschrift hinterlegt.</text> }@if (s.Phone.Length > 0) { <text> · </text>@Data(s.Phone) }</span>
                                 @if (s.Tags.Count > 0) { <span class="cust-tags">@foreach (var t in s.Tags) { <span class="tag@(t.From is null ? "" : " inherited")" data-tip="@t.From" data-tag-name="@t.Name">@Data(t.Name)</span> }</span> }
-                                <span class="muted fine">@n @(n == 1 ? "Gerät" : "Geräte")@(Model.CanSeeDevices && n > 0 ? $" · {srv} Server / {s.Devices.Count - srv - net} Workstations{(net > 0 ? $" / {net} Netzwerkgeräte" : "")}" : "")</span>
+                                <span class="muted fine">@n @(n == 1 ? "Gerät" : "Geräte")@(Model.CanSeeDevices && n > 0 ? $" · {srv} Server / {s.Devices.Count - srv - net - boxes} Workstations{(net > 0 ? $" / {net} Netzwerkgeräte" : "")}{(boxes > 0 ? $" / {boxes} Netzwerkgeräte mit Agent" : "")}" : "")</span>
                             </span>
                         </summary>
                         @if (Model.CanSeeDevices)

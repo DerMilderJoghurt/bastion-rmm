@@ -108,7 +108,7 @@
                 (field instanceof RadioNodeList ? field[0] : field).dispatchEvent(new Event('change', { bubbles: true }));
             }
         }
-        if (remote) window.bastionRemoteRule.fill(remote, rule, JSON.parse(from.dataset.above), from.dataset.groups || 'wsn');
+        if (remote) window.bastionRemoteRule.fill(remote, rule, JSON.parse(from.dataset.above), from.dataset.groups || 'wsan');
         dim(form);
         modes.get(dialog)();
         dialog.showModal();

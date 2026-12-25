@@ -53,12 +53,12 @@ func named(ctx context.Context, uid uint32) *User {
 	if name := AccountOf(ctx, uid); name != "" {
 		return &User{uid, name}
 	}
-	return &User{uid, strconv.Itoa(int(uid))}
+	return &User{uid, strconv.FormatUint(uint64(uid), 10)}
 }
 
 // AccountOf ist der Name zu einer Benutzernummer, auch aus einer Domäne, leer, wenn es sie nicht gibt.
 func AccountOf(ctx context.Context, uid uint32) string {
-	code, out := quiet(ctx, "id", "-un", strconv.Itoa(int(uid)))
+	code, out := quiet(ctx, "id", "-un", strconv.FormatUint(uint64(uid), 10))
 	if code != 0 {
 		return ""
 	}
@@ -172,7 +172,7 @@ var wanted = []string{"DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "XDG_RUNTIME_D
 // Leer, wenn er keinen hat.
 func Command(u User) (command []string, home string) {
 	if sys.Mac {
-		uid := strconv.Itoa(int(u.Key))
+		uid := strconv.FormatUint(uint64(u.Key), 10)
 		return []string{"/bin/launchctl", "asuser", uid, "/usr/bin/sudo", "-n", "-u", "#" + uid}, ""
 	}
 	env := bestEnvironment(u.Key)

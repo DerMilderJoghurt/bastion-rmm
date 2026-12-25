@@ -98,19 +98,19 @@ public sealed class AgentEntity : Customers.IMaintainable
     /// <summary>Server überwacht Bastion von selbst. Arbeitsplätze dürfen aus sein, dort muss es jemand einschalten.</summary>
     public bool Watched => OfflineMonitoring ?? ServerLike;
     public string? EffectiveDeviceType => TypeOf(OsPlatform, DeviceType, DeviceTypeOverride);
-    /// <summary>Server und Netzwerkgeräte mit Agent (ab 0.82.1). Beide laufen immer, deshalb gelten für sie dieselben Regeln: Überwachung, Fernwartung, Zuweisungen an „Server“.</summary>
+    /// <summary>Server und Netzwerkgeräte mit Agent (ab 0.82.1). Beide laufen immer, deshalb gelten für sie dieselben Vorgaben, etwa bei der Überwachung.</summary>
     public bool ServerLike => IsServerLike(EffectiveDeviceType);
-    public static bool IsServerLike(string? type) => type is "Server" or NetworkDeviceKinds.Class;
+    public static bool IsServerLike(string? type) => type is "Server" or NetworkDeviceKinds.AgentClass;
     /// <summary>Ein NAS mit Notebook-Prozessor meldet mitunter das Gehäuse eines Notebooks.</summary>
-    public bool IsNotebook => IsLaptop == true && EffectiveDeviceType != NetworkDeviceKinds.Class;
+    public bool IsNotebook => IsLaptop == true && EffectiveDeviceType != NetworkDeviceKinds.AgentClass;
 
-    /// <summary>Was in <see cref="DeviceType"/> für ein Netzwerkgerät steht: erkannt oder von Hand gewählt.</summary>
-    public static readonly string[] NetworkTypes = [DeviceTypes.Nas, DeviceTypes.Firewall, DeviceTypes.Router, NetworkDeviceKinds.Class];
+    /// <summary>Was in der Datenbank für ein Netzwerkgerät mit Agent steht: erkannt oder von Hand gewählt, bis 0.82.1 ohne „mit Agent“.</summary>
+    public static readonly string[] NetworkTypes = [DeviceTypes.Nas, DeviceTypes.Firewall, DeviceTypes.Router, NetworkDeviceKinds.AgentClass, NetworkDeviceKinds.Class];
     public static string? TypeOf(string? platform, string? detected, string? chosen)
         => Normalize(chosen ?? (platform is "linux" or "freebsd" && !NetworkTypes.Contains(detected) ? "Server" : detected));
 
-    /// <summary>Bastion unterscheidet Server, Workstation und Netzwerkgerät.</summary>
-    public static string? Normalize(string? type) => type switch { null or "" => null, "Server" => "Server", _ => NetworkTypes.Contains(type) ? NetworkDeviceKinds.Class : "Workstation" };
+    /// <summary>Bastion unterscheidet Server, Workstation und Netzwerkgerät mit Agent. Geräte ohne Agent stehen in einer eigenen Tabelle.</summary>
+    public static string? Normalize(string? type) => type switch { null or "" => null, "Server" => "Server", _ => NetworkTypes.Contains(type) ? NetworkDeviceKinds.AgentClass : "Workstation" };
 
     /// <summary>Agent-Zustand als JSON (AgentHealthDto: Windows-Update, ausstehender Neustart, wiederkehrende Fehler; ab 0.17.0).</summary>
     public string? HealthJson { get; set; }

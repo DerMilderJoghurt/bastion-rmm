@@ -155,7 +155,7 @@ public static class DeviceSearch
         var ov = DeviceOverview.From(a, hardware, Read<List<NetworkAdapterDto>>(a.NetworkJson) ?? []);
         List<Entry> rows =
         [
-            One("Computername", a.ComputerName), One("Gerätetyp", ov.Type), One("Betriebssystem", a.OsDescription), One("Version", a.OsDisplayVersion), One("Build", a.OsBuild ?? a.OsVersion), One("Zeitzone", a.TimeZone), One("Domäne", ov.Domain),
+            One("Computername", a.ComputerName), One("Gerätetyp", ov.Type), One("Betriebssystem", a.OsDescription), One("Version", a.OsDisplayVersion), One("Build", a.OsBuild ?? a.OsVersion), One("Zeitzone", ZoneNames.Of(a.TimeZone)), One("Domäne", ov.Domain),
             One("AD-Organisationseinheit", a.AdOu), One("DNS-Hostname", ov.DnsName), One("Letzter Benutzer", DeviceSessions.Last(a)), One("Öffentliche IP", ov.PublicIp), One("Agent-Version", a.AgentVersion), .. a.Tags.Select(t => One("Tag", t)),
         ];
         rows.AddRange(a.Notes.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(line => One("Notizen", line)));

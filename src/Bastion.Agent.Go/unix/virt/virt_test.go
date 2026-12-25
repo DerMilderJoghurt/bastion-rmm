@@ -114,6 +114,20 @@ func TestProxmoxVM(t *testing.T) {
 	eq(t, parseGuest("qemu/1", node(t, `{"memory":"current=4096"}`), node(t, `{}`)).MaxMem, 4<<30)
 }
 
+func TestProxmoxPassthrough(t *testing.T) {
+	config := node(t, `{"hostpci0":"0000:01:00,pcie=1","hostpci1":"02:00.0;0000:02:00.1","hostpci2":"mapping=grafik,pcie=1","hostpci3":"host=0000:09:00.0","hostpci10":"mapping=fehlt","hostpci4":"$(id)","net0":"virtio=bc:24:11:00:00:01,bridge=vmbr0"}`)
+	cards := node(t, `[{"id":"0000:01:00.0","class":"0x020000","vendor_name":"Intel Corporation","device_name":"Ethernet Controller I226-V"},{"id":"0000:01:00.1","class":"0x020000","vendor_name":"Intel Corporation","device_name":"Ethernet Controller I226-V"},
+		{"id":"0000:02:00.0","class":"0x010700","vendor_name":"Broadcom / LSI","device_name":"SAS3008"},{"id":"0000:03:00.0","class":"0x030000","vendor_name":"NVIDIA Corporation","device_name":"TU104"}]`)
+	mapping := node(t, `{"id":"grafik","map":["node=pve2,path=0000:08:00.0,id=10de:1eb8","node=pve1,path=0000:03:00.0,id=10de:1eb8"]}`)
+	var got []string
+	for _, p := range parsePassed(config, "pve1", map[string]*sys.Node{"grafik": &mapping}, cards) {
+		got = append(got, strings.Join([]string{p.Slot, p.Address, sys.Val(p.Name), sys.Val(p.Kind)}, "|"))
+	}
+	eq(t, got, []string{"hostpci0|0000:01:00.0|Intel Ethernet Controller I226-V|network", "hostpci0|0000:01:00.1|Intel Ethernet Controller I226-V|network", "hostpci1|0000:02:00.0|Broadcom / LSI SAS3008|storage", "hostpci1|0000:02:00.1||",
+		"hostpci2|0000:03:00.0|NVIDIA TU104|display", "hostpci3|0000:09:00.0||", "hostpci10|fehlt||"})
+	eq(t, len(parsePassed(node(t, vmConfig), "pve1", nil, sys.Node{})), 0)
+}
+
 func TestProxmoxContainer(t *testing.T) {
 	d := parseGuest("lxc/101", node(t, `{"hostname":"muster-ct","ostype":"debian","cores":2,"memory":1024,"swap":512,"unprivileged":1,"rootfs":"local-lvm:vm-101-disk-0,size=8G","mp0":"/daten,mp=/srv/daten",
 		"net0":"name=eth0,bridge=vmbr0,hwaddr=BC:24:11:00:00:02,ip=192.0.2.11/24,type=veth"}`), node(t, `{"status":"running","cpu":"0.5","cpus":2,"mem":"104857600","maxmem":1073741824,"disk":2147483648,"uptime":60}`))

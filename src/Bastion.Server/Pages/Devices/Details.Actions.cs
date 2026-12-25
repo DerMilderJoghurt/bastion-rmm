@@ -61,9 +61,9 @@ public sealed partial class DetailsModel
     public bool HasMenu => CanRemove || CanInventory || CanPower || CanMessage || CanComputerName || CanConfigure || CanMaintenance || CanUpdateAgent || CanLog || CanEdit || CanBitLocker || CanRustDeskManage || CanRustDeskPasswords;
 
     public static readonly (string Value, string Label)[] DeviceTypes =
-        [("", "Automatisch erkennen"), ("Workstation", "Workstation"), ("Server", "Server"), (NetworkDevices.NetworkDeviceKinds.Class, "Netzwerkgerät")];
+        [("", "Automatisch erkennen"), ("Server", "Server"), ("Workstation", "Workstation"), (NetworkDevices.NetworkDeviceKinds.AgentClass, NetworkDevices.NetworkDeviceKinds.AgentClass)];
 
-    /// <summary>Gängige Zeitzonen (IANA). Der Agent rechnet sie unter Windows in Windows-IDs um.</summary>
+    /// <summary>Gängige Zeitzonen (IANA).</summary>
     public static readonly string[] TimeZones =
     [
         "Europe/Berlin", "Europe/Vienna", "Europe/Zurich", "Europe/London", "Europe/Dublin", "Europe/Lisbon",
@@ -74,11 +74,8 @@ public sealed partial class DetailsModel
         "Asia/Tokyo", "Asia/Singapore", "Australia/Sydney", "Pacific/Auckland",
     ];
 
-    /// <summary>Zeitzone des Geräts als IANA-ID (Windows meldet Windows-IDs).</summary>
-    public string? DeviceTimeZoneIana =>
-        Device.TimeZone?.Split(" (UTC")[0] is not { Length: > 0 } tz ? null
-        : TimeZones.Contains(tz) ? tz
-        : TimeZoneInfo.TryConvertWindowsIdToIanaId(tz, out var iana) ? iana : null;
+    /// <summary>Was die Auswahl vorgibt: die Zone des Geräts, auch wenn sie nicht zu den gängigen gehört.</summary>
+    public string? DeviceTimeZoneIana => Bastion.Server.Assignments.ZoneNames.Of(Device.TimeZone);
 
     private string CurrentUser => User.Identity?.Name ?? "unbekannt";
 
@@ -299,8 +296,14 @@ public sealed partial class DetailsModel
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesConfigure, track: false, ct);
         if (agent is null) return denied!;
-        if (timezone is null || !TimeZones.Contains(timezone)) return BadRequest();
-        var result = await deviceActions.RunAsync(agent, Permissions.DevicesConfigure, AgentActions.TimeZone, new Dictionary<string, string> { ["timezone"] = timezone }, "device.timezone", timezone, ct);
+        if (timezone is null || !TimeZones.Contains(timezone) && timezone != Bastion.Server.Assignments.ZoneNames.Of(agent.TimeZone)) return BadRequest();
+        Dictionary<string, string> args = new() { ["timezone"] = timezone };
+        if (agent.OsPlatform == "windows")
+        {
+            if (Bastion.Server.Assignments.ZoneNames.Windows(timezone) is not { } windows) return Done(id, new(false, $"Zu „{timezone}“ gibt es keine Windows-Zeitzone."));
+            args["windows"] = windows;
+        }
+        var result = await deviceActions.RunAsync(agent, Permissions.DevicesConfigure, AgentActions.TimeZone, args, "device.timezone", timezone, ct);
         if (result.Ok && tracker.IsConnected(id)) await hub.RequestInventoryAsync(tracker, id);
         return Done(id, result);
     }

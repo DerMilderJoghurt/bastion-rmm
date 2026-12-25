@@ -27,7 +27,7 @@
     }
 }
 @* Damit eine nur teilweise abgeschickte Regel nicht alles verstellt *@
-<input type="hidden" name="functions" value="1" />
+<input type="hidden" name="functions" value="2" />
 <div class="rr" data-rr>
 <h3 class="rr-title">Erlaubte Funktionen</h3>
 <div class="table-scroll rr-scroll">
@@ -83,7 +83,7 @@
         <option value="unattended" selected="@(r.Access == "unattended")">Unbeaufsichtigt</option>
         <option value="ask" selected="@(r.Access == "ask")">Mit Abfrage</option>
     </select></label>
-    <label class="field">Server<select name="serverAccess">
+    <label class="field">Server und Netzwerkgeräte mit Agent<select name="serverAccess">
         <option value="unattended" selected="@(r.ServerAccess == "unattended")">Unbeaufsichtigt</option>
         <option value="ask" selected="@(r.ServerAccess == "ask")">Mit Abfrage</option>
     </select></label>

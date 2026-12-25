@@ -82,7 +82,7 @@ public sealed class AssignmentTransfer(BastionDbContext db, AssignmentStore stor
                 s.Exceptions is not { Count: > 0 } ? null : [.. s.Exceptions.Select(e => new Exception(e.Kind, e.Kind == "tag" ? e.Tag! : names.Of(e.Kind, e.Id.ToString())!, string.IsNullOrEmpty(e.Note) ? null : e.Note)).Where(e => e.Name is not null)],
                 s.Tags is { Count: > 0 } ? s.Tags : null, s.SkipGlobals, s.InheritedTags is { Count: > 0 } ? s.InheritedTags : null));
         }
-        return JsonSerializer.Serialize(new File(Format, 1, items), Options);
+        return JsonSerializer.Serialize(new File(Format, 2, items), Options);
     }
 
     // ---- Import ----
@@ -91,7 +91,11 @@ public sealed class AssignmentTransfer(BastionDbContext db, AssignmentStore stor
         try
         {
             if (JsonSerializer.Deserialize<File>(json, Options) is not { Format: Format, Items: { Count: > 0 } items } file) return (null, "Das ist keine Datei mit Zuweisungen aus Bastion.");
-            if (file.Version > 1) return (null, "Die Datei kommt aus einer neueren Bastion-Version. Bitte zuerst Bastion aktualisieren.");
+            if (file.Version > 2) return (null, "Die Datei kommt aus einer neueren Bastion-Version. Bitte zuerst Bastion aktualisieren.");
+            // Bis 0.82.1 schloss „Server“ OPNsense und NAS mit ein. Vorhandene Zuweisungen hat die Migration DeviceClasses umgestellt.
+            if (file.Version < 2)
+                foreach (var n in items.SelectMany(i => i?.Rules ?? []).SelectMany(r => r?.Filter?.Descendants() ?? []).Where(n => n is { Field: "class", Value: "Server", Cmp: "eq" or "neq" }))
+                    (n.Cmp, n.Value) = (n.Cmp == "eq" ? "in" : "notin", $"Server, {NetworkDeviceKinds.AgentClass}");
             return items.Count > MaxItems ? (null, $"Höchstens {MaxItems} Zuweisungen auf einmal.") : items.Any(i => i is null || string.IsNullOrWhiteSpace(i.Name) || i.Rules is not { Count: > 0 }) ? (null, "Die Datei ist beschädigt.") : (file, null);
         }
         catch (System.Exception e) when (e is JsonException or NotSupportedException) { return (null, "Die Datei lässt sich nicht lesen."); }

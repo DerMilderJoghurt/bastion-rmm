@@ -9,6 +9,8 @@ public static partial class CustomFieldRules
 {
     public const int MaxValue = 2000, MaxLongValue = 10_000, MaxScript = 20_000;
     public const int MaxOptions = 100;
+    /// <summary>Netzwerkgeräte mit Agent (ab 0.82.2). Bis dahin zählten sie zu „linux“, die Migration DeviceClasses hat die Felder angepasst.</summary>
+    public const string AgentNetwork = "netagent";
 
     /// <param name="Device">Geräteart, sonst Standort oder Kunde.</param>
     public sealed record Target(string Key, string Label, string One, string Hint, bool Device);
@@ -19,7 +21,8 @@ public static partial class CustomFieldRules
         new("server", "Server", "Server", "Windows-Server", true),
         new("client", "Clients", "Client", "Windows-PCs und Notebooks", true),
         new("mac", "Mac", "Mac", "Alle Macs", true),
-        new("linux", "Linux", "Linux-Gerät", "PCs und Server mit Linux, dazu Firewalls und NAS mit eigenem Agent", true),
+        new("linux", "Linux", "Linux-Gerät", "PCs und Server mit Linux", true),
+        new(AgentNetwork, "Netzwerkgeräte mit Agent", NetworkDevices.NetworkDeviceKinds.AgentClass, "Firewalls, NAS und Router mit Bastion-Agent", true),
         new("network", "Netzwerkgeräte", "Netzwerkgerät", "Geräte ohne Agent", true),
         new("site", "Standort", "Standort", "Am Standort selbst", false),
         new("customer", "Kunde", "Kunde", "Beim Kunden selbst", false),
@@ -32,8 +35,8 @@ public static partial class CustomFieldRules
 
     public static string KindOf(string? platform, string? deviceType) => platform switch
     {
-        "macos" => "mac", "linux" or "freebsd" => "linux", NetworkDevices.NetworkDeviceKinds.Platform => "network",
-        _ => AgentEntity.IsServerLike(deviceType) ? "server" : "client",
+        "macos" => "mac", _ when AgentEntity.Normalize(deviceType) == NetworkDevices.NetworkDeviceKinds.AgentClass => AgentNetwork, "linux" or "freebsd" => "linux", NetworkDevices.NetworkDeviceKinds.Platform => "network",
+        _ => AgentEntity.Normalize(deviceType) == "Server" ? "server" : "client",
     };
 
     public static readonly IReadOnlyDictionary<string, string> Types = new Dictionary<string, string>

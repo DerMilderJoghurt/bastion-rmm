@@ -51,7 +51,7 @@ public sealed class FilterNode
 }
 
 /// <summary>Art eines Filterfelds; bestimmt Operatoren und Eingabe im Editor.</summary>
-public enum FieldKind { Text, Enum, Bool, List, Tags, Version, Rule, Number, Choice, Date, Custom, Pick, Time }
+public enum FieldKind { Text, Enum, Bool, List, Tags, Version, Rule, Number, Choice, Date, Custom, Pick, Time, Class }
 
 public sealed record FilterField(string Key, string Label, FieldKind Kind, string Placeholder, string[]? Options = null);
 
@@ -73,7 +73,7 @@ public static class AssignmentFilter
         new("customerPick", "Kunde", FieldKind.Pick, "Kunde suchen"),
         new("sitePick", "Standort", FieldKind.Pick, "Standort suchen"),
         new("name", "Gerätename", FieldKind.Text, "Gerätename"),
-        new("class", "Geräteklasse", FieldKind.Enum, "", ["Mac", "Linux", "Workstation", "Server", NetworkDeviceKinds.Class]),
+        new("class", "Geräteklasse", FieldKind.Class, "", ["Server", "Workstation", NetworkDeviceKinds.Class, NetworkDeviceKinds.AgentClass, "Linux", "Mac"]),
         new("category", "Netzwerkgerät-Kategorie", FieldKind.Enum, ""),
         new("os", "Betriebssystem", FieldKind.Text, "z. B. Windows Server 2022"),
         new("manufacturer", "Hersteller", FieldKind.Text, "Hersteller"),
@@ -114,6 +114,7 @@ public static class AssignmentFilter
         [FieldKind.Text] = [Eq, Neq, In, NotIn, Contains, NotContains, Starts, Ends, NotStarts, NotEnds, Empty, NotEmpty],
         [FieldKind.List] = [Eq, Neq, In, NotIn, Contains, NotContains, Starts, Ends, NotStarts, NotEnds, Empty, NotEmpty],
         [FieldKind.Enum] = [Eq, Neq],
+        [FieldKind.Class] = [Eq, Neq, In, NotIn],
         [FieldKind.Bool] = [new("eq", "ist")],
         [FieldKind.Tags] = [new("contains", "enthält"), new("notcontains", "enthält nicht"), In, NotIn, Empty, NotEmpty],
         [FieldKind.Version] = [new("eq", "Version ist gleich"), new("neq", "Version ist nicht gleich"), new("ge", "Version mindestens"),

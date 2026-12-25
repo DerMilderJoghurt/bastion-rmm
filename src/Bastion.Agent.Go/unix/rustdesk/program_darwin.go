@@ -74,7 +74,7 @@ func (native) install(ctx context.Context, file string) (err error) {
 func begin(ctx context.Context) error {
 	code, out := sys.Run(ctx, short, "/bin/launchctl", "bootstrap", "system", daemonFile)
 	if uid, ok := desk.MacUser(ctx); ok {
-		sys.Run(ctx, short, "/bin/launchctl", "bootstrap", "gui/"+strconv.Itoa(int(uid)), agentFile)
+		sys.Run(ctx, short, "/bin/launchctl", "bootstrap", "gui/"+strconv.FormatUint(uint64(uid), 10), agentFile)
 	}
 	if code != 0 {
 		line := sys.LastLine(out)
@@ -90,7 +90,7 @@ func begin(ctx context.Context) error {
 func stop(ctx context.Context) {
 	sys.Run(ctx, short, "/bin/launchctl", "bootout", "system/"+daemonLabel)
 	if uid, ok := desk.MacUser(ctx); ok {
-		sys.Run(ctx, short, "/bin/launchctl", "bootout", "gui/"+strconv.Itoa(int(uid))+"/"+agentLabel)
+		sys.Run(ctx, short, "/bin/launchctl", "bootout", "gui/"+strconv.FormatUint(uint64(uid), 10)+"/"+agentLabel)
 	}
 }
 

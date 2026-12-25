@@ -570,12 +570,18 @@ public sealed partial class DetailsModel
         return await TabAsync(agent, AgentActions.Updates, ct);
     }
 
+    /// <summary>
+    /// Mehrere Einträge (ab Agent 0.75.0) stehen in ids, ein einzelner in extra. Getrennt und gekürzt wird genau wie im Agent, sonst sähe er in „ takeover:…“ eine Übernahme
+    /// und die Prüfung der Rechte hier nicht.
+    /// </summary>
+    internal static string[] ExtraItems(string? ids, string? extra)
+        => (string.IsNullOrEmpty(ids) ? extra ?? "" : ids).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
     public async Task<IActionResult> OnPostUpdatesAsync(Guid id, string? op, string? ids, int count, string? extra, string? name, string? quit, CancellationToken ct)
     {
         if (op is not ("scan" or "install" or "extra")) return BadRequest();
         if (quit is not (null or "" or "ask" or "force") || (ids ?? "").Length > 20_000) return BadRequest();
-        // Mehrere Einträge (ab Agent 0.75.0) stehen in ids, ein einzelner in extra.
-        var extras = op != "extra" ? [] : (string.IsNullOrEmpty(ids) ? extra ?? "" : ids).Split(',', StringSplitOptions.RemoveEmptyEntries);
+        var extras = op != "extra" ? [] : ExtraItems(ids, extra);
         var takeover = extras.Any(e => e.StartsWith("takeover:", StringComparison.Ordinal));
         // Auch die Suche nach BIOS und Treibern startet Programme des Herstellers, deshalb dasselbe Recht wie zum Installieren.
         var (agent, denied) = await AuthorizeAsync(id, op == "scan" ? Permissions.UpdatesView

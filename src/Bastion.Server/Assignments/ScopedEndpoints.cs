@@ -61,7 +61,7 @@ public static class ScopedEndpoints
             {
                 var a = (await DeviceAsync(db, id, ct))!;
                 inherited = zones.For(a, inherited: true);
-                reported = a.TimeZone;
+                reported = ZoneNames.Of(a.TimeZone);
                 if (ScheduleZones.DeviceZone(a.TimeZone) is { } zone) (device, deviceNow) = (ScheduleZone.Name(zone), Now(zone));
             }
             else inherited = scope == ScheduleZones.Site ? zones.ForScope(null, null, target.CustomerId, await db.Customers.Where(c => c.Id == target.CustomerId).Select(c => c.Name).FirstAsync(ct)) : zones.ForScope(null, null, null, null);

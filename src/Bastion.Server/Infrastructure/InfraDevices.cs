@@ -114,7 +114,7 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
         // Was der Benutzer in diesem Bereich tun darf, je Kunde gleich.
         var ops = found.Select(f => f.CustomerId ?? Guid.Empty).Distinct().ToDictionary(c => c, c => (IReadOnlyList<string>)[.. Queue.SystemOps.Allowed(kind, p => access.Has(p, c == Guid.Empty ? null : c))]);
         return found.OrderBy(f => f.Hostname, StringComparer.OrdinalIgnoreCase).SelectMany(f => (section.Area is null ? SystemValues(section.Key, f.DataJson, now) : AreaRows.Read(f.DataJson).Select(r => AreaRows.Short(kind, r)))
-            .Select(v => new InfraRow(f.Id, f.Hostname, AgentEntity.IsServerLike(AgentEntity.Normalize(f.Type)), f.IsLaptop == true && AgentEntity.Normalize(f.Type) != NetworkDevices.NetworkDeviceKinds.Class, tracker.IsConnected(f.Id) && f.LastSeenUtc >= cutoff, f.Customer, f.CustomerId, f.Site, v, Computer: f.SystemHostname, Platform: f.OsPlatform, Ops: ops[f.CustomerId ?? Guid.Empty]))).ToList();
+            .Select(v => new InfraRow(f.Id, f.Hostname, AgentEntity.IsServerLike(AgentEntity.Normalize(f.Type)), f.IsLaptop == true && AgentEntity.Normalize(f.Type) != NetworkDevices.NetworkDeviceKinds.AgentClass, tracker.IsConnected(f.Id) && f.LastSeenUtc >= cutoff, f.Customer, f.CustomerId, f.Site, v, Computer: f.SystemHostname, Platform: f.OsPlatform, Ops: ops[f.CustomerId ?? Guid.Empty]))).ToList();
     }
 
     public sealed record Target(Guid Id, string Name, string Platform, string? Computer, string? Customer, string? Site, bool Online, IReadOnlyList<string> Ops);

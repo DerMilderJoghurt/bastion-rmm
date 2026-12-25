@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -198,39 +197,6 @@ func clean(s string) *string {
 		return nil
 	}
 	return &s
-}
-
-// ZoneName ist der Name der Zeitzone, wie ihn das System gerade eingestellt hat.
-func ZoneName() string {
-	if name := strings.TrimPrefix(os.Getenv("TZ"), ":"); name != "" && !strings.HasPrefix(name, "/") {
-		return name
-	}
-	if link, err := os.Readlink("/etc/localtime"); err == nil {
-		if name := zoneOf(link); name != "" {
-			return name
-		}
-	}
-	if name := line("/etc/timezone"); name != "" && !strings.ContainsAny(name, "\n ") {
-		return name
-	}
-	return "UTC"
-}
-
-func zoneOf(link string) string {
-	const folder = "/zoneinfo/"
-	if at := strings.LastIndex(link, folder); at >= 0 {
-		return link[at+len(folder):]
-	}
-	return ""
-}
-
-// zoneLabel schreibt den Abstand zu UTC dazu: „Europe/Berlin (UTC+01:00)“.
-func zoneLabel(name string, now time.Time) string {
-	zone, err := time.LoadLocation(name)
-	if err != nil {
-		zone = time.Local
-	}
-	return name + " (UTC" + now.In(zone).Format("-07:00") + ")"
 }
 
 // boot rundet auf die Sekunde, sonst wäre die Startzeit bei jedem Inventar eine andere.

@@ -17,7 +17,11 @@ public sealed class FieldScripts(IHubContext<AgentHub, IAgentHubClient> hub, Age
 
     private readonly ConcurrentDictionary<Guid, Pending> _pending = [];
 
-    public static string ScriptFor(CustomFieldEntity field, string kind) => kind is "server" or "client" ? field.ScriptWindows : kind is "mac" or "linux" ? field.ScriptUnix : "";
+    /// <param name="windows">Läuft auf dem Gerät Windows? Bei Netzwerkgeräten mit Agent sagt die Geräteart das nicht.</param>
+    public static string ScriptFor(CustomFieldEntity field, string kind, bool windows = false) => kind switch
+    {
+        "server" or "client" => field.ScriptWindows, "mac" or "linux" => field.ScriptUnix, CustomFieldRules.AgentNetwork => windows ? field.ScriptWindows : field.ScriptUnix, _ => "",
+    };
 
     /// <summary>Kann dieser Typ per Skript gefüllt werden? Passwörter liefen sonst im Klartext durch Protokolle des Geräts.</summary>
     public static bool Allowed(string type) => type is not ("password" or "user");
@@ -29,7 +33,7 @@ public sealed class FieldScripts(IHubContext<AgentHub, IAgentHubClient> hub, Age
         var kind = CustomFieldRules.KindOf(agent);
         var fields = (await db.CustomFields.AsNoTracking().Where(f => f.Targets.Contains(kind) && (f.ScriptWindows != "" || f.ScriptUnix != "")
                 && !db.CustomFieldValues.Any(v => v.FieldId == f.Id && v.TargetId == agentId && !v.Scripted)).ToListAsync(ct))
-            .Where(f => Allowed(f.Type) && ScriptFor(f, kind).Length > 0).ToList();
+            .Where(f => Allowed(f.Type) && ScriptFor(f, kind, agent.OsPlatform == "windows").Length > 0).ToList();
         var reach = await FieldReach.LoadAsync(db, fields, "device", [agentId], ct);
         fields.RemoveAll(f => !reach.Covers(f, agentId));
         if (fields.Count == 0 || tracker.ConnectionIdOf(agentId) is not { } connection) return;
@@ -39,7 +43,7 @@ public sealed class FieldScripts(IHubContext<AgentHub, IAgentHubClient> hub, Age
         if (_pending.Values.Any(p => p.Agent == agentId && p.Test is null)) return;
         var run = Guid.NewGuid();
         _pending[run] = new(agentId, [.. fields.Select(f => f.Id)], now, null);
-        try { await hub.Clients.Client(connection).RunFieldScripts(run, [.. fields.Select(f => new FieldScriptDto(f.Id, ScriptFor(f, kind)))]); }
+        try { await hub.Clients.Client(connection).RunFieldScripts(run, [.. fields.Select(f => new FieldScriptDto(f.Id, ScriptFor(f, kind, agent.OsPlatform == "windows")))]); }
         catch { _pending.TryRemove(run, out _); throw; }
     }
 

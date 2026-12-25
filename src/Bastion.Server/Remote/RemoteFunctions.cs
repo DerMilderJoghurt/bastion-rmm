@@ -12,29 +12,29 @@ public static class RemoteFunctions
     public const string Remote = "remote", Background = "background", RustDesk = "rustdesk", Console = "console", Shell = "shell", Files = "files", Registry = "registry", Events = "events",
         Processes = "processes", Services = "services", Autostart = "autostart", Ssh = "ssh", Rdp = "rdp", Vpn = "vpn", Network = "vpnnet", Web = "web", Router = "router";
 
-    public const char Workstation = 'w', Server = 's', NetworkDevice = 'n';
-    public static readonly IReadOnlyList<(char Key, string Label)> Groups = [(Workstation, "Workstations und Macs"), (Server, "Server"), (NetworkDevice, "Netzwerkgeräte")];
+    public const char Workstation = 'w', Server = 's', AgentNetwork = 'a', NetworkDevice = 'n';
+    public static readonly IReadOnlyList<(char Key, string Label)> Groups = [(Workstation, "Workstations und Macs"), (Server, "Server"), (AgentNetwork, "Netzwerkgeräte mit Agent"), (NetworkDevice, "Netzwerkgeräte")];
 
     private const string Control = "Fernsteuern", System = "Befehle, Dateien und System", Net = "Netzwerk";
 
     public static readonly IReadOnlyList<RemoteFunction> All =
     [
-        new(Remote, "Fernwartung", "Bildschirm sehen und steuern", Control, "ws", "M3 4h18v12H3zM8 20h8M12 16v4"),
-        new(Background, "Hintergrundmodus", "Programme auf einer verborgenen Arbeitsfläche", Control, "ws", "M3 4h12v9H3zM9 13v5h12V9h-6"),
-        new(RustDesk, "RustDesk", "Öffnen und Passwort anzeigen. Wer das Passwort schon kennt, kommt weiter auf das Gerät.", Control, "ws", "M3 4h18v12H3zM8 20h8M12 16v4M9 7.5L6.5 10 9 12.5M15 7.5l2.5 2.5-2.5 2.5"),
-        new(Console, "Konsole virtueller Maschinen", "Hyper-V, Proxmox und Container", Control, "ws", "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"),
-        new(Shell, "Terminal", "PowerShell, cmd und bash, auch als Benutzer", System, "ws", "M3 4h18v16H3zM7 9l3 3-3 3M12 15h5"),
-        new(Files, "Dateibrowser", "Auch im Fenster der Fernwartung", System, "ws", "M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"),
-        new(Registry, "Registrierungs-Editor", "", System, "ws", "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 16.5h7M16.5 13v7"),
-        new(Events, "Ereignisanzeige", "", System, "ws", "M4 4h16v16H4zM8 9h8M8 13h8M8 17h5"),
-        new(Processes, "Taskmanager", "", System, "ws", "M3 12h4l3-8 4 16 3-8h4"),
-        new(Services, "Dienste", "", System, "ws", "M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01"),
-        new(Autostart, "Autostart und Aufgaben", "", System, "ws", "M12 7v5l3 3M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z"),
-        new(Ssh, "SSH", "Über Bastion Connect", Net, "wsn", "M5 8l4 4-4 4M11 16h8"),
-        new(Rdp, "RDP", "Über Bastion Connect", Net, "wsn", "M3 4h18v12H3zM8 20h8M10 8l4 2-4 2z"),
-        new(Vpn, "VPN zum Gerät", "Alle Ports dieses Geräts", Net, "ws", "M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z"),
-        new(Network, "VPN ins Netz", "Zum Netz hinter dem Gerät, auch Netzwerkscan", Net, "wsn", "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4"),
-        new(Web, "Weboberflächen im Netz", "Ohne VPN direkt im Browser, zum Beispiel Router und NAS", Net, "wsn", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"),
+        new(Remote, "Fernwartung", "Bildschirm sehen und steuern", Control, "wsa", "M3 4h18v12H3zM8 20h8M12 16v4"),
+        new(Background, "Hintergrundmodus", "Programme auf einer verborgenen Arbeitsfläche", Control, "wsa", "M3 4h12v9H3zM9 13v5h12V9h-6"),
+        new(RustDesk, "RustDesk", "Öffnen und Passwort anzeigen. Wer das Passwort schon kennt, kommt weiter auf das Gerät.", Control, "wsa", "M3 4h18v12H3zM8 20h8M12 16v4M9 7.5L6.5 10 9 12.5M15 7.5l2.5 2.5-2.5 2.5"),
+        new(Console, "Konsole virtueller Maschinen", "Hyper-V, Proxmox und Container", Control, "wsa", "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"),
+        new(Shell, "Terminal", "PowerShell, cmd und bash, auch als Benutzer", System, "wsa", "M3 4h18v16H3zM7 9l3 3-3 3M12 15h5"),
+        new(Files, "Dateibrowser", "Auch im Fenster der Fernwartung", System, "wsa", "M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"),
+        new(Registry, "Registrierungs-Editor", "", System, "wsa", "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 16.5h7M16.5 13v7"),
+        new(Events, "Ereignisanzeige", "", System, "wsa", "M4 4h16v16H4zM8 9h8M8 13h8M8 17h5"),
+        new(Processes, "Taskmanager", "", System, "wsa", "M3 12h4l3-8 4 16 3-8h4"),
+        new(Services, "Dienste", "", System, "wsa", "M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01"),
+        new(Autostart, "Autostart und Aufgaben", "", System, "wsa", "M12 7v5l3 3M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z"),
+        new(Ssh, "SSH", "Über Bastion Connect", Net, "wsan", "M5 8l4 4-4 4M11 16h8"),
+        new(Rdp, "RDP", "Über Bastion Connect", Net, "wsan", "M3 4h18v12H3zM8 20h8M10 8l4 2-4 2z"),
+        new(Vpn, "VPN zum Gerät", "Alle Ports dieses Geräts", Net, "wsa", "M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z"),
+        new(Network, "VPN ins Netz", "Zum Netz hinter dem Gerät, auch Netzwerkscan", Net, "wsan", "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4"),
+        new(Web, "Weboberflächen im Netz", "Ohne VPN direkt im Browser, zum Beispiel Router und NAS", Net, "wsan", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"),
         new(Router, "Router steuern", "Neu starten, WLAN und Portfreigaben über TR-064", Net, "n", "M4 14h16v5H4zM8 16.5h.01M12 16.5h.01M8 14V7M16 14V7"),
     ];
 
@@ -45,7 +45,9 @@ public static class RemoteFunctions
     public static string Of(char group, string function) => $"{group}.{function}";
     public static RemoteFunction Find(string key) => All.First(f => f.Key == key);
 
-    public static char GroupOf(AgentEntity agent) => agent.ServerLike ? Server : Workstation;
+    public static char GroupOf(AgentEntity agent) => agent.EffectiveDeviceType switch { "Server" => Server, NetworkDevices.NetworkDeviceKinds.AgentClass => AgentNetwork, _ => Workstation };
+    /// <summary>Kunde, Standort und Zuweisung legen für alle Gerätearten fest.</summary>
+    public const string AllGroups = "wsan";
 
     /// <summary>Die Funktion hinter einem Recht. SSH, RDP und VPN zum Gerät teilen sich eins, die unterscheidet <see cref="ForConnect"/>.</summary>
     public static string? For(string permission) => permission switch

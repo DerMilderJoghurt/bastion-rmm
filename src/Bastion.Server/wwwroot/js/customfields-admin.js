@@ -148,7 +148,7 @@
         $('[data-cf-inherit]').hidden = !above; $('[data-cf-heirs]').hidden = !above || !inheritOn.checked;
         // Am Standort kommt nur etwas an, wenn das Feld beim Kunden steht.
         heirs[0].closest('label').hidden = !on(['customer']);
-        const windows = on(['server', 'client']), unix = on(['mac', 'linux']);
+        const windows = on(['server', 'client']), unix = on(['mac', 'linux', 'netagent']);
         $('[data-cf-scripts]').hidden = !data.canScripts || secret || type.value === 'user' || !(windows || unix);
         $('[data-cf-script="windows"]').hidden = !windows; $('[data-cf-script="unix"]').hidden = !unix;
         $('[data-cf-script-state]').textContent = (windows && F.scriptWindows.value.trim()) || (unix && F.scriptUnix.value.trim()) ? 'An' : 'Aus';

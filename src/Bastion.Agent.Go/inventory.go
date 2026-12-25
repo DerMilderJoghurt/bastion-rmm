@@ -485,28 +485,9 @@ func collectDetails() systemDetails {
 	if boot := bootTime(); !boot.IsZero() {
 		d.BootTimeUtc = tool.Ptr(boot.UTC().Truncate(time.Second))
 	}
-	d.TimeZone = tool.Optional(timeZone())
+	d.TimeZone = tool.Ptr(tool.ZoneName())
 	d.Virtualization = tool.Optional(virtualKind())
 	return d
-}
-
-func timeZone() string {
-	if name := tool.ReadText("/etc/timezone"); name != "" && !strings.Contains(name, "\n") {
-		return name
-	}
-	if name := tool.ReadText("/var/db/zoneinfo"); name != "" {
-		return name
-	}
-	if link, err := os.Readlink("/etc/localtime"); err == nil {
-		if _, name, ok := strings.Cut(link, "zoneinfo/"); ok {
-			return name
-		}
-	}
-	name, offset := time.Now().Zone()
-	if offset == 0 {
-		return "UTC"
-	}
-	return name
 }
 
 // ---- Netzwerk ----

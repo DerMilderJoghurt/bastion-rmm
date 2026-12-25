@@ -3,6 +3,31 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.82.2] - 2026-12-25
+
+Agent version: 0.86.2, Bastion Connect: 1.17.2 (unchanged). Bastion adjusts the database on the first start.
+
+**Before you update:** The serial number, time zone, passed-through devices and CPU usage of virtual machines come from the agent. They are only correct once the device runs agent version 0.86.2.
+
+### Changed
+- **SNMP**: The Windows agent uses the library Lextm.SharpSnmpLib 13. Switches, printers and other devices are read as before.
+- **Four categories**: Bastion distinguishes “Server”, “Workstation”, “Network device” and “Network device with agent” everywhere. OPNsense, NAS and routers with an agent get the new category automatically, and it can be chosen under “Change device type”.
+  - Existing assignments keep applying to the same devices: the condition “Class is Server” becomes “Server or network device with agent” during the update. This also covers “If” branches in check packages and importing older files.
+  - Custom fields, remote control permissions, the cockpit, the alert overview and the customer list show the category separately. For remote control it starts with the settings of the servers.
+  - The class in assignments now also offers “is one of” and “is none of”.
+- **Time zone**: The name of the zone, such as “Europe/Berlin”, is shown everywhere, also for Windows.
+- **Buttons**: Usable buttons are clearly visible all over Bastion, with light text and a border. Only disabled ones are grey.
+- **Virtual machines on Proxmox**: Passed-through network cards are listed by name under “Network”. Graphics cards, controllers and other passed-through devices have their own table.
+
+### Fixed
+- **Serial number on QNAP**: Bastion shows the serial number of the NAS.
+- **Changing the time zone on Windows**: This failed for zones such as “Europe/Berlin”.
+- **CPU usage in the window of a virtual machine**: On Proxmox it always showed 0.0 %.
+- **Speed of network devices**: Some modems and routers report a fixed 10 or 100 Mbit/s over SNMP without measuring the port. Bastion shows “–” there instead of a wrong value and no longer discards faster traffic as a measuring error.
+- **Agent for Linux, Mac and small devices**: If the server address is an IP address without a fingerprint, the certificate now has to be valid for that address.
+- **File browser on Linux and Mac**: Copying and uploading no longer follow links in the target folder to other places, and “Read-only” no longer changes the target of a link.
+- **Other sources**: Taking over a program now always requires the “Install software” permission.
+
 ## [0.82.1] - 2026-12-25
 
 Agent version: 0.86.1, Bastion Connect: 1.17.2.

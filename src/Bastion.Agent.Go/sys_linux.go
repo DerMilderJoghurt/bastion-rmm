@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -76,6 +77,9 @@ func rawDmi(name string) string {
 	return v
 }
 
+// serialPattern lässt nur durch, was eine Seriennummer sein kann, keine Fehlermeldung eines Programms.
+var serialPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9\-]{3,63}$`)
+
 func platformDetails() systemDetails {
 	host, _ := os.Hostname()
 	display, build := osVersions()
@@ -89,6 +93,12 @@ func platformDetails() systemDetails {
 		d.Manufacturer = tool.Ptr("QNAP")
 		if text, err := tool.Output(5*time.Second, "getsysinfo", "model"); err == nil {
 			d.Model = tool.Optional(text)
+		}
+		// Auf ARM gibt es kein BIOS, dort kennt nur dieses Programm die Seriennummer.
+		if text, err := tool.Output(5*time.Second, "get_hwsn"); err == nil {
+			if text = strings.TrimSpace(text); serialPattern.MatchString(text) {
+				d.SerialNumber = &text
+			}
 		}
 	}
 	// Raspberry Pi, Router und andere ohne BIOS stellen sich im Gerätebaum vor.
@@ -109,8 +119,8 @@ var virtualKind = sync.OnceValue(func() string {
 func platformFirmware() firmware {
 	f := firmware{CPU: tool.Optional(cpuModel()), Architecture: tool.Ptr(architecture()), BiosVendor: tool.Optional(dmi("bios_vendor")), BiosVersion: tool.Optional(dmi("bios_version")), BiosDate: tool.Optional(dmi("bios_date")),
 		BoardVendor: tool.Optional(dmi("board_vendor")), BoardModel: tool.Optional(dmi("board_name")), BoardSerial: tool.Optional(dmi("board_serial")), MachineID: tool.Optional(dmi("product_uuid"))}
-	if t := tool.Number(dmi("chassis_type")); t > 0 {
-		f.ChassisType = tool.Ptr(int(t))
+	if t := tool.Int(dmi("chassis_type")); t > 0 {
+		f.ChassisType = tool.Ptr(t)
 	}
 	cores, sockets := map[string]bool{}, map[string]bool{}
 	dirs, _ := filepath.Glob("/sys/devices/system/cpu/cpu[0-9]*/topology")
@@ -235,7 +245,7 @@ func parseRoutes(lines []string) []route {
 		}
 		mask := ip(f[7]).As4()
 		ones, _ := net.IPMask(mask[:]).Size()
-		r := route{Target: fmt.Sprintf("%s/%d", ip(f[1]), ones), Interface: tool.Optional(f[0]), Metric: tool.Ptr(int(tool.Number(f[6])))}
+		r := route{Target: fmt.Sprintf("%s/%d", ip(f[1]), ones), Interface: tool.Optional(f[0]), Metric: tool.Ptr(tool.Int(f[6]))}
 		if f[2] != "00000000" {
 			r.Gateway = tool.Ptr(ip(f[2]).String())
 		}

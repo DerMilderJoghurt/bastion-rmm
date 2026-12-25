@@ -710,7 +710,13 @@ public sealed record PveGuestDto(string Id, int VmId, string Type, string Name, 
 /// <param name="Uuid">UUID der VM aus smbios1, dieselbe sieht auch das Gastsystem (ab Agent 0.82.0).</param>
 public sealed record PveDetailDto(string Status, string? Os, string? HostName, long Uptime, bool AutoStart, string? GuestAgent, string? Machine, string? Bios, bool? Unprivileged,
     int Cpus, string? CpuLayout, string? CpuType, double Cpu, long Mem, long MaxMem, long? MemoryMin, long? Swap,
-    IReadOnlyList<VmNetworkDto> Network, IReadOnlyList<VmDiskDto> Disks, string? Uuid = null);
+    IReadOnlyList<VmNetworkDto> Network, IReadOnlyList<VmDiskDto> Disks, string? Uuid = null, IReadOnlyList<PvePassthroughDto>? Passthrough = null);
+
+/// <summary>Ein PCI-Gerät des Hosts, das eine VM für sich allein hat (ab Agent 0.86.2).</summary>
+/// <param name="Slot">Anschluss in der VM, etwa „hostpci0“.</param>
+/// <param name="Address">PCI-Adresse am Host, ohne sie der Name der Zuordnung.</param>
+/// <param name="Kind">network, display, storage, usb, audio oder null.</param>
+public sealed record PvePassthroughDto(string Slot, string Address, string? Name = null, string? Kind = null);
 
 /// <summary>Einzelheiten zu einem Docker-Container (ab Agent 0.68.0).</summary>
 /// <param name="CpuLimit">Kerne, null = unbegrenzt.</param>

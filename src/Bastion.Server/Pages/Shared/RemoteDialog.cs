@@ -9,7 +9,7 @@ namespace Bastion.Server.Pages.Shared;
 public sealed record RemoteDialog(string Scope, Guid Id, string Name, RemoteRule? Own, RemoteSource Inherited, string Back, string? Hint = null)
 {
     /// <summary>Gerätearten, die der Dialog zeigt. Bei Kunden und Standorten alle.</summary>
-    public string Groups { get; init; } = "wsn";
+    public string Groups { get; init; } = RemoteFunctions.AllGroups;
 
 
     public static RemoteDialog ForDevice(Data.AgentEntity device, RemoteSource inherited)

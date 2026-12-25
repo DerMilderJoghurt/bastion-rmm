@@ -35,7 +35,7 @@ public sealed record CockpitDevice(Guid Id, string Name, Guid? CustomerId, strin
 {
     public bool IsServer => Type == "Server";
     /// <summary>Netzwerkgerät mit Agent, etwa eine OPNsense oder ein NAS (ab 0.82.1).</summary>
-    public bool IsNetwork => Type == NetworkDevices.NetworkDeviceKinds.Class;
+    public bool IsNetwork => Type == NetworkDevices.NetworkDeviceKinds.AgentClass;
     public bool IsWindows => Platform == "windows";
 }
 
@@ -106,9 +106,9 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
                 var network = await NetworkOfflineAsync(s.Access, ct);
                 var gone = all.Where(d => !d.Online && (d.IsServer || d.IsNetwork || d.Watched)).ToList();
                 var missing = gone.Where(d => d.State.Key == "offline").ToList();
-                int servers = missing.Count(d => d is { Maintenance: false, IsServer: true, Watched: true }), clients = missing.Count(d => d is { Maintenance: false, IsServer: false, IsNetwork: false }), devices = network.Count(d => !d.Maintenance) + missing.Count(d => d is { Maintenance: false, IsNetwork: true, Watched: true }), removed = gone.Count(d => d.State.Key == "removed");
+                int servers = missing.Count(d => d is { Maintenance: false, IsServer: true, Watched: true }), clients = missing.Count(d => d is { Maintenance: false, IsServer: false, IsNetwork: false }), boxes = missing.Count(d => d is { Maintenance: false, IsNetwork: true, Watched: true }), devices = network.Count(d => !d.Maintenance), sum = servers + clients + boxes + devices, removed = gone.Count(d => d.State.Key == "removed");
                 List<Guid> down = Ids(gone.Where(d => d.State.Key == "down")), idle = Ids(missing.Where(d => d is { Maintenance: false, Watched: false })), care = [.. Ids(missing.Where(d => d.Maintenance)), .. network.Where(d => d.Maintenance).Select(d => d.Id)];
-                return new(N(servers + clients + devices), servers + clients + devices > 0 ? "bad" : "ok", OfflineNote(servers, devices, clients) + (removed > 0 ? $" · {N(removed)} ohne Agent (deinstalliert)" : ""),
+                return new(N(sum), sum > 0 ? "bad" : "ok", OfflineNote(servers, devices, clients, boxes) + (removed > 0 ? $" · {N(removed)} ohne Agent (deinstalliert)" : ""),
                     Devices: [.. Ids(gone), .. network.Select(d => d.Id)])
                 {
                     Extras = [
@@ -359,12 +359,13 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
     }
 
     /// <summary>Woraus sich die Zahl der Ausfälle zusammensetzt.</summary>
-    internal static string OfflineNote(int servers, int network, int clients = 0)
+    internal static string OfflineNote(int servers, int network, int clients = 0, int boxes = 0)
     {
         List<string> parts = [];
         if (servers > 0) parts.Add($"{N(servers)} Server");
         if (clients > 0) parts.Add(Count(clients, "Client", "Clients"));
         if (network > 0) parts.Add(Count(network, "Netzwerkgerät", "Netzwerkgeräte"));
+        if (boxes > 0) parts.Add(Count(boxes, "Netzwerkgerät mit Agent", "Netzwerkgeräte mit Agent"));
         return parts.Count == 0 ? "Nichts ist ausgefallen" : string.Join(", ", parts);
     }
 

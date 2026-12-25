@@ -38,13 +38,13 @@ public class DeviceTypeTests
         => Assert.Equal(expected, DeviceTypes.Of(platform, null, Details(maker, model, virtualization)));
 
     [Theory]
-    [InlineData("freebsd", "Firewall", null, "Netzwerkgerät", "firewall")]
-    [InlineData("linux", "Router", null, "Netzwerkgerät", "router")]
-    [InlineData("linux", "NAS", null, "Netzwerkgerät", "nas")]
+    [InlineData("freebsd", "Firewall", null, "Netzwerkgerät mit Agent", "firewall")]
+    [InlineData("linux", "Router", null, "Netzwerkgerät mit Agent", "router")]
+    [InlineData("linux", "NAS", null, "Netzwerkgerät mit Agent", "nas")]
     [InlineData("linux", "NAS", "Server", "Server", "server")]
     [InlineData("linux", "NAS", "Workstation", "Workstation", "workstation")]
-    [InlineData("linux", "NAS", "Netzwerkgerät", "Netzwerkgerät", "nas")]
-    [InlineData("windows", "Workstation", "Netzwerkgerät", "Netzwerkgerät", "other")]
+    [InlineData("linux", "NAS", "Netzwerkgerät", "Netzwerkgerät mit Agent", "nas")]
+    [InlineData("windows", "Workstation", "Netzwerkgerät mit Agent", "Netzwerkgerät mit Agent", "other")]
     [InlineData("linux", "Server", null, "Server", "server")]
     [InlineData("linux", null, null, "Server", "server")]
     [InlineData("windows", "Laptop", null, "Workstation", "workstation")]
@@ -56,14 +56,48 @@ public class DeviceTypeTests
     }
 
     [Fact]
-    public void StaysUnderTheRulesForServers()
+    public void AgentDevicesAreTheirOwnClass()
     {
         var firewall = new AgentEntity { OsPlatform = "freebsd", DeviceType = "Firewall" };
         Assert.True(firewall.Watched);
-        Assert.Equal(RemoteFunctions.Server, RemoteFunctions.GroupOf(firewall));
-        Assert.Equal(["Linux", "Netzwerkgerät", "Server"], AssignmentLoader.ClassesOf("freebsd", "Firewall", null));
+        Assert.Equal(RemoteFunctions.AgentNetwork, RemoteFunctions.GroupOf(firewall));
+        Assert.Equal(["Linux", "Netzwerkgerät mit Agent"], AssignmentLoader.ClassesOf("freebsd", "Firewall", null));
         Assert.Equal(["Linux", "Server"], AssignmentLoader.ClassesOf("linux", "NAS", "Server"));
-        Assert.Equal("linux", Bastion.Server.CustomFields.CustomFieldRules.KindOf(firewall));
+        Assert.Equal("netagent", Bastion.Server.CustomFields.CustomFieldRules.KindOf(firewall));
+        // Die Alarmübersicht hat nur, was der Agent erkannt hat.
+        Assert.Equal("netagent", Bastion.Server.CustomFields.CustomFieldRules.KindOf("linux", "NAS"));
+    }
+
+    [Theory]
+    [InlineData("in", "Server, Netzwerkgerät mit Agent", true, true, false)]
+    [InlineData("notin", "Server, Netzwerkgerät mit Agent", false, false, true)]
+    [InlineData("eq", "Server", true, false, false)]
+    [InlineData("eq", "Netzwerkgerät", false, false, true)]
+    [InlineData("neq", "Netzwerkgerät mit Agent", true, false, true)]
+    public void ConditionsKeepTheFourApart(string cmp, string value, bool server, bool nas, bool printer)
+    {
+        var node = AssignmentFilter.Sanitize(new() { Op = "and", Items = [new() { Field = "class", Cmp = cmp, Value = value }] });
+        RuleDefinition rule = new(Guid.NewGuid(), "x", AllCustomers: true, new HashSet<Guid>(), new HashSet<Guid>(), node);
+        bool Hit(params string[] classes) => new AssignmentEvaluator(new Dictionary<Guid, RuleDefinition> { [rule.Id] = rule }).Matches(rule, new(Guid.NewGuid(), "x", classes, "", null, null, null, [], null, null, null, null, [], []));
+        Assert.Equal((server, nas, printer), (Hit("Linux", "Server"), Hit([.. AssignmentLoader.ClassesOf("linux", "NAS", null)]), Hit(NetworkDeviceKinds.Class)));
+    }
+
+    [Fact]
+    public void OldFilesMeanBothWithServer()
+    {
+        const string Rule = """{"format":"bastion-assignments","version":1,"items":[{"name":"Alle","rules":[{"filter":{"op":"and","items":[{"field":"class","cmp":"neq","value":"Server"}]}}]}]}""";
+        FilterNode Of(string json) => AssignmentTransfer.Parse(json).File!.Items![0].Rules![0].Filter!.Items![0];
+        Assert.Equal(("notin", "Server, Netzwerkgerät mit Agent"), (Of(Rule).Cmp, Of(Rule).Value));
+        Assert.Equal(("neq", "Server"), (Of(Rule.Replace("\"version\":1", "\"version\":2")).Cmp, Of(Rule.Replace("\"version\":1", "\"version\":2")).Value));
+    }
+
+    [Fact]
+    public void OldRemoteRulesCoverThemLikeServers()
+    {
+        var old = RemoteRule.Parse("""{"allow":{"s.shell":false,"w.files":false}}""")!;
+        Assert.Equal(["a.shell", "s.shell", "w.files"], old.Allow!.Keys.Order());
+        // Einmal gespeichert, gilt nur noch, was für sie selbst dasteht.
+        Assert.Equal(["s.shell"], RemoteRule.Parse((old with { Allow = new Dictionary<string, bool> { ["s.shell"] = false } }).ToJson())!.Allow!.Keys);
     }
 
     [Theory]
@@ -119,7 +153,7 @@ public class DeviceTypeTests
 
     [Theory]
     [InlineData("nas", new[] { "NAS" })]
-    [InlineData("Netzwerkgerät", new[] { "NAS", "Firewall", "Router", "Netzwerkgerät" })]
+    [InlineData("Netzwerkgerät", new[] { "NAS", "Firewall", "Router", "Netzwerkgerät mit Agent", "Netzwerkgerät" })]
     [InlineData("drucker", new string[0])]
     public void SearchFindsTheKind(string word, string[] expected)
         => Assert.Equal(expected, new SearchWord(word, "", new Dictionary<Guid, string>(), SearchWords.KindsWith(word)).NetworkTypes);

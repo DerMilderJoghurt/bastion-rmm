@@ -17,10 +17,11 @@ public class SmallRules0761Tests
 
     [Theory]
     [InlineData(0, 0, 0, "Nichts ist ausgefallen")]
+    [InlineData(2, 1, 0, "2 Server, 1 Netzwerkgerät, 3 Netzwerkgeräte mit Agent", 3)]
     [InlineData(1, 0, 0, "1 Server")]
     [InlineData(2, 1, 1, "2 Server, 1 Client, 1 Netzwerkgerät")]
     [InlineData(0, 2, 3, "3 Clients, 2 Netzwerkgeräte")]
-    public void Offline_tile_names_its_parts(int servers, int network, int clients, string expected) => Assert.Equal(expected, CockpitMetrics.OfflineNote(servers, network, clients));
+    public void Offline_tile_names_its_parts(int servers, int network, int clients, string expected, int boxes = 0) => Assert.Equal(expected, CockpitMetrics.OfflineNote(servers, network, clients, boxes));
 
     [Theory]
     [InlineData("Server", null, true)]

@@ -6,8 +6,10 @@ namespace Bastion.Server.NetworkDevices;
 /// </summary>
 public static class NetworkDeviceKinds
 {
-    /// <summary>Klasse in der Geräteliste und in Zuweisungen.</summary>
+    /// <summary>Klasse in der Geräteliste und in Zuweisungen: Geräte ohne Agent.</summary>
     public const string Class = "Netzwerkgerät";
+    /// <summary>Klasse von OPNsense, NAS und Routern mit Agent (ab 0.82.2).</summary>
+    public const string AgentClass = "Netzwerkgerät mit Agent";
     /// <summary>Kennung statt des Betriebssystems, wo eine Plattform gebraucht wird.</summary>
     public const string Platform = "network";
     public const string Other = "other";
@@ -114,9 +116,9 @@ public static class NetworkDeviceKinds
     public static Kind ForAgent(Data.AgentEntity a) => ForAgent(a.OsPlatform, a.DeviceType, a.DeviceTypeOverride, a.IsLaptop);
     /// <summary>Netzwerkgeräte mit Agent (ab 0.82.1) sind NAS, Firewall oder Router. Von Hand so eingestufte bleiben beim Oberbegriff.</summary>
     public static Kind ForAgent(string? platform, string? detected, string? chosen, bool? laptop)
-        => Data.AgentEntity.TypeOf(platform, detected, chosen) is var type && type != Class ? ForAgent(type, laptop)
+        => Data.AgentEntity.TypeOf(platform, detected, chosen) is var type && type != AgentClass ? ForAgent(type, laptop)
             : detected switch { Agents.DeviceTypes.Nas => Find("nas"), Agents.DeviceTypes.Firewall => Find("firewall"), Agents.DeviceTypes.Router => Find("router"), _ => AnyNetwork };
-    private static readonly Kind AnyNetwork = new(Other, Class, Other, "hellblau");
+    private static readonly Kind AnyNetwork = new(Other, AgentClass, Other, "hellblau");
 
     /// <summary>Bis 0.70.1 stand in den Regeln der Zuweisungen der Name statt der Kennung.</summary>
     public static string? KeyOf(string? value) => All.Any(k => k.Key == value) ? value : BuiltIn.FirstOrDefault(k => string.Equals(k.Label, value, StringComparison.OrdinalIgnoreCase))?.Key ?? value;

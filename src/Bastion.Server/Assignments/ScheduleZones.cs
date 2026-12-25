@@ -72,7 +72,7 @@ public sealed class ScheduleZones() : ScopedRules<ZoneRule>("timezone")
     }
 
     public static TimeZoneInfo? DeviceZone(string? reported)
-        => reported?.Split(" (UTC")[0] is { Length: > 0 } name && TimeZoneInfo.TryFindSystemTimeZoneById(name, out var zone) ? zone : null;
+        => ZoneNames.Of(reported) is { } name && TimeZoneInfo.TryFindSystemTimeZoneById(name, out var zone) ? zone : null;
 
     /// <summary>
     /// Ortszeit in einen Zeitpunkt umrechnen. Fällt sie in die übersprungene Stunde der Sommerzeit, gilt die nächste gültige Minute. Gibt es sie

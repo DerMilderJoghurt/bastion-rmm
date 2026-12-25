@@ -71,7 +71,7 @@ public static partial class DemoGuard
         // Ein abgeschicktes Formular führt zurück auf die Seite, der Hinweis erscheint dort (demo.js).
         if (ctx.Request.Headers["Sec-Fetch-Mode"] == "navigate" && !HttpMethods.IsGet(ctx.Request.Method) && Uri.TryCreate(ctx.Request.Headers.Referer, UriKind.Absolute, out var from) && from.Authority == ctx.Request.Host.Value)
         {
-            ctx.Response.Cookies.Append("bastion.demo", "1", new CookieOptions { MaxAge = TimeSpan.FromSeconds(20), SameSite = SameSiteMode.Strict, Path = "/" });
+            ctx.Response.Cookies.Append("bastion.demo", "1", new CookieOptions { MaxAge = TimeSpan.FromSeconds(20), SameSite = SameSiteMode.Strict, Secure = ctx.Request.IsHttps, Path = "/" });
             ctx.Response.StatusCode = StatusCodes.Status303SeeOther;
             ctx.Response.Headers.Location = from.PathAndQuery;
             return;

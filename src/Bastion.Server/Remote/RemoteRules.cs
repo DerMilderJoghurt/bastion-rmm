@@ -38,16 +38,25 @@ public sealed record RemoteRule
     public bool? ShowDuration { get; init; }
     /// <summary>Erlaubt oder gesperrt je Schlüssel aus <see cref="RemoteFunctions.Keys"/>. Was fehlt, wird geerbt, ganz oben ist es erlaubt.</summary>
     public IReadOnlyDictionary<string, bool>? Allow { get; init; }
+    /// <summary>1 = kennt Netzwerkgeräte mit Agent als eigene Spalte (ab 0.82.2). Bis dahin galt für sie, was für Server galt.</summary>
+    public int Format { get; init; }
 
     public static RemoteRule? Parse(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return null;
-        try { return JsonSerializer.Deserialize<RemoteRule>(json, JsonSerializerOptions.Web)?.Clean(); }
+        try { return JsonSerializer.Deserialize<RemoteRule>(json, JsonSerializerOptions.Web)?.Upgraded().Clean(); }
         catch (JsonException) { return null; }
     }
 
+    private RemoteRule Upgraded() => Format > 0 || Allow is null ? this : this with
+    {
+        Allow = Allow.Concat(Allow.Where(a => a.Key.StartsWith($"{RemoteFunctions.Server}.", StringComparison.Ordinal)).Select(a => KeyValuePair.Create(RemoteFunctions.AgentNetwork + a.Key[1..], a.Value)))
+            .DistinctBy(a => a.Key).ToDictionary(a => a.Key, a => a.Value),
+    };
+
     public RemoteRule Clean() => this with
     {
+        Format = 1,
         Access = Access == Ask ? Ask : Unattended, ServerAccess = ServerAccess == Ask ? Ask : Unattended,
         Seconds = Math.Clamp(Seconds, MinSeconds, MaxSeconds), Timeout = Timeout == Connect ? Connect : Deny,
         Allow = Allow?.Where(a => RemoteFunctions.IsKnown(a.Key)).OrderBy(a => a.Key, StringComparer.Ordinal).ToDictionary(a => a.Key, a => a.Value) is { Count: > 0 } allow ? allow : null,
@@ -310,6 +319,6 @@ public sealed class RemoteRules(Bastion.Server.Branding.BrandSettings brand)
     {
         var (company, color, logo) = await brand.ForCustomerAsync(db, agent.Site?.Customer, access.Ask || access.Rule.Notice, ct);
         return new(access.Ask, access.Rule.Seconds, access.Rule.Timeout == RemoteRule.Connect, access.Rule.Nobody, access.Rule.Notice, company, color, logo,
-            access.Rule.LockServer == true && RemoteFunctions.GroupOf(agent) == RemoteFunctions.Server, access.Rule.ShowDuration == true);
+            access.Rule.LockServer == true && agent.ServerLike, access.Rule.ShowDuration == true);
     }
 }

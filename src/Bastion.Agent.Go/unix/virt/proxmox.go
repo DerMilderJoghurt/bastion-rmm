@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -29,6 +30,9 @@ var (
 	snapName    = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_\-]{1,39}$`) // so erlaubt es Proxmox
 	diskKey     = regexp.MustCompile(`^(ide|sata|scsi|virtio|efidisk|tpmstate|unused|rootfs|mp)\d*$`)
 	netKey      = regexp.MustCompile(`^net\d+$`)
+	pciKey      = regexp.MustCompile(`^hostpci\d+$`)
+	pciAddress  = regexp.MustCompile(`^(?:[0-9a-f]{4}:)?[0-9a-f]{2}:[0-9a-f]{2}(?:\.[0-7])?$`)
+	mappingName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]+$`)
 	storageName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.\-]{0,99}$`)
 	pveVersion  = regexp.MustCompile(`^\d+(\.\d+){1,3}$`)
 )
@@ -277,6 +281,15 @@ type (
 		Network      []guestNet `json:"network"`
 		Disks        []disk     `json:"disks"`
 		Uuid         *string    `json:"uuid"`
+		Passed       []passed   `json:"passthrough"`
+	}
+	// passed ist ein Gerät des Hosts, das der Gast für sich allein hat (PvePassthroughDto).
+	passed struct {
+		Slot    string  `json:"slot"`
+		Address string  `json:"address"`
+		Name    *string `json:"name"`
+		// Kind ist die Geräteklasse von PCI: network, display, storage, usb, audio oder nichts davon.
+		Kind *string `json:"kind"`
 	}
 	guestNet struct {
 		Name      string   `json:"name"`
@@ -319,8 +332,22 @@ func guestDetail(ctx context.Context, r sys.Request) sys.Result {
 	try := func(to *sys.Node, path string, more ...string) {
 		all.Go(func() { *to, _ = pveGet(ctx, 15*time.Second, path, more...) })
 	}
-	var os, host, net sys.Node
+	var os, host, net, guests, cards sys.Node
+	mappings := map[string]*sys.Node{}
+	if vm {
+		for _, value := range passedValues(config) {
+			if name := option(value, "mapping"); mappingName.MatchString(name) && mappings[name] == nil && len(mappings) < 8 {
+				mappings[name] = &sys.Node{}
+				try(mappings[name], "/cluster/mapping/pci/"+name)
+			}
+		}
+		if len(passedValues(config)) > 0 {
+			try(&cards, "/nodes/"+r.Args["node"]+"/hardware/pci")
+		}
+	}
 	if d.Status == "running" {
+		// Die Auslastung ist ein Vergleich mit der vorigen Messung. Ein einzelner Aufruf von pvesh hat keine und nennt immer 0, der Verbund kennt sie.
+		try(&guests, "/cluster/resources", "--type", "vm")
 		if !vm {
 			try(&net, path+"/interfaces")
 		} else if sys.Val(d.GuestAgent) == "on" {
@@ -341,6 +368,12 @@ func guestDetail(ctx context.Context, r sys.Request) sys.Result {
 	}
 	all.Wait()
 	d.addGuest(vm, os, host, net)
+	for _, g := range parseGuests(guests) {
+		if g.Id == id && g.Cpu > 0 {
+			d.Cpu = g.Cpu
+		}
+	}
+	d.Passed = parsePassed(config, r.Args["node"], mappings, cards)
 	for _, v := range volumes {
 		d.addUsage(v)
 	}
@@ -348,6 +381,87 @@ func guestDetail(ctx context.Context, r sys.Request) sys.Result {
 }
 
 // option liest einen Wert aus „virtio=…,bridge=vmbr0,tag=20“.
+// passedValues sind die Einträge hostpci0, hostpci1 … nach Anschluss.
+func passedValues(config sys.Node) map[string]string {
+	found := map[string]string{}
+	for _, key := range config.Keys() {
+		if value := config.Get(key).Str(); pciKey.MatchString(key) && value != "" {
+			found[key] = value
+		}
+	}
+	return found
+}
+
+// parsePassed liest „0000:01:00.0;0000:01:00.1,pcie=1“, „01:00“ (alle Funktionen der Karte) und „mapping=name“. Fehlt die Liste der Karten, bleibt die Adresse.
+func parsePassed(config sys.Node, node string, mappings map[string]*sys.Node, cards sys.Node) []passed {
+	list := []passed{}
+	values := passedValues(config)
+	for _, slot := range slices.SortedFunc(maps.Keys(values), func(a, b string) int { return cmp.Or(cmp.Compare(len(a), len(b)), cmp.Compare(a, b)) }) {
+		first, _, _ := strings.Cut(values[slot], ",")
+		addresses := cmp.Or(option(values[slot], "host"), first)
+		if name := option(values[slot], "mapping"); name != "" {
+			addresses = ""
+			if m := mappings[name]; m != nil {
+				for _, entry := range m.Get("map").Items() {
+					if option(entry.Text(), "node") == node {
+						addresses = option(entry.Text(), "path")
+						break
+					}
+				}
+			}
+			if addresses == "" {
+				list = append(list, passed{Slot: slot, Address: name})
+				continue
+			}
+		}
+		for _, address := range strings.Split(strings.ToLower(addresses), ";") {
+			if address = strings.TrimSpace(address); !pciAddress.MatchString(address) || len(list) >= 64 {
+				continue
+			}
+			if strings.Count(address, ":") == 1 {
+				address = "0000:" + address
+			}
+			known := false
+			for _, card := range cards.Items() {
+				if id := strings.ToLower(card.Get("id").Text()); id == address || strings.HasPrefix(id, address+".") {
+					known = true
+					list = append(list, passed{slot, id, sys.Str(cardName(card)), sys.Str(cardKind(card.Get("class").Text()))})
+				}
+			}
+			if !known {
+				list = append(list, passed{Slot: slot, Address: address})
+			}
+		}
+	}
+	return list
+}
+
+// cardName macht aus „Intel Corporation“ und „Ethernet Controller I226-V“ einen Namen.
+func cardName(card sys.Node) string {
+	vendor := card.Get("vendor_name").Text()
+	for _, tail := range []string{" Corporation", " Co., Ltd.", ", Inc.", " Inc.", " Limited"} {
+		vendor = strings.TrimSuffix(vendor, tail)
+	}
+	return strings.TrimSpace(sys.Clean(vendor + " " + card.Get("device_name").Text()))
+}
+
+func cardKind(class string) string {
+	class = strings.TrimPrefix(strings.ToLower(class), "0x")
+	switch {
+	case strings.HasPrefix(class, "02"):
+		return "network"
+	case strings.HasPrefix(class, "03"):
+		return "display"
+	case strings.HasPrefix(class, "01"):
+		return "storage"
+	case strings.HasPrefix(class, "0c03"):
+		return "usb"
+	case strings.HasPrefix(class, "04"):
+		return "audio"
+	}
+	return ""
+}
+
 func option(text, key string) string {
 	for _, part := range strings.Split(text, ",") {
 		if k, v, ok := strings.Cut(part, "="); ok && k == key {
@@ -362,7 +476,7 @@ func parseGuest(id string, config, status sys.Node) *GuestDetail {
 	text := func(key string) string { return config.Get(key).Text() }
 	num := func(n sys.Node, key string) int64 { return sys.Val(n.Get(key).Int()) }
 	d := &GuestDetail{Status: cmp.Or(status.Get("status").Text(), "unknown"), Os: osName(text("ostype"), vm), Uptime: num(status, "uptime"), AutoStart: text("onboot") == "1", Cpu: percent(status.Get("cpu")),
-		Mem: num(status, "mem"), MaxMem: num(status, "maxmem"), Network: []guestNet{}, Disks: []disk{}}
+		Mem: num(status, "mem"), MaxMem: num(status, "maxmem"), Network: []guestNet{}, Disks: []disk{}, Passed: []passed{}}
 	if status.Get("qmpstatus").Text() == "paused" {
 		d.Status = "paused"
 	}

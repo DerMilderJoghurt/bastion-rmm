@@ -38,7 +38,7 @@ func linuxDetails(ctx context.Context) details {
 	release := osRelease(sys.File("/etc/os-release"))
 	// Linux-Geräte gelten in Bastion immer als Server.
 	d := details{Manufacturer: dmi("sys_vendor"), Model: dmi("product_name"), SerialNumber: dmi("product_serial"), Domain: domain(host, sys.File("/etc/resolv.conf")), DeviceType: "Server",
-		BootTimeUtc: boot(linuxBoot()), OsBuild: sys.Str(release["VERSION_ID"]), OsDisplayVersion: sys.Str(release["VERSION_CODENAME"]), TimeZone: sys.Ptr(zoneLabel(ZoneName(), time.Now())), Virtualization: sys.Str(VirtualKind())}
+		BootTimeUtc: boot(linuxBoot()), OsBuild: sys.Str(release["VERSION_ID"]), OsDisplayVersion: sys.Str(release["VERSION_CODENAME"]), TimeZone: sys.Ptr(tool.ZoneName()), Virtualization: sys.Str(VirtualKind())}
 	// Raspberry Pi und andere ohne BIOS stellen sich im Gerätebaum vor.
 	if d.Model == nil && !isContainer() {
 		d.Model = clean(strings.TrimRight(sys.File("/proc/device-tree/model"), "\x00"))

@@ -161,7 +161,7 @@ public sealed class IndexModel(BastionDbContext db, AuditLog audit, UserAccess u
         {
             var allowed = FieldScripts.Allowed(field.Type);
             windows = allowed && (targets.Contains("server") || targets.Contains("client")) ? Script(input.ScriptWindows) : "";
-            unix = allowed && (targets.Contains("mac") || targets.Contains("linux")) ? Script(input.ScriptUnix) : "";
+            unix = allowed && (targets.Contains("mac") || targets.Contains("linux") || targets.Contains(CustomFieldRules.AgentNetwork)) ? Script(input.ScriptUnix) : "";
             if (windows.Length > CustomFieldRules.MaxScript || unix.Length > CustomFieldRules.MaxScript) return Fail($"Ein Skript hat höchstens {Numbers.De(CustomFieldRules.MaxScript)} Zeichen.");
         }
 

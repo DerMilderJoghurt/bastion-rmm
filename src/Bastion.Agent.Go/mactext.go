@@ -116,7 +116,7 @@ func parseMacProcesses(text string, times map[int]int64) []process {
 		if m == nil {
 			continue
 		}
-		pid := int(tool.Number(m[1]))
+		pid := tool.Int(m[1])
 		times[pid] = cpuTicks(m[4])
 		list = append(list, process{Pid: pid, Name: path.Base(strings.TrimSpace(m[5])), Memory: tool.Number(m[3]) * 1024, User: tool.Ptr(m[2])})
 	}

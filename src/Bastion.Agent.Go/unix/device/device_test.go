@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
-	"time"
 
 	"bastion-agent/unix/sys"
 )
@@ -82,21 +81,6 @@ func TestDomaene(t *testing.T) {
 		if got := sys.Val(domain(c[0], c[1])); got != c[2] {
 			t.Errorf("%s: %s", c[0], got)
 		}
-	}
-}
-
-func TestZeitzone(t *testing.T) {
-	for link, want := range map[string]string{"/var/db/timezone/zoneinfo/Europe/Berlin": "Europe/Berlin", "../usr/share/zoneinfo/UTC": "UTC", "/usr/share/zoneinfo/": "", "": ""} {
-		if got := zoneOf(link); got != want {
-			t.Errorf("%s: %s", link, got)
-		}
-	}
-	winter := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
-	if got := zoneLabel("Europe/Berlin", winter); got != "Europe/Berlin (UTC+01:00)" {
-		t.Error(got)
-	}
-	if got := zoneLabel("America/New_York", winter.AddDate(0, -6, 0)); got != "America/New_York (UTC-04:00)" {
-		t.Error(got)
 	}
 }
 
