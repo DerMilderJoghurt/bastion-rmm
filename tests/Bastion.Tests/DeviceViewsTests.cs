@@ -65,11 +65,13 @@ public class DeviceViewsTests
     public void Alte_Spaltenauswahl_bekommt_neue_Spalten_genau_einmal()
     {
         var old = ColumnLayouts.Devices("""["customer","agent","seen"]""");
-        Assert.Equal(["customer", "agent", "updates", "seen", "session"], old.Columns);
+        Assert.Equal(["customer", "agent", "updates", "seen", "session", "checks"], old.Columns);
         Assert.True(old.Auto);
         // Danach ist die Auswahl in der neuen Form gespeichert, eine ausgeblendete Spalte bleibt weg.
         Assert.Equal(["customer", "agent"], ColumnLayouts.Devices(new ColumnLayout(["customer", "agent"]).Serialize()).Columns);
-        Assert.Equal(["customer", "updates", "session"], ColumnLayouts.Devices("""["customer"]""").Columns);
+        Assert.Equal(["customer", "updates", "session", "checks"], ColumnLayouts.Devices("""["customer"]""").Columns);
+        // Wer „Sitzung“ schon einmal bekommen und ausgeblendet hat, bekommt nur „Checks“ dazu.
+        Assert.Equal(["customer", "user", "status", "checks", "os"], ColumnLayouts.Devices("""{"columns":["customer","user","status","os"],"auto":true,"rev":1}""").Columns);
         Assert.Null(ColumnLayouts.Devices(null).Columns);
         Assert.Null(ColumnLayouts.Devices("{kaputt").Columns);
         Assert.Null(ColumnLayouts.Devices("[]").Columns);

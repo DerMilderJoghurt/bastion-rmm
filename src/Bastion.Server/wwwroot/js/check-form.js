@@ -29,6 +29,9 @@
     const when = (at, seconds = true) => new Date(at).toLocaleString(bastionLang.dates, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', ...(seconds ? { second: '2-digit' } : {}) });
     const sensorIcon = (sensor, big) => el('span', 'ck-ico' + (big ? ' big' : ''), icon(sensor?.icon || Icons.check));
 
+    /** Steht in jeder Rückfrage zum Löschen (ab 0.79.0). */
+    const Trashed = 'Gelöschte Checks bleiben mit ihren Einstellungen im Papierkorb, bis du sie dort endgültig löschst. Solange messen sie nichts und lösen keinen Alarm aus.';
+
     /** Fenster, das sich beim Schließen selbst wegräumt. */
     function dialog(cls, ...kids) {
         const d = el('dialog', 'modal ' + cls), body = el('div', 'modal-body', ...kids);
@@ -217,5 +220,22 @@
         return d;
     }
 
-    window.bastionChecks = { Icons, hintOf, badge, post, get, number, when, sensorIcon, dialog, head, pick, form, switcher, rhythm };
+    /**
+     * Fenster „Check bearbeiten“ für einen Check aus der Liste eines Geräts, auf der Geräteseite und in jeder Liste über mehrere Geräte dasselbe.
+     * o = { zone, url(handler): Adresse am Gerät, link: Knopf „Wieder mit Paket verknüpfen“, done(antwort) }. Aus einem Paket wird erst mit dem Speichern abgekoppelt, die Antwort nennt dann den neuen Check.
+     */
+    function edit(r, sensor, o) {
+        const send = (handler, more) => values => post(o.url(handler), { ...values, ...more }, true), origin = (...parts) => el('div', 'ck-origin', ...parts);
+        const own = { sensor, zone: o.zone, title: `Check bearbeiten: ${r.name}`, test: send('CheckTest'), done: o.done };
+        if (r.package) return form({
+            ...own, check: { ...r.edit, enabled: r.enabled, silent: r.silent }, ok: 'Speichern und abkoppeln', save: send('CheckSave', { detach: true }),
+            note: origin(el('span', null, `Mit dem Speichern wird der Check an diesem Gerät vom Paket „${r.package.name}“ abgekoppelt. Änderungen am Paket gelten hier dann nicht mehr.`)),
+        });
+        return form({
+            ...own, check: r.edit, save: send('CheckSave'), note: r.detached && origin(el('span', null, `Dieser Check kam ursprünglich aus dem Paket „${r.detached.name}“.`), o.link),
+            fixed: r.auto && { [sensor.subject]: 'Kommt vom Netzwerkgerät. Ändert sich dort die Adresse, prüft der Check die neue.' },
+        });
+    }
+
+    window.bastionChecks = { Trashed, Icons, hintOf, badge, post, get, number, when, sensorIcon, dialog, head, pick, form, edit, switcher, rhythm };
 })();

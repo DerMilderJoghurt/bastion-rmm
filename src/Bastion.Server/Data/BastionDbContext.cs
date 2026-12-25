@@ -100,6 +100,8 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<VulnRangeEntity> VulnRanges => Set<VulnRangeEntity>();
     public DbSet<VulnFeedEntity> VulnFeeds => Set<VulnFeedEntity>();
     public DbSet<VulnExploitedEntity> VulnExploited => Set<VulnExploitedEntity>();
+    public DbSet<VulnEpssEntity> VulnEpss => Set<VulnEpssEntity>();
+    public DbSet<VulnEuvdEntity> VulnEuvd => Set<VulnEuvdEntity>();
     public DbSet<VulnProgramEntity> VulnPrograms => Set<VulnProgramEntity>();
     public DbSet<VulnFindingEntity> VulnFindings => Set<VulnFindingEntity>();
     public DbSet<VulnScanEntity> VulnScans => Set<VulnScanEntity>();
@@ -593,6 +595,9 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.SettingsJson).HasColumnType("jsonb");
             e.Property(x => x.LimitsJson).HasColumnType("jsonb");
             e.Property(x => x.DetachedFrom).HasMaxLength(100);
+            e.Property(x => x.DeletedBy).HasMaxLength(64);
+            // Was im Papierkorb liegt, sieht nur CheckTrash.
+            e.HasQueryFilter(x => x.DeletedUtc == null);
             e.Property(x => x.CreatedBy).HasMaxLength(64);
             e.Property(x => x.UpdatedBy).HasMaxLength(64);
             e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
@@ -851,6 +856,18 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
         modelBuilder.Entity<VulnExploitedEntity>(e =>
         {
             e.ToTable("vuln_exploited");
+            e.HasKey(x => x.Cve);
+            e.Property(x => x.Cve).ValueGeneratedNever();
+        });
+        modelBuilder.Entity<VulnEpssEntity>(e =>
+        {
+            e.ToTable("vuln_epss");
+            e.HasKey(x => x.Cve);
+            e.Property(x => x.Cve).ValueGeneratedNever();
+        });
+        modelBuilder.Entity<VulnEuvdEntity>(e =>
+        {
+            e.ToTable("vuln_euvd");
             e.HasKey(x => x.Cve);
             e.Property(x => x.Cve).ValueGeneratedNever();
         });

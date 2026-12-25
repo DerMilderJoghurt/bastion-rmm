@@ -120,15 +120,32 @@ public sealed class CheckTests
     }
 
     [Fact]
+    public void Geraeteliste_zaehlt_Checks_je_Zustand()
+    {
+        var counts = CheckCounts.Of([("ok", "A"), ("bad", "Zeta"), ("off", "Aus"), ("bad", "Alpha"), (CheckCounts.Handled, "Bekannt"), .. Enumerable.Range(1, 12).Select(i => ("warn", $"W{i:00}"))])!;
+        Assert.Equal(new Dictionary<string, int> { ["ok"] = 1, ["bad"] = 2, [CheckCounts.Handled] = 1, ["warn"] = 12 }, counts.Count.ToDictionary());
+        Assert.Equal(["Alpha", "Zeta"], counts.Names["bad"]);
+        Assert.Equal(CheckCounts.MaxNames, counts.Names["warn"].Count);
+        // Bei „OK“ reicht die Zahl. Deaktivierte sind weder das eine noch das andere.
+        Assert.False(counts.Names.ContainsKey("ok"));
+        Assert.Null(CheckCounts.Of([("off", "Aus")]));
+    }
+
+    [Fact]
     public void Der_Punkt_am_Reiter_ist_rot_bei_Fehler_und_orange_bei_Warnung()
     {
         DeviceCheck Of(Guid id, bool silent = false) => new(new() { Id = id, Silent = silent }, null, null, null, null);
         var (a, b) = (Guid.NewGuid(), Guid.NewGuid());
         Dictionary<Guid, CheckStateEntity> states = new() { [a] = new() { Status = Warning }, [b] = new() { Status = Error } };
-        string? Dot(IEnumerable<DeviceCheck> checks, params Guid[] open) => CheckService.DotOf(checks, states, new(open.ToDictionary(x => x, _ => new CheckAlarmEntity()), new Dictionary<Guid, DateTimeOffset>(), false));
+        string? Dot(IEnumerable<DeviceCheck> checks, params Guid[] open) => CheckService.DotOf(checks, states, new(open.ToDictionary(x => x, _ => new CheckAlarmEntity()), new Dictionary<Guid, DateTimeOffset>(), false), T0);
         Assert.Equal("bad", Dot([Of(a), Of(b)], a, b));
         Assert.Equal("warn", Dot([Of(a), Of(b, silent: true)], a, b));
         Assert.Null(Dot([Of(a), Of(b)]));
+        // Bestätigt und zurückgestellt zählt nicht (ab 0.79.0), abgelaufenes Zurückstellen schon wieder.
+        string? With(CheckAlarmEntity alarm) => CheckService.DotOf([Of(a), Of(b)], states, new(new Dictionary<Guid, CheckAlarmEntity> { [a] = new(), [b] = alarm }, new Dictionary<Guid, DateTimeOffset>(), false), T0);
+        Assert.Equal("warn", With(new() { HandledUtc = T0.AddHours(-2) }));
+        Assert.Equal("warn", With(new() { HandledUtc = T0.AddHours(-2), SnoozeUntilUtc = T0.AddHours(1) }));
+        Assert.Equal("bad", With(new() { HandledUtc = T0.AddHours(-2), SnoozeUntilUtc = T0.AddHours(-1) }));
     }
 
     [Theory]

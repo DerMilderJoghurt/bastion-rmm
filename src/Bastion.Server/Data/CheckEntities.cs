@@ -46,6 +46,9 @@ public sealed class CheckEntity
     public string CreatedBy { get; set; } = "";
     public DateTimeOffset UpdatedUtc { get; set; }
     public string UpdatedBy { get; set; } = "";
+    /// <summary>Liegt seitdem im Papierkorb (ab 0.79.0), siehe <see cref="Checks.CheckTrash"/>. Nur an einem Gerät oder Netzwerkgerät, nie im Paket.</summary>
+    public DateTimeOffset? DeletedUtc { get; set; }
+    public string? DeletedBy { get; set; }
 
     public Dictionary<string, string> Settings { get => Read<string>(SettingsJson); set => SettingsJson = Write(value); }
     public Dictionary<string, double> Limits { get => Read<double>(LimitsJson); set => LimitsJson = Write(value); }

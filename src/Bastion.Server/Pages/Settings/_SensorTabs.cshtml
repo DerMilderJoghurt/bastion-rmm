@@ -1,0 +1,13 @@
+@model string
+@inherits TextView<TModel>
+@inject Bastion.Server.Users.UserAccess UserAccessService
+@using Bastion.Server.Users
+@{
+    // „Sensoren & Checks“ (ab 0.79.0): zwei Reiter wie bei „Felder & Tags“, jeder mit seinem eigenen Recht.
+    var access = await UserAccessService.GetAsync();
+}
+<h1>Sensoren &amp; Checks</h1>
+<nav class="tabs">
+    @if (access.HasGlobal(Permissions.SettingsManage)) { <a class="@(Model == "sensors" ? "active" : "")" href="/settings/sensors">Sensoren</a> }
+    @if (access.HasGlobal(Permissions.ChecksView)) { <a class="@(Model == "checks" ? "active" : "")" href="/settings/checks">Checks</a> }
+</nav>

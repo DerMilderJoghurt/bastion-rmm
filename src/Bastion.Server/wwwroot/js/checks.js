@@ -12,7 +12,7 @@
     const url = (handler, args = {}) => `${base}?${new URLSearchParams({ handler, ...args })}`;
     const say = r => { if (r.message) window.bastionToast(r.message, r.ok ? { bad: 'error', warn: 'warn', unknown: 'warn' }[r.extra?.status] || 'ok' : 'error'); return r.ok; };
     const running = new Set();
-    let list = [], removed = [], online = false, seen = '', view = null, wanted = new URLSearchParams(location.search).get('check');
+    let list = [], online = false, seen = '', view = null, wanted = new URLSearchParams(location.search).get('check');
 
     const ref = r => ({ check: r.id, device: data.device.id, name: `${r.name}: ${data.device.name}`, hot: r.alarmed, handled: r.alarm });
     const act = async (handler, args) => { const r = await C.post(url(handler), args); await load(true); return r; };
@@ -21,8 +21,8 @@
         actions: [{ label: 'Sofort ausführen', when: items => items.some(r => r.enabled && !r.problem), run: items => run(items.filter(r => r.enabled && !r.problem).map(r => r.id)) }, ...C.alarmBulk(ref, () => load(true)), { label: 'Einschalten', run: items => toggle(items, true) }, { label: 'Ausschalten', run: items => toggle(items, false) }],
     });
     function deleteText(items) {
-        const own = items.filter(r => !r.package).length, packed = items.length - own;
-        return [items.some(r => r.auto) && 'Der automatische Ping-Check gehört zum Haken „Ping“ am Netzwerkgerät. Der geht damit auch aus.', own && 'Einstellungen und Messungen sind danach weg.', packed && 'Checks aus einem Paket fallen nur an diesem Gerät weg. Sie lassen sich unter der Liste wiederherstellen, ihre Messungen nicht.'].filter(Boolean).join('\n\n');
+        const packed = items.some(r => r.package);
+        return [items.some(r => r.auto) && 'Der automatische Ping-Check gehört zum Haken „Ping“ am Netzwerkgerät. Der geht damit auch aus.', packed && 'Checks aus einem Paket fallen nur an diesem Gerät weg.', C.Trashed].filter(Boolean).join('\n\n');
     }
 
     // ---------- Aktionen ----------
@@ -48,8 +48,11 @@
         const s = sensors.get(r.sensor);
         if (!s) { window.bastionToast('Der Sensor dieses Checks fehlt.', 'error'); return; }
         let d;
-        const note = r.detached && el('div', 'ck-origin', el('span', null, `Dieser Check kam ursprünglich aus dem Paket „${r.detached.name}“.`), linkButton(r, () => d.close()));
-        d = openForm(s, { title: `Check bearbeiten: ${r.name}`, check: r.edit, note, fixed: r.auto && { [s.subject]: 'Kommt vom Netzwerkgerät. Ändert sich dort die Adresse, prüft der Check die neue.' } });
+        d = C.edit(r, s, {
+            zone: data.zone, url, link: r.detached && linkButton(r, () => d.close()),
+            // Nach dem Abkoppeln ist es ein neuer Check, die offene Einzelansicht zeigt dann den.
+            done: answer => { if (r.package && view) wanted = answer.extra.id; load(true); },
+        });
     }
     function linkButton(r, before) {
         const b = button('', 'small ck-violet', () => { before(); attach(r); });
@@ -57,12 +60,7 @@
         if (r.detached.problem) { b.disabled = true; b.title = r.detached.problem; }
         return b;
     }
-    async function detach(r, then) {
-        const answer = await act('CheckDetach', { check: r.id });
-        if (!say(answer)) return;
-        const own = list.find(x => x.id === answer.extra.id);
-        if (then && own) change(own);
-    }
+    async function detach(r) { say(await act('CheckDetach', { check: r.id })); }
     /** Zeigt erst, was sich ändert. */
     async function attach(r) {
         const p = await C.get(url('CheckAttach', { check: r.id }));
@@ -85,7 +83,7 @@
             note: el('div', 'notice warn-box ck-warn', icon(Icons.warn), el('span', null, p.devices === 1 ? 'Diese Änderung gilt für das eine Gerät, das diesen Check aus dem Paket bezieht.' : `Diese Änderung gilt für alle ${p.devices} Geräte, die diesen Check aus dem Paket beziehen.`)),
         });
     }
-    async function restore(ids) { say(await act('CheckRestore', { ids: ids.join(',') })); }
+    const trash = () => C.trash.open({ load: () => C.get(url('CheckTrash')), edit, base: () => base, done: () => load(true) });
 
     // ---------- Liste ----------
     function menu(r, b) {
@@ -94,7 +92,7 @@
         if (r.package) sections.push(item('inside', Icons.edit, 'Im Paket bearbeiten', off(!data.canEditPackages, 'Dafür brauchst du das Recht für alle Kunden')) + packages, item('detach', Icons.unlink, 'Nur abkoppeln (ohne zu bearbeiten)'));
         else if (r.detached) sections.push(item('attach', Icons.link, 'Wieder mit Paket verknüpfen', off(r.detached.problem, r.detached.problem)) + packages);
         sections.push(item('delete', Icons.trash, 'Löschen', '', 'danger'));
-        window.bastionMenu(box.right - 250, box.bottom + 4, bastionSay('Alarme & Checks'), [C.alarmMenu(r.alarmed, r.alarm), ...sections], what => ({ ack: () => C.alarm.ack([ref(r)], () => load(true)), reopen: () => C.alarm.reopen([ref(r)], () => load(true)), snooze: () => C.alarm.snooze([ref(r)], ref(r).name, () => load(true)), inside: () => inPackage(r), packages: () => { location.href = '/assignments?section=packages'; }, detach: () => detach(r, false), attach: () => attach(r), delete: () => remove(r) })[what]());
+        window.bastionMenu(box.right - 250, box.bottom + 4, bastionSay('Alarme & Checks'), [C.alarmMenu(r.alarmed, r.alarm), ...sections], what => ({ ack: () => C.alarm.ack([ref(r)], () => load(true)), reopen: () => C.alarm.reopen([ref(r)], () => load(true)), snooze: () => C.alarm.snooze([ref(r)], ref(r).name, () => load(true)), inside: () => inPackage(r), packages: () => { location.href = '/assignments?section=packages'; }, detach: () => detach(r), attach: () => attach(r), delete: () => remove(r) })[what]());
     }
     function source(r) {
         if (r.package) {
@@ -121,7 +119,7 @@
         box.addEventListener('click', e => { e.preventDefault(); toggle([r], !r.enabled); });
         const acts = el('td', 'ck-acts');
         if (edit) {
-            const go = iconButton(Icons.play, !r.enabled ? 'Der Check ist ausgeschaltet' : r.problem || (online ? 'Jetzt ausführen' : away), () => run([r.id]), 'ck-run'), change1 = r.package ? iconButton(Icons.unlink, 'Vom Paket abkoppeln und bearbeiten', () => detach(r, true), 'ck-unlink') : iconButton(Icons.edit, 'Bearbeiten', () => change(r));
+            const go = iconButton(Icons.play, !r.enabled ? 'Der Check ist ausgeschaltet' : r.problem || (online ? 'Jetzt ausführen' : away), () => run([r.id]), 'ck-run'), change1 = r.package ? iconButton(Icons.unlink, 'Vom Paket abkoppeln und bearbeiten', () => change(r), 'ck-unlink') : iconButton(Icons.edit, 'Bearbeiten', () => change(r));
             go.disabled = !r.enabled || !!r.problem || !online || busy;
             const dots = iconButton(Icons.more, 'Weitere Aktionen', b => menu(r, b));
             acts.append(el('span', null, go, change1, dots));
@@ -134,14 +132,12 @@
         const q = $('search').value.trim().toLowerCase(), hits = list.filter(r => !q || [r.name, r.sensorTitle, r.address, r.message, r.package?.name, r.detached?.name].some(t => t?.toLowerCase().includes(q)));
         body.replaceChildren(...hits.map(row));
         if (!hits.length) { const td = el('td', 'empty-row', list.length ? 'Kein Check passt zur Suche.' : via === null ? 'Ohne Überwachungsgerät kann hier nichts messen.' : 'Für dieses Gerät gibt es noch keine Checks.'); td.colSpan = 9; body.append(el('tr', null, td)); }
-        const count = kind => list.filter(r => r.status === kind || kind === 'warn' && r.status === 'unknown').length;
-        $('sum').replaceChildren(...[['bad', 'Kritisch'], ['warn', 'Warnung'], ['ok', 'OK'], ['quiet', 'Ohne Alarm'], ['unchecked', 'Nicht geprüft']].filter(([k]) => count(k)).map(([k, t]) => el('span', k, el('i'), el('b', null, count(k)), ` ${t}`)));
+        // Bestätigte und zurückgestellte stehen für sich, sie zählen nicht mehr als Alarm.
+        const count = kind => list.filter(r => r.alarm ? r.alarm.kind === kind : r.status === kind || kind === 'warn' && r.status === 'unknown').length;
+        $('sum').replaceChildren(...[['bad', 'Kritisch'], ['warn', 'Warnung'], ['ack', 'Bestätigt'], ['snoozed', 'Zurückgestellt'], ['ok', 'OK'], ['quiet', 'Ohne Alarm'], ['unchecked', 'Nicht geprüft']].filter(([k]) => count(k)).map(([k, t]) => el('span', k, el('i'), el('b', null, count(k)), ` ${t}`)));
         const all = $('all'); if (all) { all.disabled = !online || !list.some(r => r.enabled && !r.problem) || running.size > 0; all.title = online ? '' : away; }
         $('note').hidden = data.supported || !list.length;
         $('note').textContent = via ? `Checks brauchen auf dem Überwachungsgerät „${via.name}“ mindestens Agent ${data.minAgent}. Bis zum Update prüft Bastion nur, ob das Netzwerkgerät antwortet.` : `Checks brauchen am Gerät mindestens Agent ${data.minAgent}. Bis zum Update misst es nichts.`;
-        const gone = $('removed');
-        gone.hidden = !removed.length;
-        gone.replaceChildren(el('span', 'muted', 'An diesem Gerät ausgelassen:'), ...removed.map(r => { const b = el('button', 'link-button', 'Wiederherstellen'); b.type = 'button'; b.addEventListener('click', () => restore([r.id])); const x = el('span', 'ck-gone', el('strong', null, r.name), el('span', 'muted', ` (${r.package.name})`), edit && b); x.dataset.tip = `Gelöscht von ${r.by} am ${when(r.at, false)}`; return x; }));
     }
     function dot(level) {
         const i = document.querySelector('[data-checks-dot]');
@@ -154,7 +150,7 @@
         if (!r.ok) { if (force) say(r); return; }
         const text = JSON.stringify(r);
         if (text === seen && !force) return;
-        seen = text; list = r.checks; removed = r.removed; online = r.online;
+        seen = text; list = r.checks; C.trash.count($('trash-count'), r.trash); online = r.online;
         dot(r.dot); render();
         if (view) { const next = list.find(x => x.id === view.id); if (next) view.update(next); else view.close(); }
         if (wanted) { const id = wanted; wanted = null; open(id); }
@@ -165,11 +161,10 @@
     function open(id) {
         const r = list.find(x => x.id === id), s = r && sensors.get(r.sensor);
         if (!s) { link(null); return; }
-        view = C.open({
-            row: r, sensor: s, device: data.device, canEdit: edit, closed: () => { view = null; link(null); }, run: () => run([id]), remove: () => remove(list.find(x => x.id === id)), toggle: on => toggle([list.find(x => x.id === id)], on),
+        const mine = view = C.open({
+            row: r, sensor: s, device: data.device, canEdit: edit, closed: () => { if (view === mine) { view = null; link(null); } }, run: () => run([id]), remove: () => remove(list.find(x => x.id === id)), toggle: on => toggle([list.find(x => x.id === id)], on),
             url: (from, to, hours) => url('CheckResults', { check: id, hours, ...(hours ? {} : { from: from.toISOString(), to: to.toISOString() }) }),
-            // Aus einem Paket: Wer darf, ändert ihn dort oder koppelt ihn über die Liste ab.
-            edit: async () => { const now = list.find(x => x.id === id); if (!now.package) change(now); else if (await window.bastionConfirm(`Der Check kommt aus dem Paket „${now.package.name}“. Zum Ändern wird er an diesem Gerät davon abgekoppelt, Änderungen am Paket gelten hier dann nicht mehr.`, { title: 'Vom Paket abkoppeln?', ok: 'Abkoppeln und bearbeiten' })) detach(now, true); },
+            edit: () => change(list.find(x => x.id === id)),
         });
         link(id);
     }
@@ -177,6 +172,7 @@
     $('search').addEventListener('input', render);
     $('all')?.addEventListener('click', () => run([]));
     $('new')?.addEventListener('click', create);
+    $('trash').addEventListener('click', trash);
     // Ausgeführt aus einem Menü, zum Beispiel über die drei Punkte oben.
     document.addEventListener('bastion:checks', e => {
         if (e.detail.device !== data.device.id) return;

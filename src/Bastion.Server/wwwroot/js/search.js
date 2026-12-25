@@ -14,7 +14,10 @@
     const pages = [...results.querySelectorAll('[data-search-jump]')].map(a => ({ kind: 'page', title: a.textContent.trim(), href: a.getAttribute('href'), svg: a.querySelector('svg')?.outerHTML || '' }));
     let timer = 0, seq = 0, active = -1, moved = false, scope = null, areas = [], known = null, running = null;
 
-    const loadAreas = () => known ??= fetch('/api/search/areas', { headers: { Accept: 'application/json' } }).then(r => r.ok ? r.json() : []).catch(() => { known = null; return []; }).then(list => areas = list);
+    /** Auf einer Geräteseite gibt es zusätzlich „/diesesgerät“ (ab 0.79.0), es sucht wie das Feld neben den Reitern. */
+    const Here = { key: 'here', label: 'Dieses Gerät', slug: bastionSay('diesesgerät'), icon: 'M3 4h18v12H3zM8 20h8M12 16v4', hint: 'Durchsucht alles, was zu diesem Gerät gespeichert ist: Software, Dienste, Hardware, Updates, Benutzer, Netzwerk und mehr.', menu: true, normal: false };
+    const here = () => window.bastionDeviceSearch && Here;
+    const loadAreas = () => known ??= fetch('/api/search/areas', { headers: { Accept: 'application/json' } }).then(r => r.ok ? r.json() : []).catch(() => { known = null; return []; }).then(list => areas = here() ? [here(), ...list] : list);
     const kindOf = kind => Extra[kind] || areas.find(a => a.key === kind) || { label: kind, icon: Extra.affected.icon };
     /** Damit auch „geraete“ und „gerate“ „geräte“ finden. */
     const long = s => s.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss');
@@ -126,6 +129,12 @@
         if (area?.hint && text.length < 2) { results.textContent = ''; line('search-empty', area.hint); active = -1; return; }
         await loadAreas();
         if (mine !== seq) return;
+        if (area === Here) {
+            let hits = [];
+            try { hits = (await window.bastionDeviceSearch.ask(text, { signal: running.signal })).flatMap(g => { Extra['here-' + g.key] = { label: `${g.title} (${g.total.toLocaleString(bastionLang.numbers)})`, icon: g.icon }; return g.hits.map(h => ({ ...h, kind: 'here-' + g.key })); }); } catch { }
+            if (mine === seq) render(hits, text, true);
+            return;
+        }
         if (area?.key === 'page') { render(pagesFor(text), text, true); return; }
         const found = {}, signal = running.signal, own = !area && areas.find(a => a.key === 'page')?.normal ? pagesFor(text) : [];
         let open = area ? 1 : Waves.length;

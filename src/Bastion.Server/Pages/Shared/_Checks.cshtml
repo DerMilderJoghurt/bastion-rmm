@@ -11,6 +11,7 @@
             <span class="ck-sum" data-ck-sum></span>
             <span class="remote-spacer"></span>
             <input type="search" class="live-filter" placeholder="Check suchen …" data-ck-search aria-label="Suchen" />
+            <button type="button" class="button secondary small" data-ck-trash data-tip="Gelöschte Checks ansehen und wiederherstellen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg> Papierkorb<span class="count-badge" data-ck-trash-count hidden></span></button>
             @if (Model.CanEdit)
             {
                 <button type="button" class="button secondary small" data-ck-all disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l11 7-11 7z" /></svg> Alle ausführen</button>
@@ -25,10 +26,10 @@
                 <tbody data-ck-rows><tr><td colspan="9" class="empty-row">Lade …</td></tr></tbody>
             </table>
         </div>
-        <div class="ck-removed" data-ck-removed hidden></div>
     </section>
 </div>
 <script src="~/js/check-form.js" asp-append-version="true"></script>
 <script src="~/js/check-alarm.js" asp-append-version="true"></script>
 <script src="~/js/check-detail.js" asp-append-version="true"></script>
+<script src="~/js/check-trash.js" asp-append-version="true"></script>
 <script src="~/js/checks.js" asp-append-version="true"></script>

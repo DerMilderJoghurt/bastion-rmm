@@ -29,12 +29,14 @@
             <select class="select" data-pick data-v-tags><option value="">Beliebig</option>@foreach (var t in Model.Tags) { <option value="@t">@t</option> }</select></label>
         <label class="dev-field">Schweregrad
             <select class="select" data-pick data-v-severity><option value="">Alle</option><option value="9">Nur ausgenutzte</option><option value="8">Nur bedingte</option><option value="4">Kritisch</option><option value="3">Ab hoch</option><option value="2">Ab mittel</option><option value="1">Ab niedrig</option></select></label>
+        <label class="dev-field">Angriffswahrscheinlichkeit
+            <select class="select" data-pick data-v-epss><option value="">Alle</option>@foreach (var (value, text) in Bastion.Server.Vulnerabilities.VulnFilter.EpssSteps) { <option value="@value">@text</option> }</select></label>
         <label class="dev-field">Art
             <select class="select" data-pick data-v-kind><option value="">Alle Arten</option><option value="installed">Installiert</option><option value="portable">Ohne Installation</option><option value="setup">Setup-Datei</option></select></label>
         <label class="check vuln-open"><input type="checkbox" data-v-unfixed /> Auch ohne Korrektur der Distribution</label>
     </div></section>
     <div data-v-body></div>
-    <p class="muted fine vuln-sources">Quellen: CVE.org, NVD, CISA KEV, Microsoft und die Listen der Linux-Distributionen. Dieses Produkt nutzt Daten der NVD, wird aber nicht von der NVD unterstützt oder zertifiziert.</p>
+    <p class="muted fine vuln-sources">Quellen: CVE.org, NVD, EUVD (ENISA), CISA KEV, Microsoft und die Listen der Linux-Distributionen. Angriffswahrscheinlichkeit: EPSS von FIRST.org. Dieses Produkt nutzt Daten der NVD, wird aber nicht von der NVD unterstützt oder zertifiziert.</p>
 </div>
 @Html.AntiForgeryToken()
 <script src="~/js/when.js" asp-append-version="true"></script>

@@ -226,7 +226,7 @@ public static class AssignmentFilter
         ["job"] = ("Job", "Geplante Aufgaben wie Neustart, Skript oder Inventar, einmalig oder wiederkehrend."),
         ["maintenance"] = ("Wartungsmodus", "Legt fest, für welche Geräte geplante Wartungsfenster gelten (keine Alarme in der Zeit)."),
         ["agent"] = ("Agent-Updates", "Legt fest, wann welche Geräte eine neue Agent-Version bekommen (Einstellungen → Agent-Version)."),
-        ["sensors"] = ("Sensor-Updates", "Legt fest, wann welche Geräte eine neue Version eines Sensors bekommen (Einstellungen → Sensoren)."),
+        ["sensors"] = ("Sensor-Updates", "Legt fest, wann welche Geräte eine neue Version eines Sensors bekommen (Einstellungen → Sensoren & Checks)."),
         ["packages"] = ("Paketquellen", "Legt fest, auf welchen Geräten eine Paketquelle gilt (Einstellungen → Paketquellen)."),
         ["interface"] = ("Agent-Oberfläche", "Legt fest, auf welchen Geräten das Symbol und das Agent-Fenster zu sehen sind (Einstellungen → Agent-Oberfläche)."),
         ["passwords"] = ("Admin-Kennwörter", "Legt fest, auf welchen Geräten Bastion ein Admin-Konto verwaltet und wie oft sein Kennwort wechselt (Einstellungen → Admin-Kennwörter)."),

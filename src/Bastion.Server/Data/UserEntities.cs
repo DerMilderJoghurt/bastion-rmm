@@ -47,6 +47,8 @@ public sealed class UserEntity
     public string? AlarmPrefsJson { get; set; }
     /// <summary>Nach „Jetzt ausführen“ nicht melden, was die Checks ergeben haben (ab 0.76.0). Fehlschläge werden immer gemeldet.</summary>
     public bool QuietRuns { get; set; }
+    /// <summary>Tabellen zeigen alle Einträge der Seite untereinander, statt am unteren Fensterrand zu enden (ab 0.79.0), siehe fit.js.</summary>
+    public bool LongTables { get; set; }
     /// <summary>Filter-Vorlagen des Reiters „Zeiten“ (ab 0.70.3).</summary>
     public string? WorkViewsJson { get; set; }
     /// <summary>Gewählte Spalten der Geräteliste (ab 0.43.0): JSON ["customer","site",…,"cf:&lt;id&gt;"]; null = Standard.</summary>

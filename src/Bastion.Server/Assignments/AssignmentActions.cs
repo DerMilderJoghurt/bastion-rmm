@@ -193,7 +193,7 @@ internal sealed class UpdateAction(AgentRollout rollout) : StageAction("agent", 
 internal sealed class SensorUpdateAction(Bastion.Server.Sensors.SensorUpdates updates) : StageAction("sensors", "Sensor-Updates", "Wann die Geräte eine freigegebene Version eines Sensors bekommen", "sensors", "/settings/sensors")
 {
     protected override AgentRolloutSettings Order => updates.Settings.Order;
-    protected override object View(AgentStage rule) => new Form(rule, "Neue Sensor-Version verwenden", "Gezählt ab der Freigabe der Version unter Einstellungen, „Sensoren“.");
+    protected override object View(AgentStage rule) => new Form(rule, "Neue Sensor-Version verwenden", "Gezählt ab der Freigabe der Version unter Einstellungen, „Sensoren & Checks“.");
     protected override Task StoreAsync(BastionDbContext db, AgentRolloutSettings order, CancellationToken ct) => updates.SaveAsync(db, updates.Settings with { Rollout = order }, ct);
 }
 

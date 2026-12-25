@@ -63,6 +63,9 @@ internal static class DemoChecks
         Own("DO-WEB-01", "Internetleitung", "leitung.logistik.example", 1, c => c.Live = true);
         Own("DO-WEB-01", "Zertifikatsserver", "zertifikate.logistik.example", 24 * 60, c => c.DailyAt = [3 * 60]);
         Own("DO-DC-01", "Drucker im Altbau", "drucker-altbau.logistik.example", more: c => c.Silent = true);
+        // Für den Papierkorb.
+        Own("DO-DC-01", "Altes Kassensystem", "kasse-alt.logistik.example", 5, c => (c.DeletedUtc, c.DeletedBy) = (w.Now.AddDays(-6).AddMinutes(-40), w.Admin.Username));
+        Own("HAN-SRV-01", "Früherer Internetanschluss", "alt.metallbau.example", more: c => (c.DeletedUtc, c.DeletedBy) = (w.Now.AddDays(-15).AddHours(2), w.Staff[0].Username));
         Own("HL-SRV-01", "Kasse im Restaurant", "drucker-kasse.hotel.example");
         db.CheckOverrides.Add(new() { CheckId = DemoData.Id("check:internet"), AgentId = w.Machine("HAN-PC-HALLE").Id, Paused = true, AtUtc = w.Now.AddDays(-9), By = w.Admin.Username });
         await db.SaveChangesAsync();

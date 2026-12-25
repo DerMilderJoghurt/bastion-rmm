@@ -94,6 +94,9 @@ public static class CheckViews
     /// <summary>Kurzfassung für den Activity Feed.</summary>
     public static string Words(IReadOnlyList<(string What, string From, string To)> changes) => string.Join(", ", changes.Select(c => $"{c.What}: {c.From} → {c.To}"));
 
+    /// <summary>Inhalt des Papierkorbs.</summary>
+    public static Microsoft.AspNetCore.Mvc.JsonResult Trash(IReadOnlyList<CheckTrash.Row> rows) => new(new { ok = true, rows });
+
     /// <summary>Meldung nach einem Lauf von Hand.</summary>
     public static (string Text, string Status) Summary(IReadOnlyList<CheckResultDto> results)
     {

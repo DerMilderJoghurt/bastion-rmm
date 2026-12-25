@@ -138,6 +138,9 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Paketquelle für Sensor-Updates", "Paketquelle", "GitHub Repository suchen Intervall", null),
             ("Sensoren für die Überwachung", "Verfügbare Sensoren", "Sensor Katalog Versionen Checks Monitoring Ping hochladen freigeben Testgeräte GitHub", null),
             ("Eigene Standardwerte je Sensor", "Verfügbare Sensoren", "Vorgabe Default Grenzwerte Takt Intervall Check neue Checks", null));
+        Page("Checks", "/settings/checks", Permissions.ChecksView,
+            ("Alle Checks mit Verwendung", "Alle Checks", "Monitoring Überwachung Übersicht Geräte Pakete wo verwendet", null),
+            ("Papierkorb für gelöschte Checks", "#papierkorb", "wiederherstellen zurückholen gelöscht endgültig löschen Check", null));
         Page("SNMP-MIBs", "/settings/mibs", Permissions.SettingsManage, ("MIB-Dateien für Netzwerkgeräte", "Hochgeladene MIBs", "SNMP OID Namen Werte Hersteller hochladen Symbole", null),
             ("MIBs der Hersteller herunterladen", "MIBs der Hersteller", "SNMP Link Download Synology QNAP Cisco", null));
         Page("Fernwartung", "/settings/remote", Permissions.SettingsManage,

@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Sensors;
 
-/// <summary>Wie Bastion neue Sensoren sucht und verteilt (Einstellungen → Sensoren, ab 0.78.0), unabhängig von den Agents.</summary>
+/// <summary>Wie Bastion neue Sensoren sucht und verteilt (Einstellungen → Sensoren & Checks, ab 0.78.0), unabhängig von den Agents.</summary>
 /// <param name="Enabled">Regelmäßig suchen. Von Hand geht es immer.</param>
 /// <param name="IntervalHours">Abstand der Suche in Stunden.</param>
 /// <param name="Rollout">Automatik und Reihenfolge, mit denselben Regeln wie beim Agent.</param>

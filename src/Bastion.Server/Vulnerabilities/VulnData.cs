@@ -34,6 +34,13 @@ public static class CveId
         return list;
     }
 
+    /// <summary>„EUVD-2026-1234“ als Zahl, nach demselben Muster.</summary>
+    public static long? ParseEuvd(string? id)
+        => id?.Trim().Split('-') is [var name, { Length: 4 } y, { Length: >= 1 and <= 7 } n] && name.Equals("EUVD", StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(y, NumberStyles.None, CultureInfo.InvariantCulture, out var year) && long.TryParse(n, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? year * Year + number : null;
+
+    public static string EuvdText(long id) => string.Create(CultureInfo.InvariantCulture, $"EUVD-{id / Year}-{id % Year}");
+
     public static string Text(long id) => string.Create(CultureInfo.InvariantCulture, $"CVE-{id / Year}-{id % Year:0000}");
 }
 
@@ -43,6 +50,8 @@ internal sealed record CveRow(long Id, float? Score, string? Vector, string? Tex
 }
 
 internal sealed record RangeRow(long Cve, string Vendor, string Product, string? From, bool FromExclusive, string? To, bool ToInclusive, string? Note = null, short Platforms = 0, string? Needs = null);
+
+internal sealed record EpssRow(long Cve, float Score, float Percentile);
 
 internal sealed record ExploitedRow(long Cve, DateOnly Added, DateOnly? Due, bool Ransomware);
 

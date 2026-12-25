@@ -12,7 +12,7 @@ namespace Bastion.Server.Demo;
 /// </summary>
 internal static class DemoVulnerabilities
 {
-    private static readonly string[] Feeds = ["kev", "nvd", "cve", "msrc", "ubuntu:noble"];
+    private static readonly string[] Feeds = ["kev", "nvd", "cve", "msrc", "ubuntu:noble", "epss", "euvd"];
 
     public static async Task CreateAsync(IServiceProvider services, BastionDbContext db, DemoData.World w)
     {
@@ -39,7 +39,16 @@ internal static class DemoVulnerabilities
                 To = r[6].GetString(), ToInclusive = r[7].GetBoolean(), Note = r[8].GetString(), Platforms = r[9].GetInt16(),
             });
         foreach (var e in root.GetProperty("exploited").EnumerateArray())
-            db.VulnExploited.Add(new() { Cve = e[0].GetInt64(), Added = DateOnly.FromDateTime(e[1].GetDateTime()), Due = e[2].ValueKind == JsonValueKind.String ? DateOnly.FromDateTime(e[2].GetDateTime()) : null, Ransomware = e[3].GetBoolean() });
+            db.VulnExploited.Add(new() { Cve = e[0].GetInt64(), Added = DateOnly.FromDateTime(e[1].GetDateTime()), Due = e[2].ValueKind == JsonValueKind.String ? DateOnly.FromDateTime(e[2].GetDateTime()) : null, Ransomware = e[3].GetBoolean(), Eu = true });
+        // Die echten Werte ändern sich täglich. Hier genügt, dass sie zum Schweregrad passen.
+        var exploited = root.GetProperty("exploited").EnumerateArray().Select(e => e[0].GetInt64()).ToHashSet();
+        foreach (var c in root.GetProperty("cves").EnumerateArray())
+        {
+            var id = c[0].GetInt64();
+            var spread = id % 97 / 97f;
+            var share = exploited.Contains(id) ? 0.28f + 0.66f * spread : (c[1].ValueKind == JsonValueKind.Number ? c[1].GetSingle() : 4f) >= 8.5f ? 0.004f + 0.21f * spread * spread * spread : 0.0004f + 0.03f * spread * spread;
+            db.VulnEpss.Add(new() { Cve = id, Score = share, Percentile = Math.Min(0.999f, 0.12f + 0.88f * MathF.Pow(share, 0.16f)) });
+        }
 
         foreach (var m in w.Machines)
         {

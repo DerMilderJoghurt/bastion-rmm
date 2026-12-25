@@ -38,6 +38,7 @@ public sealed partial class IndexModel(
     Bastion.Server.Assignments.ScheduleZones zones,
     Vulnerabilities.VulnScans scans,
     Remote.RemoteRules remoteRules,
+    Checks.AlarmBoard alarms,
     IHubContext<AgentHub, IAgentHubClient> hub,
     Queue.ActionQueue queue) : PageModel
 {
@@ -51,7 +52,7 @@ public sealed partial class IndexModel(
         Guid Id, string Name, IReadOnlyList<string> Tags, string? Customer, Guid? CustomerId, string? Site, Guid? SiteId,
         string? User, string? Class, bool Online, bool Maintenance, bool Removing, string Os, string? Ip, string? PublicIp,
         string Agent, bool Outdated, int Problems, DateTimeOffset? Seen, int? Updates = null,
-        string Platform = "", IReadOnlyList<string>? Acts = null, IReadOnlyDictionary<string, string>? X = null, DeviceState? State = null, NetworkDevices.NetworkDeviceLink? Net = null, int? SystemUpdates = null, NetworkDevices.DeviceIcon? Look = null, string? Computer = null, SessionView? Session = null, IReadOnlyDictionary<string, string>? TagFrom = null);
+        string Platform = "", IReadOnlyList<string>? Acts = null, IReadOnlyDictionary<string, string>? X = null, DeviceState? State = null, NetworkDevices.NetworkDeviceLink? Net = null, int? SystemUpdates = null, NetworkDevices.DeviceIcon? Look = null, string? Computer = null, SessionView? Session = null, IReadOnlyDictionary<string, string>? TagFrom = null, Checks.CheckCounts? Checks = null);
 
     /// <summary>Aktionen im Rechtsklickmenü und das Recht dafür (pro Kunde geprüft).</summary>
     private static readonly (string Key, string Permission)[] RowActions =
@@ -143,6 +144,7 @@ public sealed partial class IndexModel(
             ["rustdesk"] = access.HasAny(Permissions.RustDeskManage),
             ["message"] = access.HasAny(Permissions.DevicesMessage),
             ["scan"] = access.HasAny(Permissions.VulnerabilitiesManage),
+            ["checks"] = access.HasAny(Permissions.ChecksView),
             ["unassign"] = access.HasGlobal(Permissions.DevicesEdit),
         };
 
@@ -158,6 +160,7 @@ public sealed partial class IndexModel(
         var usable = await rustDesk.UsableAsync(db, ct);
         var locks = await remoteRules.ResolveAsync(db, agents, ct);
         var networkLocks = await remoteRules.NetworkLocksAsync(db, withoutAgent, ct);
+        var checks = Can["checks"] ? await alarms.CountsAsync(db, agents.Select(a => a.Id).ToHashSet(), network, ct) : [];
         Devices = agents
             .Select(a =>
             {
@@ -177,6 +180,7 @@ public sealed partial class IndexModel(
                     DeviceState.For(a, online, maintenance, now, offline.Current), SystemUpdates: updates.System, Look: NetworkDevices.NetworkDeviceKinds.ForAgent(a).View, Computer: a.SystemHostname, TagFrom: tags.From, Session: DeviceSessions.View(a, online));
             })
             .Concat(withoutAgent.Select(d => NetworkRow(d, access, extras, networkLocks[d.Id])))
+            .Select(d => checks.TryGetValue(d.Id, out var counts) && access.Has(Permissions.ChecksView, d.CustomerId) ? d with { Checks = counts } : d)
             .OrderByDescending(d => d.Online).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }

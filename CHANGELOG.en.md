@@ -3,6 +3,31 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.79.0] - 2026-12-25
+
+Agent version: 0.83.0, Bastion Connect: 1.17.1 (both unchanged). Bastion extends the database on the first start.
+
+**Before you update:** The two new vulnerability sources need outgoing HTTPS from the server to `epss.empiricalsecurity.com` and `euvdservices.enisa.europa.eu`. If they are blocked, everything else works as before and the source is listed with an error (Settings → “Data & retention”).
+
+### Added
+- **“Checks” column in the device list**: Coloured numbers show how many checks are at “Critical”, “Warning” and “OK”, for network devices as well. Hovering shows the names of the affected checks, a click opens the “Checks” tab. Acknowledged and snoozed alerts, checks without an alert and checks that have not run yet are shown in a grey number. There are also “Check status” quick filters, plus sorting and filtering in the column header. The column also appears if you chose your columns yourself, and it can be hidden.
+- **Search this device**: A search field next to the tabs (key F) searches everything Bastion has stored for the device, even when it is offline: software, services, hardware, updates, users, network, firewall, checks, vulnerabilities and the areas under “System”. Results are grouped by area, a click jumps to the entry and highlights it. The search with Ctrl+K has the area “/thisdevice” for this. Passwords and BitLocker keys are never included.
+- **Attack probability for vulnerabilities**: The values come from EPSS (FIRST.org) and say how likely a vulnerability is to be attacked within the next 30 days. They are available as a column per vulnerability, as the highest value per device and program, as a filter (from 1, 10 or 50 %) and for sorting.
+- **EUVD as another source**: The vulnerability database of the EU agency ENISA steps in where NVD, CVE.org and Microsoft do not know a vulnerability yet or are unavailable. Each CVE is still listed only once. The EUVD ID with a link and the EU list of exploited vulnerabilities, which complements the one from CISA, come with it. As before, Bastion downloads lists and compares them itself, no information about your devices leaves the server.
+- **Table height** under “My account”: Either a long list ends at the edge of the screen as before and scrolls within itself, or it shows as many entries at full length as you choose under “per page”, and the whole page scrolls. The column headers stay at the top.
+- **Recycle bin for checks**: Deleted checks stay in the recycle bin without a time limit, with all their settings. You find it in the “Checks” tab of the device and the network device, where you restore them or delete them permanently, several at once if you like.
+- **Settings → “Sensors & checks”** with two tabs. New is the list of all checks from packages, on devices and on network devices: where they run and with which status, to search, filter, edit, switch and delete. The recycle bin of all devices is there as well.
+- **Switch in the list of assignments**: “Active” is now a switch, you no longer have to open the assignment for it.
+
+### Changed
+- **Acknowledged and snoozed alerts no longer count.** This applies to the “Critical” and “Warning” tiles, the numbers in the sidebar and the cockpit, the device list and the dot on the “Checks” tab. Once the snooze period is over and the problem is still there, the alert counts again.
+- **The note is optional when snoozing.**
+- **Checks from a package are only detached when you save.** “Detach from package and edit” now just opens the window. With “Cancel” the check stays in the package unchanged, only “Save and detach” separates it. “Only detach (without editing)” still takes effect at once.
+
+### Fixed
+- **“Edit” in the alerts** first opened the device page, where you had to click “Edit” again. Now the window opens at once and you stay with the alerts. The same goes for the cockpit.
+- In narrow windows the buttons in the header of the device page squashed the name of the device.
+
 ## [0.78.0] - 2026-12-25
 
 Agent version: 0.83.0, Bastion Connect: 1.17.1 (unchanged). Bastion extends the database on the first start. The new inventory areas, the computer name and the sensor version per device need agent 0.83.0.

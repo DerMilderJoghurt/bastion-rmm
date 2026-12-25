@@ -179,6 +179,22 @@ table.devices { width: 100%; border-collapse: collapse; }
 .table-scroll.fit { overflow: auto; position: relative; }
 .table-scroll.fit > table > thead th { position: sticky; top: 0; z-index: 2; background: color-mix(in srgb, var(--elevated) 45%, var(--card)); }
 .table-scroll.fit > table.live-table > thead th { background: var(--card); }
+/* long setzt js/fit.js bei „Volle Länge“ (ab 0.79.0): Die Seite scrollt, der Tabellenkopf wandert unter der Kopfleiste mit. */
+@property --long-y { syntax: "<length>"; inherits: true; initial-value: 0px; }
+@keyframes long-head { to { transform: translateY(var(--long-run)); } }
+.long-box { overflow: clip !important; }
+.table-scroll.long { position: relative; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.table-scroll.long::-webkit-scrollbar { display: none; }
+.table-scroll.long > table > thead, .table-scroll.long > :is(.cols-bar, .bulk-bar) { position: relative; z-index: 4; transform: translateY(var(--long-y)); }
+.table-scroll.long > :is(.cols-bar, .bulk-bar) { position: sticky; z-index: 5; }
+@supports (animation-timeline: scroll(root)) {
+    .table-scroll.long > table > thead, .table-scroll.long > :is(.cols-bar, .bulk-bar) { transform: none; animation: long-head linear both; animation-timeline: scroll(root); animation-range: var(--long-from) var(--long-to); }
+}
+.table-scroll.long > table > thead th { background: color-mix(in srgb, var(--elevated) 45%, var(--card)); }
+.table-scroll.long > table.live-table > thead th { background: var(--card); }
+.long-bar { position: sticky; bottom: 0; z-index: 4; height: 14px; overflow-x: auto; overflow-y: hidden; background: var(--card); }
+.long-bar > i { display: block; height: 1px; }
+.long-bar[hidden] { display: none; }
 .devices td { white-space: nowrap; }
 .host { font-weight: 600; }
 .mono { font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; font-size: 12px; }
@@ -3550,7 +3566,7 @@ dialog.vuln-browse { width: min(620px, calc(100vw - 32px)); }
 .cols-open { pointer-events: auto; position: absolute; top: 5px; right: 12px; width: 26px; height: 26px; color: var(--muted); }
 /* Deckt ab, was beim seitlichen Scrollen unter dem Knopf liegt. */
 .cols-bar::before { content: ""; position: absolute; top: 4px; right: 3px; width: 40px; height: 28px; background: var(--card); }
-.table-scroll.fit > .cols-bar::before { background: color-mix(in srgb, var(--elevated) 45%, var(--card)); }
+:is(.table-scroll.fit, .table-scroll.long) > .cols-bar::before { background: color-mix(in srgb, var(--elevated) 45%, var(--card)); }
 .cols-open:hover, .cols-open:focus-visible { color: var(--ink); }
 .cols-open svg { width: 15px; height: 15px; }
 .has-cols thead th.cols-last { padding-right: 46px; }
@@ -3572,6 +3588,18 @@ table.cw-measure .cut { max-width: none !important; }
 .cw-options .muted { flex: 1; min-width: 200px; }
 /* Spalte „Updates“ */
 .upd-link { display: inline-flex; min-width: 26px; justify-content: center; text-decoration: none; }
+/* Checks je Zustand in der Geräteliste (ab 0.79.0). */
+.check-num { display: inline-flex; min-width: 28px; height: 22px; padding: 0 8px; align-items: center; justify-content: center; border-radius: 999px; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; text-decoration: none; }
+.check-num + .check-num { margin-left: 5px; }
+a.check-num:hover { color: var(--cn) !important; filter: brightness(1.15); text-decoration: none !important; }
+.check-num { color: var(--cn); } .check-num.bad { --cn: var(--bad); background: var(--bad-soft); } .check-num.warn { --cn: var(--warn); background: var(--warn-soft); } .check-num.ok { --cn: var(--ok); background: var(--ok-soft); }
+.check-num.rest { --cn: var(--muted); background: var(--elevated); box-shadow: inset 0 0 0 1px var(--line); }
+.chip-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: 6px; font-size: 12px; color: var(--muted); }
+.chip-group[hidden] { display: none; }
+.chip.tone { --tc: var(--ok); border-color: color-mix(in srgb, var(--tc) 55%, transparent); } .chip.tone.bad { --tc: var(--bad); } .chip.tone.warn { --tc: var(--warn); }
+.chip.tone svg { display: none; width: 13px; height: 13px; fill: none; stroke: var(--tc); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.chip.tone:hover { border-color: var(--tc); } .chip.tone.active { border-color: var(--tc); color: var(--ink); background: color-mix(in srgb, var(--tc) 14%, transparent); } .chip.tone.active svg { display: block; }
+.chip.tone.out { border-color: var(--bad); }
 .upd-link:hover { filter: brightness(1.15); text-decoration: none !important; }
 
 /* 0.70.1: Hardware mit niedrigen Zeilen, der Gerätename bleibt beim Scrollen zur Seite stehen */
@@ -4162,7 +4190,7 @@ table.devices th.sel, table.devices td.sel { width: 34px; padding-right: 0; }
 .bulk-inner { display: flex; align-items: center; gap: 10px; }
 .table-scroll > .bulk-bar > .bulk-inner, .tool-list > .bulk-bar > .bulk-inner { position: absolute; top: 0; padding: 0 12px 0 10px; background: var(--card); visibility: hidden; }
 .bulk-bar.open > .bulk-inner { visibility: visible; pointer-events: auto; }
-.table-scroll.fit > .bulk-bar > .bulk-inner { background: color-mix(in srgb, var(--elevated) 45%, var(--card)); }
+:is(.table-scroll.fit, .table-scroll.long) > .bulk-bar > .bulk-inner { background: color-mix(in srgb, var(--elevated) 45%, var(--card)); }
 .bulk-inner .danger-text { color: var(--bad); }
 .bulk-inner .fine { color: var(--muted); }
 tr.bulk-on > td { background: var(--brand-soft); }
@@ -4570,8 +4598,8 @@ button.badge { border: 0; cursor: pointer; font: inherit; font-size: 12px; }
 .ck-table td.ck-acts, .sn-table td.ck-acts { overflow: visible !important; }
 .ck-acts > span { display: inline-flex; gap: 2px; }
 .ck-acts .icon-button { width: 30px; height: 30px; }
-.ck-acts .icon-button:last-child { color: var(--muted); }
-.ck-acts .icon-button:last-child svg { width: 19px; height: 19px; stroke-width: 2.6; }
+.ck-acts .icon-button:last-child:not(.danger, .ca-open) { color: var(--muted); }
+.ck-acts .icon-button:last-child:not(.danger, .ca-open) svg { width: 19px; height: 19px; stroke-width: 2.6; }
 .icon-button.ck-run { color: var(--ok); }
 .icon-button.ck-run:disabled { color: var(--faint); cursor: default; background: none; }
 .icon-button.ck-unlink { color: #a78bfa; }
@@ -4588,9 +4616,14 @@ a.ck-src:hover { background: color-mix(in srgb, #8b5cf6 36%, transparent); }
 .button.ck-violet:hover:not(:disabled) { background: #6d28d9; }
 .button.ck-orange { background: #d97706; border-color: #d97706; color: #fff; }
 .button.ck-orange:hover:not(:disabled) { background: #b45309; }
-.ck-removed { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; padding: 10px 16px; border-top: 1px solid var(--line); font-size: 12.5px; }
-.ck-removed[hidden] { display: none; }
-.ck-gone .link-button { margin-left: 7px; }
+[data-ck-trash] .count-badge { margin-left: 6px; }
+.modal.ck-trash { width: min(1180px, calc(100vw - 32px)); }
+.ck-trash .table-scroll { max-height: min(560px, calc(100vh - 290px)); }
+.ck-under { display: block; }
+.ck-trash .icon-button:disabled { opacity: .3; cursor: default; }
+.ca-states .badge + .badge { margin-left: 5px; }
+.ck-trash-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.ck-trash-bar p { margin: 0; flex: 1; }
 /* Ragt die Liste seitlich hinaus, zeigt ein Schatten am Rand, dass es weitergeht. */
 .ck-scroll { background: linear-gradient(to right, var(--card) 30%, transparent) left / 40px 100% no-repeat local, linear-gradient(to left, var(--card) 30%, transparent) right / 40px 100% no-repeat local, linear-gradient(to right, rgba(0, 0, 0, .38), transparent) left / 16px 100% no-repeat scroll, linear-gradient(to left, rgba(0, 0, 0, .38), transparent) right / 16px 100% no-repeat scroll; }
 [data-theme="light"] .ck-scroll { background: linear-gradient(to right, var(--card) 30%, transparent) left / 40px 100% no-repeat local, linear-gradient(to left, var(--card) 30%, transparent) right / 40px 100% no-repeat local, linear-gradient(to right, rgba(0, 0, 0, .14), transparent) left / 16px 100% no-repeat scroll, linear-gradient(to left, rgba(0, 0, 0, .14), transparent) right / 16px 100% no-repeat scroll; }
@@ -4863,7 +4896,7 @@ th.filtered-out .th-filter svg { color: var(--bad); fill: color-mix(in srgb, var
 .net-away a { color: inherit; font-weight: 600; }
 .net-away strong { color: var(--bad); }
 .ck-sum .unchecked i { background: var(--off); }
-.ck-sum .quiet i { background: var(--faint); }
+.ck-sum :is(.quiet, .ack, .snoozed) i { background: var(--faint); }
 
 /* Check-Pakete (ab 0.76.0) */
 .cp-table .cp-about { display: block; margin: 2px 0 0 22px; font-weight: 400; white-space: normal; overflow-wrap: anywhere; }
@@ -5056,3 +5089,30 @@ form.form > fieldset { display: contents; }
 .cmp-table > tbody > tr > td { white-space: normal; vertical-align: top; overflow-wrap: anywhere; }
 .cmp-value { display: grid; gap: 2px; }
 @media (max-width: 720px) { .cmp-pick { flex-direction: column; align-items: stretch; } .cmp-pick .icon-button { align-self: center; margin: 0; } }
+
+/* 0.79.0: In diesem Gerät suchen (device-search.js) */
+.dev-tabs { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
+.dev-tabs > .tabs { flex: 1; min-width: 0; margin-bottom: 0; }
+.dev-find { position: relative; flex: 0 0 250px; }
+.dev-find .tokens-search { width: 100%; max-width: none; height: 46px; margin: 0; box-sizing: border-box; background: var(--card); border-radius: 10px; }
+.dev-find .tokens-search:focus-within { border-color: var(--brand); }
+.dev-find .tokens-search input, .dev-find .tokens-search input:focus { min-width: 0; height: 100%; padding: 0; border: 0; background: none; box-shadow: none; outline: none; }
+.dev-find kbd { flex: none; font: 11px/1 inherit; color: var(--muted); border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; }
+.dev-find:focus-within kbd { visibility: hidden; }
+.dev-find-list { position: absolute; z-index: 60; top: calc(100% + 6px); right: 0; width: min(560px, calc(100vw - 32px)); max-height: min(560px, 62vh); overflow-y: auto; padding: 4px 6px 8px; box-sizing: border-box; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 18px 44px rgba(0, 0, 0, .45); }
+.dev-find-list mark { background: color-mix(in srgb, var(--brand) 32%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+.dev-find-list .search-item > span { min-width: 0; }
+.ds-more .search-title { grid-column: 2; color: var(--brand-hi); font-size: 13px; }
+[data-theme="light"] .ds-more .search-title { color: var(--brand); }
+.row-found { outline: 2px solid var(--brand); outline-offset: -2px; border-radius: 6px; }
+tr.row-found > td { background: color-mix(in srgb, var(--brand) 16%, transparent) !important; }
+dd.row-found, .notes.row-found, .tag-chip.row-found, li.row-found { background: color-mix(in srgb, var(--brand) 16%, transparent); outline-offset: 3px; }
+@media (max-width: 1100px) { .dev-tabs { flex-direction: column-reverse; align-items: stretch; } .dev-find { flex: none; } .dev-find-list { left: 0; right: auto; } }
+
+/* 0.79.0: Angriffswahrscheinlichkeit (EPSS) */
+.epss { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted); }
+.epss.warm { color: var(--warn); font-weight: 600; }
+.epss.hot { color: var(--bad); font-weight: 600; }
+
+/* 0.79.0: In schmalen Fenstern rutschen die Knöpfe unter den Namen, statt ihn zu zerdrücken. */
+@media (max-width: 1100px) { .device-head > .device-title { flex-basis: 300px; } }

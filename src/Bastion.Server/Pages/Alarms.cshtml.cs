@@ -92,11 +92,22 @@ public sealed class AlarmsModel(BastionDbContext db, UserAccess userAccess, Alar
         return rows;
     }
 
+    // „bad,warn“ nimmt eins davon, „!ok“ alles andere.
+    private Picked Picks(string name) => Picked.Parse(Request.Query[name].ToString().Replace(',', '\n'));
+
     private IEnumerable<AlarmRow> Chosen(IEnumerable<AlarmRow> rows)
     {
-        // „bad,warn“ nimmt eins davon, „!ok“ alles andere. Schwere und Zustand gelten zusammen.
-        var (severity, situation) = (Picked.Parse(Request.Query["s"].ToString().Replace(',', '\n')), Picked.Parse(Request.Query["z"].ToString().Replace(',', '\n')));
-        return rows.Where(r => severity.Fits(r.Severity) && situation.Fits(r.Situation));
+        // Schwere und Zustand gelten zusammen. Wer „OK“ selbst wählt, sieht es auch neben „Offen“, denn einen Zustand haben nur Alarme.
+        var (severity, situation) = (Picks("s"), Picks("z"));
+        return Counted(rows).Where(r => severity.Fits(r.Severity) && (situation.Fits(r.Situation) || !r.Bad && severity.In.Contains(r.Severity)));
+    }
+
+    /// <summary>Bestätigte und zurückgestellte Alarme zählen nicht mehr mit und fehlen in der Liste (ab 0.79.0), außer jemand fragt über den Zustand oder den Schalter nach ihnen.</summary>
+    private IEnumerable<AlarmRow> Counted(IEnumerable<AlarmRow> rows)
+    {
+        if (Request.Query["done"] == "1") return rows;
+        HashSet<string?> asked = [.. Picks("z").In, .. Request.Query["state"]];
+        return rows.Where(r => !r.Bad || r.State is null || asked.Contains(r.State.Kind));
     }
 
     private static int Rank(string severity) => severity switch { "bad" => 0, "warn" => 1, "silent" => 2, "never" => 3, "ok" => 4, _ => 5 };
@@ -107,8 +118,9 @@ public sealed class AlarmsModel(BastionDbContext db, UserAccess userAccess, Alar
         var zone = TimeZoneInfo.Local;
         var narrow = Narrow(all, zone).ToList();
         var rows = Chosen(narrow).ToList();
-        var counts = narrow.GroupBy(r => r.Severity).ToDictionary(g => g.Key, g => g.Count());
-        counts["devices"] = narrow.Select(r => r.Agent).Distinct().Count();
+        var (counted, situation) = (Counted(narrow).ToList(), Picks("z"));
+        var counts = counted.Where(r => !r.Bad || situation.Fits(r.Situation)).GroupBy(r => r.Severity).ToDictionary(g => g.Key, g => g.Count());
+        counts["devices"] = counted.Select(r => r.Agent).Distinct().Count();
         var states = narrow.Where(r => r.Bad).GroupBy(r => r.Situation).ToDictionary(g => g.Key, g => g.Count());
         var (size, desc) = (PageSizes.Clean(per), dir == "desc");
 
@@ -176,7 +188,9 @@ public sealed class AlarmsModel(BastionDbContext db, UserAccess userAccess, Alar
         if (col is null || !Columns.Contains(col)) return BadRequest();
         if (await RowsAsync(ct) is not { } all) return Forbid();
         var zone = TimeZoneInfo.Local;
-        var values = Chosen(Narrow(all, zone, col)).SelectMany(r => Of(r, col, zone)).GroupBy(v => v.Value).Select(g => (g.Key, Count: g.Count(), g.First().Label));
+        // Den Zustand selbst muss man auch wählen können, wenn er gerade ausgeblendet ist.
+        var narrow = Narrow(all, zone, col);
+        var values = (col == "state" ? narrow.Where(r => Picks("s").Fits(r.Severity)) : Chosen(narrow)).SelectMany(r => Of(r, col, zone)).GroupBy(v => v.Value).Select(g => (g.Key, Count: g.Count(), g.First().Label));
         var sorted = col == "day" ? values.OrderByDescending(v => v.Key, StringComparer.Ordinal) : values.OrderBy(v => v.Key.Length == 0).ThenBy(v => v.Label, StringComparer.CurrentCultureIgnoreCase);
         return new JsonResult(sorted.Take(MaxValues).Select(v => new object[] { v.Key, v.Count, v.Label }));
     }
@@ -231,16 +245,15 @@ public sealed class AlarmsModel(BastionDbContext db, UserAccess userAccess, Alar
     }
 
     /// <param name="until">Zeitpunkt des Browsers mit Zeitzone.</param>
-    /// <param name="note">Pflicht: Wer den Alarm später sucht, soll wissen, warum er still war.</param>
+    /// <param name="note">Darf leer sein (ab 0.79.0).</param>
     public async Task<IActionResult> OnPostSnoozeAsync(string? items, string? note, DateTimeOffset? until, CancellationToken ct)
     {
         var now = time.GetUtcNow();
         if (until?.ToUniversalTime() is not { } end || end <= now) return Answer(false, "Der Zeitpunkt muss in der Zukunft liegen.");
         if (end > now.AddYears(1)) return Answer(false, "Zurückstellen geht höchstens für ein Jahr.");
-        if (Note(note) is not { } text) return Answer(false, "Bitte eine Notiz angeben.");
-        var by = Actor;
+        var (text, by) = (Note(note), Actor);
         var words = TimeZoneInfo.ConvertTime(end, TimeZoneInfo.Local).ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture);
-        return await HandleAsync(items, "check.snooze", a => (a.HandledUtc, a.HandledBy, a.HandledNote, a.SnoozeUntilUtc) = (now, by, text, end), $", bis {words}: {text}", n => n == 1 ? "Alarm zurückgestellt." : $"{n} Alarme zurückgestellt.", ct);
+        return await HandleAsync(items, "check.snooze", a => (a.HandledUtc, a.HandledBy, a.HandledNote, a.SnoozeUntilUtc) = (now, by, text, end), $", bis {words}{(text is null ? "" : $": {text}")}", n => n == 1 ? "Alarm zurückgestellt." : $"{n} Alarme zurückgestellt.", ct);
     }
 
     public Task<IActionResult> OnPostReopenAsync(string? items, CancellationToken ct) => HandleAsync(items, "check.reopen", s => s.Reopen(), "", n => n == 1 ? "Der Alarm ist wieder offen." : $"{n} Alarme sind wieder offen.", ct);

@@ -139,7 +139,7 @@ public class SessionWatchTests
     public void Own_columns_get_the_new_one_exactly_once()
     {
         var old = ColumnLayouts.Devices("""{"columns":["customer","user","status"],"auto":true}""");
-        Assert.Equal(["customer", "user", "session", "status"], old.Columns!);
+        Assert.Equal(["customer", "user", "session", "status", "checks"], old.Columns!);
         // Wer sie danach ausblendet, bekommt sie nicht wieder.
         Assert.Equal(["customer", "user"], ColumnLayouts.Devices(new ColumnLayout(["customer", "user"]).Serialize()).Columns!);
         Assert.Null(ColumnLayouts.Devices(null).Columns);

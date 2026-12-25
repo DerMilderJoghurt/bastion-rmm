@@ -63,12 +63,13 @@
         for (const [key, c] of Object.entries(chosen)) for (const [set, name] of [[c.in, key], [c.out, Not + key]]) { set.clear(); for (const v of params.getAll(name)) set.add(v); }
         sync();
         inputs.q.value = params.get('q') || '';
-        inputs.online.checked = params.get('live') === '1'; inputs.enabled.checked = params.get('off') !== '1'; inputs.repeat.checked = params.get('repeat') === '1';
+        inputs.online.checked = params.get('live') === '1'; inputs.enabled.checked = params.get('off') !== '1'; inputs.repeat.checked = params.get('repeat') === '1'; inputs.handled.checked = params.get('done') !== '1';
     }
     let typing = 0;
     inputs.q.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => { set('q', inputs.q.value.trim()); load(); }, 300); });
     inputs.online.addEventListener('change', () => { set('live', inputs.online.checked && '1'); load(); });
     inputs.enabled.addEventListener('change', () => { set('off', !inputs.enabled.checked && '1'); load(); });
+    inputs.handled.addEventListener('change', () => { set('done', !inputs.handled.checked && '1'); load(); });
     inputs.repeat.addEventListener('change', () => { set('repeat', inputs.repeat.checked && '1'); load(); });
     root.querySelectorAll('[data-al-tile]').forEach(b => b.addEventListener('click', () => {
         const k = b.dataset.alTile;
@@ -99,7 +100,7 @@
     const { pageOf, tabOf } = C;
     const keyOf = r => `${r.id}:${r.agent}`;
     const { say } = C;
-    const again = () => load(true), ref = r => ({ check: r.id, device: r.agent, name: `${r.name}: ${r.device}`, hot: r.edit && (r.severity === 'bad' || r.severity === 'warn'), handled: r.state });
+    const again = () => load(true), ref = r => ({ check: r.id, device: r.agent, contact: r.contact, name: `${r.name}: ${r.device}`, hot: r.edit && (r.severity === 'bad' || r.severity === 'warn'), handled: r.state });
     const runs = r => r.enabled && !r.problem && r.online && !r.contact;
     async function run(items) {
         const usable = items.filter(runs);

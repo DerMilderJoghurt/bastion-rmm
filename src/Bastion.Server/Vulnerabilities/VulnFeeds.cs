@@ -22,6 +22,9 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
     /// <summary>So viele Monate zurück merkt sich Bastion die KB-Nummern von Microsoft. Ältere Lücken stehen in den übrigen Quellen.</summary>
     internal const int MicrosoftMonths = 48;
     private const int FirstYear = 2002;
+    internal const string Epss = "epss", Euvd = "euvd", EuvdIds = "euvd:ids", EuvdExploited = "euvd:kev";
+    /// <summary>Die EUVD füllt nur Lücken der anderen Quellen. Beim ersten Mal reichen deshalb die Änderungen der letzten Wochen.</summary>
+    private const int EuvdDays = 30, EuvdPage = 100, EuvdMaxPerDay = 50_000;
     private static readonly TimeSpan Check = TimeSpan.FromMinutes(10), Retry = TimeSpan.FromHours(1);
 
     private readonly SemaphoreSlim _wake = new(0, 1);
@@ -76,7 +79,7 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
         var (kind, rest) = key.Split(':', 2) is { Length: 2 } p ? (p[0], p[1]) : (key, "");
         return kind switch
         {
-            "nvd" => rest.Length > 0 ? "NVD " + rest : "NVD", "cve" => "CVE.org", "kev" => "CISA KEV", "msrc" => "Microsoft " + rest, "debian" => "Debian " + rest, "ubuntu" => "Ubuntu " + rest,
+            "nvd" => rest.Length > 0 ? "NVD " + rest : "NVD", "cve" => "CVE.org", "kev" => "CISA KEV", Epss => "EPSS (FIRST.org)", Euvd => "EUVD (ENISA)", "msrc" => "Microsoft " + rest, "debian" => "Debian " + rest, "ubuntu" => "Ubuntu " + rest,
             "almalinux" => "AlmaLinux " + rest, "rocky" => "Rocky Linux " + rest, "redhat" => "Red Hat Enterprise Linux " + rest, "opensuse" => "openSUSE Leap " + rest, _ => key,
         };
     }
@@ -129,8 +132,8 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
-                // Bei CVE.org ist der Stand der letzte übernommene Tag und gilt auch, wenn ein späterer fehlt.
-                if (job.Key == "cve") state = feed.State;
+                // Bei CVE.org und EUVD ist der Stand der letzte übernommene Tag und gilt auch, wenn ein späterer fehlt.
+                if (job.Key is "cve" or Euvd) state = feed.State;
                 error = ex is HttpRequestException { StatusCode: { } code } ? $"Der Server der Quelle antwortet mit Fehler {(int)code}." : ex is HttpRequestException or TaskCanceledException ? "Die Quelle ist nicht erreichbar." : ex is HttpIOException ? "Die Verbindung zur Quelle brach ab." : ex.Message;
                 logger.LogWarning("Schwachstellen: {Feed} nicht geladen: {Message}", Label(job.Key), ex.Message);
             }
@@ -140,7 +143,8 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
             await using var after = scopes.CreateAsyncScope();
             await after.ServiceProvider.GetRequiredService<BastionDbContext>().VulnFeeds.Where(f => f.Id == feed.Id)
                 .ExecuteUpdateAsync(s => s.SetProperty(f => f.TriedUtc, done).SetProperty(f => f.Error, error).SetProperty(f => f.FetchedUtc, f => error == null ? done : f.FetchedUtc).SetProperty(f => f.State, state), ct);
-            changed |= updated;
+            // Angriffswahrscheinlichkeit und Kennungen ändern nichts daran, welches Gerät betroffen ist.
+            changed |= updated && job.Key is not (Epss or EuvdIds or EuvdExploited);
             if (updated && job.Key == "cve") { changed = false; Changed?.Invoke(); }
         }
         if (changed) Changed?.Invoke();
@@ -168,7 +172,9 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
         if (systems.Count == 0) return [];
         var now = time.GetUtcNow();
         var every = TimeSpan.FromHours(_hours > 0 ? _hours : DefaultHours) - TimeSpan.FromMinutes(1);
-        var jobs = new List<Job> { new("kev", every, ExploitedAsync) };
+        // Diese Listen erscheinen einmal am Tag, öfter als alle sechs Stunden fragt Bastion deshalb nicht.
+        var daily = every > TimeSpan.FromHours(5.9) ? every : TimeSpan.FromHours(5.9);
+        var jobs = new List<Job> { new("kev", every, ExploitedAsync), new(EuvdExploited, daily, EuvdExploitedAsync), new(Epss, daily, EpssAsync) };
         var distros = systems.OfType<string>().Distinct().Order().ToList();
         foreach (var name in distros.Where(d => d.StartsWith("debian:", StringComparison.Ordinal))) jobs.Add(new(name, every, (d, f, t) => DebianAsync(d, f, name[7..], t)));
         foreach (var name in distros.Where(d => d.StartsWith("ubuntu:", StringComparison.Ordinal))) jobs.Add(new(name, every, (d, f, t) => UbuntuAsync(d, f, name[7..], t)));
@@ -187,6 +193,9 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
             jobs.Add(new("nvd:" + y, TimeSpan.FromDays(3650), (d, f, t) => NvdAsync(d, f, y.ToString(CultureInfo.InvariantCulture), t)));
         }
         jobs.Add(new("nvd", every, (d, f, t) => NvdAsync(d, f, "modified", t)));
+        // Zuletzt: Was die anderen schon kennen, braucht die EUVD nicht mehr zu ergänzen. Fällt eine von ihnen aus, springt sie ein.
+        jobs.Add(new(EuvdIds, daily, EuvdIdsAsync));
+        jobs.Add(new(Euvd, every, EuvdAsync));
         return jobs;
     }
 
@@ -227,9 +236,83 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
         await using var body = r.Body;
         var rows = VulnParsers.Exploited(r.Body);
         if (rows.Count == 0) throw new InvalidDataException("Die Liste ist leer.");
-        await VulnStore.ReplaceExploitedAsync(db, rows, ct);
+        await VulnStore.ReplaceExploitedAsync(db, rows, false, ct);
         return true;
     }
+
+    // ---- EPSS: Angriffswahrscheinlichkeit ----
+    /// <summary>Die Tagesdatei mit allen CVEs. Einzelne CVEs fragt Bastion nie ab, sonst ließe sich daraus auf die Geräte schließen.</summary>
+    private async Task<bool> EpssAsync(BastionDbContext db, VulnFeedEntity feed, CancellationToken ct)
+    {
+        if (await GetAsync("https://epss.empiricalsecurity.com/epss_scores-current.csv.gz", feed, ct) is not { } r) return false;
+        using var _ = r.Response;
+        await using var gzip = new GZipStream(r.Body, CompressionMode.Decompress);
+        await VulnStore.ReplaceEpssAsync(db, VulnParsers.Epss(gzip), ct);
+        return true;
+    }
+
+    // ---- EUVD: Datenbank der EU ----
+    private const string EuvdApi = "https://euvdservices.enisa.europa.eu/api/";
+
+    private async Task<bool> EuvdExploitedAsync(BastionDbContext db, VulnFeedEntity feed, CancellationToken ct)
+    {
+        if (await GetAsync(EuvdApi + "kev/dump", feed, ct, "application/json") is not { } r) return false;
+        using var _ = r.Response;
+        await using var body = r.Body;
+        var rows = VulnParsers.EuvdExploited(r.Body);
+        if (rows.Count == 0) throw new InvalidDataException("Die Liste ist leer.");
+        await VulnStore.ReplaceExploitedAsync(db, rows, true, ct);
+        return true;
+    }
+
+    private async Task<bool> EuvdIdsAsync(BastionDbContext db, VulnFeedEntity feed, CancellationToken ct)
+    {
+        if (await GetAsync(EuvdApi + "dump/cve-euvd-mapping", feed, ct) is not { } r) return false;
+        using var _ = r.Response;
+        await using var body = r.Body;
+        await VulnStore.ReplaceEuvdAsync(db, VulnParsers.EuvdIds(r.Body), ct);
+        return true;
+    }
+
+    /// <summary>
+    /// Alle Änderungen je Tag, höchstens 100 Einträge je Abfrage und mit einer Pause dazwischen: Eine Datei mit allem gibt es bei der EUVD nicht.
+    /// Stand ist der letzte übernommene Tag, z. B. 2026-12-24. Abgefragt wird nur nach dem Datum, nie nach Programmen oder Geräten.
+    /// </summary>
+    private async Task<bool> EuvdAsync(BastionDbContext db, VulnFeedEntity feed, CancellationToken ct)
+    {
+        static string Day(DateOnly d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
+        if (!DateOnly.TryParseExact(feed.State, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) || day > today || today.DayNumber - day.DayNumber > EuvdDays) day = today.AddDays(-EuvdDays);
+        var changed = false;
+        for (; day <= today; day = day.AddDays(1))
+        {
+            var items = new Dictionary<long, VulnItem>();
+            for (var page = 0; ; page++)
+            {
+                if (await GetAsync($"{EuvdApi}search?fromUpdatedDate={Day(day)}&toUpdatedDate={Day(day.AddDays(1))}&size={EuvdPage}&page={page}", new VulnFeedEntity(), ct, "application/json") is not { } r) break;
+                using var _ = r.Response;
+                await using var body = r.Body;
+                var (total, count, found) = VulnParsers.EuvdPage(r.Body);
+                // Wertet die Quelle das Datum nicht mehr aus, käme der ganze Bestand in tausenden Abfragen.
+                if (total > EuvdMaxPerDay)
+                {
+                    // War es nur ein einzelner Tag mit einer Massenänderung, geht es beim nächsten Versuch danach weiter.
+                    feed.State = Day(day < today ? day.AddDays(1) : today);
+                    throw new InvalidDataException("Die Quelle antwortet mit dem ganzen Bestand statt mit den Änderungen eines Tages.");
+                }
+                foreach (var item in found) items[item.Cve.Id] = item;
+                if (count == 0 || (page + 1) * EuvdPage >= total) break;
+                await Task.Delay(EuvdPause, time, ct);
+            }
+            changed |= await VulnStore.FillAsync(db, feed.Id, items.Values, ct);
+            feed.State = Day(day);
+            if (day < today) await Task.Delay(EuvdPause, time, ct);
+        }
+        return changed;
+    }
+
+    /// <summary>Abstand zwischen zwei Abfragen. Eine feste Grenze nennt die EUVD nicht.</summary>
+    internal static TimeSpan EuvdPause { get; set; } = TimeSpan.FromMilliseconds(500);
 
     private async Task<bool> NvdAsync(BastionDbContext db, VulnFeedEntity feed, string name, CancellationToken ct)
     {

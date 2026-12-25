@@ -1529,6 +1529,15 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("integer[]")
                         .HasColumnName("daily_at");
 
+                    b.Property<string>("DeletedBy")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<DateTimeOffset?>("DeletedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_utc");
+
                     b.Property<Guid?>("DetachedCheckId")
                         .HasColumnType("uuid")
                         .HasColumnName("detached_check_id");
@@ -4302,6 +4311,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("locked_until_utc");
 
+                    b.Property<bool>("LongTables")
+                        .HasColumnType("boolean")
+                        .HasColumnName("long_tables");
+
                     b.Property<bool>("MustChangePassword")
                         .HasColumnType("boolean")
                         .HasColumnName("must_change_password");
@@ -4509,6 +4522,42 @@ namespace Bastion.Server.Data.Migrations
                     b.ToTable("vuln_cves", (string)null);
                 });
 
+            modelBuilder.Entity("Bastion.Server.Data.VulnEpssEntity", b =>
+                {
+                    b.Property<long>("Cve")
+                        .HasColumnType("bigint")
+                        .HasColumnName("cve");
+
+                    b.Property<float>("Percentile")
+                        .HasColumnType("real")
+                        .HasColumnName("percentile");
+
+                    b.Property<float>("Score")
+                        .HasColumnType("real")
+                        .HasColumnName("score");
+
+                    b.HasKey("Cve")
+                        .HasName("pk_vuln_epss");
+
+                    b.ToTable("vuln_epss", (string)null);
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.VulnEuvdEntity", b =>
+                {
+                    b.Property<long>("Cve")
+                        .HasColumnType("bigint")
+                        .HasColumnName("cve");
+
+                    b.Property<long>("Number")
+                        .HasColumnType("bigint")
+                        .HasColumnName("number");
+
+                    b.HasKey("Cve")
+                        .HasName("pk_vuln_euvd");
+
+                    b.ToTable("vuln_euvd", (string)null);
+                });
+
             modelBuilder.Entity("Bastion.Server.Data.VulnExploitedEntity", b =>
                 {
                     b.Property<long>("Cve")
@@ -4519,9 +4568,17 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("date")
                         .HasColumnName("added");
 
+                    b.Property<bool>("Cisa")
+                        .HasColumnType("boolean")
+                        .HasColumnName("cisa");
+
                     b.Property<DateOnly?>("Due")
                         .HasColumnType("date")
                         .HasColumnName("due");
+
+                    b.Property<bool>("Eu")
+                        .HasColumnType("boolean")
+                        .HasColumnName("eu");
 
                     b.Property<bool>("Ransomware")
                         .HasColumnType("boolean")

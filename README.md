@@ -101,10 +101,12 @@ Ein Check gehört zu einem Gerät, einem Netzwerkgerät oder einem Check-Paket (
 
 - **Takt**: von einer Minute bis zu 7 Tagen, zu bis zu 24 festen Uhrzeiten am Tag oder „Live“. Uhrzeiten gelten in der Zeitzone des Geräts, die Umstellung auf Sommerzeit rechnet der Server vor (`Bastion.Shared/Sensors/DailyClock.cs`). Live misst ständig, beim Ping etwa alle 5 Sekunden. Im Verlauf steht davon ein Ergebnis je Minute, einen Alarm gibt es erst nach drei schlechten Messungen in Folge.
 - **Alarme**: Warnung und Kritisch öffnen einen Alarm, OK schließt ihn. Lässt sich nichts messen, zählt erst das zweite Mal. In Wartung öffnet sich keiner. Meldet sich ein überwachtes Gerät nicht mehr, öffnet „Letzter Kontakt“ einen Alarm (`Checks/ContactAlarms.cs`), bei Netzwerkgeräten nur ohne Ping-Check. Der Schalter dafür steht am Gerät auf der Karte „Überwachung“: bei Servern und Netzwerkgeräten an, bei Clients aus.
+- **Bestätigt und zurückgestellt**: Solche Alarme zählen nirgends mehr, weder in Kacheln noch in Zahlen oder Punkten. Ist die Frist beim Zurückstellen vorbei und das Problem noch da, zählen sie wieder.
+- **Papierkorb** (ab 0.79.0): Gelöschte Checks liegen ohne zeitliche Grenze im Papierkorb ihres Geräts, alle zusammen unter Einstellungen → „Sensoren & Checks“ (`Checks/CheckTrash.cs`). Sie messen nichts, bis jemand sie wiederherstellt. Ein Check aus einem Paket koppelt sich erst ab, wenn die Bearbeitung gespeichert ist.
 - **Ausnahmen**: Kunden, Standorte, Geräte, Zuweisungen und Tags nimmt man je Check-Paket aus oder für alle Pakete und Zuweisungen unter Einstellungen → „Zuweisungen“.
 - **Aufbewahrung**: Messwerte 90 Tage (Einstellungen → „Daten & Aufbewahrung“).
 
-**Sensoren** sind Pakete aus `sensor.json` (Felder, Messwerte, Grenzwerte, Übersetzungen) und einer DLL (`src/Bastion.Sensors.*`). Ein Gerät lädt nur, wofür es einen Check gibt, und prüft die Signatur. Neue Fassungen legt `.github/workflows/sensor-release.yml` in das Release `sensors`, mit demselben Schlüssel wie beim Agent. Selbst bauen geht mit `scripts/build-sensor-package.sh` und `scripts/sign-sensor-package.sh`. Ab 0.78.0 verteilen sie sich ab Werk von selbst. Suchabstand, Freigabe an Testgeräte und Reihenfolge je Zuweisung stehen unter Einstellungen → „Sensoren“ und gehen wie bei den Agents, aber getrennt davon (`Sensors/SensorUpdates.cs`, `Sensors/SensorSchedule.cs`). Dort legst du auch eigene Standardwerte fest, mit denen neue Checks beginnen.
+**Sensoren** sind Pakete aus `sensor.json` (Felder, Messwerte, Grenzwerte, Übersetzungen) und einer DLL (`src/Bastion.Sensors.*`). Ein Gerät lädt nur, wofür es einen Check gibt, und prüft die Signatur. Neue Fassungen legt `.github/workflows/sensor-release.yml` in das Release `sensors`, mit demselben Schlüssel wie beim Agent. Selbst bauen geht mit `scripts/build-sensor-package.sh` und `scripts/sign-sensor-package.sh`. Ab 0.78.0 verteilen sie sich ab Werk von selbst. Suchabstand, Freigabe an Testgeräte und Reihenfolge je Zuweisung stehen unter Einstellungen → „Sensoren & Checks“ und gehen wie bei den Agents, aber getrennt davon (`Sensors/SensorUpdates.cs`, `Sensors/SensorSchedule.cs`). Dort legst du auch eigene Standardwerte fest, mit denen neue Checks beginnen.
 
 Was unter „Neuer Check“ → „Vorschau“ steht, kommt aus `Sensors/plans.json`. Dieselbe Action legt die Liste signiert ins Release `sensors`, sobald ihre `version` steigt, von Hand geht es mit `scripts/sign-sensor-plans.sh`. Bastion holt sie sich mit den Sensoren. Bekommt ein Sensor sein Paket, gehört er dort heraus.
 
@@ -283,15 +285,20 @@ Dienste liest der Agent aus den Dateien in `LaunchDaemons` und gleicht sie mit `
 
 ### Schwachstellen
 
-Der Server hält eine eigene CVE-Datenbank (`Vulnerabilities/VulnFeeds.cs`) und vergleicht sie mit der Software-Liste der Geräte (`VulnMatcher.cs`). Linux-Pakete prüft er nur gegen die Liste ihrer Distribution, alles andere gegen Microsoft, NVD und CVE.org, in dieser Reihenfolge. Welches Programm zu welchem Eintrag gehört, steht in `KnownPrograms.cs`; ein neues Programm ist dort eine Zeile.
+Der Server hält eine eigene CVE-Datenbank (`Vulnerabilities/VulnFeeds.cs`) und vergleicht sie mit der Software-Liste der Geräte (`VulnMatcher.cs`). Linux-Pakete prüft er nur gegen die Liste ihrer Distribution, alles andere gegen Microsoft, NVD, CVE.org und EUVD, in dieser Reihenfolge. Welches Programm zu welchem Eintrag gehört, steht in `KnownPrograms.cs`; ein neues Programm ist dort eine Zeile.
+
+- **EUVD**, die Datenbank der EU-Behörde ENISA (ab 0.79.0), springt ein, wo die anderen eine CVE noch nicht kennen oder ausfallen. Liefert eine davon nach, gelten deren Angaben, jede CVE steht also nur einmal da. Eine Datei mit allem gibt es dort nicht, deshalb holt Bastion die Änderungen je Tag, mit einer Pause zwischen den Abfragen. Dazu kommen die Kennungen („EUVD-…“) und die Liste der ausgenutzten Lücken, die sich mit der von CISA ergänzt.
+- **EPSS** von FIRST.org (ab 0.79.0) sagt, wie wahrscheinlich eine Lücke in den nächsten 30 Tagen angegriffen wird. Bastion lädt einmal am Tag die Datei mit allen CVEs.
+
+Alle Listen vergleicht der Server bei sich. Nach einzelnen Programmen, CVEs oder Geräten fragt er keine Quelle.
 
 Beim Scan (Auftrag `vuln.scan`, ab Agent 0.73.0) liest der Agent die Software neu ein, durchsucht alle festen Laufwerke nach Programmen ohne Installation (`Actions/ProgramFinder.cs`) und prüft danach jeden Treffer am Gerät nach (`Actions/ProgramCheck.cs`). Er liest dabei nur und führt nichts aus. Einen Scan löst `VulnScans.RequestAsync` aus.
 
 Wie oft und in welchem Zeitfenster Bastion von selbst scannt und welche Ordner es ignoriert, steht unter „Häufigkeit und Ordner“, je Ebene bis zum einzelnen Gerät (`ScanRules.cs`, `FolderPattern.cs`). Die Listen der Ebenen ergänzen sich. Funde aus ignorierten Ordnern stehen mit Grund unter „Ausgeblendet“, außer der Ordner soll gar nicht erst durchsucht werden.
 
-Der Server braucht ausgehend HTTPS zu `nvd.nist.gov`, `github.com`, `raw.githubusercontent.com`, `api.msrc.microsoft.com` und je nach Geräten `security-tracker.debian.org`, `security-metadata.canonical.com` und `storage.googleapis.com`. Downloads von GitHub kommen von `release-assets.githubusercontent.com`.
+Der Server braucht ausgehend HTTPS zu `nvd.nist.gov`, `github.com`, `raw.githubusercontent.com`, `api.msrc.microsoft.com`, `euvdservices.enisa.europa.eu`, `epss.empiricalsecurity.com` und je nach Geräten `security-tracker.debian.org`, `security-metadata.canonical.com` und `storage.googleapis.com`. Downloads von GitHub kommen von `release-assets.githubusercontent.com`.
 
-Dieses Produkt nutzt Daten der NVD, wird aber nicht von der NVD unterstützt oder zertifiziert.
+Dieses Produkt nutzt Daten der NVD, wird aber nicht von der NVD unterstützt oder zertifiziert. Weitere Quellen: EUVD (ENISA) und EPSS ([FIRST.org](https://www.first.org/epss)).
 
 ### Admin-Kennwörter
 
@@ -314,6 +321,8 @@ Dateien und „schreibt gerade“ gibt es ab Agent 0.75.0 und Bastion Connect 1.
 Strg+K fragt `/api/search` (`Search/SearchEndpoint.cs`) und liefert nur, was der Benutzer sehen darf. Einzelne Einstellungen stehen in `Search/SettingsIndex.cs`. Eine neue Einstellung ist dort eine Zeile, ein Test prüft, dass es das Ziel auf der Seite gibt.
 
 Die Bereiche nach „/“ stehen in `Search/SearchAreas.cs`, je Bereich ein Eintrag mit Recht, Symbol und Stufe. Gesucht wird in drei Stufen gleichzeitig: Kunden und Geräte stehen sofort da, langsamere Bereiche kommen dazu. Software, Dienste, Inventar und Activity Feed brauchen drei Zeichen, im Activity Feed zählen die letzten 20.000 Einträge. Ob ein Bereich zur normalen Suche und ins Menü gehört, stellt jeder Benutzer unter „Mein Konto“ ein. Geheimnisse wie Kennwörter, BitLocker-Schlüssel und Tokens durchsucht Bastion nicht.
+
+„In diesem Gerät suchen“ (ab 0.79.0, Taste F) durchsucht am Gerät alles, was gespeichert ist, also auch offline (`Search/DeviceSearch.cs`). Ein Klick springt zum Eintrag und markiert ihn (`wwwroot/js/device-search.js`). Was der Benutzer am Gerät nicht sehen darf, fehlt auch hier.
 
 ### Favoriten
 

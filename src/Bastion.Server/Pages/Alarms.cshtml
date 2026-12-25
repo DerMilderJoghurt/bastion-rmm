@@ -48,7 +48,8 @@
         <div class="al-switches">
             <label class="asg-switch"><input type="checkbox" role="switch" name="online" /><span class="asg-switch-track"></span> Offline-Geräte ausblenden</label>
             <label class="asg-switch"><input type="checkbox" role="switch" name="enabled" /><span class="asg-switch-track"></span> Deaktivierte ausblenden</label>
-            <label class="asg-switch"><input type="checkbox" role="switch" name="repeat" /><span class="asg-switch-track"></span> Nur wiederkehrende (30 Tage) <span class="hint" tabindex="0" data-tip="Zeigt nur Checks, die in den letzten 30 Tagen mindestens dreimal Alarm ausgelöst haben. So findest du Störungen, die immer wieder kommen.">i</span></label>
+            <label class="asg-switch"><input type="checkbox" role="switch" name="handled" /><span class="asg-switch-track"></span> Bestätigte und zurückgestellte ausblenden <span class="hint" tabindex="0" data-tip="Sie zählen dann nirgends mehr als Alarm. Wählst du sie oben beim Zustand, siehst du sie trotzdem.">i</span></label>
+            <label class="asg-switch"><input type="checkbox" role="switch" name="repeat" /><span class="asg-switch-track"></span> Nur wiederkehrende <span class="hint" tabindex="0" data-tip="Zeigt nur Checks, die in den letzten 30 Tagen mindestens dreimal Alarm ausgelöst haben. So findest du Störungen, die immer wieder kommen.">i</span></label>
             <span class="remote-spacer"></span>
             <button type="button" class="icon-button" data-al-refresh aria-label="Aktualisieren" data-tip="Aktualisieren">@Html.Raw(Ico("M20 11a8 8 0 1 0-2.300 5.700M20 4v7h-7"))</button>
         </div>

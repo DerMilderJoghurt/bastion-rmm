@@ -196,7 +196,8 @@
         if (r.contact || r.id === Contact) { location.href = pageOf(r); return; }
         const base = pageOf(r), at = (handler, more) => `${base}?${new URLSearchParams({ handler, ...more })}`;
         if (!sensor) { window.bastionToast('Der Sensor dieses Checks fehlt.', 'error'); return; }
-        const row = async () => (await C.get(at('Checks'))).checks?.find(x => x.id === r.id);
+        let zone, current;
+        const row = async () => { const answer = await C.get(at('Checks')); zone = answer.zone; return current = answer.checks?.find(x => x.id === r.id); };
         const now = await row();
         if (!now) { window.bastionToast('Diesen Check gibt es am Gerät nicht mehr.', 'error'); reload(); return; }
         let detail = null;
@@ -204,8 +205,15 @@
         detail = open({
             row: now, sensor, device: { name: r.device, customer: r.customer }, href: tabOf(r), canEdit: r.edit, closed: () => { detail = null; },
             url: (from, to, hours) => at('CheckResults', { check: r.id, hours, ...(hours ? {} : { from: from.toISOString(), to: to.toISOString() }) }),
-            run: () => change('CheckRun', { ids: r.id }), toggle: on => change('CheckToggle', { ids: r.id, on }), edit: () => { location.href = `${tabOf(r)}${r.net ? '?' : '&'}check=${r.id}`; },
-            remove: async () => { if (await window.bastionConfirm(now.package ? 'Der Check fällt nur an diesem Gerät weg. Am Gerät lässt er sich wiederherstellen, seine Messungen nicht.' : 'Einstellungen und Messungen sind danach weg.', { title: `„${r.name}“ löschen?`, ok: 'Löschen', danger: true })) change('CheckDelete', { ids: r.id }); },
+            run: () => change('CheckRun', { ids: r.id }), toggle: on => change('CheckToggle', { ids: r.id, on }), edit: () => C.edit(current ?? now, sensor, {
+                zone, url: at, done: async answer => {
+                    reload();
+                    // Beim Abkoppeln entsteht ein eigener Check am Gerät, die Ansicht wechselt zu ihm.
+                    if (answer.extra.id !== r.id) { detail?.close(); show({ ...r, id: answer.extra.id }, sensor, reload); return; }
+                    const next = await row(); if (next) detail?.update(next);
+                },
+            }),
+            remove: async () => { if (await window.bastionConfirm([now.package && 'Checks aus einem Paket fallen nur an diesem Gerät weg.', C.Trashed].filter(Boolean).join('\n\n'), { title: `„${r.name}“ löschen?`, ok: 'Löschen', danger: true })) change('CheckDelete', { ids: r.id }); },
         });
     }
 

@@ -40,6 +40,23 @@ public sealed record AlarmRow(Guid Id, Guid Agent, string Name, string Sensor, s
     [System.Text.Json.Serialization.JsonIgnore] public string Situation => !Bad ? "" : State?.Kind ?? "open";
 }
 
+/// <summary>So viele Checks eines Geräts sind je Zustand, dazu ihre Namen für den Hinweis beim Darüberfahren. Deaktivierte zählen nicht.</summary>
+/// <param name="Count">Schlüssel wie <see cref="AlarmRow.Severity"/>, dazu <see cref="Handled"/>: bestätigt oder zurückgestellt. Diese zählen weder als Alarm noch als OK.</param>
+/// <param name="Names">Höchstens <see cref="MaxNames"/> je Zustand, zu allem außer „OK“.</param>
+public sealed record CheckCounts(IReadOnlyDictionary<string, int> Count, IReadOnlyDictionary<string, IReadOnlyList<string>> Names)
+{
+    public const string Handled = "handled";
+    public const int MaxNames = 8;
+
+    /// <returns>null = kein Check, der zählt.</returns>
+    public static CheckCounts? Of(IEnumerable<(string Severity, string Name)> checks)
+    {
+        var groups = checks.Where(c => c.Severity != "off").ToLookup(c => c.Severity, c => c.Name);
+        return groups.Count == 0 ? null : new(groups.ToDictionary(g => g.Key, g => g.Count()),
+            groups.Where(g => g.Key != "ok").ToDictionary(g => g.Key, g => (IReadOnlyList<string>)[.. g.Order(StringComparer.CurrentCultureIgnoreCase).Take(MaxNames)]));
+    }
+}
+
 /// <summary>
 /// Stand aller Checks (ab 0.76.0). Welche Checks auf welchem Gerät laufen, hängt an Paketen und Zuweisungen und ist bei vielen Geräten teuer auszurechnen. Das merkt sich diese
 /// Klasse, bis sich daran etwas ändert, höchstens aber eine Minute. Ergebnisse kommen immer frisch aus der Datenbank.
@@ -142,9 +159,7 @@ public sealed class AlarmBoard(CheckService checks, AgentConnectionTracker track
             var sensor = checks.Sensors.Find(c.Check.Sensor);
             var (alarm, (count, ended)) = (open.GetValueOrDefault((c.Check.Id, device)), times.GetValueOrDefault((c.Check.Id, device)));
             var idle = away is not null && c.Enabled;
-            var (status, reason) = idle ? (CheckViews.Unchecked, null) : CheckViews.Shown(c, s, alarm is not null, maintained.Contains(device), ended);
-            var severity = status switch { "off" or "ok" or "bad" => status, CheckViews.Unchecked or "pending" => "never", CheckViews.Quiet => "silent", _ => "warn" };
-            if (c.Problem is not null && kind == Network && c.Enabled) severity = "never";
+            var (severity, status, reason) = Judge(c, s, alarm is not null, maintained.Contains(device), ended, idle, kind == Network);
             var alarmed = severity is "bad" or "warn";
             return new(c.Check.Id, device, c.Check.Name, c.Check.Sensor, sensor?.Name ?? c.Check.Sensor, CheckViews.Subject(sensor, c.Check), severity, status, reason, idle ? CheckViews.Unchecked : CheckViews.Status(s?.Measured ?? CheckStateEntity.Pending),
                 idle ? away! : s?.Message ?? "", s?.AtUtc, alarmed && alarm is not null ? alarm.StartedUtc : s?.SinceUtc, name, customer, customerId, site, siteId, kind, KindTitle(kind), online, kind == Network, false, c.Enabled, c.Silent, c.Package is not null && c.Check.Silent, may, c.Problem, count, alarmed ? AlarmHandling.Of(alarm, now) : null)
@@ -153,6 +168,39 @@ public sealed class AlarmBoard(CheckService checks, AgentConnectionTracker track
                 Interval = c.Check.Live ? 0 : c.Check.IntervalSeconds,
             };
         }
+    }
+
+    /// <param name="idle">Netzwerkgerät, das gerade niemand messen kann.</param>
+    private static (string Severity, string Status, string? Reason) Judge(DeviceCheck c, CheckStateEntity? state, bool alarm, bool maintenance, DateTimeOffset? ended, bool idle, bool net)
+    {
+        var (status, reason) = idle ? (CheckViews.Unchecked, null) : CheckViews.Shown(c, state, alarm, maintenance, ended);
+        var severity = status switch { "off" or "ok" or "bad" => status, CheckViews.Unchecked or "pending" => "never", CheckViews.Quiet => "silent", _ => "warn" };
+        return (c.Problem is not null && net && c.Enabled ? "never" : severity, status, reason);
+    }
+
+    /// <summary>Anzahl der Checks je Zustand für die Geräteliste (ab 0.79.0), gezählt wie auf der Seite „Alarme“. Geräte ohne Checks fehlen.</summary>
+    public async Task<Dictionary<Guid, CheckCounts>> CountsAsync(BastionDbContext db, IReadOnlySet<Guid> agents, IQueryable<NetworkDeviceEntity> networks, CancellationToken ct)
+    {
+        var all = (await ChecksAsync(db, ct)).Where(d => agents.Contains(d.Key)).Select(d => (Device: d.Key, Checks: d.Value, Idle: false, Net: false)).ToList();
+        all.AddRange((await checks.ForNetworkAsync(db, networks.Where(n => db.Checks.Any(c => c.NetworkDeviceId == n.Id)), ct)).Values
+            .Select(n => (n.Device, n.Checks, n.Monitor is { } monitor && !tracker.IsConnected(monitor), true)));
+        if (all.Count == 0) return [];
+        var now = time.GetUtcNow();
+        var states = (await db.CheckStates.AsNoTracking().Select(s => new { s.CheckId, s.DeviceId, s.Status, s.Measured, s.SinceUtc, s.Streak }).ToListAsync(ct))
+            .ToDictionary(s => (s.CheckId, s.DeviceId), s => new CheckStateEntity { Status = s.Status, Measured = s.Measured, SinceUtc = s.SinceUtc, Streak = s.Streak });
+        var open = (await db.CheckAlarms.AsNoTracking().Where(a => a.EndedUtc == null && a.CheckId != null).ToListAsync(ct)).ToDictionary(a => (a.CheckId!.Value, a.DeviceId));
+        var result = new Dictionary<Guid, CheckCounts>();
+        foreach (var (device, list, idle, net) in all)
+        {
+            var counts = CheckCounts.Of(list.Where(c => !c.Removed).Select(c =>
+            {
+                var alarm = open.GetValueOrDefault((c.Check.Id, device));
+                var severity = Judge(c, states.GetValueOrDefault((c.Check.Id, device)), alarm is not null, false, null, idle && c.Enabled, net).Severity;
+                return (severity is "bad" or "warn" && alarm?.Handled(now) == true ? CheckCounts.Handled : severity, c.Check.Name);
+            }));
+            if (counts is not null) result[device] = counts;
+        }
+        return result;
     }
 
     public static readonly IReadOnlyList<string> Kinds = ["server", "client", "linux", "mac", Network];

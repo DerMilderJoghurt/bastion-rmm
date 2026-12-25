@@ -16,7 +16,7 @@
         ("Überwachung", "/settings/monitoring", "M3 12h4l3-8 4 16 3-8h4", Active("/settings/monitoring"), access.HasGlobal(Permissions.SettingsManage)),
         ("Weltkarte", "/settings/map", "M9 4l6 2 5-2v14l-5 2-6-2-5 2V6zM9 4v14M15 6v14", Active("/settings/map"), access.HasGlobal(Permissions.SettingsManage)),
         ("Netzwerk", "/settings/network", "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4", Active("/settings/network"), access.HasGlobal(Permissions.SettingsManage)),
-        ("Sensoren", "/settings/sensors", "M12 12h.01M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M5.6 18.4a9 9 0 0 1 0-12.8M18.4 5.6a9 9 0 0 1 0 12.8", Active("/settings/sensors"), access.HasGlobal(Permissions.SettingsManage)),
+        ("Sensoren & Checks", access.HasGlobal(Permissions.SettingsManage) ? "/settings/sensors" : "/settings/checks", "M12 12h.01M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M5.6 18.4a9 9 0 0 1 0-12.8M18.4 5.6a9 9 0 0 1 0 12.8", Active("/settings/sensors", "/settings/checks"), access.HasGlobal(Permissions.SettingsManage) || access.HasGlobal(Permissions.ChecksView)),
         ("SNMP-MIBs", "/settings/mibs", "M5 4h14v16H5zM9 8h6M9 12h6M9 16h3", Active("/settings/mibs"), access.HasGlobal(Permissions.SettingsManage)),
         ("Daten & Aufbewahrung", "/settings/data", "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3", Active("/settings/data"), access.HasGlobal(Permissions.SettingsManage)),
         ("Wartung", "/settings/maintenance", "M20 7.5a4.5 4.5 0 0 1-6.2 4.2L7 18.5a2.1 2.1 0 0 1-3-3l6.8-6.8A4.5 4.5 0 0 1 16.5 4L14 6.5l.5 3 3 .5z", Active("/settings/maintenance"), access.HasGlobal(Permissions.SystemMaintain)),

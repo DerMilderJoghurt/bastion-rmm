@@ -3,6 +3,31 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.79.0] - 2026-12-25
+
+Agent-Version: 0.83.0, Bastion Connect: 1.17.1 (beide unverändert). Beim ersten Start erweitert Bastion die Datenbank.
+
+**Vor dem Update beachten:** Für die beiden neuen Quellen der Schwachstellen braucht der Server ausgehend HTTPS zu `epss.empiricalsecurity.com` und `euvdservices.enisa.europa.eu`. Sind sie gesperrt, läuft alles andere wie bisher, und die Quelle steht mit einem Fehler in der Liste (Einstellungen → „Daten & Aufbewahrung“).
+
+### Neu
+- **Spalte „Checks“ in der Geräteliste**: Farbige Zahlen zeigen, wie viele Checks auf „Kritisch“, „Warnung“ und „OK“ stehen, auch bei Netzwerkgeräten. Beim Darüberfahren stehen die Namen der betroffenen Checks da, ein Klick öffnet den Reiter „Checks“. Bestätigte und zurückgestellte Alarme, Checks ohne Alarm und noch nicht gelaufene stehen in einer grauen Zahl. Dazu kommen die Schnellfilter „Check-Status“, Sortieren und Filtern im Spaltenkopf. Die Spalte erscheint auch, wenn du deine Spalten selbst gewählt hast, und lässt sich ausblenden.
+- **In diesem Gerät suchen**: Ein Suchfeld neben den Reitern (Taste F) durchsucht alles, was Bastion zu dem Gerät gespeichert hat, auch wenn es offline ist: Software, Dienste, Hardware, Updates, Benutzer, Netzwerk, Firewall, Checks, Schwachstellen und die Bereiche unter „System“. Die Treffer sind nach Bereichen sortiert, ein Klick springt zum Eintrag und markiert ihn. In der Suche mit Strg+K gibt es dafür den Bereich „/diesesgerät“. Kennwörter und BitLocker-Schlüssel sind nie dabei.
+- **Angriffswahrscheinlichkeit bei den Schwachstellen**: Die Werte kommen von EPSS (FIRST.org) und sagen, wie wahrscheinlich eine Lücke in den nächsten 30 Tagen angegriffen wird. Es gibt sie als Spalte je Lücke, als höchsten Wert je Gerät und Programm, als Filter (ab 1, 10 oder 50 %) und zum Sortieren.
+- **EUVD als weitere Quelle**: Die Schwachstellen-Datenbank der EU-Behörde ENISA springt ein, wo NVD, CVE.org und Microsoft eine Lücke noch nicht kennen oder gerade ausfallen. Jede CVE steht trotzdem nur einmal da. Dazu kommen die EUVD-Kennung mit Link und die Liste der ausgenutzten Lücken der EU, die sich mit der von CISA ergänzt. Wie bisher lädt Bastion Listen und vergleicht selbst, Angaben über deine Geräte gehen nicht nach außen.
+- **Höhe der Tabellen** unter „Mein Konto“: Entweder endet eine lange Liste wie bisher am Bildschirmrand und scrollt in sich, oder sie zeigt in voller Länge so viele Einträge, wie du bei „pro Seite“ wählst, und die ganze Seite scrollt. Die Spaltenköpfe bleiben dabei oben stehen.
+- **Papierkorb für Checks**: Gelöschte Checks liegen ohne zeitliche Grenze im Papierkorb, mit allen Einstellungen. Du findest ihn am Gerät und am Netzwerkgerät im Reiter „Checks“, von dort stellst du sie wieder her oder löschst sie endgültig, auch mehrere auf einmal.
+- **Einstellungen → „Sensoren & Checks“** mit zwei Reitern. Neu ist die Liste aller Checks aus Paketen, an Geräten und an Netzwerkgeräten: wo sie laufen, mit welchem Stand, zum Suchen, Filtern, Bearbeiten, Schalten und Löschen. Dort steht auch der Papierkorb aller Geräte zusammen.
+- **Schalter in der Liste der Zuweisungen**: „Aktiv“ ist jetzt ein Schalter, du musst die Zuweisung dafür nicht mehr öffnen.
+
+### Geändert
+- **Bestätigte und zurückgestellte Alarme zählen nicht mehr.** Das gilt für die Kacheln „Kritisch“ und „Warnung“, die Zahlen in der Seitenleiste und im Cockpit, die Geräteliste und den Punkt am Reiter „Checks“. Ist die Frist beim Zurückstellen vorbei und das Problem noch da, zählt der Alarm wieder.
+- **Beim Zurückstellen ist die Notiz freiwillig.**
+- **Checks aus einem Paket koppeln erst beim Speichern ab.** „Vom Paket abkoppeln und bearbeiten“ öffnet nur noch das Fenster. Mit „Abbrechen“ bleibt der Check unverändert am Paket, erst „Speichern und abkoppeln“ löst ihn. „Nur abkoppeln (ohne zu bearbeiten)“ wirkt wie bisher sofort.
+
+### Behoben
+- **„Bearbeiten“ in den Alarmen** öffnete erst die Geräteseite, und man musste dort noch einmal auf „Bearbeiten“ klicken. Jetzt geht das Fenster sofort auf, und du bleibst bei den Alarmen. Dasselbe gilt für das Cockpit.
+- In schmalen Fenstern zerdrückten die Knöpfe im Kopf der Geräteseite den Namen des Geräts.
+
 ## [0.78.0] - 2026-12-25
 
 Agent-Version: 0.83.0, Bastion Connect: 1.17.1 (unverändert). Beim ersten Start erweitert Bastion die Datenbank. Die neuen Bereiche im Inventar, der Computername und die Version der Sensoren je Gerät brauchen Agent 0.83.0.

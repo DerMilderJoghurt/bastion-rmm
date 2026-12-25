@@ -143,19 +143,19 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
 
     /// <summary>
     /// Haken „Ping“ und automatischer Ping-Check gehören zusammen: Er kommt mit dem Haken, folgt der Adresse des Geräts und geht wieder mit ihm. Netzwerkgeräte aus älteren
-    /// Versionen bekommen ihn beim Start.
+    /// Versionen bekommen ihn beim Start. Ohne den Haken liegt er im Papierkorb und kommt mit seinen Einstellungen wieder, sobald der Haken zurück ist.
     /// </summary>
     /// <returns>So viele Checks haben sich geändert.</returns>
     public async Task<int> SyncPingAsync(BastionDbContext db, IQueryable<NetworkDeviceEntity> devices, string by, CancellationToken ct)
     {
         if (sensors.Find(PingSensor) is not { } ping) return 0;
         var ids = devices.Select(d => (Guid?)d.Id);
-        var known = await db.Checks.Where(c => c.Auto && ids.Contains(c.NetworkDeviceId)).ToDictionaryAsync(c => c.NetworkDeviceId!.Value, ct);
+        var known = await db.Checks.IgnoreQueryFilters().Where(c => c.Auto && ids.Contains(c.NetworkDeviceId)).ToDictionaryAsync(c => c.NetworkDeviceId!.Value, ct);
         var (n, now) = (0, time.GetUtcNow());
         foreach (var d in await devices.AsNoTracking().Select(d => new { d.Id, d.Host, d.Ping, d.OfflineMonitoring }).ToListAsync(ct))
         {
             var check = known.GetValueOrDefault(d.Id);
-            if (!d.Ping) { if (check is not null) { db.Checks.Remove(check); n++; } continue; }
+            if (!d.Ping) { if (check is { DeletedUtc: null }) { (check.DeletedUtc, check.DeletedBy) = (now, by); n++; } continue; }
             if (check is null)
             {
                 check = new() { Id = Guid.CreateVersion7(), NetworkDeviceId = d.Id, Auto = true, Sensor = ping.Id, Name = "Ping", CreatedUtc = now, CreatedBy = by, UpdatedUtc = now, UpdatedBy = by };
@@ -166,6 +166,7 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
                 check.Settings = PingSettings(ping, check.Settings, d.Host);
                 db.Checks.Add(check);
             }
+            else if (check.DeletedUtc is not null) (check.DeletedUtc, check.DeletedBy, check.Settings, check.Silent) = (null, null, PingSettings(ping, check.Settings, d.Host), check.Silent || !d.OfflineMonitoring);
             else if (check.Settings.GetValueOrDefault("address") != d.Host) (check.Settings, check.UpdatedUtc, check.UpdatedBy) = (PingSettings(ping, check.Settings, d.Host), now, by);
             else continue;
             n++;
@@ -476,10 +477,10 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
         await db.CheckAlarms.AsNoTracking().Where(a => a.DeviceId == device && a.EndedUtc != null && a.CheckId != null).GroupBy(a => a.CheckId!.Value).Select(g => new { g.Key, At = g.Max(a => a.EndedUtc!.Value) }).ToDictionaryAsync(g => g.Key, g => g.At, ct),
         (await MaintainedAsync(db, [device], time.GetUtcNow(), ct)).Count > 0);
 
-    /// <summary>Schlimmster Stand aller Checks mit einem Alarm für den Punkt am Reiter: bad, warn oder null.</summary>
-    public static string? DotOf(IEnumerable<DeviceCheck> checks, IReadOnlyDictionary<Guid, CheckStateEntity> states, AlarmFacts alarms)
+    /// <summary>Schlimmster Stand aller Checks mit einem Alarm für den Punkt am Reiter: bad, warn oder null. Bestätigte und zurückgestellte zählen nicht (ab 0.79.0).</summary>
+    public static string? DotOf(IEnumerable<DeviceCheck> checks, IReadOnlyDictionary<Guid, CheckStateEntity> states, AlarmFacts alarms, DateTimeOffset now)
     {
-        var worst = checks.Where(c => c is { Runs: true, Silent: false } && alarms.Open.ContainsKey(c.Check.Id)).Select(c => states.GetValueOrDefault(c.Check.Id)?.Status ?? 0).ToList();
+        var worst = checks.Where(c => c is { Runs: true, Silent: false } && alarms.Open.TryGetValue(c.Check.Id, out var alarm) && !alarm.Handled(now)).Select(c => states.GetValueOrDefault(c.Check.Id)?.Status ?? 0).ToList();
         return worst.Contains((int)SensorStatus.Error) ? "bad" : worst.Any(CheckStateEntity.Problem) ? "warn" : null;
     }
 
@@ -490,7 +491,8 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
 
     /// <summary>Angaben aus dem Dialog.</summary>
     /// <param name="Limits">Nur eingeschaltete Grenzwerte.</param>
-    public sealed record Input(Guid? Id, string? Sensor, string? Name, int IntervalSeconds, Dictionary<string, string>? Settings, Dictionary<string, double>? Limits, int Confirm = 1, bool Enabled = true, Guid? Branch = null, bool Silent = false, int[]? DailyAt = null, bool CatchUp = true, bool Live = false, bool Rollout = true);
+    /// <param name="Detach">Der Check kommt aus einem Paket und wird mit diesen Angaben davon abgekoppelt (ab 0.79.0).</param>
+    public sealed record Input(Guid? Id, string? Sensor, string? Name, int IntervalSeconds, Dictionary<string, string>? Settings, Dictionary<string, double>? Limits, int Confirm = 1, bool Enabled = true, Guid? Branch = null, bool Silent = false, int[]? DailyAt = null, bool CatchUp = true, bool Live = false, bool Rollout = true, bool Detach = false);
 
     /// <summary>Prüft die Angaben und schreibt sie in den Check.</summary>
     /// <returns>Problem in Worten oder null.</returns>
@@ -529,7 +531,9 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
     }
 
     /// <summary>Macht aus dem Check eines Pakets einen eigenen des Geräts, samt seinem Verlauf. Das Paket lässt dieses Gerät dafür aus.</summary>
-    public async Task<CheckEntity> DetachAsync(BastionDbContext db, DeviceCheck source, Guid agent, string by, CancellationToken ct)
+    /// <param name="input">Gleich mit neuen Angaben. Passt daran etwas nicht, bleibt alles, wie es ist.</param>
+    /// <returns>Der eigene Check oder das Problem in Worten.</returns>
+    public async Task<(CheckEntity? Own, string? Problem)> DetachAsync(BastionDbContext db, DeviceCheck source, Guid agent, string by, CancellationToken ct, Input? input = null)
     {
         var (old, now) = (source.Check, time.GetUtcNow());
         var own = new CheckEntity
@@ -537,13 +541,14 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
             Id = Guid.CreateVersion7(), AgentId = agent, Sensor = old.Sensor, Name = old.Name, IntervalSeconds = old.IntervalSeconds, Live = old.Live, DailyAt = old.DailyAt, CatchUp = old.CatchUp, SettingsJson = old.SettingsJson, LimitsJson = old.LimitsJson, Confirm = old.Confirm,
             Enabled = source.Enabled, Silent = source.Silent, DetachedFrom = source.Package!.Name, DetachedCheckId = old.Id, CreatedUtc = now, CreatedBy = by, UpdatedUtc = now, UpdatedBy = by,
         };
+        if (input is not null && Fill(own, input) is { } problem) return (null, problem);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         db.Checks.Add(own);
         (await OverrideAsync(db, old.Id, agent, by, ct)).Removed = true;
         await db.SaveChangesAsync(ct);
         await MoveAsync(db, agent, old.Id, own.Id, ct);
         await transaction.CommitAsync(ct);
-        return own;
+        return (own, null);
     }
 
     /// <summary>Ersetzt einen abgekoppelten Check wieder durch den aus dem Paket. Der Verlauf geht mit.</summary>

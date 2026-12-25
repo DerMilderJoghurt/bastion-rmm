@@ -13,7 +13,7 @@ namespace Bastion.Server.Pages.Settings;
 [RequirePermission(Permissions.SettingsManage, global: true)]
 public sealed class DataSettingsModel(BastionDbContext db, LogRetention retention, Agents.AgentLogs agentLogs, Upkeep.ServerLogs serverLogs, VulnFeeds feeds, VulnScans scans, ScanPlans plans, Chat.ChatStore chatFiles, IConfiguration configuration, AuditLog audit, TimeProvider time) : PageModel
 {
-    public static readonly string[] VulnTables = ["vuln_cves", "vuln_ranges", "vuln_exploited", "vuln_feeds"];
+    public static readonly string[] VulnTables = ["vuln_cves", "vuln_ranges", "vuln_exploited", "vuln_epss", "vuln_euvd", "vuln_feeds"];
     public static readonly string[] ResultTables = ["vuln_programs", "vuln_findings", "vuln_scans", "vuln_hidden", "vuln_fixes"];
 
     public StorageReport Storage { get; private set; } = null!;

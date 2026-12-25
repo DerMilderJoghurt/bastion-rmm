@@ -1,0 +1,26 @@
+@page "/settings/checks"
+@model Bastion.Server.Pages.Settings.ChecksModel
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "Checks";
+}
+@Html.AntiForgeryToken()
+<div class="page-head sn-head">
+    <div>
+        <partial name="_SensorTabs" model='"checks"' />
+        <p class="summary">Alle Checks aus Paketen, an Geräten und an Netzwerkgeräten und wo sie laufen. Ein Klick auf die Zeile zeigt die Geräte mit ihrem Stand.</p>
+    </div>
+    <div class="head-actions"><button type="button" class="button secondary" data-ca-trash><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg> Papierkorb<span class="count-badge" data-ca-trash-count hidden></span></button></div>
+</div>
+<section class="card" data-ca data-edit="@(Model.CanEdit ? "1" : "")">
+    <div class="card-head"><h2>Alle Checks</h2><label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" /></svg><input type="search" placeholder="Check suchen …" aria-label="Suchen" data-ca-search /></label></div>
+    <div class="table-scroll">
+        <table class="devices ck-table" data-cols="all-checks">
+            <thead><tr>@if (Model.CanEdit) { <th class="sel"></th> }<th>Check</th><th>Quelle</th><th>Gehört zu</th><th>Intervall</th><th class="num">Geräte</th><th class="num">Ausgelassen</th><th>Status</th><th>Aktiv</th><th data-filter="off" class="ck-acts"></th></tr></thead>
+            <tbody></tbody>
+        </table>
+    </div>
+</section>
+<script src="~/js/check-form.js" asp-append-version="true"></script>
+<script src="~/js/check-trash.js" asp-append-version="true"></script>
+<script src="~/js/checks-admin.js" asp-append-version="true"></script>

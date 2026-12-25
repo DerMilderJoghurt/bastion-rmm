@@ -460,10 +460,11 @@
     <partial name="_MaintenanceBox" model="Model.Maintenances" view-data='new ViewDataDictionary(ViewData) { ["CanEnd"] = Model.CanMaintenance, ["EndUrl"] = $"/devices/{d.Id}?handler=Maintenance&tab={Model.Tab}" }' />
 </section>
 
+<div class="dev-tabs">
 <nav class="tabs wrap">
     @foreach (var (key, title) in Model.VisibleTabs())
     {
-        <a class="@(Model.Tab == key ? "active" : "")" href="/devices/@d.Id@(key == "overview" ? "" : "?tab=" + key)">
+        <a class="@(Model.Tab == key ? "active" : "")" data-tab-link="@title" href="/devices/@d.Id@(key == "overview" ? "" : "?tab=" + key)">
             @switch (key)
             {
                 case "overview":
@@ -533,6 +534,11 @@
         </a>
     }
 </nav>
+<div class="dev-find" data-device-search="/devices/@d.Id">
+    <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" /></svg><input type="search" placeholder="In diesem Gerät suchen …" aria-label="In diesem Gerät suchen" autocomplete="off" spellcheck="false" maxlength="100" role="combobox" aria-expanded="false" aria-controls="dev-find-list" aria-autocomplete="list" /><kbd data-tip="Mit der Taste F springst du hierher">F</kbd></label>
+    <div class="dev-find-list" id="dev-find-list" role="listbox" aria-label="Treffer" data-ds-results hidden></div>
+</div>
+</div>
 
 @if (Model.Tab is "processes" or "services" && Model.Lock(Model.Tab) is { } tabLock)
 {
@@ -1204,6 +1210,7 @@ else
 {
     <partial name="_AppsDialog" model="Model" />
 }
+<script src="~/js/device-search.js" asp-append-version="true"></script>
 <script src="~/js/queue.js" asp-append-version="true"></script>
 <script src="~/js/scoped.js" asp-append-version="true"></script>
 <script src="~/js/timeline.js" asp-append-version="true"></script>

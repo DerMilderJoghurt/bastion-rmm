@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Bastion.Server.Agents;
 using Bastion.Server.Data;
 using Bastion.Server.Queue;
+using Bastion.Server.Remote;
 using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.Mvc;
@@ -17,6 +18,19 @@ public sealed partial class DetailsModel
     public bool CanSystem => CanServices;
     /// <summary>Was dieser Benutzer in welchem Bereich darf, „Bereich:Aktion“ mit Leerzeichen getrennt, für js/system.js.</summary>
     public string SystemRights { get; private set; } = "";
+
+    /// <summary>„In diesem Gerät suchen“ (ab 0.79.0), nur im gespeicherten Stand.</summary>
+    /// <param name="area">Nur dieser Bereich, dann mit mehr Treffern.</param>
+    public async Task<IActionResult> OnGetSearchAsync(Guid id, string? q, string? area, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesView, track: false, ct);
+        if (agent is null) return denied!;
+        if (q is not { Length: >= Search.DeviceSearch.MinLength and <= 100 }) return new JsonResult(new { ok = true, groups = Array.Empty<object>() });
+        var (access, remote, kind) = (await userAccess.GetAsync(ct), await Gate.SourceAsync(agent, ct), RemoteFunctions.GroupOf(agent));
+        bool May(string permission) => access.Has(permission, agent.Site?.CustomerId) && (RemoteFunctions.For(permission) is not { } function || remote.Lock(kind, function) is null);
+        var areas = await Search.DeviceSearch.AreasAsync(db, agent, May, access.HasGlobal(Permissions.AssignmentsView), HttpContext.RequestServices, ct);
+        return new JsonResult(new { ok = true, groups = Search.DeviceSearch.Find(areas, q, area) });
+    }
 
     /// <param name="kind">Mit refresh=1: nur diesen Bereich live abfragen.</param>
     public async Task<IActionResult> OnGetSystemAsync(Guid id, string? kind, bool refresh, CancellationToken ct)

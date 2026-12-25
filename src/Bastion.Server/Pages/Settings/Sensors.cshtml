@@ -7,7 +7,7 @@
 }
 @Html.AntiForgeryToken()
 <div class="page-head sn-head">
-    <div><h1>Sensoren</h1><p class="summary">Ein Sensor misst eine Sache, zum Beispiel per Ping. Neue Sensoren und Versionen kommen als eigenes Paket, Bastion und der Agent müssen dafür kein Update bekommen. Ein Gerät lädt nur die Sensoren, für die es dort einen Check gibt.</p></div>
+    <div><partial name="_SensorTabs" model='"sensors"' /><p class="summary">Ein Sensor misst eine Sache, zum Beispiel per Ping. Neue Sensoren und Versionen kommen als eigenes Paket, Bastion und der Agent müssen dafür kein Update bekommen. Ein Gerät lädt nur die Sensoren, für die es dort einen Check gibt.</p></div>
     @if (Model.CanRelease)
     {
         <div class="head-actions">

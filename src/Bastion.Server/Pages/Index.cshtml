@@ -77,6 +77,14 @@
             <button type="button" class="chip" data-quick="maintenance">In Wartung <span data-count></span></button>
             <button type="button" class="chip" data-quick="updates" data-tip="System- oder Anwendungs-Updates laut letztem Inventar">Updates ausstehend <span data-count></span></button>
             <button type="button" class="chip" data-quick="offline" hidden>Nur Offline <span data-count></span></button>
+            @if (Model.Can["checks"])
+            {
+                <span class="chip-group" data-check-chips hidden>Check-Status:
+                    <button type="button" class="chip tone bad" data-quick="checkbad" data-tip="Geräte mit mindestens einem Check auf „Kritisch“">@Html.Raw(Ico("M5 13l4 4L19 7")) Kritisch <span data-count></span></button>
+                    <button type="button" class="chip tone warn" data-quick="checkwarn" data-tip="Geräte mit mindestens einem Check auf „Warnung“">@Html.Raw(Ico("M5 13l4 4L19 7")) Warnung <span data-count></span></button>
+                    <button type="button" class="chip tone ok" data-quick="checkok" data-tip="Geräte mit mindestens einem Check auf „OK“">@Html.Raw(Ico("M5 13l4 4L19 7")) OK <span data-count></span></button>
+                </span>
+            }
             <button type="button" class="button ghost small" data-dev-reset>@Html.Raw(Ico("M3 5h18l-7 8v6l-4 2v-8zM16 3l5 5M21 3l-5 5")) Filter zurücksetzen</button>
         </div>
         <div class="dev-actions" data-dev-picked hidden>

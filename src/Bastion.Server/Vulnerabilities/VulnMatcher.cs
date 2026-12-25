@@ -174,7 +174,15 @@ public static partial class VulnMatcher
     }
 
     // ---- Ein Gerät vergleichen und speichern ----
-    private static readonly string[] General = ["nvd", "cve", "msrc"];
+    /// <summary>
+    /// Quellen, die für alle Betriebssysteme gelten, die verlässlichste zuerst: Microsoft nennt für Windows und Edge die KB-Nummer dazu,
+    /// die NVD prüft Bereiche nach, CVE.org ist am schnellsten. Die EUVD gilt nur, wenn sonst niemand die Lücke kennt.
+    /// </summary>
+    internal static readonly string[] General = ["msrc", "nvd", "cve", VulnFeeds.Euvd];
+
+    /// <summary>Welche Quelle bei Widerspruch gilt: die kleinste Zahl.</summary>
+    internal static Func<short, int> Trust(IReadOnlyDictionary<string, short> feeds)
+        => id => Array.FindIndex(General, k => feeds.TryGetValue(k, out var f) && f == id) is var at && at < 0 ? General.Length : at;
 
     /// <returns>false, wenn es das Gerät nicht mehr gibt.</returns>
     public static async Task<bool> CheckAsync(BastionDbContext db, ScanFolders rules, Guid agentId, DateTimeOffset now, CancellationToken ct)
@@ -189,6 +197,7 @@ public static partial class VulnMatcher
 
         var hits = new List<Hit>();
         var needs = new VulnNeeds(targets, software, agent.OsPlatform, scan?.ScannedUtc is not null && software.Count > 0);
+        var trust = Trust(feeds);
         foreach (var part in targets.GroupBy(t => t.Feed))
         {
             var ids = part.Key is { } feed ? feeds.TryGetValue(feed, out var one) ? [one] : [] : General.Where(feeds.ContainsKey).Select(k => feeds[k]).ToArray();
@@ -197,9 +206,7 @@ public static partial class VulnMatcher
             var rows = await db.VulnRanges.AsNoTracking().Where(r => products.Contains(r.Product) && ids.Contains(r.Feed))
                 .Select(r => new Range(r.Feed, r.Cve, r.Vendor, r.Product, r.From, r.FromExclusive, r.To, r.ToInclusive, r.Note, r.Platforms, r.Needs, null)).ToListAsync(ct);
             var lookup = rows.ToLookup(r => r.Product);
-            // Microsoft nennt für Windows und Edge die KB-Nummer dazu, die NVD prüft Bereiche nach, CVE.org ist am schnellsten.
-            int Trust(short id) => id == feeds.GetValueOrDefault("msrc") ? 0 : id == feeds.GetValueOrDefault("nvd") ? 1 : 2;
-            foreach (var target in part) if (Match(target, lookup, Trust, needs) is { } hit) hits.Add(hit);
+            foreach (var target in part) if (Match(target, lookup, trust, needs) is { } hit) hits.Add(hit);
         }
         await UpdatesAsync(db, hits, feeds.GetValueOrDefault("msrc"), ct);
         // Ohne Software-Liste (Agent eben erst verbunden, Abfrage gescheitert) sähe alles nach „behoben“ aus.

@@ -19,6 +19,14 @@
     const date = d => d ? new Date(d).toLocaleDateString(bastionLang.dates, { day: '2-digit', month: '2-digit', year: 'numeric' }) : '–';
     const stamp = d => d ? new Date(d).toLocaleString(bastionLang.dates, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '–';
     const score = s => s == null ? '–' : s.toLocaleString(bastionLang.numbers, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    /** „12,3 %“, unter einem Tausendstel „< 0,1 %“. */
+    const share = x => x == null ? '–' : x < .001 ? '< ' + share(.001) : (x * 100).toLocaleString(bastionLang.numbers, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' %';
+    /** Zelle mit der Angriffswahrscheinlichkeit laut EPSS. Ohne Rang ist es der höchste Wert mehrerer Lücken. */
+    function chance(value, above) {
+        const b = el('span', value >= .5 ? 'epss hot' : value >= .1 ? 'epss warm' : 'epss', share(value));
+        if (value != null) { b.dataset.tip = above == null ? 'Höchster Wert unter den Lücken: So wahrscheinlich wird sie laut EPSS in den nächsten 30 Tagen angegriffen.' : `So wahrscheinlich wird die Lücke laut EPSS in den nächsten 30 Tagen angegriffen. Höher als bei ${(Math.floor(above * 1000) / 10).toLocaleString(bastionLang.numbers)} % aller Lücken.`; }
+        return el('td', 'mid', b);
+    }
     const Levels = [[4, 'critical', 'Kritisch', 'k'], [3, 'high', 'Hoch', 'h'], [2, 'medium', 'Mittel', 'm'], [1, 'low', 'Niedrig', 'n'], [0, 'none', 'Ohne Bewertung', 'o']];
     const level = s => Levels.find(l => l[0] === s) || Levels[4];
     const Kinds = { installed: 'Installiert', portable: 'Ohne Installation', setup: 'Setup-Datei' };
@@ -63,18 +71,35 @@
     const failed = e => window.bastionToast(e.message || 'Das hat nicht geklappt.', 'error');
 
     /** Zahlen in diesen Spalten stehen mittig unter ihrer Überschrift. */
-    const Middle = new Set(['Score', 'CVEs', 'Geräte']);
+    const Middle = new Set(['Score', 'CVEs', 'Geräte', 'Angriffswahrscheinlichkeit']);
     // ---- Tabelle mit Filter im Spaltenkopf und Blättern ----
-    function table(key, heads, items, row, empty) {
+    function table(key, heads, items, row, empty, sorts = {}) {
+        let sort = null;
         const t = el('table', 'devices live-table'), body = el('tbody'), wrap = el('div', 'table-scroll', t);
         t.dataset.cols = key;
-        t.append(el('thead', null, el('tr', null, ...heads.map(h => { const th = el('th', Middle.has(h) ? 'mid' : null, h); if (!h) th.dataset.filter = 'off'; return th; }))), body);
+        t.append(el('thead', null, el('tr', null, ...heads.map(h => { const th = el('th', Middle.has(h) ? 'mid' : null, h); if (!h) th.dataset.filter = 'off'; if (sorts[h]) sortable(th, h); return th; }))), body);
         const box = el('div', null, wrap);
         const foot = window.bastionPaging.footerAfter(wrap, key, () => render());
         let list = items;
+        /** Klick auf die Überschrift: das Größte zuerst, dann umgekehrt, dann wieder wie am Anfang. Unbekanntes steht immer am Ende. */
+        function sortable(th, head) {
+            th.dataset.sort = head; th.tabIndex = 0;
+            const turn = () => {
+                sort = sort?.head !== head ? { head, dir: -1 } : sort.dir < 0 ? { head, dir: 1 } : null;
+                t.tHead.querySelectorAll('th[data-sort]').forEach(x => { const on = sort?.head === x.dataset.sort; if (on) x.dataset.dir = sort.dir > 0 ? 'asc' : 'desc'; else delete x.dataset.dir; x.setAttribute('aria-sort', !on ? 'none' : sort.dir > 0 ? 'ascending' : 'descending'); });
+                foot.reset(); render();
+            };
+            th.addEventListener('click', e => { if (!e.target.closest('.th-filter, .col-grip, button')) turn(); });
+            th.addEventListener('keydown', e => { if (e.target === th && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); turn(); } });
+        }
+        function ordered(all) {
+            if (!sort) return all;
+            const of = sorts[sort.head], none = x => x == null || x === '';
+            return [...all].sort((a, b) => { const x = of(a), y = of(b); return none(x) || none(y) ? none(x) - none(y) : (typeof x === 'number' ? x - y : String(x).localeCompare(String(y), bastionLang.numbers, { numeric: true })) * sort.dir; });
+        }
         const cf = window.bastionFilter.attach(t, { items: () => list, row, change: () => { foot.reset(); render(); } });
         function render() {
-            const rows = foot.slice(cf.apply(list)).map(row);
+            const rows = foot.slice(ordered(cf.apply(list))).map(row);
             if (!rows.length) { const td = el('td', 'muted', list.length ? 'Nichts passt zum Filter.' : empty); td.colSpan = heads.length; rows.push(el('tr', null, td)); }
             body.replaceChildren(...rows);
         }
@@ -90,18 +115,18 @@
             bar.hidden = !picked.size;
             bar.replaceChildren(el('span', null, many(picked.size, 'Lücke gewählt', 'Lücken gewählt')), button('Ignorieren oder Fehlalarm …', 'secondary', I.eye, () => hideDialog([...picked], context)), button('Auswahl aufheben', 'ghost', null, () => { picked.clear(); view.set(list); sync(); }));
         };
-        const view = table('vuln-cves', [...(manage ? [''] : []), 'Schweregrad', 'Score', 'CVE', 'Ausgenutzt', ...(context.program ? [] : ['Geräte']), 'Behoben ab', 'Veröffentlicht', 'Beschreibung'], list, c => {
+        const view = table('vuln-cves', [...(manage ? [''] : []), 'Schweregrad', 'Score', 'Angriffswahrscheinlichkeit', 'CVE', 'Ausgenutzt', ...(context.program ? [] : ['Geräte']), 'Behoben ab', 'Veröffentlicht', 'Beschreibung'], list, c => {
             const tr = el('tr', 'vuln-row');
             if (manage) {
                 const box = el('input'); box.type = 'checkbox'; box.checked = picked.has(c.id); box.setAttribute('aria-label', c.id + ' auswählen');
                 box.addEventListener('change', () => { box.checked ? picked.add(c.id) : picked.delete(c.id); sync(); });
                 const td = el('td', 'sel', box); td.addEventListener('click', e => e.stopPropagation()); tr.append(td);
             }
-            tr.append(el('td', 'vuln-grade', badge(c.severity), c.condition && maybe(0, c.condition)), el('td', 'mid', score(c.score)), el('td', null, nvd(c.id)), el('td', null, c.exploited ? flame() : null), ...(context.program ? [] : [el('td', 'mid', N(c.devices))]),
+            tr.append(el('td', 'vuln-grade', badge(c.severity), c.condition && maybe(0, c.condition)), el('td', 'mid', score(c.score)), chance(c.epss, c.above), el('td', null, nvd(c.id)), el('td', null, c.exploited ? flame() : null), ...(context.program ? [] : [el('td', 'mid', N(c.devices))]),
                 el('td', 'mono fine', c.fixed || (c.last ? 'nach ' + c.last : 'noch offen')), el('td', 'nowrap', date(c.published)), el('td', 'vuln-text', c.text || '–'));
             tr.addEventListener('click', () => drawer(c, context, list));
             return tr;
-        }, 'Keine Lücken.');
+        }, 'Keine Lücken.', { Schweregrad: c => c.severity, Score: c => c.score, Angriffswahrscheinlichkeit: c => c.epss, CVE: c => c.id, Geräte: c => c.devices, Veröffentlicht: c => c.published });
         const all = manage && list.length > 1 ? button('Alle auswählen', 'ghost', null, () => { list.forEach(c => picked.add(c.id)); view.set(list); sync(); }) : null;
         return el('div', null, all && el('div', 'vuln-all', all), bar, view.box);
     }
@@ -151,7 +176,8 @@
         part(c.fixed || c.last ? 'Fehlendes Update' : 'Update', missing);
         if (c.condition) part('Gilt nur unter einer Bedingung', el('div', 'vuln-box', el('strong', null, c.condition + '.'), el('div', 'muted', 'Ob das auf diesem Gerät so ist, kann Bastion nicht feststellen. Trifft es nicht zu, kannst du die Lücke als Fehlalarm setzen.')));
         part('Beschreibung', el('div', 'vuln-box', c.text || 'Die Quelle nennt keine Beschreibung.'));
-        if (c.exploited) part('Wird bereits ausgenutzt', el('div', 'vuln-box bad', `Seit ${date(c.exploited.added)} auf der Liste der US-Behörde CISA.` + (c.exploited.due ? ` Deren Frist zum Schließen: ${date(c.exploited.due)}${c.exploited.overdue ? ', überfällig' : ''}.` : '') + (c.exploited.ransomware ? ' Wird auch für Erpressungssoftware benutzt.' : '')));
+        if (c.epss != null) part('Angriffswahrscheinlichkeit', el('div', 'vuln-box', el('strong', null, share(c.epss)), el('div', 'muted', `So wahrscheinlich wird die Lücke laut EPSS in den nächsten 30 Tagen angegriffen. Höher als bei ${(Math.floor(c.above * 1000) / 10).toLocaleString(bastionLang.numbers)} % aller Lücken.`)));
+        if (c.exploited) part('Wird bereits ausgenutzt', el('div', 'vuln-box bad', c.exploited.cisa ? `Seit ${date(c.exploited.added)} auf der Liste der US-Behörde CISA.` : `Seit ${date(c.exploited.added)} auf der Liste der EU-Behörde ENISA.`, (c.exploited.due ? ` Deren Frist zum Schließen: ${date(c.exploited.due)}${c.exploited.overdue ? ', überfällig' : ''}.` : '') + (c.exploited.ransomware ? ' Wird auch für Erpressungssoftware benutzt.' : '') + (c.exploited.cisa && c.exploited.eu ? ' Steht auch auf der Liste der EU-Behörde ENISA.' : '')));
         const same = related(c, list, p);
         if (same.length) {
             const box = el('div', 'vuln-related');
@@ -179,8 +205,8 @@
         }
         if (c.vector) part('Bewertung (CVSS-Vektor)', el('div', 'vuln-box mono fine', c.vector));
         const more = el('div', 'vuln-box vuln-links');
-        for (const [text, href] of [['NVD', 'https://nvd.nist.gov/vuln/detail/'], ['CVE.org', 'https://www.cve.org/CVERecord?id='], ...(c.exploited ? [['CISA', 'https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=']] : [])]) {
-            const a = el('a', null, text, icon(I.ext)); a.href = href + encodeURIComponent(c.id); a.target = '_blank'; a.rel = 'noopener noreferrer'; more.append(a);
+        for (const [text, href, id = c.id] of [['NVD', 'https://nvd.nist.gov/vuln/detail/'], ['CVE.org', 'https://www.cve.org/CVERecord?id='], ...(c.euvd ? [[c.euvd, 'https://euvd.enisa.europa.eu/vulnerability/', c.euvd]] : []), ...(c.exploited?.cisa ? [['CISA', 'https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=']] : [])]) {
+            const a = el('a', null, text, icon(I.ext)); a.href = href + encodeURIComponent(id); a.target = '_blank'; a.rel = 'noopener noreferrer'; more.append(a);
         }
         part('Mehr dazu', more);
         part('Veröffentlichung', el('div', 'vuln-box', `Veröffentlicht am ${date(c.published)}` + (c.modified ? ` · zuletzt geändert am ${date(c.modified)}` : '') + ` · Version laut ${c.source}` + (p ? ` · auf dem Gerät gefunden am ${date(c.since)}` : '')));
@@ -424,10 +450,10 @@
     const again = (ms) => { clearTimeout(timer); timer = setTimeout(() => document.hidden || document.querySelector('dialog[open]') ? again(ms) : load(true), ms); };
 
     const Key = 'bastion.vuln.' + (device ? 'device' : customer ? 'customer' : 'all');
-    const state = { view: '', q: '', customer: '', tags: [], severity: '', kind: '', update: '', unfixed: false, sort: 'severity' };
+    const state = { view: '', q: '', customer: '', tags: [], severity: '', epss: '', kind: '', update: '', unfixed: false, sort: 'severity' };
     try { Object.assign(state, JSON.parse(sessionStorage.getItem(Key) || '{}')); } catch { }
     const from = new URLSearchParams(location.search);
-    if (from.has('q')) Object.assign(state, { q: from.get('q'), customer: '', tags: [], severity: '', kind: '', update: '', unfixed: from.get('unfixed') === 'true' }); // aus der Suche: nur diese Lücke, ohne alte Filter
+    if (from.has('q')) Object.assign(state, { q: from.get('q'), customer: '', tags: [], severity: '', epss: '', kind: '', update: '', unfixed: from.get('unfixed') === 'true' }); // aus der Suche: nur diese Lücke, ohne alte Filter
     const save = () => { try { sessionStorage.setItem(Key, JSON.stringify(state)); } catch { } };
     const views = [...root.querySelectorAll('[data-view]')];
     if (!views.some(v => v.dataset.view === state.view)) state.view = views[0].dataset.view;
@@ -446,7 +472,7 @@
     async function loadAll(quiet) {
         const mine = ++round;
         try {
-            const next = await get('Data', { customer: customer || state.customer, tags: state.tags, severity: state.severity, kind: state.kind, unfixed: state.unfixed, q: state.q.trim() });
+            const next = await get('Data', { customer: customer || state.customer, tags: state.tags, severity: state.severity, epss: state.epss, kind: state.kind, unfixed: state.unfixed, q: state.q.trim() });
             if (mine !== round) return;
             data = next;
             const busy = notice(data.feeds);
@@ -533,28 +559,28 @@
         s.addEventListener('change', () => { state.sort = s.value; save(); apply(); });
         return el('label', 'vuln-sort', 'Sortieren nach', s);
     }
-    const Sorts = { severity: (a, b) => heavier(a.counts, b.counts), cves: (a, b) => b.counts.total - a.counts.total, devices: (a, b) => b.devices - a.devices || heavier(a.counts, b.counts), name: (a, b) => (a.name || a.group).localeCompare(b.name || b.group, bastionLang.numbers, { numeric: true }) };
+    const Sorts = { epss: (a, b) => (b.counts.epss ?? -1) - (a.counts.epss ?? -1) || heavier(a.counts, b.counts), severity: (a, b) => heavier(a.counts, b.counts), cves: (a, b) => b.counts.total - a.counts.total, devices: (a, b) => b.devices - a.devices || heavier(a.counts, b.counts), name: (a, b) => (a.name || a.group).localeCompare(b.name || b.group, bastionLang.numbers, { numeric: true }) };
     /** In Tabellen nur die Zahl in der Farbe des Schweregrads, sonst passt es nicht in die Zeile. */
     const small = (b, text, n) => { b.dataset.tip = text; b.setAttribute('aria-label', `${N(n)} ${text}`); return b; };
     const marks = c => { const td = el('td', 'vuln-badges', ...[c.conditional > 0 && small(el('span', 'badge sv b', N(c.conditional)), 'Bedingt', c.conditional), c.exploited > 0 && small(el('span', 'badge sv x', icon(I.flame), N(c.exploited)), 'Ausgenutzt', c.exploited), ...Levels.filter(l => c[l[1]] > 0).map(l => small(el('span', 'badge sv ' + l[3], N(c[l[1]])), l[2], c[l[1]]))]); td.dataset.filter = [c.conditional > 0 && 'Bedingt', c.exploited > 0 && 'Ausgenutzt', ...Levels.filter(l => c[l[1]] > 0).map(l => l[2])].filter(Boolean).join('\n'); return td; };
-    const noDevices = () => !data.devices ? 'Hier gibt es noch keine Geräte.' : state.q.trim() || state.severity || state.kind ? 'Nichts passt zum Filter.' : data.missing.length === data.devices ? 'Noch kein Gerät geprüft.' : 'Auf keinem Gerät sind Schwachstellen bekannt.';
+    const noDevices = () => !data.devices ? 'Hier gibt es noch keine Geräte.' : state.q.trim() || state.severity || state.epss || state.kind ? 'Nichts passt zum Filter.' : data.missing.length === data.devices ? 'Noch kein Gerät geprüft.' : 'Auf keinem Gerät sind Schwachstellen bekannt.';
     function devicesView() {
         if (customer) return deviceCards();
         const sorted = () => [...data.rows].sort(Sorts[state.sort] && state.sort !== 'devices' ? Sorts[state.sort] : Sorts.severity);
-        const t = table('vuln-devices', ['Gerät', ...(customer ? [] : ['Kunde']), 'Standort', 'System', 'CVEs', 'Schweregrade', 'Letzter Scan', 'Status'], sorted(), r => {
+        const t = table('vuln-devices', ['Gerät', ...(customer ? [] : ['Kunde']), 'Standort', 'System', 'CVEs', 'Schweregrade', 'Angriffswahrscheinlichkeit', 'Letzter Scan', 'Status'], sorted(), r => {
             const tr = el('tr'); tr.dataset.href = `/devices/${r.id}?tab=vulnerabilities`;
-            tr.append(el('td', 'host', link(tr.dataset.href, r.name)), ...(customer ? [] : [el('td', null, r.customer || 'Nicht zugeordnet')]), el('td', 'muted', r.site || '–'), el('td', null, r.os.replace(/^Microsoft /, '')), el('td', 'mid', N(r.counts.total)), marks(r.counts),
+            tr.append(el('td', 'host', link(tr.dataset.href, r.name)), ...(customer ? [] : [el('td', null, r.customer || 'Nicht zugeordnet')]), el('td', 'muted', r.site || '–'), el('td', null, r.os.replace(/^Microsoft /, '')), el('td', 'mid', N(r.counts.total)), marks(r.counts), chance(r.counts.epss),
                 el('td', 'nowrap', r.scanned ? stamp(r.scanned) : '–'), el('td', null, el('span', 'status ' + (r.online ? 'online' : 'offline'), r.online ? 'Online' : 'Offline'), scanState(r) || ''));
             return tr;
         }, noDevices());
-        return el('section', 'card', el('div', 'card-head', el('h2', null, `Geräte (${N(data.rows.length)})`), sorter([['severity', 'Schweregrad'], ['cves', 'Anzahl CVEs'], ['name', 'Name']], () => t.set(sorted()))), t.box);
+        return el('section', 'card', el('div', 'card-head', el('h2', null, `Geräte (${N(data.rows.length)})`), sorter([['severity', 'Schweregrad'], ['epss', 'Angriffswahrscheinlichkeit'], ['cves', 'Anzahl CVEs'], ['name', 'Name']], () => t.set(sorted()))), t.box);
     }
 
     // ---- Kunde: Geräte zum Aufklappen ----
     const openDevices = new Set(), kept = new Map();
     /** Trifft die Suche den Namen des Geräts, zeigt es alles. Am Gerät selbst sucht sie nur in Programmen. */
     const matchesDevice = r => !!state.q.trim() && [r.name, r.customer].some(t => t?.toLowerCase().includes(state.q.trim().toLowerCase()));
-    const query = () => ({ severity: state.severity, kind: state.kind, unfixed: state.unfixed, q: state.q.trim() });
+    const query = () => ({ severity: state.severity, epss: state.epss, kind: state.kind, unfixed: state.unfixed, q: state.q.trim() });
     function deviceCards() {
         const list = el('div'), box = el('div', null, list), title = el('h2', null, `Geräte (${N(data.rows.length)} betroffen)`);
         const rows = () => [...[...data.rows].sort(Sorts[state.sort] && state.sort !== 'devices' ? Sorts[state.sort] : Sorts.severity)];
@@ -564,7 +590,7 @@
             list.replaceChildren(...part.map(deviceCard));
             if (!part.length) list.append(el('p', 'empty flat', noDevices()));
         }
-        box.prepend(el('div', 'vuln-cards-head', title, el('span', 'remote-spacer'), sorter([['severity', 'Schweregrad'], ['cves', 'Anzahl CVEs'], ['name', 'Name']], () => { foot.reset(); draw(); })));
+        box.prepend(el('div', 'vuln-cards-head', title, el('span', 'remote-spacer'), sorter([['severity', 'Schweregrad'], ['epss', 'Angriffswahrscheinlichkeit'], ['cves', 'Anzahl CVEs'], ['name', 'Name']], () => { foot.reset(); draw(); })));
         draw();
         return box;
     }
@@ -609,13 +635,13 @@
     }
     function softwareView() {
         const sorted = () => [...data.software].sort(Sorts[state.sort] || Sorts.severity);
-        const t = table('vuln-software', ['Software', 'Versionen', 'Geräte', 'CVEs', 'Schweregrade', ''], sorted(), s => {
-            const tr = el('tr', 'vuln-row', el('td', null, el('div', 'sw-name', s.group), el('div', 'muted fine', [s.publisher, s.kind !== 'installed' && Kinds[s.kind]].filter(Boolean).join(' · '))), el('td', 'mono fine vuln-versions', s.versions.slice(0, 3).join(', ') + (s.versions.length > 3 ? ' …' : '')), el('td', 'mid', N(s.devices)), el('td', 'mid', N(s.counts.total)), marks(s.counts),
+        const t = table('vuln-software', ['Software', 'Versionen', 'Geräte', 'CVEs', 'Schweregrade', 'Angriffswahrscheinlichkeit', ''], sorted(), s => {
+            const tr = el('tr', 'vuln-row', el('td', null, el('div', 'sw-name', s.group), el('div', 'muted fine', [s.publisher, s.kind !== 'installed' && Kinds[s.kind]].filter(Boolean).join(' · '))), el('td', 'mono fine vuln-versions', s.versions.slice(0, 3).join(', ') + (s.versions.length > 3 ? ' …' : '')), el('td', 'mid', N(s.devices)), el('td', 'mid', N(s.counts.total)), marks(s.counts), chance(s.counts.epss),
                 el('td', 'right', s.fix ? button('Beheben', '', I.shield, () => fixDialog(s.group, s.group)) : el('span', 'muted fine', s.kind === 'installed' ? 'Kein Update über Bastion' : '')));
             tr.addEventListener('click', () => softwareSide(s));
             return tr;
         }, 'Keine Software mit Schwachstellen.');
-        return el('section', 'card', el('div', 'card-head', el('h2', null, `Software (${N(data.software.length)})`), sorter([['severity', 'Schweregrad'], ['devices', 'Anzahl Geräte'], ['cves', 'Anzahl CVEs'], ['name', 'Name']], () => t.set(sorted()))), t.box);
+        return el('section', 'card', el('div', 'card-head', el('h2', null, `Software (${N(data.software.length)})`), sorter([['severity', 'Schweregrad'], ['epss', 'Angriffswahrscheinlichkeit'], ['devices', 'Anzahl Geräte'], ['cves', 'Anzahl CVEs'], ['name', 'Name']], () => t.set(sorted()))), t.box);
     }
     async function softwareSide(s) {
         const { d, body, foot } = side('software', s.group, ...badges(s.counts));
@@ -623,10 +649,10 @@
         foot.hidden = !s.fix;
         if (s.fix) foot.append(button('Überall beheben', '', I.shield, () => { d.close(); fixDialog(s.group, s.group); }));
         try {
-            const r = await get('Software', { group: s.group, kind: s.kind, customer: customer || state.customer, tags: state.tags, severity: state.severity, unfixed: state.unfixed });
-            body.replaceChildren(el('h3', null, `Geräte (${N(r.devices.length)})`), table('vuln-side', ['Gerät', ...(customer ? [] : ['Kunde']), 'Version', 'CVEs', 'Schweregrade'], r.devices, x => {
+            const r = await get('Software', { group: s.group, kind: s.kind, customer: customer || state.customer, tags: state.tags, severity: state.severity, epss: state.epss, unfixed: state.unfixed });
+            body.replaceChildren(el('h3', null, `Geräte (${N(r.devices.length)})`), table('vuln-side', ['Gerät', ...(customer ? [] : ['Kunde']), 'Version', 'CVEs', 'Schweregrade', 'Angriffswahrscheinlichkeit'], r.devices, x => {
                 const name = el('td', 'host', link(`/devices/${x.id}?tab=vulnerabilities`, x.name)); if (x.path) name.append(el('div', 'muted fine vuln-path', x.path));
-                return el('tr', null, name, ...(customer ? [] : [el('td', null, x.customer || 'Nicht zugeordnet')]), el('td', 'mono fine', x.version), el('td', 'mid', N(x.counts.total)), marks(x.counts));
+                return el('tr', null, name, ...(customer ? [] : [el('td', null, x.customer || 'Nicht zugeordnet')]), el('td', 'mono fine', x.version), el('td', 'mid', N(x.counts.total)), marks(x.counts), chance(x.counts.epss));
             }, 'Keine Geräte.').box, el('h3', null, `Lücken (${N(r.cves.length)})`), cves(r.cves, { group: s.group, label: s.group }));
         } catch (e) { body.replaceChildren(el('p', 'muted', e.message)); }
     }
@@ -636,7 +662,7 @@
     async function loadDevice(quiet) {
         try {
             const mine = ++round;
-            const next = await get('Device', { id: device, unfixed: state.unfixed, q: state.q.trim(), severity: state.severity, kind: state.kind, update: state.update });
+            const next = await get('Device', { id: device, unfixed: state.unfixed, q: state.q.trim(), severity: state.severity, epss: state.epss, kind: state.kind, update: state.update });
             if (mine !== round) return;
             data = next;
             const s = data.state, waiting = s?.requestedUtc || data.progress;
@@ -666,8 +692,8 @@
         const hide = rules.filter(f => !f.skip || !data.skipping);
         if (hide.length) { const b = el('span', 'vuln-skipped', `Funde aus ${many(hide.length, 'Ordner', 'Ordnern')} ausgeblendet`); b.dataset.tip = hide.slice(0, 15).map(f => f.path).join('\n'); b.tabIndex = 0; line.append(' · ', b); }
     }
-    const filtered = () => !!(state.q.trim() || state.severity || state.kind || state.update);
-    const deviceSort = { severity: (a, b) => heavier(a.counts, b.counts) || a.name.localeCompare(b.name, bastionLang.numbers), cves: (a, b) => b.counts.total - a.counts.total || heavier(a.counts, b.counts), name: (a, b) => a.name.localeCompare(b.name, bastionLang.numbers, { numeric: true }) };
+    const filtered = () => !!(state.q.trim() || state.severity || state.epss || state.kind || state.update);
+    const deviceSort = { epss: (a, b) => (b.counts.epss ?? -1) - (a.counts.epss ?? -1) || heavier(a.counts, b.counts), severity: (a, b) => heavier(a.counts, b.counts) || a.name.localeCompare(b.name, bastionLang.numbers), cves: (a, b) => b.counts.total - a.counts.total || heavier(a.counts, b.counts), name: (a, b) => a.name.localeCompare(b.name, bastionLang.numbers, { numeric: true }) };
     async function renderDevice() {
         if (!data) return;
         const body = $('body');
@@ -701,7 +727,7 @@
         const head = el('header', null, el('div', null, el('b', null, p.name), of && el('span', 'badge outline', of), ' ', (() => { const k = checkOf(p), b = el('span', 'badge ' + k[1], k[0]); b.dataset.tip = k[2]; return b; })(), sub), el('span', 'remote-spacer'), ...badges(p.counts), right, caret);
         c.append(head);
         folding(c, head, caret, open, dev.id + p.kind + p.group + p.version + p.path, async box => {
-            const list = await get('Program', { program: p.id, unfixed: state.unfixed, severity: state.severity, q: state.q.trim() });
+            const list = await get('Program', { program: p.id, unfixed: state.unfixed, severity: state.severity, epss: state.epss, q: state.q.trim() });
             box.replaceChildren(cves(list, { program: p, group: p.group, label: p.name, device: dev }), el('p', 'vuln-hint muted fine', 'Zeile anklicken, um den Nachweis zu sehen.', ...places(p, dev)));
         });
         return c;
@@ -736,16 +762,16 @@
     });
     let typing = 0;
     if (device) {
-        for (const name of ['q', 'severity', 'update', 'kind', 'sort']) {
+        for (const name of ['q', 'severity', 'epss', 'update', 'kind', 'sort']) {
             const c = $(name); c.value = state[name]; if (name === 'sort' && c.selectedIndex === -1) { c.selectedIndex = 0; state[name] = c.value; }
             c.addEventListener(name === 'q' ? 'input' : 'change', () => { state[name] = c.value; save(); clearTimeout(typing); if (name === 'sort') render(); else typing = setTimeout(load, name === 'q' ? 300 : 0); });
         }
-        $('reset').addEventListener('click', () => { Object.assign(state, { q: '', severity: '', kind: '', update: '' }); for (const n of ['q', 'severity', 'kind', 'update']) $(n).value = ''; save(); load(); });
+        $('reset').addEventListener('click', () => { Object.assign(state, { q: '', severity: '', epss: '', kind: '', update: '' }); for (const n of ['q', 'severity', 'epss', 'kind', 'update']) $(n).value = ''; save(); load(); });
     }
     if (!device) {
         $('hidden').addEventListener('click', hiddenDialog);
         const bind = (name, prop, event = 'change') => { const c = $(name); if (!c) return; c[prop === 'unfixed' ? 'checked' : 'value'] = state[prop]; c.addEventListener(event, () => { state[prop] = prop === 'unfixed' ? c.checked : c.value; save(); clearTimeout(typing); typing = setTimeout(load, event === 'input' ? 300 : 0); }); };
-        bind('q', 'q', 'input'); bind('customer', 'customer'); bind('severity', 'severity'); bind('kind', 'kind'); bind('unfixed', 'unfixed');
+        bind('q', 'q', 'input'); bind('customer', 'customer'); bind('severity', 'severity'); bind('epss', 'epss'); bind('kind', 'kind'); bind('unfixed', 'unfixed');
         const tags = $('tags'); tags.value = state.tags.join('\n');
         tags.addEventListener('change', () => { state.tags = tags.value.split('\n').filter(Boolean); save(); load(); });
     }

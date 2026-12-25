@@ -5,7 +5,7 @@
 @{
     string At(DateTimeOffset? d) => d is { } x ? x.ToLocalTime().ToString("dd.MM.yyyy HH:mm") : "–";
     // Die Jahrgänge der NVD und die Monate von Microsoft sind je eine Quelle.
-    var groups = Model.Feeds.GroupBy(f => f.Key.StartsWith("nvd") ? "NVD" : f.Key.StartsWith("msrc") ? "Microsoft" : VulnFeeds.Label(f.Key)).ToList();
+    var groups = Model.Feeds.GroupBy(f => f.Key.StartsWith("nvd") ? "NVD" : f.Key.StartsWith("msrc") ? "Microsoft" : f.Key.StartsWith("euvd") ? VulnFeeds.Label("euvd") : VulnFeeds.Label(f.Key)).ToList();
 }
 <div data-feeds data-running="@(Model.Vulnerabilities.Running is null ? "" : "1")">
     <p class="muted">@Model.CveCount.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("de-DE")) CVEs, @StorageReport.Text(Model.Storage.Of(Pages.Settings.DataSettingsModel.VulnTables)) in der Datenbank.

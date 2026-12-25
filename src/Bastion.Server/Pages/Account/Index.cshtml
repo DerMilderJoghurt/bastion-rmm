@@ -51,6 +51,13 @@ else if (Model.Required == "2fa")
                 </select>
             </label>
             <p class="muted">Gilt für alle Listen mit Seiten. In einer einzelnen Liste kannst du unten rechts trotzdem abweichen.</p>
+            <label>Höhe der Tabellen
+                <select asp-for="LongTables" class="select">
+                    <option value="false">Bis zum Bildschirmrand</option>
+                    <option value="true">Volle Länge</option>
+                </select>
+            </label>
+            <p class="muted">„Bis zum Bildschirmrand“: Die Liste scrollt in sich. „Volle Länge“: Es stehen so viele Einträge untereinander, wie du bei „Einträge pro Seite“ wählst, und die ganze Seite scrollt. Die Spaltenköpfe bleiben in beiden Fällen sichtbar.</p>
             <label class="check"><input asp-for="RunNotices" type="checkbox" /> Nach „Jetzt ausführen“ melden, was die Checks ergeben haben</label>
             <button type="submit" class="button">Speichern</button>
         </form>

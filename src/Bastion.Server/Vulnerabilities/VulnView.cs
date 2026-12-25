@@ -8,12 +8,21 @@ namespace Bastion.Server.Vulnerabilities;
 
 /// <param name="Severity">1 bis 4 = mindestens dieser Schweregrad, <see cref="Exploited"/> = ausgenutzte, <see cref="Conditional"/> = bedingte, je ein- oder ausgeschlossen.</param>
 /// <param name="Kind">installed (mit System und Paketen), portable oder setup.</param>
+/// <param name="Epss">0.01, 0.1 oder 0.5 = mindestens diese Angriffswahrscheinlichkeit laut EPSS, ein- oder ausgeschlossen (ab 0.79.0).</param>
 /// <param name="Unfixed">Auch Lücken in Linux-Paketen, für die es noch keine Korrektur gibt.</param>
-public sealed record VulnFilter(Picked? Severity = null, Picked? Kind = null, bool Unfixed = false, string? Query = null)
+public sealed record VulnFilter(Picked? Severity = null, Picked? Kind = null, bool Unfixed = false, string? Query = null, Picked? Epss = null)
 {
     public const int Exploited = 9, Conditional = 8;
     public Picked Severity { get; init; } = Severity ?? Picked.None;
     public Picked Kind { get; init; } = Kind ?? Picked.None;
+    public Picked Epss { get; init; } = Epss ?? Picked.None;
+    public static readonly IReadOnlyList<(string Value, string Text)> EpssSteps = [("0.5", "Ab 50 %"), ("0.1", "Ab 10 %"), ("0.01", "Ab 1 %")];
+
+    /// <summary>Die kleinste gewählte Schwelle, null = keine.</summary>
+    internal static float? Lowest(string[] values)
+        => values.Select(v => float.TryParse(v, System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out var n) && n is > 0 and <= 1 ? n : (float?)null).Min();
+
+    internal bool FitsEpss(float? score) => (Lowest(Epss.In) is not { } from || score >= from) && !(Lowest(Epss.Out) is { } to && score >= to);
 
     /// <summary>Alle Einträge des Filters, zu denen eine Lücke gehört: „kritisch“ ist auch „ab hoch“.</summary>
     internal static string[] LevelsOf(int severity, bool exploited, bool conditional)
@@ -21,8 +30,9 @@ public sealed record VulnFilter(Picked? Severity = null, Picked? Kind = null, bo
 }
 
 /// <summary>Anzahl je Schweregrad, dazu ausgenutzte und davon überfällige.</summary>
+/// <param name="Epss">Höchste Angriffswahrscheinlichkeit darunter, null = keine bekannt.</param>
 /// <remarks>Gezählt werden immer verschiedene CVEs. Dieselbe CVE in zwei Programmen oder auf zwei Geräten zählt einmal, <paramref name="Findings"/> nennt die Funde (je Programm und Gerät). Bedingte zählen nur in <paramref name="Conditional"/>, siehe <see cref="VulnNeeds"/>.</remarks>
-public sealed record VulnCounts(int Critical, int High, int Medium, int Low, int None, int Exploited, int Overdue, int Findings = 0, int Conditional = 0)
+public sealed record VulnCounts(int Critical, int High, int Medium, int Low, int None, int Exploited, int Overdue, int Findings = 0, int Conditional = 0, float? Epss = null)
 {
     public int Total => Critical + High + Medium + Low + None;
 
@@ -32,12 +42,12 @@ public sealed record VulnCounts(int Critical, int High, int Medium, int Low, int
         var one = hits.GroupBy(h => h.Cve).Select(g => g.OrderBy(h => h.Conditional).First()).ToList();
         var list = one.Where(h => !h.Conditional).ToList();
         int Level(short s) => list.Count(h => h.Severity == s);
-        return new(Level(4), Level(3), Level(2), Level(1), Level(0), list.Count(h => h.Exploited), list.Count(h => h.Overdue), hits.Count(h => !h.Conditional), one.Count - list.Count);
+        return new(Level(4), Level(3), Level(2), Level(1), Level(0), list.Count(h => h.Exploited), list.Count(h => h.Overdue), hits.Count(h => !h.Conditional), one.Count - list.Count, list.Max(h => h.Epss));
     }
 }
 
 /// <summary>Ein Fund: eine Lücke in einem Programm auf einem Gerät.</summary>
-public sealed record VulnHit(long Program, long Cve, short Severity, bool Exploited, bool Overdue, bool Conditional = false);
+public sealed record VulnHit(long Program, long Cve, short Severity, bool Exploited, bool Overdue, bool Conditional = false, float? Epss = null);
 
 public sealed record VulnDeviceRow(Guid Id, VulnCounts Counts);
 public sealed record VulnSoftwareRow(string Group, string Kind, string? Publisher, string[] Versions, int Devices, int Cves, VulnCounts Counts);
@@ -53,7 +63,7 @@ public static class VulnView
     private const string Slice = """
         create temp table vuln_slice on commit drop as
         select p.agent_id, p.id program_id, p.group_name, p.version, p.publisher, case when p.kind in ('portable','setup') then p.kind else 'installed' end kind,
-               f.cve, c.severity, (e.cve is not null) exploited, coalesce(e.due < @today, false) overdue, (f.condition is not null) conditional
+               f.cve, c.severity, (e.cve is not null) exploited, coalesce(e.due < @today, false) overdue, (f.condition is not null) conditional, ep.score epss
           from vuln_programs p
           join agents a on a.id = p.agent_id
           left join sites s on s.id = a.site_id
@@ -61,12 +71,14 @@ public static class VulnView
           join vuln_findings f on f.program_id = p.id
           join vuln_cves c on c.id = f.cve
           left join vuln_exploited e on e.cve = f.cve
+          left join vuln_epss ep on ep.cve = f.cve
          where p.agent_id = any(@ids) and p.ignored_by is null
            and (@unfixed or p.kind <> 'package' or f.fixed_version is not null)
            and (cardinality(@levels) = 0 or (9 = any(@levels) and e.cve is not null) or (8 = any(@levels) and f.condition is not null) or coalesce(c.severity >= (select min(x) from unnest(@levels) x where x < 8), false))
            and not (cardinality(@nolevels) > 0 and ((9 = any(@nolevels) and e.cve is not null) or (8 = any(@nolevels) and f.condition is not null) or coalesce(c.severity >= (select min(x) from unnest(@nolevels) x where x < 8), false)))
            and (cardinality(@kinds) = 0 or case when p.kind in ('portable','setup') then p.kind else 'installed' end = any(@kinds))
            and case when p.kind in ('portable','setup') then p.kind else 'installed' end <> all(@nokinds)
+           and (@epss is null or ep.score >= @epss) and not coalesce(ep.score >= @noepss, false)
            and (@cve is null or f.cve = @cve)
            and (@like is null or p.name ilike @like or p.publisher ilike @like or p.packages ilike @like or a.hostname ilike @like or k.name ilike @like)
            and not exists (select 1 from vuln_hidden h where h.cve = f.cve and h.group_name = p.group_name
@@ -74,10 +86,10 @@ public static class VulnView
         """;
     private const string Counts = """
         (count(*) filter (where severity = 4 and not conditional))::int, (count(*) filter (where severity = 3 and not conditional))::int, (count(*) filter (where severity = 2 and not conditional))::int, (count(*) filter (where severity = 1 and not conditional))::int,
-        (count(*) filter (where severity = 0 and not conditional))::int, (count(*) filter (where exploited and not conditional))::int, (count(*) filter (where overdue and not conditional))::int, coalesce(sum(n), 0)::int, (count(*) filter (where conditional))::int
+        (count(*) filter (where severity = 0 and not conditional))::int, (count(*) filter (where exploited and not conditional))::int, (count(*) filter (where overdue and not conditional))::int, coalesce(sum(n), 0)::int, (count(*) filter (where conditional))::int, max(epss) filter (where not conditional)
         """;
 
-    private static VulnCounts Read(NpgsqlDataReader r, int i) => new(r.GetInt32(i), r.GetInt32(i + 1), r.GetInt32(i + 2), r.GetInt32(i + 3), r.GetInt32(i + 4), r.GetInt32(i + 5), r.GetInt32(i + 6), r.GetInt32(i + 7), r.GetInt32(i + 8));
+    private static VulnCounts Read(NpgsqlDataReader r, int i) => new(r.GetInt32(i), r.GetInt32(i + 1), r.GetInt32(i + 2), r.GetInt32(i + 3), r.GetInt32(i + 4), r.GetInt32(i + 5), r.GetInt32(i + 6), r.GetInt32(i + 7), r.GetInt32(i + 8), r.IsDBNull(i + 9) ? null : r.GetFloat(i + 9));
 
     private static async Task<T> SliceAsync<T>(BastionDbContext db, IReadOnlyCollection<Guid> agents, VulnFilter filter, Func<Func<string, Func<NpgsqlDataReader, Task>, Task>, Task<T>> work, CancellationToken ct)
     {
@@ -96,6 +108,8 @@ public static class VulnView
             Add("nolevels", NpgsqlTypes.NpgsqlDbType.Array | NpgsqlTypes.NpgsqlDbType.Integer, Levels(filter.Severity.Out));
             Add("kinds", NpgsqlTypes.NpgsqlDbType.Array | NpgsqlTypes.NpgsqlDbType.Text, filter.Kind.In);
             Add("nokinds", NpgsqlTypes.NpgsqlDbType.Array | NpgsqlTypes.NpgsqlDbType.Text, filter.Kind.Out);
+            Add("epss", NpgsqlTypes.NpgsqlDbType.Real, VulnFilter.Lowest(filter.Epss.In));
+            Add("noepss", NpgsqlTypes.NpgsqlDbType.Real, VulnFilter.Lowest(filter.Epss.Out));
             Add("cve", NpgsqlTypes.NpgsqlDbType.Bigint, cve);
             Add("like", NpgsqlTypes.NpgsqlDbType.Text, cve is null && !string.IsNullOrEmpty(query) ? "%" + query.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%" : null);
             await command.ExecuteNonQueryAsync(ct);
@@ -116,11 +130,11 @@ public static class VulnView
         {
             var total = new VulnCounts(0, 0, 0, 0, 0, 0, 0);
             var (devices, software) = (new List<VulnDeviceRow>(), new List<VulnSoftwareRow>());
-            await query($"select {Counts} from (select cve, severity, exploited, overdue, bool_and(conditional) conditional, count(*) filter (where not conditional) n from vuln_slice group by 1, 2, 3, 4) x", r => { total = Read(r, 0); return Task.CompletedTask; });
-            await query($"select agent_id, {Counts} from (select agent_id, cve, severity, exploited, overdue, bool_and(conditional) conditional, count(*) filter (where not conditional) n from vuln_slice group by 1, 2, 3, 4, 5) x group by 1", r => { devices.Add(new(r.GetGuid(0), Read(r, 1))); return Task.CompletedTask; });
+            await query($"select {Counts} from (select cve, severity, exploited, overdue, epss, bool_and(conditional) conditional, count(*) filter (where not conditional) n from vuln_slice group by 1, 2, 3, 4, 5) x", r => { total = Read(r, 0); return Task.CompletedTask; });
+            await query($"select agent_id, {Counts} from (select agent_id, cve, severity, exploited, overdue, epss, bool_and(conditional) conditional, count(*) filter (where not conditional) n from vuln_slice group by 1, 2, 3, 4, 5, 6) x group by 1", r => { devices.Add(new(r.GetGuid(0), Read(r, 1))); return Task.CompletedTask; });
             await query($"""
                 select x.group_name, x.kind, p.publisher, p.versions, p.devices, {Counts}
-                  from (select group_name, kind, cve, severity, exploited, overdue, bool_and(conditional) conditional, count(*) filter (where not conditional) n from vuln_slice group by 1, 2, 3, 4, 5, 6) x
+                  from (select group_name, kind, cve, severity, exploited, overdue, epss, bool_and(conditional) conditional, count(*) filter (where not conditional) n from vuln_slice group by 1, 2, 3, 4, 5, 6, 7) x
                   join (select group_name, kind, max(publisher) publisher, (array_agg(distinct version))[1:20] versions, count(distinct agent_id)::int devices from vuln_slice group by 1, 2) p using (group_name, kind)
                  group by 1, 2, 3, 4, 5
                 """, r =>
@@ -164,7 +178,7 @@ public static class VulnView
         var hits = await SliceAsync(db, [agent], new VulnFilter(Unfixed: unfixed), async query =>
         {
             var list = new List<VulnHit>();
-            await query("select program_id, cve, severity, exploited, overdue, conditional from vuln_slice", r => { list.Add(new(r.GetInt64(0), r.GetInt64(1), r.GetInt16(2), r.GetBoolean(3), r.GetBoolean(4), r.GetBoolean(5))); return Task.CompletedTask; });
+            await query("select program_id, cve, severity, exploited, overdue, conditional, epss from vuln_slice", r => { list.Add(new(r.GetInt64(0), r.GetInt64(1), r.GetInt16(2), r.GetBoolean(3), r.GetBoolean(4), r.GetBoolean(5), r.IsDBNull(6) ? null : r.GetFloat(6))); return Task.CompletedTask; });
             return list;
         }, ct);
         var ids = hits.Select(h => h.Program).Distinct().ToArray();
@@ -184,7 +198,7 @@ public static class VulnView
         var cves = CveId.Range(query);
         var named = programs.Where(p => query.Length == 0 || Matches(p, query)).Select(p => p.Id).ToHashSet();
         var allowed = programs.Where(p => filter.Kind.Fits(p.Kind is "portable" or "setup" ? p.Kind : "installed") && update.Fits(fixable(p.Id) ? "true" : "false")).Select(p => p.Id).ToHashSet();
-        return hits.Where(h => allowed.Contains(h.Program) && filter.Severity.Fits(VulnFilter.LevelsOf(h.Severity, h.Exploited, h.Conditional))
+        return hits.Where(h => allowed.Contains(h.Program) && filter.Severity.Fits(VulnFilter.LevelsOf(h.Severity, h.Exploited, h.Conditional)) && filter.FitsEpss(h.Epss)
             && (named.Contains(h.Program) || cves?.Any(r => h.Cve >= r.From && h.Cve < r.To) == true)).ToList();
     }
 

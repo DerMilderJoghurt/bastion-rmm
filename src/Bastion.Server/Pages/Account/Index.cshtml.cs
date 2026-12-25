@@ -21,6 +21,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
     [BindProperty] public string Email { get; set; } = "";
     [BindProperty] public int PageSize { get; set; } = PageSizes.Default;
     [BindProperty] public bool RunNotices { get; set; }
+    [BindProperty] public bool LongTables { get; set; }
 
     /// <summary>Einrichtung der Authenticator-App läuft: QR-Code und Geheimnis.</summary>
     public string? TotpQrSvg { get; private set; }
@@ -39,7 +40,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
         Required = required is "password" or "2fa" ? required : null;
         DisplayName = Me.DisplayName;
         Email = Me.Email;
-        (PageSize, RunNotices) = (Me.PageSize, !Me.QuietRuns);
+        (PageSize, RunNotices, LongTables) = (Me.PageSize, !Me.QuietRuns, Me.LongTables);
         if (Me.TotpSecretProtected is not null && !Me.TotpEnabled) ShowTotpSetup();
         return Page();
     }
@@ -52,9 +53,10 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
         if (Me.Email != Validation.Clean(Email, 254)) changed.Add("E-Mail");
         if (Me.PageSize != PageSizes.Clean(PageSize)) changed.Add($"{PageSizes.Clean(PageSize)} Einträge pro Seite");
         if (Me.QuietRuns == RunNotices) changed.Add(RunNotices ? "Meldung nach Checks von Hand: an" : "Meldung nach Checks von Hand: aus");
+        if (Me.LongTables != LongTables) changed.Add(LongTables ? "Tabellen in voller Länge" : "Tabellen bis zum Bildschirmrand");
         Me.DisplayName = Validation.Clean(DisplayName, 200);
         Me.Email = Validation.Clean(Email, 254);
-        (Me.PageSize, Me.QuietRuns) = (PageSizes.Clean(PageSize), !RunNotices);
+        (Me.PageSize, Me.QuietRuns, Me.LongTables) = (PageSizes.Clean(PageSize), !RunNotices, LongTables);
         await db.SaveChangesAsync(ct);
         if (changed.Count > 0) await audit.WriteAsync("account.profile", Me, string.Join(", ", changed), ct);
         Message = "Profil gespeichert. Der Anzeigename gilt ab der nächsten Anmeldung überall.";
@@ -319,7 +321,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
         await LoadAsync(ct);
         DisplayName = Me.DisplayName;
         Email = Me.Email;
-        PageSize = Me.PageSize;
+        (PageSize, RunNotices, LongTables) = (Me.PageSize, !Me.QuietRuns, Me.LongTables);
         NewRecoveryCodes = codes;
         Response.Headers.CacheControl = "no-store";
         return Page();
@@ -331,7 +333,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
         ErrorSection = section;
         DisplayName = Me.DisplayName;
         Email = Me.Email;
-        PageSize = Me.PageSize;
+        (PageSize, RunNotices, LongTables) = (Me.PageSize, !Me.QuietRuns, Me.LongTables);
         return Page();
     }
 

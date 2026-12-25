@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml;
@@ -282,6 +283,109 @@ internal static partial class VulnParsers
         return doc.RootElement.Arr("vulnerabilities")
             .Select(v => CveId.Parse(v.Str("cveID")) is { } id && Day(v.Str("dateAdded")) is { } added ? new ExploitedRow(id, added, Day(v.Str("dueDate")), v.Str("knownRansomwareCampaignUse") == "Known") : null)
             .OfType<ExploitedRow>().DistinctBy(r => r.Cve).ToList();
+    }
+
+    // ---- EPSS: Angriffswahrscheinlichkeit ----
+    /// <summary>cve,epss,percentile, davor eine Zeile mit „#“ zum Modell.</summary>
+    public static IEnumerable<EpssRow> Epss(Stream csv)
+    {
+        using var reader = new StreamReader(csv, Encoding.UTF8);
+        int cve = 0, score = 1, percentile = 2;
+        while (reader.ReadLine() is { } line)
+        {
+            if (line.Length == 0 || line[0] == '#') continue;
+            var p = line.Split(',');
+            if (p[0].Trim().Equals("cve", StringComparison.OrdinalIgnoreCase) || p.Any(x => x.Trim().Equals("epss", StringComparison.OrdinalIgnoreCase)))
+            {
+                var heads = p.Select(x => x.Trim().ToLowerInvariant()).ToList();
+                (cve, score, percentile) = (heads.IndexOf("cve"), heads.IndexOf("epss"), heads.IndexOf("percentile"));
+                if (cve < 0 || score < 0) throw new InvalidDataException("Die Datei hat einen unbekannten Aufbau.");
+                continue;
+            }
+            if (p.Length <= Math.Max(cve, score) || CveId.Parse(p[cve].Trim()) is not { } id || Share(p[score]) is not { } value) continue;
+            yield return new EpssRow(id, value, percentile >= 0 && percentile < p.Length ? Share(p[percentile]) ?? 0 : 0);
+        }
+        static float? Share(string s) => float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) && n is >= 0 and <= 1 ? n : null;
+    }
+
+    // ---- EUVD: Datenbank der EU ----
+    /// <summary>Alle, die laut EUVD ausgenutzt werden: die Liste der EU und die der CISA zusammen.</summary>
+    public static List<ExploitedRow> EuvdExploited(Stream json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        return (doc.RootElement.ValueKind == JsonValueKind.Array ? doc.RootElement.EnumerateArray().ToList() : [])
+            .Select(v => CveId.Parse(v.Str("cveId")?.Trim()) is { } id && DateOnly.TryParseExact(v.Str("dateAdded") is { Length: >= 10 } d ? d[..10] : null, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var added) ? new ExploitedRow(id, added, null, false) : null)
+            .OfType<ExploitedRow>().DistinctBy(r => r.Cve).ToList();
+    }
+
+    /// <summary>EUVD-2026-1234,CVE-2026-5678 je Zeile, mit oder ohne Überschrift und in beliebiger Reihenfolge.</summary>
+    public static IEnumerable<(long Cve, long Number)> EuvdIds(Stream csv)
+    {
+        using var reader = new StreamReader(csv, Encoding.UTF8);
+        while (reader.ReadLine() is { } line)
+        {
+            var parts = line.Split([',', ';', '\t', '"', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (parts.Select(CveId.ParseEuvd).FirstOrDefault(n => n is not null) is not { } number) continue;
+            foreach (var cve in parts.Select(CveId.Parse).OfType<long>()) yield return (cve, number);
+        }
+    }
+
+    /// <summary>Eine Seite der Suche: Gesamtzahl, Einträge auf dieser Seite und davon die mit CVE-Nummer.</summary>
+    public static (int Total, int Count, List<VulnItem> Items) EuvdPage(Stream json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("items", out var list) || list.ValueKind != JsonValueKind.Array) throw new InvalidDataException("Die Datei hat einen unbekannten Aufbau.");
+        var total = doc.RootElement.TryGetProperty("total", out var t) && t.TryGetInt32(out var n) ? n : 0;
+        return (total, list.GetArrayLength(), list.EnumerateArray().SelectMany(Euvd).ToList());
+    }
+
+    /// <summary>Ein Eintrag der EUVD. Ohne CVE-Nummer fehlt er hier: Alles in Bastion hängt an der CVE.</summary>
+    internal static IEnumerable<VulnItem> Euvd(JsonElement entry)
+    {
+        var text = entry.Str("description")?.Trim();
+        if (text is not null && (text.StartsWith("** REJECT", StringComparison.OrdinalIgnoreCase) || text.StartsWith("Rejected reason", StringComparison.OrdinalIgnoreCase))) yield break;
+        var ids = (entry.Str("aliases") ?? "").Split(['\n', '\r', ',', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(CveId.Parse).OfType<long>().Distinct().ToList();
+        if (ids.Count == 0) yield break;
+        float? score = entry.TryGetProperty("baseScore", out var s) && s.ValueKind == JsonValueKind.Number && s.GetSingle() is > 0 and <= 10 and var v ? v : null;
+        var vendors = entry.Arr("enisaIdVendor").Select(x => x.Obj("vendor").Str("name")).OfType<string>().Distinct().Take(5).ToList();
+        // Die EUVD nennt Hersteller und Programme getrennt. Bei mehreren passt nur die Verbindung, die es am Gerät wirklich gibt.
+        var products = entry.Arr("enisaIdProduct").Select(x => (Name: x.Obj("product").Str("name"), Version: x.Str("product_version"))).Where(x => x.Name is not null and not "n/a").GroupBy(x => x.Name!)
+            .Select(g => (g.Key, Affected: JsonSerializer.SerializeToElement(new { defaultStatus = "unaffected", versions = g.Select(x => EuvdVersion(x.Version)).OfType<Dictionary<string, string>>().ToList() }))).ToList();
+        foreach (var id in ids)
+        {
+            var ranges = new List<RangeRow>();
+            foreach (var vendor in vendors.Where(x => x is not "n/a" && !x.Equals("Linux", StringComparison.OrdinalIgnoreCase)))
+                foreach (var (name, affected) in products)
+                {
+                    if (ranges.Count >= MaxRanges) break;
+                    foreach (var r in OrgRanges(id, vendor, name, affected)) if (!ranges.Contains(r)) ranges.Add(r);
+                }
+            ChromeOnly(text, ranges);
+            yield return new VulnItem(new CveRow(id, score, score is null ? null : entry.Str("baseScoreVector"), VulnNames.Clip(text, MaxText), EuvdDate(entry.Str("datePublished")), EuvdDate(entry.Str("dateUpdated")), -1), ranges);
+        }
+    }
+
+    /// <summary>„1.2 &lt;1.4.7“, „0 ≤2.1“ oder „3.8.1“ in der Schreibweise von CVE.org. Anderes, etwa „All Versions“, ist kein Beleg und bleibt weg.</summary>
+    internal static Dictionary<string, string>? EuvdVersion(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        text = text.Trim();
+        var at = text.IndexOfAny(['<', '≤']);
+        if (at < 0 || at == 0 && !text.StartsWith('≤')) return Bound().IsMatch(text) || Span().IsMatch(text) ? new() { ["status"] = "affected", ["version"] = text } : null;
+        var last = text[at] == '≤' || text.AsSpan(at).StartsWith("<=");
+        var to = text[at..].TrimStart('<', '≤', '=', ' ');
+        var from = text[..at].Trim();
+        if (!Plain().IsMatch(to) || from.Length > 0 && !Plain().IsMatch(from) && !from.Equals("unspecified", StringComparison.OrdinalIgnoreCase)) return null;
+        return new() { ["status"] = "affected", ["version"] = from.Length > 0 ? from : "0", [last ? "lessThanOrEqual" : "lessThan"] = to };
+    }
+
+    /// <summary>„Apr 15, 2026, 8:30:58 PM“, neuere Server trennen mit einem schmalen Leerzeichen. Auch ISO-Angaben gehen.</summary>
+    internal static DateTimeOffset? EuvdDate(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        text = text.Replace('\u202f', ' ').Replace('\u00a0', ' ').Trim();
+        return DateTimeOffset.TryParseExact(text, ["MMM d, yyyy, h:mm:ss tt", "MMM d, yyyy h:mm:ss tt"], CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var d)
+            || DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out d) ? d.ToUniversalTime() : null;
     }
 
     // ---- Debian: Quellpaket → CVE → Release ----

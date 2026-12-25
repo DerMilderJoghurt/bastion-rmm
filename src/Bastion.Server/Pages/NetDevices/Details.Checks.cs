@@ -25,13 +25,15 @@ public sealed partial class DetailsModel
     private static JsonResult Answer(bool ok, string message, object? data = null) => new(new { ok, message, extra = data });
     private string CurrentUser => User.Identity?.Name ?? "";
 
+    private string ZoneName => Bastion.Server.Assignments.ScheduleZone.Name(Service<Bastion.Server.Assignments.ScheduleZones>().Of(Device.MonitorId ?? default));
+
     private async Task LoadChecksAsync(EffectiveAccess access, CancellationToken ct)
     {
         MonitorSince = Link.Monitor is not null && !Link.MonitorOnline ? Device.Monitor!.LastSeenUtc : null;
         (CanChecks, CanEditChecks) = (access.Has(Permissions.ChecksView, Device.CustomerId), access.Has(Permissions.ChecksEdit, Device.CustomerId));
         if (Device.Ping && CheckService.Supports(Device.Monitor?.AgentVersion) && await db.Checks.AsNoTracking().FirstOrDefaultAsync(c => c.NetworkDeviceId == Device.Id && c.Auto && c.Enabled, ct) is { } ping) PingEvery = CheckService.Every(ping);
         if (CanChecks)
-            ChecksJson = Texts.Json(new { plans = Checks.Sensors.Plans, zone = Service<Bastion.Server.Assignments.ScheduleZones>().Of(Device.MonitorId ?? default) is var z ? Bastion.Server.Assignments.ScheduleZone.Name(z) : null, sensors = CheckViews.Sensors(Checks, Device.Monitor?.OsPlatform), canEdit = CanEditChecks, canPackages = false, canEditPackages = false, supported = Link.Monitor is null || CheckService.Supports(Device.Monitor?.AgentVersion), minAgent = AgentFeatures.ChecksMinVersion,
+            ChecksJson = Texts.Json(new { plans = Checks.Sensors.Plans, zone = ZoneName, sensors = CheckViews.Sensors(Checks, Device.Monitor?.OsPlatform), canEdit = CanEditChecks, canPackages = false, canEditPackages = false, supported = Link.Monitor is null || CheckService.Supports(Device.Monitor?.AgentVersion), minAgent = AgentFeatures.ChecksMinVersion,
                 monitor = Link.Monitor is null ? null : new { name = Link.MonitorName }, device = new { id = Device.Id, name = Device.Name, customer = Device.Customer?.Name, address = Device.Host } });
     }
 
@@ -45,11 +47,12 @@ public sealed partial class DetailsModel
         var alarms = await Checks.AlarmsAsync(db, id, ct);
         var (online, now) = (all.Monitor is { } m && tracker.IsConnected(m), DateTimeOffset.UtcNow);
         var away = all.Monitor is null || online ? null : CheckViews.Away(all.MonitorName!, all.MonitorSeen, TimeZoneInfo.Local);
-        return new JsonResult(new { ok = true, online, dot = online ? CheckService.DotOf(all.Checks, states, alarms) : null, checks = all.Checks.Select(c => CheckViews.Row(Checks, c, states.GetValueOrDefault(c.Check.Id), alarms, online, now, away, by: all.Monitor)), removed = Array.Empty<object>() });
+        return new JsonResult(new { ok = true, online, zone = ZoneName, dot = online ? CheckService.DotOf(all.Checks, states, alarms, now) : null, checks = all.Checks.Select(c => CheckViews.Row(Checks, c, states.GetValueOrDefault(c.Check.Id), alarms, online, now, away, by: all.Monitor)), trash = await CheckTrash.CountAsync(db, id, [], ct) });
     }
 
     private static HashSet<Guid> Picked(string? ids) => [.. Assignments.IndexModel.ParseIds(ids)];
-    private static string Names(IEnumerable<DeviceCheck> checks) => string.Join(", ", checks.Select(c => c.Check.Name)) is var text && text.Length > 300 ? text[..299] + "…" : text;
+    private static string Names(IEnumerable<DeviceCheck> checks) => Short(checks.Select(c => c.Check.Name));
+    private static string Short(IEnumerable<string> names) => string.Join(", ", names) is var text && text.Length > 300 ? text[..299] + "…" : text;
     private Task PublishAsync(CancellationToken ct) => Checks.RefreshAsync(db, db.Agents.Where(a => a.Id == Device.MonitorId), ct);
 
     public async Task<IActionResult> OnPostCheckSaveAsync(Guid id, [FromBody] CheckService.Input input, CancellationToken ct)
@@ -147,14 +150,46 @@ public sealed partial class DetailsModel
     {
         if (await AuthorizeAsync(id, Permissions.ChecksEdit, true, ct) is { } denied) return denied;
         var wanted = Picked(ids);
-        var chosen = await db.Checks.Where(c => c.NetworkDeviceId == id && wanted.Contains(c.Id)).ToListAsync(ct);
+        var chosen = await db.Checks.AsNoTracking().Where(c => c.NetworkDeviceId == id && wanted.Contains(c.Id)).ToListAsync(ct);
         if (chosen.Count == 0) return Answer(false, "Diesen Check gibt es nicht mehr.");
+        // Gespeichert wird der Haken zusammen mit dem Rest.
         if (chosen.Any(c => c.Auto)) (Device.Ping, Device.PingMs) = (false, null);
-        db.Checks.RemoveRange(chosen);
-        await db.SaveChangesAsync(ct);
+        await CheckTrash.PutAsync(db, Checks, id, [.. chosen.Select(c => c.Id)], [], CurrentUser, DateTimeOffset.UtcNow, ct);
         await PublishAsync(ct);
-        await audit.WriteAsync("check.delete", Device, string.Join(", ", chosen.Select(c => c.Name)), ct);
-        return Answer(true, chosen.Count == 1 ? $"„{chosen[0].Name}“ gelöscht." : $"{chosen.Count} Checks gelöscht.");
+        await audit.WriteAsync("check.delete", Device, Short(chosen.Select(c => c.Name)), ct);
+        return Answer(true, chosen.Count == 1 ? $"„{chosen[0].Name}“ liegt jetzt im Papierkorb." : $"{chosen.Count} Checks liegen jetzt im Papierkorb.");
+    }
+
+    // ---------- Papierkorb ----------
+
+    public async Task<IActionResult> OnGetCheckTrashAsync(Guid id, CancellationToken ct)
+        => await AuthorizeAsync(id, Permissions.ChecksView, false, ct) is { } denied ? denied : CheckViews.Trash(await CheckTrash.ReadAsync(db, Checks, id, [], ct));
+
+    /// <summary>Kommt der automatische Ping-Check zurück, ist auch der Haken „Ping“ wieder da.</summary>
+    public async Task<IActionResult> OnPostCheckRestoreAsync(Guid id, string? ids, CancellationToken ct)
+    {
+        if (await AuthorizeAsync(id, Permissions.ChecksEdit, true, ct) is { } denied) return denied;
+        var wanted = Picked(ids);
+        var chosen = await CheckTrash.Of(db, id).Where(c => wanted.Contains(c.Id)).ToListAsync(ct);
+        if (chosen.Count == 0) return Answer(false, "Diesen Check gibt es nicht mehr.");
+        if (chosen.Any(c => c.Auto)) Device.Ping = true;
+        if (await CheckTrash.RestoreAsync(db, id, chosen, ct) is { } problem) return Answer(false, problem);
+        // Die Adresse kann sich inzwischen geändert haben.
+        await Checks.SyncPingAsync(db, db.NetworkDevices.Where(d => d.Id == id), CurrentUser, ct);
+        await PublishAsync(ct);
+        await audit.WriteAsync("check.restore", Device, Short(chosen.Select(c => c.Name)), ct);
+        return Answer(true, chosen.Count == 1 ? $"„{chosen[0].Name}“ ist wiederhergestellt." : $"{chosen.Count} Checks sind wiederhergestellt.");
+    }
+
+    public async Task<IActionResult> OnPostCheckPurgeAsync(Guid id, string? ids, CancellationToken ct)
+    {
+        if (await AuthorizeAsync(id, Permissions.ChecksEdit, false, ct) is { } denied) return denied;
+        var wanted = Picked(ids);
+        var names = await CheckTrash.Of(db, id).Where(c => wanted.Contains(c.Id)).OrderBy(c => c.Name).Select(c => c.Name).ToListAsync(ct);
+        if (names.Count == 0) return Answer(false, "Diesen Check gibt es nicht mehr.");
+        await CheckTrash.PurgeAsync(db, id, wanted, ct);
+        await audit.WriteAsync("check.purge", Device, Short(names), ct);
+        return Answer(true, names.Count == 1 ? $"„{names[0]}“ endgültig gelöscht." : $"{names.Count} Checks endgültig gelöscht.");
     }
 
     public async Task<IActionResult> OnGetCheckResultsAsync(Guid id, Guid check, int hours, DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct)

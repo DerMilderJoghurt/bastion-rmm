@@ -337,7 +337,8 @@ public static class AuditActions
         ["check.delete"] = "Check gelöscht",
         ["check.detach"] = "Check vom Paket abgekoppelt",
         ["check.attach"] = "Check wieder mit dem Paket verknüpft",
-        ["check.restore"] = "Check aus dem Paket wiederhergestellt",
+        ["check.restore"] = "Check aus dem Papierkorb wiederhergestellt",
+        ["check.purge"] = "Check endgültig gelöscht",
         ["check.run"] = "Check von Hand ausgeführt",
         ["check.test"] = "Check getestet",
         ["check.silent"] = "Alarm für Check ausgeschaltet",
@@ -502,7 +503,7 @@ public static class AuditActions
         "adminpassword.view", "adminpassword.copy", "adminpassword.failed", "adminpassword.delete", "adminaccount.open", "adminaccount.offline", "rustdesk.password.view", "rustdesk.remove",
         "remote.declined", "remote.blocked", "terminal.logoff", "hyperv.stop", "hyperv.restore", "hyperv.deletecheckpoint", "proxmox.stop", "proxmox.rollback", "proxmox.delsnapshot", "docker.stop",
         "vuln.ignore", "vuln.falsepositive", "assignment.delete", "customer.delete", "site.delete", "site.token", "netdevice.remove", "install.token.revoke", "install.token.delete",
-        "agent.update.failed", "agentversion.withdraw", "agentversion.delete", "extension.remove", "packages.remove", "notice.unconfirmed", "check.delete", "check.off", "checkpackage.delete", "checkpackage.off", "sensor.withdraw", "sensor.delete",
+        "agent.update.failed", "agentversion.withdraw", "agentversion.delete", "extension.remove", "packages.remove", "notice.unconfirmed", "check.delete", "check.purge", "check.off", "checkpackage.delete", "checkpackage.off", "sensor.withdraw", "sensor.delete",
     ];
 
     public static string Severity(string action, bool? success) => CriticalActions.Contains(action) ? Critical : success == false || WarningActions.Contains(action) ? Warning : Info;

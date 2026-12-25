@@ -37,17 +37,17 @@
     /** Fenster „Zurückstellen“. name = Text für einen einzelnen Alarm. */
     function snooze(items, name, done) {
         const until = input(local(Date.now() + 864e5), { type: 'datetime-local' }), note = input('', { lines: 3, max: 500, placeholder: 'zum Beispiel: bekannt, wird am Freitag behoben' }), error = el('p', 'error');
-        until.min = local(Date.now()); until.required = note.required = true; error.hidden = true;
+        until.min = local(Date.now()); until.required = true; error.hidden = true;
         const ok = button('Zurückstellen', 'ck-violet'); ok.type = 'submit';
         const cancel = button('Abbrechen', 'secondary', () => d.close());
-        const body = el('form', 'al-later-form', el('p', 'muted', name ? `Der Alarm „${name}“ zählt bis zu diesem Zeitpunkt nicht als offen. Der Check misst weiter. Ist er wieder in Ordnung, schließt sich der Alarm von selbst.` : `${items.length} Alarme zählen bis zu diesem Zeitpunkt nicht als offen. Die Checks messen weiter. Ist einer wieder in Ordnung, schließt sich sein Alarm von selbst.`),
-            field('Zurückstellen bis', until), field('Notiz (Pflicht)', note, 'Steht am Alarm und im Activity Feed.'), error, el('div', 'modal-actions', cancel, ok));
+        const body = el('form', 'al-later-form', el('p', 'muted', name && items[0].contact ? `Der Alarm „${name}“ zählt bis zu diesem Zeitpunkt nicht als offen. Meldet sich das Gerät wieder, schließt sich der Alarm von selbst.` : name ? `Der Alarm „${name}“ zählt bis zu diesem Zeitpunkt nicht als offen. Der Check misst weiter. Ist er wieder in Ordnung, schließt sich der Alarm von selbst.` : `${items.length} Alarme zählen bis zu diesem Zeitpunkt nicht als offen. Die Checks messen weiter. Ist einer wieder in Ordnung, schließt sich sein Alarm von selbst.`),
+            field('Zurückstellen bis', until), field('Notiz (optional)', note, 'Steht am Alarm und im Activity Feed.'), error, el('div', 'modal-actions', cancel, ok));
         body.noValidate = true;
         body.addEventListener('submit', async e => {
             e.preventDefault();
-            const at = new Date(until.value), wrong = !(at > new Date()) ? 'Der Zeitpunkt muss in der Zukunft liegen.' : !note.value.trim() ? 'Bitte eine Notiz angeben.' : '';
+            const at = new Date(until.value), wrong = !(at > new Date()) ? 'Der Zeitpunkt muss in der Zukunft liegen.' : '';
             error.textContent = wrong; error.hidden = !wrong;
-            if (wrong) { (note.value.trim() ? until : note).focus(); return; }
+            if (wrong) { until.focus(); return; }
             ok.disabled = true;
             const r = await send('Snooze', items, { until: at.toISOString(), note: note.value }, done);
             if (r.ok) d.close(); else { ok.disabled = false; error.textContent = r.message; error.hidden = false; }

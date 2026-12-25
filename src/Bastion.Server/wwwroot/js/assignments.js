@@ -433,7 +433,7 @@
     type.addEventListener('change', apply);
     list.querySelector('[data-asg-reload]').addEventListener('click', () => location.reload());
     all?.addEventListener('change', () => { rows.filter(tr => !tr.hidden).forEach(tr => { tr.querySelector('[data-asg-sel]').checked = all.checked; }); selection(); });
-    table.addEventListener('change', e => { if (e.target.matches('[data-asg-sel]')) selection(); });
+    table.addEventListener('change', e => { if (e.target.matches('[data-asg-sel]')) selection(); else if (e.target.matches('[data-asg-on]')) actions.active(e.target.closest('tr')); });
 
     const actions = {
         open: tr => { location.href = tr.dataset.href; },
@@ -441,7 +441,10 @@
         devices: tr => devices(tr.dataset.id, tr.dataset.name, canEdit, () => reload()),
         export: tr => { location.href = '/assignments?handler=Export&ids=' + tr.dataset.id; },
         copy: async tr => { const r = await post('Duplicate', { id: tr.dataset.id }).catch(() => offline); if (r.ok) location.href = '/assignments/' + r.extra.id; else toast(r.message, 'error'); },
-        active: async tr => { const r = await post('Active', { ids: tr.dataset.id, active: tr.dataset.active !== '1' }).catch(() => offline); if (r.ok) reload(r.message); else toast(r.message, 'error'); },
+        active: async tr => {
+            const r = await post('Active', { ids: tr.dataset.id, active: tr.dataset.active !== '1' }).catch(() => offline);
+            if (r.ok) reload(r.message); else { toast(r.message, 'error'); tr.querySelector('[data-asg-on]').checked = tr.dataset.active === '1'; }
+        },
         delete: async tr => { if (await remove(tr.dataset.id, tr.dataset.name)) reload(`„${tr.dataset.name}“ gelöscht.`); },
     };
     table.addEventListener('click', e => { const b = e.target.closest('[data-asg-act]'); if (b) actions[b.dataset.asgAct](b.closest('tr')); });

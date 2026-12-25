@@ -29,11 +29,17 @@
         class: r => r.class || '–', status: statusOf, os: r => r.os || '–', ip: r => r.ip || r.publicIp || '–', agent: r => r.agent || '–', updates: r => r.updates == null ? '–' : String(r.updates),
         seen: r => r.seen ? new Date(r.seen).toLocaleString(bastionLang.dates) : 'nie',
     };
+    // Checks je Zustand (ab 0.79.0). Bestätigte und zurückgestellte Alarme sind weder Alarm noch OK, sie stehen mit allem Übrigen in der grauen Zahl.
+    const CheckStates = { bad: 'Kritisch', warn: 'Warnung', ok: 'OK', handled: 'Bestätigt oder zurückgestellt', silent: 'Ohne Alarm', never: 'Nicht gelaufen' }, Rest = ['handled', 'silent', 'never'];
+    const checkCount = (r, k) => r.checks?.count[k] ?? 0, checkKeys = r => Object.keys(CheckStates).filter(k => checkCount(r, k));
+    text.checks = r => checkKeys(r).map(k => `${checkCount(r, k)} ${bastionSay(CheckStates[k])}`).join(', ') || '–';
     const sortKey = {
         status: r => (r.online ? 0 : 1) + (r.removing ? 3 : 0),
         seen: r => -(r.seen ? Date.parse(r.seen) : 0),
         ip: r => (r.ip || r.publicIp || '').split('.').map(n => n.padStart(3, '0')).join('.'),
         updates: r => r.updates ?? null,
+        // Am schlechtesten zuerst, Geräte ohne Checks am Ende.
+        checks: r => r.checks ? -(checkCount(r, 'bad') * 1e8 + checkCount(r, 'warn') * 1e4 + checkCount(r, 'ok')) : null,
         user: r => { const n = r.session?.users[0]?.user ?? r.session?.last; return n ? n.toLowerCase() : null; },
         session: r => r.session?.kind ? S.Order.indexOf(r.session.kind) : null,
         agent: r => (r.agent || '').split('.').map(n => n.padStart(5, '0')).join('.'),
@@ -42,7 +48,7 @@
     const colData = JSON.parse($('#devices-columns')?.textContent || '{}');
     const Base = [
         ['customer', 'Kunde', true], ['site', 'Standort', true], ['user', 'Benutzer', true], ['session', 'Sitzung', true], ['class', 'Klasse', true],
-        ['status', 'Status', true], ['os', 'Betriebssystem', true], ['ip', 'IP-Adresse', false], ['agent', 'Agent', true], ['updates', 'Updates', true], ['seen', 'Letzter Heartbeat', false],
+        ['status', 'Status', true], ...(can.checks ? [['checks', 'Checks', true]] : []), ['os', 'Betriebssystem', true], ['ip', 'IP-Adresse', false], ['agent', 'Agent', true], ['updates', 'Updates', true], ['seen', 'Letzter Heartbeat', false],
     ];
     const Extra = [
         ['dns', 'DNS-Hostname', false], ['custNo', 'Kundennummer', true], ['contact', 'Ansprechpartner', true], ['manufacturer', 'Hersteller', true],
@@ -77,10 +83,11 @@
     const Quick = {
         workstation: r => r.class === 'Workstation', server: r => r.class === 'Server', network: r => !!r.net, online: r => r.online,
         fault: r => !!r.state?.fault, warning: r => !!r.state?.warning, problems: problem, maintenance: r => r.maintenance, updates: r => r.updates > 0, offline: r => !r.online && r.state?.key !== 'unknown',
+        checkbad: r => checkCount(r, 'bad') > 0, checkwarn: r => checkCount(r, 'warn') > 0, checkok: r => checkCount(r, 'ok') > 0,
     };
     // Ein eigenes Feld, das es nicht mehr gibt, darf nicht unsichtbar weiterfiltern.
     for (const k of Object.keys(state.cols)) if (!text[k]) delete state.cols[k];
-    const Classes = ['workstation', 'server', 'network'];
+    const Either = [['workstation', 'server', 'network'], ['checkbad', 'checkwarn', 'checkok']], InEither = new Set(Either.flat());
     // Sprung von anderen Seiten: /?quick=server,offline setzt nur diese Schnellfilter, /?customer=… und /?site=… nur diesen Ort, /?tag=… nur dieses Tag.
     const asked = new URLSearchParams(location.search);
     if (['quick', 'customer', 'site', 'tag'].some(k => asked.has(k))) {
@@ -99,25 +106,27 @@
 
     const colFilter = bastionFilter.columns({
         table: $('[data-dev-head]').closest('table'), cols: () => state.cols, items: () => rows.filter(matches), label: k => k === 'name' ? 'Name' : Cols.get(k).label,
-        value: (r, k) => k === 'tags' ? r.tags.length ? r.tags : '' : k === 'updates' && r.updates == null ? 'Unbekannt'
+        value: (r, k) => k === 'tags' ? r.tags.length ? r.tags : '' : k === 'checks' ? r.checks ? checkKeys(r).map(s => CheckStates[s]) : 'Keine Checks' : k === 'updates' && r.updates == null ? 'Unbekannt'
             : k === 'user' ? r.session?.users.length ? r.session.users.map(u => u.user) : r.session?.last || '–' : k === 'session' ? S.Labels[r.session?.kind] ?? '–' : text[k]?.(r),
         range: k => k === 'updates', name: (k, v) => k === 'updates' && v === '0' ? 'Keine' : undefined, change: () => { state.page = 1; save(); render(); },
     });
     /** Alles außer den Filtern in den Spaltenköpfen. */
     function matches(r) {
         if (tile && !tile.ids.has(r.id)) return false;
-        // Mehrere Klassen gelten zusammen als „eine davon“, alle anderen Filter müssen zutreffen, ausgeschlossene dürfen es nicht.
-        const classes = Classes.filter(q => state.quick.includes(q));
-        if (classes.length && !classes.some(q => Quick[q](r))) return false;
+        // Mehrere Klassen gelten zusammen als „eine davon“, ebenso mehrere Zustände der Checks. Alle anderen Filter müssen zutreffen, ausgeschlossene dürfen es nicht.
+        for (const group of Either) {
+            const picked = group.filter(q => state.quick.includes(q));
+            if (picked.length && !picked.some(q => Quick[q](r))) return false;
+        }
         for (const q of state.quick) {
             const not = q.startsWith('!'), k = not ? q.slice(1) : q;
-            if (Object.hasOwn(Quick, k) && (not ? Quick[k](r) : !Classes.includes(k) && !Quick[k](r))) return false;
+            if (Object.hasOwn(Quick, k) && (not ? Quick[k](r) : !InEither.has(k) && !Quick[k](r))) return false;
         }
         if (!bastionPick.has(state.place, r.siteId ? ['s:' + r.siteId, 'c:' + r.customerId] : r.customerId ? 'c:' + r.customerId : 'none')) return false;
         if (!bastionPick.has(state.tag, r.tags)) return false;
         if (state.q) {
             const q = state.q.toLowerCase();
-            const hay = [r.name, r.computer, ...r.tags, r.publicIp, r.net?.kind, ...(r.session?.users.map(u => u.user) ?? []), ...columns.map(k => k === 'updates' ? '' : text[k]?.(r))].filter(Boolean).join(' ').toLowerCase();
+            const hay = [r.name, r.computer, ...r.tags, r.publicIp, r.net?.kind, ...(r.session?.users.map(u => u.user) ?? []), ...columns.map(k => k === 'updates' || k === 'checks' ? '' : text[k]?.(r))].filter(Boolean).join(' ').toLowerCase();
             if (!q.split(/\s+/).every(part => hay.includes(part))) return false;
         }
         return true;
@@ -150,6 +159,8 @@
             if (q === 'warning') b.hidden = !set && !rows.some(Quick.warning);
             b.querySelector('[data-count]').textContent = `(${rows.filter(Quick[q]).length})`;
         });
+        const checkChips = $('[data-check-chips]');
+        if (checkChips) checkChips.hidden = !rows.some(r => r.checks) && !Either[1].some(q => state.quick.includes(q) || state.quick.includes('!' + q));
         chips.sync();
         const chip = $('[data-tile-chip]');
         chip.hidden = !tile?.title;
@@ -237,6 +248,23 @@
                 u.dataset.tip = r.updates ? `${r.updates} Update${r.updates === 1 ? '' : 's'} ausstehend\nSystem: ${system}\nAnwendungen: ${r.updates - system}` : 'Alles aktuell';
                 u.setAttribute('aria-label', `${r.updates} Updates für ${r.name} ansehen`);
                 td.append(u); return td;
+            }
+            case 'checks': {
+                if (!r.checks) { const td = el('td', 'muted', '–'); td.dataset.tip = 'Keine Checks'; return td; }
+                const td = el('td', 'nowrap'), href = `${r.net?.href ?? `/devices/${r.id}`}?tab=checks`;
+                const lines = k => {
+                    const n = checkCount(r, k), names = r.checks.names[k] ?? [], more = n - names.length;
+                    return [`${n.toLocaleString(bastionLang.numbers)} × ${bastionSay(CheckStates[k])}`, ...(k === 'ok' ? [] : names), ...(k !== 'ok' && more > 0 ? [`und ${more} weitere`] : [])];
+                };
+                for (const [cls, keys] of [['bad', ['bad']], ['warn', ['warn']], ['ok', ['ok']], ['rest', Rest]]) {
+                    const shown = keys.filter(k => checkCount(r, k));
+                    if (!shown.length) continue;
+                    const a = el('a', `check-num ${cls}`, shown.reduce((n, k) => n + checkCount(r, k), 0).toLocaleString(bastionLang.numbers));
+                    a.href = href; a.dataset.tip = shown.flatMap(lines).join('\n');
+                    a.setAttribute('aria-label', `${r.name}: ${shown.map(k => `${checkCount(r, k)} × ${bastionSay(CheckStates[k])}`).join(', ')}`);
+                    td.append(a);
+                }
+                return td;
             }
             case 'reboot': {
                 const v = text.reboot(r), yes = v === Yes, td = el('td', yes ? '' : 'muted', yes ? null : v);
