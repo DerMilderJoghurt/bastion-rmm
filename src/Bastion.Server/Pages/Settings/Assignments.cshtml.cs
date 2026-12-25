@@ -47,6 +47,22 @@ public sealed class AssignmentsModel(BastionDbContext db, UserAccess userAccess,
         return new JsonResult(new { ok = true, devices, rules });
     }
 
+    /// <summary>Löscht eine globale Ausnahme aus einer Zuweisung oder einem Check-Paket heraus (ab 0.78.0). Ohne Confirm sagt die Antwort nur, was sich dadurch ändert.</summary>
+    public sealed record RemoveInput(string? Kind, Guid Id, string? Tag, bool Confirm);
+    public async Task<IActionResult> OnPostRemoveAsync([FromBody] RemoveInput input, CancellationToken ct)
+    {
+        var (list, key) = (await GlobalExceptions.LoadAsync(db, ct), new AssignmentException(input.Id, Kind: input.Kind ?? "", Tag: input.Tag).Key);
+        List<AssignmentException> left = [.. list.Where(e => e.Key != key)];
+        if (left.Count == list.Count) return new JsonResult(new { ok = false, message = "Das gibt es nicht mehr. Bitte die Seite neu laden." });
+        if (!input.Confirm)
+        {
+            var (devices, rules) = await review.PreviewGlobalsAsync(left, ct);
+            return new JsonResult(new { ok = true, devices, rules });
+        }
+        await store.SaveGlobalsAsync(left, ct);
+        return new JsonResult(new { ok = true, message = "Globale Ausnahme gelöscht." });
+    }
+
     public async Task<IActionResult> OnPostSaveAsync([FromBody] List<AssignmentException> list, CancellationToken ct)
     {
         await store.SaveGlobalsAsync(await store.CleanAsync(list, User.Identity?.Name ?? "", ct, global: true), ct);

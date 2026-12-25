@@ -74,6 +74,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, Condit
             // Diese Zuweisung ist selbst eine globale Ausnahme, für sie gelten die anderen nicht.
             isGlobal = IsGlobal,
             canEdit = CanEdit,
+            canGlobals = CanEdit,
             today = AssignmentBranches.Today,
             zone = ScheduleZone.Name(TimeZoneInfo.Local),
         }, AssignmentState.Options);

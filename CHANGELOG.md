@@ -3,6 +3,20 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.78.0] - 2026-12-25
+
+Agent-Version: 0.82.0, Bastion Connect: 1.17.1 (beide unverändert). Die Datenbank ändert sich nicht.
+
+### Neu
+- **Globale Ausnahmen direkt löschen**: In einer Zuweisung und in einem Check-Paket hat jede globale Ausnahme jetzt einen Papierkorb, ohne Umweg über die Einstellungen. Die Warnung sagt, dass sie überall gelöscht wird, und zeigt, wo dadurch Geräte dazukommen. Nötig ist dasselbe Recht wie in den Einstellungen.
+- **Knopf „Anpassen“ bei den Sensoren** (Einstellungen → „Sensoren“): Er öffnet die Standardwerte für neue Checks direkt aus der Liste. Im Fenster des Sensors heißt „Ändern“ jetzt ebenfalls „Anpassen“.
+
+### Geändert
+- **Einstellungen der Suche kompakter** („Mein Konto“ → „Suche“): Die Bereiche stehen in bis zu drei Spalten statt in einer langen Tabelle. Beide Schalter je Bereich bleiben.
+
+### Behoben
+- Die Zeile zur Vorschau-Liste unter den Sensoren klebte am linken Rand der Karte.
+
 ## [0.77.0] - 2026-12-25
 
 Agent-Version: 0.82.0, Bastion Connect: 1.17.1 (beide unverändert). Die Datenbank ändert sich nicht.

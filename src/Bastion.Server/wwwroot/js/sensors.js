@@ -34,17 +34,18 @@
     function row(s) {
         const [tone, text] = status(s), v = active(s);
         const tr = el('tr', 'row-link', el('td', 'wrap', el('strong', 'sw-name', s.name), el('div', 'muted fine', s.description)), el('td', null, s.category), el('td', null, v ? v.version : '–'),
-            el('td', null, el('span', 'badge ' + tone, text)), el('td', 'num', String(s.checks)), el('td', null, s.platforms || 'Alle'), el('td', 'nowrap', s.every, s.form?.own && el('div', 'muted fine', 'Eigene Standardwerte')));
+            el('td', null, el('span', 'badge ' + tone, text)), el('td', 'num', String(s.checks)), el('td', null, s.platforms || 'Alle'), el('td', 'nowrap', s.every, s.form?.own && el('div', 'muted fine', 'Eigene Standardwerte')),
+            el('td', 'ck-acts', s.form && adjust(s, load)));
         tr.tabIndex = 0;
-        tr.addEventListener('click', () => { if (!String(getSelection())) show(s.id); });
-        tr.addEventListener('keydown', e => { if (e.key === 'Enter') show(s.id); });
+        tr.addEventListener('click', e => { if (!String(getSelection()) && !e.target.closest('button')) show(s.id); });
+        tr.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target === tr) show(s.id); });
         return tr;
     }
     const filter = window.bastionFilter.attach(table, { items: found, row, change: () => { foot.reset(); draw(); } });
     const foot = window.bastionPaging.footerAfter(box, 'sensors', () => draw());
     function draw() {
         const list = foot.slice(filter.apply(found())), none = el('td', 'empty', all.length ? 'Nichts gefunden.' : 'Es ist kein Sensor da.');
-        none.colSpan = 7;
+        none.colSpan = 8;
         table.tBodies[0].replaceChildren(...(list.length ? list.map(row) : [el('tr', null, none)]));
     }
     search.addEventListener('input', () => { foot.reset(); draw(); });
@@ -73,6 +74,21 @@
         document.body.append(d); d.showModal();
     }
     // ---------------- Standardwerte für neue Checks ----------------
+    /** „Anpassen“ in der Liste und im Fenster des Sensors. after läuft nach dem Speichern und Zurücksetzen. */
+    function adjust(s, after) {
+        const f = s.form, b = button('Anpassen', 'small secondary', () => window.bastionChecks.form({
+            sensor: f, check: null, defaults: true, title: `Standardwerte: ${s.name}`, ok: 'Speichern', save: v => post('Start', { sensor: s.id, values: JSON.stringify(v) }), done: after,
+            note: el('p', 'muted', 'Damit beginnt jeder neue Check dieses Sensors, am Gerät, am Netzwerkgerät und im Check-Paket. Vorhandene Checks bleiben, wie sie sind.'),
+            reset: f.own && (async () => {
+                if (!await bastionConfirm('Neue Checks beginnen dann wieder mit den Werten, die der Sensor mitbringt.', { title: 'Auf Vorgabe zurücksetzen?', ok: 'Zurücksetzen' })) return false;
+                const r = await post('StartReset', { sensor: s.id }); say(r);
+                if (r.ok) await after();
+                return r.ok;
+            }),
+        }));
+        b.dataset.tip = 'Standardwerte für neue Checks anpassen';
+        return b;
+    }
     function starts(s) {
         const f = s.form, from = f.start, unit = l => { const u = f.values.find(v => v.key === l.value)?.unit; return u ? ` ${u}` : ''; }, num = n => Number(n).toLocaleString(bastionLang.numbers);
         const shown = (x, v) => x.type === 'switch' ? v === 'true' ? 'an' : 'aus' : x.type === 'choice' ? x.choices?.find(c => c.value === v)?.label ?? v : v ? `${x.type === 'number' ? num(v) : v}${x.unit ? ` ${x.unit}` : ''}` : '–';
@@ -82,17 +98,7 @@
         for (const l of f.limits) add(l.label, from.limits[l.key] != null ? num(from.limits[l.key]) + unit(l) : 'aus');
         add('Erst melden', from.confirm === 1 ? 'Sofort, nach der ersten Messung' : `Nach ${from.confirm} Messungen in Folge`);
         if (from.silent) add('Alarm auslösen', 'aus');
-        const change = button('Ändern', 'small secondary', () => window.bastionChecks.form({
-            sensor: f, check: null, defaults: true, title: `Standardwerte: ${s.name}`, ok: 'Speichern', save: async v => { const r = await post('Start', { sensor: s.id, values: JSON.stringify(v) }); return r; }, done: async () => { await load(); show(s.id); },
-            note: el('p', 'muted', 'Damit beginnt jeder neue Check dieses Sensors, am Gerät, am Netzwerkgerät und im Check-Paket. Vorhandene Checks bleiben, wie sie sind.'),
-            reset: f.own && (async () => {
-                if (!await bastionConfirm('Neue Checks beginnen dann wieder mit den Werten, die der Sensor mitbringt.', { title: 'Auf Vorgabe zurücksetzen?', ok: 'Zurücksetzen' })) return false;
-                const r = await post('StartReset', { sensor: s.id }); say(r);
-                if (r.ok) { await load(); show(s.id); }
-                return r.ok;
-            }),
-        }));
-        return el('section', 'sn-start', el('div', 'sn-start-head', el('h3', null, 'Standardwerte für neue Checks'), el('span', 'badge ' + (f.own ? 'brand' : ''), f.own ? 'Eigene' : 'Vorgabe des Sensors'), el('span', 'remote-spacer'), change), list,
+        return el('section', 'sn-start', el('div', 'sn-start-head', el('h3', null, 'Standardwerte für neue Checks'), el('span', 'badge ' + (f.own ? 'brand' : ''), f.own ? 'Eigene' : 'Vorgabe des Sensors'), el('span', 'remote-spacer'), adjust(s, async () => { await load(); show(s.id); })), list,
             f.own && s.ownUtc && el('p', 'muted fine', `Geändert ${when(s.ownUtc)}${s.ownBy ? ` von ${s.ownBy}` : ''}. Ein Update des Sensors überschreibt sie nicht.`));
     }
     async function release(s, v, on) {

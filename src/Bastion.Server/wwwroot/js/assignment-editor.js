@@ -3,7 +3,7 @@
     'use strict';
     const editor = document.querySelector('[data-asg-editor]');
     if (!editor) return;
-    const { post, toast, esc, ico, count, remove, exceptions: exceptionList, split } = window.bastionAssignments;
+    const { post, toast, esc, ico, count, remove, exceptions: exceptionList, split, removeGlobal } = window.bastionAssignments;
     const Icons = {
         plus: 'M12 5v14M5 12h14', trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', close: 'M6 6l12 12M18 6L6 18',
         grip: 'M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01', device: 'M3 4h18v12H3zM8 20h8M12 16v4', caret: 'M6 9l6 6 6-6', check: 'M5 12l5 5L20 7',
@@ -335,10 +335,15 @@
     }
 
     // ---------------- Ausnahmen ----------------
+    async function dropGlobal(e, name) {
+        if (!await removeGlobal(e, name)) return;
+        data.globals = data.globals.filter(g => g !== e);
+        renderExceptions(); schedulePreview();
+    }
     function renderExceptions() {
         const globals = globalsIn.checked && !data.isGlobal ? data.globals : [];
         const tally = () => { $('[data-asg-ex-count]').textContent = exceptions.length + globals.length; };
-        exceptionList($('[data-asg-exceptions]'), { list: exceptions, items: exItems, globals, canEdit, onChange(preview) { tally(); changed(preview); } });
+        exceptionList($('[data-asg-exceptions]'), { list: exceptions, items: exItems, globals, canEdit, removeGlobal: data.canGlobals && dropGlobal, onChange(preview) { tally(); changed(preview); } });
         tally();
     }
     globalsIn.addEventListener('change', () => { renderExceptions(); changed(); });

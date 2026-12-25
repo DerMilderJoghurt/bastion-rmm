@@ -121,9 +121,10 @@
     /**
      * Liste der Ausnahmen zum Bearbeiten, in der Zuweisung und in den Einstellungen. list wird direkt verändert, items = { device, customer, site, tag, rule } mit { id, name, sub }.
      * globals = Ausnahmen aus den Einstellungen, nur zum Ansehen. Auch für „Nur bei“ an eigenen Feldern: notes = false lässt Notiz und Namen weg, words ändert die Beschriftungen.
+     * removeGlobal(e) = löscht eine globale Ausnahme, ohne die Angabe fehlt der Knopf.
      * switches = je Ausnahme und für alle markierten zwei Schalter, ob sie für Zuweisungen und für Check-Pakete gilt.
      */
-    function exceptions(box, { list, items, globals = [], canEdit, onChange, empty = 'Noch keine Ausnahmen.', notes = true, words = {}, switches = false }) {
+    function exceptions(box, { list, items, globals = [], canEdit, onChange, empty = 'Noch keine Ausnahmen.', notes = true, words = {}, switches = false, removeGlobal }) {
         const W = { what: 'Was soll ausgenommen werden?', remove: 'Ausnahme entfernen', one: 'Ausnahme', many: 'Ausnahmen', off: 'Solange sie ausgeschaltet ist, nimmt sie nichts aus', ...words };
         const marked = new Set();
         const Scopes = { forRules: 'Zuweisungen', forPackages: 'Check-Pakete' }, on = (e, k) => e[k] !== false;
@@ -136,7 +137,7 @@
         const sub = e => e.kind === 'rule' && items.rule.find(x => x.id === e.id)?.active === false ? `<span class="badge warn" data-tip="${W.off}">Inaktiv</span>` : esc(items[e.kind].find(x => x.id === e.id)?.sub || '');
         const line = (e, global) => `<li data-ex="${esc(keyOf(e))}" class="${global ? 'global' : ''}">${canEdit ? global ? '<span class="asg-ex-sel"></span>' : `<input type="checkbox" class="asg-ex-sel" data-ex-sel ${marked.has(keyOf(e)) ? 'checked' : ''} aria-label="${esc(nameOf(e))} markieren" />` : ''}<span class="asg-dev-ico" data-tip="${Kinds[e.kind][0]}">${ico(Icons[e.kind])}</span>
             <span class="asg-ex-name">${e.kind === 'tag' ? `<span class="tag tag-chip" data-tag-name="${esc(e.tag)}">${esc(e.tag)}</span>` : `<strong>${esc(nameOf(e))}</strong>`} <span class="muted fine">${[Kinds[e.kind][0], sub(e)].filter(Boolean).join(' · ')}</span>${switches ? ` <span class="badge warn" data-ex-idle data-tip="Beide Schalter sind aus, deshalb nimmt sie nichts aus" ${on(e, 'forRules') || on(e, 'forPackages') ? 'hidden' : ''}>Ohne Wirkung</span>` : ''}</span>
-            ${global ? `<span class="muted asg-ex-note">${esc(e.note || '')}</span><a class="badge brand" href="/settings/assignments" data-tip="${reach(e)}, ändern kannst du es in den Einstellungen">Global</a>`
+            ${global ? `<span class="muted asg-ex-note">${esc(e.note || '')}</span><a class="badge brand" href="/settings/assignments" data-tip="${reach(e)}, ändern kannst du es in den Einstellungen">Global</a>${removeGlobal ? `<button type="button" class="icon-button danger" data-ex-del-global data-tip="Globale Ausnahme löschen">${ico(Icons.trash)}</button>` : ''}`
             : `${notes ? `<input type="text" class="asg-ex-note" maxlength="300" value="${esc(e.note || '')}" placeholder="Notiz, zum Beispiel warum" aria-label="Notiz" ${canEdit ? '' : 'disabled'} />
             ${switches ? `<span class="asg-ex-switches">${Object.keys(Scopes).map(k => toggle('data-ex-for', k, on(e, k), `${nameOf(e)}: ${Scopes[k]}`)).join('')}</span>` : ''}<span class="muted fine asg-ex-by">${e.by ? esc(`${e.by}${e.at ? ', ' + new Date(e.at).toLocaleDateString(bastionLang.dates) : ''}`) : 'neu'}</span>` : ''}
             ${canEdit ? `<button type="button" class="icon-button danger" data-ex-del data-tip="${W.remove}">${ico(Icons.trash)}</button>` : ''}`}</li>`;
@@ -201,11 +202,35 @@
         bar?.querySelector('[data-ex-del-marked]').addEventListener('click', () => remove(list.filter(x => marked.has(keyOf(x)))));
         ul.addEventListener('input', e => { if (!e.target.matches('.asg-ex-note')) return; const row = e.target.closest('[data-ex]'); list.find(x => keyOf(x) === row.dataset.ex).note = e.target.value; onChange(false); });
         ul.addEventListener('click', e => {
+            const key = e.target.closest('[data-ex]')?.dataset.ex;
+            if (e.target.closest('[data-ex-del-global]')) { const x = globals.find(g => keyOf(g) === key); removeGlobal(x, nameOf(x)); return; }
             if (!e.target.closest('[data-ex-del]')) return;
-            const key = e.target.closest('[data-ex]').dataset.ex;
             remove(list.filter(x => keyOf(x) === key));
         });
         draw();
+    }
+
+    /** Wo durch andere globale Ausnahmen Geräte dazukommen oder wegfallen. p = Antwort der Vorschau. */
+    const changeList = p => {
+        const part = r => [r.gone ? `${count(r.gone, 'Gerät fällt', 'Geräte fallen')} weg` : '', r.new ? `${count(r.new, 'Gerät kommt', 'Geräte kommen')} dazu` : ''].filter(Boolean).join(', ');
+        return `<p>Das ändert etwas auf ${count(p.devices, 'Gerät', 'Geräten')}:</p>
+            <ul class="asg-devlist asg-remove-list">${p.rules.map(r => `<li><a href="${esc(r.href)}">${esc(r.name)}</a> <span class="muted">${part(r)}</span></li>`).join('')}</ul>`;
+    };
+    /** Löscht eine globale Ausnahme überall, nach einer Warnung mit den Folgen. true = gelöscht. */
+    async function removeGlobal(e, name) {
+        const send = confirm => post('Remove', { kind: e.kind, id: e.id, tag: e.tag, confirm }, true, '/settings/assignments').catch(() => offline), p = await send(false);
+        if (!p.ok) { toast(p.message, 'error'); return false; }
+        const d = dialog(`<form method="dialog" class="modal-body"><div class="modal-head"><h2>Globale Ausnahme „${esc(name)}“ löschen?</h2></div>
+            <p class="notice warn-box"><strong>Sie wird überall gelöscht, nicht nur hier.</strong> Das gilt sofort, auch ohne „Speichern“ auf dieser Seite.</p>
+            ${p.rules.length ? changeList(p) : '<p>Zurzeit ändert sich dadurch auf keinem Gerät etwas.</p>'}
+            <p class="muted">Soll sie nur hier nicht gelten, schalte stattdessen „Globale Ausnahmen anwenden“ aus. Das betrifft dann alle globalen Ausnahmen.</p>
+            <div class="modal-actions"><button type="button" class="button secondary" data-cancel>Abbrechen</button><button type="submit" class="button danger" value="ok">Überall löschen</button></div></form>`, 'modal');
+        d.querySelector('[data-cancel]').focus();
+        await new Promise(done => d.addEventListener('close', done, { once: true }));
+        if (d.returnValue !== 'ok') return false;
+        const r = await send(true);
+        toast(r.message, r.ok ? 'ok' : 'error');
+        return r.ok;
     }
 
     /** „Ausnehmen“ ohne den Editor. options = [{ kind, id, label, count }], count = betroffene Geräte. true = gespeichert. */
@@ -318,7 +343,7 @@
         };
     }
 
-    window.bastionAssignments = { split, post, get, toast, esc, ico, count, dialog, picker, exceptions, exempt, include, devices, remove };
+    window.bastionAssignments = { split, post, get, toast, esc, ico, count, dialog, picker, exceptions, changeList, removeGlobal, exempt, include, devices, remove };
 
     // ---------------- Liste ----------------
     const list = document.querySelector('[data-asg-list]');

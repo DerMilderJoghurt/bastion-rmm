@@ -20,7 +20,7 @@
 <div class="notice error-box" data-sn-error hidden></div>
 <section class="card" data-sensors data-can-release="@(Model.CanRelease ? "1" : "")">
     <div class="card-head"><h2>Verfügbare Sensoren</h2><span class="muted fine" data-sn-last></span><label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" /></svg><input type="search" placeholder="Sensor suchen …" aria-label="Sensoren durchsuchen" /></label></div>
-    <div class="table-scroll"><table class="devices" data-cols="sensors"><thead><tr><th>Sensor</th><th>Kategorie</th><th>Version</th><th>Status</th><th class="num">Checks</th><th>Systeme</th><th>Intervall</th></tr></thead><tbody></tbody></table></div>
+    <div class="table-scroll"><table class="devices sn-table" data-cols="sensors"><thead><tr><th>Sensor</th><th>Kategorie</th><th>Version</th><th>Status</th><th class="num">Checks</th><th>Systeme</th><th>Intervall</th><th data-filter="off" class="ck-acts"></th></tr></thead><tbody></tbody></table></div>
     <p class="muted fine sn-plans"><span data-sn-plans></span> <span class="hint" tabindex="0" data-tip="Was bei „Neuer Check“ unter „Vorschau“ steht. Eine neuere Liste kommt mit derselben Suche wie die Sensoren und gilt sofort.">i</span></p>
 </section>
 <script src="~/js/check-form.js" asp-append-version="true"></script>

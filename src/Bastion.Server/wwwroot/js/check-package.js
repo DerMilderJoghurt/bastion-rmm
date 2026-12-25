@@ -5,7 +5,7 @@
     const editor = document.querySelector('[data-cp-editor]');
     if (!editor) return;
     const $ = s => document.querySelector(s), C = window.bastionChecks, I = C.Icons;
-    const { esc, ico, picker, toast, count, exceptions: exceptionList, split } = window.bastionAssignments;
+    const { esc, ico, picker, toast, count, exceptions: exceptionList, split, removeGlobal } = window.bastionAssignments;
     const data = JSON.parse($('[data-cp-data]').textContent), sensors = JSON.parse($('[data-cp-sensors]').textContent), canEdit = !!data.canEdit;
     const Paths = { grip: 'M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01', caret: 'M6 9l6 6 6-6', up: 'M12 19V5M6 11l6-6 6 6', down: 'M12 5v14M6 13l6 6 6-6', clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2', device: 'M3 4h18v12H3zM8 20h8M12 16v4', move: 'M4 12h14M13 6l6 6-6 6' };
     const area = $('[data-cp-blocks]'), nameIn = $('[data-cp-name]'), aboutIn = $('[data-cp-about]'), activeIn = $('[data-cp-active]'), allIn = $('[data-cp-all]'), globalsIn = $('[data-cp-globals]'), targetBox = $('[data-cp-targets]');
@@ -46,9 +46,14 @@
     allIn.addEventListener('change', () => { drawTargets(); changed(); });
 
     // ---------------- Ausnahmen ----------------
+    async function dropGlobal(e, name) {
+        if (!await removeGlobal(e, name)) return;
+        data.globals = data.globals.filter(g => g !== e);
+        drawExceptions(); schedule();
+    }
     function drawExceptions() {
         const globals = globalsIn.checked ? data.globals : [], tally = () => { $('[data-cp-ex-count]').textContent = exceptions.length + globals.length; };
-        exceptionList($('[data-cp-exceptions]'), { list: exceptions, items: exItems, globals, canEdit, onChange(preview) { tally(); changed(preview); } });
+        exceptionList($('[data-cp-exceptions]'), { list: exceptions, items: exItems, globals, canEdit, removeGlobal: data.canGlobals && dropGlobal, onChange(preview) { tally(); changed(preview); } });
         tally();
     }
     globalsIn.addEventListener('change', () => { drawExceptions(); changed(); });

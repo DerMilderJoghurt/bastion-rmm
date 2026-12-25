@@ -83,23 +83,19 @@ else if (Model.Required == "2fa")
 
 <section class="panel" id="search">
     <h2>Suche</h2>
-    <p class="muted">Welche Bereiche die Suche (Strg+K) von selbst durchsucht und welche nach „/“ zur Wahl stehen. Ist beides aus, taucht der Bereich in der Suche nicht auf.</p>
+    <p class="muted">Links je Bereich, ob ihn die Suche (Strg+K) von selbst durchsucht, rechts, ob er nach „/“ zur Wahl steht. Ist beides aus, taucht er in der Suche nicht auf.</p>
     <form method="post" asp-page-handler="Search" class="form search-areas-form" data-draft="suche">
-        <table class="devices search-areas" data-cols="off">
-            <thead><tr><th>Bereich</th><th>In der normalen Suche</th><th>Im Menü nach „/“</th></tr></thead>
-            <tbody>
-                @foreach (var area in Model.SearchAreas)
-                {
-                    var hint = area.MinLength > 2 ? $"Ab {area.MinLength} Zeichen" : null;
-                    <tr>
-                        <td><span class="search-area-name"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@area.Icon" /></svg> @area.Label</span></td>
-                        <td>@if (area.Normal) { <label class="asg-switch"><input type="checkbox" role="switch" name="normal" value="@area.Key" checked="@(!me.SearchHidden.Contains(area.Key))" aria-label="@(area.Label + ": In der normalen Suche")" /><span class="asg-switch-track"></span></label> @if (hint is not null) { <span class="muted fine">@hint</span> } }
-                            else { <span class="muted fine">Favoriten stehen bei gleich guten Treffern oben</span> }</td>
-                        <td><label class="asg-switch"><input type="checkbox" role="switch" name="menu" value="@area.Key" checked="@(!me.SlashHidden.Contains(area.Key))" aria-label="@(area.Label + ": Im Menü nach „/“")" /><span class="asg-switch-track"></span></label> <span class="muted fine">/@Data(area.Slug)</span></td>
-                    </tr>
-                }
-            </tbody>
-        </table>
+        <ul class="search-areas">
+            @foreach (var area in Model.SearchAreas)
+            {
+                <li>
+                    <span class="search-area-name"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@area.Icon" /></svg> @area.Label</span>
+                    @if (area.Normal) { <label class="asg-switch small" data-tip="@(area.MinLength > 2 ? $"Ab {area.MinLength} Zeichen" : null)"><input type="checkbox" role="switch" name="normal" value="@area.Key" checked="@(!me.SearchHidden.Contains(area.Key))" aria-label="@(area.Label + ": In der normalen Suche")" /><span class="asg-switch-track"></span> Suche</label> }
+                    else { <span class="muted" data-tip="Favoriten stehen bei gleich guten Treffern oben">–</span> }
+                    <label class="asg-switch small"><input type="checkbox" role="switch" name="menu" value="@area.Key" checked="@(!me.SlashHidden.Contains(area.Key))" aria-label="@(area.Label + ": Im Menü nach „/“")" /><span class="asg-switch-track"></span> <span class="search-area-slug">/@Data(area.Slug)</span></label>
+                </li>
+            }
+        </ul>
         <button type="submit" class="button">Speichern</button>
     </form>
 </section>

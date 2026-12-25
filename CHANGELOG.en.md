@@ -3,6 +3,20 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.78.0] - 2026-12-25
+
+Agent version: 0.82.0, Bastion Connect: 1.17.1 (both unchanged). The database does not change.
+
+### Added
+- **Delete global exceptions directly**: in an assignment and in a check package, each global exception now has a trash can, without going through the settings. The warning says that it is deleted everywhere and shows where devices are added as a result. It needs the same permission as in the settings.
+- **“Customize” button for sensors** (Settings → “Sensors”): it opens the default values for new checks straight from the list. In the sensor window, “Change” is now also called “Customize”.
+
+### Changed
+- **More compact search settings** (“My account” → “Search”): the areas are in up to three columns instead of one long table. Both switches per area remain.
+
+### Fixed
+- The line about the preview list below the sensors stuck to the left edge of the card.
+
 ## [0.77.0] - 2026-12-25
 
 Agent version: 0.82.0, Bastion Connect: 1.17.1 (both unchanged). The database does not change.
