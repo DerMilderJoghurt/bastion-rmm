@@ -63,6 +63,9 @@ internal static class VulnStore
             delete from vuln_ranges r using tmp_gone g where r.cve = g.id;
             delete from vuln_cves c using tmp_gone g where c.id = g.id;
             """, ct);
+        // Beim ersten Laden kennt die Statistik der Datenbank die Quelle noch nicht. Sie rechnet dann mit einer einzigen Zeile und vergliche jede mit jeder,
+        // was bei CVE.org Minuten dauert. Ohne verschachtelte Schleifen bleibt es bei Sekunden.
+        await RunAsync(connection, "set local enable_nestloop = off", ct);
         // Unverändertes bleibt stehen, das hält die Tabelle klein.
         var changed = await RunAsync(connection, $"""
             delete from vuln_ranges r using tmp_cves c where r.cve = c.id and r.feed = @feed and not exists (select 1 from tmp_ranges t where {Same});

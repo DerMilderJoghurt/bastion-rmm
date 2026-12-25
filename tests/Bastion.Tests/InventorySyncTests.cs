@@ -90,4 +90,18 @@ public class InventorySyncTests
         Assert.NotNull(SnapshotStore.Normalize(AgentActions.SystemNetwork, """{"dns":["192.0.2.1"],"suffixes":[],"proxy":null,"routes":[],"hosts":[]}"""));
         Assert.All(AgentActions.SystemKinds, k => Assert.True(k.Length <= 32));
     }
+
+    [Theory]
+    [InlineData("appscan", false, false, true)]
+    [InlineData("scan", false, false, true)]
+    [InlineData("install", false, false, true)] // verdeckt die Suche, die daneben läuft
+    [InlineData("appscan", false, true, false)]
+    [InlineData("scan", true, false, false)]    // neue Suche auf einem Gerät ohne Paketverwaltung
+    [InlineData(null, false, false, false)]     // fertig gesucht und nichts gefunden
+    public void Waehrend_der_ersten_Suche_bleibt_der_gespeicherte_Stand(string? job, bool scanned, bool found, bool keep)
+    {
+        var state = new UpdateStateDto(scanned ? DateTimeOffset.UnixEpoch : null, null, [], [], job, 0, null, null, false, true, [], found ? ["brew", "cask"] : [], []);
+        Assert.Equal(keep, SnapshotStore.StillSearching(AgentActions.Updates, SnapshotStore.Normalize(AgentActions.Updates, JsonSerializer.Serialize(state, JsonSerializerOptions.Web))!));
+        Assert.False(SnapshotStore.StillSearching(AgentActions.SystemPorts, "[]"));
+    }
 }

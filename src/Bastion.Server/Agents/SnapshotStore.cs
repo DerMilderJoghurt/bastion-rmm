@@ -52,6 +52,13 @@ public static class SnapshotStore
         catch (JsonException) { return null; }
     }
 
+    /// <summary>
+    /// Der Agent sucht nach seinem Start zum ersten Mal und kennt noch keine Paketverwaltung. Gespeichert verdrängte so eine leere Antwort den letzten
+    /// bekannten Stand, und offline sähe es aus, als hätte das Gerät keine.
+    /// </summary>
+    internal static bool StillSearching(string kind, string json)
+        => kind == AgentActions.Updates && Read<UpdateStateDto>(json) is { Job: not null, ScannedUtc: null, Managers: null or { Count: 0 } };
+
     /// <summary>Bereiche, die das Gerät nicht lesen konnte, für <see cref="AgentEntity.InventoryErrorsJson"/>; null = alles gelesen.</summary>
     public static string? Errors(IReadOnlyDictionary<string, string>? errors)
         => errors?.Where(e => e.Key.Length <= 32).Take(100).ToDictionary(e => CleanText.Of(e.Key)!, e => CleanText.Of(e.Value) is { } text ? text.Length > 400 ? text[..400] : text : "") is { Count: > 0 } known ? Write(known) : null;

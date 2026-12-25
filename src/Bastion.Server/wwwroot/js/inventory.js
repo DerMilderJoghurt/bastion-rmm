@@ -108,7 +108,8 @@
     }
     if (appsWanted && kind === 'software') loadApps();
     // Nach einer Installation im Dialog neu abgleichen.
-    document.addEventListener('bastion:apps', e => { if (appsWanted && kind === 'software' && e.detail?.apps) { takeApps(e.detail); render(); } });
+    // Solange die erste Prüfung läuft, ist die leere Liste kein Ergebnis und hieße für jedes Programm „Aktuell“.
+    document.addEventListener('bastion:apps', e => { if (appsWanted && kind === 'software' && e.detail?.apps && !(e.detail.job && !e.detail.managers?.length)) { takeApps(e.detail); render(); } });
     function softwareMatches() {
         const q = filter.value.trim().toLowerCase(), scope = $('[data-inv-scope]').value;
         return usual(items).filter(s => (!q || [s.name, s.publisher, s.version, s.user, s.detail].some(v => (v || '').toLowerCase().includes(q))) && (!scope || s.scope === scope));

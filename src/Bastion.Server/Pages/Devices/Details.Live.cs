@@ -250,6 +250,7 @@ public sealed partial class DetailsModel
     private async Task<string?> StoreAsync(AgentEntity agent, string kind, string? output, CancellationToken ct)
     {
         if (SnapshotStore.Normalize(kind, output) is not { } json) return null;
+        if (SnapshotStore.StillSearching(kind, json)) return json;
         await SnapshotStore.SaveAsync(db, agent.Id, kind, json, DateTimeOffset.UtcNow, ct);
         if (kind == AgentActions.Updates) await StoreUpdatesAsync(agent, json, ct);
         return json;

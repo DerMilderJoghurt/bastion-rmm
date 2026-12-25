@@ -3,6 +3,20 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.80.1] - 2026-12-25
+
+Agent-Version: 0.84.0, Bastion Connect: 1.17.1 (beide unverändert).
+
+### Behoben
+- **Server stürzte beim Laden der Schwachstellen ab**: Betroffen war das erste Einlesen des ganzen CVE-Bestands von CVE.org, also ein neu aufgesetzter Server oder einer, der länger als 20 Tage nichts geladen hat. Der Fehler kam mit der 0.80.0.
+  - Außerdem geht dieses erste Einlesen schneller. Eine Abfrage an die Datenbank konnte dabei je Block mehrere Minuten dauern.
+- **„Software installieren“ meldete zu früh „Kein Paket-Manager auf diesem Gerät“**: Beim ersten Öffnen stand der Hinweis da, während die Prüfung noch lief. Jetzt steht dort bis zum Ergebnis nur, dass geprüft wird. Das gilt für Windows, Linux und macOS.
+  - Scheitert die Prüfung, nennt der Dialog den Grund, statt eine fehlende Paketverwaltung zu melden.
+  - Während der ersten Suche nach einem Neustart des Agents bleibt der zuletzt gespeicherte Stand für Offline-Geräte erhalten.
+- **Reiter „Updates“ am Gerät**: Während Anwendungen geprüft werden, steht dort „Suche läuft“ statt „Installation läuft“.
+- **Reiter „Software“ am Gerät**: Die Spalte „Update“ zeigt nicht mehr „Aktuell“, solange die erste Prüfung noch läuft.
+- Beim Einlesen der Schwachstellen zählte die Prozentanzeige zu schnell.
+
 ## [0.80.0] - 2026-12-25
 
 Agent-Version: 0.84.0, Bastion Connect: 1.17.1 (unverändert). Beim ersten Start erweitert Bastion die Datenbank. Was am Gerät passiert, braucht Agent 0.84.0. Das gilt für die Warteschlange, „Neu installieren“, ganze Ordner, weitere Netze, das Live-Abfragen einzelner Karten, den Abgleich jede Minute und die Erkennung von Containern.

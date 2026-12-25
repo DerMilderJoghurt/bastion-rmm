@@ -3,6 +3,20 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.80.1] - 2026-12-25
+
+Agent version: 0.84.0, Bastion Connect: 1.17.1 (both unchanged).
+
+### Fixed
+- **Server crashed while loading vulnerabilities**: This affected the first import of the complete CVE.org data set, so a newly installed server or one that had not loaded anything for more than 20 days. The bug was introduced in 0.80.0.
+  - This first import is also faster. One database query could take several minutes per block.
+- **“Install software” reported “No package manager on this device” too early**: When opened for the first time, the notice appeared while the check was still running. Until there is a result, the dialog now only says that it is checking. This applies to Windows, Linux and macOS.
+  - If the check fails, the dialog gives the reason instead of reporting a missing package manager.
+  - During the first search after an agent restart, the last saved state is kept for offline devices.
+- **“Updates” tab on the device**: While applications are being checked, it now says “Search running” instead of “Installation running”.
+- **“Software” tab on the device**: The “Update” column no longer shows “Up to date” while the first check is still running.
+- The percentage shown while importing vulnerabilities counted too fast.
+
 ## [0.80.0] - 2026-12-25
 
 Agent version: 0.84.0, Bastion Connect: 1.17.1 (unchanged). Bastion extends the database on the first start. Everything that happens on the device needs agent 0.84.0. This applies to the queue, “Reinstall”, whole folders, further networks, live queries of individual cards, matching every minute and container detection.

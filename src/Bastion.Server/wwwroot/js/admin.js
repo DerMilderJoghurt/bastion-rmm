@@ -287,7 +287,7 @@
             }
             tr.append(title, td(u.kb, 'mono fine'), td(u.category, 'muted'), sev, td(fmtBytes(u.sizeBytes), 'num'), st, act);
             return tr;
-        }) : [emptyRow(cols, state.scannedUtc ? 'Keine Updates verfügbar. Das Gerät ist aktuell.' : 'Noch nicht gesucht.')]));
+        }) : [emptyRow(cols, state.scannedUtc ? 'Keine Updates verfügbar. Das Gerät ist aktuell.' : state.job ? 'Wird geprüft …' : 'Noch nicht gesucht.')]));
         renderExtras();
         $('[data-upd-view="available"]').textContent = `Verfügbar (${avail.length})`;
         $('[data-upd-view="history"]').textContent = `Verlauf (${state.history.length})`;
@@ -309,7 +309,7 @@
             $('[data-upd-bar]').style.width = state.progress > 0 ? `${state.progress}%` : '';
             prog.classList.toggle('open-end', !(state.progress > 0));
             $('[data-upd-job]').textContent = state.jobMessage || '';
-            setState(state.job === 'scan' ? 'Suche läuft' : 'Installation läuft', 'maint');
+            setState(['scan', 'appscan'].includes(state.job) ? 'Suche läuft' : 'Installation läuft', 'maint');
         } else if (state.lastError) setState('Fehler: ' + state.lastError, 'bad');
         if (!state.supported) setState('Auf diesem System nicht unterstützt', '');
         renderLog();

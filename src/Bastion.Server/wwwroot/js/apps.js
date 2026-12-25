@@ -39,8 +39,26 @@
     const again = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${window.bastionReinstall.Icon}"/></svg>`;
     const refresh = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"/></svg>';
 
+    /**
+     * Was über die Paketverwaltungen des Geräts bekannt ist: ready = mindestens eine da, checking = die Prüfung läuft noch,
+     * unknown = nie geprüft oder gescheitert, none = geprüft und keine gefunden. Eine leere Liste allein heißt nicht „keine“.
+     */
+    function stageOf() {
+        if ((state.managers || []).length) return 'ready';
+        if (!state.supported) return 'none';
+        if (['scan', 'appscan'].includes(state.job)) return 'checking';
+        const lacks = m => (state.installable || []).includes(m);
+        // Ob winget oder Homebrew fehlt, sieht der Agent bei jeder Abfrage nach. Linux ohne Paketverwaltung meldet er als nicht unterstützt.
+        if (os === 'windows' ? lacks('winget') && Sources.every(s => lacks(s.id)) || state.scannedUtc : lacks('brew')) return 'none';
+        // Eine Installation verdeckt die Suche, die daneben läuft.
+        if (state.job) return 'checking';
+        return os === 'windows' && !state.lastError && !offline ? 'none' : 'unknown';
+    }
+    const unknownText = () => state.lastError ? [`Die Prüfung der Paketverwaltung ist fehlgeschlagen: ${state.lastError}`, 'Mit „Neu laden“ prüfst du sie noch einmal.'] : ['Die Paketverwaltung dieses Geräts ist noch nicht geprüft.'];
+
     function render() {
         if (!state) return;
+        const stage = stageOf();
         const managers = [...new Set((state.managers || []).map(groupOf))];
         if (!tab || !managers.includes(tab)) tab = managers[0] || null;
         const tabs = $('[data-apps-tabs]');
@@ -51,6 +69,7 @@
             a.addEventListener('click', e => { e.preventDefault(); tab = m; found = []; $('[data-apps-q]').value = ''; $('[data-apps-results]').hidden = true; render(); });
             return a;
         }));
+        tabs.hidden = !managers.length;
         const kinds = $('[data-apps-kind]');
         kinds.hidden = tab !== 'brew' || sources().length < 2 || !!detail;
         kinds.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.kind === brewKind)));
@@ -58,19 +77,19 @@
         const busy = !!state.job && !state.queue;
         const q = $('[data-apps-q]');
         q.disabled = !tab;
-        q.placeholder = tab && offline ? `Kennung des Pakets aus ${Names[tab]} genau eingeben` : tab ? `${Names[tab]} durchsuchen … (mindestens 2 Zeichen)` : 'Auf dem Gerät ist keine Paketverwaltung vorhanden.';
+        q.placeholder = tab && offline ? `Kennung des Pakets aus ${Names[tab]} genau eingeben` : tab ? `${Names[tab]} durchsuchen … (mindestens 2 Zeichen)` : stage === 'none' ? 'Auf dem Gerät ist keine Paketverwaltung vorhanden.' : stage === 'checking' ? 'Die Paketverwaltung wird geprüft …' : 'Die Paketverwaltung ist noch nicht geprüft.';
         $('[data-apps-hint]').hidden = !tab || !offline && q.value.trim().length >= 2;
         $('[data-apps-hint]').textContent = offline ? 'Das Gerät ist offline, eine Suche geht erst wieder online. Mit der genauen Kennung lässt sich ein Paket trotzdem vormerken, ebenso die Updates hier.' : 'Mindestens 2 Zeichen eingeben, um zu suchen.';
         $('[data-apps-refresh]').disabled = offline;
-        renderInstallable(managers, busy);
+        renderInstallable(managers, busy, stage);
         const job = $('[data-apps-job]');
         job.hidden = !state.job;
         $('[data-apps-job-text]').textContent = state.jobMessage || '';
         renderInstalls();
         const list = (state.apps || []).filter(a => inTab(a.source) && shown(a) && a.available).sort((a, b) => (b.source === 'cask') - (a.source === 'cask'));
-        $('[data-apps-upd-title]').textContent = `Updates verfügbar (${list.length})`;
+        $('[data-apps-upd-title]').textContent = stage === 'checking' || stage === 'unknown' ? 'Updates verfügbar' : `Updates verfügbar (${list.length})`;
         const box = $('[data-apps-updates]');
-        if (!tab) { box.replaceChildren(el('p', 'muted', state.job ? 'Wird geprüft …' : 'Keine Paketverwaltung vorhanden.')); return; }
+        if (!tab) { box.replaceChildren(...(stage === 'checking' ? ['Wird geprüft …'] : stage === 'unknown' ? unknownText() : ['Keine Paketverwaltung vorhanden.']).map(t => el('p', 'muted', t))); return; }
         if (!(state.apps || []).length && state.job) { box.replaceChildren(el('p', 'muted', 'Wird geprüft …')); return; }
         box.replaceChildren(...(list.length ? list.map(a => row(a, true)) : [el('p', 'muted', 'Alle Anwendungen sind aktuell.')]));
         // Updates, die winget zeigt, aber nicht einspielen kann (ab Agent 0.66.0).
@@ -204,10 +223,10 @@
         b.addEventListener('click', () => run(op, null, question, m));
         return b;
     }
-    function renderInstallable(managers, busy) {
+    function renderInstallable(managers, busy, stage) {
         const installable = state.supported ? (state.installable || []) : [];
         const missing = $('[data-apps-missing]');
-        missing.hidden = !(managers.length === 0 && state.supported && !(busy && state.job === 'appscan'));
+        missing.hidden = stage !== 'none' || !state.supported;
         if (!missing.hidden) {
             const need = os === 'windows' ? ['winget', ...Sources.map(s => s.name)].join(' oder ') : os === 'macos' || os === 'osx' ? 'Homebrew' : 'apt, dnf, zypper oder pacman';
             $('[data-apps-missing-text]').textContent = `Damit Bastion Software installieren und aktualisieren kann, braucht das Gerät ${need}. `
@@ -223,7 +242,7 @@
         }
         const extra = $('[data-apps-extra]');
         const rest = installable.filter(m => ManagerInfo[m]);
-        extra.hidden = managers.length === 0 || rest.length === 0;
+        extra.hidden = !['ready', 'unknown'].includes(stage) || rest.length === 0;
         extra.replaceChildren(document.createTextNode(rest.length === 1 && rest[0] === 'flathub' ? 'Flathub, die übliche Quelle für Flatpaks, fehlt auf diesem Gerät. Einrichten:' : 'Zusätzlich installierbar:'), ...rest.map(m => installButton(m, busy, true)));
     }
     function kindBadge(src) { const [text, cls, tip] = Kind[src], b = el('span', 'badge ' + cls, text); b.dataset.tip = tip; return b; }

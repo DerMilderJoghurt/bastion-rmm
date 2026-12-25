@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -180,6 +181,42 @@ public class VulnSourcesTests
         Assert.Equal(("pause", "Quelle lehnt ab"), (p.Of(euvd, false, true).Kind, p.Of(euvd, false, true).Word));
         p.End();
         Assert.Equal(("ok", "bad"), (p.Of(euvd, false, true).Kind, p.Of(nvd, false, true).Kind));
+    }
+
+    /// <summary>
+    /// Der ganze Bestand von CVE.org ist eine ZIP in einer ZIP. In der 0.80.0 endete das Auspacken mit einem Stapelüberlauf, der den Server beendet hat.
+    /// Käme der Fehler wieder, bräche deshalb der ganze Testlauf ab.
+    /// </summary>
+    [Fact]
+    public async Task Ganzer_Bestand_als_ZIP_in_einer_ZIP()
+    {
+        static MemoryStream Zip(string name, byte[] content, CompressionLevel level)
+        {
+            var file = new MemoryStream();
+            using (var zip = new ZipArchive(file, ZipArchiveMode.Create, leaveOpen: true)) { using var entry = zip.CreateEntry(name, level).Open(); entry.Write(content); }
+            file.Position = 0;
+            return file;
+        }
+        // Größer als alle Puffer dazwischen, damit wirklich mehrmals aus der Datei gelesen wird.
+        var record = new byte[600_000];
+        new Random(1).NextBytes(record);
+        var inner = Zip("cves/2026/0xxx/CVE-2026-0001.json", record, CompressionLevel.NoCompression).ToArray();
+        var source = Zip("cves.zip", inner, CompressionLevel.Fastest);
+
+        var feeds = new VulnFeeds(null!, new Answers(HttpStatusCode.OK), TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<VulnFeeds>.Instance);
+        feeds.Progress.Begin(["cve"]);
+        feeds.Progress.Start("cve");
+        await using var file = await feeds.UnwrapAsync(source, source.Length, default);
+        var half = new byte[inner.Length / 2];
+        await file.ReadExactlyAsync(half);
+        // Jedes gelesene Byte zählt genau einmal. Der Puffer liest etwas voraus.
+        Assert.InRange(feeds.Progress.Of(FeedProgress.Group("cve"), false, false).Percent ?? -1, 50, 61);
+        file.Position = 0;
+        using var zip = new ZipArchive(file, ZipArchiveMode.Read);
+        await using var read = Assert.Single(zip.Entries).Open();
+        var copy = new MemoryStream();
+        await read.CopyToAsync(copy);
+        Assert.Equal(record, copy.ToArray());
     }
 
     [Fact]

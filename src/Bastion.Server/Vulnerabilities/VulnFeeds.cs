@@ -526,17 +526,18 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
         }
         using var found = response!;
         found.EnsureSuccessStatusCode();
-        await using var outer = await TempAsync(await found.Content.ReadAsStreamAsync(ct), found.Content.Headers.ContentLength, ct);
-        FileStream inner;
-        using (var wrapper = new ZipArchive(outer, ZipArchiveMode.Read))
-        {
-            var entry = wrapper.Entries.FirstOrDefault(e => e.Name.EndsWith(".zip", StringComparison.Ordinal)) ?? throw new InvalidDataException("Die Datei hat einen unbekannten Aufbau.");
-            await using var stream = entry.Open();
-            inner = await TempAsync(stream, entry.Length, ct, "Wird entpackt");
-        }
-        await using var _ = inner;
-        await outer.DisposeAsync();
+        await using var inner = await UnwrapAsync(await found.Content.ReadAsStreamAsync(ct), found.Content.Headers.ContentLength, ct);
         await ZipAsync(db, feed, inner, ct);
+    }
+
+    /// <summary>Der ganze Bestand kommt als ZIP in einer ZIP. Gibt die innere zurück, die äußere ist dann schon wieder weg.</summary>
+    internal async Task<FileStream> UnwrapAsync(Stream source, long? size, CancellationToken ct)
+    {
+        await using var outer = await TempAsync(source, size, ct);
+        using var wrapper = new ZipArchive(outer, ZipArchiveMode.Read);
+        var entry = wrapper.Entries.FirstOrDefault(e => e.Name.EndsWith(".zip", StringComparison.Ordinal)) ?? throw new InvalidDataException("Die Datei hat einen unbekannten Aufbau.");
+        await using var stream = entry.Open();
+        return await TempAsync(stream, entry.Length, ct, "Wird entpackt");
     }
 
     private static async Task ZipAsync(BastionDbContext db, short feed, Stream file, CancellationToken ct)
@@ -571,13 +572,14 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
         catch { await file.DisposeAsync(); throw; }
     }
 
-    /// <summary>Zählt beim Einlesen mit, wie weit es ist.</summary>
+    /// <summary>
+    /// Zählt beim Einlesen mit, wie weit es ist. FileStream leitet in Unterklassen auch die Aufrufe mit Span und Memory hierher. Wer die ebenfalls
+    /// überschreibt, zählt doppelt, und beim asynchronen Lesen rufen sich beide endlos gegenseitig auf.
+    /// </summary>
     private sealed class CountedFile(string path, FeedProgress progress) : FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1 << 16, FileOptions.DeleteOnClose | FileOptions.Asynchronous)
     {
         private int Count(int n) { progress.Add(n); return n; }
         public override int Read(byte[] buffer, int offset, int count) => Count(base.Read(buffer, offset, count));
-        public override int Read(Span<byte> buffer) => Count(base.Read(buffer));
-        public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) => Count(await base.ReadAsync(buffer.AsMemory(offset, count), cancellationToken));
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => Count(await base.ReadAsync(buffer, cancellationToken));
+        public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) => Count(await base.ReadAsync(buffer, offset, count, cancellationToken));
     }
 }
