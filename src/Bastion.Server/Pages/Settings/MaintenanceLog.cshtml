@@ -1,0 +1,39 @@
+@page "/settings/maintenance/log"
+@model Bastion.Server.Pages.Settings.MaintenanceLogModel
+@using Bastion.Server.Upkeep
+@using Bastion.Shared.Contracts
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "Protokolle";
+    Microsoft.AspNetCore.Html.IHtmlContent Ico(string path) => new Microsoft.AspNetCore.Html.HtmlString($"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{path}\" /></svg>");
+}
+<div class="page-head"><div><a class="muted" href="/settings/maintenance">← Wartung</a><h1>Protokolle</h1></div>
+    <div class="head-actions">
+        <div class="al-views" role="tablist" aria-label="Quelle">
+            @foreach (var key in new[] { ServerLogs.ServerKey, ServerLogs.DatabaseKey })
+            {
+                <button type="button" role="tab" data-slog-source="@key" class="@(key == Model.Source ? "on" : null)" aria-selected="@(key == Model.Source ? "true" : "false")">@Data(Pages.Settings.MaintenanceLogModel.NameOf(key))</button>
+            }
+        </div>
+        <button type="button" class="button secondary" data-slog-copy>@Ico("M9 9h11v11H9zM5 15H4V4h11v1") Kopieren</button>
+        <a class="button secondary" href="?handler=File&src=@Model.Source" download data-slog-file data-tip="Alles, was gespeichert ist, ohne Filter">@Ico("M12 4v12M7 11l5 5 5-5M5 20h14") Herunterladen</a>
+    </div></div>
+<section class="card slog" data-slog>
+    <div class="slog-bar">
+        <input type="search" class="log-search" placeholder="Im ganzen Protokoll suchen" aria-label="Im ganzen Protokoll suchen" autocomplete="off" data-slog-search />
+        <label class="remote-select">Schwere <select data-slog-level>@foreach (var l in AgentLogLevels.All) { <option value="@l.Value" selected="@(l.Value == AgentLogLevels.Info)">@l.Label</option> }</select></label>
+        <label class="remote-select">Springen zu <input type="date" class="log-day" data-slog-day min="@DateTime.Now.AddDays(-Model.Logs.Days).ToString("yyyy-MM-dd")" max="@DateTime.Now.ToString("yyyy-MM-dd")" /></label>
+        <span class="remote-spacer"></span>
+        <span class="slog-state" data-slog-state role="status"></span>
+        <button type="button" class="button secondary small" data-slog-pause></button>
+    </div>
+    <div class="slog-note" data-slog-problem hidden></div>
+    <div class="slog-note" data-slog-off hidden>
+        <strong>PostgreSQL schreibt sein Protokoll noch nicht in Dateien.</strong> Ergänze in der docker-compose.yml beim Dienst „db“ diese Zeilen, bei Dockhand im Stack, und starte ihn mit <code>docker compose up -d</code> neu. Bei einer neuen docker-compose.yml von Bastion stehen sie schon drin.
+        <div class="command"><pre><code>@PostgresLog.Compose</code></pre><button type="button" class="copy">Kopieren</button></div>
+    </div>
+    <pre class="log-view" data-slog-view tabindex="0" aria-label="Protokoll"></pre>
+</section>
+<p class="muted fine">@($"Bastion hebt die Protokolle {Model.Logs.Days} Tage auf, je Protokoll höchstens {Model.Logs.MegaBytes} MB.") <a href="/settings/data#server-logs">Ändern</a></p>
+<partial name="_CopyScript" />
+<script src="~/js/server-log.js" asp-append-version="true"></script>

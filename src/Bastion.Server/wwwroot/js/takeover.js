@@ -22,10 +22,10 @@
     const search = $('[data-take-search]'), customer = $('[data-take-customer]'), state = $('[data-take-state]'), elsewhere = $('[data-take-elsewhere]'), all = $('[data-take-all]'), run = $('[data-take-run]'), stop = $('[data-take-cancel]');
 
     // Was Winget schon aktuell hält, steht nur auf Wunsch in der Liste. Ein laufender Auftrag bleibt immer sichtbar.
-    const shown = r => r.devices.filter(d => (!customer.value || d.customerId === customer.value) && (elsewhere.checked || !d.elsewhere || d.status));
+    const shown = r => r.devices.filter(d => window.bastionPick.has(customer.value, d.customerId || '') && (elsewhere.checked || !d.elsewhere || d.status));
     const matches = () => {
         const q = search.value.trim().toLowerCase();
-        return view.rows.filter(r => (state.value === '' ? r.state !== 'rejected' : state.value === 'sure' ? usable(r) : r.state === state.value)
+        return view.rows.filter(r => (state.value === '' ? r.state !== 'rejected' : window.bastionPick.has(state.value, usable(r) ? 'sure' : r.state))
             && (!q || r.name.toLowerCase().includes(q) || r.package.includes(q)) && shown(r).length);
     };
     // Auswahl und „Übernehmen“ gelten nur für das, was der Filter zeigt.
@@ -180,9 +180,10 @@
     function fill() {
         const value = customer.value;
         customer.replaceChildren(new Option('Alle Kunden', ''), ...view.customers.map(c => new Option(c.name, c.id)));
-        customer.value = view.customers.some(c => c.id === value) ? value : '';
+        customer.value = value;
     }
-    for (const c of [search, customer, state, elsewhere]) c.addEventListener('input', render);
+    for (const c of [search, elsewhere]) c.addEventListener('input', render);
+    for (const c of [customer, state]) c.addEventListener('change', render);
     all.addEventListener('change', () => { for (const r of rows().filter(usable)) pick(r, shown(r).filter(free), all.checked); render(); });
     run.addEventListener('click', () => ask(rows().filter(usable).map(r => [r, picked(r)]).filter(([, list]) => list.length), false));
     stop.addEventListener('click', async () => {

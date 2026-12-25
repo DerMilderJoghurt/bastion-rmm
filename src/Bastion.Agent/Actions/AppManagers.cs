@@ -129,7 +129,7 @@ public static partial class AppManagers
 
     public static Task<string?> InstallAsync(string id, OutputLog? log = null) => RunPackageAsync(id, "install", log);
     public static Task<string?> UninstallAsync(string id) => RunPackageAsync(id, "uninstall");
-    public static Task<string?> UpgradeAsync(string id, OutputLog? log = null) => RunPackageAsync(id, "upgrade", log);
+    public static Task<string?> UpgradeAsync(string id, OutputLog? log = null, Action<int, string?>? details = null) => RunPackageAsync(id, "upgrade", log, details);
 
     /// <summary>Paket-Manager, die auf diesem Gerät fehlen und sich nachinstallieren lassen.</summary>
     public static List<string> Installable()
@@ -178,7 +178,8 @@ public static partial class AppManagers
     }
 
     /// <summary>Eine Anwendung aktualisieren; id = "winget:Paket.Id". Gibt die Fehlermeldung zurück oder null.</summary>
-    private static async Task<string?> RunPackageAsync(string id, string verb, OutputLog? log = null)
+    /// <param name="details">Bekommt nach jedem Versuch Exit-Code und Protokoll des Installationsprogramms.</param>
+    private static async Task<string?> RunPackageAsync(string id, string verb, OutputLog? log = null, Action<int, string?>? details = null)
     {
         if (id == OfficeId) return verb == "upgrade" ? await OfficeUpdate.RunAsync(line => log?.Line(line)) : "Office kann Bastion nur aktualisieren.";
         var (cmd, error) = await CommandAsync(id, verb, null, false);
@@ -188,24 +189,26 @@ public static partial class AppManagers
         {
             log?.Line($"[start] {command.Display}{(asUser ? " runAs=Benutzer" : "")}");
             int code;
+            var (logged, file) = InstallerLog.For(command, asUser);
             if (asUser && OperatingSystem.IsWindows())
             {
                 var user = log ?? new OutputLog();
                 code = await InstallJobs.RunAsUserAsync(user, command);
                 output = user.ToString();
             }
-            else (code, output) = await RunAsync(command.File, command.Args, TimeSpan.FromMinutes(30), command.Env, log);
+            else (code, output) = await RunAsync(logged.File, logged.Args, TimeSpan.FromMinutes(30), command.Env, log);
+            details?.Invoke(code, InstallerLog.Take(file));
             log?.Line($"[ende] Exit-Code {code}");
             return code;
         }
         if (verb == "upgrade" && cmd.Tool == "winget") return (await UpgradeWingetAsync(id, cmd, false, Run, line => log?.Line(line))).Error;
         var exit = await Run(cmd, false);
-        return Failure(cmd, exit, LastLine(output));
+        return Failure(cmd, exit, LastLine(output), output);
     }
 
     /// <summary>Fehlermeldung zu einem Exit-Code, null = in Ordnung.</summary>
-    internal static string? Failure(PackageCommand cmd, int code, string lastLine)
-        => cmd.IsOk(code) ? null : (cmd.Tool == "winget" ? WingetUpgrade.Explain(code) : null) ?? $"{cmd.Tool} meldet {code}: {lastLine}";
+    internal static string? Failure(PackageCommand cmd, int code, string lastLine, string output = "")
+        => cmd.IsOk(code) ? null : (cmd.Tool == "winget" ? WingetUpgrade.Explain(code) : cmd.Tool == "brew" ? AppSwap.Explain(output) : null) ?? $"{cmd.Tool} meldet {code}: {lastLine}";
 
     /// <summary>Aktualisiert mit winget und merkt sich, wenn es dafür auf keinem Weg ein Update gibt.</summary>
     internal static async Task<WingetUpgrade.Result> UpgradeWingetAsync(string id, PackageCommand cmd, bool asUser, Func<PackageCommand, bool, Task<int>> run, Action<string> note)

@@ -11,12 +11,14 @@
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
     const ico = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" /></svg>`;
     const NoRole = 'Keine Rolle', Status = { active: 'Aktiv', locked: 'Gesperrt', disabled: 'Deaktiviert' };
+    const TwoFactor = { on: 'Aktiv', due: 'Noch einrichten', exempt: 'Ausgenommen', off: 'Aus' }, Rules = { global: 'Wie global', required: 'Pflicht', exempt: 'Ausgenommen' };
+    const twoOf = r => r.twoFactor ? 'on' : r.twoFactorDue ? 'due' : r.twoFactorRule === 'exempt' ? 'exempt' : 'off';
     const Columns = [
         { key: 'name', label: 'Name', text: r => r.name + (r.username !== r.name ? ` (${r.username})` : '') },
         { key: 'email', label: 'E-Mail', text: r => r.email },
         { key: 'role', label: 'Rolle', text: r => r.role || NoRole },
         { key: 'status', label: 'Status', text: r => Status[r.status] },
-        { key: 'twoFactor', label: '2FA', text: r => r.twoFactor ? 'Aktiv' : 'Aus' },
+        { key: 'twoFactor', label: '2FA', text: r => TwoFactor[twoOf(r)] },
         { key: 'lastLogin', label: 'Letzter Login', text: r => stamp(r.lastLogin) || 'nie', sort: r => r.lastLogin ? Date.parse(r.lastLogin) : 0, desc: true },
         { key: 'created', label: 'Erstellt', text: r => new Date(r.created).toLocaleDateString(bastionLang.dates), sort: r => Date.parse(r.created), desc: true },
     ];
@@ -76,7 +78,11 @@
         if (r.extra) { const x = el('span', 'badge user-extra', `+${r.extra}`); x.dataset.tip = `${r.extra} zusätzliche ${r.extra === 1 ? 'Recht' : 'Rechte'} direkt am Benutzer`; role.append(x); }
         const status = el('td'), two = el('td');
         status.append(el('span', `user-badge ${r.status}`, Status[r.status]));
-        two.append(el('span', `user-badge ${r.twoFactor ? 'on' : 'off'}`, r.twoFactor ? 'Aktiv' : 'Aus'));
+        const mark = el('span', `user-badge ${{ on: 'on', due: 'locked', exempt: 'off', off: 'off' }[twoOf(r)]}`, TwoFactor[twoOf(r)]);
+        if (twoOf(r) === 'due') mark.dataset.tip = 'Pflicht, aber noch nicht eingerichtet. Bastion verlangt es bei der nächsten Seite oder Anmeldung.';
+        two.append(mark);
+        // Aktiv und trotzdem ausgenommen: Der Benutzer dürfte seine 2FA wieder entfernen.
+        if (r.twoFactor && r.twoFactorRule === 'exempt') { const x = el('span', 'badge user-extra', 'Ausgenommen'); x.dataset.tip = 'Von der globalen 2FA-Pflicht ausgenommen'; two.append(x); }
         const more = el('td', 'user-more'), b = el('button', 'icon-button'); b.type = 'button';
         b.setAttribute('aria-label', `Aktionen für ${r.name}`); b.innerHTML = ico('M5 12h.01M12 12h.01M19 12h.01');
         b.addEventListener('click', e => { e.stopPropagation(); openMenu(r, b); });
@@ -140,6 +146,10 @@
         const items = [[canManage ? 'Bearbeiten' : 'Ansehen', 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4', () => { location.href = `/users/${r.id}`; }]];
         const act = (op, question, opts) => async () => { if (question && !await window.bastionConfirm(question, opts)) return; report(await post('Action', { user: r.id, op })); await refresh(); };
         if (canManage) {
+            items.push(['Benutzernamen ändern', 'M4 7V5h16v2M12 5v14M9 19h6', () => edit('user-rename', r)]);
+            items.push(['Passwort zurücksetzen', 'M14.500 9.500a4 4 0 1 0-4 4c.500 0 1-.100 1.500-.300L14 15h2v2h2v2h3v-3l-6.800-6.800c.200-.500.300-1 .300-1.700z', () => edit('user-password', r)]);
+            const rule = to => async () => { report(await post('TwoFactor', { user: r.id, rule: to })); await refresh(); };
+            for (const to of Object.keys(Rules)) if (to !== r.twoFactorRule) items.push([{ global: '2FA-Pflicht wie global', required: '2FA zur Pflicht machen', exempt: 'Von der 2FA-Pflicht ausnehmen' }[to], 'M12 3l8 4v5c0 5-3.500 8-8 9-4.500-1-8-4-8-9V7z', rule(to)]);
             if (r.status === 'locked') items.push(['Sperre aufheben', 'M7 11V8a5 5 0 0 1 9.6-2M5 11h14v10H5z', act('unlock')]);
             if (r.twoFactor) items.push(['2FA zurücksetzen', 'M4 12a8 8 0 1 0 2.3-5.7M4 4v5h5', act('2fa', `2FA von ${r.name} zurücksetzen? Authenticator-App, Passkeys und Wiederherstellungscodes werden entfernt.`, { ok: 'Zurücksetzen' })]);
             if (!r.self) {
@@ -191,6 +201,28 @@
             for (const c of Columns) if (Array.isArray(s?.cols?.[c.key])) state.cols[c.key] = s.cols[c.key].map(String);
             search.value = state.q; page = 1; render();
         },
+    });
+
+    // ---- Umbenennen, Passwort zurücksetzen ----
+    function edit(id, r) {
+        const d = document.getElementById(id), form = d.querySelector('form');
+        form.reset(); form.querySelector('[data-users-error]').hidden = true; form.dataset.user = r.id;
+        const who = form.querySelector('[data-users-who]'), name = form.elements.namedItem('name');
+        if (who) who.textContent = r.name === r.username ? r.name : `${r.name} (${r.username})`;
+        if (name) name.value = r.username;
+        d.showModal(); (name || form.elements.password).focus(); name?.select();
+    }
+    document.querySelectorAll('form[data-users-handler]').forEach(form => {
+        const d = form.closest('dialog'), error = form.querySelector('[data-users-error]'), submit = form.querySelector('[type=submit]');
+        d.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => d.close()));
+        d.addEventListener('close', () => { if (form.elements.password) form.elements.password.value = ''; });
+        form.addEventListener('submit', async e => {
+            e.preventDefault(); submit.disabled = true;
+            const r = await post(form.dataset.usersHandler, { ...Object.fromEntries(new FormData(form)), user: form.dataset.user });
+            submit.disabled = false;
+            if (!r.ok) { error.textContent = r.message; error.hidden = false; return; }
+            d.close(); report(r); await refresh();
+        });
     });
 
     // ---- Anlegen ----

@@ -177,7 +177,7 @@ public sealed class UserService(LanguageStore languages, BastionDbContext db, ID
         var db = context.HttpContext.RequestServices.GetRequiredService<BastionDbContext>();
         var user = id is null ? null : await db.Users.AsNoTracking()
             .Where(u => u.Id == id)
-            .Select(u => new { u.SecurityStamp, u.Disabled, u.MustChangePassword, u.RequireTwoFactor, u.TotpEnabled, Passkeys = u.Passkeys.Count })
+            .Select(u => new { u.Username, u.SecurityStamp, u.Disabled, u.MustChangePassword, u.RequireTwoFactor, u.TwoFactorExempt, u.TotpEnabled, Passkeys = u.Passkeys.Count })
             .FirstOrDefaultAsync(context.HttpContext.RequestAborted);
         if (user is null || user.Disabled || user.SecurityStamp != stamp)
         {
@@ -187,9 +187,22 @@ public sealed class UserService(LanguageStore languages, BastionDbContext db, ID
             return;
         }
         if (context.Scheme.Name != CookieAuthenticationDefaults.AuthenticationScheme) return;
+        // Nach dem Umbenennen gilt der neue Name sofort, ohne neue Anmeldung.
+        if (context.Principal!.Identity is ClaimsIdentity identity && identity.FindFirst(ClaimTypes.Name) is { } name && name.Value != user.Username)
+        {
+            identity.RemoveClaim(name);
+            identity.AddClaim(new(ClaimTypes.Name, user.Username));
+            // Ohne eigenen Anzeigenamen steht der Benutzername auch oben rechts.
+            if (identity.FindFirst("bastion:display") is { } label && label.Value == name.Value)
+            {
+                identity.RemoveClaim(label);
+                identity.AddClaim(new("bastion:display", user.Username));
+            }
+            context.ShouldRenew = true;
+        }
         if (user.MustChangePassword)
             context.HttpContext.Items[PendingAction] = "password";
-        else if (user.RequireTwoFactor && !user.TotpEnabled && user.Passkeys == 0)
+        else if (!user.TotpEnabled && user.Passkeys == 0 && context.HttpContext.RequestServices.GetRequiredService<TwoFactorSettings>().Applies(user.RequireTwoFactor, user.TwoFactorExempt))
             context.HttpContext.Items[PendingAction] = "2fa";
     }
 

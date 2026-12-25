@@ -10,6 +10,7 @@ public static class UpdateSignature
 {
     private const string Context = "bastion-agent-update:v1";
     private const string ToolContext = "bastion-agent-tool:v1";
+    private const string SensorContext = "bastion-agent-sensor:v1";
 
     public static byte[] Payload(string runtimeIdentifier, string version, string sha256Hex)
         => Encoding.UTF8.GetBytes($"{Context}\n{runtimeIdentifier.ToLowerInvariant()}\n{version}\n{sha256Hex.ToLowerInvariant()}");
@@ -17,6 +18,9 @@ public static class UpdateSignature
     /// <summary>Signierte Daten eines Zusatzprogramms (eigener Kontext, damit nichts als Agent-Update durchgeht).</summary>
     public static byte[] ToolPayload(string name, string runtimeIdentifier, string version, string sha256Hex)
         => Encoding.UTF8.GetBytes($"{ToolContext}\n{name.ToLowerInvariant()}\n{runtimeIdentifier.ToLowerInvariant()}\n{version}\n{sha256Hex.ToLowerInvariant()}");
+
+    /// <summary>Signierte Daten eines Sensors (ab Agent 0.81.0), ebenfalls mit eigenem Kontext.</summary>
+    public static byte[] SensorPayload(string id, string version, string sha256Hex) => Encoding.UTF8.GetBytes($"{SensorContext}\n{id}\n{version}\n{sha256Hex.ToLowerInvariant()}");
 
     /// <summary>
     /// Vergleicht zwei Versionen wie "0.4.0" oder "0.4.0-ci.3". Verglichen wird nur Major.Minor.Patch;

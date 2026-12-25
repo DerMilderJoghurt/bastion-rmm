@@ -52,11 +52,12 @@ public sealed class InfraSearch(BastionDbContext db, InfraDevices devices, Infra
         public bool Has(string word) => SearchWords.Has(Name, word) || SearchWords.Has(System, word) || SearchWords.Has(Customer, word) || SearchWords.Has(Site, word);
     }
 
-    public async Task<Result> FindAsync(EffectiveAccess access, string text, int per, CancellationToken ct)
+    /// <param name="only">Nur diese Bereiche, dann auch ohne die passenden Geräte selbst.</param>
+    public async Task<Result> FindAsync(EffectiveAccess access, string text, int per, CancellationToken ct, Func<string, bool>? only = null)
     {
         var words = SearchWords.Split(CleanText.Of(text) ?? "");
         if (words.Length == 0 || words.All(w => w.Length < MinLength)) return new(new Dictionary<Guid, Device>(), []);
-        var sections = InfraSection.All.Where(s => s.Allowed(access)).ToList();
+        var sections = InfraSection.All.Where(s => s.Allowed(access) && only?.Invoke(s.Key) != false).ToList();
         if (sections.Count == 0) return new(new Dictionary<Guid, Device>(), []);
 
         // Viele Bereiche haben dasselbe Recht, dann sind es auch dieselben Geräte.
@@ -69,7 +70,7 @@ public sealed class InfraSearch(BastionDbContext db, InfraDevices devices, Infra
         var found = new List<Group>();
         var places = byRight.Values.SelectMany(p => p).DistinctBy(p => p.Key).ToDictionary(p => p.Key, p => p.Value);
         var named = places.Values.Where(p => words.All(p.Has)).OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
-        if (named.Count > 0) found.Add(new("devices", "Geräte", "M3 4h18v12H3zM8 20h8M12 16v4", named.Count, [.. named.Take(per).Select(p => new Hit(p.Id, p.Name, null))]));
+        if (named.Count > 0 && only is null) found.Add(new("devices", "Geräte", "M3 4h18v12H3zM8 20h8M12 16v4", named.Count, [.. named.Take(per).Select(p => new Hit(p.Id, p.Name, null))]));
 
         var areas = await AreasAsync(sections.Where(s => s.Area is not null).ToList(), byRight, words, per, ct);
         foreach (var section in sections)

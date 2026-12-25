@@ -83,6 +83,16 @@ public sealed record AssignmentBranches(IReadOnlyList<AssignmentBranch> Rules, G
         return new([new(rule.Id, null, AssignmentFilter.Parse(rule.FilterJson))]);
     }
 
+    /// <summary>Zweige eines Check-Pakets (ab 0.76.0). Dort darf es auch keinen geben.</summary>
+    public static AssignmentBranches Parse(string? json)
+    {
+        if (!string.IsNullOrEmpty(json))
+            try { if (JsonSerializer.Deserialize<AssignmentBranches>(json, Options) is { Rules: not null } saved) return saved; }
+            catch (JsonException) { }
+        return new([]);
+    }
+    public string? ToJson() => Rules.Count == 0 && Else is null ? null : JsonSerializer.Serialize(this, Options);
+
     /// <summary>Schreibt die Regeln in die Zuweisung. Ihr Filter fasst sie zusammen: Mitglied ist, wen mindestens eine Regel trifft. „Sonst“ zählt nicht.</summary>
     public void Store(AssignmentRuleEntity rule)
     {

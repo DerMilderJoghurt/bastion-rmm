@@ -272,6 +272,18 @@
             hint.textContent = !saved ? 'Welche MIBs hier passen, zeigt sich nach „Alle Werte lesen“.' : a.others ? 'Keine der hochgeladenen MIBs passt zu den Werten dieses Geräts.' : 'Noch keine MIBs hochgeladen. Mit denen des Herstellers bekommen auch seine eigenen Werte Namen.';
             box.querySelector('[data-mibs-info]').textContent = items.length && a.others ? `${num(a.others)} weitere passen nicht zu diesem Gerät` : '';
             draw();
+            const box2 = box.querySelector('[data-mibs-missing]');
+            box2.hidden = !a.missing.length;
+            box2.replaceChildren(...a.missing.map(absent));
+        }
+        /** Werte ohne Namen und die Seite des Herstellers mit den passenden MIBs (ab 0.76.1). */
+        function absent(m) {
+            const line = el('div'), text = el('span');
+            text.append(el('strong', null, m.name || `Hersteller mit der Nummer ${m.number}`), el('span', 'muted fine', [m.values === 1 ? '1 Wert hat noch keinen Namen.' : `${num(m.values)} Werte haben noch keinen Namen.`,
+                m.hint || 'Suche auf der Website des Herstellers nach „SNMP MIB“ und deinem Modell.'].map(t => bastionSay(t)).join(' ')));
+            line.append(text);
+            if (m.url) { const link = el('a', 'button secondary small', `MIBs von ${m.name}`); link.href = m.url; link.target = '_blank'; link.rel = 'noopener noreferrer'; line.append(link); }
+            return line;
         }
         return { load };
     })();

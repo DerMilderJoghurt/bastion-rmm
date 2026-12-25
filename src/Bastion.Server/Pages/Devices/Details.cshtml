@@ -127,6 +127,7 @@
     <div class="device-title">
         <div class="device-name">
             <h1>@Data(d.Hostname)</h1>
+            @await Stars.ButtonAsync("device", d.Id)
             @if (Model.CanEdit)
             {
                 <form method="post" asp-page-handler="Rename" asp-route-tab="@Model.Tab" data-rename="@d.Hostname" data-max="@Bastion.Server.Pages.Devices.DetailsModel.MaxName" data-computer="@d.ComputerName"><input type="hidden" name="name" />
@@ -161,6 +162,18 @@
             }
             <span>·</span> <span>@d.OsDescription</span>
             @if (d.SystemHostname is not null) { <span>·</span> <span data-tip="So heißt das Gerät im Betriebssystem">Computername @d.SystemHostname</span> }
+            @if (Model.ShowsVm)
+            {
+                <span>·</span>
+                <span class="vm-link">
+                    @if (Model.VmGuest is { } vm)
+                    {
+                        <a href="@Bastion.Server.Pages.Devices.DetailsModel.VmHref(vm)" data-tip="@(vm.Name.Equals(d.ComputerName, StringComparison.OrdinalIgnoreCase) ? "Diese VM auf dem Host öffnen" : $"VM „{vm.Name}“ auf dem Host öffnen")"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="7" rx="1.5" /><rect x="3" y="14" width="18" height="7" rx="1.5" /><path d="M7 6.5h.01M7 17.5h.01" /></svg>@(vm.Id.StartsWith("lxc/") ? "Container" : "VM") auf @Data(vm.Host)</a>
+                        @if (Model.CanEdit) { <button type="button" class="icon-button" data-open-dialog="vm-dialog" data-tip="Andere VM zuordnen" aria-label="Andere VM zuordnen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg></button> }
+                    }
+                    else { <button type="button" class="link-button" data-open-dialog="vm-dialog" data-tip="@(Model.VmLost is { } lost ? $"Die VM „{lost}“ meldet kein Host mehr" : "Bastion konnte die VM auf dem Host nicht eindeutig erkennen")">VM auf dem Host zuordnen</button> }
+                </span>
+            }
         </div>
         @{ var session = Bastion.Server.Agents.DeviceSessions.View(d, Model.Online); }
         <div class="user-chip" data-sess-device="@d.Id" data-sess="@Texts.Json(session)" hidden="@(session.Kind is null && session.Last is null)">
@@ -355,7 +368,10 @@
                 {
                     <button type="button" class="menu-item" data-notice-open=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z" /></svg> Nachricht an Benutzer</button>
                 }
-                <button type="button" class="menu-item" disabled data-tip="Folgt mit der Überwachung (Checks)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5L20 6" /></svg> Alle Checks ausführen <span class="soon">folgt</span></button>
+                @if (Model.CanEditChecks)
+                {
+                    <button type="button" class="menu-item" data-checks-run="@d.Id" data-name="@d.Hostname" disabled="@(!Model.Online)" data-tip="Alle eingeschalteten Checks messen sofort"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5L20 6" /></svg> Alle Checks ausführen</button>
+                }
                 @if (Model.CanUpdateAgent || Model.CanLog)
                 {
                     <div class="menu-sep"></div>
@@ -452,6 +468,9 @@
                 case "hardware":
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" /><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" /></svg>
                     break;
+                case "checks":
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12l4 4L15 8M12 15l1 1 8-8" /></svg>
+                    break;
                 case "processes":
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4" /></svg>
                     break;
@@ -505,6 +524,7 @@
                     break;
             }
             @title
+            @if (key == "checks") { <i class="tab-dot @Model.ChecksDot" data-checks-dot hidden="@(Model.ChecksDot is null)" data-tip="@(Model.ChecksDot == "bad" ? "Mindestens ein Check ist kritisch" : "Mindestens ein Check hat eine Warnung")"></i> }
             @if (key == "custom" && Model.MissingFields.Count > 0) { <span class="count-badge warn" data-tip="@($"Noch leer: {string.Join(", ", Model.MissingFields)}")">@Model.MissingFields.Count</span> }
         </a>
     }
@@ -517,6 +537,10 @@
 else if (Model.Tab is "processes" or "services")
 {
     <partial name="_LiveTab" model="Model" />
+}
+else if (Model.Tab == "checks" && Model.CanChecks)
+{
+    <partial name="_Checks" model='new Bastion.Server.Checks.ChecksPanel($"/devices/{Model.Device.Id}", Model.ChecksJson, Model.CanEditChecks, Network: false)' />
 }
 else if (Model.Tab == "system")
 {
@@ -789,6 +813,7 @@ else
                     <span><i class="warn"></i> @("95–99,5 %")</span>
                     <span><i class="bad"></i> Offline bzw. &lt; 95 %</span>
                     <span><i class="down"></i> Heruntergefahren</span>
+                    <span><i class="care"></i> Offline im Wartungsmodus</span>
                     <span><i class="none"></i> Keine Daten</span>
                 </div>
 
@@ -811,7 +836,7 @@ else
                             }
                         </ul>
                     }
-                    <p class="muted fine">Kontrolliertes Herunterfahren zählt nicht als Ausfall. Zeiten, in denen der Bastion-Server selbst nicht lief, zählen als offline.</p>
+                    <p class="muted fine">Kontrolliertes Herunterfahren, Zeit im Wartungsmodus und Zeiten, in denen Bastion selbst nicht lief, zählen nicht als Ausfall.</p>
                 </div>
             </div>
         </section>
@@ -957,18 +982,16 @@ else
             }
         </section>
 
-        @if (d.EffectiveDeviceType == "Server")
-        {
-            <section class="card tile">
-                <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg> Überwachung</h2>
-                <form method="post" asp-page-handler="OfflineMonitoring" asp-route-tab="@Model.Tab">
-                    <label class="asg-switch"><input type="checkbox" name="on" value="true" checked="@d.OfflineMonitoring" disabled="@(!Model.CanConfigure)" onchange="this.form.requestSubmit()" /><span class="asg-switch-track"></span> Überwachen, ob der Server offline geht</label>
-                </form>
-                <p class="muted fine">@(d.OfflineMonitoring
-                    ? $"Ohne Ankündigung offline: Warnung nach {Model.OfflineRules.WarnAfter.TotalMinutes:0} Minuten, Störung nach {Model.OfflineRules.FaultAfter.TotalMinutes:0} Minuten."
-                    : "Der Server wird nur als offline angezeigt, ohne Warnung und Störung.")</p>
-            </section>
-        }
+        <section class="card tile">
+            @{ var isServer = d.EffectiveDeviceType == "Server"; }
+            <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg> Überwachung</h2>
+            <form method="post" asp-page-handler="OfflineMonitoring" asp-route-tab="@Model.Tab">
+                <label class="asg-switch"><input type="checkbox" name="on" value="true" checked="@d.Watched" disabled="@(!Model.CanConfigure)" onchange="this.form.requestSubmit()" /><span class="asg-switch-track"></span> @(isServer ? "Überwachen, ob der Server offline geht" : "Überwachen, ob der Client offline geht")</label>
+            </form>
+            <p class="muted fine">@(d.Watched ? $"Ohne Ankündigung offline: Warnung nach {Model.OfflineRules.WarnAfter.TotalMinutes:0} Minuten, Störung nach {Model.OfflineRules.FaultAfter.TotalMinutes:0} Minuten."
+                : isServer ? "Der Server wird nur als offline angezeigt, ohne Warnung und Störung." : "Der Client wird nur als offline angezeigt, ohne Warnung und Störung.")
+                @if (d.Watched && !isServer) { <text> Auch Standby und Ruhezustand zählen als offline.</text> }</p>
+        </section>
 
         <section class="card tile">
             <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 7a8 8 0 1 0 11.4 0" /></svg> Neustart-Status</h2>
@@ -1149,6 +1172,7 @@ else
             <div class="day-stat"><span>Verfügbarkeit</span><strong data-day-percent></strong></div>
             <div class="day-stat"><span>Online-Zeit</span><strong data-day-online></strong></div>
             <div class="day-stat" data-day-down-box><span>Heruntergefahren</span><strong data-day-down></strong></div>
+            <div class="day-stat" data-day-care-box><span>Offline im Wartungsmodus</span><strong data-day-care></strong></div>
         </div>
         <div data-day-timeline>
             <div class="avail-label"><span>Tagesverlauf</span><span class="tl-tools" data-tl-tools></span></div>
@@ -1158,6 +1182,7 @@ else
                 <span><i class="good"></i> Online</span>
                 <span><i class="bad"></i> Offline</span>
                 <span><i class="down"></i> Heruntergefahren</span>
+                    <span><i class="care"></i> Offline im Wartungsmodus</span>
                 <span><i class="none"></i> Keine Daten</span>
             </div>
         </div>
@@ -1268,6 +1293,39 @@ else
 }
 
 @if (Model.CanMessage) { <partial name="_NoticeDialog" model="Bastion.Server.Notices.NoticeDialog.ForDevice(d.Id, Model.Online)" /> }
+
+@if (Model.ShowsVm && Model.CanEdit)
+{
+<dialog class="modal" id="vm-dialog" aria-labelledby="vm-link-title">
+    <form method="post" asp-page-handler="VmLink" asp-route-tab="@Model.Tab" class="modal-body">
+        <div class="modal-head">
+            <h2 id="vm-link-title">VM auf dem Host zuordnen</h2>
+            <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+        </div>
+        <p class="muted">Bastion erkennt die VM an der MAC-Adresse oder der UUID. Passt das nicht oder sind es mehrere, wählst du sie hier selbst.</p>
+        <label class="field">VM oder Container
+            <select name="vm" class="select">
+                <option value="auto" selected="@(Model.VmChoice == "auto")">Automatisch erkennen</option>
+                <option value="none" selected="@(Model.VmChoice == "none")">Keine Verknüpfung</option>
+                @foreach (var host in Model.VmChoices.GroupBy(g => g.Best.Host).OrderBy(g => g.Key))
+                {
+                    <optgroup label="@Data(host.Key)">
+                        @foreach (var g in host)
+                        {
+                            var value = Bastion.Server.Pages.Devices.DetailsModel.VmValue(g.Best);
+                            <option value="@value" selected="@(Model.VmChoice == value)">@Data(g.Best.Name)</option>
+                        }
+                    </optgroup>
+                }
+            </select>
+        </label>
+        <div class="modal-actions">
+            <button type="button" class="button secondary" data-close-dialog>Abbrechen</button>
+            <button type="submit" class="button">Speichern</button>
+        </div>
+    </form>
+</dialog>
+}
 
 <dialog class="modal" id="type-dialog" aria-labelledby="type-title">
     <form method="post" asp-page-handler="DeviceType" asp-route-tab="@Model.Tab" class="modal-body">
@@ -1441,6 +1499,8 @@ else
             q('[data-day-online]').textContent = d.online ?? 'keine Daten';
             q('[data-day-down-box]').hidden = !d.down;
             q('[data-day-down]').textContent = d.down ?? '';
+            q('[data-day-care-box]').hidden = !d.care;
+            q('[data-day-care]').textContent = d.care ?? '';
             dayLine.show(d);
             const list = q('[data-day-outages]');
             list.replaceChildren(...(d.outages.length ? d.outages.map(o => {

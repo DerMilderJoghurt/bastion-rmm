@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Bastion.Server.Data;
+using Bastion.Server.Recent;
 using Bastion.Server.Remote;
 using Bastion.Server.Users;
 using Microsoft.AspNetCore.Mvc;
@@ -13,7 +14,7 @@ namespace Bastion.Server.Pages.Audit;
 [RequirePermission(Permissions.AuditView, global: true)]
 public sealed class TimesModel(BastionDbContext db, UserAccess access) : AuditPage(db, access)
 {
-    [BindProperty(SupportsGet = true, Name = "type")] public string? TypeFilter { get; set; }
+    [BindProperty(SupportsGet = true, Name = "type")] public string[] TypeFilter { get; set; } = [];
     // Filter im Spaltenkopf
     [BindProperty(SupportsGet = true, Name = "fcustomer")] public string[] InCustomers { get; set; } = [];
     [BindProperty(SupportsGet = true, Name = "fdevice")] public string[] InDevices { get; set; } = [];
@@ -128,35 +129,30 @@ public sealed class TimesModel(BastionDbContext db, UserAccess access) : AuditPa
         // Zählt, was in den Zeitraum hineinragt, nicht nur, was darin begonnen hat.
         if (LocalTime(From) is { } from) query = query.Where(w => (w.Unknown ? w.StartUtc : w.EndUtc ?? Now) >= from);
         if (LocalTime(To) is { } to) { var end = to.AddMinutes(1); query = query.Where(w => w.StartUtc < end); }
-        if (CustomerId is { } customer) query = query.Where(w => w.CustomerId == customer);
-        if (DeviceId is { } device) query = query.Where(w => w.AgentId == device);
-        if (!string.IsNullOrEmpty(UserFilter)) query = query.Where(w => w.UserName == UserFilter);
-        if (!string.IsNullOrEmpty(TypeFilter)) query = query.Where(w => w.Type == TypeFilter);
-        if (!string.IsNullOrEmpty(CustomerTag)) query = query.Where(w => Db.Customers.Any(c => c.Id == w.CustomerId && c.Tags.Contains(CustomerTag)));
-        if (!string.IsNullOrEmpty(DeviceTag))
+        query = query.Where(CustomerIds, x => { var ids = x.Ids(); return w => w.CustomerId != null && ids.Contains(w.CustomerId.Value); });
+        query = query.Where(DeviceIds, x => { var ids = x.Ids(); return w => w.AgentId != null && ids.Contains(w.AgentId.Value); });
+        query = query.Where(UserFilter, x => w => x.Contains(w.UserName));
+        query = query.Where(TypeFilter, x => w => x.Contains(w.Type));
+        query = query.Where(CustomerTag, x => w => Db.Customers.Any(c => c.Id == w.CustomerId && c.Tags.Any(t => x.Contains(t))));
+        query = await TaggedAsync(query, tagged => w => w.AgentId != null && tagged.Contains(w.AgentId.Value), ct);
+        query = query.Where(InCustomers, x => w => x.Contains(w.CustomerName == "" ? "-" : w.CustomerName));
+        query = query.Where(InDevices, x => w => x.Contains(w.DeviceName == "" ? "-" : w.DeviceName));
+        query = query.Where(InUsers, x => w => x.Contains(w.UserName == "" ? "-" : w.UserName));
+        query = query.Where(InTypes, x => w => x.Contains(w.Type));
+        query = query.Where(StartDays, x => OnDays<WorkTimeEntity>(w => w.StartUtc, x));
+        query = query.Where(EndDays, x =>
         {
-            var tagged = await Bastion.Server.Customers.TagInheritance.DevicesWithAsync(Db, [DeviceTag], ct);
-            query = query.Where(w => w.AgentId != null && tagged.Contains(w.AgentId.Value));
-        }
-        if (InCustomers.Length > 0) query = query.Where(w => InCustomers.Contains(w.CustomerName == "" ? "-" : w.CustomerName));
-        if (InDevices.Length > 0) query = query.Where(w => InDevices.Contains(w.DeviceName == "" ? "-" : w.DeviceName));
-        if (InUsers.Length > 0) query = query.Where(w => InUsers.Contains(w.UserName == "" ? "-" : w.UserName));
-        if (InTypes.Length > 0) query = query.Where(w => InTypes.Contains(w.Type));
-        if (StartDays.Length > 0) query = query.Where(OnDays<WorkTimeEntity>(w => w.StartUtc, StartDays));
-        if (EndDays.Length > 0)
-        {
-            bool running = EndDays.Contains("running"), unknown = EndDays.Contains("unknown");
-            var open = query.Where(w => w.EndUtc == null && (w.Unknown ? unknown : running));
+            bool running = x.Contains("running"), unknown = x.Contains("unknown");
             // Offene Sitzungen haben kein Ende und fallen bei den Tagen von selbst heraus (1. Januar 1).
-            query = open.Union(query.Where(w => w.EndUtc != null).Where(OnDays<WorkTimeEntity>(w => w.EndUtc!.Value, EndDays)));
-        }
-        if (Lengths.Length > 0)
+            return PickedQuery.Or<WorkTimeEntity>(w => w.EndUtc == null && (w.Unknown ? unknown : running), OnDays<WorkTimeEntity>(w => w.EndUtc ?? DateTimeOffset.MinValue, x));
+        });
+        query = query.Where(Lengths, x =>
         {
-            bool none = Lengths.Contains("none"), a = Lengths.Contains("1"), b = Lengths.Contains("5"), c = Lengths.Contains("15"), d = Lengths.Contains("60"), e = Lengths.Contains("more");
-            query = query.Where(w => w.Unknown ? none
+            bool none = x.Contains("none"), a = x.Contains("1"), b = x.Contains("5"), c = x.Contains("15"), d = x.Contains("60"), e = x.Contains("more");
+            return w => w.Unknown ? none
                 : ((w.EndUtc ?? Now) - w.StartUtc).TotalSeconds < 60 ? a : ((w.EndUtc ?? Now) - w.StartUtc).TotalSeconds < 300 ? b
-                : ((w.EndUtc ?? Now) - w.StartUtc).TotalSeconds < 900 ? c : ((w.EndUtc ?? Now) - w.StartUtc).TotalSeconds < 3600 ? d : e);
-        }
+                : ((w.EndUtc ?? Now) - w.StartUtc).TotalSeconds < 900 ? c : ((w.EndUtc ?? Now) - w.StartUtc).TotalSeconds < 3600 ? d : e;
+        });
         return query;
     }
 

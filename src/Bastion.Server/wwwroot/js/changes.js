@@ -14,15 +14,15 @@
             const res = await fetch(`${root.dataset.base}?handler=Changes`, { cache: 'no-store', headers: { Accept: 'application/json' } });
             if (!res.ok) throw new Error(res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}`);
             ({ items, more, all } = await res.json());
-            const select = $('action'), chosen = select.value;
-            select.replaceChildren(select.options[0], ...[...new Set(items.map(i => i.action))].sort((a, b) => a.localeCompare(b, bastionLang.numbers)).map(a => new Option(a, a, false, a === chosen)));
+            const select = $('action');
+            select.replaceChildren(select.options[0], ...[...new Set(items.map(i => i.action))].sort((a, b) => a.localeCompare(b, bastionLang.numbers)).map(a => new Option(a, a)));
             render();
         } catch (e) { $('state').textContent = e.message; }
     }
     const cf = window.bastionFilter.attach(root.querySelector('table'), { items: matches, row, change: () => { foot.reset(); render(); } });
     function matches() {
         const days = Number($('days').value), since = days ? Date.now() - days * 864e5 : 0, kind = $('kind').value, action = $('action').value, q = $('filter').value.trim().toLowerCase();
-        return (items || []).filter(i => (!since || Date.parse(i.at) >= since) && (!kind || i.change === (kind === 'changes')) && (!action || i.action === action)
+        return (items || []).filter(i => (!since || Date.parse(i.at) >= since) && window.bastionPick.has(kind, i.change ? 'changes' : 'other') && window.bastionPick.has(action, i.action)
             && (!q || [i.action, i.details, i.error, i.who, i.area].some(v => v?.toLowerCase().includes(q))));
     }
     const time = i => new Date(i.at).toLocaleString(bastionLang.words, { dateStyle: 'medium', timeStyle: 'medium' }).replace(',', '');

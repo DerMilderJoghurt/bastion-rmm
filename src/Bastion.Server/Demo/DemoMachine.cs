@@ -93,6 +93,10 @@ internal sealed record DemoMachine(int Index, string Name, int Site, string Os, 
         Desk("B-MAC-01", 9, "mac", 5, .66);
         Desk("B-MAC-02", 9, "mac", 6, .37);
         Server("B-SRV-01", 9, "debian", "docker files", 32, 4000, .44);
+        // Drei Server, die nicht online sind: heruntergefahren, in Wartung und ohne Ankündigung weg.
+        Server("DO-ARCHIV-01", 5, "s2019", "files", 16, 4000, .66, vm: true, offline: 30);
+        Server("BS-SRV-01", 1, "s2022", "files", 32, 2000, .48, offline: 2);
+        Server("KS-SRV-01", 6, "s2022", "files", 32, 2000, .59, offline: 3);
         return _all = list;
     }
 

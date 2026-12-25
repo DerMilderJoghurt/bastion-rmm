@@ -129,7 +129,7 @@
         const q = search.value.trim().toLowerCase();
         let shown = 0;
         rows.forEach(tr => {
-            const hit = tr.dataset.scope === level.value && (!q || (tr.dataset.name + ' ' + tr.dataset.search).toLowerCase().includes(q)) && (!tag.value || tr.dataset.tags.split('\n').includes(tag.value));
+            const hit = tr.dataset.scope === level.value && (!q || (tr.dataset.name + ' ' + tr.dataset.search).toLowerCase().includes(q)) && window.bastionPick.has(tag.value, tr.dataset.tags.split('\n'));
             tr.hidden = !hit;
             if (hit) shown++;
         });

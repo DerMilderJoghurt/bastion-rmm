@@ -53,10 +53,11 @@
         if (viewers) sections.push(head('Viewer') + viewers);
         const network = (acts.has('vpnnet') && !net ? item('scan', P.scan, 'Netzwerkscan', lock('vpnnet', off)) : '') + (acts.has('speedtest') && !net ? item('speedtest', P.speed, 'Speedtest') : '') + (acts.has('tunnel') ? item('tunnel', P.tunnel, 'URL im Agentennetz öffnen', lock('web', off)) : '');
         if (network) sections.push(head('Netzwerk') + network);
+        if (acts.has('checks') && !net) sections.push(item('checks', 'M4 12l5 5L20 6', 'Alle Checks ausführen', off));
         if (acts.has('bitlocker')) sections.push(head('Sicherheit') + item('bitlocker', 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3', 'BitLocker …'));
         if (acts.has('maintenance')) sections.push(item('maint', P.maint, 'Wartungsmodus setzen …'));
         if (acts.has('edit')) sections.push((net ? item('net:edit', P.edit, 'Bearbeiten …') : '') + item('move', 'M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4', 'Zu anderem Kunden verschieben …'));
-        sections.push(item('open', P.open, 'Gerät öffnen') + item('tab', P.tab, 'In neuem Tab öffnen'));
+        sections.push(item('open', P.open, 'Gerät öffnen') + item('tab', P.tab, 'In neuem Tab öffnen') + window.bastionFavorite.item(net ? 'network' : 'device', r.id));
         show(x, y, r.name, [...sections, ...extra], act => run(r, act) || other?.(act));
     }
     window.bastionDeviceMenu = openMenu;
@@ -68,6 +69,18 @@
         e.preventDefault();
         openMenu(r, e.clientX, e.clientY);
     });
+    /** Alle eingeschalteten Checks eines Geräts, auch aus seinem Menü (ab 0.76.0). */
+    async function runChecks(id, name) {
+        // Offene Listen zeigen so lange „Ausführung angefordert“ (checks.js, alarms.js).
+        const tell = busy => document.dispatchEvent(new CustomEvent('bastion:checks', { detail: { device: id, busy } }));
+        window.bastionToast(`Die Checks auf „${name}“ laufen …`, 'info');
+        tell(true);
+        let r;
+        try { r = await window.bastionDom.call(`/devices/${id}?handler=CheckRun`, {}); } catch (e) { r = { ok: false, message: e.message }; }
+        if (!r.ok || document.body.dataset.quietRuns !== '1') window.bastionToast(r.message, r.ok ? { bad: 'error', warn: 'warn', unknown: 'warn' }[r.extra?.status] || 'ok' : 'error', 8000, { link: r.ok && !document.querySelector('[data-checks]') ? { href: `/devices/${id}?tab=checks`, text: bastionSay('Checks öffnen') } : null });
+        tell(false);
+    }
+    document.querySelector('[data-checks-run]')?.addEventListener('click', e => { const b = e.currentTarget; b.closest('details')?.removeAttribute('open'); runChecks(b.dataset.checksRun, b.dataset.name); });
     /** false = das ist kein Eintrag eines Geräts. */
     function run({ id, name, site, net }, act) {
         const n = id.replace(/-/g, ''), href = net?.href ?? `/devices/${id}`;
@@ -79,6 +92,7 @@
         else if (act === 'registry') bastionPopup.open(id, name, `/devices/${id}/registry`, 'bastion-registry-' + n, '1300x820');
         else if (act === 'autostart') bastionPopup.open(id, name, `/devices/${id}/autostart`, 'bastion-autostart-' + n, '1300x820', true);
         else if (act === 'tasks') bastionPopup.open(id, name, `/devices/${id}/tasks`, 'bastion-tasks-' + n, '1400x820', true);
+        else if (act === 'checks') runChecks(id, name);
         else if (act === 'speedtest') location.href = `/devices/${id}?open=speedtest-dialog`;
         else if (act === 'scan') bastionPopup.open(id, name, `/devices/${id}/network`, 'bastion-scan-' + n, '1500x900');
         else if (act === 'tunnel') bastionPopup.open(id, name, `/devices/${id}/tunnel`, 'bastion-tunnel-' + n, '1400x900');
@@ -87,6 +101,7 @@
         else if (act === 'maint') location.href = `/devices/${id}?open=maintenance-dialog`;
         else if (act === 'bitlocker') location.href = `/devices/${id}?open=bitlocker-dialog`;
         else if (act === 'move') bastionMove([{ id, name, site: site || '' }]);
+        else if (act === 'favorite') window.bastionFavorite.toggle(net ? 'network' : 'device', id);
         else if (act === 'open') location.href = href;
         else if (act === 'tab') window.open(href, '_blank');
         else if (act === 'net:edit') bastionNetworkDevice({ id }, () => location.reload());

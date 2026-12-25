@@ -98,8 +98,8 @@
     function visible() {
         const q = $('filter').value.trim().toLowerCase(), scope = $('scope').value, enabled = $('enabled').value;
         return state.rules.filter(r => r.in === (dir === 'in')
-            && (!scope || !r.scopes || r.scopes.includes(scope))
-            && (!enabled || r.enabled === (enabled === '1'))
+            && (!r.scopes || window.bastionPick.has(scope, r.scopes))
+            && window.bastionPick.has(enabled, r.enabled ? '1' : '0')
             && (!q || [r.name, r.program, r.port, r.remote, r.extra].some(v => v?.toLowerCase().includes(q))));
     }
     function render() {

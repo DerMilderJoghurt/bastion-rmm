@@ -14,6 +14,8 @@ public sealed class FormModel(BastionDbContext db, UserAccess userAccess, Networ
     public NetworkDeviceEntity Device { get; private set; } = Default();
     public DeviceSecrets Stored { get; private set; } = new();
     public IReadOnlyList<NetworkDeviceService.CustomerOption> Customers { get; private set; } = [];
+    /// <summary>Der Haken „Ping“ ist gespeichert, es gibt also einen Ping-Check mit Messungen.</summary>
+    public bool IsPinged => !IsNew && Device.Ping;
     public bool IsNew => Device.Id == Guid.Empty;
 
     private static NetworkDeviceEntity Default() => new()
@@ -42,7 +44,7 @@ public sealed class FormModel(BastionDbContext db, UserAccess userAccess, Networ
         Customers = await service.OptionsAsync(access, ct);
         if (IsNew)
         {
-            if (Customers.FirstOrDefault(c => c.Id == customer || c.Monitors.Any(m => m.Id == monitorId)) is { } c) (Device.CustomerId, Device.MonitorId) = (c.Id, monitorId);
+            if (Customers.FirstOrDefault(c => c.Id == customer || c.Monitors.Any(m => m.Id == monitorId) || c.Sites.Any(x => x.Id == site)) is { } c) (Device.CustomerId, Device.MonitorId) = (c.Id, monitorId);
             else if (Customers.Count == 1) Device.CustomerId = Customers[0].Id;
             Device.SiteId = site;
             (Device.Name, Device.Host, Device.Kind) = (name ?? "", host ?? "", NetworkDeviceKinds.Find(kind).Key);
@@ -57,9 +59,11 @@ public sealed class FormModel(BastionDbContext db, UserAccess userAccess, Networ
     {
         var access = await userAccess.GetAsync(ct);
         if (await LoadAsync(id, access, ct) is { } denied) return denied;
+        var (fresh, snmp, host) = (IsNew, Device.Snmp, Device.Host);
         if (await service.SaveAsync(Device, input, access, ct) is { } error) return new JsonResult(new { ok = false, message = error });
         // Erste Abfrage gleich, damit die Geräteseite nicht leer bleibt. Dauert sie länger, holt die Seite das Ergebnis nach.
-        var first = monitor.RefreshAsync(Device, CancellationToken.None);
+        var walk = Device.Snmp && (fresh || !snmp || host != Device.Host);
+        var first = walk ? monitor.FirstReadAsync(Device, CancellationToken.None) : monitor.RefreshAsync(Device, CancellationToken.None);
         await Task.WhenAny(first, Task.Delay(TimeSpan.FromSeconds(1), ct));
         return new JsonResult(new { ok = true, message = $"„{Device.Name}“ gespeichert.", id = Device.Id, href = $"/network-devices/{Device.Id}" });
     }

@@ -7,6 +7,7 @@
 //   const bulk = bastionBulk(table, { one, many, take, text(items), remove: async item => ({ ok, message }), done })
 //   final: false                 lässt den Satz weg, dass es kein Zurück gibt
 //   actions: [{ label, run(items) }]  weitere Knöpfe für die markierten Zeilen (ab 0.71.0). Ohne remove fehlt der Knopf zum Löschen
+//            when(items) blendet den Knopf aus, wenn er zu den markierten Zeilen nicht passt
 //   bulk.cell(key, name, item)   ergibt die Zelle für den Zeilenanfang, bulk.cell() eine leere
 (() => {
     'use strict';
@@ -28,7 +29,7 @@
 
         drop.type = none.type = 'button';
         drop.innerHTML = Trash + upper(verb);
-        const more = (o.actions || []).map(a => { const b = el('button', 'button secondary small', a.label); b.type = 'button'; b.addEventListener('click', () => a.run([...chosen.values()].map(p => p.item))); return b; });
+        const more = (o.actions || []).map(a => { const b = el('button', 'button secondary small', a.label); b.type = 'button'; b.fits = a.when; b.addEventListener('click', () => a.run([...chosen.values()].map(p => p.item))); return b; });
         inner.append(count, ...more, ...(o.remove ? [drop] : []), none);
         bar.append(inner);
         if (table) {
@@ -54,7 +55,7 @@
             all.indeterminate = chosen.size > 0 && !all.checked;
             count.textContent = busy ? 'Wird erledigt …' : `${chosen.size} ausgewählt`;
             for (const b of [drop, none, ...more]) b.disabled = busy;
-            for (const b of [count, drop, none, ...more]) b.hidden = !chosen.size;
+            for (const b of [count, drop, none, ...more]) b.hidden = !chosen.size || !!b.fits && !b.fits([...chosen.values()].map(p => p.item));
             if (table) { bar.classList.toggle('open', chosen.size > 0); inner.style.left = `${head.offsetWidth || 34}px`; inner.style.height = `${root.tHead.offsetHeight}px`; inner.style.width = `${Math.max(200, (bar.parentElement.clientWidth || root.offsetWidth) - (head.offsetWidth || 34))}px`; }
             else bar.hidden = !usable.length;
         }

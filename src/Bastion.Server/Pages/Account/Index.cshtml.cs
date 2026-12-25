@@ -1,6 +1,7 @@
 using Bastion.Server.Customers;
 using Bastion.Server.Data;
 using Bastion.Server.Recent;
+using Bastion.Server.Search;
 using Bastion.Server.Users;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -10,7 +11,7 @@ using QRCoder;
 namespace Bastion.Server.Pages.Account;
 
 /// <summary>Eigenes Konto: Profil, Passwort, Authenticator-App, Passkeys und Wiederherstellungscodes.</summary>
-public sealed class IndexModel(BastionDbContext db, UserService users, UserAccess access, WebAuthn webAuthn, AuditLog audit, SignOutSettings signOut, LanguageStore languages, Bastion.Server.Demo.DemoMode demo, LoginSessions sessions, Bastion.Server.Branding.BrandSettings brand, TimeProvider time) : PageModel
+public sealed class IndexModel(BastionDbContext db, UserService users, UserAccess access, WebAuthn webAuthn, AuditLog audit, SignOutSettings signOut, TwoFactorSettings twoFactor, LanguageStore languages, Bastion.Server.Demo.DemoMode demo, LoginSessions sessions, Bastion.Server.Branding.BrandSettings brand, TimeProvider time) : PageModel
 {
     public UserEntity Me { get; private set; } = new();
     public string? RoleName { get; private set; }
@@ -19,6 +20,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
     [BindProperty] public string DisplayName { get; set; } = "";
     [BindProperty] public string Email { get; set; } = "";
     [BindProperty] public int PageSize { get; set; } = PageSizes.Default;
+    [BindProperty] public bool RunNotices { get; set; }
 
     /// <summary>Einrichtung der Authenticator-App läuft: QR-Code und Geheimnis.</summary>
     public string? TotpQrSvg { get; private set; }
@@ -37,7 +39,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
         Required = required is "password" or "2fa" ? required : null;
         DisplayName = Me.DisplayName;
         Email = Me.Email;
-        PageSize = Me.PageSize;
+        (PageSize, RunNotices) = (Me.PageSize, !Me.QuietRuns);
         if (Me.TotpSecretProtected is not null && !Me.TotpEnabled) ShowTotpSetup();
         return Page();
     }
@@ -49,13 +51,28 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
         if (Me.DisplayName != Validation.Clean(DisplayName, 200)) changed.Add("Anzeigename");
         if (Me.Email != Validation.Clean(Email, 254)) changed.Add("E-Mail");
         if (Me.PageSize != PageSizes.Clean(PageSize)) changed.Add($"{PageSizes.Clean(PageSize)} Einträge pro Seite");
+        if (Me.QuietRuns == RunNotices) changed.Add(RunNotices ? "Meldung nach Checks von Hand: an" : "Meldung nach Checks von Hand: aus");
         Me.DisplayName = Validation.Clean(DisplayName, 200);
         Me.Email = Validation.Clean(Email, 254);
-        Me.PageSize = PageSizes.Clean(PageSize);
+        (Me.PageSize, Me.QuietRuns) = (PageSizes.Clean(PageSize), !RunNotices);
         await db.SaveChangesAsync(ct);
         if (changed.Count > 0) await audit.WriteAsync("account.profile", Me, string.Join(", ", changed), ct);
         Message = "Profil gespeichert. Der Anzeigename gilt ab der nächsten Anmeldung überall.";
         return RedirectToPage();
+    }
+
+    // ---- Suche (ab 0.76.1) ----
+    /// <summary>Bereiche der Suche, die der Benutzer sehen darf.</summary>
+    public IReadOnlyList<SearchArea> SearchAreas { get; private set; } = [];
+
+    public async Task<IActionResult> OnPostSearchAsync(string[] normal, string[] menu, CancellationToken ct)
+    {
+        if (!await LoadAsync(ct)) return Forbid();
+        var rights = await access.GetAsync(ct);
+        (Me.SearchHidden, Me.SlashHidden) = (Search.SearchAreas.Off(Search.SearchAreas.All.Where(a => a.Normal), normal, rights, Me.SearchHidden), Search.SearchAreas.Off(Search.SearchAreas.All, menu, rights, Me.SlashHidden));
+        await db.SaveChangesAsync(ct);
+        Message = "Gespeichert.";
+        return RedirectToPage(null, null, null, "search");
     }
 
     // ---- Sprache (ab 0.73.0) ----
@@ -209,7 +226,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
     {
         if (!await LoadAsync(ct)) return Forbid();
         if (!users.VerifyPassword(Me, current)) return Fail("totp", "Das Passwort stimmt nicht.");
-        if (Me.RequireTwoFactor && Me.Passkeys.Count == 0)
+        if (twoFactor.Applies(Me) && Me.Passkeys.Count == 0)
             return Fail("totp", "Für dein Konto ist 2FA Pflicht. Richte erst einen Passkey ein, dann kannst du die App entfernen.");
         Me.TotpEnabled = false;
         Me.TotpSecretProtected = null;
@@ -263,7 +280,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
         if (!await LoadAsync(ct)) return Forbid();
         var passkey = Me.Passkeys.FirstOrDefault(p => p.Id == passkeyId);
         if (passkey is null) return RedirectToPage();
-        if (Me.RequireTwoFactor && !Me.TotpEnabled && Me.Passkeys.Count == 1)
+        if (twoFactor.Applies(Me) && !Me.TotpEnabled && Me.Passkeys.Count == 1)
             return Fail("passkeys", "Für dein Konto ist 2FA Pflicht. Das ist dein letzter zweiter Faktor.");
         db.Passkeys.Remove(passkey);
         if (!Me.TotpEnabled && Me.Passkeys.Count == 1) Me.RecoveryCodeHashes = [];
@@ -336,6 +353,8 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
         var me = id is null ? null : await db.Users.Include(u => u.Passkeys).FirstOrDefaultAsync(u => u.Id == id, ct);
         if (me is null) return false;
         Me = me;
+        var rights = await access.GetAsync(ct);
+        SearchAreas = Search.SearchAreas.All.Where(a => a.May(rights)).ToList();
         RoleName = await db.Roles.Where(r => r.Id == me.RoleId).Select(r => r.Name).FirstOrDefaultAsync(ct);
         if (TempData.Peek("RecoveryCodes") is string stored && NewRecoveryCodes is null)
         {

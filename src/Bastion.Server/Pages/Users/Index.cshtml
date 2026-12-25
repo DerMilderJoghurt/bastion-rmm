@@ -69,8 +69,36 @@
             </label>
             <label class="field">Vorläufiges Passwort <input name="password" type="password" minlength="@PasswordPolicy.MinLength" required autocomplete="new-password" /></label>
             <label class="check"><input type="checkbox" name="mustChange" value="true" checked /> Passwort bei der ersten Anmeldung ändern</label>
-            <label class="check"><input type="checkbox" name="requireTwoFactor" value="true" /> 2FA ist Pflicht</label>
+            <label class="field">2FA-Pflicht
+                <select name="twoFactorRule">
+                    <option value="global">Wie global (@(Model.TwoFactorForAll ? "Pflicht" : "freiwillig"))</option>
+                    <option value="required">Pflicht</option>
+                    <option value="exempt">Ausgenommen</option>
+                </select>
+            </label>
             <div class="modal-actions"><button type="button" class="button secondary" data-close>Abbrechen</button><button type="submit" class="button">Benutzer anlegen</button></div>
+        </form>
+    </dialog>
+}
+@if (Model.CanManage)
+{
+    <dialog class="modal" id="user-rename" aria-labelledby="user-rename-title">
+        <form class="modal-body" data-users-handler="Rename" autocomplete="off">
+            <div class="modal-head"><h2 id="user-rename-title">Benutzernamen ändern</h2><button type="button" class="icon-button" data-close aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
+            <p class="muted">Damit meldet sich der Benutzer an. Passwort, 2FA, Rolle und Einstellungen bleiben erhalten, er bleibt auch angemeldet. Der Activity Feed nennt bei älteren Einträgen weiter den alten Namen.</p>
+            <p class="error" data-users-error hidden></p>
+            <label class="field">Benutzername <input name="name" minlength="2" maxlength="64" required autocomplete="off" spellcheck="false" /></label>
+            <div class="modal-actions"><button type="button" class="button secondary" data-close>Abbrechen</button><button type="submit" class="button">Umbenennen</button></div>
+        </form>
+    </dialog>
+    <dialog class="modal" id="user-password" aria-labelledby="user-password-title">
+        <form class="modal-body" data-users-handler="Password" autocomplete="off" data-no-draft>
+            <div class="modal-head"><h2 id="user-password-title">Passwort zurücksetzen</h2><button type="button" class="icon-button" data-close aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
+            <p class="muted">Für <strong data-users-who></strong>. Laufende Sitzungen enden sofort, eine Sperre nach Fehlversuchen wird aufgehoben. Eine eingerichtete 2FA bleibt.</p>
+            <p class="error" data-users-error hidden></p>
+            <label class="field">Neues Passwort <input name="password" type="password" minlength="@PasswordPolicy.MinLength" required autocomplete="new-password" /></label>
+            <label class="check"><input type="checkbox" name="mustChange" value="true" checked /> Bei der nächsten Anmeldung ändern</label>
+            <div class="modal-actions"><button type="button" class="button secondary" data-close>Abbrechen</button><button type="submit" class="button">Passwort setzen</button></div>
         </form>
     </dialog>
 }

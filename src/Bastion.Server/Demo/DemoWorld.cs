@@ -101,6 +101,12 @@ public sealed class DemoWorld(DemoMode demo, AgentConnectionTracker tracker, ISe
         await Queue.ActionQueue.CompleteAsync(services.GetRequiredService<BastionDbContext>(), agent, job, true, message);
     });
 
+    /// <summary>Der Schritt hat diesmal geklappt, ein früherer Fehler dazu gilt als behoben.</summary>
+    public Task InstalledAsync(Guid agent, string action, IEnumerable<string> keys) => WithServicesAsync(async services =>
+    {
+        foreach (var key in keys) await Updates.InstallErrors.SaveAsync(services.GetRequiredService<BastionDbContext>(), agent, new(action, key, key, "", true, DateTimeOffset.UtcNow), DateTimeOffset.UtcNow);
+    });
+
     /// <summary>„Gerät entfernen“ mit Deinstallation: Der Agent bestätigt, danach ist das Gerät weg.</summary>
     public void Remove(Guid id) => Later(TimeSpan.FromSeconds(3), async () =>
     {
@@ -173,9 +179,14 @@ public sealed class DemoWorld(DemoMode demo, AgentConnectionTracker tracker, ISe
             {
                 var (now, ids) = (time.GetUtcNow(), _online.Keys.ToList());
                 await WithAsync(db => db.Agents.Where(a => ids.Contains(a.Id)).ExecuteUpdateAsync(s => s.SetProperty(a => a.LastSeenUtc, now), stop));
+                await WithServicesAsync(services => DemoChecks.TickAsync(services, ids, now, stop));
             }
             catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogWarning(ex, "Demo: Geräte nicht aufgefrischt"); }
-            await Task.Delay(Beat, time, stop);
+            for (var waited = TimeSpan.Zero; waited < Beat; waited += DemoChecks.LiveBeat)
+            {
+                await Task.Delay(DemoChecks.LiveBeat, time, stop);
+                await WithServicesAsync(services => { DemoChecks.ShowLive(services, time.GetUtcNow()); return Task.CompletedTask; });
+            }
         }
     }
 }

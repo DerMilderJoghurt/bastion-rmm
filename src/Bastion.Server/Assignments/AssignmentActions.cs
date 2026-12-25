@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Bastion.Server.AdminPasswords;
 using Bastion.Server.Agents;
+using Bastion.Server.Checks;
 using Bastion.Server.Data;
 using Bastion.Server.LocalGroups;
 using Bastion.Server.Pages.Settings;
@@ -205,13 +206,41 @@ public sealed class PackageAction(PackageRepositories packages) : AssignmentActi
     }
 }
 
+/// <summary>Check-Pakete, die auf die Geräte kommen (ab 0.76.0).</summary>
+public sealed record CheckChoice(IReadOnlyList<Guid> Packages);
+
+public sealed class CheckAction(CheckService checks) : AssignmentAction<CheckChoice>("checks", "Check-Pakete", "Welche Checks auf den Geräten laufen", "all", Permissions.ChecksEdit, "/check-packages")
+{
+    public sealed record Form(IReadOnlyList<CheckPackageEntity> All, IReadOnlyList<Guid> Chosen);
+    public override string Partial => "/Pages/Assignments/_CheckAction.cshtml";
+    protected override IEnumerable<(Guid, CheckChoice)> Rules => checks.Packages.Where(p => !p.Everywhere).SelectMany(p => p.Rules.Select(rule => (rule, p.Id))).GroupBy(x => x.rule, x => x.Id).Select(g => (g.Key, new CheckChoice(g.ToList())));
+    protected override CheckChoice Fresh => new([]);
+    public override bool Adds => true;
+    protected override CheckChoice Clean(CheckChoice rule) => new((rule.Packages ?? []).Where(id => Find(id) is { Everywhere: false }).Distinct().ToList());
+    protected override object View(CheckChoice rule) => new Form(checks.Packages, rule.Packages);
+    protected override string Text(CheckChoice rule) => string.Join(", ", rule.Packages.Select(id => Find(id)?.Name).OfType<string>());
+    protected override string? Problem(CheckChoice rule) => rule.Packages.Count == 0 ? "Bitte mindestens ein Check-Paket auswählen." : null;
+    protected override CheckChoice Read(IFormCollection form, CheckChoice before) => new(form["package"].Select(v => Guid.TryParse(v, out var id) ? id : default).Where(id => id != default).ToList());
+    private CheckPackageEntity? Find(Guid id) => checks.Packages.FirstOrDefault(p => p.Id == id);
+    protected override async Task SaveAsync(BastionDbContext db, Guid target, CheckChoice? rule, CancellationToken ct)
+    {
+        foreach (var package in await db.CheckPackages.Where(p => !p.Everywhere).ToListAsync(ct))
+        {
+            var wanted = rule?.Packages.Contains(package.Id) == true;
+            if (wanted != package.Rules.Contains(target)) package.Rules = wanted ? [.. package.Rules, target] : [.. package.Rules.Where(x => x != target)];
+        }
+        await db.SaveChangesAsync(ct);
+        await checks.LoadAsync(db, ct);
+    }
+}
+
 /// <summary>Alles, was eine Zuweisung auslösen kann.</summary>
 public sealed class AssignmentActions(InterfaceSettings interfaces, RemoteRules remote, Bastion.Server.RustDesk.RustDeskService rustDesk, PasswordRules passwords, AdminPasswordService passwordService, AgentRollout rollout, PackageRepositories packages,
-    GroupRules groups, LocalGroupService groupService, ScanPlans plans, ScanFolders folders)
+    GroupRules groups, LocalGroupService groupService, ScanPlans plans, ScanFolders folders, CheckService checks)
 {
     public IReadOnlyList<AssignmentAction> Kinds { get; } =
     [
-        new InterfaceAction(interfaces), new RemoteAction(remote, rustDesk), new PasswordAction(passwords, passwordService), new UpdateAction(rollout), new PackageAction(packages),
+        new InterfaceAction(interfaces), new RemoteAction(remote, rustDesk), new PasswordAction(passwords, passwordService), new UpdateAction(rollout), new PackageAction(packages), new CheckAction(checks),
         new ScopedAction<GroupRule>("groups", "Lokale Gruppen", "all", Permissions.LocalGroupsManage, "/infrastructure/groups", groups, r => r.ModeText, r => r.Enabled ? 1 : 0),
         new ScopedAction<ScanPlan>("scan", "Schwachstellen-Scan", "all", Permissions.VulnerabilitiesManage, "/security#vorgaben", plans, r => r.Text, r => r.Enabled ? 1 : 0),
         new ScopedAction<ScanFolderList>("folders", "Ignorierte Ordner beim Schwachstellen-Scan", "all", Permissions.VulnerabilitiesManage, "/security#vorgaben", folders, r => r.Folders.Count == 1 ? "1 Ordner" : $"{r.Folders.Count} Ordner", _ => 0, adds: true),
@@ -219,7 +248,7 @@ public sealed class AssignmentActions(InterfaceSettings interfaces, RemoteRules 
 
     /// <summary>Kommt später. Steht schon in der Auswahl, damit klar ist, wohin es gehört.</summary>
     public static readonly IReadOnlyList<(string Label, string Hint)> Planned =
-        [("Check-Paket", "Kommt mit den Checks im Agent"), ("Job", "Kommt mit den Jobs"), ("Patch-Richtlinie", "Kommt mit dem Patchmanagement")];
+        [("Job", "Kommt mit den Jobs"), ("Patch-Richtlinie", "Kommt mit dem Patchmanagement")];
 
     public AssignmentAction? Find(string? key) => Kinds.FirstOrDefault(k => k.Key == key);
     /// <summary>Arten, für die am Gerät selbst etwas Eigenes festgelegt ist. Das geht jeder Zuweisung vor.</summary>
@@ -243,6 +272,7 @@ public sealed class AssignmentActions(InterfaceSettings interfaces, RemoteRules 
         await rollout.RefreshAsync(db, ct);
         await interfaces.RefreshAssignedAsync(db, ct);
         await packages.RefreshAsync(db, ct);
+        await checks.RefreshAsync(db, ct);
         if (passwords.Assignments.Count > 0) passwordService.Wake();
         if (groups.Assignments.Count > 0) groupService.Wake();
     }

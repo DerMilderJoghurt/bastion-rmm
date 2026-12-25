@@ -47,7 +47,7 @@ public sealed record CompanyData
     {
         LegalName = Validation.Clean(LegalName, 200), LegalForm = Validation.Clean(LegalForm, 100),
         ImprintStreet = Validation.Clean(ImprintStreet, 200), ImprintZip = Validation.Clean(ImprintZip, 16),
-        ImprintCity = Validation.Clean(ImprintCity, 100), ImprintCountry = Validation.Clean(ImprintCountry, 100),
+        ImprintCity = Validation.Clean(ImprintCity, 100), ImprintCountry = Geo.GeoCountries.Clean(ImprintCountry),
         RegisterCourt = Validation.Clean(RegisterCourt, 200), RegisterNumber = Validation.Clean(RegisterNumber, 64),
         VatId = Validation.Clean(VatId, 32), TaxNumber = Validation.Clean(TaxNumber, 64), Managers = Validation.Clean(Managers, 500),
         ImprintEmail = Validation.Clean(ImprintEmail, 200), ImprintPhone = Validation.Clean(ImprintPhone, 64), ImprintWebsite = Validation.Clean(ImprintWebsite, 300),

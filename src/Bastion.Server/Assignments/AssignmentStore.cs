@@ -372,15 +372,19 @@ public sealed class AssignmentStore(BastionDbContext db, AssignmentActions actio
         if (!next.Where(r => old.ContainsKey(r.Id)).Select(r => r.Id).SequenceEqual((a.Rules ?? []).Where(r => next.Any(x => x.Id == r.Id)).Select(r => r.Id))) parts.Add("Reihenfolge der Regeln");
         if (a.Else is null != b.Else is null) parts.Add(b.Else is null ? "Sonst entfernt" : "Sonst neu");
         else if (ActionChanges(a.Else?.Actions, b.Else?.Actions) is { Count: > 0 } other) parts.Add($"Sonst: {string.Join(", ", other)}");
-        var gone = (a.Exceptions ?? []).ExceptBy((b.Exceptions ?? []).Select(e => e.Key), e => e.Key).Select(words.NameOf).ToList();
-        var added = (b.Exceptions ?? []).ExceptBy((a.Exceptions ?? []).Select(e => e.Key), e => e.Key).Select(words.NameOf).ToList();
-        if (added.Count > 0) parts.Add($"Ausnahme neu: {Some(added)}");
-        if (gone.Count > 0) parts.Add($"Ausnahme entfernt: {Some(gone)}");
-        if ((b.Exceptions ?? []).Any(e => a.Exceptions?.FirstOrDefault(x => x.Key == e.Key) is { } was && (was.Note ?? "") != (e.Note ?? ""))) parts.Add("Notiz einer Ausnahme");
-        if (a.SkipGlobals != b.SkipGlobals) parts.Add(b.SkipGlobals ? "globale Ausnahmen gelten hier nicht mehr" : "globale Ausnahmen gelten hier wieder");
+        parts.AddRange(ExceptionChanges(a.Exceptions ?? [], b.Exceptions ?? [], a.SkipGlobals, b.SkipGlobals, words));
         if (!(a.Tags ?? []).SequenceEqual(b.Tags ?? [])) parts.Add($"Tags: {(b.Tags is { Count: > 0 } tags ? Some(tags) : "keine")}");
         if (!(a.InheritedTags ?? []).ToHashSet().SetEquals(b.InheritedTags ?? [])) parts.Add($"an die Geräte vererbt: {(b.InheritedTags is { Count: > 0 } passing ? Some(passing) : "keine Tags mehr")}");
         return string.Join("; ", parts);
+    }
+
+    /// <summary>Was sich an den Ausnahmen geändert hat, für den Activity Feed. Auch für Check-Pakete.</summary>
+    internal static IEnumerable<string> ExceptionChanges(IReadOnlyList<AssignmentException> was, IReadOnlyList<AssignmentException> now, bool skipped, bool skips, AssignmentWords words)
+    {
+        if (now.ExceptBy(was.Select(e => e.Key), e => e.Key).Select(words.NameOf).ToList() is { Count: > 0 } added) yield return $"Ausnahme neu: {Some(added)}";
+        if (was.ExceptBy(now.Select(e => e.Key), e => e.Key).Select(words.NameOf).ToList() is { Count: > 0 } gone) yield return $"Ausnahme entfernt: {Some(gone)}";
+        if (now.Any(e => was.FirstOrDefault(x => x.Key == e.Key) is { } old && (old.Note ?? "") != (e.Note ?? ""))) yield return "Notiz einer Ausnahme";
+        if (skipped != skips) yield return skips ? "globale Ausnahmen gelten hier nicht mehr" : "globale Ausnahmen gelten hier wieder";
     }
 
     private static string TypeOf(AssignmentState s) => AssignmentFilter.Types.TryGetValue(s.Type ?? "", out var t) ? t.Label : s.Type ?? "";
@@ -438,6 +442,12 @@ public sealed class AssignmentClock(IServiceScopeFactory scopes, TimeProvider ti
             var before = AssignmentException.Parse(rule.ExceptionsJson);
             var kept = await AssignmentException.ExistingAsync(db, before, ct);
             if (kept.Count < before.Count) { rule.ExceptionsJson = AssignmentException.Serialize(kept); changed = true; }
+        }
+        foreach (var package in await db.CheckPackages.Where(p => p.ExceptionsJson != null).ToListAsync(ct))
+        {
+            var before = AssignmentException.Parse(package.ExceptionsJson);
+            var kept = await AssignmentException.ExistingAsync(db, before, ct);
+            if (kept.Count < before.Count) { package.ExceptionsJson = AssignmentException.Serialize(kept); changed = true; }
         }
         if (changed) await db.SaveChangesAsync(ct);
         var globals = await GlobalExceptions.LoadAsync(db, ct);

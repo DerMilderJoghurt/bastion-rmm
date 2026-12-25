@@ -23,8 +23,8 @@
     <div class="map-filter">
         <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" /></svg>
             <input type="search" placeholder="Kunde, Standort, Gerät oder Ort …" autocomplete="off" spellcheck="false" aria-label="Karte durchsuchen" data-map-q /></label>
-        <select aria-label="Kunde" data-map-customer><option value="">Alle Kunden</option>@foreach (var c in Model.Customers) { <option value="@c.Id">@Data(c.Name)</option> }</select>
-        <select aria-label="Zustand" data-map-status><option value="">Alle Zustände</option><option value="on">Nur online</option><option value="off">Nur offline</option></select>
+        <select aria-label="Kunde" data-pick data-map-customer><option value="">Alle Kunden</option>@foreach (var c in Model.Customers) { <option value="@c.Id">@Data(c.Name)</option> }</select>
+        <select aria-label="Zustand" data-pick data-map-status><option value="">Alle Zustände</option><option value="on">Nur online</option><option value="off">Nur offline</option></select>
         <label class="asg-switch"><input type="checkbox" role="switch" checked data-map-net /><span class="asg-switch-track"></span> Netzwerkgeräte</label>
     </div>
     <div class="map-grid" data-map-grid>

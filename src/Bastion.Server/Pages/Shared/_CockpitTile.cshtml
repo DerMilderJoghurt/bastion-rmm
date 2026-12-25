@@ -1,11 +1,10 @@
 @model (Bastion.Server.Dashboard.CockpitTile Tile, Bastion.Server.Dashboard.TileValue Value)
 @{
     var (tile, value) = Model;
-    var tag = value.Href is null ? "div" : "a";
-    var href = value.Href is null ? "" : $" href=\"{Html.Encode(value.Href)}\"";
 }
-@Html.Raw($"<{tag} class=\"ctile {value.Tone}\" data-tile=\"{tile.Key}\" title=\"{Html.Encode(Texts.Say(tile.Description))}\"{href}>")
-    <div class="ctile-head"><span class="ctile-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@tile.Icon" /></svg></span><span class="ctile-title">@tile.Title</span></div>
-    <div class="ctile-row"><div class="ctile-value">@value.Text</div>@if (tile.Key == "online") { <svg class="spark" data-spark viewBox="0 0 120 36" preserveAspectRatio="none" aria-hidden="true"></svg> }</div>
+<div class="ctile @value.Tone@(value.Href is null ? "" : " linked")" data-tile="@tile.Key" title="@tile.Description">
+    <div class="ctile-head"><span class="ctile-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@tile.Icon" /></svg></span>@if (value.Href is null) { <span class="ctile-title">@tile.Title</span> } else { <a class="ctile-title" href="@value.Href">@tile.Title</a> }</div>
+    <div class="ctile-row"><div class="ctile-value">@value.Text</div>@if (tile.Key == "online") { <svg class="spark" data-spark viewBox="0 0 120 36" preserveAspectRatio="none" aria-hidden="true"></svg> }
+        @if (value.Extras.Count > 0) { <div class="ctile-extras">@foreach (var extra in value.Extras) { <a class="ctile-extra @extra.Tone" href="/?tile=@tile.Key&extra=@extra.Key">@extra.Text</a> }</div> }</div>
     <div class="ctile-note">@(value.Note ?? tile.Description)</div>
-@Html.Raw($"</{tag}>")
+</div>

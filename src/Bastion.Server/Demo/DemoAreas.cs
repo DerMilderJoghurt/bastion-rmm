@@ -153,7 +153,7 @@ internal static class DemoAreas
         {
             var vms = guests.Select((g, i) => (Name: g.Name, On: true, Ram: g.Ram, Ip: (string?)g.Ip, Mac: g.MacAddress, Os: g.Has("dc") ? "Windows Server 2022 Standard" : "Windows Server 2022 Standard", Points: i == 0 ? 1 : 0))
                 .Append((Name: "HAN-WAWI-01", On: true, Ram: 32, Ip: "10.20.10.15", Mac: "02:00:5E:00:02:15", Os: "Windows Server 2022 Standard", Points: 2)).Append((Name: "HAN-TEST-01", On: false, Ram: 8, Ip: null, Mac: "02:00:5E:00:02:16", Os: "Windows 11 Pro", Points: 0)).ToList();
-            VmDto Vm(int i) => new(DemoData.Id("vm:" + vms[i].Name).ToString(), vms[i].Name, vms[i].On ? "Running" : "Off", vms[i].On ? 3 + i * 5 : 0, vms[i].On ? vms[i].Ram * GB : 0, vms[i].On ? (long)(vms[i].Ram * GB * .7) : 0, vms[i].On ? 1_036_800 + i * 7000 : 0, vms[i].Points);
+            VmDto Vm(int i) => new(DemoData.Id("vm:" + vms[i].Name).ToString(), vms[i].Name, vms[i].On ? "running" : "off", vms[i].On ? 3 + i * 5 : 0, vms[i].On ? vms[i].Ram * GB : 0, vms[i].On ? (long)(vms[i].Ram * GB * .7) : 0, vms[i].On ? 1_036_800 + i * 7000 : 0, vms[i].Points);
             d[AgentActions.HyperVList] = vms.Select((_, i) => Vm(i)).ToList();
             d[AgentActions.HyperVDetails] = vms.Select((v, i) => (v, Vm: Vm(i))).ToDictionary(x => x.Vm.Id, x => new VmDetailDto(x.Vm, x.v.On ? x.v.Os : null, x.v.On ? x.v.Name : null, 2, "10.0", x.v.On ? "Aktuell" : null, "StartIfRunning", 4, x.v.Ram * GB, true, 2 * GB, x.v.Ram * 2 * GB,
                 [new("Netzwerkkarte", "Extern", x.v.Ip is { } ip ? [ip] : [], x.v.Mac, null)], [new($@"D:\Hyper-V\{x.v.Name}\{x.v.Name}.vhdx", "SCSI 0:0", "Dynamic", "VHDX", 200 * GB, 84 * GB)],

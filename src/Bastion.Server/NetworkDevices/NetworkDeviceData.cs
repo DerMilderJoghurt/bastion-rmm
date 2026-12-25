@@ -67,7 +67,7 @@ public static class NetworkDeviceState
     {
         if (link.Monitor is null) return Unknown("Nicht geprüft", "Es ist kein Gerät ausgewählt, das dieses hier überwacht.");
         if (!d.Ping && !d.Snmp && !d.Tr064) return Unknown("Nicht geprüft", "Ping, SNMP und TR-064 sind ausgeschaltet.");
-        if (!link.MonitorOnline) return Unknown("Unbekannt", "Das überwachende Gerät ist offline." + (d.LastSeenUtc is { } seen ? $" Letzte Antwort {Time(seen)}" : ""));
+        if (!link.MonitorOnline) return Unknown("Nicht geprüft", $"Das überwachende Gerät „{link.MonitorName}“ ist offline." + (d.LastSeenUtc is { } seen ? $" Letzte Antwort {Time(seen)}" : ""));
         return d.Online switch
         {
             true => new("online", "Online", OfflineLevel.None, d.LastSeenUtc, d.PingMs is { } ms ? $"Ping {NetworkDeviceFormat.Ms(ms)}" : null),

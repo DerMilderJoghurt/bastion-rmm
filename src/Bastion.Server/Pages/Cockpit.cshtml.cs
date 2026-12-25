@@ -1,5 +1,8 @@
+using Bastion.Server.Checks;
 using Bastion.Server.Dashboard;
 using Bastion.Server.Data;
+using Bastion.Server.Languages;
+using Bastion.Server.NetworkDevices;
 using Bastion.Server.Users;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -11,7 +14,7 @@ namespace Bastion.Server.Pages;
 /// Cockpit (ab 0.27.0): Kennzahlen über alle Geräte, die der Benutzer sehen darf, Heartbeat-Verlauf der
 /// letzten 24 Stunden und Status-Verteilung. Seit 0.55.0 stellt sich jeder Benutzer die Kacheln selbst zusammen.
 /// </summary>
-public sealed class CockpitModel(BastionDbContext db, UserAccess userAccess, CockpitMetrics metrics) : PageModel
+public sealed class CockpitModel(BastionDbContext db, UserAccess userAccess, CockpitMetrics metrics, AlarmBoard board, CheckService checks) : PageModel
 {
     public string DisplayName { get; private set; } = "";
     public CockpitLayout Layout { get; private set; } = CockpitLayout.Default;
@@ -33,6 +36,9 @@ public sealed class CockpitModel(BastionDbContext db, UserAccess userAccess, Coc
 
     /// <summary>Stundenwerte der letzten 24 Stunden: Beginn der Stunde (UTC) und Zahl der Geräte, die darin online waren.</summary>
     public IReadOnlyList<(DateTimeOffset Hour, int Online)> Heartbeats { get; private set; } = [];
+
+    /// <summary>Karte „Aktuelle Alarme“; null ohne das Recht, Checks zu sehen. Ausgeblendet steht nur der Rahmen da, die Zeilen kommen dann erst beim Hinzufügen.</summary>
+    public string? AlarmsJson { get; private set; }
 
     public async Task<IActionResult> OnGetAsync(CancellationToken ct)
     {
@@ -63,6 +69,8 @@ public sealed class CockpitModel(BastionDbContext db, UserAccess userAccess, Coc
 
         var values = await metrics.ComputeAsync(devices, Layout.Tiles, access, ct);
         Tiles = Layout.Tiles.Where(values.ContainsKey).Select(k => (CockpitCatalog.Find(k)!, values[k])).ToList();
+        if (access.HasAny(Permissions.ChecksView))
+            AlarmsJson = Texts.Json(new { card = Layout.Sections.Contains("current-alarms") ? await AlarmsAsync(access, ct) : null, sensors = CheckViews.Sensors(checks, null) });
         await HeartbeatsAsync(devices.Select(d => d.Id).ToHashSet(), ct);
         return Page();
     }
@@ -74,6 +82,41 @@ public sealed class CockpitModel(BastionDbContext db, UserAccess userAccess, Coc
         if (CockpitCatalog.Find(key) is not { } tile || !access.HasAny(Permissions.DevicesView) || !CockpitCatalog.Allowed(tile, access)) return NotFound();
         var values = await metrics.ComputeAsync(await metrics.DevicesAsync(access, ct), [tile.Key], access, ct);
         return values.TryGetValue(tile.Key, out var value) ? Partial("_CockpitTile", (tile, value)) : NotFound();
+    }
+
+    // ---------- Karte „Aktuelle Alarme“ ----------
+
+    private async Task<AlarmCard> AlarmsAsync(EffectiveAccess access, CancellationToken ct)
+    {
+        var json = userAccess.UserId is { } uid ? await db.Users.AsNoTracking().Where(u => u.Id == uid).Select(u => u.AlarmCardJson).FirstOrDefaultAsync(ct) : null;
+        var rows = await board.RowsAsync(db, UserAccess.FilterDevices(db.Agents, access, Permissions.ChecksView), NetworkDeviceService.Filter(db.NetworkDevices, access, Permissions.ChecksView),
+            customer => access.Has(Permissions.ChecksEdit, customer), ct);
+        return AlarmCard.Of(rows, AlarmCardFilter.Parse(json));
+    }
+
+    public async Task<IActionResult> OnGetAlarmsAsync(CancellationToken ct)
+    {
+        var access = await userAccess.GetAsync(ct);
+        return access.HasAny(Permissions.ChecksView) ? new JsonResult(await AlarmsAsync(access, ct)) : Forbid();
+    }
+
+    /// <summary>Kunden und ihre Tags für das Filterfenster.</summary>
+    public async Task<IActionResult> OnGetAlarmChoicesAsync(CancellationToken ct)
+    {
+        var access = await userAccess.GetAsync(ct);
+        if (!access.HasAny(Permissions.ChecksView)) return Forbid();
+        var customers = await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.ChecksView).OrderBy(c => c.Name).Select(c => new { c.Id, c.Name, c.Tags }).ToListAsync(ct);
+        return new JsonResult(new { customers = customers.Select(c => new { id = c.Id, name = c.Name }), tags = customers.SelectMany(c => c.Tags).Distinct().Order(StringComparer.CurrentCultureIgnoreCase) });
+    }
+
+    public async Task<IActionResult> OnPostAlarmFilterAsync([FromBody] AlarmCardFilter? filter, CancellationToken ct)
+    {
+        var access = await userAccess.GetAsync(ct);
+        if (filter is null) return BadRequest();
+        if (!access.HasAny(Permissions.ChecksView) || userAccess.UserId is not { } uid) return Forbid();
+        var json = filter.ToJson();
+        await db.Users.Where(u => u.Id == uid).ExecuteUpdateAsync(s => s.SetProperty(u => u.AlarmCardJson, json), ct);
+        return new JsonResult(await AlarmsAsync(access, ct));
     }
 
     /// <summary>Heartbeats: je Stunde die Geräte, die in dieser Stunde verbunden waren.</summary>

@@ -38,8 +38,8 @@
     @Html.AntiForgeryToken()
     <div class="audit-fields">
         <div class="dev-field">Schweregrad
-            <select name="severity" aria-label="Schweregrad"><option value="">Alle Schweregrade</option>
-                @foreach (var s in AuditActions.Severities) { <option value="@s.Key" selected="@(Model.Severities is [var one] && one == s.Key)">@s.Label</option> }
+            <select name="severity" data-pick data-value="@string.Join('\n', Model.Severities)" aria-label="Schweregrad"><option value="">Alle Schweregrade</option>
+                @foreach (var s in AuditActions.Severities) { <option value="@s.Key">@s.Label</option> }
             </select>
         </div>
         <div class="dev-field audit-range">Zeitpunkt
@@ -50,35 +50,35 @@
             </div>
         </div>
         <div class="dev-field">Kunde
-            <select name="customer" aria-label="Kunde"><option value="">Alle Kunden</option>
-                @foreach (var c in Model.Customers) { <option value="@c.Id" selected="@(c.Id == Model.CustomerId)">@Data(c.Name)</option> }
+            <select name="customer" data-pick data-value="@string.Join('\n', Model.CustomerIds)" aria-label="Kunde"><option value="">Alle Kunden</option>
+                @foreach (var c in Model.Customers) { <option value="@c.Id">@Data(c.Name)</option> }
             </select>
         </div>
         <div class="dev-field">Gerät
-            <select name="device" aria-label="Gerät"><option value="">Alle Geräte</option>
-                @foreach (var d in Model.Devices) { <option value="@d.Id" selected="@(d.Id == Model.DeviceId)">@Data(d.Name)</option> }
+            <select name="device" data-pick data-value="@string.Join('\n', Model.DeviceIds)" aria-label="Gerät"><option value="">Alle Geräte</option>
+                @foreach (var d in Model.Devices) { <option value="@d.Id">@Data(d.Name)</option> }
             </select>
         </div>
         <div class="dev-field">Geräteklasse
-            <select name="class" aria-label="Geräteklasse">
+            <select name="class" data-pick data-value="@string.Join('\n', Model.DeviceClass)" aria-label="Geräteklasse">
                 <option value="">Alle Klassen</option>
-                <option value="Server" selected="@(Model.DeviceClass == "Server")">Server</option>
-                <option value="Workstation" selected="@(Model.DeviceClass == "Workstation")">Workstation</option>
+                <option value="Server">Server</option>
+                <option value="Workstation">Workstation</option>
             </select>
         </div>
         <div class="dev-field">Mitarbeiter
-            <select name="user" aria-label="Mitarbeiter"><option value="">Alle Mitarbeiter</option>
-                @foreach (var n in Model.UserNames) { <option value="@n" selected="@(n == Model.UserFilter)">@n</option> }
+            <select name="user" data-pick data-value="@string.Join('\n', Model.UserFilter)" aria-label="Mitarbeiter"><option value="">Alle Mitarbeiter</option>
+                @foreach (var n in Model.UserNames) { <option value="@n">@n</option> }
             </select>
         </div>
         <div class="dev-field">Kunden-Tag
-            <select name="ctag" aria-label="Kunden-Tag"><option value="">Alle Kunden-Tags</option>
-                @foreach (var t in Model.CustomerTags) { <option value="@t" selected="@(t == Model.CustomerTag)">@t</option> }
+            <select name="ctag" data-pick data-value="@string.Join('\n', Model.CustomerTag)" aria-label="Kunden-Tag"><option value="">Alle Kunden-Tags</option>
+                @foreach (var t in Model.CustomerTags) { <option value="@t">@t</option> }
             </select>
         </div>
         <div class="dev-field">Geräte-Tag
-            <select name="dtag" aria-label="Geräte-Tag"><option value="">Alle Geräte-Tags</option>
-                @foreach (var t in Model.DeviceTags) { <option value="@t" selected="@(t == Model.DeviceTag)">@t</option> }
+            <select name="dtag" data-pick data-value="@string.Join('\n', Model.DeviceTag)" aria-label="Geräte-Tag"><option value="">Alle Geräte-Tags</option>
+                @foreach (var t in Model.DeviceTags) { <option value="@t">@t</option> }
             </select>
         </div>
         <label class="dev-search audit-search">

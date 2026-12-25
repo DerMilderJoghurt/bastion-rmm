@@ -3,6 +3,73 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.76.1] - 2026-12-25
+
+Agent-Version: 0.82.0, Bastion Connect: 1.17.1 (unverändert). Beim ersten Start erweitert Bastion die Datenbank. Protokolle fehlgeschlagener Installationen, mehr als 50.000 SNMP-Werte und das Erkennen von VMs an der UUID brauchen Agent 0.82.0.
+
+**Vor dem Update beachten:**
+- **Globale Ausnahmen gelten jetzt auch für Check-Pakete.** Stehen unter Einstellungen → „Zuweisungen“ schon welche, verlieren diese Geräte nach dem Update die Checks aus Paketen. Je Paket lassen sich die globalen Ausnahmen abschalten.
+- **Protokoll von PostgreSQL ansehen:** Dafür braucht der Dienst `db` in der `docker-compose.yml` neue Zeilen (`command`). Mit einer eigenen Datei zeigt Bastion sie auf der Seite an. Der Datenbank-Container wird dabei neu erstellt, die Daten bleiben.
+- **Netzwerkgeräte mit SNMP** lesen alle Werte jetzt von selbst, die Grenze steht auch bei vorhandenen auf 100.000.
+
+### Neu
+- **Globale Suche in allen Bereichen**: Neu dabei sind Check-Pakete, Checks, offene Alarme, VMs und Container, Installationsfehler, Schwachstellen, Dienste, Tags, eigene Felder, Installations-Tokens (nur die Bezeichnung), der Activity Feed und alle Seiten. Kennwörter, BitLocker-Schlüssel und Tokens findet sie nie.
+  - **„/“ zeigt die Bereiche**, zum Beispiel `/geräte` oder `/einstellungen`. Mit Pfeiltasten, Enter, Tab oder Maus wählen, danach sucht sie nur dort und zeigt mehr Treffer. `/geräte kasse` geht auch in einem Zug.
+  - „Mein Konto“ → „Suche“: je Bereich zwei Schalter, einer für die normale Suche und einer für das Menü nach „/“.
+  - Software, Dienste, Inventar und Activity Feed suchen ab drei Zeichen.
+- **Favoriten**: Kunden, Geräte, Netzwerkgeräte, Zuweisungen und Check-Pakete haben einen Stern. Alles Markierte steht auf der neuen Seite „Favoriten“, in der Suche stehen Favoriten bei gleich guten Treffern oben. Jeder Benutzer hat seine eigenen.
+- **Gerät und VM verknüpft**: Ist ein Gerät eine VM auf einem deiner Proxmox- oder Hyper-V-Hosts, steht im Kopf „VM auf …“ und führt direkt dorthin. Auf dem Host führt „Zum Gerät“ zurück. Bastion erkennt sie an der MAC-Adresse oder der UUID, von Hand auswählen geht auch.
+- **Seite „Installationsfehler“**: Was beim Installieren, Aktualisieren und Deinstallieren über Bastion schiefging, mit verständlicher Ursache, einem Rat, dem Fehlercode und dem Protokoll des Installationsprogramms. Zusammengefasst nach Programm, Gerät oder Ursache, mit „Erneut versuchen“. Der Knopf „Ursache und Protokoll“ steht auch am Gerät. Bastion blendet Kennwörter und Lizenzschlüssel aus, die es erkennt.
+- **Protokolle von Bastion und PostgreSQL** unter Einstellungen → „Wartung“: live, mit Pause, Zurückblättern, Suche und Herunterladen. Aufbewahrt werden sie 30 Tage, höchstens 100 MB je Protokoll, beides einstellbar. Der Docker-Socket ist dafür nicht nötig.
+- **Ausnahmen in Check-Paketen**: Kunden, Standorte, Geräte, Zuweisungen und Tags lassen sich ausnehmen, je Paket oder global.
+- **Vorschau-Liste der Sensoren**: Unter „Neuer Check“ → „Vorschau“ stehen jetzt 110 geplante Checks in 11 Kategorien. Neue Fassungen der Liste holt Bastion signiert von GitHub, ohne Update.
+- **Eigene Standardwerte je Sensor** unter Einstellungen → „Sensoren“: Takt, Grenzwerte und Einstellungen, mit denen jeder neue Check beginnt.
+- **Cockpit-Karte „Aktuelle Alarme“** über die ganze Breite, mit eigenem Filter je Benutzer.
+- **Benutzer verwalten**: Benutzernamen ändern und Passwort zurücksetzen über „…“. Einstellungen → „Anmeldung“ macht 2FA für alle zur Pflicht, einzelne Benutzer lassen sich ausnehmen.
+- **Überwachung auch bei Clients und Netzwerkgeräten**: Den Schalter „Überwachen, ob … offline geht“ gibt es jetzt bei jedem Gerät. Bei Servern und Netzwerkgeräten ist er an, bei Clients aus.
+- **Einfügen in die Konsole einer VM**: Strg+V tippt die Zwischenablage in die Konsole, bei Proxmox und Hyper-V. Strg+Umschalt+V schickt das Tastenkürzel selbst.
+- **Links zu den MIBs der Hersteller** unter Einstellungen → „SNMP-MIBs“. Am Netzwerkgerät steht, von welchem Hersteller noch eine fehlt.
+- Das Verbindungsfenster zeigt die Version von Bastion Connect und bei einer alten das neue Setup.
+- „Alarme“ hat eine Spalte „Intervall“, ebenso die Checks an Netzwerkgeräten. Ein Klick auf einen Alarm zeigt den Verlauf mit dem Knopf „Zum Gerät“.
+
+### Geändert
+- **Cockpit**: Die Kachel „Störungen“ entfällt. „Geräte offline“ ersetzt „Server offline“ und zählt Server, Netzwerkgeräte und überwachte Clients, die ohne Ankündigung weg sind. Ein Klick zeigt alle, die nicht online sind, auch heruntergefahrene und solche in Wartung. „Offene Alarme“ öffnet immer die Seite „Alarme“.
+- **Alarme**: Im Filter lassen sich mehrere Einträge zugleich wählen. „Letzter Kontakt“ gibt es bei allen überwachten Geräten, bei Netzwerkgeräten nur ohne Ping-Check.
+- **SNMP**: Alle Werte liest Bastion im eingestellten Intervall und gleich nach dem Anlegen. Die Grenze steht jetzt auf 100.000 Werten.
+- **Vorschau bei Zuweisungen und Check-Paketen**: Links stehen die betroffenen Geräte, rechts getrennt die, die beim Speichern wegfallen.
+- **Angeheftete Geräte** in der Seitenleiste lassen sich mit gedrückter Maustaste verschieben. Ein Besuch ändert ihre Reihenfolge nicht mehr.
+- Die Rollen-Matrix ist höher, die Texte zu Speicherplatz und Aufbewahrung sind verständlicher.
+- „Alle Checks ausführen“ im Menü „…“ zeigt jetzt „Ausführung angefordert“.
+
+## [0.76.0] - 2026-12-25
+
+Agent-Version: 0.81.0, Bastion Connect: 1.17.1 (unverändert). Beim ersten Start erweitert Bastion die Datenbank. Checks, die stille Deinstallation und die Änderungen am Mac brauchen Agent 0.81.0. **Die neuen Rechte „Checks ansehen“ und „Checks ändern und ausführen“ sind nach dem Update nur im Vollzugriff enthalten.**
+
+### Neu
+- **Checks**: Bastion überwacht deine Geräte. Ein Check misst direkt am Gerät und läuft dort auch weiter, wenn es Bastion gerade nicht erreicht. Die Ergebnisse kommen dann später nach. Der erste Sensor ist **Ping** mit Antwortzeit, Paketverlust und eigenen Grenzwerten für Warnung und Kritisch. Weitere folgen.
+  - Reiter „Checks“ am Gerät mit Status, Meldung und Quelle. Ein roter oder orangefarbener Punkt am Reiter zeigt offene Alarme. Jeder Check lässt sich einzeln ausführen, oder alle auf einmal.
+  - Einzelansicht mit Verlauf, Kennzahlen und allen Messungen. Ein Klick auf eine Meldung zeigt sie ganz, mit „Kopieren“.
+  - **Takt**: alle 1 Minute bis alle 12 Stunden, benutzerdefiniert, einmal oder mehrmals täglich zu festen Uhrzeiten (in der Zeitzone des Geräts, auf Wunsch mit Nachholen beim Hochfahren) oder **„Live“**. Dann misst das Gerät ständig, und die Ansicht läuft mit.
+  - „Neuer Check“ zeigt unter „Vorschau“, welche Sensoren geplant oder in Entwicklung sind. Noch ist die Liste leer.
+- **Check-Pakete**: Reiter neben den Zuweisungen. Ein Paket bündelt Checks und bringt sie per Zuweisung auf die passenden Geräte. Mit „Wenn“, „Sonst wenn“ und „Sonst“ bekommen Geräte im selben Paket verschiedene Checks.
+  - Je Check zwei Schalter: „Ausrollen“ (liegt er auf den Geräten?) und „Freigegeben“ (läuft er dort?).
+  - Kacheln zeigen vor dem Speichern, wie viele Geräte es trifft und wie viele Ergebnisse am Tag entstehen.
+  - Am Gerät lässt sich ein Check aus einem Paket abkoppeln und eigen einstellen, später wieder verknüpfen oder gleich im Paket ändern.
+- **Alarme**: Warnung und Kritisch öffnen einen Alarm, OK schließt ihn. Die neue Seite „Alarme“ zeigt sie als Liste, Tabelle oder je Gerät, mit Filtern und Vorlagen. Alarme lassen sich bestätigen und zurückstellen, einzelne Checks auf „Ohne Alarm“ stellen. Ausführen, Bestätigen und Zurückstellen stehen direkt in der Zeile und bleiben auch beim seitlichen Scrollen rechts sichtbar. „Nur wiederkehrende (30 Tage)“ zeigt Checks mit mindestens drei Alarmen in dieser Zeit. Auch ein Server, der offline geht, öffnet einen Alarm. Im Cockpit gibt es passende Kacheln. Nachrichten nach außen, etwa per E-Mail, verschickt Bastion noch nicht.
+- **Netzwerkgeräte haben eigene Checks**: Das überwachende Gerät misst nur, Check und Alarm gehören zum Netzwerkgerät. Der Haken „Ping“ legt den passenden Check selbst an. Fällt das überwachende Gerät aus, steht das am Netzwerkgerät.
+- **Sensoren** sind eigene, signierte Pakete mit eigener Version. Neue holt Bastion von GitHub, ohne Update von Bastion oder Agent. Ein Gerät lädt nur die Sensoren, für die es dort einen Check gibt. Einstellungen → „Sensoren“: Versionen, Testgeräte und Freigabe.
+- **Standorte** haben jetzt eine vollständige Adresse (Straße, Zusatz, PLZ, Ort, Land), Telefon, E-Mail und mehrere Ansprechpartner. Eine schon eingetragene Adresse bleibt erhalten. Das Land wählst du bei Kunden und Standorten aus einer durchsuchbaren Liste.
+- **Programme mit Inno Setup oder NSIS** deinstalliert Bastion jetzt still, auch wenn sie selbst keinen stillen Befehl nennen.
+
+### Geändert
+- **Filter kennen überall drei Zustände**: Der erste Klick auf einen Wert zeigt nur diesen (grün), der zweite alles außer diesem (rot), der dritte hebt es auf.
+- Ein Klick auf einen Bereich in der Seitenleiste setzt dessen gemerkte Filter zurück. Der Pfeil zum Einklappen der Seitenleiste sitzt auf der Trennlinie und springt dorthin, wo die Maus ist.
+- **Verfügbarkeit**: Zeit im Wartungsmodus und ein Neustart von Bastion zählen nicht mehr als Ausfall der Geräte.
+
+### Behoben
+- Mac: Apps ohne Homebrew ließen sich nicht ersetzen („Operation not permitted“). Die alte App bleibt jetzt erhalten, bis die neue da ist. Braucht macOS eine Freigabe, sagt Bastion, welche.
+- In der englischen Oberfläche standen im Editor der Zuweisungen viele Felder auf Deutsch.
+
 ## [0.75.1] - 2026-12-24
 
 Agent-Version: 0.80.1, Bastion Connect: 1.17.1.

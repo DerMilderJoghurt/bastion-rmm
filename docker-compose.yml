@@ -10,6 +10,15 @@ services:
       POSTGRES_USER: bastion
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD in .env setzen}
       TZ: ${TZ:-Europe/Berlin}
+    # Protokoll in Dateien, damit Bastion es unter Einstellungen, Wartung zeigen kann: je Stunde eine, nach einem Tag beginnt PostgreSQL wieder bei der ersten.
+    # Aufbewahrt wird es im Volume des Servers. „tail“ gibt dieselben Zeilen weiter in „docker compose logs db“ aus.
+    command:
+      - sh
+      - -c
+      - |
+        tail -q -n 0 -F $$(printf "$$PGDATA/log/postgresql-%02d.log " $$(seq 0 23)) 2>/dev/null &
+        exec docker-entrypoint.sh postgres -c logging_collector=on -c log_filename=postgresql-%H.log \
+          -c log_rotation_age=60 -c log_rotation_size=0 -c log_truncate_on_rotation=on -c log_timezone=UTC
     volumes:
       - db-data:/var/lib/postgresql
     healthcheck:

@@ -304,7 +304,8 @@ public sealed partial class DetailsModel(
     }
 
     /// <summary>Startet eine Fernwartungssitzung und öffnet die Ansicht.</summary>
-    public async Task<IActionResult> OnPostRemoteAsync(Guid id, int? monitor, CancellationToken ct)
+    /// <param name="vm">Über „Konsole“ einer Hyper-V-VM geöffnet: Strg+V tippt dann die Zwischenablage.</param>
+    public async Task<IActionResult> OnPostRemoteAsync(Guid id, int? monitor, bool vm, CancellationToken ct)
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.RemoteView, track: false, ct);
         if (agent is null) return denied!;
@@ -312,7 +313,7 @@ public sealed partial class DetailsModel(
         if (!tracker.IsConnected(id))
         {
             await audit.WriteAsync("remote.start", agent, ct: ct, error: "Das Gerät ist offline.");
-            return Shared.OfflineView.Result(this, "Fernwartung", agent.Hostname, id, Url.Page("Details", "Remote", new { id })!, ("monitor", monitor?.ToString()));
+            return Shared.OfflineView.Result(this, "Fernwartung", agent.Hostname, id, Url.Page("Details", "Remote", new { id })!, ("monitor", monitor?.ToString()), ("vm", vm ? "true" : null));
         }
 
         var rule = await remoteRules.AccessAsync(db, agent, ct);
@@ -320,7 +321,7 @@ public sealed partial class DetailsModel(
         {
             var problem = $"Hier muss der Benutzer am Gerät zustimmen. Fragen kann erst Agent {AgentFeatures.RemoteUnixMinVersion}, installiert ist {agent.AgentVersion}.";
             await audit.WriteAsync("remote.start", agent, ct: ct, error: problem);
-            return Shared.OfflineView.Blocked(this, "Fernwartung", agent.Hostname, id, Url.Page("Details", "Remote", new { id })!, problem, ("monitor", monitor?.ToString()));
+            return Shared.OfflineView.Blocked(this, "Fernwartung", agent.Hostname, id, Url.Page("Details", "Remote", new { id })!, problem, ("monitor", monitor?.ToString()), ("vm", vm ? "true" : null));
         }
 
         var user = User.Identity?.Name ?? "unbekannt";
@@ -333,7 +334,7 @@ public sealed partial class DetailsModel(
         await client.StartRemoteDesktop(new RemoteDesktopRequest(session.Id, user, viewOnly, await remoteRules.ForUserAsync(db, agent, rule, ct)));
         await audit.WriteAsync("remote.start", agent, (viewOnly ? "nur ansehen" : "mit Steuerung") + (rule.Ask ? ", mit Abfrage" : ""), ct);
         logger.LogInformation("Fernwartung {Session} für {Host} ({AgentId}) gestartet von {User}", session.Id, agent.Hostname, id, user);
-        return RedirectToPage("Remote", new { id, session = session.Id, monitor = monitor is >= -1 and < 16 ? monitor : null });
+        return RedirectToPage("Remote", new { id, session = session.Id, monitor = monitor is >= -1 and < 16 ? monitor : null, vm = vm ? "true" : null });
     }
 
     /// <summary>Funktionen, für die der Agent dieses Geräts zu alt ist (ab 0.48.0).</summary>
@@ -451,6 +452,7 @@ public sealed partial class DetailsModel(
         SystemRights = string.Join(' ', Bastion.Server.Queue.SystemOps.All.Select(o => o.Area).Append("sys.drives").Distinct().SelectMany(a => Bastion.Server.Queue.SystemOps.Allowed(a, p => access.Has(p, customer)).Select(op => $"{a}:{op}")));
         CanAutostart = access.Has(Permissions.AutostartView, customer);
         CanSpeedTest = access.Has(Permissions.DevicesSpeedTest, customer);
+        await LoadChecksAsync(agent, access, ct);
         CanFirewall = access.Has(Permissions.FirewallView, customer);
         CanVulnerabilities = access.Has(Permissions.VulnerabilitiesView, customer);
         CanManageVulnerabilities = access.Has(Permissions.VulnerabilitiesManage, customer);
@@ -470,6 +472,7 @@ public sealed partial class DetailsModel(
         CanProxmox = access.Has(Permissions.ProxmoxView, customer);
         CanControlGuests = access.Has(Permissions.ProxmoxControl, customer);
         CanPveSnapshots = access.Has(Permissions.ProxmoxSnapshots, customer);
+        await LoadVmAsync(customer, ct);
         CanPveConsole = access.Has(Permissions.ProxmoxConsole, customer) && Lock(RemoteFunctions.Console) is null;
         CanHyperVConsole = access.Has(Permissions.HyperVConsole, customer) && Lock(RemoteFunctions.Console) is null;
         CanLocalUsers = access.Has(Permissions.LocalUsersView, customer);
@@ -525,7 +528,7 @@ public sealed partial class DetailsModel(
             .ToListAsync(ct);
         // Was die Aufbewahrung schon gelöscht hat, war nicht offline, es ist nur nicht mehr bekannt.
         var known = retention.Limit(LogRetention.Availability, now) is { } kept && kept > agent.CreatedUtc ? kept : agent.CreatedUtc;
-        Availability = AvailabilityReport.Build(intervals.Select(i => (i.StartUtc, i.EndUtc, i.EndKind)), known, now, TimeZoneInfo.Local, window.Days, window.Hours);
+        Availability = AvailabilityReport.Build(intervals.Select(i => (i.StartUtc, i.EndUtc, i.EndKind)), known, now, TimeZoneInfo.Local, window.Days, window.Hours, (await MaintenanceLog.ForAsync(db, db.Agents.Where(a => a.Id == agent.Id), from, ct))[agent.Id]);
 
         try
         {
@@ -586,18 +589,19 @@ public sealed partial class DetailsModel(
     /// <summary>Hinweis beim Darüberfahren über einen Tagesbalken: "Mo., 07.12. · 100 % · 24 h online · 10 min Ausfall".</summary>
     public static string DayTip(AvailabilityReport.Day day)
     {
-        var down = $"{HoursMinutes(day.DownTime)} heruntergefahren";
-        if (day.Percent is not { } p) return $"{ShortDate(day.Date)} · {(day.DownTime > TimeSpan.Zero ? down : "keine Daten")}";
+        var (down, care) = ($"{HoursMinutes(day.DownTime)} heruntergefahren", $"{HoursMinutes(day.CareTime)} in Wartung nicht verbunden");
+        if (day.Percent is not { } p) return $"{ShortDate(day.Date)} · {(day.DownTime > TimeSpan.Zero ? down : day.CareTime > TimeSpan.Zero ? care : "keine Daten")}";
         var tip = $"{ShortDate(day.Date)} · {Percent(p)} · {HoursMinutes(day.OnlineTime)} online";
         if (day.OfflineTime >= TimeSpan.FromMinutes(1)) tip += $" · {HoursMinutes(day.OfflineTime)} Ausfall";
         if (day.DownTime >= TimeSpan.FromMinutes(1)) tip += " · " + down;
+        if (day.CareTime >= TimeSpan.FromMinutes(1)) tip += " · " + care;
         return tip;
     }
 
     /// <summary>Hinweis für einen Abschnitt der Zeitleiste: Status, Von–Bis (Ortszeit) und Dauer, je eine Zeile.</summary>
     public static string SegmentTip(AvailabilityReport.Segment seg, TimeZoneInfo zone, bool dated = false)
     {
-        var status = seg.Down ? "Heruntergefahren" : seg.Online switch { true => "Online", false => "Offline", null => "Keine Daten" };
+        var status = seg.Down ? "Heruntergefahren" : seg.Care ? "Offline im Wartungsmodus" : seg.Online switch { true => "Online", false => "Offline", null => "Keine Daten" };
         string T(DateTimeOffset t) => TimeZoneInfo.ConvertTime(t, zone).ToString(dated ? "dd.MM., HH:mm" : "HH:mm");
         return $"{status}\n{T(seg.Start)} – {T(seg.End)}\n{HoursMinutes(seg.End - seg.Start)}";
     }
@@ -610,7 +614,7 @@ public sealed partial class DetailsModel(
     {
         from = seg.Start.ToUnixTimeMilliseconds(),
         to = seg.End.ToUnixTimeMilliseconds(),
-        cls = seg.Down ? "down" : seg.Online switch { true => "good", false => "bad", null => "none" },
+        cls = seg.Down ? "down" : seg.Care ? "care" : seg.Online switch { true => "good", false => "bad", null => "none" },
         tip = SegmentTip(seg, TimeZoneInfo.Local, dated),
     };
 
@@ -632,6 +636,7 @@ public sealed partial class DetailsModel(
             percent = day.Percent is { } p ? p.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',') + " %" : null,
             online = day.Percent is null ? null : HoursMinutes(day.OnlineTime),
             down = day.DownTime >= TimeSpan.FromMinutes(1) ? HoursMinutes(day.DownTime) : null,
+            care = day.CareTime >= TimeSpan.FromMinutes(1) ? HoursMinutes(day.CareTime) : null,
             cls = day.Class,
             from = day.Segments[0].Start.ToUnixTimeMilliseconds(),
             to = day.Segments[^1].End.ToUnixTimeMilliseconds(),

@@ -27,16 +27,16 @@ public sealed record SettingEntry(string Title, string Page, string Path, string
 
 /// <summary>Alle Einstellungen, die die Suche kennt. Ein Test prüft, dass es die Ziele auf den Seiten gibt.</summary>
 public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inventory, InventorySync sync, PublicIpSettings publicIp, RebootRules reboots, LogRetention retention, AgentLogs agentLogs, VulnFeeds feeds, VulnScans scans, ScanPlans plans,
-    InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, SignOutSettings signOut, Branding.BrandSettings brand, Queue.QueueSettings queue, Geo.GeoData geo, Background.ToolSettings tools)
+    InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, SignOutSettings signOut, TwoFactorSettings twoFactor, Branding.BrandSettings brand, Queue.QueueSettings queue, Geo.GeoData geo, Background.ToolSettings tools)
 {
     private static string Minutes(TimeSpan time) => $"{(int)time.TotalMinutes} Minuten";
     private static string Access(string value) => value switch { RemoteRule.Unattended => "Ohne Abfrage", RemoteRule.Ask => "Mit Abfrage", _ => "Aus" };
     private static string Every(int days) => days == 0 ? "Nie" : days == 1 ? "Täglich" : string.Create(CultureInfo.InvariantCulture, $"Alle {days} Tage");
 
-    public IReadOnlyList<SettingEntry> All { get; } = Build(offline, inventory, sync, publicIp, reboots, retention, agentLogs, feeds, scans, plans, interfaces, passwords, chat, groups, remote, rustDesk, rustDeskVersions, rollout, signOut, brand, queue, geo, tools);
+    public IReadOnlyList<SettingEntry> All { get; } = Build(offline, inventory, sync, publicIp, reboots, retention, agentLogs, feeds, scans, plans, interfaces, passwords, chat, groups, remote, rustDesk, rustDeskVersions, rollout, signOut, twoFactor, brand, queue, geo, tools);
 
     private static List<SettingEntry> Build(OfflineSettings offline, InventorySettings inventory, InventorySync sync, PublicIpSettings publicIp, RebootRules reboots, LogRetention retention, AgentLogs agentLogs, VulnFeeds feeds, VulnScans scans, ScanPlans plans,
-        InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, SignOutSettings signOut, Branding.BrandSettings brand, Queue.QueueSettings queue, Geo.GeoData geo, Background.ToolSettings tools)
+        InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, SignOutSettings signOut, TwoFactorSettings twoFactor, Branding.BrandSettings brand, Queue.QueueSettings queue, Geo.GeoData geo, Background.ToolSettings tools)
     {
         var list = new List<SettingEntry>();
         void Page(string title, string path, string permission, params (string Title, string Control, string Words, Func<object?>? Value)[] entries)
@@ -63,7 +63,8 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
         Page("Anmeldung", "/settings/signin", Permissions.SettingsManage,
             ("Abmelden, wenn der Browser geschlossen wird", "close", "Automatisch abmelden Sitzung Tab", () => signOut.Current.Close),
             ("Abmelden, wenn der PC gesperrt wird", "lockPc", "Automatisch abmelden Sitzung Bildschirmsperre", () => signOut.Current.Lock),
-            ("Abmelden ohne Eingabe nach", "minutes", "Automatisch abmelden Sitzung Zeit Inaktivität unbegrenzt", () => signOut.Current.TimeText));
+            ("Abmelden ohne Eingabe nach", "minutes", "Automatisch abmelden Sitzung Zeit Inaktivität unbegrenzt", () => signOut.Current.TimeText),
+            ("2FA ist für alle Benutzer Pflicht", "required", "Zwei-Faktor Authenticator Passkey erzwingen Sicherheit", () => twoFactor.Required));
         Page("Überwachung", "/settings/monitoring?tab=services", Permissions.SettingsManage,
             ("Dienste vom Dienste-Check ausnehmen", "entries", "Ausgenommene Dienste ignorieren Windows-Dienst", null));
         Page("Überwachung", "/settings/monitoring?tab=availability", Permissions.SettingsManage,
@@ -79,8 +80,8 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
         Page("Netzwerk", "/settings/network?tab=ports", Permissions.SettingsManage,
             ("Ports für den Netzwerkscan", "ports", "Netzwerk scannen", null));
         Page("Überwachung", "/settings/monitoring", Permissions.SettingsManage,
-            ("Server offline: Warnung nach", "warn", "Alarm Frist", () => Minutes(offline.Current.WarnAfter)),
-            ("Server offline: Störung nach", "fault", "Alarm Frist", () => Minutes(offline.Current.FaultAfter)),
+            ("Gerät offline: Warnung nach", "warn", "Alarm Frist", () => Minutes(offline.Current.WarnAfter)),
+            ("Gerät offline: Störung nach", "fault", "Alarm Frist", () => Minutes(offline.Current.FaultAfter)),
             ("Inventar melden", "minutes", "Inventarisierung Intervall", () => InventorySettings.Text(inventory.Minutes)),
             ("Voller Inventar-Abgleich", "full", "Inventarisierung Delta Änderungen vollständig Uhrzeit nachholen", () => sync.Plan.Text),
             ("Öffentliche IP im Internet abfragen", "on", "Adresse", () => publicIp.Enabled),
@@ -98,7 +99,7 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
         Page("Schwachstellen", "/security", Permissions.SettingsManage,
             ("Ordner beim Schwachstellen-Scan ignorieren", "#vorgaben", "Schwachstellenscan ausnehmen Ausnahme Pfad überspringen", null));
         Page("Zuweisungen", "/settings/assignments", Permissions.AssignmentsEdit,
-            ("Globale Ausnahmen", "", "Zuweisung Regel ausnehmen ausgenommen ignorieren Kunde Standort Gerät Tag", null));
+            ("Globale Ausnahmen", "Globale Ausnahmen", "Zuweisung Regel ausnehmen ausgenommen ignorieren Kunde Standort Gerät Tag", null));
         Page("Agent-Oberfläche", "/settings/agent-interface", Permissions.SettingsManage,
             ("Agent-Fenster anzeigen", "enabled", "Symbol Taskleiste Benutzer", () => interfaces.Global.Enabled),
             ("Agent-Fenster auch auf Servern", "servers", "", () => interfaces.Global.Servers),
@@ -131,8 +132,10 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Rückmeldung an den Benutzer bei „Erledigt“ im Chat", "doneNotice", "Chat abgeschlossen fertig Nachricht", () => chat.Global.DoneNotice),
             ("Benutzer dürfen im Chat Dateien schicken", "userFiles", "Bilder Anhang Anhänge", () => chat.Global.UserFiles),
             ("Größte Datei im Chat", "fileMb", "Bilder Anhang Megabyte", () => $"{chat.Global.FileMb} MB"));
-        Page("Sensoren", "/settings/sensors", Permissions.SettingsManage, ("Sensoren für die Überwachung", "Verfügbare Sensoren", "Sensor Katalog Versionen Checks Monitoring", null));
-        Page("SNMP-MIBs", "/settings/mibs", Permissions.SettingsManage, ("MIB-Dateien für Netzwerkgeräte", "Hochgeladene MIBs", "SNMP OID Namen Werte Hersteller hochladen Symbole", null));
+        Page("Sensoren", "/settings/sensors", Permissions.SettingsManage, ("Sensoren für die Überwachung", "Verfügbare Sensoren", "Sensor Katalog Versionen Checks Monitoring Ping hochladen freigeben Testgeräte GitHub", null),
+            ("Eigene Standardwerte je Sensor", "Verfügbare Sensoren", "Vorgabe Default Grenzwerte Takt Intervall Check neue Checks", null));
+        Page("SNMP-MIBs", "/settings/mibs", Permissions.SettingsManage, ("MIB-Dateien für Netzwerkgeräte", "Hochgeladene MIBs", "SNMP OID Namen Werte Hersteller hochladen Symbole", null),
+            ("MIBs der Hersteller herunterladen", "MIBs der Hersteller", "SNMP Link Download Synology QNAP Cisco", null));
         Page("Fernwartung", "/settings/remote", Permissions.SettingsManage,
             ("Fernwartung: Zugriff auf Workstations und Macs", "access", "Frage Zustimmung unbeaufsichtigt", () => Access(remote.Global.Access)),
             ("Fernwartung: Zugriff auf Server", "serverAccess", "Frage Zustimmung unbeaufsichtigt", () => Access(remote.Global.ServerAccess)),
@@ -161,7 +164,8 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
         Page("Wartung", "/settings/maintenance", Permissions.SystemMaintain,
             ("Bastion sichern", "Sicherungen von Bastion", "Backup Datensicherung erstellen herunterladen einspielen wiederherstellen Umzug", null),
             ("Bastion aktualisieren", "Updates", "Update neue Version suchen installieren Docker Container Image PostgreSQL", null),
-            ("Bastion neu starten", "Wartung", "Neustart Container Server", null));
+            ("Bastion neu starten", "Wartung", "Neustart Container Server", null),
+            ("Protokolle von Bastion und PostgreSQL", "Protokolle", "Log Logs Container Docker Datenbank Fehler live", null));
         Page("Paketquellen", "/settings/package-sources", Permissions.AgentsRelease, ("Reihenfolge der Paketquellen", "Reihenfolge", "Software installieren Winget", null));
         Page("Tags", "/settings/tags", Permissions.TagsManage, ("Alle Tags mit Farbe und Verwendung", "Alle Tags", "Schild Schlagwort Etikett umbenennen löschen vergeben Farbe", null));
         Page("Felder & Tags", "/settings", Permissions.CustomFieldsManage, ("Eigene Felder und Kategorien", "Felder", "Feld anlegen Vererben Nur bei Pflichtfeld Auswahlliste Skript CSV importieren", null));

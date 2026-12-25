@@ -593,7 +593,8 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         var errors = new List<string>();
         void Show() { var (percent, text) = _runs.Now(share); if (text.Length > 0) Progress(percent, text); }
         _runs.Plan(items);
-        _output.Watch = text => { if (_runs.Read(text)) Show(); };
+        var own = new OutputLog(ReportOutput);
+        _output.Watch = text => { own.Add(text); if (_runs.Read(text)) Show(); };
         try
         {
             for (var n = 0; n < items.Count; n++)
@@ -602,6 +603,8 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
                 _runs.Begin(n, $"{name} {doing(id)}");
                 Show();
                 _output.Line("[programm] " + name);
+                own.Clear();
+                _installer = default;
                 string? error;
                 try { error = await run(id, name); }
                 catch (Exception ex)
@@ -611,7 +614,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
                 }
                 _output.Line(error is null ? $"[fertig] {name} ist fertig." : "[fehler] " + error);
                 _runs.End(error);
-                Track(id, name, error);
+                Track(id, name, error, new Proof(_installer.Code, own.ToString(), _installer.Log));
                 if (error is not null) errors.Add(items.Count == 1 ? error : $"{name}: {error}");
             }
         }
@@ -623,7 +626,9 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
     private Task<string?> UpgradeAllAsync(string[] ids, IReadOnlyList<UpdateDto> known, int share, QuitMode quit)
         => RunAllAsync([.. ids.Select(id => (id, known.FirstOrDefault(u => u.Id == id)?.Title ?? (id == AppManagers.OfficeId ? "Microsoft 365 / Office" : id)))], share, _ => "wird aktualisiert",
             // Office schließt und öffnet sich über sein eigenes Update-Programm.
-            (id, name) => quit == QuitMode.Leave || id == AppManagers.OfficeId ? AppManagers.UpgradeAsync(id, _output) : QuitAsync(name, AppRestart.Find(id, name), quit, () => AppManagers.UpgradeAsync(id, _output)));
+            (id, name) => quit == QuitMode.Leave || id == AppManagers.OfficeId ? Upgrade(id) : QuitAsync(name, AppRestart.Find(id, name), quit, () => Upgrade(id)));
+
+    private Task<string?> Upgrade(string id) => AppManagers.UpgradeAsync(id, _output, (code, log) => _installer = (code, log ?? _installer.Log));
 
     private async Task<string?> TakeoverAsync(PackageSource source, string package)
     {
@@ -638,8 +643,14 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             .Select(a => new UpdateDto($"{a.Source}:{a.Id}", a.Name, null, SourceLabel(a.Source), null, null, "available", null, false,
                 a.Source, a.Version, a.Available)).ToList();
 
+    private const int ReportOutput = 60_000;
+    /// <summary>Exit-Code und Protokoll des Installationsprogramms, das gerade gelaufen ist.</summary>
+    private (int? Code, string? Log) _installer;
+    private sealed record Proof(int? Code, string Output, string? Log);
+
     /// <summary>Merkt sich, ob ein Update geklappt hat (error = null), für die Ansicht „Fehlgeschlagen“.</summary>
-    private void Track(string id, string title, string? error)
+    /// <param name="proof">Für „Installationsfehler“ (ab 0.82.0). Fehlt er, meldet der Auftrag selbst.</param>
+    private void Track(string id, string title, string? error, Proof? proof = null)
     {
         string? version = null, source;
         lock (_gate)
@@ -653,6 +664,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             title = extra?.Name ?? title;
         }
         _failures.Record(id, title, source, version, error);
+        if (proof is not null) InstallReports.Add(InstallActions.Upgrade, id, title, source ?? "windows", error, proof.Code, proof.Output, proof.Log, version);
         // Pakete und Windows-Updates stehen schon im Verlauf des Systems.
         if (error is null && id.Contains(':') && id != FailedUpdates.AllPackages)
             _successes.Record(new UpdateDto(id, version is null ? title : $"{title} {version}", null, id.StartsWith("adopt:", StringComparison.Ordinal) ? "Übernahme in Homebrew"
@@ -694,10 +706,21 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             if (appsOnly) return failed.Count > 0 ? failed[0] : null;
             if (apps.Length > 0) _output.Line("[programm] Windows Update");
             ids = windowsIds;
-            var r = await PowerShellRunner.RunAsync(WindowsInstall, new Dictionary<string, string> { ["ids"] = string.Join(',', ids) }, TimeSpan.FromHours(3), WindowsLine);
+            var own = new OutputLog(ReportOutput);
+            _output.Watch = own.Add;
+            PowerShellRunner.Result r;
+            try { r = await PowerShellRunner.RunAsync(WindowsInstall, new Dictionary<string, string> { ["ids"] = string.Join(',', ids) }, TimeSpan.FromHours(3), WindowsLine); }
+            finally { _output.Watch = null; }
             var problem = r.ExitCode == 0 ? null : r.Error.Length > 0 ? r.Error : "Die Installation ist fehlgeschlagen.";
             // Einzelne Fehlschläge stehen im Verlauf von Windows Update. Bricht der Auftrag selbst ab, weiß der davon nichts.
-            foreach (var u in available.Where(u => u.Source is null or "windows" && (ids.Length == 0 || ids.Contains(u.Id)))) Track(u.Id, u.Title, problem);
+            var outcome = WindowsResults(r.Output);
+            foreach (var u in available.Where(u => u.Source is null or "windows" && (ids.Length == 0 || ids.Contains(u.Id))))
+            {
+                Track(u.Id, u.Title, problem);
+                // Findet Windows Update ein Update nicht mehr, ist es weder eingespielt noch fehlgeschlagen.
+                if (problem is not null) InstallReports.Add(InstallActions.Upgrade, u.Id, u.Title, "windows", problem, null, own.ToString());
+                else if (outcome.TryGetValue(u.Title, out var number)) InstallReports.Add(InstallActions.Upgrade, u.Id, u.Title, "windows", number is null ? null : FailedUpdates.Explain($"0x{number:X8}"), number, own.ToString());
+            }
             if (problem is not null) { failed.Add(problem); _output.Line("[fehler] " + problem); }
             var result = r.Output.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.StartsWith("result ", StringComparison.Ordinal));
             if (result is not null && result.Split(' ') is [_, var code, _] && code is "4" or "5")
@@ -720,8 +743,20 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         {
             if (additional.Length > 0) _output.Line("[programm] Systempakete");
             string? error = null;
-            try { await InstallPackagesAsync(packages); }
-            catch (Exception ex) when (ex is InvalidOperationException or TimeoutException) { failed.Add(error = ex.Message); _output.Line("[fehler] " + error); }
+            int? code = null;
+            var own = new OutputLog(ReportOutput);
+            _output.Watch = own.Add;
+            try
+            {
+                code = await InstallPackagesAsync(packages);
+                if (code != 0) error = $"Installation fehlgeschlagen (Code {code}): {own.ToString().Split('\n').LastOrDefault(l => l.Trim().Length > 0)?.Trim()}";
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or TimeoutException) { error = ex.Message; }
+            finally { _output.Watch = null; }
+            if (error is not null) { failed.Add(error); _output.Line("[fehler] " + error); }
+            var proof = new Proof(code, own.ToString(), null);
+            // Mehrere Pakete gehen in einem Lauf. Woran er scheitert, gilt für alle zusammen.
+            if (packages.Length != 1) InstallReports.Add(InstallActions.Upgrade, FailedUpdates.AllPackages, "Systempakete", _source ?? "apt", error, code, own.ToString(), custom: packages.Length > 1);
             if (ids.Length == 0)
             {
                 Track(FailedUpdates.AllPackages, "Alle Systempakete", error);
@@ -729,7 +764,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             }
             else
             {
-                foreach (var id in packages) Track(id, known.FirstOrDefault(u => u.Id == id)?.Title ?? id, error);
+                foreach (var id in packages) Track(id, known.FirstOrDefault(u => u.Id == id)?.Title ?? id, error, packages.Length == 1 || error is null ? proof : null);
                 // Alle einzeln genannt und geklappt: Dann ist auch ein früherer Fehlschlag für alle zusammen erledigt.
                 if (error is null && known.All(u => Additional(u.Id) || packages.Contains(u.Id))) Track(FailedUpdates.AllPackages, "", null);
             }
@@ -737,17 +772,26 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         return failed.Count > 0 ? string.Join("; ", failed) : null;
     }
 
-    private async Task InstallPackagesAsync(string[] ids)
+    private async Task<int> InstallPackagesAsync(string[] ids)
     {
         Progress(50, "Updates werden installiert …");
         var env = new Dictionary<string, string> { ["DEBIAN_FRONTEND"] = "noninteractive" };
-        var (exit, output) = Which("apt-get")
+        var (exit, _) = Which("apt-get")
             ? await RunAsync("apt-get", ids.Length == 0
                 ? ["-y", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", "upgrade"]
                 : ["-y", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", "install", "--only-upgrade", "--", .. ids],
                 TimeSpan.FromHours(2), env, _output)
             : await RunAsync("dnf", ids.Length == 0 ? ["-y", "upgrade"] : ["-y", "upgrade", "--", .. ids], TimeSpan.FromHours(2), null, _output);
-        if (exit != 0) throw new InvalidOperationException($"Installation fehlgeschlagen (Code {exit}): {output.Split('\n').LastOrDefault(l => l.Trim().Length > 0)?.Trim()}");
+        return exit;
+    }
+
+    /// <summary>Ergebnis je Update aus <see cref="WindowsInstall"/>: Titel und Fehlernummer, null = installiert.</summary>
+    internal static Dictionary<string, int?> WindowsResults(string output)
+    {
+        var results = new Dictionary<string, int?>();
+        foreach (Match m in Regex.Matches(output, @"^log (?:Installiert(?:, mit Hinweisen)?|Fehlgeschlagen \(0x([0-9A-F]{1,8})\)): (.+?)\r?$", RegexOptions.Multiline))
+            results[m.Groups[2].Value] = m.Groups[1].Success ? unchecked((int)Convert.ToUInt32(m.Groups[1].Value, 16)) : null;
+        return results;
     }
 
     /// <summary>Zeile aus <see cref="WindowsInstall"/>: „progress 50 Text“ setzt den Balken, „log Text“ steht nur in der Ausgabe.</summary>

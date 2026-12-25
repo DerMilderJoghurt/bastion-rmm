@@ -1,74 +1,151 @@
-// Einstellungen → Sensoren (ab 0.70.4): Katalog und die Versionen je Sensor.
+// Einstellungen → Sensoren (ab 0.70.4, neu ab 0.76.0): Sensoren mit ihren Versionen, dazu suchen, hochladen, testen und freigeben.
 (() => {
     'use strict';
-    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-    const card = document.querySelector('[data-sensors]'), table = card.querySelector('table'), box = card.querySelector('.table-scroll'), search = card.querySelector('input'), dialog = document.querySelector('[data-sensor-dialog]');
-    const States = { available: ['ok', 'Verfügbar'], planned: ['info', 'Folgt'], withdrawn: ['warn', 'Zurückgezogen'] };
-    const state = s => el('span', `badge ${States[s]?.[0] ?? ''}`, States[s]?.[1] ?? s);
-    const Newest = (a, b) => b.localeCompare(a, bastionLang.numbers, { numeric: true });
-    let all = [];
+    const card = document.querySelector('[data-sensors]');
+    if (!card) return;
+    const { el, icon, button, iconButton, token, check: tick } = window.bastionDom;
+    const table = card.querySelector('table'), box = card.querySelector('.table-scroll'), search = card.querySelector('input[type=search]'), mayRelease = !!card.dataset.canRelease;
+    const Icons = { close: 'M6 6l12 12M18 6L6 18', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.500' };
+    const From = { image: 'Mitgeliefert', upload: 'Hochgeladen', github: 'Von GitHub' };
+    let all = [], open = null;
 
-    const versions = s => [...new Set(s.files.map(f => f.version))].sort(Newest);
-    /** „5 min“, „1 h“, „1 Tag“ statt Sekunden. */
-    const every = s => s < 60 || s % 60 ? `${s} s` : s < 3600 || s % 3600 ? `${s / 60} min` : s < 86400 || s % 86400 ? `${s / 3600} h` : s === 86400 ? '1 Tag' : `${s / 86400} Tage`;
     const size = b => b < 1048576 ? `${Math.max(1, Math.round(b / 1024)).toLocaleString(bastionLang.numbers)} KB` : `${(b / 1048576).toLocaleString(bastionLang.numbers, { maximumFractionDigits: 1 })} MB`;
-    const date = t => new Date(t).toLocaleDateString(bastionLang.dates, { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const when = t => new Date(t).toLocaleString(bastionLang.dates, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const active = s => s.versions.find(v => v.active);
+    /** Versionen, die neuer als die laufende sind. Die Liste kommt absteigend sortiert. */
+    const newer = s => { const i = s.versions.findIndex(v => v.active); return i < 0 ? s.versions : s.versions.slice(0, i); };
+    function status(s) {
+        const next = newer(s)[0];
+        if (!active(s)) return ['warn', next?.needsServer ? 'Braucht neueres Bastion' : 'Noch nicht freigegeben'];
+        if (!next) return ['ok', 'Aktuell'];
+        return next.needsServer ? ['', 'Neuere braucht Bastion-Update'] : next.test.length ? ['info', 'Neue Version im Test'] : ['warn', 'Neue Version wartet'];
+    }
+    async function post(handler, body, raw = false) {
+        try {
+            const r = await fetch('?handler=' + handler, { method: 'POST', headers: { RequestVerificationToken: token(), ...(raw ? { 'Content-Type': 'application/octet-stream' } : {}) }, body: raw ? body : new URLSearchParams(body) });
+            if (r.status === 413) return { ok: false, message: 'Die Datei ist zu groß.' };
+            return r.ok && !r.redirected ? await r.json() : { ok: false, message: r.status === 403 ? 'Dafür fehlt dir das Recht.' : `Fehler ${r.status}` };
+        } catch { return { ok: false, message: 'Keine Verbindung zum Server.' }; }
+    }
+    const say = r => window.bastionToast(r.message, r.ok ? 'ok' : 'error');
 
+    // ---------------- Liste ----------------
     const found = () => { const words = search.value.toLowerCase().split(/\s+/).filter(Boolean); return all.filter(s => { const t = [s.name, s.id, s.category, s.description, ...s.tags].join(' ').toLowerCase(); return words.every(w => t.includes(w)); }); };
     function row(s) {
-        const tr = el('tr', 'row-link'), name = el('td');
-        name.append(el('strong', 'sw-name', s.name), el('div', 'muted fine mono', s.id));
-        const status = el('td'), number = versions(s).length;
-        status.append(state(s.state));
-        tr.append(name, el('td', null, s.category), status, el('td', null, number || '–'), el('td', null, every(s.intervalSeconds)));
+        const [tone, text] = status(s), v = active(s);
+        const tr = el('tr', 'row-link', el('td', 'wrap', el('strong', 'sw-name', s.name), el('div', 'muted fine', s.description)), el('td', null, s.category), el('td', null, v ? v.version : '–'),
+            el('td', null, el('span', 'badge ' + tone, text)), el('td', 'num', String(s.checks)), el('td', null, s.platforms || 'Alle'), el('td', 'nowrap', s.every, s.form?.own && el('div', 'muted fine', 'Eigene Standardwerte')));
         tr.tabIndex = 0;
-        tr.addEventListener('click', () => { if (!String(getSelection())) show(s); });
-        tr.addEventListener('keydown', e => { if (e.key === 'Enter') show(s); });
+        tr.addEventListener('click', () => { if (!String(getSelection())) show(s.id); });
+        tr.addEventListener('keydown', e => { if (e.key === 'Enter') show(s.id); });
         return tr;
     }
     const filter = window.bastionFilter.attach(table, { items: found, row, change: () => { foot.reset(); draw(); } });
     const foot = window.bastionPaging.footerAfter(box, 'sensors', () => draw());
     function draw() {
-        const list = foot.slice(filter.apply(found()));
-        if (list.length) { table.tBodies[0].replaceChildren(...list.map(row)); return; }
-        const tr = el('tr'), td = el('td', 'empty', 'Nichts gefunden.');
-        td.colSpan = 5; tr.append(td);
-        table.tBodies[0].replaceChildren(tr);
+        const list = foot.slice(filter.apply(found())), none = el('td', 'empty', all.length ? 'Nichts gefunden.' : 'Es ist kein Sensor da.');
+        none.colSpan = 7;
+        table.tBodies[0].replaceChildren(...(list.length ? list.map(row) : [el('tr', null, none)]));
     }
     search.addEventListener('input', () => { foot.reset(); draw(); });
 
-    function show(s) {
-        dialog.querySelector('h2').textContent = s.name;
-        dialog.querySelector('[data-sensor-id]').textContent = s.id;
-        dialog.querySelector('[data-sensor-text]').textContent = s.description;
-        dialog.querySelector('[data-sensor-tags]').replaceChildren(el('span', 'badge brand', s.category), state(s.state), ...s.tags.map(t => el('span', 'badge outline', t)));
-        const list = versions(s);
-        dialog.querySelector('[data-sensor-versions]').replaceChildren(...list.map((v, i) => {
-            const files = s.files.filter(f => f.version === v).sort((a, b) => a.system.localeCompare(b.system, bastionLang.numbers)), group = el('details'), head = el('summary');
-            group.open = i === 0;
-            head.append(el('strong', null, v));
-            if (i === 0) head.append(el('span', 'badge ok', 'Aktuell'));
-            head.append(el('span', 'muted fine', `${files.length} ${files.length === 1 ? 'System' : 'Systeme'}`));
-            const t = el('table', 'devices'), top = el('thead'), body = el('tbody'), tr = el('tr');
-            t.dataset.cols = 'off';
-            for (const h of ['System', 'Größe', 'Veröffentlicht am']) tr.append(el('th', null, h));
-            top.append(tr);
-            for (const f of files) { const r = el('tr'); r.append(el('td', null, f.system), el('td', null, size(f.size)), el('td', null, date(f.publishedUtc))); body.append(r); }
-            t.append(top, body);
-            const scroll = el('div', 'table-scroll');
-            scroll.append(t);
-            group.append(head, scroll);
-            return group;
-        }));
-        if (!list.length) dialog.querySelector('[data-sensor-versions]').append(el('p', 'muted', 'Noch keine Version veröffentlicht.'));
-        dialog.showModal();
+    // ---------------- Ein Sensor ----------------
+    function show(id) {
+        const s = all.find(x => x.id === id);
+        open?.remove();
+        if (!s) return;
+        const d = open = el('dialog', 'modal sensor-dialog'), [tone, text] = status(s), body = el('tbody');
+        for (const v of s.versions) {
+            const state = v.active ? ['ok', 'Läuft auf den Geräten'] : v.needsServer ? ['warn', `Braucht Bastion ${v.needsServer}`] : v.released ? ['', 'Abgelöst'] : v.test.length ? ['info', v.test.length === 1 ? 'Auf 1 Testgerät' : `Auf ${v.test.length} Testgeräten`] : ['warn', 'Nicht freigegeben'];
+            const acts = el('td', 'asg-actions');
+            if (mayRelease && v.id && !v.needsServer) {
+                if (!v.released) acts.append(button(v.test.length ? 'Testgeräte …' : 'Testen …', 'small secondary', () => testers(s, v)), ' ', button('Für alle freigeben', 'small', () => release(s, v, true)));
+                else if (v.active) acts.append(button('Zurückziehen', 'small secondary', () => release(s, v, false)));
+            }
+            body.append(el('tr', null, el('td', null, el('strong', null, v.version)), el('td', null, el('span', 'badge ' + state[0], state[1])), el('td', null, From[v.source] || v.source, v.addedUtc && el('div', 'muted fine', [when(v.addedUtc), v.addedBy].filter(Boolean).join(' · '))), el('td', null, size(v.size)), el('td', null, v.minAgent), mayRelease && acts));
+        }
+        const t = el('table', 'devices', el('thead', null, el('tr', null, ...['Version', 'Status', 'Herkunft', 'Größe', 'Agent ab', mayRelease && ''].filter(h => h !== false).map(h => el('th', null, h)))), body);
+        t.dataset.cols = 'off';
+        d.append(el('div', 'modal-body', el('div', 'modal-head', el('div', null, el('h2', null, s.name), el('p', 'muted fine mono', s.id)), iconButton(Icons.close, 'Schließen', () => d.close())), el('p', null, s.description),
+            el('div', 'tags', el('span', 'badge brand', s.category), el('span', 'badge ' + tone, text), ...s.tags.map(x => el('span', 'badge outline', x))), s.form && starts(s), el('h3', null, 'Versionen'), el('div', 'table-scroll', t),
+            el('p', 'muted fine', 'Die Geräte bekommen die höchste freigegebene Version, sobald sie verbunden sind. Laufende Checks machen damit einfach weiter.')));
+        d.addEventListener('close', () => { d.remove(); if (open === d) open = null; });
+        document.body.append(d); d.showModal();
     }
-    dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
+    // ---------------- Standardwerte für neue Checks ----------------
+    function starts(s) {
+        const f = s.form, from = f.start, unit = l => { const u = f.values.find(v => v.key === l.value)?.unit; return u ? ` ${u}` : ''; }, num = n => Number(n).toLocaleString(bastionLang.numbers);
+        const shown = (x, v) => x.type === 'switch' ? v === 'true' ? 'an' : 'aus' : x.type === 'choice' ? x.choices?.find(c => c.value === v)?.label ?? v : v ? `${x.type === 'number' ? num(v) : v}${x.unit ? ` ${x.unit}` : ''}` : '–';
+        const list = el('dl', 'sn-starts'), add = (name, value) => list.append(el('div', null, el('dt', null, name), el('dd', null, value)));
+        add('Ausführungs-Takt', s.every);
+        for (const x of f.fields) if (x.key !== f.subject) add(x.label, shown(x, from.settings[x.key]));
+        for (const l of f.limits) add(l.label, from.limits[l.key] != null ? num(from.limits[l.key]) + unit(l) : 'aus');
+        add('Erst melden', from.confirm === 1 ? 'Sofort, nach der ersten Messung' : `Nach ${from.confirm} Messungen in Folge`);
+        if (from.silent) add('Alarm auslösen', 'aus');
+        const change = button('Ändern', 'small secondary', () => window.bastionChecks.form({
+            sensor: f, check: null, defaults: true, title: `Standardwerte: ${s.name}`, ok: 'Speichern', save: async v => { const r = await post('Start', { sensor: s.id, values: JSON.stringify(v) }); return r; }, done: async () => { await load(); show(s.id); },
+            note: el('p', 'muted', 'Damit beginnt jeder neue Check dieses Sensors, am Gerät, am Netzwerkgerät und im Check-Paket. Vorhandene Checks bleiben, wie sie sind.'),
+            reset: f.own && (async () => {
+                if (!await bastionConfirm('Neue Checks beginnen dann wieder mit den Werten, die der Sensor mitbringt.', { title: 'Auf Vorgabe zurücksetzen?', ok: 'Zurücksetzen' })) return false;
+                const r = await post('StartReset', { sensor: s.id }); say(r);
+                if (r.ok) { await load(); show(s.id); }
+                return r.ok;
+            }),
+        }));
+        return el('section', 'sn-start', el('div', 'sn-start-head', el('h3', null, 'Standardwerte für neue Checks'), el('span', 'badge ' + (f.own ? 'brand' : ''), f.own ? 'Eigene' : 'Vorgabe des Sensors'), el('span', 'remote-spacer'), change), list,
+            f.own && s.ownUtc && el('p', 'muted fine', `Geändert ${when(s.ownUtc)}${s.ownBy ? ` von ${s.ownBy}` : ''}. Ein Update des Sensors überschreibt sie nicht.`));
+    }
+    async function release(s, v, on) {
+        const text = on ? `Alle Geräte mit einem Check dieser Art messen dann mit ${s.name} ${v.version}${s.checks ? '' : '. Zurzeit gibt es noch keinen'}.` : `Danach gilt wieder die Version davor. Gibt es keine, laufen die Checks dieser Art nicht mehr.`;
+        if (!await bastionConfirm(text, { title: on ? `${s.name} ${v.version} freigeben?` : `${s.name} ${v.version} zurückziehen?`, ok: on ? 'Für alle freigeben' : 'Zurückziehen', danger: !on })) return;
+        const r = await post('Release', { version: v.id, release: on });
+        say(r); await load(); show(s.id);
+    }
+    /** Geräte auswählen, die eine Version schon vor der Freigabe bekommen. */
+    async function testers(s, v) {
+        const list = await fetch('?handler=Devices', { cache: 'no-store' }).then(r => r.ok && !r.redirected ? r.json() : null, () => null);
+        if (!list) { window.bastionToast('Die Geräte lassen sich gerade nicht laden.', 'error'); return; }
+        const chosen = new Set(v.test), q = el('input'), rows = el('div', 'sn-devices'), d = el('dialog', 'modal'), left = el('span', 'muted fine');
+        q.type = 'search'; q.placeholder = 'Gerät oder Kunde suchen …';
+        const drawList = () => {
+            const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean), hits = list.filter(x => words.every(w => `${x.name} ${x.customer || ''}`.toLowerCase().includes(w))).sort((a, b) => chosen.has(b.id) - chosen.has(a.id));
+            rows.replaceChildren(...hits.slice(0, 200).map(x => { const c = tick(x.name, chosen.has(x.id), on => { if (on) chosen.add(x.id); else chosen.delete(x.id); left.textContent = `${chosen.size} ausgewählt`; }, [x.customer, x.online ? 'Online' : 'Offline'].filter(Boolean).join(' · ')); return c; }));
+            if (!hits.length) rows.append(el('p', 'muted', list.length ? 'Kein Gerät passt zur Suche.' : 'Kein Gerät hat schon einen Agent, der Checks kann.'));
+            left.textContent = `${chosen.size} ausgewählt`;
+        };
+        q.addEventListener('input', drawList); drawList();
+        const ok = button('Übernehmen', '', async () => {
+            ok.disabled = true;
+            const body = new URLSearchParams({ version: v.id }); for (const x of chosen) body.append('device', x);
+            const r = await post('Test', body); say(r); ok.disabled = false;
+            if (r.ok) { d.close(); await load(); show(s.id); }
+        });
+        d.append(el('div', 'modal-body', el('div', 'modal-head', el('h2', null, `${s.name} ${v.version} testen`), iconButton(Icons.close, 'Schließen', () => d.close())), el('p', 'muted', 'Diese Geräte messen schon vor der Freigabe mit der neuen Version. Alle anderen bleiben bei der bisherigen.'),
+            el('label', 'tokens-search', icon(Icons.search), q), rows, el('div', 'modal-actions', left, el('span', 'remote-spacer'), button('Abbrechen', 'secondary', () => d.close()), ok)));
+        d.addEventListener('close', () => d.remove());
+        document.body.append(d); d.showModal(); q.focus();
+    }
 
-    fetch('?handler=List', { cache: 'no-store' }).then(r => r.ok && !r.redirected ? r.json() : Promise.reject()).then(list => {
-        all = list.sort((a, b) => a.name.localeCompare(b.name, bastionLang.numbers));
-        box.hidden = search.parentElement.hidden = !all.length;
-        card.querySelector('[data-sensor-empty]').hidden = !!all.length;
+    // ---------------- Suchen und hochladen ----------------
+    const find = document.querySelector('[data-sn-check]'), upload = document.querySelector('[data-sn-upload]'), file = document.querySelector('[data-sn-file]');
+    find?.addEventListener('click', async () => { find.disabled = true; const r = await post('Check', {}); find.disabled = false; say(r); load(); });
+    upload?.addEventListener('click', () => file.click());
+    file?.addEventListener('change', async () => {
+        const f = file.files[0]; file.value = '';
+        if (!f) return;
+        upload.disabled = true; const r = await post('Upload', f, true); upload.disabled = false;
+        say(r); if (r.ok) load();
+    });
+
+    async function load() {
+        const r = await fetch('?handler=List', { cache: 'no-store' }).then(x => x.ok && !x.redirected ? x.json() : null, () => null);
+        if (!r) { window.bastionToast('Die Sensoren lassen sich gerade nicht laden.', 'error'); return; }
+        all = r.sensors.sort((a, b) => a.name.localeCompare(b.name, bastionLang.numbers));
+        card.querySelector('[data-sn-last]').textContent = r.lastUtc ? `Zuletzt gesucht: ${when(r.lastUtc)}` : '';
+        card.querySelector('[data-sn-plans]').textContent = `Vorschau-Liste ${r.plans.version} mit ${r.plans.count} Einträgen, ${bastionSay(r.plans.fetched ? 'von GitHub' : 'mitgeliefert')}`;
+        const error = document.querySelector('[data-sn-error]');
+        error.hidden = !r.error; error.textContent = r.error || '';
         draw();
-    }).catch(() => window.bastionToast('Die Sensoren lassen sich gerade nicht laden.', 'error'));
+    }
+    load();
 })();

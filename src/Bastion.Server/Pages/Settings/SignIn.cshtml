@@ -18,3 +18,20 @@
         <div class="form-actions ui-actions"><button type="submit" class="button">Speichern</button></div>
     </form>
 </section>
+
+<section class="card block">
+    <h2 class="block-title">Zwei-Faktor-Anmeldung (2FA)</h2>
+    <p class="muted">Ist die Pflicht an, muss jeder eine Authenticator-App oder einen Passkey haben. Wer noch nichts eingerichtet hat, wird bei der nächsten Seite oder Anmeldung danach gefragt und kommt vorher nicht weiter. Ausgesperrt wird dabei niemand.</p>
+    <form method="post" asp-page-handler="TwoFactor" class="company-form" data-draft="2fa">
+        <label class="asg-switch"><input type="checkbox" role="switch" name="required" value="true" checked="@Model.TwoFactor" /><span class="asg-switch-track"></span> 2FA ist für alle Benutzer Pflicht</label>
+        @if (Model.SeesUsers)
+        {
+            <dl class="mini">
+                <dt>Noch ohne 2FA</dt><dd>@if (Model.Without.Count == 0) { <span>niemand</span> } else { @Data(string.Join(", ", Model.Without)) }</dd>
+                <dt>Ausgenommen</dt><dd>@if (Model.Exempt.Count == 0) { <span>niemand</span> } else { @Data(string.Join(", ", Model.Exempt)) }</dd>
+            </dl>
+        }
+        <p class="muted fine">Einzelne Benutzer nimmst du in der <a href="/users">Benutzer-Verwaltung</a> von der Pflicht aus, über „…“ oder auf der Seite des Benutzers.</p>
+        <div class="form-actions ui-actions"><button type="submit" class="button">Speichern</button></div>
+    </form>
+</section>

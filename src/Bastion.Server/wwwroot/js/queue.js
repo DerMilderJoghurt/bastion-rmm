@@ -24,7 +24,7 @@
         badge.textContent = `${n} vorgemerkt`;
         badge.dataset.tip = 'Wird ausgeführt, sobald das Gerät online ist. Klick zeigt die Aufträge.';
         const now = JSON.stringify(rows);
-        if (!body || now === sign || document.querySelector('.col-filter')) return;
+        if (!body || now === sign || document.querySelector('.pk-pop')) return;
         sign = now;
         body.replaceChildren(...(rows.length ? rows.map(row) : [none()]));
     }

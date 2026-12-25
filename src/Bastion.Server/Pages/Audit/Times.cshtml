@@ -34,23 +34,23 @@
     @Html.AntiForgeryToken()
     <div class="audit-fields">
         <div class="dev-field">Kunde
-            <select name="customer" aria-label="Kunde"><option value="">Alle Kunden</option>
-                @foreach (var c in Model.Customers) { <option value="@c.Id" selected="@(c.Id == Model.CustomerId)">@Data(c.Name)</option> }
+            <select name="customer" data-pick data-value="@string.Join('\n', Model.CustomerIds)" aria-label="Kunde"><option value="">Alle Kunden</option>
+                @foreach (var c in Model.Customers) { <option value="@c.Id">@Data(c.Name)</option> }
             </select>
         </div>
         <div class="dev-field">Gerät
-            <select name="device" aria-label="Gerät"><option value="">Alle Geräte</option>
-                @foreach (var d in Model.Devices) { <option value="@d.Id" selected="@(d.Id == Model.DeviceId)">@Data(d.Name)</option> }
+            <select name="device" data-pick data-value="@string.Join('\n', Model.DeviceIds)" aria-label="Gerät"><option value="">Alle Geräte</option>
+                @foreach (var d in Model.Devices) { <option value="@d.Id">@Data(d.Name)</option> }
             </select>
         </div>
         <div class="dev-field">Mitarbeiter
-            <select name="user" aria-label="Mitarbeiter"><option value="">Alle Mitarbeiter</option>
-                @foreach (var n in Model.UserNames) { <option value="@n" selected="@(n == Model.UserFilter)">@n</option> }
+            <select name="user" data-pick data-value="@string.Join('\n', Model.UserFilter)" aria-label="Mitarbeiter"><option value="">Alle Mitarbeiter</option>
+                @foreach (var n in Model.UserNames) { <option value="@n">@n</option> }
             </select>
         </div>
         <div class="dev-field">Typ
-            <select name="type" aria-label="Typ"><option value="">Alle Typen</option>
-                @foreach (var t in WorkTypes.All) { <option value="@t.Key" selected="@(t.Key == Model.TypeFilter)">@t.Label</option> }
+            <select name="type" data-pick data-value="@string.Join('\n', Model.TypeFilter)" aria-label="Typ"><option value="">Alle Typen</option>
+                @foreach (var t in WorkTypes.All) { <option value="@t.Key">@t.Label</option> }
             </select>
         </div>
         <div class="dev-field audit-range">Zeitraum
@@ -61,13 +61,13 @@
             </div>
         </div>
         <div class="dev-field">Kunden-Tag
-            <select name="ctag" aria-label="Kunden-Tag"><option value="">Alle Kunden-Tags</option>
-                @foreach (var t in Model.CustomerTags) { <option value="@t" selected="@(t == Model.CustomerTag)">@t</option> }
+            <select name="ctag" data-pick data-value="@string.Join('\n', Model.CustomerTag)" aria-label="Kunden-Tag"><option value="">Alle Kunden-Tags</option>
+                @foreach (var t in Model.CustomerTags) { <option value="@t">@t</option> }
             </select>
         </div>
         <div class="dev-field">Geräte-Tag
-            <select name="dtag" aria-label="Geräte-Tag"><option value="">Alle Geräte-Tags</option>
-                @foreach (var t in Model.DeviceTags) { <option value="@t" selected="@(t == Model.DeviceTag)">@t</option> }
+            <select name="dtag" data-pick data-value="@string.Join('\n', Model.DeviceTag)" aria-label="Geräte-Tag"><option value="">Alle Geräte-Tags</option>
+                @foreach (var t in Model.DeviceTags) { <option value="@t">@t</option> }
             </select>
         </div>
         <button type="button" class="icon-button" data-audit-refresh aria-label="Aktualisieren" data-tip="Aktualisieren">@Html.Raw(Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"))</button>

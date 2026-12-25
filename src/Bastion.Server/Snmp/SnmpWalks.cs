@@ -10,7 +10,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Snmp;
 
-/// <summary>„Alle SNMP-Werte lesen“ (ab 0.70.4): startet den Lauf am überwachenden Gerät, sammelt die Teile und speichert das Ergebnis.</summary>
+/// <summary>
+/// „Alle SNMP-Werte lesen“ (ab 0.70.4): startet den Lauf am überwachenden Gerät, sammelt die Teile und speichert das Ergebnis. Seit 0.76.1 auch von selbst, nach dem
+/// Anlegen und dann im Abstand von „Automatisch aktualisieren“.
+/// </summary>
 public sealed partial class SnmpWalks(IServiceScopeFactory scopes, AgentActionService actions, NetworkDeviceSecrets secrets, TimeProvider time)
 {
     /// <summary>Kommt so lange nichts, ist das überwachende Gerät weg.</summary>
@@ -29,6 +32,8 @@ public sealed partial class SnmpWalks(IServiceScopeFactory scopes, AgentActionSe
         public required DateTimeOffset Started;
         public DateTimeOffset Last;
         public bool Stopped;
+        /// <summary>Von selbst gestartet. Steht nicht im Activity Feed, sonst wäre der voll davon.</summary>
+        public bool Automatic;
         public List<SnmpValueDto> Values { get; } = [];
     }
 
@@ -63,22 +68,66 @@ public sealed partial class SnmpWalks(IServiceScopeFactory scopes, AgentActionSe
     }
 
     /// <returns>Fehlertext oder null.</returns>
-    public async Task<string?> StartAsync(NetworkDeviceEntity device, int max, bool vendor, Guid? userId, string user, string ip, CancellationToken ct)
+    public async Task<string?> StartAsync(NetworkDeviceEntity device, int max, bool vendor, Guid? userId, string user, string ip, CancellationToken ct, bool automatic = false)
     {
         if (!device.Snmp) return "SNMP ist bei diesem Gerät ausgeschaltet.";
         if (max is < SnmpTypes.MinCount or > SnmpTypes.MaxCount) return $"Möglich sind {Numbers.De(SnmpTypes.MinCount)} bis {Numbers.De(SnmpTypes.MaxCount)} Werte.";
         if (device.Monitor is not { } monitor || monitor.Site?.CustomerId != device.CustomerId) return "Es ist kein Gerät dieses Kunden ausgewählt, das dieses hier überwacht.";
         if (!AgentFeatures.Supports(monitor.AgentVersion, AgentFeatures.SnmpWalkMinVersion)) return $"Das überwachende Gerät braucht mindestens Agent {AgentFeatures.SnmpWalkMinVersion}, installiert ist {monitor.AgentVersion}.";
+        // Ein älterer Agent hört früher auf, dann soll das auch so dastehen.
+        if (!AgentFeatures.Supports(monitor.AgentVersion, AgentFeatures.SnmpWalkMoreMinVersion)) max = Math.Min(max, SnmpTypes.FormerMaxCount);
         For(device.Id);
         var now = time.GetUtcNow();
-        var run = new Run { Id = Guid.NewGuid(), Agent = monitor.Id, Max = max, Vendor = vendor, Target = device, UserId = userId, User = user, Ip = ip, Started = now, Last = now };
+        var run = new Run { Id = Guid.NewGuid(), Agent = monitor.Id, Max = max, Vendor = vendor, Target = device, UserId = userId, User = user, Ip = ip, Started = now, Last = now, Automatic = automatic };
         if (!_runs.TryAdd(device.Id, run)) return "Die Werte werden gerade schon gelesen.";
         _done.TryRemove(device.Id, out _);
+        _started[device.Id] = now;
         var order = new SnmpWalkOrder(run.Id, device.Id, device.Host, secrets.Target(device, true).Snmp!, max, vendor);
         var answer = await actions.RunAsync(monitor.Id, AgentActions.SnmpWalk, new Dictionary<string, string> { ["op"] = "start", ["order"] = JsonSerializer.Serialize(order) }, user, ct);
         if (answer.Ok) return null;
         _runs.TryRemove(new(device.Id, run));
         return answer.Message;
+    }
+
+    // ---- Von selbst (ab 0.76.1) ----
+    /// <summary>So viele Läufe startet Bastion von selbst höchstens zugleich, je überwachendem Gerät und zusammen.</summary>
+    private const int PerAgent = 2, Together = 8;
+    private readonly ConcurrentDictionary<Guid, DateTimeOffset> _started = new();
+    /// <summary>Gerade angelegt oder SNMP eingeschaltet: einmal lesen, auch ohne „Automatisch aktualisieren“.</summary>
+    private readonly ConcurrentDictionary<Guid, byte> _wanted = new();
+
+    public void Want(Guid device) => _wanted[device] = 0;
+
+    /// <param name="read">Wann zuletzt Werte gespeichert wurden.</param>
+    internal static bool IsDue(NetworkDeviceEntity d, bool wanted, DateTimeOffset? started, DateTimeOffset? read, DateTimeOffset now)
+    {
+        if (!d.Snmp || d.Online == false) return false;
+        if (wanted) return true;
+        // Gezählt wird ab dem Beginn. Der steht nur im Speicher, nach einem Neustart zählt das letzte Ergebnis. Der Zeitgeber läuft jede Minute, daher die halbe Minute Abzug.
+        return d.AutoRefresh && (started is null || read > started ? read ?? started : started) is var last && (last is null || now - last >= TimeSpan.FromMinutes(d.RefreshMinutes - 0.5));
+    }
+
+    /// <summary>Startet, was fällig ist. Was nicht mehr dazu passt, kommt eine Minute später dran.</summary>
+    /// <param name="devices">Mit verbundenem Überwachungsgerät.</param>
+    public async Task RunDueAsync(IReadOnlyList<Guid> devices, CancellationToken ct)
+    {
+        if (devices.Count == 0) return;
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
+        var list = await db.NetworkDevices.AsNoTracking().Include(d => d.Monitor!.Site).Where(d => devices.Contains(d.Id) && d.Snmp && d.Online != false).ToListAsync(ct);
+        var read = await db.SnmpWalks.Where(w => devices.Contains(w.DeviceId)).ToDictionaryAsync(w => w.DeviceId, w => (DateTimeOffset?)w.AtUtc, ct);
+        var now = time.GetUtcNow();
+        DateTimeOffset? StartOf(Guid id) => _started.TryGetValue(id, out var at) ? at : null;
+        foreach (var d in list.Where(d => IsDue(d, _wanted.ContainsKey(d.Id), StartOf(d.Id), read.GetValueOrDefault(d.Id), now)).OrderByDescending(d => _wanted.ContainsKey(d.Id)).ThenBy(d => StartOf(d.Id) ?? read.GetValueOrDefault(d.Id) ?? default))
+        {
+            if (d.Monitor is null || !AgentFeatures.Supports(d.Monitor.AgentVersion, AgentFeatures.SnmpWalkMinVersion) || For(d.Id).Running) continue;
+            if (_runs.Count >= Together) return;
+            if (_runs.Values.Count(r => r.Agent == d.MonitorId) >= PerAgent) continue;
+            _wanted.TryRemove(d.Id, out _);
+            // Klappt der Start nicht, ist es im nächsten Abstand wieder so weit.
+            _started[d.Id] = now;
+            await StartAsync(d, d.SnmpWalkMax, d.SnmpWalkVendor, null, "Bastion", "", ct, automatic: true);
+        }
     }
 
     /// <summary>Bricht ab. Der vorige Stand bleibt.</summary>
@@ -126,6 +175,7 @@ public sealed partial class SnmpWalks(IServiceScopeFactory scopes, AgentActionSe
 
     private async Task AuditAsync(Run run, string details, string? error)
     {
+        if (run.Automatic) return;
         await using var scope = scopes.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<AuditLog>().WriteAsAsync(run.UserId, run.User, "netdevice.snmpwalk", run.Target, details, CancellationToken.None, error, ip: run.Ip);
     }

@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.NetworkDevices;
 
 /// <summary>Netzwerkgeräte anlegen, ändern und entfernen. Es gelten die Geräterechte des Kunden.</summary>
-public sealed class NetworkDeviceService(BastionDbContext db, NetworkDeviceSecrets secrets, NetworkDeviceMonitor monitor, AgentConnectionTracker tracker, AuditLog audit, TimeProvider time)
+public sealed class NetworkDeviceService(BastionDbContext db, NetworkDeviceSecrets secrets, NetworkDeviceMonitor monitor, AgentConnectionTracker tracker, Checks.CheckService checks, AuditLog audit, TimeProvider time)
 {
     /// <summary>Gerät mit Agent, das abfragen darf, samt Hinweis, wenn es das gerade nicht kann.</summary>
     public sealed record MonitorOption(Guid Id, string Name, string Site, bool Online, string? Note);
@@ -52,6 +52,7 @@ public sealed class NetworkDeviceService(BastionDbContext db, NetworkDeviceSecre
     public async Task<string?> SaveAsync(NetworkDeviceEntity device, NetworkDeviceInput input, EffectiveAccess access, CancellationToken ct)
     {
         var isNew = device.Id == Guid.Empty;
+        var before = device.MonitorId;
         var (error, plain) = await FillAsync(device, input, access, ct);
         if (error is not null) return error;
         if (isNew)
@@ -61,6 +62,8 @@ public sealed class NetworkDeviceService(BastionDbContext db, NetworkDeviceSecre
         }
         secrets.Write(device, plain);
         await db.SaveChangesAsync(ct);
+        await checks.SyncPingAsync(db, db.NetworkDevices.Where(d => d.Id == device.Id), audit.Actor, ct);
+        await checks.RefreshAsync(db, db.Agents.Where(a => a.Id == device.MonitorId || a.Id == before), ct);
         await audit.WriteAsync(isNew ? "netdevice.add" : "netdevice.update", device, $"{NetworkDeviceKinds.Find(device.Kind).Label}, {device.Host}", ct);
         return null;
     }
@@ -97,6 +100,8 @@ public sealed class NetworkDeviceService(BastionDbContext db, NetworkDeviceSecre
         var ids = devices.Select(d => d.Id).ToList();
         await CustomFields.CustomFieldService.RemoveTargetsAsync(db, ids, ct);
         await db.NetworkDevices.Where(d => ids.Contains(d.Id)).ExecuteDeleteAsync(ct);
+        var monitors = devices.Select(d => d.MonitorId).Distinct().ToList();
+        await checks.RefreshAsync(db, db.Agents.Where(a => monitors.Contains(a.Id)), ct);
         foreach (var d in devices) await audit.WriteAsync("netdevice.remove", d, $"{NetworkDeviceKinds.Find(d.Kind).Label}, {d.Host}", ct);
     }
 }

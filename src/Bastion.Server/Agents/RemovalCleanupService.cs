@@ -47,6 +47,9 @@ public sealed class RemovalCleanupService(
         // Werte eigener Felder an Geräten, die es nicht mehr gibt (Geräte werden an mehreren Stellen gelöscht).
         await db.CustomFieldValues.Where(v => v.Scope == "device" && !db.Agents.Any(a => a.Id == v.TargetId) && !db.NetworkDevices.Any(d => d.Id == v.TargetId)).ExecuteDeleteAsync(ct);
         await db.CustomFieldChanges.Where(v => !db.Agents.Any(a => a.Id == v.TargetId) && !db.NetworkDevices.Any(d => d.Id == v.TargetId) && !db.Sites.Any(s => s.Id == v.TargetId) && !db.Customers.Any(c => c.Id == v.TargetId)).ExecuteDeleteAsync(ct);
+        await db.CheckStates.Where(s => !db.Agents.Any(a => a.Id == s.DeviceId) && !db.NetworkDevices.Any(d => d.Id == s.DeviceId)).ExecuteDeleteAsync(ct);
+        await db.CheckAlarms.Where(s => !db.Agents.Any(a => a.Id == s.DeviceId) && !db.NetworkDevices.Any(d => d.Id == s.DeviceId)).ExecuteDeleteAsync(ct);
+        await db.CheckResults.Where(s => !db.Agents.Any(a => a.Id == s.DeviceId) && !db.NetworkDevices.Any(d => d.Id == s.DeviceId)).ExecuteDeleteAsync(ct);
         if (deleted > 0)
             logger.LogInformation("{Count} vorgemerkte Geräte nach Ablauf der Frist entfernt (Agent hat sich nicht gemeldet)", deleted);
         return deleted;

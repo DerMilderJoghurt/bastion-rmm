@@ -94,6 +94,8 @@
         });
         form.addEventListener('submit', async e => {
             e.preventDefault();
+            const ping = field('Ping');
+            if (ping.dataset.was && !ping.checked && !await window.bastionConfirm('Der automatische Ping-Check und seine Messungen werden gelöscht. Das Gerät löst dann bei einem Ausfall keinen Alarm mehr aus.', { title: 'Haken „Ping“ entfernen?', ok: 'Entfernen', danger: true })) return;
             save.disabled = true;
             const r = await post('Save');
             save.disabled = false;

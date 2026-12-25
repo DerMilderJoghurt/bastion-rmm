@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Pages.Users;
 
 [RequirePermission(Permissions.UsersView, global: true)]
-public sealed class DetailsModel(BastionDbContext db, UserService users, UserAdmin admin, UserAccess access, AuditLog audit, LoginSessions sessions, TimeProvider time) : PageModel
+public sealed class DetailsModel(BastionDbContext db, UserService users, UserAdmin admin, UserAccess access, AuditLog audit, LoginSessions sessions, TwoFactorSettings twoFactor, TimeProvider time) : PageModel
 {
     public UserEntity User2 { get; private set; } = new();
     public IReadOnlyList<RoleEntity> AllRoles { get; private set; } = [];
@@ -21,7 +21,10 @@ public sealed class DetailsModel(BastionDbContext db, UserService users, UserAdm
     [BindProperty] public string DisplayName { get; set; } = "";
     [BindProperty] public string Email { get; set; } = "";
     [BindProperty] public bool Disabled { get; set; }
-    [BindProperty] public bool RequireTwoFactor { get; set; }
+    [BindProperty] public string Username { get; set; } = "";
+    /// <summary>global, required oder exempt</summary>
+    [BindProperty] public string TwoFactorRule { get; set; } = TwoFactorSettings.Global;
+    public bool TwoFactorForAll => twoFactor.Required;
 
     public string? Error { get; private set; }
     [TempData] public string? Message { get; set; }
@@ -29,28 +32,30 @@ public sealed class DetailsModel(BastionDbContext db, UserService users, UserAdm
     public async Task<IActionResult> OnGetAsync(Guid id, Guid? scope, CancellationToken ct)
     {
         if (!await LoadAsync(id, scope, ct)) return NotFound();
-        DisplayName = User2.DisplayName;
-        Email = User2.Email;
-        Disabled = User2.Disabled;
-        RequireTwoFactor = User2.RequireTwoFactor;
+        Fill();
         return Page();
     }
+
+    private void Fill() => (Username, DisplayName, Email, Disabled, TwoFactorRule) = (User2.Username, User2.DisplayName, User2.Email, User2.Disabled, TwoFactorSettings.RuleOf(User2));
 
     public async Task<IActionResult> OnPostSaveAsync(Guid id, CancellationToken ct)
     {
         if (await ManagedUserAsync(id, ct) is not { } user) return Forbid();
         if (Disabled && user.Id == access.UserId) return await FailAsync(id, "Du kannst dich nicht selbst deaktivieren.", ct);
 
+        // Vorher prüfen: Ist der neue Name schon vergeben, bleibt auch alles andere, wie es war.
+        Username = (Username ?? "").Trim();
+        if (Username != user.Username && await admin.CheckNameAsync(Username, user.Id, ct) is { } taken) return await FailAsync(id, taken, ct);
         var wasDisabled = user.Disabled;
         user.DisplayName = Validation.Clean(DisplayName, 200);
         user.Email = Validation.Clean(Email, 254);
         user.Disabled = Disabled;
-        user.RequireTwoFactor = RequireTwoFactor;
         if (Disabled && !wasDisabled) user.SecurityStamp = UserService.NewStamp(); // laufende Sitzungen beenden
         if (!await users.SaveKeepingAdminAsync(ct))
             return await FailAsync(id, UserAdmin.LastAdmin, ct);
         await audit.WriteAsync("user.update", user,
-            $"Deaktiviert: {(Disabled ? "ja" : "nein")}, 2FA Pflicht: {(RequireTwoFactor ? "ja" : "nein")}", ct);
+            $"Deaktiviert: {(Disabled ? "ja" : "nein")}", ct);
+        if (await admin.SetTwoFactorRuleAsync(user, TwoFactorRule, ct) is { } error || (error = await admin.RenameAsync(user, Username, ct)) is not null) return await FailAsync(id, error, ct);
         Message = "Gespeichert.";
         return RedirectToPage(new { id });
     }
@@ -58,14 +63,7 @@ public sealed class DetailsModel(BastionDbContext db, UserService users, UserAdm
     public async Task<IActionResult> OnPostPasswordAsync(Guid id, string? password, bool mustChange, CancellationToken ct)
     {
         if (await ManagedUserAsync(id, ct) is not { } user) return Forbid();
-        if (PasswordPolicy.Check(password, user.Username) is { } error) return await FailAsync(id, error, ct);
-        users.SetPassword(user, password!);
-        user.MustChangePassword = mustChange;
-        user.LockedUntilUtc = null;
-        user.FailedLogins = 0;
-        await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("user.password", user, mustChange ? "muss es bei der Anmeldung ändern" : "", ct);
-        if (user.Id == access.UserId) await users.SignInAsync(HttpContext, user, ct);
+        if (await admin.SetPasswordAsync(user, password, mustChange, HttpContext, ct) is { } error) return await FailAsync(id, error, ct);
         Message = "Passwort gesetzt. Laufende Sitzungen des Benutzers wurden beendet.";
         return RedirectToPage(new { id });
     }
@@ -136,10 +134,7 @@ public sealed class DetailsModel(BastionDbContext db, UserService users, UserAdm
     {
         db.ChangeTracker.Clear();
         if (!await LoadAsync(id, scope, ct)) return NotFound();
-        DisplayName = User2.DisplayName;
-        Email = User2.Email;
-        Disabled = User2.Disabled;
-        RequireTwoFactor = User2.RequireTwoFactor;
+        Fill();
         Error = error;
         return Page();
     }

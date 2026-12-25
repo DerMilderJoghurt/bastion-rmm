@@ -8,9 +8,11 @@
 //   state()  aktueller Filter, apply(state, scope) stellt ihn wieder her
 //   full(s)  füllt einen gespeicherten Filter mit den Vorgaben auf, full() ist der leere
 //   scope()  Bereich, zu dem der Filter gehört, etwa ein Kunde
+//   read(v)  bringt eine Vorlage aus einer älteren Version auf den heutigen Stand
 //   kept     Der Filter bleibt über einen Seitenwechsel hinweg stehen, die Auswahl der Vorlage dann auch
 // Ergebnis: sync() nach jeder Änderung am Filter aufrufen, api(body) für eigene Aufträge.
-window.bastionViews = ({ menu, listEl, list, url, token, state, apply, full = s => s ?? {}, scope = () => '', kept = false }) => {
+window.bastionViews = ({ menu, listEl, list, url, token, state, apply, full = s => s ?? {}, scope = () => '', read = v => v, kept = false }) => {
+    list = list.map(read);
     const Icons = {
         save: 'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6', edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', drop: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', plus: 'M12 5v14M5 12h14', x: 'M6 6l12 12M18 6L6 18',
     };
@@ -55,7 +57,7 @@ window.bastionViews = ({ menu, listEl, list, url, token, state, apply, full = s 
         const answer = await r.json();
         // In der Demo kommt statt der Liste ein Hinweis.
         if (!Array.isArray(answer)) throw new Error(answer.message || '');
-        list = answer;
+        list = answer.map(read);
         if (chosen && !find(chosen)) chosen = null;
         render(); sync();
     }

@@ -31,11 +31,11 @@ public static class RecentDevices
 
     public static string Serialize(List<Entry> list) => JsonSerializer.Serialize(list, JsonSerializerOptions.Web);
 
-    /// <summary>Gerät nach vorne holen (Anheften bleibt erhalten) und die Liste kürzen.</summary>
+    /// <summary>Gerät nach vorne holen und die Liste kürzen. Angeheftete behalten ihren Platz, ihre Reihenfolge legt seit 0.76.1 der Benutzer fest.</summary>
     public static List<Entry> Visit(List<Entry> list, Guid id)
     {
-        var old = list.FirstOrDefault(e => e.Id == id);
-        var next = new List<Entry> { new(id, old?.Pinned ?? false) };
+        if (list.Any(e => e.Id == id && e.Pinned)) return Trim(list);
+        var next = new List<Entry> { new(id, false) };
         next.AddRange(list.Where(e => e.Id != id));
         return Trim(next);
     }
@@ -46,6 +46,13 @@ public static class RecentDevices
         var rest = list.Where(e => !e.Pinned).Take(Math.Max(0, Math.Min(MaxRecent, MaxTotal - pinned.Count)));
         // Reihenfolge wie bisher: angeheftete zuerst, dann die zuletzt besuchten.
         return [.. pinned, .. rest];
+    }
+
+    /// <summary>Angeheftete in dieser Reihenfolge (ab 0.76.1). Was darin fehlt, zum Beispiel ein gerade nicht sichtbares Gerät, bleibt hinten stehen.</summary>
+    public static List<Entry> Sort(List<Entry> list, IReadOnlyList<Guid> order)
+    {
+        int Place(Entry e) => order.Contains(e.Id) ? order.ToList().IndexOf(e.Id) : int.MaxValue;
+        return [.. list.Where(e => e.Pinned).OrderBy(Place), .. list.Where(e => !e.Pinned)];
     }
 
     public static List<Entry> Apply(List<Entry> list, string op, Guid id) => op switch
@@ -98,7 +105,7 @@ public static class RecentDevices
         if (user.RecentDevicesJson != before) await db.SaveChangesAsync(ct);
     }
 
-    public sealed record ChangeRequest(string? Op, Guid? Id, List<Guid>? Import);
+    public sealed record ChangeRequest(string? Op, Guid? Id, List<Guid>? Import, List<Guid>? Order = null);
 
     public static IEndpointRouteBuilder MapRecentDevices(this IEndpointRouteBuilder app)
     {
@@ -124,6 +131,7 @@ public static class RecentDevices
                 }
             }
             else if (req.Op is "pin" or "unpin" or "remove" && req.Id is { } id) list = Trim(Apply(list, req.Op, id));
+            else if (req is { Op: "sort", Order: { Count: > 0 and <= 200 } order }) list = Trim(Sort(list, order));
             else return Results.BadRequest();
             user.RecentDevicesJson = Serialize(list);
             await db.SaveChangesAsync(ct);

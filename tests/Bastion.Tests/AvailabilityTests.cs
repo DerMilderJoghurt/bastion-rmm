@@ -48,6 +48,37 @@ public class AvailabilityTests
     }
 
     [Fact]
+    public void Im_Wartungsmodus_ist_eine_Luecke_kein_Ausfall()
+    {
+        var created = Now.AddDays(-10);
+        var r = AvailabilityReport.Build([(created, Now.AddHours(-6), null), (Now.AddHours(-3), null, null)], created, Now, Utc, maintenance: [new(Now.AddHours(-7), Now.AddHours(-4.5)), new(Now.AddHours(-5), Now.AddHours(-2))]);
+        Assert.Empty(r.Outages);
+        Assert.Equal((100, TimeSpan.FromHours(3)), (r.DayBars[^1].Percent, r.DayBars[^1].CareTime));
+        Assert.Equal([(true, false), (false, true), (true, false)], r.Recent.Select(s => (s.Online == true, s.Care)));
+    }
+
+    [Fact]
+    public void Nach_dem_Ende_der_Wartung_beginnt_der_Ausfall()
+    {
+        var created = Now.AddDays(-10);
+        var r = AvailabilityReport.Build([(created, Now.AddHours(-6), null)], created, Now, Utc, maintenance: [new(Now.AddHours(-5), Now.AddHours(-2))]);
+        Assert.Equal([(Now.AddHours(-6), (DateTimeOffset?)Now.AddHours(-5)), (Now.AddHours(-2), null)], r.Outages.OrderBy(o => o.Start).Select(o => (o.Start, o.End)));
+        // Heute 12 Stunden, davon 3 in Wartung: 6 von 9 Stunden online.
+        Assert.Equal(66.7, r.DayBars[^1].Percent);
+        Assert.Equal("care", AvailabilityReport.Build([(Now.AddDays(-3), Now.AddDays(-2), null)], Now.AddDays(-3), Now, Utc, maintenance: [new(Now.AddDays(-2), Now)]).DayBars[^1].Class);
+    }
+
+    [Fact]
+    public void War_Bastion_selbst_aus_fehlt_das_Geraet_nicht()
+    {
+        var created = Now.AddDays(-10);
+        var r = AvailabilityReport.Build([(created, Now.AddHours(-6), AvailabilityLog.ServerDown), (Now.AddHours(-3), null, null)], created, Now, Utc);
+        Assert.Empty(r.Outages);
+        Assert.Equal(100, r.DayBars[^1].Percent);
+        Assert.Equal([true, null, true], r.Recent.Select(s => s.Online));
+    }
+
+    [Fact]
     public void ShortGapsAreNotListedButCounted()
     {
         var created = Now.AddDays(-1);

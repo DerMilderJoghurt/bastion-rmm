@@ -1,0 +1,92 @@
+@page "/check-packages"
+@model Bastion.Server.Pages.CheckPackages.IndexModel
+@{
+    ViewData["Title"] = "Check-Pakete";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    const string PackageIcon = "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5";
+}
+@Html.AntiForgeryToken()
+
+<div class="page-head">
+    <div class="asg-title">
+        <span class="asg-icon">@Html.Raw(Ico(PackageIcon))</span>
+        <div>
+            <h1>Check-Pakete</h1>
+            <p class="summary">Ein Paket bündelt Checks und bringt sie per Zuweisung auf die passenden Geräte. Mit „Wenn“ und „Sonst“ bekommen Geräte im selben Paket verschiedene Checks.</p>
+        </div>
+    </div>
+    <div class="head-actions">
+        <details class="menu" data-cp-views>
+            <summary class="button secondary">@Html.Raw(Ico("M6 3h12v18l-6-4-6 4z")) <span data-views-name>Vorlagen</span> <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
+            <div class="menu-list right views-menu" data-cp-views-list></div>
+        </details>
+        @if (Model.CanEdit) { <button type="button" class="button" data-cp-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neues Paket</button> }
+    </div>
+</div>
+
+<partial name="_AssignmentTabs" model="true" />
+
+<section class="card dev-filters">
+    <div class="dev-row">
+        <label class="dev-search">
+            @Html.Raw(Ico("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5"))
+            <input type="search" placeholder="Paket, Check oder Zuweisung suchen …" autocomplete="off" spellcheck="false" data-cp-q />
+        </label>
+    </div>
+</section>
+<section class="card">
+    <div class="table-scroll">
+        <table class="devices dev-table asg-table cp-table" data-cols="check-packages" data-cp-list>
+            <thead>
+                <tr>
+                    @if (Model.CanEdit) { <th class="sel"></th> }
+                    <th>Name</th><th class="num">Checks</th><th class="num">Bedingungen</th><th>Zuweisung</th><th class="num">Geräte</th><th>Aktiv</th><th data-filter="off"></th>
+                </tr>
+            </thead>
+            <tbody>
+            @foreach (var p in Model.Rows)
+            {
+                <tr data-id="@p.Id" data-name="@p.Name" data-active="@(p.Enabled ? "1" : "0")" data-devices="@p.Devices" data-find="@($"{p.Name}\n{p.Description}\n{p.Names}\n{string.Join('\n', p.Targets.Select(t => t.Name))}".ToLowerInvariant())" data-href="/check-packages/@p.Id">
+                    <td class="host fav-cell">@await Stars.ButtonAsync("package", p.Id)<a href="/check-packages/@p.Id"><span class="asg-row-icon">@Html.Raw(Ico(PackageIcon))</span>@Data(p.Name)</a>@if (p.Description.Length > 0) { <small class="muted cp-about">@Data(p.Description)</small> }</td>
+                    <td class="num" data-value="@p.Checks">@if (p.Checks == 0) { <span class="muted">0</span> } else { <span class="badge brand" data-tip="@Data(p.Names)">@p.Checks</span> }</td>
+                    <td class="num" data-value="@p.Blocks">@if (p.Blocks == 0) { <span class="muted">—</span> } else { @p.Blocks }</td>
+                    <td class="cp-targets">
+                        @if (p.Everywhere) { <span class="badge brand">Alle Geräte</span> }
+                        else if (p.Targets.Count == 0) { <span class="muted">Noch keine</span> }
+                        else { foreach (var t in p.Targets) { if (t.Href is null) { <span class="tag">@Data(t.Name)</span> } else { <a class="tag" href="@t.Href">@Data(t.Name)</a> } } }
+                    </td>
+                    <td class="num" data-value="@p.Devices"><span class="badge @(p.Devices > 0 ? "ok" : "")">@p.Devices</span></td>
+                    <td data-value="@(p.Enabled ? "Aktiv" : "Inaktiv")"><label class="asg-switch small"><input type="checkbox" role="switch" data-cp-on checked="@p.Enabled" disabled="@(!Model.CanEdit)" aria-label="Paket ein- oder ausschalten" /><span class="asg-switch-track"></span></label></td>
+                    <td class="asg-actions">
+                        @if (Model.CanEdit)
+                        {
+                            <a class="icon-button" href="/check-packages/@p.Id" data-tip="Bearbeiten" aria-label="Bearbeiten">@Html.Raw(Ico("M4 20h4L19 9l-4-4L4 16zM13 7l4 4"))</a>
+                            <button type="button" class="icon-button" data-cp-act="copy" data-tip="Duplizieren">@Html.Raw(Ico("M9 9h11v11H9zM5 15H4V4h11v1"))</button>
+                            <button type="button" class="icon-button danger" data-cp-act="delete" data-tip="Löschen">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"))</button>
+                        }
+                    </td>
+                </tr>
+            }
+            <tr data-cp-empty @(Model.Rows.Count == 0 ? "" : "hidden")><td colspan="8" class="empty-row">@(Model.Rows.Count == 0 ? "Noch kein Check-Paket angelegt." : "Kein Check-Paket passt zur Suche.")</td></tr>
+            </tbody>
+        </table>
+    </div>
+    <div class="dev-foot"><span class="muted" data-cp-count>@Model.Rows.Count @(Model.Rows.Count == 1 ? "Check-Paket" : "Check-Pakete")</span></div>
+</section>
+
+@if (Model.CanEdit)
+{
+    <dialog class="modal" data-cp-create>
+        <form method="dialog" class="modal-body">
+            <div class="modal-head"><h2>Neues Check-Paket</h2></div>
+            <label class="field">Name <input type="text" name="name" maxlength="100" required autocomplete="off" placeholder="zum Beispiel Grundüberwachung Server" /></label>
+            <label class="field">Beschreibung <input type="text" name="description" maxlength="1000" autocomplete="off" /></label>
+            <p class="muted fine">Danach legst du die Checks an und wählst, welche Geräte das Paket bekommen.</p>
+            <div class="modal-actions"><button type="button" class="button secondary" data-close>Abbrechen</button><button type="submit" class="button">Anlegen</button></div>
+        </form>
+    </dialog>
+}
+<script type="application/json" id="package-views">@Html.Raw(Model.ViewsJson.Replace("</", "<\\/"))</script>
+<script src="~/js/views.js" asp-append-version="true"></script>
+<script src="~/js/check-form.js" asp-append-version="true"></script>
+<script src="~/js/check-packages.js" asp-append-version="true"></script>

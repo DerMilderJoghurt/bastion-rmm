@@ -22,8 +22,18 @@ public sealed class MacRustDesk(ILogger logger) : RustDeskProgram(logger)
         try
         {
             await StopAsync(ct);
-            if (Directory.Exists(App)) Directory.Delete(App, true);
-            await CheckedAsync("/usr/bin/ditto", [Path.Combine(mount, "RustDesk.app"), App], TimeSpan.FromMinutes(5), ct);
+            var error = await Actions.AppSwap.RunAsync(App, async () =>
+            {
+                await CheckedAsync("/usr/bin/ditto", [Path.Combine(mount, "RustDesk.app"), App], TimeSpan.FromMinutes(5), ct);
+                return null;
+            });
+            if (error is not null) throw new InvalidOperationException(error);
+        }
+        catch when (File.Exists(Daemon))
+        {
+            // Die alte Fassung ist wieder da und soll weiterlaufen.
+            await StartAsync(CancellationToken.None);
+            throw;
         }
         finally
         {
@@ -35,9 +45,16 @@ public sealed class MacRustDesk(ILogger logger) : RustDeskProgram(logger)
         await CheckedAsync("/bin/chmod", ["-R", "go-w", App], Short, ct);
         await WriteAsync(Daemon, DaemonPlist, ct);
         await WriteAsync(Agent, AgentPlist, ct);
-        await CheckedAsync("/bin/launchctl", ["bootstrap", "system", Daemon], Short, ct);
-        if (await ConsoleUserAsync(ct) is { } uid) await RunAsync("/bin/launchctl", ["bootstrap", $"gui/{uid}", Agent], Short, ct);
+        if (await StartAsync(ct) is { } failed) throw new InvalidOperationException(failed);
         await Task.Delay(TimeSpan.FromSeconds(5), ct);
+    }
+
+    /// <summary>Startet beide Teile. Gibt die Fehlermeldung zum Dienst zurück oder null.</summary>
+    private static async Task<string?> StartAsync(CancellationToken ct)
+    {
+        var (code, output) = await RunAsync("/bin/launchctl", ["bootstrap", "system", Daemon], Short, ct);
+        if (await ConsoleUserAsync(ct) is { } uid) await RunAsync("/bin/launchctl", ["bootstrap", $"gui/{uid}", Agent], Short, ct);
+        return code == 0 ? null : $"launchctl meldet {code}: {LastLine(output) ?? "keine Ausgabe"}";
     }
 
     public override async Task UninstallAsync(CancellationToken ct)

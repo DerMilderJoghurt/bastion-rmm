@@ -15,6 +15,7 @@ public static class AuditActions
         ["account.signout"] = "Eigene Regel zum automatischen Abmelden geändert",
         ["settings.branding"] = "Branding geändert",
         ["settings.signout"] = "Automatisches Abmelden geändert",
+        ["settings.2fa"] = "Zwei-Faktor-Pflicht geändert",
         ["account.password"] = "Eigenes Passwort geändert",
         ["account.totp.enable"] = "Authenticator-App eingerichtet",
         ["account.totp.disable"] = "Authenticator-App entfernt",
@@ -24,6 +25,8 @@ public static class AuditActions
         ["login.recovery"] = "Mit Wiederherstellungscode angemeldet",
         ["user.create"] = "Benutzer angelegt",
         ["user.update"] = "Benutzer geändert",
+        ["user.rename"] = "Benutzername geändert",
+        ["user.2fa.rule"] = "Zwei-Faktor-Pflicht des Benutzers geändert",
         ["user.password"] = "Passwort gesetzt",
         ["user.2fa.reset"] = "2FA zurückgesetzt",
         ["user.unlock"] = "Sperre aufgehoben",
@@ -267,6 +270,7 @@ public static class AuditActions
         ["system.restore"] = "Sicherung von Bastion eingespielt",
         ["system.rollback"] = "Nach misslungenem Update zurückgesetzt",
         ["system.restart"] = "Bastion neu gestartet",
+        ["system.log"] = "Protokoll von Bastion angesehen",
         ["system.update"] = "Update von Bastion gestartet",
         ["system.check"] = "Nach Updates gesucht",
         ["settings.mibs"] = "SNMP-MIBs geändert",
@@ -310,6 +314,7 @@ public static class AuditActions
         ["interface.updates.install"] = "Im Agent-Fenster Updates installiert",
         ["interface.remote.end"] = "Fernwartung am Gerät beendet",
         ["device.type"] = "Gerätetyp geändert",
+        ["device.vm"] = "Verknüpfung mit VM geändert",
         ["device.timezone"] = "Uhr des Geräts umgestellt",
         ["device.maintenance"] = "Wartungsmodus geändert",
         ["site.maintenance"] = "Wartungsmodus des Standorts geändert",
@@ -324,6 +329,32 @@ public static class AuditActions
         ["extension.off"] = "Erweiterung ausgeschaltet",
         ["extension.remove"] = "Erweiterung entfernt",
         ["extension.source"] = "GitHub-Adresse für Erweiterungen geändert",
+        ["check.create"] = "Check angelegt",
+        ["check.update"] = "Check geändert",
+        ["check.on"] = "Check eingeschaltet",
+        ["check.off"] = "Check ausgeschaltet",
+        ["check.delete"] = "Check gelöscht",
+        ["check.detach"] = "Check vom Paket abgekoppelt",
+        ["check.attach"] = "Check wieder mit dem Paket verknüpft",
+        ["check.restore"] = "Check aus dem Paket wiederhergestellt",
+        ["check.run"] = "Check von Hand ausgeführt",
+        ["check.test"] = "Check getestet",
+        ["check.silent"] = "Alarm für Check ausgeschaltet",
+        ["check.loud"] = "Alarm für Check eingeschaltet",
+        ["check.confirmed"] = "Alarm bestätigt",
+        ["check.snooze"] = "Alarm zurückgestellt",
+        ["check.reopen"] = "Alarm wieder als offen gezeigt",
+        ["checkpackage.create"] = "Check-Paket angelegt",
+        ["checkpackage.update"] = "Check-Paket geändert",
+        ["checkpackage.on"] = "Check-Paket eingeschaltet",
+        ["checkpackage.off"] = "Check-Paket ausgeschaltet",
+        ["checkpackage.delete"] = "Check-Paket gelöscht",
+        ["sensor.fetch"] = "Sensor von GitHub geholt",
+        ["sensor.upload"] = "Sensor hochgeladen",
+        ["sensor.test"] = "Sensor an Testgeräte verteilt",
+        ["sensor.release"] = "Sensor für alle freigegeben",
+        ["sensor.withdraw"] = "Sensor zurückgezogen",
+        ["sensor.start"] = "Standardwerte eines Sensors geändert",
         ["packages.add"] = "Paketquelle hinzugefügt",
         ["packages.change"] = "Paketquelle geändert",
         ["packages.on"] = "Paketquelle eingeschaltet",
@@ -404,14 +435,15 @@ public static class AuditActions
         "install" => "token",
         "netdevice" => "network",
         "access" => "page",
-        "system" or "settings" or "agentversion" or "extension" or "packages" => "settings",
+        "system" or "settings" or "agentversion" or "extension" or "packages" or "sensor" => "settings",
+        "checkpackage" => "checkpackage",
         _ => "device",
     };
 
     public static readonly (string Key, string Label)[] Types =
     [
         ("device", "Gerät"), ("network", "Netzwerkgerät"), ("customer", "Kunde"), ("site", "Standort"), ("user", "Benutzer"), ("role", "Rolle"),
-        ("assignment", "Zuweisung"), ("customfield", "Eigenes Feld"), ("token", "Token"), ("page", "Seite"), ("settings", "Einstellungen"),
+        ("assignment", "Zuweisung"), ("customfield", "Eigenes Feld"), ("checkpackage", "Check-Paket"), ("token", "Token"), ("page", "Seite"), ("settings", "Einstellungen"),
     ];
 
     public static string TypeLabel(string type) => Types.FirstOrDefault(t => t.Key == type).Label ?? type;
@@ -428,7 +460,7 @@ public static class AuditActions
     /// <summary>Anfang der Aktion und der Bereich, auf den sie sich bezieht.</summary>
     public static readonly (string Prefix, string Tab)[] TabPrefixes =
     [
-        ("process", "processes"), ("service", "services"), ("autostart", "services"), ("firewall", "firewall"), ("software", "software"), ("apps", "software"), ("updates", "updates"),
+        ("check", "checks"), ("process", "processes"), ("service", "services"), ("autostart", "services"), ("firewall", "firewall"), ("software", "software"), ("apps", "software"), ("updates", "updates"),
         ("localuser", "users"), ("localgroup", "users"), ("adminpassword", "users"), ("adminaccount", "users"),
         ("docker", "docker"), ("vuln", "vulnerabilities"), ("proxmox", "proxmox"), ("hyperv", "hyperv"), ("terminal", "sessions"), ("customfield", "custom"),
         ("remote", "remote"), ("background", "background"), ("files", "files"), ("shell", "shell"), ("events", "events"), ("registry", "registry"), ("connect", "connect"), ("tunnel", "tunnel"),
@@ -437,7 +469,7 @@ public static class AuditActions
 
     public static string AreaLabel(string area) => area switch
     {
-        "processes" => "Taskmanager", "services" => "Dienste", "firewall" => "Firewall", "software" => "Software", "updates" => "Updates", "users" => "Benutzer / Gruppen",
+        "checks" => "Checks", "processes" => "Taskmanager", "services" => "Dienste", "firewall" => "Firewall", "software" => "Software", "updates" => "Updates", "users" => "Benutzer / Gruppen",
         "docker" => "Docker", "vulnerabilities" => "Schwachstellen", "proxmox" => "Proxmox", "hyperv" => "Hyper-V", "sessions" => "Terminalserver", "custom" => "Eigene Felder",
         "remote" => "Fernwartung", "background" => "Hintergrundmodus", "files" => "Dateien", "shell" => "Terminal", "events" => "Ereignisanzeige", "registry" => "Registrierung",
         "connect" => "SSH, RDP, VPN", "tunnel" => "URL im Agentennetz", "rustdesk" => "RustDesk", "chat" => "Chat", _ => area,
@@ -455,7 +487,7 @@ public static class AuditActions
     /// <summary>Nicht rückgängig zu machen, unterbricht jemanden, zeigt ein Geheimnis oder ändert, wer was darf.</summary>
     public static readonly string[] WarningActions =
     [
-        "login.recovery", "logout.revoke", "account.totp.disable", "account.passkey.remove", "user.password", "user.2fa.reset", "user.delete", "user.role", "user.groups", "role.update", "role.delete",
+        "login.recovery", "logout.revoke", "account.totp.disable", "account.passkey.remove", "user.password", "user.rename", "user.2fa.rule", "settings.2fa", "user.2fa.reset", "user.delete", "user.role", "user.groups", "role.update", "role.delete",
         "group.update", "group.members", "group.delete", "permissions", "bootstrap",
         "files.delete", "files.cleanuprun", "autostart.delete", "localgroup.add", "localgroup.remove", "localgroup.delete", "localgroup.drift", "localuser.password", "localuser.admin", "localuser.disable", "localuser.delete",
         "registry.set", "registry.delete", "registry.createkey", "registry.rename", "process.kill", "service.stop", "service.restart", "service.starttype", "service.delete", "service.restore", "share.save", "share.delete", "share.restore", "printer.delete", "cron.delete", "profile.delete", "firewall.profile", "firewall.rule", "firewall.edit", "firewall.delete",
@@ -464,7 +496,7 @@ public static class AuditActions
         "adminpassword.view", "adminpassword.copy", "adminpassword.failed", "adminpassword.delete", "adminaccount.open", "adminaccount.offline", "rustdesk.password.view", "rustdesk.remove",
         "remote.declined", "remote.blocked", "terminal.logoff", "hyperv.stop", "hyperv.restore", "hyperv.deletecheckpoint", "proxmox.stop", "proxmox.rollback", "proxmox.delsnapshot", "docker.stop",
         "vuln.ignore", "vuln.falsepositive", "assignment.delete", "customer.delete", "site.delete", "site.token", "netdevice.remove", "install.token.revoke", "install.token.delete",
-        "agent.update.failed", "agentversion.withdraw", "agentversion.delete", "extension.remove", "packages.remove", "notice.unconfirmed",
+        "agent.update.failed", "agentversion.withdraw", "agentversion.delete", "extension.remove", "packages.remove", "notice.unconfirmed", "check.delete", "check.off", "checkpackage.delete", "checkpackage.off", "sensor.withdraw",
     ];
 
     public static string Severity(string action, bool? success) => CriticalActions.Contains(action) ? Critical : success == false || WarningActions.Contains(action) ? Warning : Info;

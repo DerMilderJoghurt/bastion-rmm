@@ -1,4 +1,4 @@
-// Filter im Spaltenkopf (ab 0.68.8), überall gleich: Trichter anklicken, Werte ankreuzen. Jede Tabelle der Klasse „devices“ bekommt ihn von selbst,
+// Filter im Spaltenkopf (ab 0.68.8), überall gleich: Trichter anklicken, Werte einschließen oder ausschließen (Auswahl in pick.js). Jede Tabelle der Klasse „devices“ bekommt ihn von selbst,
 // auch in Dialogen und wenn ein Skript sie erst später baut. Lädt eine Liste nur einen Teil ihrer Zeilen ins Fenster, meldet sie sich mit
 // bastionFilter.attach an, dann gilt der Filter für alle Einträge. Kommen die Zeilen seitenweise vom Server, fragt sie ihn selbst und nutzt nur popup.
 //   data-filter="off" am th          Spalte ohne Filter
@@ -6,7 +6,7 @@
 //   data-filter="…" an der Zelle     Wert zum Filtern statt des Textes (mehrere durch Zeilenumbruch getrennt)
 (() => {
     'use strict';
-    const Empty = '(leer)', MaxShown = 300;
+    const Empty = '(leer)';
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
     const Funnel = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 7v6l-4 2v-8z" /></svg>';
     const slug = text => text.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'x';
@@ -60,107 +60,50 @@
     }
 
     // ---- Auswahl ----
-    let pop = null, anchor = null;
-    function close() { pop?.remove(); if (anchor) anchor.setAttribute('aria-expanded', 'false'); pop = anchor = null; }
-    /**
-     * Öffnet die Werte einer Spalte unter dem Knopf, ein zweiter Klick schließt sie.
-     * load() liefert Einträge [Wert, Anzahl, Beschriftung], auch als Promise. change() läuft nach jeder Änderung an chosen.
-     * range = Zahlenspalte: dazu Felder von/bis, gewählt steht der Bereich als „2..5“ in chosen.
-     */
-    async function popup(button, { label, load, chosen, change, range = false }) {
-        const again = anchor === button;
-        close();
-        if (again) return;
-        anchor = button; button.setAttribute('aria-expanded', 'true');
-        const box = pop = el('div', 'col-filter'), search = el('input', 'col-filter-q'), list = el('div', 'col-filter-list'), foot = el('div', 'col-filter-foot');
-        box.dataset.colFilter = ''; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', `${label} filtern`);
-        search.type = 'search'; search.placeholder = 'Werte suchen …'; search.setAttribute('aria-label', 'Werte suchen');
-        list.append(el('p', 'muted fine', 'Wird geladen …'));
-        const small = (text, run) => { const b = el('button', 'button ghost small', text); b.type = 'button'; b.addEventListener('click', run); foot.append(b); return b; };
-        const hits = small('Alle Treffer wählen', () => { for (const [v] of found()) chosen.add(v); change(); draw(); }), reset = small('Zurücksetzen', () => { chosen.clear(); change(); close(); });
-        box.append(search, list);
-        const between = range ? spans() : null;
-        if (between) box.append(between.row);
-        box.append(foot);
-        (button.closest('dialog') || document.body).append(box);
-        place(box, button);
-        search.focus({ preventScroll: true });
-        let values;
-        try { values = [...await load()]; } catch { values = null; }
-        if (pop !== box) return;
-        if (!values) { list.replaceChildren(el('p', 'muted fine', 'Die Werte konnten nicht geladen werden.')); return; }
-        // Gewählte Werte, die es unter den übrigen Filtern gerade nicht gibt, müssen sich trotzdem abwählen lassen.
-        for (const v of chosen) if (!values.some(x => x[0] === v) && !(range && Range.test(v))) values.push([v, 0]);
-        const name = v => v[2] ?? v[0];
-        values.sort((a, b) => chosen.has(b[0]) - chosen.has(a[0]) || (range ? order(a[0], b[0]) : order(name(a), name(b))));
-        function spans() {
-            const now = Range.exec([...chosen].find(v => Range.test(v)) || '..'), row = el('div', 'col-filter-range');
-            const field = (text, value) => { const i = el('input'); i.type = 'number'; i.min = 0; i.step = 1; i.value = value; i.setAttribute('aria-label', `${label} ${text}`); row.append(el('span', 'muted', text), i); return i; };
-            const from = field('von', now[1]), to = field('bis', now[2]);
-            const set = () => {
-                for (const v of [...chosen]) if (Range.test(v)) chosen.delete(v);
-                const n = i => /^\d{1,6}$/.test(i.value) ? String(+i.value) : '';
-                if (n(from) || n(to)) chosen.add(`${n(from)}..${n(to)}`);
-                reset.disabled = !chosen.size; change();
-            };
-            from.addEventListener('input', set); to.addEventListener('input', set);
-            const some = el('button', 'button ghost small', 'mind. 1'); some.type = 'button';
-            some.addEventListener('click', () => { from.value = 1; to.value = ''; set(); });
-            row.append(some);
-            return { row };
-        }
-        function found() { const q = search.value.trim().toLowerCase(); return values.filter(v => name(v).toLowerCase().includes(q)); }
-        function draw() {
-            const list0 = found();
-            hits.hidden = !search.value.trim() || !list0.length;
-            reset.disabled = !chosen.size;
-            list.replaceChildren(...list0.slice(0, MaxShown).map(v => {
-                const l = el('label', 'check'), cb = el('input'), t = el('span', '', name(v));
-                cb.type = 'checkbox'; cb.checked = chosen.has(v[0]); t.title = name(v);
-                cb.addEventListener('change', () => { cb.checked ? chosen.add(v[0]) : chosen.delete(v[0]); reset.disabled = !chosen.size; change(); });
-                l.append(cb, t, el('span', 'muted', v[1].toLocaleString(bastionLang.numbers)));
-                return l;
-            }));
-            if (list0.length > MaxShown) list.append(el('p', 'muted fine', `${(list0.length - MaxShown).toLocaleString(bastionLang.numbers)} weitere Werte, bitte suchen.`));
-            if (!list0.length) list.append(el('p', 'muted fine', values.length ? 'Kein Wert passt zur Suche.' : 'Keine Werte.'));
-        }
-        search.addEventListener('input', draw);
-        search.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); if (!hits.hidden) hits.click(); } });
-        draw();
-        place(box, button);
+    // Gewählt ist überall { in, out }: eingeschlossene und ausgeschlossene Werte (ab 0.76.0). In der Adresse, in Vorlagen und beim Server steht ein
+    // ausgeschlossener Wert mit „!“ davor. Alte Vorlagen ohne Ausschlüsse gelten damit unverändert.
+    const none = () => ({ in: new Set(), out: new Set() });
+    const size = c => c ? c.in.size + c.out.size : 0;
+    const same = v => v;
+    /** Aus Texten wird die Auswahl, open() macht aus einem gespeicherten Wert den angezeigten. */
+    function parse(list, open = same) {
+        const c = none();
+        for (const v of list || []) if (v.startsWith('!')) c.out.add(open(v.slice(1))); else c.in.add(open(v));
+        return c;
     }
-    function place(box, button) {
-        const r = button.getBoundingClientRect(), w = box.offsetWidth, h = box.offsetHeight;
-        const below = innerHeight - r.bottom - 12;
-        box.style.left = Math.max(8, Math.min(r.left - 8, innerWidth - w - 8)) + 'px';
-        box.style.top = (h <= below || below > r.top ? r.bottom + 4 : Math.max(8, r.top - h - 4)) + 'px';
-    }
-    document.addEventListener('pointerdown', e => { if (pop && !pop.contains(e.target) && !anchor.contains(e.target)) close(); }, true);
-    // Esc schließt nur die Auswahl, nicht den Dialog darunter.
-    document.addEventListener('keydown', e => { if (pop && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); const b = anchor; close(); b.focus(); } }, true);
-    addEventListener('resize', close);
-    document.addEventListener('scroll', e => { if (pop && !pop.contains(e.target)) close(); }, true);
+    const build = (c, keep = same) => [...[...c.in].map(keep), ...[...c.out].map(v => '!' + keep(v))];
+    /** Passt, was mindestens einen eingeschlossenen und keinen ausgeschlossenen Wert hat. */
+    const fits = (c, values, test = (set, v) => set.has(v)) => (!c.in.size || values.some(v => test(c.in, v))) && !(c.out.size && values.some(v => test(c.out, v)));
+    /** Öffnet die Werte einer Spalte unter dem Knopf, ein zweiter Klick schließt sie. load() liefert [Wert, Anzahl, Beschriftung], auch als Promise. */
+    const popup = (button, o) => window.bastionPick.open(button, { ...o, order: o.range ? (a, b) => order(a[0], b[0]) : (a, b) => order(a[2] ?? a[0], b[2] ?? b[0]) });
 
-    /** Knopf mit dem Trichter für einen Spaltenkopf. mark(n) zeigt, wie viele Werte aktiv sind. */
+    /** Knopf mit dem Trichter für einen Spaltenkopf. mark(chosen) zeigt, wie viele Werte ein- und ausgeschlossen sind. */
     function button(label, click) {
         const b = el('button', 'th-filter');
         b.type = 'button'; b.innerHTML = Funnel; b.setAttribute('aria-haspopup', 'dialog'); b.setAttribute('aria-expanded', 'false');
         b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); click(b); });
         b.addEventListener('dblclick', e => e.stopPropagation());
-        const count = el('span', 'th-filter-n'); b.append(count);
-        b.mark = n => {
-            if (count.textContent !== (n ? String(n) : '')) count.textContent = n || '';
-            b.closest('th')?.classList.toggle('filtered', n > 0);
-            const text = `${label} filtern${n ? `, ${n} ${n === 1 ? 'Wert' : 'Werte'} aktiv` : ''}`;
-            if (b.getAttribute('aria-label') !== text) { b.setAttribute('aria-label', text); b.dataset.tip = n ? `${n} ${n === 1 ? 'Wert' : 'Werte'} gewählt` : 'Filtern'; }
+        const plus = el('span', 'th-filter-n'), minus = el('span', 'th-filter-n out'); b.append(plus, minus);
+        const set = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+        b.mark = chosen => {
+            const i = chosen?.in.size ?? 0, o = chosen?.out.size ?? 0;
+            set(plus, i ? String(i) : ''); set(minus, o ? '−' + o : '');
+            const th = b.closest('th');
+            th?.classList.toggle('filtered', i + o > 0); th?.classList.toggle('filtered-out', !i && o > 0);
+            const parts = [i && `${i} ${bastionSay('eingeschlossen')}`, o && `${o} ${bastionSay('ausgeschlossen')}`].filter(Boolean).join(', ');
+            const text = `${label} filtern` + (parts && ': ' + parts);
+            if (b.getAttribute('aria-label') !== text) { b.setAttribute('aria-label', text); b.dataset.tip = parts || 'Filtern'; }
         };
-        b.mark(0);
+        b.mark(null);
         return b;
     }
 
-    // Gewählte Werte stehen in der Adresse und in Vorlagen auf Deutsch. „=“ davor heißt: ein Name, der nur zufällig wie ein Text aussieht.
-    const pack = v => v.startsWith('=') || bastionGerman(v) === v && bastionSay(v) !== v ? '=' + v : bastionGerman(v);
+    // Gewählte Werte stehen in der Adresse und in Vorlagen auf Deutsch. „=“ davor heißt: ein Name, der nur zufällig wie ein Text oder ein Ausschluss aussieht.
+    const pack = v => /^[=!]/.test(v) || bastionGerman(v) === v && bastionSay(v) !== v ? '=' + v : bastionGerman(v);
     const unpack = v => v.startsWith('=') ? v.slice(1) : bastionSay(v);
+
+    // Beim Server bleibt ein Wert, wie er ist, nur ein echtes „!“ am Anfang braucht ein „=“ davor (Recent/Picked.cs liest es genauso).
+    const guard = v => /^(!|=[=!])/.test(v) ? '=' + v : v, unguard = v => /^=(!|=[=!])/.test(v) ? v.slice(1) : v;
 
     // ---- Adresse ----
     // So lässt sich eine gefilterte Liste neu laden, als Lesezeichen ablegen und weitergeben.
@@ -210,15 +153,19 @@
     function columns({ table, cols, items, value, label, change, load, range, name, prefix = 'f' }) {
         const buttons = new Map(), show = bar(table);
         // Kommen die Werte vom Server, bleiben sie so, wie er sie kennt.
-        const [keep, open] = load ? [v => v, v => v] : [pack, unpack];
+        const [keep, open] = load ? [guard, unguard] : [pack, unpack];
+        const known = new WeakMap();
+        /** Auswahl einer Spalte, einmal gelesen je gespeicherter Liste. */
+        const chosenOf = k => { const list = cols()[k]; if (!list?.length) return null; let c = known.get(list); if (!c) known.set(list, c = parse(list, v => clean(open(v)))); return c; };
         const values = (item, k) => [value(item, k)].flat().map(clean);
-        const pass = (item, except) => Object.entries(cols()).every(([k, list]) => k === except || !list?.length || values(item, k).some(v => list.some(x => range?.(k) ? covers(v, x) : clean(open(x)) === v)));
-        const set = (k, chosen) => { if (chosen.size) cols()[k] = [...chosen].map(keep); else delete cols()[k]; change(); };
+        const within = (set, v) => [...set].some(x => covers(v, x));
+        const pass = (item, except) => Object.keys(cols()).every(k => { const c = k === except ? null : chosenOf(k); return !c || fits(c, values(item, k), range?.(k) ? within : undefined); });
+        const set = (k, chosen) => { if (size(chosen)) cols()[k] = build(chosen, keep); else delete cols()[k]; change(); };
         return {
             pass,
             button(k) {
                 const b = button(label(k), btn => {
-                    const chosen = new Set((cols()[k] || []).map(v => clean(open(v))));
+                    const chosen = parse(cols()[k], v => clean(open(v)));
                     popup(btn, {
                         label: label(k), chosen, change: () => set(k, chosen), range: !!range?.(k),
                         load() {
@@ -235,7 +182,7 @@
             /** Nach jedem Zeichnen: Zahlen an den Köpfen, Zeile über der Tabelle, Adresse. */
             draw(shown, total) {
                 const now = Object.fromEntries(Object.entries(cols()).filter(([, v]) => v?.length));
-                for (const [k, b] of buttons) b.mark(now[k]?.length || 0);
+                for (const [k, b] of buttons) b.mark(chosenOf(k));
                 show(shown, total, Object.keys(now).length > 0, () => { for (const k of Object.keys(cols())) delete cols()[k]; change(); }, undefined, Object.keys(now).filter(k => !buttons.get(k)?.closest('th')?.isConnected || buttons.get(k).closest('.col-off')).map(label));
                 url.write(now, prefix);
             },
@@ -272,16 +219,16 @@
 
     function create(table, source = null) {
         const inside = source?.url === false || !!table.closest('dialog, tr'), prefix = inside ? null : table.dataset.filterKey || (numbered++ ? `f${numbered}` : 'f');
-        const state = new Map(Object.entries(prefix ? url.read(prefix) : {}).map(([k, v]) => [k, new Set(v.map(unpack))]));
+        const state = new Map(Object.entries(prefix ? url.read(prefix) : {}).map(([k, v]) => [k, parse(v, unpack)]));
         const show = bar(table);
         let built = new WeakMap();
-        const active = () => [...state.values()].some(s => s.size);
+        const active = () => [...state.values()].some(size);
         /** Gefilterte Spalten, die gerade ausgeblendet sind. */
-        const unseen = () => t.heads.filter(h => state.get(h.key)?.size && h.th.classList.contains('col-off')).map(h => h.label);
+        const unseen = () => t.heads.filter(h => size(state.get(h.key)) && h.th.classList.contains('col-off')).map(h => h.label);
         const rowOf = item => { if (!source) return item; let tr = built.get(item); if (!tr) built.set(item, tr = item instanceof HTMLTableRowElement ? item : source.row(item)); return tr; };
         const passes = (item, except) => {
             const cols = t.heads;
-            return cols.every(h => h.key === except || !state.get(h.key)?.size || valuesOf(cellAt(rowOf(item), h.col)).some(v => state.get(h.key).has(v)));
+            return cols.every(h => h.key === except || !size(state.get(h.key)) || fits(state.get(h.key), valuesOf(cellAt(rowOf(item), h.col))));
         };
         /** Zeilen mit Daten. Eine Zeile über die ganze Breite ist ein Hinweis oder gehört zur Zeile darüber. */
         const wide = tr => tr.cells.length === 1 && t.heads.width > 1 && tr.cells[0].colSpan > 1;
@@ -303,12 +250,15 @@
             /** Einträge haben sich geändert, ohne neu zu sein. */
             refresh() { built = new WeakMap(); },
             /** Die Liste zeigt etwas anderes, etwa einen anderen Ordner. */
+            /** Auswahl als { spalte: [werte] }, etwa für eine Vorlage. */
+            read: () => Object.fromEntries([...state].filter(([, s]) => size(s)).map(([k, s]) => [k, build(s, pack)])),
+            write(cols) { state.clear(); for (const [k, v] of Object.entries(cols || {})) state.set(k, parse(v, unpack)); changed(); },
             clear() { if (active()) { state.clear(); if (prefix) url.write({}, prefix); sync(); } },
             sync,
         };
         function reset() { state.clear(); changed(); }
         function changed() {
-            if (prefix) url.write(Object.fromEntries([...state].filter(([, s]) => s.size).map(([k, s]) => [k, [...s].map(pack)])), prefix);
+            if (prefix) url.write(t.read(), prefix);
             sync();
             if (source) source.change(); else filterRows();
             table.dispatchEvent(new CustomEvent('bastion:filter', { bubbles: true }));
@@ -326,12 +276,12 @@
                     b = button(h.label, btn => {
                         const now = t.heads.find(x => x.th === btn.closest('th'));
                         if (!now) return;
-                        if (!state.has(now.key)) state.set(now.key, new Set());
+                        if (!state.has(now.key)) state.set(now.key, none());
                         popup(btn, { label: now.label, load: () => counts(now), chosen: state.get(now.key), change: changed });
                     });
                     h.th.append(b);
                 }
-                b.mark(state.get(h.key)?.size || 0);
+                b.mark(state.get(h.key));
             }
         }
         function filterRows() {
@@ -369,10 +319,13 @@
         }
     }
     window.bastionFilter = {
-        popup, button, url, bar, columns, shared, clean, Empty,
+        popup, button, url, bar, columns, shared, clean, Empty, none, size, fits,
+        /** Auswahl aus Texten und zurück, in der Schreibweise des Servers. */
+        parse: list => parse(list, unguard), build: chosen => build(chosen, guard),
         /** items() = alle Einträge nach den übrigen Filtern der Liste, row(eintrag) = Zeile dazu, change() = Liste neu zeichnen, ab Seite 1.
             url: false = nicht in der Adresse. Sind die Einträge schon Zeilen, braucht es row nicht. */
         attach: (table, source) => create(table, source),
+        of: table => tables.get(table) ?? create(table),
     };
     document.addEventListener('change', e => {
         const table = e.target.closest?.('thead') && e.target.closest('table'), t = table && tables.get(table);

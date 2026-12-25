@@ -34,11 +34,14 @@ public class CockpitTests
         var old = CockpitLayout.Parse("""["removed","status"]""");
         Assert.DoesNotContain("removed", old.Tiles);
         Assert.Contains("total", old.Tiles);
-        Assert.Equal(["software-updates", "heartbeats"], old.Sections);
+        Assert.Equal(["software-updates", "heartbeats", "current-alarms"], old.Sections);
 
         var layout = CockpitLayout.Parse("""{"tiles":["ram","<script>","total","ram"],"sections":["updates","status","nichts"]}""");
         Assert.Equal(["ram", "total"], layout.Tiles);
-        Assert.Equal(["status"], layout.Sections);
+        // Die Kachel „Störungen“ gibt es seit 0.76.1 nicht mehr. Wer sie gespeichert hat, behält den Rest.
+        Assert.Equal(["online", "servers"], CockpitLayout.Parse("""{"tiles":["online","faults","servers"],"sections":[]}""").Tiles);
+        // Die Karte „Aktuelle Alarme“ gab es beim Speichern noch nicht, sie kommt von selbst dazu.
+        Assert.Equal(["status", "current-alarms"], layout.Sections);
         Assert.Equal(layout.Tiles, CockpitLayout.Parse(layout.ToJson()).Tiles);
         Assert.Empty(CockpitLayout.Parse("""{"tiles":[],"sections":[]}""").Tiles);
     }
@@ -50,6 +53,9 @@ public class CockpitTests
         var to = T0.AddHours(100);
         Assert.Equal(.5, Availability.Share([P(-10, 30), P(20, 40), P(90, 200)], T0, to)!.Value, 6);
         Assert.Null(Availability.Share([], T0, T0));
+        // Von Stunde 30 bis 60 in Wartung, davon war das Gerät 25 Stunden nicht da.
+        Assert.Equal(40 / 75.0, Availability.Share([P(0, 35), P(75, 80)], T0, to, [new(T0.AddHours(30), T0.AddHours(60))])!.Value, 6);
+        Assert.Null(Availability.Share([], T0, to, [new(T0.AddMinutes(-5), to)]));
         Assert.Equal(TimeSpan.FromHours(50), Availability.LongestGap([P(-10, 30), P(20, 40), P(90, 200)], T0, to));
         Assert.Equal(TimeSpan.FromHours(60), Availability.LongestGap([P(0, 40)], T0, to));
         Assert.Equal(TimeSpan.Zero, Availability.LongestGap([P(0, 100)], T0, to));

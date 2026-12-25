@@ -116,14 +116,14 @@ public sealed partial class DetailsModel
         public bool Primary { get; set; }
     }
 
-    public async Task<IActionResult> OnPostContactAsync(Guid id, [FromForm] ContactInput input, CancellationToken ct)
+    public async Task<IActionResult> OnPostContactAsync(Guid id, [FromForm] ContactInput input, Guid? back, CancellationToken ct)
     {
         var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEdit, false, ct);
         if (customer is null) return denied!;
         var name = Validation.Clean(input.Name, 200);
         var email = Validation.Clean(input.Email, 200);
-        if (name.Length == 0) return Fail(id, "contacts", "Bitte einen Namen angeben.");
-        if (email.Length > 0 && !email.Contains('@')) return Fail(id, "contacts", "Die E-Mail-Adresse ist ungültig.");
+        if (name.Length == 0) return ToContacts(id, back, "Bitte einen Namen angeben.", bad: true);
+        if (email.Length > 0 && !email.Contains('@')) return ToContacts(id, back, "Die E-Mail-Adresse ist ungültig.", bad: true);
         if (input.SiteId is { } site && !await db.Sites.AnyAsync(s => s.Id == site && s.CustomerId == id, ct)) return BadRequest();
         CustomerContactEntity? contact;
         if (input.ContactId is { } cid)
@@ -148,10 +148,10 @@ public sealed partial class DetailsModel
         if (input.Primary)
             await db.CustomerContacts.Where(c => c.CustomerId == id && c.Id != contact.Id).ExecuteUpdateAsync(u => u.SetProperty(c => c.IsPrimary, false), ct);
         await audit.WriteAsync("customer.contact", customer, $"{name} {(input.ContactId is null ? "angelegt" : "geändert")}", ct);
-        return Back(id, "contacts", $"Ansprechpartner „{name}“ gespeichert.");
+        return ToContacts(id, back, $"Ansprechpartner „{name}“ gespeichert.");
     }
 
-    public async Task<IActionResult> OnPostDeleteContactAsync(Guid id, Guid contactId, CancellationToken ct)
+    public async Task<IActionResult> OnPostDeleteContactAsync(Guid id, Guid contactId, Guid? back, CancellationToken ct)
     {
         var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEdit, false, ct);
         if (customer is null) return denied!;
@@ -160,7 +160,14 @@ public sealed partial class DetailsModel
         db.CustomerContacts.Remove(contact);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("customer.contact", customer, $"{contact.Name} gelöscht", ct);
-        return Back(id, "contacts", $"Ansprechpartner „{contact.Name}“ gelöscht.");
+        return ToContacts(id, back, $"Ansprechpartner „{contact.Name}“ gelöscht.");
+    }
+
+    /// <summary>Zurück dorthin, wo der Ansprechpartner bearbeitet wurde: zum Standort oder zum Kunden.</summary>
+    private RedirectToPageResult ToContacts(Guid id, Guid? site, string message, bool bad = false)
+    {
+        var back = bad ? Fail(id, "contacts", message) : Back(id, "contacts", message);
+        return site is { } to ? RedirectToPage("/Sites/Details", new { id = to }) : back;
     }
 
     // ---------- Verknüpfungen ----------

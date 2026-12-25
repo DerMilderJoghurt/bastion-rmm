@@ -18,14 +18,14 @@ public static class CockpitCatalog
         Refresh = "M20 11a8 8 0 0 0-14.3-4M4 4v4h4M4 13a8 8 0 0 0 14.3 4M20 20v-4h-4", Shield = "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z", Power = "M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0",
         Box = "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9", Cross = "M6 6l12 12M18 6L6 18", Disk = "M4 6h16v12H4zM8 14h.01M12 14h4", Lock = "M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3",
         Chip = "M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4", Calendar = "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4", Key = "M15 9a4 4 0 1 0-3.5 4L10 15H8v2H6v3H3v-3l6.3-6.3",
-        List = "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01", Net = "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4", People = "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3 20c0-3.5 2.5-6 6-6s6 2.5 6 6M16 4.5a3.5 3.5 0 0 1 0 6.5M18 14.5c2 .8 3 2.8 3 5.5";
+        Bell = "M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4", List = "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01", Net = "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4", People = "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3 20c0-3.5 2.5-6 6-6s6 2.5 6 6M16 4.5a3.5 3.5 0 0 1 0 6.5M18 14.5c2 .8 3 2.8 3 5.5";
 
     public static readonly IReadOnlyList<CockpitTile> All =
     [
         new("total", Overview, "Geräte gesamt", "Alle Geräte, die du sehen darfst", Screen),
         new("online", Overview, "Online-Geräte", "Geräte, die jetzt mit Bastion verbunden sind", Check),
-        new("faults", Overview, "Störungen", "Server, die ohne Ankündigung fehlen", Warn),
-        new("servers", Overview, "Server offline", "Server ohne Verbindung, auch kontrolliert heruntergefahrene", Server),
+        new("alarms", Overview, "Offene Alarme", "Checks mit Warnung oder Kritisch, um die sich noch niemand gekümmert hat", Bell, Permissions.ChecksView),
+        new("servers", Overview, "Geräte offline", "Server, Netzwerkgeräte und überwachte Clients, die ohne Ankündigung weg sind. Heruntergefahrene und solche in Wartung stehen daneben. Ein Klick zeigt alle, die nicht online sind.", Server),
         new("clients", Overview, "Clients offline", "Notebooks und Desktops ohne Verbindung", Laptop),
         new("customers", Overview, "Kunden", "Kunden, die du sehen darfst", House, Permissions.CustomersView),
         new("impaired", Overview, "Agent beeinträchtigt", "Geräte, deren Agent wiederholt Fehler meldet oder beim Update hängt", Pulse),
@@ -36,7 +36,7 @@ public static class CockpitCatalog
         new("contact-days", Fleet, "Tage mit Kontakt", "Anteil der Tage, an denen sich die Geräte mindestens einmal gemeldet haben, über 30 Tage", Calendar),
         new("longest-gap", Fleet, "Längste Lücke", "Längste Zeit ohne Verbindung bei einem Gerät in den letzten 30 Tagen, ohne kontrolliertes Herunterfahren", Clock),
         new("new", Fleet, "Neue Geräte", "In den letzten 30 Tagen angemeldet", Plus),
-        new("removed", Fleet, "Entfernte Geräte", "In den letzten 30 Tagen entfernt", Bin, Global: true),
+        new("removed", Fleet, "Entfernte Geräte", "In den letzten 30 Tagen aus Bastion entfernt oder deinstalliert, auch Netzwerkgeräte", Bin, Global: true),
         new("maintenance", Fleet, "In Wartung", "Geräte im Wartungsmodus, auch über Kunde oder Standort", Wrench),
         new("maintenance-customers", Fleet, "Kunden in Wartung", "Kunden mit mindestens einem Gerät im Wartungsmodus", House),
 

@@ -25,6 +25,8 @@ public sealed partial class InstallJobs(ILogger logger)
         public DateTimeOffset? FinishedUtc;
         public int? ExitCode;
         public string? Message;
+        /// <summary>Protokoll des Installationsprogramms, wenn es eins gibt.</summary>
+        public string? Log;
     }
 
     private readonly object _gate = new();
@@ -93,7 +95,10 @@ public sealed partial class InstallJobs(ILogger logger)
             async Task<int> Run(PackageCommand command, bool asUser)
             {
                 job.Output.Line($"[start] {command.Display} runAs={(asUser ? "Benutzer" : "System")}");
-                var exit = asUser && OperatingSystem.IsWindows() ? await RunAsUserAsync(job.Output, command) : await RunProcessAsync(job, command);
+                var (logged, file) = InstallerLog.For(command, asUser);
+                int exit;
+                try { exit = asUser && OperatingSystem.IsWindows() ? await RunAsUserAsync(job.Output, command) : await RunProcessAsync(job, logged); }
+                finally { job.Log = InstallerLog.Take(file) ?? job.Log; }
                 job.Output.Line($"[ende] Exit-Code {exit}");
                 return exit;
             }
@@ -104,7 +109,7 @@ public sealed partial class InstallJobs(ILogger logger)
                 return;
             }
             var code = await Run(cmd, job.RunAs == "user");
-            var failure = AppManagers.Failure(cmd, code, LastLine(job));
+            var failure = AppManagers.Failure(cmd, code, LastLine(job), job.Output.ToString());
             Done(job, failure is null, code, failure);
         }
         catch (Exception ex)
@@ -123,6 +128,9 @@ public sealed partial class InstallJobs(ILogger logger)
     {
         lock (_gate) { job.Status = ok ? "ok" : "failed"; job.ExitCode = code; job.Message = message; job.FinishedUtc = DateTimeOffset.UtcNow; }
         if (message is not null) Append(job, $"[fehler] {message}\n");
+        InstallReports.Add(job.Op switch { "appupgrade" => InstallActions.Upgrade, "appuninstall" => InstallActions.Uninstall, _ => InstallActions.Install }, $"{job.Manager}:{job.Package}", job.Name, job.Manager,
+            ok ? null : message ?? "", code, job.Output.ToString(), job.Log, job.Version, job.Id, job.RunAs == "user", !string.IsNullOrWhiteSpace(job.Extra));
+        job.Log = null;
         if (job.Op == "appupgrade") Upgraded?.Invoke($"{job.Manager}:{job.Package}", job.Name, ok ? null : message ?? "Die Aktualisierung ist fehlgeschlagen.");
         Completed?.Invoke(job.Id, ok, message);
     }

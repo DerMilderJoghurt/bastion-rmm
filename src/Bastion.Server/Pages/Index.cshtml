@@ -20,38 +20,38 @@
     </div>
 }
 
-<section class="dev-top" data-devices data-can="@can" data-filter="@Model.Filter">
+<section class="dev-top" data-devices data-can="@can">
     <h1 class="dev-title">Geräte</h1>
     <div class="dev-row">
-        <p class="summary" data-dev-summary>@Model.Devices.Count(d => d.Online) von @Model.Devices.Count online@(Model.FilterLabel is null ? "" : $" · {Model.FilterLabel}")</p>
+        <p class="summary" data-dev-summary>@Model.Devices.Count(d => d.Online) von @Model.Devices.Count online</p>
         <label class="dev-search">
             @Html.Raw(Ico("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5"))
             <input type="search" placeholder="In eingeblendeten Spalten suchen" autocomplete="off" spellcheck="false" data-dev-q />
         </label>
         <div class="dev-field" data-tip="Kunde / Standort">
-            <select class="select" data-dev-scope aria-label="Kunde / Standort">
-                <option value="" selected="@(Model.Filter == "")">Alle Kunden und Standorte</option>
-                @if (Model.CanSeeUnassigned) { <option value="none" selected="@(Model.Filter == "none")">Nicht zugeordnet</option> }
+            <select class="select" data-pick data-dev-scope aria-label="Kunde / Standort">
+                <option value="">Alle Kunden und Standorte</option>
+                @if (Model.CanSeeUnassigned) { <option value="none">Nicht zugeordnet</option> }
                 @foreach (var group in Model.SiteOptions.GroupBy(s => (s.CustomerId, s.CustomerName)))
                 {
                     <optgroup label="@group.Key.CustomerName">
-                        <option value="c:@group.Key.CustomerId" selected="@(Model.Filter == $"c:{group.Key.CustomerId}")">Alle Standorte von @Data(group.Key.CustomerName)</option>
+                        <option value="c:@group.Key.CustomerId">Alle Standorte von @Data(group.Key.CustomerName)</option>
                         @foreach (var s in group)
                         {
-                            <option value="s:@s.SiteId" selected="@(Model.Filter == $"s:{s.SiteId}")">@Data(s.SiteName)</option>
+                            <option value="s:@s.SiteId">@Data(s.SiteName)</option>
                         }
                     </optgroup>
                 }
             </select>
         </div>
         <div class="dev-field" data-tip="Geräte-Tag">
-            <select class="select" data-dev-tag aria-label="Geräte-Tag">
+            <select class="select" data-pick data-dev-tag aria-label="Geräte-Tag">
                 <option value="">Alle Tags</option>
                 @foreach (var t in allTags) { <option value="@t">@t</option> }
             </select>
         </div>
         <button type="button" class="icon-button" data-dev-refresh aria-label="Aktualisieren" data-tip="Aktualisieren (geschieht alle 15 Sekunden von selbst)">@Html.Raw(Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"))</button>
-        @if (Model.Can["edit"]) { <button type="button" class="button secondary" data-network-device="@Model.NetworkDefaults" data-tip="Netzwerkgerät hinzufügen">@Html.Raw(Ico("M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4")) Netzwerkgerät</button> }
+        @if (Model.Can["edit"]) { <button type="button" class="button secondary" data-network-device="{}" data-dev-add-network data-tip="Netzwerkgerät hinzufügen">@Html.Raw(Ico("M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4")) Netzwerkgerät</button> }
         <details class="menu" data-dev-views>
             <summary class="button secondary">@Html.Raw(Ico("M6 3h12v18l-6-4-6 4z")) <span data-views-name>Vorlagen</span> <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
             <div class="menu-list right views-menu" data-dev-views-list></div>
@@ -71,7 +71,7 @@
             <button type="button" class="chip" data-quick="server">Nur Server <span data-count></span></button>
             <button type="button" class="chip" data-quick="network" hidden>Nur Netzwerkgeräte <span data-count></span></button>
             <button type="button" class="chip" data-quick="online">Nur Online <span data-count></span></button>
-            <button type="button" class="chip" data-quick="fault" data-tip="Server, die ohne Ankündigung nicht mehr erreichbar sind">Störung <span data-count></span></button>
+            <button type="button" class="chip" data-quick="fault" data-tip="Überwachte Geräte, die ohne Ankündigung nicht mehr erreichbar sind">Störung <span data-count></span></button>
             <button type="button" class="chip" data-quick="warning" hidden>Warnung <span data-count></span></button>
             <button type="button" class="chip" data-quick="problems" data-tip="Agent veraltet, meldet wiederholt Fehler oder wird entfernt">Agent-Probleme <span data-count></span></button>
             <button type="button" class="chip" data-quick="maintenance">In Wartung <span data-count></span></button>

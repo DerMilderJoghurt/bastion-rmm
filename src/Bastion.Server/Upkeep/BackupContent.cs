@@ -26,8 +26,8 @@ public static class BackupContent
     private const string Manifest = "manifest.json", TablePrefix = "table/", FilePrefix = "file/", Rows = "rows.json", History = "__EFMigrationsHistory";
 
     /// <summary>Eigene Ordner der Wartung. Sie gehören nicht in die Sicherung und bleiben beim Einspielen stehen.</summary>
-    public const string BackupFolder = "backups", RestoreFolder = "restore", UpdaterFolder = "updater";
-    internal static bool IsOwn(string name) => name is BackupFolder or RestoreFolder or UpdaterFolder;
+    public const string BackupFolder = "backups", RestoreFolder = "restore", UpdaterFolder = "updater", LogFolder = "logs";
+    internal static bool IsOwn(string name) => name is BackupFolder or RestoreFolder or UpdaterFolder or LogFolder;
     /// <summary>Den Ordner legt das Dateisystem selbst an, lesen darf ihn nur root.</summary>
     internal static bool Skips(string name) => IsOwn(name) || name == "lost+found";
 

@@ -83,7 +83,7 @@
         if (s.computer) store(InstalledKey, null); else if (s.client) store(InstalledKey, { version: s.client }); else return;
         showUpdate();
     }
-    const versions = old => { const p = el('p'); p.append('Auf diesem PC: ', el('strong', 'mono', old.version), ', neu: ', el('strong', 'mono', latest)); return p; };
+    const versions = (old, fresh = latest) => { const p = el('p'); p.append('Auf diesem PC: ', el('strong', 'mono', old.version), ', neu: ', el('strong', 'mono', fresh)); return p; };
     pill?.addEventListener('click', () => {
         const old = outdated();
         if (old) show('Neue Version von Bastion Connect', [versions(old), text(Steps[system || 'windows'], 'muted'), text('Installiere sie einfach über die alte Version. Offene Verbindungen enden dabei.')], [cancel('Später'), setupLink()]);
@@ -193,6 +193,7 @@
         }
         const old = outdated();
         if (old) { const u = el('div', 'connect-program'); u.append(el('strong', '', `Bastion Connect ${latest} ist da`), versions(old), setupLink('secondary small')); content.push(u); }
+        else if (read(InstalledKey)?.version) content.push(...edition(read(InstalledKey).version, !!latest));
         const program = el('div', 'connect-program');
         program.append(el('strong', '', 'Kein Agent auf deinem PC?'), text('Dann übernimmt das kleine Programm „Bastion Connect“ die Verbindung.'));
         const offered = Object.keys(Systems).filter(os => list.setups[os]).sort((a, b) => (b === system) - (a === system)); // der eigene PC zuerst
@@ -240,13 +241,13 @@
             if (s.computer?.allowed && s.computer.remember && !way) { way = { agent: s.computer.id, name: s.computer.name }; store(WayKey, way); updateWayLabels(); }
             const from = s.computer?.id ?? s.client;
             if (from && from !== told) { told = from; remember(s); }
-            if (s.state === 'connected') { refresh(); render('connected' + s.names + s.domains, connected(s, target), [button('Trennen', 'secondary', async () => { await stop(r.id); dialog.close(); refresh(); }), cancel('Schließen')]); }
+            if (s.state === 'connected') { refresh(); render('connected' + s.names + s.domains + s.program, connected(s, target), [button('Trennen', 'secondary', async () => { await stop(r.id); dialog.close(); refresh(); }), cancel('Schließen')]); }
             else if (s.state === 'error') { render('error', [text(s.message || 'Die Verbindung ist fehlgeschlagen.', 'error'), ...updateHint(s)], [...(way ? [] : [setupLink('secondary')]), retry(), cancel('Schließen')]); return; }
             else if (s.state === 'ended') { refresh(); render('ended', [text(s.message || 'Getrennt.')], [retry(), cancel('Schließen')]); return; }
             else if (s.state === 'waiting' && s.computer && !s.computer.allowed)
                 render('ask', [busy(`Bestätige die Rückfrage auf ${s.computer.name} …`), text('Sie erscheint gleich in einem eigenen Fenster. Das ist nur beim ersten Mal nötig.', 'muted')], [cancel()]);
             else if (s.state === 'waiting' && s.computer) render('agent', [busy(`Der Agent auf ${s.computer.name} baut die Verbindung auf …`)], [cancel()]);
-            else if (s.state === 'connecting') render('connecting', [busy('Verbindung wird aufgebaut …')], [cancel()]);
+            else if (s.state === 'connecting') render('connecting' + s.program, [busy('Verbindung wird aufgebaut …'), ...updateHint(s)], [cancel()]);
             else if (s.state === 'waiting' && !way && !offered && Date.now() - began > 8000) {
                 offered = true;
                 render('setup', [text('Hat sich nichts geöffnet? Dann gibt es auf diesem PC keinen aktuellen Agent und kein Bastion Connect.'),
@@ -257,11 +258,18 @@
         // Dialog vorher geschlossen: Was noch nicht steht, wird abgebrochen. Eine stehende Verbindung läuft weiter.
         if (!shown.startsWith('connected')) stop(r.id);
     }
-    /** Neuere Version von Bastion Connect: einfach darüber installieren. */
+    /** Welche Version die Verbindung aufbaut, zum Beispiel „Bastion Connect 1.17.1, aktuell“. */
+    function edition(version, current, agent) {
+        if (!version) return [];
+        const p = el('p', 'connect-version muted'), state = current ? 'aktuell' : current === false && agent ? 'der Agent bringt die neue Version selbst mit' : '';
+        p.append(`Bastion Connect ${version}`, ...(state ? [', ', el('span', current ? 'connect-current' : '', state)] : []));
+        return [p];
+    }
+    /** Version auf diesem PC. Gibt es eine neuere, steht das Setup dabei: einfach darüber installieren. */
     function updateHint(s) {
-        if (!s.update) return [];
+        if (!s.update) return edition(s.program, s.current, !s.client);
         const p = el('div', 'connect-program');
-        p.append(el('strong', '', `Bastion Connect ${s.update} ist da`), text('Installiere sie einfach über die alte Version. Offene Verbindungen enden dabei.'), setupLink('secondary small'));
+        p.append(el('strong', '', `Bastion Connect ${s.update} ist da`), versions({ version: s.program }, s.update), text('Installiere sie einfach über die alte Version. Offene Verbindungen enden dabei.'), setupLink('secondary small'));
         return [p];
     }
     const number = ip => ip.split('.').reduce((n, p) => n * 256 + +p, 0);

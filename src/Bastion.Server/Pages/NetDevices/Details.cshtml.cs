@@ -15,7 +15,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Pages.NetDevices;
 
 /// <summary>Seite eines Netzwerkgeräts (ab 0.66.0).</summary>
-public sealed class DetailsModel(BastionDbContext db, UserAccess userAccess, AgentConnectionTracker tracker, NetworkDeviceMonitor monitor, NetworkDeviceService service, RouterControl router,
+public sealed partial class DetailsModel(BastionDbContext db, UserAccess userAccess, AgentConnectionTracker tracker, NetworkDeviceMonitor monitor, NetworkDeviceService service, RouterControl router,
     CustomFieldService customFields, LogRetention retention, AuditLog audit, RemoteGate gate, RemoteRules remoteRules, SnmpWalks walks, MibLibrary mibs) : PageModel
 {
     private const int MaxPoints = 360;
@@ -76,6 +76,7 @@ public sealed class DetailsModel(BastionDbContext db, UserAccess userAccess, Age
         InheritedTags = [.. (await TagInheritance.LoadAsync(db, "device", [id], ct))[id]];
         Link = NetworkDeviceLink.For(Device, access, tracker, (await gate.NetworkLocksAsync([Device], ct))[id]);
         State = NetworkDeviceState.For(Device, Link);
+        await LoadChecksAsync(access, ct);
         Data = NetworkDeviceData.Parse(Device.DataJson);
         CanControl = Device.Tr064 && access.Has(Permissions.RoutersControl, Device.CustomerId);
         var remote = await gate.SourceAsync(Device, ct);
@@ -158,13 +159,14 @@ public sealed class DetailsModel(BastionDbContext db, UserAccess userAccess, Age
     public async Task<IActionResult> OnGetMibsAsync(Guid id, CancellationToken ct)
     {
         if (await AuthorizeAsync(id, Permissions.DevicesView, false, ct) is { } denied) return denied;
-        var used = (await walks.ReadingAsync(db, id, mibs.Index, ct))?.PerModule;
+        var reading = await walks.ReadingAsync(db, id, mibs.Index, ct);
+        var used = reading?.PerModule;
         var all = await db.Mibs.AsNoTracking().OrderBy(m => m.FileName).Select(m => new { m.Module, m.FileName, m.UploadedUtc, m.UploadedBy }).ToListAsync(ct);
         var here = all.Where(m => used?.ContainsKey(m.Module) == true).Select(m => new
         {
             m.Module, file = m.FileName, known = used![m.Module], symbols = mibs.Index.Modules.GetValueOrDefault(m.Module)?.Symbols ?? 0, at = m.UploadedUtc.ToUnixTimeMilliseconds(), date = m.UploadedUtc.ToLocalTime().ToString("dd.MM.yyyy, HH:mm"), by = m.UploadedBy,
         }).ToList();
-        return new JsonResult(new { items = here, others = all.Count - here.Count });
+        return new JsonResult(new { items = here, others = all.Count - here.Count, missing = reading?.Missing ?? [] });
     }
 
     public async Task<IActionResult> OnPostSnmpStartAsync(Guid id, int max, bool vendor, CancellationToken ct)
@@ -250,6 +252,18 @@ public sealed class DetailsModel(BastionDbContext db, UserAccess userAccess, Age
         await db.SaveChangesAsync(ct);
         var changes = IndexModel.TagChange(Device.Tags.Except(before).ToList(), before.Except(Device.Tags).ToList());
         if (changes.Length > 0) await audit.WriteAsync("device.tags", Device, changes, ct);
+        return RedirectToPage(new { id });
+    }
+
+    /// <summary>Schalter „Überwachen, ob das Netzwerkgerät offline geht“ (ab 0.76.1). Der automatische Ping-Check misst weiter, meldet aber nichts mehr.</summary>
+    public async Task<IActionResult> OnPostOfflineMonitoringAsync(Guid id, bool on, CancellationToken ct)
+    {
+        if (await AuthorizeAsync(id, Permissions.DevicesEdit, true, ct) is { } denied) return denied;
+        Device.OfflineMonitoring = on;
+        foreach (var check in await db.Checks.Where(c => c.NetworkDeviceId == id && c.Auto).ToListAsync(ct)) (check.Silent, check.UpdatedUtc, check.UpdatedBy) = (!on, DateTimeOffset.UtcNow, CurrentUser);
+        await db.SaveChangesAsync(ct);
+        await PublishAsync(ct);
+        await audit.WriteAsync("device.monitoring", Device, on ? "eingeschaltet" : "ausgeschaltet", ct);
         return RedirectToPage(new { id });
     }
 

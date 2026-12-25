@@ -1,3 +1,3 @@
-Antwortet das Gerät kurz nach dem Start oder beim Herunterfahren nicht auf alles, meldet der Agent das dazu, und Bastion behält den bisherigen Stand.
-Fehlt etwas, fragt er nach zehn Minuten noch einmal.
-Hersteller, Modell und Gerätetyp liest er unter Windows dann aus der Registrierung.
+Der Agent führt Checks aus: Er misst im eingestellten Takt, zu festen Uhrzeiten oder ständig, auch ohne Verbindung zu Bastion. Die Ergebnisse reicht er nach.
+Sensoren lädt er als eigene signierte Pakete, und nur die, für die es am Gerät einen Check gibt.
+Programme mit Inno Setup oder NSIS deinstalliert er still. Am Mac bleibt eine App beim Ersetzen erhalten, bis die neue da ist.

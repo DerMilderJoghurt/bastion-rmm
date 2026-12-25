@@ -1,0 +1,14 @@
+@model (Bastion.Server.Customers.SiteInput Input, string? CustomerCountry)
+@* Anschrift und Kontakt eines Standorts, beim Anlegen und beim Bearbeiten. *@
+@{ var i = Model.Input; }
+<label class="field">Straße und Hausnummer <input name="Street" value="@i.Street" maxlength="500" autocomplete="off" /></label>
+<label class="field">Adresszusatz <input name="AddressExtra" value="@i.AddressExtra" maxlength="200" autocomplete="off" placeholder="z. B. Gebäude, Etage" /></label>
+<div class="form-row zip-city">
+    <label class="field">PLZ <input name="Zip" value="@i.Zip" maxlength="16" autocomplete="off" /></label>
+    <label class="field">Ort <input name="City" value="@i.City" maxlength="100" autocomplete="off" /></label>
+</div>
+<label class="field">Land <partial name="_CountrySelect" model='("Country", string.IsNullOrEmpty(i.Country) ? Model.CustomerCountry : i.Country, (string?)null)' /></label>
+<div class="form-row">
+    <label class="field">Telefon <input type="tel" name="Phone" value="@i.Phone" maxlength="64" autocomplete="off" /></label>
+    <label class="field">E-Mail <input type="email" name="Email" value="@i.Email" maxlength="200" autocomplete="off" /></label>
+</div>

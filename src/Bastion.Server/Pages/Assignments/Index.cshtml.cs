@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Pages.Assignments;
 
-/// <summary>Zuweisungen (ab 0.28.0): Liste und Reiter Check-Pakete.</summary>
+/// <summary>Zuweisungen (ab 0.28.0): Liste.</summary>
 [RequirePermission(Permissions.AssignmentsView)]
 public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, AuditLog audit, AssignmentActions actions, AssignmentUsage usage, AssignmentStore store, AssignmentTransfer transfer, AssignmentReview review) : PageModel
 {
@@ -17,11 +17,11 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
 
     public IReadOnlyList<Row> Rules { get; private set; } = [];
     public bool CanEdit { get; private set; }
-    public string Section { get; private set; } = "rules";
 
-    public async Task OnGetAsync(string? section, CancellationToken ct)
+    public async Task<IActionResult> OnGetAsync(string? section, CancellationToken ct)
     {
-        Section = section == "packages" ? "packages" : "rules";
+        // Bis zur 0.76.0 standen die Check-Pakete auf dieser Seite.
+        if (section == "packages") return Redirect("/check-packages");
         CanEdit = await CanEditAsync(ct);
         var used = await usage.LoadAsync(ct);
         var all = actions.All();
@@ -30,6 +30,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
         var counts = await review.CountsAsync(ct);
         Rules = [.. rules.Where(r => r.PilotOf is null).Select(r => new Row(r.Id, r.Name, r.Priority, r.Type, r.Active, used[r.Id].Count(u => u.Blocks), AssignmentBranches.Of(r).Rules.Count,
             string.Join(", ", AssignmentTargets.Of(r).SelectMany(t => all[t.Id]).Select(x => actions.Find(x.Kind)!.Label).Distinct()), pilots.Contains(r.Id), counts.GetValueOrDefault(r.Id), r.Tags))];
+        return Page();
     }
 
     /// <summary>Die Geräte hinter der Zahl in der Liste.</summary>

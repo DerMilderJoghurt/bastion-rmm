@@ -39,13 +39,13 @@
         if (await window.bastionConfirm('RustDesk wird auf allen Geräten entfernt, für die diese Regel gilt und auf denen Bastion es installiert hat. Beim Wiedereinschalten musst du es dort neu installieren.', { title: 'RustDesk ausschalten?', ok: 'Ausschalten', danger: true })) f.submit();
     }));
 
-    function filterable(root, selectBox, matches, after) {
+    function filterable(root, selectBox, values, after) {
         const rows = [...root.querySelectorAll('[data-rd-row]')], search = root.querySelector('[data-rd-search]');
         const run = () => {
             const q = search.value.trim().toLowerCase();
             let shown = 0;
             rows.forEach(tr => {
-                tr.hidden = !((!q || tr.dataset.search.toLowerCase().includes(q)) && (!selectBox.value || matches(tr, selectBox.value)));
+                tr.hidden = !((!q || tr.dataset.search.toLowerCase().includes(q)) && window.bastionPick.has(selectBox.value, values(tr)));
                 if (!tr.hidden) shown++;
             });
             root.querySelector('[data-rd-empty]').hidden = shown > 0;
@@ -64,7 +64,7 @@
         fields.classList.toggle('ui-off', !own);
     };
     [...form.elements.own].forEach(r => r.addEventListener('change', mode));
-    filterable(customers, customers.querySelector('[data-rd-tag]'), (tr, tag) => tr.dataset.tags.split('\n').includes(tag))
+    filterable(customers, customers.querySelector('[data-rd-tag]'), tr => tr.dataset.tags.split('\n'))
         .forEach(tr => tr.querySelectorAll('[data-rd-edit]').forEach(b => b.addEventListener('click', () => {
             const rule = JSON.parse(tr.dataset.rule), e = form.elements;
             e.id.value = tr.dataset.rdRow;
@@ -95,7 +95,7 @@
         all.checked = count > 0 && count === shown;
         all.indeterminate = count > 0 && count < shown;
     }
-    filterable(devices, devices.querySelector('[data-rd-state]'), (tr, label) => tr.dataset.label === label, update);
+    filterable(devices, devices.querySelector('[data-rd-state]'), tr => tr.dataset.label, update);
     all.addEventListener('change', () => { visible().forEach(p => { p.checked = all.checked; }); update(); });
     picks.forEach(p => p.addEventListener('change', update));
     buttons.forEach(b => b.addEventListener('click', async () => {

@@ -7,11 +7,11 @@
 (() => {
     'use strict';
     const Fields = 'input, textarea, select', Save = 'button[type=submit], .modal-actions .button:not(.secondary):not(.ghost)';
-    const Popups = ':popover-open, .col-filter, .asg-picker-menu:not([hidden]), .asg-suggest:not([hidden]), .asg-dd-menu:not([hidden]), .ctx-menu:not([hidden]), dialog details.menu[open]';
+    const Popups = ':popover-open, .pk-pop, .asg-picker-menu:not([hidden]), .asg-suggest:not([hidden]), .asg-dd-menu:not([hidden]), .ctx-menu:not([hidden]), dialog details.menu[open]';
     const prefix = `bastion-draft:${document.body.dataset.user || ''}:dialog:`;
     const value = f => f.type === 'checkbox' || f.type === 'radio' ? f.checked : f.value;
     const counts = f => !f.disabled && !['search', 'hidden', 'submit', 'button', 'password', 'file'].includes(f.type) && !/one-time-code|password/.test(f.autocomplete || '')
-        && !f.closest('[data-no-dirty], [data-no-draft], .secret-field, [data-col-filter], .asg-combo, .asg-picker, .col-filter');
+        && !f.closest('[data-no-dirty], [data-no-draft], .secret-field, [data-col-filter], .asg-combo, .asg-picker, .pk-pop');
     const first = new WeakMap(), touched = new WeakMap(), kept = new WeakSet();
     const dialogOf = e => e.target instanceof Element ? e.target.closest('dialog') : null;
     const store = {

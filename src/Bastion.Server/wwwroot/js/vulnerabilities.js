@@ -737,7 +737,7 @@
     let typing = 0;
     if (device) {
         for (const name of ['q', 'severity', 'update', 'kind', 'sort']) {
-            const c = $(name); c.value = state[name]; if (c.selectedIndex === -1) { c.selectedIndex = 0; state[name] = c.value; }
+            const c = $(name); c.value = state[name]; if (name === 'sort' && c.selectedIndex === -1) { c.selectedIndex = 0; state[name] = c.value; }
             c.addEventListener(name === 'q' ? 'input' : 'change', () => { state[name] = c.value; save(); clearTimeout(typing); if (name === 'sort') render(); else typing = setTimeout(load, name === 'q' ? 300 : 0); });
         }
         $('reset').addEventListener('click', () => { Object.assign(state, { q: '', severity: '', kind: '', update: '' }); for (const n of ['q', 'severity', 'kind', 'update']) $(n).value = ''; save(); load(); });
@@ -746,11 +746,8 @@
         $('hidden').addEventListener('click', hiddenDialog);
         const bind = (name, prop, event = 'change') => { const c = $(name); if (!c) return; c[prop === 'unfixed' ? 'checked' : 'value'] = state[prop]; c.addEventListener(event, () => { state[prop] = prop === 'unfixed' ? c.checked : c.value; save(); clearTimeout(typing); typing = setTimeout(load, event === 'input' ? 300 : 0); }); };
         bind('q', 'q', 'input'); bind('customer', 'customer'); bind('severity', 'severity'); bind('kind', 'kind'); bind('unfixed', 'unfixed');
-        const tags = $('tags'), title = tags.querySelector('summary'), boxes = [...tags.querySelectorAll('input')];
-        state.tags = state.tags.filter(t => boxes.some(b => b.value === t));
-        const named = () => { title.textContent = state.tags.length ? state.tags.join(', ') : 'Beliebig'; };
-        boxes.forEach(b => { b.checked = state.tags.includes(b.value); b.addEventListener('change', () => { state.tags = boxes.filter(x => x.checked).map(x => x.value); named(); save(); load(); }); });
-        named();
+        const tags = $('tags'); tags.value = state.tags.join('\n');
+        tags.addEventListener('change', () => { state.tags = tags.value.split('\n').filter(Boolean); save(); load(); });
     }
     document.addEventListener('bastion:inventory', e => { if (device && e.detail?.done) { e.preventDefault(); load(true); } });
     load();

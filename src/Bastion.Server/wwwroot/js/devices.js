@@ -9,7 +9,7 @@
     const StateKey = 'bastion.devices.state', ViewsKey = 'bastion.devices.views';
     let rows = JSON.parse($('#devices-data').textContent || '[]');
     const selected = new Set();
-    const Default = () => ({ quick: [], q: '', tag: '', sort: 'status', dir: 1, page: 1, cols: {} });
+    const Default = () => ({ quick: [], q: '', place: '', tag: '', sort: 'status', dir: 1, page: 1, cols: {} });
     let state = Object.assign(Default(), load(StateKey) || {});
     const link = bastionFilter.shared(state.cols);
     if (link) state = Object.assign(Default(), { cols: link });
@@ -81,12 +81,14 @@
     // Ein eigenes Feld, das es nicht mehr gibt, darf nicht unsichtbar weiterfiltern.
     for (const k of Object.keys(state.cols)) if (!text[k]) delete state.cols[k];
     const Classes = ['workstation', 'server', 'network'];
-    // Sprung aus dem Cockpit: /?quick=server,offline setzt nur diese Schnellfilter.
-    const fromUrl = new URLSearchParams(location.search).get('quick');
-    if (fromUrl) {
-        state = Object.assign(Default(), { quick: fromUrl.split(',').filter(q => Object.hasOwn(Quick, q)) });
+    // Sprung von anderen Seiten: /?quick=server,offline setzt nur diese Schnellfilter, /?customer=… und /?site=… nur diesen Ort, /?tag=… nur dieses Tag.
+    const asked = new URLSearchParams(location.search);
+    if (['quick', 'customer', 'site', 'tag'].some(k => asked.has(k))) {
+        const site = asked.get('site'), customer = asked.get('customer');
+        state = Object.assign(Default(), { quick: (asked.get('quick') || '').split(',').filter(q => Object.hasOwn(Quick, q.replace(/^!/, ''))), place: site === 'none' ? 'none' : site ? 's:' + site : customer ? 'c:' + customer : '', tag: asked.get('tag') || '' });
         save();
-        history.replaceState(null, '', location.pathname + location.search.replace(/[?&]quick=[^&]*/, '').replace(/^&/, '?'));
+        for (const k of ['quick', 'customer', 'site', 'tag']) asked.delete(k);
+        history.replaceState(null, '', location.pathname + (asked.size ? '?' + asked : ''));
     }
 
     // Kachel im Cockpit: /?tile=<Kachel> zeigt genau die Geräte dahinter. Gilt nur für diesen Aufruf, nicht für die gespeicherten Filter.
@@ -104,11 +106,15 @@
     /** Alles außer den Filtern in den Spaltenköpfen. */
     function matches(r) {
         if (tile && !tile.ids.has(r.id)) return false;
-        // Mehrere Klassen gelten zusammen als „eine davon“, alle anderen Filter müssen zutreffen.
+        // Mehrere Klassen gelten zusammen als „eine davon“, alle anderen Filter müssen zutreffen, ausgeschlossene dürfen es nicht.
         const classes = Classes.filter(q => state.quick.includes(q));
         if (classes.length && !classes.some(q => Quick[q](r))) return false;
-        for (const q of state.quick) if (!Classes.includes(q) && Object.hasOwn(Quick, q) && !Quick[q](r)) return false;
-        if (state.tag && !r.tags.some(t => t.toLowerCase() === state.tag.toLowerCase())) return false;
+        for (const q of state.quick) {
+            const not = q.startsWith('!'), k = not ? q.slice(1) : q;
+            if (Object.hasOwn(Quick, k) && (not ? Quick[k](r) : !Classes.includes(k) && !Quick[k](r))) return false;
+        }
+        if (!bastionPick.has(state.place, r.siteId ? ['s:' + r.siteId, 'c:' + r.customerId] : r.customerId ? 'c:' + r.customerId : 'none')) return false;
+        if (!bastionPick.has(state.tag, r.tags)) return false;
         if (state.q) {
             const q = state.q.toLowerCase();
             const hay = [r.name, r.computer, ...r.tags, r.publicIp, r.net?.kind, ...(r.session?.users.map(u => u.user) ?? []), ...columns.map(k => k === 'updates' ? '' : text[k]?.(r))].filter(Boolean).join(' ').toLowerCase();
@@ -138,17 +144,18 @@
         // Schnellfilter-Zähler: Anzahl unter den übrigen Filtern.
         document.querySelectorAll('[data-quick]').forEach(b => {
             const q = b.dataset.quick;
-            b.classList.toggle('active', state.quick.includes(q));
-            if (q === 'offline') b.hidden = !state.quick.includes(q);
-            if (q === 'network') b.hidden = !state.quick.includes(q) && !rows.some(Quick.network);
-            if (q === 'warning') b.hidden = !state.quick.includes(q) && !rows.some(Quick.warning);
+            const set = state.quick.includes(q) || state.quick.includes('!' + q);
+            if (q === 'offline') b.hidden = !set;
+            if (q === 'network') b.hidden = !set && !rows.some(Quick.network);
+            if (q === 'warning') b.hidden = !set && !rows.some(Quick.warning);
             b.querySelector('[data-count]').textContent = `(${rows.filter(Quick[q]).length})`;
         });
+        chips.sync();
         const chip = $('[data-tile-chip]');
         chip.hidden = !tile?.title;
         if (tile) { chip.querySelector('[data-tile-name]').textContent = tile.title; chip.querySelector('[data-tile-count]').textContent = `(${rows.filter(r => tile.ids.has(r.id)).length})`; }
         $('[data-dev-q]').value = state.q;
-        $('[data-dev-tag]').value = state.tag;
+        $('[data-dev-tag]').value = state.tag; $('[data-dev-scope]').value = state.place;
         document.querySelectorAll('th[data-col]').forEach(th => {
             th.classList.toggle('sorted', th.dataset.col === state.sort);
             th.dataset.dir = state.dir > 0 ? 'asc' : 'desc';
@@ -190,7 +197,7 @@
         sel.append(cb); tr.append(sel);
         const name = el('td', 'host');
         const a = el('a', 'host-link'); a.href = r.net?.href ?? `/devices/${r.id}`;
-        a.append(bastionKind(r.look), r.name); if (r.computer) a.dataset.tip = `Computername: ${r.computer}`; name.append(a);
+        a.append(bastionKind(r.look), r.name); if (r.computer) a.dataset.tip = `Computername: ${r.computer}`; name.classList.add('fav-cell'); name.append(window.bastionFavorite.button(r.net ? 'network' : 'device', r.id), a);
         if (r.tags.length) { const tags = el('div', 'dev-tags'); for (const t of r.tags) { const from = r.tagFrom?.[t], b = el('button', from ? 'tag-badge inherited' : 'tag-badge', t); b.type = 'button'; b.dataset.tagName = t; b.dataset.tip = from ? `${bastionSay(from)}. Klick filtert danach.` : 'Nach diesem Tag filtern'; b.addEventListener('click', () => { state.tag = t; state.page = 1; save(); render(); }); tags.append(b); } name.append(tags); }
         tr.append(name);
         for (const k of columns) tr.append(cell(k, r));
@@ -295,13 +302,9 @@
     });
     buildHead();
 
-    document.querySelectorAll('[data-quick]').forEach(b => b.addEventListener('click', () => {
-        const q = b.dataset.quick;
-        state.quick = state.quick.includes(q) ? state.quick.filter(x => x !== q) : [...state.quick, q];
-        state.page = 1; save(); render();
-    }));
+    const chips = bastionPick.chips([...document.querySelectorAll('[data-quick]')], { key: b => b.dataset.quick, get: () => state.quick, set: list => { state.quick = list; state.page = 1; save(); render(); } });
     $('[data-tile-chip]').addEventListener('click', () => { dropTile(); state = Object.assign(Default(), load(StateKey) || {}); render(); });
-    if (tile) fetch(`/?handler=Tile&key=${encodeURIComponent(tileKey)}`).then(r => r.ok ? r.json() : Promise.reject()).then(t => { if (tile) { tile = { title: t.title, ids: new Set(t.ids) }; render(); } },
+    if (tile) fetch(`/?handler=Tile&key=${encodeURIComponent(tileKey)}&extra=${encodeURIComponent(new URLSearchParams(location.search).get('extra') || '')}`).then(r => r.ok ? r.json() : Promise.reject()).then(t => { if (tile) { tile = { title: t.title, ids: new Set(t.ids) }; render(); } },
         () => { dropTile(); render(); window.bastionToast('Die Geräte zu dieser Kachel konnten nicht geladen werden.', 'error'); });
     let qt = 0;
     $('[data-dev-q]').addEventListener('input', e => { clearTimeout(qt); qt = setTimeout(() => { state.q = e.target.value.trim(); state.page = 1; save(); render(); }, 120); });
@@ -313,25 +316,24 @@
         for (const r of list.slice(start, start + perPage())) e.target.checked ? selected.add(r.id) : selected.delete(r.id);
         render();
     });
-    $('[data-dev-scope]').addEventListener('change', e => {
-        const v = e.target.value;
-        location.href = '/' + (v.startsWith('c:') ? '?customer=' + v.slice(2) : v.startsWith('s:') ? '?site=' + v.slice(2) : v === 'none' ? '?site=none' : '');
+    // Ein neues Netzwerkgerät landet dort, wonach die Liste gerade gefiltert ist.
+    $('[data-dev-add-network]')?.addEventListener('click', e => {
+        const one = /^([cs]):([^\n]+)$/.exec(state.place);
+        e.currentTarget.dataset.networkDevice = JSON.stringify(!one ? {} : one[1] === 'c' ? { customer: one[2] } : { site: one[2] });
     });
+    $('[data-dev-scope]').addEventListener('change', e => { state.place = e.target.value; state.page = 1; save(); render(); });
     $('[data-dev-reset]').addEventListener('click', () => {
         dropTile(); state = Default(); save(); selected.clear(); render();
-        if (root.dataset.filter) location.href = '/';
     });
     $('[data-dev-refresh]').addEventListener('click', () => refresh(true));
 
     // Vorlagen = gespeicherte Filter im Benutzerprofil (gleiche Liste auf jedem Rechner).
     views = window.bastionViews({
         menu: $('[data-dev-views]'), listEl: $('[data-dev-views-list]'), list: JSON.parse($('#devices-views')?.textContent || '[]'), url: '/api/me/device-views', token, kept: true,
-        state: () => state, full: s => Object.assign(Default(), s), scope: () => root.dataset.filter || '',
-        apply(s, scope) {
-            state = Object.assign(Default(), s); save();
-            if (scope !== (root.dataset.filter || '')) location.href = '/' + (scope.startsWith('c:') ? '?customer=' + scope.slice(2) : scope.startsWith('s:') ? '?site=' + scope.slice(2) : scope === 'none' ? '?site=none' : '');
-            else render();
-        },
+        state: () => state, full: s => Object.assign(Default(), s), 
+        // Bis 0.75 stand der Kunde oder Standort neben dem Filter, seitdem gehört er dazu.
+        read: v => v.scope ? { ...v, state: { ...v.state, place: v.state?.place || v.scope }, scope: '' } : v,
+        apply(s) { state = Object.assign(Default(), s); save(); render(); },
     });
     // Alte Vorlagen aus dem Browser einmalig ins Profil übernehmen (erst nach Erfolg im Browser löschen).
     (async () => {

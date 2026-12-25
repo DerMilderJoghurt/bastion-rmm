@@ -131,7 +131,7 @@
         const sub = e => e.kind === 'rule' && items.rule.find(x => x.id === e.id)?.active === false ? `<span class="badge warn" data-tip="${W.off}">Inaktiv</span>` : esc(items[e.kind].find(x => x.id === e.id)?.sub || '');
         const line = (e, global) => `<li data-ex="${esc(keyOf(e))}" class="${global ? 'global' : ''}">${canEdit ? global ? '<span class="asg-ex-sel"></span>' : `<input type="checkbox" class="asg-ex-sel" data-ex-sel ${marked.has(keyOf(e)) ? 'checked' : ''} aria-label="${esc(nameOf(e))} markieren" />` : ''}<span class="asg-dev-ico" data-tip="${Kinds[e.kind][0]}">${ico(Icons[e.kind])}</span>
             <span class="asg-ex-name">${e.kind === 'tag' ? `<span class="tag tag-chip" data-tag-name="${esc(e.tag)}">${esc(e.tag)}</span>` : `<strong>${esc(nameOf(e))}</strong>`} <span class="muted fine">${[Kinds[e.kind][0], sub(e)].filter(Boolean).join(' · ')}</span></span>
-            ${global ? `<span class="muted asg-ex-note">${esc(e.note || '')}</span><a class="badge brand" href="/settings/assignments" data-tip="Gilt für alle Zuweisungen, ändern kannst du es in den Einstellungen">Global</a>`
+            ${global ? `<span class="muted asg-ex-note">${esc(e.note || '')}</span><a class="badge brand" href="/settings/assignments" data-tip="Gilt für alle Zuweisungen und Check-Pakete, ändern kannst du es in den Einstellungen">Global</a>`
             : `${notes ? `<input type="text" class="asg-ex-note" maxlength="300" value="${esc(e.note || '')}" placeholder="Notiz, zum Beispiel warum" aria-label="Notiz" ${canEdit ? '' : 'disabled'} />
             <span class="muted fine asg-ex-by">${e.by ? esc(`${e.by}${e.at ? ', ' + new Date(e.at).toLocaleDateString(bastionLang.dates) : ''}`) : 'neu'}</span>` : ''}
             ${canEdit ? `<button type="button" class="icon-button danger" data-ex-del data-tip="${W.remove}">${ico(Icons.trash)}</button>` : ''}`}</li>`;
@@ -265,7 +265,37 @@
         return r.ok;
     }
 
-    window.bastionAssignments = { post, get, toast, esc, ico, count, dialog, picker, exceptions, exempt, include, devices, remove };
+    /** Vorschau (_DevicePreview.cshtml): links die betroffenen Geräte, rechts in einem eigenen Bereich die wegfallenden. Eine Suche gilt für beide, blättern kann man in jedem.
+     *  line(gerät) liefert eine Zeile, words(gerät) die Texte, in denen gesucht wird. */
+    function split(line, words) {
+        const PerPage = 50, root = document.querySelector('[data-pv]'), $ = name => root.querySelector(`[data-pv-${name}]`), boxes = [...root.querySelectorAll('[data-pv-side]')], pages = [0, 0], search = $('q');
+        let devices = null, nothing = '';
+        const none = text => `<ul class="asg-devlist asg-pv-list"><li class="muted">${text}</li></ul>`;
+        function side(box, i) {
+            const all = devices.filter(d => (d.change === 'gone') === !!i), t = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+            if (i) { const b = $('gone'); b.textContent = all.length; b.classList.toggle('bad', !!all.length); }
+            const list = t.length ? all.filter(d => { const text = words(d).filter(Boolean).join(' ').toLowerCase(); return t.every(w => text.includes(w)); }) : all;
+            if (!list.length) { box.innerHTML = none(all.length ? 'Kein Treffer passt zur Suche.' : i ? 'Beim Speichern fällt kein Gerät weg.' : nothing); return; }
+            const last = Math.ceil(list.length / PerPage), from = (pages[i] = Math.min(pages[i], last - 1)) * PerPage;
+            box.innerHTML = `<ul class="asg-devlist asg-pv-list">${list.slice(from, from + PerPage).map(line).join('')}</ul>` + (last < 2 ? '' : `<div class="dev-foot asg-pv-foot"><span class="muted">${from + 1}–${Math.min(list.length, from + PerPage)} von ${list.length}</span>
+                <span class="pager"><button type="button" class="icon-button" data-pg="-1" ${pages[i] ? '' : 'disabled'} aria-label="Zurück">‹</button><span class="pager-num">${pages[i] + 1} / ${last}</span>
+                <button type="button" class="icon-button" data-pg="1" ${pages[i] < last - 1 ? '' : 'disabled'} aria-label="Weiter">›</button></span></div>`);
+        }
+        boxes.forEach((box, i) => box.addEventListener('click', e => { const b = e.target.closest('[data-pg]'); if (b) { pages[i] += +b.dataset.pg; side(box, i); } }));
+        search.addEventListener('input', () => { pages.fill(0); if (devices) boxes.forEach(side); });
+        const count = text => { $('count').textContent = text; };
+        return {
+            root, run: $('run'),
+            busy() { count('wird berechnet …'); },
+            fail(message) { $('error').hidden = false; $('error').textContent = message; $('diff').hidden = true; count('–'); $('gone')?.replaceChildren('–'); devices = null; for (const box of boxes) box.replaceChildren(); },
+            show(list, total, empty, diff) {
+                $('error').hidden = true; $('diff').hidden = !diff; $('diff').textContent = diff ? `Nach dem Speichern: ${diff}.` : '';
+                devices = list; nothing = empty; pages.fill(0); count(total); boxes.forEach(side);
+            },
+        };
+    }
+
+    window.bastionAssignments = { split, post, get, toast, esc, ico, count, dialog, picker, exceptions, exempt, include, devices, remove };
 
     // ---------------- Liste ----------------
     const list = document.querySelector('[data-asg-list]');
@@ -373,10 +403,10 @@
         e.preventDefault();
         const item = window.bastionMenu.item;
         window.bastionMenu(e.clientX, e.clientY, tr.dataset.name, [
-            item('open', Icons.rule, 'Öffnen') + item('tab', Icons.open, 'In neuem Tab öffnen') + item('devices', Icons.device, 'Betroffene Geräte anzeigen'),
+            item('open', Icons.rule, 'Öffnen') + item('tab', Icons.open, 'In neuem Tab öffnen') + item('devices', Icons.device, 'Betroffene Geräte anzeigen') + window.bastionFavorite.item('assignment', tr.dataset.id),
             item('export', Icons.export, 'Als Datei exportieren') + (canEdit ? item('copy', Icons.copy, 'Duplizieren') + item('active', Icons.out, tr.dataset.active === '1' ? 'Deaktivieren' : 'Aktivieren') : ''),
             canEdit ? item('delete', Icons.trash, 'Löschen', '', 'danger') : '',
-        ], act => actions[act](tr));
+        ], act => act === 'favorite' ? window.bastionFavorite.toggle('assignment', tr.dataset.id) : actions[act](tr));
     });
     bulk?.addEventListener('click', async e => {
         const op = e.target.closest('[data-asg-bulk-op]')?.dataset.asgBulkOp;

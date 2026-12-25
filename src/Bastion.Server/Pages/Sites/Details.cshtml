@@ -53,6 +53,8 @@
         </section>
         }
 
+        @if (Model.Contacts is { } contacts) { <div class="top-gap"><partial name="_Contacts" model="contacts" /></div> }
+
         @if (Model.CanAssignments)
         {
         <section class="card top-gap">
@@ -93,18 +95,20 @@
         <h2>Standort bearbeiten</h2>
         <form method="post" asp-page-handler="Save" class="form" data-draft="standort">
             @if (Model.Error is not null) { <p class="error">@Model.Error</p> }
-            <label>Name <input asp-for="Name" maxlength="200" required autocomplete="off" disabled="@(!Model.CanEdit)" /></label>
+            <fieldset disabled="@(!Model.CanEdit)">
+            <label>Name <input asp-for="Name" maxlength="200" required autocomplete="off" /></label>
             <label>Kunde
-                <select asp-for="CustomerId" disabled="@(!Model.CanEdit)">
+                <select asp-for="CustomerId">
                     @foreach (var c in Model.CustomerOptions)
                     {
                         <option value="@c.Id" selected="@(c.Id == Model.CustomerId)">@Data(c.Name)</option>
                     }
                 </select>
             </label>
-            <label>Adresse <input asp-for="Address" maxlength="500" autocomplete="off" disabled="@(!Model.CanEdit)" /></label>
-            <label>Notizen <textarea asp-for="Notes" rows="3" maxlength="4000" disabled="@(!Model.CanEdit)"></textarea></label>
+            <partial name="_SiteAddress" model="(Model.Input, Model.CustomerCountry)" />
+            <label>Notizen <textarea asp-for="Notes" rows="3" maxlength="4000"></textarea></label>
             @if (Model.CanEdit) { <button type="submit" class="button">Speichern</button> }
+            </fieldset>
         </form>
         @if (Model.CanDelete)
         {

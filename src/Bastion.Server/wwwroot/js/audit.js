@@ -8,7 +8,6 @@
     const Multi = [...list().querySelectorAll('th[data-col-filter]')].map(th => th.dataset.colFilter);
     const Fields = [...form.elements].map(e => e.name).filter(n => n && !n.startsWith('__'));
     let params = new URLSearchParams(location.search);
-    const combos = [...form.querySelectorAll('select')].map(s => window.bastionCombo(s));
 
     let running = 0, views = null;
     async function load({ push = true, quiet = false } = {}) {
@@ -33,13 +32,12 @@
     }
     // Eingabefelder aus der Adresse füllen (nach Vorlage oder Zurücksetzen).
     function fillForm() {
-        for (const f of Fields) form.elements[f].value = params.getAll(f).length > 1 ? '' : params.get(f) || '';
-        combos.forEach(c => c.sync());
+        for (const f of Fields) form.elements[f].value = params.getAll(f).join('\n');
     }
 
     const search = form.elements.q;
     form.addEventListener('submit', e => { e.preventDefault(); if (search) set('q', search.value.trim()); load(); });
-    form.addEventListener('change', e => { if (Fields.includes(e.target.name) && e.target.name !== 'q') { set(e.target.name, e.target.value); load(); } });
+    form.addEventListener('change', e => { if (Fields.includes(e.target.name) && e.target.name !== 'q') { set(e.target.name, e.target.value.split('\n')); load(); } });
     let timer = 0;
     search?.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { set('q', search.value.trim()); load(); }, 300); });
     document.querySelector('[data-audit-refresh]').addEventListener('click', () => load());
@@ -74,9 +72,9 @@
         for (const th of list().querySelectorAll('th[data-col-filter]')) {
             const name = th.dataset.colFilter, label = th.dataset.label;
             if (!buttons.has(name)) buttons.set(name, bastionFilter.button(label, b => {
-                const chosen = new Set(params.getAll(name));
+                const chosen = bastionFilter.parse(params.getAll(name));
                 bastionFilter.popup(b, {
-                    label, chosen, change: () => { set(name, [...chosen]); if (Fields.includes(name)) fillForm(); load(); },
+                    label, chosen, change: () => { set(name, bastionFilter.build(chosen)); if (Fields.includes(name)) fillForm(); load(); },
                     async load() {
                         const q = new URLSearchParams(params); q.delete('p'); q.set('handler', 'Values'); q.set('col', name);
                         const r = await fetch(location.pathname + '?' + q, { cache: 'no-store' });
@@ -86,7 +84,7 @@
                 });
             }));
             th.append(buttons.get(name));
-            buttons.get(name).mark(params.getAll(name).length);
+            buttons.get(name).mark(bastionFilter.parse(params.getAll(name)));
         }
     }
     filters();
@@ -138,5 +136,5 @@
     setInterval(() => { for (const e of list().querySelectorAll('[data-since]')) if (e.dataset.since) e.textContent = length(Math.max(0, Math.floor(Date.now() / 1000 - e.dataset.since))); }, 1000);
 
     // Laufende Installationen: Ergebnis selbst nachladen.
-    setInterval(() => { if (!document.hidden && !document.querySelector('.col-filter, .audit-drawer') && list().querySelector('[data-running]')) load({ push: false, quiet: true }); }, 15000);
+    setInterval(() => { if (!document.hidden && !document.querySelector('.pk-pop, .audit-drawer') && list().querySelector('[data-running]')) load({ push: false, quiet: true }); }, 15000);
 })();

@@ -66,6 +66,8 @@ public static class ConnectEndpoints
         domains = s.Client?.Domains ?? [], name = s.Client?.Domains?.Any(d => s.HostName?.EndsWith("." + d, StringComparison.Ordinal) == true) == true ? s.HostName : null,
         names = s.CanSwitchNames ? s.NamesOn : (bool?)null, update = setup.UpdateFor(s),
         client = s.OnAgent is null ? s.ClientVersion?.ToString() : null,
+        // Steht im Verbindungsfenster immer da, auch wenn der Agent das Programm mitbringt.
+        program = s.ClientVersion?.ToString(), current = setup.IsCurrent(s),
     };
 
     /// <summary>PCs, von denen aus sich der Benutzer schon verbunden hat, und ob es das Setup gibt.</summary>

@@ -48,47 +48,47 @@
                 break;
             case "roles":
                 <label class="dev-field">Art
-                    <select class="select" data-f="sub"><option value="">Alle Arten</option><option value="role">Rollen</option><option value="roleservice">Rollendienste</option><option value="feature">Features</option></select></label>
+                    <select class="select" data-pick data-f="sub"><option value="">Alle Arten</option><option value="role">Rollen</option><option value="roleservice">Rollendienste</option><option value="feature">Features</option></select></label>
                 break;
             case "hardware":
                 <label class="dev-field">RAM
-                    <select class="select" data-f="ram"><option value="">Alle RAM</option><option value="0-8">unter 8 GB</option><option value="8-16">8 bis unter 16 GB</option><option value="16-32">16 bis unter 32 GB</option><option value="32-64">32 bis unter 64 GB</option><option value="64-">ab 64 GB</option></select></label>
-                <label class="dev-field">Hersteller <select class="select" data-f="manufacturer"><option value="">Alle Hersteller</option></select></label>
+                    <select class="select" data-pick data-f="ram"><option value="">Alle RAM</option><option value="0-8">unter 8 GB</option><option value="8-16">8 bis unter 16 GB</option><option value="16-32">16 bis unter 32 GB</option><option value="32-64">32 bis unter 64 GB</option><option value="64-">ab 64 GB</option></select></label>
+                <label class="dev-field">Hersteller <select class="select" data-pick data-f="manufacturer"><option value="">Alle Hersteller</option></select></label>
                 <label class="dev-field">Grafikkarte <input type="search" class="inf-text" placeholder="Alle Grafikkarten" autocomplete="off" data-f="gpu" /></label>
                 <label class="dev-field">Geräteklasse
-                    <select class="select" data-f="class"><option value="">Alle Klassen</option><option value="Workstation">Workstation</option><option value="Laptop">Notebook</option><option value="Server">Server</option></select></label>
+                    <select class="select" data-pick data-f="class"><option value="">Alle Klassen</option><option value="Workstation">Workstation</option><option value="Laptop">Notebook</option><option value="Server">Server</option></select></label>
                 <label class="dev-field">Virtualisierung
-                    <select class="select" data-f="virtual"><option value="">Alle</option><option value="Physisches Gerät">Physisch</option><option value="Virtuelle Maschine">Virtuell</option></select></label>
+                    <select class="select" data-pick data-f="virtual"><option value="">Alle</option><option value="Physisches Gerät">Physisch</option><option value="Virtuelle Maschine">Virtuell</option></select></label>
                 break;
             case "bitlocker":
                 <label class="dev-field">Schutz
-                    <select class="select" data-f="protection"><option value="">Alle</option><option>Geschützt</option><option>Teilweise geschützt</option><option>Angehalten</option><option>Wird verschlüsselt</option><option>Wird entschlüsselt</option><option>Nicht geschützt</option><option>Unbekannt</option></select></label>
+                    <select class="select" data-pick data-f="protection"><option value="">Alle</option><option>Geschützt</option><option>Teilweise geschützt</option><option>Angehalten</option><option>Wird verschlüsselt</option><option>Wird entschlüsselt</option><option>Nicht geschützt</option><option>Unbekannt</option></select></label>
                 <label class="dev-field">Schlüssel
-                    <select class="select" data-f="key"><option value="">Alle</option><option>Hinterlegt</option><option>Fehlt</option><option>Nicht nötig</option><option>Unbekannt</option></select></label>
+                    <select class="select" data-pick data-f="key"><option value="">Alle</option><option>Hinterlegt</option><option>Fehlt</option><option>Nicht nötig</option><option>Unbekannt</option></select></label>
                 break;
             case "passwords":
                 <label class="dev-field">Zustand
-                    <select class="select" data-f="state"><option value="">Alle</option><option>Aktuell</option><option>Wechsel offen</option><option>Wechsel vorgemerkt</option><option>Wartet auf Abmeldung</option><option>Fehlgeschlagen</option><option>Agent zu alt</option><option>Noch kein Kennwort</option><option>Domänencontroller</option><option>Windows LAPS</option><option>Nicht mehr verwaltet</option></select></label>
+                    <select class="select" data-pick data-f="state"><option value="">Alle</option><option>Aktuell</option><option>Wechsel offen</option><option>Wechsel vorgemerkt</option><option>Wartet auf Abmeldung</option><option>Fehlgeschlagen</option><option>Agent zu alt</option><option>Noch kein Kennwort</option><option>Domänencontroller</option><option>Windows LAPS</option><option>Nicht mehr verwaltet</option></select></label>
                 break;
             case "rustdesk":
                 <label class="dev-field">Zugriff
-                    <select class="select" data-f="access"><option value="">Alle</option><option>Unbeaufsichtigt</option><option>Mit Abfrage</option><option>Vorhandenes RustDesk</option><option>Aus</option></select></label>
+                    <select class="select" data-pick data-f="access"><option value="">Alle</option><option>Unbeaufsichtigt</option><option>Mit Abfrage</option><option>Vorhandenes RustDesk</option><option>Aus</option></select></label>
                 <label class="dev-field">Passwort
-                    <select class="select" data-f="password"><option value="">Alle</option><option>Hinterlegt</option><option>Eingetragen</option><option>Noch keines</option><option>Nicht bekannt</option><option>Kein Passwort</option></select></label>
+                    <select class="select" data-pick data-f="password"><option value="">Alle</option><option>Hinterlegt</option><option>Eingetragen</option><option>Noch keines</option><option>Nicht bekannt</option><option>Kein Passwort</option></select></label>
                 break;
         }
         @if (s.Key is "software" or "services")
         {
             <label class="dev-field">Betriebssystem
-                <select class="select" data-f="platform"><option value="">Alle Systeme</option><option value="windows">Windows</option><option value="linux">Linux</option><option value="macos">macOS</option></select></label>
+                <select class="select" data-pick data-f="platform"><option value="">Alle Systeme</option><option value="windows">Windows</option><option value="linux">Linux</option><option value="macos">macOS</option></select></label>
         }
         <label class="dev-field">Kunde
-            <select class="select" data-f="customer"><option value="">Alle Kunden</option>
+            <select class="select" data-pick data-f="customer"><option value="">Alle Kunden</option>
                 @if (Model.CanSeeUnassigned) { <option value="@InfraDevices.Unassigned">Nicht zugeordnet</option> }
                 @foreach (var (id, name) in Model.Customers) { <option value="@id">@Data(name)</option> }
             </select></label>
         <label class="dev-field">Kunden-Tag
-            <select class="select" data-f="tag"><option value="">Alle Tags</option>@foreach (var t in Model.Tags) { <option value="@t">@t</option> }</select></label>
+            <select class="select" data-pick data-f="tag"><option value="">Alle Tags</option>@foreach (var t in Model.Tags) { <option value="@t">@t</option> }</select></label>
     </div>
 </section>
 

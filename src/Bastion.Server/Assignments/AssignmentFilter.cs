@@ -1,5 +1,7 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using Bastion.Server.Languages;
 using Bastion.Server.NetworkDevices;
 
 namespace Bastion.Server.Assignments;
@@ -206,15 +208,15 @@ public static class AssignmentFilter
     public static string[] SplitValues(string? value)
         => (value ?? "").Split([',', ';', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-    /// <summary>Editor-Katalog für den Browser.</summary>
-    public static object Catalog() => new
+    /// <summary>Editor-Katalog für den Browser, in der Sprache des Benutzers.</summary>
+    public static JsonNode? Catalog() => Texts.Node(JsonSerializer.SerializeToNode(new
     {
         fields = Fields.Select(f => new { key = f.Key, label = f.Label, kind = f.Kind.ToString().ToLowerInvariant(), placeholder = f.Placeholder, options = f.Options,
             // Kategorien lassen sich umbenennen, die Regel merkt sich deshalb die Kennung.
             choices = f.Key == "category" ? NetworkDeviceKinds.All.Select(k => new { value = k.Key, label = k.Label }) : null }),
         operators = Operators.ToDictionary(kv => kv.Key.ToString().ToLowerInvariant(),
             kv => kv.Value.Select(o => new { key = o.Key, label = o.Label, needsValue = o.NeedsValue, multi = o.MultiValue })),
-    };
+    }, AssignmentState.Options));
 
     public static readonly IReadOnlyDictionary<string, (string Label, string Description)> Types = new Dictionary<string, (string, string)>
     {

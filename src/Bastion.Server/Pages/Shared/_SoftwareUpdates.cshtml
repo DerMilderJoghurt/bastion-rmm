@@ -14,14 +14,14 @@
         <div class="swu-filters">
             @if (!Model.SingleCustomer)
             {
-            <select class="select" data-swu-customer aria-label="Kunde">
+            <select class="select" data-pick data-swu-customer aria-label="Kunde">
                 <option value="">Alle Kunden</option>
                 @foreach (var (id, name) in Model.Customers) { <option value="@id">@Data(name)</option> }
             </select>
             }
             <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
                 <input type="search" placeholder="Software suchen …" data-swu-search aria-label="Software suchen" /></label>
-            <select class="select" data-swu-source aria-label="Software-Typ">
+            <select class="select" data-pick data-swu-source aria-label="Software-Typ">
                 <option value="">Alle Software-Typen</option>
                 @foreach (var s in sources) { <option value="@s">@Label(s)</option> }
             </select>

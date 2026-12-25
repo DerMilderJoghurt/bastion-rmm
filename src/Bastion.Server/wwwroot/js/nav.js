@@ -26,6 +26,16 @@
     if (collapseBtn) {
         setSide(html.classList.contains('side-collapsed'));
         collapseBtn.addEventListener('click', () => setSide(!html.classList.contains('side-collapsed')));
+        // Der Pfeil sitzt in der Mitte der Trennlinie. Kommt die Maus an die Linie, springt er zu ihr (ab 0.76.0).
+        const side = collapseBtn.parentElement;
+        let there = false;
+        document.addEventListener('pointermove', e => {
+            if (e.pointerType === 'touch') return;
+            const box = side.getBoundingClientRect(), near = Math.abs(e.clientX - box.right) <= (there ? 22 : 14) && !e.target.closest?.('dialog');
+            if (near) collapseBtn.style.setProperty('--at', `${Math.max(18, Math.min(box.height - 18, e.clientY - box.top))}px`);
+            else if (there) collapseBtn.style.removeProperty('--at');
+            there = near;
+        }, { passive: true });
     }
 
     // ---- Gruppen ----
@@ -70,13 +80,48 @@
     }
     const togglePin = r => { r.pinned = !r.pinned; renderRecent(); recentChange({ op: r.pinned ? 'pin' : 'unpin', id: r.id }); };
     const dropRecent = r => { recent = recent.filter(x => x.id !== r.id); renderRecent(); recentChange({ op: 'remove', id: r.id }); };
+    /**
+     * Angeheftete lassen sich an der ganzen Zeile ziehen (ab 0.76.1): mit der Maus gedrückt halten und bewegen, mit dem Finger kurz halten. Ein Klick öffnet weiter das Gerät.
+     */
+    let dragging = false;
+    function sortable(row, r, link) {
+        const Far = 5, Hold = 350;
+        // Sonst zieht der Browser die Adresse des Links.
+        row.addEventListener('dragstart', e => e.preventDefault());
+        row.addEventListener('pointerdown', down => {
+            if (down.button || dragging || down.target.closest('button')) return;
+            const items = [...row.parentElement.querySelectorAll('.recent-item.pinned')], touch = down.pointerType === 'touch';
+            if (items.length < 2) return;
+            const start = e => {
+                off(); dragging = true;
+                document.body.classList.add('recent-sorting');
+                // Der Zeiger hat nach dem Greifen kein Ziel mehr unter sich, der Klick danach soll trotzdem nichts öffnen.
+                const swallow = e => { e.preventDefault(); e.stopPropagation(); }, still = e => e.preventDefault();
+                addEventListener('click', swallow, true); if (touch) addEventListener('touchmove', still, { passive: false });
+                window.bastionSortDrag({ start: { target: link, clientY: down.clientY, pointerId: down.pointerId, button: 0, preventDefault() { e?.preventDefault(); } }, item: row, items, scroll: row.closest('.side-scroll, nav, aside'),
+                    done(moved) {
+                        dragging = false; document.body.classList.remove('recent-sorting');
+                        setTimeout(() => removeEventListener('click', swallow, true)); removeEventListener('touchmove', still);
+                        if (!moved) return;
+                        const order = [...recentBox.querySelectorAll('.recent-item.pinned')].map(x => x.dataset.id), place = x => order.indexOf(x.id);
+                        recent = [...recent.filter(x => x.pinned).sort((x, y) => place(x) - place(y)), ...recent.filter(x => !x.pinned)];
+                        recentChange({ op: 'sort', order });
+                    } });
+            };
+            const move = e => { if (e.pointerId !== down.pointerId) return; const far = Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) > Far; if (far) { if (touch) off(); else start(e); } };
+            const timer = touch ? setTimeout(() => start(null), Hold) : 0;
+            const off = () => { clearTimeout(timer); removeEventListener('pointermove', move); removeEventListener('pointerup', off); removeEventListener('pointercancel', off); };
+            addEventListener('pointermove', move); addEventListener('pointerup', off); addEventListener('pointercancel', off);
+        });
+    }
     function renderRecent() {
-        if (!recentBox) return;
+        if (!recentBox || dragging) return;
         const list = recentBox.querySelector('[data-recent-list]');
         const sorted = [...recent.filter(r => r.pinned), ...recent.filter(r => !r.pinned)];
         recentBox.hidden = sorted.length === 0;
         list.replaceChildren(...sorted.map(r => {
             const row = el('div', 'recent-item' + (r.pinned ? ' pinned' : '') + (location.pathname.toLowerCase() === (r.href ?? `/devices/${r.id}`) ? ' active' : ''));
+            row.dataset.id = r.id;
             const a = el('a', 'recent-link');
             a.href = r.href ?? `/devices/${r.id}`;
             a.dataset.tipSide = r.name;
@@ -103,6 +148,7 @@
                     [item('pin', 'M9 4h6l-1 6 4 3H6l4-3zM12 13v7', r.pinned ? 'Lösen' : 'Anheften') + item('drop', 'M6 6l12 12M18 6L6 18', 'Aus der Liste entfernen')], act => act === 'pin' ? togglePin(r) : dropRecent(r));
             });
             row.append(a, pin, del);
+            if (r.pinned) sortable(row, r, a);
             return row;
         }));
     }
@@ -269,14 +315,22 @@
     }));
 })();
 
-// Klick auf „Geräte“ in der Seitenleiste öffnet die Geräteliste ohne Filter.
-// Die Sortierung bleibt erhalten.
+// Ein Klick im Menü öffnet die Seite ohne Filter, die Sortierung bleibt (Geräte seit 0.41, alle Seiten seit 0.76). Dasselbe gilt für Kacheln im Cockpit:
+// Was dahinter steht, ist die ganze Liste oder der Filter im Link, nie der von neulich.
 document.addEventListener('click', e => {
-    const a = e.target.closest('.side-nav a[href="/"], a.brand[href="/"]');
-    if (!a || e.button !== 0) return;
+    const a = e.target.closest('.side-nav a[href], a.brand[href], a.ctile-title[href], a.cockpit-banner[href]');
+    if (!a || e.button > 1) return;
+    const path = new URL(a.href).pathname, user = document.body.dataset.user || '';
+    const keep = (store, key, fields) => {
+        const old = JSON.parse(store.getItem(key) || 'null');
+        if (old) store.setItem(key, JSON.stringify(Object.fromEntries(fields.filter(f => old[f] !== undefined).map(f => [f, old[f]]))));
+    };
+    const forget = url => localStorage.removeItem(`bastion-view:${user}:${url}`);
     try {
-        const key = 'bastion.devices.state';
-        const old = JSON.parse(localStorage.getItem(key) || 'null');
-        if (old) localStorage.setItem(key, JSON.stringify({ sort: old.sort, dir: old.dir }));
-    } catch { }
+        if (path === '/') { keep(localStorage, 'bastion.devices.state', ['sort', 'dir']); forget('/api/me/device-views'); }
+        else if (path === '/customers') keep(sessionStorage, 'bastion.customers', ['sort']);
+        else if (path === '/software-updates') keep(sessionStorage, 'bastion.swu.state', ['runs']);
+        else if (path === '/security') keep(sessionStorage, 'bastion.vuln.all', []);
+        else if (path === '/infrastructure') for (const key of Object.keys(localStorage).filter(k => k.startsWith('bastion.infra.'))) { keep(localStorage, key, ['sort', 'desc']); forget('/api/me/infrastructure-views/' + key.slice(14)); }
+    } catch { /* ohne Speicher gibt es auch keine gemerkten Filter */ }
 });

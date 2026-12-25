@@ -254,7 +254,7 @@ public sealed partial class DetailsModel
         return Done(id, new(true, "Gerätetyp gespeichert."));
     }
 
-    /// <summary>Schalter „Überwachen, ob der Server offline geht“ (ab 0.47.0).</summary>
+    /// <summary>Schalter „Überwachen, ob … offline geht“ (ab 0.47.0 für Server, ab 0.76.1 auch für Clients).</summary>
     public async Task<IActionResult> OnPostOfflineMonitoringAsync(Guid id, bool on, CancellationToken ct)
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesConfigure, track: true, ct);
@@ -262,7 +262,7 @@ public sealed partial class DetailsModel
         agent.OfflineMonitoring = on;
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("device.monitoring", agent, on ? "eingeschaltet" : "ausgeschaltet", ct);
-        return Done(id, new(true, on ? "Der Server wird überwacht." : "Der Server wird nicht mehr überwacht."));
+        return Done(id, new(true, on ? "Das Gerät wird überwacht." : "Das Gerät wird nicht mehr überwacht."));
     }
 
     public async Task<IActionResult> OnPostTimeZoneAsync(Guid id, string? timezone, CancellationToken ct)
@@ -281,6 +281,7 @@ public sealed partial class DetailsModel
         if (agent is null) return denied!;
         var (details, error) = Maintenance.Set(agent, hours, until, note, User.FindFirst("bastion:display")?.Value ?? User.Identity?.Name ?? "", DateTimeOffset.UtcNow, (await ZoneAsync(id, ct)).Zone);
         if (error is not null) return Done(id, new(false, error));
+        await MaintenanceLog.RecordAsync(db, agent, DateTimeOffset.UtcNow, ct);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("device.maintenance", agent, details!, ct);
         return Done(id, new(true, hours == 0 ? "Wartungsmodus beendet." : "Wartungsmodus eingeschaltet."));

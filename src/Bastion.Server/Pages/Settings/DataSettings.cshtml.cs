@@ -11,7 +11,7 @@ namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Einstellungen „Daten und Aufbewahrung“ (ab 0.69.0): Speicherplatz, Fristen der Verläufe und Schwachstellen-Daten.</summary>
 [RequirePermission(Permissions.SettingsManage, global: true)]
-public sealed class DataSettingsModel(BastionDbContext db, LogRetention retention, Agents.AgentLogs agentLogs, VulnFeeds feeds, VulnScans scans, ScanPlans plans, Chat.ChatStore chatFiles, IConfiguration configuration, AuditLog audit, TimeProvider time) : PageModel
+public sealed class DataSettingsModel(BastionDbContext db, LogRetention retention, Agents.AgentLogs agentLogs, Upkeep.ServerLogs serverLogs, VulnFeeds feeds, VulnScans scans, ScanPlans plans, Chat.ChatStore chatFiles, IConfiguration configuration, AuditLog audit, TimeProvider time) : PageModel
 {
     public static readonly string[] VulnTables = ["vuln_cves", "vuln_ranges", "vuln_exploited", "vuln_feeds"];
     public static readonly string[] ResultTables = ["vuln_programs", "vuln_findings", "vuln_scans", "vuln_hidden", "vuln_fixes"];
@@ -24,6 +24,7 @@ public sealed class DataSettingsModel(BastionDbContext db, LogRetention retentio
 
     public LogRetention Retention => retention;
     public Agents.AgentLogs AgentLogs => agentLogs;
+    public Upkeep.ServerLogs ServerLogs => serverLogs;
     public VulnFeeds Vulnerabilities => feeds;
     public VulnScans Scans => scans;
     public ScanPlan Plan => plans.Global;
@@ -73,6 +74,21 @@ public sealed class DataSettingsModel(BastionDbContext db, LogRetention retentio
         if (changes.Count > 0)
         {
             await agentLogs.SaveAsync(db, logs, size, ct);
+            await audit.WriteAsync("settings.data", null, string.Join(", ", changes), ct);
+        }
+        Message = "Einstellungen gespeichert.";
+        return RedirectToPage();
+    }
+
+    public async Task<IActionResult> OnPostServerLogsAsync(int days, int size, CancellationToken ct)
+    {
+        if (!Upkeep.ServerLogs.Allows(days, size)) return BadRequest();
+        var changes = new List<string>();
+        if (serverLogs.Days != days) changes.Add($"Protokolle von Bastion und PostgreSQL: {LogRetention.Text(serverLogs.Days)} → {LogRetention.Text(days)}");
+        if (serverLogs.MegaBytes != size) changes.Add($"Protokolle von Bastion und PostgreSQL, höchstens je Protokoll: {serverLogs.MegaBytes} MB → {size} MB");
+        if (changes.Count > 0)
+        {
+            await serverLogs.SaveAsync(db, days, size, ct);
             await audit.WriteAsync("settings.data", null, string.Join(", ", changes), ct);
         }
         Message = "Einstellungen gespeichert.";

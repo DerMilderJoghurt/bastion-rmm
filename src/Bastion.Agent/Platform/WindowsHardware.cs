@@ -45,7 +45,15 @@ internal static class WindowsHardware
             System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString().ToUpperInvariant(),
             bios is null ? null : S(bios, "Manufacturer"), bios is null ? null : S(bios, "SMBIOSBIOSVersion"), date,
             board is null ? null : S(board, "Manufacturer"), board is null ? null : S(board, "Product"), board is null ? null : S(board, "SerialNumber"),
-            enclosure?["ChassisTypes"] is ushort[] { Length: > 0 } types ? types[0] : null);
+            enclosure?["ChassisTypes"] is ushort[] { Length: > 0 } types ? types[0] : null, MachineId());
+    }
+
+    /// <summary>Hyper-V trägt die Kennung der VM in deren Registrierung ein. Sonst gilt die UUID aus dem SMBIOS, die auch Proxmox kennt.</summary>
+    private static string? MachineId()
+    {
+        using var guest = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Virtual Machine\Guest\Parameters");
+        return HardwareCollector.Clean(guest?.GetValue("VirtualMachineId")?.ToString())
+            ?? Query("SELECT UUID FROM Win32_ComputerSystemProduct").Select(p => S(p, "UUID")).FirstOrDefault();
     }
 
     public static IReadOnlyList<MemoryModuleDto> Memory()

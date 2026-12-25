@@ -2,6 +2,7 @@
 // (colwidth.js). Gilt je Benutzer auf jedem Rechner.
 //   data-cols="name" an der table   Name, unter dem Auswahl und Breiten im Profil stehen. Tabellen mit demselben Namen teilen sie sich.
 //   data-cols="off"                 kleine Tabelle, bei der das nichts bringt
+//   data-col-lock an der th        Spalte lässt sich verschieben, aber nicht ausblenden (die erste Spalte steht immer fest)
 //   data-cols="own"                 die Liste baut ihre Spalten selbst und nutzt nur bastionColumns.button und bastionColumns.dialog
 // Kopf und Zeilen schreibt jede Seite in ihrer eigenen Reihenfolge. Hier werden die fertigen Zellen umgehängt, noch bevor sie zu sehen sind.
 // th.colAt und td.colAt merken sich die ursprüngliche Stelle, bastionFilter findet die Zellen darüber.
@@ -15,7 +16,7 @@
 
     // ---- Fenster „Spalten anpassen“ ----
     /**
-     * cols = [{ key, label, group, target }], fixed = Titel der Spalten, die immer da sind, draft = sichtbare Schlüssel, defaults = ab Werk.
+     * cols = [{ key, label, group, target, lock }], lock = immer sichtbar, aber verschiebbar, fixed = Titel der Spalten, die immer da sind, draft = sichtbare Schlüssel, defaults = ab Werk.
      * apply(draft, sizes) übernimmt und speichert, ein Fehler lässt das Fenster offen.
      */
     function dialog({ cols, fixed, draft, defaults, widths, intro, note, apply }) {
@@ -24,7 +25,7 @@
         const byKey = new Map(cols.map(c => [c.key, c])), sizes = { auto: widths.auto, any: Object.keys(widths.state.widths).length > 0 };
         draft = draft.filter(k => byKey.has(k));
         let changed = false;
-        box.bastionState = { dirty: () => changed, read: () => draft, apply(d) { draft = d.filter(k => byKey.has(k)); changed = true; render(); } };
+        box.bastionState = { dirty: () => changed, read: () => draft, apply(d) { draft = d.filter(k => byKey.has(k)); for (const c of cols) if (c.lock && !draft.includes(c.key)) draft.unshift(c.key); changed = true; render(); } };
         const button = (cls, text, click) => { const b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', click); return b; };
         const close = () => box.close();
         x.type = 'button'; x.setAttribute('aria-label', 'Schließen'); x.innerHTML = ico('M6 6l12 12M18 6L6 18'); x.addEventListener('click', close);
@@ -50,6 +51,7 @@
         function line(tag, label, checked, change) {
             const l = el(tag, 'cols-line'), cb = el('input');
             cb.type = 'checkbox'; cb.checked = checked;
+            if (!change) l.classList.add('fixed');
             if (change) { cb.setAttribute('aria-label', checked ? `${label} ausblenden` : `${label} einblenden`); cb.addEventListener('change', () => { change(); render(); }); } else cb.disabled = true;
             l.append(cb, el('span', null, label));
             return l;
@@ -57,11 +59,12 @@
         /** focus = [Schlüssel, Richtung]: Nach einem Klick auf einen Pfeil bleibt er unter der Tastatur. */
         function render(focus) {
             const at = list.scrollTop, seen = el('div', 'cols-list'), groups = new Map();
-            for (const f of fixed) { const l = line('div', f, true); l.classList.add('fixed'); l.append(el('span', 'muted fine', 'immer sichtbar')); seen.append(l); }
+            for (const f of fixed) { const l = line('div', f, true); l.append(el('span', 'muted fine', 'immer sichtbar')); seen.append(l); }
             draft.forEach((k, i) => {
                 const c = byKey.get(k);
                 if (!match(c)) return;
-                const l = line('div', c.label, true, () => { changed = true; draft.splice(draft.indexOf(k), 1); });
+                const l = line('div', c.label, true, c.lock ? null : () => { changed = true; draft.splice(draft.indexOf(k), 1); });
+                if (c.lock) l.append(el('span', 'muted fine', 'immer sichtbar'));
                 l.dataset.key = k;
                 if (c.target) l.append(el('span', 'badge cols-target', c.target));
                 const move = (to, d, text) => {
@@ -122,7 +125,7 @@
     // ---- Tabellen, deren Zeilen die Seite selbst schreibt ----
     const slug = text => text.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'x';
     function labelOf(th) {
-        if (th.matches('.sel, .rd-check, .live-actions, .inf-act, .inf-caret')) return '';
+        if (th.matches('.sel, .rd-check, .live-actions, .ck-acts, .inf-act, .inf-caret')) return '';
         const copy = th.cloneNode(true);
         copy.querySelectorAll('.th-filter, .cw-grip, svg, input, select, .icon-button').forEach(x => x.remove());
         return (th.dataset.filterLabel ?? copy.textContent).replace(/\s+/g, ' ').trim();
@@ -153,13 +156,13 @@
             }
             // Alles bis zur ersten benannten Spalte bleibt vorn, Aktionen bleiben hinten.
             const main = columns.findIndex(c => c.label && !c.gone);
-            columns.forEach((c, i) => { c.fixed = i <= main || !c.label; c.front = i <= main; });
+            columns.forEach((c, i) => { c.fixed = i <= main || !c.label; c.front = i <= main; c.lock = 'colLock' in c.th.dataset; });
             columns.main = columns[main];
         }
         const movable = () => columns.filter(c => !c.fixed && !c.gone);
         /** Sichtbare Schlüssel. Eine Spalte, die es beim Speichern noch nicht gab, steht hinter ihrer Nachbarin. */
         function visible() {
-            const all = movable().map(c => c.key), hidden = new Set(own().hidden || []), list = (own().columns || []).filter(k => all.includes(k) && !hidden.has(k));
+            const all = movable().map(c => c.key), locked = movable().filter(c => c.lock).map(c => c.key), hidden = new Set((own().hidden || []).filter(k => !locked.includes(k))), list = (own().columns || []).filter(k => all.includes(k) && !hidden.has(k));
             all.forEach((k, i) => { if (!hidden.has(k) && !list.includes(k)) list.splice(i ? list.indexOf(all.slice(0, i).findLast(x => list.includes(x))) + 1 : 0, 0, k); });
             return list;
         }
@@ -212,7 +215,7 @@
         t.reload = () => { arrange(); t.widths.restore({ widths: own().widths || {}, auto: own().auto !== false }); };
         function open() {
             read();
-            const cols = movable().map(c => ({ key: c.key, label: c.label })), all = cols.map(c => c.key);
+            const cols = movable().map(c => ({ key: c.key, label: c.label, lock: c.lock })), all = cols.map(c => c.key);
             dialog({
                 cols, fixed: columns.main ? [columns.main.label] : [], draft: visible(), defaults: all, widths: t.widths,
                 async apply(list, sizes) {

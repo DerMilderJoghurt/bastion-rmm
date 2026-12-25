@@ -160,6 +160,7 @@ internal static partial class MacUpdates
     /// <param name="compared">Bekommt die Kennungen aller Apps, deren neueste Version bekannt ist, auch der aktuellen.</param>
     public static async Task<List<ExtraUpdateDto>> AppsAsync(IReadOnlySet<string> brewOutdated, List<string> notes, HashSet<string> compared)
     {
+        AppSwap.Recover();
         var list = new List<ExtraUpdateDto>();
         using var http = new PublicFetch();
         // App-Store-Apps meldet der App Store, was Homebrew schon als veraltet kennt, steht dort.
@@ -213,6 +214,7 @@ internal static partial class MacUpdates
     /// </summary>
     public static async Task<string?> AdoptAsync(string token, OutputLog log, QuitMode quit = QuitMode.Leave)
     {
+        AppSwap.Recover();
         log.Line("Der Katalog von Homebrew wird geprüft …");
         using var http = new PublicFetch();
         List<CatalogApp> all;
@@ -225,6 +227,8 @@ internal static partial class MacUpdates
         if (Path.GetDirectoryName(app.Path) != "/Applications") return $"{app.Name} liegt nicht direkt im Ordner „Programme“. Homebrew würde eine zweite App daneben anlegen.";
         log.Line($"{app.Name} {app.Version} wird durch Version {entry.Version} ersetzt.");
         if (quit == QuitMode.Leave && await RunningAsync(app.Path)) return $"{app.Name} ist gerade geöffnet. Bitte erst schließen oder „Beenden, aktualisieren, starten“ wählen.";
+        // Erst laden, dann beenden: So ist die App nur kurz zu, und ohne Verbindung bleibt sie offen.
+        if (await UnixPackages.FetchCaskAsync(token, log) is { } problem) return problem;
         return await AppRestart.RunAsync(app.Name, new MacAppControl(app.Path), quit, async () =>
             // Ein Dienst oder ein anderer Benutzer kann die App noch offen halten.
             quit != QuitMode.Leave && await RunningAsync(app.Path) ? $"{app.Name} läuft noch im Hintergrund. Es wurde nichts geändert." : await UnixPackages.AdoptCaskAsync(token, app.Path, log), log.Line);

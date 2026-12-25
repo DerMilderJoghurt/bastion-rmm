@@ -33,7 +33,7 @@
         </div>
 
         <fieldset class="nd-part"><legend>Online-Prüfung</legend>
-            <label class="check"><input type="checkbox" name="Ping" value="true" checked="@d.Ping" /> Ping</label>
+            <label class="check"><input type="checkbox" name="Ping" value="true" checked="@d.Ping" data-was="@(Model.IsPinged ? "1" : null)" /> Ping <span class="hint" data-tip="Legt am Netzwerkgerät einen Ping-Check auf diese Adresse an. Antwortet das Gerät nicht mehr, schlägt er an.">i</span></label>
             <label class="check"><input type="checkbox" name="Snmp" value="true" checked="@d.Snmp" data-nd-toggle="snmp" /> SNMP</label>
             <label class="check"><input type="checkbox" name="Tr064" value="true" checked="@d.Tr064" data-nd-toggle="tr064" /> TR-064 <span class="hint" data-tip="Schnittstelle der FRITZ!Box und mancher anderer Router. Liefert Modell, Version, Internetverbindung und angemeldete Geräte und lässt den Router steuern.">i</span></label>
         </fieldset>
@@ -60,11 +60,11 @@
             </div>
             <p class="connect-warn" data-nd-weak-note hidden>MD5 und DES gelten als unsicher. Nimm sie nur, wenn das Gerät nichts Besseres kann.</p>
             <div class="nd-refresh">
-                <label class="check"><input type="checkbox" name="AutoRefresh" value="true" checked="@d.AutoRefresh" data-nd-auto /> Automatisch aktualisieren</label>
+                <label class="check"><input type="checkbox" name="AutoRefresh" value="true" checked="@d.AutoRefresh" data-nd-auto /> Automatisch aktualisieren <span class="hint" data-tip="Liest in diesem Abstand Systeminformationen, Schnittstellen und alle SNMP-Werte. Ein neues Lesen beginnt erst, wenn das vorige fertig ist. Nach dem Anlegen liest Bastion alles einmal, auch ohne diesen Haken.">i</span></label>
                 <label class="field-inline" data-nd-interval>alle <input type="number" name="RefreshMinutes" value="@d.RefreshMinutes" min="@NetworkDeviceInput.MinRefresh" max="@NetworkDeviceInput.MaxRefresh" /> Minuten</label>
             </div>
             <div class="nd-grid">
-                <label class="field"><span>Walk-Grenze (OIDs) <span class="hint" data-tip="So viele Werte liest „Alle SNMP-Werte lesen“ höchstens, Standard-Baum und Hersteller-Baum zusammen. Gelesen wird nur auf Knopfdruck.">i</span></span>
+                <label class="field"><span>Walk-Grenze (OIDs) <span class="hint" data-tip="@($"So viele Werte liest Bastion höchstens, Standard-Baum und Hersteller-Baum zusammen. Nach {(int)SnmpTypes.MaxDuration.TotalMinutes} Minuten ist auf jeden Fall Schluss. Über {Bastion.Server.Numbers.De(SnmpTypes.FormerMaxCount)} Werte braucht das Überwachungsgerät Agent {Bastion.Server.Agents.AgentFeatures.SnmpWalkMoreMinVersion}.")">i</span></span>
                     <select name="SnmpWalkMax" data-duration="values" data-min="@SnmpTypes.MinCount" data-max="@SnmpTypes.MaxCount" data-value="@d.SnmpWalkMax">@foreach (var n in SnmpTypes.Counts) { <option value="@n">@Bastion.Server.Numbers.De(n)@(n == SnmpTypes.DefaultCount ? " (Standard)" : "")</option> }</select></label>
                 <label class="check nd-vendor"><input type="checkbox" name="SnmpWalkVendor" value="true" checked="@d.SnmpWalkVendor" /> <span>Hersteller-OIDs mitlesen <span class="hint" data-tip="Liest nach dem Standard-Baum (MIB-2) auch den Baum des Herstellers (1.3.6.1.4.1). Er bekommt, was der Standard-Baum von der Walk-Grenze übrig lässt.">i</span></span></label>
             </div>

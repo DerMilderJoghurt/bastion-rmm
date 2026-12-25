@@ -66,7 +66,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
 
     private bool IsOnline(AgentEntity a) => tracker.IsConnected(a.Id) && a.LastSeenUtc >= DateTimeOffset.UtcNow - options.Value.OfflineAfter;
 
-    public sealed record SiteRow(Guid Id, string Name, string Address, bool Headquarters, IReadOnlyList<DeviceRow> Devices, bool Maintenance, string? MaintenanceNote, IReadOnlyList<(string Name, string? From)> Tags);
+    public sealed record SiteRow(Guid Id, string Name, string Address, string Phone, bool Headquarters, IReadOnlyList<DeviceRow> Devices, bool Maintenance, string? MaintenanceNote, IReadOnlyList<(string Name, string? From)> Tags);
 
     public CustomerEntity Customer { get; private set; } = new();
     public CompanyData Company { get; private set; } = new();
@@ -102,6 +102,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         MessageBad = error is not null;
         if (error is null)
         {
+            await MaintenanceLog.RecordAsync(db, customer, DateTimeOffset.UtcNow, ct);
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("customer.maintenance", customer, details!, ct);
         }
@@ -141,7 +142,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         customer.Street = Validation.Clean(input.Street, 200);
         customer.Zip = Validation.Clean(input.Zip, 16);
         customer.City = Validation.Clean(input.City, 100);
-        customer.Country = Validation.Clean(input.Country, 100);
+        customer.Country = Geo.GeoCountries.Clean(input.Country);
         customer.UpdatedUtc = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("customer.update", customer, ct: ct);
@@ -189,25 +190,32 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         return RedirectToPage(new { id, tab = "overview" });
     }
 
-    public async Task<IActionResult> OnPostAddSiteAsync(Guid id, string? siteName, string? siteAddress, bool headquarters, CancellationToken ct)
+    public async Task<IActionResult> OnPostAddSiteAsync(Guid id, string? siteName, bool headquarters, [FromForm] SiteInput input, string?[]? contactName, string?[]? contactPosition, string?[]? contactPhone, string?[]? contactEmail, CancellationToken ct)
     {
         var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEdit, true, ct);
         if (customer is null) return denied!;
         var name = Validation.Clean(siteName, 200);
-        if (name.Length == 0) { Message = "Bitte einen Namen für den Standort angeben."; return RedirectToPage(new { id, tab = "sites" }); }
+        if (name.Length == 0) return Fail(id, "sites", "Bitte einen Namen für den Standort angeben.");
+        string At(string?[]? list, int n, int max) => Validation.Clean(list?.ElementAtOrDefault(n), max);
+        var contacts = Enumerable.Range(0, Math.Min(contactName?.Length ?? 0, 50)).Select(n => new CustomerContactEntity
+        {
+            Id = Guid.CreateVersion7(), CustomerId = id, Name = At(contactName, n, 200), Position = At(contactPosition, n, 200), Phone = At(contactPhone, n, 64), Email = At(contactEmail, n, 200), CreatedUtc = DateTimeOffset.UtcNow,
+        }).Where(k => k.Name.Length > 0).ToList();
+        if (contacts.Any(k => k.Email.Length > 0 && !k.Email.Contains('@'))) return Fail(id, "sites", "Die E-Mail-Adresse ist ungültig.");
         var first = !await db.Sites.AnyAsync(s => s.CustomerId == id, ct);
-        if (headquarters) await db.Sites.Where(s => s.CustomerId == id).ExecuteUpdateAsync(u => u.SetProperty(s => s.IsHeadquarters, false), ct);
         var site = new SiteEntity
         {
             Id = Guid.CreateVersion7(),
             CustomerId = customer.Id,
             Name = name,
-            Address = Validation.Clean(siteAddress, 500),
             IsHeadquarters = headquarters || first,
             CreatedUtc = DateTimeOffset.UtcNow,
         };
+        if (input.Apply(site) is { } problem) return Fail(id, "sites", problem);
+        if (headquarters) await db.Sites.Where(s => s.CustomerId == id).ExecuteUpdateAsync(u => u.SetProperty(s => s.IsHeadquarters, false), ct);
         tokens.Assign(site);
         db.Sites.Add(site);
+        foreach (var contact in contacts) { contact.SiteId = site.Id; db.CustomerContacts.Add(contact); }
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("site.create", site, ct: ct);
         Message = $"Standort „{site.Name}“ angelegt.";
@@ -264,7 +272,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
 
         var sites = await db.Sites.AsNoTracking().Where(s => s.CustomerId == customer.Id)
             .OrderByDescending(s => s.IsHeadquarters).ThenBy(s => s.Name)
-            .Select(s => new { s.Id, s.Name, s.Address, s.IsHeadquarters, s.MaintenanceUntilUtc, s.MaintenanceNote, s.Tags }).ToListAsync(ct);
+            .Select(s => new { s.Id, s.Name, s.Address, s.Phone, s.IsHeadquarters, s.MaintenanceUntilUtc, s.MaintenanceNote, s.Tags }).ToListAsync(ct);
         var siteIds = sites.Select(s => s.Id).ToList();
         var now = DateTimeOffset.UtcNow;
         var agents = await db.Agents.AsNoTracking().Where(a => a.SiteId != null && siteIds.Contains(a.SiteId.Value)).OrderBy(a => a.Hostname).ToListAsync(ct);
@@ -297,7 +305,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         FaultCount = states.Count(x => x.Fault);
         WarningCount = states.Count(x => x.Warning);
         var siteTags = Tab == "sites" ? await TagInheritance.LoadAsync(db, "site", [.. sites.Select(s => s.Id)], ct) : null;
-        Sites = sites.Select(s => new SiteRow(s.Id, s.Name, s.Address, s.IsHeadquarters, Devices.Where(d => d.SiteId == s.Id).ToList(), s.MaintenanceUntilUtc > now, s.MaintenanceNote, [.. s.Tags.Select(t => (t, (string?)null)), .. siteTags?[s.Id].Select(t => (t.Name, (string?)t.Text)) ?? []])).ToList();
+        Sites = sites.Select(s => new SiteRow(s.Id, s.Name, s.Address, s.Phone, s.IsHeadquarters, Devices.Where(d => d.SiteId == s.Id).ToList(), s.MaintenanceUntilUtc > now, s.MaintenanceNote, [.. s.Tags.Select(t => (t, (string?)null)), .. siteTags?[s.Id].Select(t => (t.Name, (string?)t.Text)) ?? []])).ToList();
         SiteDeviceCounts = agents.Select(a => a.SiteId!.Value).Concat(network.Select(d => d.SiteId).OfType<Guid>()).GroupBy(id => id).ToDictionary(g => g.Key, g => g.Count());
         await LoadExtrasAsync(customer.Id, agents, siteNames, access, ct);
         if (Tab == "fields")

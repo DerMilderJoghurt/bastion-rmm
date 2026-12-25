@@ -88,7 +88,7 @@ public class RebootRulesTests
     public void Infrastructure_TakesOnlyKnownColumns()
     {
         var cols = Bastion.Server.Pages.Infrastructure.IndexModel.ColumnValues("""{"sub":["(leer)","Muster GmbH"],"x; DROP":["a"],"title":[]}""");
-        Assert.Equal(["", "Muster GmbH"], Assert.Single(cols!).Value);
+        Assert.Equal(["(leer)", "Muster GmbH"], Assert.Single(cols!).Value);
         Assert.Null(Bastion.Server.Pages.Infrastructure.IndexModel.ColumnValues("kein json"));
         Assert.False(InfraGroups.CanFilter("text"));
     }

@@ -131,6 +131,7 @@ public sealed class DeviceReturn(BastionDbContext db, AgentConnectionTracker tra
                 hostname = CASE WHEN o.system_hostname IS NULL AND n.system_hostname IS NOT NULL THEN n.hostname ELSE o.hostname END,
                 system_hostname = COALESCE(o.system_hostname, n.system_hostname)
             FROM agents n WHERE o.id = {to} AND n.id = {from};
+            UPDATE maintenance_periods SET agent_id = {to} WHERE agent_id = {from};
             UPDATE agent_availability SET agent_id = {to}, end_utc = COALESCE(end_utc, GREATEST(start_utc, now())) WHERE agent_id = {from};
             UPDATE audit_log SET agent_id = {to} WHERE agent_id = {from};
             UPDATE device_links SET agent_id = {to} WHERE agent_id = {from};
@@ -141,6 +142,11 @@ public sealed class DeviceReturn(BastionDbContext db, AgentConnectionTracker tra
             UPDATE custom_field_changes SET target_id = {to} WHERE target_id = {from};
             UPDATE user_computers c SET agent_id = {to} WHERE c.agent_id = {from}
                 AND NOT EXISTS (SELECT 1 FROM user_computers x WHERE x.user_id = c.user_id AND x.agent_id = {to});
+            UPDATE favorites f SET target_id = {to} WHERE f.kind = 'device' AND f.target_id = {from}
+                AND NOT EXISTS (SELECT 1 FROM favorites x WHERE x.user_id = f.user_id AND x.kind = f.kind AND x.target_id = {to});
+            DELETE FROM favorites WHERE target_id = {from};
+            UPDATE vm_links l SET agent_id = {to} WHERE l.agent_id = {from} AND NOT EXISTS (SELECT 1 FROM vm_links x WHERE x.agent_id = {to});
+            UPDATE vm_links SET host_id = {to} WHERE host_id = {from};
             UPDATE bitlocker_keys k SET agent_id = {to} WHERE k.agent_id = {from}
                 AND NOT EXISTS (SELECT 1 FROM bitlocker_keys x WHERE x.agent_id = {to} AND x.drive = k.drive AND x.key_id = k.key_id);
             DELETE FROM bitlocker_keys WHERE agent_id = {from};

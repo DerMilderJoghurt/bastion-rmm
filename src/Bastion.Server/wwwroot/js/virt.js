@@ -9,6 +9,7 @@
     const $ = s => root.querySelector(s);
     const rows = $('[data-live-rows]'), stateEl = $('[data-live-state]'), filter = $('[data-live-filter]');
     if (!rows) return;
+    const links = docker ? null : window.bastionVmLinks(root);
     let items = [], sort = docker ? { key: 'name', dir: 1 } : { key: 'vmId', dir: 1 }, busy = false;
     const NumKeys = ['cpuPercent', 'memoryBytes', 'vmId', 'cpu', 'mem', 'maxDisk', 'uptime'];
 
@@ -160,7 +161,7 @@
         const q = filter.value.trim().toLowerCase(), st = $('[data-virt-status]').value;
         let list = items;
         if (q) list = list.filter(c => [c.name, c.image, c.project, c.id].some(v => (v || '').toLowerCase().includes(q)));
-        if (st) list = list.filter(c => c.state === st);
+        list = list.filter(c => window.bastionPick.has(st, c.state));
         title('Container', list.length);
         rows.replaceChildren(...sortBy(list).map(c => {
             const tr = el('tr');
@@ -267,7 +268,7 @@
         const q = filter.value.trim().toLowerCase(), st = $('[data-virt-status]').value;
         let list = items;
         if (q) list = list.filter(g => [g.name, String(g.vmId), g.tags, g.node].some(v => (v || '').toLowerCase().includes(q)));
-        if (st === 'qemu' || st === 'lxc') list = list.filter(g => g.type === st); else if (st) list = list.filter(g => g.status === st);
+        list = list.filter(g => window.bastionPick.has(st, [g.type, g.status]));
         title('VMs und Container', list.length);
         rows.replaceChildren(...sortBy(list).map(g => {
             const tr = el('tr');
@@ -276,6 +277,8 @@
             if (g.template) name.append(' ', el('span', 'badge', 'Vorlage'));
             if (g.lock) name.append(' ', el('span', 'badge warn', `gesperrt: ${g.lock}`));
             (g.tags || '').split(/[;, ]/).filter(Boolean).forEach(t => name.append(' ', el('span', 'badge info', t)));
+            const device = links.row(g.id, g.name);
+            if (device) name.append(' ', device);
             const [label, cls] = GState[g.status] || [g.status, ''];
             const st = el('td'); st.append(el('span', 'badge ' + cls, label));
             const type = el('td'); type.append(el('span', 'badge ' + (g.type === 'qemu' ? 'brand' : 'dark'), g.type === 'qemu' ? 'VM' : 'LXC'));
@@ -328,7 +331,7 @@
     function guestHead(g) {
         const [label, cls] = GState[g.status] || [g.status, ''];
         D('state').className = 'badge ' + cls; D('state').textContent = label;
-        D('actions').replaceChildren(...labeled(guestButtons(g)));
+        D('actions').replaceChildren(...labeled(guestButtons(g)), links.button(g.id) || '');
     }
     function showGuest(x) {
         const run = x.status === 'running', vm = shown.type === 'qemu';
@@ -365,6 +368,7 @@
             if (!stand.show(r)) return;
             items = r.data || [];
             render();
+            links?.open(items, g => openGuest(g, 'overview'));
         } catch (e) { setState(e.message, ''); }
         finally { busy = false; }
     }

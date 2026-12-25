@@ -113,6 +113,8 @@
             const box = card.querySelector('.apps-output');
             box.hidden = !isOpen(j.id, j.status);
             if (!box.hidden) window.bastionOutput.show(box, j.output, { running: j.status === 'running', empty: j.status === 'queued' ? 'Wartet, bis der vorige Auftrag fertig ist …' : 'Noch keine Ausgabe.' });
+            if (j.status === 'failed' && !card.querySelector('.ie-open')) card.append(el('div', 'ie-open'));
+            if (j.status === 'failed' && !card.querySelector('.ie-open').firstChild) card.querySelector('.ie-open').append(window.bastionInstallError.button({ agent: base.split('/').pop(), job: j.id, wait: true }));
         });
     }
     const duration = ms => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; };

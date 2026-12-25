@@ -1,0 +1,114 @@
+name: Sensoren veröffentlichen
+
+# Alle Sensoren liegen in einem einzigen Release „sensors“, je Sensor eine signierte Datei mit seiner neuesten Fassung. Von dort holen sie alle
+# Bastion-Server. Dazu die Liste der geplanten Sensoren (plans.json), die der Reiter „Vorschau“ zeigt. Läuft, sobald auf main eine sensor.json oder
+# die plans.json eine neue Version nennt, oder von Hand. Schlüssel und Freigabe wie beim Agent (agent-release.yml).
+on:
+  push:
+    branches: [main]
+    paths: ["src/Bastion.Sensors.*/sensor.json", "src/Bastion.Server/Sensors/plans.json"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: sensor-release
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  build:
+    name: Sensoren bauen
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.pack.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - id: pack
+        name: Neue Fassungen bauen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          there=$(gh release view sensors --json assets --jq '.assets[].name' 2>/dev/null || true)
+          mkdir -p out
+          for project in src/Bastion.Sensors.*/; do
+            package=$(./scripts/build-sensor-package.sh "$project" out | tail -n1)
+            file="$(basename "$package" .zip).bastion-sensor"
+            if grep -qxF "$file" <<< "$there"; then
+              echo "::notice::$file ist schon veröffentlicht. Für Änderungen die Version in sensor.json anheben."
+              rm "$package"
+            fi
+          done
+          plans="bastion-plans-$(jq -er .version src/Bastion.Server/Sensors/plans.json)"
+          if grep -qxF "$plans.bastion-plans" <<< "$there"; then
+            echo "::notice::$plans.bastion-plans ist schon veröffentlicht. Für Änderungen die Version in plans.json anheben."
+          else
+            cp src/Bastion.Server/Sensors/plans.json "out/$plans.json"
+          fi
+          if compgen -G "out/*" > /dev/null; then echo "publish=true" >> "$GITHUB_OUTPUT"; else echo "publish=false" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/upload-artifact@v7
+        if: steps.pack.outputs.publish == 'true'
+        with:
+          name: sensors
+          path: out/*
+          if-no-files-found: error
+          retention-days: 30
+
+  sign:
+    name: Signieren und veröffentlichen
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    environment: agent-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: sensors
+          path: out
+      - id: sign
+        name: Signieren
+        env:
+          AGENT_RELEASE_KEY: ${{ secrets.AGENT_RELEASE_KEY }}
+        run: |
+          if [[ -z "$AGENT_RELEASE_KEY" ]]; then
+            echo "::warning::Die Sensoren sind gebaut, aber nicht veröffentlicht: In der Umgebung agent-release fehlt das Secret AGENT_RELEASE_KEY."
+            exit 0
+          fi
+          umask 077
+          key="$RUNNER_TEMP/agent-release.pem"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$AGENT_RELEASE_KEY" > "$key"
+          expected=$(sed -n 's:.*Base64 = "\(.*\)";.*:\1:p' src/Bastion.Shared/Extensions/ExtensionPackage.cs)
+          shopt -s nullglob
+          for list in out/*.json; do ./scripts/sign-sensor-plans.sh "$list" "$key" "$expected" | tee -a "$GITHUB_STEP_SUMMARY"; done
+          for package in out/*.zip; do ./scripts/sign-sensor-package.sh "$package" "$key" "$expected" | tee -a "$GITHUB_STEP_SUMMARY"; done
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+      - name: Ins Release legen
+        if: steps.sign.outputs.signed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view sensors > /dev/null 2>&1; then
+            # Nicht „latest“: Das bleibt das Release des Servers.
+            gh release create sensors --target "$GITHUB_SHA" --title "Sensoren" --latest=false \
+              --notes "Sensoren für die Checks, je Sensor die neueste Fassung. Bastion holt sie selbst ab und zeigt sie unter Einstellungen, Sensoren. Dort erst an Testgeräten ausprobieren, dann freigeben."
+          fi
+          shopt -s nullglob
+          for file in out/*.bastion-sensor out/*.bastion-plans; do
+            name=$(basename "$file")
+            gh release upload sensors "$file"
+            # Erst danach die vorige Fassung entfernen, damit immer eine da ist.
+            kind="${name##*.}" base=$(sed -E 's/-[0-9]+\.[0-9]+\.[0-9]+\.bastion-[a-z]+$//' <<< "$name")
+            gh release view sensors --json assets --jq '.assets[].name' | grep -E "^$base-[0-9]+\.[0-9]+\.[0-9]+\.$kind$" | grep -vxF "$name" | while read -r old; do
+              gh release delete-asset sensors "$old" --yes
+            done || true
+          done

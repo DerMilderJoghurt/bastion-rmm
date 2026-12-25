@@ -16,11 +16,11 @@ public abstract class AuditPage(BastionDbContext db, UserAccess access) : PageMo
 
     [BindProperty(SupportsGet = true, Name = "from")] public string? From { get; set; }
     [BindProperty(SupportsGet = true, Name = "to")] public string? To { get; set; }
-    [BindProperty(SupportsGet = true, Name = "customer")] public Guid? CustomerId { get; set; }
-    [BindProperty(SupportsGet = true, Name = "device")] public Guid? DeviceId { get; set; }
-    [BindProperty(SupportsGet = true, Name = "user")] public string? UserFilter { get; set; }
-    [BindProperty(SupportsGet = true, Name = "ctag")] public string? CustomerTag { get; set; }
-    [BindProperty(SupportsGet = true, Name = "dtag")] public string? DeviceTag { get; set; }
+    [BindProperty(SupportsGet = true, Name = "customer")] public string[] CustomerIds { get; set; } = [];
+    [BindProperty(SupportsGet = true, Name = "device")] public string[] DeviceIds { get; set; } = [];
+    [BindProperty(SupportsGet = true, Name = "user")] public string[] UserFilter { get; set; } = [];
+    [BindProperty(SupportsGet = true, Name = "ctag")] public string[] CustomerTag { get; set; } = [];
+    [BindProperty(SupportsGet = true, Name = "dtag")] public string[] DeviceTag { get; set; } = [];
     [BindProperty(SupportsGet = true, Name = "sort")] public string? Sort { get; set; }
     [BindProperty(SupportsGet = true, Name = "dir")] public string? Dir { get; set; }
     [BindProperty(SupportsGet = true, Name = "per")] public int Per { get; set; }
@@ -48,6 +48,16 @@ public abstract class AuditPage(BastionDbContext db, UserAccess access) : PageMo
         CustomerTags = (await Db.Customers.AsNoTracking().Select(c => c.Tags).ToListAsync(ct)).SelectMany(t => t).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
         DeviceTags = await Bastion.Server.Customers.TagInheritance.NamesAsync(Db, Db.Agents.AsNoTracking(), null, ct);
         if (access.UserId is { } uid) Views = DeviceViews.Parse(await Db.Users.AsNoTracking().Where(u => u.Id == uid).Select(views).FirstOrDefaultAsync(ct));
+    }
+
+    /// <summary>Geräte mit einem dieser Tags, getrennt nach eingeschlossen und ausgeschlossen.</summary>
+    protected async Task<IQueryable<T>> TaggedAsync<T>(IQueryable<T> query, Func<IReadOnlyCollection<Guid>, Expression<Func<T, bool>>> match, CancellationToken ct)
+    {
+        var picked = Picked.Parse(DeviceTag);
+        if (!picked.Any) return query;
+        var plus = picked.In.Length > 0 ? await Bastion.Server.Customers.TagInheritance.DevicesWithAsync(Db, picked.In, ct) : [];
+        var minus = picked.Out.Length > 0 ? await Bastion.Server.Customers.TagInheritance.DevicesWithAsync(Db, picked.Out, ct) : [];
+        return query.Where(picked, values => match(ReferenceEquals(values, picked.In) ? plus : minus));
     }
 
     /// <summary>Einträge an diesen Tagen in der Zeitzone des Servers. Aufeinanderfolgende Tage werden ein Zeitraum.</summary>

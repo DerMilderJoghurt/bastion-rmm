@@ -77,10 +77,7 @@
         const q = ($('[data-live-filter]').value || '').trim().toLowerCase(), f = $('[data-users-filter]').value;
         let list = users;
         if (q) list = list.filter(u => [u.name, u.fullName, u.container, u.description].some(v => (v || '').toLowerCase().includes(q)));
-        if (f === 'enabled') list = list.filter(u => u.enabled);
-        if (f === 'disabled') list = list.filter(u => !u.enabled);
-        if (f === 'admin') list = list.filter(u => u.admin);
-        if (f === 'locked') list = list.filter(u => u.locked);
+        list = list.filter(u => window.bastionPick.has(f, [u.enabled ? 'enabled' : 'disabled', u.admin && 'admin', u.locked && 'locked']));
         $('[data-live-title]').textContent = `${mode === 'ad' ? 'AD-Benutzer' : 'Lokale Benutzer'} (${list.length}${list.length !== users.length ? ` von ${users.length}` : ''})`;
         document.querySelectorAll('[data-ug-count="users"]').forEach(b => { b.textContent = `${mode === 'ad' ? 'AD-Benutzer' : 'Benutzer'} ${list.length === users.length ? users.length : `${list.length} von ${users.length}`}`; });
         rows.closest('table').classList.toggle('bulk-none', !users.some(deletable));
@@ -394,6 +391,20 @@
         if (extra) return runExtra(extra, preset);
         return updateOp('install', f.id === 'packages:all' ? state.available.filter(u => !u.source).map(u => u.id) : [f.id], f.title, preset);
     }
+    /** Was der Agent zu fehlgeschlagenen Updates geschickt hat (ab 0.76.1), nach Kennung. */
+    let causes = new Map(), causesOf = '';
+    async function loadCauses(list) {
+        const now = list.map(f => f.id + f.date).join('\n');
+        if (now === causesOf) return;
+        causesOf = now;
+        try {
+            const r = await fetch('/install-errors?' + new URLSearchParams({ handler: 'Data', agent: base.split('/').pop() }), { headers: { Accept: 'application/json' } });
+            if (!r.ok || r.redirected) return;
+            const rows = (await r.json()).rows.filter(x => !x.fixed && x.action !== 'uninstall').reverse();
+            causes = new Map(rows.map(x => [x.key.toLowerCase(), x]));
+            renderFailed();
+        } catch { }
+    }
     function renderFailed() {
         const list = state.failures || [], text = `Fehlgeschlagen (${list.length})`;
         $('[data-upd-view="failed"]').textContent = $('[data-upd-failed-title]').textContent = text;
@@ -401,7 +412,9 @@
             const tr = el('tr'), name = el('td', 'upd-title'), act = el('td', 'live-actions');
             name.append(el('span', 'sw-name', f.title));
             if (f.version && !f.title.includes(f.version)) name.append(' ', el('span', 'badge info', f.version));
-            name.append(el('span', 'muted fine upd-note', f.reason || 'Das System nennt keinen Grund.'));
+            const known = causes.get(f.id.toLowerCase());
+            name.append(el('span', 'muted fine upd-note', known && known.causeKey !== 'unknown' ? known.cause : f.reason || 'Das System nennt keinen Grund.'));
+            if (known) act.append(window.bastionInstallError.button({ id: known.id }));
             if (!f.open) act.append(el('span', 'muted fine', 'Nicht mehr offen'));
             else if (can.install) {
                 const b = el('button', 'button secondary small', 'Erneut versuchen'); b.type = 'button'; b.disabled = !!state.job;
@@ -413,6 +426,7 @@
             tr.append(name, td(FailedSource[f.source] || f.source, 'muted'), td(fmtTime(f.date), 'muted'), act);
             return tr;
         }) : [emptyRow(4, 'Keine fehlgeschlagenen Updates.')]));
+        if (list.length) loadCauses(list);
     }
     // Immer nur eine der vier Listen, so füllt sie das Fenster und endet an dessen unterem Rand (fit.js).
     let view = 'available';

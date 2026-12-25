@@ -54,7 +54,13 @@ builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
     ["HTTP_PORTS"] = "",
     ["URLS"] = "",
 });
-using var startupLoggerFactory = LoggerFactory.Create(l => l.AddConsole());
+// Dieselben Zeilen wie in der Ausgabe des Containers, für Einstellungen → „Wartung“. In der Demo stehen dort erfundene.
+var serverLogs = new ServerLogs(demo.Enabled ? DemoServerLog.Folder : Path.Combine(tls.DataDirectory, BackupContent.LogFolder));
+if (!demo.Enabled) builder.Logging.AddProvider(serverLogs);
+builder.Services.AddSingleton(serverLogs);
+builder.Services.AddSingleton<PostgresLog>();
+if (demo.Enabled) builder.Services.AddHostedService<DemoServerLog>(); else builder.Services.AddHostedService(sp => sp.GetRequiredService<PostgresLog>());
+using var startupLoggerFactory = LoggerFactory.Create(l => { l.AddConsole(); if (!demo.Enabled) l.AddProvider(serverLogs); });
 var connectionString = DatabaseConnection.Build(builder.Configuration);
 // Eine Sicherung kommt vor allem anderen zurück, auch das Zertifikat steckt darin.
 if (!demo.Enabled) await StartupRestore.RunAsync(tls, connectionString, TimeProvider.System, startupLoggerFactory.CreateLogger("Bastion.Restore"));
@@ -194,6 +200,7 @@ builder.Services.AddSingleton<Bastion.Server.Customers.SiteTokens>();
 builder.Services.AddScoped<Bastion.Server.Customers.InstallTokens>();
 builder.Services.AddSingleton<RemoteSessionStore>();
 builder.Services.AddSingleton<SignOutSettings>();
+builder.Services.AddSingleton<TwoFactorSettings>();
 builder.Services.AddSingleton<Bastion.Server.Branding.BrandSettings>();
 builder.Services.AddSingleton<LoginSessions>();
 builder.Services.AddHostedService<SignOutWatcher>();
@@ -230,6 +237,14 @@ if (!demo.Enabled) builder.Services.AddHostedService(sp => sp.GetRequiredService
 ExtensionSource.Register(builder.Services);
 builder.Services.AddSingleton<PackageRepositories>();
 if (!demo.Enabled) builder.Services.AddHostedService<PackageRepositoryService>();
+builder.Services.AddSingleton<Bastion.Server.Sensors.SensorStarts>();
+builder.Services.AddSingleton<Bastion.Server.Sensors.SensorCatalog>();
+builder.Services.AddSingleton<Bastion.Server.Sensors.SensorSource>();
+if (!demo.Enabled) builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Sensors.SensorSource>());
+builder.Services.AddSingleton<Bastion.Server.Checks.CheckService>();
+builder.Services.AddSingleton<Bastion.Server.Checks.AlarmBoard>();
+builder.Services.AddHostedService<Bastion.Server.Checks.CheckRefreshService>();
+builder.Services.AddHostedService<Bastion.Server.Checks.ContactAlarms>();
 builder.Services.AddSingleton<PackageTakeovers>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<PackageTakeovers>());
 builder.Services.AddSingleton<AgentUpdateOffers>();
@@ -251,6 +266,8 @@ builder.Services.AddScoped<DeviceReturn>();
 builder.Services.AddScoped<Bastion.Server.Assignments.AssignmentUsage>();
 builder.Services.AddScoped<Bastion.Server.Customers.TagStore>();
 builder.Services.AddScoped<Bastion.Server.Assignments.AssignmentStore>();
+builder.Services.AddScoped<Bastion.Server.Assignments.ConditionLists>();
+builder.Services.AddScoped<Bastion.Server.Checks.CheckPackageStore>();
 builder.Services.AddScoped<Bastion.Server.Assignments.AssignmentReview>();
 builder.Services.AddScoped<Bastion.Server.Assignments.AssignmentTransfer>();
 builder.Services.AddSingleton<Bastion.Server.Assignments.AssignmentActions>();
@@ -258,6 +275,9 @@ builder.Services.AddHostedService<Bastion.Server.Assignments.AssignmentClock>();
 builder.Services.AddHostedService<ScheduledRestartService>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<UserAccess>();
+builder.Services.AddScoped<Bastion.Server.Favorites.FavoriteStars>();
+builder.Services.AddSingleton<Bastion.Server.Virtual.VmLinkCache>();
+builder.Services.AddScoped<Bastion.Server.Virtual.VmLinks>();
 builder.Services.AddScoped<Bastion.Server.Dashboard.CockpitMetrics>();
 builder.Services.AddScoped<Bastion.Server.Infrastructure.InfraDevices>();
 builder.Services.AddScoped<Bastion.Server.Infrastructure.InfraGroups>();
@@ -312,9 +332,10 @@ await using (var scope = app.Services.CreateAsyncScope())
     var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
     await ServerTimeZone.LoadAsync(db);
     await app.Services.GetRequiredService<LanguageStore>().LoadAsync(db);
-    await AvailabilityLog.CloseDanglingAsync(db);
+    await AvailabilityLog.CloseDanglingAsync(db, DateTimeOffset.UtcNow);
     await app.Services.GetRequiredService<OfflineSettings>().LoadAsync(db);
     await app.Services.GetRequiredService<SignOutSettings>().LoadAsync(db);
+    await app.Services.GetRequiredService<TwoFactorSettings>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.Branding.BrandSettings>().LoadAsync(db);
     await app.Services.GetRequiredService<RebootRules>().LoadAsync(db);
     await app.Services.GetRequiredService<InventorySettings>().LoadAsync(db);
@@ -331,6 +352,7 @@ await using (var scope = app.Services.CreateAsyncScope())
     await app.Services.GetRequiredService<Bastion.Server.Vulnerabilities.VulnScans>().LoadAsync(db);
     await app.Services.GetRequiredService<LogRetention>().LoadAsync(db);
     await app.Services.GetRequiredService<AgentLogs>().LoadAsync(db);
+    await serverLogs.LoadAsync(db);
     await WorkTimes.CloseLeftoversAsync(db);
     await app.Services.GetRequiredService<InterfaceSettings>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.Chat.ChatRules>().LoadAsync(db);
@@ -348,6 +370,10 @@ await using (var scope = app.Services.CreateAsyncScope())
     await app.Services.GetRequiredService<Bastion.Server.RustDesk.RustDeskVersions>().LoadAsync(db);
     await app.Services.GetRequiredService<AgentReleases>().InitializeAsync(db, app.Logger);
     await app.Services.GetRequiredService<AgentSource>().LoadAsync(db);
+    await app.Services.GetRequiredService<Bastion.Server.Sensors.SensorCatalog>().LoadAsync(db, app.Services.GetRequiredService<AgentSource>().Settings.PublicKey);
+    await app.Services.GetRequiredService<Bastion.Server.Sensors.SensorStarts>().LoadAsync(db);
+    await app.Services.GetRequiredService<Bastion.Server.Checks.CheckService>().LoadAsync(db);
+    await app.Services.GetRequiredService<Bastion.Server.Checks.CheckService>().SyncPingAsync(db, db.NetworkDevices, AuditLog.SystemActor, CancellationToken.None);
     await app.Services.GetRequiredService<ExtensionCatalog>().LoadAsync(db);
     await app.Services.GetRequiredService<PackageRepositories>().LoadAsync(db);
     await app.Services.GetRequiredService<PackageTakeovers>().LoadAsync(db);
@@ -433,6 +459,7 @@ app.MapUninstallScripts();
 app.MapSearch();
 Bastion.Server.Assignments.ScopedEndpoints.Map(app);
 app.MapRecentDevices();
+Bastion.Server.Favorites.FavoriteEndpoints.MapFavorites(app);
 app.MapDeviceViews();
 Bastion.Server.Chat.ChatEndpoints.MapChat(app);
 Bastion.Server.Chat.ChatEndpoints.MapChatFiles(app);

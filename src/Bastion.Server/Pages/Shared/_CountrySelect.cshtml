@@ -1,0 +1,12 @@
+@using Bastion.Server.Geo
+@model (string Name, string? Value, string? Empty)
+@* Auswahl aller Länder. Ohne Text für „leer“ ist Deutschland vorgewählt; ein eingetragenes Land, das es nicht gibt, bleibt stehen. *@
+@{
+    var known = GeoCountries.Code(Model.Value);
+    var value = known is not null ? GeoCountries.Name(known) : string.IsNullOrWhiteSpace(Model.Value) ? (Model.Empty is null ? GeoCountries.Default : "") : Model.Value;
+}
+<select name="@Model.Name" autocomplete="off">
+    @if (Model.Empty is { } empty) { <option value="">@empty</option> }
+    @if (known is null && !string.IsNullOrWhiteSpace(Model.Value)) { <option value="@Model.Value" selected>@Data(Model.Value)</option> }
+    @foreach (var c in GeoCountries.List()) { <option value="@c.Value" selected="@(c.Value == value)">@Data(c.Text)</option> }
+</select>

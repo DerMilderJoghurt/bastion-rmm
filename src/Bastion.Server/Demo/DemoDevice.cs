@@ -33,6 +33,7 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
     public Task FindPublicIp() => Task.CompletedTask;
     public Task ConfigureInterface(AgentInterfaceDto config) => Task.CompletedTask;
     public Task ConfigurePackages(PackageSetupDto setup) => Task.CompletedTask;
+    public Task ConfigureChecks(CheckSetupDto setup) => Task.CompletedTask;
     public Task ConfigureChat(ChatConfigDto config) => Task.CompletedTask;
     public Task ChatTyping(ChatTypingDto typing) => Task.CompletedTask;
 
@@ -80,6 +81,20 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
     }
 
     // ---- Aufträge ----
+    private async Task<AgentActionResult> ChecksAsync(string op, IReadOnlyDictionary<string, string> args)
+    {
+        List<CheckResultDto> results = [];
+        await World.WithServicesAsync(async s =>
+        {
+            var (db, checks) = (s.GetRequiredService<BastionDbContext>(), s.GetRequiredService<Checks.CheckService>());
+            var ids = args.GetValueOrDefault("ids") is { Length: > 0 } text ? text.Split(',').Select(Guid.Parse).ToHashSet() : null;
+            var wanted = op == "test" ? JsonSerializer.Deserialize<CheckDto>(args["check"]) is { } test ? [test] : []
+                : checks.Setup(agent, (await checks.ForAsync(db, agent, default)).Where(c => ids is null || ids.Contains(c.Check.Id))).Checks;
+            results.AddRange(wanted.Select(c => DemoChecks.Measure(checks.Sensors, c, agent, Now, manual: true)));
+        });
+        return new(true, "", JsonSerializer.Serialize(results));
+    }
+
     private static AgentActionResult Ok<T>(T output) => new(true, "", JsonSerializer.Serialize(output, JsonSerializerOptions.Web));
     private static AgentActionResult Played(string message, string? output = null) => new(true, message + " (in der Demo nur nachgespielt)", output);
     private static AgentActionResult Missing(string message = "Das geht in der Demo nicht.") => new(false, message);
@@ -117,6 +132,7 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
             AgentActions.LocalGroups => await GroupsAsync(Arg("op"), args),
             AgentActions.TerminalLogoff => await EditAsync<List<TerminalSessionDto>>(AgentActions.TerminalSessions, l => [.. l.Where(s => s.Id.ToString(CultureInfo.InvariantCulture) != Arg("id"))], "Benutzer abgemeldet"),
             AgentActions.AdminAccount => await AdminAccountAsync(Arg("op"), Arg("account"), Arg("id")),
+            AgentActions.Check => await ChecksAsync(Arg("op"), args),
             AgentActions.Restart or AgentActions.Shutdown => Power(kind == AgentActions.Restart, Arg("delay")),
             AgentActions.AgentRestart => Played("Der Agent startet neu"),
             AgentActions.Message => Played("Nachricht angezeigt"),
@@ -230,8 +246,8 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
             if (i < 0) return null;
             list[i] = op switch
             {
-                "stop" or "shutdown" => list[i] with { State = "Off", Cpu = 0, MemoryAssigned = 0, MemoryDemand = 0, Uptime = 0 }, "save" => list[i] with { State = "Saved", Cpu = 0, MemoryAssigned = 0, MemoryDemand = 0 }, "pause" => list[i] with { State = "paused" },
-                "start" or "resume" => list[i] with { State = "Running", Cpu = 4, MemoryAssigned = Math.Max(list[i].MemoryAssigned, 4 * DemoInventory.GB), MemoryDemand = 3 * DemoInventory.GB, Uptime = Math.Max(list[i].Uptime, 1) },
+                "stop" or "shutdown" => list[i] with { State = "off", Cpu = 0, MemoryAssigned = 0, MemoryDemand = 0, Uptime = 0 }, "save" => list[i] with { State = "saved", Cpu = 0, MemoryAssigned = 0, MemoryDemand = 0 }, "pause" => list[i] with { State = "paused" },
+                "start" or "resume" => list[i] with { State = "running", Cpu = 4, MemoryAssigned = Math.Max(list[i].MemoryAssigned, 4 * DemoInventory.GB), MemoryDemand = 3 * DemoInventory.GB, Uptime = Math.Max(list[i].Uptime, 1) },
                 "checkpoint" => list[i] with { Checkpoints = list[i].Checkpoints + 1 }, "deletecheckpoint" => list[i] with { Checkpoints = Math.Max(0, list[i].Checkpoints - 1) }, _ => list[i],
             };
             return list;
@@ -365,6 +381,7 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
                 World.Later(TimeSpan.FromSeconds(8), async () =>
                 {
                     await InstalledAsync(u => wanted.Count == 0 || wanted.Contains(u), op == "extra" ? wanted : new HashSet<string>());
+                    await World.InstalledAsync(agent, InstallActions.Upgrade, wanted);
                     await World.JobDoneAsync(agent, job, "Updates installiert");
                 });
                 return Started("Installation gestartet");
@@ -377,6 +394,7 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
                     if (op == "appupgrade") await InstalledAsync(u => u == id || u == package, new HashSet<string>());
                     else await SoftwareAsync(list => op == "appuninstall" ? [.. list.Where(s => !DemoInventory.IsApp(s, package))] : list.Any(s => DemoInventory.IsApp(s, package)) ? list : [.. list, DemoInventory.NewApp(package, name, Now)]);
                     World.Install(agent, World.Installs(agent).First(i => i.Id == job) with { Status = "ok", FinishedUtc = Now, ExitCode = 0, Output = $"{name} wird vorbereitet …\nPaket geprüft\nErfolgreich beendet\n", Message = "Erfolgreich" });
+                    await World.InstalledAsync(agent, op[3..], [id]);
                     await World.JobDoneAsync(agent, job, "Erfolgreich");
                 });
                 return Started(op switch { "appuninstall" => "Deinstallation gestartet", "appupgrade" => "Aktualisierung gestartet", _ => "Installation gestartet" });
@@ -420,6 +438,7 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
     private async Task<AgentActionResult> UninstallAsync(string id)
     {
         await SoftwareAsync(list => [.. list.Where(s => s.Id != id)]);
+        await World.InstalledAsync(agent, InstallActions.Uninstall, [id]);
         return Played("Deinstalliert");
     }
 

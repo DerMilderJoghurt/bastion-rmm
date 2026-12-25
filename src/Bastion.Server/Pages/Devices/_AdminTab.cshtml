@@ -66,7 +66,7 @@
                 <h2 data-live-title hidden="@Model.CanLocalGroups">Benutzer</h2>
                 <span class="status" data-live-state>Lade …</span>
                 <span class="remote-spacer"></span>
-                <select class="select live-select" data-users-filter aria-label="Status">
+                <select class="select live-select" data-pick data-users-filter aria-label="Status">
                     <option value="">Alle</option><option value="enabled">Aktiv</option><option value="disabled">Deaktiviert</option><option value="admin">Admins</option><option value="locked">Gesperrt</option>
                 </select>
                 <input type="search" class="live-filter" placeholder="Benutzer suchen …" data-live-filter aria-label="Suchen" />
@@ -218,6 +218,7 @@
             <div class="card-head live-head">
                 <h2 data-upd-failed-title>Fehlgeschlagen</h2>
                 <span class="muted fine">Letzte 90 Tage, ohne Updates, die später geklappt haben</span>
+                <a class="button ghost small" href="/install-errors?device=@d.Id">Alle Installationsfehler</a>
             </div>
             <div class="table-scroll live-scroll">
                 <table class="devices live-table upd-extra" data-cols="updates-failed">

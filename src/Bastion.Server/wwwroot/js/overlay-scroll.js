@@ -2,7 +2,7 @@
 // overscroll-behavior allein reicht nicht: Es wirkt nur, wenn der Bereich überhaupt etwas zu scrollen hat.
 (() => {
     'use strict';
-    const Boxes = '.chatd, dialog[open], .files-context, div.col-filter[data-col-filter], .ctx-menu';
+    const Boxes = '.chatd, dialog[open], .files-context, div.pk-pop, .ctx-menu';
     const moves = (n, dx, dy) => {
         const s = getComputedStyle(n), can = v => v === 'auto' || v === 'scroll';
         return dy && can(s.overflowY) && (dy < 0 ? n.scrollTop > 0 : n.scrollTop + n.clientHeight < n.scrollHeight - 1)

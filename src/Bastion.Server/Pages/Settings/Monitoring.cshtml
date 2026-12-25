@@ -64,8 +64,8 @@ else if (Model.Tab == "availability")
 else
 {
 <section class="card block">
-    <h2 class="block-title">Server offline</h2>
-    <p class="muted">Gilt für Server, die ohne Ankündigung nicht mehr erreichbar sind oder nach einem Neustart nicht zurückkommen. Kontrolliert heruntergefahrene Server, Server im Wartungsmodus und Server mit ausgeschalteter Überwachung zeigen weder Warnung noch Störung.</p>
+    <h2 class="block-title">Gerät offline</h2>
+    <p class="muted">Gilt für alle Server und für Clients mit eingeschalteter Überwachung, wenn sie ohne Ankündigung nicht mehr erreichbar sind oder nach einem Neustart nicht zurückkommen. Kontrolliert heruntergefahrene Geräte und Geräte im Wartungsmodus zeigen weder Warnung noch Störung. Ein- und ausschalten kannst du die Überwachung am Gerät auf der Karte „Überwachung“.</p>
     <form method="post" class="limit-form" data-draft="grenzen">
         <label class="limit-row"><span><strong>Warnung nach</strong><span class="muted fine">Standard: @OfflineSettings.DefaultWarn Minuten</span></span>
             <input type="number" name="warn" min="@OfflineSettings.Min" max="@OfflineSettings.Max" step="1" required value="@Model.Warn" /> Minuten</label>

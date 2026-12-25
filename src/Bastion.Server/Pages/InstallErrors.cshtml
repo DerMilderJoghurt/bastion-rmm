@@ -1,0 +1,35 @@
+@page "/install-errors"
+@model InstallErrorsModel
+@{
+    ViewData["Title"] = "Installationsfehler";
+}
+<div class="page-head">
+    <div>
+        <h1>Installationsfehler</h1>
+        <p class="summary">Installationen, Updates und Deinstallationen, die Bastion gestartet hat und die nicht geklappt haben, mit Ursache und Protokoll.</p>
+    </div>
+    <a class="button secondary" href="/software-updates">Ausstehende Software-Updates</a>
+</div>
+<section class="card tokens-card" data-ie>
+    <div class="tokens-filter take-filter">
+        <div class="fw-dir" role="group" aria-label="Zusammenfassen">
+            <button type="button" data-ie-by="program" aria-pressed="true">Nach Programm</button><button type="button" data-ie-by="cause" aria-pressed="false">Nach Ursache</button><button type="button" data-ie-by="device" aria-pressed="false">Nach Gerät</button>
+        </div>
+        <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+            <input type="search" placeholder="Programm, Gerät, Code oder Ursache suchen" data-ie-search aria-label="Programm, Gerät, Code oder Ursache suchen" /></label>
+        <label class="field-inline">Kunde <select class="select" data-pick data-ie-customer><option value="">Alle Kunden</option></select></label>
+        <label class="field-inline">Aktion <select class="select" data-pick data-ie-action><option value="">Alle</option><option value="install">Installation</option><option value="upgrade">Update</option><option value="uninstall">Deinstallation</option></select></label>
+        <label class="check"><input type="checkbox" data-ie-fixed /> Behobene zeigen</label>
+    </div>
+    <p class="muted fine ie-more" data-ie-more hidden>@Texts.Say($"Es sind mehr Fälle gespeichert, als hier stehen. Gezeigt werden die neuesten {InstallErrorsModel.MaxRows}.")</p>
+    @foreach (var (key, first, other) in new[] { ("program", "Programm", "Geräte"), ("cause", "Ursache", "Geräte"), ("device", "Gerät", "Programme") })
+    {
+        <div class="table-scroll" data-ie-table="@key" hidden="@(key != "program")"><table class="devices live-table take-table ie-table" data-cols="install-errors-@key">
+            <thead><tr><th>@first</th><th>Fehler</th><th>@other</th><th>@(key == "cause" ? "Programme" : "Häufigste Ursache")</th><th>Letzter Fehler</th><th aria-label="Aktionen" data-filter="off"></th></tr></thead>
+            <tbody></tbody>
+        </table></div>
+    }
+</section>
+@Html.AntiForgeryToken()
+<script type="application/json" id="ie-data">@Html.Raw(Texts.Json(Model.Data))</script>
+<script src="~/js/install-errors.js" asp-append-version="true"></script>

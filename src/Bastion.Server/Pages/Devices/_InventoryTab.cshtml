@@ -6,7 +6,7 @@
     var title = tab switch { "software" => "Software", "roles" => "Rollen und Features", "sessions" => "Angemeldete Benutzer", _ => "Virtuelle Maschinen" };
     var refresh = "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5";
 }
-<div class="live-tab" data-inv="@tab" data-online="@(Model.Online ? "1" : "0")" data-base="/devices/@d.Id"
+<div class="live-tab" data-inv="@tab" data-online="@(Model.Online ? "1" : "0")" data-base="/devices/@d.Id" data-vm-devices="@(tab == "hyperv" ? Model.VmDevicesJson : null)"
      data-can-uninstall="@(Model.CanUninstallSoftware ? "1" : "0")" data-can-message="@(Model.CanMessage ? "1" : "0")" data-can-logoff="@(Model.CanLogoff ? "1" : "0")" data-can-control="@(Model.CanControlVms ? "1" : "0")" data-can-checkpoints="@(Model.CanCheckpoints ? "1" : "0")" data-can-console="@(Model.CanHyperVConsole ? "1" : "0")" data-apps="@(Model.Online ? "1" : "0")" data-os="@d.OsPlatform" data-can-install="@(Model.CanInstallSoftware ? "1" : "0")">
     @Html.AntiForgeryToken()
         <section class="card">
@@ -22,7 +22,7 @@
                 }
                 else if (tab == "sessions")
                 {
-                    <select class="select live-select" data-inv-state aria-label="Status">
+                    <select class="select live-select" data-pick data-inv-state aria-label="Status">
                         <option value="">Alle Sitzungen</option><option value="active">Aktiv</option><option value="disconnected">Getrennt</option>
                     </select>
                 }
@@ -112,4 +112,5 @@
     }
 </div>
 <script src="~/js/stand.js" asp-append-version="true"></script>
+@if (tab == "hyperv") { <script src="~/js/vm-links.js" asp-append-version="true"></script> }
 <script src="~/js/inventory.js" asp-append-version="true"></script>

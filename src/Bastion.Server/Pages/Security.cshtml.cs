@@ -2,6 +2,7 @@ using System.Text.Json;
 using Bastion.Server.Agents;
 using Bastion.Server.Assignments;
 using Bastion.Server.Data;
+using Bastion.Server.Recent;
 using Bastion.Server.Remote;
 using Bastion.Server.Users;
 using Bastion.Server.Vulnerabilities;
@@ -45,21 +46,27 @@ public sealed class SecurityModel(BastionDbContext db, UserAccess userAccess, Ag
     private sealed record Device(Guid Id, string Name, string Platform, string Os, string AgentVersion, Guid? CustomerId, string? Customer, Guid? SiteId, string? Site);
 
     /// <summary>Geräte, die der Benutzer mit diesem Recht sehen darf, eingegrenzt auf Kunde und Tags.</summary>
-    private async Task<List<Device>> DevicesAsync(EffectiveAccess access, string permission, Guid? customer, string[]? tags, CancellationToken ct, IReadOnlyCollection<Guid>? ids = null)
+    private Task<List<Device>> DevicesAsync(EffectiveAccess access, string permission, Guid? customer, CancellationToken ct, IReadOnlyCollection<Guid>? ids = null)
+        => DevicesAsync(access, permission, customer?.ToString(), null, ct, ids);
+
+    /// <summary>Kunde und Tags sind Filter mit drei Zuständen (<see cref="Picked"/>).</summary>
+    private async Task<List<Device>> DevicesAsync(EffectiveAccess access, string permission, string? customer, string[]? tags, CancellationToken ct, IReadOnlyCollection<Guid>? ids = null)
     {
         var query = UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, permission).Where(a => a.RemovalRequestedUtc == null);
-        if (customer is not null) query = query.Where(a => a.Site != null && a.Site.CustomerId == customer);
-        if (tags is { Length: > 0 }) 
+        query = query.Where(Picked.Parse(customer), x => { var wanted = x.Ids(); return a => a.Site != null && wanted.Contains(a.Site.CustomerId); });
+        var picked = Picked.Parse(tags);
+        foreach (var (names, inside) in new[] { (picked.In, true), (picked.Out, false) })
         {
-            var tagged = await Bastion.Server.Customers.TagInheritance.DevicesWithAsync(db, tags, ct);
-            query = query.Where(a => tagged.Contains(a.Id));
+            if (names.Length == 0) continue;
+            var tagged = await Bastion.Server.Customers.TagInheritance.DevicesWithAsync(db, names, ct);
+            query = query.Where(a => tagged.Contains(a.Id) == inside);
         }
         if (ids is not null) query = query.Where(a => ids.Contains(a.Id));
         return await query.Select(a => new Device(a.Id, a.Hostname, a.OsPlatform, a.OsDescription, a.AgentVersion, a.Site != null ? a.Site.CustomerId : null, a.Site != null ? a.Site.Customer!.Name : null, a.SiteId, a.Site != null ? a.Site.Name : null)).ToListAsync(ct);
     }
 
-    private static VulnFilter Filter(int? severity, string? kind, bool unfixed, string? q)
-        => new(severity is >= 0 and <= 4 or VulnFilter.Exploited or VulnFilter.Conditional ? severity : null, kind is "installed" or "portable" or "setup" ? kind : null, unfixed, q is { Length: > 100 } ? q[..100] : q);
+    private static VulnFilter Filter(string? severity, string? kind, bool unfixed, string? q)
+        => new(Picked.Parse(severity), Picked.Parse(kind), unfixed, q is { Length: > 100 } ? q[..100] : q);
 
     private static object Counts(VulnCounts c) => new { c.Critical, c.High, c.Medium, c.Low, c.None, c.Exploited, c.Overdue, c.Total, c.Findings, c.Conditional };
     private object? Progress(Guid id) => scans.ProgressOf(id) is { } p ? new { p.Percent, p.Step, p.About } : null;
@@ -71,7 +78,7 @@ public sealed class SecurityModel(BastionDbContext db, UserAccess userAccess, Ag
     }
 
     // ---- Übersicht ----
-    public async Task<IActionResult> OnGetDataAsync(Guid? customer, string[]? tags, int? severity, string? kind, bool unfixed, string? q, CancellationToken ct)
+    public async Task<IActionResult> OnGetDataAsync(string? customer, string[]? tags, string? severity, string? kind, bool unfixed, string? q, CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
         if (!access.HasAny(Permissions.VulnerabilitiesView)) return Forbid();
@@ -79,7 +86,7 @@ public sealed class SecurityModel(BastionDbContext db, UserAccess userAccess, Ag
         var ids = devices.Select(d => d.Id).ToList();
         var filter = Filter(severity, kind, unfixed, q);
         var (total, rows, software) = await VulnView.SummaryAsync(db, ids, filter, ct);
-        var programs = await VulnView.ProgramsAsync(db, ids, filter with { Kind = "installed" }, null, ct);
+        var programs = await VulnView.ProgramsAsync(db, ids, filter with { Kind = Picked.Parse("installed") }, null, ct);
         var fixes = await VulnView.FixesAsync(db, programs.Select(p => p.Program).ToList(), ct);
         var byGroup = programs.Where(p => fixes.ContainsKey(p.Program.Id)).ToLookup(p => p.Program.Group, p => (p.Program.AgentId, Fix: fixes[p.Program.Id]));
         var state = await db.VulnScans.AsNoTracking().Where(s => ids.Contains(s.AgentId)).Select(s => new { s.AgentId, s.ScannedUtc, s.CheckedUtc, s.RequestedUtc, s.Error }).ToDictionaryAsync(s => s.AgentId, ct);
@@ -97,7 +104,7 @@ public sealed class SecurityModel(BastionDbContext db, UserAccess userAccess, Ag
             scanning = open.Count, running = open.Count(s => scans.ProgressOf(s.AgentId) is not null), done,
             // Laufende Scans zählen anteilig, wartende noch gar nicht.
             percent = open.Count == 0 ? (int?)null : (int)((done * 100.0 + open.Sum(s => scans.ProgressOf(s.AgentId)?.Percent ?? 0)) / (done + open.Count)),
-            hidden = await HiddenCountAsync(ids, customer, access, ct),
+            hidden = await HiddenCountAsync(ids, Picked.Parse(customer) is { In: [var one], Out: [] } && Guid.TryParse(one, out var only) ? only : null, access, ct),
             pending = state.Values.Count(s => s.RequestedUtc != null && !tracker.IsConnected(s.AgentId)),
             total = Counts(total),
             everywhere = access.HasGlobal(Permissions.VulnerabilitiesManage),
@@ -121,7 +128,7 @@ public sealed class SecurityModel(BastionDbContext db, UserAccess userAccess, Ag
     }
 
     /// <summary>Ein Programm über alle Geräte: wo es steckt und welche Lücken es hat.</summary>
-    public async Task<IActionResult> OnGetSoftwareAsync(string? group, string? kind, Guid? customer, string[]? tags, int? severity, bool unfixed, CancellationToken ct)
+    public async Task<IActionResult> OnGetSoftwareAsync(string? group, string? kind, string? customer, string[]? tags, string? severity, bool unfixed, CancellationToken ct)
     {
         if (string.IsNullOrEmpty(group)) return BadRequest();
         var access = await userAccess.GetAsync(ct);
@@ -155,9 +162,9 @@ public sealed class SecurityModel(BastionDbContext db, UserAccess userAccess, Ag
                           join c in db.VulnCves on f.Cve equals c.Id
                           join e in db.VulnExploited on f.Cve equals e.Cve into known
                           from e in known.DefaultIfEmpty()
-                          where ids.Contains(f.ProgramId) && (severity == null || severity >= VulnFilter.Conditional || c.Severity >= severity) && (severity != VulnFilter.Exploited || e != null) && (severity != VulnFilter.Conditional || f.Condition != null)
+                          where ids.Contains(f.ProgramId) 
                           select new { Finding = f, Cve = c, Exploited = e }).ToListAsync(ct);
-        return rows.Where(r => range is null || range.Any(x => r.Finding.Cve >= x.From && r.Finding.Cve < x.To)).Where(r => unfixed || r.Finding.Fixed is not null || byId[r.Finding.ProgramId].Kind != "package")
+        return rows.Where(r => severity.Fits(VulnFilter.LevelsOf(r.Cve.Severity, r.Exploited is not null, r.Finding.Condition is not null))).Where(r => range is null || range.Any(x => r.Finding.Cve >= x.From && r.Finding.Cve < x.To)).Where(r => unfixed || r.Finding.Fixed is not null || byId[r.Finding.ProgramId].Kind != "package")
             .Where(r => byId[r.Finding.ProgramId] is var p && !hidden[(p.Group, r.Finding.Cve)].Any(h => Covers(h, p.AgentId, places[p.AgentId].SiteId, places[p.AgentId].CustomerId)))
             .GroupBy(r => r.Finding.Cve).Select(g => (Row: g.OrderBy(x => x.Finding.Condition is not null).First(), Devices: g.Select(x => byId[x.Finding.ProgramId].AgentId).Distinct().Count()))
             .OrderByDescending(x => x.Row.Exploited is not null).ThenByDescending(x => x.Row.Cve.Severity).ThenByDescending(x => x.Row.Cve.Score).ThenByDescending(x => x.Row.Finding.Cve).Take(MaxCves)
@@ -178,16 +185,16 @@ public sealed class SecurityModel(BastionDbContext db, UserAccess userAccess, Ag
     private async Task<(Device? Device, EffectiveAccess Access)> OneAsync(Guid id, string permission, CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        return ((await DevicesAsync(access, permission, null, null, ct, [id])).FirstOrDefault(), access);
+        return ((await DevicesAsync(access, permission, (Guid?)null, ct, [id])).FirstOrDefault(), access);
     }
 
-    public async Task<IActionResult> OnGetDeviceAsync(Guid id, bool unfixed, int? severity, string? kind, string? q, bool? update, CancellationToken ct)
+    public async Task<IActionResult> OnGetDeviceAsync(Guid id, bool unfixed, string? severity, string? kind, string? q, string? update, CancellationToken ct)
     {
         var (device, access) = await OneAsync(id, Permissions.VulnerabilitiesView, ct);
         if (device is null) return NotFound();
         var (all, hits) = await VulnView.DeviceAsync(db, id, unfixed, ct);
         var fixes = await VulnView.FixesAsync(db, all, ct);
-        var picked = VulnView.Pick(all, hits, Filter(severity, kind, unfixed, q), update, fixes.ContainsKey);
+        var picked = VulnView.Pick(all, hits, Filter(severity, kind, unfixed, q), Picked.Parse(update), fixes.ContainsKey);
         static VulnCounts Sum(IReadOnlyList<VulnHit> list) => VulnCounts.Of(list);
         var byProgram = picked.ToLookup(h => h.Program);
         var programs = all.Where(p => byProgram.Contains(p.Id)).Select(p => new VulnProgramRow(p, Sum(byProgram[p.Id].ToList()))).ToList();
@@ -215,7 +222,7 @@ public sealed class SecurityModel(BastionDbContext db, UserAccess userAccess, Ag
         });
     }
 
-    public async Task<IActionResult> OnGetProgramAsync(long program, bool unfixed, int? severity, string? q, CancellationToken ct)
+    public async Task<IActionResult> OnGetProgramAsync(long program, bool unfixed, string? severity, string? q, CancellationToken ct)
     {
         var row = await db.VulnPrograms.AsNoTracking().FirstOrDefaultAsync(p => p.Id == program, ct);
         if (row is null || (await OneAsync(row.AgentId, Permissions.VulnerabilitiesView, ct)).Device is null) return NotFound();
@@ -277,7 +284,7 @@ public sealed class SecurityModel(BastionDbContext db, UserAccess userAccess, Ag
         var access = await userAccess.GetAsync(ct);
         if (!access.HasAny(Permissions.VulnerabilitiesView)) return Forbid();
         List<VulnHiddenEntity> rows;
-        var ids = (await DevicesAsync(access, Permissions.VulnerabilitiesView, customer, null, ct, agent is { } only ? [only] : null)).ToDictionary(d => d.Id);
+        var ids = (await DevicesAsync(access, Permissions.VulnerabilitiesView, customer, ct, agent is { } only ? [only] : null)).ToDictionary(d => d.Id);
         if (agent is { } id)
         {
             if ((await OneAsync(id, Permissions.VulnerabilitiesView, ct)).Device is not { } device) return NotFound();
@@ -440,7 +447,7 @@ public sealed class SecurityModel(BastionDbContext db, UserAccess userAccess, Ag
         if (!may) return Forbid();
         var customer = level == "customer" ? target : level == "site" ? await db.Sites.Where(s => s.Id == target).Select(s => (Guid?)s.CustomerId).FirstAsync(ct) : null;
         var ids = level == "device" ? [target!.Value] : (Guid[]?)null;
-        var list = (await DevicesAsync(access, Permissions.VulnerabilitiesManage, customer, null, ct, ids)).Where(d => (level != "site" || d.SiteId == target) && access.Has(Permissions.FilesView, d.CustomerId));
+        var list = (await DevicesAsync(access, Permissions.VulnerabilitiesManage, customer, ct, ids)).Where(d => (level != "site" || d.SiteId == target) && access.Has(Permissions.FilesView, d.CustomerId));
         return new JsonResult(list.OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).Select(d => new { d.Id, d.Name, d.Customer, d.Site, d.Platform, online = tracker.IsConnected(d.Id), old = !AgentFeatures.Supports(d.AgentVersion, AgentFeatures.FoldersMinVersion) }));
     }
 
@@ -499,7 +506,7 @@ public sealed class SecurityModel(BastionDbContext db, UserAccess userAccess, Ag
     {
         var access = await userAccess.GetAsync(ct);
         if (!access.HasAny(Permissions.VulnerabilitiesManage)) return Forbid();
-        var devices = (await DevicesAsync(access, Permissions.VulnerabilitiesManage, customer, null, ct)).ToLookup(d => d.SiteId);
+        var devices = (await DevicesAsync(access, Permissions.VulnerabilitiesManage, customer, ct)).ToLookup(d => d.SiteId);
         var customers = UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.VulnerabilitiesManage).Where(c => customer == null || c.Id == customer);
         var sites = await db.Sites.AsNoTracking().Where(s => customers.Any(c => c.Id == s.CustomerId)).Select(s => new { s.Id, s.Name, s.CustomerId, Customer = s.Customer!.Name }).ToListAsync(ct);
         var entities = access.HasGlobal(Permissions.AssignmentsView) ? await db.AssignmentRules.AsNoTracking().Where(r => r.Active && r.PilotOf == null).OrderBy(r => r.Name).ToListAsync(ct) : [];
@@ -522,7 +529,7 @@ public sealed class SecurityModel(BastionDbContext db, UserAccess userAccess, Ag
         var access = await userAccess.GetAsync(ct);
         if (!access.HasAny(Permissions.VulnerabilitiesManage)) return Forbid();
         if (level is not ("device" or "site" or "customer" or "rule" or "all") || level != "all" && target is null) return BadRequest();
-        var devices = await DevicesAsync(access, Permissions.VulnerabilitiesManage, level == "customer" ? target : customer, null, ct, level == "device" ? [target!.Value] : null);
+        var devices = await DevicesAsync(access, Permissions.VulnerabilitiesManage, level == "customer" ? target : customer, ct, level == "device" ? [target!.Value] : null);
         if (level == "site") devices = devices.Where(d => d.SiteId == target).ToList();
         var name = "";
         if (level == "rule")
@@ -550,7 +557,7 @@ public sealed class SecurityModel(BastionDbContext db, UserAccess userAccess, Ag
     }
 
     /// <summary>Bricht laufende und vorgemerkte Scans ab, an einem Gerät oder überall in der Ansicht.</summary>
-    public async Task<IActionResult> OnPostCancelAsync(Guid? device, Guid? customer, string[]? tags, CancellationToken ct)
+    public async Task<IActionResult> OnPostCancelAsync(Guid? device, string? customer, string[]? tags, CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
         if (!access.HasAny(Permissions.VulnerabilitiesManage)) return Forbid();
@@ -558,22 +565,22 @@ public sealed class SecurityModel(BastionDbContext db, UserAccess userAccess, Ag
         if (device is not null && devices.Count == 0) return NotFound();
         var hits = await scans.CancelAsync(db, devices.Select(d => d.Id).ToList(), ct);
         if (hits.Count == 0) return new JsonResult(new { ok = false, message = "Es läuft gerade kein Scan." });
-        await audit.WriteAsync("vuln.scan.cancel", device is not null ? await TargetAsync("device", device, ct) : customer is not null ? await TargetAsync("customer", customer, ct) : null, hits.Count == 1 ? "1 Gerät" : $"{hits.Count} Geräte", ct);
+        await audit.WriteAsync("vuln.scan.cancel", device is not null ? await TargetAsync("device", device, ct) : Guid.TryParse(customer, out var only) ? await TargetAsync("customer", only, ct) : null, hits.Count == 1 ? "1 Gerät" : $"{hits.Count} Geräte", ct);
         return new JsonResult(new { ok = true, message = hits.Count == 1 ? "Scan abgebrochen." : $"{hits.Count} Scans abgebrochen." });
     }
 
     // ---- Beheben ----
-    private async Task<List<(Device Device, VulnProgramEntity Program, VulnFix Fix)>> PlanAsync(EffectiveAccess access, string group, Guid? customer, string[]? tags, IReadOnlyCollection<Guid>? ids, CancellationToken ct)
+    private async Task<List<(Device Device, VulnProgramEntity Program, VulnFix Fix)>> PlanAsync(EffectiveAccess access, string group, string? customer, string[]? tags, IReadOnlyCollection<Guid>? ids, CancellationToken ct)
     {
         var devices = (await DevicesAsync(access, Permissions.VulnerabilitiesView, customer, tags, ct, ids)).ToDictionary(d => d.Id);
-        var programs = (await VulnView.ProgramsAsync(db, devices.Keys, new VulnFilter(Kind: "installed", Unfixed: true), group, ct)).Select(p => p.Program).ToList();
+        var programs = (await VulnView.ProgramsAsync(db, devices.Keys, new VulnFilter(Kind: Picked.Parse("installed"), Unfixed: true), group, ct)).Select(p => p.Program).ToList();
         var fixes = await VulnView.FixesAsync(db, programs, ct);
         // Zwei Fassungen desselben Programms (32 und 64 Bit) hat oft dasselbe Update: nur einmal starten.
         return programs.Where(p => fixes.ContainsKey(p.Id)).Select(p => (devices[p.AgentId], p, fixes[p.Id])).DistinctBy(x => (x.p.AgentId, x.Item3.Args.GetValueOrDefault("id") ?? x.Item3.Args.GetValueOrDefault("ids")))
             .OrderBy(x => x.Item1.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    public async Task<IActionResult> OnGetFixAsync(string? group, Guid? customer, string[]? tags, Guid? device, CancellationToken ct)
+    public async Task<IActionResult> OnGetFixAsync(string? group, string? customer, string[]? tags, Guid? device, CancellationToken ct)
     {
         if (string.IsNullOrEmpty(group)) return BadRequest();
         var access = await userAccess.GetAsync(ct);

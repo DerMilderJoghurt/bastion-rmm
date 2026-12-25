@@ -26,11 +26,11 @@
         <label class="dev-search">@Html.Raw(Ico("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5"))
             <input type="search" placeholder="Programm, Hersteller, Pfad oder CVE …" autocomplete="off" spellcheck="false" data-v-q aria-label="Suchen" /></label>
         <label class="dev-field">Schweregrad
-            <select class="select" data-v-severity><option value="">Alle</option><option value="9">Nur ausgenutzte</option><option value="8">Nur bedingte</option><option value="4">Kritisch</option><option value="3">Ab hoch</option><option value="2">Ab mittel</option><option value="1">Ab niedrig</option></select></label>
+            <select class="select" data-pick data-v-severity><option value="">Alle</option><option value="9">Nur ausgenutzte</option><option value="8">Nur bedingte</option><option value="4">Kritisch</option><option value="3">Ab hoch</option><option value="2">Ab mittel</option><option value="1">Ab niedrig</option></select></label>
         <label class="dev-field">Update
-            <select class="select" data-v-update><option value="">Alle</option><option value="true">Nur mit Update</option><option value="false">Nur ohne Update</option></select></label>
+            <select class="select" data-pick data-v-update><option value="">Alle</option><option value="true">Nur mit Update</option><option value="false">Nur ohne Update</option></select></label>
         <label class="dev-field">Art
-            <select class="select" data-v-kind><option value="">Alle Arten</option><option value="installed">Installiert</option><option value="portable">Ohne Installation</option><option value="setup">Setup-Datei</option></select></label>
+            <select class="select" data-pick data-v-kind><option value="">Alle Arten</option><option value="installed">Installiert</option><option value="portable">Ohne Installation</option><option value="setup">Setup-Datei</option></select></label>
         <label class="dev-field">Sortieren nach
             <select class="select" data-v-sort><option value="severity">Schweregrad</option><option value="cves">Anzahl CVEs</option><option value="name">Name</option></select></label>
         <button type="button" class="button ghost small" data-v-reset hidden>Filter zurücksetzen</button>

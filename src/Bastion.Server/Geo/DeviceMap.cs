@@ -73,7 +73,7 @@ public static class DeviceMap
             // Der Anschluss, über den die meisten hinausgehen. Notebooks zählen nur, wenn sonst nichts da ist.
             var fixedOnes = here.Where(d => d.Ip is not null && !d.Laptop).ToList();
             var ip = (fixedOnes.Count > 0 ? fixedOnes : here.Where(d => d.Ip is not null).ToList()).GroupBy(d => d.Ip!).OrderByDescending(g => g.Count(d => d.Online)).ThenByDescending(g => g.Count()).FirstOrDefault()?.Key;
-            var auto = (rules.Address ? geo.OfAddress(site.Address, customer.Country) ?? (site.IsHeadquarters || only.Contains(customer.Id) ? geo.OfAddress(AddressOf(customer), customer.Country) : null) : null)
+            var auto = (rules.Address ? geo.OfAddress(site.Address, site.Country.Length > 0 ? site.Country : customer.Country) ?? (site.IsHeadquarters || only.Contains(customer.Id) ? geo.OfAddress(AddressOf(customer), customer.Country) : null) : null)
                 ?? (rules.Ip ? geo.OfIp(ip) : null);
             var at = Pinned("site", site.Id) ?? auto;
 

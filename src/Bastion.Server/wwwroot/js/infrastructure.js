@@ -132,12 +132,7 @@
     const save = () => { views?.sync(); try { localStorage.setItem(StateKey, JSON.stringify(state)); } catch { } };
     const fields = [...root.querySelectorAll('[data-f]')];
     function fillForm() {
-        for (const i of fields) {
-            const v = state.f[i.dataset.f] || '';
-            i.value = v;
-            // Kunde oder Tag aus einer alten Vorlage, den es nicht mehr gibt.
-            if (i.tagName === 'SELECT' && i.value !== v && i.dataset.f !== 'manufacturer') { i.value = ''; delete state.f[i.dataset.f]; }
-        }
+        for (const i of fields) i.value = state.f[i.dataset.f] || '';
     }
     const f = k => state.f[k] || '';
     const query = extra => new URLSearchParams(Object.entries({ customer: f('customer'), tag: f('tag'), ...(grouped ? { platform: f('platform') } : {}), ...extra }).filter(([, v]) => v !== '' && v != null));
@@ -402,18 +397,19 @@
         if (!Cols.has(state.sort)) { state.sort = 'name'; state.desc = false; }
         buildHead();
     }
+    const picked = window.bastionPick.has;
     const has = (value, q) => String(value ?? '').toLowerCase().includes(q.trim().toLowerCase());
     function matches(r) {
         const v = r.values;
         if (f('q') && ![r.name, r.computer, ...(section === 'hardware' ? [v.serial] : section === 'network' ? [v.ip, v.mac, v.publicIp] : kind || section === 'certificates' || section === 'support' ? Object.values(v).filter(x => typeof x === 'string').flatMap(x => [x, bastionSay(x)]) : section === 'rustdesk' ? [v.id, String(v.id ?? '').replace(/\s/g, '')] : [])].some(x => has(x, f('q')))) return false;
         if (f('ram')) {
             // Ein Teil des Speichers ist oft reserviert, 16 GB melden sich dann als 15,8 oder 15,3.
-            const [from, to] = f('ram').split('-').map(n => n ? Number(n) * 0.9 * 1073741824 : Infinity);
-            if (!(v.ram >= from && v.ram < to)) return false;
+            const fits = ['0-8', '8-16', '16-32', '32-64', '64-'].filter(x => { const [from, to] = x.split('-').map(n => n ? Number(n) * 0.9 * 1073741824 : Infinity); return v.ram >= from && v.ram < to; });
+            if (!picked(f('ram'), fits)) return false;
         }
         if (f('gpu') && !has(v.gpu, f('gpu'))) return false;
-        for (const k of ['manufacturer', 'virtual', 'protection', 'key', 'access', 'password', 'state']) if (f(k) && v[k] !== f(k)) return false;
-        if (f('class') && (f('class') === 'Laptop' ? !r.laptop : v.class !== f('class'))) return false;
+        for (const k of ['manufacturer', 'virtual', 'protection', 'key', 'access', 'password', 'state']) if (!picked(f(k), v[k] ?? '')) return false;
+        if (!picked(f('class'), [v.class, r.laptop && 'Laptop'])) return false;
         return true;
     }
     function filtered() {
@@ -429,7 +425,7 @@
         if (!known) return;
         const maker = fields.find(i => i.dataset.f === 'manufacturer');
         if (maker) {
-            const names = [...new Set([...rows.map(r => r.values.manufacturer), f('manufacturer')].filter(Boolean))].sort((a, b) => a.localeCompare(b, bastionLang.numbers, { sensitivity: 'base' }));
+            const names = [...new Set(rows.map(r => r.values.manufacturer).filter(Boolean))].sort((a, b) => a.localeCompare(b, bastionLang.numbers, { sensitivity: 'base' }));
             maker.replaceChildren(new Option('Alle Hersteller', ''), ...names.map(n => new Option(n, n)));
             maker.value = f('manufacturer');
         }

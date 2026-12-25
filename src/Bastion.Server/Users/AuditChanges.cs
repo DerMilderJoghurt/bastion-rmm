@@ -36,7 +36,7 @@ public static class AuditChanges
         ]),
         [typeof(SiteEntity)] = (e => ((SiteEntity)e).Id,
         [
-            ("Name", "Name", null), ("Address", "Adresse", null), ("Notes", "Notiz", _ => Secret), ("Tags", "Tags", null), ("InheritedTags", "Vererbte Tags", null), ("IsHeadquarters", "Hauptstandort", null),
+            ("Name", "Name", null), ("Street", "Straße", null), ("AddressExtra", "Adresszusatz", null), ("Zip", "PLZ", null), ("City", "Ort", null), ("Country", "Land", null), ("Phone", "Telefon", null), ("Email", "E-Mail", null), ("Notes", "Notiz", _ => Secret), ("Tags", "Tags", null), ("InheritedTags", "Vererbte Tags", null), ("IsHeadquarters", "Hauptstandort", null),
             ("MaintenanceUntilUtc", "Wartung bis", null), ("MaintenanceNote", "Grund der Wartung", null), ("AgentInterfaceJson", "Agent-Oberfläche", Interface), ("RemoteRuleJson", "Fernwartung", Remoting),
         ]),
         [typeof(AgentEntity)] = (e => ((AgentEntity)e).Id,
@@ -59,7 +59,7 @@ public static class AuditChanges
         [typeof(DeviceLinkEntity)] = (e => ((DeviceLinkEntity)e).AgentId ?? ((DeviceLinkEntity)e).NetworkDeviceId, [("Title", "Titel", null), ("Description", "Beschreibung", null), ("Url", "Adresse", _ => Secret)]),
         [typeof(UserEntity)] = (e => ((UserEntity)e).Id,
         [
-            ("Username", "Benutzername", null), ("DisplayName", "Name", null), ("Email", "E-Mail", null), ("Disabled", "Deaktiviert", null), ("RequireTwoFactor", "Zwei-Faktor Pflicht", null),
+            ("Username", "Benutzername", null), ("DisplayName", "Name", null), ("Email", "E-Mail", null), ("Disabled", "Deaktiviert", null), ("RequireTwoFactor", "Zwei-Faktor Pflicht", null), ("TwoFactorExempt", "Von der Zwei-Faktor-Pflicht ausgenommen", null),
         ]),
         [typeof(RoleEntity)] = (e => ((RoleEntity)e).Id, [("Name", "Name", null), ("Description", "Beschreibung", null)]),
         [typeof(CustomFieldEntity)] = (e => ((CustomFieldEntity)e).Id,

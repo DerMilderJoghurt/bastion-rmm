@@ -123,16 +123,19 @@ public static class DeviceViews
         MapViews(app, "/api/me/audit-views", Permissions.AuditView, u => u.AuditViewsJson, (u, json) => u.AuditViewsJson = json);
         MapViews(app, "/api/me/work-views", Permissions.AuditView, u => u.WorkViewsJson, (u, json) => u.WorkViewsJson = json);
         MapViews(app, "/api/me/user-views", Permissions.UsersView, u => u.UserViewsJson, (u, json) => u.UserViewsJson = json);
+        MapViews(app, "/api/me/alarm-views", Permissions.ChecksView, u => u.AlarmViewsJson, (u, json) => u.AlarmViewsJson = json, any: true);
+        MapViews(app, "/api/me/package-views", Permissions.ChecksView, u => u.PackageViewsJson, (u, json) => u.PackageViewsJson = json);
+        Checks.AlarmPrefs.Map(app);
         return app;
     }
 
-    private static void MapViews(IEndpointRouteBuilder app, string url, string permission, Func<UserEntity, string?> get, Action<UserEntity, string> set)
+    private static void MapViews(IEndpointRouteBuilder app, string url, string permission, Func<UserEntity, string?> get, Action<UserEntity, string> set, bool any = false)
         => app.MapPost(url, async (ChangeRequest req, HttpContext http, IAntiforgery antiforgery, UserAccess users, BastionDbContext db, CancellationToken ct) =>
         {
             try { await antiforgery.ValidateRequestAsync(http); }
             catch (AntiforgeryValidationException) { return Results.BadRequest(); }
             if (users.UserId is not { } uid) return Results.Unauthorized();
-            if (!(await users.GetAsync(ct)).HasGlobal(permission)) return Results.Forbid();
+            if (await users.GetAsync(ct) is var access && !(any ? access.HasAny(permission) : access.HasGlobal(permission))) return Results.Forbid();
             var user = await db.Users.FirstOrDefaultAsync(u => u.Id == uid, ct);
             if (user is null) return Results.Unauthorized();
             if (Change(Parse(get(user)), req) is not { } list) return Results.BadRequest();

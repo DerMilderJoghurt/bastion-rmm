@@ -29,10 +29,10 @@ public class NetworkDeviceTests
     public void Walk_limit_is_kept_with_the_device()
     {
         var d = Device();
-        Assert.True(d is { SnmpWalkMax: 5000, SnmpWalkVendor: true });
+        Assert.True(d is { SnmpWalkMax: 100_000, SnmpWalkVendor: true });
         Assert.Null(Input(i => (i.SnmpWalkMax, i.SnmpWalkVendor) = (50_000, false)).Apply(d, new(), out _));
         Assert.True(d is { SnmpWalkMax: 50_000, SnmpWalkVendor: false });
-        Assert.Contains("50.000", Input(i => i.SnmpWalkMax = 50_001).Apply(d, new(), out _));
+        Assert.Contains("100.000", Input(i => i.SnmpWalkMax = 100_001).Apply(d, new(), out _));
         Assert.NotNull(Input(i => i.SnmpWalkMax = 99).Apply(d, new(), out _));
     }
 
@@ -199,7 +199,9 @@ public class NetworkDeviceTests
         NetworkDeviceLink Link(Guid? monitor, bool online) => new("", "", "", monitor, null, online, "", "", "", []);
         Assert.Equal("online", NetworkDeviceState.For(device, Link(Guid.NewGuid(), true)).Key);
         Assert.Equal("Ping 2,5 ms", NetworkDeviceState.For(device, Link(Guid.NewGuid(), true)).Hint);
-        Assert.Equal("Unbekannt", NetworkDeviceState.For(device, Link(Guid.NewGuid(), false)).Label);
+        // Fällt das überwachende Gerät aus, steht genau das da und nicht „Offline“.
+        Assert.Equal("Nicht geprüft", NetworkDeviceState.For(device, Link(Guid.NewGuid(), false)).Label);
+        Assert.StartsWith("Das überwachende Gerät", NetworkDeviceState.For(device, Link(Guid.NewGuid(), false)).Hint);
         Assert.Equal("Nicht geprüft", NetworkDeviceState.For(device, Link(null, false)).Label);
         device.Online = false;
         Assert.Equal(("offline", false), (NetworkDeviceState.For(device, Link(Guid.NewGuid(), true)).Key, NetworkDeviceState.For(device, Link(Guid.NewGuid(), true)).Fault));

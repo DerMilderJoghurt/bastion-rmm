@@ -184,14 +184,14 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Infra
     public Task<IActionResult> OnPostValuesAsync(string? section, string? customer, string? tag, string? platform, string? q, string? sub, string? col, string? cols, CancellationToken ct)
         => OnGetValuesAsync(section, customer, tag, platform, q, sub, col, cols, ct);
 
-    /// <summary>Gewählte Werte je Spalte aus dem Browser. „(leer)“ steht dort für „ohne Angabe“.</summary>
+    /// <summary>Gewählte Werte je Spalte aus dem Browser, ausgeschlossene mit „!“ davor. „(leer)“ steht dort für „ohne Angabe“.</summary>
     internal static IReadOnlyDictionary<string, string[]>? ColumnValues(string? json)
     {
         if (string.IsNullOrEmpty(json)) return null;
         try
         {
             return JsonSerializer.Deserialize<Dictionary<string, string[]?>>(json)?.Where(c => InfraGroups.CanFilter(c.Key) && c.Value is { Length: > 0 })
-                .ToDictionary(c => c.Key, c => c.Value!.Where(v => v is not null && !v.Contains('\0')).Select(v => v == "(leer)" ? "" : v).ToArray());
+                .ToDictionary(c => c.Key, c => c.Value!.Where(v => v is not null && !v.Contains('\0')).ToArray());
         }
         catch (JsonException) { return null; }
     }

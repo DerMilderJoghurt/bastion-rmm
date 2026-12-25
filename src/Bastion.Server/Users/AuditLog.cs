@@ -15,6 +15,9 @@ public sealed class AuditLog(BastionDbContext db, IHttpContextAccessor http, Tim
     public Task WriteAsync(string action, AuditTarget? target = null, string details = "", CancellationToken ct = default, string? error = null, string? jobId = null)
         => WriteAsAsync(UserAccess.GetUserId(http.HttpContext?.User), http.HttpContext?.User.Identity?.Name ?? "", action, target, details, ct, error, jobId);
 
+    /// <summary>Wer gerade handelt, ohne Anfrage der Server selbst.</summary>
+    public string Actor => http.HttpContext?.User.Identity?.Name is { Length: > 0 } name ? name : SystemActor;
+
     private readonly List<AuditChange> _next = [];
 
     /// <summary>Alter und neuer Wert für den nächsten Eintrag. Nur nötig, wo <see cref="AuditChanges"/> es nicht von selbst sieht, etwa bei Einstellungen.</summary>
@@ -108,6 +111,10 @@ public static class AuditResults
     /// <summary>Fehlertext fürs Protokoll, null bei Erfolg.</summary>
     public static string? Failure(this AgentActionResult result)
         => result.Ok ? null : string.IsNullOrWhiteSpace(result.Message) ? UnknownError : result.Message;
+
+    /// <summary>Nummer, unter der der Agent Ursache und Protokoll eines Fehlers nachreicht (ab Agent 0.82.0).</summary>
+    public static string? ReportId(this AgentActionResult result)
+        => !result.Ok && result.Output?.StartsWith(AgentActions.ReportPrefix, StringComparison.Ordinal) == true ? result.Output[AgentActions.ReportPrefix.Length..] : null;
 
     /// <summary>Auftrags-Id, wenn der Agent das Ergebnis später nachreicht (ab Agent 0.46.0).</summary>
     public static string? JobId(this AgentActionResult result)

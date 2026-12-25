@@ -1,0 +1,65 @@
+@model Bastion.Server.Customers.ContactsView
+@* Ansprechpartner eines Kunden, auf der Seite eines Standorts die für ihn zuständigen. *@
+@{
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    string V(string s) => s.Length > 0 ? s : "–";
+    string Json(object value) => Texts.JsonExact(value);
+    const string Pencil = "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4";
+}
+<section class="card block">
+    <div class="block-head"><h2 class="block-title"><span class="block-icon">@Html.Raw(Ico("M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M18 8v6M15 11h6"))</span>Ansprechpartner</h2>
+        @if (Model.CanEdit) { <button type="button" class="button" data-edit-dialog="contact-edit" data-title="Neuer Ansprechpartner" data-values="@Json(new { SiteId = Model.Site?.ToString() ?? "" })">@Html.Raw(Ico("M12 5v14M5 12h14")) Neuer Ansprechpartner</button> }</div>
+    @if (Model.Items.Count == 0) { <p class="block-empty">Noch keine Ansprechpartner hinterlegt.</p> }
+    else
+    {
+        <div class="table-scroll"><table class="devices cust-dev-table" data-cols="contacts" data-paged="contacts" data-bulk="Ansprechpartner">
+            <thead><tr>@if (Model.CanEdit) { <th class="sel"></th> }<th>Name</th><th>Position</th><th>Standort</th><th>E-Mail</th><th>Telefon</th><th>Mobil</th><th>Notiz</th>@if (Model.CanEdit) { <th></th> }</tr></thead>
+            <tbody>
+            @foreach (var k in Model.Items)
+            {
+                <tr>
+                    @if (Model.CanEdit) { <td class="sel"></td> }
+                    <td class="host-cell"><strong>@k.Name</strong> @if (k.IsPrimary) { <span class="badge brand">Haupt</span> }</td>
+                    <td>@V(k.Position)</td>
+                    <td>@(Model.Sites.FirstOrDefault(x => x.Id == k.SiteId).Name ?? "Alle")</td>
+                    <td>@if (k.Email.Length > 0) { <a href="mailto:@k.Email">@k.Email</a> } else { <span>–</span> }</td>
+                    <td>@if (k.Phone.Length > 0) { <a href="tel:@k.Phone">@k.Phone</a> } else { <span>–</span> }</td>
+                    <td>@if (k.Mobile.Length > 0) { <a href="tel:@k.Mobile">@k.Mobile</a> } else { <span>–</span> }</td>
+                    <td class="muted note-cell" title="@k.Notes">@V(k.Notes)</td>
+                    @if (Model.CanEdit)
+                    {
+                        <td class="row-actions">
+                            <button type="button" class="icon-button" data-edit-dialog="contact-edit" data-title="Ansprechpartner bearbeiten" data-tip="Bearbeiten" aria-label="@k.Name bearbeiten"
+                                data-values="@Json(new { ContactId = k.Id, k.Name, k.Position, k.Email, k.Phone, k.Mobile, k.Notes, SiteId = k.SiteId?.ToString() ?? "", Primary = k.IsPrimary })">@Html.Raw(Ico(Pencil))</button>
+                            <form method="post" asp-page="/Customers/Details" asp-page-handler="DeleteContact" asp-route-id="@Model.Customer" class="inline-form" data-ask="Ansprechpartner „@k.Name“ löschen?" data-bulk-name="@k.Name"><input type="hidden" name="contactId" value="@k.Id" />@if (Model.Site is { } from) { <input type="hidden" name="back" value="@from" /> }
+                                <button type="submit" class="icon-button" data-tip="Löschen" aria-label="@k.Name löschen">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"))</button></form>
+                        </td>
+                    }
+                </tr>
+            }
+            </tbody>
+        </table></div>
+    }
+</section>
+@if (Model.CanEdit)
+{
+    <dialog class="modal" id="contact-edit" aria-labelledby="contact-edit-title">
+        <form method="post" asp-page="/Customers/Details" asp-page-handler="Contact" asp-route-id="@Model.Customer" asp-route-back="@Model.Site" class="modal-body cust-form">
+            <div class="modal-head"><h2 id="contact-edit-title" data-dialog-title>Neuer Ansprechpartner</h2><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
+            <input type="hidden" name="ContactId" />
+            <div class="form-row">
+                <label class="field">Name <input name="Name" maxlength="200" required /></label>
+                <label class="field">Position <input name="Position" maxlength="200" placeholder="z. B. Geschäftsführung, IT" /></label>
+            </div>
+            <label class="field">E-Mail <input type="email" name="Email" maxlength="200" /></label>
+            <div class="form-row">
+                <label class="field">Telefon <input type="tel" name="Phone" maxlength="64" /></label>
+                <label class="field">Mobil <input type="tel" name="Mobile" maxlength="64" /></label>
+            </div>
+            <label class="field">Standort <select name="SiteId"><option value="">Alle Standorte</option>@foreach (var s in Model.Sites) { <option value="@s.Id">@Data(s.Name)</option> }</select></label>
+            <label class="field">Notiz <textarea name="Notes" rows="3" maxlength="1000"></textarea></label>
+            <label class="check"><input type="checkbox" name="Primary" value="true" /> Hauptansprechpartner</label>
+            <div class="modal-actions"><button type="button" class="button secondary" data-close-dialog>Abbrechen</button><button type="submit" class="button">Speichern</button></div>
+        </form>
+    </dialog>
+}

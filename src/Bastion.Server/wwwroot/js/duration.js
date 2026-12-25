@@ -30,7 +30,7 @@
         box.append(number, unit);
         // Diese beiden Felder sind nur Eingabehilfe. Entwürfe und Suche kennen nur die Auswahl selbst.
         number.dataset.noDraft = unit.dataset.noDraft = '1';
-        select.append(custom); (select.closest('.asg-combo') || select).after(box);
+        (select.querySelector('optgroup') || select).append(custom); (select.closest('.asg-combo') || select).after(box);
         let last = select.value;
         const fill = n => { const [count, u] = split(n); number.value = count; unit.value = u[0]; };
         const check = () => {

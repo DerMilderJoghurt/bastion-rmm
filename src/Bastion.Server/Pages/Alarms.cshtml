@@ -1,0 +1,62 @@
+@page "/alarms"
+@model Bastion.Server.Pages.AlarmsModel
+@{
+    ViewData["Title"] = "Alarme";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    const string Bad = "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9 9l6 6M15 9l-6 6", Warn = "M12 4l9 16H3zM12 10v4M12 17h.01", Fine = "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8 12.5l2.700 2.700L16 9.800", Device = "M3 5h18v11H3zM9 20h6M12 16v4";
+}
+<div class="al-page" data-alarms>
+    @Html.AntiForgeryToken()
+    <script type="application/json" data-al-data>@Html.Raw(Model.DataJson.Replace("</", "<\\/"))</script>
+    <div class="page-head">
+        <div><h1>Alarme</h1></div>
+        <div class="head-actions">
+            <div class="al-views" role="tablist" aria-label="Ansicht">
+                <button type="button" role="tab" data-al-view="list">@Html.Raw(Ico("M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01")) Liste</button>
+                <button type="button" role="tab" data-al-view="table">@Html.Raw(Ico("M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z")) Tabelle</button>
+                <button type="button" role="tab" data-al-view="devices">@Html.Raw(Ico(Device)) Geräte</button>
+            </div>
+            <button type="button" class="button ghost" data-al-reset>@Html.Raw(Ico("M3 5h18l-7 8v6l-4 2v-8zM16 3l5 5M21 3l-5 5")) Filter zurücksetzen</button>
+            <details class="menu" data-al-views>
+                <summary class="button secondary">@Html.Raw(Ico("M6 3h12v18l-6-4-6 4z")) <span data-views-name>Vorlagen</span> <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
+                <div class="menu-list right views-menu" data-al-views-list></div>
+            </details>
+            <button type="button" class="button secondary icon-only" data-al-more aria-label="Weitere Aktionen" data-tip="Weitere Aktionen">@Html.Raw(Ico("M5 12h.01M12 12h.01M19 12h.01"))</button>
+        </div>
+    </div>
+
+    <div class="al-tiles">
+        <button type="button" class="al-tile bad" data-al-tile="bad" data-tip="Nur kritische zeigen"><span><small>Kritisch</small><b data-al-count="bad">–</b></span><i>@Html.Raw(Ico(Bad))</i></button>
+        <button type="button" class="al-tile warn" data-al-tile="warn" data-tip="Nur Warnungen zeigen"><span><small>Warnung</small><b data-al-count="warn">–</b></span><i>@Html.Raw(Ico(Warn))</i></button>
+        <button type="button" class="al-tile ok" data-al-tile="ok" data-tip="Nur Checks ohne Problem zeigen"><span><small>OK</small><b data-al-count="ok">–</b></span><i>@Html.Raw(Ico(Fine))</i></button>
+        <button type="button" class="al-tile info" data-al-tile="devices" data-tip="Zur Ansicht nach Geräten"><span><small>Geräte</small><b data-al-count="devices">–</b></span><i>@Html.Raw(Ico(Device))</i></button>
+    </div>
+
+    <section class="card dev-filters al-filters">
+        <div class="al-chips"><span class="al-chips-label">Schwere</span><span data-al-severity></span></div>
+        <div class="al-chips"><span class="al-chips-label">Zustand <span class="hint" tabindex="0" data-tip="@("Gilt für Kritisch und Warnung.\nOffen: noch niemand hat sich darum gekümmert.\nBestätigt: jemand weiß Bescheid. Das gilt, bis der Check wieder in Ordnung ist oder sich verschlechtert.\nZurückgestellt: bis zu einem Zeitpunkt nicht als offen gezählt.")">i</span></span><span data-al-state></span></div>
+        <div class="al-fields">
+            <div class="dev-field" data-al-field="sensor">Sensor</div>
+            <div class="dev-field" data-al-field="kind">Geräteklasse</div>
+            <div class="dev-field" data-al-field="customer">Kunde</div>
+            <div class="dev-field" data-al-field="ctag">Kunden-Tag</div>
+            <div class="dev-field" data-al-field="dtag">Geräte-Tag</div>
+            <div class="dev-field al-search">Suche
+                <input type="search" class="live-filter" name="q" placeholder="Gerät, Kunde, Check oder Nachricht …" aria-label="Suche" autocomplete="off" /></div>
+        </div>
+        <div class="al-switches">
+            <label class="asg-switch"><input type="checkbox" role="switch" name="online" /><span class="asg-switch-track"></span> Offline-Geräte ausblenden</label>
+            <label class="asg-switch"><input type="checkbox" role="switch" name="enabled" /><span class="asg-switch-track"></span> Deaktivierte ausblenden</label>
+            <label class="asg-switch"><input type="checkbox" role="switch" name="repeat" /><span class="asg-switch-track"></span> Nur wiederkehrende (30 Tage) <span class="hint" tabindex="0" data-tip="Zeigt nur Checks, die in den letzten 30 Tagen mindestens dreimal Alarm ausgelöst haben. So findest du Störungen, die immer wieder kommen.">i</span></label>
+            <span class="remote-spacer"></span>
+            <button type="button" class="icon-button" data-al-refresh aria-label="Aktualisieren" data-tip="Aktualisieren">@Html.Raw(Ico("M20 11a8 8 0 1 0-2.300 5.700M20 4v7h-7"))</button>
+        </div>
+    </section>
+
+    <section class="card al-list" data-al-list></section>
+</div>
+<script src="~/js/check-form.js" asp-append-version="true"></script>
+<script src="~/js/check-alarm.js" asp-append-version="true"></script>
+<script src="~/js/check-detail.js" asp-append-version="true"></script>
+<script src="~/js/views.js" asp-append-version="true"></script>
+<script src="~/js/alarms.js" asp-append-version="true"></script>

@@ -28,6 +28,8 @@ public sealed class RemoteModel(
 
     public AgentEntity Device { get; private set; } = new();
     public Guid SessionId { get; private set; }
+    /// <summary>Über „Konsole“ einer Hyper-V-VM geöffnet (ab 0.76.1). Dann tippt Strg+V die Zwischenablage, denn vmconnect kennt sonst kein Einfügen.</summary>
+    public bool VmConsole { get; private set; }
     /// <summary>Monitor, den dieses Fenster zeigen soll (eigenes Fenster pro Monitor), sonst null.</summary>
     public int? Monitor { get; private set; }
     /// <summary>Einstellungen aus dem Profil, leer = noch nie geändert.</summary>
@@ -36,17 +38,17 @@ public sealed class RemoteModel(
     public bool CanEditFiles { get; private set; }
     public bool CanChat { get; private set; }
 
-    public async Task<IActionResult> OnGetAsync(Guid id, Guid session, int? monitor, CancellationToken ct)
+    public async Task<IActionResult> OnGetAsync(Guid id, Guid session, int? monitor, bool vm, CancellationToken ct)
     {
         var agent = await db.Agents.AsNoTracking().Include(a => a.Site).FirstOrDefaultAsync(a => a.Id == id, ct);
         if (agent is null) return NotFound();
-        Monitor = monitor is >= -1 and < 16 ? monitor : null;
+        (Monitor, VmConsole) = (monitor is >= -1 and < 16 ? monitor : null, vm);
 
         // Abgelaufene, schon benutzte oder fremde Sitzung (z. B. F5 oder ein weiteres Monitor-Fenster): neu verbinden.
         var s = sessions.Find(session);
         if (s is null || s.ViewerClaimed || s.AgentId != id || s.UserId is { } owner && owner != access.UserId)
             return Partial("_Reconnect", new Shared.ReconnectView($"Fernwartung · {agent.Hostname}",
-                Url.Page("Details", "Remote", new { id })!, Monitor is { } m ? [("monitor", m.ToString())] : []));
+                Url.Page("Details", "Remote", new { id })!, [.. Monitor is { } m ? [("monitor", m.ToString())] : Array.Empty<(string, string)>(), .. vm ? [("vm", "true")] : Array.Empty<(string, string)>()]));
 
         var rights = await access.GetAsync(ct);
         CanFiles = rights.Has(Permissions.FilesView, agent.Site?.CustomerId) && await gate.LockAsync(agent, RemoteFunctions.Files, ct) is null;

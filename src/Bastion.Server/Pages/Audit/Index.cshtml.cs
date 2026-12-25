@@ -23,7 +23,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : AuditPa
     /// <summary>So lange gilt ein Auftrag ohne Rückmeldung als laufend, danach ist sein Ergebnis unbekannt.</summary>
     public static readonly TimeSpan JobPatience = TimeSpan.FromHours(6);
 
-    [BindProperty(SupportsGet = true, Name = "class")] public string? DeviceClass { get; set; }
+    [BindProperty(SupportsGet = true, Name = "class")] public string[] DeviceClass { get; set; } = [];
     [BindProperty(SupportsGet = true, Name = "q")] public string? Q { get; set; }
     [BindProperty(SupportsGet = true, Name = "actor")] public string[] Actors { get; set; } = [];
     [BindProperty(SupportsGet = true, Name = "type")] public string[] Types { get; set; } = [];
@@ -132,38 +132,35 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : AuditPa
         if (LocalTime(From) is { } from) query = query.Where(a => a.TimeUtc >= from);
         // „bis 14:30“ schließt die ganze Minute ein.
         if (LocalTime(To) is { } to) { var end = to.AddMinutes(1); query = query.Where(a => a.TimeUtc < end); }
-        if (CustomerId is { } customer) query = query.Where(a => a.CustomerId == customer);
-        if (DeviceId is { } device) query = query.Where(a => a.AgentId == device);
-        if (DeviceClass is "Server")
-            query = query.Where(a => Db.Agents.Any(d => d.Id == a.AgentId && (d.DeviceTypeOverride ?? (d.OsPlatform == "linux" ? "Server" : d.DeviceType)) == "Server"));
-        else if (DeviceClass is "Workstation")
-            query = query.Where(a => Db.Agents.Any(d => d.Id == a.AgentId && (d.DeviceTypeOverride ?? (d.OsPlatform == "linux" ? "Server" : d.DeviceType)) != "Server"
-                && (d.DeviceTypeOverride ?? (d.OsPlatform == "linux" ? "Server" : d.DeviceType)) != null));
-        if (!string.IsNullOrEmpty(UserFilter)) query = query.Where(a => a.UserName == UserFilter);
-        if (!string.IsNullOrEmpty(CustomerTag)) query = query.Where(a => Db.Customers.Any(c => c.Id == a.CustomerId && c.Tags.Contains(CustomerTag)));
-        if (!string.IsNullOrEmpty(DeviceTag))
+        query = query.Where(CustomerIds, x => { var ids = x.Ids(); return a => a.CustomerId != null && ids.Contains(a.CustomerId.Value); });
+        query = query.Where(DeviceIds, x => { var ids = x.Ids(); return a => a.AgentId != null && ids.Contains(a.AgentId.Value); });
+        query = query.Where(DeviceClass, x =>
         {
-            var tagged = await Bastion.Server.Customers.TagInheritance.DevicesWithAsync(Db, [DeviceTag], ct);
-            query = query.Where(a => a.AgentId != null && tagged.Contains(a.AgentId.Value));
-        }
-        if (Actors.Length > 0) query = query.Where(a => Actors.Contains(a.UserName == "" ? "-" : a.UserName));
-        if (Types.Length > 0) query = query.Where(a => Types.Contains(a.TargetType == "" ? "-" : a.TargetType));
-        if (Actions.Length > 0) query = query.Where(a => Actions.Contains(a.Action));
-        if (Results.Length > 0)
+            bool server = x.Contains("Server"), other = x.Contains("Workstation");
+            return a => Db.Agents.Any(d => d.Id == a.AgentId && ((d.DeviceTypeOverride ?? (d.OsPlatform == "linux" ? "Server" : d.DeviceType)) == "Server" ? server
+                : (d.DeviceTypeOverride ?? (d.OsPlatform == "linux" ? "Server" : d.DeviceType)) != null && other));
+        });
+        query = query.Where(UserFilter, x => a => x.Contains(a.UserName));
+        query = query.Where(CustomerTag, x => a => Db.Customers.Any(c => c.Id == a.CustomerId && c.Tags.Any(t => x.Contains(t))));
+        query = await TaggedAsync(query, tagged => a => a.AgentId != null && tagged.Contains(a.AgentId.Value), ct);
+        query = query.Where(Actors, x => a => x.Contains(a.UserName == "" ? "-" : a.UserName));
+        query = query.Where(Types, x => a => x.Contains(a.TargetType == "" ? "-" : a.TargetType));
+        query = query.Where(Actions, x => a => x.Contains(a.Action));
+        query = query.Where(Results, x =>
         {
-            bool ok = Results.Contains("ok"), failed = Results.Contains("failed"), running = Results.Contains("running");
-            query = query.Where(a => (ok && a.Success == true) || (failed && a.Success == false) || (running && a.Success == null));
-        }
-        if (Severities.Length > 0) query = query.Where(OfSeverity(Severities));
-        if (Ips.Length > 0) query = query.Where(a => Ips.Contains(a.Ip == "" ? "-" : a.Ip));
-        if (Days.Length > 0) query = query.Where(OnDays<AuditEntity>(a => a.TimeUtc, Days));
-        if (Areas.Length > 0)
+            bool ok = x.Contains("ok"), failed = x.Contains("failed"), running = x.Contains("running");
+            return a => (ok && a.Success == true) || (failed && a.Success == false) || (running && a.Success == null);
+        });
+        query = query.Where(Severities, OfSeverity);
+        query = query.Where(Ips, x => a => x.Contains(a.Ip == "" ? "-" : a.Ip));
+        query = query.Where(Days, x => OnDays<AuditEntity>(a => a.TimeUtc, x));
+        query = query.Where(Areas, x =>
         {
-            bool none = Areas.Contains("-");
+            bool none = x.Contains("-");
             var known = AuditActions.TabPrefixes.Select(p => p.Prefix + ".").ToArray();
-            var wanted = AuditActions.TabPrefixes.Where(p => Areas.Contains(p.Tab)).Select(p => p.Prefix + ".").ToArray();
-            query = query.Where(a => wanted.Any(p => a.Action.StartsWith(p)) || (none && !known.Any(p => a.Action.StartsWith(p))));
-        }
+            var wanted = AuditActions.TabPrefixes.Where(p => x.Contains(p.Tab)).Select(p => p.Prefix + ".").ToArray();
+            return a => wanted.Any(p => a.Action.StartsWith(p)) || (none && !known.Any(p => a.Action.StartsWith(p)));
+        });
         if (Q?.Trim() is { Length: > 0 } q)
         {
             var pattern = $"%{q.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%";
@@ -204,6 +201,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : AuditPa
         _alive.UnionWith(await Db.NetworkDevices.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
         _alive.UnionWith(await Db.Users.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
         _alive.UnionWith(await Db.Roles.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
+        _alive.UnionWith(await Db.CheckPackages.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
         _alive.UnionWith(await Db.AssignmentRules.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
     }
 
@@ -219,6 +217,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : AuditPa
             "user" => $"/users/{t}",
             "role" => $"/settings/roles/{t}",
             "assignment" => $"/assignments/{t}",
+            "checkpackage" => $"/check-packages/{t}",
             _ => null,
         },
         _ => null,

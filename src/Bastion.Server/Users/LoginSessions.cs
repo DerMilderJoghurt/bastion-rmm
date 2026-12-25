@@ -38,7 +38,7 @@ public sealed class LoginSession(Guid id, Guid userId, string userName, DateTime
 {
     public Guid Id { get; } = id;
     public Guid UserId { get; } = userId;
-    public string UserName { get; } = userName;
+    public string UserName { get; internal set; } = userName;
     public DateTimeOffset CreatedUtc { get; } = now;
     public string Ip { get; internal set; } = "";
     public string Browser { get; internal set; } = "";
@@ -151,6 +151,9 @@ public sealed class LoginSessions(SignOutSettings settings, RemoteSessionStore r
 
     /// <summary>Eine neue eigene Regel gilt sofort auch dort, wo der Benutzer schon angemeldet ist.</summary>
     public void SetOwn(Guid user, SignOutRule? rule) { foreach (var s in Of(user)) s.Own = rule; }
+
+    /// <summary>Neuer Benutzername. Angemeldet bleibt er überall.</summary>
+    public void Rename(Guid user, string name) { foreach (var s in Of(user)) s.UserName = name; }
 
     internal IReadOnlyCollection<LoginSession> Open()
     {

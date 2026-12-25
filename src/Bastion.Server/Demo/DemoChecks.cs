@@ -1,0 +1,171 @@
+using System.Globalization;
+using Bastion.Sensors;
+using Bastion.Server.Assignments;
+using Bastion.Server.Checks;
+using Bastion.Server.Data;
+using Bastion.Server.Sensors;
+using Bastion.Shared.Contracts;
+using Microsoft.EntityFrameworkCore;
+
+namespace Bastion.Server.Demo;
+
+/// <summary>Checks der Demo (ab 0.76.0): zwei Pakete, eins mit Bedingungen, dazu einzelne Checks von Hand und je einer an den Netzwerkgeräten. Gemessen wird nur zum Schein, das aber fortlaufend.</summary>
+internal static class DemoChecks
+{
+    private static readonly NumberFormatInfo Numbers = new() { NumberDecimalSeparator = "," };
+    /// <summary>Seitdem antwortet das Gerät hinter „drucker“ nicht mehr.</summary>
+    private static readonly DateTimeOffset PrinterOff = DateTimeOffset.UtcNow.AddHours(-5).AddMinutes(-20);
+
+    public static async Task CreateAsync(IServiceProvider services, BastionDbContext db, DemoData.World w)
+    {
+        var (checks, sensors) = (services.GetRequiredService<CheckService>(), services.GetRequiredService<SensorCatalog>());
+        if (sensors.Find("ping") is not { } ping) return;
+        CheckEntity Check(string id, string name, string address, int minutes = 15, Action<CheckEntity>? more = null)
+        {
+            var (settings, _) = SensorRules.Settings(ping, new Dictionary<string, string> { ["address"] = address });
+            var check = new CheckEntity { Id = DemoData.Id("check:" + id), Sensor = ping.Id, Name = name, IntervalSeconds = minutes * 60, Settings = settings, Limits = SensorRules.UsualLimits(ping), CreatedUtc = w.Now.AddDays(-40), CreatedBy = w.Admin.Username, UpdatedUtc = w.Now.AddDays(-12), UpdatedBy = w.Admin.Username };
+            more?.Invoke(check);
+            db.Checks.Add(check);
+            return check;
+        }
+        CheckPackageEntity Package(string id, string name, string text, Action<CheckPackageEntity> more)
+        {
+            var package = new CheckPackageEntity { Id = DemoData.Id("checks:" + id), Name = name, Description = text, CreatedUtc = w.Now.AddDays(-40), CreatedBy = w.Admin.Username, UpdatedUtc = w.Now.AddDays(-12), UpdatedBy = w.Admin.Username };
+            more(package);
+            db.CheckPackages.Add(package);
+            return package;
+        }
+
+        var all = Package("basis", "Erreichbarkeit", "Grundausstattung für jedes Gerät", p => p.Everywhere = true);
+        Check("internet", "Internet erreichbar", "internet.example.com", more: c => c.PackageId = all.Id);
+
+        static FilterNode If(string field, string cmp, string value) => new() { Op = "and", Items = [new() { Field = field, Cmp = cmp, Value = value }] };
+        var (dc, other, rest) = (DemoData.Id("branch:dc"), DemoData.Id("branch:server"), DemoData.Id("branch:else"));
+        var server = Package("server", "Server im Netz", "Was ein Server im eigenen Netz erreichen muss", p =>
+        {
+            p.Rules = [DemoData.Id("rule:Alle Windows-Server")];
+            p.Branches = new([new(dc, "Domänencontroller", If("role", "contains", "AD-Domain-Services")), new(other, "Datenbankserver", If("software", "contains", "SQL Server"))], rest);
+            p.ExceptionsJson = AssignmentException.Serialize([new(w.Machine("HL-SRV-01").Id, "Betreut der Hotelsoftware-Hersteller", w.Admin.Username, w.Now.AddDays(-12)), new(Note: "Notebooks sind oft unterwegs", By: w.Admin.Username, At: w.Now.AddDays(-12), Kind: "tag", Tag: "Außendienst")]);
+        });
+        void Inside(string id, string name, string address, int position, Guid? branch, int minutes = 15) => Check(id, name, address, minutes, c => (c.PackageId, c.BranchId, c.Position) = (server.Id, branch, position));
+        Inside("gateway", "Router antwortet", "router.example.net", 0, null, 5);
+        Inside("dns", "Externer DNS-Server", "dns.example.net", 1, dc);
+        Inside("replica", "Zweiter Domänencontroller", "dc2.example.net", 2, dc);
+        Inside("sql", "Datenbank am Standort", "sql.example.net", 3, other);
+        Inside("files", "Dateiserver antwortet", "files.example.net", 4, rest);
+
+        void Own(string machine, string name, string address, int minutes = 15, Action<CheckEntity>? more = null) => Check(machine + name, name, address, minutes, c => { c.AgentId = w.Machine(machine).Id; more?.Invoke(c); });
+        Own("HAN-SRV-01", "Etikettendrucker Halle 2", "drucker.metallbau.example", more: c => c.Confirm = 2);
+        Own("HAN-SRV-01", "Verbindung zum Lager Braunschweig", "vpn.metallbau.example", 5);
+        Own("DO-DC-01", "Depot Kassel", "vpn-kassel.logistik.example", 5);
+        Own("DO-DC-01", "Alter Zeitserver", "zeit.logistik.example", more: c => c.Enabled = false);
+        Own("DO-WEB-01", "Kundenportal von innen", "portal.logistik.example", more: c => (c.DetachedFrom, c.DetachedCheckId) = ("Server im Netz", DemoData.Id("check:files")));
+        Own("DO-WEB-01", "Internetleitung", "leitung.logistik.example", 1, c => c.Live = true);
+        Own("DO-WEB-01", "Zertifikatsserver", "zertifikate.logistik.example", 24 * 60, c => c.DailyAt = [3 * 60]);
+        Own("DO-DC-01", "Drucker im Altbau", "drucker-altbau.logistik.example", more: c => c.Silent = true);
+        Own("HL-SRV-01", "Kasse im Restaurant", "drucker-kasse.hotel.example");
+        db.CheckOverrides.Add(new() { CheckId = DemoData.Id("check:internet"), AgentId = w.Machine("HAN-PC-HALLE").Id, Paused = true, AtUtc = w.Now.AddDays(-9), By = w.Admin.Username });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        await checks.SyncPingAsync(db, db.NetworkDevices, w.Admin.Username, default);
+        await db.Checks.Where(c => c.Auto).ExecuteUpdateAsync(s => s.SetProperty(c => c.CreatedUtc, w.Now.AddDays(-40)).SetProperty(c => c.UpdatedUtc, w.Now.AddDays(-40)));
+        db.ChangeTracker.Clear();
+        await checks.LoadAsync(db);
+
+        db.ChangeTracker.AutoDetectChangesEnabled = false;
+        var network = (await checks.ForNetworkAsync(db, db.NetworkDevices, default)).Values.Where(n => n.Monitor is not null).Select(n => (n.Device, Monitor: n.Monitor!.Value, n.Checks));
+        foreach (var (id, measuredBy, list) in (await checks.ForAsync(db, db.Agents, default)).Select(d => (d.Key, d.Key, d.Value)).Concat(network))
+        {
+            var machine = w.Machines.First(m => m.Id == measuredBy);
+            foreach (var (check, silent) in list.Where(c => c.Runs).Select(c => (c.Check, c.Silent)))
+            {
+                CheckAlarmEntity? alarm = null;
+                var state = new CheckStateEntity { CheckId = check.Id, DeviceId = id, Status = CheckStateEntity.Pending };
+                // Jedes Gerät misst zu seiner eigenen Zeit. Einzelne Checks reichen für die längeren Zeiträume weiter zurück.
+                var last = w.Now.AddHours(-machine.OfflineHours).AddSeconds(-(machine.Index * 37 + check.Name.Length * 11) % check.IntervalSeconds);
+                if (check.DailyAt is { } daily) last = DailyClock.Last(last.UtcDateTime, daily, DailyClock.Offsets(TimeZoneInfo.Local, w.Now));
+                var count = (check.NetworkDeviceId is not null ? 8 * 3600 : check.AgentId is null ? 25 * 3600 : 74 * 3600) / check.IntervalSeconds;
+                for (var i = count; i >= 0; i--)
+                {
+                    var r = Measure(sensors, CheckService.Describe(check, ping), measuredBy, last.AddSeconds(-(double)i * check.IntervalSeconds), manual: false);
+                    var row = new CheckResultEntity { CheckId = check.Id, DeviceId = id, AtUtc = Cut(r.AtUtc), Status = (short)r.Status, Message = r.Message, ValuesJson = CheckEntity.Write(r.Values), DurationMs = r.DurationMs };
+                    db.CheckResults.Add(row);
+                    var before = state.Measured;
+                    CheckService.Apply(state, row, check.Confirm);
+                    if (CheckService.Judge(alarm, state, before, row, silent) is { } raised) db.CheckAlarms.Add(alarm = raised);
+                    else if (alarm?.EndedUtc is not null) alarm = null;
+                }
+                db.CheckStates.Add(state);
+                if (alarm is null) continue;
+                // Ein wiederkehrender Fall: schon dreimal vorher ausgefallen und wieder in Ordnung.
+                if (check.Name == "Etikettendrucker Halle 2")
+                    foreach (var days in new[] { 24, 16, 7 }) db.CheckAlarms.Add(new() { CheckId = check.Id, DeviceId = id, Status = alarm.Status, StartedUtc = w.Now.AddDays(-days), EndedUtc = w.Now.AddDays(-days).AddHours(3) });
+                if (check.Name == "Etikettendrucker Halle 2") (alarm.HandledUtc, alarm.HandledBy, alarm.HandledNote) = (w.Now.AddHours(-4), w.Admin.DisplayName, "Netzteil defekt, Ersatz ist bestellt");
+                else if (check.Name == "Kasse im Restaurant") (alarm.HandledUtc, alarm.HandledBy, alarm.HandledNote, alarm.SnoozeUntilUtc) = (w.Now.AddHours(-3), w.Admin.DisplayName, "Restaurant hat bis übermorgen Ruhetag", w.Now.AddDays(2));
+            }
+        }
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        db.ChangeTracker.AutoDetectChangesEnabled = true;
+    }
+
+    private static DateTimeOffset Cut(DateTimeOffset at) => new(at.Ticks - at.Ticks % TimeSpan.TicksPerMillisecond, TimeSpan.Zero);
+
+    /// <summary>Fällige Checks der laufenden Geräte. Neue kommen so nach höchstens einer halben Minute dran.</summary>
+    public static async Task TickAsync(IServiceProvider services, IReadOnlyCollection<Guid> online, DateTimeOffset now, CancellationToken ct)
+    {
+        var (db, checks) = (services.GetRequiredService<BastionDbContext>(), services.GetRequiredService<CheckService>());
+        var last = (await db.CheckStates.AsNoTracking().Select(s => new { s.CheckId, s.DeviceId, s.AtUtc }).ToListAsync(ct)).ToDictionary(s => (s.CheckId, s.DeviceId), s => s.AtUtc);
+        List<(Guid, CheckDto)> live = [];
+        foreach (var (id, list) in await checks.ForAsync(db, db.Agents.Where(a => online.Contains(a.Id)), ct))
+        {
+            live.AddRange(list.Where(c => c.Runs && c.Check.Live).Select(c => (id, checks.Describe(c.Check))));
+            var due = list.Where(c => c.Runs && !(last.TryGetValue((c.Check.Id, id), out var at) && at.AddSeconds(c.Check.IntervalSeconds) > now)).Select(c => Measure(checks.Sensors, checks.Describe(c.Check), id, now, manual: false)).ToList();
+            if (due.Count > 0) await checks.StoreAsync(id, due, ct);
+        }
+        foreach (var n in (await checks.ForNetworkAsync(db, db.NetworkDevices.Where(d => d.MonitorId != null && online.Contains(d.MonitorId.Value)), ct)).Values)
+            if (n.Monitor is { } monitor && n.Checks.Where(c => c.Runs && !(last.TryGetValue((c.Check.Id, n.Device), out var at) && at.AddSeconds(c.Check.IntervalSeconds) > now)).Select(c => Measure(checks.Sensors, checks.Describe(c.Check), monitor, now, manual: false)).ToList() is { Count: > 0 } due)
+                await checks.StoreAsync(monitor, due, ct);
+        _live = live;
+    }
+
+    /// <summary>Was das Gerät gemessen hätte. Zum selben Zeitpunkt kommt immer dasselbe heraus.</summary>
+    public static CheckResultDto Measure(SensorCatalog sensors, CheckDto check, Guid agent, DateTimeOffset at, bool manual)
+    {
+        var address = check.Settings.GetValueOrDefault("address") ?? "";
+        var random = new Random(HashCode.Combine(Stable(address), Stable(agent.ToString()), at.ToUnixTimeSeconds() / (check.LiveSeconds ?? 60)));
+        var count = check.Settings.TryGetValue("count", out var text) && int.TryParse(text, out var n) ? n : 4;
+        var hour = at.Hour + at.Minute / 60.0;
+        // Tagsüber ist auf den Leitungen mehr los.
+        var busy = 1 + .5 * Math.Max(0, Math.Sin((hour - 6) / 12 * Math.PI));
+        var (middle, spread, lost) = address switch
+        {
+            _ when DemoNetworkDevices.Down(address) => (0, 0, 1.0),
+            _ when address.StartsWith("drucker", StringComparison.OrdinalIgnoreCase) => (2.1, .8, at > PrinterOff ? 1.0 : 0),
+            _ when address.StartsWith("leitung", StringComparison.OrdinalIgnoreCase) => (12 * busy, 9, 0.0),
+            _ when address.StartsWith("vpn", StringComparison.OrdinalIgnoreCase) => (random.NextDouble() < .005 ? 340 : 158 * busy, 40.0, random.NextDouble() < .004 ? .5 : 0),
+            _ when address.EndsWith(".example.net", StringComparison.OrdinalIgnoreCase) || address.StartsWith("10.", StringComparison.Ordinal) => (.7, .5, 0.0),
+            _ => (13 * busy, 7.0, random.NextDouble() < .012 ? 1.0 : 0),
+        };
+        var times = Enumerable.Range(0, count).Where(_ => random.NextDouble() >= lost).Select(_ => Math.Round(Math.Max(.2, middle + (random.NextDouble() - .35) * spread), 1)).ToList();
+        var reading = times.Count == 0
+            ? new SensorReading($"Keine Antwort von {address}", new Dictionary<string, double> { ["loss"] = 100 }, SensorStatus.Error)
+            : new SensorReading($"{times.Count}/{count} Antworten, Ø {times.Average().ToString("0.0", Numbers)} ms", new Dictionary<string, double> { ["avg"] = Math.Round(times.Average(), 2), ["max"] = times.Max(), ["min"] = times.Min(), ["loss"] = Math.Round(100.0 * (count - times.Count) / count, 1) });
+        var status = sensors.Find(check.Sensor) is { } sensor ? SensorRules.Rate(sensor, check.Limits, reading) : reading.Status;
+        return new(check.Id, at, (int)status, reading.Message, reading.Values, (int)(250 * (count - 1) + times.Sum() + (count - times.Count) * 1000), manual);
+    }
+
+    /// <summary>Checks im Live-Betrieb: Gerät, das misst, und was es misst.</summary>
+    private static volatile IReadOnlyList<(Guid Agent, CheckDto Check)> _live = [];
+    public static readonly TimeSpan LiveBeat = TimeSpan.FromSeconds(5);
+
+    public static void ShowLive(IServiceProvider services, DateTimeOffset now)
+    {
+        var (checks, sensors) = (services.GetRequiredService<CheckService>(), services.GetRequiredService<SensorCatalog>());
+        foreach (var (agent, check) in _live)
+            // Beim ersten Mal gleich die letzten Minuten, sonst wäre das Diagramm nach dem Start leer.
+            for (var i = checks.Recent(check.Id, agent).Count == 0 ? (int)(CheckService.LiveSpan / LiveBeat) - 1 : 0; i >= 0; i--) checks.Show(agent, Measure(sensors, check, agent, now - i * LiveBeat, manual: false));
+    }
+
+    private static int Stable(string text) => text.Aggregate(17, (h, c) => unchecked(h * 31 + c));
+}

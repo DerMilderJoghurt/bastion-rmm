@@ -113,8 +113,8 @@
         const st = $('[data-live-status]').value, start = $('[data-live-start]').value;
         let list = items;
         if (q) list = list.filter(s => s.name.toLowerCase().includes(q) || s.displayName.toLowerCase().includes(q));
-        if (st) list = list.filter(s => st === 'other' ? !['running', 'stopped'].includes(s.status) : s.status === st);
-        if (start) list = list.filter(s => s.startType === start);
+        const has = window.bastionPick.has;
+        list = list.filter(s => has(st, ['running', 'stopped'].includes(s.status) ? s.status : 'other') && has(start, s.startType));
         $('[data-live-title]').textContent = `Dienste (${list.length}${list.length !== items.length ? ` von ${items.length}` : ''})`;
         rows.replaceChildren(...sortBy(list).map(s => {
             const tr = el('tr');

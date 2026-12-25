@@ -54,7 +54,7 @@
     function draw() {
         count.hidden = !notices.length; count.textContent = notices.length;
         const now = JSON.stringify([notices, openId]);
-        if (now === sign || document.querySelector('.col-filter')) return; // ein offener Filter soll stehen bleiben
+        if (now === sign || document.querySelector('.pk-pop')) return; // ein offener Filter soll stehen bleiben
         sign = now;
         const top = list.scrollTop;
         list.replaceChildren(...(notices.length ? notices.map(n => {

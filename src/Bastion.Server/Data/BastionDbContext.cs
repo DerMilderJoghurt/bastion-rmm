@@ -1,3 +1,4 @@
+using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
@@ -40,6 +41,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<BrandingImageEntity> BrandingImages => Set<BrandingImageEntity>();
     public DbSet<ServerKeyEntity> ServerKeys => Set<ServerKeyEntity>();
     public DbSet<AvailabilityEntity> Availability => Set<AvailabilityEntity>();
+    public DbSet<MaintenancePeriodEntity> MaintenancePeriods => Set<MaintenancePeriodEntity>();
     public DbSet<UserEntity> Users => Set<UserEntity>();
     public DbSet<RoleEntity> Roles => Set<RoleEntity>();
     public DbSet<BitLockerKeyEntity> BitLockerKeys => Set<BitLockerKeyEntity>();
@@ -48,7 +50,17 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<UpdateEventEntity> UpdateEvents => Set<UpdateEventEntity>();
     public DbSet<DeviceChangeEntity> DeviceChanges => Set<DeviceChangeEntity>();
     public DbSet<AgentLogEntity> AgentLogs => Set<AgentLogEntity>();
+    public DbSet<CheckEntity> Checks => Set<CheckEntity>();
+    public DbSet<CheckPackageEntity> CheckPackages => Set<CheckPackageEntity>();
+    public DbSet<CheckOverrideEntity> CheckOverrides => Set<CheckOverrideEntity>();
+    public DbSet<CheckStateEntity> CheckStates => Set<CheckStateEntity>();
+    public DbSet<CheckAlarmEntity> CheckAlarms => Set<CheckAlarmEntity>();
+    public DbSet<CheckResultEntity> CheckResults => Set<CheckResultEntity>();
+    public DbSet<SensorPackageEntity> SensorPackages => Set<SensorPackageEntity>();
     public DbSet<SpeedTestEntity> SpeedTests => Set<SpeedTestEntity>();
+    public DbSet<InstallFailureEntity> InstallFailures => Set<InstallFailureEntity>();
+    public DbSet<FavoriteEntity> Favorites => Set<FavoriteEntity>();
+    public DbSet<VmLinkEntity> VmLinks => Set<VmLinkEntity>();
     public DbSet<QueuedActionEntity> QueuedActions => Set<QueuedActionEntity>();
     public DbSet<PackageTakeoverEntity> PackageTakeovers => Set<PackageTakeoverEntity>();
     public DbSet<PackageMappingEntity> PackageMappings => Set<PackageMappingEntity>();
@@ -144,7 +156,6 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.ToTable("settings");
             e.HasKey(x => x.Key);
             e.Property(x => x.Key).HasMaxLength(100);
-            e.Property(x => x.Value).HasMaxLength(4000);
         });
         modelBuilder.Entity<AgentEntity>(e =>
         {
@@ -276,7 +287,14 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.MaintenanceNote).HasMaxLength(500);
             e.Property(x => x.MaintenanceBy).HasMaxLength(255);
             e.Property(x => x.Name).HasMaxLength(200).IsRequired();
-            e.Property(x => x.Address).HasMaxLength(500);
+            e.Property(x => x.Address).HasMaxLength(800);
+            e.Property(x => x.Street).HasMaxLength(500);
+            e.Property(x => x.AddressExtra).HasMaxLength(200);
+            e.Property(x => x.Zip).HasMaxLength(16);
+            e.Property(x => x.City).HasMaxLength(100);
+            e.Property(x => x.Country).HasMaxLength(100);
+            e.Property(x => x.Phone).HasMaxLength(64);
+            e.Property(x => x.Email).HasMaxLength(200);
             e.Property(x => x.Notes).HasMaxLength(4000);
             e.Property(x => x.EnrollmentTokenHash).IsRequired();
             e.Property(x => x.EnrollmentTokenProtected).IsRequired();
@@ -361,6 +379,18 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasIndex(x => new { x.AgentId, x.StartUtc });
             // Gerät gelöscht = Verlauf weg.
             e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<MaintenancePeriodEntity>(e =>
+        {
+            e.ToTable("maintenance_periods", t => t.HasCheckConstraint("ck_maintenance_periods_owner", "num_nonnulls(agent_id, site_id, customer_id) = 1"));
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.EndUtc);
+            e.HasIndex(x => x.AgentId);
+            e.HasIndex(x => x.SiteId);
+            e.HasIndex(x => x.CustomerId);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<SiteEntity>().WithMany().HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<CustomerEntity>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<ServerKeyEntity>(e =>
         {
@@ -447,6 +477,40 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Message).HasMaxLength(500);
             e.HasOne<AgentEntity>().WithOne().HasForeignKey<RustDeskDeviceEntity>(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
         });
+        modelBuilder.Entity<FavoriteEntity>(e =>
+        {
+            e.ToTable("favorites");
+            e.HasKey(x => new { x.UserId, x.Kind, x.TargetId });
+            e.HasIndex(x => x.TargetId);
+            e.Property(x => x.Kind).HasMaxLength(16);
+            e.HasOne<UserEntity>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<VmLinkEntity>(e =>
+        {
+            e.ToTable("vm_links");
+            e.HasKey(x => x.AgentId);
+            e.Property(x => x.Kind).HasMaxLength(16);
+            e.Property(x => x.GuestId).HasMaxLength(64);
+            e.Property(x => x.GuestName).HasMaxLength(200);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<InstallFailureEntity>(e =>
+        {
+            e.ToTable("install_failures");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.AgentId, x.AtUtc });
+            e.HasIndex(x => x.AtUtc);
+            e.Property(x => x.Action).HasMaxLength(16);
+            e.Property(x => x.Key).HasMaxLength(400);
+            e.Property(x => x.Title).HasMaxLength(300);
+            e.Property(x => x.Source).HasMaxLength(16);
+            e.Property(x => x.Version).HasMaxLength(128);
+            e.Property(x => x.Message).HasMaxLength(1000);
+            e.Property(x => x.Cause).HasMaxLength(16);
+            e.Property(x => x.Detail).HasMaxLength(400);
+            e.Property(x => x.JobId).HasMaxLength(64);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
         modelBuilder.Entity<QueuedActionEntity>(e =>
         {
             e.ToTable("queued_actions");
@@ -498,6 +562,94 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasIndex(x => new { x.AgentId, x.Id });
             e.HasIndex(x => x.AtUtc);
             e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<CheckPackageEntity>(e =>
+        {
+            e.ToTable("check_packages");
+            e.HasKey(x => x.Id);
+            e.Ignore(x => x.Branches);
+            e.Property(x => x.BranchesJson).HasColumnType("jsonb");
+            e.Property(x => x.ExceptionsJson).HasColumnType("jsonb");
+            e.HasIndex(x => x.Name).IsUnique();
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.Description).HasMaxLength(1000);
+            e.Property(x => x.CreatedBy).HasMaxLength(64);
+            e.Property(x => x.UpdatedBy).HasMaxLength(64);
+        });
+        modelBuilder.Entity<CheckEntity>(e =>
+        {
+            e.ToTable("checks", t => t.HasCheckConstraint("ck_checks_owner", "num_nonnulls(agent_id, network_device_id, package_id) = 1"));
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.AgentId);
+            e.HasIndex(x => x.PackageId);
+            // Höchstens ein automatischer Ping-Check je Netzwerkgerät.
+            e.HasIndex(x => x.NetworkDeviceId);
+            e.HasIndex(x => x.NetworkDeviceId, "ix_checks_network_device_auto").IsUnique().HasFilter("auto");
+            e.Ignore(x => x.Settings);
+            e.Ignore(x => x.Limits);
+            e.Property(x => x.Sensor).HasMaxLength(32);
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.SettingsJson).HasColumnType("jsonb");
+            e.Property(x => x.LimitsJson).HasColumnType("jsonb");
+            e.Property(x => x.DetachedFrom).HasMaxLength(100);
+            e.Property(x => x.CreatedBy).HasMaxLength(64);
+            e.Property(x => x.UpdatedBy).HasMaxLength(64);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<NetworkDeviceEntity>().WithMany().HasForeignKey(x => x.NetworkDeviceId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<CheckPackageEntity>().WithMany().HasForeignKey(x => x.PackageId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<CheckOverrideEntity>(e =>
+        {
+            e.ToTable("check_overrides");
+            e.HasKey(x => new { x.CheckId, x.AgentId });
+            e.HasIndex(x => x.AgentId);
+            e.Property(x => x.By).HasMaxLength(64);
+            e.HasOne<CheckEntity>().WithMany().HasForeignKey(x => x.CheckId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<CheckStateEntity>(e =>
+        {
+            // Ohne Fremdschlüssel auf das Gerät: Es kann eins mit Agent oder ein Netzwerkgerät sein. Verwaistes räumt RemovalCleanupService weg.
+            e.ToTable("check_states");
+            e.HasKey(x => new { x.CheckId, x.DeviceId });
+            e.HasIndex(x => x.DeviceId);
+            e.Property(x => x.Message).HasMaxLength(CheckDto.MaxMessage);
+            e.Property(x => x.ValuesJson).HasColumnType("jsonb");
+            e.HasOne<CheckEntity>().WithMany().HasForeignKey(x => x.CheckId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<CheckAlarmEntity>(e =>
+        {
+            e.ToTable("check_alarms");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.DeviceId, x.CheckId });
+            e.HasIndex(x => x.StartedUtc);
+            // Je Check und Gerät höchstens eine offene Störung.
+            e.HasIndex(x => new { x.CheckId, x.DeviceId }).IsUnique().AreNullsDistinct(false).HasFilter("ended_utc IS NULL").HasDatabaseName("ix_check_alarms_open");
+            e.Property(x => x.HandledBy).HasMaxLength(100);
+            e.Property(x => x.HandledNote).HasMaxLength(500);
+            e.HasOne<CheckEntity>().WithMany().HasForeignKey(x => x.CheckId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<CheckResultEntity>(e =>
+        {
+            e.ToTable("check_results");
+            e.HasKey(x => new { x.CheckId, x.DeviceId, x.AtUtc });
+            e.HasIndex(x => x.DeviceId);
+            e.HasIndex(x => x.AtUtc);
+            e.Property(x => x.Message).HasMaxLength(CheckDto.MaxMessage);
+            e.Property(x => x.ValuesJson).HasColumnType("jsonb");
+            e.HasOne<CheckEntity>().WithMany().HasForeignKey(x => x.CheckId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<SensorPackageEntity>(e =>
+        {
+            e.ToTable("sensor_packages");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.Sensor, x.Version }).IsUnique();
+            e.Property(x => x.Sensor).HasMaxLength(32);
+            e.Property(x => x.Version).HasMaxLength(16);
+            e.Property(x => x.Source).HasMaxLength(16);
+            e.Property(x => x.Sha256).HasMaxLength(64);
+            e.Property(x => x.AddedBy).HasMaxLength(64);
+            e.Property(x => x.ReleasedBy).HasMaxLength(64);
         });
         modelBuilder.Entity<SpeedTestEntity>(e =>
         {

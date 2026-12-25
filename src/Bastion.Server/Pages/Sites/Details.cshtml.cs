@@ -50,10 +50,13 @@ public sealed class DetailsModel(
     public int DeviceCount { get; private set; }
 
     [BindProperty] public string Name { get; set; } = "";
-    [BindProperty] public string Address { get; set; } = "";
+    [BindProperty(Name = "")] public SiteInput Input { get; set; } = new();
     [BindProperty] public string Notes { get; set; } = "";
     [BindProperty] public Guid CustomerId { get; set; }
 
+    public string? CustomerCountry { get; private set; }
+    /// <summary>Die für diesen Standort und die für alle Standorte des Kunden.</summary>
+    public ContactsView? Contacts { get; private set; }
     public string? Error { get; private set; }
     [TempData] public string? Message { get; set; }
 
@@ -62,7 +65,7 @@ public sealed class DetailsModel(
         var (site, denied) = await AuthorizeAsync(id, Permissions.CustomersView, false, ct);
         if (site is null) return denied!;
         Name = site.Name;
-        Address = site.Address;
+        Input = SiteInput.Of(site);
         Notes = site.Notes;
         CustomerId = site.CustomerId;
         await LoadAsync(site, ct);
@@ -83,10 +86,20 @@ public sealed class DetailsModel(
             await LoadAsync(site, ct);
             return Page();
         }
+        if (Input.Apply(site) is { } problem)
+        {
+            Error = problem;
+            await LoadAsync(site, ct);
+            return Page();
+        }
         site.Name = name;
-        site.Address = Validation.Clean(Address, 500);
         site.Notes = Validation.Clean(Notes, 4000);
-        if (site.CustomerId != CustomerId) await NetworkDevices.NetworkDeviceService.MoveSiteAsync(db, id, CustomerId, ct);
+        if (site.CustomerId != CustomerId)
+        {
+            await NetworkDevices.NetworkDeviceService.MoveSiteAsync(db, id, CustomerId, ct);
+            // Die Ansprechpartner des Standorts ziehen mit um. Den Hauptansprechpartner bestimmt der neue Kunde.
+            await db.CustomerContacts.Where(c => c.SiteId == id).ExecuteUpdateAsync(s => s.SetProperty(c => c.CustomerId, CustomerId).SetProperty(c => c.IsPrimary, false), ct);
+        }
         site.CustomerId = CustomerId;
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("site.update", site, ct: ct);
@@ -112,6 +125,7 @@ public sealed class DetailsModel(
         MessageBad = error is not null;
         if (error is null)
         {
+            await MaintenanceLog.RecordAsync(db, site, DateTimeOffset.UtcNow, ct);
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("site.maintenance", site, details!, ct);
         }
@@ -205,6 +219,9 @@ public sealed class DetailsModel(
             .Concat(network.Select(d => Customers.DetailsModel.ToRow(d, NetworkDevices.NetworkDeviceLink.For(d, access, tracker, networkLocks[d.Id]))))
             .OrderByDescending(d => d.Online).ThenBy(d => d.Hostname, StringComparer.OrdinalIgnoreCase)
             .ToList();
+        CustomerCountry = site.Customer?.Country;
+        Contacts = new(site.CustomerId, await db.CustomerContacts.AsNoTracking().Where(c => c.CustomerId == site.CustomerId && (c.SiteId == site.Id || c.SiteId == null)).OrderBy(c => c.SiteId == null).ThenByDescending(c => c.IsPrimary).ThenBy(c => c.Name).ToListAsync(ct),
+            CanEdit, [.. (await db.Sites.AsNoTracking().Where(s => s.CustomerId == site.CustomerId).OrderBy(s => s.Name).Select(s => new { s.Id, s.Name }).ToListAsync(ct)).Select(s => (s.Id, s.Name))], site.Id);
         CustomerOptions = await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.CustomersEdit).OrderBy(c => c.Name)
             .Select(c => new CustomerOption(c.Id, c.Name)).ToListAsync(ct);
         if (CustomerOptions.All(c => c.Id != site.CustomerId))

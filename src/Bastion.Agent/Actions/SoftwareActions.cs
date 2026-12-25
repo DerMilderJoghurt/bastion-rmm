@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.Versioning;
 using System.Text.Json;
 using Bastion.Agent.Platform;
+using Bastion.Agent.Remote.Windows;
 using Bastion.Shared.Contracts;
 using Microsoft.Win32;
 
@@ -81,7 +82,6 @@ public static class SoftwareActions
                 if (app.GetValue("SystemComponent") is int sc && sc == 1) continue;
                 if (app.Text("ParentKeyName") is string || app.Text("ReleaseType") is "Update" or "Hotfix" or "Security Update") continue;
                 var msi = app.GetValue("WindowsInstaller") is int wi && wi == 1;
-                var quiet = Text(app, "QuietUninstallString");
                 var installed = app.Text("InstallDate") is string d && DateOnly.TryParseExact(d, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : (DateOnly?)null;
                 var file = ProgramFile(Text(app, "DisplayIcon"));
                 long? size = app.GetValue("EstimatedSize") is int kb && kb > 0 ? kb * 1024L : null;
@@ -96,12 +96,26 @@ public static class SoftwareActions
                     User: user,
                     Installed: installed,
                     SizeBytes: size,
-                    CanUninstall: (msi && IsGuid(sub)) || !string.IsNullOrWhiteSpace(quiet),
+                    CanUninstall: QuietCommand(app, sub) is not null,
                     File: file?.Path,
                     FileVersion: file?.Version));
             }
             catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
         }
+    }
+
+    /// <summary>Programm und Schalter für die stille Deinstallation oder null, wenn es keine gibt.</summary>
+    [SupportedOSPlatform("windows")]
+    private static (string File, string Arguments)? QuietCommand(RegistryKey app, string sub)
+    {
+        if (app.GetValue("WindowsInstaller") is int wi && wi == 1 && IsGuid(sub)) return (Path.Combine(Environment.SystemDirectory, "msiexec.exe"), $"/x {sub} /qn /norestart");
+        // Den Agent entfernt man über „Gerät entfernen“.
+        var known = InstalledProgram.RegistryPath.EndsWith("\\" + sub, StringComparison.OrdinalIgnoreCase) || app.GetValue("NoRemove") is int and 1 ? null
+            : SilentUninstall.Command(app.Text("UninstallString"), SilentUninstall.IsInnoEntry(sub, app.GetValueNames()));
+        // Was Inno Setup als stillen Befehl einträgt, zeigt trotzdem ein Fenster. Bei allen anderen weiß es der Hersteller am besten.
+        if (known is { } inno && inno.Arguments.StartsWith("/VERYSILENT", StringComparison.Ordinal)) return inno;
+        return app.Text("QuietUninstallString") is string quiet && !string.IsNullOrWhiteSpace(quiet)
+            ? (Path.Combine(Environment.SystemDirectory, "cmd.exe"), "/d /s /c \"" + quiet + "\"") : known;
     }
 
     /// <summary>Text aus der Registrierung. Manche Installer schreiben Nullzeichen hinein, die gehören nicht zum Namen.</summary>
@@ -170,38 +184,70 @@ public static class SoftwareActions
             else return new AgentActionResult(false, "Ungültige Anwendung.");
             using var app = root?.OpenSubKey(path + "\\" + sub);
             if (app?.GetValue("DisplayName") is not string name) return new AgentActionResult(false, "Die Anwendung ist nicht mehr installiert.");
-            var msi = app.GetValue("WindowsInstaller") is int wi && wi == 1;
-            ProcessStartInfo psi;
-            if (msi && IsGuid(sub))
+            if (QuietCommand(app, sub) is not var (file, arguments)) return new AgentActionResult(false, $"„{name}“ bietet keine stille Deinstallation. Bitte über Fernwartung deinstallieren.");
+            var user = prefix.StartsWith("HKU:", StringComparison.Ordinal);
+            var (with, logFile) = user ? (arguments, null) : InstallerLog.For(file, arguments);
+            Task<int?> run;
+            if (user)
             {
-                psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "msiexec.exe"));
-                foreach (var a in new[] { "/x", sub, "/qn", "/norestart" }) psi.ArgumentList.Add(a);
+                // Seinen eigenen Eintrag kann der Benutzer ändern. Mit den Rechten des Dienstes dürfte er so alles, und die Deinstallation fände seine Einträge nicht.
+                var account = UserName(prefix[4..]);
+                var session = WindowsSessions.List().Where(x => x.User.Length > 0 && string.Equals(x.User, account, StringComparison.OrdinalIgnoreCase)).OrderByDescending(x => x.State == "Aktiv").FirstOrDefault();
+                if (session is null) return new AgentActionResult(false, "Der Benutzer ist nicht angemeldet. Benutzer-Installationen lassen sich nur deinstallieren, solange er angemeldet ist.");
+                run = new Channels.WindowsUserSession(session.Id) { Hidden = true }.RunAsync(file, [arguments], TimeSpan.FromMinutes(30));
             }
-            else if (app.Text("QuietUninstallString") is string quiet && !string.IsNullOrWhiteSpace(quiet))
-            {
-                // Die Zeile stammt vom Hersteller aus der Registrierung (nur Administratoren können sie setzen).
-                psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe")) { Arguments = "/d /s /c \"" + quiet + "\"" };
-            }
-            else return new AgentActionResult(false, $"„{name}“ bietet keine stille Deinstallation. Bitte über Fernwartung deinstallieren.");
-            psi.UseShellExecute = false; psi.CreateNoWindow = true;
-            var p = VerboseLog.Start(psi)!;
-            // Der Server wartet höchstens 45 Sekunden. Dauert es länger, läuft die Deinstallation im Hintergrund weiter.
-            var exit = p.WaitForExitAsync();
-            if (await Task.WhenAny(exit, Task.Delay(TimeSpan.FromSeconds(35))) != exit)
-            {
-                _ = exit.ContinueWith(_ => p.Dispose(), TaskScheduler.Default);
-                return new AgentActionResult(true, $"Deinstallation von „{name}“ läuft noch im Hintergrund. Bitte die Liste gleich neu laden.");
-            }
-            using var _p = p;
-            return p.ExitCode switch
-            {
-                0 => new AgentActionResult(true, $"„{name}“ deinstalliert."),
-                3010 or 1641 => new AgentActionResult(true, $"„{name}“ deinstalliert, ein Neustart ist nötig."),
-                1605 => new AgentActionResult(true, $"„{name}“ war schon nicht mehr installiert."),
-                var code => new AgentActionResult(false, $"Deinstallation von „{name}“ fehlgeschlagen (Code {code})."),
-            };
+            else run = RunAsync(new ProcessStartInfo(file, with) { UseShellExecute = false, CreateNoWindow = true });
+            var source = file.EndsWith("msiexec.exe", StringComparison.OrdinalIgnoreCase) ? "msi" : arguments.StartsWith("/VERYSILENT", StringComparison.Ordinal) ? "inno" : arguments.StartsWith("/S", StringComparison.Ordinal) ? "nsis" : "exe";
+            var finish = FinishAsync(run, $"{prefix}|{sub}", name, app.Text("DisplayVersion"), source, user, logFile, prefix, path);
+            // Der Server wartet höchstens 45 Sekunden. Dauert es länger, läuft die Deinstallation im Hintergrund weiter und meldet ihr Ergebnis selbst.
+            return await Task.WhenAny(finish, Task.Delay(TimeSpan.FromSeconds(35))) == finish ? await finish
+                : new AgentActionResult(true, $"Deinstallation von „{name}“ läuft noch im Hintergrund. Bitte die Liste gleich neu laden.");
         }
         finally { root?.Dispose(); }
+    }
+
+    /// <summary>Wartet auf das Ende, meldet es für „Installationsfehler“ und sagt, was herauskam. Wirft nie.</summary>
+    [SupportedOSPlatform("windows")]
+    private static async Task<AgentActionResult> FinishAsync(Task<int?> run, string id, string name, string? version, string source, bool user, string? logFile, string prefix, string path)
+    {
+        var job = Guid.NewGuid().ToString("N")[..12];
+        AgentActionResult Report(string? error, int? code, string done)
+        {
+            var log = InstallerLog.Take(logFile);
+            InstallReports.Add(InstallActions.Uninstall, id, name, source, error, code, null, log, version, job, user);
+            return error is null ? new AgentActionResult(true, done) : new AgentActionResult(false, error, AgentActions.ReportPrefix + job);
+        }
+        int? exit;
+        try { exit = await run; }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 740) { return Report($"„{name}“ braucht zum Deinstallieren Administratorrechte, die der Benutzer nicht hat. Bitte über Fernwartung deinstallieren.", 740, ""); }
+        catch (System.ComponentModel.Win32Exception ex) { return Report($"Deinstallation von „{name}“ startet nicht: {ex.Message}", ex.NativeErrorCode, ""); }
+        catch (Exception ex) { return Report($"Deinstallation von „{name}“ startet nicht: {ex.Message}", null, ""); }
+        // Inno Setup und NSIS arbeiten in einer Kopie weiter, damit sie sich selbst löschen können. Fertig ist es erst, wenn der Eintrag weg ist.
+        for (var end = DateTime.UtcNow.AddMinutes(10); exit == 0 && Listed(prefix, path, id[(id.IndexOf('|') + 1)..]); await Task.Delay(500))
+            if (DateTime.UtcNow > end) return Report($"Das Deinstallationsprogramm von „{name}“ meldet Erfolg, das Programm ist aber noch eingetragen.", 0, "");
+        return exit switch
+        {
+            0 => Report(null, 0, $"„{name}“ deinstalliert."),
+            3010 or 1641 => Report(null, exit, $"„{name}“ deinstalliert, ein Neustart ist nötig."),
+            1605 => Report(null, exit, $"„{name}“ war schon nicht mehr installiert."),
+            { } code => Report($"Deinstallation von „{name}“ fehlgeschlagen (Code {code}).", code, ""),
+            null => Report($"Die Deinstallation von „{name}“ ist nach 30 Minuten noch nicht fertig.", null, ""),
+        };
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static bool Listed(string prefix, string path, string sub)
+    {
+        using var root = RegistryKey.OpenBaseKey(prefix.StartsWith("HKU:", StringComparison.Ordinal) ? RegistryHive.Users : RegistryHive.LocalMachine, RegistryView.Registry64);
+        using var key = root.OpenSubKey((prefix.StartsWith("HKU:", StringComparison.Ordinal) ? prefix[4..] + "\\" : "") + path + "\\" + sub);
+        return key is not null;
+    }
+
+    private static async Task<int?> RunAsync(ProcessStartInfo info)
+    {
+        using var p = VerboseLog.Start(info)!;
+        await p.WaitForExitAsync();
+        return p.ExitCode;
     }
 
     // ---- Linux ----
@@ -233,12 +279,18 @@ public static class SoftwareActions
         if (cmd is null) return new AgentActionResult(false, error ?? "Das geht hier nicht.");
         var name = Flatpak.Split(package) is var (app, user) && source == "flatpak" && user is not null ? $"{app}“ für „{user}" : package;
         // Der Server wartet höchstens 45 Sekunden. Dauert es länger, läuft die Deinstallation im Hintergrund weiter.
-        var run = UnixPackages.RunAsync(cmd.File, cmd.Args, TimeSpan.FromMinutes(30), cmd.Env?.ToDictionary());
-        if (await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(25))) != run)
-            return new AgentActionResult(true, $"Deinstallation von „{name}“ läuft noch im Hintergrund. Bitte die Liste gleich neu laden.");
-        var (exit, output) = await run;
-        return cmd.IsOk(exit) ? new AgentActionResult(true, $"„{name}“ deinstalliert.")
-            : new AgentActionResult(false, $"Deinstallation von „{name}“ fehlgeschlagen: " + (output.Split('\n').LastOrDefault(l => l.Trim().Length > 0)?.Trim() ?? $"Code {exit}"));
+        var run = FinishAsync();
+        return await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(25))) == run ? await run
+            : new AgentActionResult(true, $"Deinstallation von „{name}“ läuft noch im Hintergrund. Bitte die Liste gleich neu laden.");
+
+        async Task<AgentActionResult> FinishAsync()
+        {
+            var (exit, output) = await UnixPackages.RunAsync(cmd.File, cmd.Args, TimeSpan.FromMinutes(30), cmd.Env?.ToDictionary());
+            var problem = cmd.IsOk(exit) ? null : $"Deinstallation von „{name}“ fehlgeschlagen: " + ((cmd.Tool == "brew" ? AppSwap.Explain(output) : null) ?? output.Split('\n').LastOrDefault(l => l.Trim().Length > 0)?.Trim() ?? $"Code {exit}");
+            var job = Guid.NewGuid().ToString("N")[..12];
+            InstallReports.Add(InstallActions.Uninstall, $"{source}|{package}", package, cmd.Tool, problem, exit, output, jobId: job);
+            return problem is null ? new AgentActionResult(true, $"„{name}“ deinstalliert.") : new AgentActionResult(false, problem, AgentActions.ReportPrefix + job);
+        }
     }
 
     private const int MaxRemovals = 40;

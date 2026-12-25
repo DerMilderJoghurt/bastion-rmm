@@ -14,7 +14,7 @@ namespace Bastion.Agent.Actions;
 public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> logger, ProcessActions processes, UpdateManager updates,
     Bastion.Agent.Channels.OwnComputer ownComputer, Bastion.Agent.Discovery.NetworkScanner scanner, Bastion.Agent.Discovery.NetworkDevices networkDevices, Bastion.Agent.Discovery.SnmpWalks walks,
     FirewallActions firewall, Bastion.Agent.Updates.PackageSetup packages, Bastion.Agent.Network.SpeedTest speedTest,
-    ProgramFinder programFinder, Bastion.Agent.Remote.Background.BackgroundHost background, AdminAccountActions adminAccount, Bastion.Agent.Interface.NoticeBoard notices, LocalGroupActions localGroups)
+    ProgramFinder programFinder, Bastion.Agent.Remote.Background.BackgroundHost background, AdminAccountActions adminAccount, Bastion.Agent.Interface.NoticeBoard notices, LocalGroupActions localGroups, Bastion.Agent.Sensors.CheckRunner checks)
 {
     public const int MaxMessageChars = 1000;
     public const int MaxDelaySeconds = 24 * 3600;
@@ -58,6 +58,7 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
                 AgentActions.Autostart => await WholeAsync(request.Kind, Autostart.AutostartActions.ListAsync),
                 AgentActions.AutostartAction => await Autostart.AutostartActions.RunAsync(request.Args),
                 AgentActions.SpeedTest => await speedTest.ActionAsync(request.Args),
+                AgentActions.Check => await checks.ActionAsync(request.Args),
                 AgentActions.VulnScan => programFinder.Action(request.Args),
                 AgentActions.AdminAccount => await adminAccount.RunAsync(request.Args),
                 AgentActions.Folders => FolderActions.List(request.Args),

@@ -1,0 +1,34 @@
+@model Bastion.Server.Checks.ChecksPanel
+@inherits TextView<TModel>
+<div class="@(Model.Network ? "ck-inline" : "live-tab")" data-checks data-base="@Model.Base">
+    @Html.AntiForgeryToken()
+    <script type="application/json" data-ck-data>@Html.Raw(Model.Json.Replace("</", "<\\/"))</script>
+    <div class="notice warn-box" data-ck-note hidden></div>
+    <section class="card">
+        <div class="card-head live-head ck-head">
+            <h2>@(Model.Network ? "Aktive Checks" : "Monitoring-Checks")</h2>
+            <span class="hint" tabindex="0" data-tip="@(Model.Network ? "Gemessen wird vom Überwachungsgerät aus. Ergebnis und Alarm gehören nur zu diesem Netzwerkgerät." : "Checks messen direkt am Gerät und laufen dort auch weiter, wenn es Bastion gerade nicht erreicht.\nSie kommen aus Check-Paketen oder du legst sie nur für dieses Gerät an.")">i</span>
+            <span class="ck-sum" data-ck-sum></span>
+            <span class="remote-spacer"></span>
+            <input type="search" class="live-filter" placeholder="Check suchen …" data-ck-search aria-label="Suchen" />
+            @if (Model.CanEdit)
+            {
+                <button type="button" class="button secondary small" data-ck-all disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l11 7-11 7z" /></svg> Alle ausführen</button>
+                <button type="button" class="button small" data-ck-new><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> @(Model.Network ? "Check hinzufügen" : "Neuen Check erstellen")</button>
+            }
+        </div>
+        <div class="table-scroll ck-scroll">
+            <table class="devices ck-table" data-cols="@(Model.Network ? "net-checks" : "checks")">
+                <thead><tr>
+                    @if (Model.CanEdit) { <th class="sel"></th> }<th>Sensor</th><th>Status</th><th>Meldung</th><th>Letzte Messung</th><th>Intervall</th><th>Quelle</th><th>Aktiv</th><th data-filter="off" class="ck-acts">Aktionen</th>
+                </tr></thead>
+                <tbody data-ck-rows><tr><td colspan="9" class="empty-row">Lade …</td></tr></tbody>
+            </table>
+        </div>
+        <div class="ck-removed" data-ck-removed hidden></div>
+    </section>
+</div>
+<script src="~/js/check-form.js" asp-append-version="true"></script>
+<script src="~/js/check-alarm.js" asp-append-version="true"></script>
+<script src="~/js/check-detail.js" asp-append-version="true"></script>
+<script src="~/js/checks.js" asp-append-version="true"></script>

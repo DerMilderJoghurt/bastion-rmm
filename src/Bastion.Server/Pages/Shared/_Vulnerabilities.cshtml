@@ -23,18 +23,14 @@
         @if (Model.CustomerId is null)
         {
             <label class="dev-field">Kunde
-                <select class="select" data-v-customer><option value="">Alle Kunden</option>@foreach (var (id, name) in Model.Customers) { <option value="@id">@Data(name)</option> }</select></label>
+                <select class="select" data-pick data-v-customer><option value="">Alle Kunden</option>@foreach (var (id, name) in Model.Customers) { <option value="@id">@Data(name)</option> }</select></label>
         }
-        <div class="dev-field">Tags (mind. einer)
-            <details class="menu vuln-tags" data-v-tags><summary class="select">Beliebig</summary>
-                <div class="menu-list">
-                    @foreach (var t in Model.Tags) { <label class="check"><input type="checkbox" value="@t" /> @t</label> }
-                    @if (Model.Tags.Count == 0) { <span class="muted fine">Keine Tags vorhanden</span> }
-                </div></details></div>
+        <label class="dev-field">Tags (mind. einer)
+            <select class="select" data-pick data-v-tags><option value="">Beliebig</option>@foreach (var t in Model.Tags) { <option value="@t">@t</option> }</select></label>
         <label class="dev-field">Schweregrad
-            <select class="select" data-v-severity><option value="">Alle</option><option value="9">Nur ausgenutzte</option><option value="8">Nur bedingte</option><option value="4">Kritisch</option><option value="3">Ab hoch</option><option value="2">Ab mittel</option><option value="1">Ab niedrig</option></select></label>
+            <select class="select" data-pick data-v-severity><option value="">Alle</option><option value="9">Nur ausgenutzte</option><option value="8">Nur bedingte</option><option value="4">Kritisch</option><option value="3">Ab hoch</option><option value="2">Ab mittel</option><option value="1">Ab niedrig</option></select></label>
         <label class="dev-field">Art
-            <select class="select" data-v-kind><option value="">Alle Arten</option><option value="installed">Installiert</option><option value="portable">Ohne Installation</option><option value="setup">Setup-Datei</option></select></label>
+            <select class="select" data-pick data-v-kind><option value="">Alle Arten</option><option value="installed">Installiert</option><option value="portable">Ohne Installation</option><option value="setup">Setup-Datei</option></select></label>
         <label class="check vuln-open"><input type="checkbox" data-v-unfixed /> Auch ohne Korrektur der Distribution</label>
     </div></section>
     <div data-v-body></div>

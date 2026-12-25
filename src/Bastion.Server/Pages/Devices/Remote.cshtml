@@ -6,7 +6,7 @@
     var control = !Model.ViewOnly;
 }
 
-<div class="remote" data-remote data-session="@Model.SessionId.ToString("N")" data-back="/devices/@Model.Device.Id" data-view-only="@(Model.ViewOnly ? "1" : "0")" data-no-declutter="@(Model.NoDeclutter ? "1" : "0")"
+<div class="remote" data-remote data-session="@Model.SessionId.ToString("N")" data-back="/devices/@Model.Device.Id" data-view-only="@(Model.ViewOnly ? "1" : "0")" data-vm="@(Model.VmConsole ? "1" : "0")" data-no-declutter="@(Model.NoDeclutter ? "1" : "0")"
      data-platform="@Model.Device.OsPlatform" data-monitor="@(Model.Monitor?.ToString() ?? "")" data-device="@Model.Device.Id" data-server="@Model.ServerUrl" data-prefs="@Model.PrefsJson">
     @Html.AntiForgeryToken()
     <div class="remote-bar">
@@ -78,7 +78,7 @@
             <button type="button" class="icon-button" data-remote-text data-tip="Text senden: in die Zwischenablage des Geräts legen oder eintippen" aria-label="Text senden">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="12" height="17" rx="2" /><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3" /></svg>
             </button>
-            <button type="button" class="icon-button" data-remote-typekeys data-tip="Zwischenablage als Tastenanschläge tippen (z. B. in eine Hyper-V-Konsole)" aria-label="Zwischenablage als Tastenanschläge tippen">
+            <button type="button" class="icon-button" data-remote-typekeys data-tip="@(Model.VmConsole ? "Zwischenablage in der VM tippen (Strg+V). Strg+Umschalt+V schickt das Tastenkürzel selbst." : "Zwischenablage als Tastenanschläge tippen (z. B. in eine Hyper-V-Konsole)")" aria-label="Zwischenablage als Tastenanschläge tippen">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8" /></svg>
             </button>
             <button type="button" class="icon-button" data-remote-lock data-tip="Gerät sperren" aria-label="Gerät sperren" hidden>

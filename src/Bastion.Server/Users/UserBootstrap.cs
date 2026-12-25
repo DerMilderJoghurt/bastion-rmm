@@ -51,8 +51,7 @@ public static class UserBootstrap
                 logger.LogError("Bastion__Admin__Recover ist gesetzt, aber kein Bastion__Admin__Password. Nichts geändert.");
                 return;
             }
-            var normalized = UserService.Normalize(admin.Username);
-            var user = await db.Users.Include(u => u.Passkeys).FirstOrDefaultAsync(u => u.NormalizedUsername == normalized);
+            var user = await FindAdminAsync(db, admin.Username);
             if (user is null)
             {
                 user = NewUser(admin.Username, "", time);
@@ -73,6 +72,34 @@ public static class UserBootstrap
             logger.LogWarning("Benutzer {User} wiederhergestellt: Passwort aus der Konfiguration, 2FA entfernt, Vollzugriff. " +
                               "Bastion__Admin__Recover jetzt wieder entfernen!", user.Username);
         }
+    }
+
+    private const string AdminKey = "admin.account";
+
+    /// <summary>
+    /// Vor dem Umbenennen (ab 0.76.1): merkt sich, welches Konto zum Namen aus der Konfiguration gehört. Sonst legte <c>Recover</c> ein zweites
+    /// Administratorkonto an oder gäbe einem anderen Benutzer Vollzugriff, der den alten Namen inzwischen bekommen hat. Speichert nicht.
+    /// </summary>
+    public static async Task RememberAdminAsync(BastionDbContext db, string configured, UserEntity user, CancellationToken ct)
+    {
+        if (user.NormalizedUsername != UserService.Normalize(configured) || await RememberedAsync(db, configured, ct) is not null) return;
+        var row = await db.Settings.FirstOrDefaultAsync(s => s.Key == AdminKey, ct);
+        if (row is null) db.Settings.Add(row = new SettingEntity { Key = AdminKey });
+        row.Value = $"{user.Id} {user.NormalizedUsername}";
+    }
+
+    private static async Task<UserEntity?> RememberedAsync(BastionDbContext db, string configured, CancellationToken ct = default)
+    {
+        var parts = (await db.Settings.AsNoTracking().Where(s => s.Key == AdminKey).Select(s => s.Value).FirstOrDefaultAsync(ct))?.Split(' ', 2);
+        return parts is [var id, var name] && name == UserService.Normalize(configured) && Guid.TryParse(id, out var user)
+            ? await db.Users.Include(u => u.Passkeys).FirstOrDefaultAsync(u => u.Id == user, ct) : null;
+    }
+
+    /// <summary>Das Konto zum Namen aus der Konfiguration, auch wenn es inzwischen anders heißt.</summary>
+    internal static async Task<UserEntity?> FindAdminAsync(BastionDbContext db, string configured)
+    {
+        var normalized = UserService.Normalize(configured);
+        return await RememberedAsync(db, configured) ?? await db.Users.Include(u => u.Passkeys).FirstOrDefaultAsync(u => u.NormalizedUsername == normalized);
     }
 
     public static async Task<UserEntity> CreateFirstAdminAsync(BastionDbContext db, UserService users, TimeProvider time,

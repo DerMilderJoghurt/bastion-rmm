@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Assignments;
 
 /// <summary>Was eine Zuweisung bewirkt, auch bevor sie gespeichert ist (ab 0.70.2): Treffer, Änderungen, Widersprüche, wirkungslose Regeln und das Warum.</summary>
-public sealed class AssignmentReview(BastionDbContext db, AssignmentActions actions, UserAccess userAccess)
+public sealed class AssignmentReview(BastionDbContext db, AssignmentActions actions, Checks.CheckService checks, UserAccess userAccess)
 {
     /// <param name="Rules">Kennungen der zutreffenden Regeln, die oberste zuerst.</param>
     /// <param name="Change">new, gone, moved (andere Regeln) oder value (andere Einstellungen). null = bleibt gleich.</param>
@@ -94,17 +94,23 @@ public sealed class AssignmentReview(BastionDbContext db, AssignmentActions acti
 
     private static WhyExempt ExemptOf(AssignmentException e, AssignmentWords words) => new(e.Kind, e.Id, e.Tag, words.NameOf(e), string.IsNullOrEmpty(e.Note) ? null : e.Note, e.Global);
 
-    /// <summary>Was andere globale Ausnahmen änderten: wie viele Geräte und welche Zuweisungen.</summary>
+    /// <summary>Was andere globale Ausnahmen änderten: wie viele Geräte und welche Zuweisungen und Check-Pakete.</summary>
     public async Task<(int Devices, IReadOnlyList<GlobalChange> Rules)> PreviewGlobalsAsync(IReadOnlyList<AssignmentException> next, CancellationToken ct)
     {
         var now = await LoadAsync(ct);
         var devices = await DevicesAsync(now.Entities, ct);
         HashSet<(Guid Rule, Guid Device)> Hits(Setup s) => [.. Affected(s, devices).Select(x => (x.Rule, x.Device.Id))];
         var (before, after) = (Hits(now), Hits(new(now.Entities, now.Actions, now.Types, next, now.Limits)));
+        var packages = checks.Packages.Where(p => p.Enabled).ToList();
+        async Task PlacesAsync(HashSet<(Guid Rule, Guid Device)> into, IReadOnlyList<AssignmentException>? globals)
+            => into.UnionWith((await checks.PlaceAsync(db, db.Agents.Where(a => a.RemovalRequestedUtc == null), packages, ct, globals)).SelectMany(d => d.Value.Select(p => (p.Package.Id, d.Key))));
+        await PlacesAsync(before, null);
+        await PlacesAsync(after, next);
         var gone = before.Except(after).ToLookup(x => x.Rule);
         var added = after.Except(before).ToLookup(x => x.Rule);
         return (gone.Concat(added).SelectMany(g => g).Select(x => x.Device).Distinct().Count(), [.. now.Entities.Where(e => e.PilotOf is null && gone[e.Id].Any() | added[e.Id].Any()).OrderBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase)
-            .Select(e => new GlobalChange(e.Name, $"/assignments/{e.Id}", gone[e.Id].Count(), added[e.Id].Count()))]);
+            .Select(e => new GlobalChange(e.Name, $"/assignments/{e.Id}", gone[e.Id].Count(), added[e.Id].Count())),
+            .. packages.Where(p => gone[p.Id].Any() | added[p.Id].Any()).Select(p => new GlobalChange($"Check-Paket „{p.Name}“", $"/check-packages/{p.Id}", gone[p.Id].Count(), added[p.Id].Count()))]);
     }
 
     private static string HrefOf(DeviceFacts d) => d.Category is null ? $"/devices/{d.Id}" : NetworkDeviceLink.HrefOf(d.Id);

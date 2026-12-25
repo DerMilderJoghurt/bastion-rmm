@@ -18,7 +18,7 @@ public sealed record AssignmentUse(Guid Target, string Name, string Note, string
 
 /// <summary>
 /// Wo Zuweisungen verwendet werden (ab 0.67.0): für die Seite der Zuweisung, die Liste und die Prüfung vor dem Löschen.
-/// Was künftig Zuweisungen verwendet, etwa Check-Pakete, kommt in <see cref="AssignmentActions"/> dazu.
+/// Was künftig Zuweisungen verwendet, etwa Jobs, kommt in <see cref="AssignmentActions"/> dazu.
 /// </summary>
 public sealed class AssignmentUsage(BastionDbContext db, AssignmentActions actions, UserAccess userAccess)
 {
@@ -31,10 +31,22 @@ public sealed class AssignmentUsage(BastionDbContext db, AssignmentActions actio
             foreach (var (kind, state) in actions.Kinds.SelectMany(k => k.All().Where(s => s.Target == target.Id).Select(s => (k, s))))
                 uses.Add(new(target.Entity.PilotOf ?? target.Entity.Id, kind.Label, target.Label.Length == 0 ? state.Summary : $"{target.Label}: {state.Summary}", kind.Href.Length > 0 && access.HasGlobal(kind.Permission) ? kind.Href : null));
         foreach (var e in (await GlobalExceptions.LoadAsync(db, ct)).Where(e => e.Kind == "rule"))
-            uses.Add(new(e.Id, "Globale Ausnahmen", "nimmt deren Geräte aus allen Zuweisungen aus", "/settings/assignments", Global: true));
+            uses.Add(new(e.Id, "Globale Ausnahmen", "nimmt deren Geräte aus allen Zuweisungen und Check-Paketen aus", "/settings/assignments", Global: true));
         foreach (var f in await db.CustomFields.AsNoTracking().Where(f => f.OnlyJson != null).OrderBy(f => f.Name).ToListAsync(ct))
             foreach (var e in CustomFields.FieldReach.Of(f).Where(e => e.Kind == "rule"))
                 uses.Add(new(e.Id, $"Eigenes Feld „{f.Name}“", "gibt es nur bei deren Geräten", access.HasGlobal(Permissions.CustomFieldsManage) ? "/settings" : null, Global: true));
+        foreach (var package in await db.CheckPackages.AsNoTracking().Where(p => p.BranchesJson != null || p.ExceptionsJson != null).OrderBy(p => p.Name).ToListAsync(ct))
+        {
+            var conditions = package.Branches.Nodes.Where(n => n.Field is "rule" or "ruleName").ToList();
+            var exceptions = AssignmentException.Parse(package.ExceptionsJson).Where(e => e.Kind == "rule").Select(e => e.Id).ToHashSet();
+            foreach (var target in rules.Where(r => r.PilotOf is null))
+            {
+                var hits = conditions.Where(n => Refers(n, target)).ToList();
+                var (exempt, loose) = (exceptions.Contains(target.Id), !exceptions.Contains(target.Id) && hits.All(IsLoose));
+                if (hits.Count > 0 || exempt)
+                    uses.Add(new(target.Id, $"Check-Paket „{package.Name}“", string.Join(", ", hits.Select(Describe).Distinct().Concat(exempt ? [ExceptionNote] : [])), access.HasGlobal(Permissions.ChecksView) ? $"/check-packages/{package.Id}" : null, Active: package.Enabled, Loose: loose, Global: !loose));
+            }
+        }
         return uses.ToLookup(u => u.Target);
     }
 

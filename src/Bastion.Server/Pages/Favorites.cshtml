@@ -1,0 +1,120 @@
+@page "/favorites"
+@model FavoritesModel
+@{
+    ViewData["Title"] = "Favoriten";
+    static string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    const string Dash = "–";
+    static string CustomerAlarms(Guid id) => $"/alarms?view=list&z=open&customer={id}";
+    static string DeviceAlarms(Bastion.Server.Pages.Customers.DetailsModel.DeviceRow d) => (d.Net?.Href ?? $"/devices/{d.Id}") + "?tab=checks";
+}
+@functions {
+    /// <summary>Zahlen der offenen Alarme mit Link dorthin.</summary>
+    private async Task AlarmsAsync(FavoritesModel.Alarms a, string href)
+    {
+        if (a.Total == 0) { <text><td class="fav-alarms" data-filter="Keine"><span class="muted">Keine</span></td></text> return; }
+        <text><td class="fav-alarms" data-filter="@(string.Join('\n', new[] { a.Bad > 0 ? "Kritisch" : null, a.Warn > 0 ? "Warnung" : null }.OfType<string>()))"><a href="@href" data-tip="Alarme ansehen">@if (a.Bad > 0) { <span class="status fault">@a.Bad Kritisch</span> }@if (a.Warn > 0) { <span class="status warning">@a.Warn Warnung</span> }</a></td></text>
+        await Task.CompletedTask;
+    }
+}
+<div class="page-head">
+    <div>
+        <h1>Favoriten</h1>
+        <p class="summary">Alles, was du mit einem Stern markiert hast. Nur du siehst diese Liste.</p>
+    </div>
+</div>
+@if (Model.Empty)
+{
+    <section class="card fav-empty">
+        <span class="fav-empty-icon">@Html.Raw(Ico(Bastion.Server.Favorites.FavoriteStars.Icon))</span>
+        <strong>Noch keine Favoriten</strong>
+        <p class="muted">Klicke bei einem Kunden, einem Gerät, einer Zuweisung oder einem Check-Paket auf den Stern neben dem Namen. In den Listen erscheint er, sobald die Maus auf der Zeile steht.</p>
+    </section>
+}
+@if (Model.CustomerRows.Count > 0)
+{
+    <section class="card fav-card">
+        <h2>@Html.Raw(Ico("M4 20V8l6-4 6 4v12M16 11h4v9M4 20h16M8 10h4M8 14h4")) Kunden <span class="count-badge">@Model.CustomerRows.Count</span></h2>
+        <div class="table-scroll"><table class="devices live-table fav-table" data-cols="favorites-customers" data-no-fit>
+            <thead><tr><th>Name</th><th>Kunden-Nr.</th><th>Ort</th><th>Geräte online</th><th>Status</th>@if (Model.CanAlarms) { <th>Offene Alarme</th> }</tr></thead>
+            <tbody>
+            @foreach (var c in Model.CustomerRows)
+            {
+                <tr data-href="/customers/@c.Id" data-fav-row="customer:@c.Id" data-name="@c.Name">
+                    <td class="host fav-cell">@await Stars.ButtonAsync("customer", c.Id)<a class="host-link" href="/customers/@c.Id">@Data(c.Name)</a></td>
+                    <td class="mono fine">@(c.Number.Length > 0 ? c.Number : Dash)</td>
+                    <td>@(c.City.Length > 0 ? c.City : Dash)</td>
+                    <td>@(c.Devices == 0 ? "Keine Geräte" : $"{c.Online} von {c.Devices}")</td>
+                    <td>@if (c.Maintenance) { <span class="status maint">Wartung</span> } else if (c.Devices == 0) { @Dash } else if (c.Online == c.Devices) { <span class="status online">Alle online</span> } else { <span class="status offline">@(c.Devices - c.Online) offline</span> }</td>
+                    @if (Model.CanAlarms) { await AlarmsAsync(c.Alarms, CustomerAlarms(c.Id)); }
+                </tr>
+            }
+            </tbody>
+        </table></div>
+    </section>
+}
+@if (Model.Devices.Count > 0)
+{
+    <section class="card fav-card">
+        <h2>@Html.Raw(Ico("M3 4h18v12H3zM8 20h8M12 16v4")) Geräte <span class="count-badge">@Model.Devices.Count</span></h2>
+        <div class="table-scroll"><table class="devices live-table fav-table" data-cols="favorites-devices" data-no-fit>
+            <thead><tr><th>Name</th><th>Kunde</th><th>Standort</th><th>Klasse</th><th>Status</th><th>IP-Adresse</th>@if (Model.CanAlarms) { <th>Offene Alarme</th> }</tr></thead>
+            <tbody>
+            @foreach (var row in Model.Devices)
+            {
+                var d = row.Device;
+                var href = d.Net?.Href ?? $"/devices/{d.Id}";
+                var status = d.Online && d.Maintenance ? "Wartung" : d.State.Label;
+                <tr data-href="@href" data-device-net="@(d.Net is null ? null : Texts.Json(d.Net))" data-device="@d.Id" data-device-name="@d.Hostname" data-device-platform="@d.Platform" data-device-online="@(d.Online ? "1" : "0")" data-device-acts="@d.Acts" data-device-site="@d.SiteId">
+                    <td class="host fav-cell">@await Stars.ButtonAsync(d.Net is null ? "device" : "network", d.Id)<a class="host-link" href="@href" data-tip="@(d.Computer is null ? null : "Computername: " + d.Computer)"><span class="kic kc-@d.Look.Color" title="@d.Look.Label">@Html.Raw(Ico(d.Look.Icon))</span>@Data(d.Hostname)</a></td>
+                    <td>@if (row.Customer is { } customer) { @Data(customer) } else { <text>Nicht zugeordnet</text> }</td>
+                    <td>@if (d.Site.Length > 0) { @Data(d.Site) } else { @Dash }</td>
+                    <td>@d.Class@if (d.Net is { } net) { <small class="dev-kind">@net.Kind</small> }</td>
+                    <td class="status-cell"><span class="status @(d.Online && d.Maintenance ? "maint" : d.State.Key)" data-tip="@(d.Online && d.Net is null ? null : d.State.Hint)">@status</span>@if (d.State.LevelLabel is { } level) { <span class="status @(d.State.Fault ? "fault" : "warning")">@level</span> }</td>
+                    <td class="mono">@(d.Ip ?? Dash)</td>
+                    @if (Model.CanAlarms) { await AlarmsAsync(row.Alarms, DeviceAlarms(d)); }
+                </tr>
+            }
+            </tbody>
+        </table></div>
+    </section>
+}
+@if (Model.Rules.Count > 0)
+{
+    <section class="card fav-card">
+        <h2>@Html.Raw(Ico("M4 6h10M4 12h16M4 18h7M17 4l3 2-3 2")) Zuweisungen <span class="count-badge">@Model.Rules.Count</span></h2>
+        <div class="table-scroll"><table class="devices live-table fav-table" data-cols="favorites-assignments" data-no-fit>
+            <thead><tr><th>Name</th><th>Regeln</th><th>Geräte</th><th>Aktiv</th></tr></thead>
+            <tbody>
+            @foreach (var r in Model.Rules)
+            {
+                <tr data-href="/assignments/@r.Id" data-fav-row="assignment:@r.Id" data-name="@r.Name">
+                    <td class="host fav-cell">@await Stars.ButtonAsync("assignment", r.Id)<a class="host-link" href="/assignments/@r.Id">@Data(r.Name)</a></td>
+                    <td>@r.Rules</td>
+                    <td>@r.Devices</td>
+                    <td>@if (r.Active) { <span class="badge ok">Aktiv</span> } else { <span class="badge">Inaktiv</span> }</td>
+                </tr>
+            }
+            </tbody>
+        </table></div>
+    </section>
+}
+@if (Model.Packages.Count > 0)
+{
+    <section class="card fav-card">
+        <h2>@Html.Raw(Ico("M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5")) Check-Pakete <span class="count-badge">@Model.Packages.Count</span></h2>
+        <div class="table-scroll"><table class="devices live-table fav-table" data-cols="favorites-packages" data-no-fit>
+            <thead><tr><th>Name</th><th>Checks</th><th>Geräte</th><th>Aktiv</th></tr></thead>
+            <tbody>
+            @foreach (var p in Model.Packages)
+            {
+                <tr data-href="/check-packages/@p.Id" data-fav-row="package:@p.Id" data-name="@p.Name">
+                    <td class="host fav-cell">@await Stars.ButtonAsync("package", p.Id)<a class="host-link" href="/check-packages/@p.Id">@Data(p.Name)</a>@if (p.Description.Length > 0) { <small class="muted cp-about">@Data(p.Description)</small> }</td>
+                    <td>@p.Checks</td>
+                    <td>@p.Devices</td>
+                    <td>@if (p.Active) { <span class="badge ok">Aktiv</span> } else { <span class="badge">Inaktiv</span> }</td>
+                </tr>
+            }
+            </tbody>
+        </table></div>
+    </section>
+}

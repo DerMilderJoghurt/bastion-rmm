@@ -32,6 +32,13 @@ public static class AgentEndpoints
                 return Results.File(file, "application/octet-stream");
             })
             .RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute { AuthenticationSchemes = AgentAuthenticationHandler.SchemeName });
+        app.MapGet("/api/agent/sensors/{id}/{version}", (string id, string version, HttpContext http, Bastion.Server.Sensors.SensorCatalog sensors) =>
+            {
+                if (!Guid.TryParse(http.User.FindFirst(AgentAuthenticationHandler.AgentIdClaim)?.Value, out var agent) || sensors.ZipOf(id, version, agent) is not { } zip) return Results.NotFound();
+                http.Response.Headers.CacheControl = "no-store";
+                return Results.Bytes(zip, "application/zip");
+            })
+            .RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute { AuthenticationSchemes = AgentAuthenticationHandler.SchemeName });
         app.MapGet("/api/agent/tools/{name}/{rid}", ToolDownload)
             .RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute { AuthenticationSchemes = AgentAuthenticationHandler.SchemeName });
         SpeedTests.Map(app);

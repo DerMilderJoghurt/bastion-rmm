@@ -4,6 +4,7 @@ using Bastion.Server.Agents;
 using Bastion.Server.Dashboard;
 using Bastion.Server.Data;
 using Bastion.Server.Pages;
+using Bastion.Server.Recent;
 using Bastion.Server.RustDesk;
 using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
@@ -26,15 +27,19 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
     public static IQueryable<AgentEntity> Query(BastionDbContext db, EffectiveAccess access, InfraSection section, Scope scope)
     {
         var query = UserAccess.FilterDevices(UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView), access, section.Permission);
-        if (scope.Customer == Unassigned) query = query.Where(a => a.Site == null);
-        else if (Guid.TryParse(scope.Customer, out var customer)) query = query.Where(a => a.Site != null && a.Site.CustomerId == customer);
-        if (!string.IsNullOrEmpty(scope.Tag))
+        query = query.Where(Picked.Parse(scope.Customer), x =>
+        {
+            var ids = x.Ids();
+            var none = x.Contains(Unassigned);
+            return a => a.Site == null ? none : ids.Contains(a.Site.CustomerId);
+        });
+        query = query.Where(Picked.Parse(scope.Tag), x =>
         {
             // Tags gehören zu den Kundendaten, also nur bei Kunden, die der Benutzer sehen darf.
-            var customers = UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.CustomersView).Where(c => c.Tags.Contains(scope.Tag)).Select(c => c.Id);
-            query = query.Where(a => a.Site != null && customers.Contains(a.Site.CustomerId));
-        }
-        if (!string.IsNullOrEmpty(scope.Platform)) query = query.Where(a => a.OsPlatform == scope.Platform);
+            var customers = UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.CustomersView).Where(c => c.Tags.Any(t => x.Contains(t))).Select(c => c.Id);
+            return a => a.Site != null && customers.Contains(a.Site.CustomerId);
+        });
+        query = query.Where(Picked.Parse(scope.Platform), x => a => x.Contains(a.OsPlatform));
         return query;
     }
 

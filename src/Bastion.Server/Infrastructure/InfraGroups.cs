@@ -1,4 +1,5 @@
 using Bastion.Server.Data;
+using Bastion.Server.Recent;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Infrastructure;
@@ -22,13 +23,16 @@ public sealed class InfraGroups(BastionDbContext db)
     /// <param name="More">Software: Installationsdatum. Dienste: Starttyp.</param>
     public sealed record Entry(Guid Id, string Text, string More);
 
-    /// <param name="Columns">Gewählte Werte je Spalte (title, sub, kind, extra, devices), ab 0.68.8. Ein leerer Wert heißt „ohne Angabe“.</param>
+    /// <param name="Columns">Gewählte Werte je Spalte (title, sub, kind, extra, devices), ab 0.68.8. Ein leerer Wert heißt „ohne Angabe“, „!“ davor schließt aus.</param>
     public sealed record Filter(string? Search = null, string? Sub = null, string? Sort = null, bool Descending = false, int Page = 1, int PerPage = 50,
         IReadOnlyDictionary<string, string[]>? Columns = null);
 
+    /// <summary>So nennt der Browser im Spaltenkopf einen Eintrag ohne Angabe.</summary>
+    private const string Empty = "(leer)";
+
     public sealed record Value(string Text, int Count);
 
-    // Spalten der Übersicht mit ihrem Ausdruck; {5} bis {9} sind die gewählten Werte in dieser Reihenfolge.
+    // Spalten der Übersicht mit ihrem Ausdruck; {5} bis {9} sind die eingeschlossenen Werte in dieser Reihenfolge, {10} bis {14} die ausgeschlossenen.
     private static readonly (string Key, string Sql)[] Filterable =
         [("title", "g.\"Title\""), ("sub", "g.\"Sub\""), ("kind", "g.\"Kind\""), ("extra", "g.\"Extra\"::text"), ("devices", "g.\"Devices\"::text")];
 
@@ -104,13 +108,15 @@ public sealed class InfraGroups(BastionDbContext db)
 
     /// <summary>Filter der Spalten; die übersprungene wird nur auf ihren Parameter geprüft, damit alle Platzhalter vorkommen.</summary>
     private static string ColumnSql(string? except)
-        => string.Join(" AND ", Filterable.Select((c, i) => $"(cardinality({{{i + 5}}}) = 0 OR {(c.Key == except ? "true" : $"{c.Sql} = ANY({{{i + 5}}})")})"));
+        => string.Join(" AND ", Filterable.Select((c, i) => $"(cardinality({{{i + 5}}}) = 0 OR {(c.Key == except ? "true" : $"{c.Sql} = ANY({{{i + 5}}})")}) AND (cardinality({{{i + 10}}}) = 0 OR {(c.Key == except ? "true" : $"{c.Sql} <> ALL({{{i + 10}}})")})"));
 
     private static object[] Arguments(string section, Guid[] devices, Filter filter, int per, long skip)
     {
-        var sub = filter.Sub?.Trim() ?? "";
-        return [devices, Like(filter.Search), section == "roles" || sub.Length == 0 ? sub : Like(sub), per, skip,
-            .. Filterable.Select(c => filter.Columns?.GetValueOrDefault(c.Key) ?? [])];
+        // Bei Rollen ist „sub“ die Art aus der Auswahlliste, sonst ein Suchtext.
+        var sub = section == "roles" ? "" : filter.Sub?.Trim() ?? "";
+        var kinds = Picked.Parse(section == "roles" ? filter.Sub : null);
+        var columns = Filterable.Select(c => Picked.Parse(filter.Columns?.GetValueOrDefault(c.Key)).Select(v => v == Empty ? "" : v)).ToList();
+        return [devices, Like(filter.Search), sub.Length == 0 ? sub : Like(sub), per, skip, .. columns.Select(c => c.In), .. columns.Select(c => c.Out), kinds.In, kinds.Out];
     }
 
     private static string GroupSql(string section)
@@ -121,7 +127,8 @@ public sealed class InfraGroups(BastionDbContext db)
                        ({extra})::int AS "Extra", count(DISTINCT id)::int AS "Devices"
                   FROM ({SourceOf(section)}) i
                  GROUP BY {GroupKey(section)}
-                HAVING bool_or(title ILIKE {"{1}"} OR key ILIKE {"{1}"}) AND ({"{2}"} = '' OR {(section == "roles" ? "min(kind) = {2}" : "min(sub) ILIKE {2}")})
+                HAVING bool_or(title ILIKE {"{1}"} OR key ILIKE {"{1}"}) AND ({"{2}"} = '' OR min(sub) ILIKE {"{2}"})
+                   AND (cardinality({"{15}"}) = 0 OR min(kind) = ANY({"{15}"})) AND min(kind) <> ALL({"{16}"})
             """;
     }
 

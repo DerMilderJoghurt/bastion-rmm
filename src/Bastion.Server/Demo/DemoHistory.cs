@@ -37,6 +37,8 @@ internal static class DemoHistory
         Groups(services, db, w);
         await RustDeskAsync(services, db, w);
         Queue(services, db, w);
+        await db.SaveChangesAsync();
+        await DemoInstallErrors.CreateAsync(db, w);
         foreach (var name in new[] { "HAN-DC-01", "DO-DC-01", "HL-SRV-01" })
         {
             var m = w.Machine(name);
@@ -50,8 +52,8 @@ internal static class DemoHistory
         db.ChangeTracker.Clear();
     }
 
-    /// <summary>Wer schon lange fehlt, hat sich nicht abgemeldet.</summary>
-    private static string? OfflineKind(DemoMachine m) => m.OfflineHours > 200 ? null : ShutdownKind.Shutdown;
+    /// <summary>Wer schon lange fehlt oder ausgefallen ist, hat sich nicht abgemeldet.</summary>
+    private static string? OfflineKind(DemoMachine m) => m.OfflineHours > 200 || m.Name is "BS-SRV-01" or "KS-SRV-01" ? null : ShutdownKind.Shutdown;
 
     private static void Availability(BastionDbContext db, DemoMachine m, DateTimeOffset now)
     {
@@ -131,6 +133,19 @@ internal static class DemoHistory
         }
         var maintenance = w.Machine("HAN-SRV-01").Id;
         await db.Agents.Where(a => a.Id == maintenance).ExecuteUpdateAsync(s => s.SetProperty(a => a.MaintenanceUntilUtc, w.Now.AddHours(30)).SetProperty(a => a.MaintenanceNote, "Umbau der Datensicherung").SetProperty(a => a.MaintenanceBy, "t.muster").SetProperty(a => a.MaintenanceSetUtc, w.Now.AddHours(-3)));
+        db.MaintenancePeriods.Add(new() { AgentId = maintenance, StartUtc = w.Now.AddHours(-3), EndUtc = w.Now.AddHours(30) });
+        var rebuilt = w.Machine("BS-SRV-01").Id;
+        await db.Agents.Where(a => a.Id == rebuilt).ExecuteUpdateAsync(s => s.SetProperty(a => a.MaintenanceUntilUtc, w.Now.AddHours(20)).SetProperty(a => a.MaintenanceNote, "Umzug in den neuen Serverschrank").SetProperty(a => a.MaintenanceBy, "t.muster").SetProperty(a => a.MaintenanceSetUtc, w.Now.AddHours(-3)));
+        db.MaintenancePeriods.Add(new() { AgentId = rebuilt, StartUtc = w.Now.AddHours(-3), EndUtc = w.Now.AddHours(20) });
+        // Vor einer Woche schon einmal in Wartung und dabei gut zwei Stunden nicht verbunden: kein Ausfall.
+        var gone = w.Now.AddDays(-7).AddMinutes(-20);
+        if (db.Availability.Local.FirstOrDefault(a => a.AgentId == maintenance && a.StartUtc < gone && (a.EndUtc == null || a.EndUtc > gone.AddHours(3))) is { } running)
+        {
+            db.MaintenancePeriods.Add(new() { AgentId = maintenance, StartUtc = gone.AddMinutes(-15), EndUtc = gone.AddHours(3) });
+            db.Availability.Add(new() { AgentId = maintenance, StartUtc = gone.AddHours(2.2), EndUtc = running.EndUtc, EndKind = running.EndKind });
+            (running.EndUtc, running.EndKind) = (gone, null);
+        }
+        await db.SaveChangesAsync();
         var restart = w.Machine("DO-TS-01").Id;
         await db.Agents.Where(a => a.Id == restart).ExecuteUpdateAsync(s => s.SetProperty(a => a.ScheduledRestartUtc, w.Now.AddDays(2)).SetProperty(a => a.ScheduledRestartBy, "k.probe").SetProperty(a => a.ScheduledRestartMessage, "Der Server startet gleich neu, bitte speichern."));
     }

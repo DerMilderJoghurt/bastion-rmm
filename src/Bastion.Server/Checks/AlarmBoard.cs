@@ -1,0 +1,162 @@
+using System.Diagnostics.CodeAnalysis;
+using Bastion.Sensors;
+using Bastion.Server.Agents;
+using Bastion.Server.CustomFields;
+using Bastion.Server.Data;
+using Bastion.Server.Languages;
+using Microsoft.EntityFrameworkCore;
+
+namespace Bastion.Server.Checks;
+
+/// <summary>Bestätigt oder zurückgestellt.</summary>
+/// <param name="Kind">ack oder snoozed</param>
+public sealed record AlarmHandling(string Kind, string By, DateTimeOffset At, DateTimeOffset? Until, [property: AsIs] string? Note)
+{
+    /// <returns>null = noch niemand hat sich darum gekümmert.</returns>
+    public static AlarmHandling? Of(CheckAlarmEntity? alarm, DateTimeOffset now) => alarm is null || !alarm.Handled(now) ? null : new(alarm.SnoozeUntilUtc is null ? "ack" : "snoozed", alarm.HandledBy ?? "", alarm.HandledUtc!.Value, alarm.SnoozeUntilUtc, alarm.HandledNote);
+}
+
+/// <summary>Ein Check an einem Gerät auf der Seite „Alarme“.</summary>
+/// <param name="Severity">bad, warn, ok, silent (schlecht, aber ohne Alarm), never (noch kein Ergebnis) oder off</param>
+/// <param name="Status">Kürzel wie am Gerät, siehe <see cref="CheckViews.Shown"/>.</param>
+/// <param name="Reason">Bei „Ohne Alarm“: warum.</param>
+/// <param name="Agent">Gerät oder Netzwerkgerät, zu dem der Check gehört.</param>
+/// <param name="Since">Beginn der Störung, sonst seit wann der Status gilt.</param>
+/// <param name="Net">Netzwerkgerät. <paramref name="Online"/> heißt dann: Das überwachende Gerät kann messen.</param>
+/// <param name="Contact">Kein Check, sondern ein Gerät, das sich gerade nicht meldet.</param>
+/// <param name="Times">So oft gab es in den letzten 30 Tagen einen Alarm.</param>
+public sealed record AlarmRow(Guid Id, Guid Agent, string Name, string Sensor, string SensorTitle, string? Address, string Severity, string Status, string? Reason, string Measured, string Message, DateTimeOffset? At, DateTimeOffset? Since,
+    [property: AsIs] string Device, string? Customer, Guid? CustomerId, string? Site, Guid? SiteId, string Kind, string KindTitle, bool Online, bool Net, bool Contact, bool Enabled, bool Silent, bool SilentInPackage, bool Edit, string? Problem, int Times, AlarmHandling? State)
+{
+    /// <summary>Takt des Checks, null bei „Letzter Kontakt“. <see cref="Rhythm"/> nennt alle Uhrzeiten, wenn es viele sind.</summary>
+    public string? Every { get; init; }
+    public string? Rhythm { get; init; }
+    public bool Live { get; init; }
+    /// <summary>Abstand in Sekunden zum Sortieren, „Live“ zuerst.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public int Interval { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore] public IReadOnlyList<string> CustomerTags { get; init; } = [];
+    [System.Text.Json.Serialization.JsonIgnore] public IReadOnlyList<string> DeviceTags { get; init; } = [];
+    [System.Text.Json.Serialization.JsonIgnore] public bool Bad => Severity is "bad" or "warn";
+    /// <summary>open, ack oder snoozed. Leer = kein Alarm.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public string Situation => !Bad ? "" : State?.Kind ?? "open";
+}
+
+/// <summary>
+/// Stand aller Checks (ab 0.76.0). Welche Checks auf welchem Gerät laufen, hängt an Paketen und Zuweisungen und ist bei vielen Geräten teuer auszurechnen. Das merkt sich diese
+/// Klasse, bis sich daran etwas ändert, höchstens aber eine Minute. Ergebnisse kommen immer frisch aus der Datenbank.
+/// </summary>
+public sealed class AlarmBoard(CheckService checks, AgentConnectionTracker tracker, OfflineSettings offline, TimeProvider time)
+{
+    public static readonly TimeSpan Window = TimeSpan.FromDays(30);
+    /// <summary>Steht in Zeilen „Letzter Kontakt“ an Stelle eines Checks.</summary>
+    public static readonly Guid Contact = new("00000000-0000-0000-0000-0000000c0de0");
+    public const string ContactSensor = "contact";
+    private static readonly TimeSpan Fresh = TimeSpan.FromMinutes(1);
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private volatile Known? _known;
+
+    private sealed record Known(int Version, DateTimeOffset At, Dictionary<Guid, List<DeviceCheck>> Checks);
+
+    private async Task<Dictionary<Guid, List<DeviceCheck>>> ChecksAsync(BastionDbContext db, CancellationToken ct)
+    {
+        bool Usable([NotNullWhen(true)] Known? k) => k is not null && k.Version == checks.Version && time.GetUtcNow() - k.At < Fresh;
+        if (_known is var known && Usable(known)) return known.Checks;
+        await _gate.WaitAsync(ct);
+        try
+        {
+            if (_known is var again && Usable(again)) return again.Checks;
+            var version = checks.Version;
+            var all = await checks.ForAsync(db, db.Agents, ct);
+            foreach (var id in all.Where(p => p.Value.Count == 0).Select(p => p.Key).ToList()) all.Remove(id);
+            _known = new(version, time.GetUtcNow(), all);
+            return all;
+        }
+        finally { _gate.Release(); }
+    }
+
+    /// <param name="edit">Darf der Benutzer die Checks dieses Kunden ändern?</param>
+    public async Task<List<AlarmRow>> RowsAsync(BastionDbContext db, IQueryable<AgentEntity> agents, IQueryable<NetworkDeviceEntity> networks, Func<Guid?, bool> edit, CancellationToken ct)
+    {
+        var all = await ChecksAsync(db, ct);
+        var now = time.GetUtcNow();
+        var devices = await agents.AsNoTracking().Where(a => a.RemovalRequestedUtc == null).Select(a => new
+        {
+            a.Id, a.Hostname, a.OsPlatform, Type = a.DeviceTypeOverride ?? a.DeviceType, a.Tags, a.SiteId, Site = a.Site == null ? null : a.Site.Name, CustomerId = a.Site == null ? (Guid?)null : a.Site.CustomerId,
+            Customer = a.Site == null ? null : a.Site.Customer!.Name, CustomerTags = a.Site == null ? null : a.Site.Customer!.Tags,
+            a.LastSeenUtc, a.ShutdownKind, a.ShutdownUtc, a.OfflineMonitoring, a.DeviceType, a.DeviceTypeOverride,
+        }).ToListAsync(ct);
+        // Über einzelne Geräte nur bei wenigen, sonst ist die ganze Tabelle schneller.
+        networks = networks.Where(n => n.Online == false || db.Checks.Any(c => c.NetworkDeviceId == n.Id));
+        var network = await networks.AsNoTracking().Select(n => new { n.Id, n.Name, n.Online, n.LastSeenUtc, Asked = n.Ping || n.Snmp || n.Tr064, n.OfflineMonitoring, n.Tags, n.SiteId, Site = n.Site == null ? null : n.Site.Name, n.CustomerId, Customer = n.Customer!.Name, CustomerTags = n.Customer.Tags }).ToListAsync(ct);
+        var ids = devices.Select(d => d.Id).Concat(network.Select(n => n.Id)).ToHashSet();
+        var states = (await db.CheckStates.AsNoTracking().Select(s => new { s.CheckId, s.DeviceId, s.Status, s.Measured, s.Message, s.AtUtc, s.SinceUtc, s.Streak }).ToListAsync(ct))
+            .Where(s => ids.Contains(s.DeviceId)).ToDictionary(s => (s.CheckId, s.DeviceId), s => new CheckStateEntity { CheckId = s.CheckId, DeviceId = s.DeviceId, Status = s.Status, Measured = s.Measured, Message = s.Message, AtUtc = s.AtUtc, SinceUtc = s.SinceUtc, Streak = s.Streak });
+        var open = (await db.CheckAlarms.AsNoTracking().Where(a => a.EndedUtc == null).ToListAsync(ct)).ToDictionary(a => (a.CheckId ?? Contact, a.DeviceId));
+        var maintained = await CheckService.MaintainedAsync(db, null, now, ct);
+        var since = now - Window;
+        var times = (await db.CheckAlarms.AsNoTracking().Where(a => a.StartedUtc >= since).GroupBy(a => new { a.CheckId, a.DeviceId }).Select(g => new { g.Key, Count = g.Count(), Ended = g.Max(a => a.EndedUtc) }).ToListAsync(ct)).ToDictionary(g => (g.Key.CheckId ?? Contact, g.Key.DeviceId), g => (g.Count, g.Ended));
+        var rows = new List<AlarmRow>();
+        var zone = TimeZoneInfo.Local;
+        foreach (var d in devices)
+        {
+            var (kind, online, may) = (CustomFieldRules.KindOf(d.OsPlatform, d.Type), tracker.IsConnected(d.Id), edit(d.CustomerId));
+            if (!online && d.LastSeenUtc is { } seen)
+            {
+                var entity = new AgentEntity { OsPlatform = d.OsPlatform, DeviceType = d.DeviceType, DeviceTypeOverride = d.DeviceTypeOverride, LastSeenUtc = seen, ShutdownKind = d.ShutdownKind, ShutdownUtc = d.ShutdownUtc, OfflineMonitoring = d.OfflineMonitoring };
+                // Arbeitsplätze dürfen aus sein, sie stünden sonst jeden Abend in der Liste. Es sei denn, jemand will es genau wissen.
+                if (entity.Watched || entity.EffectiveDeviceType == "Server") rows.Add(Missing(entity, seen));
+            }
+            if (!all.TryGetValue(d.Id, out var list)) continue;
+            foreach (var c in list.Where(c => !c.Removed)) rows.Add(Row(c, d.Id, d.Hostname, d.Customer, d.CustomerId, d.Site, d.SiteId, kind, online, null, may, d.CustomerTags, d.Tags));
+
+            AlarmRow Missing(AgentEntity entity, DateTimeOffset seen)
+            {
+                var (state, alarm) = (DeviceState.For(entity, false, maintained.Contains(d.Id), now, offline.Current), open.GetValueOrDefault((Contact, d.Id)));
+                var severity = alarm is null ? "silent" : alarm.Status == (short)SensorStatus.Error ? "bad" : "warn";
+                return new(Contact, d.Id, "Letzter Kontakt", ContactSensor, "Letzter Kontakt", null, severity, alarm is null ? CheckViews.Quiet : severity, alarm is null ? ContactAlarms.Reason(entity, state, maintained.Contains(d.Id)) : null, CheckViews.Quiet,
+                    state.Level == OfflineLevel.None ? "Nicht verbunden" : "Meldet sich ohne Ankündigung nicht mehr", seen, alarm?.StartedUtc ?? state.Since ?? seen,
+                    d.Hostname, d.Customer, d.CustomerId, d.Site, d.SiteId, kind, KindTitle(kind), false, false, true, true, false, false, may, null, times.GetValueOrDefault((Contact, d.Id)).Count, AlarmHandling.Of(alarm, now)) { CustomerTags = d.CustomerTags ?? [], DeviceTags = d.Tags };
+            }
+        }
+        var measured = network.Count == 0 ? [] : await checks.ForNetworkAsync(db, networks, ct);
+        foreach (var n in network)
+        {
+            if (!measured.TryGetValue(n.Id, out var list)) continue;
+            var online = list.Monitor is { } monitor && tracker.IsConnected(monitor);
+            var away = list.Monitor is null || online ? null : CheckViews.Away(list.MonitorName!, list.MonitorSeen, zone);
+            // Ohne Ping-Check meldet „Letzter Kontakt“, dass es nicht mehr antwortet.
+            var contact = open.GetValueOrDefault((Contact, n.Id));
+            if (n is { Online: false, Asked: true } && list is { HasPing: false, Monitor: not null } && (online || contact is not null))
+            {
+                var status = !online ? CheckViews.Unchecked : contact is null ? CheckViews.Quiet : "bad";
+                rows.Add(new(Contact, n.Id, "Letzter Kontakt", ContactSensor, "Letzter Kontakt", null, !online ? "never" : contact is null ? "silent" : "bad", status,
+                    status != CheckViews.Quiet ? null : n.LastSeenUtc is null ? "Noch nie erreicht" : !n.OfflineMonitoring ? "Überwachung ausgeschaltet" : maintained.Contains(n.Id) ? "In Wartung" : "Kein Alarm", status, away ?? "Antwortet nicht", n.LastSeenUtc, contact?.StartedUtc ?? n.LastSeenUtc,
+                    n.Name, n.Customer, n.CustomerId, n.Site, n.SiteId, Network, KindTitle(Network), online, true, true, true, false, false, edit(n.CustomerId), null, times.GetValueOrDefault((Contact, n.Id)).Count, online ? AlarmHandling.Of(contact, now) : null) { CustomerTags = n.CustomerTags ?? [], DeviceTags = n.Tags });
+            }
+            foreach (var c in list.Checks) rows.Add(Row(c, n.Id, n.Name, n.Customer, n.CustomerId, n.Site, n.SiteId, Network, online, away, edit(n.CustomerId), n.CustomerTags, n.Tags));
+        }
+        return rows;
+
+        AlarmRow Row(DeviceCheck c, Guid device, string name, string? customer, Guid? customerId, string? site, Guid? siteId, string kind, bool online, string? away, bool may, IReadOnlyList<string>? customerTags, IReadOnlyList<string> tags)
+        {
+            var s = states.GetValueOrDefault((c.Check.Id, device));
+            var sensor = checks.Sensors.Find(c.Check.Sensor);
+            var (alarm, (count, ended)) = (open.GetValueOrDefault((c.Check.Id, device)), times.GetValueOrDefault((c.Check.Id, device)));
+            var idle = away is not null && c.Enabled;
+            var (status, reason) = idle ? (CheckViews.Unchecked, null) : CheckViews.Shown(c, s, alarm is not null, maintained.Contains(device), ended);
+            var severity = status switch { "off" or "ok" or "bad" => status, CheckViews.Unchecked or "pending" => "never", CheckViews.Quiet => "silent", _ => "warn" };
+            if (c.Problem is not null && kind == Network && c.Enabled) severity = "never";
+            var alarmed = severity is "bad" or "warn";
+            return new(c.Check.Id, device, c.Check.Name, c.Check.Sensor, sensor?.Name ?? c.Check.Sensor, CheckViews.Subject(sensor, c.Check), severity, status, reason, idle ? CheckViews.Unchecked : CheckViews.Status(s?.Measured ?? CheckStateEntity.Pending),
+                idle ? away! : s?.Message ?? "", s?.AtUtc, alarmed && alarm is not null ? alarm.StartedUtc : s?.SinceUtc, name, customer, customerId, site, siteId, kind, KindTitle(kind), online, kind == Network, false, c.Enabled, c.Silent, c.Package is not null && c.Check.Silent, may, c.Problem, count, alarmed ? AlarmHandling.Of(alarm, now) : null)
+            {
+                CustomerTags = customerTags ?? [], DeviceTags = tags, Every = CheckService.Every(c.Check), Rhythm = c.Check.DailyAt?.Length > 2 ? CheckService.Every(c.Check, all: true) : null, Live = c.Check.Live,
+                Interval = c.Check.Live ? 0 : c.Check.IntervalSeconds,
+            };
+        }
+    }
+
+    public static readonly IReadOnlyList<string> Kinds = ["server", "client", "linux", "mac", Network];
+    private const string Network = "network";
+    public static string KindTitle(string kind) => kind switch { "server" => "Server", "client" => "Workstation", "linux" => "Linux", "mac" => "Mac", _ => "Netzwerkgerät" };
+}

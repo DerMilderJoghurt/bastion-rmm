@@ -65,6 +65,7 @@ public sealed partial class DetailsModel
     {
         yield return ("overview", "Übersicht");
         yield return ("hardware", "Hardware");
+        if (CanChecks) yield return ("checks", "Checks");
         if (CanProcesses) yield return ("processes", "Taskmanager");
         if (CanServices) yield return ("services", "Dienste");
         if (CanSystem) yield return ("system", "System");
@@ -84,7 +85,7 @@ public sealed partial class DetailsModel
         yield return ("links", $"Verknüpfungen ({LinkCount})");
     }
 
-    internal static string NormalizeTab(string? tab) => tab is "hardware" or "custom" or "links" or "assignments" or "vulnerabilities" || LiveTabs.Contains(tab) ? tab! : "overview";
+    internal static string NormalizeTab(string? tab) => tab is "hardware" or "checks" or "custom" or "links" or "assignments" or "vulnerabilities" || LiveTabs.Contains(tab) ? tab! : "overview";
     /// <summary>Reiter, aus dem eine Aktion kam (ab 0.44.0): dorthin geht es danach zurück. Null = Übersicht.</summary>
     private string? ReturnTab => NormalizeTab(Request.Query["tab"]) is var t && t != "overview" ? t : null;
     public bool IsLiveTab => LiveTabs.Contains(Tab);
@@ -243,7 +244,7 @@ public sealed partial class DetailsModel
         if (!string.IsNullOrEmpty(with)) args["with"] = with;
         var result = await deviceActions.RunAsync(agent, Permissions.SoftwareUninstall, AgentActions.SoftwareUninstall, args, "software.uninstall", Short(name) + (with is { Length: > 0 } ? $", dazu {with.Replace(",", ", ")}" : ""), ct);
         // Nichts passiert: Am Gerät hängen weitere Pakete daran, der Browser fragt erst nach.
-        if (!result.Ok && !string.IsNullOrEmpty(result.Output)) return Json(result, JsonValue.Create(result.Output));
+        if (!result.Ok && !string.IsNullOrEmpty(result.Output) && result.ReportId() is null) return Json(result, JsonValue.Create(result.Output));
         // Liste gleich neu holen und speichern, damit der Reiter den neuen Stand zeigt.
         if (tracker.IsConnected(agent.Id))
         {
@@ -595,7 +596,7 @@ public sealed partial class DetailsModel
     }
 
     private ContentResult Json(AgentActionResult result, JsonNode? data)
-        => Content(new JsonObject { ["ok"] = result.Ok, ["message"] = Texts.Say(result.Message), ["queued"] = result.Queued(), ["output"] = result.JobId(), ["data"] = Texts.Node(data) }.ToJsonString(), "application/json; charset=utf-8");
+        => Content(new JsonObject { ["ok"] = result.Ok, ["message"] = Texts.Say(result.Message), ["queued"] = result.Queued(), ["output"] = result.JobId(), ["report"] = result.ReportId(), ["data"] = Texts.Node(data) }.ToJsonString(), "application/json; charset=utf-8");
 
     private static string Short(string? s) => string.IsNullOrEmpty(s) ? "?" : s.Length > 120 ? s[..120] : s;
 }

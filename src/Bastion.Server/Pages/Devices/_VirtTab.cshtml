@@ -7,7 +7,7 @@
     var close = "M6 6l12 12M18 6L6 18";
 }
 @* Docker- und Proxmox-Reiter (ab 0.22.0) *@
-<div class="live-tab" data-virt="@Model.Tab" data-base="/devices/@d.Id"
+<div class="live-tab" data-virt="@Model.Tab" data-base="/devices/@d.Id" data-vm-devices="@(docker ? null : Model.VmDevicesJson)"
      data-can-control="@((docker ? Model.CanControlContainers : Model.CanControlGuests) ? "1" : "0")" data-can-snapshots="@(Model.CanPveSnapshots ? "1" : "0")" data-can-console="@(!docker && Model.CanPveConsole ? "1" : "0")">
     @Html.AntiForgeryToken()
         <section class="card">
@@ -15,7 +15,7 @@
                 <h2 data-live-title>@(docker ? "Container" : "VMs und Container")</h2>
                 <span class="status" data-live-state>Lade …</span>
                 <span class="remote-spacer"></span>
-                <select class="select live-select" data-virt-status aria-label="Status">
+                <select class="select live-select" data-pick data-virt-status aria-label="Status">
                     <option value="">Alle</option>
                     <option value="running">Läuft</option>
                     @if (docker) { <option value="exited">Beendet</option><option value="paused">Angehalten</option> }
@@ -130,4 +130,5 @@
     }
 </div>
 <script src="~/js/stand.js" asp-append-version="true"></script>
+@if (!docker) { <script src="~/js/vm-links.js" asp-append-version="true"></script> }
 <script src="~/js/virt.js" asp-append-version="true"></script>

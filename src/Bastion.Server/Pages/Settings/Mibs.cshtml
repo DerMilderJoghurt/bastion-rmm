@@ -41,6 +41,16 @@ else
     </section>
 }
 <p class="muted fine">Fehlt ein Modul, lade die passende Datei dazu. Bastion liest die anderen dann von selbst neu ein.</p>
+<section class="card">
+    <div class="card-head"><h2>MIBs der Hersteller</h2></div>
+    <p class="muted mib-vendors-text">Bastion liefert sie nicht mit, weil sie meist urheberrechtlich geschützt sind. Hier geht es zu den offiziellen Seiten. Welche deinen Geräten noch fehlen, steht am Netzwerkgerät im Reiter „SNMP“.</p>
+    <ul class="mib-vendors">
+        @foreach (var v in Bastion.Server.Snmp.MibVendors.All.Where(v => v.Url is not null))
+        {
+            <li><a href="@v.Url" target="_blank" rel="noopener noreferrer">@Data(v.Name)</a><span class="muted fine">@v.Hint</span></li>
+        }
+    </ul>
+</section>
 <dialog class="modal mib-dialog" data-mib-symbols aria-labelledby="mib-title">
     <div class="modal-body">
         <div class="modal-head"><div><h2 id="mib-title"></h2><p class="muted fine" data-mib-sub></p></div><button type="button" class="icon-button" data-close aria-label="Schließen">@Ico("M6 6l12 12M18 6L6 18")</button></div>

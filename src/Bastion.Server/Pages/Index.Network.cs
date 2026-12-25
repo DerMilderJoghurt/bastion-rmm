@@ -18,14 +18,6 @@ public sealed partial class IndexModel
             Platform: NetworkDeviceKinds.Platform, Acts: link.Acts, X: extras.Values(d), State: state, Net: link, Look: NetworkDeviceKinds.Find(d.Kind).View, TagFrom: tags.From);
     }
 
-    /// <summary>Vorgaben für „Netzwerkgerät hinzufügen“: Kunde und Standort, nach denen die Liste gerade gefiltert ist.</summary>
-    public string NetworkDefaults => System.Text.Json.JsonSerializer.Serialize(Filter.Split(':') switch
-    {
-        ["c", var id] => new { customer = id, site = (string?)null },
-        ["s", var id] => new { customer = SiteOptions.FirstOrDefault(s => s.SiteId.ToString() == id)?.CustomerId.ToString() ?? "", site = (string?)id },
-        _ => new { customer = "", site = (string?)null },
-    });
-
     private const string NoCustomer = "Netzwerkgeräte brauchen einen Kunden und lassen sich nicht auf „nicht zugeordnet“ setzen.";
 
     /// <summary>Tags, Verschieben und Entfernen für die markierten Netzwerkgeräte. Alles andere braucht einen Agent.</summary>

@@ -159,8 +159,8 @@ internal static class UnixLinks
         var version = AgentToolPaths.CurrentVersion("connect") ?? "";
         if (Directory.Exists(MacApp) && (!File.Exists(MacMarker) || await File.ReadAllTextAsync(MacMarker) == version)) return;
         var source = program[..(program.IndexOf(".app/", StringComparison.Ordinal) + 4)];
-        if (Directory.Exists(MacApp)) Directory.Delete(MacApp, true);
-        await RunAsync("/bin/cp", "-R", source, MacApp);
+        if (await Actions.AppSwap.RunAsync(MacApp, async () => { await RunAsync("/bin/cp", "-R", source, MacApp); return File.Exists(Path.Combine(MacApp, "Contents/Info.plist")) ? null : "unvollständig"; }) is { } error)
+            throw new IOException(error);
         await File.WriteAllTextAsync(MacMarker, version);
         await RunAsync("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister", "-f", MacApp);
     }

@@ -10,7 +10,7 @@ namespace Bastion.Server.Demo;
 internal static class DemoNetworkDevices
 {
     /// <param name="Ports">Name, Bit pro Sekunde und wie viel im Schnitt hindurchgeht (0 = nichts angeschlossen).</param>
-    private sealed record Spec(string Name, int Site, string Kind, int Host, string Model, (string Name, long Speed, long Mean)[] Ports, bool Router = false, bool Online = true, int Web = 443, string Notes = "")
+    private sealed record Spec(string Name, int Site, string Kind, int Host, string Model, (string Name, long Speed, long Mean)[] Ports, bool Router = false, bool Online = true, int Web = 443, string Notes = "", bool Ping = true)
     {
         public Guid Id { get; } = DemoData.Id("network:" + Name);
         public string Ip => $"10.{20 + Site}.10.{Host}";
@@ -32,12 +32,16 @@ internal static class DemoNetworkDevices
         new("Drucker Empfang", 2, "printer", 40, "Beispiel Farbdrucker 4500", [("eth0", G, 210_000)], Web: 80),
         new("Router Hotel", 3, "router", 1, "Beispiel Router R4", [("ether1", G, 140 * M), ("bridge", G, 150 * M), ("Gäste", G, 118 * M)]), new("WLAN Lobby", 3, "accesspoint", 5, "Beispiel Access Point 6E", [("eth0", G, 66 * M), ("wifi0", G, 64 * M)]),
         new("WLAN Etage 2", 3, "accesspoint", 6, "Beispiel Access Point 6E", [("eth0", G, 0), ("wifi0", G, 0)], Online: false, Notes: "Netzteil getauscht, meldet sich gelegentlich ab."), new("Kamera Parkplatz", 3, "camera", 60, "Beispiel Kamera 4K", []),
+        new("Anzeige Rezeption", 3, "display", 61, "Beispiel Display 55", [("eth0", 100 * M, 0)], Online: false, Web: 80, Ping: false, Notes: "Lässt sich nicht anpingen, Bastion fragt es über SNMP ab."),
         new("Router Praxis", 4, "router", 1, "Beispiel-Box 7690", [], Router: true), new("Drucker Praxis", 4, "printer", 40, "Beispiel Laserdrucker 2400", [("eth0", 100 * M, 90_000)], Web: 80),
         new("Firewall Dortmund", 5, "firewall", 1, "Beispiel Firewall 400", [("WAN1", 10 * G, 380 * M), ("WAN2", G, 0), ("LAN", 10 * G, 910 * M), ("DMZ", 10 * G, 140 * M)]), new("Core-Switch", 5, "switch", 2, "Beispiel Switch 48X", Switch(22)),
         new("DO-PVE-01 Fernwartung", 5, "bmc", 9, "Beispiel Fernwartungskarte", [("eth0", G, 40_000)]), new("Telefonanlage", 5, "pbx", 12, "Beispiel PBX", [("eth0", G, 3 * M)]),
         new("Router Kassel", 6, "router", 1, "Beispiel-Box 7690", [], Router: true), new("Router München", 7, "router", 1, "Beispiel-Box 5690", [], Router: true),
         new("Router Backstube", 8, "router", 1, "Beispiel-Box 7590", [], Router: true), new("Router Berlin", 9, "router", 1, "Beispiel-Box 5690", [], Router: true), new("Drucker Pläne A1", 9, "printer", 41, "Beispiel Plotter A1", [("eth0", G, 120_000)], Web: 80),
     ];
+
+    /// <summary>Antwortet unter dieser Adresse gerade niemand?</summary>
+    public static bool Down(string address) => All.Any(s => !s.Online && s.Ip == address);
 
     public static async Task CreateAsync(IServiceProvider services, BastionDbContext db, DemoData.World w)
     {
@@ -49,9 +53,9 @@ internal static class DemoNetworkDevices
             var data = Read(s, w.Now);
             var device = new NetworkDeviceEntity
             {
-                Id = s.Id, CustomerId = site.CustomerId, SiteId = site.Id, Name = s.Name, Host = s.Ip, Kind = s.Kind, MonitorId = monitor.Id, WebPort = s.Web, Ping = true, Snmp = s.Snmp, Tr064 = s.Router, SnmpVersion = "3", SnmpPort = 161,
+                Id = s.Id, CustomerId = site.CustomerId, SiteId = site.Id, Name = s.Name, Host = s.Ip, Kind = s.Kind, MonitorId = monitor.Id, WebPort = s.Web, Ping = s.Ping, Snmp = s.Snmp, Tr064 = s.Router, SnmpVersion = "3", SnmpPort = 161,
                 SnmpUser = s.Snmp ? "bastion" : "", SnmpLevel = SnmpOptions.AuthPriv, SnmpAuth = "SHA-256", SnmpPrivacy = "AES-256", Tr064User = s.Router ? "bastion" : "", AutoRefresh = s.Snmp, RefreshMinutes = 5, Online = s.Online, CheckedUtc = w.Now,
-                LastSeenUtc = s.Online ? w.Now : w.Now.AddHours(-31), PingMs = s.Online ? .6 + s.Host % 7 * .3 : null, Failures = s.Online ? 0 : 40, Problem = s.Online ? null : "Antwortet nicht auf Ping", Ip = s.Ip, Mac = s.Mac, DataJson = JsonSerializer.Serialize(data),
+                LastSeenUtc = s.Online ? w.Now : w.Now.AddHours(-31), PingMs = s.Online ? .6 + s.Host % 7 * .3 : null, Failures = s.Online ? 0 : 40, Problem = s.Online ? null : s.Ping ? "Antwortet nicht auf Ping" : "SNMP: Keine Antwort", Ip = s.Ip, Mac = s.Mac, DataJson = JsonSerializer.Serialize(data),
                 DataUtc = w.Now, RefreshedUtc = w.Now, Notes = s.Notes, Tags = s.Kind is "firewall" ? ["Kritisch"] : [], CreatedUtc = w.Now.AddDays(-300),
             };
             secrets.Write(device, new(null, s.Snmp ? "beispiel-auth" : null, s.Snmp ? "beispiel-privat" : null, s.Router ? "beispiel-router" : null));
@@ -129,6 +133,10 @@ internal static class DemoNetworkDevices
             list.AddRange([new(mib + "33.1.1.1.0", SnmpTypes.Text, "Beispiel"), new(mib + "33.1.1.2.0", SnmpTypes.Text, s.Model), new(mib + "33.1.2.1.0", SnmpTypes.Integer, "2"), new(mib + "33.1.2.3.0", SnmpTypes.Integer, "46"), new(mib + "33.1.2.4.0", SnmpTypes.Integer, "100"), new(mib + "33.1.2.7.0", SnmpTypes.Integer, "24")]);
         if (s.Kind == "printer")
             list.AddRange([new(mib + "43.5.1.1.16.1", SnmpTypes.Text, s.Model), new(mib + "43.10.2.1.4.1.1", SnmpTypes.Counter, "48213"), new(mib + "43.11.1.1.6.1.1", SnmpTypes.Text, "Toner Schwarz"), new(mib + "43.11.1.1.8.1.1", SnmpTypes.Integer, "100"), new(mib + "43.11.1.1.9.1.1", SnmpTypes.Integer, "23")]);
+        // Werte, für die erst die MIB des Herstellers Namen bringt.
+        if (s.Kind == "nas")
+            for (var disk = 0; disk < 8; disk++)
+                list.AddRange([new($"1.3.6.1.4.1.6574.2.1.1.2.{disk}", SnmpTypes.Text, $"Disk {disk + 1}"), new($"1.3.6.1.4.1.6574.2.1.1.5.{disk}", SnmpTypes.Integer, "1"), new($"1.3.6.1.4.1.6574.2.1.1.6.{disk}", SnmpTypes.Integer, (31 + disk % 4).ToString())]);
         return list;
     }
 

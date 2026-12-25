@@ -1,0 +1,13 @@
+@model Bastion.Server.Assignments.CheckAction.Form
+@inherits TextView<TModel>
+@if (Model.All.Count == 0)
+{
+    <p class="muted">Es ist noch kein Check-Paket angelegt. Das geht unter Zuweisungen, „Check-Pakete“.</p>
+}
+<div class="bl-choice">
+    @foreach (var package in Model.All)
+    {
+        <label><input type="checkbox" name="package" value="@package.Id" checked="@(package.Everywhere || Model.Chosen.Contains(package.Id))" disabled="@package.Everywhere" />
+            <span><strong>@Data(package.Name)</strong><small>@(package.Everywhere ? "Gilt schon für alle Geräte" : package.Enabled ? Data(package.Description) : "Ausgeschaltet")</small></span></label>
+    }
+</div>

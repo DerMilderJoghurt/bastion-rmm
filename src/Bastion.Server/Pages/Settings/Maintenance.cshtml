@@ -81,6 +81,11 @@ else if (docker is { Ready: false, Socket: true })
 </section>
 <p class="muted fine">Nicht enthalten sind die Dateien neben dem Container: docker-compose.yml, .env und eigene Zertifikate aus dem Ordner certs. Heb sie zusammen mit der Sicherung auf. Bei einer frischen Installation bietet die Ersteinrichtung das Einspielen an.</p>
 
+<section class="card" id="logs">
+    <div class="card-head"><div><h2>Protokolle</h2><p class="muted fine">Was die Container von Bastion und PostgreSQL melden, live und zum Zurückblättern.</p></div>
+        <div class="up-buttons"><a class="button secondary" href="/settings/maintenance/log?src=@ServerLogs.ServerKey">@Ico("M5 4h14v16H5zM8 8h8M8 12h8M8 16h5") Bastion</a><a class="button secondary" href="/settings/maintenance/log?src=@ServerLogs.DatabaseKey">@Ico("M12 3c4.4 0 8 1.300 8 3s-3.600 3-8 3-8-1.300-8-3 3.600-3 8-3zM4 6v12c0 1.700 3.600 3 8 3s8-1.300 8-3V6M4 12c0 1.700 3.600 3 8 3s8-1.300 8-3") PostgreSQL</a></div></div>
+</section>
+
 <dialog class="modal" data-up-dialog="create" aria-labelledby="up-create-title" data-no-dirty>
     <form class="modal-body" data-no-draft>
         <div class="modal-head"><h2 id="up-create-title">Sicherung erstellen</h2><button type="button" class="icon-button" data-close aria-label="Schließen">@Ico(Close)</button></div>

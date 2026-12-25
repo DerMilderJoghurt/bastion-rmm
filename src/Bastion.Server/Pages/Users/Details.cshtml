@@ -44,9 +44,18 @@
         <section class="panel">
             <h2>Benutzer</h2>
             <form method="post" asp-page-handler="Save" class="form" data-draft="benutzer">
+                <label>Benutzername <input asp-for="Username" minlength="2" maxlength="64" required autocomplete="off" spellcheck="false" disabled="@dis" /></label>
+                <p class="muted fine">Damit meldet sich der Benutzer an. Passwort, 2FA, Rolle und Einstellungen bleiben beim Ändern erhalten.</p>
                 <label>Anzeigename <input asp-for="DisplayName" maxlength="200" disabled="@dis" /></label>
                 <label>E-Mail <input asp-for="Email" type="email" maxlength="254" disabled="@dis" /></label>
-                <label class="check"><input type="checkbox" asp-for="RequireTwoFactor" disabled="@dis" /> 2FA ist Pflicht</label>
+                <label>2FA-Pflicht
+                    <select asp-for="TwoFactorRule" disabled="@dis">
+                        <option value="global">Wie global (@(Model.TwoFactorForAll ? "Pflicht" : "freiwillig"))</option>
+                        <option value="required">Pflicht</option>
+                        <option value="exempt">Ausgenommen</option>
+                    </select>
+                </label>
+                <p class="muted fine">Die Vorgabe für alle steht unter <a href="/settings/signin">Einstellungen, Anmeldung</a>. Wer ausgenommen ist, kann 2FA trotzdem nutzen.</p>
                 <label class="check"><input type="checkbox" asp-for="Disabled" disabled="@(dis || Model.IsSelf)" /> Deaktiviert (kann sich nicht anmelden)</label>
                 @if (Model.CanManage) { <button type="submit" class="button">Speichern</button> }
             </form>

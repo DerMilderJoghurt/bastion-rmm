@@ -9,6 +9,7 @@
     const $ = s => root.querySelector(s);
     const rows = $('[data-live-rows]'), stateEl = $('[data-live-state]'), filter = $('[data-live-filter]');
     if (!rows) return;
+    const links = kind === 'hyperv' ? window.bastionVmLinks(root) : null;
     let items = [], sort = kind === 'roles' ? { key: 'displayName', dir: 1 } : kind === 'sessions' ? { key: 'user', dir: 1 } : { key: 'name', dir: 1 }, busy = false;
     const NumKeys = ['sizeBytes', 'cpu', 'memoryAssigned', 'uptime', 'checkpoints', 'idleSeconds'];
 
@@ -216,7 +217,7 @@
             setState(`${s.name}: wird deinstalliert …`, 'maint');
             r = await post('Uninstall', { app: s.id, name: s.name, with: r.data });
         }
-        toast(r.message, r.ok);
+        if (r.ok || !r.report || !await window.bastionInstallError.open({ agent: base.split('/').pop(), job: r.report, wait: true, message: r.message })) toast(r.message, r.ok);
         await load(true);
     }
 
@@ -321,7 +322,11 @@
         setState(`${vm.name}: Konsole wird geöffnet …`, 'maint');
         const r = await post('Vm', { vm: vm.id, op: 'console', vmName: vm.name });
         toast(r.message, r.ok, root);
-        if (r.ok) form.submit(); else win?.remove ? win.remove() : win?.close();
+        if (r.ok) {
+            // Damit Strg+V dort in die VM tippt.
+            const vm = Object.assign(document.createElement('input'), { type: 'hidden', name: 'vm', value: 'true' });
+            form.append(vm); form.submit(); vm.remove();
+        } else win?.remove ? win.remove() : win?.close();
         load(true);
     }
     function renderVms() {
@@ -336,7 +341,10 @@
             act.append(...vmButtons(v));
             if (can.console) { const b = iconButton('Konsole (vmconnect auf dem Host + Fernwartung)', Icons.console, () => openVmConsole(v)); b.disabled = v.state !== 'running' || stand.offline; act.append(b); }
             act.append(iconButton('Details', Icons.details, () => openVm(v)));
-            tr.append(td(v.name, 'sw-name'), st, td(v.state === 'running' ? `${v.cpu} %` : '—', 'num'),
+            const name = td('', 'vm-name'), device = links.row(v.id, v.name);
+            name.append(el('span', 'sw-name', v.name));
+            if (device) name.append(' ', device);
+            tr.append(name, st, td(v.state === 'running' ? `${v.cpu} %` : '—', 'num'),
                 td(v.memoryAssigned ? fmtBytes(v.memoryAssigned) : '—', 'num'), td(v.state === 'running' ? fmtUptime(v.uptime) : '—', 'num muted'),
                 td(String(v.checkpoints), 'num'), act);
             return tr;
@@ -385,7 +393,7 @@
         badge.className = 'badge ' + StateCls[v.state]; badge.textContent = StateText[v.state] || v.state;
         dialog.querySelector('[data-vm-actions]').replaceChildren(...vmButtons(v, () => loadVm(v.id)).map(b => {
             b.classList.add('labeled'); b.append(el('span', '', b.dataset.tip)); return b;
-        }));
+        }), links.button(v.id) || '');
     }
     function facts(target, pairs) {
         target.replaceChildren(...pairs.filter(p => p[1] !== undefined).flatMap(([k, v]) => [el('dt', '', k), el('dd', '', v ?? '—')]));
@@ -460,7 +468,7 @@
     const leaving = new Set();
     function renderSessions() {
         const q = filter.value.trim().toLowerCase(), state = $('[data-inv-state]').value;
-        const list = items.filter(s => (!q || [s.user, s.client].some(v => (v || '').toLowerCase().includes(q))) && (!state || s.state === state));
+        const list = items.filter(s => (!q || [s.user, s.client].some(v => (v || '').toLowerCase().includes(q))) && window.bastionPick.has(state, s.state));
         title('Angemeldete Benutzer', list.length);
         rows.replaceChildren(...(list.length ? sortBy(list).map(s => {
             const tr = el('tr'), user = el('td'), st = el('td'), act = el('td', 'live-actions');
@@ -507,6 +515,7 @@
             if (!stand.show(r)) return;
             items = r.data || [];
             render();
+            links?.open(items, openVm);
         } catch (e) { setState(e.message, ''); }
         finally { busy = false; }
     }

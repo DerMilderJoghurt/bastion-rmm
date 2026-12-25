@@ -15,7 +15,7 @@
     const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
     const save = () => { try { sessionStorage.setItem(StateKey, JSON.stringify(state, (k, v) => k === 'output' ? undefined : v)); } catch { } };
 
-    const visibleDevices = p => p.devices.filter(d => (!state.customer || d.customerId === state.customer) && (!state.online || d.online));
+    const visibleDevices = p => p.devices.filter(d => window.bastionPick.has(state.customer, d.customerId || '') && (!state.online || d.online));
     const customersOf = list => new Set(list.map(d => d.customerId).filter(Boolean)).size;
 
     function renderList() {
@@ -23,7 +23,7 @@
         list.textContent = '';
         const q = state.q.trim().toLowerCase();
         const rows = programs
-            .filter(p => (!state.source || p.kind === state.source) && (!q || p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q)))
+            .filter(p => window.bastionPick.has(state.source, p.kind) && (!q || p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q)))
             .map(p => ({ p, devs: visibleDevices(p) }))
             .filter(x => x.devs.length > 0 || runs[x.p.package])
             .sort((a, b) => b.devs.length - a.devs.length || a.p.name.localeCompare(b.p.name, bastionLang.numbers));
@@ -203,6 +203,7 @@
             const empty = d.message || (d.status === 'queued' ? 'Wartet, bis das Gerät mit dem Auftrag beginnt …' : d.status === 'offline' ? 'Das Gerät ist gerade nicht erreichbar. Der Auftrag läuft dort weiter, das Ergebnis kommt nach dem Verbinden.' : d.status === 'unknown' ? 'Das Gerät kennt den Auftrag nicht mehr, vermutlich wurde der Agent neu gestartet.' : 'Noch keine Ausgabe.');
             window.bastionOutput.show(row.querySelector('.apps-output'), d.output, { running: d.status === 'running', empty });
             // Was gerade läuft oder fehlgeschlagen ist, zeigt die Ausgabe von selbst (ab 0.64.0). Danach gilt, was der Benutzer wählt.
+            if (d.status === 'failed' && d.job && !row.querySelector('.ie-open')) { const box = el('div', 'ie-open'); box.append(window.bastionInstallError.button({ agent: d.id, job: d.job, wait: true })); row.append(box); }
             if (!d.toggled) row.open = run.devices.length === 1 || d.status === 'running' || d.status === 'failed';
         }
     }
@@ -249,8 +250,7 @@
     }
 
     const cust = $('[data-swu-customer]'), search = $('[data-swu-search]'), source = $('[data-swu-source]'), online = $('[data-swu-online]');
-    if (!cust || ![...cust.options].some(o => o.value === state.customer)) state.customer = '';
-    if (![...source.options].some(o => o.value === state.source)) state.source = '';
+    if (!cust) state.customer = '';
     if (cust) cust.value = state.customer;
     search.value = state.q; source.value = state.source; online.checked = state.online;
     cust?.addEventListener('change', () => { state.customer = cust.value; save(); renderList(); renderMain(); });

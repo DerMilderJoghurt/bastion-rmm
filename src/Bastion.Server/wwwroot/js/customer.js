@@ -124,3 +124,15 @@
         apply();
     });
 })();
+
+// Standort anlegen: beliebig viele Ansprechpartner gleich mit (ab 0.76.0).
+(() => {
+    const list = document.querySelector('[data-site-contacts]'), template = document.querySelector('template[data-site-contact]');
+    if (!list || !template) return;
+    document.querySelector('[data-add-contact]').addEventListener('click', () => {
+        list.append(template.content.cloneNode(true));
+        list.lastElementChild.querySelector('input').focus();
+    });
+    list.addEventListener('click', e => e.target.closest('[data-remove-contact]')?.closest('.site-contact').remove());
+    list.closest('form').addEventListener('reset', () => list.replaceChildren());
+})();

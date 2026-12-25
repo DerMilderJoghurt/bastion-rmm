@@ -38,7 +38,8 @@
     const cf = window.bastionFilter.attach(root.querySelector('table'), { items: matches, row, change: restart });
     function matches() {
         const q = $('[data-wu-search]').value.trim().toLowerCase(), cls = $('[data-wu-class]').value, dev = $('[data-wu-device]').value, cat = $('[data-wu-category]').value;
-        return rows.filter(u => (!cls || u.class === cls) && (!dev || u.deviceId === dev) && (!cat || u.category === cat)
+        const has = window.bastionPick.has;
+        return rows.filter(u => has(cls, u.class) && has(dev, u.deviceId) && has(cat, u.category)
             && (!q || [u.title, u.kb, u.device].some(v => (v || '').toLowerCase().includes(q))));
     }
     function row(u) {

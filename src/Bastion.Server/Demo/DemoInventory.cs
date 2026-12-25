@@ -7,7 +7,7 @@ namespace Bastion.Server.Demo;
 internal static class DemoInventory
 {
     /// <summary>Die Demo zeigt Geräte mit der Agent-Version, die zu diesem Server gehört. Nur dann ist alles freigeschaltet.</summary>
-    public const string AgentVersion = "0.80.1";
+    public const string AgentVersion = "0.82.0";
     internal const long MB = 1L << 20, GB = 1L << 30;
 
     private sealed record Release(string Version, string Build, string? Kb);
@@ -45,6 +45,13 @@ internal static class DemoInventory
         new("KeePass Password Safe 2.{1}", "DominikReichl.KeePass", "Dominik Reichl", ["2.60", "2.60", "2.53"], 12, "d3"),
         new("Microsoft Visual C++ v14 Redistributable (x64)", "Microsoft.VCRedist.2015+.x64", "Microsoft Corporation", ["14.50.35719.0", "14.50.35719.0", "14.42.34433.0"], 21, "*"),
     ];
+
+    /// <summary>Name und neueste Version eines Programms aus winget.</summary>
+    internal static (string Title, string Version) Newest(string winget)
+    {
+        var app = Apps.First(a => a.Winget == winget);
+        return (string.Format(System.Globalization.CultureInfo.InvariantCulture, app.Name, app.Versions[0], app.Versions[0].Split('.')[^1]), app.Versions[0]);
+    }
 
     private static readonly (string Name, string Version, string Publisher, int Size, string For)[] Others =
     [
@@ -139,8 +146,10 @@ internal static class DemoInventory
         else foreach (var p in Packages)
             if (software.FirstOrDefault(s => s.Name == p.Name) is { } s && m is { Behind: > 0, Os: "ubuntu" } && p.Old != p.Version) available.Add(new(p.Name, p.Name, null, "Sicherheit", null, null, "available", now.AddDays(-4), p.Name == "systemd", "apt", s.Version, p.Version));
         return new(now.AddMinutes(-40 - m.Index), m.Windows ? "Windows Update" : m.Mac ? "macOS" : "apt", available, history, null, 0, null, null, m is { Behind: 2 } || m.Index % 9 == 5, true, apps, m.Windows ? ["winget"] : m.Mac ? ["brew"] : ["apt"], m.Windows ? ["winget"] : [], Extras: extras,
-            Compared: m.Mac ? software.Select(s => s.Id).ToList() : null);
+            Compared: m.Mac ? software.Select(s => s.Id).ToList() : null, Failures: Busy.Contains(m.Name) ? [new("winget:7zip.7zip", Newest("7zip.7zip").Title, "winget", Newest("7zip.7zip").Version, now.AddHours(-26), "Es lief gerade eine andere Installation.", null, true)] : null);
     }
+    /// <summary>Hier scheiterte das Update von 7-Zip, siehe <see cref="DemoInstallErrors"/>.</summary>
+    internal static readonly string[] Busy = ["HL-KASSE-01", "KI-KASSE-01", "HAN-PC-HALLE"];
 
     public static AgentHealthDto Health(DemoMachine m, UpdateStateDto updates, DateTimeOffset now)
     {

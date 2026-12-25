@@ -1,3 +1,4 @@
+using Bastion.Server.Recent;
 using Bastion.Server.Agents;
 using Bastion.Server.Data;
 using Bastion.Server.Vulnerabilities;
@@ -152,14 +153,17 @@ public class ScanRuleTests
         VulnProgramEntity[] programs = [new() { Id = 1, Name = "Beispiel Editor", Group = "Beispiel Editor", Kind = "installed" }, new() { Id = 2, Name = "Muster Player", Group = "Muster Player", Kind = "portable" }];
         var range = CveId.Range("CVE-2025-80")!.First();
         VulnHit[] hits = [new(1, range.From, 4, true, false), new(1, 5, 2, false, false), new(2, 5, 3, false, false)];
-        List<VulnHit> Pick(VulnFilter f, bool? update = null) => VulnView.Pick(programs, hits, f, update, id => id == 2);
+        List<VulnHit> Pick(VulnFilter f, string? update = null) => VulnView.Pick(programs, hits, f, Picked.Parse(update), id => id == 2);
         Assert.Equal(3, Pick(new()).Count);
         Assert.Equal([hits[0]], Pick(new(Query: "2025-80")));
         Assert.Equal([hits[2]], Pick(new(Query: "player")));
-        Assert.Equal([hits[0], hits[2]], Pick(new(Severity: 3)));
-        Assert.Equal([hits[0]], Pick(new(Severity: VulnFilter.Exploited)));
-        Assert.Equal([hits[2]], Pick(new(Kind: "portable")));
-        Assert.Equal([hits[2]], Pick(new(), true));
+        Assert.Equal([hits[0], hits[2]], Pick(new(Severity: Picked.Parse("3"))));
+        Assert.Equal([hits[0]], Pick(new(Severity: Picked.Parse("9"))));
+        Assert.Equal([hits[2]], Pick(new(Kind: Picked.Parse("portable"))));
+        Assert.Equal([hits[2]], Pick(new(), "true"));
+        // Ausgeschlossen heißt: alles außer dem.
+        Assert.Equal([hits[1]], Pick(new(Severity: Picked.Parse("!3"))));
+        Assert.Equal([hits[1]], Pick(new(Severity: Picked.Parse("!9"), Kind: Picked.Parse("!portable"))));
         var counts = VulnCounts.Of(hits);
         // Dieselbe CVE in zwei Programmen zählt einmal, die Funde zählen beide.
         Assert.Equal((1, 1, 2, 3), (counts.Critical, counts.Medium, counts.Total, counts.Findings));

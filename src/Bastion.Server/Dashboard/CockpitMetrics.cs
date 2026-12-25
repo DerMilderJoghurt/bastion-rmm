@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Bastion.Server.Agents;
 using Bastion.Server.Assignments;
+using Bastion.Server.Customers;
 using Bastion.Server.Data;
 using Bastion.Server.Updates;
 using Bastion.Server.Pages;
@@ -18,20 +19,26 @@ namespace Bastion.Server.Dashboard;
 /// <param name="Devices">Geräte hinter der Zahl. Ein Klick öffnet genau diese Liste.</param>
 public sealed record TileValue(string Text, string Tone = "", string? Note = null, string? Href = null, IReadOnlyList<Guid>? Devices = null)
 {
+    /// <summary>Weitere Zahlen mit eigener Liste, die nicht zur ersten gehören.</summary>
+    public IReadOnlyList<TileExtra> Extras { get; init; } = [];
+
     /// <summary>Es gibt noch nichts zu zählen.</summary>
     public static TileValue None(string why) => new("–", "", why);
 }
 
+/// <param name="Title">Überschrift der Liste, die ein Klick öffnet: /?tile=…&amp;extra=…</param>
+public sealed record TileExtra(string Key, string Text, string Tone, string Title, IReadOnlyList<Guid> Devices);
+
 /// <summary>Gerät mit den Angaben, aus denen die Kacheln rechnen.</summary>
 public sealed record CockpitDevice(Guid Id, string Name, Guid? CustomerId, string Platform, string? Type, bool Online, DeviceState State, bool Maintenance,
-    DateTimeOffset? LastSeen, DateTimeOffset Created, AgentHealthDto? Health, int Problems, bool Outdated, string? Domain, string? Serial, bool Virtual, DateTimeOffset? Restart, bool ShowsAvailability = true)
+    DateTimeOffset? LastSeen, DateTimeOffset Created, AgentHealthDto? Health, int Problems, bool Outdated, string? Domain, string? Serial, bool Virtual, DateTimeOffset? Restart, bool ShowsAvailability = true, bool Watched = false)
 {
     public bool IsServer => Type == "Server";
     public bool IsWindows => Platform == "windows";
 }
 
 /// <summary>Berechnet die Kacheln des Cockpits (ab 0.55.0), aber nur die, die jemand sehen will: Manche lesen die ganze Software-Liste.</summary>
-public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionTracker tracker, IOptions<BastionOptions> options, OfflineSettings offline, RebootRules reboots, Updates.AgentReleases releases, Assignments.AvailabilityRules availability)
+public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionTracker tracker, IOptions<BastionOptions> options, OfflineSettings offline, RebootRules reboots, Updates.AgentReleases releases, Assignments.AvailabilityRules availability, Checks.AlarmBoard alarms)
 {
     private static readonly CultureInfo De = CultureInfo.GetCultureInfo("de-DE");
     private static readonly TimeSpan Month = TimeSpan.FromDays(30), Week = TimeSpan.FromDays(7);
@@ -59,7 +66,7 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
             };
             return new CockpitDevice(a.Id, a.Hostname, a.CustomerId, a.OsPlatform, entity.EffectiveDeviceType, online, DeviceState.For(entity, online, maintenance, _now, offline.Current), maintenance,
                 a.LastSeenUtc, a.CreatedUtc, HealthStore.Parse(a.HealthJson), IndexModel.ProblemCount(a.HealthJson) + (online && AgentUpdateStatus.BlockedFor(a.AgentUpdateJson, a.AgentVersion, _now) is not null ? 1 : 0), releases.PendingFor(a.Id, a.AgentVersion, AgentPackageCatalog.RidOf(a.OsPlatform, a.Architecture)) is not null, a.Domain, a.SerialNumber,
-                AssignmentEvaluator.LooksVirtual(a.Manufacturer, a.Model), a.ScheduledRestartUtc, availability.Shows(entity.EffectiveDeviceType, a.Id, a.SiteId, a.CustomerId));
+                AssignmentEvaluator.LooksVirtual(a.Manufacturer, a.Model), a.ScheduledRestartUtc, availability.Shows(entity.EffectiveDeviceType, a.Id, a.SiteId, a.CustomerId), entity.Watched);
         }).ToList();
     }
 
@@ -79,26 +86,40 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
         switch (key)
         {
             // ---- Überblick ----
-            case "total": return new(N(all.Count), "info", Href: "/");
-            case "online": return new(N(all.Count(d => d.Online)), "ok", "Jetzt verbunden", "/?quick=online");
-            case "faults":
-            {
-                int faults = all.Count(d => d.State.Fault), warnings = all.Count(d => d.State.Warning);
-                return new(N(faults), faults > 0 ? "bad" : warnings > 0 ? "warn" : "ok",
-                    "Server, die ohne Ankündigung fehlen" + (warnings > 0 ? $" · dazu {warnings} {(warnings == 1 ? "Warnung" : "Warnungen")}" : ""),
-                    faults == 0 && warnings > 0 ? "/?quick=warning" : "/?quick=fault");
-            }
+            // Die Geräteliste kennt auch Netzwerkgeräte und merkt sich Filter. Damit Zahl und Liste zusammenpassen, bekommt sie immer genau die gezählten Geräte.
+            case "total": return Devices(all, "info");
+            case "online": return Devices(all.Where(d => d.Online), "ok") with { Note = "Jetzt verbunden" };
             case "servers":
             {
-                int off = all.Count(d => d.IsServer && !d.Online), down = all.Count(d => d.IsServer && d.State.Key == "down"), removed = all.Count(d => d.IsServer && d.State.Key == "removed");
-                return new(N(off), off > down + removed ? "bad" : off > 0 ? "" : "ok", down + removed > 0 ? "davon " + string.Join(", ", new[] { down > 0 ? $"{down} kontrolliert heruntergefahren" : null, removed > 0 ? $"{removed} ohne Agent (deinstalliert)" : null }.OfType<string>()) : "Klick öffnet die Server-Liste", "/?quick=server,offline");
+                // Gezählt wird nur, was ohne Ankündigung fehlt. Wer etwas herunterfährt oder in Wartung setzt, weiß davon. Die Liste zeigt trotzdem alles, was nicht online ist.
+                // Clients zählen nur, wenn ihre Überwachung eingeschaltet ist. Server ohne Überwachung stehen in der Liste, aber nicht in der Zahl.
+                var network = await NetworkOfflineAsync(s.Access, ct);
+                var gone = all.Where(d => !d.Online && (d.IsServer || d.Watched)).ToList();
+                var missing = gone.Where(d => d.State.Key == "offline").ToList();
+                int servers = missing.Count(d => d is { Maintenance: false, IsServer: true, Watched: true }), clients = missing.Count(d => d is { Maintenance: false, IsServer: false }), devices = network.Count(d => !d.Maintenance), removed = gone.Count(d => d.State.Key == "removed");
+                List<Guid> down = Ids(gone.Where(d => d.State.Key == "down")), idle = Ids(missing.Where(d => d is { Maintenance: false, Watched: false })), care = [.. Ids(missing.Where(d => d.Maintenance)), .. network.Where(d => d.Maintenance).Select(d => d.Id)];
+                return new(N(servers + clients + devices), servers + clients + devices > 0 ? "bad" : "ok", OfflineNote(servers, devices, clients) + (removed > 0 ? $" · {N(removed)} ohne Agent (deinstalliert)" : ""),
+                    Devices: [.. Ids(gone), .. network.Select(d => d.Id)])
+                {
+                    Extras = [
+                        .. down.Count > 0 ? [new TileExtra("down", $"{N(down.Count)} heruntergefahren", "info", "Heruntergefahren", down)] : Array.Empty<TileExtra>(),
+                        .. care.Count > 0 ? [new TileExtra("care", $"{N(care.Count)} in Wartung", "warn", "Offline und in Wartung", care)] : Array.Empty<TileExtra>(),
+                        .. idle.Count > 0 ? [new TileExtra("idle", $"{N(idle.Count)} ohne Überwachung", "", "Server offline, Überwachung ausgeschaltet", idle)] : Array.Empty<TileExtra>()],
+                };
             }
-            case "clients": return new(N(all.Count(d => !d.IsServer && !d.Online)), "", "Notebooks und Desktops, Klick öffnet die Liste", "/?quick=workstation,offline");
+            case "clients": return Devices(all.Where(d => !d.IsServer && !d.Online), "") with { Note = "Notebooks und Desktops" };
+            case "alarms":
+            {
+                var rows = await alarms.RowsAsync(db, UserAccess.FilterDevices(db.Agents, s.Access, Permissions.ChecksView), NetworkDevices.NetworkDeviceService.Filter(db.NetworkDevices, s.Access, Permissions.ChecksView), _ => false, ct);
+                var open = rows.Where(r => r.Situation == "open").ToList();
+                int bad = open.Count(r => r.Severity == "bad"), warn = open.Count - bad, handled = rows.Count(r => r.Bad) - open.Count;
+                return new(N(open.Count), bad > 0 ? "bad" : warn > 0 ? "warn" : "ok", (open.Count == 0 ? "Nichts offen" : $"{N(bad)} kritisch, {Count(warn, "Warnung", "Warnungen")}") + (handled > 0 ? $" · {N(handled)} bestätigt oder zurückgestellt" : ""), "/alarms?view=list&z=open");
+            }
             case "customers": return new(N(await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), s.Access, Permissions.CustomersView).CountAsync(ct)), "info", Href: "/customers");
             case "impaired":
             {
                 int count = all.Count(d => d.Problems > 0), old = all.Count(d => d.Outdated);
-                return new(N(count), count > 0 ? "warn" : "ok", "Wiederholte Fehler oder hängendes Update" + (old > 0 ? $" · {old} mit veraltetem Agent" : ""), "/?quick=problems");
+                return new(N(count), count > 0 ? "warn" : "ok", "Wiederholte Fehler oder hängendes Update" + (old > 0 ? $" · dazu {old} mit veraltetem Agent" : ""), Devices: Ids(all.Where(d => d.Problems > 0)));
             }
 
             // ---- Geräte & Verfügbarkeit ----
@@ -106,8 +127,8 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
             case "offline-7d": return Offline(all, Week);
             case "server-uptime":
             {
-                var online = await s.PeriodsAsync(ct);
-                var shares = all.Where(d => d.IsServer && d.LastSeen is not null).Select(d => Availability.Share(online[d.Id], Max(_now - Month, d.Created), _now)).OfType<double>().ToList();
+                var (online, care) = (await s.PeriodsAsync(ct), await s.CareAsync(ct));
+                var shares = all.Where(d => d.IsServer && d.LastSeen is not null).Select(d => Availability.Share(online[d.Id], Max(_now - Month, d.Created), _now, care[d.Id])).OfType<double>().ToList();
                 if (shares.Count == 0) return TileValue.None("Noch keine Server mit Verlauf");
                 var mean = shares.Average();
                 return new(Percent(mean), mean >= .99 ? "ok" : mean >= .95 ? "warn" : "bad", $"{Count(shares.Count, "Server", "Server")}, letzte 30 Tage");
@@ -133,13 +154,16 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
             }
             case "new": return Devices(all.Where(d => d.Created > _now - Month), "info");
             case "removed":
-                return new(N(await db.AuditLog.AsNoTracking().CountAsync(e => e.TimeUtc > _now - Month && (e.Action == "device.remove" || e.Action == "device.uninstall"), ct)), "info", Href: "/audit");
-            case "maintenance": { var n = all.Count(d => d.Maintenance); return new(N(n), n > 0 ? "warn" : "", Href: "/?quick=maintenance"); }
+            {
+                var from = MonthStart;
+                return new(N(await db.AuditLog.AsNoTracking().CountAsync(e => e.TimeUtc >= from && Removals.Contains(e.Action), ct)), "info", Href: Feed(from, Removals));
+            }
+            case "maintenance": return Devices(all.Where(d => d.Maintenance), "warn", "");
             case "maintenance-customers":
             {
                 var list = all.Where(d => d.Maintenance && d.CustomerId is not null).ToList();
                 var n = list.DistinctBy(d => d.CustomerId).Count();
-                return new(N(n), n > 0 ? "warn" : "", Devices: Ids(list));
+                return new(N(n), n > 0 ? "warn" : "", n > 0 ? $"mit {Count(list.Count, "Gerät", "Geräten")} in Wartung" : null, Devices: Ids(list));
             }
 
             // ---- Updates ----
@@ -251,16 +275,17 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
                 var known = all.Where(d => d.Health?.Security?.BitLocker is not null).ToList();
                 return known.Count == 0 ? NewAgent : Missing(known, d => d.Health!.Security!.BitLocker == true, "ohne BitLocker");
             }
-            case "login-failed": { var (failed, _) = await s.LoginsAsync(ct); return new(N(failed), failed > 0 ? "warn" : "ok", "Letzte 30 Tage", "/audit?q=login.failed"); }
+            case "login-failed": { var (failed, _) = await s.LoginsAsync(ct); return new(N(failed), failed > 0 ? "warn" : "ok", "Letzte 30 Tage", Feed(MonthStart, FailedLogins)); }
             case "login-failed-share":
             {
                 var (failed, ok) = await s.LoginsAsync(ct);
-                return failed + ok == 0 ? TileValue.None("Noch keine Anmeldungen") : new(Percent((double)failed / (failed + ok)), failed > 0 ? "warn" : "ok", $"{N(failed)} von {N(failed + ok)}, letzte 30 Tage", "/audit?q=login.failed");
+                return failed + ok == 0 ? TileValue.None("Noch keine Anmeldungen") : new(Percent((double)failed / (failed + ok)), failed > 0 ? "warn" : "ok", $"{N(failed)} von {N(failed + ok)}, letzte 30 Tage", Feed(MonthStart, FailedLogins));
             }
 
             // ---- Fernwartung & Planung ----
-            case "remote-count": return new(N((await s.RemoteAsync(ct)).Count), "info", "Letzte 7 Tage");
-            case "remote-hours": return new((await s.RemoteAsync(ct)).Sum(t => t.TotalHours).ToString("0.0", De), "info", "Letzte 7 Tage");
+            // Im Activity Feed steht alles. Wer nur einen Teil der Kunden sieht, bekommt deshalb keinen Link.
+            case "remote-count": return new(N((await s.RemoteAsync(ct)).Count), "info", "Letzte 7 Tage", s.SeesAll ? Feed(WeekStart, ["remote.end"], "ok") : null);
+            case "remote-hours": return new((await s.RemoteAsync(ct)).Sum(t => t.TotalHours).ToString("0.0", De), "info", "Letzte 7 Tage", s.SeesAll ? Feed(WeekStart, ["remote.end"], "ok") : null);
             case "restarts": return Devices(all.Where(d => d.Restart > _now && d.Restart < _now + Week), "info", "");
 
             // ---- Inventar ----
@@ -298,7 +323,7 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
             case "sites":
             {
                 var customers = s.Access.CustomerIds(Permissions.CustomersView);
-                return new(N(await db.Sites.AsNoTracking().CountAsync(x => customers == null || customers.Contains(x.CustomerId), ct)), "info", Href: "/customers");
+                return new(N(await db.Sites.AsNoTracking().CountAsync(x => customers == null || customers.Contains(x.CustomerId), ct)), "info", "Nach Kunden sortiert", "/customers");
             }
         }
         return null;
@@ -307,10 +332,39 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
     // ---- Bausteine ----
     private static TileValue NewAgent => TileValue.None("Kommt mit dem nächsten Inventar, braucht Agent 0.54.0");
 
+    /// <summary>So steht ein entferntes Gerät im Activity Feed. Die Anforderung einer Deinstallation zählt nicht mit, denn sie lässt sich noch abbrechen.</summary>
+    internal static readonly string[] Removals = ["device.remove", "device.uninstalled", "device.remove.expired", "netdevice.remove"], FailedLogins = ["login.failed", "login.2fa.failed", "login.locked"];
+
+    /// <summary>Auf die Minute, so genau ist auch der Zeitraum im Activity Feed. Sonst zählt die Kachel anders als die Liste dahinter.</summary>
+    private DateTimeOffset MonthStart => Minute(_now - Month);
+    private DateTimeOffset WeekStart => Minute(_now - Week);
+    private static DateTimeOffset Minute(DateTimeOffset t) => new(t.Ticks - t.Ticks % TimeSpan.TicksPerMinute, t.Offset);
+    private static string Feed(DateTimeOffset from, string[] actions, string? result = null)
+        => "/audit?" + string.Join('&', actions.Select(a => "action=" + a)) + (result is null ? "" : "&result=" + result) + "&from=" + Uri.EscapeDataString(from.ToLocalTime().ToString("yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture));
+
     private static TileValue Devices(IEnumerable<CockpitDevice> list, string tone, string? toneIfNone = null)
     {
         var ids = Ids(list);
         return new(N(ids.Count), ids.Count > 0 ? tone : toneIfNone ?? tone, Devices: ids);
+    }
+
+    /// <summary>Woraus sich die Zahl der Ausfälle zusammensetzt.</summary>
+    internal static string OfflineNote(int servers, int network, int clients = 0)
+    {
+        List<string> parts = [];
+        if (servers > 0) parts.Add($"{N(servers)} Server");
+        if (clients > 0) parts.Add(Count(clients, "Client", "Clients"));
+        if (network > 0) parts.Add(Count(network, "Netzwerkgerät", "Netzwerkgeräte"));
+        return parts.Count == 0 ? "Nichts ist ausgefallen" : string.Join(", ", parts);
+    }
+
+    /// <summary>Netzwerkgeräte, die gerade nicht antworten. Ohne überwachendes Gerät ist der Zustand unbekannt, dann fehlen sie hier, ebenso mit ausgeschalteter Überwachung.</summary>
+    private async Task<List<(Guid Id, bool Maintenance)>> NetworkOfflineAsync(EffectiveAccess access, CancellationToken ct)
+    {
+        var found = await NetworkDevices.NetworkDeviceService.Filter(db.NetworkDevices.AsNoTracking(), access)
+            .Where(d => d.Online == false && d.OfflineMonitoring && d.MonitorId != null && (d.Ping || d.Snmp || d.Tr064)).OrderBy(d => d.Name).Select(d => new { d.Id, d.MonitorId }).ToListAsync(ct);
+        var maintained = found.Count == 0 ? [] : await Checks.CheckService.MaintainedAsync(db, null, _now, ct);
+        return found.Where(d => tracker.IsConnected(d.MonitorId!.Value)).Select(d => (d.Id, maintained.Contains(d.Id))).ToList();
     }
 
     private TileValue Offline(IReadOnlyList<CockpitDevice> all, TimeSpan limit)
@@ -390,10 +444,16 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
         public Guid[] Ids { get; } = devices.Select(d => d.Id).ToArray();
         public Guid[] SoftwareIds => devices.Where(d => access.Has(Permissions.SoftwareView, d.CustomerId)).Select(d => d.Id).ToArray();
 
+        /// <summary>Darf alle Geräte und den Activity Feed sehen. Dann zählen auch Einträge zu Geräten, die es nicht mehr gibt.</summary>
+        public bool SeesAll { get; } = access.HasGlobal(Permissions.AuditView) && access.HasGlobal(Permissions.DevicesView);
+
         private ILookup<Guid, Period>? _periods;
         public async Task<ILookup<Guid, Period>> PeriodsAsync(CancellationToken ct)
             => _periods ??= (await AvailabilityLog.Since(db, now - Month).Where(p => Ids.Contains(p.AgentId)).OrderBy(p => p.StartUtc)
                 .Select(p => new { p.AgentId, p.StartUtc, p.EndUtc, p.EndKind }).ToListAsync(ct)).ToLookup(p => p.AgentId, p => new Period(p.StartUtc, p.EndUtc ?? now, p.EndUtc != null && AvailabilityReport.IsPlanned(p.EndKind)));
+
+        /// <summary>Zeiten im Wartungsmodus.</summary>
+        public Task<ILookup<Guid, MaintenanceLog.Span>> CareAsync(CancellationToken ct) => MaintenanceLog.ForAsync(db, db.Agents.Where(a => Ids.Contains(a.Id)), now - Month, ct);
 
         private List<UpdateEventEntity>? _events;
         public async Task<List<UpdateEventEntity>> EventsAsync(CancellationToken ct)
@@ -413,14 +473,14 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
         private List<TimeSpan>? _remote;
         /// <summary>Dauer der zustande gekommenen Fernwartungen der letzten sieben Tage.</summary>
         public async Task<List<TimeSpan>> RemoteAsync(CancellationToken ct)
-            => _remote ??= (await db.AuditLog.AsNoTracking().Where(e => e.TimeUtc > now - Week && e.Action == "remote.end" && e.Success == true && e.AgentId != null && Ids.Contains(e.AgentId.Value))
-                .Select(e => e.Details).ToListAsync(ct)).Select(RelayEndpoints.ParseDuration).OfType<TimeSpan>().ToList();
+            => _remote ??= (await db.AuditLog.AsNoTracking().Where(e => e.TimeUtc >= Minute(now - Week) && e.Action == "remote.end" && e.Success == true && (SeesAll || (e.AgentId != null && Ids.Contains(e.AgentId.Value))))
+                .Select(e => e.Details).ToListAsync(ct)).Select(d => RelayEndpoints.ParseDuration(d) ?? TimeSpan.Zero).ToList();
 
         private (int, int)? _logins;
         public async Task<(int Failed, int Ok)> LoginsAsync(CancellationToken ct)
         {
             if (_logins is { } known) return known;
-            var counts = await db.AuditLog.AsNoTracking().Where(e => e.TimeUtc > now - Month && (e.Action == "login" || e.Action == "login.recovery" || e.Action == "login.failed" || e.Action == "login.2fa.failed" || e.Action == "login.locked"))
+            var counts = await db.AuditLog.AsNoTracking().Where(e => e.TimeUtc >= Minute(now - Month) && (e.Action == "login" || e.Action == "login.recovery" || FailedLogins.Contains(e.Action)))
                 .GroupBy(e => e.Action).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct);
             var ok = counts.Where(c => c.Key is "login" or "login.recovery").Sum(c => c.Count);
             return (_logins = (counts.Sum(c => c.Count) - ok, ok)).Value;
@@ -439,16 +499,26 @@ public readonly record struct Period(DateTimeOffset Start, DateTimeOffset End, b
 /// <summary>Rechnet mit den Verbindungszeiträumen eines Geräts, die nach Beginn sortiert sind.</summary>
 public static class Availability
 {
-    /// <summary>Anteil der Zeit mit Verbindung. Zeit nach kontrolliertem Herunterfahren zählt nicht mit; null, wenn nichts übrig bleibt.</summary>
-    public static double? Share(IEnumerable<Period> periods, DateTimeOffset from, DateTimeOffset to)
+    /// <summary>Anteil der Zeit mit Verbindung. Zeit nach kontrolliertem Herunterfahren und Zeit ohne Verbindung im Wartungsmodus zählt nicht mit; null, wenn nichts übrig bleibt.</summary>
+    public static double? Share(IEnumerable<Period> periods, DateTimeOffset from, DateTimeOffset to, IEnumerable<MaintenanceLog.Span>? maintenance = null)
     {
         if (to <= from) return null;
         var list = Merge(periods, from, to);
-        // Was auf ein kontrolliertes Herunterfahren folgt, bis das Gerät wiederkommt.
-        var off = list.Select((p, i) => p.Planned ? ((i + 1 < list.Count ? list[i + 1].Start : to) - p.End).TotalSeconds : 0).Sum();
+        var care = MaintenanceLog.Merge(maintenance ?? []);
+        double off = 0;
+        var (last, planned) = (from, false);
+        foreach (var p in list.Append(new(to, to)))
+        {
+            // Was auf ein kontrolliertes Herunterfahren folgt, bis das Gerät wiederkommt, sonst nur der Teil im Wartungsmodus.
+            if (p.Start > last) off += planned ? (p.Start - last).TotalSeconds : care.Sum(c => Math.Max(0, (Min(c.End, p.Start) - Max(c.Start, last)).TotalSeconds));
+            (last, planned) = (p.End, p.Planned);
+        }
         var total = (to - from).TotalSeconds - off;
         return total <= 0 ? null : list.Sum(p => (p.End - p.Start).TotalSeconds) / total;
     }
+
+    private static DateTimeOffset Max(DateTimeOffset a, DateTimeOffset b) => a > b ? a : b;
+    private static DateTimeOffset Min(DateTimeOffset a, DateTimeOffset b) => a < b ? a : b;
 
     /// <summary>Kalendertage (Zeitzone des Servers) mit Verbindung und alle Tage.</summary>
     public static (int With, int Total) Days(IEnumerable<Period> periods, DateTimeOffset from, DateTimeOffset to)

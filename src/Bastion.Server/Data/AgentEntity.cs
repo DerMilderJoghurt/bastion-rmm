@@ -34,8 +34,8 @@ public sealed class AgentEntity : Customers.IMaintainable
     public DateTimeOffset? ShutdownUtc { get; set; }
     /// <summary>Bis hierher liegt das Agent-Log auf dem Server (ab 0.74.0), siehe <see cref="Bastion.Shared.Contracts.AgentLogPart"/>.</summary>
     public string? LogPosition { get; set; }
-    /// <summary>Server: Warnung und Störung zeigen, wenn er ohne Ankündigung fehlt (ab 0.47.0).</summary>
-    public bool OfflineMonitoring { get; set; } = true;
+    /// <summary>Warnung und Störung zeigen, wenn das Gerät ohne Ankündigung fehlt (ab 0.47.0 für Server, ab 0.76.1 für alle); null = Vorgabe, siehe <see cref="Watched"/>.</summary>
+    public bool? OfflineMonitoring { get; set; }
     public string? LastRemoteIp { get; set; }
     /// <summary>Vom Agent erfragte öffentliche IPv4, wenn <see cref="LastRemoteIp"/> keine ist (ab 0.51.0).</summary>
     public string? PublicIp { get; set; }
@@ -86,6 +86,8 @@ public sealed class AgentEntity : Customers.IMaintainable
 
     /// <summary>Angezeigter Gerätetyp: vom Admin gesetzt oder erkannt.</summary>
     // Linux zählt immer als Server, außer der Admin setzt es anders (ab 0.21.0).
+    /// <summary>Server überwacht Bastion von selbst. Arbeitsplätze dürfen aus sein, dort muss es jemand einschalten.</summary>
+    public bool Watched => OfflineMonitoring ?? EffectiveDeviceType == "Server";
     public string? EffectiveDeviceType => Normalize(DeviceTypeOverride ?? (OsPlatform == "linux" ? "Server" : DeviceType));
 
     /// <summary>Bastion unterscheidet nur Server und Workstation.</summary>

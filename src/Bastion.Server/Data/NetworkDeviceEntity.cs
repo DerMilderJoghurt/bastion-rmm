@@ -41,6 +41,9 @@ public sealed class NetworkDeviceEntity
     public int SnmpWalkMax { get; set; } = Bastion.Shared.Contracts.SnmpTypes.DefaultCount;
     public bool SnmpWalkVendor { get; set; } = true;
 
+    /// <summary>Alarm und Zählung im Cockpit, wenn es nicht mehr antwortet (ab 0.76.1). Gilt auch für den automatischen Ping-Check.</summary>
+    public bool OfflineMonitoring { get; set; } = true;
+
     // ---- Ergebnis der letzten Abfragen ----
     /// <summary>null = noch nie geprüft.</summary>
     public bool? Online { get; set; }

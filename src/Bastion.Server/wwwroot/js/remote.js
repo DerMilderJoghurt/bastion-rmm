@@ -576,9 +576,27 @@
         pasteWaiter(files.length ? { files } : { text: ev.clipboardData?.getData('text/plain') ?? '' });
     });
     const shortcuts = window.bastionRemoteKeys(root, canvas, () => open, prefs, savePrefs, toast);
+    // Konsole einer Hyper-V-VM (ab 0.76.1): vmconnect kennt kein Einfügen, deshalb tippt Strg+V den Text. Mit Umschalt geht das Kürzel selbst an die VM.
+    const vmConsole = root.dataset.vm === '1';
+    function vmPaste(ev) {
+        const free = () => { for (const c of new Set([...pressed.values(), 'ControlLeft', 'ShiftLeft'])) key(c, false); };
+        if (ev.repeat) { ev.preventDefault(); return; }
+        if (ev.shiftKey) {
+            ev.preventDefault();
+            queue(() => { free(); key('ControlLeft', true); key('KeyV', true); key('KeyV', false); key('ControlLeft', false); });
+            return;
+        }
+        const got = new Promise(resolve => { pasteWaiter = resolve; setTimeout(() => resolve(null), 250); }).finally(() => { pasteWaiter = null; });
+        queue(async () => {
+            const clip = await got, text = clip ? clip.text : await localClipboard();
+            free();
+            if (text) typeKeys(text); else toast('In der Zwischenablage ist kein Text.');
+        });
+    }
     canvas.addEventListener('keydown', ev => {
         if (shortcuts.hello(ev) || macCharacter(ev)) { ev.preventDefault(); return; }
         const code = target(ev.code);
+        if (vmConsole && ev.key.toLowerCase() === 'v' && (ev.ctrlKey || ev.metaKey) && !ev.altKey) { vmPaste(ev); return; }
         const isPaste = ev.code === 'KeyV' && (ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.repeat;
         // Strg+V nicht abfangen, damit der Browser das Paste-Ereignis auslöst.
         if (!isPaste) ev.preventDefault();
@@ -799,7 +817,8 @@
     toTab.hidden = !bastionPopup.floating();
     toTab.addEventListener('click', () => {
         const monitor = displayInfo?.monitor ?? new URLSearchParams(location.search).get('monitor');
-        if (!window.open(location.pathname + (monitor == null || monitor === '' ? '' : `?monitor=${monitor}`), '_blank')) { toast('Der Browser hat den neuen Tab blockiert'); return; }
+        const query = new URLSearchParams({ ...(monitor == null || monitor === '' ? {} : { monitor }), ...(vmConsole ? { vm: 'true' } : {}) }).toString();
+        if (!window.open(location.pathname + (query && '?' + query), '_blank')) { toast('Der Browser hat den neuen Tab blockiert'); return; }
         closedByUser = true;
         ws?.close(1000, 'In Tab verschoben');
         bastionPopup.leave(() => { });

@@ -16,11 +16,12 @@ internal static class AssignmentPick
         return Pick(facts, entities, rules, loose, evaluator);
     }
 
-    public static async Task<(List<AssignmentRuleEntity> Entities, AssignmentEvaluator Evaluator, List<DeviceFacts> Devices)> LoadAsync(BastionDbContext db, IQueryable<AgentEntity> agents, CancellationToken ct)
+    /// <param name="globals">Zum Ausprobieren andere globale Ausnahmen als die gespeicherten.</param>
+    public static async Task<(List<AssignmentRuleEntity> Entities, AssignmentEvaluator Evaluator, List<DeviceFacts> Devices)> LoadAsync(BastionDbContext db, IQueryable<AgentEntity> agents, CancellationToken ct, IEnumerable<string>? fields = null, IReadOnlyList<AssignmentException>? globals = null)
     {
         var entities = await db.AssignmentRules.AsNoTracking().ToListAsync(ct);
         var definitions = entities.ToDictionary(r => r.Id, RuleDefinition.From);
-        return (entities, new(definitions, await AssignmentLoader.CustomTypesAsync(db, ct), globals: await GlobalExceptions.LoadAsync(db, ct), limits: await AssignmentLoader.LimitsAsync(db, ct)), await AssignmentLoader.DevicesAsync(db, agents, AssignmentLoader.UsedFields(entities), ct));
+        return (entities, new(definitions, await AssignmentLoader.CustomTypesAsync(db, ct), globals: globals ?? await GlobalExceptions.LoadAsync(db, ct), limits: await AssignmentLoader.LimitsAsync(db, ct)), await AssignmentLoader.DevicesAsync(db, agents, AssignmentLoader.UsedFields(entities).Union(fields ?? []).ToHashSet(), ct));
     }
 
     /// <summary>Alle Regeln aus der Liste, die für dieses Gerät gelten.</summary>

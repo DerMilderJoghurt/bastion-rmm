@@ -196,7 +196,7 @@ internal static class LinuxHardware
         if (date is not null && DateTime.TryParseExact(date, "MM/dd/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)) date = d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         return new FirmwareDto(model, logical, physical, Math.Max(1, sockets.Count), System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString().ToUpperInvariant(),
             Dmi("bios_vendor"), Dmi("bios_version"), date, Dmi("board_vendor"), Dmi("board_name"), Dmi("board_serial"),
-            int.TryParse(Dmi("chassis_type"), out var chassis) ? chassis : null);
+            int.TryParse(Dmi("chassis_type"), out var chassis) ? chassis : null, Dmi("product_uuid"));
     }
 
     /// <summary>Speicherriegel aus dmidecode (nur als root, nur wenn installiert).</summary>

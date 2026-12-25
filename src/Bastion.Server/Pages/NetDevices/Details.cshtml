@@ -33,7 +33,8 @@
         b.InnerHtml.Append(Texts.Say(label));
         return b;
     }
-    var checks = string.Join(", ", new[] { d.Ping ? "Ping" : null, d.Snmp ? $"SNMP v{d.SnmpVersion}" : null, d.Tr064 ? "TR-064" : null }.Where(x => x is not null));
+    var others = string.Join(", ", new[] { d.Ping && Model.PingEvery is null ? "Ping" : null, d.Snmp ? $"SNMP v{d.SnmpVersion}" : null, d.Tr064 ? "TR-064" : null }.Where(x => x is not null));
+    var checks = string.Join(" · ", new[] { Model.PingEvery is { } every ? $"Ping {Texts.Say(every)}" : null, others.Length > 0 ? Texts.Say($"{others} jede Minute") : null }.Where(x => x is not null));
 }
 @if (TempData["Message"] is string done) { <div class="notice info" data-toast="ok" data-toast-title="@d.Name">@done</div> }
 @if (TempData["ActionError"] is string problem) { <div class="notice error-box" data-toast="error" data-toast-title="@d.Name">@problem</div> }
@@ -42,7 +43,7 @@
 
 <div class="page-head">
     <div>
-        <h1 class="net-title"><span class="kic kc-@kind.Color">@Ico(kind.Icon)</span> @Data(d.Name) <span data-live="status"><span class="status @Model.State.Key" data-tip="@Model.State.Hint">@Model.State.Label</span></span></h1>
+        <h1 class="net-title"><span class="kic kc-@kind.Color">@Ico(kind.Icon)</span> @Data(d.Name) @await Stars.ButtonAsync("network", d.Id) <span data-live="status"><span class="status @Model.State.Key" data-tip="@Model.State.Hint">@Model.State.Label</span></span></h1>
         <p class="summary">@NetworkDeviceKinds.Class · @kind.Label · <span class="mono">@d.Host</span></p>
     </div>
     <div class="head-actions" data-locks="@locks" data-network-link="@Texts.Json(link)" data-id="@d.Id" data-name="@d.Name">
@@ -83,9 +84,14 @@
     {
         <div class="notice warn-box"><strong>Kein Überwachungsgerät.</strong> Das Gerät mit Agent, das dieses hier abgefragt hat, gibt es nicht mehr oder es gehört zu einem anderen Kunden. Wähle unter „Bearbeiten“ ein neues.</div>
     }
+    else if (!link.MonitorOnline)
+    {
+        <div class="notice error-box net-away"><strong>Überwachungsgerät ausgefallen.</strong> <a href="/devices/@link.Monitor">@link.MonitorName</a> ist @(Model.MonitorSince is { } gone ? $"seit {Local(gone)} (seit {NetworkDeviceFormat.Duration((long)(DateTimeOffset.UtcNow - gone).TotalSeconds)})" : "gerade") nicht verbunden. Solange prüft niemand dieses Netzwerkgerät, ob es läuft, ist deshalb nicht bekannt.@(d.LastSeenUtc is { } seen ? $" Letzte Antwort: {Local(seen)}." : "")</div>
+    }
     else if (d.Problem is not null) { <div class="notice warn-box"><strong>Letzte Abfrage:</strong> @d.Problem</div> }
 </div>
 
+@if (Model.CanChecks) { <partial name="_Checks" model='new Bastion.Server.Checks.ChecksPanel(link.Href, Model.ChecksJson, Model.CanEditChecks, Network: true)' /> }
 <div class="device-grid">
     <div class="device-main">
         @if (d.Snmp || system is not null)
@@ -209,6 +215,7 @@
                 <div class="table-scroll" data-no-fit hidden><table class="devices" data-cols="device-mibs">
                     <thead><tr>@if (Model.CanMibs) { <th class="sel"></th> }<th>Datei</th><th>Modul</th><th>Erkannte OIDs</th><th>Hochgeladen</th>@if (Model.CanMibs) { <th data-filter="off"></th> }</tr></thead><tbody></tbody></table></div>
                 <p class="empty flat" data-mibs-empty></p>
+                <div class="mib-missing" data-mibs-missing hidden></div>
             </section>
         }
         @if (features?.Wlans is { Count: > 0 } wlans)
@@ -317,9 +324,13 @@
         </section>
         <section class="card tile">
             <h2 class="with-icon">@Ico("M3 12h4l3-8 4 16 3-8h4") Überwachung</h2>
+            <form method="post" asp-page-handler="OfflineMonitoring" asp-route-id="@d.Id">
+                <label class="asg-switch"><input type="checkbox" name="on" value="true" checked="@d.OfflineMonitoring" disabled="@(!Model.CanEdit)" onchange="this.form.requestSubmit()" /><span class="asg-switch-track"></span> Überwachen, ob das Netzwerkgerät offline geht</label>
+            </form>
+            <p class="muted fine">@(d.OfflineMonitoring ? "Antwortet es nicht mehr, gibt es einen Alarm." : "Es wird nur als offline angezeigt, ohne Alarm. Checks, die du selbst angelegt hast, melden sich trotzdem.")</p>
             <dl class="facts right" data-live="monitoring">
                 <dt>Überwacht durch</dt><dd>@if (link.Monitor is { } m) { <a href="/devices/@m">@link.MonitorName</a> @if (!link.MonitorOnline) { <span class="status offline">Offline</span> } } else { <span>–</span> }</dd>
-                <dt>Prüfung</dt><dd>@(checks.Length > 0 ? checks + ", jede Minute" : "aus")</dd>
+                <dt>Prüfung</dt><dd>@(checks.Length > 0 ? checks : "aus")</dd>
                 <dt>Ping</dt><dd>@(d.PingMs is { } ms ? NetworkDeviceFormat.Ms(ms) : "–")</dd>
                 <dt>Letzte Antwort</dt><dd>@Local(d.LastSeenUtc)</dd>
                 @if (d.Snmp || d.Tr064)

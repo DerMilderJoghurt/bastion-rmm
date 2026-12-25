@@ -43,6 +43,10 @@ public sealed class SnmpReading
         .GroupBy(n => n!.Module!, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
     private IReadOnlyDictionary<string, int>? _modules;
 
+    /// <summary>Hersteller, deren MIBs hier noch fehlen (ab 0.76.1).</summary>
+    public IReadOnlyList<MissingMibs> Missing => _missing ??= MibVendors.Missing(_values.Where(v => !IsNamed(v.Oid)).Select(v => v.Oid));
+    private IReadOnlyList<MissingMibs>? _missing;
+
     /// <summary>So, wie das Gerät sie gemeldet hat, nur mit Namen dazu.</summary>
     public IEnumerable<object> Raw() => _values.Select(v => (object)new { oid = v.Oid, name = Row(v).Name is { Length: > 0 } name ? name : null, type = v.Type, value = v.Value });
 

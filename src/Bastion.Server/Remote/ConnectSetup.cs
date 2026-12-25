@@ -47,6 +47,10 @@ public sealed class ConnectSetup(IOptions<BastionOptions> options, IWebHostEnvir
     public string? UpdateFor(ConnectSession session)
         => session is { OnAgent: null, ClientVersion: { } installed } && Available && System.Version.TryParse(Version, out var own) && own > installed ? Version : null;
 
+    /// <summary>Kennt dieser Server keine neuere Version? null, solange sich noch nichts gemeldet hat oder das Setup fehlt.</summary>
+    public bool? IsCurrent(ConnectSession session)
+        => session.ClientVersion is { } installed && Available && System.Version.TryParse(Version, out var own) ? own <= installed : null;
+
     public async Task<byte[]> BuildAsync(string serverUrl, string? thumbprint, CancellationToken ct)
         => Append(await File.ReadAllBytesAsync(Path.Combine(Directory, FileName), ct), serverUrl, thumbprint);
 

@@ -86,7 +86,7 @@ public static partial class ProxmoxActions
             Number(status, "mem") ?? 0, memory * 1024 * 1024 ?? Number(status, "maxmem") ?? 0,
             vm ? Number(config, "balloon") is { } b ? b * 1024 * 1024 : null : null,
             vm ? null : Number(config, "swap") is { } swap ? swap * 1024 * 1024 : null,
-            nets, disks);
+            nets, disks, vm && Text(config, "smbios1") is { } smbios ? Part(smbios, "uuid") : null);
     }
 
     /// <summary>„virtio=BC:24:11:00:00:01,bridge=vmbr0,tag=20“ bzw. „name=eth0,bridge=vmbr0,hwaddr=…,ip=dhcp“</summary>

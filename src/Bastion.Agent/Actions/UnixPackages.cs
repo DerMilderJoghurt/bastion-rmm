@@ -411,19 +411,37 @@ public static partial class UnixPackages
         return user is "" or "root" or "loginwindow" || !Regex.IsMatch(user, @"^[A-Za-z0-9._-]+$") ? null : user;
     }
 
-    /// <summary>App, die ohne Homebrew installiert wurde, durch die aktuelle Fassung aus Homebrew ersetzen (ab 0.67.0).</summary>
+    /// <summary>Lädt die neue Fassung schon herunter, solange die alte App noch da ist und geöffnet sein darf.</summary>
+    internal static async Task<string?> FetchCaskAsync(string token, OutputLog log)
+    {
+        if (!ValidName(token)) return "Ungültiger Paketname.";
+        if (BrewPath() is not { } brew) return "Homebrew ist nicht installiert.";
+        if (await BrewOwnerAsync(brew) is not { } user) return "Der Besitzer der Homebrew-Installation ließ sich nicht ermitteln.";
+        var (code, output) = await log.RunAsync(BrewAs(user, brew, "fetch", "--cask", token), TimeSpan.FromMinutes(60));
+        return code == 0 ? null : $"brew meldet {code}: {LastLine(output)}";
+    }
+
+    private static ProcessStartInfo BrewAs(string user, string brew, params string[] args)
+    {
+        var psi = new ProcessStartInfo("/usr/bin/sudo") { WorkingDirectory = "/tmp" };
+        foreach (var a in (string[])["-u", user, "-H", "/usr/bin/env", .. BrewEnv, brew, .. args]) psi.ArgumentList.Add(a);
+        return psi;
+    }
+
+    /// <summary>
+    /// App, die ohne Homebrew installiert wurde, durch die aktuelle Fassung aus Homebrew ersetzen (ab 0.67.0).
+    /// Homebrew findet den Platz leer vor und muss die alte App nicht selbst löschen, dafür fehlte ihm oft das Recht.
+    /// </summary>
     internal static async Task<string?> AdoptCaskAsync(string token, string bundle, OutputLog log)
     {
         if (!ValidName(token)) return "Ungültiger Paketname.";
         if (BrewPath() is not { } brew) return "Homebrew ist nicht installiert.";
         if (await BrewOwnerAsync(brew) is not { } user) return "Der Besitzer der Homebrew-Installation ließ sich nicht ermitteln.";
-        // Homebrew ersetzt die App als dieser Benutzer und kann dabei kein Kennwort eingeben: Sie muss ihm gehören.
-        var (code, output) = await RunAsync("/usr/sbin/chown", ["-R", user, bundle], TimeSpan.FromMinutes(2));
-        if (code != 0) return "Die App lässt sich nicht ersetzen: " + LastLine(output);
-        var psi = new ProcessStartInfo("/usr/bin/sudo") { WorkingDirectory = "/tmp" };
-        foreach (var a in (string[])["-u", user, "-H", "/usr/bin/env", .. BrewEnv, brew, "install", "--cask", "--force", token]) psi.ArgumentList.Add(a);
-        (code, output) = await log.RunAsync(psi, TimeSpan.FromMinutes(60));
-        return code == 0 ? null : $"brew meldet {code}: {LastLine(output)}";
+        return await AppSwap.RunAsync(bundle, async () =>
+        {
+            var (code, output) = await log.RunAsync(BrewAs(user, brew, "install", "--cask", "--force", token), TimeSpan.FromMinutes(60));
+            return code == 0 ? null : AppSwap.Explain(output) ?? $"brew meldet {code}: {LastLine(output)}";
+        }, log.Line);
     }
 
     /// <summary>

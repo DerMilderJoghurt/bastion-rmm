@@ -28,6 +28,7 @@ public sealed class AgentHub(
     OfficeVersions office,
     ExtensionCatalog extensions,
     PackageRepositories packages,
+    Checks.CheckService checks,
     SpeedTests speedTests,
     LogRetention retention,
     AgentLogs agentLogs,
@@ -37,6 +38,7 @@ public sealed class AgentHub(
     CustomFields.FieldScripts fieldScripts,
     InventorySync sync,
     Snmp.SnmpWalks snmpWalks,
+    IHostApplicationLifetime lifetime,
     ILogger<AgentHub> logger) : Hub<IAgentHubClient>, IAgentHubServer
 {
     private const int MaxText = 255;
@@ -78,7 +80,8 @@ public sealed class AgentHub(
         var id = AgentId;
         tracker.Disconnected(id, Context.ConnectionId);
         // Nur schließen, wenn keine zweite Verbindung (z. B. beim schnellen Wiederverbinden) offen ist.
-        if (!tracker.IsConnected(id))
+        // Beendet sich Bastion, bleibt der Zeitraum offen. Beim nächsten Start gilt er dann nicht als Ausfall des Geräts.
+        if (!tracker.IsConnected(id) && !lifetime.ApplicationStopping.IsCancellationRequested)
             await AvailabilityLog.CloseAsync(db, id, DateTimeOffset.UtcNow);
         logger.LogInformation("Agent {AgentId} getrennt", id);
         await base.OnDisconnectedAsync(exception);
@@ -290,6 +293,7 @@ public sealed class AgentHub(
                 : await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.HealthJson).FirstOrDefaultAsync();
             health = PendingUpdates.KeepLast(health, HealthStore.Parse(stored));
             if (unsure && HealthStore.Parse(stored) is { } last) health = health with { Security = last.Security ?? health.Security, FailedServices = health.FailedServices ?? last.FailedServices };
+            await InstallErrors.CloseGoneAsync(db, id, health, now);
             var json = HealthStore.Serialize(health with
             {
                 WindowsUpdate = ClipOrNull(health.WindowsUpdate, 32),
@@ -334,6 +338,7 @@ public sealed class AgentHub(
             await Clients.Caller.OfferTools(tools);
         }
         if (offer is null && PackageRepositories.Supports(inventory.OsPlatform, inventory.AgentVersion) && await packages.ForAsync(db, id, Context.ConnectionAborted) is { } setup) await packages.SendAsync(Clients.Caller, id, setup);
+        if (offer is null && Checks.CheckService.Supports(inventory.AgentVersion)) await Part("Checks", () => checks.SendAsync(db, Clients.Caller, id, Context.ConnectionAborted));
         var ui = await interfaces.ForAsync(db, id, Context.ConnectionAborted);
         if (offer is null && ui is not null) await Clients.Caller.ConfigureInterface(ui);
         var chat = offer is null && AgentFeatures.Supports(inventory.AgentVersion, AgentFeatures.ChatMinVersion) ? await chats.ConfigAsync(db, id, Context.ConnectionAborted) : null;
@@ -387,6 +392,10 @@ public sealed class AgentHub(
         if (started) await audit.WriteAsAsync(null, AuditLog.AgentActor, "chat.start", agent, $"Benutzer am Gerät: {Clip(account, 200)}");
         return result;
     }
+
+    public Task ReportChecks(IReadOnlyList<CheckResultDto> results) => checks.StoreAsync(AgentId, results, Context.ConnectionAborted);
+
+    public Task ReportLive(CheckResultDto result) { checks.Show(AgentId, result); return Task.CompletedTask; }
 
     public Task ReportSessions(DeviceSessionsDto sessions) => DeviceSessions.SaveAsync(db, AgentId, sessions, DateTimeOffset.UtcNow, Context.ConnectionAborted);
 
@@ -507,6 +516,9 @@ public sealed class AgentHub(
         await PackageTakeovers.FinishAsync(db, AgentId, result.JobId, result.Ok, Clip(result.Message, 1000));
         await Queue.ActionQueue.CompleteAsync(db, AgentId, result.JobId, result.Ok, Clip(result.Message, 1000));
     }
+
+    /// <summary>Ausgang einer Installation, Aktualisierung oder Deinstallation für „Installationsfehler“ (ab 0.76.1).</summary>
+    public Task ReportInstall(InstallReportDto report) => InstallErrors.SaveAsync(db, AgentId, report, DateTimeOffset.UtcNow, Context.ConnectionAborted);
 
     private static string? ClipOrNull(string? value, int max)
         => string.IsNullOrWhiteSpace(value) ? null : Clip(value.Trim(), max);

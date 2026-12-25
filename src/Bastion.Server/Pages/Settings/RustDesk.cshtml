@@ -53,7 +53,7 @@
         <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
             <input type="search" placeholder="Kunden suchen" data-rd-search aria-label="Kunden suchen" /></label>
         <label class="field-inline">Kunden-Tag
-            <select class="select" data-rd-tag><option value="">Alle Tags</option>@foreach (var t in Model.AllTags) { <option value="@t">@t</option> }</select>
+            <select class="select" data-pick data-rd-tag><option value="">Alle Tags</option>@foreach (var t in Model.AllTags) { <option value="@t">@t</option> }</select>
         </label>
     </div>
     <div class="table-scroll">
@@ -93,7 +93,7 @@
             <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
                 <input type="search" placeholder="Geräte suchen" data-rd-search aria-label="Geräte suchen" /></label>
             <label class="field-inline">Stand
-                <select class="select" data-rd-state><option value="">Alle</option>@foreach (var s in Model.Devices.Select(x => x.Label).Distinct().Order()) { <option value="@s">@s</option> }</select>
+                <select class="select" data-pick data-rd-state><option value="">Alle</option>@foreach (var s in Model.Devices.Select(x => x.Label).Distinct().Order()) { <option value="@s">@s</option> }</select>
             </label>
             @if (Model.Devices.Any(x => x.Foreign))
             {

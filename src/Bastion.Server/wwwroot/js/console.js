@@ -72,12 +72,46 @@ textDialog.querySelector('[data-vnc-text-type]').addEventListener('click', () =>
     textDialog.close();
     typeKeys(text);
 });
-// Mit Leserecht auf die Zwischenablage sofort tippen, sonst den Dialog zum Einfügen öffnen.
-$('[data-vnc-typekeys]').addEventListener('click', async () => {
+/** Mit Leserecht auf die Zwischenablage sofort tippen, sonst den Dialog zum Einfügen öffnen. */
+async function fromClipboard() {
     let text = null;
     try { text = await navigator.clipboard.readText(); } catch { /* kein Leserecht */ }
     if (text) { typeKeys(text); return; }
     textInput.value = '';
     textDialog.showModal();
     textInput.focus();
-});
+}
+$('[data-vnc-typekeys]').addEventListener('click', fromClipboard);
+
+// Strg+V (am Mac auch Cmd+V) fügt in der VM ein (ab 0.76.1). Mit Umschalt geht das Kürzel selbst an die VM.
+// noVNC hört auf dieselben Tasten, deshalb hier beim Einfangen am Fenster.
+const Mac = /Mac|iPhone|iPad/.test(navigator.platform);
+const Modifiers = [[0xffe3, 'ControlLeft'], [0xffe4, 'ControlRight'], [0xffe1, 'ShiftLeft'], [0xffe2, 'ShiftRight'], [0xffe9, 'AltLeft'], [0xffea, 'AltRight'], [0xffeb, 'MetaLeft'], [0xffec, 'MetaRight'], [0xffe9, 'MetaLeft'], [0xffeb, 'MetaRight']];
+/** Die VM hält Strg noch für gedrückt. Sonst würde aus jedem Zeichen ein Tastenkürzel. */
+const release = () => { for (const [k, code] of Modifiers) rfb.sendKey(k, code, false); };
+const atScreen = e => rfb && !textDialog.open && !e.target.closest?.('input, textarea, select, dialog');
+let waiting = 0;
+window.addEventListener('keydown', e => {
+    if (e.key.toLowerCase() !== 'v' || e.altKey || !(e.ctrlKey || Mac && e.metaKey) || !atScreen(e)) return;
+    e.stopImmediatePropagation();
+    if (e.shiftKey) {
+        e.preventDefault();
+        release();
+        rfb.sendKey(0xffe3, 'ControlLeft', true);
+        rfb.sendKey(0x76, 'KeyV', true); rfb.sendKey(0x76, 'KeyV', false);
+        rfb.sendKey(0xffe3, 'ControlLeft', false);
+        return;
+    }
+    if (e.repeat) { e.preventDefault(); return; }
+    release();
+    // Der Browser liefert den Text gleich mit seinem Einfügen-Ereignis, ganz ohne Leserecht. Bleibt es aus, geht es wie beim Knopf weiter.
+    clearTimeout(waiting);
+    waiting = setTimeout(fromClipboard, 200);
+}, true);
+window.addEventListener('paste', e => {
+    if (!atScreen(e)) return;
+    clearTimeout(waiting);
+    e.preventDefault(); e.stopImmediatePropagation();
+    const text = e.clipboardData?.getData('text/plain');
+    if (text) typeKeys(text); else window.bastionToast?.('In der Zwischenablage ist kein Text.', 'info');
+}, true);

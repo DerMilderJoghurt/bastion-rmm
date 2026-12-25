@@ -1,0 +1,29 @@
+@* Vorschau unter einer Zuweisung oder einem Check-Paket (ab 0.76.1): links die betroffenen Geräte, rechts die, die beim Speichern wegfallen. assignments.js (split) füllt beide. *@
+@model Bastion.Server.Assignments.DevicePreview
+<div class="asg-pv" data-pv>
+    <div class="asg-pv-bar">
+        <label class="dev-search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5" /></svg>
+            <input type="search" placeholder="@Model.Search" autocomplete="off" data-pv-q />
+        </label>
+        <span class="muted fine">aktualisiert sich bei jeder Änderung</span>
+        <button type="button" class="button small secondary" data-pv-run data-tip="Mit dem aktuellen Stand der Geräte neu berechnen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" /></svg> Neu berechnen</button>
+    </div>
+    <p class="error" data-pv-error hidden></p>
+    <p class="asg-pv-diff" data-pv-diff hidden></p>
+    <div class="asg-pv-sides @(Model.CanEdit ? "two" : null)">
+        <section class="card asg-preview">
+            <div class="asg-pv-head"><span class="asg-pv-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3zM8 20h8M12 16v4" /></svg></span><h2>@Model.Title</h2><span class="badge brand" data-pv-count>…</span></div>
+            <p class="asg-pv-about muted">@Model.About</p>
+            <div class="asg-panel-body" data-pv-side></div>
+        </section>
+        @if (Model.CanEdit)
+        {
+            <section class="card asg-preview">
+                <div class="asg-pv-head"><span class="asg-pv-ico bad"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3zM8 20h8M9 7.500l6 5M15 7.500l-6 5" /></svg></span><h2>Fallen weg</h2><span class="badge" data-pv-gone>…</span></div>
+                <p class="asg-pv-about muted">Gehören jetzt dazu, nach dem Speichern nicht mehr</p>
+                <div class="asg-panel-body" data-pv-side></div>
+            </section>
+        }
+    </div>
+</div>

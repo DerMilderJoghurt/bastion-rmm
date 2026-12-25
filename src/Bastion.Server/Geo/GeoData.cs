@@ -328,7 +328,7 @@ public sealed class GeoData(IServiceScopeFactory scopes, IHttpClientFactory http
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
-        var wanted = (await db.Customers.AsNoTracking().Select(c => c.Country).Distinct().ToListAsync(ct)).Select(GeoCountries.Code).OfType<string>()
+        var wanted = (await db.Customers.AsNoTracking().Select(c => c.Country).Union(db.Sites.AsNoTracking().Select(s => s.Country)).ToListAsync(ct)).Select(GeoCountries.Code).OfType<string>()
             .Concat((await db.Sites.AsNoTracking().Where(s => s.Address != "").Select(s => s.Address).ToListAsync(ct)).SelectMany(a => a.Split(['\n', ',', ';']).Select(GeoCountries.Code)).OfType<string>());
         var now = time.GetUtcNow();
         foreach (var country in Always.Concat(wanted).Distinct())

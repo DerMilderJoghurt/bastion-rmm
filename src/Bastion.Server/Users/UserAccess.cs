@@ -27,13 +27,13 @@ public sealed class UserAccess(IHttpContextAccessor http, BastionDbContext db)
         return _access;
     }
 
-    private (int PageSize, RemotePrefs Prefs, string? Tables, bool Hidden)? _profile;
+    private (int PageSize, RemotePrefs Prefs, string? Tables, bool Hidden, bool QuietRuns)? _profile;
 
-    private async Task<(int PageSize, RemotePrefs Prefs, string? Tables, bool Hidden)> GetProfileAsync(CancellationToken ct)
+    private async Task<(int PageSize, RemotePrefs Prefs, string? Tables, bool Hidden, bool QuietRuns)> GetProfileAsync(CancellationToken ct)
     {
         if (_profile is { } known) return known;
-        var row = UserId is { } id ? await db.Users.AsNoTracking().Where(u => u.Id == id).Select(u => new { u.PageSize, u.RemotePrefsJson, u.TableLayoutsJson, u.ShowHiddenFiles }).FirstOrDefaultAsync(ct) : null;
-        var profile = (row is null ? PageSizes.Default : PageSizes.Clean(row.PageSize), RemotePrefs.Parse(row?.RemotePrefsJson) ?? new(), row?.TableLayoutsJson, row?.ShowHiddenFiles ?? false);
+        var row = UserId is { } id ? await db.Users.AsNoTracking().Where(u => u.Id == id).Select(u => new { u.PageSize, u.RemotePrefsJson, u.TableLayoutsJson, u.ShowHiddenFiles, u.QuietRuns }).FirstOrDefaultAsync(ct) : null;
+        var profile = (row is null ? PageSizes.Default : PageSizes.Clean(row.PageSize), RemotePrefs.Parse(row?.RemotePrefsJson) ?? new(), row?.TableLayoutsJson, row?.ShowHiddenFiles ?? false, row?.QuietRuns ?? false);
         _profile = profile;
         return profile;
     }
@@ -46,6 +46,9 @@ public sealed class UserAccess(IHttpContextAccessor http, BastionDbContext db)
 
     /// <summary>Ob Dateibrowser versteckte Dateien und Ordner zeigen (ab 0.71.0), siehe hidden-files.js.</summary>
     public async Task<bool> GetShowHiddenAsync(CancellationToken ct = default) => (await GetProfileAsync(ct)).Hidden;
+
+    /// <summary>Ergebnisse von Checks, die jemand von Hand ausführt, nicht melden (ab 0.76.0), siehe check-alarm.js.</summary>
+    public async Task<bool> GetQuietRunsAsync(CancellationToken ct = default) => (await GetProfileAsync(ct)).QuietRuns;
 
     /// <summary>Einstellungen der Fernwartung aus dem Profil, auch wo Fernwartung, Shell und „URL im Agentennetz“ aufgehen (ab 0.67.0).</summary>
     public async Task<RemotePrefs> GetRemotePrefsAsync(CancellationToken ct = default) => (await GetProfileAsync(ct)).Prefs;

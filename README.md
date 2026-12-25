@@ -8,12 +8,13 @@ Eigenes Remote Monitoring & Management: ein .NET-Agent für Windows, Linux und m
 - Weltkarte und Topologie aus den Angaben der Agents, Aufträge für Offline-Geräte vormerken
 - Fernwartung im Browser (Windows, Linux mit Desktop, Mac), auf Wunsch mit Abfrage beim Benutzer, Shell, Dateibrowser, Ereignisanzeige, Registrierung, SSH, RDP und VPN zu Geräten und ihrem Netz, Netzwerkscan
 - Netzwerkgeräte ohne Agent wie Switches, NAS und Drucker über Ping, SNMP (auch mit eigenen MIBs) und TR-064, überwacht von einem Gerät mit Agent
+- Überwachung mit Checks, Check-Paketen und Alarmen, bisher mit dem Sensor Ping
 - RustDesk als zweite Fernwartung, mit eigenem Server, wahlweise mit Abfrage beim Benutzer oder unbeaufsichtigt
 - System- und Software-Updates, Dienste, Freigaben, Drucker, Energie, BitLocker, Hyper-V, Terminalserver
 - Schwachstellen (CVEs) erkennen und beheben, mit Prüfung am Gerät
 - Benutzer, Rollen, Rechte je Kunde, Zwei-Faktor-Anmeldung und ein Protokoll über alles
 
-> **Stand:** Bastion ist jung und ändert sich schnell. Überwachung mit Checks und Alarmen, Skripte und Patchmanagement fehlen noch, in der Oberfläche steht dort „Folgt“. Die Programme sind nicht mit einem Zertifikat von Microsoft oder Apple signiert, Windows und macOS warnen deshalb beim Installieren von Hand. Der Agent läuft mit vollen Rechten: Probiere ihn erst an Testgeräten aus.
+> **Stand:** Bastion ist jung und ändert sich schnell. Bei den Checks gibt es bisher nur Ping. Skripte, Jobs und Patchmanagement fehlen noch, in der Oberfläche steht dort „Folgt“. Die Programme sind nicht mit einem Zertifikat von Microsoft oder Apple signiert, Windows und macOS warnen deshalb beim Installieren von Hand. Der Agent läuft mit vollen Rechten: Probiere ihn erst an Testgeräten aus.
 
 ## Schnellstart
 
@@ -40,6 +41,7 @@ src/
   Bastion.Shared/   Gemeinsame Verträge (DTOs, Hub-Schnittstellen, Pfade, Protokollversion)
   Bastion.Server/   ASP.NET Core: REST-API, SignalR-Hub für Agents, Weboberfläche (Razor Pages), EF Core + PostgreSQL
   Bastion.Agent/    Worker Service: läuft als Windows-Dienst, systemd-Dienst oder launchd-Daemon
+  Bastion.Sensors.*/ Je Sensor ein eigenes Projekt, daraus entsteht ein signiertes Paket
 tests/
   Bastion.Tests/    Unit-Tests
 packaging/          Installationsskripte (unix/ für Linux und Mac gemeinsam) und Deinstallation je Betriebssystem
@@ -92,6 +94,19 @@ Unter Einstellungen → „Fernwartung“ steht, was der Benutzer von einer Verb
 - Das alles ist unabhängig von RustDesk. Mit „Zugriff wie bei der Fernwartung“ (Einstellungen → „RustDesk“) übernimmt RustDesk die Angaben von hier.
 
 Der Server gibt nur die Regel vor, durchgesetzt wird sie vom Agent-Dienst: Vor der Zustimmung startet er keine Übertragung (`src/Bastion.Agent/Interface/RemoteVisitors.cs`). Ältere Agents können nicht fragen, mit „Mit Abfrage“ lehnt der Server die Verbindung zu ihnen deshalb ab. Jede Antwort steht im Activity Feed.
+
+### Checks und Alarme
+
+Ein Check gehört zu einem Gerät, einem Netzwerkgerät oder einem Check-Paket (`Checks/CheckService.cs`, im Agent `Sensors/CheckRunner.cs`). Pakete kommen über Zuweisungen auf die Geräte, „Wenn“, „Sonst wenn“ und „Sonst“ benutzen dieselben Bedingungen. Der Server schickt jedem Gerät die ganze Liste seiner Checks, der Agent merkt sie sich und misst selbstständig. Ohne Verbindung hebt er die Ergebnisse auf und reicht sie nach. Verspätete Ergebnisse stehen im Verlauf, öffnen aber keinen Alarm.
+
+- **Takt**: von einer Minute bis zu 7 Tagen, zu bis zu 24 festen Uhrzeiten am Tag oder „Live“. Uhrzeiten gelten in der Zeitzone des Geräts, die Umstellung auf Sommerzeit rechnet der Server vor (`Bastion.Shared/Sensors/DailyClock.cs`). Live misst ständig, beim Ping etwa alle 5 Sekunden. Im Verlauf steht davon ein Ergebnis je Minute, einen Alarm gibt es erst nach drei schlechten Messungen in Folge.
+- **Alarme**: Warnung und Kritisch öffnen einen Alarm, OK schließt ihn. Lässt sich nichts messen, zählt erst das zweite Mal. In Wartung öffnet sich keiner. Meldet sich ein überwachtes Gerät nicht mehr, öffnet „Letzter Kontakt“ einen Alarm (`Checks/ContactAlarms.cs`), bei Netzwerkgeräten nur ohne Ping-Check. Der Schalter dafür steht am Gerät auf der Karte „Überwachung“: bei Servern und Netzwerkgeräten an, bei Clients aus.
+- **Ausnahmen**: Kunden, Standorte, Geräte, Zuweisungen und Tags nimmt man je Check-Paket aus oder für alle Pakete und Zuweisungen unter Einstellungen → „Zuweisungen“.
+- **Aufbewahrung**: Messwerte 90 Tage (Einstellungen → „Daten & Aufbewahrung“).
+
+**Sensoren** sind Pakete aus `sensor.json` (Felder, Messwerte, Grenzwerte, Übersetzungen) und einer DLL (`src/Bastion.Sensors.*`). Ein Gerät lädt nur, wofür es einen Check gibt, und prüft die Signatur. Neue Fassungen legt `.github/workflows/sensor-release.yml` in das Release `sensors`, mit demselben Schlüssel wie beim Agent. Selbst bauen geht mit `scripts/build-sensor-package.sh` und `scripts/sign-sensor-package.sh`. Einstellungen → „Sensoren“ gibt sie erst an Testgeräte und dann für alle frei. Dort legst du auch eigene Standardwerte fest, mit denen neue Checks beginnen.
+
+Was unter „Neuer Check“ → „Vorschau“ steht, kommt aus `Sensors/plans.json`. Dieselbe Action legt die Liste signiert ins Release `sensors`, sobald ihre `version` steigt, von Hand geht es mit `scripts/sign-sensor-plans.sh`. Bastion holt sie sich mit den Sensoren. Bekommt ein Sensor sein Paket, gehört er dort heraus.
 
 ### RustDesk
 
@@ -160,6 +175,10 @@ Mehrere Einträge laufen nacheinander, die Ausgabe erscheint sofort (`UpdateRuns
 - **Docker**: Der Agent vergleicht nur die Prüfsumme des Tags an der Registry und lädt kein Image. Private Registrys mit Anmeldung prüft er nicht.
 - **Mac**: Apps ohne Homebrew vergleicht der Agent mit dem Katalog auf `formulae.brew.sh`, Apps mit eigenem Updater (Sparkle) über deren Update-Liste, nur per https und nie ins interne Netz.
 
+### Fehlgeschlagene Installationen
+
+Scheitert etwas, das Bastion installiert, aktualisiert oder deinstalliert, schickt der Agent (ab 0.82.0) Fehlercode, Ausgabe und das Protokoll des Installationsprogramms (`Actions/InstallReports.cs`). `Bastion.Shared/Contracts/InstallCauses.cs` macht daraus eine Ursache mit Rat. Kennwörter und Lizenzschlüssel, die Bastion erkennt, blendet schon der Agent aus. Unter Automation → „Installationsfehler“ stehen alle gesammelt, eine spätere erfolgreiche Installation erledigt den Eintrag.
+
 ### Chocolatey mit eigener Paketquelle
 
 Unter **Einstellungen → Paketquellen** trägst du eigene Quellen für Chocolatey auf Windows-Geräten ein (ab Agent 0.70.0): einen NuGet-Feed (v2 oder v3, zum Beispiel Nexus oder ProGet) oder einen Ordner im Netz. Ohne Quelle ist Chocolatey aus.
@@ -192,6 +211,10 @@ Das Menü „VPN“ verbindet den PC des Technikers mit einem Gerät (SSH, RDP, 
 - **Namen** (ab Agent 0.61.2 und Bastion Connect 1.6.1): Beim VPN ins Agent-Netzwerk richtet das Programm auf dem PC eine Namensauflösung nur für die Domänen des Kunden und für `<kunde>.bastion.internal` ein, alle anderen Namen fragt der PC wie gewohnt ab. Fragen zu den Domänen des Kunden gehen durch das VPN an den DNS-Server, der am Gerät eingetragen ist. `bastion.internal` beantwortet das Programm selbst mit den Geräten des Kunden (`Remote/ConnectNames.cs`). Abschalten lässt es sich im Menü „VPN“, auch während der Verbindung.
 - Das Protokoll steht in `src/Bastion.Shared/Contracts/RemoteNetProtocol.cs`. Beim Bau des Images lädt die Dockerfile-Stufe `connect` Wintun und prüft die Prüfsummen. Tests ohne Windows: `go test .` und `bastion-connect open <Link>` unter Linux (als root, braucht `ip`).
 
+### VMs auf dem Host
+
+Proxmox- und Hyper-V-Hosts melden ihre Gäste mit dem Inventar. `Virtual/VmGuests.cs` ordnet sie den Geräten desselben Kunden zu: zuerst nach MAC-Adresse, bei keinem oder mehreren Treffern nach der UUID der Maschine (ab Agent 0.82.0). Nur eindeutige Treffer zählen, eine Auswahl von Hand geht vor. In der Konsole einer VM tippt Strg+V die Zwischenablage ein.
+
 ### Netzwerkscan
 
 „Netzwerkscan“ im Menü „Werkzeuge“ sucht vom Gerät aus nach anderen Geräten in dessen Netz (`src/Bastion.Agent/Discovery`). Der Agent pingt die Adressen an, liest die ARP-Tabelle, fragt Namen per DNS und NetBIOS ab und prüft die TCP-Ports aus Einstellungen, Netzwerk. Durchsucht werden Netze bis /22 oder eigene IP-Bereiche mit zusammen höchstens 2048 Adressen. Den Hersteller bestimmt der Server aus der MAC-Adresse (`src/Bastion.Server/Discovery`). Gespeichert wird je Gerät der letzte Scan. Er startet nie von allein und braucht das Recht „VPN ins Agent-Netzwerk und Netzwerkscan“.
@@ -199,6 +222,8 @@ Das Menü „VPN“ verbindet den PC des Technikers mit einem Gerät (SSH, RDP, 
 ### Netzwerkgeräte
 
 Geräte ohne Agent stehen in einer eigenen Tabelle (`Data/NetworkDeviceEntity.cs`) und erscheinen in der Geräteliste mit der Klasse „Netzwerkgerät“. Ein Gerät mit Agent beim selben Kunden prüft sie jede Minute per Ping, SNMP (v1, v2c, v3) oder TR-064 und liest Systeminformationen und Schnittstellen alle 5 bis 1440 Minuten (`NetworkDevices/NetworkDeviceMonitor.cs`, im Agent `Discovery/SnmpClient.cs` und `Discovery/Tr064Client.cs`). Diese Abfragen lesen nur. Community und Passwörter liegen verschlüsselt in der Datenbank, gehen nur an den überwachenden Agent und werden im Browser nie wieder angezeigt. Ändert sich Adresse oder Kunde, müssen sie neu eingegeben werden. Den Netzwerkverkehr hält Bastion 30 Tage.
+
+Im selben Abstand und gleich nach dem Anlegen liest Bastion alle SNMP-Werte (`Snmp/SnmpWalks.cs`), höchstens 100.000 je Gerät und nie länger als 10 Minuten. Namen dazu kommen aus hochgeladenen MIBs. Bastion liefert keine mit, verlinkt aber die Seiten der Hersteller (`Snmp/MibVendors.cs`).
 
 Router mit TR-064 lassen sich auch steuern (`NetworkDevices/RouterControl.cs`, im Agent `Discovery/Tr064Client.Control.cs`, ab Agent 0.63.0). Welche Aktionen es gibt, liest der Agent aus der Beschreibung des Routers. Neustart, Neuverbinden, WLAN und Portfreigaben gehören zum Standard, alles andere sind Erweiterungen der FRITZ!Box. Der Server lässt nur zu, was der Router angeboten hat, und nur mit Geräten, die er kennt. Dafür gibt es das eigene Recht „Router steuern“. Bietet der Router TLS an, laufen die Aufträge verschlüsselt, die Sicherung der Einstellungen geht nur so. Sein selbst ausgestelltes Zertifikat prüft der Agent nicht. Portfreigaben nimmt die FRITZ!Box nur von dem Gerät an, für das sie gelten. Läuft auf dem Ziel ein Agent desselben Kunden, führt deshalb er den Auftrag aus und bekommt dafür die Zugangsdaten des Routers, ohne sie zu speichern. Einen Portbereich trägt der Agent Port für Port ein (ab 0.64.0, höchstens 64). Scheitert einer, entfernt er die anderen wieder. Verlangt eine FRITZ!Box eine Bestätigung vor Ort, wartet der Server bis zu fünf Minuten darauf.
 
@@ -282,9 +307,15 @@ Dateien und „schreibt gerade“ gibt es ab Agent 0.75.0 und Bastion Connect 1.
 
 Strg+K fragt `/api/search` (`Search/SearchEndpoint.cs`) und liefert nur, was der Benutzer sehen darf. Einzelne Einstellungen stehen in `Search/SettingsIndex.cs`. Eine neue Einstellung ist dort eine Zeile, ein Test prüft, dass es das Ziel auf der Seite gibt.
 
+Die Bereiche nach „/“ stehen in `Search/SearchAreas.cs`, je Bereich ein Eintrag mit Recht, Symbol und Stufe. Gesucht wird in drei Stufen gleichzeitig: Kunden und Geräte stehen sofort da, langsamere Bereiche kommen dazu. Software, Dienste, Inventar und Activity Feed brauchen drei Zeichen, im Activity Feed zählen die letzten 20.000 Einträge. Ob ein Bereich zur normalen Suche und ins Menü gehört, stellt jeder Benutzer unter „Mein Konto“ ein. Geheimnisse wie Kennwörter, BitLocker-Schlüssel und Tokens durchsucht Bastion nicht.
+
+### Favoriten
+
+Der Stern neben dem Namen merkt sich Kunden, Geräte, Netzwerkgeräte, Zuweisungen und Check-Pakete je Benutzer (`Favorites/FavoriteStars.cs`). Eine neue Art ist dort ein Eintrag in `FavoriteKinds`.
+
 ### Filtervorlagen
 
-Jeder Benutzer speichert Filter der Geräteliste, der Benutzerliste, des Inventars und des Activity Feeds als Vorlagen (`wwwroot/js/views.js`, `Recent/DeviceViews.cs`). Der Knopf zeigt die gewählte Vorlage und ob der Filter davon abweicht. Vorlagen lassen sich überschreiben, umbenennen, einfärben und löschen.
+Jeder Benutzer speichert Filter der Geräteliste, der Alarme, der Check-Pakete, der Benutzerliste, des Inventars und des Activity Feeds als Vorlagen (`wwwroot/js/views.js`, `Recent/DeviceViews.cs`). Der Knopf zeigt die gewählte Vorlage und ob der Filter davon abweicht. Vorlagen lassen sich überschreiben, umbenennen, einfärben und löschen.
 
 ### Daten und Aufbewahrung
 
@@ -297,6 +328,7 @@ Einstellungen → „Wartung“, mit dem Recht „Wartung und Sicherung“ (`Upk
 - **Sicherung**: eine Datei mit der ganzen Datenbank und allem, was im Volume `server-data` liegt. Dazu gehören Einstellungen, Benutzer, Schlüssel, Verläufe, Agent-Pakete, Erweiterungen, Sprachen und Chat-Dateien. Die Datei ist mit einem Kennwort verschlüsselt (AES-256-GCM, PBKDF2). Ohne das Kennwort lässt sie sich nicht öffnen. Bastion liest jede Sicherung nach dem Erstellen einmal ganz zurück. Sie liegt zuerst auf dem Server, deshalb danach herunterladen und woanders aufheben.
 - **Nicht enthalten** sind die Dateien neben dem Container: `docker-compose.yml`, `.env` und der Ordner `certs`.
 - **Einspielen** geht dort oder auf einem frischen Server gleich in der Ersteinrichtung. Bastion prüft die Datei zuerst, startet dann neu und ersetzt Datenbank und Dateien. Geht dabei etwas schief, bleibt alles, wie es war. Eine Sicherung passt in dieselbe oder eine neuere Version von Bastion. Danach melden sich alle neu an, vorgemerkte Aufträge an Geräte sind zurückgenommen. Agents finden den Server von selbst wieder, solange er unter derselben Adresse erreichbar ist. Geräte, die erst nach der Sicherung dazukamen, zeigt Bastion vorher an. Sie brauchen den Agent neu.
+- **Protokolle**: Bastion schreibt sein eigenes in `logs` im Datenverzeichnis (`Upkeep/LogFiles.cs`) und holt das von PostgreSQL über die Datenbankverbindung ab, ohne Docker-Socket. Dafür schreibt PostgreSQL in Dateien, siehe `command` beim Dienst `db` in der `docker-compose.yml`. `docker compose logs` zeigt weiter beides, bei `db` fehlen nur die ersten Meldungen beim Start. Kennwörter und Tokens blendet Bastion vor dem Schreiben aus.
 - **Neustart**: Der Server beendet sich, Docker startet ihn wieder.
 - **Updates suchen**: Bastion fragt bei Klick nach neuen Versionen von Bastion, Agent, PostgreSQL, RustDesk, Erweiterungen, Schwachstellen- und Standortdaten.
 - **Update installieren**: braucht den Docker-Socket. In der `docker-compose.yml` beim Dienst `server` stehen dafür zwei auskommentierte Stellen, der Socket unter `volumes` und die Gruppe unter `group_add`. Ihre Nummer zeigt `stat -c %g /var/run/docker.sock`. **Wer den Socket benutzen darf, hat praktisch root-Rechte auf dem ganzen Server.** Ohne ihn zeigt Bastion die Befehle zum Aktualisieren an.
@@ -357,7 +389,8 @@ Ein Gerät gilt als **online**, wenn es eine offene Verbindung hat und der letzt
 - **Zwei-Faktor-Anmeldung**: Authenticator-App (TOTP) und/oder Passkeys (WebAuthn, z. B. Windows Hello, Face ID, YubiKey), dazu 10 Wiederherstellungscodes. Admins können 2FA pro Benutzer zur Pflicht machen. Passkeys brauchen HTTPS mit Domainnamen. „Mit Passkey anmelden“ auf der Anmeldeseite ersetzt Benutzername, Passwort und zweiten Faktor, der Schlüssel muss dafür PIN, Finger oder Gesicht prüfen.
 - **Automatisch abmelden** (`/settings/signin`): beim Schließen des Browsers, beim Sperren des PCs (Chrome und Edge, nach einmaliger Erlaubnis) und nach einer Zeit ohne Eingabe. Eine offene Sitzung zu einem Gerät hält die Anmeldung.
 - **Neustart**: Startet der Server-Container neu, auch durch ein Update, müssen sich alle Benutzer neu anmelden. Agents verbinden sich von allein.
-- Bastion verhindert, dass der letzte aktive Benutzer mit Vollzugriff verschwindet. Für den Notfall gibt es `BASTION_ADMIN_RECOVER`.
+- Bastion verhindert, dass der letzte aktive Benutzer mit Vollzugriff verschwindet. Für den Notfall gibt es `BASTION_ADMIN_RECOVER`, auch wenn der Admin inzwischen anders heißt.
+- Benutzernamen ändern und Passwörter zurücksetzen kann, wer „Benutzer verwalten“ darf. Unter Einstellungen → „Anmeldung“ wird 2FA für alle zur Pflicht, Ausnahmen gibt es je Benutzer.
 - Das **Protokoll** (`/audit`) zeigt Anmeldungen, Fehlversuche und Änderungen an Benutzern, Rechten, Geräten und Kunden (12 Monate).
 
 ## Server betreiben (Docker)
@@ -566,5 +599,5 @@ Es gibt keine Gewährleistung. Teile von anderen und ihre Lizenzen stehen in [TH
 ## Geplant
 
 - Fernwartung: schnellere Aufnahme unter Windows (DXGI), Hardware-Videoencoder, virtuelles Display
-- Überwachung mit Checks und Alarmen, Skripte, Aufgaben, Patchmanagement
+- Weitere Sensoren, Benachrichtigungen bei Alarmen, Skripte, Aufgaben, Patchmanagement
 - Signierte Skripte (Ed25519)

@@ -1,16 +1,23 @@
 using Bastion.Server.Agents;
 using Bastion.Server.Data;
+using Bastion.Server.Recent;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
 namespace Bastion.Server.Vulnerabilities;
 
-/// <param name="Severity">Mindestens dieser Schweregrad; null = alle, <see cref="Exploited"/> = nur ausgenutzte, <see cref="Conditional"/> = nur bedingte.</param>
-/// <param name="Kind">installed (mit System und Paketen), portable oder setup; null = alles.</param>
+/// <param name="Severity">1 bis 4 = mindestens dieser Schweregrad, <see cref="Exploited"/> = ausgenutzte, <see cref="Conditional"/> = bedingte, je ein- oder ausgeschlossen.</param>
+/// <param name="Kind">installed (mit System und Paketen), portable oder setup.</param>
 /// <param name="Unfixed">Auch Lücken in Linux-Paketen, für die es noch keine Korrektur gibt.</param>
-public sealed record VulnFilter(int? Severity = null, string? Kind = null, bool Unfixed = false, string? Query = null)
+public sealed record VulnFilter(Picked? Severity = null, Picked? Kind = null, bool Unfixed = false, string? Query = null)
 {
     public const int Exploited = 9, Conditional = 8;
+    public Picked Severity { get; init; } = Severity ?? Picked.None;
+    public Picked Kind { get; init; } = Kind ?? Picked.None;
+
+    /// <summary>Alle Einträge des Filters, zu denen eine Lücke gehört: „kritisch“ ist auch „ab hoch“.</summary>
+    internal static string[] LevelsOf(int severity, bool exploited, bool conditional)
+        => [.. Enumerable.Range(1, Math.Max(0, severity)).Select(n => n.ToString()), .. exploited ? ["9"] : Array.Empty<string>(), .. conditional ? ["8"] : Array.Empty<string>()];
 }
 
 /// <summary>Anzahl je Schweregrad, dazu ausgenutzte und davon überfällige.</summary>
@@ -56,8 +63,10 @@ public static class VulnView
           left join vuln_exploited e on e.cve = f.cve
          where p.agent_id = any(@ids) and p.ignored_by is null
            and (@unfixed or p.kind <> 'package' or f.fixed_version is not null)
-           and (@severity is null or (@severity = 9 and e.cve is not null) or (@severity = 8 and f.condition is not null) or (@severity < 8 and c.severity >= @severity))
-           and (@kind is null or @kind = case when p.kind in ('portable','setup') then p.kind else 'installed' end)
+           and (cardinality(@levels) = 0 or (9 = any(@levels) and e.cve is not null) or (8 = any(@levels) and f.condition is not null) or coalesce(c.severity >= (select min(x) from unnest(@levels) x where x < 8), false))
+           and not (cardinality(@nolevels) > 0 and ((9 = any(@nolevels) and e.cve is not null) or (8 = any(@nolevels) and f.condition is not null) or coalesce(c.severity >= (select min(x) from unnest(@nolevels) x where x < 8), false)))
+           and (cardinality(@kinds) = 0 or case when p.kind in ('portable','setup') then p.kind else 'installed' end = any(@kinds))
+           and case when p.kind in ('portable','setup') then p.kind else 'installed' end <> all(@nokinds)
            and (@cve is null or f.cve = @cve)
            and (@like is null or p.name ilike @like or p.publisher ilike @like or p.packages ilike @like or a.hostname ilike @like or k.name ilike @like)
            and not exists (select 1 from vuln_hidden h where h.cve = f.cve and h.group_name = p.group_name
@@ -82,8 +91,11 @@ public static class VulnView
             Add("ids", NpgsqlTypes.NpgsqlDbType.Array | NpgsqlTypes.NpgsqlDbType.Uuid, agents.ToArray());
             Add("today", NpgsqlTypes.NpgsqlDbType.Date, DateOnly.FromDateTime(DateTime.UtcNow));
             Add("unfixed", NpgsqlTypes.NpgsqlDbType.Boolean, filter.Unfixed);
-            Add("severity", NpgsqlTypes.NpgsqlDbType.Integer, filter.Severity);
-            Add("kind", NpgsqlTypes.NpgsqlDbType.Text, filter.Kind);
+            static int[] Levels(string[] values) => [.. values.Select(v => int.TryParse(v, out var n) ? n : 0).Where(n => n is >= 1 and <= 4 or VulnFilter.Exploited or VulnFilter.Conditional)];
+            Add("levels", NpgsqlTypes.NpgsqlDbType.Array | NpgsqlTypes.NpgsqlDbType.Integer, Levels(filter.Severity.In));
+            Add("nolevels", NpgsqlTypes.NpgsqlDbType.Array | NpgsqlTypes.NpgsqlDbType.Integer, Levels(filter.Severity.Out));
+            Add("kinds", NpgsqlTypes.NpgsqlDbType.Array | NpgsqlTypes.NpgsqlDbType.Text, filter.Kind.In);
+            Add("nokinds", NpgsqlTypes.NpgsqlDbType.Array | NpgsqlTypes.NpgsqlDbType.Text, filter.Kind.Out);
             Add("cve", NpgsqlTypes.NpgsqlDbType.Bigint, cve);
             Add("like", NpgsqlTypes.NpgsqlDbType.Text, cve is null && !string.IsNullOrEmpty(query) ? "%" + query.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%" : null);
             await command.ExecuteNonQueryAsync(ct);
@@ -164,15 +176,15 @@ public static class VulnView
         => new[] { p.Name, p.Publisher, p.Path, p.Places, p.Packages, p.Version }.Any(t => t?.Contains(query, StringComparison.CurrentCultureIgnoreCase) == true);
 
     /// <summary>Filter am Gerät: welche Funde bleiben.</summary>
-    /// <param name="update">true: nur Programme, die sich über Bastion aktualisieren lassen, false: nur die anderen.</param>
-    internal static List<VulnHit> Pick(IReadOnlyList<VulnProgramEntity> programs, IEnumerable<VulnHit> hits, VulnFilter filter, bool? update, Func<long, bool> fixable)
+    /// <param name="update">true: Programme, die sich über Bastion aktualisieren lassen, false: die anderen.</param>
+    internal static List<VulnHit> Pick(IReadOnlyList<VulnProgramEntity> programs, IEnumerable<VulnHit> hits, VulnFilter filter, Picked update, Func<long, bool> fixable)
     {
         var query = filter.Query?.Trim() ?? "";
         // „2025-80“ kann eine angefangene CVE sein, aber auch in einem Pfad stehen.
         var cves = CveId.Range(query);
         var named = programs.Where(p => query.Length == 0 || Matches(p, query)).Select(p => p.Id).ToHashSet();
-        var allowed = programs.Where(p => (filter.Kind is null || filter.Kind == (p.Kind is "portable" or "setup" ? p.Kind : "installed")) && (update is null || update == fixable(p.Id))).Select(p => p.Id).ToHashSet();
-        return hits.Where(h => allowed.Contains(h.Program) && (filter.Severity is null || (filter.Severity switch { VulnFilter.Exploited => h.Exploited, VulnFilter.Conditional => h.Conditional, _ => h.Severity >= filter.Severity }))
+        var allowed = programs.Where(p => filter.Kind.Fits(p.Kind is "portable" or "setup" ? p.Kind : "installed") && update.Fits(fixable(p.Id) ? "true" : "false")).Select(p => p.Id).ToHashSet();
+        return hits.Where(h => allowed.Contains(h.Program) && filter.Severity.Fits(VulnFilter.LevelsOf(h.Severity, h.Exploited, h.Conditional))
             && (named.Contains(h.Program) || cves?.Any(r => h.Cve >= r.From && h.Cve < r.To) == true)).ToList();
     }
 

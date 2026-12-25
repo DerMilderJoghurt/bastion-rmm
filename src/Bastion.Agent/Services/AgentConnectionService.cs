@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using Bastion.Agent.Actions;
 using Bastion.Agent.Platform;
 using Bastion.Agent.Remote;
 using Bastion.Agent.Uninstall;
@@ -26,6 +27,7 @@ public sealed class AgentConnectionService(
     AgentToolInstaller tools,
     ExtensionInstaller extensions,
     PackageSetup packages,
+    Bastion.Agent.Sensors.CheckRunner checks,
     AgentUninstaller uninstaller,
     Bastion.Agent.Actions.AgentActionRunner actions,
     Bastion.Agent.Channels.RemoteChannelHost channels,
@@ -85,6 +87,7 @@ public sealed class AgentConnectionService(
             }
 
             adminAccount.Disconnected();
+            checks.Disconnected();
             var delay = RetryDelays[Math.Min(attempt++, RetryDelays.Length - 1)];
             // Etwas Zufall, damit nach einem Server-Neustart nicht alle Agents gleichzeitig kommen.
             delay += TimeSpan.FromMilliseconds(Random.Shared.Next(0, 3000));
@@ -179,6 +182,15 @@ public sealed class AgentConnectionService(
         connection.On<ChatRoomDto>(nameof(IAgentHubClient.ChatChanged), room => { Received("Neuer Stand im Chat"); chat.Changed(room); });
         connection.On<ChatTypingDto>(nameof(IAgentHubClient.ChatTyping), chat.Typing);
         connection.On<PackageSetupDto>(nameof(IAgentHubClient.ConfigurePackages), setup => { Received("Paketquellen"); packages.Configure(setup); });
+        connection.On<CheckSetupDto>(nameof(IAgentHubClient.ConfigureChecks), setup =>
+        {
+            Received($"Checks ({setup.Checks.Count})");
+            _ = Task.Run(async () =>
+            {
+                try { await checks.ConfigureAsync(setup, ct); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogWarning("Checks nicht übernommen: {Message}", ex.Message); }
+            }, CancellationToken.None);
+        });
         connection.On<Guid, IReadOnlyList<FieldScriptDto>>(nameof(IAgentHubClient.RunFieldScripts), (run, scripts) => { Received($"Skripte für eigene Felder ({scripts.Count})"); fieldScripts.Start(run, scripts, ct); });
         fieldScripts.Finished = (run, results) => connection.InvokeAsync(nameof(IAgentHubServer.ReportFieldScripts), run, results, ct);
         speedTest.Finished = test => connection.InvokeAsync(nameof(IAgentHubServer.ReportSpeedTest), test, ct);
@@ -216,6 +228,7 @@ public sealed class AgentConnectionService(
         connected();
         ownComputer.Server = connection;
         adminAccount.Connected(access => connection.InvokeAsync(nameof(IAgentHubServer.ReportAdminAccess), access, ct));
+        checks.Connected((results, token) => connection.InvokeAsync(nameof(IAgentHubServer.ReportChecks), results, token), result => connection.SendAsync(nameof(IAgentHubServer.ReportLive), result, ct));
         ui.ReportInventory = () => ReportInventoryAsync(connection, InventoryReasons.Request, ct);
         log.Resolve(nameof(AgentConnectionService)); // steht die Verbindung, sind frühere Verbindungsfehler erledigt
         var revision = updates.Revision;
@@ -228,6 +241,7 @@ public sealed class AgentConnectionService(
         var upload = new LogUpload(log, (part, token) => connection.InvokeAsync<AgentLogReply>(nameof(IAgentHubServer.StoreLog), part, token));
         using var uploading = CancellationTokenSource.CreateLinkedTokenSource(ct);
         _ = upload.RunAsync(uploading.Token);
+        _ = InstallReports.SendAsync(report => connection.InvokeAsync(nameof(IAgentHubServer.ReportInstall), report, uploading.Token), logger, uploading.Token);
         try
         {
             var lastInventory = DateTime.UtcNow;

@@ -43,7 +43,7 @@ public sealed partial class MonitoringModel(BastionDbContext db, OfflineSettings
         if (old != (warn, fault))
         {
             await offline.SaveAsync(db, warn, fault, ct);
-            await audit.WriteAsync("settings.monitoring", null, $"Server offline: Warnung {old.Warn} → {warn} Minuten, Störung {old.Fault} → {fault} Minuten", ct);
+            await audit.WriteAsync("settings.monitoring", null, $"Gerät offline: Warnung {old.Warn} → {warn} Minuten, Störung {old.Fault} → {fault} Minuten", ct);
         }
         Message = "Einstellungen gespeichert.";
         return RedirectToPage();

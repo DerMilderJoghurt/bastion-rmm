@@ -71,7 +71,20 @@
         <div class="donut-wrap" data-donut data-parts="@status" data-total="@Model.Total"></div>
     </section>
 </div>
-<p class="fine muted cockpit-note">Alarme und offene Checks erscheinen hier, sobald es Checks gibt.</p>
+
+@if (Model.AlarmsJson is not null)
+{
+    <section class="card cockpit-chart cockpit-alarms" data-section="current-alarms" hidden="@(!Model.Layout.Sections.Contains("current-alarms"))">
+        <div class="card-head">
+            <span class="cal-icon">@Html.Raw(Ico("M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21a2.200 2.200 0 0 0 4 0"))</span>
+            <div><h2>Aktuelle Alarme</h2><p class="muted" data-cal-summary></p></div>
+            <button type="button" class="icon-button" data-cal-filter aria-label="Alarme filtern" data-tip="Alarme filtern">@Html.Raw(Ico("M4 5h16l-6 7v6l-4 2v-8z"))<b hidden></b></button>
+            <a class="button small ghost" href="/alarms?view=list&amp;z=open">Alle Alarme @Html.Raw(Ico("M9 6l6 6-6 6"))</a>
+        </div>
+        <div data-cal-list></div>
+        <script type="application/json" data-cal-data>@Html.Raw(Model.AlarmsJson)</script>
+    </section>
+}
 
 @Html.AntiForgeryToken()
 <script type="application/json" id="cockpit-data">@Html.Raw(Texts.JsonExact(new
@@ -92,4 +105,11 @@
         <div class="modal-actions"><button type="button" class="button" data-close-dialog>Fertig</button></div>
     </div>
 </dialog>
+@if (Model.AlarmsJson is not null)
+{
+    <script src="~/js/check-form.js" asp-append-version="true"></script>
+    <script src="~/js/check-alarm.js" asp-append-version="true"></script>
+    <script src="~/js/check-detail.js" asp-append-version="true"></script>
+    <script src="~/js/cockpit-alarms.js" asp-append-version="true"></script>
+}
 <script src="~/js/cockpit.js" asp-append-version="true"></script>

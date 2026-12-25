@@ -44,8 +44,9 @@ public sealed partial class LanguageStore
     public static readonly FrozenSet<string> Known = English.Texts.Keys.ToFrozenSet(StringComparer.Ordinal);
 
     private readonly ConcurrentDictionary<Guid, Choice> _users = new();
-    private volatile IReadOnlyDictionary<string, Language> _all = Build([]);
+    private volatile IReadOnlyDictionary<string, Language> _all = Build([], []);
     private volatile IReadOnlyDictionary<string, Upload> _uploads = new Dictionary<string, Upload>();
+    private volatile IReadOnlyList<IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>> _sensors = [];
 
     /// <summary>Kennung der Standardsprache oder <see cref="Browser"/>.</summary>
     public string Default { get; private set; } = Language.GermanCode;
@@ -56,7 +57,14 @@ public sealed partial class LanguageStore
     public IReadOnlyList<Language> All => [.. _all.Values.OrderByDescending(l => l.IsGerman).ThenBy(l => l.Name, StringComparer.CurrentCultureIgnoreCase)];
     public Language? Find(string? code) => code is not null && _all.TryGetValue(code, out var found) ? found : null;
 
-    private static Dictionary<string, Language> Build(IReadOnlyCollection<Upload> uploads)
+    /// <summary>Sensoren bringen ihre Übersetzungen selbst mit (ab 0.76.0), auch solche, die erst später dazukommen.</summary>
+    public void UseSensors(IEnumerable<IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>> texts)
+    {
+        _sensors = [.. texts];
+        _all = Build([.. _uploads.Values], _sensors);
+    }
+
+    private static Dictionary<string, Language> Build(IReadOnlyCollection<Upload> uploads, IReadOnlyList<IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>> sensors)
     {
         var all = new Dictionary<string, Language>(StringComparer.OrdinalIgnoreCase) { [Language.GermanCode] = Language.German };
         foreach (var file in uploads.Select(u => u.File).Append(English).DistinctBy(f => f.Language))
@@ -64,6 +72,7 @@ public sealed partial class LanguageStore
             // Eigene Texte gehen vor, der Rest kommt weiter aus der mitgelieferten Datei.
             var texts = file.Language == English.Language ? new Dictionary<string, string>(English.Texts, StringComparer.Ordinal) : new(StringComparer.Ordinal);
             foreach (var (key, value) in file.Texts) if (value.Length > 0) texts[key] = value;
+            foreach (var (key, value) in sensors.SelectMany(s => s.GetValueOrDefault(file.Language) ?? new Dictionary<string, string>())) if (value is { Length: > 0 } && IsSafe(key, value)) texts.TryAdd(key, value);
             all[file.Language] = new Language(file.Language, file.Name, LocaleOf(file), texts);
         }
         return all;
@@ -91,7 +100,7 @@ public sealed partial class LanguageStore
     private void Use(Dictionary<string, Upload> uploads)
     {
         _uploads = uploads;
-        _all = Build(uploads.Values);
+        _all = Build(uploads.Values, _sensors);
     }
 
     // ---- Wer sieht was ----

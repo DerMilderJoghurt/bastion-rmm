@@ -35,6 +35,14 @@ internal static class DemoData
         new("Architekturbüro Platzhalter", "Büro Berlin", "Berlin", 52.5200, 13.4050, "198.51.100.77", true, []),
     ];
 
+    /// <summary>Anschrift der Standorte, die nicht am Sitz des Kunden liegen.</summary>
+    private static readonly Dictionary<string, (string Street, string Extra, string Zip)> Streets = new()
+    {
+        ["Lager Braunschweig"] = ("Lagerweg 7", "Halle 2", "38100"),
+        ["Depot Kassel"] = ("Am Musterbahnhof 21", "Tor 4", "34117"),
+        ["Depot München"] = ("Probestraße 88", "", "80331"),
+    };
+
     private static readonly (string Name, string Number, string Code, string Domain, string Street, string Zip, string City, string Phone, string Color, string Notes, string[] Tags, string[] Down)[] Companies =
     [
         ("Muster Metallbau GmbH", "10010", "MUSTER", "metallbau.example", "Musterstraße 1", "30159", "Hannover", "+49 511 5550-100", "#b45309", "Wartungsfenster nur sonntags, in der Woche läuft die Fertigung in drei Schichten.", ["Wartungsvertrag"], ["Wartungsvertrag"]),
@@ -96,6 +104,12 @@ internal static class DemoData
         await DemoVulnerabilities.CreateAsync(services, db, w);
         await DemoNetworkDevices.CreateAsync(services, db, w);
         await DemoHistory.CreateAsync(services, db, w);
+        await DemoChecks.CreateAsync(services, db, w);
+        Guid nas = (await db.NetworkDevices.OrderBy(d => d.Name).FirstAsync(d => d.Kind == "nas")).Id;
+        foreach (var (kind, id) in new[] { ("customer", w.CustomerOf(w.Machine("HL-SRV-01")).Id), ("customer", w.CustomerOf(w.Machine("HAN-SRV-01")).Id), ("device", w.Machine("HL-SRV-01").Id), ("device", w.Machine("DO-DC-01").Id), ("device", w.Machine("HL-KASSE-01").Id),
+            ("network", nas), ("assignment", Id("rule:Alle Windows-Server")), ("package", Id("checks:server")) })
+            db.Favorites.Add(new FavoriteEntity { UserId = w.Admin.Id, Kind = kind, TargetId = id, CreatedUtc = w.Now.AddDays(-3) });
+        await db.SaveChangesAsync();
         // Der Agent aus dem Image gilt hier als freigegeben, alle Geräte haben ihn schon.
         await db.AgentReleases.ExecuteUpdateAsync(s => s.SetProperty(r => r.ReleasedUtc, w.Now.AddDays(-1)).SetProperty(r => r.ReleasedBy, DemoMode.UserName));
         await services.GetRequiredService<Updates.AgentReleases>().ReloadAsync(db);
@@ -155,12 +169,21 @@ internal static class DemoData
             db.CustomerLinks.Add(new() { Id = Guid.CreateVersion7(), CustomerId = customer.Id, Title = "Dokumentation", Url = $"https://wiki.systemhaus.example/{c.Code.ToLowerInvariant()}", Description = "Netzplan und Zugänge", CreatedUtc = now.AddDays(-200) });
         }
         var sites = new List<SiteEntity>();
-        foreach (var p in Places)
+        foreach (var (p, i) in Places.Select((p, i) => (p, i)))
         {
-            var site = new SiteEntity { Id = Id(p.Customer + p.Site), CustomerId = Id(p.Customer), Name = p.Site, Address = p.City, IsHeadquarters = p.Main, Tags = p.Tags, InheritedTags = p.Tags, CreatedUtc = now.AddDays(-380) };
+            var company = Companies.First(c => c.Name == p.Customer);
+            var (street, extra, zip) = Streets.GetValueOrDefault(p.Site, (company.Street, "", company.Zip));
+            var phone = p.Main ? company.Phone : $"{company.Phone[..^1]}{i + 1}";
+            var site = new SiteEntity { Id = Id(p.Customer + p.Site), CustomerId = Id(p.Customer), Name = p.Site, Street = street, AddressExtra = extra, Zip = zip, City = p.City, Country = "Deutschland", Phone = phone, Email = $"standort{i + 1}@{company.Domain}", IsHeadquarters = p.Main, Tags = p.Tags, InheritedTags = p.Tags, CreatedUtc = now.AddDays(-380) };
+            site.Address = SiteInput.Line(site);
             tokens.Assign(site);
             db.Sites.Add(site);
             sites.Add(site);
+            foreach (var (n, position) in (p.Main ? new[] { "Empfang" } : ["Standortleitung", "Schlüssel und Serverraum"]).Select((x, n) => (n, x)))
+            {
+                var (first, last) = DemoMachine.Person(i * 7 + n * 3 + 6);
+                db.CustomerContacts.Add(new() { Id = Guid.CreateVersion7(), CustomerId = site.CustomerId, SiteId = site.Id, Name = $"{first} {last}", Position = position, Email = $"{DemoMachine.Account(first, last)}@{company.Domain}", Phone = phone, CreatedUtc = now.AddDays(-250) });
+            }
             db.GeoPins.Add(new() { Scope = "site", TargetId = site.Id, Lat = p.Lat, Lon = p.Lon, Place = p.City, Country = "DE", By = DemoMode.UserName, AtUtc = now.AddDays(-90) });
         }
         foreach (var (name, color) in new[] { ("Wartungsvertrag", "#16a34a"), ("Sensibel", "#dc2626"), ("24/7", "#7c3aed"), ("Neu", "#0891b2"), ("Produktion", "#d97706"), ("Rechenzentrum", "#4f46e5"), ("Kritisch", "#dc2626"), ("Austausch geplant", "#ca8a04"), ("Kasse", "#0d9488"), ("Außendienst", (string?)null) })

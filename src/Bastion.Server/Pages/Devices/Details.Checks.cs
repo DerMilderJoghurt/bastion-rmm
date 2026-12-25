@@ -1,0 +1,277 @@
+using System.Text.Json;
+using Bastion.Server.Agents;
+using Bastion.Server.Checks;
+using Bastion.Server.Data;
+using Bastion.Server.Languages;
+using Bastion.Server.Users;
+using Bastion.Shared.Contracts;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace Bastion.Server.Pages.Devices;
+
+/// <summary>Reiter „Checks“ (ab 0.76.0).</summary>
+public sealed partial class DetailsModel
+{
+    public bool CanChecks { get; private set; }
+    public bool CanEditChecks { get; private set; }
+    /// <summary>Punkt am Reiter: bad, warn oder null.</summary>
+    public string? ChecksDot { get; private set; }
+    /// <summary>Alles, was sich auf der Seite nicht ändert.</summary>
+    public string ChecksJson { get; private set; } = "{}";
+
+    private CheckService Checks => HttpContext.RequestServices.GetRequiredService<CheckService>();
+    private static JsonResult Answer(bool ok, string message, object? data = null) => new(new { ok, message, extra = data });
+
+    private async Task LoadChecksAsync(AgentEntity agent, EffectiveAccess access, CancellationToken ct)
+    {
+        (CanChecks, CanEditChecks) = (access.Has(Permissions.ChecksView, agent.Site?.CustomerId), access.Has(Permissions.ChecksEdit, agent.Site?.CustomerId));
+        if (!CanChecks) return;
+        ChecksDot = CheckService.DotOf(await Checks.ForAsync(db, agent.Id, ct), await CheckService.StatesAsync(db, agent.Id, ct), await Checks.AlarmsAsync(db, agent.Id, ct));
+        if (Tab == "checks")
+            ChecksJson = Texts.Json(new { plans = Checks.Sensors.Plans, zone = zones.For(agent).Label, sensors = CheckViews.Sensors(Checks, agent.OsPlatform), canEdit = CanEditChecks, canPackages = access.HasGlobal(Permissions.ChecksView), canEditPackages = access.HasGlobal(Permissions.ChecksEdit), supported = CheckService.Supports(agent.AgentVersion), minAgent = AgentFeatures.ChecksMinVersion, device = new { id = agent.Id, name = agent.Hostname, customer = agent.Site?.Customer?.Name } });
+    }
+
+    public async Task<IActionResult> OnGetChecksAsync(Guid id, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.ChecksView, track: false, ct);
+        if (agent is null) return denied!;
+        var all = await Checks.ForAsync(db, id, ct);
+        var states = await CheckService.StatesAsync(db, id, ct);
+        var alarms = await Checks.AlarmsAsync(db, id, ct);
+        var packages = (await userAccess.GetAsync(ct)).HasGlobal(Permissions.ChecksView);
+        var assignments = (await userAccess.GetAsync(ct)).HasGlobal(Permissions.AssignmentsView);
+        var now = DateTimeOffset.UtcNow;
+        var detached = all.Where(c => c.Check.DetachedCheckId is not null).Select(c => c.Check.DetachedCheckId!.Value).ToHashSet();
+        return new JsonResult(new
+        {
+            ok = true, online = tracker.IsConnected(id), dot = CheckService.DotOf(all, states, alarms),
+            checks = all.Where(c => !c.Removed).Select(c => CheckViews.Row(Checks, c, states.GetValueOrDefault(c.Check.Id), alarms, tracker.IsConnected(id), now, by: id,
+                package: c.Package is null ? null : new { id = c.Package.Id, name = c.Package.Name, everywhere = c.Package.Everywhere, href = packages ? $"/check-packages/{c.Package.Id}#check-{c.Check.Id}" : null, assignment = c.Assignment is null ? null : new { name = c.Assignment.Name, href = assignments ? c.Assignment.Href : null } },
+                detached: c.Check.DetachedFrom is null ? null : new { name = c.Check.DetachedFrom, problem = AttachProblem(c.Check, all) })),
+            removed = all.Where(c => c.Removed && !detached.Contains(c.Check.Id)).Select(c => new { id = c.Check.Id, name = c.Check.Name, package = new { name = c.Package!.Name }, at = c.Override!.AtUtc, by = c.Override.By }),
+        });
+    }
+
+    /// <summary>Warum sich ein abgekoppelter Check nicht wieder verknüpfen lässt, null = geht.</summary>
+    private static string? AttachProblem(CheckEntity check, IReadOnlyList<DeviceCheck> all)
+        => all.Any(c => c.Removed && c.Check.Id == check.DetachedCheckId) ? null : "Das Paket gilt für dieses Gerät nicht mehr oder enthält diesen Check nicht mehr.";
+
+    private async Task<(AgentEntity? Agent, IReadOnlyList<DeviceCheck> Checks, IActionResult? Denied)> ChecksForAsync(Guid id, string permission, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, permission, track: false, ct);
+        return agent is null ? (null, [], denied) : (agent, await Checks.ForAsync(db, id, ct), null);
+    }
+
+    private static HashSet<Guid> Picked(string? ids) => [.. Assignments.IndexModel.ParseIds(ids)];
+    private static string Names(IEnumerable<DeviceCheck> checks) => Short(string.Join(", ", checks.Select(c => c.Check.Name)));
+
+    // ---------- Anlegen und ändern ----------
+
+    public async Task<IActionResult> OnPostCheckSaveAsync(Guid id, [FromBody] CheckService.Input input, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.ChecksEdit, track: false, ct);
+        if (agent is null) return denied!;
+        var now = DateTimeOffset.UtcNow;
+        CheckEntity? check, before = null;
+        if (input.Id is { } old)
+        {
+            if ((check = await db.Checks.FirstOrDefaultAsync(c => c.Id == old && c.AgentId == id, ct)) is null) return Answer(false, "Diesen Check gibt es nicht mehr.");
+            if (input.Sensor is not null && input.Sensor != check.Sensor) return BadRequest();
+            before = await db.Checks.AsNoTracking().FirstAsync(c => c.Id == old, ct);
+        }
+        else
+        {
+            if (await db.Checks.CountAsync(c => c.AgentId == id, ct) >= CheckDto.MaxPerDevice) return Answer(false, $"Mehr als {CheckDto.MaxPerDevice} Checks gehen an einem Gerät nicht.");
+            if (Checks.Sensors.Find(input.Sensor) is { } sensor && !sensor.Runs(agent.OsPlatform)) return Answer(false, $"Der Sensor „{sensor.Name}“ läuft auf diesem Betriebssystem nicht.");
+            check = new() { Id = Guid.CreateVersion7(), AgentId = id, CreatedUtc = now, CreatedBy = CurrentUser };
+        }
+        if (Checks.Fill(check, input) is { } problem) return Answer(false, problem);
+        (check.UpdatedUtc, check.UpdatedBy) = (now, CurrentUser);
+        if (before is null) db.Checks.Add(check);
+        await db.SaveChangesAsync(ct);
+        await Checks.RefreshAsync(db, db.Agents.Where(a => a.Id == id), ct);
+        if (before is null) await audit.WriteAsync("check.create", agent, $"{check.Name}: {Checks.Sensors.Find(check.Sensor)!.Name}, {CheckService.Every(check)}", ct);
+        else
+        {
+            if (Checks.Compare(before, check) is { Count: > 0 } changes) await audit.WriteAsync("check.update", agent, $"{check.Name}: {CheckViews.Words(changes)}", ct);
+            if (before.Enabled != check.Enabled) await audit.WriteAsync(check.Enabled ? "check.on" : "check.off", agent, check.Name, ct);
+        }
+        return Answer(true, before is null ? "Check angelegt." : "Gespeichert.", new { id = check.Id });
+    }
+
+    /// <summary>Misst einmal mit den Angaben im Dialog, ohne etwas zu speichern.</summary>
+    public async Task<IActionResult> OnPostCheckTestAsync(Guid id, [FromBody] CheckService.Input input, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.ChecksEdit, track: false, ct);
+        if (agent is null) return denied!;
+        var check = new CheckEntity { Id = Guid.NewGuid() };
+        if (Checks.Fill(check, input with { Name = string.IsNullOrWhiteSpace(input.Name) ? "Test" : input.Name }) is { } problem) return Answer(false, problem);
+        if (!CheckService.Supports(agent.AgentVersion)) return Answer(false, $"Dafür braucht das Gerät mindestens Agent {AgentFeatures.ChecksMinVersion}.");
+        if (Checks.Sensors.Offer(check.Sensor, id) is not { } offer) return Answer(false, "Diesen Sensor gibt es nicht.");
+        var result = await deviceActions.RunAsync(agent, Permissions.ChecksEdit, AgentActions.Check, new Dictionary<string, string> { ["op"] = "test", ["check"] = JsonSerializer.Serialize(Checks.Describe(check)), ["sensor"] = JsonSerializer.Serialize(offer) },
+            "check.test", $"{Checks.Sensors.Find(check.Sensor)!.Name}: {CheckViews.Subject(Checks.Sensors.Find(check.Sensor), check)}", ct);
+        if (!result.Ok || CheckViews.Results(result.Output) is not [var measured, ..]) return Answer(false, result.Ok ? "Antwort des Geräts unlesbar." : result.Message);
+        return Answer(true, "", new { status = CheckViews.Status((short)measured.Status), message = CleanText.Of(measured.Message), duration = measured.DurationMs });
+    }
+
+    /// <param name="ids">Leer = alle, die eingeschaltet sind.</param>
+    public async Task<IActionResult> OnPostCheckRunAsync(Guid id, string? ids, CancellationToken ct)
+    {
+        var (agent, all, denied) = await ChecksForAsync(id, Permissions.ChecksEdit, ct);
+        if (agent is null) return denied!;
+        var wanted = Picked(ids);
+        var chosen = all.Where(c => c.Runs && (wanted.Count == 0 || wanted.Contains(c.Check.Id))).ToList();
+        if (chosen.Count == 0)
+            return Answer(false, all.FirstOrDefault(c => !c.Removed && c.Enabled && c.Problem is not null && (wanted.Count == 0 || wanted.Contains(c.Check.Id)))?.Problem
+                ?? (wanted.Count > 0 ? "Der Check ist ausgeschaltet." : "Auf diesem Gerät ist kein Check eingeschaltet."));
+        var result = await deviceActions.RunAsync(agent, Permissions.ChecksEdit, AgentActions.Check, new Dictionary<string, string> { ["op"] = "run", ["ids"] = string.Join(',', chosen.Select(c => c.Check.Id)) }, "check.run", wanted.Count == 0 ? $"Alle: {Names(chosen)}" : Names(chosen), ct);
+        if (!result.Ok) return Answer(false, result.Message);
+        if (CheckViews.Results(result.Output) is not { Count: > 0 } results) return Answer(false, "Antwort des Geräts unlesbar.");
+        await Checks.StoreAsync(id, results, ct);
+        var (text, status) = CheckViews.Summary([.. results.Select(r => r with { Message = CleanText.Of(r.Message) ?? "" })]);
+        return Answer(true, results.Count == 1 ? $"{chosen[0].Check.Name}: {Texts.Say(text)}" : text, new { status });
+    }
+
+    // ---------- Ein, aus, löschen ----------
+
+    public async Task<IActionResult> OnPostCheckToggleAsync(Guid id, string? ids, bool on, CancellationToken ct)
+    {
+        var (agent, all, denied) = await ChecksForAsync(id, Permissions.ChecksEdit, ct);
+        if (agent is null) return denied!;
+        var wanted = Picked(ids);
+        // Im Paket ausgeschaltete gehen nur dort wieder an.
+        var chosen = all.Where(c => !c.Removed && wanted.Contains(c.Check.Id) && c.Enabled != on && (c.Package is null || c.Check.Enabled)).ToList();
+        if (chosen.Count == 0) return all.Any(c => wanted.Contains(c.Check.Id) && c is { Package: not null, Check.Enabled: false }) && on ? Answer(false, "Der Check ist im Paket nicht freigegeben.") : Answer(true, on ? "Eingeschaltet." : "Ausgeschaltet.");
+        foreach (var c in chosen)
+            if (c.Package is not null) (await Checks.OverrideAsync(db, c.Check.Id, id, CurrentUser, ct)).Paused = !on;
+            else if (await db.Checks.FirstOrDefaultAsync(x => x.Id == c.Check.Id, ct) is { } own) (own.Enabled, own.UpdatedUtc, own.UpdatedBy) = (on, DateTimeOffset.UtcNow, CurrentUser);
+        await db.SaveChangesAsync(ct);
+        await Checks.RefreshAsync(db, db.Agents.Where(a => a.Id == id), ct);
+        await audit.WriteAsync(on ? "check.on" : "check.off", agent, Names(chosen), ct);
+        return Answer(true, on ? "Eingeschaltet." : "Ausgeschaltet.");
+    }
+
+    /// <summary>Checks aus einem Paket bleiben dort und werden nur an diesem Gerät ausgelassen.</summary>
+    public async Task<IActionResult> OnPostCheckDeleteAsync(Guid id, string? ids, CancellationToken ct)
+    {
+        var (agent, all, denied) = await ChecksForAsync(id, Permissions.ChecksEdit, ct);
+        if (agent is null) return denied!;
+        var wanted = Picked(ids);
+        var chosen = all.Where(c => !c.Removed && wanted.Contains(c.Check.Id)).ToList();
+        if (chosen.Count == 0) return Answer(false, "Diesen Check gibt es nicht mehr.");
+        var gone = chosen.Select(c => c.Check.Id).ToList();
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            foreach (var c in chosen.Where(c => c.Package is not null)) (await Checks.OverrideAsync(db, c.Check.Id, id, CurrentUser, ct)).Removed = true;
+            await db.SaveChangesAsync(ct);
+            await db.CheckResults.Where(r => r.DeviceId == id && gone.Contains(r.CheckId)).ExecuteDeleteAsync(ct);
+            await db.CheckStates.Where(s => s.DeviceId == id && gone.Contains(s.CheckId)).ExecuteDeleteAsync(ct);
+            await db.CheckAlarms.Where(a => a.DeviceId == id && gone.Contains(a.CheckId!.Value)).ExecuteDeleteAsync(ct);
+            await db.Checks.Where(c => c.AgentId == id && gone.Contains(c.Id)).ExecuteDeleteAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+        await Checks.RefreshAsync(db, db.Agents.Where(a => a.Id == id), ct);
+        await audit.WriteAsync("check.delete", agent, Names(chosen), ct);
+        return Answer(true, chosen.Count == 1 ? $"„{chosen[0].Check.Name}“ gelöscht." : $"{chosen.Count} Checks gelöscht.");
+    }
+
+    /// <summary>Holt Checks aus einem Paket zurück, die an diesem Gerät gelöscht wurden.</summary>
+    public async Task<IActionResult> OnPostCheckRestoreAsync(Guid id, string? ids, CancellationToken ct)
+    {
+        var (agent, all, denied) = await ChecksForAsync(id, Permissions.ChecksEdit, ct);
+        if (agent is null) return denied!;
+        var wanted = Picked(ids);
+        var chosen = all.Where(c => c.Removed && wanted.Contains(c.Check.Id) && !all.Any(x => x.Check.DetachedCheckId == c.Check.Id)).ToList();
+        if (chosen.Count == 0) return Answer(false, "Diesen Check gibt es nicht mehr.");
+        var back = chosen.Select(c => c.Check.Id).ToList();
+        await db.CheckOverrides.Where(o => o.AgentId == id && back.Contains(o.CheckId)).ExecuteDeleteAsync(ct);
+        await Checks.RefreshAsync(db, db.Agents.Where(a => a.Id == id), ct);
+        await audit.WriteAsync("check.restore", agent, Names(chosen), ct);
+        return Answer(true, chosen.Count == 1 ? $"„{chosen[0].Check.Name}“ läuft hier wieder." : $"{chosen.Count} Checks laufen hier wieder.");
+    }
+
+    // ---------- Abkoppeln und wieder verknüpfen ----------
+
+    public async Task<IActionResult> OnPostCheckDetachAsync(Guid id, Guid check, CancellationToken ct)
+    {
+        var (agent, all, denied) = await ChecksForAsync(id, Permissions.ChecksEdit, ct);
+        if (agent is null) return denied!;
+        if (all.FirstOrDefault(c => c.Check.Id == check && c is { Removed: false, Package: not null }) is not { } source) return Answer(false, "Diesen Check gibt es hier nicht mehr. Bitte die Seite neu laden.");
+        var own = await Checks.DetachAsync(db, source, id, CurrentUser, ct);
+        await Checks.RefreshAsync(db, db.Agents.Where(a => a.Id == id), ct);
+        await audit.WriteAsync("check.detach", agent, $"{own.Name}, bisher aus „{own.DetachedFrom}“", ct);
+        return Answer(true, "Vom Paket abgekoppelt. Änderungen am Paket gelten hier nicht mehr.", new { id = own.Id });
+    }
+
+    private async Task<(CheckEntity? Own, DeviceCheck? Source, IActionResult? Problem)> AttachTargetAsync(Guid id, Guid check, IReadOnlyList<DeviceCheck> all, CancellationToken ct)
+    {
+        if (await db.Checks.AsNoTracking().FirstOrDefaultAsync(c => c.Id == check && c.AgentId == id && c.DetachedFrom != null, ct) is not { } own) return (null, null, Answer(false, "Diesen Check gibt es nicht mehr."));
+        return all.FirstOrDefault(c => c.Removed && c.Check.Id == own.DetachedCheckId) is { } source ? (own, source, null) : (null, null, Answer(false, AttachProblem(own, all)!));
+    }
+
+    /// <summary>Vorschau: Was sich ändert, wenn der Check wieder dem Paket folgt.</summary>
+    public async Task<IActionResult> OnGetCheckAttachAsync(Guid id, Guid check, CancellationToken ct)
+    {
+        var (agent, all, denied) = await ChecksForAsync(id, Permissions.ChecksEdit, ct);
+        if (agent is null) return denied!;
+        var (own, source, problem) = await AttachTargetAsync(id, check, all, ct);
+        return own is null ? problem! : new JsonResult(new { ok = true, package = new { name = source!.Package!.Name }, off = own.Enabled && !source.Check.Enabled, differences = CheckViews.Differences(Checks, own, source.Check) });
+    }
+
+    public async Task<IActionResult> OnPostCheckAttachAsync(Guid id, Guid check, CancellationToken ct)
+    {
+        var (agent, all, denied) = await ChecksForAsync(id, Permissions.ChecksEdit, ct);
+        if (agent is null) return denied!;
+        var (own, source, problem) = await AttachTargetAsync(id, check, all, ct);
+        if (own is null) return problem!;
+        await CheckService.AttachAsync(db, own.Id, source!.Check.Id, id, ct);
+        await Checks.RefreshAsync(db, db.Agents.Where(a => a.Id == id), ct);
+        var changes = Checks.Compare(own, source.Check);
+        await audit.WriteAsync("check.attach", agent, $"{source.Check.Name}, wieder aus „{source.Package!.Name}“{(changes.Count > 0 ? $" ({CheckViews.Words(changes)})" : "")}", ct);
+        return Answer(true, $"Wieder mit „{source.Package.Name}“ verknüpft.", new { id = source.Check.Id });
+    }
+
+    // ---------- Im Paket bearbeiten ----------
+
+    private async Task<(DeviceCheck? Check, IActionResult? Denied)> PackageCheckAsync(Guid id, Guid check, CancellationToken ct)
+    {
+        var (agent, all, denied) = await ChecksForAsync(id, Permissions.ChecksEdit, ct);
+        if (agent is null) return (null, denied);
+        if (!(await userAccess.GetAsync(ct)).HasGlobal(Permissions.ChecksEdit)) return (null, Answer(false, "Dafür brauchst du das Recht „Checks ändern und ausführen“ für alle Kunden."));
+        return all.FirstOrDefault(c => c.Check.Id == check && c is { Removed: false, Package: not null }) is { } found ? (found, null) : (null, Answer(false, "Diesen Check gibt es hier nicht mehr. Bitte die Seite neu laden."));
+    }
+
+    public async Task<IActionResult> OnGetCheckInPackageAsync(Guid id, Guid check, CancellationToken ct)
+    {
+        var (found, denied) = await PackageCheckAsync(id, check, ct);
+        if (found is null) return denied!;
+        return new JsonResult(new { ok = true, package = new { id = found.Package!.Id, name = found.Package.Name }, devices = await Checks.DevicesOfAsync(db, found.Check, found.Package, ct), edit = CheckViews.Edit(found.Check) });
+    }
+
+    public async Task<IActionResult> OnPostCheckInPackageAsync(Guid id, [FromBody] CheckService.Input input, CancellationToken ct)
+    {
+        var (found, denied) = await PackageCheckAsync(id, input.Id ?? default, ct);
+        if (found is null) return denied!;
+        if (await db.Checks.FirstOrDefaultAsync(c => c.Id == found.Check.Id, ct) is not { } check) return Answer(false, "Diesen Check gibt es nicht mehr.");
+        if (Checks.Fill(check, input with { Sensor = check.Sensor }) is { } problem) return Answer(false, problem);
+        (check.UpdatedUtc, check.UpdatedBy) = (DateTimeOffset.UtcNow, CurrentUser);
+        await db.SaveChangesAsync(ct);
+        await Checks.RefreshAsync(db, ct);
+        var changes = Checks.Compare(found.Check, check).ToList();
+        if (found.Check.Enabled != check.Enabled) changes.Add(("Aktiv", found.Check.Enabled ? "an" : "aus", check.Enabled ? "an" : "aus"));
+        if (changes.Count > 0) await audit.WriteAsync("checkpackage.update", found.Package!, $"{check.Name}: {CheckViews.Words(changes)}", ct);
+        return Answer(true, "Für alle Geräte gespeichert.");
+    }
+
+    // ---------- Einzelansicht ----------
+
+    /// <param name="hours">Zeitraum bis jetzt. Ohne ihn zählen from und to.</param>
+    public async Task<IActionResult> OnGetCheckResultsAsync(Guid id, Guid check, int hours, DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.ChecksView, track: false, ct);
+        if (agent is null) return denied!;
+        if (await db.Checks.AsNoTracking().FirstOrDefaultAsync(c => c.Id == check && (c.AgentId == id || c.PackageId != null), ct) is not { } entity) return Answer(false, "Diesen Check gibt es nicht mehr.");
+        return await CheckHistory.ReadAsync(db, Checks, entity, id, id, hours, from, to, ct);
+    }
+}

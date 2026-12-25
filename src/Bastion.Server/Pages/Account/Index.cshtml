@@ -21,7 +21,7 @@
 }
 else if (Model.Required == "2fa")
 {
-    <div class="notice warn-box"><strong>Bitte richte eine Zwei-Faktor-Anmeldung ein.</strong> Für dein Konto ist sie Pflicht: Authenticator-App, Passkey oder beides.</div>
+    <div class="notice warn-box"><strong>Bitte richte eine Zwei-Faktor-Anmeldung ein.</strong> Für dein Konto ist sie Pflicht: Authenticator-App, Passkey oder beides. <a href="#totp">Jetzt einrichten</a></div>
 }
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
 
@@ -51,6 +51,7 @@ else if (Model.Required == "2fa")
                 </select>
             </label>
             <p class="muted">Gilt für alle Listen mit Seiten. In einer einzelnen Liste kannst du unten rechts trotzdem abweichen.</p>
+            <label class="check"><input asp-for="RunNotices" type="checkbox" /> Nach „Jetzt ausführen“ melden, was die Checks ergeben haben</label>
             <button type="submit" class="button">Speichern</button>
         </form>
     </section>
@@ -79,6 +80,29 @@ else if (Model.Required == "2fa")
     </form>
 </section>
 <script src="~/js/language-settings.js" asp-append-version="true"></script>
+
+<section class="panel" id="search">
+    <h2>Suche</h2>
+    <p class="muted">Welche Bereiche die Suche (Strg+K) von selbst durchsucht und welche nach „/“ zur Wahl stehen. Ist beides aus, taucht der Bereich in der Suche nicht auf.</p>
+    <form method="post" asp-page-handler="Search" class="form search-areas-form" data-draft="suche">
+        <table class="devices search-areas" data-cols="off">
+            <thead><tr><th>Bereich</th><th>In der normalen Suche</th><th>Im Menü nach „/“</th></tr></thead>
+            <tbody>
+                @foreach (var area in Model.SearchAreas)
+                {
+                    var hint = area.MinLength > 2 ? $"Ab {area.MinLength} Zeichen" : null;
+                    <tr>
+                        <td><span class="search-area-name"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@area.Icon" /></svg> @area.Label</span></td>
+                        <td>@if (area.Normal) { <label class="asg-switch"><input type="checkbox" role="switch" name="normal" value="@area.Key" checked="@(!me.SearchHidden.Contains(area.Key))" aria-label="@(area.Label + ": In der normalen Suche")" /><span class="asg-switch-track"></span></label> @if (hint is not null) { <span class="muted fine">@hint</span> } }
+                            else { <span class="muted fine">Favoriten stehen bei gleich guten Treffern oben</span> }</td>
+                        <td><label class="asg-switch"><input type="checkbox" role="switch" name="menu" value="@area.Key" checked="@(!me.SlashHidden.Contains(area.Key))" aria-label="@(area.Label + ": Im Menü nach „/“")" /><span class="asg-switch-track"></span></label> <span class="muted fine">/@Data(area.Slug)</span></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        <button type="submit" class="button">Speichern</button>
+    </form>
+</section>
 
 <section class="panel" id="open">
     <h2>Tab, Fenster oder Overlay</h2>

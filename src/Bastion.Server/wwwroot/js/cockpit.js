@@ -223,6 +223,7 @@
             nodes.forEach(n => { addCard.before(n); arm(n); });
             sections = new Set(data.defaults.sections);
             showSections(); drawSpark();
+            window.bastionCockpitAlarms?.load();
         } catch { window.bastionToast('Der Standard konnte nicht geladen werden.', 'error'); }
         finally { b.disabled = false; }
     });
@@ -281,7 +282,7 @@
             groups.get(title).append(node);
         };
         for (const t of data.catalog) into(t.group, entry(t, t.icon, !!card(t.key), () => addTile(t.key)));
-        for (const a of data.areas) if ($(`[data-section="${a.key}"]`)) into('Leisten & Diagramme', entry(a, I.area, sections.has(a.key), async () => { sections.add(a.key); showSections(); }));
+        for (const a of data.areas) if ($(`[data-section="${a.key}"]`)) into('Leisten & Diagramme', entry(a, I.area, sections.has(a.key), async () => { sections.add(a.key); showSections(); if (a.key === 'current-alarms') await window.bastionCockpitAlarms?.load(); }));
         const none = document.createElement('p'); none.className = 'empty muted'; none.textContent = 'Keine Kachel gefunden.'; list.append(none);
         search.value = ''; filter();
         dialog.showModal(); search.focus();

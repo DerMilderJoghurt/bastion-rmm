@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Sensor „Ping“. Die Version steht in sensor.json. Das Paket enthält nur sensor.json und sensor.dll, Bastion.Shared bringt der Agent mit. -->
+  <PropertyGroup>
+    <AssemblyName>Bastion.Sensors.Ping</AssemblyName>
+    <RootNamespace>Bastion.Sensors.Ping</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Gleicher Quelltext soll überall dieselbe Datei ergeben. -->
+    <Deterministic>true</Deterministic>
+    <DebugType>none</DebugType>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <PathMap>$(MSBuildProjectDirectory)=/sensor</PathMap>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Bastion.Shared\Bastion.Shared.csproj" Private="false" />
+  </ItemGroup>
+
+</Project>

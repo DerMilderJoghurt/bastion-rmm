@@ -1,0 +1,213 @@
+// Einzelansicht eines Checks (ab 0.76.0): Kennzahlen, Diagramm, Verlauf und alle Messungen, dazu das Fenster „Meldung“.
+(() => {
+    'use strict';
+    const { el, icon, button, iconButton, input, copy } = window.bastionDom;
+    const C = window.bastionChecks, { Icons, badge, number, when } = C;
+    const Ranges = [[3, 'Letzte 3 h'], [6, '6 h'], [12, '12 h'], [24, '24 h'], [72, '3 Tage']];
+    const Colors = ['var(--ok)', 'var(--warn)', 'var(--brand-hi)', '#60a5fa'], Tone = { ok: 'var(--ok)', warn: 'var(--warn)', bad: 'var(--bad)', unknown: 'var(--off)' };
+    const Weight = { bad: 3, warn: 2, unknown: 1, ok: 0 };
+    const svg = (tag, attrs, ...kids) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v); e.append(...kids.filter(k => k != null)); return e; };
+    let range = 24, picked = null;
+
+    /** Fenster mit dem ganzen Text einer Messung. */
+    function message(m) {
+        const d = C.dialog('ck-message', C.head('Meldung', () => d.close()), el('div', 'ck-message-top', badge(m.status), el('span', 'muted', when(m.at)), ...tags(m)),
+            el('pre', 'ck-message-text', m.message || '–'), el('div', 'modal-actions', button('Kopieren', 'secondary', () => copy(m.message || '')), button('Schließen', '', () => d.close())));
+        return d;
+    }
+
+    function tags(m) {
+        const late = m.late && el('span', 'badge outline', 'Spät geliefert');
+        if (late) late.dataset.tip = 'Kam erst lange nach der Messung bei Bastion an, zum Beispiel weil das Gerät keine Verbindung hatte. Solche Ergebnisse öffnen keinen Alarm.';
+        return [m.manual && el('span', 'badge outline', 'Von Hand'), late];
+    }
+
+    /** Runde Zahl für die Achse, die mindestens max erreicht. */
+    function top(max) {
+        if (!(max > 0)) return 1;
+        const p = 10 ** Math.floor(Math.log10(max));
+        return [1, 2, 2.5, 4, 5, 8, 10].map(f => f * p).find(n => n >= max * 1.05) ?? 20 * p;
+    }
+
+    /** o = { points, from, to, lines: [{ value, label }], limits: [{ at, level, label }], unit, digits, interval } */
+    function chart(host, o) {
+        const W = Math.max(320, host.clientWidth), H = 250, L = 46, R = 12, T = 12, B = 26, w = W - L - R, h = H - T - B;
+        const values = o.points.flatMap(p => o.lines.map(l => p.values[l.value]).filter(v => v != null)), peak = Math.max(0, ...values);
+        // Ein Grenzwert weit über allen Messungen würde die Kurve flach drücken.
+        const limits = o.limits.filter(l => l.at <= peak * 1.8), high = top(Math.max(peak, ...limits.map(l => l.at)));
+        const X = at => L + (at - o.from) / (o.to - o.from) * w, Y = v => T + (1 - v / high) * h;
+        const root = svg('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, class: 'cd-chart', role: 'img', 'aria-label': o.title });
+        for (let i = 0; i <= 4; i++) {
+            const v = high * i / 4;
+            root.append(svg('path', { d: `M${L} ${Y(v)}H${W - R}`, class: 'grid' }), svg('text', { x: L - 8, y: Y(v) + 4, 'text-anchor': 'end' }, number(v, high < 4 ? 1 : high < 10 && v % 1 ? 1 : 0)));
+        }
+        const long = o.to - o.from > 36 * 36e5, ticks = Math.max(2, Math.min(8, Math.floor(w / 130)));
+        for (let i = 0; i <= ticks; i++) {
+            const at = o.from + (o.to - o.from) * i / ticks;
+            root.append(svg('text', { x: X(at), y: H - 6, 'text-anchor': i === 0 ? 'start' : i === ticks ? 'end' : 'middle' }, new Date(at).toLocaleString(bastionLang.dates, long ? { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' })));
+        }
+        // Wo nichts gemessen wurde, bricht die Linie ab.
+        const gap = Math.max(o.interval * 3000, (o.to - o.from) / Math.max(1, o.points.length) * 3), main = o.lines[0].value;
+        const runs = (key) => { const out = []; let run = null, last = 0; for (const p of o.points) { const v = p.values[key]; if (v == null || last && p.at - last > gap) run = null; if (v != null) { if (!run) out.push(run = []); run.push([X(p.at), Y(v)]); } last = p.at; } return out; };
+        let dead = null;
+        const zones = [];
+        o.points.forEach((p, i) => {
+            if (p.values[main] != null || p.status === 'unknown') { dead = null; return; }
+            const a = X(i ? Math.max(o.points[i - 1].at, p.at - o.interval * 1000) : p.at - o.interval * 1000), b = X(p.at);
+            if (dead && a - dead[1] < 1.5) dead[1] = b; else zones.push(dead = [a, b]);
+        });
+        for (const [a, b] of zones) root.append(svg('rect', { x: Math.max(L, a), y: T, width: Math.max(2, b - Math.max(L, a)), height: h, fill: 'var(--bad)', opacity: .16 }));
+        const drawn = o.lines.map((l, i) => ({ ...l, color: Colors[i % Colors.length], runs: runs(l.value) }));
+        const line = r => 'M' + r.map(p => p.map(n => n.toFixed(1)).join(' ')).join('L');
+        for (const l of [...drawn].reverse()) for (const r of l.runs) if (r.length > 1) root.append(svg('path', { d: `${line(r)}L${r.at(-1)[0].toFixed(1)} ${Y(0)}L${r[0][0].toFixed(1)} ${Y(0)}Z`, fill: l.color, opacity: .15 }));
+        for (const l of limits) root.append(svg('path', { d: `M${L} ${Y(l.at)}H${W - R}`, stroke: l.level === 'error' ? 'var(--bad)' : 'var(--warn)', 'stroke-dasharray': '5 4', fill: 'none' }), svg('text', { x: W - R - 2, y: Y(l.at) - 5, 'text-anchor': 'end', style: `fill:${l.level === 'error' ? 'var(--bad)' : 'var(--warn)'}` }, l.label));
+        for (const l of [...drawn].reverse()) for (const r of l.runs) root.append(r.length > 1 ? svg('path', { d: line(r), stroke: l.color, 'stroke-width': 1.8, fill: 'none', 'stroke-linejoin': 'round' }) : svg('circle', { cx: r[0][0], cy: r[0][1], r: 2.5, fill: l.color }));
+        if (!o.points.length) root.append(svg('text', { x: L + w / 2, y: T + h / 2, 'text-anchor': 'middle', class: 'none' }, 'In diesem Zeitraum gibt es keine Messungen.'));
+
+        // Unter der Maus: Zeitpunkt und Werte der nächsten Messung.
+        const cross = svg('path', { class: 'cross', visibility: 'hidden' }), dots = drawn.map(l => svg('circle', { r: 3.5, fill: l.color, visibility: 'hidden' })), tip = el('div', 'cd-tip');
+        tip.hidden = true;
+        root.append(cross, ...dots);
+        const leave = () => { tip.hidden = true; cross.setAttribute('visibility', 'hidden'); dots.forEach(d => d.setAttribute('visibility', 'hidden')); };
+        root.addEventListener('pointermove', e => {
+            if (!o.points.length) return;
+            const box = root.getBoundingClientRect(), x = (e.clientX - box.left) * W / box.width, at = o.from + (x - L) / w * (o.to - o.from);
+            let lo = 0, hi = o.points.length - 1;
+            while (hi - lo > 1) { const mid = lo + hi >> 1; if (o.points[mid].at < at) lo = mid; else hi = mid; }
+            const p = Math.abs(o.points[lo].at - at) < Math.abs(o.points[hi].at - at) ? o.points[lo] : o.points[hi], px = X(p.at);
+            cross.setAttribute('d', `M${px} ${T}V${T + h}`); cross.setAttribute('visibility', 'visible');
+            drawn.forEach((l, i) => { const v = p.values[l.value]; dots[i].setAttribute('visibility', v == null ? 'hidden' : 'visible'); if (v != null) { dots[i].setAttribute('cx', px); dots[i].setAttribute('cy', Y(v)); } });
+            tip.replaceChildren(el('strong', null, when(p.at)), ...(p.values[main] == null ? [el('span', null, 'Keine Antwort')] : drawn.map(l => { const s = el('span', null, el('i'), `${l.label} ${number(p.values[l.value], o.digits)} ${o.unit}`); s.firstChild.style.background = l.color; return s; })));
+            tip.hidden = false;
+            tip.style.left = `${Math.min(host.clientWidth - tip.offsetWidth - 4, Math.max(4, px * box.width / W + 12 > host.clientWidth - tip.offsetWidth ? px * box.width / W - tip.offsetWidth - 12 : px * box.width / W + 12))}px`;
+        });
+        root.addEventListener('pointerleave', leave);
+        host.replaceChildren(root, tip);
+    }
+
+    /** Ein Balken je Messung. Sind es zu viele, steht jeder für mehrere und zeigt die schlechteste. */
+    function strip(host, points, open) {
+        const most = Math.max(60, Math.floor(host.clientWidth / 5)), size = Math.ceil(points.length / most), bars = [];
+        for (let i = 0; i < points.length; i += size || 1) {
+            const part = points.slice(i, i + size), worst = part.reduce((a, b) => Weight[b.status] > Weight[a.status] ? b : a), b = el('button');
+            b.type = 'button'; b.style.background = Tone[worst.status]; b.dataset.tip = `${when(worst.at)}\n${bastionSay(C.badge(worst.status).textContent)}${worst.message ? `: ${worst.message}` : ''}`; b.setAttribute('aria-label', b.dataset.tip);
+            if (worst.message !== undefined) b.addEventListener('click', () => open(worst));
+            bars.push(b);
+        }
+        host.replaceChildren(...bars);
+    }
+
+    /**
+     * o = { row, sensor, device, href: Seite des Geräts (nur, wo man nicht schon dort ist), url(from, to, hours), canEdit, run(), edit(), remove(), toggle(on), closed() }. Liefert { update(row) } für neue Ergebnisse aus der Liste.
+     */
+    function open(o) {
+        let row = o.row, data = null, shown = 0;
+        const s = o.sensor, view = s.view, main = s.values.find(v => v.key === view.main) || { unit: '', decimals: 0, label: 'Wert' }, unit = main.unit || '';
+        const run = button('', '', async () => { run.disabled = true; await o.run(); run.disabled = !row.enabled; load(); });
+        run.append(icon(Icons.play), ' Jetzt ausführen');
+        const on = C.switcher(row.enabled, 'Check ein- oder ausschalten'), box = on.querySelector('input');
+        box.addEventListener('click', e => { e.preventDefault(); o.toggle(!row.enabled); });
+        const title = el('h2'), sub = el('small', 'muted'), now = el('section', 'card cd-now'), notes = el('div', 'cd-notes'), tiles = el('div', 'cd-tiles');
+        const chips = el('div', 'ck-chips'), from = input('', { type: 'datetime-local', label: 'von' }), to = input('', { type: 'datetime-local', label: 'bis' }), custom = el('span', 'cd-custom', from, el('span', 'muted', 'bis'), to, button('Anzeigen', 'small secondary', () => { if (from.value && to.value) { picked = [new Date(from.value), new Date(to.value)]; range = 0; draw(); load(); } }));
+        const plot = el('div', 'cd-plot'), bars = el('div', 'cd-bars'), counted = el('span', 'muted fine'), legend = el('span', 'cd-legend', ...view.lines.map((l, i) => { const x = el('span', null, el('i'), l.label); x.firstChild.style.background = Colors[i]; return x; }));
+        const table = el('table', 'devices cd-table', el('thead', null, el('tr', null, el('th', null, 'Zeitpunkt'), el('th', null, 'Status'), el('th', 'num', `${main.label}${unit ? ` (${unit})` : ''}`), el('th', null, 'Meldung'), el('th', 'num', 'Dauer (ms)')))), body = el('tbody'), scroll = el('div', 'table-scroll', table);
+        table.dataset.cols = 'check-results'; table.append(body);
+        const tableBox = el('section', 'card', scroll), more = el('p', 'muted fine cd-more');
+        const visit = o.href && el('a', 'button secondary small', icon('M3 5h18v11H3zM9 20h6M12 16v4'), ' Zum Gerät');
+        if (visit) visit.href = o.href;
+        const plotTitle = el('h3', null, view.title), d = C.dialog('cd', el('div', 'modal-head cd-head', C.sensorIcon(s, true), el('div', 'cd-title', title, sub), el('span', 'remote-spacer'), on, visit, o.canEdit && run, o.canEdit && iconButton(Icons.edit, 'Bearbeiten', () => o.edit()), o.canEdit && iconButton(Icons.trash, 'Löschen', () => o.remove(), 'danger'), iconButton(Icons.close, 'Schließen', () => d.close())),
+            el('div', 'cd-body', notes, now, el('div', 'cd-range', chips, custom), tiles, el('section', 'card cd-box', el('div', 'cd-box-head', plotTitle, legend), plot), el('section', 'card cd-box', el('div', 'cd-box-head', el('h3', null, 'Status-Verlauf'), counted), bars), tableBox, more));
+        if (!o.canEdit) box.disabled = true;
+
+        const line = m => {
+            const text = el('button', 'cd-text', m.message || '–'); text.type = 'button'; text.dataset.tip = 'Ganze Meldung anzeigen'; text.addEventListener('click', () => message(m));
+            const value = m.values[main.key];
+            return el('tr', null, el('td', 'nowrap', when(m.at)), el('td', null, badge(m.status)), el('td', 'num', value == null ? el('span', 'muted', '–') : number(value, main.decimals)), el('td', null, text, ...tags(m)), el('td', 'num', number(m.duration)));
+        };
+        const filter = window.bastionFilter.attach(table, { url: false, items: () => data?.rows || [], row: line, change: () => { foot.reset(); rows(); } });
+        const foot = window.bastionPaging.footerAfter(scroll, 'check-results', () => rows());
+        const rows = () => {
+            const part = foot.slice(filter.apply(data?.rows || []));
+            body.replaceChildren(...part.map(line));
+            if (!part.length) { const td = el('td', 'empty-row', data ? 'Keine Messungen.' : 'Lade …'); td.colSpan = 5; body.append(el('tr', null, td)); }
+        };
+
+        function draw() {
+            title.replaceChildren(o.device.name, o.device.customer ? el('span', 'muted', ` · ${o.device.customer}`) : '', el('span', 'badge brand', s.title));
+            sub.textContent = row.address || '';
+            box.checked = row.enabled; run.disabled = !row.enabled || !!row.problem;
+            box.disabled = !o.canEdit || row.locked;
+            const text = el('button', 'cd-text', row.message || (row.status === 'pending' ? 'Noch nicht gemessen' : '–')); text.type = 'button'; text.disabled = !row.message;
+            text.addEventListener('click', () => message({ status: row.measured, at: row.at, message: row.message }));
+            now.replaceChildren(el('div', null, el('strong', null, row.name), el('span', 'muted fine', s.title, ' · ', row.live ? el('span', 'ck-live', 'Live') : row.every), text), el('div', 'cd-now-right', C.state(row), row.at ? el('span', 'muted fine', when(row.at)) : null, row.since && row.status !== 'ok' && row.status !== 'off' ? el('span', 'muted fine', `seit ${when(row.since, false)}`) : null));
+            const hints = [row.problem, row.streak > 0 && row.status === 'ok' && row.enabled ? `Die letzte Messung war nicht in Ordnung. Der Status ändert sich erst nach ${row.edit.confirm} Messungen in Folge, bisher ${row.streak}.` : null, row.stale ? 'Seit mehreren Intervallen ist keine Messung angekommen.' : null].filter(Boolean);
+            notes.replaceChildren(...hints.map(t => el('div', 'notice warn-box', t)));
+            chips.replaceChildren(...[...(row.live ? [[-1, 'Live']] : []), ...Ranges, [0, 'Benutzerdefiniert']].map(([h, t]) => { const b = el('button', h === range ? 'on' : null, t); b.type = 'button'; b.addEventListener('click', () => { if (h) { range = h; picked = null; draw(); load(); } else { range = 0; fill(); draw(); from.focus(); } }); return b; }));
+            custom.hidden = range !== 0;
+            plotTitle.textContent = `${view.title}${row.address ? ` — ${row.address}` : ''}`;
+        }
+        const local = t => { const x = new Date(t); return new Date(x - x.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); };
+        const fill = () => { from.value = local(data?.from ?? Date.now() - 864e5); to.value = local(data?.to ?? Date.now()); };
+
+        function numbers() {
+            const all = data.rows, stat = key => {
+                if (data.stats) return data.stats[key] || {};
+                const v = all.map(m => m.values[key]).filter(x => x != null);
+                return v.length ? { last: v[0], avg: v.reduce((a, b) => a + b, 0) / v.length, min: v.reduce((a, b) => Math.min(a, b)), max: v.reduce((a, b) => Math.max(a, b)) } : {};
+            };
+            tiles.replaceChildren(...view.tiles.map(t => {
+                const def = s.values.find(v => v.key === t.value) || { unit: '', decimals: 0 }, n = t.of === 'last' ? all[0]?.values[t.value] : stat(t.value)[t.of];
+                return el('div', 'card', el('small', null, t.label), el('b', null, n == null ? '–' : `${number(n, def.unit === '%' && n % 1 ? 1 : def.decimals)} ${def.unit || ''}`));
+            }));
+        }
+        function plots() {
+            if (!data || !d.open) return;
+            const points = data.points || [...data.rows].reverse(), keys = new Set(view.lines.map(l => l.value));
+            const limits = s.limits.filter(l => keys.has(l.value) && row.edit.limits[l.key] != null).map(l => ({ at: row.edit.limits[l.key], level: l.level, label: `${bastionSay(l.level === 'error' ? 'Kritisch ab' : 'Warnung ab')} ${number(row.edit.limits[l.key])} ${unit}` }));
+            chart(plot, { points, from: data.from, to: data.to, lines: view.lines, limits, unit, digits: main.decimals, interval: range < 0 ? s.live : row.interval, title: view.title });
+            strip(bars, points, message);
+            counted.textContent = data.total === 1 ? '1 Messung' : `${number(data.total)} Messungen`;
+        }
+        async function load() {
+            const mine = ++shown, r = await C.get(o.url(picked?.[0], picked?.[1], range));
+            if (mine !== shown || !d.open) return;
+            if (!r.ok) { window.bastionToast(r.message, 'error'); return; }
+            data = r; filter.refresh();
+            numbers(); plots(); rows();
+            more.textContent = data.total > data.rows.length ? `Die Tabelle zeigt die neuesten ${number(data.rows.length)} Messungen, Diagramm und Kennzahlen alle.` : '';
+            more.hidden = !more.textContent;
+        }
+        let width = 0, wait = 0;
+        const watch = new ResizeObserver(() => { if (Math.abs(plot.clientWidth - width) < 2) return; width = plot.clientWidth; clearTimeout(wait); wait = setTimeout(plots, 60); });
+        watch.observe(plot);
+        d.addEventListener('close', () => { watch.disconnect(); o.closed(); });
+        if (row.live) range = -1; else if (range < 0) range = 24;
+        draw(); rows(); load();
+        return { id: row.id, close: () => d.close(), update(next) { const fresh = next.at !== row.at; row = next; draw(); if (fresh || JSON.stringify(next.edit.limits) !== JSON.stringify(o.row.edit.limits)) { o.row = next; if (range) load(); } } };
+    }
+
+    // ---------- Zeile einer Alarmliste (ab 0.76.1): Seite „Alarme“ und Karte im Cockpit ----------
+    const Contact = '00000000-0000-0000-0000-0000000c0de0';
+    /** Seite des Geräts, dort liegen auch die Handler für seine Checks. */
+    const pageOf = r => (r.net ? '/network-devices/' : '/devices/') + r.agent, tabOf = r => pageOf(r) + (r.net ? '' : '?tab=checks');
+    const say = r => { if (r.message) window.bastionToast(r.message, r.ok ? { bad: 'error', warn: 'warn', unknown: 'warn' }[r.extra?.status] || 'ok' : 'error'); return r.ok; };
+    /** Öffnet den Verlauf. „Letzter Kontakt“ hat keinen, dafür kommt das Gerät. reload() läuft, sobald sich etwas geändert hat. */
+    async function show(r, sensor, reload) {
+        if (r.contact || r.id === Contact) { location.href = pageOf(r); return; }
+        const base = pageOf(r), at = (handler, more) => `${base}?${new URLSearchParams({ handler, ...more })}`;
+        if (!sensor) { window.bastionToast('Der Sensor dieses Checks fehlt.', 'error'); return; }
+        const row = async () => (await C.get(at('Checks'))).checks?.find(x => x.id === r.id);
+        const now = await row();
+        if (!now) { window.bastionToast('Diesen Check gibt es am Gerät nicht mehr.', 'error'); reload(); return; }
+        let detail = null;
+        const change = async (handler, args) => { const answer = await C.post(at(handler), args); if (handler === 'CheckRun') C.ran(answer); else say(answer); reload(); const next = await row(); if (next) detail?.update(next); else detail?.close(); };
+        detail = open({
+            row: now, sensor, device: { name: r.device, customer: r.customer }, href: tabOf(r), canEdit: r.edit, closed: () => { detail = null; },
+            url: (from, to, hours) => at('CheckResults', { check: r.id, hours, ...(hours ? {} : { from: from.toISOString(), to: to.toISOString() }) }),
+            run: () => change('CheckRun', { ids: r.id }), toggle: on => change('CheckToggle', { ids: r.id, on }), edit: () => { location.href = `${tabOf(r)}${r.net ? '?' : '&'}check=${r.id}`; },
+            remove: async () => { if (await window.bastionConfirm(now.package ? 'Der Check fällt nur an diesem Gerät weg. Am Gerät lässt er sich wiederherstellen, seine Messungen nicht.' : 'Einstellungen und Messungen sind danach weg.', { title: `„${r.name}“ löschen?`, ok: 'Löschen', danger: true })) change('CheckDelete', { ids: r.id }); },
+        });
+    }
+
+    Object.assign(window.bastionChecks, { open, message, show, pageOf, tabOf, say });
+})();

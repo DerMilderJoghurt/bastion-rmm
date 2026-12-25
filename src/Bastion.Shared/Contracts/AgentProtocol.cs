@@ -34,6 +34,9 @@ public static class AgentProtocol
     /// <summary>Datei einer eingeschalteten Erweiterung, siehe <see cref="ExtensionOfferDto"/>.</summary>
     public const string ExtensionDownloadPathFormat = "/api/agent/extensions/{0}";
 
+    /// <summary>Paket eines Sensors (<c>{0}</c> = Kurzname, <c>{1}</c> = Version), siehe <see cref="SensorOfferDto"/>.</summary>
+    public const string SensorDownloadPathFormat = "/api/agent/sensors/{0}/{1}";
+
     /// <summary>Speedtest mit dem eigenen Server (ab Agent 0.71.0): GET misst die Antwortzeit, dazu /down und /up.</summary>
     public const string SpeedTestPath = "/api/agent/speedtest";
 
@@ -103,6 +106,9 @@ public interface IAgentHubServer
     /// <summary>Ergebnis eines Auftrags, der länger lief als die Antwort auf RunAction (ab 0.46.0).</summary>
     Task ReportJobResult(JobResultDto result);
 
+    /// <summary>Ausgang einer Installation, Aktualisierung oder Deinstallation, bei einem Fehler samt Protokoll (ab 0.82.0).</summary>
+    Task ReportInstall(InstallReportDto report);
+
     /// <summary>Wie weit ein Agent-Update ist (ab 0.59.0).</summary>
     Task ReportAgentUpdate(AgentUpdateReportDto report);
 
@@ -147,6 +153,12 @@ public interface IAgentHubServer
 
     /// <summary>Das eigene Admin-Konto wurde am Gerät ein- oder ausgeschaltet, auch nachträglich für die Zeit ohne Verbindung (ab Agent 0.75.0).</summary>
     Task ReportAdminAccess(AdminAccessDto access);
+
+    /// <summary>Ergebnisse von Checks, höchstens 200 auf einmal (ab Agent 0.81.0). Auch nachträglich für die Zeit ohne Verbindung.</summary>
+    Task ReportChecks(IReadOnlyList<CheckResultDto> results);
+
+    /// <summary>Einzelne Messungen von Checks im Live-Betrieb, nur zum Anzeigen (ab Agent 0.81.0). Gespeichert wird, was über <see cref="ReportChecks"/> kommt.</summary>
+    Task ReportLive(CheckResultDto result);
 
     /// <summary>Ergebnisse der Skripte aus <see cref="IAgentHubClient.RunFieldScripts"/> (ab Agent 0.76.0).</summary>
     Task ReportFieldScripts(Guid run, IReadOnlyList<FieldScriptResultDto> results);
@@ -197,6 +209,9 @@ public interface IAgentHubClient
 
     /// <summary>Paketquellen für dieses Gerät (ab 0.70.0), nach jedem Inventar und bei jeder Änderung.</summary>
     Task ConfigurePackages(PackageSetupDto setup);
+
+    /// <summary>Checks für dieses Gerät (ab Agent 0.81.0), nach jedem Inventar und bei jeder Änderung.</summary>
+    Task ConfigureChecks(CheckSetupDto setup);
 
     /// <summary>Chat mit den Benutzern am Gerät einrichten (ab Agent 0.74.0).</summary>
     Task ConfigureChat(ChatConfigDto config);

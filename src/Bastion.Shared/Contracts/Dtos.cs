@@ -54,11 +54,12 @@ public sealed record HardwareDto(
     IReadOnlyList<GpuDto>? Gpus);
 
 /// <param name="ChassisType">Bauform nach SMBIOS, z. B. 3 = Desktop, 10 = Notebook, 23 = Rack (Agent ab 0.49.0).</param>
+/// <param name="MachineId">Woran der Host diese Maschine erkennt: in einer Hyper-V-VM ihre VM-Kennung, sonst die UUID aus dem SMBIOS (Agent ab 0.82.0).</param>
 public sealed record FirmwareDto(
     string? Cpu, int LogicalCores, int PhysicalCores, int Sockets, string? Architecture,
     string? BiosVendor, string? BiosVersion, string? BiosDate,
     string? BoardVendor, string? BoardModel, string? BoardSerial,
-    int? ChassisType = null);
+    int? ChassisType = null, string? MachineId = null);
 
 /// <param name="Type">ethernet, wireless, tunnel, loopback, other.</param>
 /// <param name="Addresses">IPv6 und IPv4 (IPv6 zuerst).</param>
@@ -253,11 +254,19 @@ public static class AgentActions
 {
     /// <summary>So beginnt <see cref="AgentActionResult.Output"/>, wenn der Agent das Ergebnis später per ReportJobResult nachreicht.</summary>
     public const string JobPrefix = "job:";
+    /// <summary>So beginnt <see cref="AgentActionResult.Output"/> bei einem Fehler, zu dem der Agent gleich Ursache und Protokoll nachreicht (ab 0.82.0).</summary>
+    public const string ReportPrefix = "report:";
 
     /// <summary>Geladene Werkzeuge im Hintergrundmodus erneuern (ab Agent 0.78.0): Args session, tools (JSON-Liste aus <see cref="BackgroundLaunch"/>). Das Ergebnis kommt als Auftrag nach.</summary>
     public const string BackgroundRefresh = "background.refresh";
     /// <summary>Programm im Hintergrundmodus starten (ab Agent 0.74.0): Args session, launch (JSON <see cref="BackgroundLaunch"/>).</summary>
     public const string BackgroundRun = "background.run";
+
+    /// <summary>
+    /// Checks (ab Agent 0.81.0): Args op (test, run). test misst einmal, ohne den Check anzulegen, mit check (JSON <see cref="CheckDto"/>) und sensor (JSON
+    /// <see cref="SensorOfferDto"/>). run führt die Checks mit den Kennungen aus ids (kommagetrennt, leer = alle) sofort aus. Output: JSON-Liste von <see cref="CheckResultDto"/>.
+    /// </summary>
+    public const string Check = "check";
 
     /// <summary>Verknüpfung aufheben: Args userId.</summary>
     public const string ConnectUnlink = "connect.unlink";
@@ -650,9 +659,10 @@ public sealed record PveGuestDto(string Id, int VmId, string Type, string Name, 
 /// <summary>Einzelheiten zu einem Proxmox-Gast (ab Agent 0.68.0). Speicher in Bytes, null = gibt es bei dieser Art nicht.</summary>
 /// <param name="GuestAgent">QEMU-Gast-Agent: on, off oder silent (eingeschaltet, antwortet aber nicht).</param>
 /// <param name="MemoryMin">Untergrenze beim Ballooning, 0 = aus.</param>
+/// <param name="Uuid">UUID der VM aus smbios1, dieselbe sieht auch das Gastsystem (ab Agent 0.82.0).</param>
 public sealed record PveDetailDto(string Status, string? Os, string? HostName, long Uptime, bool AutoStart, string? GuestAgent, string? Machine, string? Bios, bool? Unprivileged,
     int Cpus, string? CpuLayout, string? CpuType, double Cpu, long Mem, long MaxMem, long? MemoryMin, long? Swap,
-    IReadOnlyList<VmNetworkDto> Network, IReadOnlyList<VmDiskDto> Disks);
+    IReadOnlyList<VmNetworkDto> Network, IReadOnlyList<VmDiskDto> Disks, string? Uuid = null);
 
 /// <summary>Einzelheiten zu einem Docker-Container (ab Agent 0.68.0).</summary>
 /// <param name="CpuLimit">Kerne, null = unbegrenzt.</param>

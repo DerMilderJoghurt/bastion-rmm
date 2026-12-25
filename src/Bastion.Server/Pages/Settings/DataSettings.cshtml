@@ -2,6 +2,7 @@
 @model Bastion.Server.Pages.Settings.DataSettingsModel
 @using Bastion.Server.Agents
 @using Bastion.Server.Data
+@using Bastion.Server.Upkeep
 @using Bastion.Server.Vulnerabilities
 @{
     Layout = "_AdminLayout";
@@ -54,8 +55,20 @@
     <form method="post" asp-page-handler="AgentLogs" class="limit-form" data-draft="agent-logs">
         <label class="ui-switch"><span><strong>Agent-Logs auf dem Server speichern</strong><span class="muted fine">Ausgeschaltet kommt nichts Neues dazu. Vorhandene Logs bleiben, bis ihre Frist abläuft. Vom laufenden Gerät lässt sich das Log weiterhin abrufen.</span></span>
             <span class="asg-switch"><input type="checkbox" role="switch" name="logs" value="true" checked="@Model.AgentLogs.On" /><span class="asg-switch-track"></span></span></label>
-        <label class="limit-row"><span><strong>Höchstens je Gerät</strong><span class="muted fine">Darüber verschwinden die ältesten Zeilen des Geräts zuerst. Gespeichert wird gepackt, 1 MB sind ungefähr 10 MB Text. Standard: @Bastion.Server.Agents.AgentLogs.DefaultMegaBytes MB</span></span>
+        <label class="limit-row"><span><strong>Höchstens je Gerät</strong><span class="muted fine">So viel Speicherplatz dürfen die Logs eines Geräts auf dem Server belegen. Ist er voll, werden die ältesten Zeilen gelöscht. Die Logs werden komprimiert: In 10 MB passen ungefähr 100 MB Text. Standard: @Bastion.Server.Agents.AgentLogs.DefaultMegaBytes MB</span></span>
             <select name="size" data-duration="megabytes" data-min="1" data-max="@Bastion.Server.Agents.AgentLogs.MaxMegaBytes" data-value="@Model.AgentLogs.MegaBytes">@foreach (var mb in Bastion.Server.Agents.AgentLogs.Choices) { <option value="@mb" selected="@(mb == Model.AgentLogs.MegaBytes)">@mb MB</option> }</select></label>
+        <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
+    </form>
+</section>
+
+<section class="card block" id="server-logs">
+    <h2 class="block-title">Protokolle von Bastion und PostgreSQL</h2>
+    <p class="muted">Du findest sie unter <a href="/settings/maintenance#logs">Wartung</a>. Zusammen belegen sie gerade @T(Model.ServerLogs.Server.Size + Model.ServerLogs.Database.Size) im Volume des Servers.</p>
+    <form method="post" asp-page-handler="ServerLogs" class="limit-form" data-draft="server-logs">
+        <label class="limit-row"><span><strong>Aufbewahren</strong><span class="muted fine">Standard: @LogRetention.Text(ServerLogs.DefaultDays)</span></span>
+            <select name="days" data-duration="days" data-min="1" data-max="@ServerLogs.MaxDays" data-value="@Model.ServerLogs.Days">@foreach (var d in ServerLogs.DayChoices) { <option value="@d" selected="@(d == Model.ServerLogs.Days)">@LogRetention.Text(d)</option> }</select></label>
+        <label class="limit-row"><span><strong>Höchstens je Protokoll</strong><span class="muted fine">So viel Speicherplatz darf jedes der beiden Protokolle belegen. Ist er voll, werden die ältesten Zeilen gelöscht, auch vor Ablauf der Frist. Standard: @ServerLogs.DefaultMegaBytes MB</span></span>
+            <select name="size" data-duration="megabytes" data-min="5" data-max="@ServerLogs.MaxMegaBytes" data-value="@Model.ServerLogs.MegaBytes">@foreach (var mb in ServerLogs.SizeChoices) { <option value="@mb" selected="@(mb == Model.ServerLogs.MegaBytes)">@mb MB</option> }</select></label>
         <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
     </form>
 </section>

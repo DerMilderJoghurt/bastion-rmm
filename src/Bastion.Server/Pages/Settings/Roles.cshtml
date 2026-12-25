@@ -45,7 +45,8 @@
 
 <section class="card role-matrix" data-matrix data-can-manage="@(Model.CanManage ? "1" : "0")">
     @Html.AntiForgeryToken()
-    <div class="table-scroll">
+    @* In voller Höhe: Darüber steht schon die Liste der Rollen, daneben bliebe kaum Platz. Es scrollt nur die Seite. *@
+    <div class="table-scroll@(Model.Roles.Count > 6 ? "" : " matrix-tall")" data-no-fit>
         @* Kein Filter in den Spalten: eine Tafel aus Rechten und Rollen, die Bereiche klappen selbst auf. *@
         <table class="devices" data-cols="off" data-filter="off">
             <thead><tr>

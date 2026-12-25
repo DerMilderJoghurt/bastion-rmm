@@ -20,7 +20,8 @@ public static class SnmpTypes
     public const string Integer = "int", Gauge = "gauge", Counter = "counter", Counter64 = "counter64", Ticks = "ticks", Text = "text", Hex = "hex", Oid = "oid", Address = "ip";
     /// <summary>Längere Werte werden gekürzt und enden mit „…“.</summary>
     public const int MaxValue = 1000, MaxOid = 512;
-    public const int DefaultCount = 5000, MinCount = 100, MaxCount = 50_000;
-    public static readonly int[] Counts = [DefaultCount, 10_000, 25_000, MaxCount];
+    /// <summary>Mehr als <see cref="FormerMaxCount"/> liest ein Agent ab 0.82.0.</summary>
+    public const int DefaultCount = 100_000, MinCount = 100, MaxCount = 100_000, FormerMaxCount = 50_000;
+    public static readonly int[] Counts = [5000, 10_000, 25_000, FormerMaxCount, MaxCount];
     public static readonly TimeSpan MaxDuration = TimeSpan.FromMinutes(10);
 }

@@ -15,6 +15,8 @@ public sealed class UserEntity
     public bool MustChangePassword { get; set; }
     /// <summary>Benutzer muss eine Zwei-Faktor-Anmeldung einrichten, bevor er arbeiten kann.</summary>
     public bool RequireTwoFactor { get; set; }
+    /// <summary>Von der globalen 2FA-Pflicht ausgenommen (ab 0.76.1). Was für einen Benutzer gilt, sagt TwoFactorSettings.</summary>
+    public bool TwoFactorExempt { get; set; }
     /// <summary>Ändert sich bei Passwortwechsel, Sperre oder 2FA-Reset und beendet damit alle Sitzungen.</summary>
     public string SecurityStamp { get; set; } = "";
 
@@ -37,12 +39,22 @@ public sealed class UserEntity
     public string? DeviceViewsJson { get; set; }
     /// <summary>Filter-Vorlagen des Activity Feeds (ab 0.46.0), gleiche Form wie <see cref="DeviceViewsJson"/>.</summary>
     public string? AuditViewsJson { get; set; }
+    /// <summary>Vorlagen der Seite „Alarme“ (ab 0.76.0).</summary>
+    public string? AlarmViewsJson { get; set; }
+    /// <summary>Filtervorlagen der Check-Pakete (ab 0.76.0).</summary>
+    public string? PackageViewsJson { get; set; }
+    /// <summary>Ansicht und Spalten der Seite „Alarme“ (ab 0.76.0), siehe AlarmPrefs; null = wie ab Werk.</summary>
+    public string? AlarmPrefsJson { get; set; }
+    /// <summary>Nach „Jetzt ausführen“ nicht melden, was die Checks ergeben haben (ab 0.76.0). Fehlschläge werden immer gemeldet.</summary>
+    public bool QuietRuns { get; set; }
     /// <summary>Filter-Vorlagen des Reiters „Zeiten“ (ab 0.70.3).</summary>
     public string? WorkViewsJson { get; set; }
     /// <summary>Gewählte Spalten der Geräteliste (ab 0.43.0): JSON ["customer","site",…,"cf:&lt;id&gt;"]; null = Standard.</summary>
     public string? DeviceColumnsJson { get; set; }
     /// <summary>Aufbau des Cockpits (ab 0.55.0), siehe CockpitLayout. In 0.54.0 stand hier die Liste der ausgeblendeten Kacheln; null = Standard.</summary>
     public string? CockpitJson { get; set; }
+    /// <summary>Filter der Karte „Aktuelle Alarme“ im Cockpit (ab 0.76.1), siehe AlarmCardFilter; null = alles, zehn Zeilen.</summary>
+    public string? AlarmCardJson { get; set; }
     /// <summary>Einträge pro Seite in allen Listen (ab 0.45.0), einer der Werte aus PageSizes.All.</summary>
     public int PageSize { get; set; } = Bastion.Server.Users.PageSizes.Default;
 
@@ -62,6 +74,10 @@ public sealed class UserEntity
 
     /// <summary>Das Auge in allen Dateibrowsern (ab 0.71.0): versteckte Dateien und Ordner zeigen.</summary>
     public bool ShowHiddenFiles { get; set; }
+    /// <summary>Bereiche, die in der normalen Suche (Strg+K) fehlen, siehe <see cref="Search.SearchAreas"/> (ab 0.76.1).</summary>
+    public string[] SearchHidden { get; set; } = [];
+    /// <summary>Bereiche, die im Menü nach „/“ fehlen.</summary>
+    public string[] SlashHidden { get; set; } = [];
 
     /// <summary>Sprache der Weboberfläche (ab 0.73.0), z. B. „en“; null = Vorgabe aus den Einstellungen.</summary>
     public string? Language { get; set; }

@@ -8,7 +8,16 @@ public sealed class SiteEntity : Customers.IMaintainable
     public CustomerEntity? Customer { get; set; }
 
     public string Name { get; set; } = "";
+    /// <summary>Ganze Anschrift in einer Zeile für Karte, Suche und Listen, entsteht seit 0.76.0 beim Speichern aus den einzelnen Angaben.</summary>
     public string Address { get; set; } = "";
+    public string Street { get; set; } = "";
+    /// <summary>Adresszusatz, zum Beispiel Gebäude oder Etage.</summary>
+    public string AddressExtra { get; set; } = "";
+    public string Zip { get; set; } = "";
+    public string City { get; set; } = "";
+    public string Country { get; set; } = "";
+    public string Phone { get; set; } = "";
+    public string Email { get; set; } = "";
     public string Notes { get; set; } = "";
     /// <summary>Eigene Tags des Standorts (ab 0.70.2).</summary>
     public string[] Tags { get; set; } = [];

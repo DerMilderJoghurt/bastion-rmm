@@ -24,5 +24,6 @@ public sealed record AuditTarget(string Type, string Name)
     public static implicit operator AuditTarget(UserEntity u) => new("user", u.Username) { Id = u.Id };
     public static implicit operator AuditTarget(RoleEntity g) => new("role", g.Name) { Id = g.Id };
     public static implicit operator AuditTarget(AssignmentRuleEntity r) => new("assignment", r.Name) { Id = r.Id };
+    public static implicit operator AuditTarget(CheckPackageEntity p) => new("checkpackage", p.Name) { Id = p.Id };
     public static implicit operator AuditTarget(CustomFieldEntity f) => new("customfield", f.Name) { Id = f.Id };
 }

@@ -39,8 +39,8 @@
     const words = () => state.q.toLowerCase().split(/\s+/).filter(Boolean);
     function filter() {
         const q = words(), has = (text, w) => (text || '').toLowerCase().includes(w);
-        shown = places.filter(p => !state.customer || p.customerId === state.customer).map(p => {
-            let devices = p.devices.filter(d => (state.net || !d.net) && (!state.status || d.online === (state.status === 'on')));
+        shown = places.filter(p => window.bastionPick.has(state.customer, p.customerId)).map(p => {
+            let devices = p.devices.filter(d => (state.net || !d.net) && window.bastionPick.has(state.status, d.online ? 'on' : 'off'));
             // Wörter, die nicht auf den Ort selbst passen, müssen auf ein Gerät passen.
             const rest = q.filter(w => ![p.name, p.customer, p.place, p.country && country(p.country)].some(t => has(t, w)));
             if (rest.length) devices = devices.filter(d => rest.every(w => has(d.name, w) || has(d.os, w) || has(d.search, w)));
