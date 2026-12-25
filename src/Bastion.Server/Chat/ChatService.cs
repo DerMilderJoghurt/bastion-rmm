@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using Bastion.Server.Agents;
 using Bastion.Server.Assignments;
-using Bastion.Server.Customers;
 using Bastion.Server.Data;
 using Bastion.Server.Updates;
 using Bastion.Shared.Contracts;

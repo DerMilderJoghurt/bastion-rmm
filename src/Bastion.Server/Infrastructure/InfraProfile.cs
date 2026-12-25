@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Bastion.Server.Data;
 using Bastion.Server.Recent;
 using Bastion.Server.Users;

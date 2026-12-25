@@ -1,5 +1,4 @@
 using Bastion.Server.Data;
-using Bastion.Server.Users;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Demo;

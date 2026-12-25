@@ -148,7 +148,7 @@ public sealed partial class IndexModel(
 
         var query = UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView);
         var network = NetworkDevices.NetworkDeviceService.Filter(NetworkDevices.NetworkDeviceLink.WithDetails(db.NetworkDevices.AsNoTracking()), access);
-        var agents = await query.ToListAsync(ct);
+        var agents = await query.WithoutInventory().ToListAsync(ct);
         var withoutAgent = await network.ToListAsync(ct);
         var extras = await ExtraColumns.LoadAsync(db, agents, ct, reboots, withoutAgent);
         CustomColumns = extras.Catalog;

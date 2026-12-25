@@ -6,7 +6,6 @@ using Bastion.Server.Customers;
 using Bastion.Server.Data;
 using Bastion.Server.LocalGroups;
 using Bastion.Server.Users;
-using Bastion.Shared.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Demo;

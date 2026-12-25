@@ -17,16 +17,7 @@ public static class TagEndpoints
     {
         app.MapGet("/tags/colors.css", async (HttpContext http, UserAccess users, TagStore store, BastionDbContext db, CancellationToken ct) =>
         {
-            var tags = await db.Tags.AsNoTracking().Where(t => t.Color != null).OrderBy(t => t.Key).Select(t => new { t.Key, t.Name, t.Color }).ToListAsync(ct);
-            var access = await users.GetAsync(ct);
-            if (tags.Count > 0 && !SeesAll(access))
-            {
-                // Namen von Tags fremder Kunden gehen niemanden etwas an.
-                var seen = await VisibleAsync(db, access, ct);
-                var names = (await store.UsesAsync(ct)).Where(seen).Select(u => TagEntity.KeyOf(u.Tag)).ToHashSet();
-                tags = [.. tags.Where(t => names.Contains(t.Key))];
-            }
-            var css = TagStore.Css(tags.Select(t => (t.Name, t.Color!)));
+            var css = await CssAsync(db, store, await users.GetAsync(ct), ct);
             var etag = $"\"{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(css)))[..16]}\"";
             (http.Response.Headers.CacheControl, http.Response.Headers.ETag) = ("private, no-cache", etag);
             return http.Request.Headers.IfNoneMatch == etag ? Results.StatusCode(304) : Results.Text(css, "text/css; charset=utf-8");
@@ -42,6 +33,20 @@ public static class TagEndpoints
             if (await store.ColorAsync(name, color, ct)) await audit.WriteAsync("tag.color", $"Tag „{name}“", color.Length == 0 ? "ohne Farbe" : ColorName(color), ct);
             return Results.NoContent();
         }).RequireAuthorization();
+    }
+
+    /// <summary>Farben aller Tags, die dieser Benutzer sehen darf. Steht seit 0.76.2 gleich in der Seite, die Adresse oben braucht nur noch eine geänderte Farbe.</summary>
+    public static async Task<string> CssAsync(BastionDbContext db, TagStore store, EffectiveAccess access, CancellationToken ct)
+    {
+        var tags = await db.Tags.AsNoTracking().Where(t => t.Color != null).OrderBy(t => t.Key).Select(t => new { t.Key, t.Name, t.Color }).ToListAsync(ct);
+        if (tags.Count > 0 && !SeesAll(access))
+        {
+            // Namen von Tags fremder Kunden gehen niemanden etwas an.
+            var seen = await VisibleAsync(db, access, ct);
+            var names = (await store.UsesAsync(ct)).Where(seen).Select(u => TagEntity.KeyOf(u.Tag)).ToHashSet();
+            tags = [.. tags.Where(t => names.Contains(t.Key))];
+        }
+        return TagStore.Css(tags.Select(t => (t.Name, t.Color!)));
     }
 
     public static string ColorName(string color) => TagStore.Palette.FirstOrDefault(p => p.Color == color).Label ?? color;

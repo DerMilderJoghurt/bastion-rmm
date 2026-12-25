@@ -36,6 +36,7 @@ public static class LanguageScripts
     public static void UseLanguageScripts(this WebApplication app)
     {
         var store = app.Services.GetRequiredService<LanguageStore>();
+        var versions = app.Services.GetRequiredService<IFileVersionProvider>();
         var done = new ConcurrentDictionary<string, byte[]>(StringComparer.Ordinal);
         app.Use(async (ctx, next) =>
         {
@@ -43,7 +44,7 @@ public static class LanguageScripts
                 || store.Find(wish[..Math.Max(0, wish.LastIndexOf('-'))]) is not { IsGerman: false } language || app.Environment.WebRootFileProvider.GetFileInfo("/js" + rest) is not { Exists: true, IsDirectory: false } file) { await next(); return; }
             var tag = $"\"{language.Code}-{language.Stamp}-{file.LastModified.ToUnixTimeSeconds():x}-{file.Length:x}\"";
             ctx.Response.Headers.ETag = tag;
-            ctx.Response.Headers.CacheControl = "public, max-age=604800";
+            ctx.Response.Headers.CacheControl = wish == $"{language.Code}-{language.Stamp}" && Web.PageDelivery.IsCurrent(ctx.Request, versions) ? Web.PageDelivery.Forever : "public, max-age=604800";
             if (ctx.Request.Headers.IfNoneMatch.ToString().Contains(tag, StringComparison.Ordinal)) { ctx.Response.StatusCode = StatusCodes.Status304NotModified; return; }
             if (!done.TryGetValue(rest + tag, out var body))
             {

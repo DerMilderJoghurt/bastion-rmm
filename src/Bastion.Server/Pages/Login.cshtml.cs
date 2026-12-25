@@ -1,4 +1,3 @@
-using Bastion.Server.Auth;
 using Bastion.Server.Data;
 using Bastion.Server.Users;
 using Microsoft.AspNetCore.Authentication;

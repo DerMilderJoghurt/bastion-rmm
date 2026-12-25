@@ -142,6 +142,6 @@ public sealed class AgentScheduleService(IServiceScopeFactory scopes, AgentSched
         var waiting = agents.Where(a => releases.PlannedFor(a.Id, a.AgentVersion, AgentPackageCatalog.RidOf(a.OsPlatform, a.Architecture)) is not null).Select(a => a.Id).ToHashSet();
         var due = _waiting.Except(waiting).ToList();
         _waiting = waiting;
-        if (due.Count > 0) offers.PushInBackground(await db.Agents.AsNoTracking().Where(a => due.Contains(a.Id)).ToListAsync(ct), logger);
+        if (due.Count > 0) offers.PushInBackground(await db.Agents.AsNoTracking().Where(a => due.Contains(a.Id)).WithoutInventory().ToListAsync(ct), logger);
     }
 }

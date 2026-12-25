@@ -1,5 +1,5 @@
 // Bastion RMM – Farben für Tags (ab 0.71.0). Ein Tag hat überall dieselbe Farbe. Jedes Schild trägt nur data-tag-name, die Farben selbst kommen aus
-// /tags/colors.css. Deshalb stimmen auch Schilder, die erst im Browser entstehen, und eine neue Farbe gilt sofort auf der ganzen Seite.
+// dem Kopf der Seite. Deshalb stimmen auch Schilder, die erst im Browser entstehen, und eine neue Farbe gilt sofort auf der ganzen Seite.
 (() => {
     'use strict';
     const sheet = document.querySelector('[data-tag-colors]');
@@ -18,9 +18,9 @@
         return color;
     }
     function reload() {
-        const link = document.querySelector('[data-tag-colors]'), next = link.cloneNode();
-        next.href = '/tags/colors.css?t=' + Date.now();
-        return new Promise(done => { next.onload = next.onerror = () => { link.remove(); done(); }; link.after(next); });
+        const old = document.querySelector('[data-tag-colors]'), next = el('link');
+        next.rel = 'stylesheet'; next.href = '/tags/colors.css?t=' + Date.now(); next.dataset.palette = old.dataset.palette; next.dataset.canColor = old.dataset.canColor; next.dataset.tagColors = '';
+        return new Promise(done => { next.onload = () => { old.remove(); done(); }; next.onerror = () => { next.remove(); done(); }; old.after(next); });
     }
     async function setColor(name, color) {
         const r = await fetch('/api/tags/color', { method: 'POST', headers: { 'Content-Type': 'application/json', RequestVerificationToken: token() }, body: JSON.stringify({ name, color }) }).catch(() => null);

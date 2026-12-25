@@ -70,15 +70,13 @@ public static class RecentDevices
         var list = Parse(json);
         if (list.Count == 0) return [];
         var ids = list.Select(e => e.Id).ToList();
-        var devices = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView)
-            .Where(a => ids.Contains(a.Id))
-            .Select(a => new { a.Id, a.Hostname, Customer = a.Site != null ? a.Site.Customer!.Name : null, Site = a.Site != null ? a.Site.Name : null, CustomerId = a.Site != null ? (Guid?)a.Site.CustomerId : null, Agent = a })
-            .ToListAsync(ct);
+        var devices = await UserAccess.FilterDevices(db.Agents.AsNoTracking().Include(a => a.Site!.Customer), access, Permissions.DevicesView)
+            .Where(a => ids.Contains(a.Id)).WithoutInventory().ToListAsync(ct);
         var byId = devices.ToDictionary(d => d.Id);
         var network = await NetworkDevices.NetworkDeviceLink.WithDetails(NetworkDevices.NetworkDeviceService.Filter(db.NetworkDevices.AsNoTracking(), access).Where(d => ids.Contains(d.Id))).ToDictionaryAsync(d => d.Id, ct);
         // Für das Rechtsklickmenü, dieselben Aktionen wie in der Geräteliste.
         var usable = devices.Count == 0 ? new HashSet<Guid>() : await rustDesk.UsableAsync(db, ct);
-        var locks = await remoteRules.ResolveAsync(db, devices.Select(d => d.Agent).ToList(), ct);
+        var locks = await remoteRules.ResolveAsync(db, devices, ct);
         var networkLocks = await remoteRules.NetworkLocksAsync(db, network.Values, ct);
         return list.Where(e => byId.ContainsKey(e.Id) || network.ContainsKey(e.Id)).Select(e =>
         {
@@ -89,9 +87,9 @@ public static class RecentDevices
                     NetworkDevices.NetworkDeviceLink.HrefOf(e.Id), NetworkDevices.NetworkDeviceKinds.Find(n.Kind).View, Acts: link.Acts, Net: link, Site: n.SiteId?.ToString());
             }
             var d = byId[e.Id];
-            var sub = d.Customer is null ? "nicht zugeordnet" : $"{d.Customer} · {d.Site}";
-            return new View(e.Id, d.Hostname, sub, d.Agent.EffectiveDeviceType ?? "", e.Pinned, null, NetworkDevices.NetworkDeviceKinds.ForAgent(d.Agent).View,
-                d.Agent.OsPlatform, tracker.IsConnected(e.Id), Pages.IndexModel.ActsFor(access, d.CustomerId, d.Agent, locks[e.Id], usable.Contains(e.Id)), Site: d.Agent.SiteId?.ToString());
+            var sub = d.Site is null ? "nicht zugeordnet" : $"{d.Site.Customer!.Name} · {d.Site.Name}";
+            return new View(e.Id, d.Hostname, sub, d.EffectiveDeviceType ?? "", e.Pinned, null, NetworkDevices.NetworkDeviceKinds.ForAgent(d).View,
+                d.OsPlatform, tracker.IsConnected(e.Id), Pages.IndexModel.ActsFor(access, d.Site?.CustomerId, d, locks[e.Id], usable.Contains(e.Id)), Site: d.SiteId?.ToString());
         }).ToList();
     }
 

@@ -3,6 +3,17 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.76.2] - 2026-12-25
+
+Agent version: 0.82.0, Bastion Connect: 1.17.1 (both unchanged). The database does not change. Bastion works as before, only faster.
+
+### Changed
+- **Pages open faster.** While the mouse rests on an entry of the sidebar or the administration menu, the browser already fetches the page. It is usually there when you click. This works in Chrome and Edge, other browsers load on click as before. Devices are left out, so that "Recently used" only lists what you really opened.
+- **Less data**: pages, scripts and styles arrive compressed, the first visit needs about a third of the previous amount. The browser keeps scripts and styles until the next update instead of asking for them again.
+- **No in-between pictures when changing pages**: the old page stays until the new one is complete. The sidebar no longer flickers and the badge on the chat no longer disappears for a moment.
+- **Alerts** show the list right away without loading it afterwards.
+- **Lists no longer load the inventory.** The device list, customers, sites, favorites, world map and the sidebar used to read software, services and hardware of every device from the database, although they show none of it. The cockpit reads the alerts once instead of twice.
+
 ## [0.76.1] - 2026-12-25
 
 Agent version: 0.82.0, Bastion Connect: 1.17.1 (unchanged). On first start Bastion extends the database. Logs of failed installations, more than 50,000 SNMP values and recognizing VMs by their UUID need agent 0.82.0.

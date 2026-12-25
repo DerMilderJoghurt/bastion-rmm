@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Bastion.Server.Agents;
 using Bastion.Server.Data;
 using Bastion.Server.Updates;

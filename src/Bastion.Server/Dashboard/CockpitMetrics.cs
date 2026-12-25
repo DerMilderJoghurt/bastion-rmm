@@ -70,6 +70,13 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
         }).ToList();
     }
 
+    private List<Checks.AlarmRow>? _alarmRows;
+
+    /// <summary>Alarme für die Kachel und die Karte darunter, je Aufruf nur einmal gelesen.</summary>
+    public async Task<List<Checks.AlarmRow>> AlarmRowsAsync(EffectiveAccess access, CancellationToken ct)
+        => _alarmRows ??= await alarms.RowsAsync(db, UserAccess.FilterDevices(db.Agents, access, Permissions.ChecksView), NetworkDevices.NetworkDeviceService.Filter(db.NetworkDevices, access, Permissions.ChecksView),
+            customer => access.Has(Permissions.ChecksEdit, customer), ct);
+
     public async Task<Dictionary<string, TileValue>> ComputeAsync(IReadOnlyList<CockpitDevice> devices, IEnumerable<string> keys, EffectiveAccess access, CancellationToken ct)
     {
         var data = new Sources(db, access, devices, _now);
@@ -110,7 +117,7 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
             case "clients": return Devices(all.Where(d => !d.IsServer && !d.Online), "") with { Note = "Notebooks und Desktops" };
             case "alarms":
             {
-                var rows = await alarms.RowsAsync(db, UserAccess.FilterDevices(db.Agents, s.Access, Permissions.ChecksView), NetworkDevices.NetworkDeviceService.Filter(db.NetworkDevices, s.Access, Permissions.ChecksView), _ => false, ct);
+                var rows = await AlarmRowsAsync(s.Access, ct);
                 var open = rows.Where(r => r.Situation == "open").ToList();
                 int bad = open.Count(r => r.Severity == "bad"), warn = open.Count - bad, handled = rows.Count(r => r.Bad) - open.Count;
                 return new(N(open.Count), bad > 0 ? "bad" : warn > 0 ? "warn" : "ok", (open.Count == 0 ? "Nichts offen" : $"{N(bad)} kritisch, {Count(warn, "Warnung", "Warnungen")}") + (handled > 0 ? $" · {N(handled)} bestätigt oder zurückgestellt" : ""), "/alarms?view=list&z=open");

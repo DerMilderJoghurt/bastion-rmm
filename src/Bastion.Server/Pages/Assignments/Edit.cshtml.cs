@@ -3,13 +3,11 @@ using System.Text;
 using System.Text.Json;
 using Bastion.Server.Assignments;
 using Bastion.Server.Data;
-using Bastion.Server.Languages;
 using Bastion.Server.NetworkDevices;
 using Bastion.Server.Users;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 
 namespace Bastion.Server.Pages.Assignments;
 

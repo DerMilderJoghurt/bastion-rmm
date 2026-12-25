@@ -88,14 +88,21 @@
 
     // ---- Zähler oben ----
     const tops = [...document.querySelectorAll('[data-chat-count]')];
+    function badge(unread) {
+        for (const b of tops) {
+            b.hidden = !unread;
+            b.textContent = unread > 99 ? '99+' : unread;
+            b.closest('a').setAttribute('aria-label', unread ? `Chat, ${unread} ungelesen` : 'Chat');
+        }
+    }
+    // Bis die Antwort da ist, gilt die Zahl der Seite davor. Sonst verschwände das Schild bei jedem Seitenwechsel kurz.
+    const countKey = 'bastion.chat.count:' + (document.body.dataset.user || '');
+    try { const n = Number(sessionStorage.getItem(countKey)); if (tops.length && n > 0) badge(n); } catch { }
     const counter = tops.length && every(15000, async () => {
         try {
             const { unread } = await get('/count');
-            for (const b of tops) {
-                b.hidden = !unread;
-                b.textContent = unread > 99 ? '99+' : unread;
-                b.closest('a').setAttribute('aria-label', unread ? `Chat, ${unread} ungelesen` : 'Chat');
-            }
+            badge(unread);
+            sessionStorage.setItem(countKey, unread);
         } catch { }
     }, 60000);
     if (counter) live.on(m => !m.typing && counter.now());

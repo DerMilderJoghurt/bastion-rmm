@@ -45,7 +45,7 @@ public sealed class AgentInterfaceModel(BastionDbContext db, InterfaceSettings i
     {
         var customers = await db.Customers.AsNoTracking().OrderBy(c => c.Name).ToListAsync(ct);
         var sites = await db.Sites.AsNoTracking().Include(s => s.Customer).OrderBy(s => s.Name).ToListAsync(ct);
-        var devices = await db.Agents.AsNoTracking().Include(a => a.Site).ThenInclude(s => s!.Customer).Where(a => a.AgentInterfaceJson != null && a.RemovalRequestedUtc == null).OrderBy(a => a.Hostname).ToListAsync(ct);
+        var devices = await db.Agents.AsNoTracking().Include(a => a.Site).ThenInclude(s => s!.Customer).Where(a => a.AgentInterfaceJson != null && a.RemovalRequestedUtc == null).OrderBy(a => a.Hostname).WithoutInventory().ToListAsync(ct);
         var assigned = await interfaces.AssignedAsync(db, db.Agents, ct);
         var rules = await Bastion.Server.Assignments.AssignmentTargets.LoadAsync(db, ct);
 

@@ -2,7 +2,6 @@ using System.Collections.Immutable;
 using System.Text.Json.Serialization;
 using Bastion.Server.Data;
 using Bastion.Server.Users;
-using Bastion.Server.Vulnerabilities;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Assignments;

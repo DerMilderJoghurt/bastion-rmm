@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Bastion.Server.Agents;
 using Bastion.Shared.Contracts;
 
 namespace Bastion.Server.Queue;

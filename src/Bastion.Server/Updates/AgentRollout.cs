@@ -86,7 +86,7 @@ public sealed class AgentRollout(AgentReleases releases, AgentUpdateOffers offer
         await releases.ReloadAsync(db, ct);
         await audit.WriteAsAsync(null, "Bastion", "agentversion.release", release.Version, Automatically, ct);
         logger.LogInformation("Agent {Version} automatisch für alle freigegeben", release.Version);
-        offers.PushInBackground(await db.Agents.AsNoTracking().ToListAsync(ct), logger);
+        offers.PushInBackground(await db.Agents.AsNoTracking().WithoutInventory().ToListAsync(ct), logger);
         return release.Version;
     }
 }

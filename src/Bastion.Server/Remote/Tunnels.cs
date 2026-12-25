@@ -2,7 +2,6 @@ using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
-using System.Text.Json;
 using System.Threading.Channels;
 using Bastion.Shared.Contracts;
 

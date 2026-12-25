@@ -2,7 +2,6 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Bastion.Server.Agents;
 using Bastion.Server.Data;
-using Bastion.Server.Languages;
 using Bastion.Server.Queue;
 using Bastion.Server.Users;
 using Bastion.Shared.Contracts;

@@ -290,11 +290,17 @@
     }
 
     // ---------- Laden ----------
+    /** Die erste Antwort steht schon in der Seite. Sie gilt einmal und nur für die Ansicht und Länge, für die sie gedacht ist. */
+    let first = $('first');
+    function started(per) {
+        const f = first; first = null;
+        return f && f.dataset.view === view() && f.dataset.per === String(per) ? JSON.parse(f.textContent) : null;
+    }
     async function load(quiet) {
         views?.sync(); if (!quiet) { chips(); box.classList.add('loading'); }
         const q = params.toString(), mine = ++ticket;
         history.replaceState(history.state, '', '/alarms' + (q ? '?' + q : ''));
-        const r = await C.get(url('Data', { per: foot.per() }));
+        const r = started(foot.per()) ?? await C.get(url('Data', { per: foot.per() }));
         if (mine !== ticket) return;
         box.classList.remove('loading');
         if (!r.rows) { if (!quiet) window.bastionToast(r.message || 'Die Alarme konnten nicht geladen werden.', 'error'); return; }

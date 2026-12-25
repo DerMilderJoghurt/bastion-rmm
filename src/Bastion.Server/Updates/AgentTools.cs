@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
-using Bastion.Server.Agents;
 using Bastion.Shared.Contracts;
 using Microsoft.Extensions.Options;
 

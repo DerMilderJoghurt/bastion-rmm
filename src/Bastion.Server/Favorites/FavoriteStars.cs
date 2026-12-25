@@ -1,6 +1,5 @@
 using System.Net;
 using Bastion.Server.Data;
-using Bastion.Server.Languages;
 using Bastion.Server.NetworkDevices;
 using Bastion.Server.Users;
 using Microsoft.AspNetCore.Antiforgery;

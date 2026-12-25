@@ -7,7 +7,6 @@ using Bastion.Server.Recent;
 using Bastion.Server.Remote;
 using Bastion.Server.Users;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Pages.Audit;

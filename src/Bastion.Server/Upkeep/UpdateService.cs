@@ -28,7 +28,6 @@ public sealed class UpdateService(UpkeepFolders folders, TimeProvider time, ILog
     private readonly UpdaterFiles _files = new(folders.Updater);
 
     public UpdateState? State => UpkeepFolders.Load<UpdateState>(_files.State);
-    public static bool InContainer => string.Equals(Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER"), "true", StringComparison.OrdinalIgnoreCase);
     public static bool IsNewer(string? version) => UpdaterFiles.IsVersion(version) && UpdateSignature.CompareVersions(version!, AppInfo.Version) > 0;
 
     public async Task<DockerView> ViewAsync(CancellationToken ct)

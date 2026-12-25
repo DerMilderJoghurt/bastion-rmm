@@ -209,7 +209,6 @@ public sealed partial class DetailsModel(
         if (Tab == "links") Links = await db.DeviceLinks.AsNoTracking().Where(l => l.AgentId == id).OrderBy(l => l.Title).ToListAsync(ct);
         var custom = HttpContext.RequestServices.GetRequiredService<Bastion.Server.CustomFields.CustomFieldService>();
         var kind = Bastion.Server.CustomFields.CustomFieldRules.KindOf(agent);
-        var customer = agent.SiteId is { } sid ? await db.Sites.Where(s => s.Id == sid).Select(s => (Guid?)s.CustomerId).FirstOrDefaultAsync(ct) : null;
         MissingFields = await custom.MissingAsync(agent.Id, kind, ct);
         if (Tab == "custom") Fields = await custom.PanelAsync("device", agent.Id, kind, CanEdit, ct);
         return Page();

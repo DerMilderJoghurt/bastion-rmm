@@ -1,7 +1,6 @@
 using Bastion.Server.Assignments;
 using Bastion.Server.Checks;
 using Bastion.Server.Data;
-using Bastion.Server.Languages;
 using Bastion.Server.Recent;
 using Bastion.Server.Users;
 using Microsoft.AspNetCore.Mvc;

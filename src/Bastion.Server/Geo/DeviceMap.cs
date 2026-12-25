@@ -26,7 +26,7 @@ public static class DeviceMap
 {
     public static async Task<IReadOnlyList<MapPlace>> LoadAsync(BastionDbContext db, EffectiveAccess access, GeoData geo, AgentConnectionTracker tracker, OfflineSettings offline, CancellationToken ct)
     {
-        var agents = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView).Where(a => a.RemovalRequestedUtc == null).ToListAsync(ct);
+        var agents = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView).Where(a => a.RemovalRequestedUtc == null).WithoutInventory().ToListAsync(ct);
         var network = await NetworkDeviceService.Filter(db.NetworkDevices.AsNoTracking(), access).ToListAsync(ct);
         var siteIds = agents.Where(a => a.SiteId != null).Select(a => a.SiteId!.Value).ToHashSet();
         var customerIds = network.Select(d => d.CustomerId).ToHashSet();
@@ -36,6 +36,12 @@ public static class DeviceMap
         var pins = (await db.GeoPins.AsNoTracking().ToListAsync(ct)).ToDictionary(p => (p.Scope, p.TargetId));
         var now = DateTimeOffset.UtcNow;
         var rules = geo.Rules;
+        if (rules.Roaming)
+        {
+            // Den Router braucht nur die Erkennung unterwegs, er steht im Inventar.
+            var hardware = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView).Where(a => a.RemovalRequestedUtc == null).Select(a => new { a.Id, a.HardwareJson }).ToDictionaryAsync(a => a.Id, a => a.HardwareJson, ct);
+            foreach (var a in agents) a.HardwareJson = hardware.GetValueOrDefault(a.Id);
+        }
 
         MapDevice OfAgent(AgentEntity a)
         {

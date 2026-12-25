@@ -1,8 +1,6 @@
-using Bastion.Server.Agents;
 using Bastion.Server.Data;
 using Bastion.Server.Remote;
 using Bastion.Server.Users;
-using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
@@ -42,7 +40,7 @@ public sealed class RemoteModel(BastionDbContext db, RemoteRules remoteRules, Ba
     {
         var customers = await db.Customers.AsNoTracking().OrderBy(c => c.Name).ToListAsync(ct);
         var sites = await db.Sites.AsNoTracking().Include(s => s.Customer).OrderBy(s => s.Name).ToListAsync(ct);
-        var devices = await db.Agents.AsNoTracking().Where(a => a.RemoteRuleJson != null && a.RemovalRequestedUtc == null).Include(a => a.Site).ThenInclude(s => s!.Customer).OrderBy(a => a.Hostname).ToListAsync(ct);
+        var devices = await db.Agents.AsNoTracking().Where(a => a.RemoteRuleJson != null && a.RemovalRequestedUtc == null).Include(a => a.Site).ThenInclude(s => s!.Customer).OrderBy(a => a.Hostname).WithoutInventory().ToListAsync(ct);
         var network = await db.NetworkDevices.AsNoTracking().Where(d => d.RemoteRuleJson != null).Include(d => d.Site).Include(d => d.Customer).OrderBy(d => d.Name).ToListAsync(ct);
         var assigned = await remoteRules.AssignedAsync(db, db.Agents, ct);
         var rules = await Bastion.Server.Assignments.AssignmentTargets.LoadAsync(db, ct);

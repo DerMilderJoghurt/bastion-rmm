@@ -275,7 +275,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
             .Select(s => new { s.Id, s.Name, s.Address, s.Phone, s.IsHeadquarters, s.MaintenanceUntilUtc, s.MaintenanceNote, s.Tags }).ToListAsync(ct);
         var siteIds = sites.Select(s => s.Id).ToList();
         var now = DateTimeOffset.UtcNow;
-        var agents = await db.Agents.AsNoTracking().Where(a => a.SiteId != null && siteIds.Contains(a.SiteId.Value)).OrderBy(a => a.Hostname).ToListAsync(ct);
+        var agents = await db.Agents.AsNoTracking().Where(a => a.SiteId != null && siteIds.Contains(a.SiteId.Value)).OrderBy(a => a.Hostname).WithoutInventory().ToListAsync(ct);
         var siteNames = sites.ToDictionary(s => s.Id, s => s.Name);
         var inherited = await Maintenance.SitesAsync(db, now, ct);
         Maintenances = Maintenance.For(null, null, customer, now);

@@ -1,7 +1,6 @@
 using Bastion.Server.Checks;
 using Bastion.Server.Dashboard;
 using Bastion.Server.Data;
-using Bastion.Server.Languages;
 using Bastion.Server.NetworkDevices;
 using Bastion.Server.Users;
 using Microsoft.AspNetCore.Mvc;
@@ -14,7 +13,7 @@ namespace Bastion.Server.Pages;
 /// Cockpit (ab 0.27.0): Kennzahlen über alle Geräte, die der Benutzer sehen darf, Heartbeat-Verlauf der
 /// letzten 24 Stunden und Status-Verteilung. Seit 0.55.0 stellt sich jeder Benutzer die Kacheln selbst zusammen.
 /// </summary>
-public sealed class CockpitModel(BastionDbContext db, UserAccess userAccess, CockpitMetrics metrics, AlarmBoard board, CheckService checks) : PageModel
+public sealed class CockpitModel(BastionDbContext db, UserAccess userAccess, CockpitMetrics metrics, CheckService checks) : PageModel
 {
     public string DisplayName { get; private set; } = "";
     public CockpitLayout Layout { get; private set; } = CockpitLayout.Default;
@@ -89,9 +88,7 @@ public sealed class CockpitModel(BastionDbContext db, UserAccess userAccess, Coc
     private async Task<AlarmCard> AlarmsAsync(EffectiveAccess access, CancellationToken ct)
     {
         var json = userAccess.UserId is { } uid ? await db.Users.AsNoTracking().Where(u => u.Id == uid).Select(u => u.AlarmCardJson).FirstOrDefaultAsync(ct) : null;
-        var rows = await board.RowsAsync(db, UserAccess.FilterDevices(db.Agents, access, Permissions.ChecksView), NetworkDeviceService.Filter(db.NetworkDevices, access, Permissions.ChecksView),
-            customer => access.Has(Permissions.ChecksEdit, customer), ct);
-        return AlarmCard.Of(rows, AlarmCardFilter.Parse(json));
+        return AlarmCard.Of(await metrics.AlarmRowsAsync(access, ct), AlarmCardFilter.Parse(json));
     }
 
     public async Task<IActionResult> OnGetAlarmsAsync(CancellationToken ct)

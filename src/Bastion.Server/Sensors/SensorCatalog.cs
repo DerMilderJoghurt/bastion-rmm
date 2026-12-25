@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using Bastion.Sensors;
 using Bastion.Server.Data;
-using Bastion.Server.Languages;
 using Bastion.Server.Updates;
 using Bastion.Shared.Contracts;
 using Microsoft.EntityFrameworkCore;

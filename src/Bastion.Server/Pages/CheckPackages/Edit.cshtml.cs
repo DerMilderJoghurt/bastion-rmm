@@ -2,7 +2,6 @@ using System.Text.Json;
 using Bastion.Server.Assignments;
 using Bastion.Server.Checks;
 using Bastion.Server.Data;
-using Bastion.Server.Languages;
 using Bastion.Server.Users;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;

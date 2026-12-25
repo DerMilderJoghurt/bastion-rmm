@@ -8,6 +8,7 @@
 <div class="al-page" data-alarms>
     @Html.AntiForgeryToken()
     <script type="application/json" data-al-data>@Html.Raw(Model.DataJson.Replace("</", "<\\/"))</script>
+    @if (Model.First is { } first) { <script type="application/json" data-al-first data-view="@first.View" data-per="@first.Per">@Html.Raw(first.Json.Replace("</", "<\\/"))</script> }
     <div class="page-head">
         <div><h1>Alarme</h1></div>
         <div class="head-actions">

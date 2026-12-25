@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
-using Bastion.Server.Languages;
 using Bastion.Server.NetworkDevices;
 
 namespace Bastion.Server.Assignments;
@@ -150,8 +149,9 @@ public static class AssignmentFilter
         catch (JsonException) { return FilterNode.EmptyGroup(); }
     }
 
-    public static string Serialize(FilterNode node)
-        => JsonSerializer.Serialize(node, new JsonSerializerOptions(JsonSerializerOptions.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull });
+    private static readonly JsonSerializerOptions Compact = new(JsonSerializerOptions.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+
+    public static string Serialize(FilterNode node) => JsonSerializer.Serialize(node, Compact);
 
     /// <summary>
     /// Prüft und bereinigt einen Filterbaum aus dem Browser. Wirft <see cref="ArgumentException"/> mit einer

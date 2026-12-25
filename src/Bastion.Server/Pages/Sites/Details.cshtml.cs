@@ -209,7 +209,7 @@ public sealed class DetailsModel(
         if (access.HasGlobal(Permissions.SettingsManage))
             InterfaceDialog = new("site", site.Id, site.Name, Agents.InterfaceRule.Parse(site.AgentInterfaceJson), interfaces.ForSite(site, inherited: true), $"/sites/{site.Id}");
         var cutoff = DateTimeOffset.UtcNow - options.Value.OfflineAfter;
-        var agents = CanSeeDevices ? await db.Agents.AsNoTracking().Where(a => a.SiteId == site.Id).ToListAsync(ct) : [];
+        var agents = CanSeeDevices ? await db.Agents.AsNoTracking().Where(a => a.SiteId == site.Id).WithoutInventory().ToListAsync(ct) : [];
         List<NetworkDeviceEntity> network = CanSeeDevices ? await NetworkDevices.NetworkDeviceLink.WithDetails(db.NetworkDevices.AsNoTracking()).Where(d => d.SiteId == site.Id).ToListAsync(ct) : [];
         var usable = await rustDesk.UsableAsync(db, ct);
         var locks = await remoteRules.ResolveAsync(db, agents, ct);

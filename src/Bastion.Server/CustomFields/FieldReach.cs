@@ -1,7 +1,6 @@
 using Bastion.Server.Assignments;
 using Bastion.Server.Customers;
 using Bastion.Server.Data;
-using Bastion.Server.NetworkDevices;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.CustomFields;

@@ -208,7 +208,7 @@ public sealed class AgentVersionModel(
     {
         var release = await db.AgentReleases.FirstOrDefaultAsync(r => r.Version == version && r.ReleasedUtc != null && r.Kind == AgentReleaseEntity.AgentKind, ct);
         if (release is null) return Back("Diese Version ist nicht mehr freigegeben.", bad: true);
-        var agents = (await db.Agents.AsNoTracking().Where(a => agent == null || a.Id == agent).ToListAsync(ct))
+        var agents = (await db.Agents.AsNoTracking().Where(a => agent == null || a.Id == agent).WithoutInventory().ToListAsync(ct))
             .Where(a => releases.PlannedFor(a.Id, a.AgentVersion, AgentPackageCatalog.RidOf(a)) is { } plan && plan.Release.Id == release.Id && (agent is not null || plan.Wait.Reason != AgentWaitReason.Manual)).ToList();
         if (agents.Count == 0) return Back($"Auf Agent {release.Version} wartet kein passendes Gerät mehr.");
         // Dieselbe Liste wie bei Testgeräten: Wer darauf steht, bekommt die Version unabhängig von der Reihenfolge.
@@ -225,7 +225,7 @@ public sealed class AgentVersionModel(
     public async Task<IActionResult> OnPostTestAsync(Guid id, Guid[]? agents, CancellationToken ct)
     {
         if (await FindAsync(id, ct) is not { ReleasedUtc: null } release) return Back("Diese Version gibt es nicht mehr oder sie ist schon freigegeben.", bad: true);
-        var chosen = await db.Agents.AsNoTracking().Where(a => (agents ?? Array.Empty<Guid>()).Contains(a.Id)).ToListAsync(ct);
+        var chosen = await db.Agents.AsNoTracking().Where(a => (agents ?? Array.Empty<Guid>()).Contains(a.Id)).WithoutInventory().ToListAsync(ct);
         var added = chosen.Where(a => !release.TestAgents.Contains(a.Id)).ToList();
         release.TestAgents = chosen.Select(a => a.Id).ToList();
         if (chosen.Count > 0) release.WithdrawnUtc = null;
@@ -244,7 +244,7 @@ public sealed class AgentVersionModel(
         await db.SaveChangesAsync(ct);
         await releases.ReloadAsync(db, ct);
         await audit.WriteAsync("agentversion.release", release.Version, "", ct);
-        offers.PushInBackground(await db.Agents.AsNoTracking().ToListAsync(ct), logger);
+        offers.PushInBackground(await db.Agents.AsNoTracking().WithoutInventory().ToListAsync(ct), logger);
         return Back(Ordered ? $"Agent {release.Version} ist freigegeben und geht in der eingestellten Reihenfolge an die Geräte." : $"Agent {release.Version} ist für alle Geräte freigegeben. Verbundene Geräte aktualisieren sich jetzt nacheinander, alle anderen nach dem nächsten Verbinden.");
     }
 

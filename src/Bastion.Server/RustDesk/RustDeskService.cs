@@ -71,7 +71,7 @@ public sealed class RustDeskService(IDataProtectionProvider dataProtection, Agen
     {
         var rows = await db.RustDeskDevices.AsNoTracking().Where(r => r.RustDeskId != null).ToDictionaryAsync(r => r.AgentId, ct);
         if (rows.Count == 0) return new HashSet<Guid>();
-        var agents = await db.Agents.AsNoTracking().Include(a => a.Site!.Customer).Where(a => rows.Keys.Contains(a.Id)).ToListAsync(ct);
+        var agents = await db.Agents.AsNoTracking().Include(a => a.Site!.Customer).Where(a => rows.Keys.Contains(a.Id)).WithoutInventory().ToListAsync(ct);
         return agents.Where(a => RuleFor(a) is var rule && rule.AccessFor(a, rows[a.Id].Access) != RustDeskRule.Off && Pages.Devices.DetailsModel.BlockedReason(a, rule, rows[a.Id]) is null).Select(a => a.Id).ToHashSet();
     }
 

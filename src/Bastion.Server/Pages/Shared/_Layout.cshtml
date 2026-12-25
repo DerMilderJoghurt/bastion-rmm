@@ -8,6 +8,7 @@
 @inject Bastion.Server.Updates.ExtensionCatalog Extensions
 @inject Bastion.Server.Remote.ConnectSetup ConnectSetup
 @inject Bastion.Server.Demo.DemoMode Demo
+@inject Bastion.Server.Customers.TagStore TagColors
 @inject Microsoft.Extensions.Options.IOptions<Bastion.Server.BastionOptions> BastionConfig
 @{
     var signedIn = User.Identity?.IsAuthenticated == true;
@@ -85,6 +86,8 @@
         try { const t = localStorage.getItem('bastion-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch { }
         try { if (localStorage.getItem('bastion.side') === 'collapsed') document.documentElement.classList.add('side-collapsed'); } catch { }
     </script>
+    @* Bis die neue Seite fertig ist, bleibt die alte stehen (ab 0.76.2): Seitenleiste und Inhalt wechseln in einem Schritt. Browser, die das nicht kennen, zeigen sie wie bisher stückweise. *@
+    <link rel="expect" href="#page-end" blocking="render" />
     <script src="~/js/kind.js" asp-append-version="true"></script>
     <script src="~/js/wheel.js" asp-append-version="true"></script>
     <script src="~/js/paging.js" asp-append-version="true"></script>
@@ -118,7 +121,7 @@
     <partial name="_BrandStyle" />
     @if (signedIn && !bare)
     {
-        <link rel="stylesheet" href="/tags/colors.css" data-tag-colors data-can-color="@(Bastion.Server.Customers.TagStore.MayColor(access) ? "1" : "0")" data-palette="@Texts.JsonExact(Bastion.Server.Customers.TagStore.Palette.Select(p => new { color = p.Color, label = p.Label }))" />
+        <style data-tag-colors data-can-color="@(Bastion.Server.Customers.TagStore.MayColor(access) ? "1" : "0")" data-palette="@Texts.JsonExact(Bastion.Server.Customers.TagStore.Palette.Select(p => new { color = p.Color, label = p.Label }))">@Html.Raw(await Bastion.Server.Customers.TagEndpoints.CssAsync(Db, TagColors, access, Context.RequestAborted))</style>
     }
 </head>
 <body class="@(bare ? "bare" : signedIn ? "app" : "public" + (Brand.Image(Bastion.Server.Branding.BrandImages.Login) is null ? "" : " has-image"))" data-page-size="@pageSize" data-open-remote="@open?.OpenRemote" data-open-shell="@open?.OpenShell" data-open-files="@open?.OpenFiles" data-open-events="@open?.OpenEvents" data-open-registry="@open?.OpenRegistry" data-open-autostart="@open?.OpenAutostart" data-open-tasks="@open?.OpenAutostart" data-open-scan="@open?.OpenScan" data-open-tunnel="@open?.OpenTunnel" data-details="@open?.Details" data-details-width="@(open?.DetailsWidth)" data-user="@(signedIn ? UserAccessService.UserId : null)" data-hidden-files="@(signedIn && await UserAccessService.GetShowHiddenAsync(Context.RequestAborted) ? "1" : "0")" data-quiet-runs="@(signedIn && await UserAccessService.GetQuietRunsAsync(Context.RequestAborted) ? "1" : "0")">
@@ -304,6 +307,7 @@ else
     @if (signedIn) { <script src="~/js/session.js" asp-append-version="true"></script> }
     @if (signedIn && !bare)
     {
+        <script src="~/js/preload.js" asp-append-version="true"></script>
         <script src="~/js/search.js" asp-append-version="true"></script>
         <script src="~/js/connect.js" asp-append-version="true"></script>
         @if (Has(Bastion.Server.Users.Permissions.ChatView)) { <script src="~/js/chat.js" asp-append-version="true"></script> }
@@ -324,5 +328,6 @@ else
         document.querySelectorAll('[data-toggle-nav]').forEach(b => b.addEventListener('click', () =>
             document.body.classList.toggle('nav-open')));
     </script>
+    <i id="page-end" hidden></i>
 </body>
 </html>

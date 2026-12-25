@@ -32,7 +32,7 @@ public sealed class RustDeskModel(BastionDbContext db, RustDeskService rustDesk,
         AllTags = rows.SelectMany(c => c.Tags).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
 
         var states = await db.RustDeskDevices.AsNoTracking().ToDictionaryAsync(r => r.AgentId, ct);
-        var agents = await db.Agents.AsNoTracking().Include(a => a.Site!.Customer).OrderBy(a => a.Hostname).ToListAsync(ct);
+        var agents = await db.Agents.AsNoTracking().Include(a => a.Site!.Customer).OrderBy(a => a.Hostname).WithoutInventory().ToListAsync(ct);
         var remote = await rustDesk.RemoteAsync(db, agents, ct);
         Devices = agents.Select(a => Row(a, states.GetValueOrDefault(a.Id), remote?[a.Id])).OfType<DeviceRow>().ToList();
     }

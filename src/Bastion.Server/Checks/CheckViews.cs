@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Bastion.Sensors;
 using Bastion.Server.Data;
-using Bastion.Server.Languages;
 using Bastion.Server.Sensors;
 using Bastion.Shared.Contracts;
 

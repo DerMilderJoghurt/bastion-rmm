@@ -1,9 +1,7 @@
 using System.Text.Json;
 using Bastion.Server.Agents;
 using Bastion.Server.Assignments;
-using Bastion.Server.Customers;
 using Bastion.Server.Data;
-using Bastion.Server.NetworkDevices;
 using Bastion.Server.RustDesk;
 using Bastion.Shared.Contracts;
 using Microsoft.EntityFrameworkCore;

@@ -6,7 +6,6 @@ using Bastion.Server.Auth;
 using Bastion.Server.Data;
 using Bastion.Server.Demo;
 using Bastion.Server.Geo;
-using Bastion.Server.Languages;
 using Bastion.Server.Remote;
 using Bastion.Server.Updates;
 using Bastion.Shared.Contracts;
@@ -297,6 +296,7 @@ builder.Services.AddSingleton<UpdateService>();
 builder.Services.AddSingleton<UpdateChecks>();
 builder.Services.AddRazorPages().AddMvcOptions(o => o.Filters.Add<DeniedAuditFilter>());
 builder.Services.AddLanguages();
+Bastion.Server.Web.PageDelivery.AddPageDelivery(builder.Services);
 builder.Services.AddHealthChecks().AddDbContextCheck<BastionDbContext>();
 
 if (demo.Enabled)
@@ -400,6 +400,7 @@ if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/error");
 
 app.UseTunnelFallback();
+app.UseResponseCompression();
 app.UseLanguageScripts();
 app.UseStaticFiles();
 app.UseWebSockets();

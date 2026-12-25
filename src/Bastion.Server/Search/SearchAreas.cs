@@ -1,8 +1,6 @@
 using System.Globalization;
 using System.Text;
-using Bastion.Server.Data;
 using Bastion.Server.Infrastructure;
-using Bastion.Server.Languages;
 using Bastion.Server.Users;
 
 namespace Bastion.Server.Search;

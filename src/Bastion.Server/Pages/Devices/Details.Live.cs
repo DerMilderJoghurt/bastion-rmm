@@ -88,7 +88,6 @@ public sealed partial class DetailsModel
     internal static string NormalizeTab(string? tab) => tab is "hardware" or "checks" or "custom" or "links" or "assignments" or "vulnerabilities" || LiveTabs.Contains(tab) ? tab! : "overview";
     /// <summary>Reiter, aus dem eine Aktion kam (ab 0.44.0): dorthin geht es danach zurück. Null = Übersicht.</summary>
     private string? ReturnTab => NormalizeTab(Request.Query["tab"]) is var t && t != "overview" ? t : null;
-    public bool IsLiveTab => LiveTabs.Contains(Tab);
 
     public async Task<IActionResult> OnGetProcessesAsync(Guid id, CancellationToken ct)
     {

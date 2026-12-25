@@ -3,7 +3,6 @@ using Bastion.Sensors;
 using Bastion.Server.Agents;
 using Bastion.Server.CustomFields;
 using Bastion.Server.Data;
-using Bastion.Server.Languages;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Checks;

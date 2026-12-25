@@ -1,7 +1,5 @@
 using Bastion.Server.Data;
-using Bastion.Server.NetworkDevices;
 using Bastion.Server.Users;
-using Bastion.Shared.Contracts;
 
 namespace Bastion.Server.Remote;
 

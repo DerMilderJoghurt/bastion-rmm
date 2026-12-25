@@ -1,4 +1,3 @@
-using System.Globalization;
 using Bastion.Server.Data;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;

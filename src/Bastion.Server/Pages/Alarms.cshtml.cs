@@ -1,38 +1,44 @@
 using System.Globalization;
+using System.Text.Json;
 using Bastion.Server.Checks;
 using Bastion.Server.Data;
-using Bastion.Server.Languages;
 using Bastion.Server.NetworkDevices;
 using Bastion.Server.Recent;
 using Bastion.Server.Users;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Bastion.Server.Pages;
 
 /// <summary>Seite „Alarme“ (ab 0.76.0): alle Checks aller Geräte, die der Benutzer sehen darf. Filter und Seiten rechnet der Server.</summary>
-public sealed class AlarmsModel(BastionDbContext db, UserAccess userAccess, AlarmBoard board, CheckService checks, AuditLog audit, TimeProvider time) : PageModel
+public sealed class AlarmsModel(BastionDbContext db, UserAccess userAccess, AlarmBoard board, CheckService checks, AuditLog audit, TimeProvider time, IOptions<JsonOptions> json) : PageModel
 {
     public const int MaxItems = 1000, MaxValues = 2000;
     /// <summary>Ab so vielen Alarmen in 30 Tagen gilt ein Check als wiederkehrend gestört.</summary>
     public const int Recurring = 3;
 
     public string DataJson { get; private set; } = "{}";
+    /// <summary>Die erste Seite der Liste, damit sie gleich mit dem Rest erscheint (ab 0.76.2). Ansicht und Länge gehören dazu: Passen sie nicht, fragt alarms.js wie immer nach.</summary>
+    public (string View, int Per, string Json)? First { get; private set; }
 
-    public async Task<IActionResult> OnGetAsync(CancellationToken ct)
+    public async Task<IActionResult> OnGetAsync(string? view, string? sort, string? dir, int p, CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
         if (!access.HasAny(Permissions.ChecksView)) return Forbid();
         var customers = await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.ChecksView).OrderBy(c => c.Name).Select(c => new { c.Id, c.Name }).ToListAsync(ct);
         var saved = userAccess.UserId is { } user ? await db.Users.AsNoTracking().Where(u => u.Id == user).Select(u => new { u.AlarmViewsJson, u.AlarmPrefsJson }).FirstOrDefaultAsync(ct) : null;
+        var prefs = AlarmPrefs.Parse(saved?.AlarmPrefsJson);
         DataJson = Texts.Json(new
         {
-            prefs = AlarmPrefs.Parse(saved?.AlarmPrefsJson),
+            prefs,
             sensors = CheckViews.Sensors(checks, null), canEdit = access.HasAny(Permissions.ChecksEdit), customers = customers.Select(c => new { id = c.Id, name = c.Name }),
             kinds = AlarmBoard.Kinds.Select(k => new { id = k, label = AlarmBoard.KindTitle(k) }),
             views = DeviceViews.Parse(saved?.AlarmViewsJson).Select(v => new { name = v.Name, value = v.State, scope = v.Scope, color = v.Color }),
         });
+        var (shown, per) = (view is "list" or "table" or "devices" ? view : prefs.View, await userAccess.GetPageSizeAsync(ct));
+        if (await OnGetDataAsync(shown, sort, dir, p, per, ct) is JsonResult { Value: { } first }) First = (shown, per, JsonSerializer.Serialize(first, json.Value.JsonSerializerOptions));
         return Page();
     }
 

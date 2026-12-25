@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Bastion.Server.Assignments;
-using Bastion.Server.Customers;
 using Bastion.Server.Data;
 using Bastion.Server.Updates;
 using Bastion.Shared.Contracts;

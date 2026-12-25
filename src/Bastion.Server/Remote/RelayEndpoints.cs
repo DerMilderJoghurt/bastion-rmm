@@ -60,7 +60,7 @@ public static class RelayEndpoints
         {
             case RemoteFilesProtocol.Request:
                 FileRequest? request;
-                try { request = System.Text.Json.JsonSerializer.Deserialize<FileRequest>(message.AsSpan(1), new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)); }
+                try { request = System.Text.Json.JsonSerializer.Deserialize<FileRequest>(message.AsSpan(1), System.Text.Json.JsonSerializerOptions.Web); }
                 catch (System.Text.Json.JsonException) { return false; }
                 if (request is null) return false;
                 if (session.ViewOnly && !RemoteFilesProtocol.IsReadOnly(request.Op)) return false;

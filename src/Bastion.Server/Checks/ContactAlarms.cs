@@ -1,7 +1,6 @@
 using Bastion.Sensors;
 using Bastion.Server.Agents;
 using Bastion.Server.Data;
-using Bastion.Shared.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Checks;

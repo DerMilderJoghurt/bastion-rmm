@@ -42,7 +42,7 @@ public sealed class AgentRestarts(IServiceScopeFactory scopes, AgentConnectionTr
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
         var now = DateTimeOffset.UtcNow;
-        foreach (var agent in await db.Agents.AsNoTracking().Where(a => a.AgentUpdateJson != null && a.RemovalRequestedUtc == null).ToListAsync(ct))
+        foreach (var agent in await db.Agents.AsNoTracking().Where(a => a.AgentUpdateJson != null && a.RemovalRequestedUtc == null).WithoutInventory().ToListAsync(ct))
         {
             if (AgentUpdateStatus.StuckFor(agent, now) is not { RestartUtc: null } || tracker.ConnectedSince(agent.Id) is not { } since || now - since < Settled) continue;
             if (releases.PendingFor(agent.Id, agent.AgentVersion, AgentPackageCatalog.RidOf(agent)) is null || sessions.HasActive(agent.Id)) continue;

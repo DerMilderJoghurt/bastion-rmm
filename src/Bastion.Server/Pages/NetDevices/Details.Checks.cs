@@ -2,7 +2,6 @@ using System.Text.Json;
 using Bastion.Server.Agents;
 using Bastion.Server.Checks;
 using Bastion.Server.Data;
-using Bastion.Server.Languages;
 using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.Mvc;

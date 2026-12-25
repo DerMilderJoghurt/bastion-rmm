@@ -65,7 +65,7 @@ public sealed class FavoritesModel(BastionDbContext db, UserAccess userAccess, F
                 Maintenance.For(null, null, c, now).Count > 0, Count(r => r.CustomerId == c.Id)))];
         }
 
-        var devices = deviceIds.Count == 0 ? [] : await UserAccess.FilterDevices(db.Agents.AsNoTracking().Include(a => a.Site!.Customer), access, Permissions.DevicesView).Where(a => deviceIds.Contains(a.Id)).ToListAsync(ct);
+        var devices = deviceIds.Count == 0 ? [] : await UserAccess.FilterDevices(db.Agents.AsNoTracking().Include(a => a.Site!.Customer), access, Permissions.DevicesView).Where(a => deviceIds.Contains(a.Id)).WithoutInventory().ToListAsync(ct);
         var networkDevices = networkIds.Count == 0 ? [] : await NetworkDeviceLink.WithDetails(NetworkDeviceService.Filter(db.NetworkDevices.AsNoTracking(), access)).Where(d => networkIds.Contains(d.Id)).ToListAsync(ct);
         var usable = devices.Count == 0 ? new HashSet<Guid>() : await rustDesk.UsableAsync(db, ct);
         var locks = await remoteRules.ResolveAsync(db, devices, ct);
