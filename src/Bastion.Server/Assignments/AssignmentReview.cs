@@ -88,7 +88,7 @@ public sealed class AssignmentReview(BastionDbContext db, AssignmentActions acti
         var hits = Affected(setup, [.. (await DevicesAsync(setup.Entities, ct)).Where(d => d.CustomerId == customer && (site is null || d.SiteId == site))]).ToLookup(x => x.Rule, x => x.Device);
         var words = await AssignmentWords.LoadAsync(db, ct);
         return [.. setup.Entities.Where(e => e.PilotOf is null).Select(e => new Place(e.Id, e.Name, e.Type, e.Active, e.Priority, hits[e.Id].Count(), hits[e.Id].Where(d => d.SiteId is not null).GroupBy(d => d.SiteId!.Value).ToDictionary(g => g.Key, g => g.Count()),
-                [.. AssignmentException.Parse(e.ExceptionsJson).Concat(e.SkipGlobals ? [] : setup.Globals).Where(x => x.Kind == "customer" && x.Id == customer || x.Kind == "site" && (site is null ? sites.Contains(x.Id) : x.Id == site)).Select(x => ExemptOf(x, words))]))
+                [.. AssignmentException.Parse(e.ExceptionsJson).Concat(e.SkipGlobals ? [] : setup.Globals.Where(g => g.InRules)).Where(x => x.Kind == "customer" && x.Id == customer || x.Kind == "site" && (site is null ? sites.Contains(x.Id) : x.Id == site)).Select(x => ExemptOf(x, words))]))
             .Where(p => p.Count > 0 || p.Exempt.Count > 0).OrderByDescending(p => p.Active).ThenByDescending(p => p.Priority).ThenBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)];
     }
 

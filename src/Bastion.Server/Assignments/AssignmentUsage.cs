@@ -31,7 +31,13 @@ public sealed class AssignmentUsage(BastionDbContext db, AssignmentActions actio
             foreach (var (kind, state) in actions.Kinds.SelectMany(k => k.All().Where(s => s.Target == target.Id).Select(s => (k, s))))
                 uses.Add(new(target.Entity.PilotOf ?? target.Entity.Id, kind.Label, target.Label.Length == 0 ? state.Summary : $"{target.Label}: {state.Summary}", kind.Href.Length > 0 && access.HasGlobal(kind.Permission) ? kind.Href : null));
         foreach (var e in (await GlobalExceptions.LoadAsync(db, ct)).Where(e => e.Kind == "rule"))
-            uses.Add(new(e.Id, "Globale Ausnahmen", "nimmt deren Geräte aus allen Zuweisungen und Check-Paketen aus", "/settings/assignments", Global: true));
+            uses.Add(new(e.Id, "Globale Ausnahmen", (e.InRules, e.InPackages) switch
+            {
+                (true, true) => "nimmt deren Geräte aus allen Zuweisungen und Check-Paketen aus",
+                (true, false) => "nimmt deren Geräte aus allen Zuweisungen aus",
+                (false, true) => "nimmt deren Geräte aus allen Check-Paketen aus",
+                _ => "gerade ausgeschaltet",
+            }, "/settings/assignments", Global: true));
         foreach (var f in await db.CustomFields.AsNoTracking().Where(f => f.OnlyJson != null).OrderBy(f => f.Name).ToListAsync(ct))
             foreach (var e in CustomFields.FieldReach.Of(f).Where(e => e.Kind == "rule"))
                 uses.Add(new(e.Id, $"Eigenes Feld „{f.Name}“", "gibt es nur bei deren Geräten", access.HasGlobal(Permissions.CustomFieldsManage) ? "/settings" : null, Global: true));

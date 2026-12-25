@@ -21,9 +21,10 @@ public sealed record DeviceFacts(
 /// <summary>Regel in ausgewerteter Form.</summary>
 /// <param name="PilotOf">Neue Fassung dieser Zuweisung, gilt nur auf den Testgeräten.</param>
 /// <param name="Gives">Tags, die alle betroffenen Geräte bekommen.</param>
+/// <param name="Package">Steht für ein Check-Paket: Es zählen die globalen Ausnahmen für Check-Pakete statt die für Zuweisungen.</param>
 /// <param name="Pilots">Testgeräte. Ohne <paramref name="PilotOf"/> gilt die Zuweisung auf ihnen gerade nicht.</param>
 public sealed record RuleDefinition(Guid Id, string Name, bool AllCustomers, IReadOnlySet<Guid> CustomerIds, IReadOnlySet<Guid> SiteIds, FilterNode Filter, IReadOnlyList<AssignmentException>? Exceptions = null,
-    Guid? PilotOf = null, IReadOnlySet<Guid>? Pilots = null, bool Active = true, bool SkipGlobals = false, IReadOnlyList<string>? Gives = null)
+    Guid? PilotOf = null, IReadOnlySet<Guid>? Pilots = null, bool Active = true, bool SkipGlobals = false, IReadOnlyList<string>? Gives = null, bool Package = false)
 {
     public static RuleDefinition From(AssignmentRuleEntity r) => new(r.Id, r.Name, r.AllCustomers,
         r.CustomerIds.ToHashSet(), r.SiteIds.ToHashSet(), AssignmentBranches.Of(r).Whole(AssignmentBranches.Today), AssignmentException.Parse(r.ExceptionsJson),
@@ -50,8 +51,10 @@ public sealed class AssignmentEvaluator(IReadOnlyDictionary<Guid, RuleDefinition
     /// <summary>Felder, die erst die Inventarisierung liefert.</summary>
     private static readonly HashSet<string> FromInventory = ["manufacturer", "model", "laptop", "vm", "software", "softwareVersion", "service", "role", "ou", "domain"];
     private readonly Dictionary<(Guid Rule, Guid Device), bool> _memo = [];
-    /// <summary>Zuweisungen, die selbst als globale Ausnahme dienen. Für sie gelten die globalen nicht, sonst nähmen sie sich ihre eigenen Geräte weg.</summary>
-    private readonly HashSet<Guid> _global = (globals ?? []).Where(e => e.Kind == "rule").Select(e => e.Id).ToHashSet();
+    /// <summary>Zuweisungen, die selbst als globale Ausnahme dienen. Für sie gelten die globalen nicht, sonst nähmen sie sich ihre eigenen Geräte weg.
+    /// Welcher ihrer Schalter an ist, spielt keine Rolle: Sonst änderte der Schalter für Zuweisungen, welche Geräte bei Check-Paketen ausgenommen sind.</summary>
+    private readonly HashSet<Guid> _global = (globals ?? []).Where(e => e.Kind == "rule" && (e.InRules || e.InPackages)).Select(e => e.Id).ToHashSet();
+    private readonly List<AssignmentException> _forRules = [.. (globals ?? []).Where(e => e.InRules)], _forPackages = [.. (globals ?? []).Where(e => e.InPackages)];
     /// <summary>Zählt, wie oft die Auswertung an einem Ring abbrach. Ein so entstandenes Ergebnis gilt nur für den Weg dorthin.</summary>
     private int _rings;
     /// <summary>Womit Bedingungen zählen, für die noch keine Daten da sind. null = wie ein leerer Wert.</summary>
@@ -110,7 +113,7 @@ public sealed class AssignmentEvaluator(IReadOnlyDictionary<Guid, RuleDefinition
 
     /// <summary>Die Ausnahme, unter die das Gerät fällt, oder null.</summary>
     public AssignmentException? Exempt(RuleDefinition rule, DeviceFacts d) => Exempt(rule, d, [rule.Root]);
-    private AssignmentException? Exempt(RuleDefinition rule, DeviceFacts d, HashSet<Guid> stack) => (rule.Exceptions ?? []).Concat(rule.SkipGlobals || _global.Contains(rule.Root) ? [] : globals ?? []).FirstOrDefault(e => e.Kind switch
+    private AssignmentException? Exempt(RuleDefinition rule, DeviceFacts d, HashSet<Guid> stack) => (rule.Exceptions ?? []).Concat(rule.SkipGlobals || _global.Contains(rule.Root) ? [] : rule.Package ? _forPackages : _forRules).FirstOrDefault(e => e.Kind switch
     {
         "device" => e.Id == d.Id,
         "customer" => e.Id == d.CustomerId,

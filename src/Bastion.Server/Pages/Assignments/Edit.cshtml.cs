@@ -55,7 +55,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, Condit
         }
 
         var globals = await GlobalExceptions.LoadAsync(db, ct);
-        IsGlobal = globals.Any(e => e.Kind == "rule" && e.Id == id);
+        IsGlobal = globals.Any(e => e.Kind == "rule" && e.Id == id && (e.InRules || e.InPackages));
         DataJson = JsonSerializer.Serialize(new
         {
             id,
@@ -70,7 +70,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, Condit
             customFields = options.CustomFields,
             tags = options.Tags,
             ownTags = (await db.AssignmentRules.AsNoTracking().Select(r => new { r.Tags, r.InheritedTags }).ToListAsync(ct)).SelectMany(r => r.Tags.Concat(r.InheritedTags)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase),
-            globals = globals.Select(e => new { kind = e.Kind, id = e.Id, tag = e.Tag, note = e.Note }),
+            globals = globals.Where(e => e.InRules).Select(e => new { kind = e.Kind, id = e.Id, tag = e.Tag, note = e.Note, forRules = e.InRules, forPackages = e.InPackages }),
             // Diese Zuweisung ist selbst eine globale Ausnahme, für sie gelten die anderen nicht.
             isGlobal = IsGlobal,
             canEdit = CanEdit,

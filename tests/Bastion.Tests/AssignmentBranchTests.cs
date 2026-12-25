@@ -122,6 +122,68 @@ public class AssignmentBranchTests
         Assert.Single(Hits(labs, Dev("lab-1"), Evaluator([labs, all], [new(labs.Id, Kind: "rule")])));
     }
 
+    /// <summary>Ein Check-Paket prüft seine Ausnahmen wie CheckService.PlaceAsync mit einer Regel ohne Bedingungen.</summary>
+    private static RuleDefinition Package(bool skip = false, params AssignmentException[] own)
+        => new(Guid.NewGuid(), "", AllCustomers: true, new HashSet<Guid>(), new HashSet<Guid>(), AssignmentBranches.Nothing, own, SkipGlobals: skip, Package: true);
+
+    [Theory]
+    [InlineData(null, null, true, true)]
+    [InlineData(true, true, true, true)]
+    [InlineData(null, false, true, false)]
+    [InlineData(false, null, false, true)]
+    [InlineData(false, false, false, false)]
+    public void Globale_Ausnahme_gilt_nur_wofuer_ihr_Schalter_an_ist(bool? forRules, bool? forPackages, bool rules, bool packages)
+    {
+        var d = Dev("pc", ["Labor"]);
+        var all = Entity("Alle", new([Branch(FilterNode.EmptyGroup())]));
+        var labs = Entity("Labore", new([Branch(Name("pc"))]));
+        AssignmentException[] kinds = [new(d.Id), new(Customer, Kind: "customer"), new(Site, Kind: "site"), new(Kind: "tag", Tag: "labor"), new(labs.Id, Kind: "rule")];
+        foreach (var kind in kinds)
+        {
+            var evaluator = Evaluator([all, labs], [kind with { ForRules = forRules, ForPackages = forPackages, Global = true }]);
+            Assert.Equal(rules, Hits(all, d, evaluator).Count == 0);
+            Assert.Equal(packages, evaluator.Exempt(Package(), d) is not null);
+            // Das Paket oder die Zuweisung selbst kann die globalen weiter abschalten.
+            Assert.Null(evaluator.Exempt(Package(skip: true), d));
+        }
+    }
+
+    [Fact]
+    public void Schalter_fuer_Zuweisungen_aendert_nichts_an_Check_Paketen()
+    {
+        // Das Gerät gehört zu „Labore“ und ist zugleich bei den Zuweisungen ausgenommen. „Labore“ nimmt es trotzdem weiter aus den Paketen.
+        var d = Dev("lab-1", ["Labor"]);
+        var labs = Entity("Labore", new([Branch(Name("lab"))]));
+        foreach (bool? forRules in new bool?[] { null, false })
+        {
+            var evaluator = Evaluator([labs], [new(labs.Id, Kind: "rule", ForRules: forRules), new(Kind: "tag", Tag: "Labor", ForPackages: false)]);
+            Assert.NotNull(evaluator.Exempt(Package(), d));
+        }
+        // Mit beiden Schaltern aus ist sie eine Zuweisung wie jede andere.
+        Assert.Empty(Hits(labs, d, Evaluator([labs], [new(labs.Id, Kind: "rule", ForRules: false, ForPackages: false), new(Kind: "tag", Tag: "Labor")])));
+    }
+
+    [Fact]
+    public void Eigene_Ausnahmen_kennen_die_Schalter_nicht()
+    {
+        var d = Dev("pc");
+        var rule = Entity("Alle", new([Branch(FilterNode.EmptyGroup())]), 100, new AssignmentException(d.Id, ForRules: false));
+        Assert.Empty(Hits(rule, d));
+        Assert.NotNull(Evaluator([]).Exempt(Package(own: new AssignmentException(d.Id, ForPackages: false)), d));
+    }
+
+    [Fact]
+    public void Schalter_bleiben_beim_Speichern_und_fehlen_bei_alten_Ausnahmen()
+    {
+        var id = Guid.NewGuid();
+        var old = Assert.Single(AssignmentException.Parse($$"""[{"id":"{{id}}","kind":"customer","note":"Alt"}]"""));
+        Assert.True(old is { InRules: true, InPackages: true });
+        Assert.DoesNotContain("for", AssignmentException.Serialize([old])!);
+        var kept = Assert.Single(AssignmentException.Parse(AssignmentException.Serialize([old with { ForPackages = false }])));
+        Assert.True(kept is { InRules: true, InPackages: false });
+        Assert.Equal("gilt für alle Zuweisungen", GlobalExceptions.Reach(kept));
+    }
+
     [Fact]
     public void Testphase_gilt_nur_auf_den_Testgeraeten()
     {

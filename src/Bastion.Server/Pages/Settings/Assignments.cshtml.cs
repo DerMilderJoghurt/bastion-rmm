@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Pages.Settings;
 
-/// <summary>Ausnahmen, die für alle Zuweisungen gelten (ab 0.70.2).</summary>
+/// <summary>Ausnahmen, die für alle Zuweisungen (ab 0.70.2) und Check-Pakete (ab 0.76.1) gelten, je nach Schalter (ab 0.77.0).</summary>
 [RequirePermission(Permissions.AssignmentsEdit, global: true)]
 public sealed class AssignmentsModel(BastionDbContext db, UserAccess userAccess, AssignmentStore store, AssignmentReview review) : PageModel
 {
@@ -43,13 +43,13 @@ public sealed class AssignmentsModel(BastionDbContext db, UserAccess userAccess,
 
     public async Task<IActionResult> OnPostPreviewAsync([FromBody] List<AssignmentException> list, CancellationToken ct)
     {
-        var (devices, rules) = await review.PreviewGlobalsAsync(await store.CleanAsync(list, "", ct), ct);
+        var (devices, rules) = await review.PreviewGlobalsAsync(await store.CleanAsync(list, "", ct, global: true), ct);
         return new JsonResult(new { ok = true, devices, rules });
     }
 
     public async Task<IActionResult> OnPostSaveAsync([FromBody] List<AssignmentException> list, CancellationToken ct)
     {
-        await store.SaveGlobalsAsync(await store.CleanAsync(list, User.Identity?.Name ?? "", ct), ct);
+        await store.SaveGlobalsAsync(await store.CleanAsync(list, User.Identity?.Name ?? "", ct, global: true), ct);
         return new JsonResult(new { ok = true, message = "Globale Ausnahmen gespeichert." });
     }
 }

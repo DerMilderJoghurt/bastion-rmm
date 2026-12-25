@@ -3,6 +3,15 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.77.0] - 2026-12-25
+
+Agent version: 0.82.0, Bastion Connect: 1.17.1 (both unchanged). The database does not change.
+
+### Added
+- **Global exceptions with two switches** under Settings → “Assignments”: for each exception you decide whether it applies to assignments, to check packages or to both. Both switches are on, also for existing exceptions, so nothing changes after the update. If both are off, it says “No effect”.
+- **Change several global exceptions at once**: select them and turn the switches at the top on or off for all selected ones. If they differ, the switch sits in the middle.
+- Before saving, Bastion still shows on which devices something changes, and the activity feed names the changed switches. Assignments and check packages list only those global exceptions under “Exceptions” that apply there.
+
 ## [0.76.2] - 2026-12-25
 
 Agent version: 0.82.0, Bastion Connect: 1.17.1 (both unchanged). The database does not change. Bastion works as before, only faster.

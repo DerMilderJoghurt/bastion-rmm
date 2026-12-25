@@ -99,7 +99,7 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
         Page("Schwachstellen", "/security", Permissions.SettingsManage,
             ("Ordner beim Schwachstellen-Scan ignorieren", "#vorgaben", "Schwachstellenscan ausnehmen Ausnahme Pfad überspringen", null));
         Page("Zuweisungen", "/settings/assignments", Permissions.AssignmentsEdit,
-            ("Globale Ausnahmen", "Globale Ausnahmen", "Zuweisung Regel ausnehmen ausgenommen ignorieren Kunde Standort Gerät Tag", null));
+            ("Globale Ausnahmen", "Globale Ausnahmen", "Zuweisung Check-Paket Regel ausnehmen ausgenommen ignorieren Kunde Standort Gerät Tag Schalter", null));
         Page("Agent-Oberfläche", "/settings/agent-interface", Permissions.SettingsManage,
             ("Agent-Fenster anzeigen", "enabled", "Symbol Taskleiste Benutzer", () => interfaces.Global.Enabled),
             ("Agent-Fenster auch auf Servern", "servers", "", () => interfaces.Global.Servers),

@@ -195,7 +195,7 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
         var branches = packages.ToDictionary(p => p.Id, p => p.Branches);
         var (entities, evaluator, facts) = await AssignmentPick.LoadAsync(db, agents, ct, branches.Values.SelectMany(b => b.Nodes).Select(n => n.Field).OfType<string>(), globals);
         var targets = AssignmentTargets.Of(entities.Where(r => r.Active)).OrderByDescending(t => t.Priority).ThenBy(t => t.Entity.Name, StringComparer.Ordinal).ToList();
-        var scopes = packages.ToDictionary(p => p.Id, p => new RuleDefinition(p.Id, "", AllCustomers: true, new HashSet<Guid>(), new HashSet<Guid>(), AssignmentBranches.Nothing, AssignmentException.Parse(p.ExceptionsJson), SkipGlobals: p.SkipGlobals));
+        var scopes = packages.ToDictionary(p => p.Id, p => new RuleDefinition(p.Id, "", AllCustomers: true, new HashSet<Guid>(), new HashSet<Guid>(), AssignmentBranches.Nothing, AssignmentException.Parse(p.ExceptionsJson), SkipGlobals: p.SkipGlobals, Package: true));
         foreach (var device in facts)
             foreach (var package in packages)
             {

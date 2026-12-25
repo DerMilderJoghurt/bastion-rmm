@@ -45,7 +45,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, CheckS
             tags = options.Tags,
             targets = (await AssignmentTargets.LoadAsync(db, ct)).Select(t => Target(t, CanAssignments)),
             // Netzwerkgeräte bekommen keine Pakete, eine Ausnahme für eins davon sagt hier nichts.
-            globals = (await GlobalExceptions.LoadAsync(db, ct)).Where(e => e.Kind != "device" || options.Devices.Any(d => d.Id == e.Id)).Select(e => new { kind = e.Kind, id = e.Id, tag = e.Tag, note = e.Note }),
+            globals = (await GlobalExceptions.LoadAsync(db, ct)).Where(e => e.InPackages && (e.Kind != "device" || options.Devices.Any(d => d.Id == e.Id))).Select(e => new { kind = e.Kind, id = e.Id, tag = e.Tag, note = e.Note, forRules = e.InRules, forPackages = e.InPackages }),
             canEdit = CanEdit,
             today = AssignmentBranches.Today,
         }, AssignmentState.Options);

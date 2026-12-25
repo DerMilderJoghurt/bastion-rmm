@@ -126,10 +126,10 @@ public sealed class AssignmentStore(BastionDbContext db, AssignmentActions actio
 
     /// <summary>Bereinigt Ausnahmen aus dem Browser. Wer und wann bleiben stehen, neue bekommen beides.</summary>
     /// <param name="coming">Zuweisungen, die gleich erst angelegt werden, zum Beispiel aus derselben Datei.</param>
-    public async Task<List<AssignmentException>> CleanAsync(IEnumerable<AssignmentException>? input, string by, CancellationToken ct, IReadOnlyCollection<Guid>? coming = null)
+    public async Task<List<AssignmentException>> CleanAsync(IEnumerable<AssignmentException>? input, string by, CancellationToken ct, IReadOnlyCollection<Guid>? coming = null, bool global = false)
     {
         List<AssignmentException> list = [.. (input ?? []).Where(e => AssignmentException.Kinds.Contains(e.Kind)).DistinctBy(e => e.Key).Take(AssignmentException.Max).Select(e =>
-            e with { Id = e.Kind == "tag" ? Guid.Empty : e.Id, Tag = e.Kind == "tag" ? Validation.Clean(e.Tag, 40) : null, Note = Validation.Clean(e.Note, AssignmentException.MaxNote), By = e.By is { Length: > 0 } ? Validation.Clean(e.By, 64) : by, At = e.At ?? time.GetUtcNow() })];
+            e with { Id = e.Kind == "tag" ? Guid.Empty : e.Id, Tag = e.Kind == "tag" ? Validation.Clean(e.Tag, 40) : null, ForRules = global && !e.InRules ? false : null, ForPackages = global && !e.InPackages ? false : null, Note = Validation.Clean(e.Note, AssignmentException.MaxNote), By = e.By is { Length: > 0 } ? Validation.Clean(e.By, 64) : by, At = e.At ?? time.GetUtcNow() })];
         var there = (await AssignmentException.ExistingAsync(db, list, ct)).Select(e => e.Key).ToHashSet();
         return [.. list.Where(e => there.Contains(e.Key) || e.Kind == "rule" && coming?.Contains(e.Id) == true)];
     }
@@ -274,7 +274,7 @@ public sealed class AssignmentStore(BastionDbContext db, AssignmentActions actio
         return await SaveAsync(rule, state with { Exceptions = clean.Exceptions }, access, by, ct);
     }
 
-    /// <summary>Speichert die Ausnahmen für alle Zuweisungen.</summary>
+    /// <summary>Speichert die globalen Ausnahmen für Zuweisungen und Check-Pakete.</summary>
     public async Task SaveGlobalsAsync(List<AssignmentException> next, CancellationToken ct)
     {
         var before = await GlobalExceptions.LoadAsync(db, ct);
@@ -282,6 +282,13 @@ public sealed class AssignmentStore(BastionDbContext db, AssignmentActions actio
         List<string> parts = [];
         if (next.ExceptBy(before.Select(e => e.Key), e => e.Key).Select(words.NameOf).ToList() is { Count: > 0 } added) parts.Add($"neu: {Some(added)}");
         if (before.ExceptBy(next.Select(e => e.Key), e => e.Key).Select(words.NameOf).ToList() is { Count: > 0 } gone) parts.Add($"entfernt: {Some(gone)}");
+        void Switched(string label, Func<AssignmentException, bool> on)
+        {
+            foreach (var turned in next.Where(e => on(e) != (before.FirstOrDefault(b => b.Key == e.Key) is not { } old || on(old))).ToLookup(on))
+                parts.Add($"{label} {(turned.Key ? "ein" : "aus")}: {Some([.. turned.Select(words.NameOf)])}");
+        }
+        Switched("Zuweisungen", e => e.InRules);
+        Switched("Check-Pakete", e => e.InPackages);
         if (parts.Count == 0 && !next.Any(e => (before.First(b => b.Key == e.Key).Note ?? "") != (e.Note ?? ""))) return;
         await GlobalExceptions.SaveAsync(db, next, ct);
         await actions.RefreshAsync(db, ct);

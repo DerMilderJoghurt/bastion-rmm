@@ -1,4 +1,4 @@
-// Einstellungen → Zuweisungen (ab 0.70.2): Ausnahmen für alle Zuweisungen und Check-Pakete.
+// Einstellungen → Zuweisungen (ab 0.70.2): Ausnahmen für alle Zuweisungen und Check-Pakete, je Ausnahme mit zwei Schaltern (ab 0.77.0).
 (() => {
     'use strict';
     const box = document.querySelector('[data-asg-global]'), { post, toast, esc, count, dialog, exceptions } = window.bastionAssignments;
@@ -6,7 +6,7 @@
     let list = data.list, dirty = false;
     const draft = window.bastionDraft({ key: location.pathname, base: structuredClone(list), isDirty: () => dirty, read: () => list, before: box, apply(d) { list = d; draw(); changed(); } });
     function changed() { dirty = true; save.disabled = false; draft.changed(); }
-    const draw = () => exceptions(box.querySelector('[data-list]'), { list, items: data.items, canEdit: true, onChange: changed });
+    const draw = () => exceptions(box.querySelector('[data-list]'), { list, items: data.items, canEdit: true, onChange: changed, switches: true });
     draw();
     draft.offer();
     save.addEventListener('click', async () => {

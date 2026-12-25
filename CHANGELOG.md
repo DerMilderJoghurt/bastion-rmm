@@ -3,6 +3,15 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.77.0] - 2026-12-25
+
+Agent-Version: 0.82.0, Bastion Connect: 1.17.1 (beide unverändert). Die Datenbank ändert sich nicht.
+
+### Neu
+- **Globale Ausnahmen mit zwei Schaltern** unter Einstellungen → „Zuweisungen“: Je Ausnahme legst du fest, ob sie für Zuweisungen, für Check-Pakete oder für beides gilt. Beide Schalter sind an, auch bei vorhandenen Ausnahmen, nach dem Update ändert sich also nichts. Sind beide aus, steht „Ohne Wirkung“ dabei.
+- **Mehrere globale Ausnahmen auf einmal umstellen**: markieren und oben die Schalter für alle markierten ein- oder ausschalten. Haben sie verschiedene Stände, steht der Schalter in der Mitte.
+- Vor dem Speichern zeigt Bastion wie bisher, auf welchen Geräten sich etwas ändert, der Activity Feed nennt die umgestellten Schalter. In Zuweisungen und Check-Paketen stehen unter „Ausnahmen“ nur die globalen, die dort gelten.
+
 ## [0.76.2] - 2026-12-25
 
 Agent-Version: 0.82.0, Bastion Connect: 1.17.1 (beide unverändert). Die Datenbank ändert sich nicht. Bastion arbeitet wie vorher, nur schneller.

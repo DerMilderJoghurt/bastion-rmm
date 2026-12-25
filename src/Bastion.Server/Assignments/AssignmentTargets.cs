@@ -19,13 +19,17 @@ public sealed record AssignmentBranch(Guid Id, string? Name, FilterNode Filter, 
 /// <summary>Was die ganze Zuweisung auslässt, auch „Sonst“: ein Gerät, alles eines Kunden oder Standorts, alles mit einem Tag oder die Geräte einer anderen Zuweisung.</summary>
 /// <param name="Kind">device, customer, site, tag oder rule.</param>
 /// <param name="Tag">Nur bei „tag“, dort statt der Kennung.</param>
-public sealed record AssignmentException(Guid Id = default, string? Note = null, string? By = null, DateTimeOffset? At = null, string Kind = "device", string? Tag = null)
+/// <param name="ForRules">Nur bei globalen Ausnahmen (ab 0.77.0): false = nimmt nichts aus Zuweisungen aus. Fehlt die Angabe, ist der Schalter an.</param>
+/// <param name="ForPackages">Dasselbe für Check-Pakete.</param>
+public sealed record AssignmentException(Guid Id = default, string? Note = null, string? By = null, DateTimeOffset? At = null, string Kind = "device", string? Tag = null, bool? ForRules = null, bool? ForPackages = null)
 {
     public const int Max = 500, MaxNote = 300;
     public static readonly IReadOnlyList<string> Kinds = ["device", "customer", "site", "tag", "rule"];
     private static readonly JsonSerializerOptions Options = new(JsonSerializerOptions.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
-    /// <summary>Kommt aus den Einstellungen und gilt in jeder Zuweisung.</summary>
+    /// <summary>Kommt aus den Einstellungen und gilt überall dort, wofür ihre Schalter an sind.</summary>
     [JsonIgnore] public bool Global { get; init; }
+    [JsonIgnore] public bool InRules => ForRules != false;
+    [JsonIgnore] public bool InPackages => ForPackages != false;
     /// <summary>Zweimal dieselbe Ausnahme hat denselben Schlüssel.</summary>
     [JsonIgnore] public string Key => Kind == "tag" ? $"tag:{Tag?.Trim().ToLowerInvariant()}" : $"{Kind}:{Id}";
 
@@ -51,13 +55,22 @@ public sealed record AssignmentException(Guid Id = default, string? Note = null,
     }
 }
 
-/// <summary>Ausnahmen für alle Zuweisungen (ab 0.70.2), aus den Einstellungen.</summary>
+/// <summary>Ausnahmen für alle Zuweisungen (ab 0.70.2) und Check-Pakete (ab 0.76.1), aus den Einstellungen.</summary>
 public static class GlobalExceptions
 {
     public const string SettingKey = "assignments.exceptions";
 
     public static async Task<List<AssignmentException>> LoadAsync(BastionDbContext db, CancellationToken ct)
         => [.. AssignmentException.Parse(await db.Settings.AsNoTracking().Where(s => s.Key == SettingKey).Select(s => s.Value).FirstOrDefaultAsync(ct)).Select(e => e with { Global = true })];
+
+    /// <summary>Wofür die Ausnahme gilt, zum Vorlesen.</summary>
+    public static string Reach(AssignmentException e) => (e.InRules, e.InPackages) switch
+    {
+        (true, true) => "gilt für alle Zuweisungen und Check-Pakete",
+        (true, false) => "gilt für alle Zuweisungen",
+        (false, true) => "gilt für alle Check-Pakete",
+        _ => "gerade ausgeschaltet",
+    };
 
     public static async Task SaveAsync(BastionDbContext db, IReadOnlyList<AssignmentException> list, CancellationToken ct)
     {
