@@ -98,6 +98,17 @@ public sealed class LogBuffer(LogFile? file = null)
                 _problems.Remove(id);
     }
 
+    /// <summary>
+    /// Jemand hat ein Inventar angefordert (ab 0.88.1): Vorbei ist damit alles, was dabei nicht wieder auftritt. Ein Update, das bis jetzt nicht
+    /// geklappt hat, bleibt stehen (danach liefe ein neuer Agent mit leerem Gedächtnis), ebenso nicht gespeicherte Zugangsdaten.
+    /// </summary>
+    public void Settle()
+    {
+        lock (_problemLock)
+            foreach (var id in _problems.Where(p => p.Value.Source is not ("AgentUpdater" or "AgentStateStore")).Select(p => p.Key).ToList())
+                _problems.Remove(id);
+    }
+
     /// <summary>Meldungen, die im Beobachtungsfenster mindestens <see cref="ProblemThreshold"/>-mal vorkamen, häufigste zuerst.</summary>
     public IReadOnlyList<AgentProblemDto> RecurringProblems(DateTimeOffset? at = null)
     {

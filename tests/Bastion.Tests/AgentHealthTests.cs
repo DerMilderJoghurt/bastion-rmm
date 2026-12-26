@@ -32,6 +32,10 @@ public class AgentHealthTests
         log.Resolve("AgentConnectionService");
         log.Resolve("AgentActionRunner", "software");
         Assert.Single(log.RecurringProblems());
+        // Ein angefordertes Inventar räumt auf, nur das gescheiterte Update besteht weiter.
+        Fail("AgentUpdater", null);
+        log.Settle();
+        Assert.Equal("AgentUpdater", Assert.Single(log.RecurringProblems()).Source);
     }
 
     [Fact]
@@ -56,6 +60,34 @@ public class AgentHealthTests
         Assert.Equal(health.Problems![2], Assert.Single(Bastion.Server.Agents.AgentProblems.Current(health, now)));
         Assert.Empty(Bastion.Server.Agents.AgentProblems.Current(null, now));
     }
+
+    [Fact]
+    public void GoAgentProblems()
+    {
+        var now = DateTimeOffset.UtcNow;
+        AgentProblemDto P(string level, string source) => new(level, source, "x", 3, now.AddMinutes(-5));
+        // Der Agent in Go nennt seine Quellen anders: Auch seine Verbindungsfehler sind behoben, sobald der Bericht ankommt.
+        var health = new AgentHealthDto(null, null, null, [P("warn", "Verbindung"), P("warn", "Checks")]);
+        var problem = Assert.Single(Bastion.Server.Agents.AgentProblems.Current(health, now));
+        Assert.Equal("Checks", Bastion.Server.Agents.AgentProblems.Area(problem.Source));
+        Assert.False(Bastion.Server.Agents.AgentProblems.IsSevere(problem));
+        Assert.True(Bastion.Server.Agents.AgentProblems.IsSevere(P("error", "Auftrag")));
+        Assert.True(Bastion.Server.Agents.AgentProblems.IsSevere(P("warn", "Update")));
+        Assert.Equal("Agent-Update", Bastion.Server.Agents.AgentProblems.Area("Update"));
+        Assert.Equal("Inventarisierung", Bastion.Server.Agents.AgentProblems.Area("Inventar"));
+    }
+
+    [Theory]
+    [InlineData("0.47.0", "win-x64", false)]
+    [InlineData("0.48.0", "win-x64", true)]
+    [InlineData("0.84.0", "linux-x64", true)] // noch in .NET
+    [InlineData("0.88.0", "linux-x64", false)]
+    [InlineData("0.88.0", "go-linux-arm64", false)]
+    [InlineData("0.84.0", "go-freebsd-x64", false)]
+    [InlineData("0.88.1", "osx-arm64", true)]
+    [InlineData("0.88.1", "go-linux-arm64", true)]
+    public void ProblemsAreCountedPerHour(string version, string rid, bool hourly)
+        => Assert.Equal(hourly, Bastion.Server.Agents.AgentProblems.IsHourly(version, rid));
 
     [Fact]
     public void DriveTitlesForPartitionsWithoutLetter()

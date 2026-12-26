@@ -21,7 +21,11 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
 
     public InventoryDto Collect(bool fresh = false)
     {
-        if (fresh) _slow.Clear();
+        if (fresh)
+        {
+            _slow.Clear();
+            log?.Settle();
+        }
         var result = CollectAll();
         if (result.Incomplete is { } gaps) logger.LogInformation("Inventar unvollständig, nicht alles hat geantwortet: {Areas}", string.Join(", ", gaps));
         // Wiederherstellungsschlüssel bleiben nicht im Speicher und erreichen nie das Agent-Fenster.

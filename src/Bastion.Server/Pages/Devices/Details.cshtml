@@ -953,7 +953,7 @@ else
                 var severe = problems.Any(Bastion.Server.Agents.AgentProblems.IsSevere);
                 var blocked = Model.BlockedUpdate;
                 var stateClass = !Model.Online ? "off" : problems.Count == 0 ? blocked is null ? "ok" : "warn" : severe ? "bad" : "warn";
-                var hourly = Bastion.Server.Agents.AgentFeatures.Supports(d.AgentVersion, Bastion.Server.Agents.AgentProblems.HourlyVersion);
+                var hourly = Bastion.Server.Agents.AgentProblems.IsHourly(d.AgentVersion, d.AgentRid);
                 var wu = Bastion.Server.Pages.Devices.DetailsModel.WindowsUpdateText(Model.Health?.WindowsUpdate);
             }
             <div class="agent-state @stateClass">

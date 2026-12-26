@@ -7001,6 +7001,7 @@
     "Netzwerkgeräte Gerätetyp Symbol Farbe Icon": "Network devices device type symbol color icon",
     "Netzwerkgeräte brauchen einen Kunden und lassen sich nicht auf „nicht zugeordnet“ setzen.": "Network devices need a customer and cannot be set to “not assigned”.",
     "Netzwerkgeräte mit eigener Regel": "Network devices with their own rule",
+    "Sitzungen": "Sessions",
     "„Netzwerkgerät mit Agent“ ist für Firewalls, NAS und Router, auf denen der Bastion-Agent läuft. Zuweisungen, eigene Felder und die Fernwartung führen es getrennt von den Servern.": "“Network device with agent” is for firewalls, NAS and routers that run the Bastion agent. Assignments, custom fields and remote control list it separately from servers.",
     "Netzwerkgeräte mit Agent": "Network devices with agent",
     "Netzwerkgerät mit Agent": "Network device with agent",

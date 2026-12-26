@@ -135,6 +135,7 @@ func (a *agent) connect(ctx context.Context) (connected bool, err error) {
 		a.mu.Unlock()
 	}()
 	logs.Info("Verbindung", "Mit %s verbunden", state.ServerURL)
+	logs.Resolve("Verbindung") // steht die Verbindung, sind frühere Verbindungsfehler erledigt
 	a.beats.Add(1)
 	if err := h.invoke(nil, "Heartbeat", heartbeat()); err != nil {
 		return false, err

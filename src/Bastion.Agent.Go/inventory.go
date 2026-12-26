@@ -86,6 +86,7 @@ func (a *agent) fullInventory(ctx context.Context, h *hub, reason string) bool {
 	begun := time.Now()
 	_ = h.send("ReportInventoryStarted")
 	if reason == reasonRequest {
+		logs.Settle()
 		feature.Refresh()
 	}
 	data := collectInventory(ctx, true)
@@ -95,18 +96,27 @@ func (a *agent) fullInventory(ctx context.Context, h *hub, reason string) bool {
 		data.Sync = &inventorySync{Sums: data.sums(), Reason: reason}
 		var needed []string
 		if err := h.invoke(&needed, "CompareInventory", data.Sync); err != nil {
-			logs.Warn("Inventar", "Abgleich mit dem Server gescheitert: %v", err)
+			h.undelivered("Abgleich mit dem Server gescheitert", err)
 			return false
 		}
 		data.only(needed)
 	}
 	if err := h.invoke(nil, "ReportInventory", data); err != nil {
-		logs.Warn("Inventar", "Server hat das Inventar nicht angenommen: %v", err)
+		h.undelivered("Server hat das Inventar nicht angenommen", err)
 		return false
 	}
 	logs.Debug("Inventar", "Gemeldet (%s), gesammelt in %.1f s", reason, collected.Seconds())
 	debug.FreeOSMemory()
 	return true
+}
+
+// undelivered: Ist nur die Verbindung abgerissen, ist das kein Fehler am Inventar und mit der nächsten Verbindung erledigt.
+func (h *hub) undelivered(what string, err error) {
+	source := "Inventar"
+	if h.ctx.Err() != nil {
+		source = "Verbindung"
+	}
+	logs.Warn(source, "%s: %v", what, err)
 }
 
 // liveSections nennt je Karte die Felder, die sie neu abfragt.
@@ -172,7 +182,7 @@ func (a *agent) sectionAction(ctx context.Context, name string) feature.Result {
 func (a *agent) sendInventory(h *hub, data *inventory, reason string) {
 	data.Sync = &inventorySync{Sums: map[string]string{}, Reason: reason}
 	if err := h.invoke(nil, "ReportInventory", data); err != nil {
-		logs.Warn("Inventar", "Server hat das Inventar nicht angenommen: %v", err)
+		h.undelivered("Server hat das Inventar nicht angenommen", err)
 	}
 }
 
@@ -285,6 +295,10 @@ func merge(into map[string]json.RawMessage, values map[string]any) error {
 var sumNames = map[string]string{"software": "sw.list", "services": "svc.list", "users": "users.list"}
 
 func collectInventory(ctx context.Context, full bool) *inventory {
+	if full {
+		// Jeder Lauf sammelt neu: Was beim letzten Mal fehlschlug und jetzt klappt, ist erledigt.
+		logs.Resolve("Inventar", "Dienste")
+	}
 	host := hostName()
 	memory, _ := memoryState()
 	i := &inventory{
@@ -386,8 +400,11 @@ func collectInventory(ctx context.Context, full bool) *inventory {
 		}()
 	}
 	all.Wait()
-	if full && i.Health != nil {
-		i.Health.complete(i)
+	if i.Health != nil {
+		i.Health.Problems = logs.Repeated() // erst jetzt, sonst fehlt, was dieser Lauf nicht lesen konnte
+		if full {
+			i.Health.complete(i)
+		}
 	}
 	return i
 }
@@ -450,7 +467,7 @@ func areas() []area {
 }
 
 func collectHealth() *health {
-	h := &health{Problems: logs.Repeated()}
+	h := &health{}
 	pending, reasons := rebootPending()
 	h.RebootPending, h.RebootReasons = pending, reasons
 	if tool.Exists("/var/run/docker.sock") {

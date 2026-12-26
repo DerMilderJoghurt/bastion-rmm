@@ -3,6 +3,17 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.84.1] - 2026-12-26
+
+Agent version: 0.88.1, Bastion Connect: 1.17.2 (unchanged).
+
+### Fixed
+- **"Agent impaired" although the connection is up**: On Linux, Mac, NAS, firewalls and routers, earlier connection drops were treated as still ongoing. Once the agent's report arrives they now count as settled, as they already did on Windows. This takes effect right after the server update, with older agents too.
+- **Number of errors on the same card**: For these devices, "/ 60 min" showed the errors of 24 hours. From agent 0.88.1 only the last hour counts; with older agents the addition is left out.
+- **Severe errors** of these agents, such as failed agent updates, show up as "Agent disrupted" again, and every error names its area instead of just "Agent".
+- **After a manual inventory**, every message on the card that does not occur again is gone and the card shows "Agent OK". Whatever still persists stays, such as a failed agent update. The agent log keeps everything. Applies to all systems from agent 0.88.1.
+- Anything the inventory could not read once disappears on Linux, Mac, NAS, firewalls and routers too as soon as it works again.
+
 ## [0.84.0] - 2026-12-26
 
 Agent version: 0.88.0, Bastion Connect: 1.17.2 (unchanged). Bastion extends the database on the first start.

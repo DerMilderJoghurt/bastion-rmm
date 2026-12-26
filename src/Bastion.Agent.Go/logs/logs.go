@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -37,10 +38,10 @@ type logger struct {
 	readOnly bool // der Wächter schreibt ans Ende der Datei des Agents, räumt aber nicht auf
 	verbose  atomic.Int64
 	urgent   atomic.Bool
-	problems map[string]*Problem
+	problems map[string]*problem
 }
 
-var log = &logger{echo: true, problems: map[string]*Problem{}}
+var log = &logger{echo: true, problems: map[string]*problem{}}
 
 // Open legt fest, wohin das Log geht. Ein Wächter schreibt ans Ende derselben Datei, räumt aber nicht auf.
 func Open(dir string, megabytes int, guard bool) {
@@ -99,7 +100,7 @@ func (l *logger) write(level, source, text string) {
 	defer l.mu.Unlock()
 	if level == "WARN " || level == "ERROR" {
 		l.urgent.Store(true)
-		l.note(strings.TrimSpace(level), source, text)
+		l.note(strings.TrimSpace(level), source, text, time.Now().Round(0))
 	}
 	if l.echo {
 		os.Stderr.WriteString(line)
@@ -189,35 +190,98 @@ type Problem struct {
 	LastUtc time.Time `json:"lastUtc"`
 }
 
-var digits = regexp.MustCompile(`\d+`)
-
-func (l *logger) note(level, source, text string) {
-	key := source + "|" + digits.ReplaceAllString(text, "#")
-	p := l.problems[key]
-	if p == nil || time.Since(p.LastUtc) > 24*time.Hour {
-		if len(l.problems) > 200 {
-			l.problems = map[string]*Problem{}
-		}
-		p = &Problem{Level: strings.ToLower(level), Source: source}
-		l.problems[key] = p
-	}
-	p.Message, p.LastUtc = tool.Clip(text, 400), time.Now().UTC()
-	p.Count++
+// problem merkt sich, wann eine Meldung im Beobachtungsfenster vorkam.
+type problem struct {
+	level, source, message string
+	times                  []time.Time
 }
 
-// Repeated nennt, was in 24 Stunden mindestens dreimal vorkam.
-func Repeated() []Problem {
-	l := log
-	l.mu.Lock()
-	defer l.mu.Unlock()
+const (
+	// problemWindow: So lange zählt ein Vorkommen. Wie beim Agent für Windows, der Server schreibt „/ 60 min“ dazu.
+	problemWindow = time.Hour
+	maxProblems   = 200
+)
+
+// threshold nennt, ab wie vielen Vorkommen eine Meldung gilt. Das Inventar läuft nur in großen Abständen und fängt jedes Mal neu an: Hier zählt schon ein Fehler.
+func threshold(source string) int {
+	if source == "Inventar" || source == "Dienste" {
+		return 1
+	}
+	return 3
+}
+
+var digits = regexp.MustCompile(`\d+`)
+
+func (l *logger) note(level, source, text string, now time.Time) {
+	key := source + "|" + digits.ReplaceAllString(text, "#")
+	p := l.problems[key]
+	if p == nil {
+		if len(l.problems) >= maxProblems {
+			l.prune(now)
+		}
+		if len(l.problems) >= maxProblems {
+			return
+		}
+		p = &problem{source: source}
+		l.problems[key] = p
+	}
+	p.level, p.message = strings.ToLower(level), tool.Clip(text, 400)
+	p.times = append(p.times, now)
+	if extra := len(p.times) - 1000; extra > 0 {
+		p.times = slices.Delete(p.times, 0, extra)
+	}
+}
+
+// prune vergisst, was älter ist als das Beobachtungsfenster.
+func (l *logger) prune(now time.Time) {
+	for key, p := range l.problems {
+		p.times = slices.DeleteFunc(p.times, func(t time.Time) bool { return now.Sub(t) > problemWindow })
+		if len(p.times) == 0 {
+			delete(l.problems, key)
+		}
+	}
+}
+
+func (l *logger) repeated(now time.Time) []Problem {
+	l.prune(now)
 	list := []Problem{}
 	for _, p := range l.problems {
-		if p.Count >= 3 && time.Since(p.LastUtc) < 24*time.Hour {
-			list = append(list, *p)
+		if len(p.times) >= threshold(p.source) {
+			list = append(list, Problem{p.level, p.source, p.message, len(p.times), p.times[len(p.times)-1].UTC()})
 		}
 	}
 	sort.Slice(list, func(a, b int) bool { return list[a].LastUtc.After(list[b].LastUtc) })
 	return list[:min(len(list), 10)]
+}
+
+// Repeated nennt, was in der letzten Stunde mehrfach vorkam und noch nicht erledigt ist.
+func Repeated() []Problem {
+	log.mu.Lock()
+	defer log.mu.Unlock()
+	return log.repeated(time.Now().Round(0))
+}
+
+// Resolve: Der Vorgang hat geklappt, seine früheren Fehler sind erledigt. Im Log bleiben sie stehen.
+func Resolve(sources ...string) {
+	log.mu.Lock()
+	defer log.mu.Unlock()
+	for key, p := range log.problems {
+		if slices.Contains(sources, p.source) {
+			delete(log.problems, key)
+		}
+	}
+}
+
+// Settle: Jemand hat ein Inventar angefordert. Vorbei ist damit alles, was dabei nicht wieder auftritt. Ein Update, das bis jetzt
+// nicht geklappt hat, bleibt stehen: Danach liefe ein neuer Agent mit leerem Gedächtnis.
+func Settle() {
+	log.mu.Lock()
+	defer log.mu.Unlock()
+	for key, p := range log.problems {
+		if p.source != "Update" {
+			delete(log.problems, key)
+		}
+	}
 }
 
 // ---- Lesen ----

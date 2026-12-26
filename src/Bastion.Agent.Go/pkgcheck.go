@@ -71,6 +71,8 @@ func (c *pkgChecker) start(age time.Duration) {
 		found, err := findPkgUpdates()
 		if err != nil {
 			logs.Warn("Updates", "Suche gescheitert: %v", err)
+		} else {
+			logs.Resolve("Updates")
 		}
 		c.Lock()
 		c.running, c.tried, c.err = false, time.Now(), err
