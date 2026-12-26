@@ -18,6 +18,16 @@ public sealed class FormModel(BastionDbContext db, UserAccess userAccess, Networ
     public bool IsPinged => !IsNew && Device.Ping;
     public bool IsNew => Device.Id == Guid.Empty;
 
+    /// <summary>Die Angaben des Dialogs für die API. Kennwörter und Schlüssel fehlen: Leer heißt beim Speichern „nicht ändern“.</summary>
+    public NetworkDeviceInput State => new()
+    {
+        Customer = IsNew ? null : Device.CustomerId, Site = Device.SiteId, Monitor = Device.MonitorId == Guid.Empty ? null : Device.MonitorId, Name = Device.Name, Host = Device.Host, Kind = Device.Kind,
+        WebPort = Device.WebPort, WebScheme = Device.WebScheme, Ping = Device.Ping, Snmp = Device.Snmp, Tr064 = Device.Tr064, SnmpVersion = Device.SnmpVersion, SnmpPort = Device.SnmpPort,
+        SnmpUser = Device.SnmpUser, SnmpLevel = Device.SnmpLevel, SnmpAuth = Device.SnmpAuth, SnmpPrivacy = Device.SnmpPrivacy, SnmpWalkMax = Device.SnmpWalkMax, SnmpWalkVendor = Device.SnmpWalkVendor,
+        Tr064User = Device.Tr064User, Ssh = Device.Ssh, SshPort = Device.SshPort, SshUser = Device.SshUser, SshLogin = Stored.SshKey is null ? "password" : "key", SshSystem = Device.SshSystem, SshOldMethods = Device.SshOldMethods,
+        Rest = Device.Rest, RestPort = Device.RestPort, RestTls = Device.RestTls, RestUser = Device.RestUser, AutoRefresh = Device.AutoRefresh, RefreshMinutes = Device.RefreshMinutes,
+    };
+
     private static NetworkDeviceEntity Default() => new()
     {
         Kind = NetworkDeviceKinds.Other, WebPort = NetworkDeviceInput.DefaultWebPort, Ping = true, AutoRefresh = true, RefreshMinutes = NetworkDeviceInput.DefaultRefresh, SshPort = SshSteps.DefaultPort,

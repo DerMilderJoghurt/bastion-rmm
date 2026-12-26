@@ -1,0 +1,36 @@
+@page "/api/docs"
+@model Bastion.Server.Pages.ApiDocsModel
+@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
+@{
+    Layout = null;
+    var url = Bastion.Server.Api.ApiEndpoints.Document;
+}
+<!DOCTYPE html>
+<html lang="@Texts.Current.Language.Code" data-theme="dark">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Bastion API</title>
+    <script>try { const t = localStorage.getItem('bastion-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch { }</script>
+    <link rel="stylesheet" href="~/lib/swagger-ui/swagger-ui.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/api-docs.css" asp-append-version="true" />
+</head>
+<body class="api-docs">
+    <header class="api-docs-top">
+        <strong>Bastion API @Data(AppInfo.Version)</strong>
+        <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+            <input type="search" placeholder="Funktion suchen" aria-label="Funktion suchen" data-docs-search autocomplete="off" /></label>
+        <span class="muted fine" data-docs-count data-one="1 Funktion" data-many="{0} Funktionen"></span>
+        <span class="remote-spacer"></span>
+        <button type="button" class="button secondary small" data-docs-theme>Hell/Dunkel</button>
+        @if (Model.CanManage) { <a class="button secondary small" href="/settings/api">API-Keys</a> }
+        <a class="button secondary small" href="/">Zurück zu Bastion</a>
+    </header>
+    <p class="api-docs-note muted fine">„Try it out“ ruft Bastion wirklich auf: ohne „Authorize“ mit deinen eigenen Rechten, sonst mit dem eingetragenen API-Key.</p>
+    <div id="api-docs" data-url="@url" data-token="@Antiforgery.GetAndStoreTokens(HttpContext).RequestToken"></div>
+    <partial name="_Language" />
+    <script src="~/lib/swagger-ui/swagger-ui-bundle.js" asp-append-version="true"></script>
+    <script src="~/js/api-docs.js" asp-append-version="true"></script>
+</body>
+</html>

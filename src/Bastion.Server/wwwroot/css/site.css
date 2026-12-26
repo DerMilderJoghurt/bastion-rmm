@@ -5409,3 +5409,16 @@ td.mta-notes .badge { margin: 1px 4px 1px 0; }
 /* Knöpfe am Zeilenende bleiben sichtbar, auch wenn die Tabelle breiter ist als der Platz. */
 .act-fixed td.wrap { white-space: normal; min-width: 170px; }
 .act-fixed tbody td.live-actions { text-align: right; position: sticky; right: 0; z-index: 1; padding-left: 10px; background: var(--card); box-shadow: -10px 0 10px -8px color-mix(in srgb, var(--app) 60%, transparent); }
+
+/* API-Keys (ab 0.93.0) */
+.api-key-form [data-key-fields] { display: flex; flex-direction: column; gap: 14px; }
+.api-key-form [hidden] { display: none; }
+.api-key-more { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.api-key-more > summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+.api-key-more[open] { display: flex; flex-direction: column; gap: 12px; }
+.api-key-more[open] > * + * { margin-top: 12px; }
+.api-key-window { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.modal .api-key-window input[type="time"] { width: 92px; }
+.api-key-secret { grid-template-columns: 1fr auto; }
+.install-field.api-key-secret code { font-size: 12.5px; user-select: all; }
+.api-left-out { display: flex; flex-direction: column; gap: 10px; margin: 0; padding-left: 18px; font-size: 13.5px; }

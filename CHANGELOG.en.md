@@ -3,6 +3,21 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.93.0] - 2026-12-26
+
+Agent version: 0.92.1, Bastion Connect: 1.17.2 (both unchanged).
+
+### Added
+- **API**: Almost everything the web interface can do now also works from scripts and programs such as n8n or Home Assistant, with 664 functions under `/api/v1`. This covers devices, network devices, MikroTik, OPNsense, customers, checks, assignments, alarms, inventory, updates, vulnerabilities, messages, users and settings. The same permissions, customer limits and checks apply as in the web interface.
+- **Swagger**: `/api/docs` lists all functions with their parameters to read and try out, with a search, in German and English. The description for other programs is at `/api/v1/openapi.json`.
+- **API keys** under Settings → "API": Every key gets a role and, if you like, an expiry date, allowed addresses, time windows and a pause. The list shows when and from where it was last used. Revoking takes effect immediately. What a key does appears under its name in the activity feed.
+- Showing a key again requires your own password and second factor, or a passkey.
+- New permission "Manage API keys". After the update only full access includes it.
+
+### Security
+- The API never hands out stored passwords, BitLocker keys or tokens, not even to a key with all permissions. What else the API cannot do, such as remote access and the terminal, is listed with the reason under Settings → "API".
+- A key can never do more than the person who creates it. Wrong keys count towards the automatic block like failed sign-ins. Each key may make 300 requests per minute.
+
 ## [0.92.0] - 2026-12-26
 
 Agent version: 0.92.1, Bastion Connect: 1.17.2 (unchanged). All agents update themselves. "Server hardware" sensor: 1.2.0.

@@ -31,20 +31,20 @@ public static class ChatEndpoints
                 catch (AntiforgeryValidationException) { return Results.BadRequest(); }
             }
             var users = http.RequestServices.GetRequiredService<UserAccess>();
-            if (users.UserId is null) return Results.Unauthorized();
+            if (users.ActorId is null) return Results.Unauthorized();
             return (await users.GetAsync(http.RequestAborted)).HasAny(Permissions.ChatView) ? await next(context) : Results.Forbid();
         });
 
-        api.MapGet("/count", async (Guid? device, UserAccess users, BastionDbContext db, CancellationToken ct) => Results.Json(new { unread = await ChatViews.UnreadAsync(db, await users.GetAsync(ct), users.UserId!.Value, ct, device) }));
+        api.MapGet("/count", async (Guid? device, UserAccess users, BastionDbContext db, CancellationToken ct) => Results.Json(new { unread = await ChatViews.UnreadAsync(db, await users.GetAsync(ct), users.ActorId!.Value, ct, device) }));
 
         api.MapGet("/list", async (string? tab, string? q, UserAccess users, BastionDbContext db, AgentConnectionTracker tracker, TimeProvider time, CancellationToken ct) =>
         {
-            var (rows, open, mine) = await ChatViews.ListAsync(db, await users.GetAsync(ct), tracker, users.UserId!.Value, tab ?? "open", q is { Length: > 100 } ? q[..100] : q, time.GetUtcNow(), ct);
+            var (rows, open, mine) = await ChatViews.ListAsync(db, await users.GetAsync(ct), tracker, users.ActorId!.Value, tab ?? "open", q is { Length: > 100 } ? q[..100] : q, time.GetUtcNow(), ct);
             return Results.Json(new { open, mine, rows });
         });
 
         api.MapGet("/{id:guid}", async (Guid id, long? before, bool? open, UserAccess users, BastionDbContext db, ChatService chats, ChatLive live, AgentConnectionTracker tracker, CancellationToken ct) =>
-            await ChatViews.DetailAsync(db, chats, live, await users.GetAsync(ct), tracker, users.UserId!.Value, id, before ?? 0, open == true, ct) is { } detail ? Results.Json(detail) : Results.NotFound());
+            await ChatViews.DetailAsync(db, chats, live, await users.GetAsync(ct), tracker, users.ActorId!.Value, id, before ?? 0, open == true, ct) is { } detail ? Results.Json(detail) : Results.NotFound());
 
         // Wer am Gerät angemeldet ist, weiß nur der Agent. Ist er offline, bleiben die früheren Unterhaltungen.
         api.MapGet("/device/{id:guid}", async (Guid id, UserAccess users, BastionDbContext db, ChatService chats, AgentActionService actions, AgentConnectionTracker tracker, CancellationToken ct) =>
@@ -85,7 +85,7 @@ public static class ChatEndpoints
                 (device, account, name) = (chat.AgentId, chat.Account, chat.Name);
             }
             if (device is null || await FindAsync(db, access, device.Value, Permissions.ChatWrite, ct) is not { } agent) return Results.NotFound();
-            var (problem, sent, started) = await chats.StaffWritesAsync(db, agent, account, name, users.UserId!.Value, Author(http, users), request.Id, request.Text ?? "", ct);
+            var (problem, sent, started) = await chats.StaffWritesAsync(db, agent, account, name, users.ActorId!.Value, Author(http, users), request.Id, request.Text ?? "", ct);
             if (problem is not null) return Results.Json(new { ok = false, message = problem });
             if (started) await audit.WriteAsync("chat.start", agent, $"mit {ChatViews.NameOf(sent!)}", ct);
             return Results.Json(new { ok = true, chat = sent!.Id });
@@ -108,7 +108,7 @@ public static class ChatEndpoints
             var kept = false;
             try
             {
-                (problem, var sent, var started) = await chats.StaffWritesAsync(db, agent, account ?? "", name ?? "", users.UserId!.Value, Author(http, users), id, "", ct, stored);
+                (problem, var sent, var started) = await chats.StaffWritesAsync(db, agent, account ?? "", name ?? "", users.ActorId!.Value, Author(http, users), id, "", ct, stored);
                 if (problem is not null) return Results.Json(new { ok = false, message = problem });
                 kept = await db.ChatMessages.AnyAsync(m => m.FileId == stored.Id, ct);
                 if (started) await audit.WriteAsync("chat.start", agent, $"mit {ChatViews.NameOf(sent!)}", ct);
@@ -159,18 +159,18 @@ public static class ChatEndpoints
         });
 
         api.MapPost("/{id:guid}/typing", (Guid id, TypingRequest request, UserAccess users, BastionDbContext db, ChatService chats, HttpContext http, CancellationToken ct) =>
-            ChangeAsync(id, users, db, (chat, agent) => chats.StaffTypesAsync(db, chat, agent, users.UserId!.Value, Author(http, users), request.On, ct), ct));
+            ChangeAsync(id, users, db, (chat, agent) => chats.StaffTypesAsync(db, chat, agent, users.ActorId!.Value, Author(http, users), request.On, ct), ct));
 
         api.MapPost("/{id:guid}/read", (Guid id, ReadRequest request, UserAccess users, BastionDbContext db, ChatService chats, CancellationToken ct) => ChangeAsync(id, users, db, async (chat, _) =>
         {
             // Schaut nur jemand mit hinein, bleibt sie für den Zuständigen ungelesen.
-            if (chat.OwnerId is null || chat.OwnerId == users.UserId) await chats.StaffReadsAsync(db, chat, request.Id, ct);
+            if (chat.OwnerId is null || chat.OwnerId == users.ActorId) await chats.StaffReadsAsync(db, chat, request.Id, ct);
         }, ct));
 
         api.MapPost("/{id:guid}/take", (Guid id, UserAccess users, BastionDbContext db, ChatService chats, AuditLog audit, HttpContext http, CancellationToken ct) => ChangeAsync(id, users, db, async (chat, agent) =>
         {
             var before = chat.OwnerId is null ? null : chat.OwnerName;
-            (chat.OwnerId, chat.OwnerName) = (users.UserId, Author(http, users));
+            (chat.OwnerId, chat.OwnerName) = (users.ActorId, Author(http, users));
             await db.SaveChangesAsync(ct);
             chats.Refresh(chat);
             await audit.WriteAsync("chat.take", agent, $"mit {ChatViews.NameOf(chat)}{(before is null ? "" : $", vorher {before}")}", ct);
@@ -178,7 +178,7 @@ public static class ChatEndpoints
 
         api.MapPost("/{id:guid}/done", (Guid id, UserAccess users, BastionDbContext db, ChatService chats, AuditLog audit, HttpContext http, CancellationToken ct) => ChangeAsync(id, users, db, async (chat, agent) =>
         {
-            var told = await chats.DoneAsync(db, chat, agent, users.UserId!.Value, Author(http, users), ct);
+            var told = await chats.DoneAsync(db, chat, agent, users.ActorId!.Value, Author(http, users), ct);
             await audit.WriteAsync("chat.done", agent, $"mit {ChatViews.NameOf(chat)}{(told ? ", Rückmeldung geschickt" : "")}", ct);
         }, ct));
 

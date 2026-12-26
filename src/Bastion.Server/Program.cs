@@ -355,7 +355,7 @@ builder.Services.AddRazorPages(o =>
     // Vorlagen öffnen sich im selben Editor.
     o.Conventions.AddPageRoute("/Assignments/Edit", "assignments/template/{template}");
     o.Conventions.AddPageRoute("/CheckPackages/Edit", "check-packages/template/{template}");
-}).AddMvcOptions(o => o.Filters.Add<DeniedAuditFilter>());
+}).AddMvcOptions(o => { o.Filters.Add<DeniedAuditFilter>(); o.Filters.Add<Bastion.Server.Api.InnerResultFilter>(); });
 builder.Services.AddLanguages();
 Bastion.Server.Web.PageDelivery.AddPageDelivery(builder.Services);
 builder.Services.AddHealthChecks().AddDbContextCheck<BastionDbContext>();
@@ -377,6 +377,7 @@ builder.Services.AddSingleton<ProxySettings>();
 _ = ReverseProxy.ParseTrustedProxies(builder.Configuration["Bastion:TrustedProxies"]); // Ein Tippfehler soll den Start verhindern.
 // Ob andere Seiten Bastion einbetten dürfen, steht in den Einstellungen (LoginRules.Frame).
 builder.Services.AddAntiforgery(o => o.SuppressXFrameOptionsHeader = true);
+Bastion.Server.Api.ApiEndpoints.AddApi(builder.Services);
 
 var app = builder.Build();
 
@@ -552,6 +553,7 @@ app.MapConnect();
 // Lesezeichen aus der Zeit vor den Rollen (bis 0.45.1).
 app.MapGet("/groups/{*rest}", () => Results.Redirect("/settings/roles")).RequireAuthorization();
 app.MapRazorPages();
+Bastion.Server.Api.ApiEndpoints.MapApi(app);
 
 app.MapPost("/logout", async (HttpContext ctx, AuditLog audit, LoginSessions sessions) =>
 {

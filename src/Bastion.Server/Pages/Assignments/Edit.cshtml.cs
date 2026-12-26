@@ -30,6 +30,8 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, Condit
     public IReadOnlyList<AssignmentUse> Used { get; private set; } = [];
     public AssignmentPilot? Pilot { get; private set; }
     public IReadOnlyList<string> PilotDevices { get; private set; } = [];
+    /// <summary>Der gespeicherte Stand, auch für die API (ab 0.93.0).</summary>
+    public AssignmentState? State { get; private set; }
     public string DataJson { get; private set; } = "{}";
 
     private string By => User.Identity?.Name ?? "";
@@ -58,6 +60,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, Condit
         Uses = (await usage.LoadAsync(ct))[id].Where(u => u.Type is not null).ToList();
         Used = await usage.UsedByAsync(id, ct);
         var (state, pilot) = draft is null ? await store.CurrentAsync(rule, ct) : (draft, null);
+        State = state;
         var visible = UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView);
         var options = await lists.LoadAsync(id, access, ct);
         if (pilot is not null)

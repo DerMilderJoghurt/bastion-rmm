@@ -51,6 +51,12 @@ public static class AuditActions
         ["role.create"] = "Rolle angelegt",
         ["role.update"] = "Rolle geändert",
         ["role.delete"] = "Rolle gelöscht",
+        ["apikey.create"] = "API-Key angelegt",
+        ["apikey.update"] = "API-Key geändert",
+        ["apikey.revoke"] = "API-Key widerrufen",
+        ["apikey.delete"] = "API-Key entfernt",
+        ["apikey.reveal"] = "API-Key angezeigt",
+        ["apikey.failed"] = "API-Key ansehen: Bestätigung falsch",
         ["group.create"] = "Gruppe angelegt",
         ["group.update"] = "Gruppe geändert",
         ["group.members"] = "Mitglieder geändert",
@@ -519,6 +525,7 @@ public static class AuditActions
         "assignment" => "assignment",
         "customfield" => "customfield",
         "install" => "token",
+        "apikey" => "apikey",
         "netdevice" => "network",
         "access" => action == "access.denied" ? "page" : "settings",
         "system" or "settings" or "agentversion" or "extension" or "packages" or "sensor" => "settings",
@@ -529,7 +536,7 @@ public static class AuditActions
     public static readonly (string Key, string Label)[] Types =
     [
         ("device", "Gerät"), ("network", "Netzwerkgerät"), ("customer", "Kunde"), ("site", "Standort"), ("user", "Benutzer"), ("role", "Rolle"),
-        ("assignment", "Zuweisung"), ("customfield", "Eigenes Feld"), ("checkpackage", "Check-Paket"), ("token", "Token"), ("page", "Seite"), ("settings", "Einstellungen"),
+        ("assignment", "Zuweisung"), ("customfield", "Eigenes Feld"), ("checkpackage", "Check-Paket"), ("token", "Token"), ("apikey", "API-Key"), ("page", "Seite"), ("settings", "Einstellungen"),
     ];
 
     public static string TypeLabel(string type) => Types.FirstOrDefault(t => t.Key == type).Label ?? type;
@@ -581,13 +588,13 @@ public static class AuditActions
         "device.bitlocker.reveal", "device.bitlocker.copy", "device.bitlocker.delete", "device.bitlocker.suspend", "device.bitlocker.decrypt", "customfield.reveal", "customfield.delete",
         "adminpassword.view", "adminpassword.copy", "adminpassword.failed", "adminpassword.delete", "adminaccount.open", "adminaccount.offline", "rustdesk.password.view", "rustdesk.remove",
         "remote.declined", "remote.blocked", "terminal.logoff", "hyperv.stop", "hyperv.restore", "hyperv.deletecheckpoint", "proxmox.stop", "proxmox.rollback", "proxmox.delsnapshot", "docker.stop",
-        "vuln.ignore", "vuln.falsepositive", "assignment.delete", "customer.delete", "site.delete", "site.token", "netdevice.remove", "netdevice.mikrotik.forget", "opnsense.restore", "install.token.revoke", "install.token.delete",
+        "vuln.ignore", "vuln.falsepositive", "assignment.delete", "customer.delete", "site.delete", "site.token", "netdevice.remove", "netdevice.mikrotik.forget", "opnsense.restore", "install.token.revoke", "install.token.delete", "apikey.create", "apikey.revoke", "apikey.delete", "apikey.reveal", "apikey.failed",
         "agent.update.failed", "agent.guard", "agent.guard.pause", "agentversion.withdraw", "agentversion.delete", "extension.remove", "packages.remove", "notice.unconfirmed", "check.delete", "check.purge", "check.off", "checkpackage.delete", "checkpackage.off", "sensor.withdraw", "sensor.delete",
     ];
 
     public static string Severity(string action, bool? success) => CriticalActions.Contains(action) ? Critical : success == false || WarningActions.Contains(action) ? Warning : Info;
 
-    private static readonly string[] Secrets = ["device.bitlocker.reveal", "device.bitlocker.copy", "customfield.reveal", "adminpassword.view", "adminpassword.copy", "adminaccount.open", "adminaccount.offline", "rustdesk.password.view", "login.recovery"];
+    private static readonly string[] Secrets = ["device.bitlocker.reveal", "device.bitlocker.copy", "customfield.reveal", "adminpassword.view", "adminpassword.copy", "adminaccount.open", "adminaccount.offline", "rustdesk.password.view", "login.recovery", "apikey.reveal"];
 
     /// <summary>Farbe des Schilds: g angelegt, b geändert, o ausgeführt, r entfernt oder abgelehnt, v Geheimnis gezeigt, s nur angesehen oder beendet.</summary>
     public static string Color(string action)

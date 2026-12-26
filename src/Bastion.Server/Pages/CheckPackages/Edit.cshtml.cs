@@ -24,6 +24,8 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, CheckS
     public bool CanEdit { get; private set; }
     public bool CanAssignments { get; private set; }
     public bool CanCreate { get; private set; }
+    /// <summary>Der gespeicherte Stand, auch für die API (ab 0.93.0).</summary>
+    public CheckPackageState? State { get; private set; }
     public string DataJson { get; private set; } = "{}";
 
     private static JsonResult Json(object value) => new(value, AssignmentState.Options);
@@ -45,6 +47,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, CheckS
             if (await db.CheckPackages.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id, ct) is not { } package) return NotFound();
             (Package, state) = (package, CheckPackageStore.Read(package, await db.Checks.AsNoTracking().Where(c => c.PackageId == id).ToListAsync(ct)));
         }
+        State = state;
         (CanEdit, CanAssignments) = (access.HasGlobal(Permissions.ChecksEdit), access.HasAny(Permissions.AssignmentsView));
         CanCreate = CanEdit && Template is null && access.HasGlobal(Permissions.AssignmentsEdit);
         if (CanCreate) Templates = await templates.ListAsync(TemplateStore.Assignment, ct);

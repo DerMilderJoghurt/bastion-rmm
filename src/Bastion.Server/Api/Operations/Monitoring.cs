@@ -1,0 +1,86 @@
+using P = Bastion.Server.Users.Permissions;
+
+namespace Bastion.Server.Api;
+
+public static partial class Operations
+{
+    private const string TagAlarms = "Alarme", TagAssignments = "Zuweisungen", TagPackages = "Check-Pakete", TagTemplates = "Vorlagen";
+    private const string AlarmItems = "Je Alarm „Id des Checks:Id des Geräts“. Beides nennt list_alarms als „id“ und „agent“.";
+    private const string AssignmentHint = "Was fehlt, bleibt wie gespeichert. „rules“ und „actions“ ersetzen die bisherigen als Ganzes, darum vorher mit get_assignment lesen. Filter und Aktionen sehen so aus wie dort.";
+    private const string PackageHint = "Was fehlt, bleibt wie gespeichert. „checks“ ersetzt alle Checks im Paket, darum vorher mit get_check_package lesen.";
+
+    private static Operation Alarm(string path, string id, string summary, string handler) => Page("POST", "/alarms" + path, id, TagAlarms, summary, "/Alarms", handler).Needs(P.ChecksEdit).Require("items").About("items", AlarmItems);
+
+    private static IEnumerable<Operation> ForMonitoring() =>
+    [
+        Page("GET", "/alarms", "list_alarms", TagAlarms, "Alarme und der Zustand aller Checks", "/Alarms", "Data").Needs(P.ChecksView).With("view", "list").Optional("p", "per")
+            .Field<string>("q").Field<string>("s").Field<string>("z").Field<Guid[]>("customer").Field<Guid[]>("site").Field<Guid[]>("device").Field<string[]>("sensor").Field<string>("done").Field<string>("off")
+            .About("q", "Suche in Gerät, Kunde, Standort, Name des Checks und Meldung.").About("s", "Schwere, durch Komma getrennt: bad, warn, ok, never, silent. Mit ! davor alles außer.").About("z", "Zustand: open, ack oder snoozed.")
+            .About("done", "1 zeigt auch bestätigte und zurückgestellte Alarme.").About("off", "1 zeigt auch ausgeschaltete Checks.").About("sort", "severity, customer, device, sensor, message, at, every, online oder state."),
+        Alarm("/acknowledge", "acknowledge_alarms", "Alarme bestätigen", "Ack"),
+        Alarm("/snooze", "snooze_alarms", "Alarme bis zu einem Zeitpunkt zurückstellen", "Snooze").Require("until"),
+        Alarm("/reopen", "reopen_alarms", "Bestätigte oder zurückgestellte Alarme wieder öffnen", "Reopen"),
+        Alarm("/silent", "silence_alarms", "Checks stumm schalten oder wieder melden lassen", "Silent"),
+        Page("GET", "/cockpit", "get_cockpit", TagAlarms, "Zahlen aus dem Cockpit: Geräte, Ausfälle und offene Software-Updates", "/Cockpit").Needs(P.DevicesView)
+            .Show<Pages.CockpitModel>(m => new { devices = new { total = m.Total, online = m.Online, down = m.Down, removed = m.Removed, neverSeen = m.NeverSeen }, software = m.SoftwareUpdates is null ? null : new { updates = m.SoftwareUpdates, programs = m.SoftwarePrograms, devices = m.SoftwareDevices }, onlineByHour = m.Heartbeats.Select(h => new { hour = h.Hour, online = h.Online }) }),
+
+        Page("GET", "/checks", "list_all_checks", TagChecks, "Alle Checks auf allen Geräten und in Paketen", "/Settings/Checks", "List").Needs(P.ChecksView),
+        Page("GET", "/checks/{id}/usage", "check_usage", TagChecks, "Geräte, auf denen ein Check aus einem Paket läuft", "/Settings/Checks", "Usage").Needs(P.ChecksView),
+        Page("GET", "/checks/trash", "all_checks_trash", TagChecks, "Papierkorb aller Checks", "/Settings/Checks", "Trash").Needs(P.ChecksView),
+        Query("/sensors/catalog", "list_sensors", TagChecks, "Alle Sensoren mit ihren Einstellungen und Grenzwerten", ApiQueries.SensorsAsync).Needs(P.ChecksView),
+
+        Page("GET", "/check-packages", "list_check_packages", TagPackages, "Alle Check-Pakete", "/CheckPackages/Index").Needs(P.ChecksView).Show<Pages.CheckPackages.IndexModel>(m => m.Rows),
+        Page("GET", "/check-packages/{id}", "get_check_package", TagPackages, "Ein Check-Paket mit seinen Checks und Filtern", "/CheckPackages/Edit").Needs(P.ChecksView).Show<Pages.CheckPackages.EditModel>(m => m.State),
+        Page("POST", "/check-packages", "create_check_package", TagPackages, "Check-Paket anlegen, leer oder aus einer Vorlage", "/CheckPackages/Index", "Create").Needs(P.ChecksEdit).Require("name").About("template", "Schlüssel einer Vorlage aus list_templates."),
+        Page("PUT", "/check-packages/{id}", "update_check_package", TagPackages, "Check-Paket ändern", "/CheckPackages/Edit", "Save").Needs(P.ChecksEdit).Current<Pages.CheckPackages.EditModel>(m => m.State).Hint(PackageHint),
+        Page("POST", "/check-packages/{id}/preview", "preview_check_package", TagPackages, "Geräte, für die ein Check-Paket gelten würde", "/CheckPackages/Edit", "Preview").Needs(P.ChecksView).Current<Pages.CheckPackages.EditModel>(m => m.State),
+        Page("POST", "/check-packages/{id}/duplicate", "duplicate_check_package", TagPackages, "Check-Paket duplizieren", "/CheckPackages/Index", "Duplicate").Needs(P.ChecksEdit),
+        Page("PUT", "/check-packages/active", "toggle_check_packages", TagPackages, "Check-Pakete ein- oder ausschalten", "/CheckPackages/Index", "Active").Needs(P.ChecksEdit).Require("ids"),
+        Page("DELETE", "/check-packages", "delete_check_packages", TagPackages, "Check-Pakete löschen", "/CheckPackages/Index", "Delete").Needs(P.ChecksEdit).Require("ids").Risky(),
+        Page("POST", "/check-packages/assignment", "create_package_assignment", TagPackages, "Zuweisung anlegen, die ein Check-Paket verteilt", "/CheckPackages/Edit", "Assignment").Needs(P.AssignmentsEdit),
+        Page("POST", "/check-packages/seal", "seal_check_secrets", TagPackages, "Kennwörter in einem Check verschlüsseln, bevor er in ein Paket kommt", "/CheckPackages/Edit", "Seal").Needs(P.ChecksEdit).Hint(CheckHint),
+
+        Page("GET", "/assignments", "list_assignments", TagAssignments, "Alle Zuweisungen", "/Assignments/Index").Needs(P.AssignmentsView).Hide("section").Show<Pages.Assignments.IndexModel>(m => m.Rules),
+        Page("GET", "/assignments/{id}", "get_assignment", TagAssignments, "Eine Zuweisung mit Filtern und Aktionen", "/Assignments/Edit").Needs(P.AssignmentsView).Show<Pages.Assignments.EditModel>(m => m.State),
+        Page("POST", "/assignments", "create_assignment", TagAssignments, "Zuweisung anlegen, leer oder aus einer Vorlage", "/Assignments/Index", "Create").Needs(P.AssignmentsEdit).Require("name").About("template", "Schlüssel einer Vorlage aus list_templates."),
+        Page("PUT", "/assignments/{id}", "update_assignment", TagAssignments, "Zuweisung ändern", "/Assignments/Edit", "Save").Needs(P.AssignmentsEdit).Current<Pages.Assignments.EditModel>(m => m.State).Hint(AssignmentHint),
+        Page("POST", "/assignments/{id}/preview", "preview_assignment", TagAssignments, "Geräte, für die eine Zuweisung gelten würde", "/Assignments/Edit", "Preview").Needs(P.AssignmentsView).Current<Pages.Assignments.EditModel>(m => m.State),
+        Page("POST", "/assignments/{id}/why", "explain_assignment", TagAssignments, "Warum eine Zuweisung für ein Gerät gilt oder nicht", "/Assignments/Edit", "Why").Needs(P.AssignmentsView).Current<Pages.Assignments.EditModel>(m => m.State),
+        Page("POST", "/assignments/{id}/pilot", "start_assignment_pilot", TagAssignments, "Änderung einer Zuweisung zuerst auf Testgeräten ausprobieren", "/Assignments/Edit", "Pilot").Needs(P.AssignmentsEdit),
+        Page("DELETE", "/assignments/{id}/pilot", "end_assignment_pilot", TagAssignments, "Test einer Zuweisung beenden: übernehmen oder verwerfen", "/Assignments/Edit", "EndPilot").Needs(P.AssignmentsEdit).About("keep", "true übernimmt die Änderung für alle, false verwirft sie."),
+        Page("GET", "/assignments/{id}/versions", "assignment_versions", TagAssignments, "Frühere Fassungen einer Zuweisung", "/Assignments/Edit", "Versions").Needs(P.AssignmentsView),
+        Page("GET", "/assignments/{id}/devices", "assignment_devices", TagAssignments, "Geräte, für die eine Zuweisung gilt", "/Assignments/Index", "Devices").Needs(P.AssignmentsView),
+        Page("GET", "/devices/{id}/assignments", "device_assignments", TagAssignments, "Zuweisungen, die für ein Gerät gelten", "/Assignments/Index", "Device").Needs(P.AssignmentsView),
+        Page("GET", "/customers/{id}/assignments", "customer_assignments", TagAssignments, "Zuweisungen, die bei einem Kunden oder Standort gelten", "/Assignments/Index", "Customer").Needs(P.AssignmentsView),
+        Page("POST", "/assignments/{id}/duplicate", "duplicate_assignment", TagAssignments, "Zuweisung duplizieren", "/Assignments/Index", "Duplicate").Needs(P.AssignmentsEdit),
+        Page("PUT", "/assignments/active", "toggle_assignments", TagAssignments, "Zuweisungen ein- oder ausschalten", "/Assignments/Index", "Active").Needs(P.AssignmentsEdit).Require("ids"),
+        Page("GET", "/assignments/uses", "assignment_uses", TagAssignments, "Wo Zuweisungen verwendet werden", "/Assignments/Index", "Uses").Needs(P.AssignmentsView).Require("ids"),
+        Page("DELETE", "/assignments", "delete_assignments", TagAssignments, "Zuweisungen löschen", "/Assignments/Index", "Delete").Needs(P.AssignmentsEdit).Require("ids").Risky().About("confirmed", "true löscht auch Zuweisungen, die noch verwendet werden. Welche das sind, zeigt assignment_uses."),
+        Page("PUT", "/assignments/exempt", "exempt_from_assignment", TagAssignments, "Gerät, Standort, Kunde oder Tag von einer Zuweisung ausnehmen", "/Assignments/Index", "Exempt").Needs(P.AssignmentsEdit),
+        Page("GET", "/assignments/export", "export_assignments", TagAssignments, "Zuweisungen als JSON exportieren", "/Assignments/Index", "Export").Needs(P.AssignmentsView).File(),
+        Page("POST", "/assignments/import/check", "check_assignment_import", TagAssignments, "Zuweisungen vor dem Importieren prüfen", "/Assignments/Index", "Analyze").Needs(P.AssignmentsEdit),
+        Page("POST", "/assignments/import", "import_assignments", TagAssignments, "Zuweisungen aus JSON importieren", "/Assignments/Index", "Import").Needs(P.AssignmentsEdit),
+        Page("POST", "/assignments/exceptions/preview", "preview_assignment_exceptions", TagAssignments, "Was globale Ausnahmen ändern würden", "/Settings/Assignments", "Preview").Needs(P.AssignmentsEdit),
+        Page("PUT", "/assignments/exceptions", "set_assignment_exceptions", TagAssignments, "Globale Ausnahmen ersetzen", "/Settings/Assignments", "Save").Needs(P.AssignmentsEdit).Hint("Die Liste ersetzt alle bisherigen Ausnahmen. Den Stand zeigt list_assignment_exceptions."),
+        Page("GET", "/assignments/exceptions", "list_assignment_exceptions", TagAssignments, "Globale Ausnahmen, die für alle Zuweisungen oder Check-Pakete gelten", "/Settings/Assignments").Needs(P.AssignmentsEdit).Show<Pages.Settings.AssignmentsModel>(m => Json(m.DataJson) is { } data ? data.GetProperty("list") : null),
+        Page("DELETE", "/assignments/exceptions", "remove_assignment_exception", TagAssignments, "Eine globale Ausnahme löschen", "/Settings/Assignments", "Remove").Needs(P.AssignmentsEdit).Risky().Hint("Ohne „confirm“ sagt die Antwort nur, was sich dadurch ändert."),
+
+        Page("GET", "/templates", "list_templates", TagTemplates, "Vorlagen für Zuweisungen und Check-Pakete", "/Templates/Index").Show<Pages.Templates.IndexModel>(m => m.Rows),
+        Template("POST", "", "create_template", "Leere Vorlage anlegen", "Create").Require("name"),
+        Template("POST", "/from", "template_from", "Vorlage aus einer Zuweisung oder einem Check-Paket machen", "From").Require("name").About("id", "Id der Zuweisung oder des Check-Pakets."),
+        Template("PUT", "/{key}", "rename_template", "Vorlage umbenennen", "Rename").Require("name"),
+        Template("POST", "/{key}/duplicate", "duplicate_template", "Vorlage duplizieren", "Duplicate"),
+        Template("POST", "/{key}/reset", "reset_template", "Mitgelieferte Vorlage auf ihren ersten Stand zurücksetzen", "Reset").Risky(),
+        Template("DELETE", "/{key}", "delete_template", "Vorlage löschen", "Delete").Risky(),
+
+        Route("GET", "/time-zones", "list_time_zones", TagWindows, "Alle Zeitzonen", "/api/scoped/zones"),
+        Route("GET", "/time-zones/{scope}/{id}", "get_time_zone", TagWindows, "Zeitzone für Zeitpläne eines Kunden, Standorts oder Geräts", "/api/scoped/zone/{scope}/{id:guid}"),
+        Route("PUT", "/time-zones/{scope}/{id}", "set_time_zone", TagWindows, "Zeitzone für Zeitpläne eines Kunden, Standorts oder Geräts festlegen", "/api/scoped/zone/{scope}/{id:guid}"),
+        Route("GET", "/availability/rules", "list_availability_rules", TagWindows, "Wo die Verfügbarkeit angezeigt wird", "/api/scoped/availability"),
+        Route("PUT", "/availability/rules", "set_availability_rule", TagWindows, "Anzeige der Verfügbarkeit für Kunde, Standort oder Gerät ändern", "/api/scoped/availability"),
+        Route("GET", "/cron", "check_cron", TagWindows, "Cron-Zeitplan prüfen und die nächsten Zeiten zeigen", "/api/cron").About("when", "Fünf Felder, zum Beispiel „0 22 * * 1-5“."),
+    ];
+
+    private static Operation Template(string method, string path, string id, string summary, string handler) => Page(method, "/templates/{kind}" + path, id, TagTemplates, summary, "/Templates/Index", handler).OneOf("kind", TemplateKinds);
+    private static readonly string[] TemplateKinds = [Templates.TemplateStore.Assignment, Templates.TemplateStore.Package];
+}

@@ -1,0 +1,44 @@
+namespace Bastion.Server.Api;
+
+/// <summary>Etwas, das nur in der Oberfläche geht.</summary>
+/// <param name="Title">Worum es geht, auf Deutsch. Steht mit <paramref name="Reason"/> unter „Einstellungen → API“.</param>
+/// <param name="Handlers">Handler der Seiten als „/Seite POST Name“; „*“ am Ende steht für alles, was so anfängt.</param>
+public sealed record LeftOut(string Title, string Reason, params string[] Handlers);
+
+/// <summary>Was die Oberfläche kann und die API nicht, mit dem Grund dazu. Ein Test meldet Handler, die weder hier noch in <see cref="Operations"/> stehen.</summary>
+public static class ApiLeftOut
+{
+    /// <summary>Geht über die API gar nicht.</summary>
+    public static readonly IReadOnlyList<LeftOut> Closed =
+    [
+        new("Kennwörter und Schlüssel ansehen", "BitLocker-Schlüssel, Admin- und RustDesk-Kennwörter, verdeckte eigene Felder und API-Keys gibt die API nie heraus, auch keinem Key mit allen Rechten. Setzen, wechseln und löschen geht.",
+            "/Devices/Details POST BitLockerKey", "/Infrastructure/BitLockerArchive POST Key", "/Infrastructure/PasswordArchive POST Key", "/Infrastructure/Index POST PasswordShow", "/Infrastructure/Index POST PasswordHold", "/Infrastructure/Index POST PasswordOpen",
+            "/Infrastructure/Index POST RustDeskPassword", "/Settings/FieldValue POST Reveal", "/Settings/Api POST Reveal", "/Settings/Api POST Passkey*", "/Devices/OpnSense POST Keys", "/MikroTik/Index POST Commands"),
+        new("Admin-Konto bei Bedarf freischalten", "Beim Freischalten zeigt Bastion das Kennwort. Das bleibt der Oberfläche vorbehalten."),
+        new("Sicherungen von OPNsense und MikroTik herunterladen", "In den Dateien stehen Kennwörter und VPN-Schlüssel. Sichern, auflisten und löschen geht.",
+            "/Devices/Details GET ConfigBackupFile", "/NetDevices/MikroTik POST BackupFile"),
+        new("Sicherung von Bastion herunterladen, hochladen und einspielen", "Sie enthält die ganze Datenbank mit allen Schlüsseln, und das Einspielen ersetzt alles, auch die API-Keys. Sichern, auflisten und löschen geht."),
+        new("Fernwartung und RustDesk-Verbindung", "Dafür braucht es einen Menschen am Bildschirm.", "/Devices/Remote GET", "/Devices/Details POST Remote", "/Devices/Details POST RustDesk"),
+        new("Terminal, Konsole und Hintergrundmodus", "Sie laufen über eine offene Verbindung zum Gerät, nicht über einzelne Aufrufe. Befehle und Skripte auf Geräten kommen mit den Jobs.",
+            "/Devices/Shell*", "/Devices/Console*", "/Devices/Background*"),
+        new("Dateibrowser", "Er läuft über eine offene Verbindung zum Gerät. Ordner auflisten geht.", "/Devices/Files*", "/Devices/Details POST Files", "/Devices/Remote POST FilesSession"),
+        new("SSH, RDP, VPN und Webseiten im Netz des Geräts", "Sie öffnen einen Tunnel zu deinem PC oder Browser.", "/Devices/Tunnel*", "/Devices/Details POST Connect"),
+        new("Mein Konto", "Profil, Passwort, 2FA und Passkeys gehören einer Person, ein API-Key hat kein Konto. Andere Benutzer lassen sich verwalten.", "/Account/Index*"),
+        new("Eigene Ansichten", "Favoriten, Filtervorlagen, Spalten, die Kacheln im Cockpit und die eigene Zeiterfassung gehören ebenfalls einer Person.", "/Favorites*", "/Cockpit POST AlarmFilter"),
+        new("Anmeldung und Ersteinrichtung", "Sie laufen ab, bevor es einen API-Key gibt.", "/Login*", "/LoginTwoFactor*", "/Setup*"),
+        new("Chat live mitlesen", "„Schreibt gerade“ und neue Nachrichten in Echtzeit gibt es nur im Browser. Lesen, schreiben und Dateien schicken geht."),
+    ];
+
+    /// <summary>Hilfen der Oberfläche, etwa Vorschläge und Auswahllisten. Ihren Inhalt liefert die API an anderer Stelle.</summary>
+    public static readonly string[] Helpers =
+    [
+        "/Alarms GET*", "/ApiDocs GET", "/Assignments/Edit GET Export", "/Assignments/Edit GET Suggest", "/Assignments/Edit POST Action*", "/Audit/Index GET Values", "/Audit/Times GET Values", "/CheckPackages/Edit GET Suggest", "/Cockpit GET*", "/Customers/Index GET",
+        "/Demo GET", "/Devices/Autostart GET", "/Devices/Details GET", "/Devices/Events GET", "/Devices/Log GET*", "/Devices/Network GET", "/Devices/OpnSense GET", "/Devices/Registry GET", "/Index GET*", "/Infrastructure/Groups GET", "/Infrastructure/Index GET*",
+        "/Infrastructure/Index POST Groups", "/Infrastructure/Index POST Values", "/Infrastructure/Search GET", "/Install*", "/Map GET", "/MikroTik/Index GET", "/NetDevices/Details GET", "/NetDevices/Form GET", "/NetDevices/MikroTik GET", "/OpnSense/Index GET", "/Security GET*",
+        "/Security POST Folders", "/Settings/AgentTools GET State", "/Settings/AgentVersion GET State", "/Settings/Api GET", "/Settings/Api POST Create", "/Settings/Api POST Update", "/Settings/Api POST Revoke", "/Settings/Api POST Delete", "/Settings/Branding GET Colors",
+        "/Settings/Checks GET", "/Settings/DataSettings GET Feeds", "/Settings/Extensions POST CheckFile", "/Settings/FieldValue GET", "/Settings/Index GET*", "/Settings/Index POST Reach", "/Settings/MaintenanceLog GET", "/Settings/Sensors GET*", "/Settings/Tags GET*", "/Sites/Details GET",
+        "/Sites/Outages GET Export", "/SoftwareTakeover GET", "/Start GET", "/Topology GET", "/Users/Index*",
+    ];
+
+    public static bool Knows(string handler) => Closed.SelectMany(c => c.Handlers).Concat(Helpers).Any(p => p.EndsWith('*') ? handler.StartsWith(p[..^1], StringComparison.OrdinalIgnoreCase) : handler.Equals(p, StringComparison.OrdinalIgnoreCase));
+}

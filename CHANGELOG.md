@@ -3,6 +3,21 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.93.0] - 2026-12-26
+
+Agent-Version: 0.92.1, Bastion Connect: 1.17.2 (beide unverändert).
+
+### Neu
+- **API**: Fast alles, was in der Oberfläche geht, geht jetzt auch aus Skripten und Programmen wie n8n oder Home Assistant, mit 664 Funktionen unter `/api/v1`. Dazu gehören Geräte, Netzwerkgeräte, MikroTik, OPNsense, Kunden, Checks, Zuweisungen, Alarme, Inventar, Updates, Schwachstellen, Nachrichten, Benutzer und Einstellungen. Es gelten dieselben Rechte, Kundengrenzen und Prüfungen wie in der Oberfläche.
+- **Swagger**: Unter `/api/docs` stehen alle Funktionen mit ihren Angaben zum Nachlesen und Ausprobieren, mit Suche, auf Deutsch und Englisch. Die Beschreibung für andere Programme liegt unter `/api/v1/openapi.json`.
+- **API-Keys** unter Einstellungen → „API“: Jeder Key bekommt eine Rolle, auf Wunsch ein Ablaufdatum, erlaubte Adressen, Zeitfenster und eine Pause. Die Liste zeigt, wann und von wo er zuletzt benutzt wurde. Widerrufen wirkt sofort. Was ein Key tut, steht mit seinem Namen im Activity Feed.
+- Einen Key noch einmal anzeigen lässt sich nur mit dem eigenen Kennwort und zweitem Faktor oder mit einem Passkey.
+- Neues Recht „API-Keys verwalten“. Nach dem Update hat es nur der Vollzugriff.
+
+### Sicherheit
+- Gespeicherte Kennwörter, BitLocker-Schlüssel und Tokens gibt die API nie heraus, auch keinem Key mit allen Rechten. Was sonst nicht über die API geht, etwa Fernwartung und Terminal, steht mit Grund unter Einstellungen → „API“.
+- Ein Key kann nie mehr als die Person, die ihn anlegt. Falsche Keys zählen bei der automatischen Sperre wie falsche Anmeldungen. Je Key sind 300 Anfragen in der Minute möglich.
+
 ## [0.92.0] - 2026-12-26
 
 Agent-Version: 0.92.1, Bastion Connect: 1.17.2 (unverändert). Alle Agents aktualisieren sich. Sensor „Serverhardware“: 1.2.0.

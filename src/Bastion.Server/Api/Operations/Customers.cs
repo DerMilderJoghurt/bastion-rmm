@@ -1,0 +1,95 @@
+using P = Bastion.Server.Users.Permissions;
+
+namespace Bastion.Server.Api;
+
+public static partial class Operations
+{
+    private const string Customer = "/Customers/Details", CustomerSite = "/Sites/Details", TagCustomers = "Kunden", TagSites = "Standorte", TagFields = "Eigene Felder", TagTags = "Tags", TagWindows = "Wartungsfenster", TagNets = "Zusätzliche Netze";
+
+    private static Operation OnCustomer(string method, string path, string id, string summary, string handler) => Page(method, "/customers/{id}" + path, id, TagCustomers, summary, Customer, handler);
+    private static Operation OnSite(string method, string path, string id, string summary, string handler) => Page(method, "/sites/{id}" + path, id, TagSites, summary, CustomerSite, handler);
+
+    private static Operation Net(string method, string path, string id, string summary, string pattern)
+        => Route(method, "/extra-networks/{scope}/{id}" + path, id, TagNets, summary, "/api/networks/{scope}/{id:guid}" + pattern).OneOf("scope", "customer", "site", "device").About("id", "Id des Kunden, Standorts oder Geräts.").About("net", "Das Netz, zum Beispiel 10.20.0.0/24.");
+
+    private static IEnumerable<Operation> ForCustomers() =>
+    [
+        Query("/customers", "list_customers", TagCustomers, "Alle Kunden mit ihren Standorten", ApiQueries.CustomersAsync).Needs(P.CustomersView),
+        Query("/customers/{id}", "get_customer", TagCustomers, "Ein Kunde mit Standorten, Ansprechpartnern, Verknüpfungen und Firmendaten", ApiQueries.CustomerAsync).Needs(P.CustomersView),
+        Query("/customers/{id}/fields", "customer_fields", TagCustomers, "Eigene Felder eines Kunden mit ihren Werten", ApiQueries.CustomerFieldsAsync).Needs(P.CustomersView),
+        Page("POST", "/customers", "create_customer", TagCustomers, "Kunden anlegen", "/Customers/Index").Needs(P.CustomersCreate).Bound().Require("name").About("inSetup", "true = in Einrichtung: Checks laufen noch nicht, nichts löst einen Alarm aus."),
+        OnCustomer("PUT", "", "update_customer", "Stammdaten eines Kunden ändern", "Save").Needs(P.CustomersEdit).Merge("overview"),
+        OnCustomer("PUT", "/company", "update_customer_company", "Firmendaten und Texte für Berichte ändern", "Company").Needs(P.CustomersEdit).Merge("company"),
+        OnCustomer("PUT", "/tags", "set_customer_tags", "Tags eines Kunden ersetzen", "Tags").Needs(P.CustomersEdit).Require("tags").About("tags", TagList).About("inherited", "Welche davon an Standorte und Geräte vererbt werden, durch Komma getrennt."),
+        OnCustomer("PUT", "/notes", "set_customer_notes", "Notizen eines Kunden ersetzen", "Notes").Needs(P.CustomersEdit).Require("notes"),
+        OnCustomer("PUT", "/maintenance", "set_customer_maintenance", "Wartungsmodus für einen Kunden mit allen Geräten setzen oder beenden", "Maintenance").Needs(P.DevicesMaintenance).About("hours", MaintenanceHours),
+        OnCustomer("PUT", "/armed", "arm_customer", "Kunden scharfschalten oder in Einrichtung nehmen", "Arm").Needs(P.CustomersSetup).About("armed", "true = scharf: Checks laufen und lösen Alarme aus."),
+        OnCustomer("PUT", "/vulnerability-display", "set_customer_vulnerability_display", "Welche Schwachstellen die Seite des Kunden zeigt", "ShowVulnerabilities").Needs(P.VulnerabilitiesManage).Require("show"),
+        OnCustomer("POST", "/contacts", "create_contact", "Ansprechpartner anlegen", "Contact").Needs(P.CustomersEdit).Hide("contactId", "back").Require("name"),
+        OnCustomer("PUT", "/contacts/{contactId}", "update_contact", "Ansprechpartner ändern", "Contact").Needs(P.CustomersEdit).Hide("back").Require("name").Hint("Alle Angaben ersetzen die bisherigen."),
+        OnCustomer("DELETE", "/contacts/{contactId}", "delete_contact", "Ansprechpartner löschen", "DeleteContact").Needs(P.CustomersEdit).Hide("back").Risky(),
+        OnCustomer("POST", "/links", "create_customer_link", "Verknüpfung bei einem Kunden anlegen", "Link").Needs(P.CustomersEdit).Hide("linkId").Require("title", "url"),
+        OnCustomer("PUT", "/links/{linkId}", "update_customer_link", "Verknüpfung bei einem Kunden ändern", "Link").Needs(P.CustomersEdit).Require("title", "url"),
+        OnCustomer("DELETE", "/links/{linkId}", "delete_customer_link", "Verknüpfung bei einem Kunden entfernen", "DeleteLink").Needs(P.CustomersEdit).Risky(),
+        OnCustomer("GET", "/logo", "get_customer_logo", "Logo eines Kunden", "Logo").Needs(P.CustomersView).File(),
+        OnCustomer("PUT", "/logo", "set_customer_logo", "Logo eines Kunden hochladen", "Logo").Needs(P.CustomersEdit),
+        OnCustomer("DELETE", "/logo", "delete_customer_logo", "Logo eines Kunden entfernen", "DeleteLogo").Needs(P.CustomersEdit).Risky(),
+        OnCustomer("POST", "/windows-updates", "install_customer_updates", "Windows-Updates auf Geräten eines Kunden installieren", "InstallUpdates").Needs(P.UpdatesInstall).Require("items").Lines("items").About("items", "Je Eintrag „Id des Geräts|Id des Updates“."),
+        Page("GET", "/customers/{id}/windows-updates", "customer_windows_updates", TagCustomers, "Ausstehende Windows-Updates bei einem Kunden", Customer).Needs(P.UpdatesView).With("tab", "updates").With("utab", "windows").Show<Pages.Customers.DetailsModel>(m => new { updates = m.WindowsUpdates, withoutList = m.WindowsWithoutList }),
+        OnCustomer("DELETE", "", "delete_customer", "Kunden mit seinen Standorten löschen", "Delete").Needs(P.CustomersDelete).Risky().Hint("Geht nur, solange dem Kunden keine Geräte zugeordnet sind."),
+
+        Query("/sites", "list_sites", TagSites, "Alle Standorte, auf Wunsch eines Kunden", ApiQueries.SitesAsync).Needs(P.CustomersView),
+        Query("/sites/{id}", "get_site", TagSites, "Ein Standort mit seinen Ansprechpartnern", ApiQueries.SiteAsync).Needs(P.CustomersView),
+        Query("/sites/{id}/fields", "site_fields", TagSites, "Eigene Felder eines Standorts mit ihren Werten", ApiQueries.SiteFieldsAsync).Needs(P.CustomersView),
+        Page("POST", "/customers/{id}/sites", "create_site", TagSites, "Standort anlegen", Customer, "AddSite").Needs(P.CustomersEdit).Rename("name", "siteName").Require("name").Optional("headquarters").Hide("contactName", "contactPosition", "contactPhone", "contactEmail").About("headquarters", "true = Hauptsitz des Kunden."),
+        OnSite("PUT", "", "update_site", "Standort ändern, auch umbenennen oder zu einem anderen Kunden verschieben", "Save").Needs(P.CustomersEdit).Bound().Merge(),
+        Page("PUT", "/customers/{id}/headquarters", "set_headquarters", TagSites, "Hauptsitz eines Kunden festlegen", Customer, "Headquarters").Needs(P.CustomersEdit),
+        OnSite("PUT", "/tags", "set_site_tags", "Tags eines Standorts ersetzen", "Tags").Needs(P.CustomersEdit).Require("tags").About("tags", TagList).About("inherited", "Welche davon an Geräte vererbt werden, durch Komma getrennt."),
+        OnSite("PUT", "/maintenance", "set_site_maintenance", "Wartungsmodus für einen Standort mit allen Geräten setzen oder beenden", "Maintenance").Needs(P.DevicesMaintenance).Hide("back").About("hours", MaintenanceHours),
+        OnSite("PUT", "/armed", "arm_site", "Standort scharfschalten oder in Einrichtung nehmen", "Arm").Needs(P.CustomersSetup).About("armed", "true = scharf: Checks laufen und lösen Alarme aus."),
+        OnSite("PUT", "/vulnerability-display", "set_site_vulnerability_display", "Welche Schwachstellen die Seite des Standorts zeigt", "ShowVulnerabilities").Needs(P.VulnerabilitiesManage).Require("show"),
+        OnSite("POST", "/renew-token", "renew_site_token", "Installations-Token eines Standorts erneuern, das alte gilt danach nicht mehr", "RenewToken").Needs(P.TokensRenew).Risky(),
+        OnSite("DELETE", "", "delete_site", "Standort löschen", "Delete").Needs(P.CustomersDelete).Risky().Hint("Geht nur, solange dem Standort keine Geräte zugeordnet sind."),
+        Page("GET", "/sites/{id}/outages", "site_outages", TagSites, "Ausfälle eines Standorts", "/Sites/Outages").Needs(P.CustomersView).Show<Pages.Sites.OutagesModel>(m => m.Report).About("min", "Nur Ausfälle ab so vielen Minuten."),
+
+        // ---- Eigene Felder ----
+        Page("GET", "/custom-fields", "list_custom_fields", TagFields, "Alle eigenen Felder", "/Settings/Index").Needs(P.CustomFieldsManage).Show<Pages.Settings.IndexModel>(m => m.Data),
+        Page("POST", "/custom-fields", "create_custom_field", TagFields, "Eigenes Feld anlegen", "/Settings/Index", "Save").Needs(P.CustomFieldsManage).Hide("id").Require("name", "techName", "type", "targets"),
+        Page("PUT", "/custom-fields/{id}", "update_custom_field", TagFields, "Eigenes Feld ändern", "/Settings/Index", "Save").Needs(P.CustomFieldsManage).Hint("Alle Angaben ersetzen die bisherigen.").Require("name"),
+        Page("DELETE", "/custom-fields/{id}", "delete_custom_field", TagFields, "Eigenes Feld mit allen Werten löschen", "/Settings/Index", "Delete").Needs(P.CustomFieldsManage).Risky(),
+        Page("GET", "/custom-fields/{id}/usage", "custom_field_usage", TagFields, "Wo ein eigenes Feld verwendet wird", "/Settings/Index", "Usage").Needs(P.CustomFieldsManage),
+        Page("PUT", "/custom-fields/order", "order_custom_fields", TagFields, "Reihenfolge der eigenen Felder ändern", "/Settings/Index", "Order").Needs(P.CustomFieldsManage),
+        Page("POST", "/custom-fields/categories", "create_field_category", TagFields, "Kategorie für eigene Felder anlegen", "/Settings/Index", "Category").Needs(P.CustomFieldsManage).Hide("id").Require("name"),
+        Page("PUT", "/custom-fields/categories/{id}", "rename_field_category", TagFields, "Kategorie für eigene Felder umbenennen", "/Settings/Index", "Category").Needs(P.CustomFieldsManage).Require("name"),
+        Page("DELETE", "/custom-fields/categories/{id}", "delete_field_category", TagFields, "Kategorie für eigene Felder löschen, die Felder bleiben", "/Settings/Index", "DeleteCategory").Needs(P.CustomFieldsManage).Risky(),
+        Page("POST", "/custom-fields/test-script", "test_field_script", TagFields, "Skript eines eigenen Felds auf einem Gerät ausprobieren", "/Settings/Index", "TestScript").Needs(P.CustomFieldsScripts).Risky(),
+        Page("PUT", "/field-values", "set_field_value", TagFields, "Wert eines eigenen Felds setzen, leer = entfernen", "/Settings/FieldValue").Require("scope").OneOf("scope", "customer", "site", "device").About("targetId", "Id des Kunden, Standorts oder Geräts."),
+        Page("PUT", "/field-values/bulk", "set_field_values", TagFields, "Wert eines eigenen Felds an vielen Geräten setzen", "/Settings/FieldValue", "Bulk"),
+        Page("GET", "/field-values/history", "field_value_history", TagFields, "Frühere Werte eines eigenen Felds", "/Settings/FieldValue", "History").Require("scope").OneOf("scope", "customer", "site", "device").About("targetId", "Id des Kunden, Standorts oder Geräts."),
+        Page("GET", "/field-values/fields", "settable_fields", TagFields, "Eigene Felder, die du an Geräten setzen darfst", "/Settings/FieldValue", "Fields"),
+        Page("POST", "/field-values/import/check", "check_field_import", TagFields, "Werte aus einer CSV-Datei prüfen, ohne sie zu übernehmen", "/Settings/FieldValue", "ImportCheck"),
+        Page("POST", "/field-values/import", "import_field_values", TagFields, "Werte aus einer CSV-Datei übernehmen", "/Settings/FieldValue", "Import").Risky(),
+
+        // ---- Tags ----
+        Page("GET", "/tags", "list_tags", TagTags, "Alle Tags mit Farbe und Verwendung", "/Settings/Tags", "List").Needs(P.TagsManage),
+        Page("PUT", "/tags", "save_tag", TagTags, "Tag anlegen, umbenennen oder zuordnen", "/Settings/Tags", "Save").Needs(P.TagsManage),
+        Page("DELETE", "/tags", "delete_tags", TagTags, "Tags überall entfernen", "/Settings/Tags", "Delete").Needs(P.TagsManage).Risky(),
+        Route("PUT", "/tags/color", "set_tag_color", TagTags, "Farbe eines Tags ändern", "/api/tags/color").Needs(P.TagsManage),
+
+        // ---- Wartungsfenster ----
+        Page("GET", "/maintenance-windows/{kind}/{id}", "list_maintenance_windows", TagWindows, "Wartungsfenster eines Kunden, Standorts oder Geräts", "/MaintenanceWindows/Index").Needs(P.DevicesMaintenance).OneOf("kind", WindowKinds),
+        Page("POST", "/maintenance-windows/{kind}/{id}", "create_maintenance_window", TagWindows, "Wartungsfenster anlegen", "/MaintenanceWindows/Index", "Save").Needs(P.DevicesMaintenance).OneOf("kind", WindowKinds).Hide("window").Require("name", "start").About("days", WindowDays).About("start", WindowStart).About("minutes", WindowMinutes),
+        Page("PUT", "/maintenance-windows/{kind}/{id}/{window}", "update_maintenance_window", TagWindows, "Wartungsfenster ändern", "/MaintenanceWindows/Index", "Save").Needs(P.DevicesMaintenance).OneOf("kind", WindowKinds).Require("name", "start").About("days", WindowDays).About("start", WindowStart).About("minutes", WindowMinutes),
+        Page("PUT", "/maintenance-windows/{kind}/{id}/{window}/enabled", "toggle_maintenance_window", TagWindows, "Wartungsfenster ein- oder ausschalten", "/MaintenanceWindows/Index", "Toggle").Needs(P.DevicesMaintenance).OneOf("kind", WindowKinds),
+        Page("DELETE", "/maintenance-windows/{kind}/{id}/{window}", "delete_maintenance_window", TagWindows, "Wartungsfenster löschen", "/MaintenanceWindows/Index", "Delete").Needs(P.DevicesMaintenance).OneOf("kind", WindowKinds).Risky(),
+
+        Net("GET", "", "list_extra_networks", "Zusätzliche Netze, die an einem Gerät, Standort oder Kunden gelten", "/").Needs(P.VpnNetwork),
+        Net("POST", "", "add_extra_networks", "Zusätzliche Netze eintragen", "/add").Require("text").About("text", "Ein Netz je Zeile, dahinter auf Wunsch eine Beschreibung: „10.20.0.0/24 Lager“."),
+        Net("DELETE", "", "remove_extra_network", "Zusätzliches Netz entfernen", "/remove").Hide("on").Require("net").Risky(),
+        Net("PUT", "/enabled", "toggle_extra_network", "Netz von Kunde oder Standort hier aus- oder einschalten", "/toggle").Require("net", "on"),
+        Route("GET", "/extra-networks/device/{id}/check", "check_extra_networks", TagNets, "Prüfen, ob ein Gerät seine zusätzlichen Netze erreicht", "/api/networks/{scope}/{id:guid}/check").With("scope", "device").About("nets", "Nur diese Netze, mit Komma getrennt."),
+    ];
+
+    private const string TagList = "Alle Tags, die gelten sollen. Eine leere Liste entfernt alle.", WindowDays = "Wochentage als Summe: Montag 1, Dienstag 2, Mittwoch 4, Donnerstag 8, Freitag 16, Samstag 32, Sonntag 64.", WindowStart = "Beginn, zum Beispiel 22:00.", WindowMinutes = "Dauer in Minuten.";
+    private static readonly string[] WindowKinds = ["customer", "site", "device", "network"];
+}

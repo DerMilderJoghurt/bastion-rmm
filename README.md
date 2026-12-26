@@ -14,6 +14,7 @@ Eigenes Remote Monitoring & Management: ein Agent für Windows (.NET), Linux und
 - System- und Software-Updates, Dienste, Freigaben, Drucker, Energie, BitLocker, Hyper-V, Terminalserver
 - Schwachstellen (CVEs) erkennen und beheben, mit Prüfung am Gerät
 - Benutzer, Rollen, Rechte je Kunde, Zwei-Faktor-Anmeldung und ein Protokoll über alles
+- API mit Swagger für fast alles, was die Oberfläche kann
 
 > **Stand:** Bastion ist jung und ändert sich schnell. Skripte, Jobs und Patchmanagement fehlen noch, in der Oberfläche steht dort „Folgt“. Die Programme sind nicht mit einem Zertifikat von Microsoft oder Apple signiert, Windows und macOS warnen deshalb beim Installieren von Hand. Der Agent läuft mit vollen Rechten: Probiere ihn erst an Testgeräten aus.
 
@@ -541,6 +542,25 @@ Ein Gerät gilt als **online**, wenn es eine offene Verbindung hat und der letzt
 - **Benachrichtigungen** (`/settings/notifications`): Fehlversuche und Sperren meldet Bastion über Telegram, E-Mail (STARTTLS) oder einen Webhook.
 - **Einbetten**: Andere Seiten dürfen Bastion nur dann in einem Rahmen zeigen, wenn sie unter „Anmeldung“ eingetragen sind.
 - Das **Protokoll** (`/audit`) zeigt Anmeldungen, Fehlversuche und Änderungen an Benutzern, Rechten, Geräten und Kunden (12 Monate).
+
+### API
+
+Ab 0.93.0 lässt sich Bastion über `/api/v1` steuern. Einen API-Key legst du unter Einstellungen → „API“ an, dafür braucht es das Recht „API-Keys verwalten“. Der Key hat eine Rolle und darf genau, was sie darf, auch bei auf einzelne Kunden beschränkten Rechten. Am besten bekommt jeder Zweck einen eigenen Key mit einer eigenen, kleinen Rolle.
+
+```bash
+curl -H "Authorization: Bearer bst_…" https://<dein-server>/api/v1/me
+curl -H "Authorization: Bearer bst_…" "https://<dein-server>/api/v1/devices?state=offline"
+curl -X PUT -H "Authorization: Bearer bst_…" -H "Content-Type: application/json" \
+     -d '{"notes":"Steht im Serverraum"}' https://<dein-server>/api/v1/devices/<id>/notes
+```
+
+- **Swagger** steht unter `/api/docs`, nur für angemeldete Benutzer. „Try it out“ ruft Bastion wirklich auf. Die Beschreibung liegt unter `/api/v1/openapi.json`, mit `?lang=en` auf Englisch.
+- **Antworten** sind JSON. Beim Ändern steht `ok` und eine Meldung darin, bei Fehlern `error` mit einem Statuscode ab 400. Eine unbekannte Angabe ist ein Fehler, sie geht nicht still unter.
+- **Ändern** lässt stehen, was der Aufruf nicht nennt. Ausnahmen stehen bei der Funktion.
+- **Kennwörter und Schlüssel** nimmt die API an, gibt sie aber nie heraus. Was sonst fehlt, steht mit Grund auf der Einstellungsseite und in `Api/ApiLeftOut.cs`.
+- **Zugriff**: Die Regeln unter Einstellungen → „Zugriff“ gelten auch für die API. Falsche Keys zählen als Fehlversuch. Je Key sind 300 Anfragen in der Minute möglich, danach kommt 429.
+
+Die API hat keine eigene Logik: `Api/ApiRunner.cs` ruft im selben Prozess denselben Handler auf wie die Seite. Eine Funktion ist eine Zeile in `Api/Operations/`, ihre Angaben liest Bastion aus dem Handler. Kommt in der Oberfläche ein Handler dazu, verlangt ein Test die passende Zeile oder einen Eintrag in `Api/ApiLeftOut.cs`.
 
 ## Server betreiben (Docker)
 

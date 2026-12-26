@@ -89,6 +89,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<AuditEntity> AuditLog => Set<AuditEntity>();
     public DbSet<IpBlockEntity> IpBlocks => Set<IpBlockEntity>();
     public DbSet<LoginAttemptEntity> LoginAttempts => Set<LoginAttemptEntity>();
+    public DbSet<ApiKeyEntity> ApiKeys => Set<ApiKeyEntity>();
     public DbSet<WorkTimeEntity> WorkTimes => Set<WorkTimeEntity>();
     public DbSet<InstallTokenEntity> InstallTokens => Set<InstallTokenEntity>();
     public DbSet<AssignmentRuleEntity> AssignmentRules => Set<AssignmentRuleEntity>();
@@ -951,6 +952,22 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.By).HasMaxLength(64);
             e.HasIndex(x => x.Address).IsUnique();
         });
+        modelBuilder.Entity<ApiKeyEntity>(e =>
+        {
+            e.ToTable("api_keys");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.Prefix).IsUnique();
+            e.Property(x => x.Name).HasMaxLength(54);
+            e.Property(x => x.Prefix).HasMaxLength(16);
+            e.Property(x => x.AllowedIps).HasMaxLength(4000);
+            e.Property(x => x.Language).HasMaxLength(16);
+            e.Property(x => x.CreatedBy).HasMaxLength(64);
+            e.Property(x => x.RevokedBy).HasMaxLength(64);
+            e.Property(x => x.LastIp).HasMaxLength(64);
+            // Eine Rolle, die noch ein Key benutzt, lässt sich nicht löschen.
+            e.HasOne(x => x.Role).WithMany().HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Restrict);
+        });
+
         modelBuilder.Entity<LoginAttemptEntity>(e =>
         {
             e.ToTable("login_attempts");

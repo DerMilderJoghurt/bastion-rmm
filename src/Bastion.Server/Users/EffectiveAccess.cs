@@ -50,6 +50,10 @@ public sealed class EffectiveAccess
         => _global.Contains(permission) ? null
             : _perCustomer.TryGetValue(permission, out var set) ? set : new HashSet<Guid>();
 
+    /// <summary>Enthält dieser Zugang alles, was der andere darf? Wer einen API-Key anlegt, gibt damit nie mehr weiter, als er selbst darf.</summary>
+    public bool Covers(EffectiveAccess other)
+        => (!other.IsFullAccess || IsFullAccess) && other.List().All(p => HasGlobal(p.Permission) || p.Customers is { } customers && customers.All(c => Has(p.Permission, c)));
+
     /// <summary>Alle wirksamen Rechte mit ihrem Geltungsbereich, z. B. für die Anzeige.</summary>
     public IEnumerable<(string Permission, IReadOnlySet<Guid>? Customers)> List()
         => Permissions.All.Select(p => p.Key).Where(HasAny).Select(p => (p, CustomerIds(p)));

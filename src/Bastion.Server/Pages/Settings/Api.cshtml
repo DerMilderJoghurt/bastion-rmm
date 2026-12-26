@@ -1,0 +1,140 @@
+@page "/settings/api"
+@model Bastion.Server.Pages.Settings.ApiModel
+@using Bastion.Server.Api
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "API";
+    Microsoft.AspNetCore.Html.IHtmlContent Ico(string path) => new Microsoft.AspNetCore.Html.HtmlString($"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{path}\" /></svg>");
+    string Stamp(DateTimeOffset t) => t.ToLocalTime().ToString("dd.MM.yyyy HH:mm");
+    var states = ApiKeys.States.ToDictionary(s => s.Key);
+}
+@if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
+@if (Model.Error is not null) { <div class="notice warn-box" data-toast="error">@Model.Error</div> }
+<div class="page-head"><div><h1>API</h1><p class="summary">Bastion aus Skripten und anderen Programmen steuern</p></div></div>
+
+<section class="card block" id="rest">
+    <h2 class="block-title">REST-API</h2>
+    <p class="muted">Mit einem API-Key steuern Programme wie n8n oder Home Assistant und eigene Skripte Bastion. Jeder Key hat eine Rolle und damit genau deren Rechte und Kunden. Was er tut, steht im Activity Feed.</p>
+    <div class="install-field"><span>Adresse</span><code>@Data(Model.Address)</code><button type="button" class="icon-button" data-copy-value="@Model.Address" aria-label="Kopieren" data-tip="Kopieren">@Ico("M9 9h11v11H9zM5 15H4V4h11v1")</button></div>
+    <div class="install-field"><span>Anmeldung</span><code>@Data("Authorization: Bearer <API-Key>")</code><button type="button" class="icon-button" data-copy-value="Authorization: Bearer " aria-label="Kopieren" data-tip="Kopieren">@Ico("M9 9h11v11H9zM5 15H4V4h11v1")</button></div>
+    <p class="button-row"><a class="button" href="/api/docs" target="_blank" rel="noopener">@Ico("M5 4h11l3 3v13H5zM9 11h6M9 15h6") Swagger öffnen</a> <a class="button secondary" href="@ApiEndpoints.Document" target="_blank" rel="noopener">openapi.json</a></p>
+    <details class="api-key-more">
+        <summary>Was nicht über die API geht</summary>
+        <ul class="api-left-out">
+            @foreach (var c in ApiLeftOut.Closed) { <li><strong>@c.Title</strong><div class="muted fine">@c.Reason</div></li> }
+        </ul>
+    </details>
+</section>
+
+<section class="card block" id="keys" data-api-keys data-totp="@(Model.HasTotp ? "1" : "0")" data-passkey="@(Model.HasPasskey ? "1" : "0")">
+    @Html.AntiForgeryToken()
+    <div class="block-head"><h2 class="block-title">API-Keys</h2><button type="button" class="button small" data-key-new>@Ico("M12 5v14M5 12h14") API-Key anlegen</button></div>
+    @if (Model.Rows.Count == 0) { <p class="empty flat">Noch keine API-Keys.</p> }
+    else
+    {
+        <div class="table-scroll"><table class="devices act-fixed" data-cols="api-keys" data-paged="api-keys" data-bulk="API-Key|API-Keys" data-bulk-verb="entfernen" data-bulk-text="Programme mit diesen Keys haben danach keinen Zugriff mehr. Was sie getan haben, bleibt im Activity Feed.">
+            <thead><tr><th class="sel"></th><th>Name</th><th>Status</th><th>Zuletzt benutzt</th><th>Rolle</th><th>Gültig bis</th><th>Erlaubte Adressen</th><th>Erstellt</th><th data-filter="off"></th></tr></thead>
+            <tbody>
+            @foreach (var (k, mine) in Model.Rows)
+            {
+                var state = states[k.State];
+                var last = ApiKeys.LastDay(k.ExpiresUtc);
+                <tr>
+                    <td class="sel"></td>
+                    <td data-filter="@k.Name"><strong>@Data(k.Name)</strong><div class="muted fine mono">@Data(k.Prefix)…</div></td>
+                    <td data-filter="@state.Label"><span class="badge @state.Badge">@state.Label</span>@if (k.State == ApiKeys.Paused && k.PauseUntilUtc is { } until) { <div class="muted fine">bis @Stamp(until)</div> }</td>
+                    <td class="nowrap" data-sort="@(k.LastUsedUtc?.ToUnixTimeSeconds() ?? 0)">@if (k.LastUsedUtc is { } used) { @Stamp(used) <div class="muted fine">@Data(k.LastIp) · @(k.Uses == 1 ? "1 Aufruf" : $"{Numbers.Here(k.Uses)} Aufrufe")</div> } else { <span class="muted">noch nie</span> }</td>
+                    <td>@Data(k.Role)</td>
+                    <td class="nowrap" data-sort="@(k.ExpiresUtc?.ToUnixTimeSeconds() ?? long.MaxValue)">@(last?.ToString("dd.MM.yyyy") ?? "unbegrenzt")</td>
+                    <td data-filter="@string.Join(", ", k.AllowedIps)">@if (k.AllowedIps.Count == 0) { <span class="muted">alle</span> } else { foreach (var ip in k.AllowedIps.Take(3)) { <div class="mono fine">@Data(ip)</div> } if (k.AllowedIps.Count > 3) { <div class="muted fine">und @(k.AllowedIps.Count - 3) weitere</div> } }</td>
+                    <td class="nowrap" data-sort="@k.CreatedUtc.ToUnixTimeSeconds()">@Stamp(k.CreatedUtc)<div class="muted fine">von @Data(k.CreatedBy)</div></td>
+                    <td class="live-actions">
+                        <a class="icon-button" href="/audit?actor=@Uri.EscapeDataString(ApiKeys.UserPrefix + k.Name)" aria-label="Activity Feed zu @k.Name" data-tip="Activity Feed">@Ico("M4 6h16M4 12h16M4 18h10")</a>
+                        @if (mine && k.RevokedUtc is null)
+                        {
+                            <button type="button" class="icon-button" data-key-show="@k.Id" data-key-name="@k.Name" aria-label="@k.Name anzeigen" data-tip="Anzeigen">@Ico("M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z")</button>
+                            <button type="button" class="icon-button" data-key-edit="@k.Id" aria-label="@k.Name bearbeiten" data-tip="Bearbeiten">@Ico("M4 20h4L19 9l-4-4L4 16zM13 7l4 4")</button>
+                        }
+                        @if (k.RevokedUtc is null)
+                        {
+                            <form method="post" asp-page-handler="Revoke" asp-route-id="@k.Id" class="inline-form" data-ask="API-Key „@k.Name“ widerrufen? Programme mit diesem Key verlieren sofort den Zugriff. Das lässt sich nicht rückgängig machen."><button type="submit" class="icon-button danger" aria-label="@k.Name widerrufen" data-tip="Widerrufen">@Ico("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM5.6 5.6l12.8 12.8")</button></form>
+                        }
+                        <form method="post" asp-page-handler="Delete" asp-route-id="@k.Id" class="inline-form" data-bulk-name="@k.Name" data-ask="API-Key „@k.Name“ entfernen? Er funktioniert sofort nicht mehr und verschwindet aus der Liste. Was er getan hat, bleibt im Activity Feed."><button type="submit" class="icon-button danger" aria-label="@k.Name entfernen" data-tip="Entfernen">@Ico("M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3")</button></form>
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table></div>
+    }
+</section>
+
+<dialog class="modal wide" id="api-key-dialog" aria-labelledby="api-key-title">
+    <form class="modal-body api-key-form" autocomplete="off">
+        <div class="modal-head"><h2 id="api-key-title">API-Key anlegen</h2><button type="button" class="icon-button" data-key-close aria-label="Schließen">@Ico("M6 6l12 12M18 6L6 18")</button></div>
+        <div data-key-fields>
+            <div class="notify-pair even">
+                <label class="field">Name <input name="name" maxlength="54" required autocomplete="off" placeholder="n8n" /></label>
+                <label class="field">Rolle
+                    <select name="role" class="select" required>
+                        <option value="">Rolle wählen …</option>
+                        @foreach (var r in Model.Roles) { <option value="@r.Id">@Data(r.Name)</option> }
+                    </select>
+                    <span class="fine">Zur Wahl stehen Rollen, deren Rechte du selbst hast. Für einen Key lohnt sich eine <a href="/settings/roles">eigene Rolle</a>.</span>
+                </label>
+                <label class="field">Gültig bis <input type="date" name="expires" /><span class="fine">Leer gilt der Key unbegrenzt.</span></label>
+                <label class="field">Nur von diesen Adressen <input name="ips" spellcheck="false" autocomplete="off" placeholder="192.0.2.10, 198.51.100.0/24" /><span class="fine">Leer gilt er von überall. Mehrere mit Komma trennen.</span></label>
+            </div>
+            <details class="api-key-more" data-key-more>
+                <summary>Weitere Einstellungen</summary>
+                <label class="check"><input type="checkbox" name="disabled" /> Key ist deaktiviert</label>
+                <div class="notify-pair even">
+                    <label class="field">Pause ab <input type="datetime-local" name="pauseFrom" /></label>
+                    <label class="field">Pause bis <input type="datetime-local" name="pauseUntil" /></label>
+                </div>
+                <label class="field">Sprache der Antworten
+                    <select name="language" class="select">
+                        <option value="">Wie im Aufruf gewünscht</option>
+                        @foreach (var l in Model.Languages) { <option value="@l.Code">@Data(l.Name)</option> }
+                    </select>
+                </label>
+                <div class="field"><span>Zeiten, zu denen der Key gilt</span>
+                    <div data-key-windows></div>
+                    <span class="fine">Ohne Zeitfenster gilt er immer.</span>
+                    <div><button type="button" class="button secondary small" data-key-window-add>@Ico("M12 5v14M5 12h14") Zeitfenster hinzufügen</button></div>
+                </div>
+            </details>
+        </div>
+        <div class="install-result" data-key-result hidden>
+            <h3>@Ico("M5 12l5 5 9-10") <span data-key-result-title></span></h3>
+            <p class="fine" data-key-result-text></p>
+            <div class="install-field api-key-secret"><code data-key-secret></code><button type="button" class="icon-button" data-key-copy aria-label="Kopieren" data-tip="Kopieren">@Ico("M9 9h11v11H9zM5 15H4V4h11v1")</button></div>
+            <div class="install-field api-key-secret"><code data-key-curl data-address="@Model.Address"></code></div>
+        </div>
+        <p class="error" data-key-error hidden></p>
+        <div class="modal-actions"><button type="button" class="button secondary" data-key-close data-key-cancel>Abbrechen</button><button type="submit" class="button" data-key-save>Anlegen</button></div>
+    </form>
+</dialog>
+
+<dialog class="modal" id="api-show-dialog" aria-labelledby="api-show-title" data-no-draft>
+    <form class="modal-body" autocomplete="off">
+        <div class="modal-head"><h2 id="api-show-title">API-Key anzeigen</h2><button type="button" class="icon-button" data-key-close aria-label="Schließen">@Ico("M6 6l12 12M18 6L6 18")</button></div>
+        <div data-show-fields>
+            <p class="muted">Bestätige, dass du es bist. Das Anzeigen steht im Activity Feed.</p>
+            @if (Model.HasTotp || !Model.HasPasskey)
+            {
+                <label class="field">Dein Passwort <input type="password" name="password" autocomplete="current-password" required /></label>
+                @if (Model.HasTotp) { <label class="field">Code aus der App oder Wiederherstellungscode <input name="code" inputmode="text" autocomplete="one-time-code" required /></label> }
+            }
+            @if (Model.HasPasskey) { <button type="button" class="button secondary" data-show-passkey>@Ico("M15 7a4 4 0 1 1-3.9 4.9L4 19v2h3v-2h2v-2h2l1.1-1.1A4 4 0 0 1 15 7z") Mit Passkey bestätigen</button> }
+        </div>
+        <div class="install-result" data-show-result hidden>
+            <div class="install-field api-key-secret"><code data-show-secret></code><button type="button" class="icon-button" data-show-copy aria-label="Kopieren" data-tip="Kopieren">@Ico("M9 9h11v11H9zM5 15H4V4h11v1")</button></div>
+            <p class="fine">Das Fenster schließt sich nach 60 Sekunden.</p>
+        </div>
+        <p class="error" data-show-error hidden></p>
+        <div class="modal-actions"><button type="button" class="button secondary" data-key-close data-show-cancel>Abbrechen</button>@if (Model.HasTotp || !Model.HasPasskey) { <button type="submit" class="button" data-show-save>Anzeigen</button> }</div>
+    </form>
+</dialog>
+<script type="application/json" id="api-keys-data">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Rows.Where(r => r.Mine && r.Key.RevokedUtc is null).Select(r => ApiModel.Edit(r.Key)), System.Text.Json.JsonSerializerOptions.Web))</script>
+<script src="~/js/webauthn.js" asp-append-version="true"></script>
+<script src="~/js/api-keys.js" asp-append-version="true"></script>

@@ -42,7 +42,7 @@ public static class UpkeepEndpoints
         var api = app.MapGroup("/api/maintenance").RequireAuthorization().AddEndpointFilter(GuardAsync).AddEndpointFilter(async (context, next) =>
         {
             var users = context.HttpContext.RequestServices.GetRequiredService<UserAccess>();
-            if (users.UserId is null) return Results.Unauthorized();
+            if (users.ActorId is null) return Results.Unauthorized();
             return (await users.GetAsync(context.HttpContext.RequestAborted)).HasGlobal(Permissions.SystemMaintain) ? await next(context) : Results.Forbid();
         });
         api.MapGet("/", (BackupService backups) => Results.Json(new { job = backups.Job, backups = backups.List().Select(b => new { b.Name, b.Size, b.CreatedUtc, b.Version, Reason = BackupReasons.Label(b.Reason), b.Problem }) }));

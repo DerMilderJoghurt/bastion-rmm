@@ -111,6 +111,8 @@ public static class Permissions
     public const string AuditView = "audit.view";
     /// <summary>Kommt dem Vollzugriff gleich: Wer eine Sicherung einspielt, bestimmt damit auch alle Benutzer und Rechte.</summary>
     public const string SystemMaintain = "system.maintain";
+    /// <summary>Wer das hat, kann jede Rolle weitergeben, die er selbst abdeckt.</summary>
+    public const string ApiManage = "api.manage";
     public const string AssignmentsView = "assignments.view";
     public const string AssignmentsEdit = "assignments.edit";
     public const string SettingsManage = "settings.manage";
@@ -223,6 +225,7 @@ public static class Permissions
         new(UsersView, "Verwaltung", "Benutzer ansehen", "Benutzer, Rollen und deren Rechte anzeigen.", false, []),
         new(UsersManage, "Verwaltung", "Benutzer verwalten", "Benutzer und Rollen anlegen, ändern, löschen und Rechte vergeben.", false, [UsersView]),
         new(SystemMaintain, "Verwaltung", "Wartung und Sicherung", "Bastion sichern und Sicherungen einspielen, neu starten, nach Updates suchen und sie installieren. Eine Sicherung enthält alles, auch Benutzer und Schlüssel, deshalb kommt dieses Recht dem Vollzugriff gleich. Nach dem Update nur im Vollzugriff enthalten.", false, []),
+        new(ApiManage, "Verwaltung", "API-Keys verwalten", "API-Keys anlegen, anzeigen, ändern, widerrufen und entfernen. Ein Key bekommt höchstens die Rechte, die man selbst hat. Nach dem Update nur im Vollzugriff enthalten.", false, []),
         new(AuditView, "Verwaltung", "Protokoll ansehen", "Anmeldungen und Änderungen im Protokoll ansehen.", false, []),
     ];
 

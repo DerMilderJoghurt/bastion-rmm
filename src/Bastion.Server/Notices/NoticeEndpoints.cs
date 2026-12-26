@@ -28,7 +28,7 @@ public static class NoticeEndpoints
                 catch (AntiforgeryValidationException) { return Results.BadRequest(); }
             }
             var users = http.RequestServices.GetRequiredService<UserAccess>();
-            if (users.UserId is null) return Results.Unauthorized();
+            if (users.ActorId is null) return Results.Unauthorized();
             return (await users.GetAsync(http.RequestAborted)).HasAny(Permissions.DevicesMessage) ? await next(context) : Results.Forbid();
         });
 
@@ -73,14 +73,14 @@ public static class NoticeEndpoints
             if (!tracker.IsConnected(id))
             {
                 // Wer sich dort anmeldet, steht noch nicht fest. Sie geht deshalb an alle.
-                var waits = await notices.SendAsync(db, [agent], null, users.UserId!.Value, Author(http, users), Title(request), Text(request), request.Timeout, request.Reply && await notices.ReplyProblemAsync(db, agent, ct) is null, [], true, ct);
+                var waits = await notices.SendAsync(db, [agent], null, users.ActorId!.Value, Author(http, users), Title(request), Text(request), request.Timeout, request.Reply && await notices.ReplyProblemAsync(db, agent, ct) is null, [], true, ct);
                 await audit.WriteAsync("device.message", agent, $"Vorgemerkt, bis das Gerät online ist: {Short(waits.Text)}", ct);
                 return Results.Json(new { ok = true, message = "Das Gerät ist offline. Die Nachricht erscheint, sobald es sich meldet.", id = waits.Id });
             }
             var accounts = (request.Accounts ?? []).Select(a => a.Trim()).Where(a => a.Length is > 0 and <= ChatLimits.Account).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (request.Accounts is { Count: > 0 } && accounts.Count == 0) return No("Es ist niemand ausgewählt.");
             var reply = request.Reply && await notices.ReplyProblemAsync(db, agent, ct) is null;
-            var notice = await notices.SendAsync(db, [agent], null, users.UserId!.Value, Author(http, users), Title(request), Text(request), request.Timeout, reply, accounts, false, ct);
+            var notice = await notices.SendAsync(db, [agent], null, users.ActorId!.Value, Author(http, users), Title(request), Text(request), request.Timeout, reply, accounts, false, ct);
             await notices.DeliverAsync(notice, [id], accounts, users.UserName);
             var rows = await db.NoticeRecipients.AsNoTracking().Where(r => r.NoticeId == notice.Id).ToListAsync(CancellationToken.None);
             var failed = rows.All(r => r.State == NoticeStates.Failed) ? rows[0].Info : null;
@@ -98,7 +98,7 @@ public static class NoticeEndpoints
                 .Where(a => request.Target is not ("Workstation" or "Server") || a.ServerLike == (request.Target == "Server")).ToList();
             var online = agents.Where(a => tracker.IsConnected(a.Id)).Select(a => a.Id).ToList();
             if (agents.Count == 0 || online.Count == 0 && !request.Later) return No("Keines der gewählten Geräte ist online, es wurde nichts gesendet.");
-            var notice = await notices.SendAsync(db, agents, id, users.UserId!.Value, Author(http, users), Title(request), Text(request), request.Timeout, request.Reply, [], request.Later, ct);
+            var notice = await notices.SendAsync(db, agents, id, users.ActorId!.Value, Author(http, users), Title(request), Text(request), request.Timeout, request.Reply, [], request.Later, ct);
             var user = users.UserName;
             _ = Task.Run(() => notices.DeliverAsync(notice, online, [], user), CancellationToken.None); // wie weit es ist, zeigt die Übersicht
             await audit.WriteAsync("customer.message", customer, $"an {online.Count} von {agents.Count} Geräten{(request.Later && online.Count < agents.Count ? ", die übrigen bekommen sie, sobald sie online sind" : "")}: {Short(notice.Text)}", ct);
@@ -120,7 +120,7 @@ public static class NoticeEndpoints
             var agents = await Devices(db, await users.GetAsync(ct)).Where(a => ids.Contains(a.Id) && a.RemovalRequestedUtc == null).ToListAsync(ct);
             var online = agents.Where(a => tracker.IsConnected(a.Id)).Select(a => a.Id).ToHashSet();
             if (agents.Count == 0 || online.Count == 0 && !request.Later) return No(agents.Count == 0 ? "An keines der markierten Geräte kannst du eine Nachricht senden." : "Keines der markierten Geräte ist online, es wurde nichts gesendet.");
-            var notice = await notices.SendAsync(db, agents, null, users.UserId!.Value, Author(http, users), Title(request), Text(request), request.Timeout, request.Reply, [], request.Later, ct);
+            var notice = await notices.SendAsync(db, agents, null, users.ActorId!.Value, Author(http, users), Title(request), Text(request), request.Timeout, request.Reply, [], request.Later, ct);
             var user = users.UserName;
             _ = Task.Run(() => notices.DeliverAsync(notice, online.ToList(), [], user), CancellationToken.None); // wie weit es ist, zeigt die Übersicht
             foreach (var a in agents.Where(a => request.Later || online.Contains(a.Id))) await audit.WriteAsync("device.message", a, (online.Contains(a.Id) ? "" : "Vorgemerkt, bis das Gerät online ist: ") + Short(notice.Text), ct);

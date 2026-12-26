@@ -11,19 +11,26 @@ public sealed class UserAccess(IHttpContextAccessor http, BastionDbContext db)
     public const string UserIdClaim = "bastion:uid";
     public const string StampClaim = "bastion:stamp";
 
+    /// <summary>Kommt die Anfrage mit einem API-Key, dessen Id und Rolle (ab 0.93.0).</summary>
+    public const string ApiKeyClaim = "bastion:apikey", ApiRoleClaim = "bastion:apirole";
+
     private EffectiveAccess? _access;
 
     public Guid? UserId => GetUserId(http.HttpContext?.User);
+    public Guid? ApiKeyId => Id(http.HttpContext?.User, ApiKeyClaim);
+    /// <summary>Wer handelt: der Benutzer oder der API-Key. Beides sind eindeutige Ids.</summary>
+    public Guid? ActorId => UserId ?? ApiKeyId;
     public string UserName => http.HttpContext?.User.Identity?.Name ?? "";
 
-    public static Guid? GetUserId(ClaimsPrincipal? user)
-        => Guid.TryParse(user?.FindFirst(UserIdClaim)?.Value, out var id) ? id : null;
+    public static Guid? GetUserId(ClaimsPrincipal? user) => Id(user, UserIdClaim);
+    private static Guid? Id(ClaimsPrincipal? user, string claim) => Guid.TryParse(user?.FindFirst(claim)?.Value, out var id) ? id : null;
 
     public async Task<EffectiveAccess> GetAsync(CancellationToken ct = default)
     {
         if (_access is not null) return _access;
-        var id = UserId;
-        _access = id is null ? EffectiveAccess.None : new EffectiveAccess(await LoadGrantsAsync(db, id.Value, ct));
+        _access = UserId is { } id ? new EffectiveAccess(await LoadGrantsAsync(db, id, ct))
+            : ApiKeyId is not null && Id(http.HttpContext?.User, ApiRoleClaim) is { } role ? await RoleAsync(db, role, ct)
+            : EffectiveAccess.None;
         return _access;
     }
 
@@ -65,6 +72,10 @@ public sealed class UserAccess(IHttpContextAccessor http, BastionDbContext db)
             .ToListAsync(ct);
         return rows.Select(r => (r.Permission, r.CustomerId)).ToList();
     }
+
+    /// <summary>Was eine Rolle für sich allein erlaubt.</summary>
+    public static async Task<EffectiveAccess> RoleAsync(BastionDbContext db, Guid role, CancellationToken ct)
+        => new((await db.PermissionGrants.AsNoTracking().Where(g => g.RoleId == role).Select(g => new { g.Permission, g.CustomerId }).ToListAsync(ct)).Select(g => (g.Permission, g.CustomerId)));
 
     /// <summary>Geräte, auf die der Benutzer mit diesem Recht zugreifen darf.</summary>
     public static IQueryable<AgentEntity> FilterDevices(IQueryable<AgentEntity> query, EffectiveAccess access, string permission)

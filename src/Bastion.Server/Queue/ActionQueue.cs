@@ -55,7 +55,7 @@ public sealed class ActionQueue(IServiceScopeFactory scopes, AgentConnectionTrac
         var source = QueueRules.SourceOf(kind);
         var row = new QueuedActionEntity
         {
-            Id = Guid.CreateVersion7(), AgentId = agent.Id, Kind = kind, Action = action, Details = Clip(details, 2000), Permission = permission, UserId = access.UserId, UserName = Clip(access.UserName, 64),
+            Id = Guid.CreateVersion7(), AgentId = agent.Id, Kind = kind, Action = action, Details = Clip(details, 2000), Permission = permission, UserId = access.UserId, ApiKeyId = access.ApiKeyId, UserName = Clip(access.UserName, 64),
             ArgsProtected = _protector.Protect(JsonSerializer.Serialize(args)), SeenJson = source is null ? null : QueueRules.Find(kind, args, (await SnapshotStore.LoadAsync(db, agent, source, ct)).Json),
             CreatedUtc = now, ExpiresUtc = now + settings.For(kind),
         };
@@ -240,7 +240,9 @@ public sealed class ActionQueue(IServiceScopeFactory scopes, AgentConnectionTrac
 
     /// <summary>Gilt das Recht noch? Zwischen Vormerken und Ausführen können Wochen liegen.</summary>
     internal static async Task<bool> AllowedAsync(BastionDbContext db, QueuedActionEntity row, AgentEntity agent, CancellationToken ct)
-        => row.UserId is { } user && await db.Users.AnyAsync(u => u.Id == user && !u.Disabled, ct) && new EffectiveAccess(await UserAccess.LoadGrantsAsync(db, user, ct)).Has(row.Permission, agent.Site?.CustomerId);
+        => (row.UserId is { } user && await db.Users.AnyAsync(u => u.Id == user && !u.Disabled, ct) ? new EffectiveAccess(await UserAccess.LoadGrantsAsync(db, user, ct))
+            : row.ApiKeyId is { } key ? await Api.ApiKeys.AccessLaterAsync(db, key, ct)
+            : EffectiveAccess.None).Has(row.Permission, agent.Site?.CustomerId);
 
     private static async Task LaterAsync(BastionDbContext db, QueuedActionEntity row, string message, CancellationToken ct)
     {

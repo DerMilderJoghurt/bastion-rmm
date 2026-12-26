@@ -19,6 +19,8 @@ public sealed class QueuedActionEntity
     /// <summary>Recht, das dafür nötig ist. Es muss auch beim Ausführen noch bestehen.</summary>
     public string Permission { get; set; } = "";
     public Guid? UserId { get; set; }
+    /// <summary>Kam der Auftrag über die API, der Key dazu (ab 0.93.0).</summary>
+    public Guid? ApiKeyId { get; set; }
     public string UserName { get; set; } = "";
     public DateTimeOffset CreatedUtc { get; set; }
     public DateTimeOffset ExpiresUtc { get; set; }

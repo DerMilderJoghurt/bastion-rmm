@@ -1,0 +1,45 @@
+/* Swagger in den Farben von Bastion (ab 0.93.0) */
+.api-docs { height: auto; min-height: 100%; }
+.api-docs-top { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.api-docs-top .tokens-search { flex: 0 1 320px; }
+.api-docs-note { max-width: 1460px; margin: 14px auto 0; padding: 0 20px; }
+.api-docs .swagger-ui, .api-docs .swagger-ui :is(.info, .opblock-tag, .btn, table, label, select, input, h3, h4, h5, p, li, .opblock-summary-description, .response-col_status) { font-family: inherit; }
+.api-docs .swagger-ui { color: var(--ink); }
+.api-docs .swagger-ui .filter-container { display: none; }
+.api-docs .swagger-ui .wrapper { max-width: 1460px; }
+.api-docs .swagger-ui .info { margin: 20px 0; }
+.api-docs .swagger-ui .scheme-container { padding: 14px 0; background: transparent; box-shadow: none; }
+.api-docs .swagger-ui .servers-title, .api-docs .swagger-ui .servers { display: none; }
+.api-docs .swagger-ui :is(.info .title, .info p, .info li, .info table, .opblock-tag, .opblock-tag small, .opblock .opblock-summary-operation-id, .opblock .opblock-summary-path, .opblock .opblock-summary-path__deprecated,
+    .opblock-description-wrapper p, .opblock-external-docs-wrapper p, .opblock-title_normal p, .opblock .opblock-section-header h4, .opblock .opblock-section-header > label, .tab li, .tab li button.tablinks,
+    table thead tr th, table thead tr td, .parameter__name, .response-col_status, .response-col_links, .responses-inner h4, .responses-inner h5, .model-title, .model, .btn, label, .markdown p, .markdown li, .renderedMarkdown p, .renderedMarkdown li,
+    .dialog-ux .modal-ux-header h3, .dialog-ux .modal-ux-content p, .dialog-ux .modal-ux-content h4, .response-control-media-type__title, .responses-table .response-col_description, .response-col_description__inner p, .errors-wrapper) { color: var(--ink); }
+.api-docs .swagger-ui :is(.opblock .opblock-summary-description, .parameter__type, .parameter__in, .parameter__extension, .prop-format, .model .property.primitive, .model-hint) { color: var(--muted); }
+.api-docs .swagger-ui .prop-type { color: var(--brand-hi); }
+.api-docs .swagger-ui .info a { color: var(--brand-hi); }
+.api-docs .swagger-ui .info .title { font-size: 26px; }
+.api-docs .swagger-ui .info .title small { background: var(--elevated); }
+.api-docs .swagger-ui .info .title small pre { color: var(--muted); }
+.api-docs .swagger-ui .opblock-tag { padding: 9px 12px 9px 10px; font-size: 16px; }
+.api-docs .swagger-ui .opblock-tag a { color: var(--ink); }
+.api-docs .swagger-ui :is(.opblock .opblock-section-header, .dialog-ux .modal-ux, .dialog-ux .modal-ux-header, .model-box, .json-schema-2020-12) { background: var(--card); box-shadow: none; }
+.api-docs .swagger-ui :is(.opblock-tag, .dialog-ux .modal-ux, .dialog-ux .modal-ux-header, table thead tr td, table thead tr th) { border-color: var(--line); }
+.api-docs .swagger-ui :is(input[type="text"], input[type="password"], input[type="email"], input[type="file"], input[type="search"], textarea, select) { border: 1px solid var(--line); border-radius: 8px; background-color: var(--app); color: var(--ink); }
+.api-docs .swagger-ui :is(input, textarea, select):disabled { opacity: .7; }
+.api-docs .swagger-ui .btn { border-color: var(--line); box-shadow: none; }
+.api-docs .swagger-ui .btn.authorize { border-color: var(--brand); color: var(--brand-hi); }
+.api-docs .swagger-ui .btn.authorize span { padding: 4px 12px 0 0; }
+.api-docs .swagger-ui .btn.authorize svg { color: var(--brand-hi); }
+.api-docs .swagger-ui .btn.execute { border-color: var(--brand); background: var(--brand); color: var(--on-brand); }
+.api-docs .swagger-ui :is(button, a) svg { color: var(--muted); }
+.api-docs .swagger-ui .opblock { border-radius: 8px; box-shadow: none; }
+.api-docs .swagger-ui .opblock.opblock-get { border-color: rgba(59, 130, 246, .35); background: rgba(59, 130, 246, .07); }
+.api-docs .swagger-ui .opblock.opblock-post { border-color: rgba(34, 197, 94, .35); background: rgba(34, 197, 94, .07); }
+.api-docs .swagger-ui .opblock.opblock-put { border-color: rgba(245, 158, 11, .35); background: rgba(245, 158, 11, .07); }
+.api-docs .swagger-ui .opblock.opblock-delete { border-color: rgba(239, 68, 68, .35); background: rgba(239, 68, 68, .07); }
+.api-docs .swagger-ui :is(.markdown code, .renderedMarkdown code) { background: var(--elevated); color: var(--ink); }
+.api-docs .swagger-ui .opblock-body pre.microlight, .api-docs .swagger-ui .highlight-code > .microlight { border-radius: 8px; background: #0b0e10 !important; }
+.api-docs .swagger-ui .opblock .tab-header .tab-item.active h4 span::after { background: var(--brand); }
+.api-docs .swagger-ui .parameter__name.required::after, .api-docs .swagger-ui .parameter__name.required span { color: var(--bad); }
+.api-docs .swagger-ui .loading-container .loading::after { color: var(--ink); }
+.api-docs .swagger-ui .dialog-ux .backdrop-ux { background: rgba(0, 0, 0, .55); }

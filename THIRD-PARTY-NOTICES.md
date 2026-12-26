@@ -25,6 +25,7 @@ Bastion RMM steht unter der [AGPL-3.0](LICENSE). Die folgenden Teile stammen von
 | pako (in noVNC) | MIT, Zlib | `src/Bastion.Server/wwwroot/lib/novnc/vendor/pako/LICENSE` |
 | xterm.js | MIT | `src/Bastion.Server/wwwroot/lib/xterm/LICENSE.txt` |
 | Leaflet | BSD-2-Clause | `src/Bastion.Server/wwwroot/lib/leaflet/LICENSE.txt` |
+| Swagger UI | Apache-2.0 | `src/Bastion.Server/wwwroot/lib/swagger-ui/LICENSE.txt` |
 | Karten von [Natural Earth](https://www.naturalearthdata.com/) | gemeinfrei | `src/Bastion.Server/wwwroot/lib/naturalearth/README.txt` |
 | Herstellerliste zu MAC-Adressen aus [oui-data](https://github.com/silverwind/oui-data) | BSD-2-Clause | `src/Bastion.Server/Discovery/vendors-LICENSE.txt` |
 
