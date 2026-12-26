@@ -351,6 +351,9 @@ public static class AuditActions
         ["customer.maintenance"] = "Wartungsmodus des Kunden geändert",
         ["agent.update"] = "Agent-Update angefordert",
         ["agent.restart"] = "Agent neu gestartet",
+        ["agent.guard"] = "Wächter hat eingegriffen",
+        ["agent.guard.pause"] = "Wächter pausiert",
+        ["agent.guard.resume"] = "Wächter fortgesetzt",
         ["agent.old"] = "Auf den bisherigen Agent zurückgestellt",
         ["agent.go"] = "Umstieg auf den neuen Agent freigegeben",
         ["agent.update.failed"] = "Agent-Update fehlgeschlagen",
@@ -555,7 +558,7 @@ public static class AuditActions
         "adminpassword.view", "adminpassword.copy", "adminpassword.failed", "adminpassword.delete", "adminaccount.open", "adminaccount.offline", "rustdesk.password.view", "rustdesk.remove",
         "remote.declined", "remote.blocked", "terminal.logoff", "hyperv.stop", "hyperv.restore", "hyperv.deletecheckpoint", "proxmox.stop", "proxmox.rollback", "proxmox.delsnapshot", "docker.stop",
         "vuln.ignore", "vuln.falsepositive", "assignment.delete", "customer.delete", "site.delete", "site.token", "netdevice.remove", "netdevice.mikrotik.forget", "install.token.revoke", "install.token.delete",
-        "agent.update.failed", "agentversion.withdraw", "agentversion.delete", "extension.remove", "packages.remove", "notice.unconfirmed", "check.delete", "check.purge", "check.off", "checkpackage.delete", "checkpackage.off", "sensor.withdraw", "sensor.delete",
+        "agent.update.failed", "agent.guard", "agent.guard.pause", "agentversion.withdraw", "agentversion.delete", "extension.remove", "packages.remove", "notice.unconfirmed", "check.delete", "check.purge", "check.off", "checkpackage.delete", "checkpackage.off", "sensor.withdraw", "sensor.delete",
     ];
 
     public static string Severity(string action, bool? success) => CriticalActions.Contains(action) ? Critical : success == false || WarningActions.Contains(action) ? Warning : Info;

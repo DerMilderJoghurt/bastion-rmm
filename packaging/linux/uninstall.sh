@@ -5,6 +5,8 @@
 # Ende mit 0 = alles weg, 1 = etwas ist geblieben (steht in der Ausgabe), 2 = nicht ausgeführt.
 
 unit=/etc/systemd/system/bastion-agent.service
+guard=/etc/systemd/system/bastion-agent-guard
+cron=/etc/cron.d/bastion-agent
 program=/opt/bastion-agent
 data=/var/lib/bastion-agent
 sockets=/run/bastion-agent
@@ -36,6 +38,13 @@ leave_service() {
         if [ -w "$group/cgroup.procs" ]; then echo $$ > "$group/cgroup.procs"; fi
     done 2>/dev/null
     ! in_service
+}
+
+# Zuerst der Zeitplan, sonst startet er den Agent wieder.
+stop_guard() {
+    rm -f "$cron"
+    if [ -e "$guard.timer" ] && command -v systemctl > /dev/null 2>&1; then limited 30 systemctl disable --now bastion-agent-guard.timer > /dev/null; fi
+    rm -f "$guard.timer" "$guard.service" /etc/systemd/system/timers.target.wants/bastion-agent-guard.timer
 }
 
 stop_service() {
@@ -114,6 +123,7 @@ main() {
 
     # Merker: Der Dienst meldet sich beim Beenden in Bastion ab.
     if [ -d "$data" ]; then touch "$data/uninstalling" 2>/dev/null; fi
+    stop_guard
     leave_service || again=1
     # Nimmt das Beenden des Dienstes dieses Skript doch mit, ist so schon alles weg. Danach läuft es noch einmal für das, was der Agent zuletzt schrieb.
     if [ "$again" = 1 ]; then remove_files; fi
@@ -125,7 +135,7 @@ main() {
     release_rustdesk
     remove_files
 
-    for path in "$unit" "$program" "$data" "$sockets"; do
+    for path in "$unit" "$guard.timer" "$guard.service" "$cron" "$program" "$data" "$sockets"; do
         if [ -e "$path" ]; then problems="$problems
   $path"; fi
     done

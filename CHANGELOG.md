@@ -3,6 +3,26 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.84.0] - 2026-12-26
+
+Agent-Version: 0.88.0, Bastion Connect: 1.17.2 (unverändert). Beim ersten Start erweitert Bastion die Datenbank.
+
+**Vor dem Update beachten:**
+- Der Wächter und die Monitor-Knöpfe, die während der Sitzung dazukommen, brauchen auf dem Gerät die Agent-Version 0.88.0.
+- Einen Agent, den du auf dem Gerät beendest, startet der Wächter nach etwa fünf Minuten wieder. Soll er aus bleiben, pausiere den Wächter vorher in Bastion.
+
+### Neu
+- **Wächter für den Agent**: Läuft der Agent nicht oder arbeitet er nicht mehr, wird er neu gestartet, auf allen Systemen.
+  - **Windows**: Ein zweiter Dienst „Bastion Agent Wächter“ passt auf den Agent auf. Eine geplante Aufgabe startet alle fünf Minuten den Wächter, falls auch er nicht läuft. Einen deaktivierten Dienst lässt er aus.
+  - **Linux, Mac, NAS, Firewalls und Router**: Der Zeitplan des Systems prüft alle fünf Minuten, ob der Agent läuft. Unter Linux ist das Cron oder, wo es fehlt, ein Timer von systemd.
+  - **Am Gerät** zeigt die Karte „Agent-Status“, ob der Wächter aufpasst und wann er warum eingegriffen hat, wenn möglich auch, wodurch der Agent beendet wurde. Jeder Eingriff steht im Activity Feed.
+  - **Pausieren** für eine Stunde bis hin zu dauerhaft geht auf derselben Karte und im Menü des Geräts. Bei Updates und beim Deinstallieren greift er nicht ein.
+  - Bestehende Geräte bekommen ihn mit dem Agent-Update, beim Deinstallieren verschwindet er mit.
+- **Fernwartung mit mehreren Monitoren**: In der Leiste hat jeder Monitor einen eigenen Knopf, dazu gibt es „Alle“. Wird während der Sitzung ein Monitor an- oder abgesteckt, erscheint oder verschwindet sein Knopf von selbst. Fällt der gezeigte Monitor weg, springt das Bild auf den Hauptmonitor.
+
+### Behoben
+- **QNAP**: QTS hat den Agent von selbst beendet und deaktiviert, weil er im App Center ohne Signatur von QNAP stand. Der Agent trägt sich dort nicht mehr ein und entfernt den bisherigen Eintrag. Nach einem Neustart des NAS startet ihn der Zeitplan, das dauert bis zu fünf Minuten.
+
 ## [0.83.0] - 2026-12-26
 
 Agent-Version: 0.87.0, Bastion Connect: 1.17.2 (unverändert). Beim ersten Start erweitert Bastion die Datenbank.

@@ -388,6 +388,17 @@
                     {
                         <form method="post" asp-page-handler="AgentUpdate" asp-route-tab="@Model.Tab"><button type="submit" class="menu-item"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V8M7 13l5-5 5 5M4 4h16" /></svg> Agent jetzt aktualisieren</button></form>
                         <form method="post" asp-page-handler="AgentRestart" asp-route-tab="@Model.Tab" data-ask="Den Agent auf „@d.Hostname“ neu starten? Das Gerät selbst läuft weiter. Offene Fernwartungen, Shells und Übertragungen dorthin brechen ab." data-ask-ok="Neu starten"><button type="submit" class="menu-item" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Agent neu starten</button></form>
+                        @if (Bastion.Server.Agents.AgentGuardState.Parse(d.GuardJson) is { } menuGuard)
+                        {
+                            @if (menuGuard.Paused(DateTimeOffset.UtcNow))
+                            {
+                                <form method="post" asp-page-handler="Guard" asp-route-tab="@Model.Tab"><input type="hidden" name="hours" value="0" /><button type="submit" class="menu-item" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5" /></svg> Wächter fortsetzen</button></form>
+                            }
+                            else
+                            {
+                                <button type="button" class="menu-item" data-open-dialog="guard-dialog" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5" /></svg> Wächter pausieren …</button>
+                            }
+                        }
                         @if (d.OldAgentVersion is { } oldAgent)
                         {
                             <form method="post" asp-page-handler="AgentOld" asp-route-tab="@Model.Tab" data-ask="„@d.Hostname“ auf den bisherigen Agent @oldAgent zurückstellen? Kennung, Verlauf und Einstellungen bleiben. Das Gerät bekommt danach keine Agent-Updates mehr, bis du es wieder umstellst. Offene Fernwartungen, Shells und Übertragungen dorthin brechen ab." data-ask-ok="Agent zurückstellen"><button type="submit" class="menu-item" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" /></svg> Agent zurückstellen</button></form>
@@ -1016,6 +1027,49 @@ else
                     @if (!Model.Online) { <p class="muted fine">Der nächste Lauf folgt, sobald das Gerät wieder online ist.</p> }
                 </div>
             </div>
+            @if (Bastion.Server.Agents.AgentGuardState.Parse(d.GuardJson) is { } guard)
+            {
+                var guardPaused = guard.Paused(DateTimeOffset.UtcNow);
+                <div class="agent-guard" id="guard">
+                    <h3 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5" /></svg> Wächter
+                        <span class="badge @(guardPaused || !guard.Status.Active ? "warn" : "ok")">@(guardPaused ? "Pausiert" : guard.Status.Active ? "Passt auf" : "Nicht aktiv")</span>
+                        @if (Model.CanUpdateAgent)
+                        {
+                            @if (guardPaused)
+                            {
+                                <form method="post" asp-page-handler="Guard" asp-route-tab="@Model.Tab"><input type="hidden" name="hours" value="0" /><button type="submit" class="button secondary small" disabled="@(!Model.Online)" data-tip="@(Model.Online ? null : "Das Gerät ist offline.")">Fortsetzen</button></form>
+                            }
+                            else
+                            {
+                                <button type="button" class="button secondary small" data-open-dialog="guard-dialog" disabled="@(!Model.Online)" data-tip="@(Model.Online ? null : "Das Gerät ist offline.")">Pausieren …</button>
+                            }
+                        }
+                    </h3>
+                    @if (guardPaused)
+                    {
+                        <p class="muted fine">@(guard.Status.PausedUntilUtc is { } guardUntil ? $"Bis {Local(guardUntil, "dd.MM.yyyy HH:mm")}" : "Bis ihn jemand fortsetzt")@if (guard.Status.PausedBy is { } guardBy) { <text> · von @Data(guardBy)</text> }</p>
+                    }
+                    else if (guard.Status.Active)
+                    {
+                        <p class="muted fine">@guard.Explain()</p>
+                        @if (guard.Status.Problem is { } guardGap) { <p class="muted fine">@guardGap</p> }
+                    }
+                    else { <p class="fine agent-update-failed">@(guard.Status.Problem ?? "Der Wächter läuft nicht.")</p> }
+                    @if (guard.Events.Count > 0)
+                    {
+                        <ul>
+                            @foreach (var e in guard.Events.Take(2)) { <partial name="_GuardEvent" model="@((e, Local(e.AtUtc, "dd.MM. HH:mm"), Local(e.DownSinceUtc, "dd.MM. HH:mm")))" /> }
+                        </ul>
+                        @if (guard.Events.Count > 2)
+                        {
+                            <details><summary>@($"Frühere Eingriffe ({guard.Events.Count - 2})")</summary>
+                                <ul>@foreach (var e in guard.Events.Skip(2)) { <partial name="_GuardEvent" model="@((e, Local(e.AtUtc, "dd.MM. HH:mm"), Local(e.DownSinceUtc, "dd.MM. HH:mm")))" /> }</ul>
+                            </details>
+                        }
+                    }
+                    else { <p class="muted fine">Noch kein Eingriff nötig.</p> }
+                </div>
+            }
             @if (Model.MissingFeatures is { Count: > 0 } missing)
             {
                 <details class="agent-missing">
@@ -1435,6 +1489,28 @@ else
 @if (Model.RemoteDialog is { } remoteDialog) { <partial name="_RemoteDialog" model="remoteDialog" /> }
 @if (Model.PasswordRuleDialog is { } passwordDialog) { <partial name="_PasswordRuleDialog" model="passwordDialog" /> }
 @if (Model.InterfaceDialog is { } interfaceDialog) { <partial name="_InterfaceDialog" model="interfaceDialog" /> }
+
+@if (Model.CanUpdateAgent && d.GuardJson is not null)
+{
+    <dialog class="modal" id="guard-dialog" aria-labelledby="guard-title">
+        <form method="post" asp-page-handler="Guard" asp-route-tab="@Model.Tab" class="modal-body">
+            <div class="modal-head">
+                <h2 id="guard-title">Wächter pausieren</h2>
+                <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+            </div>
+            <p class="muted">Solange der Wächter pausiert, startet er den Agent nicht neu. Beendest du den Agent auf dem Gerät, bleibt er aus, und das Gerät ist in Bastion offline.</p>
+            <label class="field"><strong>Dauer</strong>
+                <select name="hours" data-duration="hours" data-min="1" data-max="@Bastion.Server.Agents.AgentGuardState.MaxHours">
+                    <option value="1" selected>1 Stunde</option><option value="8">8 Stunden</option><option value="24">1 Tag</option><option value="168">7 Tage</option><option value="">Bis ich ihn fortsetze</option>
+                </select>
+            </label>
+            <div class="modal-actions">
+                <button type="button" class="button secondary" data-close-dialog>Abbrechen</button>
+                <button type="submit" class="button">Pausieren</button>
+            </div>
+        </form>
+    </dialog>
+}
 
 <dialog class="modal" id="remove-dialog" aria-labelledby="remove-title">
     <form method="post" asp-page-handler="Remove" asp-route-tab="@Model.Tab" class="modal-body" data-remove-form>

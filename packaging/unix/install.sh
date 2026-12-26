@@ -80,12 +80,14 @@ restart_service() {
 
 remove_service() {
     if [ "$system" = Linux ]; then
-        systemctl disable --now bastion-agent > /dev/null 2>&1
-        rm -f "$unit"
+        # Den Zeitplan des Wächters legt der Agent selbst an.
+        systemctl disable --now bastion-agent-guard.timer bastion-agent > /dev/null 2>&1
+        rm -f "$unit" /etc/cron.d/bastion-agent /etc/systemd/system/bastion-agent-guard.timer /etc/systemd/system/bastion-agent-guard.service
         systemctl daemon-reload
     else
+        launchctl bootout system/de.bastion-rmm.agent.guard 2>/dev/null
         launchctl bootout system/de.bastion-rmm.agent 2>/dev/null
-        rm -f "$unit"
+        rm -f "$unit" /Library/LaunchDaemons/de.bastion-rmm.agent.guard.plist
     fi
 }
 

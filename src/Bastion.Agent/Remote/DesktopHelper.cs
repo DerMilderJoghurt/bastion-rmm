@@ -322,15 +322,16 @@ internal sealed class HelperSession(
                         lastInput.Restart();
                     }
 
-                    // Monitore ab und zu neu einlesen (Auflösung oder Anordnung kann sich ändern).
-                    if (display is not null && (_displayInfoDirty || lastMonitors.Elapsed > TimeSpan.FromSeconds(5)))
+                    // Monitore immer wieder einlesen: Jemand kann einen an- oder abstecken, die Auflösung oder die Anordnung ändern.
+                    if (display is not null && (_displayInfoDirty || lastMonitors.Elapsed > TimeSpan.FromSeconds(1)))
                     {
                         lastMonitors.Restart();
                         var monitors = display.Monitors();
+                        if (monitors.Count == 0) monitors = _monitors; // beim Umschalten nennt das System kurz keinen
                         if (_displayInfoDirty || !monitors.SequenceEqual(_monitors))
                         {
+                            _monitor = Follow(_monitor, _monitors, monitors);
                             _monitors = monitors;
-                            if (_monitor >= _monitors.Count) _monitor = -1;
                             SendDisplayInfo();
                         }
                     }
@@ -637,6 +638,23 @@ internal sealed class HelperSession(
         if (string.IsNullOrEmpty(text)) return;
         if (text.Length > RemoteDesktopProtocol.MaxClipboardChars) text = text[..RemoteDesktopProtocol.MaxClipboardChars];
         Send(TextMessage(RemoteDesktopProtocol.Clipboard, text));
+    }
+
+    /// <summary>
+    /// Bleibt beim gewählten Monitor, auch wenn er durch einen neuen einen anderen Platz in der Liste bekommt. Ist er weg, geht es auf dem
+    /// Hauptmonitor weiter. -1 heißt alle.
+    /// </summary>
+    internal static int Follow(int selected, IReadOnlyList<RemoteMonitor> before, IReadOnlyList<RemoteMonitor> now)
+    {
+        if (selected < 0 || now.Count == 0) return -1;
+        var place = -1;
+        if (selected < before.Count)
+        {
+            var old = before[selected];
+            place = now.ToList().FindIndex(m => old.Id is null ? m.Name == old.Name : m.Id == old.Id);
+        }
+        else if (before.Count == 0 && selected < now.Count) place = selected;
+        return place >= 0 ? place : Math.Max(0, now.ToList().FindIndex(m => m.Primary));
     }
 
     private void SendDisplayInfo()

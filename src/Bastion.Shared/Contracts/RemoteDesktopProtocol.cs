@@ -147,7 +147,9 @@ public static class RemoteVideoCodec
 }
 
 /// <summary>Ein Monitor, Koordinaten relativ zur linken oberen Ecke des gesamten (virtuellen) Bildschirms.</summary>
-public sealed record RemoteMonitor(int Index, string Name, int X, int Y, int Width, int Height, bool Primary);
+/// <param name="Index">Der Platz in der Liste. Kommt ein Monitor dazu, kann er sich verschieben.</param>
+/// <param name="Id">Bleibt gleich, solange der Monitor angeschlossen ist (ab Agent 0.88.0).</param>
+public sealed record RemoteMonitor(int Index, string Name, int X, int Y, int Width, int Height, bool Primary, string? Id = null);
 
 /// <summary>Eine mögliche Bildschirmauflösung am Gerät.</summary>
 public sealed record RemoteDisplayMode(int Width, int Height, int Hz);

@@ -34,7 +34,7 @@ public sealed class WindowsDisplayControl : IDisplayControl
             .OrderByDescending(m => m.Primary).ThenBy(m => m.Rect.Left).ThenBy(m => m.Rect.Top)
             .Select((m, i) => new MonitorEntry(new RemoteMonitor(i,
                 $"Monitor {i + 1}{(m.Primary ? " (Haupt)" : "")}",
-                m.Rect.Left - originX, m.Rect.Top - originY, m.Rect.Right - m.Rect.Left, m.Rect.Bottom - m.Rect.Top, m.Primary), m.Device))
+                m.Rect.Left - originX, m.Rect.Top - originY, m.Rect.Right - m.Rect.Left, m.Rect.Bottom - m.Rect.Top, m.Primary, m.Device), m.Device))
             .ToList();
         return _entries.Select(e => e.Info).ToList();
     }

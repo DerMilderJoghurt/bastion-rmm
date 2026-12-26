@@ -267,6 +267,29 @@ public sealed partial class DetailsModel
             ? new(true, "Der Agent startet neu und ist gleich wieder da. Das Ergebnis steht im Activity Feed.") : new(false, "Der Agent startet gerade schon neu."));
     }
 
+    /// <summary>Wächter pausieren (ab 0.84.0): 0 Stunden setzt ihn fort, ohne Angabe pausiert er, bis jemand ihn fortsetzt.</summary>
+    public async Task<IActionResult> OnPostGuardAsync(Guid id, int? hours, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.AgentsUpdate, track: false, ct);
+        if (agent is null) return denied!;
+        if (!ModelState.IsValid || hours is < 0 or > AgentGuardState.MaxHours) return BadRequest();
+        var action = hours == 0 ? "agent.guard.resume" : "agent.guard.pause";
+        if (!tracker.IsConnected(id)) return await FailedAsync(action, agent, "Das Gerät ist offline.", ct);
+        if (!AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.GuardMinVersion)) return await FailedAsync(action, agent, $"Einen Wächter hat der Agent ab Version {AgentFeatures.GuardMinVersion}.", ct);
+        var minutes = hours is { } h ? (h * 60).ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
+        var result = await actions.RunAsync(id, AgentActions.GuardPause, new Dictionary<string, string> { ["minutes"] = minutes }, CurrentUser, ct);
+        if (!result.Ok) return await FailedAsync(action, agent, result.Message, ct);
+        // Der Agent meldet den neuen Stand gleich selbst, die Seite soll ihn aber sofort zeigen.
+        DateTimeOffset? until = hours > 0 ? DateTimeOffset.UtcNow.AddHours(hours.Value) : null;
+        if (AgentGuardState.Parse(agent.GuardJson) is { } state)
+        {
+            var json = (state with { Status = state.Status with { Paused = hours != 0, PausedUntilUtc = until, PausedBy = hours == 0 ? null : CurrentUser } }).ToJson();
+            await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.GuardJson, json), ct);
+        }
+        await audit.WriteAsync(action, agent, hours == 0 ? "" : until is { } u ? $"bis {u.ToLocalTime():dd.MM.yyyy HH:mm}" : "bis auf Weiteres", ct);
+        return Done(id, new(true, hours == 0 ? "Der Wächter passt wieder auf." : "Der Wächter ist pausiert."));
+    }
+
     public async Task<IActionResult> OnPostDeviceTypeAsync(Guid id, string? type, CancellationToken ct)
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesConfigure, track: true, ct);

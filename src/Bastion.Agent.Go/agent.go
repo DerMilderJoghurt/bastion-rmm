@@ -39,7 +39,8 @@ type agent struct {
 	power   string // selbst ausgelöst: restart oder shutdown
 	reports chan string
 	minutes atomic.Int64
-	reset   atomic.Bool // gleich neu verbinden, ohne Pause
+	reset   atomic.Bool   // gleich neu verbinden, ohne Pause
+	beats   atomic.Uint64 // zählt mit, solange die Verbindung vorankommt
 }
 
 func newAgent(cfg *config) *agent {
@@ -66,6 +67,7 @@ func (a *agent) run(ctx context.Context) {
 	delays := []time.Duration{2, 5, 15, 30, 60}
 	attempt := 0
 	for ctx.Err() == nil {
+		a.beats.Add(1)
 		connected, err := a.connect(ctx)
 		if ctx.Err() != nil {
 			return
@@ -107,6 +109,7 @@ func (a *agent) connect(ctx context.Context) (connected bool, err error) {
 			return false, fmt.Errorf("Anmeldung am Server gescheitert: %w", err)
 		}
 	}
+	a.beats.Add(1)
 	h, err := dialHub(ctx, a.cfg, state, hubPath, a.handle)
 	if errors.Is(err, errRejected) {
 		if a.cfg.EnrollmentToken == "" {
@@ -132,9 +135,11 @@ func (a *agent) connect(ctx context.Context) (connected bool, err error) {
 		a.mu.Unlock()
 	}()
 	logs.Info("Verbindung", "Mit %s verbunden", state.ServerURL)
+	a.beats.Add(1)
 	if err := h.invoke(nil, "Heartbeat", heartbeat()); err != nil {
 		return false, err
 	}
+	a.beats.Add(1)
 	a.updater.connected()
 	a.wantInventory(reasonConnect)
 	go a.uploadLog(h)
@@ -150,6 +155,7 @@ func (a *agent) connect(ctx context.Context) (connected bool, err error) {
 			return true, fmt.Errorf("Verbindung getrennt: %w", context.Cause(h.ctx))
 		case <-beat.C:
 			_ = h.send("Heartbeat", heartbeat())
+			a.beats.Add(1)
 		}
 	}
 }

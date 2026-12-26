@@ -37,15 +37,15 @@ public class RemovalTests
         Assert.True(unix.IndexOf("'/tmp/bastion-uninstall-1.sh' --from-agent", StringComparison.Ordinal) is > 0 and var run && run < unix.IndexOf("rm -rf '/opt/bastion-agent' '/var/lib/bastion-agent'", StringComparison.Ordinal));
         var windows = AgentUninstaller.WindowsScript(Install, Data, @"C:\Windows\Temp\bastion-uninstall-1.ps1");
         Assert.DoesNotContain("\n", windows.Replace("\r\n", ""));
-        var order = new[] { "bastion-uninstall-1.ps1\" -Quiet", "net stop BastionAgent", "sc.exe delete BastionAgent", $"rmdir /s /q \"{Install}\"", $"rmdir /s /q \"{Data}\"" }.Select(x => windows.IndexOf(x, StringComparison.Ordinal)).ToList();
+        var order = new[] { "bastion-uninstall-1.ps1\" -Quiet", "schtasks.exe /delete /tn BastionAgentGuard", "net stop BastionAgentGuard >nul", "net stop BastionAgent >nul", "sc.exe delete BastionAgent >nul", $"rmdir /s /q \"{Install}\"", $"rmdir /s /q \"{Data}\"" }.Select(x => windows.IndexOf(x, StringComparison.Ordinal)).ToList();
         Assert.DoesNotContain(-1, order);
         Assert.Equal(order.Order(), order);
     }
 
     [Theory]
-    [InlineData("windows", "BastionAgent", @"Uninstall\BastionRMM Agent", "BastionAgentRestart", "bastion-connect", "rustdesk.json", "agent-window.json", ".net")]
-    [InlineData("linux", "bastion-agent.service", "/opt/bastion-agent", "/var/lib/bastion-agent", "/run/bastion-agent", "bastion-agent-connect.desktop", "bastion-agent-window.desktop", "rustdesk.json", "agent-window.json", ".net/bastion-agent")]
-    [InlineData("macos", "de.bastion-rmm.agent.plist", "/usr/local/bastion-agent", "/Library/Application Support/BastionRMM", "/Library/Logs/BastionRMM", "/var/run/bastion-agent", "Bastion Connect.app", "rustdesk.json", "agent-window.json")]
+    [InlineData("windows", "BastionAgent", "BastionAgentGuard", "schtasks.exe /delete", @"Uninstall\BastionRMM Agent", "BastionAgentRestart", "bastion-connect", "rustdesk.json", "agent-window.json", ".net")]
+    [InlineData("linux", "bastion-agent.service", "bastion-agent-guard.timer", "/etc/cron.d/bastion-agent", "/opt/bastion-agent", "/var/lib/bastion-agent", "/run/bastion-agent", "bastion-agent-connect.desktop", "bastion-agent-window.desktop", "rustdesk.json", "agent-window.json", ".net/bastion-agent")]
+    [InlineData("macos", "de.bastion-rmm.agent.plist", "de.bastion-rmm.agent.guard.plist", "/usr/local/bastion-agent", "/Library/Application Support/BastionRMM", "/Library/Logs/BastionRMM", "/var/run/bastion-agent", "Bastion Connect.app", "rustdesk.json", "agent-window.json")]
     public void EveryWayRemovesEverything(string os, params string[] parts)
     {
         // Agent und Server haben dasselbe Skript dabei, auch in der gebauten Fassung.

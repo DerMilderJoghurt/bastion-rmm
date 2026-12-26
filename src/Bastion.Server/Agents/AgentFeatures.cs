@@ -32,6 +32,8 @@ public static class AgentFeatures
     /// <summary>Liest die eigenen Schnittstellen mit ihren Zählern.</summary>
     public const string PortsMinVersion = "0.87.0";
     public const string SshMinVersion = "0.87.0", RestMinVersion = "0.87.0";
+    /// <summary>Hat einen Wächter, der sich pausieren lässt und seine Eingriffe meldet.</summary>
+    public const string GuardMinVersion = "0.88.0";
     public const string SnmpWalkMoreMinVersion = "0.82.0", ChecksMinVersion = "0.81.0", LogPagesMinVersion = "0.74.0", ChatMinVersion = "0.74.0", ChatFilesMinVersion = "0.75.0", NoticeMinVersion = "0.75.0", AdminAccessMinVersion = "0.75.0", LocalGroupsMinVersion = "0.75.0", AllGroupsMinVersion = "0.76.0", FoldersMinVersion = "0.77.0", BrandingMinVersion = "0.77.0", SpeedTestStopMinVersion = "0.76.0", FieldScriptsMinVersion = "0.76.0", UpdateBatchMinVersion = "0.75.0", VulnFoldersMinVersion = "0.75.0", BackgroundMinVersion = "0.74.0", AdminAccountMinVersion = "0.74.0", VulnScanMinVersion = "0.73.0", ConnectMinVersion = "0.48.0", ConnectUnixMinVersion = "0.52.0", PublicIpMinVersion = "0.50.0", InterfaceMinVersion = "0.53.0", BitLockerMinVersion = "0.54.0", InterfaceTerminalMinVersion = "0.54.0", BitLockerControlMinVersion = "0.55.0", MacInventoryMinVersion = "0.56.0", InterfaceMacMinVersion = "0.60.0", InterfaceLinuxMinVersion = "0.61.0", RemoteUnixMinVersion = "0.61.0", PackageArgsMinVersion = "0.61.2", NetScanMinVersion = "0.61.2", NetScanRangesMinVersion = "0.61.3", VpnNamesMinVersion = "0.61.2", NetDeviceMinVersion = "0.62.0", NetControlMinVersion = "0.63.0", NetControlRangeMinVersion = "0.64.0", RejoinMinVersion = "0.65.0", UninstallQuestionMinVersion = "0.65.0", StorageMinVersion = "0.66.0", FirewallMinVersion = "0.66.0", MoreUpdatesMinVersion = "0.67.0", UpdateFailuresMinVersion = "0.67.1", RegistryUsersMinVersion = "0.68.0", GuestDetailMinVersion = "0.68.0", ExtensionsMinVersion = "0.69.0", PackageRepositoriesMinVersion = "0.70.0", AutostartMinVersion = "0.71.0", SpeedTestMinVersion = "0.72.0", TaskEditMinVersion = "0.72.0", InventoryIntervalMinVersion = "0.72.0", LogFileMinVersion = "0.72.0", AgentRestartMinVersion = "0.72.0", SystemMinVersion = "0.78.0", FlatpakMinVersion = "0.78.0", ToolRefreshMinVersion = "0.78.0", SnmpWalkMinVersion = "0.78.0", SessionsMinVersion = "0.78.0", ManageMinVersion = "0.79.0", VeeamSpaceMinVersion = "0.80.0", LogUploadMinVersion = "0.80.0", DefenderMinVersion = "0.80.0", GapsMinVersion = "0.80.1";
 
     /// <summary>Kann die Fernwartung den Bildschirm zeigen? Mac und Linux ab 0.65.0, Linux nur mit grafischer Oberfläche.</summary>
@@ -86,6 +88,7 @@ public static class AgentFeatures
         new("Neustart sicher vom Herunterfahren unterscheiden", PackageArgsMinVersion, [], Applies: a => Windows(a) || Mac(a)),
         new("Weitere Parameter für winget", PackageArgsMinVersion, [], Applies: Windows),
         new("Netzwerkscan", NetScanMinVersion, [AgentActions.NetScan]),
+        new("Wächter, der den Agent am Laufen hält", GuardMinVersion, [AgentActions.GuardPause]),
         new("Netzwerkgeräte überwachen", NetDeviceMinVersion, [AgentActions.NetDevice]),
         new("Netzwerkgeräte per SSH auslesen", SshMinVersion, [AgentActions.Ssh]),
         new("MikroTik über REST und NetFlow", RestMinVersion, [AgentActions.Rest, AgentActions.Flow]),

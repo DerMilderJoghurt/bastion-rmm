@@ -143,6 +143,7 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
             AgentActions.Check => await ChecksAsync(Arg("op"), args),
             AgentActions.Restart or AgentActions.Shutdown => Power(kind == AgentActions.Restart, Arg("delay")),
             AgentActions.AgentRestart => Played("Der Agent startet neu"),
+            AgentActions.GuardPause => Played(Arg("minutes") == "0" ? "Der Wächter passt wieder auf" : "Der Wächter ist pausiert"),
             AgentActions.FirewallConfig => DemoFirewall.Backup(Machine, Now),
             AgentActions.Message => Played("Nachricht angezeigt"),
             AgentActions.Notice => Notice(Arg("notice")),

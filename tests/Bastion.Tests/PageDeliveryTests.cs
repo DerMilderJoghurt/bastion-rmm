@@ -70,7 +70,7 @@ public class PageDeliveryTests
     [Fact]
     public void Alle_Json_Spalten_sind_zugeordnet()
     {
-        string[] light = ["SessionsJson", "DrivesJson", "NetworkJson", "HealthJson", "AgentInterfaceJson", "BitLockerIssueJson", "RemoteRuleJson", "AgentUpdateJson", "SmallJson"];
+        string[] light = ["SessionsJson", "DrivesJson", "NetworkJson", "HealthJson", "AgentInterfaceJson", "BitLockerIssueJson", "RemoteRuleJson", "AgentUpdateJson", "SmallJson", "GuardJson"];
         var all = typeof(AgentEntity).GetProperties(BindingFlags.Public | BindingFlags.Instance).Select(p => p.Name).Where(n => n.EndsWith("Json", StringComparison.Ordinal));
         Assert.Equal(all.Order(), light.Concat(AgentRows.Inventory).Order());
     }

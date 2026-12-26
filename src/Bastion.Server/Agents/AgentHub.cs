@@ -502,6 +502,18 @@ public sealed class AgentHub(
                 $"{agent.AgentVersion} → {report.Version}", error: status.Message ?? "Unbekannter Fehler");
     }
 
+    /// <summary>Der Wächter des Agents (ab 0.84.0). Jeder Eingriff kommt einmal in den Activity Feed, auch wenn der Agent ihn nach einem Abbruch noch einmal schickt.</summary>
+    public async Task ReportGuard(GuardReportDto report)
+    {
+        var id = AgentId;
+        if (await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id) is not { } agent) return;
+        var (state, added) = AgentGuardState.Next(AgentGuardState.Parse(agent.GuardJson), report, DateTimeOffset.UtcNow);
+        if (state is null) return;
+        var json = state.ToJson();
+        await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.GuardJson, json));
+        foreach (var e in added) await audit.WriteAsAsync(null, AuditLog.AgentActor, "agent.guard", agent, AgentGuardState.Sentence(e));
+    }
+
     /// <summary>Das Gerät fährt kontrolliert herunter, startet neu (ab 0.47.0) oder der Agent wird dort deinstalliert (ab 0.66.0): kein Ausfall.</summary>
     public async Task ReportShutdown(string kind)
     {

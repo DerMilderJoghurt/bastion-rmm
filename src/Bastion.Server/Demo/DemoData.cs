@@ -144,8 +144,18 @@ internal static class DemoData
         // Mit diesem Geheimnis meldet sich nie jemand an, und die Wege dafür sind in der Demo ohnehin zu.
         SecretHash = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32),
         CreatedUtc = now.AddDays(-385 + m.Index * 7), LastRemoteIp = Places[m.Site].PublicIp, Tags = [.. m.Tags], Notes = m.Notes ?? "",
-        LastSeenUtc = now,
+        LastSeenUtc = now, GuardJson = Guard(m, now).ToJson(),
     };
+
+    /// <summary>Jeder Wächter passt auf, bei einigen Geräten hat er schon eingegriffen.</summary>
+    private static AgentGuardState Guard(DemoMachine m, DateTimeOffset now) => new(
+        new(m.Windows ? GuardKind.Service : m.HomeAssistant ? GuardKind.System : GuardKind.Schedule, true),
+        (m.HomeAssistant ? 0 : m.Index % 6) switch
+        {
+            1 => [new("demo-1", now.AddDays(-4), GuardReason.Stopped, now.AddDays(-4).AddMinutes(-4))],
+            4 => [new("demo-1", now.AddDays(-2), GuardReason.Hung, now.AddDays(-2).AddMinutes(-31)), new("demo-2", now.AddDays(-19), GuardReason.Crashed, now.AddDays(-19).AddMinutes(-2)), new("demo-3", now.AddDays(-47), GuardReason.Boot, now.AddDays(-47).AddMinutes(-5))],
+            _ => [],
+        });
 
     private static async Task<List<UserEntity>> StaffAsync(BastionDbContext db, UserService users, TimeProvider time, DateTimeOffset now)
     {

@@ -5,6 +5,7 @@
 # Ende mit 0 = alles weg, 1 = etwas ist geblieben (steht in der Ausgabe), 2 = nicht ausgeführt.
 
 plist=/Library/LaunchDaemons/de.bastion-rmm.agent.plist
+guard=/Library/LaunchDaemons/de.bastion-rmm.agent.guard.plist
 program=/usr/local/bastion-agent
 data="/Library/Application Support/BastionRMM"
 logs=/Library/Logs/BastionRMM
@@ -28,6 +29,13 @@ limited() {
     job=$!
     (n=0; while [ "$n" -lt "$seconds" ] && kill -0 "$job" 2>/dev/null; do sleep 1; n=$((n + 1)); done; kill -9 "$job" 2>/dev/null) > /dev/null 2>&1 &
     wait "$job" 2>/dev/null
+}
+
+# Zuerst der Zeitplan, sonst startet er den Agent wieder.
+stop_guard() {
+    [ -e "$guard" ] || return 0
+    limited 30 launchctl bootout system/de.bastion-rmm.agent.guard > /dev/null
+    rm -f "$guard"
 }
 
 stop_service() {
@@ -108,6 +116,7 @@ main() {
 
     # Merker: Der Dienst meldet sich beim Beenden in Bastion ab.
     if [ -d "$data" ]; then touch "$data/uninstalling" 2>/dev/null; fi
+    stop_guard
     # Nimmt das Beenden des Dienstes dieses Skript doch mit, ist so schon alles weg. Danach läuft es noch einmal für das, was der Agent zuletzt schrieb.
     if [ "$again" = 1 ]; then remove_files; fi
     stop_service
@@ -118,7 +127,7 @@ main() {
     release_rustdesk
     remove_files
 
-    for path in "$plist" "$program" "$data" "$logs" "$sockets"; do
+    for path in "$plist" "$guard" "$program" "$data" "$logs" "$sockets"; do
         if [ -e "$path" ]; then problems="$problems
   $path"; fi
     done

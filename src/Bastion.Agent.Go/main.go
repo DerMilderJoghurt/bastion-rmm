@@ -78,6 +78,8 @@ func run(args []string) int {
 		return statusCommand(cfg)
 	case "supervise":
 		return superviseCommand(cfg)
+	case "watch":
+		return watchCommand(cfg)
 	}
 	fmt.Fprintf(os.Stderr, "Unbekannter Befehl: %s\n", command)
 	return 2
@@ -93,8 +95,9 @@ func runAgent(cfg *config) int {
 		logs.Error("Agent", "Der Agent läuft schon (Prozess %d).", other)
 		return 1
 	}
-	writePid(cfg)
 	logs.Info("Agent", "Bastion Agent %s (%s) startet auf %s", version, ownRid(), osDescription())
+	cfg.guardBegin()
+	writePid(cfg)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -111,12 +114,16 @@ func runAgent(cfg *config) int {
 		cancel()
 		// Mehr Zeit gibt kaum ein System beim Herunterfahren.
 		time.Sleep(8 * time.Second)
+		cfg.guardEnded("")
+		removePid(cfg)
 		os.Exit(0)
 	}()
+	go a.watchHang()
 	a.run(ctx)
 	if a.reexec.Load() {
 		restartSelf(cfg)
 	}
+	cfg.guardEnded("")
 	removePid(cfg)
 	logs.Info("Agent", "Agent beendet")
 	return 0

@@ -14,6 +14,7 @@ function Remove-BastionAgent([switch] $Quiet) {
     $ErrorActionPreference = 'SilentlyContinue'
     $ProgressPreference = 'SilentlyContinue'
     $service = 'BastionAgent'
+    $guard = 'BastionAgentGuard'
     $program = Join-Path $env:ProgramFiles 'BastionRMM'
     # In einer 32-Bit-PowerShell zeigt ProgramFiles auf den falschen Ordner.
     if ($env:ProgramW6432) { $program = Join-Path $env:ProgramW6432 'BastionRMM' }
@@ -33,10 +34,17 @@ function Remove-BastionAgent([switch] $Quiet) {
         if ($answer -notmatch '^[jy]') { Write-Host 'Abgebrochen.'; return 2 }
     }
 
-    # ---- Dienst und Prozesse ----
+    # ---- Dienste und Prozesse ----
+    # Merker: Der Dienst meldet sich beim Beenden in Bastion ab und legt den Wächter nicht neu an.
+    if ((Get-Service $service) -and (Test-Path -LiteralPath $data)) { New-Item (Join-Path $data 'uninstalling') -ItemType File -Force | Out-Null }
+    # Zuerst die geplante Aufgabe und der Wächter, sonst starten sie den Agent wieder.
+    & schtasks.exe /delete /tn $guard /f 2>&1 | Out-Null
+    if (Get-Service $guard) {
+        & sc.exe stop $guard | Out-Null
+        for ($i = 0; $i -lt 20 -and (Get-Service $guard).Status -ne 'Stopped'; $i++) { Start-Sleep 1 }
+        & sc.exe delete $guard | Out-Null
+    }
     if (Get-Service $service) {
-        # Merker: Der Dienst meldet sich beim Beenden in Bastion ab.
-        if (Test-Path -LiteralPath $data) { New-Item (Join-Path $data 'uninstalling') -ItemType File -Force | Out-Null }
         # Nicht Stop-Service, das wartet auf einen hängenden Dienst ohne Ende.
         & sc.exe stop $service | Out-Null
         for ($i = 0; $i -lt 45 -and (Get-Service $service).Status -ne 'Stopped'; $i++) { Start-Sleep 1 }
@@ -110,7 +118,7 @@ function Remove-BastionAgent([switch] $Quiet) {
     # ---- Dateien ----
     $profiles = @(Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList' | ForEach-Object { $_.GetValue('ProfileImagePath') } | Where-Object { $_ })
     foreach ($temp in @("$env:windir\Temp", "$env:windir\SystemTemp", $env:TEMP) + @($profiles | ForEach-Object { "$_\AppData\Local\Temp" }) | Select-Object -Unique) {
-        foreach ($name in 'bastion-agent', 'bastion-agent-previous', 'bastion-agent.new') { Remove-Item -LiteralPath "$temp\.net\$name" -Recurse -Force }
+        foreach ($name in 'bastion-agent', 'bastion-agent-previous', 'bastion-agent.new', 'bastion-guard') { Remove-Item -LiteralPath "$temp\.net\$name" -Recurse -Force }
         Get-ChildItem -LiteralPath $temp -Force | Where-Object {
             $_.Name -in 'bastion-agent', 'bastion-agent.zip' -or $_.Name -match '^bastion-agent-[0-9a-f]{32}$' -or
             # Das Skript einer gerade laufenden Deinstallation löscht sich selbst.
@@ -131,7 +139,7 @@ function Remove-BastionAgent([switch] $Quiet) {
 
     # ---- Ergebnis ----
     foreach ($path in $program, $data) { if (Test-Path -LiteralPath $path) { $problems += $path } }
-    if (Get-Service $service) { $problems += "Dienst $service (verschwindet nach einem Neustart)" }
+    foreach ($name in $service, $guard) { if (Get-Service $name) { $problems += "Dienst $name (verschwindet nach einem Neustart)" } }
     if ($problems) {
         Write-Host 'Nicht alles ließ sich entfernen. Meist hilft ein Neustart und danach ein zweiter Lauf:' -ForegroundColor Yellow
         $problems | ForEach-Object { Write-Host "  $_" }

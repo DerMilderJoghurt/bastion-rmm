@@ -18,6 +18,8 @@ switch (args.FirstOrDefault())
         return InstalledProgram.RunUninstall(AgentPaths.DefaultDataDirectory(), args.Contains(InstalledProgram.QuietSwitch));
     case AgentUpdater.RestartServiceCommand:
         return AgentUpdater.RestartWindowsService(args.ElementAtOrDefault(1) ?? AgentUpdater.WindowsServiceName);
+    case Bastion.Agent.Guard.GuardKeeper.Command when OperatingSystem.IsWindows():
+        return Bastion.Agent.Guard.GuardWindowsService.Run(AgentPaths.DefaultDataDirectory());
 }
 
 var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
@@ -120,6 +122,8 @@ else if (OperatingSystem.IsMacOS())
     builder.Services.AddSingleton<IHelperLauncher, Bastion.Agent.Remote.Mac.MacLauncher>();
 else
     builder.Services.AddSingleton<IHelperLauncher, ChildProcessLauncher>();
+builder.Services.AddSingleton<Bastion.Agent.Guard.GuardKeeper>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Agent.Guard.GuardKeeper>());
 builder.Services.AddHostedService<AgentConnectionService>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddHostedService<SleepWatch>();

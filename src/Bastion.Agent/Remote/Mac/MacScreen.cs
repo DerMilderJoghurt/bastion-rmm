@@ -152,7 +152,7 @@ internal sealed unsafe class MacScreen : IScreenCapture, IDisplayControl
     {
         var (left, top, scale, _, _) = Layout(displays);
         return displays.Select((d, i) => new RemoteMonitor(i, $"Bildschirm {i + 1}", (int)Math.Round((d.Bounds.X - left) * scale), (int)Math.Round((d.Bounds.Y - top) * scale),
-            (int)Math.Round(d.Bounds.Width * scale), (int)Math.Round(d.Bounds.Height * scale), d.Primary)).ToList();
+            (int)Math.Round(d.Bounds.Width * scale), (int)Math.Round(d.Bounds.Height * scale), d.Primary, d.Id.ToString())).ToList();
     }
 
     public bool CanChangeResolution => false;

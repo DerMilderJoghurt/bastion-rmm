@@ -59,4 +59,18 @@ public class RemoteViewTests
     [InlineData(RemoteDesktopProtocol.ClipboardSync, false)]
     [InlineData(RemoteDesktopProtocol.LockScreen, false)]
     public void ViewOnlyFilter(byte type, bool allowed) => Assert.Equal(allowed, RemoteDesktopProtocol.IsViewOnlyAllowed(type));
+
+    /// <summary>Kommt links ein Monitor dazu, rückt der gezeigte in der Liste weiter. Das Bild bleibt trotzdem bei ihm.</summary>
+    [Fact]
+    public void SelectedMonitorIsFollowed()
+    {
+        static RemoteMonitor M(int index, string id, bool primary = false) => new(index, $"Monitor {index + 1}", 0, 0, 100, 100, primary, id);
+        RemoteMonitor[] two = [M(0, "haupt", true), M(1, "rechts")], three = [M(0, "haupt", true), M(1, "links"), M(2, "rechts")];
+        Assert.Equal(2, HelperSession.Follow(1, two, three));
+        Assert.Equal(1, HelperSession.Follow(2, three, two));
+        Assert.Equal(0, HelperSession.Follow(1, three, two));  // abgesteckt: weiter auf dem Hauptmonitor
+        Assert.Equal(-1, HelperSession.Follow(-1, two, three)); // alle bleiben alle
+        Assert.Equal(1, HelperSession.Follow(1, [], two));
+        Assert.Equal(0, HelperSession.Follow(9, two, two));
+    }
 }

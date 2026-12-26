@@ -4,7 +4,8 @@ namespace Bastion.Agent.Remote;
 
 /// <summary>
 /// Bewegtes Testbild für die Entwicklung auf Systemen ohne Bildaufnahme (Linux/macOS vorerst).
-/// Nur aktiv, wenn die Umgebungsvariable BASTION_REMOTE_TESTPATTERN=1 gesetzt ist. Spielt zwei Monitore,
+/// Nur aktiv, wenn die Umgebungsvariable BASTION_REMOTE_TESTPATTERN=1 gesetzt ist. Spielt zwei Monitore (oder so viele, wie in der Datei
+/// BASTION_REMOTE_TESTMONITORS steht, auch während der Sitzung änderbar),
 /// Auflösungen, Zwischenablage und „Desktop entschlacken“ nach, damit sich die Oberfläche testen lässt.
 /// </summary>
 public sealed class TestPatternCapture : IScreenCapture, IDisplayControl, IDesktopTweaks, IClipboardAccess
@@ -70,12 +71,15 @@ public sealed class TestPatternCapture : IScreenCapture, IDisplayControl, IDeskt
     public bool SyncDesktop() => false;
     public void Dispose() { }
 
-    // ---- Zwei Monitore nebeneinander ----
-    public IReadOnlyList<RemoteMonitor> Monitors() =>
-    [
-        new(0, "Testmonitor 1", 0, 0, _mode.Width / 2, _mode.Height, true),
-        new(1, "Testmonitor 2", _mode.Width / 2, 0, _mode.Width - _mode.Width / 2, _mode.Height, false),
-    ];
+    // ---- Monitore nebeneinander ----
+    public IReadOnlyList<RemoteMonitor> Monitors()
+    {
+        var count = 2;
+        if (Environment.GetEnvironmentVariable("BASTION_REMOTE_TESTMONITORS") is { Length: > 0 } file && File.Exists(file)
+            && int.TryParse(File.ReadAllText(file), out var wanted)) count = Math.Clamp(wanted, 1, 6);
+        var width = _mode.Width / count;
+        return Enumerable.Range(0, count).Select(i => new RemoteMonitor(i, $"Testmonitor {i + 1}", i * width, 0, width, _mode.Height, i == 0)).ToList();
+    }
 
     public bool CanChangeResolution => true;
     public IReadOnlyList<RemoteDisplayMode> Modes(int monitor) => AllModes;

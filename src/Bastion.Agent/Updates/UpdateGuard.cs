@@ -110,7 +110,11 @@ public sealed class UpdateGuard(IOptions<AgentOptions> options, AgentTrial trial
     private void RollBack(UpdateProbation probation)
     {
         logger.LogWarning("Agent {To} meldet sich nicht beim Server, zurück auf {From}", probation.To, probation.From);
-        if (OperatingSystem.IsWindows()) StopWindowsService();
+        if (OperatingSystem.IsWindows())
+        {
+            StopWindowsService();
+            new Guard.GuardFiles(options.Value.DataDirectory).SetEnd(Guard.GuardEnd.Restart); // nicht gewollt beendet
+        }
         KillRemaining(probation.Installed);
         SwapBack(probation.Installed);
         Write(ResultFile, new AgentUpdateReportDto(probation.To, AgentUpdateStage.RolledBack,

@@ -56,6 +56,36 @@ public static class ShutdownKind
     public const string Removed = "removed";
 }
 
+/// <summary>Wer den Agent am Laufen hält, siehe <see cref="GuardStatusDto"/>.</summary>
+public static class GuardKind
+{
+    /// <summary>Windows: eigener Dienst, den eine geplante Aufgabe am Laufen hält.</summary>
+    public const string Service = "service";
+    /// <summary>Alle anderen: Aufruf alle fünf Minuten aus dem Zeitplan des Systems.</summary>
+    public const string Schedule = "schedule";
+    /// <summary>Home Assistant: nur der Supervisor. Der Agent prüft sich selbst auf Stillstand.</summary>
+    public const string System = "system";
+
+    public static readonly IReadOnlyList<string> All = [Service, Schedule, System];
+}
+
+/// <summary>Warum der Wächter eingegriffen hat.</summary>
+public static class GuardReason
+{
+    /// <summary>Ordentlich beendet, aber nicht wieder gestartet.</summary>
+    public const string Stopped = "stopped";
+    /// <summary>Abgestürzt oder hart beendet.</summary>
+    public const string Crashed = "crashed";
+    /// <summary>Lief noch, tat aber nichts mehr.</summary>
+    public const string Hung = "hung";
+    /// <summary>Nach dem Einschalten nicht gestartet.</summary>
+    public const string Boot = "boot";
+    /// <summary>Der Wächter selbst lief nicht, der Agent hat ihn gestartet.</summary>
+    public const string Guard = "guard";
+
+    public static readonly IReadOnlyList<string> All = [Stopped, Crashed, Hung, Boot, Guard];
+}
+
 /// <summary>Schritte eines Agent-Updates, wie der Agent sie meldet (ab Agent 0.57.0).</summary>
 public static class AgentUpdateStage
 {
@@ -111,6 +141,9 @@ public interface IAgentHubServer
 
     /// <summary>Wie weit ein Agent-Update ist (ab 0.59.0).</summary>
     Task ReportAgentUpdate(AgentUpdateReportDto report);
+
+    /// <summary>Stand des Wächters und was er seit der letzten Meldung getan hat (ab Agent 0.88.0). Bricht der Aufruf ab, schickt der Agent die Eingriffe noch einmal.</summary>
+    Task ReportGuard(GuardReportDto report);
 
     /// <summary>Das Gerät fährt gerade kontrolliert herunter (<see cref="ShutdownKind"/>; ab 0.47.0). Ohne diese Meldung gilt ein Ausfall als ungeplant.</summary>
     Task ReportShutdown(string kind);

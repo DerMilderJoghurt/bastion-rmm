@@ -161,6 +161,8 @@ public sealed class AgentEntity : Customers.IMaintainable
     public string? RemoteRuleJson { get; set; }
     /// <summary>Letzte Meldung zum eigenen Update als JSON (AgentUpdateStatus; ab 0.59.0).</summary>
     public string? AgentUpdateJson { get; set; }
+    /// <summary>Stand des Wächters und seine letzten Eingriffe als JSON (<see cref="Agents.AgentGuardState"/>; ab 0.84.0), null = der Agent hat noch keinen.</summary>
+    public string? GuardJson { get; set; }
     /// <summary>Version des bisherigen .NET-Agents, der auf dem Gerät noch bereitliegt (nur Linux und macOS; ab 0.82.0), null = keiner.</summary>
     public string? OldAgentVersion { get; set; }
     /// <summary>Umstieg von .NET auf Go bei diesem Gerät, siehe <see cref="Updates.AgentSwitch"/>. null = nichts festgelegt.</summary>

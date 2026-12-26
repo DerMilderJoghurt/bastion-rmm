@@ -376,6 +376,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("full_inventory_utc");
 
+                    b.Property<string>("GuardJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("guard_json");
+
                     b.Property<string>("HardwareJson")
                         .HasColumnType("jsonb")
                         .HasColumnName("hardware_json");

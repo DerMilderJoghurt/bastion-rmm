@@ -117,6 +117,9 @@ func install(server, token, thumbprint, dir string, force bool) error {
 	if err != nil {
 		return failed(exitFailed, "Der vorhandene Agent ließ sich nicht sichern: %v", err)
 	}
+	if existed {
+		removeGuard(p) // sonst startet er den Agent mitten im Austausch. Der neue Agent legt ihn wieder an.
+	}
 	moving := state != nil && !sameServer
 	err = func() error {
 		fresh := p.program + ".new"
@@ -281,6 +284,7 @@ func (p *place) backup(existed bool) (undo func(), err error) {
 	return func() {
 		os.Remove(p.program + ".new")
 		if !existed {
+			removeGuard(p)
 			service.stop()
 			service.remove()
 			p.removeFiles()
@@ -329,6 +333,7 @@ func uninstallCommand(c *config, args []string) int {
 	_ = os.WriteFile(c.path(uninstallMark), nil, 0o600) // daran erkennt der endende Agent, was er dem Server meldet
 	c.confirmUpdate()                                   // sonst holt der Wächter eines eben installierten Updates den Agent zurück
 	service := p.service()
+	removeGuard(p) // zuerst, sonst startet er den Agent wieder
 	service.stop()
 	stopProcess(supervisor(c), 15*time.Second)
 	stopProcess(otherInstance(c), 10*time.Second)

@@ -241,6 +241,20 @@ public sealed record UpdateOfferDto(string Version, string RuntimeIdentifier, st
 /// <param name="Stage">Siehe <see cref="AgentUpdateStage"/>.</param>
 public sealed record AgentUpdateReportDto(string Version, string Stage, string? Message = null);
 
+/// <summary>Stand des Wächters (ab Agent 0.88.0).</summary>
+/// <param name="Kind">Siehe <see cref="GuardKind"/>.</param>
+/// <param name="Problem">Warum er nicht aufpasst. Ist <paramref name="Active"/> wahr, fehlt nur ein Teil, etwa die geplante Aufgabe.</param>
+/// <param name="PausedUntilUtc">null bei einer Pause heißt: bis jemand sie beendet.</param>
+public sealed record GuardStatusDto(string Kind, bool Active, string? Problem = null, bool Paused = false, DateTimeOffset? PausedUntilUtc = null, string? PausedBy = null);
+
+/// <summary>Ein Eingriff des Wächters.</summary>
+/// <param name="Reason">Siehe <see cref="GuardReason"/>.</param>
+/// <param name="DownSinceUtc">Seit wann der Agent nicht lief oder nichts mehr tat, soweit bekannt.</param>
+/// <param name="Detail">Beim Beenden das Programm, von dem es ausging, beim Absturz die Fehlermeldung.</param>
+public sealed record GuardEventDto(string Id, DateTimeOffset AtUtc, string Reason, DateTimeOffset? DownSinceUtc = null, string? Detail = null);
+
+public sealed record GuardReportDto(GuardStatusDto Status, IReadOnlyList<GuardEventDto>? Events = null);
+
 /// <summary>
 /// Zusatzprogramm, das der Server für den Agent bereithält (z. B. portable PowerShell 7, ffmpeg).
 /// Signiert wie Updates, siehe <see cref="UpdateSignature.ToolPayload"/>.
@@ -335,6 +349,9 @@ public static class AgentActions
 
     /// <summary>Nur den Dienst des Agents neu starten (ab Agent 0.72.0).</summary>
     public const string AgentRestart = "agent.restart";
+
+    /// <summary>Wächter pausieren (ab Agent 0.88.0): Args minutes, 0 = fortsetzen, leer = bis jemand ihn fortsetzt.</summary>
+    public const string GuardPause = "guard.pause";
 
     /// <summary>
     /// Name im Betriebssystem ändern (ab Agent 0.83.0): Args name, bei Geräten in einer Domäne wahlweise joinUser und joinPassword. Windows braucht danach einen Neustart, der ist

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"bastion-agent/logs"
+	"bastion-agent/tool"
 )
 
 // Viele kleine Systeme starten Dienste nur, sehen aber nicht nach ihnen. Dort übernimmt das der Agent selbst: „start“ legt einen
@@ -51,9 +52,19 @@ func startCommand(c *config) int {
 }
 
 func stopCommand(c *config) int {
+	if otherInstance(c) != 0 {
+		// Wer den Agent beendet, wüsste sonst niemand: Auf einem NAS tut es auch das System selbst.
+		by := callers()
+		c.openLog(true)
+		logs.Info("Agent", "Der Agent wird beendet, der Aufruf kam über %s", tool.FirstOf(by, "das System"))
+		c.guardEnded(by)
+	}
 	stopProcess(supervisor(c), 20*time.Second)
 	stopProcess(otherInstance(c), 10*time.Second)
 	fmt.Println("Der Bastion Agent ist beendet.")
+	if placeKind() != "homeassistant" && c.guardPaused() == nil && !tool.Exists(c.path(uninstallMark)) {
+		fmt.Println("In spätestens fünf Minuten startet ihn der Wächter wieder. Soll er aus bleiben, pausiere den Wächter vorher in Bastion.")
+	}
 	return 0
 }
 

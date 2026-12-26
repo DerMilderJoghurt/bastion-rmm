@@ -12,7 +12,7 @@ internal static class DemoFirewall
     private const string Version = "26.7.5", Newer = "26.7.6";
 
     private static readonly SmallAgentDto Small = new("opnsense", "freebsd",
-        [AgentActions.AgentRestart, AgentActions.Check, AgentActions.Folders, AgentActions.InventorySection, AgentActions.Log, AgentActions.LogVerbose, AgentActions.Message, AgentActions.NetCheck, AgentActions.NetControl, AgentActions.NetDevice, AgentActions.NetPorts, AgentActions.NetScan,
+        [AgentActions.AgentRestart, AgentActions.Check, AgentActions.Folders, AgentActions.GuardPause, AgentActions.InventorySection, AgentActions.Log, AgentActions.LogVerbose, AgentActions.Message, AgentActions.NetCheck, AgentActions.NetControl, AgentActions.NetDevice, AgentActions.NetPorts, AgentActions.NetScan,
             AgentActions.FirewallConfig, AgentActions.ProcessKill, AgentActions.Processes, AgentActions.Restart, AgentActions.Shutdown, AgentActions.ServiceControl, AgentActions.Services, AgentActions.SnmpWalk, AgentActions.Software, AgentActions.SoftwareUninstall,
             AgentActions.SpeedTest, AgentActions.Ssh, AgentActions.SystemList, AgentActions.UpdateAction, AgentActions.Updates, AgentActions.LocalUsers, AgentActions.WakeOnLan],
         [RemoteChannelKinds.Files, RemoteChannelKinds.Net, RemoteChannelKinds.Shell, RemoteChannelKinds.Tunnel]);

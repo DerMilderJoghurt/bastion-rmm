@@ -27,7 +27,11 @@ func TestServiceFiles(t *testing.T) {
 		if len(s.files) == 0 || len(s.restartCommand) == 0 || len(s.stopCommand) == 0 {
 			t.Errorf("%s: %+v", kind, s)
 		}
-		for _, f := range s.files {
+		files := s.files
+		for _, g := range guardChoices(p) {
+			files = append(files, g.files...)
+		}
+		for _, f := range files {
 			if !strings.HasPrefix(f.text, "#!") {
 				continue
 			}

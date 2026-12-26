@@ -1,0 +1,4 @@
+@model ValueTuple<Bastion.Shared.Contracts.GuardEventDto, string, string>
+@inherits TextView<TModel>
+@using Bastion.Server.Agents
+<li><strong>@Model.Item2</strong> @AgentGuardState.Text(Model.Item1)@if (AgentGuardState.Took(Model.Item1)) { <span class="muted"> Seit @Model.Item3.</span> }@if (AgentGuardState.Detail(Model.Item1) is { } detail) { <span class="muted mono"> @detail</span> }</li>

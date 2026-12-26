@@ -144,6 +144,9 @@ public sealed class AgentUninstaller(
             rem Bastion Agent entfernen (vom Agent selbst gestartet)
             timeout /t 3 /nobreak >nul
             powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{packaged}" -Quiet >nul 2>&1
+            schtasks.exe /delete /tn {Guard.GuardKeeper.ServiceName} /f >nul 2>&1
+            sc.exe delete {Guard.GuardKeeper.ServiceName} >nul 2>&1
+            net stop {Guard.GuardKeeper.ServiceName} >nul 2>&1
             net stop BastionAgent >nul 2>&1
             sc.exe delete BastionAgent >nul 2>&1
             reg.exe delete "HKLM\{Platform.InstalledProgram.RegistryPath}" /f /reg:64 >nul 2>&1

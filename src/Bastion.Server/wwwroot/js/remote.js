@@ -346,6 +346,46 @@
         return o;
     }
 
+    function selectMonitor(index) {
+        const v = msg(T.SelectMonitor, 1);
+        v.setInt8(1, index);
+        send(v.buffer);
+    }
+
+    // Ab zwei Monitoren hat jeder einen Knopf in der Leiste. Der Agent meldet sich, sobald jemand einen an- oder absteckt.
+    const monitorButtons = $('[data-remote-monitors]');
+    let shownMonitors = '';
+    function showMonitorButtons(monitors, current) {
+        if (!monitorButtons) return;
+        const list = monitors.length > 1 ? monitors : [];
+        // Nur bei einer Änderung neu bauen, sonst verlöre der Knopf unter der Maus seinen Hinweis.
+        const wanted = JSON.stringify(list);
+        if (wanted !== shownMonitors) {
+            shownMonitors = wanted;
+            const button = (index, text, tip) => {
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.dataset.index = index;
+                b.dataset.tip = tip;
+                b.setAttribute('aria-label', tip);
+                if (index >= 0) b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16.5V20"/></svg>';
+                b.append(text);
+                return b;
+            };
+            monitorButtons.replaceChildren(
+                ...list.map(m => button(m.index, String(m.index + 1), `Monitor ${m.index + 1}${m.primary ? ' (Haupt)' : ''} · ${m.width}×${m.height}`)),
+                ...(list.length ? [button(-1, 'Alle', 'Alle Monitore')] : []));
+        }
+        monitorButtons.hidden = !list.length;
+        for (const b of monitorButtons.children) b.setAttribute('aria-pressed', String(Number(b.dataset.index) === current));
+    }
+    monitorButtons?.addEventListener('click', e => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        selectMonitor(Number(b.dataset.index));
+        canvas.focus({ preventScroll: true });
+    });
+
     function applyDisplayInfo(info) {
         const first = !displayInfo;
         displayInfo = info;
@@ -361,16 +401,10 @@
         // Fenster für einen bestimmten Monitor (aus „Jeden Monitor in eigenem Fenster“): einmalig umschalten.
         if (first && root.dataset.monitor !== '' && Number(root.dataset.monitor) !== info.monitor
             && monitors.some(m => m.index === Number(root.dataset.monitor))) {
-            const v = msg(T.SelectMonitor, 1);
-            v.setInt8(1, Number(root.dataset.monitor));
-            send(v.buffer);
+            selectMonitor(Number(root.dataset.monitor));
         }
-        const badge = root.querySelector('[data-remote-monitor-badge]');
-        if (badge) {
-            badge.hidden = monitors.length < 2 || info.monitor < 0;
-            badge.textContent = `Monitor ${info.monitor + 1}`;
-            if (info.monitor >= 0) document.title = document.title.replace(/^(Monitor \d+ · )?/, `Monitor ${info.monitor + 1} · `);
-        }
+        showMonitorButtons(monitors, info.monitor);
+        document.title = document.title.replace(/^(Monitor \d+ · )?/, monitors.length > 1 && info.monitor >= 0 ? `Monitor ${info.monitor + 1} · ` : '');
         // Auflösung am Gerät
         const res = set('resolution');
         if (res) {
@@ -732,22 +766,14 @@
     onSetting('hideCursor', () => { prefs.hideCursor = set('hideCursor').checked; savePrefs(); if (open) sendSettings(); });
     onSetting('oneToOne', () => { prefs.oneToOne = set('oneToOne').checked; savePrefs(); layout(); });
     onSetting('clipboard', () => { prefs.clipboard = set('clipboard').checked; savePrefs(); sendClipboardSync(); });
-    onSetting('monitor', () => {
-        const v = msg(T.SelectMonitor, 1);
-        v.setInt8(1, Number(set('monitor').value));
-        send(v.buffer);
-    });
+    onSetting('monitor', () => selectMonitor(Number(set('monitor').value)));
     // Jeder weitere Monitor bekommt ein eigenes Fenster (eigene Sitzung). Mit der Fensterverwaltung des Browsers
     // (Chrome/Edge) landen die Fenster gleich auf den eigenen Bildschirmen, sonst versetzt.
     root.querySelector('[data-remote-monitor-windows]')?.addEventListener('click', async () => {
         const monitors = displayInfo?.monitors || [];
         if (monitors.length < 2) return;
         const mine = displayInfo.monitor >= 0 ? displayInfo.monitor : monitors[0].index;
-        if (displayInfo.monitor < 0) {
-            const v = msg(T.SelectMonitor, 1);
-            v.setInt8(1, mine);
-            send(v.buffer);
-        }
+        if (displayInfo.monitor < 0) selectMonitor(mine);
         let screens = [];
         try { screens = (await window.getScreenDetails?.())?.screens ?? []; } catch { screens = []; }
         const others = monitors.filter(m => m.index !== mine);

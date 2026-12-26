@@ -45,6 +45,7 @@ public sealed class AgentConnectionService(
     Bastion.Agent.Actions.FieldScriptRunner fieldScripts,
     SessionWatch sessions,
     GuestWatch guests,
+    Guard.GuardKeeper guard,
     IHostApplicationLifetime lifetime,
     ILogger<AgentConnectionService> logger) : BackgroundService
 {
@@ -72,6 +73,7 @@ public sealed class AgentConnectionService(
             try
             {
                 var state = await EnsureRegisteredAsync(stoppingToken);
+                guard.Beat();
                 await RunConnectionAsync(state, () => attempt = 0, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -95,6 +97,7 @@ public sealed class AgentConnectionService(
             // Etwas Zufall, damit nach einem Server-Neustart nicht alle Agents gleichzeitig kommen.
             delay += TimeSpan.FromMilliseconds(Random.Shared.Next(0, 3000));
             if (!stoppingToken.IsCancellationRequested) logger.LogDebug("Nächster Verbindungsversuch in {Seconds:0} Sekunden", delay.TotalSeconds);
+            guard.Beat();
             await Task.Delay(delay, stoppingToken).ContinueWith(_ => { }, CancellationToken.None);
         }
         logger.LogInformation("Bastion Agent {Version} endet nach {Hours:0.0} Stunden", InventoryCollector.AgentVersion, _uptime.Elapsed.TotalHours);
@@ -186,7 +189,7 @@ public sealed class AgentConnectionService(
         connection.On<UpdateOfferDto>(nameof(IAgentHubClient.OfferUpdate), offer => { Received($"Agent {offer.Version} angeboten"); updater.Offer(offer); });
         connection.On<IReadOnlyList<ToolOfferDto>>(nameof(IAgentHubClient.OfferTools), offers => { Received($"Zusatzprogramme angeboten: {string.Join(", ", offers.Select(o => $"{o.Name} {o.Version}"))}"); tools.Offer(offers); });
         connection.On<RemoteChannelRequest>(nameof(IAgentHubClient.StartChannel), request => channels.Start(request, ct));
-        connection.On<AgentActionRequest, AgentActionResult>(nameof(IAgentHubClient.RunAction), request => request.Kind == AgentActions.InventorySection ? SectionAsync(connection, request, ct) : request.Kind == AgentActions.Rejoin ? Task.FromResult(Rejoin(request, closed)) : request.Kind == AgentActions.AgentRestart ? Task.FromResult(RestartService(request)) : actions.RunAsync(request));
+        connection.On<AgentActionRequest, AgentActionResult>(nameof(IAgentHubClient.RunAction), request => request.Kind == AgentActions.InventorySection ? SectionAsync(connection, request, ct) : request.Kind == AgentActions.Rejoin ? Task.FromResult(Rejoin(request, closed)) : request.Kind == AgentActions.AgentRestart ? Task.FromResult(RestartService(request)) : request.Kind == AgentActions.GuardPause ? Task.FromResult(guard.Pause(request)) : actions.RunAsync(request));
         connection.On<AgentInterfaceDto>(nameof(IAgentHubClient.ConfigureInterface), config => { Received("Einstellungen für das Agent-Fenster"); ui.Configure(config); });
         connection.On<ChatConfigDto>(nameof(IAgentHubClient.ConfigureChat), config => { Received("Einstellungen für den Chat"); chat.Configure(config); });
         connection.On<ChatRoomDto>(nameof(IAgentHubClient.ChatChanged), room => { Received("Neuer Stand im Chat"); chat.Changed(room); });
@@ -247,6 +250,7 @@ public sealed class AgentConnectionService(
         updater.Server = connection;
         // Ohne auf Antwort zu warten: Ein Server vor 0.70.4 kennt die Meldung nicht und übergeht sie.
         await sessions.ConnectedAsync(now => connection.SendAsync(nameof(IAgentHubServer.ReportSessions), now, ct));
+        guard.Connected(report => connection.InvokeAsync(nameof(IAgentHubServer.ReportGuard), report, ct));
         guests.Connected(found => connection.InvokeAsync(nameof(IAgentHubServer.ReportGuests), found, ct));
         var fullAt = await ReportConnectedAsync(connection, ct);
         await updater.ConnectedAsync(ct); // ab hier gilt eine frisch installierte Version als übernommen
@@ -269,6 +273,7 @@ public sealed class AgentConnectionService(
                 if (!await tick)
                     return;
 
+                guard.Beat();
                 var beat = System.Diagnostics.Stopwatch.StartNew();
                 await connection.InvokeAsync(nameof(IAgentHubServer.Heartbeat),
                     new HeartbeatDto(DateTimeOffset.UtcNow, _uptime.Elapsed), ct);

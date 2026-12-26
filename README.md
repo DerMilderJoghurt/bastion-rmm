@@ -238,7 +238,7 @@ Der vollständige Agent läuft unter Windows, Linux mit systemd und macOS. Für 
 | OPNsense, FreeBSD | `/usr/local/bastion-agent` | OPNsense 26.7 (auch Updates und Plugins) und FreeBSD 14.5 in virtuellen Maschinen geprüft (x64) |
 | pfSense | `/usr/local/bastion-agent` | noch nicht auf einem echten System geprüft |
 | Synology | `/usr/local/bastion-agent` | noch nicht auf einem echten Gerät geprüft |
-| QNAP | `.qpkg/BastionAgent` auf dem Standardvolume | noch nicht auf einem echten Gerät geprüft |
+| QNAP | `.qpkg/BastionAgent` auf dem Standardvolume, ohne Eintrag im App Center | läuft unter QTS 5.2 (ARM), der Wächter ab 0.88.0 ist dort noch nicht geprüft |
 | Unraid | `/usr/local/bastion-agent`, Kopie und Daten auf dem USB-Stick | noch nicht auf einem echten Gerät geprüft |
 | TrueNAS | `.bastion-agent` im ersten Pool | noch nicht auf einem echten Gerät geprüft |
 | OpenWrt | `/opt/bastion-agent` | 24.10 und 25.12 im Container geprüft, nicht auf einem Router |
@@ -249,6 +249,7 @@ Die Daten (`config.json`, `state.json`) liegen im Unterordner `data` neben dem P
 
 Pakete gibt es für x64, x86, ARM64, ARM, RISC-V und MIPS (Linux) und für x64, x86, ARM64 und ARM (FreeBSD). Nötig ist Linux ab 3.2. Ausgenommen sind ESXi, Drucker und Switches, die fragt Bastion per SNMP ab.
 
+- **QNAP**: Der Agent trägt sich nicht im App Center ein. QTS beendet und deaktiviert dort Apps ohne Signatur von QNAP von selbst (ab QTS 5.0 beobachtet). Er startet über `/etc/config/crontab`, das übersteht auch einen Neustart des NAS.
 - **Was er kann**, meldet er mit jedem Inventar (`SmallAgentDto`). Der Server blendet danach alles andere aus und schickt es auch nicht hin (`Agents/SmallAgents.cs`). Der Bildschirm fehlt.
 - **Programme und Updates** (ab Agent 0.86.0, `unix/pkgs/small.go` und `opnsense.go`): apk, opkg und pkg suchen, installieren, aktualisieren und entfernen. Eine OPNsense aktualisiert sich über `configctl firmware` immer im Ganzen und nur auf Knopfdruck, entfernen lassen sich dort nur Plugins. TrueNAS aktualisiert Apps, Unraid Plugins. pfSense, Synology, QNAP und TrueNAS CORE zeigen Updates nur an.
 - **Schwachstellen**: Der Server vergleicht die Paketliste mit den Daten von Alpine und FreeBSD (`Vulnerabilities/DistroFeeds.cs`). Eine Suche nach Dateien am Gerät gibt es nicht.
@@ -256,6 +257,23 @@ Pakete gibt es für x64, x86, ARM64, ARM, RISC-V und MIPS (Linux) und für x64, 
 - **Sicherung der Einstellungen** (`Agents/ConfigBackups.cs`): Mit dem Inventar kommt die Prüfsumme der `config.xml`. Ist sie neu, holt der Server die Datei und legt sie verschlüsselt ab, je Gerät bis zu 50 Stände. Herunterladen braucht das Recht `configbackup`, jeder Abruf steht im Activity Feed. Am Gerät lässt sich die Automatik abschalten.
 - **VPN über Firewalls und Router** (OPNsense, pfSense und OpenWrt): Hinter ihnen liegen mehrere Netze. Das VPN verbindet nur, was beim Verbinden einzeln ausgewählt ist, der Agent weist alles andere ab. Netze mit eigenem Gateway oder einer Adresse vom Anbieter bietet er nicht an.
 - **Installieren**: „Agent installieren“ → „OPNsense, NAS und andere“, als root. Auf der OPNsense geht das in der Shell (Punkt 8 im Menü).
+
+### Wächter
+
+Der Wächter hält den Agent am Laufen (ab Agent 0.88.0), auch wenn ihn jemand auf dem Gerät beendet. Der Agent legt ihn selbst an und prüft regelmäßig, ob es ihn noch gibt.
+
+| System | Umsetzung |
+|---|---|
+| Windows | Dienst `BastionAgentGuard` aus einer eigenen Kopie des Programms (`src/Bastion.Agent/Guard`). Die geplante Aufgabe gleichen Namens startet ihn alle fünf Minuten, falls er nicht läuft |
+| Linux mit systemd | `/etc/cron.d/bastion-agent`, ohne laufendes Cron `bastion-agent-guard.timer` |
+| macOS | `de.bastion-rmm.agent.guard.plist` |
+| Alpine, OpenWrt | Dienst `bastion-guard` |
+| NAS, Firewalls, anderes Linux, FreeBSD | Eintrag im Zeitplan des Systems |
+| Home Assistant OS | keiner, dort startet der Supervisor die App neu |
+
+- Startet der Agent nicht, versucht es der Wächter in wachsenden Abständen weiter, höchstens eine Stunde auseinander. Während eines Updates, beim Deinstallieren und solange er in Bastion pausiert ist, greift er nicht ein. Unter Windows bleibt auch ein deaktivierter Dienst aus.
+- Kommt der Agent nicht mehr voran, obwohl er läuft, wird er ebenfalls neu gestartet. Hilft das nicht, verdoppelt sich jedes Mal die Wartezeit.
+- Alles dafür liegt im Ordner `guard` neben den Daten des Agents, die Eingriffe meldet er beim nächsten Verbinden (`Agents/AgentGuardState.cs`).
 
 ### Home Assistant OS
 

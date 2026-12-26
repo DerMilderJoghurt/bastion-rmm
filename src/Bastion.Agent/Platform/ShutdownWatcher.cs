@@ -16,6 +16,9 @@ public static class ShutdownWatcher
     /// <summary>Windows: gesetzt, wenn die Dienststeuerung das Herunterfahren des Systems meldet.</summary>
     internal static volatile bool SystemIsShuttingDown;
 
+    /// <summary>Windows: Jemand hat den Dienst beendet, der Agent endet also nicht von selbst (ab 0.88.0).</summary>
+    internal static volatile bool StopRequested;
+
     /// <summary>Windows: Art des zuletzt ausgelösten Vorgangs, laufend mitgelesen (<see cref="WindowsShutdownEvents"/>).</summary>
     internal static volatile string? Announced;
 
@@ -117,10 +120,19 @@ internal sealed class WindowsShutdownEvents(ILogger<WindowsShutdownEvents> logge
 
 /// <summary>Windows-Dienst, der sich merkt, ob das System herunterfährt oder nur der Dienst gestoppt wird.</summary>
 [SupportedOSPlatform("windows")]
-internal sealed class ShutdownAwareServiceLifetime(IHostEnvironment environment, IHostApplicationLifetime applicationLifetime, ILoggerFactory loggerFactory,
+internal sealed class ShutdownAwareServiceLifetime(IHostEnvironment environment, IHostApplicationLifetime lifetime, ILoggerFactory loggerFactory,
     IOptions<HostOptions> options, IOptions<WindowsServiceLifetimeOptions> serviceOptions)
-    : WindowsServiceLifetime(environment, applicationLifetime, loggerFactory, options, serviceOptions)
+    : WindowsServiceLifetime(environment, lifetime, loggerFactory, options, serviceOptions)
 {
+    private readonly IHostApplicationLifetime _host = lifetime;
+
+    /// <summary>Endet der Agent von selbst, ruft der Host das hier auch auf, dann ist er aber schon am Beenden.</summary>
+    protected override void OnStop()
+    {
+        if (!_host.ApplicationStopping.IsCancellationRequested) ShutdownWatcher.StopRequested = true;
+        base.OnStop();
+    }
+
     protected override void OnShutdown()
     {
         ShutdownWatcher.SystemIsShuttingDown = true;

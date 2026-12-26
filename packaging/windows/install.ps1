@@ -29,6 +29,7 @@ function Install-BastionAgent([string] $ServerUrl, [string] $EnrollmentToken, [s
     $ProgressPreference = 'SilentlyContinue'
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $service = 'BastionAgent'
+    $guard = 'BastionAgentGuard'
     # In einer 32-Bit-PowerShell zeigt ProgramFiles auf den falschen Ordner.
     $program = Join-Path $(if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }) 'BastionRMM'
     $data = Join-Path $env:ProgramData 'BastionRMM'
@@ -61,6 +62,11 @@ function Install-BastionAgent([string] $ServerUrl, [string] $EnrollmentToken, [s
         return $false
     }
     function Stop-Agent {
+        # Zuerst der Wächter, sonst startet er den Agent wieder. Zurück kommt er mit dem Agent, der legt ihn selbst an.
+        if (Get-Service $guard -ErrorAction SilentlyContinue) {
+            & sc.exe stop $guard | Out-Null
+            for ($i = 0; $i -lt 20 -and (Get-Service $guard -ErrorAction SilentlyContinue).Status -ne 'Stopped'; $i++) { Start-Sleep 1 }
+        }
         # Nicht Stop-Service, das wartet auf einen hängenden Dienst ohne Ende.
         & sc.exe stop $service | Out-Null
         for ($i = 0; $i -lt 45; $i++) { $s = Get-AgentService; if (-not $s -or $s.Status -eq 'Stopped') { break }; Start-Sleep 1 }
@@ -155,6 +161,8 @@ function Install-BastionAgent([string] $ServerUrl, [string] $EnrollmentToken, [s
             & sc.exe stop $service | Out-Null
             Stop-Agent
             & sc.exe delete $service | Out-Null
+            & sc.exe delete $guard | Out-Null
+            & schtasks.exe /delete /tn $guard /f 2>&1 | Out-Null
             Start-Sleep 1
             Remove-Item -LiteralPath $program, $data -Recurse -Force -ErrorAction SilentlyContinue
             return

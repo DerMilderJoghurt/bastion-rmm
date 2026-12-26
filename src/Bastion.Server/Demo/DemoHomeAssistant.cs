@@ -10,7 +10,7 @@ internal static class DemoHomeAssistant
     private const string Os = "18.1", Core = "2026.12.1", NewCore = "2026.12.3", Supervisor = "2026.12.0", Source = "homeassistant";
 
     private static readonly SmallAgentDto Small = new(Source, Source,
-        [AgentActions.AgentRestart, AgentActions.Check, AgentActions.Folders, AgentActions.InventorySection, AgentActions.Log, AgentActions.LogVerbose, AgentActions.NetCheck, AgentActions.NetControl, AgentActions.NetDevice, AgentActions.NetScan,
+        [AgentActions.AgentRestart, AgentActions.Check, AgentActions.Folders, AgentActions.GuardPause, AgentActions.InventorySection, AgentActions.Log, AgentActions.LogVerbose, AgentActions.NetCheck, AgentActions.NetControl, AgentActions.NetDevice, AgentActions.NetScan,
             AgentActions.Processes, AgentActions.Restart, AgentActions.Shutdown, AgentActions.ServiceControl, AgentActions.Services, AgentActions.SnmpWalk, AgentActions.Software, AgentActions.SoftwareUninstall, AgentActions.SpeedTest, AgentActions.Ssh,
             AgentActions.SystemAction, AgentActions.SystemList, AgentActions.UpdateAction, AgentActions.Updates, AgentActions.WakeOnLan],
         [RemoteChannelKinds.Files, RemoteChannelKinds.Net, RemoteChannelKinds.Shell, RemoteChannelKinds.Tunnel]);

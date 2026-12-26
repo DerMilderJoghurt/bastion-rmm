@@ -155,6 +155,7 @@ func (p *place) removeFiles() {
 			os.Remove(filepath.Join(p.data, name))
 		}
 		os.RemoveAll(filepath.Join(p.data, "update"))
+		os.RemoveAll(filepath.Join(p.data, "guard"))
 		os.Remove(p.data)
 	}
 	os.Remove(folder) // nur wenn sonst nichts mehr darin liegt
@@ -452,10 +453,10 @@ run_rc_command "$1"
 	case "qnap":
 		shell := filepath.Join(filepath.Dir(p.program), "bastion-agent.sh")
 		self.files = []serviceFile{{path: shell, mode: 0o755, text: script}}
-		for _, pair := range [][2]string{{"Name", "BastionAgent"}, {"Display_Name", "Bastion Agent"}, {"Version", version}, {"Author", "Bastion RMM"}, {"QPKG_File", "bastion-agent"}, {"Date", time.Now().Format("2006-01-02")}, {"Shell", shell}, {"Install_Path", filepath.Dir(p.program)}, {"RC_Number", "199"}, {"Enable", "TRUE"}} {
-			self.enable = append(self.enable, []string{"/sbin/setcfg", "BastionAgent", pair[0], pair[1], "-f", "/etc/config/qpkg.conf"})
-		}
-		self.disable = [][]string{{"-", "/sbin/rmcfg", "BastionAgent", "-f", "/etc/config/qpkg.conf"}}
+		// Kein Eintrag im App Center: Seit QTS 5.0 beendet und deaktiviert das NAS dort Apps ohne Signatur von QNAP von selbst. Nach dem
+		// Einschalten startet ihn stattdessen der Zeitplan des Wächters. Vor 0.88.0 gab es den Eintrag.
+		self.enable = [][]string{{"-", "/sbin/rmcfg", "BastionAgent", "-f", "/etc/config/qpkg.conf"}}
+		self.disable = self.enable
 	case "unraid":
 		start := filepath.Join(filepath.Dir(p.copy), "start.sh")
 		self.files = []serviceFile{
@@ -487,15 +488,18 @@ run_rc_command "$1"
 	return self
 }
 
+func plistText(s string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
+}
+
 func launchdFile(p *place) string {
-	text := func(s string) string { return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s) }
 	return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
     <key>Label</key><string>de.bastion-rmm.agent</string>
-    <key>ProgramArguments</key><array><string>` + text(p.program) + `</string></array>
-    <key>EnvironmentVariables</key><dict><key>BASTION_DATA_DIR</key><string>` + text(p.data) + `</string></dict>
+    <key>ProgramArguments</key><array><string>` + plistText(p.program) + `</string></array>
+    <key>EnvironmentVariables</key><dict><key>BASTION_DATA_DIR</key><string>` + plistText(p.data) + `</string></dict>
     <key>WorkingDirectory</key><string>/</string>
     <key>RunAtLoad</key><true/>
     <key>KeepAlive</key><true/>
@@ -531,12 +535,20 @@ func systemdQuote(s string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "%", "%%").Replace(s) + `"`
 }
 
-// trueNASTask trägt den Start in „Init/Shutdown Scripts“ ein. Dienste, die jemand selbst anlegt, übersteht ein Update von TrueNAS nicht.
+// trueNASTask trägt den Start in „Init/Shutdown Scripts“ und den Wächter in „Cron Jobs“ ein. Dienste, die jemand selbst anlegt, übersteht ein
+// Update von TrueNAS nicht.
 func trueNASTask(args []string) int {
 	if len(args) != 2 {
 		return 1
 	}
-	text, err := tool.Output(time.Minute, "midclt", "call", "initshutdownscript.query")
+	name, add := "initshutdownscript", args[0] == "add"
+	task := map[string]any{"type": "COMMAND", "command": args[1], "when": "POSTINIT", "enabled": true, "comment": "Bastion Agent"}
+	if args[0] == "watch" || args[0] == "unwatch" {
+		name, add = "cronjob", args[0] == "watch"
+		task = map[string]any{"user": "root", "command": args[1], "enabled": true, "description": "Bastion Agent", "stdout": true, "stderr": true,
+			"schedule": map[string]string{"minute": "*", "hour": "*", "dom": "*", "month": "*", "dow": "*"}} // true heißt hier: keine Mail mit der Ausgabe
+	}
+	text, err := tool.Output(time.Minute, "midclt", "call", name+".query")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "TrueNAS antwortet nicht:", err)
 		return 1
@@ -550,18 +562,18 @@ func trueNASTask(args []string) int {
 	}
 	for _, t := range tasks {
 		if t.Command == args[1] {
-			if args[0] == "add" {
+			if add {
 				return 0
 			}
-			_, _ = tool.Output(time.Minute, "midclt", "call", "initshutdownscript.delete", strconv.Itoa(t.ID))
+			_, _ = tool.Output(time.Minute, "midclt", "call", name+".delete", strconv.Itoa(t.ID))
 		}
 	}
-	if args[0] != "add" {
+	if !add {
 		return 0
 	}
-	task, _ := json.Marshal(map[string]any{"type": "COMMAND", "command": args[1], "when": "POSTINIT", "enabled": true, "comment": "Bastion Agent"})
-	if _, err := tool.Output(time.Minute, "midclt", "call", "initshutdownscript.create", string(task)); err != nil {
-		fmt.Fprintln(os.Stderr, "Der Start ließ sich in TrueNAS nicht eintragen:", err)
+	data, _ := json.Marshal(task)
+	if _, err := tool.Output(time.Minute, "midclt", "call", name+".create", string(data)); err != nil {
+		fmt.Fprintln(os.Stderr, "Der Eintrag ließ sich in TrueNAS nicht anlegen:", err)
 		return 1
 	}
 	return 0

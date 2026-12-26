@@ -3,6 +3,26 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.84.0] - 2026-12-26
+
+Agent version: 0.88.0, Bastion Connect: 1.17.2 (unchanged). Bastion extends the database on the first start.
+
+**Before you update:**
+- The guard, and monitor buttons that appear during a session, need agent version 0.88.0 on the device.
+- If you stop the agent on the device, the guard starts it again after about five minutes. If it should stay off, pause the guard in Bastion first.
+
+### Added
+- **Guard for the agent**: if the agent is not running or has stopped working, it is restarted, on all systems.
+  - **Windows**: a second service “Bastion Agent Wächter” watches the agent. A scheduled task starts the guard every five minutes in case it is not running either. It leaves a disabled service alone.
+  - **Linux, Mac, NAS devices, firewalls and routers**: the scheduler of the system checks every five minutes whether the agent is running. On Linux this is cron or, where it is missing, a systemd timer.
+  - **On the device**, the “Agent status” card shows whether the guard is watching, and when and why it intervened, if possible also what stopped the agent. Every intervention appears in the activity feed.
+  - **Pause** it for an hour up to permanently on the same card and in the device menu. It does not intervene during updates and when uninstalling.
+  - Existing devices get it with the agent update, and it is removed when you uninstall the agent.
+- **Remote control with several monitors**: every monitor has its own button in the bar, plus “All”. If a monitor is plugged in or unplugged during the session, its button appears or disappears by itself. If the monitor being shown goes away, the picture jumps to the main monitor.
+
+### Fixed
+- **QNAP**: QTS stopped and disabled the agent by itself because it was listed in the App Center without a signature from QNAP. The agent no longer registers there and removes the existing entry. After a restart of the NAS the scheduler starts it, which takes up to five minutes.
+
 ## [0.83.0] - 2026-12-26
 
 Agent version: 0.87.0, Bastion Connect: 1.17.2 (unchanged). Bastion extends the database on the first start.
