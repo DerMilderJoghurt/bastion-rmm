@@ -90,7 +90,7 @@ internal static class SearchMore
 
     public static async Task<List<Hit>> TagsAsync(Request s, CancellationToken ct)
         => (await s.Db.Tags.AsNoTracking().Where(t => s.Likes.All(l => EF.Functions.ILike(t.Name, l, "\\"))).OrderBy(t => t.Name).Take(s.Take).Select(t => t.Name).ToListAsync(ct))
-            .Select(t => new Hit("tag", t, "Geräte mit diesem Tag", $"/?tag={Uri.EscapeDataString(t)}")).ToList();
+            .Select(t => new Hit("tag", t, "Geräte mit diesem Tag", $"/devices?tag={Uri.EscapeDataString(t)}")).ToList();
 
     /// <summary>Felder nach Namen. Ihre Werte stehen in der normalen Suche schon beim Gerät („Raum: 12“), einzeln erscheinen sie nur im gewählten Bereich.</summary>
     public static async Task<List<Hit>> FieldsAsync(Request s, CancellationToken ct)

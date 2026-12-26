@@ -292,7 +292,7 @@ public sealed partial class DetailsModel(
             await audit.WriteAsync("device.remove", agent, "Agent bleibt installiert", ct);
             logger.LogInformation("Gerät {Host} ({AgentId}) entfernt von {User}, Agent bleibt installiert", agent.Hostname, id, user);
             TempData["Message"] = $"{agent.Hostname} wurde entfernt. Der Agent ist noch installiert und meldet sich neu an, solange er läuft.";
-            return Redirect("/");
+            return Redirect("/devices");
         }
 
         agent.RemovalRequestedUtc ??= DateTimeOffset.UtcNow;
@@ -304,7 +304,7 @@ public sealed partial class DetailsModel(
         {
             await hub.Clients.Group(AgentHub.GroupFor(id)).Uninstall();
             TempData["Message"] = $"{agent.Hostname} deinstalliert den Agent und verschwindet in wenigen Sekunden aus der Liste.";
-            return Redirect("/");
+            return Redirect("/devices");
         }
 
         Message = "Das Gerät ist offline. Der Agent deinstalliert sich, sobald er sich wieder meldet.";

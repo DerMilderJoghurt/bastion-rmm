@@ -23,7 +23,7 @@
 {
     <div class="notice">
         <strong>@Model.UnassignedDevices @(Model.UnassignedDevices == 1 ? "Gerät ist" : "Geräte sind") noch keinem Standort zugeordnet.</strong>
-        <a href="/?site=none">Anzeigen und zuordnen</a>
+        <a href="/devices?site=none">Anzeigen und zuordnen</a>
     </div>
 }
 @if (Model.Error is not null) { <div class="notice" data-toast="error">@Model.Error</div> }

@@ -39,7 +39,7 @@
 @if (TempData["Message"] is string done) { <div class="notice info" data-toast="ok" data-toast-title="@d.Name">@done</div> }
 @if (TempData["ActionError"] is string problem) { <div class="notice error-box" data-toast="error" data-toast-title="@d.Name">@problem</div> }
 <div data-net-page data-id="@d.Id">
-<nav class="breadcrumb"><a href="/">Geräte</a> / @if (Model.CanSeeCustomer) { <a href="/customers/@d.CustomerId">@Data(d.Customer?.Name)</a> } else { <span>@Data(d.Customer?.Name)</span> } / <span>@Data(d.Name)</span></nav>
+<nav class="breadcrumb"><a href="/devices">Geräte</a> / @if (Model.CanSeeCustomer) { <a href="/customers/@d.CustomerId">@Data(d.Customer?.Name)</a> } else { <span>@Data(d.Customer?.Name)</span> } / <span>@Data(d.Name)</span></nav>
 
 <div class="page-head">
     <div>

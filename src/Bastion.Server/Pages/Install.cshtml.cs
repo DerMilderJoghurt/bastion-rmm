@@ -25,7 +25,7 @@ public sealed class InstallModel(
     /// Die frühere Seite „Agent-Pakete“ gibt es seit 0.29.0 nicht mehr: Den Agent holt man nur noch über den Dialog
     /// „Agent installieren“ unten links. Alte Links landen auf der Geräteliste und öffnen dort den Dialog.
     /// </summary>
-    public IActionResult OnGet(Guid? site) => Redirect(site is { } s ? $"/?install={s}" : "/?install=1");
+    public IActionResult OnGet(Guid? site) => Redirect(site is { } s ? $"/devices?install={s}" : "/devices?install=1");
 
     /// <summary>Kunden und Standorte für den Dialog „Agent installieren“ (nur die, für die der Benutzer das Recht hat).</summary>
     public async Task<IActionResult> OnGetOptionsAsync(CancellationToken ct)

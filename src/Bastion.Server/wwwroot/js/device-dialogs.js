@@ -30,7 +30,7 @@
         const customer = q('[data-customer]'), site = q('[data-site]'), go = q('[data-go]');
         let targets;
         try {
-            const r = await fetch('/?handler=MoveTargets', { cache: 'no-store', headers: { Accept: 'application/json' } });
+            const r = await fetch('/devices?handler=MoveTargets', { cache: 'no-store', headers: { Accept: 'application/json' } });
             if (!r.ok) throw new Error();
             targets = await r.json();
         } catch { window.bastionToast('Die Kundenliste konnte nicht geladen werden.', 'error'); return; }
@@ -55,7 +55,7 @@
                 const body = new URLSearchParams({ op: 'site', ids: devices.map(d => d.id).join(',') });
                 if (customer.value === 'none') body.set('site', 'none');
                 else { body.set('customer', customer.value); if (site.value) body.set('site', site.value); }
-                const res = await fetch('/?handler=Bulk', { method: 'POST', headers: { Accept: 'application/json', RequestVerificationToken: token() }, body });
+                const res = await fetch('/devices?handler=Bulk', { method: 'POST', headers: { Accept: 'application/json', RequestVerificationToken: token() }, body });
                 r = res.ok ? await res.json() : { ok: false, message: res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
             } catch { r = { ok: false, message: 'Der Server antwortet nicht.' }; }
             window.bastionToast(r.message, r.ok ? 'ok' : 'error', r.ok ? 5000 : 8000, { title: devices.length === 1 ? devices[0].name : 'Geräte' });

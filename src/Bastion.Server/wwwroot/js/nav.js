@@ -345,7 +345,7 @@ document.addEventListener('click', e => {
     };
     const forget = url => localStorage.removeItem(`bastion-view:${user}:${url}`);
     try {
-        if (path === '/') { keep(localStorage, 'bastion.devices.state', ['sort', 'dir']); forget('/api/me/device-views'); }
+        if (path === '/devices') { keep(localStorage, 'bastion.devices.state', ['sort', 'dir']); forget('/api/me/device-views'); }
         else if (path === '/customers') keep(sessionStorage, 'bastion.customers', ['sort']);
         else if (path === '/software-updates') keep(sessionStorage, 'bastion.swu.state', ['runs']);
         else if (path === '/security') keep(sessionStorage, 'bastion.vuln.all', []);

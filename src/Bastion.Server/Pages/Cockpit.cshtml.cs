@@ -42,7 +42,7 @@ public sealed class CockpitModel(BastionDbContext db, UserAccess userAccess, Coc
     public async Task<IActionResult> OnGetAsync(CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        if (!access.HasAny(Permissions.DevicesView)) return Redirect("/");
+        if (!access.HasAny(Permissions.DevicesView)) return Redirect(StartModel.Target(access));
         DisplayName = User.FindFirst("bastion:display")?.Value ?? User.Identity?.Name ?? "";
         if (userAccess.UserId is { } uid)
         {

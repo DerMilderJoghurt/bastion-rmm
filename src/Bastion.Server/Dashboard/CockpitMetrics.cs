@@ -86,7 +86,7 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
         var result = new Dictionary<string, TileValue>();
         foreach (var key in keys)
             if (CockpitCatalog.Find(key) is { } tile && CockpitCatalog.Allowed(tile, access) && await ValueAsync(key, data, ct) is { } value)
-                result[key] = value.Devices is null || value.Href is not null ? value : value with { Href = $"/?tile={key}" };
+                result[key] = value.Devices is null || value.Href is not null ? value : value with { Href = $"/devices?tile={key}" };
         return result;
     }
 

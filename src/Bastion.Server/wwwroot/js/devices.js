@@ -337,7 +337,7 @@
 
     const chips = bastionPick.chips([...document.querySelectorAll('[data-quick]')], { key: b => b.dataset.quick, get: () => state.quick, set: list => { state.quick = list; state.page = 1; save(); render(); } });
     $('[data-tile-chip]').addEventListener('click', () => { dropTile(); state = Object.assign(Default(), load(StateKey) || {}); render(); });
-    if (tile) fetch(`/?handler=Tile&key=${encodeURIComponent(tileKey)}&extra=${encodeURIComponent(new URLSearchParams(location.search).get('extra') || '')}`).then(r => r.ok ? r.json() : Promise.reject()).then(t => { if (tile) { tile = { title: t.title, ids: new Set(t.ids) }; render(); } },
+    if (tile) fetch(`/devices?handler=Tile&key=${encodeURIComponent(tileKey)}&extra=${encodeURIComponent(new URLSearchParams(location.search).get('extra') || '')}`).then(r => r.ok ? r.json() : Promise.reject()).then(t => { if (tile) { tile = { title: t.title, ids: new Set(t.ids) }; render(); } },
         () => { dropTile(); render(); window.bastionToast('Die Geräte zu dieser Kachel konnten nicht geladen werden.', 'error'); });
     let qt = 0;
     $('[data-dev-q]').addEventListener('input', e => { clearTimeout(qt); qt = setTimeout(() => { state.q = e.target.value.trim(); state.page = 1; save(); render(); }, 120); });
@@ -418,7 +418,7 @@
     // Massenaktionen.
     async function bulk(op, params) {
         const body = new URLSearchParams({ op, ids: [...selected].join(','), ...params });
-        const res = await fetch('/?handler=Bulk', { method: 'POST', headers: { Accept: 'application/json', RequestVerificationToken: token }, body });
+        const res = await fetch('/devices?handler=Bulk', { method: 'POST', headers: { Accept: 'application/json', RequestVerificationToken: token }, body });
         const r = res.ok ? await res.json() : { ok: false, message: res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
         const left = (r.rows || []).filter(x => !x.ok);
         if (left.length) window.bastionAlert(r.message, { title: r.ok ? 'Nicht bei allen Geräten ausgeführt' : 'Nicht ausgeführt', items: left.map(x => `${x.name}: ${x.text}`) });

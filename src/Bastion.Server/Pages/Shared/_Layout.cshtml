@@ -22,7 +22,6 @@
     // Initialen für das Profil oben rechts: „Tina Technik“ → TT, „admin“ → A.
     var initials = string.Concat(displayName.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(w => char.ToUpperInvariant(w[0])));
     if (initials.Length == 0) initials = "?";
-    string Active(string href) => string.Equals(path, href, StringComparison.OrdinalIgnoreCase) ? "active" : "";
     string ActiveAny(params string[] prefixes) => prefixes.Any(p => path.StartsWith(p, StringComparison.OrdinalIgnoreCase)) ? "active" : "";
     static string Icon(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
     bool Has(string p) => access.HasAny(p);
@@ -44,7 +43,7 @@
         ]),
         new NavGroup("fleet", "Kunden & Geräte", "M4 20V8l6-4 6 4v12M16 11h4v9M4 20h16", [
             new("Kunden", "/customers", "M4 20V8l6-4 6 4v12M16 11h4v9M4 20h16M8 10h4M8 14h4", ActiveAny("/customers", "/sites/"), Has(Bastion.Server.Users.Permissions.CustomersView)),
-            new("Geräte", "/", "M3 4h18v12H3zM8 20h8M12 16v4", Active("/") is { Length: > 0 } a ? a : ActiveAny("/devices/"), devices),
+            new("Geräte", "/devices", "M3 4h18v12H3zM8 20h8M12 16v4", ActiveAny("/devices"), devices),
             new("Chat", "/chat", "M4 5h16v11H9l-5 4zM8 9h8M8 12.5h5", ActiveAny("/chat"), Has(Bastion.Server.Users.Permissions.ChatView), Unread: true),
             new("Weltkarte", "/map", "M9 4l6 2 5-2v14l-5 2-6-2-5 2V6zM9 4v14M15 6v14", ActiveAny("/map"), devices),
             new("Topologie", "/topology", "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4", ActiveAny("/topology"), devices),

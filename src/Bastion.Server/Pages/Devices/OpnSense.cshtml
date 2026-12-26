@@ -15,7 +15,7 @@
     var own = new Dictionary<string, (string Key, string Label)[]> { [OpnCatalog.Firewall] = [(OpnCatalog.Legacy, "Alte Regeln")], [OpnCatalog.Names] = [("leases", "Vergebene Adressen")], [OpnCatalog.Guests] = [("guests", "Gutscheine"), ("sessions", "Angemeldete Gäste")] };
 }
 @Html.AntiForgeryToken()
-<nav class="breadcrumb"><a href="/">Geräte</a>@if (d.Site?.Customer is { } customer) { <text> / <a href="/customers/@customer.Id">@Data(customer.Name)</a></text> } / <a href="/devices/@d.Id">@Data(d.Hostname)</a> / <span>OPNsense</span></nav>
+<nav class="breadcrumb"><a href="/devices">Geräte</a>@if (d.Site?.Customer is { } customer) { <text> / <a href="/customers/@customer.Id">@Data(customer.Name)</a></text> } / <a href="/devices/@d.Id">@Data(d.Hostname)</a> / <span>OPNsense</span></nav>
 <div class="page-head">
     <div>
         <h1>@Data(d.Hostname) <span class="status @(Model.Online ? "online" : "offline")" data-opn-online>@(Model.Online ? "Online" : "Offline")</span></h1>

@@ -14,7 +14,7 @@
     };
 }
 @Html.AntiForgeryToken()
-<nav class="breadcrumb"><a href="/">Geräte</a> / <a href="/customers/@d.CustomerId">@Data(d.Customer?.Name)</a> / <a href="/network-devices/@d.Id">@Data(d.Name)</a> / <span>MikroTik</span></nav>
+<nav class="breadcrumb"><a href="/devices">Geräte</a> / <a href="/customers/@d.CustomerId">@Data(d.Customer?.Name)</a> / <a href="/network-devices/@d.Id">@Data(d.Name)</a> / <span>MikroTik</span></nav>
 <div class="page-head">
     <div>
         <h1>@Data(d.Name) <span class="status @(Model.Online ? "online" : "offline")" data-tip="Ob das überwachende Gerät gerade verbunden ist. Nur dann lässt sich der Router abfragen und ändern.">@(Model.Online ? "Erreichbar" : "Nicht erreichbar")</span></h1>

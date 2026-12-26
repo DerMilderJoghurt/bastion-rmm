@@ -86,14 +86,7 @@ public sealed partial class IndexModel(
     public async Task<IActionResult> OnGetAsync(CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        if (!access.HasAny(Permissions.DevicesView))
-        {
-            // Startseite ohne Geräterecht: zur ersten Seite, die der Benutzer sehen darf.
-            var target = access.HasAny(Permissions.CustomersView) ? "/customers"
-                : access.HasGlobal(Permissions.UsersView) ? "/users"
-                : access.HasGlobal(Permissions.AuditView) ? "/audit" : "/account";
-            return Redirect(target);
-        }
+        if (!access.HasAny(Permissions.DevicesView)) return Redirect(StartModel.Target(access));
         await LoadAsync(access, ct);
         if (userAccess.UserId is { } uid)
         {

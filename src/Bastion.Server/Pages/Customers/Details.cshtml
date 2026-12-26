@@ -94,7 +94,7 @@
                     <input type="search" placeholder="Geräte suchen" data-st-search aria-label="Suchen" /></label>
                 <span class="remote-spacer"></span>
                 @if (Model.CanAddNetwork) { <button type="button" class="button secondary small" data-network-device="@Json(new { customer = c.Id })">@Html.Raw(Ico("M12 5v14M5 12h14")) Netzwerkgerät</button> }
-                <a class="button secondary small" href="/?customer=@c.Id">@Html.Raw(Ico("M3 4h18v12H3zM8 20h8M12 16v4")) In der Geräteliste öffnen</a>
+                <a class="button secondary small" href="/devices?customer=@c.Id">@Html.Raw(Ico("M3 4h18v12H3zM8 20h8M12 16v4")) In der Geräteliste öffnen</a>
             </div>
             <partial name="_CustomerDevices" model="Model.Devices" view-data='new ViewDataDictionary(ViewData) { ["ShowSite"] = true }' />
         </section>

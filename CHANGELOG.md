@@ -3,6 +3,14 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.90.0] - 2026-12-26
+
+Agent-Version: 0.91.1, Bastion Connect: 1.17.2 (beide unverändert).
+
+### Geändert
+- **Startseite ist das Cockpit**: Nach der Anmeldung und unter der Adresse von Bastion ohne Zusatz erscheint das Cockpit. Wer keine Geräte sehen darf, landet wie bisher auf der ersten Seite, die für ihn da ist.
+- **Geräteliste unter `/devices`**: Sie hat jetzt eine eigene Adresse, bisher führte `/devices` auf eine Fehlerseite. Alte Lesezeichen mit Filtern führen weiter zur Geräteliste.
+
 ## [0.89.1] - 2026-12-26
 
 Agent-Version: 0.91.1, Bastion Connect: 1.17.2 (unverändert). Alle Agents aktualisieren sich, die Änderungen darin betreffen nur Windows.
