@@ -28,7 +28,7 @@ window.bastionStand = ({ root, setState, load, every = 0 }) => {
     // Manuelle Inventarisierung: die Einträge bleiben stehen und werden danach aus dem neuen Stand ersetzt.
     document.addEventListener('bastion:inventory', e => {
         e.preventDefault();
-        if (!e.detail.done) setState('Wird inventarisiert …', 'maint');
+        if (!e.detail.done) setState(e.detail.state === 'running' ? 'Wird inventarisiert …' : 'Inventarisierung angefordert …', 'maint');
         else if (!stand.live) load();
     });
     if (every) setInterval(() => { if (stand.live && !document.hidden && !document.querySelector('dialog[open]')) load(true); }, every);

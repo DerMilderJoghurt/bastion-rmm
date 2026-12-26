@@ -129,7 +129,7 @@ public sealed class InventorySync(IServiceScopeFactory scopes, AgentConnectionTr
         var (now, plan) = (time.GetUtcNow(), _plan);
         var rows = await db.Agents.AsNoTracking().Where(a => a.RemovalRequestedUtc == null && a.InventorySumsJson != null).Select(a => new { a.Id, a.AgentVersion, a.FullInventoryUtc }).ToListAsync(ct);
         // Kurz nach dem Verbinden meldet sich der Agent von selbst.
-        foreach (var a in rows.Where(a => tracker.IsConnected(a.Id) && now - tracker.ConnectedSince(a.Id) > TimeSpan.FromMinutes(6) && !tracker.IsInventorying(a.Id, now)
+        foreach (var a in rows.Where(a => tracker.IsConnected(a.Id) && now - tracker.ConnectedSince(a.Id) > TimeSpan.FromMinutes(6) && tracker.InventoryPhaseOf(a.Id, now) == InventoryPhase.None
             && AgentFeatures.Supports(a.AgentVersion, AgentFeatures.SystemMinVersion) && plan.Next(a.FullInventoryUtc, now, zones.Of(a.Id), FixedTime.Offset(a.Id)) <= now
             && !(_asked.TryGetValue(a.Id, out var asked) && now - asked < TimeSpan.FromMinutes(60))).Take(PerRound))
         {

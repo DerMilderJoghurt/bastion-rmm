@@ -37,7 +37,7 @@ public sealed partial class DetailsModel
         {
             await hub.RequestInventoryAsync(tracker, id);
             await audit.WriteAsync("device.inventory", AuditTarget.Device(id, now, agent.SiteId), ct: ct);
-            TempData["Message"] = "Der Name kommt wieder vom Gerät. Die Inventarisierung läuft.";
+            TempData["Message"] = "Der Name kommt wieder vom Gerät. Die Inventarisierung ist angefordert.";
         }
         return back;
     }

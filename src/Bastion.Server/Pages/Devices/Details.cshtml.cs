@@ -154,8 +154,10 @@ public sealed partial class DetailsModel(
     public IReadOnlyList<(Guid Id, string Name)> ContactOptions { get; private set; } = [];
     public string? ContactName { get; private set; }
 
-    /// <summary>Gerade wird inventarisiert, von Hand angestoßen oder nach dem Verbinden (ab 0.58.0).</summary>
-    public bool InventoryRunning => tracker.IsInventorying(Device.Id, DateTimeOffset.UtcNow);
+    /// <summary>Gerade wird inventarisiert, oder es ist angefordert und der Agent hat noch nicht begonnen.</summary>
+    public InventoryPhase InventoryPhase => tracker.InventoryPhaseOf(Device.Id, DateTimeOffset.UtcNow);
+    /// <summary>Stand für die Skripte der Seite; null, wenn nichts ansteht.</summary>
+    public static string? PhaseKey(InventoryPhase phase) => phase switch { InventoryPhase.Requested => "requested", InventoryPhase.Running => "running", _ => null };
     /// <summary>Ist das Gerät aus, kann nichts überfällig sein.</summary>
     public (string Style, string Text) InventoryBadge => !Online ? ("", "Wartet") : InventoryOverdue ? ("warn", "Überfällig") : ("ok", "Bereit");
     public bool InventoryOverdue => inventorySettings.Overdue(Device.LastInventoryUtc, Device.AgentVersion, DateTimeOffset.UtcNow);

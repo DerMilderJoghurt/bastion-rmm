@@ -195,12 +195,56 @@ public sealed class MacTests : IDisposable
         var id = Guid.NewGuid();
         var now = DateTimeOffset.UtcNow;
         t.InventoryStarted(id, now);
-        Assert.False(t.IsInventorying(id, now)); // nicht verbunden
+        Assert.Equal(InventoryPhase.None, t.InventoryPhaseOf(id, now)); // nicht verbunden
         t.Connected(id, new FakeCaller());
-        Assert.True(t.IsInventorying(id, now));
-        Assert.False(t.IsInventorying(id, now + AgentConnectionTracker.InventoryLimit));
-        t.InventoryFinished(id);
-        Assert.False(t.IsInventorying(id, now));
+        Assert.Equal(InventoryPhase.Running, t.InventoryPhaseOf(id, now));
+        Assert.Equal(InventoryPhase.None, t.InventoryPhaseOf(id, now + AgentConnectionTracker.InventoryLimit));
+        t.InventoryFinished(id, now);
+        Assert.Equal(InventoryPhase.None, t.InventoryPhaseOf(id, now));
+    }
+
+    [Fact]
+    public void Inventory_IsRequested_UntilTheAgentReportsTheStart()
+    {
+        var (t, id, now, caller) = (new AgentConnectionTracker(), Guid.NewGuid(), DateTimeOffset.UtcNow, new FakeCaller());
+        t.Connected(id, caller);
+        t.InventoryRequested(id, now);
+        Assert.Equal(InventoryPhase.Requested, t.InventoryPhaseOf(id, now));
+        t.InventoryStarted(id, now);
+        Assert.Equal(InventoryPhase.Running, t.InventoryPhaseOf(id, now));
+        t.InventoryFinished(id, now);
+        Assert.Equal(InventoryPhase.None, t.InventoryPhaseOf(id, now));
+
+        // Keine Antwort: „Angefordert“ bleibt nicht stehen.
+        t.InventoryRequested(id, now);
+        Assert.Equal(InventoryPhase.None, t.InventoryPhaseOf(id, now + AgentConnectionTracker.InventoryRequestLimit));
+
+        // Alter Agent ohne Meldung zum Beginn: Das Inventar selbst beendet das Warten.
+        t.InventoryRequested(id, now);
+        t.InventoryFinished(id, now);
+        Assert.Equal(InventoryPhase.None, t.InventoryPhaseOf(id, now));
+
+        // Verbindung weg: Die Anforderung ist verloren und gilt nach dem Verbinden nicht mehr.
+        t.InventoryRequested(id, now);
+        t.Disconnected(id, caller.ConnectionId);
+        t.Connected(id, caller);
+        Assert.Equal(InventoryPhase.None, t.InventoryPhaseOf(id, now));
+    }
+
+    [Fact]
+    public void Inventory_RequestedDuringARun_ComesAfterIt()
+    {
+        var (t, id, now) = (new AgentConnectionTracker(), Guid.NewGuid(), DateTimeOffset.UtcNow);
+        t.Connected(id, new FakeCaller());
+        t.InventoryStarted(id, now);
+        t.InventoryRequested(id, now);
+        Assert.Equal(InventoryPhase.Running, t.InventoryPhaseOf(id, now));
+        var later = now + TimeSpan.FromMinutes(3);
+        t.InventoryFinished(id, later);
+        Assert.Equal(InventoryPhase.Requested, t.InventoryPhaseOf(id, later));
+        t.InventoryStarted(id, later);
+        t.InventoryFinished(id, later);
+        Assert.Equal(InventoryPhase.None, t.InventoryPhaseOf(id, later));
     }
 
     private sealed class FakeCaller : Microsoft.AspNetCore.SignalR.HubCallerContext

@@ -86,35 +86,37 @@
     document.addEventListener('reset', e => { const s = e.target.querySelector?.('[data-maint-hours]'); if (s) setTimeout(() => hours(s)); });
 
     // Kachel „Agent“: „Läuft“ in Blau, solange inventarisiert wird, auch wenn jemand anderes es angestoßen hat (ab 0.58.0).
+    // „Angefordert“, bis der Agent den Beginn gemeldet hat (ab 0.84.3).
     // Das Skript lädt vor dem Inhalt der Seite, die Kachel gibt es also erst danach.
     const whenReady = go => document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', go) : go();
     whenReady(() => {
         const badge = document.querySelector('[data-inventory-badge]');
         if (!badge) return;
-        let own = false;
-        const show = running => {
-            badge.textContent = running ? 'Läuft' : badge.dataset.text;
-            badge.className = 'badge ' + (running ? 'info' : badge.dataset.inventoryBadge);
+        let state = badge.dataset.state || null;
+        const show = next => {
+            state = next;
+            badge.textContent = next === 'running' ? 'Läuft' : next ? 'Angefordert' : badge.dataset.text;
+            badge.className = 'badge ' + (next === 'running' ? 'info' : next ? '' : badge.dataset.inventoryBadge);
         };
         const check = async () => {
             const s = await fetch(badge.dataset.stateUrl, { headers: { Accept: 'application/json' }, cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
-            if (!s) return false;
+            if (!s) return;
             if (s.at && Date.parse(s.at) > Date.parse(badge.dataset.at || 0)) {
                 // Ein Lauf von selbst kann kürzer sein als der Abstand der Abfragen. Dann steht „Läuft“ trotzdem kurz da.
-                if (!own && !s.running && !badge.classList.contains('info')) { show(true); await new Promise(ok => setTimeout(ok, 2000)); }
+                if (!state && !s.state) { show('running'); await new Promise(ok => setTimeout(ok, 2000)); }
                 badge.dataset.at = s.at; badge.dataset.text = 'Bereit'; badge.dataset.inventoryBadge = 'ok';
                 const last = document.querySelector('[data-inventory-last]');
                 if (last) { last.textContent = 'Letzter Lauf ' + new Date(s.at).toLocaleString(bastionLang.dates, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }).replace(',', ''); last.title = 'gerade eben'; }
             }
-            show(own || s.running);
-            return s.running;
+            show(s.state);
         };
-        document.addEventListener('bastion:inventory', e => { own = !e.detail.done; own ? show(true) : check(); });
-        const loop = async running => {
-            await new Promise(ok => setTimeout(ok, running ? 2000 : 4000));
-            loop(document.hidden ? running : await check());
+        document.addEventListener('bastion:inventory', e => { e.detail.done ? check() : show(e.detail.state); });
+        const loop = async () => {
+            await new Promise(ok => setTimeout(ok, state ? 2000 : 4000));
+            if (!document.hidden) await check();
+            loop();
         };
-        loop(badge.dataset.running === '1');
+        loop();
     });
 
     // Eigener Name (ab 0.70.2): Leer oder der Computername heißt wieder automatisch.
@@ -181,6 +183,25 @@
         document.body.append(dialog); dialog.showModal(); if (!blocked) { input.focus(); input.select(); }
     });
 
+    // Wartet auf das angeforderte Inventar. „seen“ bekommt „requested“ und, sobald der Agent begonnen hat, „running“.
+    // true: neues Inventar da; false: „alive“ sagt, dass niemand mehr wartet. Kommt nichts mehr, steht der Grund im Fehler.
+    window.bastionAwaitInventory = async (url, at, seen, alive = () => true) => {
+        let last = 'requested', quiet = 0;
+        for (let i = 0; ; i++) {
+            await new Promise(ok => setTimeout(ok, i < 10 ? 1000 : 3000));
+            if (!alive()) return false;
+            const now = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' }).then(x => x.ok && !x.redirected ? x.json() : null).catch(() => null);
+            if (now?.at && now.at !== at) return true;
+            if (now?.state) { quiet = 0; if (now.state !== last) seen(last = now.state); continue; }
+            // Kurze Aussetzer übergehen, etwa wenn sich der Agent gerade neu verbindet.
+            if (++quiet < (now ? 3 : 10)) continue;
+            throw new Error(!now ? 'Der Server antwortet nicht.'
+                : !now.online ? 'Das Gerät ist inzwischen offline. Sobald es sich meldet, inventarisiert es sich von selbst.'
+                : last === 'running' ? 'Vom Gerät kam noch kein neues Inventar. Die bisherigen Einträge bleiben stehen.'
+                : 'Das Gerät hat auf die Anforderung nicht geantwortet. Die bisherigen Einträge bleiben stehen.');
+        }
+    };
+
     // „Jetzt inventarisieren“ (ab 0.46.0): Die Seite bleibt stehen, die Einträge werden erst ersetzt, wenn das neue Inventar da ist.
     document.addEventListener('submit', async e => {
         const form = e.target.closest?.('[data-inventory]');
@@ -191,25 +212,20 @@
         if (button.disabled) return;
         button.disabled = true;
         const state = new URL(form.action); state.search = '?handler=InventoryState';
-        const signal = done => document.dispatchEvent(new CustomEvent('bastion:inventory', { detail: { done }, cancelable: true }));
+        const signal = state => document.dispatchEvent(new CustomEvent('bastion:inventory', { detail: { state, done: !state }, cancelable: true }));
         try {
             const res = await fetch(form.action, { method: 'POST', headers: { Accept: 'application/json' }, body: new FormData(form) });
             const r = res.ok ? await res.json() : { ok: false, message: res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
             window.bastionToast(r.message, r.ok ? 'ok' : 'error', r.ok ? 5000 : 8000, title);
             if (!r.ok || r.waiting) return;
-            signal(false);
-            for (let i = 0; i < 100; i++) {
-                await new Promise(ok => setTimeout(ok, i < 10 ? 1500 : 3000));
-                const now = await fetch(state, { headers: { Accept: 'application/json' }, cache: 'no-store' }).then(x => x.ok ? x.json() : null).catch(() => null);
-                if (!now?.at || now.at === r.at) continue;
+            signal('requested');
+            try {
+                await window.bastionAwaitInventory(state, r.at, signal);
                 window.bastionToast('Inventarisierung abgeschlossen.', 'ok', 5000, title);
                 // Reiter mit eigener Liste laden selbst nach; die übrigen Seiten einmal neu, wenn gerade nichts bearbeitet wird.
-                if (signal(true) && document.querySelector('[data-inventory-page]') && !document.querySelector('dialog[open]') && !document.activeElement?.matches('input, textarea')) location.reload();
-                return;
-            }
-            signal(true);
-            window.bastionToast('Vom Gerät kam noch kein neues Inventar. Die bisherigen Einträge bleiben stehen.', 'error', 8000, title);
-        } catch { signal(true); window.bastionToast('Der Server antwortet nicht.', 'error', 8000, title); }
+                if (signal(null) && document.querySelector('[data-inventory-page]') && !document.querySelector('dialog[open]') && !document.activeElement?.matches('input, textarea')) location.reload();
+            } catch (x) { signal(null); window.bastionToast(x.message, 'error', 8000, title); }
+        } catch { window.bastionToast('Der Server antwortet nicht.', 'error', 8000, title); }
         finally { button.disabled = false; }
     });
 })();

@@ -184,7 +184,7 @@
     $('[data-sys-pick]').addEventListener('change', e => show(e.target.value));
     filter.addEventListener('input', render);
     refreshButton.addEventListener('click', () => load(true));
-    document.addEventListener('bastion:inventory', e => { e.preventDefault(); if (!e.detail.done) setState('Wird inventarisiert …', 'maint'); else load(); });
+    document.addEventListener('bastion:inventory', e => { e.preventDefault(); if (!e.detail.done) setState(e.detail.state === 'running' ? 'Wird inventarisiert …' : 'Inventarisierung angefordert …', 'maint'); else load(); });
     const fromHash = () => [...defs.values()].find(d => d.key === location.hash.slice(1))?.kind;
     window.addEventListener('hashchange', () => { const kind = fromHash(); if (kind && kind !== shown) show(kind); });
     shown = fromHash() ?? $('[data-area]').dataset.area;

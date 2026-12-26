@@ -101,14 +101,16 @@ public sealed partial class DetailsModel
         if (!tracker.IsConnected(id)) return new JsonResult(new { ok = true, waiting = true, message = "Das Gerät ist offline. Sobald es sich meldet, inventarisiert es sich von selbst.", at = agent.LastInventoryUtc });
         await hub.RequestInventoryAsync(tracker, id);
         await audit.WriteAsync("device.inventory", agent, ct: ct);
-        return new JsonResult(new { ok = true, message = "Inventarisierung läuft.", at = agent.LastInventoryUtc });
+        return new JsonResult(new { ok = true, message = "Inventarisierung angefordert.", at = agent.LastInventoryUtc });
     }
 
     /// <summary>Zeitpunkt des letzten Inventars; die Seite wartet damit auf das angeforderte.</summary>
     public async Task<IActionResult> OnGetInventoryStateAsync(Guid id, CancellationToken ct)
     {
+        // Vor dem Zeitpunkt gelesen: Sonst sähe ein eben fertiger Lauf aus wie ein ausgefallener.
+        var phase = tracker.InventoryPhaseOf(id, DateTimeOffset.UtcNow);
         var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesView, track: false, ct);
-        return agent is null ? denied! : new JsonResult(new { at = agent.LastInventoryUtc, online = tracker.IsConnected(id), running = tracker.IsInventorying(id, DateTimeOffset.UtcNow) });
+        return agent is null ? denied! : new JsonResult(new { at = agent.LastInventoryUtc, online = tracker.IsConnected(id), state = PhaseKey(phase) });
     }
 
     public async Task<IActionResult> OnPostPowerAsync(Guid id, string? mode, int delay, string? message, CancellationToken ct)

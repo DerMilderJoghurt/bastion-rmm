@@ -3,6 +3,9 @@ using Microsoft.AspNetCore.SignalR;
 
 namespace Bastion.Server.Agents;
 
+/// <summary>Stand der Inventarisierung eines Geräts (ab 0.84.3).</summary>
+public enum InventoryPhase { None, Requested, Running }
+
 /// <summary>
 /// Merkt sich, welche Agents gerade eine offene Hub-Verbindung haben, und kann sie gezielt trennen.
 /// Reicht für genau einen Server-Container; bei mehreren Instanzen bräuchte man einen gemeinsamen Speicher.
@@ -25,8 +28,9 @@ public sealed class AgentConnectionTracker
     {
         if (!_connections.TryGetValue(agentId, out var set)) return;
         set.TryRemove(connectionId, out _);
-        if (set.IsEmpty)
-            _connections.TryRemove(new KeyValuePair<Guid, ConcurrentDictionary<string, HubCallerContext>>(agentId, set));
+        if (!set.IsEmpty) return;
+        _connections.TryRemove(new KeyValuePair<Guid, ConcurrentDictionary<string, HubCallerContext>>(agentId, set));
+        _inventoryRequests.TryRemove(agentId, out _); // Mit der Verbindung ist auch die Anforderung verloren.
     }
 
     /// <summary>Eine offene Verbindung des Agents (für Aufrufe mit Antwort), sonst null.</summary>
@@ -38,14 +42,33 @@ public sealed class AgentConnectionTracker
     // ---- Laufende Inventarisierung (ab 0.58.0) ----
     /// <summary>Kommt bis dahin kein Inventar, gilt der Lauf als ausgefallen.</summary>
     public static readonly TimeSpan InventoryLimit = TimeSpan.FromMinutes(5);
-    private readonly ConcurrentDictionary<Guid, DateTimeOffset> _inventories = new();
+    /// <summary>Meldet der Agent bis dahin keinen Beginn, gilt die Anforderung als nicht angekommen (ab 0.84.3).</summary>
+    public static readonly TimeSpan InventoryRequestLimit = TimeSpan.FromMinutes(2);
+    private readonly ConcurrentDictionary<Guid, DateTimeOffset> _inventories = new(), _inventoryRequests = new();
 
-    public void InventoryStarted(Guid agentId, DateTimeOffset now) => _inventories[agentId] = now;
-    public void InventoryFinished(Guid agentId) => _inventories.TryRemove(agentId, out _);
+    /// <summary>Der Server hat den Agent gebeten zu inventarisieren. Ob er damit beginnt, meldet er selbst.</summary>
+    public void InventoryRequested(Guid agentId, DateTimeOffset now) => _inventoryRequests[agentId] = now;
 
-    /// <summary>Hat der Agent gerade den Auftrag zu inventarisieren (von Hand oder nach dem Verbinden) und noch nicht geliefert?</summary>
-    public bool IsInventorying(Guid agentId, DateTimeOffset now)
-        => IsConnected(agentId) && _inventories.TryGetValue(agentId, out var since) && now - since < InventoryLimit;
+    public void InventoryStarted(Guid agentId, DateTimeOffset now)
+    {
+        _inventories[agentId] = now;
+        _inventoryRequests.TryRemove(agentId, out _);
+    }
+
+    public void InventoryFinished(Guid agentId, DateTimeOffset now)
+    {
+        // Ohne gemeldeten Beginn (Agents vor 0.61.3) war es das angeforderte.
+        if (!_inventories.TryRemove(agentId, out _)) _inventoryRequests.TryRemove(agentId, out _);
+        // Während eines Laufs angefordert: Der Agent kommt erst jetzt dazu.
+        else if (_inventoryRequests.TryGetValue(agentId, out var asked)) _inventoryRequests.TryUpdate(agentId, now, asked);
+    }
+
+    /// <summary>Hat der Agent begonnen und noch nicht geliefert, oder ist ein Inventar erst angefordert?</summary>
+    public InventoryPhase InventoryPhaseOf(Guid agentId, DateTimeOffset now)
+        => !IsConnected(agentId) ? InventoryPhase.None
+            : _inventories.TryGetValue(agentId, out var since) && now - since < InventoryLimit ? InventoryPhase.Running
+            : _inventoryRequests.TryGetValue(agentId, out var asked) && now - asked < InventoryRequestLimit ? InventoryPhase.Requested
+            : InventoryPhase.None;
 
     /// <summary>Trennt alle Verbindungen eines Agents, z. B. nachdem das Gerät gelöscht wurde.</summary>
     public void Abort(Guid agentId)

@@ -1020,8 +1020,12 @@ else
                 </div>
                 <div>
                     <h3 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Inventarisierung
-                        @{ var (inventoryStyle, inventoryText) = Model.InventoryBadge; }
-                        <span class="badge @(Model.InventoryRunning ? "info" : inventoryStyle)" data-inventory-badge="@inventoryStyle" data-text="@inventoryText" data-state-url="/devices/@d.Id?handler=InventoryState" data-at="@d.LastInventoryUtc?.ToString("O")" data-running="@(Model.InventoryRunning ? "1" : "0")">@(Model.InventoryRunning ? "Läuft" : inventoryText)</span></h3>
+                        @{
+                            var (inventoryStyle, inventoryText) = Model.InventoryBadge;
+                            var inventoryPhase = Model.InventoryPhase;
+                            var (phaseStyle, phaseText) = inventoryPhase switch { InventoryPhase.Running => ("info", "Läuft"), InventoryPhase.Requested => ("", "Angefordert"), _ => (inventoryStyle, inventoryText) };
+                        }
+                        <span class="badge @phaseStyle" data-inventory-badge="@inventoryStyle" data-text="@inventoryText" data-state-url="/devices/@d.Id?handler=InventoryState" data-at="@d.LastInventoryUtc?.ToString("O")" data-state="@Bastion.Server.Pages.Devices.DetailsModel.PhaseKey(inventoryPhase)">@phaseText</span></h3>
                     <p class="muted fine" data-inventory-last title="@Bastion.Server.Pages.Devices.DetailsModel.Ago(d.LastInventoryUtc)">Letzter Lauf @Local(d.LastInventoryUtc, "dd.MM.yyyy HH:mm:ss")</p>
                     <p class="muted fine">@Model.InventoryEvery und bei jeder Verbindung</p>
                     @if (!Model.Online) { <p class="muted fine">Der nächste Lauf folgt, sobald das Gerät wieder online ist.</p> }

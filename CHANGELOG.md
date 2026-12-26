@@ -3,6 +3,14 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.84.3] - 2026-12-26
+
+Agent-Version: 0.88.1, Bastion Connect: 1.17.2 (beide unverändert).
+
+### Geändert
+- **Inventarisieren**: Nach dem Klick steht zuerst „Angefordert“. „Läuft“ erscheint erst, wenn der Agent gemeldet hat, dass er begonnen hat. Das gilt in der Kachel „Agent-Status“, in den Reitern und im BitLocker-Fenster, für alle Systeme und ohne Update des Agents. Agents vor 0.61.3 melden den Beginn nicht, dort bleibt „Angefordert“ stehen, bis das Inventar da ist.
+- Beginnt der Agent nicht innerhalb von zwei Minuten oder geht das Gerät inzwischen offline, endet das Warten mit einer Meldung, die den Grund nennt.
+
 ## [0.84.2] - 2026-12-26
 
 Agent-Version: 0.88.1, Bastion Connect: 1.17.2 (beide unverändert).

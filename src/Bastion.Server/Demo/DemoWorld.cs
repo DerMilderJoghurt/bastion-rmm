@@ -82,8 +82,10 @@ public sealed class DemoWorld(DemoMode demo, AgentConnectionTracker tracker, ISe
     }
 
     /// <summary>Inventar angefordert: Es ändert sich nichts, aber der Stand ist danach neu.</summary>
-    public void Inventory(Guid id) => Later(TimeSpan.FromSeconds(4), async () =>
+    public void Inventory(Guid id) => Later(TimeSpan.FromSeconds(2), async () =>
     {
+        tracker.InventoryStarted(id, time.GetUtcNow());
+        await Task.Delay(TimeSpan.FromSeconds(4), time);
         await WithAsync(async db =>
         {
             var now = time.GetUtcNow();
@@ -91,7 +93,7 @@ public sealed class DemoWorld(DemoMode demo, AgentConnectionTracker tracker, ISe
             return await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.LastInventoryUtc, now).SetProperty(a => a.SoftwareUtc, a => a.SoftwareJson == null ? null : now)
                 .SetProperty(a => a.ServicesUtc, a => a.ServicesJson == null ? null : now).SetProperty(a => a.UsersUtc, a => a.UsersJson == null ? null : now).SetProperty(a => a.HardwareUtc, a => a.HardwareJson == null ? null : now));
         });
-        tracker.InventoryFinished(id);
+        tracker.InventoryFinished(id, time.GetUtcNow());
     });
 
     /// <summary>Ein Auftrag, der am Gerät im Hintergrund laufen würde, ist fertig.</summary>

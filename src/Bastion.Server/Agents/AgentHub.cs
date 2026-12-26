@@ -346,7 +346,7 @@ public sealed class AgentHub(
         // Erst jetzt, damit die Geräteseite beim Warten auf ein neues Inventar alle Teile vorfindet.
         if (inventory.Sync is { } sums && !partial) await Part("Prüfsummen", () => sync.StoredAsync(db, id, version, sums, stored, now, default));
         if (!partial) await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.LastInventoryUtc, now));
-        tracker.InventoryFinished(id);
+        tracker.InventoryFinished(id, DateTimeOffset.UtcNow);
 
         await switches.ReportedAsync(db, id, inventory.AgentVersion, inventory.RuntimeIdentifier, Context.ConnectionAborted);
 

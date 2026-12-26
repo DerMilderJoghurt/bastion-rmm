@@ -240,16 +240,11 @@
         const b = el('button', 'button small', 'Jetzt inventarisieren'), mine = run;
         b.type = 'button';
         b.addEventListener('click', async () => {
-            b.disabled = true; b.textContent = 'Inventarisierung läuft …';
+            b.disabled = true; b.textContent = 'Inventarisierung angefordert …';
             try {
                 const started = await post('Inventory', {});
-                for (let i = 0; i < 60 && mine === run; i++) {
-                    await new Promise(ok => setTimeout(ok, i < 10 ? 1500 : 3000));
-                    if (mine !== run) return;
-                    const now = await json('InventoryState').catch(() => null);
-                    if (now?.at && now.at !== started.at) { load(); return; }
-                }
-                throw new Error('Vom Gerät kam noch kein neues Inventar.');
+                if (started.waiting) throw new Error(started.message);
+                if (await window.bastionAwaitInventory(`${dialog.dataset.base}?handler=InventoryState`, started.at, state => { b.textContent = state === 'running' ? 'Inventarisierung läuft …' : 'Inventarisierung angefordert …'; }, () => mine === run)) load();
             } catch (e) { toast(e.message, 'error'); if (b.isConnected) { b.disabled = false; b.textContent = 'Jetzt inventarisieren'; } }
         });
         return b;
