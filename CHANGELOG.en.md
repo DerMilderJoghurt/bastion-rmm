@@ -3,6 +3,13 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.84.2] - 2026-12-26
+
+Agent version: 0.88.1, Bastion Connect: 1.17.2 (both unchanged).
+
+### Fixed
+- **Installation errors** now also disappear on their own when you install, update or remove the program directly on the device. For this, Bastion compares open errors with the installed software on every full inventory, including errors that already exist. An error that does not clearly match one program stays.
+
 ## [0.84.1] - 2026-12-26
 
 Agent version: 0.88.1, Bastion Connect: 1.17.2 (unchanged).

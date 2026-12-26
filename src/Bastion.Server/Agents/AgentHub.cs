@@ -340,6 +340,9 @@ public sealed class AgentHub(
             await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.HealthJson, json));
         });
 
+        // Nach Software und Zustand: Auch was jemand am Gerät selbst installiert hat, erledigt einen Installationsfehler.
+        if (!partial && !gaps.Contains(AgentActions.Software) && !failed.Contains("Software")) await Part("Installationsfehler", () => InstallMatches.CloseAsync(db, id, now));
+
         // Erst jetzt, damit die Geräteseite beim Warten auf ein neues Inventar alle Teile vorfindet.
         if (inventory.Sync is { } sums && !partial) await Part("Prüfsummen", () => sync.StoredAsync(db, id, version, sums, stored, now, default));
         if (!partial) await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.LastInventoryUtc, now));

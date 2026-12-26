@@ -188,7 +188,7 @@ Mehrere Einträge laufen nacheinander, die Ausgabe erscheint sofort (`UpdateRuns
 
 ### Fehlgeschlagene Installationen
 
-Scheitert etwas, das Bastion installiert, aktualisiert oder deinstalliert, schickt der Agent (ab 0.82.0) Fehlercode, Ausgabe und das Protokoll des Installationsprogramms (`Actions/InstallReports.cs`). `Bastion.Shared/Contracts/InstallCauses.cs` macht daraus eine Ursache mit Rat. Kennwörter und Lizenzschlüssel, die Bastion erkennt, blendet schon der Agent aus. Unter Automation → „Installationsfehler“ stehen alle gesammelt, eine spätere erfolgreiche Installation erledigt den Eintrag.
+Scheitert etwas, das Bastion installiert, aktualisiert oder deinstalliert, schickt der Agent (ab 0.82.0) Fehlercode, Ausgabe und das Protokoll des Installationsprogramms (`Actions/InstallReports.cs`). `Bastion.Shared/Contracts/InstallCauses.cs` macht daraus eine Ursache mit Rat. Kennwörter und Lizenzschlüssel, die Bastion erkennt, blendet schon der Agent aus. Unter Automation → „Installationsfehler“ stehen alle gesammelt, eine spätere erfolgreiche Installation erledigt den Eintrag. Das gilt auch, wenn jemand das Programm am Gerät selbst installiert, aktualisiert oder entfernt: Bastion gleicht offene Fälle mit jedem Inventar ab (`Updates/InstallMatches.cs`).
 
 ### Warteschlange für Installationen
 
