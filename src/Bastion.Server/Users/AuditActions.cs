@@ -196,6 +196,7 @@ public static class AuditActions
         ["assignment.delete"] = "Zuweisung gelöscht",
         ["assignment.active"] = "Zuweisung ein-/ausgeschaltet",
         ["device.adopt"] = "Früheren Eintrag übernommen",
+        ["device.adopt.auto"] = "Früheren Eintrag automatisch übernommen",
         ["device.adopt.dismiss"] = "Früheren Eintrag nicht übernommen",
         ["device.contact"] = "Ansprechpartner geändert",
         ["process.kill"] = "Prozess beendet",

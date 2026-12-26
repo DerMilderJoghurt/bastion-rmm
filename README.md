@@ -668,7 +668,8 @@ Das Skript fragt einmal nach, mit `-Quiet` (Windows) oder `--yes` (Linux, Mac) n
 
 - RustDesk wird nur entfernt, wenn Bastion es installiert hat.
 - Aufgaben, die du mit Bastion angelegt hast, gehören zum Gerät und bleiben. Das Skript nennt sie am Ende.
-- Nach einer Neuinstallation legt Bastion das Gerät neu an. Passt ein alter Eintrag dazu, schlägt die Geräteseite ihn zum Übernehmen vor.
+- Nach einer Neuinstallation bekommt das Gerät seinen alten Eintrag von selbst zurück (ab 0.91.0, `Agents/AutomaticReturn.cs`), wenn Seriennummer und MAC-Adresse übereinstimmen, beide zum selben Kunden gehören und genau ein alter Eintrag passt, der offline ist. Das prüft Bastion nach jedem vollständigen Inventar in den ersten 24 Stunden. In jedem anderen Fall schlägt die Geräteseite den alten Eintrag zum Übernehmen vor, zum Beispiel bei VMs ohne eigene Seriennummer.
+- Seriennummer und MAC-Adresse meldet der Agent selbst. Wer ein gültiges Installations-Token hat und beide Angaben eines Geräts kennt, das gerade aus ist, kann dessen Eintrag übernehmen. Wer das nicht möchte, schaltet es unter Einstellungen → „Allgemein“ aus. Jede Übernahme steht im Activity Feed.
 
 Vor dem Klonen einer VM den Datenordner löschen, sonst melden sich alle Klone mit denselben Zugangsdaten.
 

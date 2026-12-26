@@ -258,6 +258,7 @@ internal static class DemoHistory
         Log(53, 1, "backup.start", w.Machine("HAN-BACKUP"), "Sicherung Server", seconds: 2);
         Log(75, 0, "service.start", w.Machine("HL-SRV-01"), "Beispiel Hotelschnittstelle (DemoHotel)", "Der Dienst antwortete nicht rechtzeitig auf die Startanforderung.", 30);
         Log(96, 3, "share.save", w.Machine("HB-SRV-01"), "Befunde", seconds: 3, changes: [new("Rechte", "Benutzer: Lesen", "Praxisteam: Ändern")]);
+        Log(29, -1, "device.adopt.auto", win[5], $"{win[5].Name}, zuletzt online {w.Now.AddHours(-30).ToLocalTime():dd.MM.yyyy HH:mm}, Seriennummer und MAC-Adresse stimmen überein");
         Log(3, 0, "device.maintenance", w.Machine("HAN-SRV-01"), "Umbau der Datensicherung");
         Log(120, 3, "settings.general", null, "", changes: [new("Zeitzone", "UTC", "Europe/Berlin")]);
     }

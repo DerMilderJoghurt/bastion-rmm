@@ -439,7 +439,9 @@
     filter.addEventListener('input', () => (views.get(shown) ?? loose)?.draw());
     refresh.addEventListener('click', reread);
     if (flag('manage')) $('[data-opn-head]').append(check('Änderungen erst nach meiner Bestätigung behalten', asking(), on => localStorage.setItem(Confirm, on ? '1' : '0'), 'Ohne deine Bestätigung nimmt die Firewall sie zurück.'));
-    const wanted = location.hash.slice(1); if (byKey.has(wanted) || Own[wanted]) shown = wanted;
-    window.addEventListener('hashchange', () => { const a = location.hash.slice(1); if (a !== shown && known(a)) go(a); });
+    // Nur eigene Bereiche: Own['constructor'] gäbe es sonst auch.
+    const fromHash = () => [...byKey.keys(), ...Object.keys(Own)].find(k => k === location.hash.slice(1));
+    shown = fromHash() ?? shown;
+    window.addEventListener('hashchange', () => { const a = fromHash(); if (a && a !== shown && known(a)) go(a); });
     load();
 })();

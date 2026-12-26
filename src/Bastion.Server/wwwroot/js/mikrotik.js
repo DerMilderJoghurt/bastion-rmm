@@ -386,8 +386,9 @@
     refresh.addEventListener('click', reread);
     const quick = defs.actions.filter(a => !a.fields?.length);
     if (quick.length) $('[data-mt-head]').append(...quick.filter(a => a.key === 'check-update').map(a => button(a.label, 'secondary', () => act(a))), iconButton(Dots, 'Weitere Aktionen', b => { const q = b.getBoundingClientRect(); window.bastionMenu(q.left - 180, q.bottom + 4, root.dataset.name, [quick.filter(a => a.key !== 'check-update').map(a => window.bastionMenu.item(a.key, Bolt, a.label)).join('')], key => act(quick.find(a => a.key === key))); }, 'boxed'));
-    const wanted = location.hash.slice(1);
-    if (byKey.has(wanted) || Own[wanted] && $(`[data-mt-area="${wanted}"]`)) shown = wanted;
-    window.addEventListener('hashchange', () => { const a = location.hash.slice(1); if (a !== shown && (byKey.has(a) || Own[a])) show(a); });
+    // Nur eigene Bereiche: Own['constructor'] gäbe es sonst auch.
+    const fromHash = () => [...byKey.keys(), ...Object.keys(Own)].find(k => k === location.hash.slice(1)), wanted = fromHash();
+    if (wanted && (byKey.has(wanted) || $(`[data-mt-area="${wanted}"]`))) shown = wanted;
+    window.addEventListener('hashchange', () => { const a = fromHash(); if (a && a !== shown) show(a); });
     load();
 })();

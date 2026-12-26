@@ -33,6 +33,14 @@
     </form>
 </section>
 
+<section class="card block">
+    <h2 class="block-title">Agent neu installiert</h2>
+    <p class="muted">Wird der Agent auf einem Gerät deinstalliert und wieder installiert, bekommt das Gerät seinen alten Eintrag mit Notizen, Tags und Verlauf zurück. Von selbst geschieht das nur in den ersten 24 Stunden und wenn Seriennummer und MAC-Adresse übereinstimmen, beide Einträge zum selben Kunden gehören und genau ein alter Eintrag passt, der offline ist. Sonst fragt die Geräteseite nach. Jede Übernahme steht im Activity Feed.</p>
+    <form method="post" asp-page-handler="Return">
+        <label class="asg-switch"><input type="checkbox" name="on" value="true" checked="@Model.ReturnsAutomatically" onchange="this.form.requestSubmit()" /><span class="asg-switch-track"></span> Alten Eintrag automatisch übernehmen</label>
+    </form>
+</section>
+
 @Html.AntiForgeryToken()
 <section class="card" data-zones>
     <div class="card-head"><div><h2>Abweichende Zeitzone für Zeitpläne</h2><p class="muted fine">„02:00 Uhr“ meint dann 2 Uhr nachts beim Kunden. Gerät geht vor Standort, Standort vor Kunde.</p></div>

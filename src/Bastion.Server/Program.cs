@@ -315,6 +315,8 @@ builder.Services.AddSingleton<Bastion.Server.Queue.ActionQueue>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Queue.ActionQueue>());
 builder.Services.AddScoped<Bastion.Server.Queue.DeviceActions>();
 builder.Services.AddScoped<DeviceReturn>();
+builder.Services.AddSingleton<AutomaticReturn>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<AutomaticReturn>());
 builder.Services.AddScoped<Bastion.Server.Assignments.AssignmentUsage>();
 builder.Services.AddScoped<Bastion.Server.Customers.TagStore>();
 builder.Services.AddScoped<Bastion.Server.Assignments.AssignmentStore>();
@@ -388,6 +390,7 @@ await using (var scope = app.Services.CreateAsyncScope())
     await app.Services.GetRequiredService<LanguageStore>().LoadAsync(db);
     await AvailabilityLog.CloseDanglingAsync(db, DateTimeOffset.UtcNow);
     await app.Services.GetRequiredService<OfflineSettings>().LoadAsync(db);
+    await app.Services.GetRequiredService<AutomaticReturn>().LoadAsync(db);
     await app.Services.GetRequiredService<SignOutSettings>().LoadAsync(db);
     await app.Services.GetRequiredService<TwoFactorSettings>().LoadAsync(db);
     await app.Services.GetRequiredService<LoginRules>().LoadAsync(db);

@@ -41,4 +41,36 @@ public class DeviceReturnTests
     [Fact]
     public void VirtualAdaptersDoNotCount() => Assert.Empty(DeviceReturn.Match(T("A", null, "02:42:AC:11:00:02", "00:00:00:00:00:00"), T("B", null, "02:42:AC:11:00:02", "00:00:00:00:00:00")));
 
+    /// <summary>Von selbst nur, wenn beides passt (ab 0.91.0). Fehlt die Seriennummer oder ist sie eine Attrappe, bleibt es beim Vorschlag.</summary>
+    [Theory]
+    [InlineData("5CG1234XYZ", "00:11:22:33:44:55", true)]
+    [InlineData("5CG1234XYZ", "00:11:22:33:44:66", false)]
+    [InlineData("To Be Filled By O.E.M.", "00:11:22:33:44:55", false)]
+    [InlineData("Serial Number", "00:11:22:33:44:55", false)]
+    [InlineData(null, "00:11:22:33:44:55", false)]
+    [InlineData("", "00:11:22:33:44:55", false)]
+    public void OnlySerialAndMacTogetherProveTheDevice(string? serial, string mac, bool proven)
+        => Assert.Equal(proven, DeviceReturn.Proven(DeviceReturn.Match(T("PC-01", serial, "00:11:22:33:44:55"), T("PC-01", serial, mac))));
+
+    [Fact]
+    public void ARenamedDeviceIsStillProven()
+        => Assert.True(DeviceReturn.Proven(DeviceReturn.Match(T("DESKTOP-NEU", "5CG1234XYZ", "00:11:22:33:44:55"), T("PC-01", "5CG1234XYZ", "00:11:22:33:44:55"))));
+
+    /// <summary>VMware und VPN-Programme vergeben auf jedem Gerät dieselben Adressen.</summary>
+    [Theory]
+    [InlineData("00:50:56:C0:00:01")]
+    [InlineData("00:05:9A:3C:7A:00")]
+    [InlineData("00:09:0F:FE:00:01")]
+    public void AddressesOfProgramsDoNotProveAnything(string mac)
+        => Assert.False(DeviceReturn.Proven(DeviceReturn.Match(T("PC-01", "5CG1234XYZ", mac), T("PC-01", "5CG1234XYZ", mac))));
+
+    [Fact]
+    public void ACloneMakesTheDeviceAmbiguous()
+    {
+        var own = T("PC-01", "5CG1234XYZ", "00:11:22:33:44:55");
+        Assert.True(DeviceReturn.Shared(own, [T("PC-02", "5CG1234XYZ", "00:11:22:33:44:77")])); // geklonte VM mit neuer Netzwerkkarte
+        Assert.True(DeviceReturn.Shared(own, [T("PC-02", null, "00:11:22:33:44:55")]));
+        Assert.False(DeviceReturn.Shared(own, [T("PC-02", "5CG9999ABC", "00:11:22:33:44:55")])); // dieselbe Dockingstation
+        Assert.False(DeviceReturn.Shared(own, [T("PC-01", null, "00:11:22:33:44:77")])); // nur der Name
+    }
 }

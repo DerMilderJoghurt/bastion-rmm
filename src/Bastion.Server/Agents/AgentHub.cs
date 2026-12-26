@@ -43,6 +43,7 @@ public sealed class AgentHub(
     Notices.NoticeService notices,
     CustomFields.FieldScripts fieldScripts,
     InventorySync sync,
+    AutomaticReturn returns,
     Snmp.SnmpWalks snmpWalks,
     IHostApplicationLifetime lifetime,
     ILogger<AgentHub> logger) : Hub<IAgentHubClient>, IAgentHubServer
@@ -388,6 +389,8 @@ public sealed class AgentHub(
         if (!partial && inventory.Small?.Actions?.Contains(AgentActions.FirewallConfig) == true) configBackups.InventoryChanged(id);
         if (!partial && inventory.Small?.Actions?.Contains(AgentActions.OpnRead) == true) opnReader.InventoryChanged(id);
         if (offer is null && !partial && inventory.Small is null) await Part("Skripte eigener Felder", () => fieldScripts.RunAsync(db, id, Context.ConnectionAborted));
+        // Zuletzt, denn danach verbindet sich der Agent neu. Nicht vor einem Agent-Update, das bräche ab.
+        if (offer is null && !partial) returns.InventoryChanged(id);
     }
 
     public Task ReportFieldScripts(Guid run, IReadOnlyList<FieldScriptResultDto> results) => fieldScripts.ReportAsync(AgentId, run, results, Context.ConnectionAborted);

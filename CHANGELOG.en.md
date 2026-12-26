@@ -3,6 +3,20 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.91.0] - 2026-12-26
+
+Agent version: 0.91.1, Bastion Connect: 1.17.2 (both unchanged).
+
+### Added
+- **Old entry after a reinstallation**: If the agent is uninstalled and installed again, the device automatically gets its old entry back with notes, tags and history. This only happens if serial number and MAC address match, both entries belong to the same customer and exactly one old entry fits that is offline. Otherwise the device page still offers "Take over", for example for VMs without their own serial number.
+- Every automatic takeover is listed in the activity feed. You can turn it off under Settings → "General".
+
+### Changed
+- MAC addresses that VMware and VPN programs assign identically on every device no longer count when recognizing a device.
+
+### Fixed
+- The page of an OPNsense stayed empty if the address had a word like "constructor" after the #. Unknown sections now open the overview.
+
 ## [0.90.0] - 2026-12-26
 
 Agent version: 0.91.1, Bastion Connect: 1.17.2 (both unchanged).

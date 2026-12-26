@@ -3,6 +3,20 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.91.0] - 2026-12-26
+
+Agent-Version: 0.91.1, Bastion Connect: 1.17.2 (beide unverändert).
+
+### Neu
+- **Alter Eintrag nach einer Neuinstallation**: Wird der Agent deinstalliert und wieder installiert, bekommt das Gerät seinen alten Eintrag mit Notizen, Tags und Verlauf von selbst zurück. Das geschieht nur, wenn Seriennummer und MAC-Adresse übereinstimmen, beide Einträge zum selben Kunden gehören und genau ein alter Eintrag passt, der offline ist. Sonst bleibt es beim Vorschlag „Übernehmen“ auf der Geräteseite, zum Beispiel bei VMs ohne eigene Seriennummer.
+- Jede automatische Übernahme steht im Activity Feed. Abschalten lässt sie sich unter Einstellungen → „Allgemein“.
+
+### Geändert
+- Beim Wiedererkennen zählen MAC-Adressen nicht mehr, die VMware und VPN-Programme auf jedem Gerät gleich vergeben.
+
+### Behoben
+- Die Seite einer OPNsense blieb leer, wenn in der Adresse hinter dem # ein Wort wie „constructor“ stand. Unbekannte Bereiche öffnen jetzt die Übersicht.
+
 ## [0.90.0] - 2026-12-26
 
 Agent-Version: 0.91.1, Bastion Connect: 1.17.2 (beide unverändert).
