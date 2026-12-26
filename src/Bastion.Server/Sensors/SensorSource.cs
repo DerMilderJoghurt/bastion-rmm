@@ -18,6 +18,8 @@ public sealed partial class SensorSource(IServiceScopeFactory scopes, IHttpClien
 {
     public const string Tag = "sensors";
     private readonly SemaphoreSlim _busy = new(1, 1);
+    /// <summary>Dateien im Release, in denen keine Programme stecken.</summary>
+    private readonly HashSet<string> _bare = [];
 
     public DateTimeOffset? LastCheckUtc { get; private set; }
     public string? LastError { get; private set; }
@@ -100,6 +102,14 @@ public sealed partial class SensorSource(IServiceScopeFactory scopes, IHttpClien
                 await scope.ServiceProvider.GetRequiredService<AuditLog>().WriteAsAsync(null, "Bastion", "sensor.fetch", $"{package.Manifest.Name} {package.Manifest.Version}", $"{settings.Repository}, SHA-256 {package.Sha256}", ct);
             }
             // Die übrigen Sensoren kommen trotzdem.
+            catch (SensorException ex) { problem = ex; }
+        }
+        foreach (var v in catalog.WithoutPrograms)
+        {
+            var name = $"bastion-sensor-{v.Package.Manifest.Id}-{v.Version}{SensorPackage.Extension}";
+            if (_bare.Contains(name) || release?.Assets.FirstOrDefault(a => a.Name == name) is not { } asset) continue;
+            await using var scope = scopes.CreateAsyncScope();
+            try { if (!await catalog.AddProgramsAsync(scope.ServiceProvider.GetRequiredService<BastionDbContext>(), await ReadAsync(client, asset.Url, SensorPackage.MaxBytes, ct), settings.PublicKey, ct)) _bare.Add(name); }
             catch (SensorException ex) { problem = ex; }
         }
         string? plans = null;

@@ -220,5 +220,7 @@ public sealed class DeviceSensorEntity
     /// <summary>Diese Fassung ließ sich auf dem Gerät nicht starten.</summary>
     public string? FailedVersion { get; set; }
     public string? Error { get; set; }
+    /// <summary>Warum das Gerät nicht die vorgegebene Fassung nimmt, obwohl an ihr nichts falsch ist (ab 0.88.0).</summary>
+    public string? Note { get; set; }
     public DateTimeOffset AtUtc { get; set; }
 }

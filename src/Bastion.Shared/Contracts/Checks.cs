@@ -22,12 +22,22 @@ public sealed record CheckDto(Guid Id, string Sensor, string Name, int IntervalS
 }
 
 /// <param name="Signature">Vom eigenen Server, siehe <see cref="UpdateSignature.SensorPayload"/>.</param>
-public sealed record SensorOfferDto(string Id, string Version, string Sha256, string MinAgent, string Signature);
+/// <param name="Programs">Ab 0.88.0, je System wie „linux-arm64“. Der Agent ohne .NET holt sich daraus, was er nicht selbst mitbringt.</param>
+/// <param name="ProgramsSignature">Vom eigenen Server, siehe <see cref="UpdateSignature.SensorProgramsPayload"/>.</param>
+public sealed record SensorOfferDto(string Id, string Version, string Sha256, string MinAgent, string Signature, IReadOnlyDictionary<string, SensorProgramDto>? Programs = null, string? ProgramsSignature = null);
+
+/// <summary>Programm eines Sensors für ein System, gepackt mit gzip.</summary>
+/// <param name="File">SHA-256 der gepackten Datei.</param>
+/// <param name="Bytes">Größe der gepackten Datei.</param>
+/// <param name="Sha256">SHA-256 des Programms.</param>
+/// <param name="Size">Größe des Programms.</param>
+public sealed record SensorProgramDto(string File, long Bytes, string Sha256, long Size);
 
 /// <summary>Womit das Gerät gerade misst (ab Agent 0.83.0).</summary>
 /// <param name="Version">Laufende Fassung, null = noch keine.</param>
 /// <param name="FailedVersion">Diese ließ sich nicht starten. Solange misst die laufende weiter.</param>
-public sealed record SensorStateDto(string Id, string? Version, string? FailedVersion = null, string? Error = null);
+/// <param name="Note">Warum das Gerät nicht die vorgegebene Fassung nimmt, obwohl an ihr nichts falsch ist (ab Agent 0.91.0).</param>
+public sealed record SensorStateDto(string Id, string? Version, string? FailedVersion = null, string? Error = null, string? Note = null);
 
 /// <summary>Alle Checks eines Geräts und genau die Sensoren, die sie brauchen. Ersetzt den Stand davor.</summary>
 /// <param name="Offsets">Zeitumstellungen für Checks mit Uhrzeit, siehe <see cref="DailyClock"/>.</param>

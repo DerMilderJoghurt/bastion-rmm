@@ -110,13 +110,16 @@ func newRunner() *runner {
 func (r *runner) prepare(h feature.Host) {
 	r.host, r.folder = h, h.DataDir()
 	r.results = &store{file: filepath.Join(r.folder, "check-results.jsonl")}
-	r.sensors = &sensorStore{loaded: map[string]*loadedSensor{}, failed: map[string]failure{}, folder: filepath.Join(r.folder, "sensors"), version: h.Version(), download: h.Download,
+	r.sensors = &sensorStore{loaded: map[string]*loadedSensor{}, failed: map[string]failure{}, folder: filepath.Join(r.folder, "sensors"), version: h.Version(), download: h.Download, disk: diskOf, memory: memoryOf,
 		key: func() string {
 			// Der Schlüssel des eigenen Servers, der auch für Updates gilt.
 			var state struct{ UpdatePublicKey string }
 			sys.Load(filepath.Join(r.folder, "state.json"), &state)
 			return state.UpdatePublicKey
 		}}
+	if exe, err := os.Executable(); err == nil {
+		r.sensors.beside = filepath.Dir(exe)
+	}
 	r.results.load()
 	r.restore()
 }
@@ -333,11 +336,11 @@ func (r *runner) measureLive(ctx context.Context, c Check, window *liveWindow) *
 }
 
 // run misst und liefert dazu den Status, den der Sensor selbst meldet, also ohne Grenzwerte.
-func (r *runner) run(ctx context.Context, c Check, sensor *loadedSensor, problem string, manual bool) (Result, Status) {
+func (r *runner) run(ctx context.Context, c Check, sensor *loadedSensor, problem Reading, manual bool) (Result, Status) {
 	r.slots <- struct{}{}
 	defer func() { <-r.slots }()
 	begun := time.Now()
-	reading, status := unknown(problem), Unknown
+	reading, status := problem, problem.Status
 	if sensor != nil {
 		reading, status = sensor.measure(ctx, c)
 	}
@@ -416,7 +419,7 @@ func (r *runner) test(ctx context.Context, args map[string]string) feature.Resul
 	if sensor == nil {
 		return feature.Failed(strings.TrimSuffix(problem, ".") + ".")
 	}
-	result, _ := r.run(ctx, c, sensor, "", true)
+	result, _ := r.run(ctx, c, sensor, Reading{}, true)
 	r.sensors.tidy()
 	return feature.Answer("", []Result{result})
 }

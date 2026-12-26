@@ -54,7 +54,8 @@ public sealed class SensorsModel(BastionDbContext db, SensorCatalog catalog, Sen
             .Select(a => new { a.Id, a.Hostname, Customer = a.Site == null ? null : a.Site.Customer!.Name, a.OsPlatform, a.Architecture, a.AgentRid, a.AgentVersion }).ToListAsync(ct);
         Devices = [.. devices.SelectMany(d => (used.GetValueOrDefault(d.Id) ?? []).Select(sensor =>
         {
-            if (catalog.ActiveOf(sensor, d.Id) is not { } wanted) return null;
+            // Was der Server selbst auswertet, bekommt kein Gerät.
+            if (catalog.ActiveOf(sensor, d.Id) is not { Package.Manifest.Server: false } wanted) return null;
             var (state, online) = (states.GetValueOrDefault((d.Id, sensor)), tracker.IsConnected(d.Id));
             var platform = AgentPackageCatalog.FindPlatform(AgentPackageCatalog.RidOf(d.OsPlatform, d.Architecture, d.AgentRid));
             var planned = catalog.PlannedFor(sensor, d.Id);
@@ -62,7 +63,7 @@ public sealed class SensorsModel(BastionDbContext db, SensorCatalog catalog, Sen
             var (style, text, hint) = Show(state, wanted, planned?.Wait, d.AgentVersion, online);
             return new DeviceRow(d.Id, d.Hostname, d.Customer, platform is null ? d.OsPlatform : $"{platform.Name} {platform.Architecture}", sensor, wanted.Package.Manifest.Name, state?.Version, target, wanted is { Released: false }, style, text, hint,
                 planned?.Version.Version, planned?.Version.Stored?.Id);
-        }).OfType<DeviceRow>()).OrderByDescending(d => d.Test).ThenByDescending(d => d.Style == "bad").ThenByDescending(d => d.Planned is not null)];
+        }).OfType<DeviceRow>()).OrderByDescending(d => d.Test).ThenByDescending(d => d.Style == "bad").ThenByDescending(d => d.Style == "warn").ThenByDescending(d => d.Planned is not null)];
     }
 
     private static (string Style, string State, string? Hint) Show(DeviceSensorEntity? state, SensorVersion wanted, Bastion.Server.Updates.AgentWait? wait, string? agent, bool online)
@@ -71,6 +72,8 @@ public sealed class SensorsModel(BastionDbContext db, SensorCatalog catalog, Sen
         if (state?.FailedVersion == wanted.Version) return ("bad", "Fehlgeschlagen", state.Error);
         if (wait is not null) return (wait.Reason == Bastion.Server.Updates.AgentWaitReason.Failed ? "warn" : "", wait.Reason == Bastion.Server.Updates.AgentWaitReason.Failed ? "Angehalten" : "Geplant", UpdateCards.Explain(wait));
         if (state?.Version == wanted.Version) return ("ok", "Aktuell", null);
+        // Am Sensor liegt es nicht, deshalb hält das die Verteilung an die übrigen Geräte nicht auf.
+        if (state?.Note is { } note) return ("warn", state.Version is null ? "Nicht verfügbar" : "Eingebaute Version", note);
         if (!AgentFeatures.Supports(agent, AgentFeatures.SensorStateMinVersion)) return ("", "Unbekannt", $"Ihre Version melden Geräte ab Agent {AgentFeatures.SensorStateMinVersion}.");
         return online ? ("info", "Wird verteilt", null) : ("", "Wartet auf Verbindung", null);
     }

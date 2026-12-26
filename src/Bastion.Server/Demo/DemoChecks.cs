@@ -132,9 +132,11 @@ internal static class DemoChecks
             }
         }
         // Was auf den messenden Geräten installiert ist, damit die Einstellungen zu den Sensoren es zeigen (ab 0.78.0).
-        var measuring = await db.CheckStates.AsNoTracking().Select(s => s.DeviceId).Distinct().ToListAsync();
-        if (hardware is not null) db.DeviceSensors.AddRange(cards.Select(id => new DeviceSensorEntity { AgentId = id, Sensor = hardware.Id, Version = hardware.Version, AtUtc = w.Now.AddDays(-3) }));
-        db.DeviceSensors.AddRange(w.Machines.Where(m => measuring.Contains(m.Id) || db.CheckStates.Local.Any(s => s.DeviceId == m.Id)).Select(m => new DeviceSensorEntity { AgentId = m.Id, Sensor = ping.Id, Version = ping.Version, AtUtc = w.Now.AddDays(-3) }));
+        foreach (var (id, used) in await checks.SensorsAsync(db, default))
+            db.DeviceSensors.AddRange(used.Select(sensors.Find).OfType<SensorManifest>().Where(m => !m.Server).Select(m => new DeviceSensorEntity { AgentId = id, Sensor = m.Id, Version = m.Version, AtUtc = w.Now.AddDays(-3) }));
+        // Ein Gerät, das neue Fassungen nicht einzeln nachladen kann (ab 0.88.0).
+        if (w.Machines.FirstOrDefault(m => m.Name == "DO-WEB-01") is { } full && db.DeviceSensors.Local.FirstOrDefault(s => s.AgentId == full.Id && s.Sensor == ping.Id) is { } old)
+            (old.Version, old.Note) = ("0.9.0", "Misst mit der eingebauten Version 0.9.0. Die neue ließ sich nicht nachladen: Es sind nur 6 MB Speicherplatz frei, nötig sind 20 MB. Sie kommt mit einem Agent-Update.");
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
         db.ChangeTracker.AutoDetectChangesEnabled = true;

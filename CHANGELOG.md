@@ -3,6 +3,24 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.88.0] - 2026-12-26
+
+Agent-Version: 0.91.0, Bastion Connect: 1.17.2 (unverändert). Beim ersten Start erweitert Bastion die Datenbank.
+
+**Vor dem Update beachten:**
+- Einzeln nachladen können Linux, macOS, FreeBSD und NAS erst mit dem Agent 0.91.0. Dieses eine Agent-Update ist also noch nötig.
+
+### Neu
+- **Sensoren einzeln nachladen auf allen Systemen**: Auch Linux, macOS, FreeBSD und NAS bekommen neue Sensoren und neue Versionen jetzt ohne Agent-Update, so wie bisher schon Windows. Einzustellen ist nichts.
+- Der Agent prüft selbst, ob das auf seinem Gerät geht. Fehlen Platz oder Arbeitsspeicher oder verbietet das Gerät eigene Programme, misst er mit seiner eingebauten Version weiter. Gibt es keine, zeigt der Check „Nicht verfügbar“ und nennt den Grund.
+- Unter Einstellungen → „Sensoren & Checks“ steht bei jedem Gerät, ob es die neue Version hat, und wenn nicht, warum.
+
+### Behoben
+- Unter Einstellungen → „Sensoren & Checks“ standen Sensoren, die der Server selbst auswertet, bei den Geräten dauerhaft auf „Wird verteilt“. Sie stehen dort nicht mehr.
+
+### Sicherheit
+- Ein nachgeladener Sensor ist wie bisher vom Herausgeber und vom eigenen Server unterschrieben. Er läuft als eigenes Programm neben dem Agent. Stürzt er ab, misst der Agent die übrigen Checks weiter.
+
 ## [0.87.0] - 2026-12-26
 
 Agent-Version: 0.90.0, Bastion Connect: 1.17.2 (beide unverändert).

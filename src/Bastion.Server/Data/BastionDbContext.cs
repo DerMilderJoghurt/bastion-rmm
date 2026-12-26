@@ -842,6 +842,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Version).HasMaxLength(16);
             e.Property(x => x.FailedVersion).HasMaxLength(16);
             e.Property(x => x.Error).HasMaxLength(500);
+            e.Property(x => x.Note).HasMaxLength(500);
             e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<ToolReleaseEntity>(e =>

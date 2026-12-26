@@ -35,8 +35,8 @@ public sealed class SensorSchedule(TimeProvider time, ScheduleZones? zones = nul
         foreach (var s in fresh.Values)
         {
             if (known.FirstOrDefault(k => k.Sensor == s.Id) is not { } row) db.DeviceSensors.Add(row = new() { AgentId = agent, Sensor = s.Id });
-            var error = Version(s.FailedVersion) is null ? null : CleanText.Of(s.Error);
-            (row.Version, row.FailedVersion, row.Error, row.AtUtc) = (Version(s.Version), Version(s.FailedVersion), error is { Length: > 500 } ? error[..500] : error, now);
+            static string? Text(string? text) => CleanText.Of(text) is { Length: > 500 } t ? t[..500] : CleanText.Of(text);
+            (row.Version, row.FailedVersion, row.Error, row.Note, row.AtUtc) = (Version(s.Version), Version(s.FailedVersion), Version(s.FailedVersion) is null ? null : Text(s.Error), Text(s.Note), now);
         }
         await db.SaveChangesAsync(ct);
     }

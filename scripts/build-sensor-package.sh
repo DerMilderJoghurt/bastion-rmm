@@ -1,19 +1,28 @@
 #!/usr/bin/env bash
-# Baut einen Sensor und legt das unsignierte Paket ab (ZIP mit sensor.json und sensor.dll, für alle Systeme dasselbe).
-#   ./scripts/build-sensor-package.sh <src/Bastion.Sensors.Name> <Zielordner>
+# Baut die Sensoren eines Projekts und legt je Sensor das unsignierte Paket ab: ZIP mit sensor.json und sensor.dll, für alle Systeme dasselbe. Ein Projekt
+# mit mehreren Sensoren hat deren Angaben in sensors/*.json, sie teilen sich die DLL.
+#   ./scripts/build-sensor-package.sh <src/Bastion.Sensors.Name> <Zielordner> [Ordner mit den Programmen aus build-sensor-programs.sh]
+# Mit Programmen kommt deren Liste mit ins Paket. Ohne sie misst ein Agent ohne .NET (Linux, Mac, NAS, FreeBSD) nur mit seinen eingebauten Sensoren.
 # Danach signieren mit sign-sensor-package.sh.
 set -euo pipefail
-project="${1%/}" out="$2" name="$(basename "${1%/}")"
-[[ "$name" =~ ^Bastion\.Sensors\.[A-Za-z0-9]+$ && -f "$project/sensor.json" ]] || { echo "Das ist kein Sensor: $project" >&2; exit 1; }
-value() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))[sys.argv[2]])' "$project/sensor.json" "$1"; }
-id="$(value id)" version="$(value version)"
-[[ "$id" =~ ^[a-z][a-z0-9-]{1,31}$ && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Ungültige Angaben in $project/sensor.json" >&2; exit 1; }
+project="${1%/}" out="$2" programs="${3:-}" name="$(basename "${1%/}")"
+shopt -s nullglob
+manifests=("$project"/sensor.json "$project"/sensors/*.json)
+[[ -f "${manifests[0]}" ]] || manifests=("${manifests[@]:1}")
+[[ "$name" =~ ^Bastion\.Sensors\.[A-Za-z0-9]+$ && ${#manifests[@]} -gt 0 ]] || { echo "Das ist kein Sensor: $project" >&2; exit 1; }
+[[ -z "$programs" || -f "$programs/programs.json" ]] || { echo "Dort liegen keine Programme: $programs" >&2; exit 1; }
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
-dotnet build "$project/$name.csproj" -c Release -o "$work/build" --nologo -v quiet
-mkdir "$work/zip"
-cp "$project/sensor.json" "$work/zip/sensor.json"
-cp "$work/build/$name.dll" "$work/zip/sensor.dll"
+dotnet build "$project/$name.csproj" -c Release -o "$work/build" --nologo -v quiet >&2
 mkdir -p "$out"; out="$(cd "$out" && pwd)"
-rm -f "$out/bastion-sensor-$id-$version.zip"
-(cd "$work/zip" && zip -qX "$out/bastion-sensor-$id-$version.zip" sensor.json sensor.dll)
-echo "$out/bastion-sensor-$id-$version.zip"
+for manifest in "${manifests[@]}"; do
+  value() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))[sys.argv[2]])' "$manifest" "$1"; }
+  id="$(value id)" version="$(value version)"
+  [[ "$id" =~ ^[a-z][a-z0-9-]{1,31}$ && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Ungültige Angaben in $manifest" >&2; exit 1; }
+  rm -rf "$work/zip"; mkdir "$work/zip"
+  cp "$manifest" "$work/zip/sensor.json"
+  cp "$work/build/$name.dll" "$work/zip/sensor.dll"
+  [[ -z "$programs" ]] || cp "$programs/programs.json" "$work/zip/programs.json"
+  rm -f "$out/bastion-sensor-$id-$version.zip"
+  (cd "$work/zip" && zip -qX "$out/bastion-sensor-$id-$version.zip" ./*.json sensor.dll)
+  echo "$out/bastion-sensor-$id-$version.zip"
+done

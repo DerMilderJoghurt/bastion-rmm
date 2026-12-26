@@ -272,8 +272,7 @@ func TestSensorNurVomEigenenServer(t *testing.T) {
 	foreign.Version = "1.0.1"
 	old := o
 	old.MinAgent = "0.91.0"
-	unknownId := offer("disk", "1.0.0", h.pack)
-	for want, o := range map[string]Offer{"Signatur": foreign, "mindestens Agent 0.91.0": old, "noch nicht": unknownId} {
+	for want, o := range map[string]Offer{"Signatur": foreign, "mindestens Agent 0.91.0": old} {
 		if s, problem := r.sensors.get(ctx, o); s != nil || !strings.Contains(problem, want) {
 			t.Errorf("%s: %v %s", want, s, problem)
 		}
@@ -284,7 +283,7 @@ func TestSensorNurVomEigenenServer(t *testing.T) {
 	}
 	r.sensors.want([]Offer{o})
 	if s, problem := r.sensors.find(ctx, "ping"); s == nil || s.TimeoutSeconds != 240 {
-		t.Fatal(problem)
+		t.Fatal(problem.Message)
 	}
 	// Eine neue Version, die sich nicht laden lässt: Die alte misst weiter, der Server erfährt den Grund.
 	h.pack = pack(t, func(s string) string { return strings.Replace(s, `"api": 1`, `"api": 9`, 1) })

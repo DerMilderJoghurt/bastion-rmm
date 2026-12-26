@@ -1,12 +1,12 @@
 name: Sensoren veröffentlichen
 
 # Alle Sensoren liegen in einem einzigen Release „sensors“, je Sensor eine signierte Datei mit seiner neuesten Fassung. Von dort holen sie alle
-# Bastion-Server. Dazu die Liste der geplanten Sensoren (plans.json), die der Reiter „Vorschau“ zeigt. Läuft, sobald auf main eine sensor.json oder
+# Bastion-Server. Daneben liegen die Programme, mit denen Agents ohne .NET (Linux, Mac, NAS, FreeBSD) einen Sensor nachladen. Dazu die Liste der geplanten Sensoren (plans.json), die der Reiter „Vorschau“ zeigt. Läuft, sobald auf main eine sensor.json oder
 # die plans.json eine neue Version nennt, oder von Hand. Schlüssel und Freigabe wie beim Agent (agent-release.yml).
 on:
   push:
     branches: [main]
-    paths: ["src/Bastion.Sensors.*/sensor.json", "src/Bastion.Server/Sensors/plans.json"]
+    paths: ["src/Bastion.Sensors.*/sensor.json", "src/Bastion.Sensors.*/sensors/*.json", "src/Bastion.Server/Sensors/plans.json"]
   workflow_dispatch:
 
 permissions:
@@ -30,21 +30,30 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: src/Bastion.Agent.Go/go.mod
+          cache-dependency-path: src/Bastion.Agent.Go/go.sum
       - id: pack
         name: Neue Fassungen bauen
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
           there=$(gh release view sensors --json assets --jq '.assets[].name' 2>/dev/null || true)
           mkdir -p out
+          ./scripts/build-sensor-programs.sh programs
           for project in src/Bastion.Sensors.*/; do
-            package=$(./scripts/build-sensor-package.sh "$project" out | tail -n1)
-            file="$(basename "$package" .zip).bastion-sensor"
-            if grep -qxF "$file" <<< "$there"; then
-              echo "::notice::$file ist schon veröffentlicht. Für Änderungen die Version in sensor.json anheben."
-              rm "$package"
-            fi
+            ./scripts/build-sensor-package.sh "$project" out programs | while read -r package; do
+              file="$(basename "$package" .zip).bastion-sensor"
+              if grep -qxF "$file" <<< "$there"; then
+                echo "::notice::$file ist schon veröffentlicht. Für Änderungen die Version in der Datei des Sensors anheben."
+                rm "$package"
+              fi
+            done
           done
+          # Ohne neuen Sensor braucht niemand neue Programme.
+          if compgen -G "out/*.zip" > /dev/null; then cp programs/*.gz out/; fi
           plans="bastion-plans-$(jq -er .version src/Bastion.Server/Sensors/plans.json)"
           if grep -qxF "$plans.bastion-plans" <<< "$there"; then
             echo "::notice::$plans.bastion-plans ist schon veröffentlicht. Für Änderungen die Version in plans.json anheben."
@@ -103,6 +112,11 @@ jobs:
               --notes "Sensoren für die Checks, je Sensor die neueste Fassung. Bastion holt sie selbst ab und zeigt sie unter Einstellungen, Sensoren. Dort erst an Testgeräten ausprobieren, dann freigeben."
           fi
           shopt -s nullglob
+          # Die Programme zuerst, damit kein Server einen Sensor sieht, zu dem sie noch fehlen.
+          there=$(gh release view sensors --json assets --jq '.assets[].name')
+          for file in out/*.gz; do
+            grep -qxF "$(basename "$file")" <<< "$there" || gh release upload sensors "$file"
+          done
           for file in out/*.bastion-sensor out/*.bastion-plans; do
             name=$(basename "$file")
             gh release upload sensors "$file"
@@ -111,4 +125,12 @@ jobs:
             gh release view sensors --json assets --jq '.assets[].name' | grep -E "^$base-[0-9]+\.[0-9]+\.[0-9]+\.$kind$" | grep -vxF "$name" | while read -r old; do
               gh release delete-asset sensors "$old" --yes
             done || true
+          done
+          # Programme, auf die kein Sensor im Release mehr verweist, bleiben noch 90 Tage: Bis dahin haben alle Server die neue Fassung.
+          mkdir now
+          gh release download sensors --dir now --pattern '*.bastion-sensor'
+          for file in now/*.bastion-sensor; do tail -n +3 "$file" > now/sensor.zip; unzip -p now/sensor.zip programs.json 2>/dev/null | jq -r 'to_entries[] | "bastion-sensor-program-\(.key)-\(.value.file[:16]).gz"' || true; done | sort -u > now/used
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/sensors" --jq '.id' | xargs -I{} gh api --paginate "repos/$GITHUB_REPOSITORY/releases/{}/assets?per_page=100" \
+            --jq '.[] | select(.name | startswith("bastion-sensor-program-")) | select((now - (.created_at | fromdate)) > 90 * 86400) | .name' | while read -r old; do
+            grep -qxF "$old" now/used || gh release delete-asset sensors "$old" --yes
           done

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Was der Kern den angemeldeten Funktionen bietet.
@@ -67,6 +68,12 @@ func download(ctx context.Context, c *config, path, target, sum string) (err err
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
+		// Bei Programmen von Sensoren nennt der Server den Grund.
+		if response.StatusCode == http.StatusServiceUnavailable && strings.HasPrefix(path, "/api/agent/sensors/") && strings.HasPrefix(response.Header.Get("Content-Type"), "text/plain") {
+			if text, _ := io.ReadAll(io.LimitReader(response.Body, 300)); len(text) > 0 && utf8.Valid(text) {
+				return errors.New(string(text))
+			}
+		}
 		return fmt.Errorf("der Server antwortet mit %s", response.Status)
 	}
 	if err = os.MkdirAll(filepath.Dir(target), 0o700); err != nil {

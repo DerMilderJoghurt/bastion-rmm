@@ -63,6 +63,12 @@ public sealed class UpdateSigningKey
         return Convert.ToBase64String(Ed25519.Sign(key, UpdateSignature.SensorPayload(id, version, sha256)));
     }
 
+    public string SignSensorPrograms(string id, string version, IReadOnlyDictionary<string, SensorProgramDto> programs)
+    {
+        var key = _privateKey ?? throw new InvalidOperationException("Update-Schlüssel ist nicht geladen.");
+        return Convert.ToBase64String(Ed25519.Sign(key, UpdateSignature.SensorProgramsPayload(id, version, programs)));
+    }
+
     public string SignTool(string name, string runtimeIdentifier, string version, string sha256)
     {
         var key = _privateKey ?? throw new InvalidOperationException("Update-Schlüssel ist nicht geladen.");

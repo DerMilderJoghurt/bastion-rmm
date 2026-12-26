@@ -43,7 +43,11 @@ public sealed class SensorCatalog(UpdateSigningKey signing, LanguageStore langua
 
     private static readonly SensorPlans ImagePlans = SensorPlans.Open(Resource("sensor-plans"));
 
+    /// <summary>Einstellung mit den Programmen zu mitgelieferten Fassungen.</summary>
+    private const string ProgramsKey = "sensors.programs";
+
     private readonly ConcurrentDictionary<string, string> _signatures = new();
+    private volatile IReadOnlyDictionary<string, IReadOnlyDictionary<string, SensorProgramDto>> _programs = new Dictionary<string, IReadOnlyDictionary<string, SensorProgramDto>>();
     private readonly SemaphoreSlim _gate = new(1, 1);
     private volatile IReadOnlyList<SensorVersion> _all = Image;
     private volatile SensorPlans _plans = ImagePlans;
@@ -91,8 +95,48 @@ public sealed class SensorCatalog(UpdateSigningKey signing, LanguageStore langua
     {
         if (ActiveOf(id, agent) is not { Package.Manifest.Server: false } active) return null;
         var (m, sha) = (active.Package.Manifest, active.Package.Sha256);
-        return new(m.Id, m.Version, sha, m.MinAgent, _signatures.GetOrAdd($"{m.Id}/{m.Version}/{sha}", _ => signing.SignSensor(m.Id, m.Version, sha)));
+        SensorOfferDto offer = new(m.Id, m.Version, sha, m.MinAgent, _signatures.GetOrAdd($"{m.Id}/{m.Version}/{sha}", _ => signing.SignSensor(m.Id, m.Version, sha)));
+        return ProgramsOf(active) is not { Count: > 0 } programs ? offer
+            : offer with { Programs = programs, ProgramsSignature = _signatures.GetOrAdd($"{m.Id}/{m.Version}/{string.Join(' ', programs.Values.Select(p => p.File))}", _ => signing.SignSensorPrograms(m.Id, m.Version, programs)) };
     }
+
+    /// <summary>Das Programm für ein System, nur von der Fassung, die für das Gerät gerade gilt.</summary>
+    public SensorProgramDto? ProgramOf(string id, string version, string platform, Guid agent) => ActiveOf(id, agent) is { } v && v.Version == version ? ProgramsOf(v).GetValueOrDefault(platform) : null;
+
+    /// <summary>Im Image stecken keine Programme, sonst wäre es viel größer. Ihre Prüfsummen kommen dann aus derselben Fassung im Release.</summary>
+    private IReadOnlyDictionary<string, SensorProgramDto> ProgramsOf(SensorVersion v)
+        => v.Package.Programs.Count > 0 ? v.Package.Programs : _programs.GetValueOrDefault(SensorSchedule.Key(v.Package.Manifest.Id, v.Version)) ?? SensorPackage.NoPrograms;
+
+    /// <summary>Mitgelieferte Fassungen, zu denen Bastion noch keine Programme kennt.</summary>
+    public IReadOnlyList<SensorVersion> WithoutPrograms => [.. _all.Where(v => v is { Stored: null, Package.Manifest.Server: false } && ProgramsOf(v).Count == 0)];
+
+    /// <summary>Merkt sich die Programme zu einer mitgelieferten Fassung. Der Sensor selbst bleibt der aus dem Image.</summary>
+    /// <returns>Ob welche dabei waren.</returns>
+    /// <exception cref="SensorException">Mit einem Text für die Oberfläche.</exception>
+    public async Task<bool> AddProgramsAsync(BastionDbContext db, byte[] file, string publicKey, CancellationToken ct)
+    {
+        var package = SensorPackage.OpenSigned(file, publicKey);
+        if (package.Programs.Count == 0 || WithoutPrograms.All(v => (v.Package.Manifest.Id, v.Version) != (package.Manifest.Id, package.Manifest.Version))) return false;
+        await _gate.WaitAsync(ct);
+        try
+        {
+            var mine = Image.Select(v => SensorSchedule.Key(v.Package.Manifest.Id, v.Version)).ToHashSet();
+            var saved = await SavedProgramsAsync(db, ct);
+            saved[SensorSchedule.Key(package.Manifest.Id, package.Manifest.Version)] = package.Programs;
+            var row = await db.Settings.FirstOrDefaultAsync(s => s.Key == ProgramsKey, ct);
+            if (row is null) db.Settings.Add(row = new() { Key = ProgramsKey });
+            row.Value = JsonSerializer.Serialize(saved.Where(p => mine.Contains(p.Key)).ToDictionary());
+            await db.SaveChangesAsync(ct);
+            await LoadAsync(db, publicKey, ct);
+        }
+        finally { _gate.Release(); }
+        if (Changed is { } changed) await changed(db, ct);
+        return true;
+    }
+
+    private static async Task<Dictionary<string, IReadOnlyDictionary<string, SensorProgramDto>>> SavedProgramsAsync(BastionDbContext db, CancellationToken ct)
+        => await db.Settings.AsNoTracking().Where(s => s.Key == ProgramsKey).Select(s => s.Value).FirstOrDefaultAsync(ct) is { Length: > 0 } json
+            ? JsonSerializer.Deserialize<Dictionary<string, IReadOnlyDictionary<string, SensorProgramDto>>>(json) ?? [] : [];
 
     /// <param name="publicKey">Schlüssel des Herausgebers aus den Einstellungen.</param>
     public async Task LoadAsync(BastionDbContext db, string publicKey, CancellationToken ct = default)
@@ -105,6 +149,10 @@ public sealed class SensorCatalog(UpdateSigningKey signing, LanguageStore langua
         if (await db.Settings.AsNoTracking().Where(s => s.Key == SensorPlans.SettingKey).Select(s => s.Value).FirstOrDefaultAsync(ct) is { Length: > 0 } saved)
             try { if (SensorPlans.OpenSigned(Convert.FromBase64String(saved), publicKey) is var own && own.IsNewerThan(plans)) plans = own; }
             catch (Exception ex) when (ex is SensorException or FormatException) { logger.LogWarning("Gespeicherte Vorschau-Liste nicht verwendet: {Message}", ex.Message); }
+        // War eine Fassung schon geholt, bevor sie mit einem Update von Bastion ins Image kam, sind ihre Programme bekannt.
+        var programs = await SavedProgramsAsync(db, ct);
+        foreach (var v in stored.Where(v => v.Package.Programs.Count > 0)) programs[SensorSchedule.Key(v.Package.Manifest.Id, v.Version)] = v.Package.Programs;
+        _programs = programs;
         Use(stored, plans);
     }
 

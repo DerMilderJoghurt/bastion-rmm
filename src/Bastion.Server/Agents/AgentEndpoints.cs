@@ -39,6 +39,14 @@ public static class AgentEndpoints
                 return Results.Bytes(zip, "application/zip");
             })
             .RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute { AuthenticationSchemes = AgentAuthenticationHandler.SchemeName });
+        app.MapGet("/api/agent/sensors/{id}/{version}/{platform}", async (string id, string version, string platform, HttpContext http, Bastion.Server.Sensors.SensorCatalog sensors, Bastion.Server.Sensors.SensorPrograms programs) =>
+            {
+                if (!Guid.TryParse(http.User.FindFirst(AgentAuthenticationHandler.AgentIdClaim)?.Value, out var agent) || sensors.ProgramOf(id, version, platform, agent) is not { } program) return Results.NotFound();
+                http.Response.Headers.CacheControl = "no-store";
+                try { return Results.File(await programs.FileAsync(platform, program, http.RequestAborted), "application/octet-stream"); }
+                catch (Bastion.Sensors.SensorException ex) { return Results.Text(ex.Message, "text/plain", System.Text.Encoding.UTF8, StatusCodes.Status503ServiceUnavailable); }
+            })
+            .RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute { AuthenticationSchemes = AgentAuthenticationHandler.SchemeName });
         app.MapGet("/api/agent/tools/{name}/{rid}", ToolDownload)
             .RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute { AuthenticationSchemes = AgentAuthenticationHandler.SchemeName });
         SshFiles.Map(app);

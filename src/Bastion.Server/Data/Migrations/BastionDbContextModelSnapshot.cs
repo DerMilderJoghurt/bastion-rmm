@@ -2740,6 +2740,11 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("failed_version");
 
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
                     b.Property<string>("Version")
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)")

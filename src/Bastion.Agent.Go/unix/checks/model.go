@@ -61,7 +61,13 @@ func same[T comparable](a, b map[string]T) bool {
 	return len(a) == len(b)
 }
 
-type Offer struct{ Id, Version, Sha256, MinAgent, Signature string }
+// Offer ist ein Sensor, den ein Check braucht. Programs gibt es ab Server 0.88.0: je System, etwa linux-arm64, das Programm für Geräte, deren Agent ihn
+// nicht oder nur in einer älteren Fassung mitbringt.
+type Offer struct {
+	Id, Version, Sha256, MinAgent, Signature string
+	Programs                                 map[string]Program `json:",omitempty"`
+	ProgramsSignature                        string             `json:",omitempty"`
+}
 
 type Setup struct {
 	Checks  []Check
@@ -96,6 +102,7 @@ type sensorState struct {
 	Version       *string `json:"version"`
 	FailedVersion *string `json:"failedVersion"`
 	Error         *string `json:"error"`
+	Note          *string `json:"note,omitempty"` // warum dieses Gerät nicht die vorgegebene Fassung nimmt
 }
 
 // ---- Sensoren ----

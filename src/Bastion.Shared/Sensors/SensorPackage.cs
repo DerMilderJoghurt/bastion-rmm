@@ -17,16 +17,23 @@ public sealed class SensorException(string message) : Exception(message);
 /// Kopfzeilen (Kennung und Signatur des Herausgebers), so nimmt der Server sie an. An die Agents geht nur das ZIP, unterschrieben mit dem Schlüssel des
 /// eigenen Servers, dem sie auch bei Updates vertrauen.
 /// </summary>
-public sealed partial record SensorPackage(SensorManifest Manifest, byte[] Assembly, byte[] Zip, string Sha256)
+/// <param name="Programs">Prüfsummen der Programme für Geräte, deren Agent ohne .NET läuft (ab 0.88.0). Die Programme selbst liegen daneben im Release.</param>
+public sealed partial record SensorPackage(SensorManifest Manifest, byte[] Assembly, byte[] Zip, string Sha256, IReadOnlyDictionary<string, SensorProgramDto> Programs)
 {
     public const string Header = "BASTION-SENSOR 1", Extension = ".bastion-sensor";
     public const int Api = 1, MaxBytes = 4 * 1024 * 1024;
+    /// <summary>Größer ist kein Programm, weder gepackt noch entpackt. Der Agent prüft dasselbe.</summary>
+    public const long MaxProgram = 64 * 1024 * 1024;
 
     [GeneratedRegex(@"^[a-z][a-z0-9-]{1,31}\z")] private static partial Regex IdPattern();
     [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9]{0,31}\z")] private static partial Regex KeyPattern();
     [GeneratedRegex(@"^\d{1,4}\.\d{1,4}\.\d{1,4}\z")] private static partial Regex VersionPattern();
     [GeneratedRegex(@"^[A-Za-z0-9 .,\-]{1,600}\z")] private static partial Regex IconPattern();
 
+    [GeneratedRegex(@"^[a-z0-9]{1,16}-[a-z0-9]{1,16}\z")] private static partial Regex PlatformPattern();
+    [GeneratedRegex(@"^[0-9a-f]{64}\z")] private static partial Regex HashPattern();
+
+    public static bool IsPlatform(string? value) => value is not null && PlatformPattern().IsMatch(value);
     public static bool IsId(string? value) => value is not null && IdPattern().IsMatch(value);
     public static string HashOf(ReadOnlySpan<byte> zip) => Convert.ToHexStringLower(SHA256.HashData(zip));
 
@@ -58,18 +65,30 @@ public sealed partial record SensorPackage(SensorManifest Manifest, byte[] Assem
             using var archive = new ZipArchive(new MemoryStream(zip), ZipArchiveMode.Read);
             var manifest = JsonSerializer.Deserialize<SensorManifest>(Read(archive, "sensor.json"), JsonSerializerOptions.Web) ?? throw new JsonException();
             Validate(manifest);
-            return new SensorPackage(manifest, manifest.Server ? [] : Read(archive, "sensor.dll"), zip, HashOf(zip));
+            return new SensorPackage(manifest, manifest.Server ? [] : Read(archive, "sensor.dll"), zip, HashOf(zip), archive.GetEntry("programs.json") is null ? NoPrograms : ReadPrograms(Read(archive, "programs.json")));
         }
         catch (Exception ex) when (ex is InvalidDataException or JsonException) { throw new SensorException("Der Inhalt des Sensors ist nicht lesbar."); }
     }
 
+    public static IReadOnlyDictionary<string, SensorProgramDto> NoPrograms { get; } = new Dictionary<string, SensorProgramDto>();
+
+    /// <exception cref="JsonException">Nicht lesbar oder unzulässig.</exception>
+    public static IReadOnlyDictionary<string, SensorProgramDto> ReadPrograms(byte[] json)
+    {
+        var programs = JsonSerializer.Deserialize<Dictionary<string, SensorProgramDto?>>(json, JsonSerializerOptions.Web) ?? throw new JsonException();
+        static bool Hash(string? s) => s is not null && HashPattern().IsMatch(s);
+        return programs.Count <= 40 && programs.All(p => IsPlatform(p.Key) && p.Value is { Bytes: > 0 and <= MaxProgram, Size: > 0 and <= MaxProgram } v && Hash(v.File) && Hash(v.Sha256))
+            ? programs.ToDictionary(p => p.Key, p => p.Value!) : throw new JsonException();
+    }
+
     /// <summary>Gleicher Inhalt ergibt immer dieselben Bytes, sonst lüde jedes Gerät nach jedem Neustart des Servers neu.</summary>
-    public static byte[] Pack(byte[] manifest, byte[] assembly)
+    public static byte[] Pack(byte[] manifest, byte[] assembly, byte[]? programs = null)
     {
         using var stream = new MemoryStream();
         using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
-            foreach (var (name, content) in new[] { ("sensor.json", manifest), ("sensor.dll", assembly) })
+            foreach (var (name, content) in new[] { ("sensor.json", manifest), ("sensor.dll", assembly), ("programs.json", programs) })
             {
+                if (content is null) continue;
                 var entry = archive.CreateEntry(name, CompressionLevel.Optimal);
                 entry.LastWriteTime = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
                 using var target = entry.Open();

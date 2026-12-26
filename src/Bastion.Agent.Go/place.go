@@ -144,6 +144,8 @@ func (p *place) removeFiles() {
 	for _, suffix := range []string{"", ".new", "-previous", ".setup-old"} {
 		os.Remove(p.program + suffix)
 	}
+	// Dorthin kommen nachgeladene Sensoren, wenn aus dem Datenordner nichts starten darf, siehe unix/checks/programs.go.
+	os.RemoveAll(filepath.Join(folder, "bastion-sensors"))
 	for _, path := range []string{p.data, p.logs, filepath.Dir(p.copy)} {
 		if ownFolder(path) {
 			os.RemoveAll(path)
