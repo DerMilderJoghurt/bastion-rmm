@@ -1314,7 +1314,7 @@ html:not([lang=de]) .nav-section { letter-spacing: 0; font-size: 12px; }
 .upd-views button[aria-selected="true"] { background: var(--elevated); color: var(--ink); box-shadow: inset 0 -2px 0 var(--brand); }
 .upd-views button[hidden] { display: none; }
 .live-table.upd-extra td.live-actions { text-align: right; }
-.upd-extra .badge.info { text-transform: none; letter-spacing: 0; }
+.upd-extra .badge.info, .upd-title .sw-path .badge.info { text-transform: none; letter-spacing: 0; }
 .upd-note { display: block; margin-top: 2px; max-width: 90ch; white-space: normal; }
 .upd-extra-notes { margin: 0; padding: 10px 16px 12px 32px; border-top: 1px solid var(--line); }
 .upd-log { padding: 10px 16px 12px; border-bottom: 1px solid var(--line); }

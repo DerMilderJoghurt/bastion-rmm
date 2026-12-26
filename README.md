@@ -193,10 +193,11 @@ Der Reiter „Firewall“ zeigt Zustand und Regeln (ab Agent 0.66.0): unter Wind
 
 ### Update-Quellen
 
-Neben Windows Update, apt, dnf, zypper, pacman, winget und Homebrew kennt der Reiter „Updates“ (ab Agent 0.67.0) Snap, Flatpak, Microsoft AutoUpdate und Office. Unter „Weitere Quellen“ steht, was nur angezeigt oder einzeln per Klick ausgelöst wird (`Actions/ExtraUpdates.cs`). „Fehlgeschlagen“ zeigt 90 Tage lang, was seither nicht geklappt hat (`FailedUpdates.cs`).
+Neben Windows Update, apt, dnf, zypper, pacman, winget und Homebrew kennt der Reiter „Updates“ (ab Agent 0.67.0) Snap, Flatpak, Microsoft AutoUpdate und Office. Updates des Betriebssystems („Windows“, „macOS“ oder „System“) und Updates für „Programme“ stehen ab 0.87.0 getrennt, jeweils mit eigener Auswahl und eigenem „Alle installieren“. Treiber und Defender-Signaturen gehören zu Windows. Unter „Weitere Quellen“ steht, was nur angezeigt oder einzeln per Klick ausgelöst wird (`Actions/ExtraUpdates.cs`). „Fehlgeschlagen“ zeigt 90 Tage lang, was seither nicht geklappt hat (`FailedUpdates.cs`).
 
 Mehrere Einträge laufen nacheinander, die Ausgabe erscheint sofort (`UpdateRuns.cs`). Ist das Programm geöffnet, kann der Agent es ab 0.75.0 beenden, aktualisieren und beim selben Benutzer wieder starten (`AppRestart.cs`). Beendet wird nur, was im Ordner dieses Programms liegt, und erzwungen nur auf Wunsch. Das BIOS lässt sich nur einzeln aktualisieren.
 
+- **Größe von Windows-Updates**: Windows Update nennt nur eine Obergrenze (`MaxDownloadSize`), geladen wird, was dem Gerät fehlt. Bastion zeigt sie mit „max.“ und lässt unbrauchbare Angaben weg, zum Beispiel über 90 GB bei kumulativen Updates (`Updates/UpdateSizes.cs`).
 - **Office**: Der Server ruft zweimal am Tag die neuesten Versionen je Kanal von `clients.config.office.net` ab und schickt dabei nichts über die Geräte mit (`Updates/OfficeVersions.cs`). Ohne diese Verbindung gilt kein Office als veraltet.
 - **Ende der Unterstützung**: Die Daten stehen fest in `Updates/OsSupport.cs` und werden mit neuen Versionen gepflegt.
 - **BIOS und Treiber**: Bastion liefert kein Herstellerwerkzeug mit. Dell Command | Update und HP Image Assistant lädt winget nach einem Klick auf „Einrichten“ direkt vom Hersteller, dessen Nutzungsbedingungen gelten. Für Lenovo lädt der Agent das freie Modul [LSUClient](https://github.com/jantari/LSUClient) (MIT) in einer festen, per Prüfsumme geprüften Fassung.

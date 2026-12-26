@@ -18,6 +18,12 @@
         while (n >= 1024 && i < 3) { n /= 1024; i++; }
         return n.toLocaleString(bastionLang.numbers, { maximumFractionDigits: n < 10 && i > 1 ? 1 : 0 }) + ' ' + units[i];
     };
+    /** Windows nennt nur, was höchstens geladen wird. Unbrauchbare Angaben lässt der Server weg (UpdateSizes.cs). */
+    function size(u) {
+        const td = el('td', null, u.size > 0 ? `max. ${bytes(u.size)}` : '–');
+        td.dataset.tip = u.size > 0 ? 'So viel lädt Windows höchstens. Oft ist es weniger.' : 'Windows nennt für dieses Update keine brauchbare Größe.';
+        return td;
+    }
     // Normal steht das Wichtigste vorn. Alles andere sortiert der Spaltenkopf, siehe sort.js.
     rows.sort((a, b) => b.rank - a.rank || a.device.localeCompare(b.device, bastionLang.numbers, { numeric: true }) || a.title.localeCompare(b.title, bastionLang.numbers));
     window.bastionSort.values(root.querySelector('table'), (u, key) => u[key] ?? '', { rank: 'rank' });
@@ -59,7 +65,7 @@
         sev.append(s ? el('span', 'badge ' + s[2], s[0]) : '–');
         const reboot = el('td');
         reboot.append(u.reboot ? el('span', 'badge warn', 'Möglich') : '–');
-        tr.append(sel, host, el('td', null, u.class), title, el('td', 'mono', u.kb || '–'), sev, el('td', null, u.category || '–'), el('td', null, bytes(u.size)), reboot);
+        tr.append(sel, host, el('td', null, u.class), title, el('td', 'mono', u.kb || '–'), sev, el('td', null, u.category || '–'), size(u), reboot);
         return tr;
     }
     function render() {

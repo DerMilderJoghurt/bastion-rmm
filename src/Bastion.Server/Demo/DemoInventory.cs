@@ -128,8 +128,8 @@ internal static class DemoInventory
                 }
             var (name, display, releases) = Systems[m.Os];
             var title = $"{(m.IsServer ? name.Replace(" Standard", "") : name.Replace(" Pro", ""))} Version {display}";
-            for (var i = 0; i < Math.Min(m.Behind, 1); i++) available.Insert(0, new("kb-" + releases[0].Kb, $"2026-12 Kumulatives Update für {title} für x64-basierte Systeme ({releases[0].Kb})", releases[0].Kb, "Sicherheitsupdates", "Critical", 780 * MB, "available", now.AddDays(-16), true));
-            if (m.Behind > 0) available.Add(new("def", "Security Intelligence-Update für Microsoft Defender Antivirus - KB2267602", "KB2267602", "Definitionsupdates", null, 9 * MB, "available", now.AddHours(-9), false));
+            for (var i = 0; i < Math.Min(m.Behind, 1); i++) available.Insert(0, new("kb-" + releases[0].Kb, $"2026-12 Kumulatives Update für {title} für x64-basierte Systeme ({releases[0].Kb})", releases[0].Kb, "Sicherheitsupdates", "Critical", 90_700 * MB, "available", now.AddDays(-16), true));
+            if (m.Behind > 0) available.Add(new("def", "Security Intelligence-Update für Microsoft Defender Antivirus - KB2267602", "KB2267602", "Definitionsupdates", null, 1_540 * MB, "available", now.AddHours(-9), false));
             if (m.Behind == 2) available.Add(new("net", "2026-11 Kumulatives Update für .NET Framework 3.5 und 4.8.1 (KB5126710)", "KB5126710", "Sicherheitsupdates", "Important", 72 * MB, "available", now.AddDays(-44), true));
             string[] months = ["2026-12", "2026-11", "2026-10", "2026-09", "2026-08", "2026-07"];
             for (var i = m.Behind; i < months.Length; i++)
@@ -141,6 +141,7 @@ internal static class DemoInventory
         else if (m.Mac)
         {
             foreach (var s in software.Where(s => s.Name != "Bastion Agent")) apps.Add(new(s.Name, s.Name.ToLowerInvariant().Replace(' ', '-'), s.Version!, s is { Name: "Google Chrome", Version: "156.0.8055.92" } ? "159.0.8154.112" : null, "cask"));
+            foreach (var a in apps.Where(a => a.Available is not null)) available.Add(new("cask:" + a.Id, a.Name, null, "Homebrew (App)", null, null, "available", null, false, "cask", a.Version, a.Available));
             if (m.Index % 2 == 0) available.Add(new("macos-safari", "Safari 27.3", null, null, null, 210 * MB, "available", now.AddDays(-6), false, "macos", "27.2", "27.3"));
         }
         else foreach (var p in Packages)
@@ -157,7 +158,7 @@ internal static class DemoInventory
         var software = PendingUpdates.Software(updates.Apps ?? []);
         return new(m.Windows ? m.Behind == 2 ? "disabled" : "ok" : null, updates.RebootPending, updates.RebootPending ? !m.Windows ? ["Systemupdate"] : m.Index % 3 == 0 ? ["Windows-Update"] : ["Windows-Update", "Windows-Komponenten", "Dateiersetzungen"] : [],
             m.Index % 11 == 1 ? [new("warn", "Updates", "Die Suche nach Updates hat einmal zu lange gedauert.", 2, now.AddHours(-5))] : [],
-            m.Has("hyperv"), m is { Windows: true, IsServer: true }, m.Has("docker"), m.Has("proxmox"), system.Count, software.Count, software, m.Windows ? [.. system] : null, m.Has("terminal"),
+            m.Has("hyperv"), m is { Windows: true, IsServer: true }, m.Has("docker"), m.Has("proxmox"), system.Count, m.Windows ? software.Count : null, software, m.Windows ? [.. system] : null, m.Has("terminal"),
             m.Windows ? new([new(m.Index % 8 == 3 ? "Beispiel Endpoint Security" : "Microsoft Defender Antivirus", m.Behind < 2, m.Behind > 1, now.AddHours(m.Behind > 1 ? -210 : -6))], m.Laptop ? m.Index % 5 != 3 : m.IsServer ? null : m.Index % 3 == 0, now.AddDays(-m.Index % 20 - 1)) : null,
             m.Name is "HL-SRV-01" ? ["Beispiel Hotelschnittstelle"] : m.Has("docker") ? ["fwupd-refresh.service"] : [], m.Windows || m.Mac, m.Windows ? "windows" : m.Mac ? "mac" : m.Os == "ubuntu" ? "ufw" : null,
             m.Windows && Matches(m, "d0") ? new("O365BusinessRetail", "16.0.19822.20114", "492350f6-3a01-4f97-b9c0-c7c6ddf67d60", "x64") : null, m.Has("proxmox") ? "9.1.4" : null);

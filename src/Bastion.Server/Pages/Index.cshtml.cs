@@ -208,7 +208,10 @@ public sealed partial class IndexModel(
         try
         {
             var h = System.Text.Json.JsonSerializer.Deserialize<AgentHealthDto>(healthJson);
-            return h is null || (h.OsUpdates is null && h.AppUpdates is null) ? (null, null) : ((h.OsUpdates ?? 0) + (h.AppUpdates ?? 0), h.OsUpdates);
+            if (h is null || (h.OsUpdates is null && h.AppUpdates is null)) return default;
+            // Ohne eigene Zahl für Anwendungen (Linux, Mac) stecken sie in der des Systems: Homebrew, Snap und Flatpak.
+            var apps = h.AppUpdates is null ? h.AppUpdateList?.Count ?? 0 : 0;
+            return ((h.OsUpdates ?? 0) + (h.AppUpdates ?? 0), h.OsUpdates is { } os ? Math.Max(0, os - apps) : null);
         }
         catch (System.Text.Json.JsonException) { return default; }
     }

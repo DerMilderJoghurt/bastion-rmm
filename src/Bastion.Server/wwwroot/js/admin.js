@@ -254,42 +254,92 @@
     const StatusCls = { available: 'info', downloaded: 'info', installed: 'ok', failed: 'bad', pending: 'warn' };
     const SeverityText = { Critical: 'Kritisch', Important: 'Wichtig', Moderate: 'Mittel', Low: 'Niedrig' };
     const SeverityCls = { Critical: 'bad', Important: 'warn', Moderate: '', Low: '' };
+    // Updates des Betriebssystems und Updates für Programme stehen getrennt, jede Liste mit eigener Auswahl und eigenem „Alle installieren“ (ab 0.87.0).
+    const SystemName = os === 'windows' ? 'Windows' : os === 'macos' ? 'macOS' : 'System';
+    const Programs = new Set(['winget', 'office', 'mau', 'brew', 'cask', 'snap', 'flatpak', 'truenas', 'plugin', ...(window.bastionSources || []).map(s => s.id)]);
+    const isProgram = u => Programs.has(u.source) || u.source === 'homeassistant' && !['core', 'os', 'supervisor'].includes(u.id.slice(u.id.indexOf(':') + 1));
+    /** Updates von macOS meldet der Agent bei den weiteren Quellen. */
+    const isMacOs = x => os === 'macos' && x.source === 'macos';
+    const systemList = () => byName([...state.available.filter(u => !isProgram(u)), ...(state.extras || []).filter(isMacOs)
+        .map(x => ({ id: x.id, title: x.name, category: 'macOS', status: 'available', rebootRequired: x.rebootRequired, currentVersion: x.version, newVersion: x.available, note: x.note, extra: x }))]);
+    const appList = () => byName(state.available.filter(isProgram));
+    const isList = () => view === 'system' || view === 'apps';
+    const current = () => view === 'apps' ? appList() : systemList();
+    const extraList = () => (state?.extras || []).filter(x => !isMacOs(x));
+    let opened = false;
+    function selectCell(u) {
+        const c = el('td', 'sel'), why = u.extra ? unselectable(u.extra) : '';
+        if (why) { const none = el('span', 'muted', '–'); none.dataset.tip = why; c.append(none); return c; }
+        const box = el('input'); box.type = 'checkbox'; box.checked = selected.has(u.id); box.setAttribute('aria-label', `${u.title} auswählen`);
+        box.addEventListener('change', () => { if (box.checked) selected.add(u.id); else selected.delete(u.id); updateButtons(); });
+        c.append(box);
+        return c;
+    }
+    function actionCell(u) {
+        const act = el('td', 'live-actions'), run = runState(u.id, !u.extra);
+        if (run) act.append(run);
+        else if (u.extra && !u.extra.action) act.append(el('span', 'muted fine', 'Nur Anzeige'));
+        else if (can.install) {
+            const b = el('button', 'button secondary small', 'Aktualisieren'); b.type = 'button'; b.disabled = blocked();
+            b.addEventListener('click', () => u.extra ? runExtra(u.extra) : updateOp('install', [u.id], u.title));
+            act.append(b);
+            if (!u.extra && packageOf(u.id) && Again.can(packageOf(u.id))) act.append(againIcon(u.id, u.title));
+        }
+        return act;
+    }
+    function titleCell(u) {
+        const title = el('td', 'upd-title'); title.append(el('span', 'sw-name', u.title));
+        if (u.rebootRequired) title.append(' ', el('span', 'badge warn', 'Neustart'));
+        return title;
+    }
+    /** Windows nennt nur, was höchstens geladen wird. Unbrauchbare Angaben lässt der Server weg (UpdateSizes.cs). */
+    function sizeCell(u) {
+        const c = td(fmtBytes(u.sizeBytes), 'num');
+        if (os !== 'windows' || u.source) return c;
+        if (u.sizeBytes) c.textContent = `max. ${fmtBytes(u.sizeBytes)}`;
+        c.dataset.tip = u.sizeBytes ? 'So viel lädt Windows höchstens. Oft ist es weniger.' : 'Windows nennt für dieses Update keine brauchbare Größe.';
+        return c;
+    }
+    function systemRow(u) {
+        const tr = el('tr'), title = titleCell(u);
+        tr.sortItem = u;
+        if (can.install) tr.append(selectCell(u));
+        if (u.newVersion && (u.currentVersion || !u.title.includes(u.newVersion))) { const v = el('span', 'muted fine sw-path'); if (u.currentVersion) v.append(`Installiert: ${u.currentVersion} → `); v.append(el('span', 'badge info', u.newVersion)); title.append(v); }
+        if (u.note) title.append(el('span', 'muted fine upd-note', u.note));
+        const sev = el('td'); if (u.severity) sev.append(el('span', 'badge ' + (SeverityCls[u.severity] ?? ''), SeverityText[u.severity] || u.severity)); else sev.textContent = '—';
+        const st = el('td'); st.append(el('span', 'badge ' + (StatusCls[u.status] || ''), StatusText[u.status] || u.status));
+        tr.append(title, td(u.kb, 'mono fine'), td(u.category, 'muted'), sev, sizeCell(u), st, actionCell(u));
+        return tr;
+    }
+    function appRow(u) {
+        const tr = el('tr'), next = el('td');
+        tr.sortItem = u;
+        if (can.install) tr.append(selectCell(u));
+        if (u.newVersion) next.append(el('span', 'badge info', u.newVersion)); else next.textContent = '—';
+        tr.append(titleCell(u), td(FailedSource[u.source] || u.source, 'muted'), td(u.currentVersion || 'unbekannt', 'mono fine'), next, actionCell(u));
+        return tr;
+    }
     function renderUpdates() {
         if (!state) return;
-        const avail = byName(state.available);
-        $('[data-live-title]').textContent = `Verfügbare Updates (${avail.length})`;
-        const from = [...new Set([state.source, ...(state.managers || []), ...avail.map(u => u.source)].filter(Boolean).map(m => SourceName[m] || m))];
-        $('[data-upd-meta]').textContent = [from.length ? `Quelle: ${from.join(', ')}` : '', state.scannedUtc ? `zuletzt gesucht ${fmtTime(state.scannedUtc)}` : 'noch nicht gesucht'].filter(Boolean).join(' · ');
+        const system = systemList(), apps = appList(), own = view === 'apps' ? apps : system;
+        // Beim Öffnen gleich dorthin, wo etwas ansteht.
+        if (!opened && state.scannedUtc) { opened = true; if (view === 'system' && !system.length && apps.length) { showView('apps'); return; } }
+        $('[data-upd-view="system"]').textContent = `${SystemName} (${system.length})`;
+        $('[data-upd-view="apps"]').textContent = `Programme (${apps.length})`;
+        // Eine Firewall oder ein Linux-Server ohne Snap und Flatpak hat keine Programme, die sich einzeln aktualisieren.
+        $('[data-upd-view="apps"]').hidden = !apps.length && !['windows', 'macos'].includes(os) && !(state.managers || []).some(m => Programs.has(m)) && state.source !== 'homeassistant';
+        if ($('[data-upd-view="apps"]').hidden && view === 'apps') { showView('system'); return; }
+        if (isList()) {
+            $('[data-live-title]').textContent = view === 'apps' ? `Programm-Updates (${apps.length})` : os === 'windows' ? `Windows-Updates (${system.length})` : os === 'macos' ? `macOS-Updates (${system.length})` : `System-Updates (${system.length})`;
+            const from = [...new Set((view === 'apps' ? [...(state.managers || []).filter(m => Programs.has(m)), ...own.map(u => u.source)] : [os === 'macos' ? 'macos' : state.source]).filter(Boolean).map(m => SourceName[m] || m))];
+            $('[data-upd-meta]').textContent = [from.length ? `Quelle: ${from.join(', ')}` : '', state.scannedUtc ? `zuletzt gesucht ${fmtTime(state.scannedUtc)}` : 'noch nicht gesucht'].filter(Boolean).join(' · ');
+        }
         // data-quiet: Alle Gründe sind in den Einstellungen ausgeblendet.
         $('[data-upd-reboot]').hidden = !state.rebootPending || !!$('[data-upd-reboot]').dataset.quiet;
-        const cols = can.install ? 8 : 7;
-        rows.replaceChildren(...(avail.length ? avail.map(u => {
-            const tr = el('tr');
-            tr.sortItem = u;
-            if (can.install) {
-                const c = el('td', 'sel'), box = el('input'); box.type = 'checkbox'; box.checked = selected.has(u.id);
-                box.addEventListener('change', () => { if (box.checked) selected.add(u.id); else selected.delete(u.id); updateButtons(); });
-                c.append(box); tr.append(c);
-            }
-            const title = el('td', 'upd-title'); title.append(el('span', 'sw-name', u.title));
-            if (u.rebootRequired) title.append(' ', el('span', 'badge warn', 'Neustart'));
-            if (u.newVersion) { const v = el('span', 'muted fine sw-path'); v.append(`Installiert: ${u.currentVersion || 'unbekannt'} → `, el('span', 'badge info', u.newVersion)); title.append(v); }
-            const sev = el('td'); if (u.severity) sev.append(el('span', 'badge ' + (SeverityCls[u.severity] ?? ''), SeverityText[u.severity] || u.severity)); else sev.textContent = '—';
-            const st = el('td'); st.append(el('span', 'badge ' + (StatusCls[u.status] || ''), StatusText[u.status] || u.status));
-            const act = el('td', 'live-actions');
-            const run = runState(u.id, true);
-            if (run) act.append(run);
-            else if (can.install) {
-                const b = el('button', 'button secondary small', 'Aktualisieren'); b.type = 'button'; b.disabled = blocked();
-                b.addEventListener('click', () => updateOp('install', [u.id], u.title));
-                act.append(b);
-                if (packageOf(u.id) && Again.can(packageOf(u.id))) act.append(againIcon(u.id, u.title));
-            }
-            tr.append(title, td(u.kb, 'mono fine'), td(u.category, 'muted'), sev, td(fmtBytes(u.sizeBytes), 'num'), st, act);
-            return tr;
-        }) : [emptyRow(cols, state.scannedUtc ? 'Keine Updates verfügbar. Das Gerät ist aktuell.' : state.job ? 'Wird geprüft …' : 'Noch nicht gesucht.')]));
+        const none = text => state.scannedUtc ? text : state.job ? 'Wird geprüft …' : 'Noch nicht gesucht.';
+        rows.replaceChildren(...(system.length ? system.map(systemRow) : [emptyRow(can.install ? 8 : 7, none('Keine offenen Updates für das System.'))]));
+        $('[data-upd-apps]').replaceChildren(...(apps.length ? apps.map(appRow) : [emptyRow(can.install ? 6 : 5, none('Keine offenen Updates für Programme.'))]));
         renderExtras();
-        $('[data-upd-view="available"]').textContent = `Verfügbar (${avail.length})`;
         $('[data-upd-view="history"]').textContent = `Verlauf (${state.history.length})`;
         const q = ($('[data-upd-history-filter]').value || '').toLowerCase();
         const hist = state.history.filter(h => !q || h.title.toLowerCase().includes(q) || (h.kb || '').toLowerCase().includes(q));
@@ -298,9 +348,11 @@
             const tr = el('tr');
             tr.sortItem = h;
             const st = el('td'); st.append(el('span', 'badge ' + (StatusCls[h.status] || ''), StatusText[h.status] || h.status));
-            tr.append(td(h.title), td(h.kb, 'mono fine'), td(h.category, 'muted'), td(fmtTime(h.date), 'muted'), st);
+            // Bei Programmen steht in „category“ nur noch einmal die Quelle.
+            const type = h.source && !h.category?.startsWith('Übernahme') ? 'Update' : h.category;
+            tr.append(td(h.title), td(FailedSource[h.source] || h.source || SystemSource(), 'muted'), td(h.kb, 'mono fine'), td(type, 'muted'), td(fmtTime(h.date), 'muted'), st);
             return tr;
-        }) : [emptyRow(5, 'Kein Verlauf vorhanden.')]));
+        }) : [emptyRow(6, 'Kein Verlauf vorhanden.')]));
         renderFailed();
         const prog = $('[data-upd-progress]');
         prog.hidden = !state.job;
@@ -315,10 +367,10 @@
         renderLog();
         updateButtons();
     }
-    // Weitere Quellen (Agent ab 0.67.0): jede Zeile für sich, nichts davon läuft über „Alle installieren“.
+    // Weitere Quellen (Agent ab 0.67.0): jede Zeile für sich, nichts davon läuft über „Alle installieren“ bei System und Programmen.
     const sources = window.bastionSources || [], sourceNames = Object.fromEntries(sources.map(s => [s.id, s.name]));
     const ExtraSource = { ...Object.fromEntries(sources.map(s => [`without:${s.id}`, `Ohne ${s.name}`])), macos: 'macOS', brewadopt: 'Ohne Homebrew', sparkle: 'Eigener Updater', docker: 'Docker-Image', firmware: 'Firmware', service: 'Dienst mit altem Stand', msproducts: 'Windows Update', store: 'Microsoft Store', vendor: 'BIOS und Treiber', office: 'Microsoft 365 / Office' };
-    const SourceName = { winget: 'Winget', ...sourceNames, brew: 'Homebrew', cask: 'Homebrew', snap: 'Snap', flatpak: 'Flatpak', apk: 'APK', opkg: 'OPKG', pkg: 'pkg', opnsense: 'OPNsense', homeassistant: 'Home Assistant', truenas: 'TrueNAS', plugin: 'Unraid', mau: 'Microsoft AutoUpdate', office: 'Microsoft 365 / Office', windows: 'Windows Update' };
+    const SourceName = { apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman', macos: 'macOS', winget: 'Winget', ...sourceNames, brew: 'Homebrew', cask: 'Homebrew', snap: 'Snap', flatpak: 'Flatpak', apk: 'APK', opkg: 'OPKG', pkg: 'pkg', opnsense: 'OPNsense', homeassistant: 'Home Assistant', truenas: 'TrueNAS', plugin: 'Unraid', mau: 'Microsoft AutoUpdate', office: 'Microsoft 365 / Office', windows: 'Windows Update' };
     const ExtraAction = { install: 'Installieren', adopt: 'Übernehmen', restart: 'Neu starten', enable: 'Einschalten', trigger: 'Aktualisieren', scan: 'Suchen', setup: 'Einrichten' };
     function extraQuestion(x) {
         if (x.id === 'vendor:bios') return `BIOS-Update „${x.name}“ einspielen? Das Gerät muss am Netzteil hängen. BitLocker wird bis zum nächsten Neustart angehalten. Bastion startet nicht neu, das BIOS wird erst beim nächsten Neustart beschrieben. Dabei darf das Gerät nicht ausgeschaltet werden.`;
@@ -354,8 +406,8 @@
         return ['install', 'adopt', 'takeover', 'trigger'].includes(x.action) ? '' : 'Diese Aktion geht nur einzeln über den Knopf in der Zeile.';
     }
     const target = x => x.action === 'adopt' ? 'wird von Homebrew übernommen' : x.action === 'takeover' ? `wird von ${sourceNames[x.source.slice('without:'.length)] || 'der Paketquelle'} übernommen` : x.action === 'trigger' ? 'sucht und lädt selbst' : 'wird installiert';
-    async function runExtras() {
-        const can = (state.extras || []).filter(x => !unselectable(x)), picked = can.filter(x => chosen.has(x.id)), list = picked.length ? picked : can;
+    async function runExtras(all, chosen) {
+        const can = all.filter(x => !unselectable(x)), picked = can.filter(x => chosen.has(x.id)), list = picked.length ? picked : can;
         if (!list.length) return;
         if (list.length === 1) { chosen.clear(); return runExtra(list[0]); }
         const moves = list.some(x => x.action === 'adopt' || x.action === 'takeover');
@@ -397,7 +449,7 @@
         b.setAttribute('aria-label', 'Neu installieren');
         return b;
     }
-    const againPicked = () => (state?.available || []).filter(u => selected.has(u.id) && packageOf(u.id) && Again.can(packageOf(u.id)));
+    const againPicked = () => (state && isList() ? current() : []).filter(u => !u.extra && selected.has(u.id) && packageOf(u.id) && Again.can(packageOf(u.id)));
     $('[data-upd-reinstall]')?.addEventListener('click', async () => {
         const r = await Again.open(againPicked().map(u => againItem(u.id, u.title)));
         if (r?.some(x => x.ok)) { selected.clear(); render(); }
@@ -410,6 +462,8 @@
         if (extra) return runExtra(extra, preset);
         return updateOp('install', f.id === 'packages:all' ? state.available.filter(u => !u.source).map(u => u.id) : [f.id], f.title, preset);
     }
+    /** Woher Einträge im Verlauf ohne eigene Quelle kommen. */
+    const SystemSource = () => os === 'windows' ? 'Windows Update' : os === 'macos' ? 'macOS' : SourceName[state.source] || state.source;
     /** Was der Agent zu fehlgeschlagenen Updates geschickt hat (ab 0.76.1), nach Kennung. */
     let causes = new Map(), causesOf = '';
     async function loadCauses(list) {
@@ -451,12 +505,14 @@
         }) : [emptyRow(4, 'Keine fehlgeschlagenen Updates.')]));
         if (list.length) loadCauses(list);
     }
-    // Immer nur eine der vier Listen, so füllt sie das Fenster und endet an dessen unterem Rand (fit.js).
-    let view = 'available';
+    // Immer nur eine der Listen, so füllt sie das Fenster und endet an dessen unterem Rand (fit.js).
+    let view = 'system';
     function showView(name) {
         view = name;
         for (const b of root.querySelectorAll('[data-upd-view]')) b.setAttribute('aria-selected', b.dataset.updView === name);
-        for (const c of root.querySelectorAll('[data-upd-card]')) c.hidden = c.dataset.updCard !== name;
+        for (const c of root.querySelectorAll('[data-upd-card]')) c.hidden = !c.dataset.updCard.split(' ').includes(name);
+        for (const l of root.querySelectorAll('[data-upd-list]')) l.hidden = l.dataset.updList !== name;
+        renderUpdates();
     }
     function restartButton(fn) {
         const b = el('button', 'button secondary small', 'Beenden, aktualisieren, starten'); b.type = 'button'; b.disabled = blocked();
@@ -475,15 +531,15 @@
     }
     let chosen = new Set();
     function renderExtras() {
-        const tab = $('[data-upd-view="extra"]'), list = state.extras || [], notes = state.extraNotes || [];
+        const tab = $('[data-upd-view="extra"]'), list = extraList(), notes = state.extraNotes || [];
         tab.hidden = !list.length && !notes.length;
         tab.textContent = `Weitere Quellen (${list.length})`;
-        if (tab.hidden && view === 'extra') showView('available');
+        if (tab.hidden && view === 'extra') showView('system');
         $('[data-upd-extra-title]').textContent = `Weitere Quellen (${list.length})`;
         // Ältere Agents nehmen nur einen Eintrag auf einmal an.
         const many = batch() && list.some(x => !unselectable(x));
         $('[data-upd-extra-sel]').hidden = $('[data-upd-extra-install]').hidden = !many;
-        $('[data-upd-extra-hint]').textContent = many || batch() || !list.some(x => x.action) ? '„Alle installieren“ bei „Verfügbar“ nimmt diese Einträge nicht mit' : 'Mehrere auf einmal gehen ab Agent 0.75.0';
+        $('[data-upd-extra-hint]').textContent = many || batch() || !list.some(x => x.action) ? '„Alle installieren“ in den anderen Ansichten nimmt diese Einträge nicht mit' : 'Mehrere auf einmal gehen ab Agent 0.75.0';
         $('[data-upd-extra-rows]').replaceChildren(...(list.length ? list.map(x => {
             const tr = el('tr'), name = el('td', 'upd-title');
             tr.sortItem = x;
@@ -530,25 +586,28 @@
         $('[data-upd-log-title]').textContent = running ? 'Ausgabe' : 'Ausgabe der letzten Aktualisierung';
         window.bastionOutput.show(box, text, { running, empty: 'Der Auftrag ist gestartet, gleich folgt die Ausgabe …' });
     }
+    /** Kästchen der Liste zu einem Haken im Kopf, nur was der Filter in den Spaltenköpfen zeigt. */
+    const shownBoxes = all => [...all.closest('table').tBodies[0].querySelectorAll('tr:not(.cf-out) > td.sel input')];
     function updateButtons() {
         const busy = blocked();
         $('[data-upd-scan]').disabled = busy || ['scan', 'appscan'].includes(state?.job) || stand.offline || !state?.supported;
         const inst = $('[data-upd-install]');
         if (inst) {
-            const ids = [...selected].filter(id => state?.available.some(u => u.id === id));
-            inst.disabled = busy || !state?.available.length;
+            const list = state && isList() ? current().filter(u => !u.extra || !unselectable(u.extra)) : [], ids = list.filter(u => selected.has(u.id));
+            inst.disabled = busy || !list.length;
             $('[data-upd-install-label]').textContent = ids.length ? `${ids.length} installieren` : 'Alle installieren';
         }
         const fresh = $('[data-upd-reinstall]'), again = fresh ? againPicked().length : 0;
         if (fresh) { fresh.hidden = !again; fresh.disabled = busy; fresh.querySelector('span').textContent = `${again} neu installieren`; }
-        const some = $('[data-upd-extra-install]'), items = (state?.extras || []).filter(x => !unselectable(x)), picked = items.filter(x => chosen.has(x.id)).length;
+        const some = $('[data-upd-extra-install]'), items = (state ? extraList() : []).filter(x => !unselectable(x)), picked = items.filter(x => chosen.has(x.id)).length;
         some.disabled = busy || !items.length;
         $('[data-upd-extra-label]').textContent = picked ? `Ausgewählte installieren (${picked})` : 'Alle installieren';
         const boxes = [...$('[data-upd-extra-rows]').querySelectorAll('tr:not(.cf-out) > td.sel input')];
         $('[data-upd-extra-all]').checked = boxes.length > 0 && boxes.every(b => b.checked);
-        const all = $('[data-upd-all]');
-        const shown = [...rows.querySelectorAll('tr:not(.cf-out) > td.sel input')];
-        if (all && state) all.checked = shown.length > 0 && shown.every(b => b.checked);
+        for (const all of root.querySelectorAll('[data-upd-all]')) {
+            const shown = shownBoxes(all);
+            if (state) all.checked = shown.length > 0 && shown.every(b => b.checked);
+        }
     }
     async function loadUpdates(refresh = false) {
         clearTimeout(timer);
@@ -566,11 +625,12 @@
     // Fertig oder neu eingereiht: Die Liste zeigt es sofort, auch wenn der Klick auf einer anderen Seite war.
     if (kind === 'updates') document.addEventListener('bastion:installs', () => { if (stand.offline) return; render(); loadUpdates(true); });
     async function updateOp(op, only = null, name = '', preset = '') {
-        const ids = only ?? [...selected].filter(id => state.available.some(u => u.id === id));
+        // Ohne „only“ geht es um die Liste, die gerade zu sehen ist.
+        const list = op === 'install' && !only ? current().filter(u => !u.extra) : [], ids = only ?? list.filter(u => selected.has(u.id)).map(u => u.id);
         let quit = '';
         if (op === 'install') {
-            const question = only ? `„${name}“ aktualisieren?` : ids.length ? `${ids.length} Updates installieren?` : `Alle ${state.available.length} verfügbaren Updates installieren?`;
-            const apps = state.available.filter(u => (!ids.length || ids.includes(u.id)) && closable(u));
+            const question = only ? `„${name}“ aktualisieren?` : ids.length ? `${ids.length} Updates installieren?` : view === 'apps' ? `Alle ${list.length} Programm-Updates installieren?` : os === 'windows' ? `Alle ${list.length} Windows-Updates installieren?` : `Alle ${list.length} System-Updates installieren?`;
+            const apps = (ids.length ? state.available.filter(u => ids.includes(u.id)) : list).filter(closable);
             if (state.source === 'opnsense') {
                 // Die Firewall aktualisiert sich nur im Ganzen. Eine neue Hauptversion gibt es nur, wenn sie allein gewählt ist.
                 const Major = 'opnsense:major', major = ids.length === 1 && ids[0] === Major, rest = state.available.filter(u => u.id !== Major);
@@ -585,11 +645,12 @@
                 if (quit === null) return;
             } else if (!await bastionConfirm(question)) return;
         }
-        // Office kennt nur der Server als veraltet, der Agent würde es bei „alle“ auslassen. Dann jede Kennung nennen.
-        const send = op === 'install' && !ids.length && state.available.some(u => u.source === 'office') ? state.available.map(u => u.id) : ids;
+        // Ohne Kennungen spielt der Agent alles ein, auch die andere Liste. Das geht nur, wo es keine andere gibt, und unter Windows nie: Dort findet er
+        // womöglich inzwischen mehr, und Office kennt nur der Server als veraltet.
+        const send = op === 'install' && !ids.length && (os === 'windows' || list.length < state.available.length) ? list.map(u => u.id) : ids;
         const r = await post('Updates', { op, ids: send.join(','), count: send.length, quit });
         toast(r.message, r.ok);
-        if (r.ok && !only) selected.clear();
+        if (r.ok && !only) for (const u of list) selected.delete(u.id);
         Queue?.refresh();
         setTimeout(() => loadUpdates(true), 300);
     }
@@ -603,22 +664,26 @@
         loadUsers();
     } else {
         $('[data-upd-scan]').addEventListener('click', () => updateOp('scan'));
-        $('[data-upd-install]')?.addEventListener('click', () => updateOp('install'));
-        $('[data-upd-extra-install]').addEventListener('click', runExtras);
+        $('[data-upd-install]')?.addEventListener('click', async () => {
+            const list = current(), picked = list.filter(u => selected.has(u.id)), run = picked.length ? picked : list, extras = run.filter(u => u.extra);
+            if (extras.length) await runExtras(extras.map(u => u.extra), selected);
+            if (extras.length < run.length) await updateOp('install');
+        });
+        $('[data-upd-extra-install]').addEventListener('click', () => runExtras(extraList(), chosen));
         // Jeder Klick rechnet den Haken im Kopf neu aus, deshalb gilt sein Stand vom Anfang.
         $('[data-upd-extra-all]').addEventListener('change', e => {
             const on = e.target.checked;
             for (const box of $('[data-upd-extra-rows]').querySelectorAll('tr:not(.cf-out) > td.sel input')) if (box.checked !== on) box.click();
         });
-        $('[data-upd-all]')?.addEventListener('change', e => {
-            const on = e.target.checked;
-            // Nur, was der Filter in den Spaltenköpfen zeigt.
-            for (const box of rows.querySelectorAll('tr:not(.cf-out) > td.sel input')) if (box.checked !== on) box.click();
+        for (const all of root.querySelectorAll('[data-upd-all]')) all.addEventListener('change', () => {
+            const on = all.checked;
+            for (const box of shownBoxes(all)) if (box.checked !== on) box.click();
         });
         $('[data-upd-history-filter]').addEventListener('input', render);
         for (const b of root.querySelectorAll('[data-upd-view]')) b.addEventListener('click', () => showView(b.dataset.updView));
         // Aus dem Reiter „Software“ direkt zu „Weitere Quellen“.
-        if (new URLSearchParams(location.search).get('view') === 'extra') showView('extra');
+        const asked = new URLSearchParams(location.search).get('view');
+        if (asked && $(`[data-upd-view="${CSS.escape(asked)}"]`)) { opened = true; showView(asked); }
         loadUpdates();
     }
 })();

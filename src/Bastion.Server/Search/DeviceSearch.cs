@@ -181,7 +181,7 @@ public static class DeviceSearch
     private static IEnumerable<Entry> UpdateRows(UpdateStateDto s)
         => (s.Available ?? []).Select(u => new Entry(u.Title, [new("KB-Nummer", u.Kb ?? ""), new("Art", u.Category ?? "")], Join("Verfügbar", u.Kb)))
             .Concat((s.Apps ?? []).Where(a => a.Available is not null).Select(a => new Entry(a.Name, [new("Kennung", a.Id), new("Neue Version", a.Available!)], $"Verfügbar · {a.Version} → {a.Available}")))
-            .Concat((s.Extras ?? []).Select(x => new Entry(x.Name, [new("Hinweis", x.Note ?? ""), new("Neue Version", x.Available ?? "")], Join("Weitere Quellen", x.Available))))
+            .Concat((s.Extras ?? []).Select(x => new Entry(x.Name, [new("Hinweis", x.Note ?? ""), new("Neue Version", x.Available ?? "")], Join(x.Source == "macos" ? "Verfügbar" : "Weitere Quellen", x.Available))))
             .Concat((s.Failures ?? []).Select(f => new Entry(f.Title, [new("KB-Nummer", f.Kb ?? ""), new("Grund", f.Reason ?? "")], Join("Fehlgeschlagen", f.Version))))
             .Concat((s.History ?? []).Select(u => new Entry(u.Title, [new("KB-Nummer", u.Kb ?? "")], Join("Verlauf", u.Date?.ToLocalTime().ToString("dd.MM.yyyy", CultureInfo.InvariantCulture)))));
 

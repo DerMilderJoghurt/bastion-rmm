@@ -30,7 +30,7 @@
             // Einträge des Systems blendet der Autostart aus. Lange Listen zeigen nur eine Seite. Steht der Eintrag nicht darauf, sucht ihn das Feld der Liste.
             const all = main.querySelector('[data-as-system]:not(:checked)');
             if (all && ++quiet > 3) { all.click(); quiet = 0; return; }
-            // Bei den Updates steht der Eintrag vielleicht unter „Verlauf“, „Fehlgeschlagen“ oder „Weitere Quellen“.
+            // Bei den Updates steht der Eintrag vielleicht unter „Programme“, „Verlauf“, „Fehlgeschlagen“ oder „Weitere Quellen“.
             const next = views.find(b => visible(b)); if (next && ++quiet > 3) { views = views.filter(b => b !== next); next.click(); quiet = 0; return; }
             const filled = [...main.querySelectorAll('tbody')].some(b => b.rows.length > 1 && visible(b.rows[0]));
             if (!filtered && field && visible(field) && filled && ++quiet > 3) { filtered = true; field.value = raw; field.dispatchEvent(new Event('input', { bubbles: true })); }

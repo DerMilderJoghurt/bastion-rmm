@@ -266,7 +266,7 @@ public sealed partial class DetailsModel
     /// <summary>Office erst beim Anzeigen vergleichen: Ein gespeicherter Stand kann älter sein als die neueste Version.</summary>
     private string Enriched(string json)
         => JsonSerializer.Deserialize<UpdateStateDto>(json, JsonSerializerOptions.Web) is { Available: not null } state
-            ? JsonSerializer.Serialize(FailedUpdates.Apply(office.Apply(extensions.Known(state)), DateTimeOffset.UtcNow), JsonSerializerOptions.Web) : json;
+            ? JsonSerializer.Serialize(FailedUpdates.Apply(office.Apply(extensions.Known(Updates.UpdateSizes.Known(state))), DateTimeOffset.UtcNow), JsonSerializerOptions.Web) : json;
 
     /// <summary>Live-Antwort ohne Paketquellen, die Bastion nicht kennt.</summary>
     private string WithoutUnknown(string json)
@@ -580,7 +580,7 @@ public sealed partial class DetailsModel
     public async Task<IActionResult> OnPostUpdatesAsync(Guid id, string? op, string? ids, int count, string? extra, string? name, string? quit, CancellationToken ct)
     {
         if (op is not ("scan" or "install" or "extra")) return BadRequest();
-        if (quit is not (null or "" or "ask" or "force") || (ids ?? "").Length > 20_000) return BadRequest();
+        if (quit is not (null or "" or "ask" or "force") || (ids ?? "").Length > 60_000) return BadRequest();
         var extras = op != "extra" ? [] : ExtraItems(ids, extra);
         var takeover = extras.Any(e => e.StartsWith("takeover:", StringComparison.Ordinal));
         // Auch die Suche nach BIOS und Treibern startet Programme des Herstellers, deshalb dasselbe Recht wie zum Installieren.

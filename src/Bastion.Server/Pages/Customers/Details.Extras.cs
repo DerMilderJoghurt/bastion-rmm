@@ -101,7 +101,7 @@ public sealed partial class DetailsModel
                     .Select(a => (Agent: a, List: HealthStore.Parse(a.HealthJson)?.OsUpdateList)).ToList();
                 WindowsWithoutList = windows.Count(x => x.List is null);
                 WindowsUpdates = windows.SelectMany(x => (x.List ?? []).Select(u => new WindowsUpdateRow(x.Agent.Id, x.Agent.Hostname, x.Agent.EffectiveDeviceType ?? "–",
-                    siteNames.GetValueOrDefault(x.Agent.SiteId!.Value, ""), IsOnline(x.Agent), u.Id, u.Title, u.Kb, u.Severity, u.Category, u.SizeBytes, u.RebootRequired,
+                    siteNames.GetValueOrDefault(x.Agent.SiteId!.Value, ""), IsOnline(x.Agent), u.Id, u.Title, u.Kb, u.Severity, u.Category, Updates.UpdateSizes.Known(u).SizeBytes, u.RebootRequired,
                     u.Status == "downloaded"))).ToList();
                 break;
         }

@@ -11,6 +11,8 @@
     </span>;
     Microsoft.AspNetCore.Html.IHtmlContent Switch() => switchHtml(null);
     var refresh = "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5";
+    // Updates des Betriebssystems und Updates für Programme stehen getrennt (ab 0.87.0).
+    var system = d.OsPlatform switch { "windows" => "Windows", "macos" => "macOS", _ => "System" };
     var wu = Bastion.Server.Pages.Devices.DetailsModel.WindowsUpdateText(Model.Health?.WindowsUpdate);
     var eye = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z\" /><circle cx=\"12\" cy=\"12\" r=\"3\" /></svg>";
     var dice = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"" + refresh + "\" /></svg>";
@@ -157,14 +159,15 @@
             <details class="upd-log" data-upd-log hidden><summary data-upd-log-title>Ausgabe</summary><div class="apps-output" data-upd-output></div></details>
         </section>
         <div class="upd-views" role="tablist" aria-label="Ansicht">
-            <button type="button" role="tab" data-upd-view="available" aria-selected="true">Verfügbar</button>
+            <button type="button" role="tab" data-upd-view="system" aria-selected="true">@system</button>
+            <button type="button" role="tab" data-upd-view="apps" aria-selected="false">Programme</button>
             <button type="button" role="tab" data-upd-view="extra" aria-selected="false" hidden>Weitere Quellen</button>
             <button type="button" role="tab" data-upd-view="history" aria-selected="false">Verlauf</button>
             <button type="button" role="tab" data-upd-view="failed" aria-selected="false">Fehlgeschlagen</button>
         </div>
-        <section class="card" data-upd-card="available">
+        <section class="card" data-upd-card="system apps">
             <div class="card-head live-head">
-                <h2 data-live-title>Verfügbare Updates</h2>
+                <h2 data-live-title>@(system)-Updates</h2>
                 <span class="status" data-live-state>Lade …</span>
                 <span class="muted fine" data-upd-meta></span>
                 <span class="remote-spacer"></span>
@@ -176,14 +179,23 @@
                     <button type="button" class="button small" data-upd-install disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16" /></svg> <span data-upd-install-label>Alle installieren</span></button>
                 }
             </div>
-            <div class="table-scroll live-scroll">
+            <div class="table-scroll live-scroll" data-upd-list="system">
                 <table class="devices live-table" data-cols="updates">
                     <thead><tr>
-                        @if (Model.CanInstallUpdates) { <th class="sel"><input type="checkbox" data-upd-all aria-label="Alle auswählen" /></th> }
+                        @if (Model.CanInstallUpdates) { <th class="sel"><input type="checkbox" data-upd-all="system" aria-label="Alle auswählen" /></th> }
                         <th data-sort="title">Update</th><th data-sort="kb">KB</th><th data-sort="category">Kategorie</th><th data-sort="severity">Schweregrad</th>
                         <th data-sort="sizeBytes" class="num">Größe</th><th data-sort="status">Status</th><th></th>
                     </tr></thead>
                     <tbody data-live-rows></tbody>
+                </table>
+            </div>
+            <div class="table-scroll live-scroll" data-upd-list="apps" hidden>
+                <table class="devices live-table upd-extra" data-cols="updates-apps">
+                    <thead><tr>
+                        @if (Model.CanInstallUpdates) { <th class="sel"><input type="checkbox" data-upd-all="apps" aria-label="Alle auswählen" /></th> }
+                        <th>Programm</th><th>Quelle</th><th>Installiert</th><th>Neue Version</th><th></th>
+                    </tr></thead>
+                    <tbody data-upd-apps></tbody>
                 </table>
             </div>
         </section>
@@ -210,7 +222,7 @@
             </div>
             <div class="table-scroll live-scroll">
                 <table class="devices live-table" data-cols="updates-history">
-                    <thead><tr><th>Update</th><th>KB</th><th data-col="art">Art</th><th>Datum</th><th>Ergebnis</th></tr></thead>
+                    <thead><tr><th>Update</th><th>Quelle</th><th>KB</th><th data-col="art">Art</th><th>Datum</th><th>Ergebnis</th></tr></thead>
                     <tbody data-upd-history></tbody>
                 </table>
             </div>

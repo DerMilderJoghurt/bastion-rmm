@@ -25,7 +25,7 @@
     const shown = j => unfolded.has(j.id) ? unfolded.get(j.id) : j.status === 'running' || j.status === 'failed';
 
     const same = (a, b) => a.toLowerCase() === b.toLowerCase();
-    /** all = der Eintrag steht unter „Verfügbar“, dann zählt auch „Alle installieren“. */
+    /** all = der Eintrag gehört zu System oder Programmen, dann zählt auch „Alle installieren“. */
     function find(id, uninstall = false, all = false) {
         return jobs.find(j => isOpen(j) && (j.op === 'uninstall' || j.op === 'appuninstall') === uninstall && (j.items ? j.items.some(i => same(i, id)) : all && j.op === 'install')) || null;
     }

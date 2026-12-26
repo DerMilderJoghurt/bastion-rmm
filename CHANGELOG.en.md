@@ -3,6 +3,21 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.87.0] - 2026-12-26
+
+Agent version: 0.90.0, Bastion Connect: 1.17.2 (both unchanged).
+
+### Changed
+- **Updates on the device are now separate**: Instead of "Available", the "Updates" tab now has two views. "Windows" contains everything from Windows Update, including drivers and Defender. "Programs" contains updates through Winget, Microsoft 365 / Office and other package sources. Each view has its own count, selection and "Install all". "Install all" under Windows does not touch any programs, and vice versa.
+- **Programs** have their own table with source, installed version and new version.
+- **Linux and Mac**: On Linux the first view is called "System", and "Programs" lists Snap and Flatpak. On a Mac, macOS updates are now under "macOS" instead of "Other sources", and Homebrew is under "Programs". If a device has no programs that update individually, that view is not shown.
+- **History**: A new "Source" column shows whether an update came from Windows Update, Winget or another source.
+- **Device list**: The hint for the number in the "Updates" column now separates system and applications on Linux and Mac as well.
+
+### Fixed
+- **Wrong size for Windows updates**: Windows only reports an upper limit, more than 90 GB for cumulative updates and more than 1 GB for Defender definitions. Bastion no longer shows such values, and the others are marked "max.". This applies to the device and to the customer page.
+- Version numbers next to an update are no longer shown in capital letters.
+
 ## [0.86.0] - 2026-12-26
 
 Agent version: 0.90.0, Bastion Connect: 1.17.2 (unchanged).
