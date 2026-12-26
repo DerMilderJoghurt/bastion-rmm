@@ -432,6 +432,14 @@ public static class AgentActions
 
     /// <summary>Ganze Konfiguration einer OPNsense oder pfSense (ab 0.81.0). Output: JSON mit title, account, changed, version, size, sha256 und data (gzip, Base64). Enthält Geheimnisse, nie ins Log.</summary>
     public const string FirewallConfig = "opn.config";
+    /// <summary>Einstellungen einer OPNsense lesen (ab Agent 0.89.0): Args plan (JSON mit areas, legacy und calls). Output: gzip, Base64. Kennwörter und private Schlüssel fehlen darin.</summary>
+    public const string OpnRead = "opn.read";
+    /// <summary>Aktion einer OPNsense aufrufen, die an den Einstellungen nichts ändert, etwa Gutscheine erzeugen (ab Agent 0.89.0): Args plan (JSON mit calls). Output wie <see cref="OpnRead"/>.</summary>
+    public const string OpnCall = "opn.call";
+    /// <summary>Einstellungen einer OPNsense ändern (ab Agent 0.89.0): Args plan. Der Agent sichert vorher und nimmt alles zurück, wenn Bastion danach nicht mehr erreichbar ist.</summary>
+    public const string OpnChange = "opn.change";
+    /// <summary>Stand der letzten Änderung abfragen, sie behalten oder zurücknehmen (ab Agent 0.89.0): Args op (state, keep, undo), id.</summary>
+    public const string OpnGuard = "opn.guard";
 
     /// <summary>Installierte Anwendungen. Output: JSON-Liste von <see cref="SoftwareDto"/>.</summary>
     public const string Software = "sw.list";

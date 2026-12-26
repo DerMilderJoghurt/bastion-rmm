@@ -3,6 +3,27 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.85.0] - 2026-12-26
+
+Agent version: 0.89.0, Bastion Connect: 1.17.2 (unchanged). Bastion extends the database on the first start.
+
+**Before you update:**
+- Bastion can now change OPNsense firewalls. This requires OPNsense version 24.7 or later and agent 0.89.0 or later on the firewall. Try it first on a firewall that you can also reach on site.
+- After the update, the new right "Change OPNsense" is only included in full access.
+
+### Added
+- **View, configure and maintain OPNsense firewalls**, under "OPNsense" in the sidebar and on the device. Everything goes through the agent on the firewall; Bastion does not need access to its web interface.
+  - **View and change**: rules, aliases, port forwardings, outbound NAT, 1:1 NAT, routes, gateways, VLANs, virtual addresses, DHCP and DNS (Kea, Dnsmasq, Unbound), WireGuard, bandwidth and the guest portal. You can create, change, switch on and off, move and delete entries. OpenVPN and IPsec can be viewed and switched, rules from the old view of OPNsense can be switched and deleted.
+  - **Backup and revert**: Bastion backs up the settings before every change. If the firewall is no longer reachable afterwards, it reverts the change by itself. If you like, it only keeps a change once you confirm it.
+  - **Backups** can be compared, downloaded and restored.
+  - Apply **templates** with placeholders to many firewalls. Bastion comes with five, including a blocklist of known attackers and encrypted DNS.
+  - **Updates** for several firewalls in waves, also to the next major version. Afterwards Bastion checks whether they are really installed. After an error the job stops.
+  - **Traffic per device**: who transfers how much, with what and where to. Off until you switch it on.
+  - Create and print **vouchers** for the guest portal, sign out guests.
+
+### Changed
+- You now restore **backups of an OPNsense firewall** in Bastion. For pfSense this is still only possible on the firewall itself.
+
 ## [0.84.3] - 2026-12-26
 
 Agent version: 0.88.1, Bastion Connect: 1.17.2 (both unchanged).

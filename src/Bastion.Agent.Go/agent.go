@@ -62,6 +62,7 @@ func (a *agent) run(ctx context.Context) {
 	defer a.leave()
 	a.stopped = ctx
 	feature.Start(ctx, a)
+	go a.opnResume()
 	pkgUpdates.done = func() { a.wantInventory(reasonUpdates) }
 	go a.inventories(ctx)
 	delays := []time.Duration{2, 5, 15, 30, 60}

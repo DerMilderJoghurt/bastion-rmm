@@ -4,7 +4,7 @@
 
   <PropertyGroup>
     <!-- Version des Webdienstes und damit des Releases. Der Agent hat seine eigene in AgentVersion.props. -->
-    <Version>0.84.3</Version>
+    <Version>0.85.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
@@ -48,6 +48,7 @@
     <EmbeddedResource Include="Background/tools.json" LogicalName="background-tools" />
     <EmbeddedResource Include="Languages/en.json" LogicalName="language-en" />
     <EmbeddedResource Include="Demo/cves.json" LogicalName="demo-cves" />
+    <EmbeddedResource Include="Demo/opnsense.json" LogicalName="demo-opnsense" />
     <EmbeddedResource Include="Sensors/plans.json" LogicalName="sensor-plans" />
     <!-- Mehrere Sensoren teilen sich eine Datei. -->
     <EmbeddedResource Include="../Bastion.Sensors.Network/sensors/*.json" LogicalName="sensor/%(Filename).json" />

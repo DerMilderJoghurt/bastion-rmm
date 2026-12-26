@@ -60,22 +60,8 @@ public sealed class MikroTikTemplateEntity
     public string? UpdatedBy { get; set; }
 }
 
-/// <summary>Auftrag an mehrere Router: Vorlage anwenden oder RouterOS in Wellen aktualisieren.</summary>
-public sealed class MikroTikRunEntity
-{
-    public Guid Id { get; set; }
-    public string Title { get; set; } = "";
-    /// <summary>update oder script.</summary>
-    public string Kind { get; set; } = "";
-    public DateTimeOffset CreatedUtc { get; set; }
-    public string? CreatedBy { get; set; }
-    public DateTimeOffset? StartUtc { get; set; }
-    public DateTimeOffset? EndedUtc { get; set; }
-    /// <summary>waiting, running, paused, done, failed oder stopped.</summary>
-    public string State { get; set; } = "waiting";
-    /// <summary>MikroTik.RunPlan als JSON.</summary>
-    public string PlanJson { get; set; } = "";
-}
+/// <summary>Auftrag an mehrere Router: Vorlage anwenden (script) oder RouterOS in Wellen aktualisieren (update).</summary>
+public sealed class MikroTikRunEntity : RunEntity;
 
 /// <summary>Verkehr laut NetFlow, zusammengefasst für einige Minuten.</summary>
 public sealed class MikroTikFlowEntity

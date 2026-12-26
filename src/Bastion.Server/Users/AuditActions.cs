@@ -134,6 +134,12 @@ public static class AuditActions
         ["mikrotik.template"] = "MikroTik-Vorlage geändert",
         ["mikrotik.run"] = "MikroTik-Auftrag gesteuert",
         ["mikrotik.adopt"] = "MikroTik eingerichtet",
+        ["opnsense.change"] = "OPNsense geändert",
+        ["opnsense.action"] = "OPNsense gesteuert",
+        ["opnsense.guard"] = "OPNsense-Änderung nach Frist entschieden",
+        ["opnsense.restore"] = "OPNsense-Sicherung zurückgespielt",
+        ["opnsense.template"] = "OPNsense-Vorlage geändert",
+        ["opnsense.run"] = "OPNsense-Auftrag gesteuert",
         ["events.view"] = "Ereignisanzeige geöffnet",
         ["registry.view"] = "Registrierungs-Editor geöffnet",
         ["registry.set"] = "Registrierungswert gesetzt",
@@ -557,7 +563,7 @@ public static class AuditActions
         "device.bitlocker.reveal", "device.bitlocker.copy", "device.bitlocker.delete", "device.bitlocker.suspend", "device.bitlocker.decrypt", "customfield.reveal", "customfield.delete",
         "adminpassword.view", "adminpassword.copy", "adminpassword.failed", "adminpassword.delete", "adminaccount.open", "adminaccount.offline", "rustdesk.password.view", "rustdesk.remove",
         "remote.declined", "remote.blocked", "terminal.logoff", "hyperv.stop", "hyperv.restore", "hyperv.deletecheckpoint", "proxmox.stop", "proxmox.rollback", "proxmox.delsnapshot", "docker.stop",
-        "vuln.ignore", "vuln.falsepositive", "assignment.delete", "customer.delete", "site.delete", "site.token", "netdevice.remove", "netdevice.mikrotik.forget", "install.token.revoke", "install.token.delete",
+        "vuln.ignore", "vuln.falsepositive", "assignment.delete", "customer.delete", "site.delete", "site.token", "netdevice.remove", "netdevice.mikrotik.forget", "opnsense.restore", "install.token.revoke", "install.token.delete",
         "agent.update.failed", "agent.guard", "agent.guard.pause", "agentversion.withdraw", "agentversion.delete", "extension.remove", "packages.remove", "notice.unconfirmed", "check.delete", "check.purge", "check.off", "checkpackage.delete", "checkpackage.off", "sensor.withdraw", "sensor.delete",
     ];
 

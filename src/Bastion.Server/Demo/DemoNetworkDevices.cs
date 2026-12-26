@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Bastion.Server.Agents;
 using Bastion.Server.Data;
 using Bastion.Server.NetworkDevices;
 using Bastion.Server.Snmp;
@@ -47,6 +48,7 @@ internal static class DemoNetworkDevices
     public static async Task CreateAsync(IServiceProvider services, BastionDbContext db, DemoData.World w)
     {
         DemoMikroTik.Reset();
+        DemoOpnSense.Reset();
         var secrets = services.GetRequiredService<NetworkDeviceSecrets>();
         foreach (var s in All)
         {
@@ -78,6 +80,7 @@ internal static class DemoNetworkDevices
         }
         DemoMikroTik.AddRuns(db, [.. db.NetworkDevices.Local.Where(d => d.SshSystem == NetworkDevices.MikroTik.RouterOsSystem.Id)], w.Now, w.Staff[0].Username);
         foreach (var m in w.Machines.Where(m => m.Firewall)) DemoFirewall.AddPorts(db, m, w.Now);
+        await DemoOpnSense.AddAsync(services.GetRequiredService<ConfigBackups>(), db, [.. w.Machines.Where(m => m.Firewall)], w.Now, w.Staff[0].Username);
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
     }

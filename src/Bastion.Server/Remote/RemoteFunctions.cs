@@ -35,7 +35,7 @@ public static class RemoteFunctions
         new(Vpn, "VPN zum Gerät", "Alle Ports dieses Geräts", Net, "wsa", "M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z"),
         new(Network, "VPN ins Netz", "Zum Netz hinter dem Gerät, auch Netzwerkscan", Net, "wsan", "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4"),
         new(Web, "Weboberflächen im Netz", "Ohne VPN direkt im Browser, zum Beispiel Router und NAS", Net, "wsan", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"),
-        new(Router, "Router steuern", "Neu starten, WLAN und Portfreigaben über TR-064", Net, "n", "M4 14h16v5H4zM8 16.5h.01M12 16.5h.01M8 14V7M16 14V7"),
+        new(Router, "Router und Firewalls steuern", "FRITZ!Box, MikroTik und OPNsense ändern und neu starten", Net, "san", "M4 14h16v5H4zM8 16.5h.01M12 16.5h.01M8 14V7M16 14V7"),
     ];
 
     /// <summary>Alle Schlüssel wie „w.shell“.</summary>
@@ -65,7 +65,7 @@ public static class RemoteFunctions
         Permissions.AutostartView or Permissions.AutostartEdit or Permissions.AutostartManage => Autostart,
         Permissions.VpnNetwork => Network,
         Permissions.RemoteTunnel => Web,
-        Permissions.RoutersControl or Permissions.MikroTikManage or Permissions.MikroTikCommand => Router,
+        Permissions.RoutersControl or Permissions.MikroTikManage or Permissions.MikroTikCommand or Permissions.OpnSenseManage => Router,
         _ => null,
     };
 

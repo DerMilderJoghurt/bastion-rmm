@@ -3,6 +3,27 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.85.0] - 2026-12-26
+
+Agent-Version: 0.89.0, Bastion Connect: 1.17.2 (unverändert). Beim ersten Start erweitert Bastion die Datenbank.
+
+**Vor dem Update beachten:**
+- Bastion kann OPNsense-Firewalls jetzt ändern. Dafür braucht die Firewall OPNsense ab Version 24.7 und den Agent ab 0.89.0. Probiere es zuerst an einer Firewall aus, an die du auch vor Ort herankommst.
+- Das neue Recht „OPNsense ändern“ ist nach dem Update nur im Vollzugriff enthalten.
+
+### Neu
+- **OPNsense-Firewalls** ansehen, einstellen und warten, unter „OPNsense“ in der Seitenleiste und am Gerät. Alles läuft über den Agent auf der Firewall, einen Zugang zur Weboberfläche braucht Bastion nicht.
+  - **Ansehen und ändern**: Regeln, Aliase, Portfreigaben, ausgehendes NAT, 1:1-NAT, Routen, Gateways, VLANs, virtuelle Adressen, DHCP und DNS (Kea, Dnsmasq, Unbound), WireGuard, Bandbreite und Gäste-Portal. Einträge lassen sich anlegen, ändern, ein- und ausschalten, verschieben und löschen. OpenVPN und IPsec lassen sich ansehen und schalten, Regeln aus der alten Ansicht der OPNsense schalten und löschen.
+  - **Sicherung und Zurücknehmen**: Vor jeder Änderung sichert Bastion die Einstellungen. Ist die Firewall danach nicht mehr erreichbar, nimmt sie die Änderung selbst zurück. Auf Wunsch behält sie eine Änderung erst, wenn du sie bestätigst.
+  - **Sicherungen** vergleichen, herunterladen und zurückspielen.
+  - **Vorlagen** mit Platzhaltern auf viele Firewalls anwenden. Fünf bringt Bastion mit, darunter eine Sperrliste bekannter Angreifer und verschlüsseltes DNS.
+  - **Updates** für mehrere Firewalls in Wellen, auch auf die nächste Hauptversion. Danach prüft Bastion, ob sie wirklich installiert sind. Nach einem Fehler hält der Auftrag an.
+  - **Verkehr je Gerät**: wer überträgt wie viel, womit und wohin. Aus, bis du es einschaltest.
+  - **Gutscheine** für das Gäste-Portal erzeugen und drucken, Gäste abmelden.
+
+### Geändert
+- **Sicherungen einer Firewall mit OPNsense** spielst du jetzt in Bastion zurück. Bei pfSense geht das weiterhin nur an der Firewall selbst.
+
 ## [0.84.3] - 2026-12-26
 
 Agent-Version: 0.88.1, Bastion Connect: 1.17.2 (beide unverändert).

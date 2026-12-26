@@ -8,7 +8,7 @@ Eigenes Remote Monitoring & Management: ein Agent für Windows (.NET), Linux und
 - Weltkarte und Topologie aus den Angaben der Agents, Aufträge für Offline-Geräte vormerken
 - Fernwartung im Browser (Windows, Linux mit Desktop, Mac), auf Wunsch mit Abfrage beim Benutzer, Shell, Dateibrowser, Ereignisanzeige, Registrierung, SSH, RDP und VPN zu Geräten und ihrem Netz, Netzwerkscan
 - Netzwerkgeräte ohne Agent wie Switches, NAS und Drucker über Ping, SNMP (auch mit eigenen MIBs), SSH und TR-064, überwacht von einem Gerät mit Agent
-- MikroTik-Router ansehen, einstellen, sichern und aktualisieren, auch viele zugleich
+- MikroTik-Router und OPNsense-Firewalls ansehen, einstellen, sichern und aktualisieren, auch viele zugleich
 - Überwachung mit Checks, Check-Paketen, Vorlagen und Alarmen, mit 21 Sensoren von Ping bis USV
 - RustDesk als zweite Fernwartung, mit eigenem Server, wahlweise mit Abfrage beim Benutzer oder unbeaufsichtigt
 - System- und Software-Updates, Dienste, Freigaben, Drucker, Energie, BitLocker, Hyper-V, Terminalserver
@@ -253,7 +253,7 @@ Pakete gibt es für x64, x86, ARM64, ARM, RISC-V und MIPS (Linux) und für x64, 
 - **Was er kann**, meldet er mit jedem Inventar (`SmallAgentDto`). Der Server blendet danach alles andere aus und schickt es auch nicht hin (`Agents/SmallAgents.cs`). Der Bildschirm fehlt.
 - **Programme und Updates** (ab Agent 0.86.0, `unix/pkgs/small.go` und `opnsense.go`): apk, opkg und pkg suchen, installieren, aktualisieren und entfernen. Eine OPNsense aktualisiert sich über `configctl firmware` immer im Ganzen und nur auf Knopfdruck, entfernen lassen sich dort nur Plugins. TrueNAS aktualisiert Apps, Unraid Plugins. pfSense, Synology, QNAP und TrueNAS CORE zeigen Updates nur an.
 - **Schwachstellen**: Der Server vergleicht die Paketliste mit den Daten von Alpine und FreeBSD (`Vulnerabilities/DistroFeeds.cs`). Eine Suche nach Dateien am Gerät gibt es nicht.
-- **OPNsense und pfSense**: Der Agent liest `/conf/config.xml` und fragt über `configctl` und `pkg`, er schreibt dort nur, wenn jemand ein Update oder ein Plugin einspielt. Regeln ändert Bastion nicht. Nach Updates sucht er in einer Kopie der Paketdatenbank (`pkgcheck.go`), denn die eigene Suche der OPNsense erneuert dabei ihre Paketverwaltung.
+- **OPNsense und pfSense**: Der Agent liest `/conf/config.xml` und fragt über `configctl` und `pkg`, er schreibt dort nur, wenn jemand ein Update oder ein Plugin einspielt oder in Bastion etwas ändert (siehe [OPNsense](#opnsense), pfSense wird nur gelesen). Nach Updates sucht er in einer Kopie der Paketdatenbank (`pkgcheck.go`), denn die eigene Suche der OPNsense erneuert dabei ihre Paketverwaltung.
 - **Sicherung der Einstellungen** (`Agents/ConfigBackups.cs`): Mit dem Inventar kommt die Prüfsumme der `config.xml`. Ist sie neu, holt der Server die Datei und legt sie verschlüsselt ab, je Gerät bis zu 50 Stände. Herunterladen braucht das Recht `configbackup`, jeder Abruf steht im Activity Feed. Am Gerät lässt sich die Automatik abschalten.
 - **VPN über Firewalls und Router** (OPNsense, pfSense und OpenWrt): Hinter ihnen liegen mehrere Netze. Das VPN verbindet nur, was beim Verbinden einzeln ausgewählt ist, der Agent weist alles andere ab. Netze mit eigenem Gateway oder einer Adresse vom Anbieter bietet er nicht an.
 - **Installieren**: „Agent installieren“ → „OPNsense, NAS und andere“, als root. Auf der OPNsense geht das in der Shell (Punkt 8 im Menü).
@@ -316,6 +316,18 @@ RouterOS 6 und 7 liest und ändert Bastion über REST (ab 7.1) und SSH, SNMP dar
 - **Aufträge** (`RosRuns.cs`): Updates und Vorlagen laufen in Wellen und halten nach einem Fehler an. Werte für Platzhalter liegen verschlüsselt in der Datenbank, bis der Auftrag fertig ist.
 - **Verkehr je Gerät** (`RosFlows.cs`, `FlowParser.cs`): Der Router schickt NetFlow an UDP-Port 2055 des überwachenden Geräts. Gespeichert werden Adressen, Ports und Mengen für 14 Tage, keine Inhalte.
 - **Rechte**: „MikroTik ändern“ für die üblichen Einstellungen, „MikroTik: Befehle, Skripte und Benutzer“ für alles, womit man den Router ganz übernehmen kann.
+
+### OPNsense
+
+Eine OPNsense ab Version 24.7 liest und ändert Bastion über den Agent darauf (`Firewalls`, ab Agent 0.89.0). Welche Bereiche es gibt, steht in `OpnCatalog.cs`. Felder und Auswahllisten nennt die Firewall selbst, darum passt das Formular zu ihrer Version. Der Agent ruft über das PHP der Firewall dieselben Klassen auf wie deren Weboberfläche (`opnsense.php`). Die Firewall prüft also jede Eingabe selbst und führt die Änderung in ihrem eigenen Verlauf. Kennwörter und private Schlüssel lässt schon der Agent beim Lesen weg.
+
+- **Ändern** (`OpnChanges.cs`, im Agent `manage.go`): Der Agent sichert die `config.xml`, speichert, übernimmt und baut dann eine neue Verbindung zu Bastion auf. Gelingt ihm das 90 Sekunden lang nicht, spielt er die Sicherung wieder ein. Mit „Änderungen erst nach meiner Bestätigung behalten“ tut er das auch, wenn fünf Minuten lang niemand zustimmt. Das läuft in einem eigenen Prozess und geht auch zu Ende, wenn der Agent dabei endet. Nach einem Neustart der Firewall holt der Agent das Zurücknehmen nach.
+- **Alte Regeln**: Regeln und NAT aus der alten Ansicht der OPNsense stehen in einem eigenen Bereich. Bastion schaltet und löscht sie, ändern geht nur an der Firewall.
+- **Aufträge** (`OpnRuns.cs`): Updates und Vorlagen laufen in Wellen und halten nach einem Fehler an. Kennwörter in einer Vorlage werden zu Platzhaltern. Ihre Werte liegen verschlüsselt in der Datenbank, bis der Auftrag fertig ist.
+- **Verkehr je Gerät** (`OpnFlows.cs`): Die Firewall schickt NetFlow an den Agent, der auf ihr läuft, durchs Netz geht nichts zusätzlich. Andere NetFlow-Ziele bleiben eingetragen. Gespeichert werden Adressen, Ports und Mengen für 14 Tage, keine Inhalte.
+- **Gutscheine**: Bastion liest und erzeugt sie direkt an der Firewall und speichert sie nicht. Dafür braucht sie einen Server vom Typ „Voucher“ („System“, „Zugang“, „Server“).
+- **Rechte**: „OPNsense ändern“ für alles, was Bastion dort einstellt, „Firewall-Einstellungen sichern“ für Sicherungen. Zum Zurückspielen braucht es beide.
+- **Geprüft** an OPNsense 25.7, 26.1 und 26.7 in virtuellen Maschinen.
 
 ### Branding
 

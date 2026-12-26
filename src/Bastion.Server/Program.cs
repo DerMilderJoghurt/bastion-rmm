@@ -206,6 +206,14 @@ builder.Services.AddSingleton<Bastion.Server.NetworkDevices.MikroTik.RosRuns>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.NetworkDevices.MikroTik.RosRuns>());
 builder.Services.AddScoped<Bastion.Server.NetworkDevices.MikroTik.RosAdopt>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.NetworkDevices.MikroTik.RosChanges>());
+builder.Services.AddSingleton<Bastion.Server.Firewalls.OpnReader>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Firewalls.OpnReader>());
+builder.Services.AddSingleton<Bastion.Server.Firewalls.OpnChanges>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Firewalls.OpnChanges>());
+builder.Services.AddSingleton<Bastion.Server.Firewalls.OpnFlows>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Firewalls.OpnFlows>());
+builder.Services.AddSingleton<Bastion.Server.Firewalls.OpnRuns>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Firewalls.OpnRuns>());
 builder.Services.AddSingleton<Bastion.Server.NetworkDevices.NetworkDeviceMonitor>();
 foreach (var sensor in typeof(Bastion.Server.Checks.Server.IServerSensor).Assembly.GetTypes().Where(t => t is { IsClass: true, IsAbstract: false } && t.IsAssignableTo(typeof(Bastion.Server.Checks.Server.IServerSensor))))
     builder.Services.AddSingleton(typeof(Bastion.Server.Checks.Server.IServerSensor), sensor);

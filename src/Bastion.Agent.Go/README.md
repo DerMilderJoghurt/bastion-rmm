@@ -6,7 +6,7 @@ Der kleine Agent für Systeme, auf denen kein .NET läuft: OPNsense, pfSense, Op
 
 | Ort | Inhalt |
 | --- | --- |
-| Hauptpaket | Anmeldung, Verbindung, Verteilung der Aufträge, Inventar, Auslastung, Dienste, Shell, Dateien, eigene Updates, Installation, Firewall |
+| Hauptpaket | Anmeldung, Verbindung, Verteilung der Aufträge, Inventar, Auslastung, Dienste, Shell, Dateien, eigene Updates, Installation, Firewall. Eine OPNsense ändert `manage.go` zusammen mit `opnsense.php`, das mit dem PHP der Firewall läuft |
 | `feature/` | Anmeldung von Funktionen und die Schnittstelle zum Kern |
 | `tool/` | Programme aufrufen, Dateien und Texte lesen (Nullzeichen raus, Längen begrenzt) |
 | `logs/` | Log des Agents |

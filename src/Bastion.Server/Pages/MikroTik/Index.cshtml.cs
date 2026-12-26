@@ -84,11 +84,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Agent
 
     /// <summary>Aufträge, von denen der Benutzer mindestens einen Router sehen darf. Die anderen darin zählen nur mit.</summary>
     private async Task<IEnumerable<object>> RunsAsync(EffectiveAccess access, HashSet<Guid> visible, CancellationToken ct)
-        => (await db.MikroTikRuns.AsNoTracking().OrderByDescending(r => r.CreatedUtc).Take(100).ToListAsync(ct)).Select(r => (Run: r, Plan: RunPlan.Parse(r.PlanJson))).Where(r => r.Plan is not null && (access.IsFullAccess || r.Plan.Items.Any(i => visible.Contains(i.Id)))).Select(r => (object)new
-        {
-            id = r.Run.Id, title = r.Run.Title, kind = r.Run.Kind, state = r.Run.State, at = r.Run.CreatedUtc, by = r.Run.CreatedBy, start = r.Run.StartUtc, ended = r.Run.EndedUtc, next = r.Plan!.NextUtc, pause = r.Plan.PauseMinutes, waves = r.Plan.Items.Max(i => i.Wave),
-            items = r.Plan.Items.Where(i => visible.Contains(i.Id)).Select(i => new { id = i.Id, name = i.Name, wave = i.Wave, state = i.State, message = i.Message, from = i.From, to = i.To, at = i.AtUtc, output = access.HasAny(Permissions.MikroTikCommand) ? i.Output : null }), hidden = r.Plan.Items.Count(i => !visible.Contains(i.Id)),
-        });
+        => (await db.MikroTikRuns.AsNoTracking().OrderByDescending(r => r.CreatedUtc).Take(100).ToListAsync(ct)).Select(r => (Run: r, Plan: RunPlan.Parse(r.PlanJson))).Where(r => r.Plan is not null && (access.IsFullAccess || r.Plan.Items.Any(i => visible.Contains(i.Id)))).Select(r => r.Plan!.Show(r.Run, visible, access.HasAny(Permissions.MikroTikCommand)));
 
     public sealed record TemplateInput(Guid? Id, string? Name, string? Description, string? Script);
     public async Task<IActionResult> OnPostTemplateAsync([FromBody] TemplateInput input, CancellationToken ct)

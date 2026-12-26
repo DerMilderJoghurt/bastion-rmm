@@ -21,15 +21,6 @@ public sealed record PendingChange(string What, string? By, DateTimeOffset AtUtc
     }
 }
 
-/// <param name="State">done, failed oder waiting (der Router ist nach der Änderung nicht mehr erreichbar, die Frist läuft).</param>
-/// <param name="What">In Worten für das Protokoll, null = es wurde nichts versucht.</param>
-public sealed record ChangeResult(string State, string Message, string? What = null, string? Output = null, string? NewId = null)
-{
-    public const string Done = "done", Failed = "failed", Waits = "waiting";
-    public static ChangeResult No(string message) => new(Failed, message);
-    public string? Error => State == Done ? null : Message;
-}
-
 /// <summary>
 /// Ändert Einstellungen an MikroTik-Routern (ab 0.83.0). Vorher sichert Bastion den Stand und stellt am Router eine Frist: Meldet sich Bastion danach nicht über eine neue
 /// Verbindung zurück, nimmt er die Änderung selbst zurück. Damit kostet eine falsche Firewallregel fünf Minuten und keine Anfahrt.

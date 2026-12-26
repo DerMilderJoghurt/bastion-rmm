@@ -4,36 +4,21 @@
     'use strict';
     const root = document.querySelector('[data-mikrotik]');
     if (!root) return;
-    const { el, icon, button, iconButton, call, copy, field, check, input, select, token } = window.bastionDom;
-    const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)], base = root.dataset.base, flag = k => root.dataset[k] === '1';
+    const { el, icon, button, iconButton, call, copy, field, check, input, select } = window.bastionDom, { raw, stamp, bytes, badge, form, facts, card, match, poster, download, traffic, diff, codes } = window.bastionNet;
+    const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)], base = root.dataset.base, flag = k => root.dataset[k] === '1', post = poster(base);
     const defs = JSON.parse($('[data-mt-defs]').textContent), byKey = new Map(defs.areas.map(a => [a.key, a]));
     const pane = $('[data-mt-pane]'), stateEl = $('[data-mt-state]'), filter = $('[data-mt-filter]'), tools = $('[data-mt-tools]'), refresh = $('[data-mt-refresh]'), textEl = $('[data-mt-text]');
     const Pen = 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4', Trash = 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', Dots = 'M5 12h.01M12 12h.01M19 12h.01', Up = 'M12 19V5M6 11l6-6 6 6', Down = 'M12 5v14M6 13l6 6 6-6', Power = 'M12 3v9M6.3 7a8 8 0 1 0 11.4 0', Plus = 'M12 5v14M5 12h14', Twin = 'M9 9h11v11H9zM5 15H4V4h11v1', Bolt = 'M13 3L5 14h6l-1 7 8-11h-6z';
     const Own = { overview: 'Übersicht', traffic: 'Verkehr', backups: 'Sicherungen', tools: 'Werkzeuge', commands: 'Befehle' };
     let state = null, shown = 'overview', busy = false;
 
-    // Namen, Kommentare und Adressen kommen vom Router und werden nie übersetzt.
-    const raw = (tag, cls, text) => { const e = el(tag, cls, text ?? ''); e.translate = false; return e; };
-    const stamp = v => v ? new Date(v).toLocaleString(bastionLang.dates, { dateStyle: 'short', timeStyle: 'short' }) : '—';
-    const num = (n, digits = 1) => n.toLocaleString(bastionLang.numbers, { maximumFractionDigits: digits });
     /** „3w2d20h59m47s“ oder „3w2d20:59:47“ so, wie Bastion Zeiten sonst schreibt. */
     const uptime = text => {
         const unit = u => +(new RegExp('(\\d+)' + u + '(?!s)').exec(text)?.[1] ?? 0), clock = /(\d+):(\d+):\d+/.exec(text), days = unit('w') * 7 + unit('d'), hours = clock ? +clock[1] : unit('h'), minutes = clock ? +clock[2] : unit('m');
         return !text ? null : bastionSay(days ? `${days} ${days === 1 ? 'Tag' : 'Tage'}, ${hours} Std` : hours ? `${hours} Std ${minutes} Min` : `${minutes} Min`);
     };
-    const bytes = n => { n = +n; if (!isFinite(n)) return '—'; const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; while (n >= 1000 && i < 4) { n /= 1000; i++; } return `${num(n, i ? 1 : 0)} ${u[i]}`; };
-    const rate = n => { const u = ['bit/s', 'kbit/s', 'Mbit/s', 'Gbit/s']; let i = 0; while (n >= 1000 && i < 3) { n /= 1000; i++; } return `${num(n, i ? 1 : 0)} ${u[i]}`; };
     const yes = v => v === 'true' || v === 'yes', rows = key => state?.areas[key] ?? [], one = key => rows(key)[0] ?? {};
 
-    async function post(handler, body) {
-        const json = body !== undefined && !(body instanceof URLSearchParams);
-        let r;
-        try { r = await fetch(`${base}?handler=${handler}`, { method: 'POST', headers: { RequestVerificationToken: token(), ...(json ? { 'Content-Type': 'application/json' } : {}) }, body: json ? JSON.stringify(body) : body }); }
-        catch { return { state: 'failed', message: 'Bastion ist nicht erreichbar.' }; }
-        if (!r.ok || r.redirected) return { state: 'failed', message: r.status === 403 ? 'Dafür fehlt dir das Recht.' : `Fehler ${r.status}` };
-        return r.json();
-    }
-    const form = values => new URLSearchParams(Object.entries(values).filter(([, v]) => v !== null && v !== undefined));
 
     // ---- Ändern ----
     /** Führt etwas aus und zeigt danach den neuen Stand. */
@@ -176,13 +161,12 @@
         };
         const cf = window.bastionFilter.attach(t, { items: () => items, row: line, change: () => { foot.reset(); draw(); } });
         function draw() {
-            const list = foot.slice(cf.apply(match(items)));
+            const list = foot.slice(cf.apply(match(items, filter.value, r => Object.values(r).join(' '))));
             body.replaceChildren(...list.map(line));
             if (!list.length) { const none = el('td', 'empty-row', items.length ? 'Nichts passt zum Filter.' : 'Hier ist am Router nichts eingetragen.'); none.colSpan = head.children.length; body.append(el('tr', null, none)); }
         }
         return { box, set(next) { items = next; draw(); } };
     }
-    const match = list => { const w = filter.value.trim().toLowerCase().split(/\s+/).filter(Boolean); return w.length ? list.filter(r => { const text = Object.values(r).join(' ').toLowerCase(); return w.every(x => text.includes(x)); }) : list; };
     function actionsOf(def, r, locked, at) {
         const all = [], list = rows(def.key);
         if (!locked) {
@@ -208,9 +192,6 @@
     }
 
     // ---- Übersicht ----
-    const facts = list => el('dl', 'facts right', ...list.filter(([, v]) => v !== undefined && v !== null && v !== '').flatMap(([k, v]) => [el('dt', null, k), v instanceof Node ? el('dd', null, v) : raw('dd', null, String(v))]));
-    const card = (title, content, ...actions) => el('section', 'mt-card', el('div', 'mt-card-head', el('h3', null, title), el('span', 'remote-spacer'), ...actions), content);
-    const badge = (text, cls) => el('span', 'badge ' + (cls || ''), text);
     const share = (used, total) => total > 0 ? `${Math.round(100 * used / total)} %` : null;
     function overview() {
         const r = one('resource'), b = one('routerboard'), u = one('update'), l = one('license'), health = [...rows('health').map(h => [h.name, h.value, h.type]), ...Object.entries(one('health6')).map(([k, v]) => [k, v, ''])].filter(h => h[1]);
@@ -255,40 +236,14 @@
     }
 
     // ---- Verkehr (NetFlow) ----
-    let hours = 24;
-    async function traffic(box) {
-        const head = el('div', 'mt-bar'), body = el('div');
-        const on = state.flow.on, pick = select([[1, 'Letzte Stunde'], [6, '6 Stunden'], [24, '24 Stunden'], [168, '7 Tage']].map(([v, t]) => [String(v), t]), String(hours));
-        pick.addEventListener('change', () => { hours = +pick.value; render(); });
-        head.append(pick, el('span', 'remote-spacer'));
-        if (flag('manage')) head.append(button(on ? 'Auswertung ausschalten' : 'Auswertung einschalten', on ? 'secondary small' : 'small', async () => {
-            if (!await window.bastionConfirm(on ? 'Auswertung ausschalten? Der Router schickt dann keine Verkehrsdaten mehr. Die bisherigen bleiben 14 Tage.' : 'Auswertung einschalten? Bastion stellt am Router „Traffic Flow“ ein. Er meldet dann per NetFlow an das überwachende Gerät, wer wie viel überträgt, auf UDP-Port 2055. Gespeichert werden Adressen und Datenmengen, keine Inhalte.', { ok: on ? 'Ausschalten' : 'Einschalten' })) return;
-            run('Flow', form({ on: !on }));
-        }));
-        box.replaceChildren(head, body);
-        if (state.flow.problem) body.append(el('div', 'notice warn-box', state.flow.problem));
-        let r;
-        try { r = await call(`${base}?handler=Flow&hours=${hours}`); } catch (e) { body.append(el('p', 'sys-empty muted', e.message)); return; }
-        if (!r.hosts.length) { body.append(el('p', 'sys-empty muted', on ? 'Noch keine Daten. Nach dem Einschalten dauert es etwa fünf Minuten. Kommt nichts, sperrt vielleicht eine Firewall UDP-Port 2055 am überwachenden Gerät.' : 'Zeigt, welches Gerät wie viel Internetverkehr verursacht, womit und wohin. Dafür meldet der Router seine Verbindungen per NetFlow.')); return; }
-        body.append(chart(r.line));
-        const list = (title, key, heads, data, line) => {
-            const t = el('table', 'devices live-table'), b = el('tbody', null, ...data.map(line)); t.dataset.cols = 'mt-flow-' + key;
-            t.append(el('thead', null, el('tr', null, ...heads.map((h, i) => el('th', i ? 'num' : null, h)))), b);
-            return el('section', 'mt-flow', el('h3', null, title), el('div', 'table-scroll', t));
-        };
-        const n = v => { const t = el('td', 'num', bytes(v)); t.dataset.value = v; return t; };
-        body.append(el('div', 'mt-flows', list('Geräte', 'hosts', ['Gerät', 'Herunter', 'Hoch'], r.hosts, h => el('tr', null, el('td', null, h.ip === 'Router' ? el('span', null, 'Der Router selbst') : raw('span', null, h.name || h.ip), h.name && raw('small', 'muted block mono', h.ip)), n(h.down), n(h.up))),
-            list('Womit', 'apps', ['Dienst', 'Daten'], r.apps, a => el('tr', null, el('td', null, bastionSay(a.name)), n(a.bytes))), list('Wohin', 'peers', ['Adresse', 'Daten'], r.peers, a => el('tr', null, raw('td', 'mono', a.name), n(a.bytes)))));
-    }
-    /** Verlauf, oben herunter und unten hoch. */
-    function chart(line) {
-        const W = 1000, H = 160, max = Math.max(1, ...line.flatMap(l => [l[1], l[2]])), x0 = line[0][0], x1 = Math.max(x0 + 1, line.at(-1)[0]);
-        const X = t => (t - x0) / (x1 - x0) * W, path = i => 'M' + line.map(l => `${X(l[0]).toFixed(1)},${(H - 4 - l[i] / max * (H - 12)).toFixed(1)}`).join('L');
-        const box = el('div', 'mt-chart');
-        box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img"><path class="down" d="${path(1)}"/><path class="up" d="${path(2)}"/></svg>`;
-        box.append(el('div', 'mt-legend', el('span', 'down', 'Herunter'), el('span', 'up', 'Hoch'), el('span', 'remote-spacer'), el('span', 'muted', `${bastionSay('Spitze')} ${rate(max)}`), el('span', 'muted', `${stamp(x0)} – ${stamp(x1)}`)));
-        return box;
-    }
+    const flows = box => traffic(box, {
+        url: base, flow: state.flow, self: 'Der Router selbst', toggle: flag('manage') && flowSwitch(state.flow.on),
+        wait: 'Noch keine Daten. Nach dem Einschalten dauert es etwa fünf Minuten. Kommt nichts, sperrt vielleicht eine Firewall UDP-Port 2055 am überwachenden Gerät.', none: 'Zeigt, welches Gerät wie viel Internetverkehr verursacht, womit und wohin. Dafür meldet der Router seine Verbindungen per NetFlow.',
+    });
+    const flowSwitch = on => button(on ? 'Auswertung ausschalten' : 'Auswertung einschalten', on ? 'secondary small' : 'small', async () => {
+        if (!await window.bastionConfirm(on ? 'Auswertung ausschalten? Der Router schickt dann keine Verkehrsdaten mehr. Die bisherigen bleiben 14 Tage.' : 'Auswertung einschalten? Bastion stellt am Router „Traffic Flow“ ein. Er meldet dann per NetFlow an das überwachende Gerät, wer wie viel überträgt, auf UDP-Port 2055. Gespeichert werden Adressen und Datenmengen, keine Inhalte.', { ok: on ? 'Ausschalten' : 'Einschalten' })) return;
+        run('Flow', form({ on: !on }));
+    });
 
     // ---- Sicherungen ----
     async function backups(box) {
@@ -319,26 +274,16 @@
             window.bastionMenu(px, py, stamp(x.at), [I('diff', 'M8 4v16M16 4v16M4 8h8M12 16h8', 'Änderungen ansehen') + I('text', Arrow, 'Befehle herunterladen (.rsc)') + (x.full ? I('full', Arrow, 'Vollständig herunterladen (.backup)') : ''),
                 (x.full && flag('manage') ? I('restore', 'M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4.5H8', 'Zurückspielen', '', 'danger-text') : '') + I('delete', Trash, 'Löschen', '', 'danger-text')], async key => {
                 if (key === 'diff') compare(x.id);
-                if (key === 'text' || key === 'full') download({ backup: x.id, full: key === 'full' });
+                if (key === 'text' || key === 'full') download(`${base}?handler=BackupFile`, { backup: x.id, full: key === 'full' });
                 if (key === 'delete' && await window.bastionConfirm(`Sicherung vom ${stamp(x.at)} löschen?`, { danger: true, ok: 'Löschen' })) { await drop(x); load(); }
                 if (key === 'restore' && await window.bastionConfirm(`Sicherung vom ${stamp(x.at)} zurückspielen? Der Router ersetzt alle Einstellungen durch diesen Stand und startet neu. Alles dahinter ist so lange ohne Netz. Den jetzigen Stand sichert Bastion vorher.`, { danger: true, ok: 'Zurückspielen' })) { setState('Wird zurückgespielt …', 'maint'); const r = await post('Restore', form({ backup: x.id })); window.bastionToast(r.message, r.ok ? 'ok' : 'error'); load(); }
             });
         }
     }
-    function download(values) {
-        const f = el('form'); f.method = 'post'; f.action = `${base}?handler=BackupFile`; f.hidden = true;
-        for (const [k, v] of Object.entries({ ...values, __RequestVerificationToken: token() })) { const i = el('input'); i.name = k; i.value = v; f.append(i); }
-        document.body.append(f); f.submit(); f.remove();
-    }
     async function compare(id, other) {
         const r = await post('Compare', form({ backup: id, with: other }));
         if (!r.ok) { window.bastionToast(r.message, 'error'); return; }
-        const w = window.bastionDialog(`${bastionSay('Stand vom')} ${stamp(r.at)}`, 'wide'), text = r.lines.map(l => (l.kind || ' ') + ' ' + l.text).join('\n');
-        w.content.append(el('p', 'muted', r.against ? `${bastionSay('Verglichen mit dem Stand vom')} ${stamp(r.against)}` : 'Davor gibt es keine Sicherung, darum steht hier alles.'));
-        const pre = raw('pre', 'mt-output mt-diff');
-        pre.append(...r.lines.map(l => el('span', l.kind === '+' ? 'add' : l.kind === '-' ? 'gone' : l.kind === '@' ? 'gap' : l.text[0] === '/' ? 'path' : null, l.kind === '@' ? '⋯' : `${l.kind || ' '} ${l.text}`)));
-        w.content.append(r.lines.length ? pre : el('p', null, 'Es gibt keine Unterschiede.'));
-        w.cancel.textContent = 'Schließen'; w.ok.textContent = 'Kopieren'; w.ok.addEventListener('click', () => copy(text));
+        diff(r);
     }
 
     // ---- Werkzeuge und Befehle ----
@@ -378,7 +323,7 @@
             if (v.box.parentElement !== pane) pane.replaceChildren(v.box);
             v.set(rows(shown));
         } else if (shown === 'overview') pane.replaceChildren(overview());
-        else if (shown === 'traffic') traffic(pane);
+        else if (shown === 'traffic') flows(pane);
         else if (shown === 'backups') backups(pane);
         else if (shown === 'tools') { if (!pane.querySelector('.mt-tools')) pane.replaceChildren(toolbox()); }
         else if (shown === 'commands') { if (!pane.querySelector('.mt-commands')) pane.replaceChildren(commands()); }
@@ -393,17 +338,8 @@
             const r = await post('Vouchers', { Count: n, Time: time.value, Profile: profile.value, Server: server.value, Note: note.value.trim() });
             w.ok.disabled = false; window.bastionToast(r.message, r.state === 'done' ? 'ok' : 'error');
             if (r.state !== 'done') return;
-            w.d.close(); load(); codes(r.output.split('\n'), time.selectedOptions[0].textContent);
+            w.d.close(); load(); codes(r.output.split('\n').map(code => ({ code })), time.selectedOptions[0].textContent, 'Name und Kennwort sind derselbe Code. Am Router stehen sie unter „Gutscheine und Gäste“.');
         });
-    }
-    /** Die neuen Codes, einmal zum Drucken. */
-    function codes(list, valid) {
-        const w = window.bastionDialog('Gutscheine', 'wide'); w.d.dataset.noDirty = '';
-        const sheet = el('div', 'mt-vouchers', ...list.map(c => el('div', null, el('small', null, 'WLAN-Gutschein'), raw('strong', 'mono', c), el('small', 'muted', `${bastionSay('Gültig')}: ${bastionSay(valid)}`))));
-        w.content.append(el('p', 'muted', 'Name und Kennwort sind derselbe Code. Am Router stehen sie unter „Gutscheine und Gäste“.'), sheet);
-        w.cancel.textContent = 'Schließen'; w.ok.textContent = 'Drucken';
-        w.actions.prepend(button('Kopieren', 'secondary', () => copy(list.join('\n'))));
-        w.ok.addEventListener('click', () => { document.body.classList.add('mt-printing'); window.print(); document.body.classList.remove('mt-printing'); });
     }
     function pending() {
         const box = $('[data-mt-pending]'), p = state.pending, badge = $('.page-head .status'), there = state.online && p?.state !== 'waiting';

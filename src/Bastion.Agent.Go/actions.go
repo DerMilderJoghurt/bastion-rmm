@@ -39,6 +39,9 @@ func actionKinds() []string {
 	if isFirewall() {
 		kinds = append(kinds, "opn.config")
 	}
+	if manageable() {
+		kinds = append(kinds, "opn.call", "opn.change", "opn.guard", "opn.read")
+	}
 	if updatesPossible() {
 		kinds = append(kinds, "updates.list")
 	}
@@ -61,7 +64,7 @@ func (a *agent) runAction(r feature.Request) (result feature.Result) {
 		switch r.Kind {
 		case "log", "opn.config", "sys.list":
 			limit = maxLogOutput
-		case "sw.list", "vuln.scan", "net.ssh", "net.rest", "net.flow":
+		case "sw.list", "vuln.scan", "net.ssh", "net.rest", "net.flow", "opn.read", "opn.call":
 			limit = maxListOutput
 		}
 		if result.Output != nil && len(*result.Output) > limit {
@@ -72,7 +75,7 @@ func (a *agent) runAction(r feature.Request) (result feature.Result) {
 			how = result.Message
 		}
 		// Was der Taskmanager jede Sekunde und der Server ständig fragt, gehört nicht ins Log.
-		if quiet := r.Kind == "proc.list" || r.Kind == "log" || r.Kind == "net.ports" || r.Kind == "net.ssh" || r.Kind == "net.rest" || r.Kind == "net.flow"; !quiet || !result.Ok {
+		if quiet := r.Kind == "proc.list" || r.Kind == "log" || r.Kind == "net.ports" || r.Kind == "net.ssh" || r.Kind == "net.rest" || r.Kind == "net.flow" || r.Kind == "opn.guard" && r.Args["op"] == "state"; !quiet || !result.Ok {
 			logs.Info("Auftrag", "%s%s von %s: %s (%d ms)", r.Kind, actionDetail(r), r.RequestedBy, how, time.Since(begun).Milliseconds())
 		}
 	}()
@@ -145,6 +148,8 @@ func (a *agent) runAction(r feature.Request) (result feature.Result) {
 		return a.sectionAction(a.stopped, r.Args["section"])
 	case "opn.config":
 		return firewallBackup()
+	case "opn.read", "opn.call", "opn.change", "opn.guard":
+		return a.opnAction(r)
 	case "agent.restart":
 		return a.restartAction()
 	case "agent.rejoin":

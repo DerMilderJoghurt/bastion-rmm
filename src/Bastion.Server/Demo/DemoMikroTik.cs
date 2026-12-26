@@ -250,7 +250,12 @@ internal static partial class DemoMikroTik
     public static FlowAnswer Flows(string sources, DateTimeOffset now)
     {
         if (Boxes.Values.Concat([Find(HotelHost)!]).DistinctBy(b => b.Host).FirstOrDefault(b => sources.Split(',').Contains(b.Host)) is not { } box) return new([]);
-        var flows = Shares(box.Site).SelectMany(s => new (string From, string To, int Port, bool Reply, long Bytes)[] { (s.Peer, s.Ip, s.Port, true, Bytes(s.Mean, s.Seed, now)), (s.Ip, s.Peer, s.Port, false, Bytes(s.Mean / 6, s.Seed + 5, now)) }).Where(f => f.Bytes > 0).ToList();
+        return Flows(box.Host, box.Site, now);
+    }
+
+    public static FlowAnswer Flows(string from, int site, DateTimeOffset now)
+    {
+        var flows = Shares(site).SelectMany(s => new (string From, string To, int Port, bool Reply, long Bytes)[] { (s.Peer, s.Ip, s.Port, true, Bytes(s.Mean, s.Seed, now)), (s.Ip, s.Peer, s.Port, false, Bytes(s.Mean / 6, s.Seed + 5, now)) }).Where(f => f.Bytes > 0).ToList();
         var packet = new byte[24 + 48 * flows.Count];
         BinaryPrimitives.WriteUInt16BigEndian(packet, 5);
         BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(2), (ushort)flows.Count);
@@ -267,17 +272,19 @@ internal static partial class DemoMikroTik
             BinaryPrimitives.WriteUInt16BigEndian(r[34..], (ushort)(f.Reply ? 40000 + i : f.Port));
             r[38] = (byte)(f.Port is 443 or 993 ? 6 : 17);
         }
-        return new([new(box.Host, now.ToUnixTimeSeconds(), Convert.ToBase64String(packet))]);
+        return new([new(from, now.ToUnixTimeSeconds(), Convert.ToBase64String(packet))]);
         static long Bytes(long mean, int seed, DateTimeOffset at) => (long)Math.Max(0, DemoNetworkDevices.Rate(mean, seed, at) / 8 * 30);
     }
 
+    /// <summary>Gästenetz: am Hotel VLAN 30, hinter der OPNsense VLAN 40.</summary>
+    private static int Guest(int site) => site == 5 ? 40 : 30;
     private static (string Ip, string Peer, int Port, long Mean, int Seed)[] Shares(int site) =>
     [
         ($"10.{20 + site}.10.70", "192.0.2.80", 443, 34_000_000, 1), ($"10.{20 + site}.10.71", "192.0.2.91", 443, 11_000_000, 2), ($"10.{20 + site}.10.12", "192.0.2.45", 5060, 180_000, 3), ($"10.{20 + site}.10.11", "192.0.2.33", 993, 2_400_000, 4),
-        ($"10.{20 + site}.30.21", "192.0.2.80", 443, 22_000_000, 5), ($"10.{20 + site}.30.34", "192.0.2.119", 3478, 6_500_000, 6), ($"10.{20 + site}.30.40", "192.0.2.80", 443, 8_000_000, 7),
+        ($"10.{20 + site}.{Guest(site)}.21", "192.0.2.80", 443, 22_000_000, 5), ($"10.{20 + site}.{Guest(site)}.34", "192.0.2.119", 3478, 6_500_000, 6), ($"10.{20 + site}.{Guest(site)}.40", "192.0.2.80", 443, 8_000_000, 7),
     ];
 
-    private static FlowSlice Slice(int site, DateTimeOffset at)
+    public static FlowSlice Slice(int site, DateTimeOffset at)
     {
         var rows = Shares(site).Select(s => (s.Ip, s.Peer, App: s.Port switch { 443 => "HTTPS", 993 => "E-Mail (IMAP)", 5060 => "Telefonie (SIP)", _ => "Telefonie und Video" }, Down: (long)Math.Max(0, DemoNetworkDevices.Rate(s.Mean, s.Seed, at) / 8 * 300), Up: (long)Math.Max(0, DemoNetworkDevices.Rate(s.Mean / 6, s.Seed + 5, at) / 8 * 300))).ToList();
         List<FlowPart> By(Func<(string Ip, string Peer, string App, long Down, long Up), string> key) => [.. rows.GroupBy(key).Select(g => new FlowPart(g.Key, g.Sum(r => r.Down + r.Up))).OrderByDescending(p => p.Bytes)];

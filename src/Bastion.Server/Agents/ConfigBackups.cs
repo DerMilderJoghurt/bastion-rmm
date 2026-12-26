@@ -67,12 +67,7 @@ public sealed class ConfigBackups(IServiceScopeFactory scopes, AgentActionServic
             var (answer, packed, size) = found;
             if (await db.ConfigBackups.AsNoTracking().Where(b => b.AgentId == agentId && b.Sha256 == answer.Sha256).FirstOrDefaultAsync(ct) is { } known)
                 return (new(true, "Seit der letzten Sicherung hat sich nichts geändert."), known);
-            var row = new ConfigBackupEntity
-            {
-                Id = Guid.CreateVersion7(), AgentId = agentId, AtUtc = time.GetUtcNow(), ChangedUtc = answer.Changed?.ToUniversalTime(), Title = Clip(answer.Title, 300) ?? "", Account = Clip(answer.Account, 200),
-                Version = Clip(answer.Version, 255), Size = size, Sha256 = answer.Sha256!, CreatedBy = Clip(user, 64),
-            };
-            row.Secret = For(row).Protect(packed);
+            var row = Make(agentId, time.GetUtcNow(), answer, packed, size, user);
             db.ConfigBackups.Add(row);
             await db.SaveChangesAsync(ct);
             var old = await db.ConfigBackups.Where(b => b.AgentId == agentId).OrderByDescending(b => b.AtUtc).Skip(Keep).Select(b => b.Id).ToListAsync(ct);
@@ -81,6 +76,20 @@ public sealed class ConfigBackups(IServiceScopeFactory scopes, AgentActionServic
         }
         finally { _one.Release(); }
     }
+
+    private ConfigBackupEntity Make(Guid agentId, DateTimeOffset at, Answer answer, byte[] packed, long size, string? user)
+    {
+        var row = new ConfigBackupEntity
+        {
+            Id = Guid.CreateVersion7(at), AgentId = agentId, AtUtc = at, ChangedUtc = answer.Changed?.ToUniversalTime(), Title = Clip(answer.Title, 300) ?? "", Account = Clip(answer.Account, 200),
+            Version = Clip(answer.Version, 255), Size = size, Sha256 = answer.Sha256!, CreatedBy = Clip(user, 64),
+        };
+        row.Secret = For(row).Protect(packed);
+        return row;
+    }
+
+    /// <summary>Für die Demo: ein Stand aus der Antwort eines Geräts, wie sie <see cref="TakeAsync"/> bekommt.</summary>
+    internal ConfigBackupEntity Make(Guid agentId, DateTimeOffset at, string output) => Read(output) is { } f ? Make(agentId, at, f.Answer, f.Packed, f.Size, null) : throw new ArgumentException("unvollständig", nameof(output));
 
     /// <summary>Die config.xml im Klartext, null = nicht mehr lesbar, zum Beispiel nach dem Einspielen einer Sicherung ohne Schlüssel.</summary>
     public byte[]? Reveal(ConfigBackupEntity row)

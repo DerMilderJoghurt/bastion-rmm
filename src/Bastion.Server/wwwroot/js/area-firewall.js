@@ -31,7 +31,7 @@
             try { r = await call(`${base}s`); } catch (e) { r = { ok: false, message: e.message }; }
             if (!r.ok) { window.bastionToast(r.message, 'error'); return; }
             rows = r.rows; automatic.input.checked = r.automatic;
-            note.textContent = `Bastion behält die letzten ${r.keep} Stände. Zurückspielen geht an der Firewall selbst unter „System“, „Konfiguration“, „Sicherungen“.`;
+            note.textContent = `${bastionSay(`Bastion behält die letzten ${r.keep} Stände.`)} ${bastionSay(document.querySelector(`a[href="/devices/${ctx.id}/opnsense"]`) ? 'Vergleichen und zurückspielen kannst du sie auf der Seite „OPNsense“ dieser Firewall.' : 'Zurückspielen geht an der Firewall selbst unter „System“, „Konfiguration“, „Sicherungen“.')}`;
             draw();
         }
         automatic.input.addEventListener('change', async () => {

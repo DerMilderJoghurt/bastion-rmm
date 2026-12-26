@@ -36,6 +36,7 @@ public sealed class AgentHub(
     SpeedTests speedTests,
     LogRetention retention,
     ConfigBackups configBackups,
+    Bastion.Server.Firewalls.OpnReader opnReader,
     AgentLogs agentLogs,
     Vulnerabilities.VulnScans vulnScans,
     Chat.ChatService chats,
@@ -385,6 +386,7 @@ public sealed class AgentHub(
             && DeviceOverview.PublicIpOf(Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString()) is null)
             await Clients.Caller.FindPublicIp();
         if (!partial && inventory.Small?.Actions?.Contains(AgentActions.FirewallConfig) == true) configBackups.InventoryChanged(id);
+        if (!partial && inventory.Small?.Actions?.Contains(AgentActions.OpnRead) == true) opnReader.InventoryChanged(id);
         if (offer is null && !partial && inventory.Small is null) await Part("Skripte eigener Felder", () => fieldScripts.RunAsync(db, id, Context.ConnectionAborted));
     }
 

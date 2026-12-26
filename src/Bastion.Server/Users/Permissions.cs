@@ -47,6 +47,7 @@ public static class Permissions
     public const string RoutersControl = "routers.control";
     public const string MikroTikManage = "mikrotik.manage";
     public const string MikroTikCommand = "mikrotik.command";
+    public const string OpnSenseManage = "opnsense.manage";
     public const string EventsView = "events.view";
     public const string RegistryView = "registry.view";
     public const string RegistryEdit = "registry.edit";
@@ -153,6 +154,7 @@ public static class Permissions
         new(RoutersControl, "Fernzugriff", "Router steuern", "FRITZ!Box und andere Router über TR-064 steuern: neu starten, Internet neu verbinden, WLAN und Steckdosen schalten, Geräte wecken und sperren, Updates installieren, Portfreigaben ändern, Einstellungen sichern. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
         new(MikroTikManage, "Fernzugriff", "MikroTik ändern", "Einstellungen von MikroTik-Routern ändern: Firewall, Netze, DHCP, VPN, WLAN, Bandbreite und Gäste. Dazu neu starten, aktualisieren und Verbindungen trennen. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
         new(MikroTikCommand, "Fernzugriff", "MikroTik: Befehle, Skripte und Benutzer", "Eigene Befehle an MikroTik-Router senden, Vorlagen anwenden, Skripte, Zeitpläne und Benutzer am Router ändern. Gibt volle Kontrolle über den Router. Nach dem Update nur im Vollzugriff enthalten.", true, [MikroTikManage, DevicesView]),
+        new(OpnSenseManage, "Fernzugriff", "OPNsense ändern", "Einstellungen von OPNsense-Firewalls ändern: Regeln, NAT, Aliase, Netze, DHCP, DNS, VPN, Bandbreite und Gäste. Dazu Vorlagen anwenden und Gutscheine erstellen. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
         new(EventsView, "Fernzugriff", "Ereignisanzeige", "Ereignisprotokolle von Windows und Protokolle von Home Assistant lesen.", true, [DevicesView]),
         new(RegistryView, "Fernzugriff", "Registrierung ansehen", "Registrierungs-Editor öffnen, Schlüssel und Werte lesen.", true, [DevicesView]),
         new(RegistryEdit, "Fernzugriff", "Registrierung bearbeiten", "Werte und Schlüssel anlegen, ändern und löschen.", true, [RegistryView, DevicesView]),

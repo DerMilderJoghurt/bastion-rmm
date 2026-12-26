@@ -67,4 +67,6 @@ public sealed record FlowPacket(string From, long AtUnix, string Data);
 public static class FlowLimits
 {
     public const int DefaultPort = 2055, MaxBytes = 6 * 1024 * 1024;
+    /// <summary>Port, an dem der Agent auf einer OPNsense den Verkehr der Firewall selbst empfängt. 2055 und 2056 belegt sie schon.</summary>
+    public const int FirewallPort = 2057;
 }

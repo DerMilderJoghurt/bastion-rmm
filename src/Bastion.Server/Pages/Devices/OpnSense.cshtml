@@ -1,0 +1,60 @@
+@page "/devices/{id:guid}/opnsense"
+@model Bastion.Server.Pages.Devices.OpnSenseModel
+@using Bastion.Server.Firewalls
+@{
+    var d = Model.Device;
+    ViewData["Title"] = $"{d.Hostname}: OPNsense";
+    var change = Model.CanManage && Model.Locked is null;
+    Microsoft.AspNetCore.Html.IHtmlContent Ico(string path) => new Microsoft.AspNetCore.Html.HtmlString($"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{path}\" /></svg>");
+    var icons = new Dictionary<string, string>
+    {
+        [OpnCatalog.Firewall] = "M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z", [OpnCatalog.Network] = "M4 6h16v5H4zM4 14h16v5H4zM7 8.5h.01M7 16.5h.01", [OpnCatalog.Names] = "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18", [OpnCatalog.Vpn] = "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z",
+        [OpnCatalog.Speed] = "M4 18a8 8 0 1 1 16 0M12 18l4-6", [OpnCatalog.Guests] = "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M17 8h5M19.5 5.5v5",
+    };
+    // Diese stehen nicht in den Einstellungen oder haben eine eigene Ansicht.
+    var own = new Dictionary<string, (string Key, string Label)[]> { [OpnCatalog.Firewall] = [(OpnCatalog.Legacy, "Alte Regeln")], [OpnCatalog.Names] = [("leases", "Vergebene Adressen")], [OpnCatalog.Guests] = [("guests", "Gutscheine"), ("sessions", "Angemeldete Gäste")] };
+}
+@Html.AntiForgeryToken()
+<nav class="breadcrumb"><a href="/">Geräte</a>@if (d.Site?.Customer is { } customer) { <text> / <a href="/customers/@customer.Id">@Data(customer.Name)</a></text> } / <a href="/devices/@d.Id">@Data(d.Hostname)</a> / <span>OPNsense</span></nav>
+<div class="page-head">
+    <div>
+        <h1>@Data(d.Hostname) <span class="status @(Model.Online ? "online" : "offline")" data-opn-online>@(Model.Online ? "Online" : "Offline")</span></h1>
+        <p class="summary">OPNsense <span translate="no" data-opn-version>@Model.Version</span></p>
+    </div>
+    @if (change) { <div class="head-actions" data-opn-head></div> }
+</div>
+@if (Model.Locked is { } locked) { <div class="notice info">@locked Ansehen geht weiterhin.</div> }
+@if (Model.Empty is { } empty) { <div class="notice info" data-opn-empty>@empty</div> }
+<div data-opn-pending></div>
+
+<div class="live-tab sys-grid mt" data-opnsense data-base="/devices/@d.Id/opnsense" data-id="@d.Id" data-name="@d.Hostname" data-manage="@(change ? 1 : 0)" data-backup="@(Model.CanBackup ? 1 : 0)" hidden="@(Model.Empty is not null)">
+    <nav class="admin-nav sys-nav" aria-label="Bereiche">
+        <div data-opn-group="OPNsense">
+            <button type="button" data-opn-area="overview" aria-current="true">@Ico("M4 4h7v7H4zM13 4h7v4h-7zM13 11h7v9h-7zM4 14h7v6H4z")<span>Übersicht</span></button>
+            <button type="button" data-opn-area="traffic">@Ico("M3 12h4l3-8 4 16 3-8h4")<span>Verkehr</span></button>
+            @if (Model.CanBackup) { <button type="button" data-opn-area="backups">@Ico("M12 3v12M7 10l5 5 5-5M5 21h14")<span>Sicherungen</span><small class="sys-count"></small></button> }
+        </div>
+        @foreach (var g in OpnCatalog.Areas.GroupBy(a => a.Group))
+        {
+            <div data-opn-group="@g.Key"><h3>@g.Key</h3>
+                @foreach (var (key, label) in g.Select(a => (a.Key, a.Label)).Concat(own.GetValueOrDefault(g.Key) ?? [])) { <button type="button" data-opn-area="@key" hidden>@Ico(icons[g.Key])<span>@label</span><small class="sys-count"></small></button> }
+            </div>
+        }
+    </nav>
+    <section class="card">
+        <div class="card-head live-head sys-head">
+            <select class="select sys-pick" data-opn-pick aria-label="Bereich"></select>
+            <h2 data-opn-title>Übersicht</h2>
+            <span class="status" data-opn-state>Lade …</span>
+            <span class="remote-spacer"></span>
+            <input type="search" class="live-filter" placeholder="Suchen …" data-opn-filter aria-label="Suchen" hidden />
+            <span class="sys-tools" data-opn-tools></span>
+            <button type="button" class="button secondary small" data-opn-refresh disabled="@(!Model.Online)">@Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5") Live abfragen</button>
+        </div>
+        <p class="muted fine sys-text" data-opn-text></p>
+        <div data-opn-pane></div>
+    </section>
+    <script type="application/json" data-opn-defs>@Html.Raw(Model.Definitions)</script>
+</div>
+<script src="~/js/netkit.js" asp-append-version="true"></script>
+<script src="~/js/opnsense.js" asp-append-version="true"></script>

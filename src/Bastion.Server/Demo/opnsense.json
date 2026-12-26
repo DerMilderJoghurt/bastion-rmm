@@ -1,0 +1,564 @@
+{
+  "fields": {
+    "aliases": {
+      "enabled": {"type": "Boolean", "default": "1", "required": true},
+      "name": {"type": "AliasName", "required": true},
+      "type": {"type": "Option", "default": "alert", "required": true, "options": [["host", "Host(s)"], ["network", "Network(s)"], ["port", "Port(s)"], ["url", "URL (IPs)"], ["urltable", "URL Table (IPs)"], ["urljson", "URL Table in JSON format (IPs)"], ["geoip", "GeoIP"], ["networkgroup", "Network group"], ["mac", "MAC address"], ["asn", "BGP ASN"], ["dynipv6host", "Dynamic IPv6 Host"], ["authgroup", "OpenVPN group"], ["internal", "Internal (automatic)"], ["external", "External (advanced)"]]},
+      "path_expression": {"type": "Text"},
+      "counters": {"type": "Boolean", "default": "0"},
+      "updatefreq": {"type": "Numeric"},
+      "content": {"type": "AliasContent", "options": [["", ""]]},
+      "categories": {"type": "ModelRelation", "many": true, "options": []},
+      "description": {"type": "Description"}
+    },
+    "categories": {
+      "name": {"type": "Text", "required": true},
+      "color": {"type": "Text"}
+    },
+    "dnat": {
+      "sequence": {"type": "DNatSequence", "default": "200", "required": true},
+      "disabled": {"type": "Boolean", "default": "0"},
+      "interface": {"type": "Interface", "many": true, "options": []},
+      "ipprotocol": {"type": "Option", "options": [["", "any"], ["inet", "IPv4"], ["inet6", "IPv6"], ["inet46", "IPv4 und IPv6"]]},
+      "protocol": {"type": "Protocol", "options": [["tcp", "TCP"], ["udp", "UDP"], ["tcp/udp", "TCP/UDP"], ["icmp", "ICMP"], ["esp", "ESP"], ["ah", "AH"], ["gre", "GRE"], ["igmp", "IGMP"], ["ipv6-icmp", "IPV6-ICMP"]]},
+      "source.network": {"type": "NetworkMapped"},
+      "source.port": {"type": "PortMapped"},
+      "source.not": {"type": "Boolean", "default": "0"},
+      "destination.network": {"type": "NetworkMapped"},
+      "destination.port": {"type": "PortMapped"},
+      "destination.not": {"type": "Boolean", "default": "0"},
+      "target": {"type": "NetworkAlias"},
+      "local-port": {"type": "Port"},
+      "log": {"type": "Boolean", "default": "0"},
+      "categories": {"type": "CategoryMap"},
+      "descr": {"type": "Description"},
+      "natreflection": {"type": "Option", "options": [["", "Use system default"], ["purenat", "Enable"], ["disable", "Disable"]]},
+      "pass": {"type": "Option", "options": [["", "Manual"], ["pass", "Pass"], ["rule", "Register rule"]]}
+    },
+    "dns-access": {
+      "enabled": {"type": "Boolean", "default": "1", "required": true},
+      "name": {"type": "StrictText", "required": true},
+      "action": {"type": "Option", "default": "allow", "required": true, "options": [["allow", "Allow"], ["deny", "Deny"], ["refuse", "Refuse"], ["allow_snoop", "Allow Snoop"], ["deny_non_local", "Deny Non-local"], ["refuse_non_local", "Refuse Non-local"]]},
+      "networks": {"type": "Network", "required": true, "options": [["", ""]]},
+      "description": {"type": "Description"}
+    },
+    "dns-aliases": {
+      "enabled": {"type": "Boolean", "default": "1", "required": true},
+      "host": {"type": "ModelRelation", "required": true, "options": []},
+      "hostname": {"type": "Hostname"},
+      "domain": {"type": "Text"},
+      "description": {"type": "Description"}
+    },
+    "dns-blocklists": {
+      "enabled": {"type": "Boolean", "default": "1", "required": true},
+      "type": {"type": "Option", "many": true, "options": [["atf", "Abuse.ch - ThreatFox IOC"], ["ag", "AdGuard List"], ["el", "EasyList"], ["ep", "EasyPrivacy"], ["sb", "Steven Black List"], ["hgz002", "NORMAL - Relaxed/Balanced Blocking"], ["hgz003", "PRO - Balanced Blocking"], ["oisd1", "Big Blocklist (incl. Ads)"], ["hgz011", "Threat Intelligence Feeds"], ["hgz014", "DoH/VPN/TOR/Proxy Bypass"], ["hgz019", "Gambling"]]},
+      "lists": {"type": "CSVList", "options": [["", ""]]},
+      "allowlists": {"type": "CSVList", "options": [["", ""]]},
+      "blocklists": {"type": "CSVList", "options": [["", ""]]},
+      "wildcards": {"type": "CSVList", "options": [["", ""]]},
+      "source_nets": {"type": "Network", "options": [["", ""]]},
+      "address": {"type": "Network"},
+      "nxdomain": {"type": "Boolean", "default": "0"},
+      "description": {"type": "Description", "required": true}
+    },
+    "dns-dots": {
+      "enabled": {"type": "Boolean", "default": "1", "required": true},
+      "type": {"type": "Option", "default": "dot", "required": true, "options": [["dot", "DNS over TLS"], ["forward", "Forward"]]},
+      "domain": {"type": "Hostname"},
+      "server": {"type": "Network", "required": true},
+      "port": {"type": "Port"},
+      "verify": {"type": "Hostname"},
+      "forward_first": {"type": "Boolean", "default": "0", "required": true},
+      "description": {"type": "Description"}
+    },
+    "dns-hosts": {
+      "enabled": {"type": "Boolean", "default": "1", "required": true},
+      "hostname": {"type": "Hostname"},
+      "domain": {"type": "Text", "required": true},
+      "rr": {"type": "Option", "default": "A", "required": true, "options": [["A", "A (IPv4 address)"], ["AAAA", "AAAA (IPv6 address)"], ["MX", "MX (mail server)"], ["TXT", "TXT (text)"]]},
+      "mxprio": {"type": "Integer"},
+      "mx": {"type": "Hostname"},
+      "server": {"type": "Network"},
+      "txtdata": {"type": "Description"},
+      "addptr": {"type": "Boolean", "default": "1", "required": true},
+      "description": {"type": "Description"}
+    },
+    "dnsmasq": {
+      "enable": {"type": "Boolean", "default": "1"},
+      "interface": {"type": "Interface", "default": "lan", "many": true, "options": []},
+      "port": {"type": "Integer", "default": "53053"},
+      "dhcp.domain": {"type": "Hostname"},
+      "dhcp.authoritative": {"type": "Boolean", "default": "0"},
+      "dhcp.enable_ra": {"type": "Boolean", "default": "1"}
+    },
+    "dnsmasq-domains": {
+      "sequence": {"type": "AutoNumber", "default": "1", "required": true},
+      "domain": {"type": "Hostname", "required": true},
+      "srcip": {"type": "Network"},
+      "port": {"type": "Port"},
+      "ip": {"type": "DomainIP"},
+      "descr": {"type": "Text"}
+    },
+    "dnsmasq-hosts": {
+      "host": {"type": "Hostname"},
+      "domain": {"type": "Hostname"},
+      "ip": {"type": "Network", "options": [["", ""]]},
+      "cnames": {"type": "Hostname", "options": [["", ""]]},
+      "hwaddr": {"type": "MacAddress", "options": [["", ""]]},
+      "set_tag": {"type": "ModelRelation", "options": [["", "None"]]},
+      "descr": {"type": "Text"},
+      "aliases": {"type": "Hostname", "options": [["", ""]]}
+    },
+    "dnsmasq-options": {
+      "type": {"type": "Option", "default": "set", "required": true, "options": [["set", "Set"], ["match", "Match"]]},
+      "option": {"type": "JsonKeyValueStore", "options": [["", "None"], ["3", "router [3]"], ["6", "dns-server [6]"], ["15", "domain-name [15]"], ["42", "ntp-server [42]"], ["66", "tftp-server [66]"], ["67", "bootfile-name [67]"], ["119", "domain-search [119]"], ["121", "classless-static-route [121]"], ["150", "tftp-server-address [150]"]]},
+      "option6": {"type": "JsonKeyValueStore", "options": [["", "None"], ["23", "dns-server [23]"], ["24", "domain-search [24]"], ["31", "sntp-server [31]"], ["56", "ntp-server [56]"]]},
+      "interface": {"type": "Interface", "options": [["", "Any"]]},
+      "tag": {"type": "ModelRelation", "many": true, "options": []},
+      "value": {"type": "StrictText"},
+      "force": {"type": "Boolean", "default": "0"},
+      "description": {"type": "Description"}
+    },
+    "dnsmasq-ranges": {
+      "interface": {"type": "Interface", "options": [["", "Any"]]},
+      "start_addr": {"type": "RangeAddress", "required": true},
+      "end_addr": {"type": "RangeAddress"},
+      "subnet_mask": {"type": "Network"},
+      "constructor": {"type": "Interface", "options": [["", "None"]]},
+      "mode": {"type": "Option", "many": true, "options": [["static", "static"]]},
+      "lease_time": {"type": "Integer"},
+      "domain_type": {"type": "Option", "default": "range", "required": true, "options": [["interface", "Interface"], ["range", "Range"]]},
+      "domain": {"type": "Hostname"},
+      "description": {"type": "Description"}
+    },
+    "dnsmasq-tags": {
+      "tag": {"type": "Description", "required": true}
+    },
+    "gatewaygroups": {
+      "name": {"type": "Text", "required": true},
+      "item2": {"type": "JsonKeyValueStore", "many": true, "options": []},
+      "item3": {"type": "JsonKeyValueStore", "many": true, "options": []},
+      "item": {"type": "GatewayGroupItem", "many": true, "options": []},
+      "trigger": {"type": "Option", "default": "down", "required": true, "options": [["down", "Member Down"], ["downloss", "Packet Loss"], ["downlatency", "High Latency"], ["downlosslatency", "Packet Loss and High Latency"]]},
+      "poolopts": {"type": "Option", "options": [["", "Default"], ["round-robin", "Round Robin"], ["round-robin sticky-address", "Round Robin with Sticky Address"]]},
+      "descr": {"type": "Description"}
+    },
+    "gateways": {
+      "disabled": {"type": "Boolean", "default": "0", "required": true},
+      "name": {"type": "Text", "required": true},
+      "descr": {"type": "Description"},
+      "interface": {"type": "Interface", "default": "wan", "required": true, "options": []},
+      "ipprotocol": {"type": "Option", "default": "inet", "required": true, "options": [["inet", "IPv4"], ["inet6", "IPv6"]]},
+      "gateway": {"type": "Text"},
+      "defaultgw": {"type": "Boolean", "default": "0"},
+      "fargw": {"type": "Boolean", "default": "0"},
+      "monitor_disable": {"type": "Boolean", "default": "1", "required": true},
+      "monitor": {"type": "Text"},
+      "force_down": {"type": "Boolean", "default": "0"},
+      "priority": {"type": "Integer", "default": "255", "required": true},
+      "weight": {"type": "Integer", "default": "1", "required": true}
+    },
+    "groups": {
+      "ifname": {"type": "GroupName", "required": true},
+      "members": {"type": "Interface", "required": true, "many": true, "options": []},
+      "descr": {"type": "Description"},
+      "sequence": {"type": "Integer", "default": "0", "required": true}
+    },
+    "ipsec": {
+      "enabled": {"type": "Boolean", "default": "1", "required": true},
+      "proposals": {"type": "IPsecProposal", "default": "default", "required": true, "many": true, "options": [["default", "default"], ["aes256-sha256-modp2048", "aes256-sha256-modp2048 [DH14]"], ["aes256-sha512-modp2048", "aes256-sha512-modp2048 [DH14]"], ["aes128-sha256-modp2048", "aes128-sha256-modp2048 [DH14]"], ["aes128-sha512-modp2048", "aes128-sha512-modp2048 [DH14]"], ["aes256-sha256-modp4096", "aes256-sha256-modp4096 [DH16]"], ["aes256-sha512-modp4096", "aes256-sha512-modp4096 [DH16]"], ["aes256-sha256-ecp521", "aes256-sha256-ecp521 [DH21, NIST EC]"]]},
+      "version": {"type": "Option", "default": "0", "required": true, "options": [["0", "IKEv1+IKEv2"], ["1", "IKEv1"], ["2", "IKEv2"]]},
+      "local_addrs": {"type": "IKEAddress", "options": [["", ""]]},
+      "remote_addrs": {"type": "IKEAddress", "options": [["", ""]]},
+      "description": {"type": "Description", "required": true}
+    },
+    "kea": {
+      "general.enabled": {"type": "Boolean", "default": "0", "required": true},
+      "general.interfaces": {"type": "Interface", "many": true, "options": []},
+      "general.valid_lifetime": {"type": "Integer", "default": "4000", "required": true},
+      "general.fwrules": {"type": "Boolean", "default": "1", "required": true}
+    },
+    "kea-reservations": {
+      "subnet": {"type": "ModelRelation", "required": true, "options": []},
+      "ip_address": {"type": "Network"},
+      "hw_address": {"type": "MacAddress"},
+      "hostname": {"type": "Hostname"},
+      "description": {"type": "Description"}
+    },
+    "kea-subnets": {
+      "subnet": {"type": "Network", "required": true},
+      "valid_lifetime": {"type": "Integer"},
+      "option_data_autocollect": {"type": "Boolean", "default": "1", "required": true},
+      "option_data.domain_name_servers": {"type": "Network", "options": [["", ""]]},
+      "option_data.domain_search": {"type": "Hostname", "options": [["", ""]]},
+      "option_data.routers": {"type": "Network", "options": [["", ""]]},
+      "option_data.domain_name": {"type": "Hostname"},
+      "option_data.ntp_servers": {"type": "Network", "options": [["", ""]]},
+      "match-client-id": {"type": "Boolean", "default": "1", "required": true},
+      "pools": {"type": "KeaPools"},
+      "description": {"type": "Description"}
+    },
+    "kea6": {
+      "general.enabled": {"type": "Boolean", "default": "0", "required": true},
+      "general.interfaces": {"type": "Interface", "many": true, "options": []},
+      "general.valid_lifetime": {"type": "Integer", "default": "4000", "required": true},
+      "general.fwrules": {"type": "Boolean", "default": "1", "required": true}
+    },
+    "kea6-reservations": {
+      "subnet": {"type": "ModelRelation", "required": true, "options": []},
+      "ip_address": {"type": "Network"},
+      "duid": {"type": "Text"},
+      "hw_address": {"type": "MacAddress"},
+      "hostname": {"type": "Hostname"},
+      "description": {"type": "Description"}
+    },
+    "kea6-subnets": {
+      "subnet": {"type": "Network"},
+      "option_data.dns_servers": {"type": "Network", "options": [["", ""]]},
+      "option_data.domain_search": {"type": "Hostname", "options": [["", ""]]},
+      "pools": {"type": "KeaPools"},
+      "interface": {"type": "Interface", "required": true, "options": []},
+      "description": {"type": "Description"}
+    },
+    "neighbors": {
+      "etheraddr": {"type": "MacAddress", "required": true},
+      "ipaddress": {"type": "Network", "required": true},
+      "descr": {"type": "Description"}
+    },
+    "netflow": {
+      "capture.interfaces": {"type": "Interface", "many": true, "options": []},
+      "capture.version": {"type": "Option", "default": "v9", "required": true, "options": [["v5", "v5"], ["v9", "v9"]]},
+      "capture.targets": {"type": "IPPort", "options": [["", ""]]},
+      "collect.enable": {"type": "Boolean", "default": "0", "required": true},
+      "activeTimeout": {"type": "Integer", "default": "1800", "required": true},
+      "inactiveTimeout": {"type": "Integer", "default": "15", "required": true}
+    },
+    "npt": {
+      "enabled": {"type": "Boolean", "default": "1", "required": true},
+      "log": {"type": "Boolean", "default": "0", "required": true},
+      "sequence": {"type": "FilterSequence", "default": "100", "required": true},
+      "prio_group": {"type": "Text"},
+      "interface": {"type": "Interface", "default": "lan", "required": true, "options": []},
+      "source_net": {"type": "Network", "required": true},
+      "destination_net": {"type": "Network"},
+      "trackif": {"type": "Interface", "options": [["", "None"]]},
+      "description": {"type": "Description"}
+    },
+    "onetoone": {
+      "enabled": {"type": "Boolean", "default": "1", "required": true},
+      "log": {"type": "Boolean", "default": "0", "required": true},
+      "sequence": {"type": "FilterSequence", "default": "100", "required": true},
+      "prio_group": {"type": "Text"},
+      "interface": {"type": "Interface", "default": "wan", "required": true, "options": []},
+      "type": {"type": "Option", "default": "binat", "required": true, "options": [["binat", "BINAT"], ["nat", "NAT"]]},
+      "source_net": {"type": "NetworkAlias", "required": true},
+      "destination_net": {"type": "NetworkAlias", "default": "any", "required": true},
+      "external": {"type": "Network", "required": true},
+      "natreflection": {"type": "Option", "options": [["", "Default"], ["enable", "Enable"], ["disable", "Disable"]]},
+      "description": {"type": "Description"}
+    },
+    "ovpn": {
+      "enabled": {"type": "Boolean", "default": "1", "required": true},
+      "proto": {"type": "Option", "default": "udp", "required": true, "options": [["udp", "UDP"], ["udp4", "UDP (IPv4)"], ["udp6", "UDP (IPv6)"], ["tcp", "TCP"], ["tcp4", "TCP (IPv4)"], ["tcp6", "TCP (IPv6)"]]},
+      "port": {"type": "Port"},
+      "remote": {"type": "RemoteHost", "options": [["", ""]]},
+      "role": {"type": "Option", "default": "server", "required": true, "options": [["client", "Client"], ["server", "Server"]]},
+      "server": {"type": "Network"},
+      "description": {"type": "Description"}
+    },
+    "pipes": {
+      "enabled": {"type": "Boolean", "default": "1", "required": true},
+      "bandwidth": {"type": "Integer", "required": true},
+      "bandwidthMetric": {"type": "Option", "default": "Kbit", "required": true, "options": [["bit", "bit/s"], ["Kbit", "kbit/s"], ["Mbit", "Mbit/s"], ["Gbit", "Gbit/s"]]},
+      "mask": {"type": "Option", "default": "none", "required": true, "options": [["none", "(none)"], ["src-ip", "source"], ["dst-ip", "destination"], ["src-ip6", "source (ip6)"], ["dst-ip6", "destination (ip6)"]]},
+      "scheduler": {"type": "Option", "options": [["", "Weighted Fair Queueing"], ["fifo", "FIFO"], ["rr", "Deficit Round Robin"], ["qfq", "QFQ"], ["fq_codel", "FlowQueue-CoDel"], ["fq_pie", "FlowQueue-PIE"]]},
+      "codel_enable": {"type": "Boolean", "default": "0", "required": true},
+      "delay": {"type": "Integer"},
+      "description": {"type": "Description", "required": true}
+    },
+    "queues": {
+      "enabled": {"type": "Boolean", "default": "1", "required": true},
+      "pipe": {"type": "ModelRelation", "required": true, "options": []},
+      "weight": {"type": "Integer", "default": "100", "required": true},
+      "mask": {"type": "Option", "default": "none", "required": true, "options": [["none", "(none)"], ["src-ip", "source"], ["dst-ip", "destination"], ["src-ip6", "source (ip6)"], ["dst-ip6", "destination (ip6)"]]},
+      "codel_enable": {"type": "Boolean", "default": "0", "required": true},
+      "description": {"type": "Description", "required": true}
+    },
+    "routes": {
+      "network": {"type": "Network", "required": true},
+      "gateway": {"type": "JsonKeyValueStore", "required": true, "options": []},
+      "descr": {"type": "Description"},
+      "enabled": {"type": "Boolean", "default": "1", "required": true}
+    },
+    "rules": {
+      "enabled": {"type": "Boolean", "default": "1", "required": true},
+      "statetype": {"type": "Option", "default": "keep", "required": true, "options": [["keep", "keep state"], ["sloppy", "sloppy state"], ["modulate", "modulate state"], ["synproxy", "synproxy state"], ["none", "no state"]]},
+      "sequence": {"type": "FilterSequence", "default": "211", "required": true},
+      "prio_group": {"type": "Text"},
+      "action": {"type": "Option", "default": "pass", "required": true, "options": [["pass", "Erlauben"], ["block", "Verwerfen"], ["reject", "Ablehnen"]]},
+      "quick": {"type": "Boolean", "default": "1", "required": true},
+      "interfacenot": {"type": "Boolean", "default": "0", "required": true},
+      "interface": {"type": "Interface", "many": true, "options": []},
+      "direction": {"type": "Option", "default": "in", "required": true, "options": [["in", "Eingehend"], ["out", "Ausgehend"], ["any", "Beide Richtungen"]]},
+      "ipprotocol": {"type": "Option", "default": "inet", "required": true, "options": [["inet", "IPv4"], ["inet6", "IPv6"], ["inet46", "IPv4 und IPv6"]]},
+      "protocol": {"type": "Protocol", "default": "any", "required": true, "options": [["any", "any"], ["TCP", "TCP"], ["UDP", "UDP"], ["TCP/UDP", "TCP/UDP"], ["ICMP", "ICMP"], ["ESP", "ESP"], ["AH", "AH"], ["GRE", "GRE"], ["IGMP", "IGMP"], ["IPV6-ICMP", "IPV6-ICMP"]]},
+      "icmptype": {"type": "Option", "many": true, "options": [["echoreq", "Echo Request"], ["echorep", "Echo Reply"], ["unreach", "Destination Unreachable"], ["redir", "Redirect"], ["routeradv", "Router Advertisement"], ["routersol", "Router Solicitation"], ["timex", "Time Exceeded"], ["paramprob", "Parameter Problem"], ["timereq", "Timestamp"], ["timerep", "Timestamp Reply"], ["photuris", "Photuris"], ["squench", "Source Quench"], ["althost", "Alternate Host Address"], ["inforeq", "Information Request"], ["inforep", "Information Reply"], ["maskreq", "Address Mask Request"], ["maskrep", "Address Mask Reply"], ["trace", "Traceroute"], ["dataconv", "Data conversion problem"], ["mobredir", "Mobile host redirection"], ["ipv6-where", "IPv6 where-are-you"], ["ipv6-here", "IPv6 i-am-here"], ["mobregreq", "Mobile registration request"], ["mobregrep", "Mobile registration reply"], ["skip", "SKIP"]]},
+      "source_net": {"type": "NetworkAlias", "default": "any", "required": true},
+      "source_not": {"type": "Boolean", "default": "0", "required": true},
+      "source_port": {"type": "Port"},
+      "destination_net": {"type": "NetworkAlias", "default": "any", "required": true},
+      "destination_not": {"type": "Boolean", "default": "0", "required": true},
+      "destination_port": {"type": "Port"},
+      "gateway": {"type": "JsonKeyValueStore", "options": [["", "None"]]},
+      "log": {"type": "Boolean", "default": "0", "required": true},
+      "categories": {"type": "ModelRelation", "many": true, "options": []},
+      "sched": {"type": "Schedule", "options": [["", "None"]]},
+      "description": {"type": "Description"}
+    },
+    "shaper-rules": {
+      "enabled": {"type": "Boolean", "default": "1", "required": true},
+      "sequence": {"type": "Integer", "default": "1", "required": true},
+      "interface": {"type": "Interface", "default": "wan", "required": true, "options": []},
+      "proto": {"type": "Option", "default": "ip", "required": true, "options": [["ip", "ip"], ["ip4", "ip4"], ["ip6", "ip6"], ["udp", "udp"], ["tcp", "tcp"], ["tcp_ack", "tcp (ACK packets only)"], ["tcp_ack_not", "tcp (non-ACK packets)"], ["icmp", "icmp"], ["ipv6-icmp", "ipv6-icmp"], ["igmp", "igmp"], ["esp", "esp"], ["ah", "ah"], ["gre", "gre"]]},
+      "source": {"type": "Network", "default": "any", "required": true, "options": []},
+      "source_not": {"type": "Boolean", "default": "0", "required": true},
+      "src_port": {"type": "Port", "default": "any", "required": true},
+      "destination": {"type": "Network", "default": "any", "required": true, "options": []},
+      "destination_not": {"type": "Boolean", "default": "0", "required": true},
+      "dst_port": {"type": "Port", "default": "any", "required": true},
+      "direction": {"type": "Option", "options": [["", "Both"], ["in", "Eingehend"], ["out", "Ausgehend"]]},
+      "target": {"type": "ModelRelation", "required": true, "options": []},
+      "description": {"type": "Description"}
+    },
+    "snat": {
+      "enabled": {"type": "Boolean", "default": "1", "required": true},
+      "nonat": {"type": "Boolean", "default": "0", "required": true},
+      "sequence": {"type": "FilterSequence", "default": "100", "required": true},
+      "prio_group": {"type": "Text"},
+      "interface": {"type": "Interface", "default": "lan", "required": true, "options": []},
+      "ipprotocol": {"type": "Option", "default": "inet", "required": true, "options": [["inet", "IPv4"], ["inet6", "IPv6"]]},
+      "protocol": {"type": "Protocol", "default": "any", "required": true, "options": [["any", "any"], ["TCP", "TCP"], ["UDP", "UDP"], ["TCP/UDP", "TCP/UDP"], ["ICMP", "ICMP"], ["ESP", "ESP"], ["AH", "AH"], ["GRE", "GRE"], ["IGMP", "IGMP"], ["IPV6-ICMP", "IPV6-ICMP"]]},
+      "source_net": {"type": "NetworkAlias", "default": "any", "required": true},
+      "source_not": {"type": "Boolean", "default": "0", "required": true},
+      "source_port": {"type": "Port"},
+      "destination_net": {"type": "NetworkAlias", "default": "any", "required": true},
+      "destination_not": {"type": "Boolean", "default": "0", "required": true},
+      "destination_port": {"type": "Port"},
+      "target": {"type": "NetworkAlias"},
+      "target_port": {"type": "Port"},
+      "staticnatport": {"type": "Boolean", "default": "0"},
+      "log": {"type": "Boolean", "default": "0", "required": true},
+      "categories": {"type": "ModelRelation", "many": true, "options": []},
+      "description": {"type": "Description"}
+    },
+    "unbound": {
+      "enabled": {"type": "Boolean", "default": "1", "required": true},
+      "port": {"type": "Port", "default": "53", "required": true},
+      "active_interface": {"type": "UnboundInterface", "many": true, "options": []},
+      "dnssec": {"type": "Boolean", "default": "0"},
+      "regdhcp": {"type": "Boolean", "default": "0"},
+      "regdhcpstatic": {"type": "Boolean", "default": "0"},
+      "safesearch": {"type": "Boolean", "default": "0"},
+      "local_zone_type": {"type": "Option", "default": "transparent", "required": true, "options": [["transparent", "transparent"], ["always_nxdomain", "always_nxdomain"], ["always_refuse", "always_refuse"], ["always_transparent", "always_transparent"], ["deny", "deny"], ["inform", "inform"], ["inform_deny", "inform_deny"], ["nodefault", "nodefault"], ["refuse", "refuse"], ["static", "static"], ["typetransparent", "typetransparent"]]},
+      "outgoing_interface": {"type": "UnboundInterface", "many": true, "options": []}
+    },
+    "unbound-forwarding": {
+      "enabled": {"type": "Boolean", "default": "0"}
+    },
+    "vips": {
+      "interface": {"type": "VipInterface", "required": true, "options": []},
+      "mode": {"type": "Option", "default": "ipalias", "required": true, "options": [["ipalias", "IP Alias"], ["carp", "CARP"], ["proxyarp", "Proxy ARP"]]},
+      "subnet": {"type": "VipNetwork"},
+      "subnet_bits": {"type": "VipNetwork"},
+      "password": {"type": "Text"},
+      "vhid": {"type": "Integer"},
+      "descr": {"type": "Description"}
+    },
+    "vlans": {
+      "if": {"type": "VlanInterface", "required": true, "options": []},
+      "tag": {"type": "Integer", "required": true},
+      "pcp": {"type": "Option", "default": "0", "required": true, "options": [["1", "Background (1, lowest)"], ["0", "Best Effort (0, default)"], ["2", "Excellent Effort (2)"], ["3", "Critical Applications (3)"], ["4", "Video (4)"], ["5", "Voice (5)"], ["6", "Internetwork Control (6)"], ["7", "Network Control (7, highest)"]]},
+      "descr": {"type": "Description"},
+      "vlanif": {"type": "Text", "required": true}
+    },
+    "wg-peers": {
+      "enabled": {"type": "Boolean", "default": "1", "required": true},
+      "name": {"type": "Text", "required": true},
+      "pubkey": {"type": "Base64", "required": true},
+      "psk": {"type": "Base64"},
+      "tunneladdress": {"type": "Network", "required": true, "options": [["", ""]]},
+      "serveraddress": {"type": "Hostname"},
+      "serverport": {"type": "Port"},
+      "endpoint": {"type": "IPPort"},
+      "keepalive": {"type": "Integer"},
+      "servers": {"type": "ModelRelation", "many": true, "options": []}
+    },
+    "wg-servers": {
+      "enabled": {"type": "Boolean", "default": "1", "required": true},
+      "name": {"type": "Text", "required": true},
+      "instance": {"type": "AutoNumber", "default": "0", "required": true},
+      "pubkey": {"type": "Base64"},
+      "privkey": {"type": "Base64", "required": true},
+      "port": {"type": "Port"},
+      "mtu": {"type": "Integer"},
+      "dns": {"type": "Network", "options": [["", ""]]},
+      "tunneladdress": {"type": "Network", "options": [["", ""]]},
+      "disableroutes": {"type": "Boolean", "default": "0", "required": true},
+      "gateway": {"type": "Network"},
+      "peers": {"type": "ModelRelation", "many": true, "options": []}
+    },
+    "wireguard": {
+      "enabled": {"type": "Boolean", "default": "0", "required": true}
+    },
+    "zones": {
+      "enabled": {"type": "Boolean", "default": "1", "required": true},
+      "zoneid": {"type": "AutoNumber", "default": "0", "required": true},
+      "interfaces": {"type": "Interface", "default": "lan", "required": true, "many": true, "options": []},
+      "authservers": {"type": "AuthenticationServer", "many": true, "options": []},
+      "idletimeout": {"type": "Integer", "default": "0", "required": true},
+      "hardtimeout": {"type": "Integer", "default": "0", "required": true},
+      "concurrentlogins": {"type": "Boolean", "default": "1", "required": true},
+      "certificate": {"type": "Certificate", "options": [["", "None"]]},
+      "servername": {"type": "Text"},
+      "allowedAddresses": {"type": "Network", "options": [["", ""]]},
+      "allowedMACAddresses": {"type": "MacAddress", "options": [["", ""]]},
+      "description": {"type": "Description", "required": true}
+    }
+  },
+  "rows": {
+    "categories": [
+      {"name": "Bastion", "color": "14b8a6"},
+      {"name": "Gäste", "color": "f59e0b"}
+    ],
+    "aliases": [
+      {"name": "drucker", "type": "host", "content": "{lan}.41\n{lan}.42", "description": "Netzwerkdrucker"},
+      {"name": "server", "type": "network", "content": "{lan}.0/27", "description": "Alle Server"},
+      {"name": "private_netze", "type": "network", "content": "10.0.0.0/8\n172.16.0.0/12\n192.168.0.0/16", "description": "Private Netze (RFC 1918)"},
+      {"name": "web_ports", "type": "port", "content": "80\n443", "description": "HTTP und HTTPS"},
+      {"name": "spamhaus_drop", "type": "urljson", "content": "https://www.spamhaus.org/drop/drop_v4.json", "path_expression": "cidr", "updatefreq": "1", "description": "Spamhaus DROP"},
+      {".id": "bogons", "name": "bogons", "type": "external", "description": "bogon networks (internal)"},
+      {".id": "sshlockout", "name": "sshlockout", "type": "external", "description": "abuse lockout table (internal)"},
+      {".id": "__lan_network", "name": "__lan_network", "type": "internal", "description": "LAN net"}
+    ],
+    "rules": [
+      {"action": "block", "interface": "wan,opt2", "source_net": "spamhaus_drop", "description": "Bekannte Angreifer sperren", "log": "1", "prio_group": "200000", "sequence": "10"},
+      {"action": "pass", "interface": "wan", "protocol": "UDP", "destination_net": "wanip", "destination_port": "51820", "description": "WireGuard für Außendienst", "prio_group": "400000", "sequence": "100"},
+      {"action": "pass", "interface": "wan", "protocol": "TCP", "source_net": "203.0.113.0/24", "destination_net": "wanip", "destination_port": "443", "description": "Verwaltung aus dem Systemhaus", "prio_group": "400000", "sequence": "200"},
+      {"action": "pass", "interface": "lan", "source_net": "lan", "protocol": "TCP/UDP", "destination_net": "lanip", "destination_port": "53", "description": "DNS zur Firewall", "prio_group": "400000", "sequence": "300"},
+      {"action": "reject", "interface": "lan", "protocol": "TCP/UDP", "destination_port": "53", "description": "Fremde DNS-Server sperren", "log": "1", "prio_group": "400000", "sequence": "400"},
+      {"action": "pass", "interface": "lan", "source_net": "lan", "description": "LAN darf ins Internet", "prio_group": "400000", "sequence": "500"},
+      {"action": "pass", "interface": "lan", "source_net": "lan", "protocol": "TCP", "destination_net": "drucker", "destination_port": "9100", "description": "Lager zu Druckern", "prio_group": "400000", "sequence": "450"},
+      {"action": "block", "interface": "opt1", "destination_net": "private_netze", "description": "Gäste nicht ins eigene Netz", "categories": "@categories:1", "prio_group": "400000", "sequence": "600"},
+      {"action": "pass", "interface": "opt1", "source_net": "opt1", "protocol": "TCP", "destination_port": "web_ports", "description": "Gäste dürfen surfen", "categories": "@categories:1", "prio_group": "400000", "sequence": "700"},
+      {"action": "pass", "interface": "opt3", "source_net": "opt3", "destination_net": "lan", "description": "Außendienst ins Büro", "prio_group": "400000", "sequence": "800"},
+      {"enabled": "0", "action": "pass", "interface": "wan", "protocol": "TCP", "destination_net": "{lan}.11", "destination_port": "3389", "description": "Alt: Fernzugriff", "prio_group": "400000", "sequence": "900"}
+    ],
+    "dnat": [
+      {"interface": "wan", "ipprotocol": "inet", "protocol": "tcp", "destination.network": "wanip", "destination.port": "8443", "target": "{lan}.70", "local-port": "443", "pass": "rule", "descr": "Kamera Rampe 2", "sequence": "100"},
+      {"interface": "wan", "ipprotocol": "inet", "protocol": "tcp", "destination.network": "wanip", "destination.port": "25", "target": "{lan}.38", "local-port": "25", "pass": "rule", "descr": "Mailserver", "sequence": "200"},
+      {"disabled": "1", "interface": "wan", "ipprotocol": "inet", "protocol": "tcp", "destination.network": "wanip", "destination.port": "2121", "target": "{lan}.39", "local-port": "21", "descr": "Alt: FTP für Speditionen", "sequence": "300"}
+    ],
+    "snat": [
+      {"interface": "wan", "source_net": "{lan}.38", "target": "{wan}", "description": "Mailserver mit fester Adresse", "sequence": "100", "prio_group": "400000"}
+    ],
+    "onetoone": [],
+    "npt": [],
+    "groups": [
+      {".id": "wireguard", "ifname": "wireguard", "descr": "WireGuard (Group)", "sequence": "10"},
+      {".id": "openvpn", "ifname": "openvpn", "descr": "OpenVPN (Group)", "sequence": "10"}
+    ],
+    "routes": [
+      {"network": "10.26.10.0/24", "gateway": "KASSEL", "descr": "Standort Kassel"}
+    ],
+    "gateways": [
+      {"name": "KASSEL", "interface": "lan", "gateway": "{lan}.2", "priority": "255", "monitor_disable": "1", "descr": "Router nach Kassel"}
+    ],
+    "gatewaygroups": [
+      {"name": "AUSFALL", "item": "WAN_DHCP", "item2": "MOBIL_DHCP", "trigger": "down", "descr": "Glasfaser, sonst Mobilfunk"}
+    ],
+    "vlans": [
+      {"if": "igc1", "tag": "40", "pcp": "0", "descr": "Gäste-WLAN", "vlanif": "vlan040"}
+    ],
+    "vips": [
+      {"interface": "wan", "mode": "ipalias", "subnet": "198.51.100.45", "subnet_bits": "32", "descr": "Zweite Adresse für den Mailserver"}
+    ],
+    "neighbors": [],
+    "kea-subnets": [
+      {"subnet": "{lan}.0/24", "pools": "{lan}.100-{lan}.199", "option_data.routers": "{lan}.1", "option_data.domain_name_servers": "{lan}.1", "option_data.domain_name": "{domain}", "option_data_autocollect": "0", "description": "Büro und Lager"},
+      {"subnet": "{guest}.0/24", "pools": "{guest}.20-{guest}.250", "option_data_autocollect": "1", "description": "Gäste"}
+    ],
+    "kea-reservations": [
+      {"subnet": "@kea-subnets:0", "ip_address": "{lan}.41", "hw_address": "02:00:5e:05:01:29", "hostname": "drucker-lager", "description": "Drucker Lager"},
+      {"subnet": "@kea-subnets:0", "ip_address": "{lan}.70", "hw_address": "02:00:5e:05:01:46", "hostname": "kamera-rampe", "description": "Kamera Rampe 2"}
+    ],
+    "kea6-subnets": [],
+    "kea6-reservations": [],
+    "dnsmasq-hosts": [],
+    "dnsmasq-ranges": [],
+    "dnsmasq-options": [],
+    "dnsmasq-domains": [],
+    "dnsmasq-tags": [],
+    "dns-hosts": [
+      {"hostname": "lager", "domain": "{domain}", "rr": "A", "server": "{lan}.39", "description": "Lagerverwaltung"},
+      {"hostname": "mail", "domain": "{domain}", "rr": "A", "server": "{lan}.38", "description": "Mailserver"}
+    ],
+    "dns-aliases": [
+      {"host": "@dns-hosts:1", "hostname": "autodiscover", "domain": "{domain}", "description": "Outlook"}
+    ],
+    "dns-dots": [
+      {"type": "dot", "server": "9.9.9.9", "port": "853", "verify": "dns.quad9.net", "description": "Quad9 1"},
+      {"type": "dot", "server": "149.112.112.112", "port": "853", "verify": "dns.quad9.net", "description": "Quad9 2"},
+      {"type": "forward", "domain": "ad.{domain}", "server": "{lan}.36", "port": "53", "description": "Domäne an den Domänencontroller"}
+    ],
+    "dns-access": [
+      {"name": "Außendienst", "action": "allow", "networks": "10.99.0.0/24", "description": "DNS über das VPN"}
+    ],
+    "dns-blocklists": [
+      {"type": "atf,hgz002", "allowlists": "schulung.example", "description": "Werbung und Schadseiten"}
+    ],
+    "wg-peers": [
+      {"name": "DO-NB-01", "pubkey": "DemoNotebookEinsDemoNotebookEinsDemoNoteb0A=", "tunneladdress": "10.99.0.11/32", "keepalive": "25"},
+      {"name": "DO-NB-02", "pubkey": "DemoNotebookZweiDemoNotebookZweiDemoNoteb0A=", "tunneladdress": "10.99.0.12/32", "keepalive": "25"}
+    ],
+    "wg-servers": [
+      {"name": "Außendienst", "pubkey": "DemoAussendienstDemoAussendienstDemoAussend=", "privkey": "***", "port": "51820", "tunneladdress": "10.99.0.1/24", "peers": "@wg-peers:0,@wg-peers:1", "instance": "0"}
+    ],
+    "ovpn": [],
+    "ipsec": [
+      {"description": "Kassel", "local_addrs": "{wan}", "remote_addrs": "203.0.113.90", "version": "2", "proposals": "default"}
+    ],
+    "pipes": [
+      {"description": "Gäste herunter", "bandwidth": "50", "bandwidthMetric": "Mbit", "mask": "dst-ip"},
+      {"description": "Gäste hoch", "bandwidth": "10", "bandwidthMetric": "Mbit", "mask": "src-ip"}
+    ],
+    "queues": [],
+    "shaper-rules": [
+      {"sequence": "1", "interface": "opt1", "proto": "ip", "source": "any", "destination": "any", "direction": "out", "target": "@pipes:0", "description": "Gäste herunter"},
+      {"sequence": "2", "interface": "opt1", "proto": "ip", "source": "any", "destination": "any", "direction": "in", "target": "@pipes:1", "description": "Gäste hoch"}
+    ],
+    "zones": [
+      {"description": "Gäste-WLAN", "zoneid": "0", "interfaces": "opt1", "authservers": "Gutscheine", "idletimeout": "30", "hardtimeout": "1440"}
+    ],
+    "unbound": [
+      {"enabled": "1", "port": "53", "dnssec": "1", "regdhcp": "1", "regdhcpstatic": "1"}
+    ],
+    "unbound-forwarding": [
+      {"enabled": "0"}
+    ],
+    "dnsmasq": [
+      {"enable": "0"}
+    ],
+    "kea": [
+      {"general.enabled": "1", "general.interfaces": "lan,opt1"}
+    ],
+    "kea6": [
+      {"general.enabled": "0"}
+    ],
+    "wireguard": [
+      {"enabled": "1"}
+    ],
+    "netflow": [
+      {"capture.interfaces": "lan,opt1", "capture.targets": "127.0.0.1:2057", "activeTimeout": "60"}
+    ]
+  }
+}

@@ -63,6 +63,8 @@ func run(args []string) int {
 	case "guard-update":
 		cfg.openLog(true)
 		return guardCommand(cfg)
+	case "opn-change":
+		return opnChangeCommand(cfg)
 	case "inventory":
 		// Zum Nachsehen am Gerät: genau das, was an den Server ginge.
 		out, _ := json.MarshalIndent(collectInventory(context.Background(), true), "", "  ")

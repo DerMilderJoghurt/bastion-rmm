@@ -56,6 +56,10 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<MikroTikTemplateEntity> MikroTikTemplates => Set<MikroTikTemplateEntity>();
     public DbSet<MikroTikRunEntity> MikroTikRuns => Set<MikroTikRunEntity>();
     public DbSet<MikroTikFlowEntity> MikroTikFlows => Set<MikroTikFlowEntity>();
+    public DbSet<FirewallEntity> Firewalls => Set<FirewallEntity>();
+    public DbSet<FirewallTemplateEntity> FirewallTemplates => Set<FirewallTemplateEntity>();
+    public DbSet<FirewallRunEntity> FirewallRuns => Set<FirewallRunEntity>();
+    public DbSet<FirewallFlowEntity> FirewallFlows => Set<FirewallFlowEntity>();
     public DbSet<RustDeskDeviceEntity> RustDeskDevices => Set<RustDeskDeviceEntity>();
     public DbSet<UpdateEventEntity> UpdateEvents => Set<UpdateEventEntity>();
     public DbSet<DeviceChangeEntity> DeviceChanges => Set<DeviceChangeEntity>();
@@ -568,6 +572,37 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.ToTable("mikrotik_flows");
             e.HasKey(x => new { x.DeviceId, x.AtUtc });
             e.HasOne<NetworkDeviceEntity>().WithMany().HasForeignKey(x => x.DeviceId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<FirewallEntity>(e =>
+        {
+            e.ToTable("firewalls");
+            e.HasKey(x => x.AgentId);
+            e.HasOne(x => x.Agent).WithOne().HasForeignKey<FirewallEntity>(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Version).HasMaxLength(255);
+            e.Property(x => x.Sha256).HasMaxLength(64);
+            foreach (var name in new[] { nameof(FirewallEntity.Problem), nameof(FirewallEntity.FlowProblem) }) e.Property(name).HasMaxLength(500);
+        });
+        modelBuilder.Entity<FirewallTemplateEntity>(e =>
+        {
+            e.ToTable("firewall_templates");
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.Property(x => x.UpdatedBy).HasMaxLength(64);
+        });
+        modelBuilder.Entity<FirewallRunEntity>(e =>
+        {
+            e.ToTable("firewall_runs");
+            e.HasIndex(x => x.CreatedUtc);
+            e.Property(x => x.Title).HasMaxLength(200);
+            e.Property(x => x.Kind).HasMaxLength(16);
+            e.Property(x => x.State).HasMaxLength(16);
+            e.Property(x => x.CreatedBy).HasMaxLength(64);
+        });
+        modelBuilder.Entity<FirewallFlowEntity>(e =>
+        {
+            e.ToTable("firewall_flows");
+            e.HasKey(x => new { x.AgentId, x.AtUtc });
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<ConfigBackupEntity>(e =>
         {

@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Xml.Linq;
 using Bastion.Shared.Contracts;
 
 namespace Bastion.Server.Demo;
@@ -9,11 +10,12 @@ namespace Bastion.Server.Demo;
 /// <summary>Die Firewall der Demo (ab 0.81.0): eine OPNsense mit dem kleinen Agent. Sie meldet nur, was der dort auch kann.</summary>
 internal static class DemoFirewall
 {
-    private const string Version = "26.7.5", Newer = "26.7.6";
+    public const string Version = "26.7.5", LastChange = "Regel „Lager zu Druckern“ geändert";
+    private const string Newer = "26.7.6", LastTunnel = "WireGuard: Gegenstelle DO-NB-02 angelegt";
 
     private static readonly SmallAgentDto Small = new("opnsense", "freebsd",
-        [AgentActions.AgentRestart, AgentActions.Check, AgentActions.Folders, AgentActions.GuardPause, AgentActions.InventorySection, AgentActions.Log, AgentActions.LogVerbose, AgentActions.Message, AgentActions.NetCheck, AgentActions.NetControl, AgentActions.NetDevice, AgentActions.NetPorts, AgentActions.NetScan,
-            AgentActions.FirewallConfig, AgentActions.ProcessKill, AgentActions.Processes, AgentActions.Restart, AgentActions.Shutdown, AgentActions.ServiceControl, AgentActions.Services, AgentActions.SnmpWalk, AgentActions.Software, AgentActions.SoftwareUninstall,
+        [AgentActions.AgentRestart, AgentActions.Check, AgentActions.Flow, AgentActions.Folders, AgentActions.GuardPause, AgentActions.InventorySection, AgentActions.Log, AgentActions.LogVerbose, AgentActions.Message, AgentActions.NetCheck, AgentActions.NetControl, AgentActions.NetDevice, AgentActions.NetPorts, AgentActions.NetScan,
+            AgentActions.FirewallConfig, AgentActions.OpnCall, AgentActions.OpnChange, AgentActions.OpnGuard, AgentActions.OpnRead, AgentActions.ProcessKill, AgentActions.Processes, AgentActions.Restart, AgentActions.Shutdown, AgentActions.ServiceControl, AgentActions.Services, AgentActions.SnmpWalk, AgentActions.Software, AgentActions.SoftwareUninstall,
             AgentActions.SpeedTest, AgentActions.Ssh, AgentActions.SystemList, AgentActions.UpdateAction, AgentActions.Updates, AgentActions.LocalUsers, AgentActions.WakeOnLan],
         [RemoteChannelKinds.Files, RemoteChannelKinds.Net, RemoteChannelKinds.Shell, RemoteChannelKinds.Tunnel]);
 
@@ -30,22 +32,20 @@ internal static class DemoFirewall
         ("pf", "Packet Filter", true), ("suricata", "Intrusion Detection", false), ("syslog-ng", "Lokale Protokolle", true), ("unbound", "Unbound DNS", true), ("webgui", "Web GUI", true), ("wireguard", "WireGuard", true), ("bastion_agent", "Bastion Agent", true),
     ];
 
-    /// <summary>Beispiel ohne echte Geheimnisse. Der Text bleibt gleich, sonst legte jede Abfrage eine neue Sicherung an.</summary>
-    private static byte[] Config(DemoMachine m) => Encoding.UTF8.GetBytes($"""
-        <?xml version="1.0"?>
-        <opnsense>
-          <system>
-            <hostname>{m.Name.ToLowerInvariant()}</hostname>
-            <domain>{DemoData.DomainOf(m.Site)}</domain>
-            <timezone>Europe/Berlin</timezone>
-          </system>
-          <interfaces>
-            <wan><if>igc0</if><descr>WAN</descr><enable>1</enable><ipaddr>dhcp</ipaddr></wan>
-            <lan><if>igc1</if><descr>LAN</descr><enable>1</enable><ipaddr>{m.Ip}</ipaddr><subnet>24</subnet></lan>
-          </interfaces>
-          <revision><username>root</username><description>Regel „Lager zu Druckern“ geändert</description></revision>
-        </opnsense>
-        """);
+    /// <summary>Beispiel ohne echte Geheimnisse. Der Text ändert sich nur mit den Einstellungen, sonst legte jede Abfrage eine neue Sicherung an.</summary>
+    private static byte[] Config(DemoMachine m, string? title = null, string? account = null, params string[] without)
+    {
+        var (parts, text, by, at) = DemoOpnSense.Config(m, without);
+        if (title is not null) (text, by, at) = (title, account!, null);
+        XElement Port(string name, string device, string title, params XElement[] more) => new(name, new XElement("if", device), new XElement("descr", title), new XElement("enable", 1), more);
+        var root = new XElement("opnsense",
+            new XElement("system", new XElement("hostname", m.Name.ToLowerInvariant()), new XElement("domain", DemoData.DomainOf(m.Site)), new XElement("timezone", "Europe/Berlin")),
+            new XElement("interfaces", Port("wan", "igc0", "WAN", new XElement("ipaddr", "dhcp")), Port("lan", "igc1", "LAN", new XElement("ipaddr", m.Ip), new XElement("subnet", 24))),
+            new XElement("OPNsense", parts), new XElement("revision", new XElement("username", by), new XElement("description", text), at is { } t ? new XElement("time", t.ToUnixTimeSeconds()) : null));
+        return Encoding.UTF8.GetBytes("<?xml version=\"1.0\"?>\n" + root + "\n");
+    }
+
+    public static string Checksum(DemoMachine m) => Convert.ToHexStringLower(SHA256.HashData(Config(m)));
 
     /// <summary>Schnittstellen mit ihrem mittleren Verkehr in Bit pro Sekunde (ab 0.83.0).</summary>
     private static readonly (string Name, string Label, int Type, long Speed, long Mean, long Errors)[] Ports =
@@ -73,16 +73,34 @@ internal static class DemoFirewall
         db.AgentPorts.Add(new() { AgentId = m.Id, DataUtc = now, DataJson = JsonSerializer.Serialize(new NetworkDevices.NetworkDeviceData(new(null, null, ports.UptimeSeconds, null, null, null, now), ports.Interfaces!, null, ports.Load, ports.Talkers)) });
     }
 
-    private static string Sum(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
-
     public static AgentActionResult Backup(DemoMachine m, DateTimeOffset now)
     {
-        var plain = Config(m);
+        var (_, text, by, at) = DemoOpnSense.Config(m);
+        return Answer(Config(m), text, by, at ?? now.AddDays(-2));
+    }
+
+    /// <summary>Zwei frühere Stände: vor dem zweiten Notebook im VPN und vor der Kamera.</summary>
+    private static (string Title, string Account, int Days, string[] Without)[] History => [(LastTunnel, "root", 9, [LastChange.Split('„', '“')[1]]), ("Unbound DNS: Eintrag geändert", "technik", 31, [LastChange.Split('„', '“')[1], "DO-NB-02", "Kamera Rampe 2"])];
+    public static IEnumerable<(AgentActionResult State, DateTimeOffset At)> Older(DemoMachine m, DateTimeOffset now) => History.Select(h => (Answer(Config(m, h.Title, h.Account, h.Without), h.Title, h.Account, now.AddDays(-h.Days)), now.AddDays(-h.Days)));
+
+    private static object?[][] States(DemoMachine m, DateTimeOffset now)
+    {
+        var rows = new List<object?[]> { new object?[] { LastChange, "root", now.AddDays(-2), "Aktuell", "ok", Config(m).Length, Checksum(m) } };
+        foreach (var h in History)
+        {
+            var text = Config(m, h.Title, h.Account, h.Without);
+            rows.Add([h.Title, h.Account, now.AddDays(-h.Days), "Früherer Stand", "", text.Length, Convert.ToHexStringLower(SHA256.HashData(text))]);
+        }
+        return [.. rows];
+    }
+
+    private static AgentActionResult Answer(byte[] plain, string title, string account, DateTimeOffset changed)
+    {
         using var packed = new MemoryStream();
         using (var gzip = new GZipStream(packed, CompressionLevel.Optimal, leaveOpen: true)) gzip.Write(plain);
         return new(true, "", JsonSerializer.Serialize(new
         {
-            title = "Regel „Lager zu Druckern“ geändert", account = "root", changed = now.AddDays(-2), version = "OPNsense " + Version, sha256 = Convert.ToHexStringLower(SHA256.HashData(plain)), data = Convert.ToBase64String(packed.ToArray()),
+            title, account, changed, version = "OPNsense " + Version, sha256 = Convert.ToHexStringLower(SHA256.HashData(plain)), data = Convert.ToBase64String(packed.ToArray()),
         }));
     }
 
@@ -90,7 +108,7 @@ internal static class DemoFirewall
     {
         var lan = m.Ip[..m.Ip.LastIndexOf('.')];
         var guest = lan[..lan.LastIndexOf('.')] + ".40";
-        var outside = $"198.51.100.{20 + m.Site}";
+        var outside = DemoOpnSense.Outside(m);
         string Card(int n) => $"02:00:5E:{m.Site:X2}:FF:{n:X2}";
         var updates = new UpdateStateDto(now.AddHours(-3), "opnsense",
             [new("opnsense:opnsense", "opnsense", null, null, null, null, "available", null, false, "OPNsense", Version, Newer), new("opnsense:os-acme-client", "os-acme-client", null, null, null, null, "available", null, false, "OPNsense", "4.10", "4.11"), new("opnsense:kernel", "kernel", null, null, null, null, "available", null, true, "OPNsense", Version, Newer)],
@@ -101,7 +119,7 @@ internal static class DemoFirewall
             [AgentActions.SystemNetwork] = new SystemNetworkDto(["127.0.0.1"], [DemoData.DomainOf(m.Site)], null, [new("0.0.0.0/0", "198.51.100.1", "igc0", null), new(lan + ".0/24", null, "igc1", null), new(guest + ".0/24", null, "vlan040", null), new("10.99.0.0/24", null, "wg0", null)], []),
             [AgentActions.SystemPorts] = new List<OpenPortDto> { new("TCP", 22, "Alle", false, "sshd"), new("TCP", 53, "Alle", false, "unbound"), new("UDP", 53, "Alle", false, "unbound"), new("TCP", 443, "Alle", false, "lighttpd"), new("UDP", 51820, "Alle", false, "Kernel"), new("UDP", 123, "Alle", false, "ntpd") },
             ["opn.system"] = DemoAreas.Rows("title value state tone", ["Version", "OPNsense " + Version], ["Name der Reihe", "Beispielhafter Biber"], ["Reihe", "26.7"], ["Edition", "Community"], ["Updates", "3 verfügbar", "Verfügbar", "warn"],
-                ["Zuletzt gesucht", now.AddHours(-3).ToString("dd.MM.yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture)], ["Update braucht Neustart", "Ja"], ["FreeBSD", "15.1-RELEASE-p1"], ["Name", $"{m.Name.ToLowerInvariant()}.{DemoData.DomainOf(m.Site)}"], ["Firewall-Regeln", "47"]),
+                ["Zuletzt gesucht", now.AddHours(-3).ToString("dd.MM.yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture)], ["Update braucht Neustart", "Ja"], ["FreeBSD", "15.1-RELEASE-p1"], ["Name", $"{m.Name.ToLowerInvariant()}.{DemoData.DomainOf(m.Site)}"], ["Firewall-Regeln", "10"]),
             ["opn.interfaces"] = DemoAreas.Rows("title device state tone ipv4 kind speed mac mtu key",
                 ["WAN", "igc0", "Verbunden", "ok", outside + "/24", "DHCP", "1 Gbit/s", Card(1), 1500, "wan"], ["LAN", "igc1", "Verbunden", "ok", m.Ip + "/24", "Fest", "2,5 Gbit/s", Card(2), 1500, "lan"], ["Gäste-WLAN", "vlan040", "Verbunden", "ok", guest + ".1/24", "Fest", "2,5 Gbit/s", Card(2), 1500, "opt1"],
                 ["Mobilfunk", "igc2", "Getrennt", "warn", null, "DHCP", null, Card(3), 1500, "opt2"], ["Außendienst", "wg0", "Verbunden", "ok", "10.99.0.1/24", "Fest", null, null, 1420, "opt3"]),
@@ -109,9 +127,7 @@ internal static class DemoFirewall
             ["opn.vpn"] = DemoAreas.Rows("title kind tunnel state tone remote last received sent",
                 ["DO-NB-01", "WireGuard", "Außendienst", "Verbunden", "ok", "203.0.113.48:51820", now.AddMinutes(-1), 482L << 20, 1900L << 20], ["DO-NB-02", "WireGuard", "Außendienst", "Getrennt", "", null, now.AddDays(-26), 96L << 20, 310L << 20], ["Kassel", "IPsec", "con1", "Verbunden", "ok", "203.0.113.90", null, 7400L << 20, 5200L << 20]),
             ["opn.plugins"] = DemoAreas.Rows("title version newer state tone about source ident", ["acme-client", "4.10", "4.11", "Update auf 4.11", "warn", "ACME Client", "OPNsense", "os-acme-client"], ["wol", "2.5_2", null, "Aktuell", "ok", "Wake on LAN Service", "OPNsense", "os-wol"]),
-            [SystemAreas.FirewallHistory] = DemoAreas.Rows("title account changed state tone size sha256",
-                ["Regel „Lager zu Druckern“ geändert", "root", now.AddDays(-2), "Aktuell", "ok", Config(m).Length, Convert.ToHexStringLower(SHA256.HashData(Config(m)))], ["WireGuard: Gegenstelle DO-NB-02 angelegt", "root", now.AddDays(-9), "Früherer Stand", "", 503, Sum(m.Name + 1)],
-                ["Unbound DNS: Eintrag geändert", "technik", now.AddDays(-31), "Früherer Stand", "", 476, Sum(m.Name + 2)]),
+            [SystemAreas.FirewallHistory] = DemoAreas.Rows("title account changed state tone size sha256", States(m, now)),
         }.ToDictionary(s => s.Key, s => JsonSerializer.Serialize(s.Value, JsonSerializerOptions.Web));
         long total = m.Ram * DemoInventory.GB, disk = m.Disk * 1_000_000_000L;
         return new(m.Name, m.Platform, "OPNsense " + Version, Version, "x64", m.Cpu, m.Cores, total, DemoInventory.AgentVersion, "go-freebsd-x64",

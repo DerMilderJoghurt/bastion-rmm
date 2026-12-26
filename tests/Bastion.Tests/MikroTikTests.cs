@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Bastion.Server.Data;
 using Bastion.Server.Demo;
+using Bastion.Server.NetworkDevices;
 using Bastion.Server.NetworkDevices.MikroTik;
 using Bastion.Shared.Contracts;
 

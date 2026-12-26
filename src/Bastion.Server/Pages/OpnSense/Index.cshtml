@@ -1,0 +1,35 @@
+@page "/opnsense"
+@model Bastion.Server.Pages.OpnSense.IndexModel
+@{
+    ViewData["Title"] = "OPNsense";
+    Microsoft.AspNetCore.Html.IHtmlContent Ico(string path) => new Microsoft.AspNetCore.Html.HtmlString($"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{path}\" /></svg>");
+}
+@Html.AntiForgeryToken()
+<div class="page-head">
+    <div>
+        <h1>OPNsense</h1>
+        <p class="summary">Alle Firewalls mit OPNsense, auf denen der Agent läuft</p>
+    </div>
+</div>
+<div class="live-tab sys-grid mt mta" data-opnsenses data-manage="@(Model.CanManage ? 1 : 0)" data-update="@(Model.CanUpdate ? 1 : 0)" data-backup="@(Model.CanBackup ? 1 : 0)">
+    <nav class="admin-nav sys-nav" aria-label="Bereiche">
+        <div>
+            <button type="button" data-ops="firewalls" aria-current="true">@Ico("M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z")<span>Firewalls</span><small class="sys-count"></small></button>
+            <button type="button" data-ops="runs">@Ico("M4 6h10M4 12h16M4 18h7M17 4l3 2-3 2")<span>Aufträge</span><small class="sys-count"></small></button>
+            @if (Model.CanManage) { <button type="button" data-ops="templates">@Ico("M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z")<span>Vorlagen</span><small class="sys-count"></small></button> }
+        </div>
+    </nav>
+    <section class="card">
+        <div class="card-head live-head sys-head">
+            <select class="select sys-pick" data-ops-pick aria-label="Bereich"></select>
+            <h2 data-ops-title>Firewalls</h2>
+            <span class="remote-spacer"></span>
+            <input type="search" class="live-filter" placeholder="Suchen …" data-ops-filter aria-label="Suchen" />
+            <span class="sys-tools" data-ops-tools></span>
+        </div>
+        <p class="muted fine sys-text" data-ops-text></p>
+        <div data-ops-pane></div>
+    </section>
+</div>
+<script src="~/js/netkit.js" asp-append-version="true"></script>
+<script src="~/js/opnsenses.js" asp-append-version="true"></script>

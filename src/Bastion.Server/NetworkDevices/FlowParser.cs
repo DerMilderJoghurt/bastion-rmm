@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Net;
 
-namespace Bastion.Server.NetworkDevices.MikroTik;
+namespace Bastion.Server.NetworkDevices;
 
 /// <param name="Protocol">6 = TCP, 17 = UDP.</param>
 public readonly record struct Flow(IPAddress Source, IPAddress Target, int SourcePort, int TargetPort, int Protocol, long Bytes);

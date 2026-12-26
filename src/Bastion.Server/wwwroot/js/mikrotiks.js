@@ -3,37 +3,25 @@
     'use strict';
     const root = document.querySelector('[data-mikrotiks]');
     if (!root) return;
-    const { el, icon, button, iconButton, call, copy, field, check, input, select, token } = window.bastionDom;
-    const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)], flag = k => root.dataset[k] === '1';
-    const pane = $('[data-mta-pane]'), filter = $('[data-mta-filter]'), tools = $('[data-mta-tools]'), customers = JSON.parse($('[data-mta-customers]').textContent);
-    const Pen = 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4', Trash = 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', Dots = 'M5 12h.01M12 12h.01M19 12h.01', Plus = 'M12 5v14M5 12h14', Play = 'M8 5l11 7-11 7z';
-    let data = null, shown = 'routers';
+    const { el, button, iconButton, call, copy, field, check, input, select } = window.bastionDom, { raw, cell, time, badge, form, poster, waves, asks, runs, RunHeads, pages } = window.bastionNet;
+    const $ = s => document.querySelector(s), flag = k => root.dataset[k] === '1', post = poster(''), customers = JSON.parse($('[data-mta-customers]').textContent);
+    const Pen = 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4', Trash = 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', Play = 'M8 5l11 7-11 7z';
+    let data = null;
 
-    // Namen und Adressen kommen vom Router oder vom Benutzer und werden nie übersetzt.
-    const raw = (tag, cls, text) => { const e = el(tag, cls, text ?? ''); e.translate = false; return e; };
-    const cell = (text, cls) => text === null || text === undefined || text === '' ? el('td', 'muted', '—') : raw('td', cls, String(text));
-    const stamp = v => v ? new Date(v).toLocaleString(bastionLang.dates, { dateStyle: 'short', timeStyle: 'short' }) : '—';
-    const time = v => { const t = el('td', v ? null : 'muted', stamp(v)); t.dataset.value = v ? Date.parse(v) / 1000 : 0; return t; };
-    const badge = (text, cls) => el('span', 'badge ' + (cls || ''), text);
     const link = (id, name, hash = '') => { const a = raw('a', null, name); a.href = `/network-devices/${id}/mikrotik${hash}`; return a; };
     const number = (v, text) => { const n = parseFloat(v), t = el('td', 'num', isNaN(n) ? '—' : text(n)); t.dataset.value = isNaN(n) ? '' : n; return t; };
 
-    async function post(handler, body) {
-        const form = body instanceof URLSearchParams;
-        try {
-            const r = await fetch(`?handler=${handler}`, { method: 'POST', headers: { RequestVerificationToken: token(), ...(form ? {} : { 'Content-Type': 'application/json' }) }, body: form ? body : JSON.stringify(body) });
-            if (!r.ok || r.redirected) return { ok: false, message: r.status === 403 ? 'Dafür fehlt dir das Recht.' : `Fehler ${r.status}` };
-            return r.json();
-        } catch { return { ok: false, message: 'Bastion ist nicht erreichbar.' }; }
-    }
-    const form = values => new URLSearchParams(values);
     const say = r => { window.bastionToast(r.message, r.ok ? 'ok' : 'error'); return r.ok; };
 
+    const orders = runs({
+        runs: () => data.runs, title: r => r.kind === 'update' ? el('span', null, 'RouterOS aktualisieren') : raw('span', null, r.title), link, post, load: () => load(), one: 'Router', hidden: 'weitere Router darfst du nicht sehen',
+        stop: 'Auftrag beenden? Router, die noch warten, bleiben, wie sie sind. Was gerade läuft, läuft zu Ende.',
+    });
     const Views = {
-        routers: { label: 'Router', items: () => data.routers, empty: 'Noch kein Router mit RouterOS. Lege ein Netzwerkgerät mit REST oder SSH an, oder richte einen neuen Router ein.', heads: ['Name', 'Kunde', 'RouterOS', 'Hinweise', 'Modell', 'Gesichert', 'CPU', 'Betriebszeit'], row: routerRow, bulk: routerBulk() },
-        runs: { label: 'Aufträge', items: () => data.runs, empty: 'Noch keine Aufträge. Wähle unter „Router“ mehrere Geräte aus und aktualisiere sie in Wellen oder wende eine Vorlage an.', heads: ['Auftrag', 'Zustand', 'Fortschritt', 'Erstellt', 'Von', 'Beginn', 'Ende', ''], row: runRow },
-        templates: { label: 'Vorlagen', items: () => data.templates, empty: 'Noch keine Vorlagen. Eine Vorlage ist eine Liste von Befehlen mit Platzhaltern, die du auf viele Router anwendest.', heads: ['Name', 'Beschreibung', 'Fragt nach', 'Geändert', 'Von', ''], row: templateRow, bulk: { one: 'Vorlage', many: 'Vorlagen', remove: t => post('TemplateDelete', form({ id: t.id })), done: load } },
-        radio: { label: 'Funk', items: () => data.radios, text: 'Router am selben Standort, die auf demselben Kanal senden, bremsen sich gegenseitig aus.', empty: 'Keiner der Router hat WLAN.', heads: ['Router', 'Schnittstelle', 'SSID', 'Kanal', 'Breite', 'Sendeleistung', 'Rauschen', 'Geräte', 'Hinweise'], row: radioRow },
+        routers: { label: 'Router', items: () => data.routers, empty: 'Noch kein Router mit RouterOS. Lege ein Netzwerkgerät mit REST oder SSH an, oder richte einen neuen Router ein.', heads: ['Name', 'Kunde', 'RouterOS', 'Hinweise', 'Modell', 'Gesichert', 'CPU', 'Betriebszeit'], nums: ['CPU'], dates: ['Gesichert'], row: routerRow, bulk: routerBulk() },
+        runs: { label: 'Aufträge', items: () => data.runs, empty: 'Noch keine Aufträge. Wähle unter „Router“ mehrere Geräte aus und aktualisiere sie in Wellen oder wende eine Vorlage an.', heads: RunHeads, dates: ['Erstellt', 'Beginn', 'Ende'], row: orders.row },
+        templates: { label: 'Vorlagen', items: () => data.templates, empty: 'Noch keine Vorlagen. Eine Vorlage ist eine Liste von Befehlen mit Platzhaltern, die du auf viele Router anwendest.', heads: ['Name', 'Beschreibung', 'Fragt nach', 'Geändert', 'Von', ''], dates: ['Geändert'], buttons: () => [button('Neue Vorlage', 'small', newTemplate)], row: templateRow, bulk: { one: 'Vorlage', many: 'Vorlagen', remove: t => post('TemplateDelete', form({ id: t.id })), done: () => load() } },
+        radio: { label: 'Funk', items: () => data.radios, text: 'Router am selben Standort, die auf demselben Kanal senden, bremsen sich gegenseitig aus.', empty: 'Keiner der Router hat WLAN.', heads: ['Router', 'Schnittstelle', 'SSID', 'Kanal', 'Breite', 'Sendeleistung', 'Rauschen', 'Geräte', 'Hinweise'], nums: ['Geräte'], row: radioRow },
         clients: { label: 'WLAN-Geräte', items: () => data.clients, empty: 'Gerade ist kein Gerät im WLAN angemeldet.', heads: ['Gerät', 'Adresse', 'MAC-Adresse', 'Router', 'Schnittstelle', 'Signal', 'Rate aus', 'Rate ein', 'Seit'], row: clientRow },
         found: { label: 'Neue Geräte', items: () => data.found, text: 'MikroTik-Geräte, die einer der Router in seinem Netz sieht und die noch nicht in Bastion stehen.', empty: 'Keine weiteren MikroTik-Geräte gefunden.', heads: ['Name', 'Modell', 'RouterOS', 'Adresse', 'MAC-Adresse', 'Gefunden von', 'Anschluss', ''], row: foundRow },
     };
@@ -64,70 +52,27 @@
     /** Auftrag an mehrere Router. */
     function order(kind, list, template) {
         const update = kind === 'update', w = window.bastionDialog(update ? 'RouterOS aktualisieren' : 'Vorlage anwenden', 'wide');
-        const names = raw('p', 'muted', list.map(r => r.name).join(', ')), first = input('1', { type: 'number' }), pause = input('10', { type: 'number' }), stop = check('Nach einem Fehler anhalten', true), start = input('', { type: 'datetime-local' }), wavesText = el('p', 'muted fine');
+        const plan = waves(list.length, 'Router in der ersten Welle'), names = raw('p', 'muted', list.map(r => r.name).join(', '));
         const firmware = check('Danach auch die Firmware des Geräts aktualisieren', true, null, 'Braucht einen zweiten Neustart'), guard = check('Zurücknehmen, wenn ein Router danach nicht erreichbar ist', true, null, 'Er lädt dann nach 5 Minuten die Sicherung von vorher und startet neu.');
-        const asks = el('div', 'mt-form'), pick = select(data.templates.map(t => [t.id, t.name]), template?.id ?? data.templates[0]?.id), preview = raw('pre', 'mt-output mta-preview'), fields = new Map();
-        pick.translate = false; first.min = 1; first.max = list.length; pause.min = 0;
+        const box = el('div', 'mt-form'), pick = select(data.templates.map(t => [t.id, t.name]), template?.id ?? data.templates[0]?.id), preview = raw('pre', 'mt-output mta-preview');
+        let asked = null;
+        pick.translate = false;
         w.content.append(names);
         if (!update) {
             if (!data.templates.length) { w.content.append(el('p', null, 'Lege zuerst unter „Vorlagen“ eine an.')); w.ok.remove(); w.cancel.textContent = 'Schließen'; return; }
-            const draw = () => { const t = data.templates.find(t => t.id === pick.value); fields.clear(); asks.replaceChildren(...t.asked.map(n => { const secret = /kennwort|passwor|schlüssel|psk/i.test(n), i = input('', secret ? { type: 'password' } : {}); if (secret) i.autocomplete = 'new-password'; fields.set(n, i); const f = field(n, i); f.firstChild.translate = false; return f; })); preview.textContent = t.script; };
+            const draw = () => { const t = data.templates.find(t => t.id === pick.value); asked = asks(t.asked); box.replaceChildren(...asked.nodes); preview.textContent = t.script; };
             pick.addEventListener('change', draw); draw();
-            w.content.append(field('Vorlage', pick), asks, preview, guard);
+            w.content.append(field('Vorlage', pick), box, preview, guard);
         }
-        const waves = el('div', 'mt-form', field('Router in der ersten Welle', first, 'Danach jeweils dreimal so viele'), field('Pause zwischen den Wellen in Minuten', pause, 'Danach prüft Bastion, ob die bisherigen noch da sind'), field('Beginn', start, 'Leer = sofort'));
-        const count = () => { let n = Math.max(1, +first.value || 1), left = list.length; const sizes = []; while (left > 0) { sizes.push(Math.min(n, left)); left -= n; n *= 3; } wavesText.textContent = `${bastionSay('Wellen')}: ${sizes.join(' · ')}`; };
-        first.addEventListener('input', count); count();
-        w.content.append(waves, wavesText, stop);
+        w.content.append(...plan.nodes);
         if (update) w.content.append(firmware, el('p', 'muted fine', 'Bastion sichert jeden Router vorher vollständig. Während des Neustarts ist alles dahinter ohne Netz, meist zwei bis fünf Minuten.'));
         w.ok.textContent = 'Starten'; w.ok.type = 'submit';
         w.ok.addEventListener('click', async () => {
             w.ok.disabled = true;
-            const r = await post('Run', { Kind: kind, Ids: list.map(r => r.id), Template: update ? null : pick.value, Values: Object.fromEntries([...fields].map(([n, i]) => [n, i.value])), First: +first.value || 1, Pause: +pause.value || 0, Stop: stop.input.checked, Guard: guard.input.checked, Firmware: firmware.input.checked, Start: start.value ? new Date(start.value).toISOString() : null });
+            const r = await post('Run', { Kind: kind, Ids: list.map(r => r.id), Template: update ? null : pick.value, Values: asked?.read() ?? {}, Guard: guard.input.checked, Firmware: firmware.input.checked, ...plan.read() });
             w.ok.disabled = false;
-            if (say(r)) { w.d.close(); shown = 'runs'; load(); }
+            if (say(r)) { w.d.close(); show('runs'); load(); }
         });
-    }
-
-    // ---- Aufträge ----
-    const States = { waiting: ['Geplant', 'info'], running: ['Läuft', 'info'], paused: ['Angehalten', 'warn'], done: ['Fertig', 'ok'], failed: ['Mit Fehlern', 'bad'], stopped: ['Beendet', ''] };
-    const Steps = { waiting: ['Wartet', ''], running: ['Läuft', 'info'], done: ['Fertig', 'ok'], failed: ['Fehler', 'bad'], skipped: ['Ausgelassen', ''] };
-    function runRow(r) {
-        const done = r.items.filter(i => i.state === 'done').length, bad = r.items.filter(i => i.state === 'failed').length, all = r.items.length + r.hidden;
-        const progress = el('td', null, `${done} ${bastionSay('von')} ${all}`, bad > 0 && el('span', 'danger-text', `, ${bad} ${bastionSay('mit Fehler')}`)); progress.dataset.value = done / all;
-        const title = el('td', 'host', r.kind === 'update' ? el('span', null, 'RouterOS aktualisieren') : raw('span', null, r.title));
-        const acts = [];
-        if (!r.ended && r.state === 'running') acts.push(button('Anhalten', 'secondary small', () => turn(r, 'paused')));
-        if (!r.ended && r.state === 'paused') acts.push(button('Weiter', 'small', () => turn(r, 'running')));
-        if (!r.ended) acts.push(button('Beenden', 'secondary small', () => turn(r, 'stopped'))); else acts.push(iconButton(Trash, 'Löschen', async () => { if (await window.bastionConfirm(bastionSay('Auftrag löschen?'), { danger: true, ok: 'Löschen' }) && say(await post('RunDelete', form({ id: r.id })))) load(); }));
-        const tr = el('tr', null, title, el('td', null, badge(...States[r.state])), progress, time(r.at), cell(r.by), time(r.start), time(r.ended), el('td', 'live-actions', ...acts));
-        tr.dataset.rowDetails = '';
-        tr.addEventListener('click', e => { if (!e.target.closest('button, a')) runDetails(r.id); });
-        return tr;
-    }
-    async function turn(r, state) {
-        if (state === 'stopped' && !await window.bastionConfirm('Auftrag beenden? Router, die noch warten, bleiben, wie sie sind. Was gerade läuft, läuft zu Ende.', { danger: true, ok: 'Beenden' })) return;
-        if (say(await post('Switch', form({ id: r.id, state })))) load();
-    }
-    let open = null;
-    function runDetails(id) {
-        const w = window.bastionDialog('Auftrag', 'wide'), body = el('div'); w.ok.remove(); w.cancel.textContent = 'Schließen'; w.content.append(body);
-        w.d.dataset.noDirty = '';
-        open = () => {
-            const r = data.runs.find(r => r.id === id); if (!r) { w.d.close(); return; }
-            const t = el('table', 'devices live-table'), b = el('tbody'); t.dataset.cols = 'mt-run';
-            t.append(el('thead', null, el('tr', null, ...['Welle', 'Router', 'Zustand', 'Ergebnis', 'Zeit'].map(h => el('th', h === 'Welle' ? 'num' : null, h)))), b);
-            for (const i of r.items) {
-                const what = el('td', null, i.from && i.to && i.from !== i.to && raw('div', null, `${i.from} → ${i.to}`), i.message && el('div', i.state === 'failed' ? 'danger-text' : null, i.message));
-                if (i.output) { const d = el('details', null, el('summary', null, 'Ausgabe'), raw('pre', 'mt-output', i.output)); what.append(d); }
-                if (!what.childNodes.length) what.append(el('span', 'muted', '—'));
-                b.append(el('tr', null, el('td', 'num', String(i.wave)), el('td', 'host', link(i.id, i.name)), el('td', null, badge(...Steps[i.state])), what, time(i.at)));
-            }
-            const info = [r.next && r.state === 'running' && `${bastionSay('Nächste Welle')}: ${stamp(r.next)}`, r.hidden > 0 && `${r.hidden} ${bastionSay('weitere Router darfst du nicht sehen')}`].filter(Boolean);
-            body.replaceChildren(raw('h4', null, r.title), el('p', null, badge(...States[r.state]), ' ', el('span', 'muted', info.join(' · '))), el('div', 'table-scroll', t));
-        };
-        open();
-        w.d.addEventListener('close', () => { open = null; });
     }
 
     // ---- Vorlagen ----
@@ -205,50 +150,9 @@
     }
 
     // ---- Seite ----
-    const built = new Map();
-    function build(key) {
-        const v = Views[key], t = el('table', 'devices live-table mt-table'), body = el('tbody'), head = el('tr'), wrap = el('div', 'table-scroll', t);
-        t.dataset.cols = 'mta-' + key;
-        if (v.bulk) head.append(el('th', 'sel'));
-        v.heads.forEach(h => { const th = el('th', ['CPU', 'Geräte'].includes(h) ? 'num' : h === '' ? 'live-actions' : null, h); if (h === '') th.dataset.filter = 'off'; if (['Gesichert', 'Erstellt', 'Beginn', 'Ende', 'Geändert'].includes(h)) th.dataset.date = ''; head.append(th); });
-        t.append(el('thead', null, head), body);
-        const box = el('div', null, wrap), foot = window.bastionPaging.footerAfter(wrap, 'mta-' + key, () => draw()), picks = v.bulk && window.bastionBulk(t, v.bulk);
-        let items = [];
-        const f = window.bastionFilter.attach(t, { items: () => items, row: x => v.row(x, picks), change: () => { foot.reset(); draw(); } });
-        const match = l => { const words = filter.value.trim().toLowerCase().split(/\s+/).filter(Boolean); return words.length ? l.filter(x => { const s = JSON.stringify(Object.values(x)).toLowerCase(); return words.every(w => s.includes(w)); }) : l; };
-        function draw() {
-            items = v.items();
-            const list = foot.slice(f.apply(match(items)));
-            body.replaceChildren(...list.map(x => v.row(x, picks)));
-            if (!list.length) { const none = el('td', 'empty-row', items.length ? 'Nichts passt zum Filter.' : v.empty); none.colSpan = head.children.length; body.append(el('tr', null, none)); }
-        }
-        return { box, draw };
-    }
-    function render() {
-        const v = Views[shown];
-        $$('[data-mta]').forEach(b => { b.setAttribute('aria-current', String(b.dataset.mta === shown)); b.querySelector('.sys-count').textContent = Views[b.dataset.mta].items().length || ''; });
-        $('[data-mta-title]').textContent = v.label; $('[data-mta-text]').textContent = v.text ?? ''; $('[data-mta-pick]').value = shown;
-        tools.replaceChildren(...(shown === 'templates' ? [button('Neue Vorlage', 'small', newTemplate)] : []));
-        if (!built.has(shown)) built.set(shown, build(shown));
-        const b = built.get(shown);
-        if (b.box.parentElement !== pane) pane.replaceChildren(b.box);
-        b.draw(); open?.();
-    }
-    let timer;
-    async function load() {
-        clearTimeout(timer);
-        try { data = await call('?handler=Data'); } catch (e) { window.bastionToast(e.message, 'error'); return; }
-        render();
-        // Solange ein Auftrag läuft, bleibt die Seite von selbst aktuell. Eine offene Auswahl stört das nicht.
-        if (data.runs.some(r => ['running', 'waiting'].includes(r.state))) timer = setTimeout(load, 8000);
-    }
-    function show(key) { shown = key; filter.value = ''; history.replaceState(null, '', '#' + key); render(); window.dispatchEvent(new Event('resize')); }
-    $('[data-mta-pick]').replaceChildren(...$$('[data-mta]').map(b => new Option(b.querySelector('span').textContent, b.dataset.mta)));
-    $('[data-mta-pick]').addEventListener('change', e => show(e.target.value));
-    $$('[data-mta]').forEach(b => b.addEventListener('click', () => show(b.dataset.mta)));
-    filter.addEventListener('input', () => data && render());
+    const { load, show } = pages({
+        key: 'mta', views: Views, start: 'routers', drawn: orders.refresh,
+        async load() { data = await call('?handler=Data'); return data.runs.some(r => ['running', 'waiting'].includes(r.state)); },
+    });
     if (flag('adopt')) $('[data-mta-head]').append(button('Befehle für den Router', 'secondary', commands), button('Router einrichten', '', () => adopt()));
-    const wanted = location.hash.slice(1); if (Views[wanted] && $(`[data-mta="${wanted}"]`)) shown = wanted;
-    window.addEventListener('hashchange', () => { const a = location.hash.slice(1); if (a !== shown && Views[a] && $(`[data-mta="${a}"]`)) show(a); });
-    load();
 })();
