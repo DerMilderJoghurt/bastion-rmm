@@ -23,9 +23,9 @@
         <p class="muted">Lege deinen Benutzer an. Er bekommt den vollen Zugriff, weitere Benutzer legst du danach unter „Benutzer“ an.</p>
         <label>Benutzername <input asp-for="Username" autocomplete="username" /></label>
         <label>Anzeigename <input asp-for="DisplayName" autocomplete="name" /></label>
-        <label>Passwort <input asp-for="Password" type="password" autocomplete="new-password" minlength="@PasswordPolicy.MinLength" /></label>
+        <label>Passwort <input asp-for="Password" type="password" autocomplete="new-password" minlength="@PasswordPolicy.Current.MinLength" /></label>
         <label>Passwort wiederholen <input asp-for="Password2" type="password" autocomplete="new-password" /></label>
-        <p class="muted fine">Mindestens @PasswordPolicy.MinLength Zeichen.</p>
+        <p class="muted fine">@(PasswordPolicy.Current.Text).</p>
     </fieldset>
     <fieldset data-setup-step="3">
         <p class="muted">In dieser Zeitzone zeigt Bastion alle Zeiten. Du kannst sie später unter Einstellungen, Allgemein ändern.</p>

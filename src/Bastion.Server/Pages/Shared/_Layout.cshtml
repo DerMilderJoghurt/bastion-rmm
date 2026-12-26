@@ -67,7 +67,8 @@
             new("Sicherheit", "/security", "M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z", ActiveAny("/security"), Has(Bastion.Server.Users.Permissions.VulnerabilitiesView)),
         ]),
         new NavGroup("admin", "Verwaltung", "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z", [
-            new("Benutzer", "/users", "M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3", ActiveAny("/users"), Global(Bastion.Server.Users.Permissions.UsersView)),
+            new("Benutzer", "/users", "M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3", ActiveAny("/users/logins") is { Length: > 0 } ? "" : ActiveAny("/users"), Global(Bastion.Server.Users.Permissions.UsersView)),
+            new("Anmeldungen", "/users/logins", "M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M4 12h10M10 8l4 4-4 4", ActiveAny("/users/logins"), Global(Bastion.Server.Users.Permissions.UsersView), Count: Global(Bastion.Server.Users.Permissions.UsersView) ? await Bastion.Server.Users.LoginLog.OpenAsync(Db, Context.RequestAborted) : 0),
             new("Installations-Tokens", "/install-tokens", "M21 2l-2 2M15.5 7.5l3 3L22 7l-3-3M11.4 11.6a5 5 0 1 1-7 7 5 5 0 0 1 7-7zM11.4 11.6L15.5 7.5", ActiveAny("/install-tokens"), Has(Bastion.Server.Users.Permissions.TokensView)),
             new("Berichte", null, "M4 20V10M10 20V4M16 20v-7M22 20H2", "", devices),
             new("Einstellungen", Global(Bastion.Server.Users.Permissions.CustomFieldsManage) ? "/settings" : Global(Bastion.Server.Users.Permissions.SettingsManage) ? "/settings/monitoring" : Global(Bastion.Server.Users.Permissions.AgentsRelease) ? "/settings/agent-version" : Global(Bastion.Server.Users.Permissions.TagsManage) ? "/settings/tags" : Global(Bastion.Server.Users.Permissions.UsersView) ? "/settings/roles" : "/settings/checks", "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4", ActiveAny("/settings"), Global(Bastion.Server.Users.Permissions.CustomFieldsManage) || Global(Bastion.Server.Users.Permissions.TagsManage) || Global(Bastion.Server.Users.Permissions.SettingsManage) || Global(Bastion.Server.Users.Permissions.AgentsRelease) || Global(Bastion.Server.Users.Permissions.UsersView) || Global(Bastion.Server.Users.Permissions.ChecksView)),
@@ -75,7 +76,7 @@
     };
 }
 @functions {
-    private sealed record NavItem(string Title, string? Href, string Icon, string Active, bool Show, bool Unread = false);
+    private sealed record NavItem(string Title, string? Href, string Icon, string Active, bool Show, bool Unread = false, int Count = 0);
     private sealed record NavGroup(string Key, string Title, string Icon, NavItem[] Items);
 }
 <!DOCTYPE html>
@@ -175,7 +176,7 @@ else if (signedIn)
                             else
                             {
                                 <a class="@item.Active" href="@item.Href" data-tip-side="@item.Title">
-                                    @Html.Raw(Icon(item.Icon))<span class="nav-label">@item.Title</span>@if (item.Unread) { <b class="nav-count" data-chat-count hidden></b> }
+                                    @Html.Raw(Icon(item.Icon))<span class="nav-label">@item.Title</span>@if (item.Unread) { <b class="nav-count" data-chat-count hidden></b> } else if (item.Count > 0) { <b class="nav-count" data-tip="Unbestätigte Fehlversuche">@(item.Count > 99 ? "99+" : item.Count)</b> }
                                 </a>
                             }
                         }

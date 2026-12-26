@@ -51,6 +51,8 @@ services:
       Bastion__Tls__SelfSignedNames: ${BASTION_HOSTNAME:-}
       # IP des Reverse Proxys (z. B. OPNsense mit Caddy), dessen X-Forwarded-Header übernommen werden.
       Bastion__TrustedProxies: ${BASTION_TRUSTED_PROXIES:-}
+      # Notausgang: „off“ schaltet Länderregel, Erlaubt- und Sperrliste ab, wenn sich alle ausgesperrt haben.
+      Bastion__AccessRules: ${BASTION_ACCESS_RULES:-on}
       # Öffentliche Adresse für die Installationsbefehle der Agents, z. B. https://rmm.example.de.
       # Leer: wird aus der Anfrage abgeleitet.
       Bastion__PublicUrl: ${BASTION_PUBLIC_URL:-}

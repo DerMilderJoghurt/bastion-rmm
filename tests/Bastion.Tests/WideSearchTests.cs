@@ -7,7 +7,7 @@ namespace Bastion.Tests;
 /// <summary>Erweiterte Suche (0.70.0): einzelne Schalter, Rechte und angefangene CVE-Nummern.</summary>
 public class WideSearchTests
 {
-    private static readonly SettingsIndex Index = new(null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!);
+    private static readonly SettingsIndex Index = new(null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!);
 
     [Fact]
     public void Every_setting_exists_on_its_page()
@@ -41,6 +41,8 @@ public class WideSearchTests
     [InlineData("scans gleich", "Gleichzeitige Scans")]
     [InlineData("chat firma", "Name deiner Firma im Chat")]
     [InlineData("activity", "Activity Feed aufbewahren")]
+    [InlineData("geoblocking", "Aus welchen Ländern man Zugriff hat")]
+    [InlineData("kontosperre anzahl", "Konto sperren nach Fehlversuchen")]
     public void Settings_are_found_by_words_in_any_order(string text, string title) => Assert.Contains(Index.All, s => s.Title == title && s.Matches(text));
 
     [Fact]

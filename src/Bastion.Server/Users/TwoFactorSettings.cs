@@ -12,7 +12,14 @@ public sealed class TwoFactorSettings
     private const string Key = "signin.2fa";
     /// <summary>Regeln je Benutzer, wie sie in Formularen stehen.</summary>
     public const string Global = "global", Always = "required", Never = "exempt";
-    private volatile bool _required;
+    private volatile bool _required, _forNew;
+
+    /// <summary>Wer neu angelegt wird, bekommt die Pflicht gleich mit (ab 0.89.0). Vorhandene Benutzer bleiben, wie sie sind.</summary>
+    public bool ForNew => _forNew;
+    /// <summary>Vorauswahl beim Anlegen eines Benutzers.</summary>
+    public string NewRule => _forNew ? Always : Global;
+    /// <summary>„off“, „new“ oder „all“.</summary>
+    public string Mode => _required ? "all" : _forNew ? "new" : "off";
 
     /// <summary>Gilt die Pflicht für alle ohne Ausnahme?</summary>
     public bool Required { get => _required; internal init => _required = value; }
@@ -31,14 +38,17 @@ public sealed class TwoFactorSettings
     }
 
     public async Task LoadAsync(BastionDbContext db, CancellationToken ct = default)
-        => _required = await db.Settings.AsNoTracking().Where(s => s.Key == Key).Select(s => s.Value).FirstOrDefaultAsync(ct) == "1";
+    {
+        var value = await db.Settings.AsNoTracking().Where(s => s.Key == Key).Select(s => s.Value).FirstOrDefaultAsync(ct);
+        (_required, _forNew) = (value == "1", value == "new");
+    }
 
-    public async Task SaveAsync(BastionDbContext db, bool required, CancellationToken ct)
+    public async Task SaveAsync(BastionDbContext db, string mode, CancellationToken ct)
     {
         var row = await db.Settings.FirstOrDefaultAsync(s => s.Key == Key, ct);
         if (row is null) db.Settings.Add(row = new SettingEntity { Key = Key });
-        row.Value = required ? "1" : "0";
+        row.Value = mode switch { "all" => "1", "new" => "new", _ => "0" };
         await db.SaveChangesAsync(ct);
-        _required = required;
+        (_required, _forNew) = (mode == "all", mode == "new");
     }
 }

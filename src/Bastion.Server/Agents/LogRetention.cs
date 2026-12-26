@@ -16,13 +16,14 @@ public sealed record LogArea(string Key, string Label, string Description, strin
 /// <summary>Wie lange Verläufe aufbewahrt werden (ab 0.69.0, vorher fest). 0 = unbegrenzt.</summary>
 public sealed class LogRetention
 {
-    public const string Activity = "activity", Changes = "changes", Speed = "speedtests", Availability = "availability", Updates = "updates", InstallErrors = "installerrors", Traffic = "traffic", Vulnerabilities = "vulnerabilities", Chat = "chat", Notices = "notices", Checks = "checks", AgentLogs = "agentlogs";
+    public const string Activity = "activity", Changes = "changes", Speed = "speedtests", Availability = "availability", Updates = "updates", InstallErrors = "installerrors", Traffic = "traffic", Logins = "logins", Vulnerabilities = "vulnerabilities", Chat = "chat", Notices = "notices", Checks = "checks", AgentLogs = "agentlogs";
     // Cockpit und Geräteseite rechnen mit 30 Tagen, kürzer geht es deshalb nicht.
     private static readonly int[] Common = [30, 60, 90, 180, 365, 730, 1825, 0];
 
     public static readonly IReadOnlyList<LogArea> Areas =
     [
         new(Activity, "Activity Feed", "Wer wann was getan hat, samt Anmeldungen und Zeiten", "audit_log", 365, Common),
+        new(Logins, "Anmeldeverlauf", "Anmeldungen und Fehlversuche mit Adresse, Land und Browser", "login_attempts", 365, Common),
         new(Changes, "Änderungen", "Änderungen an Software, Hardware und System. Einträge zu BitLocker bleiben immer erhalten.", "device_changes", 365, Common),
         new(Speed, "Speedtests", "Ergebnisse der Speedtests", "speed_tests", 365, Common),
         new(Availability, "Verfügbarkeit", "Wann Geräte online und offline waren", "agent_availability", 90, Common),
@@ -94,6 +95,7 @@ public sealed class LogRetention
             Availability => Both(Run(db.Availability.Where(x => x.EndUtc != null && x.EndUtc < limit && db.Availability.Any(o => o.AgentId == x.AgentId && o.StartUtc > x.StartUtc))),
                 () => Run(db.MaintenancePeriods.Where(x => x.EndUtc < limit))),
             Activity => Both(Run(db.AuditLog.Where(x => x.TimeUtc < limit)), () => Run(db.WorkTimes.Where(x => x.StartUtc < limit && (x.EndUtc != null || x.Unknown)))),
+            Logins => Run(db.LoginAttempts.Where(x => x.AtUtc < limit)),
             Updates => Run(db.UpdateEvents.Where(x => x.AtUtc < limit)),
             InstallErrors => Run(db.InstallFailures.Where(x => x.AtUtc < limit)),
             Changes => Run(db.DeviceChanges.Where(x => x.AtUtc < limit && x.Area != DeviceChanges.BitLocker)),

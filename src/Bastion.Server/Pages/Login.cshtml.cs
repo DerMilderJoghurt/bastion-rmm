@@ -12,7 +12,7 @@ namespace Bastion.Server.Pages;
 /// <summary>Anmeldung mit Benutzername und Passwort. Mit 2FA geht es danach auf /login/2fa weiter. Ein Passkey, der die Person selbst prüft, ersetzt beides (ab 0.68.8).</summary>
 [AllowAnonymous]
 [EnableRateLimiting(RateLimits.Login)]
-public sealed class LoginModel(UserService users, AuditLog audit, BastionDbContext db, SetupState setup, WebAuthn webAuthn, Demo.DemoMode demo, ILogger<LoginModel> logger) : PageModel
+public sealed class LoginModel(UserService users, LoginLog log, BastionDbContext db, SetupState setup, WebAuthn webAuthn, Demo.DemoMode demo, ILogger<LoginModel> logger) : PageModel
 {
     public string ReturnUrl { get; private set; } = "/";
     [BindProperty] public string Username { get; set; } = "";
@@ -46,13 +46,13 @@ public sealed class LoginModel(UserService users, AuditLog audit, BastionDbConte
         {
             case UserService.LoginResult.Locked:
                 logger.LogWarning("Anmeldung für gesperrtes Konto {User} von {Ip}", Username, HttpContext.Connection.RemoteIpAddress);
-                await audit.WriteAsAsync(user?.Id, Username, "login.locked", Username, error: "Zu viele Fehlversuche");
-                Error = "Zu viele Fehlversuche. Das Konto ist für einige Minuten gesperrt.";
+                await log.WriteAsync(user?.Id, Username, "login.locked", Username, error: "Zu viele Fehlversuche");
+                Error = UserService.LockedText(user);
                 return Page();
             case UserService.LoginResult.Invalid:
             case UserService.LoginResult.Disabled:
                 logger.LogWarning("Fehlgeschlagene Anmeldung für {User} von {Ip}", Username, HttpContext.Connection.RemoteIpAddress);
-                await audit.WriteAsAsync(user?.Id, Username, "login.failed", Username, error: result == UserService.LoginResult.Disabled ? "Konto deaktiviert" : "Benutzername oder Passwort falsch");
+                await log.WriteAsync(user?.Id, Username, "login.failed", Username, error: result == UserService.LoginResult.Disabled ? "Konto deaktiviert" : "Benutzername oder Passwort falsch");
                 Error = "Benutzername oder Passwort falsch.";
                 return Page();
         }
@@ -64,7 +64,7 @@ public sealed class LoginModel(UserService users, AuditLog audit, BastionDbConte
             return RedirectToPage("/LoginTwoFactor", new { returnUrl = target });
         }
         await users.SignInAsync(HttpContext, user!, ct);
-        await audit.WriteAsAsync(user!.Id, user.Username, "login", user, "Passwort");
+        await log.WriteAsync(user!.Id, user.Username, "login", user, "Passwort");
         return LocalRedirect(target);
     }
 
@@ -76,7 +76,7 @@ public sealed class LoginModel(UserService users, AuditLog audit, BastionDbConte
 
     /// <summary>Optionen für die Anmeldung nur mit Passkey, ohne Benutzername.</summary>
     public IActionResult OnPostPasskeyOptions()
-        => webAuthn.BeginLogin(WebAuthn.RpIdOf(Request)) is { } login ? new JsonResult(new { requestId = login.RequestId, options = login.Options }) : StatusCode(StatusCodes.Status503ServiceUnavailable);
+        => webAuthn.BeginLogin(webAuthn.RpIdOf(Request)) is { } login ? new JsonResult(new { requestId = login.RequestId, options = login.Options }) : StatusCode(StatusCodes.Status503ServiceUnavailable);
 
     public sealed record PasskeyInput(string? RequestId, string? Id, string? UserHandle, string? ClientDataJson, string? AuthenticatorData, string? Signature, string? ReturnUrl);
 
@@ -89,31 +89,31 @@ public sealed class LoginModel(UserService users, AuditLog audit, BastionDbConte
         if (passkey is null || user is null || !handle.AsSpan().SequenceEqual(user.Id.ToByteArray()))
         {
             logger.LogWarning("Anmeldung mit unbekanntem Passkey von {Ip}", HttpContext.Connection.RemoteIpAddress);
-            await audit.WriteAsAsync(null, "", "login.failed", "", error: "Unbekannter Passkey");
+            await log.WriteAsync(null, "", "login.failed", "", error: "Unbekannter Passkey");
             return Denied(Unknown);
         }
         if (user.LockedUntilUtc > DateTimeOffset.UtcNow)
         {
-            await audit.WriteAsAsync(user.Id, user.Username, "login.locked", user, "Passkey", error: "Zu viele Fehlversuche");
-            return Denied("Zu viele Fehlversuche. Das Konto ist für einige Minuten gesperrt.");
+            await log.WriteAsync(user.Id, user.Username, "login.locked", user, "Passkey", error: "Zu viele Fehlversuche");
+            return Denied(UserService.LockedText(user));
         }
         var checkedKey = webAuthn.FinishLogin(input.RequestId, passkey.PublicKey, passkey.SignCount, input.ClientDataJson, input.AuthenticatorData, input.Signature, WebAuthn.OriginCheck(Request));
         if (checkedKey is not { } result || user.Disabled)
         {
             // Ein abgelaufener oder falscher Versuch zählt wie ein falsches Kennwort.
             if (!user.Disabled) await users.RegisterFailureAsync(user, ct);
-            await audit.WriteAsAsync(user.Id, user.Username, "login.failed", user, $"Passkey „{passkey.Name}“", error: user.Disabled ? "Konto deaktiviert" : "Passkey nicht akzeptiert");
+            await log.WriteAsync(user.Id, user.Username, "login.failed", user, $"Passkey „{passkey.Name}“", error: user.Disabled ? "Konto deaktiviert" : "Passkey nicht akzeptiert");
             return Denied("Der Passkey wurde nicht akzeptiert. Bitte noch einmal versuchen.");
         }
         if (!result.Verified)
         {
-            await audit.WriteAsAsync(user.Id, user.Username, "login.failed", user, $"Passkey „{passkey.Name}“", error: "Passkey ohne PIN, Fingerabdruck oder Gesicht");
+            await log.WriteAsync(user.Id, user.Username, "login.failed", user, $"Passkey „{passkey.Name}“", error: "Passkey ohne PIN, Fingerabdruck oder Gesicht", counts: false);
             return Denied("Dieser Passkey fragt weder PIN noch Fingerabdruck oder Gesicht ab. Melde dich mit Benutzername und Passwort an, dort gilt er weiter als zweiter Faktor.");
         }
         passkey.SignCount = result.SignCount;
         passkey.LastUsedUtc = DateTimeOffset.UtcNow;
         await users.SignInAsync(HttpContext, user, ct);
-        await audit.WriteAsAsync(user.Id, user.Username, "login", user, $"Passkey „{passkey.Name}“ ohne Kennwort");
+        await log.WriteAsync(user.Id, user.Username, "login", user, $"Passkey „{passkey.Name}“ ohne Kennwort");
         return new JsonResult(new { ok = true, redirect = Local(input.ReturnUrl) });
 
         JsonResult Denied(string error) => new(new { ok = false, error });

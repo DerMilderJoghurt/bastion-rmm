@@ -58,6 +58,8 @@ public static class GeoCountries
     }
 
     public static string Name(string? code) => code is { Length: 2 } ? In("de-DE").GetValueOrDefault(code, code) : "";
+    /// <summary>Ist das ein Kürzel aus der Liste?</summary>
+    public static bool Known(string code) => In("de-DE").ContainsKey(code);
     /// <summary>„Deutschland“, „Germany“, „DEU“, „D“ → „DE“.</summary>
     public static string? Code(string? text) => text?.Trim() is { Length: > 0 } t ? Codes.GetValueOrDefault(t) : null;
 

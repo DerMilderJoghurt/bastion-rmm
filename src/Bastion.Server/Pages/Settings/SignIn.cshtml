@@ -4,10 +4,37 @@
 @{
     Layout = "_AdminLayout";
     ViewData["Title"] = "Anmeldung";
+    var login = Model.Login;
 }
 <div class="page-head"><div><h1>Anmeldung</h1></div></div>
 
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
+@if (Model.Error is not null) { <div class="notice warn-box" data-toast="error">@Model.Error</div> }
+
+<section class="card block">
+    <h2 class="block-title">Konto sperren</h2>
+    <p class="muted">Sperrt ein Konto nach zu vielen falschen Kennwörtern oder Codes, egal von welcher Adresse. Adressen sperrst du unter <a href="/settings/access">Zugriff</a>.</p>
+    <form method="post" asp-page-handler="Lock" class="limit-form" data-draft="kontosperre">
+        <label class="limit-row"><span><strong>Sperren nach</strong><span class="muted fine">Eine erfolgreiche Anmeldung setzt die Zählung zurück</span></span>
+            <select name="attempts" class="select" data-duration="attempts" data-min="1" data-max="@LoginRules.MaxAttempts" data-value="@login.Attempts"><option value="0">Nie</option>@foreach (var n in LoginRules.AttemptChoices) { <option value="@n">@n Fehlversuchen</option> }</select></label>
+        <label class="limit-row"><span><strong>Dauer der Sperre</strong><span class="muted fine">Aufheben geht jederzeit in der <a href="/users">Benutzer-Verwaltung</a>. Der letzte Benutzer mit Vollzugriff ist höchstens 15 Minuten gesperrt.</span></span>
+            <select name="lockMinutes" class="select" data-duration="minutes" data-min="1" data-max="@AccessRules.MaxMinutes" data-value="@login.Minutes">@foreach (var n in LoginRules.MinuteChoices) { <option value="@n">@AccessRules.Span(n)</option> }<option value="0">Bis zur Freigabe</option></select></label>
+        <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
+    </form>
+</section>
+
+<section class="card block">
+    <h2 class="block-title">Kennwörter</h2>
+    <p class="muted">Was ein neues Kennwort mindestens enthalten muss. Vorhandene Kennwörter bleiben gültig, bis sie jemand ändert.</p>
+    <form method="post" asp-page-handler="Password" class="limit-form" data-draft="kennwortregeln">
+        <label class="limit-row"><span><strong>Mindestlänge</strong><span class="muted fine">@PasswordDemand.Least bis @PasswordDemand.Most Zeichen</span></span><input type="number" name="minLength" value="@login.Demand.MinLength" min="@PasswordDemand.Least" max="@PasswordDemand.Most" required /></label>
+        <label class="limit-row"><span><strong>Großbuchstaben</strong></span><input type="number" name="upper" value="@login.Demand.Upper" min="0" max="@PasswordDemand.MostOfOne" required /></label>
+        <label class="limit-row"><span><strong>Kleinbuchstaben</strong></span><input type="number" name="lower" value="@login.Demand.Lower" min="0" max="@PasswordDemand.MostOfOne" required /></label>
+        <label class="limit-row"><span><strong>Zahlen</strong></span><input type="number" name="digits" value="@login.Demand.Digits" min="0" max="@PasswordDemand.MostOfOne" required /></label>
+        <label class="limit-row"><span><strong>Sonderzeichen</strong></span><input type="number" name="special" value="@login.Demand.Special" min="0" max="@PasswordDemand.MostOfOne" required /></label>
+        <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
+    </form>
+</section>
 
 <section class="card block">
     <h2 class="block-title">Automatisch abmelden</h2>
@@ -21,9 +48,15 @@
 
 <section class="card block">
     <h2 class="block-title">Zwei-Faktor-Anmeldung (2FA)</h2>
-    <p class="muted">Ist die Pflicht an, muss jeder eine Authenticator-App oder einen Passkey haben. Wer noch nichts eingerichtet hat, wird bei der nächsten Seite oder Anmeldung danach gefragt und kommt vorher nicht weiter. Ausgesperrt wird dabei niemand.</p>
+    <p class="muted">Wer 2FA haben muss, braucht eine Authenticator-App oder einen Passkey. Wer noch nichts eingerichtet hat, wird bei der nächsten Seite oder Anmeldung danach gefragt und kommt vorher nicht weiter. Ausgesperrt wird dabei niemand.</p>
     <form method="post" asp-page-handler="TwoFactor" class="company-form" data-draft="2fa">
-        <label class="asg-switch"><input type="checkbox" role="switch" name="required" value="true" checked="@Model.TwoFactor" /><span class="asg-switch-track"></span> 2FA ist für alle Benutzer Pflicht</label>
+        <label class="field">2FA ist Pflicht für
+            <select name="mode" class="select">
+                <option value="off" selected="@(Model.TwoFactor == "off")">Niemanden, freiwillig</option>
+                <option value="new" selected="@(Model.TwoFactor == "new")">Neue Benutzer</option>
+                <option value="all" selected="@(Model.TwoFactor == "all")">Alle Benutzer</option>
+            </select></label>
+        <p class="muted fine">„Neue Benutzer“: Beim Anlegen ist die Pflicht schon ausgewählt, für vorhandene Benutzer ändert sich nichts.</p>
         @if (Model.SeesUsers)
         {
             <dl class="mini">
@@ -32,6 +65,43 @@
             </dl>
         }
         <p class="muted fine">Einzelne Benutzer nimmst du in der <a href="/users">Benutzer-Verwaltung</a> von der Pflicht aus, über „…“ oder auf der Seite des Benutzers.</p>
+        <div class="form-actions ui-actions"><button type="submit" class="button">Speichern</button></div>
+    </form>
+</section>
+
+<section class="card block">
+    <h2 class="block-title">Meldungen</h2>
+    <p class="muted">Bastion schickt eine Nachricht, wenn sich jemand vergeblich anmeldet oder gesperrt wird. Wohin, steht unter <a href="/settings/notifications">Benachrichtigungen</a>.</p>
+    @if (!Model.CanNotify) { <div class="notice warn-box">Zurzeit ist kein Weg eingerichtet, es geht also nichts hinaus. <a href="/settings/notifications">Jetzt einrichten</a></div> }
+    <form method="post" asp-page-handler="Alerts" class="limit-form" data-draft="anmeldemeldungen">
+        <label class="limit-row wide"><span><strong>Melden</strong><span class="muted fine">Eine Sperre meldet Bastion immer sofort</span></span>
+            <select name="alerts" class="select">
+                <option value="@LoginRules.AlertsOff" selected="@(login.Alerts == LoginRules.AlertsOff)">Nichts</option>
+                <option value="@LoginRules.AlertsLocks" selected="@(login.Alerts == LoginRules.AlertsLocks)">Nur Sperren</option>
+                <option value="@LoginRules.AlertsAll" selected="@(login.Alerts == LoginRules.AlertsAll)">Fehlversuche und Sperren</option>
+            </select></label>
+        <label class="limit-row"><span><strong>Fehlversuche höchstens alle</strong><span class="muted fine">Weitere sammelt Bastion und schickt sie danach zusammen</span></span>
+            <select name="alertMinutes" class="select" data-duration="minutes" data-min="1" data-max="1440" data-value="@login.AlertMinutes">@foreach (var n in LoginRules.AlertChoices) { <option value="@n">@AccessRules.Span(n)</option> }</select></label>
+        <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
+    </form>
+</section>
+
+<section class="card block">
+    <h2 class="block-title">Passkeys</h2>
+    <p class="muted">Ein Passkey gehört zu einer Domain. Öffnest du Bastion unter mehreren Namen, etwa <code>rmm.example.de</code> und <code>intern.rmm.example.de</code>, trag hier die gemeinsame Adresse ein, dann gilt derselbe Passkey unter beiden.</p>
+    <form method="post" asp-page-handler="Address" class="company-form" data-draft="passkey-adresse">
+        <label class="field">Öffentliche Adresse <input name="address" value="@login.Address" maxlength="253" spellcheck="false" autocomplete="off" inputmode="url" placeholder="https://rmm.example.de" /></label>
+        <p class="muted fine">Leer gilt die Adresse, unter der du Bastion gerade geöffnet hast@(Model.Here is { Length: > 0 } here ? $", also {here}" : ""). <strong>Änderst du die Domain, gehen Passkeys der alten nicht mehr.</strong> Jeder richtet seine dann neu ein und meldet sich bis dahin mit Kennwort an.</p>
+        <div class="form-actions ui-actions"><button type="submit" class="button" data-address-save>Speichern</button></div>
+    </form>
+</section>
+
+<section class="card block">
+    <h2 class="block-title">In andere Seiten einbetten</h2>
+    <p class="muted">Welche Seiten Bastion in einem Rahmen (iframe) zeigen dürfen, zum Beispiel ein Dashboard. Allen anderen verbietet es der Browser. So kann niemand Bastion unsichtbar über seine Seite legen und dich zu Klicks verleiten.</p>
+    <form method="post" asp-page-handler="Embed" class="company-form" data-draft="einbetten">
+        <label class="field">Erlaubte Adressen, eine je Zeile <textarea name="embed" rows="3" maxlength="4000" spellcheck="false" class="mono boxed" placeholder="https://dashboard.example.de&#10;https://*.example.de">@login.Embed.Replace(' ', '\n')</textarea></label>
+        <p class="muted fine">Anmelden kannst du dich im Rahmen nur, wenn die andere Seite dieselbe Hauptdomain hat und beide https benutzen. Sonst behält der Browser die Anmeldung nicht.</p>
         <div class="form-actions ui-actions"><button type="submit" class="button">Speichern</button></div>
     </form>
 </section>

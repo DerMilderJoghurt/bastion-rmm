@@ -9,13 +9,13 @@ namespace Bastion.Server.Users;
 /// <summary>Warum eine Anmeldung endet.</summary>
 public static class SignOutReasons
 {
-    public const string Manual = "manual", Idle = "idle", Close = "close", Lock = "lock", Revoked = "revoked", Changed = "changed";
+    public const string Manual = "manual", Idle = "idle", Close = "close", Lock = "lock", Revoked = "revoked", Changed = "changed", Blocked = "blocked";
 
     /// <summary>Für den Activity Feed.</summary>
     public static string Feed(string reason, SignOutRule rule) => reason switch
     {
         Idle => $"{rule.TimeText} ohne Eingabe", Close => "Bastion war in keinem Tab mehr geöffnet", Lock => "PC wurde gesperrt",
-        Changed => "Passwort, Zwei-Faktor-Anmeldung oder Konto geändert", _ => "",
+        Blocked => "Adresse nicht mehr erlaubt", Changed => "Passwort, Zwei-Faktor-Anmeldung oder Konto geändert", _ => "",
     };
 
     /// <summary>Für die Anmeldeseite; null = nichts dazu sagen.</summary>

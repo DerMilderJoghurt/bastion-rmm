@@ -13,7 +13,7 @@ namespace Bastion.Server.Users;
 /// nicht ausgewertet („none“): Bastion vertraut dem Schlüssel, den der angemeldete Benutzer selbst hinzufügt.
 /// Unterstützt ES256, EdDSA und RS256.
 /// </summary>
-public sealed class WebAuthn(TimeProvider time, Bastion.Server.Branding.BrandSettings brand)
+public sealed class WebAuthn(TimeProvider time, Bastion.Server.Branding.BrandSettings brand, LoginRules? rules = null)
 {
     private const int MaxPending = 20_000;
     private static readonly TimeSpan ChallengeLifetime = TimeSpan.FromMinutes(3);
@@ -269,5 +269,5 @@ public sealed class WebAuthn(TimeProvider time, Bastion.Server.Branding.BrandSet
                          && (uri.Scheme == "https" || uri.Scheme == "http" && uri.IsLoopback);
     }
 
-    public static string RpIdOf(HttpRequest request) => request.Host.Host;
+    public string RpIdOf(HttpRequest request) => rules?.PasskeyDomain(request.Host.Host) ?? request.Host.Host;
 }

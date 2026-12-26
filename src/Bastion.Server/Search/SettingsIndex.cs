@@ -27,16 +27,16 @@ public sealed record SettingEntry(string Title, string Page, string Path, string
 
 /// <summary>Alle Einstellungen, die die Suche kennt. Ein Test prüft, dass es die Ziele auf den Seiten gibt.</summary>
 public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inventory, InventorySync sync, PublicIpSettings publicIp, RebootRules reboots, LogRetention retention, AgentLogs agentLogs, VulnFeeds feeds, VulnScans scans, ScanPlans plans,
-    InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, Sensors.SensorUpdates sensorUpdates, ToolUpdates toolUpdates, SignOutSettings signOut, TwoFactorSettings twoFactor, Branding.BrandSettings brand, Queue.QueueSettings queue, Geo.GeoData geo, Background.ToolSettings tools)
+    InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, Sensors.SensorUpdates sensorUpdates, ToolUpdates toolUpdates, SignOutSettings signOut, TwoFactorSettings twoFactor, LoginRules login, AccessGuard guard, ProxySettings proxies, Notifications.Notifier notifier, Branding.BrandSettings brand, Queue.QueueSettings queue, Geo.GeoData geo, Background.ToolSettings tools)
 {
     private static string Minutes(TimeSpan time) => $"{(int)time.TotalMinutes} Minuten";
     private static string Access(string value) => value switch { RemoteRule.Unattended => "Ohne Abfrage", RemoteRule.Ask => "Mit Abfrage", _ => "Aus" };
     private static string Every(int days) => days == 0 ? "Nie" : days == 1 ? "Täglich" : string.Create(CultureInfo.InvariantCulture, $"Alle {days} Tage");
 
-    public IReadOnlyList<SettingEntry> All { get; } = Build(offline, inventory, sync, publicIp, reboots, retention, agentLogs, feeds, scans, plans, interfaces, passwords, chat, groups, remote, rustDesk, rustDeskVersions, rollout, sensorUpdates, toolUpdates, signOut, twoFactor, brand, queue, geo, tools);
+    public IReadOnlyList<SettingEntry> All { get; } = Build(offline, inventory, sync, publicIp, reboots, retention, agentLogs, feeds, scans, plans, interfaces, passwords, chat, groups, remote, rustDesk, rustDeskVersions, rollout, sensorUpdates, toolUpdates, signOut, twoFactor, login, guard, proxies, notifier, brand, queue, geo, tools);
 
     private static List<SettingEntry> Build(OfflineSettings offline, InventorySettings inventory, InventorySync sync, PublicIpSettings publicIp, RebootRules reboots, LogRetention retention, AgentLogs agentLogs, VulnFeeds feeds, VulnScans scans, ScanPlans plans,
-        InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, Sensors.SensorUpdates sensorUpdates, ToolUpdates toolUpdates, SignOutSettings signOut, TwoFactorSettings twoFactor, Branding.BrandSettings brand, Queue.QueueSettings queue, Geo.GeoData geo, Background.ToolSettings tools)
+        InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, Sensors.SensorUpdates sensorUpdates, ToolUpdates toolUpdates, SignOutSettings signOut, TwoFactorSettings twoFactor, LoginRules login, AccessGuard guard, ProxySettings proxies, Notifications.Notifier notifier, Branding.BrandSettings brand, Queue.QueueSettings queue, Geo.GeoData geo, Background.ToolSettings tools)
     {
         var list = new List<SettingEntry>();
         void Page(string title, string path, string permission, params (string Title, string Control, string Words, Func<object?>? Value)[] entries)
@@ -64,7 +64,25 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Abmelden, wenn der Browser geschlossen wird", "close", "Automatisch abmelden Sitzung Tab", () => signOut.Current.Close),
             ("Abmelden, wenn der PC gesperrt wird", "lockPc", "Automatisch abmelden Sitzung Bildschirmsperre", () => signOut.Current.Lock),
             ("Abmelden ohne Eingabe nach", "minutes", "Automatisch abmelden Sitzung Zeit Inaktivität unbegrenzt", () => signOut.Current.TimeText),
-            ("2FA ist für alle Benutzer Pflicht", "required", "Zwei-Faktor Authenticator Passkey erzwingen Sicherheit", () => twoFactor.Required));
+            ("2FA ist Pflicht für", "mode", "Zwei-Faktor Authenticator Passkey erzwingen Sicherheit neue Benutzer alle", () => twoFactor.Mode switch { "all" => "Alle", "new" => "Neue Benutzer", _ => "Niemanden" }),
+            ("Konto sperren nach Fehlversuchen", "attempts", "Kontosperre Lockout falsches Kennwort Passwort Anzahl", () => login.Current.Attempts == 0 ? "Nie" : $"{login.Current.Attempts} Fehlversuche"),
+            ("Dauer der Kontosperre", "lockMinutes", "Lockout Freigabe entsperren", () => login.Current.Minutes == 0 ? "Bis zur Freigabe" : AccessRules.Span(login.Current.Minutes)),
+            ("Mindestlänge der Kennwörter", "minLength", "Kennwortregeln Passwort Richtlinie Großbuchstaben Zahlen Sonderzeichen", () => $"{login.Current.Demand.MinLength} Zeichen"),
+            ("Fehlgeschlagene Anmeldungen melden", "alerts", "Nachricht Telegram E-Mail Webhook Alarm Sperre", () => login.Current.Alerts switch { LoginRules.AlertsOff => "Nichts", LoginRules.AlertsLocks => "Nur Sperren", _ => "Fehlversuche und Sperren" }),
+            ("Öffentliche Adresse für Passkeys", "address", "WebAuthn Domain RP-ID", () => login.Current.Address.Length > 0 ? login.Current.Address : "Automatisch"),
+            ("In andere Seiten einbetten", "embed", "iframe Rahmen Dashboard Clickjacking", () => login.Current.Embed.Length > 0));
+        Page("Zugriff", "/settings/access", Permissions.SettingsManage,
+            ("Aus welchen Ländern man Zugriff hat", "countryMode", "Länderregel Land GeoIP Länder sperren erlauben Geoblocking", () => guard.Rules.CountryMode switch { AccessRules.Allow => "Nur bestimmte", AccessRules.Block => "Außer bestimmten", _ => "Alle" }),
+            ("Erlaubt-Liste für Adressen", "allowList", "IP Whitelist Allowlist Ausnahme DynDNS Hostname", () => $"{AccessRules.Lines(guard.Rules.AllowList).Count()} Einträge"),
+            ("Nur Adressen aus der Erlaubt-Liste zulassen", "onlyAllowed", "IP Whitelist Allowlist", () => guard.Rules.OnlyAllowed),
+            ("Adresse automatisch sperren nach", "attempts", "IP Fehlversuche Brute Force fail2ban Sperre", () => guard.Rules.Attempts == 0 ? "Nie" : $"{guard.Rules.Attempts} Fehlversuche"),
+            ("Sperrliste für Adressen", "Sperrliste", "IP Blacklist Blocklist sperren aufheben", () => $"{guard.Blocks.Count} gesperrt"),
+            ("Reverse Proxy vertrauen", "proxyList", "Caddy nginx Traefik X-Forwarded-For vertraute Proxys Adresse", () => proxies.Any),
+            ("Länder-Datenbank automatisch laden", "auto", "GeoIP DB-IP Zeitplan aktualisieren Uhrzeit", () => geo.Timing.Auto));
+        Page("Benachrichtigungen", "/settings/notifications", Permissions.SettingsManage,
+            ("Über Telegram benachrichtigen", "telegram", "Bot Token Chat Nachricht", () => notifier.Settings.Telegram),
+            ("Per E-Mail benachrichtigen", "mail", "SMTP Mailserver Nachricht", () => notifier.Settings.Mail),
+            ("Per Webhook benachrichtigen", "webhook", "Slack Discord Mattermost n8n Teams JSON", () => notifier.Settings.Webhook));
         Page("Überwachung", "/settings/monitoring?tab=services", Permissions.SettingsManage,
             ("Dienste vom Dienste-Check ausnehmen", "entries", "Ausgenommene Dienste ignorieren Windows-Dienst", null));
         Page("Überwachung", "/settings/monitoring?tab=availability", Permissions.SettingsManage,

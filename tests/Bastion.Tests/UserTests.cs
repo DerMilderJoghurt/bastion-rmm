@@ -310,7 +310,7 @@ public class WebAuthnTests
         Assert.False(check("https://other.example.com"));
         ctx.Request.Host = new Microsoft.AspNetCore.Http.HostString("localhost", 8080);
         Assert.True(WebAuthn.OriginCheck(ctx.Request)("http://localhost:8080"));
-        Assert.Equal("localhost", WebAuthn.RpIdOf(ctx.Request));
+        Assert.Equal("localhost", new WebAuthn(new FixedTime(), new Bastion.Server.Branding.BrandSettings()).RpIdOf(ctx.Request));
     }
 }
 

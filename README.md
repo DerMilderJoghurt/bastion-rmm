@@ -523,7 +523,7 @@ Ein Gerät gilt als **online**, wenn es eine offene Verbindung hat und der letzt
 
 ### Benutzer, Rechte und Zwei-Faktor-Anmeldung
 
-- **Benutzer** (`/users`) haben ein Passwort (PBKDF2-Hash, mindestens 10 Zeichen) und lassen sich deaktivieren. Nach 5 Fehlversuchen ist ein Konto 15 Minuten gesperrt.
+- **Benutzer** (`/users`) haben ein Passwort (PBKDF2-Hash) und lassen sich deaktivieren. Vorgegeben sind mindestens 10 Zeichen und 15 Minuten Kontosperre nach 5 Fehlversuchen. Beides, auch Groß- und Kleinbuchstaben, Zahlen und Sonderzeichen, stellst du unter Einstellungen → „Anmeldung“ ein.
 - **Rollen** (`/settings/roles`) bündeln Rechte. Jeder Benutzer hat genau eine Rolle; Rechte direkt am Benutzer kommen dazu. Rechte addieren sich, Verbote gibt es nicht. Die Rolle „Administrator“ hat immer alle Rechte und lässt sich nicht ändern.
 - **Rechte** gibt es je Funktion (Geräte ansehen, bearbeiten, entfernen, Agent deinstallieren, Bildschirm ansehen, Gerät steuern, Kunden ansehen, bearbeiten, anlegen, löschen, Agent installieren, Tokens erneuern, Benutzer ansehen und verwalten, Protokoll). „Vollzugriff“ umfasst alles, auch künftige Funktionen.
 - Fast alle Rechte lassen sich **auf einzelne Kunden beschränken**. Geräte ohne Standort sieht nur, wer das Recht für alle Kunden hat.
@@ -531,7 +531,11 @@ Ein Gerät gilt als **online**, wenn es eine offene Verbindung hat und der letzt
 - **Automatisch abmelden** (`/settings/signin`): beim Schließen des Browsers, beim Sperren des PCs (Chrome und Edge, nach einmaliger Erlaubnis) und nach einer Zeit ohne Eingabe. Eine offene Sitzung zu einem Gerät hält die Anmeldung.
 - **Neustart**: Startet der Server-Container neu, auch durch ein Update, müssen sich alle Benutzer neu anmelden. Agents verbinden sich von allein.
 - Bastion verhindert, dass der letzte aktive Benutzer mit Vollzugriff verschwindet. Für den Notfall gibt es `BASTION_ADMIN_RECOVER`, auch wenn der Admin inzwischen anders heißt.
-- Benutzernamen ändern und Passwörter zurücksetzen kann, wer „Benutzer verwalten“ darf. Unter Einstellungen → „Anmeldung“ wird 2FA für alle zur Pflicht, Ausnahmen gibt es je Benutzer.
+- Benutzernamen ändern und Passwörter zurücksetzen kann, wer „Benutzer verwalten“ darf. Unter Einstellungen → „Anmeldung“ wird 2FA für neue oder für alle Benutzer zur Pflicht, Ausnahmen gibt es je Benutzer.
+- **Zugriff** (`/settings/access`): erlaubte oder gesperrte Länder, Erlaubt-Liste (Adressen, Netze, Hostnamen mit DynDNS), Sperrliste und automatische Sperre einer Adresse nach zu vielen Fehlversuchen (Vorgabe: 10 in einer Stunde, dann eine Stunde gesperrt, das lokale Netz ausgenommen). Die Regeln gelten für die Weboberfläche und Bastion Connect, **Agents sind immer ausgenommen**. Das Land schlägt Bastion auf dem eigenen Server in DB-IP City Lite nach. Bastion speichert nichts, womit du dich selbst aussperrst. Der Notausgang ist `BASTION_ACCESS_RULES=off`.
+- **Anmeldungen** (`/users/logins`): jede Anmeldung und jeder Fehlversuch mit Adresse, Land und Browser. Fehlversuche bestätigst du dort, oder du sperrst die Adresse. Die eigenen letzten Anmeldungen stehen unter „Mein Konto“.
+- **Benachrichtigungen** (`/settings/notifications`): Fehlversuche und Sperren meldet Bastion über Telegram, E-Mail (STARTTLS) oder einen Webhook.
+- **Einbetten**: Andere Seiten dürfen Bastion nur dann in einem Rahmen zeigen, wenn sie unter „Anmeldung“ eingetragen sind.
 - Das **Protokoll** (`/audit`) zeigt Anmeldungen, Fehlversuche und Änderungen an Benutzern, Rechten, Geräten und Kunden (12 Monate).
 
 ## Server betreiben (Docker)
@@ -555,7 +559,7 @@ Agents sprechen nur per `https://` mit dem Server. Es gibt drei Möglichkeiten:
    BASTION_TLS_MODE=Off
    BASTION_TRUSTED_PROXIES=192.168.1.1   # IP, mit der der Proxy beim Server ankommt
    ```
-   Der Proxy zeigt auf `http://<docker-host>:80` (bzw. `BASTION_HTTP_PORT`). WebSockets müssen durchgereicht werden, Caddy macht das automatisch. Nur der vertrauten Proxy-IP werden `X-Forwarded-For/-Proto/-Host` geglaubt; der HTTP-Port des Servers sollte nur für den Proxy erreichbar sein.
+   Der Proxy zeigt auf `http://<docker-host>:80` (bzw. `BASTION_HTTP_PORT`). WebSockets müssen durchgereicht werden, Caddy macht das automatisch. Nur der vertrauten Proxy-IP werden `X-Forwarded-For/-Proto/-Host` geglaubt; der HTTP-Port des Servers sollte nur für den Proxy erreichbar sein. Statt in der `.env` geht das auch unter Einstellungen → „Zugriff“, dort meldet sich Bastion, wenn ein Proxy davorsteht, dem es noch nicht vertraut.
 2. **Eigenes Zertifikat.** `fullchain.pem` und `privkey.pem` (PEM) nach `./certs` legen. Der Server lädt sie bei Änderung automatisch neu (z. B. nach `certbot renew`).
 3. **Selbstsigniert.** Liegt kein Zertifikat in `./certs`, erzeugt der Server beim ersten Start ein selbstsigniertes Zertifikat (gespeichert im Volume `server-data`, bleibt also gleich). Die Weboberfläche und das Server-Log zeigen den SHA-256-Fingerabdruck. Den gibt man den Agents bei der Installation mit, dann vertrauen sie genau diesem Zertifikat. Mit `BASTION_HOSTNAME` kommen zusätzliche Namen/IPs ins Zertifikat.
 
@@ -581,6 +585,7 @@ Plugin `os-caddy`, Anleitung: [docs.opnsense.org: Caddy](https://docs.opnsense.o
 | `BASTION_HTTPS_PORT`, `BASTION_HTTP_PORT` | Ports auf dem Host (Standard 443 und 80) |
 | `BASTION_TLS_MODE` | `Auto` (eigenes oder selbstsigniertes Zertifikat) oder `Off` (nur HTTP, hinter Reverse Proxy) |
 | `BASTION_TRUSTED_PROXIES` | IPs/Netze des Reverse Proxys, z. B. `192.168.1.1` oder `192.168.1.0/24` |
+| `BASTION_ACCESS_RULES` | `off` = Notausgang: Länderregel, Erlaubt- und Sperrliste gelten nicht, falls du dich ausgesperrt hast. Danach wieder herausnehmen |
 | `BASTION_PUBLIC_URL` | Öffentliche Adresse für die Installationsbefehle, z. B. `https://rmm.example.de` (leer: aus der Anfrage) |
 | `BASTION_HOSTNAME` | Zusätzliche Namen/IPs für das selbstsignierte Zertifikat |
 | `BASTION_AGENT_AUTO_UPDATE` | Agents aktualisieren sich auf die freigegebene Version (Standard `true`) |

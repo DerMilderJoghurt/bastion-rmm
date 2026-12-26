@@ -67,12 +67,12 @@
                     @foreach (var r in Model.Roles) { <option value="@r.Id">@r.Name</option> }
                 </select>
             </label>
-            <label class="field">Vorläufiges Passwort <input name="password" type="password" minlength="@PasswordPolicy.MinLength" required autocomplete="new-password" /></label>
+            <label class="field">Vorläufiges Passwort <input name="password" type="password" minlength="@PasswordPolicy.Current.MinLength" required autocomplete="new-password" /><span class="fine">@(PasswordPolicy.Current.Text)</span></label>
             <label class="check"><input type="checkbox" name="mustChange" value="true" checked /> Passwort bei der ersten Anmeldung ändern</label>
             <label class="field">2FA-Pflicht
                 <select name="twoFactorRule">
                     <option value="global">Wie global (@(Model.TwoFactorForAll ? "Pflicht" : "freiwillig"))</option>
-                    <option value="required">Pflicht</option>
+                    <option value="required" selected="@(Model.NewTwoFactorRule == TwoFactorSettings.Always)">Pflicht</option>
                     <option value="exempt">Ausgenommen</option>
                 </select>
             </label>
@@ -96,7 +96,7 @@
             <div class="modal-head"><h2 id="user-password-title">Passwort zurücksetzen</h2><button type="button" class="icon-button" data-close aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
             <p class="muted">Für <strong data-users-who></strong>. Laufende Sitzungen enden sofort, eine Sperre nach Fehlversuchen wird aufgehoben. Eine eingerichtete 2FA bleibt.</p>
             <p class="error" data-users-error hidden></p>
-            <label class="field">Neues Passwort <input name="password" type="password" minlength="@PasswordPolicy.MinLength" required autocomplete="new-password" /></label>
+            <label class="field">Neues Passwort <input name="password" type="password" minlength="@PasswordPolicy.Current.MinLength" required autocomplete="new-password" /><span class="fine">@(PasswordPolicy.Current.Text)</span></label>
             <label class="check"><input type="checkbox" name="mustChange" value="true" checked /> Bei der nächsten Anmeldung ändern</label>
             <div class="modal-actions"><button type="button" class="button secondary" data-close>Abbrechen</button><button type="submit" class="button">Passwort setzen</button></div>
         </form>

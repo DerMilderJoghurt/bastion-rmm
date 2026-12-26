@@ -18,7 +18,6 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
@@ -232,6 +231,14 @@ builder.Services.AddScoped<Bastion.Server.Customers.InstallTokens>();
 builder.Services.AddSingleton<RemoteSessionStore>();
 builder.Services.AddSingleton<SignOutSettings>();
 builder.Services.AddSingleton<TwoFactorSettings>();
+builder.Services.AddSingleton<LoginRules>();
+builder.Services.AddSingleton<LoginAlerts>();
+builder.Services.AddHttpClient(Bastion.Server.Notifications.Notifier.HttpClientName, Bastion.Server.Notifications.Notifier.Configure).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddSingleton<Bastion.Server.Notifications.Notifier>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Notifications.Notifier>());
+builder.Services.AddSingleton<AccessGuard>();
+builder.Services.AddHostedService<AccessGuardService>();
+builder.Services.AddScoped<LoginLog>();
 builder.Services.AddSingleton<Bastion.Server.Branding.BrandSettings>();
 builder.Services.AddSingleton<LoginSessions>();
 builder.Services.AddHostedService<SignOutWatcher>();
@@ -364,15 +371,10 @@ if (demo.Enabled)
 }
 
 // Reverse Proxy (z. B. Caddy): X-Forwarded-For/-Proto nur von diesen Adressen übernehmen.
-var trustedProxies = ReverseProxy.ParseTrustedProxies(builder.Configuration["Bastion:TrustedProxies"]);
-builder.Services.Configure<ForwardedHeadersOptions>(o =>
-{
-    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
-    o.KnownIPNetworks.Clear();
-    o.KnownProxies.Clear();
-    foreach (var network in trustedProxies)
-        o.KnownIPNetworks.Add(network);
-});
+builder.Services.AddSingleton<ProxySettings>();
+_ = ReverseProxy.ParseTrustedProxies(builder.Configuration["Bastion:TrustedProxies"]); // Ein Tippfehler soll den Start verhindern.
+// Ob andere Seiten Bastion einbetten dürfen, steht in den Einstellungen (LoginRules.Frame).
+builder.Services.AddAntiforgery(o => o.SuppressXFrameOptionsHeader = true);
 
 var app = builder.Build();
 
@@ -388,6 +390,10 @@ await using (var scope = app.Services.CreateAsyncScope())
     await app.Services.GetRequiredService<OfflineSettings>().LoadAsync(db);
     await app.Services.GetRequiredService<SignOutSettings>().LoadAsync(db);
     await app.Services.GetRequiredService<TwoFactorSettings>().LoadAsync(db);
+    await app.Services.GetRequiredService<LoginRules>().LoadAsync(db);
+    await app.Services.GetRequiredService<ProxySettings>().LoadAsync(db);
+    await app.Services.GetRequiredService<Bastion.Server.Notifications.Notifier>().LoadAsync(db);
+    await app.Services.GetRequiredService<AccessGuard>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.Branding.BrandSettings>().LoadAsync(db);
     await app.Services.GetRequiredService<RebootRules>().LoadAsync(db);
     await app.Services.GetRequiredService<InventorySettings>().LoadAsync(db);
@@ -446,11 +452,11 @@ if (!demo.Enabled) _ = app.Services.GetRequiredService<UpdateService>().CleanUpA
 if (string.IsNullOrEmpty(app.Configuration["Bastion:EnrollmentToken"]))
     app.Logger.LogInformation("Bastion:EnrollmentToken ist nicht gesetzt. Neue Agents registrieren sich nur mit dem Token eines Standorts.");
 
-if (trustedProxies.Count > 0)
-{
-    app.Logger.LogInformation("Reverse Proxy vertraut: {Proxies}", string.Join(", ", trustedProxies));
-    app.UseForwardedHeaders();
-}
+ProxySettings.Use(app);
+// Als Erstes: Wer nicht hineindarf, bekommt auch keine Anmeldeseite zu sehen.
+AccessGuard.Use(app);
+var loginRules = app.Services.GetRequiredService<LoginRules>();
+app.Use((ctx, next) => { loginRules.Frame(ctx); return next(ctx); });
 
 if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/error");

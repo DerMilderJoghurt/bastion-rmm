@@ -78,7 +78,9 @@
 
         <section class="panel">
             <h2>Anmeldung</h2>
+            <p class="muted fine"><a href="/users/logins?user=@u.Id">Letzte Anmeldungen und Fehlversuche</a></p>
             <dl class="mini">
+                @if (Model.Locked) { <dt>Gesperrt</dt><dd>@(UserService.LockedForGood(u.LockedUntilUtc) ? "bis zur Freigabe" : $"bis {u.LockedUntilUtc!.Value.ToLocalTime():dd.MM.yyyy HH:mm}")</dd> }
                 <dt>Authenticator-App</dt><dd>@(u.TotpEnabled ? "eingerichtet" : "nein")</dd>
                 <dt>Passkeys</dt><dd>@(u.Passkeys.Count == 0 ? "keine" : string.Join(", ", u.Passkeys.Select(p => p.Name)))</dd>
                 <dt>Wiederherstellung</dt><dd>@u.RecoveryCodeHashes.Length Codes übrig</dd>
@@ -87,7 +89,8 @@
             @if (Model.CanManage)
             {
                 <form method="post" asp-page-handler="Password" class="form top-gap">
-                    <label>Neues Passwort <input name="password" type="password" minlength="@PasswordPolicy.MinLength" required autocomplete="new-password" /></label>
+                    <label>Neues Passwort <input name="password" type="password" minlength="@PasswordPolicy.Current.MinLength" required autocomplete="new-password" /></label>
+                    <p class="muted fine">@(PasswordPolicy.Current.Text).</p>
                     <label class="check"><input type="checkbox" name="mustChange" value="true" checked /> Bei der nächsten Anmeldung ändern</label>
                     <button type="submit" class="button secondary">Passwort setzen</button>
                 </form>

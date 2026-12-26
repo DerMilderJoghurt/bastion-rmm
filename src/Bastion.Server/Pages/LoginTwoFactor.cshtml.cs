@@ -12,7 +12,7 @@ namespace Bastion.Server.Pages;
 /// <summary>Zweiter Schritt der Anmeldung: Code aus der Authenticator-App, Passkey oder Wiederherstellungscode.</summary>
 [AllowAnonymous]
 [EnableRateLimiting(RateLimits.Login)]
-public sealed class LoginTwoFactorModel(BastionDbContext db, UserService users, WebAuthn webAuthn, AuditLog audit, Demo.DemoMode demo) : PageModel
+public sealed class LoginTwoFactorModel(BastionDbContext db, UserService users, WebAuthn webAuthn, LoginLog log, Demo.DemoMode demo) : PageModel
 {
     public bool HasTotp { get; private set; }
     public bool HasPasskey { get; private set; }
@@ -36,7 +36,7 @@ public sealed class LoginTwoFactorModel(BastionDbContext db, UserService users, 
         if (user.LockedUntilUtc > DateTimeOffset.UtcNow)
         {
             Fill(user, returnUrl);
-            Error = "Zu viele Fehlversuche. Das Konto ist für einige Minuten gesperrt.";
+            Error = UserService.LockedText(user);
             return Page();
         }
 
@@ -55,7 +55,7 @@ public sealed class LoginTwoFactorModel(BastionDbContext db, UserService users, 
         }
 
         await users.RegisterFailureAsync(user, ct);
-        await audit.WriteAsAsync(user.Id, user.Username, "login.2fa.failed", user, string.IsNullOrWhiteSpace(recovery) ? "Code" : "Wiederherstellungscode", error: "Zweiter Faktor falsch");
+        await log.WriteAsync(user.Id, user.Username, "login.2fa.failed", user, string.IsNullOrWhiteSpace(recovery) ? "Code" : "Wiederherstellungscode", error: "Zweiter Faktor falsch");
         Fill(user, returnUrl);
         Error = "Der Code stimmt nicht.";
         return Page();
@@ -66,7 +66,7 @@ public sealed class LoginTwoFactorModel(BastionDbContext db, UserService users, 
     {
         var user = await PendingUserAsync(ct);
         if (user is null || user.Passkeys.Count == 0) return Unauthorized();
-        var (requestId, options) = webAuthn.BeginAssertion(user.Id, user.Passkeys.Select(p => p.CredentialId), WebAuthn.RpIdOf(Request));
+        var (requestId, options) = webAuthn.BeginAssertion(user.Id, user.Passkeys.Select(p => p.CredentialId), webAuthn.RpIdOf(Request));
         return new JsonResult(new { requestId, options });
     }
 
@@ -76,7 +76,7 @@ public sealed class LoginTwoFactorModel(BastionDbContext db, UserService users, 
     {
         var user = await PendingUserAsync(ct);
         if (user is null) return Unauthorized();
-        if (user.LockedUntilUtc > DateTimeOffset.UtcNow) return new JsonResult(new { ok = false, error = "Konto vorübergehend gesperrt." });
+        if (user.LockedUntilUtc > DateTimeOffset.UtcNow) return new JsonResult(new { ok = false, error = UserService.LockedText(user) });
 
         byte[] credentialId;
         try { credentialId = WebAuthn.FromB64(input.Id); } catch (FormatException) { return BadRequest(); }
@@ -86,7 +86,7 @@ public sealed class LoginTwoFactorModel(BastionDbContext db, UserService users, 
         if (passkey is null || count is null)
         {
             await users.RegisterFailureAsync(user, ct);
-            await audit.WriteAsAsync(user.Id, user.Username, "login.2fa.failed", user, "Passkey", error: "Zweiter Faktor falsch");
+            await log.WriteAsync(user.Id, user.Username, "login.2fa.failed", user, "Passkey", error: "Zweiter Faktor falsch");
             return new JsonResult(new { ok = false, error = "Der Passkey wurde nicht akzeptiert." });
         }
         passkey.SignCount = count.Value;
@@ -98,7 +98,7 @@ public sealed class LoginTwoFactorModel(BastionDbContext db, UserService users, 
     private async Task<IActionResult> CompleteAsync(UserEntity user, string? returnUrl, string method, string action, CancellationToken ct)
     {
         await users.SignInAsync(HttpContext, user, ct);
-        await audit.WriteAsAsync(user.Id, user.Username, action, user, method);
+        await log.WriteAsync(user.Id, user.Username, action, user, method);
         return LocalRedirect(LoginModel.Target(Url, returnUrl));
     }
 

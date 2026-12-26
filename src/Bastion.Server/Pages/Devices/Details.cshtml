@@ -1066,19 +1066,20 @@ else
                         @if (guard.Status.Problem is { } guardGap) { <p class="muted fine">@guardGap</p> }
                     }
                     else { <p class="fine agent-update-failed">@(guard.Status.Problem ?? "Der Wächter läuft nicht.")</p> }
-                    @if (guard.Events.Count > 0)
+                    @{ var (recentGuard, earlierGuard) = guard.Split(DateTimeOffset.UtcNow); }
+                    @if (recentGuard.Count > 0)
                     {
                         <ul>
-                            @foreach (var e in guard.Events.Take(2)) { <partial name="_GuardEvent" model="@((e, Local(e.AtUtc, "dd.MM. HH:mm"), Local(e.DownSinceUtc, "dd.MM. HH:mm")))" /> }
+                            @foreach (var e in recentGuard) { <partial name="_GuardEvent" model="@((e, Local(e.AtUtc, "dd.MM. HH:mm"), Local(e.DownSinceUtc, "dd.MM. HH:mm")))" /> }
                         </ul>
-                        @if (guard.Events.Count > 2)
-                        {
-                            <details><summary>@($"Frühere Eingriffe ({guard.Events.Count - 2})")</summary>
-                                <ul>@foreach (var e in guard.Events.Skip(2)) { <partial name="_GuardEvent" model="@((e, Local(e.AtUtc, "dd.MM. HH:mm"), Local(e.DownSinceUtc, "dd.MM. HH:mm")))" /> }</ul>
-                            </details>
-                        }
                     }
-                    else { <p class="muted fine">Noch kein Eingriff nötig.</p> }
+                    else { <p class="muted fine">@(earlierGuard.Count > 0 ? $"In den letzten {AgentGuardState.ShownDays} Tagen war kein Eingriff nötig." : "Noch kein Eingriff nötig.")</p> }
+                    @if (earlierGuard.Count > 0)
+                    {
+                        <details><summary>@($"Frühere Eingriffe ({earlierGuard.Count})")</summary>
+                            <ul>@foreach (var e in earlierGuard) { <partial name="_GuardEvent" model="@((e, Local(e.AtUtc, "dd.MM. HH:mm"), Local(e.DownSinceUtc, "dd.MM. HH:mm")))" /> }</ul>
+                        </details>
+                    }
                 </div>
             }
             @if (Model.MissingFeatures is { Count: > 0 } missing)

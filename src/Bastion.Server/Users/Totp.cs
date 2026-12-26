@@ -99,12 +99,17 @@ public static class RecoveryCodes
 
 public static class PasswordPolicy
 {
+    /// <summary>Gilt ohne eigene Vorgabe und immer für das Kennwort einer Sicherung.</summary>
     public const int MinLength = 10;
+    private static volatile PasswordDemand _current = new();
+    /// <summary>Vorgabe aus den Einstellungen (ab 0.89.0), gesetzt von <see cref="LoginRules"/>.</summary>
+    public static PasswordDemand Current { get => _current; internal set => _current = value; }
 
-    public static string? Check(string? password, string? username = null)
+    public static string? Check(string? password, string? username = null, PasswordDemand? demand = null)
     {
-        if (string.IsNullOrEmpty(password) || password.Length < MinLength)
-            return $"Das Passwort muss mindestens {MinLength} Zeichen lang sein.";
+        password ??= "";
+        if ((demand ?? Current).Check(password) is { } missing)
+            return missing;
         if (password.Length > 256)
             return "Das Passwort ist zu lang (höchstens 256 Zeichen).";
         if (username is { Length: > 0 } && password.Contains(username, StringComparison.OrdinalIgnoreCase))

@@ -3,6 +3,35 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.89.0] - 2026-12-26
+
+Agent-Version: 0.91.0, Bastion Connect: 1.17.2 (beide unverändert). Beim ersten Start erweitert Bastion die Datenbank.
+
+**Vor dem Update beachten:**
+- Nach 10 falschen Anmeldungen in einer Stunde sperrt Bastion die Adresse jetzt für eine Stunde. Das lokale Netz ist ausgenommen. Ändern oder abschalten lässt sich das unter Einstellungen → „Zugriff“.
+- Andere Seiten dürfen Bastion nur noch in einem Rahmen (iframe) zeigen, wenn sie unter Einstellungen → „Anmeldung“ eingetragen sind.
+
+### Neu
+- **Zugriff nach Ländern**: Unter Einstellungen → „Zugriff“ wählst du, aus welchen Ländern man die Weboberfläche öffnen darf, oder welche gesperrt sind. Agents sind immer ausgenommen.
+- **Erlaubt-Liste** für Adressen, Netze und Hostnamen, auch DynDNS. Sie gilt als Ausnahme von der Länderregel und der automatischen Sperre. Mit einem Schalter lässt Bastion nur noch Adressen aus der Liste herein.
+- **Sperrliste**: Adressen und Netze sperrst du von Hand, auf Zeit oder dauerhaft. Nach zu vielen Fehlversuchen sperrt Bastion eine Adresse selbst, Anzahl, Zeitraum und Dauer sind einstellbar.
+- **Konto sperren**: Einstellbar ist, nach wie vielen Fehlversuchen ein Konto gesperrt wird und wie lange, auch bis zur Freigabe.
+- **Kennwortregeln**: Mindestlänge, Groß- und Kleinbuchstaben, Zahlen und Sonderzeichen.
+- **Anmeldungen** unter „Benutzer“: jede Anmeldung und jeder Fehlversuch mit Adresse, Land und Browser. Fehlversuche lassen sich bestätigen, Adressen direkt sperren. Die Zahl der offenen steht in der Seitenleiste. Die eigenen letzten zehn stehen unter „Mein Konto“.
+- **Benachrichtigungen** über Telegram, E-Mail oder Webhook, wenn sich jemand vergeblich anmeldet oder gesperrt wird. Mehrere Fehlversuche fasst Bastion zusammen, Sperren meldet es sofort.
+- **2FA-Pflicht nur für neue Benutzer** als dritte Möglichkeit neben „niemand“ und „alle“.
+- **Reverse Proxy**: Bastion erkennt, wenn ein Proxy davorsteht, dem es noch nicht vertraut, und übernimmt ihn auf Knopfdruck. `BASTION_TRUSTED_PROXIES` gilt weiter.
+- **Öffentliche Adresse für Passkeys**, damit derselbe Passkey unter mehreren Namen geht.
+- **Länder-Datenbank**: Zeitplan im festen Abstand oder zu einer Uhrzeit an gewählten Wochentagen, dazu „Jetzt laden“. Er gilt auch für die Weltkarte.
+
+### Geändert
+- **Wächter am Gerät**: Eingriffe, die älter als 7 Tage sind, stehen nur noch unter „Frühere Eingriffe“. Im Activity Feed bleiben sie stehen.
+
+### Sicherheit
+- Wird eine Adresse gesperrt, enden ihre offenen Anmeldungen sofort.
+- Bastion speichert keine Regel, mit der du dich selbst aussperrst. Der Notausgang ist `BASTION_ACCESS_RULES=off`.
+- Kennwörter und Tokens für Benachrichtigungen liegen verschlüsselt in der Datenbank.
+
 ## [0.88.0] - 2026-12-26
 
 Agent-Version: 0.91.0, Bastion Connect: 1.17.2 (unverändert). Beim ersten Start erweitert Bastion die Datenbank.

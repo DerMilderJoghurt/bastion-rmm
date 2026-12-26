@@ -37,6 +37,10 @@ public sealed class BastionOptions
     /// </summary>
     public TimeSpan RemovalGracePeriod { get; set; } = TimeSpan.FromDays(7);
 
+    /// <summary>Notausgang (ab 0.89.0): „off“ schaltet Länderregel, Erlaubt- und Sperrliste ab, wenn man sich ausgesperrt hat. Text statt bool, damit ein Tippfehler den Start nicht verhindert.</summary>
+    public string AccessRules { get; set; } = "on";
+    public bool AccessRulesOff => (AccessRules ?? "").Trim().ToLowerInvariant() is "off" or "false" or "0" or "no";
+
     public AdminOptions Admin { get; set; } = new();
 
     /// <summary>Nach dieser Zeit ohne Heartbeat gilt ein Gerät auch ohne Verbindungsabbruch als offline.</summary>

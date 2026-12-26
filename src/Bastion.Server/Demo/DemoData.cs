@@ -153,6 +153,7 @@ internal static class DemoData
         (m.HomeAssistant ? 0 : m.Index % 6) switch
         {
             1 => [new("demo-1", now.AddDays(-4), GuardReason.Stopped, now.AddDays(-4).AddMinutes(-4))],
+            2 => [new("demo-1", now.AddDays(-12), GuardReason.Stopped, now.AddDays(-12).AddMinutes(-3))],
             4 => [new("demo-1", now.AddDays(-2), GuardReason.Hung, now.AddDays(-2).AddMinutes(-31)), new("demo-2", now.AddDays(-19), GuardReason.Crashed, now.AddDays(-19).AddMinutes(-2)), new("demo-3", now.AddDays(-47), GuardReason.Boot, now.AddDays(-47).AddMinutes(-5))],
             _ => [],
         });

@@ -87,6 +87,8 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<PermissionGrantEntity> PermissionGrants => Set<PermissionGrantEntity>();
     public DbSet<PasskeyEntity> Passkeys => Set<PasskeyEntity>();
     public DbSet<AuditEntity> AuditLog => Set<AuditEntity>();
+    public DbSet<IpBlockEntity> IpBlocks => Set<IpBlockEntity>();
+    public DbSet<LoginAttemptEntity> LoginAttempts => Set<LoginAttemptEntity>();
     public DbSet<WorkTimeEntity> WorkTimes => Set<WorkTimeEntity>();
     public DbSet<InstallTokenEntity> InstallTokens => Set<InstallTokenEntity>();
     public DbSet<AssignmentRuleEntity> AssignmentRules => Set<AssignmentRuleEntity>();
@@ -938,6 +940,30 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasIndex(x => x.TimeUtc);
             e.HasIndex(x => x.AgentId);
             e.HasIndex(x => x.CustomerId);
+        });
+        modelBuilder.Entity<IpBlockEntity>(e =>
+        {
+            e.ToTable("ip_blocks");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Address).HasMaxLength(253);
+            e.Property(x => x.Note).HasMaxLength(200);
+            e.Property(x => x.By).HasMaxLength(64);
+            e.HasIndex(x => x.Address).IsUnique();
+        });
+        modelBuilder.Entity<LoginAttemptEntity>(e =>
+        {
+            e.ToTable("login_attempts");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.UserName).HasMaxLength(64);
+            e.Property(x => x.Ip).HasMaxLength(64);
+            e.Property(x => x.Country).HasMaxLength(2);
+            e.Property(x => x.Browser).HasMaxLength(64);
+            e.Property(x => x.Result).HasMaxLength(16);
+            e.Property(x => x.Details).HasMaxLength(500);
+            e.HasIndex(x => x.AtUtc);
+            e.HasIndex(x => x.UserId);
+            e.HasIndex(x => x.Seen).HasFilter("NOT seen");
         });
         modelBuilder.Entity<WorkTimeEntity>(e =>
         {

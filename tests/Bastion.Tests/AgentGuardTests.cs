@@ -19,6 +19,21 @@ public class AgentGuardTests
         return (new(GuardAct.Nothing), TimeSpan.Zero);
     }
 
+    /// <summary>Direkt auf der Karte stehen höchstens zwei Eingriffe der letzten 7 Tage (ab 0.89.0).</summary>
+    [Theory]
+    [InlineData("", 0, 0)]
+    [InlineData("1", 1, 0)]
+    [InlineData("1,2,3", 2, 1)]
+    [InlineData("1,8", 1, 1)]
+    [InlineData("7,30", 0, 2)]
+    public void OldEventsMoveToEarlierOnes(string days, int recent, int earlier)
+    {
+        var events = days.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(d => new GuardEventDto(d, Now.AddDays(-int.Parse(d)), GuardReason.Stopped)).ToList();
+        var (now, before) = new AgentGuardState(new(GuardKind.Service, true), events).Split(Now);
+        Assert.Equal((recent, earlier), (now.Count, before.Count));
+        Assert.Equal(events, now.Concat(before));
+    }
+
     [Fact]
     public void PausedDisabledOrMissingStaysStopped()
     {

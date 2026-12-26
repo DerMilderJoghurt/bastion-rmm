@@ -10,12 +10,19 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Users;
 
 /// <summary>Anmeldung, Passwörter, Sperren und die Regeln, die verhindern, dass man sich aussperrt.</summary>
-public sealed class UserService(LanguageStore languages, BastionDbContext db, IDataProtectionProvider dataProtection, LoginSessions sessions, TimeProvider time, Demo.DemoMode? demo = null)
+public sealed class UserService(LanguageStore languages, BastionDbContext db, IDataProtectionProvider dataProtection, LoginSessions sessions, TimeProvider time, Demo.DemoMode? demo = null, LoginRules? rules = null)
 {
     /// <summary>Cookie-Schema zwischen Passwort und zweitem Faktor (5 Minuten gültig).</summary>
     public const string TwoFactorScheme = "Bastion.2fa";
-    public const int MaxFailedLogins = 5;
-    public static readonly TimeSpan LockoutDuration = TimeSpan.FromMinutes(15);
+    /// <summary>So lange ist der letzte Administrator höchstens gesperrt, sonst könnte niemand ihn wieder freigeben.</summary>
+    internal static readonly TimeSpan LastAdminLock = TimeSpan.FromMinutes(15);
+    /// <summary>„Bis ein Administrator freigibt“. Kein <see cref="DateTimeOffset.MaxValue"/>, daraus macht PostgreSQL „unendlich“.</summary>
+    internal static readonly DateTimeOffset Forever = new(9999, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+    public static bool LockedForGood(DateTimeOffset? until) => until >= Forever;
+    /// <summary>Für die Anmeldeseite, wenn das Konto gesperrt ist.</summary>
+    public static string LockedText(UserEntity? user)
+        => LockedForGood(user?.LockedUntilUtc) ? "Zu viele Fehlversuche. Das Konto ist gesperrt, bis ein Administrator es freigibt." : "Zu viele Fehlversuche. Das Konto ist für einige Zeit gesperrt.";
 
     private static readonly PasswordHasher<UserEntity> Hasher = new();
     private IDataProtector TotpProtector => dataProtection.CreateProtector("Bastion.Users.Totp");
@@ -70,9 +77,10 @@ public sealed class UserService(LanguageStore languages, BastionDbContext db, ID
         // Das Konto der Demo teilen sich alle Besucher, einer soll die anderen nicht aussperren.
         if (demo?.Enabled == true) return;
         user.FailedLogins++;
-        if (user.FailedLogins >= MaxFailedLogins)
+        var rule = rules?.Current ?? new();
+        if (rule.Attempts > 0 && user.FailedLogins >= rule.Attempts)
         {
-            user.LockedUntilUtc = time.GetUtcNow() + LockoutDuration;
+            user.LockedUntilUtc = rule.Minutes > 0 ? time.GetUtcNow().AddMinutes(rule.Minutes) : await FullAdmins().AnyAsync(u => u.Id != user.Id && (u.LockedUntilUtc == null || u.LockedUntilUtc < Forever), ct) ? Forever : time.GetUtcNow() + LastAdminLock;
             user.FailedLogins = 0;
         }
         await db.SaveChangesAsync(ct);
@@ -212,12 +220,14 @@ public sealed class UserService(LanguageStore languages, BastionDbContext db, ID
     // ---------------------------------------------------------------- Schutz vor Aussperren
 
     /// <summary>Anzahl aktiver Benutzer mit Vollzugriff (direkt oder über die Rolle).</summary>
-    public async Task<int> CountFullAdminsAsync(CancellationToken ct)
+    public Task<int> CountFullAdminsAsync(CancellationToken ct) => FullAdmins().CountAsync(ct);
+
+    private IQueryable<UserEntity> FullAdmins()
     {
         var fullRoles = db.PermissionGrants.Where(g => g.Permission == Permissions.FullAccess && g.CustomerId == null && g.RoleId != null).Select(g => g.RoleId!.Value);
         var fullUsers = db.PermissionGrants.Where(g => g.Permission == Permissions.FullAccess && g.CustomerId == null && g.UserId != null).Select(g => g.UserId!.Value);
-        return await db.Users.CountAsync(u => !u.Disabled
-            && (fullUsers.Contains(u.Id) || (u.RoleId != null && fullRoles.Contains(u.RoleId.Value))), ct);
+        return db.Users.Where(u => !u.Disabled
+            && (fullUsers.Contains(u.Id) || (u.RoleId != null && fullRoles.Contains(u.RoleId.Value))));
     }
 
     /// <summary>

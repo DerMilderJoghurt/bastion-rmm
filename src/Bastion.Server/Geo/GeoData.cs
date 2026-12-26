@@ -17,6 +17,42 @@ namespace Bastion.Server.Geo;
 /// <param name="Provider">Zu öffentlichen Adressen den Internetanbieter zeigen (ab 0.71.0).</param>
 public sealed record GeoRules(bool Address = true, bool Ip = true, bool Roaming = false, bool Streets = false, bool Provider = true);
 
+/// <summary>Wann Bastion nach neuen Ortsdaten sieht (ab 0.89.0). Neue gibt es einmal im Monat.</summary>
+/// <param name="Hours">Abstand, wenn keine Uhrzeit gewählt ist.</param>
+/// <param name="At">Uhrzeit wie „04:30“; leer = im Abstand von <paramref name="Hours"/>.</param>
+/// <param name="Days">Wochentage zur Uhrzeit, Bit 0 = Sonntag.</param>
+public sealed record GeoTiming(bool Auto = true, int Hours = 6, string At = "", int Days = GeoTiming.EveryDay)
+{
+    public const int EveryDay = 127, MaxHours = 24 * 31;
+    public static readonly int[] Choices = [6, 12, 24, 72, 168];
+    /// <summary>Montag zuerst.</summary>
+    public static readonly (DayOfWeek Day, string Label)[] Week =
+        [(DayOfWeek.Monday, "Mo"), (DayOfWeek.Tuesday, "Di"), (DayOfWeek.Wednesday, "Mi"), (DayOfWeek.Thursday, "Do"), (DayOfWeek.Friday, "Fr"), (DayOfWeek.Saturday, "Sa"), (DayOfWeek.Sunday, "So")];
+
+    public bool On(DayOfWeek day) => (Days >> (int)day & 1) == 1;
+    private TimeOnly? Clock => TimeOnly.TryParseExact(At, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : null;
+    [System.Text.Json.Serialization.JsonIgnore] public bool Valid => Hours is >= 1 and <= MaxHours && (At.Length == 0 || Clock is not null && Days is > 0 and <= EveryDay);
+
+    /// <summary>Nächster Zeitpunkt nach <paramref name="since"/>, null = nie von selbst.</summary>
+    public DateTimeOffset? Next(DateTimeOffset since, TimeZoneInfo zone)
+    {
+        if (!Auto) return null;
+        if (Clock is not { } clock) return since.AddHours(Hours);
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(since, zone).DateTime);
+        for (var i = 0; i <= 7; i++)
+        {
+            var local = today.AddDays(i).ToDateTime(clock);
+            // Bei der Umstellung auf Sommerzeit gibt es eine Stunde nicht.
+            if (zone.IsInvalidTime(local)) local = local.AddHours(1);
+            var next = new DateTimeOffset(local, zone.GetUtcOffset(local));
+            if (On(local.DayOfWeek) && next > since) return next;
+        }
+        return null;
+    }
+
+    [System.Text.Json.Serialization.JsonIgnore] public string Text => !Auto ? "nur von Hand" : Clock is null ? $"alle {Users.AccessRules.Span(Hours * 60)}" : Days == EveryDay ? $"täglich um {At} Uhr" : $"{string.Join(", ", Week.Where(w => On(w.Day)).Select(w => w.Label))} um {At} Uhr";
+}
+
 /// <param name="Name">Wem das Netz gehört, zum Beispiel „Deutsche Telekom AG“.</param>
 /// <param name="Asn">Nummer des Netzes im Internet.</param>
 public sealed record IpProvider(string Name, long Asn);
@@ -31,24 +67,34 @@ public sealed record GeoSource(string Label, string From, string Url, DateOnly? 
 public sealed class GeoData(IServiceScopeFactory scopes, IHttpClientFactory http, IOptions<TlsOptions> tls, IWebHostEnvironment web, TimeProvider time, ILogger<GeoData> logger) : BackgroundService
 {
     public const string HttpClientName = "geo";
-    private const string Key = "map.rules";
+    private const string Key = "map.rules", TimingKey = "map.timing";
     private const long MaxBytes = 1L << 30;
     /// <summary>Diese Länder sind immer da, weitere kommen mit den Kunden dort dazu.</summary>
     private static readonly string[] Always = ["DE", "AT", "CH"];
-    private static readonly TimeSpan Check = TimeSpan.FromHours(6), Retry = TimeSpan.FromHours(3);
+    private static readonly TimeSpan Retry = TimeSpan.FromHours(3);
 
     private readonly SemaphoreSlim _wake = new(0, 1);
     private readonly ConcurrentDictionary<string, PostalCodes> _zips = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, GeoPoint?> _ips = new(), _addresses = new();
     private readonly ConcurrentDictionary<string, IpProvider?> _providers = new();
+    private readonly ConcurrentDictionary<IPAddress, string> _lands = new();
     private readonly Lazy<IReadOnlyList<City>> _cities = new(() => Cities(Path.Combine(web.WebRootPath ?? "wwwroot", "lib", "naturalearth", "places.json")));
     private volatile Reader? _reader, _asnReader;
     private volatile GeoRules _rules = new();
     private volatile string? _running, _ipError, _zipError, _asnError;
-    private volatile bool _force;
+    private volatile bool _force, _countries;
     private DateOnly? _ipMonth, _asnMonth;
+    private volatile GeoTiming _timing = new();
+    private DateTimeOffset _checked = time.GetUtcNow();
+
+    public GeoTiming Timing => _timing;
+    /// <summary>Wann Bastion von selbst wieder nachsieht.</summary>
+    public DateTimeOffset? Next => _timing.Next(_checked, TimeZoneInfo.Local);
 
     public GeoRules Rules => _rules;
+    /// <summary>Die Länderregel der Anmeldung braucht die IP-Adressen auch dann, wenn die Weltkarte sie nicht benutzt (ab 0.89.0).</summary>
+    public bool CountryRule { get => _countries; set { if (_countries == value) return; _countries = value; if (value && _reader is null) Wake(); } }
+    private bool WantsIp => _rules.Ip || _countries;
     public bool Running => _running is not null;
     private string Folder => Path.Combine(tls.Value.DataDirectory, "geo");
 
@@ -66,6 +112,18 @@ public sealed class GeoData(IServiceScopeFactory scopes, IHttpClientFactory http
     {
         try { if (await db.Settings.AsNoTracking().Where(s => s.Key == Key).Select(s => s.Value).FirstOrDefaultAsync() is { } json) _rules = JsonSerializer.Deserialize<GeoRules>(json) ?? new(); }
         catch (JsonException) { }
+        try { if (await db.Settings.AsNoTracking().Where(s => s.Key == TimingKey).Select(s => s.Value).FirstOrDefaultAsync() is { } json && JsonSerializer.Deserialize<GeoTiming>(json) is { Valid: true } timing) _timing = timing; }
+        catch (JsonException) { }
+    }
+
+    public async Task SaveTimingAsync(BastionDbContext db, GeoTiming timing, CancellationToken ct)
+    {
+        var row = await db.Settings.FirstOrDefaultAsync(s => s.Key == TimingKey, ct);
+        if (row is null) db.Settings.Add(row = new SettingEntity { Key = TimingKey });
+        row.Value = JsonSerializer.Serialize(timing);
+        await db.SaveChangesAsync(ct);
+        _timing = timing;
+        Wake();
     }
 
     public async Task SaveAsync(BastionDbContext db, GeoRules rules, CancellationToken ct)
@@ -84,7 +142,7 @@ public sealed class GeoData(IServiceScopeFactory scopes, IHttpClientFactory http
 
     public IReadOnlyList<GeoSource> Sources =>
     [
-        new("IP-Adressen und Orte", "DB-IP City Lite", "https://db-ip.com", _ipMonth, _ipError, _running == "ip", _rules.Ip),
+        new("IP-Adressen und Orte", "DB-IP City Lite", "https://db-ip.com", _ipMonth, _ipError, _running == "ip", WantsIp),
         new("Internetanbieter", "DB-IP ASN Lite", "https://db-ip.com", _asnMonth, _asnError, _running == "asn", _rules.Provider),
         new("Postleitzahlen", "GeoNames", "https://www.geonames.org", ZipMonth(), _zipError, _running == "zip", true),
     ];
@@ -107,6 +165,25 @@ public sealed class GeoData(IServiceScopeFactory scopes, IHttpClientFactory http
             catch (Exception ex) when (ex is InvalidDatabaseException or ArgumentException) { return null; }
         });
     }
+
+    /// <summary>Kürzel des Landes einer öffentlichen Adresse (ab 0.89.0), null = nicht bekannt. Anders als <see cref="OfIp"/> genügt dafür ein Eintrag ohne Ort.</summary>
+    public string? CountryOf(IPAddress address)
+    {
+        if (_reader is not { } reader) return null;
+        // Bei vielen fremden Adressen, etwa während eines Angriffs, soll der Zwischenspeicher nicht wachsen.
+        if (_lands.Count > 20000) _lands.Clear();
+        return _lands.GetOrAdd(address, ip =>
+        {
+            try { return reader.Find<Dictionary<string, object>>(ip) is { } found ? ParseCountry(found) ?? "" : ""; }
+            catch (Exception ex) when (ex is InvalidDatabaseException or ArgumentException) { return ""; }
+        }) is { Length: > 0 } code ? code : null;
+    }
+
+    internal static string? ParseCountry(Dictionary<string, object> found)
+        => ((found.GetValueOrDefault("country") as Dictionary<string, object>)?.GetValueOrDefault("iso_code") ?? found.GetValueOrDefault("country_code")) is string { Length: 2 } code ? code.ToUpperInvariant() : null;
+
+    /// <summary>Ist die Datenbank mit den Ländern geladen, und von welchem Monat?</summary>
+    public (bool Ready, DateOnly? Month, string? Error, bool Loading) Countries => (_reader is not null, _ipMonth, _ipError, _running == "ip");
 
     /// <summary>Internetanbieter einer öffentlichen Adresse, null = nicht bekannt.</summary>
     public IpProvider? ProviderOf(string? address)
@@ -213,16 +290,24 @@ public sealed class GeoData(IServiceScopeFactory scopes, IHttpClientFactory http
             OpenStored();
             await Task.Delay(TimeSpan.FromSeconds(30), time, stoppingToken);
             DateTimeOffset retry = default;
+            var woken = true;
             while (true)
             {
-                var force = _force;
+                var (force, now, timing) = (_force, time.GetUtcNow(), _timing);
                 _force = false;
-                if (force || time.GetUtcNow() >= retry || _ipError is null && _zipError is null && _asnError is null)
+                var failed = _ipError is not null || _zipError is not null || _asnError is not null;
+                var due = force || Next <= now || timing.Auto && failed && now >= retry;
+                // Geweckt heißt: Ein neuer Kunde oder eine geänderte Einstellung braucht vielleicht Daten, die noch ganz fehlen.
+                if (due || woken && timing.Auto && (!failed || now >= retry))
                 {
-                    await RoundAsync(force, stoppingToken);
-                    retry = time.GetUtcNow() + Retry;
+                    await RoundAsync(force, stoppingToken, renew: due);
+                    now = time.GetUtcNow();
+                    if (due) _checked = now;
+                    retry = now + Retry;
+                    failed = _ipError is not null || _zipError is not null || _asnError is not null;
                 }
-                await _wake.WaitAsync(Check, stoppingToken);
+                var wait = (Next is { } next && !(failed && retry < next) ? next : timing.Auto && failed ? retry : now.AddDays(1)) - now;
+                woken = await _wake.WaitAsync(TimeSpan.FromSeconds(Math.Clamp(wait.TotalSeconds, 1, 86400)), stoppingToken);
             }
         }
         catch (OperationCanceledException) { }
@@ -250,6 +335,7 @@ public sealed class GeoData(IServiceScopeFactory scopes, IHttpClientFactory http
         // Eine laufende Abfrage kann den alten Leser noch benutzen, ihn räumt die Speicherverwaltung weg.
         _reader = reader;
         _ips.Clear();
+        _lands.Clear();
         _ipMonth = MonthOf(file);
     }
 
@@ -272,10 +358,11 @@ public sealed class GeoData(IServiceScopeFactory scopes, IHttpClientFactory http
         _addresses.Clear();
     }
 
-    internal async Task RoundAsync(bool force, CancellationToken ct)
+    /// <param name="renew">Auch nachsehen, ob es Neueres gibt. Sonst lädt Bastion nur, was ganz fehlt.</param>
+    internal async Task RoundAsync(bool force, CancellationToken ct, bool renew = true)
     {
-        _ipError = !_rules.Ip ? null : await TryAsync("ip", () => LoadMonthAsync("city", "dbip", _ipMonth, r => Parse(r) is not null, UseIp, ct), ct);
-        _asnError = !_rules.Provider ? null : await TryAsync("asn", () => LoadMonthAsync("asn", "asn", _asnMonth, r => ParseProvider(r) is not null, UseAsn, ct), ct);
+        if (renew || _ipMonth is null) _ipError = !WantsIp ? null : await TryAsync("ip", () => LoadMonthAsync("city", "dbip", _ipMonth, r => Parse(r) is not null, UseIp, ct), ct);
+        if (renew || _asnMonth is null) _asnError = !_rules.Provider ? null : await TryAsync("asn", () => LoadMonthAsync("asn", "asn", _asnMonth, r => ParseProvider(r) is not null, UseAsn, ct), ct);
         _zipError = await TryAsync("zip", () => LoadZipsAsync(force, ct), ct);
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();

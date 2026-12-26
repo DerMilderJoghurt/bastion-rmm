@@ -47,6 +47,9 @@ internal sealed partial class TextPatterns
     public string? Find(string text, int depth = 0)
     {
         if (_entries.TryGetValue(text, out var own)) return own;
+        // „Vorher → Nachher“ und „1 Großbuchstabe, 2 Zahlen“: Kennt die Sprachdatei jeden Teil, gehen sie vor. Sonst reicht ein Muster wie „{0} Zahlen“ über alles.
+        if (All(text, " → ", depth) is { } change) return change;
+        if (text.Length > 0 && char.IsAsciiDigit(text[0]) && All(text, ", ", depth) is { } list) return list;
         if (Match(text, depth) is { } hit) return hit;
         if (depth > 3 || _entries.Count == 0) return null;
         var parts = Joints().Split(text);
@@ -68,6 +71,19 @@ internal sealed partial class TextPatterns
         if (parts.Length < 2) return null;
         for (var i = 0; i < parts.Length; i++) if (_entries.TryGetValue(parts[i], out var word)) parts[i] = word; else return null;
         return string.Join(", ", parts);
+    }
+
+    private string? All(string text, string joint, int depth)
+    {
+        if (depth > 2 || !text.Contains(joint, StringComparison.Ordinal)) return null;
+        var (parts, changed) = (text.Split(joint), false);
+        for (var i = 0; i < parts.Length; i++)
+        {
+            if (Find(parts[i], depth + 1) is { } said) (parts[i], changed) = (said, true);
+            // Zahlen und Adressen sind in jeder Sprache gleich.
+            else if (parts[i].Any(char.IsLetter) && !parts[i].StartsWith("http", StringComparison.Ordinal)) return null;
+        }
+        return changed ? string.Join(joint, parts) : null;
     }
 
     private string? Match(string text, int depth)

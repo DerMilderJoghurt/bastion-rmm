@@ -69,9 +69,9 @@ else if (Model.Required == "2fa")
             @if (ErrorFor("password") is { } e) { <p class="error">@e</p> }
             <input type="text" name="username" value="@me.Username" autocomplete="username" hidden />
             <label>Aktuelles Passwort <input name="current" type="password" autocomplete="current-password" required /></label>
-            <label>Neues Passwort <input name="password" type="password" autocomplete="new-password" minlength="@PasswordPolicy.MinLength" required /></label>
-            <label>Neues Passwort wiederholen <input name="password2" type="password" autocomplete="new-password" minlength="@PasswordPolicy.MinLength" required /></label>
-            <p class="muted">Mindestens @PasswordPolicy.MinLength Zeichen. Andere Sitzungen werden danach abgemeldet.</p>
+            <label>Neues Passwort <input name="password" type="password" autocomplete="new-password" minlength="@PasswordPolicy.Current.MinLength" required /></label>
+            <label>Neues Passwort wiederholen <input name="password2" type="password" autocomplete="new-password" minlength="@PasswordPolicy.Current.MinLength" required /></label>
+            <p class="muted">@(PasswordPolicy.Current.Text). Andere Sitzungen werden danach abgemeldet.</p>
             <button type="submit" class="button">Passwort ändern</button>
         </form>
     </section>
@@ -186,6 +186,25 @@ else if (Model.Required == "2fa")
         </tbody>
     </table></div>
     @if (Model.Sessions.Count > 1) { <form method="post" asp-page-handler="EndSession" class="session-all" data-ask="Alle anderen Browser abmelden? Offene Fernwartungen dort werden getrennt."><button type="submit" class="button secondary">Alle anderen abmelden</button></form> }
+</section>
+
+<section class="panel" id="logins">
+    <h2>Letzte Anmeldungen</h2>
+    <p class="muted">Die letzten zehn an deinem Konto, auch vergebliche. Ist etwas dabei, das du nicht warst, ändere dein <a href="#password">Passwort</a>.</p>
+    @if (Model.Logins.Count == 0) { <p class="empty flat">Noch keine Einträge.</p> }
+    else
+    {
+        <div class="table-scroll"><table class="devices" data-cols="off">
+            <thead><tr><th>Zeit</th><th>Ergebnis</th><th>IP-Adresse</th><th>Land</th><th>Browser</th></tr></thead>
+            <tbody>
+            @foreach (var l in Model.Logins)
+            {
+                <tr><td class="nowrap" data-sort="@l.AtUtc.ToUnixTimeSeconds()">@l.AtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td><td data-filter="@LoginLog.Label(l.Result)"><span class="badge @LoginLog.Badge(l.Result)">@LoginLog.Label(l.Result)</span></td>
+                    <td class="mono fine">@Data(l.Ip)</td><td>@Data(l.Place.Length > 0 ? l.Place : "–")</td><td>@l.Browser</td></tr>
+            }
+            </tbody>
+        </table></div>
+    }
 </section>
 
 <h2 class="section-title">Zwei-Faktor-Anmeldung</h2>

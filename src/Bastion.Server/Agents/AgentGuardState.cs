@@ -16,6 +16,16 @@ public sealed record AgentGuardState(GuardStatusDto Status, IReadOnlyList<GuardE
         catch (JsonException) { return null; }
     }
 
+    /// <summary>So lange steht ein Eingriff direkt auf der Karte am Gerät (ab 0.89.0), danach nur noch unter „Frühere Eingriffe“.</summary>
+    public const int ShownDays = 7;
+    private const int Shown = 2;
+
+    public (IReadOnlyList<GuardEventDto> Recent, IReadOnlyList<GuardEventDto> Earlier) Split(DateTimeOffset now)
+    {
+        var recent = Events.TakeWhile(e => now - e.AtUtc < TimeSpan.FromDays(ShownDays)).Take(Shown).ToList();
+        return (recent, [.. Events.Skip(recent.Count)]);
+    }
+
     public string ToJson() => JsonSerializer.Serialize(this);
 
     /// <summary>Pausen laufen auch ab, während das Gerät offline ist.</summary>

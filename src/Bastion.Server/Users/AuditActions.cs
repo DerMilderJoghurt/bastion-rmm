@@ -7,7 +7,7 @@ public static class AuditActions
     {
         ["login"] = "Anmeldung",
         ["login.failed"] = "Anmeldung fehlgeschlagen",
-        ["login.locked"] = "Konto vorübergehend gesperrt",
+        ["login.locked"] = "Anmeldung an gesperrtem Konto",
         ["login.2fa.failed"] = "Zweiter Faktor falsch",
         ["logout"] = "Abmeldung",
         ["logout.auto"] = "Automatisch abgemeldet",
@@ -16,6 +16,21 @@ public static class AuditActions
         ["settings.branding"] = "Branding geändert",
         ["settings.signout"] = "Automatisches Abmelden geändert",
         ["settings.2fa"] = "Zwei-Faktor-Pflicht geändert",
+        ["settings.access"] = "Zugriffsregeln geändert",
+        ["settings.proxies"] = "Vertraute Reverse Proxys geändert",
+        ["settings.geotiming"] = "Zeitplan der Länder-Datenbank geändert",
+        ["settings.lockout"] = "Kontosperre geändert",
+        ["settings.password"] = "Kennwortregeln geändert",
+        ["settings.alerts"] = "Meldungen zur Anmeldung geändert",
+        ["settings.embed"] = "Einbetten in andere Seiten geändert",
+        ["settings.address"] = "Öffentliche Adresse für Passkeys geändert",
+        ["settings.notifications"] = "Benachrichtigungen geändert",
+        ["settings.notifications.test"] = "Probe-Benachrichtigung gesendet",
+        ["access.block"] = "Adresse gesperrt",
+        ["access.block.auto"] = "Adresse automatisch gesperrt",
+        ["access.unblock"] = "Sperre einer Adresse aufgehoben",
+        ["login.seen"] = "Fehlversuche bestätigt",
+        ["login.delete"] = "Eintrag aus dem Anmeldeverlauf gelöscht",
         ["account.password"] = "Eigenes Passwort geändert",
         ["account.totp.enable"] = "Authenticator-App eingerichtet",
         ["account.totp.disable"] = "Authenticator-App entfernt",
@@ -502,7 +517,7 @@ public static class AuditActions
         "customfield" => "customfield",
         "install" => "token",
         "netdevice" => "network",
-        "access" => "page",
+        "access" => action == "access.denied" ? "page" : "settings",
         "system" or "settings" or "agentversion" or "extension" or "packages" or "sensor" => "settings",
         "checkpackage" => "checkpackage",
         _ => "device",
@@ -555,7 +570,7 @@ public static class AuditActions
     /// <summary>Nicht rückgängig zu machen, unterbricht jemanden, zeigt ein Geheimnis oder ändert, wer was darf.</summary>
     public static readonly string[] WarningActions =
     [
-        "login.recovery", "logout.revoke", "account.totp.disable", "account.passkey.remove", "user.password", "user.rename", "user.2fa.rule", "settings.2fa", "user.2fa.reset", "user.delete", "user.role", "user.groups", "role.update", "role.delete",
+        "login.recovery", "logout.revoke", "account.totp.disable", "account.passkey.remove", "login.delete", "access.block", "access.block.auto", "access.unblock", "settings.access", "settings.proxies", "settings.lockout", "settings.password", "settings.embed", "settings.address", "user.password", "user.rename", "user.2fa.rule", "settings.2fa", "user.2fa.reset", "user.delete", "user.role", "user.groups", "role.update", "role.delete",
         "group.update", "group.members", "group.delete", "permissions", "bootstrap",
         "files.delete", "files.cleanuprun", "autostart.delete", "localgroup.add", "localgroup.remove", "localgroup.delete", "localgroup.drift", "localuser.password", "localuser.admin", "localuser.disable", "localuser.delete",
         "registry.set", "registry.delete", "registry.createkey", "registry.rename", "process.kill", "service.stop", "service.restart", "service.starttype", "service.delete", "service.restore", "share.save", "share.delete", "share.restore", "printer.delete", "cron.delete", "profile.delete", "firewall.profile", "firewall.rule", "firewall.edit", "firewall.delete",
@@ -580,7 +595,7 @@ public static class AuditActions
         return last switch
         {
             "delete" or "remove" or "kill" or "failed" or "declined" or "uninstall" or "uninstalled" or "appuninstall" or "revoke" or "purge" or "withdraw" or "expired" or "missed" or "deletecheckpoint"
-                or "delsnapshot" or "drift" or "clear" or "unlink" or "cleanuprun" or "stop" or "shutdown" or "unconfirmed" => "r",
+                or "delsnapshot" or "drift" or "clear" or "unlink" or "cleanuprun" or "stop" or "shutdown" or "unconfirmed" or "block" => "r",
             "create" or "add" or "mkdir" or "login" or "register" or "return" or "setup" or "upload" or "enable" or "adopt" or "accepted" or "confirmed" or "release" or "checkpoint" or "snapshot" or "token"
                 or "createkey" or "import" or "duplicate" or "link" => "g",
             "end" or "close" or "logout" or "auto" or "view" or "list" or "log" or "browse" or "search" or "done" or "cancel" or "appscan" or "closed" or "dismiss" or "reveal" => "s",

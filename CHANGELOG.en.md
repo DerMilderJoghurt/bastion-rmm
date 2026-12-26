@@ -3,6 +3,35 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.89.0] - 2026-12-26
+
+Agent version: 0.91.0, Bastion Connect: 1.17.2 (both unchanged). Bastion extends the database on the first start.
+
+**Before you update:**
+- After 10 failed sign-ins within an hour, Bastion now blocks the address for one hour. The local network is exempt. You can change this or switch it off under Settings → “Access”.
+- Other pages may only show Bastion in a frame (iframe) if they are listed under Settings → “Sign-in”.
+
+### Added
+- **Access by country**: Under Settings → “Access” you choose which countries may open the web interface, or which are blocked. Agents are always exempt.
+- **Allow list** for addresses, networks and hostnames, including DynDNS. It is an exception from the country rule and automatic blocking. A switch lets Bastion admit only addresses from the list.
+- **Block list**: Block addresses and networks by hand, for a time or permanently. After too many failed attempts Bastion blocks an address by itself; number, period and duration are configurable.
+- **Account lockout**: You set after how many failed attempts an account is locked and for how long, including until it is unlocked by hand.
+- **Password rules**: minimum length, uppercase and lowercase letters, digits and special characters.
+- **Sign-ins** next to “Users”: every sign-in and failed attempt with address, country and browser. You can confirm failed attempts and block addresses right there. The sidebar shows how many are open. Your own last ten are under “My account”.
+- **Notifications** via Telegram, email or webhook when someone fails to sign in or gets locked out. Bastion groups several failed attempts and reports locks immediately.
+- **Require 2FA for new users only** as a third option besides “nobody” and “everyone”.
+- **Reverse proxy**: Bastion notices a proxy in front of it that it does not trust yet and adds it at the press of a button. `BASTION_TRUSTED_PROXIES` still applies.
+- **Public address for passkeys**, so the same passkey works under several names.
+- **Country database**: schedule at a fixed interval or at a time on chosen weekdays, plus “Load now”. It also applies to the world map.
+
+### Changed
+- **Guard on the device**: interventions older than 7 days are listed only under “Earlier interventions”. They stay in the activity feed.
+
+### Security
+- When an address is blocked, its open sessions end immediately.
+- Bastion does not save a rule that would lock you out yourself. The emergency exit is `BASTION_ACCESS_RULES=off`.
+- Passwords and tokens for notifications are stored encrypted in the database.
+
 ## [0.88.0] - 2026-12-26
 
 Agent version: 0.91.0, Bastion Connect: 1.17.2 (unchanged). Bastion extends the database on the first start.

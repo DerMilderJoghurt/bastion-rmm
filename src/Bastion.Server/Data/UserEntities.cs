@@ -142,6 +142,44 @@ public sealed class PasskeyEntity
     public DateTimeOffset? LastUsedUtc { get; set; }
 }
 
+/// <summary>Gesperrte Adresse (ab 0.89.0), von Hand oder nach zu vielen fehlgeschlagenen Anmeldungen.</summary>
+public sealed class IpBlockEntity
+{
+    public Guid Id { get; set; }
+    /// <summary>IP-Adresse, Netz (CIDR) oder Hostname.</summary>
+    public string Address { get; set; } = "";
+    public string Note { get; set; } = "";
+    /// <summary>Wer gesperrt hat, bei <see cref="Auto"/> leer.</summary>
+    public string By { get; set; } = "";
+    public bool Auto { get; set; }
+    public DateTimeOffset CreatedUtc { get; set; }
+    /// <summary>null = dauerhaft</summary>
+    public DateTimeOffset? UntilUtc { get; set; }
+    /// <summary>So viele Anfragen hat diese Sperre abgewiesen.</summary>
+    public long Hits { get; set; }
+    public DateTimeOffset? LastHitUtc { get; set; }
+}
+
+/// <summary>Eine Anmeldung oder ein Versuch (ab 0.89.0), Zeile im Anmeldeverlauf.</summary>
+public sealed class LoginAttemptEntity
+{
+    public long Id { get; set; }
+    public DateTimeOffset AtUtc { get; set; }
+    public Guid? UserId { get; set; }
+    /// <summary>So, wie er eingegeben wurde. Diesen Benutzer muss es nicht geben.</summary>
+    public string UserName { get; set; } = "";
+    public string Ip { get; set; } = "";
+    /// <summary>Kürzel (ISO 3166) zum Zeitpunkt der Anmeldung; null = nicht bekannt oder lokales Netz.</summary>
+    public string? Country { get; set; }
+    public string Browser { get; set; } = "";
+    /// <summary>Einer der Werte aus <see cref="Users.LoginLog"/>: ok, failed, locked, blocked.</summary>
+    public string Result { get; set; } = "";
+    /// <summary>Womit angemeldet oder warum nicht.</summary>
+    public string Details { get; set; } = "";
+    /// <summary>Jemand hat den Fehlversuch zur Kenntnis genommen. Erfolgreiche Anmeldungen brauchen das nicht.</summary>
+    public bool Seen { get; set; }
+}
+
 /// <summary>Protokoll sicherheitsrelevanter Aktionen (Anmeldungen, Rechte, Fernwartung, Entfernen …).</summary>
 public sealed class AuditEntity
 {

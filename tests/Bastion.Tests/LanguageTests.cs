@@ -117,6 +117,14 @@ public partial class LanguageTests
     public void Several_sentences_are_translated_one_by_one()
         => Assert.Equal("Ubuntu 24.04 LTS gets updates until 01.04.2029 (without Ubuntu Pro). New version: Ubuntu 26.04 LTS.", English.Say("Ubuntu 24.04 LTS bekommt Updates bis zum 01.04.2029 (ohne Ubuntu Pro). Neue Version: Ubuntu 26.04 LTS."));
 
+    [Theory] // ab 0.89.0
+    [InlineData("Mindestens 10 Zeichen → Mindestens 12 Zeichen, darin mindestens 1 Großbuchstabe, 2 Zahlen, 1 Sonderzeichen", "At least 10 characters → At least 12 characters, including at least 1 uppercase letter, 2 digits, 1 special character")]
+    [InlineData("nach 5 Fehlversuchen für 15 Minuten → nach 3 Fehlversuchen bis zur Freigabe", "after 5 failed attempts for 15 minutes → after 3 failed attempts until unlocked")]
+    [InlineData("alle 6 Stunden → täglich um 03:30 Uhr", "every 6 hours → daily at 03:30")]
+    [InlineData("die gerade benutzte Adresse → https://rmm.example.de", "the address currently in use → https://rmm.example.de")]
+    [InlineData("Büro Nord → Büro Süd", "Büro Nord → Büro Süd")]
+    public void Before_and_after_are_translated_part_by_part(string german, string expected) => Assert.Equal(expected, English.Say(german));
+
     [Theory]
     [InlineData("am 05.03.2026 um 14:07", "gb", "on 05/03/2026, 14:07")]
     [InlineData("am 05.03.2026 um 14:07", "us", "on 03/05/2026, 2:07 PM")]

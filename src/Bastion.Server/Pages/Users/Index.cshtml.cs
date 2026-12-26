@@ -26,6 +26,8 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAdmin
     public bool CanManage { get; private set; }
     /// <summary>Gilt die 2FA-Pflicht gerade für alle?</summary>
     public bool TwoFactorForAll => twoFactor.Required;
+    /// <summary>Vorauswahl beim Anlegen, siehe „2FA ist Pflicht für neue Benutzer“.</summary>
+    public string NewTwoFactorRule => twoFactor.NewRule;
 
     public async Task OnGetAsync(CancellationToken ct)
     {
@@ -53,7 +55,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAdmin
         var user = UserBootstrap.NewUser(username, Validation.Clean(displayName, 200), time);
         user.Email = Validation.Clean(email, 254);
         user.MustChangePassword = mustChange;
-        TwoFactorSettings.Set(user, twoFactorRule);
+        TwoFactorSettings.Set(user, twoFactorRule ?? twoFactor.NewRule);
         user.RoleId = role?.Id;
         users.SetPassword(user, password!);
         db.Users.Add(user);

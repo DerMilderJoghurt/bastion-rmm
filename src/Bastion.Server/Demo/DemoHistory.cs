@@ -251,6 +251,7 @@ internal static class DemoHistory
         }
         foreach (var (name, i) in w.Machines.Take(30).Select((m, i) => (m, i))) Log(80 + i * .2, -2, "agent.updated", name, "0.79.0 → " + DemoInventory.AgentVersion);
         for (var i = 0; i < 24; i++) Log(1 + i * 19.7, i, "login", null, "");
+        Logins(db, w, people);
         Log(27, 0, "docker.restart", w.Machine("DO-WEB-01"), "portal-web", seconds: 4);
         Log(31, 2, "proxmox.snapshot", w.Machine("DO-PVE-01"), "DO-EX-01: vor_update", seconds: 21);
         Log(52, 1, "hyperv.checkpoint", w.Machine("HAN-SRV-01"), "HAN-DC-01: Vor dem Update", seconds: 14);
@@ -259,6 +260,21 @@ internal static class DemoHistory
         Log(96, 3, "share.save", w.Machine("HB-SRV-01"), "Befunde", seconds: 3, changes: [new("Rechte", "Benutzer: Lesen", "Praxisteam: Ändern")]);
         Log(3, 0, "device.maintenance", w.Machine("HAN-SRV-01"), "Umbau der Datensicherung");
         Log(120, 3, "settings.general", null, "", changes: [new("Zeitzone", "UTC", "Europe/Berlin")]);
+    }
+
+    /// <summary>Anmeldeverlauf und Sperrliste (ab 0.89.0). Alle Adressen sind für Beispiele reserviert.</summary>
+    private static void Logins(BastionDbContext db, DemoData.World w, IReadOnlyList<UserEntity> people)
+    {
+        string[] browsers = ["Edge auf Windows", "Firefox auf Linux", "Safari auf Mac", "Chrome auf Windows"];
+        void Add(double hours, UserEntity? user, string name, string result, string details, string ip, string? country, int browser, bool seen = true)
+            => db.LoginAttempts.Add(new() { AtUtc = w.Now.AddHours(-hours), UserId = user?.Id, UserName = name, Ip = ip, Country = country, Browser = browsers[browser % browsers.Length], Result = result, Details = details, Seen = seen });
+        for (var i = 0; i < 24; i++) Add(1 + i * 19.7, people[i % people.Count], people[i % people.Count].Username, LoginLog.Ok, i % 3 == 0 ? "Passkey „Notebook“ ohne Kennwort" : "Authenticator-App", i % 5 == 2 ? "203.0.113.24" : "10.20.4.15", i % 5 == 2 ? "AT" : null, i % people.Count);
+        for (var i = 0; i < 10; i++) Add(3.2 - i * .01, null, i % 3 == 0 ? "root" : i % 3 == 1 ? "administrator" : "test", LoginLog.Failed, "Benutzername oder Passwort falsch", "198.51.100.77", "BR", 3, seen: i < 7);
+        Add(2.9, null, "", LoginLog.Blocked, "zu viele fehlgeschlagene Anmeldungen", "198.51.100.77", "BR", 3);
+        Add(26, people[1], people[1].Username, LoginLog.Failed, "Zweiter Faktor falsch (Code)", "10.20.4.31", null, 1);
+        Add(74, null, "", LoginLog.Blocked, "Land: Vereinigte Staaten", "203.0.113.180", "US", 2);
+        db.IpBlocks.Add(new() { Id = Guid.NewGuid(), Address = "198.51.100.77", Note = "10 fehlgeschlagene Anmeldungen in 1 Stunde", Auto = true, CreatedUtc = w.Now.AddHours(-3.1), UntilUtc = w.Now.AddDays(6), Hits = 412, LastHitUtc = w.Now.AddMinutes(-9) });
+        db.IpBlocks.Add(new() { Id = Guid.NewGuid(), Address = "203.0.113.128/25", Note = "Portscans", By = people[0].Username, CreatedUtc = w.Now.AddDays(-12), Hits = 1893, LastHitUtc = w.Now.AddHours(-2) });
     }
 
     private static void Work(BastionDbContext db, DemoData.World w)

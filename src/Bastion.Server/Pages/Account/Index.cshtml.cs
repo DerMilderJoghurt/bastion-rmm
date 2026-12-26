@@ -11,11 +11,13 @@ using QRCoder;
 namespace Bastion.Server.Pages.Account;
 
 /// <summary>Eigenes Konto: Profil, Passwort, Authenticator-App, Passkeys und Wiederherstellungscodes.</summary>
-public sealed class IndexModel(BastionDbContext db, UserService users, UserAccess access, WebAuthn webAuthn, AuditLog audit, SignOutSettings signOut, TwoFactorSettings twoFactor, LanguageStore languages, Bastion.Server.Demo.DemoMode demo, LoginSessions sessions, Bastion.Server.Branding.BrandSettings brand, TimeProvider time) : PageModel
+public sealed class IndexModel(BastionDbContext db, UserService users, UserAccess access, WebAuthn webAuthn, AuditLog audit, SignOutSettings signOut, TwoFactorSettings twoFactor, LanguageStore languages, Bastion.Server.Demo.DemoMode demo, LoginSessions sessions, Bastion.Server.Branding.BrandSettings brand, AccessGuard guard, TimeProvider time) : PageModel
 {
     public UserEntity Me { get; private set; } = new();
     public string? RoleName { get; private set; }
     public string? Required { get; private set; }
+    /// <summary>Die letzten Anmeldungen an diesem Konto, auch vergebliche (ab 0.89.0).</summary>
+    public IReadOnlyList<LoginLog.Row> Logins { get; private set; } = [];
 
     [BindProperty] public string DisplayName { get; set; } = "";
     [BindProperty] public string Email { get; set; } = "";
@@ -243,7 +245,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
     {
         if (!await LoadAsync(ct)) return Forbid();
         var (requestId, options) = webAuthn.BeginRegistration(Me.Id, Me.Username, Me.DisplayName,
-            Me.Passkeys.Select(p => p.CredentialId), WebAuthn.RpIdOf(Request));
+            Me.Passkeys.Select(p => p.CredentialId), webAuthn.RpIdOf(Request));
         return new JsonResult(new { requestId, options });
     }
 
@@ -358,6 +360,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
         var rights = await access.GetAsync(ct);
         SearchAreas = Search.SearchAreas.All.Where(a => a.May(rights)).ToList();
         RoleName = await db.Roles.Where(r => r.Id == me.RoleId).Select(r => r.Name).FirstOrDefaultAsync(ct);
+        Logins = await LoginLog.ReadAsync(db.LoginAttempts.Where(a => a.UserId == me.Id), guard, 10, ct);
         if (TempData.Peek("RecoveryCodes") is string stored && NewRecoveryCodes is null)
         {
             NewRecoveryCodes = stored.Split(' ');
