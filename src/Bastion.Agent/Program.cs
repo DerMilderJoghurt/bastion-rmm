@@ -81,6 +81,7 @@ if (OperatingSystem.IsWindows() && Microsoft.Extensions.Hosting.WindowsServices.
     try { InstalledProgram.Register(); }
     catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException) { Console.Error.WriteLine($"Eintrag unter „Installierte Apps“ nicht geschrieben: {ex.Message}"); }
 }
+if (OperatingSystem.IsWindows()) Bastion.Agent.Actions.SafeEventLog.Use(builder.Services);
 builder.Services.AddSystemd();
 
 builder.Services.Configure<AgentOptions>(builder.Configuration.GetSection(AgentOptions.SectionName));

@@ -146,6 +146,16 @@ public sealed class LogBufferProvider(LogBuffer buffer) : ILoggerProvider
         return dot >= 0 ? category[(dot + 1)..] : category;
     }
 
+    /// <summary>Text der Ausnahme. Meldungen von Windows (COM, WMI) sind manchmal leer, dann bleibt wenigstens der Fehlercode.</summary>
+    internal static string Reason(Exception ex)
+    {
+        var text = ex.Message.Trim();
+        if (text.Length > 0 && ex is not System.Runtime.InteropServices.COMException) return text;
+        var code = $"0x{ex.HResult:X8}";
+        if (text.Length == 0 && OperatingSystem.IsWindows()) text = new System.ComponentModel.Win32Exception(ex.HResult).Message.Trim();
+        return text.Length == 0 ? code : text.Contains(code, StringComparison.OrdinalIgnoreCase) ? text : $"{text} ({code})";
+    }
+
     /// <param name="own">Vom Agent selbst.</param>
     /// <param name="quiet">Die Verbindung zum Server (SignalR) schreibt nur im ausführlichen Log Einzelheiten.</param>
     private sealed class BufferLogger(LogBuffer buffer, string category, bool own, bool quiet) : ILogger
@@ -168,7 +178,7 @@ public sealed class LogBufferProvider(LogBuffer buffer) : ILoggerProvider
             };
             var message = formatter(state, exception);
             var line = $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {level} {category}: {message}";
-            if (exception is not null) line += $" | {exception.GetType().Name}: {exception.Message}";
+            if (exception is not null) line += $" | {exception.GetType().Name}: {Reason(exception)}";
             buffer.Add(line);
             if (logLevel >= LogLevel.Warning)
             {
@@ -178,7 +188,7 @@ public sealed class LogBufferProvider(LogBuffer buffer) : ILoggerProvider
                 // Woran es lag (Auftrag, Zusatzprogramm …), damit ein Erfolg nur den eigenen Fehler erledigt.
                 var subject = values?.FirstOrDefault(v => v.Key is "Kind" or "Op" or "Name").Value?.ToString();
                 if (exception is not null) key += "|" + exception.GetType().Name;
-                buffer.Track(level.Trim(), category, key, exception is null ? message : $"{message} ({exception.Message})", subject: subject);
+                buffer.Track(level.Trim(), category, key, exception is null ? message : $"{message} ({Reason(exception)})", subject: subject);
             }
         }
     }

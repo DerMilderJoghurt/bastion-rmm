@@ -32,6 +32,9 @@ public sealed class GuardKeeper(IOptions<AgentOptions> options, IHostApplication
     private static bool AsService => OperatingSystem.IsWindows() && WindowsServiceHelpers.IsWindowsService()
         && string.Equals(Path.GetFileName(Environment.ProcessPath), "bastion-agent.exe", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Der Agent oder ganz Windows endet gerade.</summary>
+    private bool Ending => ShutdownWatcher.SystemIsShuttingDown || lifetime.ApplicationStopping.IsCancellationRequested;
+
     /// <summary>Die Verbindung zum Server kommt voran.</summary>
     public void Beat() => Interlocked.Increment(ref _beat);
 
@@ -72,10 +75,12 @@ public sealed class GuardKeeper(IOptions<AgentOptions> options, IHostApplication
         {
             Try(() => _files.SetAlive(Interlocked.Read(ref _beat)));
             // Steht ein Update noch auf Probe, kommt vielleicht gleich die alte Version zurück.
-            if (OperatingSystem.IsWindows() && DateTime.UtcNow >= ensure && !_files.Uninstalling && !_files.Updating)
+            if (OperatingSystem.IsWindows() && DateTime.UtcNow >= ensure && !Ending && !_files.Uninstalling && !_files.Updating)
             {
                 ensure = DateTime.UtcNow.AddMinutes(1);
                 try { _problem = await EnsureAsync(ct); }
+                // Fährt Windows herunter, antwortet die Dienststeuerung nicht mehr.
+                catch (Exception ex) when (ex is not OperationCanceledException && (Ending || ShutdownWatcher.Announced is not null)) { logger.LogDebug("Wächter beim Herunterfahren nicht geprüft: {Message}", ex.Message); continue; }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     if (_problem != ex.Message) logger.LogWarning("Der Dienst des Wächters ließ sich nicht einrichten: {Message}", ex.Message);
@@ -103,7 +108,7 @@ public sealed class GuardKeeper(IOptions<AgentOptions> options, IHostApplication
         var crash = _files.TakeCrash();
         if (_files.End is null && _files.Alive is { } alive && alive.Pid != Environment.ProcessId && alive.Utc > PlatformInfoFactory.BootTime() && _files.Pause(DateTimeOffset.UtcNow) is null)
         {
-            logger.LogWarning("Der vorige Lauf ist abgestürzt oder wurde hart beendet. {Reason}", crash);
+            logger.LogWarning("Der vorige Lauf ist abgestürzt oder wurde hart beendet.{Reason}", crash is null ? "" : " " + crash);
             _files.Note(GuardReason.Crashed, alive.Utc, crash);
         }
         _files.SetEnd(null);

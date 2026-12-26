@@ -3,6 +3,22 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.89.1] - 2026-12-26
+
+Agent-Version: 0.91.1, Bastion Connect: 1.17.2 (unverändert). Alle Agents aktualisieren sich, die Änderungen darin betreffen nur Windows.
+
+### Geändert
+- **Software installieren**: Ein Klick irgendwo auf den Treffer öffnet die Installation, nicht mehr nur der Pfeil rechts. Das gilt für alle Paketquellen.
+
+### Behoben
+- **Software installieren** zeigte ein am Gerät entferntes Programm bis zu 12 Stunden lang als installiert, „Installieren“ fehlte. Unter Windows merkt der Agent jetzt, wenn ein Programm dazukommt oder weggeht, und liest die Liste neu ein. Offene Treffer stellen sich von selbst um.
+- War ein Programm nicht mehr da, riet Bastion beim Aktualisieren zum Microsoft Store. Jetzt steht dort, dass es vermutlich entfernt wurde.
+- **Installationsfehler**: Einen abgelehnten Parameter von Winget (0x8A150002) und eine Neuinstallation, bei der das Programm fehlt, nennt Bastion jetzt beim Namen statt „Ursache nicht erkannt“, auch bei älteren Einträgen.
+- Lief der Zeitdienst von Windows nicht, hielt der Agent das Inventar für unvollständig und sammelte es bis zu dreimal neu.
+- Antwortet Windows auf die Abfrage der Dienste nicht, steht der Fehlercode im Agent-Log, und der Agent fragt bald noch einmal.
+- Beim Herunterfahren von Windows schrieb der Wächter-Teil des Agents eine Warnung und einen Fehler ins Log. Ist die Ereignisanzeige schon beendet, stört das den Agent nicht mehr.
+- Nach einem harten Beenden endete die Meldung im Agent-Log auf „(null)“.
+
 ## [0.89.0] - 2026-12-26
 
 Agent-Version: 0.91.0, Bastion Connect: 1.17.2 (beide unverändert). Beim ersten Start erweitert Bastion die Datenbank.

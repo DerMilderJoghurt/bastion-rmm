@@ -65,7 +65,9 @@ public sealed partial class InstallErrorsModel(BastionDbContext db, AgentConnect
                            }).ToListAsync(ct);
         return found.OrderBy(f => f.FixedUtc is not null).ThenByDescending(f => f.AtUtc).Select(f =>
         {
-            var cause = InstallCauses.All.GetValueOrDefault(f.Cause) ?? InstallCauses.All[InstallCauses.Unknown];
+            // Was eine frühere Version noch nicht kannte, lässt sich inzwischen vielleicht benennen.
+            var known = f.Cause == InstallCauses.Unknown ? InstallCauses.Find(f.Source, f.Code, f.Inner, f.Message, f.Detail) : f.Cause;
+            var cause = InstallCauses.All.GetValueOrDefault(known) ?? InstallCauses.All[InstallCauses.Unknown];
             return new Row(f.Id, f.AgentId, f.Hostname, f.Customer, f.CustomerId, f.Site, tracker.IsConnected(f.AgentId), f.AtUtc, f.Action == InstallActions.CleanReinstall ? InstallActions.Reinstall : f.Action, f.Key, f.Title, f.Source, SourceName(f.Source), f.Version,
                 f.Code is { } c ? InstallCauses.Show(c) : null, f.Inner is { } i ? InstallCauses.Show(i) : null, cause.Key, cause.Text, cause.Advice, f.Detail, f.Message, f.AsUser, f.Log, f.FixedUtc,
                 f.FixedUtc is null && !f.Custom && Again(f.Action, f.Key) is { } step && access.Has(step.Permission, f.CustomerId),

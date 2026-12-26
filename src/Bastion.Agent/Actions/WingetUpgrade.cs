@@ -19,7 +19,9 @@ internal static class WingetUpgrade
     /// <param name="note">Zeile für die mitlaufende Ausgabe.</param>
     internal static async Task<Result> RunAsync(PackageCommand command, bool asUser, Func<PackageCommand, bool, Task<int>> run, Action<string> note)
     {
-        static bool Missing(int code) => code is NotFound or NotApplicable;
+        // Kennt winget das Programm auf keinem Weg, ist es vermutlich gar nicht mehr da.
+        var gone = true;
+        bool Missing(int code) { gone &= code != NotApplicable; return code is NotFound or NotApplicable; }
         Result Finished(int code) => new(code, command.IsOk(code) ? null : Explain(code) ?? $"winget meldet {code}.");
 
         var code = await run(command, asUser);
@@ -34,15 +36,18 @@ internal static class WingetUpgrade
         if (!asUser)
         {
             note("[hinweis] Auch so nicht. Neuer Versuch im Konto des angemeldeten Benutzers.");
+            var before = code;
             try { code = await run(open, true); }
             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException)
             {
                 note($"[hinweis] {ex.Message}");
-                return new(code, "Für alle Benutzer findet winget dieses Programm nicht. Vermutlich ist es nur für einen Benutzer installiert. Bitte noch einmal versuchen, wenn dieser Benutzer angemeldet ist.");
+                return new(code, "Für alle Benutzer findet winget dieses Programm nicht. Vermutlich ist es nur für einen Benutzer installiert oder wurde inzwischen entfernt. Bitte noch einmal versuchen, wenn dieser Benutzer angemeldet ist.");
             }
             // Ohne eigenes winget im Konto des Benutzers meldet cmd 1 oder 9009.
             if (!Missing(code) && code is not (1 or 9009)) return Finished(code);
+            if (!Missing(code)) code = before;
         }
+        if (gone) return new(code, "Winget findet dieses Programm auf dem Gerät nicht. Vermutlich wurde es inzwischen entfernt. Bastion liest die Liste der Programme neu ein.", true);
         return new(code, "Winget findet für dieses Programm kein passendes Update. " + UpdateNotes.Elsewhere + " Bastion zählt es deshalb nicht mehr als offenes Update.", true);
     }
 
@@ -55,6 +60,7 @@ internal static class WingetUpgrade
     /// <summary>Häufige Exit-Codes von winget in Worten, null = unbekannt. Quelle: returnCodes.md in microsoft/winget-cli.</summary>
     internal static string? Explain(int code) => unchecked((uint)code) switch
     {
+        0x8A150002 => "Winget lehnt einen der Parameter oder seinen Wert ab.",
         0x8A150006 => "Das Installationsprogramm ließ sich nicht starten oder ist mit einem Fehler beendet.",
         0x8A150008 => "Das Installationsprogramm ließ sich nicht herunterladen.",
         0x8A150010 => "Für dieses Gerät gibt es kein passendes Installationsprogramm, zum Beispiel wegen der Architektur oder weil es das Paket nur je Benutzer gibt.",

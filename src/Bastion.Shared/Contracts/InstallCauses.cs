@@ -43,6 +43,8 @@ public static partial class InstallCauses
         new("noupdate", "Winget findet kein passendes Update für dieses Programm.", "Aktualisiere es auf dem Weg, auf dem es installiert wurde."),
         new("reinstall", "Dieses Programm lässt sich nicht aktualisieren.", "Deinstalliere es und installiere dann die neue Version."),
         new("parameter", "Das Installationsprogramm versteht einen der Parameter nicht.", "Prüfe die weiteren Parameter."),
+        new("argument", "Winget lehnt einen der weiteren Parameter oder seinen Wert ab.", "Prüfe Schreibweise und Wert, bei „--architecture“ zum Beispiel x64 oder x86."),
+        new("oldwinget", "Winget ist auf diesem Gerät zu alt.", "Aktualisiere am Gerät den „App-Installer“ und versuche es dann noch einmal."),
         new("interrupted", "Eine frühere Installation wurde unterbrochen und blockiert alle weiteren.", "Führe am Gerät „dpkg --configure -a“ aus und versuche es dann noch einmal."),
         new("timeout", "Das Installationsprogramm wurde nicht rechtzeitig fertig.", "Vielleicht wartet es unsichtbar auf eine Eingabe. Per Fernwartung siehst du mehr."),
         new("nouser", "Es ist niemand am Gerät angemeldet.", "Versuche es noch einmal, wenn der Benutzer angemeldet ist."),
@@ -61,9 +63,17 @@ public static partial class InstallCauses
             code is { } c && windows ? unchecked((uint)c) >> 16 == 0x8A15 ? Winget(unchecked((uint)c)) : Windows(c) : null,
         ];
         var text = $"{message}\n{log}";
+        // Diese Meldungen kommen vom Agent selbst, oft ohne Code.
+        if (source == "winget" && Own.FirstOrDefault(o => (message ?? "").Contains(o.Text, StringComparison.Ordinal)).Key is { } own) return own;
         var best = found.FirstOrDefault(f => f is not null and not Failed) ?? (windows ? InMsiLog(text) : InOutput(text)) ?? found.FirstOrDefault(f => f is not null);
         return best ?? (text.Contains("Zeitüberschreitung", StringComparison.Ordinal) ? "timeout" : text.Contains("Es ist niemand am Bildschirm angemeldet", StringComparison.Ordinal) ? "nouser" : Unknown);
     }
+
+    private static readonly (string Text, string Key)[] Own =
+    [
+        ("Dieses winget ist zu alt", "oldwinget"), ("findet winget dieses Programm nicht", "missing"), ("Winget findet dieses Programm beim angemeldeten Benutzer nicht", "missing"),
+        ("Winget findet dieses Programm auf dem Gerät nicht", "missing"), ("Winget findet für dieses Programm kein passendes Update", "noupdate"),
+    ];
 
     /// <summary>Exit-Codes von Windows Installer und Fehlernummern von Windows, auch als HRESULT.</summary>
     private static string? Windows(int code) => unchecked((uint)code) switch
@@ -111,6 +121,7 @@ public static partial class InstallCauses
         0x8A15002B or 0x8A150050 or 0x8A150068 => "noupdate",
         0x8A150114 => "reinstall",
         0x8A150112 or 0x8A150059 => "parameter",
+        0x8A150002 => "argument",
         0x8A150006 or 0x8A150108 or 0x8A150115 => Failed,
         _ => null,
     };

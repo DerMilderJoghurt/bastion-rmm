@@ -52,6 +52,18 @@ public class WingetUpgradeTests
         Assert.Contains("kein passendes Update", result.Error);
     }
 
+    /// <summary>Kennt winget das Programm auf keinem Weg, wurde es am Gerät entfernt (ab Agent 0.91.1).</summary>
+    [Theory]
+    [InlineData(WingetUpgrade.NotFound)]
+    [InlineData(9009)]
+    public async Task NichtMehrInstalliert(int last)
+    {
+        var (result, _) = await RunAsync(WingetUpgrade.NotFound, WingetUpgrade.NotFound, last);
+        Assert.Contains("inzwischen entfernt", result.Error);
+        Assert.DoesNotContain("Microsoft Store", result.Error);
+        Assert.Equal(WingetUpgrade.NotFound, result.Code);
+    }
+
     [Fact]
     public async Task NiemandAngemeldetBleibtOffen()
     {

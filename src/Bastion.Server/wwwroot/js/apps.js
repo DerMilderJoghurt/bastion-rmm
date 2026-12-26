@@ -274,7 +274,9 @@
             if (installed) act.append(el('span', 'badge ok', 'Installiert'));
             else {
                 const b = el('button', 'icon-button'); b.type = 'button'; b.innerHTML = download; b.dataset.tip = 'Installieren …'; b.setAttribute('aria-label', 'Installieren');
-                b.addEventListener('click', () => openDetail(a));
+                // Der ganze Eintrag öffnet die Installation (ab 0.89.1), der Knopf bleibt für die Tastatur. Markierter Text ist kein Klick.
+                r.classList.add('pick');
+                r.addEventListener('click', () => { if (!r.contains(getSelection().anchorNode) || getSelection().isCollapsed) openDetail(a); });
                 act.append(b);
             }
         }
@@ -315,7 +317,7 @@
         missed = failed.map(x => `${Kind[x.m]?.[0] || Names[x.m]}: ${x.r.message}`);
         showHits();
     }
-    let found = [], missed = [];
+    let found = [], missed = [], installedKeys = '';
     function showHits() {
         const box = $('[data-apps-results]'), hits = found.filter(shown);
         if (!hits.length && tab === 'flatpak') load();
@@ -332,6 +334,10 @@
             lastError = state.lastError;
             notify();
             if (!detail) render();
+            // Hat das Gerät inzwischen neu gesucht, stimmt „Installiert“ in den Treffern vielleicht nicht mehr.
+            const now = (state.apps || []).map(x => `${x.source}:${x.id}`).sort().join('\n');
+            if (now !== installedKeys && !detail && !offline && found.length && !$('[data-apps-results]').hidden) showHits();
+            installedKeys = now;
             document.dispatchEvent(new CustomEvent('bastion:apps', { detail: state }));
         }
         else $('[data-apps-updates]').replaceChildren(el('p', 'muted', r.message));

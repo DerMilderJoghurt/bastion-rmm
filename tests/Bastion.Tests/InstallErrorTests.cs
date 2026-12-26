@@ -19,6 +19,18 @@ public class InstallErrorTests
     [InlineData("exe", 4711, null, "", InstallCauses.Unknown)]
     public void Causes_are_found(string source, int code, int? inner, string output, string expected) => Assert.Equal(expected, InstallCauses.Find(source, code, inner, null, output));
 
+    [Theory] // ab 0.89.1
+    [InlineData(unchecked((int)0x8A150002), "Winget lehnt einen der Parameter oder seinen Wert ab.", "argument")]
+    [InlineData(unchecked((int)0x8A150002), "Dieses winget ist zu alt, um Pakete vorab herunterzuladen. Das Programm ist unverändert installiert.", "oldwinget")]
+    [InlineData(null, "Winget findet dieses Programm auf dem Gerät nicht.", "missing")]
+    [InlineData(null, "Für alle Benutzer findet winget dieses Programm nicht. Vermutlich ist es nur für einen Benutzer installiert.", "missing")]
+    [InlineData(1, "Winget findet für dieses Programm kein passendes Update. Solche Programme aktualisieren meist Windows.", "noupdate")]
+    public void Own_messages_name_the_cause(int? code, string message, string expected)
+    {
+        Assert.Equal(expected, InstallCauses.Find("winget", code, null, message, null));
+        Assert.True(InstallCauses.All.ContainsKey(expected));
+    }
+
     [Fact]
     public void Every_cause_has_a_text()
     {

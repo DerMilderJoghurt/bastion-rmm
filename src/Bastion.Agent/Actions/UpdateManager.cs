@@ -49,6 +49,16 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
     private static bool ClassicLinux => OperatingSystem.IsLinux() && UnixPackages.Managers() is ["apt"] or ["dnf"];
 
     private DateTimeOffset? _appsScanned;
+    /// <summary>Stand von <see cref="SoftwareActions.Fingerprint"/> beim letzten Suchlauf.</summary>
+    private string? _programs;
+
+    /// <summary>
+    /// Seit dem letzten Suchlauf kam am Gerät selbst ein Programm dazu oder ging weg (ab 0.91.1). Ohne neue Suche böte „Software installieren“ für ein
+    /// entferntes Programm bis zu zwölf Stunden lang nur „Aktualisieren“ an. Nur unter _gate aufrufen.
+    /// </summary>
+    private bool ProgramsChanged()
+        => _appsScanned is { } at && DateTimeOffset.UtcNow - at > TimeSpan.FromSeconds(15) && _scan is null && _installs is not { Busy: true }
+            && SoftwareActions.Fingerprint() is { } now && _programs is { } before && now != before;
     /// <summary>Ausgabe der laufenden oder letzten Installation für den Reiter „Updates“ (ab 0.60.0).</summary>
     private readonly OutputLog _output = new(48_000);
 
@@ -91,7 +101,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             var now = DateTimeOffset.UtcNow;
             if (_scan is null)
                 start = _scanned is null || now - _scanned > ScanInterval ? "scan"
-                    : _appsScanned is null || now - _appsScanned > ScanInterval ? "appscan" : null;
+                    : _appsScanned is null || now - _appsScanned > ScanInterval || ProgramsChanged() ? "appscan" : null;
             result = (_scanned is null ? null : OperatingSystem.IsWindows() ? PendingUpdates.Windows(_available).Count : _available.Count,
                 // Unter Linux und macOS sind die Paket-Updates schon die System-Updates.
                 _appsScanned is null || !OperatingSystem.IsWindows() ? null : _apps.Count(a => !string.IsNullOrEmpty(a.Available) && a.Available != a.Version));
@@ -136,7 +146,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         // Beim ersten Öffnen gleich suchen; der Dialog „Software installieren“ braucht nur die Anwendungen.
         var appsOnly = args?.GetValueOrDefault("apps") == "1";
         bool first;
-        lock (_gate) first = (appsOnly ? _appsScanned is null && _scanned is null : _scanned is null) && _scan is null && _lastError is null;
+        lock (_gate) first = (appsOnly ? _appsScanned is null && _scanned is null : _scanned is null) && _scan is null && _lastError is null || appsOnly && ProgramsChanged();
         if (first && Supported) Scan(appsOnly ? "appscan" : "scan");
         return Current(withInstalls: true);
     }
@@ -306,6 +316,8 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             _current.Value = work;
             try
             {
+                var programs = SoftwareActions.Fingerprint();
+                lock (_gate) _programs = programs;
                 string? failed = null;
                 if (op == "scan")
                 {

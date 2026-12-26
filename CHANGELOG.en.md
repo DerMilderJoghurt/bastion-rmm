@@ -3,6 +3,22 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.89.1] - 2026-12-26
+
+Agent version: 0.91.1, Bastion Connect: 1.17.2 (unchanged). All agents update themselves, the changes in it only affect Windows.
+
+### Changed
+- **Install software**: A click anywhere on a result opens the installation, no longer just the arrow on the right. This applies to all package sources.
+
+### Fixed
+- **Install software** showed a program that had been removed on the device as installed for up to 12 hours, and “Install” was missing. On Windows the agent now notices when a program is added or removed and reads the list again. Open results update by themselves.
+- If a program was no longer there, Bastion pointed to the Microsoft Store when updating. It now says that the program has probably been removed.
+- **Installation errors**: Bastion now names a parameter rejected by Winget (0x8A150002) and a reinstallation of a program that is missing, instead of “Cause not recognized”, also for older entries.
+- If the Windows time service was not running, the agent considered the inventory incomplete and collected it again up to three times.
+- If Windows does not answer the query for services, the error code is in the agent log and the agent asks again soon.
+- When Windows shut down, the guard part of the agent wrote a warning and an error to the log. If the event log has already ended, this no longer affects the agent.
+- After a hard kill, the message in the agent log ended with “(null)”.
+
 ## [0.89.0] - 2026-12-26
 
 Agent version: 0.91.0, Bastion Connect: 1.17.2 (both unchanged). Bastion extends the database on the first start.

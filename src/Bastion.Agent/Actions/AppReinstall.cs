@@ -64,7 +64,7 @@ internal static partial class AppReinstall
             try { asUser = (await ask(As(list, true), true)).Code == 0; }
             catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException)
             {
-                return (null, "Für alle Benutzer findet winget dieses Programm nicht. Vermutlich ist es nur für einen Benutzer installiert. Bitte noch einmal versuchen, wenn dieser Benutzer angemeldet ist.");
+                return (null, "Für alle Benutzer findet winget dieses Programm nicht. Vermutlich ist es nur für einen Benutzer installiert oder wurde inzwischen entfernt. Bitte noch einmal versuchen, wenn dieser Benutzer angemeldet ist.");
             }
             if (!asUser) return (null, "Winget findet dieses Programm auf dem Gerät nicht.");
         }

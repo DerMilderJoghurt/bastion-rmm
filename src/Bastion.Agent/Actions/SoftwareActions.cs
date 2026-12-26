@@ -29,6 +29,31 @@ public static class SoftwareActions
         return new AgentActionResult(true, $"{list.Count} Anwendungen", JsonSerializer.Serialize(list, JsonSerializerOptions.Web));
     }
 
+    /// <summary>
+    /// Kennzeichen für die Programme, die für alle installiert sind (ab 0.91.1). Ändert es sich, kam seit dem letzten Mal ein Programm dazu, ging weg oder
+    /// wurde aktualisiert. Liest nur Namen und Versionen aus der Registrierung. Null = das gibt es nur unter Windows.
+    /// </summary>
+    internal static string? Fingerprint()
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        var text = new System.Text.StringBuilder();
+        try
+        {
+            using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+            foreach (var path in new[] { UninstallKey, UninstallKey32 })
+            {
+                using var key = hklm.OpenSubKey(path);
+                foreach (var sub in key?.GetSubKeyNames() ?? [])
+                {
+                    using var app = key!.OpenSubKey(sub);
+                    text.Append(path.Length).Append(sub).Append('|').Append(app is null ? null : Text(app, "DisplayVersion")).Append('\n');
+                }
+            }
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException) { return null; }
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text.ToString())));
+    }
+
     // ---- Windows ----
     [SupportedOSPlatform("windows")]
     private static List<SoftwareDto> WindowsList()

@@ -299,6 +299,8 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
         catch (Exception ex)
         {
             logger.LogWarning(ex, "{Name} nicht abgefragt", name);
+            // Dann fragt der Agent bald noch einmal, statt bis zum nächsten Inventar zu warten.
+            if (OperatingSystem.IsWindows() && Gaps.Passing(ex)) Gaps.Note();
             return fallback;
         }
     }

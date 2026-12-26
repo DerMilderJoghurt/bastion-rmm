@@ -1,3 +1,5 @@
+using System.Management;
+
 namespace Bastion.Agent.Platform;
 
 /// <summary>
@@ -34,6 +36,17 @@ internal static class Gaps
         return (await read(), mark.Set);
     }
 
-    /// <summary>Beendet durch ein Signal, etwa beim Herunterfahren: Die Ausgabe ist womöglich nur halb da.</summary>
-    public static bool Killed(int exitCode) => exitCode is > 128 or < 0;
+    /// <summary>
+    /// Von außen beendet, etwa beim Herunterfahren: Die Ausgabe ist womöglich nur halb da. Unter Windows sind auch große und negative Codes gewöhnliche
+    /// Fehler (w32tm meldet z. B. 0x80070426, wenn der Zeitdienst nicht läuft), dort zählen nur die Codes für ein erzwungenes Ende.
+    /// </summary>
+    public static bool Killed(int exitCode) => Killed(exitCode, OperatingSystem.IsWindows());
+
+    internal static bool Killed(int exitCode, bool windows)
+        => windows ? unchecked((uint)exitCode) is 0xC000013A or 0xC0000142 or 0x40010004 : exitCode is > 128 or < 0;
+
+    /// <summary>WMI hat gerade nicht geantwortet, etwa kurz nach dem Start oder beim Herunterfahren. Später klappt dieselbe Abfrage meist.</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    internal static bool Passing(Exception ex) => ex is System.Runtime.InteropServices.COMException or ManagementException { ErrorCode: ManagementStatus.InitializationFailure or ManagementStatus.TransportFailure
+        or ManagementStatus.ProviderLoadFailure or ManagementStatus.CallCanceled or ManagementStatus.ShuttingDown or ManagementStatus.ServerTooBusy or ManagementStatus.Timedout };
 }
