@@ -18,6 +18,9 @@ public class InfraDetailsTests
         Assert.Equal(("2.0", "01.12.2026", "Benutzer anna", "MSI"), (facts["Version"], facts["Installiert am"], facts["Installiert für"], facts["Quelle"]));
         Assert.False(facts.ContainsKey("Ordner"));
         Assert.Empty(InfraDetails.Of("software", agent, "beispiel", "Muster", "3.0"));
+        // Fehlt der Hersteller oder die Version, zählt jeder Eintrag, leer heißt dagegen „ohne Angabe“.
+        Assert.Equal(2, InfraDetails.Of("software", agent, "beispiel", null, null).Count);
+        Assert.Empty(InfraDetails.Of("software", agent, "beispiel", "", null));
     }
 
     [Fact]

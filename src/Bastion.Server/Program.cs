@@ -554,6 +554,7 @@ app.MapConnect();
 app.MapGet("/groups/{*rest}", () => Results.Redirect("/settings/roles")).RequireAuthorization();
 app.MapRazorPages();
 Bastion.Server.Api.ApiEndpoints.MapApi(app);
+Bastion.Server.Api.McpServer.MapMcp(app);
 
 app.MapPost("/logout", async (HttpContext ctx, AuditLog audit, LoginSessions sessions) =>
 {

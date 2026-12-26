@@ -56,7 +56,8 @@ public sealed class ApiTests
                 if (m.Groups[1].Length == 0 && m.Groups[2].Value.Contains('{')) continue;
                 var n = 0;
                 var text = m.Groups[1].Length == 0 ? m.Groups[2].Value : Regex.Replace(m.Groups[2].Value, @"\{[^{}]*\}", _ => $"{{{n++}}}");
-                if (Regex.IsMatch(text, "[äöüß„]|\\b(der|die|das|und|nicht|kein|keine|fehlt|mit|ist)\\b", RegexOptions.IgnoreCase)) yield return text;
+                // Einzelne kleine Wörter sind Stichwörter für die Suche.
+                if (!Regex.IsMatch(text, "^[a-zäöüß]+$") && Regex.IsMatch(text, "[äöüß„]|\\b(der|die|das|und|nicht|kein|keine|fehlt|mit|ist)\\b", RegexOptions.IgnoreCase)) yield return text;
             }
     }
 

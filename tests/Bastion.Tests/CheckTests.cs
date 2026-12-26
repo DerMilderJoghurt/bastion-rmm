@@ -191,6 +191,13 @@ public sealed class CheckTests
     }
 
     [Fact]
+    public void Folgealarme_nennen_das_Geraet_davor()
+    {
+        Assert.Equal("Folge des Ausfalls von Router", ContactAlarms.Follows("Router"));
+        Assert.Equal(200, ContactAlarms.Follows(new string('x', 300)).Length);
+    }
+
+    [Fact]
     public void Netzwerkgeraet_ohne_Ping_Check_loest_Alarm_aus()
     {
         ContactAlarms.NetworkContact D(bool? online, bool asked = true, bool seen = true) => new(Device, online, seen ? T0 : null, asked);

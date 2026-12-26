@@ -5417,8 +5417,18 @@ td.mta-notes .badge { margin: 1px 4px 1px 0; }
 .api-key-more > summary { cursor: pointer; font-size: 13px; color: var(--muted); }
 .api-key-more[open] { display: flex; flex-direction: column; gap: 12px; }
 .api-key-more[open] > * + * { margin-top: 12px; }
+.api-key-more + .api-key-more { margin-top: 12px; }
 .api-key-window { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
 .modal .api-key-window input[type="time"] { width: 92px; }
 .api-key-secret { grid-template-columns: 1fr auto; }
 .install-field.api-key-secret code { font-size: 12.5px; user-select: all; }
+.mcp-rules { margin: 14px 0; padding-left: 18px; font-size: 13.5px; color: var(--muted); }
+.mcp-rules li + li { margin-top: 6px; }
+.mcp-how { font-size: 13.5px; }
+.mcp-how h3 { margin: 6px 0; font-size: 12px; font-weight: 600; color: var(--muted); }
+.mcp-how details { border-top: 1px solid var(--line); padding: 9px 2px; }
+.mcp-how summary { cursor: pointer; }
+.mcp-how p { margin: 8px 0; }
+.mcp-how .install-field { grid-template-columns: 1fr auto; align-items: start; }
+.mcp-how .install-field code { word-break: normal; overflow-wrap: anywhere; }
 .api-left-out { display: flex; flex-direction: column; gap: 10px; margin: 0; padding-left: 18px; font-size: 13.5px; }

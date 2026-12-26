@@ -10,11 +10,19 @@ namespace Bastion.Server.Api;
 /// <summary>Eine Datei, die mitkommt oder zurückgeht.</summary>
 public sealed record ApiFile(string Name, string ContentType, Stream Content);
 
-/// <summary>Antwort der API, noch unabhängig davon, ob sie über REST oder später über MCP hinausgeht.</summary>
+/// <summary>Antwort der API, noch unabhängig davon, ob sie über REST oder über MCP hinausgeht.</summary>
 public sealed record ApiResult(int Status, JsonNode? Json, ApiFile? File = null)
 {
     public bool Ok => Status is >= 200 and < 300;
     public static ApiResult Fail(int status, string error) => new(status, new JsonObject { ["ok"] = false, ["error"] = Languages.Texts.Say(error) });
+}
+
+/// <summary>Was ein Aufruf ändern würde, ohne ihn auszuführen (ab 0.94.0, für den Plan des MCP-Servers). Nur bei Funktionen, die Fehlendes aus dem jetzigen Stand ergänzen.</summary>
+public sealed class ApiPreview
+{
+    public sealed record Change(string Field, JsonNode? Before, JsonNode? After);
+    public List<Change> Changes { get; } = [];
+    internal void Add(string field, JsonNode? before, JsonNode? after) => Changes.Add(new(field, before?.DeepClone(), after?.DeepClone()));
 }
 
 /// <summary>Merkt sich, dass eine Anfrage aus Bastion selbst kommt, und nimmt auf, was die Seite geantwortet hat.</summary>

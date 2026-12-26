@@ -196,6 +196,9 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Infra
         catch (JsonException) { return null; }
     }
 
+    /// <summary>Eine leere Angabe heißt „ohne Hersteller“, eine fehlende „egal welcher“. ASP.NET macht aus beidem null.</summary>
+    private string? Given(string name, string? value) => value ?? (Request.Query.ContainsKey(name) ? "" : null);
+
     /// <summary>Geräte hinter einem Programm, einem Dienst oder einer Rolle.</summary>
     public async Task<IActionResult> OnGetDevicesAsync(string? section, string? customer, string? tag, string? platform, string? key, string? sub, CancellationToken ct)
     {
@@ -204,7 +207,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Infra
         if (!found.Allowed(access)) return Forbid();
         if (string.IsNullOrEmpty(key)) return BadRequest();
         var scope = new InfraDevices.Scope(customer, tag, platform);
-        var entries = await groups.DevicesAsync(found.Key, await devices.IdsAsync(access, found, scope, ct), key, sub ?? "", ct);
+        var entries = await groups.DevicesAsync(found.Key, await devices.IdsAsync(access, found, scope, ct), key, Given("sub", sub), ct);
         var ids = entries.Select(e => e.Id).Distinct().ToArray();
         var names = await InfraDevices.Query(db, access, found, scope).Where(a => ids.Contains(a.Id))
             .Select(a => new { a.Id, a.Hostname, Site = a.Site == null ? null : a.Site.Name, Customer = a.Site == null ? null : a.Site.Customer!.Name }).ToDictionaryAsync(a => a.Id, ct);
@@ -220,7 +223,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Infra
         var access = await userAccess.GetAsync(ct);
         if (InfraSection.Find(section) is not { } found) return NotFound();
         if (!found.Allowed(access)) return Forbid();
-        return await InfraDevices.Query(db, access, found, new()).FirstOrDefaultAsync(a => a.Id == id, ct) is { } agent ? new JsonResult(InfraDetails.Of(found.Key, agent, key, sub, text)) : NotFound();
+        return await InfraDevices.Query(db, access, found, new()).FirstOrDefaultAsync(a => a.Id == id, ct) is { } agent ? new JsonResult(InfraDetails.Of(found.Key, agent, key, Given("sub", sub), Given("text", text))) : NotFound();
     }
 
     private static string? Short(string? s) => s is { Length: > 200 } ? s[..200] : s;

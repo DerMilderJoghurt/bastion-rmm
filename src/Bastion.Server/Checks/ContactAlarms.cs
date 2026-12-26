@@ -73,9 +73,16 @@ public sealed class ContactAlarms(IServiceScopeFactory scopes, AgentConnectionTr
         {
             var by = behind[alarm.DeviceId];
             if (alarm.StartedUtc < by.Since - TimeSpan.FromMinutes(10)) continue;
-            (alarm.EndedUtc, alarm.EndReason) = (now, $"Folge des Ausfalls von {by.By.Name}"[..Math.Min(200, 25 + by.By.Name.Length)]);
+            (alarm.EndedUtc, alarm.EndReason) = (now, Follows(by.By.Name));
             if (alarm.CheckId is null) open.Remove(alarm.DeviceId);
         }
+    }
+
+    /// <summary>In der Datenbank ist Platz für 200 Zeichen.</summary>
+    internal static string Follows(string name)
+    {
+        var text = $"Folge des Ausfalls von {name}";
+        return text[..Math.Min(200, text.Length)];
     }
 
     /// <summary>Nur, was <see cref="DeviceState.For"/> braucht. Das Inventar eines Geräts ist groß.</summary>

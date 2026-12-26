@@ -1,7 +1,7 @@
 namespace Bastion.Server.Api;
 
 /// <summary>Etwas, das nur in der Oberfläche geht.</summary>
-/// <param name="Title">Worum es geht, auf Deutsch. Steht mit <paramref name="Reason"/> unter „Einstellungen → API“.</param>
+/// <param name="Title">Worum es geht, auf Deutsch. Steht mit <paramref name="Reason"/> unter „Einstellungen → API &amp; MCP“.</param>
 /// <param name="Handlers">Handler der Seiten als „/Seite POST Name“; „*“ am Ende steht für alles, was so anfängt.</param>
 public sealed record LeftOut(string Title, string Reason, params string[] Handlers);
 

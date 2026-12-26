@@ -90,7 +90,7 @@ public static partial class Operations
         Route("POST", "/server/restart", "restart_server", TagServer, "Bastion neu starten", "/api/maintenance/restart").Needs(P.SystemMaintain).Risky(),
         Route("POST", "/server/check-updates", "check_updates", TagServer, "Nach Updates von Bastion und allen Teilen suchen", "/api/maintenance/check-updates").Needs(P.SystemMaintain),
         Route("POST", "/server/update", "update_server", TagServer, "Update von Bastion installieren, vorher entsteht eine Sicherung", "/api/maintenance/update").Needs(P.SystemMaintain).Risky(),
-        Page("GET", "/server/logs", "server_logs", TagServer, "Protokoll des Servers oder der Datenbank", "/Settings/MaintenanceLog", "Lines").Needs(P.SystemMaintain).Require("src").OneOf("src", "bastion", "postgresql"),
-        Page("GET", "/server/logs/file", "download_server_log", TagServer, "Protokoll als Datei", "/Settings/MaintenanceLog", "File").Needs(P.SystemMaintain).File().Require("src").OneOf("src", "bastion", "postgresql"),
+        Page("GET", "/server/logs", "server_logs", TagServer, "Protokoll des Servers oder der Datenbank", "/Settings/MaintenanceLog", "Lines").Needs(P.SystemMaintain).Require("src").OneOf("src", "bastion", "postgresql").About("level", "Nur ab dieser Stufe."),
+        Page("GET", "/server/logs/file", "download_server_log", TagServer, "Protokoll als Datei", "/Settings/MaintenanceLog", "File").Needs(P.SystemMaintain).File().Require("src").OneOf("src", "bastion", "postgresql").About("level", "Nur ab dieser Stufe."),
     ];
 }

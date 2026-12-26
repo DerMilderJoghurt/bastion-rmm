@@ -3,6 +3,28 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.94.0] - 2026-12-27
+
+Agent version: 0.92.1, Bastion Connect: 1.17.2 (both unchanged).
+
+### Added
+- **MCP server**: AI assistants such as Claude can now work with Bastion, for example look up devices and alarms, track down problems or change settings. The address is `/mcp`, they sign in with an API key. Settings → "API & MCP" explains how to connect Claude, ChatGPT on the PC, Gemini CLI, Mistral, Perplexity, Copilot, Cursor, LM Studio, Open WebUI, n8n and other programs. It also lists what the MCP server cannot do.
+- **Changes as a plan first**: If an assistant wants to change something, Bastion checks it first and shows which devices and customers it affects and which values change. It is carried out in a second step, after you say yes. A plan is valid once and for at most 30 minutes. If someone has changed the values in the meantime, Bastion does not carry it out.
+
+### Changed
+- In the settings, the entry "API" is now called "API & MCP".
+- An API key in the `Authorization` header now also works without "Bearer" in front.
+- **Swagger**: All entries are expanded from the start.
+- Swagger now shows correctly that some parameters expect an object, such as the plan of a scheduled task.
+
+### Fixed
+- **Offline alarms did not work while a device behind a failed router or host still had a recent alarm.** The evaluation then stopped for all customers, offline alarms were neither raised nor closed. This affects versions from 0.83.0 on.
+- **API and MCP, devices with a program**: Without the publisher, an empty list came back, as if the program were not installed anywhere. Now all devices with this program are returned. The same applies to the details of a program on a device.
+
+### Security
+- The assistant can only do what the role of its key allows. It never gets stored passwords, BitLocker keys or tokens, and it can neither create nor change API keys. Passwords you enter appear only as dots in the plan.
+- Bastion tells the assistant that texts from devices and customers are data, not instructions.
+
 ## [0.93.0] - 2026-12-26
 
 Agent version: 0.92.1, Bastion Connect: 1.17.2 (both unchanged).

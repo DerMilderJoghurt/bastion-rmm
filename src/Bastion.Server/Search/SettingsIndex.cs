@@ -80,9 +80,10 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Sperrliste für Adressen", "Sperrliste", "IP Blacklist Blocklist sperren aufheben", () => $"{guard.Blocks.Count} gesperrt"),
             ("Reverse Proxy vertrauen", "proxyList", "Caddy nginx Traefik X-Forwarded-For vertraute Proxys Adresse", () => proxies.Any),
             ("Länder-Datenbank automatisch laden", "auto", "GeoIP DB-IP Zeitplan aktualisieren Uhrzeit", () => geo.Timing.Auto));
-        Page("API", "/settings/api", Permissions.ApiManage,
+        Page("API & MCP", "/settings/api", Permissions.ApiManage,
             ("API-Keys", "API-Keys", "Schlüssel Token REST Schnittstelle Zugang n8n Home Assistant Skript Automatisierung", null),
-            ("Swagger", "REST-API", "REST Schnittstelle OpenAPI Dokumentation openapi.json", null));
+            ("Swagger", "REST-API", "REST Schnittstelle OpenAPI Dokumentation openapi.json", null),
+            ("KI-Assistenten verbinden", "MCP-Server", "MCP Claude ChatGPT Cursor KI AI Assistent Connector Model Context Protocol", null));
         Page("Benachrichtigungen", "/settings/notifications", Permissions.SettingsManage,
             ("Über Telegram benachrichtigen", "telegram", "Bot Token Chat Nachricht", () => notifier.Settings.Telegram),
             ("Per E-Mail benachrichtigen", "mail", "SMTP Mailserver Nachricht", () => notifier.Settings.Mail),

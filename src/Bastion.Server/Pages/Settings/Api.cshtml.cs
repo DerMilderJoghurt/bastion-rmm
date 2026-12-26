@@ -25,6 +25,7 @@ public sealed class ApiModel(BastionDbContext db, ApiKeys keys, UserAccess acces
     public IReadOnlyList<RoleEntity> Roles { get; private set; } = [];
     public IReadOnlyList<Language> Languages => languages.All;
     public string Address { get; private set; } = "";
+    public string McpAddress { get; private set; } = "";
     public bool HasTotp { get; private set; }
     public bool HasPasskey { get; private set; }
     [TempData] public string? Message { get; set; }
@@ -33,7 +34,8 @@ public sealed class ApiModel(BastionDbContext db, ApiKeys keys, UserAccess acces
     public async Task OnGetAsync(CancellationToken ct)
     {
         Response.Headers.CacheControl = "no-store";
-        Address = PublicServerUrl.Resolve(options, Request).Url + ApiEndpoints.Base;
+        var server = PublicServerUrl.Resolve(options, Request).Url;
+        (Address, McpAddress) = (server + ApiEndpoints.Base, server + McpServer.Path);
         Roles = await keys.RolesAsync(ct);
         var mine = Roles.Select(r => r.Id).ToHashSet();
         Rows = [.. (await keys.ListAsync(ct)).Select(k => new Row(k, mine.Contains(k.RoleId)))];

@@ -24,24 +24,22 @@
         return send(to, { ...options, headers });
     };
     const ui = window.SwaggerUIBundle({
-        url: box.dataset.url, domNode: box, deepLinking: true, docExpansion: 'none', defaultModelsExpandDepth: -1, filter: true, validatorUrl: null, tryItOutEnabled: false, displayRequestDuration: true,
+        url: box.dataset.url, domNode: box, deepLinking: true, docExpansion: 'list', defaultModelsExpandDepth: -1, filter: true, validatorUrl: null, tryItOutEnabled: false, displayRequestDuration: true,
         plugins: [{ fn: { opsFilter: filter } }],
         onComplete: () => tally(),
     });
     function tally() {
         const spec = ui.specSelectors.taggedOperations(), n = (search.value.trim() ? filter(spec, search.value) : spec).reduce((sum, g) => sum + g.get('operations').size, 0);
         count.textContent = n === 1 ? count.dataset.one : count.dataset.many.replace('{0}', n);
-        return n;
     }
     let timer = 0;
     search.addEventListener('input', () => {
         clearTimeout(timer);
         timer = setTimeout(() => {
             ui.layoutActions.updateFilter(search.value.trim() || true);
-            const n = tally();
-            // Wenige Treffer stehen gleich offen da.
-            const open = search.value.trim() && n <= 60;
-            filter(ui.specSelectors.taggedOperations(), search.value).forEach((_, tag) => ui.layoutActions.show(['operations-tag', tag], !!open));
+            tally();
+            // Treffer sollen auch in einem Bereich zu sehen sein, den jemand zugeklappt hat.
+            if (search.value.trim()) filter(ui.specSelectors.taggedOperations(), search.value).forEach((_, tag) => ui.layoutActions.show(['operations-tag', tag], true));
         }, 200);
     });
 })();

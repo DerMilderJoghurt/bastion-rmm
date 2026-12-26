@@ -16,7 +16,7 @@ namespace Bastion.Server.Api;
 /// <summary>
 /// Führt eine Funktion der API aus (ab 0.93.0), nach dem Vorbild von MirrorSync: Bastion ruft dieselbe Seite auf wie der Browser, mit der Identität des Keys.
 /// Rechte, Prüfungen, Meldungen und der Eintrag im Activity Feed sind damit dieselben wie beim Klick, und eine Prüfung kann nicht an einer der beiden Stellen fehlen.
-/// Der MCP-Server ruft später dieselbe Methode auf.
+/// Der MCP-Server (ab 0.94.0) ruft dieselbe Methode auf.
 /// </summary>
 public sealed class ApiRunner(ApiParameters parameters, IServiceScopeFactory scopes, IHttpContextAccessor accessor, DemoMode demo, ILogger<ApiRunner> logger)
 {
@@ -25,7 +25,8 @@ public sealed class ApiRunner(ApiParameters parameters, IServiceScopeFactory sco
     private const string Invalid = "Die Angaben sind unvollständig oder ungültig.";
 
     /// <param name="args">Alle Angaben, egal ob aus dem Weg, der Adresse oder dem Körper.</param>
-    public async Task<ApiResult> RunAsync(HttpContext outer, Operation op, JsonObject args, IReadOnlyList<ApiFile> files, CancellationToken ct)
+    /// <param name="preview">Nur prüfen und vergleichen, nichts ausführen.</param>
+    public async Task<ApiResult> RunAsync(HttpContext outer, Operation op, JsonObject args, IReadOnlyList<ApiFile> files, CancellationToken ct, ApiPreview? preview = null)
     {
         var target = await parameters.ResolveAsync(op);
         var speech = Texts.Current;
@@ -35,7 +36,7 @@ public sealed class ApiRunner(ApiParameters parameters, IServiceScopeFactory sco
             run = Task.Run(async () =>
             {
                 Texts.Current = speech;
-                return await RunInnerAsync(outer, target, Copy(args), files, ct);
+                return await RunInnerAsync(outer, target, Copy(args), files, preview, ct);
             }, CancellationToken.None);
         return await run;
     }
@@ -47,14 +48,14 @@ public sealed class ApiRunner(ApiParameters parameters, IServiceScopeFactory sco
         return copy;
     }
 
-    private async Task<ApiResult> RunInnerAsync(HttpContext outer, ResolvedOperation target, JsonObject args, IReadOnlyList<ApiFile> files, CancellationToken ct)
+    private async Task<ApiResult> RunInnerAsync(HttpContext outer, ResolvedOperation target, JsonObject args, IReadOnlyList<ApiFile> files, ApiPreview? preview, CancellationToken ct)
     {
         var op = target.Operation;
         var body = target.Body;
         if (Check(target, args, body, files) is { } wrong) return ApiResult.Fail(StatusCodes.Status400BadRequest, wrong);
         if (op.Target is FormsTarget) return await SettingsAsync(outer, target, args, ct);
-        if (op.Merges && await MergeAsync(outer, target, args, ct) is { } failed) return failed;
-        if (op.State is not null && await StateAsync(outer, target, args, ct) is { } missing) return missing;
+        if (op.Merges && await MergeAsync(outer, target, args, preview, ct) is { } failed) return failed;
+        if (op.State is not null && await StateAsync(outer, target, args, preview, ct) is { } missing) return missing;
 
         await using var scope = scopes.CreateAsyncScope();
         // Ist die Antwort eine Datei, liest sie erst der Aufrufer, dann bleibt der Puffer offen.
@@ -66,6 +67,7 @@ public sealed class ApiRunner(ApiParameters parameters, IServiceScopeFactory sco
         if (error is not null) return ApiResult.Fail(StatusCodes.Status400BadRequest, error);
         call.Attach(http);
         if (demo.Enabled && !op.Reads && DemoGuard.Check(target.InnerVerb, http.Request.Path, target.Handler) != DemoGuard.Answer.Allow) return ApiResult.Fail(StatusCodes.Status403Forbidden, DemoMode.Refused);
+        if (preview is not null) return new(StatusCodes.Status200OK, null);
         accessor.HttpContext = http;
         var created = new List<object>();
         if (op.Method == "POST") scope.ServiceProvider.GetRequiredService<BastionDbContext>().SavingChanges += (db, _) => created.AddRange(((BastionDbContext)db!).ChangeTracker.Entries().Where(e => e.State == EntityState.Added && e.Entity is not AuditEntity).Select(e => e.Entity));
@@ -197,7 +199,7 @@ public sealed class ApiRunner(ApiParameters parameters, IServiceScopeFactory sco
         return (call, FormReader.Read(await reader.ReadToEndAsync(ct)), null);
     }
 
-    private async Task<ApiResult?> MergeAsync(HttpContext outer, ResolvedOperation target, JsonObject args, CancellationToken ct)
+    private async Task<ApiResult?> MergeAsync(HttpContext outer, ResolvedOperation target, JsonObject args, ApiPreview? preview, CancellationToken ct)
     {
         var page = await parameters.PageAsync(((PageTarget)target.Operation.Target).Page);
         var (_, forms, problem) = await FormsAsync(outer, target with { Endpoint = parameters.EndpointOf(page) }, args, target.Operation.Tab, ct);
@@ -206,13 +208,14 @@ public sealed class ApiRunner(ApiParameters parameters, IServiceScopeFactory sco
         foreach (var p in target.Parameters)
         {
             if (p.Kind != ParameterKind.Simple || !form.Has(p)) continue;
-            if (!args.ContainsKey(p.Name)) args[p.Name] = form.Value(p);
+            if (!args.ContainsKey(p.Name)) { args[p.Name] = form.Value(p); continue; }
             // Eine Zuordnung, etwa die Tage je Bereich: Auch darin bleibt, was der Aufruf nicht nennt.
-            else if (args[p.Name] is JsonObject some && form.Value(p) is JsonObject whole)
+            if (args[p.Name] is JsonObject some && form.Value(p) is JsonObject whole)
             {
                 if (some.FirstOrDefault(e => !whole.ContainsKey(e.Key)).Key is { } odd) return ApiResult.Fail(StatusCodes.Status400BadRequest, $"„{odd}“ gibt es in „{p.Name}“ nicht. Möglich sind: {string.Join(", ", whole.Select(e => e.Key))}.");
                 foreach (var (name, value) in whole) if (!some.ContainsKey(name)) some[name] = value?.DeepClone();
             }
+            if (!target.Operation.PathNames.Contains(p.Name, StringComparer.OrdinalIgnoreCase)) preview?.Add(p.Name, form.Value(p), args[p.Name]);
         }
         return Left(target, args);
     }
@@ -226,7 +229,7 @@ public sealed class ApiRunner(ApiParameters parameters, IServiceScopeFactory sco
         => forms.OrderByDescending(f => target.Parameters.Count(f.Has)).FirstOrDefault(f => f.Handler.Equals(target.Handler, StringComparison.OrdinalIgnoreCase)
             && target.Parameters.All(p => !f.Marks.Contains(p.Handler) || args[p.Name] is not JsonValue given || !Guid.TryParse(given.ToString(), out var id) || !Guid.TryParse(f.Values.GetValueOrDefault(p.Handler)?.FirstOrDefault(), out var own) || id == own));
 
-    private async Task<ApiResult?> StateAsync(HttpContext outer, ResolvedOperation target, JsonObject args, CancellationToken ct)
+    private async Task<ApiResult?> StateAsync(HttpContext outer, ResolvedOperation target, JsonObject args, ApiPreview? preview, CancellationToken ct)
     {
         var op = target.Operation;
         var from = (PageTarget)op.Target;
@@ -248,7 +251,12 @@ public sealed class ApiRunner(ApiParameters parameters, IServiceScopeFactory sco
         if (Status(call.Result, http) is var status and not 200 || source is null) return Problem(Status(call.Result, http) is 200 ? 404 : Status(call.Result, http));
         if (JsonSerializer.SerializeToNode(op.State!(source, args), JsonSerializerOptions.Web) is not JsonObject state) return ApiResult.Fail(StatusCodes.Status404NotFound, NotFound);
         var names = target.Body is { } body ? ApiSchema.Names(body.Type) : target.Parameters.Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var (name, value) in state) if (!args.ContainsKey(name) && !op.Hidden.Contains(name) && (names is null || names.Contains(name))) args[name] = value?.DeepClone();
+        foreach (var (name, value) in state)
+        {
+            if (op.Hidden.Contains(name) || names is not null && !names.Contains(name)) continue;
+            if (!args.ContainsKey(name)) args[name] = value?.DeepClone();
+            else if (!op.PathNames.Contains(name, StringComparer.OrdinalIgnoreCase)) preview?.Add(name, value, args[name]);
+        }
         return Left(target, args);
     }
 

@@ -114,8 +114,8 @@ public static partial class Operations
         // ---- Autostart und Aufgaben ----
         OnDevice("GET", "/autostart", "list_autostart", TagSystem, "Autostart und geplante Aufgaben", "Autostart").Needs(P.AutostartView),
         OnDevice("GET", "/autostart/{entry}/plan", "get_task_plan", TagSystem, "Zeitplan und Befehl einer Aufgabe", "TaskPlan").Needs(P.AutostartEdit),
-        OnDevice("POST", "/autostart", "create_task", TagSystem, "Geplante Aufgabe anlegen", "Autostart").Needs(P.AutostartEdit).With("op", "create").Hide("entry", "on").Require("plan").About("plan", "Aufgabe als Objekt, aufgebaut wie die Antwort von get_task_plan."),
-        OnDevice("PUT", "/autostart/{entry}", "update_task", TagSystem, "Geplante Aufgabe ändern", "Autostart").Needs(P.AutostartEdit).With("op", "edit").Hide("on").Require("plan").About("plan", "Aufgabe als Objekt, aufgebaut wie die Antwort von get_task_plan."),
+        OnDevice("POST", "/autostart", "create_task", TagSystem, "Geplante Aufgabe anlegen", "Autostart").Needs(P.AutostartEdit).With("op", "create").Hide("entry", "on").Require("plan").Json("plan").About("plan", "Aufgabe als Objekt, aufgebaut wie die Antwort von get_task_plan."),
+        OnDevice("PUT", "/autostart/{entry}", "update_task", TagSystem, "Geplante Aufgabe ändern", "Autostart").Needs(P.AutostartEdit).With("op", "edit").Hide("on").Require("plan").Json("plan").About("plan", "Aufgabe als Objekt, aufgebaut wie die Antwort von get_task_plan."),
         OnDevice("POST", "/autostart/{entry}/toggle", "toggle_autostart", TagSystem, "Eintrag im Autostart ein- oder ausschalten", "Autostart").Needs(P.AutostartManage).With("op", "toggle").Hide("plan"),
         OnDevice("POST", "/autostart/{entry}/run", "run_task", TagSystem, "Geplante Aufgabe jetzt ausführen", "Autostart").Needs(P.AutostartManage).With("op", "run").Hide("plan", "on"),
         OnDevice("DELETE", "/autostart/{entry}", "delete_autostart", TagSystem, "Eintrag aus dem Autostart löschen", "Autostart").Needs(P.AutostartEdit).With("op", "delete").Hide("plan", "on").Risky(),
@@ -132,7 +132,7 @@ public static partial class Operations
         // ---- System: Freigaben, Drucker, Treiber und mehr ----
         OnDevice("GET", "/system/{kind}", "device_system", TagSystem, "Ein Bereich aus „System“: Netzwerk, Freigaben, Drucker, Treiber, Zertifikate, Energie und mehr", "System").Needs(P.ServicesView).Optional("refresh")
             .OneOf("kind", [.. Bastion.Shared.Contracts.AgentActions.SystemKinds]).About("refresh", "true fragt das Gerät, sonst kommt der gespeicherte Stand."),
-        OnDevice("POST", "/system/{area}/{op}", "device_system_action", TagSystem, "Etwas in einem Bereich von „System“ ändern", "SystemAct").Risky().Require("data").About("data", "Angaben zum Auftrag als Objekt. Aufgebaut wie ein Eintrag aus device_system, die Seite des Geräts sendet dasselbe.")
+        OnDevice("POST", "/system/{area}/{op}", "device_system_action", TagSystem, "Etwas in einem Bereich von „System“ ändern", "SystemAct").Risky().Require("data").Json("data").About("data", "Angaben zum Auftrag als Objekt. Aufgebaut wie ein Eintrag aus device_system, die Seite des Geräts sendet dasselbe.")
             .OneOf("area", [.. Bastion.Server.Queue.SystemOps.All.Select(o => o.Area).Distinct()]).Hint("Möglich sind: " + string.Join(", ", Bastion.Server.Queue.SystemOps.All.GroupBy(o => o.Area).Select(g => $"{g.Key} ({string.Join(", ", g.Select(o => o.Op))})")) + "."),
         OnDevice("GET", "/system/backup-run", "backup_run", TagSystem, "Einzelheiten eines Laufs der Datensicherung", "BackupRun").Needs(P.ServicesView),
         PageVia("POST", "GET", "/devices/{id}/folders", "device_folders", TagSystem, "Unterordner eines Ordners am Gerät, für die Auswahl eines Pfads", Device, "Folders").Needs(P.SharesManage),
@@ -146,7 +146,7 @@ public static partial class Operations
         Page("POST", "/devices/{id}/registry/keys", "create_registry_key", TagSystem, "Schlüssel in der Registrierung anlegen", "/Devices/Registry", "CreateKey").Needs(P.RegistryEdit).Require("path", "name"),
         Page("POST", "/devices/{id}/registry/rename", "rename_registry", TagSystem, "Schlüssel oder Wert in der Registrierung umbenennen", "/Devices/Registry", "Rename").Needs(P.RegistryEdit).Require("path", "to").Risky().About("key", "true benennt den Schlüssel um, false den Wert."),
         Page("GET", "/devices/{id}/registry/permissions", "registry_permissions", TagSystem, "Berechtigungen eines Schlüssels", "/Devices/Registry", "Permissions").Needs(P.RegistryView),
-        Page("POST", "/devices/{id}/registry/search", "search_registry", TagSystem, "Suche in der Registrierung starten", "/Devices/Registry", "Search").Needs(P.RegistryView).About("query", "Suche als Objekt, aufgebaut wie im Fenster „Suchen“."),
+        Page("POST", "/devices/{id}/registry/search", "search_registry", TagSystem, "Suche in der Registrierung starten", "/Devices/Registry", "Search").Needs(P.RegistryView).Json("query").About("query", "Suche als Objekt, aufgebaut wie im Fenster „Suchen“."),
         Page("GET", "/devices/{id}/registry/jobs/{job}", "registry_job", TagSystem, "Stand einer Suche oder eines Exports", "/Devices/Registry", "Job").Needs(P.RegistryView).Optional("from"),
         Page("DELETE", "/devices/{id}/registry/jobs/{job}", "stop_registry_job", TagSystem, "Suche in der Registrierung abbrechen", "/Devices/Registry", "Stop").Needs(P.RegistryView),
         Page("POST", "/devices/{id}/registry/export", "export_registry", TagSystem, "Schlüssel als .reg-Datei exportieren", "/Devices/Registry", "Export").Needs(P.RegistryView),

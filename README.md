@@ -15,6 +15,7 @@ Eigenes Remote Monitoring & Management: ein Agent für Windows (.NET), Linux und
 - Schwachstellen (CVEs) erkennen und beheben, mit Prüfung am Gerät
 - Benutzer, Rollen, Rechte je Kunde, Zwei-Faktor-Anmeldung und ein Protokoll über alles
 - API mit Swagger für fast alles, was die Oberfläche kann
+- MCP-Server für KI-Assistenten wie Claude, Änderungen erst als Plan
 
 > **Stand:** Bastion ist jung und ändert sich schnell. Skripte, Jobs und Patchmanagement fehlen noch, in der Oberfläche steht dort „Folgt“. Die Programme sind nicht mit einem Zertifikat von Microsoft oder Apple signiert, Windows und macOS warnen deshalb beim Installieren von Hand. Der Agent läuft mit vollen Rechten: Probiere ihn erst an Testgeräten aus.
 
@@ -545,7 +546,7 @@ Ein Gerät gilt als **online**, wenn es eine offene Verbindung hat und der letzt
 
 ### API
 
-Ab 0.93.0 lässt sich Bastion über `/api/v1` steuern. Einen API-Key legst du unter Einstellungen → „API“ an, dafür braucht es das Recht „API-Keys verwalten“. Der Key hat eine Rolle und darf genau, was sie darf, auch bei auf einzelne Kunden beschränkten Rechten. Am besten bekommt jeder Zweck einen eigenen Key mit einer eigenen, kleinen Rolle.
+Ab 0.93.0 lässt sich Bastion über `/api/v1` steuern. Einen API-Key legst du unter Einstellungen → „API & MCP“ an, dafür braucht es das Recht „API-Keys verwalten“. Der Key hat eine Rolle und darf genau, was sie darf, auch bei auf einzelne Kunden beschränkten Rechten. Am besten bekommt jeder Zweck einen eigenen Key mit einer eigenen, kleinen Rolle.
 
 ```bash
 curl -H "Authorization: Bearer bst_…" https://<dein-server>/api/v1/me
@@ -561,6 +562,22 @@ curl -X PUT -H "Authorization: Bearer bst_…" -H "Content-Type: application/jso
 - **Zugriff**: Die Regeln unter Einstellungen → „Zugriff“ gelten auch für die API. Falsche Keys zählen als Fehlversuch. Je Key sind 300 Anfragen in der Minute möglich, danach kommt 429.
 
 Die API hat keine eigene Logik: `Api/ApiRunner.cs` ruft im selben Prozess denselben Handler auf wie die Seite. Eine Funktion ist eine Zeile in `Api/Operations/`, ihre Angaben liest Bastion aus dem Handler. Kommt in der Oberfläche ein Handler dazu, verlangt ein Test die passende Zeile oder einen Eintrag in `Api/ApiLeftOut.cs`.
+
+### MCP-Server
+
+Ab 0.94.0 arbeiten KI-Assistenten wie Claude über `/mcp` mit Bastion. Angemeldet wird mit einem API-Key, am besten bekommt jeder Assistent einen eigenen. Soll er nur nachsehen, gib dem Key eine Rolle ohne Rechte zum Ändern.
+
+```bash
+claude mcp add --transport http bastion https://<dein-server>/mcp --header "Authorization: Bearer bst_…"
+```
+
+Für andere Programme steht die passende Konfiguration unter Einstellungen → „API & MCP“. Bei Claude im Browser heißt die richtige Anmeldemethode „API-Schlüssel“. ChatGPT und Gemini im Browser melden sich nur über OAuth an und gehen deshalb nicht. In den Einstellungen steht auch, was über den MCP-Server nicht geht.
+
+- **Werkzeuge**: Für das Häufigste gibt es eigene, etwa `list_devices` und `list_alarms`. Den Rest der API findet der Assistent mit `find_functions` und `describe_function` und liest ihn mit `read`. Ein Werkzeug je Funktion wären über 660, damit kommt kein Assistent zurecht.
+- **Ändern** geht in zwei Schritten: `plan_change` prüft und zeigt, was sich ändert, `execute_change` führt es aus. Kann das Programm dem Benutzer selbst eine Frage stellen, verlangt Bastion vor dem Ausführen sein Ja. Sonst fragt das Programm vor dem Aufruf des Werkzeugs. Erlaube `execute_change` dort deshalb nicht dauerhaft.
+- **Kennwörter und Schlüssel** bekommt der Assistent nie, und API-Keys kann er weder anlegen noch ändern. Alles andere, was er liest, geht an seinen Anbieter.
+- **Pläne** liegen im Arbeitsspeicher (`Api/McpPlans.cs`), ein Neustart verwirft sie.
+- **Protokoll**: Fassung 2026-07-28, dazu die älteren ab 2024-11-05 (`Api/McpServer.cs`). Antworten kommen als JSON, ohne Sitzung und ohne eigenen Kanal vom Server. Eine Anmeldung über OAuth gibt es nicht.
 
 ## Server betreiben (Docker)
 

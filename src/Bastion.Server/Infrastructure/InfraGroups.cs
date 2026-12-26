@@ -133,14 +133,15 @@ public sealed class InfraGroups(BastionDbContext db)
     }
 
     /// <summary>Geräte mit diesem Eintrag. Ein Gerät steht mehrfach da, wenn es mehrere Versionen hat.</summary>
-    public async Task<IReadOnlyList<Entry>> DevicesAsync(string section, Guid[] devices, string key, string sub, CancellationToken ct)
+    /// <param name="sub">Hersteller des Programms, null = egal welcher.</param>
+    public async Task<IReadOnlyList<Entry>> DevicesAsync(string section, Guid[] devices, string key, string? sub, CancellationToken ct)
     {
         var sql = $"""
             SELECT id AS "Id", text AS "Text", max(more) AS "More" FROM ({SourceOf(section)}) i
-             WHERE lower(key) = lower({"{1}"}){(section == "software" ? " AND lower(sub) = lower({2})" : " AND {2} IS NOT NULL")}
+             WHERE lower(key) = lower({"{1}"}){(section == "software" && sub is not null ? " AND lower(sub) = lower({2})" : "")}
              GROUP BY id, text ORDER BY id LIMIT {MaxDevices}
             """;
-        return await db.Database.SqlQueryRaw<Entry>(sql, devices, key, sub).ToListAsync(ct);
+        return await db.Database.SqlQueryRaw<Entry>(sql, devices, key, sub ?? "").ToListAsync(ct);
     }
 
     public sealed record Found(Guid Id, string Key, string Title, string Sub, string Text, int Total);

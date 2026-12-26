@@ -20,7 +20,7 @@ public sealed record FormsTarget(string Page) : ApiTarget;
 /// <summary>Ein zusätzliches Feld, das ein Handler selbst aus dem Formular liest.</summary>
 public sealed record ExtraField(string Name, Type Type, bool Required);
 
-/// <summary>Eine Funktion der API. Daraus entstehen der Weg unter /api/v1 und seine Beschreibung in Swagger, später auch das Werkzeug des MCP-Servers.</summary>
+/// <summary>Eine Funktion der API. Daraus entstehen der Weg unter /api/v1, seine Beschreibung in Swagger und was der MCP-Server darüber weiß.</summary>
 public sealed partial class Operation(string method, string path, string id, string tag, string summary, ApiTarget target)
 {
     public string Method { get; } = method;
@@ -48,6 +48,7 @@ public sealed partial class Operation(string method, string path, string id, str
     public Dictionary<string, string> Renamed { get; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> Described { get; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string[]> Choices { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> Objects { get; } = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Listen, die der Handler nicht mit Kommas erwartet: eine Angabe je Zeile, oder Einträge mit diesen Feldern.</summary>
     public HashSet<string> ByLine { get; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string[]> Entries { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -88,6 +89,8 @@ public sealed partial class Operation(string method, string path, string id, str
     public Operation Rename(string api, string handler) { Renamed[api] = handler; return this; }
     public Operation About(string name, string text) { Described[name] = text; return this; }
     public Operation OneOf(string name, params string[] values) { Choices[name] = values; return this; }
+    /// <summary>Der Handler liest JSON-Text, in der API steht dort ein Objekt.</summary>
+    public Operation Json(string name) { Objects.Add(name); return this; }
     public Operation Lines(string name) { ByLine.Add(name); return this; }
     public Operation EachWith(string name, params string[] fields) { Entries[name] = fields; return this; }
     public Operation Field<T>(string name, bool required = false) { Fields.Add(new(name, typeof(T), required)); return this; }

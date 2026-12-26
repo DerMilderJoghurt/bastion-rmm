@@ -124,6 +124,14 @@ public static class OpenApi
         if (ApiSchema.Names(type) is not { } names || !names.Any(n => op.Hidden.Contains(n) || op.Needed.Contains(n) || op.Choices.ContainsKey(n) || op.Described.ContainsKey(n) || ApiWords.About.ContainsKey(n))) return Ref(name);
         var own = (JsonObject)components[name]!.DeepClone();
         if (own["properties"] is not JsonObject properties) return Ref(name);
+        Refine(op, properties);
+        if (names.Where(op.Needed.Contains).ToList() is { Count: > 0 } needed) own["required"] = new JsonArray([.. needed.Select(n => JsonValue.Create(n))]);
+        return own;
+    }
+
+    /// <summary>Felder eines Körpers so, wie diese Funktion sie kennt.</summary>
+    private static void Refine(Operation op, JsonObject properties)
+    {
         foreach (var (field, schema) in properties.ToList())
         {
             if (op.Hidden.Contains(field)) { properties.Remove(field); continue; }
@@ -131,13 +139,44 @@ public static class OpenApi
             if (op.Choices.TryGetValue(field, out var values)) one["enum"] = new JsonArray([.. values.Select(v => JsonValue.Create(v))]);
             if ((op.Described.GetValueOrDefault(field) ?? ApiWords.About.GetValueOrDefault(field)) is { } text) one["description"] = Say(text);
         }
-        if (names.Where(op.Needed.Contains).ToList() is { Count: > 0 } needed) own["required"] = new JsonArray([.. needed.Select(n => JsonValue.Create(n))]);
-        return own;
+    }
+
+    /// <summary>Alle Angaben einer Funktion als ein Objekt, egal ob sie im Weg, in der Adresse oder im Körper stehen. So nimmt sie der MCP-Server entgegen.</summary>
+    public static JsonObject Arguments(ResolvedOperation target)
+    {
+        var op = target.Operation;
+        var (properties, required) = (new JsonObject(), new List<string>());
+        foreach (var p in target.Parameters.Where(p => p.Kind == ParameterKind.Simple))
+        {
+            var schema = SchemaOf(op, p);
+            if (AboutOf(op, p) is { } text) schema["description"] = text;
+            properties[p.Name] = schema;
+            if (p.Required) required.Add(p.Name);
+        }
+        if (target.Body is { } body && ApiSchema.Names(body.Type) is { } names)
+        {
+            // Verweise auf sich selbst zeigen auf „#/properties/…“, und genau dort stehen die Felder auch hier.
+            if (ApiSchema.Of(body.Type, "#") is JsonObject whole && whole["properties"] is JsonObject fields)
+            {
+                Refine(op, fields);
+                foreach (var (name, schema) in fields.ToList()) if (!properties.ContainsKey(name)) { fields.Remove(name); properties[name] = schema; }
+            }
+            required.AddRange(names.Where(n => op.Needed.Contains(n) && !required.Contains(n, StringComparer.OrdinalIgnoreCase)));
+        }
+        else if (target.Body is { } open)
+        {
+            properties[ApiSchema.WholeBody] = ApiSchema.Of(open.Type, "#/properties/" + ApiSchema.WholeBody);
+            required.Add(ApiSchema.WholeBody);
+        }
+        var all = new JsonObject { ["type"] = "object", ["properties"] = properties };
+        if (required.Count > 0) all["required"] = new JsonArray([.. required.Select(r => JsonValue.Create(r))]);
+        all["additionalProperties"] = false;
+        return all;
     }
 
     private static JsonObject SchemaOf(Operation op, ApiParameter p)
     {
-        var schema = ApiSchema.Simple(p);
+        var schema = op.Objects.Contains(p.Name) ? new JsonObject { ["type"] = "object" } : ApiSchema.Simple(p);
         if (op.Choices.TryGetValue(p.Name, out var values)) schema["enum"] = new JsonArray([.. values.Select(v => JsonValue.Create(v))]);
         if (p.Default is not null && p.Default is string or bool or int) schema["default"] = JsonSerializer.SerializeToNode(p.Default, p.Default.GetType());
         return schema;

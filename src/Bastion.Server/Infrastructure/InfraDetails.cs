@@ -13,8 +13,8 @@ public static class InfraDetails
     public sealed record Block(string Title, IReadOnlyList<Fact> Facts);
 
     /// <param name="key">Programm, Dienst oder Rolle, sonst leer.</param>
-    /// <param name="sub">Hersteller des Programms.</param>
-    /// <param name="text">Version des Programms, ein Gerät kann mehrere haben.</param>
+    /// <param name="sub">Hersteller des Programms, null = egal welcher.</param>
+    /// <param name="text">Version des Programms, ein Gerät kann mehrere haben. null = alle.</param>
     public static IReadOnlyList<Block> Of(string section, AgentEntity a, string? key, string? sub, string? text) => [.. (section switch
     {
         "software" => Software(a, key, sub, text),
@@ -33,7 +33,7 @@ public static class InfraDetails
 
     private static IEnumerable<Block> Software(AgentEntity a, string? key, string? sub, string? text)
     {
-        var found = (Json<List<SoftwareDto>>(a.SoftwareJson) ?? []).Where(s => Same(s.Name, key) && Same(s.Publisher, sub) && Same(s.Version, text)).Take(20).ToList();
+        var found = (Json<List<SoftwareDto>>(a.SoftwareJson) ?? []).Where(s => Same(s.Name, key) && (sub is null || Same(s.Publisher, sub)) && (text is null || Same(s.Version, text))).Take(20).ToList();
         return found.Select((s, i) => Make(found.Count > 1 ? $"Eintrag {i + 1}" : "",
             ("Name", s.Name), ("Version", s.Version), ("Version der Programmdatei", s.FileVersion), ("Publisher", s.Publisher), ("Installiert am", s.Installed?.ToString("dd.MM.yyyy")), ("Größe", Bytes(s.SizeBytes)),
             ("Quelle", SourceName(s.Source)), ("Installiert für", s.Scope == "user" ? s.User is { Length: > 0 } u ? $"Benutzer {u}" : "Einen Benutzer" : "Alle Benutzer"),

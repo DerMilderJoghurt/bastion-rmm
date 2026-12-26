@@ -3,14 +3,14 @@
 @using Bastion.Server.Api
 @{
     Layout = "_AdminLayout";
-    ViewData["Title"] = "API";
+    ViewData["Title"] = "API & MCP";
     Microsoft.AspNetCore.Html.IHtmlContent Ico(string path) => new Microsoft.AspNetCore.Html.HtmlString($"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{path}\" /></svg>");
     string Stamp(DateTimeOffset t) => t.ToLocalTime().ToString("dd.MM.yyyy HH:mm");
     var states = ApiKeys.States.ToDictionary(s => s.Key);
 }
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
 @if (Model.Error is not null) { <div class="notice warn-box" data-toast="error">@Model.Error</div> }
-<div class="page-head"><div><h1>API</h1><p class="summary">Bastion aus Skripten und anderen Programmen steuern</p></div></div>
+<div class="page-head"><div><h1>API &amp; MCP</h1><p class="summary">Bastion aus Skripten, anderen Programmen und mit KI-Assistenten steuern</p></div></div>
 
 <section class="card block" id="rest">
     <h2 class="block-title">REST-API</h2>
@@ -22,6 +22,45 @@
         <summary>Was nicht über die API geht</summary>
         <ul class="api-left-out">
             @foreach (var c in ApiLeftOut.Closed) { <li><strong>@c.Title</strong><div class="muted fine">@c.Reason</div></li> }
+        </ul>
+    </details>
+</section>
+
+<section class="card block" id="mcp">
+    <h2 class="block-title">MCP-Server</h2>
+    <p class="muted">Darüber arbeiten KI-Assistenten wie Claude mit Bastion: Geräte und Alarme nachsehen, Fehler suchen, Änderungen vorbereiten. Anmelden müssen sie sich mit einem API-Key von unten.</p>
+    <div class="install-field"><span>Adresse</span><code>@Data(Model.McpAddress)</code><button type="button" class="icon-button" data-copy-value="@Model.McpAddress" aria-label="Kopieren" data-tip="Kopieren">@Ico("M9 9h11v11H9zM5 15H4V4h11v1")</button></div>
+    <ul class="mcp-rules">
+        <li>Eine Änderung prüft Bastion zuerst und zeigt sie als Plan. Ausgeführt wird sie erst in einem zweiten Schritt, nach deinem Ja im Assistenten. Erlaube ihm „execute_change“ deshalb nicht dauerhaft.</li>
+        <li>Gespeicherte Kennwörter, BitLocker-Schlüssel und Tokens gibt Bastion auch hier nie heraus.</li>
+        <li>Der Assistent darf, was die Rolle seines Keys darf. Soll er nur nachsehen, gib dem Key eine Rolle ohne Rechte zum Ändern. <a href="/settings/roles">Rollen &amp; Rechte</a></li>
+        <li>Was er liest, geht an den Anbieter des Assistenten.</li>
+    </ul>
+    <details class="api-key-more">
+        <summary>So verbindest du einen Assistenten</summary>
+        @foreach (var group in McpGuide.For(Model.McpAddress))
+        {
+            <div class="mcp-how">
+                <h3>@group.Title</h3>
+                @foreach (var one in group.Entries)
+                {
+                    <details>
+                        <summary>@one.Name</summary>
+                        <p>@one.Text</p>
+                        @if (one.Code is { } code)
+                        {
+                            <div class="install-field"><code>@Data(code)</code><button type="button" class="icon-button" data-copy-value="@code" aria-label="Kopieren" data-tip="Kopieren">@Ico("M9 9h11v11H9zM5 15H4V4h11v1")</button></div>
+                        }
+                    </details>
+                }
+            </div>
+        }
+        <p class="muted fine">Statt „API-Key“ setzt du den Key ein, den Bastion beim Anlegen zeigt. Menüs und Dateien der anderen Hersteller können sich ändern, Stand Dezember 2026.</p>
+    </details>
+    <details class="api-key-more" id="mcp-left-out">
+        <summary>Was nicht über den MCP-Server geht</summary>
+        <ul class="api-left-out">
+            @foreach (var c in McpGuide.Closed.Concat(ApiLeftOut.Closed)) { <li><strong>@c.Title</strong><div class="muted fine">@c.Reason</div></li> }
         </ul>
     </details>
 </section>

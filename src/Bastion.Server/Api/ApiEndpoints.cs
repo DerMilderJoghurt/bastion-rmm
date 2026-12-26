@@ -24,6 +24,8 @@ public static class ApiEndpoints
         services.AddSingleton<ApiParameters>();
         services.AddSingleton<ApiRunner>();
         services.AddSingleton<ApiDocument>();
+        services.AddSingleton<McpPlans>();
+        services.AddSingleton<McpTools>();
         // Umhüllt die Prüfung der Formular-Tokens, siehe InnerAntiforgery.
         var known = services.Last(s => s.ServiceType == typeof(IAntiforgery));
         services.Remove(known);
@@ -71,12 +73,13 @@ public static class ApiEndpoints
     // ---- Wer fragt ----
     /// <summary>Prüft Key oder Anmeldung und schreibt sonst gleich die Antwort.</summary>
     /// <returns>Die Sprache der Antwort, null = abgelehnt. Setzen muss sie der Aufrufer, was eine Methode mit await setzt, gilt nach ihr nicht mehr.</returns>
-    private static async Task<Speech?> SignInAsync(HttpContext http)
+    /// <param name="keyOnly">Die Anmeldung im Browser zählt nicht, nur ein Key.</param>
+    internal static async Task<Speech?> SignInAsync(HttpContext http, bool keyOnly = false)
     {
         http.Response.Headers.CacheControl = "no-store";
         var languages = http.RequestServices.GetRequiredService<LanguageStore>();
         var wish = languages.Find(http.Request.Query["lang"]);
-        var secret = http.Request.Headers.Authorization.ToString() is var auth && auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? auth[7..].Trim() : http.Request.Headers[KeyHeader].ToString();
+        var secret = SecretIn(http.Request.Headers.Authorization.ToString()) ?? http.Request.Headers[KeyHeader].ToString();
         if (secret.Length > 0)
         {
             // Kommt ein Key mit, zählt nur er, auch wenn jemand nebenbei angemeldet ist.
@@ -102,7 +105,7 @@ public static class ApiEndpoints
             await keys.TouchAsync(key, http.Connection.RemoteIpAddress, http.RequestAborted);
             return Texts.Current;
         }
-        if (http.User.Identity is { IsAuthenticated: true, AuthenticationType: CookieAuthenticationDefaults.AuthenticationScheme })
+        if (!keyOnly && http.User.Identity is { IsAuthenticated: true, AuthenticationType: CookieAuthenticationDefaults.AuthenticationScheme })
         {
             // Swagger in Bastion selbst: Wer angemeldet ist, probiert mit seinen eigenen Rechten. Das Cookie schickt der Browser von sich aus mit, deshalb gehört das Formular-Token dazu.
             var own = languages.For(http);
@@ -114,6 +117,18 @@ public static class ApiEndpoints
         Texts.Current = Speak(languages, wish ?? Preferred(http, languages));
         await RefuseAsync(http, StatusCodes.Status401Unauthorized, "Es fehlt ein API-Key. Schick ihn im Header „Authorization: Bearer …“ oder „X-API-Key“ mit.");
         return null;
+    }
+
+    /// <summary>
+    /// Der Key aus „Authorization“. Manche Programme setzen „Bearer“ selbst davor, andere schicken genau das Eingetippte.
+    /// Deshalb geht es auch ohne und doppelt.
+    /// </summary>
+    internal static string? SecretIn(string header)
+    {
+        const string scheme = "Bearer ";
+        var (rest, bare) = (header.Trim(), header.TrimStart().StartsWith("bst_", StringComparison.Ordinal));
+        while (rest.StartsWith(scheme, StringComparison.OrdinalIgnoreCase)) (rest, bare) = (rest[scheme.Length..].Trim(), true);
+        return bare ? rest : null;
     }
 
     private static Speech Speak(LanguageStore languages, Language? language)
@@ -207,7 +222,7 @@ public static class ApiEndpoints
 
     private static readonly JsonSerializerOptions Readable = new(JsonSerializerDefaults.Web) { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    private static async Task WriteAsync(HttpContext http, ApiResult result)
+    internal static async Task WriteAsync(HttpContext http, ApiResult result)
     {
         http.Response.StatusCode = result.Status;
         http.Response.Headers.XContentTypeOptions = "nosniff";
