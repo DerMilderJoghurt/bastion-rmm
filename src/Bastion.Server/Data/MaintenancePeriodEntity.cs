@@ -5,6 +5,8 @@ public sealed class MaintenancePeriodEntity
 {
     public long Id { get; set; }
     public Guid? AgentId { get; set; }
+    /// <summary>Ab 0.83.0.</summary>
+    public Guid? NetworkDeviceId { get; set; }
     public Guid? SiteId { get; set; }
     public Guid? CustomerId { get; set; }
     public DateTimeOffset StartUtc { get; set; }

@@ -69,7 +69,7 @@
 @if (Model.CanMaintenance)
 {
     <partial name="_MaintenanceDialog" model='new Bastion.Server.Pages.Shared.MaintenanceDialog("cust-maint", $"/customers/{c.Id}?handler=Maintenance",
-        $"Gilt für alle Standorte und Geräte von {c.Name}, auch für später hinzugefügte.", c.MaintenanceNote, Model.Maintenances.Count > 0, Zones.ForScope(null, null, c.Id, c.Name))' />
+        $"Gilt für alle Standorte und Geräte von {c.Name}, auch für später hinzugefügte.", c.MaintenanceNote, Model.Maintenances.Count > 0, Zones.ForScope(null, null, c.Id, c.Name), $"customer:{c.Id}")' />
 }
 
 @if (Model.Message is not null) { <div class="notice info" data-toast="@(Model.MessageBad ? "error" : "ok")">@Model.Message</div> }
@@ -322,6 +322,7 @@
                                         <button type="submit" class="menu-item">@Html.Raw(Ico("M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6-4.5-4.2 6.1-.7z")) Als Hauptsitz festlegen</button>
                                     </form>
                                 }
+                                <a class="menu-item" href="/sites/@s.Id/outages">@Html.Raw(Ico("M3 12h4l3-8 4 16 3-8h4")) Ausfallbericht</a>
                                 @if (Model.CanMaintenance) { <button type="button" class="menu-item" data-open-dialog="site-maint-@s.Id">@Html.Raw(Ico(Wrench)) Wartungsmodus</button> }
                                 @if (Model.CanEdit) { <button type="button" class="menu-item" data-schedule-zone="site" data-target="@s.Id">@Html.Raw(Ico("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2")) Zeitzone für Zeitpläne</button> }
                                 @if (Model.CanEdit) { <a class="menu-item" href="/map?pin=site:@s.Id">@Html.Raw(Ico("M12 21s7-6.2 7-11.5a7 7 0 1 0-14 0C5 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z")) Ort auf der Karte</a> }
@@ -339,7 +340,7 @@
                     @if (Model.CanMaintenance)
                     {
                         <partial name="_MaintenanceDialog" model='new Bastion.Server.Pages.Shared.MaintenanceDialog($"site-maint-{s.Id}", $"/sites/{s.Id}?handler=Maintenance&back=customer",
-                            $"Gilt für alle Geräte am Standort {s.Name}, auch für später hinzugefügte.", s.MaintenanceNote, s.Maintenance, Zones.ForScope(s.Id, s.Name, c.Id, c.Name))' />
+                            $"Gilt für alle Geräte am Standort {s.Name}, auch für später hinzugefügte.", s.MaintenanceNote, s.Maintenance, Zones.ForScope(s.Id, s.Name, c.Id, c.Name), $"site:{s.Id}")' />
                     }
                     <details data-site-details>
                         <summary>

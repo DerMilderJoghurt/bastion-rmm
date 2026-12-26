@@ -221,7 +221,7 @@ public sealed class CheckRunner : BackgroundService
             _logger.LogDebug("Check {Check}: {Status}, {Message} ({Ms} ms)", check.Name, status, message, clock.ElapsedMilliseconds);
             if (status == SensorStatus.Unknown && sensor is not null && check.LiveSeconds is null) _logger.LogWarning("Check {Name} nicht ausgeführt: {Message}", check.Name, message);
             return new(check.Id, at, (int)status, message.Length > CheckDto.MaxMessage ? message[..CheckDto.MaxMessage] : message,
-                reading.Values.Where(v => double.IsFinite(v.Value)).ToDictionary(v => v.Key, v => v.Value), (int)Math.Min(int.MaxValue, clock.ElapsedMilliseconds), manual);
+                reading.Values.Where(v => double.IsFinite(v.Value)).ToDictionary(v => v.Key, v => v.Value), (int)Math.Min(int.MaxValue, clock.ElapsedMilliseconds), manual, CheckDto.CutDetail(CleanText.Of(reading.Detail)));
         }
         finally { _slots.Release(); }
     }

@@ -1,0 +1,76 @@
+@page "/templates"
+@model Bastion.Server.Pages.Templates.IndexModel
+@using Bastion.Server.Templates
+@{
+    ViewData["Title"] = "Vorlagen";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    const string TemplateIcon = "M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z", PackageIcon = "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5", RuleIcon = "M4 6h10M4 12h16M4 18h7M17 4l3 2-3 2";
+    string Kind(string kind) => kind == TemplateStore.Package ? "Check-Paket" : "Zuweisung";
+}
+@Html.AntiForgeryToken()
+
+<div class="page-head">
+    <div class="asg-title">
+        <span class="asg-icon">@Html.Raw(Ico(TemplateIcon))</span>
+        <div>
+            <h1>Vorlagen</h1>
+            <p class="summary">Womit eine neue Zuweisung oder ein neues Check-Paket anfängt. Wenn du eine Vorlage änderst oder löschst, bleibt alles, was schon daraus entstanden ist, wie es ist.</p>
+        </div>
+    </div>
+    <div class="head-actions"><button type="button" class="button" data-tpl-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neue Vorlage</button></div>
+</div>
+
+<partial name="_AssignmentTabs" model="@("templates")" />
+
+<section class="card">
+    <div class="table-scroll">
+        <table class="devices dev-table asg-table" data-cols="templates" data-tpl-list>
+            <thead><tr><th class="sel"></th><th>Name</th><th>Beschreibung</th><th>Für</th><th>Inhalt</th><th>Herkunft</th><th data-date>Geändert</th><th data-filter="off"></th></tr></thead>
+            <tbody>
+            @foreach (var t in Model.Rows)
+            {
+                var href = Bastion.Server.Pages.Templates.IndexModel.Link(t.Kind, t.Key);
+                var package = t.Kind == TemplateStore.Package;
+                <tr data-id="@t.Kind:@t.Key" data-kind="@t.Kind" data-key="@t.Key" data-name="@t.Name" data-hint="@t.Hint" data-gone="@(t.Gone ? "1" : "0")" data-builtin="@(t.BuiltIn ? "1" : "0")" data-href="@(t.Gone ? null : href)">
+                    <td class="host">@if (t.Gone) { <span class="muted"><span class="asg-row-icon">@Html.Raw(Ico(package ? PackageIcon : RuleIcon))</span>@Data(t.Name)</span> } else { <a href="@href"><span class="asg-row-icon">@Html.Raw(Ico(package ? PackageIcon : RuleIcon))</span>@Data(t.Name)</a> }</td>
+                    <td class="muted tpl-hint">@Data(t.Hint)</td>
+                    <td>@Kind(t.Kind)</td>
+                    <td data-value="@t.Count">@t.Count @(package ? t.Count == 1 ? "Check" : "Checks" : t.Count == 1 ? "Regel" : "Regeln")</td>
+                    <td>@if (t.Gone) { <span class="badge">Gelöscht</span> } else if (!t.BuiltIn) { <span class="badge brand">Eigene</span> } else if (t.Changed) { <span class="badge warn" data-tip="Mitgeliefert, von euch angepasst. Updates von Bastion ändern daran nichts.">Angepasst</span> } else { <span class="badge ok">Mitgeliefert</span> }</td>
+                    <td data-value="@(t.AtUtc?.ToUnixTimeSeconds() ?? 0)">@if (t.AtUtc is { } at) { @at.ToLocalTime().ToString("dd.MM.yyyy HH:mm")<text> </text><small class="muted">@Data(t.By)</small> } else { <span class="muted">—</span> }</td>
+                    <td class="asg-actions">
+                        @if (t.Gone)
+                        {
+                            <button type="button" class="button small secondary" data-tpl-act="reset">Wiederherstellen</button>
+                        }
+                        else
+                        {
+                            <a class="icon-button" href="@href" data-tip="Inhalt bearbeiten" aria-label="Inhalt bearbeiten">@Html.Raw(Ico("M4 20h4L19 9l-4-4L4 16zM13 7l4 4"))</a>
+                            <button type="button" class="icon-button" data-tpl-act="rename" data-tip="Name und Beschreibung ändern">@Html.Raw(Ico("M4 7V5h12v2M10 5v14M7 19h6M18 11v8M16 11h4M16 19h4"))</button>
+                            <button type="button" class="icon-button" data-tpl-act="copy" data-tip="Duplizieren">@Html.Raw(Ico("M9 9h11v11H9zM5 15H4V4h11v1"))</button>
+                            @if (t.Changed) { <button type="button" class="icon-button" data-tpl-act="reset" data-tip="Auf das Original zurücksetzen">@Html.Raw(Ico("M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4.5H8"))</button> }
+                            <button type="button" class="icon-button danger" data-tpl-act="delete" data-tip="Löschen">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"))</button>
+                        }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+    <div class="dev-foot"><span class="muted">@Model.Rows.Count(r => !r.Gone) Vorlagen</span></div>
+</section>
+
+<dialog class="modal" data-tpl-dialog>
+    <form method="dialog" class="modal-body">
+        <div class="modal-head"><h2 data-tpl-title>Neue Vorlage</h2></div>
+        <label class="field" data-tpl-kind @(Model.Kinds.Count < 2 ? "hidden" : "")>Für
+            <select class="select" name="kind">@foreach (var kind in Model.Kinds) { <option value="@kind">@Kind(kind)</option> }</select>
+        </label>
+        <label class="field">Name <input type="text" name="name" maxlength="100" required autocomplete="off" /></label>
+        <label class="field">Beschreibung <input type="text" name="hint" maxlength="300" autocomplete="off" /></label>
+        <p class="muted fine" data-tpl-note>Danach legst du den Inhalt fest. Aus einer vorhandenen Zuweisung oder einem Paket geht es mit „Als Vorlage speichern“.</p>
+        <div class="modal-actions"><button type="button" class="button secondary" data-close>Abbrechen</button><button type="submit" class="button" data-tpl-ok>Anlegen</button></div>
+    </form>
+</dialog>
+<script src="~/js/check-form.js" asp-append-version="true"></script>
+<script src="~/js/templates.js" asp-append-version="true"></script>

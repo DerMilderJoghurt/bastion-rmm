@@ -26,4 +26,6 @@ public sealed class SnmpWalkEntity
     public string? Error { get; set; }
     /// <summary>Werte, gepackt (<see cref="Snmp.SnmpReading.Pack"/>).</summary>
     public byte[] Data { get; set; } = [];
+    /// <summary>Geräte an den Anschlüssen (<see cref="NetworkDevices.SwitchPorts"/>, ab 0.83.0), null = kein Switch.</summary>
+    public string? MacsJson { get; set; }
 }

@@ -12,7 +12,7 @@ namespace Bastion.Agent.Actions;
 
 /// <summary>Führt Aufträge aus dem „…“-Menü der Geräteseite aus. Alle Eingaben werden geprüft, nichts läuft über eine Shell.</summary>
 public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> logger, ProcessActions processes, UpdateManager updates,
-    Bastion.Agent.Channels.OwnComputer ownComputer, Bastion.Agent.Discovery.NetworkScanner scanner, Bastion.Agent.Discovery.NetworkDevices networkDevices, Bastion.Agent.Discovery.SnmpWalks walks,
+    Bastion.Agent.Channels.OwnComputer ownComputer, Bastion.Agent.Discovery.NetworkScanner scanner, Bastion.Agent.Discovery.NetworkDevices networkDevices, Bastion.Agent.Discovery.SnmpWalks walks, Bastion.Agent.Discovery.SshRunner ssh, Bastion.Agent.Discovery.RestRunner rest, Bastion.Agent.Discovery.FlowCollector flows,
     FirewallActions firewall, Bastion.Agent.Updates.PackageSetup packages, Bastion.Agent.Network.SpeedTest speedTest,
     ProgramFinder programFinder, Bastion.Agent.Remote.Background.BackgroundHost background, AdminAccountActions adminAccount, Bastion.Agent.Interface.NoticeBoard notices, LocalGroupActions localGroups, Bastion.Agent.Sensors.CheckRunner checks)
 {
@@ -32,6 +32,7 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
                 AgentActions.Shutdown => await PowerAsync(restart: false, request.Args),
                 AgentActions.Message => await MessageAsync(request.Args),
                 AgentActions.Notice => await notices.AddAsync(Arg(request.Args, "notice")),
+                AgentActions.NetPorts => NetPortActions.List(processes),
                 AgentActions.TimeZone => await TimeZoneAsync(request.Args),
                 AgentActions.ComputerName => await ComputerNameActions.RunAsync(request.Args),
                 AgentActions.WakeOnLan => await WakeOnLanAsync(request.Args),
@@ -94,6 +95,9 @@ public sealed class AgentActionRunner(LogBuffer log, ILogger<AgentActionRunner> 
                 AgentActions.SnmpWalk => walks.Action(request.Args),
                 AgentActions.NetDevice => await networkDevices.RunAsync(request.Args),
                 AgentActions.NetControl => await networkDevices.ControlAsync(request.Args),
+                AgentActions.Ssh => await ssh.RunAsync(request.Args),
+                AgentActions.Rest => await rest.RunAsync(request.Args),
+                AgentActions.Flow => await flows.RunAsync(request.Args),
                 AgentActions.ConnectUnlink => ownComputer.Unlink(request.Args),
                 AgentActions.ConnectOpen => await ownComputer.OpenAsync(request.Args),
                 _ => new AgentActionResult(false, "Diesen Auftrag kennt der Agent nicht. Ist er aktuell?"),

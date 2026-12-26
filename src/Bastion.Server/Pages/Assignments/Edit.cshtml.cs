@@ -4,6 +4,7 @@ using System.Text.Json;
 using Bastion.Server.Assignments;
 using Bastion.Server.Data;
 using Bastion.Server.NetworkDevices;
+using Bastion.Server.Templates;
 using Bastion.Server.Users;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -13,11 +14,13 @@ namespace Bastion.Server.Pages.Assignments;
 
 /// <summary>Editor einer Zuweisung (ab 0.28.0, mit mehreren Regeln und „Dann“ ab 0.70.2).</summary>
 [RequirePermission(Permissions.AssignmentsView)]
-public sealed class EditModel(BastionDbContext db, UserAccess userAccess, ConditionLists lists, AssignmentUsage usage, AssignmentStore store, AssignmentActions actions, AssignmentReview review, AssignmentTransfer transfer) : PageModel
+public sealed class EditModel(BastionDbContext db, UserAccess userAccess, ConditionLists lists, AssignmentUsage usage, AssignmentStore store, AssignmentActions actions, AssignmentReview review, AssignmentTransfer transfer, TemplateStore templates) : PageModel
 {
     public const int PreviewLimit = 5000;
 
     public AssignmentRuleEntity Rule { get; private set; } = new();
+    /// <summary>Schlüssel der Vorlage, die der Editor zeigt (ab 0.83.0), null = eine richtige Zuweisung.</summary>
+    [BindProperty(SupportsGet = true)] public string? Template { get; set; }
     public bool CanEdit { get; private set; }
     public bool IsGlobal { get; private set; }
     public bool CanScan { get; private set; }
@@ -35,7 +38,16 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, Condit
 
     public async Task<IActionResult> OnGetAsync(Guid id, CancellationToken ct)
     {
-        var rule = await db.AssignmentRules.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct);
+        AssignmentState? draft = null;
+        AssignmentRuleEntity? rule;
+        if (Template is null) rule = await db.AssignmentRules.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct);
+        else
+        {
+            if (!(await userAccess.GetAsync(ct)).HasGlobal(Permissions.AssignmentsEdit)) return Forbid();
+            if (await templates.FindAsync(TemplateStore.Assignment, Template, ct) is not var (title, _, json) || AssignmentState.Parse(json) is not { } saved) return NotFound();
+            draft = saved with { Name = title };
+            rule = new() { Name = title, Priority = draft.Priority, Type = draft.Type ?? "all", Active = draft.Active };
+        }
         if (rule is null || rule.PilotOf is not null)
             // Die Einstellungsseiten kennen nur die Regel, nicht die Zuweisung.
             return await AssignmentTargets.FindAsync(db, id, ct) is { } target ? Redirect(target.Href) : rule?.PilotOf is { } original ? Redirect($"/assignments/{original}") : NotFound();
@@ -45,7 +57,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, Condit
         CanScan = access.HasAny(Permissions.VulnerabilitiesManage);
         Uses = (await usage.LoadAsync(ct))[id].Where(u => u.Type is not null).ToList();
         Used = await usage.UsedByAsync(id, ct);
-        var (state, pilot) = await store.CurrentAsync(rule, ct);
+        var (state, pilot) = draft is null ? await store.CurrentAsync(rule, ct) : (draft, null);
         var visible = UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView);
         var options = await lists.LoadAsync(id, access, ct);
         if (pilot is not null)
@@ -59,6 +71,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, Condit
         DataJson = JsonSerializer.Serialize(new
         {
             id,
+            template = Template,
             state,
             catalog = AssignmentFilter.Catalog(),
             types = AssignmentFilter.Types.Select(kv => new { key = kv.Key, label = Texts.Say(kv.Value.Label), description = Texts.Say(kv.Value.Description) }),
@@ -84,7 +97,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, Condit
     private async Task<(AssignmentRuleEntity? Rule, AssignmentState? State, IActionResult? Denied)> InputAsync(Guid id, AssignmentState? input, bool write, CancellationToken ct)
     {
         if (write && !(await userAccess.GetAsync(ct)).HasGlobal(Permissions.AssignmentsEdit)) return (null, null, Forbid());
-        var rule = await db.AssignmentRules.FirstOrDefaultAsync(r => r.Id == id && r.PilotOf == null, ct);
+        var rule = Template is not null ? new() :  await db.AssignmentRules.FirstOrDefaultAsync(r => r.Id == id && r.PilotOf == null, ct);
         if (rule is null) return (null, null, Problem("Die Zuweisung gibt es nicht mehr."));
         var (state, problem) = await store.CheckAsync(id, input, By, ct);
         return state is null ? (null, null, Problem(problem!)) : (rule, state, null);
@@ -96,7 +109,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, Condit
         var (_, state, denied) = await InputAsync(id, string.IsNullOrWhiteSpace(input.Name) ? input with { Name = "?" } : input, false, ct);
         if (state is null) return denied!;
         var result = await review.PreviewAsync(id, state, ct);
-        return Json(new { ok = true, matched = result.Matched, total = result.Total, devices = result.Devices.OrderBy(d => d.Change is null).ThenBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).Take(PreviewLimit), rules = result.Rules, conflicts = result.Conflicts });
+        return Json(new { ok = true, matched = result.Matched, total = result.Total, devices = (Template is null ? result.Devices : result.Devices.Select(d => d with { Change = null })).OrderBy(d => d.Change is null).ThenBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).Take(PreviewLimit), rules = result.Rules, conflicts = result.Conflicts });
     }
 
     /// <summary>„Gerät prüfen“ mit dem Stand im Editor.</summary>
@@ -109,6 +122,9 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, Condit
 
     public async Task<IActionResult> OnPostSaveAsync(Guid id, [FromBody] AssignmentState input, CancellationToken ct)
     {
+        if (Template is not null)
+            return !(await userAccess.GetAsync(ct)).HasGlobal(Permissions.AssignmentsEdit) ? Forbid()
+                : await templates.SaveAsync(Template, input, By, ct) is { } wrong ? Problem(wrong) : Json(new { ok = true, message = "Gespeichert. Zuweisungen, die es schon gibt, bleiben, wie sie sind." });
         var (rule, state, denied) = await InputAsync(id, input, true, ct);
         if (rule is null) return denied!;
         var access = await userAccess.GetAsync(ct);

@@ -103,6 +103,7 @@ public partial class LanguageTests
     [InlineData("Nur die Kasse nicht anfassen", "Nur die Kasse nicht anfassen")] // lieber ganz deutsch als halb
     [InlineData("  Fertig: ", "  Done: ")]
     [InlineData("Tag „Fertig“ gelöscht.", "Tag “Fertig” deleted.")] // in Anführungszeichen stehen Namen
+    [InlineData("4 und 5 · Fertig", "4 and 5 · Done")]
     [InlineData("", "")]
     public void Finds_texts_with_values(string german, string expected)
     {

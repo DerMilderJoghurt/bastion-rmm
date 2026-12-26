@@ -165,7 +165,7 @@ public sealed partial class SnmpWalks(IServiceScopeFactory scopes, AgentActionSe
             if (!await db.NetworkDevices.AnyAsync(d => d.Id == part.Device, ct)) return false;
             var row = await db.SnmpWalks.FirstOrDefaultAsync(w => w.DeviceId == part.Device, ct);
             if (row is null) db.SnmpWalks.Add(row = new() { DeviceId = part.Device });
-            (row.AtUtc, row.By, row.Count, row.Limited, row.Standard, row.Error, row.Data) = (time.GetUtcNow(), run.User, count, part.Limited, !run.Vendor, error, SnmpReading.Pack(run.Values));
+            (row.AtUtc, row.By, row.Count, row.Limited, row.Standard, row.Error, row.Data, row.MacsJson) = (time.GetUtcNow(), run.User, count, part.Limited, !run.Vendor, error, SnmpReading.Pack(run.Values), SwitchPorts.Json(run.Values));
             await db.SaveChangesAsync(ct);
         }
         _done[part.Device] = (run.Id, error is null, error is null ? $"{Numbers.De(count)} Werte gelesen." : count == 0 ? error : $"{Numbers.De(count)} Werte gelesen, dann war Schluss: {error}");

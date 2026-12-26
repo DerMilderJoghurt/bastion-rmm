@@ -48,7 +48,7 @@ public sealed partial class DetailsModel(
     LocalGroups.GroupRules groupRules,
     Queue.ActionQueue queue,
     Notices.NoticeService notices,
-    SpeedTests speedTests) : PageModel
+    SpeedTests speedTests, Topology.Dependencies dependencies) : PageModel
 {
     // Rechte des Benutzers für dieses Gerät (Kunde des Standorts).
     /// <summary>Eigene Regel für das Agent-Fenster, nur mit dem Recht für die Einstellungen (ab 0.64.0).</summary>
@@ -106,6 +106,7 @@ public sealed partial class DetailsModel(
     public SiteOption? CurrentSite { get; private set; }
     /// <summary>Wirksame Wartungen: eigene, vom Standort, vom Kunden.</summary>
     public IReadOnlyList<Maintenance.Entry> Maintenances { get; private set; } = [];
+    public Shared.DependsOnBox DependsOn { get; private set; } = null!;
     /// <summary>Kunde oder Standort ist in Einrichtung (ab 0.80.0), null = scharfgeschaltet.</summary>
     public string? SetupFrom { get; private set; }
 
@@ -213,12 +214,23 @@ public sealed partial class DetailsModel(
         // Zuletzt verwendete Geräte im Profil merken (ab 0.39.0, auf jedem Rechner gleich).
         if (Bastion.Server.Users.UserAccess.GetUserId(User) is { } uid) await Bastion.Server.Recent.RecentDevices.RecordVisitAsync(db, uid, agent.Id, ct);
         if (CanVpnDevice && Bastion.Server.Users.UserAccess.GetUserId(User) is { } me) VpnNames = await Bastion.Server.Recent.RemotePrefs.VpnNamesAsync(db, me, ct);
+        if (Tab == "overview" && Bastion.Server.NetworkDevices.AgentPortMonitor.Applies(agent)) Ports = await Bastion.Server.NetworkDevices.AgentPortMonitor.ViewAsync(db, id, retention, ct);
         if (Tab == "links") Links = await db.DeviceLinks.AsNoTracking().Where(l => l.AgentId == id).OrderBy(l => l.Title).ToListAsync(ct);
         var custom = HttpContext.RequestServices.GetRequiredService<Bastion.Server.CustomFields.CustomFieldService>();
         var kind = Bastion.Server.CustomFields.CustomFieldRules.KindOf(agent);
         MissingFields = await custom.MissingAsync(agent.Id, kind, ct);
         if (Tab == "custom") Fields = await custom.PanelAsync("device", agent.Id, kind, CanEdit, ct);
         return Page();
+    }
+
+    /// <summary>Netzwerkverkehr und Schnittstellen, nur bei einem Netzwerkgerät mit Agent (ab 0.83.0).</summary>
+    public Bastion.Server.NetworkDevices.PortsView? Ports { get; private set; }
+
+    public async Task<IActionResult> OnGetTrafficAsync(Guid id, int index, int hours, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesView, track: false, ct);
+        if (agent is null) return denied!;
+        return new JsonResult(await Bastion.Server.NetworkDevices.NetworkTraffic.ChartAsync(retention, index, hours, (int)Bastion.Server.NetworkDevices.AgentPortMonitor.Every.TotalMinutes, async from => [.. (await db.AgentTraffic.AsNoTracking().Where(s => s.AgentId == id && s.AtUtc >= from).OrderBy(s => s.AtUtc).Select(s => new { s.AtUtc, s.RatesJson }).ToListAsync(ct)).Select(s => (s.AtUtc, s.RatesJson))]));
     }
 
     public async Task<IActionResult> OnPostAssignAsync(Guid id, CancellationToken ct)
@@ -447,6 +459,7 @@ public sealed partial class DetailsModel(
         CanConfigure = access.Has(Permissions.DevicesConfigure, customer);
         CanComputerName = access.Has(Permissions.DevicesComputerName, customer);
         CanMaintenance = access.Has(Permissions.DevicesMaintenance, customer);
+        DependsOn = await Shared.DependsOnBox.ForAsync(dependencies, db, agent.Id, agent.DependsOnId, $"/devices/{agent.Id}?handler=DependsOn", CanConfigure, ct);
         if (access.HasGlobal(Permissions.SettingsManage)) RemoteDialog = Shared.RemoteDialog.ForDevice(agent, await remoteRules.ResolveAsync(db, agent, ct, inherited: true));
         if (access.HasGlobal(Permissions.SettingsManage) && (agent.OsPlatform is "windows" or "macos" || agent.OsPlatform == "linux" && AgentFeatures.HasDesktop(agent))) InterfaceDialog = Shared.InterfaceDialog.ForDevice(agent, await interfaces.ResolveAsync(db, agent, ct, inherited: true));
         CanUpdateAgent = access.Has(Permissions.AgentsUpdate, customer);

@@ -78,7 +78,7 @@ func shellChannel(ctx context.Context, _ feature.Host, c feature.Channel, option
 	}
 	resize(first)
 	path, name := shellFor(option)
-	host, _ := os.Hostname()
+	host := hostName()
 	var current *terminal
 	var mu sync.Mutex
 	start := func() error {

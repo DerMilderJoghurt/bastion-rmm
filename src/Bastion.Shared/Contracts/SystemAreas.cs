@@ -21,9 +21,9 @@ public sealed record SystemArea(string Kind, string Key, string Title, string Gr
 
 public static class SystemAreas
 {
-    public const string Programs = "Programme", Device = "Gerät", Security = "Sicherheit", People = "Benutzer", Network = "Netzwerk", Firewall = "Firewall", Server = "Server";
+    public const string Programs = "Programme", Device = "Gerät", Security = "Sicherheit", People = "Benutzer", Network = "Netzwerk", Firewall = "Firewall", Server = "Server", HomeAssistant = "Home Assistant";
     /// <summary>Reihenfolge der Gruppen in den Menüs.</summary>
-    public static readonly IReadOnlyList<string> Groups = [Programs, Device, Security, People, Network, Firewall, Server];
+    public static readonly IReadOnlyList<string> Groups = [Programs, Device, Security, People, Network, Firewall, HomeAssistant, Server];
 
     /// <summary>Stand und Support-Ende rechnet der Server aus, damit neue Termine keinen neuen Agent brauchen (ab 0.78.0).</summary>
     public const string RuntimeArea = "sys.runtimes";
@@ -32,6 +32,11 @@ public static class SystemAreas
 
     /// <summary>OPNsense und pfSense (ab 0.81.0). Die Bereiche davor heißen „opn.“, weil sie zuerst für die OPNsense entstanden sind.</summary>
     public const string FirewallHistory = "opn.backup", FirewallPrefix = "opn.";
+
+    /// <summary>Home Assistant OS (ab 0.83.0), dort läuft der Agent als App.</summary>
+    public const string HomeAssistantPrefix = "ha.", HomeAssistantSystem = "ha.system", HomeAssistantApps = "ha.apps", HomeAssistantBackups = "ha.backups";
+    /// <summary>Gibt es nur auf bestimmten Systemen. Überall sonst fehlt der Bereich zu Recht.</summary>
+    public static bool IsSpecial(string kind) => kind.StartsWith(FirewallPrefix, StringComparison.Ordinal) || kind.StartsWith(HomeAssistantPrefix, StringComparison.Ordinal);
 
     /// <summary>Farbe der Spalte „badge“ in der Zeile: ok, warn, bad oder info.</summary>
     public const string Tone = "tone";
@@ -195,6 +200,18 @@ public static class SystemAreas
         new(FirewallHistory, "opnhistory", "Änderungen an der Konfiguration", Firewall, "Wer wann etwas an der Firewall geändert hat, soweit sie es noch weiß.",
             "M12 21a9 9 0 1 0-9-9M3 5v7h5M12 7v5l3 2", "Keine Änderungen bekannt.",
             [new("title", "Änderung"), new("account", "Benutzer"), new("changed", "Zeitpunkt", "date"), new("state", "Stand", "badge"), new("size", "Größe", "bytes"), new("sha256", "Prüfsumme", "mono", true)]),
+        new(HomeAssistantSystem, "hasystem", "Home Assistant", HomeAssistant, "Versionen, Zustand und letzte Sicherung.",
+            "M12 3l9 8.5V20H3v-8.5zM12 20v-9M12 17l-3.5-3.5M12 15l3.5-3.5", "Keine Angaben.",
+            [new("title", "Punkt"), new("value", "Wert"), new("state", "Stand", "badge")]),
+        new(HomeAssistantApps, "haapps", "Apps", HomeAssistant, "Installierte Apps, früher Add-ons. Updates dafür stehen im Reiter „Updates“.",
+            "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z", "Keine Apps installiert.",
+            [new("title", "App"), new("state", "Stand", "badge"), new("version", "Version", "mono"), new("newer", "Neuere Version", "mono"), new("boot", "Startet von selbst"), new("source", "Quelle"), new("auto", "Automatische Updates", "", true), new("watchdog", "Watchdog", "", true), new("guarded", "Geschützter Modus", "", true), new("about", "Beschreibung", "", true), new("ident", "Kennung", "mono", true)]),
+        new(HomeAssistantBackups, "habackups", "Sicherungen", HomeAssistant, "Sicherungen, die Home Assistant kennt, auch die automatischen.",
+            "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3", "Keine Sicherungen vorhanden.",
+            [new("title", "Sicherung"), new("changed", "Erstellt", "date"), new("kind", "Umfang"), new("size", "Größe", "bytes"), new("state", "Schutz", "badge"), new("place", "Speicherort", "lines"), new("content", "Inhalt", "lines", true), new("ident", "Kennung", "mono", true)]),
+        new("ha.issues", "haissues", "Meldungen", HomeAssistant, "Was Home Assistant selbst bemängelt, dort steht es unter „Reparaturen“.",
+            "M12 4l9 16H3zM12 10v4M12 17h.01", "Home Assistant meldet keine Probleme.",
+            [new("title", "Meldung"), new("state", "Stand", "badge"), new("place", "Bereich"), new("subject", "Betrifft"), new("hint", "Vorschläge", "lines"), new("ident", "Kennung", "mono", true)]),
     ];
 
     private static readonly Dictionary<string, SystemArea> ByKind = All.ToDictionary(a => a.Kind);

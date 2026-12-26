@@ -15,6 +15,7 @@ Bastion RMM steht unter der [AGPL-3.0](LICENSE). Die folgenden Teile stammen von
 | Lextm.SharpSnmpLib | MIT |
 | MaxMind.Db | Apache-2.0 |
 | SkiaSharp (enthält Skia) | MIT, Skia BSD-3-Clause |
+| SSH.NET | MIT |
 
 ## Weboberfläche
 
@@ -62,7 +63,9 @@ Auch diese Daten lädt der Server im Betrieb selbst, sie liegen weder im Reposit
 | github.com/andybalholm/brotli | MIT |
 | github.com/gosnmp/gosnmp | BSD-2-Clause |
 | github.com/ebitengine/purego (nur macOS) | Apache-2.0 |
-| golang.org/x/sys | BSD-3-Clause |
+| golang.org/x/sys, golang.org/x/crypto/ssh | BSD-3-Clause |
+| github.com/pkg/sftp | BSD-2-Clause |
+| github.com/kr/fs | BSD-3-Clause |
 | golang.org/x/crypto/x509roots/fallback (Liste der Zertifizierungsstellen von Mozilla) | BSD-3-Clause, Liste MPL-2.0 |
 
 ## Bastion Connect (Go)

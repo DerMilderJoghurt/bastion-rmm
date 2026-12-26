@@ -16,11 +16,15 @@ namespace Bastion.Sensors;
 /// <param name="Platforms">windows, linux, macos. Leer = alle.</param>
 /// <param name="LiveSeconds">Abstand zwischen zwei Messungen im Live-Betrieb. Den gibt es bei jedem Sensor.</param>
 /// <param name="LiveSettings">Felder, die im Live-Betrieb einen festen Wert haben.</param>
+/// <param name="Server">Bastion wertet ihn selbst aus dem aus, was es vom Gerät schon hat (ab 0.83.0). Das Gerät bekommt davon nichts, der Code dazu steckt im Server.</param>
+/// <param name="Network">Gilt aus einem Check-Paket auch für Netzwerkgeräte ohne Agent (ab 0.83.0). Bleibt das Feld aus <paramref name="Subject"/> dort leer, ist das Gerät selbst gemeint.</param>
+/// <param name="Confirm">Vorschlag, nach wie vielen Messungen in Folge ein neuer Check meldet.</param>
 /// <param name="Texts">Übersetzungen je Sprache: deutscher Text, übersetzter Text.</param>
 public sealed record SensorManifest(int Format, int Api, string Id, string Name, string Version, string MinServer, string MinAgent, string Entry, string Category, string Description,
     IReadOnlyList<SensorField> Fields, IReadOnlyList<SensorValue> Values, IReadOnlyList<SensorLimit> Limits, SensorView View, int IntervalSeconds = 900, int TimeoutSeconds = 60,
     string? Subject = null, string? Icon = null, IReadOnlyList<string>? Tags = null, IReadOnlyList<string>? Platforms = null,
-    IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? Texts = null, int LiveSeconds = 15, IReadOnlyDictionary<string, string>? LiveSettings = null)
+    IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? Texts = null, int LiveSeconds = 15, IReadOnlyDictionary<string, string>? LiveSettings = null,
+    bool Server = false, bool Network = false, int Confirm = 1)
 {
     public bool Runs(string? platform) => Platforms is not { Count: > 0 } || platform is not null && Platforms.Contains(platform);
 }
@@ -120,7 +124,7 @@ public static partial class SensorRules
     /// <summary>Schlimmster überschrittener Grenzwert.</summary>
     public static SensorStatus Rate(SensorManifest sensor, IReadOnlyDictionary<string, double> limits, SensorReading reading)
     {
-        if (reading.Status is SensorStatus.Error or SensorStatus.Unknown) return reading.Status;
+        if (reading.Status is SensorStatus.Error or SensorStatus.Unknown or SensorStatus.NotAvailable) return reading.Status;
         var status = reading.Status;
         foreach (var limit in sensor.Limits)
             if (limits.TryGetValue(limit.Key, out var at) && reading.Values.TryGetValue(limit.Value, out var value) && limit.Hit(value, at) && limit.Status > status) status = limit.Status;

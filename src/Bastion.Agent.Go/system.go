@@ -17,6 +17,9 @@ func detectSystem(root string) string {
 	if osPlatform == "macos" {
 		return osPlatform
 	}
+	if root == "/" && onHomeAssistant() {
+		return "homeassistant"
+	}
 	at := func(path string) bool { return tool.Exists(root + strings.TrimPrefix(path, "/")) }
 	switch {
 	case at("/usr/local/opnsense/version/core") || at("/usr/local/sbin/opnsense-version"):
@@ -42,7 +45,7 @@ func detectSystem(root string) string {
 // serviceManager nennt, womit das System seine Dienste verwaltet.
 var serviceManager = sync.OnceValue(func() string {
 	switch s := system(); {
-	case s == "opnsense" || s == "pfsense":
+	case s == "opnsense" || s == "pfsense" || s == "homeassistant":
 		return s
 	case osPlatform == "freebsd":
 		return "freebsd"
@@ -91,8 +94,26 @@ func readSections(path string) (names []string, sections map[string]map[string]s
 	return
 }
 
+// hostName ist der Name des Geräts. Im Container von Home Assistant ist es nicht der eigene.
+func hostName() string {
+	if system() == "homeassistant" {
+		if name := haHost(); name != "" {
+			return name
+		}
+	}
+	name, _ := os.Hostname()
+	return name
+}
+
 // osDescription nennt das System so, wie es sich selbst nennt.
-var osDescription = sync.OnceValue(func() string {
+func osDescription() string {
+	if system() == "homeassistant" {
+		return haDescription()
+	}
+	return ownDescription()
+}
+
+var ownDescription = sync.OnceValue(func() string {
 	switch system() {
 	case "opnsense":
 		p := opnsenseProduct()
@@ -138,6 +159,8 @@ var olderRelease = regexp.MustCompile(`\d+(\.\d+)*`)
 // osVersions liefert Version und Build für die Spalten der Geräteliste.
 func osVersions() (display, build string) {
 	switch system() {
+	case "homeassistant":
+		return haVersion(), kernelVersion()
 	case "opnsense":
 		p := opnsenseProduct()
 		return p.Version, kernelVersion()
@@ -148,7 +171,12 @@ func osVersions() (display, build string) {
 		return tool.FirstOf(v["productversion"], v["majorversion"]+"."+v["minorversion"]), v["buildnumber"]
 	case "qnap":
 		_, s := readSections("/etc/config/uLinux.conf")
-		return s["System"]["Version"], s["System"]["Build Number"]
+		version, number := s["System"]["Version"], s["System"]["Number"]
+		// Erst mit der vierten Stelle steht fest, welche Schwachstellen behoben sind.
+		if number != "" && strings.Count(version, ".") == 2 {
+			version += "." + number
+		}
+		return version, s["System"]["Build Number"]
 	case "unraid":
 		return readPairs("/etc/unraid-version")["version"], ""
 	case "openwrt":
@@ -174,6 +202,8 @@ func domainOf(host string) *string {
 
 func rebootPending() (*bool, []string) {
 	switch {
+	case system() == "homeassistant":
+		return haReboot()
 	case tool.Exists("/var/run/reboot-required"):
 		return tool.Ptr(true), []string{"Paketverwaltung"}
 	case osPlatform == "freebsd":

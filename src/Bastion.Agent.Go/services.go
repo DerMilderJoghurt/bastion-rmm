@@ -14,6 +14,8 @@ import (
 	"bastion-agent/feature"
 	"bastion-agent/logs"
 	"bastion-agent/tool"
+	"bastion-agent/unix/ha"
+	"bastion-agent/unix/homeassistant"
 )
 
 // Dienste, je nach System aus einer anderen Quelle. Starten, stoppen und neu starten läuft immer über die Dienstverwaltung des Systems.
@@ -29,6 +31,8 @@ func collectServices() []service {
 
 func listServices() (list []service, err error) {
 	switch serviceManager() {
+	case "homeassistant":
+		list, err = haServices()
 	case "opnsense":
 		list, err = opnsenseServices()
 	case "pfsense":
@@ -63,6 +67,9 @@ func listServices() (list []service, err error) {
 var validService = regexp.MustCompile(`^[A-Za-z0-9_@.][A-Za-z0-9_@.:+ -]{0,255}$`)
 
 func isOwnService(name string) bool {
+	if serviceManager() == "homeassistant" {
+		return name == ha.Self()
+	}
 	name = strings.ToLower(strings.TrimSuffix(strings.TrimSuffix(name, ".service"), ".sh"))
 	return strings.NewReplacer("-", "", "_", "").Replace(name) == "bastionagent"
 }
@@ -80,6 +87,9 @@ func controlService(args map[string]string) feature.Result {
 	}
 	if op != "start" && isOwnService(name) {
 		return feature.Failed("Den Bastion-Agent selbst kann man hier nicht stoppen. Neu starten geht über „Agent neu starten“.")
+	}
+	if serviceManager() == "homeassistant" {
+		return homeassistant.Control(name, op)
 	}
 	command, err := serviceCommand(name, op)
 	if err != nil {
@@ -144,6 +154,9 @@ func serviceStartType(name, kind string) feature.Result {
 	}
 	if kind != "auto" && kind != "manual" {
 		return feature.Failed("Diesen Starttyp gibt es hier nicht.")
+	}
+	if serviceManager() == "homeassistant" {
+		return haStartType(name, kind)
 	}
 	on := kind == "auto"
 	pick := func(yes, no []string) []string {

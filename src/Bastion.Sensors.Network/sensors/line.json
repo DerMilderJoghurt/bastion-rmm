@@ -1,0 +1,214 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "line",
+  "name": "Leitungsqualität",
+  "version": "1.0.0",
+  "minServer": "0.83.0",
+  "minAgent": "0.87.0",
+  "entry": "Bastion.Sensors.Network.LineSensor",
+  "category": "Netzwerk",
+  "description": "Misst mit vielen Pings Antwortzeit, Schwankung und Verlust. Ist die Leitung schlecht, verfolgt der Check gleich den Weg zum Ziel und speichert ihn.",
+  "icon": "M3 17l5-6 4 4 5-8 4 5",
+  "tags": [],
+  "intervalSeconds": 300,
+  "timeoutSeconds": 240,
+  "liveSeconds": 30,
+  "confirm": 2,
+  "network": true,
+  "subject": "address",
+  "liveSettings": {
+    "count": "5",
+    "trace": "false"
+  },
+  "fields": [
+    {
+      "key": "address",
+      "label": "Ziel",
+      "type": "host",
+      "hint": "Leer = das Netzwerkgerät selbst. Für die Internetleitung ein Ziel im Internet eintragen.",
+      "placeholder": "zum Beispiel 9.9.9.9"
+    },
+    {
+      "key": "count",
+      "label": "Anzahl Pings",
+      "type": "number",
+      "min": 5,
+      "max": 100,
+      "default": "20"
+    },
+    {
+      "key": "timeout",
+      "label": "Zeitlimit je Ping",
+      "type": "number",
+      "min": 100,
+      "max": 5000,
+      "default": "1000",
+      "unit": "ms"
+    },
+    {
+      "key": "trace",
+      "label": "Weg zum Ziel aufzeichnen (Traceroute)",
+      "type": "switch",
+      "default": "true",
+      "hint": "Nur wenn die Leitung schlecht ist. Der Weg steht dann in der Meldung."
+    },
+    {
+      "key": "traceLoss",
+      "label": "Schlecht ab Verlust",
+      "type": "number",
+      "min": 1,
+      "max": 100,
+      "default": "10",
+      "unit": "%"
+    },
+    {
+      "key": "traceMs",
+      "label": "Schlecht ab Antwortzeit",
+      "type": "number",
+      "min": 1,
+      "max": 5000,
+      "default": "150",
+      "unit": "ms"
+    }
+  ],
+  "values": [
+    {
+      "key": "avg",
+      "label": "Antwortzeit",
+      "unit": "ms",
+      "decimals": 1
+    },
+    {
+      "key": "jitter",
+      "label": "Schwankung",
+      "unit": "ms",
+      "decimals": 1
+    },
+    {
+      "key": "loss",
+      "label": "Paketverlust",
+      "unit": "%",
+      "decimals": 1
+    },
+    {
+      "key": "max",
+      "label": "Längste Antwortzeit",
+      "unit": "ms",
+      "decimals": 1
+    }
+  ],
+  "limits": [
+    {
+      "key": "avgWarning",
+      "label": "Warnung ab Antwortzeit",
+      "value": "avg",
+      "level": "warning",
+      "default": 150,
+      "min": 1,
+      "max": 10000
+    },
+    {
+      "key": "avgError",
+      "label": "Kritisch ab Antwortzeit",
+      "value": "avg",
+      "level": "error",
+      "min": 1,
+      "max": 10000
+    },
+    {
+      "key": "jitterWarning",
+      "label": "Warnung ab Schwankung",
+      "value": "jitter",
+      "level": "warning",
+      "default": 30,
+      "min": 1,
+      "max": 10000
+    },
+    {
+      "key": "lossWarning",
+      "label": "Warnung ab Paketverlust",
+      "value": "loss",
+      "level": "warning",
+      "default": 5,
+      "min": 0.1,
+      "max": 100
+    },
+    {
+      "key": "lossError",
+      "label": "Kritisch ab Paketverlust",
+      "value": "loss",
+      "level": "error",
+      "default": 30,
+      "min": 0.1,
+      "max": 100
+    }
+  ],
+  "view": {
+    "title": "Antwortzeit",
+    "main": "avg",
+    "lines": [
+      {
+        "value": "avg",
+        "label": "Antwortzeit"
+      },
+      {
+        "value": "jitter",
+        "label": "Schwankung"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Letzte",
+        "value": "avg",
+        "of": "last"
+      },
+      {
+        "label": "Schwankung",
+        "value": "jitter",
+        "of": "avg"
+      },
+      {
+        "label": "Paketverlust",
+        "value": "loss",
+        "of": "avg"
+      },
+      {
+        "label": "Max (Zeitraum)",
+        "value": "max",
+        "of": "max"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Leitungsqualität": "Line quality",
+      "Netzwerk": "Network",
+      "Misst mit vielen Pings Antwortzeit, Schwankung und Verlust. Ist die Leitung schlecht, verfolgt der Check gleich den Weg zum Ziel und speichert ihn.": "Measures response time, jitter and loss with many pings. If the line is poor, the check traces the route to the target and stores it.",
+      "Ziel": "Target",
+      "Leer = das Netzwerkgerät selbst. Für die Internetleitung ein Ziel im Internet eintragen.": "Empty = the network device itself. For the internet line, enter a target on the internet.",
+      "zum Beispiel 9.9.9.9": "for example 9.9.9.9",
+      "Anzahl Pings": "Number of pings",
+      "Zeitlimit je Ping": "Timeout per ping",
+      "Weg zum Ziel aufzeichnen (Traceroute)": "Record the route to the target (traceroute)",
+      "Nur wenn die Leitung schlecht ist. Der Weg steht dann in der Meldung.": "Only if the line is poor. The route is then part of the message.",
+      "Schlecht ab Verlust": "Poor from loss",
+      "Schlecht ab Antwortzeit": "Poor from response time",
+      "Antwortzeit": "Response time",
+      "Schwankung": "Jitter",
+      "Paketverlust": "Packet loss",
+      "Längste Antwortzeit": "Longest response time",
+      "Warnung ab Antwortzeit": "Warning from response time",
+      "Kritisch ab Antwortzeit": "Critical from response time",
+      "Warnung ab Schwankung": "Warning from jitter",
+      "Warnung ab Paketverlust": "Warning from packet loss",
+      "Kritisch ab Paketverlust": "Critical from packet loss",
+      "Letzte": "Latest",
+      "Max (Zeitraum)": "Max (period)",
+      "Ø {0} ms, Schwankung {1} ms, Verlust {2} %": "Avg {0} ms, jitter {1} ms, loss {2} %",
+      "Keine Antwort von {0}": "No reply from {0}",
+      "Der Name {0} ließ sich nicht auflösen": "The name {0} could not be resolved",
+      "Ping geht auf diesem Gerät nicht: {0}": "Ping does not work on this device: {0}"
+    }
+  }
+}

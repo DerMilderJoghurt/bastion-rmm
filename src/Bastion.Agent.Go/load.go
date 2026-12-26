@@ -32,6 +32,13 @@ func processes() processSnapshot {
 	now := readCounters()
 	list := readProcesses(&now)
 	loadState.last = &now
+	if system() == "homeassistant" {
+		// Die Prozesse des Geräts sieht der Container nicht, die Last schon.
+		all := snapshot(before, &now, nil)
+		all.Processes = haProcesses()
+		all.Total = len(all.Processes)
+		return all
+	}
 	return snapshot(before, &now, list)
 }
 

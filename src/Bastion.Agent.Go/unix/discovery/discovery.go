@@ -22,6 +22,9 @@ func init() {
 	feature.RegisterAction("net.device", devicesAction)
 	feature.RegisterAction("net.control", controlAction)
 	feature.RegisterAction("net.walk", walkAction)
+	feature.RegisterAction("net.ssh", sshAction)
+	feature.RegisterAction("net.rest", restAction)
+	feature.RegisterAction("net.flow", flowAction)
 }
 
 const (

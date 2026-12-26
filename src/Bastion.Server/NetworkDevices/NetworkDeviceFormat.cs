@@ -35,6 +35,10 @@ public static partial class NetworkDeviceFormat
     /// <summary>Frequenz eines WLANs, wie der Router sie nennt (2400, 5000, 6000).</summary>
     public static string? Band(string? band) => band switch { "2400" => "2,4 GHz", "5000" => "5 GHz", "6000" => "6 GHz", _ => null };
 
+    public static string Percent(double percent) => percent.ToString("0", De) + " %";
+    public static string Celsius(double degrees) => degrees.ToString("0.#", De) + " °C";
+    public static string Bytes(long bytes) => bytes >= 1L << 40 ? (bytes / (double)(1L << 40)).ToString("0.#", De) + " TB" : Pages.IndexModel.FormatBytes(bytes);
+
     public static string Watts(double watts) => watts.ToString("0.#", De) + " W";
 
     /// <summary>Zustand einer Schnittstelle: CSS-Klasse und Bezeichnung.</summary>

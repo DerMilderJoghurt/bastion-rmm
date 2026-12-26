@@ -9,6 +9,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"bastion-agent/logs"
 )
 
 // Viele kleine Systeme starten Dienste nur, sehen aber nicht nach ihnen. Dort übernimmt das der Agent selbst: „start“ legt einen
@@ -81,6 +83,9 @@ func superviseCommand(c *config) int {
 		begun := time.Now()
 		cmd := exec.Command(c.program(), "run")
 		cmd.Dir = "/"
+		if logs.Visible() {
+			cmd.Stderr = os.Stderr
+		}
 		// Eigene Gruppe, damit ein Strg+C oder das Ende der Sitzung nur den Aufseher erreicht.
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		ended := make(chan struct{})

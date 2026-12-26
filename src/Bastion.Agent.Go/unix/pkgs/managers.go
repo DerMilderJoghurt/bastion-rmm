@@ -318,7 +318,7 @@ func Versions(ctx context.Context, r sys.Request) sys.Result {
 	return sys.Data(fmt.Sprintf("%d Versionen", len(list)), list)
 }
 
-var names = []string{"apt", "dnf", "zypper", "pacman", "brew", "cask", "snap", "flatpak", "mau", "apk", "opkg", "pkg", "opnsense", "truenas", "plugin"}
+var names = []string{"apt", "dnf", "zypper", "pacman", "brew", "cask", "snap", "flatpak", "mau", "apk", "opkg", "pkg", "opnsense", "truenas", "plugin", "homeassistant"}
 
 // ValidId prüft „quelle:paket“.
 func ValidId(id string) bool {

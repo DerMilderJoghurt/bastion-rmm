@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using Bastion.Sensors;
 using Bastion.Server.Data;
 using Bastion.Server.Updates;
@@ -31,7 +32,14 @@ public sealed class SensorCatalog(UpdateSigningKey signing, LanguageStore langua
     internal static string Server { get; } = AppInfo.Version.Split('-', '+')[0];
 
     private static readonly IReadOnlyList<SensorVersion> Image = [.. typeof(SensorCatalog).Assembly.GetManifestResourceNames().Where(n => n.StartsWith("sensor/", StringComparison.Ordinal) && n.EndsWith(".json", StringComparison.Ordinal))
-        .Select(n => new SensorVersion(SensorPackage.Open(SensorPackage.Pack(Resource(n), Resource(n[..^5] + ".dll"))), null))];
+        .Select(n => new SensorVersion(SensorPackage.Open(SensorPackage.Pack(Resource(n), Resource(n[..^5] + ".dll", required: false) is { Length: > 0 } own ? own : Shared(Resource(n)))), null))];
+
+    /// <summary>Mehrere kleine Sensoren teilen sich eine Datei. Sie heißt wie der Namensraum ihrer Klasse.</summary>
+    private static byte[] Shared(byte[] json)
+    {
+        using var manifest = JsonDocument.Parse(json);
+        return manifest.RootElement.GetProperty("entry").GetString() is { } entry && entry.LastIndexOf('.') is > 0 and var dot ? Resource($"sensors/{entry[..dot]}.dll", required: false) : [];
+    }
 
     private static readonly SensorPlans ImagePlans = SensorPlans.Open(Resource("sensor-plans"));
 
@@ -81,7 +89,7 @@ public sealed class SensorCatalog(UpdateSigningKey signing, LanguageStore langua
 
     public SensorOfferDto? Offer(string id, Guid agent)
     {
-        if (ActiveOf(id, agent) is not { } active) return null;
+        if (ActiveOf(id, agent) is not { Package.Manifest.Server: false } active) return null;
         var (m, sha) = (active.Package.Manifest, active.Package.Sha256);
         return new(m.Id, m.Version, sha, m.MinAgent, _signatures.GetOrAdd($"{m.Id}/{m.Version}/{sha}", _ => signing.SignSensor(m.Id, m.Version, sha)));
     }
@@ -133,6 +141,7 @@ public sealed class SensorCatalog(UpdateSigningKey signing, LanguageStore langua
     {
         var package = SensorPackage.OpenSigned(file, publicKey);
         var m = package.Manifest;
+        if (m.Server) throw new SensorException("Diesen Sensor bringt nur ein Update von Bastion selbst mit.");
         await _gate.WaitAsync(ct);
         try
         {
@@ -205,9 +214,12 @@ public sealed class SensorCatalog(UpdateSigningKey signing, LanguageStore langua
         return version;
     }
 
-    private static byte[] Resource(string name)
+    /// <param name="required">Ein Sensor, den Bastion selbst auswertet, hat keine DLL.</param>
+    private static byte[] Resource(string name, bool required = true)
     {
-        using var stream = typeof(SensorCatalog).Assembly.GetManifestResourceStream(name)!;
+        using var stream = typeof(SensorCatalog).Assembly.GetManifestResourceStream(name);
+        if (stream is null && !required) return [];
+        ArgumentNullException.ThrowIfNull(stream, name);
         using var copy = new MemoryStream();
         stream.CopyTo(copy);
         return copy.ToArray();

@@ -10,12 +10,12 @@ namespace Bastion.Server.Demo;
 internal static class DemoNetworkDevices
 {
     /// <param name="Ports">Name, Bit pro Sekunde und wie viel im Schnitt hindurchgeht (0 = nichts angeschlossen).</param>
-    private sealed record Spec(string Name, int Site, string Kind, int Host, string Model, (string Name, long Speed, long Mean)[] Ports, bool Router = false, bool Online = true, int Web = 443, string Notes = "", bool Ping = true)
+    private sealed record Spec(string Name, int Site, string Kind, int Host, string Model, (string Name, long Speed, long Mean)[] Ports, bool Router = false, bool Online = true, int Web = 443, string Notes = "", bool Ping = true, bool Ssh = false, bool MikroTik = false)
     {
         public Guid Id { get; } = DemoData.Id("network:" + Name);
         public string Ip => $"10.{20 + Site}.10.{Host}";
         public string Mac => $"02:00:5E:{Site:X2}:01:{Host:X2}";
-        public bool Snmp => !Router && Kind is not ("camera" or "phone");
+        public bool Snmp => !Router && !Ssh && !MikroTik && Kind is not ("camera" or "phone");
     }
 
     private const long G = 1_000_000_000, M = 1_000_000;
@@ -29,8 +29,9 @@ internal static class DemoNetworkDevices
         new("USV Serverraum", 0, "ups", 7, "Beispiel USV 3000", [("eth0", 100 * M, 2000)]), new("Drucker Verwaltung", 0, "printer", 40, "Beispiel Farbdrucker 4500", [("eth0", G, 300_000)], Web: 80),
         new("NAS Archiv", 0, "nas", 8, "Beispiel NAS 8-Bay", [("bond0", 2 * G, 210 * M)]),
         new("Firewall Kanzlei", 2, "firewall", 1, "Beispiel Firewall 100", [("WAN", G, 22 * M), ("LAN", G, 35 * M)]), new("Switch Kanzlei", 2, "switch", 2, "Beispiel Switch 24G", Switch(14)),
+        new("NAS Kanzlei", 2, "nas", 8, "Beispiel NAS 4-Bay", [("eth0", G, 38 * M), ("eth1", G, 4 * M)], Ssh: true, Notes: "Hat kein SNMP, Bastion liest es per SSH."),
         new("Drucker Empfang", 2, "printer", 40, "Beispiel Farbdrucker 4500", [("eth0", G, 210_000)], Web: 80),
-        new("Router Hotel", 3, "router", 1, "Beispiel Router R4", [("ether1", G, 140 * M), ("bridge", G, 150 * M), ("Gäste", G, 118 * M)]), new("WLAN Lobby", 3, "accesspoint", 5, "Beispiel Access Point 6E", [("eth0", G, 66 * M), ("wifi0", G, 64 * M)]),
+        new("Router Lager", 1, "router", 1, "MikroTik RB4011iGS+", [], MikroTik: true, Notes: "Älteres RouterOS, hier geht nur SSH."), new("Router Hotel", 3, "router", 1, "MikroTik hAP ax³", [], MikroTik: true), new("WLAN Lobby", 3, "accesspoint", 5, "Beispiel Access Point 6E", [("eth0", G, 66 * M), ("wifi0", G, 64 * M)]),
         new("WLAN Etage 2", 3, "accesspoint", 6, "Beispiel Access Point 6E", [("eth0", G, 0), ("wifi0", G, 0)], Online: false, Notes: "Netzteil getauscht, meldet sich gelegentlich ab."), new("Kamera Parkplatz", 3, "camera", 60, "Beispiel Kamera 4K", []),
         new("Anzeige Rezeption", 3, "display", 61, "Beispiel Display 55", [("eth0", 100 * M, 0)], Online: false, Web: 80, Ping: false, Notes: "Lässt sich nicht anpingen, Bastion fragt es über SNMP ab."),
         new("Router Praxis", 4, "router", 1, "Beispiel-Box 7690", [], Router: true), new("Drucker Praxis", 4, "printer", 40, "Beispiel Laserdrucker 2400", [("eth0", 100 * M, 90_000)], Web: 80),
@@ -45,6 +46,7 @@ internal static class DemoNetworkDevices
 
     public static async Task CreateAsync(IServiceProvider services, BastionDbContext db, DemoData.World w)
     {
+        DemoMikroTik.Reset();
         var secrets = services.GetRequiredService<NetworkDeviceSecrets>();
         foreach (var s in All)
         {
@@ -54,19 +56,28 @@ internal static class DemoNetworkDevices
             var device = new NetworkDeviceEntity
             {
                 Id = s.Id, CustomerId = site.CustomerId, SiteId = site.Id, Name = s.Name, Host = s.Ip, Kind = s.Kind, MonitorId = monitor.Id, WebPort = s.Web, Ping = s.Ping, Snmp = s.Snmp, Tr064 = s.Router, SnmpVersion = "3", SnmpPort = 161,
-                SnmpUser = s.Snmp ? "bastion" : "", SnmpLevel = SnmpOptions.AuthPriv, SnmpAuth = "SHA-256", SnmpPrivacy = "AES-256", Tr064User = s.Router ? "bastion" : "", AutoRefresh = s.Snmp, RefreshMinutes = 5, Online = s.Online, CheckedUtc = w.Now,
+                SnmpUser = s.Snmp ? "bastion" : "", SnmpLevel = SnmpOptions.AuthPriv, SnmpAuth = "SHA-256", SnmpPrivacy = "AES-256", Tr064User = s.Router ? "bastion" : "", Ssh = s.Ssh, SshUser = s.Ssh ? "bastion" : "", SshHostKey = s.Ssh ? DemoSsh.HostKey : null, AutoRefresh = s.Snmp || s.Ssh || s.MikroTik, RefreshMinutes = 5, Online = s.Online, CheckedUtc = w.Now,
                 LastSeenUtc = s.Online ? w.Now : w.Now.AddHours(-31), PingMs = s.Online ? .6 + s.Host % 7 * .3 : null, Failures = s.Online ? 0 : 40, Problem = s.Online ? null : s.Ping ? "Antwortet nicht auf Ping" : "SNMP: Keine Antwort", Ip = s.Ip, Mac = s.Mac, DataJson = JsonSerializer.Serialize(data),
                 DataUtc = w.Now, RefreshedUtc = w.Now, Notes = s.Notes, Tags = s.Kind is "firewall" ? ["Kritisch"] : [], CreatedUtc = w.Now.AddDays(-300),
             };
-            secrets.Write(device, new(null, s.Snmp ? "beispiel-auth" : null, s.Snmp ? "beispiel-privat" : null, s.Router ? "beispiel-router" : null));
+            if (s.MikroTik)
+            {
+                // Das ältere Gerät im Lager kennt kein REST.
+                (device.Ssh, device.SshUser, device.SshHostKey, device.SshSystem) = (true, DemoMikroTik.User, DemoMikroTik.HostKey, NetworkDevices.MikroTik.RouterOsSystem.Id);
+                (device.Rest, device.RestUser, device.RestCertificate) = (s.Ip == DemoMikroTik.HotelHost, DemoMikroTik.User, s.Ip == DemoMikroTik.HotelHost ? DemoMikroTik.Certificate : null);
+            }
+            secrets.Write(device, s.MikroTik ? new(SshPassword: DemoMikroTik.Password, RestPassword: device.Rest ? DemoMikroTik.Password : null) : s.Ssh ? DemoSsh.Secrets : new(null, s.Snmp ? "beispiel-auth" : null, s.Snmp ? "beispiel-privat" : null, s.Router ? "beispiel-router" : null));
             db.NetworkDevices.Add(device);
+            if (s.MikroTik) await DemoMikroTik.AddAsync(services, db, device, w.Now, w.Staff[0].Username);
+            if (s.Snmp || s.Ssh || s.MikroTik) for (var at = w.Now.AddDays(-3); at < w.Now; at = at.AddMinutes(10)) db.NetworkDeviceSamples.Add(new() { DeviceId = s.Id, AtUtc = at, RatesJson = NetworkTraffic.Serialize(Rates(s, at)) });
             if (s.Snmp)
             {
-                for (var at = w.Now.AddDays(-3); at < w.Now; at = at.AddMinutes(10)) db.NetworkDeviceSamples.Add(new() { DeviceId = s.Id, AtUtc = at, RatesJson = NetworkTraffic.Serialize(Rates(s, at)) });
                 var values = Walk(s.Id, w.Now);
-                db.SnmpWalks.Add(new() { DeviceId = s.Id, AtUtc = w.Now.AddDays(-2), By = w.Staff[0].Username, Count = values.Count, Data = SnmpReading.Pack(values) });
+                db.SnmpWalks.Add(new() { DeviceId = s.Id, AtUtc = w.Now.AddDays(-2), By = w.Staff[0].Username, Count = values.Count, Data = SnmpReading.Pack(values), MacsJson = SwitchPorts.Json(values) });
             }
         }
+        DemoMikroTik.AddRuns(db, [.. db.NetworkDevices.Local.Where(d => d.SshSystem == NetworkDevices.MikroTik.RouterOsSystem.Id)], w.Now, w.Staff[0].Username);
+        foreach (var m in w.Machines.Where(m => m.Firewall)) DemoFirewall.AddPorts(db, m, w.Now);
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
     }
@@ -77,22 +88,32 @@ internal static class DemoNetworkDevices
     private const double Day = 86400;
     private static readonly DateTimeOffset Start = new(2026, 1, 5, 0, 0, 0, TimeSpan.Zero);
     /// <summary>Tagsüber viel, nachts wenig.</summary>
-    private static double Rate(long mean, int seed, DateTimeOffset at) => mean * (1 + .7 * Math.Sin(2 * Math.PI * ((at - Start).TotalSeconds / Day - .3)) + .12 * Math.Sin((at - Start).TotalSeconds / (700 + seed * 13)));
-    private static ulong Bytes(long mean, int seed, DateTimeOffset at)
+    internal static double Rate(long mean, int seed, DateTimeOffset at) => mean * (1 + .7 * Math.Sin(2 * Math.PI * ((at - Start).TotalSeconds / Day - .3)) + .12 * Math.Sin((at - Start).TotalSeconds / (700 + seed * 13)));
+    internal static ulong Bytes(long mean, int seed, DateTimeOffset at)
     {
         double t = (at - Start).TotalSeconds, slow = 2 * Math.PI / Day, fast = 1.0 / (700 + seed * 13);
         return (ulong)Math.Max(0, mean / 8.0 * (t - .7 * Math.Cos(slow * t - .6 * Math.PI) / slow - .12 * Math.Cos(fast * t) / fast + Day));
     }
 
-    private static IEnumerable<TrafficRate> Rates(Spec s, DateTimeOffset at) => s.Ports.Select((p, i) => new TrafficRate(i + 1, (long)Rate(p.Mean, i, at), (long)Rate(p.Mean / 3, i + 5, at)));
+    private static IEnumerable<TrafficRate> Rates(Spec s, DateTimeOffset at) => s.MikroTik ? DemoMikroTik.Rates(s.Ip, at) : s.Ports.Select((p, i) => new TrafficRate(s.Ssh ? SshText.Index(p.Name) : i + 1, (long)Rate(p.Mean, i, at), (long)Rate(p.Mean / 3, i + 5, at)));
 
     private static NetworkDeviceData Read(Spec s, DateTimeOffset now)
     {
         var system = new SnmpSystemDto(s.Name.Replace(' ', '-'), $"{s.Model}, Firmware 4.{s.Host}.2", (long)(now - Start).TotalSeconds % 11_000_000, "technik@systemhaus.example", DemoData.Places[s.Site].City, "1.3.6.1.4.1.99999.1." + s.Host, now);
         if (s.Router) return new(null, [], Router(s, now));
+        if (s.Ssh || s.MikroTik)
+        {
+            var read = s.MikroTik ? DemoMikroTik.Read(s.Ip, now) : DemoSsh.Read(Output(s, now), now);
+            return new(read.System, read.Interfaces!, null, read.Load, Ssh: read.Facts);
+        }
         if (!s.Snmp) return new(null, [], null);
         return new(system, [.. s.Ports.Select((p, i) => new SnmpInterfaceDto(i + 1, p.Name, i == 2 && s.Kind == "switch" ? "Server" : null, 6, p.Speed, s.Mac, true, p.Mean > 0 ? "up" : "down", Bytes(p.Mean, i, now), Bytes(p.Mean / 3, i + 5, now), true, i == 4 && s.Kind == "switch" ? 318 : 0, 0, 0, 0))], null);
     }
+
+    private static string Output(Spec s, DateTimeOffset now) => DemoSsh.Nas(s.Name.ToLowerInvariant().Replace(' ', '-'), s.Model, s.Mac, (long)(now - Start).TotalSeconds % 11_000_000, [.. s.Ports.Select((p, i) => (p.Name, p.Speed, Bytes(p.Mean, i, now), Bytes(p.Mean / 3, i + 5, now)))], now);
+
+    /// <summary>Antwort auf Befehle per SSH, wie sie sonst der überwachende Agent schickt.</summary>
+    public static SshAnswer Answer(SshOrder order, DateTimeOffset now) => DemoMikroTik.Answer(order, now) ?? DemoSsh.Answer(order, All.FirstOrDefault(s => s.Ssh && s.Online && s.Ip == order.Host) is { } s ? Output(s, now) : null);
 
     private static Tr064Dto Router(Spec s, DateTimeOffset now)
     {
@@ -109,7 +130,7 @@ internal static class DemoNetworkDevices
     {
         if (All.FirstOrDefault(s => s.Id == target.Id || s.Ip == target.Host) is not { } s) return new(target.Id, target.Host, null, 1.2, target.Snmp is not null, null, target.Tr064 is not null, null, target.Snmp is null ? null : new("Beispiel", "Beispielgerät", 86400, null, null, null, now), [], null);
         if (!s.Online) return new(target.Id, s.Ip, s.Mac, null, false, target.Snmp is null ? null : "Keine Antwort", false, null);
-        var data = target.Full ? Read(s, now) : null;
+        var data = target.Full && !s.Ssh && !s.MikroTik ? Read(s, now) : null;
         return new(target.Id, s.Ip, s.Mac, Math.Round(.6 + s.Host % 7 * .3 + now.Second % 5 * .1, 1), target.Snmp is not null, null, target.Tr064 is not null, null, data?.System, data?.Interfaces, data?.Tr064);
     }
 
@@ -129,6 +150,20 @@ internal static class DemoNetworkDevices
         Column("2.2.1.1", SnmpTypes.Integer, i => i.Index.ToString()); Column("2.2.1.2", SnmpTypes.Text, i => i.Name); Column("2.2.1.3", SnmpTypes.Integer, i => i.Type.ToString()); Column("2.2.1.5", SnmpTypes.Gauge, i => Math.Min(i.Speed, uint.MaxValue).ToString());
         Column("2.2.1.6", SnmpTypes.Hex, i => i.Mac!); Column("2.2.1.7", SnmpTypes.Integer, _ => "1"); Column("2.2.1.8", SnmpTypes.Integer, i => i.Status == "up" ? "1" : "2"); Column("2.2.1.14", SnmpTypes.Counter, i => i.InErrors.ToString());
         Column("31.1.1.1.1", SnmpTypes.Text, i => i.Name); Column("31.1.1.1.6", SnmpTypes.Counter64, i => i.InBytes.ToString()!); Column("31.1.1.1.10", SnmpTypes.Counter64, i => i.OutBytes.ToString()!); Column("31.1.1.1.15", SnmpTypes.Gauge, i => (i.Speed / M).ToString());
+        if (s.Kind == "switch")
+        {
+            // Ein Gerät je Anschluss, der Rest des Standorts hinter dem Uplink.
+            var here = DemoMachine.All().Where(m => m.Site == s.Site).Select(m => m.MacAddress).Concat(All.Where(o => o.Site == s.Site && o != s).Select(o => o.Mac)).Distinct().ToList();
+            var ports = data.Interfaces.Where(i => i.Status == "up" && i.Speed <= G).Select(i => i.Index).ToList();
+            var mine = here.Skip(s.Host % 3).Where((_, i) => i % 2 == s.Host % 2).Take(ports.Count).ToList();
+            for (var i = 0; i < here.Count; i++)
+            {
+                var at = string.Join('.', here[i].Split(':').Select(x => Convert.ToInt32(x, 16)));
+                var port = mine.IndexOf(here[i]) is >= 0 and var k ? ports[k] : data.Interfaces.First(x => x.Speed > G).Index;
+                list.AddRange([new($"{mib}17.4.3.1.2.{at}", SnmpTypes.Integer, port.ToString()), new($"{mib}17.4.3.1.3.{at}", SnmpTypes.Integer, "3")]);
+            }
+            list.AddRange(data.Interfaces.Select(i => new SnmpValueDto($"{mib}17.1.4.1.2.{i.Index}", SnmpTypes.Integer, i.Index.ToString())));
+        }
         if (s.Kind == "ups")
             list.AddRange([new(mib + "33.1.1.1.0", SnmpTypes.Text, "Beispiel"), new(mib + "33.1.1.2.0", SnmpTypes.Text, s.Model), new(mib + "33.1.2.1.0", SnmpTypes.Integer, "2"), new(mib + "33.1.2.3.0", SnmpTypes.Integer, "46"), new(mib + "33.1.2.4.0", SnmpTypes.Integer, "100"), new(mib + "33.1.2.7.0", SnmpTypes.Integer, "24")]);
         if (s.Kind == "printer")

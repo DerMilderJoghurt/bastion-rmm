@@ -7,7 +7,7 @@
     'use strict';
     const { button, call } = window.bastionDom, me = document.currentScript, may = { install: me.dataset.install === '1', uninstall: me.dataset.uninstall === '1' };
     // Dieselbe Liste wie Reinstall.Modes in Bastion.Shared.
-    const Both = ['winget', 'choco', 'apt', 'dnf', 'zypper', 'pacman', 'brew', 'cask', 'flatpak'], None = ['office', 'mau', 'agent', 'apk', 'opkg', 'pkg', 'opnsense', 'truenas', 'plugin', ''];
+    const Both = ['winget', 'choco', 'apt', 'dnf', 'zypper', 'pacman', 'brew', 'cask', 'flatpak'], None = ['office', 'mau', 'agent', 'apk', 'opkg', 'pkg', 'opnsense', 'homeassistant', 'truenas', 'plugin', ''];
     // Diese Quellen laden das Paket erst beim Einspielen.
     const Early = ['winget', 'apt', 'dnf', 'zypper', 'pacman', 'brew', 'cask', 'snap'];
     const source = p => (p || '').includes(':') ? p.slice(0, p.indexOf(':')) : '';

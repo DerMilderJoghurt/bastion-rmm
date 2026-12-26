@@ -1,11 +1,16 @@
-@* Reiter über der Liste der Zuweisungen und der Check-Pakete. Model: true = Check-Pakete *@
-@model bool
+@* Reiter über der Liste der Zuweisungen, der Check-Pakete und der Vorlagen. Model: assignments, packages oder templates *@
+@model string
 @inject Bastion.Server.Users.UserAccess UserAccess
 @{
     var access = await UserAccess.GetAsync(Context.RequestAborted);
-    if (!access.HasAny(Bastion.Server.Users.Permissions.AssignmentsView) || !access.HasGlobal(Bastion.Server.Users.Permissions.ChecksView)) { return; }
+    var tabs = new (string Key, string Href, string Label, string Icon, bool Show)[]
+    {
+        ("assignments", "/assignments", "Zuweisungen", "M4 6h10M4 12h16M4 18h7M17 4l3 2-3 2", access.HasAny(Bastion.Server.Users.Permissions.AssignmentsView)),
+        ("packages", "/check-packages", "Check-Pakete", "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5", access.HasGlobal(Bastion.Server.Users.Permissions.ChecksView)),
+        ("templates", "/templates", "Vorlagen", "M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z", access.HasGlobal(Bastion.Server.Users.Permissions.AssignmentsEdit) || access.HasGlobal(Bastion.Server.Users.Permissions.ChecksEdit)),
+    }.Where(t => t.Show).ToList();
+    if (tabs.Count < 2) { return; }
 }
 <nav class="tabs">
-    <a href="/assignments" class="@(Model ? "" : "active")"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M4 12h16M4 18h7M17 4l3 2-3 2" /></svg> Zuweisungen</a>
-    <a href="/check-packages" class="@(Model ? "active" : "")"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5" /></svg> Check-Pakete</a>
+    @foreach (var t in tabs) { <a href="@t.Href" class="@(t.Key == Model ? "active" : "")"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@t.Icon" /></svg> @t.Label</a> }
 </nav>

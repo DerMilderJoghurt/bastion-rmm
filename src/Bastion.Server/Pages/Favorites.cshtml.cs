@@ -87,8 +87,8 @@ public sealed class FavoritesModel(BastionDbContext db, UserAccess userAccess, F
             var chosen = checks.Packages.Where(p => packageIds.Contains(p.Id)).ToList();
             var inside = (await db.Checks.AsNoTracking().Where(c => c.PackageId != null && packageIds.Contains(c.PackageId.Value)).ToListAsync(ct)).ToLookup(c => c.PackageId);
             var overrides = (await db.CheckOverrides.AsNoTracking().ToListAsync(ct)).ToLookup(o => o.AgentId);
-            var places = (await checks.PlaceAsync(db, db.Agents.Where(a => a.RemovalRequestedUtc == null), chosen, ct)).SelectMany(d => d.Value.Select(p => (Device: d.Key, p.Branch, Package: p.Package.Id))).ToLookup(p => p.Package, p => (p.Device, p.Branch));
-            Packages = [.. chosen.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).Select(p => new PackageRow(p.Id, p.Name, p.Description, p.Enabled, inside[p.Id].Count(), p.Enabled ? CheckService.Reach(places[p.Id], [.. inside[p.Id]], overrides).Devices : 0))];
+            var places = (await checks.PlaceAllAsync(db, chosen, ct)).SelectMany(d => d.Value.Select(p => (Device: d.Key, At: p))).ToLookup(p => p.At.Package.Id);
+            Packages = [.. chosen.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).Select(p => new PackageRow(p.Id, p.Name, p.Description, p.Enabled, inside[p.Id].Count(), p.Enabled ? checks.Reach(places[p.Id], [.. inside[p.Id]], overrides).Devices : 0))];
         }
     }
 }

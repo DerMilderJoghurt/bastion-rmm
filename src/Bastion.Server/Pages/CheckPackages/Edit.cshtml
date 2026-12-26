@@ -1,24 +1,26 @@
 @page "/check-packages/{id:guid}"
 @model Bastion.Server.Pages.CheckPackages.EditModel
 @{
-    ViewData["Title"] = $"{Model.Package.Name} · Check-Pakete";
+    var template = Model.Template is not null;
+    ViewData["Title"] = $"{Model.Package.Name} · {(template ? "Vorlagen" : "Check-Pakete")}";
     string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
     var dis = Model.CanEdit ? null : "disabled";
 }
 @Html.AntiForgeryToken()
 
-<nav class="breadcrumb">@if (Model.CanAssignments) { <a href="/assignments">Zuweisungen</a><text> / </text> }<a href="/check-packages">Check-Pakete</a> / <span data-cp-crumb>@Data(Model.Package.Name)</span></nav>
+<nav class="breadcrumb">@if (Model.CanAssignments) { <a href="/assignments">Zuweisungen</a><text> / </text> }@if (template) { <a href="/templates">Vorlagen</a> } else { <a href="/check-packages">Check-Pakete</a> } / <span data-cp-crumb>@Data(Model.Package.Name)</span></nav>
 
 <div class="page-head">
     <div class="asg-title">
         <span class="asg-icon">@Html.Raw(Ico("M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5"))</span>
         <h1 data-cp-title>@Data(Model.Package.Name)</h1>
-        @await Stars.ButtonAsync("package", Model.Package.Id)
+        @if (template) { <span class="badge brand">Vorlage für Check-Pakete</span> } else { @await Stars.ButtonAsync("package", Model.Package.Id) }
     </div>
     <div class="head-actions">
-        <label class="asg-switch"><input type="checkbox" role="switch" data-cp-active disabled="@dis" /><span class="asg-switch-track"></span> Paket aktiv</label>
-        @if (Model.CanEdit)
+        <label class="asg-switch" hidden="@template"><input type="checkbox" role="switch" data-cp-active disabled="@dis" /><span class="asg-switch-track"></span> Paket aktiv</label>
+        @if (Model.CanEdit && !template)
         {
+            <button type="button" class="button secondary" data-cp-template>@Html.Raw(Ico("M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z")) Als Vorlage speichern</button>
             <button type="button" class="button secondary" data-cp-copy>@Html.Raw(Ico("M9 9h11v11H9zM5 15H4V4h11v1")) Duplizieren</button>
             <button type="button" class="button secondary danger-text" data-cp-remove>@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3")) Löschen</button>
         }
@@ -32,9 +34,9 @@
     <div class="asg-grid">
         <div class="cp-about-fields">
             <label class="asg-field"><span class="asg-label">Name <span class="req">*</span></span><input type="text" maxlength="100" data-cp-name disabled="@dis" /></label>
-            <label class="asg-field"><span class="asg-label">Beschreibung</span><textarea rows="2" maxlength="1000" data-cp-about disabled="@dis"></textarea></label>
+            <label class="asg-field" hidden="@template"><span class="asg-label">Beschreibung</span><textarea rows="2" maxlength="1000" data-cp-about disabled="@dis"></textarea></label>
         </div>
-        <div class="asg-field">
+        <div class="asg-field" hidden="@template">
             <span class="asg-label">Zuweisungen <span class="hint" tabindex="0" data-tip="Das Paket kommt auf alle Geräte, die zu mindestens einer dieser Zuweisungen gehören. Du kannst es auch in der Zuweisung unter „Dann“ auswählen.">i</span></span>
             <div class="asg-picker" data-cp-targets></div>
             <div class="cp-links" data-cp-links></div>
@@ -46,7 +48,7 @@
     </div>
 </section>
 
-<section class="card cp-tiles" data-cp-tiles>
+<section class="card cp-tiles" data-cp-tiles hidden="@template">
     @foreach (var (key, icon, label, tip) in new[] {
         ("total", "M3 4h18v12H3zM8 20h8M12 16v4", "Getroffene Geräte", "Geräte, auf die die gewählten Zuweisungen zutreffen."),
         ("now", "M5 12l5 5L20 7", "Aktive Zuweisungen", "Geräte, die gerade mindestens einen Check aus diesem Paket haben."),
@@ -70,7 +72,7 @@
     </div>
 }
 
-<section class="card asg-panel asg-exceptions">
+<section class="card asg-panel asg-exceptions" hidden="@template">
     <div class="card-head"><h2>@Html.Raw(Ico("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM6 6l12 12")) Ausnahmen <span class="count-badge" data-cp-ex-count>0</span></h2><span class="muted fine" data-cp-exempt></span></div>
     <div class="asg-panel-body">
         <p class="muted">Was hier steht, bekommt aus diesem Paket keine Checks, egal was die Blöcke oder „Sonst“ sagen. Eine Zuweisung nimmt alle Geräte aus, auf die dort eine Regel zutrifft.</p>
@@ -79,10 +81,10 @@
     </div>
 </section>
 
-<partial name="_DevicePreview" model="@(new Bastion.Server.Assignments.DevicePreview("Betroffene Geräte", "Geräte, die dieses Paket bekommen", "Gerät, Kunde oder Block suchen …", Model.CanEdit))" />
+<div hidden="@template"><partial name="_DevicePreview" model="@(new Bastion.Server.Assignments.DevicePreview("Betroffene Geräte", "Geräte, die dieses Paket bekommen", "Gerät, Kunde oder Block suchen …", Model.CanEdit))" /></div>
 
 <div class="asg-savebar">
-    <a class="button secondary" href="/check-packages" data-draft-discard>@(Model.CanEdit ? "Abbrechen" : "Zurück")</a>
+    <a class="button secondary" href="@(template ? "/templates" : "/check-packages")" data-draft-discard>@(Model.CanEdit ? "Abbrechen" : "Zurück")</a>
     @if (Model.CanEdit) { <button type="button" class="button" data-cp-save>@Html.Raw(Ico("M5 3h11l3 3v15H5zM8 3v5h8M8 21v-7h8v7")) Speichern</button> }
 </div>
 
@@ -92,13 +94,7 @@
         <form method="dialog" class="modal-body">
             <div class="modal-head"><h2>Neue Zuweisung</h2></div>
             <label class="field">Name <input type="text" name="name" maxlength="200" required autocomplete="off" /></label>
-            <p class="muted asg-create-hint">Womit möchtest du anfangen? Alles lässt sich danach ändern.</p>
-            <div class="bl-choice asg-templates">
-                @foreach (var (t, i) in Bastion.Server.Assignments.AssignmentTemplate.List.Select((t, i) => (t, i)))
-                {
-                    <label><input type="radio" name="template" value="@t.Key" checked="@(i == 0)" /><span><strong>@t.Name</strong><small>@t.Hint</small></span></label>
-                }
-            </div>
+            <partial name="_TemplateChoice" model="Model.Templates" />
             <p class="muted fine">Die neue Zuweisung ist erst einmal inaktiv. Prüfe dort die Bedingungen und schalte sie dann ein.</p>
             <div class="modal-actions"><button type="button" class="button secondary" data-close>Abbrechen</button><button type="submit" class="button">Anlegen</button></div>
         </form>

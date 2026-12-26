@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/binary"
-	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -80,7 +79,7 @@ var kenv = sync.OnceValue(func() map[string]string {
 })
 
 func platformDetails() systemDetails {
-	host, _ := os.Hostname()
+	host := hostName()
 	display, build := osVersions()
 	k := kenv()
 	return systemDetails{Manufacturer: tool.Optional(k["system.maker"]), Model: tool.Optional(k["system.product"]), SerialNumber: tool.Optional(k["system.serial"]), Domain: domainOf(host), OsDisplayVersion: tool.Optional(display), OsBuild: tool.Optional(build)}

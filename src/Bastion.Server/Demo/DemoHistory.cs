@@ -23,6 +23,7 @@ internal static class DemoHistory
         await db.DeviceChanges.ExecuteDeleteAsync();
         await db.AuditLog.ExecuteDeleteAsync();
         foreach (var m in w.Machines) Availability(db, m, w.Now);
+        LineOutages(db, w);
         await SessionsAsync(db, w);
         await OfflineAsync(db, w);
         Logs(db, w);
@@ -90,6 +91,22 @@ internal static class DemoHistory
             }
             if (from >= end) return;
             Add(from, to < end ? to : end, random.Next(25) == 0 ? null : ShutdownKind.Shutdown);
+        }
+    }
+
+    /// <summary>In Dortmund fiel ein paarmal der Anschluss aus, für den Ausfallbericht (ab 0.83.0).</summary>
+    private static void LineOutages(BastionDbContext db, DemoData.World w)
+    {
+        var site = w.Machine("DO-FW-01").Site;
+        var here = w.Machines.Where(m => m.Site == site).Select(m => m.Id).ToHashSet();
+        foreach (var (days, minute, length) in new[] { (3, 134, 41), (9, 852, 7), (12, 1201, 3), (24, 95, 186) })
+        {
+            var start = new DateTimeOffset(w.Now.UtcDateTime.Date.AddDays(-days).AddMinutes(minute), TimeSpan.Zero);
+            foreach (var a in db.Availability.Local.Where(a => here.Contains(a.AgentId) && a.StartUtc < start && (a.EndUtc == null || a.EndUtc > start.AddMinutes(length + 1))).ToList())
+            {
+                db.Availability.Add(new() { AgentId = a.AgentId, StartUtc = start.AddMinutes(length).AddSeconds(a.AgentId.ToByteArray()[0] % 50), EndUtc = a.EndUtc, EndKind = a.EndKind });
+                (a.EndUtc, a.EndKind) = (start.AddSeconds(a.AgentId.ToByteArray()[1] % 40), null);
+            }
         }
     }
 
@@ -170,6 +187,7 @@ internal static class DemoHistory
                 if (m.Laptop) Add(m, 40, DeviceChanges.BitLocker, DeviceChanges.Changed, "Laufwerk C:", "Aus", "An");
                 if (i % 6 == 4) Add(m, 1.3, DeviceChanges.Users, DeviceChanges.Added, "bastion-admin", null, "Administrator");
             }
+            else if (m.HomeAssistant) Add(m, 21, DeviceChanges.Os, DeviceChanges.Changed, "Betriebssystem", "Home Assistant OS 18.0", "Home Assistant OS 18.1");
             else if (m.Firewall) Add(m, 34, DeviceChanges.Os, DeviceChanges.Changed, "Betriebssystem", "OPNsense 26.7.4", "OPNsense 26.7.5");
             else Add(m, 4 + i % 6, DeviceChanges.Os, DeviceChanges.Changed, m.Mac ? "Betriebssystem" : "Kernel", m.Mac ? "macOS 27.1" : "6.8.0-110-generic", m.Mac ? "macOS 27.3" : "6.8.0-117-generic");
             if (m.Laptop || i % 8 == 0) Add(m, 3.7, DeviceChanges.Ip, DeviceChanges.Changed, m.Laptop ? "WLAN" : "Ethernet", $"10.{20 + m.Site}.10.{180 + i % 40}", m.Ip);
@@ -310,7 +328,7 @@ internal static class DemoHistory
         var vault = services.GetRequiredService<PasswordVault>();
         if (!vault.Ready) return;
         var rule = (await services.GetRequiredService<PasswordRules>().ForAsync(db, w.Machines[0].Id, default)).Rule;
-        foreach (var m in w.Machines.Where(m => !m.Firewall))
+        foreach (var m in w.Machines.Where(m => !m.Small))
         {
             var dc = m.Has("dc");
             db.AdminAccounts.Add(new()
@@ -336,7 +354,7 @@ internal static class DemoHistory
     private static void Groups(IServiceProvider services, BastionDbContext db, DemoData.World w)
     {
         var rules = services.GetRequiredService<LocalGroups.GroupRules>();
-        foreach (var m in w.Machines.Where(m => !m.Firewall))
+        foreach (var m in w.Machines.Where(m => !m.Small))
         {
             var reply = DemoDevice.Groups(m);
             db.LocalGroupStates.Add(new() { AgentId = m.Id, State = reply.State, Message = reply.Message, GroupsJson = JsonSerializer.Serialize(reply.Groups ?? [], JsonSerializerOptions.Web), StepsJson = JsonSerializer.Serialize(reply.Steps ?? [], JsonSerializerOptions.Web), CheckedUtc = w.Now.AddHours(-m.OfflineHours),

@@ -499,7 +499,7 @@
             const now = await preview();
             if (!now) { toast(pv.root.querySelector('[data-pv-error]').textContent || 'Die Angaben sind unvollständig.', 'error'); return; }
             let how = 'save';
-            if (now.devices.some(d => d.change)) how = await saveDialog(now.devices);
+            if (!data.template && now.devices.some(d => d.change)) how = await saveDialog(now.devices);
             if (!how) return;
             const body = payload();
             const r = await (how === 'save' ? post('Save', body, true) : post('Pilot', { state: body, ...how }, true)).catch(() => ({ ok: false, message: 'Keine Verbindung zum Server.' }));
@@ -543,6 +543,7 @@
     if (canEdit) {
         draft = window.bastionDraft({ key: location.pathname, base, isDirty: () => dirty, read: payload, before: editor, apply(d) { load(d); changed(); } });
         draft.offer();
+        $('[data-asg-template]').addEventListener('click', () => window.bastionSaveTemplate('assignment', data.id, data.state.name, dirty));
         $('[data-asg-copy]').addEventListener('click', async () => {
             if (dirty && !await bastionConfirm('Kopiert wird der gespeicherte Stand. Was du hier noch nicht gespeichert hast, bleibt als Entwurf bei dieser Zuweisung.', { title: 'Ohne deine Änderungen duplizieren?', ok: 'Duplizieren' })) return;
             const r = await post('Duplicate', { id: data.id }, false, '/assignments').catch(() => ({ ok: false, message: 'Keine Verbindung zum Server.' }));

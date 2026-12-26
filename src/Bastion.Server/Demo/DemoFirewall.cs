@@ -12,9 +12,9 @@ internal static class DemoFirewall
     private const string Version = "26.7.5", Newer = "26.7.6";
 
     private static readonly SmallAgentDto Small = new("opnsense", "freebsd",
-        [AgentActions.AgentRestart, AgentActions.Check, AgentActions.Folders, AgentActions.InventorySection, AgentActions.Log, AgentActions.LogVerbose, AgentActions.Message, AgentActions.NetCheck, AgentActions.NetControl, AgentActions.NetDevice, AgentActions.NetScan,
+        [AgentActions.AgentRestart, AgentActions.Check, AgentActions.Folders, AgentActions.InventorySection, AgentActions.Log, AgentActions.LogVerbose, AgentActions.Message, AgentActions.NetCheck, AgentActions.NetControl, AgentActions.NetDevice, AgentActions.NetPorts, AgentActions.NetScan,
             AgentActions.FirewallConfig, AgentActions.ProcessKill, AgentActions.Processes, AgentActions.Restart, AgentActions.Shutdown, AgentActions.ServiceControl, AgentActions.Services, AgentActions.SnmpWalk, AgentActions.Software, AgentActions.SoftwareUninstall,
-            AgentActions.SpeedTest, AgentActions.SystemList, AgentActions.UpdateAction, AgentActions.Updates, AgentActions.LocalUsers, AgentActions.WakeOnLan],
+            AgentActions.SpeedTest, AgentActions.Ssh, AgentActions.SystemList, AgentActions.UpdateAction, AgentActions.Updates, AgentActions.LocalUsers, AgentActions.WakeOnLan],
         [RemoteChannelKinds.Files, RemoteChannelKinds.Net, RemoteChannelKinds.Shell, RemoteChannelKinds.Tunnel]);
 
     private static readonly (string Name, string Version, string Text)[] Packages =
@@ -46,6 +46,32 @@ internal static class DemoFirewall
           <revision><username>root</username><description>Regel „Lager zu Druckern“ geändert</description></revision>
         </opnsense>
         """);
+
+    /// <summary>Schnittstellen mit ihrem mittleren Verkehr in Bit pro Sekunde (ab 0.83.0).</summary>
+    private static readonly (string Name, string Label, int Type, long Speed, long Mean, long Errors)[] Ports =
+    [
+        ("igc0", "WAN", 6, 1_000_000_000, 38_000_000, 0), ("igc1", "LAN", 6, 2_500_000_000, 61_000_000, 214), ("igc2", "Mobilfunk", 6, 0, 0, 0), ("vlan040", "Gäste-WLAN", 135, 1_000_000_000, 7_400_000, 0), ("wg0", "Außendienst", 131, 0, 2_100_000, 0), ("lo0", "", 24, 0, 40_000, 0),
+    ];
+
+    public static AgentPortsDto ReadPorts(DemoMachine m, DateTimeOffset now) => new(now, (long)TimeSpan.FromDays(41).TotalSeconds, [.. Ports.Select((p, i) => new SnmpInterfaceDto(i + 1, p.Name, p.Label.Length > 0 ? p.Label : null, p.Type, p.Speed,
+        p.Type is 6 or 135 ? $"02:00:5E:{m.Site:X2}:FF:{(p.Type == 135 ? 2 : i + 1):X2}" : null, true, p.Mean > 0 ? "up" : "down", DemoNetworkDevices.Bytes(p.Mean, i, now), DemoNetworkDevices.Bytes(p.Mean / 3, i + 5, now), true, p.Errors, 0, 0, 0, p.Speed > 0 ? true : null))],
+        new(18 + now.Minute % 9, 2_900_000_000, 8_400_000_000, 52, [new("/", 118_000_000_000, 96_000_000_000)], [new("fan", "Lüfter 1", "2.150 U/min", "ok")], 0), null, Talkers(m, now));
+
+    /// <summary>Die Geräte mit dem meisten Verkehr ins Internet.</summary>
+    private static List<TalkerDto> Talkers(DemoMachine m, DateTimeOffset now)
+    {
+        var lan = m.Ip[..m.Ip.LastIndexOf('.')];
+        return [.. new[] { (12, 22_000_000.0, 3_100_000.0), (40, 9_400_000, 800_000), (21, 4_100_000, 1_900_000), (61, 1_200_000, 240_000) }.Select((t, i) => new TalkerDto($"{lan}.{t.Item1}", (long)DemoNetworkDevices.Rate((long)t.Item2, i, now), (long)DemoNetworkDevices.Rate((long)t.Item3, i + 3, now)))];
+    }
+
+    /// <summary>Verkehr der letzten drei Tage und der aktuelle Stand.</summary>
+    public static void AddPorts(Data.BastionDbContext db, DemoMachine m, DateTimeOffset now)
+    {
+        for (var at = now.AddDays(-3); at <= now; at = at.AddMinutes(10))
+            db.AgentTraffic.Add(new() { AgentId = m.Id, AtUtc = at, RatesJson = NetworkDevices.NetworkTraffic.Serialize(Ports.Select((p, i) => new NetworkDevices.TrafficRate(i + 1, (long)DemoNetworkDevices.Rate(p.Mean, i, at), (long)DemoNetworkDevices.Rate(p.Mean / 3, i + 5, at)))) });
+        var ports = ReadPorts(m, now);
+        db.AgentPorts.Add(new() { AgentId = m.Id, DataUtc = now, DataJson = JsonSerializer.Serialize(new NetworkDevices.NetworkDeviceData(new(null, null, ports.UptimeSeconds, null, null, null, now), ports.Interfaces!, null, ports.Load, ports.Talkers)) });
+    }
 
     private static string Sum(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 

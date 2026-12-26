@@ -65,7 +65,7 @@ public static class RemoteFunctions
         Permissions.AutostartView or Permissions.AutostartEdit or Permissions.AutostartManage => Autostart,
         Permissions.VpnNetwork => Network,
         Permissions.RemoteTunnel => Web,
-        Permissions.RoutersControl => Router,
+        Permissions.RoutersControl or Permissions.MikroTikManage or Permissions.MikroTikCommand => Router,
         _ => null,
     };
 

@@ -47,7 +47,7 @@ func (w *liveWindow) add(m *manifest, c Check, now measured) []Result {
 		// Zwischen Warnung und Kritisch schwankt es: Gemeldet wird, was alle bestätigen.
 		tail := min(len(w.open), w.other)
 		agreed := now.status
-		if last := w.open[len(w.open)-tail:]; !slices.ContainsFunc(last, func(m measured) bool { return m.status == Unknown }) {
+		if last := w.open[len(w.open)-tail:]; !slices.ContainsFunc(last, func(m measured) bool { return m.status >= Unknown }) {
 			for _, m := range last {
 				agreed = min(agreed, m.status)
 			}
@@ -105,7 +105,9 @@ func (w *liveWindow) close(m *manifest, c Check, count int, status Status) Resul
 	r := Result{CheckId: c.Id, AtUtc: last.at, Status: status, Message: last.reading.Message, Values: all}
 	sum := 0
 	for _, one := range part {
-		sum += one.ms
+		if sum += one.ms; one.reading.Detail != "" {
+			r.Detail = one.reading.Detail
+		}
 	}
 	r.DurationMs = sum / len(part)
 	for _, one := range slices.Backward(part) {

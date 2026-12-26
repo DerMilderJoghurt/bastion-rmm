@@ -84,6 +84,8 @@ public sealed class AgentEntity : Customers.IMaintainable
     public string? DeviceTypeOverride { get; set; }
     /// <summary>Wartungsmodus bis zu diesem Zeitpunkt (null = aus).</summary>
     public DateTimeOffset? MaintenanceUntilUtc { get; set; }
+    /// <summary>Hängt an diesem Gerät (ab 0.83.0), siehe <see cref="Topology.Dependencies"/>. null = von selbst.</summary>
+    public Guid? DependsOnId { get; set; }
     public string? MaintenanceNote { get; set; }
     /// <summary>Wer die Wartung wann gesetzt hat (ab 0.46.0).</summary>
     public string? MaintenanceBy { get; set; }

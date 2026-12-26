@@ -70,7 +70,7 @@ internal static class ActionLog
 
     /// <summary>Fragt eine offene Seite oder der Server ständig ab: nur im ausführlichen Log.</summary>
     public static bool IsPolling(AgentActionRequest r)
-        => r.Kind is AgentActions.BitLockerStatus or AgentActions.NetDevice or AgentActions.Processes or AgentActions.Updates or AgentActions.Log or AgentActions.ChatPeople || r.Kind == AgentActions.LogVerbose && !r.Args.ContainsKey("on") || r.Args.GetValueOrDefault("op") == "state";
+        => r.Kind is AgentActions.BitLockerStatus or AgentActions.NetDevice or AgentActions.Ssh or AgentActions.Rest or AgentActions.Flow or AgentActions.NetPorts or AgentActions.Processes or AgentActions.Updates or AgentActions.Log or AgentActions.ChatPeople || r.Kind == AgentActions.LogVerbose && !r.Args.ContainsKey("on") || r.Args.GetValueOrDefault("op") == "state";
 
     public static string Describe(AgentActionRequest r)
     {

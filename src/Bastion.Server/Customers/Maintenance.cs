@@ -27,7 +27,7 @@ public static class Maintenance
     public static bool Active(IMaintainable? e, DateTimeOffset now) => e?.MaintenanceUntilUtc is { } until && until > now;
 
     /// <summary>Alle wirksamen Wartungen, die eigene zuerst, dann Standort und Kunde.</summary>
-    public static IReadOnlyList<Entry> For(AgentEntity? agent, SiteEntity? site, CustomerEntity? customer, DateTimeOffset now)
+    public static IReadOnlyList<Entry> For(IMaintainable? agent, SiteEntity? site, CustomerEntity? customer, DateTimeOffset now)
     {
         var list = new List<Entry>();
         var self = true;

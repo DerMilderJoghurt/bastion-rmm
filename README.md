@@ -1,20 +1,21 @@
 # Bastion RMM
 
-Eigenes Remote Monitoring & Management: ein Agent für Windows (.NET), Linux und macOS (Go), ein kleiner Agent für OPNsense, NAS und Router und ein Server mit Weboberfläche, der als genau **zwei Docker-Container** läuft (PostgreSQL + Bastion-Server).
+Eigenes Remote Monitoring & Management: ein Agent für Windows (.NET), Linux und macOS (Go), ein kleiner Agent für OPNsense, NAS, Router und Home Assistant und ein Server mit Weboberfläche, der als genau **zwei Docker-Container** läuft (PostgreSQL + Bastion-Server).
 
-*Self-hosted remote monitoring and management: an agent for Windows (.NET), Linux and macOS (Go), a small agent for OPNsense, NAS and routers and a server that runs as two Docker containers. The user interface is available in German and English. Release notes are available in [English](CHANGELOG.en.md).*
+*Self-hosted remote monitoring and management: an agent for Windows (.NET), Linux and macOS (Go), a small agent for OPNsense, NAS, routers and Home Assistant and a server that runs as two Docker containers. The user interface is available in German and English. Release notes are available in [English](CHANGELOG.en.md).*
 
 - Geräte, Kunden, Standorte und Inventar (Hardware, Software, Dienste, Netzwerk, Benutzerprofile, Serverrollen, Datensicherung und mehr) mit Suche über alles, Filtern in jeder Tabelle, Zuweisungen und eigenen Feldern
 - Weltkarte und Topologie aus den Angaben der Agents, Aufträge für Offline-Geräte vormerken
 - Fernwartung im Browser (Windows, Linux mit Desktop, Mac), auf Wunsch mit Abfrage beim Benutzer, Shell, Dateibrowser, Ereignisanzeige, Registrierung, SSH, RDP und VPN zu Geräten und ihrem Netz, Netzwerkscan
-- Netzwerkgeräte ohne Agent wie Switches, NAS und Drucker über Ping, SNMP (auch mit eigenen MIBs) und TR-064, überwacht von einem Gerät mit Agent
-- Überwachung mit Checks, Check-Paketen und Alarmen, bisher mit dem Sensor Ping
+- Netzwerkgeräte ohne Agent wie Switches, NAS und Drucker über Ping, SNMP (auch mit eigenen MIBs), SSH und TR-064, überwacht von einem Gerät mit Agent
+- MikroTik-Router ansehen, einstellen, sichern und aktualisieren, auch viele zugleich
+- Überwachung mit Checks, Check-Paketen, Vorlagen und Alarmen, mit 21 Sensoren von Ping bis USV
 - RustDesk als zweite Fernwartung, mit eigenem Server, wahlweise mit Abfrage beim Benutzer oder unbeaufsichtigt
 - System- und Software-Updates, Dienste, Freigaben, Drucker, Energie, BitLocker, Hyper-V, Terminalserver
 - Schwachstellen (CVEs) erkennen und beheben, mit Prüfung am Gerät
 - Benutzer, Rollen, Rechte je Kunde, Zwei-Faktor-Anmeldung und ein Protokoll über alles
 
-> **Stand:** Bastion ist jung und ändert sich schnell. Bei den Checks gibt es bisher nur Ping. Skripte, Jobs und Patchmanagement fehlen noch, in der Oberfläche steht dort „Folgt“. Die Programme sind nicht mit einem Zertifikat von Microsoft oder Apple signiert, Windows und macOS warnen deshalb beim Installieren von Hand. Der Agent läuft mit vollen Rechten: Probiere ihn erst an Testgeräten aus.
+> **Stand:** Bastion ist jung und ändert sich schnell. Skripte, Jobs und Patchmanagement fehlen noch, in der Oberfläche steht dort „Folgt“. Die Programme sind nicht mit einem Zertifikat von Microsoft oder Apple signiert, Windows und macOS warnen deshalb beim Installieren von Hand. Der Agent läuft mit vollen Rechten: Probiere ihn erst an Testgeräten aus.
 
 ## Schnellstart
 
@@ -46,6 +47,7 @@ src/
 tests/
   Bastion.Tests/    Unit-Tests
 packaging/          Installationsskripte (unix/ für Linux und Mac gemeinsam) und Deinstallation je Betriebssystem
+homeassistant/      App „Bastion Agent“ für Home Assistant OS, repository.yaml macht dieses Repository zur App-Quelle
 ```
 
 ### Wie der Agent mit dem Server spricht
@@ -106,6 +108,10 @@ Ein Check gehört zu einem Gerät, einem Netzwerkgerät oder einem Check-Paket (
 - **Papierkorb** (ab 0.79.0): Gelöschte Checks liegen ohne zeitliche Grenze im Papierkorb ihres Geräts, alle zusammen unter Einstellungen → „Sensoren & Checks“ (`Checks/CheckTrash.cs`). Sie messen nichts, bis jemand sie wiederherstellt. Ein Check aus einem Paket koppelt sich erst ab, wenn die Bearbeitung gespeichert ist.
 - **Inbetriebnahme** (ab 0.80.0, `Customers/Commissioning.cs`): Ist ein Kunde oder Standort „In Einrichtung“, bekommen seine Geräte keine Checks, und offene Alarme schließen. Nach dem Scharfschalten beginnt jeder Check von vorn. Dafür gibt es ein eigenes Recht.
 - **Ausnahmen**: Kunden, Standorte, Geräte, Zuweisungen und Tags nimmt man je Check-Paket aus oder für alle Pakete und Zuweisungen unter Einstellungen → „Zuweisungen“.
+- **Sensoren** (ab 0.83.0): Ping, Leitungsqualität, Dienst und Port, Zertifikat, DNS und DHCP misst der Agent (`src/Bastion.Sensors.*`, bei Linux, Mac und kleinen Geräten `src/Bastion.Agent.Go/unix/checks`). Die übrigen wertet der Server aus dem aus, was er über das Gerät schon gelesen hat (`Checks/Server`), etwa Schnittstellen, Speicher, USV oder Firmware. Kann ein Gerät etwas nicht, zeigt der Check „Nicht verfügbar“ und öffnet keinen Alarm.
+- **Abhängigkeiten** (`Topology/Dependencies.cs`): Fällt ein Router oder Switch aus, öffnet nur er einen Alarm. Woran ein Gerät hängt, erkennt Bastion am Gateway und an den Anschlüssen der Switches, von Hand lässt es sich am Gerät ändern. Antwortet hinter dem Gerät noch jemand, gilt es nicht als ausgefallen.
+- **Wartungsfenster** (`Customers/MaintenanceWindows.cs`): schalten den Wartungsmodus zu festen Zeiten ein. Das Ende steht am Wartungsmodus selbst, er endet also auch, wenn Bastion gerade nicht läuft.
+- **Vorlagen** für Check-Pakete und Zuweisungen stehen unter „Vorlagen“ (`Templates/`). Was daraus entstanden ist, hängt nicht mehr an der Vorlage.
 - **Aufbewahrung**: Messwerte 90 Tage (Einstellungen → „Daten & Aufbewahrung“).
 
 **Sensoren** sind Pakete aus `sensor.json` (Felder, Messwerte, Grenzwerte, Übersetzungen) und einer DLL (`src/Bastion.Sensors.*`). Ein Gerät lädt nur, wofür es einen Check gibt, und prüft die Signatur. Neue Fassungen legt `.github/workflows/sensor-release.yml` in das Release `sensors`, mit demselben Schlüssel wie beim Agent. Selbst bauen geht mit `scripts/build-sensor-package.sh` und `scripts/sign-sensor-package.sh`. Ab 0.78.0 verteilen sie sich ab Werk von selbst. Suchabstand, Freigabe an Testgeräte und Reihenfolge je Zuweisung stehen unter Einstellungen → „Sensoren & Checks“ und gehen wie bei den Agents, aber getrennt davon (`Sensors/SensorUpdates.cs`, `Sensors/SensorSchedule.cs`). Dort legst du auch eigene Standardwerte fest, mit denen neue Checks beginnen.
@@ -236,6 +242,7 @@ Der vollständige Agent läuft unter Windows, Linux mit systemd und macOS. Für 
 | Unraid | `/usr/local/bastion-agent`, Kopie und Daten auf dem USB-Stick | noch nicht auf einem echten Gerät geprüft |
 | TrueNAS | `.bastion-agent` im ersten Pool | noch nicht auf einem echten Gerät geprüft |
 | OpenWrt | `/opt/bastion-agent` | 24.10 und 25.12 im Container geprüft, nicht auf einem Router |
+| Home Assistant OS | `/data/program` in der App „Bastion Agent“ | mit nachgebautem Supervisor geprüft (x64), nicht auf einem echten Gerät |
 | Alpine, Gentoo, CentOS 6, anderes Linux ohne systemd | `/opt/bastion-agent` | die drei genannten im Container geprüft. CentOS 6 selbst hat mit 2.6.32 einen zu alten Kernel |
 
 Die Daten (`config.json`, `state.json`) liegen im Unterordner `data` neben dem Programm.
@@ -249,6 +256,17 @@ Pakete gibt es für x64, x86, ARM64, ARM, RISC-V und MIPS (Linux) und für x64, 
 - **Sicherung der Einstellungen** (`Agents/ConfigBackups.cs`): Mit dem Inventar kommt die Prüfsumme der `config.xml`. Ist sie neu, holt der Server die Datei und legt sie verschlüsselt ab, je Gerät bis zu 50 Stände. Herunterladen braucht das Recht `configbackup`, jeder Abruf steht im Activity Feed. Am Gerät lässt sich die Automatik abschalten.
 - **VPN über Firewalls und Router** (OPNsense, pfSense und OpenWrt): Hinter ihnen liegen mehrere Netze. Das VPN verbindet nur, was beim Verbinden einzeln ausgewählt ist, der Agent weist alles andere ab. Netze mit eigenem Gateway oder einer Adresse vom Anbieter bietet er nicht an.
 - **Installieren**: „Agent installieren“ → „OPNsense, NAS und andere“, als root. Auf der OPNsense geht das in der Shell (Punkt 8 im Menü).
+
+### Home Assistant OS
+
+Unter Home Assistant OS läuft der kleine Agent als App, früher Add-on genannt (ab Agent 0.87.0). Dieses Repository ist zugleich die App-Quelle: `repository.yaml` und der Ordner `homeassistant/bastion_agent`.
+
+- **Installieren**: „Agent installieren“ → „Home Assistant“ zeigt Quelle, Server-Adresse und Token zum Kopieren. Ports muss man keine öffnen. Bei Home Assistant in einem eigenen Docker-Container gibt es keine Apps, dort gehört der Agent für Linux auf das Gerät darunter.
+- **Die App** enthält nur das Startskript (`run.sh`). Den Agent holt sie beim ersten Start vom eigenen Server, danach aktualisiert er sich wie überall über Bastion. `version` in `config.yaml` steigt nur, wenn sich an der App selbst etwas ändert. Die App aktualisiert man in Home Assistant, über den Supervisor kann sie das nicht selbst.
+- **Alles läuft über den Supervisor** (`unix/ha`, `unix/homeassistant`): Versionen, Updates, Apps, Sicherungen, Protokolle, Neustart. Dafür hat die App die Rolle `manager`, der geschützte Modus bleibt an.
+- **Updates**: Vor dem Update von Home Assistant Core oder einer App legt der Agent eine Teilsicherung an, je Programm bleibt die letzte. Scheitert sie, bleibt es bei der alten Version.
+- **Shell und Dateien** reichen so weit, wie Home Assistant es einer App erlaubt: Die Shell läuft im Container der App, Dateien gibt es in den eingebundenen Ordnern.
+- **Rechte in Bastion**: Protokolle brauchen „Ereignisanzeige“, Sicherungen „Datensicherung starten“, Apps starten und stoppen „Dienste steuern“.
 
 ### VMs und Container
 
@@ -268,7 +286,18 @@ Geräte ohne Agent stehen in einer eigenen Tabelle (`Data/NetworkDeviceEntity.cs
 
 Im selben Abstand und gleich nach dem Anlegen liest Bastion alle SNMP-Werte (`Snmp/SnmpWalks.cs`), höchstens 100.000 je Gerät und nie länger als 10 Minuten. Namen dazu kommen aus hochgeladenen MIBs. Bastion liefert keine mit, verlinkt aber die Seiten der Hersteller (`Snmp/MibVendors.cs`).
 
+Per SSH liest Bastion Switches, Firewalls, Router und NAS mit Befehlen, die nur anzeigen (`NetworkDevices/Ssh`, ab Agent 0.87.0). Den SSH-Schlüssel merkt es sich beim ersten Mal und meldet sich bei einem anderen nicht mehr an. Befehle, Ausgaben und Zugangsdaten stehen nie im Log.
+
 Router mit TR-064 lassen sich auch steuern (`NetworkDevices/RouterControl.cs`, im Agent `Discovery/Tr064Client.Control.cs`, ab Agent 0.63.0). Welche Aktionen es gibt, liest der Agent aus der Beschreibung des Routers. Neustart, Neuverbinden, WLAN und Portfreigaben gehören zum Standard, alles andere sind Erweiterungen der FRITZ!Box. Der Server lässt nur zu, was der Router angeboten hat, und nur mit Geräten, die er kennt. Dafür gibt es das eigene Recht „Router steuern“. Bietet der Router TLS an, laufen die Aufträge verschlüsselt, die Sicherung der Einstellungen geht nur so. Sein selbst ausgestelltes Zertifikat prüft der Agent nicht. Portfreigaben nimmt die FRITZ!Box nur von dem Gerät an, für das sie gelten. Läuft auf dem Ziel ein Agent desselben Kunden, führt deshalb er den Auftrag aus und bekommt dafür die Zugangsdaten des Routers, ohne sie zu speichern. Einen Portbereich trägt der Agent Port für Port ein (ab 0.64.0, höchstens 64). Scheitert einer, entfernt er die anderen wieder. Verlangt eine FRITZ!Box eine Bestätigung vor Ort, wartet der Server bis zu fünf Minuten darauf.
+
+### MikroTik
+
+RouterOS 6 und 7 liest und ändert Bastion über REST (ab 7.1) und SSH, SNMP darf zugleich an sein (`NetworkDevices/MikroTik`, ab Agent 0.87.0). REST geht vor, SSH springt ein und überträgt die vollständigen Sicherungen. Welche Bereiche es gibt, steht in `RosCatalog.cs`. Kennwörter und Schlüssel fragt Bastion am Router nie ab.
+
+- **Ändern**: Vor jeder Änderung sichert Bastion und legt am Router einen Zeitplan an, der sie nach 5 Minuten zurücknimmt. Danach meldet es sich neu an und löscht den Zeitplan. Klappt das nicht mehr, kommt der Router von selbst zum alten Stand zurück (`RosPlan.cs`, `RosChanges.cs`).
+- **Aufträge** (`RosRuns.cs`): Updates und Vorlagen laufen in Wellen und halten nach einem Fehler an. Werte für Platzhalter liegen verschlüsselt in der Datenbank, bis der Auftrag fertig ist.
+- **Verkehr je Gerät** (`RosFlows.cs`, `FlowParser.cs`): Der Router schickt NetFlow an UDP-Port 2055 des überwachenden Geräts. Gespeichert werden Adressen, Ports und Mengen für 14 Tage, keine Inhalte.
+- **Rechte**: „MikroTik ändern“ für die üblichen Einstellungen, „MikroTik: Befehle, Skripte und Benutzer“ für alles, womit man den Router ganz übernehmen kann.
 
 ### Branding
 
@@ -543,6 +572,7 @@ Jedes Paket enthält eine einzelne, eigenständige Programmdatei (keine .NET-Ins
 | Linux (x64, ARM64) | `sudo ./install.sh https://rmm.example.de <TOKEN>` (systemd) |
 | macOS (Intel, Apple Silicon) | `sudo ./install.sh https://rmm.example.de <TOKEN>` (launchd) |
 | OPNsense, NAS, Router, Linux ohne systemd | als root `./bastion-agent install https://rmm.example.de <TOKEN>` |
+| Home Assistant OS | als App, siehe [Home Assistant OS](#home-assistant-os) |
 
 Bei selbstsigniertem Server-Zertifikat den Fingerabdruck anhängen: unter Windows `-ServerCertificateThumbprint <FINGERABDRUCK>`, unter Linux/macOS als drittes Argument.
 

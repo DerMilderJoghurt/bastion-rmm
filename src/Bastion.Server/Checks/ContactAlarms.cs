@@ -10,7 +10,7 @@ namespace Bastion.Server.Checks;
 /// Meldet sich ein überwachtes Gerät nicht mehr, bekommt es selbst einen Alarm (ab 0.76.0 für Server, ab 0.76.1 auch für Clients, bei denen es eingeschaltet ist). Es gelten die Fristen aus Einstellungen, Überwachung: erst Warnung, dann Kritisch.
 /// Wer kontrolliert heruntergefahren wurde oder noch nie da war, löst nichts aus. Dasselbe gilt ab 0.76.1 für Netzwerkgeräte, deren Ausfall kein Ping-Check meldet.
 /// </summary>
-public sealed class ContactAlarms(IServiceScopeFactory scopes, AgentConnectionTracker tracker, OfflineSettings offline, CheckService checks, TimeProvider time, ILogger<ContactAlarms> logger) : BackgroundService
+public sealed class ContactAlarms(IServiceScopeFactory scopes, AgentConnectionTracker tracker, OfflineSettings offline, CheckService checks, TimeProvider time, ILogger<ContactAlarms> logger, Topology.Dependencies dependencies) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
@@ -31,6 +31,8 @@ public sealed class ContactAlarms(IServiceScopeFactory scopes, AgentConnectionTr
         var now = time.GetUtcNow();
         var open = (await db.CheckAlarms.Where(a => a.CheckId == null && a.EndedUtc == null).ToListAsync(ct)).ToDictionary(a => a.DeviceId);
         var maintained = await CheckService.MaintainedAsync(db, null, now, ct);
+        var (behind, lost) = await dependencies.NowAsync(db, ct);
+        await QuietAsync(db, behind, open, now, ct);
         var seen = new HashSet<Guid>();
         // Kunden und Standorte in Einrichtung melden nichts. Was noch offen ist, endet damit.
         foreach (var id in await Commissioning.DevicesAsync(db, null, ct))
@@ -43,19 +45,37 @@ public sealed class ContactAlarms(IServiceScopeFactory scopes, AgentConnectionTr
             if (!seen.Add(a.Id)) continue;
             var alarm = open.GetValueOrDefault(a.Id);
             var online = tracker.IsConnected(a.Id);
-            if (online && alarm is null) continue;
+            if (alarm is null && (online || behind.ContainsKey(a.Id))) continue;
             if (Judge(alarm, a, DeviceState.For(a, online, maintained.Contains(a.Id), now, offline.Current), now) is { } raised) db.CheckAlarms.Add(raised);
         }
         var networks = db.NetworkDevices.Where(d => d.Online == false || db.CheckAlarms.Any(a => a.CheckId == null && a.EndedUtc == null && a.DeviceId == d.Id));
         var measured = await checks.ForNetworkAsync(db, networks, ct);
-        foreach (var d in await networks.AsNoTracking().Select(d => new NetworkContact(d.Id, d.Online, d.LastSeenUtc, (d.Ping || d.Snmp || d.Tr064) && d.OfflineMonitoring)).ToListAsync(ct))
+        foreach (var d in await networks.AsNoTracking().Select(d => new NetworkContact(d.Id, d.Online, d.LastSeenUtc, (d.Ping || d.Snmp || d.Tr064 || d.Ssh || d.Rest) && d.OfflineMonitoring)).ToListAsync(ct))
         {
             if (!measured.TryGetValue(d.Id, out var own)) continue;
-            if (!seen.Add(d.Id)) continue;
+            if (lost.ContainsKey(d.Id) || !seen.Add(d.Id)) continue;
+            if (behind.ContainsKey(d.Id) && !open.ContainsKey(d.Id)) continue;
             if (Judge(open.GetValueOrDefault(d.Id), d, own.HasPing || own.Monitor is null, own.Monitor is { } monitor && tracker.IsConnected(monitor), maintained.Contains(d.Id), now) is { } raised) db.CheckAlarms.Add(raised);
         }
+        // Hinter dem Router ist alles weg, auch das Gerät, das ihn sonst abfragt. Dann meldet er sich selbst.
+        foreach (var (id, since) in lost)
+            if (!seen.Contains(id) && seen.Add(id) && !open.ContainsKey(id) && !maintained.Contains(id) && now - since >= offline.Current.WarnAfter) db.CheckAlarms.Add(new() { DeviceId = id, Status = (short)SensorStatus.Error, StartedUtc = since });
         foreach (var (id, alarm) in open) if (!seen.Contains(id)) alarm.EndedUtc = now;
         await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Der Ausfall davor zeigt sich oft erst nach dem der Geräte dahinter. Was in dieser Zeit aufgegangen ist, gehört dazu.</summary>
+    private static async Task QuietAsync(BastionDbContext db, IReadOnlyDictionary<Guid, Topology.Dependencies.Blocked> behind, Dictionary<Guid, CheckAlarmEntity> open, DateTimeOffset now, CancellationToken ct)
+    {
+        if (behind.Count == 0) return;
+        var ids = behind.Keys.ToList();
+        foreach (var alarm in (await db.CheckAlarms.Where(a => a.CheckId != null && a.EndedUtc == null && ids.Contains(a.DeviceId)).ToListAsync(ct)).Concat(open.Values.Where(a => behind.ContainsKey(a.DeviceId)).ToList()))
+        {
+            var by = behind[alarm.DeviceId];
+            if (alarm.StartedUtc < by.Since - TimeSpan.FromMinutes(10)) continue;
+            (alarm.EndedUtc, alarm.EndReason) = (now, $"Folge des Ausfalls von {by.By.Name}"[..Math.Min(200, 25 + by.By.Name.Length)]);
+            if (alarm.CheckId is null) open.Remove(alarm.DeviceId);
+        }
     }
 
     /// <summary>Nur, was <see cref="DeviceState.For"/> braucht. Das Inventar eines Geräts ist groß.</summary>
@@ -89,9 +109,9 @@ public sealed class ContactAlarms(IServiceScopeFactory scopes, AgentConnectionTr
     }
 
     /// <summary>Warum ein fehlendes Gerät keinen Alarm hat.</summary>
-    internal static string Reason(AgentEntity a, DeviceState state, bool maintenance, bool setup = false) => state.Key switch
+    internal static string Reason(AgentEntity a, DeviceState state, bool maintenance, bool setup = false, string? behind = null) => state.Key switch
     {
         "down" => "Heruntergefahren", "restarting" => "Startet neu", "removed" => "Agent deinstalliert",
-        _ => !a.Watched ? "Überwachung ausgeschaltet" : setup ? Commissioning.Label : maintenance ? "In Wartung" : "Kein Alarm",
+        _ => !a.Watched ? "Überwachung ausgeschaltet" : setup ? Commissioning.Label : maintenance ? "In Wartung" : behind ?? "Kein Alarm",
     };
 }

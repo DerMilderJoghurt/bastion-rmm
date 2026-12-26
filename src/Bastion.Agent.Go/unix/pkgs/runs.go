@@ -250,6 +250,8 @@ func labelOf(source string) string {
 		return "Homebrew (App)"
 	case "opnsense":
 		return "OPNsense"
+	case "homeassistant":
+		return "Home Assistant"
 	case "truenas":
 		return "App"
 	case "plugin":

@@ -42,7 +42,7 @@ func (i input) number(key string, usual float64) float64 {
 type measure func(ctx context.Context, in input) Reading
 
 // builtIn sind die Sensoren dieses Agents. Ein neuer im Katalog des Servers braucht hier ein Gegenstück.
-var builtIn = map[string]measure{"ping": ping}
+var builtIn = map[string]measure{"ping": ping, "line": line, "service": service, "certificate": certificate, "dns": dns, "dhcp": dhcp}
 
 const (
 	maxPackage = 4 << 20

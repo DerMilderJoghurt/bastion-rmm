@@ -2,6 +2,7 @@ using Bastion.Server.Assignments;
 using Bastion.Server.Checks;
 using Bastion.Server.Data;
 using Bastion.Server.Recent;
+using Bastion.Server.Templates;
 using Bastion.Server.Users;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -11,7 +12,7 @@ namespace Bastion.Server.Pages.CheckPackages;
 
 /// <summary>Liste der Check-Pakete (ab 0.76.0), Reiter neben den Zuweisungen.</summary>
 [RequirePermission(Permissions.ChecksView, global: true)]
-public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, CheckService checks, CheckPackageStore store) : PageModel
+public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, CheckService checks, CheckPackageStore store, TemplateStore templates) : PageModel
 {
     public sealed record Target(string Name, string? Href);
     /// <param name="Names">Alle Checks, je Zeile einer.</param>
@@ -19,6 +20,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Check
     public sealed record Row(Guid Id, string Name, string Description, bool Enabled, bool Everywhere, int Checks, string Names, int Blocks, IReadOnlyList<Target> Targets, int Devices);
 
     public IReadOnlyList<Row> Rows { get; private set; } = [];
+    public IReadOnlyList<TemplateInfo> Templates { get; private set; } = [];
     public bool CanEdit { get; private set; }
     public bool CanAssignments { get; private set; }
     public string ViewsJson { get; private set; } = "[]";
@@ -27,23 +29,25 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Check
     {
         var access = await userAccess.GetAsync(ct);
         (CanEdit, CanAssignments) = (access.HasGlobal(Permissions.ChecksEdit), access.HasAny(Permissions.AssignmentsView));
+        if (CanEdit) Templates = await templates.ListAsync(TemplateStore.Package, ct);
         var inside = (await db.Checks.AsNoTracking().Where(c => c.PackageId != null).OrderBy(c => c.Position).ToListAsync(ct)).ToLookup(c => c.PackageId);
         var targets = (await AssignmentTargets.LoadAsync(db, ct)).ToDictionary(t => t.Id);
         var overrides = (await db.CheckOverrides.AsNoTracking().ToListAsync(ct)).ToLookup(o => o.AgentId);
-        var places = (await checks.PlaceAsync(db, db.Agents.Where(a => a.RemovalRequestedUtc == null), checks.Packages, ct)).SelectMany(d => d.Value.Select(p => (Device: d.Key, p.Branch, Package: p.Package.Id))).ToLookup(p => p.Package, p => (p.Device, p.Branch));
+        var places = (await checks.PlaceAllAsync(db, checks.Packages, ct)).SelectMany(d => d.Value.Select(p => (Device: d.Key, At: p))).ToLookup(p => p.At.Package.Id);
         ViewsJson = Texts.Json(DeviceViews.Parse(await db.Users.AsNoTracking().Where(u => u.Id == userAccess.UserId).Select(u => u.PackageViewsJson).FirstOrDefaultAsync(ct)));
         Rows = [.. checks.Packages.Select(p => new Row(p.Id, p.Name, p.Description, p.Enabled, p.Everywhere, inside[p.Id].Count(), string.Join('\n', inside[p.Id].Select(c => c.Name)), p.Branches.Rules.Count + (p.Branches.Else is null ? 0 : 1),
-            [.. p.Rules.Select(targets.GetValueOrDefault).OfType<AssignmentTarget>().Select(t => new Target(t.Name, CanAssignments ? t.Href : null))], p.Enabled ? CheckService.Reach(places[p.Id], [.. inside[p.Id]], overrides).Devices : 0))];
+            [.. p.Rules.Select(targets.GetValueOrDefault).OfType<AssignmentTarget>().Select(t => new Target(t.Name, CanAssignments ? t.Href : null))], p.Enabled ? checks.Reach(places[p.Id], [.. inside[p.Id]], overrides).Devices : 0))];
     }
 
     private string CurrentUser => User.Identity?.Name ?? "";
     private static JsonResult Answer(bool ok, string message, object? extra = null) => new(new { ok, message, extra });
     private async Task<bool> CanEditAsync(CancellationToken ct) => (await userAccess.GetAsync(ct)).HasGlobal(Permissions.ChecksEdit);
 
-    public async Task<IActionResult> OnPostCreateAsync(string? name, string? description, CancellationToken ct)
+    public async Task<IActionResult> OnPostCreateAsync(string? name, string? description, string? template, CancellationToken ct)
     {
         if (!await CanEditAsync(ct)) return Forbid();
-        var (package, problem) = await store.CreateAsync(name, description, CurrentUser, ct);
+        if (await templates.NewPackageAsync(template, ct) is not { } state) return Answer(false, "Die Vorlage gibt es nicht mehr.");
+        var (package, problem) = await store.CreateAsync(name, description, CurrentUser, ct, state);
         return package is null ? Answer(false, problem!) : Answer(true, "Angelegt.", new { id = package.Id });
     }
 

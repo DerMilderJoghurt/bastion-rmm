@@ -34,6 +34,25 @@ public sealed partial class NetworkDeviceInput
     public string? PrivacyPassword { get; set; }
     public string? Tr064User { get; set; }
     public string? Tr064Password { get; set; }
+    public bool Ssh { get; set; }
+    public int? SshPort { get; set; }
+    public string? SshUser { get; set; }
+    /// <summary>password oder key.</summary>
+    public string? SshLogin { get; set; }
+    public string? SshPassword { get; set; }
+    public string? SshKey { get; set; }
+    public string? SshPassphrase { get; set; }
+    public string? SshSystem { get; set; }
+    public bool SshOldMethods { get; set; }
+    /// <summary>Schlüssel des Geräts, den der Benutzer im Dialog gesehen und angenommen hat.</summary>
+    public string? SshHostKey { get; set; }
+    public bool Rest { get; set; }
+    public int? RestPort { get; set; }
+    public bool RestTls { get; set; }
+    public string? RestUser { get; set; }
+    public string? RestPassword { get; set; }
+    /// <summary>Zertifikat, das der Benutzer im Dialog gesehen und angenommen hat.</summary>
+    public string? RestCertificate { get; set; }
     public bool AutoRefresh { get; set; }
     public int? RefreshMinutes { get; set; }
     public int? SnmpWalkMax { get; set; }
@@ -69,6 +88,7 @@ public sealed partial class NetworkDeviceInput
         var level = SnmpOptions.Levels.Contains(SnmpLevel) ? SnmpLevel! : SnmpOptions.AuthPriv;
         var user = Validation.Clean(SnmpUser, 64);
         var (community, auth, privacy, router) = (Pick(Community, kept.Community), Pick(AuthPassword, kept.AuthPassword), Pick(PrivacyPassword, kept.PrivacyPassword), Pick(Tr064Password, kept.Tr064Password));
+        if ((Snmp || Ssh || Rest) && AutoRefresh && (RefreshMinutes ?? DefaultRefresh) is < MinRefresh or > MaxRefresh) return $"Das Intervall muss zwischen {MinRefresh} und {MaxRefresh} Minuten liegen.";
         if (Snmp)
         {
             if ((SnmpPort ?? SnmpOptions.DefaultPort) is < 1 or > 65535) return "Der SNMP-Port muss zwischen 1 und 65535 liegen.";
@@ -76,16 +96,31 @@ public sealed partial class NetworkDeviceInput
             else if (user.Length == 0) return "Bitte den SNMP-Benutzer angeben.";
             else if (level != SnmpOptions.NoAuth && (auth?.Length ?? 0) < MinPassword) return $"Das Passwort für die Anmeldung braucht bei SNMP v3 mindestens {MinPassword} Zeichen.";
             else if (level == SnmpOptions.AuthPriv && (privacy?.Length ?? 0) < MinPassword) return $"Das Passwort für die Verschlüsselung braucht bei SNMP v3 mindestens {MinPassword} Zeichen.";
-            if (AutoRefresh && (RefreshMinutes ?? DefaultRefresh) is < MinRefresh or > MaxRefresh) return $"Das Intervall muss zwischen {MinRefresh} und {MaxRefresh} Minuten liegen.";
             if ((SnmpWalkMax ?? SnmpTypes.DefaultCount) is < SnmpTypes.MinCount or > SnmpTypes.MaxCount) return $"Die Walk-Grenze muss zwischen {Numbers.De(SnmpTypes.MinCount)} und {Numbers.De(SnmpTypes.MaxCount)} Werten liegen.";
         }
-        if (new[] { community, auth, privacy, router }.Any(x => x?.Length > 256)) return "Kennwörter dürfen höchstens 256 Zeichen lang sein.";
+        var (sshUser, byKey, key) = (Validation.Clean(SshUser, 64), SshLogin == "key", string.IsNullOrWhiteSpace(SshKey) ? kept.SshKey : SshKey.ReplaceLineEndings("\n").Trim() + "\n");
+        // Das Kennwort eines alten Schlüssels gehört nicht zum neuen.
+        var (sshPassword, passphrase) = (Pick(SshPassword, kept.SshPassword), Pick(SshPassphrase, string.IsNullOrWhiteSpace(SshKey) ? kept.SshPassphrase : null));
+        if (Ssh)
+        {
+            if ((SshPort ?? SshSteps.DefaultPort) is < 1 or > 65535) return "Der SSH-Port muss zwischen 1 und 65535 liegen.";
+            if (sshUser.Length == 0) return "Bitte den SSH-Benutzer angeben.";
+            if ((byKey ? KeyProblem(key) : sshPassword is null ? "Bitte das SSH-Passwort angeben." : null) is { } wrong) return wrong;
+        }
+        var (restUser, restPassword) = (Validation.Clean(RestUser, 64), Pick(RestPassword, kept.RestPassword));
+        if (Rest)
+        {
+            if ((RestPort ?? 443) is < 1 or > 65535) return "Der REST-Port muss zwischen 1 und 65535 liegen.";
+            if (restUser.Length == 0) return "Bitte den Benutzer für REST angeben.";
+            if (restPassword is null) return "Bitte das Kennwort für REST angeben.";
+        }
+        if (new[] { community, auth, privacy, router, sshPassword, passphrase, restPassword }.Any(x => x?.Length > 256)) return "Kennwörter dürfen höchstens 256 Zeichen lang sein.";
 
         if (host != d.Host)
         {
             // Anderes Ziel: Was bisher bekannt war, gehört zu einem anderen Gerät.
             (d.Online, d.Failures, d.CheckedUtc, d.LastSeenUtc, d.PingMs, d.Problem) = (null, 0, null, null, null, null);
-            (d.Ip, d.Mac, d.DataJson, d.DataUtc) = (null, null, null, null);
+            (d.Ip, d.Mac, d.DataJson, d.DataUtc, d.SshHostKey, d.RestCertificate) = (null, null, null, null, null, null);
         }
         (d.Name, d.Host, d.Kind) = (name, host, NetworkDeviceKinds.Find(Kind).Key);
         (d.WebPort, d.WebScheme) = (WebPort ?? DefaultWebPort, WebScheme is "http" or "https" ? WebScheme : "auto");
@@ -94,15 +129,38 @@ public sealed partial class NetworkDeviceInput
         d.SnmpAuth = SnmpOptions.AuthMethods.Contains(SnmpAuth) ? SnmpAuth! : SnmpOptions.AuthMethods[0];
         d.SnmpPrivacy = SnmpOptions.PrivacyMethods.Contains(SnmpPrivacy) ? SnmpPrivacy! : SnmpOptions.PrivacyMethods[0];
         d.Tr064User = Validation.Clean(Tr064User, 64);
+        (d.Ssh, d.SshUser, d.SshOldMethods) = (Ssh, sshUser, SshOldMethods);
+        if (SshPort is > 0 and <= 65535 && SshPort != d.SshPort) (d.SshPort, d.SshHostKey) = (SshPort.Value, null);
+        d.SshSystem = SshSystems.Find(SshSystem)?.Key ?? "";
+        if (Ssh && HostKeyPattern().IsMatch(SshHostKey ?? "")) d.SshHostKey = SshHostKey;
+        (d.Rest, d.RestUser) = (Rest, restUser);
+        var restPort = RestPort is > 0 and <= 65535 ? RestPort.Value : RestTls || !Rest ? 443 : 80;
+        if (restPort != d.RestPort || RestTls != d.RestTls) (d.RestPort, d.RestTls, d.RestCertificate) = (restPort, RestTls, null);
+        if (Rest && RestTls && CertificatePattern().IsMatch(RestCertificate ?? "")) d.RestCertificate = RestCertificate;
         (d.AutoRefresh, d.RefreshMinutes) = (AutoRefresh, Math.Clamp(RefreshMinutes ?? DefaultRefresh, MinRefresh, MaxRefresh));
         (d.SnmpWalkMax, d.SnmpWalkVendor) = (Math.Clamp(SnmpWalkMax ?? SnmpTypes.DefaultCount, SnmpTypes.MinCount, SnmpTypes.MaxCount), SnmpWalkVendor);
         // Nach einer Änderung gleich neu lesen.
         (d.Problem, d.RefreshedUtc) = (null, null);
         // Was nicht mehr gebraucht wird, bleibt auch nicht gespeichert.
         var v3 = Snmp && version == SnmpOptions.V3;
-        secrets = new(Snmp && !v3 ? community : null, v3 && level != SnmpOptions.NoAuth ? auth : null, v3 && level == SnmpOptions.AuthPriv ? privacy : null, Tr064 ? router : null);
+        secrets = new(Snmp && !v3 ? community : null, v3 && level != SnmpOptions.NoAuth ? auth : null, v3 && level == SnmpOptions.AuthPriv ? privacy : null, Tr064 ? router : null,
+            Ssh && !byKey ? sshPassword : null, Ssh && byKey ? key : null, Ssh && byKey ? passphrase : null, Rest ? restPassword : null);
         return null;
     }
+
+    /// <summary>Was an einem eingefügten Schlüssel nicht stimmt, soweit man es ihm ansieht. Den Rest sagt der Verbindungstest.</summary>
+    internal static string? KeyProblem(string? key) => key switch
+    {
+        null => "Bitte den privaten Schlüssel einfügen.",
+        { Length: > 32768 } => "Der private Schlüssel ist zu lang.",
+        _ when key.StartsWith("PuTTY-User-Key-File", StringComparison.Ordinal) => "Das ist ein Schlüssel im Format von PuTTY. Öffne ihn in PuTTYgen, wähle „Conversions“, „Export OpenSSH key“ und füge die neue Datei ein.",
+        _ when key.StartsWith("ssh-", StringComparison.Ordinal) || key.StartsWith("ecdsa-", StringComparison.Ordinal) || key.Contains("PUBLIC KEY", StringComparison.Ordinal) => "Das ist der öffentliche Schlüssel. Hierher gehört der private, der öffentliche kommt auf das Gerät.",
+        _ when !key.StartsWith("-----BEGIN ", StringComparison.Ordinal) || !key.Contains("PRIVATE KEY-----", StringComparison.Ordinal) => "Das ist kein privater Schlüssel. Er beginnt mit „-----BEGIN“ und endet mit „PRIVATE KEY-----“.",
+        _ => null,
+    };
+
+    [GeneratedRegex("^[0-9A-F]{64}$")] private static partial Regex CertificatePattern();
+    [GeneratedRegex(@"^[a-z0-9@.-]{3,64} SHA256:[A-Za-z0-9+/]{43}$")] private static partial Regex HostKeyPattern();
 
     private static string? Pick(string? entered, string? stored) => string.IsNullOrEmpty(entered) ? stored : entered;
 

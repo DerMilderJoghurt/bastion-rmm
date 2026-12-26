@@ -20,7 +20,7 @@ public sealed class FormModel(BastionDbContext db, UserAccess userAccess, Networ
 
     private static NetworkDeviceEntity Default() => new()
     {
-        Kind = NetworkDeviceKinds.Other, WebPort = NetworkDeviceInput.DefaultWebPort, Ping = true, AutoRefresh = true, RefreshMinutes = NetworkDeviceInput.DefaultRefresh,
+        Kind = NetworkDeviceKinds.Other, WebPort = NetworkDeviceInput.DefaultWebPort, Ping = true, AutoRefresh = true, RefreshMinutes = NetworkDeviceInput.DefaultRefresh, SshPort = SshSteps.DefaultPort,
         SnmpVersion = SnmpOptions.V2, SnmpPort = SnmpOptions.DefaultPort, SnmpLevel = SnmpOptions.AuthPriv, SnmpAuth = SnmpOptions.AuthMethods[0], SnmpPrivacy = SnmpOptions.PrivacyMethods[0],
     };
 
@@ -74,7 +74,7 @@ public sealed class FormModel(BastionDbContext db, UserAccess userAccess, Networ
         if (await LoadAsync(id, access, ct) is { } denied) return denied;
         // Nur prüfen: Nichts davon darf in der Datenbank landen.
         db.Entry(Device).State = EntityState.Detached;
-        var (r, error) = await service.TestAsync(Device, input, access, ct);
+        var (r, ssh, rest, error) = await service.TestAsync(Device, input, access, ct);
         if (r is null) return new JsonResult(new { ok = false, message = error ?? "Das überwachende Gerät hat nichts zurückgemeldet." });
         var lines = new List<object>();
         if (r.Error is not null) lines.Add(new { ok = false, label = "Adresse", text = r.Error });
@@ -84,6 +84,17 @@ public sealed class FormModel(BastionDbContext db, UserAccess userAccess, Networ
             if (input.Snmp) lines.Add(new { ok = r.SnmpOk, label = "SNMP", text = r.SnmpOk ? r.System is { } s ? string.Join(", ", new[] { s.Name, r.Interfaces is { } i ? $"{i.Count} Schnittstellen" : null }.Where(x => !string.IsNullOrEmpty(x))) : "Antwortet" : r.SnmpError ?? "Keine Antwort" });
             if (input.Tr064) lines.Add(new { ok = r.Tr064Ok && r.Tr064?.Notice is null, label = "TR-064", text = r.Tr064Ok ? string.Join(", ", new[] { r.Tr064?.Model, r.Tr064?.Notice }.Where(x => !string.IsNullOrEmpty(x))) is { Length: > 0 } t ? t : "Antwortet" : r.Tr064Error ?? "Keine Antwort" });
         }
+        if (ssh is not null && r.Error is null) lines.Add(new
+        {
+            ok = ssh.Reading is not null, label = "SSH", text = ssh.Problem ?? string.Join(", ", new[] { ssh.Reading!.System.Name, ssh.Reading.Facts.Model, ssh.Reading.Facts.Version, ssh.Reading.Interfaces is { Count: > 0 } ports ? $"{ports.Count} Schnittstellen" : null }.Where(x => !string.IsNullOrEmpty(x))),
+            // Den Schlüssel merkt sich der Dialog, gespeichert wird er erst mit dem Gerät.
+            key = ssh.Answer.State == SshStates.Ok ? ssh.Answer.HostKey : null, other = ssh.Answer.State == SshStates.HostKey ? ssh.Answer.HostKey : null,
+        });
+        if (rest is not null && r.Error is null) lines.Add(new
+        {
+            ok = rest.Reading is not null, label = "REST", text = rest.Problem ?? string.Join(", ", new[] { rest.Reading!.System.Name, rest.Reading.Facts.Model, rest.Reading.Facts.Version, rest.Reading.Interfaces is { Count: > 0 } found ? $"{found.Count} Schnittstellen" : null }.Where(x => !string.IsNullOrEmpty(x))),
+            certificate = rest.Answer.State == SshStates.Ok ? rest.Answer.HostKey : null, otherCertificate = rest.Answer.State == SshStates.HostKey ? rest.Answer.HostKey : null,
+        });
         return new JsonResult(new { ok = true, lines });
     }
 }

@@ -68,6 +68,15 @@ internal static class DemoChecks
         Own("HAN-SRV-01", "Früherer Internetanschluss", "alt.metallbau.example", more: c => (c.DeletedUtc, c.DeletedBy) = (w.Now.AddDays(-15).AddHours(2), w.Staff[0].Username));
         Own("HL-SRV-01", "Kasse im Restaurant", "drucker-kasse.hotel.example");
         db.CheckOverrides.Add(new() { CheckId = DemoData.Id("check:internet"), AgentId = w.Machine("HAN-PC-HALLE").Id, Paused = true, AtUtc = w.Now.AddDays(-9), By = w.Admin.Username });
+        // Pakete aus den mitgelieferten Vorlagen, für jede Art von Gerät eins (ab 0.83.0).
+        foreach (var (key, field, value) in new[] { ("opnsense", "class", NetworkDevices.NetworkDeviceKinds.AgentClass), ("switch", "category", "switch"), ("nas", "category", "nas"), ("printer", "category", "printer"), ("ups", "category", "ups"), ("wlan", "category", "accesspoint") })
+        {
+            var template = Templates.PackageTemplate.List.First(t => t.Key == key);
+            var branch = DemoData.Id("branch:" + key);
+            var package = Package(key, template.Name, template.Hint, p => (p.Everywhere, p.Branches) = (true, new([new(branch, template.Name, If(field, "eq", value))])));
+            foreach (var (c, i) in template.State(checks, t => t).Checks!.Select((c, i) => (c, i)))
+                db.Checks.Add(new() { Id = DemoData.Id($"check:{key}:{i}"), Sensor = c.Sensor!, Name = c.Name!, IntervalSeconds = c.IntervalSeconds, Settings = c.Settings ?? [], Limits = c.Limits ?? [], Confirm = c.Confirm, PackageId = package.Id, BranchId = branch, Position = i, CreatedUtc = package.CreatedUtc, CreatedBy = package.CreatedBy, UpdatedUtc = package.UpdatedUtc, UpdatedBy = package.UpdatedBy });
+        }
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
         await checks.SyncPingAsync(db, db.NetworkDevices, w.Admin.Username, default);
@@ -80,7 +89,7 @@ internal static class DemoChecks
         foreach (var (id, measuredBy, list) in (await checks.ForAsync(db, db.Agents, default)).Select(d => (d.Key, d.Key, d.Value)).Concat(network))
         {
             var machine = w.Machines.First(m => m.Id == measuredBy);
-            foreach (var (check, silent) in list.Where(c => c.Runs).Select(c => (c.Check, c.Silent)))
+            foreach (var (check, silent) in list.Where(c => c.Runs && c.Check.Sensor == ping.Id).Select(c => (c.Check, c.Silent)))
             {
                 CheckAlarmEntity? alarm = null;
                 var state = new CheckStateEntity { CheckId = check.Id, DeviceId = id, Status = CheckStateEntity.Pending };
@@ -126,19 +135,31 @@ internal static class DemoChecks
         foreach (var (id, list) in await checks.ForAsync(db, db.Agents.Where(a => online.Contains(a.Id)), ct))
         {
             live.AddRange(list.Where(c => c.Runs && c.Check.Live).Select(c => (id, checks.Describe(c.Check))));
-            var due = list.Where(c => c.Runs && !(last.TryGetValue((c.Check.Id, id), out var at) && at.AddSeconds(c.Check.IntervalSeconds) > now)).Select(c => Measure(checks.Sensors, checks.Describe(c.Check), id, now, manual: false)).ToList();
+            var due = list.Where(c => c.Runs && Simulated(c.Check) && !(last.TryGetValue((c.Check.Id, id), out var at) && at.AddSeconds(c.Check.IntervalSeconds) > now)).Select(c => Measure(checks.Sensors, checks.Describe(c.Check), id, now, manual: false)).ToList();
             if (due.Count > 0) await checks.StoreAsync(id, due, ct);
         }
         foreach (var n in (await checks.ForNetworkAsync(db, db.NetworkDevices.Where(d => d.MonitorId != null && online.Contains(d.MonitorId.Value)), ct)).Values)
-            if (n.Monitor is { } monitor && n.Checks.Where(c => c.Runs && !(last.TryGetValue((c.Check.Id, n.Device), out var at) && at.AddSeconds(c.Check.IntervalSeconds) > now)).Select(c => Measure(checks.Sensors, checks.Describe(c.Check), monitor, now, manual: false)).ToList() is { Count: > 0 } due)
+            if (n.Monitor is { } monitor && n.Checks.Where(c => c.Runs && Simulated(c.Check) && !(last.TryGetValue((c.Check.Id, n.Device), out var at) && at.AddSeconds(c.Check.IntervalSeconds) > now)).Select(c => Measure(checks.Sensors, checks.Describe(c.Check), monitor, now, manual: false)).ToList() is { Count: > 0 } due)
                 await checks.StoreAsync(monitor, due, ct);
         _live = live;
     }
+
+    /// <summary>Alles andere misst Bastion auch in der Demo selbst, aus den gespeicherten Daten.</summary>
+    private static bool Simulated(CheckEntity c) => c.Sensor is "ping" or "line" or "certificate";
 
     /// <summary>Was das Gerät gemessen hätte. Zum selben Zeitpunkt kommt immer dasselbe heraus.</summary>
     public static CheckResultDto Measure(SensorCatalog sensors, CheckDto check, Guid agent, DateTimeOffset at, bool manual)
     {
         var address = check.Settings.GetValueOrDefault("address") ?? "";
+        if (check.Sensor != "ping")
+        {
+            var beat = new Random(HashCode.Combine(Stable(agent.ToString()), at.ToUnixTimeSeconds() / 60));
+            var (delay, jitter, days) = (Math.Round(11 + beat.NextDouble() * 5, 1), Math.Round(.8 + beat.NextDouble() * 2, 1), 63);
+            var known = check.Sensor == "line"
+                ? new SensorReading($"Ø {delay.ToString("0.0", Numbers)} ms, Schwankung {jitter.ToString("0.0", Numbers)} ms, Verlust 0 %", new Dictionary<string, double> { ["avg"] = delay, ["jitter"] = jitter, ["loss"] = 0 })
+                : new SensorReading($"Gültig bis {at.AddDays(days):dd.MM.yyyy}, noch {days} Tage", new Dictionary<string, double> { ["days"] = days });
+            return new(check.Id, at, sensors.Find(check.Sensor) is { } s ? (int)SensorRules.Rate(s, check.Limits, known) : 0, known.Message, known.Values, 900, manual);
+        }
         var random = new Random(HashCode.Combine(Stable(address), Stable(agent.ToString()), at.ToUnixTimeSeconds() / (check.LiveSeconds ?? 60)));
         var count = check.Settings.TryGetValue("count", out var text) && int.TryParse(text, out var n) ? n : 4;
         var hour = at.Hour + at.Minute / 60.0;

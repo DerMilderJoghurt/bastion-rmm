@@ -1,0 +1,101 @@
+@page "/sites/{id:guid}/outages"
+@model Bastion.Server.Pages.Sites.OutagesModel
+@using Bastion.Server.Agents
+@{
+    ViewData["Title"] = Texts.Say("Ausfallbericht") + " " + Model.Site.Name;
+    var r = Model.Report;
+    var counted = r.Counted.Count();
+    string Link(int days) => $"?from={Model.Today.AddDays(1 - days):yyyy-MM-dd}&to={Model.Today:yyyy-MM-dd}&min={Model.Min}";
+    bool Shows(int days) => Model.To == Model.Today && Model.From == Model.Today.AddDays(1 - days);
+    var query = $"from={Model.From:yyyy-MM-dd}&to={Model.To:yyyy-MM-dd}&min={Model.Min}";
+}
+<nav class="breadcrumb"><a href="/customers">Kunden</a> / <a href="/customers/@Model.Site.CustomerId">@Data(Model.Site.Customer?.Name)</a> / <a href="/sites/@Model.Site.Id">@Data(Model.Site.Name)</a> / <span>Ausfallbericht</span></nav>
+<div class="page-head">
+    <div>
+        <h1>Ausfallbericht</h1>
+        <p class="summary">@Data(Model.Site.Name)@if (Model.Address.Length > 0) { <text>, @Data(Model.Address)</text> } · @Bastion.Server.Pages.Sites.OutagesModel.Time(r.From) bis @Bastion.Server.Pages.Sites.OutagesModel.Time(r.To)</p>
+    </div>
+    <div class="head-actions no-print">
+        <button type="button" class="button secondary" data-out-copy>Als Text kopieren</button>
+        <a class="button secondary" href="?handler=Export&@query" data-download>Als CSV herunterladen</a>
+        <button type="button" class="button" data-out-print>Drucken oder als PDF speichern</button>
+    </div>
+</div>
+
+<form method="get" class="out-pick no-print">
+    <nav class="tabs">
+        @foreach (var days in new[] { 7, 30, 90, 365 }) { <a class="@(Shows(days) ? "active" : "")" href="@Link(days)">@(days == 365 ? "1 Jahr" : $"{days} Tage")</a> }
+    </nav>
+    <label class="field">Von <input type="date" name="from" value="@Model.From?.ToString("yyyy-MM-dd")" max="@Model.Today.ToString("yyyy-MM-dd")" onchange="this.form.requestSubmit()" /></label>
+    <label class="field">Bis <input type="date" name="to" value="@Model.To?.ToString("yyyy-MM-dd")" max="@Model.Today.ToString("yyyy-MM-dd")" onchange="this.form.requestSubmit()" /></label>
+    <label class="field">Kürzester Ausfall
+        <select name="min" class="select" onchange="this.form.requestSubmit()">
+            @foreach (var m in OutageReport.MinMinutes) { <option value="@m" selected="@(m == Model.Min)">@(m == 1 ? "1 Minute" : m == 60 ? "1 Stunde" : $"{m} Minuten")</option> }
+        </select>
+    </label>
+</form>
+@if (Model.Shortened) { <p class="muted fine">Aus der Zeit davor ist nichts gespeichert.</p> }
+
+@if (r.Watched == 0)
+{
+    <section class="card"><p class="empty flat">An diesem Standort wird kein Gerät mit Agent überwacht. Schalte die Überwachung an einem Gerät ein, das immer läuft, zum Beispiel an einem Server.</p></section>
+}
+else
+{
+    <div class="out-tiles">
+        <section class="card tile"><strong>@counted</strong><span class="muted">@(counted == 1 ? "Ausfall" : "Ausfälle")</span></section>
+        <section class="card tile"><strong>@(counted == 0 ? "–" : OutageReport.Text(r.Total))</strong><span class="muted">zusammen</span></section>
+        <section class="card tile"><strong>@(counted == 0 ? "–" : OutageReport.Text(r.Longest))</strong><span class="muted">der längste</span></section>
+        <section class="card tile"><strong>@(r.Percent?.ToString("0.###", System.Globalization.CultureInfo.GetCultureInfo("de-DE"))) %</strong><span class="muted">verfügbar</span></section>
+    </div>
+
+    <section class="card top-gap">
+        <div class="card-head"><h2>Ausfälle</h2></div>
+        @if (r.Outages.Count == 0) { <p class="empty flat">Keine Ausfälle in diesem Zeitraum.</p> }
+        else
+        {
+            <div class="table-scroll" data-fit>
+            <table class="devices" data-cols="site-outages">
+                <thead><tr><th>Beginn</th><th>Ende</th><th>Dauer</th><th>Hinweis</th></tr></thead>
+                <tbody>
+                @foreach (var o in r.Outages)
+                {
+                    <tr>
+                        <td data-sort="@o.Start.ToUnixTimeSeconds()">@Bastion.Server.Pages.Sites.OutagesModel.Time(o.Start)</td>
+                        <td data-sort="@((o.End ?? r.To).ToUnixTimeSeconds())">@if (o.End is { } end) { @Bastion.Server.Pages.Sites.OutagesModel.Time(end) } else { <span class="badge bad">dauert an</span> }</td>
+                        <td data-sort="@((long)o.Duration.TotalSeconds)">@OutageReport.Text(o.Duration)</td>
+                        <td>@if (o.Elsewhere) { <span class="muted">Auch andere Standorte waren weg, zählt nicht mit</span> } else { <span class="muted">@(o.Devices == 1 ? "1 überwachtes Gerät fehlte" : $"{o.Devices} überwachte Geräte fehlten gleichzeitig")</span> }</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+            </div>
+        }
+    </section>
+
+    @if (r.Faults.Count > 0)
+    {
+    <section class="card top-gap">
+        <div class="card-head"><h2>Störungen, vor Ort gemessen</h2></div>
+        <div class="table-scroll" data-fit>
+        <table class="devices" data-cols="site-faults">
+            <thead><tr><th>Beginn</th><th>Ende</th><th>Dauer</th><th>Gerät</th><th>Check</th><th>Meldung</th></tr></thead>
+            <tbody>
+            @foreach (var f in r.Faults)
+            {
+                <tr>
+                    <td data-sort="@f.Start.ToUnixTimeSeconds()">@Bastion.Server.Pages.Sites.OutagesModel.Time(f.Start)</td>
+                    <td data-sort="@f.End.ToUnixTimeSeconds()">@Bastion.Server.Pages.Sites.OutagesModel.Time(f.End)</td>
+                    <td data-sort="@((long)f.Duration.TotalSeconds)">@OutageReport.Text(f.Duration)</td>
+                    <td>@Data(f.Device)</td><td>@Data(f.Check)</td><td><span class="badge @(f.Error ? "bad" : "warn")">@(f.Error ? "Fehler" : "Warnung")</span> @f.Message</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        </div>
+    </section>
+    }
+    <p class="muted fine top-gap">Als Ausfall zählt, wenn ein überwachtes Gerät ohne Ankündigung fehlt und auch kein anderes Gerät am Standort verbunden ist. Wartung und Zeiten, in denen Bastion nicht lief, zählen nicht. Beginn und Ende sind auf etwa eine Minute genau. Störungen misst der Check „Leitungsqualität“, wenn er am Standort läuft.</p>
+}
+<textarea hidden data-out-text>@Model.Letter()</textarea>
+<script src="~/js/outages.js" asp-append-version="true"></script>

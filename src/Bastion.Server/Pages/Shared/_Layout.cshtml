@@ -1,3 +1,4 @@
+@using Microsoft.EntityFrameworkCore
 @inject Bastion.Server.Users.UserAccess UserAccessService
 @inject Bastion.Server.Data.BastionDbContext Db
 @inject Bastion.Server.Updates.AgentReleases AgentReleases
@@ -47,11 +48,12 @@
             new("Chat", "/chat", "M4 5h16v11H9l-5 4zM8 9h8M8 12.5h5", ActiveAny("/chat"), Has(Bastion.Server.Users.Permissions.ChatView), Unread: true),
             new("Weltkarte", "/map", "M9 4l6 2 5-2v14l-5 2-6-2-5 2V6zM9 4v14M15 6v14", ActiveAny("/map"), devices),
             new("Topologie", "/topology", "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4", ActiveAny("/topology"), devices),
+            new("MikroTik", "/mikrotik", "M4 13h16v6H4zM8 16h.01M12 16h.01M8 13V9M16 13V9M5.5 6.5a4 4 0 0 1 5 0M13.5 6.5a4 4 0 0 1 5 0", ActiveAny("/mikrotik"), devices && await Db.MikroTiks.AnyAsync(m => m.DataJson != null, Context.RequestAborted)),
             new("Wartungen", null, "M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z", "", devices),
             new("Inventar", "/infrastructure", "M4 5h16v5H4zM4 14h16v5H4zM8 7.5h.01M8 16.5h.01", ActiveAny("/infrastructure"), devices),
         ]),
         new NavGroup("automation", "Automation", "M13 2L4 14h7l-1 8 9-12h-7z", [
-            new("Zuweisungen", "/assignments", "M4 6h10M4 12h16M4 18h7M17 4l3 2-3 2", ActiveAny("/assignments", "/check-packages"), Has(Bastion.Server.Users.Permissions.AssignmentsView)),
+            new("Zuweisungen", "/assignments", "M4 6h10M4 12h16M4 18h7M17 4l3 2-3 2", ActiveAny("/assignments", "/check-packages", "/templates"), Has(Bastion.Server.Users.Permissions.AssignmentsView)),
             // Mit dem Recht auf Zuweisungen sind sie dort ein Reiter.
             new("Check-Pakete", "/check-packages", "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5", ActiveAny("/check-packages"), !Has(Bastion.Server.Users.Permissions.AssignmentsView) && access.HasGlobal(Bastion.Server.Users.Permissions.ChecksView)),
             new("Jobs", null, "M13 2L4 14h7l-1 8 9-12h-7z", "", devices),
@@ -110,6 +112,7 @@
     <script src="~/js/labels.js" asp-append-version="true"></script>
     <script src="~/js/fieldinput.js" asp-append-version="true"></script>
     <script src="~/js/device-dialogs.js" asp-append-version="true"></script>
+    <script src="~/js/maintenance-windows.js" asp-append-version="true" defer></script>
     <script src="~/js/live-section.js" asp-append-version="true"></script>
     <script src="~/js/overlay.js" asp-append-version="true"></script>
     <script src="~/js/popup.js" asp-append-version="true"></script>

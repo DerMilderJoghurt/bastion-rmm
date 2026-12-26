@@ -13,7 +13,7 @@ namespace Bastion.Server.Sensors;
 public sealed record SensorStart(int IntervalSeconds, int[]? DailyAt, bool CatchUp, bool Live, Dictionary<string, string> Settings, Dictionary<string, double> Limits, int Confirm, bool Silent, string[]? Known = null, DateTimeOffset? UpdatedUtc = null, string? UpdatedBy = null)
 {
     /// <summary>So steht es im Sensor.</summary>
-    public static SensorStart Of(SensorManifest m) => new(m.IntervalSeconds, null, true, false, m.Fields.Where(f => f.Key != m.Subject && f.Default is not null).ToDictionary(f => f.Key, f => f.Default!), SensorRules.UsualLimits(m), 1, false);
+    public static SensorStart Of(SensorManifest m) => new(m.IntervalSeconds, null, true, false, m.Fields.Where(f => f.Key != m.Subject && f.Default is not null).ToDictionary(f => f.Key, f => f.Default!), SensorRules.UsualLimits(m), m.Confirm, false);
 
     /// <summary>Eigene Standardwerte an die Fassung des Sensors angepasst, die gerade gilt: Was sie nicht mehr kennt oder nicht mehr zulässt, kommt aus ihrer Vorgabe.</summary>
     internal SensorStart For(SensorManifest m)

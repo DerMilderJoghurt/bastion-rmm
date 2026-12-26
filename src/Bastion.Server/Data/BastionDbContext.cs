@@ -31,6 +31,8 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
 
     public DbSet<AgentEntity> Agents => Set<AgentEntity>();
     public DbSet<NetworkDeviceEntity> NetworkDevices => Set<NetworkDeviceEntity>();
+    public DbSet<AgentPortsEntity> AgentPorts => Set<AgentPortsEntity>();
+    public DbSet<AgentTrafficEntity> AgentTraffic => Set<AgentTrafficEntity>();
     public DbSet<NetworkDeviceSampleEntity> NetworkDeviceSamples => Set<NetworkDeviceSampleEntity>();
     public DbSet<CustomerEntity> Customers => Set<CustomerEntity>();
     public DbSet<SiteEntity> Sites => Set<SiteEntity>();
@@ -43,18 +45,26 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<ServerKeyEntity> ServerKeys => Set<ServerKeyEntity>();
     public DbSet<AvailabilityEntity> Availability => Set<AvailabilityEntity>();
     public DbSet<MaintenancePeriodEntity> MaintenancePeriods => Set<MaintenancePeriodEntity>();
+    public DbSet<MaintenanceWindowEntity> MaintenanceWindows => Set<MaintenanceWindowEntity>();
     public DbSet<UserEntity> Users => Set<UserEntity>();
     public DbSet<RoleEntity> Roles => Set<RoleEntity>();
     public DbSet<BitLockerKeyEntity> BitLockerKeys => Set<BitLockerKeyEntity>();
     public DbSet<BitLockerArchiveEntity> BitLockerArchive => Set<BitLockerArchiveEntity>();
     public DbSet<ConfigBackupEntity> ConfigBackups => Set<ConfigBackupEntity>();
+    public DbSet<MikroTikEntity> MikroTiks => Set<MikroTikEntity>();
+    public DbSet<MikroTikBackupEntity> MikroTikBackups => Set<MikroTikBackupEntity>();
+    public DbSet<MikroTikTemplateEntity> MikroTikTemplates => Set<MikroTikTemplateEntity>();
+    public DbSet<MikroTikRunEntity> MikroTikRuns => Set<MikroTikRunEntity>();
+    public DbSet<MikroTikFlowEntity> MikroTikFlows => Set<MikroTikFlowEntity>();
     public DbSet<RustDeskDeviceEntity> RustDeskDevices => Set<RustDeskDeviceEntity>();
     public DbSet<UpdateEventEntity> UpdateEvents => Set<UpdateEventEntity>();
     public DbSet<DeviceChangeEntity> DeviceChanges => Set<DeviceChangeEntity>();
     public DbSet<AgentLogEntity> AgentLogs => Set<AgentLogEntity>();
     public DbSet<CheckEntity> Checks => Set<CheckEntity>();
     public DbSet<CheckPackageEntity> CheckPackages => Set<CheckPackageEntity>();
+    public DbSet<TemplateEntity> Templates => Set<TemplateEntity>();
     public DbSet<CheckOverrideEntity> CheckOverrides => Set<CheckOverrideEntity>();
+    public DbSet<CheckMemoryEntity> CheckMemories => Set<CheckMemoryEntity>();
     public DbSet<CheckStateEntity> CheckStates => Set<CheckStateEntity>();
     public DbSet<CheckAlarmEntity> CheckAlarms => Set<CheckAlarmEntity>();
     public DbSet<CheckResultEntity> CheckResults => Set<CheckResultEntity>();
@@ -241,6 +251,14 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.SnmpWalkMax).HasDefaultValue(Bastion.Shared.Contracts.SnmpTypes.DefaultCount).ValueGeneratedNever();
             e.Property(x => x.SnmpWalkVendor).HasDefaultValue(true).ValueGeneratedNever();
             e.Property(x => x.Tr064User).HasMaxLength(64);
+            e.Property(x => x.SshPort).HasDefaultValue(Bastion.Shared.Contracts.SshSteps.DefaultPort).ValueGeneratedNever();
+            e.Property(x => x.SshUser).HasMaxLength(64);
+            e.Property(x => x.SshSystem).HasMaxLength(32);
+            e.Property(x => x.RestPort).HasDefaultValue(443).ValueGeneratedNever();
+            e.Property(x => x.RestTls).HasDefaultValue(true).ValueGeneratedNever();
+            e.Property(x => x.RestUser).HasMaxLength(64);
+            e.Property(x => x.RestCertificate).HasMaxLength(64);
+            e.Property(x => x.SshHostKey).HasMaxLength(160);
             e.Property(x => x.Secrets).HasMaxLength(4000);
             e.Property(x => x.Problem).HasMaxLength(500);
             e.Property(x => x.Ip).HasMaxLength(45);
@@ -254,6 +272,21 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasOne(x => x.Customer).WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Site).WithMany().HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Monitor).WithMany().HasForeignKey(x => x.MonitorId).OnDelete(DeleteBehavior.SetNull);
+        });
+        modelBuilder.Entity<AgentPortsEntity>(e =>
+        {
+            e.ToTable("agent_ports");
+            e.HasKey(x => x.AgentId);
+            e.Property(x => x.DataJson).HasColumnType("jsonb");
+            e.HasOne<AgentEntity>().WithOne().HasForeignKey<AgentPortsEntity>(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<AgentTrafficEntity>(e =>
+        {
+            e.ToTable("agent_traffic");
+            e.HasKey(x => new { x.AgentId, x.AtUtc });
+            e.HasIndex(x => x.AtUtc);
+            e.Property(x => x.RatesJson).HasColumnType("jsonb");
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<NetworkDeviceSampleEntity>(e =>
         {
@@ -409,13 +442,25 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
         });
         modelBuilder.Entity<MaintenancePeriodEntity>(e =>
         {
-            e.ToTable("maintenance_periods", t => t.HasCheckConstraint("ck_maintenance_periods_owner", "num_nonnulls(agent_id, site_id, customer_id) = 1"));
+            e.ToTable("maintenance_periods", t => t.HasCheckConstraint("ck_maintenance_periods_owner", "num_nonnulls(agent_id, network_device_id, site_id, customer_id) = 1"));
             e.HasKey(x => x.Id);
             e.HasIndex(x => x.EndUtc);
+            e.HasOne<NetworkDeviceEntity>().WithMany().HasForeignKey(x => x.NetworkDeviceId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(x => x.AgentId);
             e.HasIndex(x => x.SiteId);
             e.HasIndex(x => x.CustomerId);
             e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<SiteEntity>().WithMany().HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<CustomerEntity>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<MaintenanceWindowEntity>(e =>
+        {
+            e.ToTable("maintenance_windows", t => t.HasCheckConstraint("ck_maintenance_windows_owner", "num_nonnulls(agent_id, network_device_id, site_id, customer_id) = 1"));
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.UpdatedBy).HasMaxLength(64);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<NetworkDeviceEntity>().WithMany().HasForeignKey(x => x.NetworkDeviceId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<SiteEntity>().WithMany().HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<CustomerEntity>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
         });
@@ -481,6 +526,47 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Method).HasMaxLength(32);
             e.Property(x => x.State).HasMaxLength(16);
             e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<MikroTikEntity>(e =>
+        {
+            e.ToTable("mikrotiks");
+            e.HasKey(x => x.DeviceId);
+            e.HasOne(x => x.Device).WithOne().HasForeignKey<MikroTikEntity>(x => x.DeviceId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Via).HasMaxLength(8);
+            foreach (var name in new[] { nameof(MikroTikEntity.Version), nameof(MikroTikEntity.Latest), nameof(MikroTikEntity.Channel) }) e.Property(name).HasMaxLength(64);
+            foreach (var name in new[] { nameof(MikroTikEntity.BackupProblem), nameof(MikroTikEntity.FlowProblem) }) e.Property(name).HasMaxLength(500);
+        });
+        modelBuilder.Entity<MikroTikBackupEntity>(e =>
+        {
+            e.ToTable("mikrotik_backups");
+            e.HasIndex(x => new { x.DeviceId, x.AtUtc });
+            e.HasOne(x => x.Device).WithMany().HasForeignKey(x => x.DeviceId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Sha256).HasMaxLength(64);
+            e.Property(x => x.Version).HasMaxLength(64);
+            e.Property(x => x.Reason).HasMaxLength(300);
+            e.Property(x => x.CreatedBy).HasMaxLength(64);
+        });
+        modelBuilder.Entity<MikroTikTemplateEntity>(e =>
+        {
+            e.ToTable("mikrotik_templates");
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.Property(x => x.UpdatedBy).HasMaxLength(64);
+        });
+        modelBuilder.Entity<MikroTikRunEntity>(e =>
+        {
+            e.ToTable("mikrotik_runs");
+            e.HasIndex(x => x.CreatedUtc);
+            e.Property(x => x.Title).HasMaxLength(200);
+            e.Property(x => x.Kind).HasMaxLength(16);
+            e.Property(x => x.State).HasMaxLength(16);
+            e.Property(x => x.CreatedBy).HasMaxLength(64);
+        });
+        modelBuilder.Entity<MikroTikFlowEntity>(e =>
+        {
+            e.ToTable("mikrotik_flows");
+            e.HasKey(x => new { x.DeviceId, x.AtUtc });
+            e.HasOne<NetworkDeviceEntity>().WithMany().HasForeignKey(x => x.DeviceId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<ConfigBackupEntity>(e =>
         {
@@ -601,6 +687,18 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasIndex(x => x.AtUtc);
             e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
         });
+        modelBuilder.Entity<TemplateEntity>(e =>
+        {
+            e.ToTable("templates");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.Kind, x.BuiltIn }).IsUnique();
+            e.Property(x => x.Kind).HasMaxLength(20);
+            e.Property(x => x.BuiltIn).HasMaxLength(40);
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.Hint).HasMaxLength(300);
+            e.Property(x => x.Json).HasColumnType("jsonb");
+            e.Property(x => x.UpdatedBy).HasMaxLength(64);
+        });
         modelBuilder.Entity<CheckPackageEntity>(e =>
         {
             e.ToTable("check_packages");
@@ -645,8 +743,15 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasKey(x => new { x.CheckId, x.AgentId });
             e.HasIndex(x => x.AgentId);
             e.Property(x => x.By).HasMaxLength(64);
+            // Wie beim letzten Stand ohne Fremdschlüssel auf das Gerät.
             e.HasOne<CheckEntity>().WithMany().HasForeignKey(x => x.CheckId).OnDelete(DeleteBehavior.Cascade);
-            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<CheckMemoryEntity>(e =>
+        {
+            e.ToTable("check_memories");
+            e.HasKey(x => new { x.CheckId, x.DeviceId });
+            e.Property(x => x.Json).HasColumnType("jsonb");
+            e.HasOne<CheckEntity>().WithMany().HasForeignKey(x => x.CheckId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<CheckStateEntity>(e =>
         {
@@ -668,7 +773,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasIndex(x => new { x.CheckId, x.DeviceId }).IsUnique().AreNullsDistinct(false).HasFilter("ended_utc IS NULL").HasDatabaseName("ix_check_alarms_open");
             e.Property(x => x.HandledBy).HasMaxLength(100);
             e.Property(x => x.HandledNote).HasMaxLength(500);
-            e.Property(x => x.EndReason).HasMaxLength(32);
+            e.Property(x => x.EndReason).HasMaxLength(200);
             e.HasOne<CheckEntity>().WithMany().HasForeignKey(x => x.CheckId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<CheckResultEntity>(e =>

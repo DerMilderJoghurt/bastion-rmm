@@ -10,7 +10,7 @@
     const toast = (text, ok) => window.bastionToast(text, ok ? 'ok' : 'error', ok ? 5000 : 8000);
     // Paketquellen aus Erweiterungen (ab 0.68.5).
     const Sources = window.bastionSources || [];
-    const Names = { winget: 'Winget', ...Object.fromEntries(Sources.map(s => [s.id, s.name])), apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman', apk: 'APK', opkg: 'OPKG', pkg: 'pkg', opnsense: 'OPNsense', truenas: 'TrueNAS', plugin: 'Unraid', brew: 'Homebrew', cask: 'Homebrew', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate', flathub: 'Flathub', office: 'Office' };
+    const Names = { winget: 'Winget', ...Object.fromEntries(Sources.map(s => [s.id, s.name])), apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman', apk: 'APK', opkg: 'OPKG', pkg: 'pkg', opnsense: 'OPNsense', homeassistant: 'Home Assistant', truenas: 'TrueNAS', plugin: 'Unraid', brew: 'Homebrew', cask: 'Homebrew', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate', flathub: 'Flathub', office: 'Office' };
     let offline = false, state = null, tab = null, timer = null, searchTimer = null, searchSeq = 0, lastError = null, detail = null;
     // Homebrew kennt zwei Arten von Paketen, beide stehen in einem Reiter (ab 0.80.0). Installiert wird immer mit der Art der Zeile.
     const groupOf = m => m === 'cask' ? 'brew' : m, inTab = m => groupOf(m) === tab, sources = () => (state?.managers || []).filter(inTab), sourceOf = a => a.source && inTab(a.source) ? a.source : tab;

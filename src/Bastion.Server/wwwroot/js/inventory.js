@@ -66,10 +66,10 @@
 
     // ---- Software ----
     const Badges = { dpkg: 'outline', rpm: 'outline', flatpak: 'brand', snap: 'brand' };
-    const SourceText = { msi: 'MSI', msi32: 'MSI (32 Bit)', exe: 'Setup', exe32: 'Setup (32 Bit)', dpkg: 'APT', rpm: 'RPM', flatpak: 'Flatpak', snap: 'Snap', apk: 'APK', opkg: 'OPKG', pkg: 'pkg', plugin: 'Plugin', app: 'App', brew: 'Homebrew (Terminal)', cask: 'Homebrew (App)', agent: 'Bastion' };
+    const SourceText = { msi: 'MSI', msi32: 'MSI (32 Bit)', exe: 'Setup', exe32: 'Setup (32 Bit)', dpkg: 'APT', rpm: 'RPM', flatpak: 'Flatpak', snap: 'Snap', apk: 'APK', opkg: 'OPKG', pkg: 'pkg', plugin: 'Plugin', homeassistant: 'Home Assistant', app: 'App', brew: 'Homebrew (Terminal)', cask: 'Homebrew (App)', agent: 'Bastion' };
     // Abgleich mit der Paketverwaltung (nur wenn das Gerät online ist; ab 0.22.0, Linux/macOS und „Aktualisieren“ ab 0.23.0).
     const appsWanted = root.dataset.apps === '1', windows = root.dataset.os === 'windows', canInstall = root.dataset.canInstall === '1';
-    const MgrName = { winget: 'Winget', ...Object.fromEntries((window.bastionSources || []).map(s => [s.id, s.name])), apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman', apk: 'APK', opkg: 'OPKG', pkg: 'pkg', opnsense: 'OPNsense', truenas: 'TrueNAS', plugin: 'Unraid', brew: 'Homebrew', cask: 'Homebrew', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate', office: 'Office' };
+    const MgrName = { winget: 'Winget', ...Object.fromEntries((window.bastionSources || []).map(s => [s.id, s.name])), apt: 'APT', dnf: 'DNF', zypper: 'Zypper', pacman: 'Pacman', apk: 'APK', opkg: 'OPKG', pkg: 'pkg', opnsense: 'OPNsense', homeassistant: 'Home Assistant', truenas: 'TrueNAS', plugin: 'Unraid', brew: 'Homebrew', cask: 'Homebrew', snap: 'Snap', flatpak: 'Flatpak', mau: 'Microsoft AutoUpdate', office: 'Office' };
     let apps = null, managers = [], extras = [], matches = new Map(), adopting = null, compared = new Set(), searching = false, queue = false;
     const Queue = window.bastionInstalls;
     const takeApps = d => { apps = d.apps || []; managers = d.managers || []; extras = d.extras || []; compared = new Set(d.compared || []); searching = !!d.job; queue = !!d.queue; matches = new Map((d.matches || []).map(c => [c.app, c])); };
@@ -190,7 +190,8 @@
         return tr;
     }
     // ---- Neu installieren (ab 0.80.0) ----
-    const Again = kind === 'software' ? window.bastionReinstall : null, marked = new Set();
+    /** Fehlt die Spalte mit den Kästchen im Kopf, installiert der Agent auf diesem System nichts. */
+    const Again = kind === 'software' && $('[data-inv-all]') ? window.bastionReinstall : null, marked = new Set();
     /** „quelle:paket“, wenn eine Paketverwaltung das Programm kennt, sonst leer. */
     function packageOf(s) {
         const [pre, id] = (s.id || '').split('|');

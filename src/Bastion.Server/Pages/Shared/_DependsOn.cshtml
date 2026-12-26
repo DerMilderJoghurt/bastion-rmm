@@ -1,0 +1,13 @@
+@using Bastion.Server.Topology
+@model Bastion.Server.Pages.Shared.DependsOnBox
+<form method="post" asp-antiforgery="true" action="@Model.Action" class="dep-form">
+    <label class="field">Hängt ab von
+        <select name="parent" class="select" disabled="@(!Model.CanEdit)" onchange="this.form.requestSubmit()">
+            <option value="" selected="@(Model.Wish is null)">@(Model.Found is { } found ? Texts.Say($"Von selbst: {found}") : Texts.Say("Von selbst: nichts erkannt"))</option>
+            <option value="@Dependencies.Nothing" selected="@(Model.Wish == Dependencies.Nothing)">Von keinem Gerät</option>
+            @foreach (var (id, name) in Model.Options) { <option value="@id" selected="@(Model.Wish == id)">@Data(name)</option> }
+        </select>
+    </label>
+    <p class="muted fine">Fällt das gewählte Gerät aus, meldet nur dieses einen Alarm.@if (Model.Children.Count > 0) { <br /><span>@(Model.Children.Count == 1 ? "An diesem hier hängt:" : "An diesem hier hängen:")</span><text> @for (var i = 0; i < Model.Children.Count && i < 5; i++) { var c = Model.Children[i]; if (i > 0) {<text>, </text>}<a href="@c.Url">@Data(c.Name)</a> }@if (Model.Children.Count > 5) { <text> und @(Model.Children.Count - 5) weitere</text> }.</text> }</p>
+    @if (Model.Blocked is { } blocked) { <p class="fine"><span class="badge warn">Ohne Alarm</span> <a href="@blocked.By.Url">@Data(blocked.By.Name)</a> ist seit @blocked.Since.ToLocalTime().ToString("dd.MM.yyyy, HH:mm") nicht erreichbar.</p> }
+</form>

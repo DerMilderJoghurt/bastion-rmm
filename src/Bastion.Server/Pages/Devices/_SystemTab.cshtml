@@ -8,6 +8,7 @@
     var d = Model.Device;
     // An der Firewall sucht man zuerst das, was nur sie hat.
     if (Bastion.Server.Agents.SmallAgents.IsFirewall(d)) areas = [.. areas.OrderBy(a => a.Group != SystemAreas.Firewall)];
+    if (Bastion.Server.Agents.SmallAgents.IsHomeAssistant(d)) areas = [.. areas.OrderBy(a => a.Group != SystemAreas.HomeAssistant)];
 }
 <div class="live-tab sys-grid" data-system data-base="/devices/@d.Id" data-id="@d.Id" data-name="@d.Hostname" data-computer="@(d.SystemHostname ?? d.Hostname)" data-platform="@d.OsPlatform" data-online="@(Model.Online ? 1 : 0)" data-ops="@Model.SystemRights">
     <nav class="admin-nav sys-nav" aria-label="Bereiche">
@@ -47,4 +48,5 @@
 <script src="~/js/area-veeam.js" asp-append-version="true"></script>
 <script src="~/js/area-defender.js" asp-append-version="true"></script>
 <script src="~/js/area-firewall.js" asp-append-version="true"></script>
+<script src="~/js/area-homeassistant.js" asp-append-version="true"></script>
 <script src="~/js/system.js" asp-append-version="true"></script>

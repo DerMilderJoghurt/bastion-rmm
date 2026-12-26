@@ -3,6 +3,54 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.83.0] - 2026-12-26
+
+Agent version: 0.87.0, Bastion Connect: 1.17.2 (unchanged). Bastion extends the database on the first start.
+
+**Before you update:**
+- Network devices are queried by a device with an agent. SSH, REST, NetFlow and the new checks need agent version 0.87.0 on it.
+- The new permissions “Change MikroTik” and “MikroTik: commands, scripts and users” are only included in full access after the update.
+- Bastion can now change MikroTik routers. Try it first on a router you can also reach on site.
+
+### Added
+- **MikroTik routers**: view, configure and maintain them under “MikroTik” in the sidebar and on the device. Bastion reads RouterOS 6 and 7 via REST (from 7.1), SSH and SNMP, individually or at the same time.
+  - **View**: interfaces, bridge and VLANs, PoE, IP addresses, routes, DHCP, DNS, firewall and NAT, bandwidth, WireGuard, IPsec and dial-in, Wi-Fi, guest portal, users, scripts, schedules, certificates and log.
+  - **Change**: create, edit, turn on and off, move and delete entries. Bastion makes a backup first. If the router is no longer reachable after the change, it reverts it by itself after 5 minutes. Every change asks for confirmation and appears in the activity feed.
+  - **Backups**: every day and before every change, if something has changed, with a comparison of two states, download and restore.
+  - **Updates** for several routers in waves: first one, then more and more. After an error the job stops.
+  - **Templates** with placeholders can be applied to many routers. Five are built in, including basic firewall protection and a guest portal.
+  - **Set up new routers**: Bastion creates its own user on the router, turns on REST with a certificate and adds the router. It finds other MikroTik devices on the network through the routers’ neighbours.
+  - **Wireless**: channels of all routers compared, nearby networks and devices with a weak signal.
+  - **Traffic per device** via NetFlow: who transfers how much, with what and where to. Off until you turn it on.
+  - **Vouchers** for the guest portal can be created and printed.
+  - **Tools**: ping, traceroute, wake devices, turn PoE off and on, restart and your own commands.
+- **Monitor network devices over SSH**: Bastion now also reads switches, firewalls, routers and NAS devices without an agent over SSH, instead of or in addition to SNMP. Tick “SSH” when adding the device and sign in with a password or a private key.
+  - Linux and FreeBSD (including OpenWrt, UniFi, NAS and OPNsense), Cisco, Arista, HP and Aruba, Huawei, Juniper and Fortinet are recognized.
+  - Depending on the device, Bastion shows model, version, serial number, load, temperature, fans, power supplies, volumes, interfaces and traffic. The checks for network devices use these values.
+  - Bastion remembers the SSH key of the device at the first sign-in. If the device later presents a different one, Bastion stops signing in until you accept the new key on the device page.
+  - Outdated encryption methods can be allowed per device for older equipment.
+- **Home Assistant**: New “Bastion Agent” app for Home Assistant OS. “Install agent”, “Home Assistant” lists everything you need to copy, and you do not have to open any ports. Bastion shows versions, apps, backups and notices, installs updates for Home Assistant and its apps, starts backups and apps, reads logs and restarts the device. Before every update of Home Assistant Core or an app, the agent creates a backup.
+- **20 new sensors for checks**, until now there was only ping:
+  - **Network**: network interface, line quality, internet access, VPN tunnel, DNS server, DHCP server, IP conflicts, switch, devices on the ports, Wi-Fi access point and biggest consumers.
+  - **Devices**: device condition, storage and disks with a forecast, UPS, printer, firmware with known vulnerabilities and security.
+  - **Services**: service and port, certificate and open ports from outside. Only the device’s own public address is checked.
+  - “Network interface” reports errors, dropped packets, outages, a different speed, high load, data volumes and unusually high or low traffic, for network devices with and without an agent. The check learns what is usual in the first days.
+  - If a device does not support something, the check shows “Not available” instead of an error.
+- **Network traffic and interfaces** are also shown for “Network device with agent”, with a history as for devices without an agent.
+- **Templates for check packages**: when creating one, choose for example “MikroTik router”, “NAS” or “UPS” and then adjust the checks. Under “Templates” you can create, change and delete your own templates for check packages and assignments, including the built-in ones.
+- **Dependencies**: if a router or switch fails, only it raises an alarm, the devices behind it stay quiet. Bastion recognizes what a device depends on, and you can change it on the “Monitoring” card.
+- **Regular maintenance windows** for customers, sites and devices. Maintenance mode then turns on and off by itself.
+- **Outage report** per site: outages of the internet connection with start, duration and availability, to copy, print or download as CSV for the provider.
+- **VPN into the agent network**: the “All” button selects all networks at once.
+
+### Changed
+- **Install agent**: “For unattended runs” is ticked every time the dialog opens and can be cleared.
+- **Permissions**: The event viewer permission also covers Home Assistant logs, and the permission to start backups also covers its backups. Starting and stopping apps needs the permission to control services. The permission to back up firewall settings also covers MikroTik backups.
+
+### Fixed
+- **Updates**: The tab stayed empty on OPNsense, Alpine and OpenWrt even though the agent had reported updates.
+- **Software**: Values in the table were shifted by one column when the agent cannot install software on the device.
+
 ## [0.82.2] - 2026-12-25
 
 Agent version: 0.86.2, Bastion Connect: 1.17.2 (unchanged). Bastion adjusts the database on the first start.

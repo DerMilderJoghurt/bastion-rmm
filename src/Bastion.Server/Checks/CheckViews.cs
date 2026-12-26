@@ -17,7 +17,7 @@ public static class CheckViews
     {
         id = m.Id, title = m.Name, category = m.Category, text = m.Description, icon = m.Icon, tags = m.Tags ?? [], interval = m.IntervalSeconds, live = m.LiveSeconds, liveSettings = m.LiveSettings, subject = m.Subject, start = Start(checks.Sensors.Starts.For(m)), own = checks.Sensors.Starts.Own(m.Id) is not null, runs = platform is null || m.Runs(platform),
         fields = m.Fields.Select(f => new { key = f.Key, label = f.Label, type = f.Type, usual = f.Default, required = f.Required, min = f.Min, max = f.Max, unit = f.Unit, hint = f.Hint, placeholder = f.Placeholder, choices = f.Choices?.Select(c => new { value = c.Value, label = c.Label }) }),
-        values = m.Values.Select(x => new { key = x.Key, label = x.Label, unit = x.Unit, decimals = x.Decimals }),
+        server = m.Server, network = m.Network, values = m.Values.Select(x => new { key = x.Key, label = x.Label, unit = x.Unit, decimals = x.Decimals }),
         limits = m.Limits.Select(l => new { key = l.Key, label = l.Label, value = l.Value, level = l.Level, usual = l.Default, below = l.Below, min = l.Min, max = l.Max }),
         view = new { title = m.View.Title, main = m.View.Main, lines = m.View.Lines.Select(l => new { value = l.Value, label = l.Label }), tiles = m.View.Tiles.Select(t => new { label = t.Label, value = t.Value, of = t.Of }) },
     };
@@ -50,7 +50,7 @@ public static class CheckViews
         var latest = check.Live && c.Runs && !idle && by is { } agent ? checks.Recent(check.Id, agent).LastOrDefault() : null;
         if (latest?.AtUtc <= state?.AtUtc) latest = null;
         var alarm = alarms.Open.GetValueOrDefault(check.Id);
-        var (status, quiet) = Shown(c, state, alarm is not null, alarms.Maintenance, alarms.Closed.TryGetValue(check.Id, out var closed) ? closed : null);
+        var (status, quiet) = Shown(c, state, alarm is not null, alarms.Maintenance, alarms.Closed.TryGetValue(check.Id, out var closed) ? closed : null, alarms.Behind);
         var alarmed = !idle && status is "bad" or "warn" or "unknown";
         return new(check.Id, check.Name, check.Sensor, sensor?.Name ?? check.Sensor, Subject(sensor, check), idle ? Unchecked : status, idle ? away : latest?.Message ?? state?.Message,
             latest?.AtUtc ?? state?.AtUtc, alarmed && alarm is not null ? alarm.StartedUtc : state is { Status: not CheckStateEntity.Pending } ? state.SinceUtc : null, idle ? Unchecked : state is null ? null : Status(state.Measured), state?.Streak ?? 0,
@@ -64,12 +64,12 @@ public static class CheckViews
     /// <summary>Kunde oder Standort ist in Einrichtung (ab 0.80.0).</summary>
     public const string Setup = "setup";
     /// <summary>„Warnung“ und „Kritisch“ heißt überall: Es gibt einen Alarm. Sonst steht dort „Ohne Alarm“ mit dem Grund, das Ergebnis selbst bleibt im Verlauf.</summary>
-    public static (string Status, string? Reason) Shown(DeviceCheck c, CheckStateEntity? state, bool alarm, bool maintenance, DateTimeOffset? closed)
+    public static (string Status, string? Reason) Shown(DeviceCheck c, CheckStateEntity? state, bool alarm, bool maintenance, DateTimeOffset? closed, string? behind = null)
     {
         if (!c.Enabled) return ("off", null);
         if (c.Setup) return (Setup, null);
         if (state is null || !CheckStateEntity.Problem(state.Status) || alarm && !c.Silent) return (Status(state?.Status ?? CheckStateEntity.Pending), null);
-        return (Quiet, c.Silent ? "Alarm ausgeschaltet" : maintenance ? "In Wartung" : state is { Streak: 1, Measured: (short)SensorStatus.Unknown } ? "Einmaliger Aussetzer" : closed >= state.SinceUtc ? "Alarm geschlossen" : "Kein Alarm");
+        return (Quiet, c.Silent ? "Alarm ausgeschaltet" : maintenance ? "In Wartung" : behind is not null ? behind : state is { Streak: 1, Measured: (short)SensorStatus.Unknown } ? "Einmaliger Aussetzer" : closed >= state.SinceUtc ? "Alarm geschlossen" : "Kein Alarm");
     }
 
     /// <summary>Das überwachende Gerät ist nicht verbunden, also weiß gerade niemand, wie es um das Netzwerkgerät steht.</summary>
@@ -84,9 +84,9 @@ public static class CheckViews
     }
 
     /// <summary>Kürzel für die Oberfläche.</summary>
-    public static string Status(short status) => status switch { (short)SensorStatus.Ok => "ok", (short)SensorStatus.Warning => "warn", (short)SensorStatus.Error => "bad", CheckStateEntity.Pending => "pending", _ => "unknown" };
+    public static string Status(short status) => status switch { (short)SensorStatus.Ok => "ok", (short)SensorStatus.Warning => "warn", (short)SensorStatus.Error => "bad", (short)SensorStatus.NotAvailable => "na", CheckStateEntity.Pending => "pending", _ => "unknown" };
 
-    public static string StatusText(string status) => status switch { "ok" => "OK", "warn" => "Warnung", "bad" => "Kritisch", "pending" => "Ausstehend", "off" => "Deaktiviert", Quiet => "Ohne Alarm", Unchecked => "Nicht geprüft", Setup => Customers.Commissioning.Label, _ => "Unbekannt" };
+    public static string StatusText(string status) => status switch { "ok" => "OK", "warn" => "Warnung", "bad" => "Kritisch", "pending" => "Ausstehend", "na" => "Nicht verfügbar", "off" => "Deaktiviert", Quiet => "Ohne Alarm", Unchecked => "Nicht geprüft", Setup => Customers.Commissioning.Label, _ => "Unbekannt" };
 
     /// <param name="Before">Schon in der Sprache des Benutzers.</param>
     public sealed record Difference(string What, [property: AsIs] string Before, [property: AsIs] string After);
@@ -103,9 +103,9 @@ public static class CheckViews
     /// <summary>Meldung nach einem Lauf von Hand.</summary>
     public static (string Text, string Status) Summary(IReadOnlyList<CheckResultDto> results)
     {
-        var worst = results.Select(r => Status((short)r.Status)).OrderBy(s => s switch { "bad" => 0, "warn" => 1, "unknown" => 2, _ => 3 }).FirstOrDefault() ?? "unknown";
+        var worst = results.Select(r => Status((short)r.Status)).OrderBy(s => s switch { "bad" => 0, "warn" => 1, "unknown" => 2, "ok" => 3, _ => 4 }).FirstOrDefault() ?? "unknown";
         if (results.Count == 1) return ($"{StatusText(worst)}: {results[0].Message}", worst);
-        var counts = results.GroupBy(r => Status((short)r.Status)).OrderBy(g => g.Key switch { "bad" => 0, "warn" => 1, "unknown" => 2, _ => 3 }).Select(g => $"{g.Count()} {StatusText(g.Key)}");
+        var counts = results.GroupBy(r => Status((short)r.Status)).OrderBy(g => g.Key switch { "bad" => 0, "warn" => 1, "unknown" => 2, "ok" => 3, _ => 4 }).Select(g => $"{g.Count()} {StatusText(g.Key)}");
         return ($"{results.Count} Checks ausgeführt: {string.Join(", ", counts)}", worst);
     }
 }

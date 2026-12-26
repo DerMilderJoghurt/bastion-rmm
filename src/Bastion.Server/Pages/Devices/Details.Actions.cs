@@ -292,6 +292,16 @@ public sealed partial class DetailsModel
         return Done(id, new(true, on ? "Das Gerät wird überwacht." : "Das Gerät wird nicht mehr überwacht."));
     }
 
+    /// <summary>„Hängt ab von“ (ab 0.83.0).</summary>
+    public async Task<IActionResult> OnPostDependsOnAsync(Guid id, Guid? parent, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesConfigure, track: true, ct);
+        if (agent is null) return denied!;
+        if (await dependencies.SetAsync(db, id, parent, p => agent.DependsOnId = p, ct) is not { } text) return BadRequest();
+        await audit.WriteAsync("device.depends", agent, text, ct);
+        return Done(id, new(true, "Gespeichert."));
+    }
+
     public async Task<IActionResult> OnPostTimeZoneAsync(Guid id, string? timezone, CancellationToken ct)
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesConfigure, track: false, ct);

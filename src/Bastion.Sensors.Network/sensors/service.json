@@ -1,0 +1,191 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "service",
+  "name": "Dienst und Port",
+  "version": "1.0.0",
+  "minServer": "0.83.0",
+  "minAgent": "0.87.0",
+  "entry": "Bastion.Sensors.Network.ServiceSensor",
+  "category": "Netzwerk",
+  "description": "Prüft, ob ein Dienst antwortet: Weboberfläche, SSH oder ein beliebiger Port. Auf Wunsch muss ein bestimmter Text vorkommen.",
+  "icon": "M12 3v5M12 16v5M5 8h14v8H5zM9 12h.01M15 12h.01",
+  "tags": [],
+  "intervalSeconds": 300,
+  "timeoutSeconds": 60,
+  "liveSeconds": 15,
+  "confirm": 2,
+  "network": true,
+  "subject": "address",
+  "fields": [
+    {
+      "key": "address",
+      "label": "Adresse",
+      "type": "host",
+      "hint": "Leer = das Netzwerkgerät selbst, bei Geräten mit Agent das Gerät, auf dem er läuft.",
+      "placeholder": "zum Beispiel 192.0.2.1 oder server.example.com"
+    },
+    {
+      "key": "kind",
+      "label": "Art",
+      "type": "choice",
+      "default": "https",
+      "choices": [
+        {
+          "value": "https",
+          "label": "Webseite (HTTPS)"
+        },
+        {
+          "value": "http",
+          "label": "Webseite (HTTP)"
+        },
+        {
+          "value": "ssh",
+          "label": "SSH"
+        },
+        {
+          "value": "tcp",
+          "label": "Anderer Port"
+        }
+      ]
+    },
+    {
+      "key": "port",
+      "label": "Port",
+      "type": "number",
+      "min": 1,
+      "max": 65535,
+      "hint": "Leer = der übliche. Bei „Anderer Port“ nötig."
+    },
+    {
+      "key": "path",
+      "label": "Pfad",
+      "type": "text",
+      "hint": "Nur bei Webseiten.",
+      "placeholder": "/"
+    },
+    {
+      "key": "expect",
+      "label": "Erwarteter Text",
+      "type": "text",
+      "hint": "Muss in der Antwort vorkommen. Leer = egal."
+    },
+    {
+      "key": "status",
+      "label": "Erwarteter Status",
+      "type": "number",
+      "min": 100,
+      "max": 599,
+      "hint": "Nur bei Webseiten. Leer = alles außer Fehlern."
+    },
+    {
+      "key": "timeout",
+      "label": "Zeitlimit",
+      "type": "number",
+      "min": 100,
+      "max": 30000,
+      "default": "5000",
+      "unit": "ms"
+    }
+  ],
+  "values": [
+    {
+      "key": "time",
+      "label": "Antwortzeit",
+      "unit": "ms",
+      "decimals": 0
+    },
+    {
+      "key": "status",
+      "label": "HTTP-Status",
+      "decimals": 0
+    }
+  ],
+  "limits": [
+    {
+      "key": "timeWarning",
+      "label": "Warnung ab Antwortzeit",
+      "value": "time",
+      "level": "warning",
+      "min": 1,
+      "max": 60000
+    },
+    {
+      "key": "timeError",
+      "label": "Kritisch ab Antwortzeit",
+      "value": "time",
+      "level": "error",
+      "min": 1,
+      "max": 60000
+    }
+  ],
+  "view": {
+    "title": "Antwortzeit",
+    "main": "time",
+    "lines": [
+      {
+        "value": "time",
+        "label": "Antwortzeit"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Letzte",
+        "value": "time",
+        "of": "last"
+      },
+      {
+        "label": "Ø (Zeitraum)",
+        "value": "time",
+        "of": "avg"
+      },
+      {
+        "label": "Max (Zeitraum)",
+        "value": "time",
+        "of": "max"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Dienst und Port": "Service and port",
+      "Netzwerk": "Network",
+      "Prüft, ob ein Dienst antwortet: Weboberfläche, SSH oder ein beliebiger Port. Auf Wunsch muss ein bestimmter Text vorkommen.": "Checks whether a service responds: web interface, SSH or any port. Optionally a certain text must appear.",
+      "Adresse": "Address",
+      "Leer = das Netzwerkgerät selbst, bei Geräten mit Agent das Gerät, auf dem er läuft.": "Empty = the network device itself, on devices with an agent the device it runs on.",
+      "zum Beispiel 192.0.2.1 oder server.example.com": "for example 192.0.2.1 or server.example.com",
+      "Art": "Type",
+      "Webseite (HTTPS)": "Website (HTTPS)",
+      "Webseite (HTTP)": "Website (HTTP)",
+      "Anderer Port": "Other port",
+      "Leer = der übliche. Bei „Anderer Port“ nötig.": "Empty = the usual one. Required for “Other port”.",
+      "Pfad": "Path",
+      "Nur bei Webseiten.": "Only for websites.",
+      "Erwarteter Text": "Expected text",
+      "Muss in der Antwort vorkommen. Leer = egal.": "Must appear in the response. Empty = does not matter.",
+      "Erwarteter Status": "Expected status",
+      "Nur bei Webseiten. Leer = alles außer Fehlern.": "Only for websites. Empty = anything except errors.",
+      "Zeitlimit": "Timeout",
+      "Antwortzeit": "Response time",
+      "HTTP-Status": "HTTP status",
+      "Warnung ab Antwortzeit": "Warning from response time",
+      "Kritisch ab Antwortzeit": "Critical from response time",
+      "Letzte": "Latest",
+      "Ø (Zeitraum)": "Avg (period)",
+      "Max (Zeitraum)": "Max (period)",
+      "{0} erreichbar, {1} ms": "{0} reachable, {1} ms",
+      "{0} antwortet mit Status {1}, {2} ms": "{0} responds with status {1}, {2} ms",
+      "{0} antwortet mit Status {1}": "{0} responds with status {1}",
+      "{0} antwortet ohne den erwarteten Text": "{0} responds without the expected text",
+      "{0} ist offen, dort antwortet aber kein SSH": "{0} is open, but no SSH responds there",
+      "Bitte einen Port angeben.": "Please enter a port.",
+      "Der Pfad ist ungültig.": "The path is invalid.",
+      "{0} antwortet nicht: {1}": "{0} does not respond: {1}",
+      "der Name ließ sich nicht auflösen": "the name could not be resolved",
+      "Verbindung abgelehnt": "connection refused",
+      "Zeit abgelaufen": "timed out",
+      "nicht erreichbar": "not reachable",
+      "Verbindung abgebrochen": "connection closed"
+    }
+  }
+}

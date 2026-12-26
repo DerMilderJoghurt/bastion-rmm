@@ -10,7 +10,6 @@ import (
 	"maps"
 	"math/rand/v2"
 	"net"
-	"os"
 	"runtime"
 	"runtime/debug"
 	"slices"
@@ -286,7 +285,7 @@ func merge(into map[string]json.RawMessage, values map[string]any) error {
 var sumNames = map[string]string{"software": "sw.list", "services": "svc.list", "users": "users.list"}
 
 func collectInventory(ctx context.Context, full bool) *inventory {
-	host, _ := os.Hostname()
+	host := hostName()
 	memory, _ := memoryState()
 	i := &inventory{
 		Hostname: tool.Clip(tool.Clean(host), 255), OsPlatform: osPlatform, OsDescription: tool.Clip(osDescription(), 255), OsVersion: tool.Clip(reportedVersion(), 64),
@@ -485,7 +484,7 @@ func collectDetails() systemDetails {
 	if boot := bootTime(); !boot.IsZero() {
 		d.BootTimeUtc = tool.Ptr(boot.UTC().Truncate(time.Second))
 	}
-	d.TimeZone = tool.Ptr(tool.ZoneName())
+	d.TimeZone = tool.Ptr(tool.ZoneName()) // Home Assistant gibt seiner App die Zeitzone mit
 	d.Virtualization = tool.Optional(virtualKind())
 	return d
 }
@@ -511,7 +510,7 @@ func adapters() []adapter {
 	}
 	var result []adapter
 	for _, i := range list {
-		if i.Flags&net.FlagLoopback != 0 {
+		if i.Flags&net.FlagLoopback != 0 || system() == "homeassistant" && haInternal(i.Name) {
 			continue
 		}
 		a := adapter{Interface: i}
@@ -599,6 +598,10 @@ func adapterType(name string) string {
 
 func resolver() (n systemNetwork) {
 	n = systemNetwork{DNS: []string{}, Suffixes: []string{}, Routes: []route{}, Hosts: []hostEntry{}}
+	if system() == "homeassistant" {
+		n.DNS = haNameservers()
+		return n
+	}
 	file := "/etc/resolv.conf"
 	// OpenWrt fragt sich selbst und merkt sich die Server des Anbieters hier.
 	if system() == "openwrt" && tool.Exists("/tmp/resolv.conf.d/resolv.conf.auto") {
@@ -634,6 +637,9 @@ func collectSystemNetwork() *systemNetwork {
 		n.Routes = []route{}
 	}
 	n.Routes = n.Routes[:min(len(n.Routes), 500)]
+	if system() == "homeassistant" {
+		return &n // die Datei gehört nur dem Container
+	}
 	for _, line := range tool.ReadLines("/etc/hosts") {
 		line, _, _ = strings.Cut(line, "#")
 		f := strings.Fields(line)
@@ -671,6 +677,9 @@ func sortPorts(list []openPort) []openPort {
 // ---- Benutzer ----
 
 func collectUsers() *localUsers {
+	if system() == "homeassistant" {
+		return nil // im Container gibt es nur dessen eigene
+	}
 	return parseUsers(tool.ReadLines("/etc/passwd"), tool.ReadLines("/etc/group"), lockedAccounts())
 }
 

@@ -1,6 +1,7 @@
 using Bastion.Server.Assignments;
 using Bastion.Server.Customers;
 using Bastion.Server.Data;
+using Bastion.Server.Templates;
 using Bastion.Server.Users;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -10,11 +11,12 @@ namespace Bastion.Server.Pages.Assignments;
 
 /// <summary>Zuweisungen (ab 0.28.0): Liste.</summary>
 [RequirePermission(Permissions.AssignmentsView)]
-public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, AuditLog audit, AssignmentActions actions, AssignmentUsage usage, AssignmentStore store, AssignmentTransfer transfer, AssignmentReview review) : PageModel
+public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, AuditLog audit, AssignmentActions actions, AssignmentUsage usage, AssignmentStore store, AssignmentTransfer transfer, AssignmentReview review, TemplateStore templates) : PageModel
 {
     /// <param name="Then">Was die Zuweisung auslöst, in Worten.</param>
     public sealed record Row(Guid Id, string Name, int Priority, string Type, bool Active, int Uses, int Rules, string Then, bool Pilot, int Devices, IReadOnlyList<string> Tags);
 
+    public IReadOnlyList<TemplateInfo> Templates { get; private set; } = [];
     public IReadOnlyList<Row> Rules { get; private set; } = [];
     public bool CanEdit { get; private set; }
 
@@ -23,6 +25,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
         // Bis zur 0.76.0 standen die Check-Pakete auf dieser Seite.
         if (section == "packages") return Redirect("/check-packages");
         CanEdit = await CanEditAsync(ct);
+        if (CanEdit) Templates = await templates.ListAsync(TemplateStore.Assignment, ct);
         var used = await usage.LoadAsync(ct);
         var all = actions.All();
         var rules = await db.AssignmentRules.AsNoTracking().OrderBy(r => r.Name).ToListAsync(ct);
@@ -67,8 +70,8 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
         if (!await CanEditAsync(ct)) return Forbid();
         var clean = Validation.Clean(name, 200);
         if (clean.Length == 0) return Result(false, "Bitte einen Namen angeben.");
-        var filter = (AssignmentTemplate.List.FirstOrDefault(t => t.Key == template) ?? AssignmentTemplate.List[0]).Filter;
-        var (rule, _) = await store.CreateAsync(new(clean, 100, "all", true, true, [], [], [new(Guid.NewGuid(), null, filter)]), await userAccess.GetAsync(ct), User.Identity?.Name ?? "", "assignment.create", "", ct);
+        if (await templates.NewAssignmentAsync(template, clean, true, ct) is not { } state) return Result(false, "Die Vorlage gibt es nicht mehr.");
+        var (rule, _) = await store.CreateAsync(state, await userAccess.GetAsync(ct), User.Identity?.Name ?? "", "assignment.create", "", ct);
         return Result(true, "Angelegt.", new { id = rule.Id });
     }
 

@@ -1,0 +1,139 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "firmware",
+  "name": "Firmware",
+  "version": "1.0.0",
+  "minServer": "0.83.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Gerät",
+  "description": "Meldet neue Firmware oder ausstehende Updates und auf Wunsch jede Änderung der Version.",
+  "icon": "M12 3v12M8 11l4 4 4-4M4 21h16",
+  "tags": [],
+  "intervalSeconds": 21600,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": true,
+  "fields": [
+    {
+      "key": "update",
+      "label": "Neue Firmware melden",
+      "type": "switch",
+      "default": "true"
+    },
+    {
+      "key": "changed",
+      "label": "Geänderte Version melden",
+      "type": "switch",
+      "default": "false",
+      "hint": "Die Meldung bleibt einen Tag stehen."
+    },
+    {
+      "key": "holes",
+      "label": "Mit bekannten Schwachstellen vergleichen",
+      "type": "switch",
+      "default": "true",
+      "hint": "Geht bei MikroTik, QNAP, Synology, OPNsense, pfSense, FRITZ!Box, DrayTek und FortiGate."
+    }
+  ],
+  "values": [
+    {
+      "key": "newer",
+      "label": "Neue Version verfügbar",
+      "decimals": 0
+    },
+    {
+      "key": "holes",
+      "label": "Schwere Schwachstellen",
+      "decimals": 0
+    },
+    {
+      "key": "score",
+      "label": "Höchste Bewertung (CVSS)",
+      "decimals": 1
+    }
+  ],
+  "limits": [
+    {
+      "key": "holesWarning",
+      "label": "Warnung ab schweren Schwachstellen",
+      "value": "holes",
+      "level": "warning",
+      "default": 1,
+      "min": 1,
+      "max": 1000
+    },
+    {
+      "key": "scoreError",
+      "label": "Kritisch ab Bewertung (CVSS)",
+      "value": "score",
+      "level": "error",
+      "default": 9,
+      "min": 0.1,
+      "max": 10
+    }
+  ],
+  "view": {
+    "title": "Schwere Schwachstellen",
+    "main": "holes",
+    "lines": [
+      {
+        "value": "holes",
+        "label": "Schwachstellen"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Schwere Schwachstellen",
+        "value": "holes",
+        "of": "last"
+      },
+      {
+        "label": "Höchste Bewertung",
+        "value": "score",
+        "of": "last"
+      },
+      {
+        "label": "Neue Version",
+        "value": "newer",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "RouterBOOT {0} ist älter als RouterOS, ein Neustart nach dem Aktualisieren holt das nach": "RouterBOOT {0} is older than RouterOS, updating it and restarting fixes that",
+      "Gerät": "Device",
+      "Meldet neue Firmware oder ausstehende Updates und auf Wunsch jede Änderung der Version.": "Reports new firmware or pending updates and, if you like, every change of version.",
+      "Neue Firmware melden": "Report new firmware",
+      "Geänderte Version melden": "Report a changed version",
+      "Die Meldung bleibt einen Tag stehen.": "The message stays for a day.",
+      "Mit bekannten Schwachstellen vergleichen": "Compare with known vulnerabilities",
+      "Geht bei MikroTik, QNAP, Synology, OPNsense, pfSense, FRITZ!Box, DrayTek und FortiGate.": "Works with MikroTik, QNAP, Synology, OPNsense, pfSense, FRITZ!Box, DrayTek and FortiGate.",
+      "Neue Version verfügbar": "New version available",
+      "Schwere Schwachstellen": "Serious vulnerabilities",
+      "Höchste Bewertung (CVSS)": "Highest score (CVSS)",
+      "Warnung ab schweren Schwachstellen": "Warning from serious vulnerabilities",
+      "Kritisch ab Bewertung (CVSS)": "Critical from score (CVSS)",
+      "Schwachstellen": "Vulnerabilities",
+      "Höchste Bewertung": "Highest score",
+      "Neue Version": "New version",
+      "1 Update verfügbar": "1 update available",
+      "{0} Updates verfügbar": "{0} updates available",
+      "Neue Firmware {0} verfügbar": "New firmware {0} available",
+      "Neue Firmware verfügbar": "New firmware available",
+      "Firmware geändert: {0} zu {1}": "Firmware changed: {0} to {1}",
+      "Version {0}": "Version {0}",
+      "ob es eine neue gibt, sagt das Gerät nicht": "the device does not say whether there is a new one",
+      "Das Gerät nennt keine Version seiner Firmware.": "The device does not report its firmware version.",
+      "keine bekannte Schwachstelle": "no known vulnerability",
+      "keine schwere Schwachstelle bekannt": "no serious vulnerability known",
+      "{0} schwere Schwachstellen bekannt, darunter {1} ({2})": "{0} serious vulnerabilities known, including {1} ({2})",
+      "1 schwere Schwachstelle bekannt, darunter {0} ({1})": "1 serious vulnerability known: {0} ({1})",
+      "Dafür muss SNMP am Gerät eingeschaltet sein.": "This requires SNMP to be switched on for the device.",
+      "Die SNMP-Werte des Geräts werden gerade zum ersten Mal gelesen.": "The SNMP values of the device are being read for the first time."
+    }
+  }
+}

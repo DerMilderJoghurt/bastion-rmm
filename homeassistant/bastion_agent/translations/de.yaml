@@ -1,0 +1,10 @@
+configuration:
+  server:
+    name: Server-Adresse
+    description: Adresse deines Bastion-Servers, zum Beispiel https://rmm.example.com. Sie steht in Bastion unter „Agent installieren“, Home Assistant.
+  token:
+    name: Installations-Token
+    description: Das Token aus demselben Fenster in Bastion. Es legt fest, zu welchem Kunden und Standort dieses Gerät gehört.
+  fingerprint:
+    name: Fingerabdruck des Zertifikats
+    description: Nur nötig, wenn der Server ein selbst signiertes Zertifikat nutzt. Bastion zeigt ihn dann mit an.

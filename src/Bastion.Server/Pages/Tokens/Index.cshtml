@@ -118,7 +118,7 @@
         <div data-token-fields class="token-fields">
             <label class="field">Kunde <select class="select" name="customer" aria-label="Kunde"><option value="">Kunde wählen …</option></select></label>
             <label class="field">Standort <select class="select" name="site" aria-label="Standort" disabled><option value="">Erst einen Kunden wählen</option></select></label>
-            <label class="field">System <select class="select" name="os" aria-label="System"><option value="any">Alle</option><option value="windows">Windows</option><option value="macos">macOS</option><option value="linux">Linux</option><option value="small">OPNsense, NAS und andere</option></select></label>
+            <label class="field">System <select class="select" name="os" aria-label="System"><option value="any">Alle</option><option value="windows">Windows</option><option value="macos">macOS</option><option value="linux">Linux</option><option value="small">OPNsense, NAS und andere</option><option value="homeassistant">Home Assistant</option></select></label>
             <div class="token-pair">
                 <label class="field">Gültigkeit in Tagen <input type="number" name="days" min="0" max="365" step="1" value="30" /><span class="fine">0 = unbegrenzt gültig</span></label>
                 <label class="field">Maximale Verwendungen <input type="number" name="uses" min="1" max="100000" step="1" placeholder="unbegrenzt" /><span class="fine">So viele Geräte dürfen sich anmelden</span></label>
@@ -130,7 +130,7 @@
             <p class="fine">Kopiere das Token jetzt. Bastion speichert es nicht im Klartext und kann es später nicht mehr anzeigen.</p>
             <div class="install-field"><span>Token</span><code data-new-value></code><button type="button" class="icon-button" data-new-copy aria-label="Kopieren" data-tip="Kopieren"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg></button></div>
             <div class="install-field"><span>Server</span><code data-new-server></code><button type="button" class="icon-button" data-new-copy aria-label="Kopieren" data-tip="Kopieren"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg></button></div>
-            <details class="install-details">
+            <details class="install-details" data-new-details>
                 <summary>Befehl zum Installieren</summary>
                 <div data-new-commands class="token-fields"></div>
             </details>

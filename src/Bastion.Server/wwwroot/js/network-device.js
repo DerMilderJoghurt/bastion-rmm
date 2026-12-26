@@ -58,12 +58,31 @@
             const set = (selector, on) => $$(selector).forEach(e => { e.hidden = !on; });
             set('[data-nd-part=snmp]', field('Snmp').checked);
             set('[data-nd-part=tr064]', field('Tr064').checked);
+            set('[data-nd-part=ssh]', field('Ssh').checked);
+            set('[data-nd-part=rest]', field('Rest').checked);
+            $('[data-nd-plain-note]').hidden = field('RestTls').checked;
+            set('[data-nd-part=refresh]', field('Snmp').checked || field('Ssh').checked || field('Rest').checked);
+            const byKey = field('SshLogin').value === 'key';
+            set('[data-nd-ssh-key]', byKey); set('[data-nd-ssh-password]', !byKey);
             set('[data-nd-v2]', !v3); set('[data-nd-v3]', v3); set('[data-nd-auth]', auth); set('[data-nd-priv]', priv);
             $('[data-nd-weak-note]').hidden = !(auth && field('SnmpAuth').value === 'MD5' || priv && field('SnmpPrivacy').value === 'DES');
             field('RefreshMinutes').disabled = !field('AutoRefresh').checked;
         }
         form.addEventListener('change', show);
         show();
+        $('[data-nd-key-file]').addEventListener('change', async e => {
+            const file = e.target.files[0];
+            e.target.value = '';
+            if (!file) return;
+            if (file.size > 32768) { window.bastionToast('Das ist kein privater Schlüssel, die Datei ist zu groß.', 'error'); return; }
+            field('SshKey').value = await file.text();
+            field('SshKey').dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        // Üblicher Port je nach Verschlüsselung, solange niemand einen eigenen eingetragen hat.
+        field('RestTls').addEventListener('change', () => { const port = field('RestPort'); if (['80', '443', ''].includes(port.value)) port.value = field('RestTls').checked ? 443 : 80; });
+        for (const name of ['Host', 'RestPort', 'RestTls', 'Monitor']) field(name).addEventListener('input', () => { field('RestCertificate').value = ''; });
+        // Der Schlüssel des Geräts gehört zu dieser Adresse.
+        for (const name of ['Host', 'SshPort', 'Monitor']) field(name).addEventListener('input', () => { field('SshHostKey').value = ''; });
         // Ein früheres Testergebnis gilt nach einer Änderung nicht mehr.
         for (const type of ['input', 'change']) form.addEventListener(type, () => { result.hidden = true; });
 
@@ -80,6 +99,18 @@
                 row.append(el('span', 'nd-mark', busy ? '…' : l.ok ? '✓' : '✕'));
                 if (l.label) row.append(el('strong', '', l.label));
                 row.append(el('span', '', l.text));
+                if (l.key) field('SshHostKey').value = l.key;
+                if (l.certificate) field('RestCertificate').value = l.certificate;
+                if (l.other || l.otherCertificate) {
+                    const accept = el('button', 'button secondary small', l.other ? 'Neuen Schlüssel annehmen' : 'Neues Zertifikat annehmen');
+                    accept.type = 'button';
+                    accept.addEventListener('click', async () => {
+                        if (!await window.bastionConfirm(`${l.other ? 'Neuer Schlüssel' : 'Neues Zertifikat'}: ${l.other ?? l.otherCertificate}. Nimm das nur an, wenn du weißt, warum es sich geändert hat, etwa nach einem Werksreset oder Gerätetausch. Sonst könnte jemand das Kennwort abfangen.`, { title: 'Neuen SSH-Schlüssel annehmen?', ok: 'Annehmen' })) return;
+                        field(l.other ? 'SshHostKey' : 'RestCertificate').value = l.other ?? l.otherCertificate;
+                        test.click();
+                    });
+                    row.append(accept);
+                }
                 return row;
             }));
             result.hidden = false;

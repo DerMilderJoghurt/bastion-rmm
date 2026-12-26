@@ -45,6 +45,8 @@ public static class Permissions
     /// <summary>Weitere Netze eintragen, die ein Gerät erreicht (ab 0.80.0). Beim Kunden und Standort braucht es zusätzlich <see cref="CustomersEdit"/>.</summary>
     public const string NetworksEdit = "networks.edit";
     public const string RoutersControl = "routers.control";
+    public const string MikroTikManage = "mikrotik.manage";
+    public const string MikroTikCommand = "mikrotik.command";
     public const string EventsView = "events.view";
     public const string RegistryView = "registry.view";
     public const string RegistryEdit = "registry.edit";
@@ -132,7 +134,7 @@ public static class Permissions
         new(AgentsLog, "Geräte", "Agent-Log abrufen", "Die letzten Log-Zeilen des Agents ansehen und herunterladen.", true, [DevicesView]),
         new(DevicesSpeedTest, "Geräte", "Speedtest", "Geschwindigkeit der Internetverbindung vom Gerät aus messen und frühere Ergebnisse ansehen. Lastet die Leitung kurz aus und verbraucht Daten. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
         new(BitLockerView, "Geräte", "BitLocker-Schlüssel ansehen", "Wiederherstellungsschlüssel der Laufwerke anzeigen und kopieren. Damit lässt sich ein verschlüsseltes Laufwerk öffnen, deshalb hat es nach dem Update nur der Vollzugriff.", true, [DevicesView]),
-        new(ConfigBackup, "Geräte", "Firewall-Einstellungen sichern", "Einstellungen von OPNsense und pfSense sichern, herunterladen und Sicherungen löschen. Sie enthalten Kennwörter und private Schlüssel, deshalb hat es nach dem Update nur der Vollzugriff.", true, [DevicesView]),
+        new(ConfigBackup, "Geräte", "Firewall-Einstellungen sichern", "Einstellungen von OPNsense, pfSense und MikroTik sichern, herunterladen, zurückspielen und Sicherungen löschen. Sie enthalten Kennwörter und private Schlüssel, deshalb hat es nach dem Update nur der Vollzugriff.", true, [DevicesView]),
         new(BitLockerManage, "Geräte", "BitLocker steuern", "Laufwerke verschlüsseln und entschlüsseln, den Schutz anhalten und fortsetzen. Zeigt keine Schlüssel. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
         new(RemoteView, "Fernzugriff", "Bildschirm ansehen", "Fernwartung starten, nur zusehen.", true, [DevicesView]),
         new(RemoteControl, "Fernzugriff", "Gerät steuern", "Fernwartung mit Maus, Tastatur und Strg+Alt+Entf.", true, [RemoteView, DevicesView]),
@@ -149,7 +151,9 @@ public static class Permissions
         new(NetworksEdit, "Fernzugriff", "Weitere Netze eintragen", "Netze festlegen, die über das VPN ins Agent-Netzwerk zusätzlich erreichbar sind. Bei Kunden und Standorten braucht es dazu das Recht „Kunden bearbeiten“. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
         new(RemoteTunnel, "Fernzugriff", "URL im Agentennetz öffnen", "Webseiten von Geräten im Netz des Agents (Router, Drucker, NAS) über den Agent im Browser öffnen.", true, [DevicesView]),
         new(RoutersControl, "Fernzugriff", "Router steuern", "FRITZ!Box und andere Router über TR-064 steuern: neu starten, Internet neu verbinden, WLAN und Steckdosen schalten, Geräte wecken und sperren, Updates installieren, Portfreigaben ändern, Einstellungen sichern. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
-        new(EventsView, "Fernzugriff", "Ereignisanzeige", "Windows-Ereignisprotokolle des Geräts lesen.", true, [DevicesView]),
+        new(MikroTikManage, "Fernzugriff", "MikroTik ändern", "Einstellungen von MikroTik-Routern ändern: Firewall, Netze, DHCP, VPN, WLAN, Bandbreite und Gäste. Dazu neu starten, aktualisieren und Verbindungen trennen. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
+        new(MikroTikCommand, "Fernzugriff", "MikroTik: Befehle, Skripte und Benutzer", "Eigene Befehle an MikroTik-Router senden, Vorlagen anwenden, Skripte, Zeitpläne und Benutzer am Router ändern. Gibt volle Kontrolle über den Router. Nach dem Update nur im Vollzugriff enthalten.", true, [MikroTikManage, DevicesView]),
+        new(EventsView, "Fernzugriff", "Ereignisanzeige", "Ereignisprotokolle von Windows und Protokolle von Home Assistant lesen.", true, [DevicesView]),
         new(RegistryView, "Fernzugriff", "Registrierung ansehen", "Registrierungs-Editor öffnen, Schlüssel und Werte lesen.", true, [DevicesView]),
         new(RegistryEdit, "Fernzugriff", "Registrierung bearbeiten", "Werte und Schlüssel anlegen, ändern und löschen.", true, [RegistryView, DevicesView]),
         new(ProcessesView, "Taskmanager & Dienste", "Taskmanager ansehen", "Laufende Prozesse und die Auslastung des Geräts live ansehen.", true, [DevicesView]),
@@ -160,7 +164,7 @@ public static class Permissions
         new(SharesManage, "System am Gerät", "Freigaben ändern", "Ordner freigeben, Freigaben ändern und entfernen, dazu die Rechte an diesen Ordnern setzen. Damit lassen sich Daten eines Geräts für andere öffnen. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),
         new(ProfilesDelete, "System am Gerät", "Benutzerprofile löschen", "Unter Windows das Profil eines nicht angemeldeten Benutzers samt allen Dateien endgültig löschen. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),
         new(PrintersManage, "System am Gerät", "Drucker ändern", "Drucker umbenennen, freigeben, auf eine andere IP-Adresse umstellen, anhalten und löschen, Warteschlange leeren. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),
-        new(BackupStart, "System am Gerät", "Datensicherung starten", "Sicherungen von Veeam und Windows von Hand starten, auch als Vollbackup. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),
+        new(BackupStart, "System am Gerät", "Datensicherung starten", "Sicherungen von Veeam, Windows und Home Assistant von Hand starten, auch als Vollbackup. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),
         new(DefenderManage, "System am Gerät", "Defender-Ausnahmen ändern", "Festlegen, was der Virenschutz von Windows nicht prüft. Eine falsche Ausnahme lässt Schadsoftware durch. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),
         new(BackupWarnings, "System am Gerät", "Veeam-Platzwarnungen ändern", "Beim Veeam Agent für Windows einstellen, ab wann er bei wenig freiem Platz warnt, oder die Warnungen abschalten. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),
         new(DefaultAppsManage, "System am Gerät", "Standardprogramme vorgeben", "Unter Windows festlegen, womit Webseiten, E-Mail-Links, PDF- und andere Dateien aufgehen. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),

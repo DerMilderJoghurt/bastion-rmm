@@ -37,7 +37,8 @@ public static class InstallScripts
         // TLS 1.2 für ältere Windows-Versionen und die Windows-Anmeldung am Firmen-Proxy
         const string prepare = "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072; [Net.WebRequest]::DefaultWebProxy.Credentials = [Net.CredentialCache]::DefaultNetworkCredentials; ";
         var load = $"iwr -useb {InstallCommands.Ps(scriptUrl)}";
-        string Quiet(string option) => $"powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"{prepare}try {{ $s = ({load}).Content }} catch {{ Write-Host $_; exit 4 }}; & ([scriptblock]::Create($s)){option}; exit $LASTEXITCODE\"";
+        // Ohne ein einziges Dollarzeichen: Fügt jemand den Befehl in eine PowerShell ein, setzte die sonst ihre eigenen Variablen ein.
+        string Quiet(string option) => $"powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"{prepare}try {{ Set-Variable s ({load}).Content }} catch {{ Write-Host (Get-Variable _ -ValueOnly); exit 4 }}; & ([scriptblock]::Create((Get-Variable s -ValueOnly))){option}; exit (Get-Variable LASTEXITCODE -ValueOnly)\"";
         var start = $"powershell -ExecutionPolicy Bypass -File .\\{FileName(os)}";
         return new($"{prepare}{load} | iex", $"{prepare}& ([scriptblock]::Create(({load}).Content)) -Force", Quiet(""), Quiet(" -Force"), start, start + " -Force");
     }

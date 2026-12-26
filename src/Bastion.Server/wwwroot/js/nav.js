@@ -181,6 +181,7 @@
         showError('');
     }
     function updateRemove() {
+        dialog.dataset.system = os();
         const u = options?.uninstall?.[os()];
         if (!u) return;
         q('[data-remove-command]').textContent = quiet.checked ? u.quiet : u.command;
@@ -202,7 +203,9 @@
         const box = q('[data-install-arch]');
         box.className = 'install-note' + (pk.length ? '' : ' warn');
         box.textContent = pk.length
-            ? os() === 'small'
+            ? os() === 'homeassistant'
+            ? 'Für Home Assistant OS, zum Beispiel auf Home Assistant Green, Yellow, Raspberry Pi, Mini-PC oder in einer VM. Der Agent läuft dort als App. Bei Home Assistant in einem eigenen Docker-Container gibt es keine Apps, nimm dort „Linux“ für das Gerät darunter.'
+            : os() === 'small'
             ? 'Für OPNsense, pfSense, FreeBSD, OpenWrt, NAS von Synology, QNAP, Unraid und TrueNAS, Alpine und Linux ohne systemd. Der kleine Agent kann weniger als der große, zeigt dafür auch den Zustand der OPNsense und gibt das VPN ins Netz dahinter. Auf Linux mit systemd nimm „Linux“.'
             : `Das Skript wählt die passende Variante selbst: ${pk.map(p => p.arch).join(', ')}.`
             : 'Für dieses Betriebssystem liegt noch kein Agent-Paket auf dem Server.';
@@ -213,7 +216,7 @@
         const ok = !!siteSel.value && daysInput.value !== '' && d >= 0 && d <= (options?.maxDays || 365) && Number.isInteger(d);
         downloadBtn.disabled = !ok; showBtn.disabled = !ok;
         q('[data-install-days-label]').textContent = d === 0 && daysInput.value !== '' ? 'Tage (unbegrenzt gültig)' : d === 1 ? 'Tag' : 'Tage';
-        if (result && resultKey !== key()) { q('[data-install-result]').hidden = true; result = null; }
+        if (result && resultKey !== key()) { q('[data-install-result]').hidden = q('[data-app-result]').hidden = true; result = null; }
     }
     function fillSites() {
         const c = options.customers.find(x => x.id === customerSel.value);
@@ -238,7 +241,8 @@
         const siteId = e?.currentTarget?.dataset?.installSiteId || e?.siteId || '';
         showView('install');
         // Beim Öffnen immer an, auch wenn es beim letzten Mal abgewählt war.
-        quiet.checked = true; updateRemove();
+        quiet.checked = q('[data-install-quiet]').checked = true; updateRemove();
+        if (result) render(result);
         dialog.showModal();
         if (options) { preselect(siteId); return; }
         try {
@@ -279,7 +283,13 @@
         return result;
     }
     function render(r) {
-        const set = (s, v) => q(s).textContent = v;
+        const set = (s, v) => q(s).textContent = v, until = r.expires ? `· gültig bis ${new Date(r.expires).toLocaleString(bastionLang.dates, { dateStyle: 'short', timeStyle: 'short' })}` : '· unbegrenzt gültig';
+        if (r.insecure) showError('Achtung: Die Server-Adresse beginnt nicht mit https://. Token und Agent gehen dann unverschlüsselt über das Netz.');
+        if (r.app) {
+            set('[data-app-expires]', until); set('[data-app-repository]', r.app.repository); set('[data-app-server]', r.server); set('[data-app-token]', r.token); set('[data-app-fingerprint]', r.app.fingerprint || '');
+            q('[data-app-link]').href = r.app.addLink; q('[data-app-pinned]').hidden = !r.app.fingerprint; q('[data-app-result]').hidden = false;
+            return;
+        }
         const force = q('[data-install-force]').checked, quiet = q('[data-install-quiet]').checked;
         set('[data-install-oneliner]', r.commands[quiet ? (force ? 'quietForce' : 'quiet') : force ? 'force' : 'plain']);
         set('[data-install-url]', r.scriptUrl);
@@ -287,9 +297,11 @@
         set('[data-install-server]', r.server);
         set('[data-install-start]', force ? r.commands.startForce : r.commands.start);
         set('[data-install-script]', r.script);
-        set('[data-install-expires]', r.expires ? `· gültig bis ${new Date(r.expires).toLocaleString(bastionLang.dates, { dateStyle: 'short', timeStyle: 'short' })}` : '· unbegrenzt gültig');
+        set('[data-install-expires]', until);
         set('[data-install-hint]', quiet
-            ? (os() === 'windows' ? 'Als Startskript des Computers oder als geplante Aufgabe mit dem Konto SYSTEM ausführen. ' : 'Als root ausführen. ') + 'Darf bei jedem Start laufen, ein fertiges Gerät bleibt unverändert. Dafür ein unbegrenzt gültiges Token wählen. Der Rückgabewert nennt das Ergebnis (0 = der Agent läuft).'
+            ? (os() === 'windows' ? 'Geht von Hand in der PowerShell oder Eingabeaufforderung und unbeaufsichtigt als Startskript des Computers oder geplante Aufgabe mit dem Konto SYSTEM. Fehlen Administratorrechte, fragt das Skript per Benutzerkontensteuerung nach. '
+                : os() === 'small' ? AsRoot + ' ' : 'Geht von Hand im Terminal, dort fragt sudo nach dem Kennwort, und unbeaufsichtigt als root. ')
+                + 'Für den Einsatz bei jedem Start ein unbegrenzt gültiges Token wählen, ein fertiges Gerät bleibt unverändert. Der Rückgabewert nennt das Ergebnis (0 = der Agent läuft).'
             : os() === 'small' ? AsRoot
             : os() === 'windows'
             ? 'In einer PowerShell auf dem Gerät ausführen. Fehlen Administratorrechte, fragt das Skript per Benutzerkontensteuerung nach.'
@@ -297,14 +309,13 @@
         q('[data-install-file]').href = r.downloadUrl;
         q('[data-install-file]').setAttribute('download', r.fileName);
         q('[data-install-result]').hidden = false;
-        if (r.insecure) showError('Achtung: Die Server-Adresse beginnt nicht mit https://. Token und Agent gehen dann unverschlüsselt über das Netz.');
     }
     ['force', 'quiet'].forEach(x => q(`[data-install-${x}]`).addEventListener('change', () => { if (result) render(result); }));
     showBtn.addEventListener('click', async () => {
         showBtn.disabled = true;
         const r = await create();
         showBtn.disabled = false;
-        if (r) { render(r); q('[data-install-result]').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+        if (r) { render(r); q(r.app ? '[data-app-result]' : '[data-install-result]').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
     });
     downloadBtn.addEventListener('click', async () => {
         downloadBtn.disabled = true;

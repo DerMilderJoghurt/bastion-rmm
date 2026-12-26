@@ -113,9 +113,9 @@ public sealed partial class IndexModel
             if (d.Host != d.Ip && !System.Net.IPAddress.TryParse(d.Host, out _)) x["dns"] = d.Host;
             Put("custNo", _numbers.GetValueOrDefault(d.CustomerId));
             Put("manufacturer", data?.Tr064?.Manufacturer);
-            Put("model", data?.Tr064?.Model);
-            Put("serial", data?.Tr064?.Serial);
-            Put("osVersion", NetworkDevices.NetworkDeviceFormat.Firmware(data?.Tr064));
+            Put("model", data?.Tr064?.Model ?? data?.Ssh?.Model);
+            Put("serial", data?.Tr064?.Serial ?? data?.Ssh?.Serial);
+            Put("osVersion", NetworkDevices.NetworkDeviceFormat.Firmware(data?.Tr064) ?? data?.Ssh?.Version);
             Put("mac", d.Mac);
             Put("kind", NetworkDevices.NetworkDeviceKinds.Find(d.Kind).Label);
             x["created"] = d.CreatedUtc.ToString("o", CultureInfo.InvariantCulture);

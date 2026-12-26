@@ -1,0 +1,4 @@
+# Macht dieses Repository in Home Assistant zu einer Quelle für Apps. Die App selbst liegt unter homeassistant/bastion_agent.
+name: Bastion RMM
+url: https://github.com/DerMilderJoghurt/bastion-rmm
+maintainer: DerMilderJoghurt

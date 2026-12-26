@@ -103,7 +103,7 @@ public sealed class AssignmentReview(BastionDbContext db, AssignmentActions acti
         var (before, after) = (Hits(now), Hits(new(now.Entities, now.Actions, now.Types, next, now.Limits)));
         var packages = checks.Packages.Where(p => p.Enabled).ToList();
         async Task PlacesAsync(HashSet<(Guid Rule, Guid Device)> into, IReadOnlyList<AssignmentException>? globals)
-            => into.UnionWith((await checks.PlaceAsync(db, db.Agents.Where(a => a.RemovalRequestedUtc == null), packages, ct, globals)).SelectMany(d => d.Value.Select(p => (p.Package.Id, d.Key))));
+            => into.UnionWith((await checks.PlaceAllAsync(db, packages, ct, globals)).SelectMany(d => d.Value.Select(p => (p.Package.Id, d.Key))));
         await PlacesAsync(before, null);
         await PlacesAsync(after, next);
         var gone = before.Except(after).ToLookup(x => x.Rule);
@@ -129,7 +129,7 @@ public sealed class AssignmentReview(BastionDbContext db, AssignmentActions acti
         var before = AssignmentTargets.Of(now.Entities.Where(e => e.Id == id || e.PilotOf == id)).ToList();
         Guid Real(Guid x) => pilot?.GetValueOrDefault(x, x) ?? x;
         // Eine ausgeschaltete Zuweisung wirkt nicht, beim Einschalten kommen alle Geräte dazu.
-        var wasActive = now.Entities.First(e => e.Id == id).Active;
+        var wasActive = now.Entities.FirstOrDefault(e => e.Id == id)?.Active == true;
 
         List<Device> list = [];
         var counts = targets.ToDictionary(t => t.Id, _ => 0);

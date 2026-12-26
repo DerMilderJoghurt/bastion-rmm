@@ -166,14 +166,22 @@
             if (info.picks) { const own = picked.filter(k => k[0] === '='); store(OwnKey + target.id, own.length ? own : null); }
             choose({ ...target, nets: info.supported ? picked.join(',') : null });
         });
-        const update = () => { ok.disabled = ![...boxes.values()].some(b => b.i.checked); };
+        const usable = () => [...boxes].filter(([, b]) => !b.i.disabled), full = () => usable().every(([, b]) => b.i.checked);
+        const all = button('Alle', 'secondary small', () => { const on = !full(); usable().forEach(([k, b]) => { if (b.i.checked !== on) { b.i.checked = on; touched.add(k); } }); update(); });
+        const update = () => {
+            ok.disabled = ![...boxes.values()].some(b => b.i.checked);
+            all.hidden = usable().length < 2;
+            all.textContent = full() ? 'Keine' : 'Alle';
+        };
         const own = info.picks ? el('p', 'muted fine', 'Frage das Gerät nach seinen Netzen …') : line('=', 'Netz des Geräts', 'in dem es selbst hängt');
         if (info.picks) rows.append(own);
         extra.forEach(n => { line('+' + n.net, n.net, [n.description, window.bastionNetworks.origin(n, 'device')].filter(Boolean).join(' · '), 'extra').title = ''; });
         const notes = info.supported ? [] : [text(`Weitere Netze brauchen Agent ${info.needs}, installiert ist ${info.version}. Das Netz des Geräts geht schon.`, 'connect-warn')];
         const edit = button('Netze bearbeiten', 'secondary', () => { dialog.close(); window.bastionNetworks.open('device', target.id, () => askNetworks(target)); });
         if (info.picks) notes.push(text('Dieses Gerät trennt Netze voneinander. Das VPN verbindet deshalb nur, was du hier auswählst. Das Netz zum Internet steht nicht dabei.', 'muted'));
-        const view = show(heading, [text('Welche Netze soll das VPN einbinden?'), rows, ...notes], [...(info.canEdit ? [edit] : []), cancel(), ok]);
+        const top = el('div', 'connect-nets-head');
+        top.append(text('Welche Netze soll das VPN einbinden?'), all);
+        const view = show(heading, [top, rows, ...notes], [...(info.canEdit ? [edit] : []), cancel(), ok]);
         update();
         if (!info.supported) return;
         extra.forEach(n => boxes.get('+' + n.net).st.replaceChildren(window.bastionNetworks.state(null, true)));
@@ -190,10 +198,10 @@
             if (r.ok && r.own.length) own.remove(); else own.textContent = r.ok ? 'Das Gerät nennt keine eigenen Netze.' : r.message || 'Das Gerät hat nicht geantwortet.';
         } else if (r.ok && r.own.length) {
             // Hängt das Gerät in mehreren Netzen, lässt sich jedes einzeln abwählen.
-            const all = boxes.get('=').i.checked;
+            const whole = boxes.get('=').i.checked;
             boxes.delete('=');
             const before = rows.children[1];
-            r.own.forEach(net => { const l = line('=' + net, net, 'Netz des Geräts'); if (!all) boxes.get('=' + net).i.checked = false; rows.insertBefore(l, before); });
+            r.own.forEach(net => { const l = line('=' + net, net, 'Netz des Geräts'); if (!whole) boxes.get('=' + net).i.checked = false; rows.insertBefore(l, before); });
             own.remove();
         }
         update();

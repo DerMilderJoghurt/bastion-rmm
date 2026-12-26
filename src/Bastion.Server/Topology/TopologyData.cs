@@ -35,6 +35,8 @@ public static class TopologyData
         var networkLocks = await rules.NetworkLocksAsync(db, network, ct);
         var now = DateTimeOffset.UtcNow;
 
+        var places = await SwitchPorts.PlacesAsync(db, network, ct);
+        string? PlaceOf(string? mac) => mac is null ? null : places.GetValueOrDefault(mac.ToUpperInvariant().Replace('-', ':'));
         var devices = new Dictionary<Guid, TopoDevice>();
         var nodes = new List<(Guid? Customer, TopoNode Node)>();
         var macs = new Dictionary<string, Guid>();
@@ -48,7 +50,7 @@ public static class TopologyData
             foreach (var mac in (hardware?.Adapters ?? []).Select(n => n.Mac).Concat(old.Select(n => (string?)n.Mac))) if (mac is { Length: > 0 }) macs.TryAdd(mac.ToUpperInvariant(), a.Id);
             devices[a.Id] = new(a.Id, a.Hostname, a.OsDescription, online, DeviceState.For(a, online, false, now, offline.Current).Label, NetworkDeviceKinds.ForAgent(a).View, $"/devices/{a.Id}", false, view.Mac, a.SiteId?.ToString(), a.OsPlatform,
                 Pages.IndexModel.ActsFor(access, a.Site?.CustomerId, a, locks[a.Id], usable.Contains(a.Id)), null,
-                Facts(("Betriebssystem", a.OsDescription), ("Netzwerkkarte", nic is null ? null : nic.SpeedBps > 0 ? $"{nic.Name}, {Speed(nic.SpeedBps)}" : nic.Name), ("IP-Adresse", view.PrivateIp), ("MAC", view.Mac), ("Gateway", view.Gateway), ("DNS", view.DnsServers), ("Öffentliche IP", view.PublicIp)));
+                Facts(("Betriebssystem", a.OsDescription), ("Netzwerkkarte", nic is null ? null : nic.SpeedBps > 0 ? $"{nic.Name}, {Speed(nic.SpeedBps)}" : nic.Name), ("IP-Adresse", view.PrivateIp), ("MAC", view.Mac), ("Switch-Port", PlaceOf(view.Mac)), ("Gateway", view.Gateway), ("DNS", view.DnsServers), ("Öffentliche IP", view.PublicIp)));
             nodes.Add((a.Site?.CustomerId, new(a.Id, a.SiteId, true, online, a.IsNotebook, view.PublicIp, view.Mac, TopologyBuilder.AddressesOf(hardware, old))));
         }
 
@@ -60,7 +62,7 @@ public static class TopologyData
             var online = d.Online == true && link.MonitorOnline;
             var ip = d.Ip ?? d.Host;
             devices[d.Id] = new(d.Id, d.Name, kind.Label, online, online ? "Online" : d.Online == false ? "Offline" : "Unbekannt", kind.View, NetworkDeviceLink.HrefOf(d.Id), true, d.Mac, d.SiteId?.ToString(), NetworkDeviceKinds.Platform, link.Acts, link,
-                Facts(("Kategorie", kind.Label), ("IP-Adresse", ip), ("MAC", d.Mac), ("Hersteller", MacVendors.Find(d.Mac)), ("Überwacht von", link.MonitorName), ("Antwortzeit", d.PingMs is { } ms && online ? $"{ms:0.#} ms" : null)));
+                Facts(("Kategorie", kind.Label), ("IP-Adresse", ip), ("MAC", d.Mac), ("Switch-Port", PlaceOf(d.Mac)), ("Hersteller", MacVendors.Find(d.Mac)), ("Überwacht von", link.MonitorName), ("Antwortzeit", d.PingMs is { } ms && online ? $"{ms:0.#} ms" : null)));
             nodes.Add((d.CustomerId, new(d.Id, d.SiteId ?? Near(d, siteOf, sites), false, online, false, null, d.Mac, [new(ip, 0, null, false, "")], kind.Symbol is "router" or "firewall")));
         }
 

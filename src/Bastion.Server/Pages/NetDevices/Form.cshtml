@@ -36,6 +36,8 @@
             <label class="check"><input type="checkbox" name="Ping" value="true" checked="@d.Ping" data-was="@(Model.IsPinged ? "1" : null)" /> Ping <span class="hint" data-tip="Legt am Netzwerkgerät einen Ping-Check auf diese Adresse an. Antwortet das Gerät nicht mehr, schlägt er an.">i</span></label>
             <label class="check"><input type="checkbox" name="Snmp" value="true" checked="@d.Snmp" data-nd-toggle="snmp" /> SNMP</label>
             <label class="check"><input type="checkbox" name="Tr064" value="true" checked="@d.Tr064" data-nd-toggle="tr064" /> TR-064 <span class="hint" data-tip="Schnittstelle der FRITZ!Box und mancher anderer Router. Liefert Modell, Version, Internetverbindung und angemeldete Geräte und lässt den Router steuern.">i</span></label>
+            <label class="check"><input type="checkbox" name="Ssh" value="true" checked="@d.Ssh" data-nd-toggle="ssh" /> SSH <span class="hint" data-tip="Für Geräte ohne SNMP: Bastion meldet sich an und liest Modell, Version, Auslastung, Speicherplatz und Schnittstellen. Es führt nur lesende Befehle aus.">i</span></label>
+            <label class="check"><input type="checkbox" name="Rest" value="true" checked="@d.Rest" data-nd-toggle="rest" /> REST (MikroTik) <span class="hint" data-tip="Schnittstelle von RouterOS ab 7.1. Bastion liest darüber alle Bereiche des Routers und kann ihn einstellen. SNMP und SSH dürfen gleichzeitig an sein: SSH braucht Bastion für vollständige Sicherungen und springt ein, wenn REST nicht antwortet.">i</span></label>
         </fieldset>
 
         <fieldset class="nd-part" data-nd-part="snmp"><legend>SNMP</legend>
@@ -59,10 +61,6 @@
                 <label class="field" data-nd-priv>Passwort für die Verschlüsselung * <input type="password" name="PrivacyPassword" maxlength="256" autocomplete="new-password" placeholder="@Kept(s.PrivacyPassword)" data-stored="@(s.PrivacyPassword is null ? null : "1")" /></label>
             </div>
             <p class="connect-warn" data-nd-weak-note hidden>MD5 und DES gelten als unsicher. Nimm sie nur, wenn das Gerät nichts Besseres kann.</p>
-            <div class="nd-refresh">
-                <label class="check"><input type="checkbox" name="AutoRefresh" value="true" checked="@d.AutoRefresh" data-nd-auto /> Automatisch aktualisieren <span class="hint" data-tip="Liest in diesem Abstand Systeminformationen, Schnittstellen und alle SNMP-Werte. Ein neues Lesen beginnt erst, wenn das vorige fertig ist. Nach dem Anlegen liest Bastion alles einmal, auch ohne diesen Haken.">i</span></label>
-                <label class="field-inline" data-nd-interval>alle <input type="number" name="RefreshMinutes" value="@d.RefreshMinutes" min="@NetworkDeviceInput.MinRefresh" max="@NetworkDeviceInput.MaxRefresh" /> Minuten</label>
-            </div>
             <div class="nd-grid">
                 <label class="field"><span>Walk-Grenze (OIDs) <span class="hint" data-tip="@($"So viele Werte liest Bastion höchstens, Standard-Baum und Hersteller-Baum zusammen. Nach {(int)SnmpTypes.MaxDuration.TotalMinutes} Minuten ist auf jeden Fall Schluss. Über {Bastion.Server.Numbers.De(SnmpTypes.FormerMaxCount)} Werte braucht das Überwachungsgerät Agent {Bastion.Server.Agents.AgentFeatures.SnmpWalkMoreMinVersion}.")">i</span></span>
                     <select name="SnmpWalkMax" data-duration="values" data-min="@SnmpTypes.MinCount" data-max="@SnmpTypes.MaxCount" data-value="@d.SnmpWalkMax">@foreach (var n in SnmpTypes.Counts) { <option value="@n">@Bastion.Server.Numbers.De(n)@(n == SnmpTypes.DefaultCount ? " (Standard)" : "")</option> }</select></label>
@@ -76,6 +74,45 @@
                 <label class="field">Passwort <input type="password" name="Tr064Password" maxlength="256" autocomplete="new-password" placeholder="@Kept(s.Tr064Password)" data-stored="@(s.Tr064Password is null ? null : "1")" /></label>
             </div>
             <p class="fine">Ohne Passwort gibt es nur Modell und Version. Kennt der Router keinen Benutzer, lass das Feld leer. In der FRITZ!Box muss unter Heimnetz, Netzwerk, Netzwerkeinstellungen „Zugriff für Anwendungen zulassen“ an sein, und der Benutzer braucht das Recht „FRITZ!Box Einstellungen“, für Steckdosen auch „Smart Home“. Bastion ändert am Router nur etwas, wenn es jemand auf der Geräteseite auslöst.</p>
+        </fieldset>
+
+        <fieldset class="nd-part" data-nd-part="ssh"><legend>SSH</legend>
+            <div class="nd-grid">
+                <label class="field">Benutzer * <input name="SshUser" value="@d.SshUser" maxlength="64" spellcheck="false" autocomplete="off" /></label>
+                <label class="field">Port <input type="number" name="SshPort" value="@d.SshPort" min="1" max="65535" /></label>
+                <label class="field">Anmelden mit
+                    <select name="SshLogin"><option value="password">Passwort</option><option value="key" selected="@(s.SshKey is not null)">Privatem Schlüssel</option></select></label>
+                <label class="field" data-nd-ssh-password>Passwort * <input type="password" name="SshPassword" maxlength="256" autocomplete="new-password" placeholder="@Kept(s.SshPassword)" data-stored="@(s.SshPassword is null ? null : "1")" /></label>
+                <label class="field" data-nd-ssh-key>Kennwort des Schlüssels <input type="password" name="SshPassphrase" maxlength="256" autocomplete="new-password" placeholder="@(s.SshPassphrase is null ? "Leer lassen, wenn er keins hat" : Kept(s.SshPassphrase))" data-stored="@(s.SshPassphrase is null ? null : "1")" /></label>
+                <div class="field nd-key" data-nd-ssh-key>
+                    <span>Privater Schlüssel * <label class="link-button">Datei wählen<input type="file" data-nd-key-file hidden /></label></span>
+                    <textarea class="mono" name="SshKey" rows="4" maxlength="32768" spellcheck="false" autocomplete="off" aria-label="Privater Schlüssel" placeholder="@(s.SshKey is null ? "-----BEGIN OPENSSH PRIVATE KEY-----" : Kept(s.SshKey))" data-stored="@(s.SshKey is null ? null : "1")"></textarea>
+                </div>
+                <label class="field"><span>Betriebssystem <span class="hint" data-tip="Bastion erkennt es beim ersten Lesen selbst. Wähle es nur, wenn das nicht klappt.">i</span></span>
+                    <select name="SshSystem"><option value="">Automatisch erkennen</option>@foreach (var x in SshSystems.All) { <option value="@x.Key" selected="@(x.Key == d.SshSystem)">@x.Label</option> }</select></label>
+                <label class="check nd-vendor"><input type="checkbox" name="SshOldMethods" value="true" checked="@d.SshOldMethods" /> <span>Alte Verfahren zulassen <span class="hint" data-tip="Lässt auch Verschlüsselung zu, die als unsicher gilt. Manche alten Switches können nichts anderes.">i</span></span></label>
+            </div>
+            <input type="hidden" name="SshHostKey" data-nd-host-key />
+            <p class="fine">Lege am Gerät am besten einen eigenen Benutzer an, der nur lesen darf. @if (d.SshHostKey is { } known) { <span>Bekannter Schlüssel des Geräts: <span class="mono net-wrap">@known</span></span> } else { <span>Den Schlüssel des Geräts merkt sich Bastion bei der ersten Anmeldung. Zeigt es später einen anderen, meldet sich Bastion nicht mehr an.</span> }</p>
+        </fieldset>
+
+        <fieldset class="nd-part" data-nd-part="rest"><legend>REST (MikroTik RouterOS ab 7.1)</legend>
+            <div class="nd-grid">
+                <label class="field">Benutzer * <input name="RestUser" value="@d.RestUser" maxlength="64" spellcheck="false" autocomplete="off" /></label>
+                <label class="field">Passwort * <input type="password" name="RestPassword" maxlength="256" autocomplete="new-password" placeholder="@Kept(s.RestPassword)" data-stored="@(s.RestPassword is null ? null : "1")" /></label>
+                <label class="field">Port <input type="number" name="RestPort" value="@d.RestPort" min="1" max="65535" /></label>
+                <label class="check nd-vendor"><input type="checkbox" name="RestTls" value="true" checked="@d.RestTls" /> <span>Verschlüsselt (https) <span class="hint" data-tip="Am Router ist das der Dienst www-ssl, er braucht ein Zertifikat. Ohne Haken nimmt Bastion den Dienst www, dann geht das Kennwort lesbar durchs Netz.">i</span></span></label>
+            </div>
+            <input type="hidden" name="RestCertificate" data-nd-certificate />
+            <p class="connect-warn" data-nd-plain-note hidden>Ohne Verschlüsselung kann jeder im Netz des Kunden das Kennwort mitlesen.</p>
+            <p class="fine">Lege am Router eine eigene Gruppe und einen eigenen Benutzer an. Zum Ansehen reichen die Rechte <span class="mono">read, api, rest-api, ssh, ftp, test</span>, zum Einstellen und Sichern kommen <span class="mono">write, policy, reboot, sensitive</span> dazu. @if (d.RestCertificate is { } seen) { <span>Bekanntes Zertifikat: <span class="mono net-wrap">@seen</span></span> } else { <span>Das Zertifikat merkt sich Bastion beim ersten Mal.</span> }</p>
+        </fieldset>
+
+        <fieldset class="nd-part" data-nd-part="refresh"><legend>Aktualisieren</legend>
+            <div class="nd-refresh">
+                <label class="check"><input type="checkbox" name="AutoRefresh" value="true" checked="@d.AutoRefresh" data-nd-auto /> Automatisch aktualisieren <span class="hint" data-tip="Liest in diesem Abstand Systeminformationen, Schnittstellen und Auslastung, mit SNMP dazu alle SNMP-Werte. Ein neues Lesen beginnt erst, wenn das vorige fertig ist. Nach dem Anlegen liest Bastion alles einmal, auch ohne diesen Haken.">i</span></label>
+                <label class="field-inline" data-nd-interval>alle <input type="number" name="RefreshMinutes" value="@d.RefreshMinutes" min="@NetworkDeviceInput.MinRefresh" max="@NetworkDeviceInput.MaxRefresh" /> Minuten</label>
+            </div>
         </fieldset>
 
         <div class="nd-result" data-nd-result aria-live="polite" hidden></div>

@@ -35,7 +35,7 @@ func reinstallModes(manager string) []string {
 	switch manager {
 	case "apt", "dnf", "zypper", "pacman", "brew", "cask", "flatpak":
 		return []string{modeOver, modeClean}
-	case "mau", "", "truenas", "plugin", "opnsense", "pkg", "opkg", "apk":
+	case "mau", "", "truenas", "plugin", "opnsense", "pkg", "opkg", "apk", "homeassistant":
 		return nil
 	}
 	return []string{modeClean}

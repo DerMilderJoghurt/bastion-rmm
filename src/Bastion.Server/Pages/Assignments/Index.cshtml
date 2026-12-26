@@ -27,7 +27,7 @@
     }
 </div>
 
-<partial name="_AssignmentTabs" model="false" />
+<partial name="_AssignmentTabs" model="@("assignments")" />
 
 <section class="card dev-filters" data-asg-list data-can-edit="@(Model.CanEdit ? "1" : "0")">
     <div class="dev-row">
@@ -99,13 +99,7 @@
         <form method="dialog" class="modal-body">
             <div class="modal-head"><h2>Neue Zuweisung</h2></div>
             <label class="field">Name <input type="text" name="name" maxlength="200" required autocomplete="off" /></label>
-            <p class="muted asg-create-hint">Womit möchtest du anfangen? Alles lässt sich danach ändern.</p>
-            <div class="bl-choice asg-templates">
-                @foreach (var (t, i) in AssignmentTemplate.List.Select((t, i) => (t, i)))
-                {
-                    <label><input type="radio" name="template" value="@t.Key" data-label="@Texts.Say(t.Name)" checked="@(i == 0)" /><span><strong>@t.Name</strong><small>@t.Hint</small></span></label>
-                }
-            </div>
+            <partial name="_TemplateChoice" model="Model.Templates" />
             <div class="modal-actions"><button type="button" class="button secondary" data-close>Abbrechen</button><button type="submit" class="button">Anlegen</button></div>
         </form>
     </dialog>

@@ -15,10 +15,11 @@ public static class MaintenanceLog
         switch (e)
         {
             case AgentEntity a: fresh.AgentId = a.Id; break;
+            case NetworkDeviceEntity d: fresh.NetworkDeviceId = d.Id; break;
             case SiteEntity s: fresh.SiteId = s.Id; break;
             case CustomerEntity c: fresh.CustomerId = c.Id; break;
         }
-        await db.MaintenancePeriods.Where(p => p.EndUtc > now && (p.AgentId != null && p.AgentId == fresh.AgentId || p.SiteId != null && p.SiteId == fresh.SiteId || p.CustomerId != null && p.CustomerId == fresh.CustomerId))
+        await db.MaintenancePeriods.Where(p => p.EndUtc > now && (p.AgentId != null && p.AgentId == fresh.AgentId || p.NetworkDeviceId != null && p.NetworkDeviceId == fresh.NetworkDeviceId || p.SiteId != null && p.SiteId == fresh.SiteId || p.CustomerId != null && p.CustomerId == fresh.CustomerId))
             .ExecuteUpdateAsync(s => s.SetProperty(p => p.EndUtc, now), ct);
         if (e.MaintenanceUntilUtc is not { } until) return;
         fresh.EndUtc = until;
@@ -30,10 +31,14 @@ public static class MaintenanceLog
     {
         var periods = await db.MaintenancePeriods.AsNoTracking().Where(p => p.EndUtc > from && p.EndUtc > p.StartUtc).OrderBy(p => p.StartUtc).ToListAsync(ct);
         if (periods.Count == 0) return Array.Empty<Guid>().ToLookup(x => x, _ => default(Span));
-        var by = periods.ToLookup(p => (p.AgentId ?? p.SiteId ?? p.CustomerId)!.Value, p => new Span(p.StartUtc, p.EndUtc));
+        var by = periods.ToLookup(p => (p.AgentId ?? p.NetworkDeviceId ?? p.SiteId ?? p.CustomerId)!.Value, p => new Span(p.StartUtc, p.EndUtc));
         return (await agents.AsNoTracking().Select(a => new { a.Id, a.SiteId, CustomerId = a.Site == null ? (Guid?)null : a.Site.CustomerId }).ToListAsync(ct))
             .SelectMany(a => by[a.Id].Concat(a.SiteId is { } site ? by[site] : []).Concat(a.CustomerId is { } customer ? by[customer] : []).Select(p => (a.Id, p))).ToLookup(x => x.Id, x => x.p);
     }
+
+    /// <summary>War das Gerät zu diesem Zeitpunkt in Wartung?</summary>
+    public static Task<bool> CoversAsync(BastionDbContext db, Guid device, Guid? site, Guid? customer, DateTimeOffset at, CancellationToken ct)
+        => db.MaintenancePeriods.AnyAsync(p => p.StartUtc <= at && p.EndUtc >= at && (p.AgentId == device || p.NetworkDeviceId == device || site != null && p.SiteId == site || customer != null && p.CustomerId == customer), ct);
 
     /// <summary>Ohne Überschneidungen, nach Beginn sortiert.</summary>
     public static List<Span> Merge(IEnumerable<Span> spans)

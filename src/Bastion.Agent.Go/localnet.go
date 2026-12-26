@@ -35,7 +35,7 @@ type foundAddress struct {
 }
 
 // virtualCard erkennt Netze, die es nur auf dem Gerät selbst gibt (Container, VMs mit NAT, andere VPNs). „br-lan“ ist auf OpenWrt das echte Netz.
-var virtualCard = regexp.MustCompile(`^(docker|br-[0-9a-f]{12}$|veth|virbr|cni|flannel|lxc|lxd|tun|tap|wg|ovpn|ipsec|enc\d|tailscale|zt|bastion|pflog|pfsync|podman)`)
+var virtualCard = regexp.MustCompile(`^(docker|hassio|br-[0-9a-f]{12}$|veth|virbr|cni|flannel|lxc|lxd|tun|tap|wg|ovpn|ipsec|enc\d|tailscale|zt|bastion|pflog|pfsync|podman)`)
 
 // separatesNetworks trifft auf Geräte zu, die Netze voneinander trennen. Dort gehört keines von selbst zum VPN,
 // sonst verbände Bastion, was die Regeln der Firewall auseinanderhalten.

@@ -57,7 +57,7 @@
             const tr = el('tr');
             tr.sortItem = p;
             const nm = el('td', 'mono-name', p.name); nm.title = p.name;
-            tr.append(nm, el('td', 'num muted', String(p.pid)));
+            tr.append(nm, el('td', 'num muted', p.pid ? String(p.pid) : '—'));
             const cpu = el('td', 'num'); cpu.append(el('span', 'cpu-pill' + (p.cpu >= 50 ? ' hot' : p.cpu >= 10 ? ' warm' : ''), `${p.cpu.toFixed(1).replace('.', bastionLang.comma)} %`));
             const user = el('td', '', p.user || '—');
             if (p.session > 0) user.append(' ', el('span', 'badge info', `Sitzung ${p.session}`));

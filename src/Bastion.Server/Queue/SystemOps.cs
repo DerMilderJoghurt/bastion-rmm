@@ -49,6 +49,12 @@ public static class SystemOps
         new(DefaultApps.Area, "inspect", Permissions.DefaultAppsManage),
         new(DefaultApps.Area, "save", Permissions.DefaultAppsManage, "defaults.save", false, DefaultsText),
         new(PowerRules.Area, "save", Permissions.PowerManage, "power.save", true, PowerText),
+        new(SystemAreas.HomeAssistantBackups, "create", Permissions.BackupStart, "backup.start", false, BackupText),
+        new(SystemAreas.HomeAssistantApps, "start", Permissions.ServicesControl, "service.start", false, d => Of(d, "title")),
+        new(SystemAreas.HomeAssistantApps, "stop", Permissions.ServicesControl, "service.stop", false, d => Of(d, "title")),
+        new(SystemAreas.HomeAssistantApps, "restart", Permissions.ServicesControl, "service.restart", false, d => Of(d, "title")),
+        new(SystemAreas.HomeAssistantApps, "log", Permissions.EventsView),
+        new(SystemAreas.HomeAssistantSystem, "log", Permissions.EventsView),
         new("sys.profiles", "delete", Permissions.ProfilesDelete, "profile.delete", false, d => $"{Of(d, "title")}: {Of(d, "path")}"),
     ];
 
@@ -92,6 +98,9 @@ public static class SystemOps
 
     private static string DefaultsText(JsonObject d)
         => d["choices"] is JsonObject { Count: > 0 } choices ? string.Join(", ", choices.Take(20).Select(c => $"{DefaultApps.Types.FirstOrDefault(t => t.Key == c.Key).Title ?? "?"}: {Of(choices, c.Key)}")) + (On(d, "once") ? " (einmal)" : " (bei jeder Anmeldung)") : "Vorgabe entfernt";
+
+    private static string BackupText(JsonObject d)
+        => (Of(d, "name") is { Length: > 0 } name ? $"Home Assistant: {name}, " : "Home Assistant: ") + (On(d, "full") ? "Vollständig" : string.Join(", ", new[] { On(d, "core") ? "Home Assistant Core" : "", d["apps"] is JsonArray { Count: > 0 } apps ? apps.Count == 1 ? "1 App" : $"{apps.Count} Apps" : "" }.Where(p => p.Length > 0)));
 
     private static string DefenderText(JsonObject d) => $"{DefenderExclusions.Label(Of(d, "kind")) ?? "Unbekannt"}: {Of(d, "value")}";
 

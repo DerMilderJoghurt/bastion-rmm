@@ -1,0 +1,86 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "dhcp",
+  "name": "DHCP-Server",
+  "version": "1.0.0",
+  "minServer": "0.83.0",
+  "minAgent": "0.87.0",
+  "entry": "Bastion.Sensors.Network.DhcpSensor",
+  "category": "Netzwerk",
+  "description": "Sucht im Netz des Geräts nach DHCP-Servern. Meldet, wenn keiner antwortet oder ein fremder dazukommt. Eine Adresse nimmt der Check nicht an.",
+  "icon": "M12 4v6M6 20v-5h12v5M12 10v5M9 4h6",
+  "tags": [],
+  "intervalSeconds": 900,
+  "timeoutSeconds": 60,
+  "liveSeconds": 15,
+  "confirm": 2,
+  "fields": [
+    {
+      "key": "servers",
+      "label": "Erlaubte Server",
+      "type": "text",
+      "hint": "Adressen, mit Komma getrennt. Jeder andere ist ein Fehler. Leer = nur mehrere zugleich melden.",
+      "placeholder": "192.0.2.1"
+    },
+    {
+      "key": "expect",
+      "label": "Melden, wenn keiner antwortet",
+      "type": "switch",
+      "default": "true"
+    },
+    {
+      "key": "interface",
+      "label": "Schnittstelle",
+      "type": "text",
+      "hint": "Leer = die mit dem Weg ins Internet. Auf einer Firewall die des LANs eintragen, zum Beispiel igc1."
+    }
+  ],
+  "values": [
+    {
+      "key": "servers",
+      "label": "Server",
+      "decimals": 0
+    }
+  ],
+  "limits": [],
+  "view": {
+    "title": "Gefundene Server",
+    "main": "servers",
+    "lines": [
+      {
+        "value": "servers",
+        "label": "Server"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Server",
+        "value": "servers",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "DHCP-Server": "DHCP server",
+      "Netzwerk": "Network",
+      "Sucht im Netz des Geräts nach DHCP-Servern. Meldet, wenn keiner antwortet oder ein fremder dazukommt. Eine Adresse nimmt der Check nicht an.": "Looks for DHCP servers in the network of the device. Reports if none responds or a foreign one appears. The check does not accept an address.",
+      "Erlaubte Server": "Allowed servers",
+      "Adressen, mit Komma getrennt. Jeder andere ist ein Fehler. Leer = nur mehrere zugleich melden.": "Addresses, separated by commas. Any other one is an error. Empty = only report several at once.",
+      "Melden, wenn keiner antwortet": "Report if none responds",
+      "Schnittstelle": "Interface",
+      "Leer = die mit dem Weg ins Internet. Auf einer Firewall die des LANs eintragen, zum Beispiel igc1.": "Empty = the one leading to the internet. On a firewall enter the LAN one, for example igc1.",
+      "Server": "Servers",
+      "Gefundene Server": "Servers found",
+      "DHCP-Server {0} antwortet": "DHCP server {0} responds",
+      "Kein DHCP-Server antwortet": "No DHCP server responds",
+      "Kein DHCP-Server im Netz": "No DHCP server on the network",
+      "Fremder DHCP-Server: {0}": "Foreign DHCP server: {0}",
+      "Mehrere DHCP-Server im Netz: {0}": "Several DHCP servers on the network: {0}",
+      "Den Port für DHCP benutzt auf diesem Gerät schon ein anderes Programm.": "Another program on this device already uses the DHCP port.",
+      "Auf diesem Gerät gibt es kein Netz, in dem es nach DHCP suchen könnte.": "There is no network on this device in which it could look for DHCP.",
+      "Die Schnittstelle {0} gibt es nicht oder sie hat keine Adresse.": "The interface {0} does not exist or has no address."
+    }
+  }
+}

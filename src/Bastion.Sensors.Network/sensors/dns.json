@@ -1,0 +1,114 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "dns",
+  "name": "DNS-Server",
+  "version": "1.0.0",
+  "minServer": "0.83.0",
+  "minAgent": "0.87.0",
+  "entry": "Bastion.Sensors.Network.DnsSensor",
+  "category": "Netzwerk",
+  "description": "Fragt einen DNS-Server nach einem Namen und prüft, ob er antwortet und ob die Adresse stimmt.",
+  "icon": "M4 5h16v5H4zM4 14h16v5H4zM8 7.5h.01M8 16.5h.01M12 10v4",
+  "tags": [],
+  "intervalSeconds": 300,
+  "timeoutSeconds": 60,
+  "liveSeconds": 15,
+  "confirm": 2,
+  "network": true,
+  "subject": "address",
+  "fields": [
+    {
+      "key": "address",
+      "label": "DNS-Server",
+      "type": "host",
+      "hint": "Leer = das Netzwerkgerät selbst, bei Geräten mit Agent das Gerät, auf dem er läuft.",
+      "placeholder": "zum Beispiel 192.0.2.1 oder server.example.com"
+    },
+    {
+      "key": "name",
+      "label": "Gesuchter Name",
+      "type": "text",
+      "placeholder": "www.example.com",
+      "default": "example.com",
+      "required": true
+    },
+    {
+      "key": "expect",
+      "label": "Erwartete Adresse",
+      "type": "text",
+      "hint": "Leer = irgendeine.",
+      "placeholder": "192.0.2.10"
+    }
+  ],
+  "values": [
+    {
+      "key": "time",
+      "label": "Antwortzeit",
+      "unit": "ms",
+      "decimals": 1
+    }
+  ],
+  "limits": [
+    {
+      "key": "timeWarning",
+      "label": "Warnung ab Antwortzeit",
+      "value": "time",
+      "level": "warning",
+      "default": 500,
+      "min": 1,
+      "max": 10000
+    }
+  ],
+  "view": {
+    "title": "Antwortzeit",
+    "main": "time",
+    "lines": [
+      {
+        "value": "time",
+        "label": "Antwortzeit"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Letzte",
+        "value": "time",
+        "of": "last"
+      },
+      {
+        "label": "Ø (Zeitraum)",
+        "value": "time",
+        "of": "avg"
+      },
+      {
+        "label": "Max (Zeitraum)",
+        "value": "time",
+        "of": "max"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "DNS-Server": "DNS server",
+      "Netzwerk": "Network",
+      "Fragt einen DNS-Server nach einem Namen und prüft, ob er antwortet und ob die Adresse stimmt.": "Asks a DNS server for a name and checks whether it responds and whether the address is correct.",
+      "Leer = das Netzwerkgerät selbst, bei Geräten mit Agent das Gerät, auf dem er läuft.": "Empty = the network device itself, on devices with an agent the device it runs on.",
+      "zum Beispiel 192.0.2.1 oder server.example.com": "for example 192.0.2.1 or server.example.com",
+      "Gesuchter Name": "Name to look up",
+      "Erwartete Adresse": "Expected address",
+      "Leer = irgendeine.": "Empty = any.",
+      "Antwortzeit": "Response time",
+      "Warnung ab Antwortzeit": "Warning from response time",
+      "Letzte": "Latest",
+      "Ø (Zeitraum)": "Avg (period)",
+      "Max (Zeitraum)": "Max (period)",
+      "{0} ist {1}, {2} ms": "{0} is {1}, {2} ms",
+      "{0} führt zu {1} statt {2}": "{0} resolves to {1} instead of {2}",
+      "Zu {0} gibt es keine Adresse": "There is no address for {0}",
+      "Der DNS-Server {0} kennt {1} nicht": "The DNS server {0} does not know {1}",
+      "Der DNS-Server {0} meldet Fehler {1}": "The DNS server {0} reports error {1}",
+      "Der DNS-Server {0} antwortet nicht": "The DNS server {0} does not respond",
+      "Der gesuchte Name ist ungültig.": "The name to look up is invalid."
+    }
+  }
+}

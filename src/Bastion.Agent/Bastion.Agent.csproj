@@ -32,6 +32,8 @@
     <!-- Ab 13 trägt das Paket seine Namensräume von selbst in jede Datei ein, auch in die Tests. Sie enthalten eine eigene
          TimeoutException, die sich mit der von .NET beißt. Darum ohne die Build-Dateien des Pakets. -->
     <PackageReference Include="Lextm.SharpSnmpLib" Version="13.0.0" ExcludeAssets="build;buildTransitive" PrivateAssets="build;buildTransitive;contentfiles;analyzers" />
+    <!-- SSH und SFTP für Netzwerkgeräte ohne Agent (MIT-Lizenz). -->
+    <PackageReference Include="SSH.NET" Version="2026.0.1" />
     <!-- WMI-Abfragen unter Windows (Hersteller, Modell, Seriennummer, angemeldeter Benutzer). -->
     <PackageReference Include="Tmds.DBus.Protocol" Version="0.95.2" />
     <PackageReference Include="System.Management" Version="10.0.16" />

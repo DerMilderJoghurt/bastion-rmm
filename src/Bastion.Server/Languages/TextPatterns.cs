@@ -100,8 +100,10 @@ internal sealed partial class TextPatterns
             var quoted = group.Index > 0 && text[group.Index - 1] is '„' or '"' or '\\' or '/';
             if (quoted || depth > 3) { sure |= quoted; return group.Value; }
             var said = HtmlTexts.Swap(group.Value, t => Find(t, depth + 1));
-            sure |= said != group.Value || said.Any(char.IsAsciiDigit) || _entries.ContainsKey(said);
+            sure |= said != group.Value || said.Any(char.IsAsciiDigit) || _entries.ContainsKey(said) || said.Contains('/') && !said.Contains(' '); // Zeitzone
             half |= best.Letters < Short && said == group.Value && group.Value.Contains(' ') && Sentence().IsMatch(group.Value);
+            // „{0} an {1}“ darf nicht über zwei Angaben reichen, die einzeln besser passen.
+            half |= best.Letters < Short && group.Value.Contains(" · ", StringComparison.Ordinal);
             return said;
         });
         // Lieber ganz deutsch als halb übersetzt.

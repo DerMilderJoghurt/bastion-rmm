@@ -874,6 +874,7 @@ else
             </div>
         </section>
         }
+        @if (Model.Ports is { } ports) { <partial name="_Ports" model="ports" /> }
 
         <section class="card" data-live-card="general">
             <div class="card-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 8h.01M11 12h1v4h1" /></svg> Allgemeine Informationen</h2> <partial name="_LiveSection" model="@Model.LiveButton("general")" /></div>
@@ -1033,6 +1034,7 @@ else
             <p class="muted fine">@(d.Watched ? $"Ohne Ankündigung offline: Warnung nach {Model.OfflineRules.WarnAfter.TotalMinutes:0} Minuten, Störung nach {Model.OfflineRules.FaultAfter.TotalMinutes:0} Minuten."
                 : isServer ? "Der Server wird nur als offline angezeigt, ohne Warnung und Störung." : isNetwork ? "Das Netzwerkgerät wird nur als offline angezeigt, ohne Warnung und Störung." : "Der Client wird nur als offline angezeigt, ohne Warnung und Störung.")
                 @if (d.Watched && !d.ServerLike) { <text> Auch Standby und Ruhezustand zählen als offline.</text> }</p>
+            <partial name="_DependsOn" model="Model.DependsOn" />
         </section>
 
         <section class="card tile">
@@ -1242,6 +1244,7 @@ else
 <script src="~/js/queue.js" asp-append-version="true"></script>
 <script src="~/js/extra-networks.js" asp-append-version="true"></script>
 <script src="~/js/scoped.js" asp-append-version="true"></script>
+@if (Model.Ports is not null) { <script src="~/js/traffic.js" asp-append-version="true"></script> }
 <script src="~/js/timeline.js" asp-append-version="true"></script>
 @if (Model.ShowsAvailability) {
 <script type="application/json" id="recent-data">@Html.Raw(Model.RecentJson())</script>
@@ -1417,7 +1420,7 @@ else
 </dialog>
 
 <partial name="_MaintenanceDialog" model='new Bastion.Server.Pages.Shared.MaintenanceDialog("maintenance-dialog", $"/devices/{d.Id}?handler=Maintenance&tab={Model.Tab}",
-    "Markiert das Gerät als „in Wartung“. Sobald es Warnungen und Checks gibt, bleiben sie für Geräte in Wartung still.", d.MaintenanceNote, Bastion.Server.Customers.Maintenance.Active(d, DateTimeOffset.UtcNow), Model.Zone)' />
+    "Markiert das Gerät als „in Wartung“. Sobald es Warnungen und Checks gibt, bleiben sie für Geräte in Wartung still.", d.MaintenanceNote, Bastion.Server.Customers.Maintenance.Active(d, DateTimeOffset.UtcNow), Model.Zone, $"device:{d.Id}")' />
 
 @if (Model.CanBitLocker)
 {

@@ -1,0 +1,168 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "consumers",
+  "name": "Größte Verbraucher",
+  "version": "1.0.0",
+  "minServer": "0.83.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Netzwerk",
+  "description": "Zeigt, welches Gerät die Leitung am meisten belegt, und meldet, wenn eines zu viel nimmt. Geht bei Firewalls und Routern mit Agent, MikroTik und Switches mit SNMP.",
+  "icon": "M4 20V10M10 20V4M16 20v-7M21 20H3",
+  "tags": [],
+  "intervalSeconds": 300,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "confirm": 2,
+  "server": true,
+  "network": true,
+  "fields": [
+    {
+      "key": "line",
+      "label": "Leitung herunter",
+      "type": "number",
+      "min": 1,
+      "max": 400000,
+      "unit": "Mbit/s",
+      "hint": "Dann rechnet der Check auch den Anteil an der Leitung aus."
+    },
+    {
+      "key": "lineup",
+      "label": "Leitung hoch",
+      "type": "number",
+      "min": 1,
+      "max": 400000,
+      "unit": "Mbit/s"
+    },
+    {
+      "key": "minutes",
+      "label": "Mittelwert über",
+      "type": "number",
+      "min": 5,
+      "max": 1440,
+      "default": "15",
+      "unit": "Minuten",
+      "hint": "Kurze Spitzen zählen so nicht."
+    },
+    {
+      "key": "skip",
+      "label": "Auslassen",
+      "type": "text",
+      "hint": "Adressen oder Namen, mit Komma getrennt, zum Beispiel der Backup-Server."
+    }
+  ],
+  "values": [
+    {
+      "key": "mbit",
+      "label": "Verkehr des größten Verbrauchers",
+      "unit": "Mbit/s",
+      "decimals": 1
+    },
+    {
+      "key": "share",
+      "label": "Anteil an der Leitung",
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "key": "day",
+      "label": "Datenmenge des größten Verbrauchers heute",
+      "unit": "GB",
+      "decimals": 1
+    }
+  ],
+  "limits": [
+    {
+      "key": "shareWarning",
+      "label": "Warnung ab Anteil an der Leitung",
+      "value": "share",
+      "level": "warning",
+      "default": 80,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "key": "shareError",
+      "label": "Kritisch ab Anteil an der Leitung",
+      "value": "share",
+      "level": "error",
+      "min": 1,
+      "max": 100
+    },
+    {
+      "key": "mbitWarning",
+      "label": "Warnung ab Verkehr",
+      "value": "mbit",
+      "level": "warning",
+      "min": 0.1,
+      "max": 1000000.0
+    },
+    {
+      "key": "dayWarning",
+      "label": "Warnung ab Datenmenge am Tag",
+      "value": "day",
+      "level": "warning",
+      "min": 0.1,
+      "max": 1000000.0
+    }
+  ],
+  "view": {
+    "title": "Größter Verbraucher",
+    "main": "mbit",
+    "lines": [
+      {
+        "value": "mbit",
+        "label": "Verkehr"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Größter Verbraucher",
+        "value": "mbit",
+        "of": "last"
+      },
+      {
+        "label": "Anteil an der Leitung",
+        "value": "share",
+        "of": "last"
+      },
+      {
+        "label": "Meiste Daten heute",
+        "value": "day",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Größte Verbraucher": "Biggest consumers",
+      "Netzwerk": "Network",
+      "Zeigt, welches Gerät die Leitung am meisten belegt, und meldet, wenn eines zu viel nimmt. Geht bei Firewalls und Routern mit Agent, MikroTik und Switches mit SNMP.": "Shows which device uses the line the most and reports when one takes too much. Works with firewalls and routers with an agent, MikroTik and switches with SNMP.",
+      "Leitung herunter": "Line download",
+      "Dann rechnet der Check auch den Anteil an der Leitung aus.": "The check then also calculates the share of the line.",
+      "Leitung hoch": "Line upload",
+      "Mittelwert über": "Average over",
+      "Kurze Spitzen zählen so nicht.": "Short peaks do not count this way.",
+      "Minuten": "minutes",
+      "Auslassen": "Leave out",
+      "Adressen oder Namen, mit Komma getrennt, zum Beispiel der Backup-Server.": "Addresses or names, separated by commas, for example the backup server.",
+      "Verkehr des größten Verbrauchers": "Traffic of the biggest consumer",
+      "Anteil an der Leitung": "Share of the line",
+      "Datenmenge des größten Verbrauchers heute": "Data of the biggest consumer today",
+      "Warnung ab Anteil an der Leitung": "Warning from share of the line",
+      "Kritisch ab Anteil an der Leitung": "Critical from share of the line",
+      "Warnung ab Verkehr": "Warning from traffic",
+      "Warnung ab Datenmenge am Tag": "Warning from data per day",
+      "Größter Verbraucher": "Biggest consumer",
+      "Verkehr": "Traffic",
+      "Meiste Daten heute": "Most data today",
+      "{0}: {1} herunter, {2} hoch": "{0}: {1} down, {2} up",
+      "{0}: {1} herunter, {2} hoch, heute {3}": "{0}: {1} down, {2} up, today {3}",
+      "{0} belegt {1} % der Leitung": "{0} uses {1} % of the line",
+      "heute am meisten: {0} mit {1}": "most today: {0} with {1}",
+      "Gerade kein nennenswerter Verkehr": "No significant traffic at the moment",
+      "Das Gerät verrät nicht, wer wie viel überträgt. Das können Firewalls und Router mit Agent, MikroTik-Router und Switches mit SNMP.": "The device does not reveal who transfers how much. Firewalls and routers with an agent, MikroTik routers and switches with SNMP can do this."
+    }
+  }
+}

@@ -138,7 +138,7 @@ public sealed partial class InstallErrorsModel(BastionDbContext db, AgentConnect
         }
         return action == InstallActions.Upgrade && source is null && System().IsMatch(key) ? new(Permissions.UpdatesInstall, AgentActions.UpdateAction, new() { ["op"] = "install", ["ids"] = key }, "updates.install") : null;
     }
-    private static readonly string[] UnixSources = ["apt", "dnf", "zypper", "pacman", "brew", "cask", "snap", "flatpak", "mau", "apk", "opkg", "pkg", "truenas", "plugin"];
+    private static readonly string[] UnixSources = ["apt", "dnf", "zypper", "pacman", "brew", "cask", "snap", "flatpak", "mau", "apk", "opkg", "pkg", "opnsense", "truenas", "plugin", "homeassistant"];
 
     /// <summary>Kennung für „Neu installieren“, wenn der Fehler zu einem einzelnen Paket gehört, sonst null.</summary>
     internal string? PackageOf(string action, string key, string source)

@@ -40,7 +40,7 @@ public static class CheckHistory
         {
             var recent = live is { } by ? checks.Recent(check.Id, by) : [];
             return new JsonResult(new { ok = true, from = (now - CheckService.LiveSpan).ToUnixTimeMilliseconds(), to = now.ToUnixTimeMilliseconds(), total = recent.Count,
-                rows = recent.Reverse().Select(r => new { at = r.AtUtc.ToUnixTimeMilliseconds(), status = CheckViews.Status(r.Status), message = r.Message, values = CheckEntity.Read<double>(r.ValuesJson), duration = r.DurationMs, manual = false, late = false }) });
+                rows = recent.Reverse().Select(r => new { at = r.AtUtc.ToUnixTimeMilliseconds(), status = CheckViews.Status(r.Status), message = r.Message, detail = r.Detail, values = CheckEntity.Read<double>(r.ValuesJson), duration = r.DurationMs, manual = false, late = false }) });
         }
         var end = hours > 0 ? now : (to ?? now).ToUniversalTime();
         var start = hours > 0 ? end.AddHours(-Math.Min(hours, 24 * 400)) : (from ?? end.AddDays(-1)).ToUniversalTime();
@@ -48,8 +48,8 @@ public static class CheckHistory
         var query = db.CheckResults.AsNoTracking().Where(r => r.CheckId == check.Id && r.DeviceId == device && r.AtUtc >= start && r.AtUtc <= end);
         var total = await query.CountAsync(ct);
         // Die Tabelle zeigt höchstens die neuesten, das Diagramm fasst zusammen.
-        var rows = (await query.OrderByDescending(r => r.AtUtc).Take(MaxRaw).Select(r => new { r.AtUtc, r.Status, r.Message, r.ValuesJson, r.DurationMs, r.Manual, r.Late }).ToListAsync(ct))
-            .Select(r => new { at = r.AtUtc.ToUnixTimeMilliseconds(), status = CheckViews.Status(r.Status), message = r.Message, values = CheckEntity.Read<double>(r.ValuesJson), duration = r.DurationMs, manual = r.Manual, late = r.Late }).ToList();
+        var rows = (await query.OrderByDescending(r => r.AtUtc).Take(MaxRaw).Select(r => new { r.AtUtc, r.Status, r.Message, r.ValuesJson, r.DurationMs, r.Manual, r.Late, r.Detail }).ToListAsync(ct))
+            .Select(r => new { at = r.AtUtc.ToUnixTimeMilliseconds(), status = CheckViews.Status(r.Status), message = r.Message, detail = r.Detail, values = CheckEntity.Read<double>(r.ValuesJson), duration = r.DurationMs, manual = r.Manual, late = r.Late }).ToList();
         (List<Point> Points, Dictionary<string, Stat> Stats)? points = total <= MaxRaw ? null : Group((await query.OrderByDescending(r => r.AtUtc).Take(MaxRead).Select(r => new { r.AtUtc, r.Status, r.ValuesJson }).ToListAsync(ct)).Select(r => new Point(r.AtUtc.ToUnixTimeMilliseconds(), r.Status, CheckEntity.Read<double>(r.ValuesJson))).Reverse().ToList(), Buckets, checks.Sensors.Find(check.Sensor));
         var oldest = await db.CheckResults.Where(r => r.CheckId == check.Id && r.DeviceId == device).MinAsync(r => (DateTimeOffset?)r.AtUtc, ct);
         return new JsonResult(new

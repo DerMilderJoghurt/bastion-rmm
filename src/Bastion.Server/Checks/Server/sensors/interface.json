@@ -1,0 +1,404 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "interface",
+  "name": "Netzwerkschnittstelle",
+  "version": "1.0.0",
+  "minServer": "0.83.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Netzwerk",
+  "description": "Überwacht die Anschlüsse eines Netzwerkgeräts: Fehler, Ausfall, Wackelkontakt, Geschwindigkeit, Auslastung, Datenmenge und ungewöhnlicher Verkehr. Geht mit Agent und ohne (SNMP oder SSH).",
+  "icon": "M4 7h16M4 7v10h16V7M8 17v-4M12 17v-4M16 17v-4M9 3h6v4H9z",
+  "tags": [],
+  "intervalSeconds": 300,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": true,
+  "fields": [
+    {
+      "key": "ports",
+      "label": "Schnittstellen",
+      "type": "text",
+      "hint": "Namen oder Beschreibungen, mit Komma getrennt, * steht für beliebige Zeichen. Leer = alle benutzten, ohne Loopback und interne.",
+      "placeholder": "zum Beispiel WAN, LAN oder igc0"
+    },
+    {
+      "key": "skip",
+      "label": "Auslassen",
+      "type": "text",
+      "hint": "Diese Schnittstellen beobachtet der Check nie."
+    },
+    {
+      "key": "down",
+      "label": "Getrennte Schnittstelle melden",
+      "type": "choice",
+      "default": "auto",
+      "choices": [
+        {
+          "value": "auto",
+          "label": "Nur wenn oben genannt"
+        },
+        {
+          "value": "all",
+          "label": "Alle beobachteten"
+        },
+        {
+          "value": "off",
+          "label": "Nie"
+        }
+      ],
+      "hint": "An einem Switch gehen abends viele Anschlüsse aus, weil die PCs aus sind."
+    },
+    {
+      "key": "speed",
+      "label": "Geänderte Geschwindigkeit melden",
+      "type": "choice",
+      "default": "auto",
+      "choices": [
+        {
+          "value": "auto",
+          "label": "Bei genannten und bei Geräten mit Agent"
+        },
+        {
+          "value": "all",
+          "label": "Bei allen beobachteten"
+        },
+        {
+          "value": "off",
+          "label": "Nie"
+        }
+      ],
+      "hint": "Auch Halbduplex. Nach sieben Tagen gilt die neue Geschwindigkeit als üblich."
+    },
+    {
+      "key": "minspeed",
+      "label": "Mindestens",
+      "type": "number",
+      "min": 1,
+      "max": 400000,
+      "unit": "Mbit/s",
+      "hint": "Langsamer verbundene Schnittstellen melden. Leer = egal."
+    },
+    {
+      "key": "minutes",
+      "label": "Auslastung über",
+      "type": "number",
+      "min": 5,
+      "max": 1440,
+      "default": "15",
+      "unit": "Minuten",
+      "hint": "Mittelwert über diese Zeit. Kurze Spitzen zählen so nicht."
+    },
+    {
+      "key": "min",
+      "label": "Ungewöhnlich erst ab",
+      "type": "number",
+      "min": 1,
+      "max": 100000,
+      "default": "50",
+      "unit": "Mbit/s",
+      "hint": "Darunter meldet der Check keinen ungewöhnlich hohen Verkehr."
+    },
+    {
+      "key": "line",
+      "label": "Leitung, falls langsamer",
+      "type": "number",
+      "min": 1,
+      "max": 400000,
+      "unit": "Mbit/s",
+      "hint": "Für die Auslastung und die Prognose: Ein Anschluss mit 1 Gbit/s hängt oft an einer Leitung mit 100 Mbit/s. Nenne oben den Anschluss, sonst gilt das für alle."
+    },
+    {
+      "key": "idle",
+      "label": "Melden, wenn der übliche Verkehr ausbleibt",
+      "type": "switch",
+      "default": "false",
+      "hint": "Vergleicht mit derselben Stunde an den Tagen davor."
+    }
+  ],
+  "values": [
+    {
+      "key": "mbit",
+      "label": "Höchster Verkehr",
+      "unit": "Mbit/s",
+      "decimals": 1
+    },
+    {
+      "key": "util",
+      "label": "Auslastung",
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "key": "errors",
+      "label": "Fehler je Stunde",
+      "decimals": 0
+    },
+    {
+      "key": "discards",
+      "label": "Verworfene Pakete je Stunde",
+      "decimals": 0
+    },
+    {
+      "key": "flaps",
+      "label": "Wechsel je Stunde",
+      "decimals": 0
+    },
+    {
+      "key": "factor",
+      "label": "Vielfaches des Üblichen",
+      "decimals": 1
+    },
+    {
+      "key": "day",
+      "label": "Datenmenge heute",
+      "unit": "GB",
+      "decimals": 1
+    },
+    {
+      "key": "month",
+      "label": "Datenmenge im Monat",
+      "unit": "GB",
+      "decimals": 1
+    },
+    {
+      "key": "down",
+      "label": "Getrennte Schnittstellen",
+      "decimals": 0
+    },
+    {
+      "key": "full",
+      "label": "Tage bis voll",
+      "decimals": 0
+    }
+  ],
+  "limits": [
+    {
+      "key": "errorsWarning",
+      "label": "Warnung ab Fehlern je Stunde",
+      "value": "errors",
+      "level": "warning",
+      "default": 100,
+      "min": 1,
+      "max": 1000000000.0
+    },
+    {
+      "key": "errorsError",
+      "label": "Kritisch ab Fehlern je Stunde",
+      "value": "errors",
+      "level": "error",
+      "min": 1,
+      "max": 1000000000.0
+    },
+    {
+      "key": "discardsWarning",
+      "label": "Warnung ab verworfenen Paketen je Stunde",
+      "value": "discards",
+      "level": "warning",
+      "min": 1,
+      "max": 1000000000.0
+    },
+    {
+      "key": "flapsWarning",
+      "label": "Warnung ab Wechseln je Stunde",
+      "value": "flaps",
+      "level": "warning",
+      "default": 4,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "key": "utilWarning",
+      "label": "Warnung ab Auslastung",
+      "value": "util",
+      "level": "warning",
+      "default": 90,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "key": "utilError",
+      "label": "Kritisch ab Auslastung",
+      "value": "util",
+      "level": "error",
+      "min": 1,
+      "max": 100
+    },
+    {
+      "key": "mbitWarning",
+      "label": "Warnung ab Verkehr",
+      "value": "mbit",
+      "level": "warning",
+      "min": 1,
+      "max": 1000000.0
+    },
+    {
+      "key": "mbitError",
+      "label": "Kritisch ab Verkehr",
+      "value": "mbit",
+      "level": "error",
+      "min": 1,
+      "max": 1000000.0
+    },
+    {
+      "key": "factorWarning",
+      "label": "Warnung ab Vielfachem des Üblichen",
+      "value": "factor",
+      "level": "warning",
+      "default": 5,
+      "min": 1.5,
+      "max": 100
+    },
+    {
+      "key": "fullWarning",
+      "label": "Warnung, wenn die Leitung bald voll ist, ab Tagen",
+      "value": "full",
+      "level": "warning",
+      "default": 30,
+      "below": true,
+      "min": 1,
+      "max": 3650
+    },
+    {
+      "key": "dayWarning",
+      "label": "Warnung ab Datenmenge am Tag",
+      "value": "day",
+      "level": "warning",
+      "min": 1,
+      "max": 1000000.0
+    },
+    {
+      "key": "monthWarning",
+      "label": "Warnung ab Datenmenge im Monat",
+      "value": "month",
+      "level": "warning",
+      "min": 1,
+      "max": 10000000.0
+    },
+    {
+      "key": "monthError",
+      "label": "Kritisch ab Datenmenge im Monat",
+      "value": "month",
+      "level": "error",
+      "min": 1,
+      "max": 10000000.0
+    }
+  ],
+  "view": {
+    "title": "Höchster Verkehr",
+    "main": "mbit",
+    "lines": [
+      {
+        "value": "mbit",
+        "label": "Verkehr"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Letzter Wert",
+        "value": "mbit",
+        "of": "last"
+      },
+      {
+        "label": "Ø (Zeitraum)",
+        "value": "mbit",
+        "of": "avg"
+      },
+      {
+        "label": "Fehler je Stunde",
+        "value": "errors",
+        "of": "max"
+      },
+      {
+        "label": "Auslastung",
+        "value": "util",
+        "of": "max"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Netzwerkschnittstelle": "Network interface",
+      "Netzwerk": "Network",
+      "Überwacht die Anschlüsse eines Netzwerkgeräts: Fehler, Ausfall, Wackelkontakt, Geschwindigkeit, Auslastung, Datenmenge und ungewöhnlicher Verkehr. Geht mit Agent und ohne (SNMP oder SSH).": "Monitors the ports of a network device: errors, outages, loose connections, speed, utilisation, data volume and unusual traffic. Works with an agent and without one (SNMP or SSH).",
+      "Schnittstellen": "Interfaces",
+      "Namen oder Beschreibungen, mit Komma getrennt, * steht für beliebige Zeichen. Leer = alle benutzten, ohne Loopback und interne.": "Names or descriptions, separated by commas, * stands for any characters. Empty = all interfaces in use, without loopback and internal ones.",
+      "zum Beispiel WAN, LAN oder igc0": "for example WAN, LAN or igc0",
+      "Auslassen": "Leave out",
+      "Diese Schnittstellen beobachtet der Check nie.": "The check never watches these interfaces.",
+      "Getrennte Schnittstelle melden": "Report a disconnected interface",
+      "An einem Switch gehen abends viele Anschlüsse aus, weil die PCs aus sind.": "On a switch many ports go down in the evening because the PCs are switched off.",
+      "Nur wenn oben genannt": "Only if named above",
+      "Alle beobachteten": "All watched ones",
+      "Nie": "Never",
+      "Geänderte Geschwindigkeit melden": "Report a changed speed",
+      "Auch Halbduplex. Nach sieben Tagen gilt die neue Geschwindigkeit als üblich.": "Half duplex as well. After seven days the new speed counts as normal.",
+      "Bei genannten und bei Geräten mit Agent": "For named ones and devices with an agent",
+      "Bei allen beobachteten": "For all watched ones",
+      "Mindestens": "At least",
+      "Langsamer verbundene Schnittstellen melden. Leer = egal.": "Report interfaces connected at a lower speed. Empty = does not matter.",
+      "Auslastung über": "Utilisation over",
+      "Mittelwert über diese Zeit. Kurze Spitzen zählen so nicht.": "Average over this period, so short peaks do not count.",
+      "Minuten": "minutes",
+      "Ungewöhnlich erst ab": "Unusual only from",
+      "Darunter meldet der Check keinen ungewöhnlich hohen Verkehr.": "Below this the check does not report unusually high traffic.",
+      "Leitung, falls langsamer": "Line, if slower",
+      "Für die Auslastung und die Prognose: Ein Anschluss mit 1 Gbit/s hängt oft an einer Leitung mit 100 Mbit/s. Nenne oben den Anschluss, sonst gilt das für alle.": "For utilisation and forecast: a 1 Gbit/s port is often connected to a 100 Mbit/s line. Name the port above, otherwise this applies to all of them.",
+      "Melden, wenn der übliche Verkehr ausbleibt": "Report when the usual traffic is missing",
+      "Vergleicht mit derselben Stunde an den Tagen davor.": "Compares with the same hour on previous days.",
+      "Höchster Verkehr": "Highest traffic",
+      "Auslastung": "Utilisation",
+      "Fehler je Stunde": "Errors per hour",
+      "Verworfene Pakete je Stunde": "Discarded packets per hour",
+      "Wechsel je Stunde": "Changes per hour",
+      "Vielfaches des Üblichen": "Multiple of the usual",
+      "Datenmenge heute": "Data today",
+      "Datenmenge im Monat": "Data this month",
+      "Getrennte Schnittstellen": "Disconnected interfaces",
+      "Tage bis voll": "Days until full",
+      "Warnung ab Fehlern je Stunde": "Warning from errors per hour",
+      "Kritisch ab Fehlern je Stunde": "Critical from errors per hour",
+      "Warnung ab verworfenen Paketen je Stunde": "Warning from discarded packets per hour",
+      "Warnung ab Wechseln je Stunde": "Warning from changes per hour",
+      "Warnung ab Auslastung": "Warning from utilisation",
+      "Kritisch ab Auslastung": "Critical from utilisation",
+      "Warnung ab Verkehr": "Warning from traffic",
+      "Kritisch ab Verkehr": "Critical from traffic",
+      "Warnung ab Vielfachem des Üblichen": "Warning from multiple of the usual",
+      "Warnung, wenn die Leitung bald voll ist, ab Tagen": "Warning when the line will soon be full, from days",
+      "Warnung ab Datenmenge am Tag": "Warning from data per day",
+      "Warnung ab Datenmenge im Monat": "Warning from data per month",
+      "Kritisch ab Datenmenge im Monat": "Critical from data per month",
+      "Verkehr": "Traffic",
+      "Letzter Wert": "Latest value",
+      "Ø (Zeitraum)": "Avg (period)",
+      "{0} ist in etwa {1} Tagen zu Stoßzeiten voll": "{0} will be full at peak times in about {1} days",
+      "{0} ist getrennt": "{0} is disconnected",
+      "{0} ist abgeschaltet": "{0} is switched off",
+      "{0}: {1} Fehler in der letzten Stunde": "{0}: {1} errors in the last hour",
+      "{0}: {1} verworfene Pakete in der letzten Stunde": "{0}: {1} discarded packets in the last hour",
+      "{0} wechselt ständig zwischen verbunden und getrennt": "{0} keeps switching between connected and disconnected",
+      "{0} läuft mit {1} statt {2}": "{0} runs at {1} instead of {2}",
+      "{0} läuft nur mit Halbduplex": "{0} only runs in half duplex",
+      "{0} läuft nur mit {1}": "{0} only runs at {1}",
+      "{0} ist zu {1} % ausgelastet": "{0} is {1} % utilised",
+      "{0}: {1}, um diese Zeit üblich sind {2}": "{0}: {1}, usual at this time is {2}",
+      "{0}: kaum Verkehr, um diese Zeit üblich sind {1}": "{0}: hardly any traffic, usual at this time is {1}",
+      "{0}: {1} heute": "{0}: {1} today",
+      "{0}: {1} in diesem Monat": "{0}: {1} this month",
+      "1 Schnittstelle verbunden": "1 interface connected",
+      "{0} Schnittstellen verbunden": "{0} interfaces connected",
+      "am meisten Verkehr auf {0}: {1}": "most traffic on {0}: {1}",
+      "Das Gerät nennt keine Schnittstellen. Dafür braucht es SNMP.": "The device does not list any interfaces. This requires SNMP.",
+      "Von diesem Gerät liegen keine Schnittstellen vor.": "There are no interfaces available from this device.",
+      "Seit über einer halben Stunde kamen keine neuen Werte.": "No new values for more than half an hour.",
+      "Keine Schnittstelle passt zu den genannten Namen.": "No interface matches the given names.",
+      "Keine benutzte Schnittstelle gefunden.": "No interface in use found.",
+      "und {0} weitere": "and {0} more",
+      "Dazu liegt noch nichts vor.": "There is no data for this yet.",
+      "Die gespeicherten Werte ließen sich nicht auswerten.": "The stored values could not be evaluated."
+    }
+  }
+}

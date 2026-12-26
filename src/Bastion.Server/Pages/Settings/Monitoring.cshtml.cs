@@ -15,6 +15,8 @@ public sealed partial class MonitoringModel(BastionDbContext db, OfflineSettings
     /// <summary>Leer = Allgemein, sonst services oder availability (ab 0.70.2).</summary>
     [BindProperty(SupportsGet = true)] public string? Tab { get; set; }
     public string Excluded => string.Join('\n', exclusions.Entries);
+    /// <summary>Ab 0.83.0, siehe <see cref="Topology.Dependencies"/>.</summary>
+    public bool DependenciesOn { get; private set; }
     public int Warn { get; private set; }
     public int Fault { get; private set; }
     public bool PublicIpLookup => publicIp.Enabled;
@@ -28,7 +30,10 @@ public sealed partial class MonitoringModel(BastionDbContext db, OfflineSettings
     }
 
     private async Task CountAsync(CancellationToken ct)
-        => OldAgents = (await db.Agents.Select(a => a.AgentVersion).ToListAsync(ct)).Count(v => !AgentFeatures.Supports(v, AgentFeatures.InventoryIntervalMinVersion));
+    {
+        DependenciesOn = await db.Settings.Where(s => s.Key == Topology.Dependencies.SettingKey).Select(s => s.Value).FirstOrDefaultAsync(ct) != "off";
+        OldAgents = (await db.Agents.Select(a => a.AgentVersion).ToListAsync(ct)).Count(v => !AgentFeatures.Supports(v, AgentFeatures.InventoryIntervalMinVersion));
+    }
 
     public async Task<IActionResult> OnPostAsync(int warn, int fault, CancellationToken ct)
     {
@@ -45,6 +50,18 @@ public sealed partial class MonitoringModel(BastionDbContext db, OfflineSettings
             await offline.SaveAsync(db, warn, fault, ct);
             await audit.WriteAsync("settings.monitoring", null, $"Gerät offline: Warnung {old.Warn} → {warn} Minuten, Störung {old.Fault} → {fault} Minuten", ct);
         }
+        Message = "Einstellungen gespeichert.";
+        return RedirectToPage();
+    }
+
+    public async Task<IActionResult> OnPostDependenciesAsync(bool on, [FromServices] Topology.Dependencies dependencies, CancellationToken ct)
+    {
+        var row = await db.Settings.FirstOrDefaultAsync(s => s.Key == Topology.Dependencies.SettingKey, ct);
+        if (row is null) db.Settings.Add(row = new() { Key = Topology.Dependencies.SettingKey });
+        row.Value = on ? "on" : "off";
+        await db.SaveChangesAsync(ct);
+        dependencies.Forget();
+        await audit.WriteAsync("settings.monitoring", null, $"Abhängigkeiten zwischen Geräten: {(on ? "ein" : "aus")}", ct);
         Message = "Einstellungen gespeichert.";
         return RedirectToPage();
     }

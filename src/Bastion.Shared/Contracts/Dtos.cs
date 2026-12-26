@@ -309,8 +309,19 @@ public static class AgentActions
     /// Die Args enthalten Zugangsdaten und dürfen nie ins Log.
     /// </summary>
     public const string NetDevice = "net.device";
+    /// <summary>Eigene Schnittstellen mit ihren Zählern lesen (ab Agent 0.87.0). Output: JSON <see cref="AgentPortsDto"/>.</summary>
+    public const string NetPorts = "net.ports";
     /// <summary>Router über TR-064 steuern (ab 0.63.0): Args command, JSON <see cref="Tr064Command"/>. Output: JSON <see cref="Tr064Answer"/>. Auch hier nie die Args ins Log.</summary>
     public const string NetControl = "net.control";
+    /// <summary>Gerät ohne Agent über SSH abfragen oder steuern (ab Agent 0.87.0): Args order, JSON <see cref="SshOrder"/>. Output: <see cref="SshAnswer.Pack"/>. Weder Args noch Ausgaben gehören ins Log.</summary>
+    public const string Ssh = "net.ssh";
+    /// <summary>REST-Schnittstelle eines Geräts ohne Agent aufrufen (ab Agent 0.87.0): Args order, JSON <see cref="RestOrder"/>. Output: <see cref="RestAnswer"/>, gepackt. Weder Args noch Ausgaben gehören ins Log.</summary>
+    public const string Rest = "net.rest";
+    /// <summary>
+    /// NetFlow und IPFIX von Routern empfangen (ab Agent 0.87.0): Args port, sources (erlaubte Absender, mit Komma). Output: <see cref="FlowAnswer"/>, gepackt.
+    /// Der Agent lauscht ab der ersten Frage und hört auf, wenn der Server fünf Minuten nicht mehr fragt. Leere sources beenden es sofort.
+    /// </summary>
+    public const string Flow = "net.flow";
 
     /// <summary>Alle SNMP-Werte eines Geräts ohne Agent lesen (ab 0.78.0): Args op (start, stop), bei start order (JSON <see cref="SnmpWalkOrder"/>), bei stop id. Die Werte kommen in Teilen über ReportSnmpWalk.</summary>
     public const string SnmpWalk = "net.walk";

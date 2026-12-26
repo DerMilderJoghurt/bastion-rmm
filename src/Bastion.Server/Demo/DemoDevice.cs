@@ -168,8 +168,12 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
             AgentActions.InventorySection => await SectionAsync(Arg("section")),
             AgentActions.NetCheck => DemoLive.NetCheck(Machine, Arg("nets")),
             AgentActions.SpeedTest => SpeedTest(Arg("op"), args),
+            AgentActions.NetPorts => new(true, "", JsonSerializer.Serialize(DemoFirewall.ReadPorts(Machine, Now))),
             AgentActions.NetDevice => new(true, "", JsonSerializer.Serialize((JsonSerializer.Deserialize<List<NetDeviceTarget>>(Arg("targets")) ?? []).Select(t => DemoNetworkDevices.Answer(t, Now)))),
             AgentActions.NetControl => new(true, "", JsonSerializer.Serialize(Control(JsonSerializer.Deserialize<Tr064Command>(Arg("command"))))),
+            AgentActions.Rest => new(true, "", Zipped.Pack(DemoMikroTik.Answer(JsonSerializer.Deserialize<RestOrder>(Arg("order"))!, Now))),
+            AgentActions.Flow => new(true, "", Zipped.Pack(DemoMikroTik.Flows(Arg("sources"), Now))),
+            AgentActions.Ssh => new(true, "", DemoNetworkDevices.Answer(JsonSerializer.Deserialize<SshOrder>(Arg("order"))!, Now).Pack()),
             AgentActions.SnmpWalk => Walk(args),
             AgentActions.VulnScan => await VulnScanAsync(Arg("op"), args),
             AgentActions.AppSearch => Ok(DemoInventory.Search(Arg("manager"), Arg("q"))),
@@ -349,6 +353,7 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
     {
         string Of(string key) => data[key]?.ToString() ?? "";
         if (op is "progress") return new(true, "", "null");
+        if (op is "log") return Ok(new { text = DemoHomeAssistant.Log(Of("ident"), Now) });
         if (op is "backups") return Ok(Array.Empty<ShareBackupDto>());
         var rows = JsonNode.Parse(await World.ReadAsync(agent, area) ?? "[]") as JsonArray ?? [];
         JsonObject? Row(string column, string value) => rows.OfType<JsonObject>().FirstOrDefault(r => r[column]?.ToString() == value);
@@ -372,6 +377,8 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
             case (AgentActions.SystemPrinters, "default"): foreach (var r in rows.OfType<JsonObject>()) r["default"] = r["name"]?.ToString() == Of("name"); break;
             case (AgentActions.SystemPrinters, "pause" or "resume"): if (Row("name", Of("name")) is { } p) p["paused"] = op == "pause"; break;
             case (AgentActions.SystemPrinters, "purge"): if (Row("name", Of("name")) is { } q) q["jobs"] = 0; break;
+            case (SystemAreas.HomeAssistantBackups, "create"): rows.Insert(0, DemoHomeAssistant.Backup(Of("name"), data, Now)); break;
+            case (SystemAreas.HomeAssistantApps, _): if (Row("ident", Of("ident")) is { } app) (app["state"], app["tone"]) = op == "stop" ? ("Gestoppt", "") : ("Läuft", "ok"); break;
             case ("sys.profiles", "delete"): if (Row("path", Of("path")) is { } profile) rows.Remove(profile); break;
             case (PowerRules.Area, "save") when data.Deserialize<PowerOrder>(JsonSerializerOptions.Web) is { } order: rows = DemoAreas.PowerAfter(Machine, rows, order); break;
             case (BackupAreas.Space, "save") when data.Deserialize<VeeamSpaceOrder>(JsonSerializerOptions.Web) is { Error: null } order: rows = DemoAreas.SpaceAfter(rows, order); break;

@@ -1,0 +1,128 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "internet",
+  "name": "Internetzugang",
+  "version": "1.0.0",
+  "minServer": "0.83.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Netzwerk",
+  "description": "Router und Firewalls: Internet getrennt, Umschalten auf den zweiten Anschluss, Paketverlust am Gateway und neue öffentliche Adresse.",
+  "icon": "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18",
+  "tags": [],
+  "intervalSeconds": 300,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": true,
+  "fields": [
+    {
+      "key": "failover",
+      "label": "Umschalten auf einen anderen Anschluss melden",
+      "type": "switch",
+      "default": "true"
+    },
+    {
+      "key": "address",
+      "label": "Neue öffentliche Adresse melden",
+      "type": "switch",
+      "default": "false",
+      "hint": "Sinnvoll bei fester Adresse. Die Meldung bleibt einen Tag stehen."
+    }
+  ],
+  "values": [
+    {
+      "key": "delay",
+      "label": "Antwortzeit des Gateways",
+      "unit": "ms",
+      "decimals": 1
+    },
+    {
+      "key": "loss",
+      "label": "Paketverlust",
+      "unit": "%",
+      "decimals": 1
+    }
+  ],
+  "limits": [
+    {
+      "key": "delayWarning",
+      "label": "Warnung ab Antwortzeit",
+      "value": "delay",
+      "level": "warning",
+      "default": 200,
+      "min": 1,
+      "max": 10000
+    },
+    {
+      "key": "lossWarning",
+      "label": "Warnung ab Paketverlust",
+      "value": "loss",
+      "level": "warning",
+      "default": 10,
+      "min": 0.1,
+      "max": 100
+    },
+    {
+      "key": "lossError",
+      "label": "Kritisch ab Paketverlust",
+      "value": "loss",
+      "level": "error",
+      "default": 50,
+      "min": 0.1,
+      "max": 100
+    }
+  ],
+  "view": {
+    "title": "Antwortzeit des Gateways",
+    "main": "delay",
+    "lines": [
+      {
+        "value": "delay",
+        "label": "Antwortzeit"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Antwortzeit",
+        "value": "delay",
+        "of": "last"
+      },
+      {
+        "label": "Paketverlust",
+        "value": "loss",
+        "of": "max"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Weg ins Internet über {0}": "Way to the internet via {0}",
+      "Internetzugang": "Internet access",
+      "Netzwerk": "Network",
+      "Router und Firewalls: Internet getrennt, Umschalten auf den zweiten Anschluss, Paketverlust am Gateway und neue öffentliche Adresse.": "Routers and firewalls: internet disconnected, failover to the second line, packet loss at the gateway and a new public address.",
+      "Umschalten auf einen anderen Anschluss melden": "Report failover to another line",
+      "Neue öffentliche Adresse melden": "Report a new public address",
+      "Sinnvoll bei fester Adresse. Die Meldung bleibt einen Tag stehen.": "Useful with a static address. The message stays for a day.",
+      "Antwortzeit des Gateways": "Gateway response time",
+      "Paketverlust": "Packet loss",
+      "Warnung ab Antwortzeit": "Warning from response time",
+      "Warnung ab Paketverlust": "Warning from packet loss",
+      "Kritisch ab Paketverlust": "Critical from packet loss",
+      "Antwortzeit": "Response time",
+      "Das Internet ist getrennt": "The internet is disconnected",
+      "Verbunden seit {0}": "Connected for {0}",
+      "Verbunden": "Connected",
+      "Gateway {0}: {1}": "Gateway {0}: {1}",
+      "Gateway {0} erreichbar": "Gateway {0} reachable",
+      "{0} Gateways erreichbar": "{0} gateways reachable",
+      "{0} % Paketverlust über {1}": "{0} % packet loss via {1}",
+      "{0} ms über {1}": "{0} ms via {1}",
+      "Das Internet läuft über {0} statt über {1}": "The internet runs via {0} instead of {1}",
+      "Neue öffentliche Adresse {0}, bisher {1}": "New public address {0}, previously {1}",
+      "öffentliche Adresse {0}": "public address {0}",
+      "Das Gerät sagt nichts über seinen Internetzugang. Router brauchen dafür TR-064, Firewalls den Agent, MikroTik REST oder SSH.": "The device says nothing about its internet access. Routers need TR-064 for this, firewalls the agent, MikroTik REST or SSH."
+    }
+  }
+}

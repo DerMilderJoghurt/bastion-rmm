@@ -133,7 +133,7 @@
     function infos() {
         for (const el of area.querySelectorAll('[data-rule-info]')) {
             const id = el.closest('[data-rule]').dataset.rule, n = !result ? null : id ? result.blocks.find(b => b.id === id)?.count || 0 : result.total, b = blocks.find(x => x.id === id);
-            el.innerHTML = n == null || b?.off ? '' : n ? `<span class="muted">${count(n, 'Gerät', 'Geräte')}</span>` : `<span class="badge warn">Trifft kein Gerät</span>`;
+            el.innerHTML = n == null || b?.off || !n && location.pathname.includes('/template/') ? '' : n ? `<span class="muted">${count(n, 'Gerät', 'Geräte')}</span>` : `<span class="badge warn">Trifft kein Gerät</span>`;
         }
     }
     function flash(id) {
@@ -269,6 +269,7 @@
         location.reload();
     });
     document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 's' && save && !document.querySelector('dialog[open]')) { e.preventDefault(); if (!save.disabled) save.click(); } });
+    $('[data-cp-template]')?.addEventListener('click', () => window.bastionSaveTemplate('package', data.id, data.state.name, dirty));
     $('[data-cp-copy]')?.addEventListener('click', async () => {
         if (dirty && !await bastionConfirm('Kopiert wird der gespeicherte Stand. Was du hier noch nicht gespeichert hast, bleibt als Entwurf bei diesem Paket.', { title: 'Ohne deine Änderungen duplizieren?', ok: 'Duplizieren' })) return;
         const r = await C.post('/check-packages?handler=Duplicate', { id: data.id });

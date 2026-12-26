@@ -1,0 +1,160 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "storage",
+  "name": "Speicher und Festplatten",
+  "version": "1.0.0",
+  "minServer": "0.83.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Gerät",
+  "description": "NAS und Server: ausgefallene Festplatten, eingeschränkter Speicherverbund, voller Speicher und eine Prognose, wann er voll ist.",
+  "icon": "M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01",
+  "tags": [],
+  "intervalSeconds": 1800,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": true,
+  "fields": [
+    {
+      "key": "skip",
+      "label": "Auslassen",
+      "type": "text",
+      "hint": "Laufwerke, die nicht zählen, mit Komma getrennt."
+    }
+  ],
+  "values": [
+    {
+      "key": "used",
+      "label": "Vollstes Laufwerk",
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "key": "days",
+      "label": "Voll in",
+      "unit": "Tage",
+      "decimals": 0
+    },
+    {
+      "key": "broken",
+      "label": "Defekte Teile",
+      "decimals": 0
+    }
+  ],
+  "limits": [
+    {
+      "key": "usedWarning",
+      "label": "Warnung ab Belegung",
+      "value": "used",
+      "level": "warning",
+      "default": 85,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "key": "usedError",
+      "label": "Kritisch ab Belegung",
+      "value": "used",
+      "level": "error",
+      "default": 95,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "key": "daysWarning",
+      "label": "Warnung, wenn voll in höchstens",
+      "value": "days",
+      "level": "warning",
+      "default": 30,
+      "below": true,
+      "min": 1,
+      "max": 3650
+    },
+    {
+      "key": "daysError",
+      "label": "Kritisch, wenn voll in höchstens",
+      "value": "days",
+      "level": "error",
+      "below": true,
+      "min": 1,
+      "max": 3650
+    }
+  ],
+  "view": {
+    "title": "Belegung",
+    "main": "used",
+    "lines": [
+      {
+        "value": "used",
+        "label": "Vollstes Laufwerk"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Belegt",
+        "value": "used",
+        "of": "last"
+      },
+      {
+        "label": "Voll in",
+        "value": "days",
+        "of": "last"
+      },
+      {
+        "label": "Defekte Teile",
+        "value": "broken",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Speicher und Festplatten": "Storage and disks",
+      "Gerät": "Device",
+      "NAS und Server: ausgefallene Festplatten, eingeschränkter Speicherverbund, voller Speicher und eine Prognose, wann er voll ist.": "NAS and servers: failed disks, degraded arrays, full storage and a forecast of when it will be full.",
+      "Auslassen": "Leave out",
+      "Laufwerke, die nicht zählen, mit Komma getrennt.": "Volumes that do not count, separated by commas.",
+      "Vollstes Laufwerk": "Fullest volume",
+      "Voll in": "Full in",
+      "Tage": "days",
+      "Defekte Teile": "Faulty parts",
+      "Warnung ab Belegung": "Warning from usage",
+      "Kritisch ab Belegung": "Critical from usage",
+      "Warnung, wenn voll in höchstens": "Warning if full within",
+      "Kritisch, wenn voll in höchstens": "Critical if full within",
+      "Belegung": "Usage",
+      "Belegt": "Used",
+      "{0} ist zu {1} % voll": "{0} is {1} % full",
+      "{0} ist in etwa {1} Tagen voll": "{0} will be full in about {1} days",
+      "{0} Festplatten und Speicherverbünde in Ordnung": "{0} disks and arrays OK",
+      "Speicherverbund in Ordnung": "Array OK",
+      "Das Gerät nennt weder Festplatten noch Speicherplatz.": "The device reports neither disks nor storage space.",
+      "eingeschränkt": "degraded",
+      "ausgefallen": "failed",
+      "wird repariert": "being repaired",
+      "wird bearbeitet": "being processed",
+      "nicht eingerichtet": "not set up",
+      "nicht aktiv": "not active",
+      "Systempartition beschädigt": "system partition damaged",
+      "{0} von {1} Festplatten": "{0} of {1} disks",
+      "{0} von {1} Festplatten, wird wiederhergestellt ({2})": "{0} of {1} disks, rebuilding ({2})",
+      "{0}: {1}": "{0}: {1}",
+      "in Ordnung": "OK",
+      "defekt": "faulty",
+      "Warnung": "warning",
+      "kritisch": "critical",
+      "abgeschaltet": "switched off",
+      "außer Betrieb": "out of service",
+      "gestört": "faulty",
+      "Lüfter {0}": "Fan {0}",
+      "Netzteil {0}": "Power supply {0}",
+      "Netzteil": "Power supply",
+      "Gehäuselüfter": "Case fan",
+      "CPU-Lüfter": "CPU fan",
+      "Dafür muss SNMP am Gerät eingeschaltet sein.": "This requires SNMP to be switched on for the device.",
+      "Die SNMP-Werte des Geräts werden gerade zum ersten Mal gelesen.": "The SNMP values of the device are being read for the first time."
+    }
+  }
+}

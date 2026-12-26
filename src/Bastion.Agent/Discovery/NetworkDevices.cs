@@ -64,7 +64,7 @@ public sealed class NetworkDevices(ILogger<NetworkDevices> logger)
         return new(target.Id, ip.ToString(), mac, ms, snmpOk, snmpError, router is not null, tr064Error, system, interfaces, router);
     }
 
-    private static async Task<IPAddress?> ResolveAsync(string host, CancellationToken ct)
+    internal static async Task<IPAddress?> ResolveAsync(string host, CancellationToken ct)
     {
         if (IPAddress.TryParse(host, out var ip)) return ip;
         try { return (await Dns.GetHostAddressesAsync(host, AddressFamily.InterNetwork, ct)).FirstOrDefault(); }

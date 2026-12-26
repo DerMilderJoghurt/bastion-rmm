@@ -366,6 +366,9 @@ func confirmed(question string) bool {
 
 func startUninstall(c *config) error {
 	c.confirmUpdate()
+	if system() == "homeassistant" {
+		return haRemove(c)
+	}
 	if filepath.Base(c.program()) != programName || !installedService(c).exists() {
 		logs.Warn("Agent", "Der Agent läuft nicht als installierter Dienst, nur die Zugangsdaten sind gelöscht")
 		return os.Remove(c.path("state.json"))

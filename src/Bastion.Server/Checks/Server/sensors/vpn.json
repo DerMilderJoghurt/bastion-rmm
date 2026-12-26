@@ -1,0 +1,84 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "vpn",
+  "name": "VPN-Tunnel",
+  "version": "1.0.0",
+  "minServer": "0.83.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Netzwerk",
+  "description": "Meldet getrennte VPN-Tunnel einer Firewall mit Agent oder eines MikroTik-Routers.",
+  "icon": "M12 3 5 6v5c0 5 3 8 7 10 4-2 7-5 7-10V6zM9 12l2 2 4-4",
+  "tags": [],
+  "intervalSeconds": 300,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "confirm": 2,
+  "server": true,
+  "network": true,
+  "fields": [
+    {
+      "key": "names",
+      "label": "Tunnel",
+      "type": "text",
+      "hint": "Namen, mit Komma getrennt. Leer = alle Verbindungen zwischen Standorten, etwa IPsec. Zugänge einzelner Notebooks zählen nur, wenn du sie nennst."
+    }
+  ],
+  "values": [
+    {
+      "key": "down",
+      "label": "Getrennte Tunnel",
+      "decimals": 0
+    },
+    {
+      "key": "up",
+      "label": "Verbundene Tunnel",
+      "decimals": 0
+    }
+  ],
+  "limits": [],
+  "view": {
+    "title": "Verbundene Tunnel",
+    "main": "up",
+    "lines": [
+      {
+        "value": "up",
+        "label": "Verbunden"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Verbunden",
+        "value": "up",
+        "of": "last"
+      },
+      {
+        "label": "Getrennt",
+        "value": "down",
+        "of": "max"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "letzter Kontakt vor {0}": "last contact {0} ago",
+      "noch nie verbunden": "never connected",
+      "VPN-Tunnel": "VPN tunnel",
+      "Netzwerk": "Network",
+      "Meldet getrennte VPN-Tunnel einer Firewall mit Agent oder eines MikroTik-Routers.": "Reports disconnected VPN tunnels of a firewall with an agent or a MikroTik router.",
+      "Tunnel": "Tunnels",
+      "Namen, mit Komma getrennt. Leer = alle Verbindungen zwischen Standorten, etwa IPsec. Zugänge einzelner Notebooks zählen nur, wenn du sie nennst.": "Names, separated by commas. Empty = all connections between sites, such as IPsec. Access for individual laptops only counts if you name it.",
+      "Getrennte Tunnel": "Disconnected tunnels",
+      "Verbundene Tunnel": "Connected tunnels",
+      "Verbunden": "Connected",
+      "Getrennt": "Disconnected",
+      "Von diesem Gerät liegen keine VPN-Tunnel vor.": "There are no VPN tunnels available from this device.",
+      "Den Tunnel {0} gibt es nicht": "The tunnel {0} does not exist",
+      "getrennt": "disconnected",
+      "{0} verbunden": "{0} connected",
+      "{0} Tunnel verbunden": "{0} tunnels connected",
+      "Nenne im Check die Tunnel, die immer verbunden sein sollen. Von selbst zählen nur Verbindungen zwischen Standorten.": "Name the tunnels in the check that should always be connected. Only connections between sites count by themselves."
+    }
+  }
+}

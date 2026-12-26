@@ -321,7 +321,7 @@ func (r *runner) measureLive(ctx context.Context, c Check, window *liveWindow) *
 			m = &sensor.manifest
 		}
 		// Eine Messung läuft erst los, wenn die vorige fertig ist, deshalb kommt hier nie jemand dazwischen.
-		done := window.add(m, c, measured{result.AtUtc, Reading{result.Message, result.Values, own}, result.Status, result.DurationMs})
+		done := window.add(m, c, measured{result.AtUtc, Reading{result.Message, result.Values, own, result.Detail}, result.Status, result.DurationMs})
 		for _, one := range done {
 			r.results.add(one)
 		}
@@ -347,7 +347,7 @@ func (r *runner) run(ctx context.Context, c Check, sensor *loadedSensor, problem
 	if status == Unknown && sensor != nil && c.LiveSeconds == nil && ctx.Err() == nil {
 		logs.Warn("Checks", "Check %s nicht ausgeführt: %s", c.Name, message)
 	}
-	return Result{CheckId: c.Id, AtUtc: begun.UTC().Round(0), Status: status, Message: message, Values: finite(reading.Values), DurationMs: int(took), Manual: manual}, reading.Status
+	return Result{CheckId: c.Id, AtUtc: begun.UTC().Round(0), Status: status, Message: message, Values: finite(reading.Values), DurationMs: int(took), Manual: manual, Detail: sys.Short(strings.TrimSpace(sys.Clean(reading.Detail)), maxDetail)}, reading.Status
 }
 
 func (r *runner) ranDaily(id string, at time.Time) {

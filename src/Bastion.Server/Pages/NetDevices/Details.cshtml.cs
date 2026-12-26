@@ -16,12 +16,9 @@ namespace Bastion.Server.Pages.NetDevices;
 
 /// <summary>Seite eines Netzwerkgeräts (ab 0.66.0).</summary>
 public sealed partial class DetailsModel(BastionDbContext db, UserAccess userAccess, AgentConnectionTracker tracker, NetworkDeviceMonitor monitor, NetworkDeviceService service, RouterControl router,
-    CustomFieldService customFields, LogRetention retention, AuditLog audit, RemoteGate gate, RemoteRules remoteRules, SnmpWalks walks, MibLibrary mibs) : PageModel
+    CustomFieldService customFields, LogRetention retention, AuditLog audit, RemoteGate gate, RemoteRules remoteRules, SnmpWalks walks, MibLibrary mibs, KnownDevices known, Topology.Dependencies dependencies, Bastion.Server.Assignments.ScheduleZones zones, SshRunner ssh, Bastion.Server.NetworkDevices.MikroTik.RosClient routers) : PageModel
 {
-    private const int MaxPoints = 360;
-
-    /// <summary>Zeiträume im Diagramm in Tagen, nicht länger als der Verlauf reicht.</summary>
-    public IEnumerable<int> TrafficDays => new[] { 1, 7, 30, 90, 365 }.Where(d => d <= retention.Days(LogRetention.Traffic));
+    public IEnumerable<int> TrafficDays => NetworkTraffic.Days(retention);
 
     public NetworkDeviceEntity Device { get; private set; } = new();
     public NetworkDeviceLink Link { get; private set; } = null!;
@@ -29,6 +26,8 @@ public sealed partial class DetailsModel(BastionDbContext db, UserAccess userAcc
     public NetworkDeviceData? Data { get; private set; }
     /// <summary>Verkehr seit der letzten Abfrage je Schnittstelle.</summary>
     public IReadOnlyDictionary<int, TrafficRate> Rates { get; private set; } = new Dictionary<int, TrafficRate>();
+    /// <summary>Geräte an den Anschlüssen eines Switches.</summary>
+    public IReadOnlyDictionary<int, PortUse>? Uses { get; private set; }
     public CustomFieldPanel Fields { get; private set; } = null!;
     public IReadOnlyList<DeviceLinkEntity> Links { get; private set; } = [];
     public bool CanEdit { get; private set; }
@@ -55,12 +54,23 @@ public sealed partial class DetailsModel(BastionDbContext db, UserAccess userAcc
     }
 
     public bool CanAssignments { get; private set; }
+    public bool CanMaintenance { get; private set; }
+    public IReadOnlyList<Maintenance.Entry> Maintenances { get; private set; } = [];
+    public Bastion.Server.Assignments.ScheduleZone Zone => zones.ForScope(Device.SiteId, Device.Site?.Name, Device.CustomerId, Device.Customer?.Name);
+    public Shared.DependsOnBox DependsOn { get; private set; } = null!;
     public bool CanWalk { get; private set; }
     public bool CanMibs { get; private set; }
     /// <summary>Alle SNMP-Werte vom letzten Lesen gibt es, auch wenn SNMP inzwischen aus ist.</summary>
     public bool HasWalk { get; private set; }
+    /// <summary>Anderer SSH-Schlüssel, den das Gerät gerade zeigt und den noch niemand angenommen hat.</summary>
+    public string? NewSshKey { get; private set; }
+    /// <summary>Dasselbe für das Zertifikat der REST-Schnittstelle.</summary>
+    public string? NewCertificate { get; private set; }
     /// <summary>Tags vom Standort, vom Kunden und von Zuweisungen (ab 0.70.2).</summary>
     public IReadOnlyList<InheritedTag> InheritedTags { get; private set; } = [];
+
+    /// <summary>Bastion hat den Router über REST oder SSH gelesen, dann gibt es die eigene Seite dazu.</summary>
+    public bool IsMikroTik { get; private set; }
 
     public async Task<IActionResult> OnGetAsync(Guid id, bool? live, CancellationToken ct)
     {
@@ -69,9 +79,15 @@ public sealed partial class DetailsModel(BastionDbContext db, UserAccess userAcc
         CanEdit = access.Has(Permissions.DevicesEdit, Device.CustomerId);
         CanRemove = access.Has(Permissions.DevicesRemove, Device.CustomerId);
         CanSeeCustomer = access.Has(Permissions.CustomersView, Device.CustomerId);
+        CanMaintenance = access.Has(Permissions.DevicesMaintenance, Device.CustomerId);
+        Maintenances = Maintenance.For(Device, Device.Site, Device.Customer, DateTimeOffset.UtcNow);
+        DependsOn = await Shared.DependsOnBox.ForAsync(dependencies, db, id, Device.DependsOnId, $"/network-devices/{id}?handler=DependsOn", CanEdit, ct);
         CanAssignments = access.HasGlobal(Permissions.AssignmentsView);
         CanWalk = Device.Snmp && access.Has(Permissions.DevicesInventory, Device.CustomerId);
         CanMibs = access.HasGlobal(Permissions.SettingsManage);
+        NewSshKey = Device.Ssh ? ssh.Offered(id) : null;
+        NewCertificate = Device.Rest ? routers.Offered(id) : null;
+        IsMikroTik = await db.MikroTiks.AnyAsync(m => m.DeviceId == id && m.DataJson != null, ct);
         HasWalk = await db.SnmpWalks.AnyAsync(w => w.DeviceId == id, ct);
         InheritedTags = [.. (await TagInheritance.LoadAsync(db, "device", [id], ct))[id]];
         Link = NetworkDeviceLink.For(Device, access, tracker, (await gate.NetworkLocksAsync([Device], ct))[id]);
@@ -89,6 +105,7 @@ public sealed partial class DetailsModel(BastionDbContext db, UserAccess userAcc
         if (CanControl && Data?.Tr064?.Features?.Actions.Contains(Tr064Actions.ForwardAdd) == true) Targets = await PortForwards.TargetsAsync(db, tracker, Device, Data.Tr064, null, ct);
         // Nur, wenn der Wert zur angezeigten Abfrage gehört, sonst steht dort ein alter.
         if (last is not null && last.AtUtc == Device.DataUtc) Rates = NetworkTraffic.Parse(last.RatesJson).DistinctBy(r => r.Index).ToDictionary(r => r.Index);
+        Uses = await SwitchPorts.UsesAsync(db, known, Device, ct);
         Fields = await customFields.PanelAsync("device", id, "network", CanEdit, ct);
         Links = await db.DeviceLinks.AsNoTracking().Where(l => l.NetworkDeviceId == id).OrderBy(l => l.Title).ToListAsync(ct);
         // Das Nachladen der offenen Seite ist kein neuer Besuch.
@@ -100,15 +117,7 @@ public sealed partial class DetailsModel(BastionDbContext db, UserAccess userAcc
     public async Task<IActionResult> OnGetTrafficAsync(Guid id, int index, int hours, CancellationToken ct)
     {
         if (await AuthorizeAsync(id, Permissions.DevicesView, false, ct) is { } denied) return denied;
-        hours = Math.Clamp(hours, 1, 24 * retention.Days(LogRetention.Traffic));
-        var to = DateTimeOffset.UtcNow;
-        var from = to.AddHours(-hours);
-        var samples = await db.NetworkDeviceSamples.AsNoTracking().Where(s => s.DeviceId == id && s.AtUtc >= from).OrderBy(s => s.AtUtc).ToListAsync(ct);
-        var points = samples.SelectMany(s => NetworkTraffic.Parse(s.RatesJson).Where(r => r.Index == index).Take(1).Select(r => (s.AtUtc, r.In, r.Out))).ToList();
-        // Lange Zeiträume zusammenfassen, feiner kann das Diagramm sie nicht zeigen.
-        var step = TimeSpan.FromHours(hours).Ticks / MaxPoints;
-        var shown = points.GroupBy(p => p.AtUtc.UtcTicks / step).Select(g => new[] { g.Last().AtUtc.ToUnixTimeMilliseconds(), (long)g.Average(p => p.In), (long)g.Average(p => p.Out) });
-        return new JsonResult(new { from = from.ToUnixTimeMilliseconds(), to = to.ToUnixTimeMilliseconds(), every = Math.Max(Device.RefreshMinutes * 60_000L, step / TimeSpan.TicksPerMillisecond), points = shown });
+        return new JsonResult(await NetworkTraffic.ChartAsync(retention, index, hours, Device.RefreshMinutes, async from => [.. (await db.NetworkDeviceSamples.AsNoTracking().Where(s => s.DeviceId == id && s.AtUtc >= from).OrderBy(s => s.AtUtc).Select(s => new { s.AtUtc, s.RatesJson }).ToListAsync(ct)).Select(s => (s.AtUtc, s.RatesJson))]));
     }
 
     // ---- Alle SNMP-Werte (ab 0.70.4) ----
@@ -192,6 +201,33 @@ public sealed partial class DetailsModel(BastionDbContext db, UserAccess userAcc
         return new JsonResult(new { ok = error is null, message = error ?? "Aktualisiert." });
     }
 
+    /// <summary>„Neuen Schlüssel annehmen“, etwa nach einem Werksreset. Danach wird gleich gelesen.</summary>
+    public async Task<IActionResult> OnPostSshKeyAsync(Guid id, string? key, CancellationToken ct)
+    {
+        if (await AuthorizeAsync(id, Permissions.DevicesEdit, false, ct) is { } denied) return denied;
+        if (key is null || !await ssh.AcceptAsync(Device, key, ct)) TempData["ActionError"] = "Das Gerät zeigt inzwischen einen anderen Schlüssel. Bitte sieh noch einmal nach.";
+        else
+        {
+            await audit.WriteAsync("netdevice.sshkey", Device, key, CancellationToken.None);
+            await Task.WhenAny(monitor.RefreshAsync(Device, CancellationToken.None), Task.Delay(TimeSpan.FromSeconds(8), ct));
+            TempData["Message"] = "Neuer SSH-Schlüssel angenommen.";
+        }
+        return RedirectToPage(new { id });
+    }
+
+    public async Task<IActionResult> OnPostCertificateAsync(Guid id, string? certificate, CancellationToken ct)
+    {
+        if (await AuthorizeAsync(id, Permissions.DevicesEdit, false, ct) is { } denied) return denied;
+        if (certificate is null || !await routers.AcceptAsync(Device, certificate, ct)) TempData["ActionError"] = "Der Router zeigt inzwischen ein anderes Zertifikat. Bitte sieh noch einmal nach.";
+        else
+        {
+            await audit.WriteAsync("netdevice.sshkey", Device, certificate, CancellationToken.None);
+            await Task.WhenAny(monitor.RefreshAsync(Device, CancellationToken.None), Task.Delay(TimeSpan.FromSeconds(8), ct));
+            TempData["Message"] = "Neues Zertifikat angenommen.";
+        }
+        return RedirectToPage(new { id });
+    }
+
     public async Task<IActionResult> OnPostLinkAsync(Guid id, Guid? linkId, string? title, string? url, string? description, CancellationToken ct)
     {
         if (await AuthorizeAsync(id, Permissions.DevicesEdit, false, ct) is { } denied) return denied;
@@ -264,6 +300,27 @@ public sealed partial class DetailsModel(BastionDbContext db, UserAccess userAcc
         await db.SaveChangesAsync(ct);
         await PublishAsync(ct);
         await audit.WriteAsync("device.monitoring", Device, on ? "eingeschaltet" : "ausgeschaltet", ct);
+        return RedirectToPage(new { id });
+    }
+
+    /// <summary>Wartungsmodus wie bei Geräten mit Agent (ab 0.83.0).</summary>
+    public async Task<IActionResult> OnPostMaintenanceAsync(Guid id, int hours, DateTime? until, string? note, CancellationToken ct)
+    {
+        if (await AuthorizeAsync(id, Permissions.DevicesMaintenance, true, ct) is { } denied) return denied;
+        var (details, error) = Maintenance.Set(Device, hours, until, note, User.FindFirst("bastion:display")?.Value ?? User.Identity?.Name ?? "", DateTimeOffset.UtcNow, Zone.Zone);
+        if (error is not null) { TempData["ActionError"] = error; return RedirectToPage(new { id }); }
+        await MaintenanceLog.RecordAsync(db, Device, DateTimeOffset.UtcNow, ct);
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("network.maintenance", Device, details!, ct);
+        TempData["Message"] = hours == 0 ? "Wartungsmodus beendet." : "Wartungsmodus eingeschaltet.";
+        return RedirectToPage(new { id });
+    }
+
+    public async Task<IActionResult> OnPostDependsOnAsync(Guid id, Guid? parent, CancellationToken ct)
+    {
+        if (await AuthorizeAsync(id, Permissions.DevicesEdit, true, ct) is { } denied) return denied;
+        if (await dependencies.SetAsync(db, id, parent, p => Device.DependsOnId = p, ct) is not { } text) return BadRequest();
+        await audit.WriteAsync("device.depends", Device, text, ct);
         return RedirectToPage(new { id });
     }
 

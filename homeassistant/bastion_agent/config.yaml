@@ -1,0 +1,45 @@
+# Eigene Version, unabhängig von Bastion. Sie steigt nur, wenn sich in diesem Ordner etwas ändert: Den Agent selbst holt und aktualisiert
+# die App von deinem Bastion-Server.
+version: "1.0.0"
+slug: bastion_agent
+name: Bastion Agent
+description: Verbindet Home Assistant OS mit deinem Bastion RMM / Connects Home Assistant OS to your Bastion RMM
+url: https://github.com/DerMilderJoghurt/bastion-rmm/tree/main/homeassistant/bastion_agent
+arch:
+  - aarch64
+  - amd64
+startup: services
+boot: auto
+# Zeit, um sich beim Server abzumelden.
+timeout: 20
+# Auslastung, Netzwerkkarten und Netzwerkscan betreffen das Gerät und nicht den Container. Ports öffnet die App keine.
+host_network: true
+privileged:
+  - NET_RAW
+hassio_api: true
+hassio_role: manager
+map:
+  - type: homeassistant_config
+    read_only: false
+  - type: all_app_configs
+    read_only: false
+  - type: local_apps
+    read_only: false
+  - type: backup
+    read_only: false
+  - type: media
+    read_only: false
+  - type: share
+    read_only: false
+  - type: ssl
+    read_only: false
+backup_exclude:
+  - "*/bastion/log/*"
+# Beides ist Pflicht, vorher startet die App nicht.
+options:
+  server: null
+  token: null
+schema:
+  server: str
+  token: password
+  fingerprint: str?

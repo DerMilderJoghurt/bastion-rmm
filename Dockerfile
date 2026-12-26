@@ -11,11 +11,13 @@ WORKDIR /src
 COPY Directory.Build.props AgentVersion.props BastionRmm.slnx ./
 COPY src/Bastion.Shared/Bastion.Shared.csproj src/Bastion.Shared/
 COPY src/Bastion.Sensors.Ping/Bastion.Sensors.Ping.csproj src/Bastion.Sensors.Ping/
+COPY src/Bastion.Sensors.Network/Bastion.Sensors.Network.csproj src/Bastion.Sensors.Network/
 COPY src/Bastion.Server/Bastion.Server.csproj src/Bastion.Server/
 RUN dotnet restore src/Bastion.Server/Bastion.Server.csproj -a $TARGETARCH
 
 COPY src/Bastion.Shared/ src/Bastion.Shared/
 COPY src/Bastion.Sensors.Ping/ src/Bastion.Sensors.Ping/
+COPY src/Bastion.Sensors.Network/ src/Bastion.Sensors.Network/
 COPY src/Bastion.Server/ src/Bastion.Server/
 COPY packaging/ packaging/
 COPY src/Bastion.Agent.Go/install.sh src/Bastion.Agent.Go/uninstall.sh src/Bastion.Agent.Go/

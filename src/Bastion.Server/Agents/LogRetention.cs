@@ -100,7 +100,7 @@ public sealed class LogRetention
             Speed => Run(db.SpeedTests.Where(x => x.AtUtc < limit)),
             Checks => Run(db.CheckResults.Where(x => x.AtUtc < limit)),
             AgentLogs => Run(db.AgentLogs.Where(x => x.AtUtc < limit)),
-            Traffic => Run(db.NetworkDeviceSamples.Where(x => x.AtUtc < limit)),
+            Traffic => Both(Run(db.NetworkDeviceSamples.Where(x => x.AtUtc < limit)), () => Run(db.AgentTraffic.Where(x => x.AtUtc < limit))),
             Vulnerabilities => Run(db.VulnHistory.Where(x => x.GoneUtc < limit)),
             Chat => Run(Server.Chat.ChatService.Inheriting(db).Where(x => x.AtUtc < limit)),
             Notices => Run(db.Notices.Where(x => x.SentUtc < limit)),

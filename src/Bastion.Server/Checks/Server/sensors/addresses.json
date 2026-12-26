@@ -1,0 +1,69 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "addresses",
+  "name": "IP-Konflikte",
+  "version": "1.0.0",
+  "minServer": "0.83.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Netzwerk",
+  "description": "Findet Adressen, die zwei Geräte zugleich benutzen. Bei Routern und Firewalls über SNMP, bei MikroTik auch über REST oder SSH, bei Geräten mit Agent über den Netzwerkscan.",
+  "icon": "M4 4h7v7H4zM13 13h7v7h-7zM11 8h5v5",
+  "tags": [],
+  "intervalSeconds": 900,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": true,
+  "fields": [],
+  "values": [
+    {
+      "key": "known",
+      "label": "Bekannte Adressen",
+      "decimals": 0
+    },
+    {
+      "key": "conflicts",
+      "label": "Konflikte",
+      "decimals": 0
+    }
+  ],
+  "limits": [],
+  "view": {
+    "title": "Bekannte Adressen",
+    "main": "known",
+    "lines": [
+      {
+        "value": "known",
+        "label": "Adressen"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Adressen",
+        "value": "known",
+        "of": "last"
+      },
+      {
+        "label": "Konflikte",
+        "value": "conflicts",
+        "of": "max"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "IP-Konflikte": "IP conflicts",
+      "Netzwerk": "Network",
+      "Findet Adressen, die zwei Geräte zugleich benutzen. Bei Routern und Firewalls über SNMP, bei MikroTik auch über REST oder SSH, bei Geräten mit Agent über den Netzwerkscan.": "Finds addresses used by two devices at the same time. Via SNMP on routers and firewalls, on MikroTik also via REST or SSH, via the network scan on devices with an agent.",
+      "Bekannte Adressen": "Known addresses",
+      "Konflikte": "Conflicts",
+      "Adressen": "Addresses",
+      "{0} benutzen zwei Geräte: {1} und {2}": "{0} is used by two devices: {1} and {2}",
+      "{0} Adressen, keine doppelt": "{0} addresses, none used twice",
+      "Das Gerät nennt keine Nachbarn. Das können Router und Firewalls mit SNMP und MikroTik.": "The device does not list any neighbours. Routers and firewalls with SNMP and MikroTik can do this.",
+      "Dafür braucht es einen Netzwerkscan auf diesem Gerät.": "This requires a network scan on this device."
+    }
+  }
+}

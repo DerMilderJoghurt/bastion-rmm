@@ -43,6 +43,9 @@ func actionKinds() []string {
 		kinds = append(kinds, "updates.list")
 	}
 	kinds = append(kinds, feature.Actions()...)
+	if system() == "homeassistant" {
+		kinds = slices.DeleteFunc(kinds, haMissing)
+	}
 	slices.Sort(kinds)
 	return slices.Compact(kinds)
 }
@@ -58,7 +61,7 @@ func (a *agent) runAction(r feature.Request) (result feature.Result) {
 		switch r.Kind {
 		case "log", "opn.config", "sys.list":
 			limit = maxLogOutput
-		case "sw.list", "vuln.scan":
+		case "sw.list", "vuln.scan", "net.ssh", "net.rest", "net.flow":
 			limit = maxListOutput
 		}
 		if result.Output != nil && len(*result.Output) > limit {
@@ -68,8 +71,8 @@ func (a *agent) runAction(r feature.Request) (result feature.Result) {
 		if !result.Ok {
 			how = result.Message
 		}
-		// Was der Taskmanager jede Sekunde fragt, gehört nicht ins Log.
-		if quiet := r.Kind == "proc.list" || r.Kind == "log"; !quiet || !result.Ok {
+		// Was der Taskmanager jede Sekunde und der Server ständig fragt, gehört nicht ins Log.
+		if quiet := r.Kind == "proc.list" || r.Kind == "log" || r.Kind == "net.ports" || r.Kind == "net.ssh" || r.Kind == "net.rest" || r.Kind == "net.flow"; !quiet || !result.Ok {
 			logs.Info("Auftrag", "%s%s von %s: %s (%d ms)", r.Kind, actionDetail(r), r.RequestedBy, how, time.Since(begun).Milliseconds())
 		}
 	}()
@@ -167,7 +170,7 @@ func actionDetail(r feature.Request) string {
 func (a *agent) powerAction(kind string, args map[string]string) feature.Result {
 	delay := time.Duration(min(max(tool.Number(args["delay"]), 0), maxDelay)) * time.Second
 	what := map[string]string{"restart": "Neustart", "shutdown": "Herunterfahren"}[kind]
-	if _, err := powerCommand(kind); err != nil {
+	if _, err := powerCommand(kind); err != nil && system() != "homeassistant" {
 		return feature.Failed(err.Error())
 	}
 	if text := strings.TrimSpace(args["message"]); text != "" {
@@ -182,10 +185,7 @@ func (a *agent) powerAction(kind string, args map[string]string) feature.Result 
 		if h := a.current(); h != nil {
 			a.announce(h, kind)
 		}
-		command, err := powerCommand(kind)
-		if err == nil {
-			_, err = tool.Output(time.Minute, command[0], command[1:]...)
-		}
+		err := runPower(kind)
 		if err != nil {
 			logs.Error("Auftrag", "%s gescheitert: %v", what, err)
 			a.mu.Lock()
@@ -207,6 +207,17 @@ func delayText(seconds int) string {
 		return fmt.Sprintf("%d min", seconds/60)
 	}
 	return fmt.Sprintf("%d h %d min", seconds/3600, seconds%3600/60)
+}
+
+func runPower(kind string) error {
+	if system() == "homeassistant" {
+		return haPower(kind)
+	}
+	command, err := powerCommand(kind)
+	if err == nil {
+		_, err = tool.Output(time.Minute, command[0], command[1:]...)
+	}
+	return err
 }
 
 func powerCommand(kind string) ([]string, error) {

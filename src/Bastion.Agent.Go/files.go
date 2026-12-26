@@ -305,6 +305,9 @@ func (s *filesSession) dispatch(r *fileRequest) error {
 	case "roots":
 		s.work(r.ID, func(context.Context) (fileResponse, error) {
 			drives := collectDrives()
+			if system() == "homeassistant" {
+				drives = haFolders()
+			}
 			if !slices.ContainsFunc(drives, func(d drive) bool { return d.Name == "/" }) {
 				drives = append([]drive{{Name: "/", IsSystem: true}}, drives...)
 			}
@@ -316,6 +319,9 @@ func (s *filesSession) dispatch(r *fileRequest) error {
 		})
 	case "home":
 		home := "/root"
+		if system() == "homeassistant" {
+			home = haHome()
+		}
 		if !tool.IsDir(home) {
 			home = "/"
 		}
@@ -473,7 +479,12 @@ func (s *filesSession) dispatch(r *fileRequest) error {
 		roots := []string{path}
 		if r.Path == nil {
 			roots = nil
-			for _, d := range collectDrives() {
+			drives := collectDrives()
+			if system() == "homeassistant" {
+				drives = haFolders()
+				drives = drives[:len(drives)-1] // ohne den Container der App selbst
+			}
+			for _, d := range drives {
 				roots = append(roots, d.Name)
 			}
 			if len(roots) == 0 {

@@ -1,6 +1,6 @@
 # Bastion-Agent in Go
 
-Der kleine Agent für Systeme, auf denen kein .NET läuft: OPNsense, pfSense, OpenWrt, NAS, Alpine, Linux ohne systemd, 32 Bit, ARM und MIPS. Er spricht dasselbe Protokoll wie der .NET-Agent und hat dieselbe Versionsnummer. Unterschieden wird er an der Kennung mit `go-` davor, z. B. `go-freebsd-x64`.
+Der kleine Agent für Systeme, auf denen kein .NET läuft: OPNsense, pfSense, OpenWrt, NAS, Alpine, Home Assistant OS (als App, siehe `homeassistant/`), Linux ohne systemd, 32 Bit, ARM und MIPS. Er spricht dasselbe Protokoll wie der .NET-Agent und hat dieselbe Versionsnummer. Unterschieden wird er an der Kennung mit `go-` davor, z. B. `go-freebsd-x64`.
 
 ## Aufbau
 

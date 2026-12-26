@@ -8,6 +8,7 @@ import (
 	_ "bastion-agent/unix/checks"
 	_ "bastion-agent/unix/discovery"
 	_ "bastion-agent/unix/firewall"
+	_ "bastion-agent/unix/homeassistant"
 	_ "bastion-agent/unix/people"
 	_ "bastion-agent/unix/pkgs"
 	_ "bastion-agent/unix/rustdesk"

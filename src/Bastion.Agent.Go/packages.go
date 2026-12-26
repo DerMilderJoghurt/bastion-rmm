@@ -27,6 +27,8 @@ func collectSoftware() []software {
 func installedSoftware() []software {
 	list := []software{}
 	switch system() {
+	case "homeassistant":
+		return haSoftware() // was im Container der App liegt, gehört nicht zum Gerät
 	case "synology":
 		for _, p := range synologyPackages("/var/packages") {
 			list = append(list, packageRow("synopkg", p.name, p.title, p.version, p.maker))
@@ -202,6 +204,8 @@ func updatesPossible() bool {
 	switch system() {
 	case "opnsense":
 		return true
+	case "homeassistant":
+		return false // das macht das Paket pkgs
 	case "openwrt":
 		return tool.Has("opkg") || tool.Has("apk")
 	case "synology", "truenas":
@@ -217,6 +221,8 @@ func collectUpdates() (*updateState, error) {
 		state.Available = append(state.Available, update{ID: tool.Clip(id, 128), Title: tool.Clip(title, 300), Status: "available", Source: tool.Ptr(source), CurrentVersion: tool.Optional(from), NewVersion: tool.Optional(to)})
 	}
 	switch {
+	case system() == "homeassistant":
+		return nil, nil
 	case osPlatform == "freebsd" && tool.Has("pkg"):
 		return pkgUpdateState(), nil
 	case system() == "openwrt" && tool.Has("opkg"):

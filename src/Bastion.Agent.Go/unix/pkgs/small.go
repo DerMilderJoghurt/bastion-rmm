@@ -18,7 +18,7 @@ import (
 	"bastion-agent/unix/sys"
 )
 
-// Paketverwaltungen der kleinen Systeme: Alpine, OpenWrt, FreeBSD, OPNsense, TrueNAS und Unraid. Jede hat höchstens eine davon. Die Liste der
+// Paketverwaltungen der kleinen Systeme: Alpine, OpenWrt, FreeBSD, OPNsense, TrueNAS, Unraid und Home Assistant. Jede hat höchstens eine davon. Die Liste der
 // installierten Programme und das Inventar darum herum kommen vom Kern, hier steht nur, wie man sucht, installiert und aktualisiert.
 
 // source ist eine davon. Was fehlt (nil), geht auf diesem System nicht.
@@ -83,6 +83,8 @@ func findStore() *source {
 			return opnsenseStore()
 		}
 		return pkgStore()
+	case sys.HomeAssistant():
+		return homeAssistantStore()
 	case sys.IsFile("/usr/bin/midclt"):
 		return truenasStore()
 	case sys.IsFile("/etc/unraid-version"):
@@ -269,7 +271,7 @@ func parseApkPurge(out string) (gone []string) {
 func explainSmall(tool, output string) string {
 	low := strings.ToLower(output)
 	switch tool {
-	case "configctl": // Der Grund steht dort schon in Worten am Ende.
+	case "configctl", "ha": // Der Grund steht dort schon in Worten am Ende.
 		return sys.LastLine(output)
 	case "apk", "opkg", "pkg":
 	default:

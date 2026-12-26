@@ -61,6 +61,9 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Agent.Sens
 builder.Services.AddSingleton<Bastion.Agent.Channels.OwnComputer>();
 builder.Services.AddSingleton<Bastion.Agent.Discovery.NetworkScanner>();
 builder.Services.AddSingleton<Bastion.Agent.Discovery.NetworkDevices>();
+builder.Services.AddSingleton<Bastion.Agent.Discovery.SshRunner>();
+builder.Services.AddSingleton<Bastion.Agent.Discovery.RestRunner>();
+builder.Services.AddSingleton<Bastion.Agent.Discovery.FlowCollector>();
 builder.Services.AddSingleton<Bastion.Agent.Discovery.SnmpWalks>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.AgentActionRunner>();
 builder.Services.AddSingleton<Bastion.Agent.Interface.ActiveRemoteSessions>();

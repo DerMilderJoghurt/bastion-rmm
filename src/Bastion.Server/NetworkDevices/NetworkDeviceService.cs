@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.NetworkDevices;
 
 /// <summary>Netzwerkgeräte anlegen, ändern und entfernen. Es gelten die Geräterechte des Kunden.</summary>
-public sealed class NetworkDeviceService(BastionDbContext db, NetworkDeviceSecrets secrets, NetworkDeviceMonitor monitor, AgentConnectionTracker tracker, Checks.CheckService checks, AuditLog audit, TimeProvider time)
+public sealed class NetworkDeviceService(BastionDbContext db, NetworkDeviceSecrets secrets, NetworkDeviceMonitor monitor, SshReader ssh, MikroTik.RosClient routers, AgentConnectionTracker tracker, Checks.CheckService checks, AuditLog audit, TimeProvider time)
 {
     /// <summary>Gerät mit Agent, das abfragen darf, samt Hinweis, wenn es das gerade nicht kann.</summary>
     public sealed record MonitorOption(Guid Id, string Name, string Site, bool Online, string? Note);
@@ -47,6 +47,9 @@ public sealed class NetworkDeviceService(BastionDbContext db, NetworkDeviceSecre
         return (null, plain);
     }
 
+    /// <summary>Prüft die Eingaben für ein neues Gerät, ohne etwas zu speichern.</summary>
+    public async Task<string?> CheckAsync(NetworkDeviceInput input, EffectiveAccess access, CancellationToken ct) => (await FillAsync(new(), input, access, ct)).Error;
+
     /// <param name="device">Neu oder zum Ändern geladen.</param>
     /// <returns>Fehlertext oder null.</returns>
     public async Task<string?> SaveAsync(NetworkDeviceEntity device, NetworkDeviceInput input, EffectiveAccess access, CancellationToken ct)
@@ -69,15 +72,20 @@ public sealed class NetworkDeviceService(BastionDbContext db, NetworkDeviceSecre
     }
 
     /// <summary>„Verbindung testen“ mit den Eingaben aus dem Dialog. Gespeichert wird nichts.</summary>
-    public async Task<(NetDeviceResult? Result, string? Error)> TestAsync(NetworkDeviceEntity device, NetworkDeviceInput input, EffectiveAccess access, CancellationToken ct)
+    public async Task<(NetDeviceResult? Result, SshOutcome? Ssh, SshOutcome? Api, string? Error)> TestAsync(NetworkDeviceEntity device, NetworkDeviceInput input, EffectiveAccess access, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(input.Name)) input.Name = input.Host;
         var (error, plain) = await FillAsync(device, input, access, ct);
-        if (error is not null) return (null, error);
-        if (!device.Ping && !device.Snmp && !device.Tr064) return (null, "Schalte zuerst Ping, SNMP oder TR-064 ein.");
-        var (result, failed) = await monitor.TestAsync(device.MonitorId!.Value, NetworkDeviceSecrets.Target(device, plain, full: true), ct);
+        if (error is not null) return (null, null, null, error);
+        if (!device.Ping && !device.Snmp && !device.Tr064 && !device.Ssh && !device.Rest) return (null, null, null, "Schalte zuerst einen Weg ein, das Gerät abzufragen.");
+        var agent = device.MonitorId!.Value;
+        var over = NetworkDeviceSecrets.Ssh(device, plain) is { } login ? ssh.TestAsync(agent, device.Host, login, device.SshSystem, ct) : null;
+        var rest = NetworkDeviceSecrets.Rest(device, plain) is { } api ? routers.TestAsync(agent, device.Host, api, ct) : null;
+        var (result, failed) = await monitor.TestAsync(agent, NetworkDeviceSecrets.Target(device, plain, full: true), ct);
+        var read = over is null ? null : await over;
+        var called = rest is null ? null : await rest;
         await audit.WriteAsync("netdevice.test", device.Id == Guid.Empty ? new AuditTarget("network", device.Name) { CustomerId = device.CustomerId, SiteId = device.SiteId } : device, device.Host, ct, failed);
-        return (result, failed);
+        return (result, read, called, failed);
     }
 
     /// <summary>Geräte zu einem anderen Kunden oder Standort verschieben. Beim neuen Kunden fragt niemand mehr mit den alten Zugangsdaten ab.</summary>

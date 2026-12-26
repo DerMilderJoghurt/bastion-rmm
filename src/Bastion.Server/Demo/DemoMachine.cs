@@ -1,7 +1,7 @@
 namespace Bastion.Server.Demo;
 
 /// <summary>Ein erfundenes Gerät. Alles Weitere leitet <see cref="DemoInventory"/> daraus ab, immer gleich.</summary>
-/// <param name="Os">w11, w11old (24H2), w10, s2025, s2022, s2019, ubuntu, debian, pve, opnsense oder mac.</param>
+/// <param name="Os">w11, w11old (24H2), w10, s2025, s2022, s2019, ubuntu, debian, pve, opnsense, haos oder mac.</param>
 /// <param name="Role">Was das Gerät besonders macht: dc, hyperv, files, sql, iis, exchange, terminal, veeam, docker, proxmox, database, pos.</param>
 /// <param name="Behind">0 = alles aktuell, 1 = ein paar Updates offen, 2 = lange nicht gepflegt.</param>
 internal sealed record DemoMachine(int Index, string Name, int Site, string Os, string Maker, string Model, string Cpu, int Cores, int Ram, int Disk, double Used, string[] Role, int Behind, bool Laptop, string[] Tags,
@@ -13,6 +13,10 @@ internal sealed record DemoMachine(int Index, string Name, int Site, string Os, 
     public bool Mac => Os == "mac";
     /// <summary>Die OPNsense mit dem kleinen Agent, siehe <see cref="DemoFirewall"/>.</summary>
     public bool Firewall => Os == "opnsense";
+    /// <summary>Home Assistant OS mit der App „Bastion Agent“, siehe <see cref="DemoHomeAssistant"/>.</summary>
+    public bool HomeAssistant => Os == "haos";
+    /// <summary>Läuft mit dem kleinen Agent.</summary>
+    public bool Small => Firewall || HomeAssistant;
     public string Platform => Windows ? "windows" : Mac ? "macos" : Firewall ? "freebsd" : "linux";
     public bool IsServer => Os is not ("w11" or "w11old" or "w10" or "mac");
     public bool Virtual => Maker is "Microsoft Corporation" or "QEMU";
@@ -102,6 +106,7 @@ internal sealed record DemoMachine(int Index, string Name, int Site, string Os, 
         Server("BS-SRV-01", 1, "s2022", "files", 32, 2000, .48, offline: 2);
         Server("KS-SRV-01", 6, "s2022", "files", 32, 2000, .59, offline: 3);
         list.Add(new(list.Count, "DO-FW-01", 5, "opnsense", "Beispiel Systems", "Firewall Appliance N100", "Intel(R) N100", 4, 8, 128, .14, [], 1, false, ["Kritisch"], "Glasfaser an Anschluss 1, Mobilfunk als Ersatz an Anschluss 3."));
+        list.Add(new(list.Count, "HL-HA-01", 3, "haos", "Nabu Casa", "Home Assistant Green", "Cortex-A55", 4, 4, 32, .41, [], 1, false, [], "Steuert Licht und Heizung im Hotel."));
         return _all = list;
     }
 

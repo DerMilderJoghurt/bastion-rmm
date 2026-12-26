@@ -1,0 +1,108 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "printer",
+  "name": "Drucker",
+  "version": "1.0.0",
+  "minServer": "0.83.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Gerät",
+  "description": "Toner und anderes Verbrauchsmaterial, Papierstau, offene Klappen und andere Störungen.",
+  "icon": "M7 8V3h10v5M7 17H4V8h16v9h-3M7 14h10v7H7z",
+  "tags": [],
+  "intervalSeconds": 1800,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": true,
+  "fields": [],
+  "values": [
+    {
+      "key": "supply",
+      "label": "Niedrigster Füllstand",
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "key": "pages",
+      "label": "Gedruckte Seiten",
+      "decimals": 0
+    }
+  ],
+  "limits": [
+    {
+      "key": "supplyWarning",
+      "label": "Warnung bis Füllstand",
+      "value": "supply",
+      "level": "warning",
+      "default": 10,
+      "below": true,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "key": "supplyError",
+      "label": "Kritisch bis Füllstand",
+      "value": "supply",
+      "level": "error",
+      "below": true,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "view": {
+    "title": "Niedrigster Füllstand",
+    "main": "supply",
+    "lines": [
+      {
+        "value": "supply",
+        "label": "Füllstand"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Füllstand",
+        "value": "supply",
+        "of": "last"
+      },
+      {
+        "label": "Gedruckte Seiten",
+        "value": "pages",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Drucker": "Printer",
+      "Gerät": "Device",
+      "Toner und anderes Verbrauchsmaterial, Papierstau, offene Klappen und andere Störungen.": "Toner and other supplies, paper jams, open covers and other faults.",
+      "Niedrigster Füllstand": "Lowest level",
+      "Gedruckte Seiten": "Printed pages",
+      "Warnung bis Füllstand": "Warning down to level",
+      "Kritisch bis Füllstand": "Critical down to level",
+      "Füllstand": "Level",
+      "Kein Papier": "No paper",
+      "Kein Toner": "No toner",
+      "Klappe offen": "Cover open",
+      "Papierstau": "Paper jam",
+      "Drucker ist offline": "Printer is offline",
+      "Wartung nötig": "Maintenance needed",
+      "Papierfach fehlt": "Paper tray missing",
+      "Ausgabefach fehlt": "Output tray missing",
+      "Toner fehlt": "Toner missing",
+      "Ausgabefach fast voll": "Output tray almost full",
+      "Ausgabefach voll": "Output tray full",
+      "{0} ist voll": "{0} is full",
+      "{0} ist leer": "{0} is empty",
+      "{0}: noch {1} %": "{0}: {1} % left",
+      "Verbrauchsmaterial mindestens {0} %": "Supplies at least {0} %",
+      "Verbrauchsmaterial {0}": "Supply {0}",
+      "{0} Seiten gedruckt": "{0} pages printed",
+      "Das Gerät meldet keine Werte eines Druckers.": "The device does not report any printer values.",
+      "Dafür muss SNMP am Gerät eingeschaltet sein.": "This requires SNMP to be switched on for the device.",
+      "Die SNMP-Werte des Geräts werden gerade zum ersten Mal gelesen.": "The SNMP values of the device are being read for the first time."
+    }
+  }
+}

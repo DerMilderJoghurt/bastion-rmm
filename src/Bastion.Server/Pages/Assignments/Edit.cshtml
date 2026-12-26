@@ -2,7 +2,8 @@
 @model Bastion.Server.Pages.Assignments.EditModel
 @using Bastion.Server.Assignments
 @{
-    ViewData["Title"] = $"{Model.Rule.Name} · Zuweisungen";
+    var template = Model.Template is not null;
+    ViewData["Title"] = $"{Model.Rule.Name} · {(template ? "Vorlagen" : "Zuweisungen")}";
     string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
     const string RuleIcon = "M4 6h10M4 12h16M4 18h7M17 4l3 2-3 2";
     var typeLabel = AssignmentFilter.Types.TryGetValue(Model.Rule.Type, out var t) ? t.Label : Model.Rule.Type;
@@ -25,27 +26,28 @@
 }
 @Html.AntiForgeryToken()
 
-<nav class="breadcrumb"><a href="/assignments">Zuweisungen</a> / <span data-asg-crumb>@Data(Model.Rule.Name)</span></nav>
+<nav class="breadcrumb"><a href="/assignments">Zuweisungen</a> / @if (template) { <a href="/templates">Vorlagen</a><text> / </text> } <span data-asg-crumb>@Data(Model.Rule.Name)</span></nav>
 
 <div class="page-head">
     <div class="asg-title">
         <span class="asg-icon">@Html.Raw(Ico(RuleIcon))</span>
         <h1 data-asg-head-name>@Data(Model.Rule.Name)</h1>
-        @await Stars.ButtonAsync("assignment", Model.Rule.Id)
+        @if (template) { <span class="badge brand">Vorlage für Zuweisungen</span> } else { @await Stars.ButtonAsync("assignment", Model.Rule.Id) }
         <span class="badge asg-type-@Model.Rule.Type" data-asg-head-type>@typeLabel</span>
         <span class="badge @(Model.Rule.Active ? "ok" : "")" data-asg-head-active>@(Model.Rule.Active ? "Aktiv" : "Inaktiv")</span>
         <span class="badge prio" data-asg-head-prio>Priorität: @Model.Rule.Priority</span>
     </div>
     <div class="head-actions">
         <button type="button" class="button secondary" data-asg-test>@Html.Raw(Ico("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4M8 11l2 2 4-4")) Gerät prüfen</button>
-        <button type="button" class="button secondary" data-asg-history>@Html.Raw(Ico("M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4.5H8M12 7.5V12l3 2")) Verlauf</button>
-        <details class="menu">
+        <button type="button" class="button secondary" data-asg-history hidden="@template">@Html.Raw(Ico("M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4.5H8M12 7.5V12l3 2")) Verlauf</button>
+        <details class="menu" hidden="@template">
             <summary class="button secondary icon-only" aria-label="Weitere Aktionen" data-tip="Weitere Aktionen">@Html.Raw(Ico("M5 12h.01M12 12h.01M19 12h.01"))</summary>
             <div class="menu-list">
                 <a class="menu-item" href="/assignments/@Model.Rule.Id?handler=Export" download>@Html.Raw(Ico("M12 4v11M7 10l5 5 5-5M5 20h14")) Als Datei exportieren</a>
                 @if (Model.CanScan) { <button type="button" class="menu-item" data-vuln-scan="rule" data-target="@Model.Rule.Id" data-tip="Alle Geräte dieser Zuweisung, so wie sie gespeichert ist">@Html.Raw(Ico("M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM12 8v5M12 16.5h.01")) Nach Schwachstellen scannen</button> }
                 @if (Model.CanEdit)
                 {
+                    <button type="button" class="menu-item" data-asg-template>@Html.Raw(Ico("M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z")) Als Vorlage speichern</button>
                     <button type="button" class="menu-item" data-asg-copy>@Html.Raw(Ico("M9 9h11v11H9zM5 15H4V4h11v1")) Duplizieren</button>
                     <button type="button" class="menu-item danger" data-asg-remove>@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3")) Löschen</button>
                 }
@@ -140,7 +142,7 @@
     </div>
 }
 
-<section class="card asg-panel asg-exceptions">
+<section class="card asg-panel asg-exceptions" hidden="@template">
     <div class="card-head"><h2>@Html.Raw(Ico("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM6 6l12 12")) Ausnahmen <span class="count-badge" data-asg-ex-count>0</span></h2></div>
     <div class="asg-panel-body">
         <p class="muted">Was hier steht, lässt die Zuweisung immer aus, egal was die Regeln oder „Sonst“ sagen. Eine andere Zuweisung nimmt alle Geräte aus, auf die dort eine Regel zutrifft.</p>
@@ -166,11 +168,12 @@
 }
 
 <div class="asg-savebar">
-    <a class="button secondary" href="/assignments" data-draft-discard>@(Model.CanEdit ? "Abbrechen" : "Zurück")</a>
+    <a class="button secondary" href="@(template ? "/templates" : "/assignments")" data-draft-discard>@(Model.CanEdit ? "Abbrechen" : "Zurück")</a>
     @if (Model.CanEdit) { <button type="button" class="button" data-asg-save>@Html.Raw(Ico("M5 3h11l3 3v15H5zM8 3v5h8M8 21v-7h8v7")) Speichern</button> }
 </div>
 
 <script src="~/js/assignments.js" asp-append-version="true"></script>
+<script src="~/js/check-form.js" asp-append-version="true"></script>
 <script src="~/js/agent-interface.js" asp-append-version="true"></script>
 <script src="~/js/assignment-why.js" asp-append-version="true"></script>
 <script src="~/js/tagbox.js" asp-append-version="true"></script>

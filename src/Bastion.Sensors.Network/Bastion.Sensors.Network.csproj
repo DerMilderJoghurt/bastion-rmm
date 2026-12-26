@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Sensoren für Leitung, Dienst, Zertifikat, DNS und DHCP in einer Datei. Welche Klasse zu welchem Sensor gehört, steht in seiner Beschreibung unter sensors. Ein Paket enthält nur sensor.json und sensor.dll, Bastion.Shared bringt der Agent mit. -->
+  <PropertyGroup>
+    <AssemblyName>Bastion.Sensors.Network</AssemblyName>
+    <RootNamespace>Bastion.Sensors.Network</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Gleicher Quelltext soll überall dieselbe Datei ergeben. -->
+    <Deterministic>true</Deterministic>
+    <DebugType>none</DebugType>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <PathMap>$(MSBuildProjectDirectory)=/sensor</PathMap>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Bastion.Tests" />
+    <ProjectReference Include="..\Bastion.Shared\Bastion.Shared.csproj" Private="false" />
+  </ItemGroup>
+
+</Project>

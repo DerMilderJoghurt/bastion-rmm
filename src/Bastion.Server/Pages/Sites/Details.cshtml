@@ -11,6 +11,7 @@
         <p class="summary">Standort von @Data(Model.CustomerName) · @Model.DeviceCount Geräte · <span class="mono">ID @Model.Id</span></p>
     </div>
     <div class="head-actions">
+    @if (Model.CanSeeDevices) { <a class="button secondary" href="/sites/@Model.Id/outages">Ausfallbericht</a> }
     @if (Model.CanMaintenance) { <button type="button" class="button secondary" data-open-dialog="site-maint">Wartungsmodus</button> }
     @if (Model.CanEdit) { <button type="button" class="button secondary" data-schedule-zone="site" data-target="@Model.Id">Zeitzone für Zeitpläne</button> }
     @if (Model.CanNetworks) { <button type="button" class="button secondary" data-extra-networks="site" data-target="@Model.Id">Weitere Netze</button> }
@@ -34,7 +35,7 @@
 @if (Model.CanMaintenance)
 {
     <partial name="_MaintenanceDialog" model='new Bastion.Server.Pages.Shared.MaintenanceDialog("site-maint", $"/sites/{Model.Id}?handler=Maintenance",
-        $"Gilt für alle Geräte am Standort {Model.CurrentName}, auch für später hinzugefügte.", Model.MaintenanceNote, Model.OwnMaintenance, Model.Zone)' />
+        $"Gilt für alle Geräte am Standort {Model.CurrentName}, auch für später hinzugefügte.", Model.MaintenanceNote, Model.OwnMaintenance, Model.Zone, $"site:{Model.Id}")' />
 }
 
 <div class="split">

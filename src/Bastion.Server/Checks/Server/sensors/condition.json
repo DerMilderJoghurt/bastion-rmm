@@ -1,0 +1,184 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "condition",
+  "name": "Gerätezustand",
+  "version": "1.0.0",
+  "minServer": "0.83.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Gerät",
+  "description": "Meldet einen unbemerkten Neustart und zu hohe CPU, Arbeitsspeicher und Temperatur, dazu gestörte Lüfter und Netzteile.",
+  "icon": "M3 12h4l3-8 4 16 3-8h4",
+  "tags": [],
+  "intervalSeconds": 600,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "confirm": 2,
+  "server": true,
+  "network": true,
+  "fields": [
+    {
+      "key": "restart",
+      "label": "Neustart melden",
+      "type": "switch",
+      "default": "true",
+      "hint": "Die Meldung verschwindet nach einer Stunde. Während einer Wartung gibt es keinen Alarm."
+    }
+  ],
+  "values": [
+    {
+      "key": "cpu",
+      "label": "CPU",
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "key": "memory",
+      "label": "Arbeitsspeicher",
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "key": "temperature",
+      "label": "Temperatur",
+      "unit": "°C",
+      "decimals": 1
+    },
+    {
+      "key": "uptime",
+      "label": "Laufzeit",
+      "unit": "Tage",
+      "decimals": 1
+    }
+  ],
+  "limits": [
+    {
+      "key": "cpuWarning",
+      "label": "Warnung ab CPU",
+      "value": "cpu",
+      "level": "warning",
+      "default": 90,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "key": "cpuError",
+      "label": "Kritisch ab CPU",
+      "value": "cpu",
+      "level": "error",
+      "min": 1,
+      "max": 100
+    },
+    {
+      "key": "memoryWarning",
+      "label": "Warnung ab Arbeitsspeicher",
+      "value": "memory",
+      "level": "warning",
+      "default": 95,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "key": "memoryError",
+      "label": "Kritisch ab Arbeitsspeicher",
+      "value": "memory",
+      "level": "error",
+      "min": 1,
+      "max": 100
+    },
+    {
+      "key": "temperatureWarning",
+      "label": "Warnung ab Temperatur",
+      "value": "temperature",
+      "level": "warning",
+      "default": 75,
+      "min": 1,
+      "max": 150
+    },
+    {
+      "key": "temperatureError",
+      "label": "Kritisch ab Temperatur",
+      "value": "temperature",
+      "level": "error",
+      "default": 90,
+      "min": 1,
+      "max": 150
+    }
+  ],
+  "view": {
+    "title": "Auslastung",
+    "main": "cpu",
+    "lines": [
+      {
+        "value": "cpu",
+        "label": "CPU"
+      },
+      {
+        "value": "memory",
+        "label": "Arbeitsspeicher"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "CPU",
+        "value": "cpu",
+        "of": "last"
+      },
+      {
+        "label": "Arbeitsspeicher",
+        "value": "memory",
+        "of": "last"
+      },
+      {
+        "label": "Temperatur",
+        "value": "temperature",
+        "of": "max"
+      },
+      {
+        "label": "Laufzeit",
+        "value": "uptime",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Gerätezustand": "Device condition",
+      "Gerät": "Device",
+      "Meldet einen unbemerkten Neustart und zu hohe CPU, Arbeitsspeicher und Temperatur, dazu gestörte Lüfter und Netzteile.": "Reports an unnoticed restart and too high CPU, memory and temperature, as well as faulty fans and power supplies.",
+      "Neustart melden": "Report a restart",
+      "Die Meldung verschwindet nach einer Stunde. Während einer Wartung gibt es keinen Alarm.": "The message disappears after an hour. There is no alarm during maintenance.",
+      "Arbeitsspeicher": "Memory",
+      "Temperatur": "Temperature",
+      "Laufzeit": "Uptime",
+      "Tage": "days",
+      "Warnung ab CPU": "Warning from CPU",
+      "Kritisch ab CPU": "Critical from CPU",
+      "Warnung ab Arbeitsspeicher": "Warning from memory",
+      "Kritisch ab Arbeitsspeicher": "Critical from memory",
+      "Warnung ab Temperatur": "Warning from temperature",
+      "Kritisch ab Temperatur": "Critical from temperature",
+      "Auslastung": "Load",
+      "Vor {0} neu gestartet": "Restarted {0} ago",
+      "Betriebszeit {0}": "Running for {0}",
+      "Arbeitsspeicher {0} %": "Memory {0} %",
+      "Das Gerät nennt weder Laufzeit noch Auslastung oder Temperatur.": "The device reports neither uptime nor load or temperature.",
+      "{0}: {1}": "{0}: {1}",
+      "in Ordnung": "OK",
+      "defekt": "faulty",
+      "Warnung": "warning",
+      "kritisch": "critical",
+      "abgeschaltet": "switched off",
+      "außer Betrieb": "out of service",
+      "gestört": "faulty",
+      "Lüfter {0}": "Fan {0}",
+      "Netzteil {0}": "Power supply {0}",
+      "Netzteil": "Power supply",
+      "Gehäuselüfter": "Case fan",
+      "CPU-Lüfter": "CPU fan",
+      "Dafür muss SNMP am Gerät eingeschaltet sein.": "This requires SNMP to be switched on for the device.",
+      "Die SNMP-Werte des Geräts werden gerade zum ersten Mal gelesen.": "The SNMP values of the device are being read for the first time."
+    }
+  }
+}

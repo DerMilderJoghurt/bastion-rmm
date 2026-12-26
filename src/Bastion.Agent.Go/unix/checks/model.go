@@ -32,7 +32,7 @@ type Check struct {
 
 func (c Check) catchUp() bool { return c.CatchUp == nil || *c.CatchUp }
 
-const minInterval, maxInterval, maxPerAgent, maxMessage = 60, 7 * 24 * 3600, 1000, 1000
+const minInterval, maxInterval, maxPerAgent, maxMessage, maxDetail = 60, 7 * 24 * 3600, 1000, 1000, 4000
 
 func (c Check) interval() time.Duration {
 	if c.LiveSeconds != nil {
@@ -77,6 +77,7 @@ type Result struct {
 	Values     map[string]float64
 	DurationMs int
 	Manual     bool
+	Detail     string `json:",omitempty"`
 }
 
 type wireResult struct {
@@ -87,6 +88,7 @@ type wireResult struct {
 	Values     map[string]float64 `json:"values"`
 	DurationMs int                `json:"durationMs"`
 	Manual     bool               `json:"manual"`
+	Detail     string             `json:"detail,omitempty"`
 }
 
 type sensorState struct {
@@ -104,7 +106,8 @@ const (
 	Ok Status = iota
 	Warning
 	Bad
-	Unknown // es ließ sich nicht messen
+	Unknown      // es ließ sich nicht messen
+	NotAvailable // das Gerät kann es nicht, kein Fehler
 )
 
 // Reading ist, was ein Sensor meldet. Grenzwerte können seinen Status nur verschärfen.
@@ -112,9 +115,16 @@ type Reading struct {
 	Message string
 	Values  map[string]float64
 	Status  Status
+	Detail  string // längerer Text dazu, etwa der Weg zum Ziel
 }
 
-func unknown(message string) Reading { return Reading{message, map[string]float64{}, Unknown} }
+func unknown(message string) Reading {
+	return Reading{Message: message, Values: map[string]float64{}, Status: Unknown}
+}
+
+func missing(message string) Reading {
+	return Reading{Message: message, Values: map[string]float64{}, Status: NotAvailable}
+}
 
 // manifest ist der Teil aus sensor.json, den der Agent braucht.
 type manifest struct {

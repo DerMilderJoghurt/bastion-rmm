@@ -1,0 +1,131 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "switch",
+  "name": "Switch",
+  "version": "1.0.0",
+  "minServer": "0.83.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Netzwerk",
+  "description": "Schleifen im Netz, ausgelastetes oder gestörtes PoE, Lüfter und Netzteile.",
+  "icon": "M3 8h18v8H3zM7 12h.01M11 12h.01M15 12h.01M18 12h.01",
+  "tags": [],
+  "intervalSeconds": 900,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": true,
+  "fields": [],
+  "values": [
+    {
+      "key": "poe",
+      "label": "PoE-Leistung",
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "key": "changes",
+      "label": "Umbauten je Stunde",
+      "decimals": 0
+    }
+  ],
+  "limits": [
+    {
+      "key": "poeWarning",
+      "label": "Warnung ab PoE-Leistung",
+      "value": "poe",
+      "level": "warning",
+      "default": 85,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "key": "poeError",
+      "label": "Kritisch ab PoE-Leistung",
+      "value": "poe",
+      "level": "error",
+      "default": 95,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "key": "changesWarning",
+      "label": "Warnung ab Umbauten je Stunde",
+      "value": "changes",
+      "level": "warning",
+      "default": 10,
+      "min": 1,
+      "max": 10000
+    },
+    {
+      "key": "changesError",
+      "label": "Kritisch ab Umbauten je Stunde",
+      "value": "changes",
+      "level": "error",
+      "default": 60,
+      "min": 1,
+      "max": 10000
+    }
+  ],
+  "view": {
+    "title": "PoE-Leistung",
+    "main": "poe",
+    "lines": [
+      {
+        "value": "poe",
+        "label": "PoE"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "PoE-Leistung",
+        "value": "poe",
+        "of": "last"
+      },
+      {
+        "label": "Umbauten je Stunde",
+        "value": "changes",
+        "of": "max"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "PoE in Ordnung": "PoE OK",
+      "Anschlüsse in Ordnung": "Ports OK",
+      "Netzwerk": "Network",
+      "Schleifen im Netz, ausgelastetes oder gestörtes PoE, Lüfter und Netzteile.": "Network loops, overloaded or faulty PoE, fans and power supplies.",
+      "PoE-Leistung": "PoE power",
+      "Umbauten je Stunde": "Topology changes per hour",
+      "Warnung ab PoE-Leistung": "Warning from PoE power",
+      "Kritisch ab PoE-Leistung": "Critical from PoE power",
+      "Warnung ab Umbauten je Stunde": "Warning from topology changes per hour",
+      "Kritisch ab Umbauten je Stunde": "Critical from topology changes per hour",
+      "Lüfter und Netzteile in Ordnung": "Fans and power supplies OK",
+      "{0}: das Netzteil meldet eine Störung": "{0}: the power supply reports a fault",
+      "PoE gibt {0} von {1} W ab": "PoE delivers {0} of {1} W",
+      "PoE-Störung an Anschluss {0}": "PoE fault on port {0}",
+      "Das Netz baut sich ständig um ({0}-mal je Stunde), womöglich eine Schleife": "The network keeps changing its topology ({0} times per hour), possibly a loop",
+      "Netzaufbau stabil": "Topology stable",
+      "Netzaufbau wird beobachtet": "Topology is being watched",
+      "Mögliche Schleife zwischen {0} und {1}: beide sind in beide Richtungen voll ausgelastet": "Possible loop between {0} and {1}: both are fully utilised in both directions",
+      "Das Gerät meldet keine Werte eines Switches.": "The device does not report any switch values.",
+      "{0}: {1}": "{0}: {1}",
+      "in Ordnung": "OK",
+      "defekt": "faulty",
+      "Warnung": "warning",
+      "kritisch": "critical",
+      "abgeschaltet": "switched off",
+      "außer Betrieb": "out of service",
+      "gestört": "faulty",
+      "Lüfter {0}": "Fan {0}",
+      "Netzteil {0}": "Power supply {0}",
+      "Netzteil": "Power supply",
+      "Gehäuselüfter": "Case fan",
+      "CPU-Lüfter": "CPU fan",
+      "Dafür muss SNMP am Gerät eingeschaltet sein.": "This requires SNMP to be switched on for the device.",
+      "Die SNMP-Werte des Geräts werden gerade zum ersten Mal gelesen.": "The SNMP values of the device are being read for the first time."
+    }
+  }
+}

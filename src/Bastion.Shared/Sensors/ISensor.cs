@@ -22,6 +22,8 @@ public enum SensorStatus
     Error = 2,
     /// <summary>Es ließ sich nicht messen. Das sagt nichts über das, was der Check prüft.</summary>
     Unknown = 3,
+    /// <summary>Das Gerät verrät nicht, was der Check prüft (ab 0.83.0). Das ist kein Fehler und löst nie einen Alarm aus.</summary>
+    NotAvailable = 4,
 }
 
 /// <summary>Einstellungen eines Checks, so wie sie im Dialog stehen.</summary>
@@ -35,4 +37,8 @@ public sealed class SensorInput(IReadOnlyDictionary<string, string> settings)
 /// <param name="Message">Kurz auf Deutsch, was herauskam, etwa „4/4 Antworten, Ø 0,2 ms“.</param>
 /// <param name="Values">Messwerte nach ihrem Schlüssel aus der Beschreibung.</param>
 /// <param name="Status">Was der Sensor von sich aus erkennt. Grenzwerte können es nur verschärfen.</param>
-public sealed record SensorReading(string Message, IReadOnlyDictionary<string, double> Values, SensorStatus Status = SensorStatus.Ok);
+public sealed record SensorReading(string Message, IReadOnlyDictionary<string, double> Values, SensorStatus Status = SensorStatus.Ok)
+{
+    /// <summary>Längerer Text dazu, etwa der Weg zum Ziel (ab 0.83.0). Als eigenes Feld, damit ältere Sensoren weiter passen.</summary>
+    public string? Detail { get; init; }
+}

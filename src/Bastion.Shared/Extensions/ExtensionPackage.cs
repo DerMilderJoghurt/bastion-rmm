@@ -52,7 +52,7 @@ public sealed partial record ExtensionPackage(ExtensionManifest Manifest, byte[]
 
     /// <summary>Kurznamen, die Bastion selbst verwendet.</summary>
     public static readonly IReadOnlySet<string> BuiltIn = new HashSet<string>(StringComparer.Ordinal)
-        { "winget", "apt", "dnf", "zypper", "pacman", "brew", "cask", "snap", "flatpak", "mau", "flathub", "office", "windows", "service", "macos", "adopt", "takeover", "without", "msproducts", "store", "vendor", "docker", "firmware", "sparkle", "brewadopt", "packages" };
+        { "winget", "apt", "dnf", "zypper", "pacman", "brew", "cask", "snap", "flatpak", "mau", "flathub", "office", "windows", "service", "macos", "adopt", "takeover", "without", "msproducts", "store", "vendor", "docker", "firmware", "sparkle", "brewadopt", "packages", "apk", "opkg", "pkg", "opnsense", "truenas", "plugin", "homeassistant" };
 
     [GeneratedRegex(@"^[a-z][a-z0-9]{1,15}\z")] private static partial Regex IdPattern();
     [GeneratedRegex(@"^[A-Za-z0-9 .,\-]{1,600}\z")] private static partial Regex IconPattern();

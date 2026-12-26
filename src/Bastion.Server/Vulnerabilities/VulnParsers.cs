@@ -135,10 +135,11 @@ internal static partial class VulnParsers
         string? from = Version(match.Str("versionStartIncluding")), after = Version(match.Str("versionStartExcluding")), to = Version(match.Str("versionEndExcluding")), last = Version(match.Str("versionEndIncluding"));
         var system = cpe.Part == "o";
         var windows = cpe.Vendor == "microsoft" && cpe.Product.StartsWith("windows", StringComparison.Ordinal);
-        if (system && !windows && cpe.Vendor != "apple") return null;
+        var firmware = system && FirmwareVulns.Vendors.Contains(cpe.Vendor);
+        if (system && !windows && !firmware && cpe.Vendor != "apple") return null;
         if (system && windows)
             return VulnNames.BuildOf(to) is { } build ? new RangeRow(id, "", VulnNames.WindowsBuild(build, cpe.Product.Contains("server")), null, false, to, false) : null;
-        if (system && cpe.Product is not ("macos" or "mac_os_x")) return null;
+        if (system && !firmware && cpe.Product is not ("macos" or "mac_os_x")) return null;
         // Ohne Grenzen wäre jede Version betroffen, auch künftige: Das ist fast immer eine unfertige Angabe.
         if (to is null && last is null)
         {

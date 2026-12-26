@@ -47,7 +47,8 @@ public static class AuditChanges
         [typeof(NetworkDeviceEntity)] = (e => ((NetworkDeviceEntity)e).Id,
         [
             ("Name", "Name", null), ("Host", "Adresse", null), ("WebPort", "Port der Weboberfläche", null), ("Ping", "Ping", null), ("Snmp", "SNMP", null), ("SnmpVersion", "SNMP-Version", null), ("SnmpPort", "SNMP-Port", null),
-            ("SnmpUser", "SNMP-Benutzer", null), ("Tr064", "TR-064", null), ("Tr064User", "TR-064-Benutzer", null), ("AutoRefresh", "Regelmäßig abfragen", null), ("RefreshMinutes", "Abstand in Minuten", null),
+            ("SnmpUser", "SNMP-Benutzer", null), ("Tr064", "TR-064", null), ("Tr064User", "TR-064-Benutzer", null), ("Ssh", "SSH", null), ("SshPort", "SSH-Port", null), ("SshUser", "SSH-Benutzer", null), ("SshHostKey", "SSH-Schlüssel des Geräts", null), ("SshOldMethods", "Alte SSH-Verfahren zulassen", null),
+            ("AutoRefresh", "Regelmäßig abfragen", null), ("RefreshMinutes", "Abstand in Minuten", null),
             ("SnmpWalkMax", "Walk-Grenze", null), ("SnmpWalkVendor", "Hersteller-OIDs mitlesen", null),
             ("Secrets", "Zugangsdaten", _ => Secret), ("Tags", "Tags", null), ("Notes", "Notiz", _ => Secret), ("RemoteRuleJson", "Fernwartung", Remoting),
         ]),

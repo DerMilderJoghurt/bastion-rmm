@@ -1,0 +1,114 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "outside",
+  "name": "Offene Ports von außen",
+  "version": "1.0.0",
+  "minServer": "0.83.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Sicherheit",
+  "description": "Prüft regelmäßig, welche Ports am Internetanschluss dieses Geräts offen sind, und meldet neue. Geprüft wird nur die eigene öffentliche Adresse, die Bastion selbst kennt.",
+  "icon": "M12 3a9 9 0 1 0 9 9M21 3l-8 8M21 3h-6M21 3v6",
+  "tags": [],
+  "intervalSeconds": 21600,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": true,
+  "fields": [
+    {
+      "key": "allowed",
+      "label": "Dürfen offen sein",
+      "type": "text",
+      "hint": "Portnummern, mit Komma getrennt. Sie werden nie gemeldet.",
+      "placeholder": "zum Beispiel 443, 51820"
+    },
+    {
+      "key": "expected",
+      "label": "Müssen offen sein",
+      "type": "text",
+      "hint": "Meldet, wenn einer davon nicht mehr erreichbar ist."
+    },
+    {
+      "key": "risky",
+      "label": "Gefährliche immer melden",
+      "type": "switch",
+      "default": "true",
+      "hint": "Zum Beispiel Telnet, Dateifreigaben, RDP, Datenbanken und WinBox, auch wenn sie von Anfang an offen waren."
+    },
+    {
+      "key": "ports",
+      "label": "Weitere Ports",
+      "type": "text",
+      "hint": "Zusätzlich zu den rund 60 üblichen, die der Check immer prüft. Er sieht nur TCP."
+    }
+  ],
+  "values": [
+    {
+      "key": "open",
+      "label": "Offene Ports",
+      "decimals": 0
+    },
+    {
+      "key": "new",
+      "label": "Neue Ports",
+      "decimals": 0
+    }
+  ],
+  "limits": [],
+  "view": {
+    "title": "Offene Ports",
+    "main": "open",
+    "lines": [
+      {
+        "value": "open",
+        "label": "Offen"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Offen",
+        "value": "open",
+        "of": "last"
+      },
+      {
+        "label": "Davon neu",
+        "value": "new",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Offene Ports von außen": "Open ports from outside",
+      "Sicherheit": "Security",
+      "Prüft regelmäßig, welche Ports am Internetanschluss dieses Geräts offen sind, und meldet neue. Geprüft wird nur die eigene öffentliche Adresse, die Bastion selbst kennt.": "Regularly checks which ports are open on the internet connection of this device and reports new ones. Only its own public address, which Bastion already knows, is checked.",
+      "Dürfen offen sein": "May be open",
+      "Portnummern, mit Komma getrennt. Sie werden nie gemeldet.": "Port numbers, separated by commas. They are never reported.",
+      "zum Beispiel 443, 51820": "for example 443, 51820",
+      "Müssen offen sein": "Must be open",
+      "Meldet, wenn einer davon nicht mehr erreichbar ist.": "Reports when one of them is no longer reachable.",
+      "Gefährliche immer melden": "Always report dangerous ones",
+      "Zum Beispiel Telnet, Dateifreigaben, RDP, Datenbanken und WinBox, auch wenn sie von Anfang an offen waren.": "For example Telnet, file shares, RDP, databases and WinBox, even if they were open from the start.",
+      "Weitere Ports": "More ports",
+      "Zusätzlich zu den rund 60 üblichen, die der Check immer prüft. Er sieht nur TCP.": "In addition to the roughly 60 common ones the check always tests. It only sees TCP.",
+      "Offene Ports": "Open ports",
+      "Neue Ports": "New ports",
+      "Offen": "Open",
+      "Davon neu": "New",
+      "Port {0} ist von außen nicht erreichbar": "Port {0} is not reachable from outside",
+      "Port {0} ist aus dem Internet erreichbar, das ist gefährlich": "Port {0} is reachable from the internet, which is dangerous",
+      "Port {0} ist neu von außen offen": "Port {0} is newly open from outside",
+      "Von außen ist kein Port offen": "No port is open from outside",
+      "Von außen offen: {0}": "Open from outside: {0}",
+      "Geprüfte Adresse: {0}": "Checked address: {0}",
+      "Unter „Weitere Ports“ steht etwas, das kein Port ist.": "“More ports” contains something that is not a port.",
+      "Das geht nur bei Servern, Firewalls und Routern. PCs und Notebooks sind manchmal in fremden Netzen.": "This only works for servers, firewalls and routers. PCs and laptops are sometimes in other networks.",
+      "Das Gerät ist offline. Seine Adresse kann inzwischen jemand anderem gehören.": "The device is offline. Its address may belong to someone else by now.",
+      "Bastion steht im selben Netz und sieht den Anschluss nur von innen. Von dort sagt die Prüfung nichts aus.": "Bastion is in the same network and only sees the connection from inside. From there the check says nothing.",
+      "Der Anschluss hat keine eigene öffentliche Adresse, von außen kommt niemand hinein.": "The connection has no public address of its own, nobody can get in from outside.",
+      "Die öffentliche Adresse des Geräts ist nicht bekannt.": "The public address of the device is not known."
+    }
+  }
+}

@@ -419,8 +419,9 @@ public static class AssignmentLoader
         var own = fields.Contains("custom") ? await CustomValues.LoadAsync(db, rows.SelectMany(r => new[] { r.Id, r.CustomerId, r.SiteId }), ct) : null;
         return rows.Select(d =>
         {
-            var router = NetworkDeviceData.Parse(d.DataJson)?.Tr064;
-            return new DeviceFacts(d.Id, d.Name, [NetworkDeviceKinds.Class], "", router?.Manufacturer, router?.Model, null, Customers.TagInheritance.Join(d.Tags, d.Site?.InheritedTags, d.Customer?.InheritedTags), d.CustomerId, d.Customer?.Name, d.SiteId, d.Site?.Name,
+            var data = NetworkDeviceData.Parse(d.DataJson);
+            var router = data?.Tr064;
+            return new DeviceFacts(d.Id, d.Name, [NetworkDeviceKinds.Class], "", router?.Manufacturer, router?.Model ?? data?.Ssh?.Model, null, Customers.TagInheritance.Join(d.Tags, d.Site?.InheritedTags, d.Customer?.InheritedTags), d.CustomerId, d.Customer?.Name, d.SiteId, d.Site?.Name,
                 [], [], null, d.Kind == "notebook", null, own?.Of(d.Id, d.CustomerId, d.SiteId, "network"), d.Customer?.Number, d.Customer?.Tags, NetworkDeviceKinds.Find(d.Kind).Key, SiteTags: Customers.TagInheritance.Join(d.Site?.Tags, d.Customer?.InheritedTags), Armed: d is { Customer.InSetup: false, Site: null or { InSetup: false } });
         }).ToList();
     }

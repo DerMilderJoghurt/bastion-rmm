@@ -7,7 +7,7 @@ namespace Bastion.Server.Demo;
 internal static class DemoInventory
 {
     /// <summary>Die Demo zeigt Geräte mit der Agent-Version, die zu diesem Server gehört. Nur dann ist alles freigeschaltet.</summary>
-    public const string AgentVersion = "0.86.2";
+    public const string AgentVersion = "0.87.0";
     internal const long MB = 1L << 20, GB = 1L << 30;
 
     private sealed record Release(string Version, string Build, string? Kb);
@@ -281,6 +281,7 @@ internal static class DemoInventory
     public static InventoryDto Build(DemoMachine m, DateTimeOffset now)
     {
         if (m.Firewall) return DemoFirewall.Build(m, now);
+        if (m.HomeAssistant) return DemoHomeAssistant.Build(m, now);
         var (name, display, releases) = Systems[m.Os];
         var release = releases[Math.Min(m.Behind, releases.Length - 1)];
         var updates = Updates(m, now);

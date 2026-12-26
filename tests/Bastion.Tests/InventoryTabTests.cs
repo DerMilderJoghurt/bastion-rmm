@@ -83,7 +83,10 @@ public class InventoryTabTests
         Assert.Contains("\nserver='https://rmm.example.com'\ntoken='bit_x'\\''y'\nthumbprint='AA'\nsource='" + url + "'\n", sh);
         Assert.DoesNotContain('\r', sh);
         Assert.Equal($"curl -fsSL '{url}.sh' | sudo sh", InstallScripts.For("linux", url + ".sh").Plain);
-        Assert.EndsWith(" -Force; exit $LASTEXITCODE\"", InstallScripts.For("windows", url + ".ps1").QuietForce);
+        var quiet = InstallScripts.For("windows", url + ".ps1").QuietForce;
+        Assert.EndsWith(" -Force; exit (Get-Variable LASTEXITCODE -ValueOnly)\"", quiet);
+        // In einer PowerShell eingefügt würde alles mit $ schon vorher ersetzt.
+        Assert.DoesNotContain('$', quiet);
     }
 
     [Fact]

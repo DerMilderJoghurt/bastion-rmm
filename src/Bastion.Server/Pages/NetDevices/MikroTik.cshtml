@@ -1,0 +1,59 @@
+@page "/network-devices/{id:guid}/mikrotik"
+@model Bastion.Server.Pages.NetDevices.MikroTikModel
+@using Bastion.Server.NetworkDevices
+@using Bastion.Server.NetworkDevices.MikroTik
+@{
+    ViewData["Title"] = $"{Model.Device.Name}: MikroTik";
+    var d = Model.Device;
+    var s = Model.State!;
+    Microsoft.AspNetCore.Html.IHtmlContent Ico(string path) => new Microsoft.AspNetCore.Html.HtmlString($"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{path}\" /></svg>");
+    var icons = new Dictionary<string, string>
+    {
+        ["Netzwerk"] = "M4 6h16v5H4zM4 14h16v5H4zM7 8.5h.01M7 16.5h.01", ["DHCP und DNS"] = "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18", ["Firewall"] = "M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z", ["Bandbreite"] = "M4 18a8 8 0 1 1 16 0M12 18l4-6",
+        ["VPN"] = "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z", ["WLAN"] = "M4 9a12 12 0 0 1 16 0M7 12.5a7.5 7.5 0 0 1 10 0M10 16a3 3 0 0 1 4 0M12 19h.01", ["Gäste"] = "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M17 8h5M19.5 5.5v5", ["System"] = "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM4 12h2M18 12h2M12 4v2M12 18v2",
+    };
+}
+@Html.AntiForgeryToken()
+<nav class="breadcrumb"><a href="/">Geräte</a> / <a href="/customers/@d.CustomerId">@Data(d.Customer?.Name)</a> / <a href="/network-devices/@d.Id">@Data(d.Name)</a> / <span>MikroTik</span></nav>
+<div class="page-head">
+    <div>
+        <h1>@Data(d.Name) <span class="status @(Model.Online ? "online" : "offline")" data-tip="Ob das überwachende Gerät gerade verbunden ist. Nur dann lässt sich der Router abfragen und ändern.">@(Model.Online ? "Erreichbar" : "Nicht erreichbar")</span></h1>
+        <p class="summary"><span translate="no">@s.Board</span> · RouterOS <span translate="no">@(s.Version ?? "?")</span> · <span class="mono">@d.Host</span></p>
+    </div>
+    <div class="head-actions" data-mt-head></div>
+</div>
+@if (Model.Locked is { } locked && (Model.CanManage || Model.CanCommand)) { <div class="notice info">@locked Ansehen geht weiterhin.</div> }
+<div data-mt-pending></div>
+
+<div class="live-tab sys-grid mt" data-mikrotik data-base="/network-devices/@d.Id/mikrotik" data-id="@d.Id" data-name="@d.Name" data-online="@(Model.Online ? 1 : 0)" data-manage="@(Model.CanManage && Model.Locked is null ? 1 : 0)" data-command="@(Model.CanCommand && Model.Locked is null ? 1 : 0)" data-backup="@(Model.CanBackup ? 1 : 0)">
+    <nav class="admin-nav sys-nav" aria-label="Bereiche">
+        <div data-mt-group="MikroTik">
+            <button type="button" data-mt-area="overview" aria-current="true">@Ico("M4 4h7v7H4zM13 4h7v4h-7zM13 11h7v9h-7zM4 14h7v6H4z")<span>Übersicht</span></button>
+            <button type="button" data-mt-area="traffic">@Ico("M3 12h4l3-8 4 16 3-8h4")<span>Verkehr</span></button>
+            @if (Model.CanBackup) { <button type="button" data-mt-area="backups">@Ico("M12 3v12M7 10l5 5 5-5M5 21h14")<span>Sicherungen</span><small class="sys-count"></small></button> }
+            @if (Model.CanManage && Model.Locked is null) { <button type="button" data-mt-area="tools">@Ico("M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z")<span>Werkzeuge</span></button> }
+            @if (Model.CanCommand && Model.Locked is null) { <button type="button" data-mt-area="commands">@Ico("M5 8l4 4-4 4M11 16h8")<span>Befehle</span></button> }
+        </div>
+        @foreach (var g in RosCatalog.All.GroupBy(a => a.Group))
+        {
+            <div data-mt-group="@g.Key"><h3>@g.Key</h3>
+                @foreach (var a in g) { <button type="button" data-mt-area="@a.Key">@Ico(icons[g.Key])<span>@a.Label</span><small class="sys-count"></small></button> }
+            </div>
+        }
+    </nav>
+    <section class="card">
+        <div class="card-head live-head sys-head">
+            <select class="select sys-pick" data-mt-pick aria-label="Bereich"></select>
+            <h2 data-mt-title>Übersicht</h2>
+            <span class="status" data-mt-state>Lade …</span>
+            <span class="remote-spacer"></span>
+            <input type="search" class="live-filter" placeholder="Suchen …" data-mt-filter aria-label="Suchen" hidden />
+            <span class="sys-tools" data-mt-tools></span>
+            <button type="button" class="button secondary small" data-mt-refresh disabled="@(!Model.Online)">@Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5") Live abfragen</button>
+        </div>
+        <p class="muted fine sys-text" data-mt-text></p>
+        <div data-mt-pane></div>
+    </section>
+    <script type="application/json" data-mt-defs>@Html.Raw(Model.Definitions)</script>
+</div>
+<script src="~/js/mikrotik.js" asp-append-version="true"></script>

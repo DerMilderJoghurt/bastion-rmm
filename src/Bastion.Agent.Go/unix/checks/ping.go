@@ -22,7 +22,9 @@ const pingPause = 250 * time.Millisecond
 // ping schickt ein paar Pings an eine Adresse und misst Antwortzeit und Paketverlust.
 func ping(ctx context.Context, in input) Reading {
 	host, count, timeout := in["address"], int(in.number("count", 4)), time.Duration(in.number("timeout", 1000))*time.Millisecond
-	lost := func(message string) Reading { return Reading{message, map[string]float64{"loss": 100}, Bad} }
+	lost := func(message string) Reading {
+		return Reading{Message: message, Values: map[string]float64{"loss": 100}, Status: Bad}
+	}
 	address, err := netip.ParseAddr(host)
 	if err != nil {
 		// Ein nicht auflösbarer Name ist für den, der die Adresse braucht, dasselbe wie keine Antwort.
@@ -53,8 +55,8 @@ func ping(ctx context.Context, in input) Reading {
 		return lost("Keine Antwort von " + host)
 	}
 	mean := average(times)
-	return Reading{fmt.Sprintf("%d/%d Antworten, Ø %s ms", len(times), count, strings.Replace(fmt.Sprintf("%.1f", mean), ".", ",", 1)),
-		map[string]float64{"avg": round(mean, 2), "max": round(slices.Max(times), 2), "min": round(slices.Min(times), 2), "loss": round(100*float64(count-len(times))/float64(count), 1)}, Ok}
+	return Reading{Message: fmt.Sprintf("%d/%d Antworten, Ø %s ms", len(times), count, strings.Replace(fmt.Sprintf("%.1f", mean), ".", ",", 1)),
+		Values: map[string]float64{"avg": round(mean, 2), "max": round(slices.Max(times), 2), "min": round(slices.Min(times), 2), "loss": round(100*float64(count-len(times))/float64(count), 1)}}
 }
 
 func reason(err error) string {
@@ -99,8 +101,7 @@ func openPinger(to netip.Addr) (*pinger, error) {
 	return p, err
 }
 
-// send wartet auf die Antwort auf genau diesen Ping. 0 = keine.
-func (p *pinger) send(ctx context.Context, number uint16, timeout time.Duration) (time.Duration, error) {
+func (p *pinger) message(number uint16) []byte {
 	message := make([]byte, 40)
 	message[0] = p.request
 	binary.BigEndian.PutUint16(message[4:], p.id)
@@ -109,6 +110,12 @@ func (p *pinger) send(ctx context.Context, number uint16, timeout time.Duration)
 	if p.back == 0 {
 		binary.BigEndian.PutUint16(message[2:], checksum(message))
 	}
+	return message
+}
+
+// send wartet auf die Antwort auf genau diesen Ping. 0 = keine.
+func (p *pinger) send(ctx context.Context, number uint16, timeout time.Duration) (time.Duration, error) {
+	message := p.message(number)
 	begun := time.Now()
 	end := begun.Add(timeout)
 	if limit, ok := ctx.Deadline(); ok && limit.Before(end) {

@@ -56,13 +56,14 @@ public static class SmallAgents
     public static bool PicksNetworks(AgentEntity agent) => IsFirewall(agent) || SystemOf(agent) == "openwrt";
     /// <summary>OPNsense oder pfSense.</summary>
     public static bool IsFirewall(AgentEntity agent) => SystemOf(agent) is "opnsense" or "pfsense";
+    public static bool IsHomeAssistant(AgentEntity agent) => SystemOf(agent) == "homeassistant";
     public static string? SystemOf(AgentEntity agent) => Of(agent)?.System;
 
     /// <summary>Name für die Geräteseite.</summary>
     public static string SystemName(string? system) => system switch
     {
         "opnsense" => "OPNsense", "pfsense" => "pfSense", "openwrt" => "OpenWrt", "synology" => "Synology DSM", "qnap" => "QNAP", "unraid" => "Unraid",
-        "truenas" => "TrueNAS", "alpine" => "Alpine Linux", "freebsd" => "FreeBSD", _ => "Linux",
+        "truenas" => "TrueNAS", "alpine" => "Alpine Linux", "freebsd" => "FreeBSD", "homeassistant" => "Home Assistant OS", _ => "Linux",
     };
 
     public const string Refusal = "Das kann der kleine Agent auf diesem Gerät nicht.";

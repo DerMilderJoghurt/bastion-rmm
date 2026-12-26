@@ -145,8 +145,9 @@ public sealed class LiveAndDailyTests
     {
         var (branch, a, b) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
         CheckEntity always = new() { Id = Guid.NewGuid(), IntervalSeconds = 3600 }, inside = new() { Id = Guid.NewGuid(), IntervalSeconds = 900, BranchId = branch };
-        (Guid, Guid?)[] places = [(a, branch), (b, null)];
-        (int, long) Reach(params CheckOverrideEntity[] overrides) => CheckService.Reach(places, [always, inside], overrides.ToLookup(o => o.AgentId));
+        var pack = new CheckPackageEntity { Name = "Paket" };
+        (Guid, CheckService.Place)[] places = [(a, new(pack, null, branch)), (b, new(pack, null, null))];
+        (int, long) Reach(params CheckOverrideEntity[] overrides) => CheckService.Reach(places, [always, inside], _ => true, overrides.ToLookup(o => o.AgentId));
 
         Assert.Equal((2, 24 + 24 + 96), Reach());
         Assert.Equal((2, 24 + 24), Reach(new CheckOverrideEntity { CheckId = inside.Id, AgentId = a, Paused = true }));

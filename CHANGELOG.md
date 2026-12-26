@@ -3,6 +3,54 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.83.0] - 2026-12-26
+
+Agent-Version: 0.87.0, Bastion Connect: 1.17.2 (unverändert). Beim ersten Start erweitert Bastion die Datenbank.
+
+**Vor dem Update beachten:**
+- Netzwerkgeräte fragt ein Gerät mit Agent ab. Für SSH, REST, NetFlow und die neuen Checks braucht es die Agent-Version 0.87.0.
+- Die neuen Rechte „MikroTik ändern“ und „MikroTik: Befehle, Skripte und Benutzer“ sind nach dem Update nur im Vollzugriff enthalten.
+- Bastion kann MikroTik-Router jetzt ändern. Probiere es zuerst an einem Router aus, an den du auch vor Ort herankommst.
+
+### Neu
+- **MikroTik-Router** ansehen, einstellen und warten, unter „MikroTik“ in der Seitenleiste und am Gerät. Bastion liest RouterOS 6 und 7 über REST (ab 7.1), SSH und SNMP, einzeln oder gleichzeitig.
+  - **Ansehen**: Schnittstellen, Bridge und VLANs, PoE, IP-Adressen, Routen, DHCP, DNS, Firewall und NAT, Bandbreite, WireGuard, IPsec und Einwahl, WLAN, Gäste-Portal, Benutzer, Skripte, Zeitpläne, Zertifikate und Protokoll.
+  - **Ändern**: Einträge anlegen, ändern, ein- und ausschalten, verschieben und löschen. Bastion sichert vorher. Ist der Router nach der Änderung nicht mehr erreichbar, nimmt er sie nach 5 Minuten selbst zurück. Jede Änderung fragt nach und steht im Activity Feed.
+  - **Sicherungen**: jeden Tag und vor jeder Änderung, wenn sich etwas geändert hat, mit Vergleich zweier Stände, Herunterladen und Zurückspielen.
+  - **Updates** für mehrere Router in Wellen: erst einer, dann immer mehr. Nach einem Fehler hält der Auftrag an.
+  - **Vorlagen** mit Platzhaltern auf viele Router anwenden. Fünf bringt Bastion mit, darunter ein Grundschutz der Firewall und ein Gäste-Portal.
+  - **Neue Router einrichten**: Bastion legt am Router einen eigenen Benutzer an, schaltet REST mit Zertifikat ein und nimmt ihn auf. Andere MikroTik-Geräte im Netz findet es über die Nachbarn der Router.
+  - **Funk**: Kanäle aller Router im Vergleich, Funknetze in der Nähe und Geräte mit schwachem Signal.
+  - **Verkehr je Gerät** per NetFlow: wer überträgt wie viel, womit und wohin. Aus, bis du es einschaltest.
+  - **Gutscheine** für das Gäste-Portal erzeugen und drucken.
+  - **Werkzeuge**: Ping, Traceroute, Geräte wecken, PoE aus- und einschalten, Neustart und eigene Befehle.
+- **Netzwerkgeräte per SSH überwachen**: Switches, Firewalls, Router und NAS ohne Agent liest Bastion jetzt auch per SSH aus, statt SNMP oder zusätzlich dazu. Beim Hinzufügen „SSH“ ankreuzen und mit Passwort oder privatem Schlüssel anmelden.
+  - Erkannt werden Linux und FreeBSD (auch OpenWrt, UniFi, NAS und OPNsense), Cisco, Arista, HP und Aruba, Huawei, Juniper und Fortinet.
+  - Bastion zeigt je nach Gerät Modell, Version, Seriennummer, Auslastung, Temperatur, Lüfter, Netzteile, Datenträger, Schnittstellen und Verkehr. Die Checks für Netzwerkgeräte nutzen diese Werte.
+  - Den SSH-Schlüssel des Geräts merkt sich Bastion bei der ersten Anmeldung. Zeigt das Gerät später einen anderen, meldet sich Bastion nicht mehr an, bis du den neuen auf der Geräteseite annimmst.
+  - Für ältere Geräte lassen sich alte Verschlüsselungsverfahren einzeln zulassen.
+- **Home Assistant**: Neue App „Bastion Agent“ für Home Assistant OS. Unter „Agent installieren“, „Home Assistant“ stehen alle Angaben zum Kopieren, Ports musst du keine öffnen. Bastion zeigt Versionen, Apps, Sicherungen und Meldungen, spielt Updates von Home Assistant und Apps ein, startet Sicherungen und Apps, liest Protokolle und startet neu. Vor jedem Update von Home Assistant Core oder einer App legt der Agent eine Sicherung an.
+- **20 neue Sensoren für Checks**, bisher gab es nur Ping:
+  - **Netzwerk**: Netzwerkschnittstelle, Leitungsqualität, Internetzugang, VPN-Tunnel, DNS-Server, DHCP-Server, IP-Konflikte, Switch, Geräte an den Anschlüssen, WLAN-Access-Point und größte Verbraucher.
+  - **Geräte**: Gerätezustand, Speicher und Festplatten mit Prognose, USV, Drucker, Firmware mit bekannten Schwachstellen und Sicherheit.
+  - **Dienste**: Dienst und Port, Zertifikat und offene Ports von außen. Geprüft wird nur die eigene öffentliche Adresse des Geräts.
+  - „Netzwerkschnittstelle“ meldet Fehler, verworfene Pakete, Ausfälle, eine andere Geschwindigkeit, hohe Auslastung, Datenmengen und ungewöhnlich viel oder wenig Verkehr, bei Netzwerkgeräten mit und ohne Agent. Was üblich ist, lernt der Check in den ersten Tagen.
+  - Kann ein Gerät etwas nicht, zeigt der Check „Nicht verfügbar“ statt eines Fehlers.
+- **Netzwerkverkehr und Schnittstellen** stehen auch bei „Netzwerkgerät mit Agent“, mit Verlauf wie bei Geräten ohne Agent.
+- **Vorlagen für Check-Pakete**: Beim Anlegen wählst du zum Beispiel „MikroTik-Router“, „NAS“ oder „USV“ und passt die Checks danach an. Unter „Vorlagen“ lassen sich eigene Vorlagen für Check-Pakete und Zuweisungen anlegen, ändern und löschen, auch die mitgelieferten.
+- **Abhängigkeiten**: Fällt ein Router oder Switch aus, meldet nur er einen Alarm, die Geräte dahinter bleiben still. Woran ein Gerät hängt, erkennt Bastion selbst, ändern lässt es sich auf der Karte „Überwachung“.
+- **Regelmäßige Wartungsfenster** für Kunden, Standorte und Geräte. Der Wartungsmodus geht dann von selbst an und wieder aus.
+- **Ausfallbericht** je Standort: Ausfälle des Internetanschlusses mit Beginn, Dauer und Verfügbarkeit, zum Kopieren, Drucken oder als CSV für den Anbieter.
+- **VPN ins Agent-Netzwerk**: Der Knopf „Alle“ wählt alle Netze auf einmal aus.
+
+### Geändert
+- **Agent installieren**: „Für unbeaufsichtigte Läufe“ ist bei jedem Öffnen gesetzt und lässt sich abwählen.
+- **Rechte**: „Ereignisanzeige“ gilt auch für Protokolle von Home Assistant, „Datensicherung starten“ auch für dessen Sicherungen. Apps starten und anhalten braucht das Recht zum Steuern der Dienste. „Firewall-Einstellungen sichern“ gilt auch für Sicherungen von MikroTik.
+
+### Behoben
+- **Updates**: Der Reiter blieb bei OPNsense, Alpine und OpenWrt leer, obwohl der Agent Updates gemeldet hat.
+- **Software**: In der Tabelle waren die Werte um eine Spalte verschoben, wenn der Agent auf dem Gerät nichts installieren kann.
+
 ## [0.82.2] - 2026-12-25
 
 Agent-Version: 0.86.2, Bastion Connect: 1.17.2 (unverändert). Beim ersten Start passt Bastion die Datenbank an.

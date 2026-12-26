@@ -12,7 +12,7 @@ public static class SoftwareStore
         => JsonSerializer.Serialize(list.Take(MaxEntries).Select(s => s with
         {
             Id = Clip(s.Id, 300)!, Name = Clip(s.Name, 200)!, Version = Clip(s.Version, 64), Publisher = Clip(s.Publisher, 200),
-            Location = Clip(s.Location, 260), Source = Clip(s.Source, 8)!, Scope = Clip(s.Scope, 8)!, User = Clip(s.User, 64),
+            Location = Clip(s.Location, 260), Source = Clip(s.Source, 16)!, Scope = Clip(s.Scope, 8)!, User = Clip(s.User, 64),
             FromSource = Clip(s.FromSource, 200), SourceVersion = Clip(s.SourceVersion, 80), File = Clip(s.File, 260), FileVersion = Clip(s.FileVersion, 64), Detail = Clip(s.Detail, 160),
         }).ToList(), JsonSerializerOptions.Web);
 

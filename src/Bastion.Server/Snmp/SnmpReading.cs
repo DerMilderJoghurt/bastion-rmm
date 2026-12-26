@@ -68,6 +68,20 @@ public sealed class SnmpReading
         catch (Exception ex) when (ex is JsonException or InvalidDataException or InvalidOperationException) { return []; }
     }
 
+    // ---- Für Checks (ab 0.83.0) ----
+    /// <summary>Ein einzelner Wert, null = das Gerät nennt ihn nicht.</summary>
+    public string? Text(string oid) => Range(oid) is var (from, to) && to > from && _values[from].Oid == oid ? _values[from].Value : null;
+    public double? Number(string oid) => ToNumber(Text(oid));
+
+    /// <summary>Eine Spalte einer Tabelle: Zeile (alles hinter der Nummer) und Wert.</summary>
+    public IReadOnlyDictionary<string, string> Column(string oid)
+    {
+        var (from, to) = Range(oid);
+        return _values[from..to].Where(v => v.Oid.Length > oid.Length).ToDictionary(v => v.Oid[(oid.Length + 1)..], v => v.Value);
+    }
+    public IReadOnlyDictionary<string, double> NumbersOf(string oid) => Column(oid).Select(v => (v.Key, Value: ToNumber(v.Value))).Where(v => v.Value is not null).ToDictionary(v => v.Key, v => v.Value!.Value);
+    private static double? ToNumber(string? text) => double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var n) && double.IsFinite(n) ? n : null;
+
     // ---- Baum ----
     /// <summary>Werte unter dieser Nummer, sie selbst eingeschlossen.</summary>
     private (int From, int To) Range(string oid)

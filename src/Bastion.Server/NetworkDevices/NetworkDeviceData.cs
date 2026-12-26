@@ -6,7 +6,7 @@ using Bastion.Shared.Contracts;
 namespace Bastion.Server.NetworkDevices;
 
 /// <summary>Letztes vollständiges Ergebnis, wie es am Netzwerkgerät gespeichert ist.</summary>
-public sealed record NetworkDeviceData(SnmpSystemDto? System, IReadOnlyList<SnmpInterfaceDto> Interfaces, Tr064Dto? Tr064)
+public sealed record NetworkDeviceData(SnmpSystemDto? System, IReadOnlyList<SnmpInterfaceDto> Interfaces, Tr064Dto? Tr064, DeviceLoadDto? Load = null, IReadOnlyList<TalkerDto>? Talkers = null, SshFacts? Ssh = null)
 {
     public static NetworkDeviceData? Parse(string? json)
     {
@@ -41,6 +41,26 @@ public readonly record struct TrafficRate(int Index, long In, long Out);
 
 public static class NetworkTraffic
 {
+    private const int MaxPoints = 360;
+
+    /// <summary>Zeiträume im Diagramm in Tagen, nicht länger als der Verlauf reicht.</summary>
+    public static IEnumerable<int> Days(LogRetention retention) => new[] { 1, 7, 30, 90, 365 }.Where(d => d <= retention.Days(LogRetention.Traffic));
+
+    /// <summary>Verkehr einer Schnittstelle als [Zeit in ms, eingehend, ausgehend] in Bit pro Sekunde.</summary>
+    /// <param name="read">Zeilen ab dieser Zeit, die älteste zuerst.</param>
+    /// <param name="minutes">Abstand zwischen zwei Abfragen.</param>
+    public static async Task<object> ChartAsync(LogRetention retention, int index, int hours, int minutes, Func<DateTimeOffset, Task<List<(DateTimeOffset AtUtc, string RatesJson)>>> read)
+    {
+        hours = Math.Clamp(hours, 1, 24 * retention.Days(LogRetention.Traffic));
+        var to = DateTimeOffset.UtcNow;
+        var from = to.AddHours(-hours);
+        var points = (await read(from)).SelectMany(s => Parse(s.RatesJson).Where(r => r.Index == index).Take(1).Select(r => (s.AtUtc, r.In, r.Out))).ToList();
+        // Lange Zeiträume zusammenfassen, feiner kann das Diagramm sie nicht zeigen.
+        var step = TimeSpan.FromHours(hours).Ticks / MaxPoints;
+        var shown = points.GroupBy(p => p.AtUtc.UtcTicks / step).Select(g => new[] { g.Last().AtUtc.ToUnixTimeMilliseconds(), (long)g.Average(p => p.In), (long)g.Average(p => p.Out) });
+        return new { from = from.ToUnixTimeMilliseconds(), to = to.ToUnixTimeMilliseconds(), every = Math.Max(minutes * 60_000L, step / TimeSpan.TicksPerMillisecond), points = shown };
+    }
+
     /// <summary>
     /// Durchschnitt zwischen zwei Abfragen. Nichts, wenn das Gerät dazwischen neu gestartet hat, denn dann beginnen seine Zähler von vorn.
     /// Zähler mit 32 Bit laufen nach 4 GB über, das wird einmal ausgeglichen und verworfen, wenn mehr herauskommt, als die Leitung kann.
@@ -87,7 +107,7 @@ public static class NetworkDeviceState
     public static DeviceState For(NetworkDeviceEntity d, NetworkDeviceLink link)
     {
         if (link.Monitor is null) return Unknown("Nicht geprüft", "Es ist kein Gerät ausgewählt, das dieses hier überwacht.");
-        if (!d.Ping && !d.Snmp && !d.Tr064) return Unknown("Nicht geprüft", "Ping, SNMP und TR-064 sind ausgeschaltet.");
+        if (!d.Ping && !d.Snmp && !d.Tr064 && !d.Ssh && !d.Rest) return Unknown("Nicht geprüft", "Alle Wege, das Gerät abzufragen, sind ausgeschaltet.");
         if (!link.MonitorOnline) return Unknown("Nicht geprüft", $"Das überwachende Gerät „{link.MonitorName}“ ist offline." + (d.LastSeenUtc is { } seen ? $" Letzte Antwort {Time(seen)}" : ""));
         return d.Online switch
         {

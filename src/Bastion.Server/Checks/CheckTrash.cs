@@ -78,7 +78,7 @@ public static class CheckTrash
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Löscht jemand den abgekoppelten später endgültig, steht das Original an seiner Stelle, mit diesem Zeitpunkt.
-        var originals = await db.Checks.Where(c => c.AgentId == device && ids.Contains(c.Id) && c.DetachedCheckId != null).Select(c => c.DetachedCheckId!.Value).ToListAsync(ct);
+        var originals = await db.Checks.Where(c => (c.AgentId == device || c.NetworkDeviceId == device) && ids.Contains(c.Id) && c.DetachedCheckId != null).Select(c => c.DetachedCheckId!.Value).ToListAsync(ct);
         foreach (var id in packed) (await checks.OverrideAsync(db, id, device, by, ct)).Removed = true;
         foreach (var row in await db.CheckOverrides.Where(o => o.AgentId == device && o.Removed && originals.Contains(o.CheckId)).ToListAsync(ct)) (row.AtUtc, row.By) = (now, by);
         await db.SaveChangesAsync(ct);

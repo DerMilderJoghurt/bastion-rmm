@@ -12,7 +12,8 @@
             <button type="button" role="tab" aria-selected="false" data-view="remove">Deinstallieren</button>
         </div>
         @if (Demo.Enabled) { <div class="notice info-box"><strong>In der Demo lässt sich kein Agent installieren.</strong> <p>Du siehst hier, wie es auf einem eigenen Server aussieht. Der Befehl lädt in der Demo nichts herunter.</p></div> }
-        <p data-install-only>Betriebssystem, Kunde und Standort wählen. Bastion erzeugt dazu ein Installations-Skript mit einem neuen, befristeten Token. Du kannst es herunterladen oder den Einzeiler kopieren.</p>
+        <p data-install-only data-app-only>Kunde und Standort wählen. Bastion zeigt dir dann, was du in Home Assistant einträgst, zusammen mit einem neuen, befristeten Token.</p>
+        <p data-install-only data-script-only>Betriebssystem, Kunde und Standort wählen. Bastion erzeugt dazu ein Installations-Skript mit einem neuen, befristeten Token. Du kannst es herunterladen oder den Einzeiler kopieren.</p>
 
         <div class="install-section">
             <h3>Betriebssystem</h3>
@@ -25,6 +26,8 @@
                     <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c-2 0-3 1.8-3 4 0 1.5-.5 2.5-1.5 4S5 14.5 5 16.5C5 19 7 21 12 21s7-2 7-4.5c0-2-1.5-4-2.5-5.5S15 8.5 15 7c0-2.2-1-4-3-4zM10.5 8h.01M13.5 8h.01M10.5 10.5c1 .7 2 .7 3 0" /></svg>Linux</span></label>
                 <label><input type="radio" name="os" value="small" />
                     <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v7H4zM4 13h16v7H4zM8 7.5h.01M8 16.5h.01M12 7.5h5M12 16.5h5" /></svg>OPNsense, NAS und andere</span></label>
+                <label><input type="radio" name="os" value="homeassistant" />
+                    <span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 8.5V20H3v-8.5zM12 20v-9M12 17l-3.5-3.5M12 15l3.5-3.5M8.5 13.5h.01M15.5 11.5h.01M12 10.5h.01" /></svg>Home Assistant</span></label>
             </div>
             <div class="install-note" data-install-only data-install-arch></div>
         </div>
@@ -50,15 +53,21 @@
         </div>
 
         <div class="install-buttons">
-            <button type="button" class="button" data-install-download disabled>
+            <button type="button" class="button" data-install-download data-script-only disabled>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16" /></svg> Installer herunterladen
             </button>
             <button type="button" class="button secondary" data-install-show disabled>
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg> Skript anzeigen
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg> <span data-script-only>Skript anzeigen</span><span data-app-only>Angaben für Home Assistant anzeigen</span>
             </button>
         </div>
         </div>
         <div data-remove-only class="install-pane" hidden>
+            <div data-app-only class="install-box">
+                <h4>Home Assistant</h4>
+                <p>Öffne in Home Assistant „Einstellungen“, „Apps“, „Bastion Agent“ und klicke auf „Deinstallieren“. Damit sind Agent, Daten und Zugangsdaten weg.</p>
+                <p class="fine">Von hier aus geht es auch: in der Geräteliste „Gerät entfernen“ und dabei den Agent mit löschen lassen. Der Eintrag in Bastion bleibt sonst stehen, bis du ihn löschst.</p>
+            </div>
+            <div data-script-only class="install-pane">
             <p>Entfernt den Agent restlos: Dienst, Programm, Daten, Logs, Zusatzprogramme und Einträge im System. Das geht auch, wenn der Agent kaputt ist, nicht mehr startet oder Reste einer früheren Deinstallation übrig sind.</p>
             <div class="install-box">
                 <h4>Einzeiler</h4>
@@ -68,10 +77,36 @@
             </div>
             <div><a class="button secondary install-file" data-remove-file href="#"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16" /></svg> Skript herunterladen</a></div>
             <p class="fine">Das Skript enthält keine Zugangsdaten. Ein RustDesk, das Bastion installiert hat, geht mit. Aufgaben, die du mit Bastion angelegt hast, bleiben am Gerät. Der Eintrag in Bastion bleibt stehen, bis du ihn mit „Gerät entfernen“ löschst.</p>
+            </div>
         </div>
         <div class="notice error-box" data-install-error hidden></div>
 
         <div data-install-only>
+        <div class="install-result" data-app-result hidden>
+            <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg> Angaben für Home Assistant <span class="muted fine" data-app-expires></span></h3>
+            <p class="fine">Kopiere das Token jetzt, Bastion zeigt es nur dieses eine Mal. Ports musst du keine öffnen.</p>
+            <div class="install-box">
+                <h4>1. Quelle hinzufügen</h4>
+                <p class="fine">In Home Assistant „Einstellungen“, „Apps“, „App installieren“ öffnen, oben rechts im Menü „Repositories“ wählen und diese Adresse hinzufügen. Der Knopf darunter erledigt das für dich.</p>
+                <div class="install-field"><span>Quelle</span><code data-app-repository></code><button type="button" class="icon-button" data-copy="repository" aria-label="Kopieren" data-tip="Kopieren"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg></button></div>
+                <div><a class="button secondary small install-file" data-app-link href="#" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6" /></svg> In Home Assistant hinzufügen</a></div>
+            </div>
+            <div class="install-box">
+                <h4>2. App installieren</h4>
+                <p class="fine">In der Liste „Bastion Agent“ suchen und auf „Installieren“ klicken. Das dauert ein paar Minuten, Home Assistant baut die App dabei auf dem Gerät.</p>
+            </div>
+            <div class="install-box">
+                <h4>3. Eintragen und starten</h4>
+                <p class="fine">Im Reiter „Konfiguration“ der App eintragen und speichern, danach unter „Info“ auf „Starten“ klicken. Nach etwa einer Minute steht das Gerät hier in der Liste.</p>
+                <div class="install-field"><span>Server-Adresse</span><code data-app-server></code><button type="button" class="icon-button" data-copy="server" aria-label="Kopieren" data-tip="Kopieren"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg></button></div>
+                <div class="install-field"><span>Installations-Token</span><code data-app-token></code><button type="button" class="icon-button" data-copy="token" aria-label="Kopieren" data-tip="Kopieren"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg></button></div>
+                <div data-app-pinned hidden>
+                    <div class="install-field"><span>Fingerabdruck</span><code data-app-fingerprint></code><button type="button" class="icon-button" data-copy="fingerprint" aria-label="Kopieren" data-tip="Kopieren"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg></button></div>
+                    <p class="fine">Dein Bastion-Server nutzt ein selbst signiertes Zertifikat, deshalb braucht die App auch den Fingerabdruck. Das Feld erscheint, wenn du dort die nicht verwendeten optionalen Optionen einblendest.</p>
+                </div>
+            </div>
+            <p class="fine"><a href="/install-tokens">Alle Installations-Tokens</a></p>
+        </div>
         <div class="install-result" data-install-result hidden>
             <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg> Installations-Skript erzeugt <span class="muted fine" data-install-expires></span></h3>
             <p class="fine">Das Skript lädt den Agent, prüft dessen Prüfsumme, richtet den Dienst ein und wartet, bis sich das Gerät mit dem Token angemeldet hat. Ist der Agent schon für diesen Server eingerichtet, ändert es nichts. Geht etwas schief, läuft der vorhandene Agent weiter.</p>
@@ -79,7 +114,7 @@
                 <h4>Einzeiler</h4>
                 <p class="fine" data-install-hint></p>
                 <div class="install-field"><span>Befehl</span><code data-install-oneliner></code><button type="button" class="icon-button" data-copy="oneliner" aria-label="Kopieren" data-tip="Kopieren"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg></button></div>
-                <label class="check"><input type="checkbox" data-install-quiet /> Für unbeaufsichtigte Läufe, etwa per Gruppenrichtlinie</label>
+                <label class="check"><input type="checkbox" data-install-quiet checked /> Für unbeaufsichtigte Läufe, etwa per Gruppenrichtlinie</label>
                 <label class="check"><input type="checkbox" data-install-force /> Vorhandenen Agent neu installieren (Reparatur)</label>
                 <div class="install-field"><span>Skript-Adresse</span><code data-install-url></code><button type="button" class="icon-button" data-copy="url" aria-label="Kopieren" data-tip="Kopieren"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></svg></button></div>
             </div>

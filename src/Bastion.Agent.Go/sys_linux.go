@@ -81,10 +81,12 @@ func rawDmi(name string) string {
 var serialPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9\-]{3,63}$`)
 
 func platformDetails() systemDetails {
-	host, _ := os.Hostname()
+	host := hostName()
 	display, build := osVersions()
 	d := systemDetails{Manufacturer: tool.Optional(dmi("sys_vendor")), Model: tool.Optional(dmi("product_name")), SerialNumber: tool.Optional(dmi("product_serial")), Domain: domainOf(host), OsDisplayVersion: tool.Optional(display), OsBuild: tool.Optional(build)}
 	switch system() {
+	case "homeassistant":
+		haDetails(&d)
 	case "synology":
 		d.Manufacturer = tool.Ptr("Synology")
 		d.Model = tool.Optional(readPairs("/etc/synoinfo.conf")["upnpmodelname"])
@@ -113,7 +115,8 @@ func platformDetails() systemDetails {
 
 var virtualKind = sync.OnceValue(func() string {
 	read := func(path string) string { data, _ := os.ReadFile(path); return string(data) }
-	return linuxVirtualKind(read, tool.Exists)
+	// Home Assistant OS ist mit seinem Container ein Gerät, es zählt die Maschine darunter.
+	return linuxVirtualKind(read, func(path string) bool { return !onHomeAssistant() && tool.Exists(path) })
 })
 
 func platformFirmware() firmware {
@@ -140,6 +143,9 @@ var diskFormats = map[string]bool{"ext2": true, "ext3": true, "ext4": true, "xfs
 	"exfat": true, "vfat": true, "fuseblk": true, "ubifs": true, "jffs2": true}
 
 func collectDrives() []drive {
+	if system() == "homeassistant" {
+		return haDrives()
+	}
 	list := []drive{}
 	seen := map[string]bool{}
 	for _, line := range tool.ReadLines("/proc/mounts") {
@@ -450,6 +456,9 @@ func readProcesses(c *counters) []process {
 
 // shutdownKind sagt, ob gerade das ganze Gerät neu startet oder herunterfährt, sonst leer. Geraten wird nicht.
 func shutdownKind() string {
+	if system() == "homeassistant" {
+		return haShutdown()
+	}
 	if serviceManager() == "systemd" {
 		state, _ := tool.Output(2*time.Second, "systemctl", "is-system-running")
 		if strings.TrimSpace(state) != "stopping" {

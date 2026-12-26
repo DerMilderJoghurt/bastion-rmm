@@ -53,12 +53,15 @@ func Open(dir string, megabytes int, guard bool) {
 	}
 	log.readOnly = guard
 	info, err := os.Stderr.Stat()
-	log.echo = err == nil && info.Mode()&os.ModeCharDevice != 0 && !isDevNull(info)
+	log.echo = err == nil && info.Mode()&os.ModeCharDevice != 0 && !isDevNull(info) || Visible()
 	if os.MkdirAll(log.dir, 0o700) != nil {
 		log.dir = ""
 	}
 	tool.Trace = func(format string, args ...any) { Debug("Befehl", format, args...) }
 }
+
+// Visible: Unter Home Assistant steht das Log der App dort, was sie auf die Fehlerausgabe schreibt.
+func Visible() bool { return os.Getenv("BASTION_LOG_STDERR") == "1" }
 
 func isDevNull(info os.FileInfo) bool {
 	null, err := os.Stat(os.DevNull)

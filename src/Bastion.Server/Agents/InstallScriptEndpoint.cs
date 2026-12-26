@@ -37,7 +37,7 @@ public static class InstallScriptEndpoint
         var token = parts[0];
         var entity = await tokens.FindAsync(token, ct);
         var os = entity is null ? null : InstallTokens.SystemFor(entity.Os, parts.Length > 1 ? parts[1] : null);
-        if (entity is null || os is null || ext != "list" && InstallScripts.FileExtension(os) != ext)
+        if (entity is null || os is null || ext != "list" && (os == InstallTokens.HomeAssistant || InstallScripts.FileExtension(os) != ext))
         {
             logger.LogWarning("Installations-Skript mit ungültigem Token angefragt von {Ip}", http.Connection.RemoteIpAddress);
             return Results.NotFound();
@@ -64,8 +64,8 @@ public static class InstallScriptEndpoint
 
     private static IEnumerable<InstallScripts.Package> Packages(string system, string serverUrl, Bastion.Server.Updates.AgentReleases releases, AgentDownloadLinks links)
     {
-        var os = system switch { "windows" => AgentOs.Windows, "macos" => AgentOs.MacOs, InstallTokens.Small => AgentOs.Small, _ => AgentOs.Linux };
-        foreach (var platform in AgentPackageCatalog.Platforms.Where(p => p.Os == os))
+        var os = system switch { "windows" => AgentOs.Windows, "macos" => AgentOs.MacOs, InstallTokens.Small or InstallTokens.HomeAssistant => AgentOs.Small, _ => AgentOs.Linux };
+        foreach (var platform in AgentPackageCatalog.Platforms.Where(p => p.Os == os && (system != InstallTokens.HomeAssistant || HomeAssistantApp.Rids.Contains(p.Rid))))
             if (releases.InstallPackage(platform) is { } package)
                 yield return new(platform.ListName, $"{serverUrl}{AgentDownloadLinks.DownloadPath(platform.Rid)}?t={links.CreateToken(platform.Rid)}", package.Sha256);
     }

@@ -1,0 +1,177 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "ups",
+  "name": "USV",
+  "version": "1.0.0",
+  "minServer": "0.83.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Gerät",
+  "description": "Unterbrechungsfreie Stromversorgung: Stromausfall, Ladung, Restlaufzeit, Last und verbrauchte Batterie.",
+  "icon": "M13 2 5 14h6l-1 8 8-12h-6z",
+  "tags": [],
+  "intervalSeconds": 300,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": true,
+  "fields": [],
+  "values": [
+    {
+      "key": "charge",
+      "label": "Ladung",
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "key": "minutes",
+      "label": "Restlaufzeit",
+      "unit": "Minuten",
+      "decimals": 0
+    },
+    {
+      "key": "load",
+      "label": "Last",
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "key": "temperature",
+      "label": "Temperatur",
+      "unit": "°C",
+      "decimals": 1
+    }
+  ],
+  "limits": [
+    {
+      "key": "chargeWarning",
+      "label": "Warnung bis Ladung",
+      "value": "charge",
+      "level": "warning",
+      "default": 50,
+      "below": true,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "key": "chargeError",
+      "label": "Kritisch bis Ladung",
+      "value": "charge",
+      "level": "error",
+      "default": 20,
+      "below": true,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "key": "minutesWarning",
+      "label": "Warnung bis Restlaufzeit",
+      "value": "minutes",
+      "level": "warning",
+      "default": 10,
+      "below": true,
+      "min": 1,
+      "max": 600
+    },
+    {
+      "key": "minutesError",
+      "label": "Kritisch bis Restlaufzeit",
+      "value": "minutes",
+      "level": "error",
+      "default": 5,
+      "below": true,
+      "min": 1,
+      "max": 600
+    },
+    {
+      "key": "loadWarning",
+      "label": "Warnung ab Last",
+      "value": "load",
+      "level": "warning",
+      "default": 80,
+      "min": 1,
+      "max": 200
+    },
+    {
+      "key": "loadError",
+      "label": "Kritisch ab Last",
+      "value": "load",
+      "level": "error",
+      "default": 100,
+      "min": 1,
+      "max": 200
+    },
+    {
+      "key": "temperatureWarning",
+      "label": "Warnung ab Temperatur",
+      "value": "temperature",
+      "level": "warning",
+      "default": 40,
+      "min": 1,
+      "max": 100
+    }
+  ],
+  "view": {
+    "title": "Ladung und Last",
+    "main": "charge",
+    "lines": [
+      {
+        "value": "charge",
+        "label": "Ladung"
+      },
+      {
+        "value": "load",
+        "label": "Last"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Ladung",
+        "value": "charge",
+        "of": "last"
+      },
+      {
+        "label": "Restlaufzeit",
+        "value": "minutes",
+        "of": "last"
+      },
+      {
+        "label": "Last",
+        "value": "load",
+        "of": "max"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "USV": "UPS",
+      "Gerät": "Device",
+      "Unterbrechungsfreie Stromversorgung: Stromausfall, Ladung, Restlaufzeit, Last und verbrauchte Batterie.": "Uninterruptible power supply: power failure, charge, remaining runtime, load and worn battery.",
+      "Ladung": "Charge",
+      "Restlaufzeit": "Remaining runtime",
+      "Minuten": "minutes",
+      "Last": "Load",
+      "Temperatur": "Temperature",
+      "Warnung bis Ladung": "Warning down to charge",
+      "Kritisch bis Ladung": "Critical down to charge",
+      "Warnung bis Restlaufzeit": "Warning down to runtime",
+      "Kritisch bis Restlaufzeit": "Critical down to runtime",
+      "Warnung ab Last": "Warning from load",
+      "Kritisch ab Last": "Critical from load",
+      "Warnung ab Temperatur": "Warning from temperature",
+      "Ladung und Last": "Charge and load",
+      "Stromausfall, die USV läuft auf Batterie": "Power failure, the UPS is running on battery",
+      "Netzbetrieb": "On mains",
+      "Die Batterie ist fast leer": "The battery is almost empty",
+      "Die Batterie muss getauscht werden": "The battery needs to be replaced",
+      "Die USV leitet den Strom ungeschützt durch": "The UPS is passing power through unprotected",
+      "Ladung {0} %": "Charge {0} %",
+      "reicht noch {0} Minuten": "lasts another {0} minutes",
+      "Last {0} %": "Load {0} %",
+      "Das Gerät meldet keine Werte einer USV.": "The device does not report any UPS values.",
+      "Dafür muss SNMP am Gerät eingeschaltet sein.": "This requires SNMP to be switched on for the device.",
+      "Die SNMP-Werte des Geräts werden gerade zum ersten Mal gelesen.": "The SNMP values of the device are being read for the first time."
+    }
+  }
+}

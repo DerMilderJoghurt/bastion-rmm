@@ -98,9 +98,9 @@ var start = time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
 func watch(t *testing.T, confirm int, times ...float64) (all []Result) {
 	m, c, w := pingManifest(t), Check{Id: "a", Limits: usual, Confirm: confirm}, &liveWindow{}
 	for i, ms := range times {
-		r := Reading{fmt.Sprint(ms, " ms"), map[string]float64{"avg": ms, "max": ms, "min": ms, "loss": 0}, Ok}
+		r := Reading{fmt.Sprint(ms, " ms"), map[string]float64{"avg": ms, "max": ms, "min": ms, "loss": 0}, Ok, ""}
 		if ms < 0 {
-			r = Reading{"Keine Antwort", map[string]float64{"loss": 100}, Bad}
+			r = Reading{"Keine Antwort", map[string]float64{"loss": 100}, Bad, ""}
 		}
 		all = append(all, w.add(m, c, measured{start.Add(time.Duration(5*i) * time.Second), r, m.rate(usual, r), 1})...)
 	}
@@ -308,7 +308,7 @@ func TestAblauf(t *testing.T) {
 	defer func() { builtIn["ping"] = real }()
 	builtIn["ping"] = func(_ context.Context, in input) Reading {
 		measuredHosts <- in["address"]
-		return Reading{"1/1\x00 Antworten", map[string]float64{"avg": 600, "loss": 0}, Ok}
+		return Reading{"1/1\x00 Antworten", map[string]float64{"avg": 600, "loss": 0}, Ok, ""}
 	}
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()

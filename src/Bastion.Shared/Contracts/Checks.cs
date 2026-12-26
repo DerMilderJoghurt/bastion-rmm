@@ -11,7 +11,10 @@ namespace Bastion.Shared.Contracts;
 /// <param name="CatchUp">War das Gerät zur Uhrzeit aus, misst es beim nächsten Hochfahren.</param>
 public sealed record CheckDto(Guid Id, string Sensor, string Name, int IntervalSeconds, IReadOnlyDictionary<string, string> Settings, IReadOnlyDictionary<string, double> Limits, IReadOnlyList<int>? DailyAt = null, bool CatchUp = true, int? LiveSeconds = null, int Confirm = 1)
 {
-    public const int MinInterval = 60, MaxInterval = 7 * 24 * 3600, MaxPerDevice = 200, MaxPerAgent = 1000, MaxMessage = 1000, MaxTimes = 24;
+    public const int MinInterval = 60, MaxInterval = 7 * 24 * 3600, MaxPerDevice = 200, MaxPerAgent = 1000, MaxMessage = 1000, MaxDetail = 4000, MaxTimes = 24;
+
+    /// <summary>Längerer Text zu einer Messung, etwa der Weg zum Ziel. Leer = null.</summary>
+    public static string? CutDetail(string? text) => text?.Trim() is { Length: > 0 } t ? t.Length > MaxDetail ? t[..MaxDetail] : t : null;
 
     /// <summary>Ändert sich nur der Name, läuft der Check weiter wie bisher.</summary>
     public bool MeasuresLike(CheckDto other) => Sensor == other.Sensor && IntervalSeconds == other.IntervalSeconds && (DailyAt ?? []).SequenceEqual(other.DailyAt ?? []) && LiveSeconds == other.LiveSeconds && Same(Settings, other.Settings) && Same(Limits, other.Limits);
@@ -32,4 +35,4 @@ public sealed record CheckSetupDto(IReadOnlyList<CheckDto> Checks, IReadOnlyList
 
 /// <param name="Status">Siehe <see cref="Bastion.Sensors.SensorStatus"/>.</param>
 /// <param name="Manual">Jemand hat den Check von Hand gestartet.</param>
-public sealed record CheckResultDto(Guid CheckId, DateTimeOffset AtUtc, int Status, string Message, IReadOnlyDictionary<string, double> Values, int DurationMs, bool Manual = false);
+public sealed record CheckResultDto(Guid CheckId, DateTimeOffset AtUtc, int Status, string Message, IReadOnlyDictionary<string, double> Values, int DurationMs, bool Manual = false, string? Detail = null);

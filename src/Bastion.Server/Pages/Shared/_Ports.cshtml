@@ -1,0 +1,57 @@
+@model Bastion.Server.NetworkDevices.PortsView
+@using Bastion.Server.NetworkDevices
+@{
+    var (interfaces, rates) = (Model.Interfaces, Model.Rates);
+    // Am meisten Verkehr zuerst zeigen, sonst die erste verbundene Schnittstelle.
+    var first = interfaces.OrderByDescending(i => rates.TryGetValue(i.Index, out var r) ? r.In + r.Out : -1).ThenByDescending(i => i.Status == "up" && i.Type != 24).FirstOrDefault();
+}
+<section class="card" data-net-traffic="@Model.Url" hidden="@(interfaces.Count == 0)">
+    <div class="card-head net-traffic-head"><h2>Netzwerkverkehr</h2>
+        <select class="select" data-net-interface aria-label="Schnittstelle">
+            @foreach (var i in interfaces) { <option value="@i.Index" selected="@(i.Index == first?.Index)">@i.Name@(i.Alias is null || i.Alias == i.Name ? "" : $" ({i.Alias})")</option> }
+        </select>
+        <select class="select" data-net-hours aria-label="Zeitraum">@foreach (var days in Model.TrafficDays) { <option value="@(days * 24)">@(days == 1 ? "24 Stunden" : Bastion.Server.Agents.LogRetention.Text(days))</option> }</select>
+    </div>
+    <div class="chart-wrap" data-net-chart><svg class="area-chart net-chart" role="img" aria-label="Netzwerkverkehr im gewählten Zeitraum"></svg><div class="chart-tip" hidden></div></div>
+    <p class="empty flat" data-net-empty hidden></p>
+    <div class="chart-foot"><span class="legend-dot net-in"></span> Eingehend <span class="legend-dot net-out"></span> Ausgehend <span class="spacer"></span><span class="muted" data-net-peak></span></div>
+    <details class="chart-table"><summary>Als Tabelle</summary><div class="net-table"><table class="devices" data-cols="net-traffic"><thead><tr><th data-col="zeit">Zeit</th><th>Eingehend</th><th>Ausgehend</th></tr></thead><tbody data-net-rows></tbody></table></div></details>
+</section>
+<section class="card">
+    <div class="card-head"><h2>Schnittstellen</h2></div>
+    <div data-live="interfaces">
+        @if (interfaces.Count == 0) { <p class="empty flat">Noch keine Schnittstellen gelesen.</p> }
+        else
+        {
+            <div class="table-scroll"><table class="devices net-interfaces" data-cols="net-interfaces">
+                <thead><tr><th>Name</th><th>Status</th><th data-col="art">Art</th><th>Geschwindigkeit</th><th>Eingehend</th><th>Ausgehend</th><th data-tip="Seit dem letzten Start des Geräts, eingehend und ausgehend">Fehler</th>@if (Model.Uses is not null) { <th>Angeschlossen</th> }<th>MAC-Adresse</th></tr></thead>
+                <tbody>
+                @foreach (var i in interfaces)
+                {
+                    var (key, label) = NetworkDeviceFormat.Status(i);
+                    var rate = rates.TryGetValue(i.Index, out var r) ? r : (TrafficRate?)null;
+                    var errors = i.InErrors + i.OutErrors;
+                    <tr>
+                        <td>@i.Name@if (i.Alias is not null && i.Alias != i.Name) { <small class="dev-kind">@i.Alias</small> }</td>
+                        <td><span class="status @key">@label</span></td>
+                        <td>@NetworkDeviceFormat.InterfaceType(i.Type)</td>
+                        <td class="nowrap">@(i.Speed > 0 ? NetworkDeviceFormat.Rate(i.Speed) : "–")</td>
+                        <td class="nowrap">@(rate is null ? "–" : NetworkDeviceFormat.Rate(rate.Value.In))</td>
+                        <td class="nowrap">@(rate is null ? "–" : NetworkDeviceFormat.Rate(rate.Value.Out))</td>
+                        <td data-tip="@($"Fehler: {i.InErrors} eingehend, {i.OutErrors} ausgehend. Verworfen: {i.InDiscards} eingehend, {i.OutDiscards} ausgehend.")">@if (errors > 0) { <span class="badge warn">@errors</span> } else { <span class="muted">0</span> }</td>
+                        @if (Model.Uses is not null)
+                        {
+                            <td>@if (Model.Uses.GetValueOrDefault(i.Index) is { } use)
+                                {
+                                    @foreach (var (name, url) in use.Devices.Take(3)) { <span class="port-use">@if (url is null) { @name } else { <a href="@url">@name</a> }</span> }
+                                    @if (use.Count > 3) { <small class="dev-kind" data-tip="@string.Join(", ", use.Devices.Skip(3).Take(30).Select(d => d.Name))">und @(use.Count - 3) weitere</small> }
+                                } else { <span class="muted">–</span> }</td>
+                        }
+                        <td class="mono nowrap">@(i.Mac ?? "–")</td>
+                    </tr>
+                }
+                </tbody>
+            </table></div>
+        }
+    </div>
+</section>

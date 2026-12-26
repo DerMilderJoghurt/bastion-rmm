@@ -1,0 +1,100 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "wlan",
+  "name": "WLAN-Access-Point",
+  "version": "1.0.0",
+  "minServer": "0.83.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Netzwerk",
+  "description": "Verbundene WLAN-Geräte und getrennte Access-Points eines Controllers.",
+  "icon": "M12 20h.01M8.5 16.5a5 5 0 0 1 7 0M5 13a10 10 0 0 1 14 0M2 9.5a15 15 0 0 1 20 0",
+  "tags": [],
+  "intervalSeconds": 900,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": true,
+  "fields": [],
+  "values": [
+    {
+      "key": "clients",
+      "label": "Verbundene Geräte",
+      "decimals": 0
+    },
+    {
+      "key": "lost",
+      "label": "Getrennte Access-Points",
+      "decimals": 0
+    }
+  ],
+  "limits": [
+    {
+      "key": "clientsWarning",
+      "label": "Warnung ab verbundenen Geräten",
+      "value": "clients",
+      "level": "warning",
+      "default": 50,
+      "min": 1,
+      "max": 10000
+    },
+    {
+      "key": "clientsError",
+      "label": "Kritisch ab verbundenen Geräten",
+      "value": "clients",
+      "level": "error",
+      "min": 1,
+      "max": 10000
+    }
+  ],
+  "view": {
+    "title": "Verbundene Geräte",
+    "main": "clients",
+    "lines": [
+      {
+        "value": "clients",
+        "label": "Geräte"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Jetzt",
+        "value": "clients",
+        "of": "last"
+      },
+      {
+        "label": "Ø (Zeitraum)",
+        "value": "clients",
+        "of": "avg"
+      },
+      {
+        "label": "Max (Zeitraum)",
+        "value": "clients",
+        "of": "max"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "WLAN-Access-Point": "Wi-Fi access point",
+      "Netzwerk": "Network",
+      "Verbundene WLAN-Geräte und getrennte Access-Points eines Controllers.": "Connected Wi-Fi devices and disconnected access points of a controller.",
+      "Verbundene Geräte": "Connected devices",
+      "Getrennte Access-Points": "Disconnected access points",
+      "Warnung ab verbundenen Geräten": "Warning from connected devices",
+      "Kritisch ab verbundenen Geräten": "Critical from connected devices",
+      "Geräte": "Devices",
+      "Jetzt": "Now",
+      "Ø (Zeitraum)": "Avg (period)",
+      "Max (Zeitraum)": "Max (period)",
+      "1 WLAN-Gerät verbunden": "1 Wi-Fi device connected",
+      "{0} WLAN-Geräte verbunden": "{0} Wi-Fi devices connected",
+      "Access-Point {0} ist getrennt": "Access point {0} is disconnected",
+      "alle Access-Points verbunden": "all access points connected",
+      "Das Gerät nennt keine verbundenen WLAN-Geräte.": "The device does not list any connected Wi-Fi devices.",
+      "Dafür muss SNMP am Gerät eingeschaltet sein.": "This requires SNMP to be switched on for the device.",
+      "Die SNMP-Werte des Geräts werden gerade zum ersten Mal gelesen.": "The SNMP values of the device are being read for the first time."
+    }
+  }
+}

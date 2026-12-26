@@ -41,9 +41,28 @@ public sealed record SnmpSystemDto(string? Name, string? Description, long? Upti
 
 /// <param name="Wide">Zähler mit 64 Bit. Sonst laufen sie nach 4 GB über.</param>
 /// <param name="Speed">Bit pro Sekunde, 0 = unbekannt.</param>
+/// <param name="FullDuplex">null = unbekannt. SNMP verrät es nicht.</param>
 /// <param name="Status">up, down, testing, unknown, dormant, notPresent oder lowerLayerDown.</param>
 public sealed record SnmpInterfaceDto(int Index, string Name, string? Alias, int Type, long Speed, string? Mac, bool Enabled, string Status,
-    ulong? InBytes, ulong? OutBytes, bool Wide, long InErrors, long OutErrors, long InDiscards, long OutDiscards);
+    ulong? InBytes, ulong? OutBytes, bool Wide, long InErrors, long OutErrors, long InDiscards, long OutDiscards, bool? FullDuplex = null);
+
+/// <summary>Eigene Schnittstellen eines Geräts mit Agent (ab Agent 0.87.0), so aufgebaut wie die eines Geräts ohne.</summary>
+/// <param name="Areas">Bereiche des Inventars, die Checks öfter brauchen, etwa die Gateways einer Firewall.</param>
+public sealed record AgentPortsDto(DateTimeOffset MeasuredUtc, long? UptimeSeconds, IReadOnlyList<SnmpInterfaceDto>? Interfaces, DeviceLoadDto? Load = null, IReadOnlyDictionary<string, string>? Areas = null, IReadOnlyList<TalkerDto>? Talkers = null);
+
+/// <summary>Verkehr eines Geräts im eigenen Netz mit dem Internet (ab 0.83.0), im Schnitt seit der letzten Abfrage.</summary>
+/// <param name="Down">Zum Gerät hin, Bit pro Sekunde.</param>
+public sealed record TalkerDto(string Ip, long Down, long Up);
+
+/// <summary>Zustand eines Geräts für Checks (ab 0.83.0). Was sich nicht messen lässt, ist null.</summary>
+/// <param name="Cpu">Prozent.</param>
+/// <param name="Temperature">Höchster Wert in °C.</param>
+/// <param name="FailedLogins">Fehlgeschlagene Anmeldungen am Gerät in der letzten Stunde.</param>
+public sealed record DeviceLoadDto(double? Cpu, long? MemoryUsed, long? MemoryTotal, double? Temperature, IReadOnlyList<VolumeDto>? Volumes = null, IReadOnlyList<DevicePartDto>? Parts = null, int? FailedLogins = null);
+public sealed record VolumeDto(string Name, long Total, long Free);
+/// <param name="Kind">fan, power, raid oder disk.</param>
+/// <param name="Level">ok, warn oder bad.</param>
+public sealed record DevicePartDto(string Kind, string Name, string State, string Level);
 
 /// <summary>Was eine FRITZ!Box oder ein anderer Router über TR-064 verrät. Ab <paramref name="Serial"/> nur mit Anmeldung.</summary>
 /// <param name="Down">Geschwindigkeit der Internetleitung in Bit pro Sekunde.</param>

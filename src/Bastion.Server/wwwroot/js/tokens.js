@@ -145,6 +145,7 @@
             delete code.dataset.newServer; code.textContent = c.command;
             return row;
         }));
+        d('[data-new-details]').hidden = !r.commands.length;
         d('[data-token-result]').hidden = false;
     }
     dialog.addEventListener('click', async e => {

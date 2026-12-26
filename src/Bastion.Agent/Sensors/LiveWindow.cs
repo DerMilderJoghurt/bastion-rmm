@@ -28,7 +28,7 @@ internal sealed class LiveWindow
         if (_other >= Math.Max(InARow, need))
         {
             // Zwischen Warnung und Kritisch schwankt es: Gemeldet wird, was alle bestätigen.
-            var agreed = _open.TakeLast(Math.Min(_open.Count, _other)).Select(m => m.Status).ToList() is var last && last.Contains(SensorStatus.Unknown) ? last[^1] : last.Min();
+            var agreed = _open.TakeLast(Math.Min(_open.Count, _other)).Select(m => m.Status).ToList() is var last && last.Exists(s => s >= SensorStatus.Unknown) ? last[^1] : last.Min();
             if (agreed != _status)
             {
                 var tail = Math.Min(_open.Count, _other);
@@ -61,6 +61,6 @@ internal sealed class LiveWindow
         // Schlecht nur im Mittel: dann sagt der Messwert, warum.
         text ??= sensor?.Limits.Where(l => l.Status == status && check.Limits.TryGetValue(l.Key, out var at) && values.TryGetValue(l.Value, out var v) && l.Hit(v, at)).Select(l => sensor.Values.First(v => v.Key == l.Value))
             .Select(v => $"In der letzten Minute: {v.Label} {SensorRules.Number(Math.Round(values[v.Key], Math.Max(1, v.Decimals))).Replace('.', ',')} {v.Unit}".TrimEnd()).FirstOrDefault() ?? part[^1].Reading.Message;
-        return new(check.Id, part[^1].At, (int)status, text, values, (int)part.Average(m => m.Ms));
+        return new(check.Id, part[^1].At, (int)status, text, values, (int)part.Average(m => m.Ms), Detail: part.FindLast(m => m.Reading.Detail is not null)?.Reading.Detail);
     }
 }

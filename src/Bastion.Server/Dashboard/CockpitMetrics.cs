@@ -373,7 +373,7 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
     private async Task<List<(Guid Id, bool Maintenance)>> NetworkOfflineAsync(EffectiveAccess access, CancellationToken ct)
     {
         var found = await NetworkDevices.NetworkDeviceService.Filter(db.NetworkDevices.AsNoTracking(), access)
-            .Where(d => d.Online == false && d.OfflineMonitoring && d.MonitorId != null && (d.Ping || d.Snmp || d.Tr064)).OrderBy(d => d.Name).Select(d => new { d.Id, d.MonitorId }).ToListAsync(ct);
+            .Where(d => d.Online == false && d.OfflineMonitoring && d.MonitorId != null && (d.Ping || d.Snmp || d.Tr064 || d.Ssh || d.Rest)).OrderBy(d => d.Name).Select(d => new { d.Id, d.MonitorId }).ToListAsync(ct);
         var maintained = found.Count == 0 ? [] : await Checks.CheckService.MaintainedAsync(db, null, _now, ct);
         return found.Where(d => tracker.IsConnected(d.MonitorId!.Value)).Select(d => (d.Id, maintained.Contains(d.Id))).ToList();
     }

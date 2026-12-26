@@ -48,12 +48,17 @@ public sealed class Language
     /// <summary>Dasselbe für Quelltext von Seiten, dort steht „&amp;amp;“ für „&amp;“.</summary>
     private string? FindHtml(string text) => Find(text) ?? (text.Contains("&amp;", StringComparison.Ordinal) ? Find(text.Replace("&amp;", "&", StringComparison.Ordinal))?.Replace("&", "&amp;", StringComparison.Ordinal) : null);
 
+    /// <summary>Trennt mehrere Meldungen in einem Text.</summary>
+    public const string Joint = " · ";
+
     /// <summary>Ein zusammengesetzter Text, wie ihn der Server oder ein Agent geschrieben hat. Namen, Zahlen und Zeiten darin bleiben.</summary>
     public string Say(string text)
     {
         if (IsGerman || text.Length is 0 or > 8000) return text;
         if (_spoken.TryGetValue(text, out var known)) return known;
         var result = HtmlTexts.Swap(text, t => _patterns.Value.Find(t));
+        // Manche Checks melden mehrere Dinge in einem Text.
+        if (result == text && text.Contains(Joint, StringComparison.Ordinal)) result = string.Join(Joint, text.Split(Joint).Select(Say));
         if (_spoken.Count < MaxCached) _spoken.TryAdd(text, result);
         return result;
     }

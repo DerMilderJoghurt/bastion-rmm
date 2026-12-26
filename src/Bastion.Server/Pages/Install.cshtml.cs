@@ -39,7 +39,8 @@ public sealed class InstallModel(
             sites = g.Select(s => new { id = s.SiteId, name = s.SiteName }).ToList(),
         });
         var packages = AgentPackageCatalog.Platforms.Where(p => releases.InstallPackage(p) is not null)
-            .Select(p => new { rid = p.Rid, os = OsKey(p.Os), arch = p.Architecture, system = p.IsSmall ? p.Name : null });
+            .Select(p => new { rid = p.Rid, os = OsKey(p.Os), arch = p.Architecture, system = p.IsSmall ? p.Name : null }).ToList();
+        packages.AddRange(packages.Where(p => HomeAssistantApp.Rids.Contains(p.rid)).Select(p => p with { os = InstallTokens.HomeAssistant }).ToList());
         var serverUrl = PublicServerUrl.Resolve(options, Request).Url;
         var uninstall = UninstallScripts.Systems.ToDictionary(o => o, o =>
         {
@@ -64,19 +65,22 @@ public sealed class InstallModel(
         await audit.WriteAsync("install.token", label, InstallTokens.Describe(os, days, uses), ct);
 
         var serverUrl = PublicServerUrl.Resolve(options, Request).Url;
-        var scriptUrl = InstallScriptEndpoint.ScriptUrl(serverUrl, token, os);
+        var insecure = !serverUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+        var expires = InstallTokens.IsUnlimited(record.ExpiresUtc) ? (DateTimeOffset?)null : record.ExpiresUtc;
         Response.Headers.CacheControl = "no-store";
+        if (os == InstallTokens.HomeAssistant) return new JsonResult(new { token, server = serverUrl, expires, insecure, app = HomeAssistantApp.Setup(certificates) });
+        var scriptUrl = InstallScriptEndpoint.ScriptUrl(serverUrl, token, os);
         return new JsonResult(new
         {
             token,
             server = serverUrl,
-            expires = InstallTokens.IsUnlimited(record.ExpiresUtc) ? (DateTimeOffset?)null : record.ExpiresUtc,
+            expires,
             scriptUrl,
             downloadUrl = scriptUrl + "?download=true",
             commands = InstallScripts.For(os, scriptUrl),
             fileName = InstallScripts.FileName(os),
             script = InstallScriptEndpoint.Build(record, os, token, label, serverUrl, certificates),
-            insecure = !serverUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase),
+            insecure,
         });
     }
 

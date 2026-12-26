@@ -40,8 +40,9 @@
             const before = text[hit.indices[i][0] - 1];
             if (depth > 3 || '„"\\/'.includes(before || ' ')) { sure ||= depth <= 3; return hit[i]; }
             const other = swap(hit[i], depth + 1);
-            sure ||= other !== hit[i] || /\d/.test(other) || words.has(other);
+            sure ||= other !== hit[i] || /\d/.test(other) || words.has(other) || /^\S+\/\S+$/.test(other); // Zeitzone
             half ||= best.letters < 12 && other === hit[i] && hit[i].includes(' ') && sentence.test(hit[i]);
+            half ||= best.letters < 12 && hit[i].includes(' · ');
             return other;
         });
         // Lieber ganz deutsch als halb übersetzt.

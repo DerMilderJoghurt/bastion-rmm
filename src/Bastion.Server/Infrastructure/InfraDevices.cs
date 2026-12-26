@@ -135,8 +135,8 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
     /// <summary>Geräte, von denen zu einem Bereich aus dem Reiter „System“ nichts oder nur ein alter Stand da ist (ab 0.71.0). Leer bei allen anderen Listen.</summary>
     public async Task<IReadOnlyList<Missing>> MissingAsync(EffectiveAccess access, InfraSection section, Scope scope, CancellationToken ct)
     {
-        // Nur OPNsense und pfSense, alle anderen fehlen dort zu Recht.
-        if (KindOf(section) is not { } kind || kind.StartsWith(SystemAreas.FirewallPrefix, StringComparison.Ordinal)) return [];
+        // Nur bei Firewalls oder Home Assistant, alle anderen fehlen dort zu Recht.
+        if (KindOf(section) is not { } kind || SystemAreas.IsSpecial(kind)) return [];
         var found = await Query(db, access, section, scope).Select(a => new
         {
             a.Id, a.Hostname, a.AgentVersion, a.InventoryErrorsJson, a.LastSeenUtc, Windows = a.OsPlatform == "windows", Type = a.DeviceTypeOverride ?? a.DeviceType, Site = a.Site == null ? null : a.Site.Name, Customer = a.Site == null ? null : a.Site.Customer!.Name,

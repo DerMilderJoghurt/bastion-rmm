@@ -1,0 +1,131 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "security",
+  "name": "Sicherheit",
+  "version": "1.0.0",
+  "minServer": "0.83.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Sicherheit",
+  "description": "Fehlgeschlagene Anmeldungen, geänderte Einstellungen, unsichere Einstellungen und auf Wunsch neue Geräte im Netz.",
+  "icon": "M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4",
+  "tags": [],
+  "intervalSeconds": 900,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": true,
+  "fields": [
+    {
+      "key": "config",
+      "label": "Geänderte Einstellungen melden",
+      "type": "switch",
+      "default": "true",
+      "hint": "Bei OPNsense, pfSense und MikroTik. Die Meldung bleibt einen Tag stehen."
+    },
+    {
+      "key": "insecure",
+      "label": "Unsichere Einstellungen melden",
+      "type": "switch",
+      "default": "true",
+      "hint": "Zum Beispiel offenes Telnet, die SNMP-Community „public“ oder eine Verwaltung, die aus dem Internet erreichbar ist."
+    },
+    {
+      "key": "unknown",
+      "label": "Neue Geräte im Netz melden",
+      "type": "switch",
+      "default": "false",
+      "hint": "Lernt sieben Tage, welche Geräte dazugehören. Handys mit wechselnder Adresse zählen nicht."
+    }
+  ],
+  "values": [
+    {
+      "key": "logins",
+      "label": "Fehlgeschlagene Anmeldungen je Stunde",
+      "decimals": 0
+    },
+    {
+      "key": "weak",
+      "label": "Unsichere Einstellungen",
+      "decimals": 0
+    }
+  ],
+  "limits": [
+    {
+      "key": "loginsWarning",
+      "label": "Warnung ab fehlgeschlagenen Anmeldungen",
+      "value": "logins",
+      "level": "warning",
+      "default": 10,
+      "min": 1,
+      "max": 100000
+    },
+    {
+      "key": "loginsError",
+      "label": "Kritisch ab fehlgeschlagenen Anmeldungen",
+      "value": "logins",
+      "level": "error",
+      "default": 100,
+      "min": 1,
+      "max": 100000
+    }
+  ],
+  "view": {
+    "title": "Fehlgeschlagene Anmeldungen",
+    "main": "logins",
+    "lines": [
+      {
+        "value": "logins",
+        "label": "Je Stunde"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Letzte Stunde",
+        "value": "logins",
+        "of": "last"
+      },
+      {
+        "label": "Unsichere Einstellungen",
+        "value": "weak",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Einstellungen geändert, die Unterschiede stehen beim MikroTik unter „Sicherungen“": "Settings changed, the differences are listed on the MikroTik under “Backups”",
+      "Unverschlüsselte Dienste sind offen: {0}": "Unencrypted services are open: {0}",
+      "Ein Benutzer am Router hat kein Kennwort": "A user on the router has no password",
+      "Riskante Portfreigabe ohne Begrenzung: Port {0}": "Risky port forwarding without restriction: port {0}",
+      "Sicherheit": "Security",
+      "Fehlgeschlagene Anmeldungen, geänderte Einstellungen, unsichere Einstellungen und auf Wunsch neue Geräte im Netz.": "Failed logins, changed settings, insecure settings and, if you like, new devices on the network.",
+      "Geänderte Einstellungen melden": "Report changed settings",
+      "Bei OPNsense, pfSense und MikroTik. Die Meldung bleibt einen Tag stehen.": "For OPNsense, pfSense and MikroTik. The message stays for a day.",
+      "Unsichere Einstellungen melden": "Report insecure settings",
+      "Zum Beispiel offenes Telnet, die SNMP-Community „public“ oder eine Verwaltung, die aus dem Internet erreichbar ist.": "For example open Telnet, the SNMP community “public” or management reachable from the internet.",
+      "Neue Geräte im Netz melden": "Report new devices on the network",
+      "Lernt sieben Tage, welche Geräte dazugehören. Handys mit wechselnder Adresse zählen nicht.": "Learns for seven days which devices belong. Phones with changing addresses do not count.",
+      "Fehlgeschlagene Anmeldungen je Stunde": "Failed logins per hour",
+      "Unsichere Einstellungen": "Insecure settings",
+      "Warnung ab fehlgeschlagenen Anmeldungen": "Warning from failed logins",
+      "Kritisch ab fehlgeschlagenen Anmeldungen": "Critical from failed logins",
+      "Fehlgeschlagene Anmeldungen": "Failed logins",
+      "Je Stunde": "Per hour",
+      "Letzte Stunde": "Last hour",
+      "1 fehlgeschlagene Anmeldung in der letzten Stunde": "1 failed login in the last hour",
+      "{0} fehlgeschlagene Anmeldungen in der letzten Stunde": "{0} failed logins in the last hour",
+      "Einstellungen geändert: {0}": "Settings changed: {0}",
+      "Einstellungen unverändert": "Settings unchanged",
+      "Neues Gerät im Netz: {0}": "New device on the network: {0}",
+      "keine neuen Geräte im Netz": "no new devices on the network",
+      "lernt noch, welche Geräte ins Netz gehören": "still learning which devices belong to the network",
+      "keine unsichere Einstellung gefunden": "no insecure setting found",
+      "Telnet ist offen, Kennwörter gehen unverschlüsselt durchs Netz": "Telnet is open, passwords cross the network unencrypted",
+      "SNMP benutzt die Community „{0}“, die jeder kennt": "SNMP uses the community “{0}”, which everyone knows",
+      "Port {0} ist aus dem Internet offen und führt zu {1}": "Port {0} is open from the internet and leads to {1}",
+      "Über dieses Gerät liegt noch nichts zur Sicherheit vor.": "There is no security information about this device yet."
+    }
+  }
+}

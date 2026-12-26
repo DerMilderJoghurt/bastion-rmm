@@ -123,7 +123,7 @@ public sealed class CheckPackageStore(BastionDbContext db, CheckService checks, 
 
     private async Task<bool> TakenAsync(string name, Guid except, CancellationToken ct) => await db.CheckPackages.AnyAsync(p => p.Id != except && p.Name.ToLower() == name.ToLower(), ct);
 
-    public async Task<(CheckPackageEntity? Package, string? Problem)> CreateAsync(string? name, string? description, string by, CancellationToken ct)
+    public async Task<(CheckPackageEntity? Package, string? Problem)> CreateAsync(string? name, string? description, string by, CancellationToken ct, CheckPackageState? content = null)
     {
         var clean = Validation.Clean(name, 100);
         if (clean.Length == 0) return (null, "Bitte einen Namen angeben.");
@@ -134,6 +134,12 @@ public sealed class CheckPackageStore(BastionDbContext db, CheckService checks, 
         await db.SaveChangesAsync(ct);
         await checks.LoadAsync(db, ct);
         await audit.WriteAsync("checkpackage.create", package, "", ct);
+        // Der Inhalt einer Vorlage geht denselben Weg wie ein Speichern im Editor.
+        if (content is { Checks.Count: > 0 } or { Branches.Count: > 0 } && await SaveAsync(package, content! with { Name = clean, Description = package.Description }, by, ct) is { } problem)
+        {
+            await DeleteAsync([package.Id], ct);
+            return (null, problem);
+        }
         return (package, null);
     }
 

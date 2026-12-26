@@ -4,7 +4,7 @@
     const { el, icon, button, iconButton, input, copy } = window.bastionDom;
     const C = window.bastionChecks, { Icons, badge, number, when } = C;
     const Ranges = [[3, 'Letzte 3 h'], [6, '6 h'], [12, '12 h'], [24, '24 h'], [72, '3 Tage']];
-    const Colors = ['var(--ok)', 'var(--warn)', 'var(--brand-hi)', '#60a5fa'], Tone = { ok: 'var(--ok)', warn: 'var(--warn)', bad: 'var(--bad)', unknown: 'var(--off)' };
+    const Colors = ['var(--ok)', 'var(--warn)', 'var(--brand-hi)', '#60a5fa'], Tone = { ok: 'var(--ok)', warn: 'var(--warn)', bad: 'var(--bad)', unknown: 'var(--off)', na: 'var(--off)' };
     const Weight = { bad: 3, warn: 2, unknown: 1, ok: 0 };
     const svg = (tag, attrs, ...kids) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v); e.append(...kids.filter(k => k != null)); return e; };
     let range = 24, picked = null;
@@ -12,7 +12,7 @@
     /** Fenster mit dem ganzen Text einer Messung. */
     function message(m) {
         const d = C.dialog('ck-message', C.head('Meldung', () => d.close()), el('div', 'ck-message-top', badge(m.status), el('span', 'muted', when(m.at)), ...tags(m)),
-            el('pre', 'ck-message-text', m.message || '–'), el('div', 'modal-actions', button('Kopieren', 'secondary', () => copy(m.message || '')), button('Schließen', '', () => d.close())));
+            el('pre', 'ck-message-text', m.message || '–'), ...(m.detail ? [el('div', 'muted', 'Einzelheiten'), el('pre', 'ck-message-text', m.detail)] : []), el('div', 'modal-actions', button('Kopieren', 'secondary', () => copy([m.message, m.detail].filter(Boolean).join('\n\n'))), button('Schließen', '', () => d.close())));
         return d;
     }
 

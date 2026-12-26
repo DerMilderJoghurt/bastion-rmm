@@ -4,7 +4,7 @@ namespace Bastion.Server.Data;
 /// Gerät ohne Agent, zum Beispiel Switch, NAS oder Drucker (ab 0.66.0). Ein Gerät mit Agent beim selben Kunden fragt es ab
 /// (<see cref="MonitorId"/>). Steht bewusst nicht in der Tabelle der Agents, damit nichts, was einen Agent braucht, darauf losgeht.
 /// </summary>
-public sealed class NetworkDeviceEntity
+public sealed class NetworkDeviceEntity : Customers.IMaintainable
 {
     public Guid Id { get; set; }
     public Guid CustomerId { get; set; }
@@ -32,6 +32,23 @@ public sealed class NetworkDeviceEntity
     public string SnmpAuth { get; set; } = "";
     public string SnmpPrivacy { get; set; } = "";
     public string Tr064User { get; set; } = "";
+    /// <summary>Per SSH auslesen (ab 0.83.0).</summary>
+    public bool Ssh { get; set; }
+    public int SshPort { get; set; } = Bastion.Shared.Contracts.SshSteps.DefaultPort;
+    public string SshUser { get; set; } = "";
+    /// <summary>Betriebssystem am Gerät (NetworkDevices.Ssh.SshSystems), leer = Bastion erkennt es selbst.</summary>
+    public string SshSystem { get; set; } = "";
+    /// <summary>Auch Verfahren, die als unsicher gelten. Manche alten Switches können nichts anderes.</summary>
+    public bool SshOldMethods { get; set; }
+    /// <summary>Schlüssel des Geräts als „Art SHA256:Fingerabdruck“, gemerkt bei der ersten Anmeldung. Zeigt es später einen anderen, meldet sich niemand mehr an.</summary>
+    public string? SshHostKey { get; set; }
+    /// <summary>REST-Schnittstelle von RouterOS (ab 0.83.0). Sie darf zugleich mit SNMP und SSH an sein.</summary>
+    public bool Rest { get; set; }
+    public int RestPort { get; set; } = 443;
+    public bool RestTls { get; set; } = true;
+    public string RestUser { get; set; } = "";
+    /// <summary>Fingerabdruck des Zertifikats, gemerkt beim ersten Mal.</summary>
+    public string? RestCertificate { get; set; }
     /// <summary>Community und Kennwörter als JSON, mit den Schlüsseln des Servers verschlüsselt (NetworkDeviceSecrets).</summary>
     public string? Secrets { get; set; }
     /// <summary>Systeminformationen und Schnittstellen von selbst lesen.</summary>
@@ -52,7 +69,7 @@ public sealed class NetworkDeviceEntity
     public DateTimeOffset? CheckedUtc { get; set; }
     public DateTimeOffset? LastSeenUtc { get; set; }
     public double? PingMs { get; set; }
-    /// <summary>Warum SNMP, TR-064 oder die ganze Prüfung nicht geht, null = alles in Ordnung.</summary>
+    /// <summary>Warum SNMP, TR-064, SSH oder die ganze Prüfung nicht geht, null = alles in Ordnung.</summary>
     public string? Problem { get; set; }
     public string? Ip { get; set; }
     public string? Mac { get; set; }
@@ -62,11 +79,36 @@ public sealed class NetworkDeviceEntity
     /// <summary>Letzter Versuch, auch ein gescheiterter.</summary>
     public DateTimeOffset? RefreshedUtc { get; set; }
 
+    /// <summary>Hängt an diesem Gerät (ab 0.83.0), siehe <see cref="Topology.Dependencies"/>. null = von selbst.</summary>
+    public Guid? DependsOnId { get; set; }
+    /// <summary>Wartungsmodus wie bei Geräten mit Agent (ab 0.83.0).</summary>
+    public DateTimeOffset? MaintenanceUntilUtc { get; set; }
+    public string? MaintenanceNote { get; set; }
+    public string? MaintenanceBy { get; set; }
+    public DateTimeOffset? MaintenanceSetUtc { get; set; }
+
     public string Notes { get; set; } = "";
     /// <summary>Eigene Regel für die Fernwartung als JSON (<see cref="Remote.RemoteRule"/>; ab 0.70.3), null = erbt.</summary>
     public string? RemoteRuleJson { get; set; }
     public List<string> Tags { get; set; } = [];
     public DateTimeOffset CreatedUtc { get; set; }
+}
+
+/// <summary>Schnittstellen eines Netzwerkgeräts mit Agent (ab 0.83.0), so gespeichert wie bei Geräten ohne Agent.</summary>
+public sealed class AgentPortsEntity
+{
+    public Guid AgentId { get; set; }
+    /// <summary>NetworkDevices.NetworkDeviceData.</summary>
+    public string DataJson { get; set; } = "";
+    public DateTimeOffset DataUtc { get; set; }
+}
+
+/// <summary>Wie <see cref="NetworkDeviceSampleEntity"/>, für Geräte mit Agent.</summary>
+public sealed class AgentTrafficEntity
+{
+    public Guid AgentId { get; set; }
+    public DateTimeOffset AtUtc { get; set; }
+    public string RatesJson { get; set; } = "";
 }
 
 /// <summary>Netzwerkverkehr zwischen zwei Abfragen, eine Zeile je Abfrage.</summary>

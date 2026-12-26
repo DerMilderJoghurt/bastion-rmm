@@ -58,7 +58,7 @@ public sealed partial record SensorPackage(SensorManifest Manifest, byte[] Assem
             using var archive = new ZipArchive(new MemoryStream(zip), ZipArchiveMode.Read);
             var manifest = JsonSerializer.Deserialize<SensorManifest>(Read(archive, "sensor.json"), JsonSerializerOptions.Web) ?? throw new JsonException();
             Validate(manifest);
-            return new SensorPackage(manifest, Read(archive, "sensor.dll"), zip, HashOf(zip));
+            return new SensorPackage(manifest, manifest.Server ? [] : Read(archive, "sensor.dll"), zip, HashOf(zip));
         }
         catch (Exception ex) when (ex is InvalidDataException or JsonException) { throw new SensorException("Der Inhalt des Sensors ist nicht lesbar."); }
     }
@@ -95,7 +95,7 @@ public sealed partial record SensorPackage(SensorManifest Manifest, byte[] Assem
         static bool Text(string? s) => !string.IsNullOrWhiteSpace(s) && s.Length <= 300;
         var values = m.Values?.Select(v => v.Key).ToHashSet() ?? [];
         if (!IsId(m.Id) || !Text(m.Name) || m.Name.Length > 40 || !Text(m.Entry) || !Text(m.Category) || string.IsNullOrWhiteSpace(m.Description) || !VersionPattern().IsMatch(m.Version ?? "")
-            || !UpdateSignature.IsValidVersion(m.MinServer) || !UpdateSignature.IsValidVersion(m.MinAgent) || m.IntervalSeconds < 60 || m.TimeoutSeconds is < 1 or > 600 || m.LiveSeconds is < 1 or > 300
+            || !UpdateSignature.IsValidVersion(m.MinServer) || !UpdateSignature.IsValidVersion(m.MinAgent) || m.IntervalSeconds < 60 || m.TimeoutSeconds is < 1 or > 600 || m.LiveSeconds is < 1 or > 300 || m.Confirm is < 1 or > 20
             || m.LiveSettings?.Keys.Any(k => m.Fields?.Any(f => f.Key == k) != true) == true
             || m.Icon is not null && !IconPattern().IsMatch(m.Icon)
             || m.Fields is null || !Unique(m.Fields.Select(f => f.Key)) || m.Fields.Any(f => !Text(f.Label) || f.Type is not ("text" or "host" or "number" or "switch" or "choice") || f.Type == "choice" && f.Choices is not { Count: > 0 })

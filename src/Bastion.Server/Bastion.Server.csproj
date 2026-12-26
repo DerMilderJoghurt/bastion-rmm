@@ -4,7 +4,7 @@
 
   <PropertyGroup>
     <!-- Version des Webdienstes und damit des Releases. Der Agent hat seine eigene in AgentVersion.props. -->
-    <Version>0.82.2</Version>
+    <Version>0.83.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
@@ -16,6 +16,7 @@
     <ProjectReference Include="..\Bastion.Shared\Bastion.Shared.csproj" />
     <!-- Mitgelieferte Sensoren: Der Server führt sie nicht aus, er packt sie beim Start für die Agents. Ihre Version steht in sensor.json. -->
     <ProjectReference Include="..\Bastion.Sensors.Ping\Bastion.Sensors.Ping.csproj" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="Version;RuntimeIdentifier;SelfContained;PublishSingleFile;UseAppHost" />
+    <ProjectReference Include="..\Bastion.Sensors.Network\Bastion.Sensors.Network.csproj" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="Version;RuntimeIdentifier;SelfContained;PublishSingleFile;UseAppHost" />
   </ItemGroup>
 
   <ItemGroup>
@@ -48,6 +49,10 @@
     <EmbeddedResource Include="Languages/en.json" LogicalName="language-en" />
     <EmbeddedResource Include="Demo/cves.json" LogicalName="demo-cves" />
     <EmbeddedResource Include="Sensors/plans.json" LogicalName="sensor-plans" />
+    <!-- Mehrere Sensoren teilen sich eine Datei. -->
+    <EmbeddedResource Include="../Bastion.Sensors.Network/sensors/*.json" LogicalName="sensor/%(Filename).json" />
+    <EmbeddedResource Include="../Bastion.Sensors.Network/bin/$(Configuration)/net10.0/Bastion.Sensors.Network.dll" LogicalName="sensors/Bastion.Sensors.Network.dll" />
+    <EmbeddedResource Include="Checks/Server/sensors/*.json" LogicalName="sensor/%(Filename).json" />
     <EmbeddedResource Include="../Bastion.Sensors.Ping/sensor.json" LogicalName="sensor/ping.json" />
     <EmbeddedResource Include="../Bastion.Sensors.Ping/bin/$(Configuration)/net10.0/Bastion.Sensors.Ping.dll" LogicalName="sensor/ping.dll" />
     <EmbeddedResource Include="Snmp/names.txt" LogicalName="snmp-names" />

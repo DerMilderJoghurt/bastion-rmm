@@ -1,0 +1,152 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "certificate",
+  "name": "Zertifikat",
+  "version": "1.0.0",
+  "minServer": "0.83.0",
+  "minAgent": "0.87.0",
+  "entry": "Bastion.Sensors.Network.CertificateSensor",
+  "category": "Sicherheit",
+  "description": "Meldet rechtzeitig, wenn das Zertifikat einer Webseite, Firewall oder eines Mailservers abläuft.",
+  "icon": "M5 3h14v12H5zM9 7h6M9 11h4M9 15v6l3-2 3 2v-6",
+  "tags": [],
+  "intervalSeconds": 43200,
+  "timeoutSeconds": 60,
+  "liveSeconds": 15,
+  "network": true,
+  "subject": "address",
+  "fields": [
+    {
+      "key": "address",
+      "label": "Adresse",
+      "type": "host",
+      "hint": "Leer = das Netzwerkgerät selbst, bei Geräten mit Agent das Gerät, auf dem er läuft.",
+      "placeholder": "zum Beispiel 192.0.2.1 oder server.example.com"
+    },
+    {
+      "key": "port",
+      "label": "Port",
+      "type": "number",
+      "min": 1,
+      "max": 65535,
+      "default": "443"
+    },
+    {
+      "key": "kind",
+      "label": "Art",
+      "type": "choice",
+      "default": "tls",
+      "choices": [
+        {
+          "value": "tls",
+          "label": "Direkt verschlüsselt (HTTPS, LDAPS)"
+        },
+        {
+          "value": "smtp",
+          "label": "SMTP mit STARTTLS"
+        },
+        {
+          "value": "imap",
+          "label": "IMAP mit STARTTLS"
+        }
+      ]
+    },
+    {
+      "key": "name",
+      "label": "Name",
+      "type": "text",
+      "hint": "Unter diesem Namen fragt der Check nach dem Zertifikat. Leer = die Adresse.",
+      "placeholder": "www.example.com"
+    },
+    {
+      "key": "trusted",
+      "label": "Auch Aussteller und Name prüfen",
+      "type": "switch",
+      "default": "false",
+      "hint": "Selbst ausgestellte Zertifikate sind dann ein Fehler."
+    }
+  ],
+  "values": [
+    {
+      "key": "days",
+      "label": "Noch gültig",
+      "unit": "Tage",
+      "decimals": 0
+    }
+  ],
+  "limits": [
+    {
+      "key": "daysWarning",
+      "label": "Warnung bis Resttage",
+      "value": "days",
+      "level": "warning",
+      "default": 21,
+      "below": true,
+      "min": 1,
+      "max": 825
+    },
+    {
+      "key": "daysError",
+      "label": "Kritisch bis Resttage",
+      "value": "days",
+      "level": "error",
+      "default": 7,
+      "below": true,
+      "min": 0,
+      "max": 825
+    }
+  ],
+  "view": {
+    "title": "Noch gültig",
+    "main": "days",
+    "lines": [
+      {
+        "value": "days",
+        "label": "Tage"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Resttage",
+        "value": "days",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Zertifikat": "Certificate",
+      "Sicherheit": "Security",
+      "Meldet rechtzeitig, wenn das Zertifikat einer Webseite, Firewall oder eines Mailservers abläuft.": "Reports in good time when the certificate of a website, firewall or mail server expires.",
+      "Adresse": "Address",
+      "Leer = das Netzwerkgerät selbst, bei Geräten mit Agent das Gerät, auf dem er läuft.": "Empty = the network device itself, on devices with an agent the device it runs on.",
+      "zum Beispiel 192.0.2.1 oder server.example.com": "for example 192.0.2.1 or server.example.com",
+      "Art": "Type",
+      "Direkt verschlüsselt (HTTPS, LDAPS)": "Encrypted directly (HTTPS, LDAPS)",
+      "SMTP mit STARTTLS": "SMTP with STARTTLS",
+      "IMAP mit STARTTLS": "IMAP with STARTTLS",
+      "Unter diesem Namen fragt der Check nach dem Zertifikat. Leer = die Adresse.": "The check asks for the certificate under this name. Empty = the address.",
+      "Auch Aussteller und Name prüfen": "Also check issuer and name",
+      "Selbst ausgestellte Zertifikate sind dann ein Fehler.": "Self-signed certificates then count as an error.",
+      "Noch gültig": "Still valid",
+      "Tage": "Days",
+      "Warnung bis Resttage": "Warning down to remaining days",
+      "Kritisch bis Resttage": "Critical down to remaining days",
+      "Resttage": "Remaining days",
+      "Gültig bis {0}, noch {1} Tage": "Valid until {0}, {1} days left",
+      "Das Zertifikat ist am {0} abgelaufen": "The certificate expired on {0}",
+      "Das Zertifikat gilt erst ab {0}": "The certificate is only valid from {0}",
+      "Das Zertifikat gilt nicht für {0}": "The certificate is not valid for {0}",
+      "Dem Aussteller des Zertifikats vertraut dieses Gerät nicht": "This device does not trust the issuer of the certificate",
+      "{0} bietet keine Verschlüsselung an": "{0} does not offer encryption",
+      "{0} zeigt kein Zertifikat": "{0} does not present a certificate",
+      "{0} antwortet nicht: {1}": "{0} does not respond: {1}",
+      "der Name ließ sich nicht auflösen": "the name could not be resolved",
+      "Verbindung abgelehnt": "connection refused",
+      "Zeit abgelaufen": "timed out",
+      "nicht erreichbar": "not reachable",
+      "Verbindung abgebrochen": "connection closed"
+    }
+  }
+}

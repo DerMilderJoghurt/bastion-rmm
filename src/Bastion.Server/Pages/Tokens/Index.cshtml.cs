@@ -57,7 +57,8 @@ public sealed class IndexModel(UserAccess userAccess, BastionDbContext db, Audit
             token,
             server = serverUrl,
             expires = Bastion.Server.Customers.InstallTokens.IsUnlimited(record.ExpiresUtc) ? (DateTimeOffset?)null : record.ExpiresUtc,
-            commands = (any ? Bastion.Server.Customers.InstallTokens.OsKeys : [os]).Select(o => new
+            // In Home Assistant trägt man Adresse und Token in der App ein, einen Befehl gibt es nicht.
+            commands = (any ? Bastion.Server.Customers.InstallTokens.OsKeys : [os]).Where(o => o != Bastion.Server.Customers.InstallTokens.HomeAssistant).Select(o => new
             {
                 name = Bastion.Server.Customers.InstallTokens.OsName(o),
                 command = InstallScripts.For(o, InstallScriptEndpoint.ScriptUrl(serverUrl, token, o, any)).Plain,

@@ -9,7 +9,7 @@
         unlink: 'M18.8 13.200l1.2-1.200a4 4 0 0 0-5.7-5.700l-1.2 1.200M5.2 10.800L4 12a4 4 0 0 0 5.7 5.700l1.2-1.200M8 3v3M3 8h3M16 21v-3M21 16h-3', more: 'M5 12h.01M12 12h.01M19 12h.01', box: 'M12 3l8 4.500v9L12 21l-8-4.500v-9zM12 12l8-4.500M12 12v9M12 12L4 7.5',
         copy: 'M9 9h11v11H9zM5 15H4V4h11v1', plus: 'M12 5v14M5 12h14',
     };
-    const Status = { ok: ['OK', 'ok'], warn: ['Warnung', 'warn'], bad: ['Kritisch', 'bad'], unknown: ['Unbekannt', ''], pending: ['Ausstehend', 'info'], off: ['Deaktiviert', 'outline'], unchecked: ['Nicht geprüft', 'outline'], quiet: ['Ohne Alarm', 'outline'], setup: ['In Einrichtung', 'warn'] };
+    const Status = { ok: ['OK', 'ok'], warn: ['Warnung', 'warn'], bad: ['Kritisch', 'bad'], unknown: ['Unbekannt', ''], pending: ['Ausstehend', 'info'], na: ['Nicht verfügbar', 'off'], off: ['Deaktiviert', 'outline'], unchecked: ['Nicht geprüft', 'outline'], quiet: ['Ohne Alarm', 'outline'], setup: ['In Einrichtung', 'warn'] };
     const badge = status => el('span', 'badge ck-status ' + (Status[status] || Status.unknown)[1], (Status[status] || Status.unknown)[0]);
     const Offline = { ok: false, message: 'Keine Verbindung zum Server.' };
     /** Schickt JSON oder Formularfelder an einen Handler dieser Seite. */
@@ -25,6 +25,13 @@
         try { const r = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' }); return r.ok && !r.redirected ? await r.json() : { ok: false, message: r.status === 403 ? 'Dafür fehlt dir das Recht.' : `Fehler ${r.status}` }; }
         catch { return Offline; }
     }
+    /** „Als Vorlage speichern“ an einer Zuweisung oder einem Paket (ab 0.83.0). */
+    window.bastionSaveTemplate = async (kind, id, name, dirty = false) => {
+        const wanted = await bastionPrompt('Wem es zugewiesen ist und was ausgenommen ist, kommt nicht mit.' + (dirty ? ' Gespeichert wird der Stand, den du zuletzt gespeichert hast.' : ''), name, { title: 'Als Vorlage speichern', ok: 'Speichern' });
+        if (wanted == null) return;
+        const r = await post('/templates?handler=From', { kind, id, name: wanted });
+        bastionToast(r.ok ? 'Gespeichert. Die Vorlage steht unter „Vorlagen“.' : r.message, r.ok ? 'ok' : 'error');
+    };
     const number = (n, digits = 0) => n == null ? '–' : Number(n).toLocaleString(bastionLang.numbers, { minimumFractionDigits: digits, maximumFractionDigits: digits });
     const when = (at, seconds = true) => new Date(at).toLocaleString(bastionLang.dates, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', ...(seconds ? { second: '2-digit' } : {}) });
     const sensorIcon = (sensor, big) => el('span', 'ck-ico' + (big ? ' big' : ''), icon(sensor?.icon || Icons.check));

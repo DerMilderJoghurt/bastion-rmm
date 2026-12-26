@@ -1,0 +1,124 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "portdevices",
+  "name": "Geräte an den Anschlüssen",
+  "version": "1.0.0",
+  "minServer": "0.83.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Netzwerk",
+  "description": "Weiß, welches Gerät an welchem Anschluss eines Switches hängt, und meldet neue und umgesteckte.",
+  "icon": "M3 13h18v7H3zM7 16.5h.01M11 16.5h.01M15 16.5h.01M8 13V8M16 13V8M5 3h6v5H5zM13 3h6v5h-6z",
+  "tags": [],
+  "intervalSeconds": 900,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": true,
+  "fields": [
+    {
+      "key": "new",
+      "label": "Neue Geräte melden",
+      "type": "switch",
+      "default": "true",
+      "hint": "Lernt sieben Tage, was dazugehört. Handys mit wechselnder Adresse zählen nicht. Die Meldung bleibt einen Tag stehen."
+    },
+    {
+      "key": "moved",
+      "label": "Umgesteckte Geräte melden",
+      "type": "switch",
+      "default": "true"
+    },
+    {
+      "key": "ports",
+      "label": "Anschlüsse",
+      "type": "text",
+      "hint": "Namen, mit Komma getrennt. Leer = alle."
+    },
+    {
+      "key": "skip",
+      "label": "Auslassen",
+      "type": "text",
+      "hint": "Diese Anschlüsse beobachtet der Check nie."
+    },
+    {
+      "key": "most",
+      "label": "Verbindung zu anderem Switch ab mehr als",
+      "type": "number",
+      "min": 1,
+      "max": 64,
+      "default": "4",
+      "unit": "Geräten",
+      "hint": "Hinter solchen Anschlüssen wechseln die Geräte ständig, deshalb meldet der Check dort nichts."
+    }
+  ],
+  "values": [
+    {
+      "key": "devices",
+      "label": "Geräte",
+      "decimals": 0
+    },
+    {
+      "key": "used",
+      "label": "Belegte Anschlüsse",
+      "decimals": 0
+    }
+  ],
+  "limits": [],
+  "view": {
+    "title": "Geräte an den Anschlüssen",
+    "main": "devices",
+    "lines": [
+      {
+        "value": "devices",
+        "label": "Geräte"
+      },
+      {
+        "value": "used",
+        "label": "Belegte Anschlüsse"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Geräte",
+        "value": "devices",
+        "of": "last"
+      },
+      {
+        "label": "Belegte Anschlüsse",
+        "value": "used",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Geräte an den Anschlüssen": "Devices on the ports",
+      "Netzwerk": "Network",
+      "Weiß, welches Gerät an welchem Anschluss eines Switches hängt, und meldet neue und umgesteckte.": "Knows which device is connected to which port of a switch and reports new and moved ones.",
+      "Neue Geräte melden": "Report new devices",
+      "Lernt sieben Tage, was dazugehört. Handys mit wechselnder Adresse zählen nicht. Die Meldung bleibt einen Tag stehen.": "Learns for seven days what belongs. Phones with changing addresses do not count. The message stays for a day.",
+      "Umgesteckte Geräte melden": "Report moved devices",
+      "Anschlüsse": "Ports",
+      "Namen, mit Komma getrennt. Leer = alle.": "Names, separated by commas. Empty = all.",
+      "Auslassen": "Leave out",
+      "Diese Anschlüsse beobachtet der Check nie.": "The check never watches these ports.",
+      "Verbindung zu anderem Switch ab mehr als": "Link to another switch from more than",
+      "Hinter solchen Anschlüssen wechseln die Geräte ständig, deshalb meldet der Check dort nichts.": "Devices behind such ports change all the time, so the check reports nothing there.",
+      "Geräten": "devices",
+      "Geräte": "Devices",
+      "Belegte Anschlüsse": "Ports in use",
+      "Neues Gerät an {0}: {1}": "New device on {0}: {1}",
+      "{0} steckt jetzt an {1}, vorher an {2}": "{0} is now connected to {1}, previously to {2}",
+      "{0} Geräte an {1} Anschlüssen": "{0} devices on {1} ports",
+      "1 Gerät an 1 Anschluss": "1 device on 1 port", "keine neuen": "no new ones",
+      "lernt noch, was dazugehört": "still learning what belongs",
+      "{0}: {1} Geräte dahinter": "{0}: {1} devices behind it",
+      "Anschluss {0}": "Port {0}",
+      "Das Gerät verrät nicht, was an seinen Anschlüssen hängt. Das können Switches mit SNMP und MikroTik.": "The device does not reveal what is connected to its ports. Switches with SNMP and MikroTik can do this.",
+      "Dafür muss SNMP am Gerät eingeschaltet sein.": "This requires SNMP to be switched on for the device.",
+      "Die SNMP-Werte des Geräts werden gerade zum ersten Mal gelesen.": "The SNMP values of the device are being read for the first time."
+    }
+  }
+}

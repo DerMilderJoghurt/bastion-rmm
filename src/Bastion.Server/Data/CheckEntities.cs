@@ -94,6 +94,7 @@ public sealed class CheckPackageEntity
 public sealed class CheckOverrideEntity
 {
     public Guid CheckId { get; set; }
+    /// <summary>Gerät oder seit 0.83.0 auch Netzwerkgerät.</summary>
     public Guid AgentId { get; set; }
     /// <summary>Nur an diesem Gerät ausgeschaltet.</summary>
     public bool Paused { get; set; }
@@ -127,8 +128,16 @@ public sealed class CheckStateEntity
     /// <summary>Seitdem ist der gemeldete Status derselbe.</summary>
     public DateTimeOffset SinceUtc { get; set; }
 
-    /// <summary>Weder in Ordnung noch ausstehend.</summary>
-    public static bool Problem(short status) => status is not ((short)Bastion.Sensors.SensorStatus.Ok or Pending);
+    /// <summary>Weder in Ordnung noch ausstehend. „Nicht verfügbar“ ist kein Problem: Das Gerät verrät es eben nicht.</summary>
+    public static bool Problem(short status) => status is not ((short)Bastion.Sensors.SensorStatus.Ok or (short)Bastion.Sensors.SensorStatus.NotAvailable or Pending);
+}
+
+/// <summary>Was sich ein Check, den Bastion selbst auswertet, von Messung zu Messung merkt (ab 0.83.0), etwa die übliche Last je Stunde.</summary>
+public sealed class CheckMemoryEntity
+{
+    public Guid CheckId { get; set; }
+    public Guid DeviceId { get; set; }
+    public string Json { get; set; } = "{}";
 }
 
 /// <summary>
@@ -173,6 +182,8 @@ public sealed class CheckResultEntity
     public string ValuesJson { get; set; } = "{}";
     public int DurationMs { get; set; }
     public bool Manual { get; set; }
+    /// <summary>Längerer Text dazu, etwa der Weg zum Ziel (ab 0.83.0).</summary>
+    public string? Detail { get; set; }
     /// <summary>Kam erst lange nach der Messung an, zum Beispiel weil das Gerät keine Verbindung hatte. Öffnet keinen Alarm.</summary>
     public bool Late { get; set; }
 }

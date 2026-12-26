@@ -18,8 +18,6 @@
     string V(string? v) => string.IsNullOrWhiteSpace(v) ? "–" : v;
     Microsoft.AspNetCore.Html.IHtmlContent Ico(string path) => new Microsoft.AspNetCore.Html.HtmlString($"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{path}\" /></svg>");
     const string Globe = "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18", Shield = "M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z", Cross = "M6 6l12 12M18 6L6 18";
-    // Am meisten Verkehr zuerst zeigen, sonst die erste verbundene Schnittstelle.
-    var first = interfaces.OrderByDescending(i => Model.Rates.TryGetValue(i.Index, out var r) ? r.In + r.Out : -1).ThenByDescending(i => i.Status == "up" && i.Type != 24).FirstOrDefault();
     var features = router?.Features;
     bool Can(string action) => Model.CanControl && features?.Actions.Contains(action) == true;
     // Knopf, der den Router steuert (network-page.js). Mit ask fragt er vorher nach.
@@ -34,7 +32,9 @@
         return b;
     }
     var others = string.Join(", ", new[] { d.Ping && Model.PingEvery is null ? "Ping" : null, d.Snmp ? $"SNMP v{d.SnmpVersion}" : null, d.Tr064 ? "TR-064" : null }.Where(x => x is not null));
-    var checks = string.Join(" · ", new[] { Model.PingEvery is { } every ? $"Ping {Texts.Say(every)}" : null, others.Length > 0 ? Texts.Say($"{others} jede Minute") : null }.Where(x => x is not null));
+    var facts = Model.Data?.Ssh;
+    var refresh = (d.Snmp || d.Ssh || d.Rest) && d.AutoRefresh ? $"alle {d.RefreshMinutes} Minuten" : d.Tr064 && !d.Snmp ? "alle 15 Minuten" : "aus";
+    var checks = string.Join(" · ", new[] { Model.PingEvery is { } every ? $"Ping {Texts.Say(every)}" : null, others.Length > 0 ? Texts.Say($"{others} jede Minute") : null, d.Ssh ? "SSH" : null, d.Rest ? "REST" : null }.Where(x => x is not null));
 }
 @if (TempData["Message"] is string done) { <div class="notice info" data-toast="ok" data-toast-title="@d.Name">@done</div> }
 @if (TempData["ActionError"] is string problem) { <div class="notice error-box" data-toast="error" data-toast-title="@d.Name">@problem</div> }
@@ -63,14 +63,16 @@
                 </div>
             </details>
         }
+        @if (Model.IsMikroTik) { <a class="button secondary" href="/network-devices/@d.Id/mikrotik">@Ico("M3 13h18v7H3zM7 16.5h.01M11 16.5h.01M12 13V9M8.5 6.5a5 5 0 0 1 7 0M6 4a9 9 0 0 1 12 0") MikroTik</a> }
         <button type="button" class="button secondary" data-net-refresh>@Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5") Jetzt aktualisieren</button>
-        @if (Model.CanEdit || Model.CanRemove || Model.CanMibs)
+        @if (Model.CanEdit || Model.CanRemove || Model.CanMibs || Model.CanMaintenance)
         {
             <details class="menu">
                 <summary class="button secondary icon-only" aria-label="Weitere Aktionen" data-tip="Weitere Aktionen">@Ico("M5 12h.01M12 12h.01M19 12h.01")</summary>
                 <div class="menu-list right">
                     @if (Model.CanEdit) { <button type="button" class="menu-item" data-network-device="@Texts.JsonExact(new { id = d.Id })">@Ico("M4 20h4L19 9l-4-4L4 16z") Bearbeiten</button> }
                     @if (Model.RemoteDialog is not null) { <button type="button" class="menu-item" data-open-dialog="remote-dialog">@Ico("M3 4h18v12H3zM8 20h8M12 16v4M8.5 10l2.5 2.5 4.5-4.5") Fernwartung einstellen</button> }
+                    @if (Model.CanMaintenance) { <button type="button" class="menu-item" data-open-dialog="maintenance-dialog">@Ico("M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z") Wartungsmodus setzen …</button> }
                     @if (Model.CanMibs) { <button type="button" class="menu-item" data-mib-upload>@Ico("M12 16V4M7 9l5-5 5 5M5 20h14") MIB hochladen</button> }
                     @if (Model.CanRemove) { <div class="menu-sep"></div><button type="button" class="menu-item danger" data-net-remove>@Ico("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13") Entfernen</button> }
                 </div>
@@ -79,6 +81,12 @@
     </div>
 </div>
 
+<partial name="_MaintenanceBox" model="Model.Maintenances" view-data='new ViewDataDictionary(ViewData) { ["CanEnd"] = Model.CanMaintenance, ["EndUrl"] = $"/network-devices/{d.Id}?handler=Maintenance" }' />
+@if (Model.CanMaintenance)
+{
+    <partial name="_MaintenanceDialog" model='new Bastion.Server.Pages.Shared.MaintenanceDialog("maintenance-dialog", $"/network-devices/{d.Id}?handler=Maintenance",
+        "Solange das Gerät in Wartung ist, melden seine Checks keinen Alarm.", d.MaintenanceNote, Bastion.Server.Customers.Maintenance.Active(d, DateTimeOffset.UtcNow), Model.Zone, $"network:{d.Id}")' />
+}
 <div data-live="problem">
     @if (link.Monitor is null)
     {
@@ -88,22 +96,50 @@
     {
         <div class="notice error-box net-away"><strong>Überwachungsgerät ausgefallen.</strong> <a href="/devices/@link.Monitor">@link.MonitorName</a> ist @(Model.MonitorSince is { } gone ? $"seit {Local(gone)} (seit {NetworkDeviceFormat.Duration((long)(DateTimeOffset.UtcNow - gone).TotalSeconds)})" : "gerade") nicht verbunden. Solange prüft niemand dieses Netzwerkgerät, ob es läuft, ist deshalb nicht bekannt.@(d.LastSeenUtc is { } seen ? $" Letzte Antwort: {Local(seen)}." : "")</div>
     }
+    else if (Model.NewSshKey is { } newKey)
+    {
+        <div class="notice error-box"><strong>Anderer SSH-Schlüssel.</strong> Das Gerät weist sich anders aus als bisher, darum meldet sich Bastion dort nicht mehr an. Nach einem Werksreset, einem Firmware-Update oder einem Tausch ist das normal, sonst könnte jemand das Kennwort abfangen wollen.
+            <span class="ssh-keys">Bisher <span class="mono">@d.SshHostKey</span><br />Jetzt <span class="mono">@newKey</span></span>
+            @if (Model.CanEdit) { <form method="post" asp-page-handler="SshKey" asp-route-id="@d.Id" data-confirm-title="Neuen SSH-Schlüssel annehmen?" data-confirm-ok="Annehmen" data-confirm="Bastion meldet sich danach mit den gespeicherten Zugangsdaten an diesem Gerät an."><input type="hidden" name="key" value="@newKey" /><button class="button secondary small">Neuen Schlüssel annehmen</button></form> }
+        </div>
+    }
+    else if (Model.NewCertificate is { } newCertificate)
+    {
+        <div class="notice error-box"><strong>Anderes Zertifikat.</strong> Der Router weist sich über REST anders aus als bisher, darum meldet sich Bastion dort nicht mehr an. Nach einem Werksreset oder einem neuen Zertifikat ist das normal. Sonst könnte jemand das Kennwort abfangen.
+            <span class="ssh-keys">Bisher <span class="mono">@d.RestCertificate</span><br />Jetzt <span class="mono">@newCertificate</span></span>
+            @if (Model.CanEdit) { <form method="post" asp-page-handler="Certificate" asp-route-id="@d.Id" data-confirm-title="Neues Zertifikat annehmen?" data-confirm-ok="Annehmen" data-confirm="Bastion meldet sich danach wieder über REST an. Nimm es nur an, wenn du weißt, warum es sich geändert hat."><input type="hidden" name="certificate" value="@newCertificate" /><button class="button secondary small">Neues Zertifikat annehmen</button></form> }
+        </div>
+    }
     else if (d.Problem is not null) { <div class="notice warn-box"><strong>Letzte Abfrage:</strong> @d.Problem</div> }
 </div>
 
 @if (Model.CanChecks) { <partial name="_Checks" model='new Bastion.Server.Checks.ChecksPanel(link.Href, Model.ChecksJson, Model.CanEditChecks, Network: true)' /> }
 <div class="device-grid">
     <div class="device-main">
-        @if (d.Snmp || system is not null)
+        @if (d.Snmp || d.Ssh || d.Rest || system is not null)
         {
             <section class="card block">
                 <div class="block-head"><h2 class="block-title"><span class="block-icon">@Ico("M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01")</span>Systeminformationen</h2></div>
                 <dl class="facts right" data-live="system">
                     <dt>Name</dt><dd>@V(system?.Name)</dd>
                     <dt>Beschreibung</dt><dd class="net-wrap">@V(system?.Description)</dd>
+                    @if (facts?.Model is { } model) { <dt>Modell</dt><dd>@Data(model)</dd> }
+                    @if (facts?.Version is { } version) { <dt>Version</dt><dd>@Data(version)</dd> }
+                    @if (facts?.Serial is { } number) { <dt>Seriennummer</dt><dd class="mono">@Data(number)</dd> }
                     <dt>Betriebszeit</dt><dd>@(system?.UptimeSeconds is { } up ? NetworkDeviceFormat.Duration(up) : "–")</dd>
-                    <dt>Kontakt</dt><dd>@V(system?.Contact)</dd>
-                    <dt>Standort laut Gerät</dt><dd>@V(system?.Location)</dd>
+                    @if (Model.Data?.Load is { } load)
+                    {
+                        if (load.Cpu is { } cpu) { <dt>CPU</dt><dd>@NetworkDeviceFormat.Percent(cpu)</dd> }
+                        if (load is { MemoryTotal: > 0, MemoryUsed: { } inUse }) { <dt>Arbeitsspeicher</dt><dd>@NetworkDeviceFormat.Percent(100.0 * inUse / load.MemoryTotal.Value) von @NetworkDeviceFormat.Bytes(load.MemoryTotal.Value)</dd> }
+                        if (load.Temperature is { } heat) { <dt>Temperatur</dt><dd>@NetworkDeviceFormat.Celsius(heat)</dd> }
+                        foreach (var v in load.Volumes ?? []) { <dt>@Data(v.Name)</dt><dd>@NetworkDeviceFormat.Bytes(v.Free) von @NetworkDeviceFormat.Bytes(v.Total) frei</dd> }
+                        foreach (var p in load.Parts ?? []) { <dt>@Data(p.Name)</dt><dd><span class="status @(p.Level == "ok" ? "online" : p.Level == "warn" ? "unknown" : "offline")">@p.State</span></dd> }
+                    }
+                    @if (d.Snmp || system?.Contact is not null || system?.Location is not null)
+                    {
+                        <dt>Kontakt</dt><dd>@V(system?.Contact)</dd>
+                        <dt>Standort laut Gerät</dt><dd>@V(system?.Location)</dd>
+                    }
                 </dl>
             </section>
         }
@@ -139,50 +175,9 @@
                 </div>
             </section>
         }
-        @if (d.Snmp || interfaces.Count > 0)
+        @if (d.Snmp || d.Ssh || d.Rest || interfaces.Count > 0)
         {
-            <section class="card" data-net-traffic hidden="@(interfaces.Count == 0)">
-                <div class="card-head net-traffic-head"><h2>Netzwerkverkehr</h2>
-                    <select class="select" data-net-interface aria-label="Schnittstelle">
-                        @foreach (var i in interfaces) { <option value="@i.Index" selected="@(i.Index == first?.Index)">@i.Name@(i.Alias is null || i.Alias == i.Name ? "" : $" ({i.Alias})")</option> }
-                    </select>
-                    <select class="select" data-net-hours aria-label="Zeitraum">@foreach (var days in Model.TrafficDays) { <option value="@(days * 24)">@(days == 1 ? "24 Stunden" : Bastion.Server.Agents.LogRetention.Text(days))</option> }</select>
-                </div>
-                <div class="chart-wrap" data-net-chart><svg class="area-chart net-chart" role="img" aria-label="Netzwerkverkehr im gewählten Zeitraum"></svg><div class="chart-tip" hidden></div></div>
-                <p class="empty flat" data-net-empty hidden></p>
-                <div class="chart-foot"><span class="legend-dot net-in"></span> Eingehend <span class="legend-dot net-out"></span> Ausgehend <span class="spacer"></span><span class="muted" data-net-peak></span></div>
-                <details class="chart-table"><summary>Als Tabelle</summary><div class="net-table"><table class="devices" data-cols="net-traffic"><thead><tr><th data-col="zeit">Zeit</th><th>Eingehend</th><th>Ausgehend</th></tr></thead><tbody data-net-rows></tbody></table></div></details>
-            </section>
-            <section class="card">
-                <div class="card-head"><h2>Schnittstellen</h2></div>
-                <div data-live="interfaces">
-                    @if (interfaces.Count == 0) { <p class="empty flat">Noch keine Schnittstellen gelesen.</p> }
-                    else
-                    {
-                        <div class="table-scroll"><table class="devices net-interfaces" data-cols="net-interfaces">
-                            <thead><tr><th>Name</th><th>Status</th><th data-col="art">Art</th><th>Geschwindigkeit</th><th>Eingehend</th><th>Ausgehend</th><th data-tip="Seit dem letzten Start des Geräts, eingehend und ausgehend">Fehler</th><th>MAC-Adresse</th></tr></thead>
-                            <tbody>
-                            @foreach (var i in interfaces)
-                            {
-                                var (key, label) = NetworkDeviceFormat.Status(i);
-                                var rate = Model.Rates.TryGetValue(i.Index, out var r) ? r : (TrafficRate?)null;
-                                var errors = i.InErrors + i.OutErrors;
-                                <tr>
-                                    <td>@i.Name@if (i.Alias is not null && i.Alias != i.Name) { <small class="dev-kind">@i.Alias</small> }</td>
-                                    <td><span class="status @key">@label</span></td>
-                                    <td>@NetworkDeviceFormat.InterfaceType(i.Type)</td>
-                                    <td class="nowrap">@(i.Speed > 0 ? NetworkDeviceFormat.Rate(i.Speed) : "–")</td>
-                                    <td class="nowrap">@(rate is null ? "–" : NetworkDeviceFormat.Rate(rate.Value.In))</td>
-                                    <td class="nowrap">@(rate is null ? "–" : NetworkDeviceFormat.Rate(rate.Value.Out))</td>
-                                    <td data-tip="@($"Fehler: {i.InErrors} eingehend, {i.OutErrors} ausgehend. Verworfen: {i.InDiscards} eingehend, {i.OutDiscards} ausgehend.")">@if (errors > 0) { <span class="badge warn">@errors</span> } else { <span class="muted">0</span> }</td>
-                                    <td class="mono nowrap">@(i.Mac ?? "–")</td>
-                                </tr>
-                            }
-                            </tbody>
-                        </table></div>
-                    }
-                </div>
-            </section>
+            <partial name="_Ports" model="new Bastion.Server.NetworkDevices.PortsView(null, interfaces, Model.Rates, Model.TrafficDays, Model.Uses)" />
         }
         @if (d.Snmp || Model.HasWalk)
         {
@@ -302,9 +297,9 @@
                 </table></div></div>
             </section>
         }
-        @if (!d.Snmp && !d.Tr064)
+        @if (!d.Snmp && !d.Tr064 && !d.Ssh && !d.Rest)
         {
-            <section class="card block"><p class="muted net-hint">Mehr als die Erreichbarkeit zeigt Bastion mit SNMP (Switch, NAS, Drucker) oder TR-064 (FRITZ!Box). @(Model.CanEdit ? "Einschalten kannst du beides unter „Bearbeiten“." : "")</p></section>
+            <section class="card block"><p class="muted net-hint">Mehr als die Erreichbarkeit zeigt Bastion mit SNMP (Switch, NAS, Drucker), SSH (Router, Firewall, Switch, NAS) oder TR-064 (FRITZ!Box). @(Model.CanEdit ? "Einschalten kannst du das unter „Bearbeiten“." : "")</p></section>
         }
         <partial name="_CustomFields" model="Model.Fields" />
         <partial name="_Links" model='new Bastion.Server.Customers.WebLinks.View(d.Id, Model.Links, Model.CanEdit, "Noch keine Verknüpfungen für dieses Gerät.")' />
@@ -328,15 +323,17 @@
                 <label class="asg-switch"><input type="checkbox" name="on" value="true" checked="@d.OfflineMonitoring" disabled="@(!Model.CanEdit)" onchange="this.form.requestSubmit()" /><span class="asg-switch-track"></span> Überwachen, ob das Netzwerkgerät offline geht</label>
             </form>
             <p class="muted fine">@(d.OfflineMonitoring ? "Antwortet es nicht mehr, gibt es einen Alarm." : "Es wird nur als offline angezeigt, ohne Alarm. Checks, die du selbst angelegt hast, melden sich trotzdem.")</p>
+            <partial name="_DependsOn" model="Model.DependsOn" />
             <dl class="facts right" data-live="monitoring">
                 <dt>Überwacht durch</dt><dd>@if (link.Monitor is { } m) { <a href="/devices/@m">@link.MonitorName</a> @if (!link.MonitorOnline) { <span class="status offline">Offline</span> } } else { <span>–</span> }</dd>
                 <dt>Prüfung</dt><dd>@(checks.Length > 0 ? checks : "aus")</dd>
                 <dt>Ping</dt><dd>@(d.PingMs is { } ms ? NetworkDeviceFormat.Ms(ms) : "–")</dd>
                 <dt>Letzte Antwort</dt><dd>@Local(d.LastSeenUtc)</dd>
-                @if (d.Snmp || d.Tr064)
+                @if (d.Snmp || d.Tr064 || d.Ssh || d.Rest)
                 {
-                    <dt>Automatisch aktualisieren</dt><dd>@(!d.Snmp ? "alle 15 Minuten" : d.AutoRefresh ? $"alle {d.RefreshMinutes} Minuten" : "aus")</dd>
+                    <dt>Automatisch aktualisieren</dt><dd>@refresh</dd>
                     @if (d.Snmp) { <dt>Walk-Grenze</dt><dd>@Bastion.Server.Numbers.De(d.SnmpWalkMax) OIDs@(d.SnmpWalkVendor ? ", mit Hersteller-OIDs" : ", ohne Hersteller-OIDs")</dd> }
+                    @if (d.Ssh && d.SshHostKey is { } hostKey) { <dt>SSH-Schlüssel des Geräts</dt><dd class="mono net-wrap">@hostKey</dd> }
                     <dt>Letzte Aktualisierung</dt><dd>@Local(d.DataUtc)</dd>
                 }
             </dl>
@@ -459,4 +456,5 @@
 </div>
 @if (Model.CanMibs) { <script src="~/js/mibs.js" asp-append-version="true"></script> }
 <script src="~/js/snmp-values.js" asp-append-version="true"></script>
+<script src="~/js/traffic.js" asp-append-version="true"></script>
 <script src="~/js/network-page.js" asp-append-version="true"></script>

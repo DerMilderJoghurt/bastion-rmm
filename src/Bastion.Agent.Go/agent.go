@@ -9,7 +9,6 @@ import (
 	"io"
 	"math/rand/v2"
 	"net/http"
-	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -212,7 +211,7 @@ func register(ctx context.Context, c *config) (*agentState, error) {
 	if c.EnrollmentToken == "" {
 		return nil, errors.New("es ist kein Installations-Token hinterlegt")
 	}
-	host, _ := os.Hostname()
+	host := hostName()
 	body := map[string]any{"enrollmentToken": c.EnrollmentToken, "hostname": tool.Clip(host, 255), "osPlatform": osPlatform, "agentVersion": version, "protocolVersion": 1}
 	old := c.loadState()
 	if old != nil {

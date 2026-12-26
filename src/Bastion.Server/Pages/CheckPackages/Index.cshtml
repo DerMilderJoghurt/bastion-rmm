@@ -24,7 +24,7 @@
     </div>
 </div>
 
-<partial name="_AssignmentTabs" model="true" />
+<partial name="_AssignmentTabs" model="@("packages")" />
 
 <section class="card dev-filters">
     <div class="dev-row">
@@ -61,6 +61,7 @@
                         @if (Model.CanEdit)
                         {
                             <a class="icon-button" href="/check-packages/@p.Id" data-tip="Bearbeiten" aria-label="Bearbeiten">@Html.Raw(Ico("M4 20h4L19 9l-4-4L4 16zM13 7l4 4"))</a>
+                            <button type="button" class="icon-button" data-cp-act="template" data-tip="Als Vorlage speichern">@Html.Raw(Ico("M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z"))</button>
                             <button type="button" class="icon-button" data-cp-act="copy" data-tip="Duplizieren">@Html.Raw(Ico("M9 9h11v11H9zM5 15H4V4h11v1"))</button>
                             <button type="button" class="icon-button danger" data-cp-act="delete" data-tip="Löschen">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"))</button>
                         }
@@ -76,12 +77,13 @@
 
 @if (Model.CanEdit)
 {
-    <dialog class="modal" data-cp-create>
+    <dialog class="modal wide" data-cp-create>
         <form method="dialog" class="modal-body">
             <div class="modal-head"><h2>Neues Check-Paket</h2></div>
             <label class="field">Name <input type="text" name="name" maxlength="100" required autocomplete="off" placeholder="zum Beispiel Grundüberwachung Server" /></label>
             <label class="field">Beschreibung <input type="text" name="description" maxlength="1000" autocomplete="off" /></label>
-            <p class="muted fine">Danach legst du die Checks an und wählst, welche Geräte das Paket bekommen.</p>
+            <partial name="_TemplateChoice" model="Model.Templates" />
+            <p class="muted fine">Danach passt du die Checks an und wählst, welche Geräte das Paket bekommen. Von selbst wird nichts zugewiesen.</p>
             <div class="modal-actions"><button type="button" class="button secondary" data-close>Abbrechen</button><button type="submit" class="button">Anlegen</button></div>
         </form>
     </dialog>

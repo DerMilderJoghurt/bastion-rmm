@@ -42,14 +42,15 @@ internal static class DemoLive
                 .. m.Has("dc") ? [("dns.exe", 142L, .3, system), ("ntds.exe", 380L, .8, system)] : Array.Empty<(string, long, double, string)>(), .. m.Has("exchange") ? [("store.exe", 9_800L, 4.1, system), ("w3wp.exe", 860L, 2.2, system)] : Array.Empty<(string, long, double, string)>(),
                 .. m.Has("veeam") ? [("Veeam.Backup.Service.exe", 610L, 1.2, system)] : Array.Empty<(string, long, double, string)>(), .. m.Has("pos") ? [("ProbeKasse.exe", 184L, 1.1, user)] : Array.Empty<(string, long, double, string)>()]
             : m.Mac ? [("kernel_task", 1900, 2.1, "root"), ("WindowServer", 640, 4.8, "_windowserver"), ("launchd", 24, .1, "root"), ("Finder", 180, .3, user), ("Google Chrome", 520, 2.4, user), ("Beispiel Zeichnen", 1430, 7.9, user), ("bastion-agent", 61, .2, "root"), ("mds_stores", 210, .9, "root")]
+            : m.HomeAssistant ? DemoHomeAssistant.Load
             : m.Firewall ? [("init", 1, 0, "root"), ("python3.13", 61, .3, "root"), ("unbound", 94, .4, "unbound"), ("lighttpd", 12, .1, "root"), ("php-cgi", 58, .2, "root"), ("dpinger", 4, .1, "root"), ("dhcpd", 14, 0, "dhcpd"), ("syslog-ng", 22, .1, "root"), ("sshd", 9, 0, "root"), ("bastion-agent", 24, .1, "root")]
             : [("systemd", 13, .1, "root"), ("sshd", 9, 0, "root"), ("cron", 3, 0, "root"), ("bastion-agent", 57, .2, "root"), ("systemd-journald", 48, .1, "root"),
                 .. m.Has("docker") ? [("dockerd", 118L, .8, "root"), ("containerd", 62L, .3, "root"), ("nginx", 21L, .4, "www-data"), ("postgres", 340L, 1.8, "999")] : Array.Empty<(string, long, double, string)>(),
                 .. m.Has("database") ? [("postgres", 4_200L, 5.3, "postgres"), ("postgres", 210L, 1.1, "postgres")] : Array.Empty<(string, long, double, string)>(), .. m.Has("proxmox") ? [("kvm", 65_800L, 11.4, "root"), ("kvm", 33_100L, 6.7, "root"), ("pveproxy", 160L, .3, "www-data"), ("pvedaemon", 148L, .2, "root")] : Array.Empty<(string, long, double, string)>()];
         var random = Random.Shared;
-        var processes = list.Select((p, i) => new ProcessDto(i == 0 ? m.Windows ? 4 : 1 : 600 + i * 412 + m.Index * 8, p.Name, Math.Round(p.Cpu * (.4 + random.NextDouble() * 1.3), 1), (long)(p.Memory * MB * (.97 + random.NextDouble() * .06)), p.User, p.User == user && m.Windows ? 1 : 0)).Where(p => !killed.Contains(p.Pid)).ToList();
+        var processes = list.Select((p, i) => new ProcessDto(m.HomeAssistant ? 0 : i == 0 ? m.Windows ? 4 : 1 : 600 + i * 412 + m.Index * 8, p.Name, Math.Round(p.Cpu * (.4 + random.NextDouble() * 1.3), 1), (long)(p.Memory * MB * (.97 + random.NextDouble() * .06)), p.User, p.User == user && m.Windows ? 1 : 0)).Where(p => !killed.Contains(p.Pid)).ToList();
         var total = m.Ram * DemoInventory.GB;
-        return new(new(Math.Min(99, Math.Round(processes.Sum(p => p.Cpu) + 2, 1)), Math.Min(total * 9 / 10, processes.Sum(p => p.Memory) + total * 22 / 100), total, random.Next(20, 900) * 1024L, random.Next(40, 1800) * 1024L, random.Next(10, 600) * 1024L, random.Next(5, 200) * 1024L), processes, processes.Count + 90 + m.Index);
+        return new(new(Math.Min(99, Math.Round(processes.Sum(p => p.Cpu) + 2, 1)), Math.Min(total * 9 / 10, processes.Sum(p => p.Memory) + total * 22 / 100), total, random.Next(20, 900) * 1024L, random.Next(40, 1800) * 1024L, random.Next(10, 600) * 1024L, random.Next(5, 200) * 1024L), processes, m.HomeAssistant ? processes.Count : processes.Count + 90 + m.Index);
     }
 
     // ---- Ereignisanzeige ----
@@ -97,7 +98,7 @@ internal static class DemoLive
         {
             1 when windows && path.StartsWith("C:", StringComparison.OrdinalIgnoreCase) => ["$Recycle.Bin", "Program Files", "Program Files (x86)", "ProgramData", "Users", "Windows"],
             1 when windows => ["Freigaben", "Projekte", "Sicherung", "System Volume Information"],
-            0 => m.Mac ? ["Applications", "Library", "System", "Users", ".fseventsd"] : m.Firewall ? ["conf", "etc", "home", "root", "usr", "var"] : ["etc", "home", "opt", "srv", "usr", "var"],
+            0 => m.Mac ? ["Applications", "Library", "System", "Users", ".fseventsd"] : m.HomeAssistant ? ["app_configs", "backup", "homeassistant", "local_apps", "media", "share", "ssl"] : m.Firewall ? ["conf", "etc", "home", "root", "usr", "var"] : ["etc", "home", "opt", "srv", "usr", "var"],
             2 or 1 => ["Beispiele", "Archiv", "Vorlagen", windows ? "Temp" : ".cache"],
             3 => ["2025", "2026"],
             _ => [],
