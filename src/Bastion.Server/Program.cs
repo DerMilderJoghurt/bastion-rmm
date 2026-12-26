@@ -278,6 +278,7 @@ builder.Services.AddSingleton<Bastion.Server.Sensors.SensorCatalog>();
 builder.Services.AddSingleton<Bastion.Server.Sensors.SensorUpdates>();
 builder.Services.AddSingleton<Bastion.Server.Sensors.SensorSource>();
 if (!demo.Enabled) builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Sensors.SensorSource>());
+builder.Services.AddSingleton<Bastion.Server.Checks.CheckSecrets>();
 builder.Services.AddSingleton<Bastion.Server.Checks.CheckService>();
 builder.Services.AddSingleton<Bastion.Server.Checks.AlarmBoard>();
 builder.Services.AddHostedService<Bastion.Server.Checks.CheckRefreshService>();

@@ -19,6 +19,7 @@ internal static class DemoChecks
     public static async Task CreateAsync(IServiceProvider services, BastionDbContext db, DemoData.World w)
     {
         var (checks, sensors) = (services.GetRequiredService<CheckService>(), services.GetRequiredService<SensorCatalog>());
+        var secrets = services.GetRequiredService<CheckSecrets>();
         if (sensors.Find("ping") is not { } ping) return;
         CheckEntity Check(string id, string name, string address, int minutes = 15, Action<CheckEntity>? more = null)
         {
@@ -63,6 +64,20 @@ internal static class DemoChecks
         Own("DO-WEB-01", "Internetleitung", "leitung.logistik.example", 1, c => c.Live = true);
         Own("DO-WEB-01", "Zertifikatsserver", "zertifikate.logistik.example", 24 * 60, c => c.DailyAt = [3 * 60]);
         Own("DO-DC-01", "Drucker im Altbau", "drucker-altbau.logistik.example", more: c => c.Silent = true);
+        // Fernwartungskarten der Server (ab 0.86.0), die in Dortmund meldet seit zwei Tagen eine Platte.
+        var hardware = sensors.Find("hardware");
+        List<Guid> cards = [];
+        void Card(string machine, string address)
+        {
+            if (hardware is null) return;
+            var (settings, _) = SensorRules.Settings(CheckSecrets.Open(hardware), new Dictionary<string, string> { ["address"] = address, ["user"] = "bastion" });
+            settings["password"] = secrets.Seal(hardware, new Dictionary<string, string>(settings) { ["password"] = "nur-zum-schein" }).Secrets["password"];
+            cards.Add(w.Machine(machine).Id);
+            Own(machine, "Serverhardware", address, 15, c => (c.Sensor, c.Settings, c.Limits, c.Confirm) = (hardware.Id, settings, SensorRules.UsualLimits(hardware), hardware.Confirm));
+        }
+        Card("HAN-SRV-01", "ilo-srv01.metallbau.example");
+        Card("DO-PVE-01", "idrac-pve01.logistik.example");
+        Card("HL-SRV-01", "irmc-srv01.hotel.example");
         // Für den Papierkorb.
         Own("DO-DC-01", "Altes Kassensystem", "kasse-alt.logistik.example", 5, c => (c.DeletedUtc, c.DeletedBy) = (w.Now.AddDays(-6).AddMinutes(-40), w.Admin.Username));
         Own("HAN-SRV-01", "Früherer Internetanschluss", "alt.metallbau.example", more: c => (c.DeletedUtc, c.DeletedBy) = (w.Now.AddDays(-15).AddHours(2), w.Staff[0].Username));
@@ -89,7 +104,7 @@ internal static class DemoChecks
         foreach (var (id, measuredBy, list) in (await checks.ForAsync(db, db.Agents, default)).Select(d => (d.Key, d.Key, d.Value)).Concat(network))
         {
             var machine = w.Machines.First(m => m.Id == measuredBy);
-            foreach (var (check, silent) in list.Where(c => c.Runs && c.Check.Sensor == ping.Id).Select(c => (c.Check, c.Silent)))
+            foreach (var (check, silent) in list.Where(c => c.Runs && c.Check.Sensor is "ping" or "hardware").Select(c => (c.Check, c.Silent)))
             {
                 CheckAlarmEntity? alarm = null;
                 var state = new CheckStateEntity { CheckId = check.Id, DeviceId = id, Status = CheckStateEntity.Pending };
@@ -99,8 +114,8 @@ internal static class DemoChecks
                 var count = (check.NetworkDeviceId is not null ? 8 * 3600 : check.AgentId is null ? 25 * 3600 : 74 * 3600) / check.IntervalSeconds;
                 for (var i = count; i >= 0; i--)
                 {
-                    var r = Measure(sensors, CheckService.Describe(check, ping), measuredBy, last.AddSeconds(-(double)i * check.IntervalSeconds), manual: false);
-                    var row = new CheckResultEntity { CheckId = check.Id, DeviceId = id, AtUtc = Cut(r.AtUtc), Status = (short)r.Status, Message = r.Message, ValuesJson = CheckEntity.Write(r.Values), DurationMs = r.DurationMs };
+                    var r = Measure(sensors, CheckService.Describe(check, sensors.Find(check.Sensor)), measuredBy, last.AddSeconds(-(double)i * check.IntervalSeconds), manual: false);
+                    var row = new CheckResultEntity { CheckId = check.Id, DeviceId = id, AtUtc = Cut(r.AtUtc), Status = (short)r.Status, Message = r.Message, ValuesJson = CheckEntity.Write(r.Values), DurationMs = r.DurationMs, Detail = r.Detail };
                     db.CheckResults.Add(row);
                     var before = state.Measured;
                     CheckService.Apply(state, row, check.Confirm);
@@ -118,6 +133,7 @@ internal static class DemoChecks
         }
         // Was auf den messenden Geräten installiert ist, damit die Einstellungen zu den Sensoren es zeigen (ab 0.78.0).
         var measuring = await db.CheckStates.AsNoTracking().Select(s => s.DeviceId).Distinct().ToListAsync();
+        if (hardware is not null) db.DeviceSensors.AddRange(cards.Select(id => new DeviceSensorEntity { AgentId = id, Sensor = hardware.Id, Version = hardware.Version, AtUtc = w.Now.AddDays(-3) }));
         db.DeviceSensors.AddRange(w.Machines.Where(m => measuring.Contains(m.Id) || db.CheckStates.Local.Any(s => s.DeviceId == m.Id)).Select(m => new DeviceSensorEntity { AgentId = m.Id, Sensor = ping.Id, Version = ping.Version, AtUtc = w.Now.AddDays(-3) }));
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
@@ -145,12 +161,13 @@ internal static class DemoChecks
     }
 
     /// <summary>Alles andere misst Bastion auch in der Demo selbst, aus den gespeicherten Daten.</summary>
-    private static bool Simulated(CheckEntity c) => c.Sensor is "ping" or "line" or "certificate";
+    private static bool Simulated(CheckEntity c) => c.Sensor is "ping" or "line" or "certificate" or "hardware";
 
     /// <summary>Was das Gerät gemessen hätte. Zum selben Zeitpunkt kommt immer dasselbe heraus.</summary>
     public static CheckResultDto Measure(SensorCatalog sensors, CheckDto check, Guid agent, DateTimeOffset at, bool manual)
     {
         var address = check.Settings.GetValueOrDefault("address") ?? "";
+        if (check.Sensor == "hardware") return Hardware(sensors, check, at, manual);
         if (check.Sensor != "ping")
         {
             var beat = new Random(HashCode.Combine(Stable(agent.ToString()), at.ToUnixTimeSeconds() / 60));
@@ -180,6 +197,28 @@ internal static class DemoChecks
             : new SensorReading($"{times.Count}/{count} Antworten, Ø {times.Average().ToString("0.0", Numbers)} ms", new Dictionary<string, double> { ["avg"] = Math.Round(times.Average(), 2), ["max"] = times.Max(), ["min"] = times.Min(), ["loss"] = Math.Round(100.0 * (count - times.Count) / count, 1) });
         var status = sensors.Find(check.Sensor) is { } sensor ? SensorRules.Rate(sensor, check.Limits, reading) : reading.Status;
         return new(check.Id, at, (int)status, reading.Message, reading.Values, (int)(250 * (count - 1) + times.Sum() + (count - times.Count) * 1000), manual);
+    }
+
+    /// <summary>Eine Fernwartungskarte. Der Hersteller steckt im Namen der Karte.</summary>
+    private static CheckResultDto Hardware(SensorCatalog sensors, CheckDto check, DateTimeOffset at, bool manual)
+    {
+        var address = check.Settings.GetValueOrDefault("address") ?? "";
+        var random = new Random(HashCode.Combine(Stable(address), at.ToUnixTimeSeconds() / 60));
+        var worn = address.StartsWith("idrac", StringComparison.Ordinal) && at > DateTimeOffset.UtcNow.AddDays(-2);
+        // Nachmittags wird es im Serverraum etwas wärmer.
+        var inlet = Math.Round(21.5 + 1.5 * Math.Sin((at.Hour + at.Minute / 60.0 - 9) / 12 * Math.PI) + random.NextDouble() * .6, 0);
+        var watts = Math.Round(168 + 40 * Math.Max(0, Math.Sin((at.Hour - 6) / 12.0 * Math.PI)) + random.NextDouble() * 12, 0);
+        var (first, second) = (Math.Round(watts * .52), Math.Round(watts * .48));
+        var (head, drives, life) = address switch
+        {
+            _ when address.StartsWith("ilo", StringComparison.Ordinal) => ("HPE ProLiant DL380 Gen10 · Seriennummer CZJ0000DEMO · BIOS U30 · iLO 5 2.99", "1I:1:1: 960 GB, Restlebensdauer 94 % · 1I:1:2: 960 GB, Restlebensdauer 95 %", 94),
+            _ when address.StartsWith("idrac", StringComparison.Ordinal) => ("Dell PowerEdge R640 · Seriennummer DEMO123 · BIOS 2.19.1 · iDRAC 7.00.00.171", $"Solid State Disk 0:1:0: 960 GB, Restlebensdauer 71 % · Solid State Disk 0:1:1: 960 GB, Restlebensdauer 38 %{(worn ? " (Ausfall angekündigt)" : "")}", 38),
+            _ => ("Fujitsu PRIMERGY RX2530 M5 · Seriennummer YMDEMO0001 · BIOS V5.0.0.14 · iRMC S5 3.37P", "Drive 0: 480 GB, Restlebensdauer 88 % · Drive 1: 480 GB, Restlebensdauer 88 %", 88),
+        };
+        var detail = $"{head} · über Redfish\nNetzteile: PSU 1: {first} W · PSU 2: {second} W\nLüfter: {string.Join(" · ", Enumerable.Range(1, 6).Select(i => $"Fan {i}: {24 + random.Next(3)} %"))}\nTemperaturen: Inlet: {inlet} °C · CPU 1: {44 + random.Next(6)} °C · CPU 2: {43 + random.Next(6)} °C\nRAID-Verbünde: System: RAID1\nLaufwerke: {drives}\nArbeitsspeicher: 128 GB\nProzessoren: in Ordnung";
+        var values = new Dictionary<string, double> { ["inlet"] = inlet, ["power"] = watts, ["fan"] = 26, ["life"] = life, ["faults"] = worn ? 1 : 0, ["log"] = 0 };
+        var reading = new SensorReading(worn ? "Laufwerk Solid State Disk 0:1:1: Ausfall angekündigt" : $"Alles in Ordnung · Zuluft {inlet} °C · {watts} W", values, worn ? SensorStatus.Warning : SensorStatus.Ok);
+        return new(check.Id, at, (int)(sensors.Find(check.Sensor) is { } s ? SensorRules.Rate(s, check.Limits, reading) : reading.Status), reading.Message, values, 2400 + random.Next(1500), manual, detail);
     }
 
     /// <summary>Checks im Live-Betrieb: Gerät, das misst, und was es misst.</summary>

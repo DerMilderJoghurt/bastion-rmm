@@ -23,6 +23,7 @@ public sealed record PackageTemplate(string Key, string Name, string Hint, IRead
         new("printer", "Drucker", "Toner, Papier und Störungen", [new("printer")]),
         new("wlan", "WLAN-Access-Point", "Zustand, Anzahl Geräte und Firmware", [new("condition"), new("wlan"), new("interface"), new("firmware")]),
         new("server", "Server", "Neustart, CPU, Arbeitsspeicher, freier Platz und Sicherheit", [new("condition"), new("storage"), new("security")]),
+        new("bmc", "Fernwartungskarte (iLO, iDRAC, iRMC)", "Netzteile, Lüfter, Temperaturen, Laufwerke, RAID und Protokoll der Serverhardware", [new("hardware")]),
         new("workstation", "Arbeitsplätze", "Freier Platz, CPU und Arbeitsspeicher, ohne Meldung bei Neustart", [new("condition", Settings: new() { ["restart"] = "false" }), new("storage")]),
         new("web", "Webserver", "Antwortet die Webseite, und wie lange gilt ihr Zertifikat?", [new("service", "Webseite"), new("certificate")]),
     ];

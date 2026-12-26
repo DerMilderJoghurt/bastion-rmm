@@ -127,6 +127,14 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, CheckS
         return Json(new { ok = true, target = Target(AssignmentTargets.Of(rule).First(), true) });
     }
 
+    /// <summary>Ein Check aus dem Dialog wartet im Editor auf das Speichern des Pakets, auch als Entwurf im Browser. Kennwörter kommen deshalb nur verschlüsselt dorthin.</summary>
+    public async Task<IActionResult> OnPostSealAsync([FromBody] CheckService.Input input, CancellationToken ct)
+    {
+        if (!(await userAccess.GetAsync(ct)).HasGlobal(Permissions.ChecksEdit)) return Forbid();
+        var (settings, problem) = checks.Seal(input);
+        return problem is null ? Json(new { ok = true, settings }) : Problem(problem);
+    }
+
     public async Task<IActionResult> OnPostSaveAsync(Guid id, [FromBody] CheckPackageState input, CancellationToken ct)
     {
         if (!(await userAccess.GetAsync(ct)).HasGlobal(Permissions.ChecksEdit)) return Forbid();

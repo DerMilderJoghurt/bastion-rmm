@@ -286,11 +286,14 @@ public class NetworkMonitoringTests
         while (!File.Exists(Path.Combine(folder!.FullName, "BastionRmm.slnx"))) folder = folder.Parent;
         foreach (var check in PackageTemplate.List.SelectMany(t => t.Checks))
         {
-            var file = new[] { "Bastion.Server/Checks/Server/sensors", "Bastion.Sensors.Network/sensors" }.Select(f => Path.Combine(folder.FullName, "src", f, check.Sensor + ".json")).FirstOrDefault(File.Exists);
+            var file = new[] { "Bastion.Server/Checks/Server/sensors", "Bastion.Sensors.Network/sensors" }.Select(f => Path.Combine(folder.FullName, "src", f, check.Sensor + ".json")).Append(Path.Combine(folder.FullName, "src/Bastion.Sensors.Hardware/sensor.json")).FirstOrDefault(File.Exists);
             Assert.True(file is not null, check.Sensor);
             var sensor = JsonSerializer.Deserialize<SensorManifest>(File.ReadAllText(file!), JsonSerializerOptions.Web)!;
+            Assert.Equal(check.Sensor, sensor.Id);
             Assert.All(check.Settings?.Keys.ToList() ?? [], k => Assert.Contains(sensor.Fields, f => f.Key == k));
             Assert.All(check.Limits?.Keys.ToList() ?? [], k => Assert.Contains(sensor.Limits, l => l.Key == k));
+            // Sonst lässt sich das Paket gar nicht erst anlegen.
+            Assert.Null(SensorRules.Settings(sensor, check.Settings ?? []).Problem);
         }
     }
 
@@ -299,7 +302,7 @@ public class NetworkMonitoringTests
     {
         var folder = new DirectoryInfo(AppContext.BaseDirectory);
         while (!File.Exists(Path.Combine(folder!.FullName, "BastionRmm.slnx"))) folder = folder.Parent;
-        foreach (var file in new[] { "Bastion.Server/Checks/Server/sensors", "Bastion.Sensors.Network/sensors" }.SelectMany(f => Directory.GetFiles(Path.Combine(folder.FullName, "src", f), "*.json")))
+        foreach (var file in new[] { "Bastion.Server/Checks/Server/sensors", "Bastion.Sensors.Network/sensors", "Bastion.Sensors.Hardware" }.SelectMany(f => Directory.GetFiles(Path.Combine(folder.FullName, "src", f), "*.json")).Where(f => Path.GetFileName(f) != "snmp.json"))
         {
             using var json = JsonDocument.Parse(File.ReadAllText(file));
             var root = json.RootElement;

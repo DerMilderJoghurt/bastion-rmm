@@ -9,7 +9,7 @@ Eigenes Remote Monitoring & Management: ein Agent für Windows (.NET), Linux und
 - Fernwartung im Browser (Windows, Linux mit Desktop, Mac), auf Wunsch mit Abfrage beim Benutzer, Shell, Dateibrowser, Ereignisanzeige, Registrierung, SSH, RDP und VPN zu Geräten und ihrem Netz, Netzwerkscan
 - Netzwerkgeräte ohne Agent wie Switches, NAS und Drucker über Ping, SNMP (auch mit eigenen MIBs), SSH und TR-064, überwacht von einem Gerät mit Agent
 - MikroTik-Router und OPNsense-Firewalls ansehen, einstellen, sichern und aktualisieren, auch viele zugleich
-- Überwachung mit Checks, Check-Paketen, Vorlagen und Alarmen, mit 21 Sensoren von Ping bis USV
+- Überwachung mit Checks, Check-Paketen, Vorlagen und Alarmen, mit 22 Sensoren von Ping bis Serverhardware
 - RustDesk als zweite Fernwartung, mit eigenem Server, wahlweise mit Abfrage beim Benutzer oder unbeaufsichtigt
 - System- und Software-Updates, Dienste, Freigaben, Drucker, Energie, BitLocker, Hyper-V, Terminalserver
 - Schwachstellen (CVEs) erkennen und beheben, mit Prüfung am Gerät
@@ -117,6 +117,23 @@ Ein Check gehört zu einem Gerät, einem Netzwerkgerät oder einem Check-Paket (
 **Sensoren** sind Pakete aus `sensor.json` (Felder, Messwerte, Grenzwerte, Übersetzungen) und einer DLL (`src/Bastion.Sensors.*`). Ein Gerät lädt nur, wofür es einen Check gibt, und prüft die Signatur. Neue Fassungen legt `.github/workflows/sensor-release.yml` in das Release `sensors`, mit demselben Schlüssel wie beim Agent. Selbst bauen geht mit `scripts/build-sensor-package.sh` und `scripts/sign-sensor-package.sh`. Ab 0.78.0 verteilen sie sich ab Werk von selbst. Suchabstand, Freigabe an Testgeräte und Reihenfolge je Zuweisung stehen unter Einstellungen → „Sensoren & Checks“ und gehen wie bei den Agents, aber getrennt davon (`Sensors/SensorUpdates.cs`, `Sensors/SensorSchedule.cs`). Dort legst du auch eigene Standardwerte fest, mit denen neue Checks beginnen.
 
 Was unter „Neuer Check“ → „Vorschau“ steht, kommt aus `Sensors/plans.json`. Dieselbe Action legt die Liste signiert ins Release `sensors`, sobald ihre `version` steigt, von Hand geht es mit `scripts/sign-sensor-plans.sh`. Bastion holt sie sich mit den Sensoren. Bekommt ein Sensor sein Paket, gehört er dort heraus.
+
+#### Serverhardware über die Fernwartungskarte (ab 0.86.0)
+
+Der Sensor „Serverhardware“ fragt iLO, iDRAC, iRMC, XClarity, IMM und andere Karten nach Netzteilen, Lüftern, Temperaturen, Laufwerken, RAID, Arbeitsspeicher, Prozessoren und dem Hardwareprotokoll (`src/Bastion.Sensors.Hardware`, in Go `src/Bastion.Agent.Go/unix/bmc`). Er liest nur. Messen muss ein Gerät, das die Karte im Netz erreicht, der Server selbst braucht dafür keinen Agent. Agents unter Linux, macOS, FreeBSD und auf dem NAS brauchen dafür die Version 0.90.0.
+
+| Weg | Wofür | Auf der Karte nötig |
+| --- | --- | --- |
+| Redfish (HTTPS) | iLO 4 ab 2.30, iLO 5 bis 7, iDRAC 7 bis 10, iRMC S4 bis S6, XClarity, Supermicro ab X10, OpenBMC | ein Benutzer mit Leserecht |
+| RIBCL (HTTPS) | iLO 2 bis 4 | ein Benutzer |
+| IPMI 2.0 (UDP 623) | fast alle Karten seit 2004 | „IPMI über LAN“ einschalten, Benutzer mit dem Recht „User“, Cipher Suite 3 oder 17 |
+| SNMP v1, v2c und v3 (UDP 161) | HPE, Dell, Fujitsu, Lenovo, IBM und Supermicro | SNMP einschalten, Community oder Benutzer |
+
+„Automatisch“ probiert sie in dieser Reihenfolge und nimmt den ersten Weg, auf dem die Karte antwortet. Die Kennwörter speichert Bastion verschlüsselt und zeigt sie nicht wieder an. Sie gelten nur für die eingetragene Adresse (`Checks/CheckSecrets.cs`). Im Klartext bekommt sie nur das Gerät, das misst. Es legt sie mit seinen Checks ab, nimm deshalb einen eigenen Benutzer, der nur lesen darf.
+
+Ist die Karte selbst als Netzwerkgerät angelegt, kann die Adresse im Check leer bleiben, dann ist dieses Gerät gemeint. So reicht ein Check-Paket für viele Karten mit demselben Benutzer. Das Kennwort geht dann an jedes Netzwerkgerät, für das das Paket gilt.
+
+Was die Hersteller über SNMP melden, steht in `snmp.json`. Geprüft ist alles an nachgestellten Karten (`tests/hardware`), noch nicht an echten.
 
 ### RustDesk
 

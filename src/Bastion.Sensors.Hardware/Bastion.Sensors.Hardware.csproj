@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Sensor „Serverhardware“ (iLO, iDRAC, iRMC und andere Fernwartungskarten). Die Version steht in sensor.json. Das Paket enthält nur sensor.json und sensor.dll, Bastion.Shared bringt der Agent mit. -->
+  <PropertyGroup>
+    <AssemblyName>Bastion.Sensors.Hardware</AssemblyName>
+    <RootNamespace>Bastion.Sensors.Hardware</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Gleicher Quelltext soll überall dieselbe Datei ergeben. -->
+    <Deterministic>true</Deterministic>
+    <DebugType>none</DebugType>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <PathMap>$(MSBuildProjectDirectory)=/sensor</PathMap>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Bastion.Tests" />
+    <!-- Welche Werte welcher Hersteller über SNMP meldet. Dieselbe Datei steckt im Agent für Linux und Mac. -->
+    <EmbeddedResource Include="snmp.json" LogicalName="snmp.json" />
+    <!-- Bringt der Agent mit (ab 0.87.0 in dieser Fassung). -->
+    <PackageReference Include="Lextm.SharpSnmpLib" Version="13.0.0" ExcludeAssets="runtime;build;buildTransitive" PrivateAssets="all" />
+    <ProjectReference Include="..\Bastion.Shared\Bastion.Shared.csproj" Private="false" />
+  </ItemGroup>
+
+</Project>

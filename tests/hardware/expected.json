@@ -1,0 +1,265 @@
+[
+ {
+  "name": "snmp-dell",
+  "source": "snmp-dell.txt",
+  "settings": {},
+  "result": {
+   "status": "Error",
+   "message": "Netzteil PS2: kein Strom · Redundanz der Netzteile: verloren · Laufwerk Solid State Disk 0:1:1: Ausfall angekündigt · Protokoll: The input power for power supply 2 has been lost.",
+   "values": {
+    "faults": 3,
+    "inlet": 21,
+    "life": 8,
+    "log": 1,
+    "power": 182
+   },
+   "detail": "Dell PowerEdge R640 · Seriennummer AB12CD3 · BIOS 2.19.1 · iDRAC 7.00.00.171 · über SNMP\nNetzteile: PS1 · PS2: kein Strom\nRedundanz der Netzteile: verloren\nSpannungen: CPU1 VCORE PG\nLüfter: System Board Fan1: 6120 U/min · System Board Fan2: 6000 U/min\nTemperaturen: System Board Inlet Temp: 21 °C · System Board Exhaust Temp: 31,5 °C · CPU1 Temp: 48 °C\nRAID-Verbünde: System\nLaufwerke: Solid State Disk 0:1:0: 959 GB, Restlebensdauer 97 % · Solid State Disk 0:1:1: 959 GB, Restlebensdauer 8 % (Ausfall angekündigt) · Physical Disk 0:1:2: 2 TB\nSpeicher-Controller: PERC H730P Mini\nAkkus: Battery on Integrated RAID Controller 1 · System Board CMOS Battery\nArbeitsspeicher: DIMM Socket A1 · DIMM Socket A2\nProzessoren: CPU.Socket.1: Intel(R) Xeon(R) Silver 4210\nProtokoll 26.12.2026 09:30: The input power for power supply 2 has been lost."
+  }
+ },
+ {
+  "name": "snmp-hpe",
+  "source": "snmp-hpe.txt",
+  "settings": {},
+  "result": {
+   "status": "Error",
+   "message": "Laufwerk Port 1I Box 1 Bay 2: ausgefallen · RAID-Verbund 1: wird wiederhergestellt",
+   "values": {
+    "faults": 2,
+    "inlet": 20,
+    "life": 96,
+    "log": 0,
+    "power": 143
+   },
+   "detail": "HPE ProLiant DL380 Gen10 · Seriennummer CZ1TEST001 · iLO 2.72 · über SNMP\nNetzteile: 1: 75 W · 2: 68 W\nLüfter: 1: 9120 U/min\nTemperaturen: Ambient 1: 20 °C · CPU 2: 40 °C\nRAID-Verbünde: 1: wird wiederhergestellt\nLaufwerke: Port 1I Box 1 Bay 1: 2 TB · Port 1I Box 1 Bay 2: 2 TB (ausgefallen) · Port 1I Box 1 Bay 3: 480 GB, Restlebensdauer 96 %\nSpeicher-Controller: 0\nAkkus: 0\nArbeitsspeicher: PROC 1 DIMM 8\nProzessoren: 1: Intel(R) Xeon(R) Silver 4208"
+  }
+ },
+ {
+  "name": "snmp-fujitsu",
+  "source": "snmp-fujitsu.txt",
+  "settings": {},
+  "result": {
+   "status": "Ok",
+   "message": "Alles in Ordnung · Zuluft 22 °C · 120 W",
+   "values": {
+    "faults": 0,
+    "inlet": 22,
+    "log": 0,
+    "power": 120
+   },
+   "detail": "Fujitsu PRIMERGY RX2540 M5 · Seriennummer YTEST00001 · BIOS V5.0.0.14 R1.44.0 · iRMC 3.38P · über SNMP\nNetzteile: PSU1: 120 W\nSpannungen: BATT 3.0V\nLüfter: FAN1 SYS: 4560 U/min · FAN2 SYS: 4600 U/min\nTemperaturen: Ambient: 22 °C · CPU1: 45 °C\nArbeitsspeicher: DIMM-1A\nProzessoren: CPU1: Intel(R) Xeon(R) Gold 5218"
+  }
+ },
+ {
+  "name": "snmp-lenovo",
+  "source": "snmp-lenovo.txt",
+  "settings": {},
+  "result": {
+   "status": "Error",
+   "message": "Lüfter Fan 2 Front Tach: Störung",
+   "values": {
+    "fan": 23,
+    "faults": 1,
+    "inlet": 23,
+    "life": 95,
+    "log": 0,
+    "power": 208
+   },
+   "detail": "Lenovo 7X06CTO1WW · Seriennummer JTEST001 · XClarity · über SNMP\nNetzteile: Power Supply 1\nSpannungen: SysBrd 12V\nLüfter: Fan 1 Front Tach: 23 % · Fan 2 Front Tach: Störung\nTemperaturen: Ambient Temp: 23 °C · CPU 1 Temp: 44 °C\nRAID-Verbünde: VD_0\nLaufwerke: Drive 0: Restlebensdauer 95 %\nArbeitsspeicher: DIMM 1\nProzessoren: Processor 1"
+  }
+ },
+ {
+  "name": "snmp-ibm",
+  "source": "snmp-ibm.txt",
+  "settings": {},
+  "result": {
+   "status": "Warning",
+   "message": "Laufwerk Drive 1: Warnung",
+   "values": {
+    "fan": 30,
+    "faults": 1,
+    "inlet": 24,
+    "log": 0
+   },
+   "detail": "IBM 7915AC1 · Seriennummer KDTEST1 · IMM · über SNMP\nNetzteile: Power Supply 1\nLüfter: Fan 1A Tach: 30 %\nTemperaturen: Ambient Temp: 24 °C\nLaufwerke: Drive 0 · Drive 1: Warnung"
+  }
+ },
+ {
+  "name": "snmp-supermicro",
+  "source": "snmp-supermicro.txt",
+  "settings": {},
+  "result": {
+   "status": "Warning",
+   "message": "Lüfter FAN2: Warnung",
+   "values": {
+    "faults": 1,
+    "log": 0
+   },
+   "detail": "Supermicro · BMC · über SNMP\nSpannungen: 12V\nLüfter: FAN1: 5200 U/min · FAN2: 300 U/min (Warnung)\nTemperaturen: System Temp: 31 °C"
+  }
+ },
+ {
+  "name": "redfish-dell",
+  "source": "redfish-dell.json",
+  "settings": {},
+  "result": {
+   "status": "Error",
+   "message": "Netzteil PS2: kein Strom · Redundanz der Netzteile: verloren · Laufwerk Solid State Disk 0:1:1: Ausfall angekündigt · Protokoll: The input power for power supply 2 has been lost.",
+   "values": {
+    "faults": 3,
+    "inlet": 21,
+    "life": 8,
+    "log": 1,
+    "power": 182
+   },
+   "detail": "Dell Inc. PowerEdge R640 · Seriennummer AB12CD3 · BIOS 2.19.1 · iDRAC 7.00.00.171 · über Redfish\nNetzteile: PS1: 176 W · PS2: 0 W (kein Strom)\nRedundanz der Netzteile: verloren\nSpannungen: CPU1 VCORE PG: 1 V\nLüfter: System Board Fan1: 6120 U/min · System Board Fan2: 6240 U/min\nTemperaturen: System Board Inlet Temp: 21 °C · CPU1 Temp: 48 °C\nRAID-Verbünde: System: RAID1\nLaufwerke: Solid State Disk 0:1:0: 960 GB, Restlebensdauer 97 % · Solid State Disk 0:1:1: 960 GB, Restlebensdauer 8 % (Ausfall angekündigt)\nSpeicher-Controller: PERC H730P Mini\nArbeitsspeicher: 64 GB\nProzessoren: Intel(R) Xeon(R) Silver 4210\nProtokoll 26.12.2026 09:30: The input power for power supply 2 has been lost."
+  }
+ },
+ {
+  "name": "redfish-hpe",
+  "source": "redfish-hpe.json",
+  "settings": {},
+  "result": {
+   "status": "Error",
+   "message": "Laufwerk 1I:1:2: ausgefallen · RAID-Verbund System: nicht vollständig · Akku des RAID-Controllers: Warnung · Protokoll: Drive failure detected (Port 1I Box 1 Bay 2).",
+   "values": {
+    "fan": 31,
+    "faults": 3,
+    "inlet": 20,
+    "life": 96,
+    "log": 1,
+    "power": 143
+   },
+   "detail": "HPE ProLiant DL380 Gen10 · Seriennummer CZ1TEST001 · BIOS U30 v2.68 · iLO 5 v2.72 · über Redfish\nNetzteile: 1: 75 W · 2: 68 W\nLüfter: Fan 1: 23 % · Fan 2: 31 %\nTemperaturen: 01-Inlet Ambient: 20 °C · 02-CPU 1: 40 °C\nRAID-Verbünde: System: RAID 1 (nicht vollständig)\nLaufwerke: 1I:1:1: 1,9 TB, Restlebensdauer 96 % · 1I:1:2: 1,9 TB, Restlebensdauer 96 % (ausgefallen) · 1I:1:3: 4 TB\nSpeicher-Controller: HPE Smart Array P408i-a SR Gen10\nAkkus: des RAID-Controllers: Warnung\nArbeitsspeicher: 64 GB\nProzessoren: Intel(R) Xeon(R) Silver 4208\nProtokoll 26.12.2026 06:00: Drive failure detected (Port 1I Box 1 Bay 2)."
+  }
+ },
+ {
+  "name": "redfish-subsystem",
+  "source": "redfish-subsystem.json",
+  "settings": {},
+  "result": {
+   "status": "Ok",
+   "message": "Alles in Ordnung · Zuluft 24 °C · 305,4 W",
+   "values": {
+    "fan": 22,
+    "faults": 0,
+    "inlet": 24,
+    "log": 0,
+    "power": 305.4
+   },
+   "detail": "Lenovo ThinkSystem SR650 V4 · Seriennummer JTEST002 · BIOS IHE1TEST · Lenovo XClarity Controller 3 IHX4TEST · über Redfish\nNetzteile: PSU 1 · PSU 2\nLüfter: Fan 1 Front: 22 %\nTemperaturen: Ambient Temp: 24 °C · CPU 1 Temp: 51,5 °C\nArbeitsspeicher: DIMM 1: 32 GB\nProzessoren: 1: Xeon 6"
+  }
+ },
+ {
+  "name": "ribcl-ilo4",
+  "source": "ribcl-ilo4.txt",
+  "settings": {},
+  "result": {
+   "status": "Error",
+   "message": "Lüfter Fan Block 2: steht · RAID-Verbund 01: nicht vollständig",
+   "values": {
+    "fan": 21,
+    "faults": 2,
+    "inlet": 23,
+    "log": 0,
+    "power": 118
+   },
+   "detail": "HPE ProLiant DL360p Gen8 · Seriennummer CZ2TEST001 · iLO 4 2.82 · über RIBCL\nNetzteile: Power Supply 1 · Power Supply 2\nLüfter: Fan Block 1: 21 % · Fan Block 2: 0 % (steht)\nTemperaturen: 01-Inlet Ambient: 23 °C · 02-CPU 1: 40 °C\nRAID-Verbünde: 01: RAID 1 (nicht vollständig)\nLaufwerke: Port 1I Box 1 Bay 1: 931 GB · Port 1I Box 1 Bay 2: 931 GB\nSpeicher-Controller: Controller on System Board\nArbeitsspeicher: CPU 1 DIMM 1: 8 GB\nProzessoren: Proc 1: Intel(R) Xeon(R) CPU E5-2620 0 @ 2.00GHz"
+  }
+ },
+ {
+  "name": "ipmi",
+  "source": "ipmi.txt",
+  "settings": {},
+  "result": {
+   "status": "Error",
+   "message": "Netzteil PS2: kein Strom · Lüfter FAN2: steht · Redundanz der Netzteile: verloren · Laufwerk Drive 0: Ausfall angekündigt · Protokoll: FAN2: dreht zu langsam · Weitere im Protokoll: 1",
+   "values": {
+    "faults": 4,
+    "inlet": 24,
+    "log": 2,
+    "power": 154
+   },
+   "detail": "Supermicro SYS-6029P · Seriennummer C0TEST0001 · BMC 3.41 · über IPMI\nNetzteile: PS1 · PS2: kein Strom\nRedundanz der Netzteile: verloren\nSpannungen: P12V: 12 V\nLüfter: FAN1: 5400 U/min · FAN2: 0 U/min (steht)\nTemperaturen: Inlet Temp: 24 °C · CPU1 Temp: 48 °C\nLaufwerke: Drive 0: Ausfall angekündigt\nArbeitsspeicher: DIMM A1\nProzessoren: CPU1\nProtokoll 26.12.2026 09:12: FAN2: dreht zu langsam\nProtokoll 26.12.2026 09:10: PS2 Status: kein Strom"
+  }
+ },
+ {
+  "name": "ohne Netzteile und Protokoll",
+  "source": "redfish-dell.json",
+  "settings": {
+   "power": "false",
+   "log": "false"
+  },
+  "result": {
+   "status": "Warning",
+   "message": "Laufwerk Solid State Disk 0:1:1: Ausfall angekündigt",
+   "values": {
+    "faults": 1,
+    "inlet": 21,
+    "life": 8,
+    "log": 0,
+    "power": 182
+   },
+   "detail": "Dell Inc. PowerEdge R640 · Seriennummer AB12CD3 · BIOS 2.19.1 · iDRAC 7.00.00.171 · über Redfish\nNetzteile: PS1: 176 W · PS2: 0 W (kein Strom)\nRedundanz der Netzteile: verloren\nSpannungen: CPU1 VCORE PG: 1 V\nLüfter: System Board Fan1: 6120 U/min · System Board Fan2: 6240 U/min\nTemperaturen: System Board Inlet Temp: 21 °C · CPU1 Temp: 48 °C\nRAID-Verbünde: System: RAID1\nLaufwerke: Solid State Disk 0:1:0: 960 GB, Restlebensdauer 97 % · Solid State Disk 0:1:1: 960 GB, Restlebensdauer 8 % (Ausfall angekündigt)\nSpeicher-Controller: PERC H730P Mini\nArbeitsspeicher: 64 GB\nProzessoren: Intel(R) Xeon(R) Silver 4210"
+  }
+ },
+ {
+  "name": "ausgelassene Bauteile",
+  "source": "snmp-dell.txt",
+  "settings": {
+   "skip": "PS2; Redundanz*, solid state disk*"
+  },
+  "result": {
+   "status": "Warning",
+   "message": "Protokoll: The input power for power supply 2 has been lost.",
+   "values": {
+    "faults": 0,
+    "inlet": 21,
+    "life": 8,
+    "log": 1,
+    "power": 182
+   },
+   "detail": "Dell PowerEdge R640 · Seriennummer AB12CD3 · BIOS 2.19.1 · iDRAC 7.00.00.171 · über SNMP\nNetzteile: PS1 · PS2: kein Strom\nRedundanz der Netzteile: verloren\nSpannungen: CPU1 VCORE PG\nLüfter: System Board Fan1: 6120 U/min · System Board Fan2: 6000 U/min\nTemperaturen: System Board Inlet Temp: 21 °C · System Board Exhaust Temp: 31,5 °C · CPU1 Temp: 48 °C\nRAID-Verbünde: System\nLaufwerke: Solid State Disk 0:1:0: 959 GB, Restlebensdauer 97 % · Solid State Disk 0:1:1: 959 GB, Restlebensdauer 8 % (Ausfall angekündigt) · Physical Disk 0:1:2: 2 TB\nSpeicher-Controller: PERC H730P Mini\nAkkus: Battery on Integrated RAID Controller 1 · System Board CMOS Battery\nArbeitsspeicher: DIMM Socket A1 · DIMM Socket A2\nProzessoren: CPU.Socket.1: Intel(R) Xeon(R) Silver 4210\nProtokoll 26.12.2026 09:30: The input power for power supply 2 has been lost."
+  }
+ },
+ {
+  "name": "ohne Laufwerke",
+  "source": "redfish-hpe.json",
+  "settings": {
+   "storage": "false",
+   "log": "false"
+  },
+  "result": {
+   "status": "Ok",
+   "message": "Alles in Ordnung · Zuluft 20 °C · 143 W",
+   "values": {
+    "fan": 31,
+    "faults": 0,
+    "inlet": 20,
+    "life": 96,
+    "log": 0,
+    "power": 143
+   },
+   "detail": "HPE ProLiant DL380 Gen10 · Seriennummer CZ1TEST001 · BIOS U30 v2.68 · iLO 5 v2.72 · über Redfish\nNetzteile: 1: 75 W · 2: 68 W\nLüfter: Fan 1: 23 % · Fan 2: 31 %\nTemperaturen: 01-Inlet Ambient: 20 °C · 02-CPU 1: 40 °C\nRAID-Verbünde: System: RAID 1 (nicht vollständig)\nLaufwerke: 1I:1:1: 1,9 TB, Restlebensdauer 96 % · 1I:1:2: 1,9 TB, Restlebensdauer 96 % (ausgefallen) · 1I:1:3: 4 TB\nSpeicher-Controller: HPE Smart Array P408i-a SR Gen10\nAkkus: des RAID-Controllers: Warnung\nArbeitsspeicher: 64 GB\nProzessoren: Intel(R) Xeon(R) Silver 4208"
+  }
+ },
+ {
+  "name": "nur Laufwerke",
+  "source": "ipmi.txt",
+  "settings": {
+   "power": "false",
+   "fans": "false",
+   "log": "false"
+  },
+  "result": {
+   "status": "Warning",
+   "message": "Laufwerk Drive 0: Ausfall angekündigt",
+   "values": {
+    "faults": 1,
+    "inlet": 24,
+    "log": 0,
+    "power": 154
+   },
+   "detail": "Supermicro SYS-6029P · Seriennummer C0TEST0001 · BMC 3.41 · über IPMI\nNetzteile: PS1 · PS2: kein Strom\nRedundanz der Netzteile: verloren\nSpannungen: P12V: 12 V\nLüfter: FAN1: 5400 U/min · FAN2: 0 U/min (steht)\nTemperaturen: Inlet Temp: 24 °C · CPU1 Temp: 48 °C\nLaufwerke: Drive 0: Ausfall angekündigt\nArbeitsspeicher: DIMM A1\nProzessoren: CPU1"
+  }
+ }
+]

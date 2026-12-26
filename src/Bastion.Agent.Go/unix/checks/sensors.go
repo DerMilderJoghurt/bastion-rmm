@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"bastion-agent/logs"
+	"bastion-agent/unix/bmc"
 )
 
 // Sensoren kommen als unterschriebenes Paket vom eigenen Server. Darin stecken eine Beschreibung mit Messwerten und Grenzwerten, die für jeden
@@ -42,7 +43,13 @@ func (i input) number(key string, usual float64) float64 {
 type measure func(ctx context.Context, in input) Reading
 
 // builtIn sind die Sensoren dieses Agents. Ein neuer im Katalog des Servers braucht hier ein Gegenstück.
-var builtIn = map[string]measure{"ping": ping, "line": line, "service": service, "certificate": certificate, "dns": dns, "dhcp": dhcp}
+var builtIn = map[string]measure{"ping": ping, "line": line, "service": service, "certificate": certificate, "dns": dns, "dhcp": dhcp, "hardware": hardware}
+
+// hardware fragt die Fernwartungskarte eines Servers, siehe unix/bmc.
+func hardware(ctx context.Context, in input) Reading {
+	r := bmc.Measure(ctx, in)
+	return Reading{Message: r.Message, Values: r.Values, Status: Status(r.Status), Detail: r.Detail}
+}
 
 const (
 	maxPackage = 4 << 20

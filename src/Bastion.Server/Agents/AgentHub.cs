@@ -370,7 +370,7 @@ public sealed class AgentHub(
             && (inventory.OsPlatform == "macos" || HealthStore.Parse(await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.HealthJson).FirstOrDefaultAsync())?.Desktop == true))
             await Clients.Caller.OfferTools([screen]);
         if (offer is null && PackageRepositories.Supports(inventory.OsPlatform, inventory.AgentVersion) && await packages.ForAsync(db, id, Context.ConnectionAborted) is { } setup) await packages.SendAsync(Clients.Caller, id, setup);
-        if (offer is null && inventory.Small is null && Checks.CheckService.Supports(inventory.AgentVersion)) await Part("Checks", () => checks.SendAsync(db, Clients.Caller, id, Context.ConnectionAborted));
+        if (offer is null && SmallAgents.Measures(SmallAgents.Write(inventory.Small)) && Checks.CheckService.Supports(inventory.AgentVersion)) await Part("Checks", () => checks.SendAsync(db, Clients.Caller, id, Context.ConnectionAborted));
         var ui = await interfaces.ForAsync(db, id, Context.ConnectionAborted);
         if (offer is null && ui is not null) await Clients.Caller.ConfigureInterface(ui);
         var chat = offer is null && AgentFeatures.Supports(inventory.AgentVersion, AgentFeatures.ChatMinVersion) ? await chats.ConfigAsync(db, id, Context.ConnectionAborted) : null;

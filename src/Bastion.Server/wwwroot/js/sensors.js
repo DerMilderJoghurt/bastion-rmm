@@ -97,7 +97,7 @@
         const shown = (x, v) => x.type === 'switch' ? v === 'true' ? 'an' : 'aus' : x.type === 'choice' ? x.choices?.find(c => c.value === v)?.label ?? v : v ? `${x.type === 'number' ? num(v) : v}${x.unit ? ` ${x.unit}` : ''}` : '–';
         const list = el('dl', 'sn-starts'), add = (name, value) => list.append(el('div', null, el('dt', null, name), el('dd', null, value)));
         add('Ausführungs-Takt', s.every);
-        for (const x of f.fields) if (x.key !== f.subject) add(x.label, shown(x, from.settings[x.key]));
+        for (const x of f.fields) if (x.key !== f.subject && !x.secret) add(x.label, shown(x, from.settings[x.key]));
         for (const l of f.limits) add(l.label, from.limits[l.key] != null ? num(from.limits[l.key]) + unit(l) : 'aus');
         add('Erst melden', from.confirm === 1 ? 'Sofort, nach der ersten Messung' : `Nach ${from.confirm} Messungen in Folge`);
         if (from.silent) add('Alarm auslösen', 'aus');

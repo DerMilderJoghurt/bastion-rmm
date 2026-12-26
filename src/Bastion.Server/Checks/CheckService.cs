@@ -35,7 +35,7 @@ public sealed record DeviceCheck(CheckEntity Check, CheckPackageEntity? Package,
 /// Checks (ab 0.76.0): was auf welchem Gerät läuft, wie es dorthin kommt und was mit den Ergebnissen passiert. Ein Gerät hat seine eigenen Checks und die aus allen
 /// Paketen, deren Zuweisung auf es zutrifft.
 /// </summary>
-public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker tracker, IHubContext<AgentHub, IAgentHubClient> hub, IServiceScopeFactory scopes, LogRetention retention, ScheduleZones zones, TimeProvider time, ILogger<CheckService> logger, Topology.Dependencies dependencies)
+public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker tracker, IHubContext<AgentHub, IAgentHubClient> hub, IServiceScopeFactory scopes, LogRetention retention, ScheduleZones zones, TimeProvider time, ILogger<CheckService> logger, Topology.Dependencies dependencies, CheckSecrets secrets)
 {
     /// <summary>Was jedes Gerät zuletzt bekommen hat, als Prüfsumme.</summary>
     private readonly ConcurrentDictionary<Guid, string> _sent = new();
@@ -319,7 +319,13 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
         return dto with { Id = c.Slot };
     }
 
-    public CheckDto Describe(CheckEntity c) => Describe(c, sensors.Find(c.Sensor));
+    /// <summary>Mit lesbaren Kennwörtern, denn der Agent braucht sie. Das gehört in keine Antwort an den Browser und in kein Protokoll.</summary>
+    public CheckDto Describe(CheckEntity c)
+    {
+        var sensor = sensors.Find(c.Sensor);
+        var dto = Describe(c, sensor);
+        return dto with { Settings = secrets.Reveal(sensor, dto.Settings) };
+    }
 
     public static CheckDto Describe(CheckEntity c, SensorManifest? sensor)
     {
@@ -573,7 +579,20 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
     /// <returns>Problem in Worten oder null.</returns>
     public string? Fill(CheckEntity check, Input input)
     {
-        return sensors.Find(input.Sensor ?? check.Sensor) is { } sensor ? Fill(sensor, check, input) : "Diesen Sensor gibt es nicht.";
+        if (sensors.Find(input.Sensor ?? check.Sensor) is not { } sensor) return "Diesen Sensor gibt es nicht.";
+        if (!CheckSecrets.Any(sensor)) return Fill(sensor, check, input);
+        var (hidden, problem) = secrets.Seal(sensor, input.Settings ?? []);
+        if ((problem ?? Fill(CheckSecrets.Open(sensor), check, input)) is { } wrong) return wrong;
+        check.Settings = check.Settings.Concat(hidden).ToDictionary(s => s.Key, s => s.Value);
+        return null;
+    }
+
+    /// <summary>Verschlüsselt die Kennwörter, bevor die Angaben im Editor eines Pakets auf das Speichern warten.</summary>
+    public (Dictionary<string, string>? Settings, string? Problem) Seal(Input input)
+    {
+        if (sensors.Find(input.Sensor) is not { } sensor) return (null, "Diesen Sensor gibt es nicht.");
+        var (hidden, problem) = secrets.Seal(sensor, input.Settings ?? []);
+        return problem is null ? ((CheckSecrets.Strip(sensor, input.Settings) ?? []).Concat(hidden).ToDictionary(s => s.Key, s => s.Value), null) : (null, problem);
     }
 
     internal static string? Fill(SensorManifest sensor, CheckEntity check, Input input)
@@ -657,7 +676,9 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
         if (sensors.Find(to.Sensor) is { } sensor)
         {
             string Value(SensorField f, CheckEntity c) => c.Settings.GetValueOrDefault(f.Key) is not { Length: > 0 } v ? "" : f.Type switch { "switch" => v == "true" ? "an" : "aus", "choice" => f.Choices?.FirstOrDefault(x => x.Value == v)?.Label ?? v, _ => f.Unit is { } unit ? $"{v} {unit}" : v };
-            foreach (var f in sensor.Fields) Add(f.Label, Value(f, from), Value(f, to));
+            foreach (var f in sensor.Fields)
+                if (!f.Secret) Add(f.Label, Value(f, from), Value(f, to));
+                else if (Value(f, from) is var a && Value(f, to) is var b && a != b) list.Add(CheckSecrets.Changes(f, a, b));
             string Limit(SensorLimit l, CheckEntity c) => c.Limits.TryGetValue(l.Key, out var v) ? $"{SensorRules.Number(v)} {sensor.Values.FirstOrDefault(x => x.Key == l.Value)?.Unit}".Trim() : "aus";
             foreach (var l in sensor.Limits) Add(l.Label, Limit(l, from), Limit(l, to));
         }

@@ -7,7 +7,7 @@
         close: 'M6 6l12 12M18 6L6 18', play: 'M7 5l11 7-11 7z', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5', check: 'M3 12l4 4L15 8M12 15l1 1 8-8', warn: 'M12 4l9 16H3zM12 10v4M12 17h.01',
         edit: 'M4 20h4L19 9l-4-4L4 16z', trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.700l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.700l1-1',
         unlink: 'M18.8 13.200l1.2-1.200a4 4 0 0 0-5.7-5.700l-1.2 1.200M5.2 10.800L4 12a4 4 0 0 0 5.7 5.700l1.2-1.200M8 3v3M3 8h3M16 21v-3M21 16h-3', more: 'M5 12h.01M12 12h.01M19 12h.01', box: 'M12 3l8 4.500v9L12 21l-8-4.500v-9zM12 12l8-4.500M12 12v9M12 12L4 7.5',
-        copy: 'M9 9h11v11H9zM5 15H4V4h11v1', plus: 'M12 5v14M5 12h14',
+        copy: 'M9 9h11v11H9zM5 15H4V4h11v1', plus: 'M12 5v14M5 12h14', eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
     };
     const Status = { ok: ['OK', 'ok'], warn: ['Warnung', 'warn'], bad: ['Kritisch', 'bad'], unknown: ['Unbekannt', ''], pending: ['Ausstehend', 'info'], na: ['Nicht verfügbar', 'off'], off: ['Deaktiviert', 'outline'], unchecked: ['Nicht geprüft', 'outline'], quiet: ['Ohne Alarm', 'outline'], setup: ['In Einrichtung', 'warn'] };
     const badge = status => el('span', 'badge ck-status ' + (Status[status] || Status.unknown)[1], (Status[status] || Status.unknown)[0]);
@@ -88,6 +88,12 @@
     const rhythm = (c, all) => c.live ? 'Live' : c.dailyAt ? c.dailyAt.length > 2 && !all ? `${c.dailyAt.length}× täglich` : `täglich um ${c.dailyAt.map(clock).join(', ')}` : Steps.find(s => s[0] === c.intervalSeconds)?.[1] || (c.intervalSeconds % 86400 === 0 ? c.intervalSeconds === 86400 ? 'alle 24 h' : `alle ${c.intervalSeconds / 86400} Tage` : c.intervalSeconds % 3600 === 0 ? `alle ${c.intervalSeconds / 3600} h` : c.intervalSeconds % 60 === 0 ? `alle ${c.intervalSeconds / 60} min` : `alle ${c.intervalSeconds} s`);
     const hintOf = text => { const h = el('span', 'hint', 'i'); h.dataset.tip = text; h.tabIndex = 0; return h; };
     const label = (text, required, hint) => el('span', 'ck-label', text, required && el('b', 'ck-must', ' *'), hint && hintOf(hint));
+    /** Kennwort: Auge zum Nachlesen beim Eintippen, und bei einem gespeicherten ein Kreuz, um es zu entfernen. */
+    function secretBox(field, forget) {
+        const eye = iconButton(Icons.eye, 'Anzeigen', () => { field.type = field.type === 'password' ? 'text' : 'password'; eye.classList.toggle('on', field.type === 'text'); }), box = el('span', 'ck-secret', field, eye);
+        if (forget) { const x = iconButton(Icons.close, 'Gespeichertes entfernen', () => { forget(); x.remove(); field.focus(); }); box.append(x); }
+        return box;
+    }
     const switcher = (on, name) => { const i = el('input'); i.type = 'checkbox'; i.checked = on; i.setAttribute('role', 'switch'); i.setAttribute('aria-label', name); return el('label', 'asg-switch small', i, el('span', 'asg-switch-track')); };
 
     /**
@@ -119,16 +125,21 @@
         const first = el('div', 'ck-page'), second = el('div', 'ck-page'); second.hidden = true;
 
         for (const f of s.fields) {
-            if (o.defaults && f.key === s.subject) continue;
+            if (o.defaults && (f.key === s.subject || f.secret)) continue;
             const value = c ? c.settings[f.key] ?? '' : o.preset?.settings?.[f.key] ?? b.settings[f.key] ?? f.usual ?? '', locked = o.fixed?.[f.key];
-            let field;
+            let field, kept = '';
             if (f.type === 'choice') { field = el('select', 'select'); field.append(...(f.choices || []).map(x => new Option(x.label, x.value))); field.value = value; }
             else if (f.type === 'switch') { field = el('input'); field.type = 'checkbox'; field.checked = value === 'true'; }
+            else if (f.secret) {
+                // Vom gespeicherten Kennwort kennt der Browser nur die verschlüsselte Fassung. Bleibt das Feld leer, geht sie unverändert zurück.
+                kept = value; field = input('', { max: 200, type: 'password' }); field.autocomplete = 'new-password'; field.spellcheck = false;
+                field.placeholder = kept ? 'Gespeichert. Leer lassen, um es zu behalten.' : f.placeholder || '';
+            }
             else { field = input(value, { max: 500 }); if (f.type === 'number') { field.inputMode = 'decimal'; field.value = String(value).replace('.', bastionLang.comma); } if (f.placeholder) field.placeholder = f.placeholder; field.spellcheck = false; }
             field.name = f.key; field.required = f.required && !o.defaults; if (locked) field.disabled = true;
-            readers.push([f.key, () => f.type === 'switch' ? String(field.checked) : f.type === 'number' ? field.value.trim().replace(',', '.') : field.value.trim()]);
+            readers.push([f.key, () => f.type === 'switch' ? String(field.checked) : f.secret ? field.value || kept : f.type === 'number' ? field.value.trim().replace(',', '.') : field.value.trim()]);
             const shown = (f.type === 'switch' ? el('label', 'check', field, label(f.label, false, f.hint))
-                : el('label', 'field' + (f.type === 'number' ? ' half' : ''), label(f.label, field.required && !locked, locked || f.hint), f.unit ? el('span', 'ck-unit', field, el('em', null, f.unit)) : field));
+                : el('label', 'field' + (f.type === 'number' ? ' half' : ''), label(f.label, field.required && !locked, locked || f.hint), f.unit ? el('span', 'ck-unit', field, el('em', null, f.unit)) : f.secret ? secretBox(field, kept && (() => { kept = ''; field.placeholder = ''; })) : field));
             shown.dataset.key = f.key; first.append(shown);
         }
         for (const v of s.values.filter(v => s.limits.some(l => l.value === v.key))) {
@@ -167,7 +178,10 @@
             const several = every.value === 'times';
             daily.hidden = !several && every.value !== 'daily'; daily.classList.toggle('several', several); more.hidden = !several || times().length >= 24;
             times().forEach((t, i) => { t.disabled = daily.hidden || !several && i > 0; t.parentElement.hidden = !several && i > 0; t.nextElementSibling.hidden = !several || times().length < 2; }); live.hidden = every.value !== 'live';
-            for (const x of first.children) x.hidden = !live.hidden && x.dataset.key in (s.liveSettings || {});
+            for (const x of first.children) {
+                const only = s.fields.find(f => f.key === x.dataset.key)?.when;
+                x.hidden = !live.hidden && x.dataset.key in (s.liveSettings || {}) || !!only && Object.entries(only).some(([key, values]) => !values.includes(body.elements[key]?.value));
+            }
             const empty = [...body.querySelectorAll('input[required], select[required]')].filter(f => !f.disabled && !f.closest('[hidden]:not(.ck-page)') && !f.value.trim());
             lacking.hidden = !empty.length;
             const names = [...new Set(empty.map(f => bastionSay(f === name ? 'Name' : times().includes(f) ? 'Uhrzeit' : s.fields.find(x => x.key === f.name)?.label || 'Ausführungs-Takt')))];

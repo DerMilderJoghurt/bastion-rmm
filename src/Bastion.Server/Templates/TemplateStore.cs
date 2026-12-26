@@ -20,6 +20,8 @@ public sealed class TemplateStore(BastionDbContext db, CheckService checks, Chec
     public const int Max = 200;
 
     public static string Permission(string kind) => kind == Package ? Permissions.ChecksEdit : Permissions.AssignmentsEdit;
+    /// <summary>Kennwörter kommen in keine Vorlage.</summary>
+    private CheckPackageState Open(CheckPackageState state) => state with { Checks = state.Checks?.ConvertAll(c => c with { Settings = CheckSecrets.Strip(checks.Sensors.Find(c.Sensor), c.Settings) }) };
     private static string Data(object state) => JsonSerializer.Serialize(state, AssignmentState.Options);
     public static CheckPackageState PackageState(string? json)
     {
@@ -79,7 +81,7 @@ public sealed class TemplateStore(BastionDbContext db, CheckService checks, Chec
         if (kind == Package)
         {
             if (await db.CheckPackages.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id, ct) is not { } package) return (null, "Das Check-Paket gibt es nicht mehr.");
-            json = Data(CheckPackageStore.Read(package, await db.Checks.AsNoTracking().Where(c => c.PackageId == id).ToListAsync(ct)) with { Enabled = true, Everywhere = false, Rules = [], Exceptions = [] });
+            json = Data(Open(CheckPackageStore.Read(package, await db.Checks.AsNoTracking().Where(c => c.PackageId == id).ToListAsync(ct))) with { Enabled = true, Everywhere = false, Rules = [], Exceptions = [] });
         }
         else
         {
@@ -111,7 +113,7 @@ public sealed class TemplateStore(BastionDbContext db, CheckService checks, Chec
         if (problem is not null) return problem;
         if (input.Checks?.Count > CheckPackageStore.MaxChecks) return $"Ein Check-Paket kann höchstens {CheckPackageStore.MaxChecks} Checks haben.";
         foreach (var c in input.Checks ?? []) if (checks.Fill(new() { PackageId = Guid.Empty }, c) is { } wrong) return $"„{Validation.Clean(c.Name, 100)}“: {wrong}";
-        return await SaveAsync(Package, key, input.Name, input.Description, Data(input with { Enabled = true, Everywhere = false, Rules = [], Exceptions = [], Description = "", Else = branches.Else }), by, ct);
+        return await SaveAsync(Package, key, input.Name, input.Description, Data(Open(input) with { Enabled = true, Everywhere = false, Rules = [], Exceptions = [], Description = "", Else = branches.Else }), by, ct);
     }
     public async Task<string?> SaveAsync(string key, AssignmentState input, string by, CancellationToken ct)
     {

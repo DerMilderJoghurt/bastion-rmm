@@ -191,16 +191,22 @@
     // ---------------- Checks ----------------
     const checkOf = el => checks.find(c => c.id === el.closest('[data-check]').dataset.check);
     const later = 'Das gilt, sobald du das Paket speicherst.';
+    /** Neu eingegebene Kennwörter verschlüsselt der Server sofort. So steht im Paket und im Entwurf nie eines im Klartext. */
+    async function sealed(v) {
+        if (!sensors.find(s => s.id === v.sensor)?.fields.some(f => f.secret && v.settings[f.key])) return { ok: true, values: v };
+        const r = await C.post(location.pathname + '?handler=Seal', v, true);
+        return r.ok ? { ok: true, values: { ...v, settings: r.settings } } : r;
+    }
     function addCheck(branch) {
         C.pick(sensors, JSON.parse($('[data-cp-plans]').textContent), sensor => C.form({
             title: 'Neuer Check', sensor, check: null, note: window.bastionDom.el('p', 'muted fine', `${bastionSay('Läuft bei:')} ${labelOf(branch)}. ${bastionSay(later)}`), ok: 'Hinzufügen',
-            save: async v => { const c = { ...v, id: uuid(), branch }; checks.push(c); render(); changed(); setTimeout(() => flash('check-' + c.id)); return { ok: true }; },
+            save: async v => { const r = await sealed(v); if (!r.ok) return r; const c = { ...r.values, id: uuid(), branch }; checks.push(c); render(); changed(); setTimeout(() => flash('check-' + c.id)); return { ok: true }; },
         }));
     }
     function editCheck(c) {
         C.form({
             title: c.name, sensor: sensors.find(s => s.id === c.sensor), check: c, note: window.bastionDom.el('p', 'muted fine', later), ok: 'Übernehmen',
-            save: async v => { Object.assign(c, v, { id: c.id, branch: c.branch, enabled: c.enabled, rollout: c.rollout }); render(); changed(); return { ok: true }; },
+            save: async v => { const r = await sealed(v); if (!r.ok) return r; Object.assign(c, r.values, { id: c.id, branch: c.branch, enabled: c.enabled, rollout: c.rollout }); render(); changed(); return { ok: true }; },
         });
     }
     function checkMenu(c, at) {

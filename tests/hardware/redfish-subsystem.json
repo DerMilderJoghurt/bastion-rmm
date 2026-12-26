@@ -1,0 +1,237 @@
+{
+ "/redfish/v1": {
+  "Vendor": "Lenovo",
+  "Systems": {
+   "@odata.id": "/redfish/v1/Systems"
+  },
+  "Chassis": {
+   "@odata.id": "/redfish/v1/Chassis"
+  },
+  "Managers": {
+   "@odata.id": "/redfish/v1/Managers"
+  },
+  "ProtocolFeaturesSupported": {
+   "ExpandQuery": {
+    "ExpandAll": true
+   }
+  }
+ },
+ "/redfish/v1/Systems": {
+  "Members": [
+   {
+    "@odata.id": "/redfish/v1/Systems/1"
+   }
+  ],
+  "Members@odata.count": 1
+ },
+ "/redfish/v1/Managers": {
+  "Members": [
+   {
+    "@odata.id": "/redfish/v1/Managers/1"
+   }
+  ],
+  "Members@odata.count": 1
+ },
+ "/redfish/v1/Managers/1": {
+  "@odata.id": "/redfish/v1/Managers/1",
+  "Model": "Lenovo XClarity Controller 3",
+  "FirmwareVersion": "IHX4TEST",
+  "DateTime": "2026-12-26T09:35:00Z"
+ },
+ "/redfish/v1/Systems/1": {
+  "@odata.id": "/redfish/v1/Systems/1",
+  "Manufacturer": "Lenovo",
+  "Model": "ThinkSystem SR650 V4",
+  "SerialNumber": "JTEST002",
+  "BiosVersion": "IHE1TEST",
+  "PowerState": "On",
+  "Status": {
+   "Health": "OK",
+   "State": "Enabled"
+  },
+  "Processors": {
+   "@odata.id": "/redfish/v1/Systems/1/Processors"
+  },
+  "Memory": {
+   "@odata.id": "/redfish/v1/Systems/1/Memory"
+  },
+  "Links": {
+   "Chassis": [
+    {
+     "@odata.id": "/redfish/v1/Chassis/1"
+    }
+   ]
+  }
+ },
+ "/redfish/v1/Systems/1/Processors": {
+  "Members": [
+   {
+    "@odata.id": "/redfish/v1/Systems/1/Processors/1",
+    "Name": "Processor 1",
+    "Socket": "1",
+    "Model": "Xeon 6",
+    "Status": {
+     "Health": "OK",
+     "State": "Enabled"
+    }
+   }
+  ],
+  "Members@odata.count": 1
+ },
+ "/redfish/v1/Systems/1/Memory": {
+  "Members": [
+   {
+    "@odata.id": "/redfish/v1/Systems/1/Memory/1",
+    "Name": "DIMM 1",
+    "CapacityMiB": 32768,
+    "Status": {
+     "Health": "OK",
+     "State": "Enabled"
+    }
+   },
+   {
+    "@odata.id": "/redfish/v1/Systems/1/Memory/2",
+    "Name": "DIMM 2",
+    "CapacityMiB": 0,
+    "Status": {
+     "State": "Absent"
+    }
+   }
+  ],
+  "Members@odata.count": 2
+ },
+ "/redfish/v1/Chassis/1": {
+  "@odata.id": "/redfish/v1/Chassis/1",
+  "ThermalSubsystem": {
+   "@odata.id": "/redfish/v1/Chassis/1/ThermalSubsystem"
+  },
+  "PowerSubsystem": {
+   "@odata.id": "/redfish/v1/Chassis/1/PowerSubsystem"
+  },
+  "Sensors": {
+   "@odata.id": "/redfish/v1/Chassis/1/Sensors"
+  },
+  "EnvironmentMetrics": {
+   "@odata.id": "/redfish/v1/Chassis/1/EnvironmentMetrics"
+  }
+ },
+ "/redfish/v1/Chassis/1/ThermalSubsystem": {
+  "Fans": {
+   "@odata.id": "/redfish/v1/Chassis/1/ThermalSubsystem/Fans"
+  },
+  "ThermalMetrics": {
+   "@odata.id": "/redfish/v1/Chassis/1/ThermalSubsystem/ThermalMetrics"
+  },
+  "FanRedundancy": [
+   {
+    "Status": {
+     "Health": "OK",
+     "State": "Enabled"
+    }
+   }
+  ]
+ },
+ "/redfish/v1/Chassis/1/ThermalSubsystem/Fans": {
+  "Members": [
+   {
+    "@odata.id": "x",
+    "Name": "Fan 1 Front",
+    "SpeedPercent": {
+     "Reading": 22,
+     "SpeedRPM": 5400
+    },
+    "Status": {
+     "Health": "OK",
+     "State": "Enabled"
+    }
+   }
+  ],
+  "Members@odata.count": 1
+ },
+ "/redfish/v1/Chassis/1/ThermalSubsystem/ThermalMetrics": {
+  "TemperatureSummaryCelsius": {
+   "Intake": {
+    "Reading": 24
+   }
+  }
+ },
+ "/redfish/v1/Chassis/1/Sensors": {
+  "Members": [
+   {
+    "@odata.id": "a",
+    "Name": "Ambient Temp",
+    "ReadingType": "Temperature",
+    "Reading": 24,
+    "Status": {
+     "Health": "OK",
+     "State": "Enabled"
+    }
+   },
+   {
+    "@odata.id": "b",
+    "Name": "CPU 1 Temp",
+    "ReadingType": "Temperature",
+    "Reading": 51.5,
+    "Thresholds": {
+     "UpperCaution": {
+      "Reading": 90
+     }
+    },
+    "Status": {
+     "Health": "OK",
+     "State": "Enabled"
+    }
+   },
+   {
+    "@odata.id": "c",
+    "Name": "PSU 1 Volt",
+    "ReadingType": "Voltage",
+    "Reading": 12,
+    "Status": {
+     "Health": "OK",
+     "State": "Enabled"
+    }
+   }
+  ],
+  "Members@odata.count": 3
+ },
+ "/redfish/v1/Chassis/1/PowerSubsystem": {
+  "PowerSupplies": {
+   "@odata.id": "/redfish/v1/Chassis/1/PowerSubsystem/PowerSupplies"
+  },
+  "PowerSupplyRedundancy": [
+   {
+    "Status": {
+     "Health": "OK",
+     "State": "Enabled"
+    }
+   }
+  ]
+ },
+ "/redfish/v1/Chassis/1/PowerSubsystem/PowerSupplies": {
+  "Members": [
+   {
+    "@odata.id": "p1",
+    "Name": "PSU 1",
+    "Status": {
+     "Health": "OK",
+     "State": "Enabled"
+    }
+   },
+   {
+    "@odata.id": "p2",
+    "Name": "PSU 2",
+    "Status": {
+     "Health": "OK",
+     "State": "Enabled"
+    }
+   }
+  ],
+  "Members@odata.count": 2
+ },
+ "/redfish/v1/Chassis/1/EnvironmentMetrics": {
+  "PowerWatts": {
+   "Reading": 305.4
+  }
+ }
+}

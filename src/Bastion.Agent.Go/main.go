@@ -1,3 +1,6 @@
+// Ältere Fernwartungskarten zeigen Zertifikate mit einer negativen Seriennummer, die Go sonst schon beim Lesen ablehnt:
+//go:debug x509negativeserial=1
+
 // Bastion Agent für Systeme, auf denen .NET nicht läuft: OPNsense und andere mit FreeBSD, NAS, Router, Linux ohne systemd, 32 Bit.
 // Er spricht dasselbe Protokoll wie der große Agent (src/Bastion.Agent), kann aber weniger. Was er kann, steht in README.md.
 package main

@@ -3,6 +3,25 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.86.0] - 2026-12-26
+
+Agent-Version: 0.90.0, Bastion Connect: 1.17.2 (unverändert).
+
+**Vor dem Update beachten:**
+- Unter Windows misst der neue Sensor schon mit dem Agent 0.87.0. Linux, macOS, FreeBSD und NAS brauchen den Agent 0.90.0.
+
+### Neu
+- **Sensor „Serverhardware“**: Fragt die Fernwartungskarte eines Servers nach Netzteilen, Lüftern, Temperaturen, Laufwerken, RAID, Arbeitsspeicher, Prozessoren, Gesamtzustand und dem Hardwareprotokoll. Geht mit HPE iLO, Dell iDRAC, Fujitsu iRMC, Lenovo XClarity, IBM IMM, Supermicro und anderen Karten. Bastion liest nur und ändert nichts.
+- **Vier Wege zur Karte**: Redfish, die eigene Schnittstelle von iLO 2 bis 4, IPMI 2.0 und SNMP v1, v2c und v3. „Automatisch“ nimmt den ersten, auf dem die Karte antwortet.
+- Zulufttemperatur, Verbrauch, schnellster Lüfter und Restlebensdauer der SSDs stehen im Verlauf. Für Zuluft, Verbrauch und Restlebensdauer gibt es eigene Grenzwerte.
+- Einzelne Bauteile und ganze Bereiche lassen sich vom Alarm ausnehmen, zum Beispiel ein bewusst leeres Netzteil.
+- **Vorlage** „Fernwartungskarte (iLO, iDRAC, iRMC)“ für Check-Pakete. Ist die Karte als Netzwerkgerät angelegt, bleibt die Adresse leer, und ein Paket reicht für viele Karten.
+- **Kennwörter in Checks**: Sensoren können jetzt Kennwortfelder haben. Bastion speichert sie verschlüsselt und zeigt sie nicht wieder an, auch nicht im Verlauf der Änderungen, in Vorlagen und in Entwürfen. Ändert sich die Adresse im Check, ist das Kennwort neu einzugeben.
+- Felder im Check, die zur gewählten Abfrage nicht passen, blendet der Dialog aus.
+
+### Behoben
+- Linux, macOS, FreeBSD und NAS bekamen einen geänderten Check nicht, wenn das Gerät bei der Änderung ausgeschaltet war oder der Server danach neu startete. Jetzt schickt Bastion ihnen die Checks bei jeder Anmeldung, wie bisher schon unter Windows.
+
 ## [0.85.0] - 2026-12-26
 
 Agent-Version: 0.89.0, Bastion Connect: 1.17.2 (unverändert). Beim ersten Start erweitert Bastion die Datenbank.

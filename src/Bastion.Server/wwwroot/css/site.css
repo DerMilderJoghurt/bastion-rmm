@@ -4738,6 +4738,9 @@ a.ck-src:hover { background: color-mix(in srgb, #8b5cf6 36%, transparent); }
 .ck-unit { position: relative; display: block; }
 .modal .field .ck-unit input, .ck-unit input { width: 100%; padding-right: 38px; }
 .ck-unit em { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-style: normal; font-size: 12px; color: var(--muted); pointer-events: none; }
+.ck-secret { position: relative; display: flex; align-items: center; gap: 4px; }
+.modal .field .ck-secret input { flex: 1; width: auto; min-width: 0; }
+.ck-secret .icon-button.on { color: var(--brand); }
 .ck-limits { display: grid; gap: 8px; padding: 11px 13px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
 .ck-limit { display: grid; grid-template-columns: auto 1fr 150px; align-items: center; gap: 11px; }
 .ck-limit .asg-switch { height: 24px; }

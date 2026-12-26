@@ -62,7 +62,7 @@ public sealed class SensorStarts(TimeProvider time)
     {
         var check = new CheckEntity();
         // Was jeder Check für sich braucht, darf hier leer sein.
-        var open = m with { Fields = [.. m.Fields.Where(f => f.Key != m.Subject).Select(f => f with { Required = false })] };
+        var open = m with { Fields = [.. m.Fields.Where(f => f.Key != m.Subject && !f.Secret).Select(f => f with { Required = false })] };
         if (CheckService.Fill(open, check, input with { Name = m.Name }) is { } problem) return problem;
         await StoreAsync(db, m.Id, new(check.IntervalSeconds, check.DailyAt, check.CatchUp, check.Live, check.Settings, check.Limits, check.Confirm, check.Silent, [.. m.Limits.Select(l => l.Key)], time.GetUtcNow(), by), ct);
         return null;

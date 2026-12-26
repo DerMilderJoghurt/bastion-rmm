@@ -32,8 +32,10 @@ public sealed record SensorManifest(int Format, int Api, string Id, string Name,
 /// <summary>Ein Feld im Reiter „Einstellungen“.</summary>
 /// <param name="Type">text, host, number, switch oder choice.</param>
 /// <param name="Choices">Nur bei „choice“: Wert und Beschriftung.</param>
+/// <param name="Secret">Kennwort (ab 0.86.0). Der Server speichert es verschlüsselt und zeigt es niemandem mehr. Nur bei „text“.</param>
+/// <param name="When">Das Feld steht nur im Dialog, wenn diese Auswahlfelder einen der Werte haben (ab 0.86.0). Ohne den Haken bei „Required“, weil ältere Server es immer zeigen.</param>
 public sealed record SensorField(string Key, string Label, string Type, string? Default = null, bool Required = false, double? Min = null, double? Max = null, string? Unit = null,
-    string? Hint = null, string? Placeholder = null, IReadOnlyList<SensorChoice>? Choices = null);
+    string? Hint = null, string? Placeholder = null, IReadOnlyList<SensorChoice>? Choices = null, bool Secret = false, IReadOnlyDictionary<string, IReadOnlyList<string>>? When = null);
 public sealed record SensorChoice(string Value, string Label);
 
 public sealed record SensorValue(string Key, string Label, string? Unit = null, int Decimals = 0);

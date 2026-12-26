@@ -1,0 +1,322 @@
+{
+ "/redfish/v1": {
+  "Vendor": "Dell",
+  "Systems": {
+   "@odata.id": "/redfish/v1/Systems"
+  },
+  "Chassis": {
+   "@odata.id": "/redfish/v1/Chassis"
+  },
+  "Managers": {
+   "@odata.id": "/redfish/v1/Managers"
+  },
+  "ProtocolFeaturesSupported": {
+   "ExpandQuery": {
+    "ExpandAll": true,
+    "Levels": true,
+    "MaxLevels": 1,
+    "NoLinks": true
+   }
+  }
+ },
+ "/redfish/v1/Systems": {
+  "Members": [
+   {
+    "@odata.id": "/redfish/v1/Systems/System.Embedded.1"
+   }
+  ],
+  "Members@odata.count": 1
+ },
+ "/redfish/v1/Managers": {
+  "Members": [
+   {
+    "@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1"
+   }
+  ],
+  "Members@odata.count": 1
+ },
+ "/redfish/v1/Managers/iDRAC.Embedded.1": {
+  "@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1",
+  "Id": "iDRAC.Embedded.1",
+  "Model": "14G Monolithic",
+  "FirmwareVersion": "7.00.00.171",
+  "DateTime": "2026-12-26T10:35:00+01:00",
+  "LogServices": {
+   "@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1/LogServices"
+  }
+ },
+ "/redfish/v1/Systems/System.Embedded.1": {
+  "@odata.id": "/redfish/v1/Systems/System.Embedded.1",
+  "Manufacturer": "Dell Inc.",
+  "Model": "PowerEdge R640",
+  "SKU": "AB12CD3",
+  "SerialNumber": "CNTEST0000001",
+  "BiosVersion": "2.19.1",
+  "PowerState": "On",
+  "Status": {
+   "Health": "Critical",
+   "HealthRollup": "Critical",
+   "State": "Enabled"
+  },
+  "MemorySummary": {
+   "TotalSystemMemoryGiB": 64,
+   "Status": {
+    "HealthRollup": "OK"
+   }
+  },
+  "ProcessorSummary": {
+   "Model": "Intel(R) Xeon(R) Silver 4210",
+   "Count": 1,
+   "Status": {
+    "HealthRollup": "OK"
+   }
+  },
+  "Storage": {
+   "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Storage"
+  },
+  "Links": {
+   "Chassis": [
+    {
+     "@odata.id": "/redfish/v1/Chassis/System.Embedded.1"
+    }
+   ]
+  }
+ },
+ "/redfish/v1/Systems/System.Embedded.1/Storage": {
+  "Members": [
+   {
+    "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1-1"
+   }
+  ],
+  "Members@odata.count": 1
+ },
+ "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1-1": {
+  "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1-1",
+  "Name": "PERC H730P Mini",
+  "StorageControllers": [
+   {
+    "Name": "PERC H730P Mini",
+    "Status": {
+     "Health": "OK",
+     "State": "Enabled"
+    }
+   }
+  ],
+  "Drives": [
+   {
+    "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1-1/Drives/Disk.Bay.0"
+   },
+   {
+    "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1-1/Drives/Disk.Bay.1"
+   }
+  ],
+  "Volumes": {
+   "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1-1/Volumes"
+  },
+  "Status": {
+   "Health": "OK",
+   "State": "Enabled"
+  }
+ },
+ "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1-1/Drives/Disk.Bay.0": {
+  "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1-1/Drives/Disk.Bay.0",
+  "Id": "Disk.Bay.0",
+  "Name": "Solid State Disk 0:1:0",
+  "CapacityBytes": 959656755200,
+  "MediaType": "SSD",
+  "SerialNumber": "S1TEST000000",
+  "PredictedMediaLifeLeftPercent": 97,
+  "FailurePredicted": false,
+  "Status": {
+   "Health": "OK",
+   "State": "Enabled"
+  }
+ },
+ "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1-1/Drives/Disk.Bay.1": {
+  "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1-1/Drives/Disk.Bay.1",
+  "Id": "Disk.Bay.1",
+  "Name": "Solid State Disk 0:1:1",
+  "CapacityBytes": 959656755200,
+  "MediaType": "SSD",
+  "SerialNumber": "S1TEST000001",
+  "PredictedMediaLifeLeftPercent": 8,
+  "FailurePredicted": true,
+  "Status": {
+   "Health": "OK",
+   "State": "Enabled"
+  }
+ },
+ "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1-1/Volumes": {
+  "Members": [
+   {
+    "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1-1/Volumes/1",
+    "Id": "1",
+    "Name": "System",
+    "RAIDType": "RAID1",
+    "Status": {
+     "Health": "OK",
+     "State": "Enabled"
+    }
+   }
+  ],
+  "Members@odata.count": 1
+ },
+ "/redfish/v1/Chassis/System.Embedded.1": {
+  "@odata.id": "/redfish/v1/Chassis/System.Embedded.1",
+  "Thermal": {
+   "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/Thermal"
+  },
+  "Power": {
+   "@odata.id": "/redfish/v1/Chassis/System.Embedded.1/Power"
+  }
+ },
+ "/redfish/v1/Chassis/System.Embedded.1/Thermal": {
+  "Fans": [
+   {
+    "Name": "System Board Fan1",
+    "Reading": 6120,
+    "ReadingUnits": "RPM",
+    "Status": {
+     "Health": "OK",
+     "State": "Enabled"
+    }
+   },
+   {
+    "Name": "System Board Fan2",
+    "Reading": 6240,
+    "ReadingUnits": "RPM",
+    "Status": {
+     "Health": "OK",
+     "State": "Enabled"
+    }
+   }
+  ],
+  "Temperatures": [
+   {
+    "Name": "System Board Inlet Temp",
+    "ReadingCelsius": 21,
+    "PhysicalContext": "SystemBoard",
+    "UpperThresholdCritical": 47,
+    "UpperThresholdNonCritical": 43,
+    "Status": {
+     "Health": "OK",
+     "State": "Enabled"
+    }
+   },
+   {
+    "Name": "CPU1 Temp",
+    "ReadingCelsius": 48,
+    "UpperThresholdCritical": 91,
+    "Status": {
+     "Health": "OK",
+     "State": "Enabled"
+    }
+   },
+   {
+    "Name": "CPU2 Temp",
+    "ReadingCelsius": null,
+    "Status": {
+     "State": "Absent"
+    }
+   }
+  ],
+  "Redundancy": [
+   {
+    "Name": "System Board Fan Redundancy",
+    "Status": {
+     "Health": "OK",
+     "State": "Enabled"
+    }
+   }
+  ]
+ },
+ "/redfish/v1/Chassis/System.Embedded.1/Power": {
+  "PowerControl": [
+   {
+    "Name": "System Power Control",
+    "PowerConsumedWatts": 182
+   }
+  ],
+  "PowerSupplies": [
+   {
+    "Name": "PS1 Status",
+    "PowerInputWatts": 190,
+    "PowerOutputWatts": 176,
+    "LineInputVoltage": 230,
+    "Status": {
+     "Health": "OK",
+     "State": "Enabled"
+    }
+   },
+   {
+    "Name": "PS2 Status",
+    "PowerOutputWatts": 0,
+    "LineInputVoltage": 0,
+    "Status": {
+     "Health": "Critical",
+     "State": "Enabled"
+    }
+   }
+  ],
+  "Redundancy": [
+   {
+    "Name": "System Board PS Redundancy",
+    "Status": {
+     "Health": "Critical",
+     "State": "Enabled"
+    }
+   }
+  ],
+  "Voltages": [
+   {
+    "Name": "CPU1 VCORE PG",
+    "ReadingVolts": 1.0,
+    "Status": {
+     "Health": "OK",
+     "State": "Enabled"
+    }
+   }
+  ]
+ },
+ "/redfish/v1/Managers/iDRAC.Embedded.1/LogServices": {
+  "Members": [
+   {
+    "@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1/LogServices/Lclog"
+   },
+   {
+    "@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1/LogServices/Sel"
+   }
+  ],
+  "Members@odata.count": 2
+ },
+ "/redfish/v1/Managers/iDRAC.Embedded.1/LogServices/Sel": {
+  "@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1/LogServices/Sel",
+  "DateTime": "2026-12-26T10:35:00+01:00",
+  "Entries": {
+   "@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1/LogServices/Sel/Entries"
+  }
+ },
+ "/redfish/v1/Managers/iDRAC.Embedded.1/LogServices/Sel/Entries": {
+  "Members": [
+   {
+    "@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1/LogServices/Sel/Entries/3",
+    "Created": "2026-12-26T10:30:00+01:00",
+    "Message": "The input power for power supply 2 has been lost.",
+    "Severity": "Critical"
+   },
+   {
+    "@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1/LogServices/Sel/Entries/2",
+    "Created": "2026-12-26T10:20:00+01:00",
+    "Message": "The chassis is closed while the power is off.",
+    "Severity": "OK"
+   },
+   {
+    "@odata.id": "/redfish/v1/Managers/iDRAC.Embedded.1/LogServices/Sel/Entries/1",
+    "Created": "2026-11-01T10:20:00+01:00",
+    "Message": "Fan 1 RPM is less than the lower critical threshold.",
+    "Severity": "Critical"
+   }
+  ],
+  "Members@odata.count": 3
+ }
+}

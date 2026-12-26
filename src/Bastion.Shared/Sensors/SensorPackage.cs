@@ -98,7 +98,8 @@ public sealed partial record SensorPackage(SensorManifest Manifest, byte[] Assem
             || !UpdateSignature.IsValidVersion(m.MinServer) || !UpdateSignature.IsValidVersion(m.MinAgent) || m.IntervalSeconds < 60 || m.TimeoutSeconds is < 1 or > 600 || m.LiveSeconds is < 1 or > 300 || m.Confirm is < 1 or > 20
             || m.LiveSettings?.Keys.Any(k => m.Fields?.Any(f => f.Key == k) != true) == true
             || m.Icon is not null && !IconPattern().IsMatch(m.Icon)
-            || m.Fields is null || !Unique(m.Fields.Select(f => f.Key)) || m.Fields.Any(f => !Text(f.Label) || f.Type is not ("text" or "host" or "number" or "switch" or "choice") || f.Type == "choice" && f.Choices is not { Count: > 0 })
+            || m.Fields is null || !Unique(m.Fields.Select(f => f.Key)) || m.Fields.Any(f => !Text(f.Label) || f.Type is not ("text" or "host" or "number" or "switch" or "choice") || f.Type == "choice" && f.Choices is not { Count: > 0 }
+                || f.Secret && (f.Type != "text" || f.Default is not null) || f.When?.Any(w => f.Required || w.Value is not { Count: > 0 } || m.Fields.All(x => x.Key != w.Key || x.Type != "choice")) == true)
             || m.Values is null || !Unique(m.Values.Select(v => v.Key)) || m.Values.Any(v => !Text(v.Label) || v.Decimals is < 0 or > 6)
             || m.Limits is null || !Unique(m.Limits.Select(l => l.Key)) || m.Limits.Any(l => !Text(l.Label) || !values.Contains(l.Value) || l.Level is not ("warning" or "error"))
             || m.Subject is not null && m.Fields.All(f => f.Key != m.Subject)

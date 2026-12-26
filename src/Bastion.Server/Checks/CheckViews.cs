@@ -16,7 +16,7 @@ public static class CheckViews
     public static object Sensor(CheckService checks, SensorManifest m, string? platform = null) => new
     {
         id = m.Id, title = m.Name, category = m.Category, text = m.Description, icon = m.Icon, tags = m.Tags ?? [], interval = m.IntervalSeconds, live = m.LiveSeconds, liveSettings = m.LiveSettings, subject = m.Subject, start = Start(checks.Sensors.Starts.For(m)), own = checks.Sensors.Starts.Own(m.Id) is not null, runs = platform is null || m.Runs(platform),
-        fields = m.Fields.Select(f => new { key = f.Key, label = f.Label, type = f.Type, usual = f.Default, required = f.Required, min = f.Min, max = f.Max, unit = f.Unit, hint = f.Hint, placeholder = f.Placeholder, choices = f.Choices?.Select(c => new { value = c.Value, label = c.Label }) }),
+        fields = m.Fields.Select(f => new { key = f.Key, label = f.Label, type = f.Type, usual = f.Default, required = f.Required, min = f.Min, max = f.Max, unit = f.Unit, hint = f.Hint, placeholder = f.Placeholder, secret = f.Secret, when = f.When, choices = f.Choices?.Select(c => new { value = c.Value, label = c.Label }) }),
         server = m.Server, network = m.Network, values = m.Values.Select(x => new { key = x.Key, label = x.Label, unit = x.Unit, decimals = x.Decimals }),
         limits = m.Limits.Select(l => new { key = l.Key, label = l.Label, value = l.Value, level = l.Level, usual = l.Default, below = l.Below, min = l.Min, max = l.Max }),
         view = new { title = m.View.Title, main = m.View.Main, lines = m.View.Lines.Select(l => new { value = l.Value, label = l.Label }), tiles = m.View.Tiles.Select(t => new { label = t.Label, value = t.Value, of = t.Of }) },

@@ -14374,6 +14374,15 @@
     "Alle Firewalls mit OPNsense, auf denen der Agent läuft": "All firewalls with OPNsense that run the agent",
     "Regeln, NAT, DHCP, DNS, VPN, Verkehr und Sicherungen dieser Firewall": "Rules, NAT, DHCP, DNS, VPN, traffic and backups of this firewall",
     "Gesichert von": "Saved by",
-    "Edition": "Edition"
+    "Edition": "Edition",
+    "Gespeichert. Leer lassen, um es zu behalten.": "Saved. Leave empty to keep it.",
+    "Gespeichertes entfernen": "Remove the saved one",
+    "neu gesetzt": "newly set",
+    "Bitte „{0}“ neu eingeben, das gespeicherte ist nicht mehr lesbar.": "Please enter “{0}” again, the saved one can no longer be read.",
+    "Die Adresse hat sich geändert.": "The address has changed.",
+    "Bitte „{0}“ neu eingeben.": "Please enter “{0}” again.",
+    "Die Adresse hat sich geändert. Bitte „{0}“ neu eingeben.": "The address has changed. Please enter “{0}” again.",
+    "Fernwartungskarte (iLO, iDRAC, iRMC)": "Remote management card (iLO, iDRAC, iRMC)",
+    "Netzteile, Lüfter, Temperaturen, Laufwerke, RAID und Protokoll der Serverhardware": "Power supplies, fans, temperatures, drives, RAID and log of the server hardware"
   }
 }
