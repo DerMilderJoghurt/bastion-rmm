@@ -135,6 +135,12 @@ builder.Services.AddRateLimiter(o =>
         : RateLimitPartition.GetFixedWindowLimiter(
             ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
+    o.AddPolicy(RateLimits.McpToken, ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1) }));
+    o.AddPolicy(RateLimits.McpRegister, ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
     o.AddPolicy(RateLimits.Download, ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
@@ -346,8 +352,10 @@ builder.Services.AddScoped<Bastion.Server.CustomFields.FieldImport>();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<WebAuthn>();
 builder.Services.AddSingleton<SetupState>();
+builder.Services.AddSingleton(tls);
 builder.Services.AddSingleton(new UpkeepFolders(tls));
 builder.Services.AddSingleton<BackupService>();
+builder.Services.AddScoped<EmergencySheet>();
 builder.Services.AddSingleton<UpdateService>();
 builder.Services.AddSingleton<UpdateChecks>();
 builder.Services.AddRazorPages(o =>
@@ -398,6 +406,7 @@ await using (var scope = app.Services.CreateAsyncScope())
     await app.Services.GetRequiredService<ProxySettings>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.Notifications.Notifier>().LoadAsync(db);
     await app.Services.GetRequiredService<AccessGuard>().LoadAsync(db);
+    await app.Services.GetRequiredService<Bastion.Server.Api.McpRules>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.Branding.BrandSettings>().LoadAsync(db);
     await app.Services.GetRequiredService<RebootRules>().LoadAsync(db);
     await app.Services.GetRequiredService<InventorySettings>().LoadAsync(db);
@@ -555,6 +564,7 @@ app.MapGet("/groups/{*rest}", () => Results.Redirect("/settings/roles")).Require
 app.MapRazorPages();
 Bastion.Server.Api.ApiEndpoints.MapApi(app);
 Bastion.Server.Api.McpServer.MapMcp(app);
+Bastion.Server.Api.McpSignIn.MapMcpSignIn(app);
 
 app.MapPost("/logout", async (HttpContext ctx, AuditLog audit, LoginSessions sessions) =>
 {

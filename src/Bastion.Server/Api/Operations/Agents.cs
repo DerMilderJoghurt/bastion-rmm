@@ -87,6 +87,7 @@ public static partial class Operations
         Route("GET", "/server/backups", "list_backups", TagServer, "Sicherungen von Bastion und der laufende Auftrag", "/api/maintenance/").Needs(P.SystemMaintain),
         Route("POST", "/server/backups", "create_backup", TagServer, "Bastion jetzt sichern", "/api/maintenance/backups").Needs(P.SystemMaintain).Hint("Das Kennwort braucht man zum Einspielen, Bastion speichert es nicht. „password2“ wiederholt es."),
         Route("DELETE", "/server/backups", "delete_backups", TagServer, "Sicherungen löschen", "/api/maintenance/backups/delete").Needs(P.SystemMaintain).Risky(),
+        Route("GET", "/server/emergency-sheet", "download_emergency_sheet", TagServer, "Notfallblatt als PDF: Bastion nach einem Totalausfall wiederherstellen", "/api/maintenance/emergency-sheet").Needs(P.SystemMaintain).File().Hint("Es enthält keine Kennwörter, Schlüssel oder Tokens."),
         Route("POST", "/server/restart", "restart_server", TagServer, "Bastion neu starten", "/api/maintenance/restart").Needs(P.SystemMaintain).Risky(),
         Route("POST", "/server/check-updates", "check_updates", TagServer, "Nach Updates von Bastion und allen Teilen suchen", "/api/maintenance/check-updates").Needs(P.SystemMaintain),
         Route("POST", "/server/update", "update_server", TagServer, "Update von Bastion installieren, vorher entsteht eine Sicherung", "/api/maintenance/update").Needs(P.SystemMaintain).Risky(),

@@ -74,7 +74,8 @@ public sealed class RolesModel(BastionDbContext db, UserService users, UserAcces
         if (await db.Roles.FirstOrDefaultAsync(r => r.Id == id, ct) is not { } role) return RedirectToPage();
         Error = role.IsSystem ? "Die Rolle Administrator lässt sich nicht löschen."
             : await db.Users.AnyAsync(u => u.RoleId == id, ct) ? "Die Rolle hat noch Benutzer. Gib ihnen zuerst eine andere Rolle."
-            : await db.ApiKeys.AnyAsync(k => k.RoleId == id, ct) ? "Die Rolle gehört noch zu einem API-Key. Gib ihm zuerst eine andere Rolle oder entferne ihn." : null;
+            : await db.ApiKeys.AnyAsync(k => k.RoleId == id, ct) ? "Die Rolle gehört noch zu einem API-Key. Gib ihm zuerst eine andere Rolle oder entferne ihn."
+            : await db.McpConnections.AnyAsync(c => c.RoleId == id, ct) ? "Mit der Rolle ist noch ein KI-Programm verbunden. Trenn es zuerst unter „API & MCP“." : null;
         if (Error is not null) return RedirectToPage();
         db.Roles.Remove(role);
         await db.SaveChangesAsync(ct);

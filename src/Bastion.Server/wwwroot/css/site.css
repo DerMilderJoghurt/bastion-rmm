@@ -209,12 +209,12 @@ table.devices { width: 100%; border-collapse: collapse; }
 
 /* ---------- Schaltflächen ---------- */
 button { font: inherit; }
-.button, .command button, .login button {
+.button, .command button, .login button:where(:not(.asg-picker-opt)) {
     display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px;
     font-size: 13px; font-weight: 550; text-decoration: none; cursor: pointer; white-space: nowrap;
 }
-.button, .login button { background: var(--brand); color: var(--on-brand); border: 1px solid transparent; }
-.button:hover, .login button:hover { background: var(--brand-hi); }
+.button, .login button:where(:not(.asg-picker-opt)) { background: var(--brand); color: var(--on-brand); border: 1px solid transparent; }
+.button:hover, .login button:where(:not(.asg-picker-opt)):hover { background: var(--brand-hi); }
 .command button { background: var(--elevated); color: var(--ink); border: 1px solid var(--line); }
 .command button:hover { border-color: var(--faint); }
 
@@ -251,7 +251,7 @@ body.public {
     background: var(--app); color: var(--ink);
 }
 .login input:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
-.login button { justify-content: center; height: 36px; margin-top: 4px; }
+.login button:where(:not(.asg-picker-opt)) { justify-content: center; height: 36px; margin-top: 4px; }
 .error { color: var(--bad); background: var(--bad-soft); border-radius: 8px; padding: 8px 10px; margin: 0; font-size: 13px; }
 
 /* ---------- Kunden, Standorte, Geräte ---------- */
@@ -5432,3 +5432,11 @@ td.mta-notes .badge { margin: 1px 4px 1px 0; }
 .mcp-how .install-field { grid-template-columns: 1fr auto; align-items: start; }
 .mcp-how .install-field code { word-break: normal; overflow-wrap: anywhere; }
 .api-left-out { display: flex; flex-direction: column; gap: 10px; margin: 0; padding-left: 18px; font-size: 13.5px; }
+
+/* ---- KI-Programm verbinden (ab 0.95.0) ---- */
+.consent { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+.consent .login { max-width: 430px; }
+.consent-text { margin: 0; font-size: 14px; }
+.consent .mcp-rules { margin: 0; }
+.consent-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+#programme .api-key-more { margin-top: 14px; }

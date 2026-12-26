@@ -880,6 +880,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_utc");
 
+                    b.Property<bool>("DirectChanges")
+                        .HasColumnType("boolean")
+                        .HasColumnName("direct_changes");
+
                     b.Property<bool>("Disabled")
                         .HasColumnType("boolean")
                         .HasColumnName("disabled");
@@ -3707,6 +3711,162 @@ namespace Bastion.Server.Data.Migrations
                         {
                             t.HasCheckConstraint("ck_maintenance_windows_owner", "num_nonnulls(agent_id, network_device_id, site_id, customer_id) = 1");
                         });
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.McpClientEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ClientId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("client_id");
+
+                    b.Property<DateTimeOffset>("CreatedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_utc");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("RedirectUris")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("redirect_uris");
+
+                    b.Property<byte[]>("SecretHash")
+                        .HasColumnType("bytea")
+                        .HasColumnName("secret_hash");
+
+                    b.HasKey("Id")
+                        .HasName("pk_mcp_clients");
+
+                    b.HasIndex("ClientId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_mcp_clients_client_id");
+
+                    b.HasIndex("CreatedUtc")
+                        .HasDatabaseName("ix_mcp_clients_created_utc");
+
+                    b.ToTable("mcp_clients", (string)null);
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.McpConnectionEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ClientId")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("client_id");
+
+                    b.Property<DateTimeOffset>("CreatedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_utc");
+
+                    b.Property<bool>("DirectChanges")
+                        .HasColumnType("boolean")
+                        .HasColumnName("direct_changes");
+
+                    b.Property<string>("LastIp")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("last_ip");
+
+                    b.Property<DateTimeOffset?>("LastUsedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_used_utc");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(54)
+                        .HasColumnType("character varying(54)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("role_id");
+
+                    b.Property<string>("Target")
+                        .IsRequired()
+                        .HasMaxLength(253)
+                        .HasColumnType("character varying(253)")
+                        .HasColumnName("target");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<long>("Uses")
+                        .HasColumnType("bigint")
+                        .HasColumnName("uses");
+
+                    b.HasKey("Id")
+                        .HasName("pk_mcp_connections");
+
+                    b.HasIndex("Name")
+                        .IsUnique()
+                        .HasDatabaseName("ix_mcp_connections_name");
+
+                    b.HasIndex("RoleId")
+                        .HasDatabaseName("ix_mcp_connections_role_id");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_mcp_connections_user_id");
+
+                    b.ToTable("mcp_connections", (string)null);
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.McpTokenEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ConnectionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("connection_id");
+
+                    b.Property<DateTimeOffset>("ExpiresUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_utc");
+
+                    b.Property<byte[]>("Hash")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("hash");
+
+                    b.Property<bool>("Refresh")
+                        .HasColumnType("boolean")
+                        .HasColumnName("refresh");
+
+                    b.Property<DateTimeOffset?>("UsedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("used_utc");
+
+                    b.HasKey("Id")
+                        .HasName("pk_mcp_tokens");
+
+                    b.HasIndex("ConnectionId")
+                        .HasDatabaseName("ix_mcp_tokens_connection_id");
+
+                    b.HasIndex("ExpiresUtc")
+                        .HasDatabaseName("ix_mcp_tokens_expires_utc");
+
+                    b.ToTable("mcp_tokens", (string)null);
                 });
 
             modelBuilder.Entity("Bastion.Server.Data.MibEntity", b =>
@@ -6904,6 +7064,39 @@ namespace Bastion.Server.Data.Migrations
                         .HasConstraintName("fk_maintenance_windows_sites_site_id");
                 });
 
+            modelBuilder.Entity("Bastion.Server.Data.McpConnectionEntity", b =>
+                {
+                    b.HasOne("Bastion.Server.Data.RoleEntity", "Role")
+                        .WithMany()
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_mcp_connections_roles_role_id");
+
+                    b.HasOne("Bastion.Server.Data.UserEntity", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_mcp_connections_users_user_id");
+
+                    b.Navigation("Role");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.McpTokenEntity", b =>
+                {
+                    b.HasOne("Bastion.Server.Data.McpConnectionEntity", "Connection")
+                        .WithMany("Tokens")
+                        .HasForeignKey("ConnectionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_mcp_tokens_mcp_connections_connection_id");
+
+                    b.Navigation("Connection");
+                });
+
             modelBuilder.Entity("Bastion.Server.Data.MikroTikBackupEntity", b =>
                 {
                     b.HasOne("Bastion.Server.Data.NetworkDeviceEntity", "Device")
@@ -7231,6 +7424,11 @@ namespace Bastion.Server.Data.Migrations
             modelBuilder.Entity("Bastion.Server.Data.CustomerEntity", b =>
                 {
                     b.Navigation("Sites");
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.McpConnectionEntity", b =>
+                {
+                    b.Navigation("Tokens");
                 });
 
             modelBuilder.Entity("Bastion.Server.Data.RoleEntity", b =>

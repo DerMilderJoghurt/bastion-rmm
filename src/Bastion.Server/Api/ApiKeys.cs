@@ -54,7 +54,7 @@ public sealed record ApiKeyInput(string? Name, Guid? Role, DateOnly? Expires, st
 
 /// <summary>Ein Key, wie Liste und API ihn zeigen. Der Key selbst fehlt.</summary>
 public sealed record ApiKeyView(Guid Id, string Name, string Prefix, string State, Guid RoleId, string Role, DateTimeOffset? ExpiresUtc, IReadOnlyList<string> AllowedIps, string? Language, bool Disabled,
-    DateTimeOffset? PauseFromUtc, DateTimeOffset? PauseUntilUtc, IReadOnlyList<ApiKeyWindow> Windows, DateTimeOffset CreatedUtc, string CreatedBy, DateTimeOffset? LastUsedUtc, string LastIp, long Uses, DateTimeOffset? RevokedUtc, string RevokedBy);
+    DateTimeOffset? PauseFromUtc, DateTimeOffset? PauseUntilUtc, IReadOnlyList<ApiKeyWindow> Windows, DateTimeOffset CreatedUtc, string CreatedBy, DateTimeOffset? LastUsedUtc, string LastIp, long Uses, DateTimeOffset? RevokedUtc, string RevokedBy, bool DirectChanges);
 
 /// <summary>API-Keys (ab 0.93.0): anlegen, ändern, prüfen. Ein Key trägt die Rechte seiner Rolle, und niemand gibt damit mehr weiter, als er selbst darf.</summary>
 public sealed class ApiKeys(BastionDbContext db, UserAccess users, AuditLog audit, IDataProtectionProvider protection, LanguageStore languages, TimeProvider time)
@@ -77,7 +77,7 @@ public sealed class ApiKeys(BastionDbContext db, UserAccess users, AuditLog audi
             : Active;
 
     public static ApiKeyView View(ApiKeyEntity k, DateTimeOffset now) => new(k.Id, k.Name, k.Prefix, StateOf(k, now), k.RoleId, k.Role?.Name ?? "", k.ExpiresUtc, Lines(k.AllowedIps), k.Language, k.Disabled, k.PauseFromUtc, k.PauseUntilUtc,
-        ApiKeyWindow.Parse(k.WindowsJson), k.CreatedUtc, k.CreatedBy, k.LastUsedUtc, k.LastIp, k.Uses + Pending.GetValueOrDefault(k.Id), k.RevokedUtc, k.RevokedBy);
+        ApiKeyWindow.Parse(k.WindowsJson), k.CreatedUtc, k.CreatedBy, k.LastUsedUtc, k.LastIp, k.Uses + Pending.GetValueOrDefault(k.Id), k.RevokedUtc, k.RevokedBy, k.DirectChanges);
 
     /// <summary>Der gespeicherte Stand als Eingabe.</summary>
     public static ApiKeyInput InputOf(ApiKeyEntity k) => new(k.Name, k.RoleId, LastDay(k.ExpiresUtc), k.AllowedIps, k.Language, k.Disabled, k.PauseFromUtc?.ToLocalTime().DateTime, k.PauseUntilUtc?.ToLocalTime().DateTime, ApiKeyWindow.Parse(k.WindowsJson));
@@ -106,9 +106,10 @@ public sealed class ApiKeys(BastionDbContext db, UserAccess users, AuditLog audi
     }
 
     // ---- Anlegen und ändern ----
-    public async Task<(ApiKeyEntity? Key, string? Secret, string? Error)> CreateAsync(ApiKeyInput input, CancellationToken ct)
+    /// <param name="direct">Änderungen über den MCP-Server ohne Plan. Das kommt nur aus der Oberfläche: Ein Programm soll es sich nicht selbst erlauben.</param>
+    public async Task<(ApiKeyEntity? Key, string? Secret, string? Error)> CreateAsync(ApiKeyInput input, CancellationToken ct, bool direct = false)
     {
-        var key = new ApiKeyEntity { Id = Guid.CreateVersion7(), CreatedUtc = time.GetUtcNow(), CreatedBy = users.UserName };
+        var key = new ApiKeyEntity { DirectChanges = direct, Id = Guid.CreateVersion7(), CreatedUtc = time.GetUtcNow(), CreatedBy = users.UserName };
         if (await ApplyAsync(key, input, ct) is { } error) return (null, null, error);
         string secret;
         do
@@ -124,13 +125,14 @@ public sealed class ApiKeys(BastionDbContext db, UserAccess users, AuditLog audi
         return (key, secret, null);
     }
 
-    public async Task<string?> UpdateAsync(ApiKeyEntity key, ApiKeyInput input, CancellationToken ct)
+    public async Task<string?> UpdateAsync(ApiKeyEntity key, ApiKeyInput input, CancellationToken ct, bool? direct = null)
     {
         if (key.RevokedUtc is not null) return "Der Key ist widerrufen und lässt sich nicht mehr ändern.";
         if (!await CoversAsync(key.RoleId, ct)) return "Der Key darf mehr als du. Ändern kann ihn nur, wer alle Rechte seiner Rolle hat.";
         if (key.Id == users.ApiKeyId) return "Ein Key kann sich nicht selbst ändern.";
         var before = Describe(key);
         if (await ApplyAsync(key, input, ct) is { } error) { await db.Entry(key).ReloadAsync(ct); return error; }
+        key.DirectChanges = direct ?? key.DirectChanges;
         await db.SaveChangesAsync(ct);
         var after = Describe(key);
         await audit.WriteAsync("apikey.update", Target(key), after == before ? "" : after, ct);
@@ -178,6 +180,7 @@ public sealed class ApiKeys(BastionDbContext db, UserAccess users, AuditLog audi
     {
         var parts = new List<string> { $"Rolle {k.Role?.Name}", LastDay(k.ExpiresUtc) is { } day ? $"gültig bis {day:dd.MM.yyyy}" : "unbegrenzt gültig" };
         if (k.AllowedIps.Length > 0) parts.Add("nur von " + string.Join(", ", Lines(k.AllowedIps)));
+        if (k.DirectChanges) parts.Add("über MCP auch ohne Plan");
         if (k.Disabled) parts.Add("deaktiviert");
         if (k.PauseFromUtc is not null || k.PauseUntilUtc is not null)
             parts.Add("pausiert" + (k.PauseFromUtc is { } f ? $" ab {f.ToLocalTime():dd.MM.yyyy HH:mm}" : "") + (k.PauseUntilUtc is { } u ? $" bis {u.ToLocalTime():dd.MM.yyyy HH:mm}" : ""));
@@ -268,10 +271,10 @@ public sealed class ApiKeys(BastionDbContext db, UserAccess users, AuditLog audi
     }
 
     public static ClaimsPrincipal Principal(ApiKeyEntity key) => new(new ClaimsIdentity(
-        [new(ClaimTypes.Name, UserPrefix + key.Name), new(UserAccess.ApiKeyClaim, key.Id.ToString()), new(UserAccess.ApiRoleClaim, key.RoleId.ToString()), new("bastion:display", UserPrefix + key.Name)], Scheme));
+        [new(ClaimTypes.Name, UserPrefix + key.Name), new(UserAccess.ApiKeyClaim, key.Id.ToString()), new(UserAccess.ApiRoleClaim, key.RoleId.ToString()), new("bastion:display", UserPrefix + key.Name), new(McpDirect.Claim, key.DirectChanges ? "1" : "0")], Scheme));
 
-    /// <summary>Rechte eines Keys für einen vorgemerkten Auftrag. Ist er inzwischen widerrufen, abgelaufen oder deaktiviert, hat er keine mehr.</summary>
+    /// <summary>Rechte eines Keys oder eines verbundenen KI-Programms für einen vorgemerkten Auftrag. Ist der Key inzwischen widerrufen, abgelaufen oder deaktiviert, hat er keine mehr.</summary>
     public static async Task<EffectiveAccess> AccessLaterAsync(BastionDbContext db, Guid id, CancellationToken ct)
         => await db.ApiKeys.AsNoTracking().FirstOrDefaultAsync(k => k.Id == id, ct) is { } key && StateOf(key, DateTimeOffset.UtcNow) is not (Revoked or Expired or Off)
-            ? await UserAccess.RoleAsync(db, key.RoleId, ct) : EffectiveAccess.None;
+            ? await UserAccess.RoleAsync(db, key.RoleId, ct) : await McpConnections.AccessLaterAsync(db, id, ct);
 }

@@ -15,7 +15,7 @@ Eigenes Remote Monitoring & Management: ein Agent für Windows (.NET), Linux und
 - Schwachstellen (CVEs) erkennen und beheben, mit Prüfung am Gerät
 - Benutzer, Rollen, Rechte je Kunde, Zwei-Faktor-Anmeldung und ein Protokoll über alles
 - API mit Swagger für fast alles, was die Oberfläche kann
-- MCP-Server für KI-Assistenten wie Claude, Änderungen erst als Plan
+- MCP-Server für KI-Assistenten wie Claude, Änderungen erst als Plan (einzelne auf Wunsch auch ohne)
 
 > **Stand:** Bastion ist jung und ändert sich schnell. Skripte, Jobs und Patchmanagement fehlen noch, in der Oberfläche steht dort „Folgt“. Die Programme sind nicht mit einem Zertifikat von Microsoft oder Apple signiert, Windows und macOS warnen deshalb beim Installieren von Hand. Der Agent läuft mit vollen Rechten: Probiere ihn erst an Testgeräten aus.
 
@@ -473,6 +473,8 @@ Einstellungen → „Wartung“, mit dem Recht „Wartung und Sicherung“ (`Upk
 - **Sicherung**: eine Datei mit der ganzen Datenbank und allem, was im Volume `server-data` liegt. Dazu gehören Einstellungen, Benutzer, Schlüssel, Verläufe, Agent-Pakete, Erweiterungen, Sprachen und Chat-Dateien. Die Datei ist mit einem Kennwort verschlüsselt (AES-256-GCM, PBKDF2). Ohne das Kennwort lässt sie sich nicht öffnen. Bastion liest jede Sicherung nach dem Erstellen einmal ganz zurück. Sie liegt zuerst auf dem Server, deshalb danach herunterladen und woanders aufheben.
 - **Nicht enthalten** sind die Dateien neben dem Container: `docker-compose.yml`, `.env` und der Ordner `certs`.
 - **Einspielen** geht dort oder auf einem frischen Server gleich in der Ersteinrichtung. Bastion prüft die Datei zuerst, startet dann neu und ersetzt Datenbank und Dateien. Geht dabei etwas schief, bleibt alles, wie es war. Eine Sicherung passt in dieselbe oder eine neuere Version von Bastion. Danach melden sich alle neu an, vorgemerkte Aufträge an Geräte sind zurückgenommen. Agents finden den Server von selbst wieder, solange er unter derselben Adresse erreichbar ist. Geräte, die erst nach der Sicherung dazukamen, zeigt Bastion vorher an. Sie brauchen den Agent neu.
+- **Notfallblatt**: eine PDF mit den Schritten nach einem Totalausfall und den Angaben zu diesem Server, die man für eine verlorene `.env` braucht. Kennwörter, Schlüssel und Tokens stehen nicht darin (`Upkeep/EmergencySheet.cs`).
+- **Vor dem Einspielen auf einem neuen Server** muss `BASTION_ADMIN_PASSWORD` in der `.env` leer sein. Sonst legt Bastion beim ersten Start einen neuen Administrator an, die Ersteinrichtung entfällt, und Agents, die sich schon melden, verwerfen ihre Zugangsdaten. In der Ersteinrichtung wartet Bastion dagegen auf die Sicherung, und die Agents warten mit.
 - **Protokolle**: Bastion schreibt sein eigenes in `logs` im Datenverzeichnis (`Upkeep/LogFiles.cs`) und holt das von PostgreSQL über die Datenbankverbindung ab, ohne Docker-Socket. Dafür schreibt PostgreSQL in Dateien, siehe `command` beim Dienst `db` in der `docker-compose.yml`. `docker compose logs` zeigt weiter beides, bei `db` fehlen nur die ersten Meldungen beim Start. Kennwörter und Tokens blendet Bastion vor dem Schreiben aus.
 - **Neustart**: Der Server beendet sich, Docker startet ihn wieder.
 - **Updates suchen**: Bastion fragt bei Klick nach neuen Versionen von Bastion, Agent, PostgreSQL, RustDesk, Erweiterungen, Schwachstellen- und Standortdaten.
@@ -565,19 +567,23 @@ Die API hat keine eigene Logik: `Api/ApiRunner.cs` ruft im selben Prozess densel
 
 ### MCP-Server
 
-Ab 0.94.0 arbeiten KI-Assistenten wie Claude über `/mcp` mit Bastion. Angemeldet wird mit einem API-Key, am besten bekommt jeder Assistent einen eigenen. Soll er nur nachsehen, gib dem Key eine Rolle ohne Rechte zum Ändern.
+Ab 0.94.0 arbeiten KI-Assistenten wie Claude über `/mcp` mit Bastion. Ab 0.95.0 genügt dafür die Adresse: Das Programm öffnet Bastion, du meldest dich an, wählst eine Rolle und klickst auf „Erlauben“. Zustimmen kann, wer das Recht „API-Keys verwalten“ hat, und Bastion muss über HTTPS laufen. Verbundene Programme stehen unter Einstellungen → „API & MCP“ und lassen sich dort trennen.
+
+Mit einem API-Key geht es weiterhin, etwa für n8n und Skripte. Soll ein Assistent nur nachsehen, gib ihm eine Rolle ohne Rechte zum Ändern.
 
 ```bash
 claude mcp add --transport http bastion https://<dein-server>/mcp --header "Authorization: Bearer bst_…"
 ```
 
-Für andere Programme steht die passende Konfiguration unter Einstellungen → „API & MCP“. Bei Claude im Browser heißt die richtige Anmeldemethode „API-Schlüssel“. ChatGPT und Gemini im Browser melden sich nur über OAuth an und gehen deshalb nicht. In den Einstellungen steht auch, was über den MCP-Server nicht geht.
+Für andere Programme steht die passende Konfiguration unter Einstellungen → „API & MCP“. In den Einstellungen steht auch, was über den MCP-Server nicht geht.
 
 - **Werkzeuge**: Für das Häufigste gibt es eigene, etwa `list_devices` und `list_alarms`. Den Rest der API findet der Assistent mit `find_functions` und `describe_function` und liest ihn mit `read`. Ein Werkzeug je Funktion wären über 660, damit kommt kein Assistent zurecht.
 - **Ändern** geht in zwei Schritten: `plan_change` prüft und zeigt, was sich ändert, `execute_change` führt es aus. Kann das Programm dem Benutzer selbst eine Frage stellen, verlangt Bastion vor dem Ausführen sein Ja. Sonst fragt das Programm vor dem Aufruf des Werkzeugs. Erlaube `execute_change` dort deshalb nicht dauerhaft.
+- **Änderungen ohne Plan** kannst du je API-Key und je verbundenem Programm erlauben, ab Werk ist das aus und nur in der Oberfläche änderbar. Der Assistent hat dann zusätzlich das Werkzeug `change` für einzelne Änderungen, etwa einen Check anlegen, einen Alarm bestätigen oder eine Notiz schreiben. Was dazugehört, steht in `Api/McpDirect.cs`. Alles andere braucht weiter einen Plan: Löschen, Eingriffe auf Geräten, Nachrichten, Rechte, Einstellungen, mehr als zehn Einträge auf einmal, Checks mit gespeichertem Kennwort und Werte, nach denen sich eine Zuweisung richtet.
 - **Kennwörter und Schlüssel** bekommt der Assistent nie, und API-Keys kann er weder anlegen noch ändern. Alles andere, was er liest, geht an seinen Anbieter.
 - **Pläne** liegen im Arbeitsspeicher (`Api/McpPlans.cs`), ein Neustart verwirft sie.
-- **Protokoll**: Fassung 2026-07-28, dazu die älteren ab 2024-11-05 (`Api/McpServer.cs`). Antworten kommen als JSON, ohne Sitzung und ohne eigenen Kanal vom Server. Eine Anmeldung über OAuth gibt es nicht.
+- **Protokoll**: Fassung 2026-07-28, dazu die älteren ab 2024-11-05 (`Api/McpServer.cs`). Antworten kommen als JSON, ohne Sitzung und ohne eigenen Kanal vom Server.
+- **Anmeldung für Programme**: OAuth 2.1 mit PKCE (`Api/McpSignIn.cs`, `Pages/McpConsent.cshtml`). Programme weisen sich über eine eigene Adresse aus (Client ID Metadata Documents) oder melden sich selbst an (RFC 7591). Zurück geht es nur an erlaubte Adressen (`Api/McpRules.cs`): Claude, ChatGPT, Gemini, der eigene PC und was unter „Wer sich verbinden darf“ steht. Ein Zugang gilt eine Stunde und nur für `/mcp`, erneuern lässt er sich 30 Tage lang ab der letzten Erneuerung.
 
 ## Server betreiben (Docker)
 

@@ -41,7 +41,8 @@ public sealed class ApiRunner(ApiParameters parameters, IServiceScopeFactory sco
         return await run;
     }
 
-    private static JsonObject Copy(JsonObject args)
+    /// <summary>Kopie, bei der Groß- und Kleinschreibung der Namen nicht zählt. Von zwei gleichen gilt der letzte.</summary>
+    internal static JsonObject Copy(JsonObject args)
     {
         var copy = new JsonObject(new JsonNodeOptions { PropertyNameCaseInsensitive = true });
         foreach (var (name, value) in args) copy[name] = value?.DeepClone();

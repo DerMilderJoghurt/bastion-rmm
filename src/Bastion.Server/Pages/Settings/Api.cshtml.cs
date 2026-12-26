@@ -13,15 +13,19 @@ namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Adressen der API und die API-Keys (ab 0.93.0).</summary>
 [RequirePermission(Permissions.ApiManage, global: true)]
-public sealed class ApiModel(BastionDbContext db, ApiKeys keys, UserAccess access, UserService users, WebAuthn webAuthn, LanguageStore languages, AuditLog audit, TimeProvider time, IOptions<BastionOptions> options) : PageModel
+public sealed class ApiModel(BastionDbContext db, ApiKeys keys, McpConnections connections, McpRules rules, UserAccess access, UserService users, WebAuthn webAuthn, LanguageStore languages, AuditLog audit, TimeProvider time, IOptions<BastionOptions> options) : PageModel
 {
     /// <param name="Mine">Der Benutzer hat alle Rechte der Rolle. Nur dann darf er den Key ändern oder ansehen.</param>
     public sealed record Row(ApiKeyView Key, bool Mine);
 
     /// <summary>Was das Fenster zum Bearbeiten braucht.</summary>
-    public sealed record EditRow(Guid Id, string Name, Guid Role, string? Expires, string Ips, string Language, bool Disabled, string? PauseFrom, string? PauseUntil, IReadOnlyList<ApiKeyWindow> Windows);
+    public sealed record EditRow(Guid Id, string Name, Guid Role, string? Expires, string Ips, string Language, bool Disabled, string? PauseFrom, string? PauseUntil, IReadOnlyList<ApiKeyWindow> Windows, bool Direct);
 
     public IReadOnlyList<Row> Rows { get; private set; } = [];
+    public IReadOnlyList<McpConnectionView> Programs { get; private set; } = [];
+    public McpRules.Values Joining { get; private set; } = new();
+    /// <summary>Eingeschaltet, aber Bastion ist nicht über HTTPS geöffnet.</summary>
+    public bool NoSignIn => Joining.On && rules.Current.On && rules.ServerFor(Request) is null;
     public IReadOnlyList<RoleEntity> Roles { get; private set; } = [];
     public IReadOnlyList<Language> Languages => languages.All;
     public string Address { get; private set; } = "";
@@ -30,9 +34,15 @@ public sealed class ApiModel(BastionDbContext db, ApiKeys keys, UserAccess acces
     public bool HasPasskey { get; private set; }
     [TempData] public string? Message { get; set; }
     [TempData] public string? Error { get; set; }
+    /// <summary>Wie <see cref="Error"/>, aber nur für diese Antwort: Die Seite kommt ohne Umleitung zurück, damit die Eingaben stehen bleiben.</summary>
+    public string? Refused { get; private set; }
 
-    public async Task OnGetAsync(CancellationToken ct)
+    public Task OnGetAsync(CancellationToken ct) => LoadAsync(rules.Current, ct);
+
+    private async Task LoadAsync(McpRules.Values joining, CancellationToken ct)
     {
+        Joining = joining;
+        Programs = await connections.ListAsync(ct);
         Response.Headers.CacheControl = "no-store";
         var server = PublicServerUrl.Resolve(options, Request).Url;
         (Address, McpAddress) = (server + ApiEndpoints.Base, server + McpServer.Path);
@@ -45,7 +55,7 @@ public sealed class ApiModel(BastionDbContext db, ApiKeys keys, UserAccess acces
     public static EditRow Edit(ApiKeyView k)
     {
         static string? Local(DateTimeOffset? t) => t?.ToLocalTime().ToString("yyyy-MM-ddTHH:mm", System.Globalization.CultureInfo.InvariantCulture);
-        return new(k.Id, k.Name, k.RoleId, ApiKeys.LastDay(k.ExpiresUtc)?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), string.Join(", ", k.AllowedIps), k.Language ?? "", k.Disabled, Local(k.PauseFromUtc), Local(k.PauseUntilUtc), k.Windows);
+        return new(k.Id, k.Name, k.RoleId, ApiKeys.LastDay(k.ExpiresUtc)?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), string.Join(", ", k.AllowedIps), k.Language ?? "", k.Disabled, Local(k.PauseFromUtc), Local(k.PauseUntilUtc), k.Windows, k.DirectChanges);
     }
 
     private JsonResult Answer(string? error, string? done = null, object? data = null)
@@ -56,14 +66,14 @@ public sealed class ApiModel(BastionDbContext db, ApiKeys keys, UserAccess acces
     }
 
     /// <summary>Der Key steht im Klartext nur in dieser Antwort.</summary>
-    public async Task<IActionResult> OnPostCreateAsync([FromBody] ApiKeyInput input, CancellationToken ct)
+    public async Task<IActionResult> OnPostCreateAsync([FromBody] ApiKeyInput input, bool direct, CancellationToken ct)
     {
-        var (key, secret, error) = await keys.CreateAsync(input, ct);
+        var (key, secret, error) = await keys.CreateAsync(input, ct, direct);
         return Answer(error, data: new { ok = true, name = key?.Name, secret });
     }
 
-    public async Task<IActionResult> OnPostUpdateAsync(Guid id, [FromBody] ApiKeyInput input, CancellationToken ct)
-        => await keys.FindAsync(id, ct) is not { } key ? NotFound() : Answer(await keys.UpdateAsync(key, input, ct), "API-Key gespeichert.");
+    public async Task<IActionResult> OnPostUpdateAsync(Guid id, [FromBody] ApiKeyInput input, bool direct, CancellationToken ct)
+        => await keys.FindAsync(id, ct) is not { } key ? NotFound() : Answer(await keys.UpdateAsync(key, input, ct, direct), "API-Key gespeichert.");
 
     public async Task<IActionResult> OnPostRevokeAsync(Guid id, CancellationToken ct)
     {
@@ -79,6 +89,47 @@ public sealed class ApiModel(BastionDbContext db, ApiKeys keys, UserAccess acces
         Error = await keys.DeleteAsync(key, ct);
         if (Error is null) Message = "API-Key entfernt.";
         return RedirectToPage();
+    }
+
+    // ---- Verbundene KI-Programme ----
+    public async Task<IActionResult> OnPostProgramsAsync(bool on, string? targets, CancellationToken ct)
+    {
+        var (text, error) = McpRules.CheckTargets(targets);
+        if (error is not null)
+        {
+            Refused = error;
+            await LoadAsync(new(on, targets ?? ""), ct);
+            return Page();
+        }
+        var (old, wanted) = (rules.Current, new McpRules.Values(on, text!));
+        if (wanted != old)
+        {
+            await rules.SaveAsync(db, wanted, ct);
+            static string Say(McpRules.Values v) => $"{(v.On ? "an" : "aus")}, weitere Adressen: {(v.Targets.Length == 0 ? "keine" : v.Targets.Replace("\n", ", "))}";
+            await audit.WriteAsync("settings.mcp", null, $"{Say(old)} → {Say(wanted)}", ct);
+        }
+        Message = "Gespeichert. Was schon verbunden ist, bleibt verbunden.";
+        return RedirectToPage(null, null, null, "programme");
+    }
+
+    public async Task<IActionResult> OnPostDirectAsync(Guid id, bool on, CancellationToken ct)
+    {
+        if (await connections.FindAsync(id, ct) is not { } connection) return NotFound();
+        if (on && !await keys.CoversAsync(connection.RoleId, ct)) Error = "Das Programm darf mehr als du. Ändern kann das nur, wer alle Rechte seiner Rolle hat.";
+        else
+        {
+            await connections.SetDirectAsync(connection, on, ct);
+            Message = on ? "Das Programm darf jetzt einzelne Änderungen ohne Plan ausführen. Fang dort ein neues Gespräch an, damit es davon erfährt." : "Das Programm braucht für jede Änderung wieder einen Plan.";
+        }
+        return RedirectToPage(null, null, null, "programme");
+    }
+
+    public async Task<IActionResult> OnPostDisconnectAsync(Guid id, CancellationToken ct)
+    {
+        if (await connections.FindAsync(id, ct) is not { } connection) return NotFound();
+        await connections.DisconnectAsync(connection, ct);
+        Message = "Programm getrennt. Es hat keinen Zugriff mehr.";
+        return RedirectToPage(null, null, null, "programme");
     }
 
     // ---- Anzeigen: nur nach Bestätigung mit Passwort und zweitem Faktor oder Passkey ----

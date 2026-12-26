@@ -26,6 +26,10 @@ public static class ApiEndpoints
         services.AddSingleton<ApiDocument>();
         services.AddSingleton<McpPlans>();
         services.AddSingleton<McpTools>();
+        services.AddSingleton<McpConsents>();
+        services.AddSingleton<McpRules>();
+        services.AddScoped<McpConnections>();
+        services.AddHttpClient(McpRules.HttpClientName, McpRules.Configure).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         // Umhüllt die Prüfung der Formular-Tokens, siehe InnerAntiforgery.
         var known = services.Last(s => s.ServiceType == typeof(IAntiforgery));
         services.Remove(known);
@@ -84,6 +88,7 @@ public static class ApiEndpoints
         {
             // Kommt ein Key mit, zählt nur er, auch wenn jemand nebenbei angemeldet ist.
             http.User = new();
+            if (secret.StartsWith(McpConnections.Marker, StringComparison.Ordinal)) return await ProgramAsync(http, secret, keyOnly, Speak(languages, wish ?? Preferred(http, languages)));
             var keys = http.RequestServices.GetRequiredService<ApiKeys>();
             var found = await keys.CheckAsync(secret, http.Connection.RemoteIpAddress, http.RequestAborted);
             Texts.Current = Speak(languages, wish ?? languages.Find(found.Key?.Language) ?? Preferred(http, languages));
@@ -91,7 +96,7 @@ public static class ApiEndpoints
             {
                 // Ein echter Key, der gerade nicht gilt, ist kein Rateversuch und sperrt niemanden aus.
                 await http.RequestServices.GetRequiredService<LoginLog>().WriteAsync(null, found.Key is { } own ? ApiKeys.UserPrefix + own.Name : "API", "login.failed", found.Key is { } known ? new AuditTarget("apikey", known.Name) { Id = known.Id } : "API", error: error, counts: found.Key is null);
-                await RefuseAsync(http, found.Status, error);
+                await RefuseAsync(http, found.Status, error, keyOnly, invalid: true);
                 return null;
             }
             var key = found.Key!;
@@ -115,8 +120,32 @@ public static class ApiEndpoints
             return null;
         }
         Texts.Current = Speak(languages, wish ?? Preferred(http, languages));
-        await RefuseAsync(http, StatusCodes.Status401Unauthorized, "Es fehlt ein API-Key. Schick ihn im Header „Authorization: Bearer …“ oder „X-API-Key“ mit.");
+        await RefuseAsync(http, StatusCodes.Status401Unauthorized, "Es fehlt ein API-Key. Schick ihn im Header „Authorization: Bearer …“ oder „X-API-Key“ mit.", keyOnly);
         return null;
+    }
+
+    /// <summary>Ein KI-Programm, das über die Bastion-Anmeldung verbunden ist (ab 0.95.0). Sein Zugang gilt nur für den MCP-Server.</summary>
+    private static async Task<Speech?> ProgramAsync(HttpContext http, string token, bool mcp, Speech speech)
+    {
+        Texts.Current = speech;
+        var connections = http.RequestServices.GetRequiredService<McpConnections>();
+        var (connection, known) = mcp ? await connections.CheckAsync(token, http.RequestAborted) : (null, true);
+        // Ein abgelaufener oder getrennter Zugang ist Alltag, nur ein erfundener ist ein Rateversuch.
+        if (!known) await http.RequestServices.GetRequiredService<LoginLog>().WriteAsync(null, "MCP", "login.failed", "MCP", error: "Der Zugang ist ungültig.");
+        if (connection is null)
+        {
+            await RefuseAsync(http, StatusCodes.Status401Unauthorized, mcp ? "Der Zugang gilt nicht mehr. Verbinde das Programm neu." : "Dieser Zugang gilt nur für den MCP-Server. Nimm für die API einen API-Key.", mcp, invalid: true);
+            return null;
+        }
+        if (!http.RequestServices.GetRequiredService<ApiKeys>().Count(connection.Id))
+        {
+            http.Response.Headers.RetryAfter = "60";
+            await WriteAsync(http, ApiResult.Fail(StatusCodes.Status429TooManyRequests, $"Zu viele Anfragen. Ein Programm darf {ApiKeys.PerMinute} Mal in der Minute anfragen."));
+            return null;
+        }
+        http.User = McpConnections.Principal(connection);
+        await connections.TouchAsync(connection, http.Connection.RemoteIpAddress, http.RequestAborted);
+        return speech;
     }
 
     /// <summary>
@@ -126,7 +155,7 @@ public static class ApiEndpoints
     internal static string? SecretIn(string header)
     {
         const string scheme = "Bearer ";
-        var (rest, bare) = (header.Trim(), header.TrimStart().StartsWith("bst_", StringComparison.Ordinal));
+        var (rest, bare) = (header.Trim(), header.TrimStart().StartsWith(ApiKeys.Marker, StringComparison.Ordinal));
         while (rest.StartsWith(scheme, StringComparison.OrdinalIgnoreCase)) (rest, bare) = (rest[scheme.Length..].Trim(), true);
         return bare ? rest : null;
     }
@@ -140,9 +169,10 @@ public static class ApiEndpoints
     private static Language? Preferred(HttpContext http, LanguageStore languages)
         => http.Request.GetTypedHeaders().AcceptLanguage.OrderByDescending(l => l.Quality ?? 1).Select(l => l.Value.ToString()).Select(w => languages.Find(w) ?? languages.Find(w.Split('-')[0])).FirstOrDefault(l => l is not null);
 
-    private static Task RefuseAsync(HttpContext http, int status, string error)
+    /// <param name="mcp">Ein KI-Programm erfährt dazu, wo es sich anmelden kann.</param>
+    private static Task RefuseAsync(HttpContext http, int status, string error, bool mcp = false, bool invalid = false)
     {
-        if (status == StatusCodes.Status401Unauthorized) http.Response.Headers.WWWAuthenticate = "Bearer realm=\"Bastion\"";
+        if (status == StatusCodes.Status401Unauthorized) http.Response.Headers.WWWAuthenticate = mcp ? McpSignIn.Challenge(http.Request, http.RequestServices.GetRequiredService<McpRules>(), invalid) : "Bearer realm=\"Bastion\"";
         return WriteAsync(http, ApiResult.Fail(status, error));
     }
 

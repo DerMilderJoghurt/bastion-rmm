@@ -17,11 +17,10 @@ public static class McpGuide
     public static readonly IReadOnlyList<LeftOut> Closed =
     [
         new("API-Keys anlegen und ändern", "Mit einem eigenen Key könnte der Assistent am Plan vorbei ändern. Auflisten, widerrufen und löschen geht."),
-        new("Ohne Plan ändern", "Jede Änderung braucht erst einen Plan. Er gilt einmal und höchstens 30 Minuten."),
+        new("Alles ohne Plan ändern", "Ab Werk braucht jede Änderung einen Plan, der einmal und höchstens 30 Minuten gilt. Je API-Key und je verbundenem Programm kannst du einzelne Änderungen ohne Plan erlauben, etwa einen Check anlegen oder einen Alarm bestätigen. Einen Plan brauchen weiterhin Löschen, Eingriffe auf Geräten, Nachrichten, Rechte, Einstellungen und Änderungen an vielen Geräten."),
         new("Alle Dateien herunterladen", "Textdateien und Bilder kommen an, lange Texte gekürzt. PDF, ZIP und Ähnliches gibt es nur über die REST-API."),
         new("Große Dateien hochladen", "Höchstens 10 MB je Datei."),
         new("Von selbst Bescheid geben", "Bastion antwortet nur, wenn der Assistent fragt. Für neue Alarme gibt es die Benachrichtigungen."),
-        new("Anmeldung mit Benutzername oder OAuth", "Es geht nur mit einem API-Key. Programme, die keinen mitschicken können, lassen sich nicht verbinden."),
     ];
 
     private const string Key = "<API-Key>", Bearer = "Bearer " + Key;
@@ -40,15 +39,16 @@ public static class McpGuide
         [
             new("Claude",
             [
-                new("Claude Code", "Einmal im Terminal ausführen.", Command("claude", address)),
+                new("Claude Code", "Einmal im Terminal ausführen. Ohne den Teil ab „--header“ geht es auch ohne API-Key: In Claude Code „/mcp“ eingeben und über Bastion anmelden.", Command("claude", address)),
                 new("Claude Desktop", "In die Datei claude_desktop_config.json eintragen. Auf dem PC muss Node.js installiert sein.", bridge),
-                new("Claude im Browser", "Einen benutzerdefinierten Konnektor mit der Adresse oben hinzufügen, als Anmeldemethode „API-Schlüssel“ wählen und den API-Key eintragen. Bastion muss dafür aus dem Internet erreichbar sein."),
+                new("Claude im Browser", "Einen benutzerdefinierten Konnektor mit der Adresse oben hinzufügen und auf „Verbinden“ klicken. Bastion öffnet sich, dort wählst du die Rolle und erlaubst den Zugriff. Mit einem API-Key geht es auch, dann als Anmeldemethode „API-Schlüssel“ wählen. Bastion muss dafür aus dem Internet erreichbar sein."),
             ]),
             new("Andere KI-Assistenten",
             [
                 new("ChatGPT am PC und Codex", "In die Datei .codex/config.toml im Benutzerordner eintragen und das Programm neu starten. Die ChatGPT-App, Codex im Terminal und die Erweiterung für den Editor nutzen dieselbe Datei.",
                     $"[mcp_servers.bastion]\nurl = \"{address}\"\nhttp_headers = {{ Authorization = \"{Bearer}\" }}"),
-                new("ChatGPT und Gemini im Browser", "Geht zurzeit nicht: Beide melden sich nur über OAuth an und können keinen API-Key mitschicken. Nimm stattdessen die ChatGPT-App am PC oder Gemini CLI."),
+                new("ChatGPT im Browser", "Auf chatgpt.com/plugins das Plus und „Add custom MCP server“ wählen, die Adresse oben eintragen und als Anmeldung „OAuth“ nehmen. Bastion öffnet sich, dort wählst du die Rolle und erlaubst den Zugriff. Fehlt der Punkt, hat OpenAI ihn für dein Konto noch nicht freigeschaltet. Bastion muss dafür aus dem Internet erreichbar sein."),
+                new("Gemini im Browser", "In den Einstellungen unter „Connected Apps“ bei „Custom apps“ die Adresse oben eintragen. Bastion öffnet sich, dort wählst du die Rolle und erlaubst den Zugriff. Google bietet das laut eigener Hilfe bisher nur in den USA, auf Englisch und mit privatem Konto an. Sonst nimm Gemini CLI."),
                 new("Gemini CLI", "Einmal im Terminal ausführen.", Command("gemini", address, "--scope user ")),
                 new("Mistral", "Unter „Connectors“ auf „Add Connector“ und „Custom MCP Connector“ gehen, die Adresse oben eintragen und verbinden. Fragt Mistral nach der Anmeldung, „HTTP Bearer Token“ wählen und den API-Key eintragen. Bastion muss dafür aus dem Internet erreichbar sein."),
                 new("Perplexity", "Unter „Plugins“ auf „Add custom → Add MCP connector“ gehen, „Remote“ wählen, die Adresse oben eintragen und als Anmeldung „API Key“ nehmen. Bastion muss dafür aus dem Internet erreichbar sein."),
@@ -69,7 +69,7 @@ public static class McpGuide
             ]),
             new("Jedes andere Programm",
             [
-                new("Mit Adresse und Header", "Das Programm muss MCP über „Streamable HTTP“ können und einen eigenen Header mitschicken. Viele nehmen diese Datei.", Servers(new { type = "http", url = address, headers })),
+                new("Mit Adresse und Header", "Das Programm muss MCP über „Streamable HTTP“ können und einen eigenen Header mitschicken. Viele nehmen diese Datei. Kann es OAuth, genügt die Adresse, die des Programms muss dann unter „Wer sich verbinden darf“ stehen.", Servers(new { type = "http", url = address, headers })),
                 new("Nur mit lokalen Befehlen", "Kennt das Programm nur Server, die es selbst startet, übersetzt „mcp-remote“. Auf dem PC muss Node.js installiert sein.", bridge),
             ]),
         ];

@@ -18,6 +18,8 @@ public static partial class Operations
         Own("PUT", "/api-keys/{id}", "update_api_key", TagKeys, "API-Key ändern, auch pausieren oder deaktivieren", ApiQueries.UpdateKeyAsync).Needs(P.ApiManage).Hint(KeyHint),
         Own("POST", "/api-keys/{id}/revoke", "revoke_api_key", TagKeys, "API-Key widerrufen, er gilt danach nie wieder", ApiQueries.RevokeKeyAsync).Needs(P.ApiManage).Risky(),
         Own("DELETE", "/api-keys/{id}", "delete_api_key", TagKeys, "Widerrufenen oder abgelaufenen API-Key aus der Liste entfernen", ApiQueries.DeleteKeyAsync).Needs(P.ApiManage).Risky(),
+        Own("GET", "/ai-programs", "list_ai_programs", TagKeys, "KI-Programme, die über die Bastion-Anmeldung verbunden sind", ApiQueries.ProgramsAsync).Needs(P.ApiManage),
+        Own("DELETE", "/ai-programs/{id}", "disconnect_ai_program", TagKeys, "KI-Programm trennen, es verliert sofort den Zugriff", ApiQueries.DisconnectProgramAsync).Needs(P.ApiManage).Risky(),
 
         Page("GET", "/users", "list_users", TagUsers, "Alle Benutzer mit Rolle, Zustand und letzter Anmeldung", "/Users/Index", "Rows").Needs(P.UsersView),
         Page("GET", "/users/{id}", "get_user", TagUsers, "Ein Benutzer mit seinen eigenen Rechten", "/Users/Details").Needs(P.UsersView).About("scope", ScopeText).Show<Pages.Users.DetailsModel>(m => new

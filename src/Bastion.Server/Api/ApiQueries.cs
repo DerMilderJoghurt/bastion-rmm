@@ -222,7 +222,7 @@ public static class ApiQueries
         var names = await db.Customers.AsNoTracking().ToDictionaryAsync(c => c.Id, c => c.Name, ct);
         return Json(new
         {
-            name = http.User.Identity?.Name, kind = users.ApiKeyId is null ? "user" : "apikey", fullAccess = access.IsFullAccess,
+            name = http.User.Identity?.Name, kind = users.ApiKeyId is null ? "user" : http.User.HasClaim(c => c.Type == UserAccess.GrantorClaim) ? "program" : "apikey", fullAccess = access.IsFullAccess,
             permissions = access.List().Select(p => new { key = p.Permission, label = Texts.Say(Permissions.LabelOf(p.Permission)), customers = p.Customers?.Select(c => new { id = c, name = names.GetValueOrDefault(c) }) }),
         });
     }
@@ -261,6 +261,16 @@ public static class ApiQueries
 
     public static async Task<IResult> DeleteKeyAsync(Guid id, ApiKeys keys, UserAccess users, CancellationToken ct)
         => !await MayKeysAsync(users, ct) ? Denied() : await keys.FindAsync(id, ct) is { } key ? Result(await keys.DeleteAsync(key, ct)) : Missing();
+
+    public static async Task<IResult> ProgramsAsync(McpConnections connections, UserAccess users, CancellationToken ct) => await MayKeysAsync(users, ct) ? Json(await connections.ListAsync(ct)) : Denied();
+
+    public static async Task<IResult> DisconnectProgramAsync(Guid id, McpConnections connections, UserAccess users, CancellationToken ct)
+    {
+        if (!await MayKeysAsync(users, ct)) return Denied();
+        if (await connections.FindAsync(id, ct) is not { } connection) return Missing();
+        await connections.DisconnectAsync(connection, ct);
+        return Result(null);
+    }
 
     // ---- Verzeichnisse ----
     public static async Task<IResult> SensorsAsync(string? platform, CheckService checks, UserAccess users, CancellationToken ct)

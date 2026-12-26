@@ -90,6 +90,9 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<IpBlockEntity> IpBlocks => Set<IpBlockEntity>();
     public DbSet<LoginAttemptEntity> LoginAttempts => Set<LoginAttemptEntity>();
     public DbSet<ApiKeyEntity> ApiKeys => Set<ApiKeyEntity>();
+    public DbSet<McpClientEntity> McpClients => Set<McpClientEntity>();
+    public DbSet<McpConnectionEntity> McpConnections => Set<McpConnectionEntity>();
+    public DbSet<McpTokenEntity> McpTokens => Set<McpTokenEntity>();
     public DbSet<WorkTimeEntity> WorkTimes => Set<WorkTimeEntity>();
     public DbSet<InstallTokenEntity> InstallTokens => Set<InstallTokenEntity>();
     public DbSet<AssignmentRuleEntity> AssignmentRules => Set<AssignmentRuleEntity>();
@@ -966,6 +969,34 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.LastIp).HasMaxLength(64);
             // Eine Rolle, die noch ein Key benutzt, lässt sich nicht löschen.
             e.HasOne(x => x.Role).WithMany().HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<McpClientEntity>(e =>
+        {
+            e.ToTable("mcp_clients");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.ClientId).IsUnique();
+            e.Property(x => x.ClientId).HasMaxLength(64);
+            e.Property(x => x.Name).HasMaxLength(60);
+            e.HasIndex(x => x.CreatedUtc);
+        });
+        modelBuilder.Entity<McpConnectionEntity>(e =>
+        {
+            e.ToTable("mcp_connections");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.Name).IsUnique();
+            e.Property(x => x.Name).HasMaxLength(54);
+            e.Property(x => x.ClientId).HasMaxLength(500);
+            e.Property(x => x.Target).HasMaxLength(253);
+            e.Property(x => x.LastIp).HasMaxLength(64);
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Role).WithMany().HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<McpTokenEntity>(e =>
+        {
+            e.ToTable("mcp_tokens");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.ExpiresUtc);
+            e.HasOne(x => x.Connection).WithMany(x => x.Tokens).HasForeignKey(x => x.ConnectionId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<LoginAttemptEntity>(e =>

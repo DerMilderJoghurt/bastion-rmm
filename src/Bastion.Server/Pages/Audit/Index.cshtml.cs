@@ -226,7 +226,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : AuditPa
             "role" => $"/settings/roles/{t}",
             "assignment" => $"/assignments/{t}",
             "checkpackage" => $"/check-packages/{t}",
-            "apikey" => "/settings/api",
+            "apikey" or "mcp" => "/settings/api",
             _ => null,
         },
         _ => null,
@@ -255,5 +255,5 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : AuditPa
         _ => DateTimeOffset.UtcNow - a.TimeUtc < JobPatience ? ("Läuft", "info") : ("Unbekannt", "warn"),
     };
 
-    public static string ActorKind(AuditEntity a) => a.UserId is not null ? "Benutzer" : a.UserName is AuditLog.AgentActor or AuditLog.SystemActor ? "Automatisch" : a.UserName.StartsWith(Api.ApiKeys.UserPrefix, StringComparison.Ordinal) ? "API-Key" : a.UserName.Length > 0 ? "Benutzer" : "Unbekannt";
+    public static string ActorKind(AuditEntity a) => a.UserId is not null ? "Benutzer" : a.UserName is AuditLog.AgentActor or AuditLog.SystemActor ? "Automatisch" : a.UserName.StartsWith(Api.ApiKeys.UserPrefix, StringComparison.Ordinal) ? "API-Key" : a.UserName.StartsWith(Api.McpConnections.UserPrefix, StringComparison.Ordinal) ? "KI-Programm" : a.UserName.Length > 0 ? "Benutzer" : "Unbekannt";
 }

@@ -10,8 +10,8 @@
     const Days = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'], Trash = 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3';
     let editing = null, created = false;
 
-    async function post(handler, id, body) {
-        const q = new URLSearchParams({ handler });
+    async function post(handler, id, body, more) {
+        const q = new URLSearchParams({ handler, ...more });
         if (id) q.set('id', id);
         let r;
         try { r = await fetch('?' + q, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', RequestVerificationToken: token() }, body: JSON.stringify(body) }); }
@@ -56,10 +56,10 @@
         d('[data-key-windows]').replaceChildren();
         if (key) {
             for (const n of ['name', 'role', 'expires', 'ips', 'language', 'pauseFrom', 'pauseUntil']) f[n].value = key[n] ?? '';
-            f.disabled.checked = key.disabled;
+            f.disabled.checked = key.disabled; f.direct.checked = key.direct;
             key.windows.forEach(addWindow);
         }
-        d('[data-key-more]').open = !!key && (key.disabled || !!key.pauseFrom || !!key.pauseUntil || !!key.language || key.windows.length > 0);
+        d('[data-key-more]').open = !!key && (key.disabled || !!key.pauseFrom || !!key.pauseUntil || !!key.language || key.direct || key.windows.length > 0);
         role.sync();
         dialog.showModal();
         if (!key) f.name.focus();
@@ -77,7 +77,7 @@
             const answer = await post(editing ? 'Update' : 'Create', editing?.id, {
                 name: f.name.value, role: f.role.value || null, expires: f.expires.value || null, ips: f.ips.value, language: f.language.value || null, disabled: f.disabled.checked,
                 pauseFrom: f.pauseFrom.value || null, pauseUntil: f.pauseUntil.value || null, windows: windows(),
-            });
+            }, { direct: f.direct.checked });
             window.bastionDialogSaved?.(dialog);
             if (editing) { location.reload(); return; }
             created = true;

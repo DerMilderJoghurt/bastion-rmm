@@ -75,6 +75,57 @@ public sealed class McpTests
     }
 
     [Fact]
+    public void Ohne_Plan_geht_nur_was_auf_der_Liste_steht_und_nichts_Gefaehrliches()
+    {
+        Assert.Empty(McpDirect.Allowed.Except(Operations.All.Select(o => o.Id)));
+        var direct = Operations.All.Where(o => McpDirect.Allowed.Contains(o.Id)).ToList();
+        Assert.Empty(direct.Where(o => o.Danger || McpTools.Closed.Contains(o.Id)).Select(o => o.Id));
+        // Gelöscht wird nie ohne Plan. Ein Tag abzunehmen löscht nichts, was sich nicht mit einem Klick zurückholen lässt.
+        Assert.Empty(direct.Where(o => o.Id.StartsWith("delete_") || o.Id.Contains("password") || o.Id.Contains("role") || o.Id.Contains("user") || o.Id.Contains("setting") || o.Id.Contains("rule")).Select(o => o.Id));
+        Assert.Empty(direct.Where(o => o.Method == "DELETE").Select(o => o.Id).Except(["remove_device_tag", "remove_network_device_tag"]));
+    }
+
+    [Theory]
+    [InlineData("delete_customer", "{}", false)]
+    [InlineData("assign_device", "{}", false)]
+    [InlineData("update_network_device", "{}", false)]
+    [InlineData("set_device_notes", """{"notes":"Neu"}""", true)]
+    [InlineData("set_field_value", """{"scope":"customer"}""", false)]
+    [InlineData("set_field_value", """{"Scope":"site"}""", false)]
+    public async Task Was_ohne_Plan_geht(string id, string args, bool ok)
+    {
+        var problem = await McpDirect.ProblemAsync(Operations.All.Single(o => o.Id == id), JsonNode.Parse(args, new() { PropertyNameCaseInsensitive = true })!.AsObject(), null!, null!, default);
+        Assert.Equal(ok, problem is null);
+    }
+
+    [Theory]
+    [InlineData(McpDirect.MaxEntries, true)]
+    [InlineData(McpDirect.MaxEntries + 1, false)]
+    public async Task Viele_Eintraege_brauchen_immer_einen_Plan(int count, bool ok)
+    {
+        var op = Operations.All.Single(o => o.Id == "acknowledge_alarms");
+        var ids = Enumerable.Range(0, count).Select(_ => $"{Guid.NewGuid()}:{Guid.NewGuid()}").ToList();
+        Assert.Equal(ok, await McpDirect.ProblemAsync(op, new() { ["items"] = new JsonArray([.. ids.Select(i => (JsonNode)i)]) }, null!, null!, default) is null);
+        Assert.Equal(ok, await McpDirect.ProblemAsync(op, new() { ["items"] = string.Join(", ", ids) }, null!, null!, default) is null);
+    }
+
+    [Theory]
+    [InlineData("VIP", "vip", true)]
+    [InlineData("Büro, VIP", "Neu,VIP", true)]
+    [InlineData("VI", "VIP", true)]
+    [InlineData(null, "VIP", true)]
+    [InlineData("Büro", "VIP", false)]
+    public void Tags_nach_denen_eine_Zuweisung_fragt_brauchen_einen_Plan(string? value, string tags, bool matters) => Assert.Equal(matters, McpDirect.TagMatters(value, tags));
+
+    [Fact]
+    public void Die_Anweisung_nennt_den_kurzen_Weg_nur_wenn_er_erlaubt_ist()
+    {
+        Assert.DoesNotContain("„change“", McpTools.Instructions(false));
+        Assert.Contains("„change“", McpTools.Instructions(true));
+        Assert.Contains("plan_change", McpTools.Instructions(true));
+    }
+
+    [Fact]
     public void Jedes_Werkzeug_beschreibt_seine_Angaben_als_Objekt()
     {
         // Ohne „type: object“ lehnen manche Programme die ganze Liste ab.

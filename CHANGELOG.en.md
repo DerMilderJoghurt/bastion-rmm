@@ -3,6 +3,30 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.95.0] - 2026-12-27
+
+Agent version: 0.92.1, Bastion Connect: 1.17.2 (both unchanged).
+
+### Added
+- **Connect AI programs through the Bastion sign-in (OAuth)**: You only enter the address in the program. Bastion opens, you sign in with 2FA as usual, choose a role and click "Allow". You no longer need an API key for this. This also makes it possible to connect ChatGPT in the browser.
+- **Connected programs** under Settings → "API & MCP": The list shows who connected which program with which role and when it was last used. Disconnecting takes effect immediately.
+- Under "Who may connect" you can switch off the sign-in for programs or allow further addresses. Claude, ChatGPT, Gemini and programs on your own PC are allowed from the start.
+- **Allow changes without a plan**: Under "API & MCP" you can set for each API key and each connected program that an AI assistant makes single changes right away, such as creating a check, acknowledging an alarm or writing a note. This is off by default. Deleting, actions on devices, messages, permissions, settings and changes to many devices still need a plan.
+- **Emergency sheet as PDF** under Settings → "Maintenance": It explains step by step how Bastion comes back on a new server after a total failure. It also shows the details of your server, the latest backups and lines to write down where you keep the backup and its password. It contains no passwords, keys or tokens.
+
+### Changed
+- The guide under "API & MCP" now also covers ChatGPT and Gemini in the browser. According to Google, Gemini only offers custom servers in the US, in English and with a personal account so far.
+- API keys keep working as before, also for assistants that are already connected.
+
+### Fixed
+- **First-time setup**: In the list of time zones, the entries looked like buttons and the selected one was hard to read.
+
+### Security
+- A program may never do more than the person who agreed. If they lose a permission, the program loses it too. Only people with the permission "Manage API keys" can agree.
+- A program loses access when the person is disabled or gets a new password, and after 30 days without use. If someone uses an old access again, Bastion disconnects the program.
+- Changes without a plan can only be allowed in the user interface, never via MCP or the API. Even then, checks with a stored password and, for example, tags that an assignment depends on need a plan.
+- The access is only valid for the MCP server, not for the REST API. Made-up access tokens count towards the automatic block like failed sign-ins.
+
 ## [0.94.0] - 2026-12-27
 
 Agent version: 0.92.1, Bastion Connect: 1.17.2 (both unchanged).

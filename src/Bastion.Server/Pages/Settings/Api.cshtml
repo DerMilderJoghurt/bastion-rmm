@@ -1,6 +1,7 @@
 @page "/settings/api"
 @model Bastion.Server.Pages.Settings.ApiModel
 @using Bastion.Server.Api
+@inject McpRules McpSettings
 @{
     Layout = "_AdminLayout";
     ViewData["Title"] = "API & MCP";
@@ -9,7 +10,7 @@
     var states = ApiKeys.States.ToDictionary(s => s.Key);
 }
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
-@if (Model.Error is not null) { <div class="notice warn-box" data-toast="error">@Model.Error</div> }
+@if ((Model.Refused ?? Model.Error) is { } error) { <div class="notice warn-box" data-toast="error">@error</div> }
 <div class="page-head"><div><h1>API &amp; MCP</h1><p class="summary">Bastion aus Skripten, anderen Programmen und mit KI-Assistenten steuern</p></div></div>
 
 <section class="card block" id="rest">
@@ -28,12 +29,13 @@
 
 <section class="card block" id="mcp">
     <h2 class="block-title">MCP-Server</h2>
-    <p class="muted">Darüber arbeiten KI-Assistenten wie Claude mit Bastion: Geräte und Alarme nachsehen, Fehler suchen, Änderungen vorbereiten. Anmelden müssen sie sich mit einem API-Key von unten.</p>
+    <p class="muted">Darüber arbeiten KI-Assistenten wie Claude mit Bastion: Geräte und Alarme nachsehen, Fehler suchen, Änderungen vorbereiten. Verbinden lassen sie sich über die Bastion-Anmeldung oder mit einem API-Key.</p>
     <div class="install-field"><span>Adresse</span><code>@Data(Model.McpAddress)</code><button type="button" class="icon-button" data-copy-value="@Model.McpAddress" aria-label="Kopieren" data-tip="Kopieren">@Ico("M9 9h11v11H9zM5 15H4V4h11v1")</button></div>
     <ul class="mcp-rules">
         <li>Eine Änderung prüft Bastion zuerst und zeigt sie als Plan. Ausgeführt wird sie erst in einem zweiten Schritt, nach deinem Ja im Assistenten. Erlaube ihm „execute_change“ deshalb nicht dauerhaft.</li>
+        <li>Einzelne Änderungen kannst du je API-Key und je verbundenem Programm ohne Plan erlauben, etwa einen Check anlegen oder einen Alarm bestätigen. Löschen, Eingriffe auf Geräten, Nachrichten, Rechte, Einstellungen und Änderungen an vielen Geräten brauchen immer einen Plan.</li>
         <li>Gespeicherte Kennwörter, BitLocker-Schlüssel und Tokens gibt Bastion auch hier nie heraus.</li>
-        <li>Der Assistent darf, was die Rolle seines Keys darf. Soll er nur nachsehen, gib dem Key eine Rolle ohne Rechte zum Ändern. <a href="/settings/roles">Rollen &amp; Rechte</a></li>
+        <li>Der Assistent darf, was seine Rolle darf. Soll er nur nachsehen, gib ihm eine Rolle ohne Rechte zum Ändern. <a href="/settings/roles">Rollen &amp; Rechte</a></li>
         <li>Was er liest, geht an den Anbieter des Assistenten.</li>
     </ul>
     <details class="api-key-more">
@@ -55,13 +57,64 @@
                 }
             </div>
         }
-        <p class="muted fine">Statt „API-Key“ setzt du den Key ein, den Bastion beim Anlegen zeigt. Menüs und Dateien der anderen Hersteller können sich ändern, Stand Dezember 2026.</p>
+        <p class="muted fine">Statt „API-Key“ setzt du den Key ein, den Bastion beim Anlegen zeigt. Menüs und Dateien der anderen Hersteller können sich ändern, Stand Dezember 2026. Assistenten im Browser fragen meist von Servern in den USA aus an. Erlaubst du unter <a href="/settings/access">Zugriff</a> nur bestimmte Länder, trag die Adressen des Anbieters dort in die Erlaubt-Liste ein.</p>
     </details>
     <details class="api-key-more" id="mcp-left-out">
         <summary>Was nicht über den MCP-Server geht</summary>
         <ul class="api-left-out">
             @foreach (var c in McpGuide.Closed.Concat(ApiLeftOut.Closed)) { <li><strong>@c.Title</strong><div class="muted fine">@c.Reason</div></li> }
         </ul>
+    </details>
+</section>
+
+<section class="card block" id="programme">
+    <h2 class="block-title">Verbundene Programme</h2>
+    <p class="muted">@($"KI-Programme, denen jemand über die Bastion-Anmeldung Zugriff gegeben hat. Ein Programm darf nie mehr als dieser Benutzer. Es verliert den Zugriff, wenn du es trennst, wenn der Benutzer deaktiviert wird oder ein neues Kennwort bekommt und nach {McpConnections.IdleDays} Tagen ohne Benutzung.")</p>
+    @if (Model.NoSignIn) { <div class="notice warn-box">Über die Anmeldung verbinden geht nur, wenn Bastion über HTTPS läuft.</div> }
+    @if (Model.Programs.Count == 0) { <p class="empty flat">Noch kein Programm verbunden.</p> }
+    else
+    {
+        <div class="table-scroll"><table class="devices act-fixed" data-cols="mcp-programs" data-paged="mcp-programs" data-bulk="Programm|Programme" data-bulk-verb="trennen" data-bulk-text="Die Programme verlieren sofort den Zugriff. Was sie getan haben, bleibt im Activity Feed.">
+            <thead><tr><th class="sel"></th><th>Programm</th><th>Status</th><th>Zuletzt benutzt</th><th>Benutzer</th><th>Rolle</th><th>Änderungen</th><th>Adresse</th><th>Verbunden</th><th data-filter="off"></th></tr></thead>
+            <tbody>
+            @foreach (var c in Model.Programs)
+            {
+                var state = McpConnections.States.First(s => s.Key == c.State);
+                <tr>
+                    <td class="sel"></td>
+                    <td><strong>@Data(c.Name)</strong></td>
+                    <td data-filter="@state.Label"><span class="badge @state.Badge">@state.Label</span></td>
+                    <td class="nowrap" data-sort="@(c.LastUsedUtc?.ToUnixTimeSeconds() ?? 0)">@if (c.LastUsedUtc is { } used) { @Stamp(used) <div class="muted fine">@Data(c.LastIp) · @(c.Uses == 1 ? "1 Aufruf" : $"{Numbers.Here(c.Uses)} Aufrufe")</div> } else { <span class="muted">noch nie</span> }</td>
+                    <td>@Data(c.User)</td>
+                    <td>@Data(c.Role)</td>
+                    <td>@(c.DirectChanges ? "Einzelne ohne Plan" : "Nur mit Plan")</td>
+                    <td class="mono fine">@Data(c.Target)</td>
+                    <td class="nowrap" data-sort="@c.CreatedUtc.ToUnixTimeSeconds()">@Stamp(c.CreatedUtc)</td>
+                    <td class="live-actions">
+                        <a class="icon-button" href="/audit?actor=@Uri.EscapeDataString(McpConnections.UserPrefix + c.Name)" aria-label="Activity Feed zu @c.Name" data-tip="Activity Feed">@Ico("M4 6h16M4 12h16M4 18h10")</a>
+                        @if (c.DirectChanges)
+                        {
+                            <form method="post" asp-page-handler="Direct" asp-route-id="@c.Id" asp-route-on="false" class="inline-form"><button type="submit" class="icon-button on" aria-label="@($"{c.Name}: wieder nur mit Plan ändern")" data-tip="Wieder nur mit Plan ändern">@Ico("M13 2L4 14h7l-1 8 9-12h-7z")</button></form>
+                        }
+                        else
+                        {
+                            <form method="post" asp-page-handler="Direct" asp-route-id="@c.Id" asp-route-on="true" class="inline-form" data-ask-ok="Erlauben" data-ask="@($"„{c.Name}“ einzelne Änderungen ohne Plan erlauben? Das Programm legt dann zum Beispiel einen Check sofort an, ohne dich vorher zu fragen. Löschen, Eingriffe auf Geräten, Nachrichten, Rechte, Einstellungen und Änderungen an vielen Geräten brauchen weiter einen Plan.")"><button type="submit" class="icon-button" aria-label="@($"{c.Name}: Änderungen ohne Plan erlauben")" data-tip="Änderungen ohne Plan erlauben">@Ico("M13 2L4 14h7l-1 8 9-12h-7z")</button></form>
+                        }
+                        <form method="post" asp-page-handler="Disconnect" asp-route-id="@c.Id" class="inline-form" data-bulk-name="@c.Name" data-ask="„@c.Name“ trennen? Das Programm verliert sofort den Zugriff. Was es getan hat, bleibt im Activity Feed."><button type="submit" class="icon-button danger" aria-label="@c.Name trennen" data-tip="Trennen">@Ico("M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3")</button></form>
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table></div>
+    }
+    <details class="api-key-more" open="@(Model.Joining != McpSettings.Current)">
+        <summary>Wer sich verbinden darf</summary>
+        <form method="post" asp-page-handler="Programs" class="company-form" data-draft="ki-programme">
+            <label class="check"><input type="checkbox" name="on" value="true" checked="@Model.Joining.On" /> KI-Programme dürfen sich über die Bastion-Anmeldung verbinden</label>
+            <p class="muted fine">@($"Zustimmen kann nur, wer das Recht „API-Keys verwalten“ hat. Erlaubt sind {string.Join(", ", McpRules.Known.Select(k => k.Name))} und Programme auf deinem eigenen PC.")</p>
+            <label class="field">Weitere erlaubte Adressen, eine je Zeile <textarea name="targets" rows="3" maxlength="8000" spellcheck="false" class="mono boxed" placeholder="ki.example.com">@Model.Joining.Targets</textarea></label>
+            <div class="form-actions ui-actions"><button type="submit" class="button">Speichern</button></div>
+        </form>
     </details>
 </section>
 
@@ -83,7 +136,7 @@
                     <td data-filter="@k.Name"><strong>@Data(k.Name)</strong><div class="muted fine mono">@Data(k.Prefix)…</div></td>
                     <td data-filter="@state.Label"><span class="badge @state.Badge">@state.Label</span>@if (k.State == ApiKeys.Paused && k.PauseUntilUtc is { } until) { <div class="muted fine">bis @Stamp(until)</div> }</td>
                     <td class="nowrap" data-sort="@(k.LastUsedUtc?.ToUnixTimeSeconds() ?? 0)">@if (k.LastUsedUtc is { } used) { @Stamp(used) <div class="muted fine">@Data(k.LastIp) · @(k.Uses == 1 ? "1 Aufruf" : $"{Numbers.Here(k.Uses)} Aufrufe")</div> } else { <span class="muted">noch nie</span> }</td>
-                    <td>@Data(k.Role)</td>
+                    <td data-filter="@k.Role">@Data(k.Role)@if (k.DirectChanges) { <div class="muted fine">MCP: einzelne ohne Plan</div> }</td>
                     <td class="nowrap" data-sort="@(k.ExpiresUtc?.ToUnixTimeSeconds() ?? long.MaxValue)">@(last?.ToString("dd.MM.yyyy") ?? "unbegrenzt")</td>
                     <td data-filter="@string.Join(", ", k.AllowedIps)">@if (k.AllowedIps.Count == 0) { <span class="muted">alle</span> } else { foreach (var ip in k.AllowedIps.Take(3)) { <div class="mono fine">@Data(ip)</div> } if (k.AllowedIps.Count > 3) { <div class="muted fine">und @(k.AllowedIps.Count - 3) weitere</div> } }</td>
                     <td class="nowrap" data-sort="@k.CreatedUtc.ToUnixTimeSeconds()">@Stamp(k.CreatedUtc)<div class="muted fine">von @Data(k.CreatedBy)</div></td>
@@ -125,6 +178,8 @@
             </div>
             <details class="api-key-more" data-key-more>
                 <summary>Weitere Einstellungen</summary>
+                <label class="check"><input type="checkbox" name="direct" /> Änderungen ohne Plan erlauben (MCP)</label>
+                <p class="muted fine">Ein KI-Assistent mit diesem Key führt einzelne Änderungen dann sofort aus, etwa einen Check anlegen. Löschen, Eingriffe auf Geräten, Nachrichten, Rechte, Einstellungen und Änderungen an vielen Geräten brauchen weiter einen Plan. Für die REST-API ändert sich nichts.</p>
                 <label class="check"><input type="checkbox" name="disabled" /> Key ist deaktiviert</label>
                 <div class="notify-pair even">
                     <label class="field">Pause ab <input type="datetime-local" name="pauseFrom" /></label>

@@ -1,0 +1,55 @@
+@page "/oauth/authorize"
+@model McpConsentModel
+@{
+    ViewData["Title"] = "KI-Programm verbinden";
+    ViewData["Bare"] = true;
+}
+@if (Model.Hop is { } hop)
+{
+    <meta http-equiv="refresh" content="0;url=@hop" />
+    <div class="login"><p class="muted">Einen Moment …</p><p><a href="@hop">Weiter</a></p></div>
+    return;
+}
+<div class="consent">
+    <form method="post" class="login" data-consent>
+        <div class="login-brand">
+            <partial name="_BrandLogo" model="32" />
+            <strong>@Brand.Name</strong>
+        </div>
+        @if (Model.Error is { } error)
+        {
+            <h1>Verbinden geht nicht</h1>
+            <p class="error">@error</p>
+            @if (Model.Hint is { } hint) { <p class="muted consent-text">@hint</p> }
+            <a class="button secondary" href="@(Model.CanAllow ? "/settings/api#programme" : "/")">@(Model.CanAllow ? "API & MCP öffnen" : "Zu Bastion")</a>
+        }
+        else
+        {
+            <h1>Zugriff auf Bastion erlauben?</h1>
+            <p class="consent-text"><strong>@Data(Model.Program!.Name)</strong> möchte über den MCP-Server mit Bastion arbeiten.</p>
+            <dl class="mini">
+                <dt>Zugriff geht an</dt><dd>@if (Model.Here) { <span>ein Programm auf diesem PC</span> } else { <strong>@Data(Model.Target)</strong> @if (Model.Maker is { } maker) { <span class="muted">(@Data(maker))</span> } }</dd>
+                <dt>Angemeldet als</dt><dd>@Data(User.FindFirst("bastion:display")?.Value ?? User.Identity?.Name ?? "")</dd>
+            </dl>
+            @if (Model.Here) { <div class="notice warn-box">Auf dem PC kann sich jedes Programm so nennen. Erlaube es nur, wenn du die Verbindung gerade dort gestartet hast.</div> }
+            else if (Model.Maker is null) { <div class="notice warn-box">Der Name kommt vom Programm selbst. Prüf die Adresse.</div> }
+            <label>Rolle
+                <select name="role" class="select" required>
+                    <option value="">Rolle wählen …</option>
+                    @foreach (var r in Model.Roles) { <option value="@r.Id">@Data(r.Name)</option> }
+                </select>
+            </label>
+            @if (Model.Hint is { } hint) { <p class="error">@hint</p> }
+            <ul class="mcp-rules">
+                <li>Das Programm darf, was die Rolle darf, und nie mehr als du.</li>
+                <li>Was es liest, geht an den Anbieter des Programms.</li>
+                <li>Trennen kannst du es jederzeit unter „API &amp; MCP“.</li>
+            </ul>
+            <p class="consent-text"><strong>Hast du die Verbindung nicht selbst gestartet, lehn ab.</strong></p>
+            <div class="consent-actions">
+                <button type="submit" name="answer" value="no" class="secondary" formnovalidate>Ablehnen</button>
+                <button type="submit" name="answer" value="yes">Erlauben</button>
+            </div>
+        }
+    </form>
+</div>

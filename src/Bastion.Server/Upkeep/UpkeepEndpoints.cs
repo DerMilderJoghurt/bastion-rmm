@@ -53,6 +53,12 @@ public static class UpkeepEndpoints
             await audit.WriteAsync("system.backup.download", name);
             return Results.File(path, "application/octet-stream", name, enableRangeProcessing: true);
         });
+        api.MapGet("/emergency-sheet", async (EmergencySheet sheet, HttpContext http, AuditLog audit) =>
+        {
+            var file = sheet.Create(await sheet.FactsAsync(http.Request, http.RequestAborted));
+            await audit.WriteAsync("system.emergency-sheet");
+            return Results.File(file, "application/pdf", EmergencySheet.FileName);
+        });
         api.MapPost("/backups/delete", async (NamesRequest request, BackupService backups, AuditLog audit) =>
         {
             var gone = (request.Names ?? []).Take(500).Where(backups.Delete).ToList();

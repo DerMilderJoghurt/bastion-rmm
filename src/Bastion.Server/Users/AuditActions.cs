@@ -56,6 +56,10 @@ public static class AuditActions
         ["apikey.revoke"] = "API-Key widerrufen",
         ["apikey.delete"] = "API-Key entfernt",
         ["apikey.reveal"] = "API-Key angezeigt",
+        ["mcp.connect"] = "KI-Programm verbunden",
+        ["mcp.direct"] = "KI-Programm: Änderungen ohne Plan",
+        ["mcp.disconnect"] = "KI-Programm getrennt",
+        ["settings.mcp"] = "Anmeldung für KI-Programme geändert",
         ["apikey.failed"] = "API-Key ansehen: Bestätigung falsch",
         ["group.create"] = "Gruppe angelegt",
         ["group.update"] = "Gruppe geändert",
@@ -316,6 +320,7 @@ public static class AuditActions
         ["customer.rustdesk"] = "RustDesk-Einstellungen des Kunden geändert",
         ["system.backup"] = "Sicherung von Bastion erstellt",
         ["system.backup.download"] = "Sicherung von Bastion heruntergeladen",
+        ["system.emergency-sheet"] = "Notfallblatt heruntergeladen",
         ["system.backup.delete"] = "Sicherung von Bastion gelöscht",
         ["system.restore"] = "Sicherung von Bastion eingespielt",
         ["system.rollback"] = "Nach misslungenem Update zurückgesetzt",
@@ -526,6 +531,7 @@ public static class AuditActions
         "customfield" => "customfield",
         "install" => "token",
         "apikey" => "apikey",
+        "mcp" => "mcp",
         "netdevice" => "network",
         "access" => action == "access.denied" ? "page" : "settings",
         "system" or "settings" or "agentversion" or "extension" or "packages" or "sensor" => "settings",
@@ -536,7 +542,7 @@ public static class AuditActions
     public static readonly (string Key, string Label)[] Types =
     [
         ("device", "Gerät"), ("network", "Netzwerkgerät"), ("customer", "Kunde"), ("site", "Standort"), ("user", "Benutzer"), ("role", "Rolle"),
-        ("assignment", "Zuweisung"), ("customfield", "Eigenes Feld"), ("checkpackage", "Check-Paket"), ("token", "Token"), ("apikey", "API-Key"), ("page", "Seite"), ("settings", "Einstellungen"),
+        ("assignment", "Zuweisung"), ("customfield", "Eigenes Feld"), ("checkpackage", "Check-Paket"), ("token", "Token"), ("apikey", "API-Key"), ("mcp", "KI-Programm"), ("page", "Seite"), ("settings", "Einstellungen"),
     ];
 
     public static string TypeLabel(string type) => Types.FirstOrDefault(t => t.Key == type).Label ?? type;
@@ -588,7 +594,7 @@ public static class AuditActions
         "device.bitlocker.reveal", "device.bitlocker.copy", "device.bitlocker.delete", "device.bitlocker.suspend", "device.bitlocker.decrypt", "customfield.reveal", "customfield.delete",
         "adminpassword.view", "adminpassword.copy", "adminpassword.failed", "adminpassword.delete", "adminaccount.open", "adminaccount.offline", "rustdesk.password.view", "rustdesk.remove",
         "remote.declined", "remote.blocked", "terminal.logoff", "hyperv.stop", "hyperv.restore", "hyperv.deletecheckpoint", "proxmox.stop", "proxmox.rollback", "proxmox.delsnapshot", "docker.stop",
-        "vuln.ignore", "vuln.falsepositive", "assignment.delete", "customer.delete", "site.delete", "site.token", "netdevice.remove", "netdevice.mikrotik.forget", "opnsense.restore", "install.token.revoke", "install.token.delete", "apikey.create", "apikey.revoke", "apikey.delete", "apikey.reveal", "apikey.failed",
+        "vuln.ignore", "vuln.falsepositive", "assignment.delete", "customer.delete", "site.delete", "site.token", "netdevice.remove", "netdevice.mikrotik.forget", "opnsense.restore", "install.token.revoke", "install.token.delete", "mcp.connect", "mcp.direct", "mcp.disconnect", "settings.mcp", "apikey.create", "apikey.revoke", "apikey.delete", "apikey.reveal", "apikey.failed",
         "agent.update.failed", "agent.guard", "agent.guard.pause", "agentversion.withdraw", "agentversion.delete", "extension.remove", "packages.remove", "notice.unconfirmed", "check.delete", "check.purge", "check.off", "checkpackage.delete", "checkpackage.off", "sensor.withdraw", "sensor.delete",
     ];
 

@@ -29,9 +29,6 @@ public static class McpServer
             http.Response.Headers.Allow = "POST";
             return ApiEndpoints.WriteAsync(http, ApiResult.Fail(StatusCodes.Status405MethodNotAllowed, "Der MCP-Server nimmt nur POST an."));
         })).AllowAnonymous();
-        // Manche Assistenten fragen zuerst nach einer Anmeldung über OAuth. Ohne diese Antwort kämen sie auf die Anmeldeseite.
-        foreach (var asked in (string[])["oauth-protected-resource", "oauth-authorization-server", "openid-configuration"])
-            app.MapGet($"/.well-known/{asked}/{{**rest}}", (RequestDelegate)(http => ApiEndpoints.WriteAsync(http, ApiResult.Fail(StatusCodes.Status404NotFound, "Hier meldet man sich nur mit einem API-Key an.")))).AllowAnonymous();
     }
 
     /// <summary>Eine fremde Webseite darf den Browser nicht als Boten benutzen.</summary>
@@ -91,12 +88,12 @@ public static class McpServer
         switch (method)
         {
             case "server/discover" when modern:
-                result = new() { ["supportedVersions"] = Versions(), ["capabilities"] = Abilities(), ["instructions"] = McpTools.Instructions };
+                result = new() { ["supportedVersions"] = Versions(), ["capabilities"] = Abilities(), ["instructions"] = McpTools.Instructions(McpDirect.Has(http)) };
                 Cached(result);
                 break;
             case "initialize" when !modern:
                 var wish = Word(given["protocolVersion"]);
-                result = new() { ["protocolVersion"] = Legacy.Contains(wish) ? wish : Legacy[0], ["capabilities"] = Abilities(), ["serverInfo"] = About(), ["instructions"] = McpTools.Instructions };
+                result = new() { ["protocolVersion"] = Legacy.Contains(wish) ? wish : Legacy[0], ["capabilities"] = Abilities(), ["serverInfo"] = About(), ["instructions"] = McpTools.Instructions(McpDirect.Has(http)) };
                 break;
             case "ping" when !modern: result = []; break;
             case "tools/list":
