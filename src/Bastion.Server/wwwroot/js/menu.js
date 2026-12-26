@@ -44,7 +44,9 @@
         flyTimer = setTimeout(() => b.dataset.sub && !b.disabled ? unfold(b) : shut(), 140);
     });
     fly.addEventListener('mouseover', () => clearTimeout(flyTimer));
-    window.bastionMenu = Object.assign(show, { item, sub });
+    /** Für attrs: Eintrag gesperrt, mit dem Grund als Hinweis. */
+    const off = why => why ? `disabled data-tip="${esc(bastionSay(why))}"` : '';
+    window.bastionMenu = Object.assign(show, { item, sub, off });
 
     const closeMenu = () => { ctx.hidden = true; clearTimeout(flyTimer); shut(); };
     const clicked = e => {

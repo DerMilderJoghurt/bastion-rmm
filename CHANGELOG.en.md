@@ -3,6 +3,28 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.92.0] - 2026-12-26
+
+Agent version: 0.92.1, Bastion Connect: 1.17.2 (unchanged). All agents update themselves. "Server hardware" sensor: 1.2.0.
+
+### Added
+- **Server hardware, certificate of the card**: The check remembers the certificate of the iLO, iDRAC or iRMC the first time. If the card later shows a different one, Bastion no longer signs in there and raises an alarm. The check then shows the previous and the new certificate, and one click on "Confirm new certificate" continues. A fingerprint entered by hand applies as before.
+- **Old entry after a reinstallation, now also without a serial number**: VMs, containers (LXC) and devices such as the Raspberry Pi also get their old entry back automatically. Instead of the serial number, the machine's identifier counts there, together with the MAC address. The other conditions remain: same customer, exactly one matching old entry, and that one is offline. Linux devices without an identifier in the BIOS must have been online once with agent 0.92.0 for this. Docker containers keep the "Take over" suggestion.
+
+- **Server hardware as a list**: The check result shows every component and every reading in a row of its own, with the status on the left and the value on the right, plus model and serial number. Whatever needs attention comes first. Drives, memory modules and processors are listed one by one.
+- **Right-click on a check** opens a menu with all actions of the row, on the device, under "Alarms" and in the overview of all checks.
+- **Middle mouse button** does the same as Ctrl and left click everywhere. Rows that open a window, such as checks and alarms, open in a new tab with it.
+
+### Changed
+- Clicking the message of a check opens the check result, just like clicking an empty spot in the row. The full message is there and in the menu.
+- When a limit triggers the alarm, "Server hardware" names the component, the value and the limit. Until now, "Everything OK" could appear next to "Critical".
+
+### Fixed
+- "Server hardware" listed drives and RAID volumes of HPE servers twice when the card reports them in two ways.
+- If an HPE card reports 0 % remaining life for a drive, the check compares it with a second source. If the drive is not considered worn there, no alarm is raised, and without a second source it is only a warning.
+- When removing the Windows agent, a red message about a missing scheduled task appeared although everything was fine.
+- After taking over an old entry, the intended reconnection was listed as a warning in the agent log.
+
 ## [0.91.0] - 2026-12-26
 
 Agent version: 0.91.1, Bastion Connect: 1.17.2 (both unchanged).

@@ -133,6 +133,10 @@ Der Sensor „Serverhardware“ fragt iLO, iDRAC, iRMC, XClarity, IMM und andere
 
 „Automatisch“ probiert sie in dieser Reihenfolge und nimmt den ersten Weg, auf dem die Karte antwortet. Die Kennwörter speichert Bastion verschlüsselt und zeigt sie nicht wieder an. Sie gelten nur für die eingetragene Adresse (`Checks/CheckSecrets.cs`). Im Klartext bekommt sie nur das Gerät, das misst. Es legt sie mit seinen Checks ab, nimm deshalb einen eigenen Benutzer, der nur lesen darf.
 
+Das Check-Ergebnis führt jedes Bauteil und jeden Messwert einzeln auf (ab 0.92.0). Ein Sensor schreibt dafür eine Liste in seine Einzelheiten, der Aufbau steht in `Checks/CheckParts.cs`. Mit `usesLimits` im Manifest bekommt er die Grenzwerte des Checks mit und kann sie in der Meldung nennen, bewertet wird weiter im Agent.
+
+Bei Redfish und RIBCL merkt sich Bastion beim ersten Mal das Zertifikat der Karte (ab 0.92.0, `Checks/CardCertificate.cs`). Zeigt sie später ein anderes, meldet sich der Agent nicht mehr an, es gibt sofort einen Alarm, und in der Einzelansicht des Checks lässt sich das neue bestätigen. Steht im Check ein Fingerabdruck, gilt nur der.
+
 Ist die Karte selbst als Netzwerkgerät angelegt, kann die Adresse im Check leer bleiben, dann ist dieses Gerät gemeint. So reicht ein Check-Paket für viele Karten mit demselben Benutzer. Das Kennwort geht dann an jedes Netzwerkgerät, für das das Paket gilt.
 
 Was die Hersteller über SNMP melden, steht in `snmp.json`. Geprüft ist alles an nachgestellten Karten (`tests/hardware`), noch nicht an echten.
@@ -668,8 +672,8 @@ Das Skript fragt einmal nach, mit `-Quiet` (Windows) oder `--yes` (Linux, Mac) n
 
 - RustDesk wird nur entfernt, wenn Bastion es installiert hat.
 - Aufgaben, die du mit Bastion angelegt hast, gehören zum Gerät und bleiben. Das Skript nennt sie am Ende.
-- Nach einer Neuinstallation bekommt das Gerät seinen alten Eintrag von selbst zurück (ab 0.91.0, `Agents/AutomaticReturn.cs`), wenn Seriennummer und MAC-Adresse übereinstimmen, beide zum selben Kunden gehören und genau ein alter Eintrag passt, der offline ist. Das prüft Bastion nach jedem vollständigen Inventar in den ersten 24 Stunden. In jedem anderen Fall schlägt die Geräteseite den alten Eintrag zum Übernehmen vor, zum Beispiel bei VMs ohne eigene Seriennummer.
-- Seriennummer und MAC-Adresse meldet der Agent selbst. Wer ein gültiges Installations-Token hat und beide Angaben eines Geräts kennt, das gerade aus ist, kann dessen Eintrag übernehmen. Wer das nicht möchte, schaltet es unter Einstellungen → „Allgemein“ aus. Jede Übernahme steht im Activity Feed.
+- Nach einer Neuinstallation bekommt das Gerät seinen alten Eintrag von selbst zurück (ab 0.91.0, `Agents/AutomaticReturn.cs`), wenn die MAC-Adresse und dazu die Seriennummer oder die Geräte-Kennung übereinstimmen, beide zum selben Kunden gehören und genau ein alter Eintrag passt, der offline ist. Das prüft Bastion nach jedem vollständigen Inventar in den ersten 24 Stunden. In jedem anderen Fall schlägt die Geräteseite den alten Eintrag zum Übernehmen vor, zum Beispiel bei geklonten VMs. Die Geräte-Kennung (ab 0.92.0) ist die UUID aus dem BIOS, unter Hyper-V die Kennung der VM. Linux-Geräte ohne eine, etwa LXC-Container und Raspberry Pis, melden ab Agent 0.92.0 eine aus `/etc/machine-id` abgeleitete, Docker-Container keine.
+- Seriennummer, Kennung und MAC-Adresse meldet der Agent selbst. Wer ein gültiges Installations-Token hat und diese Angaben eines Geräts kennt, das gerade aus ist, kann dessen Eintrag übernehmen. Wer das nicht möchte, schaltet es unter Einstellungen → „Allgemein“ aus. Jede Übernahme steht im Activity Feed.
 
 Vor dem Klonen einer VM den Datenordner löschen, sonst melden sich alle Klone mit denselben Zugangsdaten.
 

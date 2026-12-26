@@ -70,8 +70,8 @@ func (c *card) dial(ctx context.Context, _, _ string) (net.Conn, error) {
 		return nil, err
 	}
 	config := &tls.Config{
-		// Fernwartungskarten weisen sich fast immer mit einem selbst ausgestellten Zertifikat aus. Wer sichergehen will, trägt seinen Fingerabdruck in
-		// den Check ein, den prüft VerifyConnection.
+		// Fernwartungskarten weisen sich fast immer mit einem selbst ausgestellten Zertifikat aus. Deshalb merkt sich
+		// Bastion seinen Fingerabdruck, den prüft VerifyConnection.
 		InsecureSkipVerify: true,
 		// iLO 3 und iDRAC 6 können oft nur TLS 1.0 und keine neueren Verfahren. Genommen wird immer das Beste, das beide Seiten kennen.
 		MinVersion: tls.VersionTLS10,
@@ -103,10 +103,13 @@ func (c *card) dial(ctx context.Context, _, _ string) (net.Conn, error) {
 	return safe, nil
 }
 
+// changed: Die Karte hat ein anderes Zertifikat gezeigt als bisher. Dann geht nichts mehr an sie, auch kein Kennwort.
+func (c *card) changed() bool { return c.wanted != "" && c.seen != "" && c.seen != c.wanted }
+
 // explain sagt, warum schon die erste Seite nicht kam.
 func (c *card) explain(err error) error {
-	if c.wanted != "" && c.seen != "" && c.seen != c.wanted {
-		return cardError{text: "Die Karte zeigt ein anderes Zertifikat als im Check eingetragen. Bastion hat sich nicht angemeldet."}
+	if c.changed() {
+		return cardError{text: "Die Karte zeigt ein anderes Zertifikat als bisher. Bastion meldet sich erst wieder an, wenn es im Check bestätigt ist.", certificate: c.seen}
 	}
 	text, secure := "Die Karte antwortet an Port %d nicht", secureError{}
 	if errors.Is(err, syscall.ECONNREFUSED) {

@@ -11,7 +11,7 @@ namespace Bastion.Shared.Contracts;
 /// <param name="CatchUp">War das Gerät zur Uhrzeit aus, misst es beim nächsten Hochfahren.</param>
 public sealed record CheckDto(Guid Id, string Sensor, string Name, int IntervalSeconds, IReadOnlyDictionary<string, string> Settings, IReadOnlyDictionary<string, double> Limits, IReadOnlyList<int>? DailyAt = null, bool CatchUp = true, int? LiveSeconds = null, int Confirm = 1)
 {
-    public const int MinInterval = 60, MaxInterval = 7 * 24 * 3600, MaxPerDevice = 200, MaxPerAgent = 1000, MaxMessage = 1000, MaxDetail = 4000, MaxTimes = 24;
+    public const int MinInterval = 60, MaxInterval = 7 * 24 * 3600, MaxPerDevice = 200, MaxPerAgent = 1000, MaxMessage = 1000, MaxDetail = 20_000, MaxTimes = 24;
 
     /// <summary>Längerer Text zu einer Messung, etwa der Weg zum Ziel. Leer = null.</summary>
     public static string? CutDetail(string? text) => text?.Trim() is { Length: > 0 } t ? t.Length > MaxDetail ? t[..MaxDetail] : t : null;

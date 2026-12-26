@@ -32,7 +32,7 @@ type Check struct {
 
 func (c Check) catchUp() bool { return c.CatchUp == nil || *c.CatchUp }
 
-const minInterval, maxInterval, maxPerAgent, maxMessage, maxDetail = 60, 7 * 24 * 3600, 1000, 1000, 4000
+const minInterval, maxInterval, maxPerAgent, maxMessage, maxDetail = 60, 7 * 24 * 3600, 1000, 1000, 20_000
 
 func (c Check) interval() time.Duration {
 	if c.LiveSeconds != nil {

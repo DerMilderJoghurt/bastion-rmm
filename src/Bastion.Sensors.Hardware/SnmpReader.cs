@@ -102,8 +102,7 @@ internal sealed class SnmpReader(Func<string, CancellationToken, Task<List<(stri
                 case Kinds.Drive:
                     var life = Number(await Cell(t.Life, row)) ?? (Number(await Cell(t.Used, row)) is { } used ? Math.Max(0, 100 - used) : null);
                     if (life is not (>= 0 and <= 100) || !await Is(t.When, row)) life = null;
-                    if (life is { } l) m.Life = Math.Min(m.Life ?? 100, l);
-                    m.Add(t.Kind, name, level, text, Sizes(Number(await Cell(t.Size, row)) * 1.048576 / 1000, life), await Cell(t.Serial, row));
+                    m.Add(new Part(t.Kind, name, level, text, Text.Size(Number(await Cell(t.Size, row)) * 1.048576 / 1000), await Cell(t.Serial, row)) { Life = life });
                     break;
                 default:
                     if (t.Kind == Kinds.Fan && t.Unit == "%" && value is { } p) m.FanPercent = Math.Max(m.FanPercent ?? 0, p);
@@ -112,12 +111,6 @@ internal sealed class SnmpReader(Func<string, CancellationToken, Task<List<(stri
             }
         }
     }
-
-    /// <summary>„960 GB, Restlebensdauer 97 %“</summary>
-    internal static string Sizes(double? gigabytes, double? life) => string.Join(", ", new[]
-    {
-        gigabytes is > 0 and var s ? s >= 1000 ? $"{Text.N(s / 1000)} TB" : $"{Text.N(Math.Round(s))} GB" : null, life is { } rest ? $"Restlebensdauer {Text.N(rest)} %" : null,
-    }.OfType<string>());
 
     private async Task LogAsync(Machine m, string at, SnmpLog log, CancellationToken ct)
     {

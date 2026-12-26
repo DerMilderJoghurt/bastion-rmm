@@ -401,6 +401,8 @@ public static class AuditActions
         ["check.loud"] = "Alarm für Check eingeschaltet",
         ["check.confirmed"] = "Alarm bestätigt",
         ["check.snooze"] = "Alarm zurückgestellt",
+        ["check.certificate"] = "Neues Zertifikat einer Fernwartungskarte bestätigt",
+        ["check.certificate.forget"] = "Zertifikat einer Fernwartungskarte vergessen",
         ["check.reopen"] = "Alarm wieder als offen gezeigt",
         ["template.create"] = "Vorlage angelegt",
         ["template.update"] = "Vorlage geändert",

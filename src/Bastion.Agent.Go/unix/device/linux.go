@@ -113,7 +113,12 @@ func linuxFirmware() *firmware {
 	f := parseCpu(sys.File("/proc/cpuinfo"))
 	f.Architecture = architecture()
 	f.BiosVendor, f.BiosVersion, f.BiosDate = dmi("bios_vendor"), dmi("bios_version"), dmi("bios_date")
-	f.BoardVendor, f.BoardModel, f.BoardSerial, f.MachineId = dmi("board_vendor"), dmi("board_name"), dmi("board_serial"), dmi("product_uuid")
+	f.BoardVendor, f.BoardModel, f.BoardSerial = dmi("board_vendor"), dmi("board_name"), dmi("board_serial")
+	uuid := ""
+	if id := dmi("product_uuid"); id != nil {
+		uuid = *id
+	}
+	f.MachineId = sys.Str(tool.MachineID(uuid, VirtualKind()))
 	if f.BiosDate != nil {
 		if at, err := time.Parse("01/02/2006", *f.BiosDate); err == nil {
 			f.BiosDate = sys.Ptr(at.Format("2006-01-02"))

@@ -108,6 +108,19 @@ public sealed class PackagedChecks(BastionDbContext db, CheckService checks, Aud
         return new(true, $"Wieder mit „{source.Package.Name}“ verknüpft.", new { id = source.Check.Id });
     }
 
+    // ---------- Zertifikat der Fernwartungskarte ----------
+
+    /// <param name="certificate">Der neue Fingerabdruck, so wie er auf der Seite stand. Leer = das gemerkte vergessen.</param>
+    public async Task<Answer> CertificateAsync(Place at, Guid check, string? certificate, CancellationToken ct)
+    {
+        if (at.All.FirstOrDefault(c => !c.Removed && c.Check.Id == check) is not { } found) return new(false, Gone);
+        var wanted = string.IsNullOrEmpty(certificate) ? null : CardCertificate.Clean(certificate) ?? "";
+        if (!await checks.SetCertificateAsync(db, found, at.Id, wanted, at.By, ct)) return new(false, "Die Karte zeigt inzwischen ein anderes Zertifikat. Bitte sieh noch einmal nach.");
+        await at.Publish();
+        await audit.WriteAsync(wanted is null ? "check.certificate.forget" : "check.certificate", at.Target, wanted is null ? found.Check.Name : $"{found.Check.Name}: {wanted}", ct);
+        return new(true, wanted is null ? "Vergessen. Bastion merkt sich bei der nächsten Messung das Zertifikat, das die Karte dann zeigt." : "Neues Zertifikat bestätigt. Der Check misst gleich noch einmal.");
+    }
+
     // ---------- Im Paket bearbeiten ----------
 
     private static DeviceCheck? Inside(Place at, Guid check) => at.All.FirstOrDefault(c => c.Check.Id == check && c is { Removed: false, Package: not null });

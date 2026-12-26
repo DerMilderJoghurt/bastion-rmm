@@ -6,8 +6,10 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"math"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -32,17 +34,27 @@ type Reading struct {
 
 const (
 	mostNamed  = 5
-	mostDetail = 3900
-	logSpan    = 24 * time.Hour
+	mostListed = 250
+
+	// So beginnt die Liste der Einzelheiten und so endet sie. Fehlt das Ende, hat sie jemand unterwegs gekürzt.
+	listLine        = "[Liste]"
+	endLine         = "[Ende]"
+	certificateLine = "Zertifikat: "
+	// Unter diesen Namen gibt der Server die Grenzwerte des Checks mit (ab 0.92.0).
+	limitPrefix = "limit."
+	logSpan     = 24 * time.Hour
+
+	kReading = "reading"
 )
 
 // areas nennt Art, Beschriftung, Überschrift und Schalter im Check.
 var areas = []struct{ kind, label, many, key string }{
+	{kReading, "", "Messwerte", ""},
 	{kPower, "Netzteil", "Netzteile", "power"},
-	{kPowerSpare, "Redundanz der Netzteile", "Redundanz der Netzteile", "power"},
+	{kPowerSpare, "Redundanz der Netzteile", "Netzteile", "power"},
 	{kVoltage, "Spannung", "Spannungen", "power"},
 	{kFan, "Lüfter", "Lüfter", "fans"},
-	{kFanSpare, "Redundanz der Lüfter", "Redundanz der Lüfter", "fans"},
+	{kFanSpare, "Redundanz der Lüfter", "Lüfter", "fans"},
 	{kTemperature, "Temperatur", "Temperaturen", "temperature"},
 	{kVolume, "RAID-Verbund", "RAID-Verbünde", "storage"},
 	{kDrive, "Laufwerk", "Laufwerke", "storage"},
@@ -53,23 +65,71 @@ var areas = []struct{ kind, label, many, key string }{
 	{kOther, "", "Weiteres", ""},
 }
 
+type row struct {
+	part
+	skipped bool
+}
+
+// limited hebt den Zustand an, wenn ein Grenzwert des Checks erreicht ist. Anwenden tut ihn erst der Agent, hier steht er, damit die Meldung sagt, woran es liegt.
+func (p part) limited(in map[string]string, value float64, key, unit string, below bool) part {
+	value = round1(value)
+	for _, at := range []struct {
+		level level
+		name  string
+	}{{bad, "Error"}, {warn, "Warning"}} {
+		limit, err := strconv.ParseFloat(in[limitPrefix+key+at.name], 64)
+		if err != nil || math.IsNaN(limit) || at.level <= p.level || below && value > limit || !below && value < limit {
+			continue
+		}
+		p.level = at.level
+		p.state = when(below, "Restlebensdauer ") + fmt.Sprintf("%s %s, Grenzwert %s %s", show(value), unit, show(limit), unit)
+		return p
+	}
+	return p
+}
+
 // judge macht aus dem Gelesenen ein Ergebnis. Das Gegenstück steht in Judge.cs, beide müssen dasselbe melden.
 func judge(m *machine, in map[string]string, now time.Time, zone *time.Location) Reading {
 	skip := patterns(in["skip"])
 	off := func(key string) bool { return key != "" && in[key] == "false" }
+	skipped := func(p part, label, key string) bool {
+		// Einem ausgeschalteten Server fehlen Lüfterdrehzahl und Redundanz zu Recht.
+		if p.level > fine && m.off && slices.Contains([]string{kFan, kFanSpare, kPowerSpare, kVoltage, kTemperature}, p.kind) {
+			return true
+		}
+		// Die Messwerte prüft schon der Agent, die lassen sich nicht auslassen.
+		return p.kind != kReading && (off(key) || slices.ContainsFunc(skip, func(s *regexp.Regexp) bool {
+			return s.MatchString(p.name) || s.MatchString(strings.TrimSpace(label+" "+p.name)) || p.place != "" && s.MatchString(p.place)
+		}))
+	}
 	// Den Gesamtzustand erklärt meist ein Bauteil, auch eines, das der Check auslassen soll.
 	if m.health > fine && !m.notable(func(string) bool { return true }) {
 		m.add(part{kind: kOther, name: "Gesamtzustand", level: m.health})
 	}
+	var parts []part
+	if m.inlet != nil {
+		parts = append(parts, part{kind: kReading, name: "Zuluft", value: with(m.inlet, "°C")}.limited(in, *m.inlet, "inlet", "°C", false))
+	}
+	if m.watts != nil {
+		parts = append(parts, part{kind: kReading, name: "Verbrauch", value: with(m.watts, "W")}.limited(in, *m.watts, "power", "W", false))
+	}
+	parts = append(parts, m.parts...)
+
+	var rows []row
 	var faults []part
+	var life *float64
 	for _, a := range areas {
-		for _, p := range m.parts {
-			// Einem ausgeschalteten Server fehlen Lüfterdrehzahl und Redundanz zu Recht.
-			resting := m.off && slices.Contains([]string{kFan, kFanSpare, kPowerSpare, kVoltage, kTemperature}, p.kind)
-			skipped := slices.ContainsFunc(skip, func(s *regexp.Regexp) bool {
-				return s.MatchString(p.name) || s.MatchString(strings.TrimSpace(a.label+" "+p.name))
-			})
-			if p.kind == a.kind && p.level > fine && !resting && !off(a.key) && !skipped {
+		for _, p := range parts {
+			if p.kind != a.kind {
+				continue
+			}
+			out := skipped(p, a.label, a.key)
+			if p.life != nil && !out {
+				p = p.limited(in, *p.life, "life", "%", true)
+				life = new(min(or(life, 100), *p.life))
+			}
+			rows = append(rows, row{p, out})
+			if !out && p.level > fine {
 				faults = append(faults, p)
 			}
 		}
@@ -90,7 +150,7 @@ func judge(m *machine, in map[string]string, now time.Time, zone *time.Location)
 	}
 
 	values := map[string]float64{"faults": float64(len(faults)), "log": float64(len(log))}
-	for key, v := range maps.All(map[string]*float64{"inlet": m.inlet, "power": m.watts, "fan": m.fanPercent, "life": m.life}) {
+	for key, v := range maps.All(map[string]*float64{"inlet": m.inlet, "power": m.watts, "fan": m.fanPercent, "life": life}) {
 		if v != nil {
 			values[key] = round1(*v)
 		}
@@ -135,7 +195,7 @@ func judge(m *machine, in map[string]string, now time.Time, zone *time.Location)
 	if len(m.missed) > 0 {
 		words = append(words, "Nicht alles ließ sich lesen")
 	}
-	return Reading{strings.Join(words, " · "), values, status, detail(m, log, zone)}
+	return Reading{strings.Join(words, " · "), values, status, detail(m, rows, log, zone)}
 }
 
 func title(p part) string {
@@ -153,69 +213,93 @@ func startsWith(text, start string) bool {
 	return len(text) >= len(start) && strings.EqualFold(text[:len(start)], start)
 }
 
-// line ist „PSU1: 120 W“, „PSU2: kein Strom“ oder „DIMM A1“.
-func (p part) line() string {
-	about := either(p.value, p.state)
-	if p.value != "" && p.state != "" {
-		about = p.value + " (" + p.state + ")"
+// detail ist eine Zeile je Bauteil: Zustand, Name, Wert, was nicht stimmt und was sonst dazugehört, dazwischen Tabulatoren. Überschriften beginnen mit #.
+func detail(m *machine, rows []row, log []incident, zone *time.Location) string {
+	lines := []string{listLine}
+	// Gleich am Anfang, damit es auch ankommt, wenn ein älterer Agent den Text kürzt.
+	if m.certificate != "" {
+		lines = append(lines, certificateLine+m.certificate)
 	}
-	switch {
-	case p.name == "":
-		return either(about, "in Ordnung")
-	case about == "":
-		return p.name
+	line := func(cells ...string) {
+		for i, c := range cells {
+			cells[i] = clean(c)
+		}
+		lines = append(lines, strings.TrimRight(strings.Join(cells, "\t"), "\t"))
 	}
-	return p.name + ": " + about
-}
-
-func detail(m *machine, log []incident, zone *time.Location) string {
-	var head []string
-	add := func(before, text string) {
-		if text != "" {
-			head = append(head, before+text)
+	lines = append(lines, "#Server")
+	about := func(name, value string) {
+		if value != "" {
+			line("info", name, value)
 		}
 	}
 	if m.model != "" && m.maker != "" && !startsWith(m.model, m.maker) {
-		add("", m.maker+" "+m.model)
+		about("Modell", m.maker+" "+m.model)
 	} else {
-		add("", either(m.model, m.maker))
+		about("Modell", either(m.model, m.maker))
 	}
-	add("Seriennummer ", m.serial)
-	add("BIOS ", m.bios)
-	if m.card != "" {
-		add("", strings.TrimSpace(m.card+" "+m.firmware))
+	about("Seriennummer", m.serial)
+	about("BIOS", m.bios)
+	about("Fernwartungskarte", strings.TrimSpace(m.card+" "+m.firmware))
+	about("Abfrage über", m.way)
+
+	// Passt nicht alles hinein, bleibt auf jeden Fall, was auffällt.
+	left := len(rows) - mostListed
+	kept := slices.Clone(rows)
+	for i := len(kept) - 1; i >= 0 && left > 0; i-- {
+		if kept[i].skipped || kept[i].level == fine {
+			kept = slices.Delete(kept, i, i+1)
+			left--
+		}
 	}
-	add("über ", m.way)
-	lines := []string{strings.Join(head, " · ")}
+	last := ""
 	for _, a := range areas {
-		var list []string
-		for _, p := range m.parts {
-			if p.kind == a.kind {
-				list = append(list, p.line())
+		for _, r := range kept {
+			if r.kind != a.kind {
+				continue
 			}
-		}
-		if len(list) > 0 {
-			lines = append(lines, a.many+": "+strings.Join(list, " · "))
-		}
-	}
-	for _, l := range log[:min(len(log), 10)] {
-		lines = append(lines, "Protokoll "+l.at.In(zone).Format("02.01.2006 15:04")+": "+l.text)
-	}
-	if len(m.missed) > 0 {
-		var once []string
-		for _, area := range m.missed {
-			if !slices.Contains(once, area) && len(once) < 10 {
-				once = append(once, area)
+			if a.many != last {
+				last = a.many
+				lines = append(lines, "#"+last)
 			}
+			state := [...]string{"ok", "warn", "bad"}[r.level]
+			if r.skipped {
+				state = "skip"
+			}
+			name := r.name
+			// „1“ allein sagt nichts.
+			if strings.Trim(name, "0123456789") == "" {
+				name = title(r.part)
+			}
+			value := r.value
+			if r.life != nil {
+				value = joined(", ", value, "Restlebensdauer "+with(r.life, "%"))
+			}
+			line(state, name, value, r.state, joined(" · ", r.note, before("Steckplatz ", r.place), before("Seriennummer ", r.serial)))
 		}
-		lines = append(lines, "Nicht lesbar: "+strings.Join(once, " · "))
 	}
-	text := short(strings.Join(lines, "\n"), mostDetail, "")
-	// Zuletzt, damit er immer hineinpasst: Diesen Wert trägt man in den Check ein.
-	if m.certificate != "" {
-		text += "\nZertifikat: " + m.certificate
+	for i, l := range log[:min(len(log), 10)] {
+		if i == 0 {
+			lines = append(lines, "#Protokoll")
+		}
+		line("warn", l.text, l.at.In(zone).Format("02.01.2006 15:04"))
 	}
-	return text
+	var once []string
+	for _, area := range m.missed {
+		if !slices.Contains(once, area) && len(once) < 10 {
+			once = append(once, area)
+		}
+	}
+	for i, area := range once {
+		if i == 0 {
+			lines = append(lines, "#Nicht lesbar")
+		}
+		line("info", area)
+	}
+	if n := len(rows) - len(kept); n > 0 {
+		lines = append(lines, "#Weitere")
+		line("info", "Nicht aufgeführt, alle in Ordnung", strconv.Itoa(n))
+	}
+	return strings.Join(append(lines, endLine), "\n")
 }
 
 // patterns liest „Fan 3, *Riser*“.

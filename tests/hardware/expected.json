@@ -13,7 +13,7 @@
     "log": 1,
     "power": 182
    },
-   "detail": "Dell PowerEdge R640 · Seriennummer AB12CD3 · BIOS 2.19.1 · iDRAC 7.00.00.171 · über SNMP\nNetzteile: PS1 · PS2: kein Strom\nRedundanz der Netzteile: verloren\nSpannungen: CPU1 VCORE PG\nLüfter: System Board Fan1: 6120 U/min · System Board Fan2: 6000 U/min\nTemperaturen: System Board Inlet Temp: 21 °C · System Board Exhaust Temp: 31,5 °C · CPU1 Temp: 48 °C\nRAID-Verbünde: System\nLaufwerke: Solid State Disk 0:1:0: 959 GB, Restlebensdauer 97 % · Solid State Disk 0:1:1: 959 GB, Restlebensdauer 8 % (Ausfall angekündigt) · Physical Disk 0:1:2: 2 TB\nSpeicher-Controller: PERC H730P Mini\nAkkus: Battery on Integrated RAID Controller 1 · System Board CMOS Battery\nArbeitsspeicher: DIMM Socket A1 · DIMM Socket A2\nProzessoren: CPU.Socket.1: Intel(R) Xeon(R) Silver 4210\nProtokoll 26.12.2026 09:30: The input power for power supply 2 has been lost."
+   "detail": "[Liste]\n#Server\ninfo\tModell\tDell PowerEdge R640\ninfo\tSeriennummer\tAB12CD3\ninfo\tBIOS\t2.19.1\ninfo\tFernwartungskarte\tiDRAC 7.00.00.171\ninfo\tAbfrage über\tSNMP\n#Messwerte\nok\tZuluft\t21 °C\nok\tVerbrauch\t182 W\n#Netzteile\nok\tPS1\nbad\tPS2\t\tkein Strom\nwarn\tRedundanz der Netzteile\t\tverloren\n#Spannungen\nok\tCPU1 VCORE PG\n#Lüfter\nok\tSystem Board Fan1\t6120 U/min\nok\tSystem Board Fan2\t6000 U/min\n#Temperaturen\nok\tSystem Board Inlet Temp\t21 °C\nok\tSystem Board Exhaust Temp\t31,5 °C\nok\tCPU1 Temp\t48 °C\n#RAID-Verbünde\nok\tSystem\n#Laufwerke\nok\tSolid State Disk 0:1:0\t959 GB, Restlebensdauer 97 %\t\tSeriennummer S1TEST000001\nwarn\tSolid State Disk 0:1:1\t959 GB, Restlebensdauer 8 %\tAusfall angekündigt\tSeriennummer S1TEST000002\nok\tPhysical Disk 0:1:2\t2 TB\t\tSeriennummer S1TEST000003\n#Speicher-Controller\nok\tPERC H730P Mini\n#Akkus\nok\tBattery on Integrated RAID Controller 1\nok\tSystem Board CMOS Battery\n#Arbeitsspeicher\nok\tDIMM Socket A1\nok\tDIMM Socket A2\n#Prozessoren\nok\tCPU.Socket.1\tIntel(R) Xeon(R) Silver 4210\n#Protokoll\nwarn\tThe input power for power supply 2 has been lost.\t26.12.2026 09:30\n[Ende]"
   }
  },
  {
@@ -30,7 +30,7 @@
     "log": 0,
     "power": 143
    },
-   "detail": "HPE ProLiant DL380 Gen10 · Seriennummer CZ1TEST001 · iLO 2.72 · über SNMP\nNetzteile: 1: 75 W · 2: 68 W\nLüfter: 1: 9120 U/min\nTemperaturen: Ambient 1: 20 °C · CPU 2: 40 °C\nRAID-Verbünde: 1: wird wiederhergestellt\nLaufwerke: Port 1I Box 1 Bay 1: 2 TB · Port 1I Box 1 Bay 2: 2 TB (ausgefallen) · Port 1I Box 1 Bay 3: 480 GB, Restlebensdauer 96 %\nSpeicher-Controller: 0\nAkkus: 0\nArbeitsspeicher: PROC 1 DIMM 8\nProzessoren: 1: Intel(R) Xeon(R) Silver 4208"
+   "detail": "[Liste]\n#Server\ninfo\tModell\tHPE ProLiant DL380 Gen10\ninfo\tSeriennummer\tCZ1TEST001\ninfo\tFernwartungskarte\tiLO 2.72\ninfo\tAbfrage über\tSNMP\n#Messwerte\nok\tZuluft\t20 °C\nok\tVerbrauch\t143 W\n#Netzteile\nok\tNetzteil 1\t75 W\nok\tNetzteil 2\t68 W\n#Lüfter\nok\tLüfter 1\t9120 U/min\n#Temperaturen\nok\tAmbient 1\t20 °C\nok\tCPU 2\t40 °C\n#RAID-Verbünde\nwarn\tRAID-Verbund 1\t\twird wiederhergestellt\n#Laufwerke\nok\tPort 1I Box 1 Bay 1\t2 TB\t\tSeriennummer S2TEST000001\nbad\tPort 1I Box 1 Bay 2\t2 TB\tausgefallen\tSeriennummer S2TEST000002\nok\tPort 1I Box 1 Bay 3\t480 GB, Restlebensdauer 96 %\t\tSeriennummer S2TEST000003\n#Speicher-Controller\nok\tSpeicher-Controller 0\n#Akkus\nok\tAkku 0\n#Arbeitsspeicher\nok\tPROC 1 DIMM 8\n#Prozessoren\nok\tProzessor 1\tIntel(R) Xeon(R) Silver 4208\n[Ende]"
   }
  },
  {
@@ -46,7 +46,7 @@
     "log": 0,
     "power": 120
    },
-   "detail": "Fujitsu PRIMERGY RX2540 M5 · Seriennummer YTEST00001 · BIOS V5.0.0.14 R1.44.0 · iRMC 3.38P · über SNMP\nNetzteile: PSU1: 120 W\nSpannungen: BATT 3.0V\nLüfter: FAN1 SYS: 4560 U/min · FAN2 SYS: 4600 U/min\nTemperaturen: Ambient: 22 °C · CPU1: 45 °C\nArbeitsspeicher: DIMM-1A\nProzessoren: CPU1: Intel(R) Xeon(R) Gold 5218"
+   "detail": "[Liste]\n#Server\ninfo\tModell\tFujitsu PRIMERGY RX2540 M5\ninfo\tSeriennummer\tYTEST00001\ninfo\tBIOS\tV5.0.0.14 R1.44.0\ninfo\tFernwartungskarte\tiRMC 3.38P\ninfo\tAbfrage über\tSNMP\n#Messwerte\nok\tZuluft\t22 °C\nok\tVerbrauch\t120 W\n#Netzteile\nok\tPSU1\t120 W\n#Spannungen\nok\tBATT 3.0V\n#Lüfter\nok\tFAN1 SYS\t4560 U/min\nok\tFAN2 SYS\t4600 U/min\n#Temperaturen\nok\tAmbient\t22 °C\nok\tCPU1\t45 °C\n#Arbeitsspeicher\nok\tDIMM-1A\n#Prozessoren\nok\tCPU1\tIntel(R) Xeon(R) Gold 5218\n[Ende]"
   }
  },
  {
@@ -64,7 +64,7 @@
     "log": 0,
     "power": 208
    },
-   "detail": "Lenovo 7X06CTO1WW · Seriennummer JTEST001 · XClarity · über SNMP\nNetzteile: Power Supply 1\nSpannungen: SysBrd 12V\nLüfter: Fan 1 Front Tach: 23 % · Fan 2 Front Tach: Störung\nTemperaturen: Ambient Temp: 23 °C · CPU 1 Temp: 44 °C\nRAID-Verbünde: VD_0\nLaufwerke: Drive 0: Restlebensdauer 95 %\nArbeitsspeicher: DIMM 1\nProzessoren: Processor 1"
+   "detail": "[Liste]\n#Server\ninfo\tModell\tLenovo 7X06CTO1WW\ninfo\tSeriennummer\tJTEST001\ninfo\tFernwartungskarte\tXClarity\ninfo\tAbfrage über\tSNMP\n#Messwerte\nok\tZuluft\t23 °C\nok\tVerbrauch\t208 W\n#Netzteile\nok\tPower Supply 1\n#Spannungen\nok\tSysBrd 12V\n#Lüfter\nok\tFan 1 Front Tach\t23 %\nbad\tFan 2 Front Tach\t\tStörung\n#Temperaturen\nok\tAmbient Temp\t23 °C\nok\tCPU 1 Temp\t44 °C\n#RAID-Verbünde\nok\tVD_0\n#Laufwerke\nok\tDrive 0\tRestlebensdauer 95 %\t\tSeriennummer S3TEST000001\n#Arbeitsspeicher\nok\tDIMM 1\n#Prozessoren\nok\tProcessor 1\n[Ende]"
   }
  },
  {
@@ -80,7 +80,7 @@
     "inlet": 24,
     "log": 0
    },
-   "detail": "IBM 7915AC1 · Seriennummer KDTEST1 · IMM · über SNMP\nNetzteile: Power Supply 1\nLüfter: Fan 1A Tach: 30 %\nTemperaturen: Ambient Temp: 24 °C\nLaufwerke: Drive 0 · Drive 1: Warnung"
+   "detail": "[Liste]\n#Server\ninfo\tModell\tIBM 7915AC1\ninfo\tSeriennummer\tKDTEST1\ninfo\tFernwartungskarte\tIMM\ninfo\tAbfrage über\tSNMP\n#Messwerte\nok\tZuluft\t24 °C\n#Netzteile\nok\tPower Supply 1\n#Lüfter\nok\tFan 1A Tach\t30 %\n#Temperaturen\nok\tAmbient Temp\t24 °C\n#Laufwerke\nok\tDrive 0\nwarn\tDrive 1\t\tWarnung\n[Ende]"
   }
  },
  {
@@ -94,7 +94,7 @@
     "faults": 1,
     "log": 0
    },
-   "detail": "Supermicro · BMC · über SNMP\nSpannungen: 12V\nLüfter: FAN1: 5200 U/min · FAN2: 300 U/min (Warnung)\nTemperaturen: System Temp: 31 °C"
+   "detail": "[Liste]\n#Server\ninfo\tModell\tSupermicro\ninfo\tFernwartungskarte\tBMC\ninfo\tAbfrage über\tSNMP\n#Spannungen\nok\t12V\n#Lüfter\nok\tFAN1\t5200 U/min\nwarn\tFAN2\t300 U/min\tWarnung\n#Temperaturen\nok\tSystem Temp\t31 °C\n[Ende]"
   }
  },
  {
@@ -111,7 +111,7 @@
     "log": 1,
     "power": 182
    },
-   "detail": "Dell Inc. PowerEdge R640 · Seriennummer AB12CD3 · BIOS 2.19.1 · iDRAC 7.00.00.171 · über Redfish\nNetzteile: PS1: 176 W · PS2: 0 W (kein Strom)\nRedundanz der Netzteile: verloren\nSpannungen: CPU1 VCORE PG: 1 V\nLüfter: System Board Fan1: 6120 U/min · System Board Fan2: 6240 U/min\nTemperaturen: System Board Inlet Temp: 21 °C · CPU1 Temp: 48 °C\nRAID-Verbünde: System: RAID1\nLaufwerke: Solid State Disk 0:1:0: 960 GB, Restlebensdauer 97 % · Solid State Disk 0:1:1: 960 GB, Restlebensdauer 8 % (Ausfall angekündigt)\nSpeicher-Controller: PERC H730P Mini\nArbeitsspeicher: 64 GB\nProzessoren: Intel(R) Xeon(R) Silver 4210\nProtokoll 26.12.2026 09:30: The input power for power supply 2 has been lost."
+   "detail": "[Liste]\n#Server\ninfo\tModell\tDell Inc. PowerEdge R640\ninfo\tSeriennummer\tAB12CD3\ninfo\tBIOS\t2.19.1\ninfo\tFernwartungskarte\tiDRAC 7.00.00.171\ninfo\tAbfrage über\tRedfish\n#Messwerte\nok\tZuluft\t21 °C\nok\tVerbrauch\t182 W\n#Netzteile\nok\tPS1\t176 W\nbad\tPS2\t0 W\tkein Strom\nwarn\tRedundanz der Netzteile\t\tverloren\n#Spannungen\nok\tCPU1 VCORE PG\t1 V\n#Lüfter\nok\tSystem Board Fan1\t6120 U/min\nok\tSystem Board Fan2\t6240 U/min\n#Temperaturen\nok\tSystem Board Inlet Temp\t21 °C\nok\tCPU1 Temp\t48 °C\n#RAID-Verbünde\nok\tSystem\tRAID 1\n#Laufwerke\nok\tSolid State Disk 0:1:0\t960 GB, Restlebensdauer 97 %\t\tSeriennummer S1TEST000000\nwarn\tSolid State Disk 0:1:1\t960 GB, Restlebensdauer 8 %\tAusfall angekündigt\tSeriennummer S1TEST000001\n#Speicher-Controller\nok\tPERC H730P Mini\n#Arbeitsspeicher\nok\tArbeitsspeicher\t64 GB\n#Prozessoren\nok\tProzessor\tIntel(R) Xeon(R) Silver 4210\n#Protokoll\nwarn\tThe input power for power supply 2 has been lost.\t26.12.2026 09:30\n[Ende]"
   }
  },
  {
@@ -129,7 +129,7 @@
     "log": 1,
     "power": 143
    },
-   "detail": "HPE ProLiant DL380 Gen10 · Seriennummer CZ1TEST001 · BIOS U30 v2.68 · iLO 5 v2.72 · über Redfish\nNetzteile: 1: 75 W · 2: 68 W\nLüfter: Fan 1: 23 % · Fan 2: 31 %\nTemperaturen: 01-Inlet Ambient: 20 °C · 02-CPU 1: 40 °C\nRAID-Verbünde: System: RAID 1 (nicht vollständig)\nLaufwerke: 1I:1:1: 1,9 TB, Restlebensdauer 96 % · 1I:1:2: 1,9 TB, Restlebensdauer 96 % (ausgefallen) · 1I:1:3: 4 TB\nSpeicher-Controller: HPE Smart Array P408i-a SR Gen10\nAkkus: des RAID-Controllers: Warnung\nArbeitsspeicher: 64 GB\nProzessoren: Intel(R) Xeon(R) Silver 4208\nProtokoll 26.12.2026 06:00: Drive failure detected (Port 1I Box 1 Bay 2)."
+   "detail": "[Liste]\n#Server\ninfo\tModell\tHPE ProLiant DL380 Gen10\ninfo\tSeriennummer\tCZ1TEST001\ninfo\tBIOS\tU30 v2.68\ninfo\tFernwartungskarte\tiLO 5 v2.72\ninfo\tAbfrage über\tRedfish\n#Messwerte\nok\tZuluft\t20 °C\nok\tVerbrauch\t143 W\n#Netzteile\nok\tNetzteil 1\t75 W\nok\tNetzteil 2\t68 W\n#Lüfter\nok\tFan 1\t23 %\nok\tFan 2\t31 %\n#Temperaturen\nok\t01-Inlet Ambient\t20 °C\nok\t02-CPU 1\t40 °C\n#RAID-Verbünde\nwarn\tSystem\tRAID 1\tnicht vollständig\n#Laufwerke\nok\t1I:1:1\t1,9 TB, Restlebensdauer 96 %\t\tSeriennummer S2TEST000001\nbad\t1I:1:2\t1,9 TB, Restlebensdauer 96 %\tausgefallen\tSeriennummer S2TEST000002\nok\t1I:1:3\t4 TB\t\tSeriennummer S2TEST000003\n#Speicher-Controller\nok\tHPE Smart Array P408i-a SR Gen10\t\t\tSeriennummer PTEST1\n#Akkus\nwarn\tdes RAID-Controllers\t\tWarnung\n#Arbeitsspeicher\nok\tArbeitsspeicher\t64 GB\n#Prozessoren\nok\tProzessor\tIntel(R) Xeon(R) Silver 4208\n#Protokoll\nwarn\tDrive failure detected (Port 1I Box 1 Bay 2).\t26.12.2026 06:00\n[Ende]"
   }
  },
  {
@@ -146,7 +146,7 @@
     "log": 0,
     "power": 305.4
    },
-   "detail": "Lenovo ThinkSystem SR650 V4 · Seriennummer JTEST002 · BIOS IHE1TEST · Lenovo XClarity Controller 3 IHX4TEST · über Redfish\nNetzteile: PSU 1 · PSU 2\nLüfter: Fan 1 Front: 22 %\nTemperaturen: Ambient Temp: 24 °C · CPU 1 Temp: 51,5 °C\nArbeitsspeicher: DIMM 1: 32 GB\nProzessoren: 1: Xeon 6"
+   "detail": "[Liste]\n#Server\ninfo\tModell\tLenovo ThinkSystem SR650 V4\ninfo\tSeriennummer\tJTEST002\ninfo\tBIOS\tIHE1TEST\ninfo\tFernwartungskarte\tLenovo XClarity Controller 3 IHX4TEST\ninfo\tAbfrage über\tRedfish\n#Messwerte\nok\tZuluft\t24 °C\nok\tVerbrauch\t305,4 W\n#Netzteile\nok\tPSU 1\nok\tPSU 2\n#Lüfter\nok\tFan 1 Front\t22 %\n#Temperaturen\nok\tAmbient Temp\t24 °C\nok\tCPU 1 Temp\t51,5 °C\n#Arbeitsspeicher\nok\tDIMM 1\t32 GB\n#Prozessoren\nok\tProzessor 1\tXeon 6\n[Ende]"
   }
  },
  {
@@ -163,7 +163,7 @@
     "log": 0,
     "power": 118
    },
-   "detail": "HPE ProLiant DL360p Gen8 · Seriennummer CZ2TEST001 · iLO 4 2.82 · über RIBCL\nNetzteile: Power Supply 1 · Power Supply 2\nLüfter: Fan Block 1: 21 % · Fan Block 2: 0 % (steht)\nTemperaturen: 01-Inlet Ambient: 23 °C · 02-CPU 1: 40 °C\nRAID-Verbünde: 01: RAID 1 (nicht vollständig)\nLaufwerke: Port 1I Box 1 Bay 1: 931 GB · Port 1I Box 1 Bay 2: 931 GB\nSpeicher-Controller: Controller on System Board\nArbeitsspeicher: CPU 1 DIMM 1: 8 GB\nProzessoren: Proc 1: Intel(R) Xeon(R) CPU E5-2620 0 @ 2.00GHz"
+   "detail": "[Liste]\n#Server\ninfo\tModell\tHPE ProLiant DL360p Gen8\ninfo\tSeriennummer\tCZ2TEST001\ninfo\tFernwartungskarte\tiLO 4 2.82\ninfo\tAbfrage über\tRIBCL\n#Messwerte\nok\tZuluft\t23 °C\nok\tVerbrauch\t118 W\n#Netzteile\nok\tPower Supply 1\nok\tPower Supply 2\n#Lüfter\nok\tFan Block 1\t21 %\nbad\tFan Block 2\t0 %\tsteht\n#Temperaturen\nok\t01-Inlet Ambient\t23 °C\nok\t02-CPU 1\t40 °C\n#RAID-Verbünde\nwarn\tRAID-Verbund 01\tRAID 1\tnicht vollständig\n#Laufwerke\nok\tPort 1I Box 1 Bay 1\t931 GB\t\tSeriennummer S4TEST000001\nok\tPort 1I Box 1 Bay 2\t931 GB\t\tSeriennummer S4TEST000002\n#Speicher-Controller\nok\tController on System Board\n#Arbeitsspeicher\nok\tCPU 1 DIMM 1\t8 GB\n#Prozessoren\nok\tProc 1\tIntel(R) Xeon(R) CPU E5-2620 0 @ 2.00GHz\n[Ende]"
   }
  },
  {
@@ -179,7 +179,7 @@
     "log": 2,
     "power": 154
    },
-   "detail": "Supermicro SYS-6029P · Seriennummer C0TEST0001 · BMC 3.41 · über IPMI\nNetzteile: PS1 · PS2: kein Strom\nRedundanz der Netzteile: verloren\nSpannungen: P12V: 12 V\nLüfter: FAN1: 5400 U/min · FAN2: 0 U/min (steht)\nTemperaturen: Inlet Temp: 24 °C · CPU1 Temp: 48 °C\nLaufwerke: Drive 0: Ausfall angekündigt\nArbeitsspeicher: DIMM A1\nProzessoren: CPU1\nProtokoll 26.12.2026 09:12: FAN2: dreht zu langsam\nProtokoll 26.12.2026 09:10: PS2 Status: kein Strom"
+   "detail": "[Liste]\n#Server\ninfo\tModell\tSupermicro SYS-6029P\ninfo\tSeriennummer\tC0TEST0001\ninfo\tFernwartungskarte\tBMC 3.41\ninfo\tAbfrage über\tIPMI\n#Messwerte\nok\tZuluft\t24 °C\nok\tVerbrauch\t154 W\n#Netzteile\nok\tPS1\nbad\tPS2\t\tkein Strom\nwarn\tRedundanz der Netzteile\t\tverloren\n#Spannungen\nok\tP12V\t12 V\n#Lüfter\nok\tFAN1\t5400 U/min\nbad\tFAN2\t0 U/min\tsteht\n#Temperaturen\nok\tInlet Temp\t24 °C\nok\tCPU1 Temp\t48 °C\n#Laufwerke\nwarn\tDrive 0\t\tAusfall angekündigt\n#Arbeitsspeicher\nok\tDIMM A1\n#Prozessoren\nok\tCPU1\n#Protokoll\nwarn\tFAN2: dreht zu langsam\t26.12.2026 09:12\nwarn\tPS2 Status: kein Strom\t26.12.2026 09:10\n[Ende]"
   }
  },
  {
@@ -199,7 +199,7 @@
     "log": 0,
     "power": 182
    },
-   "detail": "Dell Inc. PowerEdge R640 · Seriennummer AB12CD3 · BIOS 2.19.1 · iDRAC 7.00.00.171 · über Redfish\nNetzteile: PS1: 176 W · PS2: 0 W (kein Strom)\nRedundanz der Netzteile: verloren\nSpannungen: CPU1 VCORE PG: 1 V\nLüfter: System Board Fan1: 6120 U/min · System Board Fan2: 6240 U/min\nTemperaturen: System Board Inlet Temp: 21 °C · CPU1 Temp: 48 °C\nRAID-Verbünde: System: RAID1\nLaufwerke: Solid State Disk 0:1:0: 960 GB, Restlebensdauer 97 % · Solid State Disk 0:1:1: 960 GB, Restlebensdauer 8 % (Ausfall angekündigt)\nSpeicher-Controller: PERC H730P Mini\nArbeitsspeicher: 64 GB\nProzessoren: Intel(R) Xeon(R) Silver 4210"
+   "detail": "[Liste]\n#Server\ninfo\tModell\tDell Inc. PowerEdge R640\ninfo\tSeriennummer\tAB12CD3\ninfo\tBIOS\t2.19.1\ninfo\tFernwartungskarte\tiDRAC 7.00.00.171\ninfo\tAbfrage über\tRedfish\n#Messwerte\nok\tZuluft\t21 °C\nok\tVerbrauch\t182 W\n#Netzteile\nskip\tPS1\t176 W\nskip\tPS2\t0 W\tkein Strom\nskip\tRedundanz der Netzteile\t\tverloren\n#Spannungen\nskip\tCPU1 VCORE PG\t1 V\n#Lüfter\nok\tSystem Board Fan1\t6120 U/min\nok\tSystem Board Fan2\t6240 U/min\n#Temperaturen\nok\tSystem Board Inlet Temp\t21 °C\nok\tCPU1 Temp\t48 °C\n#RAID-Verbünde\nok\tSystem\tRAID 1\n#Laufwerke\nok\tSolid State Disk 0:1:0\t960 GB, Restlebensdauer 97 %\t\tSeriennummer S1TEST000000\nwarn\tSolid State Disk 0:1:1\t960 GB, Restlebensdauer 8 %\tAusfall angekündigt\tSeriennummer S1TEST000001\n#Speicher-Controller\nok\tPERC H730P Mini\n#Arbeitsspeicher\nok\tArbeitsspeicher\t64 GB\n#Prozessoren\nok\tProzessor\tIntel(R) Xeon(R) Silver 4210\n[Ende]"
   }
  },
  {
@@ -214,11 +214,10 @@
    "values": {
     "faults": 0,
     "inlet": 21,
-    "life": 8,
     "log": 1,
     "power": 182
    },
-   "detail": "Dell PowerEdge R640 · Seriennummer AB12CD3 · BIOS 2.19.1 · iDRAC 7.00.00.171 · über SNMP\nNetzteile: PS1 · PS2: kein Strom\nRedundanz der Netzteile: verloren\nSpannungen: CPU1 VCORE PG\nLüfter: System Board Fan1: 6120 U/min · System Board Fan2: 6000 U/min\nTemperaturen: System Board Inlet Temp: 21 °C · System Board Exhaust Temp: 31,5 °C · CPU1 Temp: 48 °C\nRAID-Verbünde: System\nLaufwerke: Solid State Disk 0:1:0: 959 GB, Restlebensdauer 97 % · Solid State Disk 0:1:1: 959 GB, Restlebensdauer 8 % (Ausfall angekündigt) · Physical Disk 0:1:2: 2 TB\nSpeicher-Controller: PERC H730P Mini\nAkkus: Battery on Integrated RAID Controller 1 · System Board CMOS Battery\nArbeitsspeicher: DIMM Socket A1 · DIMM Socket A2\nProzessoren: CPU.Socket.1: Intel(R) Xeon(R) Silver 4210\nProtokoll 26.12.2026 09:30: The input power for power supply 2 has been lost."
+   "detail": "[Liste]\n#Server\ninfo\tModell\tDell PowerEdge R640\ninfo\tSeriennummer\tAB12CD3\ninfo\tBIOS\t2.19.1\ninfo\tFernwartungskarte\tiDRAC 7.00.00.171\ninfo\tAbfrage über\tSNMP\n#Messwerte\nok\tZuluft\t21 °C\nok\tVerbrauch\t182 W\n#Netzteile\nok\tPS1\nskip\tPS2\t\tkein Strom\nskip\tRedundanz der Netzteile\t\tverloren\n#Spannungen\nok\tCPU1 VCORE PG\n#Lüfter\nok\tSystem Board Fan1\t6120 U/min\nok\tSystem Board Fan2\t6000 U/min\n#Temperaturen\nok\tSystem Board Inlet Temp\t21 °C\nok\tSystem Board Exhaust Temp\t31,5 °C\nok\tCPU1 Temp\t48 °C\n#RAID-Verbünde\nok\tSystem\n#Laufwerke\nskip\tSolid State Disk 0:1:0\t959 GB, Restlebensdauer 97 %\t\tSeriennummer S1TEST000001\nskip\tSolid State Disk 0:1:1\t959 GB, Restlebensdauer 8 %\tAusfall angekündigt\tSeriennummer S1TEST000002\nok\tPhysical Disk 0:1:2\t2 TB\t\tSeriennummer S1TEST000003\n#Speicher-Controller\nok\tPERC H730P Mini\n#Akkus\nok\tBattery on Integrated RAID Controller 1\nok\tSystem Board CMOS Battery\n#Arbeitsspeicher\nok\tDIMM Socket A1\nok\tDIMM Socket A2\n#Prozessoren\nok\tCPU.Socket.1\tIntel(R) Xeon(R) Silver 4210\n#Protokoll\nwarn\tThe input power for power supply 2 has been lost.\t26.12.2026 09:30\n[Ende]"
   }
  },
  {
@@ -235,11 +234,10 @@
     "fan": 31,
     "faults": 0,
     "inlet": 20,
-    "life": 96,
     "log": 0,
     "power": 143
    },
-   "detail": "HPE ProLiant DL380 Gen10 · Seriennummer CZ1TEST001 · BIOS U30 v2.68 · iLO 5 v2.72 · über Redfish\nNetzteile: 1: 75 W · 2: 68 W\nLüfter: Fan 1: 23 % · Fan 2: 31 %\nTemperaturen: 01-Inlet Ambient: 20 °C · 02-CPU 1: 40 °C\nRAID-Verbünde: System: RAID 1 (nicht vollständig)\nLaufwerke: 1I:1:1: 1,9 TB, Restlebensdauer 96 % · 1I:1:2: 1,9 TB, Restlebensdauer 96 % (ausgefallen) · 1I:1:3: 4 TB\nSpeicher-Controller: HPE Smart Array P408i-a SR Gen10\nAkkus: des RAID-Controllers: Warnung\nArbeitsspeicher: 64 GB\nProzessoren: Intel(R) Xeon(R) Silver 4208"
+   "detail": "[Liste]\n#Server\ninfo\tModell\tHPE ProLiant DL380 Gen10\ninfo\tSeriennummer\tCZ1TEST001\ninfo\tBIOS\tU30 v2.68\ninfo\tFernwartungskarte\tiLO 5 v2.72\ninfo\tAbfrage über\tRedfish\n#Messwerte\nok\tZuluft\t20 °C\nok\tVerbrauch\t143 W\n#Netzteile\nok\tNetzteil 1\t75 W\nok\tNetzteil 2\t68 W\n#Lüfter\nok\tFan 1\t23 %\nok\tFan 2\t31 %\n#Temperaturen\nok\t01-Inlet Ambient\t20 °C\nok\t02-CPU 1\t40 °C\n#RAID-Verbünde\nskip\tSystem\tRAID 1\tnicht vollständig\n#Laufwerke\nskip\t1I:1:1\t1,9 TB, Restlebensdauer 96 %\t\tSeriennummer S2TEST000001\nskip\t1I:1:2\t1,9 TB, Restlebensdauer 96 %\tausgefallen\tSeriennummer S2TEST000002\nskip\t1I:1:3\t4 TB\t\tSeriennummer S2TEST000003\n#Speicher-Controller\nskip\tHPE Smart Array P408i-a SR Gen10\t\t\tSeriennummer PTEST1\n#Akkus\nskip\tdes RAID-Controllers\t\tWarnung\n#Arbeitsspeicher\nok\tArbeitsspeicher\t64 GB\n#Prozessoren\nok\tProzessor\tIntel(R) Xeon(R) Silver 4208\n[Ende]"
   }
  },
  {
@@ -259,7 +257,73 @@
     "log": 0,
     "power": 154
    },
-   "detail": "Supermicro SYS-6029P · Seriennummer C0TEST0001 · BMC 3.41 · über IPMI\nNetzteile: PS1 · PS2: kein Strom\nRedundanz der Netzteile: verloren\nSpannungen: P12V: 12 V\nLüfter: FAN1: 5400 U/min · FAN2: 0 U/min (steht)\nTemperaturen: Inlet Temp: 24 °C · CPU1 Temp: 48 °C\nLaufwerke: Drive 0: Ausfall angekündigt\nArbeitsspeicher: DIMM A1\nProzessoren: CPU1"
+   "detail": "[Liste]\n#Server\ninfo\tModell\tSupermicro SYS-6029P\ninfo\tSeriennummer\tC0TEST0001\ninfo\tFernwartungskarte\tBMC 3.41\ninfo\tAbfrage über\tIPMI\n#Messwerte\nok\tZuluft\t24 °C\nok\tVerbrauch\t154 W\n#Netzteile\nskip\tPS1\nskip\tPS2\t\tkein Strom\nskip\tRedundanz der Netzteile\t\tverloren\n#Spannungen\nskip\tP12V\t12 V\n#Lüfter\nskip\tFAN1\t5400 U/min\nskip\tFAN2\t0 U/min\tsteht\n#Temperaturen\nok\tInlet Temp\t24 °C\nok\tCPU1 Temp\t48 °C\n#Laufwerke\nwarn\tDrive 0\t\tAusfall angekündigt\n#Arbeitsspeicher\nok\tDIMM A1\n#Prozessoren\nok\tCPU1\n[Ende]"
+  }
+ },
+ {
+  "name": "redfish-ilo5, zwei Quellen je Laufwerk",
+  "source": "redfish-ilo5.json",
+  "settings": {},
+  "result": {
+   "status": "Warning",
+   "message": "RAID-Verbund Logical Drive 1: nicht vollständig · Laufwerk Slot 0 Port 1I Box 1 Bay 4: meldet 0 % Restlebensdauer, sonst in Ordnung · Laufwerk 1920GB 12G SAS SSD: Restlebensdauer unter 5 %",
+   "values": {
+    "fan": 22,
+    "faults": 3,
+    "inlet": 36,
+    "life": 0,
+    "log": 0,
+    "power": 155
+   },
+   "detail": "[Liste]\n#Server\ninfo\tModell\tHPE ProLiant DL360 Gen10\ninfo\tSeriennummer\tCZTEST0002\ninfo\tBIOS\tU32 v2.90\ninfo\tFernwartungskarte\tiLO 5 v2.99\ninfo\tAbfrage über\tRedfish\n#Messwerte\nok\tZuluft\t36 °C\nok\tVerbrauch\t155 W\n#Netzteile\nok\tNetzteil 1\t80 W\t\t865408-B21\nok\tNetzteil 2\t80 W\t\t865408-B21\n#Lüfter\nok\tFan 1\t21 %\nok\tFan 2\t22 %\n#Temperaturen\nok\t01-Inlet Ambient\t36 °C\n#RAID-Verbünde\nwarn\tLogical Drive 1\tRAID 1, 960 GB\tnicht vollständig\nok\tDaten\tRAID 1, 960 GB\n#Laufwerke\nok\tSlot 0 Port 1I Box 1 Bay 1\t960 GB, Restlebensdauer 93 %\t\t960GB 6G SATA SSD · Seriennummer S5TEST000001\nok\tSlot 0 Port 1I Box 1 Bay 2\t960 GB, Restlebensdauer 0 %\t\t960GB 6G SATA SSD · Seriennummer S5TEST000002\nok\tSlot 0 Port 1I Box 1 Bay 3\t960 GB\t\t960GB 6G SATA SSD · meldet 0 % Restlebensdauer, gilt laut Karte aber nicht als verschlissen · Seriennummer S5TEST000003\nwarn\tSlot 0 Port 1I Box 1 Bay 4\t960 GB\tmeldet 0 % Restlebensdauer, sonst in Ordnung\t960GB 6G SATA SSD · Seriennummer S5TEST000004\nwarn\t1920GB 12G SAS SSD\t960 GB, Restlebensdauer 4 %\tRestlebensdauer unter 5 %\tMO000960TEST · Steckplatz Slot 0 Port 1I Box 1 Bay 5 · Seriennummer S5TEST000005\n#Speicher-Controller\nok\tHPE Smart Array P408i-a SR Gen10\t\t\tP408i-a · Seriennummer PTEST2\n#Arbeitsspeicher\nok\tPROC 1 DIMM 1\t32 GB\t\tHPE P00924-B21\nok\tPROC 1 DIMM 3\t32 GB\t\tHPE P00924-B21\n#Prozessoren\nok\tProc 1\tIntel(R) Xeon(R) Silver 4210 CPU @ 2.20GHz\nok\tProc 2\tIntel(R) Xeon(R) Silver 4210 CPU @ 2.20GHz\n[Ende]"
+  }
+ },
+ {
+  "name": "redfish-ilo5 mit Grenzwerten",
+  "source": "redfish-ilo5.json",
+  "settings": {
+   "limit.inletWarning": "35",
+   "limit.inletError": "40",
+   "limit.lifeWarning": "10",
+   "limit.lifeError": "5"
+  },
+  "result": {
+   "status": "Error",
+   "message": "Laufwerk Slot 0 Port 1I Box 1 Bay 2: Restlebensdauer 0 %, Grenzwert 5 % · Laufwerk 1920GB 12G SAS SSD: Restlebensdauer 4 %, Grenzwert 5 % · Zuluft: 36 °C, Grenzwert 35 °C · RAID-Verbund Logical Drive 1: nicht vollständig · Laufwerk Slot 0 Port 1I Box 1 Bay 4: meldet 0 % Restlebensdauer, sonst in Ordnung",
+   "values": {
+    "fan": 22,
+    "faults": 5,
+    "inlet": 36,
+    "life": 0,
+    "log": 0,
+    "power": 155
+   },
+   "detail": "[Liste]\n#Server\ninfo\tModell\tHPE ProLiant DL360 Gen10\ninfo\tSeriennummer\tCZTEST0002\ninfo\tBIOS\tU32 v2.90\ninfo\tFernwartungskarte\tiLO 5 v2.99\ninfo\tAbfrage über\tRedfish\n#Messwerte\nwarn\tZuluft\t36 °C\t36 °C, Grenzwert 35 °C\nok\tVerbrauch\t155 W\n#Netzteile\nok\tNetzteil 1\t80 W\t\t865408-B21\nok\tNetzteil 2\t80 W\t\t865408-B21\n#Lüfter\nok\tFan 1\t21 %\nok\tFan 2\t22 %\n#Temperaturen\nok\t01-Inlet Ambient\t36 °C\n#RAID-Verbünde\nwarn\tLogical Drive 1\tRAID 1, 960 GB\tnicht vollständig\nok\tDaten\tRAID 1, 960 GB\n#Laufwerke\nok\tSlot 0 Port 1I Box 1 Bay 1\t960 GB, Restlebensdauer 93 %\t\t960GB 6G SATA SSD · Seriennummer S5TEST000001\nbad\tSlot 0 Port 1I Box 1 Bay 2\t960 GB, Restlebensdauer 0 %\tRestlebensdauer 0 %, Grenzwert 5 %\t960GB 6G SATA SSD · Seriennummer S5TEST000002\nok\tSlot 0 Port 1I Box 1 Bay 3\t960 GB\t\t960GB 6G SATA SSD · meldet 0 % Restlebensdauer, gilt laut Karte aber nicht als verschlissen · Seriennummer S5TEST000003\nwarn\tSlot 0 Port 1I Box 1 Bay 4\t960 GB\tmeldet 0 % Restlebensdauer, sonst in Ordnung\t960GB 6G SATA SSD · Seriennummer S5TEST000004\nbad\t1920GB 12G SAS SSD\t960 GB, Restlebensdauer 4 %\tRestlebensdauer 4 %, Grenzwert 5 %\tMO000960TEST · Steckplatz Slot 0 Port 1I Box 1 Bay 5 · Seriennummer S5TEST000005\n#Speicher-Controller\nok\tHPE Smart Array P408i-a SR Gen10\t\t\tP408i-a · Seriennummer PTEST2\n#Arbeitsspeicher\nok\tPROC 1 DIMM 1\t32 GB\t\tHPE P00924-B21\nok\tPROC 1 DIMM 3\t32 GB\t\tHPE P00924-B21\n#Prozessoren\nok\tProc 1\tIntel(R) Xeon(R) Silver 4210 CPU @ 2.20GHz\nok\tProc 2\tIntel(R) Xeon(R) Silver 4210 CPU @ 2.20GHz\n[Ende]"
+  }
+ },
+ {
+  "name": "redfish-ilo5, das verschlissene Laufwerk ausgelassen",
+  "source": "redfish-ilo5.json",
+  "settings": {
+   "limit.inletWarning": "35",
+   "limit.inletError": "40",
+   "limit.lifeWarning": "10",
+   "limit.lifeError": "5",
+   "skip": "*Bay 2, *Bay 4",
+   "limit.powerError": "150"
+  },
+  "result": {
+   "status": "Error",
+   "message": "Verbrauch: 155 W, Grenzwert 150 W · Laufwerk 1920GB 12G SAS SSD: Restlebensdauer 4 %, Grenzwert 5 % · Zuluft: 36 °C, Grenzwert 35 °C · RAID-Verbund Logical Drive 1: nicht vollständig",
+   "values": {
+    "fan": 22,
+    "faults": 4,
+    "inlet": 36,
+    "life": 4,
+    "log": 0,
+    "power": 155
+   },
+   "detail": "[Liste]\n#Server\ninfo\tModell\tHPE ProLiant DL360 Gen10\ninfo\tSeriennummer\tCZTEST0002\ninfo\tBIOS\tU32 v2.90\ninfo\tFernwartungskarte\tiLO 5 v2.99\ninfo\tAbfrage über\tRedfish\n#Messwerte\nwarn\tZuluft\t36 °C\t36 °C, Grenzwert 35 °C\nbad\tVerbrauch\t155 W\t155 W, Grenzwert 150 W\n#Netzteile\nok\tNetzteil 1\t80 W\t\t865408-B21\nok\tNetzteil 2\t80 W\t\t865408-B21\n#Lüfter\nok\tFan 1\t21 %\nok\tFan 2\t22 %\n#Temperaturen\nok\t01-Inlet Ambient\t36 °C\n#RAID-Verbünde\nwarn\tLogical Drive 1\tRAID 1, 960 GB\tnicht vollständig\nok\tDaten\tRAID 1, 960 GB\n#Laufwerke\nok\tSlot 0 Port 1I Box 1 Bay 1\t960 GB, Restlebensdauer 93 %\t\t960GB 6G SATA SSD · Seriennummer S5TEST000001\nskip\tSlot 0 Port 1I Box 1 Bay 2\t960 GB, Restlebensdauer 0 %\t\t960GB 6G SATA SSD · Seriennummer S5TEST000002\nok\tSlot 0 Port 1I Box 1 Bay 3\t960 GB\t\t960GB 6G SATA SSD · meldet 0 % Restlebensdauer, gilt laut Karte aber nicht als verschlissen · Seriennummer S5TEST000003\nskip\tSlot 0 Port 1I Box 1 Bay 4\t960 GB\tmeldet 0 % Restlebensdauer, sonst in Ordnung\t960GB 6G SATA SSD · Seriennummer S5TEST000004\nbad\t1920GB 12G SAS SSD\t960 GB, Restlebensdauer 4 %\tRestlebensdauer 4 %, Grenzwert 5 %\tMO000960TEST · Steckplatz Slot 0 Port 1I Box 1 Bay 5 · Seriennummer S5TEST000005\n#Speicher-Controller\nok\tHPE Smart Array P408i-a SR Gen10\t\t\tP408i-a · Seriennummer PTEST2\n#Arbeitsspeicher\nok\tPROC 1 DIMM 1\t32 GB\t\tHPE P00924-B21\nok\tPROC 1 DIMM 3\t32 GB\t\tHPE P00924-B21\n#Prozessoren\nok\tProc 1\tIntel(R) Xeon(R) Silver 4210 CPU @ 2.20GHz\nok\tProc 2\tIntel(R) Xeon(R) Silver 4210 CPU @ 2.20GHz\n[Ende]"
   }
  }
 ]

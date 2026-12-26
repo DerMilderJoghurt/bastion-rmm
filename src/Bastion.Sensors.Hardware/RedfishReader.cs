@@ -34,7 +34,8 @@ internal sealed class RedfishReader(Func<string, CancellationToken, Task<(int St
     }
 
     /// <summary>Alle Einträge einer Liste. Wo die Karte es kann, kommen sie in einem Stück, sonst einzeln.</summary>
-    private async Task<List<JsonElement>> MembersAsync(string? path, string area, CancellationToken ct, int most = MostMembers)
+    /// <param name="whole">Nur, was am Stück kommt. Einzelne Seiten fragt Bastion dann nicht ab.</param>
+    private async Task<List<JsonElement>> MembersAsync(string? path, string area, CancellationToken ct, int most = MostMembers, bool whole = false)
     {
         List<JsonElement> list = [];
         if (path is null) return list;
@@ -48,7 +49,7 @@ internal sealed class RedfishReader(Func<string, CancellationToken, Task<(int St
             foreach (var member in Entries(page))
             {
                 if (list.Count >= most) break;
-                var one = member.EnumerateObject().Count() > 1 ? member : await PageAsync(member.Link(), area, ct);
+                var one = member.EnumerateObject().Count() > 1 ? member : whole ? default : await PageAsync(member.Link(), area, ct);
                 if (one.ValueKind == JsonValueKind.Object) list.Add(one);
             }
             var next = page.Link("Members@odata.nextLink") ?? page.Str("Members@odata.nextLink") ?? page.Str("@odata.nextLink");
@@ -176,23 +177,28 @@ internal sealed class RedfishReader(Func<string, CancellationToken, Task<(int St
 
     // ---- Arbeitsspeicher und Prozessoren ----
 
-    /// <summary>Die einzelnen Riegel fragt Bastion nur ab, wenn die Zusammenfassung fehlt oder etwas meldet. Bei manchen Servern wären es 48 Seiten.</summary>
+    /// <summary>
+    /// Die einzelnen Riegel und Prozessoren, wenn die Karte sie am Stück liefert. Sonst wären es bei manchen Servern 48 Seiten, die fragt Bastion nur ab, wenn die
+    /// Zusammenfassung fehlt oder etwas meldet.
+    /// </summary>
     private async Task PiecesAsync(JsonElement system, string field, string summary, string kind, string area, CancellationToken ct)
     {
         var total = system.At(summary);
         var known = total.Str("Status", "HealthRollup") ?? total.Str("Status", "HealthRollUp") ?? total.Str("Status", "Health");
         var value = kind == Kinds.Memory ? total.Num("TotalSystemMemoryGiB") is { } size ? $"{Text.N(size)} GB" : null : total.Str("Model");
-        if (known is not null && Rate(known) == Level.Ok) { _m.Add(kind, "", value: value); return; }
+        var fine = known is not null && Rate(known) == Level.Ok;
         var before = _m.Parts.Count;
-        foreach (var piece in await MembersAsync(system.Link(field), area, ct))
-        {
-            if (Health(piece) is not { } level) continue;
-            // Leere Steckplätze stehen bei iLO 4 als „NotPresent“ in der Liste.
-            if (piece.Str("DIMMStatus") is "NotPresent" or "Unknown" || kind == Kinds.Memory && piece.Num("CapacityMiB") == 0) continue;
-            var name = piece.Str("DeviceLocator") ?? piece.Str("SocketLocator") ?? piece.Str("Socket") ?? piece.Str("Name") ?? piece.Str("Id");
-            _m.Add(kind, name, level, piece.Str("Oem", "Hpe", "DIMMStatus") is "Degraded" or "DegradedError" ? "Fehler gemeldet" : null,
-                kind == Kinds.Memory ? (piece.Num("CapacityMiB") ?? piece.Num("SizeMB")) is { } mib ? $"{Text.N(mib / 1024)} GB" : null : piece.Str("Model"));
-        }
+        if (!fine || _expand is not null)
+            foreach (var piece in await MembersAsync(system.Link(field), area, ct, whole: fine))
+            {
+                if (Health(piece) is not { } level) continue;
+                // Leere Steckplätze stehen bei iLO 4 als „NotPresent“ in der Liste.
+                if (piece.Str("DIMMStatus") is "NotPresent" or "Unknown" || kind == Kinds.Memory && piece.Num("CapacityMiB") == 0) continue;
+                var name = piece.Str("DeviceLocator") ?? piece.Str("SocketLocator") ?? piece.Str("Socket") ?? piece.Str("Name") ?? piece.Str("Id");
+                _m.Add(new Part(kind, name ?? "", level, piece.Str("Oem", "Hpe", "DIMMStatus") is "Degraded" or "DegradedError" ? "Fehler gemeldet" : null,
+                    kind == Kinds.Memory ? (piece.Num("CapacityMiB") ?? piece.Num("SizeMB")) is { } mib ? $"{Text.N(mib / 1024)} GB" : null : piece.Str("Model"))
+                { Note = kind == Kinds.Memory && piece.Str("PartNumber") is { } number ? $"{piece.Str("Manufacturer")} {number}".Trim() : null });
+            }
         if (_m.Parts.Count == before && total.ValueKind == JsonValueKind.Object) _m.Add(kind, "", value: value);
         _m.Sum(kind, "", Rate(known));
     }
@@ -202,29 +208,52 @@ internal sealed class RedfishReader(Func<string, CancellationToken, Task<(int St
     private async Task StorageAsync(JsonElement system, CancellationToken ct)
     {
         const string area = "Laufwerke";
+        var before = _m.Parts.Count;
         var found = await MembersAsync(system.Link("Storage"), area, ct);
         foreach (var storage in found)
         {
             var controllers = storage.List("StorageControllers").Where(c => c.ValueKind == JsonValueKind.Object).ToList();
             if (controllers.Count == 0 && storage.Link("Controllers") is { } more) controllers = await MembersAsync(more, area, ct);
-            foreach (var c in controllers) if (Health(c) is { } level) _m.Add(Kinds.Controller, c.Str("Name") ?? c.Str("Model") ?? storage.Str("Name"), level);
+            foreach (var c in controllers)
+                if (Health(c) is { } level) _m.Add(new Part(Kinds.Controller, c.Str("Name") ?? c.Str("Model") ?? storage.Str("Name") ?? "", level) { Note = c.Str("Name") is { } name && c.Str("Model") is { } model && model != name ? model : null });
             foreach (var d in await LinkedAsync(storage.List("Drives"), area, ct)) Drive(d);
-            foreach (var v in await MembersAsync(storage.Link("Volumes"), area, ct)) Volume(v);
+            foreach (var v in await MembersAsync(storage.Link("Volumes"), area, ct)) if (Volume(v) is { } volume) _m.Add(volume);
             if (Health(storage) is { } all && controllers.Count == 0) _m.Sum(Kinds.Controller, storage.Str("Name") ?? "", all);
         }
         if (found.Count == 0)
             foreach (var simple in await MembersAsync(system.Link("SimpleStorage"), area, ct))
                 foreach (var d in simple.List("Devices")) if (Health(d) is { } level) _m.Add(Kinds.Drive, d.Str("Name"), level, null, d.Str("Model"));
-        // iLO 4 und 5 führen Smart-Array-Controller nur an eigener Stelle.
+        await SmartStorageAsync(system, before, area, ct);
+        Drives(before);
+    }
+
+    /// <summary>iLO 4 und 5 führen Smart-Array-Controller an eigener Stelle, iLO 5 manche zusätzlich auch wie alle anderen.</summary>
+    /// <param name="start">Ab hier stehen in der Liste die Bauteile dieses Servers.</param>
+    private async Task SmartStorageAsync(JsonElement system, int start, string area, CancellationToken ct)
+    {
         var hpe = system.Link("Oem", "Hpe", "Links", "SmartStorage") ?? system.Link("Oem", "Hp", "Links", "SmartStorage") ?? system.Link("Oem", "Hp", "links", "SmartStorage");
         if (hpe is null) return;
+        // Was schon in der Liste steht. Jedes davon passt nur einmal.
+        var open = _m.Parts.Skip(start).ToList();
+        void Join(Part part, Func<Part, bool> same)
+        {
+            part = Machine.Tidy(part);
+            if (open.Find(p => p.Kind == part.Kind && same(p)) is not { } known) { _m.Add(part); return; }
+            open.Remove(known);
+            _m.Parts[_m.Parts.IndexOf(known)] = known.Worse(part) with { Serial = known.Serial ?? part.Serial };
+        }
         var smart = await PageAsync(hpe, area, ct);
         foreach (var array in await MembersAsync(smart.Link("Links", "ArrayControllers") ?? smart.Link("links", "ArrayControllers"), area, ct))
         {
-            if (Health(array) is { } level) _m.Add(Kinds.Controller, array.Str("Model") ?? array.Str("Name"), level, null, null, array.Str("SerialNumber"));
+            var names = new[] { array.Str("Model"), array.Str("Name") }.OfType<string>().Select(Text.Core).ToList();
+            if (Health(array) is { } level) Join(new(Kinds.Controller, array.Str("Model") ?? array.Str("Name") ?? "", level, Serial: array.Str("SerialNumber")), p => names.Contains(Text.Core(p.Name)) || p.Note is { } note && names.Contains(Text.Core(note)));
             string? To(string what) => array.Link("Links", what) ?? array.Link("links", what);
             foreach (var d in await MembersAsync(To("PhysicalDrives"), area, ct)) Drive(d);
-            foreach (var v in await MembersAsync(To("LogicalDrives"), area, ct)) Volume(v);
+            // Beide Stellen benennen denselben Verbund nicht immer gleich, dann verraten ihn Art und Größe.
+            foreach (var v in await MembersAsync(To("LogicalDrives"), area, ct))
+                if (Volume(v) is { } volume)
+                    Join(volume, open.Exists(p => p.Kind == Kinds.Volume && Text.Core(p.Name) == Text.Core(volume.Name)) ? p => Text.Core(p.Name) == Text.Core(volume.Name)
+                        : p => p.Size is > 0 and var a && volume.Size is { } b && Math.Abs(a - b) < a * .02 && p.Value == volume.Value);
         }
     }
 
@@ -232,23 +261,71 @@ internal sealed class RedfishReader(Func<string, CancellationToken, Task<(int St
     {
         if (Health(d) is not { } level) return;
         var soon = d.True("FailurePredicted") || d.List("DiskDriveStatusReasons").Any(r => r.ValueKind == JsonValueKind.String && r.GetString()?.Contains("Predictive", StringComparison.OrdinalIgnoreCase) == true);
-        // iLO nennt, wie viel verbraucht ist, alle anderen, was noch bleibt.
-        var used = d.Num("SSDEnduranceUtilizationPercentage");
-        var life = d.Num("PredictedMediaLifeLeftPercent") ?? (used is { } u ? Math.Max(0, 100 - u) : null);
-        if (life is { } l && (d.Str("MediaType") ?? "SSD") == "SSD") _m.Life = Math.Min(_m.Life ?? 100, l); else life = null;
+        var state = soon ? "Ausfall angekündigt" : level == Level.Bad ? "ausgefallen" : null;
+        if (soon) level = Max(level, Level.Warn);
+        // So stuft HPE den Verschleiß ein.
+        var wear = d.Str("Oem", "Hpe", "WearStatus") ?? d.Str("WearStatus");
+        var (worn, why) = wear switch
+        {
+            "SSDWearOut" => (Level.Bad, "verschlissen"), "TwoPercentThreshold" => (Level.Bad, "Restlebensdauer unter 2 %"),
+            "FivePercentThreshold" => (Level.Warn, "Restlebensdauer unter 5 %"), "FiftySixDayThreshold" => (Level.Warn, "in weniger als 56 Tagen verschlissen"), _ => (Level.Ok, ""),
+        };
+        if (worn > level) (level, state) = (worn, why);
+        // HPE nennt auch, wie viel verbraucht ist, alle anderen nur, was noch bleibt.
+        var (left, used) = (d.Num("PredictedMediaLifeLeftPercent"), d.Num("SSDEnduranceUtilizationPercentage"));
+        var life = left is null or 0 && used is { } u ? Math.Max(0, 100 - u) : left;
+        if ((d.Str("MediaType") ?? "SSD") != "SSD") life = null;
+        var place = d.Str("Location") ?? d.List("Location").FirstOrDefault().Str("Info") ?? d.Str("PhysicalLocation", "PartLocation", "ServiceLabel") ?? d.Str("PhysicalLocation", "Info");
+        // „Port=1I:Box=1:Bay=1“
+        if (place?.Contains('=') == true) place = place.Replace('=', ' ').Replace(':', ' ');
+        var name = d.Str("Location") ?? d.Str("Name") ?? d.Str("Id") ?? "";
         var size = d.Num("CapacityBytes") / 1e9 ?? d.Num("CapacityGB") ?? d.Num("CapacityMiB") * 1.048576 / 1000;
-        var value = SnmpReader.Sizes(size, life);
-        _m.Add(Kinds.Drive, d.Str("Location") ?? d.Str("Name") ?? d.Str("Id"), soon ? Max(level, Level.Warn) : level, soon ? "Ausfall angekündigt" : level == Level.Bad ? "ausgefallen" : null, value, d.Str("SerialNumber"));
+        var part = Machine.Tidy(new(Kinds.Drive, name, level, state, Text.Size(size), d.Str("SerialNumber"))
+        {
+            Life = life, Doubt = life == 0 && used is null && level == Level.Ok, Unworn = wear == "OK", Place = place == name ? null : place, Note = d.Str("Model") is { } model && model != name ? model : null,
+        });
+        if (part.Serial is null || _m.Parts.Find(p => p.Kind == Kinds.Drive && p.Serial == part.Serial) is not { } known) { _m.Add(part); return; }
+        // Auf dem zweiten Weg steht manchmal, was auf dem ersten fehlt.
+        var better = part.Life is not null && (known.Life is null || known.Doubt);
+        _m.Parts[_m.Parts.IndexOf(known)] = known.Worse(part) with { Life = better ? part.Life : known.Life, Doubt = better ? part.Doubt : known.Doubt, Unworn = known.Unworn || part.Unworn, Place = known.Place ?? (place == known.Name ? null : place), Note = known.Note ?? part.Note };
     }
 
-    private void Volume(JsonElement v)
+    /// <summary>Erst wenn alle Wege gelesen sind, steht fest, wie die Laufwerke heißen und welche Angaben zum Verschleiß stimmen.</summary>
+    private void Drives(int start)
     {
-        if (Health(v) is not { } level) return;
-        var (work, raid) = (v.List("Operations").FirstOrDefault(), v.Str("RAIDType") ?? (v.Str("Raid") is { } r ? $"RAID {r}" : v.Str("VolumeType")));
+        // Manche Karten nennen nur die Bauart, dann unterscheidet sie der Steckplatz.
+        var same = _m.Parts.Skip(start).Where(p => p.Kind == Kinds.Drive).GroupBy(p => p.Name).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+        var number = new Dictionary<string, int>();
+        for (var i = start; i < _m.Parts.Count; i++)
+        {
+            var p = _m.Parts[i];
+            if (p.Kind != Kinds.Drive) continue;
+            if (same.Contains(p.Name))
+            {
+                number[p.Name] = number.GetValueOrDefault(p.Name) + 1;
+                p = p.Place is { } place ? p with { Name = place, Place = null, Note = p.Name } : p with { Name = $"{p.Name} {number[p.Name]}".Trim() };
+            }
+            // Nicht jede Karte kennt die Werte jeder SSD, manche melden dann 0 %. Solange sonst nichts dafür spricht, ist das kein Ausfall.
+            if (p.Doubt)
+                p = p.Unworn ? p with { Life = null, Note = string.Join(" · ", new[] { p.Note, "meldet 0 % Restlebensdauer, gilt laut Karte aber nicht als verschlissen" }.OfType<string>()) }
+                    : p.Level > Level.Ok ? p : p with { Life = null, Level = Level.Warn, State = "meldet 0 % Restlebensdauer, sonst in Ordnung" };
+            _m.Parts[i] = p;
+        }
+    }
+
+    private static Part? Volume(JsonElement v)
+    {
+        if (Health(v) is not { } level) return null;
+        var work = v.List("Operations").FirstOrDefault();
+        // „RAID1“, „1“ und „RAID 1“ sind dasselbe.
+        var raid = v.Str("RAIDType") ?? (v.Str("Raid") is { } r ? $"RAID{r}" : v.Str("VolumeType"));
+        if (raid is not null && raid.StartsWith("RAID", StringComparison.OrdinalIgnoreCase) && raid.Length > 4 && char.IsAsciiDigit(raid[4])) raid = $"RAID {raid[4..]}";
         var name = v.Str("LogicalDriveName") ?? v.Str("DisplayName") ?? v.Str("Name") ?? v.Str("Id");
+        var size = v.Num("CapacityBytes") / 1e9 ?? v.Num("CapacityMiB") * 1.048576 / 1000;
         var rebuild = work.Str("OperationName") is { } what && (what.Contains("rebuild", StringComparison.OrdinalIgnoreCase) || what.Contains("reconstruct", StringComparison.OrdinalIgnoreCase));
         if (rebuild) level = Max(level, Level.Warn);
-        _m.Add(Kinds.Volume, name, level, rebuild ? work.Num("PercentageComplete") is { } done ? $"wird wiederhergestellt, {Text.N(done)} %" : "wird wiederhergestellt" : level == Level.Warn ? "nicht vollständig" : "ausgefallen", raid);
+        return Machine.Tidy(new(Kinds.Volume, name ?? "", level, rebuild ? work.Num("PercentageComplete") is { } done ? $"wird wiederhergestellt, {Text.N(done)} %" : "wird wiederhergestellt" : level == Level.Warn ? "nicht vollständig" : "ausgefallen",
+            string.Join(", ", new[] { raid, Text.Size(size) }.OfType<string>())) { Size = size });
     }
 
     // ---- Gehäuse ----
@@ -327,7 +404,7 @@ internal sealed class RedfishReader(Func<string, CancellationToken, Task<(int St
             var bay = p.Num("Oem", "Hpe", "BayNumber") ?? p.Num("Oem", "Hp", "BayNumber");
             var watts = p.Num("PowerOutputWatts") ?? p.Num("LastPowerOutputWatts") ?? p.Num("PowerInputWatts");
             var dead = level > Level.Ok && p.Num("LineInputVoltage") == 0;
-            _m.Add(Kinds.Power, bay is { } b ? Text.N(b) : Numbered(p.Str("Name") ?? p.Str("MemberId"), i, supplies.Count), level, dead ? "kein Strom" : level == Level.Bad ? "ausgefallen" : null, watts is { } w ? $"{Text.N(w)} W" : null);
+            _m.Add(new Part(Kinds.Power, bay is { } b ? Text.N(b) : Numbered(p.Str("Name") ?? p.Str("MemberId"), i, supplies.Count), level, dead ? "kein Strom" : level == Level.Bad ? "ausgefallen" : null, watts is { } w ? $"{Text.N(w)} W" : null) { Note = p.Str("Model") });
         }
     }
 

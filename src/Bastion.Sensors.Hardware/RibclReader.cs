@@ -21,7 +21,7 @@ internal sealed class RibclReader(CardHttp card, string user, string password)
         // Diese Übersicht gibt es ohne Anmeldung.
         Machine? m;
         try { m = About(Documents(await SendAsync(new(HttpMethod.Get, "/xmldata?item=all"), ct))); }
-        catch (Exception ex) when (CardHttp.Broken(ex, ct)) { return null; }
+        catch (Exception ex) when (CardHttp.Broken(ex, ct)) { return card.Changed ? throw card.Explain(ex) : null; }
         if (m is null) return null;
 
         const string ask = "<?xml version=\"1.0\"?>\r\n<LOCFG version=\"2.21\"><RIBCL VERSION=\"2.0\"><LOGIN USER_LOGIN=\"{0}\" PASSWORD=\"{1}\"><SERVER_INFO MODE=\"read\"><GET_EMBEDDED_HEALTH/><GET_HOST_POWER_STATUS/><GET_POWER_READINGS/></SERVER_INFO></LOGIN></RIBCL></LOCFG>\r\n";

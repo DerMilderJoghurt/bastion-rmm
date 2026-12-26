@@ -16,7 +16,24 @@ internal static class Kinds
 /// <param name="State">Was daran nicht stimmt, sonst null.</param>
 /// <param name="Value">Messwert als Text, etwa „23 %“.</param>
 /// <param name="Serial">Damit eine Platte nicht doppelt zählt, die auf zwei Wegen gemeldet wird.</param>
-internal sealed record Part(string Kind, string Name, Level Level = Level.Ok, string? State = null, string? Value = null, string? Serial = null);
+internal sealed record Part(string Kind, string Name, Level Level = Level.Ok, string? State = null, string? Value = null, string? Serial = null)
+{
+    /// <summary>Restlebensdauer einer SSD in Prozent.</summary>
+    public double? Life { get; init; }
+    /// <summary>Die Karte meldet 0 % Restlebensdauer, sonst spricht nichts dafür.</summary>
+    public bool Doubt { get; init; }
+    /// <summary>Der Hersteller nennt den Verschleiß ausdrücklich in Ordnung.</summary>
+    public bool Unworn { get; init; }
+    /// <summary>Größe in GB, um denselben Verbund auf einem zweiten Weg wiederzuerkennen.</summary>
+    public double? Size { get; init; }
+    /// <summary>Steckplatz, wenn er nicht schon im Namen steht.</summary>
+    public string? Place { get; init; }
+    /// <summary>Was sonst noch dazugehört, etwa das Modell.</summary>
+    public string? Note { get; init; }
+
+    /// <summary>Dasselbe Bauteil auf einem zweiten Weg: Der schlimmere Zustand zählt.</summary>
+    public Part Worse(Part other) => other.Level > Level ? this with { Level = other.Level, State = other.State } : this;
+}
 
 /// <summary>Eintrag im Hardwareprotokoll, der eine Störung meldet.</summary>
 internal sealed record Incident(DateTime At, string Text);
@@ -27,7 +44,7 @@ internal sealed class Machine
     public string? Maker, Model, Serial, Bios, Card, Firmware, Way, Certificate;
     public bool Off;
     public Level Health;
-    public double? Inlet, Watts, FanPercent, Life;
+    public double? Inlet, Watts, FanPercent;
     public readonly List<Part> Parts = [];
     public readonly List<Incident> Log = [];
     /// <summary>Uhr der Karte. Sie geht oft anders, deshalb zählt sie beim Alter der Einträge.</summary>
@@ -35,14 +52,24 @@ internal sealed class Machine
     /// <summary>Bereiche, die sich nicht lesen ließen.</summary>
     public readonly List<string> Missed = [];
 
-    public void Add(string kind, string? name, Level level = Level.Ok, string? state = null, string? value = null, string? serial = null)
+    public void Add(string kind, string? name, Level level = Level.Ok, string? state = null, string? value = null, string? serial = null) => Add(new Part(kind, name ?? "", level, state, value, serial));
+
+    public void Add(Part part)
     {
-        serial = serial?.Trim() is { Length: > 0 } s ? s : null;
-        if (serial is not null && Parts.Exists(p => p.Kind == kind && p.Serial == serial)) return;
+        part = Tidy(part);
+        if (part.Serial is null || !Parts.Exists(p => p.Kind == part.Kind && p.Serial == part.Serial)) Parts.Add(part);
+    }
+
+    internal static Part Tidy(Part p)
+    {
         // „PS1 Status“ sagt nicht mehr als „PS1“.
-        var clean = Text.Clean(name) ?? "";
+        var clean = Text.Clean(p.Name) ?? "";
         if (clean.EndsWith(" Status", StringComparison.OrdinalIgnoreCase)) clean = clean[..^7];
-        Parts.Add(new(kind, clean, level, level == Level.Ok ? null : state ?? (level == Level.Bad ? "Störung" : "Warnung"), value is { Length: > 0 } ? value : null, serial));
+        return p with
+        {
+            Name = clean, State = p.Level == Level.Ok ? null : p.State ?? (p.Level == Level.Bad ? "Störung" : "Warnung"), Value = p.Value is { Length: > 0 } ? p.Value : null,
+            Serial = p.Serial?.Trim() is { Length: > 0 } serial ? serial : null,
+        };
     }
 
     /// <summary>Sammelmeldung der Karte. Sie zählt nur, wenn nicht schon ein einzelnes Bauteil dieser Art auffällt.</summary>
@@ -76,6 +103,10 @@ internal static partial class Text
     [GeneratedRegex(@"inlet|ambient|intake|front panel temp", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)] private static partial Regex Inlets();
 
     public static string N(double value) => Math.Round(value, 1).ToString("0.#", Numbers);
+    /// <summary>„960 GB“ oder „1,9 TB“</summary>
+    public static string? Size(double? gigabytes) => gigabytes is > 0 and var s ? s >= 1000 ? $"{N(s / 1000)} TB" : $"{N(Math.Round(s))} GB" : null;
+    /// <summary>Nur Buchstaben und Ziffern, damit „RAID1“ und „RAID 1“ dasselbe sind.</summary>
+    public static string Core(string? text) => new([.. (text ?? "").Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant)]);
     public static bool IsInlet(string name) => Inlets().IsMatch(name);
 
     /// <summary>Ohne Steuerzeichen und doppelte Leerzeichen. Manche Karten füllen Namen mit Nullzeichen auf.</summary>

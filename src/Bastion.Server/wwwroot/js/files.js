@@ -183,6 +183,7 @@
             actions.append(action('Löschen', Bin, () => remove([e]), 'danger'));
         }
         tr.append(check, name, size, date, actions);
+        tr.dataset.ctrlClick = '';
         // Wie im Explorer: Strg+Klick markiert einzelne dazu, Umschalt+Klick einen Bereich. Ein einfacher Klick markiert nichts,
         // er merkt sich nur den Anfang für den Bereich. Doppelklick öffnet.
         tr.addEventListener('mousedown', ev => { if ((ev.ctrlKey || ev.metaKey || ev.shiftKey) && !ev.target.closest('button, input')) ev.preventDefault(); });

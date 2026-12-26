@@ -122,17 +122,23 @@
         await load(true);
     }
     async function silence(r, on) { say(await C.post('/alarms?handler=Silent', { items: `${r.id}:${r.agent}`, on })); await load(true); }
-    function menu(r, b) {
-        const { item } = window.bastionMenu, at = b.getBoundingClientRect(), sections = [];
+    /** Hinter den drei Punkten und mit der rechten Maustaste auf der Zeile. */
+    function menu(r, x, y) {
+        const { item } = window.bastionMenu, sections = [];
+        const why = !r.enabled ? 'Der Check ist ausgeschaltet' : r.problem || (!r.online ? r.net ? 'Das Überwachungsgerät ist gerade nicht verbunden' : 'Das Gerät ist gerade nicht verbunden' : running.has(keyOf(r)) ? 'Ausführung angefordert …' : null);
         if (r.edit) sections.push(C.alarmMenu(ref(r).hot, r.state));
-        sections.push((r.contact ? '' : item('check', Icons.check, 'Einzelansicht öffnen')) + (r.message ? item('message', Path.message, 'Ganze Meldung anzeigen') : '') + item('device', Path.screen, 'Gerät öffnen'));
+        sections.push((r.contact ? '' : item('check', Icons.eye, 'Check-Ergebnis öffnen') + (r.edit ? item('run', Icons.play, 'Jetzt ausführen', window.bastionMenu.off(why)) : '')) + (r.message ? item('message', Path.message, 'Ganze Meldung anzeigen') : '') + item('device', Path.screen, 'Gerät öffnen'));
         if (r.edit && !r.contact) sections.push(r.silent ? item('loud', Path.bell, 'Wieder Alarm auslösen', r.silentInPackage ? `disabled data-tip="${bastionSay('Im Paket ist der Alarm ausgeschaltet')}"` : '') : item('silent', Path.snooze, 'Keinen Alarm mehr auslösen'));
-        window.bastionMenu(at.right - 240, at.bottom + 4, bastionSay('Alarme & Checks'), sections, what => ({
-            check: () => open(r), message: () => tell(r), device: () => { location.href = pageOf(r); },
+        window.bastionMenu(x, y, bastionSay('Alarme & Checks'), sections, what => ({
+            check: () => open(r), run: () => run([r]), message: () => tell(r), device: () => { location.href = pageOf(r); },
             ack: () => C.alarm.ack([ref(r)], again), snooze: () => C.alarm.snooze([ref(r)], ref(r).name, again), reopen: () => C.alarm.reopen([ref(r)], again), silent: () => silence(r, true), loud: () => silence(r, false),
         })[what]());
     }
-    const tell = r => C.message({ status: r.contact ? r.status : r.measured, at: r.at, message: r.message });
+    const below = b => { const at = b.getBoundingClientRect(); return [at.right - 240, at.bottom + 4]; };
+    const right = (row, r) => { row.addEventListener('contextmenu', e => { if (!e.shiftKey && !e.target.closest('a')) { e.preventDefault(); menu(r, e.clientX, e.clientY); } }); return row; };
+    const tell = r => C.message({ status: r.contact ? r.status : r.measured, at: r.at, message: r.message, more: !r.contact && !!r.at }, C.detailsOf(r));
+    /** Ein Klick auf die Meldung öffnet dasselbe wie einer auf die Zeile. „Letzter Kontakt“ hat keine Einzelansicht. */
+    const read = r => r.contact ? tell(r) : open(r);
 
     /** Einzelansicht wie auf der Geräteseite. */
     const open = r => C.show(r, sensors.get(r.sensor), () => load(true));
@@ -200,7 +206,7 @@
         list(r) {
             const s = sensors.get(r.sensor), name = el('button', 'ck-open', el('strong', null, r.contact ? bastionSay(r.name) : r.name)), text = el('button', 'ck-msg', r.problem && !r.message ? r.problem : r.message || (r.at ? '–' : 'Noch nicht gemessen'));
             name.type = 'button'; name.dataset.rowToggle = ''; name.addEventListener('click', () => open(r));
-            text.type = 'button'; text.disabled = !r.message; if (r.message) text.addEventListener('click', () => tell(r));
+            text.type = 'button'; text.disabled = r.contact && !r.message; if (!r.contact) text.dataset.rowToggle = ''; text.addEventListener('click', () => read(r));
             const acts = el('td', 'ck-acts'), row = el('span');
             if (r.edit) {
                 const go = iconButton(Icons.play, r.problem || (r.online ? 'Jetzt ausführen' : r.net ? 'Das Überwachungsgerät ist gerade nicht verbunden' : 'Das Gerät ist gerade nicht verbunden'), () => run([r]), 'ck-run'); go.disabled = !runs(r) || running.has(keyOf(r));
@@ -209,10 +215,11 @@
                 ack.disabled = later.disabled = !hot(r);
                 row.append(...(r.contact ? [] : [go]), ack, later);
             }
-            row.append(iconButton(Icons.more, 'Weitere Aktionen', b => menu(r, b))); acts.append(row);
+            row.append(iconButton(Icons.more, 'Weitere Aktionen', b => menu(r, ...below(b)))); acts.append(row);
             const tr = el('tr', r.enabled ? null : 'ck-off', bulk && (r.edit ? bulk.cell(keyOf(r), `${r.name} (${r.device})`, r) : bulk.cell()), el('td', null, mark(r)), el('td', 'al-customer', r.customer || el('span', 'muted', 'Ohne Kunde')), el('td', null, el('div', 'al-device', presence(r), el('span', null, device(r), r.site && el('small', 'muted', r.site)))),
                 el('td', null, el('div', 'ck-name', C.sensorIcon(s), el('span', null, name, !r.contact && el('small', 'muted', r.sensorTitle, r.address ? ` · ${r.address}` : '')))), el('td', 'ck-msg-cell', text), el('td', 'nowrap', r.at ? when(r.at, false) : el('span', 'muted', '–')), el('td', 'nowrap', rhythm(r)), el('td', 'nowrap', status(r)), el('td', 'nowrap', situation(r)), acts);
-            return tr;
+            tr.dataset.newTab = C.linkOf(r);
+            return right(tr, r);
         },
         /** Klick auf ein Plättchen klappt darunter die Checks mit diesem Status auf, Klick in die Zeile das erste. */
         devices(r) {
@@ -227,9 +234,9 @@
             const td = el('td', 'al-under'), box = el('div', 'al-checks', el('span', 'muted', 'Lade …')), below = el('tr', 'al-under-row', td); td.colSpan = Heads.devices.length; td.append(box);
             inside(r, now).then(list => { box.replaceChildren(...list.map(x => {
                 const name = el('button', 'ck-open', el('strong', null, x.contact ? bastionSay(x.name) : x.name)); name.type = 'button'; name.addEventListener('click', () => open(x));
-                const text = el('button', 'ck-msg', x.message || x.problem || '–'); text.type = 'button'; text.disabled = !x.message; if (x.message) text.addEventListener('click', () => tell(x));
-                const more = iconButton(Icons.more, 'Weitere Aktionen', b => menu(x, b));
-                return el('div', x.enabled ? null : 'ck-off', C.sensorIcon(sensors.get(x.sensor)), el('span', null, name, !x.contact && el('small', 'muted', x.sensorTitle, x.address ? ` · ${x.address}` : '')), C.state({ status: x.status, reason: x.reason, alarm: x.state }), text, el('span', 'muted nowrap', x.at ? when(x.at) : '–'), more);
+                const text = el('button', 'ck-msg', x.message || x.problem || '–'); text.type = 'button'; text.disabled = x.contact && !x.message; text.addEventListener('click', () => read(x));
+                const more = iconButton(Icons.more, 'Weitere Aktionen', b => menu(x, ...below(b)));
+                return right(el('div', x.enabled ? null : 'ck-off', C.sensorIcon(sensors.get(x.sensor)), el('span', null, name, !x.contact && el('small', 'muted', x.sensorTitle, x.address ? ` · ${x.address}` : '')), C.state({ status: x.status, reason: x.reason, alarm: x.state }), text, el('span', 'muted nowrap', x.at ? when(x.at) : '–'), more), x);
             })); });
             const both = document.createDocumentFragment(); both.append(tr, below); return both;
         },

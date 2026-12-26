@@ -4,10 +4,12 @@ using System.Net.Sockets;
 namespace Bastion.Sensors.Hardware;
 
 /// <summary>Die Fernwartungskarte war nicht zu lesen. Der Text ist für die Oberfläche.</summary>
-internal sealed class CardException(string message, bool other = false) : Exception(message)
+internal sealed class CardException(string message, bool other = false, string? certificate = null) : Exception(message)
 {
     /// <summary>Auf diesem Weg antwortet dort niemand, der andere könnte trotzdem gehen.</summary>
     public bool Other { get; } = other;
+    /// <summary>Die Karte zeigt dieses Zertifikat, erwartet war ein anderes.</summary>
+    public string? Certificate { get; } = certificate;
 }
 
 /// <summary>
@@ -19,11 +21,14 @@ public sealed class HardwareSensor : ISensor
     public async Task<SensorReading> MeasureAsync(SensorInput input, CancellationToken ct)
     {
         try { return Judge.Read(await ReadAsync(input, ct), input, DateTime.UtcNow); }
-        // Ob die Hardware in Ordnung ist, weiß dann niemand. Ein Ausfall ist das nicht.
-        catch (CardException ex) { return Unknown(ex.Message); }
+        catch (CardException ex) { return Failed(ex); }
     }
 
-    private static SensorReading Unknown(string message) => new(message, new Dictionary<string, double>(), SensorStatus.Unknown);
+    internal static SensorReading Failed(CardException ex) => ex.Certificate is { } shown
+        // Das muss sich jemand ansehen, also gleich eine Warnung. Den neuen Fingerabdruck liest der Server aus der letzten Zeile.
+        ? new(ex.Message, new Dictionary<string, double>(), SensorStatus.Warning) { Detail = Judge.CertificateLine + shown }
+        // Ob die Hardware in Ordnung ist, weiß dann niemand. Ein Ausfall ist das nicht.
+        : new(ex.Message, new Dictionary<string, double>(), SensorStatus.Unknown);
 
     private static async Task<Machine> ReadAsync(SensorInput input, CancellationToken ct)
     {

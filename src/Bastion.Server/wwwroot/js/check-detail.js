@@ -9,10 +9,35 @@
     const svg = (tag, attrs, ...kids) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v); e.append(...kids.filter(k => k != null)); return e; };
     let range = 24, picked = null;
 
-    /** Fenster mit dem ganzen Text einer Messung. */
-    function message(m) {
-        const d = C.dialog('ck-message', C.head('Meldung', () => d.close()), el('div', 'ck-message-top', badge(m.status), el('span', 'muted', when(m.at)), ...tags(m)),
-            el('pre', 'ck-message-text', m.message || '–'), ...(m.detail ? [el('div', 'muted', 'Einzelheiten'), el('pre', 'ck-message-text', m.detail)] : []), el('div', 'modal-actions', button('Kopieren', 'secondary', () => copy([m.message, m.detail].filter(Boolean).join('\n\n'))), button('Schließen', '', () => d.close())));
+    // ---------- Einzelheiten einer Messung ----------
+    const Marks = { ok: 'ok', warn: 'warn', bad: 'bad' }, Loud = { bad: 0, warn: 1 };
+    const folded = new Set(JSON.parse(localStorage.getItem('bastion.check.parts') || '[]'));
+    /** Eine Zeile je Bauteil: links sein Zustand, rechts der Wert (ab 0.92.0). parts kommt aus Checks/CheckParts.cs. */
+    function list(parts) {
+        const line = r => el('div', `ckl-row ${r.status}`, Marks[r.status] ? badge(Marks[r.status]) : r.status === 'skip' ? el('span', 'badge outline ck-status', 'Ausgelassen') : el('span'),
+            el('span', 'ckl-name', el('strong', null, r.label), r.state && el('small', 'ckl-state', r.state), r.hint && el('small', 'muted', r.hint)), el('span', 'ckl-value', r.text || ''));
+        // Was auffällt, steht oben: die Bereiche und darin die Zeilen. Der Rest bleibt in seiner Reihenfolge.
+        const rank = r => Loud[r.status] ?? 2, worst = g => Math.min(...g.rows.map(rank));
+        const groups = [...parts.groups].sort((a, b) => worst(a) - worst(b)).map(g => {
+            const rows = [...g.rows].sort((a, b) => rank(a) - rank(b)), off = rows.filter(r => r.status in Loud).length;
+            const box = el('details', 'ckl-group', el('summary', null, icon('M9 6l6 6-6 6'), el('span', null, g.title), off > 0 && el('span', `badge ${rows[0].status}`, `${number(off)} auffällig`), el('span', 'muted fine ckl-count', number(rows.length))), ...rows.map(line));
+            box.open = !folded.has(g.title);
+            box.addEventListener('toggle', () => { if (box.open) folded.delete(g.title); else folded.add(g.title); try { localStorage.setItem('bastion.check.parts', JSON.stringify([...folded])); } catch { /* dann eben nur für diese Seite */ } });
+            return box;
+        });
+        return el('div', 'ckl', ...groups, parts.cut && el('p', 'muted fine ckl-cut', 'Hier fehlt etwas: Der Agent auf dem messenden Gerät ist noch zu alt für die ganze Liste. Nach seinem Update ist sie vollständig.'));
+    }
+    const Words = { ok: 'OK', warn: 'Warnung', bad: 'Kritisch', skip: 'Ausgelassen', info: '' };
+    const plain = d => !d ? '' : d.parts ? d.parts.groups.map(g => [g.title, ...g.rows.map(r => '  ' + [Words[r.status] && `[${bastionSay(Words[r.status])}]`, r.text ? `${r.label}: ${r.text}` : r.label, r.state && `(${r.state})`, r.hint && `· ${r.hint}`].filter(Boolean).join(' '))].join('\n')).join('\n\n') : d.detail || '';
+    const whole = d => d.parts ? list(d.parts) : el('pre', 'ck-message-text', d.detail);
+    const any = d => d?.ok && (d.parts || d.detail);
+    /** Fenster mit dem ganzen Text einer Messung. details(at) holt ihre Einzelheiten, wenn m.more sagt, dass es welche gibt. */
+    function message(m, details) {
+        let more = null;
+        const place = el('div', 'ck-message-more', el('span', 'muted', 'Lade …')); place.hidden = !m.more || !details;
+        const d = C.dialog('ck-message', C.head('Meldung', () => d.close()), el('div', 'ck-message-top', badge(m.status), el('span', 'muted', when(m.at)), ...tags(m)), el('p', 'ck-message-main', m.message || '–'), place,
+            el('div', 'modal-actions', button('Kopieren', 'secondary', () => copy([m.message, plain(more)].filter(Boolean).join('\n\n'))), button('Schließen', '', () => d.close())));
+        if (!place.hidden) details(m.at).then(r => { more = r; if (any(r)) place.replaceChildren(whole(r)); else place.hidden = true; d.classList.toggle('wide', !!r.parts); });
         return d;
     }
 
@@ -98,16 +123,18 @@
     }
 
     /**
-     * o = { row, sensor, device, href: Seite des Geräts (nur, wo man nicht schon dort ist), url(from, to, hours), canEdit, run(), edit(), remove(), toggle(on), closed() }. Liefert { update(row) } für neue Ergebnisse aus der Liste.
+     * o = { row, sensor, device, href: Seite des Geräts (nur, wo man nicht schon dort ist), url(from, to, hours), canEdit, run(), edit(), remove(), toggle(on), certify(fingerprint), closed() }. Liefert { update(row) } für neue Ergebnisse aus der Liste.
      */
     function open(o) {
-        let row = o.row, data = null, shown = 0;
+        let row = o.row, data = null, shown = 0, newest = null, asked = null;
+        const details = at => C.get(`${o.url(null, null, 24)}&at=${+new Date(at)}`);
         const s = o.sensor, view = s.view, main = s.values.find(v => v.key === view.main) || { unit: '', decimals: 0, label: 'Wert' }, unit = main.unit || '';
         const run = button('', '', async () => { run.disabled = true; await o.run(); run.disabled = !row.enabled; load(); });
         run.append(icon(Icons.play), ' Jetzt ausführen');
         const on = C.switcher(row.enabled, 'Check ein- oder ausschalten'), box = on.querySelector('input');
         box.addEventListener('click', e => { e.preventDefault(); o.toggle(!row.enabled); });
-        const title = el('h2'), sub = el('small', 'muted'), now = el('section', 'card cd-now'), notes = el('div', 'cd-notes'), tiles = el('div', 'cd-tiles');
+        const pinned = el('p', 'muted fine cd-cert');
+        const title = el('h2'), sub = el('small', 'muted'), now = el('section', 'card cd-now'), notes = el('div', 'cd-notes'), inside = el('section', 'card cd-box cd-inside'), tiles = el('div', 'cd-tiles');
         const chips = el('div', 'ck-chips'), from = input('', { type: 'datetime-local', label: 'von' }), to = input('', { type: 'datetime-local', label: 'bis' }), custom = el('span', 'cd-custom', from, el('span', 'muted', 'bis'), to, button('Anzeigen', 'small secondary', () => { if (from.value && to.value) { picked = [new Date(from.value), new Date(to.value)]; range = 0; draw(); load(); } }));
         const plot = el('div', 'cd-plot'), bars = el('div', 'cd-bars'), counted = el('span', 'muted fine'), legend = el('span', 'cd-legend', ...view.lines.map((l, i) => { const x = el('span', null, el('i'), l.label); x.firstChild.style.background = Colors[i]; return x; }));
         const table = el('table', 'devices cd-table', el('thead', null, el('tr', null, el('th', null, 'Zeitpunkt'), el('th', null, 'Status'), el('th', 'num', `${main.label}${unit ? ` (${unit})` : ''}`), el('th', null, 'Meldung'), el('th', 'num', 'Dauer (ms)')))), body = el('tbody'), scroll = el('div', 'table-scroll', table);
@@ -115,12 +142,13 @@
         const tableBox = el('section', 'card', scroll), more = el('p', 'muted fine cd-more');
         const visit = o.href && el('a', 'button secondary small', icon('M3 5h18v11H3zM9 20h6M12 16v4'), ' Zum Gerät');
         if (visit) visit.href = o.href;
+        inside.hidden = true;
         const plotTitle = el('h3', null, view.title), d = C.dialog('cd', el('div', 'modal-head cd-head', C.sensorIcon(s, true), el('div', 'cd-title', title, sub), el('span', 'remote-spacer'), on, visit, o.canEdit && run, o.canEdit && iconButton(Icons.edit, 'Bearbeiten', () => o.edit()), o.canEdit && iconButton(Icons.trash, 'Löschen', () => o.remove(), 'danger'), iconButton(Icons.close, 'Schließen', () => d.close())),
-            el('div', 'cd-body', notes, now, el('div', 'cd-range', chips, custom), tiles, el('section', 'card cd-box', el('div', 'cd-box-head', plotTitle, legend), plot), el('section', 'card cd-box', el('div', 'cd-box-head', el('h3', null, 'Status-Verlauf'), counted), bars), tableBox, more));
+            el('div', 'cd-body', notes, now, pinned, inside, el('div', 'cd-range', chips, custom), tiles, el('section', 'card cd-box', el('div', 'cd-box-head', plotTitle, legend), plot), el('section', 'card cd-box', el('div', 'cd-box-head', el('h3', null, 'Status-Verlauf'), counted), bars), tableBox, more));
         if (!o.canEdit) box.disabled = true;
 
         const line = m => {
-            const text = el('button', 'cd-text', m.message || '–'); text.type = 'button'; text.dataset.tip = 'Ganze Meldung anzeigen'; text.addEventListener('click', () => message(m));
+            const text = el('button', 'cd-text', m.message || '–'); text.type = 'button'; text.dataset.tip = 'Ganze Meldung anzeigen'; text.addEventListener('click', () => message(m, details));
             const value = m.values[main.key];
             return el('tr', null, el('td', 'nowrap', when(m.at)), el('td', null, badge(m.status)), el('td', 'num', value == null ? el('span', 'muted', '–') : number(value, main.decimals)), el('td', null, text, ...tags(m)), el('td', 'num', number(m.duration)));
         };
@@ -132,19 +160,58 @@
             if (!part.length) { const td = el('td', 'empty-row', data ? 'Keine Messungen.' : 'Lade …'); td.colSpan = 5; body.append(el('tr', null, td)); }
         };
 
+        /** Die Fernwartungskarte zeigt ein anderes Zertifikat als bisher (ab 0.92.0). */
+        function certificate(c) {
+            if (!c?.offered) return null;
+            const box = el('div', 'notice warn-box cd-other', el('strong', null, 'Die Karte zeigt ein anderes Zertifikat'),
+                el('span', null, 'Nach einem Firmware-Update, einem Zurücksetzen oder einem Tausch der Karte ist das normal. Sonst könnte sich dort ein anderes Gerät als die Karte ausgeben und das Kennwort abfangen. Solange es niemand bestätigt, misst der Check nichts.'),
+                el('dl', null, el('dt', null, 'Bisher'), el('dd', null, el('code', null, c.known)), el('dt', null, 'Neu'), el('dd', null, el('code', null, c.offered), el('small', 'muted', `seit ${when(c.offeredAt, false)}`))));
+            if (c.fixed) box.append(el('span', null, 'Im Check ist ein Fingerabdruck fest eingetragen. Trage dort den neuen ein oder leere das Feld, dann merkt Bastion ihn sich selbst.'));
+            else if (o.canEdit) {
+                const yes = button('Neues Zertifikat bestätigen', 'small', async () => {
+                    if (!await window.bastionConfirm('Bastion meldet sich danach wieder an der Karte an. Bestätige es nur, wenn du weißt, warum es sich geändert hat.', { title: 'Neues Zertifikat bestätigen?', ok: 'Bestätigen' })) return;
+                    yes.disabled = true; await o.certify(c.offered); yes.disabled = false;
+                });
+                box.append(el('div', null, yes));
+            }
+            return box;
+        }
+        function known(c) {
+            pinned.hidden = !c || c.fixed || !!c.offered && !o.canEdit;
+            if (pinned.hidden) return;
+            const text = el('span', null, c.by ? `Zertifikat der Karte bestätigt von ${c.by} am ${when(c.since, false)}` : `Zertifikat der Karte gemerkt am ${when(c.since, false)}`), forget = el('button', 'link-button', 'Vergessen');
+            forget.type = 'button';
+            forget.addEventListener('click', async () => {
+                if (await window.bastionConfirm('Bastion nimmt dann bei der nächsten Messung das Zertifikat, das die Karte zeigt, ohne es mit dem bisherigen zu vergleichen.', { title: 'Zertifikat vergessen?', ok: 'Vergessen', danger: true })) await o.certify('');
+            });
+            text.dataset.tip = c.known;
+            pinned.replaceChildren(text, ...(o.canEdit ? [forget] : []));
+        }
+
         function draw() {
             title.replaceChildren(o.device.name, o.device.customer ? el('span', 'muted', ` · ${o.device.customer}`) : '', el('span', 'badge brand', s.title));
             sub.textContent = row.address || '';
             box.checked = row.enabled; run.disabled = !row.enabled || !!row.problem;
             box.disabled = !o.canEdit || row.locked;
             const text = el('button', 'cd-text', row.message || (row.status === 'pending' ? 'Noch nicht gemessen' : '–')); text.type = 'button'; text.disabled = !row.message;
-            text.addEventListener('click', () => message({ status: row.measured, at: row.at, message: row.message }));
+            text.addEventListener('click', () => message({ status: row.measured, at: row.at, message: row.message, more: !!row.at }, async () => newest ?? details(row.at)));
             now.replaceChildren(el('div', null, el('strong', null, row.name), el('span', 'muted fine', s.title, ' · ', row.live ? el('span', 'ck-live', 'Live') : row.every), text), el('div', 'cd-now-right', C.state(row), row.at ? el('span', 'muted fine', when(row.at)) : null, row.since && row.status !== 'ok' && row.status !== 'off' ? el('span', 'muted fine', `seit ${when(row.since, false)}`) : null));
             const hints = [row.problem, row.streak > 0 && row.status === 'ok' && row.enabled ? `Die letzte Messung war nicht in Ordnung. Der Status ändert sich erst nach ${row.edit.confirm} Messungen in Folge, bisher ${row.streak}.` : null, row.stale ? 'Seit mehreren Intervallen ist keine Messung angekommen.' : null].filter(Boolean);
-            notes.replaceChildren(...hints.map(t => el('div', 'notice warn-box', t)));
+            notes.replaceChildren(...[certificate(row.certificate)].filter(Boolean), ...hints.map(t => el('div', 'notice warn-box', t)));
+            known(row.certificate);
             chips.replaceChildren(...[...(row.live ? [[-1, 'Live']] : []), ...Ranges, [0, 'Benutzerdefiniert']].map(([h, t]) => { const b = el('button', h === range ? 'on' : null, t); b.type = 'button'; b.addEventListener('click', () => { if (h) { range = h; picked = null; draw(); load(); } else { range = 0; fill(); draw(); from.focus(); } }); return b; }));
             custom.hidden = range !== 0;
             plotTitle.textContent = `${view.title}${row.address ? ` — ${row.address}` : ''}`;
+        }
+        /** Einzelheiten der letzten Messung, unabhängig vom Zeitraum darunter. */
+        async function look() {
+            if (!row.at || asked === row.at) return;
+            const at = asked = row.at, r = await details(at);
+            if (at !== asked || !d.open) return;
+            newest = r.ok ? r : null; inside.hidden = !any(r);
+            if (inside.hidden) return;
+            const count = r.parts && el('span', 'muted fine', r.parts.total === 1 ? '1 Eintrag' : `${number(r.parts.total)} Einträge`);
+            inside.replaceChildren(el('div', 'cd-box-head', el('h3', null, 'Einzelheiten'), el('span', 'cd-inside-acts', count, iconButton(Icons.copy, 'Kopieren', () => copy([row.message, plain(r)].filter(Boolean).join('\n\n'))))), whole(r));
         }
         const local = t => { const x = new Date(t); return new Date(x - x.getTimezoneOffset() * 6e4).toISOString().slice(0, 16); };
         const fill = () => { from.value = local(data?.from ?? Date.now() - 864e5); to.value = local(data?.to ?? Date.now()); };
@@ -165,7 +232,7 @@
             const points = data.points || [...data.rows].reverse(), keys = new Set(view.lines.map(l => l.value));
             const limits = s.limits.filter(l => keys.has(l.value) && row.edit.limits[l.key] != null).map(l => ({ at: row.edit.limits[l.key], level: l.level, label: `${bastionSay(l.level === 'error' ? 'Kritisch ab' : 'Warnung ab')} ${number(row.edit.limits[l.key])} ${unit}` }));
             chart(plot, { points, from: data.from, to: data.to, lines: view.lines, limits, unit, digits: main.decimals, interval: range < 0 ? s.live : row.interval, title: view.title });
-            strip(bars, points, message);
+            strip(bars, points, m => message(m, details));
             counted.textContent = data.total === 1 ? '1 Messung' : `${number(data.total)} Messungen`;
         }
         async function load() {
@@ -182,8 +249,8 @@
         watch.observe(plot);
         d.addEventListener('close', () => { watch.disconnect(); o.closed(); });
         if (row.live) range = -1; else if (range < 0) range = 24;
-        draw(); rows(); load();
-        return { id: row.id, close: () => d.close(), update(next) { const fresh = next.at !== row.at; row = next; draw(); if (fresh || JSON.stringify(next.edit.limits) !== JSON.stringify(o.row.edit.limits)) { o.row = next; if (range) load(); } } };
+        draw(); rows(); load(); look();
+        return { id: row.id, close: () => d.close(), update(next) { const fresh = next.at !== row.at; row = next; draw(); if (fresh) look(); if (fresh || JSON.stringify(next.edit.limits) !== JSON.stringify(o.row.edit.limits)) { o.row = next; if (range) load(); } } };
     }
 
     // ---------- Zeile einer Alarmliste (ab 0.76.1): Seite „Alarme“ und Karte im Cockpit ----------
@@ -205,7 +272,7 @@
         detail = open({
             row: now, sensor, device: { name: r.device, customer: r.customer }, href: tabOf(r), canEdit: r.edit, closed: () => { detail = null; },
             url: (from, to, hours) => at('CheckResults', { check: r.id, hours, ...(hours ? {} : { from: from.toISOString(), to: to.toISOString() }) }),
-            run: () => change('CheckRun', { ids: r.id }), toggle: on => change('CheckToggle', { ids: r.id, on }), edit: () => C.edit(current ?? now, sensor, {
+            run: () => change('CheckRun', { ids: r.id }), toggle: on => change('CheckToggle', { ids: r.id, on }), certify: certificate => change('CheckCertificate', { check: r.id, certificate }), edit: () => C.edit(current ?? now, sensor, {
                 zone, url: at, done: async answer => {
                     reload();
                     // Beim Abkoppeln entsteht ein eigener Check am Gerät, die Ansicht wechselt zu ihm.
@@ -217,5 +284,10 @@
         });
     }
 
-    Object.assign(window.bastionChecks, { open, message, show, pageOf, tabOf, say });
+    /** Einzelheiten zu einer Zeile aus einer Alarmliste, für message(). */
+    const detailsOf = r => at => C.get(`${pageOf(r)}?${new URLSearchParams({ handler: 'CheckResults', check: r.id, hours: 24, at: +new Date(at) })}`);
+    /** Adresse, unter der sich der Check mit offener Einzelansicht zeigt. */
+    const linkOf = r => r.contact || r.id === Contact ? pageOf(r) : `${tabOf(r)}${r.net ? '?' : '&'}check=${r.id}`;
+
+    Object.assign(window.bastionChecks, { open, detailsOf, linkOf, message, show, pageOf, tabOf, say });
 })();

@@ -21,7 +21,10 @@ const (
 // ribcl meldet nil, wenn dort kein iLO antwortet.
 func (c *card) ribcl() (*machine, error) {
 	// Diese Übersicht gibt es ohne Anmeldung.
-	about, _ := c.xml(http.MethodGet, "/xmldata?item=all", "")
+	about, err := c.xml(http.MethodGet, "/xmldata?item=all", "")
+	if err != nil && c.changed() {
+		return nil, c.explain(err)
+	}
 	m := aboutIlo(documents(about))
 	if m == nil {
 		return nil, nil
@@ -247,7 +250,7 @@ func fillIlo(m *machine, answer []*node) error {
 		}
 		for _, d := range c.anywhere("PHYSICAL_DRIVE") {
 			if l, here := word(d.of("STATUS")); here {
-				m.add(part{kDrive, either(d.of("LABEL"), d.of("LOCATION")), l, when(l == bad, "ausgefallen"), either(d.of("CAPACITY"), d.of("MARKETING_CAPACITY")), d.of("SERIAL_NUMBER")})
+				m.add(part{kind: kDrive, name: either(d.of("LABEL"), d.of("LOCATION")), level: l, state: when(l == bad, "ausgefallen"), value: either(d.of("CAPACITY"), d.of("MARKETING_CAPACITY")), serial: d.of("SERIAL_NUMBER")})
 			}
 		}
 	}

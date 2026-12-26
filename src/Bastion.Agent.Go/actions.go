@@ -536,10 +536,11 @@ func (a *agent) rejoin(args map[string]string) feature.Result {
 	if err := a.cfg.saveState(state); err != nil {
 		return feature.Failed("Die Zugangsdaten ließen sich nicht speichern: " + err.Error())
 	}
+	// Der Server trennt den bisherigen Eintrag selbst, oft noch vor dem Agent.
+	a.reset.Store(true)
 	go func() {
 		time.Sleep(time.Second)
 		if h := a.current(); h != nil {
-			a.reset.Store(true)
 			h.fail(errors.New("neue Zugangsdaten"))
 		}
 	}()

@@ -335,7 +335,7 @@
 
 // Ein Klick im Menü öffnet die Seite ohne Filter, die Sortierung bleibt (Geräte seit 0.41, alle Seiten seit 0.76). Dasselbe gilt für Kacheln im Cockpit:
 // Was dahinter steht, ist die ganze Liste oder der Filter im Link, nie der von neulich.
-document.addEventListener('click', e => {
+for (const kind of ['click', 'auxclick']) document.addEventListener(kind, e => {
     const a = e.target.closest('.side-nav a[href], a.brand[href], a.ctile-title[href], a.cockpit-banner[href]');
     if (!a || e.button > 1) return;
     const path = new URL(a.href).pathname, user = document.body.dataset.user || '';

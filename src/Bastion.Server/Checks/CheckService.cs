@@ -24,6 +24,8 @@ public sealed record DeviceCheck(CheckEntity Check, CheckPackageEntity? Package,
     public Guid Slot { get; init; } = Check.Id;
     /// <summary>Adresse des Geräts selbst, wenn der Check keine eigene nennt.</summary>
     public string Host { get; init; } = "localhost";
+    /// <summary>Was Bastion sich vom Zertifikat der Fernwartungskarte gemerkt hat (ab 0.92.0).</summary>
+    public CardCertificate? Certificate { get; init; }
     /// <summary>Am Gerät gelöscht oder abgekoppelt.</summary>
     public bool Removed => Override?.Removed == true;
     public bool Enabled => Check.Enabled && Override?.Paused != true;
@@ -84,6 +86,7 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
         var inside = packages.Count == 0 ? null : (await db.Checks.AsNoTracking().Where(c => c.PackageId != null && c.Rollout).ToListAsync(ct)).OrderBy(c => c.Position).ToLookup(c => c.PackageId!.Value);
         packages.RemoveAll(p => !inside!.Contains(p.Id));
 
+        var cards = await CardsAsync(db, own.Concat(packages.SelectMany(p => inside![p.Id])), ids, ct);
         var given = await PlaceAsync(db, agents, packages, ct);
         var overrides = given.Count == 0 ? [] : (await db.CheckOverrides.AsNoTracking().Where(o => ids.Contains(o.AgentId)).ToListAsync(ct)).ToDictionary(o => (o.CheckId, o.AgentId));
         foreach (var device in devices)
@@ -92,11 +95,20 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
             var list = result[device.Id];
             foreach (var place in given.GetValueOrDefault(device.Id) ?? [])
                 foreach (var c in inside![place.Package.Id].Where(c => c.BranchId is null || c.BranchId == place.Branch))
-                    list.Add(new(c, place.Package, place.Assignment, overrides.GetValueOrDefault((c.Id, device.Id)), Problem(c), device.Setup));
-            list.AddRange(own.Where(c => c.AgentId == device.Id).Select(c => new DeviceCheck(c, null, null, null, Problem(c), device.Setup)));
+                    list.Add(new(c, place.Package, place.Assignment, overrides.GetValueOrDefault((c.Id, device.Id)), Problem(c), device.Setup) { Certificate = cards.GetValueOrDefault((c.Id, device.Id)) });
+            list.AddRange(own.Where(c => c.AgentId == device.Id).Select(c => new DeviceCheck(c, null, null, null, Problem(c), device.Setup) { Certificate = cards.GetValueOrDefault((c.Id, device.Id)) }));
             list.Sort((a, b) => string.Compare(a.Check.Name, b.Check.Name, StringComparison.CurrentCultureIgnoreCase));
         }
         return result;
+    }
+
+    /// <summary>Gemerkte Zertifikate zu den Checks, die überhaupt eins haben können.</summary>
+    private async Task<Dictionary<(Guid Check, Guid Device), CardCertificate>> CardsAsync(BastionDbContext db, IEnumerable<CheckEntity> checks, IQueryable<Guid> devices, CancellationToken ct)
+    {
+        var ids = checks.Where(c => CardCertificate.Uses(sensors.Find(c.Sensor))).Select(c => c.Id).Distinct().ToList();
+        if (ids.Count == 0) return [];
+        var rows = await db.CheckMemories.AsNoTracking().Where(m => ids.Contains(m.CheckId) && devices.Contains(m.DeviceId)).ToListAsync(ct);
+        return rows.Select(m => (m.CheckId, m.DeviceId, Card: CardCertificate.Read(m.Json))).Where(m => m.Card is not null).ToDictionary(m => (m.CheckId, m.DeviceId), m => m.Card!);
     }
 
     /// <param name="monitor">Name des überwachenden Geräts, wenn der Check zu einem Netzwerkgerät gehört.</param>
@@ -133,14 +145,15 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
         var packages = _packages.Where(p => p.Enabled).ToList();
         var inside = packages.Count == 0 ? null : (await db.Checks.AsNoTracking().Where(c => c.PackageId != null && c.Rollout).ToListAsync(ct)).Where(ForNetwork).OrderBy(c => c.Position).ToLookup(c => c.PackageId!.Value);
         packages.RemoveAll(p => !inside!.Contains(p.Id));
+        var cards = await CardsAsync(db, checks.SelectMany(c => c).Concat(packages.SelectMany(p => inside![p.Id])), ids, ct);
         var given = await PlaceNetworkAsync(db, devices, packages, ct);
         var overrides = given.Count == 0 ? [] : (await db.CheckOverrides.AsNoTracking().Where(o => ids.Contains(o.AgentId)).ToListAsync(ct)).ToDictionary(o => (o.CheckId, o.AgentId));
         return list.ToDictionary(d => d.Id, d =>
         {
             string? Problem(CheckEntity c) => d.Monitor is null ? "Es ist kein Gerät ausgewählt, das dieses hier überwacht." : ProblemOf(c, d.Monitor.OsPlatform, d.Monitor.AgentVersion, d.Monitor.SmallJson, d.Monitor.Hostname);
-            var all = checks[d.Id].Select(c => new DeviceCheck(c, null, null, null, Problem(c), d.Setup) { Host = d.Host })
+            var all = checks[d.Id].Select(c => new DeviceCheck(c, null, null, null, Problem(c), d.Setup) { Host = d.Host, Certificate = cards.GetValueOrDefault((c.Id, d.Id)) })
                 .Concat((given.GetValueOrDefault(d.Id) ?? []).SelectMany(p => inside![p.Package.Id].Where(c => c.BranchId is null || c.BranchId == p.Branch)
-                    .Select(c => new DeviceCheck(c, p.Package, p.Assignment, overrides.GetValueOrDefault((c.Id, d.Id)), Problem(c), d.Setup) { Host = d.Host, Slot = SlotOf(c.Id, d.Id) })));
+                    .Select(c => new DeviceCheck(c, p.Package, p.Assignment, overrides.GetValueOrDefault((c.Id, d.Id)), Problem(c), d.Setup) { Host = d.Host, Slot = SlotOf(c.Id, d.Id), Certificate = cards.GetValueOrDefault((c.Id, d.Id)) })));
             return new NetworkChecks(d.Id, d.Host, d.Monitor?.Id, d.Monitor?.Hostname, d.Monitor?.LastSeenUtc, [.. all.OrderByDescending(c => c.Check.Auto).ThenBy(c => c.Check.Name, StringComparer.CurrentCultureIgnoreCase)]);
         });
     }
@@ -316,6 +329,8 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
     {
         var (sensor, dto) = (sensors.Find(c.Check.Sensor), Describe(c.Check));
         if (sensor is { Network: true, Subject: { } subject } && string.IsNullOrEmpty(dto.Settings.GetValueOrDefault(subject))) dto = dto with { Settings = new Dictionary<string, string>(dto.Settings) { [subject] = c.Host } };
+        if (c.Certificate is { Known: { } known } card && CardCertificate.Uses(sensor) && CardCertificate.Fixed(dto.Settings) is null && card.At == CardCertificate.Place(sensor!, dto.Settings, c.Host))
+            dto = dto with { Settings = new Dictionary<string, string>(dto.Settings) { [CardCertificate.Field] = known } };
         return dto with { Id = c.Slot };
     }
 
@@ -331,6 +346,7 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
     {
         var (settings, live) = (c.Settings, c.Live ? sensor?.LiveSeconds ?? 15 : (int?)null);
         if (live is not null) foreach (var (key, value) in sensor?.LiveSettings ?? new Dictionary<string, string>()) settings[key] = value;
+        if (sensor?.UsesLimits == true) foreach (var (key, value) in c.Limits) settings[SensorManifest.LimitPrefix + key] = SensorRules.Number(value);
         return new(c.Id, c.Sensor, c.Name, Math.Clamp(c.IntervalSeconds, CheckDto.MinInterval, CheckDto.MaxInterval), settings, c.Limits, c.DailyAt, c.CatchUp, live, c.Live ? c.Confirm : 1);
     }
 
@@ -408,6 +424,7 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
         var limit = retention.Limit(LogRetention.Checks, now);
         var fresh = results.Take(2000).Select(r => Clean(agent, r, now)).Where(r => limit is null || r.AtUtc >= limit).DistinctBy(r => (r.CheckId, r.AtUtc)).OrderBy(r => r.AtUtc).ToList();
         if (fresh.Count == 0) return 0;
+        var learned = false;
         var gate = _storing[(uint)agent.GetHashCode() % (uint)_storing.Length];
         await gate.WaitAsync(ct);
         try
@@ -424,7 +441,7 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
             }
             var ids = fresh.Select(r => r.CheckId).Distinct().ToList();
             var known = (await db.Checks.AsNoTracking().Where(c => ids.Contains(c.Id) && (c.AgentId == agent || c.PackageId != null && c.Rollout || c.NetworkDeviceId != null && (server ? c.NetworkDeviceId == agent : db.NetworkDevices.Any(d => d.Id == c.NetworkDeviceId && d.MonitorId == agent))))
-                .Select(c => new { c.Id, Confirm = c.Live ? 1 : c.Confirm, c.Auto, c.NetworkDeviceId, Quiet = c.Silent || !c.Enabled }).ToListAsync(ct)).ToDictionary(c => c.Id);
+                .Select(c => new { c.Id, Confirm = c.Live ? 1 : c.Confirm, c.Auto, c.NetworkDeviceId, c.Sensor, c.SettingsJson, c.UpdatedUtc, Quiet = c.Silent || !c.Enabled }).ToListAsync(ct)).ToDictionary(c => c.Id);
             fresh.RemoveAll(r => !known.ContainsKey(r.CheckId));
             foreach (var r in fresh) r.DeviceId = known[r.CheckId].NetworkDeviceId ?? r.DeviceId;
             var places = fresh.Select(r => r.DeviceId).Distinct().ToList();
@@ -445,22 +462,50 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
             // Fehlt der Router davor, meldet nur er sich.
             if (fresh.Exists(r => CheckStateEntity.Problem(r.Status))) maintained.UnionWith((await dependencies.NowAsync(db, ct)).Behind.Keys);
             var open = (await db.CheckAlarms.Where(a => a.EndedUtc == null && a.CheckId != null && devices.Contains(a.DeviceId) && ids.Contains(a.CheckId.Value)).ToListAsync(ct)).ToDictionary(a => (a.CheckId!.Value, a.DeviceId));
+            var shown = fresh.Where(r => CardCertificate.Shown(r.Detail) is not null && CardCertificate.Uses(sensors.Find(known[r.CheckId].Sensor))).ToList();
+            var hosts = shown.Count == 0 ? [] : await db.NetworkDevices.AsNoTracking().Where(d => devices.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Host, ct);
+            var cards = shown.Count == 0 ? [] : await db.CheckMemories.Where(m => devices.Contains(m.DeviceId) && ids.Contains(m.CheckId)).ToDictionaryAsync(m => (m.CheckId, m.DeviceId), ct);
+            // Merkt sich das Zertifikat der Karte. Nachgereichtes und Messungen von vor der letzten Änderung am Check können noch eine andere Karte meinen.
+            CardCertificate? Remember(CheckResultEntity r)
+            {
+                var check = known[r.CheckId];
+                if (r.Late || r.AtUtc < check.UpdatedUtc || !shown.Contains(r)) return null;
+                var (settings, row) = (new CheckEntity { SettingsJson = check.SettingsJson }.Settings, cards.GetValueOrDefault((r.CheckId, r.DeviceId)));
+                var (before, pinned) = (CardCertificate.Read(row?.Json), CardCertificate.Fixed(settings));
+                var after = CardCertificate.After(before, CardCertificate.Place(sensors.Find(check.Sensor)!, settings, hosts.GetValueOrDefault(r.DeviceId) ?? "localhost"), CardCertificate.Shown(r.Detail)!, pinned, r.AtUtc);
+                if (after == before) return after;
+                if (row is null) db.CheckMemories.Add(cards[(r.CheckId, r.DeviceId)] = row = new() { CheckId = r.CheckId, DeviceId = r.DeviceId });
+                row.Json = after.Write();
+                learned |= pinned is null && (after.Known != before?.Known || after.At != before?.At);
+                return after;
+            }
             foreach (var result in fresh)
             {
                 db.CheckResults.Add(result);
                 var (check, key) = (known[result.CheckId], (result.CheckId, result.DeviceId));
                 if (!states.TryGetValue(key, out var state)) db.CheckStates.Add(states[key] = state = new() { CheckId = result.CheckId, DeviceId = result.DeviceId, Status = CheckStateEntity.Pending, SinceUtc = result.AtUtc });
                 var before = state.Measured;
-                if (!Apply(state, result, check.Confirm)) continue;
+                // Ein anderes Zertifikat muss jemand bestätigen. Darauf wartet niemand eine zweite Messung lang.
+                var other = result.AtUtc >= state.AtUtc && Remember(result) is { Offered: not null } card ? card : null;
+                if (!Apply(state, result, other is null ? check.Confirm : 1)) continue;
                 var alarm = open.GetValueOrDefault(key);
+                // Bestätigt hat jemand höchstens das, was vorher war.
+                if (other?.OfferedUtc == result.AtUtc) alarm?.Reopen();
                 if (Judge(alarm, state, before, result, check.Quiet || differs.GetValueOrDefault(key) is { } own && (own.Silent || own.Paused) || maintained.Contains(result.DeviceId)) is { } raised) db.CheckAlarms.Add(open[key] = raised);
                 else if (alarm?.EndedUtc is not null) open.Remove(key);
                 if (check.Auto && network.TryGetValue(result.DeviceId, out var target)) NetworkDevices.NetworkDeviceMonitor.Pinged(target, state, result);
             }
             await db.SaveChangesAsync(ct);
-            return fresh.Count;
         }
         finally { gate.Release(); }
+        // Ab jetzt meldet sich das Gerät nur noch an, wenn die Karte dasselbe zeigt.
+        if (learned)
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
+            await RefreshAsync(db, db.Agents.Where(a => a.Id == agent), ct);
+        }
+        return fresh.Count;
     }
 
     private static CheckResultEntity Clean(Guid agent, CheckResultDto r, DateTimeOffset now)
@@ -570,6 +615,39 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
 
     // ---------- Ändern ----------
 
+    /// <summary>Was die Einzelansicht zum Zertifikat der Karte zeigt.</summary>
+    /// <param name="Fixed">Im Check fest eingetragen, dort ändert man es auch.</param>
+    /// <param name="Offered">Die Karte zeigt dieses andere, bestätigt hat es noch niemand.</param>
+    public sealed record CertificateView([property: AsIs] string Known, DateTimeOffset? Since, [property: AsIs] string? By, bool Fixed, [property: AsIs] string? Offered, DateTimeOffset? OfferedAt);
+
+    public CertificateView? CertificateOf(DeviceCheck c)
+    {
+        if (sensors.Find(c.Check.Sensor) is not { } sensor || !CardCertificate.Uses(sensor)) return null;
+        var (settings, card) = (c.Check.Settings, c.Certificate);
+        if (card?.At != CardCertificate.Place(sensor, settings, c.Host)) card = null;
+        var pinned = CardCertificate.Fixed(settings) is { } text ? CardCertificate.Clean(text) ?? text : null;
+        if ((pinned ?? card?.Known) is not { } known) return null;
+        var offered = card?.Offered == known ? null : card?.Offered;
+        return new(known, pinned is null ? card?.SinceUtc : null, pinned is null ? card?.By : null, pinned is not null, offered, offered is null ? null : card!.OfferedUtc);
+    }
+
+    /// <summary>Für „Jetzt testen“ mit den Angaben im Dialog. Passt die Adresse nicht mehr, zählt es dort nicht.</summary>
+    public static async Task<CardCertificate?> CardAsync(BastionDbContext db, Guid? check, Guid device, CancellationToken ct)
+        => check is null ? null : CardCertificate.Read(await db.CheckMemories.AsNoTracking().Where(m => m.CheckId == check && m.DeviceId == device).Select(m => m.Json).FirstOrDefaultAsync(ct));
+
+    /// <param name="certificate">Genau das, das die Karte zuletzt gezeigt hat, oder null: Bastion vergisst das gemerkte und nimmt das nächste.</param>
+    /// <returns>false = inzwischen ist es ein anderes oder gar keins mehr.</returns>
+    public async Task<bool> SetCertificateAsync(BastionDbContext db, DeviceCheck c, Guid device, string? certificate, string by, CancellationToken ct)
+    {
+        if (CertificateOf(c) is not { Fixed: false } shown || certificate is not null && shown.Offered != certificate) return false;
+        if (await db.CheckMemories.FirstOrDefaultAsync(m => m.CheckId == c.Check.Id && m.DeviceId == device, ct) is not { } row || CardCertificate.Read(row.Json) is not { } card) return false;
+        if (certificate is null) db.CheckMemories.Remove(row);
+        else if (card.Offered != certificate) return false;
+        else row.Json = new CardCertificate(card.At, certificate, time.GetUtcNow(), by).Write();
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
     /// <summary>Angaben aus dem Dialog.</summary>
     /// <param name="Limits">Nur eingeschaltete Grenzwerte.</param>
     /// <param name="Detach">Der Check kommt aus einem Paket und wird mit diesen Angaben davon abgekoppelt (ab 0.79.0).</param>
@@ -663,6 +741,10 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
         await db.CheckResults.Where(r => r.CheckId == from && r.DeviceId == agent).ExecuteUpdateAsync(s => s.SetProperty(r => r.CheckId, to), ct);
         await db.CheckAlarms.Where(a => a.CheckId == from && a.DeviceId == agent).ExecuteUpdateAsync(s => s.SetProperty(a => a.CheckId, to), ct);
         await db.CheckStates.Where(r => r.CheckId == from && r.DeviceId == agent).ExecuteUpdateAsync(s => s.SetProperty(r => r.CheckId, to), ct);
+        // Das gemerkte Zertifikat gehört zur Karte, nicht zum Paket. Welche Adresse gemeint ist, steht dabei.
+        if (!await db.CheckMemories.AnyAsync(m => m.CheckId == from && m.DeviceId == agent, ct)) return;
+        await db.CheckMemories.Where(m => m.CheckId == to && m.DeviceId == agent).ExecuteDeleteAsync(ct);
+        await db.CheckMemories.Where(m => m.CheckId == from && m.DeviceId == agent).ExecuteUpdateAsync(s => s.SetProperty(m => m.CheckId, to), ct);
     }
 
     /// <summary>Unterschiede zweier Checks in Worten, für die Vorschau und den Activity Feed.</summary>

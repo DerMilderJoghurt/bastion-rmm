@@ -86,13 +86,16 @@
     const trash = () => C.trash.open({ load: () => C.get(url('CheckTrash')), edit, base: () => base, done: () => load(true) });
 
     // ---------- Liste ----------
-    function menu(r, b) {
-        const { item } = window.bastionMenu, sections = [], box = b.getBoundingClientRect(), off = (when, why) => when ? `disabled data-tip="${why}"` : '';
+    /** Hinter den drei Punkten und mit der rechten Maustaste auf der Zeile. Dort steht auch, was in der Zeile eigene Knöpfe hat. */
+    function menu(r, x, y, whole) {
+        const { item } = window.bastionMenu, sections = [], off = (when, why) => when ? `disabled data-tip="${why}"` : '';
         const packages = data.canPackages ? item('packages', Icons.box, 'Zur Pakete-Übersicht') : '';
         if (r.package) sections.push(item('inside', Icons.edit, 'Im Paket bearbeiten', off(!data.canEditPackages, 'Dafür brauchst du das Recht für alle Kunden')) + packages, item('detach', Icons.unlink, 'Nur abkoppeln (ohne zu bearbeiten)'));
         else if (r.detached) sections.push(item('attach', Icons.link, 'Wieder mit Paket verknüpfen', off(r.detached.problem, r.detached.problem)) + packages);
         sections.push(item('delete', Icons.trash, 'Löschen', '', 'danger'));
-        window.bastionMenu(box.right - 250, box.bottom + 4, bastionSay('Alarme & Checks'), [C.alarmMenu(r.alarmed, r.alarm), ...sections], what => ({ ack: () => C.alarm.ack([ref(r)], () => load(true)), reopen: () => C.alarm.reopen([ref(r)], () => load(true)), snooze: () => C.alarm.snooze([ref(r)], ref(r).name, () => load(true)), inside: () => inPackage(r), packages: () => { location.href = '/assignments?section=packages'; }, detach: () => detach(r), attach: () => attach(r), delete: () => remove(r) })[what]());
+        const why = blocked(r), first = whole && [item('open', Icons.eye, 'Check-Ergebnis öffnen') + (edit ? item('run', Icons.play, 'Jetzt ausführen', window.bastionMenu.off(why)) + item('change', r.package ? Icons.unlink : Icons.edit, r.package ? 'Vom Paket abkoppeln und bearbeiten' : 'Bearbeiten')
+            + item('toggle', 'M12 4v8M7.5 7a7 7 0 1 0 9 0', r.enabled ? 'Ausschalten' : 'Einschalten', off(r.locked, bastionSay('Im Paket ausgeschaltet'))) : '')];
+        window.bastionMenu(x, y, whole ? r.name : bastionSay('Alarme & Checks'), edit ? [...(first || []), C.alarmMenu(r.alarmed, r.alarm), ...sections] : first, what => ({ open: () => open(r.id), run: () => run([r.id]), change: () => change(r), toggle: () => toggle([r], !r.enabled), ack: () => C.alarm.ack([ref(r)], () => load(true)), reopen: () => C.alarm.reopen([ref(r)], () => load(true)), snooze: () => C.alarm.snooze([ref(r)], ref(r).name, () => load(true)), inside: () => inPackage(r), packages: () => { location.href = '/assignments?section=packages'; }, detach: () => detach(r), attach: () => attach(r), delete: () => remove(r) })[what]());
     }
     function source(r) {
         if (r.package) {
@@ -105,13 +108,15 @@
         if (r.detached) { const pill = el('span', 'ck-src loose', 'Paket (abgekoppelt)'); pill.dataset.tip = `Kam ursprünglich aus dem Paket „${r.detached.name}“. Änderungen dort gelten hier nicht mehr.`; return pill; }
         return el('span', 'ck-src own', 'Manuell');
     }
+    /** Warum sich der Check gerade nicht ausführen lässt. */
+    const blocked = r => !r.enabled ? 'Der Check ist ausgeschaltet' : r.status === 'setup' ? 'In Einrichtung laufen keine Checks' : r.problem || (!online ? away : running.has(r.id) ? 'Ausführung angefordert …' : null);
     function row(r) {
         const s = sensors.get(r.sensor), busy = running.has(r.id), name = el('button', 'ck-open', el('strong', null, r.name)), status = el('td', null, busy ? el('span', 'badge info ck-status', 'Ausführung angefordert …') : C.state(r));
         name.type = 'button'; name.dataset.rowToggle = ''; name.addEventListener('click', () => open(r.id));
         if (r.problem && r.enabled) { const w = el('span', 'ck-mark', icon(Icons.warn)); w.dataset.tip = r.problem; status.append(w); }
         else if (r.stale) { const w = el('span', 'ck-mark', icon(Icons.warn)); w.dataset.tip = 'Seit mehreren Intervallen ist keine Messung angekommen.'; status.append(w); }
         const text = el('button', 'ck-msg', r.message || (r.status === 'pending' ? 'Noch nicht gemessen' : '–'));
-        text.type = 'button'; text.disabled = !r.message; if (r.message) text.addEventListener('click', () => C.message({ status: r.measured, at: r.at, message: r.message }));
+        text.type = 'button'; text.dataset.rowToggle = ''; text.addEventListener('click', () => open(r.id));
         const sw = C.switcher(r.enabled, 'Check ein- oder ausschalten'), box = sw.querySelector('input'), on = el('td', null, sw);
         on.dataset.filter = r.enabled ? 'Aktiv' : 'Inaktiv';
         box.disabled = !edit || r.locked; if (r.locked) sw.dataset.tip = 'Im Paket ausgeschaltet';
@@ -119,13 +124,16 @@
         box.addEventListener('click', e => { e.preventDefault(); toggle([r], !r.enabled); });
         const acts = el('td', 'ck-acts');
         if (edit) {
-            const go = iconButton(Icons.play, !r.enabled ? 'Der Check ist ausgeschaltet' : r.status === 'setup' ? 'In Einrichtung laufen keine Checks' : r.problem || (online ? 'Jetzt ausführen' : away), () => run([r.id]), 'ck-run'), change1 = r.package ? iconButton(Icons.unlink, 'Vom Paket abkoppeln und bearbeiten', () => change(r), 'ck-unlink') : iconButton(Icons.edit, 'Bearbeiten', () => change(r));
-            go.disabled = !r.enabled || r.status === 'setup' || !!r.problem || !online || busy;
-            const dots = iconButton(Icons.more, 'Weitere Aktionen', b => menu(r, b));
+            const go = iconButton(Icons.play, busy ? 'Jetzt ausführen' : blocked(r) || 'Jetzt ausführen', () => run([r.id]), 'ck-run'), change1 = r.package ? iconButton(Icons.unlink, 'Vom Paket abkoppeln und bearbeiten', () => change(r), 'ck-unlink') : iconButton(Icons.edit, 'Bearbeiten', () => change(r));
+            go.disabled = !!blocked(r);
+            const dots = iconButton(Icons.more, 'Weitere Aktionen', b => { const at = b.getBoundingClientRect(); menu(r, at.right - 250, at.bottom + 4); });
             acts.append(el('span', null, go, change1, dots));
         }
         const tr = el('tr', r.enabled ? null : 'ck-off', edit && bulk.cell(r.id, r.name, r), el('td', null, el('div', 'ck-name', C.sensorIcon(s), el('span', null, name, el('small', 'muted', r.sensorTitle, r.address ? ` · ${r.address}` : '')))), status, el('td', 'ck-msg-cell', text), el('td', 'nowrap', r.at ? when(r.at) : el('span', 'muted', '–')), el('td', 'nowrap', r.live ? el('span', 'ck-live', 'Live') : r.edit.dailyAt?.length > 2 ? Object.assign(el('span', null, r.every), { title: bastionSay(C.rhythm(r.edit, true)) }) : r.every), el('td', null, source(r)), on, acts);
         tr.dataset.check = r.id;
+        const own = new URL(location.href); own.searchParams.set('check', r.id); own.hash = ''; if (!via && !own.pathname.startsWith('/network-devices/')) own.searchParams.set('tab', 'checks');
+        tr.dataset.newTab = own.pathname + own.search;
+        tr.addEventListener('contextmenu', e => { if (!e.shiftKey) { e.preventDefault(); menu(r, e.clientX, e.clientY, true); } });
         return tr;
     }
     function render() {
@@ -163,6 +171,7 @@
         if (!s) { link(null); return; }
         const mine = view = C.open({
             row: r, sensor: s, device: data.device, canEdit: edit, closed: () => { if (view === mine) { view = null; link(null); } }, run: () => run([id]), remove: () => remove(list.find(x => x.id === id)), toggle: on => toggle([list.find(x => x.id === id)], on),
+            certify: async certificate => { say(await act('CheckCertificate', { check: id, certificate })); },
             url: (from, to, hours) => url('CheckResults', { check: id, hours, ...(hours ? {} : { from: from.toISOString(), to: to.toISOString() }) }),
             edit: () => change(list.find(x => x.id === id)),
         });

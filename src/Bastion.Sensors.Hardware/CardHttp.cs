@@ -16,10 +16,13 @@ internal sealed class CardHttp : IDisposable
     /// <summary>Fingerabdruck (SHA-256), den die Karte gezeigt hat.</summary>
     public string? Seen { get; private set; }
 
+    /// <summary>Die Karte hat ein anderes Zertifikat gezeigt als bisher. Dann geht nichts mehr an sie, auch kein Kennwort.</summary>
+    public bool Changed => _wanted.Length > 0 && Seen is not null && Seen != _wanted;
+
     public CardHttp(IPAddress address, int port, string certificate)
     {
         (_port, _wanted) = (port, new([.. certificate.Where(char.IsAsciiHexDigit).Select(char.ToUpperInvariant)]));
-        // Fernwartungskarten weisen sich fast immer mit einem selbst ausgestellten Zertifikat aus. Wer sichergehen will, trägt seinen Fingerabdruck in den Check ein.
+        // Fernwartungskarten weisen sich fast immer mit einem selbst ausgestellten Zertifikat aus. Deshalb merkt sich Bastion seinen Fingerabdruck, siehe CardCertificate im Server.
         Client = new(new SocketsHttpHandler
         {
             AllowAutoRedirect = false, UseProxy = false, UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(15), MaxConnectionsPerServer = 1, AutomaticDecompression = DecompressionMethods.All,
@@ -39,7 +42,7 @@ internal sealed class CardHttp : IDisposable
     /// <summary>Warum schon die erste Seite nicht kam.</summary>
     public CardException Explain(Exception ex)
     {
-        if (_wanted.Length > 0 && Seen is not null && Seen != _wanted) return new("Die Karte zeigt ein anderes Zertifikat als im Check eingetragen. Bastion hat sich nicht angemeldet.");
+        if (Changed) return new("Die Karte zeigt ein anderes Zertifikat als bisher. Bastion meldet sich erst wieder an, wenn es im Check bestätigt ist.", certificate: Seen);
         return new(ex switch
         {
             { InnerException: SocketException { SocketErrorCode: SocketError.ConnectionRefused } } => $"Die Karte nimmt an Port {_port} keine Verbindung an",

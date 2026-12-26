@@ -239,6 +239,7 @@ public sealed class AgentConnectionService(
 
         logger.LogInformation("Verbunden mit {Hub}", hubUrl);
         connected();
+        Volatile.Write(ref _rejoining, false);
         ownComputer.Server = connection;
         adminAccount.Connected(access => connection.InvokeAsync(nameof(IAgentHubServer.ReportAdminAccess), access, ct));
         checks.Connected((results, token) => connection.InvokeAsync(nameof(IAgentHubServer.ReportChecks), results, token), result => connection.SendAsync(nameof(IAgentHubServer.ReportLive), result, ct),
@@ -269,7 +270,11 @@ public sealed class AgentConnectionService(
             {
                 var tick = timer.WaitForNextTickAsync(ct).AsTask();
                 if (await Task.WhenAny(tick, closed.Task) == closed.Task || connection.State != HubConnectionState.Connected)
+                {
+                    // Gewollt, das steht schon im Protokoll.
+                    if (Interlocked.Exchange(ref _rejoining, false)) return;
                     throw new InvalidOperationException($"Verbindung nach {(DateTime.UtcNow - since).TotalMinutes:0} Minuten getrennt, verbinde neu.{(reason is null ? "" : $" Grund: {reason.Message}")}");
+                }
                 if (!await tick)
                     return;
 
@@ -326,11 +331,15 @@ public sealed class AgentConnectionService(
         try { stateStore.Save(state with { AgentId = id, AgentSecret = secret }); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return new AgentActionResult(false, $"Die Zugangsdaten ließen sich nicht speichern: {ex.Message}"); }
         logger.LogInformation("Führe den früheren Eintrag {AgentId} weiter und verbinde neu", id);
+        // Der Server trennt den bisherigen Eintrag selbst, oft noch vor dem Agent.
+        Volatile.Write(ref _rejoining, true);
         // Erst die Antwort hinausgehen lassen, dann mit den neuen Zugangsdaten verbinden.
         _ = Task.Delay(TimeSpan.FromSeconds(1)).ContinueWith(_ => closed.TrySetResult(), TaskScheduler.Default);
         return new AgentActionResult(true, "Der Agent verbindet sich neu.");
     }
 
+    /// <summary>Die Verbindung endet gleich mit Absicht, weil der Agent unter dem früheren Eintrag weitermacht.</summary>
+    private bool _rejoining;
     private volatile bool _compare;
     /// <summary>Seit dem Start des Agents gab es schon ein vollständiges Inventar.</summary>
     private bool _started;

@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Bastion.Sensors;
 using Bastion.Sensors.Hardware;
 using Bastion.Server.Checks;
+using Bastion.Server.Data;
 using Bastion.Server.Languages;
 
 namespace Bastion.Tests;
@@ -78,7 +79,7 @@ public sealed partial class HardwareSensorTests
     {
         List<string> left = [];
         foreach (var c in JsonNode.Parse(Read("expected.json"))!.AsArray())
-            foreach (var text in $"{c!["result"]!["message"]}\n{c["result"]!["detail"]}".Split('\n')) Check(text);
+            foreach (var text in $"{c!["result"]!["message"]}\n{c["result"]!["detail"]}".Split('\n', '\t', '#')) if (text is not ("[Liste]" or "[Ende]")) Check(text);
         foreach (var type in new byte[] { 1, 2, 4, 7, 8, 0x0C, 0x0D, 0x29 })
             for (var bit = 0; bit < 15; bit++)
             {
@@ -178,5 +179,147 @@ public sealed partial class HardwareSensorTests
     {
         var r = await new HardwareSensor().MeasureAsync(new(With(("address", address), ("user", user), ("way", way))), default);
         Assert.Equal((SensorStatus.Unknown, message), (r.Status, r.Message));
+    }
+
+    // ---------- Einzelheiten als Liste (ab 0.92.0) ----------
+
+    [Fact]
+    public void Die_Liste_kommt_mit_Status_und_Wert_je_Bauteil_an()
+    {
+        var hex = new string('A', 64);
+        var text = $"[Liste]\nZertifikat: {hex}\n#Server\ninfo\tModell\tHPE\n#Laufwerke\nok\tBay 1\t960 GB\t\tSeriennummer S1\nwarn\tBay 2\t960 GB\tAusfall angekündigt\nquatsch\tBay 3\n#Leer\n[Ende]";
+        var parts = CheckParts.Read(text)!;
+        Assert.Equal((4, false), (parts.Total, parts.Cut));
+        Assert.Equal(["Server", "Laufwerke"], parts.Groups.Select(g => g.Title));
+        Assert.Equal([new("info", "Zertifikat", hex, null, null), new("info", "Modell", "HPE", null, null)], parts.Groups[0].Rows.OrderByDescending(r => r.Label));
+        Assert.Equal([new("ok", "Bay 1", "960 GB", null, "Seriennummer S1"), new("warn", "Bay 2", "960 GB", "Ausfall angekündigt", null)], parts.Groups[1].Rows);
+        Assert.Equal(hex, CardCertificate.Shown(text));
+
+        // Ein älterer Agent kürzt. Die letzte Zeile ist dann nur halb da und zählt nicht.
+        var cut = CheckParts.Read(text[..text.IndexOf("angekündigt", StringComparison.Ordinal)])!;
+        Assert.Equal((3, true), (cut.Total, cut.Cut));
+        Assert.Null(CheckParts.Read("Netzteile: PSU 1: 80 W"));
+        Assert.Null(CheckParts.Read(null));
+        // Was so aussieht, aber von der Karte kommt, zählt nicht als ihr Zertifikat.
+        Assert.Null(CardCertificate.Shown($"[Liste]\n#Server\ninfo\tModell\tHPE\nZertifikat: {hex}\n[Ende]"));
+        Assert.Equal(hex, CardCertificate.Shown($"Netzteile: PSU 1\nZertifikat: {hex}"));
+    }
+
+    [Fact]
+    public void Nur_wer_die_Grenzwerte_nennt_bekommt_sie_mit()
+    {
+        var check = new CheckEntity { Sensor = "hardware", Settings = new() { ["address"] = "ilo.example" }, Limits = new() { ["lifeError"] = 5, ["inletWarning"] = 32.5 } };
+        Assert.Equal(["address"], CheckService.Describe(check, Manifest with { UsesLimits = false }).Settings.Keys);
+        var sent = CheckService.Describe(check, Manifest);
+        Assert.Equal(("5", "32.5", 2), (sent.Settings["limit.lifeError"], sent.Settings["limit.inletWarning"], sent.Limits.Count));
+        Assert.Equal(["address"], check.Settings.Keys);
+    }
+
+    // ---------- Zertifikat der Karte (ab 0.92.0) ----------
+
+    /// <summary>Karte, die nur mitzählt, ob nach dem Aufbau der Verbindung noch etwas kommt.</summary>
+    private sealed class FakeCard : IDisposable
+    {
+        private readonly System.Net.Sockets.TcpListener _listener = new(System.Net.IPAddress.Loopback, 0);
+        private readonly System.Security.Cryptography.X509Certificates.X509Certificate2 _certificate;
+        private int _requests;
+        public int Port { get; }
+        public int Requests => Volatile.Read(ref _requests);
+        public string Fingerprint { get; }
+
+        public FakeCard()
+        {
+            using var key = System.Security.Cryptography.RSA.Create(2048);
+            var request = new System.Security.Cryptography.X509Certificates.CertificateRequest("CN=ilo.example", key, System.Security.Cryptography.HashAlgorithmName.SHA256, System.Security.Cryptography.RSASignaturePadding.Pkcs1);
+            using var own = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
+            _certificate = System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadPkcs12(own.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Pfx), null);
+            Fingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(_certificate.RawData));
+            _listener.Start();
+            Port = ((System.Net.IPEndPoint)_listener.LocalEndpoint).Port;
+            _ = Task.Run(async () => { try { while (true) _ = AnswerAsync(await _listener.AcceptTcpClientAsync()); } catch (Exception ex) when (ex is ObjectDisposedException or System.Net.Sockets.SocketException) { } });
+        }
+
+        private async Task AnswerAsync(System.Net.Sockets.TcpClient client)
+        {
+            using (client)
+                try
+                {
+                    await using var secure = new System.Net.Security.SslStream(client.GetStream());
+                    await secure.AuthenticateAsServerAsync(_certificate);
+                    if (await secure.ReadAsync(new byte[4096]) == 0) return;
+                    Interlocked.Increment(ref _requests);
+                    await secure.WriteAsync("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"u8.ToArray());
+                }
+                catch (Exception ex) when (ex is IOException or System.Security.Authentication.AuthenticationException) { }
+        }
+
+        public void Dispose() { _listener.Stop(); _certificate.Dispose(); }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Bei_einem_anderen_Zertifikat_geht_nichts_an_die_Karte(bool redfish)
+    {
+        using var card = new FakeCard();
+        async Task<Exception?> AskAsync(string certificate)
+        {
+            using var http = new CardHttp(System.Net.IPAddress.Loopback, card.Port, certificate);
+            return await Record.ExceptionAsync(async () => { if (redfish) await new RedfishClient(http, card.Port, "bastion", "geheim").ReadAsync(default); else await new RibclReader(http, "bastion", "geheim").ReadAsync(default); });
+        }
+        var error = Assert.IsType<CardException>(await AskAsync(new string('A', 64)));
+        Assert.Equal((0, card.Fingerprint, false), (card.Requests, error.Certificate, error.Other));
+        var reading = HardwareSensor.Failed(error);
+        Assert.Equal((SensorStatus.Warning, "Die Karte zeigt ein anderes Zertifikat als bisher. Bastion meldet sich erst wieder an, wenn es im Check bestätigt ist."), (reading.Status, reading.Message));
+        Assert.Equal(card.Fingerprint, CardCertificate.Shown(reading.Detail));
+        // Beim ersten Mal und mit dem bekannten geht es weiter, auch wenn der Fingerabdruck mit Doppelpunkten eingetragen ist.
+        foreach (var known in new[] { "", card.Fingerprint, string.Join(':', card.Fingerprint.ToLowerInvariant().Chunk(2).Select(c => new string(c))) })
+            Assert.Null((await AskAsync(known) as CardException)?.Certificate);
+        Assert.True(card.Requests >= 3);
+    }
+
+    private static readonly string One = new('1', 64), Two = new('2', 64);
+    private static readonly DateTimeOffset T = new(2026, 12, 26, 18, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void Das_erste_Zertifikat_merkt_sich_Bastion_ein_anderes_wartet_auf_die_Bestaetigung()
+    {
+        var first = CardCertificate.After(null, "ilo.example:443", One, null, T);
+        Assert.Equal(new CardCertificate("ilo.example:443", One, T), first);
+        Assert.Equal(first, CardCertificate.After(first, first.At, One, null, T.AddHours(1)));
+        var other = CardCertificate.After(first, first.At, Two, null, T.AddHours(2));
+        Assert.Equal(first with { Offered = Two, OfferedUtc = T.AddHours(2) }, other);
+        // Seit wann, bleibt stehen, und das alte zählt weiter.
+        Assert.Equal(other, CardCertificate.After(other, first.At, Two, null, T.AddHours(3)));
+        Assert.Equal(first, CardCertificate.After(other, first.At, One, null, T.AddHours(4)));
+        // Eine andere Karte fängt von vorn an.
+        Assert.Equal(new CardCertificate("ilo2.example:443", Two, T.AddHours(5)), CardCertificate.After(other, "ilo2.example:443", Two, null, T.AddHours(5)));
+        Assert.Equal(other, CardCertificate.Read(other.Write()));
+        Assert.Null(CardCertificate.Read("{}"));
+        Assert.Null(CardCertificate.Read("[1"));
+    }
+
+    [Fact]
+    public void Im_Check_eingetragen_geht_vor()
+    {
+        var first = CardCertificate.After(null, "ilo.example:443", One, null, T);
+        Assert.Equal((Two, null), (CardCertificate.After(first, first.At, Two, Two, T) is var same ? same.Known : null, same.Offered));
+        Assert.Equal((Two, One), (CardCertificate.After(null, first.At, One, Two, T) is var wrong ? wrong.Known : null, wrong.Offered));
+        // Unlesbar eingetragen: Dann passt keins, und gemerkt wird auch nichts.
+        Assert.Equal((null, One), (CardCertificate.After(null, first.At, One, "AB", T) is var broken ? broken.Known : null, broken.Offered));
+    }
+
+    [Fact]
+    public void Der_Agent_bekommt_das_gemerkte_Zertifikat_nur_fuer_dieselbe_Karte()
+    {
+        static Dictionary<string, string> Card(string address, string port = "") => With(("address", address), ("port", port));
+        Assert.Equal("ilo.example:443", CardCertificate.Place(Manifest, Card(" ILO.example"), "localhost"));
+        Assert.Equal("192.0.2.9:443", CardCertificate.Place(Manifest, Card("", "0"), "192.0.2.9"));
+        Assert.Equal("ilo.example:8443", CardCertificate.Place(Manifest, Card("ilo.example", "8443"), "localhost"));
+        Assert.True(CardCertificate.Uses(Manifest));
+        Assert.False(CardCertificate.Uses(Manifest with { Fields = [.. Manifest.Fields.Where(f => f.Key != CardCertificate.Field)] }));
+        Assert.Null(CardCertificate.Shown(null));
+        Assert.Null(CardCertificate.Shown($"Zertifikat: {One}\nund mehr"));
+        Assert.Equal(One, CardCertificate.Shown($"HPE\nZertifikat: {One}"));
     }
 }

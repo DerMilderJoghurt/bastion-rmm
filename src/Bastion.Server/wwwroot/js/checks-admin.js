@@ -71,7 +71,15 @@
         const place = el('td', null, owner, r.kind !== 'package' && el('small', 'muted ck-under', r.customer || 'nicht zugeordnet')); place.dataset.filter = r.owner;
         const tr = el('tr', r.enabled ? null : 'ck-off', edit && (r.kind === 'package' ? bulk.cell() : bulk.cell(r.id, r.name, r)), name, el('td', null, source(r)), place, el('td', 'nowrap', r.every),
             el('td', 'num', r.devices ? num(r.devices) : el('span', 'muted', '–')), el('td', 'num', r.leftOut ? num(r.leftOut) : el('span', 'muted', '–')), states(r), on, acts);
-        tr.dataset.rowDetails = '';
+        tr.dataset.rowDetails = ''; tr.dataset.newTab = r.href;
+        tr.addEventListener('contextmenu', e => {
+            if (e.shiftKey || e.target.closest('a')) return;
+            e.preventDefault();
+            const { item } = window.bastionMenu, own = edit && r.kind !== 'package';
+            window.bastionMenu(e.clientX, e.clientY, r.name, [item('usage', Icons.eye, 'Verwendung anzeigen') + item('open', Open, r.kind === 'package' ? 'Im Paket öffnen' : 'Am Gerät öffnen'),
+                own && item('change', Icons.edit, 'Bearbeiten') + item('toggle', 'M12 4v8M7.5 7a7 7 0 1 0 9 0', r.enabled ? 'Ausschalten' : 'Einschalten'), own && item('delete', Icons.trash, 'Löschen', '', 'danger')],
+                what => ({ usage: () => usage(r), open: () => { location.href = r.href; }, change: () => change(r), toggle: () => toggle([r], !r.enabled), delete: () => remove(r) })[what]());
+        });
         tr.addEventListener('click', e => { if (!e.target.closest('a, button, input, label')) usage(r); });
         return tr;
     }

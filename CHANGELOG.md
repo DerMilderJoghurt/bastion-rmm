@@ -3,6 +3,28 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.92.0] - 2026-12-26
+
+Agent-Version: 0.92.1, Bastion Connect: 1.17.2 (unverändert). Alle Agents aktualisieren sich. Sensor „Serverhardware“: 1.2.0.
+
+### Neu
+- **Serverhardware, Zertifikat der Karte**: Der Check merkt sich beim ersten Mal das Zertifikat von iLO, iDRAC oder iRMC. Zeigt die Karte später ein anderes, meldet sich Bastion dort nicht mehr an und löst einen Alarm aus. Im Check stehen dann das bisherige und das neue Zertifikat, mit einem Klick auf „Neues Zertifikat bestätigen“ geht es weiter. Ein von Hand eingetragener Fingerabdruck gilt wie bisher.
+- **Alter Eintrag nach einer Neuinstallation, jetzt auch ohne Seriennummer**: VMs, Container (LXC) und Geräte wie der Raspberry Pi bekommen ihren alten Eintrag ebenfalls von selbst zurück. Statt der Seriennummer zählt dort die Kennung der Maschine, zusammen mit der MAC-Adresse. Die übrigen Bedingungen bleiben: gleicher Kunde, genau ein passender alter Eintrag, und der ist offline. Linux-Geräte ohne Kennung im BIOS müssen dafür einmal mit dem Agent 0.92.0 online gewesen sein. Docker-Container bleiben beim Vorschlag „Übernehmen“.
+
+- **Serverhardware als Liste**: Das Check-Ergebnis zeigt jedes Bauteil und jeden Messwert in einer eigenen Zeile, mit Status links und Wert rechts, dazu Modell und Seriennummer. Was auffällt, steht oben. Laufwerke, Speicherriegel und Prozessoren sind einzeln aufgeführt.
+- **Rechtsklick auf einen Check** öffnet ein Menü mit allen Aktionen der Zeile, am Gerät, unter „Alarme“ und in der Übersicht aller Checks.
+- **Mittlere Maustaste** tut überall dasselbe wie Strg und Linksklick. Zeilen, die ein Fenster öffnen, etwa Checks und Alarme, gehen damit in einem neuen Tab auf.
+
+### Geändert
+- Ein Klick auf die Meldung eines Checks öffnet das Check-Ergebnis, so wie ein Klick auf eine freie Stelle der Zeile. Die ganze Meldung steht dort und im Menü.
+- Löst ein Grenzwert den Alarm aus, nennt „Serverhardware“ das Bauteil, den Wert und den Grenzwert. Bisher konnte „Alles in Ordnung“ neben „Kritisch“ stehen.
+
+### Behoben
+- „Serverhardware“ führte bei HPE Laufwerke und RAID-Verbünde doppelt auf, wenn die Karte sie über zwei Wege meldet.
+- Meldet eine HPE-Karte für ein Laufwerk 0 % Restlebensdauer, prüft der Check das an einer zweiten Angabe. Gilt das Laufwerk dort nicht als verschlissen, gibt es keinen Alarm, ohne zweite Angabe nur noch eine Warnung.
+- Beim Entfernen des Windows-Agents erschien eine rote Meldung über eine fehlende geplante Aufgabe, obwohl alles in Ordnung war.
+- Nach der Übernahme eines alten Eintrags stand die gewollte Neuverbindung als Warnung im Agent-Log.
+
 ## [0.91.0] - 2026-12-26
 
 Agent-Version: 0.91.1, Bastion Connect: 1.17.2 (beide unverändert).

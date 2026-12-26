@@ -31,7 +31,7 @@ public sealed class AutomaticReturn(IServiceScopeFactory scopes, TimeProvider ti
         _enabled = enabled;
     }
 
-    /// <summary>Nach einem vollständigen Inventar: Erst dann kennt Bastion Seriennummer und MAC-Adresse. Der Agent wartet hier nicht auf das Ergebnis.</summary>
+    /// <summary>Nach einem vollständigen Inventar: Erst dann kennt Bastion Seriennummer, Kennung und MAC-Adresse. Der Agent wartet hier nicht auf das Ergebnis.</summary>
     public void InventoryChanged(Guid agentId)
     {
         if (_enabled) _due.Writer.TryWrite(agentId);
@@ -57,7 +57,7 @@ public sealed class AutomaticReturn(IServiceScopeFactory scopes, TimeProvider ti
         if (await returns.CertainAsync(agent, ct) is not { } found || await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == found.Id, ct) is not { } old) return;
         var result = await returns.AdoptAsync(agent, old.Id, AuditLog.SystemActor, ct);
         await scope.ServiceProvider.GetRequiredService<AuditLog>().WriteAsAsync(null, AuditLog.SystemActor, "device.adopt.auto", result.Ok ? old : agent,
-            $"{old.Hostname}, zuletzt online {old.LastSeenUtc?.ToLocalTime():dd.MM.yyyy HH:mm}, Seriennummer und MAC-Adresse stimmen überein", CancellationToken.None, error: result.Ok ? null : result.Message);
+            $"{old.Hostname}, zuletzt online {old.LastSeenUtc?.ToLocalTime():dd.MM.yyyy HH:mm}, {DeviceReturn.Proof(found.Reasons)}", CancellationToken.None, error: result.Ok ? null : result.Message);
         if (result.Ok) logger.LogInformation("Agent {AgentId} führt den früheren Eintrag {Previous} ({Hostname}) weiter", id, old.Id, old.Hostname);
         else logger.LogWarning("Früherer Eintrag {Previous} von {AgentId} nicht übernommen: {Reason}", old.Id, id, result.Message);
     }

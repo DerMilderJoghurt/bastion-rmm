@@ -67,12 +67,15 @@ internal static class DemoChecks
         // Fernwartungskarten der Server (ab 0.86.0), die in Dortmund meldet seit zwei Tagen eine Platte.
         var hardware = sensors.Find("hardware");
         List<Guid> cards = [];
+        // Was jede Karte beim ersten Mal gezeigt hat (ab 0.92.0). Die im Hotel zeigt seit heute früh ein anderes.
+        Dictionary<Guid, CardCertificate> known = [];
         void Card(string machine, string address)
         {
             if (hardware is null) return;
             var (settings, _) = SensorRules.Settings(CheckSecrets.Open(hardware), new Dictionary<string, string> { ["address"] = address, ["user"] = "bastion" });
             settings["password"] = secrets.Seal(hardware, new Dictionary<string, string>(settings) { ["password"] = "nur-zum-schein" }).Secrets["password"];
             cards.Add(w.Machine(machine).Id);
+            known[w.Machine(machine).Id] = new(CardCertificate.Place(hardware, settings, address), Certificate(address), w.Now.AddDays(-40));
             Own(machine, "Serverhardware", address, 15, c => (c.Sensor, c.Settings, c.Limits, c.Confirm) = (hardware.Id, settings, SensorRules.UsualLimits(hardware), hardware.Confirm));
         }
         Card("HAN-SRV-01", "ilo-srv01.metallbau.example");
@@ -112,17 +115,21 @@ internal static class DemoChecks
                 var last = w.Now.AddHours(-machine.OfflineHours).AddSeconds(-(machine.Index * 37 + check.Name.Length * 11) % check.IntervalSeconds);
                 if (check.DailyAt is { } daily) last = DailyClock.Last(last.UtcDateTime, daily, DailyClock.Offsets(TimeZoneInfo.Local, w.Now));
                 var count = (check.NetworkDeviceId is not null ? 8 * 3600 : check.AgentId is null ? 25 * 3600 : 74 * 3600) / check.IntervalSeconds;
+                var (dto, card) = (CheckService.Describe(check, sensors.Find(check.Sensor)), check.Sensor == "hardware" ? known.GetValueOrDefault(id) : null);
+                if (card is not null) dto = dto with { Settings = new Dictionary<string, string>(dto.Settings) { [CardCertificate.Field] = card.Known! } };
                 for (var i = count; i >= 0; i--)
                 {
-                    var r = Measure(sensors, CheckService.Describe(check, sensors.Find(check.Sensor)), measuredBy, last.AddSeconds(-(double)i * check.IntervalSeconds), manual: false);
+                    var r = Measure(sensors, dto, measuredBy, last.AddSeconds(-(double)i * check.IntervalSeconds), manual: false);
                     var row = new CheckResultEntity { CheckId = check.Id, DeviceId = id, AtUtc = Cut(r.AtUtc), Status = (short)r.Status, Message = r.Message, ValuesJson = CheckEntity.Write(r.Values), DurationMs = r.DurationMs, Detail = r.Detail };
                     db.CheckResults.Add(row);
                     var before = state.Measured;
-                    CheckService.Apply(state, row, check.Confirm);
+                    if (card is not null && CardCertificate.Shown(r.Detail) is { } shown) card = CardCertificate.After(card, card.At, shown, null, row.AtUtc);
+                    CheckService.Apply(state, row, card?.Offered is null ? check.Confirm : 1);
                     if (CheckService.Judge(alarm, state, before, row, silent) is { } raised) db.CheckAlarms.Add(alarm = raised);
                     else if (alarm?.EndedUtc is not null) alarm = null;
                 }
                 db.CheckStates.Add(state);
+                if (card is not null) db.CheckMemories.Add(new() { CheckId = check.Id, DeviceId = id, Json = card.Write() });
                 if (alarm is null) continue;
                 // Ein wiederkehrender Fall: schon dreimal vorher ausgefallen und wieder in Ordnung.
                 if (check.Name == "Etikettendrucker Halle 2")
@@ -201,26 +208,54 @@ internal static class DemoChecks
         return new(check.Id, at, (int)status, reading.Message, reading.Values, (int)(250 * (count - 1) + times.Sum() + (count - times.Count) * 1000), manual);
     }
 
+    /// <summary>Die Karte im Hotel hat seit einem Firmware-Update ein neues Zertifikat.</summary>
+    private static readonly DateTimeOffset NewCertificate = DateTimeOffset.UtcNow.AddHours(-5);
+    private static string Certificate(string address, bool renewed = false) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(renewed ? address + "#2" : address)));
+
     /// <summary>Eine Fernwartungskarte. Der Hersteller steckt im Namen der Karte.</summary>
     private static CheckResultDto Hardware(SensorCatalog sensors, CheckDto check, DateTimeOffset at, bool manual)
     {
         var address = check.Settings.GetValueOrDefault("address") ?? "";
         var random = new Random(HashCode.Combine(Stable(address), at.ToUnixTimeSeconds() / 60));
+        var certificate = Certificate(address, address.StartsWith("irmc", StringComparison.Ordinal) && at > NewCertificate);
+        if (CardCertificate.Fixed(check.Settings) is { } wanted && CardCertificate.Clean(wanted) != certificate)
+            return new(check.Id, at, (int)SensorStatus.Warning, "Die Karte zeigt ein anderes Zertifikat als bisher. Bastion meldet sich erst wieder an, wenn es im Check bestätigt ist.", new Dictionary<string, double>(), 180 + random.Next(120), manual, $"{CheckParts.Start}\nZertifikat: {certificate}\n{CheckParts.End}");
         var worn = address.StartsWith("idrac", StringComparison.Ordinal) && at > DateTimeOffset.UtcNow.AddDays(-2);
         // Nachmittags wird es im Serverraum etwas wärmer.
         var inlet = Math.Round(21.5 + 1.5 * Math.Sin((at.Hour + at.Minute / 60.0 - 9) / 12 * Math.PI) + random.NextDouble() * .6, 0);
         var watts = Math.Round(168 + 40 * Math.Max(0, Math.Sin((at.Hour - 6) / 12.0 * Math.PI)) + random.NextDouble() * 12, 0);
         var (first, second) = (Math.Round(watts * .52), Math.Round(watts * .48));
-        var (head, drives, life) = address switch
+        var (maker, model, serial, bios, card) = address switch
         {
-            _ when address.StartsWith("ilo", StringComparison.Ordinal) => ("HPE ProLiant DL380 Gen10 · Seriennummer CZJ0000DEMO · BIOS U30 · iLO 5 2.99", "1I:1:1: 960 GB, Restlebensdauer 94 % · 1I:1:2: 960 GB, Restlebensdauer 95 %", 94),
-            _ when address.StartsWith("idrac", StringComparison.Ordinal) => ("Dell PowerEdge R640 · Seriennummer DEMO123 · BIOS 2.19.1 · iDRAC 7.00.00.171", $"Solid State Disk 0:1:0: 960 GB, Restlebensdauer 71 % · Solid State Disk 0:1:1: 960 GB, Restlebensdauer 38 %{(worn ? " (Ausfall angekündigt)" : "")}", 38),
-            _ => ("Fujitsu PRIMERGY RX2530 M5 · Seriennummer YMDEMO0001 · BIOS V5.0.0.14 · iRMC S5 3.37P", "Drive 0: 480 GB, Restlebensdauer 88 % · Drive 1: 480 GB, Restlebensdauer 88 %", 88),
+            _ when address.StartsWith("ilo", StringComparison.Ordinal) => ("HPE", "ProLiant DL380 Gen10", "CZJ0000DEMO", "U30 v2.90", "iLO 5 v2.99"),
+            _ when address.StartsWith("idrac", StringComparison.Ordinal) => ("Dell", "PowerEdge R640", "DEMO123", "2.19.1", "iDRAC 7.00.00.171"),
+            _ => ("Fujitsu", "PRIMERGY RX2530 M5", "YMDEMO0001", "V5.0.0.14", "iRMC S5 3.37P"),
         };
-        var detail = $"{head} · über Redfish\nNetzteile: PSU 1: {first} W · PSU 2: {second} W\nLüfter: {string.Join(" · ", Enumerable.Range(1, 6).Select(i => $"Fan {i}: {24 + random.Next(3)} %"))}\nTemperaturen: Inlet: {inlet} °C · CPU 1: {44 + random.Next(6)} °C · CPU 2: {43 + random.Next(6)} °C\nRAID-Verbünde: System: RAID1\nLaufwerke: {drives}\nArbeitsspeicher: 128 GB\nProzessoren: in Ordnung";
-        var values = new Dictionary<string, double> { ["inlet"] = inlet, ["power"] = watts, ["fan"] = 26, ["life"] = life, ["faults"] = worn ? 1 : 0, ["log"] = 0 };
-        var reading = new SensorReading(worn ? "Laufwerk Solid State Disk 0:1:1: Ausfall angekündigt" : $"Alles in Ordnung · Zuluft {inlet} °C · {watts} W", values, worn ? SensorStatus.Warning : SensorStatus.Ok);
-        return new(check.Id, at, (int)(sensors.Find(check.Sensor) is { } s ? SensorRules.Rate(s, check.Limits, reading) : reading.Status), reading.Message, values, 2400 + random.Next(1500), manual, detail);
+        // Name, Größe, Restlebensdauer, Modell und Seriennummer der Laufwerke.
+        (string Name, int Size, int Life, string Model, string Serial)[] drives = maker switch
+        {
+            "HPE" => [("Slot 0 Port 1I Box 1 Bay 1", 960, 94, "960GB 6G SATA SSD", "S5DEMO000001"), ("Slot 0 Port 1I Box 1 Bay 2", 960, 95, "960GB 6G SATA SSD", "S5DEMO000002"),
+                ("Slot 0 Port 1I Box 1 Bay 3", 1920, 97, "1920GB 12G SAS SSD", "S5DEMO000003"), ("Slot 0 Port 1I Box 1 Bay 4", 1920, 97, "1920GB 12G SAS SSD", "S5DEMO000004")],
+            "Dell" => [("Solid State Disk 0:1:0", 960, 71, "MZ7KH960DEMO", "S47DEMO00001"), ("Solid State Disk 0:1:1", 960, 38, "MZ7KH960DEMO", "S47DEMO00002")],
+            _ => [("Drive 0", 480, 88, "MTFDDAK480DEMO", "DEMO18210001"), ("Drive 1", 480, 88, "MTFDDAK480DEMO", "DEMO18210002")],
+        };
+        var life = drives.Min(d => d.Life);
+        var fans = Enumerable.Range(1, 6).Select(i => (Name: $"Fan {i}", Speed: 24 + random.Next(3))).ToList();
+        List<string> list = [CheckParts.Start, $"Zertifikat: {certificate}"];
+        void Area(string title, IEnumerable<string> rows) { list.Add("#" + title); list.AddRange(rows); }
+        Area("Server", [$"info\tModell\t{maker} {model}", $"info\tSeriennummer\t{serial}", $"info\tBIOS\t{bios}", $"info\tFernwartungskarte\t{card}", "info\tAbfrage über\tRedfish"]);
+        Area("Messwerte", [$"ok\tZuluft\t{inlet} °C", $"ok\tVerbrauch\t{watts} W"]);
+        Area("Netzteile", [$"ok\tPSU 1\t{first} W", $"ok\tPSU 2\t{second} W"]);
+        Area("Lüfter", fans.Select(f => $"ok\t{f.Name}\t{f.Speed} %"));
+        Area("Temperaturen", [$"ok\tInlet\t{inlet} °C", $"ok\tCPU 1\t{44 + random.Next(6)} °C", $"ok\tCPU 2\t{43 + random.Next(6)} °C"]);
+        Area("RAID-Verbünde", drives.Chunk(2).Select((pair, i) => $"ok\t{(i == 0 ? "System" : "Daten")}\tRAID 1, {pair[0].Size} GB"));
+        Area("Laufwerke", drives.Select(d => worn && d.Life == life ? $"warn\t{d.Name}\t{d.Size} GB, Restlebensdauer {d.Life} %\tAusfall angekündigt\t{d.Model} · Seriennummer {d.Serial}" : $"ok\t{d.Name}\t{d.Size} GB, Restlebensdauer {d.Life} %\t\t{d.Model} · Seriennummer {d.Serial}"));
+        Area("Arbeitsspeicher", Enumerable.Range(1, 4).Select(i => $"ok\tPROC {(i + 1) / 2} DIMM {i}\t32 GB"));
+        Area("Prozessoren", Enumerable.Range(1, 2).Select(i => $"ok\tProc {i}\tIntel(R) Xeon(R) Silver 4210 CPU @ 2.20GHz"));
+        list.Add(CheckParts.End);
+        var values = new Dictionary<string, double> { ["inlet"] = inlet, ["power"] = watts, ["fan"] = fans.Max(f => f.Speed), ["life"] = life, ["faults"] = worn ? 1 : 0, ["log"] = 0 };
+        var reading = new SensorReading(worn ? $"Laufwerk {drives[^1].Name}: Ausfall angekündigt" : $"Alles in Ordnung · Zuluft {inlet} °C · {watts} W", values, worn ? SensorStatus.Warning : SensorStatus.Ok);
+        return new(check.Id, at, (int)(sensors.Find(check.Sensor) is { } s ? SensorRules.Rate(s, check.Limits, reading) : reading.Status), reading.Message, values, 2400 + random.Next(1500), manual, string.Join('\n', list));
     }
 
     /// <summary>Checks im Live-Betrieb: Gerät, das misst, und was es misst.</summary>

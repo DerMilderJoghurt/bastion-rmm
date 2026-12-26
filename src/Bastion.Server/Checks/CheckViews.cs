@@ -38,8 +38,9 @@ public static class CheckViews
     /// <param name="Reason">Bei „Ohne Alarm“: warum.</param>
     /// <param name="Alarm">Bestätigt oder zurückgestellt.</param>
     /// <param name="Alarmed">Es gibt einen offenen Alarm.</param>
+    /// <param name="Certificate">Zertifikat der Fernwartungskarte, das Bastion sich gemerkt hat.</param>
     public sealed record Line(Guid Id, string Name, string Sensor, string SensorTitle, string? Address, string Status, string? Message, DateTimeOffset? At, DateTimeOffset? Since, string? Measured, int Streak, bool Stale, int Interval, string Every, bool Enabled, bool Silent, bool Locked,
-        string? Problem, object Edit, bool Auto, object? Package, object? Detached, string? Reason, bool Alarmed, AlarmHandling? Alarm, bool Live);
+        string? Problem, object Edit, bool Auto, object? Package, object? Detached, string? Reason, bool Alarmed, AlarmHandling? Alarm, bool Live, CheckService.CertificateView? Certificate);
 
     /// <param name="away">Bei einem Netzwerkgerät: Warum gerade niemand messen kann. Der letzte Stand gilt dann nicht mehr als aktuell.</param>
     /// <param name="by">Gerät, das misst. Im Live-Betrieb steht in der Zeile seine neueste Messung.</param>
@@ -56,7 +57,7 @@ public static class CheckViews
             latest?.AtUtc ?? state?.AtUtc, alarmed && alarm is not null ? alarm.StartedUtc : state is { Status: not CheckStateEntity.Pending } ? state.SinceUtc : null, idle ? Unchecked : state is null ? null : Status(state.Measured), state?.Streak ?? 0,
             // Beim ausgeschalteten Gerät ist das normal und steht schon oben auf der Seite.
             c.Runs && state is not null && online && now - state.AtUtc > TimeSpan.FromSeconds(check.IntervalSeconds * 3 + 120),
-            check.IntervalSeconds, CheckService.Every(check), c.Enabled, c.Silent, !check.Enabled && c.Package is not null, c.Problem, Edit(check), check.Auto, package, detached, idle ? null : quiet, alarmed, alarmed ? AlarmHandling.Of(alarm, now) : null, check.Live);
+            check.IntervalSeconds, CheckService.Every(check), c.Enabled, c.Silent, !check.Enabled && c.Package is not null, c.Problem, Edit(check), check.Auto, package, detached, idle ? null : quiet, alarmed, alarmed ? AlarmHandling.Of(alarm, now) : null, check.Live, checks.CertificateOf(c));
     }
 
     /// <summary>Kürzel für „Ohne Alarm“: Das letzte Ergebnis war schlecht, es gibt dazu aber keinen Alarm.</summary>

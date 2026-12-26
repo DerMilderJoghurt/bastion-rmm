@@ -50,7 +50,7 @@ function Remove-BastionAgent([switch] $Quiet) {
         for ($i = 0; $i -lt 45 -and (Get-Service $service).Status -ne 'Stopped'; $i++) { Start-Sleep 1 }
         & sc.exe delete $service | Out-Null
     }
-    Get-ScheduledTask -TaskName 'BastionAgentRestart' | Unregister-ScheduledTask -Confirm:$false
+    & schtasks.exe /delete /tn 'BastionAgentRestart' /f 2>&1 | Out-Null
     $all = @(Get-CimInstance Win32_Process)
     # Läuft das Skript in der Shell von Bastion, gehören die Prozesse darüber zum Agent. Sie enden von selbst.
     $keep = @()

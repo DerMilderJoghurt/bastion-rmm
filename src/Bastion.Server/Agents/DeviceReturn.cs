@@ -8,7 +8,7 @@ namespace Bastion.Server.Agents;
 
 /// <summary>
 /// Gibt einem Gerät nach einer Neuinstallation seinen bisherigen Eintrag zurück (ab 0.67.0).
-/// Sicher ist das nur mit den alten Zugangsdaten des Agents. Seriennummer, MAC-Adresse und Name kann jeder angeben, der ein
+/// Sicher ist das nur mit den alten Zugangsdaten des Agents. Seriennummer, Kennung, MAC-Adresse und Name kann jeder angeben, der ein
 /// Installations-Token hat, und geklonte VMs teilen sie sich. Damit schlägt Bastion einen früheren Eintrag nur vor. Von selbst übernimmt es
 /// ihn (ab 0.91.0, <see cref="AutomaticReturn"/>) nur, wenn alles aus <see cref="CertainAsync"/> zutrifft.
 /// </summary>
@@ -17,12 +17,13 @@ public sealed class DeviceReturn(BastionDbContext db, AgentConnectionTracker tra
     /// <param name="Reasons">Was übereinstimmt, zum Anzeigen.</param>
     public sealed record Candidate(Guid Id, string Hostname, DateTimeOffset? LastSeenUtc, IReadOnlyList<string> Reasons);
 
-    private const string SameSerial = "gleiche Seriennummer", SameMac = "gleiche MAC-Adresse";
+    private const string SameSerial = "gleiche Seriennummer", SameMac = "gleiche MAC-Adresse", SameMachine = "gleiche Geräte-Kennung";
     /// <summary>Zwei Übernahmen zugleich gäben dem Agent Zugangsdaten, die am Server schon überschrieben sind.</summary>
     private static readonly SemaphoreSlim One = new(1);
 
     /// <summary>Angaben, an denen sich ein Gerät wiedererkennen lässt.</summary>
-    public sealed record Traits(string Hostname, string? SerialNumber, string? NetworkJson);
+    /// <param name="MachineId">Kennung aus dem BIOS oder von der VM (ab 0.92.0). Viele VMs haben keine Seriennummer, aber die.</param>
+    public sealed record Traits(string Hostname, string? SerialNumber, string? NetworkJson, string? MachineId = null);
 
     /// <summary>
     /// Registrierung mit alten Zugangsdaten. Null: Es wird ein neuer Eintrag. Das gilt auch, wenn das Gerät verbunden ist (dann ist der
@@ -47,37 +48,52 @@ public sealed class DeviceReturn(BastionDbContext db, AgentConnectionTracker tra
     }
 
     /// <summary>Frühere Einträge beim selben Kunden, die zu diesem Gerät passen und seit seiner Anmeldung nicht mehr online waren.</summary>
-    public async Task<IReadOnlyList<Candidate>> FindAsync(AgentEntity agent, CancellationToken ct, Guid? only = null) => [.. (await AllAsync(agent, only, ct)).Take(3)];
+    public async Task<IReadOnlyList<Candidate>> FindAsync(AgentEntity agent, CancellationToken ct, Guid? only = null) => [.. (await AllAsync(agent, only, null, ct)).Take(3)];
 
     /// <summary>
-    /// Der eine frühere Eintrag, bei dem es keinen Zweifel gibt, sonst null (ab 0.91.0): Seriennummer und MAC-Adresse stimmen überein, er gehört zum selben Kunden und ist
-    /// offline. Trägt noch ein anderes Gerät dort eine der beiden Angaben, oder irgendeins, das seitdem online war, sind sie nicht eindeutig (geklonte VM, Attrappe).
+    /// Der eine frühere Eintrag, bei dem es keinen Zweifel gibt, sonst null (ab 0.91.0): Seriennummer oder Geräte-Kennung stimmt überein und dazu die MAC-Adresse, er gehört zum selben Kunden und ist
+    /// offline. Trägt noch ein anderes Gerät dort eine dieser Angaben, oder irgendeins, das seitdem online war, sind sie nicht eindeutig (geklonte VM, Attrappe).
     /// </summary>
     public async Task<Candidate?> CertainAsync(AgentEntity agent, CancellationToken ct)
     {
-        if (Serial(agent.SerialNumber)?.ToLowerInvariant() is not { } serial) return null;
+        var serial = Serial(agent.SerialNumber)?.ToLowerInvariant();
+        var twins = await SameMachineAsync(agent, ct);
         // Die allermeisten neuen Geräte gab es noch nicht. Dafür nicht alle Einträge laden.
-        if (!await db.Agents.AnyAsync(a => a.Id != agent.Id && a.SerialNumber != null && a.SerialNumber.Trim().ToLower() == serial, ct)) return null;
-        var sure = (await AllAsync(agent, null, ct)).Where(c => Proven(c.Reasons)).ToList();
+        if (twins.Count == 0 && (serial is null || !await db.Agents.AnyAsync(a => a.Id != agent.Id && a.SerialNumber != null && a.SerialNumber.Trim().ToLower() == serial, ct))) return null;
+        var sure = (await AllAsync(agent, null, twins, ct)).Where(c => Proven(c.Reasons)).ToList();
         if (sure is not [var old]) return null;
         var customer = await CustomerAsync(agent, ct);
         var others = (await db.Agents.AsNoTracking().Where(a => a.Id != agent.Id && a.Id != old.Id && a.RemovalRequestedUtc == null)
             .Select(a => new { a.Id, Customer = a.Site == null ? (Guid?)null : a.Site.CustomerId, a.SerialNumber, a.NetworkJson, a.LastSeenUtc }).ToListAsync(ct))
-            .Where(a => a.Customer == customer || a.LastSeenUtc >= agent.CreatedUtc || tracker.IsConnected(a.Id)).Select(a => new Traits("", a.SerialNumber, a.NetworkJson));
+            .Where(a => a.Customer == customer || a.LastSeenUtc >= agent.CreatedUtc || tracker.IsConnected(a.Id)).Select(a => new Traits("", a.SerialNumber, a.NetworkJson, twins.Contains(a.Id) ? MachineOf(agent) : null));
         return Shared(TraitsOf(agent), others) ? null : old;
     }
 
-    /// <summary>Trägt noch ein Gerät dieselbe Seriennummer oder MAC-Adresse? Bei verschiedenen Seriennummern nicht, dann hängt nur dieselbe Dockingstation daran.</summary>
+    /// <summary>Trägt noch ein Gerät dieselbe Seriennummer, Kennung oder MAC-Adresse? Bei verschiedenen Seriennummern nicht, dann hängt nur dieselbe Dockingstation daran.</summary>
     internal static bool Shared(Traits own, IEnumerable<Traits> others) => others.Any(o => Match(own with { Hostname = "" }, o with { Hostname = "" }).Count > 0);
 
-    /// <summary>Seriennummer und MAC-Adresse stimmen überein, der Name darf sich geändert haben.</summary>
-    internal static bool Proven(IReadOnlyList<string> reasons) => reasons.Contains(SameSerial) && reasons.Contains(SameMac);
+    /// <summary>Seriennummer oder Kennung und dazu die MAC-Adresse stimmen überein, der Name darf sich geändert haben.</summary>
+    internal static bool Proven(IReadOnlyList<string> reasons) => (reasons.Contains(SameSerial) || reasons.Contains(SameMachine)) && reasons.Contains(SameMac);
 
-    private static Traits TraitsOf(AgentEntity agent) => new(agent.ComputerName, agent.SerialNumber, agent.NetworkJson);
+    /// <summary>„Seriennummer und MAC-Adresse stimmen überein“</summary>
+    internal static string Proof(IReadOnlyList<string> reasons) => reasons.Contains(SameSerial) ? "Seriennummer und MAC-Adresse stimmen überein" : "Geräte-Kennung und MAC-Adresse stimmen überein";
+
+    private static Traits TraitsOf(AgentEntity agent) => new(agent.ComputerName, agent.SerialNumber, agent.NetworkJson, MachineOf(agent));
+
+    private static string? MachineOf(AgentEntity agent)
+    {
+        if (string.IsNullOrEmpty(agent.HardwareJson)) return null;
+        try { return Machine(JsonSerializer.Deserialize<HardwareDto>(agent.HardwareJson, JsonSerializerOptions.Web)?.Firmware?.MachineId); }
+        catch (JsonException) { return null; }
+    }
+
+    /// <summary>Alle anderen Einträge mit derselben Kennung. Die Datenbank vergleicht, sonst müsste Bastion die Hardware aller Geräte laden.</summary>
+    private async Task<HashSet<Guid>> SameMachineAsync(AgentEntity agent, CancellationToken ct)
+        => MachineOf(agent) is not { } machine ? [] : [.. await db.Database.SqlQuery<Guid>($"SELECT id AS \"Value\" FROM agents WHERE id <> {agent.Id} AND LOWER(BTRIM(hardware_json -> 'firmware' ->> 'machineId')) = {machine}").ToListAsync(ct)];
 
     private Task<Guid?> CustomerAsync(AgentEntity agent, CancellationToken ct) => db.Sites.Where(s => s.Id == agent.SiteId).Select(s => (Guid?)s.CustomerId).FirstOrDefaultAsync(ct);
 
-    private async Task<IReadOnlyList<Candidate>> AllAsync(AgentEntity agent, Guid? only, CancellationToken ct)
+    private async Task<IReadOnlyList<Candidate>> AllAsync(AgentEntity agent, Guid? only, HashSet<Guid>? twins, CancellationToken ct)
     {
         if (agent.PredecessorDismissed || agent.RemovalRequestedUtc is not null || !AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.RejoinMinVersion)) return [];
         var customer = await CustomerAsync(agent, ct);
@@ -87,9 +103,11 @@ public sealed class DeviceReturn(BastionDbContext db, AgentConnectionTracker tra
                         && (customer == null ? a.SiteId == null : a.Site!.CustomerId == customer))
             .Select(a => new { a.Id, a.Hostname, a.SystemHostname, a.SerialNumber, a.NetworkJson, a.LastSeenUtc })
             .ToListAsync(ct);
+        if (list.Count == 0) return [];
         var own = TraitsOf(agent);
+        twins ??= await SameMachineAsync(agent, ct);
         return list.Where(a => !tracker.IsConnected(a.Id))
-            .Select(a => new Candidate(a.Id, a.Hostname, a.LastSeenUtc, Match(own, new Traits(a.SystemHostname ?? a.Hostname, a.SerialNumber, a.NetworkJson))))
+            .Select(a => new Candidate(a.Id, a.Hostname, a.LastSeenUtc, Match(own, new Traits(a.SystemHostname ?? a.Hostname, a.SerialNumber, a.NetworkJson, twins.Contains(a.Id) ? own.MachineId : null))))
             .Where(c => c.Reasons.Count > 0)
             .OrderByDescending(c => c.Reasons.Count).ThenByDescending(c => c.LastSeenUtc).ToList();
     }
@@ -103,7 +121,9 @@ public sealed class DeviceReturn(BastionDbContext db, AgentConnectionTracker tra
             if (!string.Equals(serial, other, StringComparison.OrdinalIgnoreCase)) return [];
             reasons.Add(SameSerial);
         }
-        if (Macs(a.NetworkJson).Overlaps(Macs(b.NetworkJson))) reasons.Add(SameMac);
+        var machine = Machine(a.MachineId) is { } id && id == Machine(b.MachineId);
+        if (machine) reasons.Add(SameMachine);
+        if (Macs(a.NetworkJson, machine).Overlaps(Macs(b.NetworkJson, machine))) reasons.Add(SameMac);
         if (a.Hostname.Length > 0 && string.Equals(a.Hostname, b.Hostname, StringComparison.OrdinalIgnoreCase)) reasons.Add("gleicher Name");
         return reasons;
     }
@@ -117,18 +137,27 @@ public sealed class DeviceReturn(BastionDbContext db, AgentConnectionTracker tra
         return text.Length < 4 || text.Distinct().Count() < 3 || placeholders.Any(p => text.Contains(p, StringComparison.OrdinalIgnoreCase)) ? null : text;
     }
 
+    /// <summary>Kennung in einheitlicher Schreibweise, null bei Attrappen: lauter gleiche Zeichen, dazu zwei, die auf vielen Mainboards stehen, und Dell ohne Seriennummer.</summary>
+    internal static string? Machine(string? text) => Guid.TryParse(text?.Trim(), out var id) && id.ToString() is var plain && plain.Distinct().Count() > 5
+        && plain is not ("03000200-0400-0500-0006-000700080009" or "00020003-0004-0005-0006-000700080009" or "12345678-1234-5678-90ab-cddeefaabbcc" or "4c4c4544-0000-2010-8020-80c04f202020") ? plain : null;
+
+    /// <summary>Netze im Gerät selbst und Tunnel, deren Adressen nichts über das Gerät sagen.</summary>
+    private static readonly System.Text.RegularExpressions.Regex Inside = new("^(docker|br-|virbr|cni|flannel|lxc|veth|vmnet|podman|bastion|tun|tap|wg)", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
     /// <summary>Diese Adressen vergeben VMware und VPN-Programme (Cisco, Fortinet) auf jedem Gerät gleich.</summary>
     private static readonly HashSet<string> SharedMacs = ["005056C00001", "005056C00008", "00059A3C7A00", "00090FFE0001", "00090FAA0001"];
 
-    private static HashSet<string> Macs(string? json)
+    /// <param name="local">Auch selbst vergebene. Proxmox und KVM geben ihren VMs solche, als Beleg reichen sie nur zusammen mit der Kennung.</param>
+    private static HashSet<string> Macs(string? json, bool local)
     {
         if (string.IsNullOrEmpty(json)) return [];
         try
         {
             return (JsonSerializer.Deserialize<List<NetworkAdapterDto>>(json) ?? [])
+                .Where(n => !Inside.IsMatch(n.Name ?? ""))
                 .Select(n => new string((n.Mac ?? "").Where(char.IsAsciiHexDigit).ToArray()).ToUpperInvariant())
-                // Selbst vergebene Adressen (zweites Bit) gehören zu Docker, VPN und Ähnlichem und kommen auf vielen Geräten vor.
-                .Where(m => m.Length == 12 && m.Distinct().Count() > 1 && (Convert.ToByte(m[..2], 16) & 2) == 0 && !SharedMacs.Contains(m))
+                // Selbst vergebene Adressen (zweites Bit) gehören zu Docker, VPN und Ähnlichem und kommen auf vielen Geräten vor. Feste fangen fast immer mit 02 an.
+                .Where(m => m.Length == 12 && m.Distinct().Count() > 1 && ((Convert.ToByte(m[..2], 16) & 2) == 0 || local && !m.StartsWith("02", StringComparison.Ordinal)) && !SharedMacs.Contains(m))
                 .ToHashSet();
         }
         catch (JsonException) { return []; }

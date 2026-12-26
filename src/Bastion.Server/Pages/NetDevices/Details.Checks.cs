@@ -125,7 +125,7 @@ public sealed partial class DetailsModel
         if (Link.Monitor is { } agent && !CheckService.Supports(Device.Monitor?.AgentVersion)) return Answer(false, $"Dafür braucht „{Link.MonitorName}“ mindestens Agent {AgentFeatures.ChecksMinVersion}.");
         if (Checks.Sensors.Offer(check.Sensor, Link.Monitor ?? default) is not { } offer) return Answer(false, "Diesen Sensor gibt es nicht.");
         var sensor = Checks.Sensors.Find(check.Sensor)!;
-        var (results, error) = await MeasureAsync(new() { ["op"] = "test", ["check"] = JsonSerializer.Serialize(Checks.Describe(new DeviceCheck(check, null, null, null, null) { Host = Device.Host })), ["sensor"] = JsonSerializer.Serialize(offer) }, "check.test", $"{sensor.Name}: {CheckViews.Subject(sensor, check)}", ct);
+        var (results, error) = await MeasureAsync(new() { ["op"] = "test", ["check"] = JsonSerializer.Serialize(Checks.Describe(new DeviceCheck(check, null, null, null, null) { Host = Device.Host, Certificate = await CheckService.CardAsync(db, input.Id, id, ct) })), ["sensor"] = JsonSerializer.Serialize(offer) }, "check.test", $"{sensor.Name}: {CheckViews.Subject(sensor, check)}", ct);
         return results is null ? Answer(false, error!) : Answer(true, "", new { status = CheckViews.Status((short)results[0].Status), message = CleanText.Of(results[0].Message), duration = results[0].DurationMs });
     }
 
@@ -165,6 +165,8 @@ public sealed partial class DetailsModel
 
     public Task<IActionResult> OnPostCheckDetachAsync(Guid id, Guid check, CancellationToken ct) => PackagedAsync(id, at => Packaged.DetachAsync(at, check, null, ct), ct);
     public Task<IActionResult> OnPostCheckAttachAsync(Guid id, Guid check, CancellationToken ct) => PackagedAsync(id, at => Packaged.AttachAsync(at, check, ct), ct);
+    /// <param name="certificate">Der neue Fingerabdruck, leer = das gemerkte vergessen.</param>
+    public Task<IActionResult> OnPostCheckCertificateAsync(Guid id, Guid check, string? certificate, CancellationToken ct) => PackagedAsync(id, at => Packaged.CertificateAsync(at, check, certificate, ct), ct);
     public async Task<IActionResult> OnGetCheckAttachAsync(Guid id, Guid check, CancellationToken ct)
         => await AuthorizeAsync(id, Permissions.ChecksEdit, false, ct) is { } denied ? denied : new JsonResult(await Packaged.PreviewAsync(await PlaceAsync(ct), check, ct));
 
@@ -197,9 +199,9 @@ public sealed partial class DetailsModel
         return Answer(true, names.Count == 1 ? $"„{names[0]}“ endgültig gelöscht." : $"{names.Count} Checks endgültig gelöscht.");
     }
 
-    public async Task<IActionResult> OnGetCheckResultsAsync(Guid id, Guid check, int hours, DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct)
+    public async Task<IActionResult> OnGetCheckResultsAsync(Guid id, Guid check, int hours, DateTimeOffset? from, DateTimeOffset? to, long? at, CancellationToken ct)
     {
         if (await AuthorizeAsync(id, Permissions.ChecksView, false, ct) is { } denied) return denied;
-        return await db.Checks.AsNoTracking().FirstOrDefaultAsync(c => c.Id == check && (c.NetworkDeviceId == id || c.PackageId != null), ct) is { } entity ? await CheckHistory.ReadAsync(db, Checks, entity, id, Device.MonitorId, hours, from, to, ct) : Answer(false, "Diesen Check gibt es nicht mehr.");
+        return await db.Checks.AsNoTracking().FirstOrDefaultAsync(c => c.Id == check && (c.NetworkDeviceId == id || c.PackageId != null), ct) is { } entity ? await CheckHistory.ReadAsync(db, Checks, entity, id, Device.MonitorId, hours, from, to, at, ct) : Answer(false, "Diesen Check gibt es nicht mehr.");
     }
 }

@@ -132,7 +132,7 @@ public sealed class CheckStateEntity
     public static bool Problem(short status) => status is not ((short)Bastion.Sensors.SensorStatus.Ok or (short)Bastion.Sensors.SensorStatus.NotAvailable or Pending);
 }
 
-/// <summary>Was sich ein Check, den Bastion selbst auswertet, von Messung zu Messung merkt (ab 0.83.0), etwa die übliche Last je Stunde.</summary>
+/// <summary>Was sich ein Check, den Bastion selbst auswertet, von Messung zu Messung merkt (ab 0.83.0), etwa die übliche Last je Stunde. Bei Fernwartungskarten steht hier das gemerkte Zertifikat, siehe <see cref="Checks.CardCertificate"/> (ab 0.92.0).</summary>
 public sealed class CheckMemoryEntity
 {
     public Guid CheckId { get; set; }

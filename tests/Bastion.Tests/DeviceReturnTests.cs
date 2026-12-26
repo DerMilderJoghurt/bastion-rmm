@@ -73,4 +73,35 @@ public class DeviceReturnTests
         Assert.False(DeviceReturn.Shared(own, [T("PC-02", "5CG9999ABC", "00:11:22:33:44:55")])); // dieselbe Dockingstation
         Assert.False(DeviceReturn.Shared(own, [T("PC-01", null, "00:11:22:33:44:77")])); // nur der Name
     }
+
+    // ---------- Geräte-Kennung (ab 0.92.0) ----------
+
+    private const string Vm = "8f1c2d3e-4b5a-4c6d-9e7f-0a1b2c3d4e5f", OtherVm = "7e1c2d3e-4b5a-4c6d-9e7f-0a1b2c3d4e5f";
+    private static DeviceReturn.Traits V(string? machine, string mac, string? serial = null) => new("VM", serial, Net(mac), machine);
+
+    /// <summary>Die Adressen von Proxmox und KVM sind selbst vergeben und zählen nur, wenn auch die Kennung stimmt.</summary>
+    [Theory]
+    [InlineData(Vm, Vm, "BC:24:11:22:33:44", true)]
+    [InlineData(Vm, Vm, "52:54:00:22:33:44", true)]
+    [InlineData(Vm, Vm, "00:15:5D:22:33:44", true)]
+    [InlineData(Vm, "8F1C2D3E-4B5A-4C6D-9E7F-0A1B2C3D4E5F", "BC:24:11:22:33:44", true)]
+    [InlineData(Vm, OtherVm, "BC:24:11:22:33:44", false)]
+    [InlineData(Vm, null, "BC:24:11:22:33:44", false)]
+    [InlineData(null, null, "BC:24:11:22:33:44", false)]
+    [InlineData(Vm, Vm, "02:42:AC:11:00:02", false)]
+    [InlineData("03000200-0400-0500-0006-000700080009", "03000200-0400-0500-0006-000700080009", "BC:24:11:22:33:44", false)]
+    [InlineData("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF", "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF", "BC:24:11:22:33:44", false)]
+    public void TheMachineIdReplacesAMissingSerialNumber(string? own, string? old, string mac, bool proven)
+        => Assert.Equal(proven, DeviceReturn.Proven(DeviceReturn.Match(V(own, mac), V(old, mac))));
+
+    [Fact]
+    public void TheMachineIdAloneProvesNothing()
+    {
+        Assert.False(DeviceReturn.Proven(DeviceReturn.Match(V(Vm, "BC:24:11:22:33:44"), V(Vm, "BC:24:11:22:33:55")))); // Kopie mit neuer Netzwerkkarte
+        Assert.Empty(DeviceReturn.Match(V(Vm, "BC:24:11:22:33:44", "5CG1234XYZ"), V(Vm, "BC:24:11:22:33:44", "5CG9999ABC")));
+        Assert.True(DeviceReturn.Shared(V(Vm, "BC:24:11:22:33:44"), [V(Vm, "BC:24:11:22:33:55")]));
+        Assert.False(DeviceReturn.Shared(V(Vm, "52:54:00:22:33:44"), [V(OtherVm, "52:54:00:22:33:44")]));
+        var bridge = new DeviceReturn.Traits("VM", null, JsonSerializer.Serialize(new[] { new NetworkAdapterDto("virbr0", "52:54:00:22:33:44", [], true) }), Vm);
+        Assert.False(DeviceReturn.Proven(DeviceReturn.Match(bridge, bridge)));
+    }
 }

@@ -19,13 +19,17 @@ namespace Bastion.Sensors;
 /// <param name="Server">Bastion wertet ihn selbst aus dem aus, was es vom Gerät schon hat (ab 0.83.0). Das Gerät bekommt davon nichts, der Code dazu steckt im Server.</param>
 /// <param name="Network">Gilt aus einem Check-Paket auch für Netzwerkgeräte ohne Agent (ab 0.83.0). Bleibt das Feld aus <paramref name="Subject"/> dort leer, ist das Gerät selbst gemeint.</param>
 /// <param name="Confirm">Vorschlag, nach wie vielen Messungen in Folge ein neuer Check meldet.</param>
+/// <param name="UsesLimits">Er nennt die Grenzwerte in seiner Meldung (ab 0.92.0) und bekommt sie deshalb als Felder mit, siehe <see cref="LimitPrefix"/>. Bewerten tut sie weiter der Agent.</param>
 /// <param name="Texts">Übersetzungen je Sprache: deutscher Text, übersetzter Text.</param>
 public sealed record SensorManifest(int Format, int Api, string Id, string Name, string Version, string MinServer, string MinAgent, string Entry, string Category, string Description,
     IReadOnlyList<SensorField> Fields, IReadOnlyList<SensorValue> Values, IReadOnlyList<SensorLimit> Limits, SensorView View, int IntervalSeconds = 900, int TimeoutSeconds = 60,
     string? Subject = null, string? Icon = null, IReadOnlyList<string>? Tags = null, IReadOnlyList<string>? Platforms = null,
     IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? Texts = null, int LiveSeconds = 15, IReadOnlyDictionary<string, string>? LiveSettings = null,
-    bool Server = false, bool Network = false, int Confirm = 1)
+    bool Server = false, bool Network = false, int Confirm = 1, bool UsesLimits = false)
 {
+    /// <summary>„limit.lifeError“</summary>
+    public const string LimitPrefix = "limit.";
+
     public bool Runs(string? platform) => Platforms is not { Count: > 0 } || platform is not null && Platforms.Contains(platform);
 }
 

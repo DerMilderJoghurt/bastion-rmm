@@ -243,14 +243,11 @@ func (r *snmpReader) table(at string, t snmpTable) {
 			if life != nil && (*life < 0 || *life > 100 || !is(t.When, row)) {
 				life = nil
 			}
-			if life != nil {
-				m.lifeAt(*life)
-			}
 			size := number(text(t.Size, row))
 			if size != nil {
 				size = new(*size * 1.048576 / 1000)
 			}
-			m.add(part{t.Kind, name, l, state, sizes(size, life), text(t.Serial, row)})
+			m.add(part{kind: t.Kind, name: name, level: l, state: state, value: sized(size), serial: text(t.Serial, row), life: life})
 		default:
 			if t.Kind == kFan && t.Unit == "%" && value != nil {
 				m.fanAt(*value)

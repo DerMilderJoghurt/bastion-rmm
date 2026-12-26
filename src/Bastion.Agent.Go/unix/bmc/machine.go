@@ -46,6 +46,21 @@ type part struct {
 	state      string // was daran nicht stimmt
 	value      string // Messwert als Text, etwa „23 %“
 	serial     string // damit eine Platte nicht doppelt zählt, die auf zwei Wegen gemeldet wird
+
+	life   *float64 // Restlebensdauer einer SSD in Prozent
+	doubt  bool     // die Karte meldet 0 % Restlebensdauer, sonst spricht nichts dafür
+	unworn bool     // der Hersteller nennt den Verschleiß ausdrücklich in Ordnung
+	size   *float64 // in GB, um denselben Verbund auf einem zweiten Weg wiederzuerkennen
+	place  string   // Steckplatz, wenn er nicht schon im Namen steht
+	note   string   // was sonst noch dazugehört, etwa das Modell
+}
+
+// worse ist dasselbe Bauteil auf einem zweiten Weg: Der schlimmere Zustand zählt.
+func (p part) worse(other part) part {
+	if other.level > p.level {
+		p.level, p.state = other.level, other.state
+	}
+	return p
 }
 
 // incident ist ein Eintrag im Hardwareprotokoll, der eine Störung meldet.
@@ -59,7 +74,7 @@ type machine struct {
 	maker, model, serial, bios, card, firmware, way, certificate string
 	off                                                          bool
 	health                                                       level
-	inlet, watts, fanPercent, life                               *float64
+	inlet, watts, fanPercent                                     *float64
 	parts                                                        []part
 	log                                                          []incident
 	clock                                                        time.Time // Uhr der Karte. Sie geht oft anders, deshalb zählt sie beim Alter der Einträge.
@@ -67,10 +82,13 @@ type machine struct {
 }
 
 func (m *machine) add(p part) {
-	p.serial = strings.TrimSpace(p.serial)
-	if p.serial != "" && slices.ContainsFunc(m.parts, func(o part) bool { return o.kind == p.kind && o.serial == p.serial }) {
-		return
+	if p = p.tidy(); p.serial == "" || !slices.ContainsFunc(m.parts, func(o part) bool { return o.kind == p.kind && o.serial == p.serial }) {
+		m.parts = append(m.parts, p)
 	}
+}
+
+func (p part) tidy() part {
+	p.serial = strings.TrimSpace(p.serial)
 	// „PS1 Status“ sagt nicht mehr als „PS1“.
 	p.name = clean(p.name)
 	if n := len(p.name) - len(" Status"); n >= 0 && strings.EqualFold(p.name[n:], " Status") {
@@ -84,7 +102,7 @@ func (m *machine) add(p part) {
 	case p.state == "":
 		p.state = "Warnung"
 	}
-	m.parts = append(m.parts, p)
+	return p
 }
 
 func (m *machine) notable(match func(kind string) bool) bool {
@@ -109,7 +127,6 @@ func (m *machine) temperature(name string, celsius float64, l level, state strin
 }
 
 func (m *machine) fanAt(percent float64) { m.fanPercent = new(max(or(m.fanPercent, 0), percent)) }
-func (m *machine) lifeAt(rest float64)   { m.life = new(min(or(m.life, 100), rest)) }
 
 // ---- Zahlen und Texte ----
 
@@ -209,18 +226,38 @@ func number(text string) *float64 {
 	return nil
 }
 
-// sizes ist „960 GB, Restlebensdauer 97 %“.
-func sizes(gigabytes, life *float64) string {
-	var list []string
-	if gigabytes != nil && *gigabytes >= 1000 {
-		list = append(list, show(*gigabytes/1000)+" TB")
-	} else if gigabytes != nil && *gigabytes > 0 {
-		list = append(list, show(math.RoundToEven(*gigabytes))+" GB")
+// sized ist „960 GB“ oder „1,9 TB“.
+func sized(gigabytes *float64) string {
+	switch {
+	case gigabytes == nil || *gigabytes <= 0:
+		return ""
+	case *gigabytes >= 1000:
+		return show(*gigabytes/1000) + " TB"
 	}
-	if life != nil {
-		list = append(list, "Restlebensdauer "+show(*life)+" %")
+	return show(math.RoundToEven(*gigabytes)) + " GB"
+}
+
+// core sind nur die Buchstaben und Ziffern, damit „RAID1“ und „RAID 1“ dasselbe sind.
+func core(text string) string {
+	return strings.Map(func(c rune) rune {
+		if unicode.IsLetter(c) || unicode.IsDigit(c) {
+			return unicode.ToLower(c)
+		}
+		return -1
+	}, text)
+}
+
+// joined verbindet, was nicht leer ist.
+func joined(between string, texts ...string) string {
+	return strings.Join(slices.DeleteFunc(texts, func(t string) bool { return t == "" }), between)
+}
+
+// before stellt etwas vor den Text, wenn es einen gibt.
+func before(start, text string) string {
+	if text == "" {
+		return ""
 	}
-	return strings.Join(list, ", ")
+	return start + text
 }
 
 // cardOf ist, wie die Karte bei diesem Hersteller heißt.

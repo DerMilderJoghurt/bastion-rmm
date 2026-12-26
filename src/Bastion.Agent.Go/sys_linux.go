@@ -121,7 +121,13 @@ var virtualKind = sync.OnceValue(func() string {
 
 func platformFirmware() firmware {
 	f := firmware{CPU: tool.Optional(cpuModel()), Architecture: tool.Ptr(architecture()), BiosVendor: tool.Optional(dmi("bios_vendor")), BiosVersion: tool.Optional(dmi("bios_version")), BiosDate: tool.Optional(dmi("bios_date")),
-		BoardVendor: tool.Optional(dmi("board_vendor")), BoardModel: tool.Optional(dmi("board_name")), BoardSerial: tool.Optional(dmi("board_serial")), MachineID: tool.Optional(dmi("product_uuid"))}
+		BoardVendor: tool.Optional(dmi("board_vendor")), BoardModel: tool.Optional(dmi("board_name")), BoardSerial: tool.Optional(dmi("board_serial"))}
+	uuid := dmi("product_uuid")
+	// Bei Home Assistant läuft der Agent in einem Container, dessen Kennung mit jedem Update wechselt.
+	if !onHomeAssistant() {
+		uuid = tool.MachineID(uuid, virtualKind())
+	}
+	f.MachineID = tool.Optional(uuid)
 	if t := tool.Int(dmi("chassis_type")); t > 0 {
 		f.ChassisType = tool.Ptr(t)
 	}

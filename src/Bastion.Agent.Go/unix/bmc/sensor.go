@@ -17,6 +17,8 @@ import (
 type cardError struct {
 	text  string
 	other bool // auf diesem Weg antwortet dort niemand, der andere könnte trotzdem gehen
+	// certificate: Die Karte zeigt dieses Zertifikat, erwartet war ein anderes.
+	certificate string
 }
 
 func (e cardError) Error() string { return e.text }
@@ -28,10 +30,19 @@ func refused(err error) bool { var e cardError; return !errors.As(err, &e) || !e
 func Measure(ctx context.Context, in map[string]string) Reading {
 	m, err := read(ctx, in)
 	if err != nil {
-		// Ob die Hardware in Ordnung ist, weiß dann niemand. Ein Ausfall ist das nicht.
-		return Reading{Message: err.Error(), Values: map[string]float64{}, Status: Unknown}
+		return failed(err)
 	}
 	return judge(m, in, time.Now().UTC(), time.Local)
+}
+
+func failed(err error) Reading {
+	var known cardError
+	if errors.As(err, &known) && known.certificate != "" {
+		// Das muss sich jemand ansehen, also gleich eine Warnung. Den neuen Fingerabdruck liest der Server aus der letzten Zeile.
+		return Reading{Message: known.text, Values: map[string]float64{}, Status: Warning, Detail: certificateLine + known.certificate}
+	}
+	// Ob die Hardware in Ordnung ist, weiß dann niemand. Ein Ausfall ist das nicht.
+	return Reading{Message: err.Error(), Values: map[string]float64{}, Status: Unknown}
 }
 
 func read(ctx context.Context, in map[string]string) (*machine, error) {

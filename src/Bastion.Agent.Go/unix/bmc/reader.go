@@ -4,6 +4,7 @@ package bmc
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 )
@@ -66,7 +67,10 @@ func (r *redfish) expanded(path, area string) page {
 }
 
 // members sind alle Einträge einer Liste. Wo die Karte es kann, kommen sie in einem Stück, sonst einzeln.
-func (r *redfish) members(path, area string, most int) []page {
+func (r *redfish) members(path, area string, most int) []page { return r.some(path, area, most, false) }
+
+// some liest bei whole nur, was am Stück kommt. Einzelne Seiten fragt Bastion dann nicht ab.
+func (r *redfish) some(path, area string, most int, whole bool) []page {
 	if path == "" {
 		return nil
 	}
@@ -77,7 +81,9 @@ func (r *redfish) members(path, area string, most int) []page {
 			if len(list) >= most {
 				break
 			}
-			if member.fields() <= 1 {
+			if member.fields() <= 1 && whole {
+				continue
+			} else if member.fields() <= 1 {
 				member = r.page(member.link(), area)
 			}
 			if member.object() {
@@ -256,7 +262,8 @@ func (r *redfish) summary(system page) {
 
 // ---- Arbeitsspeicher und Prozessoren ----
 
-// pieces fragt die einzelnen Riegel nur ab, wenn die Zusammenfassung fehlt oder etwas meldet. Bei manchen Servern wären es 48 Seiten.
+// pieces sind die einzelnen Riegel und Prozessoren, wenn die Karte sie am Stück liefert. Sonst wären es bei manchen Servern 48 Seiten, die fragt Bastion nur ab,
+// wenn die Zusammenfassung fehlt oder etwas meldet.
 func (r *redfish) pieces(system page, field, summary, kind, area string) {
 	total := system.at(summary)
 	known := either(rollup(total), total.str("Status", "Health"))
@@ -264,30 +271,32 @@ func (r *redfish) pieces(system page, field, summary, kind, area string) {
 	if kind == kMemory {
 		value = with(total.num("TotalSystemMemoryGiB"), "GB")
 	}
-	if known != "" && rate(known) == fine {
-		r.m.add(part{kind: kind, value: value})
-		return
-	}
-	before := len(r.m.parts)
-	for _, p := range r.members(system.link(field), area, mostMembers) {
-		l, here := health(p)
-		size := p.num("CapacityMiB")
-		// Leere Steckplätze stehen bei iLO 4 als „NotPresent“ in der Liste.
-		if slot := p.str("DIMMStatus"); !here || slot == "NotPresent" || slot == "Unknown" || kind == kMemory && size != nil && *size == 0 {
-			continue
-		}
-		about := p.str("Model")
-		if kind == kMemory {
-			about = ""
-			if mib := first(size, p.num("SizeMB")); mib != nil {
-				about = show(*mib/1024) + " GB"
+	good := known != "" && rate(known) == fine
+	start := len(r.m.parts)
+	if !good || r.expand != "" {
+		for _, p := range r.some(system.link(field), area, mostMembers, good) {
+			l, here := health(p)
+			size := p.num("CapacityMiB")
+			// Leere Steckplätze stehen bei iLO 4 als „NotPresent“ in der Liste.
+			if slot := p.str("DIMMStatus"); !here || slot == "NotPresent" || slot == "Unknown" || kind == kMemory && size != nil && *size == 0 {
+				continue
 			}
+			about, note := p.str("Model"), ""
+			if kind == kMemory {
+				about = ""
+				if mib := first(size, p.num("SizeMB")); mib != nil {
+					about = show(*mib/1024) + " GB"
+				}
+				if number := p.str("PartNumber"); number != "" {
+					note = joined(" ", p.str("Manufacturer"), number)
+				}
+			}
+			own := p.str("Oem", "Hpe", "DIMMStatus")
+			r.m.add(part{kind: kind, name: either(p.str("DeviceLocator"), p.str("SocketLocator"), p.str("Socket"), p.str("Name"), p.str("Id")), level: l,
+				state: when(own == "Degraded" || own == "DegradedError", "Fehler gemeldet"), value: about, note: note})
 		}
-		own := p.str("Oem", "Hpe", "DIMMStatus")
-		r.m.add(part{kind: kind, name: either(p.str("DeviceLocator"), p.str("SocketLocator"), p.str("Socket"), p.str("Name"), p.str("Id")), level: l,
-			state: when(own == "Degraded" || own == "DegradedError", "Fehler gemeldet"), value: about})
 	}
-	if len(r.m.parts) == before && total.object() {
+	if len(r.m.parts) == start && total.object() {
 		r.m.add(part{kind: kind, value: value})
 	}
 	r.m.sum(kind, "", rate(known), "")
@@ -297,6 +306,7 @@ func (r *redfish) pieces(system page, field, summary, kind, area string) {
 
 func (r *redfish) storage(system page) {
 	const area = "Laufwerke"
+	start := len(r.m.parts)
 	all := func(path string) []page { return r.members(path, area, mostMembers) }
 	found := all(system.link("Storage"))
 	for _, s := range found {
@@ -306,14 +316,17 @@ func (r *redfish) storage(system page) {
 		}
 		for _, c := range controllers {
 			if l, here := health(c); here {
-				r.m.add(part{kind: kController, name: either(c.str("Name"), c.str("Model"), s.str("Name")), level: l})
+				name, model := c.str("Name"), c.str("Model")
+				r.m.add(part{kind: kController, name: either(name, model, s.str("Name")), level: l, note: when(name != "" && model != name, model)})
 			}
 		}
 		for _, d := range r.linked(s.list("Drives"), area) {
 			r.drive(d)
 		}
 		for _, v := range all(s.link("Volumes")) {
-			r.volume(v)
+			if p, here := volume(v); here {
+				r.m.add(p)
+			}
 		}
 		if l, here := health(s); here && len(controllers) == 0 {
 			r.m.sum(kController, s.str("Name"), l, "")
@@ -328,21 +341,60 @@ func (r *redfish) storage(system page) {
 			}
 		}
 	}
-	// iLO 4 und 5 führen Smart-Array-Controller nur an eigener Stelle.
+	r.smart(system, start, area)
+	r.drives(start)
+}
+
+// smart liest Smart-Array-Controller. iLO 4 und 5 führen sie an eigener Stelle, iLO 5 manche zusätzlich auch wie alle anderen.
+// Ab start stehen in der Liste die Bauteile dieses Servers.
+func (r *redfish) smart(system page, start int, area string) {
 	own := either(system.link("Oem", "Hpe", "Links", "SmartStorage"), system.link("Oem", "Hp", "Links", "SmartStorage"), system.link("Oem", "Hp", "links", "SmartStorage"))
 	if own == "" {
 		return
 	}
-	smart := r.page(own, area)
-	for _, array := range all(either(smart.link("Links", "ArrayControllers"), smart.link("links", "ArrayControllers"))) {
+	// Was schon in der Liste steht. Jedes davon passt nur einmal.
+	var open []int
+	for i := start; i < len(r.m.parts); i++ {
+		open = append(open, i)
+	}
+	join := func(p part, same func(part) bool) {
+		p = p.tidy()
+		at := slices.IndexFunc(open, func(i int) bool { return r.m.parts[i].kind == p.kind && same(r.m.parts[i]) })
+		if at < 0 {
+			r.m.add(p)
+			return
+		}
+		known := &r.m.parts[open[at]]
+		open = slices.Delete(open, at, at+1)
+		*known = known.worse(p)
+		known.serial = either(known.serial, p.serial)
+	}
+	all := func(path string) []page { return r.members(path, area, mostMembers) }
+	pages := r.page(own, area)
+	for _, array := range all(either(pages.link("Links", "ArrayControllers"), pages.link("links", "ArrayControllers"))) {
+		model, name := array.str("Model"), array.str("Name")
 		if l, here := health(array); here {
-			r.m.add(part{kind: kController, name: either(array.str("Model"), array.str("Name")), level: l, serial: array.str("SerialNumber")})
+			mine := func(text string) bool { return text != "" && (core(text) == core(model) || core(text) == core(name)) }
+			join(part{kind: kController, name: either(model, name), level: l, serial: array.str("SerialNumber")}, func(o part) bool { return mine(o.name) || mine(o.note) })
 		}
 		for _, d := range all(either(array.link("Links", "PhysicalDrives"), array.link("links", "PhysicalDrives"))) {
 			r.drive(d)
 		}
+		// Beide Stellen benennen denselben Verbund nicht immer gleich, dann verraten ihn Art und Größe.
 		for _, v := range all(either(array.link("Links", "LogicalDrives"), array.link("links", "LogicalDrives"))) {
-			r.volume(v)
+			p, here := volume(v)
+			if !here {
+				continue
+			}
+			named := func(o part) bool { return core(o.name) == core(p.name) }
+			alike := func(o part) bool {
+				return o.size != nil && p.size != nil && *o.size > 0 && math.Abs(*o.size-*p.size) < *o.size*.02 && o.value == p.value
+			}
+			if slices.ContainsFunc(open, func(i int) bool { return r.m.parts[i].kind == kVolume && named(r.m.parts[i]) }) {
+				join(p, named)
+			} else {
+				join(p, alike)
+			}
 		}
 	}
 }
@@ -353,15 +405,42 @@ func (r *redfish) drive(d page) {
 		return
 	}
 	soon := d.yes("FailurePredicted") || slices.ContainsFunc(d.list("DiskDriveStatusReasons"), func(p page) bool { return strings.Contains(strings.ToLower(p.str()), "predictive") })
-	// iLO nennt, wie viel verbraucht ist, alle anderen, was noch bleibt.
-	life := d.num("PredictedMediaLifeLeftPercent")
-	if used := d.num("SSDEnduranceUtilizationPercentage"); life == nil && used != nil {
+	state := when(l == bad, "ausgefallen")
+	if soon {
+		l, state = max(l, warn), "Ausfall angekündigt"
+	}
+	// So stuft HPE den Verschleiß ein.
+	wear := either(d.str("Oem", "Hpe", "WearStatus"), d.str("WearStatus"))
+	worn, why := fine, ""
+	switch wear {
+	case "SSDWearOut":
+		worn, why = bad, "verschlissen"
+	case "TwoPercentThreshold":
+		worn, why = bad, "Restlebensdauer unter 2 %"
+	case "FivePercentThreshold":
+		worn, why = warn, "Restlebensdauer unter 5 %"
+	case "FiftySixDayThreshold":
+		worn, why = warn, "in weniger als 56 Tagen verschlissen"
+	}
+	if worn > l {
+		l, state = worn, why
+	}
+	// HPE nennt auch, wie viel verbraucht ist, alle anderen nur, was noch bleibt.
+	life, used := d.num("PredictedMediaLifeLeftPercent"), d.num("SSDEnduranceUtilizationPercentage")
+	if (life == nil || *life == 0) && used != nil {
 		life = new(max(0, 100-*used))
 	}
-	if life != nil && either(d.str("MediaType"), "SSD") == "SSD" {
-		r.m.lifeAt(*life)
-	} else {
+	if either(d.str("MediaType"), "SSD") != "SSD" {
 		life = nil
+	}
+	place := d.str("Location")
+	if list := d.list("Location"); place == "" && len(list) > 0 {
+		place = list[0].str("Info")
+	}
+	place = either(place, d.str("PhysicalLocation", "PartLocation", "ServiceLabel"), d.str("PhysicalLocation", "Info"))
+	// „Port=1I:Box=1:Bay=1“
+	if strings.Contains(place, "=") {
+		place = strings.NewReplacer("=", " ", ":", " ").Replace(place)
 	}
 	size := d.num("CapacityGB")
 	if n := d.num("CapacityBytes"); n != nil {
@@ -369,25 +448,77 @@ func (r *redfish) drive(d page) {
 	} else if n := d.num("CapacityMiB"); size == nil && n != nil {
 		size = new(*n * 1.048576 / 1000)
 	}
-	state := when(l == bad, "ausgefallen")
-	if soon {
-		l, state = max(l, warn), "Ausfall angekündigt"
+	name, model := either(d.str("Location"), d.str("Name"), d.str("Id")), d.str("Model")
+	p := part{
+		kind: kDrive, name: name, level: l, state: state, value: sized(size), serial: d.str("SerialNumber"),
+		life: life, doubt: life != nil && *life == 0 && used == nil && l == fine, unworn: wear == "OK", place: when(place != name, place), note: when(model != name, model),
+	}.tidy()
+	at := slices.IndexFunc(r.m.parts, func(o part) bool { return p.serial != "" && o.kind == kDrive && o.serial == p.serial })
+	if at < 0 {
+		r.m.add(p)
+		return
 	}
-	r.m.add(part{kDrive, either(d.str("Location"), d.str("Name"), d.str("Id")), l, state, sizes(size, life), d.str("SerialNumber")})
+	// Auf dem zweiten Weg steht manchmal, was auf dem ersten fehlt.
+	known := &r.m.parts[at]
+	*known = known.worse(p)
+	if p.life != nil && (known.life == nil || known.doubt) {
+		known.life, known.doubt = p.life, p.doubt
+	}
+	known.unworn = known.unworn || p.unworn
+	known.place = either(known.place, when(place != known.name, place))
+	known.note = either(known.note, p.note)
 }
 
-func (r *redfish) volume(v page) {
+// drives läuft, wenn alle Wege gelesen sind. Erst dann steht fest, wie die Laufwerke heißen und welche Angaben zum Verschleiß stimmen.
+func (r *redfish) drives(start int) {
+	count, number := map[string]int{}, map[string]int{}
+	for _, p := range r.m.parts[start:] {
+		if p.kind == kDrive {
+			count[p.name]++
+		}
+	}
+	for i := range r.m.parts[start:] {
+		p := &r.m.parts[start+i]
+		if p.kind != kDrive {
+			continue
+		}
+		// Manche Karten nennen nur die Bauart, dann unterscheidet sie der Steckplatz.
+		if name := p.name; count[name] > 1 {
+			number[name]++
+			if p.place != "" {
+				p.name, p.place, p.note = p.place, "", name
+			} else {
+				p.name = strings.TrimSpace(fmt.Sprintf("%s %d", name, number[name]))
+			}
+		}
+		// Nicht jede Karte kennt die Werte jeder SSD, manche melden dann 0 %. Solange sonst nichts dafür spricht, ist das kein Ausfall.
+		if p.doubt && p.unworn {
+			p.life, p.note = nil, joined(" · ", p.note, "meldet 0 % Restlebensdauer, gilt laut Karte aber nicht als verschlissen")
+		} else if p.doubt && p.level == fine {
+			p.life, p.level, p.state = nil, warn, "meldet 0 % Restlebensdauer, sonst in Ordnung"
+		}
+	}
+}
+
+func volume(v page) (part, bool) {
 	l, here := health(v)
 	if !here {
-		return
+		return part{}, false
 	}
 	var work page
 	if list := v.list("Operations"); len(list) > 0 {
 		work = list[0]
 	}
-	raid := v.str("VolumeType")
-	if n := v.str("Raid"); n != "" {
-		raid = "RAID " + n
+	// „RAID1“, „1“ und „RAID 1“ sind dasselbe.
+	raid := either(v.str("RAIDType"), before("RAID", v.str("Raid")), v.str("VolumeType"))
+	if startsWith(raid, "RAID") && len(raid) > 4 && raid[4] >= '0' && raid[4] <= '9' {
+		raid = "RAID " + raid[4:]
+	}
+	var size *float64
+	if n := v.num("CapacityBytes"); n != nil {
+		size = new(*n / 1e9)
+	} else if n := v.num("CapacityMiB"); n != nil {
+		size = new(*n * 1.048576 / 1000)
 	}
 	state := "ausgefallen"
 	if l == warn {
@@ -399,7 +530,7 @@ func (r *redfish) volume(v page) {
 			state += ", " + show(*done) + " %"
 		}
 	}
-	r.m.add(part{kind: kVolume, name: either(v.str("LogicalDriveName"), v.str("DisplayName"), v.str("Name"), v.str("Id")), level: l, state: state, value: either(v.str("RAIDType"), raid)})
+	return part{kind: kVolume, name: either(v.str("LogicalDriveName"), v.str("DisplayName"), v.str("Name"), v.str("Id")), level: l, state: state, value: joined(", ", raid, sized(size)), size: size}.tidy(), true
 }
 
 // ---- Gehäuse ----
@@ -524,7 +655,7 @@ func (r *redfish) supplies(supplies []page) {
 		if volts := p.num("LineInputVoltage"); volts != nil && *volts == 0 {
 			state = "kein Strom"
 		}
-		r.m.add(part{kind: kPower, name: name, level: l, state: state, value: with(first(p.num("PowerOutputWatts"), p.num("LastPowerOutputWatts"), p.num("PowerInputWatts")), "W")})
+		r.m.add(part{kind: kPower, name: name, level: l, state: state, value: with(first(p.num("PowerOutputWatts"), p.num("LastPowerOutputWatts"), p.num("PowerInputWatts")), "W"), note: p.str("Model")})
 	}
 }
 

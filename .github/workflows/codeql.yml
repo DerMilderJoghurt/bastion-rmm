@@ -68,6 +68,7 @@ jobs:
         run: |
           for os in linux darwin freebsd; do
             CGO_ENABLED=0 GOOS=$os go build -o /dev/null .
+            CGO_ENABLED=0 GOOS=$os go build -o /dev/null ./sensor
           done
 
       - uses: github/codeql-action/analyze@v4
