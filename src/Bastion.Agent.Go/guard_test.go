@@ -194,15 +194,16 @@ func TestGuardScript(t *testing.T) {
 	if got := run(); got != "watch\n" {
 		t.Errorf("fremder Prozess mit derselben Nummer: %q", got)
 	}
-	sleeper, err := exec.LookPath("sleep")
+	// Als Agent dient eine Kopie dieses Testprogramms. Eine Kopie von sleep endet sofort, wo sich ein Programm alle Befehle teilt (BusyBox, Ubuntu 26.04).
+	self, err := os.Executable()
 	if err != nil {
 		t.Skip()
 	}
-	// Eine Kopie von sleep unter dem Namen des Agents. Bei BusyBox hinge das Verhalten am Namen.
-	data, _ := os.ReadFile(sleeper)
+	data, _ := os.ReadFile(self)
 	fake := filepath.Join(t.TempDir(), programName)
 	_ = os.WriteFile(fake, data, 0o755)
-	cmd := exec.Command(fake, "30")
+	cmd := exec.Command(fake, "-test.run=^TestGuardSleeper$")
+	cmd.Env = append(os.Environ(), "BASTION_TEST_SLEEPER=1")
 	if cmd.Start() != nil {
 		t.Skip()
 	}
@@ -212,6 +213,14 @@ func TestGuardScript(t *testing.T) {
 	if got := run(); got != "" {
 		t.Errorf("Agent läuft: %q", got)
 	}
+}
+
+// TestGuardSleeper ist kein Test, sondern der Prozess, den TestGuardScript für den Agent hält.
+func TestGuardSleeper(t *testing.T) {
+	if os.Getenv("BASTION_TEST_SLEEPER") == "" {
+		t.Skip()
+	}
+	time.Sleep(30 * time.Second)
 }
 
 func TestCallers(t *testing.T) {
