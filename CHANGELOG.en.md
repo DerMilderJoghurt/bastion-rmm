@@ -3,6 +3,14 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.96.1] - 2026-12-27
+
+Agent version: 0.93.0, Bastion Connect: 1.17.2 (both unchanged).
+
+### Changed
+- **SNMP-MIBs**: All manufacturer groups are collapsed at first. The browser remembers which ones you expand. When you filter or sort, all matches are still visible.
+- The "Select all" checkbox there only selects MIBs in expanded groups. This way you do not delete anything that is not visible.
+
 ## [0.96.0] - 2026-12-27
 
 Agent version: 0.93.0 (new), Bastion Connect: 1.17.2 (unchanged). AI commands only run on a device once agent 0.93.0 is installed there.

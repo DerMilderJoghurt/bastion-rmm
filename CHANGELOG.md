@@ -3,6 +3,14 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.96.1] - 2026-12-27
+
+Agent-Version: 0.93.0, Bastion Connect: 1.17.2 (beide unverändert).
+
+### Geändert
+- **SNMP-MIBs**: Die Gruppen der Hersteller sind zuerst alle zugeklappt. Welche du aufklappst, merkt sich der Browser. Beim Filtern und Sortieren sind weiter alle Treffer zu sehen.
+- Das Kästchen „Alle markieren“ wählt dort nur MIBs aus aufgeklappten Gruppen. So löschst du nichts, was gerade nicht zu sehen ist.
+
 ## [0.96.0] - 2026-12-27
 
 Agent-Version: 0.93.0 (neu), Bastion Connect: 1.17.2 (unverändert). KI-Befehle laufen auf einem Gerät erst, wenn dort Agent 0.93.0 installiert ist.

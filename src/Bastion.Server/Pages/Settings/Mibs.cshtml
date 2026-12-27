@@ -23,10 +23,10 @@ else
             @foreach (var group in Model.Rows.GroupBy(r => r.Vendor))
             {
                 var missing = group.Count(r => r.Status.Missing.Count > 0);
-                <tr class="cf-group mib-group" data-mib-group="@group.Key"><td colspan="9"><button type="button" class="link-button" aria-expanded="true">@Ico("M6 9l6 6 6-6")<strong>@(group.Key == Bastion.Server.Snmp.MibVendors.General ? "Allgemein" : Data(group.Key))</strong></button> <span class="badge">@group.Count()</span>@if (missing > 0) { <span class="badge warn">@(missing == 1 ? "Bei einer fehlt ein Modul" : $"Bei {missing} fehlen Module")</span> }</td></tr>
+                <tr class="cf-group mib-group" data-mib-group="@group.Key"><td colspan="9"><button type="button" class="link-button" aria-expanded="false">@Ico("M6 9l6 6 6-6")<strong>@(group.Key == Bastion.Server.Snmp.MibVendors.General ? "Allgemein" : Data(group.Key))</strong></button> <span class="badge">@group.Count()</span>@if (missing > 0) { <span class="badge warn">@(missing == 1 ? "Bei einer fehlt ein Modul" : $"Bei {missing} fehlen Module")</span> }</td></tr>
             @foreach (var m in group)
             {
-                <tr class="row-link" data-module="@m.Module" data-vendor="@m.Vendor" data-manual="@(m.Manual ? "1" : "0")" tabindex="0">
+                <tr class="row-link mib-closed" data-module="@m.Module" data-vendor="@m.Vendor" data-manual="@(m.Manual ? "1" : "0")" tabindex="0">
                     <td class="sel"></td><td><strong>@m.File</strong></td><td class="mono">@m.Module</td><td>@(m.Vendor == Bastion.Server.Snmp.MibVendors.General ? "Allgemein" : Data(m.Vendor))</td><td>@Numbers.Here(m.Status.Symbols)</td>
                     <td data-filter="@(m.Status.Missing.Count > 0 ? "Modul fehlt" : m.Status.Open > 0 ? "Unvollständig" : "Bereit")">
                         @if (m.Status.Missing.Count > 0) { <span class="badge warn">@(m.Status.Missing.Count == 1 ? "1 Modul fehlt" : $"{m.Status.Missing.Count} Module fehlen")</span><div class="muted fine">@string.Join(", ", m.Status.Missing)</div> }

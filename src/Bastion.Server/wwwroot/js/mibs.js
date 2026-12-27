@@ -98,26 +98,26 @@
         tr.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target === tr) show(tr.dataset.module); });
     });
 
-    // ---- Gruppen nach Hersteller (ab 0.96.0) ----
+    // ---- Gruppen nach Hersteller (ab 0.96.0), zuerst alle zugeklappt (ab 0.96.1) ----
     const list = document.querySelector('[data-mib-list]');
     if (!list) return;
-    const Closed = 'bastion-mib-groups', heads = [...list.querySelectorAll('[data-mib-group]')], mibs = [...list.querySelectorAll('tr[data-module]')];
-    let closed = new Set();
-    try { closed = new Set(JSON.parse(localStorage.getItem(Closed)) || []); } catch { }
+    const Open = 'bastion-mib-open', heads = [...list.querySelectorAll('[data-mib-group]')], mibs = [...list.querySelectorAll('tr[data-module]')];
+    let opened = new Set();
+    try { opened = new Set(JSON.parse(localStorage.getItem(Open)) || []); } catch { }
     /** Sortiert oder gefiltert gibt es keine zugeklappten Gruppen, sonst fehlten Treffer. */
     function groups() {
         const t = window.bastionFilter.of(list), filtered = Object.keys(t?.read() ?? {}).length > 0, flat = filtered || !!t?.sorted;
-        for (const tr of mibs) tr.classList.toggle('mib-closed', !flat && closed.has(tr.dataset.vendor));
+        for (const tr of mibs) tr.classList.toggle('mib-closed', !flat && !opened.has(tr.dataset.vendor));
         for (const h of heads) {
-            const name = h.dataset.mibGroup, open = flat || !closed.has(name);
+            const name = h.dataset.mibGroup, open = flat || opened.has(name);
             h.querySelector('button').setAttribute('aria-expanded', open);
             h.hidden = filtered && !mibs.some(tr => tr.dataset.vendor === name && !tr.classList.contains('cf-out'));
         }
     }
     for (const h of heads) h.querySelector('button').addEventListener('click', () => {
         const name = h.dataset.mibGroup;
-        if (!closed.delete(name)) closed.add(name);
-        try { localStorage.setItem(Closed, JSON.stringify([...closed])); } catch { }
+        if (!opened.delete(name)) opened.add(name);
+        try { localStorage.setItem(Open, JSON.stringify([...opened])); } catch { }
         groups();
     });
     for (const kind of ['bastion:filter', 'bastion:sort']) list.addEventListener(kind, groups);

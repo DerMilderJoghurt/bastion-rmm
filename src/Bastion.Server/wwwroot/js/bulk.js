@@ -24,8 +24,8 @@
 
         function check(label) { const c = el('input'); c.type = 'checkbox'; c.setAttribute('aria-label', label); return c; }
         const boxes = () => [...root.querySelectorAll('input[data-bulk-pick]')];
-        /** Was der Filter ausblendet, zählt nicht mit. */
-        const shown = b => !b.disabled && !b.closest('.cf-out, [hidden]');
+        /** Was der Filter oder eine zugeklappte Gruppe ausblendet, zählt nicht mit. */
+        const shown = b => !b.disabled && !b.closest('.cf-out, .mib-closed, [hidden]');
 
         drop.type = none.type = 'button';
         drop.innerHTML = Trash + upper(verb);
