@@ -57,7 +57,7 @@ homeassistant/      App „Bastion Agent“ für Home Assistant OS, repository.y
 
 1. **Registrierung** (einmalig): `POST /api/agent/register` mit dem Enrollment-Token. Der Server legt das Gerät an und gibt eine Agent-ID und ein zufälliges Agent-Geheimnis (256 Bit) zurück. Der Server speichert nur den SHA-256-Hash des Geheimnisses.
 2. **Verbindung**: Der Agent baut eine **ausgehende** WebSocket-Verbindung (SignalR) zu `/hubs/agent` auf und meldet sich mit ID und Geheimnis in HTTP-Headern an. Es muss also nur der Server von außen erreichbar sein (Port 443), beim Kunden ist keine Portfreigabe nötig.
-3. **Betrieb**: Heartbeat alle 30 Sekunden, Inventar beim Verbinden und einmal pro Stunde (ab Agent 0.72.0 einstellbar von 15 Minuten bis einmal am Tag, Einstellungen → „Überwachung“). Über dieselbe Verbindung kann der Server den Agent später direkt ansprechen (Skripte, Fernwartung).
+3. **Betrieb**: Heartbeat alle 30 Sekunden, Inventar beim Verbinden und einmal pro Stunde (ab Agent 0.72.0 einstellbar von 15 Minuten bis einmal am Tag, Einstellungen → „Inventar & Aufträge“). Über dieselbe Verbindung kann der Server den Agent später direkt ansprechen (Skripte, Fernwartung).
 4. Bricht die Verbindung ab, verbindet sich der Agent mit wachsendem Abstand und etwas Zufall neu. Kennt der Server den Agent nicht mehr (Gerät gelöscht), verwirft der Agent seine Zugangsdaten und registriert sich mit dem Enrollment-Token neu.
 
 ### Bildschirm-Fernwartung
@@ -110,7 +110,7 @@ Ein Check gehört zu einem Gerät, einem Netzwerkgerät oder einem Check-Paket (
 - **Bestätigt und zurückgestellt**: Solche Alarme zählen nirgends mehr, weder in Kacheln noch in Zahlen oder Punkten. Ist die Frist beim Zurückstellen vorbei und das Problem noch da, zählen sie wieder.
 - **Papierkorb** (ab 0.79.0): Gelöschte Checks liegen ohne zeitliche Grenze im Papierkorb ihres Geräts, alle zusammen unter Einstellungen → „Sensoren & Checks“ (`Checks/CheckTrash.cs`). Sie messen nichts, bis jemand sie wiederherstellt. Ein Check aus einem Paket koppelt sich erst ab, wenn die Bearbeitung gespeichert ist.
 - **Inbetriebnahme** (ab 0.80.0, `Customers/Commissioning.cs`): Ist ein Kunde oder Standort „In Einrichtung“, bekommen seine Geräte keine Checks, und offene Alarme schließen. Nach dem Scharfschalten beginnt jeder Check von vorn. Dafür gibt es ein eigenes Recht.
-- **Ausnahmen**: Kunden, Standorte, Geräte, Zuweisungen und Tags nimmt man je Check-Paket aus oder für alle Pakete und Zuweisungen unter Einstellungen → „Zuweisungen“.
+- **Ausnahmen**: Kunden, Standorte, Geräte, Zuweisungen und Tags nimmt man je Check-Paket aus oder für alle Pakete und Zuweisungen unter Einstellungen → „Globale Ausnahmen“.
 - **Sensoren** (ab 0.83.0): Ping, Leitungsqualität, Dienst und Port, Zertifikat, DNS und DHCP misst der Agent (`src/Bastion.Sensors.*`, bei Linux, Mac und kleinen Geräten `src/Bastion.Agent.Go/unix/checks`). Die übrigen wertet der Server aus dem aus, was er über das Gerät schon gelesen hat (`Checks/Server`), etwa Schnittstellen, Speicher, USV oder Firmware. Kann ein Gerät etwas nicht, zeigt der Check „Nicht verfügbar“ und öffnet keinen Alarm.
 - **Abhängigkeiten** (`Topology/Dependencies.cs`): Fällt ein Router oder Switch aus, öffnet nur er einen Alarm. Woran ein Gerät hängt, erkennt Bastion am Gateway und an den Anschlüssen der Switches, von Hand lässt es sich am Gerät ändern. Antwortet hinter dem Gerät noch jemand, gilt es nicht als ausgefallen.
 - **Wartungsfenster** (`Customers/MaintenanceWindows.cs`): schalten den Wartungsmodus zu festen Zeiten ein. Das Ende steht am Wartungsmodus selbst, er endet also auch, wenn Bastion gerade nicht läuft.
@@ -323,7 +323,7 @@ Proxmox- und Hyper-V-Hosts melden ihre Gäste mit dem Inventar. `Virtual/VmGuest
 
 ### Netzwerkscan
 
-„Netzwerkscan“ im Menü „Werkzeuge“ sucht vom Gerät aus nach anderen Geräten in dessen Netz (`src/Bastion.Agent/Discovery`). Der Agent pingt die Adressen an, liest die ARP-Tabelle, fragt Namen per DNS und NetBIOS ab und prüft die TCP-Ports aus Einstellungen, Netzwerk. Durchsucht werden Netze bis /22 oder eigene IP-Bereiche mit zusammen höchstens 2048 Adressen. Den Hersteller bestimmt der Server aus der MAC-Adresse (`src/Bastion.Server/Discovery`). Gespeichert wird je Gerät der letzte Scan. Er startet nie von allein und braucht das Recht „VPN ins Agent-Netzwerk und Netzwerkscan“.
+„Netzwerkscan“ im Menü „Werkzeuge“ sucht vom Gerät aus nach anderen Geräten in dessen Netz (`src/Bastion.Agent/Discovery`). Der Agent pingt die Adressen an, liest die ARP-Tabelle, fragt Namen per DNS und NetBIOS ab und prüft die TCP-Ports aus Einstellungen → „Kategorien & Ports“. Durchsucht werden Netze bis /22 oder eigene IP-Bereiche mit zusammen höchstens 2048 Adressen. Den Hersteller bestimmt der Server aus der MAC-Adresse (`src/Bastion.Server/Discovery`). Gespeichert wird je Gerät der letzte Scan. Er startet nie von allein und braucht das Recht „VPN ins Agent-Netzwerk und Netzwerkscan“.
 
 ### Netzwerkgeräte
 
@@ -362,7 +362,7 @@ Unter Einstellungen → „Branding“ stehen Name, Farben und Logo der eigenen 
 
 ### Sprache
 
-Bastion gibt es auf Deutsch und Englisch. Die Vorgabe steht unter Einstellungen → „Sprache“ (nach der Installation Deutsch, „Wie im Browser“ geht auch), jeder Benutzer kann unter „Mein Konto“ eine andere Sprache und ein anderes Datumsformat wählen. Agent-Fenster, Chat und Bastion Connect richten sich nach der Sprache des Geräts. Die Ausgaben der Installationsskripte sind deutsch.
+Bastion gibt es auf Deutsch und Englisch. Die Vorgabe steht unter Einstellungen → „Sprache & Zeit“ (nach der Installation Deutsch, „Wie im Browser“ geht auch), jeder Benutzer kann unter „Mein Konto“ eine andere Sprache und ein anderes Datumsformat wählen. Agent-Fenster, Chat und Bastion Connect richten sich nach der Sprache des Geräts. Die Ausgaben der Installationsskripte sind deutsch.
 
 Je Sprache gibt es eine JSON-Datei: links der deutsche Text, rechts die Übersetzung. Sie lässt sich herunterladen, ändern und wieder hochladen, mit der leeren Vorlage auch für eine neue Sprache. Eigene Texte bleiben bei Updates erhalten. Was fehlt, bleibt deutsch und wird auf der Seite aufgelistet.
 
@@ -449,7 +449,7 @@ Dateien und „schreibt gerade“ gibt es ab Agent 0.75.0 und Bastion Connect 1.
 
 ### Suche
 
-Strg+K fragt `/api/search` (`Search/SearchEndpoint.cs`) und liefert nur, was der Benutzer sehen darf. Einzelne Einstellungen stehen in `Search/SettingsIndex.cs`. Eine neue Einstellung ist dort eine Zeile, ein Test prüft, dass es das Ziel auf der Seite gibt.
+Strg+K fragt `/api/search` (`Search/SearchEndpoint.cs`) und liefert nur, was der Benutzer sehen darf. Einzelne Einstellungen stehen in `Search/SettingsIndex.cs`. Eine neue Einstellung ist dort eine Zeile, ein Test prüft, dass es das Ziel auf der Seite gibt. Welche Seite in welcher Gruppe steht, legt `Search/SettingsMenu.cs` fest. Menü, Übersicht, Pfad und Suche lesen diese eine Liste.
 
 Die Bereiche nach „/“ stehen in `Search/SearchAreas.cs`, je Bereich ein Eintrag mit Recht, Symbol und Stufe. Gesucht wird in drei Stufen gleichzeitig: Kunden und Geräte stehen sofort da, langsamere Bereiche kommen dazu. Software, Dienste, Inventar und Activity Feed brauchen drei Zeichen, im Activity Feed zählen die letzten 20.000 Einträge. Ob ein Bereich zur normalen Suche und ins Menü gehört, stellt jeder Benutzer unter „Mein Konto“ ein. Geheimnisse wie Kennwörter, BitLocker-Schlüssel und Tokens durchsucht Bastion nicht.
 
@@ -528,7 +528,7 @@ Ab Agent 0.80.0 schickt der Agent es außerdem gepackt an den Server (`Services/
 
 Auf der Geräteseite unter **Gerät entfernen**. Mit Deinstallation bestätigt der Agent den Auftrag, der Server löscht das Gerät und der Agent startet ein kleines Skript, das Dienst, Programm und Daten entfernt. Offline-Geräte bleiben als „Wird entfernt“ stehen, bis sie sich melden, höchstens 7 Tage (`Bastion__RemovalGracePeriod`). Danach wird nur der Eintrag gelöscht.
 
-Ein Gerät gilt als **online**, wenn es eine offene Verbindung hat und der letzte Heartbeat höchstens 90 Sekunden alt ist. Fährt es kontrolliert herunter, meldet der Agent das vorher und es steht als **heruntergefahren** da. In der Verfügbarkeit hat diese Zeit eine eigene Farbe und zählt nicht als Ausfall. Ein Server, der ohne diese Meldung fehlt oder nach einem Neustart nicht zurückkommt, zeigt nach 5 Minuten eine **Warnung** und nach 10 Minuten eine **Störung**. Beide Zeiten stehen unter Einstellungen, Überwachung, ebenso die Gründe, bei denen „Neustart ausstehend“ erscheint (`Agents/RebootRules.cs`). Im Wartungsmodus und bei ausgeschalteter Überwachung am Server gibt es beides nicht.
+Ein Gerät gilt als **online**, wenn es eine offene Verbindung hat und der letzte Heartbeat höchstens 90 Sekunden alt ist. Fährt es kontrolliert herunter, meldet der Agent das vorher und es steht als **heruntergefahren** da. In der Verfügbarkeit hat diese Zeit eine eigene Farbe und zählt nicht als Ausfall. Ein Server, der ohne diese Meldung fehlt oder nach einem Neustart nicht zurückkommt, zeigt nach 5 Minuten eine **Warnung** und nach 10 Minuten eine **Störung**. Beide Zeiten stehen unter Einstellungen → „Ausfälle & Status“, ebenso die Gründe, bei denen „Neustart ausstehend“ erscheint (`Agents/RebootRules.cs`). Im Wartungsmodus und bei ausgeschalteter Überwachung am Server gibt es beides nicht.
 
 ### Benutzer, Rechte und Zwei-Faktor-Anmeldung
 
@@ -650,7 +650,7 @@ Plugin `os-caddy`, Anleitung: [docs.opnsense.org: Caddy](https://docs.opnsense.o
 | `BASTION_AGENT_AUTO_UPDATE` | Agents aktualisieren sich auf die freigegebene Version (Standard `true`) |
 | `BASTION_SOURCE_URL` | Ziel des Links „Quellcode“ in der Weboberfläche. Wer Bastion ändert und anderen bereitstellt, trägt sein Repository ein |
 | `DEMO_MODE` | `true` = öffentliche Demo mit erfundenen Daten, siehe [Demo](#demo) (Standard `false`) |
-| `TZ` | Zeitzone für Anzeige und Logs, solange unter Einstellungen → „Allgemein“ keine gewählt ist |
+| `TZ` | Zeitzone für Anzeige und Logs, solange unter Einstellungen → „Sprache & Zeit“ keine gewählt ist |
 
 ### Demo
 
@@ -728,7 +728,7 @@ Das Skript fragt einmal nach, mit `-Quiet` (Windows) oder `--yes` (Linux, Mac) n
 - RustDesk wird nur entfernt, wenn Bastion es installiert hat.
 - Aufgaben, die du mit Bastion angelegt hast, gehören zum Gerät und bleiben. Das Skript nennt sie am Ende.
 - Nach einer Neuinstallation bekommt das Gerät seinen alten Eintrag von selbst zurück (ab 0.91.0, `Agents/AutomaticReturn.cs`), wenn die MAC-Adresse und dazu die Seriennummer oder die Geräte-Kennung übereinstimmen, beide zum selben Kunden gehören und genau ein alter Eintrag passt, der offline ist. Das prüft Bastion nach jedem vollständigen Inventar in den ersten 24 Stunden. In jedem anderen Fall schlägt die Geräteseite den alten Eintrag zum Übernehmen vor, zum Beispiel bei geklonten VMs. Die Geräte-Kennung (ab 0.92.0) ist die UUID aus dem BIOS, unter Hyper-V die Kennung der VM. Linux-Geräte ohne eine, etwa LXC-Container und Raspberry Pis, melden ab Agent 0.92.0 eine aus `/etc/machine-id` abgeleitete, Docker-Container keine.
-- Seriennummer, Kennung und MAC-Adresse meldet der Agent selbst. Wer ein gültiges Installations-Token hat und diese Angaben eines Geräts kennt, das gerade aus ist, kann dessen Eintrag übernehmen. Wer das nicht möchte, schaltet es unter Einstellungen → „Allgemein“ aus. Jede Übernahme steht im Activity Feed.
+- Seriennummer, Kennung und MAC-Adresse meldet der Agent selbst. Wer ein gültiges Installations-Token hat und diese Angaben eines Geräts kennt, das gerade aus ist, kann dessen Eintrag übernehmen. Wer das nicht möchte, schaltet es unter Einstellungen → „Inventar & Aufträge“ aus. Jede Übernahme steht im Activity Feed.
 
 Vor dem Klonen einer VM den Datenordner löschen, sonst melden sich alle Klone mit denselben Zugangsdaten.
 

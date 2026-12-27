@@ -1115,7 +1115,7 @@ else
             }
             @if (Model.HiddenRebootReasons is { Count: > 0 } quiet)
             {
-                <p class="muted fine">Das Gerät meldet außerdem: @string.Join(", ", quiet). In den Einstellungen unter „Überwachung“ zählt das nicht als ausstehender Neustart.</p>
+                <p class="muted fine">Das Gerät meldet außerdem: @string.Join(", ", quiet). In den Einstellungen unter „Ausfälle &amp; Status“ zählt das nicht als ausstehender Neustart.</p>
             }
             @if (d.ScheduledRestartUtc is { } nextRestart)
             {

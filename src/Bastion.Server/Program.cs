@@ -159,6 +159,7 @@ builder.Services.AddSignalR(o =>
 builder.Services.AddSingleton<AgentConnectionTracker>();
 builder.Services.AddSingleton<OfflineSettings>();
 builder.Services.AddSingleton<Bastion.Server.Search.SettingsIndex>();
+builder.Services.AddScoped<Bastion.Server.Search.SettingsHints>();
 builder.Services.AddSingleton<RebootRules>();
 builder.Services.AddSingleton<InventorySettings>();
 builder.Services.AddSingleton<InventorySync>();
@@ -563,6 +564,8 @@ app.MapTunnelEndpoints();
 app.MapConnect();
 // Lesezeichen aus der Zeit vor den Rollen (bis 0.45.1).
 app.MapGet("/groups/{*rest}", () => Results.Redirect("/settings/roles")).RequireAuthorization();
+// Bis 0.96.1 hieß die Seite „Allgemein“. Wohin die Sprungmarken von damals gehören, weiß settings.js.
+app.MapGet("/settings/general", () => Results.Redirect("/settings/language")).RequireAuthorization();
 app.MapRazorPages();
 Bastion.Server.Api.ApiEndpoints.MapApi(app);
 Bastion.Server.Api.McpServer.MapMcp(app);

@@ -130,7 +130,7 @@ public sealed partial class TagStore(BastionDbContext db, AssignmentActions acti
         }
         foreach (var e in (await GlobalExceptions.LoadAsync(db, ct)).Where(e => e.Kind == "tag" && e.Tag is not null)) locks.Add(new(e.Tag!.Trim(), "Globale Ausnahmen", GlobalExceptions.Reach(e), "/settings/assignments"));
         foreach (var f in await db.CustomFields.AsNoTracking().Where(f => f.OnlyJson != null).OrderBy(f => f.Name).ToListAsync(ct))
-            foreach (var e in CustomFields.FieldReach.Of(f).Where(e => e.Kind == "tag" && e.Tag is not null)) locks.Add(new(e.Tag!.Trim(), $"Eigenes Feld „{f.Name}“", "unter „Nur bei“", "/settings"));
+            foreach (var e in CustomFields.FieldReach.Of(f).Where(e => e.Kind == "tag" && e.Tag is not null)) locks.Add(new(e.Tag!.Trim(), $"Eigenes Feld „{f.Name}“", "unter „Nur bei“", "/settings/fields"));
         return locks;
     }
 

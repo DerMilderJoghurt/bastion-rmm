@@ -39,7 +39,7 @@ public static class ApiLeftOut
         "/Demo GET", "/Devices/Autostart GET", "/Devices/Details GET", "/Devices/Events GET", "/Devices/Log GET*", "/Devices/Network GET", "/Devices/OpnSense GET", "/Devices/Registry GET", "/Index GET*", "/Infrastructure/Groups GET", "/Infrastructure/Index GET*",
         "/Infrastructure/Index POST Groups", "/Infrastructure/Index POST Values", "/Infrastructure/Search GET", "/Install*", "/Map GET", "/MikroTik/Index GET", "/NetDevices/Details GET", "/NetDevices/Form GET", "/NetDevices/MikroTik GET", "/OpnSense/Index GET", "/Security GET*",
         "/Security POST Folders", "/Settings/AgentTools GET State", "/Settings/AgentVersion GET State", "/Settings/Api GET", "/Settings/Api POST Create", "/Settings/Api POST Update", "/Settings/Api POST Revoke", "/Settings/Api POST Delete", "/Settings/Api POST Disconnect", "/Settings/Api POST Rename", "/Settings/Branding GET Colors",
-        "/Settings/Checks GET", "/Settings/DataSettings GET Feeds", "/Settings/Extensions POST CheckFile", "/Settings/FieldValue GET", "/Settings/Index GET*", "/Settings/Index POST Reach", "/Settings/MaintenanceLog GET", "/Settings/Sensors GET*", "/Settings/Tags GET*", "/Sites/Details GET",
+        "/Settings/Checks GET", "/Settings/Extensions POST CheckFile", "/Settings/FieldValue GET", "/Settings/Fields GET*", "/Settings/Fields POST Reach", "/Settings/Index GET", "/Settings/Inventory GET", "/Settings/MaintenanceLog GET", "/Settings/Sensors GET*", "/Settings/Tags GET*", "/Settings/Vulnerabilities GET", "/Settings/Vulnerabilities GET Feeds", "/Sites/Details GET",
         "/Sites/Outages GET Export", "/SoftwareTakeover GET", "/Start GET", "/Topology GET", "/Users/Index*",
     ];
 

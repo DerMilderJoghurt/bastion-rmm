@@ -265,11 +265,13 @@ public sealed class ApiRunner(ApiParameters parameters, IServiceScopeFactory sco
     /// <summary>Alle Einstellungen einer Seite. Jeder Block heißt wie das Ende des Wegs, über den man ihn ändert.</summary>
     private async Task<ApiResult> SettingsAsync(HttpContext outer, ResolvedOperation page, JsonObject args, CancellationToken ct)
     {
-        var (read, path) = (page.Operation, ((FormsTarget)page.Operation.Target).Page);
+        var read = page.Operation;
         var all = new JsonObject();
-        foreach (var tab in Operations.All.Where(o => o.Merges && o.Target is PageTarget t && t.Page == path).GroupBy(o => o.Tab))
+        // Was unter einem Weg der API zusammengehört, darf in der Oberfläche auf mehreren Seiten stehen (ab 0.97.0).
+        foreach (var tab in Operations.All.Where(o => o.Merges && o.Target is PageTarget && (o.Path == read.Path || o.Path.StartsWith(read.Path + "/", StringComparison.Ordinal))).GroupBy(o => (((PageTarget)o.Target).Page, o.Tab)))
         {
-            var (_, forms, problem) = await FormsAsync(outer, page, args, tab.Key, ct);
+            var source = await parameters.ResolveAsync(tab.First());
+            var (_, forms, problem) = await FormsAsync(outer, source with { Endpoint = parameters.EndpointOf(await parameters.PageAsync(tab.Key.Page)) }, args, tab.Key.Tab, ct);
             if (problem is not null) return problem;
             foreach (var op in tab)
             {

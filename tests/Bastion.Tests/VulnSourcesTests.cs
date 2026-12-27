@@ -231,7 +231,7 @@ public class VulnSourcesTests
             new() { Id = 3, Key = "nvd", FetchedUtc = null }, new() { Id = 4, Key = "nvd:2026", FetchedUtc = at },
         ];
         p.Begin(["epss"]);
-        var rows = Bastion.Server.Pages.Settings.DataSettingsModel.Rows(feeds, p);
+        var rows = Bastion.Server.Pages.Settings.VulnerabilitiesModel.Rows(feeds, p);
         Assert.Equal(3, rows.Count);
         Assert.Equal(("Fehler", "bad"), (rows[0].Result, rows[0].Status.Kind));
         Assert.EndsWith(": Fehler 403", rows[0].Error);

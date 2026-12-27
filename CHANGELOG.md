@@ -3,6 +3,27 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.97.0] - 2026-12-27
+
+Agent-Version: 0.93.0, Bastion Connect: 1.17.2 (beide unverändert).
+
+### Neu
+- **Einstellungen neu gegliedert**: Statt einer langen Liste gibt es sieben Gruppen: „Allgemein“, „Sicherheit & Zugang“, „Überwachung“, „Netzwerk“, „Geräte & Agent“, „Fernwartung & Chat“ und „System“. Im Menü links ist immer nur eine offen.
+- **Übersicht**: Die Einstellungen beginnen mit einer Kachel je Gruppe. Darüber steht, was auf dich wartet, zum Beispiel eine neue Bastion-Version oder ein Agent, den du freigeben musst. Im Menü zeigt ein gelber Punkt die Stelle.
+- **Suche in den Einstellungen**: Das Feld oben rechts findet jede einzelne Einstellung, zeigt ihren Wert und springt direkt hin.
+- Oben steht der Pfad zur offenen Seite, zum Beispiel „Einstellungen › Überwachung › Schwachstellen“. Am Handy wählst du die Seite über ein Auswahlfeld.
+
+### Geändert
+- **Zusammengelegt**: Sprache und Zeitzone stehen auf einer Seite „Sprache & Zeit“. Die Seite „Allgemein“ entfällt.
+- **Neue Seite „Inventar & Aufträge“**: Inventarisierung, öffentliche IP, vorgemerkte Aufträge und neu installierte Agents.
+- **Neue Seite „Schwachstellen“**: Abruf der CVE-Daten und Scans, bisher unter „Daten“.
+- **Umbenannt**: „Überwachung“ heißt jetzt „Ausfälle & Status“, „Zuweisungen“ heißt „Globale Ausnahmen“ und „Netzwerk“ heißt „Kategorien & Ports“.
+- Alte Links und Lesezeichen führen auf die neue Stelle. Rechte sowie Adressen und Namen der Funktionen in API und MCP-Server bleiben gleich.
+
+### Behoben
+- **Suche**: „kennwort“ findet jetzt auch „Admin-Kennwörter“. Umlaute spielen beim Suchen nach Einstellungen keine Rolle mehr.
+- **Suche auf Englisch**: Bei den Treffern stand „AN“ und „AUS“ auf Deutsch, jetzt steht dort „ON“ und „OFF“.
+
 ## [0.96.1] - 2026-12-27
 
 Agent-Version: 0.93.0, Bastion Connect: 1.17.2 (beide unverändert).

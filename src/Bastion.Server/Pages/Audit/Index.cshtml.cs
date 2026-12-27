@@ -217,7 +217,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : AuditPa
     public string? TargetLink(AuditEntity a) => a switch
     {
         { TargetType: "device", AgentId: { } d } when _alive.Contains(d) => $"/devices/{d}",
-        { TargetType: "customfield" } => "/settings",
+        { TargetType: "customfield" } => "/settings/fields",
         { TargetId: { } t } when _alive.Contains(t) => a.TargetType switch
         {
             "customer" => $"/customers/{t}",

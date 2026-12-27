@@ -37,6 +37,14 @@ public static class SearchWords
 
     public static string[] Split(string text) => [.. text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.CurrentCultureIgnoreCase).Take(Max)];
     public static bool Has(string? text, string word) => text?.Contains(word, StringComparison.CurrentCultureIgnoreCase) == true;
+    /// <summary>Wie <see cref="Has"/>, aber Umlaute zählen wie der Buchstabe ohne Punkte und wie ausgeschrieben: „kennwort“ findet „Kennwörter“, „geraet“ und „gerat“ finden „Gerät“.</summary>
+    public static bool Finds(string text, string word)
+    {
+        var (all, one) = (text.ToLowerInvariant(), word.ToLowerInvariant());
+        return Plain(all).Contains(Plain(one), StringComparison.Ordinal) || Long(all).Contains(Long(one), StringComparison.Ordinal);
+        static string Plain(string s) => s.Replace('ä', 'a').Replace('ö', 'o').Replace('ü', 'u').Replace("ß", "ss", StringComparison.Ordinal);
+        static string Long(string s) => s.Replace("ä", "ae", StringComparison.Ordinal).Replace("ö", "oe", StringComparison.Ordinal).Replace("ü", "ue", StringComparison.Ordinal).Replace("ß", "ss", StringComparison.Ordinal);
+    }
     public static bool IsWide(string word) => word.Length >= Wide;
 
     /// <summary>Kategorien, deren Name das Wort enthält.</summary>

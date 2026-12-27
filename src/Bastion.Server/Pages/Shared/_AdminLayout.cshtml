@@ -1,48 +1,54 @@
 @inject Bastion.Server.Users.UserAccess UserAccessService
-@using Bastion.Server.Users
+@inject Bastion.Server.Search.SettingsHints Hints
+@using Bastion.Server.Search
 @{
-    // Verwaltung mit Untermenü links (ab 0.37.0). Nur Bereiche, die es in Bastion gibt.
+    // Einstellungen: Suche oben, links die Gruppen (ab 0.97.0). Welche Seiten es gibt, steht in Search/SettingsMenu.cs.
     Layout = "_Layout";
     var access = await UserAccessService.GetAsync();
     var path = Context.Request.Path.Value ?? "/";
-    string Active(params string[] prefixes) => prefixes.Any(p => path.StartsWith(p, StringComparison.OrdinalIgnoreCase)) ? "active" : "";
-    static string Icon(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
-    var items = new (string Title, string Href, string Icon, string Active, bool Show)[]
-    {
-        ("Branding", "/settings/branding", "M12 3a9 9 0 1 0 0 18c1.2 0 1.9-.9 1.9-1.9 0-1.3-1.1-1.6-1.1-2.7 0-1 .8-1.6 1.8-1.6H17a4 4 0 0 0 4-4C21 6.4 17 3 12 3zM7.5 12h.01M9.5 8h.01M14.5 8h.01", Active("/settings/branding"), access.HasGlobal(Permissions.SettingsManage)),
-        ("Felder & Tags", access.HasGlobal(Permissions.CustomFieldsManage) ? "/settings" : "/settings/tags", "M4 6h16M4 12h16M4 18h10", path.Equals("/settings", StringComparison.OrdinalIgnoreCase) || Active("/settings/tags") != "" ? "active" : "", access.HasGlobal(Permissions.CustomFieldsManage) || access.HasGlobal(Permissions.TagsManage)),
-        ("Allgemein", "/settings/general", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2", Active("/settings/general"), access.HasGlobal(Permissions.SettingsManage)),
-        ("Sprache", "/settings/language", "M4 6h9M8.5 4v2M11 6c-1 4-4 7-7 8M6 9c1 2 3 4 6 5M12 20l4.5-10L21 20M13.7 16.5h5.6", Active("/settings/language"), access.HasGlobal(Permissions.SettingsManage)),
-        ("Überwachung", "/settings/monitoring", "M3 12h4l3-8 4 16 3-8h4", Active("/settings/monitoring"), access.HasGlobal(Permissions.SettingsManage)),
-        ("Weltkarte", "/settings/map", "M9 4l6 2 5-2v14l-5 2-6-2-5 2V6zM9 4v14M15 6v14", Active("/settings/map"), access.HasGlobal(Permissions.SettingsManage)),
-        ("Netzwerk", "/settings/network", "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4", Active("/settings/network"), access.HasGlobal(Permissions.SettingsManage)),
-        ("Sensoren & Checks", access.HasGlobal(Permissions.SettingsManage) ? "/settings/sensors" : "/settings/checks", "M12 12h.01M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M5.6 18.4a9 9 0 0 1 0-12.8M18.4 5.6a9 9 0 0 1 0 12.8", Active("/settings/sensors", "/settings/checks"), access.HasGlobal(Permissions.SettingsManage) || access.HasGlobal(Permissions.ChecksView)),
-        ("SNMP-MIBs", "/settings/mibs", "M5 4h14v16H5zM9 8h6M9 12h6M9 16h3", Active("/settings/mibs"), access.HasGlobal(Permissions.SettingsManage)),
-        ("Daten & Aufbewahrung", "/settings/data", "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3", Active("/settings/data"), access.HasGlobal(Permissions.SettingsManage)),
-        ("Wartung", "/settings/maintenance", "M20 7.5a4.5 4.5 0 0 1-6.2 4.2L7 18.5a2.1 2.1 0 0 1-3-3l6.8-6.8A4.5 4.5 0 0 1 16.5 4L14 6.5l.5 3 3 .5z", Active("/settings/maintenance"), access.HasGlobal(Permissions.SystemMaintain)),
-        ("Zuweisungen", "/settings/assignments", "M4 6h10M4 12h16M4 18h7M17 4l3 2-3 2", Active("/settings/assignments"), access.HasGlobal(Permissions.AssignmentsEdit)),
-        ("Agent-Oberfläche", "/settings/agent-interface", "M3 5h18v14H3zM3 9h18M7 13h4M7 16h7", Active("/settings/agent-interface"), access.HasGlobal(Permissions.SettingsManage)),
-        ("Admin-Kennwörter", "/settings/admin-passwords", "M15 7a4 4 0 1 1-3.9 4.9L4 19v2h3v-2h2v-2h2l1.1-1.1A4 4 0 0 1 15 7zM16 9h.01", Active("/settings/admin-passwords"), access.HasGlobal(Permissions.SettingsManage)),
-        ("Chat", "/settings/chat", "M4 5h16v11H9l-5 4z", Active("/settings/chat"), access.HasGlobal(Permissions.SettingsManage)),
-        ("Fernwartung", "/settings/remote", "M3 4h18v12H3zM8 20h8M12 16v4M8.5 10l2.5 2.5 4.5-4.5", Active("/settings/remote"), access.HasGlobal(Permissions.SettingsManage)),
-        ("RustDesk", "/settings/rustdesk", "M3 4h18v12H3zM8 20h8M12 16v4M8 8l-2 2 2 2M16 8l2 2-2 2", Active("/settings/rustdesk"), access.HasGlobal(Permissions.SettingsManage)),
-        ("Anmeldung", "/settings/signin", "M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M4 12h10M10 8l4 4-4 4", Active("/settings/signin"), access.HasGlobal(Permissions.SettingsManage)),
-        ("Zugriff", "/settings/access", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 2.5 3.8 5.6 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.6-3.8-9s1.3-6.5 3.8-9z", Active("/settings/access"), access.HasGlobal(Permissions.SettingsManage)),
-        ("API & MCP", "/settings/api", "M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 4l-3 16", Active("/settings/api"), access.HasGlobal(Permissions.ApiManage)),
-        ("Benachrichtigungen", "/settings/notifications", "M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7zM10 20a2 2 0 0 0 4 0", Active("/settings/notifications"), access.HasGlobal(Permissions.SettingsManage)),
-        ("Agent-Version", "/settings/agent-version", "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5", Active("/settings/agent-version", "/settings/agent-tools"), access.HasGlobal(Permissions.AgentsRelease)),
-        ("Erweiterungen", "/settings/extensions", "M9 4h6v4a2 2 0 1 0 0 4v0h5v8H4v-8h3a2 2 0 1 0 2-4z", Active("/settings/extensions"), access.HasGlobal(Permissions.AgentsRelease)),
-        ("Paketquellen", "/settings/package-sources", "M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4", Active("/settings/package-sources"), access.HasGlobal(Permissions.AgentsRelease)),
-        ("Rollen & Rechte", "/settings/roles", "M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM9 12l2 2 4-4", Active("/settings/roles"), access.HasGlobal(Permissions.UsersView)),
-    };
+    var groups = SettingsMenu.For(access);
+    var hints = await Hints.LoadAsync(access, Context.RequestAborted);
+    bool Waits(SettingsPage p) => hints.Any(h => p.Covers(h.Href));
+    var here = SettingsMenu.Find(path);
+    var home = here is null;
+    ViewData["Crumb"] = here;
+    Microsoft.AspNetCore.Html.IHtmlContent Icon(string d, string cls = "") => new Microsoft.AspNetCore.Html.HtmlString($"<svg{(cls.Length > 0 ? $" class=\"{cls}\"" : "")} viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>");
+    const string Down = "M6 9l6 6 6-6";
 }
 <div class="admin-shell">
-    <h1 class="admin-title">Verwaltung</h1>
-    <div class="admin-grid">
-        <nav class="admin-nav" aria-label="Verwaltung">
-            @foreach (var i in items.Where(i => i.Show))
+    <div class="set-top">
+        <h1 class="admin-title">Einstellungen</h1>
+        <div class="set-search" data-set-search role="search">
+            <div class="set-field"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+                <input type="search" placeholder="Einstellung suchen, z. B. „Kennwort“" aria-label="Einstellung suchen" autocomplete="off" spellcheck="false" maxlength="100" role="combobox" aria-expanded="false" aria-controls="set-drop" aria-autocomplete="list" data-no-draft />
+                <button type="button" aria-label="Leeren" hidden>@Icon("M6 6l12 12M18 6L6 18")</button></div>
+            <div class="set-drop" id="set-drop" role="listbox" aria-label="Treffer" hidden></div>
+        </div>
+    </div>
+    <label class="set-pick">@Icon(here?.Group.Icon ?? SettingsMenu.HomeIcon)<span><strong>@(here?.Page.Title ?? "Übersicht")</strong>@if (here is not null) { <span class="muted fine">@here?.Group.Title</span> }</span>@Icon(Down, "set-caret")
+        <select aria-label="Seite der Einstellungen" data-set-pick data-native data-no-draft>
+            <option value="@SettingsMenu.Home" selected="@home">Übersicht</option>
+            @foreach (var g in groups)
             {
-                <a class="@i.Active" href="@i.Href">@Html.Raw(Icon(i.Icon))<span>@i.Title</span></a>
+                <optgroup label="@g.Title">@foreach (var p in g.Pages) { <option value="@p.Href(access)" selected="@(here?.Page == p)">@p.Title</option> }</optgroup>
+            }
+        </select></label>
+    <div class="admin-grid">
+        <nav class="admin-nav set-nav" aria-label="Einstellungen">
+            <a class="@(home ? "active" : "")" href="@SettingsMenu.Home">@Icon(SettingsMenu.HomeIcon)<span>Übersicht</span></a>
+            @foreach (var g in groups)
+            {
+                var open = here?.Group.Title == g.Title;
+                @* Gleicher Name: Der Browser hält immer nur eine Gruppe offen. *@
+                <details name="set-nav" open="@open" class="@(open ? "here" : "")">
+                    <summary>@Icon(g.Icon)<span>@g.Title</span>@if (g.Pages.Any(Waits)) { <i class="set-dot" role="img" aria-label="Hier wartet etwas auf dich"></i> }@Icon(Down, "set-caret")</summary>
+                    <div>
+                        @foreach (var p in g.Pages)
+                        {
+                            <a class="@(p.Covers(path) ? "active" : "")" href="@p.Href(access)">@Icon(p.Icon)<span>@p.Title</span>@if (Waits(p)) { <i class="set-dot" role="img" aria-label="Hier wartet etwas auf dich"></i> }</a>
+                        }
+                    </div>
+                </details>
             }
         </nav>
         <div class="admin-main">
@@ -50,4 +56,5 @@
         </div>
     </div>
 </div>
+<script src="~/js/settings.js" asp-append-version="true"></script>
 @section Head { @await RenderSectionAsync("Head", required: false) }

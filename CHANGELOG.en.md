@@ -3,6 +3,27 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.97.0] - 2026-12-27
+
+Agent version: 0.93.0, Bastion Connect: 1.17.2 (both unchanged).
+
+### Added
+- **Settings reorganized**: Instead of one long list there are seven groups: "General", "Security & access", "Monitoring", "Network", "Devices & agent", "Remote & chat" and "System". Only one of them is open in the menu on the left.
+- **Overview**: The settings start with one tile per group. Above them you see what is waiting for you, for example a new Bastion version or an agent you need to release. A yellow dot in the menu shows the place.
+- **Search in the settings**: The field at the top right finds every single setting, shows its value and jumps straight to it.
+- The path to the open page is shown at the top, for example "Settings › Monitoring › Vulnerabilities". On a phone you choose the page from a selection field.
+
+### Changed
+- **Combined**: Language and time zone are on one page, "Language & time". The page "General" is gone.
+- **New page "Inventory & queued actions"**: inventory, public IP, queued actions and reinstalled agents.
+- **New page "Vulnerabilities"**: loading the CVE data and scans, previously under "Data".
+- **Renamed**: "Monitoring" is now "Outages & status", "Assignments" is now "Global exceptions" and "Network" is now "Categories & ports".
+- Old links and bookmarks lead to the new place. Permissions as well as the addresses and names of the functions in the API and the MCP server stay the same.
+
+### Fixed
+- **Search**: "kennwort" now also finds "Admin-Kennwörter". Umlauts no longer matter when searching for settings.
+- **Search in English**: The results showed "AN" and "AUS" in German, now they say "ON" and "OFF".
+
 ## [0.96.1] - 2026-12-27
 
 Agent version: 0.93.0, Bastion Connect: 1.17.2 (both unchanged).

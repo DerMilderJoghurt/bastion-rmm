@@ -46,6 +46,9 @@ public static class SearchEndpoint
             var (access, (normal, menu)) = (await users.GetAsync(ct), await HiddenAsync(users, db, ct));
             return Results.Json(SearchAreas.All.Where(a => a.May(access)).Select(a => new { a.Key, a.Label, a.Slug, a.Icon, a.Hint, Normal = a.Normal && !normal.Contains(a.Key), Menu = !menu.Contains(a.Key) }));
         });
+        // Das Suchfeld in den Einstellungen (ab 0.97.0): nach Seiten geordnet, mit dem Stand jedes Schalters.
+        app.MapGet("/api/search/settings", async (string? q, UserAccess users, SettingsIndex index, CancellationToken ct) =>
+            Results.Json(FindSettings((q ?? "").Trim(), await users.GetAsync(ct), index.All)));
         app.MapGet("/api/search", async (string? q, string? area, int? stage, UserAccess users, BastionDbContext db, FavoriteStars favorites, AgentConnectionTracker tracker, HttpContext http, CancellationToken ct) =>
         {
             var text = (q ?? "").Trim();
@@ -65,6 +68,22 @@ public static class SearchEndpoint
             return Results.Json(await FindAsync(request, request.OnlyStarred ? [SearchAreas.Device, SearchAreas.Customer, SearchAreas.Assignment, SearchAreas.Package] : areas, ct));
         });
         return app;
+    }
+
+    public sealed record SettingHit(string Title, string Href, string? State = null, string? Tone = null);
+    /// <param name="Place">„Gruppe › Seite“, schon übersetzt.</param>
+    public sealed record SettingPlace([property: AsIs] string Place, IReadOnlyList<SettingHit> Hits);
+
+    internal static IReadOnlyList<SettingPlace> FindSettings(string text, EffectiveAccess access, IEnumerable<SettingEntry> entries)
+    {
+        if (text.Length is 0 or > 100) return [];
+        static string Said(string place) => string.Join(" › ", place.Split(" › ").Select(Texts.Say));
+        var found = entries.Where(e => access.HasGlobal(e.Permission) && e.Matches(text)).OrderByDescending(e => SettingEntry.Matches($"{e.Title} {Texts.Say(e.Title)}", text)).ToList();
+        var places = found.GroupBy(e => e.Place).Select(g => new SettingPlace(Said(g.Key), [.. g.Select(e => new SettingHit(e.Title, e.Href, e.State, e.Tone))]));
+        // Seiten, auf denen kein einzelner Schalter passt, etwa „Rollen & Rechte“.
+        var pages = SettingsMenu.For(access).SelectMany(g => g.Pages.Select(p => (Place: $"{g.Title} › {p.Title}", Page: p)))
+            .Where(x => found.All(e => e.Place != x.Place) && SettingEntry.Matches($"{x.Place} {x.Page.Words} {Said(x.Place)}", text)).Select(x => new SettingPlace(Said(x.Place), [new(x.Page.Title, x.Page.Href(access)!)]));
+        return [.. places, .. pages];
     }
 
     private static async Task<(string[] Normal, string[] Menu)> HiddenAsync(UserAccess users, BastionDbContext db, CancellationToken ct)
@@ -96,7 +115,7 @@ public static class SearchEndpoint
         if (On(SearchAreas.Failure)) hits.AddRange(await SearchMore.FailuresAsync(s, ct));
         if (On(SearchAreas.Setting))
             hits.AddRange(s.Services.GetRequiredService<SettingsIndex>().All.Where(e => access.HasGlobal(e.Permission) && (s.Text.Length == 0 || e.Matches(s.Text))).OrderByDescending(e => SettingEntry.Matches(e.Title, s.Text)).Take(s.Take)
-                .Select(e => new Hit("setting", e.Title, $"Einstellungen › {e.Page}", e.Href, Badges: e.State is { } state ? [new(state, state switch { "AN" => "on", "AUS" => "off", _ => "" })] : null)));
+                .Select(e => new Hit("setting", e.Title, e.Sub, e.Href, Badges: e.State is { } state ? [new(state, e.Tone)] : null)));
         if (On(SearchAreas.Permission))
             hits.AddRange(Permissions.All.Where(p => s.Text.Length == 0 || SettingEntry.Matches(p.Label, s.Text)).Take(s.Take).Select(p => new Hit("permission", p.Label, $"Einstellungen › Rollen & Rechte › {p.Area}", "/settings/roles")));
         if (On(SearchAreas.User))

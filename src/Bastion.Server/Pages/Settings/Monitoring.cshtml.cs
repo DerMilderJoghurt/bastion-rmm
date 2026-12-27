@@ -1,6 +1,5 @@
 using Bastion.Server.Agents;
 using Bastion.Server.Data;
-using Bastion.Server.Updates;
 using Bastion.Server.Users;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -8,31 +7,29 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Pages.Settings;
 
-/// <summary>Globale Einstellung: ab wann ein fehlender Server als Warnung und als Störung gilt (ab 0.47.0).</summary>
+/// <summary>„Ausfälle &amp; Status“: ab wann ein fehlender Server als Warnung und als Störung gilt (ab 0.47.0). Inventar und öffentliche IP stehen seit 0.97.0 unter „Inventar &amp; Aufträge“.</summary>
 [RequirePermission(Permissions.SettingsManage, global: true)]
-public sealed partial class MonitoringModel(BastionDbContext db, OfflineSettings offline, RebootRules reboots, InterfaceSettings interfaces, PublicIpSettings publicIp, InventorySettings inventory, InventorySync sync, ExtensionCatalog agents, ServiceExclusions exclusions, AvailabilityWindow window, LogRetention retention, UserAccess userAccess, AuditLog audit) : PageModel
+public sealed partial class MonitoringModel(BastionDbContext db, OfflineSettings offline, RebootRules reboots, InterfaceSettings interfaces, ServiceExclusions exclusions, AvailabilityWindow window, LogRetention retention, UserAccess userAccess, AuditLog audit) : PageModel
 {
-    /// <summary>Leer = Allgemein, sonst services oder availability (ab 0.70.2).</summary>
+    /// <summary>Leer = Ausfälle, sonst services oder availability (ab 0.70.2).</summary>
     [BindProperty(SupportsGet = true)] public string? Tab { get; set; }
     public string Excluded => string.Join('\n', exclusions.Entries);
     /// <summary>Ab 0.83.0, siehe <see cref="Topology.Dependencies"/>.</summary>
     public bool DependenciesOn { get; private set; }
     public int Warn { get; private set; }
     public int Fault { get; private set; }
-    public bool PublicIpLookup => publicIp.Enabled;
     public string? Error { get; private set; }
     [TempData] public string? Message { get; set; }
 
     public Task OnGetAsync(CancellationToken ct)
     {
         (Warn, Fault) = Saved();
-        return CountAsync(ct);
+        return LoadAsync(ct);
     }
 
-    private async Task CountAsync(CancellationToken ct)
+    private async Task LoadAsync(CancellationToken ct)
     {
         DependenciesOn = await db.Settings.Where(s => s.Key == Topology.Dependencies.SettingKey).Select(s => s.Value).FirstOrDefaultAsync(ct) != "off";
-        OldAgents = (await db.Agents.Select(a => a.AgentVersion).ToListAsync(ct)).Count(v => !AgentFeatures.Supports(v, AgentFeatures.InventoryIntervalMinVersion));
     }
 
     public async Task<IActionResult> OnPostAsync(int warn, int fault, CancellationToken ct)
@@ -41,7 +38,7 @@ public sealed partial class MonitoringModel(BastionDbContext db, OfflineSettings
         Error = ModelState.IsValid ? OfflineSettings.Validate(warn, fault) : "Bitte ganze Minuten angeben.";
         if (Error is not null)
         {
-            await CountAsync(ct);
+            await LoadAsync(ct);
             return Page();
         }
         var old = Saved();
@@ -66,17 +63,6 @@ public sealed partial class MonitoringModel(BastionDbContext db, OfflineSettings
         return RedirectToPage();
     }
 
-    public async Task<IActionResult> OnPostPublicIpAsync(bool on, CancellationToken ct)
-    {
-        if (publicIp.Enabled != on)
-        {
-            await publicIp.SaveAsync(db, on, ct);
-            await audit.WriteAsync("settings.monitoring", null, $"Öffentliche IP im Internet abfragen: {(on ? "ein" : "aus")}", ct);
-        }
-        Message = on ? "Die öffentliche IP kommt mit der nächsten Inventarisierung." : "Die Abfrage ist ausgeschaltet.";
-        return RedirectToPage();
-    }
-
     public int AvailabilityHours => window.Hours;
     public int AvailabilityDays => window.Days;
     /// <summary>Tage, 0 = unbegrenzt.</summary>
@@ -92,31 +78,6 @@ public sealed partial class MonitoringModel(BastionDbContext db, OfflineSettings
         }
         Message = "Einstellungen gespeichert.";
         return RedirectToPage(new { tab = "availability" });
-    }
-
-    public int InventoryMinutes => inventory.Minutes;
-    /// <summary>Geräte, deren Agent die Einstellung noch nicht kennt.</summary>
-    public int OldAgents { get; private set; }
-
-    public FullInventoryPlan Full => sync.Plan;
-
-    public async Task<IActionResult> OnPostInventoryAsync(int minutes, int full, string? when, string? at, bool catchUp, CancellationToken ct)
-    {
-        if (minutes is < InventorySettings.Min or > InventorySettings.Max || full is < 1 or > FullInventoryPlan.MaxHours) return BadRequest();
-        var plan = new FullInventoryPlan(full, when == "fixed" ? Bastion.Server.Assignments.FixedTime.Parse(at) : null, catchUp || when != "fixed").Clean();
-        if (inventory.Minutes is var old && old != minutes)
-        {
-            await inventory.SaveAsync(db, minutes, ct);
-            await audit.WriteAsync("settings.monitoring", null, $"Inventarisierung: {InventorySettings.Text(old)} → {InventorySettings.Text(minutes)}", ct);
-            await agents.PushAsync();
-        }
-        if (sync.Plan is var before && before != plan)
-        {
-            await sync.SaveAsync(db, plan, ct);
-            await audit.WriteAsync("settings.monitoring", null, $"Voller Inventar-Abgleich: {before.Text} → {plan.Text}", ct);
-        }
-        Message = "Einstellungen gespeichert.";
-        return RedirectToPage();
     }
 
     public bool Counts(RebootRules.Reason reason) => !reboots.Ignored.Contains(reason.Name);

@@ -97,7 +97,7 @@ internal static class SearchMore
     {
         var fields = await s.Db.CustomFields.AsNoTracking().Where(f => f.Type != "password").OrderBy(f => f.Name).ToListAsync(ct);
         var hits = s.Access.HasGlobal(Permissions.CustomFieldsManage)
-            ? fields.Where(f => All(s.Words, f.Name, f.TechName)).Take(s.Take).Select(f => new Hit("field", f.Name, Sub(["Eigenes Feld", f.Description]), $"/settings#find={Uri.EscapeDataString("Felder")}")).ToList() : [];
+            ? fields.Where(f => All(s.Words, f.Name, f.TechName)).Take(s.Take).Select(f => new Hit("field", f.Name, Sub(["Eigenes Feld", f.Description]), $"/settings/fields#find={Uri.EscapeDataString("Felder")}")).ToList() : [];
         if (!s.Single || s.Words.Count == 0) return hits;
         var byId = fields.ToDictionary(f => f.Id);
         var known = byId.Keys.ToList();

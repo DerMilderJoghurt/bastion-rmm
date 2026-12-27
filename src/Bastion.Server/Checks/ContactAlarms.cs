@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Checks;
 
 /// <summary>
-/// Meldet sich ein überwachtes Gerät nicht mehr, bekommt es selbst einen Alarm (ab 0.76.0 für Server, ab 0.76.1 auch für Clients, bei denen es eingeschaltet ist). Es gelten die Fristen aus Einstellungen, Überwachung: erst Warnung, dann Kritisch.
+/// Meldet sich ein überwachtes Gerät nicht mehr, bekommt es selbst einen Alarm (ab 0.76.0 für Server, ab 0.76.1 auch für Clients, bei denen es eingeschaltet ist). Es gelten die Fristen aus Einstellungen, „Ausfälle &amp; Status“: erst Warnung, dann Kritisch.
 /// Wer kontrolliert heruntergefahren wurde oder noch nie da war, löst nichts aus. Dasselbe gilt ab 0.76.1 für Netzwerkgeräte, deren Ausfall kein Ping-Check meldet.
 /// </summary>
 public sealed class ContactAlarms(IServiceScopeFactory scopes, AgentConnectionTracker tracker, OfflineSettings offline, CheckService checks, TimeProvider time, ILogger<ContactAlarms> logger, Topology.Dependencies dependencies) : BackgroundService

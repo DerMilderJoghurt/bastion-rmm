@@ -8,6 +8,6 @@
 }
 <h1>Felder &amp; Tags</h1>
 <nav class="tabs">
-    @if (access.HasGlobal(Permissions.CustomFieldsManage)) { <a class="@(Model == "fields" ? "active" : "")" href="/settings">Eigene Felder</a> }
+    @if (access.HasGlobal(Permissions.CustomFieldsManage)) { <a class="@(Model == "fields" ? "active" : "")" href="/settings/fields">Eigene Felder</a> }
     @if (access.HasGlobal(Permissions.TagsManage)) { <a class="@(Model == "tags" ? "active" : "")" href="/settings/tags">Tags</a> }
 </nav>

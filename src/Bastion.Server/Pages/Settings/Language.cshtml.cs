@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace Bastion.Server.Pages.Settings;
 
-/// <summary>Standardsprache, Schreibweise des Datums und Sprachdateien (ab 0.73.0).</summary>
+/// <summary>„Sprache &amp; Zeit“: Standardsprache, Schreibweise des Datums und Sprachdateien (ab 0.73.0), dazu die Zeitzonen (ab 0.97.0).</summary>
 [RequirePermission(Permissions.SettingsManage, global: true), RequestSizeLimit(LanguageStore.MaxFile + 65536)]
 public sealed class LanguageModel(BastionDbContext db, LanguageStore store, AuditLog audit) : PageModel
 {
@@ -33,6 +33,17 @@ public sealed class LanguageModel(BastionDbContext db, LanguageStore store, Audi
             await audit.WriteAsync("settings.language", null, string.Join(", ", changes), ct);
         }
         Message = "Gespeichert.";
+        return RedirectToPage();
+    }
+
+    /// <summary>Zeitzone des Servers (bis 0.96.1 unter „Allgemein“).</summary>
+    public async Task<IActionResult> OnPostZoneAsync(string? timezone, CancellationToken ct)
+    {
+        if (!ServerTimeZone.IsValid(timezone)) return BadRequest();
+        var old = ServerTimeZone.Current;
+        await ServerTimeZone.SaveAsync(db, timezone!, ct);
+        if (old != timezone) await audit.WriteAsync("settings.general", null, $"Zeitzone: {old} → {timezone}", ct);
+        Message = "Zeitzone gespeichert.";
         return RedirectToPage();
     }
 

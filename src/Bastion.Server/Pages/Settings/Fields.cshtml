@@ -1,0 +1,144 @@
+@page "/settings/fields"
+@model Bastion.Server.Pages.Settings.FieldsModel
+@using Bastion.Server.CustomFields
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "Eigene Felder";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    var close = Ico("M6 6l12 12M18 6L6 18");
+}
+
+<div class="page-head">
+    <div>
+        <partial name="_FieldTabs" model='"fields"' />
+        <p class="summary">Felder für Kunden, Standorte und Geräte. Ein Feld steht nur dort, wo es eingeschaltet ist, und hat an jeder Stelle seinen eigenen Wert. Mit „Vererben“ gelten Werte vom Kunden und Standort auch darunter.</p>
+    </div>
+    <div class="head-actions">
+        <button type="button" class="button secondary" data-cf-import>@Html.Raw(Ico("M12 3v12M7 10l5 5 5-5M4 20h16")) CSV importieren</button>
+        <button type="button" class="button secondary" data-cat-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neue Kategorie</button>
+        <button type="button" class="button" data-cf-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neues Feld</button>
+    </div>
+</div>
+@Html.AntiForgeryToken()
+
+<section class="card" data-cfa-categories>
+    <div class="card-head"><h2>Kategorien</h2></div>
+    <div class="table-scroll">
+        <table class="devices cfa-table" data-cols="field-categories">
+            <thead><tr><th class="sel"></th><th data-filter="off" class="dc-grip-cell inf-caret" aria-label="Reihenfolge"></th><th>Name</th><th class="num">Felder</th><th data-filter="off" class="live-actions"></th></tr></thead>
+            <tbody></tbody>
+        </table>
+    </div>
+</section>
+
+<section class="card" data-cfa-fields>
+    <div class="card-head"><h2>Felder</h2></div>
+    <div class="table-scroll">
+        <table class="devices cfa-table" data-cols="fields">
+            <thead><tr><th class="sel"></th><th data-filter="off" class="dc-grip-cell inf-caret" aria-label="Reihenfolge"></th><th>Name</th><th>Kategorie</th><th>Typ</th><th>Ziel</th><th>Standardwert</th><th class="num">Werte</th><th class="num">In Zuweisungen</th><th data-filter="off" class="live-actions"></th></tr></thead>
+            <tbody></tbody>
+        </table>
+    </div>
+</section>
+
+<dialog class="modal cf-modal" data-cf-dialog aria-labelledby="cf-title">
+    <form class="modal-body form" novalidate data-no-draft>
+        <div class="modal-head"><h2 id="cf-title" data-cf-title>Neues Feld</h2><button type="button" class="icon-button" data-cf-close aria-label="Schließen">@Html.Raw(close)</button></div>
+        <div class="cf-grid">
+            <label><span class="cf-lbl">Anzeigename</span><input name="name" maxlength="100" autocomplete="off" /></label>
+            <label><span class="cf-lbl">Technischer Name <span class="hint-dot" data-tip="Für Skripte und Schnittstellen, z. B. BackupZiel. Buchstaben, Ziffern, _ und -.">?</span></span><input name="techName" maxlength="64" autocomplete="off" class="mono" /></label>
+            <label><span class="cf-lbl">Kategorie</span><select class="select" name="categoryId"></select></label>
+            <label><span class="cf-lbl">Typ</span>
+                <select class="select" name="type">
+                    @foreach (var (k, v) in CustomFieldRules.Types) { <option value="@k">@v</option> }
+                </select>
+            </label>
+        </div>
+        <div class="cf-targets">
+            <div class="cf-target-head"><span class="cf-lbl">Ziel <span class="hint-dot" data-tip="Nur was hier an ist, bekommt das Feld. Kunde, Standort und Geräte haben ihre Werte unabhängig voneinander, außer du schaltest „Vererben“ ein.">?</span></span></div>
+            @foreach (var group in CustomFieldRules.Targets.GroupBy(t => t.Device))
+            {
+                <fieldset class="cf-target-group">
+                    <legend>@(group.Key ? "Geräte" : "Weitere")@if (group.Key) { <button type="button" class="link-button" data-cf-all>Alle</button> }</legend>
+                    @foreach (var t in group)
+                    {
+                        <label class="asg-switch cf-target"><input type="checkbox" role="switch" name="targets" value="@t.Key" data-device="@(t.Device ? "1" : "")" /><span class="asg-switch-track"></span><span><strong>@t.Label</strong><small class="muted">@t.Hint</small></span></label>
+                    }
+                </fieldset>
+            }
+            <label class="asg-switch cf-target cf-inherit" data-cf-inherit><input type="checkbox" role="switch" data-cf-inherit-on /><span class="asg-switch-track"></span><span><strong>Vererben</strong><small class="muted">Werte vom Kunden und Standort stehen auch darunter, mit „Vererbt von …“. Ein eigener Wert geht vor.</small></span></label>
+            <fieldset class="cf-target-group cf-heirs" data-cf-heirs>
+                <legend>Wer erbt</legend>
+                @foreach (var t in CustomFieldRules.Heirs)
+                {
+                    <label class="asg-switch cf-target"><input type="checkbox" role="switch" name="inheritTo" value="@t.Key" /><span class="asg-switch-track"></span><span><strong>@t.Label</strong><small class="muted">@(t.Device ? t.Hint : "Alle Standorte des Kunden")</small></span></label>
+                }
+            </fieldset>
+        </div>
+        <div class="cf-only">
+            <div class="cf-only-head"><span class="cf-lbl">Nur bei <span class="hint-dot" data-tip="Leer: überall, wo das Ziel an ist. Sonst nur bei dem, was hier steht, eins davon genügt. Mit einem Kunden oder Standort sind auch dessen Geräte gemeint, soweit sie oben als Ziel an sind.">?</span></span><span class="muted fine" data-cf-reach aria-live="polite"></span></div>
+            <div data-cf-only></div>
+        </div>
+        <div data-cf-for="list">
+            <span class="cf-lbl">Einträge</span>
+            <div class="cf-options" data-cf-options></div>
+            <div class="cf-option-tools">
+                <button type="button" class="button secondary small" data-cf-option-add>@Html.Raw(Ico("M12 5v14M5 12h14")) Eintrag</button>
+                <label class="asg-switch"><input type="checkbox" role="switch" name="multiple" value="true" /><span class="asg-switch-track"></span><span>Mehrere gleichzeitig wählbar</span></label>
+            </div>
+        </div>
+        <label data-cf-for="text"><span class="cf-lbl">Eingabe-Maske <span class="hint-dot" data-tip="Optional: regulärer Ausdruck, dem der ganze Wert entsprechen muss, z. B. [0-9]{5} für eine Postleitzahl.">?</span></span><input name="mask" maxlength="300" autocomplete="off" class="mono" /></label>
+        <div class="cf-default" data-cf-default-wrap><span class="cf-lbl">Standardwert <span class="hint-dot" data-tip="Gilt überall, wo das Feld eingeschaltet ist und noch kein eigener Wert steht.">?</span></span><div data-cf-default></div></div>
+        <label><span class="cf-lbl">Beschreibung</span><input name="description" maxlength="500" autocomplete="off" /></label>
+        <label class="asg-switch cf-target"><input type="checkbox" role="switch" name="required" value="true" /><span class="asg-switch-track"></span><span><strong>Pflichtfeld</strong><small class="muted">Fehlt der Wert, steht am Gerät ein Hinweis. Speichern geht trotzdem.</small></span></label>
+        <details class="cf-scripts" data-cf-scripts>
+            <summary>Per Skript füllen <span class="badge" data-cf-script-state></span></summary>
+            <p class="muted fine">Das Skript läuft nach jeder Inventarisierung mit vollen Rechten auf den gewählten Geräten, höchstens 30 Sekunden. Was es ausgibt, wird der Wert. Von Hand eingetragene Werte bleiben unverändert.</p>
+            <div data-cf-script="windows">
+                <span class="cf-lbl">PowerShell für Server und Clients</span>
+                <textarea name="scriptWindows" rows="5" class="mono" spellcheck="false" maxlength="@CustomFieldRules.MaxScript" placeholder="(Get-ItemProperty 'HKLM:\SOFTWARE\Beispiel').Version"></textarea>
+                <div class="cf-test"><select class="select" aria-label="Testgerät"></select><button type="button" class="button secondary" data-cf-test>Auf Gerät testen</button></div>
+                <div class="cf-test-result" hidden></div>
+            </div>
+            <div data-cf-script="unix">
+                <span class="cf-lbl">Shell für Linux und Mac</span>
+                <textarea name="scriptUnix" rows="5" class="mono" spellcheck="false" maxlength="@CustomFieldRules.MaxScript" placeholder="cat /etc/beispiel/version"></textarea>
+                <div class="cf-test"><select class="select" aria-label="Testgerät"></select><button type="button" class="button secondary" data-cf-test>Auf Gerät testen</button></div>
+                <div class="cf-test-result" hidden></div>
+            </div>
+        </details>
+        <p class="cf-error" data-cf-error hidden></p>
+        <div class="modal-actions">
+            <button type="button" class="button secondary" data-cf-cancel>Abbrechen</button>
+            <button type="submit" class="button">Speichern</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog class="modal cf-usage-modal" data-cf-usage-dialog aria-labelledby="cf-usage-title">
+    <div class="modal-body">
+        <div class="modal-head">
+            <h2 id="cf-usage-title" data-cf-usage-title>Verwendungen</h2>
+            <button type="button" class="icon-button" data-cf-usage-close aria-label="Schließen">@Html.Raw(close)</button>
+        </div>
+        <div class="cf-usage-bar">
+            <nav class="tabs" data-cf-usage-tabs>
+                <a href="#" data-scope="" class="active">Alle</a><a href="#" data-scope="customer">Kunden</a><a href="#" data-scope="site">Standorte</a><a href="#" data-scope="device">Geräte</a>
+            </nav>
+            <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg><input type="search" placeholder="Suchen" data-cf-usage-q aria-label="Suchen" /></label>
+        </div>
+        <div class="table-scroll cf-usage-scroll">
+            <table class="devices" data-cols="field-usage">
+                <thead><tr><th>Ebene</th><th>Name</th><th>Gehört zu</th><th>Wert</th><th>Von</th><th>Geändert</th></tr></thead>
+                <tbody data-cf-usage-rows></tbody>
+            </table>
+        </div>
+        <p class="muted fine" data-cf-usage-note hidden></p>
+    </div>
+</dialog>
+
+<script type="application/json" data-cfa-data>@Html.Raw(Texts.Json(Model.Data))</script>
+<script type="application/json" data-cfa-static>@Html.Raw(Texts.Json(new { types = CustomFieldRules.Types.ToDictionary(t => t.Key, t => Texts.Say(t.Value)), colors = Bastion.Server.NetworkDevices.NetworkDeviceKinds.Colors.Select(c => new { key = c.Key, label = c.Label }) }))</script>
+<script src="~/js/assignments.js" asp-append-version="true"></script>
+<script src="~/js/customfields-admin.js" asp-append-version="true"></script>
+<script src="~/js/fieldtools.js" asp-append-version="true"></script>

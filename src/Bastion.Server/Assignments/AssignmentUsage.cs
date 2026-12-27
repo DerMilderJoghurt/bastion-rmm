@@ -40,7 +40,7 @@ public sealed class AssignmentUsage(BastionDbContext db, AssignmentActions actio
             }, "/settings/assignments", Global: true));
         foreach (var f in await db.CustomFields.AsNoTracking().Where(f => f.OnlyJson != null).OrderBy(f => f.Name).ToListAsync(ct))
             foreach (var e in CustomFields.FieldReach.Of(f).Where(e => e.Kind == "rule"))
-                uses.Add(new(e.Id, $"Eigenes Feld „{f.Name}“", "gibt es nur bei deren Geräten", access.HasGlobal(Permissions.CustomFieldsManage) ? "/settings" : null, Global: true));
+                uses.Add(new(e.Id, $"Eigenes Feld „{f.Name}“", "gibt es nur bei deren Geräten", access.HasGlobal(Permissions.CustomFieldsManage) ? "/settings/fields" : null, Global: true));
         foreach (var package in await db.CheckPackages.AsNoTracking().Where(p => p.BranchesJson != null || p.ExceptionsJson != null).OrderBy(p => p.Name).ToListAsync(ct))
         {
             var conditions = package.Branches.Nodes.Where(n => n.Field is "rule" or "ruleName").ToList();

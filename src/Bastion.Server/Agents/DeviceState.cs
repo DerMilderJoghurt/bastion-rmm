@@ -8,7 +8,7 @@ namespace Bastion.Server.Agents;
 [JsonConverter(typeof(JsonStringEnumConverter<OfflineLevel>))]
 public enum OfflineLevel { None, Warning, Fault }
 
-/// <summary>Fristen, nach denen ein fehlendes überwachtes Gerät zur Warnung und zur Störung wird (Einstellungen, Überwachung).</summary>
+/// <summary>Fristen, nach denen ein fehlendes überwachtes Gerät zur Warnung und zur Störung wird (Einstellungen, „Ausfälle &amp; Status“).</summary>
 /// <param name="ServerStart">Direkt nach einem Start von Bastion bekommen die Agents dieselben Fristen, um sich wieder zu verbinden.</param>
 public sealed record OfflineRules(TimeSpan WarnAfter, TimeSpan FaultAfter, DateTimeOffset ServerStart);
 

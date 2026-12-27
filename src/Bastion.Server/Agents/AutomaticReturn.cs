@@ -7,7 +7,7 @@ namespace Bastion.Server.Agents;
 
 /// <summary>
 /// Übernimmt nach einer Neuinstallation des Agents den früheren Eintrag des Geräts von selbst (ab 0.91.0), wenn es daran keinen Zweifel gibt, siehe
-/// <see cref="DeviceReturn.CertainAsync"/>. Sonst bleibt es beim Vorschlag auf der Geräteseite. Lässt sich unter „Allgemein“ abschalten.
+/// <see cref="DeviceReturn.CertainAsync"/>. Sonst bleibt es beim Vorschlag auf der Geräteseite. Lässt sich unter „Inventar &amp; Aufträge“ abschalten.
 /// </summary>
 public sealed class AutomaticReturn(IServiceScopeFactory scopes, TimeProvider time, ILogger<AutomaticReturn> logger) : BackgroundService
 {

@@ -427,7 +427,7 @@
     // ---- Gemeinsame Hinweise ----
     function notice(feeds, extra = []) {
         const texts = [...extra];
-        if (!feeds.enabled) texts.push('Die Schwachstellen-Daten werden nicht mehr aktualisiert, das ist in den Einstellungen unter „Daten & Aufbewahrung“ ausgeschaltet.');
+        if (!feeds.enabled) texts.push('Die Schwachstellen-Daten werden nicht mehr aktualisiert, das ist in den Einstellungen unter „Schwachstellen“ ausgeschaltet.');
         else if (!feeds.complete) texts.push(`Bastion lädt gerade zum ersten Mal die Liste der Schwachstellen${feeds.running ? ` (${feeds.running})` : ''}. Die Ergebnisse füllen sich nach und nach.`);
         else if (feeds.waiting > 0) texts.push(`${many(feeds.waiting, 'Gerät wird', 'Geräte werden')} gerade mit den neuen Daten verglichen.`);
         $('notice').hidden = !texts.length;

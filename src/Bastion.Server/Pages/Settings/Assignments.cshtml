@@ -2,13 +2,13 @@
 @model Bastion.Server.Pages.Settings.AssignmentsModel
 @{
     Layout = "_AdminLayout";
-    ViewData["Title"] = "Zuweisungen";
+    ViewData["Title"] = "Globale Ausnahmen";
 }
-<div class="page-head"><div><h1>Zuweisungen</h1></div></div>
+<div class="page-head"><div><h1>Globale Ausnahmen</h1></div></div>
 @Html.AntiForgeryToken()
 <section class="card block" data-asg-global>
     <script type="application/json" data-asg-data>@Html.Raw(Model.DataJson.Replace("</", "<\\/"))</script>
-    <h2 class="block-title">Globale Ausnahmen</h2>
+    <h2 class="block-title">Ausnahmen für alle Zuweisungen</h2>
     <p class="muted">Was hier steht, lassen alle Zuweisungen und Check-Pakete aus, je nachdem, welche der beiden Schalter an sind. Dort erscheint es unter „Ausnahmen“ mit dem Schild „Global“. Einzelne Zuweisungen und Pakete können die globalen Ausnahmen abschalten.</p>
     <p class="muted fine">Trägst du eine Zuweisung ein, sind alle Geräte ausgenommen, auf die dort eine Regel zutrifft. Sie selbst gilt für diese Geräte weiter.</p>
     <div data-list></div>

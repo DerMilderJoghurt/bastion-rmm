@@ -25,7 +25,7 @@ public static class DemoUpkeep
         new("connect", "Bastion Connect", "Programm für SSH, RDP und VPN", "1.17.2", "1.17.2", "ok", "Kommt mit jeder Version von Bastion."),
         new("postgresql", "PostgreSQL", "Datenbank, eigener Container", "18.1", "18.1", "ok", "PostgreSQL 18 bekommt Updates bis 11.2030."),
         new("rustdesk", "RustDesk", "Zweite Fernwartung", "1.4.4", "1.4.4", "ok", "", "/settings/rustdesk"),
-        new("vulnerabilities", "CVE", "Schwachstellen-Daten", $"{now:dd.MM.yyyy}", $"{now:dd.MM.yyyy}", "ok", "", "/settings/data#schwachstellen"),
+        new("vulnerabilities", "CVE", "Schwachstellen-Daten", $"{now:dd.MM.yyyy}", $"{now:dd.MM.yyyy}", "ok", "", "/settings/vulnerabilities"),
         new("geo", "DB-IP, GeoNames", "Standortdaten für die Weltkarte", $"{now:MM.yyyy}", $"{now:MM.yyyy}", "ok", "", "/settings/map"),
     ]);
 }

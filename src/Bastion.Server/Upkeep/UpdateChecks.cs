@@ -33,6 +33,15 @@ public sealed class UpdateChecks(IHttpClientFactory http, IServiceScopeFactory s
     private readonly SemaphoreSlim _busy = new(1, 1);
     public bool Busy => _busy.CurrentCount == 0;
 
+    /// <summary>Neuere Version von Bastion aus der letzten Suche, null ohne eine.</summary>
+    public async Task<string?> NewerAsync(BastionDbContext db, CancellationToken ct)
+    {
+        try { return await db.Settings.AsNoTracking().Where(s => s.Key == Key).Select(s => s.Value).FirstOrDefaultAsync(ct) is { } json ? Newer(JsonSerializer.Deserialize<UpdateReport>(json)?.Bastion) : null; }
+        catch (JsonException) { return null; }
+    }
+
+    private static string? Newer(string? found) => found is not null && UpdateSignature.CompareVersions(found, AppInfo.Version) > 0 ? found : null;
+
     /// <summary>
     /// Das Ergebnis der letzten Suche, verglichen mit dem, was jetzt läuft: Installierte Versionen und der Stand der Datenquellen kommen immer frisch (ab 0.96.0).
     /// Bis dahin blieb beides so stehen, wie es bei der Suche war.
@@ -67,7 +76,7 @@ public sealed class UpdateChecks(IHttpClientFactory http, IServiceScopeFactory s
                 _ => row,
             });
         }
-        return report with { Bastion = report.Bastion is { } b && UpdateSignature.CompareVersions(b, AppInfo.Version) > 0 ? b : null, Rows = rows };
+        return report with { Bastion = Newer(report.Bastion), Rows = rows };
     }
 
     /// <summary>Vergleicht die zuletzt gefundene Version mit der, die jetzt läuft.</summary>
@@ -214,7 +223,7 @@ public sealed class UpdateChecks(IHttpClientFactory http, IServiceScopeFactory s
 
     private async Task<UpdateRow> VulnerabilitiesAsync(BastionDbContext db, CancellationToken ct)
     {
-        var row = new UpdateRow("vulnerabilities", "CVE", "Schwachstellen-Daten", "", "", "off", "Das Laden der Schwachstellen-Daten ist ausgeschaltet.", "/settings/data#schwachstellen");
+        var row = new UpdateRow("vulnerabilities", "CVE", "Schwachstellen-Daten", "", "", "off", "Das Laden der Schwachstellen-Daten ist ausgeschaltet.", "/settings/vulnerabilities");
         if (!vulnerabilities.Enabled) return row;
         var feeds = await db.VulnFeeds.AsNoTracking().OrderBy(f => f.Id).ToListAsync(ct);
         var loaded = feeds.Max(f => f.FetchedUtc) is { } at ? $"{TimeZoneInfo.ConvertTime(at, TimeZoneInfo.Local):dd.MM.yyyy, HH:mm}" : "";

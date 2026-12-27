@@ -28,7 +28,7 @@
         <p class="muted fine">@(PasswordPolicy.Current.Text).</p>
     </fieldset>
     <fieldset data-setup-step="3">
-        <p class="muted">In dieser Zeitzone zeigt Bastion alle Zeiten. Du kannst sie später unter Einstellungen, Allgemein ändern.</p>
+        <p class="muted">In dieser Zeitzone zeigt Bastion alle Zeiten. Du kannst sie später unter Einstellungen, Sprache &amp; Zeit ändern.</p>
         <label>Zeitzone
             <select name="TimeZone" class="select" data-setup-zone data-chosen="@(Model.Step == 3 ? "1" : "")">
                 @foreach (var tz in ServerTimeZone.Choices.Append(Model.TimeZone).Where(ServerTimeZone.IsValid).Distinct()) { <option value="@tz" selected="@(tz == Model.TimeZone)">@tz!.Replace('_', ' ')</option> }

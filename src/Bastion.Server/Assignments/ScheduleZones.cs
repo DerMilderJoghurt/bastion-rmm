@@ -31,7 +31,7 @@ public sealed record ScheduleZone(TimeZoneInfo Zone, string From, bool FromDevic
 /// <summary>Zeitzone für Zeitpläne: Gerät vor Standort vor Kunde vor Server. Zuweisungen gibt es dafür nicht.</summary>
 public sealed class ScheduleZones() : ScopedRules<ZoneRule>("timezone")
 {
-    public const string ServerDefault = "Einstellungen, Allgemein";
+    public const string ServerDefault = "Einstellungen, Sprache & Zeit";
     private volatile ImmutableDictionary<Guid, TimeZoneInfo> _devices = ImmutableDictionary<Guid, TimeZoneInfo>.Empty;
 
     /// <summary>Für Abläufe, die sehr oft fragen. Stand der letzten Minute, siehe <see cref="RefreshAsync"/>.</summary>

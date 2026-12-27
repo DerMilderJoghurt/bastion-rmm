@@ -1,0 +1,84 @@
+using Bastion.Server.Users;
+
+namespace Bastion.Server.Search;
+
+/// <summary>Ein Weg auf eine Seite der Einstellungen und das Recht dafür. Reiter mit eigenem Recht haben je einen.</summary>
+public sealed record SettingsWay(string Path, string Permission);
+
+/// <param name="Words">Frühere Namen und andere Wörter, unter denen man die Seite sucht.</param>
+/// <param name="Ways">Das Menü führt auf den ersten, den der Benutzer sehen darf.</param>
+public sealed record SettingsPage(string Title, string Icon, string Words, params SettingsWay[] Ways)
+{
+    public string? Href(EffectiveAccess access) => Ways.FirstOrDefault(w => access.HasGlobal(w.Permission))?.Path;
+    public bool Covers(string path) => Ways.Any(w => path.Equals(w.Path, StringComparison.OrdinalIgnoreCase) || path.StartsWith(w.Path + "/", StringComparison.OrdinalIgnoreCase));
+}
+
+/// <param name="Hint">Ein Satz für die Übersicht.</param>
+public sealed record SettingsGroup(string Title, string Hint, string Icon, params SettingsPage[] Pages);
+
+/// <summary>
+/// Gliederung der Einstellungen (ab 0.97.0): Menü, Übersicht, Pfad oben und Suche lesen alle diese Liste.
+/// Eine neue Seite ist hier eine Zeile, ein Test prüft, dass keine fehlt.
+/// </summary>
+public static class SettingsMenu
+{
+    public const string Home = "/settings";
+    public const string HomeIcon = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z";
+    public const string Maintenance = "/settings/maintenance", AgentVersion = "/settings/agent-version";
+
+    private static SettingsPage Page(string title, string path, string icon, string words = "", string permission = Permissions.SettingsManage) => new(title, icon, words, new SettingsWay(path, permission));
+
+    public static readonly IReadOnlyList<SettingsGroup> Groups =
+    [
+        new("Allgemein", "Sprache, Zeitzone, dein Logo und eigene Felder.", "M4 7h9M17 7h3M4 17h3M11 17h9M15 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM9 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4z",
+            Page("Sprache & Zeit", "/settings/language", "M4 6h9M8.5 4v2M11 6c-1 4-4 7-7 8M6 9c1 2 3 4 6 5M12 20l4.5-10L21 20M13.7 16.5h5.6", "Zeitzone Übersetzung Datum"),
+            Page("Branding", "/settings/branding", "M12 3a9 9 0 1 0 0 18c1.2 0 1.9-.9 1.9-1.9 0-1.3-1.1-1.6-1.1-2.7 0-1 .8-1.6 1.8-1.6H17a4 4 0 0 0 4-4C21 6.4 17 3 12 3zM7.5 12h.01M9.5 8h.01M14.5 8h.01", "Logo Farbe Name Design"),
+            new("Felder & Tags", "M4 6h16M4 12h16M4 18h10", "Eigene Felder Kategorien", new("/settings/fields", Permissions.CustomFieldsManage), new("/settings/tags", Permissions.TagsManage))),
+        new("Sicherheit & Zugang", "Wer sich anmelden darf, von wo aus und mit welchen Rechten.", "M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM9 12l2 2 4-4",
+            Page("Anmeldung", "/settings/signin", "M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M4 12h10M10 8l4 4-4 4", "Login Kontosperre Passwort Kennwortregeln 2FA Zwei-Faktor"),
+            Page("Zugriff", "/settings/access", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 2.5 3.8 5.6 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.6-3.8-9s1.3-6.5 3.8-9z", "Länder IP-Adressen Sperren Reverse Proxy"),
+            Page("Rollen & Rechte", "/settings/roles", "M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM9 12l2 2 4-4", "Berechtigungen Gruppen Benutzer", Permissions.UsersView),
+            Page("API & MCP", "/settings/api", "M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 4l-3 16", "API-Key Schnittstelle Swagger KI Claude", Permissions.ApiManage)),
+        new("Überwachung", "Wann Bastion warnt, was es prüft und wie du davon erfährst.", "M3 12h4l3-8 4 16 3-8h4",
+            Page("Ausfälle & Status", "/settings/monitoring", "M3 12h4l3-8 4 16 3-8h4", "Offline Alarm Neustart ausstehend Dienste Verfügbarkeit"),
+            new("Sensoren & Checks", "M12 12h.01M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M5.6 18.4a9 9 0 0 1 0-12.8M18.4 5.6a9 9 0 0 1 0 12.8", "Papierkorb", new("/settings/sensors", Permissions.SettingsManage), new("/settings/checks", Permissions.ChecksView)),
+            Page("Schwachstellen", "/settings/vulnerabilities", "M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM12 8v4.5M12 15.5h.01", "CVE Scan Sicherheit"),
+            Page("Globale Ausnahmen", "/settings/assignments", "M4 6h10M4 12h16M4 18h7M17 4l3 2-3 2", "Zuweisungen Check-Pakete", Permissions.AssignmentsEdit),
+            Page("Benachrichtigungen", "/settings/notifications", "M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7zM10 20a2 2 0 0 0 4 0", "Telegram E-Mail Webhook Meldungen")),
+        new("Netzwerk", "Netzwerkgeräte, SNMP und die Weltkarte.", "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4",
+            Page("Kategorien & Ports", "/settings/network", "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4", "Gerätekategorien Netzwerkscan"),
+            Page("SNMP-MIBs", "/settings/mibs", "M5 4h14v16H5zM9 8h6M9 12h6M9 16h3", "OID Hersteller"),
+            Page("Weltkarte", "/settings/map", "M9 4l6 2 5-2v14l-5 2-6-2-5 2V6zM9 4v14M15 6v14", "Karte Orte Adressen")),
+        new("Geräte & Agent", "Was der Agent auf den Geräten tut und welche Version er hat.", "M3 4h18v12H3zM8 20h8M12 16v4",
+            new("Agent-Version", "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5", "Agent-Updates Freigabe Zusatzprogramme PowerShell ffmpeg", new(AgentVersion, Permissions.AgentsRelease), new("/settings/agent-tools", Permissions.AgentsRelease)),
+            Page("Agent-Oberfläche", "/settings/agent-interface", "M3 5h18v14H3zM3 9h18M7 13h4M7 16h7", "Agent-Fenster Symbol"),
+            Page("Inventar & Aufträge", "/settings/inventory", "M4 5h16v14H4zM8 9h.01M11 9h6M8 12h.01M11 12h6M8 15h.01M11 15h6", "Inventarisierung Öffentliche IP Vorgemerkte Aufträge Neuinstallation"),
+            Page("Paketquellen", "/settings/package-sources", "M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4", "Software Winget Chocolatey", Permissions.AgentsRelease),
+            Page("Admin-Kennwörter", "/settings/admin-passwords", "M15 7a4 4 0 1 1-3.9 4.9L4 19v2h3v-2h2v-2h2l1.1-1.1A4 4 0 0 1 15 7zM16 9h.01", "Passwörter LAPS lokaler Administrator")),
+        new("Fernwartung & Chat", "Zugriff auf Bildschirme und Nachrichten an Benutzer.", "M4 5h16v11H9l-5 4zM8 9h8M8 12.5h5",
+            Page("Fernwartung", "/settings/remote", "M3 4h18v12H3zM8 20h8M12 16v4M8.5 10l2.5 2.5 4.5-4.5", "Bildschirm Zustimmung"),
+            Page("RustDesk", "/settings/rustdesk", "M3 4h18v12H3zM8 20h8M12 16v4M8 8l-2 2 2 2M16 8l2 2-2 2", "Fernwartung"),
+            Page("Chat", "/settings/chat", "M4 5h16v11H9l-5 4z", "Nachrichten")),
+        new("System", "Bastion selbst: Updates, Sicherungen, Speicherplatz und Erweiterungen.", "M4 5h16v5H4zM4 14h16v5H4zM8 7.5h.01M8 16.5h.01",
+            Page("Wartung", Maintenance, "M20 7.5a4.5 4.5 0 0 1-6.2 4.2L7 18.5a2.1 2.1 0 0 1-3-3l6.8-6.8A4.5 4.5 0 0 1 16.5 4L14 6.5l.5 3 3 .5z", "Update Sicherung Backup Protokolle Neustart Notfallblatt", Permissions.SystemMaintain),
+            Page("Daten & Aufbewahrung", "/settings/data", "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3", "Speicherplatz Logs Datenbank löschen"),
+            Page("Erweiterungen", "/settings/extensions", "M9 4h6v4a2 2 0 1 0 0 4v0h5v8H4v-8h3a2 2 0 1 0 2-4z", "Addon Plugin", Permissions.AgentsRelease)),
+    ];
+
+    /// <summary>Nur was der Benutzer öffnen darf. Gruppen ohne Seite fallen weg.</summary>
+    public static IReadOnlyList<SettingsGroup> For(EffectiveAccess access)
+        => [.. Groups.Select(g => g with { Pages = [.. g.Pages.Where(p => p.Href(access) is not null)] }).Where(g => g.Pages.Length > 0)];
+
+    public static bool Any(EffectiveAccess access) => Groups.Any(g => g.Pages.Any(p => p.Href(access) is not null));
+
+    /// <param name="path">Weg einer Seite, auf Wunsch mit Reiter und Sprungmarke.</param>
+    public static (SettingsGroup Group, SettingsPage Page)? Find(string path)
+    {
+        var bare = path.Split('?', '#')[0].TrimEnd('/');
+        foreach (var group in Groups) foreach (var page in group.Pages) if (page.Covers(bare)) return (group, page);
+        return null;
+    }
+
+    /// <summary>„Gruppe › Seite“ wie im Menü.</summary>
+    public static string Place(string path, string other) => Find(path) is var (group, page) ? $"{group.Title} › {page.Title}" : other;
+}

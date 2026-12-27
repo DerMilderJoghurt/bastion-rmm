@@ -15,7 +15,7 @@
         const json = !(body instanceof URLSearchParams), headers = { RequestVerificationToken: document.querySelector('input[name="__RequestVerificationToken"]').value };
         if (json) headers['Content-Type'] = 'application/json';
         try {
-            const r = await fetch('/settings?handler=' + handler, { method: 'POST', body: json ? JSON.stringify(body) : body, headers });
+            const r = await fetch('/settings/fields?handler=' + handler, { method: 'POST', body: json ? JSON.stringify(body) : body, headers });
             if (!r.ok || r.redirected) return { error: r.status === 403 ? 'Dafür fehlt dir das Recht.' : `Fehler ${r.status}` };
             return await r.json();
         } catch { return { error: 'Der Server ist nicht erreichbar.' }; }
@@ -160,7 +160,7 @@
         const box = $('[data-cf-only]');
         if (!places) {
             box.replaceChildren(el('span', 'muted fine', 'Lädt …'));
-            const r = await fetch('/settings?handler=Places', { headers: { Accept: 'application/json' } }).then(r => r.ok && !r.redirected ? r.json() : null).catch(() => null);
+            const r = await fetch('/settings/fields?handler=Places', { headers: { Accept: 'application/json' } }).then(r => r.ok && !r.redirected ? r.json() : null).catch(() => null);
             if (!r) return box.replaceChildren(el('span', 'muted fine', 'Die Auswahl ließ sich nicht laden.'));
             places = r;
         }
@@ -299,7 +299,7 @@
         loaded = true;
         for (const [key, windows] of [['windows', true], ['unix', false]]) {
             const select = $(`[data-cf-script="${key}"] select`);
-            const r = await fetch(`/settings?handler=TestDevices&windows=${windows}`, { headers: { Accept: 'application/json' } }).then(r => r.ok ? r.json() : null).catch(() => null);
+            const r = await fetch(`/settings/fields?handler=TestDevices&windows=${windows}`, { headers: { Accept: 'application/json' } }).then(r => r.ok ? r.json() : null).catch(() => null);
             select.replaceChildren(new Option(r?.devices.length ? 'Testgerät wählen' : r ? `Kein Gerät online (Agent ab ${r.version})` : 'Geräte nicht geladen', ''), ...(r?.devices ?? []).map(x => new Option(x.customer ? `${x.name} · ${x.customer}` : x.name, x.id)));
             comboSync(select);
         }
@@ -339,7 +339,7 @@
         }));
     }
     async function showUsage(id) {
-        const r = await fetch(`/settings?handler=Usage&id=${id}`, { headers: { Accept: 'application/json' } }).catch(() => null);
+        const r = await fetch(`/settings/fields?handler=Usage&id=${id}`, { headers: { Accept: 'application/json' } }).catch(() => null);
         if (!r?.ok) return toast('Die Verwendungen ließen sich nicht laden.', 'error');
         usage = await r.json(); scope = ''; q.value = '';
         u.querySelector('[data-cf-usage-title]').textContent = `„${usage.field}“: ${usage.total} ${usage.total === 1 ? 'Wert' : 'Werte'}`;

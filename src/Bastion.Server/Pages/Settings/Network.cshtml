@@ -2,13 +2,13 @@
 @model Bastion.Server.Pages.Settings.NetworkModel
 @{
     Layout = "_AdminLayout";
-    ViewData["Title"] = "Netzwerk";
+    ViewData["Title"] = "Kategorien & Ports";
 }
 <div class="page-head">
-    <div><h1>Netzwerk</h1><p class="summary">@(Model.ShowPorts ? "Was der Netzwerkscan bei gefundenen Geräten prüft." : "Symbol und Farbe gelten überall in Bastion, von der Geräteliste bis zum Inventar. Zum Sortieren am Griff ziehen.")</p></div>
+    <div><h1>Kategorien &amp; Ports</h1><p class="summary">@(Model.ShowPorts ? "Was der Netzwerkscan bei gefundenen Geräten prüft." : "Symbol und Farbe gelten überall in Bastion, von der Geräteliste bis zum Inventar. Zum Sortieren am Griff ziehen.")</p></div>
     @if (!Model.ShowPorts) { <button type="button" class="button" data-dc-new><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Neue Kategorie</button> }
 </div>
-<nav class="tabs" aria-label="Netzwerk">
+<nav class="tabs" aria-label="Kategorien &amp; Ports">
     <a href="/settings/network" class="@(Model.ShowPorts ? "" : "active")">Gerätekategorien</a>
     <a href="/settings/network?tab=ports" class="@(Model.ShowPorts ? "active" : "")">Ports</a>
 </nav>

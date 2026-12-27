@@ -3,7 +3,6 @@
 @using Bastion.Server.Agents
 @using Bastion.Server.Data
 @using Bastion.Server.Upkeep
-@using Bastion.Server.Vulnerabilities
 @{
     Layout = "_AdminLayout";
     ViewData["Title"] = "Daten & Aufbewahrung";
@@ -12,7 +11,7 @@
     var logs = LogRetention.Areas.Sum(a => s.Of(a.Table));
     var parts = new (string Name, long Size)[]
     {
-        ("Schwachstellen-Daten (CVEs)", s.Of(Pages.Settings.DataSettingsModel.VulnTables)), ("Geräte und Inventar", s.Of("agents", "agent_snapshots", "network_devices")), ("Verläufe", logs),
+        ("Schwachstellen-Daten (CVEs)", s.Of(Pages.Settings.VulnerabilitiesModel.VulnTables)), ("Geräte und Inventar", s.Of("agents", "agent_snapshots", "network_devices")), ("Verläufe", logs),
         ("Gefundene Schwachstellen", s.Of(Pages.Settings.DataSettingsModel.ResultTables)),
     }.OrderByDescending(p => p.Size).ToList();
     parts.Add(("Alles Übrige", Math.Max(0, s.Database - parts.Sum(p => p.Size))));
@@ -71,29 +70,5 @@
             <select name="size" data-duration="megabytes" data-min="5" data-max="@ServerLogs.MaxMegaBytes" data-value="@Model.ServerLogs.MegaBytes">@foreach (var mb in ServerLogs.SizeChoices) { <option value="@mb" selected="@(mb == Model.ServerLogs.MegaBytes)">@mb MB</option> }</select></label>
         <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
     </form>
-</section>
-
-<section class="card block" id="schwachstellen">
-    <h2 class="block-title">Schwachstellen</h2>
-    <p class="muted">Bastion lädt die öffentlichen Listen von CVE.org, NVD, CISA, Microsoft und den Linux-Distributionen und vergleicht sie hier auf dem Server mit deinen Geräten. Angaben über deine Geräte gehen dabei nicht nach außen. Der erste Abruf umfasst ungefähr 1 GB, danach kommen nur noch Änderungen.</p>
-    <form method="post" asp-page-handler="Vulnerabilities" class="limit-form" data-draft="schwachstellen">
-        <label class="ui-switch"><span><strong>Schwachstellen-Daten laden</strong><span class="muted fine">Ausgeschaltet bleiben die vorhandenen Ergebnisse auf dem letzten Stand.</span></span>
-            <span class="asg-switch"><input type="checkbox" role="switch" name="on" value="true" checked="@Model.Vulnerabilities.Enabled" /><span class="asg-switch-track"></span></span></label>
-        <label class="limit-row"><span><strong>Nach neuen CVEs suchen</strong><span class="muted fine">Standard: @VulnFeeds.HoursText(VulnFeeds.DefaultHours)</span></span>
-            <select name="hours" data-duration="hours" data-min="1" data-max="@VulnFeeds.MaxHours" data-value="@Model.Vulnerabilities.Hours">@foreach (var h in VulnFeeds.Choices) { <option value="@h" selected="@(h == Model.Vulnerabilities.Hours)">@VulnFeeds.HoursText(h)</option> }</select></label>
-        <div class="limit-row"><span><strong>Geräte scannen</strong><span class="muted fine">Unabhängig davon vergleicht Bastion nach jedem neuen Inventar und nach neuen CVEs. Kunden, Standorte, Geräte und Zuweisungen können davon abweichen, siehe „Häufigkeit und Ordner“.</span>
-                <span class="muted fine scan-often" data-often hidden>Jeder Scan durchsucht alle Laufwerke. So oft hintereinander belastet das ein Gerät spürbar.</span></span>
-            <select name="every" data-duration="hours" data-min="1" data-max="@ScanPlan.MaxHours" data-value="@Model.Plan.Hours">@foreach (var h in ScanPlan.Choices) { <option value="@h" selected="@(h == Model.Plan.Hours)">@ScanPlan.HoursText(h)</option> }</select></div>
-        <partial name="_When" model='new Bastion.Server.Assignments.WhenPick("every", true, Model.Plan.From, Model.Plan.To, Model.Plan.At, Model.Plan.CatchUp)' />
-        <div class="limit-row"><span><strong>Ordner ignorieren</strong><span class="muted fine">Ordner, deren Funde nicht zählen, für alle Kunden oder nur für einen Teil.</span></span>
-            <a class="button secondary small" href="/security#vorgaben">Häufigkeit und Ordner</a></div>
-        <label class="ui-switch"><span><strong>Programme ohne Installation und Setup-Dateien suchen</strong><span class="muted fine">Durchsucht beim Scan alle festen Laufwerke, auch den Windows-Ordner. Windows selbst prüft Bastion über Build und Updates.</span></span>
-            <span class="asg-switch"><input type="checkbox" role="switch" name="files" value="true" checked="@Model.Scans.Files" /><span class="asg-switch-track"></span></span></label>
-        <label class="limit-row"><span><strong>Gleichzeitige Scans</strong><span class="muted fine">Standard: @VulnScans.DefaultParallel. Laufen viele VMs auf demselben Host, schont eine kleinere Zahl dessen Speicher.</span></span>
-            <input type="number" name="parallel" min="1" max="@VulnScans.MaxParallel" value="@Model.Scans.Parallel" required /></label>
-        <div class="form-actions"><button type="button" class="button secondary" data-feeds-refresh>Jetzt aktualisieren</button><button type="submit" class="button">Speichern</button></div>
-    </form>
-    <partial name="_VulnFeeds" model="Model" />
-    <p class="muted fine">Dieses Produkt nutzt Daten der NVD, wird aber nicht von der NVD unterstützt oder zertifiziert.</p>
 </section>
 <script src="~/js/data-settings.js" asp-append-version="true"></script>
