@@ -30,16 +30,16 @@ public sealed record SettingEntry(string Title, string Path, string Control, str
 
 /// <summary>Alle Einstellungen, die die Suche kennt. Ein Test prüft, dass es die Ziele auf den Seiten gibt.</summary>
 public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inventory, InventorySync sync, PublicIpSettings publicIp, RebootRules reboots, LogRetention retention, AgentLogs agentLogs, VulnFeeds feeds, VulnScans scans, ScanPlans plans,
-    InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, Sensors.SensorUpdates sensorUpdates, ToolUpdates toolUpdates, SignOutSettings signOut, TwoFactorSettings twoFactor, LoginRules login, AccessGuard guard, ProxySettings proxies, Notifications.Notifier notifier, Branding.BrandSettings brand, Queue.QueueSettings queue, Geo.GeoData geo, Background.ToolSettings tools, AutomaticReturn returns, Api.McpRules mcp)
+    InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, Sensors.SensorUpdates sensorUpdates, ToolUpdates toolUpdates, SignOutSettings signOut, TwoFactorSettings twoFactor, LoginRules login, AccessGuard guard, ProxySettings proxies, Notifications.Notifier notifier, Branding.BrandSettings brand, Queue.QueueSettings queue, Geo.GeoData geo, Background.ToolSettings tools, AutomaticReturn returns, Api.McpRules mcp, Checks.StartDelay startDelay)
 {
     private static string Minutes(TimeSpan time) => $"{(int)time.TotalMinutes} Minuten";
     private static string Access(string value) => value switch { RemoteRule.Unattended => "Ohne Abfrage", RemoteRule.Ask => "Mit Abfrage", _ => "Aus" };
     private static string Every(int days) => days == 0 ? "Nie" : days == 1 ? "Täglich" : string.Create(CultureInfo.InvariantCulture, $"Alle {days} Tage");
 
-    public IReadOnlyList<SettingEntry> All { get; } = Build(offline, inventory, sync, publicIp, reboots, retention, agentLogs, feeds, scans, plans, interfaces, passwords, chat, groups, remote, rustDesk, rustDeskVersions, rollout, sensorUpdates, toolUpdates, signOut, twoFactor, login, guard, proxies, notifier, brand, queue, geo, tools, returns, mcp);
+    public IReadOnlyList<SettingEntry> All { get; } = Build(offline, inventory, sync, publicIp, reboots, retention, agentLogs, feeds, scans, plans, interfaces, passwords, chat, groups, remote, rustDesk, rustDeskVersions, rollout, sensorUpdates, toolUpdates, signOut, twoFactor, login, guard, proxies, notifier, brand, queue, geo, tools, returns, mcp, startDelay);
 
     private static List<SettingEntry> Build(OfflineSettings offline, InventorySettings inventory, InventorySync sync, PublicIpSettings publicIp, RebootRules reboots, LogRetention retention, AgentLogs agentLogs, VulnFeeds feeds, VulnScans scans, ScanPlans plans,
-        InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, Sensors.SensorUpdates sensorUpdates, ToolUpdates toolUpdates, SignOutSettings signOut, TwoFactorSettings twoFactor, LoginRules login, AccessGuard guard, ProxySettings proxies, Notifications.Notifier notifier, Branding.BrandSettings brand, Queue.QueueSettings queue, Geo.GeoData geo, Background.ToolSettings tools, AutomaticReturn returns, Api.McpRules mcp)
+        InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, Sensors.SensorUpdates sensorUpdates, ToolUpdates toolUpdates, SignOutSettings signOut, TwoFactorSettings twoFactor, LoginRules login, AccessGuard guard, ProxySettings proxies, Notifications.Notifier notifier, Branding.BrandSettings brand, Queue.QueueSettings queue, Geo.GeoData geo, Background.ToolSettings tools, AutomaticReturn returns, Api.McpRules mcp, Checks.StartDelay startDelay)
     {
         var list = new List<SettingEntry>();
         void Page(string path, string permission, params (string Title, string Control, string Words, Func<object?>? Value)[] entries)
@@ -166,6 +166,8 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Paketquelle für Sensor-Updates", "Paketquelle", "GitHub Repository suchen Intervall", null),
             ("Sensoren für die Überwachung", "Verfügbare Sensoren", "Sensor Katalog Versionen Checks Monitoring Ping hochladen freigeben Testgeräte GitHub", null),
             ("Eigene Standardwerte je Sensor", "Verfügbare Sensoren", "Vorgabe Default Grenzwerte Takt Intervall Check neue Checks", null));
+        Page("/settings/sensors?tab=ausfuehrung", Permissions.SettingsManage,
+            ("Checks nach dem Gerätestart ausführen", "minutes", "Wartezeit Neustart Hochfahren Booten Verzögerung Dienste warten Minuten später Karenzzeit reboot restart boot startup delay", () => Checks.StartDelay.Text(startDelay.Minutes)));
         Page("/settings/checks", Permissions.ChecksView,
             ("Alle Checks mit Verwendung", "Alle Checks", "Monitoring Überwachung Übersicht Geräte Pakete wo verwendet", null),
             ("Papierkorb für gelöschte Checks", "#papierkorb", "wiederherstellen zurückholen gelöscht endgültig löschen Check", null));

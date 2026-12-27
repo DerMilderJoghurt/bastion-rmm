@@ -37,7 +37,7 @@ public static partial class DemoGuard
         if (reading) return Answer.Allow;
         // Eigene Vorlieben zur Anzeige sperren niemanden aus.
         if (path.TrimEnd('/').Equals("/account", StringComparison.OrdinalIgnoreCase) && handler?.ToLowerInvariant() is "open" or "remote" or "language" or "search") return Answer.Allow;
-        if (path.TrimEnd('/').Equals("/settings/sensors", StringComparison.OrdinalIgnoreCase) && handler?.ToLowerInvariant() is "start" or "startreset") return Answer.Allow;
+        if (path.TrimEnd('/').Equals("/settings/sensors", StringComparison.OrdinalIgnoreCase) && handler?.ToLowerInvariant() is "start" or "startreset" or "startdelay") return Answer.Allow;
         if (ReadOnly.Any(p => new PathString(path).StartsWithSegments(p))) return Answer.Refuse;
         if (handler?.ToLowerInvariant() is "logo" or "passkey" or "passkeyoptions" or "connect") return Answer.Refuse;
         return Answer.Allow;

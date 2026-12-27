@@ -50,14 +50,16 @@ public sealed class MikroTikBackupEntity
 }
 
 /// <summary>Befehle für mehrere Router, mit Platzhaltern.</summary>
-public sealed class MikroTikTemplateEntity
+public sealed class MikroTikTemplateEntity : IRunTemplateEntity
 {
     public Guid Id { get; set; }
     public string Name { get; set; } = "";
     public string Description { get; set; } = "";
     public string Script { get; set; } = "";
+    public bool Gone { get; set; }
     public DateTimeOffset UpdatedUtc { get; set; }
     public string? UpdatedBy { get; set; }
+    string IRunTemplateEntity.Body { get => Script; set => Script = value; }
 }
 
 /// <summary>Auftrag an mehrere Router: Vorlage anwenden (script) oder RouterOS in Wellen aktualisieren (update).</summary>

@@ -170,29 +170,21 @@ public sealed class OpnSenseModel(BastionDbContext db, UserAccess userAccess, Ag
         var items = state.Rows(area).Where(r => input.Ids.Contains(r.GetValueOrDefault(".id"))).Select(r => OpnPlans.ToItem(area, r, fields)).ToList();
         if (items.Count == 0) return Say(false, "Den Eintrag gibt es an der Firewall nicht mehr. Bitte neu laden.");
         var (name, now) = (Validation.Clean(input.Name, 100), time.GetUtcNow());
-        FirewallTemplateEntity? row;
-        if (input.Into is { } into)
-        {
-            if ((row = await db.FirewallTemplates.FirstOrDefaultAsync(t => t.Id == into, ct)) is null) return Say(false, "Die Vorlage gibt es nicht mehr.");
-            items = [.. OpnRuns.Items(row.ItemsJson) ?? [], .. items];
-        }
-        else
-        {
-            if (name.Length == 0) return Say(false, "Bitte einen Namen angeben.");
-            if (await db.FirewallTemplates.AnyAsync(t => t.Name.ToLower() == name.ToLower(), ct)) return Say(false, "Eine Vorlage mit diesem Namen gibt es schon.");
-            db.FirewallTemplates.Add(row = new() { Id = Guid.CreateVersion7(), Name = name });
-        }
+        var into = input.Into is null ? null : await RunTemplates.FindAsync(db.FirewallTemplates, OpnSamples.Shipped, input.Into, ct);
+        if (into is not null) (name, items) = (into.Name, [.. OpnRuns.Items(into.Body) ?? [], .. items]);
+        else if (input.Into is not null) return Say(false, RunTemplates.Missing);
+        else if (name.Length == 0) return Say(false, "Bitte einen Namen angeben.");
         if (items.Count > OpnPlans.MaxItems) return Say(false, $"Höchstens {OpnPlans.MaxItems} Einträge je Vorlage.");
-        (row.ItemsJson, row.UpdatedUtc, row.UpdatedBy) = (JsonSerializer.Serialize(items, OpnState.Json), now, Who);
+        if (await RunTemplates.PutAsync(db.FirewallTemplates, OpnSamples.Shipped, input.Into, name, into?.Description ?? "", JsonSerializer.Serialize(items, OpnState.Json), now, Who, ct) is { } problem) return Say(false, problem);
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("opnsense.template", Device, $"„{row.Name}“ gespeichert", ct);
+        await audit.WriteAsync("opnsense.template", Device, $"„{name}“ gespeichert", ct);
         return Say(true, "Gespeichert. Anwenden kannst du sie unter „OPNsense“ in der Seitenleiste.");
     }
 
     public async Task<IActionResult> OnGetTemplatesAsync(Guid id, CancellationToken ct)
     {
         if (await AuthorizeAsync(id, Permissions.OpnSenseManage, ct) is { } denied) return denied;
-        return new JsonResult(await db.FirewallTemplates.AsNoTracking().OrderBy(t => t.Name).Select(t => new { t.Id, t.Name }).ToListAsync(ct));
+        return new JsonResult((await RunTemplates.ListAsync(db.FirewallTemplates, OpnSamples.Shipped, ct)).Select(t => new { t.Id, t.Name }));
     }
 
     // ---- Gäste ----

@@ -39,6 +39,7 @@ public sealed partial class IndexModel(
     Vulnerabilities.VulnScans scans,
     Remote.RemoteRules remoteRules,
     Checks.AlarmBoard alarms,
+    MaintenanceService maintenance,
     IHubContext<AgentHub, IAgentHubClient> hub) : PageModel
 {
     public const int MaxBulk = 500;
@@ -272,16 +273,16 @@ public sealed partial class IndexModel(
             case "maintenance":
             {
                 var by = User.FindFirst("bastion:display")?.Value ?? user;
-                string details = "";
-                foreach (var a in allowed)
+                var now = DateTimeOffset.UtcNow;
+                var ends = allowed.ToDictionary(a => a.Id, a => Maintenance.End(hours, until, now, zones.Of(a.Id)));
+                if (ends.Values.Select(e => e.Error).OfType<string>().FirstOrDefault() is { } error) return Result(false, error);
+                // Je Kunde ein Fenster, sonst sähe jemand mit Rechten für nur einen Kunden, dass es noch andere gibt.
+                foreach (var group in allowed.GroupBy(a => (a.Site?.CustomerId, ends[a.Id].End)).ToList())
                 {
-                    var (text, error) = Maintenance.Set(a, hours, until, note, by, DateTimeOffset.UtcNow, zones.Of(a.Id));
-                    if (error is not null) return Result(false, error);
-                    details = text!;
-                    await MaintenanceLog.RecordAsync(db, a, DateTimeOffset.UtcNow, ct);
+                    var details = await maintenance.SetAsync(db, [.. group.Select(a => new MaintenanceWindows.Target(MaintenanceWindows.Level.Agent, a.Id))], group.Key.End, note, by, ct);
+                    foreach (var a in group) await audit.WriteAsync("device.maintenance", a, details, ct);
                 }
-                await db.SaveChangesAsync(ct);
-                foreach (var a in allowed) await audit.WriteAsync("device.maintenance", a, details, ct);
+                await maintenance.RunAsync(false, CancellationToken.None);
                 done = allowed.Count;
                 what = hours == 0 ? "Wartungsmodus beendet" : "in Wartung";
                 break;

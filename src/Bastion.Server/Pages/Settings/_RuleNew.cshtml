@@ -1,0 +1,19 @@
+@model Bastion.Server.Pages.Settings.RuleTools
+@inherits TextView<TModel>
+@using Bastion.Server.Pages.Settings
+@* „+ Eigene Regel“: Ebene und Ziel wählen, danach öffnet sich das Fenster mit den Feldern (rule-new.js) *@
+<dialog class="modal" id="rule-new" aria-labelledby="rule-new-title">
+    <form method="dialog" class="modal-body">
+        <div class="modal-head"><h2 id="rule-new-title">Eigene Regel anlegen</h2>
+            <button type="button" class="icon-button" data-close aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button></div>
+        @if (Model.Levels.Length > 1)
+        {
+            <label class="field">Gilt für<select name="level">@foreach (var level in Model.Levels) { <option value="@level">@RuleTools.One(level)</option> }</select></label>
+        }
+        <label class="field" data-new-target><span data-new-label>@RuleTools.One(Model.Levels[0])</span><select name="target" data-search required></select></label>
+        <p class="muted fine" data-new-none hidden></p>
+        @if (Model.DeviceHint.Length > 0) { <p class="muted" data-new-device hidden>@Model.DeviceHint <a href="/devices">Zu den Geräten</a></p> }
+        <div class="modal-actions"><button type="button" class="button secondary" data-close>Abbrechen</button><button type="submit" class="button" data-new-go>Weiter</button></div>
+    </form>
+</dialog>
+<script src="~/js/rule-new.js" asp-append-version="true"></script>

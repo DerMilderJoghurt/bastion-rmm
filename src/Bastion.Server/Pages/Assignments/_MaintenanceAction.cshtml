@@ -1,0 +1,17 @@
+@model Bastion.Server.Customers.MaintenanceRule
+@inherits TextView<TModel>
+@using Bastion.Server.Customers
+@{ string[] days = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]; }
+<label class="field">Name<input name="maintName" maxlength="@MaintenanceWindows.MaxName" value="@Model.Name" placeholder="z. B. Wöchentliche Server-Wartung" required /></label>
+<label class="field">Zeitraum
+    <select class="select" name="maintKind" data-asg-maint>@foreach (var (key, label) in MaintenanceWindows.Kinds.Where(k => MaintenanceWindows.Repeats(k.Key))) { <option value="@key" selected="@(key == Model.Kind)">@label</option> }</select></label>
+<div class="field" data-asg-maint-for="weekly"><span>Wochentage</span>
+    <div class="mt-days">@for (var i = 0; i < days.Length; i++) { <label class="mt-day"><input type="checkbox" name="maintDay" value="@i" checked="@((Model.Days & 1 << i) != 0)" /><span>@days[i]</span></label> }</div></div>
+<label class="field" data-asg-maint-for="monthly">Tag im Monat (1–28)<input type="number" name="maintMonthDay" min="1" max="@MaintenanceWindows.MaxMonthDay" value="@(Model.MonthDay == 0 ? 1 : Model.MonthDay)" /></label>
+<div class="form-row">
+    <label class="field">Uhrzeit (Ortszeit des Geräts)<input type="time" name="maintStart" value="@MaintenanceWindows.TimeText(Model.Start)" required /></label>
+    <label class="field">Dauer (Minuten)<input type="number" name="maintMinutes" min="@MaintenanceWindows.MinMinutes" max="@MaintenanceWindows.MaxMinutes" value="@Model.Minutes" required /></label>
+</div>
+<label class="check"><input type="checkbox" name="maintAlarmsOnly" value="true" checked="@(!Model.PauseChecks)" /><span>Nur Alarme unterdrücken, Checks weiter ausführen<small class="muted block">Wenn ausgeschaltet, pausieren die Checks bis zum Ende des Fensters.</small></span></label>
+<input type="hidden" name="maintAlarmsOnly" value="false" />
+<p class="muted fine">Gibt es ein Gerät später nicht mehr in dieser Regel, fällt es von selbst aus der Wartung.</p>

@@ -24,6 +24,15 @@ public partial class LanguageTests
 
     // ---- Mitgelieferte Datei ----
 
+    /// <summary>Steht ein Text zweimal in der Sprachdatei, gewinnt still der letzte.</summary>
+    [Fact]
+    public void Kein_Text_steht_doppelt_in_der_Sprachdatei()
+    {
+        using var file = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllText(Path.Combine(Root(), "src", "Bastion.Server", "Languages", "en.json")));
+        var twice = file.RootElement.GetProperty("texts").EnumerateObject().GroupBy(p => p.Name).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+        Assert.True(twice.Count == 0, string.Join("\n", twice));
+    }
+
     [Fact]
     public void Every_english_text_keeps_its_places_and_adds_no_html()
     {

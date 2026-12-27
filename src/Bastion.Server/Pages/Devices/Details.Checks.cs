@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using Bastion.Server.Agents;
 using Bastion.Server.Checks;
@@ -131,7 +132,7 @@ public sealed partial class DetailsModel
         var (agent, all, denied) = await ChecksForAsync(id, Permissions.ChecksEdit, ct);
         if (agent is null) return denied!;
         var wanted = Picked(ids);
-        var chosen = all.Where(c => c.Runs && (wanted.Count == 0 || wanted.Contains(c.Check.Id))).ToList();
+        var chosen = all.Where(c => (c.Runs || c.Waits) && (wanted.Count == 0 || wanted.Contains(c.Check.Id))).ToList();
         if (chosen.Count == 0 && all.Any(c => c is { Removed: false, Enabled: true, Setup: true })) return Answer(false, "Kunde oder Standort ist in Einrichtung, dort laufen keine Checks.");
         if (chosen.Count == 0)
             return Answer(false, all.FirstOrDefault(c => !c.Removed && c.Enabled && c.Problem is not null && (wanted.Count == 0 || wanted.Contains(c.Check.Id)))?.Problem
@@ -139,7 +140,16 @@ public sealed partial class DetailsModel
         var words = wanted.Count == 0 ? $"Alle: {Names(chosen)}" : Names(chosen);
         // Was Bastion selbst auswertet, geht auch, wenn das Gerät gerade nicht da ist.
         var results = await Server.RunAsync(id, false, [.. chosen.Select(c => c.Check).Where(c => Server.Has(c.Sensor))], true, ct);
-        if (chosen.Where(c => !Server.Has(c.Check.Sensor)).ToList() is { Count: > 0 } there)
+        var there = chosen.Where(c => !Server.Has(c.Check.Sensor)).ToList();
+        if (there.Exists(c => c is { Waits: true, Stays: false }))
+        {
+            var (more, problem) = await MeasureOnceAsync(agent, there, ct);
+            await audit.WriteAsync("check.run", agent, words, CancellationToken.None);
+            await Checks.StoreAsync(id, more, CancellationToken.None);
+            results.AddRange(more);
+            if (results.Count == 0) return Answer(false, problem ?? "Antwort des Geräts unlesbar.");
+        }
+        else if (there.Count > 0)
         {
             var result = await deviceActions.RunAsync(agent, Permissions.ChecksEdit, AgentActions.Check, new Dictionary<string, string> { ["op"] = "run", ["ids"] = string.Join(',', there.Select(c => c.Check.Id)) }, "check.run", words, ct);
             if (result.Ok && CheckViews.Results(result.Output) is { Count: > 0 } more)
@@ -152,6 +162,25 @@ public sealed partial class DetailsModel
         else await audit.WriteAsync("check.run", agent, words, CancellationToken.None);
         var (text, status) = CheckViews.Summary([.. results.Select(r => r with { Message = CleanText.Of(r.Message) ?? "" })]);
         return Answer(true, results.Count == 1 ? $"{chosen[0].Check.Name}: {Texts.Say(text)}" : text, new { status });
+    }
+
+    /// <summary>
+    /// Nach dem Start eines Geräts hat es seine Checks noch nicht (siehe <see cref="StartDelay"/>), „run“ kennt sie dann nicht. Deshalb bekommt es jeden einzeln mitgeschickt,
+    /// so wie bei „Jetzt testen“. Das Ergebnis zählt trotzdem.
+    /// </summary>
+    private async Task<(List<CheckResultDto> Results, string? Problem)> MeasureOnceAsync(AgentEntity agent, IReadOnlyList<DeviceCheck> list, CancellationToken ct)
+    {
+        if (!CheckService.Supports(agent.AgentVersion)) return ([], $"Dafür braucht das Gerät mindestens Agent {AgentFeatures.ChecksMinVersion}.");
+        var actions = HttpContext.RequestServices.GetRequiredService<AgentActionService>();
+        var (results, problems) = (new ConcurrentBag<CheckResultDto>(), new ConcurrentBag<string>());
+        await Parallel.ForEachAsync(list, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, async (c, token) =>
+        {
+            if (Checks.Sensors.Offer(c.Check.Sensor, agent.Id) is not { } offer) return;
+            var result = await actions.RunAsync(agent.Id, AgentActions.Check, new Dictionary<string, string> { ["op"] = "test", ["check"] = JsonSerializer.Serialize(Checks.Describe(c)), ["sensor"] = JsonSerializer.Serialize(offer) }, CurrentUser, token);
+            if (!result.Ok) problems.Add(result.Message);
+            else if (CheckViews.Results(result.Output) is [var measured, ..]) results.Add(measured with { CheckId = c.Check.Id });
+        });
+        return ([.. results], problems.FirstOrDefault());
     }
 
     // ---------- Ein, aus, löschen ----------

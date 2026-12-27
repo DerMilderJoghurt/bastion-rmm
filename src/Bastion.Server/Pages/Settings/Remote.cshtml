@@ -7,37 +7,66 @@
     ViewData["Title"] = "Fernwartung";
     var global = RemoteModel.Above(new RemoteSource(Model.Global, "globaler Standard", Model.GlobalLocks));
     string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    var tabs = new SetTabs(HttpContext, "funktionen", "abfrage", "hintergrund", "regeln");
+    var own = Model.Rows.Count(r => r.Own is not null) + Model.Assigned.Count;
+    var tools = new RuleTools(Model.AllTags, "Eine eigene Regel legst du am Gerät unter „Fernwartung einstellen“ an, bei Geräten mit Agent im Menü „…“.", RuleTools.WithNetwork);
 }
-<div class="page-head"><div><h1>Fernwartung</h1>
-    <p class="summary">Was am Gerät erlaubt ist, ob der Benutzer zustimmen muss und was er von der Verbindung sieht.</p></div></div>
-
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
+<div class="page-head set-head">
+    <div><h1>Fernwartung</h1><span class="explain">Die genauere Regel gewinnt, für jede Funktion einzeln. Änderungen gelten ab der nächsten Verbindung. Name, Farbe und Logo in der Frage kommen aus den Firmendaten des Kunden.</span><p>Was am Gerät erlaubt ist, ob der Benutzer zustimmen muss und was er davon sieht.</p></div>
+    <div class="head-actions" data-panel="regeln" hidden="@tabs.Closed("regeln")"><button type="button" class="button" data-rule-new><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Eigene Regel</button></div>
+    <nav class="tabs" data-set-tabs aria-label="Fernwartung">
+        <a href="/settings/remote" data-tab="funktionen" class="@tabs.Active("funktionen")">Funktionen</a>
+        <a href="/settings/remote?tab=abfrage" data-tab="abfrage" class="@tabs.Active("abfrage")">Abfrage &amp; Sitzung</a>
+        <a href="/settings/remote?tab=hintergrund" data-tab="hintergrund" class="@tabs.Active("hintergrund")">Hintergrundmodus</a>
+        <a href="/settings/remote?tab=regeln" data-tab="regeln" class="@tabs.Active("regeln")">Eigene Regeln @if (own > 0) {<em>@own</em>}</a>
+    </nav>
+</div>
 
-<section class="card block">
-    <h2 class="block-title">Globaler Standard</h2>
-    <p class="muted">Gilt überall, wo nichts Genaueres eingestellt ist. Die genauere Regel gewinnt, für jede Funktion einzeln: Gerät, dann Zuweisung, Standort, Kunde und zuletzt dieser Standard. Änderungen gelten ab der nächsten Verbindung. Name, Farbe und Logo in der Frage kommen aus den Firmendaten des Kunden.</p>
-    <form method="post" data-ui-form data-draft="regel">
-        <partial name="_RemoteRule" model="new RemoteModel.Fields(Model.Global)" />
-        <div class="form-actions ui-actions"><button type="submit" class="button">Speichern</button></div>
+<form method="post" class="set-form" data-ui-form data-draft="regel" data-panel="funktionen abfrage" hidden="@tabs.Closed("funktionen", "abfrage")">
+    <partial name="_RemoteRule" model="new RemoteModel.Fields(Model.Global)" />
+</form>
+
+<div data-panel="hintergrund" hidden="@tabs.Closed("hintergrund")">
+    <form method="post" asp-page-handler="Tools" class="set-form" data-draft="tools">
+        <section class="card set-sec">
+            <header><div><h2>Tools im Hintergrundmodus</h2><span class="explain">Beim Start eines Tools sieht das Gerät nach einer neueren Fassung, wenn die vorhandene älter ist als hier eingestellt. Klappt das nicht, startet die vorhandene, und einen Tag später versucht es das Gerät wieder. Der Knopf „Tools aktualisieren“ im Hintergrundmodus geht jederzeit.</span><p>Sysinternals und NirSoft lädt jedes Gerät direkt beim Hersteller und behält sie.</p></div></header>
+            <label class="limit-row"><span><strong>Nach neueren Fassungen sehen</strong><span class="muted fine">Ein Tool, das gerade läuft, bleibt unverändert</span></span>
+                <select name="toolDays" data-duration="days" data-min="1" data-max="@Bastion.Server.Background.ToolSettings.MaxDays" data-value="@Model.ToolDays" data-standard="@Bastion.Server.Background.ToolSettings.DefaultDays">@foreach (var d in Bastion.Server.Background.ToolSettings.Choices) { <option value="@d" selected="@(d == Model.ToolDays)">@Bastion.Server.Background.ToolSettings.Text(d)</option> }</select></label>
+        </section>
     </form>
-</section>
+</div>
 
-<section class="card block">
-    <h2 class="block-title">Tools im Hintergrundmodus</h2>
-    <p class="muted">Sysinternals und NirSoft lädt jedes Gerät direkt beim Hersteller und behält sie. Beim Start eines Tools sieht es nach einer neueren Fassung, wenn die vorhandene älter ist als hier eingestellt. Klappt das nicht, startet die vorhandene, und ein Tag später versucht es das Gerät wieder. Der Knopf „Tools aktualisieren“ im Hintergrundmodus geht jederzeit.</p>
-    <form method="post" asp-page-handler="Tools" class="limit-form" data-draft="tools">
-        <label class="limit-row"><span><strong>Nach neueren Fassungen sehen</strong><span class="muted fine">Standard: @Bastion.Server.Background.ToolSettings.Text(Bastion.Server.Background.ToolSettings.DefaultDays). Ein Tool, das gerade läuft, bleibt unverändert.</span></span>
-            <select name="toolDays" data-duration="days" data-min="1" data-max="@Bastion.Server.Background.ToolSettings.MaxDays" data-value="@Model.ToolDays">@foreach (var d in Bastion.Server.Background.ToolSettings.Choices) { <option value="@d" selected="@(d == Model.ToolDays)">@Bastion.Server.Background.ToolSettings.Text(d)</option> }</select></label>
-        <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
-    </form>
-</section>
-
-<section class="card block">
-    <h2 class="block-title">Zuweisungen</h2>
-    <p class="muted">Eine Zuweisung gilt für alle Geräte, auf die ihr Filter passt, und geht den Regeln von Standort und Kunde vor. Treffen mehrere zu, ergänzen sie sich. Widersprechen sie sich, gilt die mit der höheren Priorität, bei gleicher Priorität die mit Abfrage und die Sperre.</p>
-    @if (Model.Assigned.Count > 0)
-    {
-        <div class="table-scroll">
+<div data-panel="regeln" hidden="@tabs.Closed("regeln")">
+    <div class="set-path"><span>Das Genaueste gilt:</span> <b>Gerät</b><b>Zuweisung</b><b>Standort</b><b>Kunde</b><b>Standard</b></div>
+    <section class="card set-list" data-ui-list>
+        <partial name="_RuleTools" model="tools" />
+        <p class="muted fine set-note" data-ui-hint="device" hidden>Eine eigene Regel legst du am Gerät unter „Fernwartung einstellen“ an, bei Geräten mit Agent im Menü „…“.</p>
+        <p class="muted fine set-note" data-ui-hint="assignment" hidden>Eine Zuweisung gilt für alle Geräte, auf die ihr Filter passt. Treffen mehrere zu, ergänzen sie sich. Widersprechen sie sich, gilt die mit der höheren Priorität, bei gleicher Priorität die mit Abfrage und die Sperre. Auswählbar sind Zuweisungen vom Typ „Fernwartung“ oder „Alle“. <a href="/assignments">Zu den Zuweisungen</a></p>
+        <div class="table-scroll" data-ui-table="rows">
+            <table class="devices live-table" data-cols="set-remote">
+            <thead><tr><th>Name</th><th>Regel</th><th>Workstations</th><th>Server</th><th>Netzwerkgeräte mit Agent</th><th>Netzwerkgeräte</th><th>Abfrage</th><th>Meldung</th><th class="num" aria-label="Bearbeiten"></th></tr></thead>
+            <tbody>
+            @foreach (var c in Model.Rows)
+            {
+                <tr hidden="@(c.Scope != "customer")" data-ui-row data-rule-row data-sub="@c.Sub" data-scope="@c.Scope" data-id="@c.Id" data-name="@c.Name" data-search="@c.Search" data-tags="@string.Join("\n", c.Tags)" data-own="@(c.Own is null ? "" : "1")" data-rule="@((c.Own ?? c.Above.Rule.AsNew()).ToJson())" data-from="@($"{c.Above.From}: {c.Above.Rule.Summary}")" data-groups="@c.Groups" data-above="@RemoteModel.Above(c.Above)">
+                    <td class="host"><button type="button" class="link-button" data-row-link data-ui-edit>@Data(c.Name)</button>
+                        @if (c.Sub.Length > 0) { <div class="muted fine">@c.Sub</div> }
+                        @if (c.Scope == "customer" && c.Tags.Length > 0) { <div class="cust-tags">@foreach (var t in c.Tags) { <span class="tag" data-tag-name="@t">@t</span> }</div> }</td>
+                    <td>@if (c.Own is null) { <span class="badge outline">Erbt</span> } else { <span class="badge brand">Eigene Regel</span> }</td>
+                    @foreach (var g in RemoteFunctions.Groups)
+                    {
+                        <td>@if (!c.Groups.Contains(g.Key)) { <span class="muted">–</span> } else if (c.Now.LockedNames(g.Key).ToList() is { Count: > 0 } locked) { <span data-tip="Gesperrt: @string.Join(", ", locked)">@c.Now.Allowed(g.Key)</span> } else { @c.Now.Allowed(g.Key) }</td>
+                    }
+                    <td>@(c.Scope == "network" ? "–" : c.Groups.Length > 1 ? c.Now.Rule.Summary : Bastion.Server.RustDesk.RustDeskRule.Label(c.Groups is "s" or "a" ? c.Now.Rule.ServerAccess : c.Now.Rule.Access))</td>
+                    <td>@if (c.Scope == "network") { <span class="muted">–</span> } else if (c.Now.Rule.Notice) { <span class="badge ok">An</span> } else { <span class="muted">Aus</span> }</td>
+                    <td class="num"><button type="button" class="icon-button" data-ui-edit aria-label="Regel für @c.Name bearbeiten" data-tip="Bearbeiten">@Html.Raw(Ico("M4 20h4L19 9l-4-4L4 16zM14 6l4 4"))</button></td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        </div>
+        <div class="table-scroll" data-ui-table="assignment" hidden>
             <table class="devices live-table" data-cols="set-remote-rules">
                 <thead><tr><th>Zuweisung</th><th>Priorität</th><th>Geräte</th><th>Regel</th><th class="num" aria-label="Aktionen"></th></tr></thead>
                 <tbody>
@@ -61,52 +90,10 @@
                 </tbody>
             </table>
         </div>
-    }
-    <div class="ui-add">
-        <select class="select" data-ui-add aria-label="Zuweisung hinzufügen" disabled="@(Model.Available.Count == 0)">
-            <option value="">Zuweisung hinzufügen …</option>
-            @foreach (var r in Model.Available) { <option value="@r.Id" data-scope="assignment" data-id="@r.Id" data-name="@r.Name" data-rule="@((Model.Global.AsNew(false) with { Access = "ask", ServerAccess = "ask" }).ToJson())" data-above="@global">@r.Name</option> }
-        </select>
-        <span class="muted fine">Auswählbar sind Zuweisungen vom Typ „Fernwartung“ oder „Alle“. <a href="/assignments">Zu den Zuweisungen</a></span>
-    </div>
-</section>
+        <p class="muted set-empty" data-ui-empty hidden></p>
+    </section>
+    <div hidden data-rule-more>@foreach (var r in Model.Available) { <span data-scope="assignment" data-id="@r.Id" data-name="@r.Name" data-rule="@((Model.Global.AsNew(false) with { Access = "ask", ServerAccess = "ask" }).ToJson())" data-above="@global"></span> }</div>
+</div>
 
-<section class="card tokens-card" data-ui-list>
-    <h2 class="block-title ui-customers-title">Kunden, Standorte und Geräte</h2>
-    <div class="tokens-filter cust-filter">
-        <label class="field-inline">Zeigen
-            <select class="select" data-ui-level><option value="customer">Kunden</option><option value="site">Standorte</option><option value="device">Geräte mit eigener Regel</option><option value="network">Netzwerkgeräte mit eigener Regel</option></select></label>
-        <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
-            <input type="search" placeholder="Suchen" data-ui-search aria-label="Kunden, Standorte und Geräte suchen" /></label>
-        <label class="field-inline">Kunden-Tag
-            <select class="select" data-pick data-ui-tag><option value="">Alle Tags</option>@foreach (var t in Model.AllTags) { <option value="@t">@t</option> }</select>
-        </label>
-    </div>
-    <p class="muted fine ui-devices-hint" data-ui-devices-hint hidden>Eine eigene Regel legst du am Gerät unter „Fernwartung einstellen“ an, bei Geräten mit Agent im Menü „…“.</p>
-    <div class="table-scroll">
-        <table class="devices live-table" data-cols="set-remote">
-            <thead><tr><th>Name</th><th>Regel</th><th>Workstations</th><th>Server</th><th>Netzwerkgeräte mit Agent</th><th>Netzwerkgeräte</th><th>Abfrage</th><th>Meldung</th><th class="num" aria-label="Bearbeiten"></th></tr></thead>
-            <tbody>
-            @foreach (var c in Model.Rows)
-            {
-                <tr hidden="@(c.Scope != "customer")" data-ui-row data-scope="@c.Scope" data-id="@c.Id" data-name="@c.Name" data-search="@c.Search" data-tags="@string.Join("\n", c.Tags)" data-own="@(c.Own is null ? "" : "1")" data-rule="@((c.Own ?? c.Above.Rule.AsNew()).ToJson())" data-from="@($"{c.Above.From}: {c.Above.Rule.Summary}")" data-groups="@c.Groups" data-above="@RemoteModel.Above(c.Above)">
-                    <td class="host"><button type="button" class="link-button" data-row-link data-ui-edit>@Data(c.Name)</button>
-                        @if (c.Sub.Length > 0) { <div class="muted fine">@c.Sub</div> }
-                        @if (c.Scope == "customer" && c.Tags.Length > 0) { <div class="cust-tags">@foreach (var t in c.Tags) { <span class="tag" data-tag-name="@t">@t</span> }</div> }</td>
-                    <td>@if (c.Own is null) { <span class="badge outline">Erbt</span> } else { <span class="badge brand">Eigene Regel</span> }</td>
-                    @foreach (var g in RemoteFunctions.Groups)
-                    {
-                        <td>@if (!c.Groups.Contains(g.Key)) { <span class="muted">–</span> } else if (c.Now.LockedNames(g.Key).ToList() is { Count: > 0 } locked) { <span data-tip="Gesperrt: @string.Join(", ", locked)">@c.Now.Allowed(g.Key)</span> } else { @c.Now.Allowed(g.Key) }</td>
-                    }
-                    <td>@(c.Scope == "network" ? "–" : c.Groups.Length > 1 ? c.Now.Rule.Summary : Bastion.Server.RustDesk.RustDeskRule.Label(c.Groups is "s" or "a" ? c.Now.Rule.ServerAccess : c.Now.Rule.Access))</td>
-                    <td>@if (c.Scope == "network") { <span class="muted">–</span> } else if (c.Now.Rule.Notice) { <span class="badge ok">An</span> } else { <span class="muted">Aus</span> }</td>
-                    <td class="num"><button type="button" class="icon-button" data-ui-edit aria-label="Regel für @c.Name bearbeiten" data-tip="Bearbeiten">@Html.Raw(Ico("M4 20h4L19 9l-4-4L4 16zM14 6l4 4"))</button></td>
-                </tr>
-            }
-            </tbody>
-        </table>
-    </div>
-    <div class="tokens-foot"><span class="muted fine" data-ui-empty hidden></span></div>
-</section>
-
+<partial name="_RuleNew" model="tools" />
 <partial name="_RemoteDialog" model='new Bastion.Server.Pages.Shared.RemoteDialog("customer", Guid.Empty, "", null, new(Model.Global, "globaler Standard", Model.GlobalLocks), "/settings/remote")' />

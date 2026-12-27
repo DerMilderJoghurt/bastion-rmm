@@ -1,10 +1,15 @@
 @model string
 @inherits TextView<TModel>
+@using Bastion.Server.Pages.Settings
 @{
-    // „Agent-Version“ (ab 0.80.0): zwei Reiter wie bei „Sensoren & Checks“. Beide brauchen dasselbe Recht.
+    // „Agent-Version“ (ab 0.80.0): zwei Seiten mit gemeinsamen Reitern. Beide brauchen dasselbe Recht.
+    var here = Model == "agent";
+    var tabs = new SetTabs(Context, "versionen", "geraete", "verteilung");
+    string? Active(string tab) => here ? tabs.Active(tab) : null;
 }
-<h1>Agent-Version</h1>
-<nav class="tabs">
-    <a class="@(Model == "agent" ? "active" : "")" href="/settings/agent-version">Agent</a>
-    <a class="@(Model == "tools" ? "active" : "")" href="/settings/agent-tools">Zusatzprogramme</a>
+<nav class="tabs" data-set-tabs aria-label="Agent-Version">
+    <a class="@Active("versionen")" href="/settings/agent-version" data-tab="@(here ? "versionen" : null)">Versionen</a>
+    <a class="@Active("geraete")" href="/settings/agent-version?tab=geraete" data-tab="@(here ? "geraete" : null)">Geräte</a>
+    <a class="@(here ? "" : "active")" href="/settings/agent-tools">Zusatzprogramme</a>
+    <a class="@Active("verteilung")" href="/settings/agent-version?tab=verteilung" data-tab="@(here ? "verteilung" : null)">Verteilung</a>
 </nav>

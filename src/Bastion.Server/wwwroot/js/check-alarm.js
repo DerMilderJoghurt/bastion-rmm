@@ -10,6 +10,7 @@
         'Einmaliger Aussetzer': 'Die letzte Messung ließ sich nicht bewerten. Erst wenn auch die nächste misslingt, gibt es einen Alarm.', 'In Wartung': 'Während der Wartung öffnen Checks keinen Alarm. Danach zählt die nächste Messung.',
         'Alarm ausgeschaltet': 'Der Check misst weiter, soll aber keinen Alarm auslösen.', 'Alarm geschlossen': 'Der Alarm wurde geschlossen, zum Beispiel weil der Check ausgeschaltet war. Die nächste schlechte Messung öffnet einen neuen.',
         'Kein Alarm': 'Das Ergebnis kam erst lange nach der Messung an oder die Frist läuft noch. Es zählt die nächste Messung.',
+        'Das Gerät ist gerade erst gestartet': 'Viele Dienste brauchen nach dem Start etwas Zeit. Danach läuft der Check von selbst, von Hand geht es sofort.',
         Heruntergefahren: 'Das Gerät hat sich vorher abgemeldet.', 'Überwachung ausgeschaltet': 'Bei diesem Server ist die Überwachung ausgeschaltet, ob er offline geht.',
     };
     /** Zweites Badge neben dem Status: bestätigt oder zurückgestellt. */
@@ -21,7 +22,7 @@
     /** r = { status, reason, alarm } */
     function state(r) {
         const out = el('span', 'ck-state', C.badge(r.status));
-        if (r.reason) { const s = el('small', 'muted', r.reason); if (Why[r.reason]) s.dataset.tip = Why[r.reason]; out.append(s); }
+        if (r.reason) { const s = el('small', 'muted', r.after ? `bis ${new Date(r.after).toLocaleTimeString(bastionLang.dates, { hour: '2-digit', minute: '2-digit' })}` : r.reason); if (Why[r.reason]) s.dataset.tip = Why[r.reason]; out.append(s); }
         if (r.alarm) out.append(mark(r.alarm));
         return out;
     }

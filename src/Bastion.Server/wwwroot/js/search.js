@@ -185,8 +185,9 @@
         const usable = e => e.type !== 'hidden' && !e.closest('dialog');
         const field = [...main.querySelectorAll('[name]')].find(e => e.getAttribute('name') === key && usable(e));
         const head = field ? null : [...main.querySelectorAll('h1, h2, h3')].find(e => e.textContent.trim().startsWith(key) && usable(e));
-        const spot = field ? field.closest('.ui-switch, .field, .ui-area, label') || field : head?.closest('.panel, .card, section, .page-head') || head;
+        const spot = field ? field.closest('.limit-row, .ui-switch, .field, .ui-area, label, .set-sec > header') || field : head?.closest('.set-sec, .panel, .card, section, .page-head') || head;
         if (!spot) return;
+        window.bastionReveal?.(spot);
         for (let d = spot.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
         spot.scrollIntoView({ block: 'center' });
         spot.classList.remove('found'); void spot.offsetWidth; spot.classList.add('found');

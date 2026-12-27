@@ -58,6 +58,8 @@
             if (select.dataset.combo) window.bastionCombo(select).sync();
             last = select.value;
         };
+        /** So heißt ein Wert, auch einer, den die Liste nicht hat. */
+        select.bastionText = n => [...select.options].find(o => o !== custom && o.value === String(n))?.text ?? text(Number(n));
         if (select.dataset.value) select.bastionSet(select.dataset.value);
         select.closest('form')?.addEventListener('reset', () => setTimeout(show));
     }

@@ -8,21 +8,16 @@ public static class MaintenanceLog
 {
     public readonly record struct Span(DateTimeOffset Start, DateTimeOffset End);
 
-    /// <summary>Nach jedem <see cref="Maintenance.Set"/>, vor dem Speichern.</summary>
-    public static async Task RecordAsync(BastionDbContext db, IMaintainable e, DateTimeOffset now, CancellationToken ct)
+    /// <summary>Bei jeder Änderung an der Wartung von Kunde, Standort oder Gerät.</summary>
+    /// <param name="until">Geplantes Ende, null = die Wartung ist vorbei.</param>
+    public static async Task RecordAsync(BastionDbContext db, MaintenanceWindows.Target target, DateTimeOffset? until, DateTimeOffset now, CancellationToken ct)
     {
-        MaintenancePeriodEntity fresh = new() { StartUtc = e.MaintenanceSetUtc ?? now };
-        switch (e)
-        {
-            case AgentEntity a: fresh.AgentId = a.Id; break;
-            case NetworkDeviceEntity d: fresh.NetworkDeviceId = d.Id; break;
-            case SiteEntity s: fresh.SiteId = s.Id; break;
-            case CustomerEntity c: fresh.CustomerId = c.Id; break;
-        }
+        Guid? Is(MaintenanceWindows.Level level) => target.Level == level ? target.Id : null;
+        MaintenancePeriodEntity fresh = new() { StartUtc = now, AgentId = Is(MaintenanceWindows.Level.Agent), NetworkDeviceId = Is(MaintenanceWindows.Level.Network), SiteId = Is(MaintenanceWindows.Level.Site), CustomerId = Is(MaintenanceWindows.Level.Customer) };
         await db.MaintenancePeriods.Where(p => p.EndUtc > now && (p.AgentId != null && p.AgentId == fresh.AgentId || p.NetworkDeviceId != null && p.NetworkDeviceId == fresh.NetworkDeviceId || p.SiteId != null && p.SiteId == fresh.SiteId || p.CustomerId != null && p.CustomerId == fresh.CustomerId))
             .ExecuteUpdateAsync(s => s.SetProperty(p => p.EndUtc, now), ct);
-        if (e.MaintenanceUntilUtc is not { } until) return;
-        fresh.EndUtc = until;
+        if (until is not { } end) return;
+        fresh.EndUtc = end;
         db.MaintenancePeriods.Add(fresh);
     }
 

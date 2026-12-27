@@ -1,13 +1,22 @@
 @model string
 @inherits TextView<TModel>
 @inject Bastion.Server.Users.UserAccess UserAccessService
+@using Bastion.Server.Pages.Settings
 @using Bastion.Server.Users
 @{
-    // „Sensoren & Checks“ (ab 0.79.0): zwei Reiter wie bei „Felder & Tags“, jeder mit seinem eigenen Recht.
+    // „Sensoren & Checks“ (ab 0.79.0): zwei Seiten mit gemeinsamen Reitern, jede mit ihrem eigenen Recht.
     var access = await UserAccessService.GetAsync();
+    var here = Model == "sensors";
+    var tabs = new SetTabs(Context, "sensoren", "ausfuehrung", "geraete", "verteilung");
+    string? Active(string tab) => here ? tabs.Active(tab) : null;
 }
-<h1>Sensoren &amp; Checks</h1>
-<nav class="tabs">
-    @if (access.HasGlobal(Permissions.SettingsManage)) { <a class="@(Model == "sensors" ? "active" : "")" href="/settings/sensors">Sensoren</a> }
-    @if (access.HasGlobal(Permissions.ChecksView)) { <a class="@(Model == "checks" ? "active" : "")" href="/settings/checks">Checks</a> }
+<nav class="tabs" data-set-tabs aria-label="Sensoren &amp; Checks">
+    @if (access.HasGlobal(Permissions.SettingsManage)) { <a class="@Active("sensoren")" href="/settings/sensors" data-tab="@(here ? "sensoren" : null)">Sensoren</a> }
+    @if (access.HasGlobal(Permissions.ChecksView)) { <a class="@(here ? "" : "active")" href="/settings/checks">Checks</a> }
+    @if (access.HasGlobal(Permissions.SettingsManage))
+    {
+        <a class="@Active("ausfuehrung")" href="/settings/sensors?tab=ausfuehrung" data-tab="@(here ? "ausfuehrung" : null)">Ausführung</a>
+        <a class="@Active("geraete")" href="/settings/sensors?tab=geraete" data-tab="@(here ? "geraete" : null)">Geräte</a>
+        <a class="@Active("verteilung")" href="/settings/sensors?tab=verteilung" data-tab="@(here ? "verteilung" : null)">Verteilung</a>
+    }
 </nav>

@@ -1,13 +1,13 @@
 namespace Bastion.Server.NetworkDevices.MikroTik;
 
-/// <summary>Mitgelieferte Befehle als Anfang für eine eigene Vorlage.</summary>
+/// <summary>Mitgelieferte Vorlagen. Ihr Schlüssel bleibt für immer gleich, daran hängt, was jemand daran geändert hat.</summary>
 public static class RosSamples
 {
-    public sealed record Sample(string Name, string Description, string Script);
+    public sealed record Sample(string Key, string Name, string Description, string Script);
 
     public static readonly IReadOnlyList<Sample> All =
     [
-        new("Unsichere Dienste ausschalten", "Telnet, FTP, die Weboberfläche ohne Verschlüsselung und die alte API",
+        new("services", "Unsichere Dienste ausschalten", "Telnet, FTP, die Weboberfläche ohne Verschlüsselung und die alte API",
             """
             /ip service set telnet disabled=yes
             /ip service set ftp disabled=yes
@@ -17,7 +17,7 @@ public static class RosSamples
             /ip proxy set enabled=no
             /ip socks set enabled=no
             """),
-        new("Zeitserver und Zeitzone", "Ohne richtige Uhrzeit stimmen Protokoll und Zertifikate nicht",
+        new("clock", "Zeitserver und Zeitzone", "Ohne richtige Uhrzeit stimmen Protokoll und Zertifikate nicht",
             """
             /system clock set time-zone-autodetect=no time-zone-name="{{Zeitzone}}"
             :if ([:pick [/system resource get version] 0 1] = "7") do={
@@ -27,7 +27,7 @@ public static class RosSamples
               /system ntp client set enabled=yes server-dns-names="{{Zeitserver}}"
             }
             """),
-        new("Grundschutz der Firewall", "Router und Netz von außen dicht, von innen offen. Legt nichts doppelt an.",
+        new("firewall", "Grundschutz der Firewall", "Router und Netz von außen dicht, von innen offen. Legt nichts doppelt an.",
             """
             :local wan "{{Internet-Anschluss}}"
             :if ([:len [/ip firewall filter find where comment~"^Grundschutz"]] = 0) do={
@@ -41,7 +41,7 @@ public static class RosSamples
               add chain=forward action=drop in-interface=$wan connection-state=new connection-nat-state=!dstnat comment="Grundschutz: Netz von aussen"
             }
             """),
-        new("Gäste-Portal", "Eigenes Netz für Gäste mit Anmeldung über Gutscheine. Der Anschluss darf noch keine Adresse haben.",
+        new("guests", "Gäste-Portal", "Eigenes Netz für Gäste mit Anmeldung über Gutscheine. Der Anschluss darf noch keine Adresse haben.",
             """
             :local port "{{Anschluss}}"
             /ip address add address="{{Adresse des Portals}}/24" interface=$port comment="Gäste"
@@ -58,7 +58,7 @@ public static class RosSamples
             /ip firewall filter add chain=forward src-address=($net . "/24") dst-address-list=eigene-netze action=drop comment="Gäste nicht ins eigene Netz"
             :foreach a in={"10.0.0.0/8";"172.16.0.0/12";"192.168.0.0/16"} do={:do {/ip firewall address-list add list=eigene-netze address=$a} on-error={}}
             """),
-        new("Protokoll an einen Syslog-Server", "Schickt Warnungen, Fehler und Anmeldungen weiter",
+        new("syslog", "Protokoll an einen Syslog-Server", "Schickt Warnungen, Fehler und Anmeldungen weiter",
             """
             :if ([:len [/system logging action find where name="zentral"]] = 0) do={/system logging action add name=zentral target=remote remote="{{Syslog-Server}}"}
             /system logging action set [find name="zentral"] remote="{{Syslog-Server}}"
@@ -67,4 +67,6 @@ public static class RosSamples
             }
             """),
     ];
+
+    public static readonly IReadOnlyList<ShippedTemplate> Shipped = [.. All.Select(s => new ShippedTemplate(ShippedTemplate.IdOf("mikrotik", s.Key), s.Name, s.Description, s.Script.ReplaceLineEndings("\n")))];
 }

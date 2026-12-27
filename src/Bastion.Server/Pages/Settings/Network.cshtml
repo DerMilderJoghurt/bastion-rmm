@@ -3,38 +3,23 @@
 @{
     Layout = "_AdminLayout";
     ViewData["Title"] = "Kategorien & Ports";
+    var tabs = new SetTabs(HttpContext, "kategorien", "ports");
 }
-<div class="page-head">
-    <div><h1>Kategorien &amp; Ports</h1><p class="summary">@(Model.ShowPorts ? "Was der Netzwerkscan bei gefundenen Geräten prüft." : "Symbol und Farbe gelten überall in Bastion, von der Geräteliste bis zum Inventar. Zum Sortieren am Griff ziehen.")</p></div>
-    @if (!Model.ShowPorts) { <button type="button" class="button" data-dc-new><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Neue Kategorie</button> }
-</div>
-<nav class="tabs" aria-label="Kategorien &amp; Ports">
-    <a href="/settings/network" class="@(Model.ShowPorts ? "" : "active")">Gerätekategorien</a>
-    <a href="/settings/network?tab=ports" class="@(Model.ShowPorts ? "active" : "")">Ports</a>
-</nav>
-
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
-@if (Model.Error is not null) { <div class="notice error-box">@Model.Error</div> }
+@if (Model.Error is not null) { <div class="notice error-box" data-toast="error">@Model.Error</div> }
+<div class="page-head set-head">
+    <div><h1>Kategorien &amp; Ports</h1><p>Wie Bastion Geräte einordnet und was der Netzwerkscan prüft.</p></div>
+    <div class="head-actions" data-panel="kategorien" hidden="@tabs.Closed("kategorien")"><button type="button" class="button" data-dc-new><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Neue Kategorie</button></div>
+    <nav class="tabs" data-set-tabs aria-label="Kategorien &amp; Ports">
+        <a href="/settings/network" data-tab="kategorien" class="@tabs.Active("kategorien")">Gerätekategorien</a>
+        <a href="/settings/network?tab=ports" data-tab="ports" class="@tabs.Active("ports")">Ports</a>
+    </nav>
+</div>
+@Html.AntiForgeryToken()
 
-@if (Model.ShowPorts)
-{
-    <section class="card block" id="ports">
-        <h2 class="block-title">Ports für den Netzwerkscan</h2>
-        <p class="muted">Diese TCP-Ports prüft der Scan bei jedem gefundenen Gerät. Du startest ihn am Gerät im Menü „VPN“. Höchstens @Bastion.Server.Discovery.ScanPorts.Max Ports, durch Komma getrennt.</p>
-        <form method="post" asp-page-handler="Ports" asp-route-tab="ports" class="company-form" data-draft="ports">
-            <label class="field">Ports<input name="ports" class="mono" value="@Model.Ports" autocomplete="off" spellcheck="false" required /></label>
-            <div class="form-actions ui-actions">
-                <button type="submit" class="button secondary" name="standard" value="true" formnovalidate>Standard wiederherstellen</button>
-                <button type="submit" class="button">Speichern</button>
-            </div>
-        </form>
-    </section>
-}
-else
-{
-    @Html.AntiForgeryToken()
-    <section class="card" data-dc>
-        <div class="card-head"><h2>Gerätekategorien</h2></div>
+<div data-panel="kategorien" hidden="@tabs.Closed("kategorien")">
+    <section class="card set-list" data-dc>
+        <header><div><h2>Gerätekategorien</h2><p>Symbol und Farbe gelten überall in Bastion, von der Geräteliste bis zum Inventar. Zum Sortieren am Griff ziehen.</p></div></header>
         <div class="table-scroll">
             <table class="devices dc-table" data-cols="device-categories">
                 <thead><tr><th class="sel"></th><th data-filter="off" class="dc-grip-cell inf-caret" aria-label="Reihenfolge"></th><th>Kategorie</th><th>Farbe</th><th class="num">Geräte</th><th>Aktiv</th><th data-filter="off" class="live-actions"></th></tr></thead>
@@ -44,4 +29,14 @@ else
     </section>
     <script type="application/json" data-dc-data>@Html.Raw(Texts.Json(Model.Data))</script>
     <script src="~/js/device-categories.js" asp-append-version="true"></script>
-}
+</div>
+
+<div data-panel="ports" id="ports" hidden="@tabs.Closed("ports")">
+    <form method="post" asp-page-handler="Ports" asp-route-tab="ports" class="set-form" data-draft="ports">
+        <section class="card set-sec">
+            <header><div><h2>Ports für den Netzwerkscan</h2><p>Diese TCP-Ports prüft der Scan bei jedem gefundenen Gerät. Du startest ihn am Gerät im Menü „VPN“.</p></div></header>
+            <label class="limit-row tall"><span><strong>Ports</strong><span class="muted fine">Höchstens @Bastion.Server.Discovery.ScanPorts.Max, durch Komma getrennt</span></span>
+                <textarea name="ports" class="mono" rows="4" autocomplete="off" spellcheck="false" required data-standard="@Model.StandardPorts" data-standard-name="Liste von Bastion">@Model.Ports</textarea></label>
+        </section>
+    </form>
+</div>

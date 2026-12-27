@@ -27,6 +27,14 @@ public sealed class ApiTests
         }
     }
 
+    /// <summary>Den ersten Zeilenumbruch in einem Textfeld lässt der Browser weg, auch als „&amp;#xA;“. Sonst hätte jede Änderung über die API eine Leerzeile vorne.</summary>
+    [Theory]
+    [InlineData("&#xA;Danke")]
+    [InlineData("\nDanke")]
+    [InlineData("Danke")]
+    public void Ein_Textfeld_beginnt_ohne_Leerzeile(string content) =>
+        Assert.Equal("Danke", Assert.Single(Assert.Single(Bastion.Server.Api.FormReader.Read($"<form method=\"post\"><textarea name=\"reply\">{content}</textarea></form>")).Values["reply"]));
+
     [Fact]
     public void Jeder_Handler_der_Oberflaeche_ist_in_der_API_oder_begruendet_ausgelassen()
     {

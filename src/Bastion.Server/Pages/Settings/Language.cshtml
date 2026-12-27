@@ -4,45 +4,48 @@
 @{
     Layout = "_AdminLayout";
     ViewData["Title"] = "Sprache & Zeit";
+    var tabs = new SetTabs(HttpContext, "einstellungen", "zeitzonen", "sprachen");
     Microsoft.AspNetCore.Html.IHtmlContent Ico(string path) => new Microsoft.AspNetCore.Html.HtmlString($"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{path}\" /></svg>");
 }
 @if (Model.Message is not null) { <div class="notice info" data-toast="@(Model.Problem ? "warn" : "ok")">@Model.Message</div> }
-<div class="page-head"><div><h1>Sprache &amp; Zeit</h1></div></div>
+<div class="page-head set-head"><div><h1>Sprache &amp; Zeit</h1><p>Sprache, Datum und Zeitzone der Weboberfläche.</p></div>
+    <div class="head-actions" data-panel="zeitzonen" hidden="@tabs.Closed("zeitzonen")"><button type="button" class="button" data-zone-add>@Ico("M12 5v14M5 12h14")Hinzufügen</button></div>
+    <div class="head-actions" data-panel="sprachen" hidden="@tabs.Closed("sprachen")"><a class="button secondary" href="/settings/language?handler=File" download>@Ico("M12 4v12M7 11l5 5 5-5M5 20h14")Leere Vorlage</a>
+        <form method="post" asp-page-handler="Upload" enctype="multipart/form-data" class="inline-form" data-no-draft data-language-upload><input type="file" name="file" accept=".json,application/json" hidden /><button type="button" class="button">@Ico("M12 16V4M7 9l5-5 5 5M5 20h14")Datei hochladen</button></form></div>
+    <nav class="tabs" data-set-tabs aria-label="Sprache &amp; Zeit"><a href="?tab=einstellungen" data-tab="einstellungen" class="@tabs.Active("einstellungen")">Einstellungen</a><a href="?tab=zeitzonen" data-tab="zeitzonen" class="@tabs.Active("zeitzonen")">Abweichende Zeitzonen</a><a href="?tab=sprachen" data-tab="sprachen" class="@tabs.Active("sprachen")">Sprachdateien <em>@Numbers.Here(Model.States.Count)</em></a></nav></div>
 
-<section class="card block">
-    <h2 class="block-title">Sprache und Datum</h2>
-    <p class="muted">Gilt für alle, die unter „Mein Konto“ nichts anderes gewählt haben. Das Agent-Fenster auf den Geräten richtet sich nach der Sprache des Geräts.</p>
-    <form method="post" class="limit-form" data-draft="sprache">
-        <label class="limit-row"><span><strong>Sprache der Weboberfläche</strong><span class="muted fine">Auch für die Anmeldeseite. „Wie im Browser“ nimmt die Sprache, die dort eingestellt ist.</span></span>
-            <select name="language" class="select"><option value="auto" selected="@(Model.Store.Default == LanguageStore.Browser)">Wie im Browser</option>@foreach (var l in Model.Store.All) { <option value="@l.Code" selected="@(Model.Store.Default == l.Code)">@Data(l.Name)</option> }</select></label>
-        <label class="limit-row"><span><strong>Datum und Uhrzeit</strong><span class="muted fine">So sieht es aus: <strong data-date-preview class="inline"></strong></span></span>
-            <select name="dates" class="select" data-date-style><option value="" data-locale="">Passend zur Sprache</option>@foreach (var d in DateStyle.All) { <option value="@d.Key" data-locale="@d.Locale" selected="@(Model.Store.DefaultDates == d.Key)">@Data(d.Example)</option> }</select></label>
-        <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
+<div data-panel="einstellungen" hidden="@tabs.Closed("einstellungen")">
+    <form method="post" class="set-form" data-draft="sprache">
+        <section class="card set-sec">
+            <header><div><h2>Sprache und Datum</h2><span class="explain">Das Agent-Fenster auf den Geräten richtet sich nach der Sprache des Geräts.</span><p>Gilt für alle, die unter „Mein Konto“ nichts anderes gewählt haben.</p></div></header>
+            <label class="limit-row"><span><strong>Sprache der Weboberfläche</strong><span class="explain">Auch für die Anmeldeseite. „Wie im Browser“ nimmt die Sprache, die dort eingestellt ist.</span></span>
+                <select name="language" class="select" data-standard="@LanguageStore.Browser"><option value="auto" selected="@(Model.Store.Default == LanguageStore.Browser)">Wie im Browser</option>@foreach (var l in Model.Store.All) { <option value="@l.Code" selected="@(Model.Store.Default == l.Code)">@Data(l.Name)</option> }</select></label>
+            <label class="limit-row"><span><strong>Datum und Uhrzeit</strong><span class="muted fine">So sieht es aus: <strong data-date-preview class="inline"></strong></span></span>
+                <select name="dates" class="select" data-date-style data-standard=""><option value="" data-locale="">Passend zur Sprache</option>@foreach (var d in DateStyle.All) { <option value="@d.Key" data-locale="@d.Locale" selected="@(Model.Store.DefaultDates == d.Key)">@Data(d.Example)</option> }</select></label>
+        </section>
     </form>
-</section>
-
-<section class="card block">
-    <h2 class="block-title">Zeitzone</h2>
-    <p class="muted">In dieser Zeitzone zeigt Bastion alle Zeiten. Sie gilt auch für Uhrzeiten in Zeitplänen, wenn darunter nichts anderes steht. Jetzt ist es @DateTimeOffset.Now.ToString("dd.MM.yyyy HH:mm") Uhr. Eine Auswahl hier geht der Variable TZ im Stack vor.</p>
-    <form method="post" asp-page-handler="Zone" class="company-form" data-draft="zeit">
-        <label class="field">Zeitzone<select name="timezone" class="select">
-            @foreach (var tz in ServerTimeZone.Choices) { <option value="@tz" selected="@(tz == ServerTimeZone.Current)">@tz.Replace('_', ' ')</option> }
-        </select></label>
-        <div class="form-actions ui-actions"><button type="submit" class="button">Speichern</button></div>
+    <form method="post" asp-page-handler="Zone" class="set-form" data-draft="zeit">
+        <section class="card set-sec">
+            <header><div><h2>Zeitzone</h2><p>In dieser Zeitzone zeigt Bastion alle Zeiten.</p></div></header>
+            <label class="limit-row"><span><strong>Zeitzone des Servers</strong><span class="explain">Sie gilt auch für Uhrzeiten in Zeitplänen, wenn unter „Abweichende Zeitzonen“ nichts anderes steht. Eine Auswahl hier geht der Variable TZ im Stack vor.</span><span class="muted fine">Jetzt ist es @DateTimeOffset.Now.ToString("dd.MM.yyyy HH:mm") Uhr</span></span>
+                <select name="timezone" class="select">
+                    @foreach (var tz in ServerTimeZone.Choices) { <option value="@tz" selected="@(tz == ServerTimeZone.Current)">@tz.Replace('_', ' ')</option> }
+                </select></label>
+        </section>
     </form>
-</section>
+</div>
 
 @Html.AntiForgeryToken()
-<section class="card" data-zones>
-    <div class="card-head"><div><h2>Abweichende Zeitzone für Zeitpläne</h2><p class="muted fine">„02:00 Uhr“ meint dann 2 Uhr nachts beim Kunden. Gerät geht vor Standort, Standort vor Kunde.</p></div>
-        <button type="button" class="button secondary" data-zone-add><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Hinzufügen</button></div>
-    <div class="table-scroll"><table class="devices" data-cols="schedule-zones"><thead><tr><th>Gilt für</th><th>Zeitzone</th><th>Herkunft</th><th data-filter="off">Dort ist es</th><th data-filter="off" class="live-actions"></th></tr></thead><tbody></tbody></table></div>
-</section>
+<div data-panel="zeitzonen" hidden="@tabs.Closed("zeitzonen")">
+    <section class="card set-list" data-zones>
+        <header><div><h2>Abweichende Zeitzone für Zeitpläne</h2><p>„02:00 Uhr“ meint dann 2 Uhr nachts beim Kunden. Gerät geht vor Standort, Standort vor Kunde.</p></div></header>
+        <div class="table-scroll"><table class="devices" data-cols="schedule-zones"><thead><tr><th>Gilt für</th><th>Zeitzone</th><th>Herkunft</th><th data-filter="off">Dort ist es</th><th data-filter="off" class="live-actions"></th></tr></thead><tbody></tbody></table></div>
+    </section>
+</div>
 
-<section class="card">
-    <div class="card-head"><div><h2>Sprachdateien</h2><p class="muted fine">Eine JSON-Datei je Sprache: links der deutsche Text, rechts die Übersetzung. Was fehlt, bleibt deutsch. Zahlen in geschweiften Klammern wie {0} stehen für eingesetzte Werte und müssen drinbleiben.</p></div>
-        <div class="head-actions"><a class="button secondary" href="/settings/language?handler=File" download>@Ico("M12 4v12M7 11l5 5 5-5M5 20h14")Leere Vorlage</a>
-            <form method="post" asp-page-handler="Upload" enctype="multipart/form-data" class="inline-form" data-no-draft data-language-upload><input type="file" name="file" accept=".json,application/json" hidden /><button type="button" class="button">@Ico("M12 16V4M7 9l5-5 5 5M5 20h14")Datei hochladen</button></form></div></div>
+<div data-panel="sprachen" hidden="@tabs.Closed("sprachen")">
+<section class="card set-list">
+    <header><div><h2>Sprachdateien</h2><span class="explain">Eine JSON-Datei je Sprache: links der deutsche Text, rechts die Übersetzung. Was fehlt, bleibt deutsch. Zahlen in geschweiften Klammern wie {0} stehen für eingesetzte Werte und müssen drinbleiben.</span><p>Eine JSON-Datei je Sprache. Was fehlt, bleibt deutsch.</p></div></header>
     <div class="table-scroll"><table class="devices" data-cols="languages"><thead><tr><th>Sprache</th><th>Kennung</th><th>Herkunft</th><th>Übersetzt</th><th>Hochgeladen</th><th data-filter="off" class="live-actions"></th></tr></thead><tbody>
         @foreach (var s in Model.States)
         {
@@ -61,6 +64,7 @@
         }
     </tbody></table></div>
 </section>
+</div>
 @foreach (var s in Model.States.Where(s => s.Missing.Count > 0))
 {
     <dialog class="modal" data-language-list="@s.Language.Code" aria-label="Fehlende Texte"><div class="modal-body">

@@ -61,8 +61,9 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Agent
                     manage = access.Has(Permissions.OpnSenseManage, f.CustomerId), update = access.Has(Permissions.UpdatesInstall, f.CustomerId), save = access.Has(Permissions.ConfigBackup, f.CustomerId),
                 };
             }),
-            templates = manage ? (await db.FirewallTemplates.AsNoTracking().OrderBy(t => t.Name).ToListAsync(ct)).Select(t => new { id = t.Id, name = t.Name, description = t.Description, at = t.UpdatedUtc, by = t.UpdatedBy, asked = OpnRuns.Asked(t.ItemsJson), items = Shown(OpnRuns.Items(t.ItemsJson) ?? []) }) : [],
-            samples = manage ? OpnSamples.All.Select(s => new { name = s.Name, description = s.Description, items = Shown(s.Items) }) : [],
+            templates = manage ? (await RunTemplates.ListAsync(db.FirewallTemplates, OpnSamples.Shipped, ct, gone: true)).Select(t => new { id = t.Id, name = t.Name, description = t.Description, at = t.AtUtc, by = t.By, builtIn = t.BuiltIn, changed = t.Changed, gone = t.Gone, asked = OpnRuns.Asked(t.Body), items = Shown(OpnRuns.Items(t.Body) ?? []) }) : [],
+            // Für Einträge, die jemand in einer Vorlage von Hand anlegt.
+            areas = manage ? OpnCatalog.Areas.Where(a => !a.Look).Select(a => new { key = a.Key, group = a.Group, label = a.Label, fields = a.Front.Concat(a.Columns).Distinct().Where(f => !OpnCatalog.IsInner(f)).Select(f => new { key = f, label = OpnCatalog.Label(a.Key, f) }), hidden = a.Only is var (field, value) ? new Dictionary<string, string> { [field] = value } : [] }) : [],
             holders = OpnRuns.KnownHolders, runs = await RunsAsync(access, ids, ct),
         });
     }
@@ -95,11 +96,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Agent
         }
         var json = JsonSerializer.Serialize(items, OpnState.Json);
         if (json.Length > 500_000) return Answer(false, "Die Vorlage ist zu groß.");
-        if (await db.FirewallTemplates.AnyAsync(t => t.Id != input.Id && t.Name.ToLower() == name.ToLower(), ct)) return Answer(false, "Eine Vorlage mit diesem Namen gibt es schon.");
-        var row = input.Id is { } id ? await db.FirewallTemplates.FirstOrDefaultAsync(t => t.Id == id, ct) : null;
-        if (input.Id is not null && row is null) return Answer(false, "Die Vorlage gibt es nicht mehr.");
-        if (row is null) db.FirewallTemplates.Add(row = new() { Id = Guid.CreateVersion7() });
-        (row.Name, row.Description, row.ItemsJson, row.UpdatedUtc, row.UpdatedBy) = (name, Validation.Clean(input.Description, 500), json, time.GetUtcNow(), Who);
+        if (await RunTemplates.PutAsync(db.FirewallTemplates, OpnSamples.Shipped, input.Id, name, Validation.Clean(input.Description, 500), json, time.GetUtcNow(), Who, ct) is { } problem) return Answer(false, problem);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("opnsense.template", null, $"„{name}“ gespeichert", ct);
         return Answer(true, "Gespeichert.");
@@ -108,11 +105,20 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Agent
     public async Task<IActionResult> OnPostTemplateDeleteAsync(Guid id, CancellationToken ct)
     {
         if (await AccessAsync(Permissions.OpnSenseManage, ct) is null) return Forbid();
-        if (await db.FirewallTemplates.FirstOrDefaultAsync(t => t.Id == id, ct) is not { } row) return Answer(false, "Die Vorlage gibt es nicht mehr.");
-        db.FirewallTemplates.Remove(row);
+        if (await RunTemplates.DropAsync(db.FirewallTemplates, OpnSamples.Shipped, id, time.GetUtcNow(), Who, ct) is not { } name) return Answer(false, RunTemplates.Missing);
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("opnsense.template", null, $"„{row.Name}“ gelöscht", ct);
-        return Answer(true, $"„{row.Name}“ gelöscht.");
+        await audit.WriteAsync("opnsense.template", null, $"„{name}“ gelöscht", ct);
+        return Answer(true, $"„{name}“ gelöscht.");
+    }
+
+    /// <summary>Holt das Original einer mitgelieferten Vorlage zurück, auch einer gelöschten (ab 0.97.2).</summary>
+    public async Task<IActionResult> OnPostTemplateResetAsync(Guid id, CancellationToken ct)
+    {
+        if (await AccessAsync(Permissions.OpnSenseManage, ct) is null) return Forbid();
+        if (await RunTemplates.ResetAsync(db.FirewallTemplates, OpnSamples.Shipped, id, ct) is not { } name) return Answer(false, RunTemplates.Missing);
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("opnsense.template", null, $"„{name}“ zurückgesetzt", ct);
+        return Answer(true, "Das Original gilt wieder.");
     }
 
     public sealed record RunInput(string? Kind, Guid[]? Ids, Guid? Template, Dictionary<string, string>? Values, int First, int Pause, bool Stop, bool Major, DateTimeOffset? Start);
@@ -123,12 +129,12 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Agent
         var agents = await UserAccess.FilterDevices(db.Agents.AsNoTracking().Include(a => a.Site), access, RightOf(input.Kind)).Where(a => ids.Contains(a.Id) && db.Firewalls.Any(f => f.AgentId == a.Id)).ToListAsync(ct);
         if (agents.Count != ids.Count) return Answer(false, "Für einige der gewählten Firewalls fehlt dir das Recht.");
         if (!update) foreach (var a in agents) if (await gate.DenyAsync(a, ct, RemoteFunctions.Router) is { } locked) return Answer(false, $"{a.Hostname}: {locked}");
-        var template = update ? null : await db.FirewallTemplates.AsNoTracking().FirstOrDefaultAsync(t => t.Id == input.Template, ct);
+        var template = update ? null : await RunTemplates.FindAsync(db.FirewallTemplates, OpnSamples.Shipped, input.Template, ct);
         if (!update && template is null) return Answer(false, "Die Vorlage gibt es nicht mehr.");
         // In der Reihenfolge, in der sie gewählt sind: Die erste probiert es aus.
         agents = [.. agents.OrderBy(a => ids.IndexOf(a.Id))];
         var start = input.Start is { } at && at > time.GetUtcNow() ? at.ToUniversalTime() : (DateTimeOffset?)null;
-        var plan = new RunPlan([], template?.ItemsJson, PauseMinutes: Math.Clamp(input.Pause, 0, 7 * 1440), StopOnError: input.Stop, Major: update && input.Major);
+        var plan = new RunPlan([], template?.Body, PauseMinutes: Math.Clamp(input.Pause, 0, 7 * 1440), StopOnError: input.Stop, Major: update && input.Major);
         var (run, problem) = await runs.CreateAsync(db, input.Kind, template?.Name ?? (input.Major ? "Neue Hauptversion installieren" : "OPNsense aktualisieren"), agents, plan, input.Values, Math.Clamp(input.First, 1, 500), start, Who, ct);
         if (run is null) return Answer(false, problem!);
         foreach (var a in agents) await audit.WriteAsync("opnsense.run", a, $"Auftrag „{run.Title}“ für {agents.Count} Firewalls erstellt", ct);

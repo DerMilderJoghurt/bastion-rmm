@@ -2,7 +2,7 @@
 (() => {
     'use strict';
     const { el, button, iconButton, call, copy, field, check, input, select, token } = window.bastionDom;
-    const Trash = 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3';
+    const Trash = 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', Play = 'M8 5l11 7-11 7z';
 
     // Namen, Kommentare und Adressen kommen vom Gerät oder vom Benutzer und werden nie übersetzt.
     const raw = (tag, cls, text) => { const e = el(tag, cls, text ?? ''); e.translate = false; return e; };
@@ -104,6 +104,33 @@
         return { nodes: [...fields].map(([n, i]) => { const f = field(n, i); f.firstChild.translate = false; return f; }), read: () => Object.fromEntries([...fields].map(([n, i]) => [n, i.value])) };
     }
 
+    // ---- Vorlagen: mitgelieferte und eigene (ab 0.97.2) ----
+    const Copy = 'M9 9h11v11H9zM5 15H4V4h11v1', Back = 'M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4.5H8', Pen = 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4';
+    /** Zellen, die in beiden Listen gleich sind. o = { post, load, apply(t), edit(t, from) } */
+    function shelf(o) {
+        const say = r => { window.bastionToast(r.message, r.ok ? 'ok' : 'error'); if (r.ok) o.load(); };
+        const origin = t => { const b = t.gone ? badge('Gelöscht') : !t.builtIn ? badge('Eigene', 'brand') : t.changed ? badge('Angepasst', 'warn') : badge('Mitgeliefert', 'ok'); if (t.changed) b.dataset.tip = 'Mitgeliefert, von euch angepasst. Updates von Bastion ändern daran nichts.'; return el('td', null, b); };
+        const reset = async t => { if (t.gone || await window.bastionConfirm('Deine Änderungen an dieser Vorlage gehen verloren.', { title: `„${t.name}“ zurücksetzen?`, ok: 'Zurücksetzen', danger: true })) say(await o.post('TemplateReset', form({ id: t.id }))); };
+        const gone = list => list.some(t => t.builtIn) ? 'Mitgelieferte Vorlagen lassen sich hier später wiederherstellen.' : '';
+        const copyOf = t => ({ ...t, name: `${t.name} (${bastionSay('Kopie')})`.slice(0, 100) });
+        return {
+            origin,
+            actions: t => el('td', 'live-actions', ...(t.gone ? [button('Wiederherstellen', 'secondary small', () => reset(t))] : [
+                iconButton(Play, o.tip, () => o.apply(t)), iconButton(Pen, 'Ändern', () => o.edit(t)), iconButton(Copy, 'Duplizieren', () => o.edit(null, copyOf(t))),
+                t.changed && iconButton(Back, 'Auf das Original zurücksetzen', () => reset(t)),
+                iconButton(Trash, 'Löschen', async () => { if (await window.bastionConfirm(gone([t]), { title: `„${t.name}“ löschen?`, danger: true, ok: 'Löschen' })) say(await o.post('TemplateDelete', form({ id: t.id }))); }),
+            ])),
+            bulk: { one: 'Vorlage', many: 'Vorlagen', text: gone, final: false, remove: t => o.post('TemplateDelete', form({ id: t.id })), done: () => o.load() },
+            /** Fenster „Neue Vorlage“: leer oder als Kopie einer vorhandenen. */
+            start(list, about) {
+                const w = window.bastionDialog('Neue Vorlage'); w.ok.remove(); w.d.dataset.noDirty = '';
+                const choice = (name, text, from) => { const b = el('button', 'mta-sample', raw('strong', null, name), raw('small', 'muted', text ?? '')); b.type = 'button'; b.addEventListener('click', () => { w.d.close(); o.edit(null, from); }); return b; };
+                const box = el('div', 'mta-samples', choice(bastionSay('Leer'), bastionSay(about), null), ...list.map(t => choice(t.name, t.description, copyOf(t)))), find = window.bastionDom.finder(box);
+                w.content.append(el('p', 'muted', 'Fang leer an oder mit der Kopie einer Vorlage.'), find.box, box); find.box.control.focus();
+            },
+        };
+    }
+
     const States = { waiting: ['Geplant', 'info'], running: ['Läuft', 'info'], paused: ['Angehalten', 'warn'], done: ['Fertig', 'ok'], failed: ['Mit Fehlern', 'bad'], stopped: ['Beendet', ''] };
     const Steps = { waiting: ['Wartet', ''], running: ['Läuft', 'info'], done: ['Fertig', 'ok'], failed: ['Fehler', 'bad'], skipped: ['Ausgelassen', ''] };
     const RunHeads = ['Auftrag', 'Zustand', 'Fortschritt', 'Erstellt', 'Von', 'Beginn', 'Ende', ''];
@@ -150,7 +177,7 @@
     // ---- Übersicht mit mehreren Tabellen ----
     /**
      * o = { key, views, start, load, buttons, drawn }: key ist der Name der data-Attribute (data-<key>, data-<key>-pane …), load holt die Daten und sagt, ob sich bald wieder etwas ändert.
-     * views = { name: { label, text, items, empty, heads, row, bulk, nums, dates } }
+     * views = { name: { label, text, items, count, empty, heads, row, bulk, nums, dates } }
      */
     function pages(o) {
         const at = part => document.querySelector(`[data-${o.key}${part ? '-' + part : ''}]`), tabs = [...document.querySelectorAll(`button[data-${o.key}]`)], own = b => b.getAttribute(`data-${o.key}`);
@@ -176,7 +203,7 @@
         function render() {
             if (!ready) return;
             const v = o.views[shown];
-            for (const b of tabs) { b.setAttribute('aria-current', String(own(b) === shown)); b.querySelector('.sys-count').textContent = o.views[own(b)].items().length || ''; }
+            for (const b of tabs) { b.setAttribute('aria-current', String(own(b) === shown)); const v = o.views[own(b)]; b.querySelector('.sys-count').textContent = (v.count?.() ?? v.items().length) || ''; }
             at('title').textContent = v.label; at('text').textContent = v.text ?? ''; pick.value = shown;
             tools.replaceChildren(...(v.buttons?.() ?? []));
             if (!built.has(shown)) built.set(shown, build(shown));
@@ -204,5 +231,5 @@
         return { load, show };
     }
 
-    window.bastionNet = { raw, stamp, num, bytes, rate, badge, cell, time, form, facts, card, match, poster, download, traffic, diff, codes, waves, asks, runs, RunHeads, pages };
+    window.bastionNet = { raw, stamp, num, bytes, rate, badge, cell, time, form, facts, card, match, poster, download, traffic, diff, codes, waves, asks, shelf, runs, RunHeads, pages };
 })();

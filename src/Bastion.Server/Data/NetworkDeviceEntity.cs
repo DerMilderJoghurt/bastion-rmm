@@ -86,6 +86,10 @@ public sealed class NetworkDeviceEntity : Customers.IMaintainable
     public string? MaintenanceNote { get; set; }
     public string? MaintenanceBy { get; set; }
     public DateTimeOffset? MaintenanceSetUtc { get; set; }
+    /// <summary>Checks laufen in dieser Wartung nicht (ab 0.97.2).</summary>
+    public bool MaintenancePaused { get; set; }
+    /// <summary>Fenster, aus dem die Wartung kommt (ab 0.97.2).</summary>
+    public Guid? MaintenanceWindowId { get; set; }
 
     public string Notes { get; set; } = "";
     /// <summary>Eigene Regel für die Fernwartung als JSON (<see cref="Remote.RemoteRule"/>; ab 0.70.3), null = erbt.</summary>

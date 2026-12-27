@@ -243,6 +243,8 @@ public sealed class ApiRunner(ApiParameters parameters, IServiceScopeFactory sco
         call.Attach(http);
         var values = new Dictionary<string, StringValues>(StringComparer.OrdinalIgnoreCase);
         foreach (var p in target.Parameters.Where(p => p.Kind == ParameterKind.Simple && args[p.Name] is not null)) ApiParameters.Write(values, p, args[p.Name]);
+        // Was der Weg der API festlegt, etwa die Art der Vorlage, braucht auch das Lesen.
+        foreach (var (name, value) in op.Fixed) values.TryAdd(name, value is null ? "" : value.ToJsonString().Trim('"'));
         Route(http, target, values);
         http.Request.Method = "GET";
         if (op.StateHandler.Length > 0) values["handler"] = op.StateHandler;

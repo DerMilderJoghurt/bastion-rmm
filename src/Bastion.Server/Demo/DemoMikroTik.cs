@@ -323,7 +323,10 @@ internal static partial class DemoMikroTik
     /// <summary>Vorlagen und zwei erledigte Aufträge.</summary>
     public static void AddRuns(BastionDbContext db, IReadOnlyList<NetworkDeviceEntity> routers, DateTimeOffset now, string staff)
     {
-        foreach (var s in RosSamples.All.Take(4)) db.MikroTikTemplates.Add(new() { Id = DemoData.Id("mikrotik:" + s.Name), Name = s.Name, Description = s.Description, Script = s.Script, UpdatedUtc = now.AddDays(-20), UpdatedBy = staff });
+        var clock = RosSamples.Shipped[1];
+        db.MikroTikTemplates.AddRange(
+            new() { Id = clock.Id, Name = clock.Name, Description = clock.Description, Script = clock.Body.Replace("{{Zeitzone}}", "Europe/Berlin", StringComparison.Ordinal), UpdatedUtc = now.AddDays(-20), UpdatedBy = staff },
+            new() { Id = DemoData.Id("mikrotik:Kontakt"), Name = "Kontakt am Router eintragen", Description = "Damit vor Ort jeder sieht, wer zuständig ist", Script = "/snmp set contact=\"{{Kontakt}}\" location=\"{{standort}}\"", UpdatedUtc = now.AddDays(-12), UpdatedBy = staff });
         void Run(string kind, string title, double days, string? script, Func<NetworkDeviceEntity, int, RunItem> item) => db.MikroTikRuns.Add(new()
         {
             Id = DemoData.Id("mikrotik-run:" + title), Kind = kind, Title = title, CreatedUtc = now.AddDays(-days), CreatedBy = staff, EndedUtc = now.AddDays(-days).AddMinutes(24), State = "done",

@@ -1,0 +1,8 @@
+@model UpdateCards
+@inherits TextView<TModel>
+@using Bastion.Server.Pages.Settings
+@* „Jetzt suchen“ im Kopf der Seite, gehört zu _UpdateCards. *@
+@if (Model.May)
+{
+    <form method="post" asp-page="@Model.Text.Page" asp-page-handler="Check" data-av-check><button type="submit" class="button secondary" disabled="@(Model.Type != UpdateCards.Tools && !Model.Source.HasKey)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg><span>Jetzt suchen</span></button></form>
+}

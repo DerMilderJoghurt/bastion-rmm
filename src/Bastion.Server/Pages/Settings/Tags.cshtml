@@ -5,16 +5,14 @@
     ViewData["Title"] = "Tags";
     string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
 }
-<div class="page-head">
-    <div>
-        <partial name="_FieldTabs" model='"tags"' />
-        <p class="summary">Alle Tags mit ihrer Farbe und wo sie verwendet werden. Ein Klick auf die Zeile zeigt Kunden, Standorte, Geräte und Zuweisungen. Ändern wirkt überall zugleich.</p>
-    </div>
+<div class="page-head set-head">
+    <div><h1>Felder &amp; Tags</h1><p>Eigene Felder und Tags für Kunden, Standorte und Geräte.</p></div>
     <div class="head-actions"><button type="button" class="button" data-tag-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neues Tag</button></div>
+    <partial name="_FieldTabs" model='"tags"' />
 </div>
 @Html.AntiForgeryToken()
-<section class="card">
-    <div class="card-head"><h2>Alle Tags</h2></div>
+<section class="card set-list">
+    <header><div><h2>Alle Tags</h2><p>Ein Klick auf die Zeile zeigt Kunden, Standorte, Geräte und Zuweisungen. Ändern wirkt überall zugleich.</p></div></header>
     <div class="table-scroll">
         <table class="devices" data-cols="tags" data-tags-table>
             <thead><tr><th class="sel"></th><th>Tag</th><th class="num">Kunden</th><th class="num">Standorte</th><th class="num">Geräte</th><th class="num">Zuweisungen</th><th>Wird gebraucht von</th><th data-filter="off" class="live-actions"></th></tr></thead>

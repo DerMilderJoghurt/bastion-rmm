@@ -244,5 +244,5 @@ public sealed record AiCommandTemplate(string Key, string Name, string Descripti
     ];
 
     /// <summary>Für diese Fassungen gibt es ein Skript.</summary>
-    public IEnumerable<string> Platforms => new[] { ("windows", Windows), ("linux", Linux), ("macos", Mac) }.Where(p => p.Item2.Length > 0).Select(p => p.Item1);
+    public static IEnumerable<string> Platforms(AiCommandInput input) => new[] { ("windows", input.Windows), ("linux", input.Linux), ("macos", input.Mac) }.Where(p => !string.IsNullOrEmpty(p.Item2)).Select(p => p.Item1);
 }

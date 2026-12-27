@@ -11,68 +11,68 @@
     var (sourceStyle, sourceState) = !Model.Enabled ? ("", "Aus") : !tools && !settings.HasKey ? ("warn", "Schlüssel fehlt") : Model.LastError is not null ? ("bad", "Fehler") : ("ok", "An");
     var (auto, self) = (words.Auto, words.Page);
 }
-<section class="card block av-source">
-    <div>
-        <h2 class="block-title">@auto</h2>
-        <p class="muted">@words.Goes@(Model.Ordered ? ", in der Reihenfolge darunter" : ""). @words.Held</p>
-    </div>
-    <form method="post" asp-page="@self" asp-page-handler="Automatic" data-av-auto data-waiting="@Model.Waiting" data-ordered="@(Model.Ordered ? "1" : "0")">
-        <label class="asg-switch"><input type="checkbox" name="automatic" value="true" checked="@Model.Order.Automatic" disabled="@(!Model.May)" aria-label="@auto" /><span class="asg-switch-track"></span></label>
-    </form>
-</section>
+<form method="post" asp-page="@self" asp-page-handler="Automatic" class="set-form" data-draft="automatik" data-av-auto data-waiting="@Model.Waiting" data-ordered="@(Model.Ordered ? "1" : "0")">
+    <section class="card set-sec">
+        <header><div><h2>Freigabe</h2></div></header>
+        <label class="ui-switch"><span><strong>@auto</strong><span class="explain">@words.Goes@(Model.Ordered ? ", in der Reihenfolge darunter" : ""). @words.Held</span><span class="muted fine">@(tools ? "Zurückgezogene und gescheiterte warten immer auf dich" : "Hochgeladene und gescheiterte warten immer auf dich")</span></span>
+            <span class="asg-switch"><input type="checkbox" role="switch" name="automatic" value="true" checked="@Model.Order.Automatic" disabled="@(!Model.May)" /><span class="asg-switch-track"></span></span></label>
+    </section>
+</form>
 
-<section class="card block av-source">
-    <div>
-        <h2 class="block-title">Reihenfolge</h2>
-        <p class="muted">@(Model.Ordered ? "Wer eine freigegebene Version wann bekommt. Testgeräte warten nie." : "Alle Geräte bekommen eine freigegebene Version sofort. Über Zuweisungen legst du fest, wer sie später oder nur zu bestimmten Uhrzeiten bekommt.")</p>
-        @if (Model.Ordered)
-        {
-            <ul class="av-stages">
-                @foreach (var s in Model.Stages)
-                {
-                    <li><a href="@s.Href">@Data(s.Name)</a><span>@s.Stage.Label</span><span class="muted">@(s.Active ? s.Devices == 1 ? "1 Gerät" : $"{s.Devices} Geräte" : "Zuweisung inaktiv")</span></li>
-                }
-                <li><span>Alle übrigen Geräte</span><span>@((Model.Order.Others ?? new()).Label)</span><span class="muted">@(Model.OtherDevices == 1 ? "1 Gerät" : $"{Model.OtherDevices} Geräte")</span></li>
-            </ul>
-        }
-    </div>
-    @if (Model.May) { <div class="av-source-actions"><button type="button" class="button secondary" data-av-stages>Einstellen</button></div> }
-</section>
-
-<section class="card block av-source">
-    <div>
-        <h2 class="block-title">Paketquelle <span class="badge @sourceStyle">@sourceState</span></h2>
-        @if (tools)
-        {
-            <p class="muted">Bastion sucht @(char.ToLower(Model.IntervalLabel[0]) + Model.IntervalLabel[1..]) nach neuen Versionen: PowerShell 7 bei <a href="https://github.com/PowerShell/PowerShell/releases" target="_blank" rel="noopener">Microsoft</a>, ffmpeg bei <a href="https://github.com/BtbN/FFmpeg-Builds/releases" target="_blank" rel="noopener">BtbN</a>, dessen Builds ffmpeg.org für Windows empfiehlt. Übernommen wird nur, was zur Prüfsumme des Herausgebers passt.</p>
-        }
-        else
-        {
-        <p class="muted">Bastion sucht @(char.ToLower(Model.IntervalLabel[0]) + Model.IntervalLabel[1..]) in den Releases von <a href="https://github.com/@settings.Repository/releases" target="_blank" rel="noopener">github.com/@settings.Repository</a> nach @(sensors ? "neuen Sensoren" : "neuen Agents") und übernimmt nur, was der Herausgeber signiert hat.</p>
-        }
-        @if (!tools && Model.Enabled && !settings.HasKey) { <p class="muted">Ohne den öffentlichen Schlüssel des Herausgebers holt Bastion nichts. Trag ihn unter „Einstellen“ ein.</p> }
-        @if (Model.LastError is not null) { <p class="av-error">@Model.LastError</p> }
-        @if (Model.LastCheckUtc is { } last) { <p class="muted fine">Zuletzt gesucht @last.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</p> }
-    </div>
-    @if (Model.May)
+<section class="card set-sec">
+    <header><div><h2>Reihenfolge</h2><p>@(Model.Ordered ? "Wer eine freigegebene Version wann bekommt. Testgeräte warten nie." : "Alle Geräte bekommen eine freigegebene Version sofort. Über Zuweisungen legst du fest, wer sie später oder nur zu bestimmten Uhrzeiten bekommt.")</p></div>
+        @if (Model.May) { <div class="head-actions"><button type="button" class="button secondary small" data-av-stages>Einstellen</button></div> }</header>
+    @if (Model.Ordered)
     {
-        <div class="av-source-actions">
-            <button type="button" class="button secondary" data-av-source>Einstellen</button>
-            <form method="post" asp-page="@self" asp-page-handler="Check" data-av-check><button type="submit" class="button secondary" disabled="@(!tools && !settings.HasKey)">Jetzt suchen</button></form>
-        </div>
+        <ul class="set-stages">
+            @foreach (var s in Model.Stages)
+            {
+                <li><a href="@s.Href">@Data(s.Name)</a><span>@s.Stage.Label</span><span class="muted">@(s.Active ? s.Devices == 1 ? "1 Gerät" : $"{s.Devices} Geräte" : "Zuweisung inaktiv")</span></li>
+            }
+            <li><span>Alle übrigen Geräte</span><span>@((Model.Order.Others ?? new()).Label)</span><span class="muted">@(Model.OtherDevices == 1 ? "1 Gerät" : $"{Model.OtherDevices} Geräte")</span></li>
+        </ul>
     }
 </section>
+
+<form method="post" asp-page="@self" asp-page-handler="Source" class="set-form" data-draft="paketquelle">
+    <section class="card set-sec">
+        <header><div><h2>Paketquelle</h2> @if (sourceStyle is "warn" or "bad") { <span class="badge @sourceStyle">@sourceState</span> }
+            @if (tools)
+            {
+                <span class="explain">PowerShell 7 kommt von <a href="https://github.com/PowerShell/PowerShell/releases" target="_blank" rel="noopener">Microsoft</a>, ffmpeg von <a href="https://github.com/BtbN/FFmpeg-Builds/releases" target="_blank" rel="noopener">BtbN</a>, dessen Builds ffmpeg.org für Windows empfiehlt.</span>
+                <p>Bastion übernimmt nur, was zur Prüfsumme des Herausgebers passt.</p>
+            }
+            else
+            {
+                <p>Bastion übernimmt nur, was der Herausgeber signiert hat. <a href="https://github.com/@settings.Repository/releases" target="_blank" rel="noopener">Releases ansehen</a></p>
+            }
+            @if (Model.LastCheckUtc is { } last) { <p>Zuletzt gesucht @last.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</p> }</div></header>
+        @if (Model.LastError is not null) { <p class="notice error-box">@Model.LastError</p> }
+        <label class="ui-switch"><span><strong>@words.Search</strong></span>
+            <span class="asg-switch"><input type="checkbox" role="switch" name="enabled" value="true" checked="@Model.Enabled" disabled="@(!Model.May)" data-standard="1" /><span class="asg-switch-track"></span></span></label>
+        <label class="limit-row sub"><span><strong>Abstand</strong></span>
+            <select name="interval" disabled="@(!Model.May)" data-duration="hours" data-min="1" data-max="@AgentSourceSettings.MaxInterval" data-value="@Model.IntervalHours" data-standard="@AgentSourceSettings.DefaultInterval">
+                @foreach (var (hours, label) in AgentSourceSettings.Intervals) { <option value="@hours" selected="@(hours == Model.IntervalHours)">@label</option> }
+            </select></label>
+        @if (!tools)
+        {
+            <label class="limit-row sub"><span><strong>GitHub-Repository</strong><span class="muted fine">Für Agents und Sensoren gemeinsam</span></span>
+                <input type="text" name="repository" value="@settings.Repository" autocomplete="off" spellcheck="false" required disabled="@(!Model.May)" /></label>
+            <label class="limit-row sub"><span><strong>Öffentlicher Schlüssel des Herausgebers</strong><span class="explain">Wer den passenden privaten Schlüssel hat, kann Agents und Sensoren für alle deine Geräte anbieten. Ändere ihn nur, wenn du ihn vom Herausgeber selbst hast.</span>
+                @if (settings.HasKey) { <span class="muted fine">Für Agents und Sensoren gemeinsam</span> } else { <span class="fine warn-text">Ohne ihn holt Bastion nichts</span> }</span>
+                <input type="text" class="mono" name="publicKey" value="@settings.PublicKey" autocomplete="off" spellcheck="false" placeholder="44 Zeichen" disabled="@(!Model.May)" /></label>
+        }
+    </section>
+</form>
 @if (tools)
 {
-    <section class="card block av-source">
-        <div>
-            <h2 class="block-title">Geräte laden aus dem Internet</h2>
-            <p class="muted">@(Model.Internet ? "Die Geräte holen beide Programme direkt beim Herausgeber. Kommt eines dort nicht hin, bekommt es sie vom Webservice." : "Alle Geräte holen beide Programme vom Webservice, auch wenn sie ins Internet kommen.") Prüfsumme und Signatur prüft der Agent immer.</p>
-        </div>
-        <form method="post" asp-page="@self" asp-page-handler="Internet" data-av-internet>
-            <label class="asg-switch"><input type="checkbox" name="internet" value="true" checked="@Model.Internet" disabled="@(!Model.May)" aria-label="Geräte laden aus dem Internet" /><span class="asg-switch-track"></span></label>
-        </form>
-    </section>
+    <form method="post" asp-page="@self" asp-page-handler="Internet" class="set-form" data-draft="internet">
+        <section class="card set-sec">
+            <header><div><h2>Download am Gerät</h2></div></header>
+            <label class="ui-switch"><span><strong>Geräte laden aus dem Internet</strong><span class="explain"><p>Eingeschaltet holen die Geräte beide Programme direkt beim Herausgeber. Kommt eines dort nicht hin, bekommt es sie vom Webservice. Ausgeschaltet holen alle sie vom Webservice, auch wenn sie ins Internet kommen.</p><p>Prüfsumme und Signatur prüft der Agent immer.</p></span><span class="muted fine">Sonst kommen beide Programme vom Webservice</span></span>
+                <span class="asg-switch"><input type="checkbox" role="switch" name="internet" value="true" checked="@Model.Internet" disabled="@(!Model.May)" /><span class="asg-switch-track"></span></span></label>
+        </section>
+    </form>
 }
 @if (!Model.May) { return; }
 
@@ -124,26 +124,4 @@
         </div>
     </form>
     <template data-av-stage-new>@{ await StageLine(new(), false); }</template>
-</dialog>
-
-<dialog class="modal wide" data-av-source-dialog aria-labelledby="av-source-title">
-    <form method="post" asp-page="@self" asp-page-handler="Source" class="modal-body">
-        <div class="modal-head"><h2 id="av-source-title">Paketquelle</h2>
-            <button type="button" class="icon-button" data-close aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
-        <label class="check"><input type="checkbox" name="enabled" value="true" checked="@Model.Enabled" /> @words.Search</label>
-        <label class="field">Suchen<select name="interval" data-duration="hours" data-min="1" data-max="@AgentSourceSettings.MaxInterval" data-value="@Model.IntervalHours">
-            @foreach (var (hours, label) in AgentSourceSettings.Intervals) { <option value="@hours" selected="@(hours == Model.IntervalHours)">@label</option> }
-        </select></label>
-        @if (!tools)
-        {
-        <h3 class="av-shared">Für Agents und Sensoren gemeinsam</h3>
-        <label class="field">GitHub-Repository<input type="text" name="repository" value="@settings.Repository" autocomplete="off" spellcheck="false" required /></label>
-        <label class="field">Öffentlicher Schlüssel des Herausgebers<input type="text" class="mono" name="publicKey" value="@settings.PublicKey" autocomplete="off" spellcheck="false" placeholder="44 Zeichen" /></label>
-        <p>Wer den passenden privaten Schlüssel hat, kann Agents und Sensoren für alle deine Geräte anbieten. Ändere ihn nur, wenn du ihn vom Herausgeber selbst hast.</p>
-        }
-        <div class="modal-actions">
-            <button type="button" class="button secondary" data-close>Abbrechen</button>
-            <button type="submit" class="button">Speichern</button>
-        </div>
-    </form>
 </dialog>

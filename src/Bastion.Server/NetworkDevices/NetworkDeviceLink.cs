@@ -21,6 +21,7 @@ public sealed record NetworkDeviceLink(string Href, string Kind, string Icon, Gu
         var acts = new List<string>();
         if (via is not null && access.Has(Permissions.RemoteTunnel, device.CustomerId)) acts.Add("web");
         if (via is not null && access.Has(Permissions.VpnNetwork, device.CustomerId)) acts.Add("vpnnet");
+        if (access.Has(Permissions.DevicesMaintenance, device.CustomerId)) acts.Add("maintenance");
         if (access.Has(Permissions.DevicesEdit, device.CustomerId)) acts.Add("edit");
         if (access.Has(Permissions.DevicesRemove, device.CustomerId)) acts.Add("remove");
         acts.AddRange(locks.Acts);

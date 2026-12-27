@@ -5,9 +5,15 @@
     static string Devices(int n) => n == 1 ? "1 Gerät" : $"{n} Geräte";
     var total = Model.Devices.Count;
 }
-<div data-av-busy="@(Model.Devices.Any(d => d.Style == "info") ? "1" : "0")">
-<section class="card tokens-card">
-    <h2 class="block-title ui-customers-title">Versionen</h2>
+<div class="set-stack" data-av-busy="@(Model.Devices.Any(d => d.Style == "info") ? "1" : "0")">
+<section class="card set-stat">
+    <div><small>Freigegeben</small><strong>@(string.Join(", ", Model.Versions.Where(v => v.Release.Released).DistinctBy(v => v.Release.Tool).Select(v => v.Release.Label)) is { Length: > 0 } names ? names : "–")</strong></div>
+    <div><small>Auf dem neuesten Stand</small><strong>@Model.Current von @total</strong><span class="set-prog"><i style="width:@(total == 0 ? 0 : 100 * Model.Current / total)%"></i></span></div>
+    <div><small>Verteilung</small><strong>@(Model.Automatic ? "Automatisch" : "Nach Freigabe")</strong></div>
+    <div><small>Zuletzt gesucht</small><strong>@Local(Model.LastCheck)</strong></div>
+</section>
+<section class="card set-list">
+    <header><h2>Versionen</h2></header>
     <div class="table-scroll">
         <table class="devices live-table av-versions" data-cols="tool-versions">
             <thead><tr><th>Programm</th><th>Version</th><th>Status</th><th>Herkunft</th><th>Installiert</th><th>Größe</th><th aria-label="Aktionen"></th></tr></thead>
@@ -55,8 +61,8 @@
     </div>
 </section>
 
-<section class="card tokens-card">
-    <h2 class="block-title ui-customers-title">Geräte</h2>
+<section class="card set-list">
+    <header><h2>Geräte</h2></header>
     <div class="av-total"><span class="upd-bar"><i style="width:@(total == 0 ? 0 : 100 * Model.Current / total)%"></i></span><span class="muted fine">@Model.Current von @total auf dem Stand, der für sie freigegeben ist</span></div>
     <div class="table-scroll">
         <table class="devices live-table" data-cols="tool-rollout">

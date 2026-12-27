@@ -333,7 +333,11 @@ internal static class DemoOpnSense
             foreach (var (state, changed) in DemoFirewall.Older(m, now).Append((DemoFirewall.Backup(m, now), now.AddDays(-2)))) db.ConfigBackups.Add(backups.Make(m.Id, changed.AddMinutes(24), state.Output!));
             for (var at = now.AddDays(-3); at < now; at = at.AddMinutes(5)) db.FirewallFlows.Add(new() { AgentId = m.Id, AtUtc = at, DataJson = JsonSerializer.Serialize(DemoMikroTik.Slice(m.Site, at)) });
         }
-        foreach (var s in OpnSamples.All) db.FirewallTemplates.Add(new() { Id = DemoData.Id("opnsense:" + s.Name), Name = s.Name, Description = s.Description, ItemsJson = JsonSerializer.Serialize(s.Items, OpnState.Json), UpdatedUtc = now.AddDays(-20), UpdatedBy = staff });
+        var nets = OpnSamples.Shipped[3];
+        db.FirewallTemplates.AddRange(
+            new() { Id = nets.Id, Name = nets.Name, Description = nets.Description, ItemsJson = nets.Body.Replace("private_netze", "interne_netze", StringComparison.Ordinal), UpdatedUtc = now.AddDays(-20), UpdatedBy = staff },
+            new() { Id = DemoData.Id("opnsense:Drucker"), Name = "Drucker nur aus dem LAN", Description = "Sperrt Druckern den Weg ins Internet", UpdatedUtc = now.AddDays(-12), UpdatedBy = staff,
+                ItemsJson = JsonSerializer.Serialize(new[] { new OpnItem("rules", new Dictionary<string, string> { ["action"] = "block", ["interface"] = "lan", ["direction"] = "in", ["source_net"] = "{{Drucker}}", ["description"] = "Drucker nicht ins Internet" }) }, OpnState.Json) });
         void Run(string kind, string title, double days, string? items, Func<DemoMachine, int, RunItem> item) => db.FirewallRuns.Add(new()
         {
             Id = DemoData.Id("opnsense-run:" + title), Kind = kind, Title = title, CreatedUtc = now.AddDays(-days), CreatedBy = staff, EndedUtc = now.AddDays(-days).AddMinutes(38), State = "done", PlanJson = JsonSerializer.Serialize(new RunPlan([.. firewalls.Select(item)], items)),

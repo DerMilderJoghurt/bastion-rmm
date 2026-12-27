@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Bastion.Server.Assignments;
 using Bastion.Server.Checks;
+using Bastion.Server.Commands;
 using Bastion.Server.Customers;
 using Bastion.Server.Data;
 using Bastion.Server.Users;
@@ -13,13 +14,16 @@ namespace Bastion.Server.Templates;
 /// <param name="Gone">Mitgeliefert und gelöscht, lässt sich wiederherstellen.</param>
 public sealed record TemplateInfo(string Kind, string Key, string Name, string Hint, bool BuiltIn, bool Changed, bool Gone, DateTimeOffset? AtUtc, string By, int Count);
 
-/// <summary>Vorlagen für Zuweisungen und Check-Pakete (ab 0.83.0): mitgelieferte und eigene, alle änderbar.</summary>
-public sealed class TemplateStore(BastionDbContext db, CheckService checks, CheckPackageStore packages, AssignmentStore assignments, AuditLog audit, TimeProvider time)
+/// <summary>Vorlagen für Zuweisungen, Check-Pakete (ab 0.83.0) und KI-Befehle (ab 0.97.2): mitgelieferte und eigene, alle änderbar.</summary>
+public sealed class TemplateStore(BastionDbContext db, CheckService checks, CheckPackageStore packages, AssignmentStore assignments, AiCommandService commands, AuditLog audit, TimeProvider time)
 {
-    public const string Assignment = "assignment", Package = "package";
+    public const string Assignment = "assignment", Package = "package", Command = "command";
+    public static readonly string[] Kinds = [Assignment, Package, Command];
     public const int Max = 200;
 
-    public static string Permission(string kind) => kind == Package ? Permissions.ChecksEdit : Permissions.AssignmentsEdit;
+    public static string Permission(string kind) => kind switch { Package => Permissions.ChecksEdit, Command => Permissions.CommandsManage, _ => Permissions.AssignmentsEdit };
+    /// <summary>Wofür eine Vorlage ist, auf Deutsch.</summary>
+    public static string Label(string kind) => kind switch { Package => "Check-Paket", Command => "KI-Befehl", _ => "Zuweisung" };
     /// <summary>Kennwörter kommen in keine Vorlage.</summary>
     private CheckPackageState Open(CheckPackageState state) => state with { Checks = state.Checks?.ConvertAll(c => c with { Settings = CheckSecrets.Strip(checks.Sensors.Find(c.Sensor), c.Settings) }) };
     private static string Data(object state) => JsonSerializer.Serialize(state, AssignmentState.Options);
@@ -28,9 +32,19 @@ public sealed class TemplateStore(BastionDbContext db, CheckService checks, Chec
         try { return JsonSerializer.Deserialize<CheckPackageState>(json ?? "{}", AssignmentState.Options) ?? new(null, null); }
         catch (JsonException) { return new(null, null); }
     }
+    /// <summary>Inhalt einer Vorlage für einen KI-Befehl. Die KI-Freigabe steht nie darin.</summary>
+    public static AiCommandInput CommandState(string? json)
+    {
+        try { if (JsonSerializer.Deserialize<AiCommandInput>(json ?? "{}", AssignmentState.Options) is { } input) return input with { AiAllowed = false }; }
+        catch (JsonException) { }
+        return NoCommand;
+    }
+    private static readonly AiCommandInput NoCommand = new(null, null, null, null, null, null, true, null, false);
+    private static string Data(AiCommandInput input) => Data((object)(input with { Name = null, Description = null, AiAllowed = false }));
 
     private IEnumerable<(string Key, string Name, string Hint, Func<string> Json)> Shipped(string kind) => kind == Package
         ? PackageTemplate.List.Select(t => (t.Key, Texts.Say(t.Name), Texts.Say(t.Hint), (Func<string>)(() => Data(t.State(checks, Texts.Say)))))
+        : kind == Command ? AiCommandTemplate.List.Select(t => (t.Key, Texts.Say(t.Name), Texts.Say(t.Description), (Func<string>)(() => Data(t.Input(Texts.Say)))))
         : AssignmentTemplate.List.Select(t => (t.Key, Texts.Say(t.Name), Texts.Say(t.Hint), (Func<string>)(() => Data(new AssignmentState(Texts.Say(t.Name), 100, "all", true, true, [], [], [new(Guid.NewGuid(), null, t.Filter)])))));
 
     /// <summary>„Leer“ zuerst, dann die mitgelieferten in ihrer Reihenfolge, dann die eigenen nach Namen.</summary>
@@ -38,7 +52,7 @@ public sealed class TemplateStore(BastionDbContext db, CheckService checks, Chec
     public async Task<IReadOnlyList<TemplateInfo>> ListAsync(string kind, CancellationToken ct, bool gone = false)
     {
         var rows = await db.Templates.AsNoTracking().Where(t => t.Kind == kind).ToListAsync(ct);
-        int Count(string json) => kind == Package ? PackageState(json).Checks?.Count ?? 0 : AssignmentState.Parse(json)?.Rules?.Count ?? 0;
+        int Count(string json) => kind == Package ? PackageState(json).Checks?.Count ?? 0 : kind == Command ? AiCommandTemplate.Platforms(CommandState(json)).Count() : AssignmentState.Parse(json)?.Rules?.Count ?? 0;
         List<TemplateInfo> list = [];
         foreach (var (key, name, hint, json) in Shipped(kind))
             if (rows.Find(r => r.BuiltIn == key) is not { } row) list.Add(new(kind, key, name, hint, true, false, false, null, "", Count(json())));
@@ -67,14 +81,14 @@ public sealed class TemplateStore(BastionDbContext db, CheckService checks, Chec
         var clean = Validation.Clean(name, 100);
         if (await ProblemAsync(kind, null, clean, ct) is { } problem) return (null, problem);
         if (await db.Templates.CountAsync(t => t.Kind == kind && t.BuiltIn == null, ct) >= Max) return (null, $"Möglich sind höchstens {Max} eigene Vorlagen.");
-        TemplateEntity row = new() { Id = Guid.CreateVersion7(), Kind = kind, Name = clean, Hint = Validation.Clean(hint, 300), Json = json ?? (await FindAsync(kind, "empty", ct))?.Json ?? Shipped(kind).First().Json(), UpdatedUtc = time.GetUtcNow(), UpdatedBy = by };
+        TemplateEntity row = new() { Id = Guid.CreateVersion7(), Kind = kind, Name = clean, Hint = Validation.Clean(hint, 500), Json = json ?? (kind == Command ? Data(NoCommand) : (await FindAsync(kind, "empty", ct))?.Json ?? Shipped(kind).First().Json()), UpdatedUtc = time.GetUtcNow(), UpdatedBy = by };
         db.Templates.Add(row);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("template.create", Target(kind, clean), "", ct);
         return (row, null);
     }
 
-    /// <summary>Speichert eine vorhandene Zuweisung oder ein vorhandenes Paket als Vorlage. Wem es zugewiesen ist, bleibt draußen.</summary>
+    /// <summary>Speichert eine vorhandene Zuweisung, ein vorhandenes Paket oder einen KI-Befehl als Vorlage. Wem es zugewiesen ist, bleibt draußen.</summary>
     public async Task<(TemplateEntity? Template, string? Problem)> FromAsync(string kind, Guid id, string? name, string? hint, string by, CancellationToken ct)
     {
         string json;
@@ -82,6 +96,12 @@ public sealed class TemplateStore(BastionDbContext db, CheckService checks, Chec
         {
             if (await db.CheckPackages.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id, ct) is not { } package) return (null, "Das Check-Paket gibt es nicht mehr.");
             json = Data(Open(CheckPackageStore.Read(package, await db.Checks.AsNoTracking().Where(c => c.PackageId == id).ToListAsync(ct))) with { Enabled = true, Everywhere = false, Rules = [], Exceptions = [] });
+        }
+        else if (kind == Command)
+        {
+            // Über die API gibt es nur freigegebene Befehle, sonst ließen sich so die anderen lesen.
+            if (await commands.Visible.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct) is not { } c) return (null, commands.Unknown);
+            (json, hint) = (Data(new AiCommandInput(null, null, c.WindowsShell, c.WindowsScript, c.LinuxScript, c.MacScript, c.Changes, c.Seconds, false)), string.IsNullOrWhiteSpace(hint) ? c.Description : hint);
         }
         else
         {
@@ -100,7 +120,7 @@ public sealed class TemplateStore(BastionDbContext db, CheckService checks, Chec
         var clean = Validation.Clean(name, 100);
         if (await ProblemAsync(kind, key, clean, ct) is { } problem) return problem;
         if (await RowAsync(kind, key, ct) is not { } row) db.Templates.Add(row = new() { Id = Guid.CreateVersion7(), Kind = kind, BuiltIn = key });
-        (row.Name, row.Hint, row.Json, row.UpdatedUtc, row.UpdatedBy) = (clean, hint is null ? oldHint : Validation.Clean(hint, 300), json ?? oldJson, time.GetUtcNow(), by);
+        (row.Name, row.Hint, row.Json, row.UpdatedUtc, row.UpdatedBy) = (clean, hint is null ? oldHint : Validation.Clean(hint, 500), json ?? oldJson, time.GetUtcNow(), by);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("template.update", Target(kind, clean), "", ct);
         return null;
@@ -119,6 +139,17 @@ public sealed class TemplateStore(BastionDbContext db, CheckService checks, Chec
     {
         var (state, problem) = await assignments.CheckAsync(Guid.Empty, input, by, ct);
         return state is null ? problem : await SaveAsync(Assignment, key, state.Name, null, Data(state with { Exceptions = [] }), by, ct);
+    }
+
+    /// <param name="key">null = neue Vorlage.</param>
+    /// <returns>Schlüssel der Vorlage oder was nicht passt.</returns>
+    public async Task<(string? Key, string? Problem)> SaveAsync(string? key, AiCommandInput input, string by, CancellationToken ct)
+    {
+        var (clean, problem) = AiCommandService.Check(input);
+        if (clean is null) return (null, problem);
+        if (key is not null) return await SaveAsync(Command, key, clean.Name, clean.Description, Data(clean), by, ct) is { } wrong ? (null, wrong) : (key, null);
+        var (row, refused) = await CreateAsync(Command, clean.Name, clean.Description, Data(clean), by, ct);
+        return (row?.Id.ToString(), refused);
     }
 
     /// <summary>Eigene sind danach weg, mitgelieferte lassen sich wiederherstellen.</summary>
@@ -148,9 +179,18 @@ public sealed class TemplateStore(BastionDbContext db, CheckService checks, Chec
         return true;
     }
 
-    private static AuditTarget Target(string kind, string name) => new("template", $"{name} ({(kind == Package ? "Check-Paket" : "Zuweisung")})");
+    private static AuditTarget Target(string kind, string name) => new("template", $"{name} ({Label(kind)})");
 
     // ---- Daraus etwas anlegen ----
+    /// <summary>Vorlagen für KI-Befehle samt Inhalt.</summary>
+    /// <param name="gone">Auch gelöschte mitgelieferte.</param>
+    public async Task<IReadOnlyList<(TemplateInfo Info, AiCommandInput Input)>> CommandsAsync(CancellationToken ct, bool gone = false)
+    {
+        var shipped = Shipped(Command).ToDictionary(t => t.Key, t => t.Json);
+        var rows = await db.Templates.AsNoTracking().Where(t => t.Kind == Command && !t.Gone).ToDictionaryAsync(t => t.BuiltIn ?? t.Id.ToString(), t => t.Json, ct);
+        return [.. (await ListAsync(Command, ct, gone)).Select(t => (t, CommandState(rows.GetValueOrDefault(t.Key) ?? shipped[t.Key]()) with { Name = t.Name, Description = t.Hint }))];
+    }
+
     /// <summary>Inhalt für ein neues Paket, mit eigenen Kennungen.</summary>
     public async Task<CheckPackageState?> NewPackageAsync(string? key, CancellationToken ct)
     {

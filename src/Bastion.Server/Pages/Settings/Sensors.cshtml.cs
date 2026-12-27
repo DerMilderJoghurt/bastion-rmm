@@ -13,9 +13,11 @@ namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Sensoren mit ihren Versionen: suchen, hochladen, an Testgeräten ausprobieren und freigeben (ab 0.76.0).</summary>
 [RequirePermission(Permissions.SettingsManage, global: true)]
-public sealed class SensorsModel(BastionDbContext db, SensorCatalog catalog, SensorSource source, SensorUpdates updates, Bastion.Server.Updates.AgentSource agents, UserAccess userAccess, Checks.CheckService checks, AgentConnectionTracker tracker, AuditLog audit) : PageModel
+public sealed class SensorsModel(BastionDbContext db, SensorCatalog catalog, SensorSource source, SensorUpdates updates, Bastion.Server.Updates.AgentSource agents, UserAccess userAccess, Checks.CheckService checks, AgentConnectionTracker tracker, Checks.StartDelay delay, AuditLog audit) : PageModel
 {
     public bool CanRelease { get; private set; }
+    /// <summary>Minuten, siehe <see cref="Checks.StartDelay"/>.</summary>
+    public int StartMinutes => delay.Minutes;
     public UpdateCards Cards { get; private set; } = null!;
     public IReadOnlyList<DeviceRow> Devices { get; private set; } = [];
     public int Current => Devices.Count(d => d.Target is null);
@@ -120,6 +122,21 @@ public sealed class SensorsModel(BastionDbContext db, SensorCatalog catalog, Sen
         await catalog.Starts.ResetAsync(db, m.Id, ct);
         await audit.WriteAsync("sensor.start", m.Name, "zurückgesetzt", ct);
         return Done($"„{m.Name}“ beginnt wieder mit der Vorgabe des Sensors.");
+    }
+
+    /// <summary>Wie lange Checks nach dem Start eines Geräts warten (ab 0.97.2).</summary>
+    public async Task<IActionResult> OnPostStartDelayAsync(int minutes, CancellationToken ct)
+    {
+        if (!Checks.StartDelay.IsValid(minutes)) return Back($"Bitte eine Wartezeit bis {Checks.StartDelay.Max} Minuten angeben.", bad: true);
+        var old = delay.Minutes;
+        if (minutes != old)
+        {
+            await delay.SaveAsync(db, minutes, ct);
+            await audit.WriteAsync("settings.monitoring", null, $"Checks nach dem Gerätestart: {Checks.StartDelay.Text(old)} → {Checks.StartDelay.Text(minutes)}", ct);
+            // Gerade gestartete Geräte sofort danach richten.
+            await checks.RefreshAsync(db, db.Agents, ct);
+        }
+        return Back("Einstellungen gespeichert.");
     }
 
     private static string Platform(string key) => key switch { "windows" => "Windows", "linux" => "Linux", "macos" => "macOS", _ => key };

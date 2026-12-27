@@ -3,20 +3,26 @@
 @{
     Layout = "_AdminLayout";
     ViewData["Title"] = "SNMP-MIBs";
+    var tabs = new SetTabs(HttpContext, "hochgeladen", "hersteller");
     Microsoft.AspNetCore.Html.IHtmlContent Ico(string path) => new Microsoft.AspNetCore.Html.HtmlString($"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{path}\" /></svg>");
 }
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
-<div class="page-head"><div><h1>SNMP-MIBs</h1><p class="summary">Damit stehen bei den SNMP-Werten deiner Netzwerkgeräte Namen statt Nummern.</p></div>
-    <button type="button" class="button" data-mib-upload>@Ico("M12 16V4M7 9l5-5 5 5M5 20h14") MIBs hochladen</button></div>
+<div class="page-head set-head"><div><h1>SNMP-MIBs</h1><p>Damit stehen bei den SNMP-Werten deiner Netzwerkgeräte Namen statt Nummern.</p></div>
+    <div class="head-actions"><button type="button" class="button" data-mib-upload>@Ico("M12 16V4M7 9l5-5 5 5M5 20h14") MIBs hochladen</button></div>
+    <nav class="tabs" data-set-tabs aria-label="SNMP-MIBs">
+        <a href="/settings/mibs" data-tab="hochgeladen" class="@tabs.Active("hochgeladen")">Hochgeladen @if (Model.Rows.Count > 0) { <em>@Model.Rows.Count</em> }</a>
+        <a href="/settings/mibs?tab=hersteller" data-tab="hersteller" class="@tabs.Active("hersteller")">Von Herstellern</a>
+    </nav></div>
+<div data-panel="hochgeladen" hidden="@tabs.Closed("hochgeladen")">
 <button type="button" class="mib-drop" data-mib-upload data-mib-drop>@Ico("M12 16V4M7 9l5-5 5 5M5 20h14")<span><strong>Dateien hierher ziehen</strong><span class="muted fine">Auch mehrere auf einmal oder als ZIP. Die Dateien bekommst du beim Hersteller des Geräts.</span></span></button>
 @if (Model.Rows.Count == 0)
 {
-    <section class="card"><div class="card-head"><h2>Hochgeladene MIBs</h2></div><p class="empty flat">Noch keine MIBs hochgeladen. Die Namen der üblichen Werte (System, Schnittstellen, IP, Speicher, Prozessor) kennt Bastion schon.</p></section>
+    <section class="card set-list"><header><h2>Hochgeladene MIBs</h2></header><p class="empty flat">Noch keine MIBs hochgeladen. Die Namen der üblichen Werte (System, Schnittstellen, IP, Speicher, Prozessor) kennt Bastion schon.</p></section>
 }
 else
 {
-    <section class="card">
-        <div class="card-head"><h2>Hochgeladene MIBs</h2></div>
+    <section class="card set-list">
+        <header><div><h2>Hochgeladene MIBs</h2><p>Fehlt ein Modul, lade die passende Datei dazu. Bastion liest die anderen dann von selbst neu ein.</p></div></header>
         <div class="table-scroll"><table class="devices mib-table" data-cols="mibs" data-mib-list>
             <thead><tr><th class="sel"></th><th>Datei</th><th>Modul</th><th>Hersteller</th><th>Symbole</th><th>Status</th><th>Hochgeladen</th><th>Von</th><th data-filter="off"></th></tr></thead>
             <tbody>
@@ -46,10 +52,9 @@ else
         </table></div>
     </section>
 }
-<p class="muted fine">Fehlt ein Modul, lade die passende Datei dazu. Bastion liest die anderen dann von selbst neu ein.</p>
-<section class="card">
-    <div class="card-head"><h2>MIBs der Hersteller</h2></div>
-    <p class="muted mib-vendors-text">Bastion liefert sie nicht mit, weil sie meist urheberrechtlich geschützt sind. Hier geht es zu den offiziellen Seiten. Welche deinen Geräten noch fehlen, steht am Netzwerkgerät im Reiter „SNMP“.</p>
+</div>
+<section class="card set-list" data-panel="hersteller" hidden="@tabs.Closed("hersteller")">
+    <header><div><h2>MIBs der Hersteller</h2><span class="explain">Bastion liefert sie nicht mit, weil sie meist urheberrechtlich geschützt sind. Welche deinen Geräten noch fehlen, steht am Netzwerkgerät im Reiter „SNMP“.</span><p>Hier geht es zu den offiziellen Seiten.</p></div></header>
     <ul class="mib-vendors">
         @foreach (var v in Bastion.Server.Snmp.MibVendors.All.Where(v => v.Url is not null))
         {

@@ -26,7 +26,7 @@ public static class ApiQueries
     private static IResult Missing() => Results.Json(new { ok = false, error = Texts.Say(ApiRunner.NotFound) }, statusCode: StatusCodes.Status404NotFound);
 
     private static object? Maintained(IMaintainable? device, SiteEntity? site, CustomerEntity? customer)
-        => Maintenance.For(device, site, customer, DateTimeOffset.UtcNow) is { Count: > 0 } list ? list.Select(m => new { until = m.Until, note = m.Note, by = m.By, from = m.Origin.Length == 0 ? null : Texts.Say(m.Origin) }) : null;
+        => Maintenance.For(device, site, customer, DateTimeOffset.UtcNow) is { Count: > 0 } list ? list.Select(m => new { until = m.Until, note = m.Note, by = m.By, checksPaused = m.Paused, window = m.Window, from = m.Origin.Length == 0 ? null : Texts.Say(m.Origin) }) : null;
 
     private static object? Of(CustomerEntity? c) => c is null ? null : new { id = c.Id, name = c.Name };
     private static object? Of(SiteEntity? s) => s is null ? null : new { id = s.Id, name = s.Name };

@@ -452,6 +452,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("maintenance_note");
 
+                    b.Property<bool>("MaintenancePaused")
+                        .HasColumnType("boolean")
+                        .HasColumnName("maintenance_paused");
+
                     b.Property<DateTimeOffset?>("MaintenanceSetUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("maintenance_set_utc");
@@ -459,6 +463,10 @@ namespace Bastion.Server.Data.Migrations
                     b.Property<DateTimeOffset?>("MaintenanceUntilUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("maintenance_until_utc");
+
+                    b.Property<Guid?>("MaintenanceWindowId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("maintenance_window_id");
 
                     b.Property<string>("Manufacturer")
                         .HasMaxLength(128)
@@ -603,6 +611,10 @@ namespace Bastion.Server.Data.Migrations
                     b.Property<DateTimeOffset?>("SoftwareUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("software_utc");
+
+                    b.Property<DateTimeOffset?>("StartedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_utc");
 
                     b.Property<string>("SystemHostname")
                         .HasMaxLength(255)
@@ -2744,6 +2756,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("maintenance_note");
 
+                    b.Property<bool>("MaintenancePaused")
+                        .HasColumnType("boolean")
+                        .HasColumnName("maintenance_paused");
+
                     b.Property<DateTimeOffset?>("MaintenanceSetUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("maintenance_set_utc");
@@ -2751,6 +2767,10 @@ namespace Bastion.Server.Data.Migrations
                     b.Property<DateTimeOffset?>("MaintenanceUntilUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("maintenance_until_utc");
+
+                    b.Property<Guid?>("MaintenanceWindowId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("maintenance_window_id");
 
                     b.Property<string>("Matchcode")
                         .IsRequired()
@@ -3335,6 +3355,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("description");
 
+                    b.Property<bool>("Gone")
+                        .HasColumnType("boolean")
+                        .HasColumnName("gone");
+
                     b.Property<string>("ItemsJson")
                         .IsRequired()
                         .HasColumnType("text")
@@ -3819,6 +3843,71 @@ namespace Bastion.Server.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Bastion.Server.Data.MaintenanceWindowDeviceEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid?>("AgentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agent_id");
+
+                    b.Property<DateTimeOffset?>("AwayUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("away_utc");
+
+                    b.Property<DateTimeOffset?>("BackUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("back_utc");
+
+                    b.Property<string>("LeftBy")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("left_by");
+
+                    b.Property<DateTimeOffset?>("LeftUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("left_utc");
+
+                    b.Property<Guid?>("NetworkDeviceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("network_device_id");
+
+                    b.Property<DateTimeOffset?>("SkipUntilUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("skip_until_utc");
+
+                    b.Property<Guid>("WindowId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("window_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_maintenance_window_devices");
+
+                    b.HasIndex("AgentId")
+                        .HasDatabaseName("ix_maintenance_window_devices_agent_id");
+
+                    b.HasIndex("NetworkDeviceId")
+                        .HasDatabaseName("ix_maintenance_window_devices_network_device_id");
+
+                    b.HasIndex("WindowId", "AgentId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_maintenance_window_devices_window_id_agent_id");
+
+                    b.HasIndex("WindowId", "NetworkDeviceId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_maintenance_window_devices_window_id_network_device_id");
+
+                    b.ToTable("maintenance_window_devices", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_maintenance_window_devices_owner", "num_nonnulls(agent_id, network_device_id) = 1");
+                        });
+                });
+
             modelBuilder.Entity("Bastion.Server.Data.MaintenanceWindowEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3826,9 +3915,15 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<Guid?>("AgentId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("agent_id");
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset>("CreatedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_utc");
 
                     b.Property<Guid?>("CustomerId")
                         .HasColumnType("uuid")
@@ -3838,9 +3933,29 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("days");
 
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("description");
+
                     b.Property<bool>("Enabled")
                         .HasColumnType("boolean")
                         .HasColumnName("enabled");
+
+                    b.Property<DateTimeOffset?>("EndUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("end_utc");
+
+                    b.Property<DateTimeOffset?>("EndedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ended_utc");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
 
                     b.Property<DateTimeOffset?>("LastStartUtc")
                         .HasColumnType("timestamp with time zone")
@@ -3850,28 +3965,54 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("minutes");
 
+                    b.Property<int>("MonthDay")
+                        .HasColumnType("integer")
+                        .HasColumnName("month_day");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("name");
 
-                    b.Property<Guid?>("NetworkDeviceId")
+                    b.Property<string>("Origin")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("origin");
+
+                    b.Property<bool>("PauseChecks")
+                        .HasColumnType("boolean")
+                        .HasColumnName("pause_checks");
+
+                    b.Property<Guid?>("RuleId")
                         .HasColumnType("uuid")
-                        .HasColumnName("network_device_id");
+                        .HasColumnName("rule_id");
 
                     b.Property<Guid?>("SiteId")
                         .HasColumnType("uuid")
                         .HasColumnName("site_id");
 
+                    b.Property<DateTimeOffset?>("SkipUntilUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("skip_until_utc");
+
                     b.Property<int>("StartMinute")
                         .HasColumnType("integer")
                         .HasColumnName("start_minute");
 
+                    b.Property<DateTimeOffset?>("StartUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("start_utc");
+
+                    b.Property<bool>("UntilBack")
+                        .HasColumnType("boolean")
+                        .HasColumnName("until_back");
+
                     b.Property<string>("UpdatedBy")
                         .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
                         .HasColumnName("updated_by");
 
                     b.Property<DateTimeOffset>("UpdatedUtc")
@@ -3881,21 +4022,19 @@ namespace Bastion.Server.Data.Migrations
                     b.HasKey("Id")
                         .HasName("pk_maintenance_windows");
 
-                    b.HasIndex("AgentId")
-                        .HasDatabaseName("ix_maintenance_windows_agent_id");
-
                     b.HasIndex("CustomerId")
                         .HasDatabaseName("ix_maintenance_windows_customer_id");
 
-                    b.HasIndex("NetworkDeviceId")
-                        .HasDatabaseName("ix_maintenance_windows_network_device_id");
+                    b.HasIndex("RuleId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_maintenance_windows_rule_id");
 
                     b.HasIndex("SiteId")
                         .HasDatabaseName("ix_maintenance_windows_site_id");
 
                     b.ToTable("maintenance_windows", null, t =>
                         {
-                            t.HasCheckConstraint("ck_maintenance_windows_owner", "num_nonnulls(agent_id, network_device_id, site_id, customer_id) = 1");
+                            t.HasCheckConstraint("ck_maintenance_windows_owner", "num_nonnulls(site_id, customer_id, rule_id) <= 1");
                         });
                 });
 
@@ -4319,6 +4458,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("description");
 
+                    b.Property<bool>("Gone")
+                        .HasColumnType("boolean")
+                        .HasColumnName("gone");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -4418,6 +4561,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("maintenance_note");
 
+                    b.Property<bool>("MaintenancePaused")
+                        .HasColumnType("boolean")
+                        .HasColumnName("maintenance_paused");
+
                     b.Property<DateTimeOffset?>("MaintenanceSetUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("maintenance_set_utc");
@@ -4425,6 +4572,10 @@ namespace Bastion.Server.Data.Migrations
                     b.Property<DateTimeOffset?>("MaintenanceUntilUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("maintenance_until_utc");
+
+                    b.Property<Guid?>("MaintenanceWindowId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("maintenance_window_id");
 
                     b.Property<Guid?>("MonitorId")
                         .HasColumnType("uuid")
@@ -5404,6 +5555,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("maintenance_note");
 
+                    b.Property<bool>("MaintenancePaused")
+                        .HasColumnType("boolean")
+                        .HasColumnName("maintenance_paused");
+
                     b.Property<DateTimeOffset?>("MaintenanceSetUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("maintenance_set_utc");
@@ -5411,6 +5566,10 @@ namespace Bastion.Server.Data.Migrations
                     b.Property<DateTimeOffset?>("MaintenanceUntilUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("maintenance_until_utc");
+
+                    b.Property<Guid?>("MaintenanceWindowId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("maintenance_window_id");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -5643,8 +5802,8 @@ namespace Bastion.Server.Data.Migrations
 
                     b.Property<string>("Hint")
                         .IsRequired()
-                        .HasMaxLength(300)
-                        .HasColumnType("character varying(300)")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
                         .HasColumnName("hint");
 
                     b.Property<string>("Json")
@@ -7250,25 +7409,35 @@ namespace Bastion.Server.Data.Migrations
                         .HasConstraintName("fk_maintenance_periods_sites_site_id");
                 });
 
-            modelBuilder.Entity("Bastion.Server.Data.MaintenanceWindowEntity", b =>
+            modelBuilder.Entity("Bastion.Server.Data.MaintenanceWindowDeviceEntity", b =>
                 {
                     b.HasOne("Bastion.Server.Data.AgentEntity", null)
                         .WithMany()
                         .HasForeignKey("AgentId")
                         .OnDelete(DeleteBehavior.Cascade)
-                        .HasConstraintName("fk_maintenance_windows_agents_agent_id");
-
-                    b.HasOne("Bastion.Server.Data.CustomerEntity", null)
-                        .WithMany()
-                        .HasForeignKey("CustomerId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .HasConstraintName("fk_maintenance_windows_customers_customer_id");
+                        .HasConstraintName("fk_maintenance_window_devices_agents_agent_id");
 
                     b.HasOne("Bastion.Server.Data.NetworkDeviceEntity", null)
                         .WithMany()
                         .HasForeignKey("NetworkDeviceId")
                         .OnDelete(DeleteBehavior.Cascade)
-                        .HasConstraintName("fk_maintenance_windows_network_devices_network_device_id");
+                        .HasConstraintName("fk_maintenance_window_devices_network_devices_network_device_id");
+
+                    b.HasOne("Bastion.Server.Data.MaintenanceWindowEntity", null)
+                        .WithMany("Devices")
+                        .HasForeignKey("WindowId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_maintenance_window_devices_maintenance_windows_window_id");
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.MaintenanceWindowEntity", b =>
+                {
+                    b.HasOne("Bastion.Server.Data.CustomerEntity", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_maintenance_windows_customers_customer_id");
 
                     b.HasOne("Bastion.Server.Data.SiteEntity", null)
                         .WithMany()
@@ -7637,6 +7806,11 @@ namespace Bastion.Server.Data.Migrations
             modelBuilder.Entity("Bastion.Server.Data.CustomerEntity", b =>
                 {
                     b.Navigation("Sites");
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.MaintenanceWindowEntity", b =>
+                {
+                    b.Navigation("Devices");
                 });
 
             modelBuilder.Entity("Bastion.Server.Data.McpConnectionEntity", b =>

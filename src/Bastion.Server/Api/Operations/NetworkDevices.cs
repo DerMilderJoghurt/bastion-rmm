@@ -99,8 +99,9 @@ public static partial class Operations
         OnDevice("PUT", "/config-backups/automatic", "set_config_backup_automatic", TagOpnSense, "Automatische Sicherung der Konfiguration ein- oder ausschalten", "ConfigBackupAutomatic").Needs(P.ConfigBackup),
         OnDevice("DELETE", "/config-backups/{backup}", "delete_config_backup", TagOpnSense, "Sicherung der Konfiguration löschen", "ConfigBackupDelete").Needs(P.ConfigBackup).Risky(),
         Page("GET", "/opnsense", "list_opnsense", TagOpnSense, "OPNsense: alle Firewalls, Vorlagen und Läufe", "/OpnSense/Index", "Data").Needs(P.DevicesView),
-        Page("PUT", "/opnsense/templates", "save_opnsense_template", TagOpnSense, "OPNsense: Vorlage anlegen oder ändern", "/OpnSense/Index", "Template").Needs(P.OpnSenseManage).Hint("Ohne „id“ entsteht eine neue Vorlage."),
-        Page("DELETE", "/opnsense/templates/{id}", "delete_opnsense_template", TagOpnSense, "OPNsense: Vorlage löschen", "/OpnSense/Index", "TemplateDelete").Needs(P.OpnSenseManage).Risky(),
+        Page("PUT", "/opnsense/templates", "save_opnsense_template", TagOpnSense, "OPNsense: Vorlage anlegen oder ändern", "/OpnSense/Index", "Template").Needs(P.OpnSenseManage).Hint("Ohne „id“ entsteht eine neue Vorlage. Auch mitgelieferte lassen sich ändern."),
+        Page("DELETE", "/opnsense/templates/{id}", "delete_opnsense_template", TagOpnSense, "OPNsense: Vorlage löschen", "/OpnSense/Index", "TemplateDelete").Needs(P.OpnSenseManage).Risky().Hint(TemplateGone),
+        Page("POST", "/opnsense/templates/{id}/reset", "reset_opnsense_template", TagOpnSense, "OPNsense: mitgelieferte Vorlage zurücksetzen oder wiederherstellen", "/OpnSense/Index", "TemplateReset").Needs(P.OpnSenseManage).Risky(),
         Page("POST", "/opnsense/runs", "start_opnsense_run", TagOpnSense, "OPNsense: Vorlage oder Updates auf mehrere Firewalls ausrollen", "/OpnSense/Index", "Run").Needs(P.OpnSenseManage).Risky(),
         Page("PUT", "/opnsense/runs/{id}", "control_opnsense_run", TagOpnSense, "OPNsense: Lauf anhalten, fortsetzen oder abbrechen", "/OpnSense/Index", "Switch").Needs(P.OpnSenseManage).Require("state").OneOf("state", "running", "paused", "stopped"),
         Page("DELETE", "/opnsense/runs/{id}", "delete_opnsense_run", TagOpnSense, "OPNsense: Lauf aus der Liste entfernen", "/OpnSense/Index", "RunDelete").Needs(P.OpnSenseManage).Risky(),
@@ -123,8 +124,9 @@ public static partial class Operations
         Router("GET", "/flows", "mikrotik_flows", "MikroTik: Verbindungen nach Ziel und Gerät", "Flow", P.DevicesView).Optional("hours"),
         Router("PUT", "/flows", "mikrotik_set_flows", "MikroTik: Auswertung der Verbindungen ein- oder ausschalten", "Flow", P.MikroTikManage),
         Page("GET", "/mikrotik", "list_mikrotik", TagMikroTik, "MikroTik: alle Router, Vorlagen und Läufe", "/MikroTik/Index", "Data").Needs(P.DevicesView),
-        Page("PUT", "/mikrotik/templates", "save_mikrotik_template", TagMikroTik, "MikroTik: Vorlage mit Befehlen anlegen oder ändern", "/MikroTik/Index", "Template").Needs(P.MikroTikCommand).Hint("Ohne „id“ entsteht eine neue Vorlage."),
-        Page("DELETE", "/mikrotik/templates/{id}", "delete_mikrotik_template", TagMikroTik, "MikroTik: Vorlage löschen", "/MikroTik/Index", "TemplateDelete").Needs(P.MikroTikCommand).Risky(),
+        Page("PUT", "/mikrotik/templates", "save_mikrotik_template", TagMikroTik, "MikroTik: Vorlage mit Befehlen anlegen oder ändern", "/MikroTik/Index", "Template").Needs(P.MikroTikCommand).Hint("Ohne „id“ entsteht eine neue Vorlage. Auch mitgelieferte lassen sich ändern."),
+        Page("DELETE", "/mikrotik/templates/{id}", "delete_mikrotik_template", TagMikroTik, "MikroTik: Vorlage löschen", "/MikroTik/Index", "TemplateDelete").Needs(P.MikroTikCommand).Risky().Hint(TemplateGone),
+        Page("POST", "/mikrotik/templates/{id}/reset", "reset_mikrotik_template", TagMikroTik, "MikroTik: mitgelieferte Vorlage zurücksetzen oder wiederherstellen", "/MikroTik/Index", "TemplateReset").Needs(P.MikroTikCommand).Risky(),
         Page("POST", "/mikrotik/runs", "start_mikrotik_run", TagMikroTik, "MikroTik: Vorlage oder Updates auf mehrere Router ausrollen", "/MikroTik/Index", "Run").Needs(P.MikroTikManage).Risky(),
         Page("PUT", "/mikrotik/runs/{id}", "control_mikrotik_run", TagMikroTik, "MikroTik: Lauf anhalten, fortsetzen oder abbrechen", "/MikroTik/Index", "Switch").Needs(P.MikroTikManage).Require("state").OneOf("state", "running", "paused", "stopped"),
         Page("DELETE", "/mikrotik/runs/{id}", "delete_mikrotik_run", TagMikroTik, "MikroTik: Lauf aus der Liste entfernen", "/MikroTik/Index", "RunDelete").Needs(P.MikroTikManage).Risky(),
@@ -132,6 +134,7 @@ public static partial class Operations
         Page("POST", "/mikrotik/adopt", "adopt_mikrotik", TagMikroTik, "MikroTik: Router übernehmen, Benutzer für Bastion anlegen und absichern", "/MikroTik/Index", "Adopt").Needs(P.MikroTikCommand).Risky(),
     ];
 
+    private const string TemplateGone = "Eigene Vorlagen sind danach weg. Mitgelieferte lassen sich wiederherstellen, in der Liste steht bei ihnen „gone“.";
     private static Operation Firewall(string method, string path, string id, string summary, string handler, string permission) => Page(method, "/devices/{id}/opnsense" + path, id, TagOpnSense, summary, "/Devices/OpnSense", handler).Needs(permission);
     private static Operation Router(string method, string path, string id, string summary, string handler, string permission) => Page(method, "/network-devices/{id}/mikrotik" + path, id, TagMikroTik, summary, "/NetDevices/MikroTik", handler).Needs(permission);
 

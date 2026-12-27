@@ -2,6 +2,7 @@ using System.Text.Json;
 using Bastion.Server.AdminPasswords;
 using Bastion.Server.Agents;
 using Bastion.Server.Checks;
+using Bastion.Server.Customers;
 using Bastion.Server.Data;
 using Bastion.Server.LocalGroups;
 using Bastion.Server.Pages.Settings;
@@ -259,13 +260,28 @@ public sealed class CheckAction(CheckService checks) : AssignmentAction<CheckCho
     }
 }
 
+/// <summary>Regelmäßige Wartung (ab 0.97.2). Für wen sie gerade gilt, steht unter „Wartungen“.</summary>
+public sealed class MaintenanceAction(MaintenanceService maintenance) : AssignmentAction<MaintenanceRule>("maintenance", "Wartung", "Zu welchen Zeiten die Geräte in Wartung sind", "maintenance", Permissions.DevicesMaintenance, "/maintenance-windows")
+{
+    public override string Partial => "/Pages/Assignments/_MaintenanceAction.cshtml";
+    public override bool Adds => true;
+    protected override IEnumerable<(Guid, MaintenanceRule)> Rules => maintenance.Rules.Select(w => (w.RuleId!.Value, MaintenanceRule.Of(w)));
+    protected override MaintenanceRule Fresh => MaintenanceRule.Fresh;
+    protected override MaintenanceRule Clean(MaintenanceRule rule) => rule.Clean();
+    protected override string Text(MaintenanceRule rule) => rule.Text;
+    protected override string? Problem(MaintenanceRule rule) => rule.Problem;
+    protected override MaintenanceRule Read(IFormCollection form, MaintenanceRule before) => new(form["maintName"].FirstOrDefault() ?? "", form["maintKind"].FirstOrDefault() ?? before.Kind, form["maintDay"].Sum(d => int.TryParse(d, out var bit) && bit is >= 0 and < 7 ? 1 << bit : 0),
+        Number(form, "maintMonthDay", 1), FixedTime.Parse(form["maintStart"].FirstOrDefault()) ?? -1, Number(form, "maintMinutes", 0), !On(form, "maintAlarmsOnly"));
+    protected override Task SaveAsync(BastionDbContext db, Guid target, MaintenanceRule? rule, CancellationToken ct) => maintenance.SaveRuleAsync(db, target, rule, ct);
+}
+
 /// <summary>Alles, was eine Zuweisung auslösen kann.</summary>
 public sealed class AssignmentActions(InterfaceSettings interfaces, RemoteRules remote, Bastion.Server.RustDesk.RustDeskService rustDesk, PasswordRules passwords, AdminPasswordService passwordService, AgentRollout rollout, PackageRepositories packages,
-    GroupRules groups, LocalGroupService groupService, ScanPlans plans, ScanFolders folders, CheckService checks, Bastion.Server.Sensors.SensorUpdates sensorUpdates, ToolUpdates toolUpdates)
+    GroupRules groups, LocalGroupService groupService, ScanPlans plans, ScanFolders folders, CheckService checks, Bastion.Server.Sensors.SensorUpdates sensorUpdates, ToolUpdates toolUpdates, MaintenanceService maintenance)
 {
     public IReadOnlyList<AssignmentAction> Kinds { get; } =
     [
-        new InterfaceAction(interfaces), new RemoteAction(remote, rustDesk), new PasswordAction(passwords, passwordService), new UpdateAction(rollout), new SensorUpdateAction(sensorUpdates), new ToolUpdateAction(toolUpdates), new PackageAction(packages), new CheckAction(checks),
+        new InterfaceAction(interfaces), new RemoteAction(remote, rustDesk), new PasswordAction(passwords, passwordService), new UpdateAction(rollout), new SensorUpdateAction(sensorUpdates), new ToolUpdateAction(toolUpdates), new PackageAction(packages), new CheckAction(checks), new MaintenanceAction(maintenance),
         new ScopedAction<GroupRule>("groups", "Lokale Gruppen", "all", Permissions.LocalGroupsManage, "/infrastructure/groups", groups, r => r.ModeText, r => r.Enabled ? 1 : 0),
         new ScopedAction<ScanPlan>("scan", "Schwachstellen-Scan", "all", Permissions.VulnerabilitiesManage, "/security#vorgaben", plans, r => r.Text, r => r.Enabled ? 1 : 0),
         new ScopedAction<ScanFolderList>("folders", "Ignorierte Ordner beim Schwachstellen-Scan", "all", Permissions.VulnerabilitiesManage, "/security#vorgaben", folders, r => r.Folders.Count == 1 ? "1 Ordner" : $"{r.Folders.Count} Ordner", _ => 0, adds: true),
@@ -299,6 +315,11 @@ public sealed class AssignmentActions(InterfaceSettings interfaces, RemoteRules 
         await toolUpdates.RefreshAsync(db, ct);
         await interfaces.RefreshAssignedAsync(db, ct);
         await packages.RefreshAsync(db, ct);
+        if (maintenance.Rules.Count > 0)
+        {
+            await maintenance.SyncAsync(db, ct);
+            await maintenance.RunAsync(false, ct);
+        }
         await checks.RefreshAsync(db, ct);
         if (passwords.Assignments.Count > 0) passwordService.Wake();
         if (groups.Assignments.Count > 0) groupService.Wake();

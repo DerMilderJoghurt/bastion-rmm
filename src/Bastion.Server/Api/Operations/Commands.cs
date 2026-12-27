@@ -20,6 +20,7 @@ public static partial class Operations
             .Show<Pages.AiCommands.IndexModel>(m => m.Rows.Select(r => new { r.Id, r.Name, r.Description, r.Changes, platforms = r.Platforms.Select(p => p.Key), r.Seconds })),
         Page("GET", "/ai-commands/{id}", "get_ai_command", TagCommands, "Ein KI-Befehl mit seinen Skripten", CommandsPage, "Command").Needs(P.CommandsRun),
         Written(Page("POST", "/ai-commands", "create_ai_command", TagCommands, "KI-Befehl anlegen", CommandsPage, "Create").Require("name")),
+        Page("POST", "/ai-commands/from-templates", "create_ai_commands_from_templates", TagCommands, "KI-Befehle aus Vorlagen anlegen", CommandsPage, "Templates").Needs(P.CommandsManage).Require("keys").About("keys", "Schlüssel der Vorlagen aus list_templates (Art command), mit Komma getrennt.").Hint(CommandHint),
         Written(Page("PUT", "/ai-commands/{id}", "update_ai_command", TagCommands, "KI-Befehl ändern", CommandsPage, "Save").CurrentJson("Command", (now, _) => now)),
         Page("DELETE", "/ai-commands", "delete_ai_commands", TagCommands, "KI-Befehle löschen", CommandsPage, "Delete").Needs(P.CommandsManage).Require("ids").Risky(),
         Page("POST", "/ai-commands/{command}/run", "run_ai_command", TagCommands, "KI-Befehl auf einem Gerät ausführen", CommandsPage, "Run").Needs(P.CommandsRun).Rename("device", "agent").Require("device").About("device", "Id des Geräts.").About("command", "Id aus list_ai_commands.").About("wait", WaitText).Hint(OutputHint),

@@ -3,6 +3,44 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.97.2] - 2026-12-27
+
+Agent-Version: 0.93.0, Bastion Connect: 1.17.2 (beide unverändert).
+
+### Neu
+- **Alle Einstellungsseiten sind gleich aufgebaut**: oben ein Kopf mit einem Satz, den Knöpfen und den Reitern, darunter Abschnitte mit dem Namen links und dem Feld rechts. Lange Erklärungen stehen hinter einem „i“, Seltenes unter „Erweitert“.
+- **Eine Speicherleiste je Seite**: Sobald du etwas änderst, erscheint unten eine Leiste mit der Zahl der Änderungen, „Verwerfen“ und „Speichern“. Geänderte Zeilen sind gelb markiert. Das gilt auch für Schalter, die bisher sofort gespeichert haben.
+- **Zurück zum Standard**: Weicht ein Wert ab, steht daneben „Standard: …“. Ein Klick stellt ihn wieder ein.
+- **Eigene Regeln**: Bei Agent-Oberfläche, Admin-Kennwörtern, Fernwartung, RustDesk und Chat stehen der globale Standard und die Ausnahmen in eigenen Reitern. „+ Eigene Regel“ fragt nach Ebene und Ziel und öffnet dann das Fenster.
+- **Alle Vorlagen lassen sich selbst anlegen, bearbeiten und löschen**, auch die mitgelieferten: für KI-Befehle, OPNsense, MikroTik, Check-Pakete und Zuweisungen. Geänderte und gelöschte mitgelieferte Vorlagen holst du mit einem Klick zurück. Ein Update von Bastion überschreibt deine Änderungen nicht.
+- KI-Befehle: „Als Vorlage speichern“ an jedem Befehl. Eine Vorlage hat nie eine KI-Freigabe.
+- OPNsense: Neue Vorlagen kannst du Eintrag für Eintrag zusammenstellen, ohne vorher eine Firewall zu öffnen.
+- Check-Pakete und Zuweisungen: Ein Stift in der Auswahl öffnet die Vorlage direkt.
+- Benachrichtigungen: „Testen“ gibt es jetzt für Telegram, E-Mail und Webhook einzeln.
+- **API und MCP-Server** lesen und ändern den Inhalt von Vorlagen, legen KI-Befehle daraus an und setzen Vorlagen zurück. „test_notifications“ hat den neuen Parameter „way“ für einen einzelnen Weg.
+- **Neue Seite „Wartungen“** nach „Geräte“: alle Wartungsfenster mit Kunde, Typ, Herkunft, nächstem Slot, Geräten und Status, dazu Suche, Filter und Export als CSV. Ein Klick auf die Zeile öffnet das Fenster, ein Klick auf die Anzahl zeigt die Geräte.
+- **Wartungsmodus setzen** mit Name, Beschreibung und Zeitraum: einmalig (auch ohne Ende), täglich, wöchentlich, monatlich oder Hot Standby. Für alle Geräte eines Kunden, einen Standort oder bestimmte Geräte.
+- **Hot Standby:** Die Wartung endet je Gerät von selbst, sobald es nach einer Abwesenheit wieder online ist.
+- **Checks pausieren:** Auf Wunsch laufen während der Wartung auch keine Checks, sonst werden nur Alarme unterdrückt.
+- Am Gerät gibt es den Reiter „Wartung“. Dort legst du Wartungen an, nimmst das Gerät aus einem Fenster oder löschst das Fenster. Anlegen geht auch über das Menü mit den drei Punkten.
+- **Rechtsklick auf ein Gerät:** „Wartungsmodus setzen“ öffnet das Fenster direkt dort, wo du gerade bist: in den Gerätelisten, der Seitenleiste, den Favoriten und der Topologie.
+- **Update-Neustart:** Startet ein überwachtes Gerät nach Updates neu, unterdrückt Bastion den Alarm, bis es wieder da ist, höchstens 60 Minuten.
+- Zuweisungen: neue Aktion „Wartung“ für wiederkehrende Fenster nach Regeln.
+- API und MCP: Wartungen lesen, anlegen, ändern und löschen, Geräte herausnehmen und wieder aufnehmen.
+- **Checks nach dem Gerätestart:** Startet ein Gerät oder startet es neu, laufen seine Checks erst nach einer Wartezeit, ab Werk nach 10 Minuten. So lösen Dienste, die länger zum Starten brauchen, keinen Alarm mehr aus. Einstellen kannst du das unter „Sensoren & Checks“ im neuen Reiter „Ausführung“. Von Hand läuft ein Check weiterhin sofort. Für Netzwerkgeräte ohne Agent gilt die Wartezeit nicht.
+
+### Geändert
+- **API: drei Adressen geändert.** Wartungsfenster ändern, schalten und löschen geht jetzt unter `/maintenance-windows/{window}` statt `/maintenance-windows/{kind}/{id}/{window}`. Eigene Skripte musst du anpassen, im MCP-Server ändert sich für dich nichts.
+- Laufende Wartungen und bisherige Wartungsfenster werden beim Update übernommen.
+- Neue Reiter, zum Beispiel „Aufbewahrung“, „Speicherplatz“ und „Protokolle“ bei „Daten & Aufbewahrung“ oder „Updates“, „Sicherungen“ und „Protokolle“ bei „Wartung“. Alte Links und die Suche führen weiter an die richtige Stelle.
+- Nach dem Speichern bleibt der Reiter offen, in dem du warst.
+
+### Behoben
+- Rechtsklick auf ein Gerät beim Kunden, am Standort und in den Favoriten: Dort fehlten die meisten Punkte, zum Beispiel Fernwartung, Shell und BitLocker. Jetzt ist das Menü überall gleich.
+- Admin-Kennwörter: In den Einstellungen ließ sich keine eigene Regel für Kunden, Standorte oder Zuweisungen öffnen.
+- Der Eintrag „Daten & Aufbewahrung“ brach im Menü links um.
+- Englische Oberfläche: Einige Texte in den Einstellungen standen noch auf Deutsch.
+
 ## [0.97.1] - 2026-12-27
 
 Agent-Version: 0.93.0, Bastion Connect: 1.17.2 (beide unverändert).

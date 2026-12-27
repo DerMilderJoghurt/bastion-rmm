@@ -347,13 +347,10 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostMaintenanceAsync(Guid id, int hours, DateTime? until, string? note, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesMaintenance, track: true, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesMaintenance, track: false, ct);
         if (agent is null) return denied!;
-        var (details, error) = Maintenance.Set(agent, hours, until, note, User.FindFirst("bastion:display")?.Value ?? User.Identity?.Name ?? "", DateTimeOffset.UtcNow, (await ZoneAsync(id, ct)).Zone);
+        var error = await maintenance.QuickAsync(db, audit, new(MaintenanceWindows.Level.Agent, id), agent, hours, until, note, User.FindFirst("bastion:display")?.Value ?? User.Identity?.Name ?? "", (await ZoneAsync(id, ct)).Zone, ct);
         if (error is not null) return Done(id, new(false, error));
-        await MaintenanceLog.RecordAsync(db, agent, DateTimeOffset.UtcNow, ct);
-        await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("device.maintenance", agent, details!, ct);
         return Done(id, new(true, hours == 0 ? "Wartungsmodus beendet." : "Wartungsmodus eingeschaltet."));
     }
 }

@@ -46,6 +46,7 @@ public sealed class AgentHub(
     InventorySync sync,
     AutomaticReturn returns,
     Snmp.SnmpWalks snmpWalks,
+    Customers.MaintenanceService maintenance,
     IHostApplicationLifetime lifetime,
     ILogger<AgentHub> logger) : Hub<IAgentHubClient>, IAgentHubServer
 {
@@ -65,7 +66,10 @@ public sealed class AgentHub(
         await AvailabilityLog.OpenAsync(db, id, DateTimeOffset.UtcNow);
 
         var ip = Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString();
+        var now = DateTimeOffset.UtcNow;
         await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s
+            // Gleich danach meldet das Gerät den genauen Zeitpunkt, beim Schnellstart von Windows aber nicht.
+            .SetProperty(a => a.StartedUtc, a => a.ShutdownKind == ShutdownKind.Shutdown || a.ShutdownKind == ShutdownKind.Restart ? now : a.StartedUtc)
             .SetProperty(a => a.LastSeenUtc, DateTimeOffset.UtcNow)
             .SetProperty(a => a.LastRemoteIp, ip)
             .SetProperty(a => a.ShutdownKind, (string?)null)
@@ -91,6 +95,8 @@ public sealed class AgentHub(
         // Beendet sich Bastion, bleibt der Zeitraum offen. Beim nächsten Start gilt er dann nicht als Ausfall des Geräts.
         if (!tracker.IsConnected(id) && !lifetime.ApplicationStopping.IsCancellationRequested)
             await AvailabilityLog.CloseAsync(db, id, DateTimeOffset.UtcNow);
+        try { await StoreEarlyAsync(id, CancellationToken.None); }
+        catch (Exception ex) { logger.LogWarning(ex, "Agent {AgentId}: Ergebnisse von Checks nicht gespeichert", id); }
         logger.LogInformation("Agent {AgentId} getrennt", id);
         await base.OnDisconnectedAsync(exception);
     }
@@ -185,7 +191,10 @@ public sealed class AgentHub(
                 .Select(a => new SystemDetailsDto(a.Manufacturer, a.Model, a.SerialNumber, a.Domain, a.DeviceType, null, a.BootTimeUtc, a.OsBuild, a.OsDisplayVersion, a.TimeZone, a.IsLaptop, a.AdOu, a.Virtualization)).FirstOrDefaultAsync() is { } was)
                 d = InventoryGaps.Fill(d, was);
             if (DeviceTypes.Of(inventory.OsPlatform, inventory.Small?.System, d) is { } type) d = d with { DeviceType = type, IsLaptop = false };
+            var start = await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => new { a.StartedUtc, a.BootTimeUtc }).FirstOrDefaultAsync();
+            var started = Checks.StartDelay.Started(start?.StartedUtc, start?.BootTimeUtc, d.BootTimeUtc, now);
             await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s
+                .SetProperty(a => a.StartedUtc, started)
                 .SetProperty(a => a.Manufacturer, ClipOrNull(d.Manufacturer, 128))
                 .SetProperty(a => a.Model, ClipOrNull(d.Model, 128))
                 .SetProperty(a => a.SerialNumber, ClipOrNull(d.SerialNumber, 128))
@@ -203,7 +212,9 @@ public sealed class AgentHub(
                 await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s
                     .SetProperty(a => a.LastUser, ClipOrNull(d.LastUser, 255))
                     .SetProperty(a => a.LastUserSeenUtc, now));
+            if (started != start?.StartedUtc) checks.Touch();
         });
+        await Part("Ergebnisse von Checks", () => StoreEarlyAsync(id, Context.ConnectionAborted));
         if (inventory.Drives is { } drives && !await KeptAsync(InventorySections.Drives)) await Part("Laufwerke", async () =>
         {
             var list = drives.Take(32).Select(x => x with
@@ -433,7 +444,24 @@ public sealed class AgentHub(
         return result;
     }
 
-    public Task ReportChecks(IReadOnlyList<CheckResultDto> results) => checks.StoreAsync(AgentId, results, Context.ConnectionAborted);
+    /// <summary>Liegt hier, bis das Gerät nach dem Verbinden gesagt hat, wann es gestartet ist. Erst dann steht fest, ob die Ergebnisse zählen (ab 0.97.2).</summary>
+    private const string Early = "checks.early";
+
+    public Task ReportChecks(IReadOnlyList<CheckResultDto> results)
+    {
+        if (Context.Items.TryGetValue(Early, out var known) && known is null) return checks.StoreAsync(AgentId, results, Context.ConnectionAborted);
+        if (known is not List<IReadOnlyList<CheckResultDto>> waiting) Context.Items[Early] = waiting = [];
+        waiting.Add(results);
+        // Kommt kein Inventar, sollen sie nicht ewig hier liegen.
+        return waiting.Count < 20 ? Task.CompletedTask : StoreEarlyAsync(AgentId, Context.ConnectionAborted);
+    }
+
+    private async Task StoreEarlyAsync(Guid id, CancellationToken ct)
+    {
+        Context.Items.TryGetValue(Early, out var known);
+        Context.Items[Early] = null;
+        foreach (var results in known as List<IReadOnlyList<CheckResultDto>> ?? []) await checks.StoreAsync(id, results, ct);
+    }
 
     public Task ReportLive(CheckResultDto result) { checks.Show(AgentId, result); return Task.CompletedTask; }
 
@@ -535,7 +563,10 @@ public sealed class AgentHub(
             .SetProperty(a => a.ShutdownKind, kind).SetProperty(a => a.ShutdownUtc, now).SetProperty(a => a.LastSeenUtc, now));
         logger.LogInformation("Agent {AgentId} kündigt an: {Kind}", id, kind);
         if (await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id) is { } agent)
+        {
             await audit.WriteAsAsync(null, AuditLog.AgentActor, kind switch { ShutdownKind.Restart => "agent.restarting", ShutdownKind.Removed => "agent.uninstalled", _ => "agent.shutdown" }, agent);
+            if (kind == ShutdownKind.Restart) await maintenance.RestartingAsync(db, agent, CancellationToken.None);
+        }
     }
 
     public async Task ConnectProgramWanted()

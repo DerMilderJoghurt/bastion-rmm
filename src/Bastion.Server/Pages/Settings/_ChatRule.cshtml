@@ -2,30 +2,40 @@
 @inherits TextView<TModel>
 @using Bastion.Server.Agents
 @using Bastion.Server.Chat
-@{ var here = ViewData["ChatScope"] as string == "customer" ? "" : "chat-"; }
-<label class="ui-switch" id="@(here)enabled"><span><strong>Chat verwenden</strong><span class="muted fine">Nach dem Update aus. Schreibst du zuerst, öffnet sich der Chat auch dort, wo das Agent-Fenster ausgeschaltet ist.</span></span>
-    <span class="asg-switch"><input type="checkbox" role="switch" name="enabled" value="true" checked="@Model.Enabled" data-ui-enabled /><span class="asg-switch-track"></span></span></label>
-<div data-ui-rest>
-    <label class="ui-switch" id="@(here)self"><span><strong>Benutzer dürfen selbst schreiben</strong><span class="muted fine">Zeigt „Chat“ im Agent-Fenster. Dafür muss das Agent-Fenster eingeschaltet sein.@(ViewData["WindowOff"] is true ? " Global ist es gerade aus." : "")</span></span>
-        <span class="asg-switch"><input type="checkbox" role="switch" name="selfWrite" value="true" checked="@Model.SelfWrite" /><span class="asg-switch-track"></span><input type="hidden" name="selfWrite" value="false" /></span></label>
-    <label class="ui-switch" id="@(here)terminals"><span><strong>Auf Terminalservern</strong><span class="muted fine">Jeder angemeldete Benutzer hat seinen eigenen Chat.</span></span>
-        <span class="asg-switch"><input type="checkbox" role="switch" name="terminals" value="true" checked="@Model.Terminals" /><span class="asg-switch-track"></span><input type="hidden" name="terminals" value="false" /></span></label>
-    <label class="ui-switch" id="@(here)name"><span><strong>Name des Technikers zeigen</strong><span class="muted fine">Ausgeschaltet steht dort nur der Name deiner Firma.</span></span>
-        <span class="asg-switch"><input type="checkbox" role="switch" name="showName" value="true" checked="@Model.ShowName" /><span class="asg-switch-track"></span><input type="hidden" name="showName" value="false" /></span></label>
-    <label class="ui-switch" id="@(here)provider"><span><strong>Name deiner Firma</strong><span class="muted fine">So sieht der Benutzer, wer ihm schreibt. Leer steht dort „Support“.</span></span>
-        <input type="text" name="provider" maxlength="@ChatRule.MaxProvider" value="@Model.Provider" placeholder="Support" autocomplete="off" /></label>
-    <label class="ui-switch" id="@(here)days"><span><strong>Aufbewahrung</strong><span class="muted fine">@(here.Length > 0 ? "Steht auch unter „Daten & Aufbewahrung“" : "Ältere Nachrichten dieses Kunden löscht Bastion von selbst")</span></span>
-        <select class="select" name="days" data-duration="days" data-min="@ChatRule.Area.Min" data-max="@LogArea.MaxDays" data-value="@Model.Days">@foreach (var d in ChatRule.Area.Choices) { <option value="@d" selected="@(d == Model.Days)">@LogRetention.Text(d)</option> }</select></label>
-    <label class="ui-switch chat-reply" id="@(here)reply"><span><strong>Automatische Antwort</strong><span class="muted fine">Kommt, wenn ein Benutzer eine Unterhaltung beginnt oder in einer offenen schreibt und länger kein Techniker geantwortet hat. Nicht, solange ein Techniker die Unterhaltung geöffnet hat. Leer lassen für keine.</span></span>
-        <input type="text" name="reply" maxlength="@ChatRule.MaxReply" value="@Model.Reply" autocomplete="off" /></label>
-    <label class="ui-switch" id="@(here)reply-minutes"><span><strong>Wieder antworten nach</strong><span class="muted fine">So lange muss in einer offenen Unterhaltung kein Techniker geschrieben haben. In dieser Zeit kommt die Antwort höchstens einmal.</span></span>
-        <select class="select" name="replyMinutes">@foreach (var m in ChatRule.ReplyChoices) { <option value="@m" selected="@(m == Model.ReplyMinutes)">@ChatRule.ReplyText(m)</option> }</select></label>
-    <label class="ui-switch" id="@(here)done-notice"><span><strong>Rückmeldung bei „Erledigt“</strong><span class="muted fine">Setzt ein Techniker die Unterhaltung auf „Erledigt“, bekommt der Benutzer am Gerät diese Nachricht. Antwortet er darauf, ist die Unterhaltung wieder offen.</span></span>
-        <span class="asg-switch"><input type="checkbox" role="switch" name="doneNotice" value="true" checked="@Model.DoneNotice" /><span class="asg-switch-track"></span><input type="hidden" name="doneNotice" value="false" /></span></label>
-    <label class="ui-switch chat-reply" id="@(here)done-text"><span><strong>Text der Rückmeldung</strong><span class="muted fine">Leer nimmt Bastion den Standardtext.</span></span>
-        <input type="text" name="doneText" maxlength="@ChatRule.MaxReply" value="@Model.DoneText" placeholder="@ChatRule.DefaultDoneText" autocomplete="off" /></label>
-    <label class="ui-switch" id="@(here)user-files"><span><strong>Benutzer dürfen Bilder und Dateien schicken</strong><span class="muted fine">Techniker können das immer. Braucht am Gerät Agent @AgentFeatures.ChatFilesMinVersion.</span></span>
-        <span class="asg-switch"><input type="checkbox" role="switch" name="userFiles" value="true" checked="@Model.UserFiles" /><span class="asg-switch-track"></span><input type="hidden" name="userFiles" value="false" /></span></label>
-    <label class="ui-switch" id="@(here)file-mb"><span><strong>Größte Datei</strong><span class="muted fine">Gilt für beide Seiten. Dateien liegen im Datenordner des Servers und werden mit den Nachrichten gelöscht.</span></span>
-        <select class="select" name="fileMb">@foreach (var m in ChatRule.FileChoices) { <option value="@m" selected="@(m == Model.FileMb)">@m MB</option> }</select></label>
+@{ var customer = ViewData["ChatScope"] as string == "customer"; }
+<section class="card set-sec">
+    <header><div><h2>Chat verwenden</h2><span class="explain">Nach dem Update aus. Schreibst du zuerst, öffnet sich der Chat auch dort, wo das Agent-Fenster ausgeschaltet ist.</span><p>Schreiben mit den Benutzern am Gerät, ohne fremden Dienst.</p></div><div class="head-actions"><span class="asg-switch"><input type="checkbox" role="switch" name="enabled" value="true" checked="@Model.Enabled" data-ui-enabled aria-label="Chat verwenden" /><span class="asg-switch-track"></span></span></div></header>
+</section>
+<div class="set-stack" data-ui-rest>
+    <section class="card set-sec">
+        <header><div><h2>Am Gerät</h2></div></header>
+        <label class="ui-switch"><span><strong>Benutzer dürfen selbst schreiben</strong><span class="muted fine">Zeigt „Chat“ im Agent-Fenster, das dafür eingeschaltet sein muss.@(ViewData["WindowOff"] is true ? " Global ist es gerade aus." : "")</span></span>
+            <span class="asg-switch"><input type="checkbox" role="switch" name="selfWrite" value="true" checked="@Model.SelfWrite" data-standard="1" /><span class="asg-switch-track"></span><input type="hidden" name="selfWrite" value="false" /></span></label>
+        <label class="ui-switch"><span><strong>Auf Terminalservern</strong><span class="muted fine">Jeder angemeldete Benutzer hat seinen eigenen Chat</span></span>
+            <span class="asg-switch"><input type="checkbox" role="switch" name="terminals" value="true" checked="@Model.Terminals" data-standard="1" /><span class="asg-switch-track"></span><input type="hidden" name="terminals" value="false" /></span></label>
+        <label class="ui-switch"><span><strong>Name des Technikers zeigen</strong><span class="muted fine">Sonst steht dort nur der Name deiner Firma</span></span>
+            <span class="asg-switch"><input type="checkbox" role="switch" name="showName" value="true" checked="@Model.ShowName" data-standard="1" /><span class="asg-switch-track"></span><input type="hidden" name="showName" value="false" /></span></label>
+        <label class="limit-row"><span><strong>Name deiner Firma</strong><span class="muted fine">So sieht der Benutzer, wer ihm schreibt. Leer steht dort „Support“.</span></span>
+            <input type="text" name="provider" maxlength="@ChatRule.MaxProvider" value="@Model.Provider" placeholder="Support" autocomplete="off" /></label>
+    </section>
+    <section class="card set-sec">
+        <header><div><h2>Automatische Nachrichten</h2></div></header>
+        <label class="limit-row tall"><span><strong>Automatische Antwort</strong><span class="explain">Kommt, wenn ein Benutzer eine Unterhaltung beginnt oder in einer offenen schreibt und länger kein Techniker geantwortet hat. Nicht, solange ein Techniker die Unterhaltung geöffnet hat.</span><span class="muted fine">Leer lassen für keine</span></span>
+            <textarea name="reply" rows="2" maxlength="@ChatRule.MaxReply" autocomplete="off">@Model.Reply</textarea></label>
+        <label class="limit-row sub"><span><strong>Wieder antworten nach</strong><span class="explain">So lange muss in einer offenen Unterhaltung kein Techniker geschrieben haben. In dieser Zeit kommt die Antwort höchstens einmal.</span></span>
+            <select class="select" name="replyMinutes" data-standard="@ChatRule.DefaultReplyMinutes">@foreach (var m in ChatRule.ReplyChoices) { <option value="@m" selected="@(m == Model.ReplyMinutes)">@ChatRule.ReplyText(m)</option> }</select></label>
+        <label class="ui-switch"><span><strong>Rückmeldung bei „Erledigt“</strong><span class="explain">Setzt ein Techniker die Unterhaltung auf „Erledigt“, bekommt der Benutzer am Gerät diese Nachricht. Antwortet er darauf, ist die Unterhaltung wieder offen.</span><span class="muted fine">Der Benutzer bekommt am Gerät eine Nachricht</span></span>
+            <span class="asg-switch"><input type="checkbox" role="switch" name="doneNotice" value="true" checked="@Model.DoneNotice" data-standard="1" /><span class="asg-switch-track"></span><input type="hidden" name="doneNotice" value="false" /></span></label>
+        <label class="limit-row tall sub"><span><strong>Text der Rückmeldung</strong><span class="muted fine">Leer nimmt Bastion den Standardtext</span></span>
+            <textarea name="doneText" rows="2" maxlength="@ChatRule.MaxReply" placeholder="@ChatRule.DefaultDoneText" autocomplete="off">@Model.DoneText</textarea></label>
+    </section>
+    <section class="card set-sec">
+        <header><div><h2>Dateien und Aufbewahrung</h2></div></header>
+        <label class="ui-switch"><span><strong>Benutzer dürfen Bilder und Dateien schicken</strong><span class="explain">Braucht am Gerät Agent @AgentFeatures.ChatFilesMinVersion.</span><span class="muted fine">Techniker können das immer</span></span>
+            <span class="asg-switch"><input type="checkbox" role="switch" name="userFiles" value="true" checked="@Model.UserFiles" data-standard="1" /><span class="asg-switch-track"></span><input type="hidden" name="userFiles" value="false" /></span></label>
+        <label class="limit-row"><span><strong>Größte Datei</strong><span class="explain">Dateien liegen im Datenordner des Servers und werden mit den Nachrichten gelöscht.</span><span class="muted fine">Gilt für beide Seiten</span></span>
+            <select class="select" name="fileMb" data-standard="@ChatRule.DefaultFileMb">@foreach (var m in ChatRule.FileChoices) { <option value="@m" selected="@(m == Model.FileMb)">@m MB</option> }</select></label>
+        <label class="limit-row"><span><strong>Aufbewahrung</strong><span class="muted fine">@(customer ? "Ältere Nachrichten dieses Kunden löscht Bastion von selbst" : "Steht auch unter „Daten & Aufbewahrung“")</span></span>
+            <select class="select" name="days" data-duration="days" data-min="@ChatRule.Area.Min" data-max="@LogArea.MaxDays" data-value="@Model.Days" data-standard="@ChatRule.DefaultDays">@foreach (var d in ChatRule.Area.Choices) { <option value="@d" selected="@(d == Model.Days)">@LogRetention.Text(d)</option> }</select></label>
+    </section>
 </div>

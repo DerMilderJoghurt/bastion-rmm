@@ -5,6 +5,8 @@
     var r = Model.Rule;
     // Ohne geerbte Regel ist es der globale Standard: einfache Schalter statt „Erbt“.
     var up = Model.Inherited;
+    // Im globalen Standard verteilen sich die Abschnitte auf zwei Reiter, im Fenster stehen sie untereinander.
+    var tabs = up is null ? new Bastion.Server.Pages.Settings.SetTabs(Context, "funktionen", "abfrage") : null;
     string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
     const string Yes = "M5 12.5l4.5 4.5L19 7.5", No = "M7 7l10 10M17 7L7 17";
     bool Shown(char group) => Model.Groups.Contains(group);
@@ -28,8 +30,9 @@
 }
 @* Damit eine nur teilweise abgeschickte Regel nicht alles verstellt *@
 <input type="hidden" name="functions" value="2" />
-<div class="rr" data-rr>
-<h3 class="rr-title">Erlaubte Funktionen</h3>
+<div class="rr set-stack" data-rr>
+<section class="card set-list" data-panel="@(tabs is null ? null : "funktionen")" hidden="@(tabs?.Closed("funktionen") == true)">
+    <header><div><h2>Erlaubte Funktionen</h2><span class="explain">Jeder Schalter gilt nur für seine Funktion. Wer das Terminal öffnen darf, kommt darüber zum Beispiel auch ohne Dateibrowser an Dateien. Laufende Verbindungen bleiben offen.</span><p>Eine Sperre gilt für alle Benutzer, auch für Administratoren.</p></div></header>
 <div class="table-scroll rr-scroll">
 <table class="rr-table" data-cols="off">
     <thead><tr><th>Funktion</th>@foreach (var g in RemoteFunctions.Groups) { <th data-rr-col="@g.Key" hidden="@(!Shown(g.Key))">@g.Label</th> }</tr></thead>
@@ -67,65 +70,65 @@
     }
 </table>
 </div>
-<p class="muted fine">Jeder Schalter gilt nur für seine Funktion. Wer das Terminal öffnen darf, kommt darüber zum Beispiel auch ohne Dateibrowser an Dateien. Eine Sperre gilt für alle Benutzer, auch für Administratoren. Laufende Verbindungen bleiben offen.</p>
-
-<div data-rr-user hidden="@(Model.Groups == "n")">
-<h3 class="rr-title">Abfrage beim Benutzer</h3>
-@if (up is not null)
-{
-    <label class="ui-switch"><span><strong>Abfrage und Meldung erben</strong><span class="muted fine" data-rr-above>@($"{up.From}: {up.Rule.Summary}")</span></span>
-        <span class="asg-switch"><input type="checkbox" role="switch" name="inheritAccess" value="true" checked="@r.InheritAccess" data-rr-inherit /><span class="asg-switch-track"></span></span></label>
-}
-<fieldset class="ui-own @(r.InheritAccess ? "ui-off" : "")" data-rr-access disabled="@r.InheritAccess">
-<div class="ui-fields">
-<div class="form-row">
-    <label class="field">Workstations und Macs<select name="access">
-        <option value="unattended" selected="@(r.Access == "unattended")">Unbeaufsichtigt</option>
-        <option value="ask" selected="@(r.Access == "ask")">Mit Abfrage</option>
-    </select></label>
-    <label class="field">Server und Netzwerkgeräte mit Agent<select name="serverAccess">
-        <option value="unattended" selected="@(r.ServerAccess == "unattended")">Unbeaufsichtigt</option>
-        <option value="ask" selected="@(r.ServerAccess == "ask")">Mit Abfrage</option>
-    </select></label>
-</div>
-<p class="muted fine">Mit Abfrage: Der Benutzer am Gerät nimmt jede Verbindung an oder lehnt sie ab. Unbeaufsichtigt: Die Verbindung steht sofort.</p>
-<div class="form-row">
-    <label class="field">Wartezeit in Sekunden<input type="number" name="seconds" min="10" max="300" step="1" required value="@r.Seconds" /></label>
-    <label class="field">Danach<select name="timeout">
-        <option value="deny" selected="@(r.Timeout == "deny")">Ablehnen</option>
-        <option value="connect" selected="@(r.Timeout == "connect")">Verbinden</option>
-    </select></label>
-</div>
-</div>
-<label class="ui-switch"><span><strong>Ohne Abfrage verbinden, wenn niemand angemeldet ist</strong><span class="muted fine">Sonst wird die Verbindung in diesem Fall abgelehnt. Ein gesperrter Bildschirm zählt als angemeldet.</span></span>
-    <span class="asg-switch"><input type="checkbox" role="switch" name="nobody" value="true" checked="@r.Nobody" /><span class="asg-switch-track"></span></span></label>
-</fieldset>
-
-<h3 class="rr-title">Während der Sitzung</h3>
-<fieldset class="ui-own @(r.InheritAccess ? "ui-off" : "")" data-rr-access disabled="@r.InheritAccess">
-<label class="ui-switch"><span><strong>Meldung am Gerät, solange jemand verbunden ist</strong><span class="muted fine">Unten rechts, auf dem Mac oben rechts: wer verbunden ist, seit wann und ein Knopf zum Beenden. Der Benutzer kann sie einklappen, aber nicht abschalten.</span></span>
-    <span class="asg-switch"><input type="checkbox" role="switch" name="notice" value="true" checked="@r.Notice" /><span class="asg-switch-track"></span></span></label>
-</fieldset>
+</section>
 @{
-    async Task Extra(string name, string label, string hint, bool? own, bool? above)
+    async Task Extra(string name, string label, string hint, string more, bool? own, bool? above)
     {
         if (up is null)
         {
-            <label class="ui-switch"><span><strong>@label</strong><span class="muted fine">@hint</span></span>
+            <label class="ui-switch"><span><strong>@label</strong>@if (more.Length > 0) { <span class="explain">@more</span> }<span class="muted fine">@hint</span></span>
                 <span class="asg-switch"><input type="checkbox" role="switch" name="@name" value="true" checked="@(own == true)" /><span class="asg-switch-track"></span></span></label>
         }
         else
         {
-            <div class="ui-switch rr-extra"><span><strong>@label</strong><span class="muted fine">@hint</span></span>
+            <div class="ui-switch rr-extra"><span><strong>@label</strong>@if (more.Length > 0) { <span class="explain">@more</span> }<span class="muted fine">@hint</span></span>
                 @{ await Tri(new(name, label, own, above == true, "An", "Aus")); }</div>
         }
     }
-    await Extra("declutter", "Desktop entschlacken erlauben", "Hintergrundbild und Animationen aus, solange du verbunden bist. Nur Windows.", r.Declutter, up?.Rule.Declutter);
 }
-<h3 class="rr-title">Nach der Sitzung</h3>
-@{
-    await Extra("lockServer", "Server sperren", "Der Server zeigt danach den Sperrbildschirm. Offene Programme laufen weiter.", r.LockServer, up?.Rule.LockServer);
-    await Extra("showDuration", "Dem Benutzer die Dauer zeigen", "Kurze Meldung am Gerät, zum Beispiel „Die Fernwartung dauerte 12 Minuten“. Nur, wenn auch die Meldung während der Sitzung an ist.", r.ShowDuration, up?.Rule.ShowDuration);
-}
+<div class="set-stack" data-panel="@(tabs is null ? null : "abfrage")" hidden="@(tabs?.Closed("abfrage") == true)">
+<div class="set-stack" data-rr-user hidden="@(Model.Groups == "n")">
+<section class="card set-sec">
+    <header><div><h2>Abfrage beim Benutzer</h2><span class="explain"><p><b>Mit Abfrage:</b> Der Benutzer am Gerät nimmt jede Verbindung an oder lehnt sie ab.</p><p><b>Unbeaufsichtigt:</b> Die Verbindung steht sofort.</p></span></div></header>
+    @if (up is not null)
+    {
+        <label class="ui-switch"><span><strong>Abfrage und Meldung erben</strong><span class="muted fine" data-rr-above>@($"{up.From}: {up.Rule.Summary}")</span></span>
+            <span class="asg-switch"><input type="checkbox" role="switch" name="inheritAccess" value="true" checked="@r.InheritAccess" data-rr-inherit /><span class="asg-switch-track"></span></span></label>
+    }
+    <fieldset class="ui-own @(r.InheritAccess ? "ui-off" : "")" data-rr-access disabled="@r.InheritAccess">
+    <label class="limit-row"><span><strong>Workstations und Macs</strong></span><select name="access">
+        <option value="unattended" selected="@(r.Access == "unattended")">Unbeaufsichtigt</option>
+        <option value="ask" selected="@(r.Access == "ask")">Mit Abfrage</option>
+    </select></label>
+    <label class="limit-row"><span><strong>Server und Netzwerkgeräte mit Agent</strong></span><select name="serverAccess">
+        <option value="unattended" selected="@(r.ServerAccess == "unattended")">Unbeaufsichtigt</option>
+        <option value="ask" selected="@(r.ServerAccess == "ask")">Mit Abfrage</option>
+    </select></label>
+    <label class="limit-row keep"><span><strong>Wartezeit</strong></span>
+        <span class="set-ctl"><input type="number" name="seconds" min="10" max="300" step="1" required value="@r.Seconds" data-standard="30" /> <span class="set-unit">Sekunden</span></span></label>
+    <label class="limit-row sub"><span><strong>Danach</strong></span><select name="timeout" data-standard="deny">
+        <option value="deny" selected="@(r.Timeout == "deny")">Ablehnen</option>
+        <option value="connect" selected="@(r.Timeout == "connect")">Verbinden</option>
+    </select></label>
+    <label class="ui-switch"><span><strong>Ohne Abfrage verbinden, wenn niemand angemeldet ist</strong><span class="explain">Sonst wird die Verbindung in diesem Fall abgelehnt. Ein gesperrter Bildschirm zählt als angemeldet.</span><span class="muted fine">Sonst wird die Verbindung dann abgelehnt</span></span>
+        <span class="asg-switch"><input type="checkbox" role="switch" name="nobody" value="true" checked="@r.Nobody" data-standard="1" /><span class="asg-switch-track"></span></span></label>
+    </fieldset>
+</section>
+<section class="card set-sec">
+    <header><div><h2>Während der Sitzung</h2></div></header>
+    <fieldset class="ui-own @(r.InheritAccess ? "ui-off" : "")" data-rr-access disabled="@r.InheritAccess">
+    <label class="ui-switch"><span><strong>Meldung am Gerät, solange jemand verbunden ist</strong><span class="explain">Unten rechts, auf dem Mac oben rechts: wer verbunden ist, seit wann und ein Knopf zum Beenden. Der Benutzer kann sie einklappen, aber nicht abschalten.</span><span class="muted fine">Wer verbunden ist, seit wann und ein Knopf zum Beenden</span></span>
+        <span class="asg-switch"><input type="checkbox" role="switch" name="notice" value="true" checked="@r.Notice" /><span class="asg-switch-track"></span></span></label>
+    </fieldset>
+    @{ await Extra("declutter", "Desktop entschlacken erlauben", "Hintergrundbild und Animationen aus, nur Windows", "", r.Declutter, up?.Rule.Declutter); }
+</section>
+<section class="card set-sec">
+    <header><div><h2>Nach der Sitzung</h2></div></header>
+    @{
+        await Extra("lockServer", "Server sperren", "Offene Programme laufen weiter", "Der Server zeigt danach den Sperrbildschirm.", r.LockServer, up?.Rule.LockServer);
+        await Extra("showDuration", "Dem Benutzer die Dauer zeigen", "Nur, wenn auch die Meldung während der Sitzung an ist", "Kurze Meldung am Gerät, zum Beispiel „Die Fernwartung dauerte 12 Minuten“.", r.ShowDuration, up?.Rule.ShowDuration);
+    }
+</section>
+</div>
 </div>
 </div>

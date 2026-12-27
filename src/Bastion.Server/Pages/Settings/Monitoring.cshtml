@@ -4,95 +4,86 @@
 @{
     Layout = "_AdminLayout";
     ViewData["Title"] = "Ausfälle & Status";
+    var tabs = new SetTabs(HttpContext, "ausfaelle", "services", "availability");
 }
-<div class="page-head"><div><h1>Ausfälle &amp; Status</h1></div></div>
-<nav class="tabs" aria-label="Ausfälle &amp; Status">
-    <a href="/settings/monitoring" class="@(Model.Tab is "services" or "availability" ? "" : "active")">Ausfälle</a>
-    <a href="/settings/monitoring?tab=services" class="@(Model.Tab == "services" ? "active" : "")">Ausgenommene Dienste</a>
-    <a href="/settings/monitoring?tab=availability" class="@(Model.Tab == "availability" ? "active" : "")">Verfügbarkeit</a>
-</nav>
-
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
 @if (Model.Error is not null) { <div class="notice" data-toast="error">@Model.Error</div> }
+<div class="page-head set-head">
+    <div><h1>Ausfälle &amp; Status</h1><p>Ab wann ein Gerät als ausgefallen gilt und was Bastion am Gerät anzeigt.</p></div>
+    <nav class="tabs" data-set-tabs aria-label="Ausfälle &amp; Status">
+        <a href="/settings/monitoring" data-tab="ausfaelle" class="@tabs.Active("ausfaelle")">Ausfälle</a>
+        <a href="/settings/monitoring?tab=services" data-tab="services" class="@tabs.Active("services")">Ausgenommene Dienste</a>
+        <a href="/settings/monitoring?tab=availability" data-tab="availability" class="@tabs.Active("availability")">Verfügbarkeit</a>
+    </nav>
+</div>
+@Html.AntiForgeryToken()
 
-@if (Model.Tab == "services")
-{
-    <section class="card block">
-        <h2 class="block-title">Ausgenommene Dienste</h2>
-        <p class="muted">Diese Dienste prüft der Dienste-Check später nicht, bei allen Kunden.</p>
-        <div class="notice warn">Den Dienste-Check gibt es noch nicht. Du kannst die Liste schon anlegen, sie gilt, sobald er da ist.</div>
-        <form method="post" asp-page-handler="Services" asp-route-tab="services" class="company-form" data-svc-form data-draft="dienste">
-            <label class="field">Ein Eintrag pro Zeile<textarea name="entries" class="mono" rows="9" spellcheck="false" autocomplete="off" maxlength="@(ServiceExclusions.MaxEntries * ServiceExclusions.MaxLength)">@("\n" + Model.Excluded)</textarea></label>
-            <p class="muted fine">Kurzname oder Anzeigename, Groß- und Kleinschreibung ist egal. * und % stehen für beliebige Zeichen, zum Beispiel <code>edgeupdate*</code> oder <code>%Updater%</code>.</p>
-            <div class="form-actions ui-actions"><button type="submit" class="button">Speichern</button></div>
-        </form>
-    </section>
-    <section class="card" data-svc-hits hidden>
-        <div class="card-head"><h2>Trifft gerade zu <span class="muted fine" data-svc-sum></span></h2></div>
+<div data-panel="ausfaelle" hidden="@tabs.Closed("ausfaelle")">
+    <form method="post" class="set-form" data-draft="grenzen">
+        <section class="card set-sec">
+            <header><div><h2>Gerät offline</h2><span class="explain"><p>Gilt für alle Server und für Clients mit eingeschalteter Überwachung, wenn sie ohne Ankündigung nicht mehr erreichbar sind oder nach einem Neustart nicht zurückkommen.</p>
+                    <p>Kontrolliert heruntergefahrene Geräte und Geräte im Wartungsmodus zeigen weder Warnung noch Störung. Ein- und ausschalten kannst du die Überwachung am Gerät auf der Karte „Überwachung“.</p></span><p>Für alle Server und für Clients mit eingeschalteter Überwachung.</p></div></header>
+            <label class="limit-row keep"><span><strong>Warnung nach</strong></span>
+                <span class="set-ctl"><input type="number" name="warn" min="@OfflineSettings.Min" max="@OfflineSettings.Max" step="1" required value="@Model.Warn" data-standard="@OfflineSettings.DefaultWarn" /> <span class="set-unit">Minuten</span></span></label>
+            <label class="limit-row keep"><span><strong>Störung nach</strong></span>
+                <span class="set-ctl"><input type="number" name="fault" min="@OfflineSettings.Min" max="@OfflineSettings.Max" step="1" required value="@Model.Fault" data-standard="@OfflineSettings.DefaultFault" /> <span class="set-unit">Minuten</span></span></label>
+        </section>
+    </form>
+    <form method="post" asp-page-handler="Dependencies" class="set-form" data-draft="abhaengigkeiten">
+        <section class="card set-sec">
+            <header><div><h2>Ein Ausfall, ein Alarm</h2></div></header>
+            <label class="ui-switch"><span><strong>Abhängigkeiten zwischen Geräten beachten</strong><span class="explain"><p>Fällt ein Router oder Switch aus, sind auch die Geräte dahinter nicht mehr erreichbar. Dann meldet nur der Router oder Switch einen Alarm, die anderen bleiben still.</p>
+                    <p>Woran ein Gerät hängt, erkennt Bastion am Gateway und an den Anschlüssen der Switches. Ändern kannst du es am Gerät auf der Karte „Überwachung“.</p></span><span class="muted fine">Fällt ein Router oder Switch aus, bleiben die Geräte dahinter still</span></span>
+                <span class="asg-switch"><input type="checkbox" role="switch" name="on" value="true" checked="@Model.DependenciesOn" data-standard="1" /><span class="asg-switch-track"></span></span></label>
+        </section>
+    </form>
+    <form method="post" asp-page-handler="Reboot" class="set-form" data-draft="neustart">
+        <section class="card set-sec">
+            <header><div><h2>Neustart ausstehend</h2><span class="explain">Bei welchen Gründen Bastion „Neustart ausstehend“ zeigt. Das gilt überall: am Gerät, in den Listen, im Cockpit, beim Kunden und im Agent-Fenster. Was du ausschaltest, steht am Gerät weiterhin als Hinweis unter „Neustart-Status“.</span><p>Welche Gründe zählen, überall in Bastion und im Agent-Fenster.</p></div></header>
+            @foreach (var r in RebootRules.All)
+            {
+                <label class="ui-switch"><span><strong>@r.Label</strong><span class="muted fine">@r.Hint</span></span>
+                    <span class="asg-switch"><input type="checkbox" role="switch" name="reasons" value="@r.Name" checked="@Model.Counts(r)" /><span class="asg-switch-track"></span></span></label>
+            }
+        </section>
+    </form>
+</div>
+
+<div data-panel="services" hidden="@tabs.Closed("services")">
+    <form method="post" asp-page-handler="Services" asp-route-tab="services" class="set-form" data-svc-form data-draft="dienste">
+        <section class="card set-sec">
+            <header><div><h2>Ausgenommene Dienste</h2><p>Diese Dienste prüft der Dienste-Check später nicht, bei allen Kunden.</p></div></header>
+            <div class="notice warn">Den Dienste-Check gibt es noch nicht. Du kannst die Liste schon anlegen, sie gilt, sobald er da ist.</div>
+            <label class="limit-row tall"><span><strong>Dienste</strong><span class="muted fine">Ein Eintrag pro Zeile. Kurzname oder Anzeigename, Groß- und Kleinschreibung ist egal.</span><span class="muted fine">* und % stehen für beliebige Zeichen, zum Beispiel <code>edgeupdate*</code> oder <code>%Updater%</code></span></span>
+                <textarea name="entries" class="mono" rows="9" spellcheck="false" autocomplete="off" maxlength="@(ServiceExclusions.MaxEntries * ServiceExclusions.MaxLength)">@("\n" + Model.Excluded)</textarea></label>
+        </section>
+    </form>
+    <section class="card set-list" data-svc-hits hidden>
+        <header><div><h2>Trifft gerade zu</h2><p data-svc-sum></p></div></header>
         <div class="table-scroll"><table class="devices" data-cols="service-exclusions"><thead><tr><th>Dienst</th><th>Anzeigename</th><th>Eintrag</th><th class="num">Geräte</th></tr></thead><tbody></tbody></table></div>
         <p class="muted fine svc-empty" data-svc-empty hidden></p>
     </section>
-    <script src="~/js/scoped.js" asp-append-version="true"></script>
-}
-else if (Model.Tab == "availability")
-{
-    @Html.AntiForgeryToken()
-    <section class="card block">
-        <h2 class="block-title">Verfügbarkeit von Arbeitsplätzen</h2>
-        <p class="muted">Der Verlauf am Gerät zeigt minutengenau, wann ein PC an und aus war. Bei Arbeitsplätzen lässt sich daran ablesen, wann jemand gearbeitet hat. Ob das erlaubt ist, hängt von Verträgen, Betriebsrat und Datenschutz ab. Ausgeblendet fehlt der Verlauf am Gerät und im Cockpit. Ob das Gerät online ist und wann es zuletzt da war, siehst du weiter.</p>
-        <label class="ui-switch"><span><strong>Verfügbarkeit von Workstations und Notebooks anzeigen</strong><span class="muted fine">Gilt für alle Kunden ohne Ausnahme. Server sind immer zu sehen. Der Verlauf wird weiter aufgezeichnet und ist nach dem Einschalten wieder da.</span></span>
-            <span class="asg-switch"><input type="checkbox" role="switch" name="showAvailability" data-avail-global /><span class="asg-switch-track"></span></span></label>
+</div>
+
+<div data-panel="availability" hidden="@tabs.Closed("availability")">
+    <section class="card set-sec">
+        <header><div><h2>Verfügbarkeit von Arbeitsplätzen</h2><span class="explain">Der Verlauf am Gerät zeigt minutengenau, wann ein PC an und aus war. Bei Arbeitsplätzen lässt sich daran ablesen, wann jemand gearbeitet hat. Ob das erlaubt ist, hängt von Verträgen, Betriebsrat und Datenschutz ab. Ausgeblendet fehlt der Verlauf am Gerät und im Cockpit. Ob das Gerät online ist und wann es zuletzt da war, siehst du weiter.</span></div></header>
+        <label class="ui-switch"><span><strong>Bei Workstations und Notebooks anzeigen</strong><span class="explain">Gilt für alle Kunden ohne Ausnahme. Server sind immer zu sehen. Der Verlauf wird weiter aufgezeichnet und ist nach dem Einschalten wieder da.</span><span class="muted fine">Für alle ohne Ausnahme. Server sind immer zu sehen.</span></span>
+            <span class="asg-switch"><input type="checkbox" role="switch" name="showAvailability" data-avail-global disabled /><span class="asg-switch-track"></span></span></label>
     </section>
-    <section class="card block">
-        <h2 class="block-title">Angezeigter Zeitraum</h2>
-        <p class="muted">Wie weit der Verlauf am Gerät zurückreicht. Gilt für alle Geräte.</p>
-        <form method="post" asp-page-handler="AvailabilityWindow" class="limit-form" data-draft="zeitraum">
-            <label class="limit-row"><span><strong>Zeitstrahl</strong><span class="muted fine">Standard: @AvailabilityWindow.HoursText(AvailabilityWindow.DefaultHours)</span></span>
-                <select name="hours" data-duration="hours" data-min="1" data-max="@AvailabilityWindow.MaxHours" data-value="@Model.AvailabilityHours">@foreach (var h in AvailabilityWindow.HourChoices) { <option value="@h" selected="@(h == Model.AvailabilityHours)">@AvailabilityWindow.HoursText(h)</option> }</select></label>
-            <label class="limit-row"><span><strong>Tageskästchen und Prozentwert</strong><span class="muted fine">Standard: @AvailabilityWindow.DaysText(AvailabilityWindow.DefaultDays)</span></span>
-                <select name="days" data-duration="days" data-min="1" data-max="@AvailabilityWindow.MaxDays" data-value="@Model.AvailabilityDays">@foreach (var n in AvailabilityWindow.DayChoices) { <option value="@n" selected="@(n == Model.AvailabilityDays)">@AvailabilityWindow.DaysText(n)</option> }</select></label>
-            @if (Model.AvailabilityKept is > 0 and var kept) { <p class="@(kept < Model.AvailabilityDays || kept * 24 < Model.AvailabilityHours ? "notice" : "muted fine")">Bastion hebt den Verlauf @LogRetention.Text(kept) auf. Für ältere Tage gibt es keine Daten. Ändern kannst du das unter <a href="/settings/data">Aufbewahrung</a>.</p> }
-            <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
-        </form>
-    </section>
-    <section class="card" data-avail>
-        <div class="card-head"><div><h2>Ausnahmen</h2><p class="muted fine">Gerät geht vor Standort, Standort vor Kunde.</p></div><button type="button" class="button secondary" data-avail-add><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Hinzufügen</button></div>
+    <form method="post" asp-page-handler="AvailabilityWindow" class="set-form" data-draft="zeitraum">
+        <section class="card set-sec">
+            <header><div><h2>Angezeigter Zeitraum</h2><p>Wie weit der Verlauf am Gerät zurückreicht, bei allen Geräten.</p></div></header>
+            <label class="limit-row"><span><strong>Zeitstrahl</strong></span>
+                <select name="hours" data-duration="hours" data-min="1" data-max="@AvailabilityWindow.MaxHours" data-value="@Model.AvailabilityHours" data-standard="@AvailabilityWindow.DefaultHours">@foreach (var h in AvailabilityWindow.HourChoices) { <option value="@h" selected="@(h == Model.AvailabilityHours)">@AvailabilityWindow.HoursText(h)</option> }</select></label>
+            <label class="limit-row"><span><strong>Tageskästchen und Prozentwert</strong></span>
+                <select name="days" data-duration="days" data-min="1" data-max="@AvailabilityWindow.MaxDays" data-value="@Model.AvailabilityDays" data-standard="@AvailabilityWindow.DefaultDays">@foreach (var n in AvailabilityWindow.DayChoices) { <option value="@n" selected="@(n == Model.AvailabilityDays)">@AvailabilityWindow.DaysText(n)</option> }</select></label>
+            @if (Model.AvailabilityKept is > 0 and var kept) { <p class="muted @(kept < Model.AvailabilityDays || kept * 24 < Model.AvailabilityHours ? "warn-text" : "")">Bastion hebt den Verlauf @LogRetention.Text(kept) auf. Für ältere Tage gibt es keine Daten. Ändern kannst du das unter <a href="/settings/data">Aufbewahrung</a>.</p> }
+        </section>
+    </form>
+    <section class="card set-list" data-avail>
+        <header><div><h2>Ausnahmen</h2><p>Gerät geht vor Standort, Standort vor Kunde.</p></div><div class="head-actions"><button type="button" class="button secondary" data-avail-add><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Hinzufügen</button></div></header>
         <div class="table-scroll"><table class="devices" data-cols="availability-rules"><thead><tr><th>Gilt für</th><th>Ebene</th><th>Anzeige</th><th data-filter="off" class="live-actions"></th></tr></thead><tbody></tbody></table></div>
     </section>
-    <script src="~/js/scoped.js" asp-append-version="true"></script>
-}
-else
-{
-<section class="card block">
-    <h2 class="block-title">Gerät offline</h2>
-    <p class="muted">Gilt für alle Server und für Clients mit eingeschalteter Überwachung, wenn sie ohne Ankündigung nicht mehr erreichbar sind oder nach einem Neustart nicht zurückkommen. Kontrolliert heruntergefahrene Geräte und Geräte im Wartungsmodus zeigen weder Warnung noch Störung. Ein- und ausschalten kannst du die Überwachung am Gerät auf der Karte „Überwachung“.</p>
-    <form method="post" class="limit-form" data-draft="grenzen">
-        <label class="limit-row"><span><strong>Warnung nach</strong><span class="muted fine">Standard: @OfflineSettings.DefaultWarn Minuten</span></span>
-            <input type="number" name="warn" min="@OfflineSettings.Min" max="@OfflineSettings.Max" step="1" required value="@Model.Warn" /> Minuten</label>
-        <label class="limit-row"><span><strong>Störung nach</strong><span class="muted fine">Standard: @OfflineSettings.DefaultFault Minuten</span></span>
-            <input type="number" name="fault" min="@OfflineSettings.Min" max="@OfflineSettings.Max" step="1" required value="@Model.Fault" /> Minuten</label>
-        <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
-    </form>
-</section>
-
-<section class="card block">
-    <h2 class="block-title">Ein Ausfall, ein Alarm</h2>
-    <p class="muted">Fällt ein Router oder Switch aus, sind auch die Geräte dahinter nicht mehr erreichbar. Dann meldet nur der Router oder Switch einen Alarm, die anderen bleiben still. Woran ein Gerät hängt, erkennt Bastion am Gateway und an den Anschlüssen der Switches. Ändern kannst du es am Gerät auf der Karte „Überwachung“.</p>
-    <form method="post" asp-page-handler="Dependencies">
-        <label class="asg-switch"><input type="checkbox" name="on" value="true" checked="@Model.DependenciesOn" onchange="this.form.requestSubmit()" /><span class="asg-switch-track"></span> Abhängigkeiten zwischen Geräten beachten</label>
-    </form>
-</section>
-
-<section class="card block">
-    <h2 class="block-title">Neustart ausstehend</h2>
-    <p class="muted">Bei welchen Gründen Bastion „Neustart ausstehend“ zeigt. Das gilt überall: am Gerät, in den Listen, im Cockpit, beim Kunden und im Agent-Fenster. Was du ausschaltest, steht am Gerät weiterhin als Hinweis unter „Neustart-Status“.</p>
-    <form method="post" asp-page-handler="Reboot" class="limit-form" data-draft="neustart">
-        @foreach (var r in RebootRules.All)
-        {
-            <label class="ui-switch"><span><strong>@r.Label</strong><span class="muted fine">@r.Hint</span></span>
-                <span class="asg-switch"><input type="checkbox" role="switch" name="reasons" value="@r.Name" checked="@Model.Counts(r)" /><span class="asg-switch-track"></span></span></label>
-        }
-        <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
-    </form>
-</section>
-}
+</div>
+<script src="~/js/scoped.js" asp-append-version="true"></script>

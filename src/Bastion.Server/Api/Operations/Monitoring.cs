@@ -65,10 +65,14 @@ public static partial class Operations
         Page("GET", "/assignments/exceptions", "list_assignment_exceptions", TagAssignments, "Globale Ausnahmen, die für alle Zuweisungen oder Check-Pakete gelten", "/Settings/Assignments").Needs(P.AssignmentsEdit).Show<Pages.Settings.AssignmentsModel>(m => Json(m.DataJson) is { } data ? data.GetProperty("list") : null),
         Page("DELETE", "/assignments/exceptions", "remove_assignment_exception", TagAssignments, "Eine globale Ausnahme löschen", "/Settings/Assignments", "Remove").Needs(P.AssignmentsEdit).Risky().Hint("Ohne „confirm“ sagt die Antwort nur, was sich dadurch ändert."),
 
-        Page("GET", "/templates", "list_templates", TagTemplates, "Vorlagen für Zuweisungen und Check-Pakete, auf Wunsch gesucht", "/Templates/Index").Show<Pages.Templates.IndexModel>(m => m.Found).About("q", "Sucht in Name, Beschreibung und Art. Jedes Wort muss vorkommen."),
+        Page("GET", "/templates", "list_templates", TagTemplates, "Vorlagen für Zuweisungen, Check-Pakete und KI-Befehle, auf Wunsch gesucht", "/Templates/Index").Show<Pages.Templates.IndexModel>(m => m.Found).About("q", "Sucht in Name, Beschreibung und Art. Jedes Wort muss vorkommen."),
         Template("POST", "", "create_template", "Leere Vorlage anlegen", "Create").Require("name"),
-        Template("POST", "/from", "template_from", "Vorlage aus einer Zuweisung oder einem Check-Paket machen", "From").Require("name").About("id", "Id der Zuweisung oder des Check-Pakets."),
+        Template("POST", "/from", "template_from", "Vorlage aus einer Zuweisung, einem Check-Paket oder einem KI-Befehl machen", "From").Require("name").About("id", "Id der Zuweisung, des Check-Pakets oder des KI-Befehls."),
+        Template("GET", "/{key}", "get_template", "Eine Vorlage mit ihrem Inhalt", "Content"),
         Template("PUT", "/{key}", "rename_template", "Vorlage umbenennen", "Rename").Require("name"),
+        Content("package", "save_package_template", "Inhalt einer Vorlage für Check-Pakete ändern", "Package", P.ChecksEdit).Hint(PackageHint),
+        Content("assignment", "save_assignment_template", "Inhalt einer Vorlage für Zuweisungen ändern", "Assignment", P.AssignmentsEdit).Hint(AssignmentHint),
+        Content("command", "save_command_template", "Inhalt einer Vorlage für KI-Befehle ändern", "Command", P.CommandsManage).Hint("Eine KI-Freigabe hat eine Vorlage nie. Befehle, die es schon gibt, bleiben, wie sie sind."),
         Template("POST", "/{key}/duplicate", "duplicate_template", "Vorlage duplizieren", "Duplicate"),
         Template("POST", "/{key}/reset", "reset_template", "Mitgelieferte Vorlage auf ihren ersten Stand zurücksetzen", "Reset").Risky(),
         Template("DELETE", "/{key}", "delete_template", "Vorlage löschen", "Delete").Risky(),
@@ -82,5 +86,7 @@ public static partial class Operations
     ];
 
     private static Operation Template(string method, string path, string id, string summary, string handler) => Page(method, "/templates/{kind}" + path, id, TagTemplates, summary, "/Templates/Index", handler).OneOf("kind", TemplateKinds);
-    private static readonly string[] TemplateKinds = [Templates.TemplateStore.Assignment, Templates.TemplateStore.Package];
+    private static Operation Content(string kind, string id, string summary, string handler, string permission) => Page("PUT", $"/templates/{kind}/{{key}}/content", id, TagTemplates, summary, "/Templates/Index", handler).Needs(permission)
+        .With("kind", kind).CurrentJson("Content", (now, _) => now["content"]).About("key", "Schlüssel der Vorlage aus list_templates.");
+    private static readonly string[] TemplateKinds = Templates.TemplateStore.Kinds;
 }

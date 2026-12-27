@@ -23,29 +23,29 @@ public class MaintenanceAndRolesTests
         var agent = new AgentEntity { Id = Guid.NewGuid(), SiteId = site.Id };
         Assert.Empty(Maintenance.For(agent, site, customer, Now));
 
-        Assert.Null(Maintenance.Set(customer, 2, null, " Umzug ", "Dana", Now).Error);
-        Assert.Single(Maintenance.For(agent, site, customer, Now));
-        Maintenance.Set(agent, -1, null, null, "Dana", Now);
-        Assert.Equal(2, Maintenance.For(agent, site, customer, Now).Count);
-        Assert.Equal("Umzug", customer.MaintenanceNote);
+        (customer.MaintenanceUntilUtc, customer.MaintenanceNote, customer.MaintenancePaused) = (Now.AddHours(2), "Umzug", true);
+        Assert.True(Assert.Single(Maintenance.For(agent, site, customer, Now)).Paused);
+        agent.MaintenanceUntilUtc = MaintenanceWindows.Forever;
+        Assert.Equal(["", "vom Kunden Beispiel GmbH"], Maintenance.For(agent, site, customer, Now).Select(m => m.Origin));
         // Die Wartung des Kunden läuft ab, die des Geräts bleibt.
         Assert.Single(Maintenance.For(agent, site, customer, Now.AddHours(3)));
 
-        Maintenance.Set(agent, 0, null, null, "Dana", Now);
-        Assert.Null(agent.MaintenanceBy);
+        agent.MaintenanceUntilUtc = null;
         Assert.False(Maintenance.Covers(agent, new HashSet<Guid>(), Now));
         Assert.True(Maintenance.Covers(agent, new HashSet<Guid> { site.Id }, Now));
     }
 
     [Fact]
-    public void Maintenance_RejectsInvalidDurationsAndKeepsState()
+    public void Maintenance_RejectsInvalidDurations()
     {
-        var agent = new AgentEntity();
-        Maintenance.Set(agent, 1, null, null, "Dana", Now);
-        Assert.NotNull(Maintenance.Set(agent, -2, null, null, "Dana", Now).Error);
-        Assert.NotNull(Maintenance.Set(agent, -2, Now.AddDays(-2).DateTime, null, "Dana", Now).Error);
-        Assert.NotNull(Maintenance.Set(agent, -7, null, null, "Dana", Now).Error);
-        Assert.Equal(Now.AddHours(1), agent.MaintenanceUntilUtc);
+        Assert.Equal((Now.AddHours(1), null), Maintenance.End(1, null, Now));
+        Assert.Equal((MaintenanceWindows.Forever, null), Maintenance.End(-1, null, Now));
+        Assert.Equal((null, null), Maintenance.End(0, null, Now));
+        Assert.Equal(Now.AddHours(1), Maintenance.End(-2, new(2027, 1, 4, 11, 0, 0), Now, TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin")).End);
+        Assert.NotNull(Maintenance.End(-2, null, Now).Error);
+        Assert.NotNull(Maintenance.End(-2, Now.AddDays(-2).DateTime, Now).Error);
+        Assert.NotNull(Maintenance.End(-7, null, Now).Error);
+        Assert.NotNull(Maintenance.End(Maintenance.MaxHours + 1, null, Now).Error);
     }
 
     [Fact]

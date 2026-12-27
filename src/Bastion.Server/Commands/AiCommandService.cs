@@ -53,8 +53,8 @@ public sealed class AiCommandService(BastionDbContext db, UserAccess userAccess,
     // ---- Verwalten ----
     private static string Script(string? text) => CleanText.Of(text ?? "")!.ReplaceLineEndings("\n").Trim('\n', ' ', '\t');
 
-    /// <param name="id">null = neu.</param>
-    public async Task<(AiCommandEntity? Command, string? Problem)> SaveAsync(Guid? id, AiCommandInput input, CancellationToken ct)
+    /// <summary>Räumt die Angaben auf und prüft sie, auch für eine Vorlage.</summary>
+    public static (AiCommandInput? Clean, string? Problem) Check(AiCommandInput input)
     {
         var name = (input.Name ?? "").Trim();
         var (windows, linux, mac) = (Script(input.Windows), Script(input.Linux), Script(input.Mac));
@@ -65,6 +65,15 @@ public sealed class AiCommandService(BastionDbContext db, UserAccess userAccess,
         var seconds = input.Seconds ?? ScriptResultDto.DefaultSeconds;
         if (seconds is < 1 or > ScriptResultDto.MaxSeconds) return (null, $"Die Höchstdauer muss zwischen 1 und {ScriptResultDto.MaxSeconds} Sekunden liegen.");
         if (input.WindowsShell is not (null or "" or ScriptShells.PowerShell or ScriptShells.Cmd)) return (null, "Unter Windows geht „powershell“ oder „cmd“.");
+        return (new(name, (input.Description ?? "").Trim(), input.WindowsShell == ScriptShells.Cmd ? ScriptShells.Cmd : ScriptShells.PowerShell, windows, linux, mac, input.Changes, seconds, input.AiAllowed), null);
+    }
+
+    /// <param name="id">null = neu.</param>
+    public async Task<(AiCommandEntity? Command, string? Problem)> SaveAsync(Guid? id, AiCommandInput input, CancellationToken ct)
+    {
+        var (clean, problem) = Check(input);
+        if (clean is null) return (null, problem);
+        var name = clean.Name!;
         if (await db.AiCommands.AnyAsync(c => c.Id != id && c.Name.ToLower() == name.ToLower(), ct)) return (null, $"Einen KI-Befehl „{name}“ gibt es schon.");
 
         var now = time.GetUtcNow();
@@ -72,9 +81,9 @@ public sealed class AiCommandService(BastionDbContext db, UserAccess userAccess,
         if (id is null) db.AiCommands.Add(command = new() { Id = Guid.NewGuid(), CreatedUtc = now, CreatedBy = audit.Actor });
         else if ((command = await Visible.FirstOrDefaultAsync(c => c.Id == id, ct)) is null) return (null, Unknown);
         var released = command.AiAllowed;
-        (command.Name, command.Description) = (name, (input.Description ?? "").Trim());
-        (command.WindowsShell, command.WindowsScript, command.LinuxScript, command.MacScript) = (input.WindowsShell == ScriptShells.Cmd ? ScriptShells.Cmd : ScriptShells.PowerShell, windows, linux, mac);
-        (command.Changes, command.Seconds) = (input.Changes, seconds);
+        (command.Name, command.Description) = (name, clean.Description!);
+        (command.WindowsShell, command.WindowsScript, command.LinuxScript, command.MacScript) = (clean.WindowsShell!, clean.Windows!, clean.Linux!, clean.Mac!);
+        (command.Changes, command.Seconds) = (clean.Changes, clean.Seconds!.Value);
         // Was ein KI-Programm geschrieben hat, gibt erst wieder ein Mensch frei.
         command.AiAllowed = !ByKey && input.AiAllowed;
         (command.UpdatedUtc, command.UpdatedBy) = (now, audit.Actor);

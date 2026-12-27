@@ -24,15 +24,17 @@ public sealed class FirewallEntity
 }
 
 /// <summary>Einträge, die sich auf mehrere Firewalls anwenden lassen.</summary>
-public sealed class FirewallTemplateEntity
+public sealed class FirewallTemplateEntity : IRunTemplateEntity
 {
     public Guid Id { get; set; }
     public string Name { get; set; } = "";
     public string Description { get; set; } = "";
     /// <summary>Liste von Firewalls.OpnItem als JSON.</summary>
     public string ItemsJson { get; set; } = "[]";
+    public bool Gone { get; set; }
     public DateTimeOffset UpdatedUtc { get; set; }
     public string? UpdatedBy { get; set; }
+    string IRunTemplateEntity.Body { get => ItemsJson; set => ItemsJson = value; }
 }
 
 /// <summary>Auftrag an mehrere Firewalls: Vorlage anwenden (template) oder in Wellen aktualisieren (update).</summary>

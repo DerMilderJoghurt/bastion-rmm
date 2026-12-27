@@ -1,4 +1,4 @@
-// Vorlagen für Zuweisungen und Check-Pakete (ab 0.83.0). Den Inhalt ändern die beiden Editoren selbst.
+// Vorlagen für Zuweisungen, Check-Pakete (ab 0.83.0) und KI-Befehle (ab 0.97.2). Den Inhalt ändern deren Editoren selbst.
 (() => {
     'use strict';
     const table = document.querySelector('[data-tpl-list]');
@@ -43,7 +43,7 @@
 
     // Gesucht wird in Name, Beschreibung und „Für“, so wie es dasteht.
     const search = document.querySelector('[data-tpl-q]'), empty = table.querySelector('[data-tpl-empty]'), total = document.querySelector('[data-tpl-count]');
-    const texts = new Map(rows.map(tr => [tr, `${tr.dataset.name}\n${tr.dataset.hint}\n${bastionSay(tr.dataset.kind === 'package' ? 'Check-Paket' : 'Zuweisung')}`])), all = total.textContent;
+    const texts = new Map(rows.map(tr => [tr, `${tr.dataset.name}\n${tr.dataset.hint}\n${bastionSay(tr.dataset.label)}`])), all = total.textContent;
     function apply() {
         for (const tr of rows) tr.hidden = !window.bastionDom.finds(texts.get(tr), search.value);
         // Gelöschte mitgelieferte stehen in der Liste, zählen unten aber nicht mit.
@@ -53,6 +53,10 @@
     }
     search.addEventListener('input', apply);
     apply();
+
+    // „Neue Vorlage“ in der Auswahl beim Anlegen führt hierher und nennt die Art.
+    const fresh = new URLSearchParams(location.search).get('new');
+    if (fresh !== null) addEventListener('load', () => { history.replaceState(null, '', location.pathname); open(); const s = form.elements.kind; if ([...s.options].some(o => o.value === fresh)) { if (s.bastionSet) s.bastionSet(fresh); else s.value = fresh; } });
 
     let saved = null;
     try { saved = sessionStorage.getItem('bastion-saved:' + location.pathname); sessionStorage.removeItem('bastion-saved:' + location.pathname); } catch { }

@@ -113,9 +113,9 @@ public static partial class FormReader
             if (tag == "textarea")
             {
                 var end = html.IndexOf("</textarea", m.Index + m.Length, StringComparison.OrdinalIgnoreCase);
-                var text = html[(m.Index + m.Length)..(end < 0 ? html.Length : end)];
-                // Der erste Zeilenumbruch gehört nach den Regeln von HTML nicht zum Text.
-                form.Add(name, WebUtility.HtmlDecode(text.StartsWith("\r\n", StringComparison.Ordinal) ? text[2..] : text.StartsWith('\n') ? text[1..] : text));
+                var text = WebUtility.HtmlDecode(html[(m.Index + m.Length)..(end < 0 ? html.Length : end)]);
+                // Der erste Zeilenumbruch gehört nach den Regeln von HTML nicht zum Text, auch nicht als „&#xA;“, wie Razor ihn schreibt.
+                form.Add(name, text.StartsWith("\r\n", StringComparison.Ordinal) ? text[2..] : text.StartsWith('\n') ? text[1..] : text);
                 while (i + 1 < matches.Count && matches[i + 1].Index < end) i++;
                 continue;
             }

@@ -1,0 +1,53 @@
+@page "/maintenance-windows"
+@model Bastion.Server.Pages.Maintenances.IndexModel
+@using Plans = Bastion.Server.Customers.MaintenanceWindows
+@{
+    ViewData["Title"] = "Wartungen";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    const string Wrench = "M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z";
+    var only = Model.Only?.Split(':');
+}
+@Html.AntiForgeryToken()
+
+@if (Model.OnlyName is not null)
+{
+    <nav class="breadcrumb"><a href="/maintenance-windows">Wartungen</a> / <a href="@Model.OnlyHref">@Data(Model.OnlyName)</a></nav>
+}
+<div class="page-head">
+    <div class="asg-title">
+        <span class="asg-icon">@Html.Raw(Ico(Wrench))</span>
+        <div>
+            <h1>Wartungen</h1>
+            <p class="summary">In einer Wartung lösen Geräte keine Alarme aus. Einmalig, zu festen Zeiten oder bis ein Gerät wieder online ist.</p>
+        </div>
+    </div>
+    <div class="head-actions">
+        <details class="menu">
+            <summary class="button secondary icon-only" aria-label="Weitere Aktionen" data-tip="Weitere Aktionen">@Html.Raw(Ico("M5 12h.01M12 12h.01M19 12h.01"))</summary>
+            <div class="menu-list right">
+                <a class="menu-item" href="/maintenance-windows?handler=Export@(only is null ? "" : $"&kind={only[0]}&id={only[1]}")" download>@Html.Raw(Ico("M12 3v11M7 10l5 5 5-5M4 20h16")) Export</a>
+            </div>
+        </details>
+        @if (Model.CanCreate) { <button type="button" class="button" data-maint-new="@Model.Only">@Html.Raw(Ico("M12 5v14M5 12h14")) Wartungsfenster anlegen</button> }
+    </div>
+</div>
+
+<section class="card dev-filters">
+    <div class="dev-row">
+        <label class="dev-search">
+            @Html.Raw(Ico("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5"))
+            <input type="search" placeholder="Name, Beschreibung oder Kunde suchen …" autocomplete="off" spellcheck="false" data-maint-q />
+        </label>
+        <select class="select" data-pick data-maint-state aria-label="Status"><option value="">Status</option>@foreach (var (key, label) in Plans.States) { <option value="@key">@label</option> }</select>
+        <select class="select" data-pick data-maint-origin aria-label="Herkunft"><option value="">Herkunft</option>@foreach (var (key, label) in Plans.Origins) { <option value="@key">@label</option> }</select>
+        <button type="button" class="icon-button" data-maint-reload data-tip="Neu laden" aria-label="Neu laden">@Html.Raw(Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"))</button>
+    </div>
+</section>
+<section class="card" data-maint-list="@Model.Only">
+    <div class="table-scroll">
+        <table class="devices dev-table mt-table" data-cols="maintenances">
+            <thead><tr><th class="sel"></th><th>Name</th><th>Kunde</th><th>Typ</th><th>Herkunft</th><th>Nächster Slot</th><th class="num">Geräte</th><th>Status</th><th data-filter="off">Aktionen</th></tr></thead>
+            <tbody></tbody>
+        </table>
+    </div>
+</section>

@@ -52,11 +52,11 @@ public sealed class NotificationsModel(BastionDbContext db, Notifier notifier, A
         return RedirectToPage();
     }
 
-    public async Task<IActionResult> OnPostTestAsync(CancellationToken ct)
+    public async Task<IActionResult> OnPostTestAsync(string? way, CancellationToken ct)
     {
-        var results = await notifier.SendNowAsync(new("test", "Probe", "Diese Nachricht hat jemand in den Einstellungen von Hand ausgelöst."), ct);
+        var results = await notifier.SendNowAsync(new("test", "Probe", "Diese Nachricht hat jemand in den Einstellungen von Hand ausgelöst."), ct, string.IsNullOrEmpty(way) ? null : way);
         await audit.WriteAsync("settings.notifications.test", null, string.Join(", ", results.Select(r => $"{r.Key}: {r.Value ?? "zugestellt"}")), ct);
-        if (results.Count == 0) Failed = "Es ist kein Weg eingeschaltet.";
+        if (results.Count == 0) Failed = string.IsNullOrEmpty(way) ? "Es ist kein Weg eingeschaltet." : "Dieser Weg ist nicht eingeschaltet.";
         else if (results.Where(r => r.Value is not null).Select(r => $"{r.Key}: {r.Value}").ToList() is { Count: > 0 } bad) Failed = string.Join(" ", bad);
         else Message = $"Probe verschickt über {string.Join(", ", results.Keys)}.";
         return RedirectToPage();

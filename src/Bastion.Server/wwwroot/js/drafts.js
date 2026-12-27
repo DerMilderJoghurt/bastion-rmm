@@ -119,6 +119,8 @@
             }
         } catch { }
         draft.offer();
+        // Speicherleiste der Einstellungen (set-page.js): gespeichert oder verworfen, der Entwurf ist erledigt.
+        form.bastionDone = () => { base = read(); draft.saved(base); };
         form.addEventListener('input', () => draft.changed());
         form.addEventListener('change', () => draft.changed());
         form.addEventListener('reset', () => setTimeout(() => draft.changed()));

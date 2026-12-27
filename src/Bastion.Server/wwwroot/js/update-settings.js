@@ -11,7 +11,7 @@
         try {
             if (!document.hidden && !document.querySelector('dialog[open]') && !state.querySelector('.bulk-on')) {
                 const r = await fetch('?handler=State', { headers: { 'X-Requested-With': 'fetch' } });
-                if (r.ok && !r.redirected && !document.querySelector('dialog[open]')) { state.innerHTML = await r.text(); window.bastionBulk.scan(); }
+                if (r.ok && !r.redirected && !document.querySelector('dialog[open]')) { state.innerHTML = await r.text(); window.bastionPanels?.(); window.bastionBulk.scan(); }
             }
         } catch { /* nächster Versuch folgt */ }
         plan();
@@ -23,18 +23,15 @@
         const form = e.target;
         if (!form.dataset.confirm) return;
         e.preventDefault();
-        if (await bastionConfirm(form.dataset.confirm, { title: form.dataset.confirmTitle, ok: form.dataset.confirmOk, danger: 'confirmDanger' in form.dataset })) form.submit();
+        if (await bastionConfirm(form.dataset.confirm, { title: form.dataset.confirmTitle, ok: form.dataset.confirmOk, danger: 'confirmDanger' in form.dataset })) { window.bastionKeepTab?.(); form.submit(); }
     });
 
     // ---- Automatisch installieren: Das Einschalten kann sofort eine wartende Version verteilen, dann vorher fragen ----
-    const auto = document.querySelector('[data-av-auto]');
-    auto.addEventListener('change', async e => {
-        const version = auto.dataset.waiting;
-        if (e.target.checked && version && !await bastionConfirm(`${version} wartet noch auf die Freigabe und geht dann ${auto.dataset.ordered === '1' ? 'in der eingestellten Reihenfolge' : 'sofort'} an alle Geräte.`, { title: 'Automatisch installieren?', ok: 'Einschalten' })) { e.target.checked = false; return; }
-        auto.submit();
-    });
+    const auto = document.querySelector('[data-av-auto]'), version = auto.dataset.waiting;
+    auto.bastionAsk = async () => !auto.elements.automatic.checked || !version
+        || await bastionConfirm(`${version} wartet noch auf die Freigabe und geht dann ${auto.dataset.ordered === '1' ? 'in der eingestellten Reihenfolge' : 'sofort'} an alle Geräte.`, { title: 'Automatisch installieren?', ok: 'Einschalten' });
 
-    document.querySelector('[data-av-internet]')?.addEventListener('change', e => e.currentTarget.submit());
+    document.querySelector('[data-av-check]')?.addEventListener('submit', e => { const b = e.target.querySelector('button'); b.disabled = true; b.querySelector('span').textContent = 'Sucht und lädt …'; });
 
     // ---- Reihenfolge ----
     const stages = document.querySelector('[data-av-stages-dialog]');
@@ -68,10 +65,5 @@
     });
     document.querySelector('[data-av-stages]').addEventListener('click', () => { syncStages(); stages.showModal(); });
 
-    // ---- Paketquelle ----
-    const source = document.querySelector('[data-av-source-dialog]');
-    document.querySelector('[data-av-source]').addEventListener('click', () => source.showModal());
-    document.querySelector('[data-av-check]').addEventListener('submit', e => { const b = e.target.querySelector('button'); b.disabled = true; b.textContent = 'Sucht und lädt …'; });
-
-    [source, stages].forEach(d => d.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => d.close())));
+    stages.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => stages.close()));
 })();

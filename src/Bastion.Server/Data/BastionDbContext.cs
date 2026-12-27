@@ -46,6 +46,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<AvailabilityEntity> Availability => Set<AvailabilityEntity>();
     public DbSet<MaintenancePeriodEntity> MaintenancePeriods => Set<MaintenancePeriodEntity>();
     public DbSet<MaintenanceWindowEntity> MaintenanceWindows => Set<MaintenanceWindowEntity>();
+    public DbSet<MaintenanceWindowDeviceEntity> MaintenanceWindowDevices => Set<MaintenanceWindowDeviceEntity>();
     public DbSet<UserEntity> Users => Set<UserEntity>();
     public DbSet<RoleEntity> Roles => Set<RoleEntity>();
     public DbSet<BitLockerKeyEntity> BitLockerKeys => Set<BitLockerKeyEntity>();
@@ -469,14 +470,30 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
         });
         modelBuilder.Entity<MaintenanceWindowEntity>(e =>
         {
-            e.ToTable("maintenance_windows", t => t.HasCheckConstraint("ck_maintenance_windows_owner", "num_nonnulls(agent_id, network_device_id, site_id, customer_id) = 1"));
+            e.ToTable("maintenance_windows", t => t.HasCheckConstraint("ck_maintenance_windows_owner", "num_nonnulls(site_id, customer_id, rule_id) <= 1"));
             e.HasKey(x => x.Id);
             e.Property(x => x.Name).HasMaxLength(100);
-            e.Property(x => x.UpdatedBy).HasMaxLength(64);
-            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
-            e.HasOne<NetworkDeviceEntity>().WithMany().HasForeignKey(x => x.NetworkDeviceId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Description).HasMaxLength(1000);
+            e.Property(x => x.Kind).HasMaxLength(16);
+            e.Property(x => x.Origin).HasMaxLength(16);
+            e.Property(x => x.CreatedBy).HasMaxLength(255);
+            e.Property(x => x.UpdatedBy).HasMaxLength(255);
             e.HasOne<SiteEntity>().WithMany().HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<CustomerEntity>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
+            // Regeln stehen als JSON in den Zuweisungen, deshalb kein Fremdschlüssel.
+            e.HasIndex(x => x.RuleId).IsUnique();
+        });
+        modelBuilder.Entity<MaintenanceWindowDeviceEntity>(e =>
+        {
+            e.ToTable("maintenance_window_devices", t => t.HasCheckConstraint("ck_maintenance_window_devices_owner", "num_nonnulls(agent_id, network_device_id) = 1"));
+            e.HasKey(x => x.Id);
+            e.Ignore(x => x.Device);
+            e.Property(x => x.LeftBy).HasMaxLength(255);
+            e.HasIndex(x => new { x.WindowId, x.AgentId }).IsUnique();
+            e.HasIndex(x => new { x.WindowId, x.NetworkDeviceId }).IsUnique();
+            e.HasOne<MaintenanceWindowEntity>().WithMany(x => x.Devices).HasForeignKey(x => x.WindowId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<NetworkDeviceEntity>().WithMany().HasForeignKey(x => x.NetworkDeviceId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<ServerKeyEntity>(e =>
         {
@@ -764,7 +781,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Kind).HasMaxLength(20);
             e.Property(x => x.BuiltIn).HasMaxLength(40);
             e.Property(x => x.Name).HasMaxLength(100);
-            e.Property(x => x.Hint).HasMaxLength(300);
+            e.Property(x => x.Hint).HasMaxLength(500);
             e.Property(x => x.Json).HasColumnType("jsonb");
             e.Property(x => x.UpdatedBy).HasMaxLength(64);
         });

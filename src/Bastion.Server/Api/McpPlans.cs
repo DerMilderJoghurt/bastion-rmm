@@ -96,6 +96,8 @@ public static partial class McpNames
             found.AddRange(await db.CustomFieldCategories.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new Found(x.Id, "Kategorie", x.Name, null)).ToListAsync(ct));
             found.AddRange(await db.MikroTikTemplates.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new Found(x.Id, "Vorlage", x.Name, null)).ToListAsync(ct));
             found.AddRange(await db.FirewallTemplates.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new Found(x.Id, "Vorlage", x.Name, null)).ToListAsync(ct));
+            // Mitgelieferte stehen erst in der Datenbank, wenn sie jemand geändert hat.
+            found.AddRange(Firewalls.OpnSamples.Shipped.Concat(NetworkDevices.MikroTik.RosSamples.Shipped).Where(x => ids.Contains(x.Id)).Select(x => new Found(x.Id, "Vorlage", Texts.Say(x.Name), null)));
         }
         // Nur freigegebene, andere kennt ein KI-Programm nicht.
         if (found.Count < ids.Count && access.HasAny(Permissions.CommandsRun))

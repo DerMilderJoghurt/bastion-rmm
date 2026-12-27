@@ -48,7 +48,7 @@ public sealed partial class DetailsModel(
     LocalGroups.GroupRules groupRules,
     Queue.ActionQueue queue,
     Notices.NoticeService notices,
-    SpeedTests speedTests, Topology.Dependencies dependencies) : PageModel
+    SpeedTests speedTests, Topology.Dependencies dependencies, MaintenanceService maintenance) : PageModel
 {
     // Rechte des Benutzers für dieses Gerät (Kunde des Standorts).
     /// <summary>Eigene Regel für das Agent-Fenster, nur mit dem Recht für die Einstellungen (ab 0.64.0).</summary>

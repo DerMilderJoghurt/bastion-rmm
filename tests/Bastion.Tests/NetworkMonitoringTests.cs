@@ -176,47 +176,6 @@ public class NetworkMonitoringTests
         Assert.Empty(Dependencies.Judge(Map, contacts.GetValueOrDefault, new HashSet<Guid>()).Behind);
     }
 
-    // ---- Wartungsfenster ----
-
-    private static MaintenanceWindowEntity Window(int days, int start, int minutes) => new() { Name = "Neustart", Days = days, StartMinute = start, Minutes = minutes };
-
-    [Fact]
-    public void A_window_goes_past_midnight()
-    {
-        // Dienstag, 23 Uhr bis Mittwoch 1 Uhr in Berlin
-        var w = Window(1 << 1, 23 * 60, 120);
-        var start = new DateTimeOffset(2026, 12, 15, 22, 0, 0, TimeSpan.Zero);
-        Assert.Null(MaintenanceWindows.Running(w, Berlin, start.AddMinutes(-1)));
-        Assert.Equal((start, start.AddHours(2)), MaintenanceWindows.Running(w, Berlin, start.AddMinutes(110)));
-        Assert.Null(MaintenanceWindows.Running(w, Berlin, start.AddHours(2)));
-        Assert.Equal(start.AddDays(7), MaintenanceWindows.Next(w, Berlin, start.AddMinutes(1)));
-        Assert.Equal("Di 23:00 bis 01:00", MaintenanceWindows.Text(w));
-    }
-
-    [Fact]
-    public void The_time_stays_the_same_in_summer()
-    {
-        var w = Window(127, 180, 60);
-        Assert.Equal(new DateTimeOffset(2026, 7, 2, 1, 0, 0, TimeSpan.Zero), MaintenanceWindows.Next(w, Berlin, new(2026, 7, 1, 12, 0, 0, TimeSpan.Zero)));
-        Assert.Equal(new DateTimeOffset(2026, 12, 2, 2, 0, 0, TimeSpan.Zero), MaintenanceWindows.Next(w, Berlin, new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero)));
-    }
-
-    [Fact]
-    public void A_window_turns_maintenance_on_only_once_and_never_shortens_it()
-    {
-        var w = Window(127, 11 * 60, 60);
-        var site = new SiteEntity { Name = "Büro" };
-        Assert.NotNull(MaintenanceWindows.Apply(w, site, Berlin, At, TimeSpan.Zero));
-        Assert.Equal(At.AddHours(1), site.MaintenanceUntilUtc);
-        // Von Hand beendet, bleibt es aus.
-        site.MaintenanceUntilUtc = null;
-        Assert.Null(MaintenanceWindows.Apply(w, site, Berlin, At.AddMinutes(5), TimeSpan.Zero));
-        w.LastStartUtc = null;
-        (site.MaintenanceUntilUtc, site.MaintenanceSetUtc) = (At.AddDays(1), At);
-        Assert.Null(MaintenanceWindows.Apply(w, site, Berlin, At, TimeSpan.Zero));
-        Assert.Equal(At.AddDays(1), site.MaintenanceUntilUtc);
-    }
-
     // ---- Ausfallbericht ----
 
     private static readonly Guid Here = Guid.NewGuid(), There = Guid.NewGuid();

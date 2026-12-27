@@ -3,9 +3,9 @@
     'use strict';
     const root = document.querySelector('[data-opnsenses]');
     if (!root) return;
-    const { el, button, iconButton, call, field, check, input, select, finder } = window.bastionDom, { raw, cell, time, badge, form, poster, waves, asks, runs, RunHeads, pages } = window.bastionNet;
+    const { el, button, iconButton, call, field, check, input, select } = window.bastionDom, { raw, cell, time, badge, form, poster, waves, asks, shelf, runs, RunHeads, pages } = window.bastionNet;
     const flag = k => root.dataset[k] === '1', post = poster('');
-    const Pen = 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4', Trash = 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', Play = 'M8 5l11 7-11 7z';
+    const Trash = 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3';
     let data = null;
 
     const link = (id, name, hash = '') => { const a = raw('a', null, name); a.href = `/devices/${id}/opnsense${hash}`; return a; };
@@ -16,10 +16,11 @@
         runs: () => data.runs, title: r => r.kind === 'update' ? el('span', null, r.title) : raw('span', null, r.title), link, post, load: () => load(), one: 'Firewall', hidden: 'weitere Firewalls darfst du nicht sehen',
         stop: 'Auftrag beenden? Firewalls, die noch warten, bleiben, wie sie sind. Was gerade läuft, läuft zu Ende.',
     });
+    const usable = () => data.templates.filter(t => !t.gone), templates = shelf({ post, load: () => load(), tip: 'Auf Firewalls anwenden', apply: t => choose(t), edit: (t, from) => editTemplate(t, from) });
     const Views = {
         firewalls: { label: 'Firewalls', items: () => data.firewalls, empty: 'Noch keine Firewall. Installiere den Agent auf einer OPNsense ab Version 24.7.', heads: ['Name', 'Kunde', 'Version', 'Hinweise', 'Regeln', 'VPN', 'Gesichert', 'Gelesen'], nums: ['Regeln'], dates: ['Gesichert', 'Gelesen'], row: firewallRow, bulk: firewallBulk() },
         runs: { label: 'Aufträge', items: () => data.runs, empty: 'Noch keine Aufträge. Wähle unter „Firewalls“ mehrere aus und aktualisiere sie in Wellen oder wende eine Vorlage an.', heads: RunHeads, dates: ['Erstellt', 'Beginn', 'Ende'], row: orders.row },
-        templates: { label: 'Vorlagen', items: () => data.templates, text: 'Regeln, Aliase und andere Einträge, die du auf viele Firewalls anwendest. Gibt es einen Eintrag dort schon, wird er geändert statt doppelt angelegt.', empty: 'Noch keine Vorlagen. Nimm eine fertige, oder markiere bei einer Firewall Einträge und wähle „Als Vorlage speichern“.', heads: ['Name', 'Beschreibung', 'Einträge', 'Fragt nach', 'Geändert', 'Von', ''], nums: ['Einträge'], dates: ['Geändert'], buttons: () => [button('Neue Vorlage', 'small', newTemplate)], row: templateRow, bulk: { one: 'Vorlage', many: 'Vorlagen', remove: t => post('TemplateDelete', form({ id: t.id })), done: () => load() } },
+        templates: { label: 'Vorlagen', items: () => data.templates, count: () => usable().length, text: 'Regeln, Aliase und andere Einträge, die du auf viele Firewalls anwendest. Gibt es einen Eintrag dort schon, wird er geändert statt doppelt angelegt.', empty: 'Noch keine Vorlagen. Leg unter „Neue Vorlage“ eine an, oder markiere bei einer Firewall Einträge und wähle „Als Vorlage speichern“.', heads: ['Name', 'Beschreibung', 'Einträge', 'Fragt nach', 'Herkunft', 'Geändert', 'Von', ''], nums: ['Einträge'], dates: ['Geändert'], buttons: () => [button('Neue Vorlage', 'small', () => templates.start(usable(), 'Eigene Einträge'))], row: templateRow, bulk: templates.bulk },
     };
 
     // ---- Firewalls ----
@@ -50,14 +51,14 @@
     /** Auftrag an mehrere Firewalls. */
     function order(kind, list, template) {
         const update = kind === 'update', w = window.bastionDialog(update ? 'Firewalls aktualisieren' : 'Vorlage anwenden', 'wide'), plan = waves(list.length, 'Firewalls in der ersten Welle');
-        const what = select([['', 'Alle Updates der jetzigen Hauptversion'], ['1', 'Nächste Hauptversion']], ''), box = el('div', 'mt-form'), pick = select(data.templates.map(t => [t.id, t.name]), template?.id ?? data.templates[0]?.id), preview = el('div');
+        const what = select([['', 'Alle Updates der jetzigen Hauptversion'], ['1', 'Nächste Hauptversion']], ''), box = el('div', 'mt-form'), pick = select(usable().map(t => [t.id, t.name]), template?.id ?? usable()[0]?.id), preview = el('div');
         let asked = null;
         pick.translate = false; pick.dataset.search = '';
-        for (const [i, t] of data.templates.entries()) pick.options[i].dataset.find = t.description ?? '';
+        for (const [i, t] of usable().entries()) pick.options[i].dataset.find = t.description ?? '';
         w.content.append(raw('p', 'muted', list.map(f => f.name).join(', ')));
         if (update) w.content.append(field('Was', what, 'Die nächste Hauptversion geht erst, wenn alle Updates der jetzigen installiert sind'));
         else {
-            if (!data.templates.length) { w.content.append(el('p', null, 'Lege zuerst unter „Vorlagen“ eine an.')); w.ok.remove(); w.cancel.textContent = 'Schließen'; return; }
+            if (!usable().length) { w.content.append(el('p', null, 'Lege zuerst unter „Vorlagen“ eine an.')); w.ok.remove(); w.cancel.textContent = 'Schließen'; return; }
             const draw = () => { const t = data.templates.find(t => t.id === pick.value); asked = asks(t.asked); box.replaceChildren(...asked.nodes); preview.replaceChildren(contents(t.items)); };
             pick.addEventListener('change', draw); draw();
             w.content.append(field('Vorlage', pick), box, preview);
@@ -77,35 +78,45 @@
     const contents = items => el('div', 'opn-items', ...items.map(i => el('details', null, el('summary', null, el('span', 'muted', i.label), ' ', raw('strong', null, i.name)), el('dl', 'facts right', ...i.values.flatMap(v => [el('dt', null, v.label), raw('dd', null, v.value.replaceAll('\n', ', '))])))));
     function templateRow(t, picks) {
         const count = el('td', 'num', String(t.items.length)); count.dataset.value = t.items.length; count.dataset.tip = t.items.map(i => i.name).join(', ');
-        return el('tr', null, picks.cell(t.id, t.name, t), raw('td', 'host', t.name), cell(t.description, 'mt-cell'), count, cell(t.asked.join(', '), 'mt-cell'), time(t.at), cell(t.by),
-            el('td', 'live-actions', iconButton(Play, 'Auf Firewalls anwenden', () => choose(t)), iconButton(Pen, 'Ändern', () => editTemplate(t)), iconButton(Trash, 'Löschen', async () => { if (await window.bastionConfirm(`${bastionSay('Vorlage löschen?')} ${t.name}`, { danger: true, ok: 'Löschen' }) && say(await post('TemplateDelete', form({ id: t.id })))) load(); })));
+        return el('tr', t.gone ? 'mt-off' : null, t.gone ? picks.cell() : picks.cell(t.id, t.name, t), raw('td', 'host', t.name), cell(t.description, 'mt-cell'), count, cell(t.asked.join(', '), 'mt-cell'), templates.origin(t), time(t.at), cell(t.by), templates.actions(t));
     }
     function choose(t) {
         const list = data.firewalls.filter(f => f.manage), w = window.bastionDialog('Auf welche Firewalls?'), boxes = list.map(f => { const c = check(f.name, false); c.translate = false; return c; });
         w.content.append(check('Alle', false, on => boxes.forEach(b => { b.input.checked = on; })), el('div', 'mta-pick', ...boxes)); w.ok.textContent = 'Weiter'; w.ok.type = 'submit';
         w.ok.addEventListener('click', () => { const chosen = list.filter((_, i) => boxes[i].input.checked); if (!chosen.length) { window.bastionToast('Bitte mindestens eine Firewall wählen.', 'info'); return; } w.d.close(); order('template', chosen, t); });
     }
+    /** Häufige Werte. Welche eine Firewall sonst kennt, meldet sie erst beim Anwenden. */
+    const Common = { action: ['pass', 'block', 'reject'], direction: ['in', 'out', 'any'], ipprotocol: ['inet', 'inet6', 'inet46'], protocol: ['any', 'TCP', 'UDP', 'TCP/UDP', 'ICMP'], interface: ['wan', 'lan'], enabled: ['1', '0'], log: ['1', '0'], quick: ['1', '0'] };
+    let lists = 0;
     function editTemplate(t, from) {
         const w = window.bastionDialog(t ? 'Vorlage ändern' : 'Neue Vorlage', 'wide'), start = t ?? from, name = input(start?.name ?? '', { max: 100 }), about = input(start?.description ?? '', { max: 500 }), box = el('div', 'opn-items'), items = [];
-        for (const i of start.items) {
-            const fields = i.values.map(v => { const c = input(v.value, v.value.includes('\n') ? { lines: 4, mono: true } : {}); return [v.key, v.label, c]; }), one = { area: i.area, hidden: i.hidden, fields };
-            const row = el('details', null, el('summary', null, el('span', 'muted', i.label), ' ', raw('strong', null, i.name), el('span', 'remote-spacer'), iconButton(Trash, 'Aus der Vorlage nehmen', () => { items.splice(items.indexOf(one), 1); row.remove(); }, 'small')), el('div', 'mt-form', ...fields.map(([, label, c]) => field(label, c))));
-            items.push(one); box.append(row);
+        const none = el('p', 'muted', 'Noch kein Eintrag. Wähle unten einen Bereich.'), sync = () => { none.hidden = items.length > 0; };
+        /** fresh = gerade von Hand angelegt: Was leer bleibt, kommt nicht in die Vorlage. */
+        function add(i, fresh) {
+            const fields = i.values.map(v => {
+                const c = input(v.value, v.value.includes('\n') || v.key === 'content' ? { lines: 4, mono: true } : {});
+                if (fresh && Common[v.key] && c.matches('input')) { const l = el('datalist', null, ...Common[v.key].map(o => new Option(o, o))); l.id = `opn-common-${++lists}`; c.setAttribute('list', l.id); w.content.append(l); }
+                return [v.key, v.label, c];
+            });
+            const one = { area: i.area, hidden: i.hidden, fields, fresh };
+            const row = el('details', null, el('summary', null, el('span', 'muted', i.label), ' ', raw('strong', null, i.name), el('span', 'remote-spacer'), iconButton(Trash, 'Aus der Vorlage nehmen', () => { items.splice(items.indexOf(one), 1); row.remove(); sync(); }, 'small')), el('div', 'mt-form', ...fields.map(([, label, c]) => field(label, c))));
+            items.push(one); box.append(row); sync();
+            if (fresh) { row.open = true; row.scrollIntoView({ block: 'nearest' }); fields.find(([key]) => key !== 'enabled')?.[2].focus(); }
         }
-        const holders = el('p', 'muted fine', el('span', null, 'Diese Platzhalter setzt Bastion je Firewall ein:'), ' ', raw('span', 'mono', data.holders.map(h => `{{${h}}}`).join(' ')), el('br'), el('span', null, 'Jeder andere Name, etwa {{WLAN-Netz}}, wird beim Anwenden abgefragt. So stehen keine Kennwörter in der Vorlage.'));
-        w.content.append(field('Name', name), field('Beschreibung', about), el('h4', null, 'Einträge'), box, holders);
+        for (const i of start?.items ?? []) add(i, false);
+        const area = select(data.areas.map(a => [a.key, `${bastionSay(a.group)}: ${bastionSay(a.label)}`]), 'rules');
+        area.dataset.search = ''; area.translate = false; area.setAttribute('aria-label', 'Bereich'); area.dataset.noDraft = area.dataset.noDirty = '';
+        const more = button('Eintrag hinzufügen', 'secondary', () => { const a = data.areas.find(a => a.key === area.value); add({ area: a.key, label: a.label, name: '', hidden: a.hidden, values: a.fields.map(f => ({ ...f, value: f.key === 'enabled' ? '1' : '' })) }, true); });
+        const holders = el('p', 'muted fine', el('span', null, 'Trag Werte so ein, wie die OPNsense sie speichert, Ja und Nein sind 1 und 0. Leere Felder eines neuen Eintrags bleiben, wie die Firewall sie vorgibt.'), el('br'), el('span', null, 'Diese Platzhalter setzt Bastion je Firewall ein:'), ' ', raw('span', 'mono', data.holders.map(h => `{{${h}}}`).join(' ')), el('br'), el('span', null, 'Jeder andere Name, etwa {{WLAN-Netz}}, wird beim Anwenden abgefragt. So stehen keine Kennwörter in der Vorlage.'));
+        w.content.append(field('Name', name), field('Beschreibung', about), el('h4', null, 'Einträge'), none, box, el('div', 'opn-add', area, more), holders); sync();
         w.ok.textContent = 'Speichern'; w.ok.type = 'submit';
         w.ok.addEventListener('click', async () => {
+            const list = items.map(i => ({ Area: i.area, Values: { ...i.hidden, ...Object.fromEntries(i.fields.map(([key, , c]) => [key, c.value.trim()]).filter(([, v]) => v || !i.fresh)) }, filled: !i.fresh || i.fields.some(([key, , c]) => key !== 'enabled' && c.value.trim()) }));
+            if (list.some(i => !i.filled)) { window.bastionToast('Ein neuer Eintrag ist noch leer. Füll ihn aus oder nimm ihn aus der Vorlage.', 'error'); return; }
             w.ok.disabled = true;
-            const r = await post('Template', { Id: t?.id ?? null, Name: name.value, Description: about.value, Items: items.map(i => ({ Area: i.area, Values: { ...i.hidden, ...Object.fromEntries(i.fields.map(([key, , c]) => [key, c.value.trim()])) } })) });
+            const r = await post('Template', { Id: t?.id ?? null, Name: name.value, Description: about.value, Items: list.map(({ Area, Values }) => ({ Area, Values })) });
             w.ok.disabled = false; if (say(r)) { w.d.close(); load(); }
         });
-    }
-    function newTemplate() {
-        const w = window.bastionDialog('Neue Vorlage'); w.ok.remove();
-        w.content.append(el('p', 'muted', 'Fertige Vorlagen zum Anpassen. Für eigene öffnest du eine Firewall, markierst dort Einträge und wählst „Als Vorlage speichern“.'));
-        const list = el('div', 'mta-samples', ...data.samples.map(s => { const b = el('button', 'mta-sample', el('strong', null, bastionSay(s.name)), el('small', 'muted', bastionSay(s.description))); b.type = 'button'; b.addEventListener('click', () => { w.d.close(); editTemplate(null, { ...s, name: bastionSay(s.name), description: bastionSay(s.description) }); }); return b; })), find = finder(list);
-        w.content.append(find.box, list); find.box.control.focus();
     }
 
     // ---- Seite ----

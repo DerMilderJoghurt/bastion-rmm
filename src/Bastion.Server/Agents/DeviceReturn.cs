@@ -205,6 +205,8 @@ public sealed class DeviceReturn(BastionDbContext db, AgentConnectionTracker tra
                 system_hostname = COALESCE(o.system_hostname, n.system_hostname)
             FROM agents n WHERE o.id = {to} AND n.id = {from};
             UPDATE maintenance_periods SET agent_id = {to} WHERE agent_id = {from};
+            UPDATE maintenance_window_devices d SET agent_id = {to} WHERE d.agent_id = {from}
+                AND NOT EXISTS (SELECT 1 FROM maintenance_window_devices x WHERE x.window_id = d.window_id AND x.agent_id = {to});
             UPDATE agent_availability SET agent_id = {to}, end_utc = COALESCE(end_utc, GREATEST(start_utc, now())) WHERE agent_id = {from};
             UPDATE audit_log SET agent_id = {to} WHERE agent_id = {from};
             UPDATE device_links SET agent_id = {to} WHERE agent_id = {from};

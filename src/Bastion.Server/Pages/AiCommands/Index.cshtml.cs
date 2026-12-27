@@ -2,6 +2,7 @@ using Bastion.Server.Agents;
 using Bastion.Server.Commands;
 using Bastion.Server.Data;
 using Bastion.Server.Languages;
+using Bastion.Server.Templates;
 using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.Mvc;
@@ -15,7 +16,7 @@ namespace Bastion.Server.Pages.AiCommands;
 /// Was ein KI-Programm sieht und darf, entscheidet <see cref="AiCommandService"/>.
 /// </summary>
 [RequirePermission(Permissions.CommandsRun)]
-public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, AiCommandService commands, TimeProvider time) : PageModel
+public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, AiCommandService commands, TemplateStore templates, TimeProvider time) : PageModel
 {
     /// <param name="Shell">Womit das Windows-Skript läuft.</param>
     public sealed record Row(Guid Id, string Name, [property: AsIs] string Description, bool AiAllowed, bool Changes, int Seconds, [property: AsIs] string WindowsShell, [property: AsIs] string Windows, [property: AsIs] string Linux, [property: AsIs] string Mac, DateTimeOffset UpdatedUtc, [property: AsIs] string UpdatedBy)
@@ -33,7 +34,8 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, AiCom
     public sealed record Shown(bool Ok, Guid Id, string Name, Guid Device, string Hostname, Guid? Command, string Shell, bool Changes, [property: AsIs] string By, DateTimeOffset StartedUtc, string State, string? Hint,
         int? ExitCode, string? Problem, bool TimedOut, double Seconds, [property: AsIs] string Output, [property: AsIs] string Errors, bool Truncated, int Length, [property: AsIs] string? Script);
 
-    private sealed record Template(string Key, string Name, [property: AsIs] string Description, bool Changes, IEnumerable<string> Platforms, string WindowsShell, [property: AsIs] string Windows, [property: AsIs] string Linux, [property: AsIs] string Mac, bool Known);
+    private sealed record Template(string Key, string Name, [property: AsIs] string Description, bool Changes, IEnumerable<string> Platforms, string WindowsShell, [property: AsIs] string Windows, [property: AsIs] string Linux, [property: AsIs] string Mac, int Seconds, bool BuiltIn, bool Changed, bool Gone, bool Known);
+    private IReadOnlyList<(TemplateInfo Info, AiCommandInput Input)> _templates = [];
 
     public IReadOnlyList<Row> Rows { get; private set; } = [];
     public bool CanManage { get; private set; }
@@ -45,6 +47,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, AiCom
     {
         CanManage = await CanManageAsync(ct);
         Rows = [.. (await commands.Visible.AsNoTracking().OrderBy(c => c.Name).ToListAsync(ct)).Select(Row.Of)];
+        if (CanManage) _templates = await templates.CommandsAsync(ct, gone: true);
     }
 
     public async Task<IActionResult> OnGetCommandAsync(Guid id, CancellationToken ct)
@@ -89,14 +92,21 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, AiCom
         return gone.Count == 0 ? Answer(false, commands.Unknown) : Answer(true, gone.Count == 1 ? $"„{gone[0].Name}“ gelöscht." : $"{gone.Count} KI-Befehle gelöscht.");
     }
 
-    /// <summary>Übernimmt mitgelieferte Vorlagen als eigene Befehle. Was es unter dem Namen schon gibt, bleibt.</summary>
+    /// <summary>Übernimmt Vorlagen als Befehle. Was es unter dem Namen schon gibt, bleibt.</summary>
     public async Task<IActionResult> OnPostTemplatesAsync(string? keys, CancellationToken ct)
     {
         if (!await CanManageAsync(ct)) return Forbid();
         var wanted = (keys ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
         var added = 0;
-        foreach (var t in AiCommandTemplate.List.Where(t => wanted.Contains(t.Key))) if ((await commands.SaveAsync(null, t.Input(Texts.Say), ct)).Command is not null) added++;
-        return added == 0 ? Answer(false, "Diese Befehle gibt es schon.") : Answer(true, added == 1 ? "Ein KI-Befehl angelegt." : $"{added} KI-Befehle angelegt.");
+        var chosen = (await templates.CommandsAsync(ct)).Where(t => wanted.Contains(t.Info.Key)).ToList();
+        if (chosen.Count == 0) return Answer(false, "Die Vorlage gibt es nicht mehr.");
+        string? problem = null;
+        foreach (var t in chosen)
+        {
+            var (command, wrong) = await commands.SaveAsync(null, t.Input, ct);
+            if (command is null) problem ??= wrong; else added++;
+        }
+        return added == 0 ? Answer(false, problem!) : Answer(true, added == 1 ? "Ein KI-Befehl angelegt." : $"{added} KI-Befehle angelegt.");
     }
 
     // ---- Ausführen ----
@@ -167,6 +177,6 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, AiCom
 
     // ---- Für die Seite ----
     public string RowsJson => Texts.Json(Rows);
-    public string TemplatesJson => Texts.Json(AiCommandTemplate.List.Select(t => (Template: t, Name: Texts.Say(t.Name))).Select(t => new Template(t.Template.Key, t.Name, Texts.Say(t.Template.Description), t.Template.Changes, t.Template.Platforms, t.Template.WindowsShell,
-        t.Template.Windows, t.Template.Linux, t.Template.Mac, Rows.Any(r => r.Name.Equals(t.Name, StringComparison.OrdinalIgnoreCase)))));
+    public string TemplatesJson => Texts.Json(_templates.Select(t => new Template(t.Info.Key, t.Info.Name, t.Info.Hint, t.Input.Changes, AiCommandTemplate.Platforms(t.Input), t.Input.WindowsShell ?? ScriptShells.PowerShell,
+        t.Input.Windows ?? "", t.Input.Linux ?? "", t.Input.Mac ?? "", t.Input.Seconds ?? ScriptResultDto.DefaultSeconds, t.Info.BuiltIn, t.Info.Changed, t.Info.Gone, Rows.Any(r => r.Name.Equals(t.Info.Name, StringComparison.OrdinalIgnoreCase)))));
 }

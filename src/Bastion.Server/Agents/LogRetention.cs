@@ -94,7 +94,7 @@ public sealed class LogRetention
         {
             // Der letzte Zeitraum eines Geräts bleibt: Daran hängt, ob es seitdem heruntergefahren ist oder fehlt.
             Availability => Both(Run(db.Availability.Where(x => x.EndUtc != null && x.EndUtc < limit && db.Availability.Any(o => o.AgentId == x.AgentId && o.StartUtc > x.StartUtc))),
-                () => Run(db.MaintenancePeriods.Where(x => x.EndUtc < limit))),
+                () => Both(Run(db.MaintenancePeriods.Where(x => x.EndUtc < limit)), () => Run(db.MaintenanceWindows.Where(w => w.EndedUtc < limit || w.Kind == Customers.MaintenanceWindows.Once && w.EndUtc < limit)))),
             Activity => Both(Run(db.AuditLog.Where(x => x.TimeUtc < limit)), () => Run(db.WorkTimes.Where(x => x.StartUtc < limit && (x.EndUtc != null || x.Unknown)))),
             Logins => Run(db.LoginAttempts.Where(x => x.AtUtc < limit)),
             Updates => Run(db.UpdateEvents.Where(x => x.AtUtc < limit)),

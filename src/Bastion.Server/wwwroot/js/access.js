@@ -58,5 +58,5 @@
             if (next.dataset.running) setTimeout(again, 3000);
         } catch { }
     };
-    if (find(document).dataset.running || document.querySelector('[data-toast="ok"]')) setTimeout(again, 2000);
+    if (find(document).dataset.running || find(document).dataset.missing) setTimeout(again, 2000);
 })();

@@ -102,7 +102,8 @@ public sealed class Notifier(IHttpClientFactory http, IDataProtectionProvider pr
     public void Send(Notification message) { if (_settings.Any && !demo.Enabled) _queue.Writer.TryWrite(message); }
 
     /// <summary>Schickt sofort und sagt je Weg, was dabei herauskam.</summary>
-    public async Task<IReadOnlyDictionary<string, string?>> SendNowAsync(Notification message, CancellationToken ct)
+    /// <param name="only">Nur dieser Weg (webhook, telegram oder mail, ab 0.97.2), sonst alle eingeschalteten.</param>
+    public async Task<IReadOnlyDictionary<string, string?>> SendNowAsync(Notification message, CancellationToken ct, string? only = null)
     {
         var settings = _settings;
         // Nachrichten gehen an alle Techniker, deshalb in der Vorgabe für die Oberfläche und nicht in der Sprache dessen, der sie auslöst.
@@ -111,10 +112,10 @@ public sealed class Notifier(IHttpClientFactory http, IDataProtectionProvider pr
         try { Texts.Current = new(language, DateStyle.For(languages.DefaultDates.Length > 0 ? languages.DefaultDates : null, language)); message = message with { Title = $"{brand.Name}: {Texts.Say(message.Title)}", Message = string.Join('\n', message.Message.Split('\n').Select(Texts.Say)) }; }
         finally { Texts.Current = before; }
         Dictionary<string, string?> results = [];
-        if (settings.Webhook) results["Webhook"] = await TryAsync(() => WebhookAsync(settings, message, ct), ct);
-        if (settings.Telegram) results["Telegram"] = await TryAsync(() => TelegramAsync(settings, message, ct), ct);
-        if (settings.Mail) results["E-Mail"] = await TryAsync(() => MailAsync(settings, message, ct), ct);
-        if (settings == _settings) _last = results.ToDictionary(r => r.Key, r => (time.GetUtcNow(), r.Value));
+        if (settings.Webhook && only is null or "webhook") results["Webhook"] = await TryAsync(() => WebhookAsync(settings, message, ct), ct);
+        if (settings.Telegram && only is null or "telegram") results["Telegram"] = await TryAsync(() => TelegramAsync(settings, message, ct), ct);
+        if (settings.Mail && only is null or "mail") results["E-Mail"] = await TryAsync(() => MailAsync(settings, message, ct), ct);
+        if (settings == _settings) _last = _last.Where(l => !results.ContainsKey(l.Key)).Concat(results.Select(r => KeyValuePair.Create(r.Key, (time.GetUtcNow(), r.Value)))).ToDictionary();
         return results;
     }
 

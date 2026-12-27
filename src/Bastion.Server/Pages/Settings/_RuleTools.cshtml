@@ -1,0 +1,14 @@
+@model Bastion.Server.Pages.Settings.RuleTools
+@inherits TextView<TModel>
+@using Bastion.Server.Pages.Settings
+<div class="set-tools">
+    @if (Model.Levels.Length > 1) {
+    <div class="set-seg" role="group" aria-label="Ebene" data-ui-levels>
+        @foreach (var level in Model.Levels) { <button type="button" data-level="@level" aria-pressed="@(level == Model.Levels[0] ? "true" : "false")">@RuleTools.Label(level)</button> }
+    </div>
+    }
+    <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+        <input type="search" placeholder="Suchen" data-ui-search aria-label="In dieser Liste suchen" /></label>
+    @if (Model.Tags.Count > 0) { <select class="select" data-pick data-ui-tag aria-label="Kunden-Tag"><option value="">Alle Tags</option>@foreach (var t in Model.Tags) { <option value="@t">@t</option> }</select> }
+    <label class="asg-switch push" data-ui-only><input type="checkbox" role="switch" data-ui-own-only data-no-draft /><span class="asg-switch-track"></span> Nur eigene Regeln</label>
+</div>

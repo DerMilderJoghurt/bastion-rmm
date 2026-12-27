@@ -1,7 +1,7 @@
 @model Bastion.Server.Assignments.WhenPick
 @* Wann etwas Wiederkehrendes läuft (ab 0.70.4): jederzeit, im Zeitfenster oder zur festen Uhrzeit. Die Bedienung steht in when.js, die Auswertung in WhenPick. *@
 <div class="when-rows" data-when data-every="@Model.Every">
-    <div class="limit-row"><span><strong>Uhrzeit</strong><span class="muted fine">@(Model.Window ? "Entweder ein Zeitfenster oder eine feste Uhrzeit. " : "")Es gilt die Zeitzone für Zeitpläne des Geräts (Einstellungen, Sprache &amp; Zeit). Eine feste Uhrzeit geht ab täglichem Abstand, die Geräte beginnen um wenige Minuten versetzt.</span></span>
+    <div class="limit-row"><span><strong>Uhrzeit</strong><span class="explain">@(Model.Window ? "Entweder ein Zeitfenster oder eine feste Uhrzeit. " : "")Es gilt die Zeitzone für Zeitpläne des Geräts (Einstellungen, Sprache &amp; Zeit). Eine feste Uhrzeit geht ab täglichem Abstand, die Geräte beginnen um wenige Minuten versetzt.</span></span>
         <span class="when-pick">
             <select name="when" aria-label="Uhrzeit">
                 <option value="any" selected="@(Model.Mode == "any")">Jederzeit</option>
@@ -14,7 +14,7 @@
             }
             <span class="scan-window" data-when-fixed hidden="@(Model.Mode != "fixed")"><input type="time" name="at" value="@Model.Time" aria-label="Uhrzeit" /> Uhr</span>
         </span></div>
-    <label class="ui-switch" data-when-catch hidden="@(Model.Mode != "fixed")"><span><strong>Nachholen, sobald das Gerät online ist</strong><span class="muted fine">War das Gerät zur Uhrzeit aus, geht es los, sobald es sich wieder meldet. Ausgeschaltet wartet es bis zum nächsten Tag zur selben Uhrzeit.</span></span>
+    <label class="ui-switch" data-when-catch hidden="@(Model.Mode != "fixed")"><span><strong>Nachholen, sobald das Gerät online ist</strong><span class="explain">War das Gerät zur Uhrzeit aus, geht es los, sobald es sich wieder meldet. Ausgeschaltet wartet es bis zum nächsten Tag zur selben Uhrzeit.</span></span>
         <span class="asg-switch"><input type="checkbox" role="switch" name="catchUp" value="true" checked="@Model.CatchUp" /><span class="asg-switch-track"></span></span></label>
 </div>
 <script src="~/js/when.js" asp-append-version="true"></script>

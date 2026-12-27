@@ -1,0 +1,16 @@
+@model (string Target, bool CanEdit)
+@* Alle Wartungen eines Geräts (ab 0.97.2): Reiter „Wartung“ am Gerät und Karte am Netzwerkgerät. Die Zeilen zeichnet maintenances.js. *@
+<section class="card block" data-maint-list="@Model.Target" data-maint-mode="device" data-maint-edit="@(Model.CanEdit ? "1" : "0")">
+    <div class="block-head">
+        <h2 class="block-title"><span class="block-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z" /></svg></span>Wartung</h2>
+        <span class="remote-spacer"></span>
+        @if (Model.CanEdit) { <button type="button" class="button small" data-maint-new="@Model.Target"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> Wartungsmodus setzen</button> }
+    </div>
+    <p class="muted mt-intro">Alle Wartungsfenster, in denen dieses Gerät geplant, aktiv oder abgeschlossen ist. Neueste zuerst.</p>
+    <div class="table-scroll">
+        <table class="devices dev-table mt-table" data-cols="device-maintenances">
+            <thead><tr><th>Name</th><th>Typ</th><th>Herkunft</th><th>Beginn <small class="muted" data-maint-zone></small></th><th>Ende <small class="muted" data-maint-zone></small></th><th>Status</th><th data-filter="off">Aktionen</th></tr></thead>
+            <tbody></tbody>
+        </table>
+    </div>
+</section>

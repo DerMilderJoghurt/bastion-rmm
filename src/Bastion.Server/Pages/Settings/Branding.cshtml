@@ -11,50 +11,38 @@
     string Tray(bool onDark) => Brand.Url(onDark ? BrandImages.TrayDark : BrandImages.TrayLight) ?? Brand.Url(onDark ? BrandImages.TrayLight : BrandImages.TrayDark) ?? BrandSettings.DefaultLogo;
     var now = DateTime.Now;
 }
-@functions {
-    private static string Mark(string tab) => tab switch
-    {
-        BrandingModel.Agent => "M3 4h18v12H3zM8 20h8M12 16v4",
-        BrandingModel.Login => "M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M4 12h10M10 8l4 4-4 4",
-        _ => "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c5 5.5 5 12.5 0 18M12 3c-5 5.5-5 12.5 0 18",
-    };
-}
-<div class="page-head"><div><h1>Branding</h1><p class="muted">Name, Farbe und Logo deiner Firma. Was leer bleibt, zeigt weiter Bastion.</p></div></div>
-<nav class="tabs" aria-label="Branding">
-    @foreach (var (key, label) in new[] { (BrandingModel.Web, "Weboberfläche"), (BrandingModel.Agent, "Agent"), (BrandingModel.Login, "Anmeldeseite") })
-    {
-        <a href="/settings/branding@(key == BrandingModel.Web ? "" : "?tab=" + key)" class="@(Model.Tab == key ? "active" : "")"><svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="@Mark(key)" /></svg>@label</a>
-    }
-</nav>
+<div class="page-head set-head"><div><h1>Branding</h1><p>Name, Farbe und Logo deiner Firma. Was leer bleibt, zeigt weiter Bastion.</p></div>
+    <div class="head-actions"><button type="submit" form="brand-reset" class="button secondary">Alles auf Standard</button></div>
+    <nav class="tabs" aria-label="Branding">
+        @foreach (var (key, label) in new[] { (BrandingModel.Web, "Weboberfläche"), (BrandingModel.Agent, "Agent"), (BrandingModel.Login, "Anmeldeseite") })
+        {
+            <a href="/settings/branding@(key == BrandingModel.Web ? "" : "?tab=" + key)" class="@(Model.Tab == key ? "active" : "")">@label</a>
+        }
+    </nav></div>
 
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
 @if (Model.Error is not null) { <div class="notice" data-toast="error">@Model.Error</div> }
 
 @if (Model.Tab == BrandingModel.Agent)
 {
-    <form method="post" asp-page-handler="Agent" asp-route-tab="agent" enctype="multipart/form-data" class="company-form" data-draft="branding-agent" data-brand-form>
-        <section class="card block">
-            <h2 class="block-title">Agent-Fenster</h2>
-            <div class="brand-pair">
-                <label class="field">Fenstertitel
-                    <span class="brand-input"><input name="agentTitle" value="@t.AgentTitle" maxlength="@BrandTexts.MaxName" placeholder="@BrandSettings.DefaultAgentTitle" autocomplete="off" data-brand-text="agent" /></span>
-                    <span class="muted fine">Auch der Text beim Darüberfahren über das Symbol neben der Uhr und der Name der Verknüpfungen.</span>
-                </label>
-                <label class="field">Untertitel
-                    <span class="brand-input"><input name="agentSubtitle" value="@t.AgentSubtitle" maxlength="@BrandTexts.MaxSubtitle" placeholder="Ohne Untertitel" autocomplete="off" data-brand-text="agent-sub" /></span>
-                </label>
+    <form method="post" asp-page-handler="Agent" asp-route-tab="agent" enctype="multipart/form-data" class="set-form" data-draft="branding-agent" data-brand-form>
+        <div class="set-side">
+            <div class="set-stack">
+                <section class="card set-sec">
+                    <header><div><h2>Agent-Fenster</h2><span class="explain">Hat ein Kunde ein eigenes Logo oder eine eigene Farbe, gehen diese bei Abfrage, Meldung, Nachricht und Chat vor. Gilt ab Agent 0.77.0.</span></div></header>
+                    <label class="limit-row"><span><strong>Fenstertitel</strong><span class="explain">Auch der Text beim Darüberfahren über das Symbol neben der Uhr und der Name der Verknüpfungen.</span></span>
+                        <span class="brand-input set-field-box"><input name="agentTitle" value="@t.AgentTitle" maxlength="@BrandTexts.MaxName" placeholder="@BrandSettings.DefaultAgentTitle" autocomplete="off" data-brand-text="agent" /></span></label>
+                    <label class="limit-row"><span><strong>Untertitel</strong></span>
+                        <span class="brand-input set-field-box"><input name="agentSubtitle" value="@t.AgentSubtitle" maxlength="@BrandTexts.MaxSubtitle" placeholder="Ohne Untertitel" autocomplete="off" data-brand-text="agent-sub" /></span></label>
+                </section>
+                <section class="card set-sec">
+                    <header><div><h2>Symbol neben der Uhr</h2><p>Quadratisches PNG, am besten 256 × 256 Pixel. Ohne eigenes Symbol gilt das von Bastion.</p></div></header>
+                    <partial name="_BrandImage" model='new BrandingModel.Slot(BrandImages.TrayDark, "Für dunkle Taskleiste", BrandSettings.DefaultLogo, "image/png", false)' />
+                    <partial name="_BrandImage" model='new BrandingModel.Slot(BrandImages.TrayLight, "Für helle Taskleiste", BrandSettings.DefaultLogo, "image/png", true)' />
+                </section>
             </div>
-        </section>
-        <section class="card block">
-            <h2 class="block-title">Symbol neben der Uhr</h2>
-            <div class="brand-pair">
-                <partial name="_BrandImage" model='new BrandingModel.Slot(BrandImages.TrayDark, "Für dunkle Taskleiste", BrandSettings.DefaultLogo, "image/png", false)' />
-                <partial name="_BrandImage" model='new BrandingModel.Slot(BrandImages.TrayLight, "Für helle Taskleiste", BrandSettings.DefaultLogo, "image/png", true)' />
-            </div>
-            <p class="muted fine">Quadratisches PNG, am besten 256 × 256 Pixel. Ohne eigenes Symbol gilt das von Bastion.</p>
-        </section>
-        <section class="card block">
-            <h2 class="block-title">Vorschau</h2>
+            <section class="card set-sec">
+                <header><div><h2>Vorschau</h2></div></header>
             <div class="brand-window" data-theme="dark" aria-hidden="true">
                 <div class="brand-window-bar"><img src="@Tray(true)" alt="" data-brand-show="@BrandImages.TrayDark" /><span data-brand-echo="agent" data-empty="@BrandSettings.DefaultAgentTitle">@agentTitle</span><span class="brand-window-buttons">—&ensp;☐&ensp;✕</span></div>
                 <div class="brand-window-body"><img src="@Tray(true)" alt="" data-brand-show="@BrandImages.TrayDark" />
@@ -67,16 +55,28 @@
                         <svg viewBox="0 0 24 24"><path d="M3 9.5a13 13 0 0 1 18 0M6.5 13a8 8 0 0 1 11 0M10 16.5a3 3 0 0 1 4 0" /></svg><span>@now.ToString("HH:mm")<br />@now.ToString("dd.MM.yyyy")</span></div>
                 }
             </div>
-            <p class="muted fine">Hat ein Kunde ein eigenes Logo oder eine eigene Farbe, gehen diese bei Abfrage, Meldung, Nachricht und Chat vor. Gilt ab Agent 0.77.0.</p>
-        </section>
-        <partial name="_BrandActions" />
+            </section>
+        </div>
     </form>
 }
 else if (Model.Tab == BrandingModel.Login)
 {
-    <form method="post" asp-page-handler="Login" asp-route-tab="login" enctype="multipart/form-data" class="company-form" data-draft="branding-login" data-brand-form>
-        <section class="card block" data-brand-image="@BrandImages.Login" data-fallback="">
-            <h2 class="block-title">Vorschau</h2>
+    <form method="post" asp-page-handler="Login" asp-route-tab="login" enctype="multipart/form-data" class="set-form" data-draft="branding-login" data-brand-form>
+        <div class="set-side">
+            <section class="card set-sec">
+                <header><div><h2>Hintergrund</h2></div></header>
+                <div class="limit-row" data-brand-image="@BrandImages.Login" data-fallback=""><span><strong>Eigenes Bild</strong><span class="muted fine">PNG, JPEG oder WEBP, höchstens 5 MB. Das Bild ist ohne Anmeldung sichtbar.</span></span>
+                    <span class="set-ctl">
+                        <button type="button" class="icon-button" data-brand-clear hidden="@(Brand.Url(BrandImages.Login) is null)" aria-label="Bild zurücksetzen" data-tip="Auf Standard zurücksetzen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M4.5 10a8 8 0 1 1-.5 4" /></svg></button>
+                        <button type="button" class="button secondary" data-brand-choose><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V9M7 13l5-5 5 5M4 4h16" /></svg> Bild ersetzen</button>
+                        <input type="file" name="@BrandImages.Login" accept="image/png,image/jpeg,image/webp" data-brand-file hidden />
+                        <input type="hidden" name="drop" value="@BrandImages.Login" data-brand-drop disabled />
+                    </span></div>
+                <label class="limit-row"><span><strong>Deckkraft des Anmeldefensters</strong><span class="explain">Mindestens @BrandTexts.MinOpacity %, damit die Felder lesbar bleiben. Zu sehen ist sie nur mit einem eigenen Bild.</span></span>
+                    <span class="set-ctl"><output class="set-unit" data-brand-opacity>@t.Opacity %</output><input type="range" name="opacity" class="brand-range" min="@BrandTexts.MinOpacity" max="@BrandTexts.Solid" step="1" value="@t.Opacity" aria-label="Deckkraft des Anmeldefensters in Prozent" /></span></label>
+            </section>
+            <section class="card set-sec">
+                <header><div><h2>Vorschau</h2></div></header>
             <div class="brand-login" data-brand-login aria-hidden="true" style="--login-solid:@(t.Opacity)%;@(Brand.Url(BrandImages.Login) is { } image ? $"background-image:url('{image}')" : "")">
                 <div class="login">
                     <div class="login-brand"><partial name="_BrandLogo" model="32" /><strong>@Brand.Name</strong></div>
@@ -86,69 +86,43 @@ else if (Model.Tab == BrandingModel.Login)
                     <span class="brand-login-button">Anmelden</span>
                 </div>
             </div>
-            <div class="brand-pick">
-                <button type="button" class="button secondary" data-brand-choose><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V9M7 13l5-5 5 5M4 4h16" /></svg> Bild ersetzen</button>
-                <button type="button" class="icon-button" data-brand-clear hidden="@(Brand.Url(BrandImages.Login) is null)" aria-label="Bild zurücksetzen" data-tip="Auf Standard zurücksetzen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M4.5 10a8 8 0 1 1-.5 4" /></svg></button>
-                <input type="file" name="@BrandImages.Login" accept="image/png,image/jpeg,image/webp" data-brand-file hidden />
-                <input type="hidden" name="drop" value="@BrandImages.Login" data-brand-drop disabled />
-                <span class="muted fine">PNG, JPEG oder WEBP, höchstens 5 MB. Das Bild ist ohne Anmeldung sichtbar.</span>
-            </div>
-        </section>
-        <section class="card block">
-            <h2 class="block-title">Deckkraft des Anmeldefensters <output class="muted" data-brand-opacity>@t.Opacity %</output></h2>
-            <input type="range" name="opacity" class="brand-range" min="@BrandTexts.MinOpacity" max="@BrandTexts.Solid" step="1" value="@t.Opacity" aria-label="Deckkraft des Anmeldefensters in Prozent" />
-            <p class="muted fine">Mindestens @BrandTexts.MinOpacity %, damit die Felder lesbar bleiben. Zu sehen ist sie nur mit einem eigenen Bild.</p>
-        </section>
-        <partial name="_BrandActions" />
+            </section>
+        </div>
     </form>
 }
 else
 {
-    <form method="post" asp-page-handler="Web" enctype="multipart/form-data" class="company-form" data-draft="branding-web" data-brand-form>
-        <section class="card block">
-            <h2 class="block-title">Name und Farben</h2>
-            <div class="brand-pair">
-                <label class="field">Name
-                    <span class="brand-input"><input name="name" value="@t.Name" maxlength="@BrandTexts.MaxName" placeholder="@BrandSettings.DefaultName" autocomplete="off" data-brand-text="name" /></span>
-                    <span class="muted fine">Steht oben links, im Browser-Tab und auf der Anmeldeseite.</span>
-                </label>
-                <label class="field">Untertitel
-                    <span class="brand-input"><input name="subtitle" value="@t.Subtitle" maxlength="@BrandTexts.MaxSubtitle" placeholder="@BrandSettings.DefaultSubtitle" autocomplete="off" data-brand-text="subtitle" /></span>
-                </label>
-                <div class="field">
-                    <label for="brand-accent">Akzentfarbe</label>
-                    <span class="brand-input brand-color"><input type="color" value="@(t.Color.Length > 0 ? t.Color : BrandSettings.DefaultColor)" data-brand-dot aria-label="Akzentfarbe wählen" />
-                        <input id="brand-accent" name="color" value="@t.Color.ToUpperInvariant()" maxlength="7" placeholder="@BrandSettings.DefaultColor.ToUpperInvariant()" pattern="#[0-9A-Fa-f]{6}" title="Farbe als #RRGGBB" autocomplete="off" data-brand-color /></span>
-                    <span class="muted fine">Für das helle und dunkle Design passt Bastion die Farbe selbst an, damit alles lesbar bleibt.</span>
-                </div>
+    <form method="post" asp-page-handler="Web" enctype="multipart/form-data" class="set-form" data-draft="branding-web" data-brand-form>
+        <div class="set-side">
+            <div class="set-stack">
+                <section class="card set-sec">
+                    <header><div><h2>Name</h2></div></header>
+                    <label class="limit-row"><span><strong>Name</strong><span class="muted fine">Oben links, im Browser-Tab und auf der Anmeldeseite</span></span>
+                        <span class="brand-input set-field-box"><input name="name" value="@t.Name" maxlength="@BrandTexts.MaxName" placeholder="@BrandSettings.DefaultName" autocomplete="off" data-brand-text="name" /></span></label>
+                    <label class="limit-row"><span><strong>Untertitel</strong></span>
+                        <span class="brand-input set-field-box"><input name="subtitle" value="@t.Subtitle" maxlength="@BrandTexts.MaxSubtitle" placeholder="@BrandSettings.DefaultSubtitle" autocomplete="off" data-brand-text="subtitle" /></span></label>
+                </section>
+                <section class="card set-sec">
+                    <header><div><h2>Farben</h2><span class="explain">Karten, Seitenleiste, Linien und Schrift rechnet Bastion aus dem Hintergrund aus. Leer bleibt alles wie bisher.</span></div></header>
+                <div class="limit-row"><span><strong>Akzentfarbe</strong><span class="explain">Für das helle und dunkle Design passt Bastion die Farbe selbst an, damit alles lesbar bleibt.</span></span>
+                    <span class="brand-input brand-color set-field-box"><input type="color" value="@(t.Color.Length > 0 ? t.Color : BrandSettings.DefaultColor)" data-brand-dot aria-label="Akzentfarbe wählen" />
+                        <input name="color" value="@t.Color.ToUpperInvariant()" maxlength="7" placeholder="@BrandSettings.DefaultColor.ToUpperInvariant()" pattern="#[0-9A-Fa-f]{6}" title="Farbe als #RRGGBB" aria-label="Akzentfarbe" autocomplete="off" data-brand-color /></span></div>
+                <div class="limit-row"><span><strong>Hintergrund im dunklen Design</strong><span class="explain">Zu helle Farben dunkelt Bastion ab, damit alles lesbar bleibt.</span></span>
+                    <span class="brand-input brand-color set-field-box"><input type="color" value="@(t.BackDark.Length > 0 ? t.BackDark : BrandSettings.DefaultBackDark)" data-brand-dot aria-label="Hintergrund im dunklen Design wählen" />
+                        <input name="backDark" value="@t.BackDark.ToUpperInvariant()" maxlength="7" placeholder="@BrandSettings.DefaultBackDark.ToUpperInvariant()" pattern="#[0-9A-Fa-f]{6}" title="Farbe als #RRGGBB" aria-label="Hintergrund im dunklen Design" autocomplete="off" data-brand-color /></span></div>
+                <div class="limit-row"><span><strong>Hintergrund im hellen Design</strong><span class="explain">Zu dunkle Farben hellt Bastion auf, damit alles lesbar bleibt.</span></span>
+                    <span class="brand-input brand-color set-field-box"><input type="color" value="@(t.BackLight.Length > 0 ? t.BackLight : BrandSettings.DefaultBackLight)" data-brand-dot aria-label="Hintergrund im hellen Design wählen" />
+                        <input name="backLight" value="@t.BackLight.ToUpperInvariant()" maxlength="7" placeholder="@BrandSettings.DefaultBackLight.ToUpperInvariant()" pattern="#[0-9A-Fa-f]{6}" title="Farbe als #RRGGBB" aria-label="Hintergrund im hellen Design" autocomplete="off" data-brand-color /></span></div>
+                </section>
+                <section class="card set-sec">
+                    <header><div><h2>Logo</h2><span class="explain">Es ist auch das Symbol im Browser-Tab. Gibt es nur eins, gilt es für beide Hintergründe.</span><p>Am besten quadratisch. SVG, PNG, JPEG oder WEBP, höchstens 2 MB.</p></div></header>
+                    <partial name="_BrandImage" model='new BrandingModel.Slot(BrandImages.LogoDark, "Für dunklen Hintergrund", BrandSettings.DefaultLogo, logos, false)' />
+                    <partial name="_BrandImage" model='new BrandingModel.Slot(BrandImages.LogoLight, "Für hellen Hintergrund", BrandSettings.DefaultLogo, logos, true)' />
+                </section>
             </div>
-            <div class="brand-pair brand-backs">
-                <div class="field">
-                    <label for="brand-backDark">Hintergrund im dunklen Design</label>
-                    <span class="brand-input brand-color"><input type="color" value="@(t.BackDark.Length > 0 ? t.BackDark : BrandSettings.DefaultBackDark)" data-brand-dot aria-label="Hintergrund im dunklen Design" />
-                        <input id="brand-backDark" name="backDark" value="@t.BackDark.ToUpperInvariant()" maxlength="7" placeholder="@BrandSettings.DefaultBackDark.ToUpperInvariant()" pattern="#[0-9A-Fa-f]{6}" title="Farbe als #RRGGBB" autocomplete="off" data-brand-color /></span>
-                    <span class="muted fine">Zu helle Farben dunkelt Bastion ab, damit alles lesbar bleibt.</span>
-                </div>
-                <div class="field">
-                    <label for="brand-backLight">Hintergrund im hellen Design</label>
-                    <span class="brand-input brand-color"><input type="color" value="@(t.BackLight.Length > 0 ? t.BackLight : BrandSettings.DefaultBackLight)" data-brand-dot aria-label="Hintergrund im hellen Design" />
-                        <input id="brand-backLight" name="backLight" value="@t.BackLight.ToUpperInvariant()" maxlength="7" placeholder="@BrandSettings.DefaultBackLight.ToUpperInvariant()" pattern="#[0-9A-Fa-f]{6}" title="Farbe als #RRGGBB" autocomplete="off" data-brand-color /></span>
-                    <span class="muted fine">Zu dunkle Farben hellt Bastion auf, damit alles lesbar bleibt.</span>
-                </div>
-            </div>
-            <p class="muted fine">Karten, Seitenleiste, Linien und Schrift rechnet Bastion aus dem Hintergrund aus. Leer bleibt alles wie bisher.</p>
-        </section>
-        <section class="card block">
-            <h2 class="block-title">Logo</h2>
-            <div class="brand-pair">
-                <partial name="_BrandImage" model='new BrandingModel.Slot(BrandImages.LogoDark, "Für dunklen Hintergrund", BrandSettings.DefaultLogo, logos, false)' />
-                <partial name="_BrandImage" model='new BrandingModel.Slot(BrandImages.LogoLight, "Für hellen Hintergrund", BrandSettings.DefaultLogo, logos, true)' />
-            </div>
-            <p class="muted fine">Am besten quadratisch. SVG, PNG, JPEG oder WEBP, höchstens 2 MB. Es ist auch das Symbol im Browser-Tab. Gibt es nur eins, gilt es für beide Hintergründe.</p>
-        </section>
-        <section class="card block">
-            <h2 class="block-title">Vorschau</h2>
-            <div class="brand-pair" aria-hidden="true">
+            <section class="card set-sec">
+                <header><div><h2>Vorschau</h2></div></header>
+            <div class="set-stack brand-samples" aria-hidden="true">
                 @foreach (var on in new[] { true, false })
                 {
                     <div class="brand-sample" data-theme="@(on ? "dark" : "light")" data-brand-sample>
@@ -158,8 +132,9 @@ else
                     </div>
                 }
             </div>
-        </section>
-        <partial name="_BrandActions" />
+        
+            </section>
+        </div>
     </form>
 }
 <form method="post" asp-page-handler="Reset" id="brand-reset" data-ask="Das ganze Branding auf Standard setzen? Name, Farben, Logos und Bilder in allen drei Reitern werden entfernt."></form>

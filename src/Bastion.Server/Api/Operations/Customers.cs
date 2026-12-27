@@ -77,11 +77,17 @@ public static partial class Operations
         Route("PUT", "/tags/color", "set_tag_color", TagTags, "Farbe eines Tags ändern", "/api/tags/color").Needs(P.TagsManage),
 
         // ---- Wartungsfenster ----
-        Page("GET", "/maintenance-windows/{kind}/{id}", "list_maintenance_windows", TagWindows, "Wartungsfenster eines Kunden, Standorts oder Geräts", "/MaintenanceWindows/Index").Needs(P.DevicesMaintenance).OneOf("kind", WindowKinds),
-        Page("POST", "/maintenance-windows/{kind}/{id}", "create_maintenance_window", TagWindows, "Wartungsfenster anlegen", "/MaintenanceWindows/Index", "Save").Needs(P.DevicesMaintenance).OneOf("kind", WindowKinds).Hide("window").Require("name", "start").About("days", WindowDays).About("start", WindowStart).About("minutes", WindowMinutes),
-        Page("PUT", "/maintenance-windows/{kind}/{id}/{window}", "update_maintenance_window", TagWindows, "Wartungsfenster ändern", "/MaintenanceWindows/Index", "Save").Needs(P.DevicesMaintenance).OneOf("kind", WindowKinds).Require("name", "start").About("days", WindowDays).About("start", WindowStart).About("minutes", WindowMinutes),
-        Page("PUT", "/maintenance-windows/{kind}/{id}/{window}/enabled", "toggle_maintenance_window", TagWindows, "Wartungsfenster ein- oder ausschalten", "/MaintenanceWindows/Index", "Toggle").Needs(P.DevicesMaintenance).OneOf("kind", WindowKinds),
-        Page("DELETE", "/maintenance-windows/{kind}/{id}/{window}", "delete_maintenance_window", TagWindows, "Wartungsfenster löschen", "/MaintenanceWindows/Index", "Delete").Needs(P.DevicesMaintenance).OneOf("kind", WindowKinds).Risky(),
+        Page("GET", "/maintenance-windows", "list_all_maintenance_windows", TagWindows, "Alle Wartungen mit Zeitraum, Herkunft und Status", "/Maintenances/Index", "List").Needs(P.DevicesView).Hide("kind", "id"),
+        Page("GET", "/maintenance-windows/{window}", "get_maintenance_window", TagWindows, "Eine Wartung mit allen betroffenen Geräten", "/Maintenances/Index", "One").Needs(P.DevicesView),
+        Page("GET", "/maintenance-windows/export", "export_maintenance_windows", TagWindows, "Alle Wartungen als CSV-Datei", "/Maintenances/Index", "Export").Needs(P.DevicesView).Hide("kind", "id").File(),
+        Page("GET", "/maintenance-windows/{kind}/{id}", "list_maintenance_windows", TagWindows, "Wartungen eines Kunden, Standorts oder Geräts", "/Maintenances/Index", "List").Needs(P.DevicesView).OneOf("kind", WindowKinds),
+        Window(Page("POST", "/maintenance-windows/{kind}/{id}", "create_maintenance_window", TagWindows, "Wartung für einen Kunden, Standort oder ein Gerät anlegen", "/Maintenances/Index", "Create")).OneOf("kind", WindowKinds).Hide("devices").Require("name"),
+        Window(Page("POST", "/maintenance-windows", "create_devices_maintenance_window", TagWindows, "Wartung für mehrere bestimmte Geräte anlegen", "/Maintenances/Index", "Create")).Hide("kind", "id").Require("name", "devices").About("devices", "Ids der Geräte und Netzwerkgeräte, mit Komma getrennt."),
+        Window(Page("PUT", "/maintenance-windows/{window}", "update_maintenance_window", TagWindows, "Wartung ändern", "/Maintenances/Index", "Save")).Require("name").Hint("Ohne Angaben zum Zeitraum bleiben die Zeiten, wie sie sind. Sonst ersetzen sie die bisherigen ganz."),
+        Page("PUT", "/maintenance-windows/{window}/enabled", "toggle_maintenance_window", TagWindows, "Wartung ein- oder ausschalten", "/Maintenances/Index", "Toggle").Needs(P.DevicesMaintenance),
+        Page("DELETE", "/maintenance-windows/{window}", "delete_maintenance_window", TagWindows, "Wartung löschen", "/Maintenances/Index", "Delete").Needs(P.DevicesMaintenance).Risky(),
+        Page("DELETE", "/maintenance-windows/{window}/devices/{device}", "leave_maintenance_window", TagWindows, "Ein Gerät aus einer Wartung nehmen, für die anderen gilt sie weiter", "/Maintenances/Index", "Leave").Needs(P.DevicesMaintenance),
+        Page("PUT", "/maintenance-windows/{window}/devices/{device}", "join_maintenance_window", TagWindows, "Ein herausgenommenes Gerät wieder in die Wartung aufnehmen", "/Maintenances/Index", "Join").Needs(P.DevicesMaintenance),
 
         Net("GET", "", "list_extra_networks", "Zusätzliche Netze, die an einem Gerät, Standort oder Kunden gelten", "/").Needs(P.VpnNetwork),
         Net("POST", "", "add_extra_networks", "Zusätzliche Netze eintragen", "/add").Require("text").About("text", "Ein Netz je Zeile, dahinter auf Wunsch eine Beschreibung: „10.20.0.0/24 Lager“."),
@@ -90,6 +96,13 @@ public static partial class Operations
         Route("GET", "/extra-networks/device/{id}/check", "check_extra_networks", TagNets, "Prüfen, ob ein Gerät seine zusätzlichen Netze erreicht", "/api/networks/{scope}/{id:guid}/check").With("scope", "device").About("nets", "Nur diese Netze, mit Komma getrennt."),
     ];
 
-    private const string TagList = "Alle Tags, die gelten sollen. Eine leere Liste entfernt alle.", WindowDays = "Wochentage als Summe: Montag 1, Dienstag 2, Mittwoch 4, Donnerstag 8, Freitag 16, Samstag 32, Sonntag 64.", WindowStart = "Beginn, zum Beispiel 22:00.", WindowMinutes = "Dauer in Minuten.";
+    private const string TagList = "Alle Tags, die gelten sollen. Eine leere Liste entfernt alle.";
     private static readonly string[] WindowKinds = ["customer", "site", "device", "network"];
+
+    private static Operation Window(Operation op) => op.Needs(P.DevicesMaintenance).OneOf("type", [.. Customers.MaintenanceWindows.Kinds.Select(k => k.Key)])
+        .About("type", "once = einmalig, daily = täglich, weekly = wöchentlich, monthly = monatlich, standby = Hot Standby, endet je Gerät, sobald es nach einer Abwesenheit wieder online ist.")
+        .About("from", "Nur einmalig: Beginn in Ortszeit, zum Beispiel 2027-01-10T22:00. Leer = jetzt.").About("to", "Nur einmalig: Ende in Ortszeit. Leer = bis auf Weiteres.")
+        .About("days", "Nur wöchentlich, Wochentage als Summe: Montag 1, Dienstag 2, Mittwoch 4, Donnerstag 8, Freitag 16, Samstag 32, Sonntag 64.").About("day", "Nur monatlich: Tag im Monat, 1 bis 28.")
+        .About("start", "Täglich, wöchentlich und monatlich: Uhrzeit in der Ortszeit des Geräts, zum Beispiel 22:00.").About("minutes", "Täglich, wöchentlich und monatlich: Dauer in Minuten.")
+        .About("onlyAlarms", "true = nur keine Alarme (Vorgabe), false = auch die Checks pausieren.");
 }

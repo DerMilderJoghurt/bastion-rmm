@@ -3,21 +3,23 @@
 @{
     Layout = "_AdminLayout";
     ViewData["Title"] = "Agent-Version";
+    var tabs = new SetTabs(HttpContext, "versionen", "geraete", "verteilung");
     string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
 }
-<div class="page-head"><div><partial name="_AgentTabs" model='"agent"' />
-    <p class="summary">Neue Versionen gehen nach der Freigabe @(Model.Cards.Ordered ? "in der eingestellten Reihenfolge" : "") an alle Geräte. Gibt es mehrere, gilt die höchste.</p></div>
-    <button type="button" class="button" data-av-upload>@Html.Raw(Ico("M12 19V7M7 12l5-5 5 5M4 21h16")) Paket hochladen</button></div>
-
 @if (Model.Message is not null) { <div class="notice @(Model.MessageBad ? "error-box" : "info")" data-toast="@(Model.MessageBad ? "error" : "ok")">@Model.Message</div> }
+<div class="page-head set-head"><div><h1>Agent-Version</h1><p>@(Model.Cards.Ordered ? "Neue Versionen gehen nach der Freigabe in der eingestellten Reihenfolge an alle Geräte." : "Neue Versionen gehen nach der Freigabe an alle Geräte.") Gibt es mehrere, gilt die höchste.</p></div>
+    <div class="head-actions">
+        <partial name="_UpdateCheck" model="Model.Cards" />
+        <button type="button" class="button" data-av-upload>@Html.Raw(Ico("M12 19V7M7 12l5-5 5 5M4 21h16")) Paket hochladen</button>
+    </div>
+    <partial name="_AgentTabs" model='"agent"' /></div>
 @if (!Model.AutoUpdate)
 {
     <div class="notice warn-box"><strong>Agent-Updates sind abgeschaltet.</strong> In der Konfiguration steht <code>BASTION_AGENT_AUTO_UPDATE=false</code>. Freigaben wirken erst, wenn das wieder eingeschaltet ist.</div>
 }
 
-<partial name="_UpdateCards" model="Model.Cards" />
-
-<div data-av-state><partial name="_AgentVersionState" model="Model" /></div>
+<div class="set-stack" data-av-state><partial name="_AgentVersionState" model="Model" /></div>
+<div data-panel="verteilung" hidden="@tabs.Closed("verteilung")"><partial name="_UpdateCards" model="Model.Cards" /></div>
 
 <dialog class="modal wide" data-av-upload-dialog aria-labelledby="av-upload-title">
     <form class="modal-body" data-av-upload-form>

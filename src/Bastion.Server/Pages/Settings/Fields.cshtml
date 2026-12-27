@@ -4,35 +4,25 @@
 @{
     Layout = "_AdminLayout";
     ViewData["Title"] = "Eigene Felder";
+    var tabs = new SetTabs(HttpContext, "felder", "kategorien");
     string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
     var close = Ico("M6 6l12 12M18 6L6 18");
 }
 
-<div class="page-head">
-    <div>
-        <partial name="_FieldTabs" model='"fields"' />
-        <p class="summary">Felder für Kunden, Standorte und Geräte. Ein Feld steht nur dort, wo es eingeschaltet ist, und hat an jeder Stelle seinen eigenen Wert. Mit „Vererben“ gelten Werte vom Kunden und Standort auch darunter.</p>
-    </div>
-    <div class="head-actions">
+<div class="page-head set-head">
+    <div><h1>Felder &amp; Tags</h1><p>Eigene Felder und Tags für Kunden, Standorte und Geräte.</p></div>
+    <div class="head-actions" data-panel="felder" hidden="@tabs.Closed("felder")">
         <button type="button" class="button secondary" data-cf-import>@Html.Raw(Ico("M12 3v12M7 10l5 5 5-5M4 20h16")) CSV importieren</button>
-        <button type="button" class="button secondary" data-cat-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neue Kategorie</button>
         <button type="button" class="button" data-cf-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neues Feld</button>
     </div>
+    <div class="head-actions" data-panel="kategorien" hidden="@tabs.Closed("kategorien")"><button type="button" class="button" data-cat-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neue Kategorie</button></div>
+    <partial name="_FieldTabs" model="tabs.Open" />
 </div>
 @Html.AntiForgeryToken()
 
-<section class="card" data-cfa-categories>
-    <div class="card-head"><h2>Kategorien</h2></div>
-    <div class="table-scroll">
-        <table class="devices cfa-table" data-cols="field-categories">
-            <thead><tr><th class="sel"></th><th data-filter="off" class="dc-grip-cell inf-caret" aria-label="Reihenfolge"></th><th>Name</th><th class="num">Felder</th><th data-filter="off" class="live-actions"></th></tr></thead>
-            <tbody></tbody>
-        </table>
-    </div>
-</section>
-
-<section class="card" data-cfa-fields>
-    <div class="card-head"><h2>Felder</h2></div>
+<div data-panel="felder" hidden="@tabs.Closed("felder")">
+<section class="card set-list" data-cfa-fields>
+    <header><div><h2>Felder</h2><span class="explain">Ein Feld steht nur dort, wo es eingeschaltet ist, und hat an jeder Stelle seinen eigenen Wert. Mit „Vererben“ gelten Werte vom Kunden und Standort auch darunter.</span><p>Zusätzliche Angaben für Kunden, Standorte und Geräte.</p></div></header>
     <div class="table-scroll">
         <table class="devices cfa-table" data-cols="fields">
             <thead><tr><th class="sel"></th><th data-filter="off" class="dc-grip-cell inf-caret" aria-label="Reihenfolge"></th><th>Name</th><th>Kategorie</th><th>Typ</th><th>Ziel</th><th>Standardwert</th><th class="num">Werte</th><th class="num">In Zuweisungen</th><th data-filter="off" class="live-actions"></th></tr></thead>
@@ -40,6 +30,18 @@
         </table>
     </div>
 </section>
+</div>
+<div data-panel="kategorien" hidden="@tabs.Closed("kategorien")">
+<section class="card set-list" data-cfa-categories>
+    <header><div><h2>Kategorien</h2><p>So sind die Felder bei Kunden, Standorten und Geräten geordnet.</p></div></header>
+    <div class="table-scroll">
+        <table class="devices cfa-table" data-cols="field-categories">
+            <thead><tr><th class="sel"></th><th data-filter="off" class="dc-grip-cell inf-caret" aria-label="Reihenfolge"></th><th>Name</th><th class="num">Felder</th><th data-filter="off" class="live-actions"></th></tr></thead>
+            <tbody></tbody>
+        </table>
+    </div>
+</section>
+</div>
 
 <dialog class="modal cf-modal" data-cf-dialog aria-labelledby="cf-title">
     <form class="modal-body form" novalidate data-no-draft>

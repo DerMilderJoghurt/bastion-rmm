@@ -3,21 +3,20 @@
 @{
     Layout = "_AdminLayout";
     ViewData["Title"] = "Rollen & Rechte";
+    var tabs = new SetTabs(HttpContext, "rollen", "rechte");
     string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
     var areas = Permissions.All.GroupBy(p => p.Area).ToList();
     const string Pencil = "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4", Trash = "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3";
 }
-<div class="page-head"><div><h1>Rollen &amp; Rechte</h1></div></div>
+<div class="page-head set-head"><div><h1>Rollen &amp; Rechte</h1><p>Jeder Benutzer hat eine Rolle. Sie legt fest, was er darf, auch beim Fernzugriff.</p></div>
+    @if (Model.CanManage) { <div class="head-actions" data-panel="rollen" hidden="@tabs.Closed("rollen")"><button type="button" class="button" data-role-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neue Rolle</button></div> }
+    <nav class="tabs" data-set-tabs aria-label="Rollen &amp; Rechte"><a href="?tab=rollen" data-tab="rollen" class="@tabs.Active("rollen")">Rollen <em>@Numbers.Here(Model.Roles.Count)</em></a><a href="?tab=rechte" data-tab="rechte" class="@tabs.Active("rechte")">Rechte</a></nav></div>
 
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
 @if (Model.Error is not null) { <div class="notice" data-toast="error">@Model.Error</div> }
 
-<div class="role-info">@Html.Raw(Ico("M12 8h.01M11 12h1v5h1M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z"))
-    <p>Der Administrator hat immer alle Rechte. Alle anderen Rollen haben genau die Rechte, die hier angehakt sind, auch beim Fernzugriff. Jeder Benutzer hat eine Rolle. Änderungen gelten nach dem Speichern sofort.</p></div>
-
-<section class="card">
-    <div class="card-head"><h2>Rollen</h2><span class="remote-spacer"></span>
-        @if (Model.CanManage) { <button type="button" class="button small" data-role-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neue Rolle</button> }</div>
+<div data-panel="rollen" hidden="@tabs.Closed("rollen")">
+<section class="card set-list">
     <div class="table-scroll">
         <table class="devices role-table" data-cols="roles" data-bulk="Rolle|Rollen">
             <thead><tr>@if (Model.CanManage) { <th class="sel"></th> }<th>Name</th><th>Typ</th><th>Beschreibung</th><th class="num">Benutzer</th><th class="num">Aktionen</th></tr></thead>
@@ -43,9 +42,13 @@
     </div>
 </section>
 
-<section class="card role-matrix" data-matrix data-can-manage="@(Model.CanManage ? "1" : "0")">
+</div>
+
+<div data-panel="rechte" hidden="@tabs.Closed("rechte")">
+<section class="card set-list role-matrix" data-matrix data-can-manage="@(Model.CanManage ? "1" : "0")">
     @Html.AntiForgeryToken()
-    @* In voller Höhe: Darüber steht schon die Liste der Rollen, daneben bliebe kaum Platz. Es scrollt nur die Seite. *@
+    <header><div><h2>Rechte</h2><p>Der Administrator hat immer alle Rechte. Alle anderen Rollen haben genau die Rechte, die hier angehakt sind. Änderungen gelten nach dem Speichern sofort.</p></div></header>
+    @* In voller Höhe, es scrollt nur die Seite. *@
     <div class="table-scroll@(Model.Roles.Count > 6 ? "" : " matrix-tall")" data-no-fit>
         @* Kein Filter in den Spalten: eine Tafel aus Rechten und Rollen, die Bereiche klappen selbst auf. *@
         <table class="devices" data-cols="off" data-filter="off">
@@ -82,10 +85,6 @@
             }
         </table>
     </div>
-    <div class="matrix-save" data-matrix-save hidden>
-        <span data-matrix-text></span><span class="remote-spacer"></span>
-        <button type="button" class="button secondary" data-matrix-undo>Verwerfen</button><button type="button" class="button" data-matrix-submit>Speichern</button>
-    </div>
     <div class="ctx-menu" data-matrix-menu hidden>
         <button type="button" class="menu-item" data-act="all">@Html.Raw(Ico("M5 12l5 5L20 7")) Alle Rechte einschalten</button>
         <button type="button" class="menu-item" data-act="none">@Html.Raw(Ico("M6 6l12 12M18 6L6 18")) Alle Rechte ausschalten</button>
@@ -94,6 +93,7 @@
         <button type="button" class="menu-item" data-act="scoped">@Html.Raw(Ico("M4 20V8l6-4 6 4v12M16 11h4v9M4 20h16M8 10h4M8 14h4")) Rechte für einzelne Kunden</button>
     </div>
 </section>
+</div>
 
 @if (Model.CanManage)
 {

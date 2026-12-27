@@ -15,16 +15,18 @@ public sealed class NetworkModel(BastionDbContext db, DeviceCategories categorie
 {
     [TempData] public string? Message { get; set; }
     [BindProperty(SupportsGet = true)] public string? Tab { get; set; }
-    public bool ShowPorts => Tab == "ports";
     public string? Error { get; private set; }
     public string Ports { get; private set; } = "";
     public object? Data { get; private set; }
 
     public async Task OnGetAsync(CancellationToken ct)
     {
-        if (ShowPorts) Ports = Text(await ScanPorts.LoadAsync(db, ct));
-        else Data = await StateAsync(ct);
+        Ports = Text(await ScanPorts.LoadAsync(db, ct));
+        Data = await StateAsync(ct);
     }
+
+    /// <summary>Für „Standard“ neben dem Feld (ab 0.97.2).</summary>
+    public string StandardPorts => Text(ScanPorts.Default);
 
     private static string Text(IEnumerable<int> ports) => string.Join(", ", ports);
 
@@ -34,6 +36,7 @@ public sealed class NetworkModel(BastionDbContext db, DeviceCategories categorie
         if ((standard ? ScanPorts.Default : ScanPorts.Parse(ports)) is not { } list)
         {
             (Ports, Error) = (ports ?? "", $"Bitte nur Portnummern von 1 bis 65535 angeben, mindestens eine und höchstens {ScanPorts.Max}.");
+            Data = await StateAsync(ct);
             return Page();
         }
         await ScanPorts.SaveAsync(db, list, ct);

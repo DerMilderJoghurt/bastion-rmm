@@ -84,7 +84,7 @@
         dialog.showModal();
         if (!key) f.name.focus();
     }
-    root.querySelector('[data-key-new]').addEventListener('click', () => open(null));
+    document.querySelector('[data-key-new]').addEventListener('click', () => open(null));
     root.querySelectorAll('[data-key-edit]').forEach(b => b.addEventListener('click', () => open(keys.find(k => k.id === b.dataset.keyEdit))));
     dialog.addEventListener('close', () => { if (created) location.reload(); });
 

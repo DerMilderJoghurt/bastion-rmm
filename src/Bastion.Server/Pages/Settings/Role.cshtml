@@ -5,8 +5,8 @@
     ViewData["Title"] = Model.Role.Name;
 }
 <nav class="breadcrumb"><a href="/settings/roles">Rollen &amp; Rechte</a> / <span>@Model.Role.Name</span></nav>
-<div class="page-head"><div><h1>@Model.Role.Name</h1>
-    @if (Model.Role.IsSystem) { <p class="summary">Systemrolle mit allen Rechten, auch denen künftiger Funktionen. Sie lässt sich nicht ändern.</p> }</div></div>
+<div class="page-head set-head"><div><h1>@Model.Role.Name</h1>
+    @if (Model.Role.IsSystem) { <p>Systemrolle mit allen Rechten, auch denen künftiger Funktionen. Sie lässt sich nicht ändern.</p> }</div></div>
 
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
 @if (Model.Error is not null) { <p class="error page-error">@Model.Error</p> }

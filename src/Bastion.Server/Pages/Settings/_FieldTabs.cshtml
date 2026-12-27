@@ -3,11 +3,15 @@
 @inject Bastion.Server.Users.UserAccess UserAccessService
 @using Bastion.Server.Users
 @{
-    // „Felder & Tags“ (ab 0.71.0): zwei Reiter, jeder mit seinem eigenen Recht.
+    // „Felder & Tags“ (ab 0.71.0): Felder und Kategorien auf einer Seite, Tags mit ihrem eigenen Recht auf einer zweiten.
     var access = await UserAccessService.GetAsync();
+    var here = Model != "tags";
 }
-<h1>Felder &amp; Tags</h1>
-<nav class="tabs">
-    @if (access.HasGlobal(Permissions.CustomFieldsManage)) { <a class="@(Model == "fields" ? "active" : "")" href="/settings/fields">Eigene Felder</a> }
-    @if (access.HasGlobal(Permissions.TagsManage)) { <a class="@(Model == "tags" ? "active" : "")" href="/settings/tags">Tags</a> }
+<nav class="tabs" aria-label="Felder &amp; Tags" data-set-tabs="@(here ? "" : null)">
+    @if (access.HasGlobal(Permissions.CustomFieldsManage))
+    {
+        <a class="@(Model == "felder" ? "active" : "")" href="/settings/fields?tab=felder" data-tab="@(here ? "felder" : null)">Felder</a>
+        <a class="@(Model == "kategorien" ? "active" : "")" href="/settings/fields?tab=kategorien" data-tab="@(here ? "kategorien" : null)">Kategorien</a>
+    }
+    @if (access.HasGlobal(Permissions.TagsManage)) { <a class="@(here ? "" : "active")" href="/settings/tags">Tags</a> }
 </nav>

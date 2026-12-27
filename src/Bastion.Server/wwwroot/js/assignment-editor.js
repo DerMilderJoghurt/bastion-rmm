@@ -290,6 +290,8 @@
                 // „Nur von Hand“ kennt keine Uhrzeit.
                 const stage = d.querySelector('[data-asg-stage]'), show = () => d.querySelectorAll('[data-asg-window]').forEach(x => { x.hidden = stage.value === '-1'; });
                 if (stage) { stage.addEventListener('change', show); show(); }
+                const maint = d.querySelector('[data-asg-maint]'), fit = () => d.querySelectorAll('[data-asg-maint-for]').forEach(x => { x.hidden = x.dataset.asgMaintFor !== maint.value; });
+                if (maint) { maint.addEventListener('change', fit); fit(); }
             },
             async check(f) {
                 f.set('kind', key); f.set('before', before || '');

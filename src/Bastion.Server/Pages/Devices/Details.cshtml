@@ -439,7 +439,7 @@
                     }
                     @if (Model.CanMaintenance)
                     {
-                        <button type="button" class="menu-item" data-open-dialog="maintenance-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z" /></svg> Wartungsmodus</button>
+                        <button type="button" class="menu-item" data-maint-new="device:@d.Id"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z" /></svg> Wartungsmodus setzen …</button>
                     }
                 }
                 @if (Model.RemoteDialog is not null || Model.InterfaceDialog is not null) { <div class="menu-sep"></div> }
@@ -537,6 +537,9 @@
                 case "users":
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4" /><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3" /></svg>
                     break;
+                case "maintenance":
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z" /></svg>
+                    break;
                 case "updates":
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5M12 8v5l3 2" /></svg>
                     break;
@@ -613,6 +616,10 @@ else if (Model.Tab is "docker" or "proxmox")
 else if (Model.Tab is "users" or "updates")
 {
     <partial name="_AdminTab" model="Model" />
+}
+else if (Model.Tab == "maintenance")
+{
+    <partial name="_MaintenanceList" model='($"device:{d.Id}", Model.CanMaintenance)' />
 }
 else if (Model.Tab == "assignments")
 {
@@ -1487,9 +1494,6 @@ else
         </div>
     </form>
 </dialog>
-
-<partial name="_MaintenanceDialog" model='new Bastion.Server.Pages.Shared.MaintenanceDialog("maintenance-dialog", $"/devices/{d.Id}?handler=Maintenance&tab={Model.Tab}",
-    "Markiert das Gerät als „in Wartung“. Sobald es Warnungen und Checks gibt, bleiben sie für Geräte in Wartung still.", d.MaintenanceNote, Bastion.Server.Customers.Maintenance.Active(d, DateTimeOffset.UtcNow), Model.Zone, $"device:{d.Id}")' />
 
 @if (Model.CanBitLocker)
 {

@@ -42,7 +42,7 @@ public sealed class ServerCheckService(IServiceScopeFactory scopes, CheckService
                 if (ready.Count > 0) due.Add((device, network, ready));
             }
             var agents = await checks.ForAsync(db, db.Agents, ct);
-            ports.Wanted = agents.Where(a => a.Value.Any(c => c.Runs && Has(c.Check.Sensor))).Select(a => a.Key).ToHashSet();
+            ports.Wanted = agents.Where(a => a.Value.Any(c => (c.Runs || c.Waits) && Has(c.Check.Sensor))).Select(a => a.Key).ToHashSet();
             foreach (var (id, list) in agents) Add(id, false, list);
             foreach (var n in (await checks.ForNetworkAsync(db, db.NetworkDevices, ct)).Values) Add(n.Device, true, n.Checks);
         }

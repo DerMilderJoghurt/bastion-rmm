@@ -53,7 +53,7 @@ public sealed class DemoWorld(DemoMode demo, AgentConnectionTracker tracker, ISe
         Later(TimeSpan.FromSeconds(restart ? 40 : 600), async () =>
         {
             if (!await WithAsync(db => db.Agents.AnyAsync(a => a.Id == id))) return;
-            await WithAsync(db => db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.BootTimeUtc, time.GetUtcNow())));
+            await WithAsync(db => db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.BootTimeUtc, time.GetUtcNow()).SetProperty(a => a.StartedUtc, time.GetUtcNow())));
             await ConnectAsync(id);
         });
     });
@@ -121,7 +121,7 @@ public sealed class DemoWorld(DemoMode demo, AgentConnectionTracker tracker, ISe
     public void Wake(Guid id) => Later(TimeSpan.FromSeconds(20), async () =>
     {
         if (_online.ContainsKey(id) || !await WithAsync(db => db.Agents.AnyAsync(a => a.Id == id))) return;
-        await WithAsync(db => db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.BootTimeUtc, time.GetUtcNow())));
+        await WithAsync(db => db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.BootTimeUtc, time.GetUtcNow()).SetProperty(a => a.StartedUtc, time.GetUtcNow())));
         await ConnectAsync(id);
     });
 

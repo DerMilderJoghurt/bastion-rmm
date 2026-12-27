@@ -27,6 +27,7 @@ public static partial class Operations
         Set("monitoring/availability", "set_availability_window", TagSettings, "Zeitraum der Verfügbarkeit ändern", "Monitoring", "AvailabilityWindow").Merge("availability"),
         Set("monitoring/inventory", "set_inventory_plan", TagSettings, "Zeitplan der Inventarisierung ändern", "Inventory", "Inventory"),
         Set("monitoring/reboot", "set_reboot_reasons", TagSettings, "Gründe, aus denen Bastion einen Neustart empfiehlt", "Monitoring", "Reboot"),
+        Set("monitoring/check-start", "set_check_start_delay", TagSettings, "Wie lange Checks nach dem Start oder Neustart eines Geräts warten", "Sensors", "StartDelay").About("minutes", "Minuten ab dem Start des Geräts, 0 = sofort. Von Hand ausgeführte Checks warten nicht."),
         Set("monitoring/services", "set_service_exceptions", TagSettings, "Dienste, deren Stillstand nicht als Fehler zählt", "Monitoring", "Services").Merge("services").About("entries", "Je Zeile ein Dienst, * als Platzhalter."),
         Do("monitoring/services/test", "test_service_exceptions", TagSettings, "Dienste, auf die eine Liste von Ausnahmen zutrifft", "Monitoring", "ServiceHits").About("entries", "Je Zeile ein Dienst, * als Platzhalter."),
         Page("GET", "/settings/monitoring/services/devices", "service_devices", TagSettings, "Geräte mit einem bestimmten Dienst", "/Settings/Monitoring", "ServiceDevices").Needs(P.SettingsManage).Require("name"),
@@ -70,7 +71,7 @@ public static partial class Operations
 
         Read("notifications", "get_notification_settings", TagSettings, "Benachrichtigungen über Telegram, E-Mail und Webhook", "Notifications"),
         Set("notifications", "set_notification_settings", TagSettings, "Benachrichtigungen ändern", "Notifications").Optional("webhookTokenDrop").About("webhookTokenDrop", "true entfernt das gespeicherte Token.").Hint("Tokens und Kennwörter bleiben, wenn man sie nicht mitschickt."),
-        Do("notifications/test", "test_notifications", TagSettings, "Testnachricht über alle eingeschalteten Wege schicken", "Notifications", "Test"),
+        Do("notifications/test", "test_notifications", TagSettings, "Testnachricht über alle eingeschalteten Wege schicken", "Notifications", "Test").Optional("way").About("way", "Nur dieser Weg: telegram, mail oder webhook. Leer = alle eingeschalteten."),
 
         Page("GET", "/settings/network-kinds", "list_network_kinds", TagSettings, "Arten von Netzwerkgeräten", "/Settings/Network").Needs(P.SettingsManage).Hide("tab").Show<Pages.Settings.NetworkModel>(m => new { kinds = m.Data, ports = m.Ports }),
         Page("PUT", "/settings/network-kinds", "save_network_kind", TagSettings, "Art von Netzwerkgeräten anlegen oder ändern", "/Settings/Network", "Save").Needs(P.SettingsManage).Bound("none").Hint("Ohne „key“ entsteht eine neue.").Require("label"),

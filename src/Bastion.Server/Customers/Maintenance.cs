@@ -11,18 +11,22 @@ public interface IMaintainable
     string? MaintenanceNote { get; set; }
     string? MaintenanceBy { get; set; }
     DateTimeOffset? MaintenanceSetUtc { get; set; }
+    bool MaintenancePaused { get; set; }
+    Guid? MaintenanceWindowId { get; set; }
+    Guid Id { get; }
 }
 
 /// <summary>
 /// Wartungsmodus mit Vererbung: Was an Kunde oder Standort gesetzt ist, gilt für alle Geräte darunter, auch für später
-/// hinzugefügte. Es wird nichts kopiert, deshalb endet die geerbte Wartung nur dort, wo sie gesetzt wurde.
+/// hinzugefügte. Es wird nichts kopiert, deshalb endet die geerbte Wartung nur dort, wo sie gesetzt wurde. Was hier steht, leitet
+/// <see cref="MaintenanceService"/> aus den Wartungsfenstern ab (ab 0.97.2).
 /// </summary>
 public static class Maintenance
 {
     public const int MaxHours = 24 * 366;
 
     /// <summary>Eine wirksame Wartung. Origin ist leer, wenn sie am angezeigten Objekt selbst gesetzt ist.</summary>
-    public sealed record Entry(DateTimeOffset Until, string? Note, string? By, DateTimeOffset? SetUtc, string Origin, string? OriginUrl);
+    public sealed record Entry(DateTimeOffset Until, string? Note, string? By, DateTimeOffset? SetUtc, string Origin, string? OriginUrl, bool Paused = false, Guid? Window = null);
 
     public static bool Active(IMaintainable? e, DateTimeOffset now) => e?.MaintenanceUntilUtc is { } until && until > now;
 
@@ -34,7 +38,7 @@ public static class Maintenance
         void Add(IMaintainable? e, string origin, string? url)
         {
             if (e is null) return;
-            if (Active(e, now)) list.Add(new(e.MaintenanceUntilUtc!.Value, e.MaintenanceNote, e.MaintenanceBy, e.MaintenanceSetUtc, self ? "" : origin, self ? null : url));
+            if (Active(e, now)) list.Add(new(e.MaintenanceUntilUtc!.Value, e.MaintenanceNote, e.MaintenanceBy, e.MaintenanceSetUtc, self ? "" : origin, self ? null : url, e.MaintenancePaused, e.MaintenanceWindowId));
             self = false;
         }
         Add(agent, "", null);
@@ -54,30 +58,22 @@ public static class Maintenance
         => Active(agent, now) || (agent.SiteId is { } id && sites.Contains(id));
 
     /// <summary>
-    /// Setzt oder beendet die Wartung. hours: 0 = aus, -1 = bis zum Abschalten, -2 = bis zum Zeitpunkt <paramref name="until"/>
-    /// (Ortszeit in <paramref name="zone"/>, sonst der des Servers), sonst Stunden. Liefert den Text für das Protokoll oder eine Fehlermeldung.
+    /// Ende einer Wartung, die jetzt beginnt. hours: 0 = aus, -1 = bis zum Abschalten, -2 = bis zum Zeitpunkt <paramref name="until"/>
+    /// (Ortszeit in <paramref name="zone"/>, sonst der des Servers), sonst Stunden.
     /// </summary>
-    public static (string? Details, string? Error) Set(IMaintainable e, int hours, DateTime? until, string? note, string by, DateTimeOffset now, TimeZoneInfo? zone = null)
+    public static (DateTimeOffset? End, string? Error) End(int hours, DateTime? until, DateTimeOffset now, TimeZoneInfo? zone = null)
     {
-        DateTimeOffset? end;
         switch (hours)
         {
-            case 0: end = null; break;
-            case -1: end = DateTimeOffset.MaxValue.AddYears(-1); break;
+            case 0: return (null, null);
+            case -1: return (MaintenanceWindows.Forever, null);
             case -2:
                 if (until is not { } local) return (null, "Bitte einen Zeitpunkt angeben.");
-                end = Assignments.ScheduleZones.ToUtc(local, zone ?? TimeZoneInfo.Local);
-                if (end <= now) return (null, "Der Zeitpunkt liegt in der Vergangenheit.");
-                break;
-            case > 0 and <= MaxHours: end = now.AddHours(hours); break;
+                var end = Assignments.ScheduleZones.ToUtc(local, zone ?? TimeZoneInfo.Local);
+                return end <= now ? (null, "Der Zeitpunkt liegt in der Vergangenheit.") : (end, null);
+            case > 0 and <= MaxHours: return (now.AddHours(hours), null);
             default: return (null, "Die Dauer ist ungültig.");
         }
-        note = note?.Trim();
-        e.MaintenanceUntilUtc = end;
-        e.MaintenanceNote = end is null || string.IsNullOrEmpty(note) ? null : note[..Math.Min(note.Length, 500)];
-        e.MaintenanceBy = end is null ? null : by;
-        e.MaintenanceSetUtc = end is null ? null : now;
-        return (end is null ? "aus" : "an, " + Text(end.Value) + (e.MaintenanceNote is { } n ? $", Grund: {n}" : ""), null);
     }
 
     /// <summary>„bis 04.01.2027, 10:00 (Berlin (UTC+01:00))“ oder „bis auf Weiteres“.</summary>

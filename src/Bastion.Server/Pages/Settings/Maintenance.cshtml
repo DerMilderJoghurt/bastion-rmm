@@ -10,9 +10,21 @@
     var newer = Model.Report?.Bastion;
     var docker = Model.Docker;
     const string Upload = "M12 16V4M7 9l5-5 5 5M5 20h14", Trash = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13", Close = "M6 6l12 12M18 6L6 18";
+    var tabs = new SetTabs(HttpContext, "updates", "sicherungen", "protokolle").When(Model.Restore is not null, "sicherungen");
 }
-<div class="page-head"><div><h1>Wartung</h1><p class="summary">Bastion selbst sichern, aktualisieren und neu starten.</p></div>
-    <button type="button" class="button secondary" data-up-restart>@Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5") Bastion neu starten</button></div>
+<div class="page-head set-head">
+    <div><h1>Wartung</h1><p>Bastion selbst aktualisieren, sichern und neu starten.</p></div>
+    <div class="head-actions"><button type="button" class="button secondary" data-up-restart>@Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5") Bastion neu starten</button>
+        <span class="head-actions" data-panel="updates" hidden="@tabs.Closed("updates")"><button type="button" class="button secondary" data-up-search>@Ico("M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4") Nach Updates suchen</button>
+            @if (newer is not null) { <button type="button" class="button" data-up-install>@Ico("M12 4v12M7 11l5 5 5-5M5 20h14") @($"Bastion {newer} installieren")</button> }</span>
+        <span class="head-actions" data-panel="sicherungen" hidden="@tabs.Closed("sicherungen")"><button type="button" class="button secondary" data-up-restore>@Ico(Upload) Datei einspielen</button>
+            <button type="button" class="button" data-up-create>@Ico("M12 5v14M5 12h14") Sicherung erstellen</button></span></div>
+    <nav class="tabs" data-set-tabs aria-label="Wartung">
+        <a href="/settings/maintenance" data-tab="updates" class="@tabs.Active("updates")">Updates</a>
+        <a href="/settings/maintenance?tab=sicherungen" data-tab="sicherungen" class="@tabs.Active("sicherungen")">Sicherungen @if (Model.Backups.Count > 0) {<em>@Model.Backups.Count</em>}</a>
+        <a href="/settings/maintenance?tab=protokolle" data-tab="protokolle" class="@tabs.Active("protokolle")">Protokolle</a>
+    </nav>
+</div>
 
 @if (Model.Update is { } update)
 {
@@ -37,59 +49,61 @@ else if (docker is { Ready: false, Socket: true })
 }
 <section class="card up-job" data-up-job hidden><p role="status"></p><div class="upd-bar up-bar"><span></span></div></section>
 
-<section class="card" id="updates">
-    <div class="card-head"><div><h2>Updates</h2><p class="muted fine">@(Model.Report is { } r0 ? $"Zuletzt gesucht: {At(r0.CheckedUtc)}" : "Noch nicht gesucht")</p></div>
-        <div class="up-buttons"><button type="button" class="button secondary" data-up-search>@Ico("M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4") Nach Updates suchen</button>
-            @if (newer is not null) { <button type="button" class="button" data-up-install>@Ico("M12 4v12M7 11l5 5 5-5M5 20h14") @($"Bastion {newer} installieren")</button> }</div></div>
-    @if (Model.Report is { } report)
-    {
-        <div class="table-scroll" data-no-fit><table class="devices" data-cols="upkeep-updates">
-            <thead><tr><th>Was</th><th>Installiert</th><th>Neueste</th><th>Status</th><th>Hinweis</th></tr></thead>
-            <tbody>
-            @foreach (var u in report.Rows)
-            {
-                <tr data-up-row="@u.Key" data-state="@u.State"><td><strong>@Data(u.Name)</strong><div class="muted fine">@u.Text</div></td><td class="nowrap">@Data(u.Installed.Length > 0 ? u.Installed : "–")</td><td class="nowrap">@Data(u.Latest.Length > 0 ? u.Latest : "–")</td>
-                    <td>@switch (u.State) { case "update": <span class="badge warn">Update verfügbar</span> break; case "ok": <span class="badge ok">Aktuell</span> break; case "error": <span class="badge bad">Fehler</span> break; case "loading": <span class="badge">Wird geladen</span> break; case "waiting": <span class="badge">Noch nicht geladen</span> break; default: <span class="badge">Aus</span> break; }</td>
-                    <td class="up-note">@u.Note @if (u.Link.Length > 0) { <a href="@u.Link" target="@(u.Link.StartsWith('/') ? null : "_blank")" rel="noopener">@(u.Link.StartsWith('/') ? "Öffnen" : "Versionshinweise")</a> }</td></tr>
-            }
-            </tbody></table></div>
-    }
-    else { <p class="empty flat">Bastion fragt bei GitHub, PostgreSQL und den Quellen für Erweiterungen, RustDesk, Schwachstellen und Standorte nach. Das geschieht nur, wenn du hier suchst.</p> }
-</section>
+<div data-panel="updates" hidden="@tabs.Closed("updates")">
+    <section class="card set-list" id="updates">
+        <header><div><h2>Updates</h2><p>@(Model.Report is { } r0 ? $"Zuletzt gesucht: {At(r0.CheckedUtc)}" : "Noch nicht gesucht")</p></div></header>
+        @if (Model.Report is { } report)
+        {
+            <div class="table-scroll" data-no-fit><table class="devices" data-cols="upkeep-updates">
+                <thead><tr><th>Was</th><th>Installiert</th><th>Neueste</th><th>Status</th><th>Hinweis</th></tr></thead>
+                <tbody>
+                @foreach (var u in report.Rows)
+                {
+                    <tr data-up-row="@u.Key" data-state="@u.State"><td><strong>@Data(u.Name)</strong><div class="muted fine">@u.Text</div></td><td class="nowrap">@Data(u.Installed.Length > 0 ? u.Installed : "–")</td><td class="nowrap">@Data(u.Latest.Length > 0 ? u.Latest : "–")</td>
+                        <td>@switch (u.State) { case "update": <span class="badge warn">Update verfügbar</span> break; case "ok": <span class="badge ok">Aktuell</span> break; case "error": <span class="badge bad">Fehler</span> break; case "loading": <span class="badge">Wird geladen</span> break; case "waiting": <span class="badge">Noch nicht geladen</span> break; default: <span class="badge">Aus</span> break; }</td>
+                        <td class="up-note">@u.Note @if (u.Link.Length > 0) { <a href="@u.Link" target="@(u.Link.StartsWith('/') ? null : "_blank")" rel="noopener">@(u.Link.StartsWith('/') ? "Öffnen" : "Versionshinweise")</a> }</td></tr>
+                }
+                </tbody></table></div>
+        }
+        else { <p class="empty flat">Bastion fragt bei GitHub, PostgreSQL und den Quellen für Erweiterungen, RustDesk, Schwachstellen und Standorte nach. Das geschieht nur, wenn du hier suchst.</p> }
+    </section>
+</div>
 
-<section class="card" id="backups">
-    <div class="card-head"><div><h2>Sicherungen von Bastion</h2><p class="muted fine">Datenbank, Einstellungen, Schlüssel und alle hochgeladenen Dateien in einer Datei, mit deinem Kennwort verschlüsselt.@(Model.Free is { } free ? $" Auf dem Server sind {StorageReport.Text(free)} frei." : "")</p></div>
-        <div class="up-buttons"><button type="button" class="button secondary" data-up-restore>@Ico(Upload) Datei einspielen</button><button type="button" class="button" data-up-create>@Ico("M12 5v14M5 12h14") Sicherung erstellen</button></div></div>
-    @if (Model.Backups.Count == 0) { <p class="empty flat">Noch keine Sicherung. Erstell eine und lade sie herunter: Liegt sie nur auf diesem Server, hilft sie bei einem Ausfall nicht.</p> }
-    else
-    {
-        <div class="table-scroll"><table class="devices" data-cols="upkeep-backups">
-            <thead><tr><th class="sel"></th><th>Erstellt</th><th>Anlass</th><th>Bastion</th><th class="num">Größe</th><th data-filter="off"></th></tr></thead>
-            <tbody>
-            @foreach (var b in Model.Backups)
-            {
-                <tr data-up-file="@b.Name" data-size="@b.Size" data-at="@At(b.CreatedUtc)" data-version="@b.Version">
-                    <td class="sel"></td><td data-filter="@At(b.CreatedUtc)"><strong>@At(b.CreatedUtc)</strong><div class="muted fine up-file">@Data(b.Name)</div>@if (b.Problem is not null) { <div class="fine up-bad">@b.Problem</div> }</td><td>@BackupReasons.Label(b.Reason)</td><td>@b.Version</td><td class="num nowrap" data-sort="@b.Size">@StorageReport.Text(b.Size)</td>
-                    <td class="live-actions">
-                        <a class="icon-button" href="/api/maintenance/backups/@Uri.EscapeDataString(b.Name)" download aria-label="Herunterladen" data-tip="Herunterladen">@Ico("M12 4v12M7 11l5 5 5-5M5 20h14")</a>
-                        @if (b.Problem is null) { <button type="button" class="icon-button" data-up-use aria-label="Einspielen" data-tip="Einspielen">@Ico("M4 12a8 8 0 1 0 2.3-5.7M4 4v5h5M12 8v4l3 2")</button> }
-                        <button type="button" class="icon-button danger" data-up-delete aria-label="Löschen" data-tip="Löschen">@Ico(Trash)</button>
-                    </td></tr>
-            }
-            </tbody></table></div>
-    }
-</section>
-<p class="muted fine">Nicht enthalten sind die Dateien neben dem Container: docker-compose.yml, .env und eigene Zertifikate aus dem Ordner certs. Heb sie zusammen mit der Sicherung auf. Bei einer frischen Installation bietet die Ersteinrichtung das Einspielen an.</p>
+<div data-panel="sicherungen" hidden="@tabs.Closed("sicherungen")">
+    <section class="card set-list" id="backups">
+        <header><div><h2>Sicherungen von Bastion</h2><span class="explain">Nicht enthalten sind die Dateien neben dem Container: docker-compose.yml, .env und eigene Zertifikate aus dem Ordner certs. Heb sie zusammen mit der Sicherung auf. Bei einer frischen Installation bietet die Ersteinrichtung das Einspielen an.</span><p>Datenbank, Einstellungen, Schlüssel und alle hochgeladenen Dateien in einer Datei, mit deinem Kennwort verschlüsselt.@(Model.Free is { } free ? $" Auf dem Server sind {StorageReport.Text(free)} frei." : "")</p></div></header>
+        @if (Model.Backups.Count == 0) { <p class="empty flat">Noch keine Sicherung. Erstell eine und lade sie herunter: Liegt sie nur auf diesem Server, hilft sie bei einem Ausfall nicht.</p> }
+        else
+        {
+            <div class="table-scroll"><table class="devices" data-cols="upkeep-backups">
+                <thead><tr><th class="sel"></th><th>Erstellt</th><th>Anlass</th><th>Bastion</th><th class="num">Größe</th><th data-filter="off"></th></tr></thead>
+                <tbody>
+                @foreach (var b in Model.Backups)
+                {
+                    <tr data-up-file="@b.Name" data-size="@b.Size" data-at="@At(b.CreatedUtc)" data-version="@b.Version">
+                        <td class="sel"></td><td data-filter="@At(b.CreatedUtc)"><strong>@At(b.CreatedUtc)</strong><div class="muted fine up-file">@Data(b.Name)</div>@if (b.Problem is not null) { <div class="fine up-bad">@b.Problem</div> }</td><td>@BackupReasons.Label(b.Reason)</td><td>@b.Version</td><td class="num nowrap" data-sort="@b.Size">@StorageReport.Text(b.Size)</td>
+                        <td class="live-actions">
+                            <a class="icon-button" href="/api/maintenance/backups/@Uri.EscapeDataString(b.Name)" download aria-label="Herunterladen" data-tip="Herunterladen">@Ico("M12 4v12M7 11l5 5 5-5M5 20h14")</a>
+                            @if (b.Problem is null) { <button type="button" class="icon-button" data-up-use aria-label="Einspielen" data-tip="Einspielen">@Ico("M4 12a8 8 0 1 0 2.3-5.7M4 4v5h5M12 8v4l3 2")</button> }
+                            <button type="button" class="icon-button danger" data-up-delete aria-label="Löschen" data-tip="Löschen">@Ico(Trash)</button>
+                        </td></tr>
+                }
+                </tbody></table></div>
+        }
+    </section>
+    <section class="card set-list" id="emergency">
+        <header><div><h2>Notfallblatt</h2><span class="explain">Eine PDF zum Ausdrucken: Schritt für Schritt, wie Bastion nach einem Totalausfall zurückkommt, mit den Angaben zu diesem Server. Kennwörter stehen nicht darin.</span><p>Zum Ausdrucken: wie Bastion nach einem Totalausfall zurückkommt.</p></div>
+            <div class="head-actions"><a class="button secondary" href="/api/maintenance/emergency-sheet" download>@Ico("M12 4v12M7 11l5 5 5-5M5 20h14") PDF herunterladen</a></div></header>
+    </section>
+</div>
 
-<section class="card" id="emergency">
-    <div class="card-head"><div><h2>Notfallblatt</h2><p class="muted fine">Eine PDF zum Ausdrucken: Schritt für Schritt, wie Bastion nach einem Totalausfall zurückkommt, mit den Angaben zu diesem Server. Kennwörter stehen nicht darin.</p></div>
-        <div class="up-buttons"><a class="button secondary" href="/api/maintenance/emergency-sheet" download>@Ico("M12 4v12M7 11l5 5 5-5M5 20h14") PDF herunterladen</a></div></div>
-</section>
-
-<section class="card" id="logs">
-    <div class="card-head"><div><h2>Protokolle</h2><p class="muted fine">Was die Container von Bastion und PostgreSQL melden, live und zum Zurückblättern.</p></div>
-        <div class="up-buttons"><a class="button secondary" href="/settings/maintenance/log?src=@ServerLogs.ServerKey">@Ico("M5 4h14v16H5zM8 8h8M8 12h8M8 16h5") Bastion</a><a class="button secondary" href="/settings/maintenance/log?src=@ServerLogs.DatabaseKey">@Ico("M12 3c4.4 0 8 1.300 8 3s-3.600 3-8 3-8-1.300-8-3 3.600-3 8-3zM4 6v12c0 1.700 3.600 3 8 3s8-1.300 8-3V6M4 12c0 1.700 3.600 3 8 3s8-1.300 8-3") PostgreSQL</a></div></div>
-</section>
+<div data-panel="protokolle" hidden="@tabs.Closed("protokolle")">
+    <section class="card set-sec" id="logs">
+        <header><div><h2>Protokolle</h2><p>Was die Container melden, live und zum Zurückblättern. Wie lange sie bleiben, bestimmt <a href="/settings/data?tab=protokolle">Daten &amp; Aufbewahrung</a>.</p></div></header>
+        <div class="limit-row keep"><span><strong>Bastion</strong><span class="muted fine">Der Server selbst</span></span><a class="button secondary" href="/settings/maintenance/log?src=@ServerLogs.ServerKey">@Ico("M5 4h14v16H5zM8 8h8M8 12h8M8 16h5") Ansehen</a></div>
+        <div class="limit-row keep"><span><strong>PostgreSQL</strong><span class="muted fine">Die Datenbank</span></span><a class="button secondary" href="/settings/maintenance/log?src=@ServerLogs.DatabaseKey">@Ico("M12 3c4.4 0 8 1.300 8 3s-3.600 3-8 3-8-1.300-8-3 3.600-3 8-3zM4 6v12c0 1.700 3.600 3 8 3s8-1.300 8-3V6M4 12c0 1.700 3.600 3 8 3s8-1.300 8-3") Ansehen</a></div>
+    </section>
+</div>
 
 <dialog class="modal" data-up-dialog="create" aria-labelledby="up-create-title" data-no-dirty>
     <form class="modal-body" data-no-draft>

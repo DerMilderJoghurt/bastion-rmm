@@ -3,6 +3,7 @@ using System.Text.Json;
 using Bastion.Server.AdminPasswords;
 using Bastion.Server.Agents;
 using Bastion.Server.Chat;
+using Bastion.Server.Customers;
 using Bastion.Server.Data;
 using Bastion.Server.Discovery;
 using Bastion.Server.Queue;
@@ -149,11 +150,9 @@ internal static class DemoHistory
                 .SetProperty(a => a.ServicesUtc, last).SetProperty(a => a.UsersUtc, last).SetProperty(a => a.HardwareUtc, last).SetProperty(a => a.ShutdownKind, kind).SetProperty(a => a.ShutdownUtc, kind == null ? null : last));
         }
         var maintenance = w.Machine("HAN-SRV-01").Id;
-        await db.Agents.Where(a => a.Id == maintenance).ExecuteUpdateAsync(s => s.SetProperty(a => a.MaintenanceUntilUtc, w.Now.AddHours(30)).SetProperty(a => a.MaintenanceNote, "Umbau der Datensicherung").SetProperty(a => a.MaintenanceBy, "t.muster").SetProperty(a => a.MaintenanceSetUtc, w.Now.AddHours(-3)));
-        db.MaintenancePeriods.Add(new() { AgentId = maintenance, StartUtc = w.Now.AddHours(-3), EndUtc = w.Now.AddHours(30) });
-        var rebuilt = w.Machine("BS-SRV-01").Id;
-        await db.Agents.Where(a => a.Id == rebuilt).ExecuteUpdateAsync(s => s.SetProperty(a => a.MaintenanceUntilUtc, w.Now.AddHours(20)).SetProperty(a => a.MaintenanceNote, "Umzug in den neuen Serverschrank").SetProperty(a => a.MaintenanceBy, "t.muster").SetProperty(a => a.MaintenanceSetUtc, w.Now.AddHours(-3)));
-        db.MaintenancePeriods.Add(new() { AgentId = rebuilt, StartUtc = w.Now.AddHours(-3), EndUtc = w.Now.AddHours(20) });
+        await MaintenanceAsync(db, w, maintenance, "Umbau der Datensicherung", 30);
+        await MaintenanceAsync(db, w, w.Machine("BS-SRV-01").Id, "Umzug in den neuen Serverschrank", 20);
+        MaintenancePlans(db, w);
         // Vor einer Woche schon einmal in Wartung und dabei gut zwei Stunden nicht verbunden: kein Ausfall.
         var gone = w.Now.AddDays(-7).AddMinutes(-20);
         if (db.Availability.Local.FirstOrDefault(a => a.AgentId == maintenance && a.StartUtc < gone && (a.EndUtc == null || a.EndUtc > gone.AddHours(3))) is { } running)
@@ -165,6 +164,51 @@ internal static class DemoHistory
         await db.SaveChangesAsync();
         var restart = w.Machine("DO-TS-01").Id;
         await db.Agents.Where(a => a.Id == restart).ExecuteUpdateAsync(s => s.SetProperty(a => a.ScheduledRestartUtc, w.Now.AddDays(2)).SetProperty(a => a.ScheduledRestartBy, "k.probe").SetProperty(a => a.ScheduledRestartMessage, "Der Server startet gleich neu, bitte speichern."));
+    }
+
+    /// <summary>Von Hand gesetzte Wartung, die seit drei Stunden läuft.</summary>
+    private static async Task MaintenanceAsync(BastionDbContext db, DemoData.World w, Guid agent, string name, int hours)
+    {
+        DateTimeOffset start = w.Now.AddHours(-3), end = w.Now.AddHours(hours);
+        MaintenanceWindowEntity window = new() { Id = Guid.CreateVersion7(), Kind = MaintenanceWindows.Once, Name = name, StartUtc = start, EndUtc = end, CreatedUtc = start, CreatedBy = "t.muster", UpdatedUtc = start, UpdatedBy = "t.muster", Devices = [new() { AgentId = agent }] };
+        db.MaintenanceWindows.Add(window);
+        db.MaintenancePeriods.Add(new() { AgentId = agent, StartUtc = start, EndUtc = end });
+        await db.Agents.Where(a => a.Id == agent).ExecuteUpdateAsync(s => s.SetProperty(a => a.MaintenanceUntilUtc, end).SetProperty(a => a.MaintenanceNote, name).SetProperty(a => a.MaintenanceBy, "t.muster").SetProperty(a => a.MaintenanceSetUtc, start).SetProperty(a => a.MaintenanceWindowId, window.Id));
+    }
+
+    /// <summary>Von jeder Art eine: wiederkehrend, geplant, Hot Standby und vergangene Update-Neustarts.</summary>
+    private static void MaintenancePlans(BastionDbContext db, DemoData.World w)
+    {
+        MaintenanceWindowEntity Add(string name, string description, string kind, double age, string by = "t.muster")
+        {
+            var at = w.Now.AddDays(-age);
+            MaintenanceWindowEntity window = new() { Id = Guid.CreateVersion7(), Kind = kind, Name = name, Description = description, CreatedUtc = at, CreatedBy = by, UpdatedUtc = at, UpdatedBy = by };
+            db.MaintenanceWindows.Add(window);
+            return window;
+        }
+        Guid Customer(string name) => w.Customers.First(c => c.Name == name).Id;
+        var nightly = Add("Nächtliche Datensicherung", "Die Sicherung lastet Server und Leitung aus.", MaintenanceWindows.Daily, 60);
+        (nightly.CustomerId, nightly.StartMinute, nightly.Minutes) = (Customer("Muster Metallbau GmbH"), 23 * 60, 120);
+        var weekly = Add("Wöchentliche Server-Wartung", "Updates und Neustart der Server", MaintenanceWindows.Weekly, 45, "k.probe");
+        (weekly.CustomerId, weekly.Days, weekly.StartMinute, weekly.Minutes, weekly.PauseChecks) = (Customer("Demo Logistik AG"), 32, 22 * 60, 180, true);
+        var monthly = Add("Monatliche Kassenumstellung", "", MaintenanceWindows.Monthly, 30, "k.probe");
+        (monthly.CustomerId, monthly.MonthDay, monthly.StartMinute, monthly.Minutes) = (Customer("Hotel Zum Testfall"), 1, 4 * 60, 60);
+        var planned = Add("Tausch der USV", "Der Elektriker ist ab 18 Uhr da.", MaintenanceWindows.Once, 1);
+        (planned.StartUtc, planned.EndUtc) = (w.Now.AddDays(3), w.Now.AddDays(3).AddHours(2));
+        planned.Devices.Add(new() { AgentId = w.Machine("DO-TS-01").Id });
+        if (w.Machines.Where(m => !m.Online && m.OfflineHours > 24).Take(2).ToList() is { Count: > 0 } away)
+        {
+            var standby = Add("Notebooks im Lager", "Kommen erst zum nächsten Einsatz wieder ans Netz.", MaintenanceWindows.Standby, 5);
+            standby.StartUtc = standby.CreatedUtc;
+            standby.Devices.AddRange(away.Select(m => new MaintenanceWindowDeviceEntity { AgentId = m.Id, AwayUtc = standby.StartUtc }));
+        }
+        foreach (var (name, days) in new[] { ("HAN-SRV-01", 11.3), ("BS-SRV-01", 11.2), ("DO-TS-01", 12.4) })
+        {
+            var restart = Add(MaintenanceService.UpdateName, MaintenanceService.UpdateText(windows: true), MaintenanceWindows.Once, days, AuditLog.SystemActor);
+            var back = restart.CreatedUtc.AddMinutes(9);
+            (restart.Origin, restart.UntilBack, restart.StartUtc, restart.EndUtc, restart.EndedUtc) = (MaintenanceWindows.Update, true, restart.CreatedUtc, restart.CreatedUtc + MaintenanceWindows.UpdateLimit, back);
+            restart.Devices.Add(new() { AgentId = w.Machine(name).Id, AwayUtc = restart.CreatedUtc.AddMinutes(1), BackUtc = back.AddMinutes(-5), LeftUtc = back });
+        }
     }
 
     private static void Changes(BastionDbContext db, DemoData.World w)

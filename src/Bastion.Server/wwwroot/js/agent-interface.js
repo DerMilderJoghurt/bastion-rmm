@@ -13,7 +13,7 @@
         fresh('[data-ui-order]', root).forEach(list => {
             const items = () => [...list.children];
             const changed = () => list.dispatchEvent(new Event('change', { bubbles: true }));
-            list.previousElementSibling.querySelector('[data-ui-order-reset]').addEventListener('click', () => { arrange(list, list.dataset.standard.split(' ')); changed(); });
+            list.previousElementSibling.querySelector('[data-ui-order-reset]').addEventListener('click', () => { arrange(list, list.dataset.standardOrder.split(' ')); changed(); });
             list.addEventListener('pointerdown', e => {
                 const grip = e.target.closest('[data-ui-grip]');
                 if (!grip || e.button) return;
@@ -87,7 +87,7 @@
     if (!dialog) return;
 
     // ---- Einstellungen: ein Dialog für alle Zeilen ----
-    function open(from) {
+    function open(from, fresh = false) {
         const { scope, id, name, own, rule: json, from: source } = from.dataset, rule = JSON.parse(json);
         form.elements.scope.value = scope;
         form.elements.id.value = id;
@@ -95,15 +95,16 @@
         dialog.querySelector('[data-ui-from]').textContent = source ? `(${source})` : '';
         // Eine Zuweisung erbt nichts, sie gilt oder sie ist nicht in der Liste.
         dialog.querySelector('[data-ui-mode]').hidden = scope === 'assignment';
-        form.elements.own.value = own || scope === 'assignment' ? 'true' : 'false';
+        form.elements.own.value = fresh || own || scope === 'assignment' ? 'true' : 'false';
         const remote = form.querySelector('[data-rr]');
         for (const [key, value] of Object.entries(rule)) {
             if (remote && (key === 'allow' || form.querySelector(`[data-rr-tri="${key}"]`))) continue;
             if (key === 'order') arrange(form.querySelector('[data-ui-order]'), value);
             else if (Array.isArray(value)) form.querySelectorAll(`[name="${key}"]`).forEach(c => { c.checked = value.includes(c.value); });
             else if (typeof value === 'boolean') form.querySelector(`[type="checkbox"][name="${key}"]`).checked = value;
-            else if (form.elements[key]) {
-                const field = form.elements[key];
+            // Nicht elements[key]: Ein Feld namens „length“ wäre dort die Anzahl der Felder.
+            else if (form.elements.namedItem(key)) {
+                const field = form.elements.namedItem(key);
                 field.value = value;
                 (field instanceof RadioNodeList ? field[0] : field).dispatchEvent(new Event('change', { bubbles: true }));
             }
@@ -114,32 +115,38 @@
         dialog.showModal();
     }
     document.querySelectorAll('[data-ui-row]').forEach(tr => tr.querySelectorAll('[data-ui-edit]').forEach(b => b.addEventListener('click', () => open(tr))));
-    const add = document.querySelector('[data-ui-add]');
-    add?.addEventListener('change', () => {
-        const option = add.selectedOptions[0];
-        if (option?.value) open(option);
-        add.value = '';
-    });
+    // „+ Eigene Regel“ (rule-new.js) hat Ebene und Ziel schon erfragt.
+    document.querySelectorAll('[data-rule-row], [data-rule-more] [data-name]').forEach(e => e.addEventListener('bastion:own-rule', () => open(e, true)));
 
     const root = document.querySelector('[data-ui-list]');
     if (!root) return;
-    const rows = [...root.querySelectorAll('[data-ui-row]')];
-    const search = root.querySelector('[data-ui-search]'), tag = root.querySelector('[data-ui-tag]'), level = root.querySelector('[data-ui-level]');
+    const tables = [...root.querySelectorAll('[data-ui-table]')], rows = [...root.querySelectorAll('[data-ui-row]')], levels = [...root.querySelectorAll('[data-ui-levels] [data-level]')];
+    const search = root.querySelector('[data-ui-search]'), tag = root.querySelector('[data-ui-tag]'), only = root.querySelector('[data-ui-own-only]'), Key = `bastion-regeln:${location.pathname}`;
+    let level = levels[0].dataset.level;
     function filter() {
-        const q = search.value.trim().toLowerCase();
+        const q = search.value.trim().toLowerCase(), assigned = level === 'assignment', device = ['device', 'network'].includes(level);
         let shown = 0;
         rows.forEach(tr => {
-            const hit = tr.dataset.scope === level.value && (!q || (tr.dataset.name + ' ' + tr.dataset.search).toLowerCase().includes(q)) && window.bastionPick.has(tag.value, tr.dataset.tags.split('\n'));
+            // Zuweisungen haben keine Tags, und in der Liste steht nur, was eine Regel hat.
+            const hit = tr.dataset.scope === level && (!q || `${tr.dataset.name} ${tr.dataset.search ?? ''}`.toLowerCase().includes(q)) && (assigned || (!tag || window.bastionPick.has(tag.value, tr.dataset.tags.split('\n'))) && (!only.checked || tr.dataset.own));
             tr.hidden = !hit;
             if (hit) shown++;
         });
+        levels.forEach(b => b.setAttribute('aria-pressed', b.dataset.level === level));
+        tables.forEach(t => { t.hidden = (t.dataset.uiTable === 'assignment') !== assigned || !shown; });
+        root.querySelectorAll('[data-ui-hint]').forEach(h => { h.hidden = !(h.dataset.uiHint === 'assignment' ? assigned : device); });
+        // Bei Geräten stehen ohnehin nur die mit eigener Regel in der Liste.
+        root.querySelector('[data-ui-only]').hidden = assigned || device;
         const empty = root.querySelector('[data-ui-empty]');
         empty.hidden = shown > 0;
-        empty.textContent = q || tag.value ? 'Nichts gefunden.' : { customer: 'Noch keine Kunden.', site: 'Noch keine Standorte.', device: 'Kein Gerät hat eine eigene Regel.', network: 'Kein Netzwerkgerät hat eine eigene Regel.' }[level.value];
-        root.querySelector('[data-ui-devices-hint]').hidden = !['device', 'network'].includes(level.value);
+        empty.textContent = q || tag?.value ? 'Nichts gefunden.' : only.checked && !device && !assigned ? 'Hier gibt es noch keine eigene Regel.' : { customer: 'Noch keine Kunden.', site: 'Noch keine Standorte.', device: 'Kein Gerät hat eine eigene Regel.', network: 'Kein Netzwerkgerät hat eine eigene Regel.', assignment: 'Noch keine Zuweisung mit eigener Regel.' }[level];
+        dispatchEvent(new Event('resize'));
     }
+    levels.forEach(b => b.addEventListener('click', () => { level = b.dataset.level; try { sessionStorage.setItem(Key, level); } catch { } filter(); }));
     search.addEventListener('input', filter);
-    tag.addEventListener('change', filter);
-    level.addEventListener('change', filter);
+    tag?.addEventListener('change', filter);
+    only.addEventListener('change', filter);
+    // Nach dem Speichern im Fenster lädt die Seite neu und soll auf derselben Ebene stehen.
+    try { const last = sessionStorage.getItem(Key); if (levels.some(b => b.dataset.level === last)) level = last; } catch { }
     filter();
 })();

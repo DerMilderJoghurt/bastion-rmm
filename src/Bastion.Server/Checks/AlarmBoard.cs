@@ -160,7 +160,7 @@ public sealed class AlarmBoard(CheckService checks, AgentConnectionTracker track
             var s = states.GetValueOrDefault((c.Check.Id, device));
             var sensor = checks.Sensors.Find(c.Check.Sensor);
             var (alarm, (count, ended)) = (open.GetValueOrDefault((c.Check.Id, device)), times.GetValueOrDefault((c.Check.Id, device)));
-            var idle = away is not null && c is { Enabled: true, Setup: false };
+            var idle = away is not null && c is { Enabled: true, Setup: false, Held: false, After: null };
             var (severity, status, reason) = Judge(c, s, alarm is not null, maintained.Contains(device), ended, idle, kind == Network, behind.GetValueOrDefault(device)?.Reason);
             var alarmed = severity is "bad" or "warn";
             return new(c.Check.Id, device, c.Check.Name, c.Check.Sensor, sensor?.Name ?? c.Check.Sensor, CheckViews.Subject(sensor, c.Check), severity, status, reason, idle ? CheckViews.Unchecked : CheckViews.Status(s?.Measured ?? CheckStateEntity.Pending),
@@ -176,8 +176,8 @@ public sealed class AlarmBoard(CheckService checks, AgentConnectionTracker track
     private static (string Severity, string Status, string? Reason) Judge(DeviceCheck c, CheckStateEntity? state, bool alarm, bool maintenance, DateTimeOffset? ended, bool idle, bool net, string? behind)
     {
         var (status, reason) = idle ? (CheckViews.Unchecked, null) : CheckViews.Shown(c, state, alarm, maintenance, ended, behind);
-        var severity = status switch { CheckViews.Setup => "off", "off" or "ok" or "bad" => status, CheckViews.Unchecked or "pending" => "never", CheckViews.Quiet => "silent", _ => "warn" };
-        return (c.Problem is not null && net && c is { Enabled: true, Setup: false } ? "never" : severity, status, reason);
+        var severity = status switch { CheckViews.Setup or CheckViews.Held or CheckViews.Starting => "off", "off" or "ok" or "bad" => status, CheckViews.Unchecked or "pending" => "never", CheckViews.Quiet => "silent", _ => "warn" };
+        return (c.Problem is not null && net && c is { Enabled: true, Setup: false, Held: false, After: null } ? "never" : severity, status, reason);
     }
 
     /// <summary>Anzahl der Checks je Zustand für die Geräteliste (ab 0.79.0), gezählt wie auf der Seite „Alarme“. Geräte ohne Checks fehlen.</summary>
@@ -197,7 +197,7 @@ public sealed class AlarmBoard(CheckService checks, AgentConnectionTracker track
             var counts = CheckCounts.Of(list.Where(c => !c.Removed).Select(c =>
             {
                 var alarm = open.GetValueOrDefault((c.Check.Id, device));
-                var severity = Judge(c, states.GetValueOrDefault((c.Check.Id, device)), alarm is not null, false, null, idle && c is { Enabled: true, Setup: false }, net, null).Severity;
+                var severity = Judge(c, states.GetValueOrDefault((c.Check.Id, device)), alarm is not null, false, null, idle && c is { Enabled: true, Setup: false, Held: false, After: null }, net, null).Severity;
                 return (severity is "bad" or "warn" && alarm?.Handled(now) == true ? CheckCounts.Handled : severity, c.Check.Name);
             }));
             if (counts is not null) result[device] = counts;

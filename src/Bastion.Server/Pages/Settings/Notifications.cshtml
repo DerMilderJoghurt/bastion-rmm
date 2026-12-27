@@ -5,6 +5,7 @@
     ViewData["Title"] = "Benachrichtigungen";
     var s = Model.Settings;
     const string Kept = "Hinterlegt, leer lassen zum Behalten";
+    const string Send = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M21 3L10 14M21 3l-7 18-4-7-7-4z\" /></svg>";
 }
 @functions {
     private Microsoft.AspNetCore.Html.IHtmlContent State(string way)
@@ -16,38 +17,41 @@
 }
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
 @if ((Model.Error ?? Model.Failed) is { } error) { <div class="notice warn-box" data-toast="error">@error</div> }
-<div class="page-head"><div><h1>Benachrichtigungen</h1><p class="summary">Wohin Bastion Nachrichten an euch schickt</p></div>
-    <form method="post" asp-page-handler="Test" data-no-draft><button type="submit" class="button secondary" disabled="@(!s.Any || Model.Demo)">Probe senden</button></form></div>
-<p class="muted">Bisher meldet Bastion darüber fehlgeschlagene Anmeldungen und Sperren. Was genau, wählst du unter <a href="/settings/signin">Anmeldung</a>. Mehrere Wege gleichzeitig gehen auch.</p>
-<form method="post" class="company-form form-cards" data-draft="benachrichtigungen" autocomplete="off">
-    <section class="card block">
-        <h2 class="block-title">Telegram @State("Telegram")</h2>
-        <label class="ui-switch"><span><strong>Über Telegram senden</strong><span class="muted fine">Leg mit BotFather einen Bot an. Schreib ihm danach selbst eine Nachricht oder nimm ihn in eine Gruppe auf, sonst darf er dir nicht schreiben.</span></span>
-            <span class="asg-switch"><input type="checkbox" role="switch" name="telegram" value="true" checked="@s.Telegram" /><span class="asg-switch-track"></span></span></label>
-        <label class="field">Bot-Token <input type="password" name="telegramToken" maxlength="200" autocomplete="new-password" spellcheck="false" placeholder="@(s.TelegramToken.Length > 0 ? Kept : "")" /></label>
-        <label class="field">Chat-ID <input name="telegramChat" value="@s.TelegramChat" maxlength="100" spellcheck="false" autocomplete="off" placeholder="-1001234567890" /></label>
+<div class="page-head set-head"><div><h1>Benachrichtigungen</h1><span class="explain">Bisher meldet Bastion darüber fehlgeschlagene Anmeldungen und Sperren. Was genau, wählst du unter <a href="/settings/signin">Anmeldung</a>. Mehrere Wege gleichzeitig gehen auch. Token und Kennwort speichert Bastion verschlüsselt und zeigt sie nie wieder an.</span><p>Über welche Wege Bastion euch schreibt.</p></div></div>
+<form method="post" asp-page-handler="Test" id="probe" data-no-draft hidden></form>
+<form method="post" class="set-form" data-draft="benachrichtigungen" autocomplete="off">
+    <section class="card set-sec">
+        <header><div><h2>Telegram</h2><span class="explain">Leg mit BotFather einen Bot an. Schreib ihm danach selbst eine Nachricht oder nimm ihn in eine Gruppe auf, sonst darf er dir nicht schreiben.</span><p>Über einen eigenen Bot. @State("Telegram")</p></div>
+            <div class="head-actions"><button type="submit" form="probe" name="way" value="telegram" class="button secondary small" data-when-saved="@(s.Telegram && !Model.Demo ? "" : "off")" data-on="telegram">@Html.Raw(Send)Testen</button>
+                <label class="asg-switch"><input type="checkbox" role="switch" name="telegram" value="true" checked="@s.Telegram" aria-label="Über Telegram senden" /><span class="asg-switch-track"></span></label></div></header>
+        <div class="set-body" data-on="telegram" hidden="@(!s.Telegram)">
+            <label class="limit-row"><span><strong>Bot-Token</strong><span class="muted fine">Verschlüsselt gespeichert</span></span><input type="password" name="telegramToken" maxlength="200" autocomplete="new-password" spellcheck="false" placeholder="@(s.TelegramToken.Length > 0 ? Kept : "")" /></label>
+            <label class="limit-row"><span><strong>Chat-ID</strong></span><input name="telegramChat" value="@s.TelegramChat" maxlength="100" spellcheck="false" autocomplete="off" placeholder="-1001234567890" /></label>
+        </div>
     </section>
-    <section class="card block">
-        <h2 class="block-title">E-Mail @State("E-Mail")</h2>
-        <label class="ui-switch"><span><strong>Per E-Mail senden</strong></span>
-            <span class="asg-switch"><input type="checkbox" role="switch" name="mail" value="true" checked="@s.Mail" /><span class="asg-switch-track"></span></span></label>
-        <div class="notify-pair"><label class="field">SMTP-Server <input name="mailHost" value="@s.MailHost" maxlength="253" spellcheck="false" autocomplete="off" placeholder="smtp.example.de" /></label>
-            <label class="field">Port <input type="number" name="mailPort" value="@s.MailPort" min="1" max="65535" /></label></div>
-        <label class="ui-switch"><span><strong>Mit STARTTLS verschlüsseln</strong><span class="muted fine">Üblich auf Port 587. Port 465 (sofort verschlüsselt) unterstützt Bastion nicht.</span></span>
-            <span class="asg-switch"><input type="checkbox" role="switch" name="mailTls" value="true" checked="@s.MailTls" /><span class="asg-switch-track"></span></span></label>
-        <div class="notify-pair even"><label class="field">Benutzername <input name="mailUser" value="@s.MailUser" maxlength="254" spellcheck="false" autocomplete="off" /></label>
-            <label class="field">Kennwort <input type="password" name="mailPassword" maxlength="500" autocomplete="new-password" placeholder="@(s.MailPassword.Length > 0 ? Kept : "")" /></label></div>
-        <div class="notify-pair even"><label class="field">Absender <input type="email" name="mailFrom" value="@s.MailFrom" maxlength="254" autocomplete="off" placeholder="bastion@example.de" /></label>
-            <label class="field">Empfänger, mehrere mit Komma <input name="mailTo" value="@s.MailTo" maxlength="2000" autocomplete="off" placeholder="technik@example.de" /></label></div>
+    <section class="card set-sec">
+        <header><div><h2>E-Mail</h2><p>Über deinen Mailserver. @State("E-Mail")</p></div>
+            <div class="head-actions"><button type="submit" form="probe" name="way" value="mail" class="button secondary small" data-when-saved="@(s.Mail && !Model.Demo ? "" : "off")" data-on="mail">@Html.Raw(Send)Testen</button>
+                <label class="asg-switch"><input type="checkbox" role="switch" name="mail" value="true" checked="@s.Mail" aria-label="Per E-Mail senden" /><span class="asg-switch-track"></span></label></div></header>
+        <div class="set-body" data-on="mail" hidden="@(!s.Mail)">
+            <div class="limit-row"><span><strong>Server</strong><span class="muted fine">SMTP-Adresse und Port</span></span>
+                <span class="set-ctl"><input name="mailHost" value="@s.MailHost" maxlength="253" spellcheck="false" autocomplete="off" placeholder="smtp.example.de" aria-label="SMTP-Server" /><input type="number" name="mailPort" value="@s.MailPort" min="1" max="65535" aria-label="Port" /></span></div>
+            <label class="ui-switch"><span><strong>Mit STARTTLS verschlüsseln</strong><span class="explain">Üblich auf Port 587. Port 465 (sofort verschlüsselt) unterstützt Bastion nicht.</span></span>
+                <span class="asg-switch"><input type="checkbox" role="switch" name="mailTls" value="true" checked="@s.MailTls" /><span class="asg-switch-track"></span></span></label>
+            <label class="limit-row"><span><strong>Benutzername</strong></span><input name="mailUser" value="@s.MailUser" maxlength="254" spellcheck="false" autocomplete="off" /></label>
+            <label class="limit-row"><span><strong>Kennwort</strong><span class="muted fine">Verschlüsselt gespeichert</span></span><input type="password" name="mailPassword" maxlength="500" autocomplete="new-password" placeholder="@(s.MailPassword.Length > 0 ? Kept : "")" /></label>
+            <label class="limit-row"><span><strong>Absender</strong></span><input type="email" name="mailFrom" value="@s.MailFrom" maxlength="254" autocomplete="off" placeholder="bastion@example.de" /></label>
+            <label class="limit-row"><span><strong>Empfänger</strong><span class="muted fine">Mehrere mit Komma</span></span><input name="mailTo" value="@s.MailTo" maxlength="2000" autocomplete="off" placeholder="technik@example.de" /></label>
+        </div>
     </section>
-    <section class="card block">
-        <h2 class="block-title">Webhook @State("Webhook")</h2>
-        <label class="ui-switch"><span><strong>An einen Webhook senden</strong><span class="muted fine">Bastion schickt JSON per POST. Das verstehen Slack, Mattermost, Discord und n8n direkt.</span></span>
-            <span class="asg-switch"><input type="checkbox" role="switch" name="webhook" value="true" checked="@s.Webhook" /><span class="asg-switch-track"></span></span></label>
-        <label class="field">Adresse <input name="webhookUrl" value="@s.WebhookUrl" maxlength="2000" spellcheck="false" autocomplete="off" inputmode="url" placeholder="https://n8n.example.de/webhook/bastion" /></label>
-        <label class="field">Token (nur, wenn die Gegenstelle eins verlangt) <input type="password" name="webhookToken" maxlength="500" autocomplete="new-password" spellcheck="false" placeholder="@(s.WebhookToken.Length > 0 ? Kept : "")" /></label>
-        @if (s.WebhookToken.Length > 0) { <label class="check"><input type="checkbox" name="webhookTokenDrop" value="true" /> Hinterlegtes Token entfernen</label> }
-        <div class="form-actions ui-actions"><button type="submit" class="button">Speichern</button></div>
+    <section class="card set-sec">
+        <header><div><h2>Webhook</h2><span class="explain">Bastion schickt JSON per POST. Das verstehen Slack, Mattermost, Discord und n8n direkt.</span><p>Für Slack, Mattermost, Discord und n8n. @State("Webhook")</p></div>
+            <div class="head-actions"><button type="submit" form="probe" name="way" value="webhook" class="button secondary small" data-when-saved="@(s.Webhook && !Model.Demo ? "" : "off")" data-on="webhook">@Html.Raw(Send)Testen</button>
+                <label class="asg-switch"><input type="checkbox" role="switch" name="webhook" value="true" checked="@s.Webhook" aria-label="An einen Webhook senden" /><span class="asg-switch-track"></span></label></div></header>
+        <div class="set-body" data-on="webhook" hidden="@(!s.Webhook)">
+            <label class="limit-row"><span><strong>Adresse</strong></span><input name="webhookUrl" value="@s.WebhookUrl" maxlength="2000" spellcheck="false" autocomplete="off" inputmode="url" placeholder="https://n8n.example.de/webhook/bastion" /></label>
+            <label class="limit-row"><span><strong>Token</strong><span class="muted fine">Nur, wenn die Gegenstelle eins verlangt</span></span><input type="password" name="webhookToken" maxlength="500" autocomplete="new-password" spellcheck="false" placeholder="@(s.WebhookToken.Length > 0 ? Kept : "")" /></label>
+            @if (s.WebhookToken.Length > 0) { <label class="ui-switch sub"><span><strong>Hinterlegtes Token entfernen</strong></span><span class="asg-switch"><input type="checkbox" role="switch" name="webhookTokenDrop" value="true" /><span class="asg-switch-track"></span></span></label> }
+        </div>
     </section>
 </form>
-<p class="muted fine">Token und Kennwort speichert Bastion verschlüsselt und zeigt sie nie wieder an.</p>

@@ -19,7 +19,7 @@ public sealed class DetailsModel(
     IOptions<BastionOptions> options,
     OfflineSettings offline,
     RustDesk.RustDeskService rustDesk,
-    Agents.InterfaceSettings interfaces, Bastion.Server.Remote.RemoteRules remoteRules, Bastion.Server.Assignments.ScheduleZones zones) : PageModel
+    Agents.InterfaceSettings interfaces, Bastion.Server.Remote.RemoteRules remoteRules, Bastion.Server.Assignments.ScheduleZones zones, MaintenanceService maintenance) : PageModel
 {
     public bool CanEdit { get; private set; }
     /// <summary>Weitere Netze im VPN eintragen (ab 0.80.0).</summary>
@@ -111,8 +111,6 @@ public sealed class DetailsModel(
     }
 
     public IReadOnlyList<Maintenance.Entry> Maintenances { get; private set; } = [];
-    public bool OwnMaintenance { get; private set; }
-    public string? MaintenanceNote { get; private set; }
     /// <summary>Eigene Regel für das Agent-Fenster, nur mit dem Recht für die Einstellungen (ab 0.64.0).</summary>
     public Shared.InterfaceDialog? InterfaceDialog { get; private set; }
     public Shared.RemoteDialog? RemoteDialog { get; private set; }
@@ -122,16 +120,10 @@ public sealed class DetailsModel(
     /// <summary>Wartungsmodus für den Standort, gilt für alle Geräte darunter (ab 0.46.0).</summary>
     public async Task<IActionResult> OnPostMaintenanceAsync(Guid id, int hours, DateTime? until, string? note, string? back, CancellationToken ct)
     {
-        var (site, denied) = await AuthorizeAsync(id, Permissions.DevicesMaintenance, true, ct);
+        var (site, denied) = await AuthorizeAsync(id, Permissions.DevicesMaintenance, false, ct);
         if (site is null) return denied!;
-        var (details, error) = Maintenance.Set(site, hours, until, note, User.FindFirst("bastion:display")?.Value ?? User.Identity?.Name ?? "", DateTimeOffset.UtcNow, zones.ForScope(id, null, site.CustomerId, null).Zone);
+        var error = await maintenance.QuickAsync(db, audit, new(MaintenanceWindows.Level.Site, id), site, hours, until, note, User.FindFirst("bastion:display")?.Value ?? User.Identity?.Name ?? "", zones.ForScope(id, null, site.CustomerId, null).Zone, ct);
         MessageBad = error is not null;
-        if (error is null)
-        {
-            await MaintenanceLog.RecordAsync(db, site, DateTimeOffset.UtcNow, ct);
-            await db.SaveChangesAsync(ct);
-            await audit.WriteAsync("site.maintenance", site, details!, ct);
-        }
         Message = error ?? (hours == 0 ? "Wartungsmodus beendet." : $"Wartungsmodus für {site.Name} eingeschaltet.");
         return back == "customer" ? RedirectToPage("/Customers/Details", new { id = site.CustomerId, tab = "sites" }) : RedirectToPage(new { id });
     }
@@ -225,8 +217,6 @@ public sealed class DetailsModel(
             "Vererbte Tags stehen auch an allen Geräten dieses Standorts.", "der Standort", "alle seine Geräte und Netzwerkgeräte", true);
 
         Maintenances = Maintenance.For(null, site, site.Customer, DateTimeOffset.UtcNow);
-        OwnMaintenance = Maintenance.Active(site, DateTimeOffset.UtcNow);
-        MaintenanceNote = site.MaintenanceNote;
         CanMaintenance = access.Has(Permissions.DevicesMaintenance, site.CustomerId);
         if (access.HasGlobal(Permissions.SettingsManage))
             RemoteDialog = new("site", site.Id, site.Name, Bastion.Server.Remote.RemoteRule.Parse(site.RemoteRuleJson), remoteRules.ForSite(site, inherited: true), $"/sites/{site.Id}");

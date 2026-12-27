@@ -5,7 +5,7 @@
     function refresh(form) {
         form.querySelector('[data-rd-rest]').classList.toggle('ui-off', !form.elements.enabled.checked);
         const official = form.elements.server.value === 'official';
-        form.querySelector('[data-rd-own]').hidden = official;
+        form.querySelectorAll('[data-rd-own]').forEach(r => { r.hidden = official; });
         for (const name of ['host', 'key']) form.elements[name].required = form.elements.enabled.checked && !official;
     }
     document.querySelectorAll('[data-rd-form]').forEach(f => { f.addEventListener('change', () => refresh(f)); refresh(f); });
@@ -32,20 +32,24 @@
     });
 
     // Ausschalten entfernt RustDesk von Geräten, das soll nicht aus Versehen passieren.
-    document.querySelectorAll('[data-rd-form]').forEach(f => f.addEventListener('submit', async e => {
-        const own = f.elements.own && f.elements.own.value !== 'true';
-        if (own || f.elements.enabled.checked || !f.dataset.on) return;
-        e.preventDefault();
-        if (await window.bastionConfirm('RustDesk wird auf allen Geräten entfernt, für die diese Regel gilt und auf denen Bastion es installiert hat. Beim Wiedereinschalten musst du es dort neu installieren.', { title: 'RustDesk ausschalten?', ok: 'Ausschalten', danger: true })) f.submit();
-    }));
+    document.querySelectorAll('[data-rd-form]').forEach(f => {
+        const ask = async () => {
+            const own = f.elements.own && f.elements.own.value !== 'true';
+            return own || f.elements.enabled.checked || !f.dataset.wasOn || await window.bastionConfirm('RustDesk wird auf allen Geräten entfernt, für die diese Regel gilt und auf denen Bastion es installiert hat. Beim Wiedereinschalten musst du es dort neu installieren.', { title: 'RustDesk ausschalten?', ok: 'Ausschalten', danger: true });
+        };
+        // Der globale Standard geht über die Speicherleiste, das Fenster hat seinen eigenen Knopf.
+        if (f.matches('[data-draft]')) f.bastionAsk = ask;
+        else f.addEventListener('submit', async e => { e.preventDefault(); if (await ask()) { window.bastionKeepTab?.(); f.submit(); } });
+    });
 
     function filterable(root, selectBox, values, after) {
+        const only = root.querySelector('[data-rd-own-only]');
         const rows = [...root.querySelectorAll('[data-rd-row]')], search = root.querySelector('[data-rd-search]');
         const run = () => {
             const q = search.value.trim().toLowerCase();
             let shown = 0;
             rows.forEach(tr => {
-                tr.hidden = !((!q || tr.dataset.search.toLowerCase().includes(q)) && window.bastionPick.has(selectBox.value, values(tr)));
+                tr.hidden = !((!q || tr.dataset.search.toLowerCase().includes(q)) && window.bastionPick.has(selectBox.value, values(tr)) && (!only?.checked || tr.dataset.own));
                 if (!tr.hidden) shown++;
             });
             root.querySelector('[data-rd-empty]').hidden = shown > 0;
@@ -53,6 +57,7 @@
         };
         search.addEventListener('input', run);
         selectBox.addEventListener('change', run);
+        only?.addEventListener('change', run);
         return rows;
     }
 
@@ -65,22 +70,27 @@
     };
     [...form.elements.own].forEach(r => r.addEventListener('change', mode));
     filterable(customers, customers.querySelector('[data-rd-tag]'), tr => tr.dataset.tags.split('\n'))
-        .forEach(tr => tr.querySelectorAll('[data-rd-edit]').forEach(b => b.addEventListener('click', () => {
-            const rule = JSON.parse(tr.dataset.rule), e = form.elements;
-            e.id.value = tr.dataset.rdRow;
-            form.querySelector('[data-rd-name]').textContent = tr.dataset.name;
-            e.own.value = tr.dataset.own ? 'true' : 'false';
-            e.enabled.checked = rule.enabled;
-            form.dataset.on = rule.enabled ? '1' : '';
-            e.server.value = rule.official ? 'official' : 'own';
-            e.host.value = rule.host;
-            e.key.value = rule.key;
-            reveal(form.querySelector('.secret-field'), false);
-            for (const name of ['access', 'serverAccess']) { e[name].value = rule[name]; e[name].dispatchEvent(new Event('change', { bubbles: true })); }
-            refresh(form);
-            mode();
-            dialog.showModal();
-        })));
+        .forEach(tr => {
+            const open = fresh => {
+                const rule = JSON.parse(tr.dataset.rule), e = form.elements;
+                e.id.value = tr.dataset.rdRow;
+                form.querySelector('[data-rd-name]').textContent = tr.dataset.name;
+                e.own.value = fresh || tr.dataset.own ? 'true' : 'false';
+                e.enabled.checked = rule.enabled;
+                form.dataset.wasOn = rule.enabled ? '1' : '';
+                e.server.value = rule.official ? 'official' : 'own';
+                e.server.dispatchEvent(new Event('change', { bubbles: true }));
+                e.host.value = rule.host;
+                e.key.value = rule.key;
+                reveal(form.querySelector('.secret-field'), false);
+                for (const name of ['access', 'serverAccess']) { e[name].value = rule[name]; e[name].dispatchEvent(new Event('change', { bubbles: true })); }
+                refresh(form);
+                mode();
+                dialog.showModal();
+            };
+            tr.querySelectorAll('[data-rd-edit]').forEach(b => b.addEventListener('click', () => open(false)));
+            tr.addEventListener('bastion:own-rule', () => open(true));
+        });
     dialog.querySelectorAll('[data-close-dialog]').forEach(b => b.addEventListener('click', () => dialog.close()));
 
     const devices = document.querySelector('[data-rd-devices]'), bulk = devices.querySelector('[data-rd-bulk]');
@@ -103,6 +113,6 @@
         if (b.dataset.rdChoice === 'takeover' && !await window.bastionConfirm(`Bastion trägt ${where} deinen RustDesk-Server und ein neues Passwort ein. Wer bisher über das alte Passwort oder einen anderen Server zugegriffen hat, kommt nicht mehr darauf.`,
             { title: 'Vorhandenes RustDesk übernehmen?', ok: 'Übernehmen', danger: true })) return;
         bulk.elements.choice.value = b.dataset.rdChoice;
-        bulk.submit();
+        window.bastionKeepTab?.(); bulk.submit();
     }));
 })();

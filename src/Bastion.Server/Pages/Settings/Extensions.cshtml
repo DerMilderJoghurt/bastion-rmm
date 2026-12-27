@@ -9,16 +9,26 @@
     const string close = "M6 6l12 12M18 6L6 18", box = "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5";
     // „täglich“ mitten im Satz, in der Auswahl groß geschrieben.
     string Interval(int hours) { var label = AgentSourceSettings.Label(hours); return char.ToLower(label[0]) + label[1..]; }
+    var tabs = new SetTabs(HttpContext, "installiert", "quellen");
 }
-<div class="page-head"><div><h1>Erweiterungen</h1>
-    <p class="summary">Eine Erweiterung fügt Bastion eine Paketquelle hinzu. Angenommen wird nur, was der Herausgeber von Bastion signiert hat.</p></div>
-    <button type="button" class="button" data-ext-upload>@Html.Raw(Ico("M12 19V7M7 12l5-5 5 5M4 21h16")) Erweiterung hochladen</button></div>
-
 @if (Model.Message is not null) { <div class="notice @(Model.MessageBad ? "error-box" : "info")" data-toast="@(Model.MessageBad ? "error" : "ok")">@Model.Message</div> }
+<div class="page-head set-head">
+    <div><h1>Erweiterungen</h1><p>Eine Erweiterung fügt Bastion eine Paketquelle hinzu. Angenommen wird nur, was der Herausgeber von Bastion signiert hat.</p></div>
+    <div class="head-actions" data-panel="installiert" hidden="@tabs.Closed("installiert")"><button type="button" class="button" data-ext-upload>@Html.Raw(Ico("M12 19V7M7 12l5-5 5 5M4 21h16")) Erweiterung hochladen</button></div>
+    <div class="head-actions" data-panel="quellen" hidden="@tabs.Closed("quellen")">
+        @if (Model.Sources.Count > 1) { <form method="post" asp-page-handler="SearchAll"><button type="submit" class="button secondary">Alle prüfen</button></form> }
+        @if (Model.Sources.Count < ExtensionSource.Max) { <button type="button" class="button @(Model.Sources.Count > 0 ? "secondary" : "")" data-ext-open="ext-source">Repository hinzufügen</button> }
+    </div>
+    <nav class="tabs" data-set-tabs aria-label="Erweiterungen">
+        <a href="/settings/extensions" data-tab="installiert" class="@tabs.Active("installiert")">Installiert @if (Model.All.Count > 0) {<em>@Model.All.Count</em>}</a>
+        <a href="/settings/extensions?tab=quellen" data-tab="quellen" class="@tabs.Active("quellen")">GitHub-Repositorys @if (Model.Sources.Count > 0) {<em>@Model.Sources.Count</em>}</a>
+    </nav>
+</div>
 
+<div data-panel="installiert" hidden="@tabs.Closed("installiert")">
 @if (Model.All.Count == 0)
 {
-    <section class="card block"><div class="ext-empty">@Html.Raw(Ico("M9 4h6v4a2 2 0 1 0 0 4v0h5v8H4v-8h3a2 2 0 1 0 2-4z"))
+    <section class="card set-sec"><div class="ext-empty">@Html.Raw(Ico("M9 4h6v4a2 2 0 1 0 0 4v0h5v8H4v-8h3a2 2 0 1 0 2-4z"))
         <strong>Keine Erweiterung vorhanden</strong>
         <span class="muted">Bastion arbeitet ohne Erweiterung mit Windows Update, Winget und den übrigen Quellen.</span></div></section>
 }
@@ -26,7 +36,7 @@
 {
     var m = e.Package?.Manifest;
     var (style, state) = e.Problem is not null ? ("bad", "Läuft nicht") : e.State.Enabled ? ("ok", "Ein") : ("outline", "Aus");
-    <section class="card block">
+    <section class="card set-sec">
         <div class="ext-card">
             <div class="ext-icon">@Html.Raw(Ico(m?.Icon ?? box))</div>
             <div class="ext-body">
@@ -82,17 +92,30 @@
     }
 }
 
-<section class="card block">
-    <div class="av-source ext-repos-head">
-        <div>
-            <h2 class="block-title">Von GitHub holen</h2>
-            <p class="muted">Hinterleg die Adressen von GitHub-Repositorys, dann sucht Bastion dort nach Erweiterungen und nach neuen Fassungen. Eingespielt wird nur, wenn du es anklickst. Die Repositorys dürfen auch privat sein.</p>
-        </div>
-        <div class="av-source-actions">
-            @if (Model.Sources.Count > 1) { <form method="post" asp-page-handler="SearchAll"><button type="submit" class="button secondary">Alle prüfen</button></form> }
-            @if (Model.Sources.Count < ExtensionSource.Max) { <button type="button" class="button @(Model.Sources.Count > 0 ? "secondary" : "")" data-ext-open="ext-source">Repository hinzufügen</button> }
-        </div>
-    </div>
+@foreach (var e in Model.All.Where(e => Model.Devices.ContainsKey(e.State.Id)))
+{
+    var rows = Model.Devices[e.State.Id];
+    <section class="card set-list">
+        <header><div><h2>Geräte mit @e.State.Name</h2></div></header>
+        <div class="table-scroll"><table class="devices live-table" data-cols="set-extensions">
+            <thead><tr><th>Gerät</th><th>Kunde</th><th>Erweiterung</th><th>@e.State.Name</th><th>Selbst-Update</th></tr></thead>
+            <tbody>
+                @foreach (var d in rows)
+                {
+                    <tr><td class="host"><a href="/devices/@d.Id"><strong>@Data(d.Name)</strong></a></td><td>@(d.Customer ?? "Nicht zugeordnet")</td>
+                        <td class="@(char.IsDigit(d.Extension[0]) ? "mono" : "muted")">@d.Extension</td><td class="mono">@(d.Tool ?? "—")</td>
+                        <td><span class="badge @d.Style">@d.State</span>@if (d.Hint is not null) { <span class="inf-below">@d.Hint</span> }</td></tr>
+                }
+                @if (rows.Count == 0) { <tr><td colspan="5" class="muted">Keine Windows-Geräte vorhanden.</td></tr> }
+            </tbody>
+        </table></div>
+    </section>
+}
+</div>
+
+<div data-panel="quellen" hidden="@tabs.Closed("quellen")">
+<section class="card set-sec">
+    <header><div><h2>Von GitHub holen</h2><span class="explain">Hinterleg die Adressen von GitHub-Repositorys, dann sucht Bastion dort nach Erweiterungen und nach neuen Fassungen. Die Repositorys dürfen auch privat sein.</span><p>Bastion sucht dort nach neuen Fassungen. Eingespielt wird nur, was du anklickst.</p></div></header>
     @if (Model.Sources.Count > 0)
     {
         <ul class="ext-repos" data-bulk="Quelle|Quellen" data-bulk-verb="entfernen" data-bulk-text="Adresse und Token werden gelöscht. Vorhandene Erweiterungen bleiben, bekommen von dort aber keine neuen Fassungen mehr.">
@@ -119,27 +142,9 @@
             }
         </ul>
     }
+    else { <p class="muted">Noch kein Repository hinterlegt.</p> }
 </section>
-
-@foreach (var e in Model.All.Where(e => Model.Devices.ContainsKey(e.State.Id)))
-{
-    var rows = Model.Devices[e.State.Id];
-    <section class="card tokens-card">
-        <h2 class="block-title ui-customers-title">Geräte mit @e.State.Name</h2>
-        <div class="table-scroll"><table class="devices live-table" data-cols="set-extensions">
-            <thead><tr><th>Gerät</th><th>Kunde</th><th>Erweiterung</th><th>@e.State.Name</th><th>Selbst-Update</th></tr></thead>
-            <tbody>
-                @foreach (var d in rows)
-                {
-                    <tr><td class="host"><a href="/devices/@d.Id"><strong>@Data(d.Name)</strong></a></td><td>@(d.Customer ?? "Nicht zugeordnet")</td>
-                        <td class="@(char.IsDigit(d.Extension[0]) ? "mono" : "muted")">@d.Extension</td><td class="mono">@(d.Tool ?? "—")</td>
-                        <td><span class="badge @d.Style">@d.State</span>@if (d.Hint is not null) { <span class="inf-below">@d.Hint</span> }</td></tr>
-                }
-                @if (rows.Count == 0) { <tr><td colspan="5" class="muted">Keine Windows-Geräte vorhanden.</td></tr> }
-            </tbody>
-        </table></div>
-    </section>
-}
+</div>
 
 @foreach (var s in Model.Sources.Select(s => (ExtensionSourceSettings?)s).Append(null))
 {

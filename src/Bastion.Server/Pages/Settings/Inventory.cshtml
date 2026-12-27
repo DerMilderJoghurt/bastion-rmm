@@ -6,45 +6,43 @@
     Layout = "_AdminLayout";
     ViewData["Title"] = "Inventar & Aufträge";
 }
-<div class="page-head"><div><h1>Inventar &amp; Aufträge</h1></div></div>
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
+<div class="page-head set-head"><div><h1>Inventar &amp; Aufträge</h1><p>Wie oft die Geräte sich melden und was passiert, wenn sie gerade offline sind.</p></div></div>
 
-<section class="card block">
-    <h2 class="block-title">Inventarisierung</h2>
-    <p class="muted">Wie oft die Agents Hardware, Software, Updates und Zustand von selbst melden. Dazu kommt es einige Minuten nach dem Start des Geräts, nach einer unterbrochenen Verbindung (höchstens alle 15 Minuten), nach einer Suche nach Updates und mit „Jetzt inventarisieren“. Beim Herunterfahren meldet der Agent noch schnell Laufwerke, Netzwerk, Software und Benutzer. Bei einem langen Abstand bemerkt Bastion Änderungen am Gerät entsprechend später, und auch neue Agent-Versionen kommen später an.</p>
-    <form method="post" asp-page-handler="Inventory" class="limit-form" data-draft="inventar">
-        <label class="limit-row"><span><strong>Inventar melden</strong><span class="muted fine">Standard: @InventorySettings.Text(InventorySettings.Default)</span></span>
-            <select name="minutes" data-duration="minutes" data-min="@InventorySettings.Min" data-max="@InventorySettings.Max" data-value="@Model.InventoryMinutes">@foreach (var m in InventorySettings.Choices) { <option value="@m" selected="@(m == Model.InventoryMinutes)">@InventorySettings.Text(m)</option> }</select></label>
-        <label class="limit-row"><span><strong>Voller Abgleich</strong><span class="muted fine">Dazwischen schicken die Agents (ab @AgentFeatures.SystemMinVersion) nur, was sich geändert hat. Beim vollen Abgleich kommt alles noch einmal. Standard: @FullInventoryPlan.HoursText(FullInventoryPlan.DefaultHours)</span></span>
-            <select name="full" data-duration="hours" data-min="1" data-max="@FullInventoryPlan.MaxHours" data-value="@Model.Full.Hours">@foreach (var h in FullInventoryPlan.Choices) { <option value="@h" selected="@(h == Model.Full.Hours)">@FullInventoryPlan.HoursText(h)</option> }</select></label>
+<form method="post" asp-page-handler="Inventory" class="set-form" data-draft="inventar">
+    <section class="card set-sec">
+        <header><div><h2>Inventarisierung</h2><span class="explain"><p>Dazu kommt das Inventar einige Minuten nach dem Start des Geräts, nach einer unterbrochenen Verbindung (höchstens alle 15 Minuten), nach einer Suche nach Updates und mit „Jetzt inventarisieren“. Beim Herunterfahren meldet der Agent noch schnell Laufwerke, Netzwerk, Software und Benutzer.</p>
+                <p>Bei einem langen Abstand bemerkt Bastion Änderungen am Gerät entsprechend später, und auch neue Agent-Versionen kommen später an.</p></span><p>Wie oft die Agents Hardware, Software, Updates und Zustand von selbst melden.</p></div></header>
+        <label class="limit-row"><span><strong>Inventar melden</strong></span>
+            <select name="minutes" data-duration="minutes" data-min="@InventorySettings.Min" data-max="@InventorySettings.Max" data-value="@Model.InventoryMinutes" data-standard="@InventorySettings.Default">@foreach (var m in InventorySettings.Choices) { <option value="@m" selected="@(m == Model.InventoryMinutes)">@InventorySettings.Text(m)</option> }</select></label>
+        <label class="limit-row"><span><strong>Voller Abgleich</strong><span class="explain">Dazwischen schicken die Agents (ab @AgentFeatures.SystemMinVersion) nur, was sich geändert hat. Beim vollen Abgleich kommt alles noch einmal.</span><span class="muted fine">Dazwischen kommt nur, was sich geändert hat</span></span>
+            <select name="full" data-duration="hours" data-min="1" data-max="@FullInventoryPlan.MaxHours" data-value="@Model.Full.Hours" data-standard="@FullInventoryPlan.DefaultHours">@foreach (var h in FullInventoryPlan.Choices) { <option value="@h" selected="@(h == Model.Full.Hours)">@FullInventoryPlan.HoursText(h)</option> }</select></label>
         <partial name="_When" model='new Bastion.Server.Assignments.WhenPick("full", false, 0, 0, Model.Full.At, Model.Full.CatchUp)' />
         @if (Model.OldAgents > 0) { <p class="muted fine">@(Model.OldAgents == 1 ? "1 Gerät hat" : $"{Model.OldAgents} Geräte haben") noch einen Agent vor @AgentFeatures.InventoryIntervalMinVersion und @(Model.OldAgents == 1 ? "bleibt" : "bleiben") bis zu dessen Update bei einer Stunde.</p> }
-        <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
-    </form>
-</section>
+    </section>
+</form>
 
-<section class="card block">
-    <h2 class="block-title">Öffentliche IP</h2>
-    <p class="muted">Steht ein Gerät im selben Netz wie Bastion, sieht Bastion nur seine private Adresse. Dann fragt der Agent bei ident.me nach der öffentlichen, ersatzweise bei api.ipify.org und icanhazip.com. Die Dienste erfahren dabei nur diese Adresse, keine Gerätedaten.</p>
-    <form method="post" asp-page-handler="PublicIp">
-        <label class="asg-switch"><input type="checkbox" name="on" value="true" checked="@Model.PublicIpLookup" onchange="this.form.requestSubmit()" /><span class="asg-switch-track"></span> Öffentliche IP im Internet abfragen</label>
-    </form>
-</section>
+<form method="post" asp-page-handler="PublicIp" class="set-form" data-draft="oeffentliche-ip">
+    <section class="card set-sec">
+        <header><div><h2>Öffentliche IP</h2></div></header>
+        <label class="ui-switch"><span><strong>Öffentliche IP im Internet abfragen</strong><span class="explain">Steht ein Gerät im selben Netz wie Bastion, sieht Bastion nur seine private Adresse. Dann fragt der Agent bei ident.me nach der öffentlichen, ersatzweise bei api.ipify.org und icanhazip.com. Die Dienste erfahren dabei nur diese Adresse, keine Gerätedaten.</span><span class="muted fine">Nur für Geräte im selben Netz wie Bastion</span></span>
+            <span class="asg-switch"><input type="checkbox" role="switch" name="on" value="true" checked="@Model.PublicIpLookup" /><span class="asg-switch-track"></span></span></label>
+    </section>
+</form>
 
-<section class="card block">
-    <h2 class="block-title">Vorgemerkte Aufträge</h2>
-    <p class="muted">Was du an einem Gerät änderst, während es offline ist, merkt sich Bastion und führt es aus, sobald sich das Gerät meldet. Meldet es sich nicht rechtzeitig, verfällt der Auftrag. Neustarts gehören nicht dazu, die gehen nur bei verbundenen Geräten.</p>
-    <form method="post" asp-page-handler="Queue" class="limit-form" data-draft="vorgemerkt">
-        <label class="limit-row"><span><strong>Vorgemerkte Aufträge verfallen nach</strong><span class="muted fine">Standard: @QueueSettings.DaysText(QueueSettings.DefaultDays). Gilt auch für Nachrichten an Benutzer.</span></span>
-            <select name="days" data-duration="days" data-min="1" data-max="@QueueSettings.MaxDays" data-value="@Model.Queue.Days">@foreach (var d in QueueSettings.DayChoices) { <option value="@d" selected="@(d == Model.Queue.Days)">@QueueSettings.DaysText(d)</option> }</select></label>
-        <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
-    </form>
-</section>
+<form method="post" asp-page-handler="Queue" class="set-form" data-draft="vorgemerkt">
+    <section class="card set-sec">
+        <header><div><h2>Vorgemerkte Aufträge</h2><span class="explain">Was du an einem Gerät änderst, während es offline ist, merkt sich Bastion und führt es aus, sobald sich das Gerät meldet. Meldet es sich nicht rechtzeitig, verfällt der Auftrag. Neustarts gehören nicht dazu, die gehen nur bei verbundenen Geräten.</span><p>Aufträge für Geräte, die gerade offline sind.</p></div></header>
+        <label class="limit-row"><span><strong>Vorgemerkte Aufträge verfallen nach</strong><span class="muted fine">Gilt auch für Nachrichten an Benutzer</span></span>
+            <select name="days" data-duration="days" data-min="1" data-max="@QueueSettings.MaxDays" data-value="@Model.Queue.Days" data-standard="@QueueSettings.DefaultDays">@foreach (var d in QueueSettings.DayChoices) { <option value="@d" selected="@(d == Model.Queue.Days)">@QueueSettings.DaysText(d)</option> }</select></label>
+    </section>
+</form>
 
-<section class="card block">
-    <h2 class="block-title">Agent neu installiert</h2>
-    <p class="muted">Wird der Agent auf einem Gerät deinstalliert und wieder installiert, bekommt das Gerät seinen alten Eintrag mit Notizen, Tags und Verlauf zurück. Von selbst geschieht das nur in den ersten 24 Stunden und wenn MAC-Adresse und Seriennummer oder Geräte-Kennung übereinstimmen, beide Einträge zum selben Kunden gehören und genau ein alter Eintrag passt, der offline ist. Sonst fragt die Geräteseite nach. Jede Übernahme steht im Activity Feed.</p>
-    <form method="post" asp-page-handler="Return">
-        <label class="asg-switch"><input type="checkbox" name="on" value="true" checked="@Model.ReturnsAutomatically" onchange="this.form.requestSubmit()" /><span class="asg-switch-track"></span> Alten Eintrag automatisch übernehmen</label>
-    </form>
-</section>
+<form method="post" asp-page-handler="Return" class="set-form" data-draft="neu-installiert">
+    <section class="card set-sec">
+        <header><div><h2>Agent neu installiert</h2></div></header>
+        <label class="ui-switch"><span><strong>Alten Eintrag automatisch übernehmen</strong><span class="explain"><p>Wird der Agent auf einem Gerät deinstalliert und wieder installiert, bekommt das Gerät seinen alten Eintrag mit Notizen, Tags und Verlauf zurück.</p>
+                <p>Von selbst geschieht das nur in den ersten 24 Stunden und wenn MAC-Adresse und Seriennummer oder Geräte-Kennung übereinstimmen, beide Einträge zum selben Kunden gehören und genau ein alter Eintrag passt, der offline ist. Sonst fragt die Geräteseite nach. Jede Übernahme steht im Activity Feed.</p></span><span class="muted fine">Mit Notizen, Tags und Verlauf, in den ersten 24 Stunden</span></span>
+            <span class="asg-switch"><input type="checkbox" role="switch" name="on" value="true" checked="@Model.ReturnsAutomatically" /><span class="asg-switch-track"></span></span></label>
+    </section>
+</form>

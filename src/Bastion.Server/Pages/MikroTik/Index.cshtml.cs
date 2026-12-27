@@ -75,8 +75,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Agent
             })),
             found = all.SelectMany(r => r.State.Many("neighbors").Where(n => n.Get("platform") == "MikroTik" && n.Get("mac-address") is { } mac && !known.Contains(mac) && !hosts.Any(h => h.CustomerId == r.Row.CustomerId && h.Host == n.Get("address")))
                 .Select(n => new { mac = n.Get("mac-address"), name = n.Get("identity"), address = n.Get("address"), board = n.Get("board"), version = n.Get("version")?.Split(' ')[0], over = r.Row.Name, id = r.Row.DeviceId, port = n.Get("interface"), customerId = r.Row.CustomerId, customer = r.Row.Customer, siteId = r.Row.SiteId, monitorId = r.Row.MonitorId })).DistinctBy(n => n.mac),
-            templates = await db.MikroTikTemplates.AsNoTracking().OrderBy(t => t.Name).Select(t => new { t.Id, t.Name, t.Description, t.Script, t.UpdatedUtc, t.UpdatedBy }).ToListAsync(ct) is var list && access.HasAny(Permissions.MikroTikCommand) ? list.Select(t => new { id = t.Id, name = t.Name, description = t.Description, script = t.Script, at = t.UpdatedUtc, by = t.UpdatedBy, asked = RosRuns.Asked(t.Script) }) : [],
-            samples = access.HasAny(Permissions.MikroTikCommand) ? RosSamples.All.Select(s => new { name = s.Name, description = s.Description, script = s.Script }) : [],
+            templates = access.HasAny(Permissions.MikroTikCommand) ? (await RunTemplates.ListAsync(db.MikroTikTemplates, RosSamples.Shipped, ct, gone: true)).Select(t => new { id = t.Id, name = t.Name, description = t.Description, script = t.Body, at = t.AtUtc, by = t.By, builtIn = t.BuiltIn, changed = t.Changed, gone = t.Gone, asked = RosRuns.Asked(t.Body) }) : [],
             holders = RosRuns.KnownHolders,
             runs = await RunsAsync(access, all.Select(r => r.Row.DeviceId).ToHashSet(), ct),
         });
@@ -93,11 +92,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Agent
         var (name, script) = (Validation.Clean(input.Name, MaxName), (input.Script ?? "").Replace("\0", "").Replace("\r", "").Trim());
         if (name.Length == 0) return Answer(false, "Bitte einen Namen angeben.");
         if (script.Length is 0 or > MaxScript) return Answer(false, "Bitte gib die Befehle ein, höchstens 60.000 Zeichen.");
-        if (await db.MikroTikTemplates.AnyAsync(t => t.Id != input.Id && t.Name.ToLower() == name.ToLower(), ct)) return Answer(false, "Eine Vorlage mit diesem Namen gibt es schon.");
-        var row = input.Id is { } id ? await db.MikroTikTemplates.FirstOrDefaultAsync(t => t.Id == id, ct) : null;
-        if (input.Id is not null && row is null) return Answer(false, "Die Vorlage gibt es nicht mehr.");
-        if (row is null) db.MikroTikTemplates.Add(row = new() { Id = Guid.CreateVersion7() });
-        (row.Name, row.Description, row.Script, row.UpdatedUtc, row.UpdatedBy) = (name, Validation.Clean(input.Description, 500), script, time.GetUtcNow(), Who);
+        if (await RunTemplates.PutAsync(db.MikroTikTemplates, RosSamples.Shipped, input.Id, name, Validation.Clean(input.Description, 500), script, time.GetUtcNow(), Who, ct) is { } problem) return Answer(false, problem);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("mikrotik.template", null, $"„{name}“ gespeichert", ct);
         return Answer(true, "Gespeichert.");
@@ -106,11 +101,20 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Agent
     public async Task<IActionResult> OnPostTemplateDeleteAsync(Guid id, CancellationToken ct)
     {
         if (await AccessAsync(Permissions.MikroTikCommand, ct) is null) return Forbid();
-        if (await db.MikroTikTemplates.FirstOrDefaultAsync(t => t.Id == id, ct) is not { } row) return Answer(false, "Die Vorlage gibt es nicht mehr.");
-        db.MikroTikTemplates.Remove(row);
+        if (await RunTemplates.DropAsync(db.MikroTikTemplates, RosSamples.Shipped, id, time.GetUtcNow(), Who, ct) is not { } name) return Answer(false, RunTemplates.Missing);
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("mikrotik.template", null, $"„{row.Name}“ gelöscht", ct);
-        return Answer(true, $"„{row.Name}“ gelöscht.");
+        await audit.WriteAsync("mikrotik.template", null, $"„{name}“ gelöscht", ct);
+        return Answer(true, $"„{name}“ gelöscht.");
+    }
+
+    /// <summary>Holt das Original einer mitgelieferten Vorlage zurück, auch einer gelöschten (ab 0.97.2).</summary>
+    public async Task<IActionResult> OnPostTemplateResetAsync(Guid id, CancellationToken ct)
+    {
+        if (await AccessAsync(Permissions.MikroTikCommand, ct) is null) return Forbid();
+        if (await RunTemplates.ResetAsync(db.MikroTikTemplates, RosSamples.Shipped, id, ct) is not { } name) return Answer(false, RunTemplates.Missing);
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("mikrotik.template", null, $"„{name}“ zurückgesetzt", ct);
+        return Answer(true, "Das Original gilt wieder.");
     }
 
     public sealed record RunInput(string? Kind, Guid[]? Ids, Guid? Template, Dictionary<string, string>? Values, int First, int Pause, bool Stop, bool Guard, bool Firmware, DateTimeOffset? Start);
@@ -122,12 +126,12 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Agent
         var ids = (input.Ids ?? []).Distinct().ToList();
         var devices = await NetworkDeviceService.Filter(db.NetworkDevices.AsNoTracking(), access, permission).Where(d => ids.Contains(d.Id) && db.MikroTiks.Any(m => m.DeviceId == d.Id)).ToListAsync(ct);
         if (devices.Count != ids.Count) return Answer(false, "Für einige der gewählten Router fehlt dir das Recht.");
-        var template = update ? null : await db.MikroTikTemplates.AsNoTracking().FirstOrDefaultAsync(t => t.Id == input.Template, ct);
+        var template = update ? null : await RunTemplates.FindAsync(db.MikroTikTemplates, RosSamples.Shipped, input.Template, ct);
         if (!update && template is null) return Answer(false, "Die Vorlage gibt es nicht mehr.");
         // In der Reihenfolge, in der sie gewählt sind: Der erste probiert es aus.
         devices = [.. devices.OrderBy(d => ids.IndexOf(d.Id))];
         var start = input.Start is { } at && at > time.GetUtcNow() ? at.ToUniversalTime() : (DateTimeOffset?)null;
-        var plan = new RunPlan([], template?.Script, Guard: input.Guard, PauseMinutes: Math.Clamp(input.Pause, 0, 7 * 1440), StopOnError: input.Stop, Firmware: update && input.Firmware);
+        var plan = new RunPlan([], template?.Body, Guard: input.Guard, PauseMinutes: Math.Clamp(input.Pause, 0, 7 * 1440), StopOnError: input.Stop, Firmware: update && input.Firmware);
         var (run, problem) = await runs.CreateAsync(db, input.Kind, template?.Name ?? "RouterOS aktualisieren", devices, plan, input.Values, Math.Clamp(input.First, 1, 500), start, Who, ct);
         if (run is null) return Answer(false, problem!);
         foreach (var d in devices) await audit.WriteAsync(update ? "netdevice.mikrotik.action" : "netdevice.mikrotik.script", d, $"Auftrag „{run.Title}“ für {devices.Count} Router erstellt", ct);

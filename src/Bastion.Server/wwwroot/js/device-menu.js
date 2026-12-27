@@ -98,7 +98,7 @@
         else if (act === 'tunnel') bastionPopup.open(id, name, `/devices/${id}/tunnel`, 'bastion-tunnel-' + n, '1400x900');
         else if (act.startsWith('connect:')) bastionConnect(id, name, act.slice(8));
         else if (act === 'wake') location.href = `/devices/${id}?open=wake-dialog`;
-        else if (act === 'maint') location.href = `/devices/${id}?open=maintenance-dialog`;
+        else if (act === 'maint') bastionMaintain(`${net ? 'network' : 'device'}:${id}`);
         else if (act === 'bitlocker') location.href = `/devices/${id}?open=bitlocker-dialog`;
         else if (act === 'move') bastionMove([{ id, name, site: site || '' }]);
         else if (act === 'favorite') window.bastionFavorite.toggle(net ? 'network' : 'device', id);

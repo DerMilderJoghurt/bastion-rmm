@@ -4,8 +4,9 @@
 @{
     ViewData["Title"] = "Vorlagen";
     string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
-    const string TemplateIcon = "M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z", PackageIcon = "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5", RuleIcon = "M4 6h10M4 12h16M4 18h7M17 4l3 2-3 2";
-    string Kind(string kind) => kind == TemplateStore.Package ? "Check-Paket" : "Zuweisung";
+    const string TemplateIcon = "M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z", PackageIcon = "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5", RuleIcon = "M4 6h10M4 12h16M4 18h7M17 4l3 2-3 2", CommandIcon = "M12 3l1.8 4.7L18.5 9.5 13.8 11.3 12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z";
+    string KindIcon(string kind) => Ico(kind switch { TemplateStore.Package => PackageIcon, TemplateStore.Command => CommandIcon, _ => RuleIcon });
+    string Holds(string kind, int count) => kind switch { TemplateStore.Package => count == 1 ? "Check" : "Checks", TemplateStore.Command => count == 1 ? "Skript" : "Skripte", _ => count == 1 ? "Regel" : "Regeln" };
 }
 @Html.AntiForgeryToken()
 
@@ -14,7 +15,7 @@
         <span class="asg-icon">@Html.Raw(Ico(TemplateIcon))</span>
         <div>
             <h1>Vorlagen</h1>
-            <p class="summary">Womit eine neue Zuweisung oder ein neues Check-Paket anfängt. Wenn du eine Vorlage änderst oder löschst, bleibt alles, was schon daraus entstanden ist, wie es ist.</p>
+            <p class="summary">Womit eine neue Zuweisung, ein neues Check-Paket oder ein neuer KI-Befehl anfängt. Wenn du eine Vorlage änderst oder löschst, bleibt alles, was schon daraus entstanden ist, wie es ist.</p>
         </div>
     </div>
     <div class="head-actions"><button type="button" class="button" data-tpl-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neue Vorlage</button></div>
@@ -38,12 +39,11 @@
             @foreach (var t in Model.Rows)
             {
                 var href = Bastion.Server.Pages.Templates.IndexModel.Link(t.Kind, t.Key);
-                var package = t.Kind == TemplateStore.Package;
-                <tr data-id="@t.Kind:@t.Key" data-kind="@t.Kind" data-key="@t.Key" data-name="@t.Name" data-hint="@t.Hint" data-gone="@(t.Gone ? "1" : "0")" data-builtin="@(t.BuiltIn ? "1" : "0")" data-href="@(t.Gone ? null : href)">
-                    <td class="host">@if (t.Gone) { <span class="muted"><span class="asg-row-icon">@Html.Raw(Ico(package ? PackageIcon : RuleIcon))</span>@Data(t.Name)</span> } else { <a href="@href"><span class="asg-row-icon">@Html.Raw(Ico(package ? PackageIcon : RuleIcon))</span>@Data(t.Name)</a> }</td>
+                <tr data-id="@t.Kind:@t.Key" data-kind="@t.Kind" data-key="@t.Key" data-name="@t.Name" data-hint="@t.Hint" data-label="@TemplateStore.Label(t.Kind)" data-gone="@(t.Gone ? "1" : "0")" data-builtin="@(t.BuiltIn ? "1" : "0")" data-href="@(t.Gone ? null : href)">
+                    <td class="host">@if (t.Gone) { <span class="muted"><span class="asg-row-icon">@Html.Raw(KindIcon(t.Kind))</span>@Data(t.Name)</span> } else { <a href="@href"><span class="asg-row-icon">@Html.Raw(KindIcon(t.Kind))</span>@Data(t.Name)</a> }</td>
                     <td class="muted tpl-hint">@Data(t.Hint)</td>
-                    <td>@Kind(t.Kind)</td>
-                    <td data-value="@t.Count">@t.Count @(package ? t.Count == 1 ? "Check" : "Checks" : t.Count == 1 ? "Regel" : "Regeln")</td>
+                    <td>@TemplateStore.Label(t.Kind)</td>
+                    <td data-value="@t.Count">@t.Count @Holds(t.Kind, t.Count)</td>
                     <td>@if (t.Gone) { <span class="badge">Gelöscht</span> } else if (!t.BuiltIn) { <span class="badge brand">Eigene</span> } else if (t.Changed) { <span class="badge warn" data-tip="Mitgeliefert, von euch angepasst. Updates von Bastion ändern daran nichts.">Angepasst</span> } else { <span class="badge ok">Mitgeliefert</span> }</td>
                     <td data-value="@(t.AtUtc?.ToUnixTimeSeconds() ?? 0)">@if (t.AtUtc is { } at) { @at.ToLocalTime().ToString("dd.MM.yyyy HH:mm")<text> </text><small class="muted">@Data(t.By)</small> } else { <span class="muted">—</span> }</td>
                     <td class="asg-actions">
@@ -73,11 +73,11 @@
     <form method="dialog" class="modal-body">
         <div class="modal-head"><h2 data-tpl-title>Neue Vorlage</h2></div>
         <label class="field" data-tpl-kind @(Model.Kinds.Count < 2 ? "hidden" : "")>Für
-            <select class="select" name="kind">@foreach (var kind in Model.Kinds) { <option value="@kind">@Kind(kind)</option> }</select>
+            <select class="select" name="kind">@foreach (var kind in Model.Kinds) { <option value="@kind">@TemplateStore.Label(kind)</option> }</select>
         </label>
         <label class="field">Name <input type="text" name="name" maxlength="100" required autocomplete="off" /></label>
-        <label class="field">Beschreibung <input type="text" name="hint" maxlength="300" autocomplete="off" /></label>
-        <p class="muted fine" data-tpl-note>Danach legst du den Inhalt fest. Aus einer vorhandenen Zuweisung oder einem Paket geht es mit „Als Vorlage speichern“.</p>
+        <label class="field">Beschreibung <input type="text" name="hint" maxlength="500" autocomplete="off" /></label>
+        <p class="muted fine" data-tpl-note>Danach legst du den Inhalt fest. Aus einer vorhandenen Zuweisung, einem Paket oder einem KI-Befehl geht es mit „Als Vorlage speichern“.</p>
         <div class="modal-actions"><button type="button" class="button secondary" data-close>Abbrechen</button><button type="submit" class="button" data-tpl-ok>Anlegen</button></div>
     </form>
 </dialog>

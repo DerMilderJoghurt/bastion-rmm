@@ -14,7 +14,7 @@ namespace Bastion.Server.Pages.Customers;
 /// Firmendaten, Standorte und Eigene Felder; ab 0.44.0 Ansprechpartner, Verknüpfungen und Updates (Details.Extras.cs).
 /// </summary>
 public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens, UserAccess userAccess, AuditLog audit, AgentConnectionTracker tracker,
-    AgentActionService actions, IOptions<BastionOptions> options, OfflineSettings offline, RebootRules reboots, RustDesk.RustDeskService rustDesk, InterfaceSettings interfaces, Bastion.Server.Remote.RemoteRules remoteRules, AdminPasswords.PasswordRules passwordRules, Bastion.Server.Assignments.ScheduleZones zones, Queue.ActionQueue queue) : PageModel
+    AgentActionService actions, IOptions<BastionOptions> options, OfflineSettings offline, RebootRules reboots, RustDesk.RustDeskService rustDesk, InterfaceSettings interfaces, Bastion.Server.Remote.RemoteRules remoteRules, AdminPasswords.PasswordRules passwordRules, Bastion.Server.Assignments.ScheduleZones zones, Queue.ActionQueue queue, MaintenanceService maintenance) : PageModel
 {
     public static readonly (string Key, string Title, string Icon)[] AllTabs =
     [
@@ -56,7 +56,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
     /// <summary>Zeile für die Gerätetabelle (_CustomerDevices), auch auf der Standortseite. IP ist die LAN-Adresse, sonst die öffentliche.</summary>
     internal static DeviceRow ToRow(AgentEntity a, string site, bool online, DateTimeOffset now, IReadOnlyList<string> acts, bool inherited, OfflineRules rules, bool setup = false)
         => new(a.Id, a.Hostname, a.SiteId, site, DeviceSessions.Last(a), a.EffectiveDeviceType ?? "–", online, inherited || Maintenance.Active(a, now),
-            a.OsDescription, Bastion.Server.Pages.IndexModel.LanIp(a.NetworkJson) ?? a.LastRemoteIp, a.AgentVersion, a.LastSeenUtc, a.OsPlatform, string.Join(' ', acts),
+            a.OsDescription, Bastion.Server.Pages.IndexModel.LanIp(a.NetworkJson) ?? a.LastRemoteIp, a.AgentVersion, a.LastSeenUtc, a.OsPlatform, string.Join('\n', acts),
             DeviceState.For(a, online, setup || inherited || Maintenance.Active(a, now), now, rules), NetworkDevices.NetworkDeviceKinds.ForAgent(a).View, Computer: a.SystemHostname, Session: DeviceSessions.View(a, online));
 
     internal static DeviceRow ToRow(NetworkDeviceEntity d, NetworkDevices.NetworkDeviceLink link)
@@ -98,16 +98,10 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
     /// <summary>Wartungsmodus für den ganzen Kunden, gilt für alle Geräte darunter (ab 0.46.0).</summary>
     public async Task<IActionResult> OnPostMaintenanceAsync(Guid id, int hours, DateTime? until, string? note, CancellationToken ct)
     {
-        var (customer, denied) = await AuthorizeAsync(id, Permissions.DevicesMaintenance, true, ct);
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.DevicesMaintenance, false, ct);
         if (customer is null) return denied!;
-        var (details, error) = Maintenance.Set(customer, hours, until, note, User.FindFirst("bastion:display")?.Value ?? User.Identity?.Name ?? "", DateTimeOffset.UtcNow, zones.ForScope(null, null, id, null).Zone);
+        var error = await maintenance.QuickAsync(db, audit, new(MaintenanceWindows.Level.Customer, id), customer, hours, until, note, User.FindFirst("bastion:display")?.Value ?? User.Identity?.Name ?? "", zones.ForScope(null, null, id, null).Zone, ct);
         MessageBad = error is not null;
-        if (error is null)
-        {
-            await MaintenanceLog.RecordAsync(db, customer, DateTimeOffset.UtcNow, ct);
-            await db.SaveChangesAsync(ct);
-            await audit.WriteAsync("customer.maintenance", customer, details!, ct);
-        }
         Message = error ?? (hours == 0 ? "Wartungsmodus beendet." : "Wartungsmodus für alle Geräte des Kunden eingeschaltet.");
         return RedirectToPage(new { id });
     }

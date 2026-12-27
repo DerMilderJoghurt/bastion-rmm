@@ -4,31 +4,46 @@
 @{
     Layout = "_AdminLayout";
     ViewData["Title"] = "Schwachstellen";
+    var tabs = new SetTabs(HttpContext, "scans", "quellen");
 }
-<div class="page-head"><div><h1>Schwachstellen</h1></div></div>
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
-
-<section class="card block">
-    <h2 class="block-title">Daten und Scans</h2>
-    <p class="muted">Bastion lädt die öffentlichen Listen von CVE.org, NVD, CISA, Microsoft und den Linux-Distributionen und vergleicht sie hier auf dem Server mit deinen Geräten. Angaben über deine Geräte gehen dabei nicht nach außen. Der erste Abruf umfasst ungefähr 1 GB, danach kommen nur noch Änderungen.</p>
-    <form method="post" asp-page-handler="Vulnerabilities" class="limit-form" data-draft="schwachstellen">
-        <label class="ui-switch"><span><strong>Schwachstellen-Daten laden</strong><span class="muted fine">Ausgeschaltet bleiben die vorhandenen Ergebnisse auf dem letzten Stand.</span></span>
-            <span class="asg-switch"><input type="checkbox" role="switch" name="on" value="true" checked="@Model.Vulnerabilities.Enabled" /><span class="asg-switch-track"></span></span></label>
-        <label class="limit-row"><span><strong>Nach neuen CVEs suchen</strong><span class="muted fine">Standard: @VulnFeeds.HoursText(VulnFeeds.DefaultHours)</span></span>
-            <select name="hours" data-duration="hours" data-min="1" data-max="@VulnFeeds.MaxHours" data-value="@Model.Vulnerabilities.Hours">@foreach (var h in VulnFeeds.Choices) { <option value="@h" selected="@(h == Model.Vulnerabilities.Hours)">@VulnFeeds.HoursText(h)</option> }</select></label>
-        <div class="limit-row"><span><strong>Geräte scannen</strong><span class="muted fine">Unabhängig davon vergleicht Bastion nach jedem neuen Inventar und nach neuen CVEs. Kunden, Standorte, Geräte und Zuweisungen können davon abweichen, siehe „Häufigkeit und Ordner“.</span>
-                <span class="muted fine scan-often" data-often hidden>Jeder Scan durchsucht alle Laufwerke. So oft hintereinander belastet das ein Gerät spürbar.</span></span>
-            <select name="every" data-duration="hours" data-min="1" data-max="@ScanPlan.MaxHours" data-value="@Model.Plan.Hours">@foreach (var h in ScanPlan.Choices) { <option value="@h" selected="@(h == Model.Plan.Hours)">@ScanPlan.HoursText(h)</option> }</select></div>
-        <partial name="_When" model='new Bastion.Server.Assignments.WhenPick("every", true, Model.Plan.From, Model.Plan.To, Model.Plan.At, Model.Plan.CatchUp)' />
-        <div class="limit-row"><span><strong>Ordner ignorieren</strong><span class="muted fine">Ordner, deren Funde nicht zählen, für alle Kunden oder nur für einen Teil.</span></span>
-            <a class="button secondary small" href="/security#vorgaben">Häufigkeit und Ordner</a></div>
-        <label class="ui-switch"><span><strong>Programme ohne Installation und Setup-Dateien suchen</strong><span class="muted fine">Durchsucht beim Scan alle festen Laufwerke, auch den Windows-Ordner. Windows selbst prüft Bastion über Build und Updates.</span></span>
-            <span class="asg-switch"><input type="checkbox" role="switch" name="files" value="true" checked="@Model.Scans.Files" /><span class="asg-switch-track"></span></span></label>
-        <label class="limit-row"><span><strong>Gleichzeitige Scans</strong><span class="muted fine">Standard: @VulnScans.DefaultParallel. Laufen viele VMs auf demselben Host, schont eine kleinere Zahl dessen Speicher.</span></span>
-            <input type="number" name="parallel" min="1" max="@VulnScans.MaxParallel" value="@Model.Scans.Parallel" required /></label>
-        <div class="form-actions"><button type="button" class="button secondary" data-feeds-refresh>Jetzt aktualisieren</button><button type="submit" class="button">Speichern</button></div>
-    </form>
+<div class="page-head set-head">
+    <div><h1>Schwachstellen</h1><p>Wann Bastion die Geräte scannt und woher es die bekannten Lücken kennt.</p></div>
+    <div class="head-actions" data-panel="quellen" hidden="@tabs.Closed("quellen")"><button type="button" class="button secondary" data-feeds-refresh><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg>Jetzt aktualisieren</button></div>
+    <nav class="tabs" data-set-tabs aria-label="Schwachstellen">
+        <a href="/settings/vulnerabilities" data-tab="scans" class="@tabs.Active("scans")">Scans</a>
+        <a href="/settings/vulnerabilities?tab=quellen" data-tab="quellen" class="@tabs.Active("quellen")">Datenquellen</a>
+    </nav>
+</div>
+<form method="post" asp-page-handler="Vulnerabilities" class="set-form" data-draft="schwachstellen">
+    <div data-panel="scans" hidden="@tabs.Closed("scans")">
+        <section class="card set-sec">
+            <header><div><h2>Zeitplan</h2><span class="explain">Unabhängig davon vergleicht Bastion nach jedem neuen Inventar und nach neuen CVEs. Kunden, Standorte, Geräte und Zuweisungen können davon abweichen, siehe „Häufigkeit und Ordner“.</span><p>Gilt für alle Geräte ohne eigene Vorgabe.</p></div>
+                <div class="head-actions"><a class="button secondary small" href="/security#vorgaben">Häufigkeit und Ordner</a></div></header>
+            <div class="limit-row"><span><strong>Geräte scannen</strong><span class="muted fine warn-text" data-often hidden>Jeder Scan durchsucht alle Laufwerke. So oft hintereinander belastet das ein Gerät spürbar.</span></span>
+                <select name="every" data-duration="hours" data-min="1" data-max="@ScanPlan.MaxHours" data-value="@Model.Plan.Hours">@foreach (var h in ScanPlan.Choices) { <option value="@h" selected="@(h == Model.Plan.Hours)">@ScanPlan.HoursText(h)</option> }</select></div>
+            <partial name="_When" model='new Bastion.Server.Assignments.WhenPick("every", true, Model.Plan.From, Model.Plan.To, Model.Plan.At, Model.Plan.CatchUp)' />
+        </section>
+        <section class="card set-sec">
+            <header><div><h2>Umfang</h2></div></header>
+            <label class="ui-switch"><span><strong>Programme ohne Installation und Setup-Dateien suchen</strong><span class="explain">Durchsucht beim Scan alle festen Laufwerke, auch den Windows-Ordner. Windows selbst prüft Bastion über Build und Updates. Ordner, deren Funde nicht zählen, legst du unter <a href="/security#vorgaben">Häufigkeit und Ordner</a> fest, für alle Kunden oder nur für einen Teil.</span><span class="muted fine">Durchsucht alle festen Laufwerke</span></span>
+                <span class="asg-switch"><input type="checkbox" role="switch" name="files" value="true" checked="@Model.Scans.Files" /><span class="asg-switch-track"></span></span></label>
+            <label class="limit-row keep"><span><strong>Gleichzeitige Scans</strong><span class="explain">Laufen viele VMs auf demselben Host, schont eine kleinere Zahl dessen Speicher.</span></span>
+                <input type="number" name="parallel" min="1" max="@VulnScans.MaxParallel" value="@Model.Scans.Parallel" required data-standard="@VulnScans.DefaultParallel" /></label>
+        </section>
+    </div>
+    <div data-panel="quellen" hidden="@tabs.Closed("quellen")">
+        <section class="card set-sec">
+            <header><div><h2>Abruf</h2><span class="explain">Bastion lädt die öffentlichen Listen von CVE.org, NVD, CISA, Microsoft und den Linux-Distributionen und vergleicht sie hier auf dem Server mit deinen Geräten. Der erste Abruf umfasst ungefähr 1 GB, danach kommen nur noch Änderungen.</span><p>Angaben über deine Geräte gehen dabei nicht nach außen.</p></div></header>
+            <label class="ui-switch"><span><strong>Schwachstellen-Daten laden</strong><span class="muted fine">Ausgeschaltet bleiben die vorhandenen Ergebnisse auf dem letzten Stand</span></span>
+                <span class="asg-switch"><input type="checkbox" role="switch" name="on" value="true" checked="@Model.Vulnerabilities.Enabled" /><span class="asg-switch-track"></span></span></label>
+            <label class="limit-row sub" data-on="on"><span><strong>Nach neuen CVEs suchen</strong></span>
+                <select name="hours" data-duration="hours" data-min="1" data-max="@VulnFeeds.MaxHours" data-value="@Model.Vulnerabilities.Hours" data-standard="@VulnFeeds.DefaultHours">@foreach (var h in VulnFeeds.Choices) { <option value="@h" selected="@(h == Model.Vulnerabilities.Hours)">@VulnFeeds.HoursText(h)</option> }</select></label>
+        </section>
+    </div>
+</form>
+<div data-panel="quellen" hidden="@tabs.Closed("quellen")">
     <partial name="_VulnFeeds" model="Model" />
     <p class="muted fine">Dieses Produkt nutzt Daten der NVD, wird aber nicht von der NVD unterstützt oder zertifiziert.</p>
-</section>
+</div>
 <script src="~/js/vulnerability-settings.js" asp-append-version="true"></script>

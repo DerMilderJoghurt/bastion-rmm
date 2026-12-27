@@ -1,9 +1,9 @@
-@* Auswahl der Vorlage beim Anlegen (ab 0.83.0). *@
+@* Auswahl der Vorlage beim Anlegen (ab 0.83.0). Ab 0.97.2 geht es von hier aus auch zum Bearbeiten und zu einer neuen Vorlage. *@
 @model IReadOnlyList<Bastion.Server.Templates.TemplateInfo>
-<p class="muted asg-create-hint">Womit möchtest du anfangen? Alles lässt sich danach ändern. @if (Model.Count > 0) { <a href="/templates">Vorlagen verwalten</a> }</p>
+<p class="muted asg-create-hint">Womit möchtest du anfangen? Alles lässt sich danach ändern. @if (Model.Count > 0) { <a href="/templates?new=@Model[0].Kind">Neue Vorlage</a><text> · </text><a href="/templates">Vorlagen verwalten</a> }</p>
 <div class="bl-choice asg-templates" data-tpl-find>
     @foreach (var (t, i) in Model.Select((t, i) => (t, i)))
     {
-        <label><input type="radio" name="template" value="@t.Key" data-label="@t.Name" checked="@(i == 0)" /><span><strong>@Data(t.Name)@if (!t.BuiltIn) { <text> </text><span class="badge brand">Eigene</span> }</strong><small>@Data(t.Hint)</small></span></label>
+        <label><input type="radio" name="template" value="@t.Key" data-label="@t.Name" checked="@(i == 0)" /><span><strong>@Data(t.Name)@if (!t.BuiltIn) { <text> </text><span class="badge brand">Eigene</span> }</strong><small>@Data(t.Hint)</small></span>@if (t.Key != "empty") { <a class="icon-button small tpl-edit" href="@Bastion.Server.Pages.Templates.IndexModel.Link(t.Kind, t.Key)" data-tip="Vorlage bearbeiten" aria-label="Vorlage bearbeiten"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4" /></svg></a> }</label>
     }
 </div>

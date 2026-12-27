@@ -3,6 +3,44 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.97.2] - 2026-12-27
+
+Agent version: 0.93.0, Bastion Connect: 1.17.2 (both unchanged).
+
+### Added
+- **All settings pages share the same layout**: a header with one sentence, the buttons and the tabs, followed by sections with the name on the left and the field on the right. Long explanations are behind an "i", rarely used settings under "Advanced".
+- **One save bar per page**: As soon as you change something, a bar appears at the bottom with the number of changes, "Discard" and "Save". Changed rows are marked in yellow. This also applies to switches that used to save immediately.
+- **Back to the default**: If a value differs, "Default: …" is shown next to it. One click restores it.
+- **Own rules**: For the agent interface, admin passwords, remote control, RustDesk and chat, the global default and the exceptions have their own tabs. "+ Own rule" asks for level and target and then opens the window.
+- **You can create, edit and delete all templates yourself**, including the built-in ones: for AI commands, OPNsense, MikroTik, check packages and assignments. One click brings back a built-in template you changed or deleted. A Bastion update does not overwrite your changes.
+- AI commands: "Save as template" on every command. A template never has AI access.
+- OPNsense: put new templates together entry by entry, without opening a firewall first.
+- Check packages and assignments: a pencil in the selection opens the template directly.
+- Notifications: "Test" is now available separately for Telegram, email and webhook.
+- **API and MCP server** read and change template content, create AI commands from templates and reset templates. "test_notifications" has the new parameter "way" for a single channel.
+- **New "Maintenance" page** after "Devices": all maintenance windows with customer, type, origin, next slot, devices and status, plus search, filters and CSV export. Click a row to open the window, click the number to see its devices.
+- **Set maintenance mode** with name, description and period: once (also without an end), daily, weekly, monthly or hot standby. For all devices of a customer, one site or specific devices.
+- **Hot standby:** maintenance ends for each device by itself as soon as it is back online after an absence.
+- **Pause checks:** if you like, no checks run during maintenance either, otherwise only alarms are suppressed.
+- Devices have a new "Maintenance" tab where you create maintenance, take the device out of a window or delete the window. You can also create it from the three-dot menu.
+- **Right-click a device:** "Set maintenance mode" opens the window right where you are: in the device lists, the sidebar, the favorites and the topology.
+- **Update restart:** when a monitored device restarts after updates, Bastion suppresses the alarm until it is back, for 60 minutes at most.
+- Assignments: new "Maintenance" action for recurring windows based on rules.
+- API and MCP: read, create, change and delete maintenance windows, take devices out and put them back.
+- **Checks after a device starts:** When a device starts or restarts, its checks only run after a waiting time, 10 minutes by default. Services that take longer to start no longer raise an alert. You can change this under "Sensors & checks" in the new tab "Execution". A check that you run manually still runs right away. The waiting time does not apply to network devices without an agent.
+
+### Changed
+- **API: three addresses changed.** Changing, switching and deleting maintenance windows is now under `/maintenance-windows/{window}` instead of `/maintenance-windows/{kind}/{id}/{window}`. You need to adjust your own scripts; nothing changes for you in the MCP server.
+- Running maintenance and existing maintenance windows are carried over during the update.
+- New tabs, for example "Retention", "Storage space" and "Logs" under "Data & retention" or "Updates", "Backups" and "Logs" under "Maintenance". Old links and the search still lead to the right place.
+- After saving, the tab you were in stays open.
+
+### Fixed
+- Right-clicking a device on the customer page, the site page and in the favorites: most entries were missing there, for example remote control, shell and BitLocker. The menu is now the same everywhere.
+- Admin passwords: in the settings, no own rule for customers, sites or assignments could be opened.
+- The entry "Data & retention" wrapped in the menu on the left.
+- English interface: some texts in the settings were still in German.
+
 ## [0.97.1] - 2026-12-27
 
 Agent version: 0.93.0, Bastion Connect: 1.17.2 (both unchanged).

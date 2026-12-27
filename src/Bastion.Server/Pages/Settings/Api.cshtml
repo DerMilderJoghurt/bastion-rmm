@@ -5,71 +5,40 @@
 @{
     Layout = "_AdminLayout";
     ViewData["Title"] = "API & MCP";
+    var tabs = new SetTabs(HttpContext, "rest", "mcp", "keys").When(Model.Joining != McpSettings.Current, "mcp");
+    var mcpStandard = new McpRules.Values();
     Microsoft.AspNetCore.Html.IHtmlContent Ico(string path) => new Microsoft.AspNetCore.Html.HtmlString($"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{path}\" /></svg>");
     string Stamp(DateTimeOffset t) => t.ToLocalTime().ToString("dd.MM.yyyy HH:mm");
     var states = ApiKeys.States.ToDictionary(s => s.Key);
 }
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
 @if ((Model.Refused ?? Model.Error) is { } error) { <div class="notice warn-box" data-toast="error">@error</div> }
-<div class="page-head"><div><h1>API &amp; MCP</h1><p class="summary">Bastion aus Skripten, anderen Programmen und mit KI-Assistenten steuern</p></div></div>
+<div class="page-head set-head"><div><h1>API &amp; MCP</h1><p>Bastion aus Skripten, anderen Programmen und mit KI-Assistenten steuern.</p></div>
+    <div class="head-actions" data-panel="rest" hidden="@tabs.Closed("rest")"><a class="button secondary" href="@ApiEndpoints.Document" target="_blank" rel="noopener">openapi.json</a><a class="button" href="/api/docs" target="_blank" rel="noopener">@Ico("M5 4h11l3 3v13H5zM9 11h6M9 15h6") Swagger öffnen</a></div>
+    <div class="head-actions" data-panel="keys" hidden="@tabs.Closed("keys")"><button type="button" class="button" data-key-new>@Ico("M12 5v14M5 12h14") API-Key anlegen</button></div>
+    <nav class="tabs" data-set-tabs aria-label="API &amp; MCP"><a href="?tab=rest" data-tab="rest" class="@tabs.Active("rest")">REST-API</a><a href="?tab=mcp" data-tab="mcp" class="@tabs.Active("mcp")">MCP-Server @if (Model.Programs.Count > 0) { <em>@Numbers.Here(Model.Programs.Count)</em> }</a><a href="?tab=keys" data-tab="keys" class="@tabs.Active("keys")">API-Keys @if (Model.Rows.Count > 0) { <em>@Numbers.Here(Model.Rows.Count)</em> }</a></nav></div>
 
-<section class="card block" id="rest">
-    <h2 class="block-title">REST-API</h2>
-    <p class="muted">Mit einem API-Key steuern Programme wie n8n oder Home Assistant und eigene Skripte Bastion. Jeder Key hat eine Rolle und damit genau deren Rechte und Kunden. Was er tut, steht im Activity Feed.</p>
-    <div class="install-field"><span>Adresse</span><code>@Data(Model.Address)</code><button type="button" class="icon-button" data-copy-value="@Model.Address" aria-label="Kopieren" data-tip="Kopieren">@Ico("M9 9h11v11H9zM5 15H4V4h11v1")</button></div>
-    <div class="install-field"><span>Anmeldung</span><code>@Data("Authorization: Bearer <API-Key>")</code><button type="button" class="icon-button" data-copy-value="Authorization: Bearer " aria-label="Kopieren" data-tip="Kopieren">@Ico("M9 9h11v11H9zM5 15H4V4h11v1")</button></div>
-    <p class="button-row"><a class="button" href="/api/docs" target="_blank" rel="noopener">@Ico("M5 4h11l3 3v13H5zM9 11h6M9 15h6") Swagger öffnen</a> <a class="button secondary" href="@ApiEndpoints.Document" target="_blank" rel="noopener">openapi.json</a></p>
-    <details class="api-key-more">
+<div data-panel="rest" hidden="@tabs.Closed("rest")">
+    <section class="card set-sec" id="rest">
+        <header><div><h2>REST-API</h2><p>Für Programme wie n8n oder Home Assistant und eigene Skripte. Was ein API-Key tut, steht im Activity Feed.</p></div></header>
+        <div class="limit-row"><span><strong>Adresse</strong></span><span class="set-ctl"><code class="set-code">@Data(Model.Address)</code><button type="button" class="icon-button" data-copy-value="@Model.Address" aria-label="Kopieren" data-tip="Kopieren">@Ico("M9 9h11v11H9zM5 15H4V4h11v1")</button></span></div>
+        <div class="limit-row"><span><strong>Anmeldung</strong></span><span class="set-ctl"><code class="set-code">@Data("Authorization: Bearer <API-Key>")</code><button type="button" class="icon-button" data-copy-value="Authorization: Bearer " aria-label="Kopieren" data-tip="Kopieren">@Ico("M9 9h11v11H9zM5 15H4V4h11v1")</button></span></div>
+    </section>
+    <details class="card set-adv" data-plain>
         <summary>Was nicht über die API geht</summary>
         <ul class="api-left-out">
             @foreach (var c in ApiLeftOut.Closed) { <li><strong>@c.Title</strong><div class="muted fine">@c.Reason</div></li> }
         </ul>
     </details>
-</section>
+</div>
 
-<section class="card block" id="mcp">
-    <h2 class="block-title">MCP-Server</h2>
-    <p class="muted">Darüber arbeiten KI-Assistenten wie Claude mit Bastion: Geräte und Alarme nachsehen, Fehler suchen, Änderungen vorbereiten. Verbinden lassen sie sich über die Bastion-Anmeldung oder mit einem API-Key.</p>
-    <div class="install-field"><span>Adresse</span><code>@Data(Model.McpAddress)</code><button type="button" class="icon-button" data-copy-value="@Model.McpAddress" aria-label="Kopieren" data-tip="Kopieren">@Ico("M9 9h11v11H9zM5 15H4V4h11v1")</button></div>
-    <ul class="mcp-rules">
-        <li>Eine Änderung prüft Bastion zuerst und zeigt sie als Plan. Ausgeführt wird sie erst in einem zweiten Schritt, nach deinem Ja im Assistenten. Erlaube ihm „execute_change“ deshalb nicht dauerhaft.</li>
-        <li>Einzelne Änderungen kannst du je API-Key und je verbundenem Programm ohne Plan erlauben, etwa einen Check anlegen oder einen Alarm bestätigen. Löschen, Eingriffe auf Geräten, Nachrichten, Rechte, Einstellungen und Änderungen an vielen Geräten brauchen immer einen Plan.</li>
-        <li>Gespeicherte Kennwörter, BitLocker-Schlüssel und Tokens gibt Bastion auch hier nie heraus.</li>
-        <li>Der Assistent darf, was seine Rolle darf. Soll er nur nachsehen, gib ihm eine Rolle ohne Rechte zum Ändern. <a href="/settings/roles">Rollen &amp; Rechte</a></li>
-        <li>Was er liest, geht an den Anbieter des Assistenten.</li>
-    </ul>
-    <details class="api-key-more">
-        <summary>So verbindest du einen Assistenten</summary>
-        @foreach (var group in McpGuide.For(Model.McpAddress))
-        {
-            <div class="mcp-how">
-                <h3>@group.Title</h3>
-                @foreach (var one in group.Entries)
-                {
-                    <details>
-                        <summary>@one.Name</summary>
-                        <p>@one.Text</p>
-                        @if (one.Code is { } code)
-                        {
-                            <div class="install-field"><code>@Data(code)</code><button type="button" class="icon-button" data-copy-value="@code" aria-label="Kopieren" data-tip="Kopieren">@Ico("M9 9h11v11H9zM5 15H4V4h11v1")</button></div>
-                        }
-                    </details>
-                }
-            </div>
-        }
-        <p class="muted fine">Statt „API-Key“ setzt du den Key ein, den Bastion beim Anlegen zeigt. Menüs und Dateien der anderen Hersteller können sich ändern, Stand Dezember 2026. Assistenten im Browser fragen meist von Servern in den USA aus an. Erlaubst du unter <a href="/settings/access">Zugriff</a> nur bestimmte Länder, trag die Adressen des Anbieters dort in die Erlaubt-Liste ein.</p>
-    </details>
-    <details class="api-key-more" id="mcp-left-out">
-        <summary>Was nicht über den MCP-Server geht</summary>
-        <ul class="api-left-out">
-            @foreach (var c in McpGuide.Closed.Concat(ApiLeftOut.Closed)) { <li><strong>@c.Title</strong><div class="muted fine">@c.Reason</div></li> }
-        </ul>
-    </details>
-</section>
-
-<section class="card block" id="programme">
-    <h2 class="block-title">Verbundene Programme</h2>
-    <p class="muted">@($"KI-Programme, denen jemand über die Bastion-Anmeldung Zugriff gegeben hat. Ein Programm darf nie mehr als dieser Benutzer. Es verliert den Zugriff, wenn du es trennst, wenn der Benutzer deaktiviert wird oder ein neues Kennwort bekommt und nach {McpConnections.IdleDays} Tagen ohne Benutzung.")</p>
+<div data-panel="mcp" hidden="@tabs.Closed("mcp")">
+    <section class="card set-sec" id="mcp">
+        <header><div><h2>MCP-Server</h2><p>Darüber arbeiten KI-Assistenten wie Claude mit Bastion: Geräte und Alarme nachsehen, Fehler suchen, Änderungen vorbereiten.</p></div></header>
+        <div class="limit-row"><span><strong>Adresse</strong></span><span class="set-ctl"><code class="set-code">@Data(Model.McpAddress)</code><button type="button" class="icon-button" data-copy-value="@Model.McpAddress" aria-label="Kopieren" data-tip="Kopieren">@Ico("M9 9h11v11H9zM5 15H4V4h11v1")</button></span></div>
+    </section>
+    <section class="card set-list" id="programme">
+        <header><div><h2>Verbundene Programme</h2><span class="explain">@($"KI-Programme, denen jemand über die Bastion-Anmeldung Zugriff gegeben hat. Ein Programm darf nie mehr als dieser Benutzer. Es verliert den Zugriff, wenn du es trennst, wenn der Benutzer deaktiviert wird oder ein neues Kennwort bekommt und nach {McpConnections.IdleDays} Tagen ohne Benutzung.")</span><p>KI-Programme, denen jemand über die Bastion-Anmeldung Zugriff gegeben hat.</p></div></header>
     @if (Model.NoSignIn) { <div class="notice warn-box">Über die Anmeldung verbinden geht nur, wenn Bastion über HTTPS läuft.</div> }
     @if (Model.Programs.Count == 0) { <p class="empty flat">Noch kein Programm verbunden.</p> }
     else
@@ -108,20 +77,59 @@
             </tbody>
         </table></div>
     }
-    <details class="api-key-more" open="@(Model.Joining != McpSettings.Current)">
-        <summary>Wer sich verbinden darf</summary>
-        <form method="post" asp-page-handler="Programs" class="company-form" data-draft="ki-programme">
-            <label class="check"><input type="checkbox" name="on" value="true" checked="@Model.Joining.On" /> KI-Programme dürfen sich über die Bastion-Anmeldung verbinden</label>
-            <p class="muted fine">@($"Zustimmen kann nur, wer das Recht „API-Keys verwalten“ hat. Erlaubt sind {string.Join(", ", McpRules.Known.Select(k => k.Name))} und Programme auf deinem eigenen PC.")</p>
-            <label class="field">Weitere erlaubte Adressen, eine je Zeile <textarea name="targets" rows="3" maxlength="8000" spellcheck="false" class="mono boxed" placeholder="ki.example.com">@Model.Joining.Targets</textarea></label>
-            <div class="form-actions ui-actions"><button type="submit" class="button">Speichern</button></div>
-        </form>
+    </section>
+    <form method="post" asp-page-handler="Programs" class="set-form" data-draft="ki-programme">
+        <section class="card set-sec">
+            <header><div><h2>Wer sich verbinden darf</h2></div></header>
+            <label class="ui-switch"><span><strong>Verbinden über die Bastion-Anmeldung</strong><span class="explain">@($"Zustimmen kann nur, wer das Recht „API-Keys verwalten“ hat. Erlaubt sind {string.Join(", ", McpRules.Known.Select(k => k.Name))} und Programme auf deinem eigenen PC.")</span><span class="muted fine">Sonst geht es nur mit einem API-Key</span></span>
+                <span class="asg-switch"><input type="checkbox" role="switch" name="on" value="true" checked="@Model.Joining.On" data-standard="@(mcpStandard.On ? "1" : "0")" /><span class="asg-switch-track"></span></span></label>
+            <label class="limit-row tall sub" data-on="on"><span><strong>Weitere erlaubte Adressen</strong><span class="muted fine">Eine je Zeile</span></span>
+                <textarea name="targets" rows="3" maxlength="8000" spellcheck="false" class="mono" placeholder="ki.example.com">@Model.Joining.Targets</textarea></label>
+        </section>
+    </form>
+    <details class="card set-adv" data-plain>
+        <summary>So verbindest du einen Assistenten</summary>
+        @foreach (var group in McpGuide.For(Model.McpAddress))
+        {
+            <div class="mcp-how">
+                <h3>@group.Title</h3>
+                @foreach (var one in group.Entries)
+                {
+                    <details>
+                        <summary>@one.Name</summary>
+                        <p>@one.Text</p>
+                        @if (one.Code is { } code)
+                        {
+                            <div class="install-field"><code>@Data(code)</code><button type="button" class="icon-button" data-copy-value="@code" aria-label="Kopieren" data-tip="Kopieren">@Ico("M9 9h11v11H9zM5 15H4V4h11v1")</button></div>
+                        }
+                    </details>
+                }
+            </div>
+        }
+        <p class="muted fine">Statt „API-Key“ setzt du den Key ein, den Bastion beim Anlegen zeigt. Menüs und Dateien der anderen Hersteller können sich ändern, Stand Dezember 2026. Assistenten im Browser fragen meist von Servern in den USA aus an. Erlaubst du unter <a href="/settings/access">Zugriff</a> nur bestimmte Länder, trag die Adressen des Anbieters dort in die Erlaubt-Liste ein.</p>
     </details>
-</section>
+    <details class="card set-adv" data-plain>
+        <summary>Was ein Assistent darf</summary>
+        <ul class="mcp-rules">
+            <li>Eine Änderung prüft Bastion zuerst und zeigt sie als Plan. Ausgeführt wird sie erst in einem zweiten Schritt, nach deinem Ja im Assistenten. Erlaube ihm „execute_change“ deshalb nicht dauerhaft.</li>
+            <li>Einzelne Änderungen kannst du je API-Key und je verbundenem Programm ohne Plan erlauben, etwa einen Check anlegen oder einen Alarm bestätigen. Löschen, Eingriffe auf Geräten, Nachrichten, Rechte, Einstellungen und Änderungen an vielen Geräten brauchen immer einen Plan.</li>
+            <li>Gespeicherte Kennwörter, BitLocker-Schlüssel und Tokens gibt Bastion auch hier nie heraus.</li>
+            <li>Der Assistent darf, was seine Rolle darf. Soll er nur nachsehen, gib ihm eine Rolle ohne Rechte zum Ändern. <a href="/settings/roles">Rollen &amp; Rechte</a></li>
+            <li>Was er liest, geht an den Anbieter des Assistenten.</li>
+        </ul>
+    </details>
+    <details class="card set-adv" data-plain id="mcp-left-out">
+        <summary>Was nicht über den MCP-Server geht</summary>
+        <ul class="api-left-out">
+            @foreach (var c in McpGuide.Closed.Concat(ApiLeftOut.Closed)) { <li><strong>@c.Title</strong><div class="muted fine">@c.Reason</div></li> }
+        </ul>
+    </details>
+</div>
 
-<section class="card block" id="keys" data-api-keys data-totp="@(Model.HasTotp ? "1" : "0")" data-passkey="@(Model.HasPasskey ? "1" : "0")">
+<div data-panel="keys" hidden="@tabs.Closed("keys")">
+<section class="card set-list" id="keys" data-api-keys data-totp="@(Model.HasTotp ? "1" : "0")" data-passkey="@(Model.HasPasskey ? "1" : "0")">
     @Html.AntiForgeryToken()
-    <div class="block-head"><h2 class="block-title">API-Keys</h2><button type="button" class="button small" data-key-new>@Ico("M12 5v14M5 12h14") API-Key anlegen</button></div>
+    <header><div><h2>API-Keys</h2><p>Jeder Key hat eine Rolle und damit genau deren Rechte und Kunden.</p></div></header>
     @if (Model.Rows.Count == 0) { <p class="empty flat">Noch keine API-Keys.</p> }
     else
     {
@@ -160,6 +168,7 @@
         </table></div>
     }
 </section>
+</div>
 
 <dialog class="modal wide" id="api-key-dialog" aria-labelledby="api-key-title">
     <form class="modal-body api-key-form" autocomplete="off">

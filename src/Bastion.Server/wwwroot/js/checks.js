@@ -109,7 +109,7 @@
         return el('span', 'ck-src own', 'Manuell');
     }
     /** Warum sich der Check gerade nicht ausführen lässt. */
-    const blocked = r => !r.enabled ? 'Der Check ist ausgeschaltet' : r.status === 'setup' ? 'In Einrichtung laufen keine Checks' : r.problem || (!online ? away : running.has(r.id) ? 'Ausführung angefordert …' : null);
+    const blocked = r => !r.enabled ? 'Der Check ist ausgeschaltet' : r.status === 'setup' ? 'In Einrichtung laufen keine Checks' : r.status === 'held' ? 'Die Wartung lässt die Checks pausieren' : r.problem || (!online ? away : running.has(r.id) ? 'Ausführung angefordert …' : null);
     function row(r) {
         const s = sensors.get(r.sensor), busy = running.has(r.id), name = el('button', 'ck-open', el('strong', null, r.name)), status = el('td', null, busy ? el('span', 'badge info ck-status', 'Ausführung angefordert …') : C.state(r));
         name.type = 'button'; name.dataset.rowToggle = ''; name.addEventListener('click', () => open(r.id));
@@ -142,8 +142,8 @@
         if (!hits.length) { const td = el('td', 'empty-row', list.length ? 'Kein Check passt zur Suche.' : via === null ? 'Ohne Überwachungsgerät kann hier nichts messen.' : 'Für dieses Gerät gibt es noch keine Checks.'); td.colSpan = 9; body.append(el('tr', null, td)); }
         // Bestätigte und zurückgestellte stehen für sich, sie zählen nicht mehr als Alarm.
         const count = kind => list.filter(r => r.alarm ? r.alarm.kind === kind : r.status === kind || kind === 'warn' && r.status === 'unknown').length;
-        $('sum').replaceChildren(...[['bad', 'Kritisch'], ['warn', 'Warnung'], ['ack', 'Bestätigt'], ['snoozed', 'Zurückgestellt'], ['ok', 'OK'], ['quiet', 'Ohne Alarm'], ['unchecked', 'Nicht geprüft'], ['setup', 'In Einrichtung']].filter(([k]) => count(k)).map(([k, t]) => el('span', k, el('i'), el('b', null, count(k)), ` ${t}`)));
-        const all = $('all'); if (all) { all.disabled = !online || !list.some(r => r.enabled && !r.problem && r.status !== 'setup') || running.size > 0; all.title = online ? '' : away; }
+        $('sum').replaceChildren(...[['bad', 'Kritisch'], ['warn', 'Warnung'], ['ack', 'Bestätigt'], ['snoozed', 'Zurückgestellt'], ['ok', 'OK'], ['quiet', 'Ohne Alarm'], ['unchecked', 'Nicht geprüft'], ['setup', 'In Einrichtung'], ['held', 'Pausiert'], ['starting', 'Wartet nach Start']].filter(([k]) => count(k)).map(([k, t]) => el('span', k, el('i'), el('b', null, count(k)), ` ${t}`)));
+        const all = $('all'); if (all) { all.disabled = !online || !list.some(r => r.enabled && !r.problem && r.status !== 'setup' && r.status !== 'held') || running.size > 0; all.title = online ? '' : away; }
         $('note').hidden = data.supported || !list.length;
         $('note').textContent = via ? `Checks brauchen auf dem Überwachungsgerät „${via.name}“ mindestens Agent ${data.minAgent}. Bis zum Update prüft Bastion nur, ob das Netzwerkgerät antwortet.` : `Checks brauchen am Gerät mindestens Agent ${data.minAgent}. Bis zum Update misst es nichts.`;
     }

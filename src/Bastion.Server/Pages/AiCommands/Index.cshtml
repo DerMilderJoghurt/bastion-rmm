@@ -55,6 +55,7 @@
                         {
                             <button type="button" class="icon-button" data-ac-act="open" data-tip="Bearbeiten" aria-label="Bearbeiten">@Html.Raw(Ico("M4 20h4L19 9l-4-4L4 16zM13 7l4 4"))</button>
                             <button type="button" class="icon-button" data-ac-act="copy" data-tip="Duplizieren" aria-label="Duplizieren">@Html.Raw(Ico("M9 9h11v11H9zM5 15H4V4h11v1"))</button>
+                            <button type="button" class="icon-button" data-ac-act="template" data-tip="Als Vorlage speichern" aria-label="Als Vorlage speichern">@Html.Raw(Ico("M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z"))</button>
                             <button type="button" class="icon-button danger" data-ac-act="delete" data-tip="Löschen" aria-label="Löschen">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"))</button>
                         }
                         else { <button type="button" class="icon-button" data-ac-act="open" data-tip="Ansehen" aria-label="Ansehen">@Html.Raw(Ico("M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"))</button> }
@@ -93,7 +94,7 @@
             <p class="muted fine">Unter Windows läuft das Skript als SYSTEM, unter Linux und macOS als root. Schreib keine Kennwörter hinein: Skript und Ausgabe sieht jeder, der KI-Befehle ausführen darf, und bei freigegebenen Befehlen auch die KI.</p>
             <div class="ac-pair">
                 <label class="field">Höchstdauer in Sekunden <input type="number" name="seconds" min="1" max="@Bastion.Shared.Contracts.ScriptResultDto.MaxSeconds" required /></label>
-                <div class="field"><span>KI-Freigabe</span><label class="asg-switch"><input type="checkbox" role="switch" name="aiAllowed" value="true" /><span class="asg-switch-track"></span><span>Die KI darf diesen Befehl sehen und ausführen</span></label></div>
+                <div class="field" data-ac-release><span>KI-Freigabe</span><label class="asg-switch"><input type="checkbox" role="switch" name="aiAllowed" value="true" /><span class="asg-switch-track"></span><span>Die KI darf diesen Befehl sehen und ausführen</span></label></div>
             </div>
         </fieldset>
         <div class="modal-actions"><button type="button" class="button secondary" data-close>@(Model.CanManage ? "Abbrechen" : "Schließen")</button>@if (Model.CanManage) { <button type="submit" class="button">Speichern</button> }</div>
@@ -104,10 +105,10 @@
     <dialog class="modal wide ac-dialog" data-ac-pick data-no-draft data-no-dirty>
         <form method="dialog" class="modal-body">
             <div class="modal-head"><h2>Vorlagen übernehmen</h2></div>
-            <p class="muted fine">Jede Vorlage wird ein eigener Befehl, den du ändern kannst. Die KI-Freigabe ist danach noch aus.</p>
+            <p class="muted fine">Jede Vorlage wird ein eigener Befehl, den du ändern kannst. Die KI-Freigabe ist danach noch aus. Änderst oder löschst du eine Vorlage, bleiben die Befehle daraus, wie sie sind.</p>
             <div class="ac-pick-bar"><label class="check"><input type="checkbox" data-ac-all /> Alle auswählen</label><span class="muted fine" data-ac-picked></span></div>
             <div class="ac-templates" data-ac-list-templates></div>
-            <div class="modal-actions"><button type="button" class="button secondary" data-close>Abbrechen</button><button type="submit" class="button" disabled>Übernehmen</button></div>
+            <div class="modal-actions"><button type="button" class="button secondary" data-ac-template-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neue Vorlage</button><span class="remote-spacer"></span><button type="button" class="button secondary" data-close>Abbrechen</button><button type="submit" class="button" disabled>Übernehmen</button></div>
         </form>
     </dialog>
     <script type="application/json" id="ai-templates">@Html.Raw(Model.TemplatesJson.Replace("</", "<\\/"))</script>

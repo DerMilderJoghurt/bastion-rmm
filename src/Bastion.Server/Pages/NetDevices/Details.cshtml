@@ -72,7 +72,7 @@
                 <div class="menu-list right">
                     @if (Model.CanEdit) { <button type="button" class="menu-item" data-network-device="@Texts.JsonExact(new { id = d.Id })">@Ico("M4 20h4L19 9l-4-4L4 16z") Bearbeiten</button> }
                     @if (Model.RemoteDialog is not null) { <button type="button" class="menu-item" data-open-dialog="remote-dialog">@Ico("M3 4h18v12H3zM8 20h8M12 16v4M8.5 10l2.5 2.5 4.5-4.5") Fernwartung einstellen</button> }
-                    @if (Model.CanMaintenance) { <button type="button" class="menu-item" data-open-dialog="maintenance-dialog">@Ico("M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z") Wartungsmodus setzen …</button> }
+                    @if (Model.CanMaintenance) { <button type="button" class="menu-item" data-maint-new="network:@d.Id">@Ico("M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z") Wartungsmodus setzen …</button> }
                     @if (Model.CanMibs) { <button type="button" class="menu-item" data-mib-upload>@Ico("M12 16V4M7 9l5-5 5 5M5 20h14") MIB hochladen</button> }
                     @if (Model.CanRemove) { <div class="menu-sep"></div><button type="button" class="menu-item danger" data-net-remove>@Ico("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13") Entfernen</button> }
                 </div>
@@ -82,11 +82,6 @@
 </div>
 
 <partial name="_MaintenanceBox" model="Model.Maintenances" view-data='new ViewDataDictionary(ViewData) { ["CanEnd"] = Model.CanMaintenance, ["EndUrl"] = $"/network-devices/{d.Id}?handler=Maintenance" }' />
-@if (Model.CanMaintenance)
-{
-    <partial name="_MaintenanceDialog" model='new Bastion.Server.Pages.Shared.MaintenanceDialog("maintenance-dialog", $"/network-devices/{d.Id}?handler=Maintenance",
-        "Solange das Gerät in Wartung ist, melden seine Checks keinen Alarm.", d.MaintenanceNote, Bastion.Server.Customers.Maintenance.Active(d, DateTimeOffset.UtcNow), Model.Zone, $"network:{d.Id}")' />
-}
 <div data-live="problem">
     @if (link.Monitor is null)
     {
@@ -114,6 +109,7 @@
 </div>
 
 @if (Model.CanChecks) { <partial name="_Checks" model='new Bastion.Server.Checks.ChecksPanel(link.Href, Model.ChecksJson, Model.CanEditChecks, Network: true)' /> }
+<partial name="_MaintenanceList" model='($"network:{d.Id}", Model.CanMaintenance)' />
 <div class="device-grid">
     <div class="device-main">
         @if (d.Snmp || d.Ssh || d.Rest || system is not null)

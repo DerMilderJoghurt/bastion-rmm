@@ -9,97 +9,126 @@
     var (ready, month, geoError, loading) = Model.Geo.Countries;
     var timing = Model.Geo.Timing;
     var (byCountry, byList) = Model.Guard.Turned;
+    var std = new AccessRules();
+    var geoStd = new GeoTiming();
+    var tabs = new SetTabs(HttpContext, "regeln", "sperrliste").When(Model.BlockAddress is not null, "sperrliste");
     Microsoft.AspNetCore.Html.IHtmlContent Ico(string path) => new Microsoft.AspNetCore.Html.HtmlString($"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{path}\" /></svg>");
 }
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
 @if (Model.Error is not null) { <div class="notice warn-box" data-toast="error">@Model.Error</div> }
-<div class="page-head"><div><h1>Zugriff</h1><p class="summary">Von wo aus man die Weboberfläche öffnen darf</p></div></div>
+<div class="page-head set-head"><div><h1>Zugriff</h1><p>Von wo aus man die Weboberfläche öffnen darf.</p></div>
+    <nav class="tabs" data-set-tabs aria-label="Zugriff"><a href="?tab=regeln" data-tab="regeln" class="@tabs.Active("regeln")">Regeln</a><a href="?tab=sperrliste" data-tab="sperrliste" class="@tabs.Active("sperrliste")">Sperrliste @if (Model.Blocks.Count > 0) { <em>@Numbers.Here(Model.Blocks.Count)</em> }</a></nav></div>
 
 @if (Model.Guard.Off)
 {
     <div class="notice warn-box">@if (Model.Demo) { <text>In der Demo gelten diese Regeln nicht.</text> } else { <text>Die Regeln sind über <code>BASTION_ACCESS_RULES=off</code> abgeschaltet. Nimm die Variable wieder heraus, wenn du sie geprüft hast.</text> }</div>
 }
 
-<section class="card block">
-    <h2 class="block-title">Deine Verbindung</h2>
-    <dl class="mini">
-        <dt>Deine Adresse</dt><dd><code>@Data(Model.Ip)</code>@if (Model.Place.Length > 0) { <span> · @Data(Model.Place)</span> } @if (Model.Denial is null) { <span class="badge ok">Erlaubt</span> } else { <span class="badge bad">Gesperrt</span> }</dd>
-        @if (Model.Peer != Model.Ip) { <dt>Über den Reverse Proxy</dt><dd><code>@Data(Model.Peer)</code></dd> }
-        <dt>Seit dem Start abgewiesen</dt><dd>@Numbers.Here(byCountry) nach Land, @Numbers.Here(byList) nicht in der Erlaubt-Liste</dd>
-    </dl>
-    @if (Model.Hidden)
-    {
-        <div class="notice warn-box"><strong>Vor Bastion steht ein Reverse Proxy, dem Bastion noch nicht vertraut.</strong> Deshalb haben alle Besucher dieselbe Adresse, und Länderregel und Sperren treffen alle oder niemanden. Der Proxy <code>@Data(Model.Peer)</code> meldet als Besucher <code>@Data(Model.Forwarded)</code>.
-            <form method="post" asp-page-handler="Proxy" class="top-gap" data-no-draft><input type="hidden" name="add" value="true" /><button type="submit" class="button small">Diesem Proxy vertrauen</button></form></div>
-    }
-    <p class="muted fine">Agents sind immer ausgenommen: Geräte melden sich weiter, auch aus gesperrten Ländern. Die Regeln gelten für die Weboberfläche und Bastion Connect.</p>
-</section>
-
-<form method="post" class="company-form form-cards" data-draft="zugriff" data-access>
-    <section class="card block">
-        <h2 class="block-title">Länder</h2>
-        <label class="field">Wer darf hinein?
-            <select name="countryMode" class="select" data-country-mode>
-                <option value="@AccessRules.Off" selected="@(r.CountryMode == AccessRules.Off)">Alle Länder</option>
-                <option value="@AccessRules.Allow" selected="@(r.CountryMode == AccessRules.Allow)">Nur diese Länder</option>
-                <option value="@AccessRules.Block" selected="@(r.CountryMode == AccessRules.Block)">Alle außer diesen Ländern</option>
-            </select></label>
-        <div data-country-box hidden="@(r.CountryMode == AccessRules.Off)">
-            <div class="land-picks" data-land-picked></div>
-            <div class="land-tools">
-                <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" /></svg><input type="search" placeholder="Land suchen" aria-label="Land suchen" data-land-search data-no-draft /></label>
-                @foreach (var (label, codes) in Bastion.Server.Pages.Settings.AccessModel.Groups) { <button type="button" class="chip" data-land-group="@string.Join(" ", codes)">@label</button> }
-                <button type="button" class="chip" data-land-none>Auswahl leeren</button>
-            </div>
-            <div class="land-list" data-land-list>
-                @foreach (var c in GeoCountries.List()) { <label class="land"><input type="checkbox" name="countries" value="@c.Code" checked="@r.Countries.Contains(c.Code)" /> <span>@Data(c.Text)</span> <span class="muted">@c.Code</span></label> }
-            </div>
-            @if (!ready) { <p class="notice warn-box">@if (loading) { <text>Die Länder-Datenbank lädt noch. Bis dahin lässt Bastion alle Länder herein.</text> } else if (!timing.Auto) { <text>Die Länder-Datenbank fehlt noch, und das automatische Laden ist aus. Bis dahin lässt Bastion alle Länder herein. Lade sie weiter unten mit „Jetzt laden“.</text> } else { <text>Die Länder-Datenbank fehlt noch, Bastion lädt sie nach dem Speichern. Bis dahin lässt es alle Länder herein.</text> }</p> }
-            <p class="muted fine">Das lokale Netz und VPN-Adressen sind immer erlaubt, ebenso Adressen, zu denen die Datenbank kein Land kennt.</p>
-        </div>
-    </section>
-    <section class="card block">
-        <h2 class="block-title">Erlaubt-Liste</h2>
-        <p class="muted">Diese Adressen kommen immer herein, auch aus einem gesperrten Land, und werden nie automatisch gesperrt. Nur eine Sperre von Hand geht vor. Eine Zeile je IP-Adresse, Netz oder Hostname (auch DynDNS), nach # steht ein Kommentar.</p>
-        <div class="field"><textarea name="allowList" aria-label="Erlaubt-Liste" rows="6" maxlength="40000" spellcheck="false" class="mono boxed" placeholder="192.168.1.0/24  # Büro&#10;203.0.113.7&#10;buero.example.de" data-allow-list>@r.AllowList</textarea></div>
-        <div class="button-row"><button type="button" class="button secondary small" data-add-lines="@Model.LocalText">Lokale Netze eintragen</button> <button type="button" class="button secondary small" data-add-lines="@Model.Ip">Meine Adresse eintragen</button></div>
-        @if (Model.Hosts.Count > 0)
+<div data-panel="regeln" hidden="@tabs.Closed("regeln")">
+    <section class="card set-sec">
+        <header><div><h2>Deine Verbindung</h2><span class="explain">Agents sind immer ausgenommen: Geräte melden sich weiter, auch aus gesperrten Ländern. Die Regeln gelten für die Weboberfläche und Bastion Connect.</span></div></header>
+        <div class="limit-row keep"><span><strong>Deine Adresse</strong>@if (Model.Peer != Model.Ip) { <span class="muted fine">Über den Reverse Proxy <code>@Data(Model.Peer)</code></span> }</span><span class="set-value"><code>@Data(Model.Ip)</code>@if (Model.Place.Length > 0) { <span> · @Data(Model.Place)</span> } @if (Model.Denial is null) { <span class="badge ok">Erlaubt</span> } else { <span class="badge bad">Gesperrt</span> }</span></div>
+        <div class="limit-row keep"><span><strong>Seit dem Start abgewiesen</strong></span><span class="set-value">@Numbers.Here(byCountry) nach Land, @Numbers.Here(byList) nicht in der Erlaubt-Liste</span></div>
+        @if (Model.Hidden)
         {
-            <div class="table-scroll" data-no-fit><table class="devices" data-cols="access-hosts"><thead><tr><th>Hostname</th><th>Adressen</th><th>Zustand</th></tr></thead><tbody>
-                @foreach (var h in Model.Hosts) { <tr><td class="mono">@Data(h.Host)</td><td class="mono">@Data(h.Addresses.Length > 0 ? h.Addresses : "–")</td><td>@if (h.Error is { } e) { <span class="badge warn">Fehler</span> <span class="muted fine">@e</span> } else { <span class="badge ok">Aufgelöst</span> }</td></tr> }
-            </tbody></table></div>
+            <div class="notice warn-box"><strong>Vor Bastion steht ein Reverse Proxy, dem Bastion noch nicht vertraut.</strong> Deshalb haben alle Besucher dieselbe Adresse, und Länderregel und Sperren treffen alle oder niemanden. Der Proxy <code>@Data(Model.Peer)</code> meldet als Besucher <code>@Data(Model.Forwarded)</code>.
+                <form method="post" asp-page-handler="Proxy" class="top-gap" data-no-draft><input type="hidden" name="add" value="true" /><button type="submit" class="button small">Diesem Proxy vertrauen</button></form></div>
         }
-        <label class="ui-switch"><span><strong>Nur Adressen aus dieser Liste zulassen</strong><span class="muted fine">Alle anderen sind gesperrt, auch das lokale Netz und erlaubte Länder. Ohne den Schalter ist die Liste nur eine Ausnahme.</span></span>
-            <span class="asg-switch"><input type="checkbox" role="switch" name="onlyAllowed" value="true" checked="@r.OnlyAllowed" /><span class="asg-switch-track"></span></span></label>
-        <div class="form-actions ui-actions"><button type="submit" class="button">Speichern</button></div>
-        <p class="muted fine">Bastion speichert nichts, womit du dich selbst aussperren würdest. Kommt trotzdem niemand mehr hinein, startest du den Container einmal mit <code>BASTION_ACCESS_RULES=off</code>.</p>
     </section>
-</form>
 
-<section class="card block">
-    <h2 class="block-title">Automatisch sperren</h2>
-    <p class="muted">Sperrt eine Adresse, von der aus sich jemand zu oft vergeblich anmeldet, egal mit welchem Benutzernamen. Wann ein einzelnes Konto gesperrt wird, steht unter <a href="/settings/signin">Anmeldung</a>.</p>
-    <form method="post" asp-page-handler="Auto" class="limit-form" data-draft="adressen-sperren">
-        <label class="limit-row"><span><strong>Sperren nach</strong><span class="muted fine">Falsche Kennwörter, Codes und Passkeys von derselben Adresse</span></span>
-            <select name="attempts" class="select" data-duration="attempts" data-min="1" data-max="@AccessRules.MaxAttempts" data-value="@r.Attempts"><option value="0">Nie</option>@foreach (var n in AccessRules.AttemptChoices) { <option value="@n">@n Fehlversuchen</option> }</select></label>
-        <label class="limit-row"><span><strong>Innerhalb von</strong><span class="muted fine">Ältere Fehlversuche zählen nicht mehr</span></span>
-            <select name="window" class="select" data-duration="minutes" data-min="1" data-max="@AccessRules.MaxMinutes" data-value="@r.Window">@foreach (var n in AccessRules.MinuteChoices) { <option value="@n">@AccessRules.Span(n)</option> }</select></label>
-        <label class="limit-row"><span><strong>Dauer der Sperre</strong><span class="muted fine">Aufheben kannst du sie jederzeit in der Sperrliste</span></span>
-            <select name="minutes" class="select" data-duration="minutes" data-min="1" data-max="@AccessRules.MaxMinutes" data-value="@r.Minutes">@foreach (var n in AccessRules.MinuteChoices) { <option value="@n">@AccessRules.Span(n)</option> }<option value="0">Dauerhaft</option></select></label>
-        <label class="ui-switch"><span><strong>Auch im lokalen Netz sperren</strong><span class="muted fine">Sonst sperrt Bastion Adressen aus dem lokalen Netz und VPN nie von selbst.</span></span>
-            <span class="asg-switch"><input type="checkbox" role="switch" name="local" value="true" checked="@(!r.SkipLocal)" /><span class="asg-switch-track"></span></span></label>
-        <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
+    <form method="post" class="set-form" data-draft="zugriff" data-access>
+        <section class="card set-sec">
+            <header><div><h2>Länder</h2><span class="explain">Das lokale Netz und VPN-Adressen sind immer erlaubt, ebenso Adressen, zu denen die Datenbank kein Land kennt.</span></div></header>
+            <label class="limit-row"><span><strong>Wer darf hinein?</strong></span>
+                <select name="countryMode" class="select" data-country-mode data-standard="@AccessRules.Off">
+                    <option value="@AccessRules.Off" selected="@(r.CountryMode == AccessRules.Off)">Alle Länder</option>
+                    <option value="@AccessRules.Allow" selected="@(r.CountryMode == AccessRules.Allow)">Nur diese Länder</option>
+                    <option value="@AccessRules.Block" selected="@(r.CountryMode == AccessRules.Block)">Alle außer diesen Ländern</option>
+                </select></label>
+            <div class="set-body set-land" data-row data-country-box hidden="@(r.CountryMode == AccessRules.Off)">
+                <div class="land-picks" data-land-picked></div>
+                <div class="land-tools">
+                    <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" /></svg><input type="search" placeholder="Land suchen" aria-label="Land suchen" data-land-search data-no-draft /></label>
+                    @foreach (var (label, codes) in Bastion.Server.Pages.Settings.AccessModel.Groups) { <button type="button" class="chip" data-land-group="@string.Join(" ", codes)">@label</button> }
+                    <button type="button" class="chip" data-land-none>Auswahl leeren</button>
+                </div>
+                <div class="land-list" data-land-list>
+                    @foreach (var c in GeoCountries.List()) { <label class="land"><input type="checkbox" name="countries" value="@c.Code" checked="@r.Countries.Contains(c.Code)" /> <span>@Data(c.Text)</span> <span class="muted">@c.Code</span></label> }
+                </div>
+                @if (!ready) { <p class="notice warn-box">@if (loading) { <text>Die Länder-Datenbank lädt noch. Bis dahin lässt Bastion alle Länder herein.</text> } else if (!timing.Auto) { <text>Die Länder-Datenbank fehlt noch, und das automatische Laden ist aus. Bis dahin lässt Bastion alle Länder herein. Lade sie weiter unten mit „Jetzt laden“.</text> } else { <text>Die Länder-Datenbank fehlt noch, Bastion lädt sie nach dem Speichern. Bis dahin lässt es alle Länder herein.</text> }</p> }
+            </div>
+        </section>
+        <section class="card set-sec">
+            <header><div><h2>Erlaubt-Liste</h2><span class="explain"><p>Diese Adressen kommen immer herein, auch aus einem gesperrten Land, und werden nie automatisch gesperrt. Nur eine Sperre von Hand geht vor.</p>
+                <p>Bastion speichert nichts, womit du dich selbst aussperren würdest. Kommt trotzdem niemand mehr hinein, startest du den Container einmal mit <code>BASTION_ACCESS_RULES=off</code>.</p></span><p>Diese Adressen kommen immer herein, auch aus einem gesperrten Land.</p></div></header>
+            <div class="limit-row tall"><span><strong>Adressen</strong><span class="muted fine">Eine Zeile je IP-Adresse, Netz oder Hostname (auch DynDNS), nach # steht ein Kommentar.</span></span>
+                <span class="set-area"><textarea name="allowList" aria-label="Erlaubt-Liste" rows="6" maxlength="40000" spellcheck="false" class="mono" placeholder="192.168.1.0/24  # Büro&#10;203.0.113.7&#10;buero.example.de" data-allow-list>@r.AllowList</textarea>
+                    <span class="button-row"><button type="button" class="button secondary small" data-add-lines="@Model.LocalText">Lokale Netze eintragen</button> <button type="button" class="button secondary small" data-add-lines="@Model.Ip">Meine Adresse eintragen</button></span></span></div>
+            @if (Model.Hosts.Count > 0)
+            {
+                <div class="table-scroll" data-no-fit><table class="devices" data-cols="access-hosts"><thead><tr><th>Hostname</th><th>Adressen</th><th>Zustand</th></tr></thead><tbody>
+                    @foreach (var h in Model.Hosts) { <tr><td class="mono">@Data(h.Host)</td><td class="mono">@Data(h.Addresses.Length > 0 ? h.Addresses : "–")</td><td>@if (h.Error is { } e) { <span class="badge warn">Fehler</span> <span class="muted fine">@e</span> } else { <span class="badge ok">Aufgelöst</span> }</td></tr> }
+                </tbody></table></div>
+            }
+            <label class="ui-switch"><span><strong>Nur Adressen aus dieser Liste zulassen</strong><span class="explain">Alle anderen sind gesperrt, auch das lokale Netz und erlaubte Länder. Ohne den Schalter ist die Liste nur eine Ausnahme.</span></span>
+                <span class="asg-switch"><input type="checkbox" role="switch" name="onlyAllowed" value="true" checked="@r.OnlyAllowed" data-standard="0" /><span class="asg-switch-track"></span></span></label>
+        </section>
     </form>
-</section>
 
-<section class="card block" id="sperrliste">
-    <h2 class="block-title">Sperrliste</h2>
-    <form method="post" asp-page-handler="Block" class="company-form land-block" data-draft="sperren">
-        <label class="field">Adresse, Netz oder Hostname <input name="address" value="@Model.BlockAddress" maxlength="253" required spellcheck="false" autocomplete="off" placeholder="198.51.100.0/24" /></label>
-        <label class="field">Notiz <input name="note" value="@Model.BlockNote" maxlength="200" autocomplete="off" /></label>
-        <label class="field">Dauer <select name="minutes" class="select" data-duration="minutes" data-min="1" data-max="@AccessRules.MaxMinutes" data-value="0"><option value="0">Dauerhaft</option>@foreach (var n in Bastion.Server.Pages.Settings.AccessModel.BlockChoices) { <option value="@n">@AccessRules.Span(n)</option> }</select></label>
-        <button type="submit" class="button">Adresse sperren</button>
+    <form method="post" asp-page-handler="Auto" class="set-form" data-draft="adressen-sperren">
+        <section class="card set-sec">
+            <header><div><h2>Automatisch sperren</h2><span class="explain">Sperrt eine Adresse, von der aus sich jemand zu oft vergeblich anmeldet, egal mit welchem Benutzernamen. Wann ein einzelnes Konto gesperrt wird, steht unter <a href="/settings/signin">Anmeldung</a>.</span><p>Adressen, von denen aus sich jemand zu oft vergeblich anmeldet.</p></div></header>
+            <label class="limit-row"><span><strong>Sperren nach</strong><span class="muted fine">Falsche Kennwörter, Codes und Passkeys von derselben Adresse</span></span>
+                <select name="attempts" class="select" data-duration="attempts" data-min="1" data-max="@AccessRules.MaxAttempts" data-value="@r.Attempts" data-standard="@std.Attempts"><option value="0">Nie</option>@foreach (var n in AccessRules.AttemptChoices) { <option value="@n">@n Fehlversuchen</option> }</select></label>
+            <label class="limit-row"><span><strong>Innerhalb von</strong><span class="muted fine">Ältere Fehlversuche zählen nicht mehr</span></span>
+                <select name="window" class="select" data-duration="minutes" data-min="1" data-max="@AccessRules.MaxMinutes" data-value="@r.Window" data-standard="@std.Window">@foreach (var n in AccessRules.MinuteChoices) { <option value="@n">@AccessRules.Span(n)</option> }</select></label>
+            <label class="limit-row"><span><strong>Dauer der Sperre</strong><span class="muted fine">Aufheben kannst du sie jederzeit in der Sperrliste</span></span>
+                <select name="minutes" class="select" data-duration="minutes" data-min="1" data-max="@AccessRules.MaxMinutes" data-value="@r.Minutes" data-standard="@std.Minutes">@foreach (var n in AccessRules.MinuteChoices) { <option value="@n">@AccessRules.Span(n)</option> }<option value="0">Dauerhaft</option></select></label>
+            <label class="ui-switch"><span><strong>Auch im lokalen Netz sperren</strong><span class="explain">Sonst sperrt Bastion Adressen aus dem lokalen Netz und VPN nie von selbst.</span></span>
+                <span class="asg-switch"><input type="checkbox" role="switch" name="local" value="true" checked="@(!r.SkipLocal)" data-standard="@(std.SkipLocal ? "0" : "1")" /><span class="asg-switch-track"></span></span></label>
+        </section>
     </form>
+
+    <details class="card set-adv">
+        <summary>Erweitert</summary>
+        <form method="post" asp-page-handler="Proxy" class="set-form" data-draft="proxy" id="proxy">
+            <section class="set-sec">
+                <header><div><h2>Reverse Proxy</h2><span class="explain">Steht Bastion hinter einem Proxy wie Caddy, nginx oder Traefik, erfährt es die Adresse des Besuchers nur von ihm. Trag hier die Adresse ein, von der aus der Proxy Bastion erreicht. Allen anderen glaubt Bastion diese Angabe nicht.</span><p>Wem Bastion glaubt, von welcher Adresse ein Besucher kommt.</p></div></header>
+                <label class="limit-row tall"><span><strong>Vertraute Adressen und Netze</strong><span class="muted fine">Eine je Zeile</span>@if (Model.Proxies.Fixed.Length > 0) { <span class="muted fine">Zusätzlich gilt <code>@Data(Model.Proxies.Fixed)</code> (<code>BASTION_TRUSTED_PROXIES</code>).</span> }</span>
+                    <textarea name="proxyList" rows="3" maxlength="4000" spellcheck="false" class="mono" placeholder="192.168.1.1">@Model.ProxyText</textarea></label>
+            </section>
+        </form>
+        <section class="set-sec" id="laender" data-geo data-running="@(loading ? "1" : "")" data-missing="@(!ready && r.CountryMode != AccessRules.Off ? "1" : "")">
+            <header><div><h2>Länder-Datenbank</h2><span class="explain">Bastion schlägt nur auf deinem eigenen Server nach, keine Adresse geht an einen fremden Dienst. Neue Daten gibt es einmal im Monat. Dieselbe Datenbank benutzt die <a href="/settings/map">Weltkarte</a>, der Zeitplan gilt für beide.</span><p>Quelle: <a href="https://db-ip.com" target="_blank" rel="noopener">DB-IP City Lite</a> (CC BY 4.0)</p></div>
+                <form method="post" asp-page-handler="Refresh" class="inline-form" data-no-draft><button type="submit" class="button secondary small">@Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5") Jetzt laden</button></form></header>
+            <div data-geo-state>
+                <div class="limit-row keep"><span><strong>Stand</strong></span><span class="set-value">@(month?.ToString("MM/yyyy") ?? "noch nicht geladen") @if (loading) { <span class="badge info">Wird geladen</span> } else if (geoError is not null) { <span class="badge bad">Fehler</span> <span class="muted fine">@geoError</span> } else if (ready) { <span class="badge ok">Bereit</span> }</span></div>
+                <div class="limit-row keep"><span><strong>Nächste Prüfung</strong></span><span class="set-value">@(Model.Geo.Next is { } next ? (next < DateTimeOffset.UtcNow ? "gleich" : next.ToLocalTime().ToString("dd.MM.yyyy HH:mm")) : "nur von Hand")</span></div>
+            </div>
+            <form method="post" asp-page-handler="Geo" data-draft="laenderdaten" data-geo-timing>
+                <label class="ui-switch"><span><strong>Automatisch nach neuen Daten sehen</strong></span><span class="asg-switch"><input type="checkbox" role="switch" name="auto" value="true" checked="@timing.Auto" data-standard="1" /><span class="asg-switch-track"></span></span></label>
+                <div data-geo-when hidden="@(!timing.Auto)">
+                    <label class="limit-row sub"><span><strong>Wann</strong></span><select name="mode" class="select" data-standard="every"><option value="every" selected="@(timing.At.Length == 0)">In festem Abstand</option><option value="fixed" selected="@(timing.At.Length > 0)">Zu einer festen Uhrzeit</option></select></label>
+                    <label class="limit-row sub" data-geo-every hidden="@(timing.At.Length > 0)"><span><strong>Abstand</strong></span><select name="hours" class="select" data-duration="hours" data-min="1" data-max="@GeoTiming.MaxHours" data-value="@timing.Hours" data-standard="@geoStd.Hours">@foreach (var n in GeoTiming.Choices) { <option value="@n">@AccessRules.Span(n * 60)</option> }</select></label>
+                    <label class="limit-row sub keep" data-geo-fixed hidden="@(timing.At.Length == 0)"><span><strong>Uhrzeit</strong></span><input type="time" name="at" value="@(timing.At.Length > 0 ? timing.At : "04:00")" /></label>
+                    <div class="limit-row sub" data-geo-fixed hidden="@(timing.At.Length == 0)"><span><strong>Wochentage</strong></span><div class="set-ctl day-picks">@foreach (var (day, label) in GeoTiming.Week) { <label class="day-pick"><input type="checkbox" name="days" value="@((int)day)" checked="@timing.On(day)" /><span>@label</span></label> }</div></div>
+                </div>
+            </form>
+        </section>
+    </details>
+</div>
+
+<div data-panel="sperrliste" hidden="@tabs.Closed("sperrliste")" id="sperrliste">
+    <form method="post" asp-page-handler="Block" class="set-form" data-draft="sperren" data-own-save>
+        <section class="card set-sec">
+            <header><div><h2>Adresse sperren</h2></div><button type="submit" class="button small">Sperren</button></header>
+            <label class="limit-row"><span><strong>Adresse, Netz oder Hostname</strong></span><input name="address" value="@Model.BlockAddress" maxlength="253" required spellcheck="false" autocomplete="off" placeholder="198.51.100.0/24" /></label>
+            <label class="limit-row"><span><strong>Notiz</strong></span><input name="note" value="@Model.BlockNote" maxlength="200" autocomplete="off" /></label>
+            <label class="limit-row"><span><strong>Dauer</strong></span><select name="minutes" class="select" data-duration="minutes" data-min="1" data-max="@AccessRules.MaxMinutes" data-value="0"><option value="0">Dauerhaft</option>@foreach (var n in Bastion.Server.Pages.Settings.AccessModel.BlockChoices) { <option value="@n">@AccessRules.Span(n)</option> }</select></label>
+        </section>
+    </form>
+    <section class="card set-list">
+        <header><div><h2>Sperrliste</h2></div></header>
     @if (Model.Blocks.Count == 0) { <p class="empty flat">Zurzeit ist keine Adresse gesperrt.</p> }
     else
     {
@@ -116,36 +145,6 @@
             </tbody>
         </table></div>
     }
-</section>
-
-<section class="card block" id="proxy">
-    <h2 class="block-title">Reverse Proxy</h2>
-    <p class="muted">Steht Bastion hinter einem Proxy wie Caddy, nginx oder Traefik, erfährt es die Adresse des Besuchers nur von ihm. Trag hier die Adresse ein, von der aus der Proxy Bastion erreicht. Allen anderen glaubt Bastion diese Angabe nicht.</p>
-    <form method="post" asp-page-handler="Proxy" class="company-form" data-draft="proxy">
-        <label class="field">Vertraute Adressen und Netze, eine je Zeile <textarea name="proxyList" rows="3" maxlength="4000" spellcheck="false" class="mono boxed" placeholder="192.168.1.1">@Model.ProxyText</textarea></label>
-        @if (Model.Proxies.Fixed.Length > 0) { <p class="muted fine">Zusätzlich gilt <code>@Data(Model.Proxies.Fixed)</code> (<code>BASTION_TRUSTED_PROXIES</code>).</p> }
-        <div class="form-actions ui-actions"><button type="submit" class="button">Speichern</button></div>
-    </form>
-</section>
-
-<section class="card block" id="laender" data-geo data-running="@(loading ? "1" : "")">
-    <h2 class="block-title">Länder-Datenbank</h2>
-    <dl class="mini" data-geo-state>
-        <dt>Stand</dt><dd>@(month?.ToString("MM/yyyy") ?? "noch nicht geladen") @if (loading) { <span class="badge info">Wird geladen</span> } else if (geoError is not null) { <span class="badge bad">Fehler</span> <span class="muted fine">@geoError</span> } else if (ready) { <span class="badge ok">Bereit</span> }</dd>
-        <dt>Quelle</dt><dd><a href="https://db-ip.com" target="_blank" rel="noopener">DB-IP City Lite</a> (CC BY 4.0)</dd>
-        <dt>Nächste Prüfung</dt><dd>@(Model.Geo.Next is { } next ? (next < DateTimeOffset.UtcNow ? "gleich" : next.ToLocalTime().ToString("dd.MM.yyyy HH:mm")) : "nur von Hand")</dd>
-    </dl>
-    <p class="muted fine">Bastion schlägt nur auf deinem eigenen Server nach, keine Adresse geht an einen fremden Dienst. Neue Daten gibt es einmal im Monat. Dieselbe Datenbank benutzt die <a href="/settings/map">Weltkarte</a>, der Zeitplan gilt für beide.</p>
-    <form method="post" asp-page-handler="Geo" class="company-form" data-draft="laenderdaten" data-geo-timing>
-        <label class="ui-switch"><span><strong>Automatisch nach neuen Daten sehen</strong></span><span class="asg-switch"><input type="checkbox" role="switch" name="auto" value="true" checked="@timing.Auto" /><span class="asg-switch-track"></span></span></label>
-        <div class="geo-timing" data-geo-when hidden="@(!timing.Auto)">
-            <label class="field">Wann <select name="mode" class="select"><option value="every" selected="@(timing.At.Length == 0)">In festem Abstand</option><option value="fixed" selected="@(timing.At.Length > 0)">Zu einer festen Uhrzeit</option></select></label>
-            <label class="field" data-geo-every hidden="@(timing.At.Length > 0)">Abstand <select name="hours" class="select" data-duration="hours" data-min="1" data-max="@GeoTiming.MaxHours" data-value="@timing.Hours">@foreach (var n in GeoTiming.Choices) { <option value="@n">@AccessRules.Span(n * 60)</option> }</select></label>
-            <label class="field" data-geo-fixed hidden="@(timing.At.Length == 0)">Uhrzeit <input type="time" name="at" value="@(timing.At.Length > 0 ? timing.At : "04:00")" /></label>
-            <div class="field" data-geo-fixed hidden="@(timing.At.Length == 0)">Wochentage <div class="day-picks">@foreach (var (day, label) in GeoTiming.Week) { <label class="day-pick"><input type="checkbox" name="days" value="@((int)day)" checked="@timing.On(day)" /><span>@label</span></label> }</div></div>
-        </div>
-        <div class="form-actions ui-actions"><button type="submit" class="button">Speichern</button></div>
-    </form>
-    <form method="post" asp-page-handler="Refresh" class="form-actions top-gap" data-no-draft><button type="submit" class="button secondary">@Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5") Jetzt laden</button></form>
-</section>
+    </section>
+</div>
 <script src="~/js/access.js" asp-append-version="true"></script>

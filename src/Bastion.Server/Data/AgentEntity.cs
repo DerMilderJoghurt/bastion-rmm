@@ -71,6 +71,8 @@ public sealed class AgentEntity : Customers.IMaintainable
     /// <summary>Wer gerade angemeldet, gesperrt oder getrennt ist (DeviceSessionsDto, Agent ab 0.78.0). Gilt nur, solange das Gerät verbunden ist.</summary>
     public string? SessionsJson { get; set; }
     public DateTimeOffset? BootTimeUtc { get; set; }
+    /// <summary>Wann das Gerät gestartet ist, nach der Uhr von Bastion (ab 0.97.2). Danach richtet sich <see cref="Checks.StartDelay"/>.</summary>
+    public DateTimeOffset? StartedUtc { get; set; }
     public string? OsBuild { get; set; }
     public string? OsDisplayVersion { get; set; }
     public string? TimeZone { get; set; }
@@ -90,6 +92,10 @@ public sealed class AgentEntity : Customers.IMaintainable
     /// <summary>Wer die Wartung wann gesetzt hat (ab 0.46.0).</summary>
     public string? MaintenanceBy { get; set; }
     public DateTimeOffset? MaintenanceSetUtc { get; set; }
+    /// <summary>Checks laufen in dieser Wartung nicht (ab 0.97.2).</summary>
+    public bool MaintenancePaused { get; set; }
+    /// <summary>Fenster, aus dem die Wartung kommt (ab 0.97.2).</summary>
+    public Guid? MaintenanceWindowId { get; set; }
     /// <summary>Geplanter Neustart; der Server löst ihn zur Zeit aus, sobald das Gerät online ist.</summary>
     public DateTimeOffset? ScheduledRestartUtc { get; set; }
     public string? ScheduledRestartBy { get; set; }

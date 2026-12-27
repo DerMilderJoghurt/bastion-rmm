@@ -118,8 +118,8 @@
                     if (!await window.bastionConfirm(`Abweichende Zeitzone für „${r.name}“ entfernen? Danach gilt wieder die geerbte.`, { title: 'Zeitzone entfernen', ok: 'Entfernen' })) return;
                     try { await post(`/api/scoped/zone/${r.scope}/${r.id}`, { mode: 'inherit' }); await load(); } catch (e) { failed(e); }
                 })));
-        }, 'Noch keine Abweichung. Überall gilt die Zeitzone oben.');
-        zones.querySelector('[data-zone-add]').addEventListener('click', async () => { const t = await pickTarget('Abweichende Zeitzone', table.items.map(r => `${r.scope}:${r.id}`)); if (t) zoneDialog(t.scope, t.id, load); });
+        }, 'Noch keine Abweichung. Überall gilt die Zeitzone unter „Einstellungen“.');
+        document.querySelector('[data-zone-add]').addEventListener('click', async () => { const t = await pickTarget('Abweichende Zeitzone', table.items.map(r => `${r.scope}:${r.id}`)); if (t) zoneDialog(t.scope, t.id, load); });
         load();
     }
 
@@ -127,20 +127,33 @@
     const avail = document.querySelector('[data-avail]');
     if (avail) {
         const global = document.querySelector('[data-avail-global]');
-        const load = async () => { try { const r = await call('/api/scoped/availability'); global.checked = r.global; table.set(r.rows); } catch (e) { failed(e); } };
+        let saved = null;
+        const show = on => { saved = on; global.checked = on; global.disabled = false; global.closest('.ui-switch').classList.remove('chg'); document.dispatchEvent(new Event('bastion:dirty')); };
+        const load = async () => { try { const r = await call('/api/scoped/availability'); if (saved === null) show(r.global); table.set(r.rows); } catch (e) { failed(e); } };
         const store = async (scope, id, show) => { try { await post('/api/scoped/availability', { scope, id, show }); await load(); return true; } catch (e) { failed(e); await load(); return false; } };
         const table = listOf(avail, r => {
             const input = el('input'); input.type = 'checkbox'; input.checked = r.show; input.setAttribute('role', 'switch'); input.setAttribute('aria-label', `Verfügbarkeit bei ${r.name} anzeigen`);
             input.addEventListener('change', () => store(r.scope, r.id, input.checked));
-            const show = el('td', null, el('label', 'asg-switch', input, el('span', 'asg-switch-track'), ' ' + (r.show ? 'Anzeigen' : 'Ausblenden'))); show.dataset.filter = r.show ? 'Anzeigen' : 'Ausblenden';
-            return el('tr', null, title(r), el('td', null, Scope[r.scope]), show, el('td', 'live-actions', iconButton(Icons.trash, 'Ausnahme entfernen', async () => { if (await window.bastionConfirm(`Ausnahme für „${r.name}“ entfernen? Danach gilt dort wieder die Vorgabe.`)) store(r.scope, r.id, null); })));
+            const state = el('td', null, el('label', 'asg-switch', input, el('span', 'asg-switch-track'), ' ' + (r.show ? 'Anzeigen' : 'Ausblenden'))); state.dataset.filter = r.show ? 'Anzeigen' : 'Ausblenden';
+            return el('tr', null, title(r), el('td', null, Scope[r.scope]), state, el('td', 'live-actions', iconButton(Icons.trash, 'Ausnahme entfernen', async () => { if (await window.bastionConfirm(`Ausnahme für „${r.name}“ entfernen? Danach gilt dort wieder die Vorgabe.`)) store(r.scope, r.id, null); })));
         }, 'Keine Ausnahme.');
-        global.addEventListener('change', async () => { const on = global.checked; if (await store('global', null, on)) window.bastionToast(on ? 'Der Verlauf ist bei Arbeitsplätzen wieder zu sehen.' : 'Der Verlauf ist bei Arbeitsplätzen ausgeblendet.', 'ok'); });
+        // Speichert mit der Leiste unten (set-page.js).
+        const dirty = () => saved !== null && global.checked !== saved;
+        global.addEventListener('change', () => { global.closest('.ui-switch').classList.toggle('chg', dirty()); document.dispatchEvent(new Event('bastion:dirty')); });
+        (window.bastionSaves ||= []).push({
+            count: () => dirty() ? 1 : 0, discard: () => show(saved),
+            async save() {
+                const on = global.checked;
+                try { await post('/api/scoped/availability', { scope: 'global', id: null, show: on }); } catch (e) { failed(e); return null; }
+                show(on);
+                return { ok: true, text: on ? 'Der Verlauf ist bei Arbeitsplätzen wieder zu sehen.' : 'Der Verlauf ist bei Arbeitsplätzen ausgeblendet.', kind: 'ok' };
+            },
+        });
         avail.querySelector('[data-avail-add]').addEventListener('click', async () => {
-            const show = choice('show', '1', 'Anzeigen'), hide = choice('show', '', 'Ausblenden');
-            (global.checked ? hide : show).input.checked = true;
-            const t = await pickTarget('Ausnahme hinzufügen', table.items.map(r => `${r.scope}:${r.id}`), { servers: false, ok: 'Hinzufügen', extra: [el('div', 'field', 'Verfügbarkeit', el('div', 'fw-choice', show.box, hide.box))] });
-            if (t) store(t.scope, t.id, show.input.checked);
+            const on = choice('show', '1', 'Anzeigen'), hide = choice('show', '', 'Ausblenden');
+            (global.checked ? hide : on).input.checked = true;
+            const t = await pickTarget('Ausnahme hinzufügen', table.items.map(r => `${r.scope}:${r.id}`), { servers: false, ok: 'Hinzufügen', extra: [el('div', 'field', 'Verfügbarkeit', el('div', 'fw-choice', on.box, hide.box))] });
+            if (t) store(t.scope, t.id, on.input.checked);
         });
         load();
     }

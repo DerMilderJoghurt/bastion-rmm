@@ -16,7 +16,7 @@ namespace Bastion.Server.Pages.NetDevices;
 
 /// <summary>Seite eines Netzwerkgeräts (ab 0.66.0).</summary>
 public sealed partial class DetailsModel(BastionDbContext db, UserAccess userAccess, AgentConnectionTracker tracker, NetworkDeviceMonitor monitor, NetworkDeviceService service, RouterControl router,
-    CustomFieldService customFields, LogRetention retention, AuditLog audit, RemoteGate gate, RemoteRules remoteRules, SnmpWalks walks, MibLibrary mibs, KnownDevices known, Topology.Dependencies dependencies, Bastion.Server.Assignments.ScheduleZones zones, SshRunner ssh, Bastion.Server.NetworkDevices.MikroTik.RosClient routers) : PageModel
+    CustomFieldService customFields, LogRetention retention, AuditLog audit, RemoteGate gate, RemoteRules remoteRules, SnmpWalks walks, MibLibrary mibs, KnownDevices known, Topology.Dependencies dependencies, Bastion.Server.Assignments.ScheduleZones zones, SshRunner ssh, Bastion.Server.NetworkDevices.MikroTik.RosClient routers, MaintenanceService maintenance) : PageModel
 {
     public IEnumerable<int> TrafficDays => NetworkTraffic.Days(retention);
 
@@ -307,11 +307,8 @@ public sealed partial class DetailsModel(BastionDbContext db, UserAccess userAcc
     public async Task<IActionResult> OnPostMaintenanceAsync(Guid id, int hours, DateTime? until, string? note, CancellationToken ct)
     {
         if (await AuthorizeAsync(id, Permissions.DevicesMaintenance, true, ct) is { } denied) return denied;
-        var (details, error) = Maintenance.Set(Device, hours, until, note, User.FindFirst("bastion:display")?.Value ?? User.Identity?.Name ?? "", DateTimeOffset.UtcNow, Zone.Zone);
+        var error = await maintenance.QuickAsync(db, audit, new(MaintenanceWindows.Level.Network, id), Device, hours, until, note, User.FindFirst("bastion:display")?.Value ?? User.Identity?.Name ?? "", Zone.Zone, ct);
         if (error is not null) { TempData["ActionError"] = error; return RedirectToPage(new { id }); }
-        await MaintenanceLog.RecordAsync(db, Device, DateTimeOffset.UtcNow, ct);
-        await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("network.maintenance", Device, details!, ct);
         TempData["Message"] = hours == 0 ? "Wartungsmodus beendet." : "Wartungsmodus eingeschaltet.";
         return RedirectToPage(new { id });
     }

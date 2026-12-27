@@ -15,60 +15,77 @@
         ("Gefundene Schwachstellen", s.Of(Pages.Settings.DataSettingsModel.ResultTables)),
     }.OrderByDescending(p => p.Size).ToList();
     parts.Add(("Alles Übrige", Math.Max(0, s.Database - parts.Sum(p => p.Size))));
+    var tabs = new SetTabs(HttpContext, "aufbewahrung", "speicherplatz", "protokolle");
+    var groups = new (string Title, string[] Keys)[]
+    {
+        ("Benutzer und Anmeldung", [LogRetention.Activity, LogRetention.Logins, LogRetention.Chat, LogRetention.Notices]),
+        ("Geräte", [LogRetention.Changes, LogRetention.Availability, LogRetention.Speed, LogRetention.Commands, LogRetention.AgentLogs]),
+        ("Überwachung und Updates", [LogRetention.Checks, LogRetention.Traffic, LogRetention.Updates, LogRetention.InstallErrors, LogRetention.Vulnerabilities]),
+    };
 }
-<div class="page-head"><div><h1>Daten &amp; Aufbewahrung</h1></div></div>
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
+<div class="page-head set-head">
+    <div><h1>Daten &amp; Aufbewahrung</h1><p>Wie lange Verläufe bleiben und wie viel Platz sie brauchen.</p></div>
+    <nav class="tabs" data-set-tabs aria-label="Daten &amp; Aufbewahrung">
+        <a href="/settings/data" data-tab="aufbewahrung" class="@tabs.Active("aufbewahrung")">Aufbewahrung</a>
+        <a href="/settings/data?tab=speicherplatz" data-tab="speicherplatz" class="@tabs.Active("speicherplatz")">Speicherplatz</a>
+        <a href="/settings/data?tab=protokolle" data-tab="protokolle" class="@tabs.Active("protokolle")">Protokolle</a>
+    </nav>
+</div>
 
-<section class="card block">
-    <h2 class="block-title">Speicherplatz</h2>
-    <div class="data-tiles">
-        <div class="stat"><div class="stat-label">Datenbank von Bastion</div><div class="stat-value">@T(s.Database)</div></div>
-        <div class="stat"><div class="stat-label">Volume der Datenbank</div><div class="stat-value">@(s.Volume is null ? "–" : "≈ " + T(s.Volume))</div>
-            <span class="muted fine">@(s.Volume is null ? "Dieser Benutzer darf die Größe nicht abfragen" : s.Wal is null ? "Alle Datenbanken, ohne das Protokoll (WAL)" : $"Alle Datenbanken und {T(s.Wal)} Protokoll (WAL)")</span></div>
-        <div class="stat"><div class="stat-label">Volume des Servers</div><div class="stat-value">@T(s.Files)</div>
-            <span class="muted fine">@s.Folder@(s.Free is null ? "" : $", {T(s.Free)} von {T(s.Total)} frei")</span></div>
-    </div>
-    <p class="muted fine">Das Volume der Datenbank sieht Bastion nicht direkt, die Größe ist aus den Angaben von PostgreSQL gerechnet. Wie viel dort noch frei ist, lässt sich von hier aus nicht messen. Liegen beide Volumes auf demselben Datenträger, gilt der freie Platz des Servers auch für die Datenbank.</p>
-    @if (Model.ChatFiles.Count > 0) { <p class="muted fine">Im Volume des Servers belegen Bilder und Dateien aus dem Chat @T(Model.ChatFiles.Bytes).</p> }
-    <div class="table-scroll" data-no-fit><table class="devices" data-cols="off"><thead><tr><th>Bereich in der Datenbank</th><th class="num">Größe</th></tr></thead><tbody>
+<div data-panel="aufbewahrung" hidden="@tabs.Closed("aufbewahrung")">
+    <p class="set-path">Ältere Einträge löscht Bastion stündlich von selbst. BitLocker-Schlüssel, ihr Verlauf und das Archiv entfernter Geräte bleiben immer.</p>
+    <form method="post" asp-page-handler="Retention" class="set-form" data-draft="aufbewahrung" data-retention>
+        @foreach (var g in groups)
+        {
+            <section class="card set-sec">
+                <header><div><h2>@g.Title</h2></div></header>
+                @foreach (var a in g.Keys.Select(k => LogRetention.Areas.First(a => a.Key == k)))
+                {
+                    <label class="limit-row"><span><strong>@a.Label</strong><span class="muted fine">@a.Description</span></span>
+                        <span class="set-size" data-tip="So viel Platz belegt das gerade@(a.Key == LogRetention.Chat && Model.ChatFiles.Count > 0 ? $", dazu {T(Model.ChatFiles.Bytes)} für {(Model.ChatFiles.Count == 1 ? "eine Datei" : $"{Model.ChatFiles.Count} Dateien")} im Datenordner" : "")">@T(s.Of(a.Table))</span>
+                        <select name="days[@a.Key]" data-duration="days" data-min="@a.Min" data-max="@LogArea.MaxDays" data-value="@Model.Retention.Days(a.Key)" data-standard="@a.Default">@foreach (var d in a.Choices) { <option value="@d" selected="@(d == Model.Retention.Days(a.Key))">@LogRetention.Text(d)</option> }</select></label>
+                }
+            </section>
+        }
+    </form>
+</div>
+
+<div data-panel="speicherplatz" hidden="@tabs.Closed("speicherplatz")">
+    <section class="card set-stat">
+        <div><small>Datenbank von Bastion</small><strong>@T(s.Database)</strong></div>
+        <div><small>Volume der Datenbank</small><strong>@(s.Volume is null ? "–" : "≈ " + T(s.Volume))</strong>
+            <div class="muted fine">@(s.Volume is null ? "Dieser Benutzer darf die Größe nicht abfragen" : s.Wal is null ? "Alle Datenbanken, ohne das Protokoll (WAL)" : $"Alle Datenbanken und {T(s.Wal)} Protokoll (WAL)")</div></div>
+        <div><small>Volume des Servers</small><strong>@T(s.Files)</strong>
+            <div class="muted fine">@s.Folder@(s.Free is null ? "" : $", {T(s.Free)} von {T(s.Total)} frei")</div></div>
+    </section>
+    <section class="card set-list">
+        <header><div><h2>Speicherplatz</h2><span class="explain">Das Volume der Datenbank sieht Bastion nicht direkt, die Größe ist aus den Angaben von PostgreSQL gerechnet. Wie viel dort noch frei ist, lässt sich von hier aus nicht messen. Liegen beide Volumes auf demselben Datenträger, gilt der freie Platz des Servers auch für die Datenbank.</span><p>Was in der Datenbank am meisten Platz braucht.</p></div></header>
+        <div class="table-scroll" data-no-fit><table class="devices" data-cols="off"><thead><tr><th>Bereich in der Datenbank</th><th class="num">Größe</th></tr></thead><tbody>
         @foreach (var p in parts) { <tr><td>@p.Name</td><td class="num">@T(p.Size)</td></tr> }
     </tbody></table></div>
-</section>
+    </section>
+    @if (Model.ChatFiles.Count > 0) { <p class="muted fine">Im Volume des Servers belegen Bilder und Dateien aus dem Chat @T(Model.ChatFiles.Bytes).</p> }
+</div>
 
-<section class="card block">
-    <h2 class="block-title">Aufbewahrung der Verläufe</h2>
-    <p class="muted">Ältere Einträge löscht Bastion stündlich von selbst. BitLocker-Schlüssel, ihr Verlauf und das Archiv entfernter Geräte werden nie automatisch gelöscht.</p>
-    <form method="post" asp-page-handler="Retention" class="limit-form" data-draft="aufbewahrung" data-retention>
-        @foreach (var a in LogRetention.Areas)
-        {
-            <label class="limit-row"><span><strong>@a.Label</strong><span class="muted fine">@a.Description</span><span class="muted fine">Standard: @LogRetention.Text(a.Default) · belegt @T(s.Of(a.Table))@(a.Key == LogRetention.Chat && Model.ChatFiles.Count > 0 ? $", dazu {T(Model.ChatFiles.Bytes)} für {(Model.ChatFiles.Count == 1 ? "eine Datei" : $"{Model.ChatFiles.Count} Dateien")} im Datenordner" : "")</span></span>
-                <select name="days[@a.Key]" data-duration="days" data-min="@a.Min" data-max="@LogArea.MaxDays" data-value="@Model.Retention.Days(a.Key)">@foreach (var d in a.Choices) { <option value="@d" selected="@(d == Model.Retention.Days(a.Key))">@LogRetention.Text(d)</option> }</select></label>
-        }
-        <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
+<div data-panel="protokolle" hidden="@tabs.Closed("protokolle")">
+    <form method="post" asp-page-handler="AgentLogs" class="set-form" data-draft="agent-logs" id="agent-logs">
+        <section class="card set-sec">
+            <header><div><h2>Agent-Logs auf dem Server</h2><span class="explain">Die Agents schicken ihr Log an Bastion. So kannst du es am Gerät unter „Agent-Log“ auch lesen, wenn das Gerät aus ist. Kennwörter und Skripte stehen nie darin.</span><p>Am Gerät unter „Agent-Log“ zu lesen, auch wenn es aus ist. Wie lange sie bleiben, steht im Reiter „Aufbewahrung“.</p></div></header>
+            <label class="ui-switch"><span><strong>Agent-Logs auf dem Server speichern</strong><span class="explain">Ausgeschaltet kommt nichts Neues dazu. Vorhandene Logs bleiben, bis ihre Frist abläuft. Vom laufenden Gerät lässt sich das Log weiterhin abrufen.</span><span class="muted fine">Vom laufenden Gerät lässt sich das Log immer abrufen</span></span>
+                <span class="asg-switch"><input type="checkbox" role="switch" name="logs" value="true" checked="@Model.AgentLogs.On" /><span class="asg-switch-track"></span></span></label>
+            <label class="limit-row sub"><span><strong>Höchstens je Gerät</strong><span class="explain">So viel Speicherplatz dürfen die Logs eines Geräts auf dem Server belegen. Ist er voll, werden die ältesten Zeilen gelöscht. Die Logs werden komprimiert: In 10 MB passen ungefähr 100 MB Text.</span><span class="muted fine">In 10 MB passen ungefähr 100 MB Text</span></span>
+                <select name="size" data-duration="megabytes" data-min="1" data-max="@Bastion.Server.Agents.AgentLogs.MaxMegaBytes" data-value="@Model.AgentLogs.MegaBytes" data-standard="@Bastion.Server.Agents.AgentLogs.DefaultMegaBytes">@foreach (var mb in Bastion.Server.Agents.AgentLogs.Choices) { <option value="@mb" selected="@(mb == Model.AgentLogs.MegaBytes)">@mb MB</option> }</select></label>
+        </section>
     </form>
-</section>
-
-<section class="card block" id="agent-logs">
-    <h2 class="block-title">Agent-Logs auf dem Server</h2>
-    <p class="muted">Die Agents schicken ihr Log an Bastion. So kannst du es am Gerät unter „Agent-Log“ auch lesen, wenn das Gerät aus ist. Kennwörter und Skripte stehen nie darin. Wie lange die Logs bleiben, stellst du oben unter „Agent-Logs“ ein.</p>
-    <form method="post" asp-page-handler="AgentLogs" class="limit-form" data-draft="agent-logs">
-        <label class="ui-switch"><span><strong>Agent-Logs auf dem Server speichern</strong><span class="muted fine">Ausgeschaltet kommt nichts Neues dazu. Vorhandene Logs bleiben, bis ihre Frist abläuft. Vom laufenden Gerät lässt sich das Log weiterhin abrufen.</span></span>
-            <span class="asg-switch"><input type="checkbox" role="switch" name="logs" value="true" checked="@Model.AgentLogs.On" /><span class="asg-switch-track"></span></span></label>
-        <label class="limit-row"><span><strong>Höchstens je Gerät</strong><span class="muted fine">So viel Speicherplatz dürfen die Logs eines Geräts auf dem Server belegen. Ist er voll, werden die ältesten Zeilen gelöscht. Die Logs werden komprimiert: In 10 MB passen ungefähr 100 MB Text. Standard: @Bastion.Server.Agents.AgentLogs.DefaultMegaBytes MB</span></span>
-            <select name="size" data-duration="megabytes" data-min="1" data-max="@Bastion.Server.Agents.AgentLogs.MaxMegaBytes" data-value="@Model.AgentLogs.MegaBytes">@foreach (var mb in Bastion.Server.Agents.AgentLogs.Choices) { <option value="@mb" selected="@(mb == Model.AgentLogs.MegaBytes)">@mb MB</option> }</select></label>
-        <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
+    <form method="post" asp-page-handler="ServerLogs" class="set-form" data-draft="server-logs" id="server-logs">
+        <section class="card set-sec">
+            <header><div><h2>Protokolle von Bastion und PostgreSQL</h2><p>Du findest sie unter <a href="/settings/maintenance?tab=protokolle">Wartung</a>. Zusammen belegen sie gerade @T(Model.ServerLogs.Server.Size + Model.ServerLogs.Database.Size) im Volume des Servers.</p></div></header>
+            <label class="limit-row"><span><strong>Aufbewahren</strong></span>
+                <select name="days" data-duration="days" data-min="1" data-max="@ServerLogs.MaxDays" data-value="@Model.ServerLogs.Days" data-standard="@ServerLogs.DefaultDays">@foreach (var d in ServerLogs.DayChoices) { <option value="@d" selected="@(d == Model.ServerLogs.Days)">@LogRetention.Text(d)</option> }</select></label>
+            <label class="limit-row"><span><strong>Höchstens je Protokoll</strong><span class="explain">So viel Speicherplatz darf jedes der beiden Protokolle belegen. Ist er voll, werden die ältesten Zeilen gelöscht, auch vor Ablauf der Frist.</span><span class="muted fine">Ist es voll, gehen die ältesten Zeilen, auch vor Ablauf der Frist</span></span>
+                <select name="size" data-duration="megabytes" data-min="5" data-max="@ServerLogs.MaxMegaBytes" data-value="@Model.ServerLogs.MegaBytes" data-standard="@ServerLogs.DefaultMegaBytes">@foreach (var mb in ServerLogs.SizeChoices) { <option value="@mb" selected="@(mb == Model.ServerLogs.MegaBytes)">@mb MB</option> }</select></label>
+        </section>
     </form>
-</section>
-
-<section class="card block" id="server-logs">
-    <h2 class="block-title">Protokolle von Bastion und PostgreSQL</h2>
-    <p class="muted">Du findest sie unter <a href="/settings/maintenance#logs">Wartung</a>. Zusammen belegen sie gerade @T(Model.ServerLogs.Server.Size + Model.ServerLogs.Database.Size) im Volume des Servers.</p>
-    <form method="post" asp-page-handler="ServerLogs" class="limit-form" data-draft="server-logs">
-        <label class="limit-row"><span><strong>Aufbewahren</strong><span class="muted fine">Standard: @LogRetention.Text(ServerLogs.DefaultDays)</span></span>
-            <select name="days" data-duration="days" data-min="1" data-max="@ServerLogs.MaxDays" data-value="@Model.ServerLogs.Days">@foreach (var d in ServerLogs.DayChoices) { <option value="@d" selected="@(d == Model.ServerLogs.Days)">@LogRetention.Text(d)</option> }</select></label>
-        <label class="limit-row"><span><strong>Höchstens je Protokoll</strong><span class="muted fine">So viel Speicherplatz darf jedes der beiden Protokolle belegen. Ist er voll, werden die ältesten Zeilen gelöscht, auch vor Ablauf der Frist. Standard: @ServerLogs.DefaultMegaBytes MB</span></span>
-            <select name="size" data-duration="megabytes" data-min="5" data-max="@ServerLogs.MaxMegaBytes" data-value="@Model.ServerLogs.MegaBytes">@foreach (var mb in ServerLogs.SizeChoices) { <option value="@mb" selected="@(mb == Model.ServerLogs.MegaBytes)">@mb MB</option> }</select></label>
-        <div class="form-actions"><button type="submit" class="button">Speichern</button></div>
-    </form>
-</section>
+</div>
 <script src="~/js/data-settings.js" asp-append-version="true"></script>

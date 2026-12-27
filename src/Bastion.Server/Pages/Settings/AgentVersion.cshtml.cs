@@ -39,6 +39,8 @@ public sealed class AgentVersionModel(
     public IReadOnlyList<DeviceRow> Devices { get; private set; } = [];
     public UpdateCards Cards { get; private set; } = null!;
     public bool Ordered => schedule.IsActive;
+    public bool Automatic => rollout.Settings.Automatic;
+    public DateTimeOffset? LastCheck => source.LastCheckUtc;
     public bool AutoUpdate => options.Value.AgentAutoUpdate;
     public int Current => Devices.Count(d => d.Target is null && d.Switch != AgentSwitchWait.Approval);
     /// <summary>Linux und macOS: Geräte mit dem bisherigen Agent in .NET (ab 0.82.0).</summary>

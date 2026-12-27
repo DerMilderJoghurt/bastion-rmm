@@ -41,7 +41,7 @@ public static class SettingsMenu
             Page("API & MCP", "/settings/api", "M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 4l-3 16", "API-Key Schnittstelle Swagger KI Claude", Permissions.ApiManage)),
         new("Überwachung", "Wann Bastion warnt, was es prüft und wie du davon erfährst.", "M3 12h4l3-8 4 16 3-8h4",
             Page("Ausfälle & Status", "/settings/monitoring", "M3 12h4l3-8 4 16 3-8h4", "Offline Alarm Neustart ausstehend Dienste Verfügbarkeit"),
-            new("Sensoren & Checks", "M12 12h.01M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M5.6 18.4a9 9 0 0 1 0-12.8M18.4 5.6a9 9 0 0 1 0 12.8", "Papierkorb", new("/settings/sensors", Permissions.SettingsManage), new("/settings/checks", Permissions.ChecksView)),
+            new("Sensoren & Checks", "M12 12h.01M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M5.6 18.4a9 9 0 0 1 0-12.8M18.4 5.6a9 9 0 0 1 0 12.8", "Papierkorb Gerätestart Neustart Wartezeit", new("/settings/sensors", Permissions.SettingsManage), new("/settings/checks", Permissions.ChecksView)),
             Page("Schwachstellen", "/settings/vulnerabilities", "M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM12 8v4.5M12 15.5h.01", "CVE Scan Sicherheit"),
             Page("Globale Ausnahmen", "/settings/assignments", "M4 6h10M4 12h16M4 18h7M17 4l3 2-3 2", "Zuweisungen Check-Pakete", Permissions.AssignmentsEdit),
             Page("Benachrichtigungen", "/settings/notifications", "M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7zM10 20a2 2 0 0 0 4 0", "Telegram E-Mail Webhook Meldungen")),

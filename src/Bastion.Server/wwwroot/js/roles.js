@@ -35,8 +35,8 @@
         }
         const dirty = roles.filter(changed);
         if (ready) draft.changed();
-        $('[data-matrix-save]').hidden = !dirty.length;
-        $('[data-matrix-text]').textContent = `Nicht gespeichert: ${dirty.map(r => r.name).join(', ')}`;
+        heads.forEach((th, i) => th.classList.toggle('chg', dirty.includes(roles[i])));
+        document.dispatchEvent(new Event('bastion:dirty'));
     }
     root.addEventListener('change', e => {
         const box = e.target;
@@ -78,10 +78,9 @@
     document.addEventListener('keydown', e => { if (e.key === 'Escape') menu.hidden = true; });
     addEventListener('scroll', () => { menu.hidden = true; }, true);
 
-    $('[data-matrix-undo]').addEventListener('click', () => { roles.forEach(r => r.boxes.forEach(b => { b.checked = r.saved.has(b.dataset.perm); })); sync(); });
-    $('[data-matrix-submit]').addEventListener('click', async e => {
-        const dirty = roles.filter(changed), button = e.currentTarget;
-        button.disabled = true;
+    /** Für die Speicherleiste der Seite (set-page.js). Eine Änderung je Rolle. */
+    async function save() {
+        const dirty = roles.filter(changed);
         let r;
         try {
             const res = await fetch('/settings/roles?handler=Matrix', {
@@ -90,10 +89,11 @@
             });
             r = res.ok ? await res.json() : { ok: false, message: res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
         } catch { r = { ok: false, message: 'Der Server antwortet nicht.' }; }
-        button.disabled = false;
-        window.bastionToast(r.message, r.ok ? 'ok' : 'error', r.ok ? 5000 : 8000);
-        if (r.ok) { dirty.forEach(x => { x.saved = new Set(checked(x)); }); draft.saved(roles.map(x => [x.id, [...x.saved]])); sync(); }
-    });
+        if (!r.ok) { window.bastionToast(r.message, 'error', 8000); return null; }
+        dirty.forEach(x => { x.saved = new Set(checked(x)); }); draft.saved(roles.map(x => [x.id, [...x.saved]])); sync();
+        return { ok: true, text: r.message, kind: 'ok' };
+    }
+    (window.bastionSaves ||= []).push({ count: () => roles.filter(changed).length, save, discard: () => { roles.forEach(r => r.boxes.forEach(b => { b.checked = r.saved.has(b.dataset.perm); })); draft.saved(); } });
     const draft = window.bastionDraft({
         key: '/settings/roles#rechte', base: roles.map(r => [r.id, checked(r)]), isDirty: () => roles.some(changed), before: root,
         read: () => Object.fromEntries(roles.filter(changed).map(r => [r.id, checked(r)])),

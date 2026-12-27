@@ -3,14 +3,21 @@
 @using Bastion.Server.Data
 @using Bastion.Server.Pages.Settings
 @{
+    var tabs = new SetTabs(Context, "versionen", "geraete", "verteilung");
     static string Local(DateTimeOffset? t) => t?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ?? "–";
     static string Devices(int n) => n == 1 ? "1 Gerät" : $"{n} Geräte";
     var total = Model.Devices.Count;
     var busy = Model.Devices.Any(d => d.Style == "info");
 }
-<div data-av-busy="@(busy ? "1" : "0")">
-<section class="card tokens-card">
-    <h2 class="block-title ui-customers-title">Versionen</h2>
+<div class="set-stack" data-panel="versionen" hidden="@tabs.Closed("versionen")" data-av-busy="@(busy ? "1" : "0")">
+<section class="card set-stat">
+    <div><small>Freigegeben</small><strong>@(Model.Versions.FirstOrDefault(v => v.Release.ReleasedUtc is not null)?.Release.Version ?? "–")</strong></div>
+    <div><small>Auf dem neuesten Stand</small><strong>@Model.Current von @total</strong><span class="set-prog"><i style="width:@(total == 0 ? 0 : 100 * Model.Current / total)%"></i></span></div>
+    <div><small>Verteilung</small><strong>@(Model.Automatic ? "Automatisch" : "Nach Freigabe")</strong></div>
+    <div><small>Zuletzt gesucht</small><strong>@Local(Model.LastCheck)</strong></div>
+</section>
+<section class="card set-list">
+    <header><h2>Versionen</h2></header>
     <div class="table-scroll">
         <table class="devices live-table av-versions" data-cols="agent-versions">
             <thead><tr><th class="sel"></th><th>Version</th><th>Status</th><th>Herkunft</th><th>Installiert</th><th>Größe</th><th aria-label="Aktionen"></th></tr></thead>
@@ -61,15 +68,17 @@
     </div>
 </section>
 
+</div>
+<div class="set-stack" data-panel="geraete" hidden="@tabs.Closed("geraete")">
 @if (Model.OldAgents > 0)
 {
-    <section class="card block av-source">
-        <div>
-        <h2 class="block-title">Neuer Agent für Linux und macOS @if (Model.SwitchForAll) { <span class="badge ok">Für alle freigegeben</span> }</h2>
-        <p class="muted">@Devices(Model.OldAgents) @(Model.OldAgents == 1 ? "läuft" : "laufen") noch mit dem bisherigen Agent. Der neue ist kleiner und braucht weniger Speicher. Kennung, Verlauf und Einstellungen bleiben. Meldet er sich nach dem Wechsel nicht, startet der bisherige nach zehn Minuten von selbst wieder. Zurückstellen geht auch später noch auf der Seite des Geräts.</p>
-        <p class="muted fine">Sichere Bastion vorher und stelle zuerst ein eigenes Testgerät um, unten in der Liste mit „Umstellen“.</p>
+    <section class="card set-sec">
+        <header><div>
+        <h2>Neuer Agent für Linux und macOS @if (Model.SwitchForAll) { <span class="badge ok">Für alle freigegeben</span> }</h2>
+        <p>@Devices(Model.OldAgents) @(Model.OldAgents == 1 ? "läuft" : "laufen") noch mit dem bisherigen Agent. Der neue ist kleiner und braucht weniger Speicher. Kennung, Verlauf und Einstellungen bleiben. Meldet er sich nach dem Wechsel nicht, startet der bisherige nach zehn Minuten von selbst wieder. Zurückstellen geht auch später noch auf der Seite des Geräts.</p>
+        <p>Sichere Bastion vorher und stelle zuerst ein eigenes Testgerät um, unten in der Liste mit „Umstellen“.</p>
         </div>
-        <div class="av-source-actions">
+        <div class="head-actions">
         @if (Model.SwitchForAll)
         {
             <form method="post" asp-page="/Settings/AgentVersion" asp-page-handler="Switch"><input type="hidden" name="on" value="false" /><button type="submit" class="button secondary">Umstieg anhalten</button></form>
@@ -78,12 +87,12 @@
         {
             <form method="post" asp-page="/Settings/AgentVersion" asp-page-handler="Switch" data-confirm-title="Alle Geräte umstellen?" data-confirm-ok="Umstieg für alle freigeben" data-confirm="Alle Geräte unter Linux und macOS wechseln auf den neuen Agent, sobald ihre Version freigegeben ist. Zurückgestellte Geräte bleiben beim bisherigen."><input type="hidden" name="on" value="true" /><button type="submit" class="button secondary">Umstieg für alle freigeben</button></form>
         }
-        </div>
+        </div></header>
     </section>
 }
 
-<section class="card tokens-card">
-    <h2 class="block-title ui-customers-title">Geräte</h2>
+<section class="card set-list">
+    <header><h2>Geräte</h2></header>
     <div class="av-total"><span class="upd-bar"><i style="width:@(total == 0 ? 0 : 100 * Model.Current / total)%"></i></span><span class="muted fine">@Model.Current von @total auf dem Stand, der für sie freigegeben ist</span></div>
     <div class="table-scroll">
         <table class="devices live-table" data-cols="agent-rollout">

@@ -42,6 +42,31 @@ public class SettingsMenuTests
         Assert.Equal(26, SettingsMenu.Groups.Sum(g => g.Pages.Length));
     }
 
+    /// <summary>Jede Seite der Einstellungen hat denselben Aufbau (ab 0.97.2): Kopf mit einem Satz und Knöpfen, darunter Abschnitte, gespeichert wird unten in der Leiste.</summary>
+    [Fact]
+    public void Every_settings_page_has_the_same_structure()
+    {
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(Server, "Pages", "Settings"), "*.cshtml"))
+        {
+            var (name, text) = (Path.GetFileName(file), File.ReadAllText(file));
+            // „Reiter@if (…)“: Ohne Abstand hält Razor das für eine E-Mail-Adresse und zeigt den Code an. Direkt hinter „@x.Name“ ist es erlaubt.
+            Assert.False(Regex.IsMatch(text, @"(?<![@\w.])\w+@(?:if|foreach|for|switch) ?\("), $"{name}: Vor @if fehlt ein Leerzeichen.");
+            Assert.False(text.Contains("onchange=\"this.form", StringComparison.Ordinal), $"{name}: Schalter speichern über die Leiste.");
+            Assert.False(text.Contains("card block", StringComparison.Ordinal) || text.Contains("tokens-card", StringComparison.Ordinal), $"{name}: alter Aufbau.");
+            // Reiter und Bereiche gehören zusammen.
+            if (!text.Contains("data-set-tabs", StringComparison.Ordinal)) continue;
+            var tabs = Regex.Matches(text, "data-tab=\"(\\w+)\"").Select(m => m.Groups[1].Value).ToHashSet();
+            var panels = Regex.Matches(text, "data-panel=\"([\\w ]+)\"").SelectMany(m => m.Groups[1].Value.Split(' ')).ToHashSet();
+            Assert.True(panels.IsSubsetOf(tabs), $"{name}: Bereich ohne Reiter {string.Join(", ", panels.Except(tabs))}");
+        }
+        foreach (var (path, _) in Pages())
+        {
+            if (path is "/settings/maintenance/log") continue;
+            var text = File.ReadAllText(Directory.EnumerateFiles(Path.Combine(Server, "Pages", "Settings"), "*.cshtml").First(f => Regex.IsMatch(File.ReadAllText(f), $"^\uFEFF?@page \"{Regex.Escape(path)}\"")));
+            Assert.True(text.Contains("page-head set-head", StringComparison.Ordinal), $"{path}: gemeinsamer Kopf fehlt.");
+        }
+    }
+
     [Fact]
     public void Everybody_sees_only_what_they_may_open()
     {
@@ -146,7 +171,7 @@ public class SettingsMenuTests
             new[] { "set_public_ip", "set_inventory_plan", "set_device_return", "set_queue_settings", "set_server_time_zone", "set_vulnerability_settings" }.Select(Page));
         string[] Blocks(string path) => [.. Operations.All.Where(o => o.Merges && (o.Path == path || o.Path.StartsWith(path + "/", StringComparison.Ordinal))).Select(o => o.Path[path.Length..].TrimStart('/')).Order(StringComparer.Ordinal)];
         Assert.Equal(["", "queue", "return"], Blocks("/settings/general"));
-        Assert.Equal(["availability", "dependencies", "inventory", "offline", "public-ip", "reboot", "services"], Blocks("/settings/monitoring"));
+        Assert.Equal(["availability", "check-start", "dependencies", "inventory", "offline", "public-ip", "reboot", "services"], Blocks("/settings/monitoring"));
         Assert.Equal(["agent-logs", "retention", "server-logs", "vulnerabilities"], Blocks("/settings/data"));
     }
 

@@ -32,6 +32,10 @@ public sealed class CustomerEntity : Customers.IMaintainable, Customers.ICommiss
     public string? MaintenanceNote { get; set; }
     public string? MaintenanceBy { get; set; }
     public DateTimeOffset? MaintenanceSetUtc { get; set; }
+    /// <summary>Checks laufen in dieser Wartung nicht (ab 0.97.2).</summary>
+    public bool MaintenancePaused { get; set; }
+    /// <summary>Fenster, aus dem die Wartung kommt (ab 0.97.2).</summary>
+    public Guid? MaintenanceWindowId { get; set; }
 
     /// <summary>Inbetriebnahme (ab 0.80.0), siehe <see cref="Customers.Commissioning"/>.</summary>
     public bool InSetup { get; set; }

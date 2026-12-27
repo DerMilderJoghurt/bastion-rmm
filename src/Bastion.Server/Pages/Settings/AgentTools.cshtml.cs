@@ -22,6 +22,8 @@ public sealed class AgentToolsModel(BastionDbContext db, ToolReleases releases, 
     public IReadOnlyList<DeviceRow> Devices { get; private set; } = [];
     public UpdateCards Cards { get; private set; } = null!;
     public bool Ordered => updates.Schedule.IsActive;
+    public bool Automatic => updates.Settings.Order.Automatic;
+    public DateTimeOffset? LastCheck => fetcher.LastCheckUtc;
     public bool AutoUpdate => options.Value.AgentAutoUpdate;
     public int Current => Devices.Count(d => d.Target is null);
     [TempData] public string? Message { get; set; }

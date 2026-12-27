@@ -99,5 +99,7 @@ public class DeviceOverviewTests
         Assert.DoesNotContain("remote", IndexModel.ActsFor(access, null, server, new(new(), "")));
         Assert.Contains("remote", IndexModel.ActsFor(access, null, windows, new(new(), "")));
         Assert.Contains("shell", IndexModel.ActsFor(access, null, server, new(new(), "")));
+        // Beim Kunden, am Standort und in den Favoriten liest das Rechtsklickmenü eine Zeile je Aktion, denn Gründe wie „shell=Gesperrt (…)“ enthalten Leerzeichen.
+        Assert.Equal(["maintenance", "bitlocker", "shell=Gesperrt (Beispiel GmbH)"], Bastion.Server.Pages.Customers.DetailsModel.ToRow(windows, "", true, DateTimeOffset.UtcNow, ["maintenance", "bitlocker", "shell=Gesperrt (Beispiel GmbH)"], false, new(TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(10), default)).Acts.Split('\n'));
     }
 }
