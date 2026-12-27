@@ -2,7 +2,7 @@
 // Felder, Grenzwerte und Texte kommen aus der Beschreibung des Sensors. Ein neuer Sensor braucht hier deshalb keine Änderung.
 (() => {
     'use strict';
-    const { el, icon, button, iconButton, input, token } = window.bastionDom;
+    const { el, icon, button, iconButton, input, token, finds } = window.bastionDom;
     const Icons = {
         close: 'M6 6l12 12M18 6L6 18', play: 'M7 5l11 7-11 7z', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5', check: 'M3 12l4 4L15 8M12 15l1 1 8-8', warn: 'M12 4l9 16H3zM12 10v4M12 17h.01',
         edit: 'M4 20h4L19 9l-4-4L4 16z', trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.700l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.700l1-1',
@@ -69,7 +69,7 @@
             return b;
         }
         function draw() {
-            const from = ahead ? plans : sensors, q = search.value.trim().toLowerCase(), hits = from.filter(s => !q || [s.title, s.category, s.text, ...(s.tags || [])].some(t => t.toLowerCase().includes(q)));
+            const from = ahead ? plans : sensors, hits = from.filter(s => finds([s.title, s.category, s.text, ...(s.tags || [])].join('\n'), search.value));
             now.classList.toggle('on', !ahead); later.classList.toggle('on', ahead); now.setAttribute('aria-pressed', String(!ahead)); later.setAttribute('aria-pressed', String(ahead));
             const groups = [...new Set(from.map(s => s.category))].sort((a, b) => a.localeCompare(b));
             chips.hidden = !from.length; note.hidden = !ahead || !from.length;

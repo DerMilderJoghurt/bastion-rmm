@@ -3,7 +3,7 @@
     'use strict';
     const root = document.querySelector('[data-mikrotiks]');
     if (!root) return;
-    const { el, button, iconButton, call, copy, field, check, input, select } = window.bastionDom, { raw, cell, time, badge, form, poster, waves, asks, runs, RunHeads, pages } = window.bastionNet;
+    const { el, button, iconButton, call, copy, field, check, input, select, finder } = window.bastionDom, { raw, cell, time, badge, form, poster, waves, asks, runs, RunHeads, pages } = window.bastionNet;
     const $ = s => document.querySelector(s), flag = k => root.dataset[k] === '1', post = poster(''), customers = JSON.parse($('[data-mta-customers]').textContent);
     const Pen = 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4', Trash = 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', Play = 'M8 5l11 7-11 7z';
     let data = null;
@@ -56,7 +56,8 @@
         const firmware = check('Danach auch die Firmware des Geräts aktualisieren', true, null, 'Braucht einen zweiten Neustart'), guard = check('Zurücknehmen, wenn ein Router danach nicht erreichbar ist', true, null, 'Er lädt dann nach 5 Minuten die Sicherung von vorher und startet neu.');
         const box = el('div', 'mt-form'), pick = select(data.templates.map(t => [t.id, t.name]), template?.id ?? data.templates[0]?.id), preview = raw('pre', 'mt-output mta-preview');
         let asked = null;
-        pick.translate = false;
+        pick.translate = false; pick.dataset.search = '';
+        for (const [i, t] of data.templates.entries()) pick.options[i].dataset.find = t.description ?? '';
         w.content.append(names);
         if (!update) {
             if (!data.templates.length) { w.content.append(el('p', null, 'Lege zuerst unter „Vorlagen“ eine an.')); w.ok.remove(); w.cancel.textContent = 'Schließen'; return; }
@@ -97,7 +98,8 @@
     function newTemplate() {
         const w = window.bastionDialog('Neue Vorlage'); w.ok.remove();
         const go = from => { w.d.close(); editTemplate(null, from); };
-        w.content.append(...[{ name: 'Leer', description: 'Eigene Befehle' }, ...data.samples].map((s, i) => { const b = el('button', 'mta-sample', el('strong', null, s.name), el('small', 'muted', s.description)); b.type = 'button'; b.addEventListener('click', () => go(i ? { ...s, name: bastionSay(s.name), description: bastionSay(s.description) } : null)); return b; }));
+        const list = el('div', 'mta-samples', ...[{ name: 'Leer', description: 'Eigene Befehle' }, ...data.samples].map((s, i) => { const b = el('button', 'mta-sample', el('strong', null, bastionSay(s.name)), el('small', 'muted', bastionSay(s.description))); b.type = 'button'; b.addEventListener('click', () => go(i ? { ...s, name: bastionSay(s.name), description: bastionSay(s.description) } : null)); return b; })), find = finder(list);
+        w.content.append(find.box, list); find.box.control.focus();
     }
 
     // ---- Funk ----

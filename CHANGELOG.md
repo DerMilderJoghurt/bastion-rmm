@@ -3,6 +3,23 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.97.1] - 2026-12-27
+
+Agent-Version: 0.93.0, Bastion Connect: 1.17.2 (beide unverändert).
+
+### Neu
+- **Vorlagen durchsuchen**: Überall, wo du eine Vorlage auswählst, steht jetzt ein Suchfeld. Das gilt für neue Check-Pakete, neue Zuweisungen, die Vorlagen der KI-Befehle, die fertigen Vorlagen für OPNsense und MikroTik und die Seite „Vorlagen“.
+- Mehrere Wörter gehen in beliebiger Reihenfolge, und Umlaute sind egal. Bei den KI-Befehlen wird auch im Skript, im Betriebssystem und in „Nur lesen“ oder „Ändert etwas“ gesucht.
+- „Alle auswählen“ bei den Vorlagen der KI-Befehle nimmt nur, was die Suche gerade zeigt. Was du vorher angehakt hast, bleibt angehakt.
+- **API und MCP-Server**: „list_templates“ hat den neuen Parameter „q“ für die Suche.
+
+### Geändert
+- Die Auswahl des Sensors bei einem neuen Check und die Liste der KI-Befehle suchen genauso: mehrere Wörter, Umlaute egal.
+- Beim Anwenden einer Vorlage auf mehrere Firewalls oder Router lässt sich die Liste der Vorlagen immer durchsuchen, auch nach der Beschreibung. Bisher ging das erst ab acht Vorlagen und nur nach dem Namen.
+
+### Behoben
+- In der englischen Oberfläche standen die Namen der fertigen Vorlagen für OPNsense und MikroTik auf Deutsch.
+
 ## [0.97.0] - 2026-12-27
 
 Agent-Version: 0.93.0, Bastion Connect: 1.17.2 (beide unverändert).

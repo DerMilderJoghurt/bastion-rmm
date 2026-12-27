@@ -4,7 +4,7 @@
     const table = document.querySelector('[data-tpl-list]');
     if (!table) return;
     const post = (handler, data) => window.bastionChecks.post('/templates?handler=' + handler, data);
-    const rows = [...table.tBodies[0].rows], of = tr => ({ kind: tr.dataset.kind, key: tr.dataset.key }), own = tr => tr.dataset.builtin !== '1';
+    const rows = [...table.tBodies[0].querySelectorAll('tr[data-id]')], of = tr => ({ kind: tr.dataset.kind, key: tr.dataset.key }), own = tr => tr.dataset.builtin !== '1';
     const reload = text => { if (text) try { sessionStorage.setItem('bastion-saved:' + location.pathname, text); } catch { } location.reload(); };
     const say = r => { if (r.ok) reload(r.message); else bastionToast(r.message, 'error'); };
     const gone = list => 'Was schon daraus angelegt wurde, bleibt.' + (list.some(tr => !own(tr)) ? ' Mitgelieferte Vorlagen lassen sich hier später wiederherstellen.' : '');
@@ -40,6 +40,19 @@
     table.addEventListener('click', e => { const b = e.target.closest('[data-tpl-act]'); if (b) actions[b.dataset.tplAct](b.closest('tr')); });
     const bulk = bastionBulk(table, { one: 'Vorlage', many: 'Vorlagen', text: gone, final: false, reload: true, remove: tr => post('Delete', of(tr)) });
     for (const tr of rows) if (tr.dataset.gone === '1') tr.insertCell(0); else tr.prepend(bulk.cell(tr.dataset.id, tr.dataset.name, tr));
+
+    // Gesucht wird in Name, Beschreibung und „Für“, so wie es dasteht.
+    const search = document.querySelector('[data-tpl-q]'), empty = table.querySelector('[data-tpl-empty]'), total = document.querySelector('[data-tpl-count]');
+    const texts = new Map(rows.map(tr => [tr, `${tr.dataset.name}\n${tr.dataset.hint}\n${bastionSay(tr.dataset.kind === 'package' ? 'Check-Paket' : 'Zuweisung')}`])), all = total.textContent;
+    function apply() {
+        for (const tr of rows) tr.hidden = !window.bastionDom.finds(texts.get(tr), search.value);
+        // Gelöschte mitgelieferte stehen in der Liste, zählen unten aber nicht mit.
+        const there = rows.filter(tr => tr.dataset.gone !== '1'), shown = there.filter(tr => !tr.hidden).length;
+        empty.hidden = !rows.length || rows.some(tr => !tr.hidden);
+        total.textContent = shown === there.length ? all : `${shown} von ${there.length}`;
+    }
+    search.addEventListener('input', apply);
+    apply();
 
     let saved = null;
     try { saved = sessionStorage.getItem('bastion-saved:' + location.pathname); sessionStorage.removeItem('bastion-saved:' + location.pathname); } catch { }

@@ -147,6 +147,7 @@
     async function template(def, list) {
         let known; try { known = await call(`${base}?handler=Templates`); } catch (e) { window.bastionToast(e.message, 'error'); return; }
         const w = window.bastionDialog('Als Vorlage speichern'), into = select([['', 'Neue Vorlage'], ...known.map(t => [t.id, t.name])], ''), name = input(list.length === 1 ? nameOf(def, list[0]) : def.label, { max: 100 }), line = field('Name', name);
+        into.dataset.search = '';
         into.addEventListener('change', () => { line.hidden = !!into.value; });
         w.content.append(el('p', 'muted', `${several(def, list)}. ${bastionSay('Kennwörter und Schlüssel kommen nicht mit, danach fragt Bastion beim Anwenden. Verweise auf andere Einträge dieser Firewall fallen weg.')}`), field('Speichern in', into), line);
         w.ok.textContent = 'Speichern'; w.ok.type = 'submit';

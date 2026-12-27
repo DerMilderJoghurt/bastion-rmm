@@ -22,6 +22,18 @@ public class SearchWordsTests
     [InlineData("dc01", null)]
     public void German_dates_find_stored_dates(string word, string? expected) => Assert.Equal(expected, SearchWords.IsoDate(word));
 
+    /// <summary>Suche in den Vorlagen (0.97.1), auf der Seite und über „list_templates“.</summary>
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("router", true)]
+    [InlineData("check-paket mikrotik", true)]
+    [InlineData("anschluesse", true)]
+    [InlineData("anschlusse internet", true)]
+    [InlineData("router drucker", false)]
+    [InlineData("zuweisung", false)]
+    public void Templates_are_found_by_every_word(string text, bool found)
+        => Assert.Equal(found, Bastion.Server.Pages.Templates.IndexModel.Finds(new("package", "mikrotik", "MikroTik-Router", "Zustand, Anschlüsse, Internet", true, false, false, null, "", 9), text));
+
     [Fact]
     public void Snippet_shows_the_place()
     {

@@ -1,3 +1,4 @@
+using Bastion.Server.Search;
 using Bastion.Server.Templates;
 using Bastion.Server.Users;
 using Microsoft.AspNetCore.Mvc;
@@ -9,6 +10,12 @@ namespace Bastion.Server.Pages.Templates;
 public sealed class IndexModel(TemplateStore store, UserAccess userAccess) : PageModel
 {
     public IReadOnlyList<TemplateInfo> Rows { get; private set; } = [];
+    /// <summary>Suchtext aus der Adresse. Die Seite filtert damit im Browser, die API bekommt nur <see cref="Found"/>.</summary>
+    public string Q { get; private set; } = "";
+    public IEnumerable<TemplateInfo> Found => Rows.Where(t => Finds(t, Q));
+    /// <summary>Jedes Wort muss in Name, Beschreibung oder „Für“ vorkommen, wie auf der Seite.</summary>
+    public static bool Finds(TemplateInfo t, string q)
+        => SearchWords.Split(q).All(w => SearchWords.Finds($"{t.Name}\n{t.Hint}\n{Texts.Say(t.Kind == TemplateStore.Package ? "Check-Paket" : "Zuweisung")}", w));
     /// <summary>Arten, die der Benutzer ändern darf.</summary>
     public IReadOnlyList<string> Kinds { get; private set; } = [];
     public static string Link(string kind, string key) => $"/{(kind == TemplateStore.Package ? "check-packages" : "assignments")}/template/{key}";
@@ -16,8 +23,9 @@ public sealed class IndexModel(TemplateStore store, UserAccess userAccess) : Pag
     private static JsonResult Answer(bool ok, string message, object? extra = null) => new(new { ok, message = Texts.Say(message), extra });
     private async Task<bool> MayAsync(string? kind, CancellationToken ct) => kind is TemplateStore.Package or TemplateStore.Assignment && (await userAccess.GetAsync(ct)).HasGlobal(TemplateStore.Permission(kind));
 
-    public async Task<IActionResult> OnGetAsync(CancellationToken ct)
+    public async Task<IActionResult> OnGetAsync(string? q, CancellationToken ct)
     {
+        Q = (q ?? "").Trim();
         var access = await userAccess.GetAsync(ct);
         Kinds = [.. new[] { TemplateStore.Assignment, TemplateStore.Package }.Where(k => access.HasGlobal(TemplateStore.Permission(k)))];
         if (Kinds.Count == 0) return Forbid();

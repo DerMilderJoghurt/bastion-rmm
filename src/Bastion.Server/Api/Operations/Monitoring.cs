@@ -65,7 +65,7 @@ public static partial class Operations
         Page("GET", "/assignments/exceptions", "list_assignment_exceptions", TagAssignments, "Globale Ausnahmen, die für alle Zuweisungen oder Check-Pakete gelten", "/Settings/Assignments").Needs(P.AssignmentsEdit).Show<Pages.Settings.AssignmentsModel>(m => Json(m.DataJson) is { } data ? data.GetProperty("list") : null),
         Page("DELETE", "/assignments/exceptions", "remove_assignment_exception", TagAssignments, "Eine globale Ausnahme löschen", "/Settings/Assignments", "Remove").Needs(P.AssignmentsEdit).Risky().Hint("Ohne „confirm“ sagt die Antwort nur, was sich dadurch ändert."),
 
-        Page("GET", "/templates", "list_templates", TagTemplates, "Vorlagen für Zuweisungen und Check-Pakete", "/Templates/Index").Show<Pages.Templates.IndexModel>(m => m.Rows),
+        Page("GET", "/templates", "list_templates", TagTemplates, "Vorlagen für Zuweisungen und Check-Pakete, auf Wunsch gesucht", "/Templates/Index").Show<Pages.Templates.IndexModel>(m => m.Found).About("q", "Sucht in Name, Beschreibung und Art. Jedes Wort muss vorkommen."),
         Template("POST", "", "create_template", "Leere Vorlage anlegen", "Create").Require("name"),
         Template("POST", "/from", "template_from", "Vorlage aus einer Zuweisung oder einem Check-Paket machen", "From").Require("name").About("id", "Id der Zuweisung oder des Check-Pakets."),
         Template("PUT", "/{key}", "rename_template", "Vorlage umbenennen", "Rename").Require("name"),

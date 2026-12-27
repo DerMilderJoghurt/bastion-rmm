@@ -4,10 +4,11 @@
 // durchsuchen, kurze springen beim Tippen zum passenden Eintrag. Optionen für bastionCombo:
 //   placeholder  Option mit leerem Wert als Platzhalter zeigen statt als Eintrag
 //   skip(option) Eintrag nicht anbieten
+// data-search an der <select>: auch eine kurze Liste lässt sich durchsuchen. data-find an einem Eintrag: Auch darin wird gesucht.
 //   onSame(input) Der schon gewählte Wert wurde noch einmal gewählt
 (() => {
     'use strict';
-    const SearchFrom = 8;
+    const SearchFrom = 8, finds = (...a) => window.bastionDom.finds(...a);
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const ico = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" /></svg>`;
     // Daran erkennt man eine Vorgabe wie „Kunde wählen …“. Das Wort steht auch in der Sprachdatei.
@@ -36,7 +37,7 @@
         const usable = () => [...sel.options].filter(o => o !== empty() && !o.hidden && !skip?.(o));
         function sync() {
             input.disabled = sel.disabled;
-            input.readOnly = usable().length < SearchFrom;
+            input.readOnly = sel.dataset.search === undefined && usable().length < SearchFrom;
             input.placeholder = empty()?.text ?? '';
             box.hidden = sel.hidden;
             if (!isOpen()) input.value = label();
@@ -65,7 +66,7 @@
         function fill(q) {
             const t = (q || '').trim().toLowerCase();
             const opts = usable();
-            shown = t ? opts.filter(o => o.text.toLowerCase().includes(t) || groupOf(o).toLowerCase().includes(t)) : opts;
+            shown = t ? opts.filter(o => finds(`${o.text}\n${groupOf(o)}\n${o.dataset.find ?? ''}`, t)) : opts;
             if (!t) active = Math.max(0, shown.indexOf(sel.options[sel.selectedIndex]));
             else active = Math.min(active, Math.max(0, shown.length - 1));
             let group = '';

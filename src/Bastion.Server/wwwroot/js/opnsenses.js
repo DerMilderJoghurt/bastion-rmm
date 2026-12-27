@@ -3,7 +3,7 @@
     'use strict';
     const root = document.querySelector('[data-opnsenses]');
     if (!root) return;
-    const { el, button, iconButton, call, field, check, input, select } = window.bastionDom, { raw, cell, time, badge, form, poster, waves, asks, runs, RunHeads, pages } = window.bastionNet;
+    const { el, button, iconButton, call, field, check, input, select, finder } = window.bastionDom, { raw, cell, time, badge, form, poster, waves, asks, runs, RunHeads, pages } = window.bastionNet;
     const flag = k => root.dataset[k] === '1', post = poster('');
     const Pen = 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4', Trash = 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', Play = 'M8 5l11 7-11 7z';
     let data = null;
@@ -52,7 +52,8 @@
         const update = kind === 'update', w = window.bastionDialog(update ? 'Firewalls aktualisieren' : 'Vorlage anwenden', 'wide'), plan = waves(list.length, 'Firewalls in der ersten Welle');
         const what = select([['', 'Alle Updates der jetzigen Hauptversion'], ['1', 'Nächste Hauptversion']], ''), box = el('div', 'mt-form'), pick = select(data.templates.map(t => [t.id, t.name]), template?.id ?? data.templates[0]?.id), preview = el('div');
         let asked = null;
-        pick.translate = false;
+        pick.translate = false; pick.dataset.search = '';
+        for (const [i, t] of data.templates.entries()) pick.options[i].dataset.find = t.description ?? '';
         w.content.append(raw('p', 'muted', list.map(f => f.name).join(', ')));
         if (update) w.content.append(field('Was', what, 'Die nächste Hauptversion geht erst, wenn alle Updates der jetzigen installiert sind'));
         else {
@@ -102,7 +103,9 @@
     }
     function newTemplate() {
         const w = window.bastionDialog('Neue Vorlage'); w.ok.remove();
-        w.content.append(el('p', 'muted', 'Fertige Vorlagen zum Anpassen. Für eigene öffnest du eine Firewall, markierst dort Einträge und wählst „Als Vorlage speichern“.'), ...data.samples.map(s => { const b = el('button', 'mta-sample', el('strong', null, s.name), el('small', 'muted', s.description)); b.type = 'button'; b.addEventListener('click', () => { w.d.close(); editTemplate(null, { ...s, name: bastionSay(s.name), description: bastionSay(s.description) }); }); return b; }));
+        w.content.append(el('p', 'muted', 'Fertige Vorlagen zum Anpassen. Für eigene öffnest du eine Firewall, markierst dort Einträge und wählst „Als Vorlage speichern“.'));
+        const list = el('div', 'mta-samples', ...data.samples.map(s => { const b = el('button', 'mta-sample', el('strong', null, bastionSay(s.name)), el('small', 'muted', bastionSay(s.description))); b.type = 'button'; b.addEventListener('click', () => { w.d.close(); editTemplate(null, { ...s, name: bastionSay(s.name), description: bastionSay(s.description) }); }); return b; })), find = finder(list);
+        w.content.append(find.box, list); find.box.control.focus();
     }
 
     // ---- Seite ----

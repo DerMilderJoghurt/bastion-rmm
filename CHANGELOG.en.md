@@ -3,6 +3,23 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.97.1] - 2026-12-27
+
+Agent version: 0.93.0, Bastion Connect: 1.17.2 (both unchanged).
+
+### Added
+- **Search templates**: Wherever you choose a template there is now a search field. This covers new check packages, new assignments, the templates for AI commands, the ready-made templates for OPNsense and MikroTik and the page "Templates".
+- You can type several words in any order, and umlauts do not matter. For AI commands the search also covers the script, the operating system and "Read only" or "Changes something".
+- "Select all" in the templates for AI commands only takes what the search currently shows. Anything you ticked before stays ticked.
+- **API and MCP server**: "list_templates" has the new parameter "q" for searching.
+
+### Changed
+- Choosing the sensor for a new check and the list of AI commands search the same way: several words, umlauts do not matter.
+- When you apply a template to several firewalls or routers, the list of templates can always be searched, also by description. Until now this only worked from eight templates on and only by name.
+
+### Fixed
+- In the English interface the names of the ready-made templates for OPNsense and MikroTik were in German.
+
 ## [0.97.0] - 2026-12-27
 
 Agent version: 0.93.0, Bastion Connect: 1.17.2 (both unchanged).

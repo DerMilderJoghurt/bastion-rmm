@@ -31,7 +31,41 @@
     const input = (value = '', o = {}) => { const i = el(o.lines ? 'textarea' : 'input', o.mono ? 'mono' : null); if (!o.lines) i.type = o.type || 'text'; else i.rows = o.lines; i.value = value ?? ''; i.spellcheck = false; i.autocomplete = 'off'; if (o.max) i.maxLength = o.max; if (o.placeholder) i.placeholder = o.placeholder; if (o.label) i.setAttribute('aria-label', o.label); return i; };
     const select = (options, value) => { const s = el('select', 'select'); s.append(...options.map(([v, t]) => new Option(t, v))); if (value !== undefined) s.value = value; return s; };
 
-    window.bastionDom = { el, icon, button, iconButton, call, copy, field, check, input, select, token };
+    // Umlaute zählen wie der Buchstabe ohne Punkte und wie ausgeschrieben, genau wie in SearchWords.Finds.
+    const plain = s => s.replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u').replace(/ß/g, 'ss'), long = s => s.replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss');
+    /** Kommt jedes Wort der Suche irgendwo im Text vor? */
+    const finds = (text, query) => { const t = text.toLowerCase(), words = query.toLowerCase().split(/\s+/).filter(Boolean); return words.every(w => plain(t).includes(plain(w)) || long(t).includes(long(w))); };
+    /**
+     * Suchfeld über einer Liste von Vorlagen (ab 0.97.1). list enthält je Vorlage ein Element, text(element) liefert, worin gesucht wird.
+     * Bei Vorlagen zum Anklicken mit einem Punkt davor ist immer eine zu sehen, die gewählt ist: Fällt die gewählte weg, gilt der erste Treffer.
+     * Liefert { box, clear() }. change() läuft nach jeder Suche.
+     */
+    function finder(list, { text = e => e.textContent, change } = {}) {
+        const q = input('', { type: 'search', placeholder: 'Vorlage suchen …', label: 'Vorlage suchen' }), box = el('label', 'tokens-search tpl-find', icon('M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5'), q);
+        const items = [...list.children], none = el('p', 'muted tpl-none', 'Keine Vorlage passt zur Suche.'), radio = e => e.querySelector('input[type=radio]');
+        box.dataset.noDraft = box.dataset.noDirty = ''; none.hidden = true; list.append(none);
+        function draw() {
+            // Das Fenster soll beim Tippen nicht springen.
+            if (!q.value.trim()) list.style.minHeight = ''; else if (!list.style.minHeight) list.style.minHeight = list.offsetHeight + 'px';
+            for (const e of items) e.hidden = !finds(text(e), q.value);
+            const hits = items.filter(e => !e.hidden), first = hits.length && radio(hits[0]);
+            none.hidden = hits.length > 0;
+            if (first && !hits.some(e => radio(e).checked)) { first.checked = true; first.dispatchEvent(new Event('change', { bubbles: true })); }
+            if (items.some(radio)) { const ok = list.closest('form')?.querySelector('[type=submit]'); if (ok) ok.disabled = !hits.length; }
+            change?.();
+        }
+        q.addEventListener('input', draw);
+        q.addEventListener('keydown', e => {
+            // Enter soll nicht gleich das Formular abschicken, Esc erst die Suche leeren und dann das Fenster schließen.
+            if (e.key === 'Enter') e.preventDefault();
+            else if (e.key === 'Escape' && q.value) { e.preventDefault(); e.stopPropagation(); clear(); }
+        });
+        const clear = () => { q.value = ''; draw(); };
+        return { box, clear };
+    }
+    document.addEventListener('DOMContentLoaded', () => { for (const list of document.querySelectorAll('[data-tpl-find]')) { const f = finder(list); list.before(f.box); list.closest('form')?.addEventListener('reset', () => setTimeout(f.clear)); } });
+
+    window.bastionDom = { el, icon, button, iconButton, call, copy, field, check, input, select, token, finds, finder };
 
     /** Leeres Fenster mit „Abbrechen“ und einem Knopf rechts, dessen Text und Klick die Seite setzt. */
     window.bastionDialog = (title, cls = '') => {

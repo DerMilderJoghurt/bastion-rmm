@@ -22,6 +22,14 @@
 
 <partial name="_AssignmentTabs" model="@("templates")" />
 
+<section class="card dev-filters">
+    <div class="dev-row">
+        <label class="dev-search">
+            @Html.Raw(Ico("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5"))
+            <input type="search" value="@Model.Q" placeholder="Name oder Beschreibung suchen …" aria-label="Vorlage suchen" autocomplete="off" spellcheck="false" data-tpl-q />
+        </label>
+    </div>
+</section>
 <section class="card">
     <div class="table-scroll">
         <table class="devices dev-table asg-table" data-cols="templates" data-tpl-list>
@@ -54,10 +62,11 @@
                     </td>
                 </tr>
             }
+            <tr data-tpl-empty hidden><td colspan="8" class="empty-row">Keine Vorlage passt zur Suche.</td></tr>
             </tbody>
         </table>
     </div>
-    <div class="dev-foot"><span class="muted">@Model.Rows.Count(r => !r.Gone) Vorlagen</span></div>
+    <div class="dev-foot"><span class="muted" data-tpl-count>@Model.Rows.Count(r => !r.Gone) Vorlagen</span></div>
 </section>
 
 <dialog class="modal" data-tpl-dialog>

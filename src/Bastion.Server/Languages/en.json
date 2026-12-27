@@ -15851,7 +15851,6 @@
     "Vorlage duplizieren": "Duplicate a template",
     "Vorlage löschen": "Delete a template",
     "Vorlage umbenennen": "Rename a template",
-    "Vorlagen für Zuweisungen und Check-Pakete": "Templates for assignments and check packages",
     "Vorschlag „alter Eintrag“ ausblenden": "Hide the suggestion “old entry”",
     "Wächter des Agents anhalten oder wieder einschalten": "Pause the agent's guard or switch it on again",
     "Wähle eine Rolle aus.": "Choose a role.",
@@ -16336,6 +16335,13 @@
     "Keine Einstellung für „{0}“ gefunden.": "No setting found for “{0}”.",
     "Die Suche hat nicht geklappt.": "The search did not work.",
     "Einstellungen › {0} › {1}": "Settings › {0} › {1}",
-    "Zeitzone, vorgemerkte Aufträge und neu installierte Geräte": "Time zone, queued actions and reinstalled devices"
+    "Zeitzone, vorgemerkte Aufträge und neu installierte Geräte": "Time zone, queued actions and reinstalled devices",
+    "Vorlage suchen": "Search templates",
+    "Vorlage suchen …": "Search templates …",
+    "Keine Vorlage passt zur Suche.": "No template matches the search.",
+    "Name oder Beschreibung suchen …": "Search name or description …",
+    "{0} ausgewählt, {1} davon gerade ausgeblendet": "{0} selected, {1} of them currently hidden",
+    "Vorlagen für Zuweisungen und Check-Pakete, auf Wunsch gesucht": "Templates for assignments and check packages, optionally searched",
+    "Sucht in Name, Beschreibung und Art. Jedes Wort muss vorkommen.": "Searches name, description and kind. Every word must occur."
   }
 }

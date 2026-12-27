@@ -3,7 +3,7 @@
     'use strict';
     const table = document.querySelector('[data-ac-list]');
     if (!table) return;
-    const { el, call } = window.bastionDom, body = table.tBodies[0], rows = [...body.querySelectorAll('tr[data-id]')], canManage = !!table.querySelector('th.sel');
+    const { el, call, finds, finder } = window.bastionDom, body = table.tBodies[0], rows = [...body.querySelectorAll('tr[data-id]')], canManage = !!table.querySelector('th.sel');
     const commands = new Map(JSON.parse(document.getElementById('ai-commands').textContent).map(c => [c.id, c]));
     const search = document.querySelector('[data-ac-q]'), empty = body.querySelector('[data-ac-empty]'), total = document.querySelector('[data-ac-count]');
     const Saved = 'bastion-saved:' + location.pathname;
@@ -17,9 +17,8 @@
     }
 
     function apply() {
-        const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
         let shown = 0;
-        for (const tr of rows) { const hit = words.every(w => tr.dataset.find.includes(w)); tr.hidden = !hit; if (hit) shown++; }
+        for (const tr of rows) { const hit = finds(tr.dataset.find, search.value); tr.hidden = !hit; if (hit) shown++; }
         empty.hidden = shown > 0;
         total.textContent = shown === rows.length ? `${shown} ${shown === 1 ? 'KI-Befehl' : 'KI-Befehle'}` : `${shown} von ${rows.length}`;
     }
@@ -122,17 +121,28 @@
         const Os = { windows: 'Windows', linux: 'Linux', macos: 'macOS' }, templates = JSON.parse(document.getElementById('ai-templates').textContent);
         const list = pick.querySelector('[data-ac-list-templates]'), all = pick.querySelector('[data-ac-all]'), ok = pick.querySelector('[type=submit]'), note = pick.querySelector('[data-ac-picked]');
         const boxes = () => [...list.querySelectorAll('input:not(:disabled)')], chosen = () => boxes().filter(b => b.checked);
-        const sync = () => { const n = chosen().length, of = boxes().length; ok.disabled = !n; note.textContent = n ? `${n} ausgewählt` : ''; all.checked = n > 0 && n === of; all.indeterminate = n > 0 && n < of; all.disabled = !of; };
+        // „Alle auswählen“ gilt für das, was die Suche gerade zeigt. Was vorher gewählt war, bleibt es.
+        const seen = () => boxes().filter(b => !b.closest('.ac-template').hidden);
+        const sync = () => {
+            const n = chosen().length, of = seen(), on = of.filter(b => b.checked).length, away = n - on;
+            ok.disabled = !n; note.textContent = away ? `${n} ausgewählt, ${away} davon gerade ausgeblendet` : n ? `${n} ausgewählt` : '';
+            all.checked = on > 0 && on === of.length; all.indeterminate = on > 0 && on < of.length; all.disabled = !of.length;
+        };
+        const texts = new Map();
         for (const t of templates) {
             const box = el('input'), scriptOf = (name, text) => text && [el('small', 'muted', name), el('pre', 'ac-code', text)];
             box.type = 'checkbox'; box.value = t.key; box.disabled = t.known;
             const more = el('details', null, el('summary', 'muted fine', 'Skript ansehen'), ...[scriptOf('Windows', t.windows), scriptOf('Linux', t.linux), scriptOf('macOS', t.mac)].flat());
-            list.append(el('div', 'ac-template' + (t.known ? ' known' : ''), el('label', null, box, el('span', null, el('strong', null, t.name), el('small', 'muted', t.description))),
-                el('span', 'ac-tags', t.known && el('span', 'badge', 'Schon da'), el('span', 'badge ' + (t.changes ? 'warn' : 'ok'), t.changes ? 'Ändert etwas' : 'Nur lesen'), ...t.platforms.map(p => el('span', 'badge ac-os', Os[p]))), more));
+            const row = el('div', 'ac-template' + (t.known ? ' known' : ''), el('label', null, box, el('span', null, el('strong', null, t.name), el('small', 'muted', t.description))),
+                el('span', 'ac-tags', t.known && el('span', 'badge', 'Schon da'), el('span', 'badge ' + (t.changes ? 'warn' : 'ok'), t.changes ? 'Ändert etwas' : 'Nur lesen'), ...t.platforms.map(p => el('span', 'badge ac-os', Os[p]))), more);
+            list.append(row);
+            texts.set(row, [t.name, t.description, bastionSay(t.changes ? 'Ändert etwas' : 'Nur lesen'), ...t.platforms.map(p => Os[p]), t.windows, t.linux, t.mac].join('\n'));
         }
+        const find = finder(list, { text: row => texts.get(row), change: sync });
+        pick.querySelector('.ac-pick-bar').before(find.box);
         list.addEventListener('change', sync);
-        all.addEventListener('change', () => { for (const b of boxes()) b.checked = all.checked; sync(); });
-        document.querySelector('[data-ac-templates]').addEventListener('click', () => { for (const b of boxes()) b.checked = false; sync(); pick.showModal(); });
+        all.addEventListener('change', () => { for (const b of seen()) b.checked = all.checked; sync(); });
+        document.querySelector('[data-ac-templates]').addEventListener('click', () => { for (const b of boxes()) b.checked = false; find.clear(); pick.showModal(); });
         pick.querySelector('[data-close]').addEventListener('click', () => pick.close());
         pick.querySelector('form').addEventListener('submit', async e => {
             e.preventDefault();
