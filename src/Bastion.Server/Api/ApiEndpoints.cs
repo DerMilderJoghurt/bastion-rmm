@@ -43,7 +43,7 @@ public static class ApiEndpoints
         {
             if (await SignInAsync(http) is not { } speech) return;
             Texts.Current = speech;
-            await WriteAsync(http, new(StatusCodes.Status200OK, await http.RequestServices.GetRequiredService<ApiDocument>().GetAsync()));
+            await WriteAsync(http, new(StatusCodes.Status200OK, await http.RequestServices.GetRequiredService<ApiDocument>().GetAsync()), Pretty);
         })).AllowAnonymous();
         app.Map(Base + "/{**rest}", (RequestDelegate)(async http => { if (await SignInAsync(http) is not { } speech) return; Texts.Current = speech; await WriteAsync(http, ApiResult.Fail(StatusCodes.Status404NotFound, "Diesen Weg gibt es in der API nicht. Alle Wege stehen in Swagger.")); })).AllowAnonymous();
     }
@@ -251,8 +251,10 @@ public static class ApiEndpoints
     }
 
     private static readonly JsonSerializerOptions Readable = new(JsonSerializerDefaults.Web) { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    /// <summary>Für die openapi.json (ab 0.95.1): Die öffnet man auch im Browser, um darin zu lesen.</summary>
+    internal static readonly JsonSerializerOptions Pretty = new(Readable) { WriteIndented = true };
 
-    internal static async Task WriteAsync(HttpContext http, ApiResult result)
+    internal static async Task WriteAsync(HttpContext http, ApiResult result, JsonSerializerOptions? format = null)
     {
         http.Response.StatusCode = result.Status;
         http.Response.Headers.XContentTypeOptions = "nosniff";
@@ -271,7 +273,7 @@ public static class ApiEndpoints
             return;
         }
         http.Response.ContentType = "application/json; charset=utf-8";
-        await JsonSerializer.SerializeAsync(http.Response.Body, result.Json, Readable, http.RequestAborted);
+        await JsonSerializer.SerializeAsync(http.Response.Body, result.Json, format ?? Readable, http.RequestAborted);
     }
 }
 

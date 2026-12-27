@@ -3,6 +3,16 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.95.1] - 2026-12-27
+
+Agent version: 0.92.1, Bastion Connect: 1.17.2 (both unchanged).
+
+### Changed
+- The `openapi.json` is now indented and can be read directly in the browser, even without the "Pretty-print" checkbox.
+
+### Fixed
+- **Changes without a plan**: Some AI programs remember the list of tools from the first time they connect. If you switched this on afterwards, the tool `change` did not show up there. It is now always in the list and refuses as long as the switch is off. If it is still missing after the update, connect the program again and switch on "changes without a plan" there once more.
+
 ## [0.95.0] - 2026-12-27
 
 Agent version: 0.92.1, Bastion Connect: 1.17.2 (both unchanged).

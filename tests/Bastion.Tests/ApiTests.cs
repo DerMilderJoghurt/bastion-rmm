@@ -110,4 +110,12 @@ public sealed class ApiTests
         Assert.Equal(ApiKeys.Expired, ApiKeys.StateOf(new() { Disabled = true, ExpiresUtc = now }, now));
         Assert.Equal(ApiKeys.Revoked, ApiKeys.StateOf(new() { RevokedUtc = now, ExpiresUtc = now }, now));
     }
+
+    [Fact]
+    public async Task Die_Beschreibung_kommt_eingerueckt_und_mit_lesbaren_Umlauten()
+    {
+        var http = new Microsoft.AspNetCore.Http.DefaultHttpContext { Response = { Body = new MemoryStream() } };
+        await ApiEndpoints.WriteAsync(http, new(200, new System.Text.Json.Nodes.JsonObject { ["info"] = new System.Text.Json.Nodes.JsonObject { ["title"] = "Geräte" } }), ApiEndpoints.Pretty);
+        Assert.Equal("{\n  \"info\": {\n    \"title\": \"Geräte\"\n  }\n}", System.Text.Encoding.UTF8.GetString(((MemoryStream)http.Response.Body).ToArray()).ReplaceLineEndings("\n"));
+    }
 }

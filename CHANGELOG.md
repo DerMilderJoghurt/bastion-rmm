@@ -3,6 +3,16 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.95.1] - 2026-12-27
+
+Agent-Version: 0.92.1, Bastion Connect: 1.17.2 (beide unverändert).
+
+### Geändert
+- Die `openapi.json` ist jetzt eingerückt und lässt sich im Browser direkt lesen, auch ohne den Haken „Quelltextformatierung“.
+
+### Behoben
+- **Änderungen ohne Plan**: Manche KI-Programme merken sich die Liste der Werkzeuge vom ersten Verbinden. Wer den Schalter danach eingeschaltet hat, bekam das Werkzeug `change` dort nicht zu sehen. Es steht jetzt immer in der Liste und lehnt ab, solange der Schalter aus ist. Fehlt es nach dem Update noch, verbinde das Programm einmal neu und schalte dort „Änderungen ohne Plan“ wieder ein.
+
 ## [0.95.0] - 2026-12-27
 
 Agent-Version: 0.92.1, Bastion Connect: 1.17.2 (beide unverändert).

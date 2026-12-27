@@ -75,9 +75,9 @@ public sealed class McpTools(ApiParameters parameters, ApiRunner runner, McpPlan
         }
         if (Known.Values.Any(o => !o.Reads && May(access, o)))
         {
-            if (McpDirect.Has(http))
-                list.Add(Offer(Change, Texts.Say("Sofort ändern"), Texts.Say("Führt eine einzelne Änderung sofort aus, ohne Plan. Nur für Funktionen mit „direct“ und nur, wenn der Benutzer die Änderung verlangt hat. Sag ihm danach, was jetzt anders ist."), false,
-                    new() { ["type"] = "object", ["properties"] = new JsonObject { ["function"] = Text("Name aus „find_functions“."), ["arguments"] = Any("Angaben der Funktion, siehe „describe_function“.") }, ["required"] = new JsonArray("function"), ["additionalProperties"] = false }, destroys: false));
+            // Steht immer in der Liste, auch wenn der Schalter aus ist: Manche Programme merken sie sich vom ersten Verbinden. Ob es geht, entscheidet erst der Aufruf.
+            list.Add(Offer(Change, Texts.Say("Sofort ändern"), Texts.Say("Führt eine einzelne Änderung sofort aus, ohne Plan. Nur für Funktionen, bei denen „find_functions“ gerade „direct“ zeigt, sonst nimm „plan_change“. Nur, wenn der Benutzer die Änderung verlangt hat. Sag ihm danach, was jetzt anders ist."), false,
+                new() { ["type"] = "object", ["properties"] = new JsonObject { ["function"] = Text("Name aus „find_functions“."), ["arguments"] = Any("Angaben der Funktion, siehe „describe_function“.") }, ["required"] = new JsonArray("function"), ["additionalProperties"] = false }, destroys: false));
             list.Add(Tool(Plan, "Änderung planen", "Prüft eine Änderung und beschreibt sie, ohne etwas auszuführen. Zeig dem Benutzer danach, was sich ändert, und frag ihn, ob du es ausführen sollst.", true, new()
             {
                 ["function"] = Text("Name aus „find_functions“."),
