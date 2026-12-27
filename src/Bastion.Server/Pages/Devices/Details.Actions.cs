@@ -24,6 +24,8 @@ public sealed partial class DetailsModel
     public bool CanLog { get; private set; }
     public bool CanBackground { get; private set; }
     public bool CanShell { get; private set; }
+    /// <summary>KI-Befehle an diesem Gerät ausführen (ab 0.96.0).</summary>
+    public bool CanCommands { get; private set; }
     public bool CanFiles { get; private set; }
     public bool CanChat { get; private set; }
     public bool CanEditFiles { get; private set; }

@@ -1,0 +1,116 @@
+@page "/ai-commands"
+@model Bastion.Server.Pages.AiCommands.IndexModel
+@{
+    ViewData["Title"] = "KI-Befehle";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    const string Spark = "M12 3l1.8 4.7L18.5 9.5 13.8 11.3 12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z";
+}
+@Html.AntiForgeryToken()
+
+<div class="page-head">
+    <div class="asg-title">
+        <span class="asg-icon">@Html.Raw(Ico(Spark))</span>
+        <div>
+            <h1>KI-Befehle</h1>
+            <p class="summary">Fertige Skripte für deine Geräte. Kommt ein KI-Programm über API und MCP nicht weiter, führt es einen freigegebenen Befehl auf dem Gerät aus und arbeitet mit der Ausgabe weiter. Du selbst startest sie am Gerät oder in der Shell.</p>
+        </div>
+    </div>
+    <div class="head-actions">
+        @if (Model.CanManage)
+        {
+            <button type="button" class="button secondary" data-ac-templates>@Html.Raw(Ico("M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z")) Vorlagen</button>
+            <button type="button" class="button" data-ac-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neuer KI-Befehl</button>
+        }
+    </div>
+</div>
+
+<section class="card dev-filters">
+    <div class="dev-row">
+        <label class="dev-search">
+            @Html.Raw(Ico("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5"))
+            <input type="search" placeholder="Name, Beschreibung oder Skript suchen …" autocomplete="off" spellcheck="false" data-ac-q />
+        </label>
+    </div>
+</section>
+<section class="card">
+    <div class="table-scroll">
+        <table class="devices dev-table asg-table" data-cols="ai-commands" data-ac-list>
+            <thead>
+                <tr>
+                    @if (Model.CanManage) { <th class="sel"></th> }
+                    <th>Name</th><th>Betriebssystem</th><th>Wirkung</th><th data-tip="Nur freigegebene Befehle kann die KI sehen und ausführen">KI-Freigabe</th><th>Geändert</th><th data-filter="off"></th>
+                </tr>
+            </thead>
+            <tbody>
+            @foreach (var c in Model.Rows)
+            {
+                <tr data-id="@c.Id" data-name="@c.Name" data-ai="@(c.AiAllowed ? "1" : "0")" data-changes="@(c.Changes ? "1" : "0")" data-find="@($"{c.Name}\n{c.Description}\n{c.Windows}\n{c.Linux}\n{c.Mac}".ToLowerInvariant())">
+                    <td class="host" data-value="@c.Name"><button type="button" class="link-button ac-name" data-ac-act="open"><span class="asg-row-icon">@Html.Raw(Ico(Spark))</span>@Data(c.Name)</button>@if (c.Description.Length > 0) { <small class="muted cp-about">@Data(c.Description)</small> }</td>
+                    <td data-value="@string.Join(", ", c.Platforms.Select(p => p.Label))">@foreach (var (key, label) in c.Platforms) { <span class="badge ac-os" data-os="@key">@label</span> }</td>
+                    <td data-value="@(c.Changes ? "Ändert etwas" : "Nur lesen")"><span class="badge @(c.Changes ? "warn" : "ok")">@(c.Changes ? "Ändert etwas" : "Nur lesen")</span></td>
+                    <td data-value="@(c.AiAllowed ? "Freigegeben" : "Gesperrt")"><label class="asg-switch small"><input type="checkbox" role="switch" data-ac-ai checked="@c.AiAllowed" disabled="@(!Model.CanManage)" aria-label="KI-Freigabe ein- oder ausschalten" /><span class="asg-switch-track"></span></label></td>
+                    <td class="nowrap" data-value="@c.UpdatedUtc.ToUnixTimeSeconds()">@c.UpdatedUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")<small class="muted block">@Data(c.UpdatedBy)</small></td>
+                    <td class="asg-actions">
+                        @if (Model.CanManage)
+                        {
+                            <button type="button" class="icon-button" data-ac-act="open" data-tip="Bearbeiten" aria-label="Bearbeiten">@Html.Raw(Ico("M4 20h4L19 9l-4-4L4 16zM13 7l4 4"))</button>
+                            <button type="button" class="icon-button" data-ac-act="copy" data-tip="Duplizieren" aria-label="Duplizieren">@Html.Raw(Ico("M9 9h11v11H9zM5 15H4V4h11v1"))</button>
+                            <button type="button" class="icon-button danger" data-ac-act="delete" data-tip="Löschen" aria-label="Löschen">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"))</button>
+                        }
+                        else { <button type="button" class="icon-button" data-ac-act="open" data-tip="Ansehen" aria-label="Ansehen">@Html.Raw(Ico("M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"))</button> }
+                    </td>
+                </tr>
+            }
+            <tr data-ac-empty @(Model.Rows.Count == 0 ? "" : "hidden")><td colspan="7" class="empty-row">@(Model.Rows.Count == 0 ? Model.CanManage ? "Noch kein KI-Befehl angelegt. Unter „Vorlagen“ stehen fertige bereit." : "Noch kein KI-Befehl angelegt." : "Kein KI-Befehl passt zur Suche.")</td></tr>
+            </tbody>
+        </table>
+    </div>
+    <div class="dev-foot"><span class="muted" data-ac-count></span></div>
+</section>
+
+<dialog class="modal wide ac-dialog" data-ac-edit>
+    <form method="dialog" class="modal-body" autocomplete="off">
+        <div class="modal-head"><h2 data-ac-title>Neuer KI-Befehl</h2></div>
+        <fieldset disabled="@(!Model.CanManage)">
+            <label class="field">Name <input type="text" name="name" maxlength="@Bastion.Server.Commands.AiCommandService.MaxName" required autocomplete="off" placeholder="zum Beispiel Freier Speicherplatz" /></label>
+            <label class="field">Beschreibung <input type="text" name="description" maxlength="@Bastion.Server.Commands.AiCommandService.MaxDescription" autocomplete="off" placeholder="Wofür der Befehl gut ist. Danach sucht die KI ihn aus." /></label>
+            <div class="ac-pair">
+                <label class="ac-choice"><input type="radio" name="changes" value="false" /><span><strong>Nur lesen</strong><small class="muted">Zeigt nur etwas an. Mit KI-Freigabe läuft der Befehl sofort.</small></span></label>
+                <label class="ac-choice"><input type="radio" name="changes" value="true" /><span><strong>Ändert etwas</strong><small class="muted">Die KI legt erst einen Plan vor. Er läuft nach deinem Ja.</small></span></label>
+            </div>
+            <div>
+                <div class="ac-bar">
+                    <div class="al-views" role="tablist" data-ac-tabs>
+                        <button type="button" role="tab" data-tab="windows">Windows</button><button type="button" role="tab" data-tab="linux">Linux</button><button type="button" role="tab" data-tab="mac">macOS</button>
+                    </div>
+                    <select name="windowsShell" class="select" data-ac-shell aria-label="Womit das Skript läuft"><option value="powershell">PowerShell</option><option value="cmd">Eingabeaufforderung (cmd)</option></select>
+                    <span class="muted fine" data-ac-bash>Läuft mit bash als root</span>
+                </div>
+                <textarea class="mono" name="windows" rows="10" maxlength="@Bastion.Shared.Contracts.ScriptResultDto.MaxScript" spellcheck="false" data-ac-script="windows" aria-label="Skript für Windows" placeholder="Leer = nicht für Windows"></textarea>
+                <textarea class="mono" name="linux" rows="10" maxlength="@Bastion.Shared.Contracts.ScriptResultDto.MaxScript" spellcheck="false" data-ac-script="linux" aria-label="Skript für Linux" placeholder="Leer = nicht für Linux"></textarea>
+                <textarea class="mono" name="mac" rows="10" maxlength="@Bastion.Shared.Contracts.ScriptResultDto.MaxScript" spellcheck="false" data-ac-script="mac" aria-label="Skript für macOS" placeholder="Leer = nicht für macOS"></textarea>
+            </div>
+            <p class="muted fine">Unter Windows läuft das Skript als SYSTEM, unter Linux und macOS als root. Schreib keine Kennwörter hinein: Skript und Ausgabe sieht jeder, der KI-Befehle ausführen darf, und bei freigegebenen Befehlen auch die KI.</p>
+            <div class="ac-pair">
+                <label class="field">Höchstdauer in Sekunden <input type="number" name="seconds" min="1" max="@Bastion.Shared.Contracts.ScriptResultDto.MaxSeconds" required /></label>
+                <div class="field"><span>KI-Freigabe</span><label class="asg-switch"><input type="checkbox" role="switch" name="aiAllowed" value="true" /><span class="asg-switch-track"></span><span>Die KI darf diesen Befehl sehen und ausführen</span></label></div>
+            </div>
+        </fieldset>
+        <div class="modal-actions"><button type="button" class="button secondary" data-close>@(Model.CanManage ? "Abbrechen" : "Schließen")</button>@if (Model.CanManage) { <button type="submit" class="button">Speichern</button> }</div>
+    </form>
+</dialog>
+@if (Model.CanManage)
+{
+    <dialog class="modal wide ac-dialog" data-ac-pick data-no-draft data-no-dirty>
+        <form method="dialog" class="modal-body">
+            <div class="modal-head"><h2>Vorlagen übernehmen</h2></div>
+            <p class="muted fine">Jede Vorlage wird ein eigener Befehl, den du ändern kannst. Die KI-Freigabe ist danach noch aus.</p>
+            <div class="ac-pick-bar"><label class="check"><input type="checkbox" data-ac-all /> Alle auswählen</label><span class="muted fine" data-ac-picked></span></div>
+            <div class="ac-templates" data-ac-list-templates></div>
+            <div class="modal-actions"><button type="button" class="button secondary" data-close>Abbrechen</button><button type="submit" class="button" disabled>Übernehmen</button></div>
+        </form>
+    </dialog>
+    <script type="application/json" id="ai-templates">@Html.Raw(Model.TemplatesJson.Replace("</", "<\\/"))</script>
+}
+<script type="application/json" id="ai-commands">@Html.Raw(Model.RowsJson.Replace("</", "<\\/"))</script>
+<script src="~/js/ai-commands.js" asp-append-version="true"></script>

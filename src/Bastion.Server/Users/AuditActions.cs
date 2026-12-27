@@ -420,6 +420,14 @@ public static class AuditActions
         ["template.update"] = "Vorlage geändert",
         ["template.delete"] = "Vorlage gelöscht",
         ["template.reset"] = "Vorlage zurückgesetzt",
+        ["aicommand.create"] = "KI-Befehl angelegt",
+        ["aicommand.update"] = "KI-Befehl geändert",
+        ["aicommand.delete"] = "KI-Befehl gelöscht",
+        ["aicommand.release"] = "KI-Befehl für die KI freigegeben",
+        ["aicommand.lock"] = "KI-Freigabe entzogen",
+        ["command.run"] = "KI-Befehl ausgeführt (nur lesen)",
+        ["command.change"] = "KI-Befehl ausgeführt (ändert etwas)",
+        ["command.script"] = "Eigenes Skript der KI ausgeführt",
         ["checkpackage.create"] = "Check-Paket angelegt",
         ["checkpackage.update"] = "Check-Paket geändert",
         ["checkpackage.on"] = "Check-Paket eingeschaltet",
@@ -537,13 +545,14 @@ public static class AuditActions
         "access" => action == "access.denied" ? "page" : "settings",
         "system" or "settings" or "agentversion" or "extension" or "packages" or "sensor" => "settings",
         "checkpackage" => "checkpackage",
+        "aicommand" => "aicommand",
         _ => "device",
     };
 
     public static readonly (string Key, string Label)[] Types =
     [
         ("device", "Gerät"), ("network", "Netzwerkgerät"), ("customer", "Kunde"), ("site", "Standort"), ("user", "Benutzer"), ("role", "Rolle"),
-        ("assignment", "Zuweisung"), ("customfield", "Eigenes Feld"), ("checkpackage", "Check-Paket"), ("token", "Token"), ("apikey", "API-Key"), ("mcp", "KI-Programm"), ("page", "Seite"), ("settings", "Einstellungen"),
+        ("assignment", "Zuweisung"), ("customfield", "Eigenes Feld"), ("checkpackage", "Check-Paket"), ("aicommand", "KI-Befehl"), ("token", "Token"), ("apikey", "API-Key"), ("mcp", "KI-Programm"), ("page", "Seite"), ("settings", "Einstellungen"),
     ];
 
     public static string TypeLabel(string type) => Types.FirstOrDefault(t => t.Key == type).Label ?? type;
@@ -555,7 +564,7 @@ public static class AuditActions
     public static string? Area(string action) => action.IndexOf('.') is > 0 and var dot ? TabPrefixes.FirstOrDefault(p => p.Prefix == action[..dot]).Tab : null;
 
     /// <summary>Bereiche mit eigenem Fenster statt eines Reiters (ab 0.70.3).</summary>
-    public static readonly string[] NoTab = ["remote", "background", "files", "shell", "events", "registry", "connect", "tunnel", "rustdesk", "chat"];
+    public static readonly string[] NoTab = ["remote", "background", "files", "shell", "events", "registry", "connect", "tunnel", "rustdesk", "chat", "commands"];
 
     /// <summary>Anfang der Aktion und der Bereich, auf den sie sich bezieht.</summary>
     public static readonly (string Prefix, string Tab)[] TabPrefixes =
@@ -564,7 +573,7 @@ public static class AuditActions
         ("localuser", "users"), ("localgroup", "users"), ("adminpassword", "users"), ("adminaccount", "users"),
         ("docker", "docker"), ("vuln", "vulnerabilities"), ("proxmox", "proxmox"), ("hyperv", "hyperv"), ("terminal", "sessions"), ("customfield", "custom"),
         ("remote", "remote"), ("background", "background"), ("files", "files"), ("shell", "shell"), ("events", "events"), ("registry", "registry"), ("connect", "connect"), ("tunnel", "tunnel"),
-        ("rustdesk", "rustdesk"), ("chat", "chat"),
+        ("rustdesk", "rustdesk"), ("chat", "chat"), ("command", "commands"),
     ];
 
     public static string AreaLabel(string area) => area switch
@@ -572,7 +581,7 @@ public static class AuditActions
         "checks" => "Checks", "processes" => "Taskmanager", "services" => "Dienste", "firewall" => "Firewall", "software" => "Software", "updates" => "Updates", "users" => "Benutzer / Gruppen",
         "docker" => "Docker", "vulnerabilities" => "Schwachstellen", "proxmox" => "Proxmox", "hyperv" => "Hyper-V", "sessions" => "Terminalserver", "custom" => "Eigene Felder",
         "remote" => "Fernwartung", "background" => "Hintergrundmodus", "files" => "Dateien", "shell" => "Terminal", "events" => "Ereignisanzeige", "registry" => "Registrierung",
-        "connect" => "SSH, RDP, VPN", "tunnel" => "URL im Agentennetz", "rustdesk" => "RustDesk", "chat" => "Chat", _ => area,
+        "connect" => "SSH, RDP, VPN", "tunnel" => "URL im Agentennetz", "rustdesk" => "RustDesk", "chat" => "Chat", "commands" => "KI-Befehle", _ => area,
     };
 
     // ---- Schweregrad und Farbe (ab 0.70.3) ----
@@ -596,7 +605,7 @@ public static class AuditActions
         "adminpassword.view", "adminpassword.copy", "adminpassword.failed", "adminpassword.delete", "adminaccount.open", "adminaccount.offline", "rustdesk.password.view", "rustdesk.remove",
         "remote.declined", "remote.blocked", "terminal.logoff", "hyperv.stop", "hyperv.restore", "hyperv.deletecheckpoint", "proxmox.stop", "proxmox.rollback", "proxmox.delsnapshot", "docker.stop",
         "vuln.ignore", "vuln.falsepositive", "assignment.delete", "customer.delete", "site.delete", "site.token", "netdevice.remove", "netdevice.mikrotik.forget", "opnsense.restore", "install.token.revoke", "install.token.delete", "mcp.connect", "mcp.direct", "mcp.disconnect", "mcp.rename", "settings.mcp", "apikey.create", "apikey.revoke", "apikey.delete", "apikey.reveal", "apikey.failed",
-        "agent.update.failed", "agent.guard", "agent.guard.pause", "agentversion.withdraw", "agentversion.delete", "extension.remove", "packages.remove", "notice.unconfirmed", "check.delete", "check.purge", "check.off", "checkpackage.delete", "checkpackage.off", "sensor.withdraw", "sensor.delete",
+        "agent.update.failed", "agent.guard", "agent.guard.pause", "agentversion.withdraw", "agentversion.delete", "extension.remove", "packages.remove", "notice.unconfirmed", "check.delete", "check.purge", "check.off", "checkpackage.delete", "checkpackage.off", "aicommand.delete", "aicommand.release", "command.change", "command.script", "sensor.withdraw", "sensor.delete",
     ];
 
     public static string Severity(string action, bool? success) => CriticalActions.Contains(action) ? Critical : success == false || WarningActions.Contains(action) ? Warning : Info;
@@ -616,7 +625,7 @@ public static class AuditActions
             "create" or "add" or "mkdir" or "login" or "register" or "return" or "setup" or "upload" or "enable" or "adopt" or "accepted" or "confirmed" or "release" or "checkpoint" or "snapshot" or "token"
                 or "createkey" or "import" or "duplicate" or "link" => "g",
             "end" or "close" or "logout" or "auto" or "view" or "list" or "log" or "browse" or "search" or "done" or "cancel" or "appscan" or "closed" or "dismiss" or "reveal" => "s",
-            "start" or "restart" or "restarting" or "run" or "install" or "sourceinstall" or "wingetinstall" or "brewinstall" or "flathubinstall" or "appinstall" or "appupgrade" or "appreinstall" or "scan" or "speedtest" or "inventory" or "wol" or "message"
+            "change" or "script" or "start" or "restart" or "restarting" or "run" or "install" or "sourceinstall" or "wingetinstall" or "brewinstall" or "flathubinstall" or "appinstall" or "appupgrade" or "appreinstall" or "scan" or "speedtest" or "inventory" or "wol" or "message"
                 or "console" or "ssh" or "rdp" or "device" or "network" or "open" or "connect" or "test" or "reboot" or "resume" or "pause" or "unpause" or "suspend" or "save" or "restore" or "rollback" or "logoff"
                 or "fix" or "scheduled" or "schedule" or "download" or "downloadzip" or "zip" or "copy" or "move" or "refresh" or "control" or "encrypt" or "decrypt" or "extra" or "now" or "fetch" or "takeover" or "updated" or "check" => "o",
             _ => action.StartsWith("agent.update", StringComparison.Ordinal) ? "o" : "b",

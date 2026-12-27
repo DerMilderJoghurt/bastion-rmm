@@ -13,15 +13,18 @@ public sealed class MibsModel(BastionDbContext db, MibLibrary mibs, AuditLog aud
 {
     private const string Target = "SNMP-MIBs";
 
-    public sealed record MibRow(string Module, string File, DateTimeOffset At, string By, MibStatus Status);
+    /// <param name="Vendor">Hersteller oder die von Hand gewählte Kategorie.</param>
+    /// <param name="Manual">Von Hand gewählt.</param>
+    public sealed record MibRow(string Module, string File, DateTimeOffset At, string By, MibStatus Status, string Vendor, bool Manual);
     public IReadOnlyList<MibRow> Rows { get; private set; } = [];
     [TempData] public string? Message { get; set; }
 
     public async Task OnGetAsync(CancellationToken ct)
     {
         var known = mibs.Index.Modules;
-        Rows = [.. (await db.Mibs.AsNoTracking().OrderBy(m => m.Module).Select(m => new { m.Module, m.FileName, m.UploadedUtc, m.UploadedBy }).ToListAsync(ct))
-            .Select(m => new MibRow(m.Module, m.FileName, m.UploadedUtc, m.UploadedBy, known.GetValueOrDefault(m.Module) ?? new(0, [], 0)))];
+        Rows = [.. (await db.Mibs.AsNoTracking().OrderBy(m => m.Module).Select(m => new { m.Module, m.FileName, m.UploadedUtc, m.UploadedBy, m.Category }).ToListAsync(ct))
+            .Select(m => new MibRow(m.Module, m.FileName, m.UploadedUtc, m.UploadedBy, known.GetValueOrDefault(m.Module) ?? new(0, [], 0), m.Category ?? MibVendors.Of(mibs.Index, m.Module), m.Category is not null))
+            .OrderBy(r => r.Vendor == MibVendors.General).ThenBy(r => r.Vendor, StringComparer.CurrentCultureIgnoreCase).ThenBy(r => r.Module, StringComparer.Ordinal)];
     }
 
     /// <summary>Symbole eines Moduls: Name, Art, Nummer, Beschreibung.</summary>
@@ -45,6 +48,21 @@ public sealed class MibsModel(BastionDbContext db, MibLibrary mibs, AuditLog aud
     }
 
     private static string Names(IReadOnlyList<string> modules) => string.Join(", ", modules.Take(10)) + (modules.Count > 10 ? $" und {modules.Count - 10} weitere" : "");
+
+    /// <param name="category">Leer = wieder von selbst nach dem Hersteller.</param>
+    public async Task<IActionResult> OnPostCategoryAsync(string[] modules, string? category, CancellationToken ct)
+    {
+        category = Bastion.Server.Customers.Validation.Clean(category, MibVendors.MaxCategory + 1);
+        if (category.Length > MibVendors.MaxCategory) return new JsonResult(new { ok = false, message = $"Die Kategorie darf höchstens {MibVendors.MaxCategory} Zeichen haben." });
+        var rows = await db.Mibs.Where(m => modules.Contains(m.Module)).ToListAsync(ct);
+        if (rows.Count == 0) return new JsonResult(new { ok = false, message = "Diese MIB gibt es nicht mehr." });
+        // Dieselbe Kategorie in anderer Schreibweise wäre eine zweite Gruppe.
+        if (category.Length > 0) category = MibVendors.All.Select(v => v.Name).Append(MibVendors.General).Concat(await db.Mibs.Where(m => m.Category != null).Select(m => m.Category!).Distinct().ToListAsync(ct)).FirstOrDefault(c => c.Equals(category, StringComparison.OrdinalIgnoreCase)) ?? category;
+        foreach (var row in rows) row.Category = category.Length == 0 ? null : category;
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("settings.mibs", Target, $"{(category.Length == 0 ? "Kategorie automatisch" : $"Kategorie {category}")}: {Names([.. rows.Select(r => r.Module)])}", ct);
+        return new JsonResult(new { ok = true, message = "Die Kategorie ist gespeichert." });
+    }
 
     public async Task<IActionResult> OnPostDeleteAsync(string module, CancellationToken ct)
     {

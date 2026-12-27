@@ -6,7 +6,7 @@ namespace Bastion.Server.Queue;
 /// <summary>
 /// Welche Aufträge sich für ein Gerät vormerken lassen, das gerade offline ist, und ob sie beim Ausführen noch passen.
 /// Vormerken geht nur, was für sich steht und auch später noch dasselbe bedeutet. Fernwartung, Taskmanager, Dateien und alles,
-/// wobei jemand zusehen muss, gehören nicht dazu. Die Firewall ganz ein- oder ausschalten auch nicht: Das schneidet im Zweifel die Verbindung ab.
+/// wobei jemand zusehen muss, gehören nicht dazu. Neu starten auch nicht (ab 0.96.0): Ein ausgeschaltetes Gerät startet beim Einschalten ohnehin frisch. Die Firewall ganz ein- oder ausschalten auch nicht: Das schneidet im Zweifel die Verbindung ab.
 /// </summary>
 public static class QueueRules
 {
@@ -21,7 +21,7 @@ public static class QueueRules
             AgentActions.AutostartAction => op is "toggle" or "run" or "delete" or "create" or "edit",
             AgentActions.FirewallAction => op is "rule" or "delete" or "add" or "edit",
             AgentActions.UpdateAction => op is "scan" or "install" or "extra" or "appinstall" or "appupgrade" or Reinstall.Op or "appuninstall" or "sourceinstall" or "wingetinstall" or "brewinstall",
-            AgentActions.SoftwareUninstall or AgentActions.TimeZone or AgentActions.Restart => true,
+            AgentActions.SoftwareUninstall or AgentActions.TimeZone => true,
             AgentActions.SystemAction => SystemOps.Find(args)?.Queue == true,
             _ => false,
         };

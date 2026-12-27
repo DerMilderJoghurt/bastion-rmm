@@ -857,6 +857,192 @@ namespace Bastion.Server.Data.Migrations
                     b.ToTable("agent_traffic", (string)null);
                 });
 
+            modelBuilder.Entity("Bastion.Server.Data.AiCommandEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("AiAllowed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("ai_allowed");
+
+                    b.Property<bool>("Changes")
+                        .HasColumnType("boolean")
+                        .HasColumnName("changes");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset>("CreatedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_utc");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("description");
+
+                    b.Property<string>("LinuxScript")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("linux_script");
+
+                    b.Property<string>("MacScript")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("mac_script");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<int>("Seconds")
+                        .HasColumnType("integer")
+                        .HasColumnName("seconds");
+
+                    b.Property<string>("UpdatedBy")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("updated_by");
+
+                    b.Property<DateTimeOffset>("UpdatedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_utc");
+
+                    b.Property<string>("WindowsScript")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("windows_script");
+
+                    b.Property<string>("WindowsShell")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("windows_shell");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ai_commands");
+
+                    b.HasIndex("Name")
+                        .IsUnique()
+                        .HasDatabaseName("ix_ai_commands_name");
+
+                    b.ToTable("ai_commands", (string)null);
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.AiCommandRunEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("actor");
+
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agent_id");
+
+                    b.Property<bool>("ByKey")
+                        .HasColumnType("boolean")
+                        .HasColumnName("by_key");
+
+                    b.Property<bool>("Changes")
+                        .HasColumnType("boolean")
+                        .HasColumnName("changes");
+
+                    b.Property<Guid?>("CommandId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("command_id");
+
+                    b.Property<string>("Errors")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("errors");
+
+                    b.Property<int?>("ExitCode")
+                        .HasColumnType("integer")
+                        .HasColumnName("exit_code");
+
+                    b.Property<DateTimeOffset?>("FinishedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("finished_utc");
+
+                    b.Property<long>("Milliseconds")
+                        .HasColumnType("bigint")
+                        .HasColumnName("milliseconds");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Output")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("output");
+
+                    b.Property<string>("Problem")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("problem");
+
+                    b.Property<string>("Script")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("script");
+
+                    b.Property<int>("Seconds")
+                        .HasColumnType("integer")
+                        .HasColumnName("seconds");
+
+                    b.Property<string>("Shell")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("shell");
+
+                    b.Property<DateTimeOffset>("StartedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_utc");
+
+                    b.Property<bool>("TimedOut")
+                        .HasColumnType("boolean")
+                        .HasColumnName("timed_out");
+
+                    b.Property<bool>("Truncated")
+                        .HasColumnType("boolean")
+                        .HasColumnName("truncated");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ai_command_runs");
+
+                    b.HasIndex("CommandId")
+                        .HasDatabaseName("ix_ai_command_runs_command_id");
+
+                    b.HasIndex("StartedUtc")
+                        .HasDatabaseName("ix_ai_command_runs_started_utc");
+
+                    b.HasIndex("AgentId", "StartedUtc")
+                        .HasDatabaseName("ix_ai_command_runs_agent_id_started_utc");
+
+                    b.ToTable("ai_command_runs", (string)null);
+                });
+
             modelBuilder.Entity("Bastion.Server.Data.ApiKeyEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3882,6 +4068,11 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("character varying(128)")
                         .HasColumnName("module");
 
+                    b.Property<string>("Category")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("category");
+
                     b.Property<string>("FileName")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -6656,6 +6847,22 @@ namespace Bastion.Server.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_agent_traffic_agents_agent_id");
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.AiCommandRunEntity", b =>
+                {
+                    b.HasOne("Bastion.Server.Data.AgentEntity", null)
+                        .WithMany()
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_ai_command_runs_agents_agent_id");
+
+                    b.HasOne("Bastion.Server.Data.AiCommandEntity", null)
+                        .WithMany()
+                        .HasForeignKey("CommandId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_ai_command_runs_ai_commands_command_id");
                 });
 
             modelBuilder.Entity("Bastion.Server.Data.ApiKeyEntity", b =>

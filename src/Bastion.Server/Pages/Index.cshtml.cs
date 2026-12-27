@@ -39,8 +39,7 @@ public sealed partial class IndexModel(
     Vulnerabilities.VulnScans scans,
     Remote.RemoteRules remoteRules,
     Checks.AlarmBoard alarms,
-    IHubContext<AgentHub, IAgentHubClient> hub,
-    Queue.ActionQueue queue) : PageModel
+    IHubContext<AgentHub, IAgentHubClient> hub) : PageModel
 {
     public const int MaxBulk = 500;
 

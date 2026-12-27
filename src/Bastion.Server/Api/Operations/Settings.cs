@@ -84,6 +84,7 @@ public static partial class Operations
         Page("GET", "/settings/mibs/{module}", "mib_symbols", TagMibs, "Namen und OIDs aus einer MIB-Datei", "/Settings/Mibs", "Symbols").Needs(P.SettingsManage),
         Do("mibs", "upload_mibs", TagMibs, "MIB-Dateien hochladen", "Mibs", "Upload").Optional("replace"),
         Do("mibs/{module}/read", "reread_mib", TagMibs, "MIB-Datei neu einlesen", "Mibs", "Read"),
+        Page("PUT", "/settings/mibs/category", "set_mib_category", TagMibs, "MIB-Dateien einem Hersteller oder einer eigenen Kategorie zuordnen", "/Settings/Mibs", "Category").Needs(P.SettingsManage).Require("modules").About("category", "Name des Herstellers oder eine eigene Kategorie, leer = wieder von selbst."),
         Page("DELETE", "/settings/mibs/{module}", "delete_mib", TagMibs, "MIB-Datei löschen", "/Settings/Mibs", "Delete").Needs(P.SettingsManage).Risky(),
 
         Read("access", "get_access_settings", TagAccess, "Länder, erlaubte Adressen, automatische Sperre und Reverse Proxy", "Access"),
@@ -118,8 +119,9 @@ public static partial class Operations
         Page("GET", "/settings/language/{code}", "download_language", TagBranding, "Sprachdatei herunterladen", "/Settings/Language", "File").Needs(P.SettingsManage).File(),
         Do("language", "upload_language", TagBranding, "Eigene Sprachdatei hochladen", "Language", "Upload"),
         Page("DELETE", "/settings/language/{code}", "delete_language", TagBranding, "Eigene Sprachdatei löschen", "/Settings/Language", "Delete").Needs(P.SettingsManage).Risky(),
-        Read("branding", "get_branding", TagBranding, "Name, Farbe und Bilder von Bastion", "Branding"),
-        Set("branding", "set_branding", TagBranding, "Name und Farbe der Weboberfläche ändern", "Branding", "Web").About("drop", "Bilder, die wieder die mitgelieferten sein sollen."),
+        Read("branding", "get_branding", TagBranding, "Name, Farben und Bilder von Bastion", "Branding"),
+        Set("branding", "set_branding", TagBranding, "Name, Akzentfarbe und Hintergrund der Weboberfläche ändern", "Branding", "Web").About("color", "Akzentfarbe als #RRGGBB, leer = die von Bastion.")
+            .About("backDark", "Hintergrundfarbe im dunklen Design als #RRGGBB, leer = die von Bastion. Zu helle Farben dunkelt Bastion ab.").About("backLight", "Hintergrundfarbe im hellen Design als #RRGGBB, leer = die von Bastion. Zu dunkle Farben hellt Bastion auf.").About("drop", "Bilder, die wieder die mitgelieferten sein sollen."),
         Set("branding/agent", "set_agent_branding", TagBranding, "Name im Agent-Fenster ändern", "Branding", "Agent").Merge("agent").About("drop", "Bilder, die wieder die mitgelieferten sein sollen."),
         Set("branding/login", "set_login_branding", TagBranding, "Hintergrund der Anmeldeseite ändern", "Branding", "Login").Merge("login").About("drop", "Bilder, die wieder die mitgelieferten sein sollen."),
         Do("branding/reset", "reset_branding", TagBranding, "Alles auf das mitgelieferte Aussehen zurücksetzen", "Branding", "Reset").Risky(),

@@ -457,11 +457,11 @@
     // Neustart und Herunterfahren zeigen vorher, welche Geräte es trifft (ab 0.70.2).
     function power(op, chosen) {
         const d = document.getElementById('bulk-power-dialog'), form = d.querySelector('form'), restart = op === 'restart';
-        const hit = chosen.filter(r => (restart || r.online) && !r.net), away = hit.filter(r => !r.online).length, left = chosen.length - hit.length;
-        if (!hit.length) return window.bastionAlert(restart ? 'Auf keinem der markierten Geräte läuft ein Agent.' : 'Keines der markierten Geräte ist online und hat einen Agent.', { title: restart ? 'Neu starten' : 'Herunterfahren' });
+        const hit = chosen.filter(r => r.online && !r.net), left = chosen.length - hit.length;
+        if (!hit.length) return window.bastionAlert('Keines der markierten Geräte ist online und hat einen Agent.', { title: restart ? 'Neu starten' : 'Herunterfahren' });
         form.reset(); form.dataset.bulkForm = op;
         d.querySelector('h2').textContent = d.querySelector('[data-power-go]').textContent = restart ? 'Neu starten' : 'Herunterfahren';
-        d.querySelector('[data-power-lead]').textContent = `${hit.length} ${hit.length === 1 ? 'Gerät wird' : 'Geräte werden'} ${restart ? 'neu gestartet' : 'heruntergefahren'}. Nicht gespeicherte Arbeit angemeldeter Benutzer geht verloren.${restart ? '' : ' Danach sind sie offline, bis jemand sie einschaltet.'}${away ? ` ${away} davon ${away === 1 ? 'ist' : 'sind'} offline und ${away === 1 ? 'startet' : 'starten'} neu, sobald ${away === 1 ? 'es sich meldet' : 'sie sich melden'}.` : ''}${left ? ` ${left} ${left === 1 ? 'weiteres' : 'weitere'} ${left === 1 ? 'ist' : 'sind'} ${restart ? '' : 'offline oder '}ohne Agent und ${left === 1 ? 'bleibt' : 'bleiben'} unberührt.` : ''}`;
+        d.querySelector('[data-power-lead]').textContent = `${hit.length} ${hit.length === 1 ? 'Gerät wird' : 'Geräte werden'} ${restart ? 'neu gestartet' : 'heruntergefahren'}. Nicht gespeicherte Arbeit angemeldeter Benutzer geht verloren.${restart ? '' : ' Danach sind sie offline, bis jemand sie einschaltet.'}${left ? ` ${left} ${left === 1 ? 'weiteres' : 'weitere'} ${left === 1 ? 'ist' : 'sind'} ${restart ? '' : 'offline oder '}ohne Agent und ${left === 1 ? 'bleibt' : 'bleiben'} unberührt.` : ''}`;
         d.querySelector('[data-power-list]').replaceChildren(...hit.map(r => el('li', null, [r.name, r.customer].filter(Boolean).join(' · '))));
         d.showModal();
     }

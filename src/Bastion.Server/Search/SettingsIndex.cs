@@ -45,6 +45,8 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
         Page("Branding", "/settings/branding", Permissions.SettingsManage,
             ("Name der Weboberfläche", "name", "Firma Titel Browser-Tab White Label eigene Marke", () => brand.Name),
             ("Akzentfarbe", "color", "Farbe Design Firmenfarbe White Label", () => brand.Texts.Color is { Length: > 0 } color ? color.ToUpperInvariant() : "Bastion"),
+            ("Hintergrund im dunklen Design", "backDark", "Hintergrundfarbe Farbe Design White Label", () => brand.Texts.BackDark is { Length: > 0 } color ? color.ToUpperInvariant() : "Bastion"),
+            ("Hintergrund im hellen Design", "backLight", "Hintergrundfarbe Farbe Design White Label", () => brand.Texts.BackLight is { Length: > 0 } color ? color.ToUpperInvariant() : "Bastion"),
             ("Eigenes Logo", "Logo", "Firmenlogo Symbol Favicon Bild hochladen White Label", null));
         Page("Branding", "/settings/branding?tab=agent", Permissions.SettingsManage,
             ("Titel des Agent-Fensters", "agentTitle", "Fenstertitel Name Tooltip Verknüpfung", () => brand.Texts.AgentTitle is { Length: > 0 } title ? title : Branding.BrandSettings.DefaultAgentTitle),
@@ -55,8 +57,7 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
         Page("Allgemein", "/settings/general", Permissions.SettingsManage,
             ("Zeitzone", "timezone", "Uhrzeit Datum", () => ServerTimeZone.Current.Replace('_', ' ')),
             ("Vorgemerkte Aufträge verfallen nach", "days", "Offline Warteschlange nachholen später ausführen", () => Queue.QueueSettings.DaysText(queue.Days)),
-            ("Alten Eintrag nach Neuinstallation automatisch übernehmen", "on", "Agent deinstalliert neu installiert wiedererkennen Gerät früherer Eintrag doppelt", () => returns.Enabled),
-            ("Ein vorgemerkter Neustart verfällt nach", "restart", "Offline Warteschlange nachholen", () => Queue.QueueSettings.HoursText(queue.RestartHours)));
+            ("Alten Eintrag nach Neuinstallation automatisch übernehmen", "on", "Agent deinstalliert neu installiert wiedererkennen Gerät früherer Eintrag doppelt", () => returns.Enabled));
         Page("Sprache", "/settings/language", Permissions.SettingsManage,
             ("Sprache der Weboberfläche", "language", "Language English Englisch Deutsch Übersetzung", null),
             ("Datum und Uhrzeit", "dates", "Format Schreibweise Datumsformat Zeitformat", null),

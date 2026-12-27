@@ -17,13 +17,17 @@ else
 {
     <section class="card">
         <div class="card-head"><h2>Hochgeladene MIBs</h2></div>
-        <div class="table-scroll"><table class="devices mib-table" data-cols="mibs" data-bulk="MIB|MIBs" data-bulk-text="Werte daraus stehen danach wieder nur als Nummer da.">
-            <thead><tr><th class="sel"></th><th>Datei</th><th>Modul</th><th>Symbole</th><th>Status</th><th>Hochgeladen</th><th>Von</th><th data-filter="off"></th></tr></thead>
+        <div class="table-scroll"><table class="devices mib-table" data-cols="mibs" data-mib-list>
+            <thead><tr><th class="sel"></th><th>Datei</th><th>Modul</th><th>Hersteller</th><th>Symbole</th><th>Status</th><th>Hochgeladen</th><th>Von</th><th data-filter="off"></th></tr></thead>
             <tbody>
-            @foreach (var m in Model.Rows)
+            @foreach (var group in Model.Rows.GroupBy(r => r.Vendor))
             {
-                <tr class="row-link" data-module="@m.Module" tabindex="0">
-                    <td class="sel"></td><td><strong>@m.File</strong></td><td class="mono">@m.Module</td><td>@Numbers.Here(m.Status.Symbols)</td>
+                var missing = group.Count(r => r.Status.Missing.Count > 0);
+                <tr class="cf-group mib-group" data-mib-group="@group.Key"><td colspan="9"><button type="button" class="link-button" aria-expanded="true">@Ico("M6 9l6 6 6-6")<strong>@(group.Key == Bastion.Server.Snmp.MibVendors.General ? "Allgemein" : Data(group.Key))</strong></button> <span class="badge">@group.Count()</span>@if (missing > 0) { <span class="badge warn">@(missing == 1 ? "Bei einer fehlt ein Modul" : $"Bei {missing} fehlen Module")</span> }</td></tr>
+            @foreach (var m in group)
+            {
+                <tr class="row-link" data-module="@m.Module" data-vendor="@m.Vendor" data-manual="@(m.Manual ? "1" : "0")" tabindex="0">
+                    <td class="sel"></td><td><strong>@m.File</strong></td><td class="mono">@m.Module</td><td>@(m.Vendor == Bastion.Server.Snmp.MibVendors.General ? "Allgemein" : Data(m.Vendor))</td><td>@Numbers.Here(m.Status.Symbols)</td>
                     <td data-filter="@(m.Status.Missing.Count > 0 ? "Modul fehlt" : m.Status.Open > 0 ? "Unvollständig" : "Bereit")">
                         @if (m.Status.Missing.Count > 0) { <span class="badge warn">@(m.Status.Missing.Count == 1 ? "1 Modul fehlt" : $"{m.Status.Missing.Count} Module fehlen")</span><div class="muted fine">@string.Join(", ", m.Status.Missing)</div> }
                         else if (m.Status.Open > 0) { <span class="badge warn" data-tip="Ihre Nummer lässt sich nicht bestimmen, weil ein Name darüber nirgends steht.">@(m.Status.Open == 1 ? "1 Symbol" : $"{Numbers.De(m.Status.Open)} Symbole") ohne Nummer</span> }
@@ -31,10 +35,12 @@ else
                     </td>
                     <td class="nowrap">@m.At.ToLocalTime().ToString("dd.MM.yyyy, HH:mm")</td><td>@m.By</td>
                     <td class="live-actions">
+                        <button type="button" class="icon-button" data-mib-category aria-label="Kategorie von @m.Module ändern" data-tip="Kategorie ändern">@Ico("M4 20h4L19 9l-4-4L4 16zM13 7l4 4")</button>
                         <form method="post" asp-page-handler="Read" class="inline-form" data-no-draft><input type="hidden" name="module" value="@m.Module" /><button type="submit" class="icon-button" aria-label="@m.Module neu einlesen" data-tip="Neu einlesen">@Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5")</button></form>
                         <form method="post" asp-page-handler="Delete" class="inline-form" data-ask="@m.Module löschen? Werte daraus stehen danach wieder nur als Nummer da." data-bulk-name="@m.Module"><input type="hidden" name="module" value="@m.Module" /><button type="submit" class="icon-button danger" aria-label="@m.Module löschen" data-tip="Löschen">@Ico("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13")</button></form>
                     </td>
                 </tr>
+            }
             }
             </tbody>
         </table></div>

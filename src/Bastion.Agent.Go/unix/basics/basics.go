@@ -21,11 +21,13 @@ func init() {
 	parts.Actions(sys.Actions{
 		"timezone":     timeZone,
 		"computername": computerName,
+		"script.run":   runCommand,
 		"roles.list": func(context.Context, sys.Request) sys.Result {
 			return sys.Fail("Rollen und Features gibt es nur unter Windows Server.")
 		},
 	})
 	feature.RegisterChannel("console", console)
+	feature.OnConnected(commands.send)
 	feature.RegisterMessage("RunFieldScripts", func(ctx context.Context, h feature.Host, args []json.RawMessage) {
 		var run string
 		var scripts []script

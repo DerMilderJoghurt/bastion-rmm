@@ -97,4 +97,64 @@
         tr.addEventListener('click', e => { if (!e.target.closest('button, a, input, label, .sel') && !String(getSelection())) show(tr.dataset.module); });
         tr.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target === tr) show(tr.dataset.module); });
     });
+
+    // ---- Gruppen nach Hersteller (ab 0.96.0) ----
+    const list = document.querySelector('[data-mib-list]');
+    if (!list) return;
+    const Closed = 'bastion-mib-groups', heads = [...list.querySelectorAll('[data-mib-group]')], mibs = [...list.querySelectorAll('tr[data-module]')];
+    let closed = new Set();
+    try { closed = new Set(JSON.parse(localStorage.getItem(Closed)) || []); } catch { }
+    /** Sortiert oder gefiltert gibt es keine zugeklappten Gruppen, sonst fehlten Treffer. */
+    function groups() {
+        const t = window.bastionFilter.of(list), filtered = Object.keys(t?.read() ?? {}).length > 0, flat = filtered || !!t?.sorted;
+        for (const tr of mibs) tr.classList.toggle('mib-closed', !flat && closed.has(tr.dataset.vendor));
+        for (const h of heads) {
+            const name = h.dataset.mibGroup, open = flat || !closed.has(name);
+            h.querySelector('button').setAttribute('aria-expanded', open);
+            h.hidden = filtered && !mibs.some(tr => tr.dataset.vendor === name && !tr.classList.contains('cf-out'));
+        }
+    }
+    for (const h of heads) h.querySelector('button').addEventListener('click', () => {
+        const name = h.dataset.mibGroup;
+        if (!closed.delete(name)) closed.add(name);
+        try { localStorage.setItem(Closed, JSON.stringify([...closed])); } catch { }
+        groups();
+    });
+    for (const kind of ['bastion:filter', 'bastion:sort']) list.addEventListener(kind, groups);
+    addEventListener('DOMContentLoaded', groups);
+
+    async function post(handler, values) {
+        const body = new URLSearchParams(values);
+        body.append('__RequestVerificationToken', document.querySelector('input[name="__RequestVerificationToken"]').value);
+        const r = await fetch(`${Url}?handler=${handler}`, { method: 'POST', body });
+        if (!r.ok) return { ok: false, message: `Fehler ${r.status}` };
+        return r.redirected ? { ok: true } : r.json();
+    }
+    /** Kategorie für eine oder mehrere Dateien. Leer heißt: wieder nach dem Hersteller, den Bastion erkennt. */
+    function category(rows) {
+        const { el: node, field, input } = window.bastionDom, w = window.bastionDialog('Kategorie ändern');
+        const now = new Set(rows.map(tr => tr.dataset.vendor)), text = input(rows.every(tr => tr.dataset.manual === '1') && now.size === 1 ? rows[0].dataset.vendor : '', { max: 60 }), known = node('datalist');
+        known.id = 'mib-categories'; known.append(...[...new Set([...mibs.map(tr => tr.dataset.vendor), ...[...document.querySelectorAll('.mib-vendors a')].map(a => a.textContent)])].sort((a, b) => a.localeCompare(b, bastionLang.numbers)).map(v => new Option(v, v)));
+        text.setAttribute('list', known.id); text.name = 'category';
+        w.content.append(node('p', 'muted', rows.length === 1 ? rows[0].dataset.module : `${rows.length} MIBs`), field('Hersteller oder eigene Kategorie', text, 'Leer = Bastion erkennt den Hersteller selbst.'), known);
+        w.ok.textContent = bastionSay('Speichern'); w.ok.type = 'submit';
+        w.d.querySelector('form').addEventListener('submit', async () => {
+            w.ok.disabled = true;
+            let r;
+            try { r = await post('Category', [...rows.map(tr => ['modules', tr.dataset.module]), ['category', text.value]]); } catch { r = { ok: false, message: 'Bastion ist nicht erreichbar.' }; }
+            if (!r.ok) { w.ok.disabled = false; window.bastionToast(r.message, 'error'); return; }
+            try { sessionStorage.setItem('bastion.mibs', JSON.stringify([r.message, 'ok'])); } catch { }
+            w.d.close(); location.href = Url;
+        });
+        text.focus();
+    }
+    list.addEventListener('click', e => { const b = e.target.closest('[data-mib-category]'); if (b) category([b.closest('tr')]); });
+    // bulk.js und dom.js stehen am Ende der Seite.
+    addEventListener('DOMContentLoaded', () => {
+        const bulk = window.bastionBulk(list, {
+            one: 'MIB', many: 'MIBs', text: 'Werte daraus stehen danach wieder nur als Nummer da.', reload: true, remove: tr => post('Delete', [['module', tr.dataset.module]]),
+            actions: [{ label: 'Kategorie ändern', run: category }],
+        });
+        for (const tr of mibs) tr.querySelector('.sel').replaceChildren(...bulk.cell(tr.dataset.module, tr.dataset.module, tr).childNodes);
+    });
 })();

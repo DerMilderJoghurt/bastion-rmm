@@ -43,6 +43,7 @@ public sealed class AgentConnectionService(
     Bastion.Agent.RustDesk.RustDeskManager rustDesk,
     Bastion.Agent.Actions.AdminAccountKeeper adminAccount,
     Bastion.Agent.Actions.FieldScriptRunner fieldScripts,
+    Bastion.Agent.Actions.ScriptRunner scripts,
     SessionWatch sessions,
     GuestWatch guests,
     Guard.GuardKeeper guard,
@@ -252,6 +253,7 @@ public sealed class AgentConnectionService(
         // Ohne auf Antwort zu warten: Ein Server vor 0.70.4 kennt die Meldung nicht und übergeht sie.
         await sessions.ConnectedAsync(now => connection.SendAsync(nameof(IAgentHubServer.ReportSessions), now, ct));
         guard.Connected(report => connection.InvokeAsync(nameof(IAgentHubServer.ReportGuard), report, ct));
+        scripts.Connected(result => connection.InvokeAsync(nameof(IAgentHubServer.ReportScript), result, ct));
         guests.Connected(found => connection.InvokeAsync(nameof(IAgentHubServer.ReportGuests), found, ct));
         var fullAt = await ReportConnectedAsync(connection, ct);
         await updater.ConnectedAsync(ct); // ab hier gilt eine frisch installierte Version als übernommen

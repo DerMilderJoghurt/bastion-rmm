@@ -106,7 +106,7 @@ else
 {
     <form method="post" asp-page-handler="Web" enctype="multipart/form-data" class="company-form" data-draft="branding-web" data-brand-form>
         <section class="card block">
-            <h2 class="block-title">Name und Farbe</h2>
+            <h2 class="block-title">Name und Farben</h2>
             <div class="brand-pair">
                 <label class="field">Name
                     <span class="brand-input"><input name="name" value="@t.Name" maxlength="@BrandTexts.MaxName" placeholder="@BrandSettings.DefaultName" autocomplete="off" data-brand-text="name" /></span>
@@ -117,11 +117,26 @@ else
                 </label>
                 <div class="field">
                     <label for="brand-accent">Akzentfarbe</label>
-                    <span class="brand-input brand-color"><input type="color" value="@(t.Color.Length > 0 ? t.Color : BrandSettings.DefaultColor)" data-brand-dot aria-label="Farbe wählen" />
+                    <span class="brand-input brand-color"><input type="color" value="@(t.Color.Length > 0 ? t.Color : BrandSettings.DefaultColor)" data-brand-dot aria-label="Akzentfarbe wählen" />
                         <input id="brand-accent" name="color" value="@t.Color.ToUpperInvariant()" maxlength="7" placeholder="@BrandSettings.DefaultColor.ToUpperInvariant()" pattern="#[0-9A-Fa-f]{6}" title="Farbe als #RRGGBB" autocomplete="off" data-brand-color /></span>
                     <span class="muted fine">Für das helle und dunkle Design passt Bastion die Farbe selbst an, damit alles lesbar bleibt.</span>
                 </div>
             </div>
+            <div class="brand-pair brand-backs">
+                <div class="field">
+                    <label for="brand-backDark">Hintergrund im dunklen Design</label>
+                    <span class="brand-input brand-color"><input type="color" value="@(t.BackDark.Length > 0 ? t.BackDark : BrandSettings.DefaultBackDark)" data-brand-dot aria-label="Hintergrund im dunklen Design" />
+                        <input id="brand-backDark" name="backDark" value="@t.BackDark.ToUpperInvariant()" maxlength="7" placeholder="@BrandSettings.DefaultBackDark.ToUpperInvariant()" pattern="#[0-9A-Fa-f]{6}" title="Farbe als #RRGGBB" autocomplete="off" data-brand-color /></span>
+                    <span class="muted fine">Zu helle Farben dunkelt Bastion ab, damit alles lesbar bleibt.</span>
+                </div>
+                <div class="field">
+                    <label for="brand-backLight">Hintergrund im hellen Design</label>
+                    <span class="brand-input brand-color"><input type="color" value="@(t.BackLight.Length > 0 ? t.BackLight : BrandSettings.DefaultBackLight)" data-brand-dot aria-label="Hintergrund im hellen Design" />
+                        <input id="brand-backLight" name="backLight" value="@t.BackLight.ToUpperInvariant()" maxlength="7" placeholder="@BrandSettings.DefaultBackLight.ToUpperInvariant()" pattern="#[0-9A-Fa-f]{6}" title="Farbe als #RRGGBB" autocomplete="off" data-brand-color /></span>
+                    <span class="muted fine">Zu dunkle Farben hellt Bastion auf, damit alles lesbar bleibt.</span>
+                </div>
+            </div>
+            <p class="muted fine">Karten, Seitenleiste, Linien und Schrift rechnet Bastion aus dem Hintergrund aus. Leer bleibt alles wie bisher.</p>
         </section>
         <section class="card block">
             <h2 class="block-title">Logo</h2>
@@ -139,7 +154,7 @@ else
                     <div class="brand-sample" data-theme="@(on ? "dark" : "light")" data-brand-sample>
                         <div class="brand-sample-head"><img src="@(on ? dark : light)" alt="" data-brand-show="@(on ? BrandImages.LogoDark : BrandImages.LogoLight)" />
                             <span><strong data-brand-echo="name" data-empty="@BrandSettings.DefaultName">@Brand.Name</strong><span class="muted" data-brand-echo="subtitle" data-empty="@BrandSettings.DefaultSubtitle">@Brand.Subtitle</span></span></div>
-                        <div class="brand-sample-body"><span class="button">Beispiel</span><span class="brand-sample-link">Verweis</span><span class="badge brand">Aktiv</span><span class="asg-switch"><input type="checkbox" checked disabled tabindex="-1" /><span class="asg-switch-track"></span></span></div>
+                        <div class="brand-sample-body"><div class="brand-sample-card"><strong>Eine Karte</strong><span class="muted">Text auf der Karte</span><span class="state-bad">Eine Fehlermeldung</span></div><span class="button">Beispiel</span><span class="brand-sample-link">Verweis</span><span class="badge brand">Aktiv</span><span class="asg-switch"><input type="checkbox" checked disabled tabindex="-1" /><span class="asg-switch-track"></span></span></div>
                     </div>
                 }
             </div>
@@ -147,5 +162,5 @@ else
         <partial name="_BrandActions" />
     </form>
 }
-<form method="post" asp-page-handler="Reset" id="brand-reset" data-ask="Das ganze Branding auf Standard setzen? Name, Farbe, Logos und Bilder in allen drei Reitern werden entfernt."></form>
+<form method="post" asp-page-handler="Reset" id="brand-reset" data-ask="Das ganze Branding auf Standard setzen? Name, Farben, Logos und Bilder in allen drei Reitern werden entfernt."></form>
 <script src="~/js/branding.js" asp-append-version="true"></script>

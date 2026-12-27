@@ -370,7 +370,7 @@
                 @if (Model.CanPower)
                 {
                     <div class="menu-sep"></div>
-                    <button type="button" class="menu-item" data-open-dialog="power-dialog" data-power="restart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Sofort neu starten</button>
+                    <button type="button" class="menu-item" data-open-dialog="power-dialog" data-power="restart" disabled="@(!Model.Online)" data-tip="@(Model.Online ? null : "Das Gerät ist offline. Neu starten geht nur, solange es verbunden ist.")"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Sofort neu starten</button>
                     <button type="button" class="menu-item" data-open-dialog="power-dialog" data-power="shutdown" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0" /></svg> Sofort herunterfahren</button>
                     <button type="button" class="menu-item" data-open-dialog="wake-dialog" disabled="@Model.Online" data-tip="Ein anderes Gerät, das online ist, sendet das Weckpaket"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01" /></svg> Wake-on-LAN</button>
                     <button type="button" class="menu-item" data-open-dialog="schedule-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 3M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z" /></svg> Neustart planen</button>
@@ -379,7 +379,10 @@
                 <button type="button" class="menu-item" data-queue-show><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 3M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4" /></svg> Vorgemerkte Aufträge</button>
                 <a class="menu-item" href="/devices/compare?a=@d.Id"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h7v14H4zM13 5h7v14h-7zM6.500 9h2M15.500 9h2M6.500 13h2" /></svg> Mit anderem Gerät vergleichen</a>
                 <button type="button" class="menu-item" disabled data-tip="Folgt mit Jobs und Skripten"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7M17 15v6M14 18h6" /></svg> Neuer Job <span class="soon">folgt</span></button>
-                <button type="button" class="menu-item" disabled data-tip="Folgt mit signierten Skripten"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9l-4 3 4 3M16 9l4 3-4 3M13 6l-2 12" /></svg> Skript ausführen <span class="soon">folgt</span></button>
+                @if (Model.CanCommands)
+                {
+                    <button type="button" class="menu-item" data-ai-run="@d.Id" data-name="@d.Hostname" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5 13.8 11.3 12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" /></svg> KI-Befehl ausführen</button>
+                }
                 @if (Model.CanMessage)
                 {
                     <button type="button" class="menu-item" data-notice-open=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z" /></svg> Nachricht an Benutzer</button>
@@ -989,7 +992,7 @@ else
                     <p>Seit @Local(blocked.Utc, "dd.MM. HH:mm"), von <span class="mono">@d.AgentVersion</span> auf <span class="mono">@blocked.Version</span>. Bastion hat den Agent am @Local(blocked.RestartUtc, "dd.MM. 'um' HH:mm") neu gestartet, das hat nicht geholfen.@(Model.CanPower ? " Ein Neustart des Geräts löst das meistens." : "")</p>
                     <div class="agent-stuck-actions">
                         @if (Model.CanUpdateAgent) { <form method="post" asp-page-handler="AgentUpdate" asp-route-tab="@Model.Tab"><button type="submit" class="button secondary small">Noch einmal versuchen</button></form> }
-                        @if (Model.CanPower) { <button type="button" class="button secondary small" data-open-dialog="power-dialog" data-power="restart">Gerät neu starten …</button> }
+                        @if (Model.CanPower) { <button type="button" class="button secondary small" data-open-dialog="power-dialog" data-power="restart" disabled="@(!Model.Online)">Gerät neu starten …</button> }
                     </div>
                 </div>
             }
@@ -1308,6 +1311,7 @@ else
 }
 <script src="~/js/device-search.js" asp-append-version="true"></script>
 <script src="~/js/queue.js" asp-append-version="true"></script>
+<script src="~/js/ai-command-run.js" asp-append-version="true"></script>
 <script src="~/js/extra-networks.js" asp-append-version="true"></script>
 <script src="~/js/scoped.js" asp-append-version="true"></script>
 @if (Model.Ports is not null) { <script src="~/js/traffic.js" asp-append-version="true"></script> }
@@ -1325,7 +1329,6 @@ else
             <button type="button" class="icon-button" data-close-dialog aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
         </div>
         <p><strong>@Data(d.Hostname)</strong> <span data-power-text>wird neu gestartet</span>. Nicht gespeicherte Arbeit angemeldeter Benutzer geht verloren.</p>
-        @if (!Model.Online) { <p class="notice info">Das Gerät ist offline. Bastion merkt den Neustart vor und warnt angemeldete Benutzer mindestens zwei Minuten vorher.</p> }
         <label class="field">Verzögerung
             <select name="delay" class="select" data-duration="seconds" data-min="10" data-max="86400">
                 <option value="0">Sofort</option>

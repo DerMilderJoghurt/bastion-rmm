@@ -16,7 +16,7 @@ public sealed record LogArea(string Key, string Label, string Description, strin
 /// <summary>Wie lange Verläufe aufbewahrt werden (ab 0.69.0, vorher fest). 0 = unbegrenzt.</summary>
 public sealed class LogRetention
 {
-    public const string Activity = "activity", Changes = "changes", Speed = "speedtests", Availability = "availability", Updates = "updates", InstallErrors = "installerrors", Traffic = "traffic", Logins = "logins", Vulnerabilities = "vulnerabilities", Chat = "chat", Notices = "notices", Checks = "checks", AgentLogs = "agentlogs";
+    public const string Activity = "activity", Changes = "changes", Speed = "speedtests", Availability = "availability", Updates = "updates", InstallErrors = "installerrors", Commands = "commands", Traffic = "traffic", Logins = "logins", Vulnerabilities = "vulnerabilities", Chat = "chat", Notices = "notices", Checks = "checks", AgentLogs = "agentlogs";
     // Cockpit und Geräteseite rechnen mit 30 Tagen, kürzer geht es deshalb nicht.
     private static readonly int[] Common = [30, 60, 90, 180, 365, 730, 1825, 0];
 
@@ -29,6 +29,7 @@ public sealed class LogRetention
         new(Availability, "Verfügbarkeit", "Wann Geräte online und offline waren", "agent_availability", 90, Common),
         new(Updates, "Update-Verlauf", "Installierte und fehlgeschlagene Updates", "update_events", 90, Common),
         new(InstallErrors, "Installationsfehler", "Fehlgeschlagene Installationen, Updates und Deinstallationen samt Protokoll", "install_failures", 90, Common),
+        new(Commands, "KI-Befehle", "Ausgeführte KI-Befehle und Skripte mit ihrer Ausgabe", "ai_command_runs", 90, Common),
         new(Vulnerabilities, "Behobene Schwachstellen", "Schwachstellen, die ein Gerät einmal hatte", "vuln_history", 365, Common),
         new(Chat, "Chats", "Nachrichten mit den Benutzern am Gerät samt Bildern und Dateien. Kunden mit eigener Chat-Regel haben ihre eigene Frist.", "chat_messages", 90, Common),
         new(Notices, "Nachrichten an Benutzer", "Gesendete Nachrichten und wer sie bestätigt hat", "notices", 90, Common),
@@ -98,6 +99,7 @@ public sealed class LogRetention
             Logins => Run(db.LoginAttempts.Where(x => x.AtUtc < limit)),
             Updates => Run(db.UpdateEvents.Where(x => x.AtUtc < limit)),
             InstallErrors => Run(db.InstallFailures.Where(x => x.AtUtc < limit)),
+            Commands => Run(db.AiCommandRuns.Where(x => x.StartedUtc < limit)),
             Changes => Run(db.DeviceChanges.Where(x => x.AtUtc < limit && x.Area != DeviceChanges.BitLocker)),
             Speed => Run(db.SpeedTests.Where(x => x.AtUtc < limit)),
             Checks => Run(db.CheckResults.Where(x => x.AtUtc < limit)),

@@ -16,6 +16,7 @@ Eigenes Remote Monitoring & Management: ein Agent für Windows (.NET), Linux und
 - Benutzer, Rollen, Rechte je Kunde, Zwei-Faktor-Anmeldung und ein Protokoll über alles
 - API mit Swagger für fast alles, was die Oberfläche kann
 - MCP-Server für KI-Assistenten wie Claude, Änderungen erst als Plan (einzelne auf Wunsch auch ohne)
+- KI-Befehle: freigegebene Skripte, die ein KI-Assistent auf dem Gerät ausführt, wenn er sonst nicht weiterkommt
 
 > **Stand:** Bastion ist jung und ändert sich schnell. Skripte, Jobs und Patchmanagement fehlen noch, in der Oberfläche steht dort „Folgt“. Die Programme sind nicht mit einem Zertifikat von Microsoft oder Apple signiert, Windows und macOS warnen deshalb beim Installieren von Hand. Der Agent läuft mit vollen Rechten: Probiere ihn erst an Testgeräten aus.
 
@@ -328,7 +329,7 @@ Proxmox- und Hyper-V-Hosts melden ihre Gäste mit dem Inventar. `Virtual/VmGuest
 
 Geräte ohne Agent stehen in einer eigenen Tabelle (`Data/NetworkDeviceEntity.cs`) und erscheinen in der Geräteliste mit der Klasse „Netzwerkgerät“. Ein Gerät mit Agent beim selben Kunden prüft sie jede Minute per Ping, SNMP (v1, v2c, v3) oder TR-064 und liest Systeminformationen und Schnittstellen alle 5 bis 1440 Minuten (`NetworkDevices/NetworkDeviceMonitor.cs`, im Agent `Discovery/SnmpClient.cs` und `Discovery/Tr064Client.cs`). Diese Abfragen lesen nur. Community und Passwörter liegen verschlüsselt in der Datenbank, gehen nur an den überwachenden Agent und werden im Browser nie wieder angezeigt. Ändert sich Adresse oder Kunde, müssen sie neu eingegeben werden. Den Netzwerkverkehr hält Bastion 30 Tage.
 
-Im selben Abstand und gleich nach dem Anlegen liest Bastion alle SNMP-Werte (`Snmp/SnmpWalks.cs`), höchstens 100.000 je Gerät und nie länger als 10 Minuten. Namen dazu kommen aus hochgeladenen MIBs. Bastion liefert keine mit, verlinkt aber die Seiten der Hersteller (`Snmp/MibVendors.cs`).
+Im selben Abstand und gleich nach dem Anlegen liest Bastion alle SNMP-Werte (`Snmp/SnmpWalks.cs`), höchstens 100.000 je Gerät und nie länger als 10 Minuten. Namen dazu kommen aus hochgeladenen MIBs. Bastion liefert keine mit, verlinkt aber die Seiten der Hersteller (`Snmp/MibVendors.cs`). Die Liste der MIBs ist nach Hersteller gruppiert, eine andere oder eigene Kategorie lässt sich je Datei wählen.
 
 Per SSH liest Bastion Switches, Firewalls, Router und NAS mit Befehlen, die nur anzeigen (`NetworkDevices/Ssh`, ab Agent 0.87.0). Den SSH-Schlüssel merkt es sich beim ersten Mal und meldet sich bei einem anderen nicht mehr an. Befehle, Ausgaben und Zugangsdaten stehen nie im Log.
 
@@ -357,7 +358,7 @@ Eine OPNsense ab Version 24.7 liest und ändert Bastion über den Agent darauf (
 
 ### Branding
 
-Unter Einstellungen → „Branding“ stehen Name, Farbe und Logo der eigenen Firma (`Branding/BrandSettings.cs`). Aus der einen Farbe rechnet `BrandColors` die Werte für das helle und das dunkle Design aus, Schrift hat immer mindestens 4,5:1 Kontrast. Bilder prüft `BrandImages` am Inhalt, SVG nur ohne Skripte und Verweise nach außen. Logo und Bild der Anmeldeseite sind ohne Anmeldung abrufbar. Das Agent-Fenster zeigt ab Agent 0.77.0 Titel, Untertitel und Symbol, Logo und Farbe eines Kunden gehen vor. Version und Verweis auf den Quellcode bleiben immer sichtbar.
+Unter Einstellungen → „Branding“ stehen Name, Farben und Logo der eigenen Firma (`Branding/BrandSettings.cs`). Aus der Akzentfarbe rechnet `BrandColors` die Werte für das helle und das dunkle Design aus, Schrift hat immer mindestens 4,5:1 Kontrast. Ab 0.96.0 lässt sich auch der Hintergrund je Design einstellen, Karten, Linien und Schrift richten sich danach. Zu helle Farben im dunklen Design dunkelt Bastion ab, zu dunkle im hellen hellt es auf. Bilder prüft `BrandImages` am Inhalt, SVG nur ohne Skripte und Verweise nach außen. Logo und Bild der Anmeldeseite sind ohne Anmeldung abrufbar. Das Agent-Fenster zeigt ab Agent 0.77.0 Titel, Untertitel und Symbol, Logo und Farbe eines Kunden gehen vor. Version und Verweis auf den Quellcode bleiben immer sichtbar.
 
 ### Sprache
 
@@ -373,7 +374,7 @@ Unter Einstellungen → „Agent-Oberfläche“ schaltet man ein Fenster für di
 
 ### Aktionen auf der Geräteseite
 
-Das „…“-Menü bündelt Aktionen für ein Gerät: Inventar anfordern, neu starten oder herunterfahren (sofort, verzögert oder geplant), Wake-on-LAN über ein anderes Gerät am Standort, Nachricht an Benutzer, Agent aktualisieren oder neu starten, Agent-Log abrufen, Gerätetyp und Zeitzone setzen, Standort wechseln, Wartungsmodus und Entfernen. Jede Aktion hat ein eigenes Recht und landet im Protokoll. Der Server schickt sie über den Hub (`RunAction`) und wartet bis 45 Sekunden auf die Antwort des Agents; der Agent führt nur fest eingebaute Befehle mit geprüften Parametern aus, keine Shell.
+Das „…“-Menü bündelt Aktionen für ein Gerät: Inventar anfordern, neu starten oder herunterfahren (sofort, verzögert oder geplant), Wake-on-LAN über ein anderes Gerät am Standort, Nachricht an Benutzer, Agent aktualisieren oder neu starten, Agent-Log abrufen, Gerätetyp und Zeitzone setzen, Standort wechseln, Wartungsmodus und Entfernen. Jede Aktion hat ein eigenes Recht und landet im Protokoll. Der Server schickt sie über den Hub (`RunAction`) und wartet bis 45 Sekunden auf die Antwort des Agents; der Agent führt nur fest eingebaute Befehle mit geprüften Parametern aus. Skripte gibt es nur bei [KI-Befehlen](#ki-befehle) und eigenen Feldern. Neu starten und herunterfahren geht nur bei verbundenen Geräten, vorgemerkt wird beides nicht. Ein geplanter Neustart mit fester Uhrzeit bleibt davon unberührt.
 
 **Computername ändern** (ab Agent 0.83.0, `Contracts/ComputerNames.cs`, im Agent `Actions/ComputerNameActions.cs`) ändert den Namen im Betriebssystem, der Name in Bastion ist davon getrennt. Windows verwendet ihn erst nach einem Neustart. Bei Domänenmitgliedern benennt Windows das Computerkonto mit um. Das Domänenkonto dafür geht nur an das Gerät und wird nicht gespeichert. Domänencontroller, Zertifizierungsstellen, Exchange, Failovercluster und Proxmox VE sind gesperrt.
 
@@ -584,6 +585,17 @@ Für andere Programme steht die passende Konfiguration unter Einstellungen → �
 - **Pläne** liegen im Arbeitsspeicher (`Api/McpPlans.cs`), ein Neustart verwirft sie.
 - **Protokoll**: Fassung 2026-07-28, dazu die älteren ab 2024-11-05 (`Api/McpServer.cs`). Antworten kommen als JSON, ohne Sitzung und ohne eigenen Kanal vom Server.
 - **Anmeldung für Programme**: OAuth 2.1 mit PKCE (`Api/McpSignIn.cs`, `Pages/McpConsent.cshtml`). Programme weisen sich über eine eigene Adresse aus (Client ID Metadata Documents) oder melden sich selbst an (RFC 7591). Zurück geht es nur an erlaubte Adressen (`Api/McpRules.cs`): Claude, ChatGPT, Gemini, der eigene PC und was unter „Wer sich verbinden darf“ steht. Ein Zugang gilt eine Stunde und nur für `/mcp`, erneuern lässt er sich 30 Tage lang ab der letzten Erneuerung.
+
+### KI-Befehle
+
+Ab 0.96.0 stehen unter „Automation“ → „KI-Befehle“ Skripte für Windows (PowerShell oder cmd), Linux und macOS (Bash). Damit kommt ein KI-Assistent weiter, wenn API und MCP-Server eine Angabe nicht haben. Du startest sie auch selbst, im „…“-Menü des Geräts oder in der Shell. Der Agent braucht dafür Version 0.93.0, auf OPNsense, NAS und Routern gibt es sie nicht.
+
+- **KI-Freigabe**: Ein Assistent sieht nur freigegebene Befehle. Ab Werk ist keiner freigegeben, setzen lässt sich die Freigabe nur in der Oberfläche.
+- **Nur lesen** läuft sofort, **Ändert etwas** nur mit Plan und deinem Ja, auch bei „Änderungen ohne Plan“. Ob ein Skript nur liest, legst du beim Anlegen fest, Bastion prüft das nicht.
+- **Eigene Skripte** schlägt der Assistent mit `run_script` vor. Der Plan zeigt das ganze Skript. Ändert sich ein Befehl nach dem Plan, gilt der Plan nicht mehr.
+- **Ausführung** (`Commands/AiCommandService.cs`, im Agent `Actions/ScriptRunner.cs` und `unix/basics/command.go`): als SYSTEM bzw. root, höchstens eine Stunde, mit bis zu 100.000 Zeichen Ausgabe. Ein Aufruf wartet bis zu 45 Sekunden, danach holt der Assistent die Ausgabe mit `get_command_run`.
+- **Verlauf**: Skript und Ausgabe stehen 90 Tage im Activity Feed, änderbar unter „Daten & Aufbewahrung“. Ein Skript sollte deshalb keine Kennwörter enthalten oder ausgeben. Was ein Assistent liest, geht an seinen Anbieter.
+- **Rechte**: „KI-Befehle ausführen“, „Eigene Skripte der KI“ und „KI-Befehle verwalten“, nach dem Update nur im Vollzugriff. Ist an einem Gerät das Terminal gesperrt, laufen dort auch keine KI-Befehle.
 
 ## Server betreiben (Docker)
 

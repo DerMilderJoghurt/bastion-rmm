@@ -21,24 +21,33 @@
         show();
     });
 
-    // ---- Farbe ----
-    const color = form.querySelector('[data-brand-color]'), dot = form.querySelector('[data-brand-dot]');
-    if (color) {
-        let turn = 0;
-        const paint = async () => {
-            const value = color.value.trim(), mine = ++turn;
+    // ---- Farben ----
+    const colors = [...form.querySelectorAll('[data-brand-color]')];
+    let turn = 0;
+    const paint = async () => {
+        const mine = ++turn, query = new URLSearchParams({ handler: 'Colors' });
+        // Solange eine Farbe erst halb getippt ist, bleibt die alte Vorschau.
+        for (const input of colors) {
+            const value = input.value.trim();
             if (value && !/^#[0-9a-f]{6}$/i.test(value)) return;
-            dot.value = (value || color.placeholder).toLowerCase();
-            try {
-                const answer = await fetch(`/settings/branding?handler=Colors&color=${encodeURIComponent(value)}`, { headers: { Accept: 'application/json' } });
-                if (!answer.ok) return;
-                const css = await answer.json();
-                if (mine === turn) form.querySelectorAll('[data-brand-sample]').forEach(e => { e.style.cssText = css[e.dataset.theme]; });
-            } catch { /* Ohne Verbindung bleibt die alte Vorschau. */ }
-        };
-        color.addEventListener('input', paint);
-        dot.addEventListener('input', () => { color.value = dot.value.toUpperCase(); changed(color); });
-    }
+            query.set(input.name, value);
+        }
+        try {
+            const answer = await fetch(`/settings/branding?${query}`, { headers: { Accept: 'application/json' } });
+            if (!answer.ok) return;
+            const css = await answer.json();
+            if (mine === turn) form.querySelectorAll('[data-brand-sample]').forEach(e => { e.style.cssText = css[e.dataset.theme]; });
+        } catch { /* Ohne Verbindung bleibt die alte Vorschau. */ }
+    };
+    colors.forEach(input => {
+        const dot = input.closest('.brand-color').querySelector('[data-brand-dot]');
+        input.addEventListener('input', () => {
+            const value = input.value.trim();
+            if (!value || /^#[0-9a-f]{6}$/i.test(value)) dot.value = (value || input.placeholder).toLowerCase();
+            paint();
+        });
+        dot.addEventListener('input', () => { input.value = dot.value.toUpperCase(); changed(input); });
+    });
 
     // ---- Bilder ----
     const kinds = {};

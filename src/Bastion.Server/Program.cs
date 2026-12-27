@@ -348,6 +348,8 @@ builder.Services.AddScoped<UserAdmin>();
 builder.Services.AddScoped<AuditLog>();
 builder.Services.AddScoped<Bastion.Server.CustomFields.CustomFieldService>();
 builder.Services.AddSingleton<Bastion.Server.CustomFields.FieldScripts>();
+builder.Services.AddSingleton<Bastion.Server.Commands.CommandSignals>();
+builder.Services.AddScoped<Bastion.Server.Commands.AiCommandService>();
 builder.Services.AddScoped<Bastion.Server.CustomFields.FieldImport>();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<WebAuthn>();

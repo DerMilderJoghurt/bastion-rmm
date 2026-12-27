@@ -48,8 +48,8 @@ else if (docker is { Ready: false, Socket: true })
             <tbody>
             @foreach (var u in report.Rows)
             {
-                <tr><td><strong>@Data(u.Name)</strong><div class="muted fine">@u.Text</div></td><td class="nowrap">@Data(u.Installed.Length > 0 ? u.Installed : "–")</td><td class="nowrap">@Data(u.Latest.Length > 0 ? u.Latest : "–")</td>
-                    <td>@switch (u.State) { case "update": <span class="badge warn">Update verfügbar</span> break; case "ok": <span class="badge ok">Aktuell</span> break; case "error": <span class="badge bad">Fehler</span> break; case "loading": <span class="badge">Wird geladen</span> break; default: <span class="badge">Aus</span> break; }</td>
+                <tr data-up-row="@u.Key" data-state="@u.State"><td><strong>@Data(u.Name)</strong><div class="muted fine">@u.Text</div></td><td class="nowrap">@Data(u.Installed.Length > 0 ? u.Installed : "–")</td><td class="nowrap">@Data(u.Latest.Length > 0 ? u.Latest : "–")</td>
+                    <td>@switch (u.State) { case "update": <span class="badge warn">Update verfügbar</span> break; case "ok": <span class="badge ok">Aktuell</span> break; case "error": <span class="badge bad">Fehler</span> break; case "loading": <span class="badge">Wird geladen</span> break; case "waiting": <span class="badge">Noch nicht geladen</span> break; default: <span class="badge">Aus</span> break; }</td>
                     <td class="up-note">@u.Note @if (u.Link.Length > 0) { <a href="@u.Link" target="@(u.Link.StartsWith('/') ? null : "_blank")" rel="noopener">@(u.Link.StartsWith('/') ? "Öffnen" : "Versionshinweise")</a> }</td></tr>
             }
             </tbody></table></div>

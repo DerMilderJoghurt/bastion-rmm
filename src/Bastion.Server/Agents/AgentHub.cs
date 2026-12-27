@@ -42,6 +42,7 @@ public sealed class AgentHub(
     Chat.ChatService chats,
     Notices.NoticeService notices,
     CustomFields.FieldScripts fieldScripts,
+    Commands.CommandSignals commandSignals,
     InventorySync sync,
     AutomaticReturn returns,
     Snmp.SnmpWalks snmpWalks,
@@ -394,6 +395,8 @@ public sealed class AgentHub(
     }
 
     public Task ReportFieldScripts(Guid run, IReadOnlyList<FieldScriptResultDto> results) => fieldScripts.ReportAsync(AgentId, run, results, Context.ConnectionAborted);
+
+    public Task ReportScript(ScriptResultDto result) => Commands.AiCommandService.FinishAsync(db, audit, commandSignals, AgentId, result, DateTimeOffset.UtcNow);
 
     private Task<SystemFacts?> FactsAsync(Guid id)
         => db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => new SystemFacts(a.OsPlatform, a.OsDescription, a.OsVersion, a.OsDisplayVersion, a.OsBuild, a.SystemHostname ?? a.Hostname, a.Domain, a.CpuCores)).FirstOrDefaultAsync();

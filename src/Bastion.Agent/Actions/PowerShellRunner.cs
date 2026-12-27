@@ -47,21 +47,21 @@ public static class PowerShellRunner
         return all.ToString();
     }
 
+    /// <summary>Meldet PowerShell Fehler als XML, der Text daraus.</summary>
+    internal static string ErrorText(string error)
+    {
+        if (!error.StartsWith("#< CLIXML", StringComparison.Ordinal) || !error.Contains("<S S=\"Error\">", StringComparison.Ordinal)) return error;
+        var sb = new StringBuilder();
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(error, "<S S=\"Error\">(.*?)</S>"))
+            sb.Append(System.Net.WebUtility.HtmlDecode(m.Groups[1].Value).Replace("_x000D__x000A_", "\n"));
+        return sb.ToString();
+    }
+
     /// <summary>Aus der PowerShell-Fehlerausgabe nur die eigentliche Meldung (ohne CategoryInfo/FullyQualifiedErrorId).</summary>
     internal static string CleanError(string error)
     {
         if (string.IsNullOrWhiteSpace(error)) return "";
-        if (error.StartsWith("#< CLIXML", StringComparison.Ordinal))
-        {
-            var start = error.IndexOf("<S S=\"Error\">", StringComparison.Ordinal);
-            if (start >= 0)
-            {
-                var sb = new StringBuilder();
-                foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(error, "<S S=\"Error\">(.*?)</S>"))
-                    sb.Append(System.Net.WebUtility.HtmlDecode(m.Groups[1].Value).Replace("_x000D__x000A_", "\n"));
-                error = sb.ToString();
-            }
-        }
+        error = ErrorText(error);
         var first = error.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0 && !l.StartsWith("At line", StringComparison.Ordinal)
             && !l.StartsWith("In Zeile", StringComparison.Ordinal) && !l.StartsWith('+')) ?? error.Trim();
         return first.Length > 500 ? first[..500] : first;

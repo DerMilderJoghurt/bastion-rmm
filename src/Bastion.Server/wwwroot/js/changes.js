@@ -41,7 +41,7 @@
             window.bastionEntry({
                 title: i.action, time: time(i), badges: [i.severity && el('span', `sev sev-${i.severity}`, Severity[i.severity]), i.result && badge(i)].filter(Boolean),
                 facts: [['Akteur', i.change ? 'Aus dem Vergleich der Inventare' : `${i.who || 'Unbekannt'} (${i.actor})`], ['IP-Adresse', i.ip], ['Gerät', root.dataset.name], ['Kunde', root.dataset.customer, root.dataset.customerId && `/customers/${root.dataset.customerId}`],
-                    ['Bereich', i.area], ['Dauer', i.length]], changes: i.changes, details: i.change && i.changes.length || i.details?.startsWith(LengthOnly) ? '' : i.details, error: i.error, closed: () => tr.classList.remove('picked'),
+                    ['Bereich', i.area], ['Dauer', i.length]], changes: i.changes, details: i.change && i.changes.length || i.details?.startsWith(LengthOnly) ? '' : i.details, error: i.error, run: i.run, closed: () => tr.classList.remove('picked'),
             });
         });
         return tr;

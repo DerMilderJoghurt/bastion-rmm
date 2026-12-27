@@ -19,8 +19,10 @@ public static class ApiLeftOut
             "/Devices/Details GET ConfigBackupFile", "/NetDevices/MikroTik POST BackupFile"),
         new("Sicherung von Bastion herunterladen, hochladen und einspielen", "Sie enthält die ganze Datenbank mit allen Schlüsseln, und das Einspielen ersetzt alles, auch die API-Keys. Sichern, auflisten und löschen geht."),
         new("Fernwartung und RustDesk-Verbindung", "Dafür braucht es einen Menschen am Bildschirm.", "/Devices/Remote GET", "/Devices/Details POST Remote", "/Devices/Details POST RustDesk"),
-        new("Terminal, Konsole und Hintergrundmodus", "Sie laufen über eine offene Verbindung zum Gerät, nicht über einzelne Aufrufe. Befehle und Skripte auf Geräten kommen mit den Jobs.",
+        new("Terminal, Konsole und Hintergrundmodus", "Sie laufen über eine offene Verbindung zum Gerät, nicht über einzelne Aufrufe. Skripte auf Geräten gehen über KI-Befehle.",
             "/Devices/Shell*", "/Devices/Console*", "/Devices/Background*"),
+        new("KI-Befehle freigeben", "Was die KI auf Geräten ausführen darf, legt ein Mensch auf der Seite „KI-Befehle“ fest. Anlegen, ändern und löschen geht, danach ist die KI-Freigabe aus.", "/AiCommands/Index POST Release"),
+        new("KI-Befehle, die etwas ändern, und eigene Skripte über die REST-API", "Dort kann niemand zustimmen. Über den MCP-Server darf die KI ein eigenes Skript vorschlagen, es läuft erst nach dem Ja des Benutzers. Freigegebene KI-Befehle mit „Nur lesen“ gehen auch über die REST-API."),
         new("Dateibrowser", "Er läuft über eine offene Verbindung zum Gerät. Ordner auflisten geht.", "/Devices/Files*", "/Devices/Details POST Files", "/Devices/Remote POST FilesSession"),
         new("SSH, RDP, VPN und Webseiten im Netz des Geräts", "Sie öffnen einen Tunnel zu deinem PC oder Browser.", "/Devices/Tunnel*", "/Devices/Details POST Connect"),
         new("Mein Konto", "Profil, Passwort, 2FA und Passkeys gehören einer Person, ein API-Key hat kein Konto. Andere Benutzer lassen sich verwalten.", "/Account/Index*"),
@@ -33,7 +35,7 @@ public static class ApiLeftOut
     /// <summary>Hilfen der Oberfläche, etwa Vorschläge und Auswahllisten. Ihren Inhalt liefert die API an anderer Stelle.</summary>
     public static readonly string[] Helpers =
     [
-        "/Alarms GET*", "/ApiDocs GET", "/Assignments/Edit GET Export", "/Assignments/Edit GET Suggest", "/Assignments/Edit POST Action*", "/Audit/Index GET Values", "/Audit/Times GET Values", "/CheckPackages/Edit GET Suggest", "/Cockpit GET*", "/Customers/Index GET",
+        "/AiCommands/Index GET Device", "/AiCommands/Index POST Templates", "/Alarms GET*", "/ApiDocs GET", "/Assignments/Edit GET Export", "/Assignments/Edit GET Suggest", "/Assignments/Edit POST Action*", "/Audit/Index GET Values", "/Audit/Times GET Values", "/CheckPackages/Edit GET Suggest", "/Cockpit GET*", "/Customers/Index GET",
         "/Demo GET", "/Devices/Autostart GET", "/Devices/Details GET", "/Devices/Events GET", "/Devices/Log GET*", "/Devices/Network GET", "/Devices/OpnSense GET", "/Devices/Registry GET", "/Index GET*", "/Infrastructure/Groups GET", "/Infrastructure/Index GET*",
         "/Infrastructure/Index POST Groups", "/Infrastructure/Index POST Values", "/Infrastructure/Search GET", "/Install*", "/Map GET", "/MikroTik/Index GET", "/NetDevices/Details GET", "/NetDevices/Form GET", "/NetDevices/MikroTik GET", "/OpnSense/Index GET", "/Security GET*",
         "/Security POST Folders", "/Settings/AgentTools GET State", "/Settings/AgentVersion GET State", "/Settings/Api GET", "/Settings/Api POST Create", "/Settings/Api POST Update", "/Settings/Api POST Revoke", "/Settings/Api POST Delete", "/Settings/Api POST Disconnect", "/Settings/Api POST Rename", "/Settings/Branding GET Colors",

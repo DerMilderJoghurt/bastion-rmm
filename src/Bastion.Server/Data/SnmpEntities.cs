@@ -9,6 +9,8 @@ public sealed class MibEntity
     public string Text { get; set; } = "";
     public string UploadedBy { get; set; } = "";
     public DateTimeOffset UploadedUtc { get; set; }
+    /// <summary>Von Hand gewählte Kategorie (ab 0.96.0), null = der Hersteller, den Bastion erkennt.</summary>
+    public string? Category { get; set; }
 }
 
 /// <summary>Alle SNMP-Werte eines Netzwerkgeräts vom letzten Lesen (ab 0.70.4). Einen Verlauf gibt es nicht.</summary>

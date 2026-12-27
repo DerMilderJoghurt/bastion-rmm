@@ -210,6 +210,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : AuditPa
         _alive.UnionWith(await Db.Users.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
         _alive.UnionWith(await Db.Roles.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
         _alive.UnionWith(await Db.CheckPackages.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
+        _alive.UnionWith(await Db.AiCommands.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
         _alive.UnionWith(await Db.AssignmentRules.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
     }
 
@@ -226,6 +227,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : AuditPa
             "role" => $"/settings/roles/{t}",
             "assignment" => $"/assignments/{t}",
             "checkpackage" => $"/check-packages/{t}",
+            "aicommand" => $"/ai-commands?open={t}",
             "apikey" or "mcp" => "/settings/api",
             _ => null,
         },
@@ -241,8 +243,11 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : AuditPa
     public string MoreOf(AuditEntity a) => JsonSerializer.Serialize(new
     {
         customerId = a.CustomerId is { } c && _alive.Contains(c) ? a.CustomerId : null, userId = a.UserId is { } u && _alive.Contains(u) ? a.UserId : null,
-        deviceId = a.AgentId is { } d && _alive.Contains(d) ? a.AgentId : null, length = LengthOf(a), changes = AuditChanges.Parse(a.ChangesJson),
+        deviceId = a.AgentId is { } d && _alive.Contains(d) ? a.AgentId : null, length = LengthOf(a), changes = AuditChanges.Parse(a.ChangesJson), run = RunOf(a),
     }, Texts.Web);
+
+    /// <summary>Ausführung eines KI-Befehls, deren Ausgabe sich ansehen lässt.</summary>
+    internal static string? RunOf(AuditEntity a) => a.Action.StartsWith("command.", StringComparison.Ordinal) ? a.JobId : null;
 
     /// <summary>Dauer einer Sitzung oder eines Auftrags auf dem Gerät.</summary>
     internal static string? LengthOf(AuditEntity a) => RelayEndpoints.ParseDuration(a.Details) is { } t ? RelayEndpoints.Duration(t) : a.FinishedUtc is { } end ? RelayEndpoints.Duration(end - a.TimeUtc) : null;

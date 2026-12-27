@@ -69,6 +69,11 @@ public static class AuditChanges
             ("Required", "Pflichtfeld", null), ("Mask", "Eingabemaske", null), ("DefaultValue", "Standardwert", null), ("Description", "Beschreibung", null), ("ScriptWindows", "Skript für Windows", _ => Secret), ("ScriptUnix", "Skript für Linux und Mac", _ => Secret),
         ]),
         [typeof(AssignmentRuleEntity)] = (e => ((AssignmentRuleEntity)e).Id, [("Name", "Name", null), ("Active", "Aktiv", null), ("Priority", "Priorität", null), ("Tags", "Tags", null)]),
+        [typeof(AiCommandEntity)] = (e => ((AiCommandEntity)e).Id,
+        [
+            ("Name", "Name", null), ("Description", "Beschreibung", null), ("AiAllowed", "KI-Freigabe", null), ("Changes", "Ändert etwas", null), ("Seconds", "Höchstdauer in Sekunden", null), ("WindowsShell", "Windows-Skript läuft mit", null),
+            ("WindowsScript", "Skript für Windows", _ => Secret), ("LinuxScript", "Skript für Linux", _ => Secret), ("MacScript", "Skript für macOS", _ => Secret),
+        ]),
         [typeof(InstallTokenEntity)] = (e => ((InstallTokenEntity)e).Id, [("ExpiresUtc", "Gültig bis", null), ("MaxEnrollments", "Höchstens Geräte", null), ("Note", "Notiz", null)]),
     };
 

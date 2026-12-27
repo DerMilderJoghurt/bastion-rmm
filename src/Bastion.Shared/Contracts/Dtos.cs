@@ -296,6 +296,12 @@ public static class AgentActions
     /// <summary>So beginnt <see cref="AgentActionResult.Output"/> bei einem Fehler, zu dem der Agent gleich Ursache und Protokoll nachreicht (ab 0.82.0).</summary>
     public const string ReportPrefix = "report:";
 
+    /// <summary>
+    /// Skript ausführen, das ein KI-Befehl oder ein KI-Programm mitbringt (ab Agent 0.93.0): Args id, shell (<see cref="ScriptShells"/>), script und limit (Sekunden).
+    /// Der Agent antwortet gleich mit <see cref="JobPrefix"/> und meldet die Ausgabe später über ReportScript. Das Skript gehört nie ins Log.
+    /// </summary>
+    public const string ScriptRun = "script.run";
+
     /// <summary>Geladene Werkzeuge im Hintergrundmodus erneuern (ab Agent 0.78.0): Args session, tools (JSON-Liste aus <see cref="BackgroundLaunch"/>). Das Ergebnis kommt als Auftrag nach.</summary>
     public const string BackgroundRefresh = "background.refresh";
     /// <summary>Programm im Hintergrundmodus starten (ab Agent 0.74.0): Args session, launch (JSON <see cref="BackgroundLaunch"/>).</summary>
@@ -823,4 +829,25 @@ public sealed record FieldScriptResultDto(Guid Field, string Output, string? Err
 {
     public const int MaxOutput = 10_000;
     public static readonly TimeSpan Limit = TimeSpan.FromSeconds(30);
+}
+
+/// <summary>Womit ein Skript läuft, siehe <see cref="AgentActions.ScriptRun"/>.</summary>
+public static class ScriptShells
+{
+    /// <summary>Windows PowerShell 5.1, Eingabeaufforderung (als .cmd-Datei) und bash. Fehlt bash, nimmt der Agent /bin/sh.</summary>
+    public const string PowerShell = "powershell", Cmd = "cmd", Bash = "bash";
+}
+
+/// <summary>Ausgang eines Skripts aus <see cref="AgentActions.ScriptRun"/> (ab Agent 0.93.0).</summary>
+/// <param name="ExitCode">null, wenn es gar nicht startete oder abgebrochen wurde.</param>
+/// <param name="Output">Ausgabe ohne Nullzeichen, höchstens <see cref="MaxOutput"/> Zeichen.</param>
+/// <param name="Errors">Was das Skript als Fehler ausgab, höchstens <see cref="MaxErrors"/> Zeichen.</param>
+/// <param name="Problem">Warum es nicht zu Ende lief, null = in Ordnung.</param>
+/// <param name="Truncated">Es gab mehr Ausgabe, als hier steht.</param>
+public sealed record ScriptResultDto(Guid Id, int? ExitCode, string Output, string Errors, string? Problem, long Milliseconds, bool TimedOut = false, bool Truncated = false)
+{
+    /// <summary>Unter Windows fasst eine Umgebungsvariable höchstens 32.767 Zeichen.</summary>
+    public const int MaxScript = 30_000;
+    public const int MaxOutput = 100_000, MaxErrors = 20_000;
+    public const int DefaultSeconds = 60, MaxSeconds = 3600;
 }

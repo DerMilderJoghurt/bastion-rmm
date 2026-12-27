@@ -57,7 +57,7 @@ public sealed class ActionQueue(IServiceScopeFactory scopes, AgentConnectionTrac
         {
             Id = Guid.CreateVersion7(), AgentId = agent.Id, Kind = kind, Action = action, Details = Clip(details, 2000), Permission = permission, UserId = access.UserId, ApiKeyId = access.ApiKeyId, UserName = Clip(access.UserName, 64),
             ArgsProtected = _protector.Protect(JsonSerializer.Serialize(args)), SeenJson = source is null ? null : QueueRules.Find(kind, args, (await SnapshotStore.LoadAsync(db, agent, source, ct)).Json),
-            CreatedUtc = now, ExpiresUtc = now + settings.For(kind),
+            CreatedUtc = now, ExpiresUtc = now + settings.Lifetime,
         };
         db.QueuedActions.Add(row);
         await db.SaveChangesAsync(ct);
@@ -112,6 +112,9 @@ public sealed class ActionQueue(IServiceScopeFactory scopes, AgentConnectionTrac
         var audit = scope.ServiceProvider.GetRequiredService<AuditLog>();
         foreach (var row in await db.QueuedActions.Where(q => q.State == QueuedActionEntity.Running && q.JobId == null).ToListAsync(ct))
             await FinishAsync(db, audit, row, QueuedActionEntity.Failed, "Der Server wurde dabei neu gestartet. Ob es gewirkt hat, zeigt der Reiter.");
+        // Vor der 0.96.0 ließ sich ein Neustart noch vormerken. Was davon wartet, soll nicht später überraschend laufen.
+        foreach (var row in await db.QueuedActions.Where(q => q.State == QueuedActionEntity.Waiting && q.Kind == AgentActions.Restart).ToListAsync(ct))
+            await FinishAsync(db, audit, row, QueuedActionEntity.Cancelled, "Neustarts merkt Bastion nicht mehr vor.");
     }
 
     internal async Task CleanAsync(DateTimeOffset now, CancellationToken ct)
@@ -157,7 +160,7 @@ public sealed class ActionQueue(IServiceScopeFactory scopes, AgentConnectionTrac
         var audit = scope.ServiceProvider.GetRequiredService<AuditLog>();
         // Eine laufende Installation zuerst zu Ende bringen, der Agent nimmt nur eine auf einmal an.
         if (await db.QueuedActions.AnyAsync(q => q.AgentId == id && q.State == QueuedActionEntity.Running, ct)) return;
-        var rows = await db.QueuedActions.Where(q => q.AgentId == id && q.State == QueuedActionEntity.Waiting).OrderBy(q => q.Kind == AgentActions.Restart).ThenBy(q => q.CreatedUtc).ThenBy(q => q.Id).ToListAsync(ct);
+        var rows = await db.QueuedActions.Where(q => q.AgentId == id && q.State == QueuedActionEntity.Waiting).OrderBy(q => q.CreatedUtc).ThenBy(q => q.Id).ToListAsync(ct);
         var current = new Dictionary<string, string>();
         var changed = false;
         foreach (var row in rows)
@@ -174,12 +177,6 @@ public sealed class ActionQueue(IServiceScopeFactory scopes, AgentConnectionTrac
             // Nach einem Agent-Update geht es weiter.
             if (AgentFeatures.MinVersionFor(row.Kind, args) is { } min && !AgentFeatures.Supports(agent.AgentVersion, min) && options.Value.AgentAutoUpdate) { await LaterAsync(db, row, $"Wartet auf das Update des Agents auf {min}.", ct); break; }
 
-            if (row.Kind == AgentActions.Restart)
-            {
-                // Erst das Inventar nach dem Verbinden sagt, wann das Gerät zuletzt gestartet ist.
-                if (tracker.ConnectedSince(id) is { } since && (agent.LastInventoryUtc is null || agent.LastInventoryUtc < since) && now - since < TimeSpan.FromMinutes(5)) break;
-                if (agent.BootTimeUtc is { } boot && boot > row.CreatedUtc) { await FinishAsync(db, audit, row, QueuedActionEntity.Done, "Nicht mehr nötig, das Gerät ist seitdem schon neu gestartet."); continue; }
-            }
             if (QueueRules.SourceOf(row.Kind) is { } source)
             {
                 if (!current.TryGetValue(source, out var json))
@@ -218,7 +215,7 @@ public sealed class ActionQueue(IServiceScopeFactory scopes, AgentConnectionTrac
                 break;
             }
             await FinishAsync(db, audit, row, result.Ok ? QueuedActionEntity.Done : QueuedActionEntity.Failed, result.Message);
-            changed |= result.Ok && row.Kind != AgentActions.Restart;
+            changed |= result.Ok;
         }
         if (changed && tracker.IsConnected(id)) await hub.RequestInventoryAsync(tracker, id);
     }
@@ -229,8 +226,6 @@ public sealed class ActionQueue(IServiceScopeFactory scopes, AgentConnectionTrac
         if (row.Kind == AgentActions.LocalGroups)
             return await groups.SendAsync(db, agent, args, row.UserName, CancellationToken.None) is { Ok: false } problem
                 ? new(false, problem.Message!) : new(true, args.GetValueOrDefault("op") switch { "create" => "Gruppe angelegt.", "edit" => "Gruppe geändert.", "delete" => "Gruppe gelöscht.", _ => args.GetValueOrDefault("add") == "1" ? "In die Gruppe aufgenommen." : "Aus der Gruppe entfernt." });
-        // Am Gerät kann inzwischen jemand arbeiten, deshalb nie ganz ohne Vorwarnung.
-        if (row.Kind == AgentActions.Restart && (!int.TryParse(args.GetValueOrDefault("delay"), out var delay) || delay < ScheduledRestartService.WarningSeconds)) args["delay"] = ScheduledRestartService.WarningSeconds.ToString();
         var result = await actions.RunAsync(agent.Id, row.Kind, args, row.UserName, CancellationToken.None);
         if (result.Ok && row.Kind is AgentActions.FirewallAction or AgentActions.AutostartAction && QueueRules.SourceOf(row.Kind) is { } source && SnapshotStore.Normalize(source, result.Output) is { } json)
             await SnapshotStore.SaveAsync(db, agent.Id, source, json, time.GetUtcNow(), CancellationToken.None);

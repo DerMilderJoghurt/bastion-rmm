@@ -25,6 +25,49 @@ public class BrandingTests
         Assert.True(BrandColors.Contrast(dark.Base, "#141a1e") >= 3, dark.Base);
     }
 
+    /// <summary>Hintergrund (0.96.0): Karten, Linien und Schrift passen sich an, jede Farbe bleibt lesbar.</summary>
+    [Theory]
+    [InlineData("#000000")]
+    [InlineData("#ffffff")]
+    [InlineData("#101c33")]
+    [InlineData("#ffd600")]
+    [InlineData("#7f7f7f")]
+    [InlineData("#e2001a")]
+    [InlineData("#eaf2ff")]
+    [InlineData("#00ff00")]
+    public void Every_background_stays_readable(string color)
+    {
+        BrandSurface dark = BrandColors.DarkSurface(color)!, light = BrandColors.LightSurface(color)!;
+        foreach (var (s, bad, least) in new[] { (dark, "#f87171", 4.4), (light, "#dc2626", 3.5) })
+        {
+            Assert.All(new[] { s.App, s.Panel, s.Card, s.Elevated }, ground =>
+            {
+                Assert.True(BrandColors.Contrast(s.Ink, ground) >= 7, $"Schrift auf {ground}");
+                Assert.True(BrandColors.Contrast(s.Muted, ground) >= 4.4, $"{s.Muted} auf {ground}");
+            });
+            Assert.True(BrandColors.Contrast(bad, s.Card) >= least, $"{bad} auf {s.Card}");
+            Assert.NotEqual(s.Line, s.Card);
+        }
+        foreach (var accent in new[] { "", "#4c7dff", "#ffd600", "#101010" })
+        {
+            Assert.True(BrandColors.Contrast(BrandColors.Dark(accent, dark).Text, dark.Card) >= 4.4);
+            Assert.True(BrandColors.Contrast(BrandColors.Light(accent, light).Text, light.App) >= 4.4);
+            Assert.True(BrandColors.Contrast(BrandColors.Light(accent, light).On, BrandColors.Light(accent, light).Base) >= 3.7);
+        }
+    }
+
+    [Fact]
+    public void A_fitting_background_is_taken_as_it_is()
+    {
+        Assert.Equal("#101c33", BrandColors.DarkSurface("#101c33")!.App);
+        Assert.Equal("#eaf2ff", BrandColors.LightSurface("#eaf2ff")!.App);
+        Assert.Null(BrandColors.DarkSurface(""));
+        Assert.Equal("", BrandColors.Css(true, "", ""));
+        Assert.DoesNotContain("--app", BrandColors.Css(true, "#4c7dff", ""));
+        Assert.Contains("--app:#101c33;", BrandColors.Css(true, "", "#101c33"));
+        Assert.Equal(("#101c33", ""), new BrandTexts(BackDark: "#101C33", BackLight: "blau").Clean() is var t ? (t.BackDark, t.BackLight) : default);
+    }
+
     [Fact]
     public void Texts_are_cleaned()
     {

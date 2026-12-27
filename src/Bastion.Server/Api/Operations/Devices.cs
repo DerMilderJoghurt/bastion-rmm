@@ -53,7 +53,7 @@ public static partial class Operations
         Bulk("agent-update", "agentupdate", "Agent auf mehreren Geräten aktualisieren", P.AgentsUpdate),
         Bulk("rustdesk-install", "rdinstall", "RustDesk auf mehreren Geräten installieren", P.RustDeskManage),
         Bulk("rustdesk-remove", "rdremove", "RustDesk auf mehreren Geräten entfernen", P.RustDeskManage),
-        Bulk("restart", "restart", "Mehrere Geräte neu starten", P.DevicesPower, "delay", "message").Risky(),
+        Bulk("restart", "restart", "Mehrere Geräte neu starten", P.DevicesPower, "delay", "message").Risky().Hint("Geräte, die offline sind, bleiben unberührt."),
         Bulk("inventory", "inventory", "Mehrere Geräte neu inventarisieren", P.DevicesInventory),
         Bulk("scan", "scan", "Mehrere Geräte auf Schwachstellen prüfen", P.VulnerabilitiesManage),
     ];
@@ -70,7 +70,7 @@ public static partial class Operations
     [
         // ---- Steuern ----
         OnDevice("POST", "/power", "power_device", TagControl, "Gerät neu starten oder herunterfahren", "Power").Needs(P.DevicesPower).Require("mode").OneOf("mode", "restart", "shutdown").Optional("delay").Risky()
-            .About("delay", "Wartezeit in Sekunden, bevor es losgeht.").About("message", "Hinweis für den angemeldeten Benutzer."),
+            .About("delay", "Wartezeit in Sekunden, bevor es losgeht.").About("message", "Hinweis für den angemeldeten Benutzer.").Hint("Geht nur, solange das Gerät online ist. Vormerken lässt es sich nicht."),
         OnDevice("PUT", "/scheduled-restart", "schedule_restart", TagControl, "Neustart zu einem Zeitpunkt planen", "ScheduleRestart").Needs(P.DevicesPower).Require("when").About("when", "Zeitpunkt in der Zeitzone des Geräts, zum Beispiel 2026-12-31T22:00."),
         OnDevice("DELETE", "/scheduled-restart", "cancel_scheduled_restart", TagControl, "Geplanten Neustart abbrechen", "CancelRestart").Needs(P.DevicesPower),
         OnDevice("POST", "/wake", "wake_device", TagControl, "Gerät über Wake-on-LAN einschalten", "Wake").Needs(P.DevicesPower).About("via", "Id des Geräts, das im selben Netz weckt. Ohne Angabe sucht Bastion eins aus."),

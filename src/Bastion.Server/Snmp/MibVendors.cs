@@ -41,6 +41,27 @@ public static class MibVendors
 
     public static MibVendor? Find(int number) => ByNumber.GetValueOrDefault(number);
 
+    /// <summary>Für Dateien, die zu keinem Hersteller gehören, etwa IF-MIB.</summary>
+    public const string General = "Allgemein";
+    public const int MaxCategory = 60;
+
+    /// <summary>Hersteller eines Moduls (ab 0.96.0): die Nummer, unter der die meisten seiner Symbole stehen, sonst sein Name.</summary>
+    public static string Of(MibIndex index, string module)
+    {
+        if (index.Of(module).Select(n => NumberOf(n.Oid)).OfType<int>().GroupBy(n => n).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).FirstOrDefault() is { Key: var number })
+            // Unbekannte Hersteller nennen sich in ihrer eigenen Datei oft selbst.
+            return Find(number)?.Name ?? (index.ByOid.TryGetValue(Enterprises + number, out var own) ? own.Name : $"Hersteller {number}");
+        // Fehlt die Datei darüber, hat das Modul noch keine Nummern. Dann verrät ihn der Anfang des Namens oder das Modul, das fehlt.
+        var missing = index.Modules.GetValueOrDefault(module)?.Missing ?? [];
+        return missing.Prepend(module).Select(ByName).FirstOrDefault(v => v is not null)?.Name ?? General;
+    }
+
+    private static MibVendor? ByName(string module)
+    {
+        var start = module.Split('-', '_')[0];
+        return All.FirstOrDefault(v => v.Name.Replace(" ", "").Replace("-", "").Equals(start, StringComparison.OrdinalIgnoreCase));
+    }
+
     private const string Enterprises = "1.3.6.1.4.1.";
 
     /// <summary>Nummer des Herstellers, zu dem eine OID gehört; null, wenn sie zu keinem gehört.</summary>

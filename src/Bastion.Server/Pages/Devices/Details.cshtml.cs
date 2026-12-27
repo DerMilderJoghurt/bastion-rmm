@@ -159,8 +159,10 @@ public sealed partial class DetailsModel(
     /// <summary>Stand für die Skripte der Seite; null, wenn nichts ansteht.</summary>
     public static string? PhaseKey(InventoryPhase phase) => phase switch { InventoryPhase.Requested => "requested", InventoryPhase.Running => "running", _ => null };
     /// <summary>Ist das Gerät aus, kann nichts überfällig sein.</summary>
-    public (string Style, string Text) InventoryBadge => !Online ? ("", "Wartet") : InventoryOverdue ? ("warn", "Überfällig") : ("ok", "Bereit");
-    public bool InventoryOverdue => inventorySettings.Overdue(Device.LastInventoryUtc, Device.AgentVersion, DateTimeOffset.UtcNow);
+    public (string Style, string Text) InventoryBadge => !Online ? ("", "Wartet") : inventorySettings.StateOf(Device.LastInventoryUtc, tracker.ConnectedSince(Device.Id), Device.AgentVersion, DateTimeOffset.UtcNow) switch
+    {
+        InventoryState.Soon => ("info", "Läuft gleich"), InventoryState.Overdue => ("warn", "Überfällig"), _ => ("ok", "Bereit"),
+    };
     public string InventoryEvery => InventorySettings.Text((int)inventorySettings.For(Device.AgentVersion).TotalMinutes);
 
     /// <summary>Anzeigename eines Laufwerks oder einer Partition ohne Buchstaben.</summary>
@@ -468,6 +470,7 @@ public sealed partial class DetailsModel(
         CanLog = access.Has(Permissions.AgentsLog, customer);
         CanBackground = agent.OsPlatform == "windows" && access.Has(Permissions.RemoteBackground, customer);
         CanShell = access.Has(Permissions.RemoteShell, customer);
+        CanCommands = agent.OsPlatform is "windows" or "linux" or "macos" && access.Has(Permissions.CommandsRun, customer);
         CanEvents = access.Has(Permissions.EventsView, customer);
         CanProcesses = access.Has(Permissions.ProcessesView, customer);
         CanKill = access.Has(Permissions.ProcessesKill, customer);
@@ -589,6 +592,7 @@ public sealed partial class DetailsModel(
         bool Can(string kind) => SmallAgents.Can(agent, kind);
         bool Channel(string kind) => SmallAgents.HasChannel(agent, kind);
         var tunnel = Channel(RemoteChannelKinds.Tunnel);
+        CanCommands = CanCommands && Can(AgentActions.ScriptRun);
         (CanShell, CanFiles, CanEditFiles) = (CanShell && Channel(RemoteChannelKinds.Shell), CanFiles && Channel(RemoteChannelKinds.Files), CanEditFiles && Channel(RemoteChannelKinds.Files));
         (CanTunnel, CanVpnDevice, CanVpnNetwork) = (CanTunnel && tunnel, CanVpnDevice && Channel(RemoteChannelKinds.Net), CanVpnNetwork && Channel(RemoteChannelKinds.Net));
         (CanInventory, CanMessage, CanLog, CanPower) = (CanInventory, CanMessage && Can(AgentActions.Message), CanLog && Can(AgentActions.Log), CanPower && Can(AgentActions.Restart));

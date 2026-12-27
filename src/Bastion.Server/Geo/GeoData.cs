@@ -82,7 +82,7 @@ public sealed class GeoData(IServiceScopeFactory scopes, IHttpClientFactory http
     private volatile Reader? _reader, _asnReader;
     private volatile GeoRules _rules = new();
     private volatile string? _running, _ipError, _zipError, _asnError;
-    private volatile bool _force, _countries;
+    private volatile bool _force, _countries, _round;
     private DateOnly? _ipMonth, _asnMonth;
     private volatile GeoTiming _timing = new();
     private DateTimeOffset _checked = time.GetUtcNow();
@@ -96,6 +96,8 @@ public sealed class GeoData(IServiceScopeFactory scopes, IHttpClientFactory http
     public bool CountryRule { get => _countries; set { if (_countries == value) return; _countries = value; if (value && _reader is null) Wake(); } }
     private bool WantsIp => _rules.Ip || _countries;
     public bool Running => _running is not null;
+    /// <summary>Ein Lauf ist unterwegs oder beginnt gleich.</summary>
+    public bool Busy => _force || _round;
     private string Folder => Path.Combine(tls.Value.DataDirectory, "geo");
 
     /// <summary>Größere Städte weltweit aus Natural Earth, liegen Bastion bei.</summary>
@@ -294,13 +296,15 @@ public sealed class GeoData(IServiceScopeFactory scopes, IHttpClientFactory http
             while (true)
             {
                 var (force, now, timing) = (_force, time.GetUtcNow(), _timing);
-                _force = false;
+                (_round, _force) = (force, false);
                 var failed = _ipError is not null || _zipError is not null || _asnError is not null;
                 var due = force || Next <= now || timing.Auto && failed && now >= retry;
                 // Geweckt heißt: Ein neuer Kunde oder eine geänderte Einstellung braucht vielleicht Daten, die noch ganz fehlen.
                 if (due || woken && timing.Auto && (!failed || now >= retry))
                 {
-                    await RoundAsync(force, stoppingToken, renew: due);
+                    _round = true;
+                    try { await RoundAsync(force, stoppingToken, renew: due); }
+                    finally { _round = false; }
                     now = time.GetUtcNow();
                     if (due) _checked = now;
                     retry = now + Retry;

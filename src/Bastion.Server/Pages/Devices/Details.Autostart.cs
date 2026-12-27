@@ -86,12 +86,12 @@ public sealed partial class DetailsModel
         var items = changes.Take(MaxChanges).Select(c => new
         {
             at = c.AtUtc, change = true, who = "Inventar", actor = "Automatisch", action = DeviceChanges.Title(c.Area, c.Kind), color = c.Kind switch { DeviceChanges.Added => "g", DeviceChanges.Removed => "r", _ => "b" },
-            severity = (string?)null, result = "", css = "", area = DeviceChanges.Areas.FirstOrDefault(a => a.Key == c.Area).Label ?? c.Area, details = DeviceChanges.Text(c), error = "", ip = "", length = (string?)null, name = c.Name, changes = (IReadOnlyList<AuditChange>)(c.Before is null && c.After is null ? [] : [new(c.Name, c.Before, c.After)]),
+            severity = (string?)null, result = "", css = "", area = DeviceChanges.Areas.FirstOrDefault(a => a.Key == c.Area).Label ?? c.Area, details = DeviceChanges.Text(c), error = "", ip = "", length = (string?)null, name = c.Name, run = (string?)null, changes = (IReadOnlyList<AuditChange>)(c.Before is null && c.After is null ? [] : [new(c.Name, c.Before, c.After)]),
         }).Concat(actions.Take(MaxChanges).Select(a => new
         {
             at = a.TimeUtc, change = false, who = a.UserName, actor = Audit.IndexModel.ActorKind(a), action = AuditActions.Describe(a.Action), color = AuditActions.Color(a.Action),
             severity = (string?)AuditActions.Severity(a.Action, a.Success), result = Audit.IndexModel.ResultOf(a).Label, css = Audit.IndexModel.ResultOf(a).Css, area = AuditActions.Area(a.Action) is { } area ? AuditActions.AreaLabel(area) : "Gerät",
-            details = a.Details, error = a.Error, ip = a.Ip, length = Audit.IndexModel.LengthOf(a), name = "", changes = AuditChanges.Parse(a.ChangesJson),
+            details = a.Details, error = a.Error, ip = a.Ip, length = Audit.IndexModel.LengthOf(a), name = "", run = Audit.IndexModel.RunOf(a), changes = AuditChanges.Parse(a.ChangesJson),
         })).OrderByDescending(i => i.at).ToList();
         return new JsonResult(new { more = changes.Count > MaxChanges || actions.Count > MaxChanges, all, items });
     }

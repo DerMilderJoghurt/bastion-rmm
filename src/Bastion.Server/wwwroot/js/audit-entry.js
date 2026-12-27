@@ -1,5 +1,6 @@
 // Leiste rechts mit allen Angaben eines Eintrags (ab 0.70.3), im Activity Feed, unter „Zeiten“ und im gleichnamigen Reiter am Gerät.
-//   bastionEntry({ title, time, badges: [Element], facts: [[Name, Wert, Adresse]], changes: [{ name, before, after }], details, error, links: [{ href, text }], closed })
+//   bastionEntry({ title, time, badges: [Element], facts: [[Name, Wert, Adresse]], changes: [{ name, before, after }], details, error, links: [{ href, text }], run, closed })
+//   run = Ausführung eines KI-Befehls, ihre Ausgabe steht mit in der Leiste (ab 0.96.0)
 (() => {
     'use strict';
     const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter(k => k)); return e; };
@@ -9,7 +10,7 @@
         const parts = (text || '').split(/; |, (?=[^,;:→]{1,60}: [^→]* → )/).map(p => /^(?:([^:→]{1,60}): )?([^→]*) → ([^→]*)$/.exec(p));
         return parts.every(Boolean) ? parts.map(m => ({ name: m[1] || 'Wert', before: m[2], after: m[3] })) : [];
     }
-    window.bastionEntry = ({ title, time, badges = [], facts, changes = [], details, error, links = [], closed }) => {
+    window.bastionEntry = ({ title, time, badges = [], facts, changes = [], details, error, links = [], run, closed }) => {
         facts = facts.filter(f => f[1] && f[1] !== '—' && f[1] !== '–');
         if (!changes.length && (changes = parse(details)).length) details = '';
         if (changes.some(c => c.after?.length > 20 && details?.includes(c.after))) details = '';
@@ -22,12 +23,14 @@
         });
         const list = changes.length && el('dl', 'audit-changes', ...changes.flatMap(c => [el('dt', '', c.name),
             el('dd', '', el('span', 'was', el('small', '', 'Vorher'), value(c.before)), el('span', 'now', el('small', '', 'Nachher'), value(c.after)))]));
+        const box = run && window.bastionCommand && el('div', 'ac-result', el('p', 'muted', 'Wird geladen …'));
         d.append(el('header', '', el('div', '', el('strong', '', title), el('div', 'muted fine', time)), close),
             el('div', 'audit-more', el('div', 'audit-tags', ...badges), el('dl', 'audit-facts', ...facts.flatMap(([k, v, href]) => [el('dt', '', k), el('dd', '', href ? anchor(href, v) : v)])),
-                list && el('h3', '', 'Was sich geändert hat'), list, details && el('h3', '', 'Einzelheiten'), details && el('p', '', details), error && el('h3', '', 'Fehler'), error && el('pre', 'audit-err', error),
+                list && el('h3', '', 'Was sich geändert hat'), list, details && el('h3', '', 'Einzelheiten'), details && el('p', '', details), error && el('h3', '', 'Fehler'), error && el('pre', 'audit-err', error), box && el('h3', '', 'Ausgabe'), box,
                 el('div', 'audit-acts', ...links.filter(l => l?.href).map(l => anchor(l.href, l.text, 'button secondary')), copy)));
         d.dataset.noDraft = '';
         d.addEventListener('close', () => { d.remove(); closed?.(); });
         document.body.append(d); d.showModal();
+        if (box) window.bastionCommand.output(run, box);
     };
 })();

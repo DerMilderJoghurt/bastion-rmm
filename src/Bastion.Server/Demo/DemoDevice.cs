@@ -185,8 +185,17 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
             AgentActions.PackageTest => Missing("Paketquellen lassen sich in der Demo nicht testen."),
             AgentActions.HyperVConsole => Missing("Die Konsole einer VM gibt es in der Demo nicht."),
             AgentActions.ConnectOpen or AgentActions.ConnectUnlink => Missing("Verbindungen zum eigenen Rechner gibt es in der Demo nicht."),
+            AgentActions.ScriptRun => await ScriptAsync(Guid.Parse(Arg("id")), Arg("script")),
             _ => Missing(),
         };
+    }
+
+    private async Task<AgentActionResult> ScriptAsync(Guid run, string script)
+    {
+        var drives = await World.WithAsync(db => db.Agents.AsNoTracking().Where(a => a.Id == agent).Select(a => a.DrivesJson).FirstOrDefaultAsync());
+        var result = DemoCommands.Play(Machine, drives is null ? [] : JsonSerializer.Deserialize<List<DriveDto>>(drives) ?? [], run, script, Now);
+        World.Later(TimeSpan.FromSeconds(1.2), () => World.WithServicesAsync(s => Commands.AiCommandService.FinishAsync(s.GetRequiredService<BastionDbContext>(), s.GetRequiredService<AuditLog>(), s.GetRequiredService<Commands.CommandSignals>(), agent, result, Now)));
+        return new(true, "");
     }
 
     // ---- Gespeicherten Stand ändern ----

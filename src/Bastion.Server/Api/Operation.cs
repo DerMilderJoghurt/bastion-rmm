@@ -39,6 +39,8 @@ public sealed partial class Operation(string method, string path, string id, str
     public string? Note { get; private set; }
     /// <summary>Löscht oder überschreibt etwas, das sich nicht zurückholen lässt.</summary>
     public bool Danger { get; private set; }
+    /// <summary>Gibt es nicht unter /api/v1, weil dort niemand zustimmen kann (ab 0.96.0).</summary>
+    public bool Mcp { get; private set; }
     /// <summary>Feste Werte, die der Aufrufer nicht angibt, etwa die Bestätigung.</summary>
     public Dictionary<string, JsonNode?> Fixed { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> Hidden { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -81,6 +83,7 @@ public sealed partial class Operation(string method, string path, string id, str
     // ---- Beschreiben ----
     public Operation Needs(string permission) { Permission = permission; return this; }
     public Operation Hint(string note) { Note = note; return this; }
+    public Operation OnlyMcp() { Mcp = true; return this; }
     public Operation Risky() { Danger = true; return this; }
     public Operation With(string name, object? value) { Fixed[name] = JsonValue.Create(value); return this; }
     public Operation Hide(params string[] names) { Hidden.UnionWith(names); return this; }

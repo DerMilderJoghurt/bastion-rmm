@@ -19,7 +19,7 @@ public static class OpenApi
         };
         var paths = new JsonObject();
         var wrong = new List<string>();
-        foreach (var op in Operations.All)
+        foreach (var op in Operations.Rest)
         {
             try
             {
@@ -37,7 +37,7 @@ public static class OpenApi
             ["info"] = new JsonObject { ["title"] = "Bastion API", ["version"] = version, ["description"] = Say(Intro), ["license"] = new JsonObject { ["name"] = "AGPL-3.0", ["identifier"] = "AGPL-3.0-only" } },
             ["servers"] = new JsonArray(new JsonObject { ["url"] = ApiEndpoints.Base }),
             ["security"] = new JsonArray(new JsonObject { ["bearer"] = new JsonArray() }, new JsonObject { ["header"] = new JsonArray() }),
-            ["tags"] = new JsonArray([.. Operations.All.Select(o => o.Tag).Distinct().Select(t => new JsonObject { ["name"] = Say(t) })]),
+            ["tags"] = new JsonArray([.. Operations.Rest.Select(o => o.Tag).Distinct().Select(t => new JsonObject { ["name"] = Say(t) })]),
             ["paths"] = paths,
             ["components"] = new JsonObject
             {

@@ -85,6 +85,7 @@ internal static class DemoData
 
         Fields(db, world);
         Assignments(db, world);
+        DemoCommands.Create(db, world);
         Links(db, world);
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();

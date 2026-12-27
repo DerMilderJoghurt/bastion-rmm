@@ -8,8 +8,10 @@ namespace Bastion.Server.Api;
 /// </summary>
 public static partial class Operations
 {
-    private static readonly Lazy<IReadOnlyList<Operation>> Built = new(() => [.. ForDevices(), .. ForDeviceTools(), .. ForDeviceChecks(), .. ForNetworkDevices(), .. ForCustomers(), .. ForMonitoring(), .. ForInventory(), .. ForSecurity(), .. ForSoftware(), .. ForMessages(), .. ForUsers(), .. ForSettings(), .. ForAgents(), .. ForServer()]);
+    private static readonly Lazy<IReadOnlyList<Operation>> Built = new(() => [.. ForDevices(), .. ForDeviceTools(), .. ForDeviceChecks(), .. ForNetworkDevices(), .. ForCustomers(), .. ForMonitoring(), .. ForCommands(), .. ForInventory(), .. ForSecurity(), .. ForSoftware(), .. ForMessages(), .. ForUsers(), .. ForSettings(), .. ForAgents(), .. ForServer()]);
     public static IReadOnlyList<Operation> All => Built.Value;
+    /// <summary>Was unter /api/v1 erreichbar ist.</summary>
+    public static IEnumerable<Operation> Rest => All.Where(o => !o.Mcp);
 
     /// <summary>Ein Handler einer Seite. GET liest, alles andere drückt den Knopf.</summary>
     private static Operation Page(string method, string path, string id, string tag, string summary, string page, string handler = "") => new(method, path, id, tag, summary, new PageTarget(page, handler, method == "GET" ? "GET" : "POST"));

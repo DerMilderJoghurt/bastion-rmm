@@ -36,6 +36,11 @@ public static class Permissions
     public const string RemoteControl = "remote.control";
     public const string RemoteBackground = "remote.background";
     public const string RemoteShell = "remote.shell";
+    /// <summary>KI-Befehle ansehen und auf Geräten starten (ab 0.96.0).</summary>
+    public const string CommandsRun = "commands.run";
+    /// <summary>Über die API oder den MCP-Server eigene Skripte vorschlagen und nach Bestätigung ausführen.</summary>
+    public const string CommandsScript = "commands.script";
+    public const string CommandsManage = "commands.manage";
     public const string FilesView = "files.view";
     public const string FilesEdit = "files.edit";
     public const string FilesSession = "files.session";
@@ -217,6 +222,9 @@ public static class Permissions
         new(TokensRenew, "Installation", "Tokens erneuern", "Neues Installations-Token für einen Standort erzeugen.", true, [TokensView, CustomersView]),
         new(AssignmentsView, "Automation", "Zuweisungen ansehen", "Zuweisungs-Regeln und die Geräte, die sie treffen, ansehen.", false, []),
         new(AssignmentsEdit, "Automation", "Zuweisungen bearbeiten", "Zuweisungs-Regeln anlegen, ändern, duplizieren und löschen.", false, [AssignmentsView]),
+        new(CommandsRun, "Automation", "KI-Befehle ausführen", "KI-Befehle ansehen und auf Geräten starten. Sie laufen als SYSTEM bzw. root. Ein API-Key und ein KI-Programm sehen nur Befehle mit KI-Freigabe. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
+        new(CommandsScript, "Automation", "Eigene Skripte der KI", "Ein KI-Programm darf eigene Skripte vorschlagen. Jedes läuft erst, wenn ein Mensch den Plan mit dem ganzen Skript bestätigt hat, dann aber mit vollen Rechten auf dem Gerät. Nach dem Update nur im Vollzugriff enthalten.", true, [CommandsRun, DevicesView]),
+        new(CommandsManage, "Automation", "KI-Befehle verwalten", "KI-Befehle anlegen, ändern, löschen und für die KI freigeben. Die Skripte laufen mit vollen Rechten auf den Geräten. Nach dem Update nur im Vollzugriff enthalten.", false, [CommandsRun, DevicesView]),
         new(SettingsManage, "Verwaltung", "Globale Einstellungen ändern", "Einstellungen, die für ganz Bastion gelten, zum Beispiel ab wann ein Server als Störung gilt.", false, []),
         new(AgentsRelease, "Verwaltung", "Agent-Versionen verteilen", "Agent-Pakete hochladen, an Testgeräte geben und für alle Geräte freigeben, Erweiterungen verwalten. Der Agent läuft mit vollen Rechten auf jedem Gerät, deshalb hat es nach dem Update nur der Vollzugriff.", false, []),
         new(CustomFieldsManage, "Verwaltung", "Eigene Felder verwalten", "Eigene Felder für Geräte, Kunden und Standorte anlegen, ändern und löschen. Werte setzt, wer das Gerät bzw. den Kunden bearbeiten darf.", false, []),

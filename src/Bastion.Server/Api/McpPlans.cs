@@ -14,7 +14,8 @@ namespace Bastion.Server.Api;
 /// <param name="Key">Nur derselbe API-Key darf sie ausführen.</param>
 /// <param name="Shown">Was der Benutzer davon sieht, ohne Kennwörter.</param>
 /// <param name="Stamp">Der Stand, von dem der Plan ausging.</param>
-public sealed record McpPlan(string Id, Guid Key, Operation Operation, JsonObject Args, McpFile? File, DateTimeOffset Until, JsonObject Shown, string Text, string Stamp);
+/// <param name="Script">Stempel des Skripts, das der Plan startet.</param>
+public sealed record McpPlan(string Id, Guid Key, Operation Operation, JsonObject Args, McpFile? File, DateTimeOffset Until, JsonObject Shown, string Text, string Stamp, string? Script = null);
 
 /// <summary>Eine Datei, die ein Assistent mitgibt.</summary>
 public sealed record McpFile(string Name, string ContentType, byte[] Content);
@@ -96,6 +97,9 @@ public static partial class McpNames
             found.AddRange(await db.MikroTikTemplates.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new Found(x.Id, "Vorlage", x.Name, null)).ToListAsync(ct));
             found.AddRange(await db.FirewallTemplates.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new Found(x.Id, "Vorlage", x.Name, null)).ToListAsync(ct));
         }
+        // Nur freigegebene, andere kennt ein KI-Programm nicht.
+        if (found.Count < ids.Count && access.HasAny(Permissions.CommandsRun))
+            found.AddRange(await db.AiCommands.AsNoTracking().Where(x => ids.Contains(x.Id) && x.AiAllowed).Select(x => new Found(x.Id, "KI-Befehl", x.Name, null)).ToListAsync(ct));
         if (found.Count < ids.Count && access.HasGlobal(Permissions.UsersView))
         {
             found.AddRange(await db.Users.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new Found(x.Id, "Benutzer", x.DisplayName == "" ? x.Username : x.DisplayName, null)).ToListAsync(ct));

@@ -408,7 +408,7 @@ internal static class DemoHistory
         }
         Add("DO-NB-02", AgentActions.ServiceControl, "service.restart", "Druckwarteschlange (Spooler)", Permissions.ServicesControl, 0, new() { ["name"] = "Spooler", ["op"] = "restart" });
         Add("DO-NB-02", AgentActions.UpdateAction, "updates.install", "Alle verfügbaren Updates", Permissions.UpdatesInstall, 1, new() { ["op"] = "install", ["ids"] = "" }, hours: 26);
-        Add("M-NB-01", AgentActions.Restart, "device.restart", "sofort", Permissions.DevicesPower, 2, new() { ["delay"] = "0" });
+        Add("M-NB-01", AgentActions.ServiceControl, "service.restart", "Windows-Zeitgeber (W32Time)", Permissions.ServicesControl, 2, new() { ["name"] = "W32Time", ["op"] = "restart" });
         Add("DO-NB-01", AgentActions.ServiceControl, "service.stop", "Beispiel Zeiterfassung (DemoZeit)", Permissions.ServicesControl, 0, new(), QueuedActionEntity.Done, "Der Dienst wurde beendet.", 49);
     }
 }

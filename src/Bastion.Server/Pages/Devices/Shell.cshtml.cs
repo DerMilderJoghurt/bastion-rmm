@@ -43,6 +43,9 @@ public sealed class ShellModel(
         return await gate.RefuseAsync(this, agent, permission, ct) is { } locked ? (null, locked) : (agent, null);
     }
 
+    /// <summary>KI-Befehle zum Einfügen anbieten (ab 0.96.0).</summary>
+    public bool CanCommands { get; private set; }
+
     /// <summary>Windows: als angemeldeter Benutzer dieser Sitzung statt als SYSTEM.</summary>
     public uint? UserSession { get; private set; }
 
@@ -65,6 +68,7 @@ public sealed class ShellModel(
         Shell = shell ?? "";
         UserSession = user is > 0 ? user : null;
         Container = ct2 is > 0 ? ct2 : null;
+        CanCommands = Container is null && (await userAccess.GetAsync(ct)).Has(Permissions.CommandsRun, agent.Site?.CustomerId);
         // Sitzung gehört zu genau einem Ziel: Container-Konsole nicht als Host-Shell weiterverwenden und umgekehrt.
         var isContainer = s.Option?.StartsWith("pct:", StringComparison.Ordinal) == true;
         if (Container is { } c ? s.Option != $"pct:{c}" : isContainer) return NotFound();

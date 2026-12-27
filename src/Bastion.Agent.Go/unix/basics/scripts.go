@@ -100,6 +100,7 @@ func runScript(ctx context.Context, s script, limit time.Duration) (result scrip
 type head struct {
 	text []byte
 	max  int
+	lost bool
 }
 
 var _ io.Writer = (*head)(nil)
@@ -108,6 +109,9 @@ func (h *head) Write(b []byte) (int, error) {
 	// Ein Zeichen kann bis zu vier Bytes haben, gekürzt wird erst am Ende.
 	if room := h.max*4 - len(h.text); room > 0 {
 		h.text = append(h.text, b[:min(room, len(b))]...)
+		h.lost = h.lost || len(b) > room
+	} else if len(b) > 0 {
+		h.lost = true
 	}
 	return len(b), nil
 }
@@ -116,3 +120,6 @@ func (h *head) String() string {
 	text := []rune(sys.Clean(string(h.text)))
 	return strings.TrimSpace(string(text[:min(len(text), h.max)]))
 }
+
+// cut sagt, ob es mehr gab, als String zurückgibt.
+func (h *head) cut() bool { return h.lost || len([]rune(string(h.text))) > h.max }

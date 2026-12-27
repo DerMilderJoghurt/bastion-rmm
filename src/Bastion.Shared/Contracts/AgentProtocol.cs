@@ -205,6 +205,9 @@ public interface IAgentHubServer
     /// <summary>Ergebnisse der Skripte aus <see cref="IAgentHubClient.RunFieldScripts"/> (ab Agent 0.76.0).</summary>
     Task ReportFieldScripts(Guid run, IReadOnlyList<FieldScriptResultDto> results);
 
+    /// <summary>Ein Skript aus <see cref="AgentActions.ScriptRun"/> ist fertig (ab Agent 0.93.0). Bricht der Aufruf ab, meldet der Agent es nach dem nächsten Verbinden noch einmal.</summary>
+    Task ReportScript(ScriptResultDto result);
+
     /// <summary>Wer angemeldet ist, gesperrt oder getrennt (ab Agent 0.78.0). Nach dem Verbinden und bei jeder Änderung.</summary>
     Task ReportSessions(DeviceSessionsDto sessions);
 

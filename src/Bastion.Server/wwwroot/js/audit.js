@@ -129,7 +129,7 @@
         const LengthOnly = 'Dauer ', details = text('details');
         window.bastionEntry({
             title: tr.querySelector('.act').textContent, time: text('time'), badges: [tr.querySelector('.sev'), tr.querySelector('.audit-badge')].map(b => b.cloneNode(true)), facts, changes: more.changes,
-            details: details.startsWith(LengthOnly) ? '' : details, error: text('error'), closed,
+            details: details.startsWith(LengthOnly) ? '' : details, error: text('error'), run: more.run, closed,
             links: [more.deviceId && { href: `/devices/${more.deviceId}?tab=changes`, text: 'Alles zu diesem Gerät' }, link && !more.deviceId && { href: link, text: kind + ' öffnen' }],
         });
     }

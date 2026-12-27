@@ -40,18 +40,16 @@ public sealed class GeneralModel(BastionDbContext db, QueueSettings queue, Autom
     public QueueSettings Queue => queue;
 
     /// <summary>Wie lange Aufträge für Geräte warten, die offline sind (ab 0.70.4). Was schon wartet, behält seine Frist.</summary>
-    public async Task<IActionResult> OnPostQueueAsync(int days, int restart, CancellationToken ct)
+    public async Task<IActionResult> OnPostQueueAsync(int days, CancellationToken ct)
     {
-        if (!QueueSettings.IsValid(days, restart)) return BadRequest();
-        var changes = new List<string>();
-        if (queue.Days != days) changes.Add($"Vorgemerkte Aufträge verfallen nach {QueueSettings.DaysText(queue.Days)} → {QueueSettings.DaysText(days)}");
-        if (queue.RestartHours != restart) changes.Add($"Vorgemerkter Neustart verfällt nach {QueueSettings.HoursText(queue.RestartHours)} → {QueueSettings.HoursText(restart)}");
-        if (changes.Count > 0)
+        if (!QueueSettings.IsValid(days)) return BadRequest();
+        if (queue.Days != days)
         {
-            await queue.SaveAsync(db, days, restart, ct);
-            await audit.WriteAsync("settings.general", null, string.Join(", ", changes), ct);
+            var change = $"Vorgemerkte Aufträge verfallen nach {QueueSettings.DaysText(queue.Days)} → {QueueSettings.DaysText(days)}";
+            await queue.SaveAsync(db, days, ct);
+            await audit.WriteAsync("settings.general", null, change, ct);
         }
-        Message = "Gespeichert. Die neuen Fristen gelten für alles, was ab jetzt vorgemerkt wird.";
+        Message = "Gespeichert. Die neue Frist gilt für alles, was ab jetzt vorgemerkt wird.";
         return RedirectToPage();
     }
 }

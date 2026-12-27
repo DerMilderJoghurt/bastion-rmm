@@ -153,6 +153,7 @@ public sealed class ApiRunner(ApiParameters parameters, IServiceScopeFactory sco
         http.Request.Headers.UserAgent = outer.Request.Headers.UserAgent;
         http.Request.Headers.Accept = "application/json";
         http.Response.Body = answer;
+        Commands.CommandGuard.Set(http, Commands.CommandGuard.Of(outer));
         return http;
     }
 

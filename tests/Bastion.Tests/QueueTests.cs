@@ -18,7 +18,7 @@ public class QueueTests
     [InlineData(AgentActions.UpdateAction, "appinstall", true)]
     [InlineData(AgentActions.SoftwareUninstall, null, true)]
     [InlineData(AgentActions.TimeZone, null, true)]
-    [InlineData(AgentActions.Restart, null, true)]
+    [InlineData(AgentActions.Restart, null, false)] // ab 0.96.0: aus heißt aus, beim Einschalten startet das Gerät ohnehin frisch
     [InlineData(AgentActions.FirewallAction, "profile", false)] // Firewall ganz ein oder aus
     [InlineData(AgentActions.Shutdown, null, false)]
     [InlineData(AgentActions.ProcessKill, null, false)]
@@ -73,13 +73,10 @@ public class QueueTests
     public void Deadlines()
     {
         var settings = new QueueSettings();
-        Assert.Equal(TimeSpan.FromDays(30), settings.For(AgentActions.ServiceControl));
-        Assert.Equal(TimeSpan.FromHours(24), settings.For(AgentActions.Restart));
-        Assert.True(QueueSettings.IsValid(1, 1));
-        Assert.False(QueueSettings.IsValid(0, 24));
-        Assert.False(QueueSettings.IsValid(30, 0));
+        Assert.Equal(TimeSpan.FromDays(30), settings.Lifetime);
+        Assert.True(QueueSettings.IsValid(1));
+        Assert.False(QueueSettings.IsValid(0));
         Assert.Equal("1 Tag", QueueSettings.DaysText(1));
-        Assert.Equal("24 Stunden", QueueSettings.HoursText(24));
-        Assert.Equal("3 Tage", QueueSettings.HoursText(72));
+        Assert.Equal("3 Tage", QueueSettings.DaysText(3));
     }
 }

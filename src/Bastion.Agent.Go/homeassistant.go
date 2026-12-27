@@ -24,7 +24,7 @@ const haSource = "homeassistant"
 // haMissing nennt Aufträge, die im Container zwar gingen, aber nur diesen beträfen.
 func haMissing(kind string) bool {
 	switch kind {
-	case "computername", "message", "proc.kill", "roles.list", "timezone", "users.list":
+	case "computername", "message", "proc.kill", "roles.list", "script.run", "timezone", "users.list":
 		return true
 	}
 	return slices.ContainsFunc([]string{"docker.", "pve.", "fw.", "firewall.", "vm.", "users.", "user.", "group.", "dev.", "power.", "ps."}, func(p string) bool { return strings.HasPrefix(kind, p) })

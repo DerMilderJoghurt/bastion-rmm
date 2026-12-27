@@ -38,7 +38,7 @@ public static class ApiEndpoints
 
     public static void MapApi(this IEndpointRouteBuilder app)
     {
-        foreach (var op in Operations.All) app.MapMethods(Base + op.Path, [op.Method], (RequestDelegate)(http => HandleAsync(http, op))).AllowAnonymous();
+        foreach (var op in Operations.Rest) app.MapMethods(Base + op.Path, [op.Method], (RequestDelegate)(http => HandleAsync(http, op))).AllowAnonymous();
         app.MapGet(Document, (RequestDelegate)(async http =>
         {
             if (await SignInAsync(http) is not { } speech) return;

@@ -32,7 +32,7 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
     private readonly SemaphoreSlim _wake = new(0, 1);
     private volatile bool _enabled = true;
     private volatile string? _running;
-    private volatile bool _force;
+    private volatile bool _force, _round;
     private volatile int _hours = DefaultHours;
 
     public bool Enabled => _enabled;
@@ -40,6 +40,8 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
     public static string HoursText(int hours) => hours switch { 0 => "Nur von Hand", 1 => "Jede Stunde", 24 => "Einmal am Tag", _ when hours % 24 == 0 => $"Alle {hours / 24} Tage", _ => $"Alle {hours} Stunden" };
     /// <summary>Was gerade geladen wird, null = nichts.</summary>
     public string? Running => _running;
+    /// <summary>Ein Lauf ist unterwegs oder beginnt gleich.</summary>
+    public bool Busy => _enabled && (_force || _round);
     /// <summary>Stand je Quelle, auch während eines Laufs im Hintergrund.</summary>
     public FeedProgress Progress { get; } = new();
     /// <summary>Die Demo spielt gerade einen Lauf vor.</summary>
@@ -109,6 +111,13 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
     }
 
     internal async Task RoundAsync(CancellationToken ct)
+    {
+        _round = true;
+        try { await LoadAllAsync(ct); }
+        finally { _round = false; }
+    }
+
+    private async Task LoadAllAsync(CancellationToken ct)
     {
         var force = _force;
         _force = false;

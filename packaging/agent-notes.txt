@@ -1,3 +1,3 @@
-Linux und Mac bekommen einen neuen, schlankeren Agent. Er wartet auf deine Freigabe, zurückstellen geht jederzeit. Sichere Bastion vorher und beginne mit einem Testgerät.
-Der kleine Agent für OPNsense, NAS und Router spielt jetzt Updates ein, installiert Programme und misst Checks.
-Für Windows ändert sich in dieser Version nichts.
+Der Agent für Windows, Linux und Mac kann jetzt KI-Befehle ausführen und schickt die Ausgabe an Bastion. Dafür braucht der Server mindestens Version 0.96.0.
+Der kleine Agent für OPNsense, NAS und Router bekommt keine neuen Funktionen. Skripte führt er nicht aus.
+Sonst ändert sich nichts. Probiere die Version zuerst an einem Testgerät aus.

@@ -3,6 +3,33 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.96.0] - 2026-12-27
+
+Agent-Version: 0.93.0 (neu), Bastion Connect: 1.17.2 (unverändert). KI-Befehle laufen auf einem Gerät erst, wenn dort Agent 0.93.0 installiert ist.
+
+### Neu
+- **KI-Befehle** (unter „Automation“): fertige Skripte für Windows, Linux und macOS. Kommt ein KI-Programm wie Claude über API und MCP-Server nicht weiter, führt es einen Befehl auf dem Gerät aus und arbeitet mit der Ausgabe weiter. Du selbst startest sie im „…“-Menü des Geräts oder fügst sie in die Shell ein. 21 Vorlagen sind dabei, zum Beispiel Systemüberblick, Fehler der letzten 24 Stunden und offene Ports.
+- **KI-Freigabe**: Ein KI-Programm sieht nur Befehle, die du freigegeben hast. Ab Werk ist keiner freigegeben, und den Schalter gibt es nur in der Oberfläche. Ändert ein KI-Programm einen Befehl, ist die Freigabe wieder weg.
+- **„Nur lesen“ und „Ändert etwas“**: Freigegebene Befehle mit „Nur lesen“ laufen sofort. Bei „Ändert etwas“ zeigt das KI-Programm zuerst einen Plan mit dem ganzen Skript und braucht dein Ja, auch wenn „Änderungen ohne Plan“ eingeschaltet ist.
+- **Eigene Skripte der KI**: Passt kein Befehl, kann ein KI-Programm ein eigenes Skript vorschlagen. Du siehst es ganz, und es läuft erst nach deinem Ja.
+- Jede Ausführung steht mit Skript und Ausgabe im Activity Feed. Wie lange, stellst du unter „Daten & Aufbewahrung“ ein (Vorgabe: 90 Tage).
+- **MIBs nach Hersteller**: Unter Einstellungen → „SNMP-MIBs“ stehen die Dateien nach Hersteller gruppiert, jede Gruppe lässt sich zuklappen. Erkennt Bastion den Hersteller nicht oder falsch, wählst du ihn selbst oder legst eine eigene Kategorie an, auch für mehrere Dateien zugleich.
+- **Hintergrundfarbe im Branding**: Neben der Akzentfarbe stellst du auch den Hintergrund ein, getrennt für das dunkle und das helle Design. Karten, Seitenleiste, Linien und Schrift rechnet Bastion passend dazu aus. Das gilt für die Weboberfläche und die Anmeldeseite, das Fenster am Gerät behält seinen Hintergrund.
+- **API und MCP-Server**: neue Funktionen für KI-Befehle, MIB-Kategorien und Hintergrundfarbe, im MCP-Server dazu die Werkzeuge `list_ai_commands` und `run_command`.
+
+### Geändert
+- **Neustart nur bei verbundenen Geräten**: Ist ein Gerät offline, lässt es sich nicht mehr neu starten, auch nicht über die Mehrfachauswahl, die API oder den MCP-Server. Bisher merkte Bastion den Neustart vor und führte ihn später aus. Schon vorgemerkte Neustarts bricht Bastion beim Update ab. Geplante Neustarts mit fester Uhrzeit bleiben, wie sie sind.
+- Die Frist für vorgemerkte Neustarts unter Einstellungen → „Allgemein“ entfällt damit.
+- **Inventar**: Ist ein Teil gerade erst fällig geworden, steht dort „Läuft gleich“. „Überfällig“ erscheint nur noch, wenn wirklich etwas ausgeblieben ist.
+
+### Behoben
+- **Wartung → „Updates“**: Bei CVE und bei DB-IP, GeoNames blieb nach dem Laden der alte Stand stehen. Die Tabelle zeigt jetzt den aktuellen.
+
+### Sicherheit
+- Drei neue Rechte: „KI-Befehle ausführen“, „Eigene Skripte der KI“ und „KI-Befehle verwalten“. Nach dem Update hat sie nur der Vollzugriff. Die Skripte laufen als SYSTEM bzw. root.
+- Über die REST-API laufen nur freigegebene Befehle mit „Nur lesen“. Alles andere geht nur mit einem Plan im MCP-Server.
+- Ob ein KI-Programm vor dem Ausführen wirklich fragt, hängt vom Programm ab, wenn es Rückfragen von Bastion nicht unterstützt. Erlaube das Werkzeug `execute_change` dort deshalb nicht dauerhaft.
+
 ## [0.95.2] - 2026-12-27
 
 Agent-Version: 0.92.1, Bastion Connect: 1.17.2 (beide unverändert).

@@ -3,6 +3,33 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.96.0] - 2026-12-27
+
+Agent version: 0.93.0 (new), Bastion Connect: 1.17.2 (unchanged). AI commands only run on a device once agent 0.93.0 is installed there.
+
+### Added
+- **AI commands** (under "Automation"): ready-made scripts for Windows, Linux and macOS. If an AI program such as Claude gets stuck with the API and the MCP server, it runs a command on the device and continues with the output. You can start them yourself from the "…" menu of the device or insert them into the shell. 21 templates are included, for example system overview, errors of the last 24 hours and open ports.
+- **AI permission**: An AI program only sees commands that you have released. None is released by default, and the switch only exists in the user interface. If an AI program changes a command, the permission is gone again.
+- **"Read only" and "Changes something"**: Released commands marked "Read only" run right away. For "Changes something" the AI program first shows a plan with the whole script and needs your yes, even if "changes without a plan" is switched on.
+- **Scripts written by the AI**: If no command fits, an AI program can suggest a script of its own. You see all of it, and it only runs after your yes.
+- Every run appears in the activity feed with its script and output. You set for how long under "Data & retention" (default: 90 days).
+- **MIBs by manufacturer**: Under Settings → "SNMP-MIBs" the files are grouped by manufacturer, and every group can be collapsed. If Bastion does not recognize the manufacturer or gets it wrong, you choose it yourself or create a category of your own, also for several files at once.
+- **Background color in the branding**: Besides the accent color you can now set the background, separately for the dark and the light design. Bastion calculates matching cards, sidebar, lines and text. This applies to the web interface and the sign-in page, the window on the device keeps its background.
+- **API and MCP server**: new functions for AI commands, MIB categories and the background color, plus the tools `list_ai_commands` and `run_command` in the MCP server.
+
+### Changed
+- **Restart only for connected devices**: A device that is offline can no longer be restarted, neither through the multiple selection nor through the API or the MCP server. Until now Bastion queued the restart and ran it later. Bastion cancels restarts that are already queued during the update. Scheduled restarts with a fixed time stay as they are.
+- The deadline for queued restarts under Settings → "General" is therefore gone.
+- **Inventory**: If a part has only just become due, it now says "Runs shortly". "Overdue" only appears if something really did not happen.
+
+### Fixed
+- **Maintenance → "Updates"**: CVE and DB-IP, GeoNames kept showing the old state after loading. The table now shows the current one.
+
+### Security
+- Three new permissions: "Run AI commands", "Scripts written by the AI" and "Manage AI commands". After the update only full access has them. The scripts run as SYSTEM or root.
+- Only released commands marked "Read only" run through the REST API. Everything else needs a plan in the MCP server.
+- Whether an AI program really asks before running something depends on the program if it does not support questions from Bastion. So do not allow the tool `execute_change` permanently there.
+
 ## [0.95.2] - 2026-12-27
 
 Agent version: 0.92.1, Bastion Connect: 1.17.2 (both unchanged).

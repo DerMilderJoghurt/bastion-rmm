@@ -14,7 +14,7 @@ using Microsoft.Extensions.Options;
 
 namespace Bastion.Server.Upkeep;
 
-/// <param name="State">ok, update, error, off oder loading (läuft im Hintergrund weiter).</param>
+/// <param name="State">ok, update, error, off, loading (läuft im Hintergrund weiter) oder waiting (noch nie geladen).</param>
 /// <param name="Latest">Neueste Version, leer = unbekannt.</param>
 /// <param name="Link">Seite, auf der es weitergeht.</param>
 public sealed record UpdateRow(string Key, [property: AsIs] string Name, string Text, [property: AsIs] string Installed, [property: AsIs] string Latest, string State, string Note = "", string Link = "");
@@ -28,18 +28,56 @@ public sealed class UpdateChecks(IHttpClientFactory http, IServiceScopeFactory s
 {
     private const string Key = "upkeep.updates", PostgresVersions = "https://www.postgresql.org/versions.json";
     public const string Releases = "https://github.com/" + AgentSource.DefaultRepository + "/releases";
+    private const string ExtensionKey = "extension:", AgentWaits = "Die neue Version liegt bereit und muss noch freigegeben werden.";
+    private static readonly Comparer<string> Order = Comparer<string>.Create(UpdateSignature.CompareVersions);
     private readonly SemaphoreSlim _busy = new(1, 1);
     public bool Busy => _busy.CurrentCount == 0;
 
+    /// <summary>
+    /// Das Ergebnis der letzten Suche, verglichen mit dem, was jetzt läuft: Installierte Versionen und der Stand der Datenquellen kommen immer frisch (ab 0.96.0).
+    /// Bis dahin blieb beides so stehen, wie es bei der Suche war.
+    /// </summary>
     public async Task<UpdateReport?> LastAsync(BastionDbContext db, CancellationToken ct)
     {
-        try
-        {
-            var report = await db.Settings.AsNoTracking().Where(s => s.Key == Key).Select(s => s.Value).FirstOrDefaultAsync(ct) is { } json ? JsonSerializer.Deserialize<UpdateReport>(json) : null;
-            // Seitdem installiert.
-            return report is { Bastion: { } b } && UpdateSignature.CompareVersions(b, AppInfo.Version) <= 0 ? null : report;
-        }
+        UpdateReport? report;
+        try { report = await db.Settings.AsNoTracking().Where(s => s.Key == Key).Select(s => s.Value).FirstOrDefaultAsync(ct) is { } json ? JsonSerializer.Deserialize<UpdateReport>(json) : null; }
         catch (JsonException) { return null; }
+        if (report is null) return null;
+        var releases = await ReleasesAsync(db, ct);
+        var (agent, newest) = (Released(releases), releases.Select(r => r.Version).OrderDescending(Order).FirstOrDefault() ?? "");
+        var postgres = await PostgresVersionAsync(db, ct);
+        var rows = new List<UpdateRow>();
+        foreach (var row in report.Rows)
+        {
+            if (row.Key.StartsWith(ExtensionKey, StringComparison.Ordinal))
+            {
+                // Entfernte Erweiterungen fallen weg.
+                if (catalog.All.FirstOrDefault(e => ExtensionKey + e.State.Id == row.Key) is { } e) rows.Add(Now(row, e.State.Version));
+                continue;
+            }
+            rows.Add(row.Key switch
+            {
+                "bastion" => Now(row, AppInfo.Version),
+                "agent" => row.State is "off" or "error" ? row with { Installed = agent } : Now(row with { Latest = newest }, agent, AgentWaits),
+                "connect" => row with { Installed = connect.Version ?? "", Latest = connect.Version ?? "", State = connect.Version is null ? "off" : "ok" },
+                "postgresql" => Now(row, postgres),
+                "rustdesk" => row with { Installed = rustDesk.Current.Version, State = row.State is not ("ok" or "update") ? row.State : RustDeskVersions.IsNewer(row.Latest, rustDesk.Current.Version) ? "update" : "ok" },
+                "vulnerabilities" => await VulnerabilitiesAsync(db, ct),
+                "geo" => Geo(),
+                _ => row,
+            });
+        }
+        return report with { Bastion = report.Bastion is { } b && UpdateSignature.CompareVersions(b, AppInfo.Version) > 0 ? b : null, Rows = rows };
+    }
+
+    /// <summary>Vergleicht die zuletzt gefundene Version mit der, die jetzt läuft.</summary>
+    /// <param name="note">Hinweis, wenn erst durch den Vergleich ein Update daraus wird.</param>
+    internal static UpdateRow Now(UpdateRow row, string installed, string note = "")
+    {
+        if (row.State is not ("ok" or "update") || row.Latest.Length == 0 || installed.Length == 0) return row with { Installed = installed };
+        if (UpdateSignature.CompareVersions(row.Latest, installed) > 0) return row with { Installed = installed, State = "update", Note = row.State == "update" && row.Note.Length > 0 ? row.Note : note };
+        // Seit der Suche aktualisiert, vielleicht sogar auf eine Version, die es damals noch nicht gab.
+        return row with { Installed = installed, Latest = installed, State = "ok", Note = row.State == "ok" ? row.Note : "" };
     }
 
     /// <returns>null, wenn schon eine Suche läuft.</returns>
@@ -67,7 +105,7 @@ public sealed class UpdateChecks(IHttpClientFactory http, IServiceScopeFactory s
                     var found = rustDesk.State.Found?.Version ?? "";
                     return (found, RustDeskVersions.IsNewer(found, rustDesk.Current.Version) ? "update" : "ok", "", "/settings/rustdesk");
                 }),
-                Task.FromResult(Vulnerabilities()), Task.FromResult(Geo()));
+                RefreshAsync(ct), Task.FromResult(Geo(refresh: true)));
             var all = rows.ToList();
             all.InsertRange(4, await ExtensionsAsync(ct));
             var report = new UpdateReport(time.GetUtcNow(), bastion, all);
@@ -104,29 +142,33 @@ public sealed class UpdateChecks(IHttpClientFactory http, IServiceScopeFactory s
     }
 
     internal static string? Newest(IEnumerable<AgentSource.GitHubRelease> releases)
-        => releases.Where(r => !r.Draft && !r.Prerelease && r.TagName.StartsWith('v') && UpdaterFiles.IsVersion(r.TagName[1..])).Select(r => r.TagName[1..]).OrderDescending(Comparer<string>.Create(UpdateSignature.CompareVersions)).FirstOrDefault();
+        => releases.Where(r => !r.Draft && !r.Prerelease && r.TagName.StartsWith('v') && UpdaterFiles.IsVersion(r.TagName[1..])).Select(r => r.TagName[1..]).OrderDescending(Order).FirstOrDefault();
+
+    private static Task<List<AgentReleaseEntity>> ReleasesAsync(BastionDbContext db, CancellationToken ct) => db.AgentReleases.AsNoTracking().Where(r => r.Kind == AgentReleaseEntity.AgentKind).ToListAsync(ct);
+    private static string Released(IEnumerable<AgentReleaseEntity> releases) => releases.Where(r => r.ReleasedUtc is not null).Select(r => r.Version).OrderDescending(Order).FirstOrDefault() ?? AppInfo.AgentVersion;
 
     private async Task<UpdateRow> AgentAsync(CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
-        var order = Comparer<string>.Create(UpdateSignature.CompareVersions);
-        async Task<List<AgentReleaseEntity>> AllAsync() => await db.AgentReleases.AsNoTracking().Where(r => r.Kind == AgentReleaseEntity.AgentKind).ToListAsync(ct);
-        var installed = (await AllAsync()).Where(r => r.ReleasedUtc is not null).Select(r => r.Version).OrderDescending(order).FirstOrDefault() ?? AppInfo.AgentVersion;
+        var installed = Released(await ReleasesAsync(db, ct));
         return await One("agent", "Agent", "Freigegebene Version für die Geräte", installed, async () =>
         {
             if (!agents.Settings.Enabled) return ("", "off", "Die Suche nach Agents ist ausgeschaltet.", "/settings/agent-version");
             await agents.CheckAsync(ct);
-            var latest = (await AllAsync()).Select(r => r.Version).OrderDescending(order).FirstOrDefault() ?? installed;
-            return UpdateSignature.CompareVersions(latest, installed) > 0 ? (latest, "update", "Die neue Version liegt bereit und muss noch freigegeben werden.", "/settings/agent-version") : (latest, "ok", "", "/settings/agent-version");
+            var latest = (await ReleasesAsync(db, ct)).Select(r => r.Version).OrderDescending(Order).FirstOrDefault() ?? installed;
+            return UpdateSignature.CompareVersions(latest, installed) > 0 ? (latest, "update", AgentWaits, "/settings/agent-version") : (latest, "ok", "", "/settings/agent-version");
         });
     }
+
+    private static async Task<string> PostgresVersionAsync(BastionDbContext db, CancellationToken ct)
+        => (await db.Database.SqlQuery<string>($"select current_setting('server_version') as \"Value\"").FirstAsync(ct)).Split(' ')[0];
 
     private async Task<UpdateRow> PostgresAsync(CancellationToken ct)
     {
         string installed;
         await using (var scope = scopes.CreateAsyncScope())
-            installed = (await scope.ServiceProvider.GetRequiredService<BastionDbContext>().Database.SqlQuery<string>($"select current_setting('server_version') as \"Value\"").FirstAsync(ct)).Split(' ')[0];
+            installed = await PostgresVersionAsync(scope.ServiceProvider.GetRequiredService<BastionDbContext>(), ct);
         return await One("postgresql", "PostgreSQL", "Datenbank, eigener Container", installed, async () =>
         {
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -157,22 +199,38 @@ public sealed class UpdateChecks(IHttpClientFactory http, IServiceScopeFactory s
         foreach (var e in catalog.All)
         {
             var newer = extensions.Newer(e.State.Id) is { } v && UpdateSignature.CompareVersions(v, e.State.Version) > 0 ? v : null;
-            rows.Add(new("extension:" + e.State.Id, e.State.Name, "Erweiterung", e.State.Version, newer ?? e.State.Version, newer is null ? "ok" : "update", "", "/settings/extensions"));
+            rows.Add(new(ExtensionKey + e.State.Id, e.State.Name, "Erweiterung", e.State.Version, newer ?? e.State.Version, newer is null ? "ok" : "update", "", "/settings/extensions"));
         }
         if (errors.Count > 0) rows.Add(new("extensions", "GitHub", "Hinterlegte Repositorys der Erweiterungen", "", "", "error", string.Join(" ", errors.Take(3)), "/settings/extensions"));
         return rows;
     }
 
-    private UpdateRow Vulnerabilities()
+    private async Task<UpdateRow> RefreshAsync(CancellationToken ct)
     {
-        if (!vulnerabilities.Enabled) return new("vulnerabilities", "CVE", "Schwachstellen-Daten", "", "", "off", "Das Laden der Schwachstellen-Daten ist ausgeschaltet.", "/settings/data#schwachstellen");
-        vulnerabilities.Refresh();
-        return new("vulnerabilities", "CVE", "Schwachstellen-Daten", "", "", "loading", "Neue Einträge lädt Bastion jetzt im Hintergrund.", "/settings/data#schwachstellen");
+        if (vulnerabilities.Enabled) vulnerabilities.Refresh();
+        await using var scope = scopes.CreateAsyncScope();
+        return await VulnerabilitiesAsync(scope.ServiceProvider.GetRequiredService<BastionDbContext>(), ct);
     }
 
-    private UpdateRow Geo()
+    private async Task<UpdateRow> VulnerabilitiesAsync(BastionDbContext db, CancellationToken ct)
     {
-        geo.Refresh();
-        return new("geo", "DB-IP, GeoNames", "Standortdaten für die Weltkarte", geo.Sources.Max(s => s.Month) is { } m ? $"{m:MM.yyyy}" : "", "", "loading", "Eine neuere Ausgabe lädt Bastion jetzt im Hintergrund.", "/settings/map");
+        var row = new UpdateRow("vulnerabilities", "CVE", "Schwachstellen-Daten", "", "", "off", "Das Laden der Schwachstellen-Daten ist ausgeschaltet.", "/settings/data#schwachstellen");
+        if (!vulnerabilities.Enabled) return row;
+        var feeds = await db.VulnFeeds.AsNoTracking().OrderBy(f => f.Id).ToListAsync(ct);
+        var loaded = feeds.Max(f => f.FetchedUtc) is { } at ? $"{TimeZoneInfo.ConvertTime(at, TimeZoneInfo.Local):dd.MM.yyyy, HH:mm}" : "";
+        return Data(row, loaded, vulnerabilities.Busy, [.. feeds.Where(f => f.Error is not null).Select(f => $"{VulnFeeds.Label(f.Key)}: {f.Error}")]);
     }
+
+    private UpdateRow Geo(bool refresh = false)
+    {
+        if (refresh) geo.Refresh();
+        var sources = geo.Sources.Where(s => s.On).ToList();
+        return Data(new("geo", "DB-IP, GeoNames", "Standortdaten für die Weltkarte", "", "", "", "", "/settings/map"), sources.Max(s => s.Month) is { } m ? $"{m:MM.yyyy}" : "", geo.Busy, [.. sources.Where(s => s.Error is not null).Select(s => $"{s.From}: {s.Error}")]);
+    }
+
+    /// <summary>Stand einer Datenquelle: lädt gerade, Fehler oder geladen.</summary>
+    /// <param name="loaded">Stand der Daten, leer = noch nie geladen.</param>
+    internal static UpdateRow Data(UpdateRow row, string loaded, bool busy, IReadOnlyList<string> errors) => busy ? row with { Installed = loaded, State = "loading", Note = "Neue Daten lädt Bastion gerade im Hintergrund." }
+        : errors.Count > 0 ? row with { Installed = loaded, State = "error", Note = string.Join(" ", errors.Take(2)) + (errors.Count > 2 ? $" Dazu {errors.Count - 2} weitere." : "") }
+        : loaded.Length == 0 ? row with { State = "waiting", Note = "" } : row with { Installed = loaded, Latest = loaded, State = "ok", Note = "" };
 }

@@ -11,11 +11,15 @@ namespace Bastion.Server.Branding;
 /// <param name="Color">#rrggbb.</param>
 /// <param name="AgentTitle">Titel des Agent-Fensters und Text am Symbol neben der Uhr.</param>
 /// <param name="Opacity">Deckkraft des Anmeldefensters in Prozent.</param>
-public sealed record BrandTexts(string Name = "", string Subtitle = "", string Color = "", string AgentTitle = "", string AgentSubtitle = "", int Opacity = BrandTexts.Solid)
+/// <param name="BackDark">Hintergrundfarbe im dunklen Design (ab 0.96.0), #rrggbb.</param>
+/// <param name="BackLight">Hintergrundfarbe im hellen Design.</param>
+public sealed record BrandTexts(string Name = "", string Subtitle = "", string Color = "", string AgentTitle = "", string AgentSubtitle = "", int Opacity = BrandTexts.Solid,
+    string BackDark = "", string BackLight = "")
 {
     public const int Solid = 100, MinOpacity = 40, MaxName = 40, MaxSubtitle = 60;
 
-    public BrandTexts Clean() => new(Line(Name, MaxName), Line(Subtitle, MaxSubtitle), CompanyData.CleanColor(Color), Line(AgentTitle, MaxName), Line(AgentSubtitle, MaxSubtitle), Math.Clamp(Opacity, MinOpacity, Solid));
+    public BrandTexts Clean() => new(Line(Name, MaxName), Line(Subtitle, MaxSubtitle), CompanyData.CleanColor(Color), Line(AgentTitle, MaxName), Line(AgentSubtitle, MaxSubtitle), Math.Clamp(Opacity, MinOpacity, Solid),
+        CompanyData.CleanColor(BackDark), CompanyData.CleanColor(BackLight));
 
     private static string Line(string? text, int max) => Validation.Clean(string.Join(' ', (text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)), max);
 }
@@ -26,7 +30,7 @@ public sealed record BrandImage(string Type, byte[] Data, string Hash);
 /// <summary>Name, Farbe und Logo der eigenen Firma für Weboberfläche, Agent und Anmeldeseite (ab 0.70.3).</summary>
 public sealed class BrandSettings
 {
-    public const string DefaultName = "Bastion RMM", DefaultSubtitle = "Konsole", DefaultAgentTitle = "Bastion Agent", DefaultColor = "#14b8a6", DefaultLogo = "/img/logo.svg";
+    public const string DefaultName = "Bastion RMM", DefaultSubtitle = "Konsole", DefaultAgentTitle = "Bastion Agent", DefaultColor = "#14b8a6", DefaultBackDark = "#0b0e10", DefaultBackLight = "#f4f6f7", DefaultLogo = "/img/logo.svg";
     private const string Key = "branding";
     /// <summary>Größere Logos bekommt das Gerät nicht, sie gehen mit jeder Verbindung hinaus.</summary>
     public const int MaxDeviceLogo = 300 * 1024;
@@ -45,12 +49,14 @@ public sealed class BrandSettings
     /// <summary>Logo für einen Hintergrund. Gibt es nur eins von beiden, gilt es überall.</summary>
     public string Logo(bool dark) => Url(dark ? BrandImages.LogoDark : BrandImages.LogoLight) ?? Url(dark ? BrandImages.LogoLight : BrandImages.LogoDark) ?? DefaultLogo;
 
-    /// <summary>Farben für die Seite, leer ohne eigene Farbe.</summary>
+    /// <summary>Farben für die Seite, leer ohne eigene Farben.</summary>
     public string Css
     {
         get
         {
-            var css = Texts.Color.Length == 0 ? "" : $":root,[data-theme=\"dark\"]{{{BrandColors.Dark(Texts.Color).Css}}}[data-theme=\"light\"]{{{BrandColors.Light(Texts.Color).Css}}}";
+            // Beide Schemas immer zusammen: Was im dunklen steht, gilt über :root sonst auch im hellen.
+            string dark = BrandColors.Css(true, Texts.Color, Texts.BackDark), light = BrandColors.Css(false, Texts.Color, Texts.BackLight);
+            var css = (dark.Length == 0 ? "" : $":root:not([data-theme=\"light\"]),[data-theme=\"dark\"]{{{dark}}}") + (light.Length == 0 ? "" : $"[data-theme=\"light\"]{{{light}}}");
             if (Url(BrandImages.Login) is { } image) css += $"body.public{{--login-image:url(\"{image}\");--login-solid:{Texts.Opacity}%}}";
             return css;
         }
@@ -137,7 +143,7 @@ public sealed class BrandSettings
         return JsonSerializer.Serialize(new
         {
             name = Name, short_name = Texts.Name.Length > 0 ? Name : "Bastion", description = Languages.Texts.Say("Fernwartung und Geräteverwaltung"), id = "/", start_url = "/", scope = "/", display = "standalone",
-            background_color = "#0f1418", theme_color = ThemeColor, lang = Languages.Texts.Current.Language.Code, icons,
+            background_color = BrandColors.DarkSurface(Texts.BackDark)?.App ?? "#0f1418", theme_color = ThemeColor, lang = Languages.Texts.Current.Language.Code, icons,
         }, JsonSerializerOptions.Web);
     }
 

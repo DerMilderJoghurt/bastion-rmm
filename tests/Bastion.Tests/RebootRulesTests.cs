@@ -49,6 +49,9 @@ public class RebootRulesTests
         Assert.True(settings.Overdue(now.AddHours(-9), "0.72.0", now));
         Assert.True(settings.Overdue(now.AddHours(-3), "0.71.0", now));
         Assert.True(settings.Overdue(null, "0.72.0", now));
+        InventoryState After(double lastHours, double connectedMinutes) => settings.StateOf(now.AddHours(-lastHours), now.AddMinutes(-connectedMinutes), "0.72.0", now);
+        Assert.Equal([InventoryState.Ready, InventoryState.Soon, InventoryState.Overdue], new[] { After(1, 1), After(9, 5), After(9, 7) });
+        Assert.Equal(InventoryState.Soon, settings.StateOf(null, now, "0.72.0", now));
         Assert.Equal(["Alle 15 Minuten", "Jede Stunde", "Alle 4 Stunden", "Einmal am Tag"], new[] { 15, 60, 240, 1440 }.Select(InventorySettings.Text));
         Assert.Equal([60, 60, 5, 1440, 15], new[] { null, new ServerInfoDto("", ""), new("", "", null, 0), new("", "", null, 99999), new("", "", null, 15) }.Select(Bastion.Agent.Services.AgentConnectionService.IntervalOf));
     }

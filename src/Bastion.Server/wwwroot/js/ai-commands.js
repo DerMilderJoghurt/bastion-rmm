@@ -1,0 +1,150 @@
+// Seite „KI-Befehle“ (ab 0.96.0). Ausführen am Gerät: ai-command-run.js.
+(() => {
+    'use strict';
+    const table = document.querySelector('[data-ac-list]');
+    if (!table) return;
+    const { el, call } = window.bastionDom, body = table.tBodies[0], rows = [...body.querySelectorAll('tr[data-id]')], canManage = !!table.querySelector('th.sel');
+    const commands = new Map(JSON.parse(document.getElementById('ai-commands').textContent).map(c => [c.id, c]));
+    const search = document.querySelector('[data-ac-q]'), empty = body.querySelector('[data-ac-empty]'), total = document.querySelector('[data-ac-count]');
+    const Saved = 'bastion-saved:' + location.pathname;
+    const reload = text => { try { sessionStorage.setItem(Saved, text); } catch { } location.replace(location.pathname); };
+    async function post(handler, values) {
+        try {
+            const r = await call('/ai-commands?handler=' + handler, values);
+            if (!r.ok) bastionToast(r.message, 'error');
+            return r;
+        } catch (e) { bastionToast(e.message, 'error'); return { ok: false }; }
+    }
+
+    function apply() {
+        const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        let shown = 0;
+        for (const tr of rows) { const hit = words.every(w => tr.dataset.find.includes(w)); tr.hidden = !hit; if (hit) shown++; }
+        empty.hidden = shown > 0;
+        total.textContent = shown === rows.length ? `${shown} ${shown === 1 ? 'KI-Befehl' : 'KI-Befehle'}` : `${shown} von ${rows.length}`;
+    }
+    search.addEventListener('input', apply);
+
+    // ---- KI-Freigabe ----
+    const Warning = 'Skript und Ausgabe gehen damit an das KI-Programm, das du mit Bastion verbunden hast.';
+    /** Fragt nur beim Freigeben. list = [{ name, changes }] */
+    function askRelease(list) {
+        const changing = list.filter(c => c.changes).length;
+        const effect = list.length === 1 ? (changing ? 'Die KI kann diesen Befehl vorschlagen. Er läuft jedes Mal erst nach deinem Ja.' : 'Die KI darf diesen Befehl auf deinen Geräten sofort ausführen, ohne dich zu fragen.')
+            : !changing ? 'Die KI darf diese Befehle auf deinen Geräten sofort ausführen, ohne dich zu fragen.' : changing === list.length ? 'Die KI kann diese Befehle vorschlagen. Sie laufen jedes Mal erst nach deinem Ja.'
+                : 'Befehle mit „Nur lesen“ darf die KI sofort ausführen, ohne dich zu fragen. Alle anderen laufen erst nach deinem Ja.';
+        return bastionConfirm(`${bastionSay(effect)} ${bastionSay(Warning)}`, { title: list.length === 1 ? `„${list[0].name}“ für die KI freigeben?` : `${list.length} KI-Befehle freigeben?`, ok: 'Freigeben' });
+    }
+    async function release(list, on) {
+        const back = () => { for (const tr of list) tr.querySelector('[data-ac-ai]').checked = tr.dataset.ai === '1'; };
+        if (on && !await askRelease(list.map(tr => ({ name: tr.dataset.name, changes: tr.dataset.changes === '1' })))) { back(); return; }
+        const r = await post('Release', { ids: list.map(tr => tr.dataset.id).join(','), on });
+        if (r.ok) reload(r.message); else back();
+    }
+
+    // ---- Bearbeiten ----
+    const edit = document.querySelector('[data-ac-edit]'), form = edit.querySelector('form'), tabs = [...edit.querySelectorAll('[data-tab]')], scripts = [...edit.querySelectorAll('[data-ac-script]')];
+    const shell = edit.querySelector('[data-ac-shell]'), bash = edit.querySelector('[data-ac-bash]');
+    let current = null, tab = 'windows';
+    function dots() { for (const b of tabs) b.classList.toggle('filled', !!form.elements[b.dataset.tab].value.trim()); }
+    function show(name) {
+        tab = name;
+        for (const b of tabs) { b.classList.toggle('on', b.dataset.tab === name); b.setAttribute('aria-selected', b.dataset.tab === name); }
+        for (const t of scripts) t.hidden = t.dataset.acScript !== name;
+        (shell.closest('.asg-combo') ?? shell).hidden = name !== 'windows';
+        bash.hidden = name === 'windows';
+    }
+    for (const b of tabs) b.addEventListener('click', () => show(b.dataset.tab));
+    for (const t of scripts) t.addEventListener('input', dots);
+    function open(c, copy) {
+        current = copy ? null : c;
+        form.reset();
+        const f = form.elements;
+        if (c) {
+            f.name.value = copy ? `${c.name} (${bastionSay('Kopie')})`.slice(0, 100) : c.name;
+            [f.description.value, f.seconds.value, f.aiAllowed.checked] = [c.description, c.seconds, !copy && c.aiAllowed];
+            for (const k of ['windows', 'linux', 'mac']) f[k].value = c[k];
+        } else f.seconds.value = 60;
+        f.changes.value = String(c ? c.changes : true);
+        if (shell.bastionSet) shell.bastionSet(c?.windowsShell || 'powershell'); else shell.value = c?.windowsShell || 'powershell';
+        edit.querySelector('[data-ac-title]').textContent = current ? c.name : bastionSay('Neuer KI-Befehl');
+        dots(); show(['windows', 'linux', 'mac'].find(k => f[k].value) ?? 'windows');
+        edit.showModal();
+        if (!current && canManage) f.name.focus();
+    }
+    form.addEventListener('submit', async e => {
+        e.preventDefault();
+        const f = form.elements, values = { name: f.name.value, description: f.description.value, windowsShell: shell.value, windows: f.windows.value, linux: f.linux.value, mac: f.mac.value, changes: f.changes.value, seconds: f.seconds.value, aiAllowed: f.aiAllowed.checked };
+        // Ist der Befehl schon freigegeben und liest nur, zählt eine Änderung nicht als neue Freigabe. Wird aus „Ändert etwas“ aber „Nur lesen“, läuft er künftig ohne Rückfrage.
+        const looser = current?.aiAllowed && current.changes && values.changes === 'false';
+        if (values.aiAllowed && (!current?.aiAllowed || looser) && !await askRelease([{ name: values.name, changes: values.changes === 'true' }])) return;
+        const r = current ? await post('Save', { id: current.id, ...values }) : await post('Create', values);
+        if (r.ok) { edit.close(); reload(r.message); }
+    });
+    edit.querySelector('[data-close]').addEventListener('click', () => edit.close());
+    document.querySelector('[data-ac-new]')?.addEventListener('click', () => open(null));
+
+    // ---- Zeilen ----
+    const gone = list => list.some(tr => tr.dataset.ai === '1') ? 'Die KI kann danach nicht mehr darauf zugreifen. Frühere Ausführungen bleiben im Activity Feed.' : 'Frühere Ausführungen bleiben im Activity Feed.';
+    const actions = {
+        open: tr => open(commands.get(tr.dataset.id)),
+        copy: tr => open(commands.get(tr.dataset.id), true),
+        release: tr => release([tr], tr.dataset.ai !== '1'),
+        delete: async tr => {
+            if (!await bastionConfirm(gone([tr]), { title: `„${tr.dataset.name}“ löschen?`, ok: 'Löschen', danger: true })) return;
+            const r = await post('Delete', { ids: tr.dataset.id });
+            if (r.ok) reload(r.message);
+        },
+    };
+    if (canManage) {
+        const bulk = bastionBulk(table, {
+            one: 'KI-Befehl', many: 'KI-Befehle', text: gone, final: true, reload: true, remove: tr => post('Delete', { ids: tr.dataset.id }),
+            actions: [{ label: 'Für die KI freigeben', run: list => release(list, true), when: list => list.some(tr => tr.dataset.ai !== '1') }, { label: 'KI-Freigabe ausschalten', run: list => release(list, false), when: list => list.some(tr => tr.dataset.ai === '1') }],
+        });
+        for (const tr of rows) tr.prepend(bulk.cell(tr.dataset.id, tr.dataset.name, tr));
+    }
+    table.addEventListener('click', e => { const b = e.target.closest('[data-ac-act]'); if (b) actions[b.dataset.acAct](b.closest('tr')); });
+    table.addEventListener('change', e => { if (e.target.matches('[data-ac-ai]')) release([e.target.closest('tr')], e.target.checked); });
+    table.addEventListener('contextmenu', e => {
+        const tr = e.target.closest('tr[data-id]');
+        if (!tr || e.shiftKey) return;
+        e.preventDefault();
+        const item = window.bastionMenu.item;
+        window.bastionMenu(e.clientX, e.clientY, tr.dataset.name, [
+            item('open', 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', canManage ? 'Bearbeiten' : 'Ansehen') + (canManage ? item('copy', 'M9 9h11v11H9zM5 15H4V4h11v1', 'Duplizieren') + item('release', 'M12 3v9M6.500 6.500a8 8 0 1 0 11 0', tr.dataset.ai === '1' ? 'KI-Freigabe ausschalten' : 'Für die KI freigeben') : ''),
+            canManage ? item('delete', 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', 'Löschen', '', 'danger') : '',
+        ], act => actions[act](tr));
+    });
+
+    // ---- Vorlagen ----
+    const pick = document.querySelector('[data-ac-pick]');
+    if (pick) {
+        const Os = { windows: 'Windows', linux: 'Linux', macos: 'macOS' }, templates = JSON.parse(document.getElementById('ai-templates').textContent);
+        const list = pick.querySelector('[data-ac-list-templates]'), all = pick.querySelector('[data-ac-all]'), ok = pick.querySelector('[type=submit]'), note = pick.querySelector('[data-ac-picked]');
+        const boxes = () => [...list.querySelectorAll('input:not(:disabled)')], chosen = () => boxes().filter(b => b.checked);
+        const sync = () => { const n = chosen().length, of = boxes().length; ok.disabled = !n; note.textContent = n ? `${n} ausgewählt` : ''; all.checked = n > 0 && n === of; all.indeterminate = n > 0 && n < of; all.disabled = !of; };
+        for (const t of templates) {
+            const box = el('input'), scriptOf = (name, text) => text && [el('small', 'muted', name), el('pre', 'ac-code', text)];
+            box.type = 'checkbox'; box.value = t.key; box.disabled = t.known;
+            const more = el('details', null, el('summary', 'muted fine', 'Skript ansehen'), ...[scriptOf('Windows', t.windows), scriptOf('Linux', t.linux), scriptOf('macOS', t.mac)].flat());
+            list.append(el('div', 'ac-template' + (t.known ? ' known' : ''), el('label', null, box, el('span', null, el('strong', null, t.name), el('small', 'muted', t.description))),
+                el('span', 'ac-tags', t.known && el('span', 'badge', 'Schon da'), el('span', 'badge ' + (t.changes ? 'warn' : 'ok'), t.changes ? 'Ändert etwas' : 'Nur lesen'), ...t.platforms.map(p => el('span', 'badge ac-os', Os[p]))), more));
+        }
+        list.addEventListener('change', sync);
+        all.addEventListener('change', () => { for (const b of boxes()) b.checked = all.checked; sync(); });
+        document.querySelector('[data-ac-templates]').addEventListener('click', () => { for (const b of boxes()) b.checked = false; sync(); pick.showModal(); });
+        pick.querySelector('[data-close]').addEventListener('click', () => pick.close());
+        pick.querySelector('form').addEventListener('submit', async e => {
+            e.preventDefault();
+            const r = await post('Templates', { keys: chosen().map(b => b.value).join(',') });
+            if (r.ok) { pick.close(); reload(r.message); }
+        });
+    }
+
+    let saved = null;
+    try { saved = sessionStorage.getItem(Saved); sessionStorage.removeItem(Saved); } catch { }
+    if (saved) addEventListener('load', () => bastionToast(saved, 'ok'));
+    apply();
+    const wanted = commands.get(new URLSearchParams(location.search).get('open'));
+    if (wanted) addEventListener('load', () => open(wanted));
+})();

@@ -12,13 +12,22 @@
 <link rel="stylesheet" href="~/lib/xterm/xterm.css" asp-append-version="true" />
 
 <div class="term" data-shell data-session="@Model.SessionId.ToString("N")" data-windows="@(Model.Windows ? "1" : "0")"
-     data-user="@(Model.UserSession?.ToString() ?? "")">
+     data-user="@(Model.UserSession?.ToString() ?? "")" data-device="@Model.Device.Id" data-shell-kind="@current.Item1">
     <div class="remote-bar">
         <svg class="term-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9l3 3-3 3M12 15h5" /></svg>
         <strong class="remote-host">@Data(Model.Device.Hostname)</strong>
         <span class="badge">@(Model.Container is { } cId ? $"Proxmox-Container {cId}" : current.Item2)</span>
         <span class="badge" data-shell-as>@(Model.UserSession is { } us ? $"Benutzer (Sitzung {us})" : Model.Windows ? "SYSTEM" : "root")</span>
         <span class="remote-spacer"></span>
+        @if (Model.CanCommands)
+        {
+            <details class="remote-menu" data-shell-commands>
+                <summary class="icon-button" data-tip="KI-Befehl einfügen" aria-label="KI-Befehl einfügen">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5 13.8 11.3 12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" /></svg>
+                </summary>
+                <div class="remote-popover term-menu shell-commands"><div class="term-menu-head">KI-Befehl einfügen</div><div data-shell-command-list><span class="menu-item disabled">Wird geladen …</span></div></div>
+            </details>
+        }
         <button type="button" class="icon-button" data-shell-restart data-tip="Shell neu starten" aria-label="Shell neu starten">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg>
         </button>

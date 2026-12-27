@@ -77,6 +77,8 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<ToolReleaseEntity> ToolReleases => Set<ToolReleaseEntity>();
     public DbSet<DeviceToolEntity> DeviceTools => Set<DeviceToolEntity>();
     public DbSet<SpeedTestEntity> SpeedTests => Set<SpeedTestEntity>();
+    public DbSet<AiCommandEntity> AiCommands => Set<AiCommandEntity>();
+    public DbSet<AiCommandRunEntity> AiCommandRuns => Set<AiCommandRunEntity>();
     public DbSet<InstallFailureEntity> InstallFailures => Set<InstallFailureEntity>();
     public DbSet<FavoriteEntity> Favorites => Set<FavoriteEntity>();
     public DbSet<VmLinkEntity> VmLinks => Set<VmLinkEntity>();
@@ -151,6 +153,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.ToTable("mibs");
             e.HasKey(x => x.Module);
             e.Property(x => x.Module).HasMaxLength(128);
+            e.Property(x => x.Category).HasMaxLength(60);
             e.Property(x => x.FileName).HasMaxLength(200);
             e.Property(x => x.UploadedBy).HasMaxLength(100);
         });
@@ -659,6 +662,30 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.GuestId).HasMaxLength(64);
             e.Property(x => x.GuestName).HasMaxLength(200);
             e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<AiCommandEntity>(e =>
+        {
+            e.ToTable("ai_commands");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.Name).IsUnique();
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.Property(x => x.WindowsShell).HasMaxLength(16);
+            e.Property(x => x.CreatedBy).HasMaxLength(64);
+            e.Property(x => x.UpdatedBy).HasMaxLength(64);
+        });
+        modelBuilder.Entity<AiCommandRunEntity>(e =>
+        {
+            e.ToTable("ai_command_runs");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.AgentId, x.StartedUtc });
+            e.HasIndex(x => x.StartedUtc);
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.Shell).HasMaxLength(16);
+            e.Property(x => x.Actor).HasMaxLength(64);
+            e.Property(x => x.Problem).HasMaxLength(1000);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<AiCommandEntity>().WithMany().HasForeignKey(x => x.CommandId).OnDelete(DeleteBehavior.SetNull);
         });
         modelBuilder.Entity<InstallFailureEntity>(e =>
         {

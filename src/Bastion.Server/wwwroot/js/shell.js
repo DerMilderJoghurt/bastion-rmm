@@ -157,6 +157,44 @@
     document.addEventListener('click', ev => { if (menu.open && !menu.contains(ev.target)) menu.open = false; });
     menu.addEventListener('toggle', () => { if (!menu.open) term.focus(); });
 
+    // KI-Befehle (ab 0.96.0) landen als Text in der Shell und laufen erst mit Enter.
+    const picker = $('[data-shell-commands]');
+    if (picker) {
+        const kind = root.dataset.shellKind, list = $('[data-shell-command-list]'), own = windows ? (kind === 'cmd' ? 'cmd' : 'powershell') : 'bash';
+        const note = text => { const s = document.createElement('span'); s.className = 'menu-item disabled'; s.textContent = text; list.replaceChildren(s); };
+        /** Mehrere Zeilen als ein Block, damit nicht schon die erste losläuft. In Klammern beendet „exit“ unter Linux nicht gleich die ganze Shell. */
+        function block(script) {
+            if (own === 'bash') return script.includes('\n') || /\bexit\b/.test(script) ? `(\n${script}\n)` : script;
+            if (!script.includes('\n')) return script;
+            if (own === 'powershell') return `& {\n${script}\n}`;
+            const lines = script.split('\n').map(l => l.trim()).filter(l => l && !/^(rem\b|::|@echo off$)/i.test(l));
+            // Sprungmarken, Klammern und %%-Schleifen gehen in der Eingabeaufforderung nur aus einer Datei.
+            return lines.some(l => /^:|\bgoto\b|\bsetlocal\b|%%|[()]|\^$/i.test(l)) ? null : lines.join(' & ');
+        }
+        let loaded = false;
+        picker.addEventListener('toggle', async () => {
+            if (!picker.open) { term.focus(); return; }
+            if (loaded) return;
+            try {
+                const r = await fetch(`/ai-commands?handler=Device&agent=${root.dataset.device}`, { cache: 'no-store', headers: { Accept: 'application/json' } });
+                if (!r.ok) throw new Error(r.status === 403 ? 'Keine Berechtigung.' : `Fehler ${r.status}`);
+                const { commands } = await r.json();
+                loaded = true;
+                if (!commands.length) { note('Für dieses Betriebssystem gibt es noch keinen KI-Befehl.'); return; }
+                list.replaceChildren(...commands.map(c => {
+                    const b = document.createElement('button'), name = document.createElement('span'), more = document.createElement('small'), text = c.shell === own ? block(c.script) : null;
+                    b.type = 'button'; b.className = 'menu-item'; name.textContent = c.name; more.className = 'muted';
+                    more.textContent = text !== null ? c.description : c.shell === own ? 'Geht nur über „KI-Befehl ausführen“ am Gerät' : c.shell === 'cmd' ? 'Nur für die Eingabeaufforderung' : 'Nur für PowerShell';
+                    b.disabled = text === null;
+                    b.addEventListener('click', () => { picker.open = false; term.paste(text); term.focus(); });
+                    b.append(name, more);
+                    return b;
+                }));
+            } catch (e) { note(e.message); }
+        });
+        document.addEventListener('click', ev => { if (picker.open && !picker.contains(ev.target)) picker.open = false; });
+    }
+
     $('[data-shell-restart]').addEventListener('click', () => { exited = false; send(T.Restart); term.focus(); });
     $('[data-shell-close]').addEventListener('click', () => {
         closedByUser = true; ws?.close(1000);
