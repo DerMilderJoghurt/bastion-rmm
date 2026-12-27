@@ -18,8 +18,10 @@ public sealed class McpClientEntity
 public sealed class McpConnectionEntity
 {
     public Guid Id { get; set; }
-    /// <summary>Steht im Activity Feed, deshalb eindeutig.</summary>
+    /// <summary>Vergibt der Benutzer (ab 0.95.2). Steht im Activity Feed, deshalb eindeutig.</summary>
     public string Name { get; set; } = "";
+    /// <summary>So nennt sich das Programm selbst (ab 0.95.2). Leer, wenn es vorher verbunden wurde und nicht mehr feststeht.</summary>
+    public string Program { get; set; } = "";
     public string ClientId { get; set; } = "";
     /// <summary>Rechner, zu dem die Zustimmung zurückging, etwa claude.ai.</summary>
     public string Target { get; set; } = "";

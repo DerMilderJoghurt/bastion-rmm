@@ -15,9 +15,12 @@ namespace Bastion.Server.Api;
 /// <summary>Eine erteilte Zustimmung, bis das Programm sie abholt.</summary>
 /// <param name="Challenge">Prüfwert (PKCE, S256): Nur wer die Verbindung begonnen hat, kennt das passende Geheimnis.</param>
 /// <param name="Ip">Adresse des Benutzers, der zugestimmt hat.</param>
-public sealed class McpConsent(string client, string name, string redirect, string challenge, Guid user, Guid role, string ip, DateTimeOffset until)
+public sealed class McpConsent(string client, string program, string name, string redirect, string challenge, Guid user, Guid role, string ip, DateTimeOffset until)
 {
     public string Client { get; } = client;
+    /// <summary>So nennt sich das Programm selbst.</summary>
+    public string Program { get; } = program;
+    /// <summary>So soll die Verbindung heißen.</summary>
     public string Name { get; } = name;
     public string Redirect { get; } = redirect;
     public string Challenge { get; } = challenge;
@@ -53,18 +56,18 @@ public sealed class McpConsents(TimeProvider time)
 }
 
 /// <summary>Ein verbundenes Programm, wie Liste und API es zeigen.</summary>
-public sealed record McpConnectionView(Guid Id, string Name, string Target, string State, Guid UserId, string User, Guid RoleId, string Role, DateTimeOffset CreatedUtc, DateTimeOffset? LastUsedUtc, string LastIp, long Uses, DateTimeOffset? ExpiresUtc, bool DirectChanges);
+public sealed record McpConnectionView(Guid Id, string Name, string Program, string Target, string State, Guid UserId, string User, Guid RoleId, string Role, DateTimeOffset CreatedUtc, DateTimeOffset? LastUsedUtc, string LastIp, long Uses, DateTimeOffset? ExpiresUtc, bool DirectChanges);
 
 /// <summary>Was ein Programm nach dem Verbinden bekommt.</summary>
 public sealed record McpTokens(string Access, string Refresh, int Seconds);
 
 /// <summary>Verbundene KI-Programme (ab 0.95.0): Tokens ausgeben, erneuern, prüfen und trennen.</summary>
-public sealed class McpConnections(BastionDbContext db, AuditLog audit, IDataProtectionProvider protection, TimeProvider time)
+public sealed class McpConnections(BastionDbContext db, UserAccess users, AuditLog audit, IDataProtectionProvider protection, TimeProvider time)
 {
     public const string Marker = "bsa_", RefreshMarker = "bsr_", ClientMarker = "bastion_", UserPrefix = "MCP:";
     public static readonly TimeSpan AccessLifetime = TimeSpan.FromHours(1);
     /// <summary>So lange darf ein Programm unbenutzt bleiben. Mit jeder Erneuerung fängt die Frist neu an.</summary>
-    public const int IdleDays = 30;
+    public const int IdleDays = 30, NameLength = 54;
     /// <summary>Kam die Antwort beim Erneuern nicht an, versucht es das Programm gleich noch einmal mit demselben Token.</summary>
     internal static readonly TimeSpan Grace = TimeSpan.FromSeconds(60);
     private const int MaxClients = 1000, IdBytes = 16;
@@ -85,7 +88,7 @@ public sealed class McpConnections(BastionDbContext db, AuditLog audit, IDataPro
         await PruneAsync(ct);
         var rows = await db.McpConnections.AsNoTracking().Include(c => c.User).Include(c => c.Role).OrderByDescending(c => c.CreatedUtc).Select(c => new { Row = c, Until = c.Tokens.Where(t => t.Refresh && t.UsedUtc == null).Max(t => (DateTimeOffset?)t.ExpiresUtc) }).ToListAsync(ct);
         var now = time.GetUtcNow();
-        return [.. rows.Select(r => new McpConnectionView(r.Row.Id, r.Row.Name, r.Row.Target, StateOf(r.Row, r.Until > now), r.Row.UserId, r.Row.User?.Label ?? "", r.Row.RoleId, r.Row.Role?.Name ?? "", r.Row.CreatedUtc, r.Row.LastUsedUtc, r.Row.LastIp, r.Row.Uses + Pending.GetValueOrDefault(r.Row.Id), r.Until, r.Row.DirectChanges))];
+        return [.. rows.Select(r => new McpConnectionView(r.Row.Id, r.Row.Name, r.Row.Program, r.Row.Target, StateOf(r.Row, r.Until > now), r.Row.UserId, r.Row.User?.Label ?? "", r.Row.RoleId, r.Row.Role?.Name ?? "", r.Row.CreatedUtc, r.Row.LastUsedUtc, r.Row.LastIp, r.Row.Uses + Pending.GetValueOrDefault(r.Row.Id), r.Until, r.Row.DirectChanges))];
     }
 
     public Task<McpConnectionEntity?> FindAsync(Guid id, CancellationToken ct) => db.McpConnections.FirstOrDefaultAsync(c => c.Id == id, ct);
@@ -105,6 +108,28 @@ public sealed class McpConnections(BastionDbContext db, AuditLog audit, IDataPro
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("mcp.direct", Target(connection), on ? "erlaubt" : "nicht mehr erlaubt", ct);
     }
+
+    /// <summary>Gibt der Verbindung einen anderen Namen. Programm und Adresse bleiben daneben stehen, damit er nichts verdeckt.</summary>
+    /// <returns>Was dagegen spricht, oder null.</returns>
+    public async Task<string?> RenameAsync(McpConnectionEntity connection, string? wanted, CancellationToken ct)
+    {
+        // Sonst schriebe es unter einem anderen Namen in den Activity Feed.
+        if (connection.Id == users.ApiKeyId) return "Ein Programm kann sich nicht selbst umbenennen.";
+        if (!(await users.GetAsync(ct)).Covers(await UserAccess.RoleAsync(db, connection.RoleId, ct))) return "Das Programm darf mehr als du. Ändern kann das nur, wer alle Rechte seiner Rolle hat.";
+        var name = CleanName(wanted);
+        if (name.Length == 0) return "Gib der Verbindung einen Namen, zum Beispiel „Claude am Laptop“.";
+        if (name == connection.Name) return null;
+        if (await TakenAsync(name, connection.Id, ct)) return "Eine Verbindung mit diesem Namen gibt es schon.";
+        var before = connection.Name;
+        connection.Name = name;
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("mcp.rename", Target(connection), $"{before} → {name}", ct);
+        return null;
+    }
+
+    internal static string CleanName(string? name) => McpRules.NameOf(name, "", NameLength);
+
+    public Task<bool> TakenAsync(string name, Guid? except, CancellationToken ct) => db.McpConnections.AnyAsync(c => c.Id != except && c.Name.ToLower() == name.ToLower(), ct);
 
     private Task<int> RemoveAsync(Guid id, CancellationToken ct) => db.McpConnections.Where(c => c.Id == id).ExecuteDeleteAsync(ct);
 
@@ -174,11 +199,11 @@ public sealed class McpConnections(BastionDbContext db, AuditLog audit, IDataPro
         return new(Issue(connection, false, now + AccessLifetime), Issue(connection, true, now.AddDays(IdleDays)), (int)AccessLifetime.TotalSeconds);
     }
 
-    private async Task<string> FreeNameAsync(string program, string user, CancellationToken ct)
+    /// <summary>Der Name, oder mit einer Zahl dahinter, wenn es ihn schon gibt.</summary>
+    public async Task<string> FreeNameAsync(string wanted, CancellationToken ct)
     {
-        static string Clip(string text, int max) => text.Length <= max ? text : text[..(max - 1)] + "…";
-        var name = $"{Clip(program, 26)} ({Clip(user, 20)})";
-        for (var n = 2; await db.McpConnections.AnyAsync(c => c.Name == name, ct); n++) name = $"{Clip(program, 26)} {n} ({Clip(user, 20)})";
+        var name = wanted.Length <= NameLength ? wanted : wanted[..(NameLength - 1)] + "…";
+        for (var n = 2; await TakenAsync(name, null, ct); n++) name = $"{(wanted.Length <= NameLength - 5 ? wanted : wanted[..(NameLength - 6)] + "…")} {n}";
         return name;
     }
 
@@ -189,7 +214,7 @@ public sealed class McpConnections(BastionDbContext db, AuditLog audit, IDataPro
         if (await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == consent.User && !u.Disabled, ct) is not { } user || await db.Roles.AsNoTracking().FirstOrDefaultAsync(r => r.Id == consent.Role, ct) is not { } role) return null;
         var connection = new McpConnectionEntity
         {
-            Id = Guid.CreateVersion7(), Name = await FreeNameAsync(consent.Name, user.Username, ct), ClientId = consent.Client, Target = new Uri(consent.Redirect).Host, UserId = user.Id, RoleId = role.Id, CreatedUtc = time.GetUtcNow(),
+            Id = Guid.CreateVersion7(), Name = await FreeNameAsync(consent.Name, ct), Program = consent.Program, ClientId = consent.Client, Target = new Uri(consent.Redirect).Host, UserId = user.Id, RoleId = role.Id, CreatedUtc = time.GetUtcNow(),
         };
         db.McpConnections.Add(connection);
         var tokens = IssueBoth(connection);
@@ -197,7 +222,7 @@ public sealed class McpConnections(BastionDbContext db, AuditLog audit, IDataPro
         consent.Connection = connection.Id;
         // Kam der Code währenddessen ein zweites Mal, gilt keiner von beiden.
         if (Volatile.Read(ref consent.Uses) > 1) { await RemoveAsync(connection.Id, ct); return null; }
-        await audit.WriteAsAsync(user.Id, user.Username, "mcp.connect", Target(connection), $"Rolle {role.Name}, zurück an {connection.Target}", ct, ip: consent.Ip);
+        await audit.WriteAsAsync(user.Id, user.Username, "mcp.connect", Target(connection), $"Programm {connection.Program}, Rolle {role.Name}, zurück an {connection.Target}", ct, ip: consent.Ip);
         return tokens;
     }
 

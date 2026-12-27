@@ -82,7 +82,7 @@
                 var state = McpConnections.States.First(s => s.Key == c.State);
                 <tr>
                     <td class="sel"></td>
-                    <td><strong>@Data(c.Name)</strong></td>
+                    <td data-filter="@c.Name"><strong>@Data(c.Name)</strong><div class="muted fine">@Data(c.Program.Length > 0 && c.Program != c.Name ? $"{c.Program} · {c.Target}" : c.Target)</div></td>
                     <td data-filter="@state.Label"><span class="badge @state.Badge">@state.Label</span></td>
                     <td class="nowrap" data-sort="@(c.LastUsedUtc?.ToUnixTimeSeconds() ?? 0)">@if (c.LastUsedUtc is { } used) { @Stamp(used) <div class="muted fine">@Data(c.LastIp) · @(c.Uses == 1 ? "1 Aufruf" : $"{Numbers.Here(c.Uses)} Aufrufe")</div> } else { <span class="muted">noch nie</span> }</td>
                     <td>@Data(c.User)</td>
@@ -92,6 +92,7 @@
                     <td class="nowrap" data-sort="@c.CreatedUtc.ToUnixTimeSeconds()">@Stamp(c.CreatedUtc)</td>
                     <td class="live-actions">
                         <a class="icon-button" href="/audit?actor=@Uri.EscapeDataString(McpConnections.UserPrefix + c.Name)" aria-label="Activity Feed zu @c.Name" data-tip="Activity Feed">@Ico("M4 6h16M4 12h16M4 18h10")</a>
+                        <button type="button" class="icon-button" data-program-edit="@c.Id" data-program-name="@c.Name" aria-label="@c.Name umbenennen" data-tip="Umbenennen">@Ico("M4 20h4L19 9l-4-4L4 16zM13 7l4 4")</button>
                         @if (c.DirectChanges)
                         {
                             <form method="post" asp-page-handler="Direct" asp-route-id="@c.Id" asp-route-on="false" class="inline-form"><button type="submit" class="icon-button on" aria-label="@($"{c.Name}: wieder nur mit Plan ändern")" data-tip="Wieder nur mit Plan ändern">@Ico("M13 2L4 14h7l-1 8 9-12h-7z")</button></form>
@@ -206,6 +207,16 @@
         </div>
         <p class="error" data-key-error hidden></p>
         <div class="modal-actions"><button type="button" class="button secondary" data-key-close data-key-cancel>Abbrechen</button><button type="submit" class="button" data-key-save>Anlegen</button></div>
+    </form>
+</dialog>
+
+<dialog class="modal" id="program-dialog" aria-labelledby="program-title">
+    <form class="modal-body" autocomplete="off">
+        <div class="modal-head"><h2 id="program-title">Verbindung umbenennen</h2><button type="button" class="icon-button" data-key-close aria-label="Schließen">@Ico("M6 6l12 12M18 6L6 18")</button></div>
+        <label class="field">Name <input name="name" maxlength="@McpConnections.NameLength" required autocomplete="off" /></label>
+        <p class="muted fine">Frühere Einträge im Activity Feed behalten den alten Namen.</p>
+        <p class="error" data-program-error hidden></p>
+        <div class="modal-actions"><button type="button" class="button secondary" data-key-close>Abbrechen</button><button type="submit" class="button">Speichern</button></div>
     </form>
 </dialog>
 

@@ -985,6 +985,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasKey(x => x.Id);
             e.HasIndex(x => x.Name).IsUnique();
             e.Property(x => x.Name).HasMaxLength(54);
+            e.Property(x => x.Program).HasMaxLength(200);
             e.Property(x => x.ClientId).HasMaxLength(500);
             e.Property(x => x.Target).HasMaxLength(253);
             e.Property(x => x.LastIp).HasMaxLength(64);

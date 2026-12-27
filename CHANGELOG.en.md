@@ -3,6 +3,17 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.95.2] - 2026-12-27
+
+Agent version: 0.92.1, Bastion Connect: 1.17.2 (both unchanged).
+
+### Added
+- **Your own name for connected AI programs**: On the page "Allow access to Bastion?" you can give the connection a name, for example "Claude on the laptop". The name of the program is suggested. You can change it later with the pencil under "Connected programs". It also appears in the activity feed. The program and the address that gets the access stay visible next to it.
+- **API and MCP server**: The function `rename_ai_program` renames a connection. A program cannot rename itself.
+
+### Fixed
+- An AI program that signs in with an addition to the address, such as `/mcp?v=2`, is no longer refused.
+
 ## [0.95.1] - 2026-12-27
 
 Agent version: 0.92.1, Bastion Connect: 1.17.2 (both unchanged).

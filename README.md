@@ -567,7 +567,7 @@ Die API hat keine eigene Logik: `Api/ApiRunner.cs` ruft im selben Prozess densel
 
 ### MCP-Server
 
-Ab 0.94.0 arbeiten KI-Assistenten wie Claude über `/mcp` mit Bastion. Ab 0.95.0 genügt dafür die Adresse: Das Programm öffnet Bastion, du meldest dich an, wählst eine Rolle und klickst auf „Erlauben“. Zustimmen kann, wer das Recht „API-Keys verwalten“ hat, und Bastion muss über HTTPS laufen. Verbundene Programme stehen unter Einstellungen → „API & MCP“ und lassen sich dort trennen.
+Ab 0.94.0 arbeiten KI-Assistenten wie Claude über `/mcp` mit Bastion. Ab 0.95.0 genügt dafür die Adresse: Das Programm öffnet Bastion, du meldest dich an, wählst eine Rolle und klickst auf „Erlauben“. Zustimmen kann, wer das Recht „API-Keys verwalten“ hat, und Bastion muss über HTTPS laufen. Verbundene Programme stehen unter Einstellungen → „API & MCP“ und lassen sich dort umbenennen und trennen. Ab 0.95.2 gibst du der Verbindung beim Erlauben einen eigenen Namen, so steht sie dann auch im Activity Feed.
 
 Mit einem API-Key geht es weiterhin, etwa für n8n und Skripte. Soll ein Assistent nur nachsehen, gib ihm eine Rolle ohne Rechte zum Ändern.
 

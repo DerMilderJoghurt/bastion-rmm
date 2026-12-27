@@ -3795,6 +3795,12 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("character varying(54)")
                         .HasColumnName("name");
 
+                    b.Property<string>("Program")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("program");
+
                     b.Property<Guid>("RoleId")
                         .HasColumnType("uuid")
                         .HasColumnName("role_id");

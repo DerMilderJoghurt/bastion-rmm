@@ -264,6 +264,11 @@ public static class ApiQueries
 
     public static async Task<IResult> ProgramsAsync(McpConnections connections, UserAccess users, CancellationToken ct) => await MayKeysAsync(users, ct) ? Json(await connections.ListAsync(ct)) : Denied();
 
+    public sealed record ProgramNameInput(string? Name);
+
+    public static async Task<IResult> RenameProgramAsync(Guid id, [FromBody] ProgramNameInput input, McpConnections connections, UserAccess users, CancellationToken ct)
+        => !await MayKeysAsync(users, ct) ? Denied() : await connections.FindAsync(id, ct) is { } connection ? Result(await connections.RenameAsync(connection, input.Name, ct)) : Missing();
+
     public static async Task<IResult> DisconnectProgramAsync(Guid id, McpConnections connections, UserAccess users, CancellationToken ct)
     {
         if (!await MayKeysAsync(users, ct)) return Denied();

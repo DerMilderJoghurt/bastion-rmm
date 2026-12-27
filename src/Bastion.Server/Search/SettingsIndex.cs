@@ -84,7 +84,7 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("API-Keys", "API-Keys", "Schlüssel Token REST Schnittstelle Zugang n8n Home Assistant Skript Automatisierung", null),
             ("Swagger", "REST-API", "REST Schnittstelle OpenAPI Dokumentation openapi.json", null),
             ("KI-Assistenten verbinden", "MCP-Server", "MCP Claude ChatGPT Cursor KI AI Assistent Connector Model Context Protocol", null),
-            ("KI-Programme über die Anmeldung verbinden", "Verbundene Programme", "OAuth Claude ChatGPT Gemini Zugriff trennen erlauben Connector ohne Plan ändern", () => mcp.Current.On));
+            ("KI-Programme über die Anmeldung verbinden", "Verbundene Programme", "OAuth Claude ChatGPT Gemini Zugriff trennen umbenennen Name erlauben Connector ohne Plan ändern", () => mcp.Current.On));
         Page("Benachrichtigungen", "/settings/notifications", Permissions.SettingsManage,
             ("Über Telegram benachrichtigen", "telegram", "Bot Token Chat Nachricht", () => notifier.Settings.Telegram),
             ("Per E-Mail benachrichtigen", "mail", "SMTP Mailserver Nachricht", () => notifier.Settings.Mail),

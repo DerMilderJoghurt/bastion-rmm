@@ -15924,6 +15924,7 @@
     "Neu verbinden nötig": "Has to be connected again",
     "Benutzer deaktiviert": "User disabled",
     "Rolle {0}, zurück an {1}": "Role {0}, back to {1}",
+    "Programm {0}, Rolle {1}, zurück an {2}": "Program {0}, role {1}, back to {2}",
     "Zu viele Anfragen. Ein Programm darf {0} Mal in der Minute anfragen.": "Too many requests. A program may send {0} requests per minute.",
     "Darüber arbeiten KI-Assistenten wie Claude mit Bastion: Geräte und Alarme nachsehen, Fehler suchen, Änderungen vorbereiten. Verbinden lassen sie sich über die Bastion-Anmeldung oder mit einem API-Key.": "This is how AI assistants like Claude work with Bastion: look up devices and alarms, find errors, prepare changes. You connect them through the Bastion sign-in or with an API key.",
     "Der Assistent darf, was seine Rolle darf. Soll er nur nachsehen, gib ihm eine Rolle ohne Rechte zum Ändern.": "The assistant may do what its role may do. If it should only look things up, give it a role without rights to change anything.",
@@ -16050,7 +16051,7 @@
     "Das Programm braucht für jede Änderung wieder einen Plan.": "The program needs a plan for every change again.",
     "Alles ohne Plan ändern": "Change everything without a plan",
     "Ab Werk braucht jede Änderung einen Plan, der einmal und höchstens 30 Minuten gilt. Je API-Key und je verbundenem Programm kannst du einzelne Änderungen ohne Plan erlauben, etwa einen Check anlegen oder einen Alarm bestätigen. Einen Plan brauchen weiterhin Löschen, Eingriffe auf Geräten, Nachrichten, Rechte, Einstellungen und Änderungen an vielen Geräten.": "By default every change needs a plan, which is valid once and for at most 30 minutes. For each API key and each connected program you can allow single changes without a plan, such as creating a check or acknowledging an alarm. Deleting, actions on devices, messages, permissions, settings and changes to many devices still need a plan.",
-    "Dem Zugriff muss ein Mensch in Bastion zustimmen, und nur dort lässt sich ändern, welche Programme fragen und was sie ohne Plan ändern dürfen. Auflisten und trennen geht.": "A person has to agree to the access in Bastion, and only there can you change which programs may ask and what they may change without a plan. Listing and disconnecting works.",
+    "Dem Zugriff muss ein Mensch in Bastion zustimmen, und nur dort lässt sich ändern, welche Programme fragen und was sie ohne Plan ändern dürfen. Auflisten, umbenennen und trennen geht.": "A person has to agree to the access in Bastion, and only there can you change which programs may ask and what they may change without a plan. Listing, renaming and disconnecting works.",
     "Einzelne Änderungen kannst du je API-Key und je verbundenem Programm ohne Plan erlauben, etwa einen Check anlegen oder einen Alarm bestätigen. Löschen, Eingriffe auf Geräten, Nachrichten, Rechte, Einstellungen und Änderungen an vielen Geräten brauchen immer einen Plan.": "For each API key and each connected program you can allow single changes without a plan, such as creating a check or acknowledging an alarm. Deleting, actions on devices, messages, permissions, settings and changes to many devices always need a plan.",
     "Einzelne ohne Plan": "Single ones without a plan",
     "Nur mit Plan": "Only with a plan",
@@ -16062,6 +16063,17 @@
     "„{0}“ einzelne Änderungen ohne Plan erlauben? Das Programm legt dann zum Beispiel einen Check sofort an, ohne dich vorher zu fragen. Löschen, Eingriffe auf Geräten, Nachrichten, Rechte, Einstellungen und Änderungen an vielen Geräten brauchen weiter einen Plan.": "Allow “{0}” to make single changes without a plan? The program will then, for example, create a check right away without asking you first. Deleting, actions on devices, messages, permissions, settings and changes to many devices still need a plan.",
     "Änderungen ohne Plan erlauben (MCP)": "Allow changes without a plan (MCP)",
     "Ein KI-Assistent mit diesem Key führt einzelne Änderungen dann sofort aus, etwa einen Check anlegen. Löschen, Eingriffe auf Geräten, Nachrichten, Rechte, Einstellungen und Änderungen an vielen Geräten brauchen weiter einen Plan. Für die REST-API ändert sich nichts.": "An AI assistant with this key then makes single changes right away, such as creating a check. Deleting, actions on devices, messages, permissions, settings and changes to many devices still need a plan. Nothing changes for the REST API.",
-    "Danach richtet sich eine Zuweisung, ein Check-Paket oder eine Ausnahme. Damit können sich Vorgaben auf Geräten ändern, deshalb braucht es einen Plan. Nimm „plan_change“.": "An assignment, a check package or an exception depends on this. It can change the rules that apply to devices, so it needs a plan. Use “plan_change”."
+    "Danach richtet sich eine Zuweisung, ein Check-Paket oder eine Ausnahme. Damit können sich Vorgaben auf Geräten ändern, deshalb braucht es einen Plan. Nimm „plan_change“.": "An assignment, a check package or an exception depends on this. It can change the rules that apply to devices, so it needs a plan. Use “plan_change”.",
+    "Name der Verbindung": "Name of the connection",
+    "So steht sie in der Liste und im Activity Feed.": "This is how it appears in the list and in the activity feed.",
+    "Eine Verbindung mit diesem Namen gibt es schon.": "There is already a connection with this name.",
+    "Gib der Verbindung einen Namen, zum Beispiel „Claude am Laptop“.": "Give the connection a name, for example “Claude on the laptop”.",
+    "Ein Programm kann sich nicht selbst umbenennen.": "A program cannot rename itself.",
+    "Verbindung umbenennen": "Rename connection",
+    "Frühere Einträge im Activity Feed behalten den alten Namen.": "Earlier entries in the activity feed keep the old name.",
+    "Name gespeichert.": "Name saved.",
+    "{0} umbenennen": "Rename {0}",
+    "Verbundenes KI-Programm umbenennen": "Rename a connected AI program",
+    "KI-Programm umbenannt": "AI program renamed"
   }
 }

@@ -124,6 +124,11 @@ public sealed class ApiModel(BastionDbContext db, ApiKeys keys, McpConnections c
         return RedirectToPage(null, null, null, "programme");
     }
 
+    public sealed record ProgramName(string? Name);
+
+    public async Task<IActionResult> OnPostRenameAsync(Guid id, [FromBody] ProgramName input, CancellationToken ct)
+        => await connections.FindAsync(id, ct) is not { } connection ? NotFound() : Answer(await connections.RenameAsync(connection, input.Name, ct), "Name gespeichert.");
+
     public async Task<IActionResult> OnPostDisconnectAsync(Guid id, CancellationToken ct)
     {
         if (await connections.FindAsync(id, ct) is not { } connection) return NotFound();

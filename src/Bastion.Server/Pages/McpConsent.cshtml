@@ -1,5 +1,6 @@
 @page "/oauth/authorize"
 @model McpConsentModel
+@using Bastion.Server.Api
 @{
     ViewData["Title"] = "KI-Programm verbinden";
     ViewData["Bare"] = true;
@@ -33,10 +34,14 @@
             </dl>
             @if (Model.Here) { <div class="notice warn-box">Auf dem PC kann sich jedes Programm so nennen. Erlaube es nur, wenn du die Verbindung gerade dort gestartet hast.</div> }
             else if (Model.Maker is null) { <div class="notice warn-box">Der Name kommt vom Programm selbst. Prüf die Adresse.</div> }
+            <label>Name der Verbindung
+                <input name="name" value="@Model.Name" maxlength="@McpConnections.NameLength" autocomplete="off" />
+                <span>So steht sie in der Liste und im Activity Feed.</span>
+            </label>
             <label>Rolle
                 <select name="role" class="select" required>
                     <option value="">Rolle wählen …</option>
-                    @foreach (var r in Model.Roles) { <option value="@r.Id">@Data(r.Name)</option> }
+                    @foreach (var r in Model.Roles) { <option value="@r.Id" selected="@(r.Id == Model.Chosen)">@Data(r.Name)</option> }
                 </select>
             </label>
             @if (Model.Hint is { } hint) { <p class="error">@hint</p> }

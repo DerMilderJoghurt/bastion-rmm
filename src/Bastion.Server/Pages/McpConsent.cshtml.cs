@@ -31,6 +31,8 @@ public sealed class McpConsentModel(McpRules rules, McpConnections connections, 
     /// <summary>Hierhin lädt sich die Seite selbst neu, siehe <see cref="OnGetAsync"/>.</summary>
     public string? Hop { get; private set; }
     public McpProgram? Program { get; private set; }
+    /// <summary>So soll die Verbindung heißen, vorgeschlagen wird das Programm.</summary>
+    public string Name { get; private set; } = "";
     /// <summary>Rechner, an den die Zustimmung geht.</summary>
     public string Target { get; private set; } = "";
     /// <summary>Hersteller, wenn die Adresse eine der mitgelieferten ist.</summary>
@@ -38,6 +40,8 @@ public sealed class McpConsentModel(McpRules rules, McpConnections connections, 
     /// <summary>Das Programm läuft auf dem PC des Benutzers.</summary>
     public bool Here { get; private set; }
     public IReadOnlyList<RoleEntity> Roles { get; private set; } = [];
+    /// <summary>Die Wahl von eben, wenn die Seite noch einmal kommt.</summary>
+    public Guid? Chosen { get; private set; }
     public string? Error { get; private set; }
     public string? Hint { get; private set; }
     /// <summary>Die Adresse des Programms fehlt nur in der Liste.</summary>
@@ -46,14 +50,18 @@ public sealed class McpConsentModel(McpRules rules, McpConnections connections, 
     public async Task<IActionResult> OnGetAsync(CancellationToken ct) => await CheckAsync(ct) ?? Page();
 
     /// <param name="role">Rolle für das Programm.</param>
+    /// <param name="name">Name der Verbindung, leer = Vorschlag.</param>
     /// <param name="answer">yes oder no.</param>
-    public async Task<IActionResult> OnPostAsync(Guid? role, string? answer, CancellationToken ct)
+    public async Task<IActionResult> OnPostAsync(Guid? role, string? name, string? answer, CancellationToken ct)
     {
         if (await CheckAsync(ct) is { } done) return done;
         if (Error is not null) return Page();
         if (answer != "yes") return Back("access_denied");
+        if (McpConnections.CleanName(name) is { Length: > 0 } own) Name = own;
+        Chosen = role;
         if (role is not { } chosen || Roles.All(r => r.Id != chosen)) { Hint = "Wähle eine Rolle aus."; return Page(); }
-        var code = consents.Add(new(Program!.Id, Program.Name, ReturnTo!, Proof!, access.UserId!.Value, chosen, HttpContext.Connection.RemoteIpAddress?.ToString() ?? "", time.GetUtcNow() + McpConsents.Lifetime));
+        if (await connections.TakenAsync(Name, null, ct)) { Hint = "Eine Verbindung mit diesem Namen gibt es schon."; return Page(); }
+        var code = consents.Add(new(Program!.Id, Program.Name, Name, ReturnTo!, Proof!, access.UserId!.Value, chosen, HttpContext.Connection.RemoteIpAddress?.ToString() ?? "", time.GetUtcNow() + McpConsents.Lifetime));
         return Back(null, code);
     }
 
@@ -87,6 +95,7 @@ public sealed class McpConsentModel(McpRules rules, McpConnections connections, 
         if (Resources.Any(r => !McpSignIn.Means(r, server))) return Back("invalid_target");
         if (Prompt?.Split(' ').Contains("none") == true) return Back("interaction_required");
         Roles = await keys.RolesAsync(ct);
+        Name = await connections.FreeNameAsync(Program.Name, ct);
         return null;
     }
 

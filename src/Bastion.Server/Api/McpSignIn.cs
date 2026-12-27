@@ -56,9 +56,9 @@ public static class McpSignIn
     internal static string Challenge(HttpRequest request, McpRules rules, bool invalid)
         => rules.ServerFor(request, connected: invalid) is { } server ? $"Bearer {(invalid ? "error=\"invalid_token\", " : "")}resource_metadata=\"{server}{Resource}{McpServer.Path}\", scope=\"{Scope}\"" : "Bearer realm=\"Bastion\"";
 
-    /// <summary>Meint die Angabe diesen MCP-Server? Fehlt sie, kann nichts anderes gemeint sein, die Tokens gelten ohnehin nur hier.</summary>
+    /// <summary>Meint die Angabe diesen MCP-Server? Ein „?v=2“ dahinter stört nicht, damit legt man in Claude eine Verbindung neu an. Fehlt sie, kann nichts anderes gemeint sein, die Tokens gelten ohnehin nur hier.</summary>
     internal static bool Means(string? resource, string server)
-        => string.IsNullOrEmpty(resource) || Uri.TryCreate(resource, UriKind.Absolute, out var asked) && Uri.TryCreate(server + McpServer.Path, UriKind.Absolute, out var own) && asked.GetLeftPart(UriPartial.Path).TrimEnd('/') == own.GetLeftPart(UriPartial.Path) && asked.Query.Length == 0 && asked.Fragment.Length == 0;
+        => string.IsNullOrEmpty(resource) || Uri.TryCreate(resource, UriKind.Absolute, out var asked) && Uri.TryCreate(server + McpServer.Path, UriKind.Absolute, out var own) && asked.GetLeftPart(UriPartial.Path).TrimEnd('/') == own.GetLeftPart(UriPartial.Path) && asked.Fragment.Length == 0;
 
     // ---- Antworten ----
     private static Task WriteAsync(HttpContext http, int status, JsonObject body)

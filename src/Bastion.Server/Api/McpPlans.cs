@@ -102,6 +102,8 @@ public static partial class McpNames
             found.AddRange(await db.Roles.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new Found(x.Id, "Rolle", x.Name, null)).ToListAsync(ct));
             found.AddRange(await db.ApiKeys.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new Found(x.Id, "API-Key", x.Name, null)).ToListAsync(ct));
         }
+        if (found.Count < ids.Count && access.HasGlobal(Permissions.ApiManage))
+            found.AddRange(await db.McpConnections.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new Found(x.Id, "KI-Programm", x.Name + " (" + x.Target + ")", null)).ToListAsync(ct));
         var known = found.DistinctBy(f => f.Id).ToDictionary(f => f.Id);
         return [.. given.Select(g => known.TryGetValue(g.Id, out var f) ? new Named(g.Field, g.Id, Texts.Say(f.Type), f.Name, f.Where) : new Named(g.Field, g.Id, null, null, null))];
     }

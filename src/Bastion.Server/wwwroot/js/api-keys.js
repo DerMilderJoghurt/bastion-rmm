@@ -16,7 +16,7 @@
         let r;
         try { r = await fetch('?' + q, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', RequestVerificationToken: token() }, body: JSON.stringify(body) }); }
         catch { throw new Error('Der Server ist nicht erreichbar.'); }
-        if (!r.ok || r.redirected) throw new Error(r.status === 403 ? 'Keine Berechtigung.' : r.status === 404 ? 'Den Key gibt es nicht mehr.' : `Fehler ${r.status}`);
+        if (!r.ok || r.redirected) throw new Error(r.status === 403 ? 'Keine Berechtigung.' : r.status === 404 ? 'Den Eintrag gibt es nicht mehr.' : `Fehler ${r.status}`);
         const answer = await r.json();
         if (!answer.ok) throw new Error(answer.error);
         return answer;
@@ -25,6 +25,26 @@
 
     document.querySelectorAll('[data-copy-value]').forEach(b => b.addEventListener('click', () => copy(b.dataset.copyValue)));
     document.querySelectorAll('[data-key-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
+
+    // ---- Verbundene Programme umbenennen (ab 0.95.2) ----
+    const program = document.getElementById('program-dialog'), pf = program.querySelector('form'), wrong = program.querySelector('[data-program-error]');
+    document.querySelectorAll('[data-program-edit]').forEach(b => b.addEventListener('click', () => {
+        pf.reset(); fail(wrong, '');
+        program.dataset.id = b.dataset.programEdit;
+        pf.elements.name.value = b.dataset.programName;
+        program.showModal(); pf.elements.name.select();
+    }));
+    pf.addEventListener('submit', async e => {
+        e.preventDefault();
+        const save = pf.querySelector('[type="submit"]');
+        if (save.disabled) return;
+        save.disabled = true; fail(wrong, '');
+        try {
+            await post('Rename', program.dataset.id, { name: pf.elements.name.value });
+            window.bastionDialogSaved?.(program);
+            location.reload();
+        } catch (x) { fail(wrong, x.message); save.disabled = false; }
+    });
 
     // ---- Anlegen und bearbeiten ----
     const role = window.bastionCombo(f.role, { placeholder: true });

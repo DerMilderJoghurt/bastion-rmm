@@ -19,6 +19,7 @@ public static partial class Operations
         Own("POST", "/api-keys/{id}/revoke", "revoke_api_key", TagKeys, "API-Key widerrufen, er gilt danach nie wieder", ApiQueries.RevokeKeyAsync).Needs(P.ApiManage).Risky(),
         Own("DELETE", "/api-keys/{id}", "delete_api_key", TagKeys, "Widerrufenen oder abgelaufenen API-Key aus der Liste entfernen", ApiQueries.DeleteKeyAsync).Needs(P.ApiManage).Risky(),
         Own("GET", "/ai-programs", "list_ai_programs", TagKeys, "KI-Programme, die über die Bastion-Anmeldung verbunden sind", ApiQueries.ProgramsAsync).Needs(P.ApiManage),
+        Own("PUT", "/ai-programs/{id}/name", "rename_ai_program", TagKeys, "Verbundenes KI-Programm umbenennen", ApiQueries.RenameProgramAsync).Needs(P.ApiManage).Require("name"),
         Own("DELETE", "/ai-programs/{id}", "disconnect_ai_program", TagKeys, "KI-Programm trennen, es verliert sofort den Zugriff", ApiQueries.DisconnectProgramAsync).Needs(P.ApiManage).Risky(),
 
         Page("GET", "/users", "list_users", TagUsers, "Alle Benutzer mit Rolle, Zustand und letzter Anmeldung", "/Users/Index", "Rows").Needs(P.UsersView),

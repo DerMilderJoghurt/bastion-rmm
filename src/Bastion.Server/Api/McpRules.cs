@@ -164,9 +164,9 @@ public sealed partial class McpRules(IHttpClientFactory clients, IOptions<Bastio
     }
 
     /// <summary>Der Name kommt von außen: ohne Umbrüche und unsichtbare Zeichen, die ihn anders aussehen ließen.</summary>
-    internal static string NameOf(string? given, string fallback)
+    internal static string NameOf(string? given, string fallback, int length = NameLength)
     {
-        var name = Validation.Clean(Regex.Replace(given ?? "", @"[\p{C}\p{Z}]+", " "), NameLength);
+        var name = Validation.Clean(Regex.Replace(given ?? "", @"[\p{C}\p{Z}]+", " "), length);
         return name.Length > 0 ? name : fallback;
     }
 

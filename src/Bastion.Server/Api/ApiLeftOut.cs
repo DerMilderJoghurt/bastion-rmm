@@ -26,7 +26,7 @@ public static class ApiLeftOut
         new("Mein Konto", "Profil, Passwort, 2FA und Passkeys gehören einer Person, ein API-Key hat kein Konto. Andere Benutzer lassen sich verwalten.", "/Account/Index*"),
         new("Eigene Ansichten", "Favoriten, Filtervorlagen, Spalten, die Kacheln im Cockpit und die eigene Zeiterfassung gehören ebenfalls einer Person.", "/Favorites*", "/Cockpit POST AlarmFilter"),
         new("Anmeldung und Ersteinrichtung", "Sie laufen ab, bevor es einen API-Key gibt.", "/Login*", "/LoginTwoFactor*", "/Setup*"),
-        new("KI-Programme verbinden", "Dem Zugriff muss ein Mensch in Bastion zustimmen, und nur dort lässt sich ändern, welche Programme fragen und was sie ohne Plan ändern dürfen. Auflisten und trennen geht.", "/McpConsent*", "/Settings/Api POST Programs", "/Settings/Api POST Direct"),
+        new("KI-Programme verbinden", "Dem Zugriff muss ein Mensch in Bastion zustimmen, und nur dort lässt sich ändern, welche Programme fragen und was sie ohne Plan ändern dürfen. Auflisten, umbenennen und trennen geht.", "/McpConsent*", "/Settings/Api POST Programs", "/Settings/Api POST Direct"),
         new("Chat live mitlesen", "„Schreibt gerade“ und neue Nachrichten in Echtzeit gibt es nur im Browser. Lesen, schreiben und Dateien schicken geht."),
     ];
 
@@ -36,7 +36,7 @@ public static class ApiLeftOut
         "/Alarms GET*", "/ApiDocs GET", "/Assignments/Edit GET Export", "/Assignments/Edit GET Suggest", "/Assignments/Edit POST Action*", "/Audit/Index GET Values", "/Audit/Times GET Values", "/CheckPackages/Edit GET Suggest", "/Cockpit GET*", "/Customers/Index GET",
         "/Demo GET", "/Devices/Autostart GET", "/Devices/Details GET", "/Devices/Events GET", "/Devices/Log GET*", "/Devices/Network GET", "/Devices/OpnSense GET", "/Devices/Registry GET", "/Index GET*", "/Infrastructure/Groups GET", "/Infrastructure/Index GET*",
         "/Infrastructure/Index POST Groups", "/Infrastructure/Index POST Values", "/Infrastructure/Search GET", "/Install*", "/Map GET", "/MikroTik/Index GET", "/NetDevices/Details GET", "/NetDevices/Form GET", "/NetDevices/MikroTik GET", "/OpnSense/Index GET", "/Security GET*",
-        "/Security POST Folders", "/Settings/AgentTools GET State", "/Settings/AgentVersion GET State", "/Settings/Api GET", "/Settings/Api POST Create", "/Settings/Api POST Update", "/Settings/Api POST Revoke", "/Settings/Api POST Delete", "/Settings/Api POST Disconnect", "/Settings/Branding GET Colors",
+        "/Security POST Folders", "/Settings/AgentTools GET State", "/Settings/AgentVersion GET State", "/Settings/Api GET", "/Settings/Api POST Create", "/Settings/Api POST Update", "/Settings/Api POST Revoke", "/Settings/Api POST Delete", "/Settings/Api POST Disconnect", "/Settings/Api POST Rename", "/Settings/Branding GET Colors",
         "/Settings/Checks GET", "/Settings/DataSettings GET Feeds", "/Settings/Extensions POST CheckFile", "/Settings/FieldValue GET", "/Settings/Index GET*", "/Settings/Index POST Reach", "/Settings/MaintenanceLog GET", "/Settings/Sensors GET*", "/Settings/Tags GET*", "/Sites/Details GET",
         "/Sites/Outages GET Export", "/SoftwareTakeover GET", "/Start GET", "/Topology GET", "/Users/Index*",
     ];

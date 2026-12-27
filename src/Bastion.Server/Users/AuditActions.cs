@@ -59,6 +59,7 @@ public static class AuditActions
         ["mcp.connect"] = "KI-Programm verbunden",
         ["mcp.direct"] = "KI-Programm: Änderungen ohne Plan",
         ["mcp.disconnect"] = "KI-Programm getrennt",
+        ["mcp.rename"] = "KI-Programm umbenannt",
         ["settings.mcp"] = "Anmeldung für KI-Programme geändert",
         ["apikey.failed"] = "API-Key ansehen: Bestätigung falsch",
         ["group.create"] = "Gruppe angelegt",
@@ -594,7 +595,7 @@ public static class AuditActions
         "device.bitlocker.reveal", "device.bitlocker.copy", "device.bitlocker.delete", "device.bitlocker.suspend", "device.bitlocker.decrypt", "customfield.reveal", "customfield.delete",
         "adminpassword.view", "adminpassword.copy", "adminpassword.failed", "adminpassword.delete", "adminaccount.open", "adminaccount.offline", "rustdesk.password.view", "rustdesk.remove",
         "remote.declined", "remote.blocked", "terminal.logoff", "hyperv.stop", "hyperv.restore", "hyperv.deletecheckpoint", "proxmox.stop", "proxmox.rollback", "proxmox.delsnapshot", "docker.stop",
-        "vuln.ignore", "vuln.falsepositive", "assignment.delete", "customer.delete", "site.delete", "site.token", "netdevice.remove", "netdevice.mikrotik.forget", "opnsense.restore", "install.token.revoke", "install.token.delete", "mcp.connect", "mcp.direct", "mcp.disconnect", "settings.mcp", "apikey.create", "apikey.revoke", "apikey.delete", "apikey.reveal", "apikey.failed",
+        "vuln.ignore", "vuln.falsepositive", "assignment.delete", "customer.delete", "site.delete", "site.token", "netdevice.remove", "netdevice.mikrotik.forget", "opnsense.restore", "install.token.revoke", "install.token.delete", "mcp.connect", "mcp.direct", "mcp.disconnect", "mcp.rename", "settings.mcp", "apikey.create", "apikey.revoke", "apikey.delete", "apikey.reveal", "apikey.failed",
         "agent.update.failed", "agent.guard", "agent.guard.pause", "agentversion.withdraw", "agentversion.delete", "extension.remove", "packages.remove", "notice.unconfirmed", "check.delete", "check.purge", "check.off", "checkpackage.delete", "checkpackage.off", "sensor.withdraw", "sensor.delete",
     ];
 

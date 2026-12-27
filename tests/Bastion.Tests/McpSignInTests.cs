@@ -116,7 +116,7 @@ public sealed class McpSignInTests
     {
         var clock = new Clock();
         var consents = new McpConsents(clock);
-        McpConsent New() => new("x", "Claude", "https://claude.ai/a", "", Guid.NewGuid(), Guid.NewGuid(), "", clock.Now + McpConsents.Lifetime);
+        McpConsent New() => new("x", "Claude", "Claude am Laptop", "https://claude.ai/a", "", Guid.NewGuid(), Guid.NewGuid(), "", clock.Now + McpConsents.Lifetime);
         var code = consents.Add(New());
         Assert.True(consents.Take(code).Valid);
         var (again, valid) = consents.Take(code);
@@ -179,7 +179,9 @@ public sealed class McpSignInTests
     [InlineData("https://RMM.example.com/mcp/", true)]
     [InlineData("https://rmm.example.com", false)]
     [InlineData("https://rmm.example.org/mcp", false)]
-    [InlineData("https://rmm.example.com/mcp?x=1", false)]
+    [InlineData("https://rmm.example.com/mcp?v=2", true)]
+    [InlineData("https://rmm.example.com/mcp#x", false)]
+    [InlineData("https://andere.example.com/mcp?v=2", false)]
     public void Tokens_gibt_es_nur_fuer_diesen_Server(string? resource, bool own) => Assert.Equal(own, McpSignIn.Means(resource, "https://rmm.example.com"));
 
     [Fact]
@@ -190,4 +192,15 @@ public sealed class McpSignInTests
         Assert.Equal(("c:d", "e f"), McpSignIn.ClientOf("Basic " + Convert.ToBase64String("c%3Ad:e+f"u8), form));
         Assert.Equal((null, null), McpSignIn.ClientOf("Basic ???", form));
     }
+
+    [Theory]
+    [InlineData("  Claude   am Laptop ", "Claude am Laptop")]
+    [InlineData("Claude\u202Eedualc", "Claude edualc")]
+    [InlineData("A\nB\0C", "A B C")]
+    [InlineData("   ", "")]
+    [InlineData(null, "")]
+    public void Der_Name_einer_Verbindung_bleibt_eine_lesbare_Zeile(string? given, string name) => Assert.Equal(name, McpConnections.CleanName(given));
+
+    [Fact]
+    public void Der_Name_einer_Verbindung_passt_in_die_Datenbank() => Assert.True(McpConnections.CleanName(new string('x', 500)).Length <= McpConnections.NameLength);
 }
