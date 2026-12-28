@@ -15,6 +15,10 @@ import (
 type Server struct {
 	URL        string `json:"url"`
 	Thumbprint string `json:"thumbprint"`
+	// Key ist die zufällige Kennung dieses Computers bei diesem Server. Er erkennt ihn daran wieder, öffnen lässt sich damit nichts.
+	Key string `json:"key,omitempty"`
+	// Claim steckt nur im Setup aus dem eigenen Profil und kommt nie in die Einstellungen, siehe computer.go.
+	Claim string `json:"claim,omitempty"`
 }
 
 type settings struct {
@@ -38,11 +42,17 @@ func loadSettings() settings {
 }
 
 func (s settings) with(server Server) settings {
+	server.Key, server.Claim = "", ""
 	out := settings{Servers: []Server{server}}
 	for _, old := range s.Servers {
 		if old.URL != server.URL {
 			out.Servers = append(out.Servers, old)
+		} else {
+			out.Servers[0].Key = old.Key
 		}
+	}
+	if out.Servers[0].Key == "" {
+		out.Servers[0].Key = newKey()
 	}
 	return out
 }

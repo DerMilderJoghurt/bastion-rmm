@@ -146,6 +146,7 @@ public static class PermissionCatalog
                 new(VpnDeviceTunnel, Use, "VPN zum Gerät", "vpn.device", [DevicesView]),
                 new(VpnNetworkTunnel, Use, "VPN ins ganze Netz", "vpn.network", [VpnDeviceTunnel, DevicesView]) { Danger = true },
                 new(VpnNetworkScan, Use, "Netzwerkscan", "vpn.network", [DevicesView]),
+                new(VpnOwnChoose, Use, "Eigenen Computer aus der Geräteliste wählen", "", [DevicesView]),
                 new(NetworksEdit, Change, "Weitere Netze eintragen", "networks.edit", [DevicesView]),
             ]),
             new("Webseiten im Netz des Geräts",
@@ -1028,6 +1029,8 @@ public static class PermissionCatalog
                 new(SystemMaintainUpdate, Change, "Updates installieren", "system.maintain", [SystemMaintainView]) { Danger = true, Global = true },
                 new(SystemMaintainRestore, Change, "Sicherung einspielen und herunterladen", "system.maintain", [SystemMaintainView]) { Danger = true, Global = true },
                 new(SystemMaintainDelete, Change, "Sicherungen löschen", "system.maintain", [SystemMaintainView]) { Danger = true, Global = true },
+                // Neu in der 0.108.0. Wer das darf, bestimmt, wohin die ganze Datenbank geht.
+                new(SystemMaintainAutomatic, Change, "Automatische Sicherung und Speicherorte einrichten", "", [SystemMaintainView]) { Danger = true, Global = true },
                 new(SystemMaintainSheet, Use, "Notfallblatt laden", "system.maintain", [SystemMaintainView]) { Danger = true, Global = true },
             ]),
         ]),

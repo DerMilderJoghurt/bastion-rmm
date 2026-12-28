@@ -76,6 +76,8 @@
         const there = () => draft.fields.length > 0 && every((was, v) => v), fits = () => every(was => was);
         for (const wait of [0, 200, 800, 2000]) {
             if (wait) await new Promise(done => setTimeout(done, wait));
+            // Wartet das Fenster noch auf Angaben vom Gerät, kommen manche Felder erst danach.
+            while (d.open && d.querySelector('.area-wait')) await new Promise(done => setTimeout(done, 200));
             if (!d.open || touched.get(d)?.size || keyOf(d) !== key) return;
             const same = there();
             if (!same && !fits()) continue;

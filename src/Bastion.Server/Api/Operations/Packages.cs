@@ -119,10 +119,11 @@ public static partial class Operations
 
     private static Operation Store(string method, string path, string id, string summary, string handler) => Page(method, "/settings/package-storage" + path, id, TagPackageStorage, summary, "/Settings/PackageStorage", handler).Needs(P.Any.SettingsManage);
 
-    private static Operation StoreForm(Operation op) => op.Rename("privateKey", "key").About("privateKey", "Nur SFTP mit „byKey“: privater Schlüssel im PEM- oder OpenSSH-Format. Leer = der hinterlegte bleibt.").About("passphrase", "Kennwort des privaten Schlüssels.")
+    /// <param name="direct">Speicherort für Pakete. Sicherungen lädt nur Bastion selbst.</param>
+    private static Operation StoreForm(Operation op, bool direct = true) => (direct ? op.About("direct", "Nur S3: true = Geräte laden mit einem befristeten Link direkt vom Speicher.") : op).Rename("privateKey", "key").About("privateKey", "Nur SFTP mit „byKey“: privater Schlüssel im PEM- oder OpenSSH-Format. Leer = der hinterlegte bleibt.").About("passphrase", "Kennwort des privaten Schlüssels.")
         .About("address", "S3 und WebDAV: Adresse mit https://, bei AWS leer.").About("server", "SMB, SFTP und FTPS: Name oder Adresse des Servers.").About("share", "SMB: Name der Freigabe. S3: Name des Buckets.").About("folder", "Ordner darin, leer = ganz oben. NFS: Ordner im Container.")
         .About("user", "Benutzername, bei S3 der Access-Key.").About("password", "Kennwort, bei S3 der Secret-Key. Leer = das hinterlegte bleibt. Zeigt der Speicherort auf einen anderen Server, muss es neu angegeben werden.").About("domain", "Nur SMB: Domäne, wenn es eine gibt.").About("region", "Nur S3.")
-        .About("byKey", "Nur SFTP: true = Anmeldung mit privatem Schlüssel.").About("implicit", "Nur FTPS: true = verschlüsselt ab dem ersten Byte.").About("direct", "Nur S3: true = Geräte laden mit einem befristeten Link direkt vom Speicher.")
+        .About("byKey", "Nur SFTP: true = Anmeldung mit privatem Schlüssel.").About("implicit", "Nur FTPS: true = verschlüsselt ab dem ersten Byte.")
         .About("fingerprint", "Fingerabdruck des Servers, dem Bastion vertrauen soll. Ist er unbekannt, nennt die Antwort ihn.");
 
     private static IEnumerable<Operation> ForPackageStorage() =>

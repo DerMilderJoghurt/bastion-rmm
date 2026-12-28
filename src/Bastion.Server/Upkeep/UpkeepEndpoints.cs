@@ -1,5 +1,7 @@
 using Bastion.Server.Auth;
 using Bastion.Server.Data;
+using Bastion.Server.OwnPackages;
+using Bastion.Server.OwnPackages.Storage;
 using Bastion.Server.Users;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http.Features;
@@ -11,7 +13,18 @@ namespace Bastion.Server.Upkeep;
 public static class UpkeepEndpoints
 {
     public const string CodeHeader = "X-Setup-Code";
-    public sealed record CreateRequest(string? Password, string? Password2);
+    /// <param name="Stored">Das hinterlegte Kennwort der automatischen Sicherung nehmen.</param>
+    /// <param name="Stores">Nur an diesen Speicherorten ablegen, leer = an keinem, fehlt = an allen.</param>
+    public sealed record CreateRequest(string? Password, string? Password2, bool Stored = false, Guid[]? Stores = null);
+    /// <param name="Id">Ein eingerichteter Speicherort. Sonst gelten die Angaben nur für dieses Einspielen, Bastion speichert sie nicht.</param>
+    /// <param name="Name">Nur beim Laden: die Sicherung.</param>
+    /// <param name="Upload">Nur beim Laden: Kennung aus dem vorigen Versuch.</param>
+    public sealed record StoreRequest(Guid? Id, string? Kind, string? Address, string? Server, int? Port, string? Share, string? Folder, string? User, string? Domain, string? Region, bool ByKey, bool Implicit, string? Fingerprint,
+        string? Password, string? Key, string? Passphrase, string? Name, string? BackupPassword, Guid? Upload)
+    {
+        public StoreForm Form => new(Id, Kind, null, new(Address, Server, Port, Share, Folder, User, Domain, Region, ByKey, Implicit, false, Fingerprint), new(Password, Key, Passphrase));
+        public override string ToString() => "StoreRequest";
+    }
     public sealed record NamesRequest(string[]? Names);
     public sealed record CheckRequest(string? Name, Guid? Upload, string? Password);
     public sealed record UpdateStart(string? Version, string? Password, string? Password2, bool ReplaceBuilt);
@@ -20,10 +33,11 @@ public static class UpkeepEndpoints
     private const string Occupied = "Bastion ist gerade mit etwas anderem beschäftigt. Versuch es gleich noch einmal.";
 
     private static BackupService.Actor Actor(HttpContext http) => new(UserAccess.GetUserId(http.User), http.User.Identity?.Name ?? "", http.Connection.RemoteIpAddress?.ToString() ?? "");
+    private static ILogger Log(HttpContext http) => http.RequestServices.GetRequiredService<ILogger<BackupCopies>>();
     private static IResult Fail(string message) => Results.Json(new { ok = false, message });
     private static IResult Started(UpkeepJob? job) => job is null ? Fail(Occupied) : Results.Json(new { ok = true, job });
 
-    private static string? Problem(string? password, string? again) => password != again ? "Die Kennwörter stimmen nicht überein." : (password ?? "").Length < PasswordPolicy.MinLength ? $"Das Kennwort braucht mindestens {PasswordPolicy.MinLength} Zeichen." : null;
+    private static string? Problem(string? password, string? again) => BackupStoreService.Problem(password, again);
 
     private static async ValueTask<object?> GuardAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
@@ -50,8 +64,17 @@ public static class UpkeepEndpoints
             var right = context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<UpkeepRight>()?.Key;
             return right is not null && (await users.GetAsync(context.HttpContext.RequestAborted)).HasGlobal(right) ? await next(context) : Results.Forbid();
         });
-        api.MapGet("/", (BackupService backups) => Results.Json(new { job = backups.Job, backups = backups.List().Select(b => new { b.Name, b.Size, b.CreatedUtc, b.Version, Reason = BackupReasons.Label(b.Reason), b.Problem }) })).Needs(Permissions.SystemMaintainView);
-        api.MapPost("/backups", (CreateRequest request, BackupService backups, HttpContext http) => Problem(request.Password, request.Password2) is { } problem ? Fail(problem) : Started(backups.Create(request.Password!, BackupReasons.Manual, Actor(http)))).Needs(Permissions.SystemMaintainBackup);
+        api.MapGet("/", async (BackupService backups, BackupStoreService stores, HttpContext http) =>
+        {
+            var rows = await BackupRow.ListAsync(backups, stores, http.RequestAborted);
+            return Results.Json(new { job = backups.Job, backups = rows.Select(b => new { b.Name, b.Size, b.CreatedUtc, b.Version, Reason = BackupReasons.Label(b.Reason), b.Problem, onServer = b.Here, stores = b.Copies.Select(c => new { name = c.Store, state = c.Copy.State, error = c.Copy.Error, checkedUtc = c.Copy.AtUtc }) }) });
+        }).Needs(Permissions.SystemMaintainView);
+        api.MapPost("/backups", (CreateRequest request, BackupService backups, BackupPlans plans, HttpContext http) =>
+        {
+            if (!request.Stored && Problem(request.Password, request.Password2) is { } problem) return Fail(problem);
+            var password = request.Stored ? plans.Open() : request.Password;
+            return password is null ? Fail(plans.Plan.Password is null ? "Es ist noch kein Kennwort hinterlegt." : "Das hinterlegte Kennwort ist nicht mehr lesbar. Gib es neu ein.") : Started(backups.Create(password, BackupReasons.Manual, Actor(http), request.Stores));
+        }).Needs(Permissions.SystemMaintainBackup);
         api.MapGet("/backups/{name}", async (string name, BackupService backups, AuditLog audit) =>
         {
             if (backups.PathOf(name) is not { } path) return Results.NotFound();
@@ -64,11 +87,23 @@ public static class UpkeepEndpoints
             await audit.WriteAsync("system.emergency-sheet");
             return Results.File(file, "application/pdf", EmergencySheet.FileName);
         }).Needs(Permissions.SystemMaintainSheet);
-        api.MapPost("/backups/delete", async (NamesRequest request, BackupService backups, AuditLog audit) =>
+        api.MapPost("/backups/delete", async (NamesRequest request, BackupService backups, BackupCopies copies, AuditLog audit) =>
         {
-            var gone = (request.Names ?? []).Take(500).Where(backups.Delete).ToList();
-            foreach (var name in gone) await audit.WriteAsync("system.backup.delete", name);
-            return gone.Count == 0 ? Fail("Die Sicherung lässt sich gerade nicht löschen.") : Results.Json(new { ok = true, count = gone.Count });
+            var count = 0;
+            List<StoreFailure> failed = [];
+            foreach (var name in (request.Names ?? []).OfType<string>().Distinct().Take(500))
+            {
+                var here = backups.Delete(name);
+                // Solange sie auf dem Server gerade gebraucht wird, bleibt sie auch an den Speicherorten.
+                if (!here && backups.PathOf(name) is not null) continue;
+                var (there, problems) = await copies.DeleteAsync(name, CancellationToken.None);
+                failed.AddRange(problems);
+                if (!here && there == 0) continue;
+                count++;
+                await audit.WriteAsync("system.backup.delete", name, problems.Count > 0 ? "Liegt noch auf " + string.Join(", ", problems.Select(p => p.Store)) : "");
+            }
+            return failed.Count > 0 ? Results.Json(new { ok = false, count, message = failed[0].Message, stores = failed.Select(p => p.Store).Distinct() })
+                : count == 0 ? Fail("Die Sicherung lässt sich gerade nicht löschen.") : Results.Json(new { ok = true, count });
         }).Needs(Permissions.SystemMaintainDelete);
         api.MapPost("/restart", async (BackupService backups, AuditLog audit) =>
         {
@@ -124,6 +159,36 @@ public static class UpkeepEndpoints
             catch (IOException ex) when (!http.RequestAborted.IsCancellationRequested) { return Fail(ex.Message); }
         }).Needs(Permissions.SystemMaintainRestore);
         api.MapPost("/check", (CheckRequest request, BackupService backups) => string.IsNullOrEmpty(request.Password) ? Fail("Gib das Kennwort der Sicherung ein.") : Started(backups.Check(request.Name, request.Upload, request.Password))).Needs(Permissions.SystemMaintainRestore);
+        // Direkt von einem Speicherort (ab 0.108.0). Zugangsdaten, die hier ankommen, speichert Bastion nicht und schreibt sie in kein Log.
+        api.MapPost("/store/list", async (StoreRequest request, BackupStoreService stores, HttpContext http) =>
+        {
+            var (problem, kind, settings, secret) = await stores.SourceAsync(request.Form, http.RequestAborted);
+            if (problem is not null) return Fail(problem);
+            try
+            {
+                using var storage = PackageStorage.Create(kind, settings, secret, null);
+                IReadOnlyList<StoredFile> files = [];
+                await BackupCopies.GuardAsync(async (limit, _) => files = await storage.ListAsync(BackupFile.Extension, limit), http.RequestAborted);
+                var found = files.Select(f => (File: f, Name: BackupNames.Read(f.Name))).Where(f => f.Name is not null).OrderByDescending(f => f.Name!.Value.At).ToList();
+                Log(http).LogInformation("Sicherungen gesucht auf {Kind}, {Place}: {Count} gefunden", StoreKinds.Label(kind), settings.Text(kind), found.Count);
+                return Results.Json(new { ok = true, count = found.Count, fingerprint = storage.SeenFingerprint ?? settings.Fingerprint,
+                    backups = found.Take(500).Select(f => new { f.File.Name, f.File.Size, at = f.Name!.Value.At.ToString("yyyy-MM-dd'T'HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture), f.Name.Value.Version, reason = BackupReasons.Label(f.Name.Value.Reason) }) });
+            }
+            catch (StoreException ex)
+            {
+                Log(http).LogWarning("Sicherungen gesucht auf {Kind}, {Place}: {Message} ({Cause})", StoreKinds.Label(kind), settings.Text(kind), ex.Message, ex.InnerException?.Message ?? "keine weiteren Angaben");
+                return Results.Json(new { ok = false, message = ex.Message, help = ex.Help, fingerprint = ex.Fingerprint, trust = ex.Fingerprint is not null });
+            }
+        }).Needs(Permissions.SystemMaintainRestore);
+        api.MapPost("/store/fetch", async (StoreRequest request, BackupStoreService stores, BackupService backups, HttpContext http) =>
+        {
+            if (string.IsNullOrEmpty(request.BackupPassword)) return Fail("Gib das Kennwort der Sicherung ein.");
+            if (BackupNames.Read(request.Name) is null) return Fail("Wähl eine Sicherung aus.");
+            var (problem, kind, settings, secret) = await stores.SourceAsync(request.Form, http.RequestAborted);
+            if (problem is not null) return Fail(problem);
+            var upload = request.Upload ?? Guid.NewGuid();
+            return backups.Fetch(upload, () => PackageStorage.Create(kind, settings, secret, null), request.Name!, request.BackupPassword, Actor(http)) is { } job ? Results.Json(new { ok = true, job, upload }) : Fail(Occupied);
+        }).Needs(Permissions.SystemMaintainRestore);
         api.MapPost("/restore", (RestoreRequest request, BackupService backups, HttpContext http) => backups.Restore(request.Check, request.Safety, Actor(http)) is { } job ? Started(job) : Fail("Die Prüfung ist abgelaufen. Prüf die Sicherung bitte noch einmal.")).Needs(Permissions.SystemMaintainRestore);
     }
 }

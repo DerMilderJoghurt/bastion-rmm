@@ -84,6 +84,8 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<OwnVersionFileEntity> OwnVersionFiles => Set<OwnVersionFileEntity>();
     public DbSet<OwnFileEntity> OwnFiles => Set<OwnFileEntity>();
     public DbSet<OwnStoreEntity> OwnStores => Set<OwnStoreEntity>();
+    public DbSet<BackupStoreEntity> BackupStores => Set<BackupStoreEntity>();
+    public DbSet<BackupCopyEntity> BackupCopies => Set<BackupCopyEntity>();
     public DbSet<OwnInstallEntity> OwnInstalls => Set<OwnInstallEntity>();
     public DbSet<DeviceChangeEntity> DeviceChanges => Set<DeviceChangeEntity>();
     public DbSet<AgentLogEntity> AgentLogs => Set<AgentLogEntity>();
@@ -124,6 +126,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<InstallTokenEntity> InstallTokens => Set<InstallTokenEntity>();
     public DbSet<AssignmentRuleEntity> AssignmentRules => Set<AssignmentRuleEntity>();
     public DbSet<UserComputerEntity> UserComputers => Set<UserComputerEntity>();
+    public DbSet<UserConnectEntity> UserConnects => Set<UserConnectEntity>();
     public DbSet<AgentReleaseEntity> AgentReleases => Set<AgentReleaseEntity>();
     public DbSet<TagEntity> Tags => Set<TagEntity>();
     public DbSet<SettingEntity> Settings => Set<SettingEntity>();
@@ -174,6 +177,17 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Account).HasMaxLength(256);
             e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.Agent).WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<UserConnectEntity>(e =>
+        {
+            e.ToTable("user_connects");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Name).HasMaxLength(UserConnectEntity.MaxName);
+            e.Property(x => x.System).HasMaxLength(16);
+            e.Property(x => x.Version).HasMaxLength(UserConnectEntity.MaxVersion);
+            e.HasIndex(x => new { x.UserId, x.KeyHash }).IsUnique();
+            e.HasIndex(x => x.SetupId).IsUnique();
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<MibEntity>(e =>
         {
@@ -479,6 +493,8 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasIndex(x => x.ExpiresUtc);
             // Standort weg = seine Installations-Tokens auch.
             e.HasOne(x => x.Site).WithMany().HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<UserEntity>().WithMany().HasForeignKey(x => x.OwnerUserId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.EnrolledAgentId).OnDelete(DeleteBehavior.SetNull);
         });
         modelBuilder.Entity<AvailabilityEntity>(e =>
         {
@@ -1263,6 +1279,26 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Kind).HasMaxLength(16);
             e.Property(x => x.SettingsJson).HasColumnType("jsonb");
             e.Property(x => x.Error).HasMaxLength(1000);
+        });
+        modelBuilder.Entity<BackupStoreEntity>(e =>
+        {
+            e.ToTable("backup_stores");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.Kind).HasMaxLength(16);
+            e.Property(x => x.SettingsJson).HasColumnType("jsonb");
+            e.Property(x => x.Error).HasMaxLength(1000);
+        });
+        modelBuilder.Entity<BackupCopyEntity>(e =>
+        {
+            e.ToTable("backup_copies");
+            e.HasKey(x => new { x.StoreId, x.Name });
+            e.Property(x => x.Name).HasMaxLength(200);
+            e.Property(x => x.Reason).HasMaxLength(32);
+            e.Property(x => x.Version).HasMaxLength(64);
+            e.Property(x => x.State).HasMaxLength(16);
+            e.Property(x => x.Error).HasMaxLength(1000);
+            e.HasOne<BackupStoreEntity>().WithMany().HasForeignKey(x => x.StoreId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<OwnInstallEntity>(e =>
         {

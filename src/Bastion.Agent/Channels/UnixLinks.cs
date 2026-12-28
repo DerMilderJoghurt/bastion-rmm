@@ -152,10 +152,13 @@ internal static class UnixLinks
     private static string EntryName(string? name)
         => new string([.. (name ?? "").Where(c => c >= ' ')]).Trim() is { Length: > 0 } own ? own.Replace("\\", "\\\\") : Interface.PanelShortcuts.DefaultName;
 
+    /// <summary>Jemand hat „Bastion Connect“ selbst installiert. Landet nur die App im Papierkorb, bleiben die Einstellungen liegen: Dann übernimmt der Agent (ab 0.104.0).</summary>
+    private static bool SelfInstalled => File.Exists(MacSettings) && Directory.Exists(MacApp) && !File.Exists(MacMarker);
+
     /// <summary>macOS öffnet Links nur mit Programmen, die als Paket im Programme-Ordner liegen.</summary>
     private static async Task RegisterMacAsync(string program)
     {
-        if (File.Exists(MacSettings)) return; // selbst installiert
+        if (SelfInstalled) return;
         var version = AgentToolPaths.CurrentVersion("connect") ?? "";
         if (Directory.Exists(MacApp) && (!File.Exists(MacMarker) || await File.ReadAllTextAsync(MacMarker) == version)) return;
         var source = program[..(program.IndexOf(".app/", StringComparison.Ordinal) + 4)];
@@ -181,7 +184,7 @@ internal static class UnixLinks
         if (File.Exists(DesktopFile)) RemoveDesktopFileAsync().GetAwaiter().GetResult();
         File.Delete(PanelFile);
         Interface.PanelShortcuts.Remove();
-        if (OperatingSystem.IsMacOS() && File.Exists(MacMarker) && !File.Exists(MacSettings)) Directory.Delete(MacApp, true);
+        if (OperatingSystem.IsMacOS() && File.Exists(MacMarker) && !SelfInstalled) Directory.Delete(MacApp, true);
     }
 
     private static async Task RemoveDesktopFileAsync()

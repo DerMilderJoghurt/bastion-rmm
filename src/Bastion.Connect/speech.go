@@ -128,6 +128,11 @@ var connectEnglish = map[string]string{
 	"Verbindung von diesem PC aus erlauben?": "Allow connections from this PC?", "Nicht erlauben": "Don't allow", "Erlauben": "Allow", "Benutzer": "User", "Gerät": "Device",
 	"Stimme nur zu, wenn du gerade selbst in Bastion darauf geklickt hast.":                                 "Only agree if you have just clicked it in Bastion yourself.",
 	"Danach darf dieser Benutzer von hier aus SSH, RDP und VPN öffnen, ohne dass der PC noch einmal fragt.": "After that, this user may open SSH, RDP and VPN from here without the PC asking again.",
+	"Soll das ein Computer von %s werden?":                                                                  "Make this one of %s's computers?", "Dieser Computer": "This computer", "Konto": "Account",
+	"Danach darf dieser Benutzer von hier aus SSH, RDP und VPN öffnen, ohne dass der Computer noch einmal fragt.": "After that, this user may open SSH, RDP and VPN from here without the computer asking again.",
+	"Computer wird in Bastion eingetragen": "Adding the computer to Bastion",
+	"Bei der Installation ist keine Kennung für diesen Computer entstanden. Bitte das Setup noch einmal ausführen.": "The installation did not create an ID for this computer. Please run the setup again.",
+	"Bastion hat den Computer nicht eingetragen (Code %s).":                                                         "Bastion did not add the computer (code %s).",
 
 	// Liste der VPNs und Menü am Symbol
 	"Bastion VPN: keine Verbindung": "Bastion VPN: no connection", "Bastion VPN: %s Verbindungen": "Bastion VPN: %s connections", "und %s weitere": "and %s more", "Netz %s": "Network %s", "%s hier als %s": "%s here as %s",

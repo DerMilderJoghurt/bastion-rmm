@@ -137,6 +137,7 @@ public sealed class AgentConnectionService(
         var state = new AgentState(response.AgentId, response.AgentSecret, serverUrl.ToString());
         stateStore.Save(state);
         logger.LogInformation("Registrierung erfolgreich, Agent-ID {AgentId}", state.AgentId);
+        ownComputer.Registered();
         return state;
     }
 
@@ -271,6 +272,7 @@ public sealed class AgentConnectionService(
         _ = upload.RunAsync(uploading.Token);
         _ = InstallReports.SendAsync(report => connection.InvokeAsync(nameof(IAgentHubServer.ReportInstall), report, uploading.Token), logger, uploading.Token);
         _ = ReportInstallsAsync(connection, uploading.Token);
+        _ = ownComputer.ClaimAsync(connection, uploading.Token);
         try
         {
             var lastInventory = DateTime.UtcNow;

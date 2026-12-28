@@ -243,9 +243,15 @@ func regular(path string) bool {
 
 // ---- Mac ----
 
+// selfInstalled: Jemand hat „Bastion Connect“ selbst installiert. Landet nur die App im Papierkorb, bleiben die Einstellungen liegen: Dann
+// übernimmt der Agent.
+func selfInstalled() bool {
+	return sys.IsFile(macSettings) && sys.IsDir(macApp) && !sys.IsFile(macMarker)
+}
+
 // registerMac: macOS öffnet Links nur mit Programmen, die als Paket im Programme-Ordner liegen.
 func registerMac(ctx context.Context, program string) error {
-	if sys.IsFile(macSettings) { // selbst installiert
+	if selfInstalled() {
 		return nil
 	}
 	version := tools.Version(tools.Connect)
@@ -290,7 +296,7 @@ func Unregister() {
 	}
 	_ = remove(panelFile())
 	_ = removeShortcuts()
-	if sys.Mac && sys.IsFile(macMarker) && !sys.IsFile(macSettings) {
+	if sys.Mac && sys.IsFile(macMarker) && !selfInstalled() {
 		_ = os.RemoveAll(macApp)
 	}
 }

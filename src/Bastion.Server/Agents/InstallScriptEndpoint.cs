@@ -60,7 +60,7 @@ public static class InstallScriptEndpoint
     }
 
     public static string Build(InstallTokenEntity entity, string os, string token, string label, string serverUrl, CertificateProvider certificates)
-        => InstallScripts.Build(os, label, entity.ExpiresUtc, $"{serverUrl}{PathPrefix}{token}{(entity.Os == InstallTokens.AnyOs ? "." + os : "")}", serverUrl, token, certificates.IsSelfSigned ? certificates.Thumbprint : "");
+        => InstallScripts.Build(os, label, entity.ExpiresUtc, $"{serverUrl}{PathPrefix}{token}{(entity.Os == InstallTokens.AnyOs ? "." + os : "")}", serverUrl, token, certificates.IsSelfSigned ? certificates.Thumbprint : "", entity.OwnerUserId is not null);
 
     private static IEnumerable<InstallScripts.Package> Packages(string system, string serverUrl, Bastion.Server.Updates.AgentReleases releases, AgentDownloadLinks links)
     {

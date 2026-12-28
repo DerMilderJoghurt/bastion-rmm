@@ -66,6 +66,7 @@ public sealed class DemoMode(bool enabled)
         await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
         await DemoData.FillAsync(scope.ServiceProvider, db, world);
+        await DemoUpkeep.CreateAsync(db, services.GetRequiredService<Upkeep.BackupPlans>(), DateTimeOffset.UtcNow);
         await services.GetRequiredService<Users.AccessGuard>().LoadAsync(db); // kennt die Sperrliste der Demo sonst nicht
         _world = null;
         logger.LogWarning("Demo-Modus: erfundene Daten in {Milliseconds} ms angelegt. Anmeldung mit {User} / {Password}, keine echten Agents, nichts geht nach außen", _milliseconds + watch.ElapsedMilliseconds, UserName, Password);

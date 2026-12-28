@@ -1,11 +1,11 @@
 // Einstellungen „Paketspeicher“ (ab 0.101.0): Speicherort anlegen, ändern und testen, Pakete umziehen.
-// Zugangsdaten kommen nie vom Server zurück und landen nicht im Zwischenspeicher des Browsers, deshalb tragen die Fenster data-no-draft.
+// Die Felder je Art stehen in store-form.js.
 (() => {
     'use strict';
-    const Kinds = JSON.parse(document.currentScript.dataset.kinds), { el, icon, button, iconButton, field, input, select, check, copy } = window.bastionDom;
+    const Kinds = JSON.parse(document.currentScript.dataset.kinds), { el, button, iconButton, field, select } = window.bastionDom;
     const kit = window.bastionPatchKit('/settings/package-storage'), { get, post, act, raw, menu, bytes, errorLine, say } = kit;
-    const Close = 'M6 6l12 12M18 6L6 18', CopyIcon = 'M9 9h11v11H9zM5 15H4V4h11v1', Icons = { test: 'M5 12l5 5 9-10', edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', standard: 'M12 4l2.400 5 5.600.800-4 3.900 1 5.500-5-2.700-5 2.700 1-5.500-4-3.900 5.600-.800z', move: 'M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4', bin: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3' };
-    const kindOf = key => Kinds.find(k => k.key === key), Hidden = 'Hinterlegt, leer lassen zum Behalten';
+    const Close = 'M6 6l12 12M18 6L6 18', Icons = { test: 'M5 12l5 5 9-10', edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', standard: 'M12 4l2.400 5 5.600.800-4 3.900 1 5.500-5-2.700-5 2.700 1-5.500-4-3.900 5.600-.800z', move: 'M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4', bin: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3' };
+    const kindOf = key => Kinds.find(k => k.key === key);
     const list = document.querySelector('.pst-list');
 
     function dialog(title, cls = '') {
@@ -13,143 +13,14 @@
         f.d.dataset.noDraft = ''; f.head.parentElement.append(iconButton(Close, 'Schließen', () => f.cancel.click()));
         return f;
     }
-    /** Fragt nach, bevor Eingaben verloren gehen. */
-    function careful(f, changed) {
-        const leave = async () => { if (!changed() || await bastionConfirm('Änderungen verwerfen? Sie sind noch nicht gespeichert.', { ok: 'Verwerfen', cancel: 'Weiter bearbeiten', danger: true })) f.d.close(); };
-        const cancel = button('Abbrechen', 'secondary', leave);
-        f.cancel.replaceWith(cancel); f.cancel = cancel;
-        f.d.addEventListener('cancel', e => { if (e.target === f.d && changed()) { e.preventDefault(); leave(); } });
-    }
-    const password = hint => { const p = window.bastionField.input({ type: 'password' }, '', { placeholder: hint || ' ' }); p.el.querySelector('input').dataset.secret = ''; return p; };
-    const code = text => el('div', 'pst-code', raw('pre', 'mono pst-yml', text), iconButton(CopyIcon, 'Kopieren', () => copy(text)));
     const row = (cls, ...fields) => el('div', 'form-row ' + cls, ...fields);
-    const strong = (text, rest) => [el('strong', null, text), ' ', el('span', null, rest)];
+    const Names = { s3: 'Cloud-Speicher', smb: 'NAS Zentrale', nfs: 'NFS-Server', sftp: 'Archiv', ftps: 'Webspace', webdav: 'Nextcloud', local: 'Lokal' };
 
-    // ---------- Neuer Speicherort ----------
-    function choose(stores) {
-        const f = dialog('Neuer Speicherort'), box = el('div', 'pst-arts');
-        let kind = null;
-        const next = () => { f.d.close(); edit(null, kind, stores); };
-        for (const k of Kinds) {
-            const taken = k.key === 'local' && stores.some(s => s.kind === 'local');
-            const b = el('button', '', el('span', 'pst-ic', icon(k.icon)), el('span', null, el('strong', null, k.label), el('small', 'muted', taken ? 'Schon eingerichtet' : k.hint)));
-            b.type = 'button'; b.disabled = taken; b.dataset.kind = k.key;
-            b.addEventListener('click', () => { kind = k.key; box.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); f.ok.disabled = false; });
-            b.addEventListener('dblclick', next);
-            box.append(b);
-        }
-        f.content.append(box); f.ok.textContent = 'Weiter'; f.ok.disabled = true; f.ok.addEventListener('click', next);
-    }
-
-    // ---------- Formular je Art ----------
+    // ---------- Speicherort anlegen und ändern ----------
+    const taken = stores => key => key === 'local' && stores.some(s => s.kind === 'local');
+    const choose = stores => bastionStoreKinds(Kinds, taken(stores), kind => edit(null, kind, stores));
     /** s = Speicherort aus Stores oder null für einen neuen. */
-    function edit(s, kind, stores) {
-        const f = dialog('Neuer Speicherort', 'pst-d'), error = errorLine(), result = el('div', 'notice'), v = s ?? {};
-        if (s) { f.head.translate = false; f.head.textContent = bastionSay(`${s.name} ändern`); }
-        const text = (value, placeholder = '', max = 500) => { const i = input(value ?? '', { placeholder }); i.maxLength = max; return i; };
-        const name = text(s?.name ?? '', { s3: 'Cloud-Speicher', smb: 'NAS Zentrale', nfs: 'NFS-Server', sftp: 'Archiv', ftps: 'Webspace', webdav: 'Nextcloud', local: 'Lokal' }[kind], 60);
-        const kinds = select(Kinds.filter(k => k.key === kind || !s && !(k.key === 'local' && stores.some(x => x.kind === 'local'))).map(k => [k.key, k.label]), kind);
-        kinds.disabled = !!s;
-        let print = v.fingerprint ?? null, touched = false;
-        const parts = {}, read = {};
-        const add = (key, node, get = () => node.value.trim()) => { read[key] = get; return node; };
-        const secret = () => password(s?.hasSecret ? Hidden : '');
-        const folder = (label, placeholder, value = v.folder) => field(label, add('folder', text(value, placeholder)));
-
-        function body() {
-            const pw = kind === 'local' || kind === 'nfs' ? null : secret();
-            if (pw) read.password = () => pw.get();
-            switch (kind) {
-                case 'local': return [
-                    el('p', null, 'Die Pakete liegen in einem Ordner auf dem Host. In der compose-Datei steht dafür:'), code('services:\n  server:\n    volumes:\n      - ./pakete:/pakete'),
-                    el('p', null, el('span', null, 'Einen anderen Ordner auf dem Host trägst du links vom Doppelpunkt ein, zum Beispiel'), ' ', raw('span', 'mono', '/mnt/daten/pakete'), '.'),
-                    s?.locked ? el('div', 'notice error-box', ...strong('Kein Schreibrecht.', 'Der Ordner ist eingebunden, gehört auf dem Host aber einem anderen Benutzer. So lange liegen die Pakete im Datenordner von Bastion. Führe auf dem Host aus:'), ' ', raw('span', 'mono', `chown -R ${s.owner} ./pakete`)) : s?.mounted ? el('div', 'notice ok-box', ...strong('Ordner eingebunden.', s.free ? `Noch ${bytes(s.free)} frei.` : '')) : el('div', 'notice', ...strong('Ordner nicht eingebunden.', 'Die Pakete liegen gerade im Datenordner von Bastion.')),
-                    s?.mounted ? el('p', 'muted fine', 'Fehlt die Zeile, legt Bastion die Pakete in seinen Datenordner. So geht beim Neustart des Containers nichts verloren.')
-                        : el('p', 'muted fine', 'Die Zeile oben ist freiwillig. Bindest du den Ordner später ein, bleiben die vorhandenen Pakete erreichbar und neue landen dort.')];
-                case 'nfs': return [
-                    el('p', null, 'NFS bindet Docker ein, nicht Bastion. Trag das in deine compose-Datei ein und starte den Container neu:'),
-                    code('services:\n  server:\n    volumes:\n      - pakete-nfs:/speicher/nfs\nvolumes:\n  pakete-nfs:\n    driver_opts:\n      type: nfs\n      o: addr=nfs.beispiel.example,rw\n      device: ":/export/pakete"'),
-                    folder('Ordner im Container', '/speicher/nfs', v.folder ?? '/speicher/nfs')];
-                case 's3': { const direct = check('Geräte laden direkt vom Speicher', v.direct, null, 'Schont die Leitung deines Servers. Jedes Gerät bekommt dafür einen Link, der nur kurz und nur für diese eine Datei gilt.'); read.direct = () => direct.input.checked; return [
-                    field('Adresse', add('address', text(v.address, 'https://s3.beispiel.example')), 'Für AWS leer lassen.'),
-                    row('', field('Region', add('region', text(v.region, 'eu-central-1'))), field('Bucket', add('share', text(v.share, 'bastion-pakete')), 'Muss es schon geben.')),
-                    folder('Ordner im Bucket (optional)', 'ganzer Bucket'), row('', field('Access-Key', add('user', text(v.user))), field('Secret-Key', pw.el)), direct]; }
-                case 'smb': return [
-                    field('Freigabe', add('address', text(s ? `\\\\${v.server}\\${v.share}` : '', '\\\\nas.beispiel.example\\pakete'))), folder('Ordner in der Freigabe (optional)', 'ganze Freigabe'),
-                    row('', field('Benutzer', add('user', text(v.user))), field('Kennwort', pw.el)), field('Domäne (optional)', add('domain', text(v.domain, 'keine'))),
-                    el('div', 'notice info-box', 'Bastion verbindet sich nur mit SMB 2 oder neuer. Das alte SMB 1 bleibt gesperrt.')];
-                case 'sftp': {
-                    const by = select([['', 'Kennwort'], ['1', 'Schlüssel']], v.byKey ? '1' : ''), key = input('', { lines: 5, mono: true, placeholder: '-----BEGIN OPENSSH PRIVATE KEY-----' }), phrase = password(), change = button('Ersetzen', 'secondary small', () => { kept.hidden = true; fresh.hidden = false; key.focus(); });
-                    const kept = el('div', 'ow-args pst-key', el('span', null, 'Hinterlegt'), change), fresh = el('div', 'pm-stack', key, field('Kennwort des Schlüssels (optional)', phrase.el)), keyBox = el('div', 'field', el('span', null, 'Privater Schlüssel'), kept, fresh), pass = field('Kennwort', pw.el);
-                    key.dataset.secret = '';
-                    kept.hidden = !(s?.hasSecret && v.byKey); fresh.hidden = !kept.hidden;
-                    const show = () => { keyBox.hidden = !by.value; pass.hidden = !!by.value; }; by.addEventListener('change', show); show();
-                    read.byKey = () => !!by.value; read.key = () => by.value ? key.value.trim() : ''; read.passphrase = () => by.value ? phrase.get() : ''; read.password = () => by.value ? '' : pw.get();
-                    const seen = raw('div', 'ow-args mono', ''); parts.print = el('div', 'field', el('span', null, 'Fingerabdruck des Servers'), seen, el('small', 'muted', 'Beim ersten Test gemerkt. Ändert er sich, überträgt Bastion nichts und meldet es.')); parts.seen = seen;
-                    return [row('pst-port', field('Server', add('server', text(v.server, 'archiv.beispiel.example'))), field('Port', add('port', text(v.port ?? 22, '22', 5)))), row('', field('Benutzer', add('user', text(v.user))), field('Anmelden mit', by)), pass, keyBox, folder('Ordner', '/srv/pakete'), parts.print];
-                }
-                case 'ftps': {
-                    const port = text(v.port ?? 21, '21', 5), mode = select([['', 'Explizit (üblich, Port 21)'], ['1', 'Implizit (Port 990)']], v.implicit ? '1' : '');
-                    // Wer den üblichen Port nicht geändert hat, soll ihn auch nicht umstellen müssen.
-                    mode.addEventListener('change', () => { if (['21', '990', ''].includes(port.value.trim())) port.value = mode.value ? 990 : 21; });
-                    read.implicit = () => !!mode.value;
-                    return [row('pst-port', field('Server', add('server', text(v.server, 'ftp.beispiel.example'))), field('Port', add('port', port))), field('Verschlüsselung', mode), row('', field('Benutzer', add('user', text(v.user))), field('Kennwort', pw.el)), folder('Ordner', '/pakete')];
-                }
-                case 'webdav': return [field('Adresse', add('address', text(v.address, 'https://cloud.beispiel.example/remote.php/dav/files/bastion'))),
-                    row('', field('Benutzer', add('user', text(v.user))), field('Kennwort', pw.el, 'Bei Nextcloud ein App-Passwort.')), folder('Ordner', '/Pakete')];
-            }
-        }
-        const main = el('div', 'pm-stack');
-        function draw() {
-            for (const k of Object.keys(read)) delete read[k];
-            parts.print = parts.seen = null;
-            result.hidden = true; say(error, '');
-            main.replaceChildren(...body());
-            showPrint();
-        }
-        function showPrint() { if (parts.print) { parts.print.hidden = !print; parts.seen.textContent = print ?? ''; } }
-        const values = () => ({ id: s?.id, kind, name: name.value.trim(), fingerprint: print, ...Object.fromEntries(Object.entries(read).map(([k, get]) => [k, get()])) });
-
-        /** Ergebnis eines Tests. Einem unbekannten Zertifikat kann der Admin hier ausdrücklich vertrauen. */
-        function show(t) {
-            result.hidden = false; result.className = 'notice ' + (t.ok ? 'ok-box' : 'error-box');
-            const rest = t.ok ? (kind === 'local' || kind === 'nfs' ? 'Er ist eingebunden und beschreibbar.' : 'Eine Testdatei ließ sich schreiben, lesen und löschen.') : t.help ?? '';
-            result.replaceChildren(...strong(t.message, kind === 'local' && t.ok && !s?.mounted ? '' : rest), ...t.ok && t.free ? [' ', el('span', null, `Noch ${bytes(t.free)} frei.`)] : []);
-            if (t.ok && t.fingerprint) { print = t.fingerprint; showPrint(); }
-            if (t.trust) result.append(el('div', 'pst-trust', raw('span', 'mono', t.fingerprint), button(kind === 'sftp' ? 'Neuen Fingerabdruck erlauben' : 'Zertifikat erlauben', 'secondary small', () => { print = t.fingerprint; touched = true; showPrint(); run(); })));
-            result.scrollIntoView({ block: 'nearest' });
-        }
-        async function run() {
-            test.disabled = f.ok.disabled = true; say(error, '');
-            result.hidden = false; result.className = 'notice info-box'; result.textContent = 'Verbindung wird getestet …';
-            const t = await post('Try', values());
-            test.disabled = f.ok.disabled = false;
-            if (f.d.open) show(t);
-        }
-        async function save() {
-            test.disabled = f.ok.disabled = true; say(error, '');
-            const r = await post('Save', values());
-            test.disabled = f.ok.disabled = false;
-            if (!r.ok) { result.hidden = true; return say(error, r.message); }
-            bastionFresh.now();
-            if (!r.test.ok) {
-                // Gespeichert ist er schon. Das Fenster bleibt offen, damit man es gleich richten kann.
-                s = { ...values(), id: r.id, name: name.value.trim(), hasSecret: true, kind }; touched = false; kinds.disabled = true;
-                bastionToast(r.message, 'error'); return show(r.test);
-            }
-            touched = false; f.d.close(); bastionToast(r.message, 'ok');
-        }
-        const test = button('Verbindung testen', 'secondary', run);
-        careful(f, () => touched);
-        f.actions.prepend(test, el('span', 'remote-spacer'));
-        f.ok.textContent = 'Speichern'; f.ok.type = 'submit'; f.d.querySelector('form').addEventListener('submit', save);
-        kinds.addEventListener('change', () => { kind = kinds.value; print = null; draw(); });
-        f.content.append(row('', field('Name', name), field('Art', kinds)), main, result, error);
-        f.content.addEventListener('input', () => { touched = true; }); f.content.addEventListener('change', () => { touched = true; });
-        draw();
-        if (!s) name.focus();
-        if (s?.error) { result.hidden = false; result.className = 'notice error-box'; result.textContent = s.error; }
-    }
+    const edit = (s, kind, stores) => bastionStoreDialog(s, { what: 'packages', kind, kinds: Kinds.filter(k => k.key === kind || !s && !taken(stores)(k.key)).map(k => [k.key, k.label]), names: Names, post, test: 'Try', save: 'Save', done: () => bastionFresh.now() });
 
     // ---------- Pakete umziehen ----------
     async function move(from) {

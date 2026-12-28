@@ -154,6 +154,15 @@
         <p class="muted remote-hint">Nur ansehen: Maus und Tastatur gehen nicht an das Gerät.</p>
     }
 
+    <dialog class="modal" data-remote-windows-dialog aria-labelledby="remote-windows-title" data-no-dirty>
+        <div class="modal-body">
+            <div class="modal-head"><h2 id="remote-windows-title">Jeden Monitor in eigenem Fenster</h2></div>
+            <p>Dein Browser lässt je Klick nur ein neues Fenster zu. Öffne die übrigen hier einzeln:</p>
+            <ul class="remote-windows" data-remote-windows-list></ul>
+            <div class="notice info-box"><strong>Damit künftig ein Klick reicht:</strong> <span>Erlaube Pop-ups für diese Seite. In Chrome und Edge klickst du dafür auf das Symbol links neben der Adresse, dann auf „Website-Einstellungen“, und stellst „Pop-ups und Weiterleitungen“ auf „Zulassen“. Firefox zeigt oben eine Leiste mit „Einstellungen“.</span></div>
+            <div class="modal-actions"><button type="button" class="button secondary" data-remote-windows-close>Schließen</button></div>
+        </div>
+    </dialog>
     @if (control)
     {
         <dialog class="modal" data-remote-shortcuts-dialog aria-labelledby="remote-shortcuts-title">

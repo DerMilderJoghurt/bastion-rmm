@@ -42,6 +42,7 @@
     const restore = window.bastionUpkeep('/api/setup', () => ({ 'X-Setup-Code': form.elements.Code.value.trim() })).restore(backup.querySelector('[data-restore]'));
     const swap = on => { form.hidden = on; backup.hidden = !on; };
     $('[data-setup-restore]').addEventListener('click', () => { restore.reset(); swap(true); });
+    backup.querySelector('[data-restore]').addEventListener('restore:back', () => swap(false));
     backup.querySelector('[data-setup-fresh]').addEventListener('click', () => { if (!restore.busy()) swap(false); });
     steps.hidden = false;
     show();

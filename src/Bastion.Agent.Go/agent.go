@@ -260,6 +260,13 @@ func register(ctx context.Context, c *config) (*agentState, error) {
 		return nil, fmt.Errorf("Zugangsdaten nicht gespeichert: %w", err)
 	}
 	logs.Info("Verbindung", "Gerät angemeldet als %s", s.AgentID)
+	if c.OwnComputer {
+		// Das Eintragen übernimmt das Fenster des Agents, sobald jemand am Bildschirm angemeldet ist. Es hat dafür einen Tag Zeit.
+		claim, _ := json.Marshal(map[string]time.Time{"UntilUtc": time.Now().UTC().Add(24 * time.Hour)})
+		if err := writeFile(c.path("own-claim.json"), claim, 0o600); err != nil {
+			logs.Warn("Verbindung", "Vormerkung für den eigenen Computer nicht gespeichert: %v", err)
+		}
+	}
 	return s, nil
 }
 

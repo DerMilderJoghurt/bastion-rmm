@@ -12,13 +12,15 @@ namespace Bastion.Server.Remote;
 public static class ConnectModes
 {
     public const string Ssh = "ssh", Rdp = "rdp", Device = "device", Network = "network";
+    /// <summary>Keine Verbindung: Ein eigener Computer soll dazukommen (ab 0.108.0).</summary>
+    public const string Own = ConnectLinkInfo.Own;
 
     public static bool IsValid(string? mode) => mode is Ssh or Rdp or Device or Network;
     public static bool IsVpn(string mode) => mode is Device or Network;
     public static string Permission(string mode) => mode switch { Network => Permissions.VpnNetworkTunnel, Ssh or Rdp => Permissions.VpnDevicePorts, _ => Permissions.VpnDeviceTunnel };
     public static int DefaultPort(string mode) => mode == Ssh ? 22 : 3389;
 
-    public static string Label(string mode) => mode switch { Ssh => "SSH", Rdp => "RDP", Device => "VPN zum Gerät", _ => "VPN ins Agent-Netzwerk" };
+    public static string Label(string mode) => mode switch { Ssh => "SSH", Rdp => "RDP", Device => "VPN zum Gerät", Own => "Eigener Computer", _ => "VPN ins Agent-Netzwerk" };
     public static string AuditAction(string mode) => "connect." + mode;
 
     /// <summary>Auftrag an den Agent: Er lässt nur zu, was hier steht, egal was der PC verlangt.</summary>
@@ -72,13 +74,33 @@ public sealed partial class ConnectSession
     /// <summary>Wohin die Verbindung geht, für Programm und Webseite.</summary>
     public string Target => Host ?? DeviceName;
 
-    /// <summary>waiting (Programm noch nicht da), connecting, connected, error, ended.</summary>
+    /// <summary>waiting (Programm noch nicht da), connecting, connected, error, ended. Bei <see cref="Own"/> auch asking (am Gerät steht die Frage) und added.</summary>
     public string State { get; private set; } = "waiting";
     public ConnectClientState? Client { get; private set; }
     /// <summary>Voller Name des Geräts im VPN.</summary>
     public string? HostName { get; internal set; }
     public string? Message { get; private set; }
     public DateTimeOffset? FinishedUtc { get; private set; }
+
+    /// <summary>Kein Tunnel, sondern die Frage, ob ein Computer dazukommt.</summary>
+    public bool Own => Mode == ConnectModes.Own;
+    /// <summary>Bis dahin steht die Rückfrage am ausgesuchten Gerät.</summary>
+    public DateTimeOffset? Until { get; private set; }
+    /// <summary>Computer und Konto, die dazugekommen sind.</summary>
+    public (string Name, string Account)? AddedAs { get; private set; }
+
+    internal void Asking(DateTimeOffset until) => (State, Until) = ("asking", until);
+    /// <returns>false = inzwischen abgebrochen.</returns>
+    internal bool Added(string name, string account)
+    {
+        lock (Ended)
+        {
+            if (Finished) return false;
+            AddedAs = (name, account);
+            Finish("added", null);
+            return true;
+        }
+    }
 
     /// <summary>PC mit Agent, auf dem der Link aufging (ab 0.51.0). Allowed: Dort wurde zugestimmt, jetzt oder früher.</summary>
     public ConnectComputer? Computer { get; private set; }
@@ -136,7 +158,7 @@ public sealed partial class ConnectSession
         return true;
     }
 
-    public bool Finished => State is "error" or "ended";
+    public bool Finished => State is "error" or "ended" or "added";
 
     /// <summary>Meldung des Programms. Unbekanntes wird verworfen, Texte werden gekürzt.</summary>
     internal void Report(ReadOnlySpan<byte> json)
@@ -182,6 +204,23 @@ public sealed class ConnectStore(TimeProvider time)
         return session;
     }
 
+    private readonly Lock _asking = new();
+
+    /// <summary>Rückfrage an einem ausgesuchten Gerät. Je Gerät steht höchstens eine, und eine neue des Benutzers beendet seine vorige.</summary>
+    public ConnectSession? AskFor(Guid userId, Guid agentId, Guid? customerId, string deviceName, string userName, TimeSpan duration)
+    {
+        lock (_asking)
+        {
+            var now = time.GetUtcNow();
+            var open = _sessions.Values.Where(s => s is { Own: true, Until: { } until } && until > now && (s.State == "asking" || s.State == "ended")).ToList();
+            if (open.Any(s => s.AgentId == agentId)) return null;
+            foreach (var s in open.Where(s => s.UserId == userId)) s.Finish("ended", "Abgebrochen.");
+            var session = Create(ConnectModes.Own, 0, null, agentId, customerId, deviceName, userId, userName);
+            session.Asking(now + duration);
+            return session;
+        }
+    }
+
     public ConnectSession? Claim(string? ticket) => ByTicket(ticket) is { } match && match.TryClaim() ? match : null;
 
     /// <summary>
@@ -222,7 +261,7 @@ public sealed class ConnectStore(TimeProvider time)
         var now = time.GetUtcNow();
         foreach (var s in _sessions.Values)
         {
-            if (s.State == "waiting" && now - s.CreatedUtc > TicketLifetime) s.Finish("error", "Bastion Connect hat sich nicht gemeldet.");
+            if (s.State == "waiting" && now - s.CreatedUtc > TicketLifetime) s.Finish("error", s.Own ? "Dieser Computer hat sich nicht gemeldet. Hier fehlt der Agent oder „Bastion Connect“, oder der Browser durfte den Link nicht öffnen." : "Bastion Connect hat sich nicht gemeldet.");
             if (s.Finished && now - s.FinishedUtc > KeepFinished) _sessions.TryRemove(s.Id, out _);
         }
     }

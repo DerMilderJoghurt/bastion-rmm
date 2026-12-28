@@ -192,14 +192,23 @@ public sealed partial class DetailsModel(
         _ => null,
     };
 
-    /// <summary>Erklärung zu „Windows-Automatik gesperrt“, null bei allen anderen Einstellungen.</summary>
+    /// <summary>Was Windows bei dieser Einstellung von selbst tut und woher sie kommt (ab 0.108.0 bei jedem Wert).</summary>
     public string? WindowsUpdateTip => WindowsUpdateHint(Health, Device.LastInventoryUtc);
 
-    internal static string? WindowsUpdateHint(AgentHealthDto? health, DateTimeOffset? reported) => health?.WindowsUpdate != "blocked" ? null
-        : (health.UpdatesHeld == true
-            ? "Windows installiert auf diesem Gerät nichts von selbst. Updates kommen über die aktive Patch-Richtlinie zu ihren Terminen oder von Hand. Welche Richtlinie gilt, steht im Reiter „Updates“. Ohne aktive Richtlinie stellt Bastion die Automatik von Windows wieder ein wie vorher."
-            : "Windows installiert auf diesem Gerät nichts von selbst. Das hat nicht Bastion abgeschaltet, sondern eine Einstellung am Gerät oder eine Gruppenrichtlinie. Updates kommen dann nur von Hand oder über eine andere Verwaltung.")
-            + $"\nGemeldet {Ago(reported)}";
+    internal static string? WindowsUpdateHint(AgentHealthDto? health, DateTimeOffset? reported) => health?.WindowsUpdate switch
+    {
+        "default" => "Windows sucht, lädt und installiert Updates von selbst. Das ist der Standard von Windows, niemand hat etwas anderes festgelegt.",
+        "scheduled" => "Windows lädt Updates von selbst und installiert sie zu einem festen Termin." + NotBastion,
+        "download" => "Windows lädt Updates von selbst herunter, installiert sie aber erst, wenn jemand am Gerät zustimmt." + NotBastion,
+        "notify" => "Windows meldet neue Updates nur. Laden und installieren muss sie jemand am Gerät." + NotBastion,
+        "local" => "Wer am Gerät Administrator ist, legt in Windows selbst fest, wie Updates kommen." + NotBastion,
+        "disabled" => "Der Dienst „Windows Update“ ist abgeschaltet. Das Gerät bekommt keine Updates von Windows, auch nicht über Bastion. Das hat nicht Bastion eingestellt, sondern jemand am Gerät, eine Gruppenrichtlinie oder ein Programm. Im Reiter „Dienste“ lässt sich der Starttyp wieder ändern.",
+        "blocked" when health.UpdatesHeld == true => "Windows installiert auf diesem Gerät nichts von selbst. Updates kommen über die aktive Patch-Richtlinie zu ihren Terminen oder von Hand. Welche Richtlinie gilt, steht im Reiter „Updates“. Ohne aktive Richtlinie stellt Bastion die Automatik von Windows wieder ein wie vorher.",
+        "blocked" => "Windows installiert auf diesem Gerät nichts von selbst. Das hat nicht Bastion abgeschaltet, sondern eine Einstellung am Gerät oder eine Gruppenrichtlinie. Updates kommen dann nur von Hand oder über eine andere Verwaltung.",
+        _ => null,
+    } is { } text ? $"{text}\nGemeldet {Ago(reported)}" : null;
+
+    private const string NotBastion = " Das ist keine Richtlinie von Bastion: Die Einstellung steht in Windows selbst oder kommt aus einer Gruppenrichtlinie.";
 
     /// <summary>Reiter „Eigene Felder“ (ab 0.29.0).</summary>
     public Bastion.Server.CustomFields.CustomFieldPanel? Fields { get; private set; }

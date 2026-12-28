@@ -19,7 +19,8 @@ internal static class AdScripts
         if (-not $nc) { throw 'Das Verzeichnis auf diesem Server antwortet nicht. Läuft der Dienst „Active Directory-Domänendienste“?' }
         # Zeiten aus dem Verzeichnis sind UTC, sagen das aber nicht dazu.
         function utc($d) { if ("$($d.Kind)" -eq 'Unspecified') { [DateTime]::SpecifyKind($d, 'Utc') } else { $d.ToUniversalTime() } }
-        function iso($d) { if ($d -and $d.Year -gt 1980 -and $d.Year -lt 9000) { (utc $d).ToString('o') } }
+        # Immer „else { $null }“: Sonst schreibt ConvertTo-Json in Windows PowerShell 5.1 {} statt null.
+        function iso($d) { if ($d -and $d.Year -gt 1980 -and $d.Year -lt 9000) { (utc $d).ToString('o') } else { $null } }
         function finder($base, $filter, $props) {
           $s = New-Object System.DirectoryServices.DirectorySearcher([ADSI]"LDAP://$me/$("$base".Replace('/', '\/'))")
           $s.PageSize = 1000; $s.Filter = $filter; $s.ReferralChasing = 'None'
@@ -115,7 +116,7 @@ internal static class AdScripts
                 if ($nt -and $nt.Properties['options'].Count) { $gc = ([int]$nt.Properties['options'][0] -band 1) -ne 0 }
               }
             } catch { }
-            [pscustomobject]@{ name = $name; site = $site; os = $(if ($p['operatingsystem'].Count) { "$($p['operatingsystem'][0])" }); catalog = $gc; readOnly = (([int]$p['useraccountcontrol'][0]) -band 67108864) -ne 0; reachable = $up; address = $ip }
+            [pscustomobject]@{ name = $name; site = $site; os = $(if ($p['operatingsystem'].Count) { "$($p['operatingsystem'][0])" } else { $null }); catalog = $gc; readOnly = (([int]$p['useraccountcontrol'][0]) -band 67108864) -ne 0; reachable = $up; address = $ip }
           }
           $o.controllers = @($rows)
           $o.readOnly = [bool](@($rows | Where-Object { $_.name -eq $o.server -and $_.readOnly }).Count)
@@ -198,7 +199,7 @@ internal static class AdScripts
             }
           } catch { $errors += "$($dc.Split('.')[0]): $($_.Exception.Message)" }
         }
-        [pscustomobject]@{ base = $nc; config = $cfg; links = @($rows); error = $(if ($errors -and -not $rows.Count) { $errors -join ' ' }) } | ConvertTo-Json -Depth 4 -Compress
+        [pscustomobject]@{ base = $nc; config = $cfg; links = @($rows); error = $(if ($errors -and -not $rows.Count) { $errors -join ' ' } else { $null }) } | ConvertTo-Json -Depth 4 -Compress
         """;
 
     public const string Policies = Head + """
@@ -240,7 +241,7 @@ internal static class AdScripts
           $w = $null; if ($p['gpcwqlfilter'].Count -and "$($p['gpcwqlfilter'][0])" -match ';(\{[^}]+\});') { $w = $wmi[$Matches[1].ToLowerInvariant()] }
           $behind = @(); foreach ($d in $others) { try { $x = version $d $id; if ($null -eq $x -or $x -ne $v) { $behind += $d } } catch { } }
           [pscustomobject]@{ id = $id; name = $(if ($p['displayname'].Count) { "$($p['displayname'][0])" } else { $id }); flags = $flags; version = $v; files = (version $me $id); changed = (iso $p['whenchanged'][0]); created = (iso $p['whencreated'][0])
-            for = @($for); reads = $reads; wmi = $(if ($w) { $w[0] }); query = $(if ($w) { $w[1] }); behind = @($behind); text = $(if ($p['description'].Count) { "$($p['description'][0])" }) }
+            for = @($for); reads = $reads; wmi = $(if ($w) { $w[0] } else { $null }); query = $(if ($w) { $w[1] } else { $null }); behind = @($behind); text = $(if ($p['description'].Count) { "$($p['description'][0])" } else { $null }) }
         }
         $places = @()
         foreach ($r in (finder $nc '(gPLink=*)' @('distinguishedname', 'name', 'gplink')).FindAll()) { $p = $r.Properties; $places += [pscustomobject]@{ path = "$($p['distinguishedname'][0])"; name = "$($p['name'][0])"; link = "$($p['gplink'][0])"; site = $false } }

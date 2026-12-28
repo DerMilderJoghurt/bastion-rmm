@@ -1,7 +1,7 @@
 // Bastion RMM – Cronjobs anlegen und bearbeiten, Benutzerprofile löschen, Netzlaufwerke öffnen (ab 0.71.0). Dieselben Fenster am Gerät und im Inventar.
 (() => {
     'use strict';
-    const { el, call, field, check, input, select } = window.bastionDom, { send, ask, submit, later, confirmAnd, size, format } = window.bastionAreas;
+    const { el, call, field, check, input, select } = window.bastionDom, { send, read: load, submit, later, confirmAnd, size, format } = window.bastionAreas;
     const Cron = 'sys.cron';
     const key = r => ({ file: r.source, line: r.id, wasOn: r.state !== 'Aus', user: r.account || '', when: r.expr || '', command: '', comment: r.note || null, enabled: r.state !== 'Aus' });
     const system = r => r.kind === 'system';
@@ -23,12 +23,12 @@
     }
 
     async function dialog(ctx, old) {
-        let info = null;
-        if (ctx.online) { info = await ask(ctx, Cron, 'inspect', {}); if (!info) return; }
         const w = window.bastionDialog(old ? 'Cronjob bearbeiten' : `Neuer Cronjob auf ${ctx.name}`, 'wide');
-        const users = [...new Set([...(info?.users || []), old?.account].filter(Boolean))], fixed = old && !system(old);
-        const user = users.length && !fixed ? select(users.map(u => [u, u]), old?.account || 'root') : input(old?.account || 'root', { max: 33, mono: true });
-        if (fixed) user.disabled = true;
+        const fixed = old && !system(old), account = old?.account || 'root';
+        let user = input(account, { max: 33, mono: true });
+        // Die Benutzer kommen vom Gerät nach, so lange steht hier der jetzige.
+        user.disabled = !!fixed || ctx.online;
+        const userField = () => field('Benutzer', user, fixed ? 'Der Job steht in der Tabelle dieses Benutzers.' : null), who = userField();
         const command = input(old?.title, { mono: true, lines: 2, max: 900, placeholder: '/usr/local/bin/sicherung.sh >> /var/log/sicherung.log 2>&1' }), note = input(old?.note, { max: 200, placeholder: 'Wofür ist der Job da?' }), enabled = check('Eingeschaltet', !old || old.state !== 'Aus');
         const plan = read(old?.expr);
         const kind = select([['minutes', 'Alle X Minuten'], ['hours', 'Alle X Stunden'], ['daily', 'Täglich'], ['weekly', 'Wöchentlich'], ['monthly', 'Monatlich'], ['reboot', 'Beim Start des Geräts'], ['custom', 'Eigener Cron-Ausdruck']], plan.kind);
@@ -66,7 +66,7 @@
         }
         for (const i of [kind, time, minutes, hours, minute, day, expr]) { i.addEventListener('change', update); if (i.tagName === 'INPUT') i.addEventListener('input', update); }
         const warn = old && system(old) && window.bastionDom.el('div', 'notice warn-box', old.source === '/etc/crontab' ? 'Diese Zeile steht in der Cron-Tabelle des Systems. Ein Fehler darin kann die Wartung des Geräts lahmlegen.' : `Die Datei ${old.source} gehört meist zu einem Paket. Ein Update des Pakets kann deine Änderung überschreiben.`);
-        w.content.append(...[later(ctx), info && !info.cron && !old && el('div', 'notice error-box', 'Auf diesem Gerät ist cron nicht installiert.'), warn, field('Befehl', command, 'Läuft mit der Shell /bin/sh. Ein %-Zeichen braucht in cron einen umgekehrten Schrägstrich davor.'), field('Benutzer', user, fixed ? 'Der Job steht in der Tabelle dieses Benutzers.' : null),
+        w.content.append(...[later(ctx), warn, field('Befehl', command, 'Läuft mit der Shell /bin/sh. Ein %-Zeichen braucht in cron einen umgekehrten Schrägstrich davor.'), who,
             field('Wie oft', kind), ...Object.values(parts), preview, field('Kommentar', note), enabled].filter(Boolean));
         w.ok.textContent = old ? 'Speichern' : 'Anlegen';
         submit(w, ctx, Cron, 'save', () => {
@@ -75,6 +75,13 @@
             return { file: old?.source ?? null, line: old?.id ?? null, wasOn: old ? old.state !== 'Aus' : true, user: user.value.trim(), when: build(), command: command.value.replace(/\s*\n\s*/g, ' ').trim(), comment: note.value.trim() || null, enabled: enabled.input.checked };
         });
         update(); command.focus();
+        if (!ctx.online) return;
+        const info = await load(w, ctx, Cron, 'inspect', {});
+        if (!info) return;
+        if (!info.cron && !old) w.content.prepend(el('div', 'notice error-box', 'Auf diesem Gerät ist cron nicht installiert.'));
+        const users = [...new Set([...(info.users || []), old?.account].filter(Boolean))];
+        if (fixed) return;
+        if (users.length) { user = select(users.map(u => [u, u]), account); who.replaceWith(userField()); } else user.disabled = false;
     }
 
     const short = r => (r.title || '').length > 90 ? r.title.slice(0, 90) + ' …' : r.title;
@@ -99,9 +106,11 @@
     const Defaults = 'sys.defaults';
     async function defaultsDialog(ctx) {
         if (ctx.platform !== 'windows' || !ctx.online) { window.bastionAlert(ctx.platform !== 'windows' ? 'Standardprogramme lassen sich nur unter Windows vorgeben.' : `${ctx.name} ist offline. Welche Programme zur Auswahl stehen, weiß nur das Gerät selbst.`); return; }
-        const info = await ask(ctx, Defaults, 'inspect', {});
+        const w = window.bastionDialog(`Standardprogramme auf ${ctx.name}`, 'wide');
+        w.ok.textContent = 'Speichern';
+        const info = await load(w, ctx, Defaults, 'inspect', {}, 'Installierte Programme werden vom Gerät gelesen …');
         if (!info) return;
-        const w = window.bastionDialog(`Standardprogramme auf ${ctx.name}`, 'wide'), picks = new Map(), note = (cls, ...kids) => window.bastionAreas.notice(cls, ...kids);
+        const picks = new Map(), note = (cls, ...kids) => window.bastionAreas.notice(cls, ...kids);
         const once = check('Nur einmal umstellen, danach darf jeder selbst wechseln', info.once && info.canOnce, null, info.canOnce ? 'Ohne Haken stellt Windows bei jeder Anmeldung wieder auf deine Auswahl um.' : 'Das geht erst ab Windows 11 22H2. Hier stellt Windows bei jeder Anmeldung wieder um.');
         once.input.disabled = !info.canOnce;
         const grid = el('div', 'power-grid');
@@ -112,7 +121,7 @@
         }
         w.content.append(...[info.locked ? note('warn-box', info.locked) : note('info-box', info.joined ? 'Windows übernimmt die Vorgabe, wenn sich ein Benutzer das nächste Mal anmeldet.' : 'Dieses Gerät ist in keiner Domäne und nicht in Entra ID. Windows übernimmt die Vorgabe dann nur für Benutzer, die sich zum ersten Mal anmelden. Wer schon ein Profil hat, muss selbst wechseln: Einstellungen, Apps, Standard-Apps.'),
             grid, info.joined && !info.locked && once].filter(Boolean));
-        w.ok.textContent = 'Speichern'; w.ok.disabled = !!info.locked;
+        w.ok.disabled = !!info.locked;
         const had = info.types.some(t => t.chosen);
         submit(w, ctx, Defaults, 'save', () => {
             const choices = Object.fromEntries([...picks].filter(([, s]) => s.value).map(([k, s]) => [k, s.value]));

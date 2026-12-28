@@ -14,6 +14,7 @@
         gigabytes: [[1, 'GB', 'GB']],
         devices: [[1, 'Geräte', 'Gerät']],
         versions: [[1, 'Versionen', 'Version']],
+        backups: [[1, 'Sicherungen', 'Sicherung']],
     };
     const known = new WeakSet();
 

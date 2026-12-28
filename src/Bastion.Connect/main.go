@@ -31,6 +31,8 @@ type Request struct {
 	Server string `json:"server"`
 	Mode   string `json:"mode"`
 	Ticket string `json:"ticket"`
+	// Add: nichts verbinden, nur diesen Computer beim Benutzer eintragen, siehe computer.go.
+	Add bool `json:"-"`
 }
 
 func parseLink(link string) (Request, error) {
@@ -39,7 +41,7 @@ func parseLink(link string) (Request, error) {
 		return Request{}, errors.New("Unbekannter Link.")
 	}
 	q := u.Query()
-	r := Request{q.Get("server"), q.Get("mode"), q.Get("ticket")}
+	r := Request{Server: q.Get("server"), Mode: q.Get("mode"), Ticket: q.Get("ticket"), Add: q.Get("add") == "1"}
 	return r, r.validate()
 }
 

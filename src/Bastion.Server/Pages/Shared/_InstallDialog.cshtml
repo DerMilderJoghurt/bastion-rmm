@@ -39,11 +39,21 @@
             <select class="select" data-install-site aria-label="Standort" disabled><option value="">Standort wählen …</option></select>
         </div>
 
+        <label class="install-own" data-install-own hidden>
+            <span><strong>Das ist mein Computer</strong>
+                <small data-install-own-off>Trägt das Gerät nach der Installation bei deinen Computern ein. Für Geräte von Kunden aus lassen.</small>
+                <small data-install-own-on hidden>Nach der Installation steht er unter Profil → „Bastion Connect“ bei deinen Computern. Zugeordnet wird das Konto, das dann am Bildschirm angemeldet ist.</small></span>
+            <span class="asg-switch"><input type="checkbox" role="switch" data-install-mine aria-label="Das ist mein Computer" /><span class="asg-switch-track"></span></span>
+        </label>
+
         <div class="install-section">
             <h3>Gültigkeit des Tokens</h3>
+            <p class="fine" data-install-fixed hidden>Fest: 1 Stunde und nur für einen Computer, damit niemand anders den Befehl nutzen kann.</p>
+            <div class="install-section" data-install-free>
             <p class="fine">0 oder 1 bis 365 Tage. Nach Ablauf kann sich mit diesem Token kein weiteres Gerät mehr registrieren. 0 = unbegrenzt gültig, bis du es unter „Installations-Tokens“ widerrufst.</p>
             <div class="install-limits">
                 <label class="install-days"><input type="number" min="0" max="365" value="1" data-install-days aria-label="Tage" /> <span data-install-days-label>Tage</span></label>
+            </div>
             </div>
         </div>
 

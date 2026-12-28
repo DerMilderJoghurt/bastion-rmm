@@ -5,6 +5,9 @@ using System.Security.Cryptography.X509Certificates;
 
 namespace Bastion.Server.OwnPackages.Storage;
 
+/// <summary>Eine Datei am Speicherort.</summary>
+public sealed record StoredFile(string Name, long Size);
+
 /// <summary>
 /// Ein Speicherort. Dateien heißen dort nach ihrer Prüfsumme (SHA-256), Name und Version des Pakets kennt nur Bastion. Jede Methode baut ihre eigene Verbindung auf.
 /// Bastion liest eine Datei immer ganz und prüft sie, erst danach bekommt ein Gerät etwas davon.
@@ -22,6 +25,8 @@ public abstract class PackageStorage(StoreSettings settings, StoreSecret secret)
     public abstract Task DeleteAsync(string name, CancellationToken ct);
     /// <returns>Größe oder null, wenn es die Datei nicht gibt.</returns>
     public abstract Task<long?> SizeAsync(string name, CancellationToken ct);
+    /// <summary>Alle Dateien im Ordner, deren Name so endet (ab 0.108.0). Gibt es den Ordner noch nicht, ist die Liste leer. Unterordner zählen nicht.</summary>
+    public abstract Task<IReadOnlyList<StoredFile>> ListAsync(string ending, CancellationToken ct);
     /// <returns>Freier Platz in Bytes oder null, wenn der Speicherort ihn nicht nennt.</returns>
     public virtual Task<long?> FreeAsync(CancellationToken ct) => Task.FromResult<long?>(null);
     /// <summary>Link, mit dem ein Gerät die Datei kurze Zeit direkt laden kann. null = geht hier nicht.</summary>
@@ -45,7 +50,8 @@ public abstract class PackageStorage(StoreSettings settings, StoreSecret secret)
         finally { await DeleteAsync(name, ct); }
     }
 
-    public static PackageStorage Create(string kind, StoreSettings settings, StoreSecret secret, string localFallback) => kind switch
+    /// <param name="localFallback">Ordner in den Daten von Bastion, wenn der lokale Ordner nicht eingebunden ist. null = dann geht es nicht.</param>
+    public static PackageStorage Create(string kind, StoreSettings settings, StoreSecret secret, string? localFallback) => kind switch
     {
         StoreKinds.Local => new FolderStorage(settings, localFallback),
         StoreKinds.Nfs => new FolderStorage(settings, null),
@@ -58,6 +64,9 @@ public abstract class PackageStorage(StoreSettings settings, StoreSecret secret)
     };
 
     // ---------- Gemeinsames ----------
+
+    /// <summary>Mehr Dateien liest Bastion aus einem Ordner nicht ein.</summary>
+    protected const int MaxListed = 10_000;
 
     protected string Path(string name) => Settings.Folder?.Replace('\\', '/').Trim('/') is { Length: > 0 } folder ? $"{folder}/{name}" : name;
 

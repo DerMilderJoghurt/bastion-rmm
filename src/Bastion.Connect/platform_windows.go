@@ -120,6 +120,9 @@ func open(ctx context.Context, link string) error {
 	if err != nil {
 		return err
 	}
+	if r.Add {
+		return addThisComputer(ctx, r)
+	}
 	if r.isVPN() {
 		startTray()
 		return askService(r) // die Netzwerkkarte darf nur der Dienst anlegen

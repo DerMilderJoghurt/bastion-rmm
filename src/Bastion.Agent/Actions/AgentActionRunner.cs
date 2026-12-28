@@ -109,6 +109,7 @@ public sealed class AgentActionRunner(LogBuffer log, ScriptRunner scripts, ILogg
                 AgentActions.Flow => await flows.RunAsync(request.Args),
                 AgentActions.ScriptRun => scripts.Action(request.Args),
                 AgentActions.ConnectUnlink => ownComputer.Unlink(request.Args),
+                AgentActions.ConnectLink => await ownComputer.LinkAsync(request.Args),
                 AgentActions.ConnectOpen => await ownComputer.OpenAsync(request.Args),
                 _ => new AgentActionResult(false, "Diesen Auftrag kennt der Agent nicht. Ist er aktuell?"),
             };

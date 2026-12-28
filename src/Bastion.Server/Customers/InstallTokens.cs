@@ -37,7 +37,13 @@ public sealed class InstallTokens(BastionDbContext db, TimeProvider time)
     /// <summary>Legt ein Token an und gibt den Klartext zurück (wird nicht gespeichert).</summary>
     public const int MaxUses = 100_000;
 
-    public async Task<(string Token, InstallTokenEntity Entity)> CreateAsync(Guid siteId, string os, int days, string user, CancellationToken ct, int? maxUses = null, string? note = null)
+    /// <summary>So lange gilt ein Token mit „Das ist mein Computer“, und nur für ein Gerät (ab 0.108.0).</summary>
+    public static readonly TimeSpan OwnLifetime = TimeSpan.FromHours(1);
+    /// <summary>Eigene Computer gibt es nur dort, wo ein Mensch am Bildschirm sitzt.</summary>
+    public static bool CanBeOwn(string os) => os is "windows" or "macos" or "linux";
+
+    /// <param name="owner">„Das ist mein Computer“: Das Gerät kommt zu den Computern dieses Benutzers.</param>
+    public async Task<(string Token, InstallTokenEntity Entity)> CreateAsync(Guid siteId, string os, int days, string user, CancellationToken ct, int? maxUses = null, string? note = null, Guid? owner = null)
     {
         var now = time.GetUtcNow();
         // Aufräumen: seit 30 Tagen abgelaufene Tokens braucht niemand mehr.
@@ -50,10 +56,11 @@ public sealed class InstallTokens(BastionDbContext db, TimeProvider time)
             TokenHash = SecretHasher.Hash(token),
             Os = os,
             CreatedUtc = now,
-            ExpiresUtc = days <= 0 ? Unlimited : now.AddDays(Math.Min(days, MaxDays)),
+            OwnerUserId = owner,
+            ExpiresUtc = owner is not null ? now + OwnLifetime : days <= 0 ? Unlimited : now.AddDays(Math.Min(days, MaxDays)),
             CreatedBy = user.Length > 64 ? user[..64] : user,
             TokenPrefix = token[..(Prefix.Length + 8)],
-            MaxEnrollments = maxUses is > 0 ? Math.Min(maxUses.Value, MaxUses) : null,
+            MaxEnrollments = owner is not null ? 1 : maxUses is > 0 ? Math.Min(maxUses.Value, MaxUses) : null,
             Note = note?.Trim() is { } n ? n.Length > MaxNote ? n[..MaxNote] : n : "",
         };
         db.InstallTokens.Add(entity);

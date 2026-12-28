@@ -366,20 +366,55 @@
                     <h3>Anschrift und Kontakt</h3>
                     <partial name="_SiteAddress" model="(new Bastion.Server.Customers.SiteInput(), (string?)c.Country)" />
                     <h3>Ansprechpartner</h3>
-                    <div class="site-contacts" data-site-contacts></div>
-                    <template data-site-contact>
-                        <div class="site-contact">
-                            <div class="form-row">
-                                <label class="field">Name <input name="contactName" maxlength="200" autocomplete="off" required /></label>
-                                <label class="field">Position <input name="contactPosition" maxlength="200" autocomplete="off" /></label>
-                                <label class="field">Telefon <input type="tel" name="contactPhone" maxlength="64" autocomplete="off" /></label>
-                                <label class="field">E-Mail <input type="email" name="contactEmail" maxlength="200" autocomplete="off" /></label>
-                            </div>
-                            <button type="button" class="icon-button" data-remove-contact data-tip="Entfernen" aria-label="Ansprechpartner entfernen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button>
-                        </div>
-                    </template>
-                    <button type="button" class="button secondary small" data-add-contact>@Html.Raw(Ico("M12 5v14M5 12h14")) Ansprechpartner hinzufügen</button>
+                    <partial name="_SiteContacts" />
                     <div class="modal-actions"><button type="button" class="button secondary" data-close-dialog>Abbrechen</button><button type="submit" class="button">Standort anlegen</button></div>
+                </form>
+            </dialog>
+        }
+        @if (Model.Guided)
+        {
+            var first = Model.Sites.Count == 0;
+            var start = first ? Bastion.Server.Customers.CustomerInput.ForFirstSite(c) : new Bastion.Server.Customers.SiteInput { Country = c.Country };
+            var filled = first && (c.Street + c.Zip + c.City).Length > 0;
+            <dialog class="modal" id="sites-new" data-sites-guide data-fresh="off" aria-labelledby="sites-new-title">
+                <form method="post" asp-page-handler="AddSite" asp-route-id="@c.Id" class="modal-body cust-form">
+                    <input type="hidden" name="guided" value="true" />
+                    <div class="modal-head"><h2 id="sites-new-title">Standorte anlegen</h2><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
+                    <p><strong>@Data(c.Name)</strong> @(first ? "ist angelegt. Trage jetzt die Standorte ein, so viele du brauchst." : "ist angelegt. Hat der Kunde weitere Standorte?")</p>
+                    @if (!first)
+                    {
+                        <h3>Schon angelegt <span class="count-badge">@Model.Sites.Count</span></h3>
+                        <div class="connect-pcs sites-done">
+                            @foreach (var s in Model.Sites)
+                            {
+                                <div class="connect-pc">@Html.Raw(Ico("M5 12l5 5 9-10"))<div><strong>@Data(s.Name)</strong><small>@if (s.Address.Length > 0) { @Data(s.Address) } else { <text>Keine Anschrift hinterlegt.</text> }</small></div>@if (s.Headquarters) { <span class="badge brand">Hauptsitz</span> }</div>
+                            }
+                        </div>
+                    }
+                    <label class="field"><span>Name <span class="req">*</span></span><input name="siteName" maxlength="200" required autocomplete="off" value="@(first ? Texts.Say("Hauptsitz") : "")" placeholder="z. B. Lager" /></label>
+                    <label class="check"><input type="checkbox" name="headquarters" value="true" @(first ? "checked" : "") /> Hauptsitz</label>
+                    <label class="field">Straße <input name="Street" value="@start.Street" maxlength="500" autocomplete="off" /></label>
+                    <div class="form-row three">
+                        <label class="field">PLZ <input name="Zip" value="@start.Zip" maxlength="16" autocomplete="off" /></label>
+                        <label class="field">Ort <input name="City" value="@start.City" maxlength="100" autocomplete="off" /></label>
+                        <label class="field">Land <partial name="_CountrySelect" model='("Country", start.Country, (string?)null)' /></label>
+                    </div>
+                    <div class="form-row">
+                        <label class="field">Telefon <input type="tel" name="Phone" value="@start.Phone" maxlength="64" autocomplete="off" /></label>
+                        <label class="field">E-Mail <input type="email" name="Email" value="@start.Email" maxlength="200" autocomplete="off" /></label>
+                    </div>
+                    @if (filled) { <p class="muted fine">Die Adresse kommt vom Kunden, du kannst sie ändern.</p> }
+                    <details class="form-more">
+                        <summary>Adresszusatz und Ansprechpartner</summary>
+                        <label class="field">Adresszusatz <input name="AddressExtra" maxlength="200" autocomplete="off" placeholder="z. B. Gebäude, Etage" /></label>
+                        <partial name="_SiteContacts" />
+                    </details>
+                    <div class="modal-actions sites-actions">
+                        <button type="button" class="button secondary" data-close-dialog>@(first ? "Überspringen" : "Fertig")</button>
+                        <span class="remote-spacer"></span>
+                        <button type="submit" class="button secondary" name="more" value="true">Speichern und weiterer Standort</button>
+                        <button type="submit" class="button">Speichern und fertig</button>
+                    </div>
                 </form>
             </dialog>
         }

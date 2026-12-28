@@ -217,6 +217,7 @@ public sealed class DeviceReturn(BastionDbContext db, AgentConnectionTracker tra
                 AND NOT EXISTS (SELECT 1 FROM custom_field_values x WHERE x.field_id = v.field_id AND x.target_id = {to});
             DELETE FROM custom_field_values WHERE scope = 'device' AND target_id = {from};
             UPDATE custom_field_changes SET target_id = {to} WHERE target_id = {from};
+            UPDATE install_tokens SET enrolled_agent_id = {to} WHERE enrolled_agent_id = {from};
             UPDATE user_computers c SET agent_id = {to} WHERE c.agent_id = {from}
                 AND NOT EXISTS (SELECT 1 FROM user_computers x WHERE x.user_id = c.user_id AND x.agent_id = {to});
             UPDATE favorites f SET target_id = {to} WHERE f.kind = 'device' AND f.target_id = {from}

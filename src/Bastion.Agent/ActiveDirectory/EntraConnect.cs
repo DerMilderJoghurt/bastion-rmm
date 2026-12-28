@@ -18,10 +18,10 @@ internal static partial class EntraConnect
     private const string Sync = "ADSync", CloudAgent = "AADConnectProvisioningAgent";
 
     /// <summary>Jeder Teil steht für sich: Ältere Versionen kennen nicht alle Befehle.</summary>
-    private const string State = """
+    internal const string State = """
         $o = [ordered]@{ version = $null; cloudVersion = $null; service = 'missing'; cloudService = 'missing'; since = $null; cloudSince = $null; schedule = $null; tenant = $null; domains = @(); app = $null; passwords = $null; passwordUtc = $null
           database = $null; databaseMb = $null; objects = $null; stopUtc = $null; stopText = $null; runs = @(); errors = @(); problem = $null }
-        function iso($d) { if ($d -and $d.Year -gt 1980) { if ("$($d.Kind)" -eq 'Unspecified') { $d = [DateTime]::SpecifyKind($d, 'Utc') }; $d.ToUniversalTime().ToString('o') } }
+        function iso($d) { if ($d -and $d.Year -gt 1980) { if ("$($d.Kind)" -eq 'Unspecified') { $d = [DateTime]::SpecifyKind($d, 'Utc') }; $d.ToUniversalTime().ToString('o') } else { $null } }
         function service($n) {
           $s = Get-CimInstance Win32_Service -Filter "Name='$n'"
           if (-not $s) { return @('missing', $null) }
@@ -38,7 +38,7 @@ internal static partial class EntraConnect
             Import-Module ADSync -Verbose:$false
             $s = Get-ADSyncScheduler
             $every = if ($s.CurrentlyEffectiveSyncCycleInterval) { $s.CurrentlyEffectiveSyncCycleInterval } else { $s.AllowedSyncCycleInterval }
-            $o.schedule = [pscustomobject]@{ enabled = [bool]$s.SyncCycleEnabled; staging = [bool]$s.StagingModeEnabled; running = [bool]$s.SyncCycleInProgress; every = $(if ($every) { [int]([TimeSpan]"$every").TotalMinutes }); next = (iso $s.NextSyncCycleStartTimeInUTC); suspended = [bool]$s.SchedulerSuspended }
+            $o.schedule = [pscustomobject]@{ enabled = [bool]$s.SyncCycleEnabled; staging = [bool]$s.StagingModeEnabled; running = [bool]$s.SyncCycleInProgress; every = $(if ($every) { [int]([TimeSpan]"$every").TotalMinutes } else { $null }); next = (iso $s.NextSyncCycleStartTimeInUTC); suspended = [bool]$s.SchedulerSuspended }
           } catch { $o.problem = "$($_.Exception.Message)" }
           $cloudName = $null
           try {
@@ -115,8 +115,8 @@ internal static partial class EntraConnect
         if (!Has(Sync) && !Has(CloudAgent)) return null;
         var r = await PowerShellRunner.RunAsync(State, timeout: TimeSpan.FromMinutes(3));
         if (r.ExitCode != 0) return new(false, r.Error.Length > 0 ? r.Error : "Entra Connect hat nicht geantwortet.");
-        try { return new(true, "", JsonSerializer.Serialize(Build(JsonSerializer.Deserialize<Raw>(r.Output, CleanTextConverter.Web)!), CleanTextConverter.Web)); }
-        catch (JsonException) { return new(false, "Die Antwort von Entra Connect war unvollständig."); }
+        try { return new(true, "", JsonSerializer.Serialize(Build(PowerShellJson.Read<Raw>(r.Output)), CleanTextConverter.Web)); }
+        catch (JsonException ex) { VerboseLog.Warn("Verzeichnis", $"Entra Connect {PowerShellJson.Where(ex, r.Output)}"); return new(false, "Die Antwort von Entra Connect war unvollständig. Die Stelle steht im Agent-Log."); }
     }
 
     [SupportedOSPlatform("windows")]

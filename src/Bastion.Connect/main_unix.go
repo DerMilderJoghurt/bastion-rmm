@@ -111,6 +111,9 @@ func open(ctx context.Context, link string) error {
 	if err != nil {
 		return err
 	}
+	if r.Add {
+		return addThisComputer(ctx, r)
+	}
 	if r.isVPN() {
 		startTray()
 		return askService(r)
@@ -131,9 +134,19 @@ func addServer(path string) error {
 	if s.URL, err = normalizeURL(s.URL); err != nil {
 		return err
 	}
-	config, _ := json.MarshalIndent(loadSettings().with(s), "", "  ")
+	settings := loadSettings().with(s)
+	config, _ := json.MarshalIndent(settings, "", "  ")
 	if err := os.MkdirAll(filepath.Dir(settingsPath()), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(settingsPath(), append(config, '\n'), 0o644)
+	if err := os.WriteFile(settingsPath(), append(config, '\n'), 0o644); err != nil {
+		return err
+	}
+	// Klappt das nicht, geht alles andere trotzdem: In Bastion lässt sich der Computer auch von Hand hinzufügen.
+	if err := claimComputer(settings.Servers[0], s.Claim); err != nil {
+		fmt.Fprintln(os.Stderr, "Computer nicht in Bastion eingetragen:", err)
+	} else if s.Claim != "" {
+		fmt.Println("Der Computer steht jetzt in Bastion in deinem Profil.")
+	}
+	return nil
 }

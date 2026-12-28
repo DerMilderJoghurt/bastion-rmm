@@ -23,6 +23,14 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
     [BindProperty] public string Name { get; set; } = "";
     [BindProperty] public string Number { get; set; } = "";
     [BindProperty] public string Matchcode { get; set; } = "";
+    [BindProperty] public string? Email { get; set; }
+    [BindProperty] public string? Phone { get; set; }
+    [BindProperty] public string? Website { get; set; }
+    [BindProperty] public string? Street { get; set; }
+    [BindProperty] public string? Zip { get; set; }
+    [BindProperty] public string? City { get; set; }
+    [BindProperty] public string? Country { get; set; }
+    [BindProperty] public string? Notes { get; set; }
     /// <summary>Neu angelegte Kunden sind scharfgeschaltet, wenn nichts anderes gewählt ist (ab 0.80.0).</summary>
     [BindProperty] public bool InSetup { get; set; }
     public string? Error { get; private set; }
@@ -32,29 +40,26 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
 
     public async Task<IActionResult> OnPostAsync(CancellationToken ct)
     {
-        if (!(await userAccess.GetAsync(ct)).HasGlobal(Permissions.CustomersCreate)) return Forbid();
-        var name = Validation.Clean(Name, 200);
-        if (name.Length == 0)
+        var access = await userAccess.GetAsync(ct);
+        if (!access.HasGlobal(Permissions.CustomersCreate)) return Forbid();
+        var now = DateTimeOffset.UtcNow;
+        var customer = new CustomerEntity { Id = Guid.CreateVersion7(), CreatedUtc = now, UpdatedUtc = now, InSetup = InSetup, Notes = Validation.Clean(Notes, 4000) };
+        Error = new CustomerInput
         {
-            Error = "Bitte einen Namen angeben.";
+            Name = Name, Number = Number, Matchcode = Matchcode, Email = Email, Phone = Phone, Website = Website, Street = Street, Zip = Zip, City = City, Country = Country,
+        }.Apply(customer);
+        if (Error is not null)
+        {
             await LoadAsync(ct);
             return Page();
         }
-        var now = DateTimeOffset.UtcNow;
-        var customer = new CustomerEntity
-        {
-            Id = Guid.CreateVersion7(),
-            Name = name,
-            Number = Validation.Clean(Number, 32),
-            Matchcode = Validation.Clean(Matchcode, 64),
-            CreatedUtc = now,
-            UpdatedUtc = now,
-            InSetup = InSetup,
-        };
         db.Customers.Add(customer);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("customer.create", customer, ct: ct);
-        return RedirectToPage("/Customers/Details", new { id = customer.Id, tab = "overview" });
+        // Als Nächstes die Standorte (ab 0.108.0).
+        return access.Has(Permissions.CustomersEditSitecreate, customer.Id)
+            ? RedirectToPage("/Customers/Details", new { id = customer.Id, tab = "sites", guided = "1" })
+            : RedirectToPage("/Customers/Details", new { id = customer.Id, tab = "overview" });
     }
 
     private async Task LoadAsync(CancellationToken ct)

@@ -615,6 +615,8 @@ public sealed class AgentHub(
 
     public Task<ConnectLinkInfo?> ConnectLinkOpened(string ticket) => connect.OpenedAsync(ticket, AgentId, db, Context.ConnectionAborted);
 
+    public Task<OwnComputerClaimDto> ClaimOwnComputer(string account) => OwnComputers.ClaimAsync(db, audit, logger, AgentId, account, Context.ConnectionAborted);
+
     public Task ConnectLinkAnswered(string ticket, string? account, string? error) => connect.AnsweredAsync(ticket, account, error, AgentId, db, audit);
 
     public Task<UninstallTicketDto?> UninstallStarted() => Removed ? removed.StartAsync(AgentId) : uninstalls.StartAsync(AgentId);

@@ -6,11 +6,6 @@
     Layout = "_AdminLayout";
     ViewData["Title"] = "Paketspeicher";
     string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
-    var icons = new Dictionary<string, string>
-    {
-        [StoreKinds.Local] = "M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01", [StoreKinds.S3] = "M7 18a4 4 0 0 1-.500-8A6 6 0 0 1 18 9.500a4.200 4.200 0 0 1-.500 8.500z", [StoreKinds.Smb] = "M4 4h7v6H4zM13 14h7v6h-7zM7.500 10v7H13",
-        [StoreKinds.Nfs] = "M4 6h6l2 2h8v11H4z", [StoreKinds.Sftp] = "M4 5h16v14H4zM8 9l3 3-3 3M13 15h3", [StoreKinds.Ftps] = "M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3", [StoreKinds.WebDav] = "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18",
-    };
     const string star = "M12 4l2.400 5 5.600.800-4 3.900 1 5.500-5-2.700-5 2.700 1-5.500-4-3.900 5.600-.800z", move = "M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4", bin = "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3";
     var l = Model.Limits; var std = new OwnLimits();
     string Gb(int n) => $"{n} GB";
@@ -36,7 +31,7 @@
             var s = r.Store; var (style, state) = Bastion.Server.Pages.Settings.PackageStorageModel.State(r);
             <li data-store="@s.Id" data-name="@s.Name" data-kind="@s.Kind" data-standard="@(s.Standard ? "1" : "")" data-files="@r.Files" data-fresh-key="@s.Id">
                 <span class="sel"></span>
-                <span class="pst-ic">@Html.Raw(Ico(icons.GetValueOrDefault(s.Kind, icons[StoreKinds.Local])))</span>
+                <span class="pst-ic">@Html.Raw(Ico(StoreKinds.Icon(s.Kind)))</span>
                 <div class="pkg-text">
                     <strong>@Data(s.Name)</strong> <span class="badge outline">@StoreKinds.Label(s.Kind)</span> <span class="badge @style">@state</span>@if (s.Standard) { <text> </text><span class="badge pst-std">Standard</span> }
                     @if (s.Kind == StoreKinds.Local)
@@ -87,4 +82,5 @@
     </section>
 </form>
 <script src="~/js/patch-kit.js" asp-append-version="true"></script>
-<script src="~/js/package-storage.js" asp-append-version="true" data-kinds="@Texts.Json(StoreKinds.All.Select(k => new { k.Key, k.Label, k.Hint, icon = icons[k.Key] }))"></script>
+<script src="~/js/store-form.js" asp-append-version="true"></script>
+<script src="~/js/package-storage.js" asp-append-version="true" data-kinds="@Texts.Json(StoreKinds.All.Select(k => new { k.Key, k.Label, k.Hint, icon = StoreKinds.Icon(k.Key) }))"></script>

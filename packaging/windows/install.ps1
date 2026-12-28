@@ -21,10 +21,12 @@ param(
     [string] $EnrollmentToken = '',
     [string] $ServerCertificateThumbprint = '',
     [string] $Source = '',
+    # „Das ist mein Computer“: Der Agent trägt ihn nach der Anmeldung bei dem Benutzer ein, der den Befehl erzeugt hat.
+    [string] $OwnComputer = '',
     [switch] $Force
 )
 
-function Install-BastionAgent([string] $ServerUrl, [string] $EnrollmentToken, [string] $Thumbprint, [string] $Source, [string] $Folder, [switch] $Force) {
+function Install-BastionAgent([string] $ServerUrl, [string] $EnrollmentToken, [string] $Thumbprint, [string] $Source, [string] $Folder, [bool] $Own, [switch] $Force) {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -236,7 +238,10 @@ function Install-BastionAgent([string] $ServerUrl, [string] $EnrollmentToken, [s
         }
         $fresh = Test-Forgotten
         if ($fresh) { Write-Host 'Der bisherige Eintrag dieses Geräts ist in Bastion gelöscht. Der Agent wird neu angemeldet.' }
-        if (-not $Force -and -not $fresh -and (Test-Installed)) { return 0 }
+        if (-not $Force -and -not $fresh -and (Test-Installed)) {
+            if ($Own) { Write-Host 'Zu deinen Computern fügst du ihn in Bastion hinzu: oben rechts dein Profil, „Bastion Connect“, „Diesen Computer hinzufügen“.' }
+            return 0
+        }
         if (Test-InsideAgent) { Stop-Setup 7 'Aus der Shell von Bastion heraus geht das nicht, sie endet mit dem Agent. Bitte direkt am Gerät ausführen.' }
 
         # Alles, was schiefgehen kann, passiert neben dem laufenden Agent: laden, kopieren, prüfen, probeweise starten.
@@ -273,8 +278,9 @@ function Install-BastionAgent([string] $ServerUrl, [string] $EnrollmentToken, [s
         if (Test-Path -LiteralPath $file) { Copy-Item -LiteralPath $file -Destination $settings -Force }
         # Zugangsdaten eines anderen Servers gelten hier nicht. Ohne sie meldet sich der Agent neu an.
         if ($moving) { Remove-Item -LiteralPath $state -Force }
-        @{ Bastion = @{ ServerUrl = $ServerUrl; EnrollmentToken = $EnrollmentToken; ServerCertificateThumbprint = $Thumbprint } } |
-            ConvertTo-Json | Set-Content -LiteralPath $config -Encoding UTF8
+        $values = @{ ServerUrl = $ServerUrl; EnrollmentToken = $EnrollmentToken; ServerCertificateThumbprint = $Thumbprint }
+        if ($Own) { $values.OwnComputer = $true }
+        @{ Bastion = $values } | ConvertTo-Json | Set-Content -LiteralPath $config -Encoding UTF8
 
         $description = 'Agent für Bastion RMM'
         if (-not $existed) {
@@ -315,6 +321,6 @@ function Install-BastionAgent([string] $ServerUrl, [string] $EnrollmentToken, [s
     }
 }
 
-$bastionResult = Install-BastionAgent -ServerUrl $ServerUrl -EnrollmentToken $EnrollmentToken -Thumbprint $ServerCertificateThumbprint -Source $Source -Folder $PSScriptRoot -Force:$Force | Where-Object { $_ -is [int] } | Select-Object -Last 1
+$bastionResult = Install-BastionAgent -ServerUrl $ServerUrl -EnrollmentToken $EnrollmentToken -Thumbprint $ServerCertificateThumbprint -Source $Source -Folder $PSScriptRoot -Own ([bool] $OwnComputer) -Force:$Force | Where-Object { $_ -is [int] } | Select-Object -Last 1
 # Über „iwr | iex“ schlösse exit das Fenster und damit die Meldung. Der Code steht dort in $LASTEXITCODE.
 if ($PSCommandPath) { exit $bastionResult } else { $global:LASTEXITCODE = $bastionResult }

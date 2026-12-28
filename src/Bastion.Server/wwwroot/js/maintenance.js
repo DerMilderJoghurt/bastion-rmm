@@ -17,7 +17,8 @@
         card.hidden = true;
         if (j.error) window.bastionToast(j.error, 'error', 15000);
         else if (j.restarts) up.leave('restore', j.file);
-        else if (kind === 'create') reload('Die Sicherung ist fertig und geprüft. Lade sie herunter und heb sie an einem anderen Ort auf.');
+        else if (kind === 'create' && j.failed?.length) { window.bastionToast(j.failed.map(x => `${x.store}: ${bastionSay(x.message)}`).join(' '), 'error', 15000); bastionFresh.now(); }
+        else if (kind === 'create') reload(j.good?.length ? 'Die Sicherung ist fertig, geprüft und liegt an deinen Speicherorten.' : 'Die Sicherung ist fertig und geprüft. Lade sie herunter und heb sie an einem anderen Ort auf.');
     }
 
     // ---- Fenster ----
@@ -35,8 +36,12 @@
             f.reset(); d.close(); watch(a.job.kind);
         });
     }
-    $('[data-up-create]').addEventListener('click', () => open(dialog('create')));
-    form(dialog('create'), f => up.post('/backups', { password: f.elements.password.value, password2: f.elements.password2.value }));
+    // Bei einer Sicherung von Hand gilt das hinterlegte Kennwort oder ein eigenes nur für diese.
+    const creating = dialog('create').querySelector('form'), own = creating.querySelector('[data-up-own]'), stored = () => creating.elements.which?.value === 'stored';
+    const which = () => { own.hidden = own.disabled = stored(); };
+    creating.addEventListener('change', which);
+    $('[data-up-create]').addEventListener('click', () => { open(dialog('create')); which(); });
+    form(dialog('create'), f => up.post('/backups', { password: f.elements.password.value, password2: f.elements.password2.value, stored: stored(), stores: [...f.querySelectorAll('[name="stores"]:checked')].map(c => c.value) }));
     $('[data-up-install]')?.addEventListener('click', () => open(dialog('update')));
     form(dialog('update'), f => up.post('/update', { version: f.dataset.version, password: f.elements.password.value, password2: f.elements.password2.value, replaceBuilt: !!f.elements.built?.checked }));
 
@@ -53,11 +58,11 @@
         const remove = name => up.post('/backups/delete', { names: [name] });
         const bulk = window.bastionBulk(table, { one: 'Sicherung', many: 'Sicherungen', remove, done: () => location.reload() });
         bastionFresh.each('table[data-cols="upkeep-backups"] > tbody > tr', tr => {
-            const { upFile: name, at, version, size } = tr.dataset;
+            const { upFile: name, at, version, size, store, stores } = tr.dataset, words = `Sicherung vom ${at}, Bastion ${version}, ${up.size(Number(size))}`;
             tr.querySelector('.sel').replaceWith(bulk.cell(name, at, name));
-            tr.querySelector('[data-up-use]')?.addEventListener('click', () => { steps.use(name, `Sicherung vom ${at}, Bastion ${version}, ${up.size(Number(size))}`); restoring.showModal(); });
+            tr.querySelector('[data-up-use]')?.addEventListener('click', () => { if ('upHere' in tr.dataset) steps.use(name, words); else steps.fetch(store, name, words); restoring.showModal(); });
             tr.querySelector('[data-up-delete]').addEventListener('click', async () => {
-                if (!await window.bastionConfirm(`Sicherung vom ${at} löschen? Das lässt sich nicht rückgängig machen.`)) return;
+                if (!await window.bastionConfirm(stores > 0 ? `Sicherung vom ${at} löschen, auf diesem Server und an allen Speicherorten? Das lässt sich nicht rückgängig machen.` : `Sicherung vom ${at} löschen? Das lässt sich nicht rückgängig machen.`)) return;
                 const a = await remove(name);
                 if (a.ok) reload('Die Sicherung ist gelöscht.'); else window.bastionToast(a.message, demo ? 'info' : 'error');
             });

@@ -11,6 +11,7 @@ using Microsoft.Extensions.Logging;
 namespace Bastion.Tests;
 
 /// <summary>Speedtest: Messung gegen den eigenen Server und nach dem Protokoll von M-Lab.</summary>
+[Collection(nameof(MeasuringAlone))]
 public sealed class SpeedTestTests
 {
     private static async Task<WebApplication> StartAsync(Action<WebApplication> map)
@@ -158,3 +159,7 @@ public sealed class SpeedTestTests
         Assert.True(tests.TryReserve(a));
     }
 }
+
+/// <summary>Misst Zeit und Durchsatz. Neben Tausenden anderen Tests kommt die Messung auf einem langsamen Rechner nicht zum Zug, deshalb läuft sie allein.</summary>
+[CollectionDefinition(nameof(MeasuringAlone), DisableParallelization = true)]
+public sealed class MeasuringAlone;

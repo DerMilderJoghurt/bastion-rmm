@@ -769,24 +769,56 @@
     onSetting('monitor', () => selectMonitor(Number(set('monitor').value)));
     // Jeder weitere Monitor bekommt ein eigenes Fenster (eigene Sitzung). Mit der Fensterverwaltung des Browsers
     // (Chrome/Edge) landen die Fenster gleich auf den eigenen Bildschirmen, sonst versetzt.
-    root.querySelector('[data-remote-monitor-windows]')?.addEventListener('click', async () => {
-        const monitors = displayInfo?.monitors || [];
-        if (monitors.length < 2) return;
-        const mine = displayInfo.monitor >= 0 ? displayInfo.monitor : monitors[0].index;
+    // Je Klick lässt der Browser nur ein Fenster zu, solange Pop-ups für Bastion nicht erlaubt sind (ab 0.108.0). Den Rest öffnet man dann im Fenster einzeln.
+    const extra = new Map(), extraDialog = $('[data-remote-windows-dialog]'), isOpen = m => { const w = extra.get(m.index); return !!w && !w.closed; };
+    /** Die übrigen Monitore und Bildschirme, beide von links nach rechts. Der Bildschirm, auf dem dieses Fenster steht, bleibt frei. */
+    async function spread() {
+        const mine = displayInfo.monitor >= 0 ? displayInfo.monitor : displayInfo.monitors[0].index;
         if (displayInfo.monitor < 0) selectMonitor(mine);
         let screens = [];
-        try { screens = (await window.getScreenDetails?.())?.screens ?? []; } catch { screens = []; }
-        const others = monitors.filter(m => m.index !== mine);
-        others.forEach((m, i) => {
-            const s = screens[i + 1];
-            const w = s ? s.availWidth : Math.min(screen.availWidth, 1280), h = s ? s.availHeight : Math.min(screen.availHeight, 800);
-            const left = s ? s.availLeft : 60 + 40 * (i + 1), top = s ? s.availTop : 60 + 40 * (i + 1);
-            window.open(`${location.pathname}?monitor=${m.index}`, `bastion-remote-${root.dataset.device.replaceAll('-', '')}-m${m.index}`,
-                `popup=yes,width=${w},height=${h},left=${left},top=${top}`);
-        });
+        try { const d = await window.getScreenDetails?.(); screens = d ? d.screens.filter(s => s !== d.currentScreen) : []; } catch { screens = []; }
+        const order = (x, y) => (a, b) => a[x] - b[x] || a[y] - b[y];
+        screens.sort(order('availLeft', 'availTop'));
+        return displayInfo.monitors.filter(m => m.index !== mine).sort(order('x', 'y')).map((monitor, i) => ({ monitor, i, screen: screens[i] }));
+    }
+    function openMonitor({ monitor, i, screen: s }) {
+        if (isOpen(monitor)) { extra.get(monitor.index).focus(); return true; }
+        const w = s ? s.availWidth : Math.min(screen.availWidth, 1280), h = s ? s.availHeight : Math.min(screen.availHeight, 800);
+        const left = s ? s.availLeft : 60 + 40 * (i + 1), top = s ? s.availTop : 60 + 40 * (i + 1);
+        extra.set(monitor.index, window.open(`${location.pathname}?monitor=${monitor.index}`, `bastion-remote-${root.dataset.device.replaceAll('-', '')}-m${monitor.index}`,
+            `popup=yes,width=${w},height=${h},left=${left},top=${top}`));
+        return isOpen(monitor);
+    }
+    const spreadDone = places => toast(places.every(p => p.screen) ? 'Fenster für die weiteren Monitore geöffnet' : 'Fenster geöffnet: einfach auf deine anderen Bildschirme ziehen');
+    function drawPlaces(places) {
+        extraDialog.querySelector('[data-remote-windows-list]').replaceChildren(...places.map(p => {
+            const line = document.createElement('li'), name = document.createElement('span'), done = isOpen(p.monitor), b = document.createElement(done ? 'span' : 'button');
+            name.textContent = `${p.monitor.index + 1}: ${p.monitor.name || 'Monitor'} (${p.monitor.width}×${p.monitor.height})`;
+            b.textContent = done ? 'Geöffnet' : 'Öffnen'; b.className = done ? 'badge ok' : 'button small';
+            if (!done) {
+                b.type = 'button';
+                b.addEventListener('click', () => {
+                    if (!openMonitor(p)) { toast('Der Browser hat das Fenster blockiert'); return; }
+                    drawPlaces(places);
+                    if (places.every(x => isOpen(x.monitor))) { extraDialog.close(); spreadDone(places); }
+                });
+            }
+            line.append(name, b);
+            return line;
+        }));
+    }
+    root.querySelector('[data-remote-monitor-windows]')?.addEventListener('click', async () => {
+        if ((displayInfo?.monitors?.length ?? 0) < 2) return;
+        const places = await spread();
         root.querySelector('details.remote-menu[open]')?.removeAttribute('open');
-        toast(screens.length > 1 ? 'Fenster für die weiteren Monitore geöffnet' : 'Fenster geöffnet: einfach auf deine anderen Bildschirme ziehen');
+        const blocked = places.filter(p => !openMonitor(p));
+        if (!blocked.length) { spreadDone(places); return; }
+        console.info(`Jeden Monitor in eigenem Fenster: ${places.length - blocked.length} von ${places.length} geöffnet, den Rest hat der Browser blockiert.`);
+        drawPlaces(places);
+        extraDialog.showModal();
     });
+    // Wer ein Fenster wieder schließt, soll es hier noch einmal öffnen können.
+    extraDialog?.querySelector('[data-remote-windows-close]').addEventListener('click', () => extraDialog.close());
     onSetting('session', () => {
         const value = set('session').value;
         const v = msg(T.SelectSession, 4);

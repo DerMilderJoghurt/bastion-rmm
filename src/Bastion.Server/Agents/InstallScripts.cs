@@ -45,7 +45,8 @@ public static class InstallScripts
 
     /// <summary>Text ohne BOM, damit ihn PowerShell aus dem Netz ausführen kann.</summary>
     /// <param name="scriptUrl">Adresse des Skripts ohne Endung.</param>
-    public static string Build(string os, string label, DateTimeOffset expiresUtc, string scriptUrl, string serverUrl, string token, string thumbprint)
+    /// <param name="own">„Das ist mein Computer“: Der Agent trägt sich nach der Installation bei dem ein, der das Token angelegt hat.</param>
+    public static string Build(string os, string label, DateTimeOffset expiresUtc, string scriptUrl, string serverUrl, string token, string thumbprint, bool own = false)
     {
         var windows = os == "windows";
         using var stream = typeof(InstallScripts).Assembly.GetManifestResourceStream(os switch { "windows" => "install-windows", Customers.InstallTokens.Small => "install-small", _ => "install-unix" }) ?? throw new InvalidOperationException($"Das Skript für {os} fehlt.");
@@ -62,6 +63,7 @@ public static class InstallScripts
         Fill(windows ? "EnrollmentToken" : "token", token);
         Fill(windows ? "ServerCertificateThumbprint" : "thumbprint", thumbprint);
         Fill(windows ? "Source" : "source", scriptUrl);
+        if (own) Fill(windows ? "OwnComputer" : "own", "1");
         var head = $"# Bastion RMM: Agent-Installation für {label.ReplaceLineEndings(" ")}\n{Validity(expiresUtc)}\n";
         // „#!/bin/sh“ bleibt die erste Zeile.
         return script.Insert(windows ? 0 : script.ToString().IndexOf('\n') + 1, head).ToString();

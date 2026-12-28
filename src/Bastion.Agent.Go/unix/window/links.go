@@ -3,21 +3,25 @@
 package window
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net"
 	"net/url"
+	"os"
 	"os/exec"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"bastion-agent/logs"
+	"bastion-agent/unix/desk"
 	"bastion-agent/unix/sys"
 	"bastion-agent/unix/tools"
 )
@@ -31,16 +35,26 @@ const (
 	maxLinks   = 20
 	maxLink    = 2048
 	notLinked  = "not-linked"
+	ownMode    = "own" // nichts aufbauen, nur fragen, ob das ein Computer dieses Benutzers werden soll
+	claimTime  = 24 * time.Hour
 )
 
 var (
 	askTime     = 38 * time.Second
 	toolWait    = 35 * time.Second
 	askToolWait = 12 * time.Second
+	claimPause  = 15 * time.Second
 	// Thumbprint ist das von Hand hinterlegte Zertifikat des Servers, das Hauptpaket setzt es.
 	Thumbprint = func() string { return "" }
 	// findConnect ist für Tests austauschbar.
 	findConnect = func() string { return tools.Find(tools.Connect, tools.ConnectFile) }
+	// ownWindow: Ab dieser Version kennt Bastion Connect die Frage „Soll das ein Computer von … werden?“.
+	ownWindow = func() bool { return tools.AtLeast(tools.Version(tools.Connect), 1, 21, 0) }
+	// atScreen startet Bastion Connect am Bildschirm und wartet auf die Antwort.
+	atScreen = func(ctx context.Context, u desk.User, limit time.Duration, args ...string) int {
+		code, _ := desk.Run(ctx, u, limit, findConnect(), args...)
+		return code
+	}
 )
 
 type (
@@ -178,26 +192,161 @@ func (o *ownComputer) answerLink(ctx context.Context, server server, ticket stri
 	known := slices.ContainsFunc(o.load(), func(l link) bool { return l.UserId == info.UserId && same(l.Account, at.account) })
 	o.Unlock()
 	if !known {
+		logs.Info(linkSource, "Rückfrage am Bildschirm für %s: %s", info.UserName, info.Mode)
 		if !ask(ctx, at, *info) {
+			logs.Info(linkSource, "%s hat %s nicht zugestimmt oder nicht geantwortet", at.account, info.UserName)
+			if info.Mode == ownMode {
+				return refuse("Am Computer wurde nicht zugestimmt.")
+			}
 			return refuse("An deinem PC wurde nicht zugestimmt.")
 		}
-		o.Lock()
-		list := append(o.without(info.UserId), link{info.UserId, info.UserName, at.account})
-		err := o.save(list[max(0, len(list)-maxLinks):])
-		o.Unlock()
-		if err != nil {
+		if err := o.remember(info.UserId, info.UserName, at.account); err != nil {
 			return err
 		}
-		logs.Info(linkSource, "PC mit Bastion-Benutzer %s verknüpft, bestätigt von %s", info.UserName, at.account)
 	}
 	// Der Server bietet darauf das Zusatzprogramm an.
 	if err := server.Invoke(nil, "ConnectLinkAnswered", ticket, at.account, nil); err != nil {
 		return err
 	}
+	if info.Mode == ownMode {
+		return nil
+	}
 	if got := o.open(ctx, sys.Args{"userId": info.UserId, "mode": info.Mode, "ticket": ticket}, at); !got.Ok {
 		return refuse(got.Message)
 	}
 	return nil
+}
+
+func (o *ownComputer) remember(user, name, account string) error {
+	o.Lock()
+	defer o.Unlock()
+	list := append(o.without(user), link{user, name, account})
+	if err := o.save(list[max(0, len(list)-maxLinks):]); err != nil {
+		return err
+	}
+	logs.Info(linkSource, "PC mit Bastion-Benutzer %s verknüpft, bestätigt von %s", name, account)
+	return nil
+}
+
+// link: Jemand hat dieses Gerät in Bastion als eigenen Computer ausgesucht. Ob es das wird, entscheidet, wer hier gerade am Bildschirm
+// angemeldet ist. Ohne Antwort bleibt es beim Nein. Output nennt das Konto, das zugestimmt hat.
+func (o *ownComputer) link(ctx context.Context, args sys.Args) sys.Result {
+	user, name := args["userId"], args["userName"]
+	if user == "" || strings.TrimSpace(name) == "" {
+		return sys.Fail("Ungültiger Auftrag.")
+	}
+	seconds, err := strconv.Atoi(args["seconds"])
+	if err != nil {
+		seconds = 60
+	}
+	until := time.Now().Add(time.Duration(min(max(seconds, 15), 120)) * time.Second)
+	if o.asking.Swap(true) {
+		return sys.Fail("An diesem Gerät steht gerade schon eine Rückfrage.")
+	}
+	defer o.asking.Store(false)
+	at := who(ctx)
+	if at == nil || at.Key == 0 {
+		return sys.Fail("Am Gerät ist gerade niemand angemeldet.")
+	}
+	if !waitOwn(ctx) {
+		return sys.Fail("Auf dem Gerät wird das Fenster für die Rückfrage noch geladen. Bitte gleich noch einmal versuchen.")
+	}
+	logs.Info(linkSource, "Rückfrage am Bildschirm: %s möchte dieses Gerät als eigenen Computer, gefragt wird %s", name, at.Account)
+	left := max(time.Until(until), 5*time.Second)
+	switch code := atScreen(ctx, *at, left+3*time.Second, "ask", ownQuestion(name, at.Account, left)); code {
+	case 10:
+	case 11:
+		logs.Info(linkSource, "%s hat %s nicht zugestimmt oder nicht geantwortet", at.Account, name)
+		return sys.Fail("Am Gerät wurde nicht zugestimmt.")
+	default:
+		logs.Warn(linkSource, "Das Fenster für die Rückfrage ging nicht auf (%d)", code)
+		return sys.Fail("Auf dem Gerät ließ sich das Fenster für die Rückfrage nicht öffnen.")
+	}
+	if err := o.remember(user, name, at.Account); err != nil {
+		return sys.Fail(err.Error())
+	}
+	return sys.Result{Ok: true, Message: "Das ist jetzt ein Computer dieses Benutzers.", Output: sys.Ptr(at.Account)}
+}
+
+func waitOwn(ctx context.Context) bool {
+	for until := time.Now().Add(askToolWait); ; {
+		if ownWindow() && findConnect() != "" {
+			return true
+		}
+		if !time.Now().Before(until) || !pause(ctx, 500*time.Millisecond) {
+			return false
+		}
+	}
+}
+
+func ownQuestion(user, account string, limit time.Duration) string {
+	host, _ := os.Hostname()
+	question, _ := json.Marshal(map[string]any{"user": printable(user), "device": strings.TrimSuffix(host, ".local"), "kind": ownMode, "account": printable(account), "seconds": int(limit.Seconds())})
+	return base64.StdEncoding.EncodeToString(question)
+}
+
+// ---- Bei der Installation hieß es „Das ist mein Computer“ ----
+
+func claimFile() string { return file("own-claim.json") }
+
+type (
+	pendingClaim struct{ UntilUtc time.Time }
+	claimAnswer  struct {
+		State    string  `json:"state"`
+		UserId   *string `json:"userId"`
+		UserName *string `json:"userName"`
+		Message  *string `json:"message"`
+	}
+)
+
+func claimPending(now time.Time) bool {
+	if !sys.IsFile(claimFile()) {
+		return false
+	}
+	var claim pendingClaim
+	if sys.Load(claimFile(), &claim) && claim.UntilUtc.After(now) && !claim.UntilUtc.After(now.Add(claimTime)) {
+		return true
+	}
+	_ = remove(claimFile())
+	logs.Info(linkSource, "Eintragen als eigener Computer aufgegeben, die Frist nach der Installation ist vorbei")
+	return false
+}
+
+// claim läuft, solange die Verbindung steht und die Vormerkung gilt. Eine Rückfrage gibt es nicht: Wer den Befehl hier ausgeführt hat, saß am Gerät.
+func (o *ownComputer) claim(ctx context.Context) {
+	for claimPending(time.Now()) {
+		if u := who(ctx); u != nil && u.Key != 0 {
+			done, err := o.claimOnce(u.Account)
+			if err != nil {
+				logs.Warn(linkSource, "Eintragen als eigener Computer nicht möglich, nächster Versuch mit der nächsten Verbindung: %v", err)
+				return
+			}
+			if done {
+				return
+			}
+		}
+		if !pause(ctx, claimPause) {
+			return
+		}
+	}
+}
+
+func (o *ownComputer) claimOnce(account string) (done bool, err error) {
+	var answer claimAnswer
+	if err := online().Invoke(&answer, "ClaimOwnComputer", account); err != nil {
+		return false, err
+	}
+	switch {
+	case answer.State == "linked" && sys.Val(answer.UserId) != "":
+		if err := o.remember(*answer.UserId, sys.Val(answer.UserName), account); err != nil {
+			return false, err
+		}
+	case answer.State == "later":
+		return false, nil
+	default:
+		logs.Warn(linkSource, "Dieses Gerät wird kein eigener Computer: %s", cmp.Or(sys.Val(answer.Message), answer.State))
+	}
+	return true, remove(claimFile())
 }
 
 func printable(s string) string {
@@ -213,6 +362,16 @@ func printable(s string) string {
 func ask(ctx context.Context, at *screen, info linkInfo) bool {
 	if waitTool(ctx, askToolWait) == "" || !tools.AtLeast(tools.Version(tools.Connect), 1, 1, 0) {
 		return false
+	}
+	if info.Mode == ownMode {
+		if !waitOwn(ctx) {
+			return false
+		}
+		code, err := at.run(askTime, "ask", ownQuestion(info.UserName, at.account, askTime-2*time.Second))
+		if code != 10 && code != 11 {
+			logs.Info(linkSource, "Eigenes Fenster für die Rückfrage nicht möglich (%d, %v)", code, err)
+		}
+		return code == 10
 	}
 	question, _ := json.Marshal(map[string]string{"user": printable(info.UserName), "label": printable(info.Label), "device": printable(info.Device)})
 	code, err := at.run(askTime, "ask", base64.StdEncoding.EncodeToString(question))

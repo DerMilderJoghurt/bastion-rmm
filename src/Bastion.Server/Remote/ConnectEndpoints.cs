@@ -1,6 +1,7 @@
 using System.Net.WebSockets;
 using System.Text.Json;
 using Bastion.Server.Agents;
+using Bastion.Server.Customers;
 using Bastion.Server.Data;
 using Bastion.Server.Recent;
 using Bastion.Server.Tls;
@@ -35,7 +36,7 @@ public static class ConnectEndpoints
         {
             if (!RelayEndpoints.IsSameOrigin(http)) return Results.StatusCode(403);
             if (store.Find(id, UserAccess.GetUserId(http.User)) is not { } s) return Results.NotFound();
-            s.Finish("ended", "Getrennt.");
+            s.Finish("ended", s.Own ? "Abgebrochen." : "Getrennt.");
             return Results.NoContent();
         });
         // Die letzte Wahl gilt auch für das nächste VPN.
@@ -56,6 +57,7 @@ public static class ConnectEndpoints
         api.MapGet("/setup", SetupAsync);
         api.MapGet("/computers", ComputersAsync);
         api.MapPost("/computers/{id:guid}/unlink", UnlinkAsync);
+        OwnComputerEndpoints.Map(app, api);
         return app;
     }
 
@@ -68,28 +70,31 @@ public static class ConnectEndpoints
         client = s.OnAgent is null ? s.ClientVersion?.ToString() : null,
         // Steht im Verbindungsfenster immer da, auch wenn der Agent das Programm mitbringt.
         program = s.ClientVersion?.ToString(), current = setup.IsCurrent(s),
+        seconds = s.Until is { } until ? Math.Max(0, (int)Math.Ceiling((until - DateTimeOffset.UtcNow).TotalSeconds)) : (int?)null, added = s.AddedAs is { } a ? new { name = a.Name, account = a.Account } : null,
     };
 
-    /// <summary>PCs, von denen aus sich der Benutzer schon verbunden hat, und ob es das Setup gibt.</summary>
+    /// <summary>Die eigenen Computer des Benutzers, mit und ohne Agent, und ob es das Setup gibt.</summary>
     private static async Task<IResult> ComputersAsync(UserAccess users, BastionDbContext db, AgentConnectionTracker tracker, ConnectSetup setup, AgentReleases releases,
-        CertificateProvider certificates, AgentDownloadLinks links, Microsoft.Extensions.Options.IOptions<BastionOptions> options, HttpContext http, CancellationToken ct)
+        CertificateProvider certificates, AgentDownloadLinks links, ConnectClaims claims, Microsoft.Extensions.Options.IOptions<BastionOptions> options, HttpContext http, CancellationToken ct)
     {
         var access = await users.GetAsync(ct);
         if (users.UserId is not { } uid || !access.HasAny(Permissions.Any.VpnDevice)) return Results.Forbid();
         var linked = await db.UserComputers.AsNoTracking().Where(c => c.UserId == uid).OrderBy(c => c.Agent.Hostname)
             .Select(c => new { c.AgentId, c.Agent.Hostname, Customer = c.Agent.Site == null ? null : c.Agent.Site.Customer!.Name, c.Account, c.Agent.AgentVersion, c.Agent.OsPlatform, c.Agent.Architecture, c.Agent.AgentRid }).ToListAsync(ct);
+        var alone = await db.UserConnects.AsNoTracking().Where(c => c.UserId == uid).OrderBy(c => c.Name).ToListAsync(ct);
         var setups = new Dictionary<string, bool>
         {
             ["windows"] = setup.Available, ["linux"] = setup.AvailableFor("linux", "amd64"), ["macos"] = setup.AvailableFor("macos", "arm64"),
         };
-        var (url, token) = (ServerUrl(http, options.Value), links.CreateToken(SetupLink));
-        http.Response.Headers.CacheControl = "no-store"; // die Links in den Befehlen gelten nur 24 Stunden
+        var (url, token) = (ServerUrl(http, options.Value), links.CreateToken(SetupLink) + ClaimMark + claims.Create(uid));
+        http.Response.Headers.CacheControl = "no-store"; // die Links in den Befehlen gelten nur eine Stunde
         return Results.Json(new
         {
-            setup = setup.Available, version = setup.Version, setups,
+            setup = setup.Available, version = setup.Version, setups, choose = access.HasAny(Permissions.VpnOwnChoose),
             commands = setups.Where(s => s.Value).ToDictionary(s => s.Key, s => Command(s.Key, url, token, certificates)),
             computers = linked.Select(c => new { id = c.AgentId, name = c.Hostname, customer = c.Customer, account = c.Account, online = tracker.IsConnected(c.AgentId),
                 version = c.AgentVersion, latest = releases.PendingFor(c.AgentId, c.AgentVersion, AgentPackageCatalog.RidOf(c.OsPlatform, c.Architecture, c.AgentRid)) }),
+            alone = alone.Select(c => new { id = c.Id, name = c.Name, system = InstallTokens.OsName(c.System), version = c.Version, used = c.LastUsedUtc, old = System.Version.TryParse(c.Version, out var has) && System.Version.TryParse(setup.Version, out var now) && now > has }),
         });
     }
 
@@ -109,12 +114,15 @@ public static class ConnectEndpoints
     /// <summary>Zweck im signierten Link, siehe <see cref="AgentDownloadLinks"/>.</summary>
     internal const string SetupLink = "connect-setup";
 
-    /// <summary>Befehl, der Bastion Connect ohne Rückfragen installiert oder aktualisiert. Der Link darin gilt 24 Stunden.</summary>
+    /// <summary>Trennt in Links aus dem Profil den signierten Link vom Anspruch, siehe <see cref="ConnectClaims"/>.</summary>
+    private const char ClaimMark = '~';
+
+    /// <summary>Befehl, der Bastion Connect ohne Rückfragen installiert oder aktualisiert. Der Link darin gilt 24 Stunden, aus dem eigenen Profil eine Stunde.</summary>
     private static string Command(string os, string url, string token, CertificateProvider certificates)
         => ConnectPackages.Command(os, $"{url}{SetupPath}{token}/{(os == "windows" ? "install.ps1" : $"install-{os}.sh")}", Pin(certificates));
 
-    private static async Task<IResult> SetupAsync(string? os, string? arch, HttpContext http, UserAccess users, ConnectSetup setup, CertificateProvider certificates,
-        AgentDownloadLinks links, Microsoft.Extensions.Options.IOptions<BastionOptions> options, CancellationToken ct)
+    private static async Task<IResult> SetupAsync(string? os, string? arch, bool? own, HttpContext http, UserAccess users, ConnectSetup setup, CertificateProvider certificates,
+        AgentDownloadLinks links, ConnectClaims claims, ILogger<ConnectSetup> logger, Microsoft.Extensions.Options.IOptions<BastionOptions> options, CancellationToken ct)
     {
         var access = await users.GetAsync(ct);
         if (!access.HasAny(Permissions.Any.VpnDevice) && !access.HasAny(Permissions.RemoteControl)) return Results.Forbid(); // auch für die Tasten der Fernwartung
@@ -122,22 +130,28 @@ public static class ConnectEndpoints
         if (!setup.AvailableFor(os, arch)) return Results.NotFound();
         var url = ServerUrl(http, options.Value);
         var thumbprint = certificates.IsSelfSigned ? certificates.Thumbprint : null;
-        if (os == "linux") return Results.File(setup.Deb(arch, url, thumbprint), "application/vnd.debian.binary-package", $"bastion-connect_{setup.Version}_{arch}.deb");
-        if (os == "windows") return Results.File(await setup.BuildAsync(url, thumbprint, ct), "application/vnd.microsoft.portable-executable", WindowsFile);
+        // Aus dem eigenen Profil (ab 0.108.0): Nach der Installation trägt sich das Programm bei diesem Benutzer ein.
+        var claim = own == true && users.UserId is { } uid && access.HasAny(Permissions.Any.VpnDevice) ? claims.Create(uid) : null;
+        logger.LogInformation("Bastion Connect für {Os} von {User} heruntergeladen{Own}", os, users.UserName, claim is null ? "" : ", als eigener Computer");
+        if (claim is not null) http.Response.Headers.CacheControl = "no-store";
+        if (os == "linux") return Results.File(setup.Deb(arch, url, thumbprint, claim), "application/vnd.debian.binary-package", $"bastion-connect_{setup.Version}_{arch}.deb");
+        if (os == "windows") return Results.File(await setup.BuildAsync(url, thumbprint, ct, claim), "application/vnd.microsoft.portable-executable", WindowsFile);
         // macOS sperrt unsignierte Programme aus dem Browser, über das Terminal geladene nicht.
         http.Response.Headers.CacheControl = "no-store";
-        return Results.Json(new { command = Command(os, url, links.CreateToken(SetupLink), certificates) });
+        return Results.Json(new { command = Command(os, url, links.CreateToken(SetupLink) + (claim is null ? "" : ClaimMark + claim), certificates) });
     }
 
     /// <summary>Selbstsigniert: curl nimmt dann genau diesen Schlüssel und keinen anderen.</summary>
     private static string Pin(CertificateProvider certificates) => certificates.IsSelfSigned
         ? $"-k --pinnedpubkey 'sha256//{Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(certificates.GetCertificate().PublicKey.ExportSubjectPublicKeyInfo()))}' " : "";
 
-    /// <summary>Ohne Anmeldung, dafür nur mit einem signierten Link, der 24 Stunden gilt.</summary>
+    /// <summary>Ohne Anmeldung, dafür nur mit einem signierten Link, der 24 Stunden gilt. Mit einem Anspruch aus dem Profil gilt er nur so lange wie dieser.</summary>
     private static async Task<IResult> ScriptFileAsync(string token, string file, HttpContext http, ConnectSetup setup, CertificateProvider certificates,
-        AgentDownloadLinks links, Microsoft.Extensions.Options.IOptions<BastionOptions> options, CancellationToken ct)
+        AgentDownloadLinks links, ConnectClaims claims, Microsoft.Extensions.Options.IOptions<BastionOptions> options, CancellationToken ct)
     {
-        if (!links.IsValid(token, SetupLink)) return Results.NotFound();
+        var parts = token.Split(ClaimMark, 2);
+        var claim = parts.ElementAtOrDefault(1);
+        if (!links.IsValid(parts[0], SetupLink) || claim is not null && claims.Read(claim) is null) return Results.NotFound();
         var url = ServerUrl(http, options.Value);
         var thumbprint = certificates.IsSelfSigned ? certificates.Thumbprint : null;
         var folder = $"{url}{SetupPath}{token}";
@@ -145,14 +159,14 @@ public static class ConnectEndpoints
         IResult Script(string text) => Results.Text(text, "text/plain; charset=utf-8");
         bool For(string os, string arch, string name) => file == name && setup.AvailableFor(os, arch);
 
-        if (For("windows", "amd64", "install.ps1")) return Script(setup.WindowsScript($"{folder}/{WindowsFile}", Pin(certificates), await setup.BuildAsync(url, thumbprint, ct)));
-        if (For("windows", "amd64", WindowsFile)) return Results.File(await setup.BuildAsync(url, thumbprint, ct), "application/vnd.microsoft.portable-executable");
+        if (For("windows", "amd64", "install.ps1")) return Script(setup.WindowsScript($"{folder}/{WindowsFile}", Pin(certificates), await setup.BuildAsync(url, thumbprint, ct, claim)));
+        if (For("windows", "amd64", WindowsFile)) return Results.File(await setup.BuildAsync(url, thumbprint, ct, claim), "application/vnd.microsoft.portable-executable");
         if (For("linux", "amd64", "install-linux.sh")) return Script(setup.Script("linux", folder, Pin(certificates)));
         if (For("macos", "arm64", "install-macos.sh")) return Script(setup.Script("macos", folder, Pin(certificates)));
         foreach (var arch in ConnectPackages.Architectures)
         {
-            if (For("linux", arch, $"linux-{arch}.deb")) return Results.File(setup.Deb(arch, url, thumbprint), "application/vnd.debian.binary-package");
-            if (For("macos", arch, $"macos-{arch}.tar.gz")) return Results.File(setup.MacApp(arch, url, thumbprint), "application/gzip");
+            if (For("linux", arch, $"linux-{arch}.deb")) return Results.File(setup.Deb(arch, url, thumbprint, claim), "application/vnd.debian.binary-package");
+            if (For("macos", arch, $"macos-{arch}.tar.gz")) return Results.File(setup.MacApp(arch, url, thumbprint, claim), "application/gzip");
         }
         return Results.NotFound();
     }
@@ -166,7 +180,16 @@ public static class ConnectEndpoints
     {
         if (!http.WebSockets.IsWebSocketRequest) { http.Response.StatusCode = 400; return; }
         var header = http.Request.Headers.Authorization.ToString();
-        var session = header.StartsWith("Bearer ", StringComparison.Ordinal) ? store.Claim(header[7..]) : null;
+        var ticket = header.StartsWith("Bearer ", StringComparison.Ordinal) ? header[7..] : null;
+        if (store.ByTicket(ticket) is { Own: true } adding)
+        {
+            // Bis 1.20 kennt das Programm „Diesen Computer hinzufügen“ nicht und will einen Tunnel aufbauen.
+            logger.LogInformation("Bastion Connect bei {User} ist zu alt, um sich als eigener Computer einzutragen", adding.UserName);
+            adding.Finish("error", "Das Bastion Connect auf diesem Computer ist zu alt. Lade es hier neu herunter und installiere es darüber, dann trägt es sich selbst ein.");
+            http.Response.StatusCode = 403;
+            return;
+        }
+        var session = store.Claim(ticket);
         if (session is null) { http.Response.StatusCode = 401; return; }
 
         var ip = http.Connection.RemoteIpAddress?.ToString() ?? "";
@@ -181,6 +204,7 @@ public static class ConnectEndpoints
         await AuditAsync(scopes, session, ConnectModes.AuditAction(session.Mode), details, ip, refused, logger);
         if (refused is not null) { session.Finish("error", refused); http.Response.StatusCode = 403; return; }
         session.Identify(ip, http.Request.Headers.UserAgent.ToString());
+        await SeenAsync(scopes, session, http.Request.Headers[ComputerHeader].ToString(), logger);
         store.ReplaceOlder(session);
 
         using var socket = new SharedWebSocket(await http.WebSockets.AcceptWebSocketAsync(new WebSocketAcceptContext { KeepAliveInterval = TimeSpan.FromSeconds(15) }));
@@ -219,6 +243,20 @@ public static class ConnectEndpoints
                 relay.Agent.Task.IsCompletedSuccessfully ? "Die Verbindung wurde beendet." : "Das Gerät hat sich nicht gemeldet.");
             await watch;
         }
+    }
+
+    /// <summary>Damit nennt „Bastion Connect“ (ab 1.21.0) den Schlüssel, an dem Bastion den Computer wiedererkennt.</summary>
+    internal const string ComputerHeader = "X-Bastion-Computer";
+
+    private static async Task SeenAsync(IServiceScopeFactory scopes, ConnectSession session, string key, ILogger logger)
+    {
+        if (key.Length == 0) return;
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            await OwnComputers.SeenAsync(scope.ServiceProvider.GetRequiredService<BastionDbContext>(), session.UserId, key, session.ClientVersion);
+        }
+        catch (Exception ex) { logger.LogWarning(ex, "Letzte Nutzung des Computers nicht gespeichert"); }
     }
 
     private static async Task<ConnectNames?> NamesAsync(IServiceScopeFactory scopes, ConnectSession session, CancellationToken ct)

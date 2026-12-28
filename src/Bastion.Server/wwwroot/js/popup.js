@@ -18,6 +18,8 @@
     /** Fenster, Tab oder Overlay mit dem Namen target bereitstellen. Danach lässt sich ein Formular dorthin schicken. */
     function prepare(url, target, size, title, address = '') {
         const kind = kindOf(url), place = kind && document.body.dataset['open' + kind[0].toUpperCase() + kind.slice(1)];
+        // Ein Overlay liegt sonst hinter dem offenen Fenster und lässt sich nicht bedienen (data-yields, ab 0.108.0).
+        if (place === 'overlay') document.querySelectorAll('dialog[data-yields]').forEach(d => d.close());
         if (place === 'overlay') return window.bastionOverlay.open({ kind, target, title, size, address });
         const win = place === 'tab' ? window.open(address, target) : window.open(address, target, features(size));
         win?.focus();

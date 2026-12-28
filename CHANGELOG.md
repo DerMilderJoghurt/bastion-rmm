@@ -3,6 +3,38 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.108.0] - 2026-12-28
+
+Agent-Version: 0.104.0 (neu, für die Rückfrage am Gerät, „Das ist mein Computer“ und Domänencontroller nötig), Bastion Connect: 1.21.0 (neu, für „Diesen Computer hinzufügen“). Geräte mit älteren Agents bleiben wie bisher verwaltet.
+
+### Neu
+- **Eigene Computer im Profil:** Profil → „Bastion Connect“ zeigt deine Computer. Bisher trug sich ein Computer erst beim ersten VPN ein.
+  - „Diesen Computer hinzufügen“ trägt den Computer ein, an dem du gerade sitzt, mit Agent oder nur mit Bastion Connect.
+  - „Gerät auswählen“ fragt ein anderes Gerät mit Agent. Dort erscheint ein Fenster, erst nach „Erlauben“ gehört es zu dir. Dafür gibt es ein eigenes Recht, nach dem Update hat es nur der Vollzugriff.
+  - Bastion Connect aus dem eigenen Profil trägt den Computer nach der Installation von selbst ein. Der Download gilt dafür eine Stunde und für einen Computer.
+  - Unter „Agent installieren“ gibt es den Schalter „Das ist mein Computer“, ab Werk aus. Das Token gilt dann fest eine Stunde und für einen Computer. Zugeordnet wird das Konto, das danach am Bildschirm angemeldet ist.
+- **Automatische Sicherung von Bastion** (Einstellungen, Wartung, Sicherungen), ab Werk aus:
+  - Zeitplan mit festen Uhrzeiten, alle x Stunden oder benutzerdefiniert.
+  - Bis zu zwei Speicherorte: lokaler Ordner, S3, SMB, NFS, SFTP, FTPS oder WebDAV. Bastion liest jede Sicherung dort einmal ganz zurück und meldet erst dann „Erfolgreich“.
+  - „Jetzt sichern“ legt die Sicherung auf Wunsch auch an den Speicherorten ab.
+  - „Alte Sicherungen löschen“ behält die letzten x automatischen Sicherungen. Sicherungen von Hand und vor Updates bleiben. Ab Werk aus.
+  - Alarm, wenn eine Sicherung scheitert oder die letzte gute zu alt ist. Ab Werk aus.
+  - Einspielen geht direkt vom Speicherort, auch bei einer frischen Installation.
+  - Das Notfallblatt nennt die Speicherorte. Ein eigenes Recht, API und MCP sind dabei. Kennwörter und Schlüssel gibt Bastion nirgends heraus.
+- **Kunden anlegen:** Das Fenster fragt Kunden-Nr., Matchcode, Kontakt, Anschrift und Notizen gleich mit ab. Danach lassen sich die Standorte nacheinander anlegen, die Anschrift des Kunden ist beim ersten schon eingetragen.
+- **Konsole** steht bei Hyper-V jetzt auch im Fenster einer VM, wie bei Proxmox.
+
+### Geändert
+- **Windows-Updates am Gerät:** Fährst du mit der Maus über den Stand (zum Beispiel „Windows-Automatik gesperrt“), erklärt Bastion, was er bedeutet und was zu tun ist.
+- Speicherorte für eigene Pakete und für Sicherungen richtest du mit demselben Fenster ein. Bei vollem Speicherort nennt die Meldung jetzt einen Rat, der für beide passt.
+
+### Behoben
+- **Fernwartung, „Jeden Monitor in eigenem Fenster“** öffnete oft nur einen Monitor, weil der Browser je Klick nur ein neues Fenster erlaubt. Bastion merkt das jetzt, zeigt welche Monitore fehlen, öffnet sie einzeln und erklärt, wie man Pop-ups für Bastion erlaubt. Danach öffnet ein Klick alle, in Chrome und Edge jeden auf einem eigenen Bildschirm.
+- **Drucker bearbeiten:** Das Fenster öffnet sofort mit den Angaben aus dem Inventar, bisher dauerte das mehrere Sekunden. Treiber und Anschluss liest Bastion danach vom Gerät und zeigt das unten im Fenster an, ein Agent ab 0.104.0 antwortet deutlich schneller. Was du inzwischen eintippst, bleibt stehen. Genauso öffnen jetzt Cronjobs, Standardprogramme und die Sicherungen von Freigaben.
+- **Domänencontroller:** Die Abfrage von Active Directory scheiterte mit Windows PowerShell 5.1, wenn eine Liste leer war (ab Agent 0.104.0).
+- Unter Windows prüft der Agent alle fünf Minuten statt stündlich, ob er die Links von Bastion annehmen muss, etwa nachdem Bastion Connect deinstalliert wurde. Am Mac stört eine übrig gebliebene Einstellungsdatei von Bastion Connect nicht mehr (ab Agent 0.104.0).
+- Am Handy stehen Felder in Fenstern untereinander, statt in schmalen Spalten abgeschnitten zu werden. Bei der Ersteinrichtung verdeckt die Versionszeile keine Knöpfe mehr.
+
 ## [0.107.1] - 2026-12-28
 
 Agent-Version: 0.103.4 (neu, für die volle Zeit zum Speichern vor einem Neustart und die Hinweise zur Prüfung beim Neustart nötig), Bastion Connect: 1.20.1 (neu, für die Sprache der Knöpfe). Geräte mit älteren Agents bleiben wie bisher verwaltet.

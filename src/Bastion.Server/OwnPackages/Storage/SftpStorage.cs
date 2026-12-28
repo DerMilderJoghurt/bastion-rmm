@@ -80,6 +80,14 @@ public sealed class SftpStorage(StoreSettings settings, StoreSecret secret) : Pa
 
     public override Task<long?> SizeAsync(string name, CancellationToken ct) => WithAsync(async sftp => await sftp.ExistsAsync(File(name), ct) ? (await sftp.GetAttributesAsync(File(name), ct)).Size : (long?)null, ct);
 
+    public override Task<IReadOnlyList<StoredFile>> ListAsync(string ending, CancellationToken ct) => WithAsync<IReadOnlyList<StoredFile>>(async sftp =>
+    {
+        if (!await sftp.ExistsAsync(Folder, ct)) return [];
+        List<StoredFile> found = [];
+        await foreach (var f in sftp.ListDirectoryAsync(Folder, ct)) if (f.IsRegularFile && f.Name.EndsWith(ending, StringComparison.Ordinal) && found.Count < MaxListed) found.Add(new(f.Name, f.Length));
+        return found;
+    }, ct);
+
     public override Task<long?> FreeAsync(CancellationToken ct) => WithAsync(async sftp =>
     {
         // Eine Erweiterung von OpenSSH, andere Server kennen sie nicht.

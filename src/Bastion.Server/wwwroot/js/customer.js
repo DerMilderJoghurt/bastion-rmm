@@ -115,13 +115,30 @@
 })();
 
 // Standort anlegen: beliebig viele Ansprechpartner gleich mit (ab 0.76.0).
-(() => {
-    const list = document.querySelector('[data-site-contacts]'), template = document.querySelector('template[data-site-contact]');
-    if (!list || !template) return;
-    document.querySelector('[data-add-contact]').addEventListener('click', () => {
+bastionFresh.each('[data-site-contacts-box]', box => {
+    const list = box.querySelector('[data-site-contacts]'), template = box.querySelector('template');
+    box.querySelector('[data-add-contact]').addEventListener('click', () => {
         list.append(template.content.cloneNode(true));
         list.lastElementChild.querySelector('input').focus();
     });
     list.addEventListener('click', e => e.target.closest('[data-remove-contact]')?.closest('.site-contact').remove());
     list.closest('form').addEventListener('reset', () => list.replaceChildren());
+});
+
+// Gleich nach dem Anlegen eines Kunden (ab 0.108.0). Neu laden öffnet das Fenster nicht noch einmal.
+(() => {
+    const guide = document.querySelector('[data-sites-guide]');
+    if (!guide) return;
+    const url = new URL(location.href);
+    url.searchParams.delete('guided');
+    history.replaceState(history.state, '', url);
+    guide.showModal();
+    const name = guide.querySelector('[name="siteName"]');
+    name.focus(); name.select();
+    // Eingabetaste heißt „fertig“ und nicht der erste Knopf im Formular.
+    guide.querySelector('form').addEventListener('keydown', e => {
+        if (e.key !== 'Enter' || e.isComposing || !e.target.matches('input:not([type=checkbox])')) return;
+        e.preventDefault();
+        e.currentTarget.requestSubmit(guide.querySelector('.modal-actions .button:not(.secondary)'));
+    });
 })();

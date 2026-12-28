@@ -29,9 +29,12 @@ func TestSpeech(t *testing.T) {
 			t.Errorf("%s: %s, erwartet %s", german, got, want)
 		}
 	}
-	v := Question{"Erlauben", "VPN ins Agent-Netzwerk", "Fertig"}.view()
+	v := Question{User: "Erlauben", Label: "VPN ins Agent-Netzwerk", Device: "Fertig"}.view()
 	if v.Buttons[0].Label != "Don't allow" || v.Rows[0].Label != "User" || v.Rows[1].Value != "VPN into the agent network" || v.Rows[0].Value != "Erlauben" || v.Rows[2].Value != "Fertig" {
 		t.Error("Namen bleiben, der Rest ist Englisch:", v.Buttons, v.Rows)
+	}
+	if v := (Question{Kind: ownQuestion, User: "Erlauben", Device: "Fertig", Account: "Gerät"}).view(); v.Heading != "Make this one of Erlauben's computers?" || v.Rows[1] != (Row{"This computer", "Fertig"}) || v.Rows[2] != (Row{"Account", "Gerät"}) {
+		t.Error(v.Heading, v.Rows)
 	}
 	if v := startView(Server{URL: "https://rmm.example"}, "0.9.0"); v.Heading != "Update Bastion Connect" || v.Rows[1].Value != version+", currently 0.9.0" {
 		t.Error(v.Heading, v.Rows)

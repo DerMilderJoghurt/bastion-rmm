@@ -1,6 +1,6 @@
 namespace Bastion.Server.OwnPackages.Storage;
 
-/// <summary>Art eines Speicherorts für Paketdateien.</summary>
+/// <summary>Art eines Speicherorts, für Paketdateien und ab 0.108.0 auch für die Sicherungen von Bastion.</summary>
 public sealed record StoreKind(string Key, string Label, string Hint);
 
 public static class StoreKinds
@@ -19,6 +19,18 @@ public static class StoreKinds
     ];
 
     public static string Label(string? key) => All.FirstOrDefault(k => k.Key == key)?.Label ?? "Unbekannt";
+
+    /// <summary>Das Symbol als Pfad für ein SVG mit 24 mal 24 Punkten.</summary>
+    public static string Icon(string? key) => key switch
+    {
+        S3 => "M7 18a4 4 0 0 1-.500-8A6 6 0 0 1 18 9.500a4.200 4.200 0 0 1-.500 8.500z",
+        Smb => "M4 4h7v6H4zM13 14h7v6h-7zM7.500 10v7H13",
+        Nfs => "M4 6h6l2 2h8v11H4z",
+        Sftp => "M4 5h16v14H4zM8 9l3 3-3 3M13 15h3",
+        Ftps => "M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3",
+        WebDav => "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18",
+        _ => "M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01",
+    };
 }
 
 /// <summary>Angaben zu einem Speicherort ohne Geheimnisse. Was die Art nicht kennt, bleibt leer.</summary>

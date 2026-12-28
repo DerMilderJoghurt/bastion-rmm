@@ -148,6 +148,7 @@ public static class AgentEndpoints
         // Erst das Token eines Standorts prüfen (Gerät landet direkt dort), dann das globale aus der Konfiguration.
         var token = request.EnrollmentToken ?? "";
         Guid? siteId = null;
+        InstallTokenEntity? own = null;
         if (token.StartsWith(SiteTokens.Prefix, StringComparison.Ordinal))
         {
             var hash = SiteTokens.Hash(token);
@@ -162,6 +163,7 @@ public static class AgentEndpoints
                 siteId = install.SiteId;
                 install.Enrollments++;
                 install.LastUsedUtc = DateTimeOffset.UtcNow;
+                if (install.OwnerUserId is not null) own = install;
             }
         }
         var expected = options.Value.EnrollmentToken;
@@ -186,6 +188,7 @@ public static class AgentEndpoints
         var secret = SecretHasher.NewSecret();
         if (await DeviceReturn.ReclaimAsync(db, tracker, request.Previous, siteId, SecretHasher.Hash(secret), ct) is { } returned)
         {
+            if (own is not null) (own.EnrolledAgentId, own.EnrolledUtc) = (returned.Id, DateTimeOffset.UtcNow);
             await db.SaveChangesAsync(ct); // Zähler des Installations-Tokens
             logger.LogInformation("Agent {AgentId} ({Hostname}) neu installiert, Eintrag weiterverwendet", returned.Id, returned.Hostname);
             await audit.WriteAsAsync(null, AuditLog.AgentActor, "device.return", returned, $"Agent {Truncate(request.AgentVersion, 64)}", ct);
@@ -204,6 +207,7 @@ public static class AgentEndpoints
             LastRemoteIp = http.Connection.RemoteIpAddress?.ToString(),
         };
         db.Agents.Add(agent);
+        if (own is not null) (own.EnrolledAgentId, own.EnrolledUtc) = (agent.Id, agent.CreatedUtc);
         await db.SaveChangesAsync(ct);
         // Der alte Eintrag war samt Kunde oder Standort gelöscht, das Gerät ist absichtlich wieder da.
         if (request.Previous is { } previous) await removed.ForgetAsync(previous.AgentId, previous.AgentSecret);

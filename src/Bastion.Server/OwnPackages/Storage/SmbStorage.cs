@@ -41,7 +41,7 @@ public sealed class SmbStorage(StoreSettings settings, StoreSecret secret) : Pac
                 => new StoreException("Mit diesem Konto geht die Anmeldung gerade nicht.", "Es ist gesperrt, deaktiviert oder das Kennwort ist abgelaufen."),
             NTStatus.STATUS_BAD_NETWORK_NAME => new StoreException("Diese Freigabe gibt es auf dem Server nicht.", "Prüfe den Namen nach dem Server."),
             NTStatus.STATUS_ACCESS_DENIED => new StoreException("Der Server verweigert den Zugriff.", "Der Benutzer braucht auf der Freigabe und im Ordner das Recht zum Ändern."),
-            NTStatus.STATUS_DISK_FULL => new StoreException("Am Speicherort ist kein Platz mehr frei.", "Lösche alte Versionen oder nimm einen anderen Speicherort."),
+            NTStatus.STATUS_DISK_FULL => new StoreException("Am Speicherort ist kein Platz mehr frei.", "Mach dort Platz oder nimm einen anderen Speicherort."),
             NTStatus.STATUS_OBJECT_NAME_NOT_FOUND or NTStatus.STATUS_OBJECT_PATH_NOT_FOUND or NTStatus.STATUS_NO_SUCH_FILE => FolderStorage.NotThere(),
             _ => new StoreException($"Der Server meldet beim Schritt „{step}“ einen Fehler ({status}).", "Versuch es später noch einmal."),
         };
@@ -133,6 +133,18 @@ public sealed class SmbStorage(StoreSettings settings, StoreSecret secret) : Pac
         {
             Check(store.GetFileInformation(out var info, handle, FileInformationClass.FileStandardInformation), "Größe");
             return ((FileStandardInformation)info).EndOfFile;
+        }
+        finally { store.CloseFile(handle); }
+    }, ct);
+
+    public override Task<IReadOnlyList<StoredFile>> ListAsync(string ending, CancellationToken ct) => WithAsync<IReadOnlyList<StoredFile>>((_, store) =>
+    {
+        if (Open(store, File("").TrimEnd('\\'), (AccessMask)DirectoryAccessMask.FILE_LIST_DIRECTORY, CreateDisposition.FILE_OPEN, CreateOptions.FILE_DIRECTORY_FILE, optional: true) is not { } handle) return [];
+        try
+        {
+            var status = store.QueryDirectory(out var entries, handle, "*", FileInformationClass.FileDirectoryInformation);
+            if (status is not (NTStatus.STATUS_NO_MORE_FILES or NTStatus.STATUS_NO_SUCH_FILE)) Check(status, "Auflisten");
+            return [.. (entries ?? []).OfType<FileDirectoryInformation>().Where(f => !f.FileAttributes.HasFlag(FileAttributes.Directory) && f.FileName.EndsWith(ending, StringComparison.Ordinal)).Take(MaxListed).Select(f => new StoredFile(f.FileName, f.EndOfFile))];
         }
         finally { store.CloseFile(handle); }
     }, ct);

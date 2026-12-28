@@ -3,6 +3,7 @@ using Bastion.Server.Agents;
 using Bastion.Server.Data;
 using Bastion.Server.Demo;
 using Bastion.Server.Languages;
+using Bastion.Server.OwnPackages.Storage;
 using Bastion.Server.RustDesk;
 using Bastion.Server.Tls;
 using Microsoft.EntityFrameworkCore;
@@ -16,8 +17,10 @@ namespace Bastion.Server.Upkeep;
 /// <param name="OwnCertificate">Im Ordner certs liegt ein eigenes Zertifikat.</param>
 /// <param name="Image">null, wenn Bastion Docker nicht fragen kann.</param>
 /// <param name="RustDeskHost">Eigener RustDesk-Server, der nicht in der Sicherung steckt.</param>
+/// <param name="Stores">Speicherorte der Sicherungen, ohne Zugangsdaten.</param>
 public sealed record EmergencyFacts(string Url, bool Configured, string Version, DateTimeOffset Now, bool Https, bool OwnCertificate, string SelfSignedNames, string Proxies, string TimeZone,
-    string? Image, string SourceUrl, string? RustDeskHost, int Devices, int Customers, int Users, IReadOnlyList<StoredBackup> Backups);
+    string? Image, string SourceUrl, string? RustDeskHost, int Devices, int Customers, int Users, IReadOnlyList<StoredBackup> Backups,
+    IReadOnlyList<(string Name, string Place)>? Stores = null);
 
 /// <summary>Notfallblatt als PDF (ab 0.95.0): wie Bastion nach einem Totalausfall wiederkommt und wo liegt, was man dafür braucht.</summary>
 public sealed class EmergencySheet(BastionDbContext db, BackupService backups, UpdateService updates, RustDeskService rustDesk, TlsOptions tls, ProxySettings proxies, IOptions<BastionOptions> options, LanguageStore languages, DemoMode demo, TimeProvider time)
@@ -32,7 +35,8 @@ public sealed class EmergencySheet(BastionDbContext db, BackupService backups, U
         var rule = rustDesk.Global;
         return new(url, !fromRequest, AppInfo.Version, now, tls.Enabled, tls.Enabled && File.Exists(tls.CertificatePath) && File.Exists(tls.KeyPath), tls.SelfSignedNames.Trim(), proxies.Fixed, Users.ServerTimeZone.Current,
             (demo.Enabled ? DemoUpkeep.Docker : await updates.ViewAsync(ct)).Image, options.Value.SourceUrl, rule is { Enabled: true, Official: false, Host.Length: > 0 } ? rule.Host : null,
-            await db.Agents.CountAsync(ct), await db.Customers.CountAsync(ct), await db.Users.CountAsync(ct), demo.Enabled ? DemoUpkeep.Backups(now) : backups.List());
+            await db.Agents.CountAsync(ct), await db.Customers.CountAsync(ct), await db.Users.CountAsync(ct), demo.Enabled ? DemoUpkeep.Backups(now) : backups.List(),
+            (await db.BackupStores.AsNoTracking().OrderBy(s => s.CreatedUtc).ToListAsync(ct)).ConvertAll(s => (s.Name, $"{StoreKinds.Label(s.Kind)}: {BackupCopies.SettingsOf(s).Text(s.Kind)}")));
     }
 
     /// <summary>In der Sprache der Anfrage. Hat sie Zeichen, die das PDF nicht kennt, auf Englisch: Im Notfall zählt, dass man es lesen kann.</summary>
@@ -72,7 +76,8 @@ public sealed class EmergencySheet(BastionDbContext db, BackupService backups, U
 
             Heading(S("Das brauchst du"));
             Paragraph(S("Trag ein, wo es liegt. Schreib hier keine Kennwörter auf."), Muted);
-            Need(S("Letzte Sicherung"), S($"Datei mit der Endung {BackupFile.Extension}. Sie enthält Geräte, Kunden, Benutzer und Einstellungen."));
+            Need(S("Letzte Sicherung"), S($"Datei mit der Endung {BackupFile.Extension} oder ein Speicherort, auf dem sie liegt. Sie enthält Geräte, Kunden, Benutzer und Einstellungen."));
+            if (f.Stores is { Count: > 0 }) Need(S("Zugang zum Speicherort"), S("Adresse, Benutzer und Kennwort. Bastion holt die Sicherung dann selbst von dort."));
             Need(S("Kennwort der Sicherung"), S("Ohne das Kennwort lässt sie sich nicht öffnen, auch nicht von Bastion."));
             Need(S("Zugang zu Bastion"), S("Benutzer mit Vollzugriff aus der Zeit der Sicherung, dazu der zweite Faktor oder ein Wiederherstellungscode."));
             Need("docker-compose.yml, .env", S("Sie stecken nicht in der Sicherung. Fehlen sie, helfen Schritt 2 und die Angaben unter „Diese Installation“."));
@@ -91,7 +96,7 @@ public sealed class EmergencySheet(BastionDbContext db, BackupService backups, U
             Step(S("Adresse auf den neuen Server lenken"), f.Proxies.Length > 0 || !f.Https ? S($"{f.Url} muss wie bisher zu Bastion führen, sonst finden die Geräte den Server nicht. Stelle auch den Reverse Proxy auf den neuen Server um.")
                 : S($"{f.Url} muss wie bisher zu Bastion führen, sonst finden die Geräte den Server nicht."));
             Step(S("Code für die Einrichtung ablesen"), S("Er steht im Protokoll. Es gilt der letzte, denn er ändert sich mit jedem Start."), "docker compose logs server | grep /setup");
-            Step(S("Sicherung einspielen"), S("Öffne die Adresse im Browser, gib den Code ein, klicke auf „Weiter“ und wähle „Sicherung einspielen“. Danach fragt Bastion nach der Datei und ihrem Kennwort, prüft beides und startet neu."), $"{f.Url}/setup");
+            Step(S("Sicherung einspielen"), S("Öffne die Adresse im Browser, gib den Code ein, klicke auf „Weiter“ und wähle „Sicherung einspielen“. Bastion nimmt eine Datei oder holt die Sicherung vom Speicherort, fragt nach ihrem Kennwort, prüft beides und startet neu."), $"{f.Url}/setup");
             Step(S("Anmelden und nachsehen"), S("Es gelten die Benutzer und Kennwörter aus der Sicherung. Die Geräte melden sich nach und nach von selbst. Geräte, die erst nach der Sicherung dazukamen, brauchen den Agent neu."));
 
             Heading(S("Diese Installation"));
@@ -108,6 +113,11 @@ public sealed class EmergencySheet(BastionDbContext db, BackupService backups, U
             Row("BASTION_HTTP_PORT", null);
             Row(S("Bestand"), S($"Geräte: {f.Devices}, Kunden: {f.Customers}, Benutzer: {f.Users}"), mono: false);
 
+            if (f.Stores is { Count: > 0 } stores)
+            {
+                Heading(S("Speicherorte der Sicherungen"));
+                foreach (var (name, place) in stores) Row(name, place);
+            }
             Heading(S("Sicherungen auf diesem Server"));
             var good = f.Backups.Where(b => b.Problem is null).Take(ShownBackups).ToList();
             if (good.Count == 0) Warn(S("Es gibt noch keine Sicherung. Ohne sie lässt sich nichts wiederherstellen. Erstelle eine unter Einstellungen, Wartung und lade sie herunter."));
@@ -115,7 +125,7 @@ public sealed class EmergencySheet(BastionDbContext db, BackupService backups, U
             {
                 foreach (var b in good) Backup(At(b.CreatedUtc), $"Bastion {b.Version}", S(StorageReport.Text(b.Size)), S(BackupReasons.Label(b.Reason)));
                 _y += 6;
-                Warn(S("Diese Dateien liegen auf dem Server und gehen bei einem Totalausfall mit verloren. Lade die neueste herunter und hebe sie an einem anderen Ort auf."));
+                if (f.Stores is not { Count: > 0 }) Warn(S("Diese Dateien liegen auf dem Server und gehen bei einem Totalausfall mit verloren. Lade die neueste herunter und hebe sie an einem anderen Ort auf."));
             }
 
             Heading(S("Ausgesperrt, obwohl Bastion läuft"));

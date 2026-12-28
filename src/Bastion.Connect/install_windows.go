@@ -119,6 +119,10 @@ func install(progress progressFunc) error {
 	if err := createService(target); err != nil {
 		return fmt.Errorf("Der Dienst ließ sich nicht einrichten: %w", err)
 	}
+	if server.Claim != "" {
+		progress(.92, "Computer wird in Bastion eingetragen")
+		_ = claimComputer(settings.Servers[0], server.Claim) // sonst lässt er sich in Bastion von Hand hinzufügen
+	}
 	return nil
 }
 

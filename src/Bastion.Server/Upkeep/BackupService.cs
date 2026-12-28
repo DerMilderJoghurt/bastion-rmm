@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Security.Cryptography;
 using Bastion.Server.Data;
+using Bastion.Server.OwnPackages.Storage;
 using Bastion.Server.Users;
 using Microsoft.EntityFrameworkCore;
 
@@ -9,8 +10,8 @@ namespace Bastion.Server.Upkeep;
 /// <summary>Anlass einer Sicherung. Steht lesbar im Kopf der Datei.</summary>
 public static class BackupReasons
 {
-    public const string Manual = "manual", BeforeRestore = "before-restore", BeforeUpdate = "before-update";
-    public static string Label(string reason) => reason switch { BeforeRestore => "Vor dem Einspielen", BeforeUpdate => "Vor dem Update", _ => "Von Hand" };
+    public const string Manual = "manual", Automatic = "automatic", BeforeRestore = "before-restore", BeforeUpdate = "before-update";
+    public static string Label(string reason) => reason switch { Automatic => "Automatisch", BeforeRestore => "Vor dem Einspielen", BeforeUpdate => "Vor dem Update", _ => "Von Hand" };
 }
 
 /// <param name="Problem">Warum sie sich nicht lesen lässt, sonst null.</param>
@@ -23,10 +24,12 @@ public sealed record BackupSummary(Guid Check, string Name, long Size, DateTimeO
 /// <summary>Was die Wartung gerade tut oder zuletzt getan hat. Es läuft immer nur eins.</summary>
 /// <param name="Kind">create, check oder restore.</param>
 /// <param name="Restarts">Bastion beendet sich gleich und startet neu.</param>
-public sealed record UpkeepJob(Guid Id, string Kind, string Text, int? Percent, bool Done, string? Error, string? File = null, BackupSummary? Summary = null, bool Restarts = false);
+/// <param name="Good">Speicherorte, an denen die Sicherung geprüft liegt.</param>
+/// <param name="Failed">Speicherorte, an denen es nicht klappte. Auf dem Server liegt sie trotzdem.</param>
+public sealed record UpkeepJob(Guid Id, string Kind, string Text, int? Percent, bool Done, string? Error, string? File = null, BackupSummary? Summary = null, bool Restarts = false, IReadOnlyList<string>? Good = null, IReadOnlyList<StoreFailure>? Failed = null);
 
 /// <summary>Sicherungen von Bastion selbst: erstellen, auflisten, prüfen und das Einspielen vorbereiten (ab 0.75.0).</summary>
-public sealed class BackupService(UpkeepFolders folders, IServiceScopeFactory scopes, IConfiguration configuration, UpdateService updates, IHostApplicationLifetime lifetime, TimeProvider time, ILogger<BackupService> logger)
+public sealed class BackupService(UpkeepFolders folders, IServiceScopeFactory scopes, IConfiguration configuration, UpdateService updates, IHostApplicationLifetime lifetime, BackupCopies copies, BackupPlans plans, Notifications.Notifier notifier, TimeProvider time, ILogger<BackupService> logger)
 {
     public sealed record Actor(Guid? UserId, string Name, string Ip);
     /// <summary>Eine geprüfte Sicherung mit ihrem Schlüssel und dem für eine neue mit demselben Kennwort. Das Kennwort selbst merkt sich Bastion nicht.</summary>
@@ -96,13 +99,57 @@ public sealed class BackupService(UpkeepFolders folders, IServiceScopeFactory sc
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
     }
 
-    public UpkeepJob? Create(string password, string reason, Actor actor)
-        => Begin("create", "Datenbank", async progress =>
+    /// <summary>Sichert, prüft und legt die Sicherung danach an den Speicherorten ab.</summary>
+    /// <param name="stores">Nur an diesen Speicherorten ablegen, leer = an keinem, null = an allen.</param>
+    public UpkeepJob? Create(string password, string reason, Actor actor, IReadOnlyCollection<Guid>? stores)
+    {
+        IReadOnlyList<string> good = []; IReadOnlyList<StoreFailure> failed = [];
+        string? name = null;
+        return Begin("create", "Datenbank", async progress =>
         {
             var header = BackupFile.NewHeader(AppInfo.Version, time.GetUtcNow(), reason);
-            var (name, _) = await WriteAsync(header, BackupFile.KeyOf(password, header), progress);
-            return new(default, "", "", null, true, null, File: name);
-        }, error => AuditAsync(actor, "system.backup", error is null ? _job?.File ?? "" : "", BackupReasons.Label(reason), error));
+            (name, _) = await WriteAsync(header, BackupFile.KeyOf(password, header), progress);
+            (good, failed) = await copies.PutAsync(Path.Combine(folders.Backups, name), header, stores, progress);
+            if (reason == BackupReasons.Automatic && plans.Plan.Cleanup) await CleanAsync(name);
+            return new(default, "", "", null, true, null, File: name, Good: good, Failed: failed);
+        }, error => FinishedAsync(actor, reason, name, error, good, failed));
+    }
+
+    /// <summary>Alte automatische Sicherungen auf dem Server und an den Speicherorten. Von Hand und vor Updates erstellte bleiben.</summary>
+    private async Task CleanAsync(string fresh)
+    {
+        try
+        {
+            var keep = plans.Plan.Keep;
+            var here = 0;
+            foreach (var old in BackupCopies.Surplus(List().Where(b => b.Problem is null), b => b.Reason, b => b.CreatedUtc, keep))
+                if (old.Name != fresh && Delete(old.Name)) here++;
+            var there = await copies.CleanAsync(fresh, keep);
+            await copies.ForgetAsync([.. List().Select(b => b.Name)]);
+            if (here + there == 0) return;
+            logger.LogInformation("Alte automatische Sicherungen gelöscht: {Here} auf dem Server, {There} an Speicherorten, behalten werden {Keep}", here, there, keep);
+            await AuditAsync(new(null, AuditLog.SystemActor, ""), "system.backup.delete", "", $"Alte automatische Sicherungen: {here} auf dem Server, {there} an Speicherorten", null);
+        }
+        // Die neue Sicherung ist gut, auch wenn das Aufräumen scheitert.
+        catch (Exception ex) { logger.LogError(ex, "Alte Sicherungen aufräumen"); }
+    }
+
+    /// <summary>Hält fest, wie eine Sicherung ausging, und meldet eine gescheiterte automatische.</summary>
+    /// <param name="name">Datei auf dem Server, null = es gibt keine.</param>
+    internal async Task FinishedAsync(Actor actor, string reason, string? name, string? error, IReadOnlyList<string> good, IReadOnlyList<StoreFailure> failed)
+    {
+        var now = time.GetUtcNow();
+        // Liegt sie an wenigstens einem Speicherort, übersteht sie einen Ausfall des Servers. Ohne Speicherort zählt die auf dem Server.
+        var fine = error is null && (failed.Count == 0 || good.Count > 0);
+        var trouble = error ?? (failed.Count > 0 ? string.Join('\n', failed) : null);
+        await using (var scope = scopes.CreateAsyncScope())
+            await plans.NoteAsync(scope.ServiceProvider.GetRequiredService<BastionDbContext>(), h => h with { TriedUtc = now, GoodUtc = fine ? now : h.GoodUtc, ToldUtc = fine ? null : h.ToldUtc, Error = trouble }, CancellationToken.None);
+        await AuditAsync(actor, "system.backup", name ?? "", BackupReasons.Label(reason) + (good.Count > 0 ? ", liegt auf " + string.Join(", ", good) : ""), trouble?.ReplaceLineEndings(" "));
+        if (reason != BackupReasons.Automatic || trouble is null) return;
+        logger.LogWarning("Automatische Sicherung: {Trouble}", trouble.ReplaceLineEndings(" "));
+        if (plans.Plan.AlarmFailed) notifier.Send(new("backup.failed", error is not null ? "Die automatische Sicherung ist gescheitert" : "Die automatische Sicherung liegt nicht überall",
+            error ?? $"Auf dem Server liegt sie, an diesen Speicherorten nicht:\n{trouble}"));
+    }
 
     private async Task AuditAsync(Actor actor, string action, string target, string details, string? error)
     {
@@ -114,7 +161,7 @@ public sealed class BackupService(UpkeepFolders folders, IServiceScopeFactory sc
     internal async Task<(string Name, BackupManifest Manifest)> WriteAsync(BackupHeader header, byte[] key, Action<JobProgress>? progress)
     {
         Directory.CreateDirectory(folders.Backups);
-        var name = $"bastion-{TimeZoneInfo.ConvertTime(header.CreatedUtc, TimeZoneInfo.Local):yyyy-MM-dd-HHmmss}-v{header.Version}{BackupFile.Extension}";
+        var name = BackupNames.Of(header.CreatedUtc, header.Version, header.Reason);
         var path = Path.Combine(folders.Backups, name);
         var part = path + ".tmp";
         try
@@ -148,12 +195,8 @@ public sealed class BackupService(UpkeepFolders folders, IServiceScopeFactory sc
     {
         if (Busy || Restarting) throw new BackupException("Bastion ist gerade mit einer anderen Sicherung beschäftigt.");
         if (length is { } need && Free() is { } free && free < need) throw new BackupException($"Auf dem Server sind nur {StorageReport.Text(free)} frei.");
-        Directory.CreateDirectory(folders.Restore);
-        // Eine frühere Datei, die niemand eingespielt hat.
-        lock (_lock) { _checked = null; }
-        foreach (var old in Directory.EnumerateFiles(folders.Restore, "*" + BackupFile.Extension)) File.Delete(old);
         var id = Guid.NewGuid();
-        var path = Path.Combine(folders.Restore, id.ToString("N") + BackupFile.Extension);
+        var path = Incoming(id);
         var buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
         try
         {
@@ -170,29 +213,60 @@ public sealed class BackupService(UpkeepFolders folders, IServiceScopeFactory sc
         finally { ArrayPool<byte>.Shared.Return(buffer); }
     }
 
+    /// <summary>Platz für eine neue Datei zum Einspielen. Eine frühere, die niemand eingespielt hat, verschwindet.</summary>
+    private string Incoming(Guid id)
+    {
+        Directory.CreateDirectory(folders.Restore);
+        lock (_lock) { _checked = null; }
+        foreach (var old in Directory.EnumerateFiles(folders.Restore, "*" + BackupFile.Extension)) File.Delete(old);
+        return Path.Combine(folders.Restore, id.ToString("N") + BackupFile.Extension);
+    }
+
+    /// <summary>Holt eine Sicherung von einem Speicherort und prüft sie gleich.</summary>
+    /// <param name="id">Unter dieser Kennung liegt sie danach da. War beim ersten Mal nur das Kennwort falsch, lädt Bastion sie nicht noch einmal.</param>
+    /// <param name="open">Öffnet den Speicherort erst, wenn der Auftrag wirklich beginnt.</param>
+    /// <returns>null, wenn schon etwas läuft.</returns>
+    public UpkeepJob? Fetch(Guid id, Func<PackageStorage> open, string name, string password, Actor actor)
+        => UploadOf(id) is not null ? Check(null, id, password) : Begin("check", "Die Sicherung wird geladen", async progress =>
+        {
+            var path = Incoming(id);
+            // Unter ihrem Namen steht sie erst, wenn sie ganz da ist.
+            var part = path + ".teil";
+            try
+            {
+                File.Delete(part);
+                using (var storage = open()) await copies.GetAsync(storage, name, part, Free() ?? long.MaxValue, progress);
+                File.Move(part, path);
+            }
+            finally { File.Delete(part); }
+            return await CheckAsync(path, name, password, progress);
+        }, error => AuditAsync(actor, "system.backup.fetch", name, "", error));
+
     /// <summary>Entschlüsselt und prüft die ganze Datei, ohne etwas zu ändern.</summary>
     /// <returns>null, wenn schon etwas läuft oder es die Datei nicht gibt.</returns>
     public UpkeepJob? Check(string? name, Guid? upload, string password)
     {
         var path = upload is { } id ? UploadOf(id) : PathOf(name);
         if (path is null) return null;
-        return Begin("check", "Sicherung wird geprüft", async progress =>
-        {
-            _checked = null;
-            await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
-            var header = BackupFile.ReadHeader(file);
-            var key = BackupFile.KeyOf(password, header);
-            file.Position = 0;
-            var manifest = BackupContent.Verify(file, key, Known(), progress, CancellationToken.None);
-            // Die Dateien liegen vor dem Austausch doppelt auf dem Server.
-            if (Free() is { } free && free < manifest.FileBytes) throw new BackupException($"Zum Einspielen braucht Bastion {StorageReport.Text(manifest.FileBytes)} freien Platz, es sind nur {StorageReport.Text(free)}.");
-            await using var scope = scopes.CreateAsyncScope();
-            var later = await scope.ServiceProvider.GetRequiredService<BastionDbContext>().Agents.AsNoTracking().Where(a => a.CreatedUtc > header.CreatedUtc).OrderBy(a => a.Hostname).Select(a => a.Hostname).ToListAsync();
-            var next = BackupFile.NewHeader(AppInfo.Version, time.GetUtcNow(), BackupReasons.BeforeRestore);
-            var found = new Checked(Guid.NewGuid(), path, key, manifest, next, BackupFile.KeyOf(password, next), time.GetUtcNow() + CheckedFor);
-            _checked = found;
-            return new(default, "", "", null, true, null, Summary: new(found.Id, name ?? "", file.Length, header.CreatedUtc, header.Version, manifest.Devices, manifest.Customers, manifest.Users, manifest.Files, manifest.FileBytes, [.. later.Take(20)], later.Count));
-        });
+        return Begin("check", "Sicherung wird geprüft", progress => CheckAsync(path, name, password, progress));
+    }
+
+    private async Task<UpkeepJob> CheckAsync(string path, string? name, string password, Action<JobProgress> progress)
+    {
+        _checked = null;
+        await using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
+        var header = BackupFile.ReadHeader(file);
+        var key = BackupFile.KeyOf(password, header);
+        file.Position = 0;
+        var manifest = BackupContent.Verify(file, key, Known(), progress, CancellationToken.None);
+        // Die Dateien liegen vor dem Austausch doppelt auf dem Server.
+        if (Free() is { } free && free < manifest.FileBytes) throw new BackupException($"Zum Einspielen braucht Bastion {StorageReport.Text(manifest.FileBytes)} freien Platz, es sind nur {StorageReport.Text(free)}.");
+        await using var scope = scopes.CreateAsyncScope();
+        var later = await scope.ServiceProvider.GetRequiredService<BastionDbContext>().Agents.AsNoTracking().Where(a => a.CreatedUtc > header.CreatedUtc).OrderBy(a => a.Hostname).Select(a => a.Hostname).ToListAsync();
+        var next = BackupFile.NewHeader(AppInfo.Version, time.GetUtcNow(), BackupReasons.BeforeRestore);
+        var found = new Checked(Guid.NewGuid(), path, key, manifest, next, BackupFile.KeyOf(password, next), time.GetUtcNow() + CheckedFor);
+        _checked = found;
+        return new(default, "", "", null, true, null, Summary: new(found.Id, name ?? "", file.Length, header.CreatedUtc, header.Version, manifest.Devices, manifest.Customers, manifest.Users, manifest.Files, manifest.FileBytes, [.. later.Take(20)], later.Count));
     }
 
     /// <summary>Legt den Auftrag bereit und startet Bastion neu. Eingespielt wird erst dabei, siehe <see cref="StartupRestore"/>.</summary>

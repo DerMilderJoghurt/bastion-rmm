@@ -172,6 +172,27 @@
     renderRecent();
     bastionFresh.on('[data-recent]', box => { recent = JSON.parse(box.dataset.items || '[]'); renderRecent(); });
 
+    // ---- „Das ist mein Computer“: Meldung, sobald die Installation ihn eingetragen hat (ab 0.108.0) ----
+    // Auch wenn inzwischen eine andere Seite offen ist, deshalb merkt sich der Tab, worauf er wartet.
+    const OwnKey = 'bastion-install-own';
+    let ownTimer;
+    const ownWaiting = () => { try { return JSON.parse(sessionStorage.getItem(OwnKey)) || []; } catch { return []; } };
+    const ownStore = list => { try { list.length ? sessionStorage.setItem(OwnKey, JSON.stringify(list)) : sessionStorage.removeItem(OwnKey); } catch { /* privates Fenster */ } };
+    async function checkOwn() {
+        for (const id of ownWaiting()) {
+            let r;
+            try { const res = await fetch(`/api/connect/claims/${id}`, { cache: 'no-store' }); if (!res.ok || res.redirected) continue; r = await res.json(); } catch { continue; }
+            if (r.state === 'waiting') continue;
+            ownStore(ownWaiting().filter(x => x !== id));
+            if (r.state === 'added') window.bastionToast?.(`${r.name} ist jetzt dein Computer. Eingetragen bei der Installation, Konto ${r.account}.`, 'ok', 10000);
+            else if (r.state === 'refused') window.bastionToast?.('Der Computer ließ sich nach der Installation nicht eintragen. Füge ihn im Profil unter „Bastion Connect“ hinzu.', 'error', 10000);
+        }
+        clearTimeout(ownTimer);
+        if (ownWaiting().length) ownTimer = setTimeout(checkOwn, 10000);
+    }
+    function watchOwn(id) { ownStore([...ownWaiting().filter(x => x !== id), id].slice(-5)); clearTimeout(ownTimer); ownTimer = setTimeout(checkOwn, 10000); }
+    if (ownWaiting().length) checkOwn();
+
     // ---- Dialog „Agent installieren“ ----
     const dialog = document.querySelector('[data-install-dialog]');
     const openBtns = document.querySelectorAll('[data-install-open]');
@@ -185,7 +206,10 @@
     let options = null, result = null, resultKey = '';
     const combos = [customerSel, siteSel].map(s => window.bastionCombo(s, { placeholder: true }));
     const os = () => q('input[name="os"]:checked').value;
-    const key = () => `${os()}|${siteSel.value}|${daysInput.value}`;
+    // „Das ist mein Computer“ (ab 0.108.0): nur, wo auch Bastion Connect läuft.
+    const ownRow = q('[data-install-own]'), ownInput = q('[data-install-mine]');
+    const mine = () => !ownRow.hidden && ownInput.checked;
+    const key = () => `${os()}|${siteSel.value}|${mine() ? 'mine' : daysInput.value}`;
 
     dialog.querySelectorAll('[data-close-dialog]').forEach(b => b.addEventListener('click', () => dialog.close()));
 
@@ -230,8 +254,12 @@
     }
     function updateButtons() {
         combos.forEach(c => c.sync());
-        const d = Number(daysInput.value);
-        const ok = !!siteSel.value && daysInput.value !== '' && d >= 0 && d <= (options?.maxDays || 365) && Number.isInteger(d);
+        ownRow.hidden = !options?.mine || !['windows', 'linux', 'macos'].includes(os());
+        const own = mine(), d = Number(daysInput.value);
+        ownRow.classList.toggle('on', own);
+        q('[data-install-own-on]').hidden = q('[data-install-fixed]').hidden = !own;
+        q('[data-install-own-off]').hidden = q('[data-install-free]').hidden = own;
+        const ok = !!siteSel.value && (own || daysInput.value !== '' && d >= 0 && d <= (options?.maxDays || 365) && Number.isInteger(d));
         downloadBtn.disabled = !ok; showBtn.disabled = !ok;
         q('[data-install-days-label]').textContent = d === 0 && daysInput.value !== '' ? 'Tage (unbegrenzt gültig)' : d === 1 ? 'Tag' : 'Tage';
         if (result && resultKey !== key()) { q('[data-install-result]').hidden = q('[data-app-result]').hidden = true; result = null; }
@@ -260,6 +288,7 @@
         showView('install');
         // Beim Öffnen immer an, auch wenn es beim letzten Mal abgewählt war.
         quiet.checked = q('[data-install-quiet]').checked = true; updateRemove();
+        ownInput.checked = false; updateButtons();
         if (result) render(result);
         dialog.showModal();
         if (options) { preselect(siteId); return; }
@@ -286,6 +315,7 @@
     customerSel.addEventListener('change', fillSites);
     siteSel.addEventListener('change', updateButtons);
     daysInput.addEventListener('input', updateButtons);
+    ownInput.addEventListener('change', updateButtons);
     dialog.querySelectorAll('input[name="os"]').forEach(r => r.addEventListener('change', () => { updateArch(); updateButtons(); }));
 
     function showError(text) { errorBox.textContent = text; errorBox.hidden = !text; }
@@ -294,10 +324,11 @@
         showError('');
         const res = await fetch('/install?handler=Create', {
             method: 'POST', headers: { Accept: 'application/json', RequestVerificationToken: token },
-            body: new URLSearchParams({ os: os(), site: siteSel.value, days: daysInput.value}),
+            body: new URLSearchParams({ os: os(), site: siteSel.value, days: mine() ? 1 : daysInput.value, mine: mine() }),
         });
         if (!res.ok) { showError(res.status === 403 ? 'Keine Berechtigung für diesen Kunden.' : `Fehler ${res.status}`); return null; }
         result = await res.json(); resultKey = key();
+        if (result.own) watchOwn(result.own);
         return result;
     }
     function render(r) {

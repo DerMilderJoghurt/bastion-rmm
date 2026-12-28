@@ -50,8 +50,10 @@ public sealed class ConnectLauncher(AgentActionService actions, AgentToolCatalog
         var refused = computer == session.AgentId ? "Das ist der PC, an dem du gerade sitzt."
             : !CanBeOwnComputer(pc) ? $"Von {pc.Hostname} aus geht das nicht, nötig ist ein PC mit Windows (x64), Linux oder macOS und aktuellem Agent."
             : !access.Has(Permissions.DevicesView, pc.Site?.CustomerId) ? "Der Agent auf diesem PC gehört zu einem Kunden, den du in Bastion nicht sehen darfst. Nimm hier „Bastion Connect“." : null;
+        if (refused is null && session.Own && !AgentFeatures.Supports(pc.AgentVersion, OwnComputers.MinVersion))
+            refused = $"Auf diesem Computer ist Agent {pc.AgentVersion} installiert, dafür braucht er mindestens {OwnComputers.MinVersion}. Das Update kommt von selbst, danach geht es.";
         if (refused is null) await OfferToolAsync(computer, pc.OsPlatform); // mit ihm stellt der Agent auch die Rückfrage
-        if (refused is null) return new ConnectLinkInfo(session.UserId.ToString(), session.UserName, session.Mode, ConnectModes.Label(session.Mode), session.DeviceName);
+        if (refused is null) return new ConnectLinkInfo(session.UserId.ToString(), session.UserName, session.Mode, ConnectModes.Label(session.Mode), session.Own ? pc.Hostname : session.DeviceName);
         session.Finish("error", refused);
         return null;
     }
@@ -63,22 +65,54 @@ public sealed class ConnectLauncher(AgentActionService actions, AgentToolCatalog
         if (pc is null) return;
         if (string.IsNullOrWhiteSpace(account))
         {
-            var message = string.IsNullOrWhiteSpace(error) ? "Dein PC konnte die Verbindung nicht starten." : error.Length > 300 ? error[..300] : error;
+            var message = string.IsNullOrWhiteSpace(error) ? session.Own ? "Der Computer hat nicht geantwortet." : "Dein PC konnte die Verbindung nicht starten." : error.Length > 300 ? error[..300] : error;
             if (!session.Computer.Allowed) await audit.WriteAsAsync(session.UserId, session.UserName, "connect.link", pc, error: message);
             session.Finish("error", message);
             return;
         }
-        if (account.Length > 256) account = account[..256];
-        if (!await db.UserComputers.AnyAsync(c => c.UserId == session.UserId && c.AgentId == computer && c.Account == account))
-        {
-            await db.UserComputers.Where(c => c.UserId == session.UserId && c.AgentId == computer).ExecuteDeleteAsync();
-            db.UserComputers.Add(new UserComputerEntity { UserId = session.UserId, AgentId = computer, Account = account, ConfirmedUtc = DateTimeOffset.UtcNow });
-            await db.SaveChangesAsync();
-            await audit.WriteAsAsync(session.UserId, session.UserName, "connect.link", pc, account);
-        }
+        account = OwnComputers.Short(account, 256);
+        await OwnComputers.LinkAsync(db, audit, session.UserId, session.UserName, pc, account);
         session.Allow();
+        if (session.Own) session.Added(pc.Hostname, account);
         await OfferToolAsync(computer, pc.OsPlatform);
     }
+
+    /// <summary>Fragt am ausgesuchten Gerät, ob es ein Computer dieses Benutzers werden soll (ab 0.108.0). Die Seite fragt den Stand ab.</summary>
+    public void Ask(ConnectSession session) => _ = Task.Run(async () =>
+    {
+        var userId = new Dictionary<string, string> { ["userId"] = session.UserId.ToString() };
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
+            var audit = scope.ServiceProvider.GetRequiredService<AuditLog>();
+            if (await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == session.AgentId) is not { } pc) { session.Finish("error", "Das Gerät gibt es nicht mehr."); return; }
+            await OfferToolAsync(pc.Id, pc.OsPlatform);
+            var args = new Dictionary<string, string>(userId) { ["userName"] = session.UserName, ["seconds"] = ((int)OwnComputers.AskTime.TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture) };
+            var result = await actions.RunAsync(pc.Id, AgentActions.ConnectLink, args, session.UserName, CancellationToken.None);
+            var account = OwnComputers.Short(result.Output, 256);
+            if (!result.Ok || account.Length == 0)
+            {
+                logger.LogInformation("{Hostname} wird kein Computer von {User}: {Reason}", pc.Hostname, session.UserName, result.Message);
+                if (!session.Finished) await audit.WriteAsAsync(session.UserId, session.UserName, "connect.link", pc, error: result.Message);
+                session.Finish("error", result.Message);
+                return;
+            }
+            // Wer in Bastion abgebrochen hat, bekommt den Computer auch dann nicht, wenn dort noch jemand zustimmt.
+            if (!session.Finished) await OwnComputers.LinkAsync(db, audit, session.UserId, session.UserName, pc, account);
+            if (session.Finished || !session.Added(pc.Hostname, account))
+            {
+                await db.UserComputers.Where(c => c.UserId == session.UserId && c.AgentId == pc.Id).ExecuteDeleteAsync();
+                logger.LogInformation("{Hostname}: Zustimmung verworfen, {User} hatte schon abgebrochen", pc.Hostname, session.UserName);
+                await actions.RunAsync(pc.Id, AgentActions.ConnectUnlink, userId, session.UserName, CancellationToken.None);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Rückfrage an {AgentId} gescheitert", session.AgentId);
+            session.Finish("error", "Das Gerät ließ sich nicht fragen. Bitte noch einmal versuchen.");
+        }
+    });
 
     /// <summary>Läuft im Hintergrund weiter, die Seite fragt den Stand der Verbindung ab.</summary>
     public void Start(ConnectSession session, Guid computer) => _ = Task.Run(async () =>

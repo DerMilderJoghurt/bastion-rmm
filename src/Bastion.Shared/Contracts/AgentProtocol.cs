@@ -166,6 +166,12 @@ public interface IAgentHubServer
     /// <summary>Ergebnis dazu: Windows-Konto, das den Zugriff erlaubt hat, oder der Grund, warum es nicht geht.</summary>
     Task ConnectLinkAnswered(string ticket, string? account, string? error);
 
+    /// <summary>
+    /// Bei der Installation hieß es „Das ist mein Computer“, und jetzt ist jemand am Bildschirm angemeldet (ab Agent 0.104.0). Wessen Computer das wird, weiß der Server
+    /// vom Installations-Token.
+    /// </summary>
+    Task<OwnComputerClaimDto> ClaimOwnComputer(string account);
+
     /// <summary>Auf diesem PC wird „Bastion Connect“ gebraucht (ab 0.59.0). Der Server bietet es darauf als Zusatzprogramm an.</summary>
     Task ConnectProgramWanted();
 

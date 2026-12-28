@@ -104,8 +104,10 @@ func init() {
 			return sys.Data("", list)
 		},
 		"connect.unlink": func(_ context.Context, r sys.Request) sys.Result { return unlink(r.Args["userId"]) },
+		"connect.link":   func(ctx context.Context, r sys.Request) sys.Result { return own.link(ctx, r.Args) },
 		"connect.open":   func(ctx context.Context, r sys.Request) sys.Result { return own.open(ctx, r.Args, nil) },
 	})
+	feature.OnConnected(func(ctx context.Context, h feature.Host) { go own.claim(ctx) })
 	feature.OnStart(func(ctx context.Context, h feature.Host) {
 		current.Store(&h)
 		loadRules()

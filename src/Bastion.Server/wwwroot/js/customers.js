@@ -3,6 +3,7 @@
     'use strict';
     const dialog = document.querySelector('[data-cust-dialog]');
     document.querySelector('[data-cust-new]')?.addEventListener('click', () => { dialog.showModal(); dialog.querySelector('input').focus(); });
+    if (dialog?.dataset.show === 'True') dialog.showModal(); // Der Server hat eine Angabe abgelehnt, die übrigen stehen noch da.
     dialog?.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => dialog.close()));
 
     const root = document.querySelector('[data-cust-table]');

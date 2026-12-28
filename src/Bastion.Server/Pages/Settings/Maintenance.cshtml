@@ -1,5 +1,8 @@
 @page "/settings/maintenance"
 @model Bastion.Server.Pages.Settings.MaintenanceModel
+@using Bastion.Server.Data
+@using Bastion.Server.OwnPackages
+@using Bastion.Server.OwnPackages.Storage
 @using Bastion.Server.Upkeep
 @using Bastion.Server.Users
 @{
@@ -10,6 +13,14 @@
     var newer = Model.Report?.Bastion;
     var docker = Model.Docker;
     const string Upload = "M12 16V4M7 9l5-5 5 5M5 20h14", Trash = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13", Close = "M6 6l12 12M18 6L6 18";
+    const string More = "M5 12h.01M12 12h.01M19 12h.01";
+    var (plan, std, ways) = (Model.Plan, new BackupPlan(), Model.Ways);
+    var to = new[] { ways.Telegram ? "Telegram" : null, ways.Mail ? "E-Mail" : null, ways.Webhook ? "Webhook" : null }.OfType<string>().ToList();
+    // Für das Einspielen: Von diesen Speicherorten kennt Bastion die Zugangsdaten schon.
+    ViewData["BackupStores"] = Model.Stores.Select(r => new { r.Store.Id, r.Store.Name });
+    string Last(int n) => n == 1 ? "Nur die neueste" : $"Die letzten {n}";
+    string Days(int n) => n == 1 ? "1 Tag" : $"{n} Tagen";
+    string Copy((BackupCopyEntity Copy, string Store) c) => c.Copy.State switch { BackupCopyEntity.Good => c.Store, BackupCopyEntity.Running => $"{c.Store}: wird übertragen", _ => Model.Stores.Any(r => r.Store.Id == c.Copy.StoreId && r.Store.Error is not null) ? $"{c.Store}: nicht erreichbar" : $"{c.Store}: nicht abgelegt" };
     var tabs = new SetTabs(HttpContext, "updates", "sicherungen", "protokolle").When(Model.Restore is not null, "sicherungen");
 }
 <div class="page-head set-head">
@@ -17,8 +28,8 @@
     <div class="head-actions"><button type="button" class="button secondary" data-need="@Permissions.SystemMaintainRestart" data-up-restart>@Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5") Bastion neu starten</button>
         <span class="head-actions" data-panel="updates" hidden="@tabs.Closed("updates")"><button type="button" class="button secondary" data-need="@Permissions.SystemMaintainCheck" data-up-search>@Ico("M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4") Nach Updates suchen</button>
             @if (newer is not null) { <button type="button" class="button" data-need="@Permissions.SystemMaintainUpdate" data-up-install>@Ico("M12 4v12M7 11l5 5 5-5M5 20h14") @($"Bastion {newer} installieren")</button> }</span>
-        <span class="head-actions" data-panel="sicherungen" hidden="@tabs.Closed("sicherungen")"><button type="button" class="button secondary" data-need="@Permissions.SystemMaintainRestore" data-up-restore>@Ico(Upload) Datei einspielen</button>
-            <button type="button" class="button" data-need="@Permissions.SystemMaintainBackup" data-up-create>@Ico("M12 5v14M5 12h14") Sicherung erstellen</button></span></div>
+        <span class="head-actions" data-panel="sicherungen" hidden="@tabs.Closed("sicherungen")"><button type="button" class="button secondary" data-need="@Permissions.SystemMaintainRestore" data-up-restore>@Ico(Upload) Sicherung einspielen</button>
+            <button type="button" class="button" data-need="@Permissions.SystemMaintainBackup" data-up-create>@Ico("M12 5v14M5 12h14") Jetzt sichern</button></span></div>
     <nav class="tabs" data-set-tabs aria-label="Wartung">
         <a href="/settings/maintenance" data-tab="updates" class="@tabs.Active("updates")">Updates</a>
         <a href="/settings/maintenance?tab=sicherungen" data-tab="sicherungen" class="@tabs.Active("sicherungen")">Sicherungen @if (Model.Backups.Count > 0) {<em>@Model.Backups.Count</em>}</a>
@@ -26,6 +37,7 @@
     </nav>
 </div>
 
+@if (Model.Message is not null) { <div class="notice @(Model.MessageBad ? "error-box" : "info")" data-toast="@(Model.MessageBad ? "error" : "ok")">@Model.Message</div> }
 @if (Model.Update is { } update)
 {
     if (update.Error is { } error)
@@ -70,22 +82,78 @@ else if (docker is { Ready: false, Socket: true })
 </div>
 
 <div data-panel="sicherungen" hidden="@tabs.Closed("sicherungen")">
+    <form method="post" asp-page-handler="Plan" class="set-form" data-draft="automatische-sicherung" data-up-plan data-password="@(plan.Password is null ? "" : "1")">
+        <section class="card set-sec" id="automatic">
+            <header><div><h2>Automatische Sicherung</h2>
+                <p>@if (Model.History.GoodUtc is { } good) { <span>@($"Letzte gute Sicherung: {Model.When(good)}")</span> } else { <span>Noch keine gute Sicherung</span> }@if (Model.Next is { } next) { <text> · </text><span>@($"Nächste: {Model.When(next)}")</span> }</p>
+                @if (Model.History.Error is { } wrong) { <p class="av-error">@wrong</p> }</div>
+                <div class="head-actions"><label class="asg-switch"><input type="checkbox" role="switch" name="enabled" value="true" checked="@plan.Enabled" aria-label="Automatische Sicherung" /><span class="asg-switch-track"></span></label></div></header>
+            <div data-on="enabled" hidden="@(!plan.Enabled)">
+                <div class="limit-row"><span><strong>Zeitplan</strong><span class="explain">Es gilt die Uhrzeit des Servers. War Bastion zur Uhrzeit aus, holt es die Sicherung nach dem Start nach.</span><span class="muted fine">Feste Uhrzeit, alle paar Stunden oder benutzerdefiniert</span></span>
+                    <div class="set-ctl"><span>@plan.Text</span><button type="button" class="button secondary" data-need="@Permissions.SystemMaintainAutomatic" data-up-schedule>Ändern</button></div></div>
+                <div class="limit-row"><span><strong>Kennwort</strong><span class="muted fine">Verschlüsselt hinterlegt. Heb es auch außerhalb von Bastion auf, sonst ist die Sicherung nach einem Ausfall nicht zu öffnen.</span></span>
+                    <div class="set-ctl"><span class="muted">@(plan.PasswordUtc is { } set ? $"Hinterlegt am {set.ToLocalTime():dd.MM.yyyy}" : "Noch keins hinterlegt")</span><button type="button" class="button secondary" data-need="@Permissions.SystemMaintainAutomatic" data-up-password>@(plan.Password is null ? "Festlegen" : "Ändern")</button></div></div>
+                <label class="ui-switch"><span><strong>Alte Sicherungen löschen</strong><span class="muted fine">Gilt für jeden Speicherort und diesen Server. Sicherungen von Hand und vor Updates bleiben.</span></span>
+                    <span class="asg-switch"><input type="checkbox" role="switch" name="cleanup" value="true" checked="@plan.Cleanup" data-standard="0" /><span class="asg-switch-track"></span></span></label>
+                <label class="limit-row sub" data-on="cleanup" hidden="@(!plan.Cleanup)"><span><strong>Behalten</strong><span class="muted fine">Ältere automatische Sicherungen löscht Bastion erst, wenn die neue geprüft ist</span></span>
+                    <select name="keep" data-duration="backups" data-min="1" data-max="@BackupPlan.MaxKeep" data-value="@plan.Keep" data-standard="@std.Keep">@foreach (var n in Bastion.Server.Pages.Settings.MaintenanceModel.KeepChoices.Union([plan.Keep]).Order()) { <option value="@n" selected="@(n == plan.Keep)">@Last(n)</option> }</select></label>
+            </div>
+        </section>
+        <section class="card set-sec" id="stores">
+            <header><div><h2>Speicherorte</h2><p>Jede Sicherung landet hier. Bastion liest sie danach einmal ganz zurück und meldet erst dann „Erfolgreich“. Ein zweiter Speicherort ist freiwillig.</p></div>
+                @if (Model.Stores.Count < BackupStoreService.Max) { <div class="head-actions"><button type="button" class="button secondary small" data-need="@Permissions.SystemMaintainAutomatic" data-up-store-new>@Ico("M12 5v14M5 12h14") Speicherort</button></div> }</header>
+            @if (Model.Stores.Count == 0) { <p class="empty flat">Noch kein Speicherort. Bis dahin liegen die Sicherungen nur auf diesem Server und sind bei einem Ausfall mit weg.</p> }
+            else
+            {
+                <ul class="ext-repos pkg-list pst-list" data-up-stores>
+                @foreach (var (r, i) in Model.Stores.Select((r, i) => (r, i)))
+                {
+                    var s = r.Store; var (style, state) = Bastion.Server.Pages.Settings.MaintenanceModel.State(r);
+                    <li data-store="@s.Id" data-name="@s.Name" data-kind="@s.Kind" data-fresh-key="@s.Id">
+                        <span class="pst-ic">@Ico(StoreKinds.Icon(s.Kind))</span>
+                        <div class="pkg-text"><strong>@Data(s.Name)</strong> <span class="badge outline">@StoreKinds.Label(s.Kind)</span> <span class="badge @style">@state</span> <span class="badge pst-std">@(i == 0 ? "Erster" : "Zweiter")</span>
+                            @if (s.Kind == StoreKinds.Local) { <p class="fine"><span class="mono">@BackupCopies.LocalFolder</span> · <span>@(r.Mounted ? "Ordner auf dem Host, über Docker eingebunden" : "Der Ordner ist nicht eingebunden")</span></p> } else { <p class="mono fine">@Data(r.Settings.Text(s.Kind))</p> }
+                            <p class="muted fine">@Bastion.Server.Pages.Settings.MaintenanceModel.Usage(r)</p>
+                            @if (s.Error is not null) { <p class="fine av-error">@s.Error</p> }</div>
+                        <div class="av-source-actions">
+                            <button type="button" class="button secondary" data-need="@Permissions.SystemMaintainAutomatic" data-up-store-test>Testen</button>
+                            <button type="button" class="button secondary" data-need="@Permissions.SystemMaintainAutomatic" data-up-store-edit>Ändern</button>
+                            <details class="menu" data-need="@Permissions.SystemMaintainAutomatic"><summary class="button secondary icon-only" aria-label="Weitere Aktionen" data-tip="Weitere Aktionen">@Ico(More)</summary>
+                                <div class="menu-list right"><button type="button" class="menu-item danger" data-up-store-delete>@Ico(Trash) Entfernen</button></div></details>
+                        </div></li>
+                }
+                </ul>
+            }
+        </section>
+        <section class="card set-sec" id="backup-alarm">
+            <header><div><h2>Alarm</h2>
+                @if (to.Count > 0) { <p>Geht an die Wege unter <a data-link-need="@Permissions.SettingsNotificationsView" href="/settings/notifications">Benachrichtigungen</a>: @string.Join(", ", to)</p> }
+                else { <p class="warn-text">Noch ist kein Weg eingerichtet. Schalte unter <a data-link-need="@Permissions.SettingsNotificationsView" href="/settings/notifications">Benachrichtigungen</a> Telegram, E-Mail oder einen Webhook ein.</p> }</div></header>
+            <label class="ui-switch"><span><strong>Wenn eine Sicherung scheitert</strong><span class="muted fine">Mit dem Grund in einfachen Worten, auch wenn nur ein Speicherort nicht erreichbar ist</span></span>
+                <span class="asg-switch"><input type="checkbox" role="switch" name="alarmFailed" value="true" checked="@plan.AlarmFailed" data-standard="0" /><span class="asg-switch-track"></span></span></label>
+            <label class="ui-switch"><span><strong>Wenn die letzte gute Sicherung zu alt ist</strong><span class="muted fine">Meldet sich auch, wenn gar keine Sicherung mehr läuft</span></span>
+                <span class="asg-switch"><input type="checkbox" role="switch" name="alarmOld" value="true" checked="@plan.AlarmOld" data-standard="0" /><span class="asg-switch-track"></span></span></label>
+            <label class="limit-row sub" data-on="alarmOld" hidden="@(!plan.AlarmOld)"><span><strong>Zu alt ab</strong><span class="muted fine">Einmal am Tag gemeldet, bis wieder eine gelingt</span></span>
+                <select name="oldDays" data-duration="days" data-min="1" data-max="@BackupPlan.MaxOldDays" data-value="@plan.OldDays" data-standard="@std.OldDays">@foreach (var n in Bastion.Server.Pages.Settings.MaintenanceModel.OldChoices.Union([plan.OldDays]).Order()) { <option value="@n" selected="@(n == plan.OldDays)">@Days(n)</option> }</select></label>
+        </section>
+    </form>
     <section class="card set-list" id="backups">
-        <header><div><h2>Sicherungen von Bastion</h2><span class="explain">Nicht enthalten sind die Dateien neben dem Container: docker-compose.yml, .env und eigene Zertifikate aus dem Ordner certs. Heb sie zusammen mit der Sicherung auf. Bei einer frischen Installation bietet die Ersteinrichtung das Einspielen an.</span><p>Datenbank, Einstellungen, Schlüssel und alle hochgeladenen Dateien in einer Datei, mit deinem Kennwort verschlüsselt.@(Model.Free is { } free ? $" Auf dem Server sind {StorageReport.Text(free)} frei." : "")</p></div></header>
-        @if (Model.Backups.Count == 0) { <p class="empty flat">Noch keine Sicherung. Erstell eine und lade sie herunter: Liegt sie nur auf diesem Server, hilft sie bei einem Ausfall nicht.</p> }
+        <header><div><h2>Sicherungen von Bastion</h2><span class="explain">Nicht enthalten sind die Dateien neben dem Container: docker-compose.yml, .env und eigene Zertifikate aus dem Ordner certs. Heb sie zusammen mit der Sicherung auf. Bei einer frischen Installation bietet die Ersteinrichtung das Einspielen an.</span><p>Datenbank und Dateien, verschlüsselt mit deinem Kennwort.@(Model.Free is { } free ? $" Auf dem Server sind {StorageReport.Text(free)} frei." : "")</p></div></header>
+        @if (Model.Backups.Count == 0) { <p class="empty flat">Noch keine Sicherung. Liegt sie nur auf diesem Server, hilft sie bei einem Ausfall nicht. Richte oben einen Speicherort ein oder lade sie herunter.</p> }
         else
         {
             <div class="table-scroll"><table class="devices" data-cols="upkeep-backups">
-                <thead><tr><th class="sel"></th><th>Erstellt</th><th>Anlass</th><th>Bastion</th><th class="num">Größe</th><th data-filter="off"></th></tr></thead>
+                <thead><tr><th class="sel"></th><th>Erstellt</th><th>Anlass</th><th>Bastion</th><th class="num">Größe</th><th>Liegt auf</th><th data-filter="off"></th></tr></thead>
                 <tbody>
                 @foreach (var b in Model.Backups)
                 {
-                    <tr data-up-file="@b.Name" data-size="@b.Size" data-at="@At(b.CreatedUtc)" data-version="@b.Version">
+                    <tr data-up-file="@b.Name" data-up-here="@(b.Here ? "1" : null)" data-size="@b.Size" data-at="@At(b.CreatedUtc)" data-version="@b.Version" data-store="@b.Copies.FirstOrDefault(c => c.Copy.State == BackupCopyEntity.Good).Copy?.StoreId" data-stores="@b.Copies.Count">
                         <td class="sel"></td><td data-filter="@At(b.CreatedUtc)"><strong>@At(b.CreatedUtc)</strong><div class="muted fine up-file">@Data(b.Name)</div>@if (b.Problem is not null) { <div class="fine up-bad">@b.Problem</div> }</td><td>@BackupReasons.Label(b.Reason)</td><td>@b.Version</td><td class="num nowrap" data-sort="@b.Size">@StorageReport.Text(b.Size)</td>
+                        <td class="up-where">@if (b.Here) { <span class="badge ok">Dieser Server</span> }@foreach (var c in b.Copies) { <text> </text><span class="badge @(c.Copy.State switch { BackupCopyEntity.Good => "ok", BackupCopyEntity.Running => "outline", _ => "bad" })" data-tip="@c.Copy.Error">@Copy(c)</span> }</td>
                         <td class="live-actions">
-                            <a class="icon-button" href="/api/maintenance/backups/@Uri.EscapeDataString(b.Name)" download aria-label="Herunterladen" data-tip="Herunterladen">@Ico("M12 4v12M7 11l5 5 5-5M5 20h14")</a>
-                            @if (b.Problem is null) { <button type="button" class="icon-button" data-up-use aria-label="Einspielen" data-tip="Einspielen">@Ico("M4 12a8 8 0 1 0 2.3-5.7M4 4v5h5M12 8v4l3 2")</button> }
-                            <button type="button" class="icon-button danger" data-up-delete aria-label="Löschen" data-tip="Löschen">@Ico(Trash)</button>
+                            @if (b.Here) { <a class="icon-button" data-need="@Permissions.SystemMaintainRestore" href="/api/maintenance/backups/@Uri.EscapeDataString(b.Name)" download aria-label="Herunterladen" data-tip="Herunterladen">@Ico("M12 4v12M7 11l5 5 5-5M5 20h14")</a> }
+                            @if (b.Problem is null) { <button type="button" class="icon-button" data-need="@Permissions.SystemMaintainRestore" data-up-use aria-label="Einspielen" data-tip="Einspielen">@Ico("M4 12a8 8 0 1 0 2.3-5.7M4 4v5h5M12 8v4l3 2")</button> }
+                            <button type="button" class="icon-button danger" data-need="@Permissions.SystemMaintainDelete" data-up-delete aria-label="Löschen" data-tip="Löschen">@Ico(Trash)</button>
                         </td></tr>
                 }
                 </tbody></table></div>
@@ -105,17 +173,42 @@ else if (docker is { Ready: false, Socket: true })
     </section>
 </div>
 
-<dialog class="modal" data-up-dialog="create" aria-labelledby="up-create-title" data-no-dirty>
+<dialog class="modal pm-dialog" data-up-dialog="create" aria-labelledby="up-create-title" data-no-dirty>
     <form class="modal-body" data-no-draft>
-        <div class="modal-head"><h2 id="up-create-title">Sicherung erstellen</h2><button type="button" class="icon-button" data-close aria-label="Schließen">@Ico(Close)</button></div>
-        <p>Ohne dieses Kennwort lässt sich die Sicherung nicht mehr öffnen, auch nicht von Bastion. Schreib es dir auf.</p>
-        <label class="field">Kennwort <input type="password" name="password" minlength="@PasswordPolicy.MinLength" maxlength="200" required autocomplete="new-password" /></label>
-        <label class="field">Kennwort wiederholen <input type="password" name="password2" maxlength="200" required autocomplete="new-password" /></label>
+        <div class="modal-head"><h2 id="up-create-title">Jetzt sichern</h2><button type="button" class="icon-button" data-close aria-label="Schließen">@Ico(Close)</button></div>
+        <p>Bastion sichert Datenbank und Dateien und prüft die Sicherung danach.</p>
+        @if (Model.Stores.Count > 0)
+        {
+            <div class="field"><span>Zusätzlich ablegen auf</span>@foreach (var r in Model.Stores) { <label class="check"><input type="checkbox" name="stores" value="@r.Store.Id" checked /> @Data(r.Store.Name)</label> }</div>
+        }
+        @if (plan.Password is not null)
+        {
+            <div class="field"><span>Kennwort</span><div class="pm-choices">
+                <label class="pm-choice"><input type="radio" name="which" value="stored" checked /><span><strong>Hinterlegtes Kennwort</strong><small class="muted">Dasselbe wie bei der automatischen Sicherung</small></span></label>
+                <label class="pm-choice"><input type="radio" name="which" value="own" /><span><strong>Anderes Kennwort</strong><small class="muted">Nur für diese Sicherung</small></span></label></div></div>
+        }
+        <fieldset class="up-own" data-up-own disabled="@(plan.Password is not null)" hidden="@(plan.Password is not null)">
+            <p>Ohne dieses Kennwort lässt sich die Sicherung nicht mehr öffnen, auch nicht von Bastion. Schreib es dir auf.</p>
+            <label class="field">Kennwort <input type="password" name="password" minlength="@PasswordPolicy.MinLength" maxlength="200" required autocomplete="new-password" /></label>
+            <label class="field">Kennwort wiederholen <input type="password" name="password2" maxlength="200" required autocomplete="new-password" /></label>
+        </fieldset>
         <p class="error" role="alert" hidden></p>
-        <div class="modal-actions"><button type="button" class="button secondary" data-close>Abbrechen</button><button type="submit" class="button">Erstellen</button></div>
+        <div class="modal-actions"><button type="button" class="button secondary" data-close>Abbrechen</button><button type="submit" class="button">Jetzt sichern</button></div>
     </form>
 </dialog>
-<dialog class="modal" data-up-dialog="restore" aria-labelledby="up-restore-title" data-no-dirty>
+<dialog class="modal pm-dialog" data-up-dialog="password" aria-labelledby="up-password-title" data-no-dirty>
+    <form class="modal-body" data-no-draft>
+        <div class="modal-head"><h2 id="up-password-title">Kennwort für die Sicherungen</h2><button type="button" class="icon-button" data-close aria-label="Schließen">@Ico(Close)</button></div>
+        <div class="notice warn-box"><strong>Heb dieses Kennwort auch außerhalb von Bastion auf,</strong> <span>zum Beispiel in einem Passwort-Manager wie Vaultwarden. Fällt der Server aus, ist das hier gespeicherte mit weg, und ohne Kennwort lässt sich keine Sicherung öffnen.</span></div>
+        @if (plan.Password is not null) { <p>Es gilt ab der nächsten Sicherung. Ältere öffnest du weiter mit dem bisherigen Kennwort.</p> }
+        <label class="field">Kennwort <input type="password" name="password" minlength="@PasswordPolicy.MinLength" maxlength="200" required autocomplete="new-password" /></label>
+        <label class="field">Kennwort wiederholen <input type="password" name="password2" maxlength="200" required autocomplete="new-password" /></label>
+        <label class="check"><input type="checkbox" name="kept" required /> Ich habe das Kennwort außerhalb von Bastion gespeichert</label>
+        <p class="error" role="alert" hidden></p>
+        <div class="modal-actions"><button type="button" class="button secondary" data-close>Abbrechen</button><button type="submit" class="button">Speichern</button></div>
+    </form>
+</dialog>
+<dialog class="modal pm-dialog" data-up-dialog="restore" aria-labelledby="up-restore-title" data-no-dirty>
     <div class="modal-body"><div class="modal-head"><h2 id="up-restore-title">Sicherung einspielen</h2><button type="button" class="icon-button" data-close aria-label="Schließen">@Ico(Close)</button></div>
         <partial name="_RestoreSteps" model="true" /></div>
 </dialog>
@@ -160,5 +253,8 @@ else if (docker is { Ready: false, Socket: true })
 }
 @Html.AntiForgeryToken()
 <partial name="_CopyScript" />
+<script src="~/js/patch-kit.js" asp-append-version="true"></script>
+<script src="~/js/store-form.js" asp-append-version="true"></script>
 <script src="~/js/upkeep.js" asp-append-version="true"></script>
 <script src="~/js/maintenance.js" asp-append-version="true"></script>
+<script src="~/js/backup-plan.js" asp-append-version="true" data-kinds="@Texts.Json(StoreKinds.All.Select(k => new { k.Key, k.Label, k.Hint, icon = StoreKinds.Icon(k.Key) }))"></script>

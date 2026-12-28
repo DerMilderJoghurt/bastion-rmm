@@ -30,6 +30,7 @@ import (
 type config struct {
 	ServerURL                   string `json:"ServerUrl"`
 	EnrollmentToken             string
+	OwnComputer                 bool   `json:",omitempty"` // Der Installer wurde mit „Das ist mein Computer“ aufgerufen.
 	ServerCertificateThumbprint string `json:",omitempty"`
 	AllowInsecureHTTP           bool   `json:"AllowInsecureHttp,omitempty"`
 	AutoUpdate                  *bool  `json:",omitempty"`

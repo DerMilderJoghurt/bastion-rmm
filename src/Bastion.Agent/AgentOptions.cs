@@ -11,6 +11,11 @@ public sealed class AgentOptions
     public string EnrollmentToken { get; set; } = "";
 
     /// <summary>
+    /// Der Installer wurde mit „Das ist mein Computer“ aufgerufen (ab 0.104.0): Nach der Registrierung trägt sich dieses Gerät beim Benutzer ein, der das Token angelegt hat.
+    /// </summary>
+    public bool OwnComputer { get; set; }
+
+    /// <summary>
     /// Optional: SHA-256-Fingerabdruck des Server-Zertifikats. Gesetzt, wird genau diesem Zertifikat vertraut,
     /// auch wenn es selbstsigniert ist. Leer = normale Zertifikatsprüfung.
     /// </summary>

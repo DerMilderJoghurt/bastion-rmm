@@ -52,15 +52,16 @@
     const system = /android|iphone|ipad/i.test(agent) ? null : /win/i.test(agent) && !/darwin/i.test(agent) ? 'windows' : /mac/i.test(agent) ? 'macos' : /linux|x11/i.test(agent) ? 'linux' : null;
     const download = (label, cls, query) => { const a = el('a', 'button ' + cls, label); a.href = '/api/connect/setup' + query; a.setAttribute('download', ''); return a; };
     /** Windows und Linux laden eine Datei. Für den Mac gibt es einen Befehl, weil macOS unsignierte Programme aus dem Browser sperrt. */
-    function setupLink(cls = '', os = system || 'windows', label = null) {
-        const link = setupFor(cls, os, label);
+    function setupLink(cls = '', os = system || 'windows', label = null, own = false) {
+        const link = setupFor(cls, os, label, own);
         if (os === system) link.addEventListener('click', () => { const i = read(InstalledKey); if (i) { store(InstalledKey, { ...i, loaded: latest }); showUpdate(); } });
         return link;
     }
-    function setupFor(cls, os, label) {
-        if (os === 'macos') return button(label ?? 'Installieren', cls, macSetup);
-        if (os === 'linux') return download(label ?? 'Setup herunterladen', cls, `?os=linux&arch=${/aarch64|arm64/i.test(agent) ? 'arm64' : 'amd64'}`);
-        return download(label ?? 'Setup herunterladen', cls, '');
+    /** own: aus dem Profil geladen, trägt sich nach der Installation selbst bei „Deine Computer“ ein (ab 0.108.0). */
+    function setupFor(cls, os, label, own) {
+        if (os === 'macos') return button(label ?? 'Installieren', cls, () => macSetup(own));
+        if (os === 'linux') return download(label ?? 'Setup herunterladen', cls, `?os=linux&arch=${/aarch64|arm64/i.test(agent) ? 'arm64' : 'amd64'}${own ? '&own=true' : ''}`);
+        return download(label ?? 'Setup herunterladen', cls, own ? '?own=true' : '');
     }
     // ---- Neuere Version (ab 0.66.0) ----
     // Das Programm nennt seine Version nur beim Verbinden. Der Browser auf demselben PC merkt sie sich, damit der Hinweis auch ohne Verbindung da ist.
@@ -107,7 +108,7 @@
         const pick = os => {
             for (const b of tabs.children) b.setAttribute('aria-pressed', b.dataset.os === os);
             command.replaceChildren(copy(commands[os]));
-            hint.textContent = `${Shells[os]} Installiert ohne Rückfragen, ersetzt eine ältere Version und gilt 24 Stunden.`;
+            hint.textContent = `${Shells[os]} Installiert ohne Rückfragen und ersetzt eine ältere Version. Gilt eine Stunde und für einen Computer.`;
         };
         tabs.setAttribute('role', 'group'); tabs.setAttribute('aria-label', 'Betriebssystem');
         for (const os of offered) { const b = el('button', '', Systems[os]); b.type = 'button'; b.dataset.os = os; b.addEventListener('click', () => pick(os)); tabs.append(b); }
@@ -117,15 +118,15 @@
         pick(offered[0]);
         return box;
     }
-    async function macSetup() {
+    async function macSetup(own = false) {
         const mine = show('Bastion Connect für den Mac', [busy('Befehl wird erstellt …')], [cancel()]);
         let command;
-        try { command = (await getJson('/api/connect/setup?os=macos')).command; }
+        try { command = (await getJson(`/api/connect/setup?os=macos${own ? '&own=true' : ''}`)).command; }
         catch (e) { if (mine === job) show('Bastion Connect für den Mac', [text(e.message, 'error')], [cancel('Schließen')]); return; }
         if (mine !== job) return;
         const box = el('div', 'connect-command'); box.append(copy(command));
         show('Bastion Connect für den Mac', [text('Öffne auf deinem Mac das Programm „Terminal“, füge diesen Befehl ein und bestätige mit deinem Kennwort:'), box,
-            text('Der Befehl gilt 24 Stunden. Danach klickst du hier im Menü „VPN“ noch einmal auf den gewünschten Punkt.', 'muted')], [cancel('Schließen'), button('Befehl kopieren', '', () => box.querySelector('.connect-copy').click())]);
+            text(own ? 'Der Befehl gilt eine Stunde und für einen Computer. Danach steht dein Mac hier bei deinen Computern.' : 'Der Befehl gilt 24 Stunden. Danach klickst du hier im Menü „VPN“ noch einmal auf den gewünschten Punkt.', 'muted')], [cancel('Schließen'), button('Befehl kopieren', '', () => box.querySelector('.connect-copy').click())]);
     }
     const cancel = (label = 'Abbrechen') => button(label, 'secondary', () => dialog.close());
 
@@ -226,57 +227,172 @@
         user.focus();
     }
 
-    // ---- Eigene PCs ----
+    // ---- Eigene Computer ----
     /** Welcher PC das ist, zeigt der Link: Er geht dort auf, wo der Browser läuft. Danach merkt sich der Browser den Agent. */
     const choose = target => connect(target, read(WayKey)?.agent ? read(WayKey) : null);
+    const PcIcon = 'M3 4h18v12H3zM8 20h8M12 16v4', PlusIcon = 'M12 5v14M5 12h14', FindIcon = 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4';
+    const symbol = path => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', path); s.append(p); return s; };
+    const withIcon = (b, path) => { b.prepend(symbol(path)); return b; };
+    /** „heute, 14:10“ oder „12.12.2026, 14:10“ */
+    function moment(iso) {
+        const d = new Date(iso), clock = d.toLocaleTimeString(bastionLang.dates, { hour: '2-digit', minute: '2-digit' });
+        return `${d.toDateString() === new Date().toDateString() ? bastionSay('heute') : d.toLocaleDateString(bastionLang.dates, { day: '2-digit', month: '2-digit', year: 'numeric' })}, ${clock}`;
+    }
+    const post = url => fetch(url, { method: 'POST' }).catch(() => null);
+
     async function manage(note) {
         const heading = 'Bastion Connect';
-        const mine = show(heading, [busy('Lade deine PCs …')], [cancel()]);
+        const mine = show(heading, [busy('Lade deine Computer …')], [cancel()]);
         let list;
         try { list = await getJson('/api/connect/computers'); }
         catch (e) { if (mine === job) show(heading, [text(e.message, 'error')], [cancel('Schließen')]); return; }
         if (mine !== job) return;
         const content = [];
         if (note) content.push(text(note, 'error'));
-        content.push(text('Mit Bastion Connect verbindest du dich von deinem eigenen PC aus mit einem Gerät: per VPN, SSH oder RDP, ohne im Router einen Port zu öffnen. Unter Windows schickt es in der Fernwartung auch Tasten wie die Windows-Taste an das Gerät.'));
-        const need = el('div', 'notice info-box'); need.append(el('strong', '', 'Du brauchst es nur auf einem PC ohne Bastion-Agent.'), text('Ist der Agent auf deinem PC installiert, übernimmt er das alles selbst.')); content.push(need);
+        content.push(text('Von deinen Computern aus öffnest du VPN, SSH und RDP zu anderen Geräten.'));
         if (list.demo) { content.push(text('In der Demo sind Download und Verbindungen ausgeschaltet, denn die Geräte sind erfunden.')); show(heading, content, [cancel('Schließen')]); return; }
-        content.push(text('Klicke am Gerät im Menü „VPN“ auf den gewünschten Punkt. Bastion erkennt deinen PC dann von selbst. Beim ersten Mal fragt der PC einmal nach, ob du das warst.'));
-        if (list.computers.length) {
-            const rows = el('div', 'connect-pcs');
-            for (const c of list.computers) {
-                const r = el('div', 'connect-pc'), info = el('div');
-                info.append(el('strong', '', c.name), el('small', '', [c.customer, c.account, c.online ? null : 'offline'].filter(Boolean).join(' · ')));
-                r.append(info);
-                if (c.version) {
-                    const v = el('span', 'badge mono' + (c.latest ? ' warn' : ''), 'Agent ' + c.version);
-                    v.dataset.tip = c.latest ? `Agent veraltet, freigegeben ist ${c.latest}` : 'Der Agent ist aktuell und hält Bastion Connect selbst auf dem neuesten Stand.';
-                    r.append(v);
-                }
-                r.append(button('Entfernen', 'danger small', async () => {
-                    if (!await window.bastionConfirm(`${c.name || 'Diesen PC'} entfernen? Verbindungen starten dort dann nicht mehr von selbst.`)) return;
-                    const res = await fetch(`/api/connect/computers/${c.id}/unlink`, { method: 'POST' }).catch(() => null);
-                    if (read(WayKey)?.agent === c.id) { store(WayKey, null); updateWayLabels(); }
-                    manage(res?.ok ? null : 'Der PC ließ sich nicht entfernen.');
-                }));
-                rows.append(r);
-            }
-            content.push(el('strong', '', 'Deine PCs mit Agent'), rows);
-        }
+
+        const count = list.computers.length + list.alone.length, head = el('div', 'connect-own-head');
+        head.append(el('strong', '', 'Deine Computer'), el('span', 'badge', String(count)));
+        content.push(head);
+        const rows = el('div', 'connect-pcs');
+        const row = (c, online, about, badge, remove) => {
+            const r = el('div', 'connect-pc'), info = el('div'), dot = el('span', 'connect-dot' + (online ? ' on' : ''));
+            dot.setAttribute('aria-hidden', 'true');
+            const name = el('strong', '', c.name); name.translate = false;
+            info.append(name, el('small', '', about)); r.append(dot, info);
+            if (badge) r.append(badge);
+            r.append(button('Entfernen', 'danger small', async () => {
+                if (!await window.bastionConfirm(`${c.name || 'Diesen Computer'} entfernen? Verbindungen starten dort dann nicht mehr von selbst.`)) return;
+                const res = await post(remove);
+                if (read(WayKey)?.agent === c.id) { store(WayKey, null); updateWayLabels(); }
+                manage(res?.ok ? null : 'Der Computer ließ sich nicht entfernen.');
+            }));
+            rows.append(r);
+        };
+        const version = (label, old, tip) => { const v = el('span', 'badge mono' + (old ? ' warn' : ''), label); v.dataset.tip = tip; return v; };
+        for (const c of list.computers) row(c, c.online, [c.customer, c.account ? `Konto ${c.account}` : null, c.online ? 'online' : 'offline'].filter(Boolean).join(' · '),
+            c.version ? version('Agent ' + c.version, c.latest, c.latest ? `Agent veraltet, freigegeben ist ${c.latest}` : 'Der Agent ist aktuell und hält Bastion Connect selbst auf dem neuesten Stand.') : null, `/api/connect/computers/${c.id}/unlink`);
+        for (const c of list.alone) row(c, false, ['Ohne Agent', c.system, c.used ? `zuletzt genutzt ${moment(c.used)}` : 'noch nicht genutzt'].filter(Boolean).join(' · '),
+            c.version ? version('Connect ' + c.version, c.old, c.old ? `Es gibt Version ${list.version}. Lade sie unten herunter und installiere sie darüber.` : 'Bastion Connect ist aktuell.') : null, `/api/connect/connects/${c.id}/remove`);
+        content.push(count ? rows : text('Noch keiner. Füge den Computer hinzu, an dem du gerade sitzt, oder wähle ein Gerät aus.', 'muted'));
+
+        // Am Handy gibt es nichts hinzuzufügen, dort läuft weder Agent noch Bastion Connect.
+        const add = el('div', 'connect-setups');
+        if (system) add.append(withIcon(button('Diesen Computer hinzufügen', '', addThis), PlusIcon));
+        if (list.choose) add.append(withIcon(button('Gerät auswählen', system ? 'secondary' : '', () => pickDevice()), PcIcon));
+        if (add.children.length) content.push(add);
+
         const old = outdated();
-        if (old) { const u = el('div', 'connect-program'); u.append(el('strong', '', `Bastion Connect ${latest} ist da`), versions(old), setupLink('secondary small')); content.push(u); }
-        else if (read(InstalledKey)?.version) content.push(...edition(read(InstalledKey).version, !!latest));
+        if (old) { const u = el('div', 'connect-program'); u.append(el('strong', '', `Bastion Connect ${latest} ist da`), versions(old), setupLink('secondary small', undefined, null, true)); content.push(u); }
         const program = el('div', 'connect-program');
-        program.append(el('strong', '', 'Kein Agent auf deinem PC?'), text('Dann übernimmt das kleine Programm „Bastion Connect“ die Verbindung.'));
+        program.append(el('strong', '', 'Kein Agent auf deinem Computer?'));
         const offered = Object.keys(Systems).filter(os => list.setups[os]).sort((a, b) => (b === system) - (a === system)); // der eigene PC zuerst
         const buttons = el('div', 'connect-setups');
-        for (const os of offered) buttons.append(setupLink('secondary small', os, 'Für ' + Systems[os]));
-        program.append(offered.length ? buttons : text('Das Setup fehlt in diesem Server-Image.', 'muted'));
+        for (const os of offered) buttons.append(setupLink('secondary small', os, 'Für ' + Stores[os], true));
+        program.append(text(offered.length ? 'Lade Bastion Connect herunter. Nach der Installation trägt es sich selbst hier ein. Der Download gilt eine Stunde und für einen Computer.' : 'Das Setup fehlt in diesem Server-Image.', 'muted'));
+        if (offered.length) program.append(buttons);
         content.push(program);
         const commands = offered.filter(os => list.commands?.[os]);
-        if (commands.length) content.push(script(list.commands, commands));
+        if (commands.length && system) content.push(script(list.commands, commands));
         show(heading, content, [cancel('Schließen')]);
         if (list.version) { const v = el('span', 'badge', 'Version ' + list.version); v.dataset.tip = 'Aktuelle Version von Bastion Connect auf diesem Server'; title.append(' ', v); }
+    }
+    const Stores = { windows: 'Windows', linux: 'Linux', macos: 'macOS' };
+    const back = () => button('Zurück', 'secondary', () => manage());
+
+    /** Wartet auf die Antwort am Computer. render(stand) zeichnet die Ansicht und gibt true zurück, solange sie noch dieselbe ist. */
+    async function follow(id, view, render) {
+        while (view() === job) {
+            await new Promise(ok => setTimeout(ok, 1000));
+            let s;
+            try { s = await getJson(`/api/connect/${id}`); } catch { if (view() === job) continue; break; }
+            if (view() !== job) break;
+            if (s.state === 'added') {
+                window.bastionToast?.(`${s.added?.name || s.computer?.name || 'Der Computer'} ist jetzt dein Computer.`, 'ok');
+                if (s.computer?.remember) { store(WayKey, { agent: s.computer.id, name: s.computer.name }); updateWayLabels(); }
+                manage(); return;
+            }
+            if (s.state === 'error' || s.state === 'ended') { render(s, true); return; }
+            render(s, false);
+        }
+        stop(id);
+    }
+
+    /** „Diesen Computer hinzufügen“: Der Link geht dort auf, wo der Browser läuft. Agent oder Bastion Connect fragt dann nach. */
+    async function addThis() {
+        const heading = 'Diesen Computer hinzufügen';
+        let view = show(heading, [busy('Dein Computer wird erkannt …'), text('Fragt der Browser nach, erlaube ihm, den Link zu öffnen.', 'muted')], [cancel()]);
+        const res = await post('/api/connect/computers/add');
+        const r = res?.ok && !res.redirected ? await res.json() : null;
+        if (view !== job) { if (r) stop(r.id); return; }
+        if (!r) { show(heading, [text(res?.status === 403 ? window.bastionDenied() : 'Bastion ist nicht erreichbar.', 'error')], [back(), cancel('Schließen')]); return; }
+        location.href = r.url;
+        const began = Date.now();
+        let shown = '';
+        await follow(r.id, () => view, (s, over) => {
+            const key = over ? 'over' : s.computer ? 'ask' : Date.now() - began > 8000 ? 'setup' : '';
+            if (!key || key === shown) return;
+            shown = key;
+            if (key === 'over') view = show(heading, [text(s.message || 'Der Computer ließ sich nicht hinzufügen.', 'error')], [setupLink('secondary', undefined, null, true), button('Noch einmal', '', addThis), back()]);
+            else if (key === 'ask') view = show(heading, [busy(`Bestätige die Rückfrage auf ${s.computer.name} …`), text('Sie erscheint gleich in einem eigenen Fenster.', 'muted')], [cancel()]);
+            else view = show(heading, [text('Steht ein Fenster auf deinem Bildschirm, klicke dort auf „Erlauben“.'), text('Hat sich nichts geöffnet? Dann gibt es auf diesem Computer keinen aktuellen Agent und kein Bastion Connect. Nach der Installation trägt sich Bastion Connect selbst ein.'),
+                text(Steps[system || 'windows'], 'muted')], [cancel(), button('Noch einmal', 'secondary', addThis), setupLink('', undefined, null, true)]);
+        });
+    }
+
+    /** „Gerät auswählen“: ein Gerät aus der Liste, dort erscheint die Rückfrage. */
+    async function pickDevice(note) {
+        const heading = 'Gerät auswählen';
+        const search = el('label', 'tokens-search connect-search', ''), input = el('input'), rows = el('div', 'connect-pcs'), hint = text('', 'muted fine');
+        Object.assign(input, { type: 'search', placeholder: 'Name oder Kunde suchen', maxLength: 100, autocomplete: 'off' }); input.setAttribute('aria-label', 'Name oder Kunde suchen');
+        search.append(symbol(FindIcon), input);
+        rows.setAttribute('role', 'radiogroup'); rows.setAttribute('aria-label', heading);
+        let picked = null, asked = 0;
+        const ok = button('Am Gerät anfragen', '', () => askDevice(picked)); ok.disabled = true;
+        const mine = show(heading, [...(note ? [text(note, 'error')] : []), text('Zur Wahl stehen Geräte mit Agent, die gerade online sind. Server sind ausgenommen, weil dort mehrere Leute arbeiten.'),
+            search, rows, hint, text('Am gewählten Gerät erscheint eine Rückfrage. Erst nach „Erlauben“ gehört es zu dir.')], [back(), ok]);
+        async function load() {
+            const nr = ++asked;
+            if (!rows.children.length) rows.replaceChildren(busy('Lade die Geräte …'));
+            let r;
+            try { r = await getJson(`/api/connect/computers/choices?q=${encodeURIComponent(input.value.trim())}`); }
+            catch (e) { if (mine === job && nr === asked) rows.replaceChildren(text(e.message, 'error')); return; }
+            if (mine !== job || nr !== asked) return;
+            if (!r.computers.some(c => c.id === picked?.id)) { picked = null; ok.disabled = true; }
+            hint.textContent = r.total > r.computers.length ? `${r.computers.length} von ${r.total} Geräten. Die Suche findet die anderen.` : '';
+            hint.hidden = !hint.textContent;
+            rows.replaceChildren(...r.computers.map(c => {
+                const l = el('label', 'connect-pc connect-pick' + (c.why ? ' off' : '')), i = el('input'), info = el('div'), name = el('strong', '', c.name);
+                Object.assign(i, { type: 'radio', name: 'connect-device', value: c.id, checked: c.id === picked?.id, disabled: !!c.why });
+                i.addEventListener('change', () => { picked = c; ok.disabled = false; });
+                name.translate = false;
+                info.append(name, el('small', '', [c.customer, c.os, c.why ?? (c.user ? `angemeldet: ${c.user}` : null)].filter(Boolean).join(' · ')));
+                l.append(i, info);
+                return l;
+            }));
+            if (!r.computers.length) rows.replaceChildren(text(input.value.trim() ? 'Dazu passt kein Gerät, das gerade online ist.' : 'Gerade ist kein passendes Gerät online.', 'muted'));
+        }
+        let timer;
+        input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 250); });
+        input.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
+        if (system) input.focus(); // am Handy verdeckte die Tastatur sonst die Liste
+        await load();
+    }
+
+    async function askDevice(device) {
+        const heading = 'Gerät auswählen', left = el('span'), wait = busy(''), name = el('strong', '', device.name);
+        name.translate = false;
+        const words = el('span'); words.append('Warte auf die Bestätigung an ', name, ' … ', left); wait.append(words);
+        const mine = show(heading, [wait], [cancel()]);
+        const res = await post(`/api/connect/computers/ask?agent=${device.id}`);
+        const r = res?.ok && !res.redirected ? await res.json() : { message: res?.status === 403 ? window.bastionDenied() : res?.status === 404 ? 'Das Gerät gibt es nicht mehr.' : 'Bastion ist nicht erreichbar.' };
+        if (mine !== job) { if (r.id) stop(r.id); return; }
+        if (!r.id) { pickDevice(r.message); return; }
+        await follow(r.id, () => mine, (s, over) => {
+            if (over) { pickDevice(s.message || 'Das Gerät hat nicht geantwortet.'); return; }
+            left.textContent = s.seconds > 0 ? s.seconds === 1 ? 'noch 1 Sekunde' : `noch ${s.seconds} Sekunden` : '';
+        });
     }
 
     // ---- Verbinden ----

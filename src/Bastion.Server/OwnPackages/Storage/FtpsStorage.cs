@@ -35,7 +35,7 @@ public sealed class FtpsStorage(StoreSettings settings, StoreSecret secret) : Pa
                 return command.CompletionCode switch
                 {
                     "522" => Reuse(ex),
-                    "452" or "552" => new("Am Speicherort ist kein Platz mehr frei.", "Lösche alte Versionen oder nimm einen anderen Speicherort.", ex),
+                    "452" or "552" => new("Am Speicherort ist kein Platz mehr frei.", "Mach dort Platz oder nimm einen anderen Speicherort.", ex),
                     "550" or "553" => new("Der Benutzer darf in diesem Ordner nicht schreiben, oder es gibt ihn nicht.", "Prüfe den Ordner und seine Rechte auf dem Server.", ex),
                     "530" => new("Die Anmeldung wurde abgelehnt.", "Prüfe Benutzer und Kennwort.", ex),
                     var code => new($"Der Server meldet einen Fehler ({code}).", "Versuch es später noch einmal.", ex),
@@ -73,6 +73,13 @@ public sealed class FtpsStorage(StoreSettings settings, StoreSecret secret) : Pa
     }, ct);
 
     public override Task<long?> SizeAsync(string name, CancellationToken ct) => WithAsync(async ftp => await ftp.FileExists(File(name), ct) ? await ftp.GetFileSize(File(name), -1, ct) : (long?)null, ct);
+
+    public override Task<IReadOnlyList<StoredFile>> ListAsync(string ending, CancellationToken ct) => WithAsync<IReadOnlyList<StoredFile>>(async ftp =>
+    {
+        var folder = File("").TrimEnd('/') is { Length: > 0 } f ? f : "/";
+        if (folder != "/" && !await ftp.DirectoryExists(folder, ct)) return [];
+        return [.. (await ftp.GetListing(folder, ct)).Where(f => f.Type == FtpObjectType.File && f.Name.EndsWith(ending, StringComparison.Ordinal)).Take(MaxListed).Select(f => new StoredFile(f.Name, f.Size))];
+    }, ct);
 
     // FTP hat dafür keinen gemeinsamen Befehl.
     public override Task<long?> FreeAsync(CancellationToken ct) => Task.FromResult<long?>(null);

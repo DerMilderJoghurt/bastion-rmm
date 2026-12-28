@@ -851,3 +851,80 @@ func TestDesktop(t *testing.T) {
 		t.Error("Eintrag im Startmenü")
 	}
 }
+
+// Eigener Computer: Gefragt wird, wer am Bildschirm sitzt, und nur sein Ja zählt.
+func TestEigenerComputerAufWunsch(t *testing.T) {
+	at(t, here)
+	args := sys.Args{"userId": "u1", "userName": "tina", "seconds": "60"}
+	code, question := 11, ""
+	swap(t, &findConnect, func() string { return "/opt/bastion-connect" })
+	swap(t, &ownWindow, func() bool { return true })
+	swap(t, &atScreen, func(_ context.Context, _ desk.User, _ time.Duration, run ...string) int {
+		data, _ := base64.StdEncoding.DecodeString(run[1])
+		question = string(data)
+		return code
+	})
+	if got := own.link(context.Background(), args); got.Ok || !strings.Contains(got.Message, "nicht zugestimmt") || own.linked(here.Account) {
+		t.Fatal(got)
+	}
+	if !strings.Contains(question, `"kind":"own"`) || !strings.Contains(question, `"user":"tina"`) || !strings.Contains(question, `"account":"`+here.Account+`"`) {
+		t.Fatal(question)
+	}
+	code = 1 // Fenster ging nicht auf
+	if got := own.link(context.Background(), args); got.Ok || own.linked(here.Account) {
+		t.Fatal(got)
+	}
+	code = 10
+	if got := own.link(context.Background(), args); !got.Ok || sys.Val(got.Output) != here.Account || !own.linked(here.Account) {
+		t.Fatal(got)
+	}
+	own.asking.Store(true)
+	if got := own.link(context.Background(), args); got.Ok || !strings.Contains(got.Message, "schon eine Rückfrage") {
+		t.Fatal(got)
+	}
+	own.asking.Store(false)
+	swap(t, &who, func(context.Context) *desk.User { return nil })
+	if got := own.link(context.Background(), args); got.Ok || !strings.Contains(got.Message, "niemand angemeldet") {
+		t.Fatal(got)
+	}
+	if got := own.link(context.Background(), sys.Args{"userName": "tina"}); got.Ok {
+		t.Fatal(got)
+	}
+}
+
+func TestEigenerComputerNachInstallation(t *testing.T) {
+	f, _ := at(t, here)
+	swap(t, &claimPause, time.Millisecond)
+	pending := func(until time.Time) {
+		if err := sys.Save(claimFile(), pendingClaim{until}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	own.claim(context.Background()) // ohne Vormerkung
+	pending(time.Now().Add(-time.Minute))
+	own.claim(context.Background())
+	pending(time.Now().Add(72 * time.Hour)) // verstellte Uhr
+	own.claim(context.Background())
+	if len(f.calls) != 0 || sys.IsFile(claimFile()) {
+		t.Fatal(f.calls)
+	}
+	asked := 0
+	f.answer = func(string, ...any) any {
+		if asked++; asked < 3 {
+			return map[string]any{"state": "later"}
+		}
+		return map[string]any{"state": "linked", "userId": "u1", "userName": "tina"}
+	}
+	pending(time.Now().Add(time.Hour))
+	own.claim(context.Background())
+	if asked != 3 || !own.linked(here.Account) || sys.IsFile(claimFile()) {
+		t.Fatal(asked, f.calls)
+	}
+	unlink("u1")
+	f.answer = func(string, ...any) any { return map[string]any{"state": "refused", "message": "Nein"} }
+	pending(time.Now().Add(time.Hour))
+	own.claim(context.Background())
+	if own.linked(here.Account) || sys.IsFile(claimFile()) {
+		t.Fatal("abgelehnt")
+	}
+}

@@ -3,6 +3,38 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.108.0] - 2026-12-28
+
+Agent version: 0.104.0 (new, required for the question on the device, “This is my computer” and domain controllers), Bastion Connect: 1.21.0 (new, for “Add this computer”). Devices with older agents stay managed as before.
+
+### Added
+- **Your own computers in your profile:** Profile → “Bastion Connect” shows your computers. Previously a computer was only added with the first VPN.
+  - “Add this computer” adds the computer you are sitting at, with the agent or with Bastion Connect only.
+  - “Choose a device” asks another device with an agent. A window appears there, and only after “Allow” does it belong to you. This has its own permission, after the update only full access has it.
+  - Bastion Connect from your own profile adds the computer by itself after the installation. For this, the download is valid for one hour and for one computer.
+  - “Install agent” has the switch “This is my computer”, off by default. The token is then always valid for one hour and for one computer. The account that is signed in at the screen afterwards is assigned.
+- **Automatic backup of Bastion** (Settings, Maintenance, Backups), off by default:
+  - Schedule with fixed times, every x hours or custom.
+  - Up to two storage locations: local folder, S3, SMB, NFS, SFTP, FTPS or WebDAV. Bastion reads every backup back completely once and only then reports success.
+  - “Back up now” also stores the backup at the storage locations if you like.
+  - “Delete old backups” keeps the last x automatic backups. Backups made by hand and before updates stay. Off by default.
+  - Alarm when a backup fails or the last good one is too old. Off by default.
+  - Restoring works directly from the storage location, also with a fresh installation.
+  - The emergency sheet names the storage locations. A separate permission, API and MCP are included. Bastion never hands out passwords or keys.
+- **Creating customers:** the window now also asks for customer number, match code, contact, address and notes. Afterwards the sites can be created one after the other, the first one already has the address of the customer.
+- **Console** is now also available in the window of a VM with Hyper-V, as with Proxmox.
+
+### Changed
+- **Windows updates on the device:** hover over the state (for example “Windows automatic updates blocked”) and Bastion explains what it means and what to do.
+- Storage locations for your own packages and for backups are set up in the same window. If a storage location is full, the advice in the message now fits both.
+
+### Fixed
+- **Remote control, “Each monitor in its own window”** often opened only one monitor, because the browser allows only one new window per click. Bastion now notices this, shows which monitors are missing, opens them one by one and explains how to allow pop-ups for Bastion. After that, one click opens all of them, in Chrome and Edge each on its own screen.
+- **Editing printers:** The window opens immediately with the details from the inventory, which used to take several seconds. Bastion then reads drivers and port from the device and shows this at the bottom of the window, an agent from 0.104.0 answers much faster. Whatever you type in the meantime stays. Cron jobs, default programs and the backups of shares now open the same way.
+- **Domain controllers:** reading Active Directory failed with Windows PowerShell 5.1 when a list was empty (agent 0.104.0 or later).
+- On Windows, the agent checks every five minutes instead of every hour whether it has to take over the links of Bastion, for example after Bastion Connect was uninstalled. On a Mac, a leftover settings file of Bastion Connect no longer gets in the way (agent 0.104.0 or later).
+- On a phone, fields in windows are placed below each other instead of being cut off in narrow columns. During the initial setup, the version line no longer covers any buttons.
+
 ## [0.107.1] - 2026-12-28
 
 Agent version: 0.103.4 (new, required for the full time to save before a restart and for the notes on the scan on restart), Bastion Connect: 1.20.1 (new, for the language of the buttons). Devices with older agents stay managed as before.

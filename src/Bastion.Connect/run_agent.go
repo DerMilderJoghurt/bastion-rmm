@@ -64,20 +64,25 @@ const askTime = 36 * time.Second
 // ask stellt die Rückfrage des Bastion-Agents. Wer nicht antwortet, hat nicht zugestimmt.
 func ask(arg string) int {
 	q, err := questionFromArg(arg)
-	if err != nil {
+	switch {
+	case err != nil:
 		return 1
+	case q.asked():
+		return answerYes
 	}
-	answer := answerNo
+	return answerNo
+}
+
+// asked zeigt das Fenster. false heißt abgelehnt oder keine Antwort.
+func (q Question) asked() (yes bool) {
 	showWindow(q.view(), true, func(w *Window) {
 		select {
 		case button := <-w.clicks:
-			if button == 1 {
-				answer = answerYes
-			}
-		case <-time.After(askTime):
+			yes = button == 1
+		case <-time.After(q.time()):
 		}
 	})
-	return answer
+	return yes
 }
 
 // confirmUninstall fragt, ob der Agent wirklich weg soll. Hier hat jemand selbst geklickt, darum wartet das Fenster ohne Frist.

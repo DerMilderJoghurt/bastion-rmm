@@ -31,4 +31,12 @@ public sealed class InstallTokenEntity
     /// <summary>So viele Geräte haben sich mit dem Token registriert.</summary>
     public int Enrollments { get; set; }
     public DateTimeOffset? LastUsedUtc { get; set; }
+
+    /// <summary>„Das ist mein Computer“ (ab 0.108.0): Das Gerät, das sich damit registriert, wird ein eigener Computer dieses Benutzers.</summary>
+    public Guid? OwnerUserId { get; set; }
+    /// <summary>Gerät, das sich damit registriert hat. Nur gefüllt, wenn es einen <see cref="OwnerUserId"/> gibt.</summary>
+    public Guid? EnrolledAgentId { get; set; }
+    public DateTimeOffset? EnrolledUtc { get; set; }
+    /// <summary>Das Gerät steht bei den Computern des Benutzers, oder es kam nicht in Frage. Beides gibt es nur einmal je Token.</summary>
+    public DateTimeOffset? ClaimedUtc { get; set; }
 }

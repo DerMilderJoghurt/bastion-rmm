@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Text.Json;
 using Microsoft.Extensions.Options;
 
 namespace Bastion.Server.Remote;
@@ -24,8 +23,8 @@ public sealed class ConnectSetup(IOptions<BastionOptions> options, IWebHostEnvir
         _ => false,
     };
 
-    public byte[] Deb(string arch, string serverUrl, string? thumbprint) => ConnectPackages.Deb(Directory, Version!, arch, ConnectPackages.ServerJson(serverUrl, thumbprint));
-    public byte[] MacApp(string arch, string serverUrl, string? thumbprint) => ConnectPackages.MacApp(Directory, Version!, arch, ConnectPackages.ServerJson(serverUrl, thumbprint));
+    public byte[] Deb(string arch, string serverUrl, string? thumbprint, string? claim = null) => ConnectPackages.Deb(Directory, Version!, arch, ConnectPackages.ServerJson(serverUrl, thumbprint, claim));
+    public byte[] MacApp(string arch, string serverUrl, string? thumbprint, string? claim = null) => ConnectPackages.MacApp(Directory, Version!, arch, ConnectPackages.ServerJson(serverUrl, thumbprint, claim));
     /// <summary>Installationsskript für Linux und macOS.</summary>
     public string Script(string system, string baseUrl, string curlOptions) => ConnectPackages.Script(Directory, system, baseUrl, curlOptions);
     public string WindowsScript(string setupUrl, string curlOptions, byte[] setup) => ConnectPackages.WindowsScript(Directory, Version ?? "", setupUrl, curlOptions, setup);
@@ -50,13 +49,13 @@ public sealed class ConnectSetup(IOptions<BastionOptions> options, IWebHostEnvir
     public bool? IsCurrent(ConnectSession session)
         => session.ClientVersion is { } installed && Available && System.Version.TryParse(Version, out var own) ? own <= installed : null;
 
-    public async Task<byte[]> BuildAsync(string serverUrl, string? thumbprint, CancellationToken ct)
-        => Append(await File.ReadAllBytesAsync(Path.Combine(Directory, FileName), ct), serverUrl, thumbprint);
+    public async Task<byte[]> BuildAsync(string serverUrl, string? thumbprint, CancellationToken ct, string? claim = null)
+        => Append(await File.ReadAllBytesAsync(Path.Combine(Directory, FileName), ct), serverUrl, thumbprint, claim);
 
     /// <summary>Aufbau am Dateiende: JSON, u32 Länge (Little Endian), Kennung. Windows ignoriert Daten hinter dem Programm.</summary>
-    internal static byte[] Append(byte[] exe, string serverUrl, string? thumbprint)
+    internal static byte[] Append(byte[] exe, string serverUrl, string? thumbprint, string? claim = null)
     {
-        var json = JsonSerializer.SerializeToUtf8Bytes(new { url = serverUrl, thumbprint = thumbprint ?? "" });
+        var json = ConnectPackages.ServerJson(serverUrl, thumbprint, claim);
         var result = new byte[exe.Length + json.Length + 4 + Magic.Length];
         exe.CopyTo(result, 0);
         json.CopyTo(result, exe.Length);

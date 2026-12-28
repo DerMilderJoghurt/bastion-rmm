@@ -47,11 +47,12 @@ public sealed class InstallModel(
             var url = UninstallScripts.Url(serverUrl, o);
             return new { url, command = UninstallScripts.OneLiner(o, url, quiet: false), quiet = UninstallScripts.OneLiner(o, url, quiet: true), fileName = UninstallScripts.FileName(o) };
         });
-        return new JsonResult(new { customers, packages, maxDays = InstallTokens.MaxDays, uninstall });
+        return new JsonResult(new { customers, packages, maxDays = InstallTokens.MaxDays, uninstall, mine = access.HasAny(Permissions.Any.VpnDevice) });
     }
 
     /// <summary>Legt ein befristetes Token für einen Standort an und liefert Einzeiler, Skript-Adresse und Skript.</summary>
-    public async Task<IActionResult> OnPostCreateAsync(string? os, Guid site, int days, int uses, CancellationToken ct)
+    /// <param name="mine">„Das ist mein Computer“ (ab 0.108.0): gilt eine Stunde und für ein Gerät, danach steht es bei den Computern des Benutzers.</param>
+    public async Task<IActionResult> OnPostCreateAsync(string? os, Guid site, int days, int uses, bool mine, CancellationToken ct)
     {
         if (os is null || !InstallTokens.OsKeys.Contains(os) || days is < 0 or > InstallTokens.MaxDays || uses is < 0 or > InstallTokens.MaxUses) return BadRequest();
         var entity = await db.Sites.AsNoTracking().Include(s => s.Customer).FirstOrDefaultAsync(s => s.Id == site, ct);
@@ -59,10 +60,13 @@ public sealed class InstallModel(
         var access = await userAccess.GetAsync(ct);
         if (!access.Has(Permissions.TokensViewCreate, entity.CustomerId)) return Forbid();
 
+        if (mine && (!InstallTokens.CanBeOwn(os) || userAccess.UserId is null)) return BadRequest();
+        if (mine && !access.HasAny(Permissions.Any.VpnDevice)) return Forbid();
+
         var user = User.Identity?.Name ?? "unbekannt";
-        var (token, record) = await installTokens.CreateAsync(site, os, days, user, ct, uses);
+        var (token, record) = await installTokens.CreateAsync(site, os, days, user, ct, uses, owner: mine ? userAccess.UserId : null);
         var label = $"{entity.Customer?.Name} · {entity.Name}";
-        await audit.WriteAsync("install.token", label, InstallTokens.Describe(os, days, uses), ct);
+        await audit.WriteAsync("install.token", label, mine ? $"{InstallTokens.OsName(os)}, eigener Computer, gültig 1 Stunde, höchstens 1 Gerät" : InstallTokens.Describe(os, days, uses), ct);
 
         var serverUrl = PublicServerUrl.Resolve(options, Request).Url;
         var insecure = !serverUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
@@ -73,6 +77,7 @@ public sealed class InstallModel(
         return new JsonResult(new
         {
             token,
+            own = mine ? record.Id : (Guid?)null,
             server = serverUrl,
             expires,
             scriptUrl,

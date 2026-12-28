@@ -21,7 +21,7 @@ public sealed class LinkHandler(OwnComputer ownComputer, ILogger<LinkHandler> lo
     public const string Command = "open-link";
     private const string PipeName = "bastion-agent-link", SchemeKey = @"SOFTWARE\Classes\" + ConnectLink.Scheme;
     private const int MaxLink = 2048;
-    private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(1);
+    private static readonly TimeSpan CheckInterval = TimeSpan.FromMinutes(5); // so bald übernimmt der Agent, wenn jemand „Bastion Connect“ entfernt
 
     // ---- Aufruf durch den Browser, läuft mit den Rechten des Benutzers ----
     public static int Run(string[] args)

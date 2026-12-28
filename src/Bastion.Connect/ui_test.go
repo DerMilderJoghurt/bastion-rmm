@@ -20,8 +20,10 @@ func allViews() map[string]View {
 		"start": startView(s, ""), "update": startView(s, "0.9.0"), "repair": startView(s, version),
 		"progress": progressView(appName+" wird installiert", .6, "Links werden eingerichtet"), "installed": installedView(s),
 		"remove": removeView(), "removed": removedView(), "agent-remove": agentRemoveView(), "error": errorView("Verbindung nicht möglich", errors.New(strings.Repeat("Ein langer Grund. ", 12))),
-		"ask":  Question{"technik", "VPN ins Agent-Netzwerk", "SRV-01"}.view(),
-		"long": Question{strings.Repeat("x", 90), "RDP", strings.Repeat("LANGER-NAME-", 9)}.view(),
+		"ask":     Question{User: "technik", Label: "VPN ins Agent-Netzwerk", Device: "SRV-01"}.view(),
+		"long":    Question{User: strings.Repeat("x", 90), Label: "RDP", Device: strings.Repeat("LANGER-NAME-", 9)}.view(),
+		"own":     Question{Kind: ownQuestion, User: "technik", Device: "PC-01", Account: `PC-01\erika`}.view(),
+		"ownlong": Question{Kind: ownQuestion, User: strings.Repeat("Lang ", 16), Device: strings.Repeat("LANGER-NAME-", 6), Account: strings.Repeat("konto", 16)}.view(),
 	}
 }
 

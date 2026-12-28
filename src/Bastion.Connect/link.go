@@ -39,10 +39,11 @@ func Dial(parent context.Context, server Server, ticket string) (*Link, error) {
 	transport := &http.Transport{Proxy: http.ProxyFromEnvironment, TLSClientConfig: tlsConfig(server.Thumbprint)}
 	ctx, cancel := context.WithTimeout(parent, 70*time.Second)
 	defer cancel()
-	ws, resp, err := websocket.Dial(ctx, server.URL+"/connect/ws", &websocket.DialOptions{
-		HTTPClient: &http.Client{Transport: transport},
-		HTTPHeader: http.Header{"Authorization": {"Bearer " + ticket}, "User-Agent": {"Bastion-Connect/" + version}},
-	})
+	header := http.Header{"Authorization": {"Bearer " + ticket}, "User-Agent": {"Bastion-Connect/" + version}}
+	if server.Key != "" {
+		header.Set("X-Bastion-Computer", server.Key)
+	}
+	ws, resp, err := websocket.Dial(ctx, server.URL+"/connect/ws", &websocket.DialOptions{HTTPClient: &http.Client{Transport: transport}, HTTPHeader: header})
 	if err != nil {
 		if resp != nil && resp.StatusCode == http.StatusUnauthorized {
 			return nil, errors.New("Der Link ist abgelaufen. Bitte in Bastion noch einmal klicken.")

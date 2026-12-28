@@ -40,6 +40,9 @@ internal static class VerboseLog
 
     public static void Step(string source, string text) { if (On) _log?.Add($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} TRACE {source}: {text}"); }
 
+    /// <summary>Steht immer im Log, auch ohne „Ausführliches Log“ (ab 0.108.0).</summary>
+    public static void Warn(string source, string text) => _log?.Add($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} WARN  {source}: {text}");
+
     /// <summary>
     /// Startet ein Hilfsprogramm und hält es im ausführlichen Log fest. Genannt werden nur der Name und ein erster Schalter wie „-W“: In den übrigen Angaben kann ein
     /// Kennwort stehen.

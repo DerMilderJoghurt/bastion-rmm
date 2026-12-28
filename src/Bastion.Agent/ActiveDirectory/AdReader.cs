@@ -32,9 +32,16 @@ public static partial class AdReader
         var script = kind switch { AdKinds.Base => AdScripts.Base, AdKinds.Objects => AdScripts.Objects, AdKinds.Replication => AdScripts.Replication, AdKinds.Policies => AdScripts.Policies, _ => AdScripts.Deleted };
         var r = await PowerShellRunner.RunAsync(script, new Dictionary<string, string> { ["max"] = AdKinds.MaxObjects.ToString(System.Globalization.CultureInfo.InvariantCulture) }, Long);
         if (r.ExitCode != 0) return new(false, Explain(r.Error));
-        try { return Shape(kind, r.Output) is { } output ? new(true, "", output) : new(false, "Die Antwort des Verzeichnisses war unvollständig."); }
-        catch (JsonException) { return new(false, "Die Antwort des Verzeichnisses war unvollständig."); }
+        try
+        {
+            if (Shape(kind, r.Output) is { } output) return new(true, "", output);
+            VerboseLog.Warn("Verzeichnis", $"{AdKinds.Title(kind)}: Die Liste ist leer oder hört mittendrin auf, {r.Output.Length} Zeichen insgesamt");
+        }
+        catch (JsonException ex) { VerboseLog.Warn("Verzeichnis", $"{AdKinds.Title(kind)}: {PowerShellJson.Where(ex, r.Output)}"); }
+        return new(false, Incomplete);
     }
+
+    private const string Incomplete = "Die Antwort des Verzeichnisses war unvollständig. Die Stelle steht im Agent-Log.";
 
     /// <summary>Bringt die Ausgabe des Skripts in die Form, in der sie zum Server geht.</summary>
     internal static string? Shape(string kind, string output) => kind switch
@@ -47,7 +54,7 @@ public static partial class AdReader
         _ => null,
     };
 
-    private static T Read<T>(string json) => JsonSerializer.Deserialize<T>(json, CleanTextConverter.Web) ?? throw new JsonException();
+    private static T Read<T>(string json) => PowerShellJson.Read<T>(json);
     private static string Write<T>(T value) => JsonSerializer.Serialize(value, CleanTextConverter.Web);
 
     /// <summary>Häufige Meldungen der AD-Werkzeuge in einfachen Worten.</summary>
@@ -126,7 +133,9 @@ public static partial class AdReader
         {
             case "detail":
                 var r = await PowerShellRunner.RunAsync(AdScripts.Detail, env, TimeSpan.FromSeconds(60));
-                return r.ExitCode != 0 ? new(false, Explain(r.Error)) : new(true, "", Write(AdDetails.Build(Read<AdDetails.Raw>(r.Output))));
+                if (r.ExitCode != 0) return new(false, Explain(r.Error));
+                try { return new(true, "", Write(AdDetails.Build(Read<AdDetails.Raw>(r.Output)))); }
+                catch (JsonException ex) { VerboseLog.Warn("Verzeichnis", $"Einzelheiten: {PowerShellJson.Where(ex, r.Output)}"); return new(false, Incomplete); }
             case "policy":
                 var report = await PowerShellRunner.RunAsync(AdScripts.PolicyReport, env, TimeSpan.FromSeconds(90));
                 return report.ExitCode != 0 ? new(false, Explain(report.Error)) : new(true, "", Write(GpoReport.Parse(report.Output)));

@@ -95,26 +95,37 @@
 
 @if (Model.CanCreate)
 {
-<dialog class="modal" data-cust-dialog aria-labelledby="cust-new-title">
-    <form method="post" class="modal-body">
+<dialog class="modal wide" data-cust-dialog aria-labelledby="cust-new-title" data-show="@(Model.Error is not null)">
+    <form method="post" class="modal-body cust-form">
         <div class="modal-head">
-            <h2 id="cust-new-title">Kunde anlegen</h2>
+            <h2 id="cust-new-title">Neuen Kunden anlegen</h2>
             <button type="button" class="icon-button" data-close aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button>
         </div>
-        <label class="field">Name <input asp-for="Name" maxlength="200" required autocomplete="off" /></label>
-        <div class="form-row">
-            <label class="field">Kundennummer <input asp-for="Number" maxlength="32" autocomplete="off" /></label>
+        <div class="form-row name-first">
+            <label class="field"><span>Name <span class="req">*</span></span><input asp-for="Name" maxlength="200" required autocomplete="off" /></label>
+            <label class="field">Kunden-Nr. <input asp-for="Number" maxlength="32" autocomplete="off" /></label>
             <label class="field">Matchcode <input asp-for="Matchcode" maxlength="64" autocomplete="off" /></label>
         </div>
+        <div class="form-row">
+            <label class="field">E-Mail <input type="email" asp-for="Email" maxlength="200" autocomplete="off" /></label>
+            <label class="field">Telefon <input type="tel" asp-for="Phone" maxlength="64" autocomplete="off" /></label>
+        </div>
+        <label class="field">Webseite <input asp-for="Website" maxlength="300" autocomplete="off" placeholder="https://…" /></label>
+        <label class="field">Straße <input asp-for="Street" maxlength="200" autocomplete="off" /></label>
+        <div class="form-row three">
+            <label class="field">PLZ <input asp-for="Zip" maxlength="16" autocomplete="off" /></label>
+            <label class="field">Ort <input asp-for="City" maxlength="100" autocomplete="off" /></label>
+            <label class="field">Land <partial name="_CountrySelect" model='("Country", Model.Country, (string?)null)' /></label>
+        </div>
+        <label class="field">Notizen <textarea asp-for="Notes" rows="3" maxlength="4000"></textarea></label>
         <label class="field">Inbetriebnahme
             <select asp-for="InSetup" class="select">
                 <option value="false">Scharfgeschaltet</option>
                 <option value="true">In Einrichtung (Checks laufen noch nicht, keine Alarme)</option>
             </select></label>
-        <p class="muted fine">Anschrift, Kontakt, Tags und Firmendaten pflegst du danach auf der Kundenseite.</p>
         <div class="modal-actions">
             <button type="button" class="button secondary" data-close>Abbrechen</button>
-            <button type="submit" class="button">Kunde anlegen</button>
+            <button type="submit" class="button">Anlegen</button>
         </div>
     </form>
 </dialog>

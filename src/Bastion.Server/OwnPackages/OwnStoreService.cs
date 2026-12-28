@@ -49,7 +49,8 @@ public sealed class OwnStoreService(BastionDbContext db, OwnFiles files, OwnSett
 
     /// <summary>Bringt die Eingaben in Form, was die Art nicht kennt, fällt weg.</summary>
     /// <returns>Meldung, wenn etwas fehlt, sonst null.</returns>
-    internal static (string? Problem, StoreSettings Settings) Clean(string kind, StoreSettings s, string dataFolder)
+    /// <param name="local">Ordner im Container, den „Lokal“ meint. Pakete und Sicherungen haben je einen eigenen.</param>
+    internal static (string? Problem, StoreSettings Settings) Clean(string kind, StoreSettings s, string dataFolder, string local = OwnFiles.DefaultFolder)
     {
         static string? T(string? text) => text?.Trim() is { Length: > 0 } t ? t : null;
         var (address, server, share, folder, user) = (T(s.Address), T(s.Server), T(s.Share), T(s.Folder), T(s.User));
@@ -58,7 +59,7 @@ public sealed class OwnStoreService(BastionDbContext db, OwnFiles files, OwnSett
         if (folder?.Split('/', '\\').Contains("..") == true) return ("Der Ordner darf kein „..“ enthalten.", s);
         switch (kind)
         {
-            case StoreKinds.Local: return (null, new(Folder: OwnFiles.DefaultFolder));
+            case StoreKinds.Local: return (null, new(Folder: local));
             case StoreKinds.Nfs:
                 folder = folder?.TrimEnd('/');
                 if (folder is null or { Length: < 2 } || folder[0] != '/') return ("Trag den Ordner im Container ein, zum Beispiel /speicher/nfs.", s);
@@ -104,37 +105,47 @@ public sealed class OwnStoreService(BastionDbContext db, OwnFiles files, OwnSett
         var kind = old?.Kind ?? form.Kind ?? "";
         var (problem, clean) = Clean(kind, form.Settings, tls.DataDirectory);
         if (problem is not null) return (problem, old, kind, clean, StoreSecret.None);
-        if (kind is StoreKinds.Local or StoreKinds.Nfs) return (null, old, kind, clean, StoreSecret.None);
-        var given = clean.ByKey ? new StoreSecret(Key: form.Secret.Key?.Trim(), Passphrase: form.Secret.Passphrase) : new StoreSecret(form.Secret.Password);
-        if (old is null) return (given.Empty ? Missing(kind, clean) : null, old, kind, clean, given);
-        var before = OwnFiles.SettingsOf(old);
+        (problem, clean, var secret) = Merge(kind, clean, form.Secret, old is null ? null : OwnFiles.SettingsOf(old), () => files.SecretOf(old!));
+        return (problem, old, kind, clean, secret);
+    }
+
+    /// <summary>Führt geprüfte Eingaben mit den hinterlegten Zugangsdaten zusammen. Gilt für Pakete und für Sicherungen.</summary>
+    /// <param name="before">Bisherige Einstellungen, null = ein neuer Ort.</param>
+    internal static (string? Problem, StoreSettings Settings, StoreSecret Secret) Merge(string kind, StoreSettings clean, StoreSecret entered, StoreSettings? before, Func<StoreSecret> stored)
+    {
+        if (kind is StoreKinds.Local or StoreKinds.Nfs) return (null, clean, StoreSecret.None);
+        var given = clean.ByKey ? new StoreSecret(Key: entered.Key?.Trim(), Passphrase: entered.Passphrase) : new StoreSecret(entered.Password);
+        if (before is null) return (given.Empty ? Missing(kind, clean) : null, clean, given);
         var moved = before.Target(kind) != clean.Target(kind);
         // Der gemerkte Fingerabdruck gehört zum alten Server.
         if (moved && clean.Fingerprint == before.Fingerprint) clean = clean with { Fingerprint = null };
-        if (!given.Empty) return (null, old, kind, clean, given);
-        if (moved) return ("Die Adresse ist neu. Gib deshalb die Zugangsdaten noch einmal ein, sonst gingen die alten an einen anderen Server.", old, kind, clean, given);
+        if (!given.Empty) return (null, clean, given);
+        if (moved) return ("Die Adresse ist neu. Gib deshalb die Zugangsdaten noch einmal ein, sonst gingen die alten an einen anderen Server.", clean, given);
         StoreSecret kept;
-        try { kept = files.SecretOf(old); }
-        catch (StoreException ex) { return (ex.Full, old, kind, clean, given); }
-        return ((clean.ByKey ? kept.Key : kept.Password) is null or "" ? Missing(kind, clean) : null, old, kind, clean, kept);
+        try { kept = stored(); }
+        catch (StoreException ex) { return (ex.Full, clean, given); }
+        return ((clean.ByKey ? kept.Key : kept.Password) is null or "" ? Missing(kind, clean) : null, clean, kept);
     }
 
     private static string Missing(string kind, StoreSettings s) => kind == StoreKinds.S3 ? "Trag den Secret-Key ein." : s.ByKey ? "Trag den privaten Schlüssel ein." : "Trag das Kennwort ein.";
 
     // ---------- Testen ----------
 
-    private async Task<StoreTest> TryAsync(string kind, StoreSettings settings, StoreSecret secret, CancellationToken ct)
+    private Task<StoreTest> TryAsync(string kind, StoreSettings settings, StoreSecret secret, CancellationToken ct) => TryAsync("Paketspeicher", kind, settings, secret, files.Fallback, logger, ct);
+
+    /// <param name="area">So heißt es im Log, „Paketspeicher“ oder „Sicherung“.</param>
+    internal static async Task<StoreTest> TryAsync(string area, string kind, StoreSettings settings, StoreSecret secret, string? fallback, ILogger logger, CancellationToken ct)
     {
         try
         {
-            using var storage = PackageStorage.Create(kind, settings, secret, files.Fallback);
+            using var storage = PackageStorage.Create(kind, settings, secret, fallback);
             await storage.TestAsync(ct);
             return new(true, kind is StoreKinds.Nfs || storage is FolderStorage { Mounted: true } ? "Ordner gefunden." : kind == StoreKinds.Local ? "Der Datenordner ist beschreibbar." : "Verbindung steht.",
                 Fingerprint: storage.SeenFingerprint, Free: await storage.FreeAsync(ct));
         }
         catch (StoreException ex)
         {
-            logger.LogWarning("Paketspeicher, Test von {Kind} an {Place}: {Message} ({Cause})", StoreKinds.Label(kind), settings.Text(kind), ex.Message, ex.InnerException?.Message ?? "keine weiteren Angaben");
+            logger.LogWarning("{Area}, Test von {Kind} an {Place}: {Message} ({Cause})", area, StoreKinds.Label(kind), settings.Text(kind), ex.Message, ex.InnerException?.Message ?? "keine weiteren Angaben");
             return new(false, ex.Message, ex.Help, ex.Fingerprint, ex.Fingerprint is not null);
         }
     }
@@ -196,7 +207,7 @@ public sealed class OwnStoreService(BastionDbContext db, OwnFiles files, OwnSett
     }
 
     /// <summary>Wo die Dateien liegen, ohne Benutzer und Kennwort.</summary>
-    private static string Place(StoreSettings s, string kind) => $"{s.Target(kind)}|{s.Share}|{s.Folder?.Trim('/')}|{(kind == StoreKinds.WebDav ? s.Address : null)}";
+    internal static string Place(StoreSettings s, string kind) => $"{s.Target(kind)}|{s.Share}|{s.Folder?.Trim('/')}|{(kind == StoreKinds.WebDav ? s.Address : null)}";
 
     /// <summary>Liegen hier schon Pakete, müssen sie auch unter der neuen Angabe zu finden sein, etwa wenn nur der Server einen neuen Namen hat.</summary>
     private async Task<string?> MissingThereAsync(OwnStoreEntity old, string kind, StoreSettings settings, StoreSecret secret, CancellationToken ct)

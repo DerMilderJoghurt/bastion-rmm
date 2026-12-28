@@ -328,6 +328,8 @@ public static class AgentActions
     public const string ConnectUnlink = "connect.unlink";
     /// <summary>SSH, RDP oder VPN von diesem Rechner aus öffnen: Args userId, mode, ticket.</summary>
     public const string ConnectOpen = "connect.open";
+    /// <summary>Am Bildschirm fragen, ob das ein Computer des Benutzers werden soll (ab Agent 0.104.0): Args userId, userName, seconds. Output: Konto, das zugestimmt hat.</summary>
+    public const string ConnectLink = "connect.link";
 
     /// <summary>Netz des Geräts durchsuchen (ab 0.61.2): Args op (start, state), bei start ports (kommagetrennt), ranges (ab 0.61.3, siehe <see cref="ScanRanges"/>, leer = Netz des Geräts) und local (1 = dessen Netz zusätzlich). Output: JSON <see cref="NetScanDto"/>.</summary>
     public const string NetScan = "net.scan";
@@ -857,9 +859,27 @@ public sealed record PveSnapshotDto(string Name, string? Description, DateTimeOf
 /// <param name="Snapshots">Deren Snapshots (Proxmox). Bei Hyper-V stehen sie in den Einzelheiten.</param>
 public sealed record GuestChangesDto(string Kind, string List, IReadOnlyDictionary<string, string>? Details = null, IReadOnlyDictionary<string, string>? Snapshots = null);
 
-/// <summary>Wer mit einem Link aus dem Menü „VPN“ was aufbauen will (ab Agent 0.50.0). Mode: ssh, rdp, device, network.</summary>
+/// <summary>Wer mit einem Link aus dem Menü „VPN“ was aufbauen will (ab Agent 0.50.0). Mode: ssh, rdp, device, network oder <see cref="Own"/>.</summary>
 /// <param name="Label">Anzeigename der Verbindungsart.</param>
-public sealed record ConnectLinkInfo(string UserId, string UserName, string Mode, string Label, string Device);
+public sealed record ConnectLinkInfo(string UserId, string UserName, string Mode, string Label, string Device)
+{
+    /// <summary>Nichts aufbauen, nur fragen, ob das ein Computer dieses Benutzers werden soll (ab Agent 0.104.0).</summary>
+    public const string Own = "own";
+}
+
+/// <summary>Antwort auf <see cref="IAgentHubServer.ClaimOwnComputer"/>.</summary>
+/// <param name="State">Siehe <see cref="OwnComputerClaims"/>.</param>
+public sealed record OwnComputerClaimDto(string State, string? UserId = null, string? UserName = null, string? Message = null);
+
+public static class OwnComputerClaims
+{
+    /// <summary>Eingetragen, der Agent merkt sich die Zustimmung.</summary>
+    public const string Linked = "linked";
+    /// <summary>Kommt nicht in Frage, der Agent fragt nicht noch einmal.</summary>
+    public const string Refused = "refused";
+    /// <summary>Noch nicht, gleich noch einmal versuchen.</summary>
+    public const string Later = "later";
+}
 
 /// <summary>Kennung in <see cref="AgentActionResult.Output"/> von <see cref="AgentActions.ConnectOpen"/>.</summary>
 public static class OwnComputerResults

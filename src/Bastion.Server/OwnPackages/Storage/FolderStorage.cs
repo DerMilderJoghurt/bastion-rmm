@@ -82,7 +82,7 @@ public sealed class FolderStorage(StoreSettings settings, string? fallback) : Pa
     {
         try
         {
-            if (Settings.Folder is { } folder && Mounted) File.Delete(In(folder, name));
+            if (Settings.Folder is { } folder && Mounted) { File.Delete(In(folder, name)); File.Delete(In(folder, name + ".teil")); }
             if (fallback is not null && Directory.Exists(fallback)) File.Delete(In(fallback, name));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw Explain(ex); }
@@ -90,6 +90,16 @@ public sealed class FolderStorage(StoreSettings settings, string? fallback) : Pa
     }
 
     public override Task<long?> SizeAsync(string name, CancellationToken ct) => Task.FromResult(Find(name) is { } path ? new FileInfo(path).Length : (long?)null);
+
+    public override Task<IReadOnlyList<StoredFile>> ListAsync(string ending, CancellationToken ct)
+    {
+        try
+        {
+            string[] folders = [.. new[] { Root, fallback }.OfType<string>().Distinct().Where(Directory.Exists)];
+            return Task.FromResult<IReadOnlyList<StoredFile>>([.. folders.SelectMany(f => new DirectoryInfo(f).EnumerateFiles()).Where(f => f.Name.EndsWith(ending, StringComparison.Ordinal)).DistinctBy(f => f.Name).Take(MaxListed).Select(f => new StoredFile(f.Name, f.Length))]);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { throw Explain(ex); }
+    }
 
     public override Task<long?> FreeAsync(CancellationToken ct)
     {
@@ -105,8 +115,8 @@ public sealed class FolderStorage(StoreSettings settings, string? fallback) : Pa
 
     private StoreException Explain(Exception ex) => ex switch
     {
-        UnauthorizedAccessException => new($"Bastion darf in {Root} nicht schreiben.", $"Der Ordner auf dem Host muss dem Benutzer {Environment.GetEnvironmentVariable("APP_UID") ?? "des Containers"} gehören, zum Beispiel mit „chown -R {Owner} pakete“.", ex),
-        IOException when (ex.HResult & 0xFFFF) is 28 or 112 or 122 => new("Am Speicherort ist kein Platz mehr frei.", "Lösche alte Versionen oder nimm einen anderen Speicherort.", ex),
+        UnauthorizedAccessException => new($"Bastion darf in {Root} nicht schreiben.", $"Der Ordner auf dem Host muss dem Benutzer {Environment.GetEnvironmentVariable("APP_UID") ?? "des Containers"} gehören, zum Beispiel mit „chown -R {Owner} {System.IO.Path.GetFileName(Settings.Folder?.TrimEnd('/'))}“.", ex),
+        IOException when (ex.HResult & 0xFFFF) is 28 or 112 or 122 => new("Am Speicherort ist kein Platz mehr frei.", "Mach dort Platz oder nimm einen anderen Speicherort.", ex),
         IOException when (ex.HResult & 0xFFFF) == 30 => new($"Der Ordner {Root} ist nur zum Lesen eingebunden.", "Entferne „:ro“ in der compose-Datei und starte den Container neu.", ex),
         _ => new("Der Speicherort lässt sich nicht benutzen.", "Prüfe den Ordner auf dem Host.", ex),
     };

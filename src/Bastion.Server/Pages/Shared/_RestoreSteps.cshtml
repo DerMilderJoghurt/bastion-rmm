@@ -1,12 +1,23 @@
+@using Bastion.Server.OwnPackages.Storage
 @using Bastion.Server.Upkeep
 @model bool
 @{
     // Sicherung einspielen: Datei, Kennwort, Prüfung, Bestätigung (ab 0.75.0). Dasselbe im Reiter „Wartung“ und in der Ersteinrichtung (upkeep.js).
+    // Ab 0.108.0 auch direkt von einem Speicherort. ViewData["BackupStores"] nennt die eingerichteten, bei der Ersteinrichtung gibt es noch keine.
     // Model: Vor dem Einspielen lässt sich der jetzige Stand sichern. Bei der Ersteinrichtung gibt es noch keinen.
 }
-<div class="restore-steps" data-restore>
+<div class="restore-steps pm-dialog" data-restore data-kinds="@Texts.Json(StoreKinds.All.Select(k => new[] { k.Key, k.Label }))" data-stores="@Texts.Json(ViewData["BackupStores"] ?? Array.Empty<object>())">
     <p class="error" data-rs-error role="alert" hidden></p>
-    <div data-rs="file"><button type="button" class="mib-drop" data-rs-pick><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14" /></svg><span><strong>Sicherung hierher ziehen</strong><span class="muted fine">Oder klicken und die Datei auswählen. Sie endet auf @BackupFile.Extension.</span></span></button></div>
+    <div data-rs="file">
+        <p>Woher soll Bastion die Sicherung holen?</p>
+        <div class="set-seg" role="group" aria-label="Woher soll Bastion die Sicherung holen?"><button type="button" data-rs-from="file" aria-pressed="true">Datei hochladen</button><button type="button" data-rs-from="store" aria-pressed="false">Vom Speicherort</button></div>
+        <div class="rs-store" data-rs-way="store" hidden></div>
+        <button type="button" class="mib-drop" data-rs-pick data-rs-way="file"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14" /></svg><span><strong>Sicherung hierher ziehen</strong><span class="muted fine">Oder klicken und die Datei auswählen. Sie endet auf @BackupFile.Extension.</span></span></button></div>
+    <div data-rs="list" hidden>
+        <div class="field"><span data-rs-count></span><div class="rs-picks" data-rs-found role="radiogroup" aria-label="Sicherungen"></div></div>
+        <label class="field">Kennwort der Sicherung <input type="password" data-rs-password2 autocomplete="off" maxlength="200" /></label>
+        <div class="modal-actions"><button type="button" class="button secondary" data-rs-again>Zurück</button><button type="button" class="button" data-rs-load>Laden und prüfen</button></div>
+    </div>
     <div data-rs="password" hidden>
         <p class="muted" data-rs-which></p>
         <label class="field">Kennwort der Sicherung <input type="password" data-rs-password autocomplete="off" maxlength="200" /></label>

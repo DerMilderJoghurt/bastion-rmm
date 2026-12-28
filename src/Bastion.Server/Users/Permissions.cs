@@ -33,7 +33,7 @@ public static class Permissions
     public const string RemoteShell = "remote.shell";
     public const string FilesView = "files.view.list", FilesViewDownload = "files.view.download", FilesViewSpace = "files.view.space", FilesEditUpload = "files.edit.upload",
         FilesEditFolders = "files.edit.folders", FilesEditDelete = "files.edit.delete", FilesSession = "files.session";
-    public const string VpnDevicePorts = "vpn.device.ports", VpnDeviceTunnel = "vpn.device.tunnel", VpnNetworkTunnel = "vpn.network.tunnel", VpnNetworkScan = "vpn.network.scan",
+    public const string VpnDevicePorts = "vpn.device.ports", VpnDeviceTunnel = "vpn.device.tunnel", VpnNetworkTunnel = "vpn.network.tunnel", VpnNetworkScan = "vpn.network.scan", VpnOwnChoose = "vpn.own.choose",
         NetworksEdit = "networks.edit";
     public const string RemoteTunnel = "remote.tunnel";
 
@@ -256,7 +256,8 @@ public static class Permissions
     public const string ErrorsView = "errors.view.list", ErrorsViewDelete = "errors.view.delete";
     public const string SystemMaintainView = "system.maintain.view", SystemMaintainLogs = "system.maintain.logs", SystemMaintainBackup = "system.maintain.backup",
         SystemMaintainCheck = "system.maintain.check", SystemMaintainRestart = "system.maintain.restart", SystemMaintainUpdate = "system.maintain.update",
-        SystemMaintainRestore = "system.maintain.restore", SystemMaintainDelete = "system.maintain.delete", SystemMaintainSheet = "system.maintain.sheet";
+        SystemMaintainRestore = "system.maintain.restore", SystemMaintainDelete = "system.maintain.delete", SystemMaintainSheet = "system.maintain.sheet",
+        SystemMaintainAutomatic = "system.maintain.automatic";
 
     /// <summary>
     /// Trifft zu, sobald man eines der Rechte hat, die aus einem früheren Recht entstanden sind. Für Menüs, Reiter und Seiten mit mehreren Aktionen.

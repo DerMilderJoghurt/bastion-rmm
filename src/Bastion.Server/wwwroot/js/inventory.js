@@ -360,15 +360,20 @@
         await load(true);
         if (onDone) await onDone();
     }
+    function consoleButton(vm, label) {
+        const b = iconButton(label, Icons.console, async () => { b.disabled = true; await openVmConsole(vm); b.disabled = vm.state !== 'running' || stand.offline; });
+        b.disabled = vm.state !== 'running' || stand.offline;
+        return b;
+    }
     // Hyper-V-Konsole: vmconnect auf dem Host öffnen, dann die Fernwartung. Fenster, Tab oder Overlay gehen sofort auf (sonst blockt der Browser),
     // die Fernwartung startet erst, wenn vmconnect läuft.
     async function openVmConsole(vm) {
         const form = document.querySelector('form[data-popup][target^="bastion-remote-"]');
-        if (!form) { toast('Für die Konsole fehlt dir das Recht „Fernwartung: Gerät steuern“.', false, root); return; }
+        if (!form) { toast('Für die Konsole fehlt dir das Recht „Fernwartung: Gerät steuern“.', false, dialog?.open ? dialog.querySelector('.modal-body') : root); return; }
         const win = bastionPopup.prepare(form.action, form.target, form.dataset.popup, form.closest('[data-popup-device]')?.dataset.popupName);
         setState(`${vm.name}: Konsole wird geöffnet …`, 'maint');
         const r = await post('Vm', { vm: vm.id, op: 'console', vmName: vm.name });
-        toast(r.message, r.ok, root);
+        toast(r.message, r.ok, dialog?.open ? dialog.querySelector('.modal-body') : root);
         if (r.ok) {
             // Damit Strg+V dort in die VM tippt.
             const vm = Object.assign(document.createElement('input'), { type: 'hidden', name: 'vm', value: 'true' });
@@ -388,7 +393,7 @@
             const st = el('td'); st.append(el('span', 'badge ' + StateCls[v.state], StateText[v.state] || v.state));
             const act = el('td', 'live-actions');
             act.append(...vmButtons(v));
-            if (can.console) { const b = iconButton('Konsole (vmconnect auf dem Host + Fernwartung)', Icons.console, () => openVmConsole(v)); b.disabled = v.state !== 'running' || stand.offline; act.append(b); }
+            if (can.console) act.append(consoleButton(v, 'Konsole (vmconnect auf dem Host + Fernwartung)'));
             act.append(iconButton('Details', Icons.details, () => openVm(v)));
             const name = td('', 'vm-name'), device = links.row(v.id, v.name);
             name.append(el('span', 'sw-name', v.name));
@@ -440,7 +445,7 @@
     function renderVmHead(v) {
         const badge = dialog.querySelector('[data-vm-state]');
         badge.className = 'badge ' + StateCls[v.state]; badge.textContent = StateText[v.state] || v.state;
-        dialog.querySelector('[data-vm-actions]').replaceChildren(...vmButtons(v, () => loadVm(v.id)).map(b => {
+        dialog.querySelector('[data-vm-actions]').replaceChildren(...[...vmButtons(v, () => loadVm(v.id)), ...can.console ? [consoleButton(v, 'Konsole')] : []].map(b => {
             b.classList.add('labeled'); b.append(el('span', '', b.dataset.tip)); return b;
         }), links.button(v.id) || '');
     }

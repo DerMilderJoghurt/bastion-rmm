@@ -18,7 +18,9 @@ public static class ConnectPackages
     /// <summary>Bekannte Prozessoren, so wie Debian und Go sie nennen.</summary>
     public static readonly IReadOnlyList<string> Architectures = ["amd64", "arm64"];
 
-    internal static byte[] ServerJson(string serverUrl, string? thumbprint) => JsonSerializer.SerializeToUtf8Bytes(new { url = serverUrl, thumbprint = thumbprint ?? "" });
+    /// <param name="claim">Nur aus dem eigenen Profil, siehe <see cref="ConnectClaims"/>.</param>
+    internal static byte[] ServerJson(string serverUrl, string? thumbprint, string? claim = null)
+        => claim is null ? JsonSerializer.SerializeToUtf8Bytes(new { url = serverUrl, thumbprint = thumbprint ?? "" }) : JsonSerializer.SerializeToUtf8Bytes(new { url = serverUrl, thumbprint = thumbprint ?? "", claim });
 
     /// <param name="files">Ordner connect/ im Image: linux/, linux-{arch}/bastion-connect, icon.png.</param>
     public static byte[] Deb(string files, string version, string arch, byte[] serverJson)

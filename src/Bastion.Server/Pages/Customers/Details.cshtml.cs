@@ -83,11 +83,15 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
     [TempData] public string? Message { get; set; }
     public string? Error { get; private set; }
 
-    public async Task<IActionResult> OnGetAsync(Guid id, string? tab, CancellationToken ct)
+    /// <summary>Das Fenster „Standorte anlegen“ steht offen, gleich nach dem Anlegen des Kunden (ab 0.108.0).</summary>
+    public bool Guided { get; private set; }
+
+    public async Task<IActionResult> OnGetAsync(Guid id, string? tab, string? guided, CancellationToken ct)
     {
         var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersView, false, ct);
         if (customer is null) return denied!;
         await LoadAsync(customer, tab, ct);
+        Guided = guided == "1" && Tab == "sites" && May(Permissions.CustomersEditSitecreate) && customer.DeletionRequestedUtc is null;
         return Page();
     }
 
@@ -131,39 +135,12 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
 
     public Shared.PlaceCards? Place { get; private set; }
 
-    public sealed class MasterInput
-    {
-        public string? Name { get; set; }
-        public string? Number { get; set; }
-        public string? Matchcode { get; set; }
-        public string? Email { get; set; }
-        public string? Phone { get; set; }
-        public string? Website { get; set; }
-        public string? Street { get; set; }
-        public string? Zip { get; set; }
-        public string? City { get; set; }
-        public string? Country { get; set; }
-    }
-
     /// <summary>Stammdaten, Kontakt und Anschrift.</summary>
-    public async Task<IActionResult> OnPostSaveAsync(Guid id, [FromForm] MasterInput input, CancellationToken ct)
+    public async Task<IActionResult> OnPostSaveAsync(Guid id, [FromForm] CustomerInput input, CancellationToken ct)
     {
         var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEditDetails, true, ct);
         if (customer is null) return denied!;
-        var name = Validation.Clean(input.Name, 200);
-        if (name.Length == 0) { Message = "Bitte einen Namen angeben."; return RedirectToPage(new { id, tab = "overview" }); }
-        var email = Validation.Clean(input.Email, 200);
-        if (email.Length > 0 && !email.Contains('@')) { Message = "Die E-Mail-Adresse ist ungültig."; return RedirectToPage(new { id, tab = "overview" }); }
-        customer.Name = name;
-        customer.Number = Validation.Clean(input.Number, 32);
-        customer.Matchcode = Validation.Clean(input.Matchcode, 64);
-        customer.Email = email;
-        customer.Phone = Validation.Clean(input.Phone, 64);
-        customer.Website = Validation.Clean(input.Website, 300);
-        customer.Street = Validation.Clean(input.Street, 200);
-        customer.Zip = Validation.Clean(input.Zip, 16);
-        customer.City = Validation.Clean(input.City, 100);
-        customer.Country = Geo.GeoCountries.Clean(input.Country);
+        if (input.Apply(customer) is { } problem) return Fail(id, "overview", problem);
         customer.UpdatedUtc = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("customer.update", customer, ct: ct);
@@ -211,19 +188,27 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         return RedirectToPage(new { id, tab = "overview" });
     }
 
-    public async Task<IActionResult> OnPostAddSiteAsync(Guid id, string? siteName, bool headquarters, [FromForm] SiteInput input, string?[]? contactName, string?[]? contactPosition, string?[]? contactPhone, string?[]? contactEmail, CancellationToken ct)
+    /// <param name="guided">Aus dem Fenster „Standorte anlegen“, das nach dem Anlegen eines Kunden aufgeht (ab 0.108.0).</param>
+    /// <param name="more">Danach gleich den nächsten.</param>
+    public async Task<IActionResult> OnPostAddSiteAsync(Guid id, string? siteName, bool headquarters, [FromForm] SiteInput input, string?[]? contactName, string?[]? contactPosition, string?[]? contactPhone, string?[]? contactEmail, bool guided, bool more, CancellationToken ct)
     {
         var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEditSitecreate, true, ct);
         if (customer is null) return denied!;
         var name = Validation.Clean(siteName, 200);
-        if (name.Length == 0) return Fail(id, "sites", "Bitte einen Namen für den Standort angeben.");
-        if (customer.DeletionRequestedUtc is not null) return Fail(id, "sites", "Der Kunde wird gerade gelöscht. Brich das zuerst ab.");
+        if (name.Length == 0) return Again("Bitte einen Namen für den Standort angeben.");
+        if (customer.DeletionRequestedUtc is not null) return Again("Der Kunde wird gerade gelöscht. Brich das zuerst ab.");
+        // Wer die Standorte gleich nach dem Kunden einträgt, soll dort auch nach einem Fehler oder für den nächsten weitermachen.
+        IActionResult Again(string message)
+        {
+            (Message, MessageBad) = (message, true);
+            return RedirectToPage(new { id, tab = "sites", guided = guided ? "1" : null });
+        }
         string At(string?[]? list, int n, int max) => Validation.Clean(list?.ElementAtOrDefault(n), max);
         var contacts = Enumerable.Range(0, Math.Min(contactName?.Length ?? 0, 50)).Select(n => new CustomerContactEntity
         {
             Id = Guid.CreateVersion7(), CustomerId = id, Name = At(contactName, n, 200), Position = At(contactPosition, n, 200), Phone = At(contactPhone, n, 64), Email = At(contactEmail, n, 200), CreatedUtc = DateTimeOffset.UtcNow,
         }).Where(k => k.Name.Length > 0).ToList();
-        if (contacts.Any(k => k.Email.Length > 0 && !k.Email.Contains('@'))) return Fail(id, "sites", "Die E-Mail-Adresse ist ungültig.");
+        if (contacts.Any(k => k.Email.Length > 0 && !k.Email.Contains('@'))) return Again("Die E-Mail-Adresse ist ungültig.");
         var first = !await db.Sites.AnyAsync(s => s.CustomerId == id, ct);
         var site = new SiteEntity
         {
@@ -233,7 +218,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
             IsHeadquarters = headquarters || first,
             CreatedUtc = DateTimeOffset.UtcNow,
         };
-        if (input.Apply(site) is { } problem) return Fail(id, "sites", problem);
+        if (input.Apply(site) is { } problem) return Again(problem);
         if (headquarters) await db.Sites.Where(s => s.CustomerId == id).ExecuteUpdateAsync(u => u.SetProperty(s => s.IsHeadquarters, false), ct);
         tokens.Assign(site);
         db.Sites.Add(site);
@@ -241,7 +226,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("site.create", site, ct: ct);
         Message = $"Standort „{site.Name}“ angelegt.";
-        return RedirectToPage(new { id, tab = "sites" });
+        return RedirectToPage(new { id, tab = "sites", guided = guided && more ? "1" : null });
     }
 
     public async Task<IActionResult> OnPostHeadquartersAsync(Guid id, Guid siteId, CancellationToken ct)

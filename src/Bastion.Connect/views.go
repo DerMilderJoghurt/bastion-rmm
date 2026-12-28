@@ -4,6 +4,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"strings"
+	"time"
 )
 
 // Inhalte der Fenster, getrennt vom Ablauf unter Windows, damit sie sich prüfen lassen.
@@ -64,6 +66,19 @@ type Question struct {
 	User   string `json:"user"`
 	Label  string `json:"label"`
 	Device string `json:"device"`
+	// Kind „own“ fragt, ob dieser Computer dem Benutzer gehören soll (ab 1.21.0). Seconds ist die Zeit für die Antwort.
+	Kind    string `json:"kind"`
+	Account string `json:"account"`
+	Seconds int    `json:"seconds"`
+}
+
+const ownQuestion = "own"
+
+func (q Question) time() time.Duration {
+	if q.Seconds <= 0 {
+		return askTime
+	}
+	return time.Duration(min(max(q.Seconds, 5), 120)) * time.Second
 }
 
 func questionFromArg(arg string) (q Question, err error) {
@@ -75,6 +90,13 @@ func questionFromArg(arg string) (q Question, err error) {
 }
 
 func (q Question) view() View {
+	if q.Kind == ownQuestion {
+		return View{Icon: "ask", Heading: strings.Replace(tr("Soll das ein Computer von %s werden?"), "%s", q.User, 1), Progress: -1, Focus: 0,
+			Buttons: []Button{{"Nicht erlauben", false}, {"Erlauben", true}},
+			Text:    "Stimme nur zu, wenn du gerade selbst in Bastion darauf geklickt hast.",
+			Rows:    []Row{{"Benutzer", q.User}, {"Dieser Computer", q.Device}, {"Konto", q.Account}},
+			Note:    "Danach darf dieser Benutzer von hier aus SSH, RDP und VPN öffnen, ohne dass der Computer noch einmal fragt."}.spoken()
+	}
 	return View{Icon: "ask", Heading: "Verbindung von diesem PC aus erlauben?", Progress: -1, Focus: 0,
 		Buttons: []Button{{"Nicht erlauben", false}, {"Erlauben", true}},
 		Text:    "Stimme nur zu, wenn du gerade selbst in Bastion darauf geklickt hast.",

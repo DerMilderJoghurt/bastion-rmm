@@ -20,11 +20,22 @@
         if (r.ok && r.state) ctx.done?.(r.state, r.at);
         return r;
     }
-    /** Abfrage, deren Antwort gebraucht wird. Ist das Gerät offline oder geht etwas schief, kommt null. */
-    async function ask(ctx, area, op, data) {
-        const r = await send(ctx, area, op, data, { quiet: true });
-        if (!r.ok) { toast(r.message, 'error'); return null; }
-        return r.data;
+    /**
+     * Fragt das Gerät, während das Fenster w schon offen ist (ab 0.108.0): Unten steht so lange, worauf es wartet, und der Knopf zum Speichern ist gesperrt.
+     * Kommt keine Antwort, steht dort der Grund mit „Erneut versuchen“. Ergibt null, wenn das Fenster inzwischen zu ist.
+     */
+    async function read(w, ctx, area, op, data, text = 'Angaben werden vom Gerät gelesen …') {
+        w.ok.disabled = true;
+        for (; ;) {
+            const line = el('p', 'area-wait muted fine', el('span', 'connect-spinner'), el('span', null, text));
+            line.setAttribute('role', 'status');
+            w.content.append(line);
+            const r = await send(ctx, area, op, data, { quiet: true });
+            line.remove();
+            if (!w.d.isConnected) return null;
+            if (r.ok) { w.ok.disabled = false; return r.data; }
+            await new Promise(again => { const box = notice('error-box area-wait', el('span', null, r.message), button('Erneut versuchen', 'secondary small', () => { box.remove(); again(); })); w.content.append(box); });
+        }
     }
     /** Der Knopf im Fenster schickt den Auftrag und lässt das Fenster offen, wenn er nicht klappt. */
     function submit(w, ctx, area, op, data) {
@@ -81,7 +92,7 @@
         row: (kind, row, ctx) => areas[kind]?.row?.(row, ctx) ?? [],
         create: (kind, ctx) => areas[kind]?.create?.(ctx) ?? null,
         bulk: (kind, ctx) => areas[kind]?.bulk?.(ctx) ?? null,
-        send, ask, submit, later, notice, confirmAnd, each,
+        send, read, submit, later, notice, confirmAnd, each,
     };
 
     // ---------------- Freigaben ----------------
@@ -178,11 +189,11 @@
         if (old) inspect(); else if (!ctx.online) rightsBox.remove(); else { rightsBox.append(el('p', 'muted fine', 'Nach der Wahl des Ordners stehen hier die Rechte.')); path.focus(); }
     }
     async function shareBackups(ctx) {
-        const list = await ask(ctx, Shares, 'backups', {});
-        if (!list) return;
         const w = window.bastionDialog(`Sicherungen auf ${ctx.name}`, 'wide'); w.ok.remove(); w.cancel.textContent = 'Schließen';
         w.d.dataset.noDraft = '';
         w.content.append(el('p', 'muted', 'Vor jeder Änderung an Rechten und vor dem Entfernen einer Freigabe hebt der Agent den alten Stand auf dem Gerät auf.'));
+        const list = await read(w, ctx, Shares, 'backups', {}, 'Sicherungen werden vom Gerät gelesen …');
+        if (!list) return;
         if (!list.length) w.content.append(el('p', 'muted', 'Noch keine Sicherung.'));
         const rows = el('div', 'share-list');
         for (const b of list) rows.append(el('div', 'share-right', el('span', 'share-who', b.what === 'share' ? `Freigabe „${b.name}“` : `Rechte${b.name ? ` von „${b.name}“` : ''}`, el('small', 'muted mono', b.path), el('small', 'muted', `${new Date(b.utc).toLocaleString(bastionLang.dates, { dateStyle: 'short', timeStyle: 'short' })} · ${b.by}`)),
@@ -205,28 +216,43 @@
 
     // ---------------- Drucker ----------------
     const Printers = 'sys.printers';
+    /** Öffnet sofort mit dem Stand aus dem Inventar. Treiber und der aktuelle Stand kommen vom Gerät nach, was schon jemand eingetippt hat, bleibt dabei stehen. */
     async function printerDialog(ctx, p) {
-        const windows = ctx.platform === 'windows';
-        let d = null;
-        if (ctx.online) { d = await ask(ctx, Printers, 'inspect', { name: p.name }); if (!d) return; p = { ...p, ...d.printer }; }
-        const w = window.bastionDialog(`Drucker „${p.name}“ bearbeiten`, 'wide');
-        const name = input(p.name, { max: 220 }), share = input(p.shareName || p.name.replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 80), { max: 80 }), place = input(p.location, { max: 255 }), note = input(p.comment, { max: 255 });
-        const address = input(d?.address ?? p.address, { mono: true, max: 253, placeholder: '192.0.2.40' }), driver = select([...new Set([p.driver, ...(d?.drivers || [])].filter(Boolean))].map(x => [x, x]), p.driver);
-        const shareField = field('Freigabename', share), shared = check('Freigegeben', p.shared, on => { shareField.hidden = !on || !windows; }, windows ? 'Andere Geräte im Netzwerk können ihn dann verbinden.' : 'Andere Geräte im Netzwerk sehen ihn dann über CUPS.');
-        shareField.hidden = !p.shared || !windows;
-        if (d && !d.canRename || !d && !windows) name.disabled = true;
-        const others = d?.otherOnPort || [];
-        w.content.append(...[
-            later(ctx), field('Name', name), shared, shareField,
-            (d?.address ?? p.address) && field('IP-Adresse oder Name im Netz', address, windows ? `Bastion legt dafür einen neuen TCP/IP-Anschluss an und hängt den Drucker um.${others.length ? ` ${others.map(o => `„${o}“`).join(', ')} ${others.length === 1 ? 'bleibt' : 'bleiben'} am alten Anschluss.` : ' Den alten Anschluss entfernt Bastion, wenn ihn sonst niemand benutzt.'}` : null),
-            d?.drivers?.length > 1 && field('Treiber', driver, 'Zur Auswahl stehen die Treiber, die auf dem Gerät schon da sind.'),
-            field('Standort', place), field('Kommentar', note), d?.hint && el('p', 'muted fine', d.hint),
-        ].filter(Boolean));
+        const windows = ctx.platform === 'windows', w = window.bastionDialog(`Drucker „${p.name}“ bearbeiten`, 'wide');
+        const shareOf = x => x.shareName || x.name.replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 80);
+        const name = input(p.name, { max: 220 }), share = input(shareOf(p), { max: 80 }), place = input(p.location, { max: 255 }), note = input(p.comment, { max: 255 }), address = input(p.address, { mono: true, max: 253, placeholder: '192.0.2.40' });
+        const shareField = field('Freigabename', share), shared = check('Freigegeben', p.shared, () => sync(), windows ? 'Andere Geräte im Netzwerk können ihn dann verbinden.' : 'Andere Geräte im Netzwerk sehen ihn dann über CUPS.');
+        const sync = () => { shareField.hidden = !shared.input.checked || !windows; };
+        const addressField = others => field('IP-Adresse oder Name im Netz', address, windows ? `Bastion legt dafür einen neuen TCP/IP-Anschluss an und hängt den Drucker um.${others.length ? ` ${others.map(o => `„${o}“`).join(', ')} ${others.length === 1 ? 'bleibt' : 'bleiben'} am alten Anschluss.` : ' Den alten Anschluss entfernt Bastion, wenn ihn sonst niemand benutzt.'}` : null);
+        const driverField = names => { driver = select([...new Set(names.filter(Boolean))].map(x => [x, x]), p.driver); return field('Treiber', driver, 'Zur Auswahl stehen die Treiber, die auf dem Gerät schon da sind.'); };
+        let driver, at = addressField([]), drivers = driverField([p.driver]);
+        const had = p.address ?? '';
+        at.hidden = !had; drivers.hidden = !windows || !ctx.online; driver.disabled = true;
+        name.disabled = !windows;
+        sync();
+        w.content.append(...[later(ctx), field('Name', name), shared, shareField, at, drivers, field('Standort', place), field('Kommentar', note)].filter(Boolean));
         w.ok.textContent = 'Speichern';
+        let now = had;
         submit(w, ctx, Printers, 'save', () => ({
             old: p.name, name: name.value.trim(), port: p.port, shared: shared.input.checked, shareName: windows && shared.input.checked ? share.value.trim() : null,
-            address: address.isConnected && address.value.trim() !== (d?.address ?? p.address ?? '') ? address.value.trim() : null, driver: driver.isConnected && driver.value !== p.driver ? driver.value : null, location: place.value.trim(), comment: note.value.trim(),
+            address: !at.hidden && address.value.trim() !== now ? address.value.trim() : null, driver: !drivers.hidden && driver.value !== p.driver ? driver.value : null, location: place.value.trim(), comment: note.value.trim(),
         }));
+        if (!ctx.online) return;
+        const d = await read(w, ctx, Printers, 'inspect', { name: p.name }, windows ? 'Treiber und Anschluss werden vom Gerät gelesen …' : undefined);
+        if (!d) return;
+        const old = p;
+        p = { ...p, ...d.printer };
+        const fresh = (i, was, is) => { if (i.value === (was ?? '')) i.value = is ?? ''; };
+        fresh(name, old.name, p.name); fresh(share, shareOf(old), shareOf(p)); fresh(place, old.location, p.location); fresh(note, old.comment, p.comment);
+        now = d.address ?? p.address ?? ''; fresh(address, had, now);
+        if (shared.input.checked === !!old.shared) { shared.input.checked = !!p.shared; sync(); }
+        name.disabled = !d.canRename;
+        const typing = document.activeElement === address, next = addressField(d.otherOnPort || []);
+        next.hidden = !now; at.replaceWith(next); at = next;
+        if (typing) address.focus();
+        const list = driverField([p.driver, ...d.drivers || []]);
+        list.hidden = !(d.drivers?.length > 1); drivers.replaceWith(list); drivers = list;
+        if (d.hint) w.content.append(el('p', 'muted fine', d.hint));
     }
     window.bastionAreas.add(Printers, {
         row: (p, ctx) => {

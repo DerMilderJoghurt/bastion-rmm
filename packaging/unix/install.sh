@@ -14,6 +14,8 @@ server=''
 token=''
 thumbprint=''
 source=''
+# „Das ist mein Computer“: Der Agent trägt ihn nach der Anmeldung bei dem Benutzer ein, der den Befehl erzeugt hat.
+own=''
 
 fail() {
     code=$1; shift
@@ -226,7 +228,7 @@ cleanup() {
 }
 
 write_config() {
-    (umask 077; printf '{ "Bastion": { "ServerUrl": "%s", "EnrollmentToken": "%s", "ServerCertificateThumbprint": "%s" } }\n' "$server" "$token" "$thumbprint" > "$data/config.json")
+    (umask 077; printf '{ "Bastion": { "ServerUrl": "%s", "EnrollmentToken": "%s", "ServerCertificateThumbprint": "%s"%s } }\n' "$server" "$token" "$thumbprint" "${own:+, \"OwnComputer\": true}" > "$data/config.json")
 }
 
 install_files() {
@@ -293,7 +295,10 @@ main() {
     check_device
     fresh=0
     if forgotten; then fresh=1; echo "Der bisherige Eintrag dieses Geräts ist in Bastion gelöscht. Der Agent wird neu angemeldet."; fi
-    if [ "$force" = 0 ] && [ "$fresh" = 0 ] && already_installed; then exit 0; fi
+    if [ "$force" = 0 ] && [ "$fresh" = 0 ] && already_installed; then
+        [ -z "$own" ] || echo "Zu deinen Computern fügst du ihn in Bastion hinzu: oben rechts dein Profil, „Bastion Connect“, „Diesen Computer hinzufügen“."
+        exit 0
+    fi
     if inside_agent; then fail 7 "Aus der Shell von Bastion heraus geht das nicht, sie endet mit dem Agent. Bitte direkt am Gerät oder per SSH ausführen."; fi
 
     trap cleanup EXIT

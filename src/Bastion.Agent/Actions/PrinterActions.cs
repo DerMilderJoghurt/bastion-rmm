@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text.Json;
 using Bastion.Agent.Platform.Inventory;
@@ -28,13 +29,14 @@ public static class PrinterActions
             return OperatingSystem.IsWindows() ? await SaveWindowsAsync(order, now) : SaveCups(order, now);
         }
         if (JsonSerializer.Deserialize<Ask>(data, JsonSerializerOptions.Web) is not { Name.Length: > 0 } ask) return new(false, "Der Drucker fehlt.");
-        var printer = Find(ask.Name);
+        var all = All();
+        var printer = Find(ask.Name, all);
         if (op == "delete" && printer is null) return new(true, $"Der Drucker „{ask.Name}“ war schon gelöscht.");
         if (printer is null) return new(false, $"Den Drucker „{ask.Name}“ gibt es auf dem Gerät nicht mehr.");
         if (op != "inspect" && printer.Locked is { } locked) return new(false, locked);
         return op switch
         {
-            "inspect" => new(true, "", JsonSerializer.Serialize(OperatingSystem.IsWindows() ? await InspectWindowsAsync(printer) : InspectCups(printer), CleanTextConverter.Web)),
+            "inspect" => new(true, "", JsonSerializer.Serialize(OperatingSystem.IsWindows() ? await InspectWindowsAsync(printer, all) : InspectCups(printer), CleanTextConverter.Web)),
             "delete" or "test" or "purge" or "pause" or "resume" => OperatingSystem.IsWindows() ? await SimpleWindowsAsync(op, printer) : SimpleCups(op, printer),
             "default" => OperatingSystem.IsWindows() ? DefaultWindows(printer) : SimpleCups(op, printer),
             _ => new(false, "Unbekannte Aktion."),
@@ -42,7 +44,7 @@ public static class PrinterActions
     }
 
     private static List<PrinterDto> All() => OperatingSystem.IsWindows() ? WindowsSystem.Printers() : [.. Cups.Printers() ?? []];
-    private static PrinterDto? Find(string name) => All().FirstOrDefault(p => p.Name.Equals(name, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
+    private static PrinterDto? Find(string name, List<PrinterDto>? all = null) => (all ?? All()).FirstOrDefault(p => p.Name.Equals(name, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
 
     private static string Done(string op, string name) => op switch
     {
@@ -56,13 +58,40 @@ public static class PrinterActions
 
         """;
 
+    /// <summary>Die Treiber kommen seit 0.104.0 direkt vom Druckdienst. PowerShell braucht dafür mehrere Sekunden und springt nur ein, wenn das nicht klappt.</summary>
     [SupportedOSPlatform("windows")]
-    private static async Task<PrinterDetailDto> InspectWindowsAsync(PrinterDto p)
+    private static async Task<PrinterDetailDto> InspectWindowsAsync(PrinterDto p, List<PrinterDto> all)
     {
+        var others = all.Where(o => o.Port == p.Port && o.Name != p.Name).Select(o => o.Name).ToList();
+        if (InstalledDrivers() is { Count: > 0 } drivers) return new(p, drivers, true, true, p.Address, others);
         var r = await PowerShellRunner.RunAsync(Module + "Get-PrinterDriver | ForEach-Object { $_.Name } | Sort-Object -Unique");
-        var others = All().Where(o => o.Port == p.Port && o.Name != p.Name).Select(o => o.Name).ToList();
         return new(p, r.ExitCode == 0 ? r.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Take(500).ToList() : [], true, true, p.Address, others,
             r.ExitCode == 0 ? null : r.Error);
+    }
+
+    [DllImport("winspool.drv", EntryPoint = "EnumPrinterDriversW", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnumPrinterDrivers(string? server, string? environment, int level, nint buffer, int size, out int needed, out int count);
+
+    /// <summary>Installierte Druckertreiber für die Bauart dieses Geräts, null = der Druckdienst gibt keine Auskunft.</summary>
+    [SupportedOSPlatform("windows")]
+    private static List<string>? InstalledDrivers()
+    {
+        // Kommt genau dazwischen ein Treiber dazu, reicht der Platz nicht mehr. Dann einmal neu fragen.
+        for (var i = 0; i < 3; i++)
+        {
+            EnumPrinterDrivers(null, null, 1, 0, 0, out var size, out _);
+            if (size <= 0) return null;
+            var buffer = Marshal.AllocHGlobal(size);
+            try
+            {
+                // DRIVER_INFO_1 besteht nur aus dem Zeiger auf den Namen.
+                if (EnumPrinterDrivers(null, null, 1, buffer, size, out _, out var count))
+                    return [.. Enumerable.Range(0, count).Select(n => Marshal.PtrToStringUni(Marshal.ReadIntPtr(buffer, n * nint.Size))).OfType<string>().Select(n => n.Trim()).Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase).Take(500)];
+            }
+            finally { Marshal.FreeHGlobal(buffer); }
+        }
+        return null;
     }
 
     // Reihenfolge: erst alles, was scheitern kann, der neue Name zuletzt. Der alte Anschluss geht erst weg, wenn der Drucker am neuen hängt.

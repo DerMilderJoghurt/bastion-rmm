@@ -1,0 +1,16 @@
+@* Beliebig viele Ansprechpartner beim Anlegen eines Standorts, siehe customer.js. *@
+<div data-site-contacts-box>
+    <div class="site-contacts" data-site-contacts></div>
+    <template data-site-contact>
+        <div class="site-contact">
+            <div class="form-row">
+                <label class="field">Name <input name="contactName" maxlength="200" autocomplete="off" required /></label>
+                <label class="field">Position <input name="contactPosition" maxlength="200" autocomplete="off" /></label>
+                <label class="field">Telefon <input type="tel" name="contactPhone" maxlength="64" autocomplete="off" /></label>
+                <label class="field">E-Mail <input type="email" name="contactEmail" maxlength="200" autocomplete="off" /></label>
+            </div>
+            <button type="button" class="icon-button" data-remove-contact data-tip="Entfernen" aria-label="Ansprechpartner entfernen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+        </div>
+    </template>
+    <button type="button" class="button secondary small" data-add-contact><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> Ansprechpartner hinzufügen</button>
+</div>

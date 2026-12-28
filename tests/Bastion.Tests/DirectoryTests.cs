@@ -461,4 +461,47 @@ public class DirectoryTests
         Assert.Equal("firma.example/Büro/Keller/Ida Beispiel", t.Path(t.Find(Id(9))));
         Assert.NotNull(Assert.Single(Do(AdOps.Unlock, [Id(99)])).Error);
     }
+
+    // ---- Eigenheiten von Windows PowerShell 5.1 (ab 0.108.0) ----
+
+    /// <summary>So schreibt Windows PowerShell 5.1 Felder, deren Ausdruck gar nichts geliefert hat: als leeres Objekt statt als null.</summary>
+    [Fact]
+    public void Leere_Objekte_aus_Windows_PowerShell_gelten_als_nichts()
+    {
+        var policies = AdReader.Shape(AdKinds.Policies, """
+            {"domain":"firma.example","items":[{"id":"{31B2F340-016D-11D2-945F-00C04FB984F9}","name":"Default Domain Policy","flags":0,"version":3,"files":3,"changed":"2026-12-01T08:00:00.0000000Z","created":{},"for":[{"sid":"S-1-5-11","name":"Authentifizierte Benutzer","deny":false}],"reads":true,"wmi":{},"query":{},"behind":[],"text":{}}],
+             "places":[{"path":"DC=firma,DC=example","name":"firma","link":"[LDAP://cn={31B2F340-016D-11D2-945F-00C04FB984F9},cn=policies,cn=system,DC=firma,DC=example;0]","site":false}]}
+            """);
+        var policy = Assert.Single(JsonSerializer.Deserialize<AdPoliciesDto>(policies!, JsonSerializerOptions.Web)!.Items);
+        Assert.Equal((null, null, null, null), (policy.Wmi, policy.WmiQuery, policy.Text, policy.Created));
+        Assert.Equal("firma.example", Assert.Single(policy.Links).Name);
+
+        // Ein einziger Domänencontroller hat keine Partner und keine Fehler.
+        var replication = AdReader.Shape(AdKinds.Replication, """{"base":"DC=firma,DC=example","config":"CN=Configuration,DC=firma,DC=example","links":[],"error":{}}""");
+        var read = JsonSerializer.Deserialize<AdReplicationDto>(replication!, JsonSerializerOptions.Web)!;
+        Assert.Empty(read.Links);
+        Assert.Null(read.Error);
+    }
+
+    [Fact]
+    public void Eine_unlesbare_Antwort_nennt_im_Log_nur_die_Stelle()
+    {
+        const string json = """{"base":"DC=geheim,DC=example","links":[{"from":"DC01","to":"DC02","partition":{"x":"geheim"},"result":0,"failures":0}]}""";
+        var ex = Assert.Throws<JsonException>(() => AdReader.Shape(AdKinds.Replication, json));
+        var text = Bastion.Agent.Actions.PowerShellJson.Where(ex, json);
+        Assert.Contains("$.links[0].partition", text);
+        Assert.DoesNotContain("geheim", text);
+    }
+
+    [Fact]
+    public void Jedes_if_in_einem_Feld_hat_ein_else()
+    {
+        foreach (var script in new[] { AdScripts.Base, AdScripts.Replication, AdScripts.Policies, AdScripts.Deleted, AdScripts.Detail, EntraConnect.State })
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(script, @"\w = \$\(if "))
+            {
+                var (depth, end) = (1, m.Index + m.Length);
+                for (; depth > 0; end++) depth += script[end] switch { '(' => 1, ')' => -1, _ => 0 };
+                Assert.Contains("} else {", script[m.Index..end]);
+            }
+    }
 }

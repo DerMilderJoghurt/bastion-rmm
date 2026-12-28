@@ -3,6 +3,8 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
+using System.Xml;
+using System.Xml.Linq;
 
 namespace Bastion.Server.OwnPackages.Storage;
 
@@ -37,6 +39,18 @@ public abstract class HttpStorage : PackageStorage
         catch (Exception ex) when (ex is HttpRequestException or IOException && !ct.IsCancellationRequested) { throw new StoreException("Die Übertragung vom Speicherort ist abgebrochen.", "Versuch es noch einmal.", ex); }
     }
 
+    /// <summary>Antwort als XML, null = es ist keins oder viel zu groß.</summary>
+    protected static async Task<XDocument?> XmlAsync(HttpResponseMessage response, CancellationToken ct, int max = 16 * 1024 * 1024)
+    {
+        if (response.Content.Headers.ContentLength > max) return null;
+        try
+        {
+            using var reader = XmlReader.Create(await response.Content.ReadAsStreamAsync(ct), new XmlReaderSettings { Async = true, DtdProcessing = DtdProcessing.Prohibit, MaxCharactersInDocument = max });
+            return await XDocument.LoadAsync(reader, LoadOptions.None, ct);
+        }
+        catch (Exception ex) when (ex is XmlException or IOException or HttpRequestException) { return null; }
+    }
+
     protected static HttpContent Body(Stream content, long size)
     {
         var body = new StreamContent(content, 1024 * 128);
@@ -55,12 +69,13 @@ public sealed class S3Storage(StoreSettings settings, StoreSecret secret) : Http
     private string Region => string.IsNullOrWhiteSpace(Settings.Region) ? "us-east-1" : Settings.Region;
 
     /// <summary>Bei AWS steht der Bucket im Namen des Servers, bei eigenen Adressen im Pfad. Das verstehen alle Dienste.</summary>
-    private (Uri Base, string Path) Place(string name)
+    /// <param name="name">null = der Bucket selbst.</param>
+    private (Uri Base, string Path) Place(string? name)
     {
-        var key = string.Join('/', Path(name).Split('/').Select(Encode));
+        var key = name is null ? "" : string.Join('/', Path(name).Split('/').Select(Encode));
         return string.IsNullOrWhiteSpace(Settings.Address) && !Settings.Share!.Contains('.')
             ? (new Uri($"https://{Settings.Share}.s3.{Region}.amazonaws.com"), "/" + key)
-            : (new Uri(string.IsNullOrWhiteSpace(Settings.Address) ? $"https://s3.{Region}.amazonaws.com" : new Uri(Settings.Address).GetLeftPart(UriPartial.Authority)), $"/{Encode(Settings.Share!)}/{key}");
+            : (new Uri(string.IsNullOrWhiteSpace(Settings.Address) ? $"https://s3.{Region}.amazonaws.com" : new Uri(Settings.Address).GetLeftPart(UriPartial.Authority)), name is null ? $"/{Encode(Settings.Share!)}" : $"/{Encode(Settings.Share!)}/{key}");
     }
 
     public override async Task PutAsync(string name, Stream content, long size, CancellationToken ct)
@@ -90,6 +105,25 @@ public sealed class S3Storage(StoreSettings settings, StoreSecret secret) : Http
         return response.Content.Headers.ContentLength;
     }
 
+    public override async Task<IReadOnlyList<StoredFile>> ListAsync(string ending, CancellationToken ct)
+    {
+        var prefix = Path("");
+        List<StoredFile> found = [];
+        for (string? next = null; ;)
+        {
+            // Die Angaben müssen nach Namen sortiert sein, sonst stimmt die Unterschrift nicht.
+            var query = $"{(next is null ? "" : $"continuation-token={Encode(next)}&")}delimiter=%2F&list-type=2&prefix={Encode(prefix)}";
+            using var response = await SendAsync(Signed(HttpMethod.Get, null, Empty, query: query), ct);
+            await CheckAsync(response, ct);
+            var page = await XmlAsync(response, ct) ?? throw new StoreException("Der Speicher antwortet anders als erwartet.", "Prüfe die Adresse und den Bucket.");
+            string? Of(XElement e, string name) => e.Elements().FirstOrDefault(x => x.Name.LocalName == name)?.Value;
+            foreach (var file in page.Root!.Elements().Where(e => e.Name.LocalName == "Contents"))
+                if (Of(file, "Key") is { } key && key.StartsWith(prefix, StringComparison.Ordinal) && key.EndsWith(ending, StringComparison.Ordinal) && long.TryParse(Of(file, "Size"), NumberStyles.None, CultureInfo.InvariantCulture, out var size)) found.Add(new(key[prefix.Length..], size));
+            if (Of(page.Root, "IsTruncated") != "true" || Of(page.Root, "NextContinuationToken") is not { Length: > 0 } more || more == next || found.Count >= MaxListed) return found;
+            next = more;
+        }
+    }
+
     private static async Task CheckAsync(HttpResponseMessage response, CancellationToken ct)
     {
         if (response.IsSuccessStatusCode) return;
@@ -105,7 +139,8 @@ public sealed class S3Storage(StoreSettings settings, StoreSecret secret) : Http
             ("SignatureDoesNotMatch", _) => new StoreException("Der Secret-Key passt nicht zum Access-Key.", "Gib den Secret-Key noch einmal ein."),
             ("RequestTimeTooSkewed", _) => new StoreException("Die Uhr des Bastion-Servers geht falsch.", "Stell die Uhrzeit auf dem Host richtig ein."),
             ("AuthorizationHeaderMalformed" or "PermanentRedirect" or "IllegalLocationConstraintException", _) or (_, 301 or 307) => new StoreException("Der Bucket liegt in einer anderen Region.", "Prüfe die Region und die Adresse."),
-            ("QuotaExceeded" or "XMinioStorageFull", _) or (_, 507) => new StoreException("Am Speicherort ist kein Platz mehr frei.", "Lösche alte Versionen oder nimm einen anderen Speicherort."),
+            ("QuotaExceeded" or "XMinioStorageFull", _) or (_, 507) => new StoreException("Am Speicherort ist kein Platz mehr frei.", "Mach dort Platz oder nimm einen anderen Speicherort."),
+            ("EntityTooLarge", _) or (_, 413) => new StoreException("Die Datei ist dem Speicher zu groß.", "Viele Anbieter nehmen auf einmal höchstens 5 GB an. Nimm für so große Dateien einen anderen Speicherort."),
             (_, 401 or 403) => new StoreException("Der Speicher verweigert den Zugriff.", "Der Access-Key braucht für diesen Bucket das Recht zum Lesen, Schreiben und Löschen."),
             var (c, status) => new StoreException($"Der Speicher meldet einen Fehler ({(c.Length > 0 ? c : status)}).", "Versuch es später noch einmal."),
         };
@@ -120,13 +155,13 @@ public sealed class S3Storage(StoreSettings settings, StoreSecret secret) : Http
         return $"{server.GetLeftPart(UriPartial.Authority)}{path}?{query}&X-Amz-Signature={signature}";
     }
 
-    private HttpRequestMessage Signed(HttpMethod method, string name, string payload, HttpContent? content = null)
+    private HttpRequestMessage Signed(HttpMethod method, string? name, string payload, HttpContent? content = null, string query = "")
     {
         var (server, path) = Place(name);
         var (stamp, scope) = Stamp(DateTimeOffset.UtcNow);
         const string Names = "host;x-amz-content-sha256;x-amz-date";
-        var signature = Sign($"{method}\n{path}\n\nhost:{server.Authority}\nx-amz-content-sha256:{payload}\nx-amz-date:{stamp}\n\n{Names}\n{payload}", stamp, scope);
-        var request = new HttpRequestMessage(method, new Uri(server.GetLeftPart(UriPartial.Authority) + path, new UriCreationOptions { DangerousDisablePathAndQueryCanonicalization = true })) { Content = content };
+        var signature = Sign($"{method}\n{path}\n{query}\nhost:{server.Authority}\nx-amz-content-sha256:{payload}\nx-amz-date:{stamp}\n\n{Names}\n{payload}", stamp, scope);
+        var request = new HttpRequestMessage(method, new Uri(server.GetLeftPart(UriPartial.Authority) + path + (query.Length > 0 ? "?" + query : ""), new UriCreationOptions { DangerousDisablePathAndQueryCanonicalization = true })) { Content = content };
         request.Headers.TryAddWithoutValidation("x-amz-content-sha256", payload);
         request.Headers.TryAddWithoutValidation("x-amz-date", stamp);
         request.Headers.TryAddWithoutValidation("Authorization", $"AWS4-HMAC-SHA256 Credential={Settings.User}/{scope}, SignedHeaders={Names}, Signature={signature}");

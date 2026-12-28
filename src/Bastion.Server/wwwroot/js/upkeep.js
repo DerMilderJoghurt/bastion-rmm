@@ -3,7 +3,7 @@
 //   up.post(path, body) → { ok, message, … }     wirft nie
 //   up.job(show) → fertiger Auftrag              show(text, percent) läuft mit
 //   up.leave(kind, id)                           wartet unter einem Fenster, bis Bastion wieder da ist, und geht dann zur Anmeldung
-//   up.restore(root) → { start(file), use(name, text), reset(), busy() }
+//   up.restore(root) → { start(file), use(name, text), fetch(speicherort, name, text), reset(), busy() }   braucht store-form.js
 (() => {
     'use strict';
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -91,13 +91,72 @@
 
         function restore(root) {
             const $ = n => root.querySelector(`[data-rs-${n}]`), panes = [...root.querySelectorAll('[data-rs]')], error = $('error'), password = $('password'), line = root.querySelector('.up-bar'), picker = el('input');
-            let source = null, check = null, busy = false, stored = false;
+            const lock = $('password2'), kinds = JSON.parse(root.dataset.kinds), saved = JSON.parse(root.dataset.stores), ways = [...root.querySelectorAll('[data-rs-way]')], tabs = [...root.querySelectorAll('[data-rs-from]')];
+            // Vom Speicherort: place = Angaben dorthin, wanted = gewählte Sicherung, loaded = liegt nach dem ersten Laden schon auf dem Server.
+            let source = null, check = null, busy = false, stored = false, place = null, wanted = null, loaded = null, form = null;
             picker.type = 'file'; picker.hidden = true; picker.accept = '.bastion-backup'; root.append(picker);
-            const show = name => { for (const p of panes) p.hidden = p.dataset.rs !== name; if (name === 'password') password.focus(); };
+            const show = name => { for (const p of panes) p.hidden = p.dataset.rs !== name; if (name === 'password') password.focus(); if (name === 'list') lock.focus(); };
             const fail = text => { error.textContent = bastionSay(text || ''); error.hidden = !text; };
             const working = (text, percent) => { show('busy'); $('text').textContent = bastionSay(text); bar(line, percent); };
             const ask = text => { $('which').textContent = text; password.value = ''; show('password'); };
-            function reset() { source = check = null; stored = false; fail(); password.value = ''; show('file'); }
+            function reset() { source = check = place = wanted = loaded = null; stored = false; fail(); password.value = lock.value = ''; from('file'); show('file'); }
+
+            // ---- Vom Speicherort ----
+            function from(way) {
+                for (const w of ways) w.hidden = w.dataset.rsWay !== way;
+                for (const t of tabs) t.setAttribute('aria-pressed', String(t.dataset.rsFrom === way));
+                if (way === 'store') { if (!form) fields(); } else if (form) { form = null; root.querySelector('[data-rs-way="store"]').replaceChildren(); }
+            }
+            function fields() {
+                const D = window.bastionDom, box = root.querySelector('[data-rs-way="store"]'), kind = D.select(kinds, 'smb'), which = saved.length ? D.select([...saved.map(s => [s.id, s.name]), ['', bastionSay('Anderer Speicherort')]], saved[0].id) : null, own = el('div', 'pm-stack');
+                if (which) which.translate = false;
+                form = window.bastionStoreForm(null, { what: 'backups' });
+                own.append(D.field('Art', kind), form.box, el('p', 'muted fine', 'Die Zugangsdaten nimmt Bastion nur für dieses Einspielen. Danach gelten wieder die aus der Sicherung.'));
+                const actions = el('div', 'modal-actions'), leave = D.button('Zurück', 'secondary', () => root.dispatchEvent(new Event('restore:back'))), go = D.button('Verbinden', '', connect);
+                const turn = () => { own.hidden = !!which?.value; form.result.hidden = true; };
+                async function connect() {
+                    if (busy) return;
+                    fail(); go.disabled = true; busy = true;
+                    form.notice('info-box', 'Verbindung wird aufgebaut …');
+                    const values = which?.value ? { id: which.value } : form.values();
+                    if ('port' in values) values.port = Number(values.port) || null;
+                    const a = await post('/store/list', values);
+                    go.disabled = busy = false; form.result.hidden = true;
+                    if (!a.ok) { form.show(a, connect); return; }
+                    form.remember(a.fingerprint);
+                    if (!a.count) { form.notice('warn-box', 'Dort liegt keine Sicherung von Bastion. Prüfe den Ordner.'); return; }
+                    place = { ...values, fingerprint: a.fingerprint }; listed(a);
+                }
+                kind.addEventListener('change', () => form.draw(kind.value)); which?.addEventListener('change', turn);
+                // Eingabetaste verbindet, statt das Formular dahinter abzuschicken.
+                box.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); connect(); } });
+                actions.append(leave, go);
+                box.replaceChildren(...which ? [D.field('Speicherort', which)] : [], own, form.result, actions);
+                form.draw(kind.value); turn();
+            }
+            function listed(a) {
+                $('count').textContent = `${bastionSay('Auf dem Speicherort gefunden')}: ${a.count.toLocaleString(bastionLang.numbers)}`;
+                wanted = a.backups[0]; loaded = null; lock.value = '';
+                $('found').replaceChildren(...a.backups.map((b, i) => {
+                    const card = el('label', 'rs-pick'), radio = el('input'), words = el('span');
+                    Object.assign(radio, { type: 'radio', name: 'rs-found', checked: i === 0 });
+                    radio.addEventListener('change', () => { wanted = b; loaded = null; });
+                    // Die Zeit im Namen ist die Ortszeit des alten Servers, deshalb nicht umrechnen.
+                    words.append(el('strong', '', new Date(b.at).toLocaleString(bastionLang.dates, { dateStyle: 'medium', timeStyle: 'short' })), el('small', 'muted', `${bastionSay(b.reason)} · Bastion ${b.version} · ${size(b.size)}`));
+                    card.append(radio, words); return card;
+                }));
+                show('list');
+            }
+            /** Lädt die gewählte Sicherung auf den Server und prüft sie dort. Beim zweiten Versuch mit anderem Kennwort liegt sie schon da. */
+            async function load(field, pane) {
+                if (busy) return;
+                busy = true; fail(); working('Die Sicherung wird geladen', null);
+                let a = await post('/store/fetch', { ...place, name: wanted.name, backupPassword: field.value, upload: loaded });
+                if (a.ok) { loaded = a.upload; a = await finished(); }
+                busy = false;
+                if (!a.ok) { show(pane); field.select(); fail(a.message); return; }
+                field.value = ''; ready(a.summary);
+            }
 
             async function start(file) {
                 if (busy || !file) return;
@@ -108,15 +167,20 @@
                 source = { upload: a.upload };
                 ask(`Sicherung vom ${date(a.createdUtc)}, Bastion ${a.version}, ${size(file.size)}`);
             }
+            async function finished() { const j = await job(working); return j.error ? { ok: false, message: j.error } : { ok: true, summary: j.summary }; }
             async function verify() {
                 if (busy) return;
+                if (place) return load(password, 'password');
                 busy = true; fail(); working('Sicherung wird geprüft', null);
                 let a = await post('/check', { ...source, password: password.value });
-                if (a.ok) { const j = await job(working); a = j.error ? { ok: false, message: j.error } : { ok: true, summary: j.summary }; }
+                if (a.ok) a = await finished();
                 busy = false;
                 if (!a.ok) { show('password'); password.select(); fail(a.message); return; }
-                const s = a.summary, facts = [['Erstellt', date(s.createdUtc)], ['Version', `Bastion ${s.version}`], ['Größe', size(s.size)], ['Geräte', s.devices], ['Kunden', s.customers], ['Benutzerkonten', s.users], ['Dateien', s.files]];
-                check = s.check; password.value = '';
+                password.value = ''; ready(a.summary);
+            }
+            function ready(s) {
+                const facts = [['Erstellt', date(s.createdUtc)], ['Version', `Bastion ${s.version}`], ['Größe', size(s.size)], ['Geräte', s.devices], ['Kunden', s.customers], ['Benutzerkonten', s.users], ['Dateien', s.files]];
+                check = s.check;
                 $('facts').replaceChildren(...facts.flatMap(([k, v]) => [el('dt', '', bastionSay(k)), el('dd', '', typeof v === 'number' ? v.toLocaleString(bastionLang.numbers) : v)]));
                 const missing = $('missing');
                 missing.hidden = !s.missingCount;
@@ -136,15 +200,20 @@
 
             $('pick').addEventListener('click', () => picker.click());
             picker.addEventListener('change', () => { start(picker.files[0]); picker.value = ''; });
+            tabs.forEach(t => t.addEventListener('click', () => { if (!busy) { fail(); from(t.dataset.rsFrom); } }));
+            $('again').addEventListener('click', () => { fail(); show('file'); });
+            $('load').addEventListener('click', () => load(lock, 'list'));
+            lock.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); load(lock, 'list'); } });
             $('check').addEventListener('click', verify);
             password.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); verify(); } });
             $('go').addEventListener('click', go);
-            root.querySelectorAll('[data-rs-back]').forEach(b => b.addEventListener('click', () => { if (stored) root.dispatchEvent(new Event('restore:back')); else reset(); }));
+            root.querySelectorAll('[data-rs-back]').forEach(b => b.addEventListener('click', () => { if (stored) root.dispatchEvent(new Event('restore:back')); else if (place) { fail(); show('list'); } else reset(); }));
             const files = e => e.dataTransfer?.types.includes('Files'), over = on => $('pick').classList.toggle('over', on);
             root.addEventListener('dragover', e => { if (files(e)) { e.preventDefault(); over(true); } });
             root.addEventListener('dragleave', () => over(false));
             root.addEventListener('drop', e => { if (!files(e)) return; e.preventDefault(); over(false); start(e.dataTransfer.files[0]); });
-            return { start, reset, busy: () => busy, use(name, text) { reset(); source = { name }; stored = true; ask(text); } };
+            return { start, reset, busy: () => busy, use(name, text) { reset(); source = { name }; stored = true; ask(text); },
+                fetch(store, name, text) { reset(); place = { id: store }; wanted = { name }; stored = true; ask(text); } };
         }
         return { post, job, leave, restore, bar, size };
     };

@@ -543,12 +543,14 @@ public class PatchingTests
     }
 
     [Fact]
-    public void Der_Hinweis_erklaert_nur_die_gesperrte_Automatik()
+    public void Der_Hinweis_erklaert_jede_Einstellung_von_Windows()
     {
         static string? Hint(AgentHealthDto? health, DateTimeOffset at) => Bastion.Server.Pages.Devices.DetailsModel.WindowsUpdateHint(health, at);
         AgentHealthDto With(string? mode, bool? held) => new(mode, null, null, null) { UpdatesHeld = held };
         Assert.Null(Hint(null, T0));
-        Assert.Null(Hint(With("default", null), T0));
+        Assert.Null(Hint(With("etwas Neues", null), T0));
+        foreach (var mode in (string[])["default", "scheduled", "download", "notify", "local", "disabled", "blocked"]) Assert.Contains("\nGemeldet ", Hint(With(mode, null), T0));
+        foreach (var mode in (string[])["scheduled", "download", "notify", "local"]) Assert.Contains("keine Richtlinie von Bastion", Hint(With(mode, null), T0));
         var held = Hint(With("blocked", true), DateTimeOffset.UtcNow.AddMinutes(-3))!.Split('\n');
         Assert.Equal(2, held.Length);
         Assert.Contains("Patch-Richtlinie", held[0]);
