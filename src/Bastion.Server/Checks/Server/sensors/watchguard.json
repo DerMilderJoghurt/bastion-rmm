@@ -1,0 +1,468 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "watchguard",
+  "name": "WatchGuard",
+  "version": "1.0.0",
+  "minServer": "0.109.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Netzwerk",
+  "description": "Firebox auf einen Blick: Auslastung, Verbindungen, VPN-Tunnel, FireCluster, Lizenz, Signaturen und Version von Fireware.",
+  "icon": "M12 3 5 6v5c0 5 3 8 7 10 4-2 7-5 7-10V6zM8 11h8M12 7v8",
+  "tags": [],
+  "intervalSeconds": 300,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "confirm": 2,
+  "server": true,
+  "network": true,
+  "subject": "address",
+  "fields": [
+    {
+      "key": "address",
+      "label": "Adresse der Firebox",
+      "type": "host",
+      "placeholder": "192.0.2.1",
+      "hint": "Name oder IP-Adresse, unter der dieses Gerät die Firebox erreicht. Bei einem Netzwerkgerät kann das Feld leer bleiben, dann ist es selbst gemeint, mit dem Zugang, der dort eingetragen ist."
+    },
+    {
+      "key": "snmp",
+      "label": "SNMP-Version",
+      "type": "choice",
+      "default": "2c",
+      "hint": "Der Zugang unten gilt nur mit einer Adresse. An der Firebox steht er unter System, SNMP.",
+      "choices": [
+        {
+          "value": "2c",
+          "label": "v2c"
+        },
+        {
+          "value": "3",
+          "label": "v3"
+        },
+        {
+          "value": "1",
+          "label": "v1"
+        }
+      ]
+    },
+    {
+      "key": "community",
+      "label": "Community",
+      "type": "text",
+      "secret": true,
+      "hint": "Bastion speichert sie verschlüsselt und zeigt sie nicht mehr an.",
+      "when": {
+        "snmp": [
+          "2c",
+          "1"
+        ]
+      }
+    },
+    {
+      "key": "user",
+      "label": "Benutzer",
+      "type": "text",
+      "when": {
+        "snmp": [
+          "3"
+        ]
+      }
+    },
+    {
+      "key": "auth",
+      "label": "Anmeldung",
+      "type": "choice",
+      "default": "SHA-256",
+      "choices": [
+        {
+          "value": "SHA-256",
+          "label": "SHA-256"
+        },
+        {
+          "value": "SHA-512",
+          "label": "SHA-512"
+        },
+        {
+          "value": "SHA-1",
+          "label": "SHA-1"
+        },
+        {
+          "value": "MD5",
+          "label": "MD5"
+        }
+      ],
+      "when": {
+        "snmp": [
+          "3"
+        ]
+      }
+    },
+    {
+      "key": "password",
+      "label": "Kennwort für die Anmeldung",
+      "type": "text",
+      "secret": true,
+      "hint": "Bastion speichert es verschlüsselt und zeigt es nicht mehr an.",
+      "when": {
+        "snmp": [
+          "3"
+        ]
+      }
+    },
+    {
+      "key": "cipher",
+      "label": "Verschlüsselung",
+      "type": "choice",
+      "default": "AES-128",
+      "choices": [
+        {
+          "value": "AES-128",
+          "label": "AES-128"
+        },
+        {
+          "value": "AES-192",
+          "label": "AES-192"
+        },
+        {
+          "value": "AES-256",
+          "label": "AES-256"
+        },
+        {
+          "value": "DES",
+          "label": "DES"
+        }
+      ],
+      "when": {
+        "snmp": [
+          "3"
+        ]
+      }
+    },
+    {
+      "key": "privacy",
+      "label": "Kennwort für die Verschlüsselung",
+      "type": "text",
+      "secret": true,
+      "hint": "Leer heißt: ohne Verschlüsselung.",
+      "when": {
+        "snmp": [
+          "3"
+        ]
+      }
+    },
+    {
+      "key": "port",
+      "label": "Port",
+      "type": "number",
+      "placeholder": "161",
+      "min": 0,
+      "max": 65535,
+      "hint": "Leer heißt: 161."
+    },
+    {
+      "key": "restart",
+      "label": "Neustart melden",
+      "type": "switch",
+      "default": "true",
+      "hint": "Die Meldung verschwindet nach einer Stunde. Während einer Wartung gibt es keinen Alarm."
+    },
+    {
+      "key": "vpn",
+      "label": "Getrennte VPN-Tunnel melden",
+      "type": "switch",
+      "default": "true",
+      "hint": "Bastion merkt sich Gegenstellen, die einen Tag lang verbunden waren, und meldet, wenn eine fehlt. Nach 30 Tagen ohne Verbindung vergisst Bastion sie wieder."
+    },
+    {
+      "key": "peers",
+      "label": "Nur diese Gegenstellen",
+      "type": "text",
+      "hint": "IP-Adressen, mit Komma getrennt. Leer = alle, die Bastion sich gemerkt hat."
+    },
+    {
+      "key": "cluster",
+      "label": "FireCluster melden",
+      "type": "switch",
+      "default": "true",
+      "hint": "Wechsel auf die andere Firebox und schlechter Zustand eines Mitglieds. Ohne Cluster passiert nichts."
+    }
+  ],
+  "values": [
+    {
+      "key": "cpu",
+      "label": "CPU",
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "key": "memory",
+      "label": "Arbeitsspeicher",
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "key": "connections",
+      "label": "Verbindungen",
+      "decimals": 0
+    },
+    {
+      "key": "tunnels",
+      "label": "VPN-Tunnel",
+      "decimals": 0
+    },
+    {
+      "key": "licence",
+      "label": "Lizenz gilt noch",
+      "unit": "Tage",
+      "decimals": 0
+    },
+    {
+      "key": "signatures",
+      "label": "Alter der Signaturen",
+      "unit": "Tage",
+      "decimals": 0
+    },
+    {
+      "key": "uptime",
+      "label": "Laufzeit",
+      "unit": "Tage",
+      "decimals": 1
+    }
+  ],
+  "limits": [
+    {
+      "key": "cpuWarning",
+      "label": "Warnung ab CPU",
+      "value": "cpu",
+      "level": "warning",
+      "default": 90,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "key": "cpuError",
+      "label": "Kritisch ab CPU",
+      "value": "cpu",
+      "level": "error",
+      "min": 1,
+      "max": 100
+    },
+    {
+      "key": "memoryWarning",
+      "label": "Warnung ab Arbeitsspeicher",
+      "value": "memory",
+      "level": "warning",
+      "default": 90,
+      "min": 1,
+      "max": 100
+    },
+    {
+      "key": "memoryError",
+      "label": "Kritisch ab Arbeitsspeicher",
+      "value": "memory",
+      "level": "error",
+      "min": 1,
+      "max": 100
+    },
+    {
+      "key": "connectionsWarning",
+      "label": "Warnung ab Verbindungen",
+      "value": "connections",
+      "level": "warning",
+      "min": 1,
+      "max": 10000000
+    },
+    {
+      "key": "connectionsError",
+      "label": "Kritisch ab Verbindungen",
+      "value": "connections",
+      "level": "error",
+      "min": 1,
+      "max": 10000000
+    },
+    {
+      "key": "licenceWarning",
+      "label": "Warnung bis Restlaufzeit der Lizenz",
+      "value": "licence",
+      "level": "warning",
+      "default": 60,
+      "below": true,
+      "min": 1,
+      "max": 3650
+    },
+    {
+      "key": "licenceError",
+      "label": "Kritisch bis Restlaufzeit der Lizenz",
+      "value": "licence",
+      "level": "error",
+      "default": 14,
+      "below": true,
+      "min": 1,
+      "max": 3650
+    },
+    {
+      "key": "signaturesWarning",
+      "label": "Warnung ab Alter der Signaturen",
+      "value": "signatures",
+      "level": "warning",
+      "default": 14,
+      "min": 1,
+      "max": 365
+    }
+  ],
+  "view": {
+    "title": "Auslastung",
+    "main": "cpu",
+    "lines": [
+      {
+        "value": "cpu",
+        "label": "CPU"
+      },
+      {
+        "value": "memory",
+        "label": "Arbeitsspeicher"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "CPU",
+        "value": "cpu",
+        "of": "last"
+      },
+      {
+        "label": "Arbeitsspeicher",
+        "value": "memory",
+        "of": "last"
+      },
+      {
+        "label": "Verbindungen",
+        "value": "connections",
+        "of": "last"
+      },
+      {
+        "label": "VPN-Tunnel",
+        "value": "tunnels",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "WatchGuard": "WatchGuard",
+      "Netzwerk": "Network",
+      "Firebox auf einen Blick: Auslastung, Verbindungen, VPN-Tunnel, FireCluster, Lizenz, Signaturen und Version von Fireware.": "Firebox at a glance: load, connections, VPN tunnels, FireCluster, license, signatures and Fireware version.",
+      "Neustart melden": "Report a restart",
+      "Die Meldung verschwindet nach einer Stunde. Während einer Wartung gibt es keinen Alarm.": "The message disappears after an hour. There is no alarm during maintenance.",
+      "Getrennte VPN-Tunnel melden": "Report disconnected VPN tunnels",
+      "Bastion merkt sich Gegenstellen, die einen Tag lang verbunden waren, und meldet, wenn eine fehlt. Nach 30 Tagen ohne Verbindung vergisst Bastion sie wieder.": "Bastion remembers remote sides that were connected for a day and reports when one is missing. After 30 days without a connection it forgets them again.",
+      "Nur diese Gegenstellen": "Only these remote sides",
+      "IP-Adressen, mit Komma getrennt. Leer = alle, die Bastion sich gemerkt hat.": "IP addresses, separated by commas. Empty = all that Bastion has remembered.",
+      "FireCluster melden": "Report FireCluster",
+      "Wechsel auf die andere Firebox und schlechter Zustand eines Mitglieds. Ohne Cluster passiert nichts.": "Failover to the other Firebox and poor health of a member. Without a cluster nothing happens.",
+      "CPU": "CPU",
+      "Arbeitsspeicher": "Memory",
+      "Verbindungen": "Connections",
+      "VPN-Tunnel": "VPN tunnels",
+      "Lizenz gilt noch": "License remaining",
+      "Alter der Signaturen": "Age of the signatures",
+      "Laufzeit": "Uptime",
+      "Tage": "days",
+      "Auslastung": "Load",
+      "Warnung ab CPU": "Warning from CPU",
+      "Kritisch ab CPU": "Critical from CPU",
+      "Warnung ab Arbeitsspeicher": "Warning from memory",
+      "Kritisch ab Arbeitsspeicher": "Critical from memory",
+      "Warnung ab Verbindungen": "Warning from connections",
+      "Kritisch ab Verbindungen": "Critical from connections",
+      "Warnung bis Restlaufzeit der Lizenz": "Warning at remaining license time",
+      "Kritisch bis Restlaufzeit der Lizenz": "Critical at remaining license time",
+      "Warnung ab Alter der Signaturen": "Warning from age of the signatures",
+      "Das Gerät ist keine WatchGuard Firebox, oder es nennt seine Werte über SNMP nicht.": "The device is not a WatchGuard Firebox, or it does not report its values via SNMP.",
+      "System": "System",
+      "Lizenz und Signaturen": "License and signatures",
+      "FireCluster": "FireCluster",
+      "Gerade neu gestartet": "Just restarted",
+      "Über dem Grenzwert": "Above the limit",
+      "Arbeitsspeicher {0} %": "Memory {0} %",
+      "1 Verbindung": "1 connection",
+      "{0} Verbindungen": "{0} connections",
+      "Vor {0} neu gestartet": "Restarted {0} ago",
+      "Betriebszeit {0}": "Running for {0}",
+      "Lizenz ist abgelaufen": "License has expired",
+      "Lizenz läuft heute ab": "License expires today",
+      "Lizenz läuft morgen ab": "License expires tomorrow",
+      "Lizenz läuft in {0} Tagen ab": "License expires in {0} days",
+      "Lizenz {0} ist abgelaufen": "License {0} has expired",
+      "Lizenz {0} läuft heute ab": "License {0} expires today",
+      "Lizenz {0} läuft morgen ab": "License {0} expires tomorrow",
+      "Lizenz {0} läuft in {1} Tagen ab": "License {0} expires in {1} days",
+      "Abgelaufen": "Expired",
+      "abgelaufen": "expired",
+      "Läuft heute ab": "Expires today",
+      "Läuft morgen ab": "Expires tomorrow",
+      "Läuft in {0} Tagen ab": "Expires in {0} days",
+      "gilt bis {0}": "valid until {0}",
+      "noch 1 Tag": "1 day left",
+      "noch {0} Tage": "{0} days left",
+      "{0} ist seit {1} Tagen nicht aktualisiert": "{0} has not been updated for {1} days",
+      "Seit {0} Tagen nicht aktualisiert": "Not updated for {0} days",
+      "Version {0}": "Version {0}",
+      "VPN-Tunnel zu {0} ist getrennt": "VPN tunnel to {0} is disconnected",
+      "getrennt": "disconnected",
+      "verbunden": "connected",
+      "Kein Tunnel mehr seit {0}": "No tunnel since {0}",
+      "Bisher nie verbunden": "Never connected so far",
+      "seit {0}": "since {0}",
+      "seit {0}, {1} empfangen, {2} gesendet": "since {0}, {1} received, {2} sent",
+      "{0} empfangen, {1} gesendet": "{0} received, {1} sent",
+      "Weitere Tunnel": "More tunnels",
+      "FireCluster hat auf Mitglied {0} gewechselt": "FireCluster has failed over to member {0}",
+      "FireCluster: Mitglied {0} fehlt": "FireCluster: member {0} is missing",
+      "FireCluster: Mitglied {0} ist nicht gesund": "FireCluster: member {0} is not healthy",
+      "FireCluster: Mitglied {0} meldet einen getrennten Anschluss": "FireCluster: member {0} reports a disconnected port",
+      "FireCluster: Mitglied {0} springt bei einem Ausfall nicht ein": "FireCluster: member {0} does not take over in case of a failure",
+      "Mitglied {0}": "Member {0}",
+      "aktiv": "active",
+      "Reserve": "standby",
+      "wartet": "waiting",
+      "nicht aktiv": "not active",
+      "Das Mitglied fehlt": "The member is missing",
+      "Die Firebox ist nicht gesund": "The Firebox is not healthy",
+      "Ein überwachter Anschluss ist getrennt": "A monitored port is disconnected",
+      "Springt bei einem Ausfall nicht ein": "Does not take over in case of a failure",
+      "Hat {0} übernommen": "Took over on {0}",
+      "Seriennummer {0}, Zustand {1}, überwachte Anschlüsse {2}": "Serial number {0}, health {1}, monitored ports {2}",
+      "Zustand {0}, überwachte Anschlüsse {1}": "Health {0}, monitored ports {1}",
+      "Seriennummer {0}": "Serial number {0}",
+      "Dafür muss SNMP am Gerät eingeschaltet sein.": "This requires SNMP to be switched on for the device.",
+      "Die SNMP-Werte des Geräts werden gerade zum ersten Mal gelesen.": "The SNMP values of the device are being read for the first time.",
+      "Adresse der Firebox": "Address of the Firebox",
+      "Name oder IP-Adresse, unter der dieses Gerät die Firebox erreicht. Bei einem Netzwerkgerät kann das Feld leer bleiben, dann ist es selbst gemeint, mit dem Zugang, der dort eingetragen ist.": "Name or IP address under which this device reaches the Firebox. For a network device the field can stay empty, then it is the device itself, with the access entered there.",
+      "SNMP-Version": "SNMP version",
+      "Der Zugang unten gilt nur mit einer Adresse. An der Firebox steht er unter System, SNMP.": "The access below only applies with an address. On the Firebox you find it under System, SNMP.",
+      "Community": "Community",
+      "Bastion speichert sie verschlüsselt und zeigt sie nicht mehr an.": "Bastion stores it encrypted and does not show it again.",
+      "Benutzer": "User",
+      "Anmeldung": "Authentication",
+      "Kennwort für die Anmeldung": "Password for authentication",
+      "Bastion speichert es verschlüsselt und zeigt es nicht mehr an.": "Bastion stores it encrypted and does not show it again.",
+      "Verschlüsselung": "Encryption",
+      "Kennwort für die Verschlüsselung": "Password for encryption",
+      "Leer heißt: ohne Verschlüsselung.": "Empty means: without encryption.",
+      "Port": "Port",
+      "Leer heißt: 161.": "Empty means: 161.",
+      "Trage im Check die Adresse der Firebox und den Zugang für SNMP ein.": "Enter the address of the Firebox and the SNMP access in the check.",
+      "Für SNMP v3 fehlt der Benutzer.": "The user for SNMP v3 is missing.",
+      "Für SNMP fehlt die Community.": "The community for SNMP is missing.",
+      "Es ist kein Gerät ausgewählt, das dieses hier überwacht.": "No device is selected that monitors this one.",
+      "Das Gerät, das misst, liest gerade schon andere aus. Bitte gleich noch einmal versuchen.": "The measuring device is already reading others. Please try again in a moment.",
+      "Das Gerät, das misst, ist nicht verbunden.": "The measuring device is not connected.",
+      "Das Gerät, das misst, hat sich nicht mehr gemeldet.": "The measuring device stopped responding.",
+      "Nach {0} Minuten abgebrochen.": "Cancelled after {0} minutes.",
+      "Das Gerät liefert keine Werte.": "The device returns no values.",
+      "Das Gerät, das misst, braucht mindestens Agent {0}, installiert ist {1}.": "The measuring device needs at least agent {0}, installed is {1}."
+    }
+  }
+}

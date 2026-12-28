@@ -3,6 +3,25 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.109.0] - 2026-12-28
+
+Agent version: 0.104.0 (unchanged). The new check works with every agent from 0.78.0.
+
+### Added
+- **Check “WatchGuard”** shows what matters most on a Firebox, using SNMP:
+  - **System:** Fireware version, uptime, CPU, memory and connections, with limits and history. Reports every restart if you want.
+  - **License and signatures:** warns before a license expires and when Gateway AntiVirus or Intrusion Prevention have not been updated for too long.
+  - **VPN tunnels:** peer, start and amount of data. Bastion remembers peers that were connected for a full day and reports when one is missing. You can also name them yourself.
+  - **FireCluster:** role and health of both members. Reports a failover, a missing member and disconnected ports.
+- **Works without a network device too:** The check runs on any device with an agent that reaches the Firebox. The address and the SNMP access (v1, v2c or v3) are then part of the check, community and passwords encrypted. For a network device the address stays empty.
+- **Template “WatchGuard Firebox”** for a check package with interfaces, internet and firmware.
+- **Check “VPN tunnels”** also reads the tunnels of a Firebox.
+- **Check “Firmware”** recognizes Fireware and lists known vulnerabilities, also for older models with their own updates.
+
+### Fixed
+- **Uptime and restart** now count from the start of the device where it reports both. Previously every restart of the SNMP service counted as a restart of the device.
+- On phones the buttons at the bottom of dialogs stay fully visible, they now wrap onto a second line.
+
 ## [0.108.0] - 2026-12-28
 
 Agent version: 0.104.0 (new, required for the question on the device, “This is my computer” and domain controllers), Bastion Connect: 1.21.0 (new, for “Add this computer”). Devices with older agents stay managed as before.

@@ -3,6 +3,25 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.109.0] - 2026-12-28
+
+Agent-Version: 0.104.0 (unverändert). Der neue Check läuft mit allen Agents ab 0.78.0.
+
+### Neu
+- **Check „WatchGuard“** zeigt das Wichtigste einer Firebox über SNMP:
+  - **System:** Version von Fireware, Laufzeit, CPU, Arbeitsspeicher und Verbindungen, mit Grenzwerten und Verlauf. Meldet auf Wunsch jeden Neustart.
+  - **Lizenz und Signaturen:** warnt, bevor eine Lizenz abläuft und wenn Gateway AntiVirus oder Intrusion Prevention zu lange nicht aktualisiert wurden.
+  - **VPN-Tunnel:** Gegenstelle, Beginn und Datenmenge. Bastion merkt sich Gegenstellen, die einen Tag am Stück verbunden waren, und meldet, wenn eine fehlt. Du kannst sie auch selbst nennen.
+  - **FireCluster:** Rolle und Zustand beider Mitglieder. Meldet einen Wechsel, ein fehlendes Mitglied und getrennte Anschlüsse.
+- **Auch ohne Netzwerkgerät:** Der Check geht auf jedem Gerät mit Agent, das die Firebox erreicht. Adresse und Zugang für SNMP (v1, v2c oder v3) stehen dann im Check, Community und Kennwörter verschlüsselt. Bei einem Netzwerkgerät bleibt die Adresse leer.
+- **Vorlage „WatchGuard Firebox“** für ein Check-Paket mit Anschlüssen, Internet und Firmware.
+- **Check „VPN-Tunnel“** liest auch die Tunnel einer Firebox.
+- **Check „Firmware“** erkennt Fireware und nennt bekannte Schwachstellen, auch für ältere Modelle mit eigenen Updates.
+
+### Behoben
+- **Laufzeit und Neustart** zählen bei Geräten, die beides melden, ab dem Start des Geräts. Bisher galt jeder Neustart des SNMP-Dienstes als Neustart des Geräts.
+- Am Handy bleiben die Knöpfe unten in Fenstern ganz im Bild, sie brechen jetzt in eine zweite Zeile um.
+
 ## [0.108.0] - 2026-12-28
 
 Agent-Version: 0.104.0 (neu, für die Rückfrage am Gerät, „Das ist mein Computer“ und Domänencontroller nötig), Bastion Connect: 1.21.0 (neu, für „Diesen Computer hinzufügen“). Geräte mit älteren Agents bleiben wie bisher verwaltet.

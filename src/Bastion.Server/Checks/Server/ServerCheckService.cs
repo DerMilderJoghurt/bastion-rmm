@@ -76,7 +76,7 @@ public sealed class ServerCheckService(IServiceScopeFactory scopes, CheckService
             foreach (var check in list)
             {
                 var row = memories.GetValueOrDefault(check.Id);
-                var measure = new ServerMeasure(new(check.Settings), time.GetUtcNow(), manual, last.TryGetValue(check.Id, out var at) ? at : null, row?.Json, checks.Sensors.Find(check.Sensor), check.Limits, zones.Of(device));
+                var measure = new ServerMeasure(new(checks.Describe(check).Settings), time.GetUtcNow(), manual, last.TryGetValue(check.Id, out var at) ? at : null, row?.Json, checks.Sensors.Find(check.Sensor), check.Limits, zones.Of(device), check.Id);
                 if (await MeasureAsync(target, check, measure, ct) is not { } result) continue;
                 results.Add(result);
                 if (measure.Memory is null || measure.Memory == row?.Json) continue;
@@ -94,7 +94,7 @@ public sealed class ServerCheckService(IServiceScopeFactory scopes, CheckService
     {
         await using var scope = scopes.CreateAsyncScope();
         var target = new ServerTarget(scope.ServiceProvider.GetRequiredService<BastionDbContext>(), scope.ServiceProvider, device, network);
-        return await MeasureAsync(target, check, new(new(check.Settings), time.GetUtcNow(), true, null, null, checks.Sensors.Find(check.Sensor), check.Limits, zones.Of(device)), ct) ?? new(check.Id, time.GetUtcNow(), (int)SensorStatus.Unknown, "Dazu liegt noch nichts vor.", new Dictionary<string, double>(), 0, true);
+        return await MeasureAsync(target, check, new(new(checks.Describe(check).Settings), time.GetUtcNow(), true, null, null, checks.Sensors.Find(check.Sensor), check.Limits, zones.Of(device), check.Id), ct) ?? new(check.Id, time.GetUtcNow(), (int)SensorStatus.Unknown, "Dazu liegt noch nichts vor.", new Dictionary<string, double>(), 0, true);
     }
 
     private async Task<CheckResultDto?> MeasureAsync(ServerTarget target, CheckEntity check, ServerMeasure measure, CancellationToken ct)

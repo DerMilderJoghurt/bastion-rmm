@@ -23,13 +23,18 @@ public interface IServerSensor
 /// <summary>Eine Messung eines Checks.</summary>
 /// <param name="Manual">Von Hand oder zum Testen: Es kommt auf jeden Fall ein Ergebnis.</param>
 /// <param name="Last">Letztes Ergebnis.</param>
-public sealed class ServerMeasure(SensorInput input, DateTimeOffset now, bool manual, DateTimeOffset? last, string? memory, SensorManifest? sensor = null, IReadOnlyDictionary<string, double>? limits = null, TimeZoneInfo? zone = null)
+public sealed class ServerMeasure(SensorInput input, DateTimeOffset now, bool manual, DateTimeOffset? last, string? memory, SensorManifest? sensor = null, IReadOnlyDictionary<string, double>? limits = null, TimeZoneInfo? zone = null, Guid check = default)
 {
     /// <summary>Zeitzone des Geräts, für Tage und Stunden.</summary>
     public TimeZoneInfo Zone { get; } = zone ?? TimeZoneInfo.Local;
     /// <summary>Überschreitet dieser Wert einen eingestellten Grenzwert? Dann nennt die Meldung ihn.</summary>
-    public bool Hits(string value, double number) => sensor is not null && SensorRules.Rate(sensor, limits ?? new Dictionary<string, double>(), new("", new Dictionary<string, double> { [value] = number })) != SensorStatus.Ok;
+    public bool Hits(string value, double number) => Rate(value, number) != SensorStatus.Ok;
+    /// <summary>Was die Grenzwerte zu diesem einen Wert sagen.</summary>
+    public SensorStatus Rate(string value, double number) => sensor is null ? SensorStatus.Ok : SensorRules.Rate(sensor, limits ?? new Dictionary<string, double>(), new("", new Dictionary<string, double> { [value] = number }));
     public SensorInput Input { get; } = input;
+    public Guid Check { get; } = check;
+    /// <summary>Wann die Werte gelesen wurden, um die es geht. Bis dahin gilt jetzt.</summary>
+    public DateTimeOffset ReadUtc { get; set; } = now;
     public DateTimeOffset Now { get; } = now;
     public bool Manual { get; } = manual;
     public DateTimeOffset? Last { get; } = last;

@@ -14750,6 +14750,8 @@
     "MikroTik-Router": "MikroTik router",
     "Zustand, Anschlüsse, Internet, VPN, Firmware und Sicherheit": "Condition, ports, internet, VPN, firmware and security",
     "OPNsense und andere Firewalls": "OPNsense and other firewalls",
+    "WatchGuard Firebox": "WatchGuard Firebox",
+    "Auslastung, VPN, FireCluster, Lizenz, Signaturen, Anschlüsse, Internet und Firmware": "Load, VPN, FireCluster, license, signatures, interfaces, internet and firmware",
     "Zustand, Speicher, Anschlüsse, Internet, VPN, Zertifikat und Sicherheit": "Condition, storage, ports, internet, VPN, certificate and security",
     "Zertifikat der Weboberfläche": "Certificate of the web interface",
     "NAS (QNAP, Synology und andere)": "NAS (QNAP, Synology and others)",

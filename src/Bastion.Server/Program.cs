@@ -315,6 +315,7 @@ builder.Services.AddHttpClient(Bastion.Server.Background.ToolCatalog.HttpClientN
 builder.Services.AddSingleton<Bastion.Server.Background.ToolSettings>();
 builder.Services.AddSingleton<Bastion.Server.Snmp.MibLibrary>();
 builder.Services.AddSingleton<Bastion.Server.Snmp.SnmpWalks>();
+builder.Services.AddSingleton<Bastion.Server.Snmp.SnmpRemotes>();
 builder.Services.AddSingleton<Bastion.Server.Background.ToolCatalog>();
 if (!demo.Enabled) builder.Services.AddHostedService(sp => sp.GetRequiredService<OfficeVersions>());
 builder.Services.AddHttpClient(Bastion.Server.Vulnerabilities.VulnFeeds.HttpClientName, Bastion.Server.Vulnerabilities.VulnFeeds.Configure);

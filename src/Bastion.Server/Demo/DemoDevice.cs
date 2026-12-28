@@ -849,7 +849,7 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
     private AgentActionResult Walk(IReadOnlyDictionary<string, string> args)
     {
         if (args.GetValueOrDefault("op") != "start" || JsonSerializer.Deserialize<SnmpWalkOrder>(args.GetValueOrDefault("order") ?? "null") is not { } order) return new(true, "");
-        World.Later(TimeSpan.FromSeconds(3), () => World.WithServicesAsync(async s => await s.GetRequiredService<SnmpWalks>().ReceiveAsync(agent, new(order.Id, order.Device, DemoNetworkDevices.Walk(order.Device, Now), true), default)));
+        World.Later(TimeSpan.FromSeconds(3), () => World.WithServicesAsync(async s => await s.GetRequiredService<SnmpWalks>().ReceiveAsync(agent, new(order.Id, order.Device, DemoNetworkDevices.Walk(order.Device, Now, order.Host), true), default)));
         return new(true, "Lesen gestartet");
     }
 

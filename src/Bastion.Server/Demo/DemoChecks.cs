@@ -87,7 +87,7 @@ internal static class DemoChecks
         Own("HL-SRV-01", "Kasse im Restaurant", "drucker-kasse.hotel.example");
         db.CheckOverrides.Add(new() { CheckId = DemoData.Id("check:internet"), AgentId = w.Machine("HAN-PC-HALLE").Id, Paused = true, AtUtc = w.Now.AddDays(-9), By = w.Admin.Username });
         // Pakete aus den mitgelieferten Vorlagen, für jede Art von Gerät eins (ab 0.83.0).
-        foreach (var (key, field, value) in new[] { ("opnsense", "class", NetworkDevices.NetworkDeviceKinds.AgentClass), ("switch", "category", "switch"), ("nas", "category", "nas"), ("printer", "category", "printer"), ("ups", "category", "ups"), ("wlan", "category", "accesspoint") })
+        foreach (var (key, field, value) in new[] { ("opnsense", "class", NetworkDevices.NetworkDeviceKinds.AgentClass), ("switch", "category", "switch"), ("nas", "category", "nas"), ("printer", "category", "printer"), ("ups", "category", "ups"), ("watchguard", "category", "firewall"), ("wlan", "category", "accesspoint") })
         {
             var template = Templates.PackageTemplate.List.First(t => t.Key == key);
             var branch = DemoData.Id("branch:" + key);

@@ -44,7 +44,8 @@
     const openForm = (sensor, o) => C.form({ sensor, zone: data.zone, test: values => C.post(url('CheckTest'), values, true), save: values => C.post(url('CheckSave'), values, true), done: () => load(true), ...o });
     function create() {
         if (!data.supported) { window.bastionToast(`Dafür braucht das Gerät mindestens Agent ${data.minAgent}.`, 'error'); return; }
-        C.pick(data.sensors, data.plans, s => openForm(s, { title: `Neuer Check: ${s.title}`, check: null, preset: via && { name: `${s.title} ${data.device.name}`, settings: { [s.subject]: data.device.address } } }));
+        // Was der Server auswertet, meint ohne Adresse das Netzwerkgerät selbst, mit dem Zugang von dort.
+        C.pick(data.sensors, data.plans, s => openForm(s, { title: `Neuer Check: ${s.title}`, check: null, preset: via && { name: `${s.title} ${data.device.name}`, settings: s.server ? {} : { [s.subject]: data.device.address } } }));
     }
     function change(r) {
         const s = sensors.get(r.sensor);

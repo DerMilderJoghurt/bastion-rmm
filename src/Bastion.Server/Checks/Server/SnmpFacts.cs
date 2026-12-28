@@ -6,7 +6,7 @@ namespace Bastion.Server.Checks.Server;
 
 /// <summary>
 /// Liest aus den gespeicherten SNMP-Werten, was Checks brauchen. Zuerst die Standard-MIBs, dann die Nummern der Hersteller, bei denen der Standard nichts sagt:
-/// Synology, QNAP, MikroTik, Cisco, HPE und APC.
+/// Synology, QNAP, MikroTik, Cisco, HPE und APC. WatchGuard steht in <see cref="WatchGuardFacts"/>.
 /// </summary>
 public static class SnmpFacts
 {
@@ -14,6 +14,9 @@ public static class SnmpFacts
     internal const string Synology = Vendor + ".6574";
     private const string Host = Mib2 + ".25", Ucd = Vendor + ".2021", Entity = Mib2 + ".47.1.1.1.1", Sensor = Mib2 + ".99.1.1.1",
         Qnap = Vendor + ".24681.1.3", MikroTik = Vendor + ".14988.1.1", Cisco = Vendor + ".9.9", Hpe = Vendor + ".11.2.14.11.1.2.6.1", Apc = Vendor + ".318.1.1.1", Ups = Mib2 + ".33.1", Printer = Mib2 + ".43";
+
+    /// <summary>Sekunden seit dem Start des Geräts (hrSystemUptime). sysUpTime zählt dagegen ab dem Start von SNMP, und das startet manches Gerät bei jeder Änderung neu.</summary>
+    public static long? Uptime(SnmpReading r) => r.Number(Host + ".1.1.0") is > 0 and var ticks ? (long)(ticks / 100) : null;
 
     public static double? Cpu(SnmpReading r)
     {
@@ -152,6 +155,7 @@ public static class SnmpFacts
         if (r.Text(Synology + ".1.5.3.0") is { } dsm) return new(dsm, r.Number(Synology + ".1.5.4.0") switch { 1 => true, 2 => false, _ => null });
         if (r.Text(MikroTik + ".4.4.0") is { } router)
             return r.Text(MikroTik + ".7.4.0") is { } boot && r.Text(MikroTik + ".7.7.0") is { Length: > 0 } next && next != boot ? new(router, true, $"RouterBOOT {next}") : new(router, null);
+        if (WatchGuardFacts.Version(r) is { } fireware) return new(fireware.Number, null);
         return r.Column(Entity + ".10").Where(v => v.Value.Trim().Length > 0).OrderBy(v => v.Key.Length).Select(v => new FirmwareFact(v.Value.Trim(), null)).FirstOrDefault()
             ?? r.Column(Entity + ".9").Where(v => v.Value.Trim().Length > 0).OrderBy(v => v.Key.Length).Select(v => new FirmwareFact(v.Value.Trim(), null)).FirstOrDefault();
     }

@@ -48,8 +48,9 @@ public abstract class WalkSensor : IServerSensor
     /// <summary>Kommt auch mit dem aus, was SSH liefert.</summary>
     protected virtual bool OverSsh => false;
 
-    public async Task<SensorReading?> MeasureAsync(ServerTarget target, ServerMeasure measure, CancellationToken ct)
+    public virtual async Task<SensorReading?> MeasureAsync(ServerTarget target, ServerMeasure measure, CancellationToken ct)
     {
+        if (measure.Input.Text(Address) is { Length: > 0 } host && !IsSelf(host, target.Device?.Host, measure.Input)) return await RemoteAsync(host, target, measure, ct);
         if (!target.Network)
         {
             if (!measure.Manual && target.DataUtc is { } at && measure.Last >= at) return null;
@@ -77,8 +78,42 @@ public abstract class WalkSensor : IServerSensor
         if (reading is null) return measure.Manual || measure.Last is null ? Readings.Missing(target.Device?.Snmp != true && target.RouterUtc is not null ? Missing : target.Device?.Snmp == true ? "Die SNMP-Werte des Geräts werden gerade zum ersten Mal gelesen."
             : overSsh ? "Über SSH wurde noch nichts gelesen." : OverSsh ? "Dafür muss SNMP oder SSH am Gerät eingeschaltet sein." : "Dafür muss SNMP am Gerät eingeschaltet sein.") : null;
         var found = new Findings(measure);
+        if (walk is not null) measure.ReadUtc = walk.AtUtc;
         await EvaluateAsync(reading, target, measure, found, ct);
         return found.Reading(Missing);
+    }
+
+    /// <summary>Feld eines Sensors, der auch Geräte liest, die nicht als Netzwerkgerät angelegt sind (ab 0.109.0). Dazu gehören die Felder aus <see cref="Access"/>.</summary>
+    private const string Address = "address";
+
+    /// <summary>Steht im Check nur die Adresse des Netzwerkgeräts und kein Zugang, gilt der Zugang, der am Netzwerkgerät eingetragen ist.</summary>
+    internal static bool IsSelf(string address, string? own, SensorInput input) => own is not null && address.Equals(own, StringComparison.OrdinalIgnoreCase) && Access(input) is null;
+
+    /// <summary>Adresse und Zugangsdaten stehen im Check. Gelesen wird über das Gerät selbst, bei einem Netzwerkgerät über das, das es überwacht.</summary>
+    private async Task<SensorReading?> RemoteAsync(string host, ServerTarget target, ServerMeasure measure, CancellationToken ct)
+    {
+        if ((target.Agent ?? target.Device?.Monitor) is not { } agent) return measure.Manual || measure.Last is null ? Readings.Missing("Es ist kein Gerät ausgewählt, das dieses hier überwacht.") : null;
+        if (Access(measure.Input) is not { } access) return Readings.Unclear(measure.Input.Text("snmp") == SnmpOptions.V3 ? "Für SNMP v3 fehlt der Benutzer." : "Für SNMP fehlt die Community.");
+        var remotes = target.Services.GetRequiredService<SnmpRemotes>();
+        var answer = measure.Manual ? await remotes.ReadAsync(agent, host, access, ct) : remotes.Take(measure.Check, agent, target.Id, host, access);
+        if (answer is null) return measure.Manual ? Readings.Unclear("Das Gerät, das misst, liest gerade schon andere aus. Bitte gleich noch einmal versuchen.") : null;
+        if (answer.Reading is null) return Readings.Unclear(answer.Error ?? "Das Gerät liefert keine Werte.");
+        var found = new Findings(measure);
+        measure.ReadUtc = answer.AtUtc;
+        await EvaluateAsync(answer.Reading, target, measure, found, ct);
+        // Bricht das Lesen ab, fehlt vielleicht genau das, worum es geht.
+        return found.Any || answer.Error is null ? found.Reading(Missing) : Readings.Unclear(answer.Error);
+    }
+
+    /// <summary>Zugang aus den Feldern snmp, port, community, user, auth, password, cipher und privacy. null = es fehlt etwas.</summary>
+    internal static SnmpAccess? Access(SensorInput input)
+    {
+        var port = (int)input.Number("port", 0) is > 0 and <= 65535 and var own ? own : SnmpOptions.DefaultPort;
+        if (input.Text("snmp") is not SnmpOptions.V3 and var version) return input.Text("community") is { Length: > 0 } community ? new(version == SnmpOptions.V1 ? version : SnmpOptions.V2, port, community) : null;
+        if (input.Text("user") is not { Length: > 0 } user) return null;
+        var (password, privacy) = (input.Text("password"), input.Text("privacy"));
+        var level = password.Length == 0 ? SnmpOptions.NoAuth : privacy.Length == 0 ? SnmpOptions.AuthOnly : SnmpOptions.AuthPriv;
+        return new(SnmpOptions.V3, port, null, user, level, level == SnmpOptions.NoAuth ? null : input.Text("auth"), level == SnmpOptions.NoAuth ? null : password, level == SnmpOptions.AuthPriv ? input.Text("cipher") : null, level == SnmpOptions.AuthPriv ? privacy : null);
     }
 
     protected abstract Task EvaluateAsync(SnmpReading r, ServerTarget target, ServerMeasure measure, Findings found, CancellationToken ct);
@@ -108,7 +143,9 @@ public sealed class ConditionSensor : WalkSensor
 
     protected override async Task EvaluateAsync(SnmpReading r, ServerTarget target, ServerMeasure measure, Findings found, CancellationToken ct)
     {
-        await RestartAsync(target.Data?.System?.UptimeSeconds ?? target.Data?.Tr064?.UptimeSeconds, target.DataUtc, target, measure, found, ct);
+        // Die Laufzeit in den Systemangaben zählt oft erst ab dem Start von SNMP. Nennt das Gerät seine eigene, gilt die.
+        if (SnmpFacts.Uptime(r) is { } running) await RestartAsync(running, measure.ReadUtc, target, measure, found, ct);
+        else await RestartAsync(target.Data?.System?.UptimeSeconds ?? target.Data?.Tr064?.UptimeSeconds, target.DataUtc, target, measure, found, ct);
         var load = target.Data?.Load;
         Load(load?.Cpu ?? SnmpFacts.Cpu(r), Memory(load) ?? SnmpFacts.Memory(r), load?.Temperature is { } own ? ("Gerät", own) : SnmpFacts.Temperatures(r) is { Count: > 0 } all ? all.MaxBy(t => t.Value) : null, found);
         Parts(load?.Parts?.Where(p => p.Kind is "fan" or "power").ToList() is { Count: > 0 } parts ? parts : SnmpFacts.Parts(r), found);
@@ -141,6 +178,14 @@ public sealed class ConditionSensor : WalkSensor
     {
         if (uptime is not { } up) return;
         var state = measure.Recall<State>();
+        await NoteAsync(state, up, at, target, measure, ct);
+        measure.Remember(state);
+        Restart(state, up, measure, found);
+    }
+
+    /// <summary>Merkt sich die Betriebszeit und ob das Gerät seit dem letzten Mal neu gestartet ist.</summary>
+    internal static async Task NoteAsync(State state, long up, DateTimeOffset? at, ServerTarget target, ServerMeasure measure, CancellationToken ct)
+    {
         if (state.Uptime is { } was && up < was && was < Wraps)
         {
             var then = (at ?? measure.Now).AddSeconds(-up);
@@ -148,10 +193,15 @@ public sealed class ConditionSensor : WalkSensor
             state.Restarted = await target.MaintainedAsync(then, ct) || await target.MaintainedAsync(then.AddMinutes(-1), ct) ? null : then;
         }
         state.Uptime = up;
-        measure.Remember(state);
+    }
+
+    /// <summary>Die Meldung bleibt eine Stunde stehen, sonst sähe sie niemand.</summary>
+    internal static bool Fresh(State state, ServerMeasure measure) => measure.Input.On("restart") && state.Restarted is { } since && measure.Now - since < TimeSpan.FromHours(1);
+
+    internal static void Restart(State state, long up, ServerMeasure measure, Findings found)
+    {
         found.Values["uptime"] = Math.Round(up / 86400.0, 2);
-        // Die Meldung bleibt eine Stunde stehen, sonst sähe sie niemand.
-        if (measure.Input.On("restart") && state.Restarted is { } since && measure.Now - since < TimeSpan.FromHours(1)) found.Bad(SensorStatus.Warning, $"Vor {NetworkDeviceFormat.Duration((long)(measure.Now - since).TotalSeconds)} neu gestartet");
+        if (Fresh(state, measure)) found.Bad(SensorStatus.Warning, $"Vor {NetworkDeviceFormat.Duration((long)(measure.Now - state.Restarted!.Value).TotalSeconds)} neu gestartet");
         else found.Good($"Betriebszeit {NetworkDeviceFormat.Duration(up)}");
     }
 
@@ -397,7 +447,7 @@ public sealed class FirmwareSensor : WalkSensor
     {
         var fact = Router(target) ?? Ssh(target) ?? SnmpFacts.Firmware(r);
         Evaluate(fact, measure, found);
-        await HolesAsync(target, $"{(r.Text(SnmpFacts.Synology + ".1.5.3.0") is null ? "" : "Synology ")}{target.Data?.System?.Description} {Model(target)}", fact?.Version, measure, found, ct);
+        await HolesAsync(target, $"{(r.Text(SnmpFacts.Synology + ".1.5.3.0") is not null ? "Synology " : WatchGuardFacts.Is(r) ? "WatchGuard " : "")}{target.Data?.System?.Description} {Model(target)}", fact?.Version, measure, found, ct);
     }
     protected override async Task<bool> RouterAsync(MikroTikState router, ServerTarget target, ServerMeasure measure, Findings found, CancellationToken ct)
     {

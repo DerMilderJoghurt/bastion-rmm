@@ -5,6 +5,7 @@ using Bastion.Sensors;
 using Bastion.Server.Discovery;
 using Bastion.Server.NetworkDevices;
 using Bastion.Server.NetworkDevices.MikroTik;
+using Bastion.Server.Snmp;
 using Bastion.Shared.Contracts;
 using Microsoft.EntityFrameworkCore;
 
@@ -87,16 +88,37 @@ internal static class Rows
 }
 
 /// <summary>VPN-Tunnel einer Firewall. Ohne Namen zählen nur Verbindungen zwischen Standorten (IPsec), ein ausgeschaltetes Notebook ist kein Fehler.</summary>
-public sealed class VpnSensor : IServerSensor
+public sealed class VpnSensor(ILogger<VpnSensor> logger) : WalkSensor
 {
-    public string Id => "vpn";
-    public async Task<SensorReading?> MeasureAsync(ServerTarget target, ServerMeasure measure, CancellationToken ct)
+    public override string Id => "vpn";
+    protected override string Missing => "Von diesem Gerät liegen keine VPN-Tunnel vor.";
+
+    /// <summary>Eine Firebox nennt nur bestehende Tunnel, und statt eines Namens die Adresse der Gegenstelle (ab 0.109.0).</summary>
+    protected override Task EvaluateAsync(SnmpReading r, ServerTarget target, ServerMeasure measure, Findings found, CancellationToken ct)
+    {
+        var peers = measure.Recall<WatchGuardPeers>();
+        Firebox(WatchGuardFacts.Tunnels(r), measure.ReadUtc, peers, measure, found, logger, target.Id);
+        measure.Remember(peers);
+        return Task.CompletedTask;
+    }
+    internal static void Firebox(IReadOnlyList<WatchGuardFacts.TunnelFact> tunnels, DateTimeOffset at, WatchGuardPeers peers, ServerMeasure measure, Findings found, ILogger logger, Guid device)
+    {
+        peers.Note(tunnels, at, logger, device);
+        var lost = peers.Lost(tunnels, WatchGuardSensor.Split(measure.Input.Text("names")));
+        if (tunnels.Count + lost.Count == 0) return;
+        foreach (var (peer, _) in lost) found.Bad(SensorStatus.Error, $"{peer}: getrennt");
+        (found.Values["down"], found.Values["up"]) = (lost.Count, tunnels.Count);
+        found.Good(tunnels.Count == 1 ? $"{tunnels[0].Peer} verbunden" : $"{tunnels.Count} Tunnel verbunden");
+    }
+
+    public override async Task<SensorReading?> MeasureAsync(ServerTarget target, ServerMeasure measure, CancellationToken ct)
     {
         var router = await target.RouterAsync(ct);
+        if (router is null && target.Network && await target.WalkAsync(ct) is { } walk && WatchGuardFacts.Is(walk)) return await base.MeasureAsync(target, measure, ct);
         if (!measure.Manual && (router is null ? target.DataUtc : target.RouterUtc) is { } at && measure.Last >= at) return null;
         var all = router is not null ? [.. RosFacts.Tunnels(router).Select(t => (t.Name, t.Fixed, Tunnel: t.Other, t.State, t.Up))]
             : (await target.RowsAsync("opn.vpn", ct)).Select(r => (Name: Rows.Text(r, "title"), Fixed: Rows.Text(r, "kind").Contains("ipsec", StringComparison.OrdinalIgnoreCase), Tunnel: Rows.Text(r, "tunnel"), State: Rows.Text(r, "state"), Up: Rows.Text(r, "tone") == "ok")).ToList();
-        if (all.Count == 0) return Readings.Missing("Von diesem Gerät liegen keine VPN-Tunnel vor.");
+        if (all.Count == 0) return Readings.Missing(Missing);
         var names = measure.Input.Text("names").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         var list = names.Length == 0 ? all.Where(v => v.Fixed).ToList() : [.. all.Where(v => names.Contains(v.Name, StringComparer.OrdinalIgnoreCase) || names.Contains(v.Tunnel, StringComparer.OrdinalIgnoreCase))];
         var found = new Findings(measure);

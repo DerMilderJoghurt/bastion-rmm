@@ -26,7 +26,9 @@ public sealed partial class SnmpWalks(IServiceScopeFactory scopes, AgentActionSe
         public required Guid Id, Agent;
         public required int Max;
         public required bool Vendor;
-        public required AuditTarget Target;
+        public AuditTarget? Target;
+        /// <summary>Wartet jemand auf die Werte selbst, landen sie nur dort (ab 0.109.0).</summary>
+        public TaskCompletionSource<(IReadOnlyList<SnmpValueDto> Values, string? Error)>? Waiting;
         public required Guid? UserId;
         public required string User, Ip;
         public required DateTimeOffset Started;
@@ -87,6 +89,33 @@ public sealed partial class SnmpWalks(IServiceScopeFactory scopes, AgentActionSe
         if (answer.Ok) return null;
         _runs.TryRemove(new(device.Id, run));
         return answer.Message;
+    }
+
+    /// <summary>Liest ein Gerät, das nicht als Netzwerkgerät angelegt ist, für einen Check (ab 0.109.0). Gespeichert wird davon hier nichts.</summary>
+    /// <returns>null = der Agent liest gerade schon zu viel, dann später noch einmal. Mit Fehler sind die Werte unvollständig oder leer.</returns>
+    public async Task<(IReadOnlyList<SnmpValueDto> Values, string? Error)?> ReadAsync(AgentEntity agent, string host, SnmpAccess access, CancellationToken ct)
+    {
+        if (!AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.SnmpWalkMinVersion)) return ([], $"Das Gerät, das misst, braucht mindestens Agent {AgentFeatures.SnmpWalkMinVersion}, installiert ist {agent.AgentVersion}.");
+        if (_runs.Values.Count(r => r.Agent == agent.Id) >= PerAgent || _runs.Count >= Together) return null;
+        var (id, now) = (Guid.NewGuid(), time.GetUtcNow());
+        var waiting = new TaskCompletionSource<(IReadOnlyList<SnmpValueDto>, string?)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var max = AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.SnmpWalkMoreMinVersion) ? SnmpTypes.MaxCount : SnmpTypes.FormerMaxCount;
+        var run = new Run { Id = id, Agent = agent.Id, Max = max, Vendor = true, UserId = null, User = "Bastion", Ip = "", Started = now, Last = now, Automatic = true, Waiting = waiting };
+        _runs[id] = run;
+        try
+        {
+            var order = new SnmpWalkOrder(id, id, host, access, max, true);
+            var answer = await actions.RunAsync(agent.Id, AgentActions.SnmpWalk, new Dictionary<string, string> { ["op"] = "start", ["order"] = JsonSerializer.Serialize(order) }, "Bastion", ct);
+            if (!answer.Ok) return ([], answer.Message);
+            while (await Task.WhenAny(waiting.Task, Task.Delay(TimeSpan.FromSeconds(5), time, ct)) != waiting.Task)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (time.GetUtcNow() - run.Last > Silence) return ([], "Das Gerät, das misst, hat sich nicht mehr gemeldet.");
+            }
+            return await waiting.Task;
+        }
+        // Kennt der Server den Lauf nicht mehr, hört der Agent beim nächsten Teil auf.
+        finally { run.Stopped = true; _runs.TryRemove(id, out _); }
     }
 
     // ---- Von selbst (ab 0.76.1) ----
@@ -156,6 +185,7 @@ public sealed partial class SnmpWalks(IServiceScopeFactory scopes, AgentActionSe
         if (!part.Finished) return true;
         if (!_runs.TryRemove(new(part.Device, run))) return false;
         var error = string.IsNullOrWhiteSpace(part.Error) ? null : AgentHub.Clip(part.Error.Trim(), 500);
+        if (run.Waiting is { } waiting) { waiting.TrySetResult((run.Values, error)); return true; }
         var count = run.Values.Count;
         // Gar nichts gelesen: Der vorige Stand ist mehr wert.
         if (count > 0)
@@ -175,7 +205,7 @@ public sealed partial class SnmpWalks(IServiceScopeFactory scopes, AgentActionSe
 
     private async Task AuditAsync(Run run, string details, string? error)
     {
-        if (run.Automatic) return;
+        if (run.Automatic || run.Target is null) return;
         await using var scope = scopes.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<AuditLog>().WriteAsAsync(run.UserId, run.User, "netdevice.snmpwalk", run.Target, details, CancellationToken.None, error, ip: run.Ip);
     }

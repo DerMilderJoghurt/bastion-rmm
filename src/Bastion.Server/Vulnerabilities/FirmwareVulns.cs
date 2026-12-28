@@ -15,6 +15,9 @@ public static partial class FirmwareVulns
     internal static readonly IReadOnlySet<string> Vendors = new HashSet<string>
         { "mikrotik", "qnap", "synology", "avm", "opnsense", "netgate", "pfsense", "draytek", "fortinet", "sophos", "ui", "ubnt", "zyxel", "tp_link", "lancom_systems", "securepoint" };
 
+    /// <summary>Nur CVE.org nennt bei Fireware jede Reihe mit eigener Grenze, deshalb steht der Hersteller nicht unter <see cref="Vendors"/>.</summary>
+    private const string WatchGuard = "watchguard";
+
     [GeneratedRegex(@"\d+(?:\.\d+)+(?:-\d+)?")] private static partial Regex Dotted();
     [GeneratedRegex(@"(\d+\.\d+(?:\.\d+)?)(?:-(\d+))?(?: Update (\d+))?", RegexOptions.IgnoreCase)] private static partial Regex Dsm();
     [GeneratedRegex(@"\b(Vigor\s?\d{3,4}\w*)", RegexOptions.IgnoreCase)] private static partial Regex Vigor();
@@ -35,9 +38,20 @@ public static partial class FirmwareVulns
         if (Is("OPNsense")) return ([("opnsense", "opnsense")], number);
         if (Is("pfSense")) return ([("netgate", "pfsense"), ("netgate", "pfsense_plus"), ("pfsense", "pfsense")], number);
         if (Is("FRITZ!")) return ([("avm", "fritz_os")], number);
+        if (Is("WatchGuard") || Is("Fireware")) return ([(WatchGuard, "fireware_os")], number);
         if (Is("FortiGate") || Is("FortiOS")) return ([("fortinet", "fortios")], number);
         if (Vigor().Match(device) is { Success: true } v) { var model = VulnNames.Key(v.Value.Replace(" ", "", StringComparison.Ordinal)); return ([("draytek", model + "_firmware"), ("draytek", model)], number); }
         return null;
+    }
+
+    /// <summary>
+    /// Ältere Fireboxen bekommen Updates in einer eigenen Reihe, etwa 12.5.13 für T15 und T35, während für alle anderen erst 12.11.4 hilft. Beide Angaben stehen nebeneinander,
+    /// und nach der zweiten wäre 12.5.13 noch betroffen. Nennt die Quelle für die eigene Reihe eine Version, die drauf ist, ist die Lücke zu.
+    /// </summary>
+    internal static bool FixedInTrain(IEnumerable<VulnMatcher.Range> ranges, string version)
+    {
+        static string Train(string v) => string.Join('.', v.Split('.').Take(2));
+        return ranges.Any(r => r is { To: { } to, ToInclusive: false } && Train(to) == Train(version) && VersionOrder.Compare(VersionOrder.General, version, to) >= 0);
     }
 
     /// <returns>null = Bastion kennt die Firmware nicht oder hat noch keine Daten dazu.</returns>
@@ -50,6 +64,7 @@ public static partial class FirmwareVulns
         var products = known.Names.Select(n => n.Product).Distinct().ToArray();
         var rows = await db.VulnRanges.AsNoTracking().Where(r => products.Contains(r.Product) && ids.Contains(r.Feed))
             .Select(r => new VulnMatcher.Range(r.Feed, r.Cve, r.Vendor, r.Product, r.From, r.FromExclusive, r.To, r.ToInclusive, r.Note, 0, null, null)).ToListAsync(ct);
+        if (known.Names[0].Vendor == WatchGuard) rows = [.. rows.GroupBy(r => r.Cve).Where(g => !FixedInTrain(g, known.Version)).SelectMany(g => g)];
         var target = new VulnMatcher.Target("firmware", device, device, version, null, "os", null, null, known.Version, "", null, [.. known.Names.Select(n => new KnownPrograms.Candidate(n.Vendor, n.Product))], true, 0);
         if (VulnMatcher.Match(target, rows.ToLookup(r => r.Product), VulnMatcher.Trust(feeds)) is not { } hit) return [];
         var cves = hit.Ranges.Select(r => r.Cve).ToArray();

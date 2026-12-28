@@ -17,6 +17,7 @@ public sealed record PackageTemplate(string Key, string Name, string Hint, IRead
         new("empty", "Leer", "Ohne Checks anfangen", []),
         new("mikrotik", "MikroTik-Router", "Zustand, Anschlüsse, Internet, VPN, Firmware und Sicherheit", [new("condition"), new("interface"), new("internet"), Line, new("consumers"), new("vpn"), new("firmware"), new("addresses"), new("security")]),
         new("opnsense", "OPNsense und andere Firewalls", "Zustand, Speicher, Anschlüsse, Internet, VPN, Zertifikat und Sicherheit", [new("condition"), new("storage"), new("interface"), new("internet"), Line, new("consumers"), new("vpn"), new("firmware"), new("certificate", "Zertifikat der Weboberfläche"), new("addresses"), new("security")]),
+        new("watchguard", "WatchGuard Firebox", "Auslastung, VPN, FireCluster, Lizenz, Signaturen, Anschlüsse, Internet und Firmware", [new("watchguard"), new("interface"), Line, new("consumers"), new("firmware"), new("addresses")]),
         new("nas", "NAS (QNAP, Synology und andere)", "Zustand, Festplatten, RAID, freier Platz und Firmware", [new("condition"), new("storage"), new("interface"), new("firmware"), new("security")]),
         new("switch", "Switch", "Anschlüsse, Schleifen, PoE, Lüfter und Netzteile", [new("condition"), new("interface"), new("switch"), new("portdevices"), new("firmware"), new("security")]),
         new("ups", "USV", "Akku, Restlaufzeit, Last und Netzausfall", [new("ups")]),

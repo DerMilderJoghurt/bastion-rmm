@@ -16,6 +16,7 @@ internal static class DemoNetworkDevices
         public Guid Id { get; } = DemoData.Id("network:" + Name);
         public string Ip => $"10.{20 + Site}.10.{Host}";
         public string Mac => $"02:00:5E:{Site:X2}:01:{Host:X2}";
+        public bool Firebox => Kind == "firewall";
         public bool Snmp => !Router && !Ssh && !MikroTik && !Vmware && Kind is not ("camera" or "phone");
     }
 
@@ -24,20 +25,20 @@ internal static class DemoNetworkDevices
 
     private static readonly Spec[] All =
     [
-        new("Firewall Hannover", 0, "firewall", 1, "Beispiel Firewall 200", [("WAN", G, 84 * M), ("LAN", 10 * G, 160 * M), ("Gäste", G, 9 * M), ("VPN", G, 12 * M)]),
+        new("Firewall Hannover", 0, "firewall", 1, "WatchGuard Firebox M290", [("WAN", G, 84 * M), ("LAN", 10 * G, 160 * M), ("Gäste", G, 9 * M), ("VPN", G, 12 * M)]),
         new("Switch Serverraum", 0, "switch", 2, "Beispiel Switch 24G", Switch(19)), new("Switch Halle", 0, "switch", 3, "Beispiel Switch 24G", Switch(8), Notes: "Hängt über der Schaltwarte, Leiter nötig."),
         new("WLAN Büro", 0, "accesspoint", 5, "Beispiel Access Point 6E", [("eth0", 2 * G + 500 * M, 42 * M), ("wifi0", G, 31 * M), ("wifi1", G, 11 * M)]),
         new("USV Serverraum", 0, "ups", 7, "Beispiel USV 3000", [("eth0", 100 * M, 2000)]), new("Drucker Verwaltung", 0, "printer", 40, "Beispiel Farbdrucker 4500", [("eth0", G, 300_000)], Web: 80),
         new("NAS Archiv", 0, "nas", 8, "Beispiel NAS 8-Bay", [("bond0", 2 * G, 210 * M)]),
         new("HAN-VC-01", 0, "hypervisor", 20, "VMware vCenter Server", [], Vmware: true), new("HAN-ESX-01", 0, "hypervisor", 21, "Beispiel Systems Rack Server R2 G10", [], Vmware: true), new("DO-ESX-01", 5, "hypervisor", 23, "Beispiel Systems Tower Server T1", [], Vmware: true, Notes: "Einzelner Host ohne vCenter."),
-        new("Firewall Kanzlei", 2, "firewall", 1, "Beispiel Firewall 100", [("WAN", G, 22 * M), ("LAN", G, 35 * M)]), new("Switch Kanzlei", 2, "switch", 2, "Beispiel Switch 24G", Switch(14)),
+        new("Firewall Kanzlei", 2, "firewall", 1, "WatchGuard Firebox T45", [("WAN", G, 22 * M), ("LAN", G, 35 * M)]), new("Switch Kanzlei", 2, "switch", 2, "Beispiel Switch 24G", Switch(14)),
         new("NAS Kanzlei", 2, "nas", 8, "Beispiel NAS 4-Bay", [("eth0", G, 38 * M), ("eth1", G, 4 * M)], Ssh: true, Notes: "Hat kein SNMP, Bastion liest es per SSH."),
         new("Drucker Empfang", 2, "printer", 40, "Beispiel Farbdrucker 4500", [("eth0", G, 210_000)], Web: 80),
         new("Router Lager", 1, "router", 1, "MikroTik RB4011iGS+", [], MikroTik: true, Notes: "Älteres RouterOS, hier geht nur SSH."), new("Router Hotel", 3, "router", 1, "MikroTik hAP ax³", [], MikroTik: true), new("WLAN Lobby", 3, "accesspoint", 5, "Beispiel Access Point 6E", [("eth0", G, 66 * M), ("wifi0", G, 64 * M)]),
         new("WLAN Etage 2", 3, "accesspoint", 6, "Beispiel Access Point 6E", [("eth0", G, 0), ("wifi0", G, 0)], Online: false, Notes: "Netzteil getauscht, meldet sich gelegentlich ab."), new("Kamera Parkplatz", 3, "camera", 60, "Beispiel Kamera 4K", []),
         new("Anzeige Rezeption", 3, "display", 61, "Beispiel Display 55", [("eth0", 100 * M, 0)], Online: false, Web: 80, Ping: false, Notes: "Lässt sich nicht anpingen, Bastion fragt es über SNMP ab."),
         new("Router Praxis", 4, "router", 1, "Beispiel-Box 7690", [], Router: true), new("Drucker Praxis", 4, "printer", 40, "Beispiel Laserdrucker 2400", [("eth0", 100 * M, 90_000)], Web: 80),
-        new("Firewall Dortmund", 5, "firewall", 1, "Beispiel Firewall 400", [("WAN1", 10 * G, 380 * M), ("WAN2", G, 0), ("LAN", 10 * G, 910 * M), ("DMZ", 10 * G, 140 * M)]), new("Core-Switch", 5, "switch", 2, "Beispiel Switch 48X", Switch(22)),
+        new("Firewall Dortmund", 5, "firewall", 1, "WatchGuard Firebox M390", [("WAN1", 10 * G, 380 * M), ("WAN2", G, 0), ("LAN", 10 * G, 910 * M), ("DMZ", 10 * G, 140 * M)]), new("Core-Switch", 5, "switch", 2, "Beispiel Switch 48X", Switch(22)),
         new("DO-PVE-01 Fernwartung", 5, "bmc", 9, "Beispiel Fernwartungskarte", [("eth0", G, 40_000)]), new("Telefonanlage", 5, "pbx", 12, "Beispiel PBX", [("eth0", G, 3 * M)]),
         new("Router Kassel", 6, "router", 1, "Beispiel-Box 7690", [], Router: true), new("Router München", 7, "router", 1, "Beispiel-Box 5690", [], Router: true),
         new("Router Backstube", 8, "router", 1, "Beispiel-Box 7590", [], Router: true), new("Router Berlin", 9, "router", 1, "Beispiel-Box 5690", [], Router: true), new("Drucker Pläne A1", 9, "printer", 41, "Beispiel Plotter A1", [("eth0", G, 120_000)], Web: 80),
@@ -106,7 +107,7 @@ internal static class DemoNetworkDevices
 
     private static NetworkDeviceData Read(Spec s, DateTimeOffset now)
     {
-        var system = new SnmpSystemDto(s.Name.Replace(' ', '-'), $"{s.Model}, Firmware 4.{s.Host}.2", (long)(now - Start).TotalSeconds % 11_000_000, "technik@systemhaus.example", DemoData.Places[s.Site].City, "1.3.6.1.4.1.99999.1." + s.Host, now);
+        var system = new SnmpSystemDto(s.Name.Replace(' ', '-'), s.Firebox ? s.Model.Split(' ')[^1] : $"{s.Model}, Firmware 4.{s.Host}.2", (long)(now - Start).TotalSeconds % 11_000_000, "technik@systemhaus.example", DemoData.Places[s.Site].City, (s.Firebox ? "1.3.6.1.4.1.3097.1.5." : "1.3.6.1.4.1.99999.1.") + s.Host, now);
         if (s.Router) return new(null, [], Router(s, now));
         if (s.Ssh || s.MikroTik)
         {
@@ -142,9 +143,10 @@ internal static class DemoNetworkDevices
     }
 
     /// <summary>Alle SNMP-Werte in der Form der Standard-MIBs.</summary>
-    public static List<SnmpValueDto> Walk(Guid device, DateTimeOffset now)
+    /// <param name="host">Adresse, wenn ein Check das Gerät liest, ohne dass es als Netzwerkgerät gemeint ist.</param>
+    public static List<SnmpValueDto> Walk(Guid device, DateTimeOffset now, string? host = null)
     {
-        if (All.FirstOrDefault(s => s.Id == device) is not { } s) return [];
+        if ((All.FirstOrDefault(s => s.Id == device) ?? All.FirstOrDefault(s => s.Ip == host)) is not { } s) return [];
         var data = Read(s, now);
         if (data.System is not { } sys) return [];
         const string mib = "1.3.6.1.2.1.";
@@ -175,10 +177,37 @@ internal static class DemoNetworkDevices
             list.AddRange([new(mib + "33.1.1.1.0", SnmpTypes.Text, "Beispiel"), new(mib + "33.1.1.2.0", SnmpTypes.Text, s.Model), new(mib + "33.1.2.1.0", SnmpTypes.Integer, "2"), new(mib + "33.1.2.3.0", SnmpTypes.Integer, "46"), new(mib + "33.1.2.4.0", SnmpTypes.Integer, "100"), new(mib + "33.1.2.7.0", SnmpTypes.Integer, "24")]);
         if (s.Kind == "printer")
             list.AddRange([new(mib + "43.5.1.1.16.1", SnmpTypes.Text, s.Model), new(mib + "43.10.2.1.4.1.1", SnmpTypes.Counter, "48213"), new(mib + "43.11.1.1.6.1.1", SnmpTypes.Text, "Toner Schwarz"), new(mib + "43.11.1.1.8.1.1", SnmpTypes.Integer, "100"), new(mib + "43.11.1.1.9.1.1", SnmpTypes.Integer, "23")]);
+        if (s.Firebox) list.AddRange(Firebox(s, sys, now));
         // Werte, für die erst die MIB des Herstellers Namen bringt.
         if (s.Kind == "nas")
             for (var disk = 0; disk < 8; disk++)
                 list.AddRange([new($"1.3.6.1.4.1.6574.2.1.1.2.{disk}", SnmpTypes.Text, $"Disk {disk + 1}"), new($"1.3.6.1.4.1.6574.2.1.1.5.{disk}", SnmpTypes.Integer, "1"), new($"1.3.6.1.4.1.6574.2.1.1.6.{disk}", SnmpTypes.Integer, (31 + disk % 4).ToString())]);
+        return list;
+    }
+
+    /// <summary>Was eine WatchGuard Firebox über sich verrät, siehe WatchGuardFacts. In Dortmund laufen zwei als FireCluster, dort läuft bald die Lizenz ab.</summary>
+    private static IEnumerable<SnmpValueDto> Firebox(Spec s, SnmpSystemDto sys, DateTimeOffset now)
+    {
+        const string root = "1.3.6.1.4.1.3097.";
+        static string When(DateTimeOffset t) => t.UtcDateTime.ToString("ddd, MMM dd yyyy hh:mm:ss tt", System.Globalization.CultureInfo.InvariantCulture);
+        static string Clock(DateTimeOffset t) => t.UtcDateTime is var u ? $"{u.Year:X4}{u.Month:X2}{u.Day:X2}{u.Hour:X2}{u.Minute:X2}{u.Second:X2}002B0000" : "";
+        var (cluster, busy) = (s.Site == 5, Rate(100, s.Site, now) / 100);
+        List<SnmpValueDto> list =
+        [
+            new("1.3.6.1.2.1.25.1.1.0", SnmpTypes.Ticks, (sys.UptimeSeconds * 100).ToString()!), new("1.3.6.1.4.1.2021.4.5.0", SnmpTypes.Integer, "4008000"), new("1.3.6.1.4.1.2021.4.6.0", SnmpTypes.Integer, (1_900_000 - s.Site * 90_000).ToString()),
+            new("1.3.6.1.4.1.2021.4.14.0", SnmpTypes.Integer, "120000"), new("1.3.6.1.4.1.2021.4.15.0", SnmpTypes.Integer, "340000"),
+            new(root + "6.1.1.0", SnmpTypes.Hex, Clock(now)), new(root + "6.1.3.0", SnmpTypes.Text, $"<gav_version:2026122>({When(now.AddHours(-3))})"), new(root + "6.1.4.0", SnmpTypes.Text, $"<ips_version:18.454>({When(now.AddDays(-5))})"),
+            new(root + "6.1.5.0", SnmpTypes.Text, $"<feature key>(SUPPORT: {When(now.Date.AddDays(cluster ? 43 : 520 + s.Site * 40).AddSeconds(-1))})"),
+            new(root + "6.3.1.0", SnmpTypes.Text, "<sysa:2026.5.2.B755029>  <sysb:2025.1.1.B723057>"), new(root + "6.3.78.0", SnmpTypes.Counter64, ((int)(1400 * busy) + 300).ToString()), new(root + "6.3.80.0", SnmpTypes.Counter64, ((int)((cluster ? 4100 : 380) * busy) + 60).ToString()),
+            new(root + "6.6.1.0", SnmpTypes.Integer, cluster ? "1" : "0"),
+        ];
+        foreach (var (peer, i) in new[] { "198.51.100.20", "203.0.113.77", "203.0.113.12" }.Take(cluster ? 3 : 2).Select((p, i) => (p, i)))
+            list.AddRange([new($"{root}5.1.1.2.1.3.{i}", SnmpTypes.Address, peer), new($"{root}5.1.1.2.1.6.{i}", SnmpTypes.Counter64, (8_400_000L / (i + 1) * (s.Site + 1)).ToString()), new($"{root}5.1.1.2.1.7.{i}", SnmpTypes.Counter64, (3_100_000L / (i + 1) * (s.Site + 1)).ToString()),
+                new($"{root}6.5.1.2.1.3.{i}", SnmpTypes.Address, peer), new($"{root}6.5.1.2.1.6.{i}", SnmpTypes.Hex, Clock(now.AddDays(-9 + 3 * i).AddMinutes(-47 * i)))]);
+        if (cluster)
+            foreach (var (from, id, role, ports) in new[] { (2, "80DA00000001", 3, 100), (8, "80DA00000002", 2, 50) })
+                list.AddRange([new($"{root}6.6.{from}.0", SnmpTypes.Text, id), new($"{root}6.6.{from + 1}.0", SnmpTypes.Integer, role.ToString()), new($"{root}6.6.{from + 2}.0", SnmpTypes.Integer, "100"), new($"{root}6.6.{from + 3}.0", SnmpTypes.Integer, "0"),
+                    new($"{root}6.6.{from + 4}.0", SnmpTypes.Integer, ports.ToString()), new($"{root}6.6.{from + 5}.0", SnmpTypes.Integer, "100")]);
         return list;
     }
 
