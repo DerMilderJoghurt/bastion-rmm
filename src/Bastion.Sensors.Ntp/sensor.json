@@ -1,0 +1,69 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "ntp",
+  "name": "NTP-Synchronisation",
+  "version": "1.0.0",
+  "minServer": "0.76.0",
+  "minAgent": "0.91.0",
+  "entry": "Bastion.Sensors.Ntp.NtpSensor",
+  "category": "Netzwerk",
+  "description": "Vergleicht die Uhr des Geräts mit einem Zeitserver und warnt, wenn sie abweicht. Die Uhr stellt er nicht.",
+  "icon": "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2",
+  "tags": ["NTP"],
+  "intervalSeconds": 3600,
+  "timeoutSeconds": 60,
+  "liveSeconds": 30,
+  "subject": "address",
+  "fields": [
+    { "key": "address", "label": "Zeitserver", "type": "host", "required": true, "default": "ptbtime1.ptb.de", "placeholder": "zum Beispiel 192.0.2.1 oder server.example.com", "hint": "Ab Werk der Zeitserver der PTB. In einer Domäne am besten der Domänencontroller. Das Gerät muss ihn über UDP-Port 123 erreichen." },
+    { "key": "timeout", "label": "Zeitlimit je Anfrage", "type": "number", "default": "3000", "min": 100, "max": 10000, "unit": "ms", "hint": "Bastion fragt bis zu dreimal. Bleibt jede Antwort aus, ist das Ergebnis „Unbekannt“." }
+  ],
+  "values": [
+    { "key": "offset", "label": "Abweichung", "unit": "s", "decimals": 3 },
+    { "key": "delay", "label": "Antwortzeit", "unit": "ms", "decimals": 1 },
+    { "key": "stratum", "label": "Stratum" }
+  ],
+  "limits": [
+    { "key": "offsetWarning", "label": "Warnung ab Abweichung", "value": "offset", "level": "warning", "default": 10, "min": 0.01, "max": 86400 },
+    { "key": "offsetError", "label": "Kritisch ab Abweichung", "value": "offset", "level": "error", "default": 60, "min": 0.01, "max": 86400 }
+  ],
+  "view": {
+    "title": "Abweichung",
+    "main": "offset",
+    "lines": [ { "value": "offset", "label": "Abweichung" } ],
+    "tiles": [
+      { "label": "Letzte", "value": "offset", "of": "last" },
+      { "label": "Ø (Zeitraum)", "value": "offset", "of": "avg" },
+      { "label": "Max (Zeitraum)", "value": "offset", "of": "max" },
+      { "label": "Antwortzeit", "value": "delay", "of": "avg" }
+    ]
+  },
+  "texts": {
+    "en": {
+      "NTP-Synchronisation": "NTP synchronization",
+      "Netzwerk": "Network",
+      "Vergleicht die Uhr des Geräts mit einem Zeitserver und warnt, wenn sie abweicht. Die Uhr stellt er nicht.": "Compares the device clock with a time server and warns when it is off. It does not set the clock.",
+      "Zeitserver": "Time server",
+      "zum Beispiel 192.0.2.1 oder server.example.com": "for example 192.0.2.1 or server.example.com",
+      "Ab Werk der Zeitserver der PTB. In einer Domäne am besten der Domänencontroller. Das Gerät muss ihn über UDP-Port 123 erreichen.": "By default the time server of PTB, Germany's national metrology institute. In a domain, preferably the domain controller. The device must reach it on UDP port 123.",
+      "Zeitlimit je Anfrage": "Timeout per request",
+      "Bastion fragt bis zu dreimal. Bleibt jede Antwort aus, ist das Ergebnis „Unbekannt“.": "Bastion asks up to three times. If there is no reply at all, the result is “Unknown”.",
+      "Abweichung": "Offset",
+      "Antwortzeit": "Response time",
+      "Stratum": "Stratum",
+      "Warnung ab Abweichung": "Warning from offset",
+      "Kritisch ab Abweichung": "Critical from offset",
+      "Letzte": "Latest",
+      "Ø (Zeitraum)": "Avg (period)",
+      "Max (Zeitraum)": "Max (period)",
+      "Uhr geht {0} vor, verglichen mit {1}": "Clock is {0} fast compared with {1}",
+      "Uhr geht {0} nach, verglichen mit {1}": "Clock is {0} slow compared with {1}",
+      "Uhr geht genau, verglichen mit {0}": "Clock is exact compared with {0}",
+      "Der Zeitserver {0} lehnt die Anfrage ab": "The time server {0} rejects the request",
+      "Der Zeitserver {0} hat selbst keine verlässliche Zeit": "The time server {0} has no reliable time itself",
+      "Der Zeitserver {0} antwortet nicht": "The time server {0} does not respond",
+      "Der Name {0} ließ sich nicht auflösen": "The name {0} could not be resolved"
+    }
+  }
+}

@@ -25,7 +25,7 @@ Bei „nein“ nicht einfach anfangen: Grund nennen, eine Lösung vorschlagen, d
 
 ## Was unverändert bleibt
 
-- Alles in `src/Bastion.Server/`, auch `<Version>`, `Bastion.Server.csproj`, `Languages/en.json` und Migrationen. Einzige Ausnahme: `Sensors/plans.json`, falls sich der Text einer Vorschau ändern soll. Vorhandene Sensoren blendet Bastion dort selbst aus.
+- Alles in `src/Bastion.Server/`, auch `<Version>`, `Bastion.Server.csproj`, `Languages/en.json` und Migrationen. Zwei Ausnahmen, beide ohne neue Server-Version: `AgentVersion` in `Demo/DemoInventory.cs` muss zu `AgentVersion.props` passen (ein Test verlangt es), und `Sensors/plans.json`, falls sich der Text einer Vorschau ändern soll. Vorhandene Sensoren blendet Bastion dort selbst aus.
 - `Dockerfile`: Der neue Sensor kommt nicht ins Image.
 - `src/Bastion.Shared/`: Der Sensor läuft in schon installierten Agents mit deren `Bastion.Shared`. Nur benutzen, was es dort in der Version aus `minAgent` schon gab.
 - Der Server kennt den Sensor nicht beim Namen: keine Sonderfälle nach `id`, keine Vorlage, keine Demo-Daten. Das kann später mit einem normalen Server-Release kommen.
@@ -63,7 +63,7 @@ dotnet build src/Bastion.Sensors.<Name> -v q 2>&1 | tail -15
 dotnet test tests/Bastion.Tests --filter "FullyQualifiedName~Sensor" 2>&1 | tail -20
 (cd src/Bastion.Agent.Go && go vet ./... && go test ./unix/checks/... 2>&1 | tail -20)
 ./.github/scripts/agent-version.sh
-git status --short src/Bastion.Server src/Bastion.Shared Dockerfile   # muss leer sein, außer plans.json
+git status --short src/Bastion.Server src/Bastion.Shared Dockerfile   # nur DemoInventory.cs, höchstens noch plans.json
 ```
 
 ## Veröffentlichen

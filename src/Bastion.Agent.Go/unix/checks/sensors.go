@@ -45,10 +45,10 @@ func (i input) number(key string, usual float64) float64 {
 type measure func(ctx context.Context, in input) Reading
 
 // builtIn sind die Sensoren dieses Agents. Ein neuer im Katalog des Servers braucht hier ein Gegenstück.
-var builtIn = map[string]measure{"ping": ping, "line": line, "service": service, "certificate": certificate, "dns": dns, "dhcp": dhcp, "hardware": hardware}
+var builtIn = map[string]measure{"ping": ping, "line": line, "service": service, "certificate": certificate, "dns": dns, "dhcp": dhcp, "hardware": hardware, "ntp": ntp}
 
 // builtInVersion ist die Fassung aus der sensor.json, der die eingebauten entsprechen. Ein Test vergleicht beide.
-var builtInVersion = map[string]string{"ping": "1.0.0", "line": "1.0.0", "service": "1.0.0", "certificate": "1.0.0", "dns": "1.0.0", "dhcp": "1.0.0", "hardware": "1.2.0"}
+var builtInVersion = map[string]string{"ping": "1.0.0", "line": "1.0.0", "service": "1.0.0", "certificate": "1.0.0", "dns": "1.0.0", "dhcp": "1.0.0", "hardware": "1.2.0", "ntp": "1.0.0"}
 
 // hardware fragt die Fernwartungskarte eines Servers, siehe unix/bmc.
 func hardware(ctx context.Context, in input) Reading {
