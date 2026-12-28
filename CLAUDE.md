@@ -41,6 +41,7 @@ Gar nicht lesen oder durchsuchen: `Data/Migrations/` (28 MB, erzeugt), `wwwroot/
 - **Neuer Seiten-Handler:** Zeile in `Api/Operations/` oder begründeter Eintrag in `Api/ApiLeftOut.cs`.
 - **Neue Einstellungsseite:** ins Einstellungsmenü, mit eigenem Recht.
 - **Neuer Inventarbereich:** Beispieldaten in `Demo/`.
+- **Neuer Sensor:** zuerst `docs/SENSOREN.md` lesen. Er kommt als eigenes Paket, ohne Änderung und ohne Update am Server.
 - **Neue Agent-Funktion:** Mindestversion in `AgentFeatures.cs`. Ältere Agents müssen weiter funktionieren.
 - **Windows und Unix:** Agent-Funktionen gibt es oft doppelt (C# und Go). Prüfen, ob beide betroffen sind.
 - **Datenbank:** Migration mit `dotnet ef` erzeugen, von Hand höchstens Datenübernahme per `migrationBuilder.Sql` ergänzen.
