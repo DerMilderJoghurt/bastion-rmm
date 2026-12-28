@@ -124,7 +124,8 @@ public sealed partial class SensorSource(IServiceScopeFactory scopes, IHttpClien
         return added.Count == 0 && plans is null && problem is not null ? throw problem : (added, plans);
     }
 
-    [GeneratedRegex(@"^bastion-sensor-([a-z][a-z0-9-]{1,31})-(\d{1,4}\.\d{1,4}\.\d{1,4})\.bastion-sensor\z")] private static partial Regex FileName();
+    /// <summary>Sensoren, die der Server ausführt, heißen „bastion-server-sensor-…“. Server vor der 0.110.0 können sie nicht laden und übersehen sie so.</summary>
+    [GeneratedRegex(@"^bastion-(?:server-)?sensor-([a-z][a-z0-9-]{1,31})-(\d{1,4}\.\d{1,4}\.\d{1,4})\.bastion-sensor\z")] private static partial Regex FileName();
 
     [GeneratedRegex(@"^bastion-plans-(\d{1,4}\.\d{1,4}\.\d{1,4})\.bastion-plans\z")] private static partial Regex PlansName();
 

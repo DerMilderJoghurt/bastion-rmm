@@ -51,7 +51,7 @@ public sealed class OwnUploads(TlsOptions tls, OwnFiles files, OwnSettings setti
         OwnUpload upload = new(id, user, clean, size, Path.Combine(Folder, id.ToString("N")), time.GetUtcNow());
         await File.WriteAllBytesAsync(upload.Path, [], ct);
         _open[id] = upload;
-        logger.LogInformation("Eigene Pakete: {User} lädt „{Name}“ mit {Size} hoch", user, clean, OwnFiles.Size(size));
+        logger.LogInformation("Eigene Pakete: {User} lädt „{Name}“ mit {Size} hoch", user, Users.AuditLog.OneLine(clean), OwnFiles.Size(size));
         return (null, upload);
     }
 

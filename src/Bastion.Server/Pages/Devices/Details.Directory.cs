@@ -322,7 +322,7 @@ public sealed partial class DetailsModel
         var items = AdDesk.Read<List<AdChangedDto>>(result.Output) ?? [];
         if (items.Select(i => i.Note).OfType<string>().Take(5).ToList() is { Count: > 0 } notes) text += ". " + string.Join("; ", notes);
         var failed = items.Count(i => i.Error is not null);
-        logger.LogInformation("Active Directory auf {Host} ({AgentId}): {Op} für {Count} Objekte von {User}, {Failed} gescheitert. {Error}", agent.Hostname, id, op, list.Count, CurrentUser, failed, result.Failure());
+        logger.LogInformation("Active Directory auf {Host} ({AgentId}): {Op} für {Count} Objekte von {User}, {Failed} gescheitert. {Error}", agent.Hostname, id, AuditLog.OneLine(op), list.Count, CurrentUser, failed, result.Failure());
         // Teilweise geklappt zählt im Protokoll als gescheitert, sonst übersieht man es.
         await audit.WriteAsync("ad." + op, agent, text.Length > 1800 ? text[..1800] + " …" : text, CancellationToken.None, result.Failure() ?? (failed > 0 ? result.Message : null));
         if (result.Ok || failed < items.Count) _ = Refresher.Ask(id, CurrentUser, AdRefresher.Touched(op));

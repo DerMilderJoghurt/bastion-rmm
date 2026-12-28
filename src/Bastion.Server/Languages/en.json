@@ -14505,6 +14505,7 @@
     "Überlappender Kanal": "Overlapping channel",
     "„{0}“ zurücksetzen?": "Reset “{0}”?",
     "UDP-Port {0} ist an diesem Gerät schon belegt.": "UDP port {0} is already in use on this device.",
+    "UDP-Port {0} ist an diesem Gerät schon belegt, oft vom Windows-Dienst „SNMP-Trap“. Beende ihn, wenn ihn dort niemand braucht.": "UDP port {0} is already in use on this device, often by the Windows service “SNMP Trap”. Stop it if nobody needs it there.",
     "UDP-Port {0} lässt sich nicht öffnen.": "UDP port {0} cannot be opened.",
     "Benutzer oder Kennwort stimmt nicht, oder dem Benutzer fehlt das Recht „rest-api“.": "The user or password is wrong, or the user lacks the “rest-api” right.",
     "Das Gerät zeigt ein anderes Zertifikat als bisher. Bastion hat sich nicht angemeldet.": "The device presents a different certificate than before. Bastion did not sign in.",
@@ -25027,6 +25028,23 @@
     "Microsoft bietet die Prüfung beim Neustart für Windows Server nicht an. Nimm stattdessen die vollständige Prüfung.": "Microsoft does not offer the scan on restart for Windows Server. Use the full scan instead.",
     "Microsoft bietet die Prüfung beim Neustart für Geräte mit ARM-Prozessor nicht an. Nimm stattdessen die vollständige Prüfung.": "Microsoft does not offer the scan on restart for devices with an ARM processor. Use the full scan instead.",
     "Die Windows-Wiederherstellungsumgebung ist auf diesem Gerät ausgeschaltet oder fehlt. Ohne sie gibt es keine Prüfung beim Neustart, das Gerät startet deshalb nicht neu. Einschalten geht in einer Eingabeaufforderung als Administrator mit „reagentc /enable“.": "The Windows Recovery Environment is switched off or missing on this device. Without it there is no scan on restart, so the device does not restart. You can switch it on in a command prompt as administrator with “reagentc /enable”.",
-    "Auf diesem Gerät fehlt der Teil von Defender, der vor dem Start von Windows prüft (0x80070002). Das Gerät startet nicht neu. Nimm stattdessen die vollständige Prüfung.": "This device lacks the part of Defender that scans before Windows starts (0x80070002). The device does not restart. Use the full scan instead."
+    "Auf diesem Gerät fehlt der Teil von Defender, der vor dem Start von Windows prüft (0x80070002). Das Gerät startet nicht neu. Nimm stattdessen die vollständige Prüfung.": "This device lacks the part of Defender that scans before Windows starts (0x80070002). The device does not restart. Use the full scan instead.",
+    "Meldungen von Netzwerkgeräten empfangen (SNMP-Traps)": "Receive messages from network devices (SNMP traps)",
+    "Läuft im Server": "Runs in the server",
+    "Es gilt die höchste freigegebene Version. Laufende Checks machen damit einfach weiter.": "The highest released version applies. Running checks simply continue with it.",
+    "{0} lässt sich nicht laden. Es gilt weiter {1}. Zieh sie zurück und warte auf eine neue Version.": "{0} cannot be loaded. {1} remains in effect. Withdraw it and wait for a new version.",
+    "Im Server": "In the server",
+    "Bastion misst ab der nächsten Messung damit. Der Server startet dafür nicht neu, und die Geräte brauchen nichts.": "Bastion uses it from the next measurement on. The server does not restart for this, and the devices need nothing.",
+    "{0} hochgeladen. Bastion misst erst nach deiner Freigabe damit.": "{0} uploaded. Bastion only measures with it after you release it.",
+    "{0} ist freigegeben. Bastion misst ab jetzt damit.": "{0} is released. Bastion measures with it from now on.",
+    "Das Gerät nennt die nötigen Werte über SNMP nicht.": "The device does not provide the required values over SNMP.",
+    "Trage im Check die Adresse des Geräts und den Zugang für SNMP ein.": "Enter the address of the device and the SNMP access in the check.",
+    "Die Auswertung war nach {0} Sekunden nicht fertig.": "The evaluation did not finish within {0} seconds.",
+    "Der Empfang startet gerade.": "Reception is starting.",
+    "Das Gerät, das misst, ist nicht verbunden.": "The device that measures is not connected.",
+    "Das Gerät, das misst, braucht mindestens Agent {0}, installiert ist {1}.": "The device that measures needs at least agent {0}, installed is {1}.",
+    "Das Gerät, das misst, kann keine Meldungen empfangen.": "The device that measures cannot receive messages.",
+    "Diesen Sensor gibt es nicht mehr.": "This sensor no longer exists.",
+    "Der Sensor „{0}“ {1} lässt sich nicht laden.": "The sensor “{0}” {1} cannot be loaded."
   }
 }

@@ -170,13 +170,13 @@ public static class UpkeepEndpoints
                 IReadOnlyList<StoredFile> files = [];
                 await BackupCopies.GuardAsync(async (limit, _) => files = await storage.ListAsync(BackupFile.Extension, limit), http.RequestAborted);
                 var found = files.Select(f => (File: f, Name: BackupNames.Read(f.Name))).Where(f => f.Name is not null).OrderByDescending(f => f.Name!.Value.At).ToList();
-                Log(http).LogInformation("Sicherungen gesucht auf {Kind}, {Place}: {Count} gefunden", StoreKinds.Label(kind), settings.Text(kind), found.Count);
+                Log(http).LogInformation("Sicherungen gesucht auf {Kind}, {Place}: {Count} gefunden", StoreKinds.Label(kind), AuditLog.OneLine(settings.Text(kind)), found.Count);
                 return Results.Json(new { ok = true, count = found.Count, fingerprint = storage.SeenFingerprint ?? settings.Fingerprint,
                     backups = found.Take(500).Select(f => new { f.File.Name, f.File.Size, at = f.Name!.Value.At.ToString("yyyy-MM-dd'T'HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture), f.Name.Value.Version, reason = BackupReasons.Label(f.Name.Value.Reason) }) });
             }
             catch (StoreException ex)
             {
-                Log(http).LogWarning("Sicherungen gesucht auf {Kind}, {Place}: {Message} ({Cause})", StoreKinds.Label(kind), settings.Text(kind), ex.Message, ex.InnerException?.Message ?? "keine weiteren Angaben");
+                Log(http).LogWarning("Sicherungen gesucht auf {Kind}, {Place}: {Message} ({Cause})", StoreKinds.Label(kind), AuditLog.OneLine(settings.Text(kind)), AuditLog.OneLine(ex.Message), AuditLog.OneLine(ex.InnerException?.Message ?? "keine weiteren Angaben"));
                 return Results.Json(new { ok = false, message = ex.Message, help = ex.Help, fingerprint = ex.Fingerprint, trust = ex.Fingerprint is not null });
             }
         }).Needs(Permissions.SystemMaintainRestore);

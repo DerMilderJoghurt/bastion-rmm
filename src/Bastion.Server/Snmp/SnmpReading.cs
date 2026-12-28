@@ -18,7 +18,7 @@ public sealed record SnmpBranches(IReadOnlyList<SnmpBranch> Items, int Total);
 /// Alle SNMP-Werte eines Geräts, sortiert nach ihrer Nummer. Die Namen kommen erst beim Anzeigen dazu, so hilft eine neue MIB sofort auch bei
 /// Werten, die schon gelesen sind.
 /// </summary>
-public sealed class SnmpReading
+public sealed class SnmpReading : Bastion.Sensors.ISnmpValues
 {
     public const int PerPage = 200;
     private const string Mib2 = "1.3.6.1.2.1", Enterprises = "1.3.6.1.4.1", Modules = "1.3.6.1.6.3";

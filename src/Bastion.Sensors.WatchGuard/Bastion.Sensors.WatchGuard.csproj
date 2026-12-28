@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Sensor „WatchGuard“. Ihn führt der Server aus (ISnmpSensor), kein Agent. Die Version steht in sensor.json. Bastion.Shared bringt der Server mit. -->
+  <PropertyGroup>
+    <AssemblyName>Bastion.Sensors.WatchGuard</AssemblyName>
+    <RootNamespace>Bastion.Sensors.WatchGuard</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Gleicher Quelltext soll überall dieselbe Datei ergeben. -->
+    <Deterministic>true</Deterministic>
+    <DebugType>none</DebugType>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <DefineConstants>$(DefineConstants);SENSOR</DefineConstants>
+    <PathMap>$(MSBuildProjectDirectory)=/sensor</PathMap>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Bastion.Shared\Bastion.Shared.csproj" Private="false" />
+  </ItemGroup>
+
+</Project>

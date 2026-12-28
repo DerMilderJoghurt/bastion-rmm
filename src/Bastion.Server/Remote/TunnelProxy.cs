@@ -388,7 +388,7 @@ public static partial class TunnelProxy
         if (!tunnel.IsNewProblem($"{req.Method} {path} {reason}")) return;
         if (waited is { } time) reason += $" ({time.TotalSeconds:0} s)";
         loggers.CreateLogger("Bastion.Tunnel").LogInformation("Tunnel über {Device}: {Method} {Path} ({Dest}) nicht geladen: {Reason}",
-            tunnel.DeviceName, req.Method, path, dest.Length > 0 ? dest : "unbekannt", reason);
+            tunnel.DeviceName, Users.AuditLog.OneLine(req.Method), path, dest.Length > 0 ? Users.AuditLog.OneLine(dest) : "unbekannt", reason);
     }
 
     /// <summary>Meldung aus der Seite, also fremder Text: eine Zeile, höchstens 500 Zeichen, ohne Tunnel-Token und ohne Angaben hinter „?“ in Adressen.</summary>

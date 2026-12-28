@@ -59,21 +59,21 @@
         if (!s) return;
         const d = open = el('dialog', 'modal sensor-dialog'), [tone, text] = status(s), body = el('tbody');
         for (const v of s.versions) {
-            const state = v.active ? ['ok', v.waiting ? 'Freigegeben' : 'Läuft auf den Geräten'] : v.needsServer ? ['warn', `Braucht Bastion ${v.needsServer}`] : v.released ? ['', 'Abgelöst'] : v.test.length ? ['info', v.test.length === 1 ? 'Auf 1 Testgerät' : `Auf ${v.test.length} Testgeräten`] : v.withdrawn ? ['', 'Zurückgezogen'] : ['warn', 'Nicht freigegeben'];
-            const acts = el('td', 'asg-actions');
+            const state = v.active ? ['ok', s.server ? 'Läuft im Server' : v.waiting ? 'Freigegeben' : 'Läuft auf den Geräten'] : v.needsServer ? ['warn', `Braucht Bastion ${v.needsServer}`] : v.released ? ['', 'Abgelöst'] : v.test.length ? ['info', v.test.length === 1 ? 'Auf 1 Testgerät' : `Auf ${v.test.length} Testgeräten`] : v.withdrawn ? ['', 'Zurückgezogen'] : ['warn', 'Nicht freigegeben'];
+            const acts = el('td', 'asg-actions ck-acts');
             if (mayRelease && v.id && v.waiting && v.released) acts.append(button('Jetzt an alle', 'small secondary', () => now(s, v)), ' ');
             if (mayRelease && v.id && !v.needsServer) {
-                if (!v.released) acts.append(button(v.test.length ? 'Testgeräte …' : 'Testen …', 'small secondary', () => testers(s, v)), ' ', button(ordered ? 'Freigeben' : 'Für alle freigeben', 'small', () => release(s, v, true)));
+                if (!v.released) acts.append(...(s.server ? [] : [button(v.test.length ? 'Testgeräte …' : 'Testen …', 'small secondary', () => testers(s, v)), ' ']), button(s.server || ordered ? 'Freigeben' : 'Für alle freigeben', 'small', () => release(s, v, true)));
                 else if (v.active) acts.append(button('Zurückziehen', 'small secondary', () => release(s, v, false)));
             }
             if (mayRelease && v.id && !v.released) acts.append(' ', button('Löschen', 'small danger-outline', () => remove(s, v)));
-            body.append(el('tr', null, el('td', null, el('strong', null, v.version)), el('td', null, el('span', 'badge ' + state[0], state[1])), el('td', null, From[v.source] || v.source, v.addedUtc && el('div', 'muted fine', [when(v.addedUtc), v.addedBy].filter(Boolean).join(' · '))), el('td', null, devices(v.installed), v.waiting > 0 && el('div', 'muted fine', v.waiting === 1 ? '1 Gerät wartet' : `${v.waiting} Geräte warten`)), el('td', null, size(v.size)), el('td', null, v.minAgent), mayRelease && acts));
+            body.append(el('tr', null, el('td', null, el('strong', null, v.version)), el('td', null, el('span', 'badge ' + state[0], state[1])), el('td', null, From[v.source] || v.source, v.addedUtc && el('div', 'muted fine', [when(v.addedUtc), v.addedBy].filter(Boolean).join(' · '))), el('td', null, s.server ? v.active ? 'Im Server' : '–' : devices(v.installed), v.waiting > 0 && el('div', 'muted fine', v.waiting === 1 ? '1 Gerät wartet' : `${v.waiting} Geräte warten`)), el('td', null, size(v.size)), el('td', null, v.minAgent), mayRelease && acts));
         }
-        const t = el('table', 'devices', el('thead', null, el('tr', null, ...['Version', 'Status', 'Herkunft', 'Installiert', 'Größe', 'Agent ab', mayRelease && ''].filter(h => h !== false).map(h => el('th', null, h)))), body);
+        const t = el('table', 'devices acts-fixed', el('thead', null, el('tr', null, ...['Version', 'Status', 'Herkunft', 'Installiert', 'Größe', 'Agent ab', mayRelease && ''].filter(h => h !== false).map(h => el('th', h ? null : 'ck-acts', h)))), body);
         t.dataset.cols = 'off';
         d.append(el('div', 'modal-body', el('div', 'modal-head', el('div', null, el('h2', null, s.name), el('p', 'muted fine mono', s.id)), iconButton(Icons.close, 'Schließen', () => d.close())), el('p', null, s.description),
             el('div', 'tags', el('span', 'badge brand', s.category), el('span', 'badge ' + tone, text), ...s.tags.map(x => el('span', 'badge outline', x))), s.form && starts(s), el('h3', null, 'Versionen'), el('div', 'table-scroll', t),
-            el('p', 'muted fine', 'Die Geräte bekommen die höchste freigegebene Version, sobald sie verbunden sind. Laufende Checks machen damit einfach weiter.')));
+            el('p', 'muted fine', s.server ? 'Es gilt die höchste freigegebene Version. Laufende Checks machen damit einfach weiter.' : 'Die Geräte bekommen die höchste freigegebene Version, sobald sie verbunden sind. Laufende Checks machen damit einfach weiter.')));
         d.addEventListener('close', () => { d.remove(); if (open === d) open = null; });
         document.body.append(d); d.showModal();
     }
@@ -107,8 +107,8 @@
             f.own && s.ownUtc && el('p', 'muted fine', `Geändert ${when(s.ownUtc)}${s.ownBy ? ` von ${s.ownBy}` : ''}. Ein Update des Sensors überschreibt sie nicht.`));
     }
     async function release(s, v, on) {
-        const text = on ? ordered ? 'Die Geräte bekommen sie in der eingestellten Reihenfolge.' : `Alle Geräte mit einem Check dieser Art messen dann mit ${s.name} ${v.version}${s.checks ? '' : '. Zurzeit gibt es noch keinen'}.` : `Danach gilt wieder die Version davor. Gibt es keine, laufen die Checks dieser Art nicht mehr.`;
-        if (!await bastionConfirm(text, { title: on ? `${s.name} ${v.version} freigeben?` : `${s.name} ${v.version} zurückziehen?`, ok: on ? ordered ? 'Freigeben' : 'Für alle freigeben' : 'Zurückziehen', danger: !on })) return;
+        const text = on ? s.server ? 'Bastion misst ab der nächsten Messung damit. Der Server startet dafür nicht neu, und die Geräte brauchen nichts.' : ordered ? 'Die Geräte bekommen sie in der eingestellten Reihenfolge.' : `Alle Geräte mit einem Check dieser Art messen dann mit ${s.name} ${v.version}${s.checks ? '' : '. Zurzeit gibt es noch keinen'}.` : `Danach gilt wieder die Version davor. Gibt es keine, laufen die Checks dieser Art nicht mehr.`;
+        if (!await bastionConfirm(text, { title: on ? `${s.name} ${v.version} freigeben?` : `${s.name} ${v.version} zurückziehen?`, ok: on ? s.server || ordered ? 'Freigeben' : 'Für alle freigeben' : 'Zurückziehen', danger: !on })) return;
         const r = await post('Release', { version: v.id, release: on });
         say(r); await load(); show(s.id);
     }

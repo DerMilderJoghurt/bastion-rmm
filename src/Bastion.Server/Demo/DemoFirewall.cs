@@ -15,7 +15,7 @@ internal static class DemoFirewall
 
     private static readonly SmallAgentDto Small = new("opnsense", "freebsd",
         [AgentActions.AgentRestart, AgentActions.Check, AgentActions.Flow, AgentActions.Folders, AgentActions.GuardPause, AgentActions.InventorySection, AgentActions.Log, AgentActions.LogVerbose, AgentActions.Message, AgentActions.NetCheck, AgentActions.NetControl, AgentActions.NetDevice, AgentActions.NetPorts, AgentActions.NetScan,
-            AgentActions.FirewallConfig, AgentActions.OpnCall, AgentActions.OpnChange, AgentActions.OpnGuard, AgentActions.OpnRead, AgentActions.ProcessKill, AgentActions.Processes, AgentActions.Restart, AgentActions.Shutdown, AgentActions.ServiceControl, AgentActions.Services, AgentActions.SnmpWalk, AgentActions.Software, AgentActions.SoftwareUninstall,
+            AgentActions.FirewallConfig, AgentActions.OpnCall, AgentActions.OpnChange, AgentActions.OpnGuard, AgentActions.OpnRead, AgentActions.ProcessKill, AgentActions.Processes, AgentActions.Restart, AgentActions.Shutdown, AgentActions.ServiceControl, AgentActions.Services, AgentActions.SnmpTraps, AgentActions.SnmpWalk, AgentActions.Software, AgentActions.SoftwareUninstall,
             AgentActions.SpeedTest, AgentActions.Ssh, AgentActions.SystemList, AgentActions.UpdateAction, AgentActions.Updates, AgentActions.LocalUsers, AgentActions.WakeOnLan],
         [RemoteChannelKinds.Files, RemoteChannelKinds.Net, RemoteChannelKinds.Shell, RemoteChannelKinds.Tunnel]);
 

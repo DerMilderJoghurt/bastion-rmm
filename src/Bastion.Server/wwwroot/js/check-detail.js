@@ -137,7 +137,9 @@
         const pinned = el('p', 'muted fine cd-cert');
         const title = el('h2'), sub = el('small', 'muted'), now = el('section', 'card cd-now'), notes = el('div', 'cd-notes'), inside = el('section', 'card cd-box cd-inside'), tiles = el('div', 'cd-tiles');
         const chips = el('div', 'ck-chips'), from = input('', { type: 'datetime-local', label: 'von' }), to = input('', { type: 'datetime-local', label: 'bis' }), custom = el('span', 'cd-custom', from, el('span', 'muted', 'bis'), to, button('Anzeigen', 'small secondary', () => { if (from.value && to.value) { picked = [new Date(from.value), new Date(to.value)]; range = 0; draw(); load(); } }));
-        const plot = el('div', 'cd-plot'), bars = el('div', 'cd-bars'), counted = el('span', 'muted fine'), legend = el('span', 'cd-legend', ...view.lines.map((l, i) => { const x = el('span', null, el('i'), l.label); x.firstChild.style.background = Colors[i]; return x; }));
+        const legendOf = lines => el('span', 'cd-legend', ...lines.map((l, i) => { const x = el('span', null, el('i'), l.label); x.firstChild.style.background = Colors[i]; return x; }));
+        const others = (view.more || []).map(c => ({ ...c, def: s.values.find(v => v.key === c.lines[0].value) || {}, plot: el('div', 'cd-plot') }));
+        const plot = el('div', 'cd-plot'), bars = el('div', 'cd-bars'), counted = el('span', 'muted fine'), legend = legendOf(view.lines);
         const table = el('table', 'devices cd-table', el('thead', null, el('tr', null, el('th', null, 'Zeitpunkt'), el('th', null, 'Status'), el('th', 'num', `${main.label}${unit ? ` (${unit})` : ''}`), el('th', null, 'Meldung'), el('th', 'num', 'Dauer (ms)')))), body = el('tbody'), scroll = el('div', 'table-scroll', table);
         table.dataset.cols = 'check-results'; table.append(body);
         const tableBox = el('section', 'card', scroll), more = el('p', 'muted fine cd-more');
@@ -145,7 +147,7 @@
         if (visit) visit.href = o.href;
         inside.hidden = true;
         const plotTitle = el('h3', null, view.title), d = C.dialog('cd', el('div', 'modal-head cd-head', C.sensorIcon(s, true), el('div', 'cd-title', title, sub), el('span', 'remote-spacer'), on, visit, o.canEdit && may('run') && run, o.canEdit && may('change') && iconButton(Icons.edit, 'Bearbeiten', () => o.edit()), o.canEdit && may('delete') && iconButton(Icons.trash, 'Löschen', () => o.remove(), 'danger'), iconButton(Icons.close, 'Schließen', () => d.close())),
-            el('div', 'cd-body', notes, now, pinned, inside, el('div', 'cd-range', chips, custom), tiles, el('section', 'card cd-box', el('div', 'cd-box-head', plotTitle, legend), plot), el('section', 'card cd-box', el('div', 'cd-box-head', el('h3', null, 'Status-Verlauf'), counted), bars), tableBox, more));
+            el('div', 'cd-body', notes, now, pinned, inside, el('div', 'cd-range', chips, custom), tiles, el('section', 'card cd-box', el('div', 'cd-box-head', plotTitle, legend), plot), ...others.map(c => el('section', 'card cd-box', el('div', 'cd-box-head', el('h3', null, c.title), legendOf(c.lines)), c.plot)), el('section', 'card cd-box', el('div', 'cd-box-head', el('h3', null, 'Status-Verlauf'), counted), bars), tableBox, more));
         if (!o.canEdit || !may('switch')) box.disabled = true;
 
         const line = m => {
@@ -225,14 +227,15 @@
             };
             tiles.replaceChildren(...view.tiles.map(t => {
                 const def = s.values.find(v => v.key === t.value) || { unit: '', decimals: 0 }, n = t.of === 'last' ? all[0]?.values[t.value] : stat(t.value)[t.of];
-                return el('div', 'card', el('small', null, t.label), el('b', null, n == null ? '–' : `${number(n, def.unit === '%' && n % 1 ? 1 : def.decimals)} ${def.unit || ''}`));
+                return el('div', 'card', el('small', null, t.label), el('b', null, n == null ? '–' : `${number(n, Math.abs(n) >= 100 ? 0 : def.unit === '%' && n % 1 ? 1 : def.decimals)}\u00a0${def.unit || ''}`));
             }));
         }
         function plots() {
             if (!data || !d.open) return;
-            const points = data.points || [...data.rows].reverse(), keys = new Set(view.lines.map(l => l.value));
-            const limits = s.limits.filter(l => keys.has(l.value) && row.edit.limits[l.key] != null).map(l => ({ at: row.edit.limits[l.key], level: l.level, label: `${bastionSay(l.level === 'error' ? 'Kritisch ab' : 'Warnung ab')} ${number(row.edit.limits[l.key])} ${unit}` }));
-            chart(plot, { points, from: data.from, to: data.to, lines: view.lines, limits, unit, digits: main.decimals, interval: range < 0 ? s.live : row.interval, title: view.title });
+            const points = data.points || [...data.rows].reverse();
+            const limitsOf = (lines, unit) => s.limits.filter(l => lines.some(x => x.value === l.value) && row.edit.limits[l.key] != null).map(l => ({ at: row.edit.limits[l.key], level: l.level, label: `${bastionSay(l.level === 'error' ? 'Kritisch ab' : 'Warnung ab')} ${number(row.edit.limits[l.key])} ${unit}` }));
+            chart(plot, { points, from: data.from, to: data.to, lines: view.lines, limits: limitsOf(view.lines, unit), unit, digits: main.decimals, interval: range < 0 ? s.live : row.interval, title: view.title });
+            for (const c of others) chart(c.plot, { points, from: data.from, to: data.to, lines: c.lines, limits: limitsOf(c.lines, c.def.unit || ''), unit: c.def.unit || '', digits: c.def.decimals, interval: range < 0 ? s.live : row.interval, title: c.title });
             strip(bars, points, m => message(m, details));
             counted.textContent = data.total === 1 ? '1 Messung' : `${number(data.total)} Messungen`;
         }

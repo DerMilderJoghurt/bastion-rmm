@@ -20,6 +20,7 @@
     <ProjectReference Include="..\..\src\Bastion.Agent\Bastion.Agent.csproj" />
     <ProjectReference Include="..\..\src\Bastion.Sensors.Hardware\Bastion.Sensors.Hardware.csproj" />
     <ProjectReference Include="..\..\src\Bastion.Sensors.Ntp\Bastion.Sensors.Ntp.csproj" />
+    <ProjectReference Include="..\..\src\Bastion.Sensors.WatchGuard\Bastion.Sensors.WatchGuard.csproj" />
   </ItemGroup>
 
 </Project>

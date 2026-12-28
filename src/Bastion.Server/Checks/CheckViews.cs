@@ -19,7 +19,7 @@ public static class CheckViews
         fields = m.Fields.Select(f => new { key = f.Key, label = f.Label, type = f.Type, usual = f.Default, required = f.Required, min = f.Min, max = f.Max, unit = f.Unit, hint = f.Hint, placeholder = f.Placeholder, secret = f.Secret, when = f.When, choices = f.Choices?.Select(c => new { value = c.Value, label = c.Label }) }),
         server = m.Server, network = m.Network, values = m.Values.Select(x => new { key = x.Key, label = x.Label, unit = x.Unit, decimals = x.Decimals }),
         limits = m.Limits.Select(l => new { key = l.Key, label = l.Label, value = l.Value, level = l.Level, usual = l.Default, below = l.Below, min = l.Min, max = l.Max }),
-        view = new { title = m.View.Title, main = m.View.Main, lines = m.View.Lines.Select(l => new { value = l.Value, label = l.Label }), tiles = m.View.Tiles.Select(t => new { label = t.Label, value = t.Value, of = t.Of }) },
+        view = new { title = m.View.Title, main = m.View.Main, lines = m.View.Lines.Select(l => new { value = l.Value, label = l.Label }), tiles = m.View.Tiles.Select(t => new { label = t.Label, value = t.Value, of = t.Of }), more = (m.View.More ?? []).Select(c => new { title = c.Title, lines = c.Lines.Select(l => new { value = l.Value, label = l.Label }) }) },
     };
 
     /// <summary>Womit „Neuer Check“ beginnt.</summary>

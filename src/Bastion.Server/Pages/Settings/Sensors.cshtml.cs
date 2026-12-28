@@ -15,7 +15,7 @@ namespace Bastion.Server.Pages.Settings;
 [RequirePermission(Permissions.SettingsSensorsView, global: true, Change = Permissions.AgentsReleaseSensors)]
 [HandlerPermission(Permissions.SettingsSensors, "Start", "StartReset", "StartDelay")]
 [HandlerPermission(Permissions.AgentsReleaseSensorcheck, "Check")]
-public sealed class SensorsModel(BastionDbContext db, SensorCatalog catalog, SensorSource source, SensorUpdates updates, Bastion.Server.Updates.AgentSource agents, UserAccess userAccess, Checks.CheckService checks, AgentConnectionTracker tracker, Checks.StartDelay delay, AuditLog audit) : PageModel
+public sealed class SensorsModel(BastionDbContext db, SensorCatalog catalog, SensorSource source, SensorUpdates updates, ServerSensors servers, Bastion.Server.Updates.AgentSource agents, UserAccess userAccess, Checks.CheckService checks, AgentConnectionTracker tracker, Checks.StartDelay delay, AuditLog audit) : PageModel
 {
     public bool CanRelease { get; private set; }
     /// <summary>Minuten, siehe <see cref="Checks.StartDelay"/>.</summary>
@@ -77,7 +77,7 @@ public sealed class SensorsModel(BastionDbContext db, SensorCatalog catalog, Sen
     private async Task<bool> MayAsync(CancellationToken ct) => (await userAccess.GetAsync(ct)).HasGlobal(Permissions.AgentsReleaseSensors);
 
     public sealed record VersionRow(Guid? Id, [property: AsIs] string Version, string Source, [property: AsIs] DateTimeOffset? AddedUtc, [property: AsIs] string? AddedBy, long Size, bool Released, bool Active, [property: AsIs] string? NeedsServer, [property: AsIs] string MinAgent, IReadOnlyList<Guid> Test, int Installed, int Waiting, bool Withdrawn);
-    public sealed record Row([property: AsIs] string Id, string Name, string Category, string Description, IReadOnlyList<string> Tags, int IntervalSeconds, string? Platforms, int Checks, IReadOnlyList<VersionRow> Versions, string Every, object? Form, [property: AsIs] string? OwnBy, [property: AsIs] DateTimeOffset? OwnUtc);
+    public sealed record Row([property: AsIs] string Id, string Name, string Category, string Description, IReadOnlyList<string> Tags, int IntervalSeconds, string? Platforms, int Checks, IReadOnlyList<VersionRow> Versions, string Every, object? Form, [property: AsIs] string? OwnBy, [property: AsIs] DateTimeOffset? OwnUtc, bool Server);
 
     public async Task<IActionResult> OnGetListAsync(CancellationToken ct)
     {
@@ -92,7 +92,7 @@ public sealed class SensorsModel(BastionDbContext db, SensorCatalog catalog, Sen
             return new Row(m.Id, m.Name, m.Category, m.Description, m.Tags ?? [], m.IntervalSeconds, m.Platforms is { Count: > 0 } p ? string.Join(", ", p.Select(Platform)) : null, used.GetValueOrDefault(m.Id),
                 [.. g.Select(v => new VersionRow(v.Stored?.Id, v.Version, v.Source, v.Stored?.AddedUtc, v.Stored?.AddedBy, v.Package.Zip.Length, v.Released, v == active, v.Fits ? null : v.Package.Manifest.MinServer, v.Package.Manifest.MinAgent, v.Stored?.TestDevices ?? [],
                     installed.GetValueOrDefault((m.Id, v.Version)), waiting.GetValueOrDefault((m.Id, v.Version)), v.Stored?.WithdrawnUtc is not null))],
-                Checks.CheckService.Every(catalog.Starts.For(m).ToCheck(m)), active is null ? null : Checks.CheckViews.Sensor(checks, m), own?.UpdatedBy, own?.UpdatedUtc);
+                Checks.CheckService.Every(catalog.Starts.For(m).ToCheck(m)), active is null ? null : Checks.CheckViews.Sensor(checks, m), own?.UpdatedBy, own?.UpdatedUtc, m.Server);
         });
         // Der Dialog für die Standardwerte ist derselbe wie für einen Check.
         return new JsonResult(new { sensors, ordered = updates.Schedule.IsActive, plans = new { version = catalog.PlansVersion, count = catalog.Plans.Count, fetched = catalog.PlansFetched } });
@@ -225,7 +225,7 @@ public sealed class SensorsModel(BastionDbContext db, SensorCatalog catalog, Sen
             var package = await catalog.AddAsync(db, await SensorSource.ReadAsync(Request.Body, ct), source.PublicKey, SensorPackageEntity.FromUpload, User.Identity?.Name, ct);
             var name = $"{package.Manifest.Name} {package.Manifest.Version}";
             await audit.WriteAsync("sensor.upload", name, $"SHA-256 {package.Sha256}", ct);
-            return Done($"{name} hochgeladen. Die Geräte bekommen den Sensor erst nach deiner Freigabe.");
+            return Done(package.Manifest.Server ? $"{name} hochgeladen. Bastion misst erst nach deiner Freigabe damit." : $"{name} hochgeladen. Die Geräte bekommen den Sensor erst nach deiner Freigabe.");
         }
         catch (SensorException ex)
         {
@@ -240,6 +240,17 @@ public sealed class SensorsModel(BastionDbContext db, SensorCatalog catalog, Sen
         if (await catalog.ReleaseAsync(db, version, release, source.PublicKey, User.Identity?.Name ?? "", ct) is not { } v) return Fail("Diese Version gibt es nicht mehr. Bitte die Seite neu laden.");
         var name = $"{v.Package.Manifest.Name} {v.Version}";
         await audit.WriteAsync(release ? "sensor.release" : "sensor.withdraw", name, ct: ct);
+        if (release && v.Package.Manifest.Server && servers.Has(v.Package.Manifest.Id))
+        {
+            // Lädt sie gleich, damit ein Fehler nicht erst beim nächsten Messen auffällt.
+            try
+            {
+                var now = servers.For(v.Package.Manifest.Id).Manifest.Version;
+                if (Bastion.Shared.Contracts.UpdateSignature.CompareVersions(now, v.Version) < 0) return Fail($"{name} lässt sich nicht laden. Es gilt weiter {now}. Zieh sie zurück und warte auf eine neue Version.");
+            }
+            catch (SensorException ex) { return Fail(ex.Message); }
+        }
+        if (v.Package.Manifest.Server) return Done(release ? $"{name} ist freigegeben. Bastion misst ab jetzt damit." : $"{name} ist zurückgezogen. Es gilt wieder die Version davor.");
         return Done(release ? updates.Schedule.IsActive ? $"{name} ist freigegeben und geht in der eingestellten Reihenfolge an die Geräte." : $"{name} ist freigegeben. Verbundene Geräte mit einem passenden Check bekommen ihn jetzt." : $"{name} ist zurückgezogen. Es gilt wieder die Version davor.");
     }
 

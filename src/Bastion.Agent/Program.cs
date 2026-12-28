@@ -74,6 +74,7 @@ builder.Services.AddSingleton<Bastion.Agent.Discovery.NetworkDevices>();
 builder.Services.AddSingleton<Bastion.Agent.Discovery.SshRunner>();
 builder.Services.AddSingleton<Bastion.Agent.Discovery.RestRunner>();
 builder.Services.AddSingleton<Bastion.Agent.Discovery.FlowCollector>();
+builder.Services.AddSingleton<Bastion.Agent.Discovery.TrapCollector>();
 builder.Services.AddSingleton<Bastion.Agent.Discovery.SnmpWalks>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.AgentActionRunner>();
 builder.Services.AddSingleton<Bastion.Agent.Interface.ActiveRemoteSessions>();

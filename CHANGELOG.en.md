@@ -3,6 +3,25 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.110.0] - 2026-12-28
+
+Agent version: 0.105.0 (new, only required for messages from a Firebox). Everything else keeps working with every agent from 0.78.0.
+
+### Added
+- **Check “WatchGuard”** shows more:
+  - **Throughput:** sent and received, with history and your own limits.
+  - **Policies:** amount of data, open connections and dropped packets, the busiest ones first.
+  - **VPN tunnels:** throughput and errors per peer, plus the history of all tunnels together.
+  - **DHCP:** leased addresses and how full the range is. Warns before no address is left.
+  - **PPPoE:** state, address and duration. Reports a lost connection.
+- **Messages from the Firebox (SNMP traps):** Bastion accepts what the Firebox reports on its own, for example a blocked attack. You choose from which level the check warns and how long the message stays. This is off by default.
+  - The receiver is the device with the agent that also measures, on UDP port 162. Nothing changes in Docker or on the reverse proxy.
+  - On the Firebox you enter it under System, SNMP as SNMP Management Station and enable “Send SNMP Trap” on the policies.
+- **WatchGuard sensor separate from the server:** New values and limits now arrive as a sensor update under Settings → “Sensors & checks”, without a new version of Bastion and without a restart. Whether it takes effect on its own or only after you release it is set there, as with the other sensors, and you can withdraw it.
+
+### Fixed
+- On phones the name and the buttons in the window of a check no longer overlap.
+
 ## [0.109.0] - 2026-12-28
 
 Agent version: 0.104.0 (unchanged). The new check works with every agent from 0.78.0.

@@ -145,7 +145,7 @@ public sealed class OwnStoreService(BastionDbContext db, OwnFiles files, OwnSett
         }
         catch (StoreException ex)
         {
-            logger.LogWarning("{Area}, Test von {Kind} an {Place}: {Message} ({Cause})", area, StoreKinds.Label(kind), settings.Text(kind), ex.Message, ex.InnerException?.Message ?? "keine weiteren Angaben");
+            logger.LogWarning("{Area}, Test von {Kind} an {Place}: {Message} ({Cause})", area, StoreKinds.Label(kind), AuditLog.OneLine(settings.Text(kind)), AuditLog.OneLine(ex.Message), AuditLog.OneLine(ex.InnerException?.Message ?? "keine weiteren Angaben"));
             return new(false, ex.Message, ex.Help, ex.Fingerprint, ex.Fingerprint is not null);
         }
     }

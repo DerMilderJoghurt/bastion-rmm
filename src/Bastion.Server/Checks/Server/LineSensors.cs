@@ -97,14 +97,14 @@ public sealed class VpnSensor(ILogger<VpnSensor> logger) : WalkSensor
     protected override Task EvaluateAsync(SnmpReading r, ServerTarget target, ServerMeasure measure, Findings found, CancellationToken ct)
     {
         var peers = measure.Recall<WatchGuardPeers>();
-        Firebox(WatchGuardFacts.Tunnels(r), measure.ReadUtc, peers, measure, found, logger, target.Id);
+        Firebox(WatchGuardFacts.Tunnels(r), measure.ReadUtc, peers, measure, found, line => logger.LogInformation("VPN {Device}: {Line}", target.Id, line));
         measure.Remember(peers);
         return Task.CompletedTask;
     }
-    internal static void Firebox(IReadOnlyList<WatchGuardFacts.TunnelFact> tunnels, DateTimeOffset at, WatchGuardPeers peers, ServerMeasure measure, Findings found, ILogger logger, Guid device)
+    internal static void Firebox(IReadOnlyList<WatchGuardFacts.TunnelFact> tunnels, DateTimeOffset at, WatchGuardPeers peers, ServerMeasure measure, Findings found, Action<string> log)
     {
-        peers.Note(tunnels, at, logger, device);
-        var lost = peers.Lost(tunnels, WatchGuardSensor.Split(measure.Input.Text("names")));
+        peers.Note(tunnels, at, log);
+        var lost = peers.Lost(tunnels, measure.Input.Text("names").Split([',', ';', ' '], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
         if (tunnels.Count + lost.Count == 0) return;
         foreach (var (peer, _) in lost) found.Bad(SensorStatus.Error, $"{peer}: getrennt");
         (found.Values["down"], found.Values["up"]) = (lost.Count, tunnels.Count);

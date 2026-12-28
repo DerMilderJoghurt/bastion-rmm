@@ -4927,6 +4927,7 @@ a.ck-src:hover { background: color-mix(in srgb, #8b5cf6 36%, transparent); }
 .cd-head h2 { display: flex; align-items: center; gap: 9px; font-size: 17px; flex: none; }
 .cd-head h2 .muted { font-weight: 400; font-size: 13.5px; margin-left: -4px; }
 .cd-title small { font-size: 12.5px; }
+@media (max-width: 720px) { .cd-head > .cd-title { flex: 1 0 calc(100% - 60px); } .cd-head h2 { flex-wrap: wrap; } }
 .cd-body { display: flex; flex-direction: column; gap: 13px; padding: 15px 18px 18px; overflow: auto; min-height: 0; }
 .cd-body > * { flex: none; }
 .cd .cd-body .card { margin: 0; }
@@ -5194,8 +5195,8 @@ form.form > fieldset { display: contents; }
 .sn-start-head { display: flex; align-items: center; gap: 10px; }
 .sn-starts { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px 24px; margin: 0; }
 .sn-starts > div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
-.sn-starts dt { color: var(--muted); white-space: nowrap; }
-.sn-starts dd { margin: 0; text-align: right; }
+.sn-starts dt { color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
+.sn-starts dd { margin: 0; text-align: right; flex: none; max-width: 65%; }
 /* Vorschau: links die betroffenen Geräte, rechts die wegfallenden */
 .asg-pv-bar { display: flex; align-items: center; gap: 12px; margin: 18px 0 10px; }
 .asg-pv-bar .dev-search { flex: 1; max-width: none; }

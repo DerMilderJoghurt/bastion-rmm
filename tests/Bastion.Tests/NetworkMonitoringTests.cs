@@ -245,7 +245,7 @@ public class NetworkMonitoringTests
         while (!File.Exists(Path.Combine(folder!.FullName, "BastionRmm.slnx"))) folder = folder.Parent;
         foreach (var check in PackageTemplate.List.SelectMany(t => t.Checks))
         {
-            var file = new[] { "Bastion.Server/Checks/Server/sensors", "Bastion.Sensors.Network/sensors" }.Select(f => Path.Combine(folder.FullName, "src", f, check.Sensor + ".json")).Append(Path.Combine(folder.FullName, "src/Bastion.Sensors.Hardware/sensor.json")).FirstOrDefault(File.Exists);
+            var file = new[] { "Bastion.Server/Checks/Server/sensors", "Bastion.Sensors.Network/sensors" }.Select(f => Path.Combine(folder.FullName, "src", f, check.Sensor + ".json")).Append(Path.Combine(folder.FullName, "src", check.Sensor == "watchguard" ? "Bastion.Sensors.WatchGuard" : "Bastion.Sensors.Hardware", "sensor.json")).FirstOrDefault(File.Exists);
             Assert.True(file is not null, check.Sensor);
             var sensor = JsonSerializer.Deserialize<SensorManifest>(File.ReadAllText(file!), JsonSerializerOptions.Web)!;
             Assert.Equal(check.Sensor, sensor.Id);
@@ -261,7 +261,7 @@ public class NetworkMonitoringTests
     {
         var folder = new DirectoryInfo(AppContext.BaseDirectory);
         while (!File.Exists(Path.Combine(folder!.FullName, "BastionRmm.slnx"))) folder = folder.Parent;
-        foreach (var file in new[] { "Bastion.Server/Checks/Server/sensors", "Bastion.Sensors.Network/sensors", "Bastion.Sensors.Hardware" }.SelectMany(f => Directory.GetFiles(Path.Combine(folder.FullName, "src", f), "*.json")).Where(f => Path.GetFileName(f) != "snmp.json"))
+        foreach (var file in new[] { "Bastion.Server/Checks/Server/sensors", "Bastion.Sensors.Network/sensors", "Bastion.Sensors.Hardware", "Bastion.Sensors.WatchGuard" }.SelectMany(f => Directory.GetFiles(Path.Combine(folder.FullName, "src", f), "*.json")).Where(f => Path.GetFileName(f) != "snmp.json"))
         {
             using var json = JsonDocument.Parse(File.ReadAllText(file));
             var root = json.RootElement;

@@ -184,6 +184,7 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
             AgentActions.Rest when Arg("op") == NetworkDevices.Vmware.VimClient.Mark => new(true, "", Zipped.Pack(DemoVsphere.Answer(JsonSerializer.Deserialize<RestOrder>(Arg("order"))!, Now))),
             AgentActions.Rest => new(true, "", Zipped.Pack(DemoMikroTik.Answer(JsonSerializer.Deserialize<RestOrder>(Arg("order"))!, Now))),
             AgentActions.Flow => new(true, "", Zipped.Pack(Machine.Firewall ? DemoMikroTik.Flows("127.0.0.1", Machine.Site, Now) : DemoMikroTik.Flows(Arg("sources"), Now))),
+            AgentActions.SnmpTraps => new(true, "", Zipped.Pack(DemoNetworkDevices.Traps(Arg("sources"), Now))),
             AgentActions.OpnRead or AgentActions.OpnCall => DemoOpnSense.Read(Machine, Arg("plan"), Now),
             AgentActions.OpnChange => DemoOpnSense.Edit(Machine, Arg("plan"), request.RequestedBy ?? "Bastion", Now),
             AgentActions.OpnGuard => DemoOpnSense.Guard(Machine, Arg("op"), Arg("id"), Now),

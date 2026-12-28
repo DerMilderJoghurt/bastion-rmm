@@ -7,7 +7,8 @@ Ziel: Der Sensor kommt als signiertes Paket über das GitHub-Release `sensors`. 
 | Der Sensor … | Ohne Server-Update? |
 |---|---|
 | misst selbst auf dem Gerät oder von dort im Netz | ja, so bauen |
-| wertet Daten aus, die der Server schon hat (`"server": true`, `Checks/Server/`) | nein, der Code steckt im Server |
+| wertet ein Gerät über SNMP aus und muss sich etwas merken | ja, ab Bastion 0.110.0, siehe „Sensor, den der Server ausführt“ |
+| wertet andere Daten aus, die der Server schon hat (`"server": true` ohne eigene DLL, `Checks/Server/`) | nein, der Code steckt im Server |
 | braucht neue Feldtypen, eine eigene Ansicht, eine Seite, ein Recht oder eine Tabelle | nein |
 | braucht eine geänderte Schnittstelle `ISensor` | nein |
 
@@ -55,6 +56,17 @@ Bei „nein“ nicht einfach anfangen: Grund nennen, eine Lösung vorschlagen, d
 - Nicht messbar: Ausnahme oder `Unknown`. Gibt es das am Gerät nicht: `NotAvailable`, das löst keinen Alarm aus.
 - C# und Go liefern dieselben Schlüssel, Einheiten und Meldungen.
 - Keine Kennwörter in Meldung, `Detail` oder Log.
+
+## Sensor, den der Server ausführt
+
+Vorbild: `src/Bastion.Sensors.WatchGuard`. Bastion liest das Gerät über SNMP und merkt sich den Stand, das Paket wertet nur aus.
+
+- `"server": true` in der `sensor.json`, `minServer` mindestens 0.110.0. `entry` nennt eine Klasse mit `ISnmpSensor` statt `ISensor`.
+- Kein Go-Gegenstück und keine neue Agent-Version, denn auf dem Gerät läuft nichts davon.
+- Der Sensor greift nicht auf Netz, Dateien oder Datenbank zu. Er bekommt alles in `SnmpSensorInput` und gibt Ergebnis, Gemerktes und Zeilen fürs Log zurück.
+- Gemerktes ist JSON unter eigener Verantwortung: Eine neue Fassung muss lesen, was die alte geschrieben hat, und umgekehrt, weil sich eine Fassung zurückziehen lässt.
+- Meldungen des Geräts (SNMP-Traps): `traps` nennt das Auswahlfeld, das sie einschaltet, ab Werk `off`.
+- `ISnmpSensor` und seine Typen nur erweitern, nie ändern. Sonst laufen vorhandene Pakete nicht mehr.
 
 ## Prüfen
 

@@ -3,12 +3,12 @@
   "api": 1,
   "id": "watchguard",
   "name": "WatchGuard",
-  "version": "1.0.0",
-  "minServer": "0.109.0",
+  "version": "1.1.0",
+  "minServer": "0.110.0",
   "minAgent": "0.81.0",
-  "entry": "server",
+  "entry": "Bastion.Sensors.WatchGuard.WatchGuardSensor",
   "category": "Netzwerk",
-  "description": "Firebox auf einen Blick: Auslastung, Verbindungen, VPN-Tunnel, FireCluster, Lizenz, Signaturen und Version von Fireware.",
+  "description": "Firebox auf einen Blick: Auslastung, Durchsatz, Richtlinien, VPN-Tunnel, FireCluster, DHCP, Lizenz, Signaturen, Version von Fireware und Meldungen, die sie selbst schickt.",
   "icon": "M12 3 5 6v5c0 5 3 8 7 10 4-2 7-5 7-10V6zM8 11h8M12 7v8",
   "tags": [],
   "intervalSeconds": 300,
@@ -17,6 +17,7 @@
   "confirm": 2,
   "server": true,
   "network": true,
+  "traps": "traps",
   "subject": "address",
   "fields": [
     {
@@ -187,6 +188,66 @@
       "type": "switch",
       "default": "true",
       "hint": "Wechsel auf die andere Firebox und schlechter Zustand eines Mitglieds. Ohne Cluster passiert nichts."
+    },
+    {
+      "key": "pppoe",
+      "label": "Getrennte PPPoE-Verbindung melden",
+      "type": "switch",
+      "default": "true",
+      "hint": "Nur wenn PPPoE an der Firebox eingerichtet ist."
+    },
+    {
+      "key": "traps",
+      "label": "Meldungen der Firebox (SNMP-Traps)",
+      "type": "choice",
+      "default": "off",
+      "hint": "Das Gerät, das misst, nimmt sie an UDP-Port 162 an, dafür braucht es Agent 0.105.0. Trage es an der Firebox unter System, SNMP als SNMP Management Station ein und stelle die Traps auf v1 oder v2c. Welche Ereignisse sie meldet, legst du dort je Richtlinie mit „Send SNMP Trap“ fest.",
+      "choices": [
+        {
+          "value": "off",
+          "label": "Nicht annehmen"
+        },
+        {
+          "value": "error",
+          "label": "Ab Fehler melden"
+        },
+        {
+          "value": "warning",
+          "label": "Ab Warnung melden"
+        },
+        {
+          "value": "all",
+          "label": "Alle melden"
+        }
+      ]
+    },
+    {
+      "key": "trapHours",
+      "label": "Meldung bleibt stehen",
+      "type": "choice",
+      "default": "24",
+      "hint": "So lange steht eine Meldung im Check, danach ist er wieder in Ordnung.",
+      "choices": [
+        {
+          "value": "1",
+          "label": "1 Stunde"
+        },
+        {
+          "value": "8",
+          "label": "8 Stunden"
+        },
+        {
+          "value": "24",
+          "label": "24 Stunden"
+        }
+      ],
+      "when": {
+        "traps": [
+          "error",
+          "warning",
+          "all"
+        ]
+      }
     }
   ],
   "values": [
@@ -229,6 +290,46 @@
       "label": "Laufzeit",
       "unit": "Tage",
       "decimals": 1
+    },
+    {
+      "key": "in",
+      "label": "Empfangen",
+      "unit": "Mbit/s",
+      "decimals": 1
+    },
+    {
+      "key": "out",
+      "label": "Gesendet",
+      "unit": "Mbit/s",
+      "decimals": 1
+    },
+    {
+      "key": "vpnIn",
+      "label": "VPN empfangen",
+      "unit": "Mbit/s",
+      "decimals": 1
+    },
+    {
+      "key": "vpnOut",
+      "label": "VPN gesendet",
+      "unit": "Mbit/s",
+      "decimals": 1
+    },
+    {
+      "key": "vpnErrors",
+      "label": "VPN-Fehler je Stunde",
+      "decimals": 0
+    },
+    {
+      "key": "dropped",
+      "label": "Verworfene Pakete je Stunde",
+      "decimals": 0
+    },
+    {
+      "key": "dhcp",
+      "label": "DHCP-Adressen vergeben",
+      "unit": "%",
+      "decimals": 0
     }
   ],
   "limits": [
@@ -310,6 +411,48 @@
       "default": 14,
       "min": 1,
       "max": 365
+    },
+    {
+      "key": "inWarning",
+      "label": "Warnung ab Empfangen",
+      "value": "in",
+      "level": "warning",
+      "min": 1,
+      "max": 100000
+    },
+    {
+      "key": "outWarning",
+      "label": "Warnung ab Gesendet",
+      "value": "out",
+      "level": "warning",
+      "min": 1,
+      "max": 100000
+    },
+    {
+      "key": "vpnErrorsWarning",
+      "label": "Warnung ab VPN-Fehlern je Stunde",
+      "value": "vpnErrors",
+      "level": "warning",
+      "default": 100,
+      "min": 1,
+      "max": 1000000
+    },
+    {
+      "key": "droppedWarning",
+      "label": "Warnung ab verworfenen Paketen je Stunde",
+      "value": "dropped",
+      "level": "warning",
+      "min": 1,
+      "max": 100000000
+    },
+    {
+      "key": "dhcpWarning",
+      "label": "Warnung ab vergebenen DHCP-Adressen",
+      "value": "dhcp",
+      "level": "warning",
+      "default": 90,
+      "min": 1,
+      "max": 100
     }
   ],
   "view": {
@@ -345,6 +488,54 @@
         "label": "VPN-Tunnel",
         "value": "tunnels",
         "of": "last"
+      },
+      {
+        "label": "Empfangen",
+        "value": "in",
+        "of": "last"
+      },
+      {
+        "label": "Gesendet",
+        "value": "out",
+        "of": "last"
+      },
+      {
+        "label": "Verworfen je Stunde",
+        "value": "dropped",
+        "of": "last"
+      },
+      {
+        "label": "DHCP vergeben",
+        "value": "dhcp",
+        "of": "last"
+      }
+    ],
+    "more": [
+      {
+        "title": "Durchsatz",
+        "lines": [
+          {
+            "value": "in",
+            "label": "Empfangen"
+          },
+          {
+            "value": "out",
+            "label": "Gesendet"
+          }
+        ]
+      },
+      {
+        "title": "VPN",
+        "lines": [
+          {
+            "value": "vpnIn",
+            "label": "Empfangen"
+          },
+          {
+            "value": "vpnOut",
+            "label": "Gesendet"
+          }
+        ]
       }
     ]
   },
@@ -352,7 +543,6 @@
     "en": {
       "WatchGuard": "WatchGuard",
       "Netzwerk": "Network",
-      "Firebox auf einen Blick: Auslastung, Verbindungen, VPN-Tunnel, FireCluster, Lizenz, Signaturen und Version von Fireware.": "Firebox at a glance: load, connections, VPN tunnels, FireCluster, license, signatures and Fireware version.",
       "Neustart melden": "Report a restart",
       "Die Meldung verschwindet nach einer Stunde. Während einer Wartung gibt es keinen Alarm.": "The message disappears after an hour. There is no alarm during maintenance.",
       "Getrennte VPN-Tunnel melden": "Report disconnected VPN tunnels",
@@ -415,8 +605,6 @@
       "Kein Tunnel mehr seit {0}": "No tunnel since {0}",
       "Bisher nie verbunden": "Never connected so far",
       "seit {0}": "since {0}",
-      "seit {0}, {1} empfangen, {2} gesendet": "since {0}, {1} received, {2} sent",
-      "{0} empfangen, {1} gesendet": "{0} received, {1} sent",
       "Weitere Tunnel": "More tunnels",
       "FireCluster hat auf Mitglied {0} gewechselt": "FireCluster has failed over to member {0}",
       "FireCluster: Mitglied {0} fehlt": "FireCluster: member {0} is missing",
@@ -453,7 +641,6 @@
       "Leer heißt: ohne Verschlüsselung.": "Empty means: without encryption.",
       "Port": "Port",
       "Leer heißt: 161.": "Empty means: 161.",
-      "Trage im Check die Adresse der Firebox und den Zugang für SNMP ein.": "Enter the address of the Firebox and the SNMP access in the check.",
       "Für SNMP v3 fehlt der Benutzer.": "The user for SNMP v3 is missing.",
       "Für SNMP fehlt die Community.": "The community for SNMP is missing.",
       "Es ist kein Gerät ausgewählt, das dieses hier überwacht.": "No device is selected that monitors this one.",
@@ -462,7 +649,109 @@
       "Das Gerät, das misst, hat sich nicht mehr gemeldet.": "The measuring device stopped responding.",
       "Nach {0} Minuten abgebrochen.": "Cancelled after {0} minutes.",
       "Das Gerät liefert keine Werte.": "The device returns no values.",
-      "Das Gerät, das misst, braucht mindestens Agent {0}, installiert ist {1}.": "The measuring device needs at least agent {0}, installed is {1}."
+      "Das Gerät, das misst, braucht mindestens Agent {0}, installiert ist {1}.": "The measuring device needs at least agent {0}, installed is {1}.",
+      "Firebox auf einen Blick: Auslastung, Durchsatz, Richtlinien, VPN-Tunnel, FireCluster, DHCP, Lizenz, Signaturen, Version von Fireware und Meldungen, die sie selbst schickt.": "Firebox at a glance: load, throughput, policies, VPN tunnels, FireCluster, DHCP, license, signatures, Fireware version and messages it sends by itself.",
+      "Getrennte PPPoE-Verbindung melden": "Report a disconnected PPPoE connection",
+      "Nur wenn PPPoE an der Firebox eingerichtet ist.": "Only if PPPoE is set up on the Firebox.",
+      "Meldungen der Firebox (SNMP-Traps)": "Messages from the Firebox (SNMP traps)",
+      "Das Gerät, das misst, nimmt sie an UDP-Port 162 an, dafür braucht es Agent 0.105.0. Trage es an der Firebox unter System, SNMP als SNMP Management Station ein und stelle die Traps auf v1 oder v2c. Welche Ereignisse sie meldet, legst du dort je Richtlinie mit „Send SNMP Trap“ fest.": "The measuring device receives them on UDP port 162, it needs agent 0.105.0 for that. On the Firebox, enter it under System, SNMP as an SNMP management station and set the traps to v1 or v2c. There you also choose per policy with \"Send SNMP Trap\" which events it reports.",
+      "Nicht annehmen": "Do not receive",
+      "Ab Fehler melden": "Report from error",
+      "Ab Warnung melden": "Report from warning",
+      "Alle melden": "Report all",
+      "Meldung bleibt stehen": "Message stays",
+      "So lange steht eine Meldung im Check, danach ist er wieder in Ordnung.": "This is how long a message stays in the check, after that it is fine again.",
+      "1 Stunde": "1 hour",
+      "8 Stunden": "8 hours",
+      "24 Stunden": "24 hours",
+      "Empfangen": "Received",
+      "Gesendet": "Sent",
+      "VPN empfangen": "VPN received",
+      "VPN gesendet": "VPN sent",
+      "VPN-Fehler je Stunde": "VPN errors per hour",
+      "Verworfene Pakete je Stunde": "Dropped packets per hour",
+      "DHCP-Adressen vergeben": "DHCP addresses in use",
+      "Warnung ab Empfangen": "Warning from received",
+      "Warnung ab Gesendet": "Warning from sent",
+      "Warnung ab VPN-Fehlern je Stunde": "Warning from VPN errors per hour",
+      "Warnung ab verworfenen Paketen je Stunde": "Warning from dropped packets per hour",
+      "Warnung ab vergebenen DHCP-Adressen": "Warning from DHCP addresses in use",
+      "Verworfen je Stunde": "Dropped per hour",
+      "DHCP vergeben": "DHCP in use",
+      "Durchsatz": "Throughput",
+      "VPN": "VPN",
+      "Meldungen der Firebox": "Messages from the Firebox",
+      "Empfang": "Reception",
+      "Weitere Meldungen": "More messages",
+      "Keine Meldungen": "No messages",
+      "in der letzten Stunde": "in the last hour",
+      "in den letzten {0} Stunden": "in the last {0} hours",
+      "Meldung der Firebox: {0}": "Message from the Firebox: {0}",
+      "Meldung der Firebox: Anschluss {0}, getrennt": "Message from the Firebox: Port {0}, disconnected",
+      "Meldung der Firebox: Anschluss {0}, verbunden": "Message from the Firebox: Port {0}, connected",
+      "Meldung der Firebox: Anschluss, getrennt": "Message from the Firebox: Port, disconnected",
+      "Meldung der Firebox: Anschluss, verbunden": "Message from the Firebox: Port, connected",
+      "Meldung der Firebox: SNMP an der Firebox, beendet": "Message from the Firebox: SNMP on the Firebox, stopped",
+      "Meldung der Firebox: SNMP an der Firebox, gestartet": "Message from the Firebox: SNMP on the Firebox, started",
+      "Meldung der Firebox: Neustart, Die Firebox oder ihr SNMP ist neu gestartet": "Message from the Firebox: Restart, The Firebox or its SNMP has restarted",
+      "Meldung der Firebox: Falscher SNMP-Zugang, Jemand hat die Firebox mit einem falschen Zugang abgefragt": "Message from the Firebox: Wrong SNMP access, Someone queried the Firebox with wrong access data",
+      "Stufe kritisch": "Level critical",
+      "Stufe Fehler": "Level error",
+      "Stufe Warnung": "Level warning",
+      "Stufe normal": "Level normal",
+      "{0} mal": "{0} times",
+      "SNMP an der Firebox": "SNMP on the Firebox",
+      "beendet": "stopped",
+      "gestartet": "started",
+      "Neustart": "Restart",
+      "Die Firebox oder ihr SNMP ist neu gestartet": "The Firebox or its SNMP has restarted",
+      "Anschluss": "Port",
+      "Anschluss {0}": "Port {0}",
+      "Falscher SNMP-Zugang": "Wrong SNMP access",
+      "Jemand hat die Firebox mit einem falschen Zugang abgefragt": "Someone queried the Firebox with wrong access data",
+      "ab der nächsten Messung": "from the next measurement",
+      "heute {0}": "{0} today",
+      "seit {0} Uhr {1}": "{1} since {0}",
+      "Empfangen {0}": "Received {0}",
+      "Gesendet {0}": "Sent {0}",
+      "VPN empfangen {0}": "VPN received {0}",
+      "VPN gesendet {0}": "VPN sent {0}",
+      "Richtlinien": "Policies",
+      "Verworfene Pakete": "Dropped packets",
+      "{0} verworfene Pakete je Stunde": "{0} dropped packets per hour",
+      "{0} je Stunde": "{0} per hour",
+      "{0} je Stunde verworfen": "{0} dropped per hour",
+      "nichts verworfen": "nothing dropped",
+      "1 Paket verworfen": "1 packet dropped",
+      "{0} Pakete verworfen": "{0} packets dropped",
+      "Das ist bei dieser Richtlinie normal. Hier landet, wofür es keine Regel gibt.": "This is normal for this policy. Everything without a rule ends up here.",
+      "Das ist bei dieser Richtlinie normal.": "This is normal for this policy.",
+      "Hier landet, wofür es keine Regel gibt.": "Everything without a rule ends up here.",
+      "Weitere Richtlinien": "More policies",
+      "1 weitere Richtlinie": "1 more policy",
+      "{0} weitere Richtlinien": "{0} more policies",
+      "kein Verkehr": "no traffic",
+      "{0} empfangen": "{0} received",
+      "{0} gesendet": "{0} sent",
+      "keine Fehler": "no errors",
+      "1 Fehler je Stunde": "1 error per hour",
+      "{0} Fehler je Stunde": "{0} errors per hour",
+      "{0} VPN-Fehler je Stunde": "{0} VPN errors per hour",
+      "DHCP und PPPoE": "DHCP and PPPoE",
+      "DHCP": "DHCP",
+      "DHCP-Server": "DHCP server",
+      "PPPoE": "PPPoE",
+      "leitet weiter": "forwards",
+      "{0} bis {1}": "{0} to {1}",
+      "gilt {0}": "valid for {0}",
+      "{0} von {1} vergeben": "{0} of {1} in use",
+      "{0} vergeben": "{0} in use",
+      "DHCP: {0} von {1} Adressen vergeben": "DHCP: {0} of {1} addresses in use",
+      "Dauer {0}": "Duration {0}",
+      "PPPoE ist getrennt": "PPPoE is disconnected",
+      "Keine Verbindung zum Anbieter": "No connection to the provider",
+      "wird aufgebaut": "connecting",
+      "und {0} weitere": "and {0} more"
     }
   }
 }

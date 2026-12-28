@@ -300,8 +300,15 @@ func TestEingebauteFassungen(t *testing.T) {
 	}
 	for _, file := range append(files, more...) {
 		data, _ := os.ReadFile(file)
-		var m manifest
-		if json.Unmarshal(data, &m) != nil || builtInVersion[m.Id] != m.Version {
+		var m struct {
+			manifest
+			Server bool `json:"server"`
+		}
+		err := json.Unmarshal(data, &m)
+		if m.Server {
+			continue // Den führt der Server selbst aus, der Agent kennt ihn nicht.
+		}
+		if err != nil || builtInVersion[m.Id] != m.Version {
 			t.Errorf("%s nennt %s, builtInVersion %s. Ändert sich ein Sensor, gehört beides zusammen.", file, m.Version, builtInVersion[m.Id])
 		}
 	}

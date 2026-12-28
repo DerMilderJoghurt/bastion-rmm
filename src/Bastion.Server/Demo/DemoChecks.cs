@@ -93,7 +93,7 @@ internal static class DemoChecks
             var branch = DemoData.Id("branch:" + key);
             var package = Package(key, template.Name, template.Hint, p => (p.Everywhere, p.Branches) = (true, new([new(branch, template.Name, If(field, "eq", value))])));
             foreach (var (c, i) in template.State(checks, t => t).Checks!.Select((c, i) => (c, i)))
-                db.Checks.Add(new() { Id = DemoData.Id($"check:{key}:{i}"), Sensor = c.Sensor!, Name = c.Name!, IntervalSeconds = c.IntervalSeconds, Settings = c.Settings ?? [], Limits = c.Limits ?? [], Confirm = c.Confirm, PackageId = package.Id, BranchId = branch, Position = i, CreatedUtc = package.CreatedUtc, CreatedBy = package.CreatedBy, UpdatedUtc = package.UpdatedUtc, UpdatedBy = package.UpdatedBy });
+                db.Checks.Add(new() { Id = DemoData.Id($"check:{key}:{i}"), Sensor = c.Sensor!, Name = c.Name!, IntervalSeconds = c.IntervalSeconds, Settings = key == "watchguard" && c.Sensor == key ? new(c.Settings ?? []) { ["traps"] = "error" } : c.Settings ?? [], Limits = c.Limits ?? [], Confirm = c.Confirm, PackageId = package.Id, BranchId = branch, Position = i, CreatedUtc = package.CreatedUtc, CreatedBy = package.CreatedBy, UpdatedUtc = package.UpdatedUtc, UpdatedBy = package.UpdatedBy });
         }
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();

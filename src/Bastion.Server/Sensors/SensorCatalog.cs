@@ -189,7 +189,7 @@ public sealed class SensorCatalog(UpdateSigningKey signing, LanguageStore langua
     {
         var package = SensorPackage.OpenSigned(file, publicKey);
         var m = package.Manifest;
-        if (m.Server) throw new SensorException("Diesen Sensor bringt nur ein Update von Bastion selbst mit.");
+        if (m.Server && package.Assembly.Length == 0) throw new SensorException("Diesen Sensor bringt nur ein Update von Bastion selbst mit.");
         await _gate.WaitAsync(ct);
         try
         {
@@ -218,7 +218,7 @@ public sealed class SensorCatalog(UpdateSigningKey signing, LanguageStore langua
 
     /// <summary>Diese Geräte bekommen die Fassung schon vor der Freigabe.</summary>
     public Task<SensorVersion?> TestAsync(BastionDbContext db, Guid id, IReadOnlyList<Guid> agents, string publicKey, CancellationToken ct)
-        => ChangeAsync(db, id, publicKey, v => v is { Fits: true, Released: false }, p =>
+        => ChangeAsync(db, id, publicKey, v => v is { Fits: true, Released: false, Package.Manifest.Server: false }, p =>
         {
             p.TestDevices = [.. agents];
             if (agents.Count > 0) p.WithdrawnUtc = null;
@@ -262,7 +262,7 @@ public sealed class SensorCatalog(UpdateSigningKey signing, LanguageStore langua
         return version;
     }
 
-    /// <param name="required">Ein Sensor, den Bastion selbst auswertet, hat keine DLL.</param>
+    /// <param name="required">Ein Sensor, den Bastion mit eigenem Code auswertet, hat keine DLL.</param>
     private static byte[] Resource(string name, bool required = true)
     {
         using var stream = typeof(SensorCatalog).Assembly.GetManifestResourceStream(name);

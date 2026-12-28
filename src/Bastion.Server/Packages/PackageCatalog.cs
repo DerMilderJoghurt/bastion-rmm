@@ -70,13 +70,13 @@ public sealed class PackageCatalog(IServiceScopeFactory scopes, IHttpClientFacto
     {
         var added = sources.Where(s => CatalogPlan.Has(s) && _source != s && _wanted.TryAdd(s, 0)).ToList();
         if (added.Count == 0) return added;
-        logger.LogInformation("Paketkatalog: Abruf von Hand durch {Actor}: {Sources}", actor, string.Join(", ", added));
+        logger.LogInformation("Paketkatalog: Abruf von Hand durch {Actor}: {Sources}", actor, AuditLog.OneLine(string.Join(", ", added)));
         _ = Task.Run(async () =>
         {
             foreach (var source in added)
             {
                 try { if (demo.Enabled) await PlayAsync(source); else await RefreshAsync(true, CancellationToken.None, source); }
-                catch (Exception ex) { logger.LogWarning(ex, "Paketkatalog {Source}: Abruf von Hand gescheitert", source); }
+                catch (Exception ex) { logger.LogWarning(ex, "Paketkatalog {Source}: Abruf von Hand gescheitert", AuditLog.OneLine(source)); }
                 finally { _wanted.TryRemove(source, out _); }
             }
         });

@@ -16,16 +16,17 @@ namespace Bastion.Sensors;
 /// <param name="Platforms">windows, linux, macos. Leer = alle.</param>
 /// <param name="LiveSeconds">Abstand zwischen zwei Messungen im Live-Betrieb. Den gibt es bei jedem Sensor.</param>
 /// <param name="LiveSettings">Felder, die im Live-Betrieb einen festen Wert haben.</param>
-/// <param name="Server">Bastion wertet ihn selbst aus dem aus, was es vom Gerät schon hat (ab 0.83.0). Das Gerät bekommt davon nichts, der Code dazu steckt im Server.</param>
+/// <param name="Server">Bastion wertet ihn selbst aus dem aus, was es vom Gerät schon hat (ab 0.83.0). Das Gerät bekommt davon nichts. Der Code dazu steckt im Server oder als <see cref="ISnmpSensor"/> im Paket (ab 0.110.0).</param>
 /// <param name="Network">Gilt aus einem Check-Paket auch für Netzwerkgeräte ohne Agent (ab 0.83.0). Bleibt das Feld aus <paramref name="Subject"/> dort leer, ist das Gerät selbst gemeint.</param>
 /// <param name="Confirm">Vorschlag, nach wie vielen Messungen in Folge ein neuer Check meldet.</param>
 /// <param name="UsesLimits">Er nennt die Grenzwerte in seiner Meldung (ab 0.92.0) und bekommt sie deshalb als Felder mit, siehe <see cref="LimitPrefix"/>. Bewerten tut sie weiter der Agent.</param>
+/// <param name="Traps">Auswahlfeld. Steht es nicht auf „off“, nimmt das messende Gerät SNMP-Traps von der überwachten Adresse an (ab 0.110.0). Nur mit <paramref name="Server"/>.</param>
 /// <param name="Texts">Übersetzungen je Sprache: deutscher Text, übersetzter Text.</param>
 public sealed record SensorManifest(int Format, int Api, string Id, string Name, string Version, string MinServer, string MinAgent, string Entry, string Category, string Description,
     IReadOnlyList<SensorField> Fields, IReadOnlyList<SensorValue> Values, IReadOnlyList<SensorLimit> Limits, SensorView View, int IntervalSeconds = 900, int TimeoutSeconds = 60,
     string? Subject = null, string? Icon = null, IReadOnlyList<string>? Tags = null, IReadOnlyList<string>? Platforms = null,
     IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? Texts = null, int LiveSeconds = 15, IReadOnlyDictionary<string, string>? LiveSettings = null,
-    bool Server = false, bool Network = false, int Confirm = 1, bool UsesLimits = false)
+    bool Server = false, bool Network = false, int Confirm = 1, bool UsesLimits = false, string? Traps = null)
 {
     /// <summary>„limit.lifeError“</summary>
     public const string LimitPrefix = "limit.";
@@ -58,7 +59,9 @@ public sealed record SensorLimit(string Key, string Label, string Value, string 
 /// <summary>Einzelansicht eines Checks.</summary>
 /// <param name="Title">Überschrift des Diagramms.</param>
 /// <param name="Main">Messwert für die Spalte in der Liste der Messungen.</param>
-public sealed record SensorView(string Title, string Main, IReadOnlyList<SensorLine> Lines, IReadOnlyList<SensorTile> Tiles);
+public sealed record SensorView(string Title, string Main, IReadOnlyList<SensorLine> Lines, IReadOnlyList<SensorTile> Tiles, IReadOnlyList<SensorChart>? More = null);
+/// <summary>Weiteres Diagramm unter dem ersten (ab 0.110.0). Die Einheit ist die des ersten Werts.</summary>
+public sealed record SensorChart(string Title, IReadOnlyList<SensorLine> Lines);
 public sealed record SensorLine(string Value, string Label);
 /// <param name="Of">last, avg, min oder max über den Zeitraum.</param>
 public sealed record SensorTile(string Label, string Value, string Of);

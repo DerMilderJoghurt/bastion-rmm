@@ -17,7 +17,9 @@ public sealed class Findings(ServerMeasure measure)
     private readonly List<(SensorStatus Level, string Text)> _bad = [];
     private readonly List<string> _good = [];
     public Dictionary<string, double> Values { get; } = [];
-    public bool Any => _good.Count + _bad.Count > 0;
+    public bool Any => Whole is { Status: not SensorStatus.NotAvailable } || _good.Count + _bad.Count > 0;
+    /// <summary>Fertiges Ergebnis eines Sensors aus einem Paket. Dann zählt nur das.</summary>
+    public SensorReading? Whole { get; set; }
     /// <summary>Längerer Text, der erst im Check selbst steht.</summary>
     public string? Detail { get; set; }
 
@@ -29,7 +31,7 @@ public sealed class Findings(ServerMeasure measure)
         Values[key] = Math.Round(value, decimals);
         if (measure.Hits(key, value)) _bad.Add((SensorStatus.Ok, text)); else _good.Add(text);
     }
-    public SensorReading Reading(string missing) => (_bad.Count > 0 ? new(Readings.Join([.. _bad.OrderByDescending(b => b.Level).Select(b => b.Text)]), Values, _bad.Max(b => b.Level))
+    public SensorReading Reading(string missing) => Whole ?? (_bad.Count > 0 ? new(Readings.Join([.. _bad.OrderByDescending(b => b.Level).Select(b => b.Text)]), Values, _bad.Max(b => b.Level))
         : _good.Count > 0 ? new(Readings.Join([.. _good.Take(3)]), Values) : Readings.Missing(missing)) with { Detail = Detail };
     private static readonly CultureInfo De = CultureInfo.GetCultureInfo("de-DE");
     public static string N(double value, string format = "0.#") => value.ToString(format, De);
@@ -64,7 +66,7 @@ public abstract class WalkSensor : IServerSensor
         }
         var walk = await target.Db.SnmpWalks.Where(w => w.DeviceId == target.Id).Select(w => new { w.AtUtc, w.Count }).FirstOrDefaultAsync(ct);
         if (target.Device is { Snmp: true, Online: not false } && (walk is null || walk.Count < Large && measure.Last >= walk.AtUtc))
-            if (!_asked.TryGetValue(target.Id, out var asked) || measure.Now - asked > TimeSpan.FromMinutes(4.5))
+            if (!_asked.TryGetValue(target.Id, out var asked) || measure.Now - asked > TimeSpan.FromMinutes(measure.Urgent ? 0.5 : 4.5))
             {
                 _asked[target.Id] = measure.Now;
                 target.Services.GetRequiredService<SnmpWalks>().Want(target.Id);

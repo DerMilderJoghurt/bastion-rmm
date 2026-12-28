@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/Bastion.Agent/Bastion.Agent.csproj" />
     <Project Path="src/Bastion.Sensors.Hardware/Bastion.Sensors.Hardware.csproj" />
+    <Project Path="src/Bastion.Sensors.WatchGuard/Bastion.Sensors.WatchGuard.csproj" />
     <Project Path="src/Bastion.Sensors.Network/Bastion.Sensors.Network.csproj" />
     <Project Path="src/Bastion.Sensors.Ntp/Bastion.Sensors.Ntp.csproj" />
     <Project Path="src/Bastion.Sensors.Ping/Bastion.Sensors.Ping.csproj" />

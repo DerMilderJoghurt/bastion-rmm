@@ -32,7 +32,7 @@ Gar nicht lesen oder durchsuchen: `Data/Migrations/` (28 MB, erzeugt), `wwwroot/
 | `src/Bastion.Agent/` | Windows-Agent: `Actions/`, `Platform/` (Inventar), `Channels/` (Shell, Dateien, Tunnel), `Remote/` (Bildschirm, auch Linux/macOS) |
 | `src/Bastion.Agent.Go/` | `unix/` = voller Agent für Linux/macOS, Hauptordner = kleiner Agent |
 | `src/Bastion.Connect/` | Programm am PC des Benutzers (Go), Version in `VERSION` |
-| `src/Bastion.Sensors.*/` | Sensoren für Checks |
+| `src/Bastion.Sensors.*/` | Sensoren für Checks. Mit `"server": true` in der `sensor.json` lädt sie der Server aus dem Paket (`ISnmpSensor`, `Sensors/ServerSensors.cs`), sonst der Agent |
 | `tests/Bastion.Tests/` | Tests, meist `<Thema>Tests.cs` |
 
 ## Regeln (Tests prüfen vieles davon)

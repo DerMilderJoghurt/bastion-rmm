@@ -12,7 +12,7 @@ namespace Bastion.Agent.Actions;
 
 /// <summary>Führt Aufträge aus dem „…“-Menü der Geräteseite aus. Alle Eingaben werden geprüft, nichts läuft über eine Shell.</summary>
 public sealed class AgentActionRunner(LogBuffer log, ScriptRunner scripts, ILogger<AgentActionRunner> logger, ProcessActions processes, UpdateManager updates,
-    Bastion.Agent.Channels.OwnComputer ownComputer, Bastion.Agent.Discovery.NetworkScanner scanner, Bastion.Agent.Discovery.NetworkDevices networkDevices, Bastion.Agent.Discovery.SnmpWalks walks, Bastion.Agent.Discovery.SshRunner ssh, Bastion.Agent.Discovery.RestRunner rest, Bastion.Agent.Discovery.FlowCollector flows,
+    Bastion.Agent.Channels.OwnComputer ownComputer, Bastion.Agent.Discovery.NetworkScanner scanner, Bastion.Agent.Discovery.NetworkDevices networkDevices, Bastion.Agent.Discovery.SnmpWalks walks, Bastion.Agent.Discovery.SshRunner ssh, Bastion.Agent.Discovery.RestRunner rest, Bastion.Agent.Discovery.FlowCollector flows, Bastion.Agent.Discovery.TrapCollector traps,
     FirewallActions firewall, Bastion.Agent.Updates.PackageSetup packages, Bastion.Agent.Network.SpeedTest speedTest,
     ProgramFinder programFinder, Bastion.Agent.Remote.Background.BackgroundHost background, AdminAccountActions adminAccount, Bastion.Agent.Interface.NoticeBoard notices, LocalGroupActions localGroups, Bastion.Agent.Sensors.CheckRunner checks, UpdateRestarts restarts, Bastion.Agent.Services.InventoryCollector inventory)
 {
@@ -107,6 +107,7 @@ public sealed class AgentActionRunner(LogBuffer log, ScriptRunner scripts, ILogg
                 AgentActions.Ssh => await ssh.RunAsync(request.Args),
                 AgentActions.Rest => await rest.RunAsync(request.Args),
                 AgentActions.Flow => await flows.RunAsync(request.Args),
+                AgentActions.SnmpTraps => await traps.RunAsync(request.Args),
                 AgentActions.ScriptRun => scripts.Action(request.Args),
                 AgentActions.ConnectUnlink => ownComputer.Unlink(request.Args),
                 AgentActions.ConnectLink => await ownComputer.LinkAsync(request.Args),

@@ -30,7 +30,10 @@ public sealed class ServerMeasure(SensorInput input, DateTimeOffset now, bool ma
     /// <summary>Überschreitet dieser Wert einen eingestellten Grenzwert? Dann nennt die Meldung ihn.</summary>
     public bool Hits(string value, double number) => Rate(value, number) != SensorStatus.Ok;
     /// <summary>Was die Grenzwerte zu diesem einen Wert sagen.</summary>
-    public SensorStatus Rate(string value, double number) => sensor is null ? SensorStatus.Ok : SensorRules.Rate(sensor, limits ?? new Dictionary<string, double>(), new("", new Dictionary<string, double> { [value] = number }));
+    public SensorStatus Rate(string value, double number) => sensor is null ? SensorStatus.Ok : SensorRules.Rate(sensor, Limits, new("", new Dictionary<string, double> { [value] = number }));
+    public IReadOnlyDictionary<string, double> Limits { get; } = limits ?? new Dictionary<string, double>();
+    /// <summary>Das Gerät hat sich gerade selbst gemeldet. Dann liest Bastion es sofort neu.</summary>
+    public bool Urgent { get; init; }
     public SensorInput Input { get; } = input;
     public Guid Check { get; } = check;
     /// <summary>Wann die Werte gelesen wurden, um die es geht. Bis dahin gilt jetzt.</summary>
@@ -47,6 +50,8 @@ public sealed class ServerMeasure(SensorInput input, DateTimeOffset now, bool ma
         catch (JsonException) { return new(); }
     }
     public void Remember<T>(T value) => Memory = JsonSerializer.Serialize(value);
+    /// <summary>Für Sensoren, die ihren Stand selbst als JSON schreiben.</summary>
+    public void RememberRaw(string json) => Memory = json;
 }
 
 /// <summary>Gerät, um das es geht. Alles wird erst gelesen, wenn ein Sensor es braucht, und dann nur einmal.</summary>

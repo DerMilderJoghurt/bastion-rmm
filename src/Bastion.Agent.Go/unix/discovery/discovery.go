@@ -24,7 +24,8 @@ func init() {
 	feature.RegisterAction("net.walk", walkAction)
 	feature.RegisterAction("net.ssh", sshAction)
 	feature.RegisterAction("net.rest", restAction)
-	feature.RegisterAction("net.flow", flowAction)
+	feature.RegisterAction("net.flow", flows.action)
+	feature.RegisterAction("net.traps", traps.action)
 }
 
 const (

@@ -268,8 +268,11 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Fir
 builder.Services.AddSingleton<Bastion.Server.Firewalls.OpnRuns>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Firewalls.OpnRuns>());
 builder.Services.AddSingleton<Bastion.Server.NetworkDevices.NetworkDeviceMonitor>();
-foreach (var sensor in typeof(Bastion.Server.Checks.Server.IServerSensor).Assembly.GetTypes().Where(t => t is { IsClass: true, IsAbstract: false } && t.IsAssignableTo(typeof(Bastion.Server.Checks.Server.IServerSensor))))
+foreach (var sensor in typeof(Bastion.Server.Checks.Server.IServerSensor).Assembly.GetTypes().Where(t => t is { IsClass: true, IsAbstract: false } && t != typeof(Bastion.Server.Checks.Server.PackageSensor) && t.IsAssignableTo(typeof(Bastion.Server.Checks.Server.IServerSensor))))
     builder.Services.AddSingleton(typeof(Bastion.Server.Checks.Server.IServerSensor), sensor);
+builder.Services.AddSingleton<Bastion.Server.Sensors.ServerSensors>();
+builder.Services.AddSingleton<Bastion.Server.Snmp.SnmpTraps>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Snmp.SnmpTraps>());
 builder.Services.AddSingleton<Bastion.Server.Checks.Server.ServerCheckService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Checks.Server.ServerCheckService>());
 builder.Services.AddSingleton<Bastion.Server.NetworkDevices.AgentPortMonitor>();

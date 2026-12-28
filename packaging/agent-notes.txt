@@ -1,3 +1,5 @@
+Neu in 0.105.0: Der Agent kann jetzt Meldungen von Netzwerkgeräten empfangen (SNMP-Traps), zum Beispiel von einer WatchGuard Firebox. Dafür braucht der Server mindestens Version 0.110.0.
+Das ist ab Werk aus. Erst wenn ein Check es einschaltet, öffnet der Agent UDP-Port 162, und er nimmt nur Meldungen von den Adressen aus diesen Checks an.
 Neu in 0.104.1: Der Agent für Linux, Mac und NAS bringt den Sensor „NTP-Synchronisation“ mit. Er vergleicht die Uhr des Geräts mit einem Zeitserver und stellt sie nicht. Agents ab 0.91.0 laden ihn auch ohne dieses Update nach, am Agent für Windows ändert sich nichts.
 Seit 0.104.0 fragt der Agent für Windows auch bei Jobs nach, bevor er das Gerät neu startet oder herunterfährt. Dafür braucht der Server mindestens Version 0.100.0.
 Der Benutzer sieht dasselbe Fenster wie nach Windows-Updates und kann verschieben, so oft es der Job erlaubt. Das Fenster kommt mit Bastion Connect 1.20.0.

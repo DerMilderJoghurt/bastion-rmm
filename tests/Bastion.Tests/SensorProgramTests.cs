@@ -133,6 +133,8 @@ public sealed class SensorProgramTests : IDisposable
         foreach (var file in Directory.GetDirectories(Path.Combine(Repo, "src"), "Bastion.Sensors.*").SelectMany(d => Directory.GetFiles(d, "sensor.json").Concat(Directory.Exists(Path.Combine(d, "sensors")) ? Directory.GetFiles(Path.Combine(d, "sensors"), "*.json") : [])))
         {
             var m = JsonSerializer.Deserialize<SensorManifest>(File.ReadAllBytes(file), JsonSerializerOptions.Web)!;
+            // Diese führt der Server aus, kein Gerät.
+            if (m.Server) continue;
             Assert.Contains($"\"{m.Id}\": \"{m.Version}\"", go, StringComparison.Ordinal);
         }
     }

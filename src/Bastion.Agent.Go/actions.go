@@ -59,7 +59,7 @@ func outputLimit(kind string) int {
 	switch kind {
 	case "log", "opn.config", "sys.list":
 		return maxLogOutput
-	case "sw.list", "vuln.scan", "net.ssh", "net.rest", "net.flow", "opn.read", "opn.call", "apps.catalog":
+	case "sw.list", "vuln.scan", "net.ssh", "net.rest", "net.flow", "net.traps", "opn.read", "opn.call", "apps.catalog":
 		return maxListOutput
 	}
 	return maxOutput
@@ -81,7 +81,7 @@ func (a *agent) runAction(r feature.Request) (result feature.Result) {
 			how = result.Message
 		}
 		// Was der Taskmanager jede Sekunde und der Server ständig fragt, gehört nicht ins Log.
-		if quiet := r.Kind == "proc.list" || r.Kind == "log" || r.Kind == "net.ports" || r.Kind == "net.ssh" || r.Kind == "net.rest" || r.Kind == "net.flow" || r.Kind == "opn.guard" && r.Args["op"] == "state"; !quiet || !result.Ok {
+		if quiet := r.Kind == "proc.list" || r.Kind == "log" || r.Kind == "net.ports" || r.Kind == "net.ssh" || r.Kind == "net.rest" || r.Kind == "net.flow" || r.Kind == "net.traps" || r.Kind == "opn.guard" && r.Args["op"] == "state"; !quiet || !result.Ok {
 			logs.Info("Auftrag", "%s%s von %s: %s (%d ms)", r.Kind, actionDetail(r), r.RequestedBy, how, time.Since(begun).Milliseconds())
 		}
 	}()

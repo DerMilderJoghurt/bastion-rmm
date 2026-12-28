@@ -3,6 +3,25 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.110.0] - 2026-12-28
+
+Agent-Version: 0.105.0 (neu, nur für die Meldungen einer Firebox nötig). Alles andere läuft weiter mit allen Agents ab 0.78.0.
+
+### Neu
+- **Check „WatchGuard“** zeigt mehr:
+  - **Durchsatz:** gesendet und empfangen, mit Verlauf und eigenen Grenzwerten.
+  - **Richtlinien:** Datenmenge, offene Verbindungen und verworfene Pakete, die mit dem meisten Verkehr oben.
+  - **VPN-Tunnel:** Durchsatz und Fehler je Gegenstelle, dazu der Verlauf aller Tunnel zusammen.
+  - **DHCP:** vergebene Adressen und wie voll der Bereich ist. Warnt, bevor keine mehr frei ist.
+  - **PPPoE:** Zustand, Adresse und Dauer. Meldet eine getrennte Verbindung.
+- **Meldungen der Firebox (SNMP-Traps):** Bastion nimmt an, was die Firebox von sich aus meldet, zum Beispiel einen abgewehrten Angriff. Du wählst, ab welcher Stufe der Check warnt und wie lange die Meldung stehen bleibt. Ab Werk ist das aus.
+  - Empfänger ist das Gerät mit Agent, das auch misst, an UDP-Port 162. An Docker und am Reverse Proxy änderst du nichts.
+  - An der Firebox trägst du es unter System, SNMP als SNMP Management Station ein und schaltest an den Richtlinien „Send SNMP Trap“ ein.
+- **WatchGuard-Sensor getrennt vom Server:** Neue Werte und Grenzwerte kommen ab jetzt als Update des Sensors unter Einstellungen → „Sensoren & Checks“, ohne neue Version von Bastion und ohne Neustart. Ob es von selbst gilt oder erst nach deiner Freigabe, legst du dort wie bei den anderen Sensoren fest, und zurückziehen kannst du es auch.
+
+### Behoben
+- Am Handy überdecken sich im Fenster eines Checks Name und Knöpfe nicht mehr.
+
 ## [0.109.0] - 2026-12-28
 
 Agent-Version: 0.104.0 (unverändert). Der neue Check läuft mit allen Agents ab 0.78.0.

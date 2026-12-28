@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using Bastion.Sensors;
 using Bastion.Server.Assignments;
@@ -8,10 +9,13 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Checks.Server;
 
 /// <summary>Führt die Checks aus, die Bastion selbst auswertet (ab 0.83.0). Danach geht jedes Ergebnis denselben Weg wie das eines Geräts, mit Verlauf, Alarm und Wartung.</summary>
-public sealed class ServerCheckService(IServiceScopeFactory scopes, CheckService checks, IEnumerable<IServerSensor> sensors, NetworkDevices.AgentPortMonitor ports, ScheduleZones zones, TimeProvider time, ILogger<ServerCheckService> logger) : BackgroundService
+public sealed class ServerCheckService(IServiceScopeFactory scopes, CheckService checks, IEnumerable<IServerSensor> sensors, Sensors.ServerSensors packages, Snmp.SnmpTraps traps, NetworkDevices.AgentPortMonitor ports, ScheduleZones zones, TimeProvider time, ILogger<ServerCheckService> logger) : BackgroundService
 {
     private const int Parallel = 4;
     private readonly IReadOnlyDictionary<string, IServerSensor> _sensors = sensors.ToDictionary(s => s.Id);
+    private readonly ConcurrentDictionary<string, IServerSensor> _packages = new();
+    /// <summary>Gibt es den Sensor als Paket, gilt das (ab 0.110.0), sonst der eigene Code.</summary>
+    private IServerSensor Of(string id) => packages.Has(id) ? _packages.GetOrAdd(id, x => new PackageSensor(x, packages, logger)) : _sensors[id];
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -23,7 +27,7 @@ public sealed class ServerCheckService(IServiceScopeFactory scopes, CheckService
         }
     }
 
-    public bool Has(string? sensor) => sensor is not null && _sensors.ContainsKey(sensor);
+    public bool Has(string? sensor) => sensor is not null && (_sensors.ContainsKey(sensor) || packages.Has(sensor));
 
     internal async Task RunDueAsync(CancellationToken ct)
     {
@@ -32,13 +36,13 @@ public sealed class ServerCheckService(IServiceScopeFactory scopes, CheckService
         await using (var scope = scopes.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
-            var mine = _sensors.Keys.ToList();
+            var mine = _sensors.Keys.Union(packages.Ids).ToList();
             // Meistens gibt es gar keine, dann ist hier schon Schluss.
             if (!await db.Checks.AnyAsync(c => mine.Contains(c.Sensor), ct)) { ports.Wanted = new HashSet<Guid>(); return; }
             var states = (await db.CheckStates.AsNoTracking().Where(s => db.Checks.Any(c => c.Id == s.CheckId && mine.Contains(c.Sensor))).Select(s => new { s.CheckId, s.DeviceId, s.AtUtc }).ToListAsync(ct)).ToDictionary(s => (s.CheckId, s.DeviceId), s => s.AtUtc);
             void Add(Guid device, bool network, IEnumerable<DeviceCheck> list)
             {
-                List<CheckEntity> ready = [.. list.Where(c => c.Runs && Has(c.Check.Sensor) && IsDue(c.Check, states.TryGetValue((c.Check.Id, device), out var at) ? at : null, now, zones.Of(device))).Select(c => c.Check)];
+                List<CheckEntity> ready = [.. list.Where(c => c.Runs && Has(c.Check.Sensor) && (traps.Waits(c.Check.Id, device) || IsDue(c.Check, states.TryGetValue((c.Check.Id, device), out var at) ? at : null, now, zones.Of(device)))).Select(c => c.Check)];
                 if (ready.Count > 0) due.Add((device, network, ready));
             }
             var agents = await checks.ForAsync(db, db.Agents, ct);
@@ -76,7 +80,7 @@ public sealed class ServerCheckService(IServiceScopeFactory scopes, CheckService
             foreach (var check in list)
             {
                 var row = memories.GetValueOrDefault(check.Id);
-                var measure = new ServerMeasure(new(checks.Describe(check).Settings), time.GetUtcNow(), manual, last.TryGetValue(check.Id, out var at) ? at : null, row?.Json, checks.Sensors.Find(check.Sensor), check.Limits, zones.Of(device), check.Id);
+                var measure = new ServerMeasure(new(checks.Describe(check).Settings), time.GetUtcNow(), manual, last.TryGetValue(check.Id, out var at) ? at : null, row?.Json, checks.Sensors.Find(check.Sensor), check.Limits, zones.Of(device), check.Id) { Urgent = traps.Waits(check.Id, device) };
                 if (await MeasureAsync(target, check, measure, ct) is not { } result) continue;
                 results.Add(result);
                 if (measure.Memory is null || measure.Memory == row?.Json) continue;
@@ -104,7 +108,7 @@ public sealed class ServerCheckService(IServiceScopeFactory scopes, CheckService
         try
         {
             await target.LoadAsync(ct);
-            reading = await _sensors[check.Sensor].MeasureAsync(target, measure, ct);
+            reading = await Of(check.Sensor).MeasureAsync(target, measure, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

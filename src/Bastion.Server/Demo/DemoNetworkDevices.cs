@@ -79,7 +79,7 @@ internal static class DemoNetworkDevices
             if (s.Snmp || s.Ssh || s.MikroTik) for (var at = w.Now.AddDays(-3); at < w.Now; at = at.AddMinutes(10)) db.NetworkDeviceSamples.Add(new() { DeviceId = s.Id, AtUtc = at, RatesJson = NetworkTraffic.Serialize(Rates(s, at)) });
             if (s.Snmp)
             {
-                var values = Walk(s.Id, w.Now);
+                var values = Walk(s.Id, w.Now.AddDays(-2));
                 db.SnmpWalks.Add(new() { DeviceId = s.Id, AtUtc = w.Now.AddDays(-2), By = w.Staff[0].Username, Count = values.Count, Data = SnmpReading.Pack(values), MacsJson = SwitchPorts.Json(values) });
             }
         }
@@ -200,15 +200,66 @@ internal static class DemoNetworkDevices
             new(root + "6.1.5.0", SnmpTypes.Text, $"<feature key>(SUPPORT: {When(now.Date.AddDays(cluster ? 43 : 520 + s.Site * 40).AddSeconds(-1))})"),
             new(root + "6.3.1.0", SnmpTypes.Text, "<sysa:2026.5.2.B755029>  <sysb:2025.1.1.B723057>"), new(root + "6.3.78.0", SnmpTypes.Counter64, ((int)(1400 * busy) + 300).ToString()), new(root + "6.3.80.0", SnmpTypes.Counter64, ((int)((cluster ? 4100 : 380) * busy) + 60).ToString()),
             new(root + "6.6.1.0", SnmpTypes.Integer, cluster ? "1" : "0"),
+            new(root + "6.3.9.0", SnmpTypes.Counter64, Counted(s.Site, 0, cluster ? 21_000_000 : 6_000_000)), new(root + "6.3.8.0", SnmpTypes.Counter64, Counted(s.Site, 1, cluster ? 7_400_000 : 1_900_000)),
+            new(root + "6.2.1.1.0", SnmpTypes.Integer, "1"), new(root + "6.2.1.2.0", SnmpTypes.Address, $"10.{20 + s.Site}.20.50"), new(root + "6.2.1.3.0", SnmpTypes.Address, $"10.{20 + s.Site}.20.249"),
+            new(root + "6.2.1.4.0", SnmpTypes.Ticks, "2880000"), new(root + "6.2.1.5.0", SnmpTypes.Gauge, (64 + s.Site * 15).ToString()),
+            new(root + "6.2.3.1.0", SnmpTypes.Integer, cluster ? "1" : "0"), new(root + "6.2.3.2.0", SnmpTypes.Integer, "5"), new(root + "6.2.3.3.0", SnmpTypes.Address, "203.0.113.9"), new(root + "6.2.3.9.0", SnmpTypes.Ticks, "27360000"),
         ];
+        foreach (var ((name, perSecond, active, dropped), i) in new[]
+        {
+            ("Internet Büro", 14_000_000, 2310, 0.0), ("Webserver", 5_600_000, 904, 0), ("VPN Standorte", 1_900_000, 412, 0), ("Telefonie", 340_000, 88, 0), ("Unhandled External Packet", 0, 0, 0.36),
+            ("Gastnetz", 0, 0, 0), ("Fernwartung", 0, 0, 0), ("Drucker Homeoffice", 0, 0, 0), ("WatchGuard Web UI", 0, 0, 0),
+        }.Select((p, i) => (p, i)))
+            list.AddRange([new($"{root}4.2.2.1.2.{i}", SnmpTypes.Text, name), new($"{root}4.2.2.1.3.{i}", SnmpTypes.Counter64, Counted(s.Site, 2 + i, cluster ? perSecond : perSecond / 4)),
+                new($"{root}4.2.2.1.14.{i}", SnmpTypes.Counter64, Counted(s.Site, 20 + i, dropped)), new($"{root}4.2.2.1.18.{i}", SnmpTypes.Gauge, ((int)((cluster ? active : active / 6) * busy)).ToString())]);
+        // Wächst immer und je nach Tageszeit verschieden schnell.
+        string Counted(int site, int kind, double perSecond)
+        {
+            var t = (now - new DateTimeOffset(now.Year, 1, 1, 0, 0, 0, TimeSpan.Zero)).TotalSeconds;
+            double Wave(double seconds, double part) => part * seconds / Math.Tau * Math.Sin(Math.Tau * t / seconds + site + kind);
+            return ((long)(perSecond * Math.Max(0, t + Wave(86400, 0.4) + Wave(5400, 0.3) + Wave(1300, 0.15)))).ToString();
+        }
         foreach (var (peer, i) in new[] { "198.51.100.20", "203.0.113.77", "203.0.113.12" }.Take(cluster ? 3 : 2).Select((p, i) => (p, i)))
             list.AddRange([new($"{root}5.1.1.2.1.3.{i}", SnmpTypes.Address, peer), new($"{root}5.1.1.2.1.6.{i}", SnmpTypes.Counter64, (8_400_000L / (i + 1) * (s.Site + 1)).ToString()), new($"{root}5.1.1.2.1.7.{i}", SnmpTypes.Counter64, (3_100_000L / (i + 1) * (s.Site + 1)).ToString()),
-                new($"{root}6.5.1.2.1.3.{i}", SnmpTypes.Address, peer), new($"{root}6.5.1.2.1.6.{i}", SnmpTypes.Hex, Clock(now.AddDays(-9 + 3 * i).AddMinutes(-47 * i)))]);
+                new($"{root}6.5.1.2.1.28.{i}", SnmpTypes.Counter, Counted(s.Site, 40 + i, 1500.0 / (i + 1))), new($"{root}6.5.1.2.1.29.{i}", SnmpTypes.Counter, Counted(s.Site, 50 + i, 900.0 / (i + 1))), new($"{root}6.5.1.2.1.33.{i}", SnmpTypes.Counter, Counted(s.Site, 60 + i, i == 2 ? 0.001 : 0)),
+                new($"{root}6.5.1.2.1.3.{i}", SnmpTypes.Address, peer), new($"{root}6.5.1.2.1.6.{i}", SnmpTypes.Hex, Clock(Begin.AddDays(-9 + 3 * i).AddMinutes(-47 * i)))]);
         if (cluster)
             foreach (var (from, id, role, ports) in new[] { (2, "80DA00000001", 3, 100), (8, "80DA00000002", 2, 50) })
                 list.AddRange([new($"{root}6.6.{from}.0", SnmpTypes.Text, id), new($"{root}6.6.{from + 1}.0", SnmpTypes.Integer, role.ToString()), new($"{root}6.6.{from + 2}.0", SnmpTypes.Integer, "100"), new($"{root}6.6.{from + 3}.0", SnmpTypes.Integer, "0"),
                     new($"{root}6.6.{from + 4}.0", SnmpTypes.Integer, ports.ToString()), new($"{root}6.6.{from + 5}.0", SnmpTypes.Integer, "100")]);
         return list;
+    }
+
+    /// <summary>Fest, sonst sähe jede Messung aus wie ein neuer Tunnel.</summary>
+    private static readonly DateTimeOffset Begin = DateTimeOffset.UtcNow;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> Told = new();
+    /// <summary>Meldungen, die eine Firebox von sich aus schickt: zwei gleich am Anfang, danach alle sechs Stunden.</summary>
+    public static FlowAnswer Traps(string sources, DateTimeOffset now)
+    {
+        List<FlowPacket> packets = [];
+        foreach (var source in sources.Split(',', StringSplitOptions.RemoveEmptyEntries).Where(h => All.Any(s => s.Ip == h && s.Model.StartsWith("WatchGuard", StringComparison.Ordinal))))
+        {
+            if (Told.TryGetValue(source, out var last) && now - last is { TotalHours: < 6 and >= 0 }) continue;
+            Told[source] = now;
+            foreach (var (name, level, text) in new[] { ("Multi-WAN", 4, "Interface WAN2 is up"), ("Intrusion Prevention", 3, "Intrusion blocked, source 203.0.113.200, policy Webserver") })
+                packets.Add(new(source, now.ToUnixTimeSeconds(), Convert.ToBase64String(Trap(name, level, text))));
+        }
+        return new(packets);
+
+        static byte[] Trap(string name, int level, string text)
+        {
+            const string root = "1.3.6.1.4.1.3097.2.";
+            static byte[] Tlv(byte tag, params byte[][] parts)
+            {
+                byte[] body = [.. parts.SelectMany(p => p)];
+                return [tag, 0x82, (byte)(body.Length >> 8), (byte)body.Length, .. body];
+            }
+            static byte[] Words(string s) => Tlv(0x04, System.Text.Encoding.UTF8.GetBytes(s));
+            static byte[] Oid(string oid) => Tlv(0x06, [0x2B, .. oid.Split('.').Skip(2).Select(int.Parse).SelectMany(n => n < 128 ? new[] { (byte)n } : [(byte)(n >> 7 | 0x80), (byte)(n & 0x7F)])]);
+            static byte[] Pair(string oid, byte[] value) => Tlv(0x30, Oid(oid), value);
+            byte[] zero = Tlv(0x02, [0]);
+            return Tlv(0x30, Tlv(0x02, [1]), Words("demo"), Tlv(0xA7, zero, zero, zero, Tlv(0x30, Pair("1.3.6.1.6.3.1.1.4.1.0", Oid(root + "3.0.1")), Pair(root + "4.2.0", Words(name)), Pair(root + "4.4.0", Tlv(0x02, [(byte)level])), Pair(root + "4.6.0", Words(text)))));
+        }
     }
 
     /// <summary>Was der Netzwerkscan am Standort findet: die Geräte mit Agent, die ohne und ein paar unbekannte.</summary>

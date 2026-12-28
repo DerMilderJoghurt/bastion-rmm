@@ -1,13 +1,16 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Bastion.Sensors;
+using Bastion.Sensors.WatchGuard;
 using Bastion.Server.Checks;
 using Bastion.Server.Checks.Server;
 using Bastion.Server.Languages;
 using Bastion.Server.Snmp;
 using Bastion.Server.Vulnerabilities;
 using Bastion.Shared.Contracts;
-using Microsoft.Extensions.Logging.Abstractions;
+
+// Dieselbe Datei steckt im Server und im Sensor-Paket.
+using Facts = Bastion.Server.Checks.Server.WatchGuardFacts;
 
 namespace Bastion.Tests;
 
@@ -48,27 +51,35 @@ public partial class WatchGuardTests
     }
     private static SnmpReading Reading(IEnumerable<SnmpValueDto> values) => new(values, new MibIndex([]));
 
-    private static readonly SensorManifest Manifest = Load("watchguard");
-    private static SensorManifest Load(string id)
+    private static readonly SensorManifest Manifest = Read(Path.Combine("Bastion.Sensors.WatchGuard", "sensor.json"));
+    private static SensorManifest Load(string id) => Read(Path.Combine("Bastion.Server", "Checks", "Server", "sensors", id + ".json"));
+    private static SensorManifest Read(string file)
     {
         var folder = new DirectoryInfo(AppContext.BaseDirectory);
         while (!File.Exists(Path.Combine(folder!.FullName, "BastionRmm.slnx"))) folder = folder.Parent;
-        return JsonSerializer.Deserialize<SensorManifest>(File.ReadAllText(Path.Combine(folder.FullName, "src", "Bastion.Server", "Checks", "Server", "sensors", id + ".json")), JsonSerializerOptions.Web)!;
+        return JsonSerializer.Deserialize<SensorManifest>(File.ReadAllText(Path.Combine(folder.FullName, "src", file)), JsonSerializerOptions.Web)!;
     }
 
     private static readonly List<string> Said = [];
-    private static SensorReading Measure(List<SnmpValueDto> box, WatchGuardSensor.State? state = null, DateTimeOffset? at = null, Dictionary<string, string>? settings = null, bool planned = false)
+    private static SensorReading Measure(List<SnmpValueDto> box, WatchGuardSensor.State? state = null, DateTimeOffset? at = null, Dictionary<string, string>? settings = null, bool planned = false, IReadOnlyList<SnmpTrap>? traps = null, string? problem = null)
     {
         var all = Manifest.Fields.Where(f => f.Default is not null).ToDictionary(f => f.Key, f => f.Default!);
         foreach (var (key, value) in settings ?? []) all[key] = value;
         var (limits, now) = (SensorRules.UsualLimits(Manifest), at ?? At);
-        var measure = new ServerMeasure(new(all), now, false, null, null, Manifest, limits, Berlin);
-        var found = new Findings(measure);
-        WatchGuardSensor.Evaluate(Reading(box), now, state ?? new(), planned, measure, found, NullLogger.Instance, Guid.Empty);
-        var reading = found.Reading("nichts");
+        SnmpSensorInput input = new()
+        {
+            Values = Reading(box), Settings = new(all), Manifest = Manifest, Limits = limits, ReadUtc = now, NowUtc = now, Zone = Berlin, Maintained = _ => Task.FromResult(planned),
+            Memory = state is null ? null : JsonSerializer.Serialize(state), Traps = traps ?? [], TrapProblem = problem,
+        };
+        var result = new WatchGuardSensor().EvaluateAsync(input, default).Result;
+        // Der Check merkt sich seinen Stand als JSON.
+        if (state is not null) Copy(JsonSerializer.Deserialize<WatchGuardSensor.State>(result.Memory!)!, state);
+        var reading = result.Reading;
         lock (Said) Said.AddRange([reading.Message, .. reading.Detail!.Split('\n', '\t', '#')]);
         return reading with { Status = SensorRules.Rate(Manifest, limits, reading) };
     }
+    private static void Copy(WatchGuardSensor.State from, WatchGuardSensor.State to)
+        => (to.Host, to.Restart, to.Peers, to.Leader, to.Switched, to.Meter, to.Alarms) = (from.Host, from.Restart, from.Peers, from.Leader, from.Switched, from.Meter, from.Alarms);
     private static CheckParts.Row Row(SensorReading r, string name) => CheckParts.Read(r.Detail)!.Groups.SelectMany(g => g.Rows).Single(x => x.Label == name);
 
     [Fact]
@@ -79,19 +90,19 @@ public partial class WatchGuardTests
         Assert.Equal((12.4, 41, 1318, 1, 693, 5, 6.83), (r.Values["cpu"], r.Values["memory"], r.Values["connections"], r.Values["tunnels"], r.Values["licence"], r.Values["signatures"], r.Values["uptime"]));
         var parts = CheckParts.Read(r.Detail)!;
         Assert.False(parts.Cut);
-        Assert.Equal(["System", "Lizenz und Signaturen", "VPN-Tunnel"], parts.Groups.Select(g => g.Title));
+        Assert.Equal(["VPN-Tunnel", "System", "Lizenz und Signaturen"], parts.Groups.Select(g => g.Title));
         Assert.All(parts.Groups.SelectMany(g => g.Rows), x => Assert.Equal("ok", x.Status));
         Assert.Equal(("2026.5.2", "Firebox T45, Build 755029"), (Row(r, "Fireware").Text, Row(r, "Fireware").Hint));
         Assert.Equal(("gilt bis 20.11.2028", "noch 693 Tage"), (Row(r, "Support").Text, Row(r, "Support").Hint));
         Assert.Equal(("28.12.2026 19:44", "Version 2026122"), (Row(r, "Gateway AntiVirus").Text, Row(r, "Gateway AntiVirus").Hint));
-        Assert.Equal("seit 28.12.2026 15:23, 2 MB empfangen, 1 MB gesendet", Row(r, "198.51.100.20").Hint);
+        Assert.Equal("seit 28.12.2026 15:23 · 2 MB empfangen · 1 MB gesendet", Row(r, "198.51.100.20").Hint);
     }
 
     [Fact]
     public void Something_else_is_not_a_firebox()
     {
-        Assert.False(WatchGuardFacts.Is(Reading([V("1.3.6.1.2.1.1.1.0", "Switch", SnmpTypes.Text)])));
-        Assert.True(WatchGuardFacts.Is(Reading(Box())));
+        Assert.False(Facts.Is(Reading([V("1.3.6.1.2.1.1.1.0", "Switch", SnmpTypes.Text)])));
+        Assert.True(Facts.Is(Reading(Box())));
         // Unlesbares macht nichts kaputt.
         var r = Measure([V(Root + "6.3.1.0", "?", SnmpTypes.Text), V(Root + "6.1.1.0", "zz", SnmpTypes.Text), V(Root + "6.1.5.0", "<feature key>(N/A)", SnmpTypes.Text), V(Root + "6.6.1.0", "1"), V(Root + "6.5.1.2.1.3.0", "198.51.100.9", SnmpTypes.Address)]);
         Assert.Equal(1, r.Values["tunnels"]);
@@ -136,8 +147,6 @@ public partial class WatchGuardTests
         var t = At;
         for (; t <= At.AddHours(25); t = t.AddMinutes(5))
         {
-            // Der Check merkt sich seinen Stand als JSON.
-            state = JsonSerializer.Deserialize<WatchGuardSensor.State>(JsonSerializer.Serialize(state))!;
             Assert.Equal(SensorStatus.Ok, Measure(BoxAt(t, ["198.51.100.20", "203.0.113.77"]), state, t).Status);
         }
         var r = Measure(BoxAt(t, ["203.0.113.77"]), state, t);
@@ -177,7 +186,7 @@ public partial class WatchGuardTests
         {
             var measure = new ServerMeasure(new(new Dictionary<string, string> { ["names"] = names }), At, false, null, null, sensor, new Dictionary<string, double>(), Berlin);
             var found = new Findings(measure);
-            VpnSensor.Firebox(WatchGuardFacts.Tunnels(Reading(Box(peers: peers))), At, new(), measure, found, NullLogger.Instance, Guid.Empty);
+            VpnSensor.Firebox(Facts.Tunnels(Reading(Box(peers: peers))), At, new(), measure, found, _ => { });
             return found.Reading("keine");
         }
         Assert.Equal("198.51.100.20 verbunden", Vpn("", "198.51.100.20").Message);
@@ -219,6 +228,156 @@ public partial class WatchGuardTests
         Assert.Equal(SensorStatus.Ok, Measure(after, state, At.AddMinutes(70)).Status);
         Measure(With(Box(), Cluster()), quiet);
         Assert.Equal(SensorStatus.Ok, Measure(after, quiet, At.AddMinutes(5), planned: true).Status);
+    }
+
+    // ---- Durchsatz, Richtlinien, DHCP und PPPoE (ab 0.110.0) ----
+
+    /// <summary>Firebox mit Zählern. Je Minute 60 MB empfangen und 15 MB gesendet.</summary>
+    private static List<SnmpValueDto> Busy(double minutes, int errors = 0, long discarded = 0, string start = "07EA0C1C0F170F002B010000", long tunnel = -1)
+    {
+        var received = (long)(minutes * 60_000_000);
+        var kb = tunnel >= 0 ? tunnel : received / 10 / 1024;
+        return With(BoxAt(At.AddMinutes(minutes), "198.51.100.20"),
+        [
+            V(Root + "6.3.9.0", (5_000_000_000 + received).ToString(), SnmpTypes.Counter64), V(Root + "6.3.8.0", (1_000_000_000 + received / 4).ToString(), SnmpTypes.Counter64),
+            V(Root + "4.2.2.1.2.0", "Internet", SnmpTypes.Text), V(Root + "4.2.2.1.3.0", received.ToString(), SnmpTypes.Counter64), V(Root + "4.2.2.1.14.0", "0"), V(Root + "4.2.2.1.18.0", "120"),
+            V(Root + "4.2.2.1.2.1", "Webserver", SnmpTypes.Text), V(Root + "4.2.2.1.3.1", (received / 4).ToString(), SnmpTypes.Counter64), V(Root + "4.2.2.1.14.1", "0"), V(Root + "4.2.2.1.18.1", "1"),
+            V(Root + "4.2.2.1.2.2", "Gastnetz", SnmpTypes.Text), V(Root + "4.2.2.1.3.2", "77", SnmpTypes.Counter64), V(Root + "4.2.2.1.14.2", "0"), V(Root + "4.2.2.1.18.2", "0"),
+            V(Root + "4.2.2.1.2.3", "Unhandled External Packet", SnmpTypes.Text), V(Root + "4.2.2.1.3.3", "0", SnmpTypes.Counter64), V(Root + "4.2.2.1.14.3", (1000 + discarded).ToString()), V(Root + "4.2.2.1.18.3", "0"),
+            V(Root + "6.5.1.2.1.6.0", start, SnmpTypes.Hex), V(Root + "6.5.1.2.1.28.0", kb.ToString()), V(Root + "6.5.1.2.1.29.0", (kb / 2).ToString()), V(Root + "6.5.1.2.1.33.0", (7 + errors).ToString()),
+        ]);
+    }
+    private static SnmpValueDto[] Dhcp(int used, string to = "192.0.2.109") =>
+    [
+        V(Root + "6.2.1.1.0", "1"), V(Root + "6.2.1.2.0", "192.0.2.10", SnmpTypes.Address), V(Root + "6.2.1.3.0", to, SnmpTypes.Address), V(Root + "6.2.1.4.0", "2880000", SnmpTypes.Ticks), V(Root + "6.2.1.5.0", used.ToString()),
+    ];
+
+    [Fact]
+    public void Counts_what_goes_through()
+    {
+        WatchGuardSensor.State state = new();
+        var r = Measure(Busy(0), state, At);
+        Assert.DoesNotContain("in", r.Values.Keys);
+        Assert.Equal("ab der nächsten Messung", Row(r, "Empfangen").Text);
+        r = Measure(Busy(5, errors: 2, discarded: 50), state, At.AddMinutes(5));
+        Assert.Equal((SensorStatus.Ok, "CPU 12 % · Arbeitsspeicher 41 % · 1318 Verbindungen"), (r.Status, r.Message));
+        Assert.Equal((8, 2, 0.8, 0.4, 2, 50), (r.Values["in"], r.Values["out"], r.Values["vpnIn"], r.Values["vpnOut"], r.Values["vpnErrors"], r.Values["dropped"]));
+        Assert.Equal(["Durchsatz", "Richtlinien", "VPN-Tunnel", "System", "Lizenz und Signaturen"], CheckParts.Read(r.Detail)!.Groups.Select(g => g.Title));
+        Assert.Equal(("8 Mbit/s", "seit 19:50 Uhr 286 MB"), (Row(r, "Empfangen").Text, Row(r, "Empfangen").Hint));
+        Assert.Equal(("8 Mbit/s", "120 Verbindungen · seit 19:50 Uhr 286 MB · nichts verworfen"), (Row(r, "Internet").Text, Row(r, "Internet").Hint));
+        Assert.StartsWith("1 Verbindung ·", Row(r, "Webserver").Hint);
+        Assert.Equal(("info", "50 je Stunde verworfen"), (Row(r, "Unhandled External Packet").Status, Row(r, "Unhandled External Packet").Text));
+        Assert.Equal("kein Verkehr", Row(r, "1 weitere Richtlinie").Text);
+        Assert.Equal("1,2 Mbit/s", Row(r, "198.51.100.20").Text);
+        Assert.EndsWith("2 Fehler je Stunde", Row(r, "198.51.100.20").Hint);
+        // Gleich noch einmal gemessen bleiben die Werte stehen.
+        r = Measure(Busy(5.1, errors: 2, discarded: 50), state, At.AddMinutes(5.1));
+        Assert.Equal(8, r.Values["in"]);
+        // Um Mitternacht beginnt der Tag neu, eine Stunde später zählen die alten Fehler nicht mehr.
+        r = Measure(Busy(360, errors: 2, discarded: 50), state, At.AddMinutes(360));
+        Assert.StartsWith("heute ", Row(r, "Gesendet").Hint);
+        Assert.Equal((0, 0), (r.Values["vpnErrors"], r.Values["dropped"]));
+    }
+
+    [Fact]
+    public void A_restart_or_a_new_key_does_not_look_like_traffic()
+    {
+        WatchGuardSensor.State state = new();
+        Measure(Busy(60, tunnel: 90_000_000), state, At.AddMinutes(60));
+        // Der Schlüssel wechselt, die Zähler beginnen von vorn.
+        var r = Measure(Busy(65, tunnel: 6000, start: "07EA0C1C14360F002B010000"), state, At.AddMinutes(65));
+        Assert.Equal(0.2, r.Values["vpnIn"]);
+        // Ein alter Schlüssel, den Bastion noch nie gesehen hat, zählt erst ab jetzt.
+        r = Measure(Busy(70, tunnel: 80_000_000, start: "07EA0C1C0A000F002B010000"), state, At.AddMinutes(70));
+        Assert.Equal(0, r.Values["vpnIn"]);
+        // Nach einem Neustart zählt die Firebox von null.
+        r = Measure(With(Busy(75), [V(Root + "6.3.9.0", "3000000", SnmpTypes.Counter64), V(Root + "4.2.2.1.3.0", "3000000", SnmpTypes.Counter64)]), state, At.AddMinutes(75));
+        Assert.Equal(0.1, r.Values["in"]);
+        Assert.Equal("80 kbit/s", Row(r, "Internet").Text);
+    }
+
+    [Fact]
+    public void Vpn_errors_and_drops_over_the_limit()
+    {
+        WatchGuardSensor.State state = new();
+        Measure(Busy(0), state, At);
+        var r = Measure(Busy(5, errors: 250), state, At.AddMinutes(5));
+        Assert.Equal((SensorStatus.Warning, "250 VPN-Fehler je Stunde"), (r.Status, r.Message));
+        Assert.Equal(("warn", "250 Fehler je Stunde"), (Row(r, "198.51.100.20").Status, Row(r, "198.51.100.20").State));
+    }
+
+    [Fact]
+    public void Watches_the_addresses_it_hands_out()
+    {
+        var r = Measure(With(Box(), Dhcp(60)));
+        Assert.Equal((SensorStatus.Ok, 60), (r.Status, r.Values["dhcp"]));
+        Assert.Equal(("60 von 100 vergeben", "192.0.2.10 bis 192.0.2.109 · gilt 8 Std 0 Min"), (Row(r, "DHCP-Server").Text, Row(r, "DHCP-Server").Hint));
+        r = Measure(With(Box(), Dhcp(95)));
+        Assert.Equal((SensorStatus.Warning, "DHCP: 95 von 100 Adressen vergeben"), (r.Status, r.Message));
+        // Mehr als hineinpassen: Dann gibt es weitere Netze, und die Firebox nennt nur eines.
+        r = Measure(With(Box(), Dhcp(140)));
+        Assert.Equal((SensorStatus.Ok, "140 vergeben", false), (r.Status, Row(r, "DHCP-Server").Text, r.Values.ContainsKey("dhcp")));
+        r = Measure(With(Box(), [V(Root + "6.2.1.1.0", "2"), V(Root + "6.2.1.7.0", "192.0.2.5", SnmpTypes.Address)]));
+        Assert.Equal(("leitet weiter", "192.0.2.5"), (Row(r, "DHCP").Text, Row(r, "DHCP").Hint));
+        r = Measure(With(Box(), [V(Root + "6.2.1.1.0", "0")]));
+        Assert.DoesNotContain("DHCP", r.Detail);
+    }
+
+    [Fact]
+    public void Reports_pppoe_without_an_address()
+    {
+        SnmpValueDto[] Dial(string ip, int status) => [V(Root + "6.2.3.1.0", "1"), V(Root + "6.2.3.2.0", status.ToString()), V(Root + "6.2.3.3.0", ip, SnmpTypes.Address), V(Root + "6.2.3.9.0", "26640000", SnmpTypes.Ticks)];
+        var r = Measure(With(Box(), Dial("203.0.113.9", 5)));
+        Assert.Equal(("verbunden", "203.0.113.9 · Dauer 3 Tage, 2 Std"), (Row(r, "PPPoE").Text, Row(r, "PPPoE").Hint));
+        r = Measure(With(Box(), Dial("0.0.0.0", 0)));
+        Assert.Equal((SensorStatus.Error, "PPPoE ist getrennt"), (r.Status, r.Message));
+        Assert.Equal("wird aufgebaut", Row(Measure(With(Box(), Dial("0.0.0.0", 2))), "PPPoE").Text);
+        Assert.Equal(SensorStatus.Ok, Measure(With(Box(), Dial("0.0.0.0", 0)), settings: new() { ["pppoe"] = "false" }).Status);
+    }
+
+    // ---- Meldungen der Firebox ----
+
+    private static SnmpTrap Alarm(long id, int level, string name, string text, DateTimeOffset? at = null) => new(id, at ?? At, Root + "2.3.0.1", new Dictionary<string, string>
+        { [Root + "2.4.1.0"] = "17", [Root + "2.4.2.0"] = name, [Root + "2.4.4.0"] = level.ToString(), [Root + "2.4.5.0"] = "firebox", [Root + "2.4.6.0"] = text });
+
+    [Fact]
+    public void Shows_what_the_firebox_reports_itself()
+    {
+        WatchGuardSensor.State state = new();
+        List<SnmpTrap> traps = [Alarm(1, 2, "IPS", "Angriff blockiert"), Alarm(2, 4, "Multi-WAN", "WAN2 ist wieder da"), Alarm(3, 2, "IPS", "Noch ein\tAngriff"), new(4, At, Root + "2.3.0.3", new Dictionary<string, string>())];
+        Dictionary<string, string> error = new() { ["traps"] = "error", ["trapHours"] = "8" };
+        // Ab Werk ist es aus.
+        Assert.Equal(SensorStatus.Ok, Measure(Box(), traps: traps).Status);
+        var r = Measure(Box(), state, settings: error, traps: traps);
+        Assert.Equal((SensorStatus.Warning, "Meldung der Firebox: IPS, Noch ein Angriff"), (r.Status, r.Message));
+        var rows = CheckParts.Read(r.Detail)!.Groups[0].Rows;
+        Assert.Equal(["warn IPS Stufe Fehler · 2 mal", "info Multi-WAN WAN2 ist wieder da · Stufe normal", "info SNMP an der Firebox gestartet · Stufe normal"], rows.Select(x => $"{x.Status} {x.Text} {x.Hint}"));
+        // Dieselben noch einmal zählen nicht doppelt.
+        r = Measure(Box(), state, At.AddMinutes(5), error, traps: traps);
+        Assert.Contains("2 mal", r.Detail);
+        Assert.Equal(SensorStatus.Error, Measure(Box(), state, At.AddMinutes(10), error, traps: [Alarm(9, 1, "Fan", "stopped", At.AddMinutes(9))]).Status);
+        r = Measure(BoxAt(At.AddHours(9)), state, At.AddHours(9), error);
+        Assert.Equal((SensorStatus.Ok, "in den letzten 8 Stunden"), (r.Status, Row(r, "Keine Meldungen").Text));
+        Assert.Equal(SensorStatus.Warning, Measure(Box(), settings: new() { ["traps"] = "all" }, traps: [traps[1]]).Status);
+        Assert.Equal(SensorStatus.Ok, Measure(Box(), settings: new() { ["traps"] = "warning" }, traps: [traps[1]]).Status);
+        SnmpTrap port = new(1, At, "1.3.6.1.6.3.1.1.5.3", new Dictionary<string, string> { ["1.3.6.1.2.1.2.2.1.2.4"] = "eth3" });
+        Assert.Equal("Meldung der Firebox: Anschluss eth3, getrennt", Measure(Box(), settings: new() { ["traps"] = "warning" }, traps: [port]).Message);
+    }
+
+    [Fact]
+    public void Says_why_nothing_arrives()
+    {
+        var r = Measure(Box(), settings: new() { ["traps"] = "all" }, problem: "UDP-Port 162 ist an diesem Gerät schon belegt.");
+        Assert.Equal((SensorStatus.Ok, "skip", "UDP-Port 162 ist an diesem Gerät schon belegt."), (r.Status, Row(r, "Empfang").Status, Row(r, "Empfang").State));
+    }
+
+    [Fact]
+    public void Remembers_what_the_check_knew_before_the_update()
+    {
+        // So stand es in der 0.109.0 in der Datenbank.
+        const string old = """{"Host":"","Restart":{"Uptime":590000,"Restarted":null},"Peers":{"All":{"203.0.113.77":{"Since":"2026-12-20T10:00:00+00:00","Last":"2026-12-28T18:45:00+00:00","Known":true}}},"Leader":null,"Switched":null}""";
+        var r = Measure(Box(), JsonSerializer.Deserialize<WatchGuardSensor.State>(old));
+        Assert.Equal((SensorStatus.Error, "VPN-Tunnel zu 203.0.113.77 ist getrennt"), (r.Status, r.Message));
     }
 
     // ---- Neustart, Firmware, Zugang ----
@@ -289,9 +448,9 @@ public partial class WatchGuardTests
     [Fact]
     public void In_english_nothing_stays_german()
     {
-        A_healthy_firebox(); Named_peers_must_be_there_at_once(); Watches_a_firecluster(); A_failover_is_reported_for_an_hour_unless_planned(); Counts_from_the_start_of_the_box_and_not_of_snmp(); Old_signatures_and_high_load(); The_first_licence_to_end_counts();
+        Counts_what_goes_through(); A_restart_or_a_new_key_does_not_look_like_traffic(); Vpn_errors_and_drops_over_the_limit(); Watches_the_addresses_it_hands_out(); Reports_pppoe_without_an_address(); Shows_what_the_firebox_reports_itself(); A_healthy_firebox(); Named_peers_must_be_there_at_once(); Watches_a_firecluster(); A_failover_is_reported_for_an_hour_unless_planned(); Counts_from_the_start_of_the_box_and_not_of_snmp(); Old_signatures_and_high_load(); The_first_licence_to_end_counts();
         foreach (var ends in new[] { "Mon, Feb 08 2027 11:59:59 PM", "Wed, Dec 30 2026 11:59:59 AM", "Mon, Dec 28 2026 11:59:59 PM", "expired" }) Measure(Box(support: ends));
-        var english = new Language("en", "English", "en-GB", new Dictionary<string, string>(Manifest.Texts!["en"]) { ["{0} Tage, {1} Std"] = "{0} days, {1} h" });
+        var english = new Language("en", "English", "en-GB", new Dictionary<string, string>(Manifest.Texts!["en"]) { ["{0} Tage, {1} Std"] = "{0} days, {1} h", ["UDP-Port {0} ist an diesem Gerät schon belegt."] = "UDP port {0} is already in use on this device." });
         List<string> said;
         lock (Said) said = [.. Said.Distinct().Where(t => t is not ("[Liste]" or "[Ende]"))];
         Assert.Equal([], said.Select(t => (t, Now: english.Say(t))).Where(t => German().IsMatch(t.Now)).Select(t => $"{t.t} -> {t.Now}"));

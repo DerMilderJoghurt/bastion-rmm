@@ -65,7 +65,7 @@ public sealed partial record SensorPackage(SensorManifest Manifest, byte[] Assem
             using var archive = new ZipArchive(new MemoryStream(zip), ZipArchiveMode.Read);
             var manifest = JsonSerializer.Deserialize<SensorManifest>(Read(archive, "sensor.json"), JsonSerializerOptions.Web) ?? throw new JsonException();
             Validate(manifest);
-            return new SensorPackage(manifest, manifest.Server ? [] : Read(archive, "sensor.dll"), zip, HashOf(zip), archive.GetEntry("programs.json") is null ? NoPrograms : ReadPrograms(Read(archive, "programs.json")));
+            return new SensorPackage(manifest, manifest.Server && archive.GetEntry("sensor.dll") is null ? [] : Read(archive, "sensor.dll"), zip, HashOf(zip), archive.GetEntry("programs.json") is null ? NoPrograms : ReadPrograms(Read(archive, "programs.json")));
         }
         catch (Exception ex) when (ex is InvalidDataException or JsonException) { throw new SensorException("Der Inhalt des Sensors ist nicht lesbar."); }
     }
@@ -122,7 +122,9 @@ public sealed partial record SensorPackage(SensorManifest Manifest, byte[] Assem
             || m.Values is null || !Unique(m.Values.Select(v => v.Key)) || m.Values.Any(v => !Text(v.Label) || v.Decimals is < 0 or > 6)
             || m.Limits is null || !Unique(m.Limits.Select(l => l.Key)) || m.Limits.Any(l => !Text(l.Label) || !values.Contains(l.Value) || l.Level is not ("warning" or "error"))
             || m.Subject is not null && m.Fields.All(f => f.Key != m.Subject)
+            || m.Traps is not null && (!m.Server || m.Fields.All(f => f.Key != m.Traps || f.Type != "choice"))
             || m.View is null || !Text(m.View.Title) || !values.Contains(m.View.Main) || m.View.Lines is not { Count: > 0 } || m.View.Lines.Any(l => !Text(l.Label) || !values.Contains(l.Value))
+            || m.View.More is { } charts && charts.Any(c => !Text(c.Title) || c.Lines is not { Count: > 0 } || c.Lines.Any(l => !Text(l.Label) || !values.Contains(l.Value)))
             || m.View.Tiles is null || m.View.Tiles.Any(t => !Text(t.Label) || !values.Contains(t.Value) || t.Of is not ("last" or "avg" or "min" or "max")))
             throw new SensorException("Die Angaben im Sensor sind ungültig.");
     }

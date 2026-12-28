@@ -355,6 +355,11 @@ public static class AgentActions
     /// Der Agent lauscht ab der ersten Frage und hört auf, wenn der Server fünf Minuten nicht mehr fragt. Leere sources beenden es sofort.
     /// </summary>
     public const string Flow = "net.flow";
+    /// <summary>
+    /// Meldungen empfangen, die Geräte von sich aus schicken (SNMP-Traps, ab Agent 0.105.0): Args port, sources (Namen oder IP-Adressen der Absender, mit Komma). Output und Ende wie bei
+    /// <see cref="Flow"/>, nur steht in From der Absender so, wie ihn der Server genannt hat. In einem Paket steckt die Community, deshalb gehört die Ausgabe nicht ins Log.
+    /// </summary>
+    public const string SnmpTraps = "net.traps";
 
     /// <summary>Alle SNMP-Werte eines Geräts ohne Agent lesen (ab 0.78.0): Args op (start, stop), bei start order (JSON <see cref="SnmpWalkOrder"/>), bei stop id. Die Werte kommen in Teilen über ReportSnmpWalk.</summary>
     public const string SnmpWalk = "net.walk";
