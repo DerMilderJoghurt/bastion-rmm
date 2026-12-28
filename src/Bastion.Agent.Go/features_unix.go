@@ -6,12 +6,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	"bastion-agent/feature"
-	"bastion-agent/logs"
 	"bastion-agent/tool"
 	"bastion-agent/unix/device"
 	"bastion-agent/unix/firewall"
@@ -50,15 +50,16 @@ func init() {
 		feature.RegisterAction("sys.list", systemAreas)
 		likeOldAgent()
 	}
-	feature.OnUninstall(func() {
+	feature.OnUninstall(func() error {
 		ctx, stop := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer stop()
 		if err := rustdesk.Release(ctx); err != nil {
-			logs.Warn("Deinstallation", "RustDesk nicht entfernt: %v", err)
+			return fmt.Errorf("RustDesk ließ sich nicht entfernen: %w", err)
 		}
+		return nil
 	})
-	feature.OnUninstall(func() { people.Release(context.Background()) })
-	feature.OnUninstall(window.Unregister)
+	feature.OnUninstall(func() error { people.Release(context.Background()); return nil })
+	feature.OnUninstall(func() error { window.Unregister(); return nil })
 	feature.OnRefresh(func() { parts.Forget() })
 	feature.OnStart(func(_ context.Context, h feature.Host) {
 		if a, ok := h.(*agent); ok {

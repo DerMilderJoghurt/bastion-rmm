@@ -16,7 +16,7 @@
     const Status = { waiting: ['Wartet', 'info'], running: ['Läuft', 'info'], ok: ['Übernommen', 'ok'], failed: ['Fehlgeschlagen', 'bad'] };
     const State = { sure: ['Sicher', 'ok'], confirmed: ['Bestätigt', 'ok'], unsure: ['Unsicher', 'warn'], rejected: ['Abgelehnt', 'outline'] };
 
-    let view = JSON.parse(document.getElementById('take-data').textContent), timer, busy = false;
+    let view = JSON.parse(document.getElementById('take-data').textContent), busy = false;
     const chosen = new Map(); // Programm → ausgewählte Geräte
     const expanded = new Set();
     const search = $('[data-take-search]'), customer = $('[data-take-customer]'), state = $('[data-take-state]'), elsewhere = $('[data-take-elsewhere]'), all = $('[data-take-all]'), run = $('[data-take-run]'), stop = $('[data-take-cancel]');
@@ -56,8 +56,6 @@
         const waiting = view.rows.flatMap(r => r.devices).filter(d => d.status === 'waiting' && d.canInstall).length;
         stop.hidden = !waiting; stop.textContent = `Alle ${waiting} wartenden abbrechen`;
         if (waiting === 1) stop.textContent = 'Wartende Übernahme abbrechen';
-        clearTimeout(timer);
-        timer = setTimeout(refresh, view.rows.some(r => r.devices.some(open)) ? 4000 : 30000);
     }
 
     function line(r) {
@@ -134,12 +132,11 @@
         } catch (e) { window.bastionToast(e instanceof TypeError ? 'Der Server ist gerade nicht erreichbar.' : e.message, 'error'); return null; }
     }
     async function refresh() {
-        if (document.hidden || busy || dialog.open) { timer = setTimeout(refresh, 4000); return; }
-        try {
-            const r = await fetch('?handler=State', { cache: 'no-store' });
-            if (r.ok && !r.redirected && !busy && !dialog.open) { view = await r.json(); fill(); }
-        } catch { /* nächster Versuch */ }
-        render();
+        const r = await fetch('?handler=State', { cache: 'no-store' });
+        if (!r.ok || r.redirected) return false;
+        const next = await r.json();
+        if (busy || bastionFresh.busy() || bastionFresh.same('takeover', next)) return;
+        view = next; fill(); render();
     }
 
     let ready = [];
@@ -191,4 +188,5 @@
         if (await window.bastionConfirm(`Alle wartenden Übernahmen abbrechen? Was gerade läuft, wird fertig.`, { ok: 'Übernahmen abbrechen' })) cancel(jobs);
     });
     fill(); render();
+    bastionFresh.every(refresh, { seconds: () => view.rows.some(r => r.devices.some(open)) ? 4 : 15, busy: () => busy });
 })();

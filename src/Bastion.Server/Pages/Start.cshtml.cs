@@ -13,6 +13,6 @@ public sealed class StartModel(UserAccess userAccess) : PageModel
     internal static string Target(EffectiveAccess access, string? query = null)
         => access.HasAny(Permissions.DevicesView) ? query is { Length: > 1 } ? "/devices" + query : "/cockpit"
             : access.HasAny(Permissions.CustomersView) ? "/customers"
-            : access.HasGlobal(Permissions.UsersView) ? "/users"
+            : access.HasGlobal(Permissions.UsersView) ? "/settings/users"
             : access.HasGlobal(Permissions.AuditView) ? "/audit" : "/account";
 }

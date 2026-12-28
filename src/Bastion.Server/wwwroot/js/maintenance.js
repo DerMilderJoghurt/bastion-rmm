@@ -52,7 +52,7 @@
     if (table) {
         const remove = name => up.post('/backups/delete', { names: [name] });
         const bulk = window.bastionBulk(table, { one: 'Sicherung', many: 'Sicherungen', remove, done: () => location.reload() });
-        for (const tr of table.tBodies[0].rows) {
+        bastionFresh.each('table[data-cols="upkeep-backups"] > tbody > tr', tr => {
             const { upFile: name, at, version, size } = tr.dataset;
             tr.querySelector('.sel').replaceWith(bulk.cell(name, at, name));
             tr.querySelector('[data-up-use]')?.addEventListener('click', () => { steps.use(name, `Sicherung vom ${at}, Bastion ${version}, ${up.size(Number(size))}`); restoring.showModal(); });
@@ -61,7 +61,7 @@
                 const a = await remove(name);
                 if (a.ok) reload('Die Sicherung ist gelöscht.'); else window.bastionToast(a.message, demo ? 'info' : 'error');
             });
-        }
+        });
     }
 
     // ---- Suche und Neustart ----
@@ -77,25 +77,6 @@
         const a = await up.post('/restart');
         if (a.ok) up.leave('restart'); else window.bastionToast(a.message, demo ? 'info' : 'error');
     });
-
-    // Solange Bastion Daten lädt, holt sich die Tabelle den Stand selbst.
-    const loading = () => [...document.querySelectorAll('[data-up-row][data-state="loading"]')];
-    async function refresh() {
-        if (!document.hidden) try {
-            const r = await fetch(location.pathname, { cache: 'no-store' });
-            if (r.ok && !r.redirected) {
-                const page = new DOMParser().parseFromString(await r.text(), 'text/html');
-                for (const tr of loading()) {
-                    const now = page.querySelector(`[data-up-row="${tr.dataset.upRow}"]`);
-                    if (!now || now.cells.length !== tr.cells.length) continue;
-                    tr.dataset.state = now.dataset.state;
-                    [...tr.cells].forEach((cell, i) => { if (cell.innerHTML !== now.cells[i].innerHTML) cell.innerHTML = now.cells[i].innerHTML; });
-                }
-            }
-        } catch { /* beim nächsten Mal */ }
-        if (loading().length) setTimeout(refresh, 10000);
-    }
-    if (loading().length) setTimeout(refresh, 5000);
 
     // Läuft schon etwas, zum Beispiel nach dem Neuladen der Seite oder von jemand anderem gestartet.
     if (!demo) fetch('/api/maintenance/', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(a => { if (a?.job && !a.job.done) watch(a.job.kind); }, () => { });

@@ -182,7 +182,7 @@
     function pages(o) {
         const at = part => document.querySelector(`[data-${o.key}${part ? '-' + part : ''}]`), tabs = [...document.querySelectorAll(`button[data-${o.key}]`)], own = b => b.getAttribute(`data-${o.key}`);
         const pane = at('pane'), filter = at('filter'), tools = at('tools'), pick = at('pick'), built = new Map();
-        let shown = o.start, ready = false, timer;
+        let shown = o.start, ready = false;
         function build(key) {
             const v = o.views[key], t = el('table', 'devices live-table mt-table'), body = el('tbody'), head = el('tr'), wrap = el('div', 'table-scroll', t);
             t.dataset.cols = `${o.key}-${key}`;
@@ -211,13 +211,13 @@
             if (b.box.parentElement !== pane) pane.replaceChildren(b.box);
             b.draw(); o.drawn?.();
         }
-        async function load() {
-            clearTimeout(timer);
-            let soon;
-            try { soon = await o.load(); } catch (e) { window.bastionToast(e.message, 'error'); return; }
+        // Solange ein Auftrag läuft, geht es schneller. Neu gezeichnet wird nur, was sich geändert hat.
+        let soon = false;
+        async function load(quiet) {
+            const own = quiet === true;
+            try { soon = await o.load(); } catch (e) { if (own) return false; window.bastionToast(e.message, 'error'); return; }
+            if (bastionFresh.same(o, Object.values(o.views).map(v => v.items())) && own) return;
             ready = true; render();
-            // Solange ein Auftrag läuft, bleibt die Seite von selbst aktuell. Eine offene Auswahl stört das nicht.
-            if (soon) timer = setTimeout(load, 8000);
         }
         function show(key) { shown = key; filter.value = ''; history.replaceState(null, '', '#' + key); render(); window.dispatchEvent(new Event('resize')); }
         const there = key => o.views[key] && tabs.some(b => own(b) === key);
@@ -228,6 +228,7 @@
         const wanted = location.hash.slice(1); if (there(wanted)) shown = wanted;
         window.addEventListener('hashchange', () => { const a = location.hash.slice(1); if (a !== shown && there(a)) show(a); });
         load();
+        bastionFresh.every(() => load(true), { seconds: () => soon ? 8 : 30 });
         return { load, show };
     }
 

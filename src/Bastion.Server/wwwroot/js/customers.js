@@ -9,8 +9,12 @@
     if (!root) return;
     const $ = s => root.querySelector(s);
     // Normal ist nach dem Namen.
-    const all = [...root.querySelectorAll('[data-cust-rows] tr')].sort((a, b) => a.dataset.name.localeCompare(b.dataset.name, bastionLang.numbers, { numeric: true, sensitivity: 'base' }));
-    $('[data-cust-rows]').append(...all);
+    let all;
+    function read() {
+        all = [...root.querySelectorAll('[data-cust-rows] tr')].sort((a, b) => a.dataset.name.localeCompare(b.dataset.name, bastionLang.numbers, { numeric: true, sensitivity: 'base' }));
+        $('[data-cust-rows]').append(...all);
+    }
+    read();
     let page = 1;
     const size = () => Number($('[data-cust-size]').value);
     function visible() {
@@ -52,4 +56,5 @@
         ], act => { if (act === 'favorite') window.bastionFavorite.toggle('customer', id); else if (act === 'tab') window.open(tr.dataset.href, '_blank'); else location.href = tr.dataset.href; });
     });
     render();
+    bastionFresh.on('[data-cust-table]', () => { read(); cf.refresh(); render(); });
 })();

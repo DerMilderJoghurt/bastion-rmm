@@ -146,8 +146,10 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
     {
         // Jeder Lauf sammelt neu: Was beim letzten Mal fehlschlug und jetzt klappt, ist erledigt.
         log?.Resolve(nameof(InventoryCollector));
-        var bitLocker = Safe<(IReadOnlyList<BitLockerVolumeDto>? Volumes, BitLockerIssueDto? Issue)>(BitLockerCollector.Collect, default, "BitLocker");
-        if (bitLocker.Issue is { Kind: BitLockerIssueDto.Error } issue) logger.LogWarning("BitLocker nicht ausgelesen: {Message}", issue.Text);
+        Exception? failed = null;
+        var bitLocker = Safe<(IReadOnlyList<BitLockerVolumeDto>? Volumes, BitLockerIssueDto? Issue)>(() => BitLockerCollector.Collect(ex => failed = ex), default, "BitLocker");
+        if (failed is null) _silent.TryRemove(BitLockerDrives, out _);
+        else if (!Later(BitLockerDrives, failed, booted: true)) logger.LogWarning("BitLocker nicht ausgelesen: {Message}", Gaps.Reason(failed));
         var gaps = new HashSet<string>();
         T Part<T>(string section, Func<T> query)
         {
@@ -180,7 +182,11 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
     {
         Platform.Inventory.SystemInventory.Again = kind => _again[kind] = true;
         Platform.Inventory.SystemInventory.Fresh = (kind, json) => { if (_slow.ContainsKey(kind)) _slow[kind] = (DateTime.UtcNow, new(true, "", json)); };
-        Platform.Inventory.SystemInventory.Notice = (what, why) => logger.LogWarning("{Name} nicht abgefragt: {Message}", what, why);
+        Platform.Inventory.SystemInventory.Notice = (what, why) =>
+        {
+            if (OperatingSystem.IsWindows() && Gaps.JustBooted(Environment.TickCount64) && why.StartsWith(Platform.Inventory.WindowsSystem.Refused, StringComparison.Ordinal)) Booting(what, why);
+            else logger.LogWarning("{Name} nicht abgefragt: {Message}", what, why);
+        };
         var failed = new Dictionary<string, string>();
         var result = new Dictionary<string, string>();
         void Add(string kind, bool? present, Func<AgentActionResult?> query)
@@ -192,6 +198,12 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
             {
                 (r, var gap) = Gaps.Watch(query);
                 if (gap) gaps.Add(kind);
+            }
+            catch (Exception ex) when (OperatingSystem.IsWindows() && Gaps.Early(ex, Environment.TickCount64))
+            {
+                // Der Server behält den vorigen Stand, und der Agent fragt bald noch einmal.
+                Booting(name, Gaps.Reason(ex));
+                gaps.Add(kind);
             }
             catch (Exception ex)
             {
@@ -283,6 +295,7 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
             AppUpdates: counts.Item2,
             AppUpdateList: updates is null ? null : Safe(updates.AppUpdateList, (IReadOnlyList<AppVersionDto>?)null),
             OsUpdateList: updates is null ? null : Safe(updates.OsUpdateList, (IReadOnlyList<UpdateDto>?)null),
+            OptionalUpdates: updates is null ? null : Safe(updates.OptionalUpdateList, (IReadOnlyList<UpdateDto>?)null),
             Security: Safe(() => SecurityCollector.Collect(services), null, "Virenschutz"),
             FailedServices: Safe(SecurityCollector.FailedServices, null, "Fehlgeschlagene Dienste"),
             Desktop: OperatingSystem.IsLinux() ? Channels.UnixLinks.HasDesktop() : null,
@@ -290,18 +303,50 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
             Office: Safe(Bastion.Agent.Actions.OfficeUpdate.Read, null, "Office"),
             ProxmoxVersion: Safe(DeviceHealth.ProxmoxVersion, null),
             Extensions: extensions?.Status(),
-            PackageTool: packages is null ? null : Safe(packages.Status, null, "Paketquellen"));
+            PackageTool: packages is null ? null : Safe(packages.Status, null, "Paketquellen"),
+            UpdatesHeld: Safe(Bastion.Agent.Actions.WindowsAutomatic.Held, null),
+            Wsus: Safe(Bastion.Agent.Actions.WindowsAutomatic.Wsus, null));
     }
+
+    private void Booting(string name, string message) => logger.LogInformation("{Name}: Windows ist gerade erst hochgefahren und noch nicht so weit, der Agent fragt bald noch einmal ({Message})", name, message);
+
+    /// <summary>So oft hintereinander darf Windows bei einem Teil nicht antworten, bevor es eine Warnung wert ist.</summary>
+    private const int QuietTries = 2;
+    private const string BitLockerDrives = "BitLocker-Laufwerke";
+    /// <summary>Wie oft ein Teil zuletzt hintereinander keine Antwort bekam.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _silent = new(StringComparer.Ordinal);
 
     private T Safe<T>(Func<T> query, T fallback, string name = "Grunddaten")
     {
-        try { return query(); }
+        try
+        {
+            var value = query();
+            _silent.TryRemove(name, out _);
+            return value;
+        }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "{Name} nicht abgefragt", name);
-            // Dann fragt der Agent bald noch einmal, statt bis zum nächsten Inventar zu warten.
-            if (OperatingSystem.IsWindows() && Gaps.Passing(ex)) Gaps.Note();
+            if (!Later(name, ex)) logger.LogWarning(ex, "{Name} nicht abgefragt: {Message}", name, Gaps.Reason(ex));
             return fallback;
         }
+    }
+
+    /// <summary>Windows ist nur gerade nicht so weit. Dann fragt der Agent bald noch einmal, statt bis zum nächsten Inventar zu warten, und es braucht keine Warnung.</summary>
+    /// <param name="booted">Kurz nach dem Hochfahren zählt jeder Fehler dazu.</param>
+    private bool Later(string name, Exception ex, bool booted = false)
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        if (Gaps.Early(ex, Environment.TickCount64) || booted && Gaps.JustBooted(Environment.TickCount64))
+        {
+            Gaps.Note();
+            Booting(name, Gaps.Reason(ex));
+            return true;
+        }
+        if (!Gaps.Passing(ex)) return false;
+        Gaps.Note();
+        // Kurz nach dem Start sind manche Dienste von Windows noch nicht bereit. Das gibt sich von selbst, erst wenn es bleibt, stimmt etwas nicht.
+        if (_silent.AddOrUpdate(name, 1, (_, n) => n + 1) > QuietTries) return false;
+        logger.LogInformation("{Name}: Windows antwortet gerade nicht, der Agent fragt bald noch einmal ({Message})", name, Gaps.Reason(ex));
+        return true;
     }
 }

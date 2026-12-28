@@ -57,9 +57,9 @@
     const initials = name => name.split(/[\s.]+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') || '?';
     function row(r) {
         const tr = el('tr');
-        tr.dataset.href = `/users/${r.id}`;
+        tr.dataset.href = `/settings/users/${r.id}`;
         const name = el('td', 'host'), link = el('a', 'user-link');
-        link.href = `/users/${r.id}`;
+        link.href = `/settings/users/${r.id}`;
         link.append(el('span', 'avatar', initials(r.name)), el('span', 'user-name', r.name));
         if (r.self) link.append(el('span', 'muted', '(Du)'));
         if (r.username !== r.name) link.dataset.tip = `Benutzername: ${r.username}`;
@@ -114,7 +114,7 @@
     // ---- Aktionen ----
     async function post(handler, params) {
         try {
-            const r = await fetch(`/users?handler=${handler}`, { method: 'POST', headers: { Accept: 'application/json', RequestVerificationToken: token }, body: new URLSearchParams(params) });
+            const r = await fetch(`/settings/users?handler=${handler}`, { method: 'POST', headers: { Accept: 'application/json', RequestVerificationToken: token }, body: new URLSearchParams(params) });
             if (!r.ok) return { ok: false, message: r.status === 403 ? 'Keine Berechtigung.' : `Fehler ${r.status}` };
             return await r.json();
         } catch { return { ok: false, message: 'Der Server antwortet nicht.' }; }
@@ -122,7 +122,7 @@
     const report = r => window.bastionToast(r.message, r.ok ? 'ok' : 'error', r.ok ? 5000 : 8000);
     async function refresh() {
         try {
-            const r = await fetch('/users?handler=Rows', { headers: { Accept: 'application/json' }, cache: 'no-store' });
+            const r = await fetch('/settings/users?handler=Rows', { headers: { Accept: 'application/json' }, cache: 'no-store' });
             if (!r.ok || r.redirected) { location.reload(); return; }
             rows = await r.json();
         } catch { window.bastionToast('Die Liste konnte nicht geladen werden.', 'error'); }
@@ -138,7 +138,7 @@
     const menu = $('[data-users-menu]');
     function openMenu(r, button) {
         if (!menu.hidden && menu.dataset.id === r.id) { menu.hidden = true; return; }
-        const items = [[canManage ? 'Bearbeiten' : 'Ansehen', 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4', () => { location.href = `/users/${r.id}`; }]];
+        const items = [[canManage ? 'Bearbeiten' : 'Ansehen', 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4', () => { location.href = `/settings/users/${r.id}`; }]];
         const act = (op, question, opts) => async () => { if (question && !await window.bastionConfirm(question, opts)) return; report(await post('Action', { user: r.id, op })); await refresh(); };
         if (canManage) {
             items.push(['Benutzernamen ändern', 'M4 7V5h16v2M12 5v14M9 19h6', () => edit('user-rename', r)]);
@@ -207,7 +207,7 @@
         if (name) name.value = r.username;
         d.showModal(); (name || form.elements.password).focus(); name?.select();
     }
-    document.querySelectorAll('form[data-users-handler]').forEach(form => {
+    bastionFresh.each('form[data-users-handler]', form => {
         const d = form.closest('dialog'), error = form.querySelector('[data-users-error]'), submit = form.querySelector('[type=submit]');
         d.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => d.close()));
         d.addEventListener('close', () => { if (form.elements.password) form.elements.password.value = ''; });
@@ -236,4 +236,5 @@
         });
     }
     render();
+    bastionFresh.data('#users-data', next => { rows = next; render(); });
 })();

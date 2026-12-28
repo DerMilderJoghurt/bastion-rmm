@@ -1,18 +1,21 @@
 @page "/account"
 @model Bastion.Server.Pages.Account.IndexModel
+@using Bastion.Server.Pages.Settings
 @using Bastion.Server.Recent
 @{
+    // Aufbau wie in den Einstellungen (ab 0.98.0), siehe wwwroot/js/set-page.js: Reiter und eine Speicherleiste für die ganze Seite.
     ViewData["Title"] = "Mein Konto";
     var me = Model.Me;
     string? ErrorFor(string section) => Model.ErrorSection == section ? Model.Error : null;
+    var tabs = new SetTabs(HttpContext, "profile", "signin", "display", "windows", "search", "logins").When(Model.ErrorSection is not null || Model.Required is not null, "signin");
 }
-
-<div class="page-head">
-    <div>
-        <h1>Mein Konto</h1>
-        <p class="summary">@Data(me.Username) · @(Model.RoleName ?? "keine Rolle")
-            @if (me.LastLoginUtc is { } last) { <span> · Letzte Anmeldung @last.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</span> }</p>
-    </div>
+@if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
+<div class="admin-main account-page">
+<div class="page-head set-head">
+    <div><h1>Mein Konto</h1>
+        <p>@Data(me.Username) · @(Model.RoleName ?? "keine Rolle")
+            @if (me.LastLoginUtc is { } last) { <span> · Letzte Anmeldung @last.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</span> }</p></div>
+    <nav class="tabs" data-set-tabs aria-label="Mein Konto"><a href="?tab=profile" data-tab="profile" class="@tabs.Active("profile")">Profil</a><a href="?tab=signin" data-tab="signin" class="@tabs.Active("signin")">Anmeldung &amp; 2FA</a><a href="?tab=display" data-tab="display" class="@tabs.Active("display")">Anzeige</a><a href="?tab=windows" data-tab="windows" class="@tabs.Active("windows")">Fenster &amp; Fernwartung</a><a href="?tab=search" data-tab="search" class="@tabs.Active("search")">Suche</a><a href="?tab=logins" data-tab="logins" class="@tabs.Active("logins")">Letzte Anmeldungen</a></nav>
 </div>
 
 @if (Model.Required == "password")
@@ -23,11 +26,10 @@ else if (Model.Required == "2fa")
 {
     <div class="notice warn-box"><strong>Bitte richte eine Zwei-Faktor-Anmeldung ein.</strong> Für dein Konto ist sie Pflicht: Authenticator-App, Passkey oder beides. <a href="#totp">Jetzt einrichten</a></div>
 }
-@if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
 
 @if (Model.NewRecoveryCodes is { } codes)
 {
-    <section class="panel recovery-panel">
+    <section class="panel recovery-panel" data-fresh="keep">
         <h2>Deine Wiederherstellungscodes</h2>
         <p class="muted">Damit kommst du rein, wenn Handy oder Passkey verloren sind. Jeder Code gilt einmal.
             <strong>Jetzt speichern oder ausdrucken</strong>, sie werden nicht noch einmal angezeigt.</p>
@@ -38,220 +40,65 @@ else if (Model.Required == "2fa")
     </section>
 }
 
-<div class="account-grid">
-    <section class="panel">
-        <h2>Profil</h2>
-        <form method="post" asp-page-handler="Profile" class="form" data-draft="profil">
-            <label>Benutzername <input value="@me.Username" disabled /></label>
-            <label>Anzeigename <input asp-for="DisplayName" maxlength="200" autocomplete="name" /></label>
-            <label>E-Mail <input asp-for="Email" type="email" maxlength="254" autocomplete="email" /></label>
-            <label>Einträge pro Seite
-                <select asp-for="PageSize" class="select">
-                    @foreach (var n in PageSizes.All) { <option value="@n">@n</option> }
-                </select>
-            </label>
-            <p class="muted">Gilt für alle Listen mit Seiten. In einer einzelnen Liste kannst du unten rechts trotzdem abweichen.</p>
-            <label>Höhe der Tabellen
-                <select asp-for="LongTables" class="select">
-                    <option value="false">Bis zum Bildschirmrand</option>
-                    <option value="true">Volle Länge</option>
-                </select>
-            </label>
-            <p class="muted">„Bis zum Bildschirmrand“: Die Liste scrollt in sich. „Volle Länge“: Es stehen so viele Einträge untereinander, wie du bei „Einträge pro Seite“ wählst, und die ganze Seite scrollt. Die Spaltenköpfe bleiben in beiden Fällen sichtbar.</p>
-            <label class="check"><input asp-for="RunNotices" type="checkbox" /> Nach „Jetzt ausführen“ melden, was die Checks ergeben haben</label>
-            <button type="submit" class="button">Speichern</button>
-        </form>
-    </section>
-
-    <section class="panel" id="password">
-        <h2>Passwort ändern</h2>
-        <form method="post" asp-page-handler="Password" class="form">
-            @if (ErrorFor("password") is { } e) { <p class="error">@e</p> }
-            <input type="text" name="username" value="@me.Username" autocomplete="username" hidden />
-            <label>Aktuelles Passwort <input name="current" type="password" autocomplete="current-password" required /></label>
-            <label>Neues Passwort <input name="password" type="password" autocomplete="new-password" minlength="@PasswordPolicy.Current.MinLength" required /></label>
-            <label>Neues Passwort wiederholen <input name="password2" type="password" autocomplete="new-password" minlength="@PasswordPolicy.Current.MinLength" required /></label>
-            <p class="muted">@(PasswordPolicy.Current.Text). Andere Sitzungen werden danach abgemeldet.</p>
-            <button type="submit" class="button">Passwort ändern</button>
-        </form>
-    </section>
+<div data-panel="profile" hidden="@tabs.Closed("profile")">
+    <form method="post" asp-page-handler="Profile" class="set-form" data-draft="profil">
+        <section class="card set-sec">
+            <header><div><h2>Profil</h2><p>Der Anzeigename steht in Protokollen, im Chat und oben rechts.</p></div></header>
+            <label class="limit-row"><span><strong>Benutzername</strong><span class="muted fine">Ändern kann ihn nur, wer Benutzer verwaltet</span></span><input value="@me.Username" disabled /></label>
+            <label class="limit-row"><span><strong>Anzeigename</strong></span><input asp-for="DisplayName" maxlength="200" autocomplete="name" /></label>
+            <label class="limit-row"><span><strong>E-Mail</strong></span><input asp-for="Email" type="email" maxlength="254" autocomplete="email" /></label>
+        </section>
+    </form>
 </div>
 
-<section class="panel" id="language">
-    <h2>Sprache und Datum</h2>
-    <form method="post" asp-page-handler="Language" class="form" data-draft="sprache">
-        <label>Sprache <select name="language" class="select"><option value="">Vorgabe</option>@foreach (var l in Model.Languages.All) { <option value="@l.Code" selected="@(Model.MyLanguage == l.Code)">@Data(l.Name)</option> }</select></label>
-        <label>Datum und Uhrzeit <select name="dates" class="select" data-date-style><option value="" data-locale="">Vorgabe</option>@foreach (var d in DateStyle.All) { <option value="@d.Key" data-locale="@d.Locale" selected="@(me.DateFormat == d.Key)">@Data(d.Example)</option> }</select></label>
-        <p class="muted">So sieht es aus: <strong data-date-preview></strong></p>
-        <button type="submit" class="button">Speichern</button>
-    </form>
-</section>
-<script src="~/js/language-settings.js" asp-append-version="true"></script>
+<div data-panel="signin" hidden="@tabs.Closed("signin")">
+    <section class="card set-sec" id="password">
+        <header><div><h2>Passwort ändern</h2><p>@(PasswordPolicy.Current.Text). Andere Sitzungen werden danach abgemeldet.</p></div></header>
+        <form method="post" asp-page-handler="Password">
+            @if (ErrorFor("password") is { } e) { <p class="error">@e</p> }
+            <input type="text" name="username" value="@me.Username" autocomplete="username" hidden />
+            <label class="limit-row"><span><strong>Aktuelles Passwort</strong></span><input name="current" type="password" autocomplete="current-password" required /></label>
+            <label class="limit-row"><span><strong>Neues Passwort</strong></span><input name="password" type="password" autocomplete="new-password" minlength="@PasswordPolicy.Current.MinLength" required /></label>
+            <label class="limit-row"><span><strong>Neues Passwort wiederholen</strong></span><input name="password2" type="password" autocomplete="new-password" minlength="@PasswordPolicy.Current.MinLength" required /></label>
+            <div class="account-go"><button type="submit" class="button">Passwort ändern</button></div>
+        </form>
+    </section>
 
-<section class="panel" id="search">
-    <h2>Suche</h2>
-    <p class="muted">Links je Bereich, ob ihn die Suche (Strg+K) von selbst durchsucht, rechts, ob er nach „/“ zur Wahl steht. Ist beides aus, taucht er in der Suche nicht auf.</p>
-    <form method="post" asp-page-handler="Search" class="form search-areas-form" data-draft="suche">
-        <ul class="search-areas">
-            @foreach (var area in Model.SearchAreas)
-            {
-                <li>
-                    <span class="search-area-name"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@area.Icon" /></svg> @area.Label</span>
-                    @if (area.Normal) { <label class="asg-switch small" data-tip="@(area.MinLength > 2 ? $"Ab {area.MinLength} Zeichen" : null)"><input type="checkbox" role="switch" name="normal" value="@area.Key" checked="@(!me.SearchHidden.Contains(area.Key))" aria-label="@(area.Label + ": In der normalen Suche")" /><span class="asg-switch-track"></span> Suche</label> }
-                    else { <span class="muted" data-tip="Favoriten stehen bei gleich guten Treffern oben">–</span> }
-                    <label class="asg-switch small"><input type="checkbox" role="switch" name="menu" value="@area.Key" checked="@(!me.SlashHidden.Contains(area.Key))" aria-label="@(area.Label + ": Im Menü nach „/“")" /><span class="asg-switch-track"></span> <span class="search-area-slug">/@Data(area.Slug)</span></label>
-                </li>
-            }
-        </ul>
-        <button type="submit" class="button">Speichern</button>
-    </form>
-</section>
-
-<section class="panel" id="open">
-    <h2>Tab, Fenster oder Overlay</h2>
-    <p class="muted">Ein Overlay schwebt auf der Seite, von der aus du es öffnest. Du kannst es verschieben, in der Größe ändern und in einen Tab umziehen. Es bleibt offen, während du in Bastion weiterklickst.</p>
-    <form method="post" asp-page-handler="Open" class="form remote-prefs" data-draft="fenster">
-        <div class="remote-prefs-grid">
-            @{
-                var places = new[]
-                {
-                    ("Fernwartung", "openRemote", Model.Remote.OpenRemote), ("Shells", "openShell", Model.Remote.OpenShell), ("Dateien", "openFiles", Model.Remote.OpenFiles),
-                    ("Ereignisanzeige", "openEvents", Model.Remote.OpenEvents), ("Registrierungs-Editor", "openRegistry", Model.Remote.OpenRegistry), ("Autostart und Aufgaben", "openAutostart", Model.Remote.OpenAutostart), ("Netzwerkscan", "openScan", Model.Remote.OpenScan),
-                    ("URL im Agentennetz", "openTunnel", Model.Remote.OpenTunnel),
-                };
-            }
-            @foreach (var (label, name, value) in places)
-            {
-                <label>@label <select name="@name" class="select">@foreach (var (v, text) in RemotePrefs.Places) { <option value="@v" selected="@(v == value)">@text</option> }</select></label>
-            }
-            <label data-tip="Was ein Klick auf eine Zeile im Inventar zeigt. RustDesk, BitLocker und Admin-Kennwörter öffnen immer ein Fenster in der Mitte.">Einzelheiten im Inventar <select name="details" class="select">@foreach (var (v, text) in RemotePrefs.DetailPlaces) { <option value="@v" selected="@(v == Model.Remote.Details)">@text</option> }</select></label>
-        </div>
-        <button type="submit" class="button">Speichern</button>
-    </form>
-</section>
-
-<section class="panel" id="remote">
-    <h2>Fernwartung</h2>
-    <p class="muted">Damit startet jede Fernwartung, auf jedem Rechner. Was du dort in den Verbindungs-Einstellungen änderst, steht danach auch hier.</p>
-    <form method="post" asp-page-handler="Remote" class="form remote-prefs" data-draft="fernwartung">
-        @{
-            var r = Model.Remote;
-            var picks = new (string Label, string Name, string Value, IReadOnlyList<(string Value, string Label)> List)[]
-            {
-                ("Übertragungsgröße", "Size", r.Size, RemotePrefs.Sizes), ("Qualität (JPEG)", "Quality", r.Quality, RemotePrefs.Qualities), ("Bildrate", "Fps", r.Fps, RemotePrefs.Rates),
-                ("Codec", "Codec", r.Codec, RemotePrefs.Codecs), ("Bitrate", "Bitrate", r.Bitrate, RemotePrefs.Bitrates),
-            };
-            var checks = new (string Label, string Hint, string Name, bool Value)[]
-            {
-                ("Entfernten Mauszeiger ausblenden", "Der Zeiger des Geräts wird nicht ins Bild gezeichnet.", "HideCursor", r.HideCursor),
-                ("Tasten an das Gerät schicken", "Windows-Taste, Alt+Tab, Strg+W und Ähnliches, auch im Fenster. Dein PC braucht dafür Windows und Bastion Connect.", "Shortcuts", r.Shortcuts),
-                ("Desktop entschlacken", "Hintergrundbild und Animationen aus, solange du verbunden bist. Nur bei Windows.", "Declutter", r.Declutter),
-                ("Zwischenablage synchronisieren", "", "Clipboard", r.Clipboard),
-                ("Originalgröße 1:1", "Das Bild wird nicht verkleinert. Ist das Fenster größer, füllt es das Fenster.", "OneToOne", r.OneToOne),
-            };
-        }
-        <div class="remote-prefs-grid">
-            @foreach (var p in picks)
-            {
-                <label>@p.Label <select name="remote.@p.Name" class="select">@foreach (var (value, label) in p.List) { <option value="@value" selected="@(value == p.Value)">@label</option> }</select></label>
-            }
-        </div>
-        @foreach (var c in checks)
-        {
-            <label class="check"><input type="checkbox" name="remote.@c.Name" value="true" checked="@c.Value" /><input type="hidden" name="remote.@c.Name" value="false" />
-                <span>@c.Label @if (c.Hint.Length > 0) { <small class="muted">@c.Hint</small> }</span></label>
-        }
-        <button type="submit" class="button">Speichern</button>
-    </form>
-</section>
-
-<section class="panel" id="signout">
-    <h2>Automatisch abmelden</h2>
-    <p class="muted">Hier kannst du strenger sein als die Vorgabe (@Model.Given.Summary). Eine offene Fernwartung, Shell oder Übertragung hält die Anmeldung.</p>
-    <form method="post" asp-page-handler="SignOut" class="form signout-form" data-draft="abmelden">
-        <partial name="~/Pages/Settings/_SignOutRule.cshtml" model="new SignOutFields(Model.MySignOut, Model.Given)" />
-        <button type="submit" class="button">Speichern</button>
-    </form>
-    <div class="lock-state" data-lock-state hidden><span></span><button type="button" class="button secondary small" hidden>Erlauben</button></div>
-    <h3 class="session-title">Wo du angemeldet bist</h3>
-    <div class="table-scroll"><table class="devices" data-cols="off">
-        <thead><tr><th>Browser</th><th>IP-Adresse</th><th>Seit</th><th>Letzte Eingabe</th><th data-filter="off" class="live-actions"></th></tr></thead>
-        <tbody>
-        @foreach (var s in Model.Sessions)
-        {
-            <tr><td>@s.Browser @if (s.Id == Model.CurrentSession) { <span class="badge ok">Dieser Browser</span> }</td><td class="mono fine">@s.Ip</td>
-                <td class="nowrap">@s.CreatedUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td><td class="nowrap">@s.LastInputUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td>
-                <td class="right">@if (s.Id != Model.CurrentSession) { <form method="post" asp-page-handler="EndSession"><input type="hidden" name="session" value="@s.Id" /><button type="submit" class="button small secondary">Abmelden</button></form> }</td></tr>
-        }
-        </tbody>
-    </table></div>
-    @if (Model.Sessions.Count > 1) { <form method="post" asp-page-handler="EndSession" class="session-all" data-ask="Alle anderen Browser abmelden? Offene Fernwartungen dort werden getrennt."><button type="submit" class="button secondary">Alle anderen abmelden</button></form> }
-</section>
-
-<section class="panel" id="logins">
-    <h2>Letzte Anmeldungen</h2>
-    <p class="muted">Die letzten zehn an deinem Konto, auch vergebliche. Ist etwas dabei, das du nicht warst, ändere dein <a href="#password">Passwort</a>.</p>
-    @if (Model.Logins.Count == 0) { <p class="empty flat">Noch keine Einträge.</p> }
-    else
-    {
-        <div class="table-scroll"><table class="devices" data-cols="off">
-            <thead><tr><th>Zeit</th><th>Ergebnis</th><th>IP-Adresse</th><th>Land</th><th>Browser</th></tr></thead>
-            <tbody>
-            @foreach (var l in Model.Logins)
-            {
-                <tr><td class="nowrap" data-sort="@l.AtUtc.ToUnixTimeSeconds()">@l.AtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td><td data-filter="@LoginLog.Label(l.Result)"><span class="badge @LoginLog.Badge(l.Result)">@LoginLog.Label(l.Result)</span></td>
-                    <td class="mono fine">@Data(l.Ip)</td><td>@Data(l.Place.Length > 0 ? l.Place : "–")</td><td>@l.Browser</td></tr>
-            }
-            </tbody>
-        </table></div>
-    }
-</section>
-
-<h2 class="section-title">Zwei-Faktor-Anmeldung</h2>
-<p class="muted section-intro">Nach dem Passwort fragt Bastion nach einem zweiten Faktor. Du kannst eine Authenticator-App,
-    Passkeys (z. B. Windows Hello, Face ID, Sicherheitsschlüssel) oder beides nutzen. Bei der Anmeldung reicht dann einer davon.</p>
-
-<div class="account-grid">
-    <section class="panel" id="totp">
-        <div class="tf-head">
-            <h2>Authenticator-App</h2>
-            <span class="pill @(me.TotpEnabled ? "on" : "")">@(me.TotpEnabled ? "Aktiv" : "Nicht eingerichtet")</span>
-        </div>
+    <section class="card set-sec" id="totp">
+        <header><div><h2>Authenticator-App</h2><span class="explain">Nach dem Passwort fragt Bastion nach einem zweiten Faktor. Du kannst eine Authenticator-App, Passkeys (z. B. Windows Hello, Face ID, Sicherheitsschlüssel) oder beides nutzen. Bei der Anmeldung reicht dann einer davon.</span><p>Codes aus einer App wie Microsoft Authenticator, Google Authenticator, Aegis oder 2FAS.</p></div>
+            <span class="badge @(me.TotpEnabled ? "ok" : "outline")">@(me.TotpEnabled ? "Aktiv" : "Nicht eingerichtet")</span></header>
         @if (ErrorFor("totp") is { } te) { <p class="error">@te</p> }
         @if (me.TotpEnabled)
         {
-            <p class="muted">Codes aus einer App wie Microsoft Authenticator, Google Authenticator, Aegis oder 2FAS.</p>
-            <form method="post" asp-page-handler="TotpDisable" class="form inline" data-ask="App entfernen? Die Anmeldung fragt danach nicht mehr nach einem Code.">
-                <label>Passwort zur Bestätigung <input name="current" type="password" autocomplete="current-password" required /></label>
-                <button type="submit" class="button danger">App entfernen</button>
+            <form method="post" asp-page-handler="TotpDisable" data-ask="App entfernen? Die Anmeldung fragt danach nicht mehr nach einem Code.">
+                <div class="limit-row"><span><strong>App entfernen</strong></span><span class="set-ctl"><input name="current" type="password" autocomplete="current-password" required placeholder="Passwort zur Bestätigung" aria-label="Passwort zur Bestätigung" /><button type="submit" class="button danger">App entfernen</button></span></div>
             </form>
         }
         else if (Model.TotpQrSvg is not null)
         {
-            <ol class="steps">
-                <li>QR-Code mit der Authenticator-App scannen.</li>
-                <li>Oder das Geheimnis von Hand eingeben: <code class="mono secret">@Model.TotpSecret</code></li>
-                <li>Den angezeigten 6-stelligen Code eintragen.</li>
-            </ol>
-            <div class="qr">@Html.Raw(Model.TotpQrSvg)</div>
-            <form method="post" asp-page-handler="TotpConfirm" class="form inline">
-                <label>Code <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required autofocus /></label>
-                <button type="submit" class="button">Aktivieren</button>
-            </form>
-            <form method="post" asp-page-handler="TotpCancel"><button type="submit" class="link">Abbrechen</button></form>
+            <div class="account-qr">
+                <ol class="steps">
+                    <li>QR-Code mit der Authenticator-App scannen.</li>
+                    <li>Oder das Geheimnis von Hand eingeben: <code class="mono secret">@Model.TotpSecret</code></li>
+                    <li>Den angezeigten 6-stelligen Code eintragen.</li>
+                </ol>
+                <div class="qr">@Html.Raw(Model.TotpQrSvg)</div>
+                <form method="post" asp-page-handler="TotpConfirm" class="form inline">
+                    <label>Code <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required autofocus /></label>
+                    <button type="submit" class="button">Aktivieren</button>
+                </form>
+                <form method="post" asp-page-handler="TotpCancel"><button type="submit" class="link">Abbrechen</button></form>
+            </div>
         }
         else
         {
-            <p class="muted">Codes aus einer App wie Microsoft Authenticator, Google Authenticator, Aegis oder 2FAS.</p>
-            <form method="post" asp-page-handler="TotpStart"><button type="submit" class="button">Einrichten</button></form>
+            <form method="post" asp-page-handler="TotpStart"><div class="account-go"><button type="submit" class="button">Einrichten</button></div></form>
         }
     </section>
 
-    <section class="panel" id="passkeys">
-        <div class="tf-head">
-            <h2>Passkeys</h2>
-            <span class="pill @(me.Passkeys.Count > 0 ? "on" : "")">@(me.Passkeys.Count == 0 ? "Keine" : me.Passkeys.Count == 1 ? "1 Passkey" : $"{me.Passkeys.Count} Passkeys")</span>
-        </div>
+    <section class="card set-sec" id="passkeys">
+        <header><div><h2>Passkeys</h2><p>Windows Hello, Face ID oder ein Sicherheitsschlüssel. Geht nur über HTTPS mit Domainnamen und gilt für genau diese Adresse.</p></div>
+            <span class="badge @(me.Passkeys.Count > 0 ? "ok" : "outline")">@(me.Passkeys.Count == 0 ? "Keine" : me.Passkeys.Count == 1 ? "1 Passkey" : $"{me.Passkeys.Count} Passkeys")</span></header>
         @if (ErrorFor("passkeys") is { } pe) { <p class="error">@pe</p> }
         <p class="error" id="passkey-error" hidden></p>
         @if (me.Passkeys.Count > 0)
@@ -276,29 +123,169 @@ else if (Model.Required == "2fa")
                 }
             </ul>
         }
-        <div class="form inline">
-            <label>Name <input id="passkey-name" maxlength="100" placeholder="z. B. Laptop, YubiKey" autocomplete="off" /></label>
-            <button type="button" class="button" id="passkey-add">Passkey hinzufügen</button>
-        </div>
-        <p class="muted">Passkeys funktionieren nur über HTTPS mit Domainnamen und gelten für genau diese Adresse.</p>
+        <div class="limit-row"><span><strong>Neuer Passkey</strong><span class="muted fine">Der Name hilft dir, ihn später wiederzuerkennen</span></span><span class="set-ctl"><input id="passkey-name" maxlength="100" placeholder="z. B. Laptop, YubiKey" aria-label="Name" autocomplete="off" /><button type="button" class="button" id="passkey-add">Passkey hinzufügen</button></span></div>
     </section>
 
     @if (UserService.HasTwoFactor(me))
     {
-        <section class="panel" id="recovery">
-            <div class="tf-head">
-                <h2>Wiederherstellungscodes</h2>
-                <span class="pill @(me.RecoveryCodeHashes.Length > 2 ? "on" : "warn")">@me.RecoveryCodeHashes.Length übrig</span>
-            </div>
+        <section class="card set-sec" id="recovery">
+            <header><div><h2>Wiederherstellungscodes</h2><p>Für den Notfall, wenn kein zweiter Faktor zur Hand ist. Neue Codes machen die alten ungültig.</p></div>
+                <span class="badge @(me.RecoveryCodeHashes.Length > 2 ? "ok" : "warn")">@me.RecoveryCodeHashes.Length übrig</span></header>
             @if (ErrorFor("recovery") is { } re) { <p class="error">@re</p> }
-            <p class="muted">Für den Notfall, wenn kein zweiter Faktor zur Hand ist. Neue Codes machen die alten ungültig.</p>
-            <form method="post" asp-page-handler="Recovery" class="form inline">
-                <label>Passwort zur Bestätigung <input name="current" type="password" autocomplete="current-password" required /></label>
-                <button type="submit" class="button secondary">Neue Codes erzeugen</button>
+            <form method="post" asp-page-handler="Recovery">
+                <div class="limit-row"><span><strong>Neue Codes</strong></span><span class="set-ctl"><input name="current" type="password" autocomplete="current-password" required placeholder="Passwort zur Bestätigung" aria-label="Passwort zur Bestätigung" /><button type="submit" class="button secondary">Neue Codes erzeugen</button></span></div>
             </form>
         </section>
     }
+
+    <form method="post" asp-page-handler="SignOut" class="set-form signout-form" data-draft="abmelden" id="signout">
+        <section class="card set-sec">
+            <header><div><h2>Automatisch abmelden</h2><span class="explain">Eine offene Fernwartung, Shell oder Übertragung hält die Anmeldung.</span><p>Hier kannst du strenger sein als die Vorgabe (@Model.Given.Summary).</p></div></header>
+            <partial name="~/Pages/Settings/_SignOutRule.cshtml" model="new SignOutFields(Model.MySignOut, Model.Given)" />
+            <div class="lock-state" data-lock-state hidden><span></span><button type="button" class="button secondary small" hidden>Erlauben</button></div>
+        </section>
+    </form>
 </div>
+
+<div data-panel="display" hidden="@tabs.Closed("display")">
+    <form method="post" asp-page-handler="Language" class="set-form" data-draft="sprache" id="language">
+        <section class="card set-sec">
+            <header><div><h2>Sprache und Datum</h2><p>Nur für dich. „Vorgabe“ nimmt, was in den Einstellungen steht.</p></div></header>
+            <label class="limit-row"><span><strong>Sprache</strong></span>
+                <select name="language" class="select" data-standard="" data-standard-name="Vorgabe"><option value="">Vorgabe</option>@foreach (var l in Model.Languages.All) { <option value="@l.Code" selected="@(Model.MyLanguage == l.Code)">@Data(l.Name)</option> }</select></label>
+            <label class="limit-row"><span><strong>Datum und Uhrzeit</strong><span class="muted fine">So sieht es aus: <strong data-date-preview class="inline"></strong></span></span>
+                <select name="dates" class="select" data-date-style data-standard="" data-standard-name="Vorgabe"><option value="" data-locale="">Vorgabe</option>@foreach (var d in DateStyle.All) { <option value="@d.Key" data-locale="@d.Locale" selected="@(me.DateFormat == d.Key)">@Data(d.Example)</option> }</select></label>
+        </section>
+    </form>
+    <form method="post" asp-page-handler="Display" class="set-form" data-draft="anzeige">
+        <section class="card set-sec">
+            <header><div><h2>Tabellen und Reiter</h2><p>Gilt auf jedem Rechner, an dem du dich anmeldest.</p></div></header>
+            <label class="limit-row keep"><span><strong>Einträge pro Seite</strong><span class="muted fine">In einer einzelnen Liste kannst du unten rechts trotzdem abweichen</span></span>
+                <select asp-for="PageSize" class="select" data-standard="@PageSizes.Default">@foreach (var n in PageSizes.All) { <option value="@n">@n</option> }</select></label>
+            <label class="limit-row"><span><strong>Höhe der Tabellen</strong><span class="explain">„Bis zum Bildschirmrand“: Die Liste scrollt in sich. „Volle Länge“: Es stehen so viele Einträge untereinander, wie du bei „Einträge pro Seite“ wählst, und die ganze Seite scrollt. Die Spaltenköpfe bleiben in beiden Fällen sichtbar.</span></span>
+                <select asp-for="LongTables" class="select" data-standard="false"><option value="false">Bis zum Bildschirmrand</option><option value="true">Volle Länge</option></select></label>
+            <label class="ui-switch"><span><strong>Reiter in einer Zeile</strong><span class="explain">Gilt bei Geräten und Kunden. Ist der Bildschirm für alle zu schmal, schiebst du die Zeile mit den Pfeilen zur Seite. Der offene Reiter ist immer zu sehen.</span><span class="muted fine">An: Alle Reiter stehen in einer Zeile. Aus: Was nicht passt, steht unter „Mehr“.</span></span>
+                <span class="asg-switch"><input asp-for="OneRowTabs" type="checkbox" role="switch" data-standard="1" /><span class="asg-switch-track"></span></span></label>
+        </section>
+        <section class="card set-sec">
+            <header><div><h2>Meldungen</h2></div></header>
+            <label class="ui-switch"><span><strong>Ergebnis nach „Jetzt ausführen“ melden</strong><span class="muted fine">Was die Checks ergeben haben. Fehlschläge meldet Bastion immer</span></span>
+                <span class="asg-switch"><input asp-for="RunNotices" type="checkbox" role="switch" data-standard="1" /><span class="asg-switch-track"></span></span></label>
+        </section>
+    </form>
+</div>
+
+<div data-panel="windows" hidden="@tabs.Closed("windows")">
+    <form method="post" asp-page-handler="Open" class="set-form" data-draft="fenster" id="open">
+        <section class="card set-sec">
+            <header><div><h2>Tab, Fenster oder Overlay</h2><span class="explain">Ein Overlay schwebt auf der Seite, von der aus du es öffnest. Du kannst es verschieben, in der Größe ändern und in einen Tab umziehen. Es bleibt offen, während du in Bastion weiterklickst.</span><p>Worin sich die Werkzeuge für ein Gerät öffnen.</p></div></header>
+            @{
+                var places = new[]
+                {
+                    ("Fernwartung", "openRemote", Model.Remote.OpenRemote), ("Shells", "openShell", Model.Remote.OpenShell), ("Dateien", "openFiles", Model.Remote.OpenFiles),
+                    ("Ereignisanzeige", "openEvents", Model.Remote.OpenEvents), ("Registrierungs-Editor", "openRegistry", Model.Remote.OpenRegistry), ("Autostart und Aufgaben", "openAutostart", Model.Remote.OpenAutostart), ("Netzwerkscan", "openScan", Model.Remote.OpenScan),
+                    ("URL im Agentennetz", "openTunnel", Model.Remote.OpenTunnel),
+                };
+            }
+            <div class="account-two">
+                @foreach (var (label, name, value) in places)
+                {
+                    <label class="limit-row keep"><span><strong>@label</strong></span><select name="@name" class="select">@foreach (var (v, text) in RemotePrefs.Places) { <option value="@v" selected="@(v == value)">@text</option> }</select></label>
+                }
+                <label class="limit-row keep"><span><strong>Einzelheiten im Inventar</strong><span class="explain">Was ein Klick auf eine Zeile im Inventar zeigt. RustDesk, BitLocker und Admin-Kennwörter öffnen immer ein Fenster in der Mitte.</span></span><select name="details" class="select">@foreach (var (v, text) in RemotePrefs.DetailPlaces) { <option value="@v" selected="@(v == Model.Remote.Details)">@text</option> }</select></label>
+            </div>
+        </section>
+    </form>
+    <form method="post" asp-page-handler="Remote" class="set-form" data-draft="fernwartung" id="remote">
+        <section class="card set-sec">
+            <header><div><h2>Fernwartung</h2><p>Damit startet jede Fernwartung, auf jedem Rechner. Was du dort in den Verbindungs-Einstellungen änderst, steht danach auch hier.</p></div></header>
+            @{
+                var r = Model.Remote;
+                var picks = new (string Label, string Name, string Value, IReadOnlyList<(string Value, string Label)> List)[]
+                {
+                    ("Übertragungsgröße", "Size", r.Size, RemotePrefs.Sizes), ("Qualität (JPEG)", "Quality", r.Quality, RemotePrefs.Qualities), ("Bildrate", "Fps", r.Fps, RemotePrefs.Rates),
+                    ("Codec", "Codec", r.Codec, RemotePrefs.Codecs), ("Bitrate", "Bitrate", r.Bitrate, RemotePrefs.Bitrates),
+                };
+                var checks = new (string Label, string Hint, string Name, bool Value)[]
+                {
+                    ("Entfernten Mauszeiger ausblenden", "Der Zeiger des Geräts wird nicht ins Bild gezeichnet.", "HideCursor", r.HideCursor),
+                    ("Tasten an das Gerät schicken", "Windows-Taste, Alt+Tab, Strg+W und Ähnliches, auch im Fenster. Dein PC braucht dafür Windows und Bastion Connect.", "Shortcuts", r.Shortcuts),
+                    ("Desktop entschlacken", "Hintergrundbild und Animationen aus, solange du verbunden bist. Nur bei Windows.", "Declutter", r.Declutter),
+                    ("Zwischenablage synchronisieren", "", "Clipboard", r.Clipboard),
+                    ("Originalgröße 1:1", "Das Bild wird nicht verkleinert. Ist das Fenster größer, füllt es das Fenster.", "OneToOne", r.OneToOne),
+                };
+            }
+            <div class="account-two">
+                @foreach (var p in picks)
+                {
+                    <label class="limit-row keep"><span><strong>@p.Label</strong></span><select name="remote.@p.Name" class="select">@foreach (var (value, label) in p.List) { <option value="@value" selected="@(value == p.Value)">@label</option> }</select></label>
+                }
+            </div>
+            @foreach (var c in checks)
+            {
+                <label class="ui-switch"><span><strong>@c.Label</strong>@if (c.Hint.Length > 0) { <span class="muted fine">@c.Hint</span> }</span>
+                    <span class="asg-switch"><input type="checkbox" role="switch" name="remote.@c.Name" value="true" checked="@c.Value" /><span class="asg-switch-track"></span></span></label>
+                <input type="hidden" name="remote.@c.Name" value="false" />
+            }
+        </section>
+    </form>
+</div>
+
+<div data-panel="search" hidden="@tabs.Closed("search")">
+    <form method="post" asp-page-handler="Search" class="set-form search-areas-form" data-draft="suche" id="search">
+        <section class="card set-sec">
+            <header><div><h2>Suche</h2><p>Links je Bereich, ob ihn die Suche (Strg+K) von selbst durchsucht, rechts, ob er nach „/“ zur Wahl steht. Ist beides aus, taucht er in der Suche nicht auf.</p></div></header>
+            <ul class="search-areas">
+                @foreach (var area in Model.SearchAreas)
+                {
+                    <li>
+                        <span class="search-area-name"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@area.Icon" /></svg> @area.Label</span>
+                        @if (area.Normal) { <label class="asg-switch small" data-tip="@(area.MinLength > 2 ? $"Ab {area.MinLength} Zeichen" : null)"><input type="checkbox" role="switch" name="normal" value="@area.Key" checked="@(!me.SearchHidden.Contains(area.Key))" aria-label="@(area.Label + ": In der normalen Suche")" /><span class="asg-switch-track"></span> Suche</label> }
+                        else { <span class="muted" data-tip="Favoriten stehen bei gleich guten Treffern oben">–</span> }
+                        <label class="asg-switch small"><input type="checkbox" role="switch" name="menu" value="@area.Key" checked="@(!me.SlashHidden.Contains(area.Key))" aria-label="@(area.Label + ": Im Menü nach „/“")" /><span class="asg-switch-track"></span> <span class="search-area-slug">/@Data(area.Slug)</span></label>
+                    </li>
+                }
+            </ul>
+        </section>
+    </form>
+</div>
+
+<div data-panel="logins" hidden="@tabs.Closed("logins")">
+    <section class="card set-list" id="sessions">
+        <header><div><h2>Wo du angemeldet bist</h2></div>
+            <div class="head-actions">@if (Model.Sessions.Count > 1) { <form method="post" asp-page-handler="EndSession" class="inline-form" data-ask="Alle anderen Browser abmelden? Offene Fernwartungen dort werden getrennt."><button type="submit" class="button secondary">Alle anderen abmelden</button></form> }</div></header>
+        <div class="table-scroll"><table class="devices" data-cols="off">
+            <thead><tr><th>Browser</th><th>IP-Adresse</th><th>Seit</th><th>Letzte Eingabe</th><th data-filter="off" class="live-actions"></th></tr></thead>
+            <tbody>
+            @foreach (var s in Model.Sessions)
+            {
+                <tr><td>@s.Browser @if (s.Id == Model.CurrentSession) { <span class="badge ok">Dieser Browser</span> }</td><td class="mono fine">@s.Ip</td>
+                    <td class="nowrap">@s.CreatedUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td><td class="nowrap">@s.LastInputUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td>
+                    <td class="right">@if (s.Id != Model.CurrentSession) { <form method="post" asp-page-handler="EndSession"><input type="hidden" name="session" value="@s.Id" /><button type="submit" class="button small secondary">Abmelden</button></form> }</td></tr>
+            }
+            </tbody>
+        </table></div>
+    </section>
+    <section class="card set-list" id="logins">
+        <header><div><h2>Letzte Anmeldungen</h2><p>Die letzten zehn an deinem Konto, auch vergebliche. Ist etwas dabei, das du nicht warst, ändere dein <a href="#password">Passwort</a>.</p></div></header>
+        @if (Model.Logins.Count == 0) { <p class="empty flat">Noch keine Einträge.</p> }
+        else
+        {
+            <div class="table-scroll"><table class="devices" data-cols="off">
+                <thead><tr><th>Zeit</th><th>Ergebnis</th><th>IP-Adresse</th><th>Land</th><th>Browser</th></tr></thead>
+                <tbody>
+                @foreach (var l in Model.Logins)
+                {
+                    <tr><td class="nowrap" data-sort="@l.AtUtc.ToUnixTimeSeconds()">@l.AtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td><td data-filter="@LoginLog.Label(l.Result)"><span class="badge @LoginLog.Badge(l.Result)">@LoginLog.Label(l.Result)</span></td>
+                        <td class="mono fine">@Data(l.Ip)</td><td>@Data(l.Place.Length > 0 ? l.Place : "–")</td><td>@l.Browser</td></tr>
+                }
+                </tbody>
+            </table></div>
+        }
+    </section>
+</div>
+</div>
+<script src="~/js/language-settings.js" asp-append-version="true"></script>
 
 @Html.AntiForgeryToken()
 <script src="~/js/webauthn.js" asp-append-version="true"></script>
@@ -330,3 +317,4 @@ else if (Model.Required == "2fa")
     });
 </script>
 <partial name="_CopyScript" />
+<script src="~/js/set-page.js" asp-append-version="true"></script>

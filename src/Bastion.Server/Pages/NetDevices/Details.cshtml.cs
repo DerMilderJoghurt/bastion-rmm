@@ -72,7 +72,7 @@ public sealed partial class DetailsModel(BastionDbContext db, UserAccess userAcc
     /// <summary>Bastion hat den Router über REST oder SSH gelesen, dann gibt es die eigene Seite dazu.</summary>
     public bool IsMikroTik { get; private set; }
 
-    public async Task<IActionResult> OnGetAsync(Guid id, bool? live, CancellationToken ct)
+    public async Task<IActionResult> OnGetAsync(Guid id, CancellationToken ct)
     {
         if (await AuthorizeAsync(id, Permissions.DevicesView, false, ct) is { } denied) return denied;
         var access = await userAccess.GetAsync(ct);
@@ -109,7 +109,7 @@ public sealed partial class DetailsModel(BastionDbContext db, UserAccess userAcc
         Fields = await customFields.PanelAsync("device", id, "network", CanEdit, ct);
         Links = await db.DeviceLinks.AsNoTracking().Where(l => l.NetworkDeviceId == id).OrderBy(l => l.Title).ToListAsync(ct);
         // Das Nachladen der offenen Seite ist kein neuer Besuch.
-        if (live != true && userAccess.UserId is { } user) await RecentDevices.RecordVisitAsync(db, user, id, ct);
+        if (!Bastion.Server.Web.FreshRequests.IsFresh(Request) && userAccess.UserId is { } user) await RecentDevices.RecordVisitAsync(db, user, id, ct);
         return Page();
     }
 
@@ -336,7 +336,7 @@ public sealed partial class DetailsModel(BastionDbContext db, UserAccess userAcc
     public async Task<IActionResult> OnPostRemoveAsync(Guid id, string? confirm, CancellationToken ct)
     {
         if (await AuthorizeAsync(id, Permissions.DevicesRemove, false, ct) is { } denied) return denied;
-        if (!string.Equals(confirm?.Trim(), Devices.DetailsModel.ConfirmWord, StringComparison.OrdinalIgnoreCase)) return RedirectToPage(new { id });
+        if (!Devices.DetailsModel.Confirms(confirm)) return RedirectToPage(new { id });
         await service.RemoveAsync([Device], ct);
         TempData["Message"] = $"„{Device.Name}“ wurde entfernt.";
         return RedirectToPage("/Index");

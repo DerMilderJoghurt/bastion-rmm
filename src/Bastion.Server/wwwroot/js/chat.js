@@ -1,9 +1,9 @@
-// Chat mit Benutzern (ab 0.70.0): Zähler, Leiste am Gerät, Fenster hinter dem Symbol oben (ab 0.70.1), die Seite „Chat“ und die Leiste in der Fernwartung (ab 0.75.0).
+// Chat mit Benutzern (ab 0.70.0): Zähler, Leiste am Gerät, Fenster hinter dem Symbol oben (ab 0.70.1), die Seite „Chat“, die Leiste in der Fernwartung (ab 0.75.0) und „Neuer Chat“ (ab 0.98.0).
 (() => {
     'use strict';
     const I = {
         x: 'M6 6l12 12M18 6L6 18', send: 'M21 3L10 14M21 3l-7 18-4-7-7-4z', gear: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3', user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
-        done: 'M5 12l5 5L20 7', back: 'M4 4v6h6M4.5 15a8 8 0 1 0 1.5-8.5L4 10', remote: 'M3 4h18v12H3zM8 20h8M12 16v4M10 8l4 2-4 2z', chat: 'M4 5h16v11H9l-5 4zM8 9h8M8 12.5h5', left: 'M15 5l-7 7 7 7',
+        done: 'M5 12l5 5L20 7', back: 'M4 4v6h6M4.5 15a8 8 0 1 0 1.5-8.5L4 10', remote: 'M3 4h18v12H3zM8 20h8M12 16v4M10 8l4 2-4 2z', chat: 'M4 5h16v11H9l-5 4zM8 9h8M8 12.5h5', left: 'M15 5l-7 7 7 7', plus: 'M12 5v14M5 12h14', find: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5', phone: 'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z',
         clip: 'M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8', file: 'M14 3H6v18h12V7zM14 3v4h4', load: 'M12 4v11M7 11l5 5 5-5M5 20h14',
     };
     const Max = 2000;
@@ -313,7 +313,7 @@
                 }
             }
         }
-        return { root, show, stop: () => poll?.stop(), end: () => { poll?.stop(); off(); types(false); }, focus: () => !comp.hidden && field.focus(), refresh: () => poll?.now(), get id() { return id; } };
+        return { root, show, say: writable, stop: () => poll?.stop(), end: () => { poll?.stop(); off(); types(false); }, focus: () => !comp.hidden && field.focus(), refresh: () => poll?.now(), get id() { return id; } };
     }
     /** „Erledigt“ oder „Wieder öffnen“ für eine Unterhaltung, überall gleich (Seite, Fenster hinter dem Symbol, Leiste am Gerät). */
     const change = (d, url, after, text) => async () => { try { await post(`/${d.id}/${url}`); if (text) toast(text, 'ok'); after(); } catch (x) { toast(x.message, 'error'); } };
@@ -323,7 +323,7 @@
 
     // ---- Leiste am Gerät ----
     let open = null, panel = null;
-    document.querySelectorAll('[data-chat-device]').forEach(b => b.addEventListener('click', () => { if (open) { open.close(); return; } panel?.close(false); open = drawer(b.dataset.chatDevice, b); }));
+    bastionFresh.each('[data-chat-device]', b => b.addEventListener('click', () => { if (open) { open.close(); return; } panel?.close(false); open = drawer(b.dataset.chatDevice, b); }));
     /** @param host Steht die Leiste fest neben etwas anderem, bleibt sie beim Klick daneben und bei Esc offen. host.seen() ist der Benutzer, den man gerade vor sich hat. */
     function drawer(device, opener, host) {
         const title = el('strong', null, 'Chat'), sub = el('div', 'muted fine', 'Frage das Gerät …'), who = el('div', 'cuser'), select = el('select', 'select');
@@ -426,16 +426,164 @@
         document.addEventListener('bastion:remote-user', e => { user = e.detail || ''; side?.follow(); });
     }
 
+    // ---- Neuer Chat (ab 0.98.0) ----
+    const initials = name => name.split(/[\s.]+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+    function since(at) {
+        const m = Math.max(1, Math.round((Date.now() - at) / 60000)), h = Math.round(m / 60), d = Math.round(h / 24);
+        return m < 60 ? `Offline seit ${m} Min.` : h < 24 ? `Offline seit ${h} Std.` : d === 1 ? 'Offline seit 1 Tag' : `Offline seit ${d} Tagen`;
+    }
+    /** Sucht jemanden an einem Gerät: nach Kunde, Standort, Gerät, Benutzer, Ansprechpartner oder Telefon.
+     *  @param on.pick(row) Jemand wurde gewählt; on.close(toList) ohne Auswahl zurück. */
+    function targets(on) {
+        const field = el('input'), list = el('div', 'cnl'), here = button('Nur angemeldete', null, 'chip', () => { onlyHere = !onlyHere; paint(); again(); });
+        const back = button('', I.left, 'icon-button iback', () => on.close(true)), x = button('', I.x, 'icon-button cn-close', () => on.close(false));
+        const customer = place('Alle Kunden', () => { if (site.select.value && siteOf()?.customer !== customer.select.value) site.select.value = ''; sites(); again(); });
+        const site = place('Alle Standorte', () => { const s = siteOf(); if (s && !customer.select.value) { customer.select.value = s.customer; sites(); } again(); });
+        const root = el('div', 'cnew', el('header', null, back, el('strong', null, 'Neuer Chat'), x), el('label', 'tokens-search', icon(I.find), field), el('div', 'cnf', customer.root, site.root, here), list);
+        let onlyHere = false, showOff = false, poll = null, wait = 0, data = null, asked = '', sign = '', act = -1, rows = [], places = null;
+        back.setAttribute('aria-label', 'Zur Liste'); x.setAttribute('aria-label', 'Schließen');
+        const id = 'cn' + uuid().slice(0, 8);
+        list.id = id; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Neuer Chat');
+        for (const [k, v] of Object.entries({ type: 'search', maxLength: 100, autocomplete: 'off', placeholder: 'Kunde, Standort, Computername, Benutzer, Ansprechpartner oder Telefon' })) field[k] = v;
+        for (const [k, v] of Object.entries({ role: 'combobox', 'aria-expanded': 'true', 'aria-controls': id, 'aria-label': 'Kunde, Standort, Computername, Benutzer, Ansprechpartner oder Telefon' })) field.setAttribute(k, v);
+
+        function place(all, changed) {
+            const select = el('select', 'select'), clear = button('', I.x, 'icon-button', () => { select.value = ''; paint(); changed(); select.focus(); }), box = el('span', 'cn-place', select, clear);
+            select.setAttribute('aria-label', all); clear.setAttribute('aria-label', `${all} zeigen`);
+            select.append(new Option(all, ''));
+            select.addEventListener('change', () => { paint(); changed(); });
+            return { root: box, select, clear, all };
+        }
+        const siteOf = () => places?.sites.find(s => s.id === site.select.value);
+        function paint() {
+            for (const p of [customer, site]) { p.root.classList.toggle('set', p.select.value !== ''); p.clear.hidden = !p.select.value; }
+            here.classList.toggle('active', onlyHere); here.setAttribute('aria-pressed', onlyHere);
+        }
+        /** Nur Standorte des gewählten Kunden, ohne Auswahl alle nach Kunden geordnet. */
+        function sites() {
+            const keep = site.select.value, of = customer.select.value, all = places?.sites.filter(s => !of || s.customer === of) || [];
+            const groups = new Map();
+            for (const s of all) { const o = new Option(s.name, s.id); o.dataset.find = s.customerName; if (!groups.has(s.customer)) groups.set(s.customer, el('optgroup')); const g = groups.get(s.customer); g.label = s.customerName; g.append(o); }
+            site.select.replaceChildren(new Option(site.all, ''), ...of ? [...groups.values()].flatMap(g => [...g.children]) : [...groups.values()].sort((a, b) => a.label.localeCompare(b.label, bastionLang.words)));
+            site.select.value = all.some(s => s.id === keep) ? keep : '';
+            paint();
+        }
+        const query = () => { const q = { q: field.value.trim(), customer: customer.select.value, site: site.select.value, online: onlyHere || '' }; return new URLSearchParams(Object.entries(q).filter(e => e[1])).toString(); };
+        /** Neue Suche: Die Auswahl beginnt wieder oben. */
+        function again() { showOff = false; act = -1; list.scrollTop = 0; poll?.now(); }
+
+        async function load() {
+            const now = query();
+            let r;
+            try { r = await get(`/targets?${now}${places ? '' : '&lists=true'}`); }
+            catch (e) { if (!data) list.replaceChildren(el('p', 'muted iempty', e.message)); return; }
+            if (r.customers) {
+                places = { customers: r.customers, sites: r.sites };
+                const keep = customer.select.value;
+                customer.select.replaceChildren(new Option(customer.all, ''), ...r.customers.map(c => new Option(c.name, c.id)));
+                customer.select.value = keep; sites();
+            }
+            if (now !== query()) return;
+            if (asked !== now) { asked = now; act = now && r.rows.length ? 0 : -1; }
+            data = r; draw();
+        }
+        /** Fundstellen hervorheben. */
+        function hit(text) {
+            const words = field.value.trim().toLowerCase().split(/\s+/).filter(Boolean), low = text.toLowerCase(), marks = new Array(text.length).fill(false);
+            if (low.length === text.length) for (const w of words) for (let i = low.indexOf(w); i >= 0; i = low.indexOf(w, i + w.length)) marks.fill(true, i, i + w.length);
+            const parts = [];
+            for (let i = 0; i < text.length;) { let e = i; while (e < text.length && marks[e] === marks[i]) e++; parts.push(marks[i] ? el('mark', null, text.slice(i, e)) : text.slice(i, e)); i = e; }
+            return parts;
+        }
+        /** Die Domäne steht bei allen davor und wird nicht hervorgehoben. */
+        const account = a => { const at = a.lastIndexOf('\\') + 1; return [a.slice(0, at), ...hit(a.slice(at))]; };
+        const pill = r => r.state === 'active' ? el('span', 'pill on', 'Angemeldet') : r.state === 'locked' ? el('span', 'pill warn', 'Bildschirm gesperrt') : r.state === 'disconnected' ? el('span', 'pill', 'Sitzung getrennt')
+            : r.state === 'empty' ? el('span', 'pill', 'Niemand angemeldet') : r.state === 'online' ? el('span', 'pill', 'Online') : el('span', 'pill', r.since ? since(r.since) : 'Offline');
+        const where = r => [r.customer, r.site].filter(Boolean).join(' · ');
+        function row(r, n) {
+            const gone = r.state === 'empty' || r.state === 'offline' || r.state === 'online';
+            const b = el('button', 'cnr', el('span', 'avatar', initials(r.name) || '?'), el('span', 'n', el('strong', null, ...hit(r.name)), el('small', null, ...gone ? ['zuletzt angemeldet'] : account(r.account))),
+                el('span', 'd', el('strong', null, ...hit(r.hostname)), el('small', null, ...hit(where(r))), r.why && el('small', 'why', ...hit(r.why))), el('span', 's', pill(r), r.running && el('small', 'why', 'Chat läuft schon')));
+            b.type = 'button'; b.tabIndex = -1; b.id = id + '-' + n; b.setAttribute('role', 'option');
+            b.addEventListener('click', () => on.pick(r));
+            return b;
+        }
+        function draw() {
+            const now = JSON.stringify([data, asked, showOff, Math.floor(Date.now() / 60000)]);
+            if (now === sign) return;
+            sign = now;
+            // Ändert sich die Reihenfolge, bleibt derselbe Benutzer markiert.
+            const was = rows[act], y = list.scrollTop, keyOf = r => r.device + r.account;
+            rows = data.rows;
+            if (was) { const at = rows.findIndex(r => keyOf(r) === keyOf(was)); act = at >= 0 ? at : Math.min(act, rows.length - 1); }
+            const kids = data.contacts.map(c => {
+                const tel = [c.phone, c.mobile].filter(Boolean).flatMap((t, i) => { const a = el('a', null, ...hit(t)); a.href = 'tel:' + t.replace(/\(0\)|[^\d+]/g, ''); return i ? [' · ', a] : [a]; }), at = where(c);
+                return el('div', 'cnk', icon(I.phone), el('div', null, el('b', null, ...hit(c.name)), ' · ', el('span', null, 'Ansprechpartner'), ...c.position ? [', ', ...hit(c.position)] : [], el('small', null, at, at && tel.length ? ' · ' : '', ...tel)));
+            });
+            const texts = { here: ['Jetzt am Gerät', ''], away: ['Gerade nicht da', 'Deine Nachricht kommt an, sobald sich der Benutzer wieder anmeldet.'], more: [data.more, ''] };
+            let group = '';
+            rows.forEach((r, n) => {
+                if (r.group !== group) { group = r.group; const t = texts[group]; kids.push(el('div', 'cng', el('b', null, t[0]), data.total > rows.length ? null : el('b', null, `(${rows.filter(x => x.group === group).length})`), t[1] && el('span', null, t[1]))); }
+                kids.push(row(r, n));
+            });
+            if (data.total > rows.length) kids.push(el('p', 'cnx', `${rows.length} von ${data.total} Treffern. Grenze die Suche weiter ein.`));
+            if (!rows.length) kids.push(el('p', 'cnx', onlyHere ? 'Hier ist gerade niemand angemeldet.' : data.offTotal ? 'Hier gibt es niemanden, mit dem ein Chat geht.' : 'Nichts gefunden.'));
+            if (data.offTotal) {
+                const more = button(showOff ? 'Ausblenden' : 'Anzeigen', null, 'link-button', () => { showOff = !showOff; draw(); list.querySelector('.link-button')?.focus({ preventScroll: true }); });
+                more.setAttribute('aria-expanded', showOff);
+                kids.push(el('p', 'cnx', el('span', null, data.offTotal === 1 ? 'An 1 Gerät geht kein Chat.' : `An ${data.offTotal} Geräten geht kein Chat.`), ' ', more));
+                if (showOff) {
+                    for (const o of data.off) kids.push(el('div', 'cno', el('span', 'd', el('strong', null, ...hit(o.hostname)), el('small', null, ...hit(where(o)))), el('span', 'r', o.reason)));
+                    if (data.offTotal > data.off.length) kids.push(el('p', 'cnx', `${data.off.length} von ${data.offTotal} Geräten.`));
+                    if (data.canSettings && data.off.some(o => o.disabled)) { const a = el('a', null, 'Einstellungen › Chat'); a.href = '/settings/chat'; kids.push(el('p', 'cnx', el('span', null, 'Chat für Geräte einschalten'), ': ', a)); }
+                }
+            }
+            list.replaceChildren(...kids);
+            list.scrollTop = y;
+            mark(false);
+        }
+        function mark(scroll) {
+            const all = [...list.querySelectorAll('.cnr')];
+            all.forEach((b, i) => { b.classList.toggle('act', i === act); b.setAttribute('aria-selected', i === act); });
+            if (all[act]) field.setAttribute('aria-activedescendant', all[act].id); else field.removeAttribute('aria-activedescendant');
+            if (scroll) all[act]?.scrollIntoView({ block: 'nearest' });
+        }
+        field.addEventListener('input', () => { clearTimeout(wait); wait = setTimeout(again, 200); });
+        field.addEventListener('keydown', e => {
+            if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && rows.length) { e.preventDefault(); act = act < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, act + (e.key === 'ArrowDown' ? 1 : -1))); mark(true); }
+            else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (asked === query() && rows[act]) on.pick(rows[act]); }
+        });
+        root.addEventListener('keydown', e => {
+            if (e.key !== 'Escape' || e.defaultPrevented) return;
+            // Steht etwas im Suchfeld, leert der Browser es zuerst.
+            e.stopPropagation();
+            if (e.target !== field || !field.value) { e.preventDefault(); on.close(false); }
+        });
+        paint();
+        const pause = () => { clearTimeout(wait); poll?.stop(); poll = null; };
+        return {
+            root, stop: pause, focus: () => field.focus({ preventScroll: true }),
+            /** @param fresh Von vorn, sonst steht die letzte Suche noch da. */
+            start(fresh) {
+                pause();
+                if (fresh) { field.value = ''; customer.select.value = site.select.value = ''; onlyHere = showOff = false; act = -1; places = null; sites(); list.scrollTop = 0; }
+                poll = every(15000, load);
+            },
+        };
+    }
+
     // ---- Seite „Chat“ ----
     /** Liste und Unterhaltung, auf der Seite nebeneinander, im Fenster nacheinander. */
     function mount(inbox, page) {
         const list = inbox.querySelector('[data-chat-list]'), pane = inbox.querySelector('[data-chat-pane]'), search = inbox.querySelector('[data-chat-search]'), tabs = [...inbox.querySelectorAll('[data-tab]')];
         const query = page ? new URLSearchParams(location.search) : new URLSearchParams(memory.get('panel') || '');
-        let tab = tabs.some(t => t.dataset.tab === query.get('tab')) ? query.get('tab') : 'open', chosen = query.get('id'), sign = '', first = true;
-        const head = el('div', 'ih'), conv = conversation({ change: header, read: () => poll.now() });
+        let tab = tabs.some(t => t.dataset.tab === query.get('tab')) ? query.get('tab') : 'open', chosen = query.get('id'), picking = query.get('new') === '1' && !!document.querySelector('[data-chat-write="true"]'), sign = '', first = true;
+        const head = el('div', 'ih'), conv = conversation({ change: header, read: () => poll.now(), sent(id) { tab = 'open'; choose(id); conv.focus(); } });
+        const finder = targets({ pick: start, close: leave });
+        let before = null, asking = null;
         const fit = () => { const main = inbox.closest('main'), below = parseFloat(getComputedStyle(main).paddingBottom) || 0; inbox.style.height = Math.max(420, innerHeight - inbox.getBoundingClientRect().top - scrollY - below) + 'px'; };
         if (page) { addEventListener('resize', fit); fit(); }
-        const keepUrl = () => { const q = new URLSearchParams(); if (tab !== 'open') q.set('tab', tab); if (chosen) q.set('id', chosen); if (page) history.replaceState(null, '', '/chat' + (q.size ? '?' + q : '')); else memory.set('panel', q.toString()); };
+        const keepUrl = () => { const q = new URLSearchParams(); if (tab !== 'open') q.set('tab', tab); if (picking) q.set('new', '1'); else if (chosen) q.set('id', chosen); if (page) history.replaceState(null, '', '/chat' + (q.size ? '?' + q : '')); else memory.set('panel', q.toString()); };
 
         let shown = '';
         function header(d) {
@@ -444,7 +592,7 @@
             shown = now;
             const link = el('a', null, d.hostname); link.href = '/devices/' + d.device;
             const after = () => { shown = ''; conv.refresh(); poll.now(); };
-            const back = button('', I.left, 'icon-button iback', () => { chosen = null; keepUrl(); sign = ''; empty(); poll.now(); }); back.setAttribute('aria-label', 'Zur Liste');
+            const back = button('', I.left, 'icon-button iback', toList); back.setAttribute('aria-label', 'Zur Liste');
             const remote = el('form', null, button('Fernwartung', I.remote, 'button secondary', () => remote.requestSubmit())), check = el('input');
             remote.method = 'post'; remote.action = `/devices/${d.device}?handler=Remote`; remote.target = 'bastion-remote-' + d.device.replaceAll('-', ''); remote.dataset.popup = 'max';
             check.type = 'hidden'; check.name = '__RequestVerificationToken'; check.value = token(); remote.append(check);
@@ -453,16 +601,61 @@
                 ...(d.canWrite ? [doneButton(d, after),
                     !d.mine && !d.done && button('Übernehmen', I.user, 'button', change(d, 'take', after))] : [])].filter(Boolean));
         }
-        const empty = () => { conv.stop(); shown = ''; inbox.classList.remove('has'); pane.replaceChildren(el('div', 'inone muted', icon(I.chat), 'Wähle links eine Unterhaltung.')); };
+        const toList = () => { chosen = null; picking = false; keepUrl(); sign = ''; empty(); poll.now(); };
+        /** Sucht jemanden für einen neuen Chat. @param fresh Mit leerer Suche. */
+        function find(fresh) {
+            if (!picking) before = chosen;
+            conv.stop(); asking?.stop(); asking = null;
+            chosen = null; picking = true; keepUrl(); shown = ''; sign = '';
+            inbox.classList.add('has');
+            pane.replaceChildren(finder.root);
+            finder.start(fresh); finder.focus();
+            poll?.now();
+        }
+        /** Ohne Auswahl zurück zu dem, was vorher da war. */
+        function leave(list) { if (before && !list) choose(before); else toList(); }
+        /** Der gewählte Benutzer: die Unterhaltung, die es schon gibt, oder eine leere. Angelegt wird sie erst mit der ersten Nachricht. */
+        function start(r) {
+            if (r.chat) { choose(r.chat); conv.focus(); return; }
+            finder.stop();
+            const link = el('a', null, r.hostname), back = button('', I.left, 'icon-button', () => find(false)), state = el('span'), same = p => p.account.toLowerCase() === r.account.toLowerCase();
+            link.href = '/devices/' + r.device; back.setAttribute('aria-label', 'Zurück zur Auswahl');
+            head.replaceChildren(back, el('div', 'iwho', el('strong', null, r.name), el('div', 'muted fine', link, [r.customer, r.site].filter(Boolean).map(t => ' · ' + t).join(''), ` · ${r.account}`)), state, el('span', 'remote-spacer'));
+            pane.replaceChildren(head, conv.root);
+            const text = `Nachricht an ${r.name} …`;
+            const hint = (online, there) => !online ? `${r.hostname} ist offline. Deine Nachricht kommt an, sobald das Gerät wieder da ist und ${r.name} sich anmeldet.` : there ? null
+                : `Gerade ist ${r.name} an ${r.hostname} nicht angemeldet. Deine Nachricht kommt bei der nächsten Anmeldung an.`;
+            const show = online => { state.className = 'status ' + (online ? 'online' : 'offline'); state.textContent = online ? 'Online' : 'Offline'; };
+            show(r.online);
+            const target = { key: r.device + r.account.toLowerCase(), device: r.device, account: r.account, name: r.name, fileMb: r.fileMb };
+            conv.show(null, target, text, hint(r.online, ['active', 'locked', 'disconnected'].includes(r.state)));
+            conv.focus();
+            // Die Auswahl zeigt den letzten Stand. Das Gerät weiß es genauer, und vielleicht schreibt der Benutzer selbst gerade als Erster.
+            asking?.stop();
+            const mine = asking = every(10000, async () => {
+                let d;
+                try { d = await get('/device/' + r.device); } catch { return; }
+                if (asking !== mine || conv.id) return;
+                const now = d.people.find(same);
+                if (now?.chat) { choose(now.chat); conv.focus(); return; }
+                show(d.online);
+                // So nennt ihn das Gerät selbst.
+                if (now?.name) target.name = now.name;
+                if (d.off || !d.canWrite) conv.say(null, !d.off || d.off === 'off' ? d.off ? 'Der Chat ist für dieses Gerät ausgeschaltet.' : 'Du darfst hier mitlesen, aber nicht schreiben.' : d.off);
+                else if (!d.problem) conv.say(text, hint(d.online, !!States[now?.state]));
+            });
+        }
+        const empty = () => { conv.stop(); finder.stop(); asking?.stop(); asking = null; shown = ''; inbox.classList.remove('has'); pane.replaceChildren(el('div', 'inone muted', icon(I.chat), 'Wähle links eine Unterhaltung.')); };
         function choose(id) {
-            chosen = id; keepUrl(); shown = ''; sign = '';
+            finder.stop(); asking?.stop(); asking = null;
+            chosen = id; picking = false; keepUrl(); shown = ''; sign = '';
             inbox.classList.add('has');
             head.replaceChildren(); pane.replaceChildren(head, conv.root);
             conv.show(id);
             poll?.now();
         }
         function row(r) {
-            const b = el('button', 'ci' + (r.id === chosen ? ' act' : ''), el('span', 'avatar', r.name.split(/[\s.]+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase()),
+            const b = el('button', 'ci' + (r.id === chosen ? ' act' : ''), el('span', 'avatar', initials(r.name)),
                 el('div', null, el('div', 'ci1', el('strong', null, r.name), el('span', null, short(r.at))), el('div', 'ci2', [r.hostname, r.customer].filter(Boolean).join(' · ')),
                     el('div', 'ci3', el('span', null, r.preview), r.waiting ? el('span', 'badge warn', r.waiting) : r.owner && !r.mine && el('span', 'badge outline', r.owner), r.unread > 0 && el('b', null, String(r.unread)))));
             b.type = 'button';
@@ -483,26 +676,29 @@
                 list.scrollTop = y;
                 if (focus) list.querySelector('.act')?.focus({ preventScroll: true });
             }
-            if (page && first && !chosen && r.rows.length && innerWidth > 900) { first = false; choose(r.rows[0].id); return; }
+            if (page && first && !chosen && !picking && r.rows.length && innerWidth > 900) { first = false; choose(r.rows[0].id); return; }
             first = false;
         }
         tabs.forEach(t => t.addEventListener('click', () => { tab = t.dataset.tab; sign = ''; keepUrl(); poll.now(); }));
         let typing = 0;
         search.addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(() => poll.now(), 200); });
         let poll = null;
-        if (chosen) choose(chosen); else empty();
+        if (picking) find(true); else if (chosen) choose(chosen); else empty();
         poll = every(5000, load, 20000);
         const off = live.on(m => !m.typing && poll.now());
-        return { get id() { return chosen; }, get tab() { return tab; }, end: () => { clearTimeout(typing); off(); poll.stop(); conv.end(); } };
+        return { find: () => find(true), get id() { return chosen; }, get tab() { return tab; }, get picking() { return picking; }, end: () => { clearTimeout(typing); off(); poll.stop(); finder.stop(); asking?.stop(); conv.end(); } };
     }
 
     const inbox = document.querySelector('[data-chat-inbox]');
-    if (inbox) mount(inbox, true);
+    if (inbox) {
+        const view = mount(inbox, true);
+        document.querySelector('[data-chat-new]')?.addEventListener('click', e => { if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); view.find(); });
+    }
 
     // ---- Fenster hinter dem Symbol oben ----
     const opener = document.querySelector('[data-chat-toggle]');
     /** Seite mit derselben Unterhaltung. */
-    const fullPage = box => { const q = new URLSearchParams(); if (box.tab !== 'open') q.set('tab', box.tab); if (box.id) q.set('id', box.id); return '/chat' + (q.size ? '?' + q : ''); };
+    const fullPage = box => { const q = new URLSearchParams(); if (box.tab !== 'open') q.set('tab', box.tab); if (box.picking) q.set('new', '1'); else if (box.id) q.set('id', box.id); return '/chat' + (q.size ? '?' + q : ''); };
     function openPanel(focus) {
         open?.close();
         const d = el('aside', 'chatd chat-panel'), title = el('strong', null, 'Chat'), full = el('a', 'button ghost small', 'Auf ganzer Seite öffnen');
@@ -515,10 +711,13 @@
         const x = button('', I.x, 'icon-button', () => close(true)); x.setAttribute('aria-label', 'Chat schließen');
         const esc = e => { if (e.key === 'Escape' && !document.querySelector('dialog[open], details.menu[open]')) close(true); };
         d.setAttribute('aria-label', 'Chat'); d.id = 'chat-panel';
-        d.append(el('header', null, el('div', null, title), full, x), box);
+        const add = opener.dataset.chatWrite === 'true' && el('a', 'button small', icon(I.plus), 'Neuer Chat');
+        d.append(el('header', null, el('div', null, title), add, full, x), box);
         document.body.append(d);
         const view = mount(box, false);
         full.href = '/chat';
+        // Mit Strg oder der mittleren Maustaste öffnet sich die Auswahl auf der ganzen Seite.
+        if (add) { add.href = '/chat?new=1'; add.addEventListener('click', e => { if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; e.preventDefault(); view.find(); }); }
         for (const kind of ['pointerdown', 'focus', 'auxclick']) full.addEventListener(kind, () => { full.href = fullPage(view); });
         // Auf der ganzen Seite geht es weiter, danach soll das Fenster nicht wieder dastehen.
         full.addEventListener('click', e => { if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) memory.set('open', undefined); });
@@ -533,7 +732,7 @@
             if (back) opener.focus({ preventScroll: true });
         }
         const off = window.bastionAway(d, () => close(false));
-        if (focus) (box.classList.contains('has') ? box.querySelector('textarea') : box.querySelector('[data-chat-search]'))?.focus({ preventScroll: true });
+        if (focus) (view.picking ? box.querySelector('.cnew input') : box.classList.contains('has') ? box.querySelector('textarea') : box.querySelector('[data-chat-search]'))?.focus({ preventScroll: true });
         return { close };
     }
     opener?.addEventListener('click', e => {

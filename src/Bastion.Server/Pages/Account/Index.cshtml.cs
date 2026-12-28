@@ -24,6 +24,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
     [BindProperty] public int PageSize { get; set; } = PageSizes.Default;
     [BindProperty] public bool RunNotices { get; set; }
     [BindProperty] public bool LongTables { get; set; }
+    [BindProperty] public bool OneRowTabs { get; set; }
 
     /// <summary>Einrichtung der Authenticator-App läuft: QR-Code und Geheimnis.</summary>
     public string? TotpQrSvg { get; private set; }
@@ -40,9 +41,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
     {
         if (!await LoadAsync(ct)) return Forbid();
         Required = required is "password" or "2fa" ? required : null;
-        DisplayName = Me.DisplayName;
-        Email = Me.Email;
-        (PageSize, RunNotices, LongTables) = (Me.PageSize, !Me.QuietRuns, Me.LongTables);
+        ShowProfile();
         if (Me.TotpSecretProtected is not null && !Me.TotpEnabled) ShowTotpSetup();
         return Page();
     }
@@ -53,16 +52,28 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
         var changed = new List<string>();
         if (Me.DisplayName != Validation.Clean(DisplayName, 200)) changed.Add("Anzeigename");
         if (Me.Email != Validation.Clean(Email, 254)) changed.Add("E-Mail");
-        if (Me.PageSize != PageSizes.Clean(PageSize)) changed.Add($"{PageSizes.Clean(PageSize)} Einträge pro Seite");
-        if (Me.QuietRuns == RunNotices) changed.Add(RunNotices ? "Meldung nach Checks von Hand: an" : "Meldung nach Checks von Hand: aus");
-        if (Me.LongTables != LongTables) changed.Add(LongTables ? "Tabellen in voller Länge" : "Tabellen bis zum Bildschirmrand");
         Me.DisplayName = Validation.Clean(DisplayName, 200);
         Me.Email = Validation.Clean(Email, 254);
-        (Me.PageSize, Me.QuietRuns, Me.LongTables) = (PageSizes.Clean(PageSize), !RunNotices, LongTables);
         await db.SaveChangesAsync(ct);
         if (changed.Count > 0) await audit.WriteAsync("account.profile", Me, string.Join(", ", changed), ct);
         Message = "Profil gespeichert. Der Anzeigename gilt ab der nächsten Anmeldung überall.";
-        return RedirectToPage();
+        return RedirectToPage(new { tab = "profile" });
+    }
+
+    /// <summary>Tabellen, Reiter und Meldungen (bis 0.97.2 Teil des Profils).</summary>
+    public async Task<IActionResult> OnPostDisplayAsync(CancellationToken ct)
+    {
+        if (!await LoadAsync(ct)) return Forbid();
+        var changed = new List<string>();
+        if (Me.PageSize != PageSizes.Clean(PageSize)) changed.Add($"{PageSizes.Clean(PageSize)} Einträge pro Seite");
+        if (Me.LongTables != LongTables) changed.Add(LongTables ? "Tabellen in voller Länge" : "Tabellen bis zum Bildschirmrand");
+        if (Me.OneRowTabs != OneRowTabs) changed.Add(OneRowTabs ? "Reiter in einer Zeile: an" : "Reiter in einer Zeile: aus");
+        if (Me.QuietRuns == RunNotices) changed.Add(RunNotices ? "Meldung nach Checks von Hand: an" : "Meldung nach Checks von Hand: aus");
+        (Me.PageSize, Me.LongTables, Me.OneRowTabs, Me.QuietRuns) = (PageSizes.Clean(PageSize), LongTables, OneRowTabs, !RunNotices);
+        await db.SaveChangesAsync(ct);
+        if (changed.Count > 0) await audit.WriteAsync("account.profile", Me, string.Join(", ", changed), ct);
+        Message = "Gespeichert.";
+        return RedirectToPage(new { tab = "display" });
     }
 
     // ---- Suche (ab 0.76.1) ----
@@ -151,7 +162,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
             : sessions.Find(session) is { } one && one.UserId == Me.Id && one.Id != CurrentSession && sessions.End(one, SignOutReasons.Revoked) ? 1 : 0;
         if (ended > 0) await audit.WriteAsync("logout.revoke", Me, session is null ? $"{ended} andere {(ended == 1 ? "Anmeldung" : "Anmeldungen")}" : sessions.Find(session)!.Browser, ct);
         Message = ended == 1 ? "Der andere Browser ist abgemeldet." : $"{ended} andere Browser sind abgemeldet.";
-        return RedirectToPage(null, null, "signout");
+        return RedirectToPage(null, null, "sessions");
     }
 
     /// <summary>Wo Fernwartung, Shell, Dateien und die anderen Werkzeuge aufgehen (ab 0.67.0).</summary>
@@ -321,9 +332,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
         if (codes is null) return RedirectToPage();
         // Direkt in der Antwort zeigen, nicht speichern: nur jetzt sichtbar.
         await LoadAsync(ct);
-        DisplayName = Me.DisplayName;
-        Email = Me.Email;
-        (PageSize, RunNotices, LongTables) = (Me.PageSize, !Me.QuietRuns, Me.LongTables);
+        ShowProfile();
         NewRecoveryCodes = codes;
         Response.Headers.CacheControl = "no-store";
         return Page();
@@ -333,11 +342,11 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
     {
         Error = error;
         ErrorSection = section;
-        DisplayName = Me.DisplayName;
-        Email = Me.Email;
-        (PageSize, RunNotices, LongTables) = (Me.PageSize, !Me.QuietRuns, Me.LongTables);
+        ShowProfile();
         return Page();
     }
+
+    private void ShowProfile() => (DisplayName, Email, PageSize, RunNotices, LongTables, OneRowTabs) = (Me.DisplayName, Me.Email, Me.PageSize, !Me.QuietRuns, Me.LongTables, Me.OneRowTabs);
 
     private void ShowTotpSetup()
     {

@@ -3,7 +3,7 @@
     'use strict';
     const table = document.querySelector('[data-cp-list]');
     if (!table) return;
-    const C = window.bastionChecks, body = table.tBodies[0], rows = [...body.querySelectorAll('tr[data-id]')], canEdit = !!table.querySelector('th.sel');
+    const C = window.bastionChecks, body = table.tBodies[0], rows = bastionFresh.list(body, 'tr[data-id]', () => apply()), canEdit = !!table.querySelector('th.sel');
     const search = document.querySelector('[data-cp-q]'), empty = body.querySelector('[data-cp-empty]'), total = document.querySelector('[data-cp-count]');
     const post = (handler, data) => C.post('/check-packages?handler=' + handler, data);
     const reload = text => { if (text) try { sessionStorage.setItem('bastion-saved:' + location.pathname, text); } catch { } location.reload(); };
@@ -41,7 +41,7 @@
             one: 'Check-Paket', many: 'Check-Pakete', text: gone, final: true, reload: true, remove: tr => post('Delete', { ids: tr.dataset.id }),
             actions: [{ label: 'Aktivieren', run: list => active(list, true), when: list => list.some(tr => tr.dataset.active !== '1') }, { label: 'Deaktivieren', run: list => active(list, false), when: list => list.some(tr => tr.dataset.active === '1') }],
         });
-        for (const tr of rows) tr.prepend(bulk.cell(tr.dataset.id, tr.dataset.name, tr));
+        bastionFresh.each(body, 'tr[data-id]', tr => tr.prepend(bulk.cell(tr.dataset.id, tr.dataset.name, tr)));
     }
     table.addEventListener('click', e => { const b = e.target.closest('[data-cp-act]'); if (b) actions[b.dataset.cpAct](b.closest('tr')); });
     table.addEventListener('change', e => { if (e.target.matches('[data-cp-on]')) active([e.target.closest('tr')], e.target.checked); });

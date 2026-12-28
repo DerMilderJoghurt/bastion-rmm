@@ -14,7 +14,9 @@ namespace Bastion.Server.Pages.Assignments;
 public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, AuditLog audit, AssignmentActions actions, AssignmentUsage usage, AssignmentStore store, AssignmentTransfer transfer, AssignmentReview review, TemplateStore templates) : PageModel
 {
     /// <param name="Then">Was die Zuweisung auslöst, in Worten.</param>
-    public sealed record Row(Guid Id, string Name, int Priority, string Type, bool Active, int Uses, int Rules, string Then, bool Pilot, int Devices, IReadOnlyList<string> Tags);
+    /// <param name="Uses">An so vielen Orten wird sie verwendet.</param>
+    /// <param name="Where">Die Orte in Worten.</param>
+    public sealed record Row(Guid Id, string Name, int Priority, string Type, bool Active, int Uses, int Rules, string Then, bool Pilot, int Devices, IReadOnlyList<string> Tags, string Where);
 
     public IReadOnlyList<TemplateInfo> Templates { get; private set; } = [];
     public IReadOnlyList<Row> Rules { get; private set; } = [];
@@ -28,11 +30,14 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
         if (CanEdit) Templates = await templates.ListAsync(TemplateStore.Assignment, ct);
         var used = await usage.LoadAsync(ct);
         var all = actions.All();
+        // Dieselbe Zahl wie auf der Seite der Zuweisung unter „Wird verwendet in“.
+        IReadOnlyList<UseGroup> Where(Guid id) => AssignmentUsage.Grouped(used[id]);
         var rules = await db.AssignmentRules.AsNoTracking().OrderBy(r => r.Name).ToListAsync(ct);
         var pilots = rules.Where(r => r.PilotOf is not null).Select(r => r.PilotOf!.Value).ToHashSet();
         var counts = await review.CountsAsync(ct);
-        Rules = [.. rules.Where(r => r.PilotOf is null).Select(r => new Row(r.Id, r.Name, r.Priority, r.Type, r.Active, used[r.Id].Count(u => u.Blocks), AssignmentBranches.Of(r).Rules.Count,
-            string.Join(", ", AssignmentTargets.Of(r).SelectMany(t => all[t.Id]).Select(x => actions.Find(x.Kind)!.Label).Distinct()), pilots.Contains(r.Id), counts.GetValueOrDefault(r.Id), r.Tags))];
+        Rules = [.. rules.Where(r => r.PilotOf is null).Select(r => new Row(r.Id, r.Name, r.Priority, r.Type, r.Active, Where(r.Id).Sum(g => g.Places.Count), AssignmentBranches.Of(r).Rules.Count,
+            string.Join(", ", AssignmentTargets.Of(r).SelectMany(t => all[t.Id]).Select(x => actions.Find(x.Kind)!.Label).Distinct()), pilots.Contains(r.Id), counts.GetValueOrDefault(r.Id), r.Tags,
+            string.Join(" · ", Where(r.Id).Select(g => $"{Texts.Say(g.Label)}: {string.Join(", ", g.Places.Select(p => p.Name))}"))))];
         return Page();
     }
 
@@ -141,7 +146,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
         var uses = await UsesAsync(ParseIds(ids), ct);
         var targets = uses.Select(u => u.Target).ToHashSet();
         var names = await db.AssignmentRules.AsNoTracking().Where(r => targets.Contains(r.Id)).ToDictionaryAsync(r => r.Id, r => r.Name, ct);
-        return new JsonResult(uses.Select(u => new { target = names.GetValueOrDefault(u.Target), u.Name, u.Note, u.Href, rule = u.Type is not null, u.Loose, blocks = u.Blocks }));
+        return new JsonResult(uses.Select(u => new { target = names.GetValueOrDefault(u.Target), u.Name, u.Note, u.Href, rule = u.Type is not null, u.Loose, blocks = u.Blocks, group = u.Group }));
     }
 
     /// <param name="confirmed">Der Benutzer hat gesehen, was mit ihnen wegfällt und wer allgemein von anderen Zuweisungen abhängt.</param>

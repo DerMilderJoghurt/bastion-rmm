@@ -279,6 +279,9 @@
             for (const body of table.tBodies) {
                 const rows = [...body.rows];
                 if (!moved || rows.every(tr => !seat.has(tr))) { rows.forEach((tr, i) => seat.set(tr, i)); continue; }
+                // Der Server weiß, wo eine neue Zeile hingehört, auch wenn hier gerade anders sortiert ist.
+                const given = window.bastionFresh?.order(body).filter(tr => tr?.parentNode === body) ?? [];
+                if (given.length && rows.some(tr => !seat.has(tr))) given.forEach((tr, i) => seat.set(tr, i));
                 let last = Math.max(0, ...rows.map(tr => seat.get(tr) ?? 0));
                 for (const tr of rows) if (!seat.has(tr)) seat.set(tr, ++last);
             }
@@ -449,6 +452,8 @@
         // Zeilen und Köpfe, die Skripte neu zeichnen, bekommen Knöpfe und Filter, noch bevor sie zu sehen sind.
         new MutationObserver(list => { if (list.some(m => m.target.nodeType === Node.ELEMENT_NODE && (m.target.closest('table') || [...m.addedNodes].some(n => n.nodeType === Node.ELEMENT_NODE && (n.matches('table') || n.querySelector('table')))))) scan(); })
             .observe(document.body, { childList: true, subtree: true });
+        // Neue Werte in vorhandenen Zeilen (fresh.js) ändern vielleicht, was passt und wo es steht.
+        document.addEventListener('bastion:fresh', scan);
         // Blendet die Liste selbst Zeilen ein oder aus, stimmt die Anzahl darüber nicht mehr.
         new MutationObserver(list => { for (const table of new Set(list.map(m => m.target.closest('table')))) { const t = tables.get(table); if (t && !t.source) t.filterRows(); } })
             .observe(document.body, { subtree: true, attributes: true, attributeFilter: ['hidden'] });

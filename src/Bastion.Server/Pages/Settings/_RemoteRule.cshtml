@@ -60,7 +60,7 @@
                         var key = RemoteFunctions.Of(g.Key, f.Key);
                         <td data-rr-col="@g.Key" hidden="@(!Shown(g.Key))">
                             @if (!f.Groups.Contains(g.Key)) { <span class="faint" aria-label="Gibt es hier nicht">—</span> }
-                            else if (up is null) { <span class="asg-switch"><input type="checkbox" role="switch" name="fn.@key" value="true" checked="@(Own(key) != false)" aria-label="@f.Label, @g.Label" /><span class="asg-switch-track"></span></span> }
+                            else if (up is null) { <label class="asg-switch"><input type="checkbox" role="switch" name="fn.@key" value="true" checked="@(Own(key) != false)" aria-label="@f.Label, @g.Label" /><span class="asg-switch-track"></span></label> }
                             else { await Tri(new($"fn.{key}", $"{f.Label}, {g.Label}", Own(key), Above(key), "Erlaubt", "Gesperrt", key)); }
                         </td>
                     }

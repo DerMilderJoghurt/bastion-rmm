@@ -67,9 +67,10 @@ public sealed class AgentConnectionService(
         {
             if (uninstaller.IsUninstalling)
             {
-                // Das Deinstallationsskript beendet den Dienst gleich; bis dahin nichts mehr tun.
-                await Task.Delay(Timeout.Infinite, stoppingToken).ContinueWith(_ => { }, CancellationToken.None);
-                break;
+                // Das Deinstallationsskript beendet den Dienst gleich, bis dahin nichts mehr tun. Kommt es nicht so weit, geht es danach weiter.
+                await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken).ContinueWith(_ => { }, CancellationToken.None);
+                if (!uninstaller.IsUninstalling) uninstaller.ForgetLocal();
+                continue;
             }
             try
             {
@@ -183,6 +184,7 @@ public sealed class AgentConnectionService(
             updater.PinServerKey(info);
             extensions.Apply(info.Extensions, ct);
             _compare = info.InventorySync;
+            _uninstallReports = info.UninstallReports;
             var minutes = IntervalOf(info);
             if (Interlocked.Exchange(ref _inventoryMinutes, minutes) != minutes) logger.LogInformation("Inventar ab jetzt alle {Minutes} Minuten", minutes);
         });
@@ -221,7 +223,10 @@ public sealed class AgentConnectionService(
         });
         connection.On(nameof(IAgentHubClient.Uninstall), () =>
         {
-            _ = uninstaller.RunAsync(() => connection.InvokeAsync(nameof(IAgentHubServer.ConfirmUninstall), ct));
+            Received("Deinstallieren");
+            _ = OperatingSystem.IsWindows() && _uninstallReports
+                ? uninstaller.RunReportedAsync(() => connection.InvokeAsync<UninstallTicketDto?>(nameof(IAgentHubServer.UninstallStarted), ct))
+                : uninstaller.RunAsync(() => connection.InvokeAsync(nameof(IAgentHubServer.ConfirmUninstall), ct));
         });
 
         try
@@ -343,6 +348,8 @@ public sealed class AgentConnectionService(
     /// <summary>Die Verbindung endet gleich mit Absicht, weil der Agent unter dem früheren Eintrag weitermacht.</summary>
     private bool _rejoining;
     private volatile bool _compare;
+    /// <summary>Der Server wartet nach der Deinstallation auf das Ergebnis (ab 0.98.0).</summary>
+    private volatile bool _uninstallReports;
     /// <summary>Seit dem Start des Agents gab es schon ein vollständiges Inventar.</summary>
     private bool _started;
     private static readonly TimeSpan GapPause = TimeSpan.FromMinutes(10);

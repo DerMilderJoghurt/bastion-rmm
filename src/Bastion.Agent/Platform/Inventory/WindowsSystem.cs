@@ -14,6 +14,8 @@ namespace Bastion.Agent.Platform.Inventory;
 [SupportedOSPlatform("windows")]
 internal static class WindowsSystem
 {
+    internal const string Refused = "Windows hat die Abfrage (WMI) abgelehnt";
+
     /// <summary>Scheitert die Abfrage, scheitert der ganze Bereich: „Keine Freigaben“ wäre sonst nicht von einem Fehler zu unterscheiden.</summary>
     internal static List<T> Query<T>(string scope, string wql, Func<ManagementBaseObject, T?> map) where T : class
     {
@@ -25,8 +27,8 @@ internal static class WindowsSystem
             foreach (var o in results) using (o) if (map(o) is { } row) list.Add(row);
             return list;
         }
-        catch (ManagementException ex) { throw new InvalidOperationException($"Windows hat die Abfrage (WMI) abgelehnt: {ex.Message.Trim()} ({ex.ErrorCode})", ex); }
-        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException) { throw new InvalidOperationException($"Windows hat die Abfrage (WMI) abgelehnt: {ex.Message.Trim()} (0x{ex.HResult:X8})", ex); }
+        catch (ManagementException ex) { throw new InvalidOperationException($"{Refused}: {ex.Message.Trim()} ({ex.ErrorCode})", ex); }
+        catch (Exception ex) when (ex is COMException or UnauthorizedAccessException) { throw new InvalidOperationException($"{Refused}: {ex.Message.Trim()} (0x{ex.HResult:X8})", ex); }
     }
 
     /// <summary>Für einzelne Angaben in einem Bereich: Die übrigen kommen trotzdem, der Fehler steht im Log. Was es auf diesem Windows nicht gibt, ist keiner.</summary>

@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Text.Encodings.Web;
+using Bastion.Server.Agents;
 using Bastion.Server.Data;
 using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.Authentication;
@@ -35,10 +36,16 @@ public sealed class AgentAuthenticationHandler(
             .Select(a => a.SecretHash)
             .FirstOrDefaultAsync(Context.RequestAborted);
 
+        // Nur für die Verbindung selbst: Der Agent eines gelöschten Kunden oder Standorts soll sich deinstallieren.
+        var removed = hash is null && Request.Path.StartsWithSegments(AgentProtocol.HubPath);
+        if (removed)
+            hash = await db.RemovedAgents.AsNoTracking().Where(a => a.Id == agentId).Select(a => a.SecretHash).FirstOrDefaultAsync(Context.RequestAborted);
+
         if (hash is null || !SecretHasher.Verify(secretValue.ToString(), hash))
             return AuthenticateResult.Fail("Ungültige Agent-Zugangsdaten");
 
         var identity = new ClaimsIdentity([new Claim(AgentIdClaim, agentId.ToString())], SchemeName);
+        if (removed) identity.AddClaim(new(RemovedAgents.Claim, "1"));
         return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName));
     }
 }

@@ -40,6 +40,7 @@ public sealed class NetworkDeviceService(BastionDbContext db, NetworkDeviceSecre
     {
         if (input.Customer is not { } customer || !access.Has(Permissions.DevicesEdit, customer)) return ("Bitte einen Kunden wählen, bei dem du Geräte ändern darfst.", new());
         if (input.Site is { } site && !await db.Sites.AnyAsync(s => s.Id == site && s.CustomerId == customer, ct)) return ("Der Standort gehört nicht zu diesem Kunden.", new());
+        if ((device.CustomerId != customer || device.SiteId != input.Site) && await Customers.PlaceDeletion.BlockedAsync(db, customer, input.Site, ct) is { } blocked) return (blocked, new());
         if (input.Monitor is not { } agent || !await db.Agents.AnyAsync(a => a.Id == agent && a.Site != null && a.Site.CustomerId == customer, ct))
             return ("Bitte ein Überwachungsgerät dieses Kunden wählen.", new());
         if (input.Apply(device, secrets.Read(device), out var plain) is { } error) return (error, plain);
@@ -109,7 +110,10 @@ public sealed class NetworkDeviceService(BastionDbContext db, NetworkDeviceSecre
         await CustomFields.CustomFieldService.RemoveTargetsAsync(db, ids, ct);
         await db.NetworkDevices.Where(d => ids.Contains(d.Id)).ExecuteDeleteAsync(ct);
         var monitors = devices.Select(d => d.MonitorId).Distinct().ToList();
-        await checks.RefreshAsync(db, db.Agents.Where(a => monitors.Contains(a.Id)), ct);
+        await RefreshMonitorsAsync(monitors, ct);
         foreach (var d in devices) await audit.WriteAsync("netdevice.remove", d, $"{NetworkDeviceKinds.Find(d.Kind).Label}, {d.Host}", ct);
     }
+
+    /// <summary>Die überwachenden Geräte bekommen ihre Checks neu, etwa weil ein Netzwerkgerät weg ist.</summary>
+    public Task RefreshMonitorsAsync(IReadOnlyCollection<Guid?> monitors, CancellationToken ct) => checks.RefreshAsync(db, db.Agents.Where(a => monitors.Contains(a.Id)), ct);
 }

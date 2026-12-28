@@ -4,7 +4,7 @@
 @using Bastion.Server.Chat
 @{ var customer = ViewData["ChatScope"] as string == "customer"; }
 <section class="card set-sec">
-    <header><div><h2>Chat verwenden</h2><span class="explain">Nach dem Update aus. Schreibst du zuerst, öffnet sich der Chat auch dort, wo das Agent-Fenster ausgeschaltet ist.</span><p>Schreiben mit den Benutzern am Gerät, ohne fremden Dienst.</p></div><div class="head-actions"><span class="asg-switch"><input type="checkbox" role="switch" name="enabled" value="true" checked="@Model.Enabled" data-ui-enabled aria-label="Chat verwenden" /><span class="asg-switch-track"></span></span></div></header>
+    <header><div><h2>Chat verwenden</h2><span class="explain">Nach dem Update aus. Schreibst du zuerst, öffnet sich der Chat auch dort, wo das Agent-Fenster ausgeschaltet ist.</span><p>Schreiben mit den Benutzern am Gerät, ohne fremden Dienst.</p></div><div class="head-actions"><label class="asg-switch"><input type="checkbox" role="switch" name="enabled" value="true" checked="@Model.Enabled" data-ui-enabled aria-label="Chat verwenden" /><span class="asg-switch-track"></span></label></div></header>
 </section>
 <div class="set-stack" data-ui-rest>
     <section class="card set-sec">

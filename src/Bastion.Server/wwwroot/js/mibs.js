@@ -44,7 +44,7 @@
     picker.type = 'file'; picker.multiple = true; picker.hidden = true;
     picker.addEventListener('change', () => { upload(picker.files); picker.value = ''; });
     document.body.append(picker);
-    document.querySelectorAll('[data-mib-upload]').forEach(b => b.addEventListener('click', () => { b.closest('details.menu')?.removeAttribute('open'); if (!busy) picker.click(); }));
+    bastionFresh.each('[data-mib-upload]', b => b.addEventListener('click', () => { b.closest('details.menu')?.removeAttribute('open'); if (!busy) picker.click(); }));
     if (!own) return;
 
     // toast.js steht erst am Ende der Seite.
@@ -93,7 +93,7 @@
         foot.reset(); draw();
         dialog.showModal();
     }
-    document.querySelectorAll('tr[data-module]').forEach(tr => {
+    bastionFresh.each('tr[data-module]', tr => {
         tr.addEventListener('click', e => { if (!e.target.closest('button, a, input, label, .sel') && !String(getSelection())) show(tr.dataset.module); });
         tr.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target === tr) show(tr.dataset.module); });
     });

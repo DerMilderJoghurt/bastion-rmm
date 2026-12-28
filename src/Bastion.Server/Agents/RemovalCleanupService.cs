@@ -37,11 +37,19 @@ public sealed class RemovalCleanupService(
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
         var limit = time.GetUtcNow() - options.Value.RemovalGracePeriod;
-        var expired = await db.Agents.AsNoTracking().Where(a => a.RemovalRequestedUtc != null && a.RemovalRequestedUtc < limit).ToListAsync(ct);
+        var expired = await db.Agents.AsNoTracking().Include(a => a.Site).ThenInclude(s => s!.Customer).Where(a => a.RemovalRequestedUtc != null && a.RemovalRequestedUtc < limit && (a.UninstallStartedUtc == null || a.UninstallStartedUtc < limit)).ToListAsync(ct);
         var ids = expired.Select(a => a.Id).ToList();
+        // Gehört das Gerät zu einem Kunden oder Standort, der gelöscht wird, deinstalliert sich der Agent auch danach noch, sobald er sich meldet.
+        var placed = expired.Where(a => a.Site is { } s && (s.DeletionRequestedUtc ?? s.Customer?.DeletionRequestedUtc) is not null).ToList();
+        if (placed.Count > 0)
+        {
+            scope.ServiceProvider.GetRequiredService<RemovedAgents>().Remember(placed.Select(a => (a, $"{a.Site!.Customer?.Name} · {a.Site.Name}")), a => a.Site!.DeletionBy ?? a.Site.Customer?.DeletionBy ?? "");
+            await db.SaveChangesAsync(ct);
+        }
         var deleted = ids.Count == 0 ? 0 : await db.Agents.Where(a => ids.Contains(a.Id) && a.RemovalRequestedUtc != null).ExecuteDeleteAsync(ct);
         foreach (var agent in deleted > 0 ? expired : [])
-            await scope.ServiceProvider.GetRequiredService<AuditLog>().WriteAsAsync(null, AuditLog.SystemActor, "device.remove.expired", agent, "Agent hat sich nicht gemeldet", ct);
+            await scope.ServiceProvider.GetRequiredService<AuditLog>().WriteAsAsync(null, AuditLog.SystemActor, "device.remove.expired", agent, agent.UninstallFailedUtc is null ? "Agent hat sich nicht gemeldet" : UninstallFailure.Parse(agent.UninstallFailureJson)?.Label ?? "Deinstallation fehlgeschlagen", ct);
+        if (placed.Count > 0) await scope.ServiceProvider.GetRequiredService<Customers.PlaceDeletion>().FinishAsync(ct);
         await retention.PruneAsync(db, time.GetUtcNow(), ct);
         await scope.ServiceProvider.GetRequiredService<Chat.ChatService>().PruneFilesAsync(db, ct);
         // Werte eigener Felder an Geräten, die es nicht mehr gibt (Geräte werden an mehreren Stellen gelöscht).

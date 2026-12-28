@@ -56,7 +56,7 @@ internal sealed record DemoMachine(int Index, string Name, int Site, string Os, 
             };
             list.Add(new(list.Count, name, site, os, os == "mac" ? "Apple" : "Beispiel Computer", model, cpu, cores, ram, disk, used, Split(roles), behind, laptop, Split(tags), notes, offline));
         }
-        Server("HAN-DC-01", 0, "s2022", "dc", 8, 120, .41, vm: true);
+        Server("HAN-DC-01", 0, "s2022", "dc", 8, 120, .41, behind: 1, vm: true);
         Server("HAN-SRV-01", 0, "s2022", "hyperv files sql", 256, 4000, .72, 1, "Kritisch", "Zweites Netzteil wird überwacht. Vor jedem Neustart die Fertigungsleitung anrufen.");
         Server("HAN-BACKUP", 0, "s2019", "veeam", 32, 16000, .86, 1);
         Desk("HAN-PC-01", 0, "w11", 0, .38);
@@ -82,7 +82,7 @@ internal sealed record DemoMachine(int Index, string Name, int Site, string Os, 
         Desk("HB-PC-02", 4, "w11", 0, .42, 1);
         Desk("HB-PC-LABOR", 4, "w11old", 3, .73, 1);
         Server("DO-PVE-01", 5, "pve", "proxmox", 256, 7600, .48, tags: "Kritisch");
-        Server("DO-DC-01", 5, "s2025", "dc", 8, 120, .38, vm: true);
+        Server("DO-DC-01", 5, "s2025", "dc", 8, 120, .38, behind: 1, vm: true);
         Server("DO-TS-01", 5, "s2022", "terminal", 64, 500, .69, vm: true);
         Server("DO-EX-01", 5, "s2019", "exchange iis", 64, 2000, .74, 1, vm: true);
         Server("DO-WEB-01", 5, "ubuntu", "docker", 16, 200, .57, 1, vm: true);

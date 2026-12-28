@@ -348,7 +348,7 @@
     }
 
     document.addEventListener('bastion:installs', () => { if (dialog.open) load(); });
-    document.querySelectorAll('[data-apps-open]').forEach(b => b.addEventListener('click', () => {
+    bastionFresh.each('[data-apps-open]', b => b.addEventListener('click', () => {
         b.closest('details')?.removeAttribute('open');
         dialog.showModal();
         load();

@@ -174,7 +174,7 @@
         render(); changed();
     });
     sortable(order => { blocks.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)); render(); changed(); });
-    document.querySelectorAll('[data-cp-add]').forEach(btn => btn.addEventListener('click', () => {
+    bastionFresh.each('[data-cp-add]', btn => btn.addEventListener('click', () => {
         const id = btn.dataset.cpAdd === 'else' ? (other = uuid()) : (blocks.push(newBlock()), blocks.at(-1).id);
         render(); changed(); flash('block-' + id);
         area.querySelector(`[data-rule="${id}"] .asg-rule-name`)?.focus({ preventScroll: true });

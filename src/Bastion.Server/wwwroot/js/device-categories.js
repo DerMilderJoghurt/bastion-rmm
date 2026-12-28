@@ -4,6 +4,7 @@
     const root = document.querySelector('[data-dc]');
     if (!root) return;
     let data = JSON.parse(document.querySelector('[data-dc-data]').textContent);
+    bastionFresh.data('[data-dc-data]', d => { data = d; draw(); });
     const body = root.querySelector('tbody'), table = root.querySelector('table');
     const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter(k => k != null && k !== false)); return e; };
     const svg = d => { const x = el('span'); x.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" /></svg>`; return x.firstChild; };

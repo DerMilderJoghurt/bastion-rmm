@@ -119,7 +119,7 @@ public sealed class ApiModel(BastionDbContext db, ApiKeys keys, McpConnections c
         else
         {
             await connections.SetDirectAsync(connection, on, ct);
-            Message = on ? "Das Programm darf jetzt einzelne Änderungen ohne Plan ausführen. Fang dort ein neues Gespräch an, damit es davon erfährt." : "Das Programm braucht für jede Änderung wieder einen Plan.";
+            Message = on ? "Das Programm darf jetzt alles ohne Plan ändern, was seine Rolle erlaubt. Fang dort ein neues Gespräch an, damit es davon erfährt." : "Das Programm braucht für jede Änderung wieder einen Plan.";
         }
         return RedirectToPage(null, null, null, "programme");
     }

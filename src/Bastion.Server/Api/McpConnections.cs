@@ -100,7 +100,7 @@ public sealed class McpConnections(BastionDbContext db, UserAccess users, AuditL
         await audit.WriteAsync("mcp.disconnect", Target(connection), ct: ct);
     }
 
-    /// <summary>Erlaubt oder verbietet einzelne Änderungen ohne Plan. Das geht nur aus der Oberfläche.</summary>
+    /// <summary>Erlaubt oder verbietet Änderungen ohne Plan. Das geht nur aus der Oberfläche.</summary>
     public async Task SetDirectAsync(McpConnectionEntity connection, bool on, CancellationToken ct)
     {
         if (connection.DirectChanges == on) return;

@@ -27,6 +27,7 @@
             <h1>@Data(c.Name)</h1>
             @await Stars.ButtonAsync("customer", c.Id)
             @if (Model.Maintenances.Count > 0) { <span class="status maint">Wartung</span> }
+            @if (Model.Deletion is not null) { <span class="status removing waiting" tabindex="0" data-tip="Verschwindet, sobald alle Agents darin weg sind.">Wird gelöscht</span> }
             @if (c.InSetup) { <span class="status setup" tabindex="0" data-tip="Checks laufen nicht und es gibt keine Alarme.">In Einrichtung</span> }
             @if (c.Number.Length > 0) { <span class="badge brand mono" data-tip="Kundennummer">@c.Number</span> }
         </div>
@@ -53,8 +54,8 @@
                     @if (Model.InterfaceDialog is not null) { <button type="button" class="menu-item" data-open-dialog="interface-dialog">@Html.Raw(Ico("M3 5h18v14H3zM3 9h18M7 7h.01")) Agent-Oberfläche</button> }
                     @if (Model.PasswordRuleDialog is not null) { <button type="button" class="menu-item" data-open-dialog="password-rule-dialog">@Html.Raw(Ico("M15 7a4 4 0 1 1-3.9 4.9L4 19v2h3v-2h2v-2h2l1.1-1.1A4 4 0 0 1 15 7zM16 9h.01")) Admin-Kennwörter</button> }
                     @if (Model.CanDelete) {
-                    <form method="post" asp-page-handler="Delete" asp-route-id="@c.Id" data-ask="Kunden „@c.Name“ löschen? Das geht nur ohne Standorte.">
-                        <button type="submit" class="menu-item danger" disabled="@(Model.Sites.Count > 0)" title="@(Model.Sites.Count > 0 ? "Nur ohne Standorte möglich" : "")">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3")) Löschen</button>
+                    <form method="post" asp-page-handler="Delete" asp-route-id="@c.Id" data-place-delete>
+                        <button type="submit" class="menu-item danger">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3")) Löschen</button>
                     </form>
                     }
                 </div>
@@ -68,9 +69,10 @@
 @if (Model.InterfaceDialog is { } interfaceDialog) { <partial name="_InterfaceDialog" model="interfaceDialog" /> }
 
 @if (Model.Message is not null) { <div class="notice info" data-toast="@(Model.MessageBad ? "error" : "ok")">@Model.Message</div> }
+@if (Model.Deletion is { } deletion) { <partial name="_PlaceDeletion" model="deletion" /> }
 
 @if (Model.CanScan) { @Html.AntiForgeryToken() }
-<nav class="tabs wrap">
+<nav class="tabs" data-tab-row="@(Model.OneRowTabs ? "all" : "more")">
     @foreach (var (key, title, icon) in Bastion.Server.Pages.Customers.DetailsModel.AllTabs)
     {
         if (!Model.TabVisible(key)) { continue; }
@@ -78,7 +80,9 @@
             "contacts" when Model.ContactCount > 0 => $" ({Model.ContactCount})", "links" => $" ({Model.LinkCount})", "assignments" => $" ({Model.AssignmentCount})", _ => "" };
         <a class="@(Model.Tab == key ? "active" : "")" href="/customers/@c.Id?tab=@key">@Html.Raw(Ico(icon)) @title@count</a>
     }
+    <partial name="@(Model.OneRowTabs ? "_TabArrows" : "_TabMore")" />
 </nav>
+<script src="~/js/tab-row.js" asp-append-version="true"></script>
 
 @switch (Model.Tab)
 {
@@ -294,7 +298,7 @@
             <div class="block-head"><h2>Standorte</h2>
                 @if (Model.CanEdit) { <button type="button" class="button small" data-open-dialog="site-new">@Html.Raw(Ico("M12 5v14M5 12h14")) Standort anlegen</button> }</div>
             @if (Model.Sites.Count == 0) { <p class="muted">Noch keine Standorte.</p> }
-            <div data-bulk="Standort|Standorte">
+            <div data-bulk="Standort|Standorte" data-bulk-ask="places">
             @foreach (var s in Model.Sites)
             {
                 var n = Model.SiteDeviceCounts.GetValueOrDefault(s.Id);
@@ -323,10 +327,11 @@
                                 @if (Model.CanEdit) { <a class="menu-item" href="/map?pin=site:@s.Id">@Html.Raw(Ico("M12 21s7-6.2 7-11.5a7 7 0 1 0-14 0C5 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z")) Ort auf der Karte</a> }
                                 @if (Model.CanNetworks) { <button type="button" class="menu-item" data-extra-networks="site" data-target="@s.Id">@Html.Raw(Ico("M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4")) Weitere Netze im VPN</button> }
                                 @if (Model.CanScan) { <button type="button" class="menu-item" data-vuln-scan="site" data-target="@s.Id">@Html.Raw(Ico("M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM12 8v5M12 16.5h.01")) Nach Schwachstellen scannen</button> }
-                                @if (Model.CanDelete)
+                                @if (Model.CanDelete && c.DeletionRequestedUtc is null)
                                 {
-                                    <form method="post" asp-page="/Sites/Details" asp-page-handler="Delete" asp-route-id="@s.Id" data-ask="Standort „@s.Name“ löschen?" data-bulk-name="@s.Name">
-                                        <button type="submit" class="menu-item danger" disabled="@(n > 0)" title="@(n > 0 ? "Nur ohne Geräte möglich" : "")">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3")) Löschen</button>
+                                    <form method="post" asp-page="/Sites/Details" asp-page-handler="Delete" asp-route-id="@s.Id" data-place-delete data-bulk-name="@s.Name">
+                                        <input type="hidden" name="back" value="customer" />
+                                        <button type="submit" class="menu-item danger">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3")) Löschen</button>
                                     </form>
                                 }
                             </div>
@@ -337,7 +342,7 @@
                             <svg class="site-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
                             <span class="site-pin">@Html.Raw(Ico("M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12zM12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"))</span>
                             <span class="site-text">
-                                <span class="site-name">@Data(s.Name) @if (s.Headquarters) { <span class="badge brand">Hauptsitz</span> } @if (s.InSetup) { <span class="status setup" tabindex="0" data-tip="Checks laufen nicht und es gibt keine Alarme.">In Einrichtung</span> } @if (s.Maintenance) { <span class="status maint" data-tip="@(s.MaintenanceNote ?? "Der ganze Standort ist in Wartung")">Wartung</span> }</span>
+                                <span class="site-name">@Data(s.Name) @if (s.Headquarters) { <span class="badge brand">Hauptsitz</span> } @if (s.Deleting || c.DeletionRequestedUtc is not null) { <span class="status removing waiting" tabindex="0" data-tip="Verschwindet, sobald alle Agents darin weg sind.">Wird gelöscht</span> } @if (s.InSetup) { <span class="status setup" tabindex="0" data-tip="Checks laufen nicht und es gibt keine Alarme.">In Einrichtung</span> } @if (s.Maintenance) { <span class="status maint" data-tip="@(s.MaintenanceNote ?? "Der ganze Standort ist in Wartung")">Wartung</span> }</span>
                                 <span class="muted">@if (s.Address.Length > 0) { @Data(s.Address) } else { <text>Keine Anschrift hinterlegt.</text> }@if (s.Phone.Length > 0) { <text> · </text>@Data(s.Phone) }</span>
                                 @if (s.Tags.Count > 0) { <span class="cust-tags">@foreach (var t in s.Tags) { <span class="tag@(t.From is null ? "" : " inherited")" data-tip="@t.From" data-tag-name="@t.Name">@Data(t.Name)</span> }</span> }
                                 <span class="muted fine">@n @(n == 1 ? "Gerät" : "Geräte")@(Model.CanSeeDevices && n > 0 ? $" · {srv} Server / {s.Devices.Count - srv - net - boxes} Workstations{(net > 0 ? $" / {net} Netzwerkgeräte" : "")}{(boxes > 0 ? $" / {boxes} Netzwerkgeräte mit Agent" : "")}" : "")</span>
@@ -417,4 +422,5 @@
 <script src="~/js/scoped.js" asp-append-version="true"></script>
 <script src="~/js/tagbox.js" asp-append-version="true"></script>
 <script src="~/js/customer.js" asp-append-version="true"></script>
+<script src="~/js/place-delete.js" asp-append-version="true"></script>
 <script src="~/js/place.js" asp-append-version="true"></script>

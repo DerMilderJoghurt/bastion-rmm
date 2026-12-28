@@ -6,8 +6,11 @@
     const Severity = { Critical: ['Kritisch', 4, 'bad'], Important: ['Wichtig', 3, 'warn'], Moderate: ['Mittel', 2, ''], Low: ['Niedrig', 1, ''] };
     const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
     const canInstall = root.dataset.canInstall === '1';
-    const rows = JSON.parse(document.getElementById('wu-data').textContent || '[]')
-        .map(u => ({ ...u, key: u.deviceId + '|' + u.id, rank: Severity[u.severity]?.[1] ?? 0 }));
+    // Normal steht das Wichtigste vorn. Alles andere sortiert der Spaltenkopf, siehe sort.js.
+    const read = list => (list || []).map(u => ({ ...u, key: u.deviceId + '|' + u.id, rank: Severity[u.severity]?.[1] ?? 0 }))
+        .sort((a, b) => b.rank - a.rank || a.device.localeCompare(b.device, bastionLang.numbers, { numeric: true }) || a.title.localeCompare(b.title, bastionLang.numbers));
+    let rows = read(JSON.parse(document.getElementById('wu-data').textContent || '[]'));
+    bastionFresh.data('#wu-data', list => { rows = read(list); cf.refresh?.(); render(); });
     const checked = new Set();
     let shown = [], page = [];
     const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
@@ -24,8 +27,6 @@
         td.dataset.tip = u.size > 0 ? 'So viel lädt Windows höchstens. Oft ist es weniger.' : 'Windows nennt für dieses Update keine brauchbare Größe.';
         return td;
     }
-    // Normal steht das Wichtigste vorn. Alles andere sortiert der Spaltenkopf, siehe sort.js.
-    rows.sort((a, b) => b.rank - a.rank || a.device.localeCompare(b.device, bastionLang.numbers, { numeric: true }) || a.title.localeCompare(b.title, bastionLang.numbers));
     window.bastionSort.values(root.querySelector('table'), (u, key) => u[key] ?? '', { rank: 'rank' });
 
     const foot = window.bastionPaging.footerAfter(root.querySelector('.table-scroll'), 'windows-updates', () => render());

@@ -49,6 +49,8 @@ public sealed class UserEntity
     public bool QuietRuns { get; set; }
     /// <summary>Tabellen zeigen alle Einträge der Seite untereinander, statt am unteren Fensterrand zu enden (ab 0.79.0), siehe fit.js.</summary>
     public bool LongTables { get; set; }
+    /// <summary>Alle Reiter bei Geräten und Kunden in einer Zeile, die sich schieben lässt (ab 0.98.0, ab Werk ein). Aus: Was nicht passt, steht unter „Mehr“, siehe tab-row.js.</summary>
+    public bool OneRowTabs { get; set; } = true;
     /// <summary>Filter-Vorlagen des Reiters „Zeiten“ (ab 0.70.3).</summary>
     public string? WorkViewsJson { get; set; }
     /// <summary>Gewählte Spalten der Geräteliste (ab 0.43.0): JSON ["customer","site",…,"cf:&lt;id&gt;"]; null = Standard.</summary>

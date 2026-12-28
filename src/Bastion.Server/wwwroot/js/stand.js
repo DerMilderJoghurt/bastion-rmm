@@ -1,8 +1,10 @@
 // Stand der Reiter auf der Geräteseite (ab 0.46.0): zuerst der gespeicherte Stand der Inventarisierung, „Live abfragen“
-// holt ihn direkt vom Gerät. Mit every (ms) bleibt der Reiter danach live, solange er offen ist.
-window.bastionStand = ({ root, setState, load, every = 0 }) => {
+// holt ihn direkt vom Gerät. Mit every (ms) bleibt der Reiter danach live, solange er offen ist. Sonst kommt der gespeicherte Stand von selbst nach (ab 0.98.0),
+// neu gezeichnet wird nur, wenn sich daran etwas geändert hat. held() = true, solange der Reiter selbst nachlädt.
+window.bastionStand = ({ root, setState, load, every = 0, held }) => {
     const button = root.querySelector('[data-live-refresh]');
     const stand = { live: false, offline: false };
+    let quiet = false, at = 0;
     const time = v => {
         const at = new Date(v), today = at.toDateString() === new Date().toDateString();
         return at.toLocaleString(bastionLang.dates, today ? { hour: '2-digit', minute: '2-digit' } : { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -16,8 +18,12 @@ window.bastionStand = ({ root, setState, load, every = 0 }) => {
     };
     // Antwort des Servers anzeigen; gibt false zurück, wenn sie keine Daten enthält.
     stand.show = r => {
+        const silent = quiet;
+        quiet = false;
         if (!r.ok) { stand.live = false; setState(r.message, ''); return false; }
-        stand.offline = r.online === false;
+        const offline = r.online === false, time0 = new Date(r.at).getTime() || 0;
+        if (bastionFresh.same(root, r.data) && silent && offline === stand.offline && time0 <= at) return false;
+        stand.offline = offline; at = time0;
         if (stand.offline) stand.live = false;
         setState(stand.offline ? `Gerät offline, Stand der Inventarisierung ${time(r.at)}`
             : r.live ? `Live, Stand ${new Date(r.at).toLocaleTimeString(bastionLang.dates)}` : `Stand der Inventarisierung ${time(r.at)}`, r.live ? 'online' : '');
@@ -31,7 +37,7 @@ window.bastionStand = ({ root, setState, load, every = 0 }) => {
         if (!e.detail.done) setState(e.detail.state === 'running' ? 'Wird inventarisiert …' : 'Inventarisierung angefordert …', 'maint');
         else if (!stand.live) load();
     });
-    if (every) setInterval(() => { if (stand.live && !document.hidden && !document.querySelector('dialog[open]')) load(true); }, every);
+    bastionFresh.every(async () => { quiet = true; try { await load(stand.live); } finally { quiet = false; } }, { seconds: () => stand.live ? every / 1000 : 30, busy: () => button.disabled && !stand.offline || held?.() });
     return stand;
 };
 

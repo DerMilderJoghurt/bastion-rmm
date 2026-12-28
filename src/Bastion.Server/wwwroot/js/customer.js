@@ -1,19 +1,19 @@
 // Kundenseite: Dialoge, Tags, einfache Gerätetabellen (Suche + Sortierung).
 (() => {
-    document.querySelectorAll('[data-open-dialog]').forEach(b => b.addEventListener('click', () => {
+    bastionFresh.each('[data-open-dialog]', b => b.addEventListener('click', () => {
         const d = document.getElementById(b.dataset.openDialog);
         if (d) { d.showModal(); d.querySelector('input:not([type=hidden]),textarea')?.focus(); }
     }));
-    document.querySelectorAll('dialog [data-close-dialog]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
+    bastionFresh.each('dialog [data-close-dialog]', b => b.addEventListener('click', () => b.closest('dialog').close()));
 
     // Werte kopieren
-    document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', async () => {
+    bastionFresh.each('[data-copy]', b => b.addEventListener('click', async () => {
         try { await navigator.clipboard.writeText(b.dataset.copy); window.bastionToast?.('Kopiert.', 'ok'); }
         catch { window.bastionToast?.('Kopieren geht nur über HTTPS.', 'error'); }
     }));
 
     // Standort-Blöcke: anfangs zugeklappt (ab 0.74.0), aufgeklappte merken
-    document.querySelectorAll('[data-site-block]').forEach(block => {
+    bastionFresh.each('[data-site-block]', block => {
         const d = block.querySelector('[data-site-details]'), key = 'bastion.site.open.' + block.dataset.siteBlock;
         try { if (localStorage.getItem(key)) d.open = true; } catch { }
         d.addEventListener('toggle', () => { try { d.open ? localStorage.setItem(key, '1') : localStorage.removeItem(key); } catch { } });
@@ -66,7 +66,7 @@
     }
 
     // Freitexte: Knöpfe fügen Markdown an der Schreibmarke ein
-    document.querySelectorAll('[data-md]').forEach(box => {
+    bastionFresh.each('[data-md]', box => {
         const area = box.querySelector('textarea');
         const Wrap = { bold: '**', italic: '*', strike: '~~' }, Prefix = { h1: '# ', h2: '## ', h3: '### ', ul: '- ', ol: '1. ', quote: '> ' };
         // execCommand statt value: so bleibt Rückgängig (Strg+Z) erhalten.
@@ -93,12 +93,13 @@
     });
 
     // Gerätetabellen
-    document.querySelectorAll('[data-simple-table]').forEach(wrap => {
+    bastionFresh.each('[data-simple-table]', wrap => {
         const body = wrap.querySelector('[data-st-rows]');
         if (!body) return;
         // Normal ist nach dem Namen.
-        const rows = [...body.querySelectorAll('tr[data-href]')].sort((a, b) => (a.dataset.name ?? '').localeCompare(b.dataset.name ?? '', bastionLang.numbers, { numeric: true, sensitivity: 'base' }));
-        body.append(...rows);
+        let rows;
+        const read = () => { rows = [...body.querySelectorAll('tr[data-href]')].sort((a, b) => (a.dataset.name ?? '').localeCompare(b.dataset.name ?? '', bastionLang.numbers, { numeric: true, sensitivity: 'base' })); body.append(...rows); };
+        read();
         const search = wrap.querySelector('[data-st-search]');
         const foot = window.bastionPaging.footerAfter(wrap.querySelector('.table-scroll'), 'customer-devices', () => apply());
         const matches = () => { const q = (search?.value ?? '').trim().toLowerCase(); return rows.filter(r => !q || (r.textContent + ' ' + (r.dataset.computer ?? '')).toLowerCase().includes(q)); };
@@ -109,6 +110,7 @@
         };
         search?.addEventListener('input', () => { foot.reset(); apply(); });
         apply();
+        bastionFresh.on('[data-simple-table]', e => { if (e === wrap) { read(); cf.refresh(); apply(); } });
     });
 })();
 

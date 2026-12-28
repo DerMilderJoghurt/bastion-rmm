@@ -283,6 +283,7 @@ type serverInfo struct {
 	UpdatePublicKey  string `json:"updatePublicKey"`
 	InventoryMinutes *int   `json:"inventoryMinutes"`
 	InventorySync    bool   `json:"inventorySync"`
+	UninstallReports bool   `json:"uninstallReports"`
 }
 
 type channelRequest struct {

@@ -75,7 +75,7 @@
         load();
     }
     badge.addEventListener('click', show);
-    document.querySelectorAll('[data-queue-show]').forEach(b => b.addEventListener('click', () => { b.closest('details')?.removeAttribute('open'); show(); }));
+    bastionFresh.each('[data-queue-show]', b => b.addEventListener('click', () => { b.closest('details')?.removeAttribute('open'); show(); }));
     document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
     load();
 })();

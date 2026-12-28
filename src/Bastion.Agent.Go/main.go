@@ -107,6 +107,7 @@ func runAgent(cfg *config) int {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	os.Remove(cfg.path(uninstallMark))
+	os.Remove(cfg.path(removalFile)) // eine frühere Deinstallation ist nicht fertig geworden
 	a := newAgent(cfg)
 	a.updater.started()
 	stop := make(chan os.Signal, 2)
@@ -116,6 +117,7 @@ func runAgent(cfg *config) int {
 	go func() {
 		<-stop
 		a.stopping()
+		a.removed()
 		cancel()
 		// Mehr Zeit gibt kaum ein System beim Herunterfahren.
 		time.Sleep(8 * time.Second)

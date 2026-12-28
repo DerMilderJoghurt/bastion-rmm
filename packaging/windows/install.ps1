@@ -87,6 +87,21 @@ function Install-BastionAgent([string] $ServerUrl, [string] $EnrollmentToken, [s
     function Get-Hex([string] $Text) { ($Text -replace '[^0-9A-Fa-f]').ToUpperInvariant() }
     # Angemeldet am selben Server? Vor der Anmeldung gibt es die Datei nicht.
     function Test-SameServer { $s = Read-Json $state; [bool] ($s -and $s.ServerUrl -and (Get-Address $s.ServerUrl) -eq (Get-Address $ServerUrl)) }
+    # Der Kunde oder Standort des alten Agents wurde gelöscht. Mit seinen Zugangsdaten würde er sich gleich wieder deinstallieren.
+    function Test-Forgotten {
+        if (-not (Test-SameServer)) { return $false }
+        $s = Read-Json $state
+        $url = "$($ServerUrl.TrimEnd('/'))/api/agent/reinstall"
+        $request = @{ Uri = $url; Method = 'Post'; UseBasicParsing = $true; TimeoutSec = 60; Headers = @{ 'X-Bastion-Agent-Id' = "$($s.AgentId)"; 'X-Bastion-Agent-Secret' = "$($s.AgentSecret)" } }
+        try {
+            $proxy = [Net.WebRequest]::GetSystemWebProxy().GetProxy([uri] $url)
+            if ($proxy -and $proxy.Authority -ne ([uri] $url).Authority) { $request.Proxy = $proxy; $request.ProxyUseDefaultCredentials = $true }
+            $answer = "$((Invoke-WebRequest @request).Content)".Trim()
+        }
+        catch { return $false } # nicht erreichbar oder älterer Server: weiter wie bisher
+        if ($answer -eq 'busy') { Stop-Setup 7 'Der bisherige Agent deinstalliert sich gerade. Bitte in ein paar Minuten noch einmal versuchen.' }
+        return $answer -eq 'removed'
+    }
     function Test-Installed {
         if (-not ((Get-AgentService) -and (Test-Path -LiteralPath $exe) -and (Test-SameServer))) { return $false }
         $c = Read-Json $config
@@ -155,6 +170,9 @@ function Install-BastionAgent([string] $ServerUrl, [string] $EnrollmentToken, [s
         return $target
     }
 
+    # Gibt es die Aufgabe nicht, meldet schtasks das als Fehler. Mit „Stop“ bräche das die Installation ab.
+    function Remove-Task($name) { & { $ErrorActionPreference = 'Continue'; & schtasks.exe /delete /tn $name /f 2>&1 | Out-Null } }
+
     # ---- Zurück auf den vorherigen Stand ----
     function Restore-Agent {
         if (-not $existed) {
@@ -162,7 +180,7 @@ function Install-BastionAgent([string] $ServerUrl, [string] $EnrollmentToken, [s
             Stop-Agent
             & sc.exe delete $service | Out-Null
             & sc.exe delete $guard | Out-Null
-            & schtasks.exe /delete /tn $guard /f 2>&1 | Out-Null
+            Remove-Task $guard
             Start-Sleep 1
             Remove-Item -LiteralPath $program, $data -Recurse -Force -ErrorAction SilentlyContinue
             return
@@ -216,7 +234,9 @@ function Install-BastionAgent([string] $ServerUrl, [string] $EnrollmentToken, [s
             Write-Host 'Administratorrechte fehlen. Die Installation läuft in einem neuen Fenster weiter.'
             return 2
         }
-        if (-not $Force -and (Test-Installed)) { return 0 }
+        $fresh = Test-Forgotten
+        if ($fresh) { Write-Host 'Der bisherige Eintrag dieses Geräts ist in Bastion gelöscht. Der Agent wird neu angemeldet.' }
+        if (-not $Force -and -not $fresh -and (Test-Installed)) { return 0 }
         if (Test-InsideAgent) { Stop-Setup 7 'Aus der Shell von Bastion heraus geht das nicht, sie endet mit dem Agent. Bitte direkt am Gerät ausführen.' }
 
         # Alles, was schiefgehen kann, passiert neben dem laufenden Agent: laden, kopieren, prüfen, probeweise starten.
@@ -226,7 +246,8 @@ function Install-BastionAgent([string] $ServerUrl, [string] $EnrollmentToken, [s
         if (-not $files -or -not (Test-Path -LiteralPath (Join-Path $files 'bastion-agent.exe'))) { Stop-Setup 6 'Das Programm bastion-agent.exe fehlt neben diesem Skript.' }
 
         $existed = [bool] (Get-AgentService)
-        # Ohne Dienst sind das Reste einer früheren Deinstallation.
+        # Ohne Dienst sind das Reste einer früheren Deinstallation. Die Aufgabe dazu löschte sie sonst beim nächsten Neustart.
+        Remove-Task 'BastionAgentCleanup'
         if (-not $existed) { Remove-Item -LiteralPath $program, $data -Recurse -Force -ErrorAction SilentlyContinue }
         New-Item -ItemType Directory -Force -Path $program | Out-Null
         Remove-Item -LiteralPath $new, $old -Force -ErrorAction SilentlyContinue
@@ -241,7 +262,7 @@ function Install-BastionAgent([string] $ServerUrl, [string] $EnrollmentToken, [s
         Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue
         New-Item -ItemType Directory -Force -Path $backup | Out-Null
         foreach ($file in $settings, $config, $state) { if (Test-Path -LiteralPath $file) { Copy-Item -LiteralPath $file -Destination $backup -Force } }
-        $moving = (Test-Path -LiteralPath $state) -and -not (Test-SameServer)
+        $moving = (Test-Path -LiteralPath $state) -and ($fresh -or -not (Test-SameServer))
 
         # Erst jetzt steht der Agent kurz still.
         $swapped = $true

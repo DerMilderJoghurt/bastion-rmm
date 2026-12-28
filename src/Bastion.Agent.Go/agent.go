@@ -19,9 +19,10 @@ import (
 )
 
 const (
-	hubPath      = "/hubs/agent"
-	trialPath    = "/hubs/agent-trial"
-	registerPath = "/api/agent/register"
+	hubPath       = "/hubs/agent"
+	trialPath     = "/hubs/agent-trial"
+	registerPath  = "/api/agent/register"
+	reinstallPath = "/api/agent/reinstall"
 )
 
 // agent hält die Verbindung zum Server und verteilt dessen Aufträge.
@@ -39,8 +40,10 @@ type agent struct {
 	power   string // selbst ausgelöst: restart oder shutdown
 	reports chan string
 	minutes atomic.Int64
-	reset   atomic.Bool   // gleich neu verbinden, ohne Pause
-	beats   atomic.Uint64 // zählt mit, solange die Verbindung vorankommt
+	reset   atomic.Bool                   // gleich neu verbinden, ohne Pause
+	beats   atomic.Uint64                 // zählt mit, solange die Verbindung vorankommt
+	leaving time.Time                     // seit wann er sich deinstalliert
+	removal atomic.Pointer[removalTicket] // Home Assistant entfernt die App gerade
 }
 
 func newAgent(cfg *config) *agent {
@@ -339,19 +342,6 @@ func (a *agent) serverSyncs() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.info != nil && a.info.InventorySync
-}
-
-// uninstall entfernt den Agent, nachdem jemand das Gerät in Bastion entfernt hat.
-func (a *agent) uninstall() {
-	logs.Info("Agent", "Das Gerät wurde in Bastion entfernt, der Agent deinstalliert sich")
-	if h := a.current(); h != nil {
-		if err := h.invoke(nil, "ConfirmUninstall"); err != nil {
-			logs.Warn("Agent", "Bestätigung an den Server gescheitert: %v", err)
-		}
-	}
-	if err := startUninstall(a.cfg); err != nil {
-		logs.Error("Agent", "Deinstallation gescheitert: %v", err)
-	}
 }
 
 // ---- Log an den Server ----

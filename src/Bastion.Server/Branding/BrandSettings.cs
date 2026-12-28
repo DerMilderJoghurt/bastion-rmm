@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Bastion.Server.Customers;
 using Bastion.Server.Data;
 using Microsoft.EntityFrameworkCore;
@@ -7,19 +8,47 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Branding;
 
 /// <summary>Texte und Farbe des Brandings. Was leer ist, zeigt weiter Bastion.</summary>
-/// <param name="Name">Oben links, im Browser-Tab und auf der Anmeldeseite.</param>
+/// <param name="Name">Oben und unten links, im Browser-Tab und auf der Anmeldeseite.</param>
 /// <param name="Color">#rrggbb.</param>
 /// <param name="AgentTitle">Titel des Agent-Fensters und Text am Symbol neben der Uhr.</param>
 /// <param name="Opacity">Deckkraft des Anmeldefensters in Prozent.</param>
 /// <param name="BackDark">Hintergrundfarbe im dunklen Design (ab 0.96.0), #rrggbb.</param>
 /// <param name="BackLight">Hintergrundfarbe im hellen Design.</param>
+/// <param name="Company">Firma für „Über …“ → „Kontakt“ (ab 0.98.0), wie auch Anschrift, E-Mail, Telefon und Webseite. Das Gerät bekommt sie nicht.</param>
+/// <param name="Address">Anschrift, eine Zeile je Zeile.</param>
 public sealed record BrandTexts(string Name = "", string Subtitle = "", string Color = "", string AgentTitle = "", string AgentSubtitle = "", int Opacity = BrandTexts.Solid,
-    string BackDark = "", string BackLight = "")
+    string BackDark = "", string BackLight = "", string Company = "", string Address = "", string Email = "", string Phone = "", string Website = "")
 {
-    public const int Solid = 100, MinOpacity = 40, MaxName = 40, MaxSubtitle = 60;
+    public const int Solid = 100, MinOpacity = 40, MaxName = 40, MaxSubtitle = 60, MaxCompany = 120, MaxAddress = 300, MaxEmail = 200, MaxPhone = 40, MaxWebsite = 200, AddressLines = 5;
 
     public BrandTexts Clean() => new(Line(Name, MaxName), Line(Subtitle, MaxSubtitle), CompanyData.CleanColor(Color), Line(AgentTitle, MaxName), Line(AgentSubtitle, MaxSubtitle), Math.Clamp(Opacity, MinOpacity, Solid),
-        CompanyData.CleanColor(BackDark), CompanyData.CleanColor(BackLight));
+        CompanyData.CleanColor(BackDark), CompanyData.CleanColor(BackLight), Line(Company, MaxCompany), Lines(Address), ContactError(Email, "") is null ? Line(Email, MaxEmail) : "", Line(Phone, MaxPhone), WebAddress(Website) ?? "");
+
+    /// <summary>Steht unter „Über …“ eine Karte „Kontakt“?</summary>
+    [JsonIgnore] public bool HasContact => Company.Length + Address.Length + Email.Length + Phone.Length + Website.Length > 0;
+    /// <summary>Webseite ohne „https://“, zum Anzeigen.</summary>
+    [JsonIgnore] public string WebsiteLabel => Website[(Website.IndexOf("://", StringComparison.Ordinal) is >= 0 and var at ? at + 3 : 0)..].TrimEnd('/');
+    /// <summary>Telefonnummer für einen Link, ohne Leerzeichen und Klammern.</summary>
+    [JsonIgnore] public string PhoneLink => new([.. Phone.Where((c, i) => char.IsAsciiDigit(c) || c == '+' && i == 0)]);
+
+    /// <returns>Was an E-Mail oder Webseite nicht stimmt, null = beides in Ordnung oder leer.</returns>
+    public static string? ContactError(string? email, string? website)
+    {
+        var mail = (email ?? "").Trim();
+        if (mail.Length > 0 && (mail.Any(c => char.IsWhiteSpace(c) || c is '<' or '>' or '"' or '?' or '&') || !System.Net.Mail.MailAddress.TryCreate(mail, out _))) return "Die E-Mail-Adresse muss so aussehen: support@beispiel.de.";
+        return !string.IsNullOrWhiteSpace(website) && WebAddress(website) is null ? "Die Webseite muss so aussehen: https://www.beispiel.de." : null;
+    }
+
+    /// <summary>Nur Adressen, die ein Browser gefahrlos öffnen kann. Ohne Angabe ist https gemeint.</summary>
+    private static string? WebAddress(string? text)
+    {
+        var address = Line(text, MaxWebsite);
+        if (address.Length == 0) return "";
+        if (!address.Contains("://", StringComparison.Ordinal)) address = "https://" + address;
+        return Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" && uri.UserInfo.Length == 0 && uri.Host.Contains('.') && !address.Any(c => char.IsWhiteSpace(c) || c is '"' or '<' or '>') ? address : null;
+    }
+
+    private static string Lines(string? text) => Validation.Clean(string.Join('\n', (text ?? "").ReplaceLineEndings("\n").Split('\n').Select(l => Line(l, MaxAddress)).Where(l => l.Length > 0).Take(AddressLines)), MaxAddress);
 
     private static string Line(string? text, int max) => Validation.Clean(string.Join(' ', (text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)), max);
 }
@@ -46,6 +75,9 @@ public sealed class BrandSettings
     public BrandImage? Image(string kind) => _state.Images.GetValueOrDefault(kind);
     /// <summary>Adresse des Bilds, null = keins hochgeladen.</summary>
     public string? Url(string kind) => Image(kind) is { } image ? $"/branding/{kind}?v={image.Hash}" : null;
+    /// <summary>„Über Beispiel IT“, in der Sprache der Anfrage. „Über“ allein heißt auf Englisch je nach Stelle etwas anderes.</summary>
+    public string About => Languages.Texts.Say("Über …").Replace("…", Name, StringComparison.Ordinal);
+
     /// <summary>Logo für einen Hintergrund. Gibt es nur eins von beiden, gilt es überall.</summary>
     public string Logo(bool dark) => Url(dark ? BrandImages.LogoDark : BrandImages.LogoLight) ?? Url(dark ? BrandImages.LogoLight : BrandImages.LogoDark) ?? DefaultLogo;
 

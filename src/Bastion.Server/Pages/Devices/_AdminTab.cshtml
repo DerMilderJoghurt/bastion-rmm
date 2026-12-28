@@ -35,7 +35,7 @@
     @if (users)
     {
     @:<div data-ug-view="users" @(groups ? "hidden" : "")>
-        <section class="card block sess-panel" data-sess-panel hidden>
+        <section class="card block sess-panel" data-fresh="off" data-sess-panel hidden>
             <h2 data-sess-count>Angemeldet</h2>
             <ul data-sess-list></ul>
         </section>
@@ -153,6 +153,17 @@
         <div class="notice warn-box admin-note" data-upd-reboot data-quiet="@(Model.Health?.RebootPending == true && !Model.RebootPending ? "1" : null)" hidden>
             <strong>Neustart ausstehend.</strong> Einige Updates werden erst nach einem Neustart wirksam. Den Neustart findest du im „…“-Menü oben.
         </div>
+        @if (d.OsPlatform == "windows")
+        {
+            <section class="card pm-device" data-pm-device="@d.Id">
+                <div class="card-head live-head">
+                    <h2>Geltende Patch-Regeln</h2>
+                    <span class="remote-spacer"></span>
+                    <a class="button ghost small" href="/patch-management">Patchmanagement</a>
+                </div>
+                <div data-pm-rules><p class="muted">Lade …</p></div>
+            </section>
+        }
         @* Ein Auftrag kann aus jeder Ansicht kommen, deshalb steht sein Fortschritt darüber. *@
         <section class="card upd-run">
             <div class="upd-progress" data-upd-progress hidden><div class="upd-bar"><span data-upd-bar></span></div><span class="fine" data-upd-job></span></div>
@@ -244,3 +255,7 @@
 </div>
 <script src="~/js/stand.js" asp-append-version="true"></script>
 <script src="~/js/admin.js" asp-append-version="true"></script>
+@if (Model.Tab == "updates" && d.OsPlatform == "windows")
+{
+    <script src="~/js/patching.js" asp-append-version="true"></script>
+}

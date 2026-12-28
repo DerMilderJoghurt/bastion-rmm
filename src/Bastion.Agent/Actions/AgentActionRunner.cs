@@ -14,7 +14,7 @@ namespace Bastion.Agent.Actions;
 public sealed class AgentActionRunner(LogBuffer log, ScriptRunner scripts, ILogger<AgentActionRunner> logger, ProcessActions processes, UpdateManager updates,
     Bastion.Agent.Channels.OwnComputer ownComputer, Bastion.Agent.Discovery.NetworkScanner scanner, Bastion.Agent.Discovery.NetworkDevices networkDevices, Bastion.Agent.Discovery.SnmpWalks walks, Bastion.Agent.Discovery.SshRunner ssh, Bastion.Agent.Discovery.RestRunner rest, Bastion.Agent.Discovery.FlowCollector flows,
     FirewallActions firewall, Bastion.Agent.Updates.PackageSetup packages, Bastion.Agent.Network.SpeedTest speedTest,
-    ProgramFinder programFinder, Bastion.Agent.Remote.Background.BackgroundHost background, AdminAccountActions adminAccount, Bastion.Agent.Interface.NoticeBoard notices, LocalGroupActions localGroups, Bastion.Agent.Sensors.CheckRunner checks)
+    ProgramFinder programFinder, Bastion.Agent.Remote.Background.BackgroundHost background, AdminAccountActions adminAccount, Bastion.Agent.Interface.NoticeBoard notices, LocalGroupActions localGroups, Bastion.Agent.Sensors.CheckRunner checks, UpdateRestarts restarts)
 {
     public const int MaxMessageChars = 1000;
     public const int MaxDelaySeconds = 24 * 3600;
@@ -89,6 +89,8 @@ public sealed class AgentActionRunner(LogBuffer log, ScriptRunner scripts, ILogg
                 AgentActions.AppSearch => await AppManagers.SearchAsync(request.Args),
                 AgentActions.AppVersions => await AppManagers.VersionsAsync(request.Args),
                 AgentActions.UpdateAction => updates.Action(request.Args),
+                AgentActions.PatchState => OperatingSystem.IsWindows() ? WindowsAutomatic.Apply(request.Args, updates.Rescan, text => logger.LogInformation("{Text}", text)) : NotWindows,
+                AgentActions.PatchRestart => OperatingSystem.IsWindows() ? restarts.Start(request.Args) : NotWindows,
                 AgentActions.PackageTest => OperatingSystem.IsWindows() ? await packages.TestAsync(request.Args) : NotWindows,
                 AgentActions.NetCheck => await Channels.NetworkCheck.RunAsync(request.Args),
                 AgentActions.NetScan => scanner.Action(request.Args),

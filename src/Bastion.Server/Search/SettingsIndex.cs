@@ -48,8 +48,8 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
         Page("/settings/branding", Permissions.SettingsManage,
             ("Name der Weboberfläche", "name", "Firma Titel Browser-Tab White Label eigene Marke", () => brand.Name),
             ("Akzentfarbe", "color", "Farbe Design Firmenfarbe White Label", () => brand.Texts.Color is { Length: > 0 } color ? color.ToUpperInvariant() : "Bastion"),
-            ("Hintergrund im dunklen Design", "backDark", "Hintergrundfarbe Farbe Design White Label", () => brand.Texts.BackDark is { Length: > 0 } color ? color.ToUpperInvariant() : "Bastion"),
-            ("Hintergrund im hellen Design", "backLight", "Hintergrundfarbe Farbe Design White Label", () => brand.Texts.BackLight is { Length: > 0 } color ? color.ToUpperInvariant() : "Bastion"),
+            ("Hintergrund im dunklen Design", "backDark", "Hintergrundfarbe Farbe Design White Label dunkel Dark Mode", () => brand.Texts.BackDark is { Length: > 0 } color ? color.ToUpperInvariant() : "Bastion"),
+            ("Hintergrund im hellen Design", "backLight", "Hintergrundfarbe Farbe Design White Label hell Light Mode", () => brand.Texts.BackLight is { Length: > 0 } color ? color.ToUpperInvariant() : "Bastion"),
             ("Eigenes Logo", "Logo", "Firmenlogo Symbol Favicon Bild hochladen White Label", null));
         Page("/settings/branding?tab=agent", Permissions.SettingsManage,
             ("Titel des Agent-Fensters", "agentTitle", "Fenstertitel Name Tooltip Verknüpfung", () => brand.Texts.AgentTitle is { Length: > 0 } title ? title : Branding.BrandSettings.DefaultAgentTitle),
@@ -63,6 +63,10 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Datum und Uhrzeit", "dates", "Format Schreibweise Datumsformat Zeitformat", null),
             ("Sprachdateien", "Sprachdateien", "JSON hochladen herunterladen Übersetzung fehlende Texte", null),
             ("Abweichende Zeitzone für Zeitpläne", "Abweichende Zeitzone für Zeitpläne", "Kunde Standort Gerät Uhrzeit", null));
+        Page(SettingsMenu.Users, Permissions.UsersView,
+            ("Benutzer anlegen und bearbeiten", "Benutzer", "Konten Konto Techniker Rolle vergeben Kennwort Passwort zurücksetzen", null));
+        Page(SettingsMenu.Logins, Permissions.UsersView,
+            ("Anmeldungen und Fehlversuche", "Anmeldungen", "Login Protokoll IP-Adresse bestätigen", null));
         Page("/settings/signin", Permissions.SettingsManage,
             ("Abmelden, wenn der Browser geschlossen wird", "close", "Automatisch abmelden Sitzung Tab", () => signOut.Current.Close),
             ("Abmelden, wenn der PC gesperrt wird", "lockPc", "Automatisch abmelden Sitzung Bildschirmsperre", () => signOut.Current.Lock),
@@ -126,8 +130,6 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Agent-Logs: höchstens je Gerät", "size", "Protokoll Größe Speicherplatz", () => $"{agentLogs.MegaBytes} MB")]);
         Page("/security", Permissions.SettingsManage,
             ("Ordner beim Schwachstellen-Scan ignorieren", "#vorgaben", "Schwachstellenscan ausnehmen Ausnahme Pfad überspringen", null));
-        Page("/settings/assignments", Permissions.AssignmentsEdit,
-            ("Globale Ausnahmen", "Globale Ausnahmen", "Zuweisung Check-Paket Regel ausnehmen ausgenommen ignorieren Kunde Standort Gerät Tag Schalter", null));
         Page("/settings/agent-interface", Permissions.SettingsManage,
             ("Agent-Fenster anzeigen", "enabled", "Symbol Taskleiste Benutzer", () => interfaces.Global.Enabled),
             ("Agent-Fenster auch auf Servern", "servers", "", () => interfaces.Global.Servers),

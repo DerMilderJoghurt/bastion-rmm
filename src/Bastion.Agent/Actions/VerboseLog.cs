@@ -79,6 +79,7 @@ internal static class ActionLog
         {
             if (string.IsNullOrEmpty(value)) continue;
             if (Shown.Contains(key) && !(r.Kind == AgentActions.AdminAccount && key == "id")) parts.Add($"{key} {Short(value)}");
+            else if (key == "why") parts.Add(Short(value, 200));
             else if (key == "ids") parts.Add($"{value.Split(',').Length} Einträge");
             else if (key == "items" && r.Kind == AgentActions.VulnScan) parts.Add($"{value.Split("\"key\"").Length - 1} Programme");
         }

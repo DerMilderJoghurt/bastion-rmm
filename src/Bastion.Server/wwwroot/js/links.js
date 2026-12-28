@@ -17,9 +17,7 @@
             const said = page.querySelector('[data-toast]'), failed = said?.dataset.toast === 'error';
             if (said) window.bastionToast(said.textContent.trim(), failed ? 'error' : 'ok', failed ? 8000 : 5000);
             if (failed) return;
-            document.querySelector('[data-links]').replaceWith(document.adoptNode(fresh));
-            const tab = document.querySelector(Tab), now = page.querySelector(Tab);
-            if (tab && now) tab.replaceWith(document.adoptNode(now));
+            for (const part of ['[data-links]', Tab]) bastionFresh.apply(page, part);
             if (dialog?.open) dialog.close();
         } catch (x) { window.bastionToast(x instanceof TypeError ? 'Der Server antwortet nicht.' : x.message, 'error', 8000); }
         finally { button.disabled = false; }

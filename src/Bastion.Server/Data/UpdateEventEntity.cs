@@ -15,4 +15,11 @@ public sealed class UpdateEventEntity
     /// <summary>Aus der Liste der ausstehenden Updates vor der Installation, sonst null.</summary>
     public string? Severity { get; set; }
     public DateTimeOffset? ReleasedUtc { get; set; }
+    public string? Kb { get; set; }
+    /// <summary>Programm, das Windows als Auslöser nennt (ab Agent 0.94.0).</summary>
+    public string? Client { get; set; }
+    /// <summary>Fehlernummer von Windows Update.</summary>
+    public string? Reason { get; set; }
+    /// <summary>Virensignatur oder Store-App (ab 0.98.0). Beides kommt mehrmals am Tag und zählt im Cockpit nicht mit.</summary>
+    public bool Minor { get; set; }
 }

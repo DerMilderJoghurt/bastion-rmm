@@ -18,7 +18,7 @@ public static class UpdateSizes
     public static UpdateDto Known(UpdateDto u)
         => string.IsNullOrEmpty(u.Source) && u.SizeBytes > (Definitions(u) ? MaxDefinitions : Max) ? u with { SizeBytes = null } : u;
 
-    public static UpdateStateDto Known(UpdateStateDto state) => state.Available is null ? state : state with { Available = [.. state.Available.Select(Known)] };
+    public static UpdateStateDto Known(UpdateStateDto state) => state.Available is null ? state : state with { Available = [.. state.Available.Select(Known)], Optional = state.Optional?.Select(Known).ToList() };
 
     // Der Name der Kategorie folgt je nach Quelle der Sprache des Geräts, die Nummer der Signaturen bleibt gleich.
     private static bool Definitions(UpdateDto u) => u.Kb == "KB2267602" || u.Category is "Definition Updates" or "Definitionsupdates";

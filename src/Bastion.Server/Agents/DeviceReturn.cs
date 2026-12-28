@@ -207,6 +207,8 @@ public sealed class DeviceReturn(BastionDbContext db, AgentConnectionTracker tra
             UPDATE maintenance_periods SET agent_id = {to} WHERE agent_id = {from};
             UPDATE maintenance_window_devices d SET agent_id = {to} WHERE d.agent_id = {from}
                 AND NOT EXISTS (SELECT 1 FROM maintenance_window_devices x WHERE x.window_id = d.window_id AND x.agent_id = {to});
+            UPDATE patch_runs r SET agent_id = {to} WHERE r.agent_id = {from} AND (r.policy_id IS NULL OR NOT EXISTS (SELECT 1 FROM patch_runs x WHERE x.agent_id = {to} AND x.slot_utc = r.slot_utc AND x.policy_id IS NOT NULL));
+            UPDATE patch_plans p SET agent_id = {to} WHERE p.agent_id = {from} AND NOT EXISTS (SELECT 1 FROM patch_plans x WHERE x.agent_id = {to} AND x.update_id = p.update_id AND x.state = 'planned');
             UPDATE agent_availability SET agent_id = {to}, end_utc = COALESCE(end_utc, GREATEST(start_utc, now())) WHERE agent_id = {from};
             UPDATE audit_log SET agent_id = {to} WHERE agent_id = {from};
             UPDATE device_links SET agent_id = {to} WHERE agent_id = {from};

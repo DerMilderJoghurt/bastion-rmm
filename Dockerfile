@@ -22,7 +22,11 @@ COPY src/Bastion.Sensors.Network/ src/Bastion.Sensors.Network/
 COPY src/Bastion.Sensors.Hardware/ src/Bastion.Sensors.Hardware/
 COPY src/Bastion.Server/ src/Bastion.Server/
 COPY packaging/ packaging/
-COPY src/Bastion.Agent.Go/install.sh src/Bastion.Agent.Go/uninstall.sh src/Bastion.Agent.Go/
+COPY src/Bastion.Agent.Go/install.sh src/Bastion.Agent.Go/uninstall.sh src/Bastion.Agent.Go/go.mod src/Bastion.Agent.Go/
+# Nur gelesen, nicht gebaut: Daraus entsteht die Liste der Komponenten auf der Seite „Über …“ (About/Components.cs).
+COPY src/Bastion.Agent/Bastion.Agent.csproj src/Bastion.Agent/
+COPY src/Bastion.Connect/go.mod src/Bastion.Connect/
+COPY Dockerfile ./
 RUN dotnet publish src/Bastion.Server/Bastion.Server.csproj -c Release -a $TARGETARCH \
       --no-restore -o /app ${VERSION:+-p:Version=$VERSION} -p:UseAppHost=false
 

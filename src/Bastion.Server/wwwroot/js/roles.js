@@ -48,7 +48,7 @@
         } else set(role, box, box.checked);
         sync();
     });
-    root.querySelectorAll('.matrix-head').forEach(tr => tr.querySelector('.matrix-toggle').addEventListener('click', () => {
+    bastionFresh.each(root, '.matrix-head', tr => tr.querySelector('.matrix-toggle').addEventListener('click', () => {
         const b = tr.querySelector('.matrix-toggle'), open = b.getAttribute('aria-expanded') !== 'true';
         b.setAttribute('aria-expanded', String(open));
         tr.parentElement.querySelectorAll('.matrix-perm').forEach(x => { x.hidden = !open; });
@@ -57,7 +57,7 @@
     // „⋮“ je Rolle.
     const menu = $('[data-matrix-menu]');
     let current = null;
-    root.querySelectorAll('[data-role-menu]').forEach(b => b.addEventListener('click', e => {
+    bastionFresh.each(root, '[data-role-menu]', b => b.addEventListener('click', e => {
         e.stopPropagation();
         const role = roles[heads.indexOf(b.closest('th'))];
         if (!menu.hidden && current === role) { menu.hidden = true; return; }

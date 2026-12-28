@@ -16,8 +16,8 @@ public static class McpGuide
     /// <summary>Was die API kann und der MCP-Server nicht. Was schon der API fehlt, steht in <see cref="ApiLeftOut.Closed"/> und gilt hier genauso.</summary>
     public static readonly IReadOnlyList<LeftOut> Closed =
     [
-        new("API-Keys anlegen und ändern", "Mit einem eigenen Key könnte der Assistent am Plan vorbei ändern. Auflisten, widerrufen und löschen geht."),
-        new("Alles ohne Plan ändern", "Ab Werk braucht jede Änderung einen Plan, der einmal und höchstens 30 Minuten gilt. Je API-Key und je verbundenem Programm kannst du einzelne Änderungen ohne Plan erlauben, etwa einen Check anlegen oder einen Alarm bestätigen. Einen Plan brauchen weiterhin Löschen, Eingriffe auf Geräten, Nachrichten, Rechte, Einstellungen und Änderungen an vielen Geräten."),
+        new("API-Keys anlegen und ändern", "Mit einem eigenen Key könnte der Assistent sich selbst mehr erlauben. Auflisten, widerrufen und löschen geht."),
+        new("Sich selbst Änderungen ohne Plan erlauben", "Ab Werk braucht jede Änderung einen Plan, der einmal und höchstens 30 Minuten gilt. Änderungen ohne Plan erlaubst nur du, hier in Bastion, je API-Key und je verbundenem Programm. Dann führt der Assistent alles sofort und ohne Rückfrage aus, was seine Rolle darf."),
         new("Alle Dateien herunterladen", "Textdateien und Bilder kommen an, lange Texte gekürzt. PDF, ZIP und Ähnliches gibt es nur über die REST-API."),
         new("Große Dateien hochladen", "Höchstens 10 MB je Datei."),
         new("Von selbst Bescheid geben", "Bastion antwortet nur, wenn der Assistent fragt. Für neue Alarme gibt es die Benachrichtigungen."),

@@ -2,7 +2,7 @@
 @inherits TextView<TModel>
 @{ var same = ViewData["SameAsRemote"] is true; }
 <section class="card set-sec">
-    <header><div><h2>RustDesk benutzen</h2><span class="explain"><p>RustDesk kommt erst auf ein Gerät, wenn du es dort im Menü „…“ installierst, oder für mehrere über „Ausführen“ in der Geräteliste.</p><p>Beim Ausschalten wird es überall entfernt, wo Bastion es installiert hat.</p></span><p>Das Einschalten installiert noch nichts, das machst du je Gerät.</p></div><div class="head-actions"><span class="asg-switch"><input type="checkbox" role="switch" name="enabled" value="true" checked="@Model.Enabled" data-rd-enabled aria-label="RustDesk benutzen" /><span class="asg-switch-track"></span></span></div></header>
+    <header><div><h2>RustDesk benutzen</h2><span class="explain"><p>RustDesk kommt erst auf ein Gerät, wenn du es dort im Menü „…“ installierst, oder für mehrere über „Ausführen“ in der Geräteliste.</p><p>Beim Ausschalten wird es überall entfernt, wo Bastion es installiert hat.</p></span><p>Das Einschalten installiert noch nichts, das machst du je Gerät.</p></div><div class="head-actions"><label class="asg-switch"><input type="checkbox" role="switch" name="enabled" value="true" checked="@Model.Enabled" data-rd-enabled aria-label="RustDesk benutzen" /><span class="asg-switch-track"></span></label></div></header>
 </section>
 <div class="set-stack" data-rd-rest>
     <section class="card set-sec">

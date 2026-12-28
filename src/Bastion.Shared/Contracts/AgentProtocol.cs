@@ -11,6 +11,9 @@ public static class AgentProtocol
     /// <summary>REST-Endpunkt, an dem sich ein neuer Agent mit einem Enrollment-Token registriert.</summary>
     public const string RegisterPath = "/api/agent/register";
 
+    /// <summary>Ergebnis einer Deinstallation (ab Agent 0.95.0), ausgewiesen mit dem Beleg aus <see cref="IAgentHubServer.UninstallStarted"/>.</summary>
+    public const string UninstalledPath = "/api/agent/uninstalled";
+
     /// <summary>SignalR-Hub, zu dem der Agent eine dauerhafte, ausgehende Verbindung aufbaut.</summary>
     public const string HubPath = "/hubs/agent";
 
@@ -121,8 +124,14 @@ public interface IAgentHubServer
     /// <summary>Der Agent fängt an zu inventarisieren, egal wer es ausgelöst hat (ab 0.61.2). Anzeige „Läuft“ am Gerät.</summary>
     Task ReportInventoryStarted();
 
-    /// <summary>Agent bestätigt den Deinstallationsauftrag, der Server löscht daraufhin das Gerät.</summary>
+    /// <summary>Agent bestätigt den Deinstallationsauftrag, der Server löscht daraufhin das Gerät. So machen es Agents vor 0.95.0.</summary>
     Task ConfirmUninstall();
+
+    /// <summary>
+    /// Der Agent beginnt mit der Deinstallation (ab 0.95.0). Das Gerät bleibt stehen, bis das Ergebnis unter <see cref="AgentProtocol.UninstalledPath"/> ankommt.
+    /// null heißt: Das Entfernen ist nicht mehr gewollt, der Agent bleibt.
+    /// </summary>
+    Task<UninstallTicketDto?> UninstallStarted();
 
     /// <summary>Ein Netzwerkscan ist fertig (ab 0.61.2).</summary>
     Task ReportNetworkScan(NetScanDto scan);

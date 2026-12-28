@@ -109,6 +109,9 @@ public sealed record GpuDto(string Name, string? Driver, long? MemoryBytes);
 /// <param name="ProxmoxVersion">Version von Proxmox VE, z. B. 8.4.1 (ab Agent 0.67.0).</param>
 /// <param name="Extensions">Stand der Erweiterungen (ab Agent 0.69.0).</param>
 /// <param name="PackageTool">Chocolatey mit den Paketquellen aus Bastion (ab Agent 0.70.0), null = keine Quelle gilt.</param>
+/// <param name="Wsus">Windows holt seine Updates von einem WSUS (ab Agent 0.94.0), null = älterer Agent oder kein Windows.</param>
+/// <param name="OptionalUpdates">Optionale Windows-Updates (ab Agent 0.94.4). Sie stehen getrennt, damit nichts sie als ausstehend zählt.</param>
+/// <param name="UpdatesHeld">Bastion hat die automatischen Updates von Windows ausgeschaltet (ab Agent 0.94.0), null = älterer Agent oder kein Windows.</param>
 public sealed record AgentHealthDto(
     string? WindowsUpdate,
     bool? RebootPending,
@@ -130,7 +133,10 @@ public sealed record AgentHealthDto(
     OfficeDto? Office = null,
     string? ProxmoxVersion = null,
     IReadOnlyList<ExtensionStatusDto>? Extensions = null,
-    PackageToolDto? PackageTool = null);
+    PackageToolDto? PackageTool = null,
+    bool? UpdatesHeld = null,
+    bool? Wsus = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<UpdateDto>? OptionalUpdates = null);
 
 /// <summary>Virenschutz und Verschlüsselung (nur Windows; ab Agent 0.54.0).</summary>
 /// <param name="BitLocker">BitLocker schützt das Systemlaufwerk; null = unbekannt.</param>
@@ -189,7 +195,8 @@ public sealed record DriveDto(string Name, string? Label, string? Format, long T
 /// <param name="Extensions">Eingeschaltete Erweiterungen (ab 0.68.5). Kommt bei jeder Änderung neu, null = Server ohne Erweiterungen.</param>
 /// <param name="InventoryMinutes">Abstand der Inventarisierung (ab 0.68.8), null = <see cref="AgentProtocol.InventoryInterval"/>.</param>
 /// <param name="InventorySync">Der Server vergleicht Prüfsummen und nimmt nur, was sich geändert hat (ab 0.70.4).</param>
-public sealed record ServerInfoDto(string ServerVersion, string UpdatePublicKey, IReadOnlyList<ExtensionOfferDto>? Extensions = null, int? InventoryMinutes = null, bool InventorySync = false);
+/// <param name="UninstallReports">Der Server wartet nach <see cref="IAgentHubServer.UninstallStarted"/> auf das Ende der Deinstallation (ab 0.98.0).</param>
+public sealed record ServerInfoDto(string ServerVersion, string UpdatePublicKey, IReadOnlyList<ExtensionOfferDto>? Extensions = null, int? InventoryMinutes = null, bool InventorySync = false, bool UninstallReports = false);
 
 /// <summary>Erweiterung, die der Agent beim Server holen und laden soll. Was hier fehlt, entfernt er wieder.</summary>
 public sealed record ExtensionOfferDto(string Id, string Version, string MinAgent, string Sha256);
@@ -287,7 +294,9 @@ public sealed record AgentActionRequest(string Kind, IReadOnlyDictionary<string,
 public sealed record AgentActionResult(bool Ok, string Message, string? Output = null, IReadOnlyList<string>? Partial = null);
 
 /// <summary>Ergebnis eines Auftrags, den der Agent im Hintergrund ausgeführt hat (ab 0.46.0).</summary>
-public sealed record JobResultDto(string JobId, bool Ok, string Message);
+/// <param name="Reboot">Windows braucht nach diesen Updates einen Neustart (ab Agent 0.94.0), null = unbekannt oder etwas anderes.</param>
+/// <param name="Partial">Windows Update hat nicht alles fehlerfrei installiert, aber auch nicht alles verfehlt (ab Agent 0.94.5).</param>
+public sealed record JobResultDto(string JobId, bool Ok, string Message, bool? Reboot = null, bool Partial = false);
 
 public static class AgentActions
 {
@@ -484,6 +493,16 @@ public static class AgentActions
     public const string Updates = "updates.list";
     /// <summary>Updates steuern: Args op (scan, install; unter Windows auch appscan, appinstall, appupgrade, appuninstall mit id "winget:…", wingetinstall, sourceinstall), ids (durch Komma getrennt, leer = alle verfügbaren).</summary>
     public const string UpdateAction = "updates.action";
+    /// <summary>
+    /// Vorgaben aus dem Patchmanagement (nur Windows, ab Agent 0.94.0): Args hold (1 = automatische Updates von Windows aus, 0 = so wie vorher) und
+    /// blocked (gesperrte Updates, durch Komma getrennt). Der Agent merkt sich beides.
+    /// </summary>
+    public const string PatchState = "patch.state";
+    /// <summary>
+    /// Neustart nach Updates mit Rückfrage beim Benutzer (nur Windows, ab Agent 0.94.0): Args postpone (1 = darf verschieben), asks (so oft wird gefragt),
+    /// every (Minuten bis zur nächsten Frage). Wie es ausgeht, kommt als Auftrag nach.
+    /// </summary>
+    public const string PatchRestart = "patch.restart";
     /// <summary>Paketquelle von diesem Gerät aus testen (ab 0.70.0): Args repository, JSON <see cref="PackageRepositoryDto"/>. Mit Zugangsdaten, nie ins Log.</summary>
     public const string PackageTest = "packages.test";
 
@@ -662,8 +681,21 @@ public sealed record LocalUsersDto(string Mode, string? Domain, IReadOnlyList<Lo
 
 /// <summary>Ein Update. Status: available, downloaded, installed, failed, pending (wartet auf Neustart).</summary>
 /// <param name="Reason">Fehlernummer eines fehlgeschlagenen Eintrags im Verlauf (Windows, ab Agent 0.67.1).</param>
+/// <param name="Categories">Kennungen aller Kategorien laut Windows Update, durch Komma getrennt (ab Agent 0.94.0).</param>
+/// <param name="Client">Programm, das ein Update im Verlauf angestoßen hat, so wie Windows es nennt (ab Agent 0.94.0).</param>
+/// <param name="Optional">Windows bietet es nur zur Auswahl an, zum Beispiel eine Vorschau (ab Agent 0.94.4). Zählt nirgends als fehlend.</param>
+/// <param name="DriverClass">Klasse eines Treibers, so wie sie im Treiber steht, zum Beispiel Net oder Firmware (ab Agent 0.94.4).</param>
 public sealed record UpdateDto(string Id, string Title, string? Kb, string? Category, string? Severity, long? SizeBytes, string Status,
-    DateTimeOffset? Date, bool RebootRequired, string? Source = null, string? CurrentVersion = null, string? NewVersion = null, string? Reason = null);
+    DateTimeOffset? Date, bool RebootRequired, string? Source = null, string? CurrentVersion = null, string? NewVersion = null, string? Reason = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Categories = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Client = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? Optional = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? DriverClass = null);
+
+/// <summary>Kategorie laut Windows Update (ab Agent 0.94.0).</summary>
+/// <param name="Id">Auf allen Geräten gleich, der Name hängt von der Sprache ab.</param>
+/// <param name="Type">UpdateClassification, Product, ProductFamily oder Company.</param>
+public sealed record UpdateCategoryDto(string Id, string Name, string? Description, string? Type);
 
 /// <summary>Anwendung aus einer Paketquelle für den Abgleich mit der Software-Liste (ab 0.22.0). Available leer = aktuell.</summary>
 /// <param name="Origin">Quellen eines Treffers: bei Flatpak die Namen, durch Komma getrennt, bei Snap der Herausgeber (ab Agent 0.78.0).</param>
@@ -697,6 +729,8 @@ public sealed record OfficeDto(string Products, string Version, string? Channel,
 /// <param name="Compared">Kennungen aus der Software-Liste, deren neueste Version bekannt ist: aktuell, wenn kein Update dazu genannt ist (Mac, ab Agent 0.67.1).</param>
 /// <param name="Matches">Programme mit passendem Paket in einer Erweiterung (ab Agent 0.69.0).</param>
 /// <param name="Runs">Programme des laufenden oder letzten Auftrags; null = älterer Agent, der weitere Quellen nur einzeln annimmt.</param>
+/// <param name="Categories">Kategorien der ausstehenden Windows-Updates (ab Agent 0.94.0).</param>
+/// <param name="Optional">Optionale Windows-Updates, stehen nicht in Available (ab Agent 0.94.4).</param>
 /// <param name="Queue">Der Agent reiht alles ein (ab 0.84.0), auch während er sucht oder installiert.</param>
 /// <param name="Failures">Fehlgeschlagene Updates, die der Agent selbst eingespielt hat; der Server ergänzt die aus dem Verlauf (<see cref="FailedUpdates"/>).</param>
 public sealed record UpdateStateDto(DateTimeOffset? ScannedUtc, string? Source, IReadOnlyList<UpdateDto> Available, IReadOnlyList<UpdateDto> History,
@@ -704,7 +738,9 @@ public sealed record UpdateStateDto(DateTimeOffset? ScannedUtc, string? Source, 
     IReadOnlyList<AppVersionDto>? Apps = null, IReadOnlyList<string>? Managers = null, IReadOnlyList<string>? Installable = null,
     IReadOnlyList<InstallJobDto>? Installs = null, string? Output = null,
     IReadOnlyList<ExtraUpdateDto>? Extras = null, IReadOnlyList<string>? ExtraNotes = null, OfficeDto? Office = null, IReadOnlyList<string>? Compared = null,
-    IReadOnlyList<FailedUpdateDto>? Failures = null, IReadOnlyList<PackageMatchDto>? Matches = null, IReadOnlyList<UpdateRunDto>? Runs = null, FlatpakDto? Flatpak = null, bool Queue = false);
+    IReadOnlyList<FailedUpdateDto>? Failures = null, IReadOnlyList<PackageMatchDto>? Matches = null, IReadOnlyList<UpdateRunDto>? Runs = null, FlatpakDto? Flatpak = null, bool Queue = false,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<UpdateCategoryDto>? Categories = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<UpdateDto>? Optional = null);
 
 /// <summary>Ein Programm im laufenden oder letzten Auftrag (ab Agent 0.75.0).</summary>
 /// <param name="State">waiting, running, done oder failed.</param>

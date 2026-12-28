@@ -14,7 +14,7 @@ namespace Bastion.Server.Pages.Customers;
 /// Firmendaten, Standorte und Eigene Felder; ab 0.44.0 Ansprechpartner, Verknüpfungen und Updates (Details.Extras.cs).
 /// </summary>
 public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens, UserAccess userAccess, AuditLog audit, AgentConnectionTracker tracker,
-    AgentActionService actions, IOptions<BastionOptions> options, OfflineSettings offline, RebootRules reboots, RustDesk.RustDeskService rustDesk, InterfaceSettings interfaces, Bastion.Server.Remote.RemoteRules remoteRules, AdminPasswords.PasswordRules passwordRules, Bastion.Server.Assignments.ScheduleZones zones, Queue.ActionQueue queue, MaintenanceService maintenance) : PageModel
+    AgentActionService actions, IOptions<BastionOptions> options, OfflineSettings offline, RebootRules reboots, RustDesk.RustDeskService rustDesk, InterfaceSettings interfaces, Bastion.Server.Remote.RemoteRules remoteRules, AdminPasswords.PasswordRules passwordRules, Bastion.Server.Assignments.ScheduleZones zones, Queue.ActionQueue queue, MaintenanceService maintenance, Bastion.Server.Patching.PatchGuard patches, PlaceDeletion places) : PageModel
 {
     public static readonly (string Key, string Title, string Icon)[] AllTabs =
     [
@@ -40,6 +40,8 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
     public bool CanInstall { get; private set; }
     public bool CanSeeDevices { get; private set; }
     public string Tab { get; private set; } = "devices";
+    /// <summary>Eigene Wahl unter „Mein Konto“ (ab 0.98.0): alle Reiter in einer Zeile oder der Rest unter „Mehr“, siehe tab-row.js.</summary>
+    public bool OneRowTabs { get; private set; }
 
     private async Task<(CustomerEntity? Customer, IActionResult? Denied)> AuthorizeAsync(Guid id, string permission, bool track, CancellationToken ct)
     {
@@ -68,7 +70,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
 
     private bool IsOnline(AgentEntity a) => tracker.IsConnected(a.Id) && a.LastSeenUtc >= DateTimeOffset.UtcNow - options.Value.OfflineAfter;
 
-    public sealed record SiteRow(Guid Id, string Name, string Address, string Phone, bool Headquarters, IReadOnlyList<DeviceRow> Devices, bool Maintenance, string? MaintenanceNote, IReadOnlyList<(string Name, string? From)> Tags, bool InSetup);
+    public sealed record SiteRow(Guid Id, string Name, string Address, string Phone, bool Headquarters, IReadOnlyList<DeviceRow> Devices, bool Maintenance, string? MaintenanceNote, IReadOnlyList<(string Name, string? From)> Tags, bool InSetup, bool Deleting);
 
     public CustomerEntity Customer { get; private set; } = new();
     public CompanyData Company { get; private set; } = new();
@@ -212,6 +214,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         if (customer is null) return denied!;
         var name = Validation.Clean(siteName, 200);
         if (name.Length == 0) return Fail(id, "sites", "Bitte einen Namen für den Standort angeben.");
+        if (customer.DeletionRequestedUtc is not null) return Fail(id, "sites", "Der Kunde wird gerade gelöscht. Brich das zuerst ab.");
         string At(string?[]? list, int n, int max) => Validation.Clean(list?.ElementAtOrDefault(n), max);
         var contacts = Enumerable.Range(0, Math.Min(contactName?.Length ?? 0, 50)).Select(n => new CustomerContactEntity
         {
@@ -250,32 +253,50 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         return RedirectToPage(new { id, tab = "sites" });
     }
 
-    public async Task<IActionResult> OnPostDeleteAsync(Guid id, CancellationToken ct)
+    /// <summary>Steht nur während des Löschens (ab 0.98.0).</summary>
+    public DeletionPreview? Deletion { get; private set; }
+
+    /// <summary>Was beim Löschen verschwindet, für die Rückfrage (js/place-delete.js).</summary>
+    public async Task<IActionResult> OnGetDeletePreviewAsync(Guid id, CancellationToken ct)
     {
-        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersDelete, true, ct);
-        if (customer is null) return denied!;
-        if (await db.Sites.AnyAsync(s => s.CustomerId == id, ct))
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersDelete, false, ct);
+        return customer is null || await places.FindAsync(id, null, ct) is not { } place ? denied ?? NotFound() : new JsonResult((await places.PreviewAsync(place, await userAccess.GetAsync(ct), ct)).ForPage());
+    }
+
+    /// <summary>Löscht den Kunden mit Standorten und Geräten, siehe <see cref="PlaceDeletion"/>.</summary>
+    /// <param name="withDevices">Auch dann, wenn noch Geräte zum Kunden gehören. Ihre Agents werden deinstalliert.</param>
+    /// <param name="now">Alles sofort löschen. Sonst bleibt der Kunde stehen, bis alle Agents weg sind.</param>
+    public async Task<IActionResult> OnPostDeleteAsync(Guid id, string? confirm, bool withDevices = false, bool now = false, CancellationToken ct = default)
+    {
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersDelete, false, ct);
+        if (customer is null || await places.FindAsync(id, null, ct) is not { } place) return denied ?? NotFound();
+        // Mit Geräten darin wird es so ernst wie beim Entfernen eines Geräts.
+        if (withDevices && !Bastion.Server.Pages.Devices.DetailsModel.Confirms(confirm))
         {
-            Message = "Der Kunde hat noch Standorte. Erst die Standorte löschen.";
-            return RedirectToPage(new { id, tab = "sites" });
+            (Message, MessageBad) = ($"Nicht gelöscht: Zum Bestätigen „{Bastion.Server.Pages.Devices.DetailsModel.ShownWord}“ eintippen.", true);
+            return RedirectToPage(new { id });
         }
-        if (await db.NetworkDevices.AnyAsync(d => d.CustomerId == id, ct))
-        {
-            Message = "Der Kunde hat noch Netzwerkgeräte. Erst die Netzwerkgeräte entfernen oder verschieben.";
-            return RedirectToPage(new { id, tab = "devices" });
-        }
-        db.Customers.Remove(customer);
-        await db.SaveChangesAsync(ct);
-        await Bastion.Server.CustomFields.CustomFieldService.RemoveTargetsAsync(db, [customer.Id], ct);
-        await audit.WriteAsync("customer.delete", customer, ct: ct);
-        return RedirectToPage("/Customers/Index");
+        var result = await places.DeleteAsync(place, withDevices, now, await userAccess.GetAsync(ct), ct);
+        (Message, MessageBad) = (result.Message, !result.Ok);
+        return result.Gone ? RedirectToPage("/Customers/Index") : RedirectToPage(new { id });
+    }
+
+    public async Task<IActionResult> OnPostCancelDeleteAsync(Guid id, CancellationToken ct)
+    {
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersDelete, false, ct);
+        if (customer is null || await places.FindAsync(id, null, ct) is not { } place) return denied ?? NotFound();
+        var result = await places.CancelAsync(place, ct);
+        (Message, MessageBad) = (result.Message, !result.Ok);
+        return RedirectToPage(new { id });
     }
 
     private async Task LoadAsync(CustomerEntity customer, string? tab, CancellationToken ct)
     {
+        OneRowTabs = await userAccess.GetOneRowTabsAsync(ct);
         Customer = customer;
         Company = CompanyData.Parse(customer.CompanyJson);
         var access = await userAccess.GetAsync(ct);
+        if (customer.DeletionRequestedUtc is not null && await places.FindAsync(customer.Id, null, ct) is { } place) Deletion = await places.PreviewAsync(place, access, ct);
         CanEdit = access.Has(Permissions.CustomersEdit, customer.Id);
         CanNetworks = CanEdit && access.Has(Permissions.NetworksEdit, customer.Id);
         CanDelete = access.Has(Permissions.CustomersDelete, customer.Id);
@@ -289,7 +310,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
 
         var sites = await db.Sites.AsNoTracking().Where(s => s.CustomerId == customer.Id)
             .OrderByDescending(s => s.IsHeadquarters).ThenBy(s => s.Name)
-            .Select(s => new { s.Id, s.Name, s.Address, s.Phone, s.IsHeadquarters, s.MaintenanceUntilUtc, s.MaintenanceNote, s.Tags, s.InSetup }).ToListAsync(ct);
+            .Select(s => new { s.Id, s.Name, s.Address, s.Phone, s.IsHeadquarters, s.MaintenanceUntilUtc, s.MaintenanceNote, s.Tags, s.InSetup, Deleting = s.DeletionRequestedUtc != null }).ToListAsync(ct);
         var siteIds = sites.Select(s => s.Id).ToList();
         var now = DateTimeOffset.UtcNow;
         var agents = await db.Agents.AsNoTracking().Where(a => a.SiteId != null && siteIds.Contains(a.SiteId.Value)).OrderBy(a => a.Hostname).WithoutInventory().ToListAsync(ct);
@@ -326,7 +347,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         FaultCount = states.Count(x => x.Fault);
         WarningCount = states.Count(x => x.Warning);
         var siteTags = Tab == "sites" ? await TagInheritance.LoadAsync(db, "site", [.. sites.Select(s => s.Id)], ct) : null;
-        Sites = sites.Select(s => new SiteRow(s.Id, s.Name, s.Address, s.Phone, s.IsHeadquarters, Devices.Where(d => d.SiteId == s.Id).ToList(), s.MaintenanceUntilUtc > now, s.MaintenanceNote, [.. s.Tags.Select(t => (t, (string?)null)), .. siteTags?[s.Id].Select(t => (t.Name, (string?)t.Text)) ?? []], setup.Contains(s.Id))).ToList();
+        Sites = sites.Select(s => new SiteRow(s.Id, s.Name, s.Address, s.Phone, s.IsHeadquarters, Devices.Where(d => d.SiteId == s.Id).ToList(), s.MaintenanceUntilUtc > now, s.MaintenanceNote, [.. s.Tags.Select(t => (t, (string?)null)), .. siteTags?[s.Id].Select(t => (t.Name, (string?)t.Text)) ?? []], setup.Contains(s.Id), s.Deleting)).ToList();
         SiteDeviceCounts = agents.Select(a => a.SiteId!.Value).Concat(network.Select(d => d.SiteId).OfType<Guid>()).GroupBy(id => id).ToDictionary(g => g.Key, g => g.Count());
         await LoadExtrasAsync(customer.Id, agents, siteNames, access, ct);
         if (Tab == "fields")

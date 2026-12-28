@@ -13,8 +13,21 @@ namespace Bastion.Shared.Contracts;
 /// <param name="Inner">Exit-Code des Installationsprogramms, das winget gestartet hat.</param>
 /// <param name="Custom">Mit eigenen Parametern gestartet. Die kennt der Server nicht, sie können Lizenzschlüssel enthalten.</param>
 /// <param name="Log">Ausgabe und Protokoll in UTF-8, mit GZip gepackt. Nur bei einem Fehler.</param>
+/// <param name="Gone">Nur Windows-Updates: Bastion hatte nichts mehr zu tun, siehe <see cref="GoneUpdates"/> (ab Agent 0.94.4).</param>
+/// <param name="Partial">Nur Windows-Updates: Windows hat es installiert, dabei aber Fehler gemeldet (ab Agent 0.94.5). <see cref="Ok"/> ist dann wahr, <see cref="Code"/> nennt die Fehlernummer.</param>
 public sealed record InstallReportDto(string Action, string Key, string Title, string Source, bool Ok, DateTimeOffset AtUtc, string? Version = null, int? Code = null, int? Inner = null,
-    string? Message = null, string? JobId = null, bool AsUser = false, bool Custom = false, byte[]? Log = null);
+    string? Message = null, string? JobId = null, bool AsUser = false, bool Custom = false, byte[]? Log = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Gone = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool Partial = false);
+
+/// <summary>Warum es für ein Windows-Update nichts mehr zu tun gab.</summary>
+public static class GoneUpdates
+{
+    /// <summary>In der Zwischenzeit hat es jemand anderes installiert, zum Beispiel der Defender seine Signatur selbst.</summary>
+    public const string Installed = "installed";
+    /// <summary>Windows bietet es nicht mehr an.</summary>
+    public const string Missing = "missing";
+}
 
 public static class InstallActions
 {

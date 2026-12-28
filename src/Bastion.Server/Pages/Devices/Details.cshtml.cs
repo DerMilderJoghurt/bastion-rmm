@@ -42,6 +42,7 @@ public sealed partial class DetailsModel(
     RebootRules reboots,
     InventorySettings inventorySettings,
     DeviceReturn deviceReturn,
+    Uninstalls uninstalls,
     OfficeVersions office,
     ExtensionCatalog extensions,
     Queue.DeviceActions deviceActions,
@@ -187,6 +188,15 @@ public sealed partial class DetailsModel(
         _ => null,
     };
 
+    /// <summary>Erklärung zu „Windows-Automatik gesperrt“, null bei allen anderen Einstellungen.</summary>
+    public string? WindowsUpdateTip => WindowsUpdateHint(Health, Device.LastInventoryUtc);
+
+    internal static string? WindowsUpdateHint(AgentHealthDto? health, DateTimeOffset? reported) => health?.WindowsUpdate != "blocked" ? null
+        : (health.UpdatesHeld == true
+            ? "Windows installiert auf diesem Gerät nichts von selbst. Updates kommen über die aktive Patch-Richtlinie zu ihren Terminen oder von Hand. Welche Richtlinie gilt, steht im Reiter „Updates“. Ohne aktive Richtlinie stellt Bastion die Automatik von Windows wieder ein wie vorher."
+            : "Windows installiert auf diesem Gerät nichts von selbst. Das hat nicht Bastion abgeschaltet, sondern eine Einstellung am Gerät oder eine Gruppenrichtlinie. Updates kommen dann nur von Hand oder über eine andere Verwaltung.")
+            + $"\nGemeldet {Ago(reported)}";
+
     /// <summary>Reiter „Eigene Felder“ (ab 0.29.0).</summary>
     public Bastion.Server.CustomFields.CustomFieldPanel? Fields { get; private set; }
     /// <summary>Pflichtfelder ohne Wert.</summary>
@@ -214,9 +224,11 @@ public sealed partial class DetailsModel(
         CanAssignments = (await userAccess.GetAsync(ct)).HasGlobal(Permissions.AssignmentsView);
         if (CanAssignments) AssignmentCount = await HttpContext.RequestServices.GetRequiredService<Bastion.Server.Assignments.AssignmentReview>().CountForDeviceAsync(id, ct);
         if (!VisibleTabs().Any(t => t.Key == Tab)) Tab = "overview";
+        OneRowTabs = await userAccess.GetOneRowTabsAsync(ct);
         if (CanAdopt) Predecessors = await deviceReturn.FindAsync(agent, ct);
         // Zuletzt verwendete Geräte im Profil merken (ab 0.39.0, auf jedem Rechner gleich).
-        if (Bastion.Server.Users.UserAccess.GetUserId(User) is { } uid) await Bastion.Server.Recent.RecentDevices.RecordVisitAsync(db, uid, agent.Id, ct);
+        // Das Aktualisieren der offenen Seite ist kein neuer Besuch.
+        if (!Bastion.Server.Web.FreshRequests.IsFresh(Request) && Bastion.Server.Users.UserAccess.GetUserId(User) is { } uid) await Bastion.Server.Recent.RecentDevices.RecordVisitAsync(db, uid, agent.Id, ct);
         if (CanVpnDevice && Bastion.Server.Users.UserAccess.GetUserId(User) is { } me) VpnNames = await Bastion.Server.Recent.RemotePrefs.VpnNamesAsync(db, me, ct);
         if (Tab == "overview" && Bastion.Server.NetworkDevices.AgentPortMonitor.Applies(agent)) Ports = await Bastion.Server.NetworkDevices.AgentPortMonitor.ViewAsync(db, id, retention, ct);
         if (Tab == "links") Links = await db.DeviceLinks.AsNoTracking().Where(l => l.AgentId == id).OrderBy(l => l.Title).ToListAsync(ct);
@@ -254,6 +266,12 @@ public sealed partial class DetailsModel(
             await LoadAsync(agent, ct);
             return Page();
         }
+        if (SiteId != agent.SiteId && await Bastion.Server.Customers.PlaceDeletion.BlockedAsync(db, null, SiteId, ct) is { } blocked)
+        {
+            Error = blocked;
+            await LoadAsync(agent, ct);
+            return Page();
+        }
         // Auch beim Ziel-Kunden muss der Benutzer Geräte bearbeiten dürfen.
         if (!(await userAccess.GetAsync(ct)).Has(Permissions.DevicesEdit, target?.CustomerId)) return Forbid();
         var before = agent.SiteId is { } old ? await db.Sites.Where(s => s.Id == old).Select(s => s.Customer!.Name + " · " + s.Name).FirstOrDefaultAsync(ct) : null;
@@ -270,56 +288,113 @@ public sealed partial class DetailsModel(
     /// <summary>Wort, das zum Bestätigen des Entfernens eingetippt werden muss.</summary>
     public const string ConfirmWord = "entfernen";
 
+    /// <summary>Das Wort in der Sprache der Oberfläche. Nur das liest der Benutzer im Dialog.</summary>
+    public static string ShownWord => Languages.Texts.Say(ConfirmWord);
+
+    /// <summary>Gilt in der Sprache der Oberfläche und auf Deutsch, das schicken API und ältere Seiten.</summary>
+    public static bool Confirms(string? typed) => typed?.Trim() is { } word
+        && (string.Equals(word, ConfirmWord, StringComparison.OrdinalIgnoreCase) || string.Equals(word, ShownWord, StringComparison.OrdinalIgnoreCase));
+
     public double RemovalDeadlineDays => Math.Round(options.Value.RemovalGracePeriod.TotalDays);
 
-    public DateTimeOffset? RemovalDeadline => Device.RemovalRequestedUtc + options.Value.RemovalGracePeriod;
+    public DateTimeOffset? RemovalDeadline => RemovalState.Deadline(Device, options.Value.RemovalGracePeriod);
+
+    /// <summary>Wie weit das Entfernen mit Deinstallation ist (ab 0.98.0).</summary>
+    public RemovalState? Removal => RemovalState.Of(Device);
+
+    public UninstallFailure? RemovalFailure => Device.UninstallFailedUtc is null ? null : UninstallFailure.Parse(Device.UninstallFailureJson);
+
+    /// <summary>Befehl zum Entfernen direkt am Gerät, wenn es über Bastion nicht klappt.</summary>
+    public string ManualUninstall
+    {
+        get
+        {
+            var os = Device.SmallJson is not null ? Bastion.Server.Customers.InstallTokens.Small : UninstallScripts.Systems.Contains(Device.OsPlatform) ? Device.OsPlatform : "linux";
+            return UninstallScripts.OneLiner(os, UninstallScripts.Url(PublicServerUrl.Resolve(options, Request).Url, os), quiet: false);
+        }
+    }
 
     /// <summary>Entfernt das Gerät, auf Wunsch mit Deinstallation des Agents.</summary>
     public async Task<IActionResult> OnPostRemoveAsync(Guid id, bool uninstall, string? confirm, CancellationToken ct)
     {
         var (agent, denied) = await AuthorizeAsync(id, uninstall ? Permissions.AgentsUninstall : Permissions.DevicesRemove, track: true, ct);
         if (agent is null) return denied!;
-        if (!string.Equals(confirm?.Trim(), ConfirmWord, StringComparison.OrdinalIgnoreCase))
+        if (!Confirms(confirm))
         {
-            Message = $"Nicht entfernt: Zum Bestätigen „{ConfirmWord}“ eintippen.";
+            Message = $"Nicht entfernt: Zum Bestätigen „{ShownWord}“ eintippen.";
             return RedirectToPage(new { id, tab = ReturnTab });
         }
 
         var user = User.Identity?.Name ?? "unbekannt";
-        if (!uninstall)
+        // Ist der Agent schon weg und nur ein Rest geblieben, gibt es nichts mehr zu deinstallieren.
+        var gone = UninstallFailure.IsGone(agent);
+        if (!uninstall || gone)
         {
             db.Agents.Remove(agent);
             await db.SaveChangesAsync(ct);
             tracker.Abort(id);
-            await audit.WriteAsync("device.remove", agent, "Agent bleibt installiert", ct);
-            logger.LogInformation("Gerät {Host} ({AgentId}) entfernt von {User}, Agent bleibt installiert", agent.Hostname, id, user);
-            TempData["Message"] = $"{agent.Hostname} wurde entfernt. Der Agent ist noch installiert und meldet sich neu an, solange er läuft.";
+            // Nach einer Deinstallation, die nicht zu Ende kam, weiß Bastion nicht sicher, ob der Agent noch da ist.
+            var state = RemovalState.Of(agent) is { Key: RemovalState.Failed } failed ? failed.Label : "Agent bleibt installiert";
+            await audit.WriteAsync("device.remove", agent, state, ct);
+            logger.LogInformation("Gerät {Host} ({AgentId}) entfernt von {User}: {State}", agent.Hostname, id, user, state);
+            TempData["Message"] = gone ? $"{agent.Hostname} wurde entfernt."
+                : agent.RemovalRequestedUtc is null ? $"{agent.Hostname} wurde entfernt. Der Agent ist noch installiert und meldet sich neu an, solange er läuft."
+                : $"{agent.Hostname} wurde entfernt. Ist der Agent noch installiert, meldet er sich neu an.";
             return Redirect("/devices");
         }
 
-        agent.RemovalRequestedUtc ??= DateTimeOffset.UtcNow;
-        await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("device.uninstall", agent, tracker.IsConnected(id) ? "sofort" : "sobald das Gerät online ist", ct);
-        logger.LogInformation("Gerät {Host} ({AgentId}) zum Entfernen mit Deinstallation vorgemerkt von {User}", agent.Hostname, id, user);
+        return await UninstallAsync(agent, "", ct);
+    }
 
-        if (tracker.IsConnected(id))
+    /// <summary>„Erneut versuchen“, wenn die Deinstallation nicht geklappt hat (ab 0.98.0).</summary>
+    public async Task<IActionResult> OnPostRetryUninstallAsync(Guid id, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.AgentsUninstall, track: false, ct);
+        if (agent is null) return denied!;
+        if (UninstallFailure.IsGone(agent))
         {
-            await hub.Clients.Group(AgentHub.GroupFor(id)).Uninstall();
-            TempData["Message"] = $"{agent.Hostname} deinstalliert den Agent und verschwindet in wenigen Sekunden aus der Liste.";
+            TempData["ActionError"] = "Der Agent ist schon weg, nur ein Rest ist geblieben. Lösche den Eintrag.";
+            return RedirectToPage(new { id, tab = ReturnTab });
+        }
+        if (RemovalState.Of(agent)?.Key == RemovalState.Failed) return await UninstallAsync(agent, "erneut, ", ct);
+        TempData["ActionError"] = "Es gibt keine fehlgeschlagene Deinstallation. Lade die Seite neu.";
+        return RedirectToPage(new { id, tab = ReturnTab });
+    }
+
+    private async Task<IActionResult> UninstallAsync(AgentEntity agent, string note, CancellationToken ct)
+    {
+        // Vorher festhalten: Ältere Agents bestätigen so schnell, dass der Eintrag danach schon weg sein kann.
+        await audit.WriteAsync("device.uninstall", agent, note + (tracker.IsConnected(agent.Id) ? "sofort" : "sobald das Gerät online ist"), ct);
+        logger.LogInformation("Gerät {Host} ({AgentId}) zum Entfernen mit Deinstallation vorgemerkt von {User}", agent.Hostname, agent.Id, User.Identity?.Name ?? "unbekannt");
+        if (await uninstalls.RequestAsync(agent, ct))
+        {
+            TempData["Message"] = AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.UninstallReportMinVersion)
+                ? $"{agent.Hostname} deinstalliert den Agent. Das Gerät verschwindet aus der Liste, sobald der Agent wirklich weg ist."
+                : $"{agent.Hostname} deinstalliert den Agent und verschwindet in wenigen Sekunden aus der Liste.";
             return Redirect("/devices");
         }
 
         Message = "Das Gerät ist offline. Der Agent deinstalliert sich, sobald er sich wieder meldet.";
-        return RedirectToPage(new { id, tab = ReturnTab });
+        return RedirectToPage(new { id = agent.Id, tab = ReturnTab });
     }
+
+    /// <summary>Seite des Kunden oder Standorts, der gerade samt diesem Gerät gelöscht wird, sonst null.</summary>
+    public static string? PlaceOf(AgentEntity agent) => agent.Site is not { } site ? null
+        : site.Customer?.DeletionRequestedUtc is not null ? $"/customers/{site.CustomerId}" : site.DeletionRequestedUtc is not null ? $"/sites/{site.Id}" : null;
 
     /// <summary>Hebt ein vorgemerktes Entfernen wieder auf.</summary>
     public async Task<IActionResult> OnPostCancelRemovalAsync(Guid id, CancellationToken ct)
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesRemove, track: false, ct);
         if (agent is null) return denied!;
-        var updated = await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.RemovalRequestedUtc, (DateTimeOffset?)null), ct);
-        if (updated == 0) return NotFound();
+        // Sonst bliebe der Kunde oder Standort für immer auf „Wird gelöscht“ stehen.
+        var kept = PlaceOf(agent) is not null
+            ? "Hier wird der ganze Kunde oder Standort gelöscht. Brich das auf dessen Seite ab, dann bleibt auch dieses Gerät." : null;
+        if ((kept ?? await uninstalls.CancelAsync(agent, ct)) is { } problem)
+        {
+            TempData["ActionError"] = problem;
+            return RedirectToPage(new { id, tab = ReturnTab });
+        }
         await audit.WriteAsync("device.remove.cancel", agent, ct: ct);
         Message = "Entfernen abgebrochen.";
         return RedirectToPage(new { id, tab = ReturnTab });
@@ -673,18 +748,25 @@ public sealed partial class DetailsModel(
     public string SourcesJson => Texts.Json(extensions.Sources);
 
     /// <summary>Abschnitt für js/timeline.js, mit echten Zeitpunkten, weil sich die Leiste zoomen lässt.</summary>
-    private static object TimelinePart(AvailabilityReport.Segment seg, bool dated) => new
+    /// <summary>„Jetzt“ und der Anfang der Leiste rücken nur jede Minute weiter. Sonst wäre die Leiste bei jedem Aktualisieren im Hintergrund eine andere.</summary>
+    private long Moment(DateTimeOffset t)
     {
-        from = seg.Start.ToUnixTimeMilliseconds(),
-        to = seg.End.ToUnixTimeMilliseconds(),
+        var ms = t.ToUnixTimeMilliseconds();
+        return t == Availability.Now || t == Availability.Now - TimeSpan.FromHours(window.Hours) ? (ms + 59_999) / 60_000 * 60_000 : ms;
+    }
+
+    private object TimelinePart(AvailabilityReport.Segment seg, bool dated) => new
+    {
+        from = Moment(seg.Start),
+        to = Moment(seg.End),
         cls = seg.Down ? "down" : seg.Care ? "care" : seg.Online switch { true => "good", false => "bad", null => "none" },
         tip = SegmentTip(seg, TimeZoneInfo.Local, dated),
     };
 
     public string RecentJson() => System.Text.Json.JsonSerializer.Serialize(new
     {
-        from = (Availability.Now - TimeSpan.FromHours(window.Hours)).ToUnixTimeMilliseconds(),
-        to = Availability.Now.ToUnixTimeMilliseconds(),
+        from = Moment(Availability.Now - TimeSpan.FromHours(window.Hours)),
+        to = Moment(Availability.Now),
         segments = Availability.Recent.Select(s => TimelinePart(s, window.Hours > 24)),
     });
 
@@ -707,7 +789,7 @@ public sealed partial class DetailsModel(
             outages = day.Outages.Select(o => new
             {
                 from = o.Start.ToUnixTimeMilliseconds(),
-                to = (o.End ?? Availability.Now).ToUnixTimeMilliseconds(),
+                to = Moment(o.End ?? Availability.Now),
                 text = $"{L(o.Start)} – {(o.End is { } e ? L(e) : "jetzt")}",
                 duration = Duration(o.Duration) + (o.End is null ? ", dauert an" : ""),
             }),

@@ -8,7 +8,7 @@
         form.querySelectorAll('[data-rd-own]').forEach(r => { r.hidden = official; });
         for (const name of ['host', 'key']) form.elements[name].required = form.elements.enabled.checked && !official;
     }
-    document.querySelectorAll('[data-rd-form]').forEach(f => { f.addEventListener('change', () => refresh(f)); refresh(f); });
+    bastionFresh.each('[data-rd-form]', f => { f.addEventListener('change', () => refresh(f)); refresh(f); });
     // „Zugriff wie bei der Fernwartung“ gilt erst nach dem Speichern, die Felder zeigen es gleich.
     document.querySelector('[data-rd-sync]')?.addEventListener('change', e => {
         const f = e.target.form;
@@ -22,7 +22,7 @@
         box.querySelector('[data-secret-input]').classList.toggle('secret-mask', !on);
         b.setAttribute('aria-pressed', on); b.setAttribute('aria-label', label); b.dataset.tip = label;
     }
-    document.querySelectorAll('.secret-field').forEach(box => {
+    bastionFresh.each('.secret-field', box => {
         const input = box.querySelector('[data-secret-input]');
         box.querySelector('[data-secret-show]').addEventListener('click', e => reveal(box, e.currentTarget.getAttribute('aria-pressed') !== 'true'));
         box.querySelector('[data-secret-copy]').addEventListener('click', async () => {
@@ -32,7 +32,7 @@
     });
 
     // Ausschalten entfernt RustDesk von Geräten, das soll nicht aus Versehen passieren.
-    document.querySelectorAll('[data-rd-form]').forEach(f => {
+    bastionFresh.each('[data-rd-form]', f => {
         const ask = async () => {
             const own = f.elements.own && f.elements.own.value !== 'true';
             return own || f.elements.enabled.checked || !f.dataset.wasOn || await window.bastionConfirm('RustDesk wird auf allen Geräten entfernt, für die diese Regel gilt und auf denen Bastion es installiert hat. Beim Wiedereinschalten musst du es dort neu installieren.', { title: 'RustDesk ausschalten?', ok: 'Ausschalten', danger: true });

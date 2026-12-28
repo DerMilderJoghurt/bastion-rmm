@@ -1,0 +1,126 @@
+@page "/about"
+@model Bastion.Server.Pages.AboutModel
+@using Bastion.Server.About
+@using Bastion.Server.Errors
+@using Bastion.Server.Pages.Settings
+@{
+    var brand = Brand.Texts;
+    var own = Brand.Name != "Bastion RMM";
+    ViewData["Title"] = Brand.About;
+    var tabs = Model.CanErrors ? new SetTabs(HttpContext, "overview", "errors", "components") : new SetTabs(HttpContext, "overview", "components");
+    Microsoft.AspNetCore.Html.IHtmlContent Ico(string path) => new Microsoft.AspNetCore.Html.HtmlString($"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{path}\" /></svg>");
+    const string Trash = "M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3", Eye = "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z", Out = "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",
+        Code = "M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 4l-3 16", Paper = "M5 4h11l3 3v13H5zM9 11h6M9 15h6", Mail = "M3 6h18v12H3zM3 7l9 6 9-6", Phone = "M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z",
+        Globe = "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 2.5 3.8 5.6 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.6-3.8-9s1.3-6.5 3.8-9z";
+}
+@if (Model.Message is { } message) { <div class="notice info" data-toast="ok">@message</div> }
+<div class="admin-main account-page">
+<div class="page-head set-head">
+    <div><h1>@Data(Brand.About)</h1><p>Version, Lizenz, Fehler des Servers und eingesetzte Komponenten.</p></div>
+    <nav class="tabs" data-set-tabs aria-label="Bereiche"><a href="?tab=overview" data-tab="overview" class="@tabs.Active("overview")">Übersicht</a>@if (Model.CanErrors) {<a href="?tab=errors" data-tab="errors" class="@tabs.Active("errors")">Fehler-Protokoll <em>@Model.Errors.Count</em></a>}<a href="?tab=components" data-tab="components" class="@tabs.Active("components")">Komponenten <em>@Model.Parts.Count</em></a></nav>
+</div>
+
+<div data-panel="overview" hidden="@tabs.Closed("overview")">
+<div class="ab-grid">
+    <div class="set-stack">
+        <section class="card set-sec">
+            <header><div><h2>System</h2></div></header>
+            <div class="limit-row"><span><strong>Version</strong></span><span class="ab-v">@AppInfo.Version</span></div>
+            @if (AppInfo.BuiltOn is { } built) { <div class="limit-row"><span><strong>Gebaut am</strong></span><span class="ab-v">@built.ToString("dd.MM.yyyy")</span></div> }
+            <div class="limit-row"><span><strong>Agent-Version</strong><span class="muted fine">Für alle Geräte freigegeben</span></span><span class="ab-v">@(Model.AgentVersion ?? "Noch keine")</span></div>
+            <div class="limit-row"><span><strong>Bastion Connect</strong></span><span class="ab-v">@(Model.ConnectVersion ?? "Nicht dabei")</span></div>
+            <div class="limit-row"><span><strong>Datenbank</strong></span><span class="ab-v">PostgreSQL @Model.Postgres</span></div>
+            <div class="limit-row"><span><strong>Umgebung</strong></span><span class="ab-v">@Data(Model.Platform)</span></div>
+            <div class="limit-row"><span><strong>Gestartet</strong></span><span class="ab-v">@Bastion.Server.Pages.AboutModel.At(Model.StartedUtc)</span></div>
+            <div class="limit-row"><span><strong>Läuft seit</strong></span><span class="ab-v">@Bastion.Server.Pages.AboutModel.Uptime(DateTimeOffset.UtcNow - Model.StartedUtc)</span></div>
+        </section>
+    </div>
+    <div class="set-stack">
+        @if (brand.HasContact)
+        {
+            <section class="card set-sec">
+                <header><div><h2>Kontakt</h2></div></header>
+                @if (brand.Company.Length + brand.Address.Length > 0) { <p class="ab-c">@if (brand.Company.Length > 0) { <strong>@Data(brand.Company)</strong> }@Data(brand.Address)</p> }
+                @if (brand.Email.Length + brand.Phone.Length + brand.Website.Length > 0)
+                {
+                    <p class="ab-l">
+                        @if (brand.Email.Length > 0) { <a href="mailto:@brand.Email">@Ico(Mail)<span>@Data(brand.Email)</span></a> }
+                        @if (brand.Phone.Length > 0) { <a href="tel:@brand.PhoneLink">@Ico(Phone)<span>@Data(brand.Phone)</span></a> }
+                        @if (brand.Website.Length > 0) { <a href="@brand.Website" target="_blank" rel="noopener noreferrer">@Ico(Globe)<span>@Data(brand.WebsiteLabel)</span></a> }
+                    </p>
+                }
+            </section>
+        }
+        <section class="card set-sec">
+            <header><div><h2>Lizenz und Quellcode</h2><p>@if (own) { <span>@($"{Brand.Name} läuft mit Bastion RMM.")</span> <text> </text> }<span>Bastion RMM ist freie Software: Du darfst sie benutzen, ändern und weitergeben.</span></p></div></header>
+            <div class="limit-row"><span><strong>Lizenz</strong></span><span class="ab-v">AGPL-3.0</span></div>
+            <div class="ab-b">
+                <a class="button secondary small" href="@Model.SourceUrl" target="_blank" rel="noopener">@Ico(Code) Quellcode</a>
+                <a class="button secondary small" href="@(Model.SourceFile("LICENSE") ?? "https://www.gnu.org/licenses/agpl-3.0.html")" target="_blank" rel="noopener">@Ico(Paper) Lizenztext</a>
+                @if (Model.SourceFile(Bastion.Server.Languages.Texts.Current.Language.IsGerman ? "CHANGELOG.md" : "CHANGELOG.en.md") is { } news) { <a class="button secondary small" href="@news" target="_blank" rel="noopener">@Ico(Paper) Was ist neu</a> }
+            </div>
+        </section>
+        @if (Model.CanApi)
+        {
+            <section class="card set-sec">
+                <header><div><h2>Für Entwickler</h2><p>Alle Funktionen der Programmierschnittstelle, zum Nachlesen und Ausprobieren.</p></div></header>
+                <div class="ab-b"><a class="button secondary small" href="/api/docs">@Ico(Code) Swagger öffnen</a><a class="button secondary small" href="@Bastion.Server.Api.ApiEndpoints.Document" target="_blank" rel="noopener">@Ico(Paper) openapi.json</a></div>
+            </section>
+        }
+    </div>
+</div>
+</div>
+
+@if (Model.CanErrors)
+{
+<div data-panel="errors" hidden="@tabs.Closed("errors")">
+    <section class="card set-list" data-about-errors>
+        <header><div><h2>Fehler-Protokoll</h2><span class="explain">Hier steht jede Anfrage, die der Server mit einem Fehler beantwortet hat (Status 400 bis 599), und jeder Absturz im Programm. Nicht dabei sind 401 (nicht angemeldet) und 404 (Adresse gibt es nicht), die kommen ständig vor. Kennwörter, Tokens und Schlüssel werden vor dem Speichern unkenntlich gemacht.</span>
+            <p>@if (Model.Errors.Count == 1) { <text>1 Eintrag.</text> } else { @($"{Model.Errors.Count} Einträge.") } <span>@($"Bei mehr als {ErrorLog.Max} fällt der älteste heraus. Gleiche Fehler stehen in einer Zeile.")</span></p></div>
+            @if (Model.Errors.Count > 0)
+            {
+                <div class="head-actions"><form method="post" asp-page-handler="ClearErrors" class="inline-form" data-no-draft data-ask="Alle Einträge im Fehler-Protokoll löschen? Das lässt sich nicht rückgängig machen."><button type="submit" class="button secondary small danger-text">@Ico(Trash) Alle löschen</button></form></div>
+            }</header>
+        @if (Model.Errors.Count == 0) { <p class="empty flat">Zurzeit steht hier nichts. Geht auf dem Server etwas schief, erscheint es hier von selbst.</p> }
+        else
+        {
+            <div class="table-scroll"><table class="devices ab-errors" data-cols="about-errors" data-paged="about-errors" data-bulk="Eintrag|Einträge">
+                <thead><tr><th class="sel"></th><th>Was ist passiert</th><th>Status</th><th>Adresse</th><th>Von</th><th class="num">Anzahl</th><th>Zuletzt</th><th data-filter="off"></th></tr></thead>
+                <tbody>
+                @foreach (var e in Model.Errors)
+                {
+                    <tr data-error="@e.Id" data-fresh-key="@e.Id"><td class="sel"></td>
+                        <td data-filter="@e.Title" class="wrap"><strong>@e.Title</strong>@if (e.Cause.Length > 0) { <div class="muted fine">@e.Cause</div> }</td>
+                        <td data-filter="@e.Label"><span class="badge @e.Badge">@e.Label</span></td>
+                        <td data-filter="@e.Place" class="wrap"><span class="mono ab-a">@e.Place</span><div class="muted fine">@e.Way</div></td>
+                        <td data-filter="@(e.Who.FirstOrDefault()?.Label ?? "–")">@if (e.Who.Count == 0) { <text>–</text> } else if (e.Who[0].Href is { } href) { <a class="plain" href="@href">@Data(e.Who[0].Label)</a> } else { <span>@e.Who[0].Label</span> }@if (e.Who.Count > 1) { <div class="muted fine">@(e.Who.Count == 2 ? "und 1 weiterer" : $"und {e.Who.Count - 1} weitere")</div> }</td>
+                        <td class="num" data-sort="@e.Count">@Numbers.Here(e.Count)</td>
+                        <td class="nowrap" data-sort="@e.LastUtc.ToUnixTimeSeconds()" data-filter="@e.LastUtc.ToLocalTime().ToString("dd.MM.yyyy")">@e.LastAt</td>
+                        <td class="live-actions"><button type="button" class="icon-button" data-error-open aria-label="Einzelheiten" data-tip="Einzelheiten">@Ico(Eye)</button><form method="post" asp-page-handler="DeleteError" class="inline-form" data-no-draft data-bulk-name="@e.Title" data-ask="@($"Eintrag „{e.Title}“ löschen?")"><input type="hidden" name="id" value="@e.Id" /><button type="submit" class="icon-button danger" aria-label="Löschen" data-tip="Löschen">@Ico(Trash)</button></form></td></tr>
+                }
+                </tbody>
+            </table></div>
+        }
+    </section>
+</div>
+}
+
+<div data-panel="components" hidden="@tabs.Closed("components")">
+    <section class="card set-list" data-about-parts>
+        <header><div><h2>Eingesetzte Komponenten</h2><p>Programme, Bibliotheken und Daten von anderen, die in Bastion stecken. Die Liste entsteht bei jedem Bau neu.</p></div>
+            <div class="al-views" role="group" aria-label="Bereich"><button type="button" class="on" data-group="" aria-pressed="true">Alle</button>@foreach (var (key, label) in Components.Groups) {<button type="button" data-group="@key" aria-pressed="false">@label</button>}</div></header>
+        <div class="table-scroll"><table class="devices" data-cols="about-parts">
+            <thead><tr><th>Komponente</th><th>Version</th><th>Bereich</th><th>Verwendung</th><th>Lizenz</th><th data-filter="off"></th></tr></thead>
+            <tbody>
+            @foreach (var c in Model.Parts)
+            {
+                <tr data-part="@c.Group" data-fresh-key="@c.Group/@c.Name"><td data-filter="@c.Name"><strong>@c.Name</strong></td><td class="nowrap">@(c.Version.Length > 0 ? c.Version : "–")</td><td>@c.Area</td><td class="wrap">@c.Use</td><td><span class="badge outline nowrap">@c.License</span></td>
+                    <td class="live-actions"><a class="icon-button" href="@c.Url" target="_blank" rel="noopener noreferrer" aria-label="Seite des Projekts" data-tip="Seite des Projekts">@Ico(Out)</a></td></tr>
+            }
+            </tbody>
+        </table></div>
+    </section>
+</div>
+</div>
+<script src="~/js/about.js" asp-append-version="true"></script>
+<script src="~/js/set-page.js" asp-append-version="true"></script>

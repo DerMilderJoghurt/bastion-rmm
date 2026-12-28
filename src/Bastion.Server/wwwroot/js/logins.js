@@ -22,7 +22,7 @@
                 },
             }],
         });
-        for (const row of table.tBodies[0].rows) row.querySelector('.sel').replaceChildren(...bulk.cell(row.dataset.id, row.dataset.name, row).childNodes);
+        bastionFresh.each(table.tBodies[0], 'tr[data-id]', row => row.querySelector('.sel').replaceChildren(...bulk.cell(row.dataset.id, row.dataset.name, row).childNodes));
     }
     const dialog = document.querySelector('[data-block-dialog]');
     document.addEventListener('click', e => {

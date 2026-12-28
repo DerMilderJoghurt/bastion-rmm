@@ -1,3 +1,4 @@
+using Bastion.Server.Pages;
 using Bastion.Server.Pages.Settings;
 using P = Bastion.Server.Users.Permissions;
 
@@ -83,6 +84,13 @@ public static partial class Operations
 
     private static IEnumerable<Operation> ForServer() =>
     [
+        Page("GET", "/about", "server_about", TagServer, "Version, Laufzeit, Kontakt und Lizenz von Bastion", "/About").Show<AboutModel>(m => new { product = "Bastion RMM", brand = m.Brand.Name, version = AppInfo.Version, builtOn = AppInfo.BuiltOn,
+            agentVersion = m.AgentVersion, connectVersion = m.ConnectVersion, postgres = m.Postgres, platform = m.Platform, startedUtc = m.StartedUtc, license = "AGPL-3.0", sourceUrl = m.SourceUrl, contact = m.Brand.Texts is var t && t.HasContact ? new { name = t.Company, address = t.Address, email = t.Email, phone = t.Phone, url = t.Website } : null }),
+        Page("GET", "/about/components", "list_components", TagServer, "Programme, Bibliotheken und Daten von anderen, mit Version und Lizenz", "/About", "Components"),
+        Page("GET", "/server/errors", "list_server_errors", TagServer, "Fehler-Protokoll des Servers, höchstens 100 Einträge, gleiche Fehler in einem", "/About", "Errors").Needs(P.ErrorsView),
+        Page("GET", "/server/errors/{id}", "get_server_error", TagServer, "Ein Eintrag aus dem Fehler-Protokoll mit Erklärung und technischen Angaben", "/About", "Error").Needs(P.ErrorsView).Hint("Zugangsdaten sind unkenntlich."),
+        Page("DELETE", "/server/errors/{id}", "delete_server_error", TagServer, "Eintrag aus dem Fehler-Protokoll löschen", "/About", "DeleteError").Needs(P.ErrorsView).Risky(),
+        Page("DELETE", "/server/errors", "clear_server_errors", TagServer, "Fehler-Protokoll leeren", "/About", "ClearErrors").Needs(P.ErrorsView).Risky(),
         Page("GET", "/server", "server_status", TagServer, "Version, Sicherungen, freier Platz und gefundene Updates", "/Settings/Maintenance").Needs(P.SystemMaintain).Show<MaintenanceModel>(m => new { version = AppInfo.Version, freeBytes = m.Free, busy = m.Busy, updates = m.Report, canUpdate = m.Docker.Ready, update = m.Update, restore = m.Restore }),
         Route("GET", "/server/backups", "list_backups", TagServer, "Sicherungen von Bastion und der laufende Auftrag", "/api/maintenance/").Needs(P.SystemMaintain),
         Route("POST", "/server/backups", "create_backup", TagServer, "Bastion jetzt sichern", "/api/maintenance/backups").Needs(P.SystemMaintain).Hint("Das Kennwort braucht man zum Einspielen, Bastion speichert es nicht. „password2“ wiederholt es."),

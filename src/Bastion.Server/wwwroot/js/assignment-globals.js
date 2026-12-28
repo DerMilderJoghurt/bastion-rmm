@@ -1,4 +1,4 @@
-// Einstellungen → Globale Ausnahmen (ab 0.70.2): Ausnahmen für alle Zuweisungen und Check-Pakete, je Ausnahme mit zwei Schaltern (ab 0.77.0).
+// Zuweisungen → Globale Ausnahmen (ab 0.70.2, bis 0.97.2 in den Einstellungen): Ausnahmen für alle Zuweisungen und Check-Pakete, je Ausnahme mit zwei Schaltern (ab 0.77.0).
 // Gespeichert wird mit der Leiste unten (set-page.js).
 (() => {
     'use strict';

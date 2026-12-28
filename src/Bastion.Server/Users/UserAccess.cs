@@ -37,13 +37,13 @@ public sealed class UserAccess(IHttpContextAccessor http, BastionDbContext db)
         return _access;
     }
 
-    private (int PageSize, RemotePrefs Prefs, string? Tables, bool Hidden, bool QuietRuns, bool LongTables)? _profile;
+    private (int PageSize, RemotePrefs Prefs, string? Tables, bool Hidden, bool QuietRuns, bool LongTables, bool OneRowTabs)? _profile;
 
-    private async Task<(int PageSize, RemotePrefs Prefs, string? Tables, bool Hidden, bool QuietRuns, bool LongTables)> GetProfileAsync(CancellationToken ct)
+    private async Task<(int PageSize, RemotePrefs Prefs, string? Tables, bool Hidden, bool QuietRuns, bool LongTables, bool OneRowTabs)> GetProfileAsync(CancellationToken ct)
     {
         if (_profile is { } known) return known;
-        var row = UserId is { } id ? await db.Users.AsNoTracking().Where(u => u.Id == id).Select(u => new { u.PageSize, u.RemotePrefsJson, u.TableLayoutsJson, u.ShowHiddenFiles, u.QuietRuns, u.LongTables }).FirstOrDefaultAsync(ct) : null;
-        var profile = (row is null ? PageSizes.Default : PageSizes.Clean(row.PageSize), RemotePrefs.Parse(row?.RemotePrefsJson) ?? new(), row?.TableLayoutsJson, row?.ShowHiddenFiles ?? false, row?.QuietRuns ?? false, row?.LongTables ?? false);
+        var row = UserId is { } id ? await db.Users.AsNoTracking().Where(u => u.Id == id).Select(u => new { u.PageSize, u.RemotePrefsJson, u.TableLayoutsJson, u.ShowHiddenFiles, u.QuietRuns, u.LongTables, u.OneRowTabs }).FirstOrDefaultAsync(ct) : null;
+        var profile = (row is null ? PageSizes.Default : PageSizes.Clean(row.PageSize), RemotePrefs.Parse(row?.RemotePrefsJson) ?? new(), row?.TableLayoutsJson, row?.ShowHiddenFiles ?? false, row?.QuietRuns ?? false, row?.LongTables ?? false, row?.OneRowTabs ?? true);
         _profile = profile;
         return profile;
     }
@@ -62,6 +62,9 @@ public sealed class UserAccess(IHttpContextAccessor http, BastionDbContext db)
 
     /// <summary>Tabellen in voller Länge statt bis zum unteren Fensterrand (ab 0.79.0), siehe fit.js.</summary>
     public async Task<bool> GetLongTablesAsync(CancellationToken ct = default) => (await GetProfileAsync(ct)).LongTables;
+
+    /// <summary>true = alle Reiter bei Geräten und Kunden in einer Zeile, false = der Rest unter „Mehr“ (ab 0.98.0), siehe tab-row.js.</summary>
+    public async Task<bool> GetOneRowTabsAsync(CancellationToken ct = default) => (await GetProfileAsync(ct)).OneRowTabs;
 
     /// <summary>Einstellungen der Fernwartung aus dem Profil, auch wo Fernwartung, Shell und „URL im Agentennetz“ aufgehen (ab 0.67.0).</summary>
     public async Task<RemotePrefs> GetRemotePrefsAsync(CancellationToken ct = default) => (await GetProfileAsync(ct)).Prefs;

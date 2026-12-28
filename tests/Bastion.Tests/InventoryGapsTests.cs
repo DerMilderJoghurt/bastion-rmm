@@ -102,4 +102,14 @@ public class InventoryGapsTests
         Assert.True(Gaps.Watch(() => Bastion.Agent.Platform.Inventory.SystemTool.Run("/bin/sh", "-c", "echo halb; kill -TERM $$")).Gap);
         Assert.Equal(("ganz\n", false), Gaps.Watch(() => Bastion.Agent.Platform.Inventory.SystemTool.Run("/bin/sh", "-c", "echo ganz; exit 3")));
     }
+
+    /// <summary>Kurz nach dem Start hat Windows zu manchem Fehler keinen Text. Im Log stand dann „noch einmal ()“.</summary>
+    [Fact]
+    public void Reason_is_never_empty()
+    {
+        Assert.Equal("Zugriff verweigert", Gaps.Reason(new UnauthorizedAccessException(" Zugriff verweigert\0")));
+        Assert.Equal("UnauthorizedAccessException, 0x80070005", Gaps.Reason(new UnauthorizedAccessException("")));
+        Assert.Equal("COMException, 0x800706BA", Gaps.Reason(new InvalidOperationException("", new System.Runtime.InteropServices.COMException("", unchecked((int)0x800706BA)))));
+        Assert.Equal("innen", Gaps.Reason(new InvalidOperationException("außen", new Exception("innen"))));
+    }
 }

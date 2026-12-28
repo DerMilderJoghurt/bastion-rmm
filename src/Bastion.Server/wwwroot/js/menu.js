@@ -72,6 +72,80 @@
             items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
         }
     });
-    window.addEventListener('scroll', closeMenu, true);
+    // Zu geht es nur, wenn jemand selbst scrollt. Wird die Seite im Hintergrund aktualisiert, bleibt es offen, auch wenn sich dabei etwas verschiebt (ab 0.98.0).
+    let turned = 0;
+    for (const type of ['wheel', 'touchmove']) window.addEventListener(type, () => { turned = Date.now(); }, { capture: true, passive: true });
+    window.addEventListener('scroll', () => { if (Date.now() - turned < 1000) closeMenu(); }, true);
     window.addEventListener('blur', closeMenu);
+})();
+
+// Untermenüs in den Menüs der Seiten (ab 0.98.0). Aufbau: .menu-sub mit einem Knopf data-menu-sub und der Liste .menu-sub-list, die Einträge sind ganz gewöhnliche.
+// Neben dem Menü ist auf dem Handy kein Platz, dort klappt die Liste darunter auf (site.css).
+(() => {
+    'use strict';
+    const narrow = matchMedia('(max-width: 720px)');
+    let open = null, timer = 0;
+    const listOf = b => b.parentElement.querySelector('.menu-sub-list'), usable = '.menu-item:not([disabled]):not(.disabled)';
+    function shut() {
+        clearTimeout(timer);
+        if (!open) return;
+        open.setAttribute('aria-expanded', 'false'); open.classList.remove('open');
+        const list = listOf(open);
+        list?.classList.remove('open'); list?.removeAttribute('style');
+        open = null;
+    }
+    function unfold(b, focus) {
+        if (open !== b) {
+            shut(); open = b;
+            const list = listOf(b);
+            b.classList.add('open'); b.setAttribute('aria-expanded', 'true'); list.classList.add('open');
+            if (!narrow.matches) {
+                const r = b.getBoundingClientRect(), w = list.offsetWidth, h = list.offsetHeight, right = r.right + 8;
+                list.style.left = `${Math.max(4, right + w > innerWidth - 4 ? r.left - w - 8 : right)}px`;
+                list.style.top = `${Math.max(4, Math.min(r.top - 6, innerHeight - h - 4))}px`;
+            }
+        }
+        if (focus) listOf(b).querySelector(usable)?.focus();
+    }
+    document.addEventListener('mouseover', e => {
+        const menu = e.target.closest?.('details.menu[open]');
+        if (!menu || narrow.matches || !menu.querySelector('[data-menu-sub]')) return;
+        clearTimeout(timer);
+        if (e.target.closest('.menu-sub-list')) return;
+        const item = e.target.closest('.menu-item');
+        // Kurz warten, sonst klappt das Untermenü auf dem schrägen Weg dorthin wieder zu.
+        if (item) timer = setTimeout(() => item.matches('[data-menu-sub]') ? unfold(item) : shut(), 140);
+    });
+    document.addEventListener('click', e => {
+        const b = e.target.closest?.('[data-menu-sub]');
+        if (b) { clearTimeout(timer); if (open === b && narrow.matches) shut(); else unfold(b, e.detail === 0); }
+        else if (open && !e.target.closest?.('.menu-sub-list')) shut();
+    });
+    // Geht das Menü zu, geht auch sein Untermenü zu.
+    // Ein Menü, dessen Knopf am Rand steht (am Handy oft), rückt so weit, dass es ganz im Fenster bleibt.
+    document.addEventListener('toggle', e => {
+        const list = e.target.matches?.('details.menu') && e.target.open && e.target.querySelector(':scope > .menu-list');
+        if (!list) return;
+        list.style.marginLeft = list.style.marginRight = '';
+        const box = list.getBoundingClientRect(), wide = document.documentElement.clientWidth;
+        const by = box.left < 8 ? 8 - box.left : box.right > wide - 8 ? Math.max(8 - box.left, wide - 8 - box.right) : 0;
+        if (by) { list.style.marginLeft = `${Math.round(by)}px`; list.style.marginRight = `${-Math.round(by)}px`; }
+    }, true);
+    document.addEventListener('toggle', e => { if (open && e.target.matches?.('details.menu') && !e.target.open && e.target.contains(open)) shut(); }, true);
+    document.addEventListener('scroll', e => { if (open && !narrow.matches && !listOf(open)?.contains(e.target)) shut(); }, true);
+    addEventListener('resize', shut);
+    document.addEventListener('keydown', e => {
+        const at = document.activeElement, menu = at?.closest?.('details.menu[open]');
+        if (!menu?.querySelector('[data-menu-sub]')) return;
+        const list = at.closest('.menu-sub-list.open');
+        if (e.key === 'ArrowRight' && at.matches('[data-menu-sub]')) { e.preventDefault(); unfold(at, true); }
+        else if ((e.key === 'ArrowLeft' || e.key === 'Escape') && list && open) { e.preventDefault(); e.stopPropagation(); const b = open; shut(); b.focus(); }
+        else if (e.key === 'Escape') { menu.open = false; menu.querySelector('summary').focus(); }
+        else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            const items = [...(list || menu).querySelectorAll(usable)].filter(i => i.offsetParent && (list || !i.closest('.menu-sub-list.open')));
+            const i = items.indexOf(at), step = e.key === 'ArrowDown' ? 1 : -1;
+            items[i < 0 ? 0 : (i + step + items.length) % items.length]?.focus();
+        }
+    }, true);
 })();

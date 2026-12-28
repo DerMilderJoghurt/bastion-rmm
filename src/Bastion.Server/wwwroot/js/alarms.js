@@ -317,9 +317,9 @@
         const r = started(foot.per()) ?? await C.get(url('Data', { per: foot.per() }));
         if (mine !== ticket) return;
         box.classList.remove('loading');
-        if (!r.rows) { if (!quiet) window.bastionToast(r.message || 'Die Alarme konnten nicht geladen werden.', 'error'); return; }
+        if (!r.rows) { if (!quiet) window.bastionToast(r.message || 'Die Alarme konnten nicht geladen werden.', 'error'); return false; }
         const text = JSON.stringify(r);
-        if (quiet === 'poll' && text === seen) return;
+        if (quiet === 'poll' && (text === seen || bastionFresh.busy())) return;
         seen = text; answer = r; draw();
     }
 
@@ -334,5 +334,5 @@
         apply: s => { params = new URLSearchParams(String(s?.query || '')); params.delete('handler'); params.set('view', view()); remember({ view: view() }); build(); fill(); load(); },
     });
     load();
-    setInterval(() => { if (!document.hidden && !running.size && !document.querySelector('.pk-pop, dialog[open], .ctx-menu:not([hidden])')) load('poll'); }, 20000);
+    bastionFresh.every(() => load('poll'), { busy: () => running.size });
 })();

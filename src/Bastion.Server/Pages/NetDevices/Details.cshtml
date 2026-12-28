@@ -11,7 +11,7 @@
     var router = Model.Data?.Tr064;
     var interfaces = Model.Data?.Interfaces ?? [];
     var kind = NetworkDeviceKinds.Find(d.Kind);
-    var confirm = Bastion.Server.Pages.Devices.DetailsModel.ConfirmWord;
+    var confirm = Bastion.Server.Pages.Devices.DetailsModel.ShownWord;
     // Von einer Regel gesperrte Funktionen, popup.js graut die Knöpfe aus.
     var locks = Texts.JsonExact(link.Acts.Select(a => a.Split('=', 2)).Where(a => a.Length == 2).ToDictionary(a => a[0], a => a[1]));
     string Local(DateTimeOffset? t) => t?.ToLocalTime().ToString("dd.MM.yyyy, HH:mm") ?? "–";

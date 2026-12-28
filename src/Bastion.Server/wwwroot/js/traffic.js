@@ -12,15 +12,15 @@
     const unitOf = max => Units.find(([size]) => max >= size) ?? Units[3];
     const rate = bits => { const [size, unit] = unitOf(bits); return `${(bits / size).toLocaleString(bastionLang.numbers, { maximumFractionDigits: size >= 1e6 ? 1 : 0 })} ${unit}`; };
     let data = null, asked = 0;
-    async function traffic() {
+    async function traffic(quiet) {
         if (!chart || page.hidden) return;
         const mine = ++asked;
         try {
             const r = await fetch(`${base}&index=${$('[data-net-interface]').value}&hours=${$('[data-net-hours]').value}`, { cache: 'no-store' });
             if (!r.ok || r.redirected || mine !== asked) return;
             data = await r.json();
-        } catch { return; }
-        if (mine === asked) draw();
+        } catch { return quiet === true ? false : undefined; }
+        if (mine === asked && !(bastionFresh.same(chart, data.points) && quiet === true)) draw();
     }
     function draw() {
         const svg = chart.querySelector('svg'), tip = chart.querySelector('.chart-tip'), empty = $('[data-net-empty]'), points = data.points, long = data.to - data.from > 36 * 3600000;
@@ -75,5 +75,7 @@
         addEventListener('resize', () => { clearTimeout(resize); resize = setTimeout(() => { if (data) draw(); }, 150); });
         traffic();
         window.bastionTraffic = traffic;
+        // Wer gerade einen Wert abliest, behält ihn vor Augen.
+        bastionFresh.every(() => traffic(true), { seconds: 30, busy: () => chart.matches(':hover') });
     }
 })();

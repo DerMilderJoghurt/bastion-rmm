@@ -106,7 +106,7 @@ var registry = struct {
 	complete  bool
 	refresh   []func()
 	update    []func(ctx context.Context) (func(), bool)
-	uninstall []func()
+	uninstall []func() error
 }{actions: map[string]Action{}, channels: map[string]Session{}, messages: map[string]Message{}, areas: map[string]Collector{}, sections: map[string]Section{}, health: map[string]Collector{}}
 
 func register[T any](to map[string]T, name string, what T) {
@@ -182,8 +182,8 @@ func OnBeforeUpdate(run func(ctx context.Context) (release func(), ok bool)) {
 }
 
 // OnUninstall läuft beim Entfernen des Agents, wenn der Dienst schon steht und bevor seine Dateien verschwinden, für alles, was außerhalb
-// seiner Ordner angelegt wurde. Eine Verbindung zum Server gibt es dann nicht mehr.
-func OnUninstall(run func()) {
+// seiner Ordner angelegt wurde. Eine Verbindung zum Server gibt es dann nicht mehr. Ein Fehler steht danach in Bastion am Gerät.
+func OnUninstall(run func() error) {
 	registry.Lock()
 	defer registry.Unlock()
 	registry.uninstall = append(registry.uninstall, run)
@@ -242,7 +242,9 @@ func Uninstall() (failed []string) {
 					failed = append(failed, fmt.Sprint(r))
 				}
 			}()
-			run()
+			if err := run(); err != nil {
+				failed = append(failed, err.Error())
+			}
 		}()
 	}
 	return failed

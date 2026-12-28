@@ -22,7 +22,7 @@ public class WideSearchTests
             foreach (Match m in Regex.Matches(text, @"<partial name=""(_\w+)""")) if (Path.Combine(folder, m.Groups[1].Value + ".cshtml") is var part && File.Exists(part)) text += File.ReadAllText(part);
             return text;
         }
-        var pages = Directory.EnumerateFiles(folder, "*.cshtml").Select(Load).Select(t => (Path: Regex.Match(t, @"^@page ""([^""]+)""").Groups[1].Value, Text: t)).Where(p => p.Path.Length > 0).ToLookup(p => p.Path, p => p.Text);
+        var pages = Directory.EnumerateFiles(folder, "*.cshtml").Concat(Directory.EnumerateFiles(Path.Combine(folder, "..", "Users"), "*.cshtml")).Select(Load).Select(t => (Path: Regex.Match(t, @"^@page ""([^""]+)""").Groups[1].Value, Text: t)).Where(p => p.Path.Length > 0).ToLookup(p => p.Path, p => p.Text);
         // „#…“ öffnet auf seiner Seite einen Dialog, dann muss ein Skript die Sprungmarke kennen.
         var scripts = string.Concat(Directory.EnumerateFiles(Path.Combine(root, "src", "Bastion.Server", "wwwroot", "js"), "*.js").Select(File.ReadAllText));
         var missing = Index.All.Where(s => s.Control.StartsWith('#') ? !scripts.Contains($"'{s.Control}'", StringComparison.Ordinal) : pages[s.Path.Split('?')[0]].FirstOrDefault() is not { } page

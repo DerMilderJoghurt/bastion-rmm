@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -96,7 +98,16 @@ func install(server, token, thumbprint, dir string, force bool) error {
 	state := c.loadState()
 	existed := tool.Exists(p.program) && service.exists()
 	sameServer := state != nil && sameAddress(state.ServerURL, base.String())
-	if !force && existed && sameServer && hexOnly(old.ServerCertificateThumbprint) == thumbprint {
+	fresh := false
+	if sameServer {
+		if fresh, err = forgotten(state, base, thumbprint); err != nil {
+			return failed(exitFailed, "%v", err)
+		}
+		if fresh {
+			fmt.Println("Der bisherige Eintrag dieses Geräts ist in Bastion gelöscht. Der Agent wird neu angemeldet.")
+		}
+	}
+	if !force && !fresh && existed && sameServer && hexOnly(old.ServerCertificateThumbprint) == thumbprint {
 		if otherInstance(c) != 0 {
 			fmt.Println("Der Bastion Agent ist schon installiert und läuft. Nichts zu tun.")
 			return nil
@@ -120,9 +131,9 @@ func install(server, token, thumbprint, dir string, force bool) error {
 	if existed {
 		removeGuard(p) // sonst startet er den Agent mitten im Austausch. Der neue Agent legt ihn wieder an.
 	}
-	moving := state != nil && !sameServer
+	moving := state != nil && (fresh || !sameServer)
 	err = func() error {
-		fresh := p.program + ".new"
+		staged := p.program + ".new"
 		if err := os.MkdirAll(filepath.Dir(p.program), 0o755); err != nil {
 			return err
 		}
@@ -131,11 +142,11 @@ func install(server, token, thumbprint, dir string, force bool) error {
 			return err
 		}
 		defer self.Close()
-		if err := writeProgram(self, fresh); err != nil {
+		if err := writeProgram(self, staged); err != nil {
 			return fmt.Errorf("Das Programm ließ sich nicht nach %s kopieren: %w", filepath.Dir(p.program), err)
 		}
-		if text, err := tool.Output(time.Minute, fresh, "version"); err != nil || strings.TrimSpace(text) != version {
-			os.Remove(fresh)
+		if text, err := tool.Output(time.Minute, staged, "version"); err != nil || strings.TrimSpace(text) != version {
+			os.Remove(staged)
 			return fmt.Errorf("Das Programm startet in %s nicht (%v). Mit --dir geht ein anderer Ordner.", filepath.Dir(p.program), err)
 		}
 		if err := os.MkdirAll(p.data, 0o700); err != nil {
@@ -150,10 +161,10 @@ func install(server, token, thumbprint, dir string, force bool) error {
 		}
 		c.AllowInsecureHTTP, c.ServerCertificateThumbprint, c.LogDirectory = fields.AllowInsecureHTTP, thumbprint, fields.LogDirectory
 		if moving {
-			os.Remove(c.path("state.json")) // gilt nur für den bisherigen Server
+			os.Remove(c.path("state.json")) // gilt nur für den bisherigen Server oder ein gelöschtes Gerät
 		}
 		c.confirmUpdate()
-		if err := os.Rename(fresh, p.program); err != nil {
+		if err := os.Rename(staged, p.program); err != nil {
 			return err
 		}
 		if fields.ProgramCopy != "" {
@@ -200,6 +211,32 @@ func install(server, token, thumbprint, dir string, force bool) error {
 		return failed(code, "Der Server hat das Installations-Token abgelehnt. Bitte in Bastion ein neues erzeugen.")
 	}
 	return failed(code, "Der Agent %s hat sich in zwei Minuten nicht mit %s verbunden. %s Log: %s", version, base, problem, c.logFolder())
+}
+
+// forgotten: Der Kunde oder Standort des alten Agents wurde gelöscht. Mit seinen Zugangsdaten würde er sich gleich wieder deinstallieren.
+// Ist der Server nicht erreichbar oder älter, geht es weiter wie bisher.
+func forgotten(state *agentState, base *url.URL, thumbprint string) (bool, error) {
+	ctx, stop := context.WithTimeout(context.Background(), time.Minute)
+	defer stop()
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(base.String(), "/")+reinstallPath, nil)
+	if err != nil {
+		return false, nil
+	}
+	request.Header.Set("X-Bastion-Agent-Id", state.AgentID)
+	request.Header.Set("X-Bastion-Agent-Secret", state.AgentSecret)
+	response, err := (&config{AllowInsecureHTTP: base.Scheme == "http", ServerCertificateThumbprint: thumbprint}).client().Do(request)
+	if err != nil {
+		return false, nil
+	}
+	defer response.Body.Close()
+	answer, _ := io.ReadAll(io.LimitReader(response.Body, 64))
+	if response.StatusCode != http.StatusOK {
+		return false, nil
+	}
+	if string(answer) == "busy" {
+		return false, errors.New("Der bisherige Agent deinstalliert sich gerade. Bitte in ein paar Minuten noch einmal versuchen.")
+	}
+	return string(answer) == "removed", nil
 }
 
 func sameAddress(a, b string) bool {
@@ -316,6 +353,7 @@ func (p *place) forget() { os.Remove(p.program + ".setup-old") }
 func uninstallCommand(c *config, args []string) int {
 	set := flag.NewFlagSet("uninstall", flag.ContinueOnError)
 	yes := set.Bool("yes", false, "ohne Rückfrage")
+	wait := set.Bool("report", false, "")
 	if set.Parse(args) != nil {
 		return exitUsage
 	}
@@ -330,30 +368,45 @@ func uninstallCommand(c *config, args []string) int {
 	ignoreHangup()
 	leaveGroup()
 	p := placeOf(c)
+	ticket := c.loadRemoval()
 	_ = os.WriteFile(c.path(uninstallMark), nil, 0o600) // daran erkennt der endende Agent, was er dem Server meldet
 	c.confirmUpdate()                                   // sonst holt der Wächter eines eben installierten Updates den Agent zurück
 	service := p.service()
 	removeGuard(p) // zuerst, sonst startet er den Agent wieder
 	service.stop()
 	stopProcess(supervisor(c), 15*time.Second)
-	stopProcess(otherInstance(c), 10*time.Second)
+	pid := otherInstance(c)
+	stopProcess(pid, 10*time.Second)
 	service.remove()
+	var others []removalLeft
 	for _, reason := range feature.Uninstall() {
 		fmt.Fprintln(os.Stderr, "Beim Aufräumen ging etwas schief: "+reason)
+		others = append(others, removalLeft{leftOther, reason})
 	}
 	p.removeFiles()
-	var left []string
-	for _, path := range append(service.paths(), p.program, p.data) {
-		if tool.Exists(path) && !service.shared(path) {
-			left = append(left, path)
+	left, log := p.remains(service, pid)
+	code := 0
+	if len(left) > 0 {
+		names := make([]string, len(left))
+		for i, l := range left {
+			names[i] = l.Detail
+		}
+		fmt.Fprintln(os.Stderr, "Nicht alles ließ sich entfernen: "+strings.Join(append(names, log...), ", "))
+		code = 1
+	} else {
+		fmt.Println("Der Bastion Agent ist restlos entfernt.")
+	}
+	if ticket != nil {
+		// Von Hand gestartet soll niemand lange auf einen Server warten, den es vielleicht nicht mehr gibt.
+		patience := 10 * time.Second
+		if *wait {
+			patience = 30 * time.Minute
+		}
+		if err := ticket.report(c, append(left, others...), &code, log, patience); err != nil {
+			fmt.Fprintln(os.Stderr, "Bastion ließ sich das Ergebnis nicht melden: "+err.Error())
 		}
 	}
-	if len(left) > 0 {
-		fmt.Fprintln(os.Stderr, "Nicht alles ließ sich entfernen: "+strings.Join(left, ", "))
-		return 1
-	}
-	fmt.Println("Der Bastion Agent ist restlos entfernt.")
-	return 0
+	return code
 }
 
 func confirmed(question string) bool {
@@ -369,12 +422,20 @@ func confirmed(question string) bool {
 	return n > 0 && strings.ContainsRune("jJyY", rune(answer[0]))
 }
 
+// removesItself: Der Agent läuft als installierter Dienst und kann sich selbst entfernen.
+func removesItself(c *config) bool {
+	return filepath.Base(c.program()) == programName && installedService(c).exists()
+}
+
 func startUninstall(c *config) error {
 	c.confirmUpdate()
 	if system() == "homeassistant" {
-		return haRemove(c)
+		if err := os.Remove(c.path("state.json")); err != nil {
+			return err
+		}
+		return haRemove()
 	}
-	if filepath.Base(c.program()) != programName || !installedService(c).exists() {
+	if !removesItself(c) {
 		logs.Warn("Agent", "Der Agent läuft nicht als installierter Dienst, nur die Zugangsdaten sind gelöscht")
 		return os.Remove(c.path("state.json"))
 	}

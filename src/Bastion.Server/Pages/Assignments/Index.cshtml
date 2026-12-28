@@ -19,7 +19,6 @@
     @if (Model.CanEdit)
     {
         <div class="head-actions">
-            <a class="button ghost" href="/settings/assignments">Globale Ausnahmen</a>
             <button type="button" class="button secondary" data-asg-import>@Html.Raw(Ico("M12 15V4M7 9l5-5 5 5M5 20h14")) Importieren</button>
             <input type="file" accept=".json,application/json" data-asg-file hidden />
             <button type="button" class="button" data-asg-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neue Zuweisung</button>
@@ -75,7 +74,7 @@
                     <td class="num" data-value="@r.Devices"><button type="button" class="link-button" data-asg-act="devices" data-tip="Betroffene Geräte anzeigen">@r.Devices</button></td>
                     <td>@if (r.Then.Length == 0) { <span class="muted">—</span> } else { @r.Then }</td>
                     <td>@if (r.Tags.Count == 0) { <span class="muted">—</span> } @foreach (var tag in r.Tags) { <span class="tag" data-tag-name="@tag">@Data(tag)</span> }</td>
-                    <td>@if (r.Uses == 0) { <span class="muted">—</span> } else { <span class="badge info">@r.Uses</span> }</td>
+                    <td data-value="@r.Uses">@if (r.Uses == 0) { <span class="muted">—</span> } else { <a class="badge info" href="/assignments/@r.Id#usage" data-tip="@r.Where">@r.Uses</a> }</td>
                     <td data-value="@(r.Active ? "Aktiv" : "Inaktiv")"><label class="asg-switch small"><input type="checkbox" role="switch" data-asg-on checked="@r.Active" disabled="@(!Model.CanEdit)" aria-label="Zuweisung ein- oder ausschalten" /><span class="asg-switch-track"></span></label></td>
                     <td class="asg-actions">
                         @if (Model.CanEdit)

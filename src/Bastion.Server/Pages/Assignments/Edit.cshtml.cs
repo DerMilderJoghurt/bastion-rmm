@@ -24,8 +24,10 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, Condit
     public bool CanEdit { get; private set; }
     public bool IsGlobal { get; private set; }
     public bool CanScan { get; private set; }
-    /// <summary>Andere Zuweisungen, die nach dieser fragen.</summary>
-    public IReadOnlyList<AssignmentUse> Uses { get; private set; } = [];
+    /// <summary>Wo diese Zuweisung verwendet wird, nach Art.</summary>
+    public IReadOnlyList<UseGroup> UsedIn { get; private set; } = [];
+    /// <summary>Zuweisungen, die von allen abhängen, also auch von dieser.</summary>
+    public IReadOnlyList<AssignmentUse> Loose { get; private set; } = [];
     /// <summary>Zuweisungen, nach denen diese selbst fragt.</summary>
     public IReadOnlyList<AssignmentUse> Used { get; private set; } = [];
     public AssignmentPilot? Pilot { get; private set; }
@@ -57,7 +59,8 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, Condit
         var access = await userAccess.GetAsync(ct);
         CanEdit = access.HasGlobal(Permissions.AssignmentsEdit);
         CanScan = access.HasAny(Permissions.VulnerabilitiesManage);
-        Uses = (await usage.LoadAsync(ct))[id].Where(u => u.Type is not null).ToList();
+        var uses = (await usage.LoadAsync(ct))[id].ToList();
+        (UsedIn, Loose) = (AssignmentUsage.Grouped(uses), uses.Where(u => u.Loose).ToList());
         Used = await usage.UsedByAsync(id, ct);
         var (state, pilot) = draft is null ? await store.CurrentAsync(rule, ct) : (draft, null);
         State = state;
@@ -95,6 +98,15 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, Condit
             zone = ScheduleZone.Name(TimeZoneInfo.Local),
         }, AssignmentState.Options);
         return Page();
+    }
+
+    /// <summary>Beide Richtungen für die API (ab 0.98.0): wo die Zuweisung verwendet wird und welche anderen sie selbst verwendet.</summary>
+    public async Task<IActionResult> OnGetLinksAsync(Guid id, CancellationToken ct)
+    {
+        if (!await db.AssignmentRules.AnyAsync(r => r.Id == id && r.PilotOf == null, ct)) return NotFound();
+        var uses = (await usage.LoadAsync(ct))[id].ToList();
+        static object View(AssignmentUse u) => new { u.Name, u.Href, u.Note, u.Type, u.Active, any = u.Loose };
+        return Json(new { usedIn = AssignmentUsage.Grouped(uses).Select(g => new { kind = g.Label, places = g.Places }), dependsOnAll = uses.Where(u => u.Loose).Select(View), uses = (await usage.UsedByAsync(id, ct)).Select(View) });
     }
 
     private async Task<(AssignmentRuleEntity? Rule, AssignmentState? State, IActionResult? Denied)> InputAsync(Guid id, AssignmentState? input, bool write, CancellationToken ct)

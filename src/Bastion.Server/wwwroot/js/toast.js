@@ -51,7 +51,7 @@
         return t;
     };
     // Meldungen vom Server (nach Formular-Aktionen) ebenfalls als Toast.
-    document.querySelectorAll('[data-toast]').forEach(n => {
+    bastionFresh.each('[data-toast]', n => {
         const link = n.dataset.toastHref ? { href: n.dataset.toastHref, text: n.dataset.toastLink } : null;
         window.bastionToast(n.textContent.trim(), n.dataset.toast || 'info', n.dataset.toast === 'error' ? 8000 : 5000, { title: n.dataset.toastTitle, link });
         n.remove();

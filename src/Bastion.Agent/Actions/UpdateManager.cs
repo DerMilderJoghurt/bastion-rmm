@@ -18,7 +18,11 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
     private DateTimeOffset? _scanned;
     private string? _source;
     private List<UpdateDto> _available = [];
+    /// <summary>Nur Windows: zur Auswahl angeboten, zum Beispiel eine Vorschau. Zählt nicht als ausstehend.</summary>
+    private List<UpdateDto> _optional = [];
     private List<UpdateDto> _history = [];
+    /// <summary>Kategorien der ausstehenden Windows-Updates, null außerhalb von Windows.</summary>
+    private List<UpdateCategoryDto>? _categories;
     private string? _lastError;
 
     /// <summary>Was gerade läuft, mit dem Stand für den Balken. Suchen und Installieren dürfen zugleich laufen (ab 0.84.0).</summary>
@@ -128,11 +132,23 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             return _scanned is null ? null : PendingUpdates.Windows(_available).Take(PendingUpdates.MaxSystem).ToList();
     }
 
+    /// <summary>Optionale Windows-Updates für das Inventar (ab 0.94.4); null, solange noch nicht gesucht wurde.</summary>
+    public IReadOnlyList<UpdateDto>? OptionalUpdateList()
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        lock (_gate)
+            return _scanned is null ? null : _optional.Take(PendingUpdates.MaxSystem).ToList();
+    }
+
     private readonly System.Collections.Concurrent.ConcurrentQueue<JobResultDto> _results = new();
     /// <summary>Ergebnisse fertiger Aufträge, die der Server noch nicht kennt (für den Activity Feed; ab 0.46.0).</summary>
     public bool TryPeekResult([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out JobResultDto? result) => _results.TryPeek(out result);
     public void DropResult() => _results.TryDequeue(out _);
-    internal void Complete(string jobId, bool ok, string? message) => _results.Enqueue(new JobResultDto(jobId, ok, message ?? ""));
+    internal void Complete(string jobId, bool ok, string? message) => _results.Enqueue(new JobResultDto(jobId, ok, message ?? "", _reboots.TryRemove(jobId, out var reboot) ? reboot : null, _partial.TryRemove(jobId, out _)));
+    /// <summary>Aufträge mit Windows-Updates: Braucht Windows danach einen Neustart?</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _reboots = new();
+    /// <summary>Aufträge, bei denen Windows nur einen Teil fehlerfrei installiert hat.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _partial = new();
 
     private int _revision;
     /// <summary>Zählt fertige Suchläufe. Ändert sich der Wert, schickt der Agent gleich ein neues Inventar (ab 0.44.0).</summary>
@@ -172,7 +188,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         lock (_gate)
             return new UpdateStateDto(_scanned, _source, _available, [.. _history.Concat(_successes.List()).OrderByDescending(h => h.Date)], (_install ?? _scan)?.Op, (_install ?? _scan)?.Percent ?? 0, (_install ?? _scan)?.Message, _lastError,
                 DeviceHealth.RebootReasons().Count > 0, Supported, _apps, _managers, AppManagers.Installable(), withInstalls ? Installs.Snapshot() : null, withInstalls ? _output.ToString() : null,
-                AllExtras(), _extraNotes.Count + _matchNotes.Count > 0 ? [.. _extraNotes, .. _matchNotes] : null, office, _compared, _failures.List(), _matches, _runs.List(), Flatpak.State, Queue: true);
+                AllExtras(), _extraNotes.Count + _matchNotes.Count > 0 ? [.. _extraNotes, .. _matchNotes] : null, office, _compared, _failures.List(), _matches, _runs.List(), Flatpak.State, Queue: true, Categories: _categories, Optional: _optional.Count > 0 ? _optional : null);
     }
 
     public AgentActionResult Action(IReadOnlyDictionary<string, string> args)
@@ -232,7 +248,18 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         {
             if (Refusal(op, op == "scan" ? _scan?.Op : null, ids.Length, _available.Count) is { } refusal) return new AgentActionResult(false, refusal);
         }
-        if (op == "install") return Queued(Batch(op, ids, args));
+        if (op == "install")
+        {
+            // Gesperrt hat sie jemand im Patchmanagement. Das gilt auch für Benutzer, die im Agent-Fenster auf „Installieren“ klicken.
+            var blocked = WindowsAutomatic.Blocked();
+            if (blocked.Count > 0)
+            {
+                if (ids.Length == 0) lock (_gate) ids = [.. _available.Select(u => u.Id)];
+                ids = [.. ids.Where(id => !blocked.Contains(id))];
+                if (ids.Length == 0) return new AgentActionResult(false, "Diese Updates sind im Patchmanagement gesperrt.");
+            }
+            return Queued(Batch(op, ids, args));
+        }
         var number = InstallJobs.NewId();
         Scan(op, number);
         return new AgentActionResult(true, "Suche nach Updates gestartet.", AgentActions.JobPrefix + number);
@@ -247,9 +274,9 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         var left = open.Length > 0 ? open : ids;
         string name;
         lock (_gate)
-            name = left is [var only] ? op == "extra" ? ExtraName(only) : _available.FirstOrDefault(u => u.Id == only)?.Title ?? (only == AppManagers.OfficeId ? "Microsoft 365 / Office" : only)
+            name = left is [var only] ? op == "extra" ? ExtraName(only) : _available.Concat(_optional).FirstOrDefault(u => u.Id == only)?.Title ?? (only == AppManagers.OfficeId ? "Microsoft 365 / Office" : only)
                 : left.Length == 0 ? "Alle verfügbaren Updates" : op == "extra" ? $"{left.Length} Programme" : $"{left.Length} Updates";
-        var clean = new Dictionary<string, string> { ["op"] = op, ["ids"] = string.Join(',', left), ["quit"] = args.GetValueOrDefault("quit") ?? "" };
+        var clean = new Dictionary<string, string> { ["op"] = op, ["ids"] = string.Join(',', left), ["quit"] = args.GetValueOrDefault("quit") ?? "", ["why"] = args.GetValueOrDefault("why") ?? "" };
         return Installs.Enqueue(op, name, clean);
     }
 
@@ -293,6 +320,9 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
 
     // Windows: GUID (UpdateID) mit optionaler Revision; Linux: Paketname.
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9.+:_@-]{0,127}$")] private static partial Regex SafeId();
+
+    /// <summary>Sucht im Hintergrund alles neu, zum Beispiel nach einer geänderten Vorgabe.</summary>
+    public void Rescan() => Scan("scan", again: true);
 
     /// <summary>Sucht im Hintergrund. op = scan (alles) oder appscan (nur Anwendungen).</summary>
     /// <param name="again">Läuft schon eine Suche, folgt danach eine zweite, weil die laufende den neuen Stand nicht kennt.</param>
@@ -437,16 +467,47 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             $c = @($u.Categories | Where-Object { $_.Type -eq 'UpdateClassification' } | Select-Object -First 1)
             if ($c) { $c[0].Name } else { $null }
         }
-        $result = $searcher.Search('IsInstalled=0 and IsHidden=0')
-        $available = foreach ($u in $result.Updates) {
+        # Installiert, aber erst nach dem Neustart fertig: Windows nennt es bis dahin weiter als nicht installiert.
+        $rebooting = $false; $done = @{}
+        try {
+            $rebooting = [bool](New-Object -ComObject Microsoft.Update.SystemInfo).RebootRequired
+            if ($rebooting) {
+                $boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime()
+                $total = $searcher.GetTotalHistoryCount()
+                if ($total -gt 0) { foreach ($h in $searcher.QueryHistory(0, [Math]::Min($total, 100))) { if ($h.Operation -eq 1 -and (2, 3) -contains $h.ResultCode -and $h.Date -gt $boot) { $done[$h.UpdateIdentity.UpdateID] = $true } } }
+            }
+        } catch { }
+        $waiting = @{}
+        $known = @{}
+        function Get-Entries($updates, $optional) { foreach ($u in $updates) {
+            if ($u.RebootRequired -or ($rebooting -and $done.ContainsKey($u.Identity.UpdateID))) { $waiting[$u.Identity.UpdateID] = $u.Title; continue }
+            foreach ($c in $u.Categories) {
+                if ($c.CategoryID -and -not $known.ContainsKey($c.CategoryID)) { $known[$c.CategoryID] = [pscustomobject]@{ id = $c.CategoryID; name = $c.Name; description = $c.Description; type = $c.Type } }
+            }
             [pscustomobject]@{
                 id = $u.Identity.UpdateID; title = $u.Title; kb = $(if ($u.KBArticleIDs.Count -gt 0) { 'KB' + $u.KBArticleIDs.Item(0) } else { $null })
                 category = Get-Category $u; severity = $u.MsrcSeverity; sizeBytes = [long]$u.MaxDownloadSize
                 status = $(if ($u.IsDownloaded) { 'downloaded' } else { 'available' })
                 date = $(if ($u.LastDeploymentChangeTime) { $u.LastDeploymentChangeTime.ToUniversalTime().ToString('o') } else { $null })
                 rebootRequired = ($u.InstallationBehavior.RebootBehavior -ne 0)
+                # Typ 2 ist ein Treiber. Nicht jeder nennt auch die Klasse dafür.
+                categories = (@(@($u.Categories | ForEach-Object { $_.CategoryID }) + $(if ($u.Type -eq 2) { 'ebfc1fc5-71a4-4f7b-9aca-3b9a503104a0' }) | Where-Object { $_ } | Select-Object -Unique) -join ',')
+                # Steht so im Treiber und ist in jeder Sprache gleich. Der Titel nennt sie bei neueren Treibern nicht mehr.
+                driverClass = $(if ($u.Type -eq 2 -and $u.DriverClass) { [string]$u.DriverClass } else { $null })
+                # BrowseOnly: Windows zählt es zu den optionalen, obwohl es die normale Suche findet.
+                optional = $(if ($optional -or $u.BrowseOnly) { $true } else { $null })
             }
-        }
+        } }
+        $found = $searcher.Search('IsInstalled=0 and IsHidden=0').Updates
+        $all = @(Get-Entries $found $false)
+        $available = @($all | Where-Object { -not $_.optional })
+        # Was Windows nur zur Auswahl anbietet (Vorschau), nennt die normale Suche nicht. Ältere Systeme kennen die Bedingung nicht.
+        $optional = @($all | Where-Object { $_.optional }); $note = $null
+        try {
+            $found = $searcher.Search("IsInstalled=0 and IsHidden=0 and DeploymentAction='OptionalInstallation'").Updates
+            $seen = @($all | ForEach-Object { $_.id })
+            $optional += @(Get-Entries $found $true | Where-Object { $seen -notcontains $_.id })
+        } catch { $note = $_.Exception.Message }
         $count = $searcher.GetTotalHistoryCount()
         $history = @()
         if ($count -gt 0) {
@@ -457,25 +518,48 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
                     kb = $(if ($h.Title -match '(KB\d+)') { $Matches[1] } else { $null })
                     category = $null; severity = $null; sizeBytes = $null
                     status = switch ($h.ResultCode) { 2 { 'installed' } 3 { 'installed' } 4 { 'failed' } 5 { 'failed' } default { 'pending' } }
-                    date = $h.Date.ToUniversalTime().ToString('o'); rebootRequired = $false
-                    reason = $(if ($h.ResultCode -ge 4) { '0x' + $h.HResult.ToString('X8') } else { $null })
+                    # Windows nennt die Zeit schon in UTC, nur ohne es dazuzuschreiben. ToUniversalTime zöge die Zeitzone ein zweites Mal ab.
+                    date = [DateTime]::SpecifyKind($h.Date, [DateTimeKind]::Utc).ToString('o'); rebootRequired = $false
+                    reason = $(if ($h.ResultCode -ge 3) { '0x' + $h.HResult.ToString('X8') } else { $null })
+                    client = $(if ($h.ClientApplicationID) { $h.ClientApplicationID } else { $null })
                 }
             }
         }
-        [pscustomobject]@{ source = $source; available = @($available); history = @($history) } | ConvertTo-Json -Depth 4 -Compress
+        [pscustomobject]@{ source = $source; available = @($available); optional = @($optional); optionalNote = $note; waiting = @($waiting.Values); history = @($history); categories = @($known.Values) } | ConvertTo-Json -Depth 4 -Compress
         """;
 
     private const string WindowsInstall = """
         $session = New-Object -ComObject Microsoft.Update.Session
+        $session.ClientApplicationID = 'Bastion RMM'
         $searcher = $session.CreateUpdateSearcher()
         $ids = @($env:BASTION_ARG_IDS -split ',' | Where-Object { $_ })
         $found = $searcher.Search('IsInstalled=0 and IsHidden=0').Updates
         $list = New-Object -ComObject Microsoft.Update.UpdateColl
-        foreach ($u in $found) {
-            if ($ids.Count -eq 0 -or $ids -contains $u.Identity.UpdateID) {
-                if (-not $u.EulaAccepted) { $u.AcceptEula() }
-                [void]$list.Add($u)
+        $added = @{}
+        function Add-Chosen($updates) {
+            foreach ($u in $updates) {
+                $key = $u.Identity.UpdateID
+                # PowerShell wertet -and und -or gleichrangig von links aus, deshalb die Klammern.
+                if (-not $added.ContainsKey($key) -and (($ids -contains $key) -or ($ids.Count -eq 0 -and -not $u.BrowseOnly))) {
+                    if (-not $u.EulaAccepted) { $u.AcceptEula() }
+                    [void]$list.Add($u); $added[$key] = $true
+                }
             }
+        }
+        Add-Chosen $found
+        # Optionale nur, wenn sie jemand ausdrücklich gewählt hat.
+        if ($ids.Count -gt $list.Count) {
+            try {
+                $extra = $searcher.Search("IsInstalled=0 and IsHidden=0 and DeploymentAction='OptionalInstallation'").Updates
+                Add-Chosen $extra
+            }
+            catch { [Console]::Out.WriteLine("log Optionale Updates nicht gefunden: $($_.Exception.Message)") }
+        }
+        # Was Windows nicht mehr anbietet: Hat es inzwischen jemand anderes installiert?
+        foreach ($id in @($ids | Where-Object { -not $added.ContainsKey($_) })) {
+            $there = $false
+            try { foreach ($u in $searcher.Search("IsInstalled=1 and UpdateID='$id'").Updates) { $there = $true } } catch { }
+            [Console]::Out.WriteLine("gone $(if ($there) { 'installed' } else { 'missing' }) $id")
         }
         if ($list.Count -eq 0) { 'none'; return }
         # Einzeln laden, damit der Fortschritt je Update sichtbar ist; installiert wird zusammen.
@@ -494,7 +578,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         $r = $inst.Install()
         for ($i = 0; $i -lt $list.Count; $i++) {
             $one = $r.GetUpdateResult($i)
-            $text = switch ($one.ResultCode) { 2 { 'Installiert' } 3 { 'Installiert, mit Hinweisen' } default { "Fehlgeschlagen (0x$($one.HResult.ToString('X8')))" } }
+            $text = switch ($one.ResultCode) { 2 { 'Installiert' } 3 { "Installiert, mit Fehlern (0x$($one.HResult.ToString('X8')))" } default { "Fehlgeschlagen (0x$($one.HResult.ToString('X8')))" } }
             [Console]::Out.WriteLine("log $($text): $($list.Item($i).Title)")
         }
         if ($r.RebootRequired) { [Console]::Out.WriteLine('log Neustart nötig, damit alle Updates fertig werden.') }
@@ -505,9 +589,16 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
     {
         if (OperatingSystem.IsWindows())
         {
+            try { if (await WindowsAutomatic.ProductsAsync()) logger.LogInformation(WindowsAutomatic.ProductsOn); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogWarning("Updates für andere Microsoft-Produkte nicht eingeschaltet: {Message}", ex.Message); }
             var r = await PowerShellRunner.RunAsync(WindowsScan, timeout: TimeSpan.FromMinutes(20));
             if (r.ExitCode != 0) throw new InvalidOperationException(r.Error.Length > 0 ? r.Error : "Die Suche nach Updates ist fehlgeschlagen.");
             var raw = JsonSerializer.Deserialize<RawScan>(r.Output, JsonSerializerOptions.Web);
+            if (raw?.OptionalNote is { Length: > 0 } note) logger.LogWarning("Optionale Windows-Updates nicht abgefragt: {Message}", note);
+            else if (raw?.Optional is { Count: > 0 } offered) logger.LogInformation("{Found}: {Titles}", OptionalFound(offered.Count), string.Join("; ", offered.Select(u => u.Title)));
+            if (raw?.Waiting is { Count: > 0 } waiting) logger.LogInformation("Schon installiert, wartet auf den Neustart und wird bis dahin nicht angeboten: {Titles}", string.Join("; ", waiting));
+            if ((raw?.Available ?? []).Concat(raw?.Optional ?? []).Where(u => u.Categories?.Contains(PendingUpdates.DriverId, StringComparison.OrdinalIgnoreCase) == true).ToList() is { Count: > 0 } drivers)
+                logger.LogInformation("Treiber von Windows Update: {Drivers}", string.Join("; ", drivers.Select(u => $"{u.Title} (Klasse {u.DriverClass ?? "nicht genannt"})")));
             // Anwendungen über winget und Erweiterungen (falls vorhanden).
             Progress(70, "Anwendungen werden geprüft …");
             var (apps, managers) = await AppManagers.ScanAsync(logger);
@@ -517,7 +608,9 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
                 _apps = apps; _managers = managers; _appsScanned = DateTimeOffset.UtcNow;
                 _source = raw?.Source;
                 _available = [.. raw?.Available ?? [], .. appUpdates];
+                _optional = raw?.Optional ?? [];
                 _history = (raw?.History ?? []).OrderByDescending(h => h.Date).ToList();
+                _categories = raw?.Categories ?? [];
                 _scanned = DateTimeOffset.UtcNow;
             }
             return;
@@ -768,7 +861,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         string? version = null, source;
         lock (_gate)
         {
-            var update = _available.FirstOrDefault(u => u.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            var update = _available.Concat(_optional).FirstOrDefault(u => u.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
             var extra = AllExtras()?.FirstOrDefault(x => x.Id == id);
             if (PackageSources.Takeover(id) is { } takeover && _matches?.FirstOrDefault(m => m.Source == takeover.Source.Id && m.Package == takeover.Package) is { } match)
                 (title, version) = (match.Name, match.Version);
@@ -779,7 +872,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         _failures.Record(id, title, source, version, error);
         // Erledigtes verschwindet sofort aus den Listen. Gesucht wird erst, wenn die Warteschlange leer ist.
         if (error is null) Drop(id);
-        if (proof is not null) InstallReports.Add(InstallActions.Upgrade, id, title, source ?? "windows", error, proof.Code, proof.Output, proof.Log, version);
+        if (proof is not null) InstallReports.Add(InstallActions.Upgrade, id, title, source ?? "windows", error, proof.Code, proof.Output, proof.Log, version, _job?.Id);
         // Pakete und Windows-Updates stehen schon im Verlauf des Systems.
         if (error is null && id.Contains(':') && id != FailedUpdates.AllPackages)
             _successes.Record(new UpdateDto(id, version is null ? title : $"{title} {version}", null, id.StartsWith("adopt:", StringComparison.Ordinal) ? "Übernahme in Homebrew"
@@ -791,6 +884,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         lock (_gate)
         {
             _available = _available.Where(u => !u.Id.Equals(id, StringComparison.OrdinalIgnoreCase)).ToList();
+            _optional = _optional.Where(u => !u.Id.Equals(id, StringComparison.OrdinalIgnoreCase)).ToList();
             _extras = _extras?.Where(x => x.Id != id).ToList();
             _apps = _apps.Select(a => a.Available is { Length: > 0 } now && $"{a.Source}:{a.Id}".Equals(id, StringComparison.OrdinalIgnoreCase) ? a with { Version = now, Available = null } : a).ToList();
         }
@@ -833,6 +927,12 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             ids = windowsIds;
             var own = new OutputLog(ReportOutput);
             _output.Watch = own.Add;
+            // Optionale kommen nur mit, wenn sie jemand ausdrücklich gewählt hat.
+            if (ids.Length > 0) lock (_gate) available = [.. available, .. _optional];
+            var chosen = available.Where(u => u.Source is null or "windows" && (ids.Length == 0 || ids.Contains(u.Id))).ToList();
+            var why = _job?.Args.GetValueOrDefault("why") is { Length: > 0 } reason ? reason : "von Hand";
+            foreach (var u in chosen) logger.LogInformation("Windows-Update wird installiert, Anlass {Why}: {Update}", why, Named(u));
+            var clock = Stopwatch.StartNew();
             PowerShellRunner.Result r;
             Task<PowerShellRunner.Result> Install() { own.Clear(); return PowerShellRunner.RunAsync(WindowsInstall, new Dictionary<string, string> { ["ids"] = string.Join(',', ids) }, TimeSpan.FromHours(3), WindowsLine); }
             try { r = _job is { } job ? await Installs.RepeatAsync(job, Install, WindowsBusy, _output.Line) : await Install(); }
@@ -840,21 +940,58 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
             var problem = r.ExitCode == 0 ? null : r.Error.Length > 0 ? r.Error : "Die Installation ist fehlgeschlagen.";
             // Einzelne Fehlschläge stehen im Verlauf von Windows Update. Bricht der Auftrag selbst ab, weiß der davon nichts.
             var outcome = WindowsResults(r.Output);
-            foreach (var u in available.Where(u => u.Source is null or "windows" && (ids.Length == 0 || ids.Contains(u.Id))))
+            var hints = WindowsHints(r.Output);
+            var gone = WindowsGone(r.Output);
+            foreach (var u in chosen)
             {
+                var lost = problem is null && !outcome.ContainsKey(u.Title) ? gone.GetValueOrDefault(u.Id, GoneUpdates.Missing) : null;
+                logger.Log(problem is not null || outcome.GetValueOrDefault(u.Title) is not null || hints.ContainsKey(u.Title) ? LogLevel.Warning : LogLevel.Information, "Windows-Update {Result}: {Update}", lost == GoneUpdates.Installed ? "nicht mehr nötig, es war schon installiert" : hints.TryGetValue(u.Title, out var noted) ? $"mit Fehlern installiert (0x{noted:X8})" : Outcome(u, problem, outcome), Named(u));
+                if (lost is not null) _output.Line($"{(lost == GoneUpdates.Installed ? "Nicht mehr nötig, war schon installiert" : "Windows Update bietet es nicht mehr an")}: {Named(u)}");
                 Track(u.Id, u.Title, problem);
-                // Findet Windows Update ein Update nicht mehr, ist es weder eingespielt noch fehlgeschlagen.
-                if (problem is not null) InstallReports.Add(InstallActions.Upgrade, u.Id, u.Title, "windows", problem, null, own.ToString());
-                else if (outcome.TryGetValue(u.Title, out var number)) InstallReports.Add(InstallActions.Upgrade, u.Id, u.Title, "windows", number is null ? null : FailedUpdates.Explain($"0x{number:X8}"), number, own.ToString());
+                // Findet Windows Update ein Update nicht mehr, ist es weder von Bastion eingespielt noch fehlgeschlagen.
+                if (lost is not null) InstallReports.AddGone(u.Id, u.Title, lost, _job?.Id);
+                else if (problem is not null) InstallReports.Add(InstallActions.Upgrade, u.Id, u.Title, "windows", problem, null, own.ToString(), jobId: _job?.Id);
+                else if (hints.TryGetValue(u.Title, out var hint)) InstallReports.AddPartial(u.Id, u.Title, hint, _job?.Id);
+                else if (outcome.TryGetValue(u.Title, out var number)) InstallReports.Add(InstallActions.Upgrade, u.Id, u.Title, "windows", number is null ? null : FailedUpdates.Explain($"0x{number:X8}"), number, own.ToString(), jobId: _job?.Id);
             }
             if (problem is not null) { failed.Add(problem); _output.Line("[fehler] " + problem); }
             var result = r.Output.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.StartsWith("result ", StringComparison.Ordinal));
-            if (result is not null && result.Split(' ') is [_, var code, _] && code is "4" or "5")
-                failed.Add("Windows Update meldet einen Fehler bei der Installation.");
+            var restart = result?.Split(' ') is [_, _, "1"];
+            var none = problem is null && WindowsNone(r.Output);
+            logger.LogInformation("Installation der Windows-Updates beendet nach {Time}, {Restart}", Took(clock.Elapsed), none ? "nichts installiert, kein Neustart nötig" : result is null ? "ob ein Neustart nötig ist, ist nicht bekannt" : restart ? "Windows braucht einen Neustart" : "kein Neustart nötig");
+            if (_job is { } current && (none || result?.Split(' ') is [_, _, _])) _reboots[current.Id] = restart;
+            if (result?.Split(' ') is [_, var code, _])
+            {
+                if (code is "4" or "5") failed.Add("Windows Update meldet einen Fehler bei der Installation.");
+                else if (code == "3")
+                {
+                    var broken = outcome.Values.Count(v => v is not null);
+                    logger.LogWarning("Windows Update hat nur einen Teil fehlerfrei installiert: {Failed} von {All} fehlgeschlagen, {Hints} mit Fehlern installiert", broken, outcome.Count, hints.Count);
+                    if (_job is { } part) _partial[part.Id] = true;
+                    if (broken > 0) failed.Add(PartlyFailed(broken, outcome.Count));
+                }
+            }
             return failed.Count > 0 ? string.Join("; ", failed) : null;
         }
         return await InstallClassicAsync(ids, quit);
     }
+
+    internal static string OptionalFound(int count) => count == 1 ? "1 optionales Windows-Update gefunden, es zählt nicht als ausstehend" : $"{count} optionale Windows-Updates gefunden, sie zählen nicht als ausstehend";
+
+    /// <summary>Wie ein Auftrag ausging, bei dem Windows nur einen Teil der Updates installiert hat.</summary>
+    internal static string PartlyFailed(int failed, int all) => $"Teilweise fehlgeschlagen: {failed} von {all} Updates {(failed == 1 ? "wurde" : "wurden")} nicht installiert.";
+
+    /// <summary>Titel für das Log. Die KB-Nummer steht meist schon darin.</summary>
+    internal static string Named(UpdateDto u) => u.Kb is { Length: > 0 } kb && !u.Title.Contains(kb, StringComparison.OrdinalIgnoreCase) ? $"{u.Title} ({kb})" : u.Title;
+
+    /// <summary>Ergebnis eines Windows-Updates für das Log, bei Fehlern mit der Nummer.</summary>
+    /// <param name="problem">Woran der ganze Auftrag gescheitert ist.</param>
+    /// <param name="outcome">Siehe <see cref="WindowsResults"/>.</param>
+    internal static string Outcome(UpdateDto u, string? problem, IReadOnlyDictionary<string, int?> outcome)
+        => problem is not null ? $"nicht installiert, {problem.Trim().TrimEnd('.')}"
+            : !outcome.TryGetValue(u.Title, out var code) ? "nicht mehr gefunden" : code is { } number ? $"fehlgeschlagen (0x{number:X8})" : "installiert";
+
+    internal static string Took(TimeSpan time) => time.TotalMinutes < 1 ? $"{(int)time.TotalSeconds} s" : $"{(int)time.TotalMinutes} min {time.Seconds} s";
 
     private async Task<string?> InstallClassicAsync(string[] ids, QuitMode quit)
     {
@@ -916,10 +1053,29 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
     internal static Dictionary<string, int?> WindowsResults(string output)
     {
         var results = new Dictionary<string, int?>();
-        foreach (Match m in Regex.Matches(output, @"^log (?:Installiert(?:, mit Hinweisen)?|Fehlgeschlagen \(0x([0-9A-F]{1,8})\)): (.+?)\r?$", RegexOptions.Multiline))
+        foreach (Match m in Regex.Matches(output, @"^log (?:Installiert(?:, mit Fehlern \(0x[0-9A-F]{1,8}\))?|Fehlgeschlagen \(0x([0-9A-F]{1,8})\)): (.+?)\r?$", RegexOptions.Multiline))
             results[m.Groups[2].Value] = m.Groups[1].Success ? unchecked((int)Convert.ToUInt32(m.Groups[1].Value, 16)) : null;
         return results;
     }
+
+    /// <summary>Updates aus <see cref="WindowsInstall"/>, die Windows installiert hat, aber nicht ohne Fehler: Titel und Fehlernummer, 0 = Windows nennt keine.</summary>
+    internal static Dictionary<string, int> WindowsHints(string output)
+    {
+        var hints = new Dictionary<string, int>();
+        foreach (Match m in Regex.Matches(output, @"^log Installiert, mit Fehlern \(0x([0-9A-F]{1,8})\): (.+?)\r?$", RegexOptions.Multiline)) hints[m.Groups[2].Value] = unchecked((int)Convert.ToUInt32(m.Groups[1].Value, 16));
+        return hints;
+    }
+
+    /// <summary>Updates aus <see cref="WindowsInstall"/>, die Windows nicht mehr anbot: Kennung und <see cref="GoneUpdates"/>.</summary>
+    internal static Dictionary<string, string> WindowsGone(string output)
+    {
+        var gone = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (Match m in Regex.Matches(output, @"^gone (installed|missing) (\S+?)\r?$", RegexOptions.Multiline)) gone[m.Groups[2].Value] = m.Groups[1].Value;
+        return gone;
+    }
+
+    /// <summary>Windows Update bot keins der Updates mehr an, es wurde nichts installiert.</summary>
+    internal static bool WindowsNone(string output) => Regex.IsMatch(output, @"^none\r?$", RegexOptions.Multiline);
 
     /// <summary>Windows Update installiert gerade von selbst (WU_E_INSTALL_NOT_ALLOWED) und hat deshalb nichts eingespielt.</summary>
     internal static bool WindowsBusy(PowerShellRunner.Result r)
@@ -1007,5 +1163,5 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         return (p.ExitCode, await stdout + await stderr);
     }
 
-    private sealed record RawScan(string? Source, List<UpdateDto>? Available, List<UpdateDto>? History);
+    private sealed record RawScan(string? Source, List<UpdateDto>? Available, List<UpdateDto>? Optional, string? OptionalNote, List<string>? Waiting, List<UpdateDto>? History, List<UpdateCategoryDto>? Categories);
 }

@@ -15,7 +15,7 @@
         clearTimeout(timer); timer = setTimeout(drop, Keep);
     }
     const target = e => {
-        const a = e.target.closest?.('.side-nav a[href], .admin-nav a[href]');
+        const a = e.target.closest?.('.side-nav a[href], .side-settings, .admin-nav a[href]');
         return a && !a.closest('[data-recent]') && a.origin === location.origin && (a.pathname !== location.pathname || a.search !== location.search) ? a : null;
     };
     document.addEventListener('pointerover', e => {

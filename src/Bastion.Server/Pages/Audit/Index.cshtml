@@ -92,7 +92,7 @@
     <noscript><button type="submit" class="button secondary">Filtern</button></noscript>
 </form>
 
-<section class="card dev-table-card" data-audit-list>
+<section class="card dev-table-card" data-audit-list data-fresh="own">
     @if (Model.HasColumnFilter)
     {
         <div class="filter-bar"><span>@Model.Total.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("de-DE")) @(Model.Total == 1 ? "Eintrag passt" : "Einträge passen") zum Filter</span>
@@ -123,7 +123,7 @@
                 var link = Model.TargetLink(a);
                 var severity = AuditActions.Severity(a.Action, a.Success);
                 var context = Model.Context(a);
-                <tr data-running="@(a.Success is null && result.Css == "info" ? "1" : null)" data-audit-row data-more="@Model.MoreOf(a)">
+                <tr data-running="@(a.Success is null && result.Css == "info" ? "1" : null)" data-audit-row data-fresh-key="@a.Id" data-more="@Model.MoreOf(a)">
                     <td><span class="sev sev-@severity">@AuditActions.SeverityLabel(severity)</span></td>
                     <td class="nowrap" data-a="time">@a.TimeUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")</td>
                     <td data-a="actor" data-kind="@IndexModel.ActorKind(a)">@(a.UserName.Length > 0 ? a.UserName : "–")</td>

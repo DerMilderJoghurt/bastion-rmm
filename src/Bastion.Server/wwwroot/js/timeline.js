@@ -85,16 +85,19 @@
         });
 
         return {
-            show(data) {
+            /** keep: neuer Stand für dieselbe Leiste, der gewählte Ausschnitt bleibt. */
+            show(data, keep) {
+                const part0 = keep && zoomed() ? [a, b] : null;
                 ({ from, to } = data);
                 const part = t => (t - from) / (to - from) * 100;
-                mark.hidden = true;
+                if (!part0) mark.hidden = true;
                 track.replaceChildren(...data.segments.map(s => {
                     const e = el('span', `seg ${s.cls}`);
                     e.style.left = `${part(s.from)}%`; e.style.width = `${part(s.to) - part(s.from)}%`; e.dataset.tip = s.tip;
                     return e;
                 }), mark);
-                a = from; b = to; draw();
+                a = from; b = to;
+                if (part0) view(...part0); else draw();
             },
             covers: (x, y) => y > from && x < to,
             /** Zoomt auf einen Zeitraum und hebt ihn hervor. */

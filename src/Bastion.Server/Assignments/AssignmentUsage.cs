@@ -9,12 +9,21 @@ namespace Bastion.Server.Assignments;
 /// <param name="Note">Wie sie verwendet wird, zum Beispiel „ist nicht Mitglied von“.</param>
 /// <param name="Href">Dorthin, wo sich das ändern lässt. null = dafür fehlt dem Benutzer das Recht.</param>
 /// <param name="Type">Typ der verwendenden Zuweisung, null = eine Einstellung.</param>
+/// <param name="Group">Überschrift, unter der die Stelle auf der Seite der Zuweisung steht (ab 0.98.0).</param>
+/// <param name="Places">Was genau dort steht, etwa jedes Check-Paket einzeln. null = die Stelle selbst.</param>
 /// <param name="Loose">Die Stelle meint keine bestimmte Zuweisung, hängt aber von allen ab. Das sperrt das Löschen nicht, wird dabei aber angezeigt.</param>
-public sealed record AssignmentUse(Guid Target, string Name, string Note, string? Href, string? Type = null, bool Active = true, bool Loose = false, bool Global = false)
+public sealed record AssignmentUse(Guid Target, string Name, string Note, string? Href, string? Type = null, bool Active = true, bool Loose = false, bool Global = false, string Group = AssignmentUse.Assignments, IReadOnlyList<UsePlace>? Places = null)
 {
+    public const string Assignments = "Andere Zuweisungen";
     /// <summary>Beim Löschen träfe diese Stelle sonst still andere Geräte.</summary>
     public bool Blocks => Global || Type is not null && !Loose;
 }
+
+/// <param name="Type">Typ, wenn es eine Zuweisung ist.</param>
+public sealed record UsePlace(string Name, string? Href, string Note = "", string? Type = null, bool Active = true);
+
+/// <summary>Alle Stellen einer Art, für die Karte „Wird verwendet in“ (ab 0.98.0).</summary>
+public sealed record UseGroup(string Label, IReadOnlyList<UsePlace> Places);
 
 /// <summary>
 /// Wo Zuweisungen verwendet werden (ab 0.67.0): für die Seite der Zuweisung, die Liste und die Prüfung vor dem Löschen.
@@ -29,7 +38,8 @@ public sealed class AssignmentUsage(BastionDbContext db, AssignmentActions actio
         List<AssignmentUse> uses = [.. References(rules)];
         foreach (var target in AssignmentTargets.Of(rules))
             foreach (var (kind, state) in actions.Kinds.SelectMany(k => k.All().Where(s => s.Target == target.Id).Select(s => (k, s))))
-                uses.Add(new(target.Entity.PilotOf ?? target.Entity.Id, kind.Label, target.Label.Length == 0 ? state.Summary : $"{target.Label}: {state.Summary}", kind.Href.Length > 0 && access.HasGlobal(kind.Permission) ? kind.Href : null));
+                uses.Add(new(target.Entity.PilotOf ?? target.Entity.Id, kind.Label, target.Label.Length == 0 ? state.Summary : $"{target.Label}: {state.Summary}", kind.Href.Length > 0 && access.HasGlobal(kind.Permission) ? kind.Href : null,
+                    Group: kind.Plural, Places: [.. kind.Places(state.Json).Select(p => new UsePlace(p.Name, p.Href is not null && access.HasAny(kind.ViewPermission) ? p.Href : null, target.Label))]));
         foreach (var e in (await GlobalExceptions.LoadAsync(db, ct)).Where(e => e.Kind == "rule"))
             uses.Add(new(e.Id, "Globale Ausnahmen", (e.InRules, e.InPackages) switch
             {
@@ -37,10 +47,13 @@ public sealed class AssignmentUsage(BastionDbContext db, AssignmentActions actio
                 (true, false) => "nimmt deren Geräte aus allen Zuweisungen aus",
                 (false, true) => "nimmt deren Geräte aus allen Check-Paketen aus",
                 _ => "gerade ausgeschaltet",
-            }, "/settings/assignments", Global: true));
+            }, "/assignments/exceptions", Global: true, Group: "Globale Ausnahmen"));
+        foreach (var b in await db.PatchBlocks.AsNoTracking().Where(b => b.RuleId != null).OrderBy(b => b.Name).ToListAsync(ct))
+            if (AssignmentTargets.Of(rules).FirstOrDefault(t => t.Id == b.RuleId) is { } target)
+                uses.Add(new(target.Entity.PilotOf ?? target.Entity.Id, $"Sperr-Regel „{b.Name}“", "gilt nur für deren Geräte", access.HasAny(Permissions.UpdatesView) ? $"/patch-management?tab=blocks&open={b.Id}" : null, Global: true, Group: "Sperr-Regeln", Places: [new(b.Name, access.HasAny(Permissions.UpdatesView) ? $"/patch-management?tab=blocks&open={b.Id}" : null, "gilt nur für deren Geräte", Active: b.Active)]));
         foreach (var f in await db.CustomFields.AsNoTracking().Where(f => f.OnlyJson != null).OrderBy(f => f.Name).ToListAsync(ct))
             foreach (var e in CustomFields.FieldReach.Of(f).Where(e => e.Kind == "rule"))
-                uses.Add(new(e.Id, $"Eigenes Feld „{f.Name}“", "gibt es nur bei deren Geräten", access.HasGlobal(Permissions.CustomFieldsManage) ? "/settings/fields" : null, Global: true));
+                uses.Add(new(e.Id, $"Eigenes Feld „{f.Name}“", "gibt es nur bei deren Geräten", access.HasGlobal(Permissions.CustomFieldsManage) ? "/settings/fields" : null, Global: true, Group: "Eigene Felder", Places: [new(f.Name, access.HasGlobal(Permissions.CustomFieldsManage) ? "/settings/fields" : null, "gibt es nur bei deren Geräten")]));
         foreach (var package in await db.CheckPackages.AsNoTracking().Where(p => p.BranchesJson != null || p.ExceptionsJson != null).OrderBy(p => p.Name).ToListAsync(ct))
         {
             var conditions = package.Branches.Nodes.Where(n => n.Field is "rule" or "ruleName").ToList();
@@ -50,11 +63,18 @@ public sealed class AssignmentUsage(BastionDbContext db, AssignmentActions actio
                 var hits = conditions.Where(n => Refers(n, target)).ToList();
                 var (exempt, loose) = (exceptions.Contains(target.Id), !exceptions.Contains(target.Id) && hits.All(IsLoose));
                 if (hits.Count > 0 || exempt)
-                    uses.Add(new(target.Id, $"Check-Paket „{package.Name}“", string.Join(", ", hits.Select(Describe).Distinct().Concat(exempt ? [ExceptionNote] : [])), access.HasGlobal(Permissions.ChecksView) ? $"/check-packages/{package.Id}" : null, Active: package.Enabled, Loose: loose, Global: !loose));
+                    uses.Add(new(target.Id, $"Check-Paket „{package.Name}“", string.Join(", ", hits.Select(Describe).Distinct().Concat(exempt ? [ExceptionNote] : [])), access.HasGlobal(Permissions.ChecksView) ? $"/check-packages/{package.Id}" : null, Active: package.Enabled, Loose: loose, Global: !loose,
+                        Group: "Check-Pakete", Places: [new(package.Name, access.HasGlobal(Permissions.ChecksView) ? $"/check-packages/{package.Id}" : null, string.Join(", ", hits.Select(Describe).Distinct().Concat(exempt ? [ExceptionNote] : [])), Active: package.Enabled)]));
             }
         }
         return uses.ToLookup(u => u.Target);
     }
+
+    /// <summary>Was die Zuweisung verteilt, wer sie in seinen Bedingungen oder Ausnahmen nennt, nach Art gruppiert. Andere Zuweisungen stehen am Schluss.</summary>
+    internal static IReadOnlyList<UseGroup> Grouped(IEnumerable<AssignmentUse> uses)
+        => [.. uses.Where(u => !u.Loose).GroupBy(u => u.Group).OrderBy(g => g.Key == AssignmentUse.Assignments).Select(g => new UseGroup(g.Key,
+            // Steht dasselbe in mehreren Regeln der Zuweisung, reicht eine Zeile.
+            [.. g.SelectMany(u => u.Places ?? [new(u.Name, u.Href, u.Note, u.Type, u.Active)]).GroupBy(p => (p.Name, p.Href)).Select(p => p.First() with { Note = string.Join(", ", p.Select(x => x.Note).Where(n => n.Length > 0).Distinct()) })]))];
 
     /// <summary>Die andere Richtung: Zuweisungen, die diese in ihrem Filter verwendet. Hier stehen Name, Typ und Link der verwendeten.</summary>
     public async Task<IReadOnlyList<AssignmentUse>> UsedByAsync(Guid id, CancellationToken ct) => UsedBy(await db.AssignmentRules.AsNoTracking().ToListAsync(ct), id);

@@ -1,0 +1,160 @@
+@page "/patch-management"
+@model Bastion.Server.Pages.Patching.IndexModel
+@using Bastion.Server.Patching
+@{
+    ViewData["Title"] = "Patchmanagement";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    const string Glass = "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5", Again = "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5", Load = "M12 3v11M7 10l5 5 5-5M4 20h16", Plus = "M12 5v14M5 12h14", Dots = "M5 12h.01M12 12h.01M19 12h.01";
+    const string Funnel = "M4 5h16l-6 8v5l-4 2v-7z";
+    var about = Model.Tab switch
+    {
+        "categories" => "Windows Update ordnet jedes Update einer oder mehreren Kategorien zu. Ab Werk gilt der Schweregrad, den Microsoft dem einzelnen Update gibt. Hat es keinen, zählt der Standard der Kategorie. Stellst du bei einer Kategorie selbst einen ein, geht er vor. Dazu legst du fest, wie viele Tage ihre Updates nach dem Erscheinen warten. Neue Kategorien kommen von selbst dazu, sobald ein Gerät ein Update daraus meldet.",
+        "pending" => "Alle Windows-Updates, die auf den Geräten noch fehlen, und was laut Richtlinie, Sperr-Regel oder Plan damit passiert. Alle Termine gelten in der Ortszeit des Geräts.",
+        "policies" => "Eine Richtlinie legt fest, welche Updates wann installiert werden und ob das Gerät danach neu startet. Für welche Geräte sie gilt, sagen ihre Zuweisungen. Geräte ohne Richtlinie rührt Bastion nicht an, zum Beispiel bei Kunden mit eigenem WSUS.",
+        "manual" => "Einzelne Updates sofort oder zu einem eigenen Zeitpunkt installieren, unabhängig von jeder Richtlinie. Nur gesperrte Updates gehen auch hier nicht.",
+        "blocks" => "Sperr-Regeln gehen jeder Richtlinie vor. Gesperrte Updates installiert Bastion auch von Hand nicht, und sie zählen nicht mehr als ausstehend. Treffen mehrere Regeln ein Update, gewinnt die strengste.",
+        "history" => "Was auf den Geräten installiert wurde oder nicht geklappt hat, über Bastion und auf jedem anderen Weg. „Auslöser“ sagt, welches Programm die Installation angestoßen hat.",
+        _ => "Wer installiert die Windows-Updates auf jedem Gerät? Bastion nach einer Richtlinie, Windows selbst oder niemand. Bastion schaltet die automatischen Updates von Windows nur dort aus, wo eine aktive Richtlinie gilt.",
+    };
+}
+@{
+    async Task Filters()
+    {
+        <button type="button" class="button secondary pm-more-filters" data-pm-filters aria-expanded="false" aria-controls="pm-filters">@Html.Raw(Ico(Funnel)) <span>Filter</span></button>
+    }
+    async Task Export()
+    {
+        <details class="menu"><summary class="button secondary icon-only" aria-label="Weitere Aktionen" data-tip="Weitere Aktionen">@Html.Raw(Ico(Dots))</summary>
+            <div class="menu-list right"><a class="menu-item" href="/patch-management?handler=Export&what=@(Model.Tab is "pending" or "manual" ? "updates" : Model.Tab)" download data-pm-export>@Html.Raw(Ico(Load)) Als CSV herunterladen</a></div></details>
+    }
+}
+@Html.AntiForgeryToken()
+<div class="page-head pm-page-head"><h1>Patchmanagement</h1>
+    <nav class="card pm-sources" aria-label="Quelle">
+        <a class="active" href="/patch-management" aria-current="page">@Html.Raw(Ico("M3 5l8-1v8H3zM13 3.700l8-1.200V12h-8zM3 13.500h8v7l-8-1zM13 13.500h8v8.500l-8-1.200z")) Windows Updates</a>
+        @foreach (var (name, path) in new[] { ("WinGet", "M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9"), ("Homebrew", "M6 7h10v13H6zM16 10h3v6h-3M8 4h6v3H8z"), ("APT", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12h8M12 8v8"), ("DNF", "M4 17h16M6 17c0-7 3-10 6-10s6 3 6 10M4 20h16"), ("Eigene Pakete", "M4 8l8-4 8 4v8l-8 4-8-4z") })
+        {
+            <span aria-disabled="true" data-tip="@name folgt in einer späteren Version">@Html.Raw(Ico(path)) @name</span>
+        }
+    </nav>
+</div>
+<div class="pm-main" data-pm="@Model.Tab" data-manage="@(Model.CanManage ? "1" : "0")" data-plan="@(Model.CanPlan ? "1" : "0")">
+    <nav class="tabs wrap pm-tabs" aria-label="Bereich">
+        @foreach (var t in Bastion.Server.Pages.Patching.IndexModel.Tabs)
+        {
+            <a href="/patch-management?tab=@t.Key" class="@(t.Key == Model.Tab ? "active" : null)" aria-current="@(t.Key == Model.Tab ? "page" : null)">@Html.Raw(Ico(t.Icon)) @t.Label</a>
+            @if (t.Key == Model.Tab) { <span class="explain">@about</span> }
+        }
+    </nav>
+    @if (Model.Tab == "categories")
+    {
+        <section class="card dev-filters"><div class="dev-row">
+            <label class="dev-search">@Html.Raw(Ico(Glass))<input type="search" placeholder="Kategorie suchen …" autocomplete="off" spellcheck="false" data-pm-q /></label>
+            <select class="select" data-pick data-pm-f="kind" aria-label="Art"><option value="">Alle Arten</option></select>
+            <button type="button" class="icon-button" data-pm-reload data-tip="Neu laden" aria-label="Neu laden">@Html.Raw(Ico(Again))</button>
+        </div></section>
+        <section class="card"><div class="table-scroll"><table class="devices dev-table pm-table" data-cols="patch-categories">
+            <thead><tr><th>Name</th><th>Beschreibung</th><th>Art</th><th class="num">Ausstehende Updates</th><th>Schweregrad</th><th>Verzögerung in Tagen</th></tr></thead><tbody></tbody></table></div></section>
+    }
+    else if (Model.Tab is "pending" or "manual")
+    {
+        <section class="card dev-filters"><div class="dev-row">
+            <label class="dev-search">@Html.Raw(Ico(Glass))<input type="search" placeholder="Update, KB oder Gerät suchen …" autocomplete="off" spellcheck="false" data-pm-q /></label>
+            @{ await Filters(); }
+            @{ await Export(); }
+            <button type="button" class="icon-button" data-pm-reload data-tip="Neu laden" aria-label="Neu laden">@Html.Raw(Ico(Again))</button>
+        </div>
+        <div class="dev-row pm-filters" id="pm-filters" data-pm-more hidden>
+            <select class="select" data-pick data-pm-f="customer" aria-label="Kunde"><option value="">Alle Kunden</option></select>
+            <select class="select" data-pick data-pm-f="customerTag" aria-label="Kunden-Tag"><option value="">Alle Kunden-Tags</option></select>
+            <select class="select" data-pick data-pm-f="tag" aria-label="Geräte-Tag"><option value="">Alle Geräte-Tags</option></select>
+            <select class="select" data-pick data-pm-f="type" aria-label="Geräteklasse"><option value="">Alle Geräteklassen</option></select>
+            <select class="select" data-pick data-pm-f="device" aria-label="Gerät"><option value="">Alle Geräte</option></select>
+            <select class="select" data-pick data-pm-f="category" aria-label="Kategorie"><option value="">Alle Kategorien</option></select>
+            <select class="select" data-pick data-pm-f="policy" aria-label="Richtlinie"><option value="">Alle Richtlinien</option></select>
+        </div>
+        <div class="pm-bar">
+            @if (Model.CanPlan)
+            {
+                @if (Model.Tab == "manual") { <button type="button" class="button" data-pm-now disabled>@Html.Raw(Ico(Load)) <span>Jetzt installieren (0)</span></button> }
+                <button type="button" class="button @(Model.Tab == "manual" ? "secondary" : "")" data-pm-plan disabled>@Html.Raw(Ico("M5 5h14v15H5zM5 10h14M9 3v4M15 3v4")) <span>Ausgewählte planen (0)</span></button>
+                <button type="button" class="button secondary" data-pm-unplan hidden>@Html.Raw(Ico("M6 6l12 12M18 6L6 18")) <span>Plan absagen (0)</span></button>
+            }
+            <span class="muted fine" data-pm-count></span><span class="badge outline" data-pm-optional data-tip="Windows bietet sie nur zur Auswahl an, zum Beispiel als Vorschau. Sie zählen nicht als ausstehend. Ob Bastion sie von selbst installiert, bestimmen ihre Kategorie und die Richtlinie." hidden></span>
+            <label class="check"><input type="checkbox" data-pm-blocked /><span data-pm-blocked-text>Gesperrte anzeigen (0)</span></label>
+        </div></section>
+        <section class="card"><div class="table-scroll"><table class="devices dev-table pm-table pm-updates" data-cols="patch-@Model.Tab">
+            <thead><tr>
+                @if (Model.CanPlan) { <th class="sel"><input type="checkbox" data-pm-all aria-label="Alle markieren" /></th> }
+                <th data-sort="device">Gerät</th><th data-sort="type">Geräteklasse</th><th data-sort="customer">Kunde</th><th data-sort="title">Update</th><th data-sort="kb">KB</th><th data-sort="rank">Schweregrad</th><th data-sort="categories">Kategorien</th><th data-sort="size" class="num">Größe</th><th data-sort="reboot">Neustart</th><th data-sort="config">Regel</th><th data-sort="planned">Geplant für</th>
+            </tr></thead><tbody></tbody></table></div></section>
+    }
+    else if (Model.Tab == "policies")
+    {
+        <div class="pm-policies">
+            <section class="card pm-list">
+                <div class="pm-list-head"><h3>Richtlinien</h3>@if (Model.CanManage) { <button type="button" class="button small" data-pm-new>@Html.Raw(Ico(Plus)) Neue Richtlinie</button> }</div>
+                <label class="dev-search">@Html.Raw(Ico(Glass))<input type="search" placeholder="Name oder Zuweisung suchen …" autocomplete="off" spellcheck="false" data-pm-q data-no-draft data-no-dirty /></label>
+                <div data-pm-policies><p class="muted">Lade …</p></div>
+            </section>
+            <section class="card pm-form" data-pm-form><p class="muted">Wähle links eine Richtlinie aus.</p></section>
+        </div>
+    }
+    else if (Model.Tab == "blocks")
+    {
+        <section class="card dev-filters"><div class="dev-row">
+            <label class="dev-search">@Html.Raw(Ico(Glass))<input type="search" placeholder="Name, KB-Nummer oder Kommentar suchen …" autocomplete="off" spellcheck="false" data-pm-q /></label>
+            @if (Model.CanManage) { <button type="button" class="button" data-pm-new>@Html.Raw(Ico(Plus)) Neue Sperr-Regel</button> }
+            <button type="button" class="icon-button" data-pm-reload data-tip="Neu laden" aria-label="Neu laden">@Html.Raw(Ico(Again))</button>
+        </div></section>
+        <section class="card"><div class="table-scroll"><table class="devices dev-table pm-table" data-cols="patch-blocks">
+            <thead><tr>@if (Model.CanManage) { <th class="sel"></th> }<th>Name</th><th>Kriterium</th><th>Wirkung</th><th>Geltungsbereich</th><th class="num">Betroffene Updates</th><th>Aktiv</th><th>Kommentar</th><th data-filter="off">Aktionen</th></tr></thead><tbody></tbody></table></div></section>
+    }
+    else if (Model.Tab == "history")
+    {
+        <section class="card dev-filters"><div class="dev-row">
+            <label class="dev-search">@Html.Raw(Ico(Glass))<input type="search" placeholder="Update, KB, Gerät oder Fehler suchen …" autocomplete="off" spellcheck="false" data-pm-q /></label>
+            @{ await Filters(); }
+            <details class="menu"><summary class="button secondary">Vorlagen</summary>
+                <div class="menu-list right">
+                    <button type="button" class="menu-item" data-pm-preset="today">Heute</button><button type="button" class="menu-item" data-pm-preset="week">Letzte 7 Tage</button>
+                    <button type="button" class="menu-item" data-pm-preset="failed">Fehlgeschlagen in 30 Tagen</button><button type="button" class="menu-item" data-pm-preset="partial">Teilweise fehlgeschlagen in 30 Tagen</button><button type="button" class="menu-item" data-pm-preset="again">Wieder ausstehend in 30 Tagen</button><button type="button" class="menu-item" data-pm-preset="undelivered">Nicht zugestellt in 30 Tagen</button>
+                </div></details>
+            @{ await Export(); }
+            <button type="button" class="icon-button" data-pm-reload data-tip="Neu laden" aria-label="Neu laden">@Html.Raw(Ico(Again))</button>
+        </div>
+        <div class="dev-row pm-filters" id="pm-filters" data-pm-more hidden>
+            <select class="select" data-pick data-pm-f="customer" aria-label="Kunde"><option value="">Alle Kunden</option></select>
+            <select class="select" data-pick data-pm-f="customerTag" aria-label="Kunden-Tag"><option value="">Alle Kunden-Tags</option></select>
+            <select class="select" data-pick data-pm-f="type" aria-label="Geräteklasse"><option value="">Alle Geräteklassen</option></select>
+            <select class="select" data-pick data-pm-f="state" aria-label="Status"><option value="">Jeder Status</option>@foreach (var (key, label) in Bastion.Server.Pages.Patching.IndexModel.States) { <option value="@key">@label</option> }</select>
+            <select class="select" data-pick data-pm-f="kind" aria-label="Art der Installation"><option value="">Jede Art der Installation</option><option value="policy">Richtlinie</option><option value="manual">Manuell</option><option value="own">Nicht über Bastion</option></select>
+            <select class="select" data-pick data-pm-f="trigger" aria-label="Auslöser"><option value="">Alle Auslöser</option>@foreach (var (key, label) in PatchRules.Triggers) { <option value="@key">@label</option> }</select>
+        </div>
+        <div class="pm-bar"><label class="field-inline pm-range">Zeitraum <input type="date" data-pm-from /></label><label class="field-inline pm-range">Bis <input type="date" data-pm-to /></label><span class="muted fine" data-pm-count></span><label class="check"><input type="checkbox" data-pm-minor /><span>Defender-Signaturen und Store-Apps anzeigen</span></label></div></section>
+        <section class="card"><div class="table-scroll"><table class="devices dev-table pm-table" data-cols="patch-history">
+            <thead><tr><th>Zeitpunkt</th><th>Kunde</th><th>Geräteklasse</th><th>Gerät</th><th>Richtlinie</th><th>Update</th><th>KB</th><th>Status</th><th>Auslöser</th><th>Details</th><th>Art der Installation</th></tr></thead><tbody></tbody></table></div></section>
+    }
+    else
+    {
+        <div class="pm-tiles" data-pm-tiles hidden></div>
+        <div class="notice warn" data-pm-warn hidden></div>
+        <section class="card dev-filters"><div class="dev-row">
+            <div class="fw-dir" role="group" aria-label="Zustand" data-pm-state>
+                <button type="button" data-state="" aria-pressed="true">Alle</button><button type="button" data-state="none" aria-pressed="false">Ohne Updates</button><button type="button" data-state="paused" aria-pressed="false">Pausiert</button><button type="button" data-state="policy" aria-pressed="false">Per Richtlinie</button><button type="button" data-state="windows" aria-pressed="false">Windows</button>
+            </div>
+            <label class="dev-search">@Html.Raw(Ico(Glass))<input type="search" placeholder="Gerät oder Grund suchen …" autocomplete="off" spellcheck="false" data-pm-q /></label>
+            @{ await Filters(); }
+            @{ await Export(); }
+            <button type="button" class="icon-button" data-pm-reload data-tip="Neu laden" aria-label="Neu laden">@Html.Raw(Ico(Again))</button>
+        </div>
+        <div class="dev-row pm-filters" id="pm-filters" data-pm-more hidden>
+            <select class="select" data-pick data-pm-f="customer" aria-label="Kunde"><option value="">Alle Kunden</option></select>
+            <select class="select" data-pick data-pm-f="type" aria-label="Geräteklasse"><option value="">Alle Geräteklassen</option></select>
+            <select class="select" data-pick data-pm-f="customerTag" aria-label="Kunden-Tag"><option value="">Alle Kunden-Tags</option></select>
+        </div></section>
+        <section class="card"><div class="table-scroll"><table class="devices dev-table pm-table" data-cols="patch-control">
+            <thead><tr><th>Gerät</th><th>Kunde</th><th>Geräteklasse</th><th>Zustand</th><th>Grund</th><th>Richtlinie</th><th>Zuletzt gesehen</th></tr></thead><tbody></tbody></table></div></section>
+    }
+</div>
+<script src="~/js/patching.js" asp-append-version="true"></script>

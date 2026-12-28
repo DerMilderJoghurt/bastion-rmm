@@ -223,7 +223,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : AuditPa
             "customer" => $"/customers/{t}",
             "site" => $"/sites/{t}",
             "network" => $"/network-devices/{t}",
-            "user" => $"/users/{t}",
+            "user" => $"/settings/users/{t}",
             "role" => $"/settings/roles/{t}",
             "assignment" => $"/assignments/{t}",
             "checkpackage" => $"/check-packages/{t}",

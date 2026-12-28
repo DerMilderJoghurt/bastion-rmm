@@ -16,7 +16,7 @@ public sealed class AiCommandEntity
     public string MacScript { get; set; } = "";
     /// <summary>„KI-Freigabe“. Setzen kann sie nur ein Mensch in der Oberfläche.</summary>
     public bool AiAllowed { get; set; }
-    /// <summary>„Ändert etwas“: Ein KI-Programm braucht dafür einen Plan. false = „Nur lesen“, das läuft sofort.</summary>
+    /// <summary>„Ändert etwas“: Ein KI-Programm braucht dafür einen Plan, außer sein Zugang darf ohne ändern. false = „Nur lesen“, das läuft sofort.</summary>
     public bool Changes { get; set; } = true;
     /// <summary>Danach bricht der Agent das Skript ab.</summary>
     public int Seconds { get; set; } = Shared.Contracts.ScriptResultDto.DefaultSeconds;

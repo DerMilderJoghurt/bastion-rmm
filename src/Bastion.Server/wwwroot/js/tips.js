@@ -1,5 +1,5 @@
 // Bastion RMM – Hinweise beim Darüberfahren für Elemente mit data-tip.
-// Erste Zeile fett, weitere Zeilen normal (Zeilen mit \n getrennt). Folgt der Maus waagerecht.
+// Erste Zeile fett, weitere Zeilen normal (Zeilen mit \n getrennt). Mit data-tip-note: erst ein Absatz, darunter blass die Quelle oder Zeit. Folgt der Maus waagerecht.
 (() => {
     'use strict';
     const tip = document.createElement('div');
@@ -19,7 +19,9 @@
         const head = document.createElement('strong');
         head.textContent = lines[0];
         tip.replaceChildren(head, ...lines.slice(1).map(l => Object.assign(document.createElement('span'), { textContent: l })));
-        tip.classList.toggle('multi', lines.length > 1);
+        const note = 'tipNote' in el.dataset;
+        tip.classList.toggle('multi', lines.length > 1 && !note);
+        tip.classList.toggle('note', note);
         tip.hidden = false;
         target = el;
         place(x);
@@ -59,7 +61,7 @@
 
 // Einklappbare Karten (data-collapse="<name>"); der Zustand bleibt im Browser gespeichert.
 (() => {
-    document.querySelectorAll('[data-collapse]').forEach(card => {
+    bastionFresh.each('[data-collapse]', card => {
         const key = 'bastion.collapse.' + card.dataset.collapse;
         const btn = card.querySelector('[data-collapse-toggle]');
         if (!btn) return;

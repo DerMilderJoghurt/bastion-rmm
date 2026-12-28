@@ -155,7 +155,7 @@
     }
     async function load(force) {
         const r = await C.get(url('Checks'));
-        if (!r.ok) { if (force) say(r); return; }
+        if (!r.ok) { if (force) say(r); return false; }
         const text = JSON.stringify(r);
         if (text === seen && !force) return;
         seen = text; list = r.checks; C.trash.count($('trash-count'), r.trash); online = r.online;
@@ -189,8 +189,6 @@
         if (e.detail.busy) render(); else load(true);
     });
     // Mit einem Check im Live-Betrieb läuft die Ansicht im Takt der Messungen mit.
-    let beat = 0;
-    setInterval(() => { if (++beat % (list.some(r => r.live && r.enabled) ? 1 : 3) === 0 && !document.hidden && !running.size) load(); }, 5000);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+    bastionFresh.every(() => load(), { seconds: () => list.some(r => r.live && r.enabled) ? 5 : 15, always: true, busy: () => running.size || !view && bastionFresh.busy() });
     load(true);
 })();

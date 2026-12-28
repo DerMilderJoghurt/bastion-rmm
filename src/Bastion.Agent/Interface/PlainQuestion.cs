@@ -37,10 +37,14 @@ internal static class PlainQuestion
     private const string MacScript = "on run argv\nset answer to display alert (item 1 of argv) message (item 2 of argv) buttons {\"Ablehnen\", \"Annehmen\"} default button 1 giving up after ((item 3 of argv) as integer)\nif gave up of answer then return \"\"\nreturn button returned of answer\nend run";
 
     [SupportedOSPlatform("windows")]
-    private static bool? Windows(uint session, string text, TimeSpan time)
+    private static bool? Windows(uint session, string text, TimeSpan time) => Windows(session, Title, text, time);
+
+    /// <summary>Ja oder Nein in einer Sitzung, vorausgewählt ist Nein. null = keine Antwort.</summary>
+    [SupportedOSPlatform("windows")]
+    internal static bool? Windows(uint session, string title, string text, TimeSpan time)
     {
         const int yesNo = 0x4, question = 0x20, defaultNo = 0x100, yes = 6, no = 7;
-        return Native.WTSSendMessage(IntPtr.Zero, session, Title, Title.Length * 2, text, text.Length * 2,
+        return Native.WTSSendMessage(IntPtr.Zero, session, title, title.Length * 2, text, text.Length * 2,
             yesNo | question | defaultNo | Native.MB_SETFOREGROUND | Native.MB_TOPMOST, (int)time.TotalSeconds, out var answer, true) ? answer switch { yes => true, no => false, _ => null } : null;
     }
 

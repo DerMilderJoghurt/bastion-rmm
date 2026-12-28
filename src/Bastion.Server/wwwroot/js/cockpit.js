@@ -6,7 +6,7 @@
 
     // ---------- Heartbeats: Flächendiagramm mit Fadenkreuz ----------
     const wrap = document.querySelector('[data-heartbeats]');
-    const points = wrap ? JSON.parse(wrap.dataset.points || '[]') : [];
+    let points = wrap ? JSON.parse(wrap.dataset.points || '[]') : [];
     function drawArea() {
         if (!wrap?.clientWidth || !points.length) return; // ausgeblendet
         const svg = wrap.querySelector('svg'), tip = wrap.querySelector('.chart-tip');
@@ -58,15 +58,14 @@
     // Sparkline in der Kachel „Online-Geräte“.
     function drawSpark() {
         const spark = document.querySelector('[data-spark]');
-        if (!spark || spark.firstChild || points.length < 2) return;
+        if (!spark || points.length < 2) return;
         const max = Math.max(1, ...points.map(p => p.v));
         const d = points.map((p, i) => `${i ? 'L' : 'M'}${(i / (points.length - 1) * 120).toFixed(1)},${(34 - p.v / max * 30).toFixed(1)}`).join('');
-        spark.append(svgEl('path', { d: d + 'L120,36L0,36Z', class: 'spark-area' }), svgEl('path', { d, class: 'spark-line' }));
+        spark.replaceChildren(svgEl('path', { d: d + 'L120,36L0,36Z', class: 'spark-area' }), svgEl('path', { d, class: 'spark-line' }));
     }
 
     // ---------- Status-Ring ----------
-    const donut = document.querySelector('[data-donut]');
-    if (donut) {
+    function drawDonut(donut) {
         const parts = JSON.parse(donut.dataset.parts || '[]').filter(p => p.value > 0 || !['never', 'down', 'removed'].includes(p.key));
         const total = +donut.dataset.total || 0;
         const svg = svgEl('svg', { viewBox: '0 0 120 120', class: 'donut', role: 'img', 'aria-label': 'Status-Verteilung' });
@@ -91,14 +90,18 @@
             row.children[1].textContent = p.label; row.children[2].textContent = p.value; legend.append(row);
         }
         const sum = document.createElement('div'); sum.className = 'donut-row total'; sum.innerHTML = '<span></span><span>Gesamt</span><strong></strong>'; sum.children[2].textContent = total; legend.append(sum);
-        donut.append(svg, legend);
+        donut.replaceChildren(svg, legend);
     }
+    bastionFresh.each('[data-donut]', drawDonut);
+    bastionFresh.on('[data-donut]', drawDonut);
+    bastionFresh.on('[data-heartbeats]', () => { points = JSON.parse(wrap.dataset.points || '[]'); drawSpark(); drawArea(); });
+    bastionFresh.on('[data-spark]', drawSpark);
 
     // ---------- Anpassen: Kacheln sortieren, entfernen und hinzufügen ----------
-    const data = JSON.parse(document.getElementById('cockpit-data').textContent);
+    let data = JSON.parse(document.getElementById('cockpit-data').textContent);
     const $ = q => document.querySelector(q);
     const grid = $('[data-tiles]'), addCard = $('[data-tile-add]'), dialog = $('#cockpit-add');
-    const catalog = new Map(data.catalog.map(t => [t.key, t])), areas = new Map(data.areas.map(a => [a.key, a]));
+    let catalog = new Map(data.catalog.map(t => [t.key, t])), areas = new Map(data.areas.map(a => [a.key, a]));
     const I = { grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01', close: 'M6 6l12 12M18 6L6 18', add: 'M12 5v14M5 12h14', check: 'M5 12.5l4.5 4.5L19 7.5', area: 'M4 5h16v6H4zM4 15h7v4H4zM15 15h5v4h-5z' };
     const ico = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" /></svg>`;
     const cards = () => [...grid.querySelectorAll('[data-tile]')];
@@ -293,6 +296,11 @@
     drawSpark();
     drawArea();
     let rt = 0; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(drawArea, 120); });
-    // Kennzahlen jede Minute frisch laden, solange nichts offen ist und niemand umbaut.
-    setInterval(() => { if (!document.hidden && !editing && !document.querySelector('dialog[open], details[open]')) location.reload(); }, 60000);
+    // Die Kennzahlen holt fresh.js, solange niemand umbaut. Hier geht es um die Auswahl, falls sie sich woanders geändert hat.
+    bastionFresh.data('#cockpit-data', d => {
+        data = d; sections = new Set(d.sections);
+        catalog = new Map(d.catalog.map(t => [t.key, t])); areas = new Map(d.areas.map(a => [a.key, a]));
+        drawArea();
+    });
+    document.addEventListener('bastion:fresh', () => loaded.clear());
 })();

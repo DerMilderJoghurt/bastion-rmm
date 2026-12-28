@@ -68,7 +68,7 @@ public static class ApiQueries
         {
             id = r.Agent.Id, name = r.Agent.Hostname, computerName = r.Agent.SystemHostname ?? r.Agent.Hostname, customer = Of(r.Site?.Customer), site = Of(r.Site), online = r.Online, state = r.State.Key, level = Level(r.State.Level),
             maintenance = r.Maintenance, platform = r.Agent.OsPlatform, os = r.Agent.OsDescription, type = r.Agent.EffectiveDeviceType, ip = r.Ip, publicIp = r.Agent.PublicIp ?? r.Agent.LastRemoteIp, lastUser = r.Agent.LastUser,
-            agentVersion = r.Agent.AgentVersion, lastSeen = r.Agent.LastSeenUtc, tags = r.Tags,
+            agentVersion = r.Agent.AgentVersion, lastSeen = r.Agent.LastSeenUtc, tags = r.Tags, removal = RemovalState.Of(r.Agent)?.Key,
         }).ToList());
     }
 
@@ -92,11 +92,18 @@ public static class ApiQueries
             manufacturer = a.Manufacturer, model = a.Model, serialNumber = a.SerialNumber, cpu = a.CpuModel, cpuCores = a.CpuCores, memoryBytes = a.TotalMemoryBytes, domain = a.Domain, organizationalUnit = a.AdOu, timeZone = a.TimeZone,
             ip = Pages.IndexModel.LanIp(a.NetworkJson), publicIp = a.PublicIp ?? a.LastRemoteIp, lastUser = a.LastUser, lastUserSeen = a.LastUserSeenUtc, bootTime = a.BootTimeUtc,
             tags = a.Tags, inheritedTags = inherited.Select(t => new { name = t.Name, from = t.From, kind = t.Kind }), notes = a.Notes, contact = a.ContactUser is { } u ? new { id = u.Id, name = u.DisplayName.Length > 0 ? u.DisplayName : u.Username } : null,
-            dependsOn = a.DependsOnId, offlineMonitoring = a.OfflineMonitoring, scheduledRestart = a.ScheduledRestartUtc, removalRequested = a.RemovalRequestedUtc,
+            dependsOn = a.DependsOnId, offlineMonitoring = a.OfflineMonitoring, scheduledRestart = a.ScheduledRestartUtc, removalRequested = a.RemovalRequestedUtc, removal = Removal(a),
             agentVersion = a.AgentVersion, created = a.CreatedUtc, lastSeen = a.LastSeenUtc, lastInventory = a.LastInventoryUtc,
             drives = Operations.Json(a.DrivesJson), network = Operations.Json(a.NetworkJson), health = Operations.Json(a.HealthJson), hardware = Operations.Json(a.HardwareJson),
         });
     }
+
+    /// <summary>Wie weit die Deinstallation ist, bei einem Fehler mit Ursachen und dem Log vom Gerät.</summary>
+    private static object? Removal(AgentEntity a) => RemovalState.Of(a) is not { } r ? null : new
+    {
+        state = r.Key, label = Texts.Say(r.Label), started = a.UninstallStartedUtc, failed = a.UninstallFailedUtc,
+        failure = a.UninstallFailedUtc is not null && UninstallFailure.Parse(a.UninstallFailureJson) is { } f ? new { reason = f.Reason, summary = Texts.Say(f.Summary), causes = f.Causes.Select(c => Texts.Say(c)), advice = Texts.Say(f.Advice), code = f.Code, log = f.Log } : null,
+    };
 
     public static async Task<IResult> DeviceFieldsAsync(Guid id, BastionDbContext db, UserAccess users, CustomFieldService fields, CancellationToken ct)
         => await FindAsync(db, users, id, ct) is { } a ? Json(Fields(await fields.PanelAsync("device", id, CustomFieldRules.KindOf(a), false, ct))) : Missing();
@@ -162,7 +169,7 @@ public static class ApiQueries
         var devices = await db.Agents.Where(a => a.SiteId != null).GroupBy(a => a.Site!.CustomerId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, ct);
         return Json(list.Select(c => new
         {
-            id = c.Id, name = c.Name, number = c.Number, matchcode = c.Matchcode, email = c.Email, phone = c.Phone, city = c.City, country = c.Country, tags = c.Tags, inSetup = c.InSetup,
+            id = c.Id, name = c.Name, number = c.Number, matchcode = c.Matchcode, email = c.Email, phone = c.Phone, city = c.City, country = c.Country, tags = c.Tags, inSetup = c.InSetup, deletionRequested = c.DeletionRequestedUtc,
             maintenance = Maintenance.Active(c, DateTimeOffset.UtcNow), devices = devices.GetValueOrDefault(c.Id), sites = c.Sites.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).Select(Of),
         }).ToList());
     }
@@ -179,14 +186,14 @@ public static class ApiQueries
         return Json(new
         {
             id, name = c.Name, number = c.Number, matchcode = c.Matchcode, email = c.Email, phone = c.Phone, website = c.Website, street = c.Street, zip = c.Zip, city = c.City, country = c.Country, notes = c.Notes, tags = c.Tags,
-            inheritedTags = c.InheritedTags, inSetup = c.InSetup, maintenance = Maintained(c, null, null), created = c.CreatedUtc, updated = c.UpdatedUtc, company = Operations.Json(c.CompanyJson), sites = c.Sites.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).Select(Site),
+            inheritedTags = c.InheritedTags, inSetup = c.InSetup, deletionRequested = c.DeletionRequestedUtc, maintenance = Maintained(c, null, null), created = c.CreatedUtc, updated = c.UpdatedUtc, company = Operations.Json(c.CompanyJson), sites = c.Sites.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).Select(Site),
             contacts = contacts.Select(Contact), links = links.Select(Of),
         });
     }
 
     private static JsonObject Site(SiteEntity s) => JsonSerializer.SerializeToNode(new
     {
-        id = s.Id, name = s.Name, customer = Of(s.Customer), headquarters = s.IsHeadquarters, street = s.Street, addressExtra = s.AddressExtra, zip = s.Zip, city = s.City, country = s.Country, phone = s.Phone, email = s.Email, tags = s.Tags, inheritedTags = s.InheritedTags, inSetup = s.InSetup,
+        id = s.Id, name = s.Name, customer = Of(s.Customer), headquarters = s.IsHeadquarters, street = s.Street, addressExtra = s.AddressExtra, zip = s.Zip, city = s.City, country = s.Country, phone = s.Phone, email = s.Email, tags = s.Tags, inheritedTags = s.InheritedTags, inSetup = s.InSetup, deletionRequested = s.DeletionRequestedUtc,
     }, JsonSerializerOptions.Web)!.AsObject();
 
     private static object Contact(CustomerContactEntity c) => new { id = c.Id, siteId = c.SiteId, name = c.Name, position = c.Position, email = c.Email, phone = c.Phone, mobile = c.Mobile, notes = c.Notes, primary = c.IsPrimary };

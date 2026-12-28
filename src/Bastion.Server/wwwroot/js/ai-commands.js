@@ -3,8 +3,9 @@
     'use strict';
     const table = document.querySelector('[data-ac-list]');
     if (!table) return;
-    const { el, iconButton, button, call, finds, finder } = window.bastionDom, body = table.tBodies[0], rows = [...body.querySelectorAll('tr[data-id]')], canManage = !!table.querySelector('th.sel');
-    const commands = new Map(JSON.parse(document.getElementById('ai-commands').textContent).map(c => [c.id, c]));
+    const { el, iconButton, button, call, finds, finder } = window.bastionDom, body = table.tBodies[0], rows = bastionFresh.list(body, 'tr[data-id]', () => apply()), canManage = !!table.querySelector('th.sel');
+    let commands = new Map(JSON.parse(document.getElementById('ai-commands').textContent).map(c => [c.id, c]));
+    bastionFresh.data('#ai-commands', list => { commands = new Map(list.map(c => [c.id, c])); });
     const search = document.querySelector('[data-ac-q]'), empty = body.querySelector('[data-ac-empty]'), total = document.querySelector('[data-ac-count]');
     const Saved = 'bastion-saved:' + location.pathname;
     const reload = (text, to = location.pathname) => { try { sessionStorage.setItem(Saved, text); } catch { } location.replace(to); };
@@ -117,7 +118,7 @@
             one: 'KI-Befehl', many: 'KI-Befehle', text: gone, final: true, reload: true, remove: tr => post('Delete', { ids: tr.dataset.id }),
             actions: [{ label: 'Für die KI freigeben', run: list => release(list, true), when: list => list.some(tr => tr.dataset.ai !== '1') }, { label: 'KI-Freigabe ausschalten', run: list => release(list, false), when: list => list.some(tr => tr.dataset.ai === '1') }],
         });
-        for (const tr of rows) tr.prepend(bulk.cell(tr.dataset.id, tr.dataset.name, tr));
+        bastionFresh.each(body, 'tr[data-id]', tr => tr.prepend(bulk.cell(tr.dataset.id, tr.dataset.name, tr)));
     }
     table.addEventListener('click', e => { const b = e.target.closest('[data-ac-act]'); if (b) actions[b.dataset.acAct](b.closest('tr')); });
     table.addEventListener('change', e => { if (e.target.matches('[data-ac-ai]')) release([e.target.closest('tr')], e.target.checked); });

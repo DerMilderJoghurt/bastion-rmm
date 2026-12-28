@@ -59,13 +59,6 @@ public sealed class AgentVersionModel(
         Cards = new(UpdateCards.Agents, true, order, Ordered, next is null ? null : $"Agent {next}", stages, others, rules, source.Settings.Enabled, source.Settings.IntervalHours, source.Settings, source.LastError, source.LastCheckUtc);
     }
 
-    /// <summary>Stand für die Anzeige, solange Updates laufen.</summary>
-    public async Task<IActionResult> OnGetStateAsync(CancellationToken ct)
-    {
-        await LoadAsync(ct);
-        return Partial("_AgentVersionState", this);
-    }
-
     private async Task LoadAsync(CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;

@@ -193,14 +193,14 @@
                 cell(String(g.members.filter(m => m.source).length), count(g.members.filter(m => m.source).length)), cell(g.drift ? 'Ja' : 'Nein', drifted(g.drift)),
             ], td => td.append(memberEditor(g, { id, name: d.name, platform: d.platform, online: d.online && !d.old }, load))), 'Keine Gruppen.')).box);
         }
-        async function load() {
+        async function load(quiet) {
             clearTimeout(timer);
-            try { d = await call('Data', { device: id }); } catch (e) { if (!d) holder.replaceChildren(el('p', 'muted lg-pad', e.message)); return; }
+            try { d = await call('Data', { device: id }); if (bastionFresh.same(holder, d) && quiet === true) { again(); return; } } catch (e) { if (!d) holder.replaceChildren(el('p', 'muted lg-pad', e.message)); return; }
             if (gone) return;
-            draw(); changed?.(d);
-            // Nach einer neuen Regel fragt Bastion die Geräte gleich, das dauert ein paar Sekunden.
-            if (d.online && !d.old && (!d.at || d.waits)) timer = setTimeout(load, 5000);
+            draw(); changed?.(d); again();
         }
+        // Nach einer neuen Regel fragt Bastion die Geräte gleich, das dauert ein paar Sekunden.
+        const again = () => { if (d.online && !d.old && (!d.at || d.waits)) timer = setTimeout(() => load(true), 5000); };
         return { load, info, holder, views, actions: [create, check, rule], stop() { gone = true; clearTimeout(timer); } };
     }
 
@@ -258,13 +258,14 @@
         $('[data-lg-head]').append(view.views, ...view.actions);
         body.replaceChildren(view.info, view.holder);
     }
-    async function load() {
-        if (view) return view.load();
+    async function load(quiet) {
+        if (view) return view.load(quiet);
         clearTimeout(timer);
         try {
             data = await call('Groups');
+            if (data.soon) timer = setTimeout(() => load(true), 5000);
+            if (bastionFresh.same(root, data) && quiet === true) return;
             overview();
-            if (data.soon) timer = setTimeout(load, 5000);
         } catch (e) { if (!data) body.replaceChildren(el('p', 'muted lg-pad', e.message)); }
     }
     root.querySelectorAll('[data-lg-show]').forEach(i => { i.checked = shown[i.dataset.lgShow]; i.addEventListener('change', () => { shown[i.dataset.lgShow] = i.checked; open.clear(); overview(); }); });
@@ -361,5 +362,6 @@
     window.addEventListener('hashchange', jump);
     jump();
     load();
+    bastionFresh.every(() => load(true), { seconds: 30 });
     if (new URLSearchParams(location.search).has('rule')) rules();
 })();

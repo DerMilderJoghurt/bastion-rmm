@@ -40,7 +40,7 @@ public sealed record CockpitDevice(Guid Id, string Name, Guid? CustomerId, strin
 }
 
 /// <summary>Berechnet die Kacheln des Cockpits (ab 0.55.0), aber nur die, die jemand sehen will: Manche lesen die ganze Software-Liste.</summary>
-public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionTracker tracker, IOptions<BastionOptions> options, OfflineSettings offline, RebootRules reboots, Updates.AgentReleases releases, Assignments.AvailabilityRules availability, Checks.AlarmBoard alarms)
+public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionTracker tracker, IOptions<BastionOptions> options, OfflineSettings offline, RebootRules reboots, Updates.AgentReleases releases, Assignments.AvailabilityRules availability, Checks.AlarmBoard alarms, Patching.PatchGuard patches)
 {
     private static readonly CultureInfo De = CultureInfo.GetCultureInfo("de-DE");
     private static readonly TimeSpan Month = TimeSpan.FromDays(30), Week = TimeSpan.FromDays(7);
@@ -68,7 +68,7 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
                 ShutdownUtc = a.ShutdownUtc, RemovalRequestedUtc = a.RemovalRequestedUtc, OfflineMonitoring = a.OfflineMonitoring,
             };
             return new CockpitDevice(a.Id, a.Hostname, a.CustomerId, a.OsPlatform, entity.EffectiveDeviceType, online, DeviceState.For(entity, online, maintenance || a.SiteId is { } at && setup.Contains(at), _now, offline.Current), maintenance,
-                a.LastSeenUtc, a.CreatedUtc, HealthStore.Parse(a.HealthJson), IndexModel.ProblemCount(a.HealthJson) + (online && AgentUpdateStatus.BlockedFor(a.AgentUpdateJson, a.AgentVersion, _now) is not null ? 1 : 0), releases.PendingFor(a.Id, a.AgentVersion, AgentPackageCatalog.RidOf(a.OsPlatform, a.Architecture, a.AgentRid)) is not null, a.Domain, a.SerialNumber,
+                a.LastSeenUtc, a.CreatedUtc, patches.Open(a.Id, HealthStore.Parse(a.HealthJson)), IndexModel.ProblemCount(a.HealthJson) + (online && AgentUpdateStatus.BlockedFor(a.AgentUpdateJson, a.AgentVersion, _now) is not null ? 1 : 0), releases.PendingFor(a.Id, a.AgentVersion, AgentPackageCatalog.RidOf(a.OsPlatform, a.Architecture, a.AgentRid)) is not null, a.Domain, a.SerialNumber,
                 Virtual.MachineKind.Of(a.Virtualization, a.Manufacturer, a.Model).IsVirtual, a.ScheduledRestartUtc, availability.Shows(entity.EffectiveDeviceType, a.Id, a.SiteId, a.CustomerId), entity.Watched);
         }).ToList();
     }
@@ -468,7 +468,7 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
 
         private List<UpdateEventEntity>? _events;
         public async Task<List<UpdateEventEntity>> EventsAsync(CancellationToken ct)
-            => _events ??= await db.UpdateEvents.AsNoTracking().Where(e => Ids.Contains(e.AgentId) && e.AtUtc > now - Month).ToListAsync(ct);
+            => _events ??= await db.UpdateEvents.AsNoTracking().Where(e => Ids.Contains(e.AgentId) && !e.Minor && e.AtUtc > now - Month).ToListAsync(ct);
 
         private List<AppJob>? _jobs;
         public async Task<List<AppJob>> AppJobsAsync(CancellationToken ct)

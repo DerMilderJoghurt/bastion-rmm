@@ -97,7 +97,7 @@ else
             <div class="set-stack">
                 <section class="card set-sec">
                     <header><div><h2>Name</h2></div></header>
-                    <label class="limit-row"><span><strong>Name</strong><span class="muted fine">Oben links, im Browser-Tab und auf der Anmeldeseite</span></span>
+                    <label class="limit-row"><span><strong>Name</strong><span class="muted fine">Oben und unten links, im Browser-Tab und auf der Anmeldeseite</span></span>
                         <span class="brand-input set-field-box"><input name="name" value="@t.Name" maxlength="@BrandTexts.MaxName" placeholder="@BrandSettings.DefaultName" autocomplete="off" data-brand-text="name" /></span></label>
                     <label class="limit-row"><span><strong>Untertitel</strong></span>
                         <span class="brand-input set-field-box"><input name="subtitle" value="@t.Subtitle" maxlength="@BrandTexts.MaxSubtitle" placeholder="@BrandSettings.DefaultSubtitle" autocomplete="off" data-brand-text="subtitle" /></span></label>
@@ -118,6 +118,19 @@ else
                     <header><div><h2>Logo</h2><span class="explain">Es ist auch das Symbol im Browser-Tab. Gibt es nur eins, gilt es für beide Hintergründe.</span><p>Am besten quadratisch. SVG, PNG, JPEG oder WEBP, höchstens 2 MB.</p></div></header>
                     <partial name="_BrandImage" model='new BrandingModel.Slot(BrandImages.LogoDark, "Für dunklen Hintergrund", BrandSettings.DefaultLogo, logos, false)' />
                     <partial name="_BrandImage" model='new BrandingModel.Slot(BrandImages.LogoLight, "Für hellen Hintergrund", BrandSettings.DefaultLogo, logos, true)' />
+                </section>
+                <section class="card set-sec">
+                    <header><div><h2>Kontakt</h2><p>Wer bei Fragen hilft. Leere Felder lässt Bastion weg. Zu sehen unter <a href="/about">@Data(Brand.About)</a></p></div></header>
+                    <label class="limit-row"><span><strong>Firma</strong></span>
+                        <span class="brand-input set-field-box"><input name="company" value="@Data(t.Company)" maxlength="@BrandTexts.MaxCompany" placeholder="Beispiel IT GmbH" autocomplete="off" /></span></label>
+                    <label class="limit-row"><span><strong>Anschrift</strong></span>
+                        <textarea name="address" class="set-field-box brand-address" rows="3" maxlength="@BrandTexts.MaxAddress" placeholder="Musterstraße 1&#10;12345 Musterstadt" autocomplete="off">@Data(t.Address)</textarea></label>
+                    <label class="limit-row"><span><strong>E-Mail</strong></span>
+                        <span class="brand-input set-field-box"><input type="email" name="email" value="@Data(t.Email)" maxlength="@BrandTexts.MaxEmail" placeholder="support@beispiel.de" autocomplete="off" /></span></label>
+                    <label class="limit-row"><span><strong>Telefon</strong></span>
+                        <span class="brand-input set-field-box"><input type="tel" name="phone" value="@Data(t.Phone)" maxlength="@BrandTexts.MaxPhone" placeholder="+49 30 5550100" autocomplete="off" /></span></label>
+                    <label class="limit-row"><span><strong>Webseite</strong></span>
+                        <span class="brand-input set-field-box"><input name="website" value="@Data(t.Website)" maxlength="@BrandTexts.MaxWebsite" placeholder="https://www.beispiel.de" autocomplete="off" inputmode="url" /></span></label>
                 </section>
             </div>
             <section class="card set-sec">

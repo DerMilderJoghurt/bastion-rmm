@@ -153,11 +153,12 @@
         for (const g of $$('[data-sys-group]')) g.hidden = !g.querySelector('[data-area]:not([hidden])');
         $('[data-sys-pick]').replaceChildren(...$$('[data-sys-group]:not([hidden])').map(g => { const o = document.createElement('optgroup'); o.label = g.dataset.sysGroup; o.append(...[...g.querySelectorAll('[data-area]:not([hidden])')].map(b => new Option(defs.get(b.dataset.area).title, b.dataset.area))); return o; }));
     }
-    async function load(refresh = false) {
+    async function load(refresh = false, quiet = false) {
         if (refresh) { refreshButton.disabled = true; setState('Wird live abgefragt …', 'maint'); }
         const asked = shown;
         let r;
         try { r = await call(`${root.dataset.base}?handler=System${refresh ? `&refresh=true&kind=${asked}` : ''}`); } catch (e) { r = { ok: false, message: e.message, online }; }
+        if (!refresh && bastionFresh.same(root, r) && quiet) return;
         const was = online;
         online = r.online !== false;
         if (was !== online) views.clear();
@@ -189,4 +190,5 @@
     window.addEventListener('hashchange', () => { const kind = fromHash(); if (kind && kind !== shown) show(kind); });
     shown = fromHash() ?? $('[data-area]').dataset.area;
     load();
+    bastionFresh.every(() => load(false, true), { seconds: 30, busy: () => refreshButton.disabled && online });
 })();

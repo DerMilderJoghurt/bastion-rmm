@@ -102,6 +102,16 @@ hex() { printf '%s' "$1" | tr '[:lower:]' '[:upper:]' | tr -cd '0-9A-F'; }
 same_server() { [ -s "$data/state.json" ] && [ "$(address "$(value "$data/state.json" ServerUrl)")" = "$(address "$server")" ]; }
 same_certificate() { [ "$(hex "$(value "$data/config.json" ServerCertificateThumbprint)")" = "$(hex "$thumbprint")" ]; }
 
+# forgotten: Der Kunde oder Standort des alten Agents wurde gelöscht. Mit seinen Zugangsdaten würde er sich gleich wieder deinstallieren.
+forgotten() {
+    same_server && command -v curl > /dev/null 2>&1 || return 1
+    # Über die Standardeingabe, damit das Geheimnis nicht in der Prozessliste steht.
+    answer=$(printf 'header = "X-Bastion-Agent-Id: %s"\nheader = "X-Bastion-Agent-Secret: %s"\n' "$(value "$data/state.json" AgentId)" "$(value "$data/state.json" AgentSecret)" |
+        curl -sS --proxy-anyauth --connect-timeout 20 --max-time 60 -X POST -K - "$(printf '%s' "$server" | sed 's:/*$::')/api/agent/reinstall" 2>/dev/null) || return 1
+    [ "$answer" != busy ] || fail 7 "Der bisherige Agent deinstalliert sich gerade. Bitte in ein paar Minuten noch einmal versuchen."
+    [ "$answer" = removed ]
+}
+
 already_installed() {
     [ -x "$exe" ] && [ -e "$unit" ] && same_server && same_certificate || return 1
     if service_running; then echo "Der Bastion Agent ist schon installiert und läuft. Nichts zu tun."; return 0; fi
@@ -237,7 +247,7 @@ install_files() {
 
     { mkdir -p "$data" && chmod 700 "$data" && backup; } || fail 7 "Der vorhandene Agent ließ sich nicht sichern."
     moving=0
-    if [ -s "$data/state.json" ] && ! same_server; then moving=1; fi
+    if [ -s "$data/state.json" ] && { [ "$fresh" = 1 ] || ! same_server; }; then moving=1; fi
     swapped=1
     if [ -f "$files/appsettings.json" ]; then cp "$files/appsettings.json" "$program/appsettings.json" && chmod 644 "$program/appsettings.json" || fail 7 "Die Einstellungen ließen sich nicht schreiben."; fi
     write_config || fail 7 "Die Einstellungen ließen sich nicht schreiben."
@@ -281,7 +291,9 @@ main() {
     if [ -z "$server" ] || [ -z "$token" ]; then fail 1 "Aufruf: sudo ./install.sh <Server-Adresse> <Token> [Fingerabdruck] [--force]"; fi
     settings
     check_device
-    if [ "$force" = 0 ] && already_installed; then exit 0; fi
+    fresh=0
+    if forgotten; then fresh=1; echo "Der bisherige Eintrag dieses Geräts ist in Bastion gelöscht. Der Agent wird neu angemeldet."; fi
+    if [ "$force" = 0 ] && [ "$fresh" = 0 ] && already_installed; then exit 0; fi
     if inside_agent; then fail 7 "Aus der Shell von Bastion heraus geht das nicht, sie endet mit dem Agent. Bitte direkt am Gerät oder per SSH ausführen."; fi
 
     trap cleanup EXIT

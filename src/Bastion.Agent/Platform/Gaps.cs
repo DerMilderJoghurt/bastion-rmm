@@ -1,4 +1,5 @@
 using System.Management;
+using Bastion.Shared.Contracts;
 
 namespace Bastion.Agent.Platform;
 
@@ -49,4 +50,21 @@ internal static class Gaps
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     internal static bool Passing(Exception ex) => ex is System.Runtime.InteropServices.COMException or ManagementException { ErrorCode: ManagementStatus.InitializationFailure or ManagementStatus.TransportFailure
         or ManagementStatus.ProviderLoadFailure or ManagementStatus.CallCanceled or ManagementStatus.ShuttingDown or ManagementStatus.ServerTooBusy or ManagementStatus.Timedout };
+
+    /// <summary>Grund fürs Log. Kurz nach dem Start hat Windows oft keinen Text zu seinem Fehler, dann stehen Art und Code da.</summary>
+    internal static string Reason(Exception ex)
+    {
+        var e = ex is InvalidOperationException { InnerException: { } inner } ? inner : ex;
+        if ((CleanText.Of(e.Message) ?? CleanText.Of(ex.Message))?.Trim() is { Length: > 0 } text) return text;
+        return OperatingSystem.IsWindows() && e is ManagementException wmi ? $"WMI meldet {wmi.ErrorCode}, 0x{(uint)wmi.ErrorCode:X8}" : $"{e.GetType().Name}, 0x{e.HResult:X8}";
+    }
+
+    /// <summary>So lange nach dem Hochfahren kann Windows noch Abfragen ablehnen, die es danach beantwortet. Windows Server 2025 meldet dann sogar „Zugriff verweigert“.</summary>
+    internal static readonly TimeSpan Booting = TimeSpan.FromMinutes(10);
+    internal static bool JustBooted(long uptime) => uptime < Booting.TotalMilliseconds;
+
+    /// <summary>Windows ist gerade erst hochgefahren und hat deshalb abgelehnt.</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    internal static bool Early(Exception ex, long uptime)
+        => JustBooted(uptime) && (ex is InvalidOperationException { InnerException: { } inner } ? inner : ex) is var e && (e is UnauthorizedAccessException or ManagementException { ErrorCode: ManagementStatus.AccessDenied } || Passing(e));
 }

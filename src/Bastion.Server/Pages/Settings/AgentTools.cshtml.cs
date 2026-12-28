@@ -38,13 +38,6 @@ public sealed class AgentToolsModel(BastionDbContext db, ToolReleases releases, 
         Cards = new(UpdateCards.Tools, true, order, Ordered, next.Length == 0 ? null : next, stages, others, rules, updates.Settings.Enabled, updates.Settings.IntervalHours, agents.Settings, fetcher.LastError, fetcher.LastCheckUtc, updates.Settings.Internet);
     }
 
-    /// <summary>Stand für die Anzeige, solange Updates laufen.</summary>
-    public async Task<IActionResult> OnGetStateAsync(CancellationToken ct)
-    {
-        await LoadAsync(ct);
-        return Partial("_AgentToolsState", this);
-    }
-
     private async Task LoadAsync(CancellationToken ct)
     {
         var states = (await db.DeviceTools.AsNoTracking().ToListAsync(ct)).ToDictionary(t => (t.AgentId, t.Tool));

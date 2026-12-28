@@ -179,6 +179,7 @@ public sealed class AgentUpkeepTests : IDisposable
         Assert.Equal("admin.account (op set, account bastion-admin)", ActionLog.Describe(new(AgentActions.AdminAccount, new Dictionary<string, string> { ["op"] = "set", ["account"] = "bastion-admin", ["id"] = "x", ["password"] = "a", ["old"] = "b" }, "")));
         Assert.Equal("reg.set (path HKLM\\Software\\X, name Wert)", ActionLog.Describe(new(AgentActions.RegistrySet, new Dictionary<string, string> { ["path"] = @"HKLM\Software\X", ["name"] = "Wert", ["data"] = "geheim" }, "")));
         Assert.Equal("message", ActionLog.Describe(new(AgentActions.Message, new Dictionary<string, string> { ["title"] = "A", ["message"] = "B" }, "")));
+        Assert.Equal("restart (Richtlinie „Server“, nach Zeitplan)", ActionLog.Describe(new(AgentActions.Restart, new Dictionary<string, string> { ["why"] = "Richtlinie „Server“, nach Zeitplan" }, "")));
         Assert.Equal("ok", ActionLog.Result(new(AgentActions.PackageTest, new Dictionary<string, string> { ["repository"] = "{}" }, ""), new(true, "https://name:geheim@example.org")));
     }
 

@@ -36,7 +36,10 @@ public static partial class Operations
         OnCustomer("DELETE", "/logo", "delete_customer_logo", "Logo eines Kunden entfernen", "DeleteLogo").Needs(P.CustomersEdit).Risky(),
         OnCustomer("POST", "/windows-updates", "install_customer_updates", "Windows-Updates auf Geräten eines Kunden installieren", "InstallUpdates").Needs(P.UpdatesInstall).Require("items").Lines("items").About("items", "Je Eintrag „Id des Geräts|Id des Updates“."),
         Page("GET", "/customers/{id}/windows-updates", "customer_windows_updates", TagCustomers, "Ausstehende Windows-Updates bei einem Kunden", Customer).Needs(P.UpdatesView).With("tab", "updates").With("utab", "windows").Show<Pages.Customers.DetailsModel>(m => new { updates = m.WindowsUpdates, withoutList = m.WindowsWithoutList }),
-        OnCustomer("DELETE", "", "delete_customer", "Kunden mit seinen Standorten löschen", "Delete").Needs(P.CustomersDelete).Risky().Hint("Geht nur, solange dem Kunden keine Geräte zugeordnet sind."),
+        OnCustomer("DELETE", "", "delete_customer", "Kunden mit Standorten und Geräten löschen", "Delete").Needs(P.CustomersDelete).With("confirm", Pages.Devices.DetailsModel.ConfirmWord).Risky()
+            .About("withDevices", "true = auch löschen, wenn noch Geräte darin sind. Ihre Agents werden deinstalliert, auch auf Geräten, die gerade offline sind.").About("now", "true = alles verschwindet sofort, jeder Agent deinstalliert sich bei der nächsten Meldung. Sonst bleibt der Eintrag stehen, bis alle Agents weg sind.").Hint("Sieh zuerst mit „customer_delete_preview“ nach, was darin ist. Sind es Geräte, geht es nur mit withDevices=true und den Rechten „Geräte entfernen“ und „Agent deinstallieren“."),
+        OnCustomer("GET", "/delete-preview", "customer_delete_preview", "Was beim Löschen eines Kunden verschwindet und wie weit es ist", "DeletePreview").Needs(P.CustomersDelete),
+        OnCustomer("POST", "/cancel-delete", "cancel_customer_delete", "Löschen eines Kunden abbrechen, solange noch Agents darin sind", "CancelDelete").Needs(P.CustomersDelete).Hint("Hat ein Agent schon mit der Deinstallation begonnen, verschwindet sein Gerät trotzdem."),
 
         Query("/sites", "list_sites", TagSites, "Alle Standorte, auf Wunsch eines Kunden", ApiQueries.SitesAsync).Needs(P.CustomersView),
         Query("/sites/{id}", "get_site", TagSites, "Ein Standort mit seinen Ansprechpartnern", ApiQueries.SiteAsync).Needs(P.CustomersView),
@@ -49,7 +52,10 @@ public static partial class Operations
         OnSite("PUT", "/armed", "arm_site", "Standort scharfschalten oder in Einrichtung nehmen", "Arm").Needs(P.CustomersSetup).About("armed", "true = scharf: Checks laufen und lösen Alarme aus."),
         OnSite("PUT", "/vulnerability-display", "set_site_vulnerability_display", "Welche Schwachstellen die Seite des Standorts zeigt", "ShowVulnerabilities").Needs(P.VulnerabilitiesManage).Require("show"),
         OnSite("POST", "/renew-token", "renew_site_token", "Installations-Token eines Standorts erneuern, das alte gilt danach nicht mehr", "RenewToken").Needs(P.TokensRenew).Risky(),
-        OnSite("DELETE", "", "delete_site", "Standort löschen", "Delete").Needs(P.CustomersDelete).Risky().Hint("Geht nur, solange dem Standort keine Geräte zugeordnet sind."),
+        OnSite("DELETE", "", "delete_site", "Standort mit seinen Geräten löschen", "Delete").Needs(P.CustomersDelete).With("confirm", Pages.Devices.DetailsModel.ConfirmWord).Hide("back").Risky()
+            .About("withDevices", "true = auch löschen, wenn noch Geräte darin sind. Ihre Agents werden deinstalliert, auch auf Geräten, die gerade offline sind.").About("now", "true = alles verschwindet sofort, jeder Agent deinstalliert sich bei der nächsten Meldung. Sonst bleibt der Eintrag stehen, bis alle Agents weg sind.").Hint("Sieh zuerst mit „site_delete_preview“ nach, was darin ist. Sind es Geräte, geht es nur mit withDevices=true und den Rechten „Geräte entfernen“ und „Agent deinstallieren“."),
+        OnSite("GET", "/delete-preview", "site_delete_preview", "Was beim Löschen eines Standorts verschwindet und wie weit es ist", "DeletePreview").Needs(P.CustomersDelete),
+        OnSite("POST", "/cancel-delete", "cancel_site_delete", "Löschen eines Standorts abbrechen, solange noch Agents darin sind", "CancelDelete").Needs(P.CustomersDelete).Hint("Hat ein Agent schon mit der Deinstallation begonnen, verschwindet sein Gerät trotzdem."),
         Page("GET", "/sites/{id}/outages", "site_outages", TagSites, "Ausfälle eines Standorts", "/Sites/Outages").Needs(P.CustomersView).Show<Pages.Sites.OutagesModel>(m => m.Report).About("min", "Nur Ausfälle ab so vielen Minuten."),
 
         // ---- Eigene Felder ----

@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"os"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -221,17 +221,12 @@ func haShutdown() string {
 }
 
 // haRemove entfernt die App. Der Supervisor beendet dabei auch diesen Container.
-func haRemove(c *config) error {
-	if err := os.Remove(c.path("state.json")); err != nil {
-		return err
+func haRemove() error {
+	time.Sleep(2 * time.Second) // erst die Antwort an den Server hinausgehen lassen
+	ctx, stop := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer stop()
+	if _, err := ha.Post(ctx, "/addons/self/uninstall", map[string]any{"remove_config": false}); ha.Refused(err) {
+		return fmt.Errorf("Home Assistant hat die App nicht entfernt: %w", err)
 	}
-	go func() {
-		time.Sleep(2 * time.Second) // erst die Antwort an den Server hinausgehen lassen
-		ctx, stop := context.WithTimeout(context.Background(), 5*time.Minute)
-		defer stop()
-		if _, err := ha.Post(ctx, "/addons/self/uninstall", map[string]any{"remove_config": false}); ha.Refused(err) {
-			logs.Error("Agent", "Home Assistant hat die App nicht entfernt: %v", err)
-		}
-	}()
 	return nil
 }

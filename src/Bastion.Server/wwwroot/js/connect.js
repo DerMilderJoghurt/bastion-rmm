@@ -405,7 +405,8 @@
     async function refresh() {
         if (!bar) return;
         let list = [];
-        try { list = (await getJson('/api/connect/')).filter(s => s.state === 'connected'); } catch { return; }
+        try { list = (await getJson('/api/connect/')).filter(s => s.state === 'connected'); } catch { return false; }
+        if (bastionFresh.same('connect', list)) return;
         known = list.length > 0;
         bar.hidden = !known;
         bar.querySelector('[data-connect-count]').textContent = list.length === 1 ? `${list[0].mode === 'ssh' || list[0].mode === 'rdp' ? list[0].mode.toUpperCase() : 'VPN'} ${list[0].device}` : `${list.length} Verbindungen`;
@@ -417,7 +418,7 @@
             return row;
         }));
     }
-    if (bar) { refresh(); setInterval(() => { if (!document.hidden) refresh(); }, 15000); document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); }); }
+    if (bar) { refresh(); bastionFresh.every(refresh); }
 
     const updateWayLabels = () => {
         const way = read(WayKey);

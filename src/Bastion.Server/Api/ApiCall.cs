@@ -63,7 +63,12 @@ public sealed class InnerAntiforgery(IAntiforgery inner) : IAntiforgery
     public AntiforgeryTokenSet GetTokens(HttpContext http) => inner.GetTokens(http);
     public void SetCookieTokenAndHeader(HttpContext http) => inner.SetCookieTokenAndHeader(http);
     public Task<bool> IsRequestValidAsync(HttpContext http) => InnerCall.Of(http) is null ? inner.IsRequestValidAsync(http) : Task.FromResult(true);
-    public Task ValidateRequestAsync(HttpContext http) => InnerCall.Of(http) is null ? inner.ValidateRequestAsync(http) : Task.CompletedTask;
+    public async Task ValidateRequestAsync(HttpContext http)
+    {
+        if (InnerCall.Of(http) is not null) return;
+        try { await inner.ValidateRequestAsync(http); }
+        catch (AntiforgeryValidationException) { Errors.ErrorScope.Because("Das Formular-Token passt nicht mehr.", Errors.ErrorFact.OldForm); throw; }
+    }
 }
 
 /// <summary>Nimmt eine Antwort auf. Große Dateien liegen auf der Platte statt im Speicher.</summary>

@@ -7,7 +7,7 @@
     var tabs = new SetTabs(Context, "versionen", "geraete", "verteilung");
     string? Active(string tab) => here ? tabs.Active(tab) : null;
 }
-<nav class="tabs" data-set-tabs aria-label="Agent-Version">
+<nav class="tabs" @(here ? Html.Raw("data-set-tabs") : null) aria-label="Agent-Version">
     <a class="@Active("versionen")" href="/settings/agent-version" data-tab="@(here ? "versionen" : null)">Versionen</a>
     <a class="@Active("geraete")" href="/settings/agent-version?tab=geraete" data-tab="@(here ? "geraete" : null)">Geräte</a>
     <a class="@(here ? "" : "active")" href="/settings/agent-tools">Zusatzprogramme</a>

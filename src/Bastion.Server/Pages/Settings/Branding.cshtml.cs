@@ -30,7 +30,7 @@ public sealed class BrandingModel(BastionDbContext db, BrandSettings brand, Inte
         return new JsonResult(new { dark = BrandColors.Css(true, clean.Color, clean.BackDark), light = BrandColors.Css(false, clean.Color, clean.BackLight) });
     }
 
-    public Task<IActionResult> OnPostWebAsync(string? name, string? subtitle, string? color, string? backDark, string? backLight, string[]? drop, CancellationToken ct)
+    public Task<IActionResult> OnPostWebAsync(string? name, string? subtitle, string? color, string? backDark, string? backLight, string? company, string? address, string? email, string? phone, string? website, string[]? drop, CancellationToken ct)
     {
         static bool Wrong(string? value) => !string.IsNullOrWhiteSpace(value) && Bastion.Server.Customers.CompanyData.CleanColor(value).Length == 0;
         if (Wrong(color) || Wrong(backDark) || Wrong(backLight))
@@ -38,7 +38,12 @@ public sealed class BrandingModel(BastionDbContext db, BrandSettings brand, Inte
             Error = Wrong(color) ? "Die Akzentfarbe muss so aussehen: #4C7DFF." : "Die Hintergrundfarbe muss so aussehen: #101820.";
             return Task.FromResult<IActionResult>(RedirectToPage());
         }
-        return SaveAsync(brand.Texts with { Name = name ?? "", Subtitle = subtitle ?? "", Color = color ?? "", BackDark = backDark ?? "", BackLight = backLight ?? "" }, [BrandImages.LogoDark, BrandImages.LogoLight], drop, ct);
+        if (BrandTexts.ContactError(email, website) is { } wrong)
+        {
+            Error = wrong;
+            return Task.FromResult<IActionResult>(RedirectToPage());
+        }
+        return SaveAsync(brand.Texts with { Company = company ?? "", Address = address ?? "", Email = email ?? "", Phone = phone ?? "", Website = website ?? "", Name = name ?? "", Subtitle = subtitle ?? "", Color = color ?? "", BackDark = backDark ?? "", BackLight = backLight ?? "" }, [BrandImages.LogoDark, BrandImages.LogoLight], drop, ct);
     }
 
     public Task<IActionResult> OnPostAgentAsync(string? agentTitle, string? agentSubtitle, string[]? drop, CancellationToken ct)
@@ -76,6 +81,7 @@ public sealed class BrandingModel(BastionDbContext db, BrandSettings brand, Inte
         audit.Compare("Name", before.Name, after.Name).Compare("Untertitel", before.Subtitle, after.Subtitle).Compare("Akzentfarbe", before.Color, after.Color)
             .Compare("Hintergrund im dunklen Design", before.BackDark, after.BackDark).Compare("Hintergrund im hellen Design", before.BackLight, after.BackLight)
             .Compare("Fenstertitel des Agents", before.AgentTitle, after.AgentTitle).Compare("Untertitel des Agents", before.AgentSubtitle, after.AgentSubtitle)
+            .Compare("Firma", before.Company, after.Company).Compare("Anschrift", before.Address, after.Address).Compare("E-Mail", before.Email, after.Email).Compare("Telefon", before.Phone, after.Phone).Compare("Webseite", before.Website, after.Website)
             .Compare("Deckkraft des Anmeldefensters", $"{before.Opacity} %", $"{after.Opacity} %");
         foreach (var (kind, image) in images) audit.Compare(BrandImages.Label(kind), "", image is null ? "entfernt" : "ersetzt");
         await audit.WriteAsync("settings.branding", null, Tab switch { Agent => "Agent", Login => "Anmeldeseite", _ => kinds.Count == BrandImages.All.Count ? "Alles auf Standard" : "Weboberfläche" }, ct);
@@ -90,7 +96,7 @@ public sealed class BrandingModel(BastionDbContext db, BrandSettings brand, Inte
     }
 
     /// <summary>Nur was am Gerät zu sehen ist.</summary>
-    private static BrandTexts OnDevice(BrandTexts texts) => texts with { Name = "", Subtitle = "", Opacity = 0, BackDark = "", BackLight = "" };
+    private static BrandTexts OnDevice(BrandTexts texts) => texts with { Name = "", Subtitle = "", Opacity = 0, BackDark = "", BackLight = "", Company = "", Address = "", Email = "", Phone = "", Website = "" };
 
     private RedirectToPageResult Failed(string error)
     {

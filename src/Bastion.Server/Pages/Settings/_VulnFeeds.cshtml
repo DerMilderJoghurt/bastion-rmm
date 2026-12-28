@@ -1,7 +1,7 @@
 @model Bastion.Server.Pages.Settings.VulnerabilitiesModel
 @inherits TextView<TModel>
 @{ var rows = Model.FeedRows; }
-<section class="card set-list" data-feeds data-running="@(Model.Vulnerabilities.Running is null && !Model.Vulnerabilities.Playing ? "" : "1")">
+<section class="card set-list" data-fresh="off" data-feeds data-running="@(Model.Vulnerabilities.Running is null && !Model.Vulnerabilities.Playing ? "" : "1")">
     <header><div><h2>Quellen</h2><p>@Model.CveCount.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("de-DE")) CVEs, @StorageReport.Text(Model.Storage.Of(Pages.Settings.VulnerabilitiesModel.VulnTables)) in der Datenbank.</p></div></header>
     @if (rows.Count > 0)
     {

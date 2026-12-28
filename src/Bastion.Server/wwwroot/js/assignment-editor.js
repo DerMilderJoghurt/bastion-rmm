@@ -516,7 +516,7 @@
     document.addEventListener('keydown', e => {
         if ((e.ctrlKey || e.metaKey) && e.key === 's' && save && !document.querySelector('dialog[open]')) { e.preventDefault(); if (!save.disabled) save.click(); }
     });
-    document.querySelectorAll('[data-asg-pilot-end]').forEach(b => b.addEventListener('click', async () => {
+    bastionFresh.each('[data-asg-pilot-end]', b => b.addEventListener('click', async () => {
         const keep = b.dataset.asgPilotEnd === 'true';
         if (dirty && !await bastionConfirm('Du hast hier noch etwas geändert und nicht gespeichert. Es geht dabei verloren.', { ok: 'Trotzdem weiter', danger: true })) return;
         if (!await bastionConfirm(keep ? 'Die neue Fassung ab sofort auf allen Geräten verwenden?' : 'Die Testphase abbrechen? Die neue Fassung verschwindet und auf den Testgeräten gilt wieder die bisherige.', { ok: keep ? 'Jetzt für alle' : 'Testphase abbrechen', danger: !keep })) return;

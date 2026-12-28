@@ -19,7 +19,7 @@ public sealed class DetailsModel(
     IOptions<BastionOptions> options,
     OfflineSettings offline,
     RustDesk.RustDeskService rustDesk,
-    Agents.InterfaceSettings interfaces, Bastion.Server.Remote.RemoteRules remoteRules, Bastion.Server.Assignments.ScheduleZones zones, MaintenanceService maintenance) : PageModel
+    Agents.InterfaceSettings interfaces, Bastion.Server.Remote.RemoteRules remoteRules, Bastion.Server.Assignments.ScheduleZones zones, MaintenanceService maintenance, PlaceDeletion places) : PageModel
 {
     public bool CanEdit { get; private set; }
     /// <summary>Weitere Netze im VPN eintragen (ab 0.80.0).</summary>
@@ -86,6 +86,12 @@ public sealed class DetailsModel(
         if (name.Length == 0 || !await db.Customers.AnyAsync(c => c.Id == CustomerId, ct))
         {
             Error = name.Length == 0 ? "Bitte einen Namen angeben." : "Kunde nicht gefunden.";
+            await LoadAsync(site, ct);
+            return Page();
+        }
+        if (site.CustomerId != CustomerId && await PlaceDeletion.BlockedAsync(db, CustomerId, id, ct) is { } blocked)
+        {
+            Error = blocked;
             await LoadAsync(site, ct);
             return Page();
         }
@@ -169,20 +175,43 @@ public sealed class DetailsModel(
         return RedirectToPage(new { id });
     }
 
-    public async Task<IActionResult> OnPostDeleteAsync(Guid id, CancellationToken ct)
+    /// <summary>Steht nur während des Löschens (ab 0.98.0).</summary>
+    public DeletionPreview? Deletion { get; private set; }
+
+    /// <summary>Was beim Löschen verschwindet, für die Rückfrage (js/place-delete.js).</summary>
+    public async Task<IActionResult> OnGetDeletePreviewAsync(Guid id, CancellationToken ct)
     {
-        var (site, denied) = await AuthorizeAsync(id, Permissions.CustomersDelete, true, ct);
-        if (site is null) return denied!;
-        if (await db.Agents.AnyAsync(a => a.SiteId == id, ct) || await db.NetworkDevices.AnyAsync(d => d.SiteId == id, ct))
+        var (site, denied) = await AuthorizeAsync(id, Permissions.CustomersDelete, false, ct);
+        return site is null || await places.FindAsync(null, id, ct) is not { } place ? denied ?? NotFound() : new JsonResult((await places.PreviewAsync(place, await userAccess.GetAsync(ct), ct)).ForPage());
+    }
+
+    /// <summary>Löscht den Standort mit seinen Geräten, siehe <see cref="PlaceDeletion"/>.</summary>
+    /// <param name="withDevices">Auch dann, wenn dort noch Geräte sind. Ihre Agents werden deinstalliert.</param>
+    /// <param name="now">Alles sofort löschen. Sonst bleibt der Standort stehen, bis alle Agents weg sind.</param>
+    public async Task<IActionResult> OnPostDeleteAsync(Guid id, string? confirm, string? back, bool withDevices = false, bool now = false, CancellationToken ct = default)
+    {
+        var (site, denied) = await AuthorizeAsync(id, Permissions.CustomersDelete, false, ct);
+        if (site is null || await places.FindAsync(null, id, ct) is not { } place) return denied ?? NotFound();
+        // Mit Geräten darin wird es so ernst wie beim Entfernen eines Geräts.
+        if (withDevices && !Bastion.Server.Pages.Devices.DetailsModel.Confirms(confirm))
         {
-            Message = "Am Standort sind noch Geräte. Erst die Geräte einem anderen Standort zuordnen.";
-            return RedirectToPage(new { id });
+            (Message, MessageBad) = ($"Nicht gelöscht: Zum Bestätigen „{Bastion.Server.Pages.Devices.DetailsModel.ShownWord}“ eintippen.", true);
+            return Back(false);
         }
-        db.Sites.Remove(site);
-        await db.SaveChangesAsync(ct);
-        await Bastion.Server.CustomFields.CustomFieldService.RemoveTargetsAsync(db, [site.Id], ct);
-        await audit.WriteAsync("site.delete", site, ct: ct);
-        return RedirectToPage("/Customers/Details", new { id = site.CustomerId, tab = "sites" });
+        var result = await places.DeleteAsync(place, withDevices, now, await userAccess.GetAsync(ct), ct);
+        (Message, MessageBad) = (result.Message, !result.Ok);
+        return Back(result.Gone);
+
+        IActionResult Back(bool gone) => gone || back == "customer" ? RedirectToPage("/Customers/Details", new { id = site.CustomerId, tab = "sites" }) : RedirectToPage(new { id });
+    }
+
+    public async Task<IActionResult> OnPostCancelDeleteAsync(Guid id, CancellationToken ct)
+    {
+        var (site, denied) = await AuthorizeAsync(id, Permissions.CustomersDelete, false, ct);
+        if (site is null || await places.FindAsync(null, id, ct) is not { } place) return denied ?? NotFound();
+        var result = await places.CancelAsync(place, ct);
+        (Message, MessageBad) = (result.Message, !result.Ok);
+        return RedirectToPage(new { id });
     }
 
     public Bastion.Server.CustomFields.CustomFieldPanel? Fields { get; private set; }
@@ -199,6 +228,7 @@ public sealed class DetailsModel(
         CustomerName = site.Customer?.Name ?? "";
         var access = await userAccess.GetAsync(ct);
         CanEdit = access.Has(Permissions.CustomersEdit, site.CustomerId);
+        if (await places.FindAsync(null, site.Id, ct) is { RequestedUtc: not null } place) Deletion = await places.PreviewAsync(place, access, ct);
         Place = await PlaceCards.LoadAsync(HttpContext, db, access, site.Customer!, site, ct);
         CanNetworks = CanEdit && access.Has(Permissions.NetworksEdit, site.CustomerId);
         CanAssignments = access.HasGlobal(Permissions.AssignmentsView);

@@ -97,7 +97,7 @@ public sealed class LogRetention
                 () => Both(Run(db.MaintenancePeriods.Where(x => x.EndUtc < limit)), () => Run(db.MaintenanceWindows.Where(w => w.EndedUtc < limit || w.Kind == Customers.MaintenanceWindows.Once && w.EndUtc < limit)))),
             Activity => Both(Run(db.AuditLog.Where(x => x.TimeUtc < limit)), () => Run(db.WorkTimes.Where(x => x.StartUtc < limit && (x.EndUtc != null || x.Unknown)))),
             Logins => Run(db.LoginAttempts.Where(x => x.AtUtc < limit)),
-            Updates => Run(db.UpdateEvents.Where(x => x.AtUtc < limit)),
+            Updates => Both(Run(db.UpdateEvents.Where(x => x.AtUtc < limit)), () => Both(Run(db.PatchRuns.Where(x => x.FinishedUtc < limit)), () => Run(db.PatchPlans.Where(x => x.State != PatchPlanEntity.Planned && x.CreatedUtc < limit)))),
             InstallErrors => Run(db.InstallFailures.Where(x => x.AtUtc < limit)),
             Commands => Run(db.AiCommandRuns.Where(x => x.StartedUtc < limit)),
             Changes => Run(db.DeviceChanges.Where(x => x.AtUtc < limit && x.Area != DeviceChanges.BitLocker)),

@@ -18,7 +18,7 @@ namespace Bastion.Agent.Interface;
 /// Ob ein Bereich sichtbar und eine Aktion erlaubt ist, entscheidet sich hier bei jeder Anfrage neu.
 /// </summary>
 public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryCollector inventory, UpdateManager updates, ActiveRemoteSessions remote,
-    OwnComputer ownComputer, AgentUninstaller uninstaller, RemoteVisitors visitors, ChatRooms chat, NoticeBoard notices, ILogger<InterfaceRequests> logger)
+    OwnComputer ownComputer, AgentUninstaller uninstaller, RemoteVisitors visitors, ChatRooms chat, NoticeBoard notices, RestartQuestions restarts, ILogger<InterfaceRequests> logger)
 {
     private static readonly TimeSpan ActionPause = TimeSpan.FromMinutes(1);
     private readonly object _gate = new();
@@ -106,6 +106,9 @@ public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryC
         "noticelogo" => new { data = notices.Logo(caller, request.Id) },
         "noticeok" => notices.Confirm(caller, request.Id),
         "noticereply" => notices.Reply(caller, request.Id, Enabled),
+        "restart" => restarts.Current(caller),
+        "restartlogo" => new { data = restarts.Logo(caller) },
+        "restartanswer" => restarts.Answer(caller, request.Id),
         "chatlock" => chat.LockNotice(caller),
         _ => new InterfaceResult(false, "denied"),
     };

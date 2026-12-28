@@ -35,7 +35,7 @@ public sealed class TagsModel(BastionDbContext db, TagStore store, AssignmentAct
         });
     }
 
-    public async Task<IActionResult> OnGetPlacesAsync(CancellationToken ct) => new JsonResult(await AssignmentsModel.ItemsAsync(db, await users.GetAsync(ct), customerTags: true, ct), AssignmentState.Options);
+    public async Task<IActionResult> OnGetPlacesAsync(CancellationToken ct) => new JsonResult(await Assignments.ExceptionsModel.ItemsAsync(db, await users.GetAsync(ct), customerTags: true, ct), AssignmentState.Options);
 
     /// <param name="Kind">customer, site, device oder rule.</param>
     public sealed record Target(string? Kind, Guid Id);

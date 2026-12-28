@@ -42,6 +42,10 @@ public sealed class CustomerEntity : Customers.IMaintainable, Customers.ICommiss
     public DateTimeOffset? SetupUtc { get; set; }
     public string? SetupBy { get; set; }
 
+    /// <summary>Wird gelöscht, sobald alle Agents darin weg sind (ab 0.98.0), siehe <see cref="Customers.PlaceDeletion"/>. null = nein.</summary>
+    public DateTimeOffset? DeletionRequestedUtc { get; set; }
+    public string? DeletionBy { get; set; }
+
     /// <summary>Eigene Regel für das Agent-Fenster als JSON (<see cref="Agents.InterfaceRule"/>; ab 0.54.0), null = erbt global.</summary>
     public string? AgentInterfaceJson { get; set; }
     /// <summary>Eigene Regel für die Fernwartung als JSON (<see cref="Remote.RemoteRule"/>; ab 0.65.0), null = erbt.</summary>

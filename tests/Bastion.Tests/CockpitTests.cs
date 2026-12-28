@@ -96,15 +96,34 @@ public class CockpitTests
     }
 
     [Fact]
-    public void UpdateEvents_TakeSeverityFromPendingListAndSkipSignatures()
+    public void UpdateEvents_TakeSeverityFromPendingListAndMarkSignatures()
     {
         UpdateDto U(string id, string status, string? kb = null, string? severity = null, DateTimeOffset? date = null) => new(id, id, kb, "Update", severity, null, status, date ?? T0, false);
         var state = new UpdateStateDto(null, "windows", [], [U("a", "installed"), U("b", "failed"), U("sig", "installed", "KB2267602"), U("old", "installed", date: T0.AddDays(-200))], null, 0, null, null, false, true);
         var events = UpdateEvents.From(Guid.NewGuid(), "windows", state, [U("A", "available", severity: "Critical", date: T0.AddDays(-3))], T0.AddHours(1), T0.AddDays(-90));
-        Assert.Equal(["a", "b"], events.Select(e => e.UpdateId));
+        Assert.Equal(["a", "b", "sig"], events.Select(e => e.UpdateId));
+        // Signaturen stehen nur im Verlauf des Patchmanagements, in keiner Zahl.
+        Assert.Equal([false, false, true], events.Select(e => e.Minor));
         Assert.Equal(("Critical", T0.AddDays(-3), true), (events[0].Severity, events[0].ReleasedUtc!.Value, events[0].Ok));
         Assert.False(events[1].Ok);
         Assert.Null(events[1].Severity);
+    }
+
+    [Fact]
+    public void Verschobene_Zeiten_im_Verlauf_werden_ersetzt_statt_verdoppelt()
+    {
+        static UpdateEventEntity E(string id, DateTimeOffset at, bool ok = true, string? severity = null, string source = "windows") => new() { UpdateId = id, AtUtc = at, Ok = ok, Severity = severity, Source = source };
+        // Eine Stunde (Winter), zwei (Sommer) und minus fünf (New York) daneben, dazu ein Update, das schon stimmt.
+        var (winter, summer, west, right) = (E("a", T0.AddHours(-1), severity: "Critical"), E("b", T0.AddHours(-2)), E("c", T0.AddHours(5)), E("d", T0));
+        UpdateEventEntity[] fresh = [E("a", T0), E("b", T0), E("c", T0)];
+        Assert.Equal([winter, summer, west], UpdateEvents.Moved([.. fresh, E("d", T0)], fresh, [winter, summer, west, right]));
+        Assert.Equal("Critical", fresh[0].Severity);
+
+        // Zwei echte Versuche im Abstand einer Stunde bleiben beide, ebenso alles mit anderem Abstand, anderem Ergebnis oder von Linux.
+        var first = E("a", T0.AddHours(-1), ok: false);
+        Assert.Empty(UpdateEvents.Moved([E("a", T0.AddHours(-1), ok: false), E("a", T0, ok: false)], [E("a", T0, ok: false)], [first]));
+        Assert.Empty(UpdateEvents.Moved([E("a", T0)], [E("a", T0)], [first, E("a", T0.AddMinutes(-61)), E("a", T0.AddHours(-15))]));
+        Assert.Empty(UpdateEvents.Moved([E("a", T0, source: "apt")], [E("a", T0, source: "apt")], [E("a", T0.AddHours(-1), source: "apt")]));
     }
 
     // ---- BitLocker ----

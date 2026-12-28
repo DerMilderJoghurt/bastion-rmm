@@ -51,8 +51,8 @@ public class DemoTests
     [InlineData("POST", "/api/agent/enroll", null)]
     [InlineData("GET", "/hubs/agent", null)]
     [InlineData("GET", "/install/windows", null)]
-    [InlineData("POST", "/users", "Create")]
-    [InlineData("POST", "/users/x", null)]
+    [InlineData("POST", "/settings/users", "Create")]
+    [InlineData("POST", "/settings/users/x", null)]
     [InlineData("POST", "/account", "Password")]
     [InlineData("POST", "/account", null)]
     [InlineData("POST", "/settings/branding", null)]
@@ -71,10 +71,11 @@ public class DemoTests
     public void Visitors_cannot_lock_out_others_or_reach_out(string method, string path, string? handler) => Assert.Equal(DemoGuard.Answer.Refuse, DemoGuard.Check(method, path, handler));
 
     [Theory]
-    [InlineData("GET", "/users", null)]
+    [InlineData("GET", "/settings/users", null)]
     [InlineData("GET", "/settings/branding", null)]
     [InlineData("GET", "/api/connect", null)]
     [InlineData("POST", "/account", "Open")]
+    [InlineData("POST", "/account", "Display")]
     [InlineData("POST", "/login", null)]
     [InlineData("POST", "/devices/24d217a0-b394-3caa-acd4-137f48bb3ddf", "Service")]
     [InlineData("POST", "/api/demo/reset", null)]

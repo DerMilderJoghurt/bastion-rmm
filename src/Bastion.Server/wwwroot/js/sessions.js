@@ -54,18 +54,16 @@
             document.dispatchEvent(new CustomEvent('bastion:sessions', { detail: now }));
         }
         async function load() {
-            if (document.hidden) return;
             try {
                 const r = await fetch(`/api/devices/${chip.dataset.sessDevice}/sessions`, { headers: { Accept: 'application/json' }, cache: 'no-store' });
-                if (!r.ok) return;
+                if (!r.ok) return false;
                 now = await r.json(); draw();
                 // Unter Linux kann eine grafische Oberfläche später dazukommen oder wieder verschwinden.
                 document.querySelectorAll('[data-needs-desktop]').forEach(f => { f.hidden = !now.desktop; });
-            } catch { }
+            } catch { return false; }
         }
         draw();
-        setInterval(load, 10000);
-        document.addEventListener('visibilitychange', load);
+        bastionFresh.every(load, { seconds: 10 });
     }
     window.bastionSessions = { Labels, Order, since, text, names, tip, badge, cell, line, now: null };
     const start = () => { scan(document); document.querySelectorAll('[data-sess-device]').forEach(head); };

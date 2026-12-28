@@ -1,4 +1,4 @@
-// Activity Feed (ab 0.46.0). Die Filter stehen in der Adresse; geladen wird die ganze Seite, getauscht nur die Tabelle.
+// Activity Feed (ab 0.46.0). Die Filter stehen in der Adresse; geladen wird die ganze Seite, getauscht nur, was sich in der Tabelle ändert.
 (() => {
     'use strict';
     const form = document.querySelector('[data-audit-form]');
@@ -18,11 +18,15 @@
         if (!quiet) list().classList.add('loading');
         try {
             const r = await fetch(location.pathname + (query ? '?' + query : ''), { cache: 'no-store' });
-            if (!r.ok || r.redirected) { location.reload(); return; }
-            const next = new DOMParser().parseFromString(await r.text(), 'text/html').querySelector('[data-audit-list]');
-            if (mine === running && next) { list().replaceWith(next); filters(); }
+            if (!r.ok || r.redirected) { if (quiet) return false; location.reload(); return; }
+            const page = new DOMParser().parseFromString(await r.text(), 'text/html');
+            // Inzwischen hat vielleicht jemand gefiltert oder ein Menü geöffnet.
+            if (mine !== running || quiet && bastionFresh.busy()) return;
+            // Getauscht wird nur, was anders ist: Die offene Zeile bleibt markiert, und die Liste bleibt an ihrer Stelle.
+            bastionFresh.apply(page, '[data-audit-list]'); filters();
         } catch {
-            if (mine === running && !quiet) window.bastionToast('Der Activity Feed konnte nicht geladen werden.', 'error');
+            if (quiet) return false;
+            if (mine === running) window.bastionToast('Der Activity Feed konnte nicht geladen werden.', 'error');
         } finally { list().classList.remove('loading'); }
     }
     function set(name, value) {
@@ -138,6 +142,6 @@
     const length = s => s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor(s / 60) % 60} min` : s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`;
     setInterval(() => { for (const e of list().querySelectorAll('[data-since]')) if (e.dataset.since) e.textContent = length(Math.max(0, Math.floor(Date.now() / 1000 - e.dataset.since))); }, 1000);
 
-    // Laufende Installationen: Ergebnis selbst nachladen.
-    setInterval(() => { if (!document.hidden && !document.querySelector('.pk-pop, .audit-drawer') && list().querySelector('[data-running]')) load({ push: false, quiet: true }); }, 15000);
+    // Neue Einträge kommen von selbst dazu, ebenso das Ergebnis laufender Installationen.
+    bastionFresh.every(() => load({ push: false, quiet: true }));
 })();

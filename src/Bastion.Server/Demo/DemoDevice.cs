@@ -142,6 +142,8 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
             AgentActions.AdminAccount => await AdminAccountAsync(Arg("op"), Arg("account"), Arg("id")),
             AgentActions.Check => await ChecksAsync(Arg("op"), args),
             AgentActions.Restart or AgentActions.Shutdown => Power(kind == AgentActions.Restart, Arg("delay")),
+            AgentActions.PatchState => await PatchStateAsync(Arg("hold") == "1"),
+            AgentActions.PatchRestart => PatchRestart(),
             AgentActions.AgentRestart => Played("Der Agent startet neu"),
             AgentActions.GuardPause => Played(Arg("minutes") == "0" ? "Der Wächter passt wieder auf" : "Der Wächter ist pausiert"),
             AgentActions.FirewallConfig => DemoFirewall.Backup(Machine, Now),
@@ -562,6 +564,20 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
     {
         World.PowerOff(agent, restart);
         return Played(delay is "" or "0" ? restart ? "Neustart ausgelöst" : "Herunterfahren ausgelöst" : restart ? "Neustart angekündigt" : "Herunterfahren angekündigt");
+    }
+
+    private async Task<AgentActionResult> PatchStateAsync(bool hold)
+    {
+        await World.HealthAsync(agent, h => h with { UpdatesHeld = hold, WindowsUpdate = hold ? "blocked" : h.UpdatesHeld == true ? "ok" : h.WindowsUpdate });
+        return new(true, hold ? "Automatische Updates von Windows sind aus." : "Automatische Updates von Windows sind wie vorher.");
+    }
+
+    /// <summary>In der Demo stimmt der Benutzer dem Neustart nach kurzer Zeit zu.</summary>
+    private AgentActionResult PatchRestart()
+    {
+        var job = InstallId();
+        World.Later(TimeSpan.FromSeconds(20), async () => { World.PowerOff(agent, true); await World.JobDoneAsync(agent, job, "Der Benutzer hat neu gestartet."); });
+        return new(true, "Der Benutzer wird gefragt.", AgentActions.JobPrefix + job);
     }
 
     private AgentActionResult Notice(string json)

@@ -29,7 +29,7 @@ public sealed class McpConnectionEntity
     public UserEntity? User { get; set; }
     public Guid RoleId { get; set; }
     public RoleEntity? Role { get; set; }
-    /// <summary>Darf einzelne Änderungen ohne Plan ausführen, siehe McpDirect.</summary>
+    /// <summary>Darf Änderungen ohne Plan ausführen, siehe McpDirect.</summary>
     public bool DirectChanges { get; set; }
     public DateTimeOffset CreatedUtc { get; set; }
     public DateTimeOffset? LastUsedUtc { get; set; }

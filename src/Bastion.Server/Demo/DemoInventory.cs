@@ -7,7 +7,7 @@ namespace Bastion.Server.Demo;
 internal static class DemoInventory
 {
     /// <summary>Die Demo zeigt Geräte mit der Agent-Version, die zu diesem Server gehört. Nur dann ist alles freigeschaltet.</summary>
-    public const string AgentVersion = "0.93.0";
+    public const string AgentVersion = "0.95.1";
     internal const long MB = 1L << 20, GB = 1L << 30;
 
     private sealed record Release(string Version, string Build, string? Kb);
@@ -115,6 +115,7 @@ internal static class DemoInventory
         var software = Software(m, now);
         var apps = new List<AppVersionDto>();
         var available = new List<UpdateDto>();
+        List<UpdateDto>? optional = null;
         var history = new List<UpdateDto>();
         var extras = new List<ExtraUpdateDto>();
         if (m.Windows)
@@ -128,13 +129,20 @@ internal static class DemoInventory
                 }
             var (name, display, releases) = Systems[m.Os];
             var title = $"{(m.IsServer ? name.Replace(" Standard", "") : name.Replace(" Pro", ""))} Version {display}";
-            for (var i = 0; i < Math.Min(m.Behind, 1); i++) available.Insert(0, new("kb-" + releases[0].Kb, $"2026-12 Kumulatives Update für {title} für x64-basierte Systeme ({releases[0].Kb})", releases[0].Kb, "Sicherheitsupdates", "Critical", 90_700 * MB, "available", now.AddDays(-16), true));
-            if (m.Behind > 0) available.Add(new("def", "Security Intelligence-Update für Microsoft Defender Antivirus - KB2267602", "KB2267602", "Definitionsupdates", null, 1_540 * MB, "available", now.AddHours(-9), false));
-            if (m.Behind == 2) available.Add(new("net", "2026-11 Kumulatives Update für .NET Framework 3.5 und 4.8.1 (KB5126710)", "KB5126710", "Sicherheitsupdates", "Important", 72 * MB, "available", now.AddDays(-44), true));
+            for (var i = 0; i < Math.Min(m.Behind, 1); i++) available.Insert(0, new("kb-" + releases[0].Kb, $"2026-12 Kumulatives Update für {title} für x64-basierte Systeme ({releases[0].Kb})", releases[0].Kb, "Sicherheitsupdates", "Critical", 90_700 * MB, "available", now.AddDays(-16), true, Categories: Security + "," + (m.IsServer ? ProductServer : ProductClient)));
+            if (!m.IsServer && m.Index % 2 == 1) optional = [new("preview", $"2026-12 Vorschau eines kumulativen Updates für {title} für x64-basierte Systeme (KB5129999)", "KB5129999", "Updates", null, 88_400 * MB, "available", now.AddDays(-5), true, Categories: Plain + "," + ProductClient, Optional: true)];
+            if (m.Os == "w11old") (optional ??= []).Add(new("feature", "Windows 11, version 26H2", "KB5121794", "Upgrades", null, null, "available", now.AddDays(-70), true, Categories: Upgrades + "," + ProductClient, Optional: true));
+            if (m.Behind > 0) available.Add(new("def", "Security Intelligence-Update für Microsoft Defender Antivirus - KB2267602", "KB2267602", "Definitionsupdates", null, 1_540 * MB, "available", now.AddHours(-9), false, Categories: Definitions));
+            if (m.Behind == 2) available.Add(new("net", "2026-11 Kumulatives Update für .NET Framework 3.5 und 4.8.1 (KB5126710)", "KB5126710", "Sicherheitsupdates", "Important", 72 * MB, "available", now.AddDays(-44), true, Categories: Security + "," + ProductNet));
+            if (m is { Virtual: false, IsServer: false } && m.Index % 5 == 1) (optional ??= []).Add(new("drv", "Beispiel Netzwerk - Net - 12.19.2.65", null, "Treiber", null, 3 * MB, "available", now.AddDays(-23), true, Categories: Drivers, Optional: true, DriverClass: "Net"));
+            if (m is { Virtual: false, IsServer: false } && m.Index % 7 == 2) (optional ??= []).Add(new("fw", "Beispiel Computer - Firmware - 1.21.1", null, "Treiber", null, 14 * MB, "available", now.AddDays(-12), true, Categories: Drivers, Optional: true, DriverClass: "Firmware"));
             string[] months = ["2026-12", "2026-11", "2026-10", "2026-09", "2026-08", "2026-07"];
             for (var i = m.Behind; i < months.Length; i++)
-                history.Add(new($"h{i}", $"{months[i]} Kumulatives Update für {title} ({(i < releases.Length && releases[i].Kb is { } kb ? kb : "KB51" + (30000 - i * 1713 - m.Os.Length))})", i < releases.Length ? releases[i].Kb : null, "Sicherheitsupdates", "Critical", null, "installed", now.AddDays(-12 - i * 30 - m.Index % 6).AddHours(-m.Index % 9), true));
-            if (m.Index % 6 == 2) history.Add(new("hf", "2026-10 Kumulatives Update für .NET Framework 3.5 und 4.8.1 (KB5121904)", "KB5121904", "Sicherheitsupdates", "Important", null, "failed", now.AddDays(-9), false, Reason: "0x80070643"));
+                history.Add(new($"h{i}", $"{months[i]} Kumulatives Update für {title} ({(i < releases.Length && releases[i].Kb is { } kb ? kb : "KB51" + (30000 - i * 1713 - m.Os.Length))})", i < releases.Length ? releases[i].Kb : null, "Sicherheitsupdates", "Critical", null, "installed", now.AddDays(-12 - i * 30 - m.Index % 6).AddHours(-m.Index % 9), true, Client: i > 2 ? "UpdateOrchestrator" : i == m.Behind ? "Bastion" : m.Index % 3 == 0 ? "Bastion" : "UpdateOrchestrator"));
+            history.Add(new("sig", "Security Intelligence-Update für Microsoft Defender Antivirus - KB2267602 (Version 1.451.312.0)", "KB2267602", "Definitionsupdates", null, null, "installed", now.AddHours(-20 - m.Index % 5), false, Client: "Windows Defender"));
+            if (m.Index % 6 == 2) history.Add(new("hf", "2026-10 Kumulatives Update für .NET Framework 3.5 und 4.8.1 (KB5121904)", "KB5121904", "Sicherheitsupdates", "Important", null, "failed", now.AddDays(-9), false, Reason: "0x80070643", Client: m.Index % 4 == 0 ? "UpdateOrchestrator" : "Bastion"));
+            // Windows hat es installiert, dabei aber Fehler gemeldet.
+            if (m.Index % 9 == 5) history.Add(new("hp", "2026-12 Update für Microsoft Visual C++ (KB5139911)", "KB5139911", "Updates", "Important", null, "installed", now.AddDays(-4).AddHours(-m.Index % 7), false, Reason: "0x8024200B", Client: "Bastion"));
             if (m.Index % 4 == 0 && !m.Virtual) extras.Add(new("vendor:bios", "BIOS-Update " + m.Model, "vendor", "1.18.0", "1.21.1", "install", "Danach ist ein Neustart nötig", true));
             if (!m.IsServer) extras.Add(new("store:all", "Apps aus dem Microsoft Store", "store", null, null, "trigger", "Stößt die Suche des Stores an"));
         }
@@ -146,9 +154,22 @@ internal static class DemoInventory
         }
         else foreach (var p in Packages)
             if (software.FirstOrDefault(s => s.Name == p.Name) is { } s && m is { Behind: > 0, Os: "ubuntu" } && p.Old != p.Version) available.Add(new(p.Name, p.Name, null, "Sicherheit", null, null, "available", now.AddDays(-4), p.Name == "systemd", "apt", s.Version, p.Version));
-        return new(now.AddMinutes(-40 - m.Index), m.Windows ? "Windows Update" : m.Mac ? "macOS" : "apt", available, history, null, 0, null, null, m is { Behind: 2 } || m.Index % 9 == 5, true, apps, m.Windows ? ["winget"] : m.Mac ? ["brew", "cask"] : ["apt"], [], Extras: extras,
-            Compared: m.Mac ? software.Select(s => s.Id).ToList() : null, Failures: Busy.Contains(m.Name) ? [new("winget:7zip.7zip", Newest("7zip.7zip").Title, "winget", Newest("7zip.7zip").Version, now.AddHours(-26), "Es lief gerade eine andere Installation.", null, true)] : null);
+        return new(now.AddMinutes(-40 - m.Index), m.Windows ? "Windows Update" : m.Mac ? "macOS" : "apt", available, history, null, 0, null, null, m is { Behind: 2 } || m.Index % 9 == 5, true, apps, m.Windows ? ["winget"] : m.Mac ? ["brew", "cask"] : ["apt"], [], Optional: optional, Extras: extras,
+            Compared: m.Mac ? software.Select(s => s.Id).ToList() : null, Failures: Busy.Contains(m.Name) ? [new("winget:7zip.7zip", Newest("7zip.7zip").Title, "winget", Newest("7zip.7zip").Version, now.AddHours(-26), "Es lief gerade eine andere Installation.", null, true)] : null, Categories: m.Windows ? Categories : null);
     }
+
+    // Diese Kennungen vergibt Microsoft, sie sind auf allen Geräten gleich.
+    private const string Security = "0fa1201d-4330-4fa8-8ae9-b877473b6441", Definitions = "e0789628-ce08-4437-be74-2495b842f43b", Drivers = "ebfc1fc5-71a4-4f7b-9aca-3b9a503104a0", Upgrades = "3689bdc8-b205-4af4-8d4a-a63924c5e9d5", Plain = "cd5ffd1e-e932-4e3a-bf74-18bf0b1bbd83";
+    private const string ProductClient = "72e7624a-5b00-45d2-b92f-e561c0a6a160", ProductServer = "71718f13-7324-4b0f-8f9e-2ca9dc978e53", ProductNet = "3a4c0d1e-0f36-4d7b-9d0c-5b1f6c0a7e11";
+    private static readonly UpdateCategoryDto[] Categories =
+    [
+        new(Security, "Sicherheitsupdates", "Behebt eine Sicherheitslücke in einem bestimmten Produkt.", "UpdateClassification"), new(Definitions, "Definitionsupdates", "Aktualisiert die Erkennung von Viren und anderer Schadsoftware.", "UpdateClassification"),
+        new("e6cf1350-c01b-414d-a61f-263d14d133b4", "Wichtige Updates", "Behebt einen schweren Fehler, der nicht die Sicherheit betrifft.", "UpdateClassification"), new("28bc880e-0592-4cbf-8f95-c79b17911d5f", "Updaterollups", "Fasst mehrere Updates zusammen.", "UpdateClassification"),
+        new(Plain, "Updates", "Behebt einen einzelnen Fehler, der nicht die Sicherheit betrifft.", "UpdateClassification"), new(Drivers, "Treiber", "Steuert die Hardware des Geräts.", "UpdateClassification"),
+        new(Upgrades, "Upgrades", "Neue Version eines Produkts.", "UpdateClassification"),
+        new(ProductClient, "Windows 11", null, "Product"), new(ProductServer, "Windows Server", null, "Product"), new(ProductNet, ".NET Framework", null, "Product"),
+    ];
+
     /// <summary>Hier scheiterte das Update von 7-Zip, siehe <see cref="DemoInstallErrors"/>.</summary>
     internal static readonly string[] Busy = ["HL-KASSE-01", "KI-KASSE-01", "HAN-PC-HALLE"];
 
@@ -161,7 +182,7 @@ internal static class DemoInventory
             m.Has("hyperv"), m is { Windows: true, IsServer: true }, m.Has("docker"), m.Has("proxmox"), system.Count, m.Windows ? software.Count : null, software, m.Windows ? [.. system] : null, m.Has("terminal"),
             m.Windows ? new([new(m.Index % 8 == 3 ? "Beispiel Endpoint Security" : "Microsoft Defender Antivirus", m.Behind < 2, m.Behind > 1, now.AddHours(m.Behind > 1 ? -210 : -6))], m.Laptop ? m.Index % 5 != 3 : m.IsServer ? null : m.Index % 3 == 0, now.AddDays(-m.Index % 20 - 1)) : null,
             m.Name is "HL-SRV-01" ? ["Beispiel Hotelschnittstelle"] : m.Has("docker") ? ["fwupd-refresh.service"] : [], m.Windows || m.Mac, m.Windows ? "windows" : m.Mac ? "mac" : m.Os == "ubuntu" ? "ufw" : null,
-            m.Windows && Matches(m, "d0") ? new("O365BusinessRetail", "16.0.19822.20114", "492350f6-3a01-4f97-b9c0-c7c6ddf67d60", "x64") : null, m.Has("proxmox") ? "9.1.4" : null);
+            m.Windows && Matches(m, "d0") ? new("O365BusinessRetail", "16.0.19822.20114", "492350f6-3a01-4f97-b9c0-c7c6ddf67d60", "x64") : null, m.Has("proxmox") ? "9.1.4" : null, UpdatesHeld: m.Windows ? false : null, Wsus: m.Windows ? false : null, OptionalUpdates: updates.Optional);
     }
 
     private static List<ServiceDto> Services(DemoMachine m)

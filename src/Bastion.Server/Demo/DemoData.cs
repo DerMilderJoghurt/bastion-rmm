@@ -4,6 +4,7 @@ using Bastion.Server.AdminPasswords;
 using Bastion.Server.Agents;
 using Bastion.Server.Assignments;
 using Bastion.Server.Customers;
+using Bastion.Server.Patching;
 using Bastion.Server.Data;
 using Bastion.Server.LocalGroups;
 using Bastion.Server.Users;
@@ -106,6 +107,7 @@ internal static class DemoData
         await DemoNetworkDevices.CreateAsync(services, db, w);
         await DemoHistory.CreateAsync(services, db, w);
         await DemoChecks.CreateAsync(services, db, w);
+        await DemoErrors.CreateAsync(db, w);
         Guid nas = (await db.NetworkDevices.OrderBy(d => d.Name).FirstAsync(d => d.Kind == "nas")).Id;
         foreach (var (kind, id) in new[] { ("customer", w.CustomerOf(w.Machine("HL-SRV-01")).Id), ("customer", w.CustomerOf(w.Machine("HAN-SRV-01")).Id), ("device", w.Machine("HL-SRV-01").Id), ("device", w.Machine("DO-DC-01").Id), ("device", w.Machine("HL-KASSE-01").Id),
             ("network", nas), ("assignment", Id("rule:Alle Windows-Server")), ("package", Id("checks:server")) })
@@ -277,10 +279,41 @@ internal static class DemoData
         Add("Geräte mit Kundendaten", 40, Filter(If("tags", "contains", "Sensibel")), []);
         Add("Arbeitsplätze Demo Logistik", 50, Filter(If("class", "eq", "Workstation")), [], [Id("Demo Logistik AG")]);
 
+        // Zeigt „Wird verwendet in“ und „Verwendet selbst“.
+        Add("Server ohne Domänencontroller", 15, Filter(If("rule", "eq", Id("rule:Alle Windows-Server").ToString()), If("rule", "neq", Id("rule:Domänencontroller").ToString())), ["Server"]);
+
+        Patching(db, w);
+
         void Rule<T>(string kind, T rule) => db.ScopeRules.Add(new() { Kind = kind, Scope = ScopedRules<PasswordRule>.GlobalScope, Json = JsonSerializer.Serialize(rule, JsonSerializerOptions.Web) });
         Rule("passwords", new PasswordRule { Enabled = true, Days = 30 });
         Rule("groups", new GroupRule { Mode = GroupRule.Report, Admins = true, AdminList = [new(@".\bastion-admin")] });
         Rule("chat", new Chat.ChatRule { Enabled = true, SelfWrite = true });
+    }
+
+    /// <summary>Patch-Richtlinien und Sperr-Regeln (ab 0.98.0).</summary>
+    private static void Patching(BastionDbContext db, World w)
+    {
+        void Policy(string name, string rule, int priority, Action<PatchPolicyEntity> change)
+        {
+            var p = PatchRules.Fresh();
+            (p.Id, p.Name, p.Enabled, p.Priority, p.Rules, p.CreatedUtc, p.CreatedBy, p.UpdatedUtc, p.UpdatedBy) = (Id("patch:" + name), name, true, priority, [Id("rule:" + rule)], w.Now.AddDays(-60), DemoMode.UserName, w.Now.AddDays(-9), "k.probe");
+            change(p);
+            db.PatchPolicies.Add(p);
+        }
+        static string Only(params string[] severities) => PatchRules.ToJson(PatchRules.Severities.ToDictionary(s => s.Key, s => new PatchApproval(severities.Contains(s.Key) ? PatchRules.Allow : PatchRules.Ignore)));
+        Policy("Domänencontroller am Samstag", "Domänencontroller", 100, p => (p.Times, p.Days, p.Restart, p.ApprovalsJson) = ([18 * 60], 32, PatchRules.Needed, Only(PatchRules.Critical, "important")));
+        Policy("Server am zweiten Donnerstag", "Alle Windows-Server", 50, p => (p.Times, p.Repeat, p.Days, p.MonthWeek, p.Restart) = ([22 * 60, 60], MaintenanceWindows.Monthly, 8, 2, PatchRules.Needed));
+        Policy("Arbeitsplätze mittags", "Arbeitsplätze Demo Logistik", 10, p =>
+        {
+            (p.Times, p.Days, p.Missed, p.AtBoot, p.Office, p.Restart) = ([12 * 60 + 30], 31, PatchRules.UntilNext, true, true, PatchRules.Ask);
+            var approvals = PatchRules.Approvals(p);
+            (approvals["moderate"], approvals["low"]) = (new(PatchRules.Allow, 7), new(PatchRules.Allow, 14));
+            p.ApprovalsJson = PatchRules.ToJson(approvals);
+        });
+        Policy("Notebooks (in Vorbereitung)", "Notebooks", 20, p => p.Enabled = false);
+        void Block(string name, string criterion, string value, string effect, string comment, Guid? customer = null) => db.PatchBlocks.Add(new() { Id = Id("block:" + name), Name = name, Criterion = criterion, Value = value, Effect = effect, Comment = comment, CustomerId = customer, CreatedUtc = w.Now.AddDays(-6), CreatedBy = "k.probe" });
+        Block("Druckproblem nach .NET-Update", "kb", "KB5126710", "block", "Etiketten kommen leer aus dem Drucker. Nach dem nächsten Sammelupdate noch einmal testen.");
+        Block("Treiber nur von Hand", "category", "Treiber", PatchRules.Manual, "", w.Customers.First(c => c.Name == "Demo Logistik AG").Id);
     }
 
     private static void Links(BastionDbContext db, World w)

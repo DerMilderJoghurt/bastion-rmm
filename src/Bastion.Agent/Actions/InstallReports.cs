@@ -38,6 +38,14 @@ public static class InstallReports
     public static void Add(string action, string key, string title, string source, string? error, int? code, string? output, string? log = null, string? version = null, string? jobId = null, bool asUser = false, bool custom = false)
         => Waiting.Writer.TryWrite(Create(action, key, title, source, error, code, output, log, version, jobId, asUser, custom));
 
+    /// <summary>Ein Windows-Update, für das es nichts mehr zu tun gab. Ok, weil nichts fehlschlug.</summary>
+    public static void AddGone(string key, string title, string gone, string? jobId)
+        => Waiting.Writer.TryWrite(Create(InstallActions.Upgrade, key, title, "windows", null, null, null, null, null, jobId, false, false) with { Gone = gone });
+
+    /// <summary>Ein Windows-Update, das Windows installiert hat, aber nicht ohne Fehler.</summary>
+    public static void AddPartial(string key, string title, int code, string? jobId)
+        => Waiting.Writer.TryWrite(Create(InstallActions.Upgrade, key, title, "windows", null, code == 0 ? null : code, null, null, null, jobId, false, false) with { Partial = true });
+
     internal static InstallReportDto Create(string action, string key, string title, string source, string? error, int? code, string? output, string? log, string? version, string? jobId, bool asUser, bool custom)
     {
         var report = new InstallReportDto(action, key, title, source, error is null, DateTimeOffset.UtcNow, version, code, JobId: jobId, AsUser: asUser, Custom: custom);

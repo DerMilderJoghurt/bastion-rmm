@@ -65,7 +65,7 @@ public partial class AuditChangesTests
         while (!Directory.Exists(Path.Combine(root, "src", "Bastion.Server"))) root = Path.GetDirectoryName(root)!;
         List<string> silent = [];
         foreach (var file in Directory.EnumerateFiles(Path.Combine(root, "src", "Bastion.Server", "Pages"), "*.cshtml", SearchOption.AllDirectories))
-            silent.AddRange(DeleteForm().Matches(File.ReadAllText(file)).Select(m => m.Value).Where(f => !f.Contains("data-ask") && !f.Contains("data-confirm") && !f.Contains("modal-body") && !f.Contains("data-rd-remove"))
+            silent.AddRange(DeleteForm().Matches(File.ReadAllText(file)).Select(m => m.Value).Where(f => !f.Contains("data-ask") && !f.Contains("data-confirm") && !f.Contains("modal-body") && !f.Contains("data-rd-remove") && !f.Contains("data-place-delete"))
                 .Select(f => $"{Path.GetFileName(file)}: {f}"));
         Assert.Empty(silent);
     }

@@ -12,7 +12,7 @@ public class StartPageTests
     [InlineData(Permissions.DevicesView, "?", "/cockpit")]
     [InlineData(Permissions.DevicesView, "?tag=Server", "/devices?tag=Server")] // Lesezeichen von früher
     [InlineData(Permissions.CustomersView, "?tag=Server", "/customers")]
-    [InlineData(Permissions.UsersView, null, "/users")]
+    [InlineData(Permissions.UsersView, null, "/settings/users")]
     [InlineData(Permissions.AuditView, null, "/audit")]
     public void Start_leads_to_the_first_allowed_page(string permission, string? query, string expected)
         => Assert.Equal(expected, StartModel.Target(new EffectiveAccess([(permission, null)]), query));

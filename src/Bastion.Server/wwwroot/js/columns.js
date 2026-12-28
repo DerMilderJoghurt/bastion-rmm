@@ -3,6 +3,7 @@
 //   data-cols="name" an der table   Name, unter dem Auswahl und Breiten im Profil stehen. Tabellen mit demselben Namen teilen sie sich.
 //   data-cols="off"                 kleine Tabelle, bei der das nichts bringt
 //   data-col-lock an der th        Spalte lässt sich verschieben, aber nicht ausblenden (die erste Spalte steht immer fest)
+//   data-col-off an der th         Spalte ist ab Werk ausgeblendet und lässt sich unter „Spalten anpassen“ einblenden
 //   data-cols="own"                 die Liste baut ihre Spalten selbst und nutzt nur bastionColumns.button und bastionColumns.dialog
 // Kopf und Zeilen schreibt jede Seite in ihrer eigenen Reihenfolge. Hier werden die fertigen Zellen umgehängt, noch bevor sie zu sehen sind.
 // th.colAt und td.colAt merken sich die ursprüngliche Stelle, bastionFilter findet die Zellen darüber.
@@ -156,13 +157,13 @@
             }
             // Alles bis zur ersten benannten Spalte bleibt vorn, Aktionen bleiben hinten.
             const main = columns.findIndex(c => c.label && !c.gone);
-            columns.forEach((c, i) => { c.fixed = i <= main || !c.label; c.front = i <= main; c.lock = 'colLock' in c.th.dataset; });
+            columns.forEach((c, i) => { c.fixed = i <= main || !c.label; c.front = i <= main; c.lock = 'colLock' in c.th.dataset; c.off = 'colOff' in c.th.dataset; });
             columns.main = columns[main];
         }
         const movable = () => columns.filter(c => !c.fixed && !c.gone);
         /** Sichtbare Schlüssel. Eine Spalte, die es beim Speichern noch nicht gab, steht hinter ihrer Nachbarin. */
         function visible() {
-            const all = movable().map(c => c.key), locked = movable().filter(c => c.lock).map(c => c.key), hidden = new Set((own().hidden || []).filter(k => !locked.includes(k))), list = (own().columns || []).filter(k => all.includes(k) && !hidden.has(k));
+            const all = movable().map(c => c.key), locked = movable().filter(c => c.lock).map(c => c.key), chosen = own().columns || [], hidden = new Set([...own().hidden || [], ...movable().filter(c => c.off && !chosen.includes(c.key)).map(c => c.key)].filter(k => !locked.includes(k))), list = (own().columns || []).filter(k => all.includes(k) && !hidden.has(k));
             all.forEach((k, i) => { if (!hidden.has(k) && !list.includes(k)) list.splice(i ? list.indexOf(all.slice(0, i).findLast(x => list.includes(x))) + 1 : 0, 0, k); });
             return list;
         }
@@ -215,14 +216,14 @@
         t.reload = () => { arrange(); t.widths.restore({ widths: own().widths || {}, auto: own().auto !== false }); };
         function open() {
             read();
-            const cols = movable().map(c => ({ key: c.key, label: c.label, lock: c.lock })), all = cols.map(c => c.key);
+            const cols = movable().map(c => ({ key: c.key, label: c.label, lock: c.lock })), all = cols.map(c => c.key), usual = movable().filter(c => !c.off).map(c => c.key);
             dialog({
-                cols, fixed: columns.main ? [columns.main.label] : [], draft: visible(), defaults: all, widths: t.widths,
+                cols, fixed: columns.main ? [columns.main.label] : [], draft: visible(), defaults: usual, widths: t.widths,
                 async apply(list, sizes) {
                     const old = own(), was = t.widths.state;
                     // Spalten, die es hier gerade nicht gibt (etwa auf einem anderen System), behalten ihre Einstellung.
                     const other = k => !all.includes(k), hidden = [...all.filter(k => !list.includes(k)), ...(old.hidden || []).filter(other)];
-                    const same = list.length === all.length && list.every((k, i) => k === all[i]) && !(old.columns || []).some(other);
+                    const same = list.length === usual.length && list.every((k, i) => k === usual[i]) && !(old.columns || []).some(other);
                     const next = { columns: same ? null : [...list, ...(old.columns || []).filter(other)], hidden: hidden.length ? hidden : null };
                     stored[name] = { ...old, ...next };
                     arrange(); t.widths.use(sizes);

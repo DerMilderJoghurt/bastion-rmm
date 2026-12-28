@@ -21,6 +21,7 @@ public sealed class AgentHub(
     ScreenPackages screens,
     AgentSwitches switches,
     InstallQueues installs,
+    Uninstalls uninstalls,
     AuditLog audit,
     ConnectLauncher connect,
     PublicIpSettings publicIp,
@@ -47,11 +48,16 @@ public sealed class AgentHub(
     AutomaticReturn returns,
     Snmp.SnmpWalks snmpWalks,
     Customers.MaintenanceService maintenance,
+    Patching.PatchService patching,
+    RemovedAgents removed,
+    Customers.PlaceDeletion places,
     IHostApplicationLifetime lifetime,
     ILogger<AgentHub> logger) : Hub<IAgentHubClient>, IAgentHubServer
 {
     private const int MaxText = 255;
 
+    /// <summary>Sein Kunde oder Standort ist gelöscht, siehe <see cref="RemovedAgents"/>.</summary>
+    private bool Removed => Context.User!.HasClaim(c => c.Type == RemovedAgents.Claim);
     private Guid AgentId => Guid.Parse(Context.User!.FindFirst(AgentAuthenticationHandler.AgentIdClaim)!.Value);
 
     /// <summary>Gruppenname, über den der Server später gezielt einen Agent anspricht.</summary>
@@ -60,6 +66,14 @@ public sealed class AgentHub(
     public override async Task OnConnectedAsync()
     {
         var id = AgentId;
+        if (Removed)
+        {
+            // Erweiterungen und alles Weitere braucht er nicht mehr.
+            await Clients.Caller.ServerInfo(extensions.ServerInfo with { Extensions = [] });
+            if (await removed.ConnectedAsync(id)) await Clients.Caller.Uninstall();
+            await base.OnConnectedAsync();
+            return;
+        }
         tracker.Connected(id, Context);
         tracker.InventoryStarted(id, DateTimeOffset.UtcNow); // Nach dem Verbinden inventarisiert der Agent von sich aus.
         await Groups.AddToGroupAsync(Context.ConnectionId, GroupFor(id));
@@ -79,23 +93,20 @@ public sealed class AgentHub(
         await Clients.Caller.ServerInfo(extensions.ServerInfo);
 
         // Gerät wurde zum Entfernen vorgemerkt, während es offline war: jetzt deinstallieren.
-        if (await db.Agents.AnyAsync(a => a.Id == id && a.RemovalRequestedUtc != null))
-        {
-            logger.LogInformation("Agent {AgentId} ist zum Entfernen vorgemerkt, sende Deinstallationsauftrag", id);
-            await Clients.Caller.Uninstall();
-        }
+        if (await uninstalls.ConnectedAsync(id)) await Clients.Caller.Uninstall();
         await base.OnConnectedAsync();
     }
 
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
         var id = AgentId;
+        if (Removed) { await base.OnDisconnectedAsync(exception); return; }
         tracker.Disconnected(id, Context.ConnectionId);
         // Nur schließen, wenn keine zweite Verbindung (z. B. beim schnellen Wiederverbinden) offen ist.
         // Beendet sich Bastion, bleibt der Zeitraum offen. Beim nächsten Start gilt er dann nicht als Ausfall des Geräts.
         if (!tracker.IsConnected(id) && !lifetime.ApplicationStopping.IsCancellationRequested)
             await AvailabilityLog.CloseAsync(db, id, DateTimeOffset.UtcNow);
-        try { await StoreEarlyAsync(id, CancellationToken.None); }
+        try { await StoreEarlyAsync(id); }
         catch (Exception ex) { logger.LogWarning(ex, "Agent {AgentId}: Ergebnisse von Checks nicht gespeichert", id); }
         logger.LogInformation("Agent {AgentId} getrennt", id);
         await base.OnDisconnectedAsync(exception);
@@ -214,7 +225,7 @@ public sealed class AgentHub(
                     .SetProperty(a => a.LastUserSeenUtc, now));
             if (started != start?.StartedUtc) checks.Touch();
         });
-        await Part("Ergebnisse von Checks", () => StoreEarlyAsync(id, Context.ConnectionAborted));
+        await Part("Ergebnisse von Checks", () => StoreEarlyAsync(id));
         if (inventory.Drives is { } drives && !await KeptAsync(InventorySections.Drives)) await Part("Laufwerke", async () =>
         {
             var list = drives.Take(32).Select(x => x with
@@ -287,7 +298,10 @@ public sealed class AgentHub(
                 if (kind != AgentActions.Updates) return;
                 // Der Zustand unten ist noch nicht überschrieben: Er nennt Schweregrad und Datum der eben installierten Updates.
                 var before = await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.HealthJson).FirstOrDefaultAsync();
-                await UpdateEvents.RecordAsync(db, id, inventory.OsPlatform, snapshot, HealthStore.Parse(before)?.OsUpdateList, now, retention.Limit(LogRetention.Updates, now));
+                await UpdateEvents.RecordAsync(db, id, inventory.OsPlatform, snapshot, HealthStore.Parse(before) is { } old ? [.. old.OsUpdateList ?? [], .. old.OptionalUpdates ?? []] : null, now, retention.Limit(LogRetention.Updates, now));
+                if (inventory.OsPlatform != "windows") return;
+                await patching.LearnAsync(db, snapshot, Context.ConnectionAborted);
+                await patching.OfferedAgainAsync(db, id, snapshot, Context.ConnectionAborted);
             }, kind);
         }
 
@@ -346,10 +360,8 @@ public sealed class AgentHub(
                 {
                     Level = Clip(p.Level, 8), Source = Clip(p.Source, 64), Message = Clip(p.Message, 400), Count = Math.Max(0, p.Count),
                 }).ToList(),
-                OsUpdateList = health.OsUpdateList?.Take(PendingUpdates.MaxSystem).Select(u => u with
-                {
-                    Id = Clip(u.Id, 128), Title = Clip(u.Title, 300), Kb = ClipOrNull(u.Kb, 32), Category = ClipOrNull(u.Category, 100), Severity = ClipOrNull(u.Severity, 32),
-                }).ToList(),
+                OsUpdateList = Clipped(health.OsUpdateList),
+                OptionalUpdates = Clipped(health.OptionalUpdates),
             });
             await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.HealthJson, json));
         });
@@ -453,14 +465,15 @@ public sealed class AgentHub(
         if (known is not List<IReadOnlyList<CheckResultDto>> waiting) Context.Items[Early] = waiting = [];
         waiting.Add(results);
         // Kommt kein Inventar, sollen sie nicht ewig hier liegen.
-        return waiting.Count < 20 ? Task.CompletedTask : StoreEarlyAsync(AgentId, Context.ConnectionAborted);
+        return waiting.Count < 20 ? Task.CompletedTask : StoreEarlyAsync(AgentId);
     }
 
-    private async Task StoreEarlyAsync(Guid id, CancellationToken ct)
+    /// <summary>Der Agent hat sie schon als angekommen abgehakt und schickt sie nicht noch einmal. Deshalb bricht das Speichern nicht ab, wenn er sich dabei trennt.</summary>
+    private async Task StoreEarlyAsync(Guid id)
     {
         Context.Items.TryGetValue(Early, out var known);
         Context.Items[Early] = null;
-        foreach (var results in known as List<IReadOnlyList<CheckResultDto>> ?? []) await checks.StoreAsync(id, results, ct);
+        foreach (var results in known as List<IReadOnlyList<CheckResultDto>> ?? []) await checks.StoreAsync(id, results, CancellationToken.None);
     }
 
     public Task ReportLive(CheckResultDto result) { checks.Show(AgentId, result); return Task.CompletedTask; }
@@ -558,6 +571,12 @@ public sealed class AgentHub(
     {
         if (kind is not (ShutdownKind.Shutdown or ShutdownKind.Restart or ShutdownKind.Removed)) return;
         var id = AgentId;
+        // Angefordert und schon gemeldet: Das Ergebnis kommt eigens, wenn der Agent wirklich weg ist.
+        if (kind == ShutdownKind.Removed && await db.Agents.AnyAsync(a => a.Id == id && a.RemovalRequestedUtc != null && a.UninstallStartedUtc != null))
+        {
+            logger.LogInformation("Agent {AgentId} beendet sich für die Deinstallation", id);
+            return;
+        }
         var now = DateTimeOffset.UtcNow;
         await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s
             .SetProperty(a => a.ShutdownKind, kind).SetProperty(a => a.ShutdownUtc, now).SetProperty(a => a.LastSeenUtc, now));
@@ -582,15 +601,20 @@ public sealed class AgentHub(
 
     public Task ConnectLinkAnswered(string ticket, string? account, string? error) => connect.AnsweredAsync(ticket, account, error, AgentId, db, audit);
 
+    public Task<UninstallTicketDto?> UninstallStarted() => Removed ? removed.StartAsync(AgentId) : uninstalls.StartAsync(AgentId);
+
+    /// <summary>Agents vor 0.95.0 melden nur, dass sie anfangen.</summary>
     public async Task ConfirmUninstall()
     {
         var id = AgentId;
+        if (Removed) { await removed.ConfirmAsync(id); return; }
         var agent = await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id && a.RemovalRequestedUtc != null);
         // Nur löschen, wenn das Entfernen wirklich angefordert war.
         var deleted = await db.Agents.Where(a => a.Id == id && a.RemovalRequestedUtc != null).ExecuteDeleteAsync();
         if (deleted == 0) return;
         logger.LogInformation("Agent {AgentId} deinstalliert sich, Gerät entfernt", id);
         if (agent is not null) await audit.WriteAsAsync(null, AuditLog.AgentActor, "device.uninstalled", agent);
+        await places.FinishAsync(CancellationToken.None);
     }
 
     public Task ReportNetworkScan(NetScanDto scan) => Discovery.NetworkScans.SaveAsync(db, AgentId, scan, Context.ConnectionAborted);
@@ -606,10 +630,20 @@ public sealed class AgentHub(
         await audit.CompleteJobAsync(AgentId, result.JobId, result.Ok, Clip(result.Message, 1000));
         await PackageTakeovers.FinishAsync(db, AgentId, result.JobId, result.Ok, Clip(result.Message, 1000));
         await Queue.ActionQueue.CompleteAsync(db, AgentId, result.JobId, result.Ok, Clip(result.Message, 1000));
+        await patching.CompleteAsync(db, AgentId, result, Context.ConnectionAborted);
     }
 
     /// <summary>Ausgang einer Installation, Aktualisierung oder Deinstallation für „Installationsfehler“ (ab 0.76.1).</summary>
-    public Task ReportInstall(InstallReportDto report) => InstallErrors.SaveAsync(db, AgentId, report, DateTimeOffset.UtcNow, Context.ConnectionAborted);
+    public async Task ReportInstall(InstallReportDto report)
+    {
+        await InstallErrors.SaveAsync(db, AgentId, report, DateTimeOffset.UtcNow, Context.ConnectionAborted);
+        await patching.ReportAsync(db, AgentId, report, Context.ConnectionAborted);
+    }
+
+    private static List<UpdateDto>? Clipped(IReadOnlyList<UpdateDto>? updates) => updates?.Take(PendingUpdates.MaxSystem).Select(u => u with
+    {
+        Id = Clip(u.Id, 128), Title = Clip(u.Title, 300), Kb = ClipOrNull(u.Kb, 32), Category = ClipOrNull(u.Category, 100), Severity = ClipOrNull(u.Severity, 32), Categories = ClipOrNull(u.Categories, 1000), DriverClass = ClipOrNull(u.DriverClass, 100),
+    }).ToList();
 
     private static string? ClipOrNull(string? value, int max)
         => string.IsNullOrWhiteSpace(value) ? null : Clip(value.Trim(), max);

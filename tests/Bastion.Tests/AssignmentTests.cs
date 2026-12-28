@@ -213,4 +213,22 @@ public class AssignmentTests
         Assert.Empty(AssignmentUsage.UsedBy(rules, target.Id));
         Assert.All(AssignmentUsage.UsedBy(rules, rules[4].Id), u => Assert.True(u.Loose));
     }
+
+    [Fact]
+    public void Verwendungen_stehen_nach_Art_getrennt_und_jede_nur_einmal()
+    {
+        var id = Guid.NewGuid();
+        AssignmentUse[] uses =
+        [
+            new(id, "B", "ist Mitglied von", "/assignments/b", "all"),
+            new(id, "Irgendeine", "", "/assignments/c", "all", Loose: true),
+            new(id, "Check-Pakete", "Regel 1: Server, Netz", "/check-packages", Group: "Check-Pakete", Places: [new("Server", "/check-packages/1", "Regel 1"), new("Netz", "/check-packages/2", "Regel 1")]),
+            new(id, "Check-Pakete", "Sonst: Server", "/check-packages", Group: "Check-Pakete", Places: [new("Server", "/check-packages/1", "Sonst")]),
+        ];
+        var groups = AssignmentUsage.Grouped(uses);
+        Assert.Equal(["Check-Pakete", AssignmentUse.Assignments], groups.Select(g => g.Label));
+        Assert.Equal([("Server", "Regel 1, Sonst"), ("Netz", "Regel 1")], groups[0].Places.Select(p => (p.Name, p.Note)));
+        Assert.Equal(("B", "/assignments/b", "all"), (groups[1].Places[0].Name, groups[1].Places[0].Href, groups[1].Places[0].Type));
+        Assert.Empty(AssignmentUsage.Grouped([]));
+    }
 }

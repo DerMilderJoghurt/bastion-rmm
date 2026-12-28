@@ -78,7 +78,7 @@ public sealed partial class DetailsModel
                 // Welche Geräte und warum, damit man dafür nicht jedes öffnen muss.
                 if (waiting.Count > 0) RebootTip = string.Join('\n', waiting.OrderBy(a => a.Hostname, StringComparer.CurrentCultureIgnoreCase).Take(15).Select(a => $"{a.Hostname}: {(reboots.Counting(a.Health) is { Count: > 0 } why ? string.Join(", ", why.Select(r => Languages.Texts.Say(RebootRules.LabelOf(r)))) : Languages.Texts.Say("ohne Grund"))}")
                     .Prepend("Neustart ausstehend").Concat(waiting.Count > 15 ? [$"und {waiting.Count - 15} weitere"] : []));
-                UpdateCount = agents.Sum(a => Bastion.Server.Pages.IndexModel.UpdateCount(a.HealthJson) ?? 0);
+                UpdateCount = agents.Sum(a => Bastion.Server.Pages.IndexModel.UpdateCounts(patches.Open(a.Id, HealthStore.Parse(a.HealthJson))).Total ?? 0);
                 break;
             case "contacts":
                 Contacts = await db.CustomerContacts.AsNoTracking().Where(c => c.CustomerId == customer)
@@ -98,7 +98,7 @@ public sealed partial class DetailsModel
                     break;
                 }
                 var windows = agents.Where(a => a.OsPlatform == "windows" && a.RemovalRequestedUtc == null)
-                    .Select(a => (Agent: a, List: HealthStore.Parse(a.HealthJson)?.OsUpdateList)).ToList();
+                    .Select(a => (Agent: a, List: patches.Open(a.Id, HealthStore.Parse(a.HealthJson))?.OsUpdateList)).ToList();
                 WindowsWithoutList = windows.Count(x => x.List is null);
                 WindowsUpdates = windows.SelectMany(x => (x.List ?? []).Select(u => new WindowsUpdateRow(x.Agent.Id, x.Agent.Hostname, x.Agent.EffectiveDeviceType ?? "–",
                     siteNames.GetValueOrDefault(x.Agent.SiteId!.Value, ""), IsOnline(x.Agent), u.Id, u.Title, u.Kb, u.Severity, u.Category, Updates.UpdateSizes.Known(u).SizeBytes, u.RebootRequired,

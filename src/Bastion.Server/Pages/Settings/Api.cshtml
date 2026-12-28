@@ -56,7 +56,7 @@
                     <td class="nowrap" data-sort="@(c.LastUsedUtc?.ToUnixTimeSeconds() ?? 0)">@if (c.LastUsedUtc is { } used) { @Stamp(used) <div class="muted fine">@Data(c.LastIp) · @(c.Uses == 1 ? "1 Aufruf" : $"{Numbers.Here(c.Uses)} Aufrufe")</div> } else { <span class="muted">noch nie</span> }</td>
                     <td>@Data(c.User)</td>
                     <td>@Data(c.Role)</td>
-                    <td>@(c.DirectChanges ? "Einzelne ohne Plan" : "Nur mit Plan")</td>
+                    <td>@(c.DirectChanges ? "Alles ohne Plan" : "Nur mit Plan")</td>
                     <td class="mono fine">@Data(c.Target)</td>
                     <td class="nowrap" data-sort="@c.CreatedUtc.ToUnixTimeSeconds()">@Stamp(c.CreatedUtc)</td>
                     <td class="live-actions">
@@ -68,7 +68,7 @@
                         }
                         else
                         {
-                            <form method="post" asp-page-handler="Direct" asp-route-id="@c.Id" asp-route-on="true" class="inline-form" data-ask-ok="Erlauben" data-ask="@($"„{c.Name}“ einzelne Änderungen ohne Plan erlauben? Das Programm legt dann zum Beispiel einen Check sofort an, ohne dich vorher zu fragen. Löschen, Eingriffe auf Geräten, Nachrichten, Rechte, Einstellungen und Änderungen an vielen Geräten brauchen weiter einen Plan.")"><button type="submit" class="icon-button" aria-label="@($"{c.Name}: Änderungen ohne Plan erlauben")" data-tip="Änderungen ohne Plan erlauben">@Ico("M13 2L4 14h7l-1 8 9-12h-7z")</button></form>
+                            <form method="post" asp-page-handler="Direct" asp-route-id="@c.Id" asp-route-on="true" class="inline-form" data-ask-ok="Erlauben" data-ask="@($"„{c.Name}“ alle Änderungen ohne Plan erlauben? Bastion fragt dann bei nichts mehr nach. Das Programm darf sofort alles, was seine Rolle erlaubt, auch löschen, Geräte neu starten, viele Geräte auf einmal ändern und Skripte ausführen.")"><button type="submit" class="icon-button" aria-label="@($"{c.Name}: Änderungen ohne Plan erlauben")" data-tip="Änderungen ohne Plan erlauben">@Ico("M13 2L4 14h7l-1 8 9-12h-7z")</button></form>
                         }
                         <form method="post" asp-page-handler="Disconnect" asp-route-id="@c.Id" class="inline-form" data-bulk-name="@c.Name" data-ask="„@c.Name“ trennen? Das Programm verliert sofort den Zugriff. Was es getan hat, bleibt im Activity Feed."><button type="submit" class="icon-button danger" aria-label="@c.Name trennen" data-tip="Trennen">@Ico("M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3")</button></form>
                     </td>
@@ -111,8 +111,8 @@
     <details class="card set-adv" data-plain>
         <summary>Was ein Assistent darf</summary>
         <ul class="mcp-rules">
-            <li>Eine Änderung prüft Bastion zuerst und zeigt sie als Plan. Ausgeführt wird sie erst in einem zweiten Schritt, nach deinem Ja im Assistenten. Erlaube ihm „execute_change“ deshalb nicht dauerhaft.</li>
-            <li>Einzelne Änderungen kannst du je API-Key und je verbundenem Programm ohne Plan erlauben, etwa einen Check anlegen oder einen Alarm bestätigen. Löschen, Eingriffe auf Geräten, Nachrichten, Rechte, Einstellungen und Änderungen an vielen Geräten brauchen immer einen Plan.</li>
+            <li>Eine Änderung prüft Bastion ab Werk zuerst und zeigt sie als Plan. Ausgeführt wird sie erst in einem zweiten Schritt, nach deinem Ja im Assistenten. Erlaube ihm „execute_change“ deshalb nicht dauerhaft.</li>
+            <li>Je API-Key und je verbundenem Programm kannst du Änderungen ohne Plan erlauben. Dann fragt Bastion bei nichts mehr nach: Der Assistent ändert, löscht, startet Geräte neu und führt Skripte aus, sobald er es für richtig hält. Begrenzen kannst du ihn dann nur noch über seine Rolle.</li>
             <li>Gespeicherte Kennwörter, BitLocker-Schlüssel und Tokens gibt Bastion auch hier nie heraus.</li>
             <li>Der Assistent darf, was seine Rolle darf. Soll er nur nachsehen, gib ihm eine Rolle ohne Rechte zum Ändern. <a href="/settings/roles">Rollen &amp; Rechte</a></li>
             <li>Was er liest, geht an den Anbieter des Assistenten.</li>
@@ -145,7 +145,7 @@
                     <td data-filter="@k.Name"><strong>@Data(k.Name)</strong><div class="muted fine mono">@Data(k.Prefix)…</div></td>
                     <td data-filter="@state.Label"><span class="badge @state.Badge">@state.Label</span>@if (k.State == ApiKeys.Paused && k.PauseUntilUtc is { } until) { <div class="muted fine">bis @Stamp(until)</div> }</td>
                     <td class="nowrap" data-sort="@(k.LastUsedUtc?.ToUnixTimeSeconds() ?? 0)">@if (k.LastUsedUtc is { } used) { @Stamp(used) <div class="muted fine">@Data(k.LastIp) · @(k.Uses == 1 ? "1 Aufruf" : $"{Numbers.Here(k.Uses)} Aufrufe")</div> } else { <span class="muted">noch nie</span> }</td>
-                    <td data-filter="@k.Role">@Data(k.Role)@if (k.DirectChanges) { <div class="muted fine">MCP: einzelne ohne Plan</div> }</td>
+                    <td data-filter="@k.Role">@Data(k.Role)@if (k.DirectChanges) { <div class="muted fine">MCP: alles ohne Plan</div> }</td>
                     <td class="nowrap" data-sort="@(k.ExpiresUtc?.ToUnixTimeSeconds() ?? long.MaxValue)">@(last?.ToString("dd.MM.yyyy") ?? "unbegrenzt")</td>
                     <td data-filter="@string.Join(", ", k.AllowedIps)">@if (k.AllowedIps.Count == 0) { <span class="muted">alle</span> } else { foreach (var ip in k.AllowedIps.Take(3)) { <div class="mono fine">@Data(ip)</div> } if (k.AllowedIps.Count > 3) { <div class="muted fine">und @(k.AllowedIps.Count - 3) weitere</div> } }</td>
                     <td class="nowrap" data-sort="@k.CreatedUtc.ToUnixTimeSeconds()">@Stamp(k.CreatedUtc)<div class="muted fine">von @Data(k.CreatedBy)</div></td>
@@ -189,7 +189,7 @@
             <details class="api-key-more" data-key-more>
                 <summary>Weitere Einstellungen</summary>
                 <label class="check"><input type="checkbox" name="direct" /> Änderungen ohne Plan erlauben (MCP)</label>
-                <p class="muted fine">Ein KI-Assistent mit diesem Key führt einzelne Änderungen dann sofort aus, etwa einen Check anlegen. Löschen, Eingriffe auf Geräten, Nachrichten, Rechte, Einstellungen und Änderungen an vielen Geräten brauchen weiter einen Plan. Für die REST-API ändert sich nichts.</p>
+                <p class="muted fine">Bastion fragt bei einem KI-Assistenten mit diesem Key dann bei nichts mehr nach. Er darf sofort alles, was seine Rolle erlaubt, auch löschen, Geräte neu starten, viele Geräte auf einmal ändern und Skripte ausführen. Für die REST-API ändert sich nichts.</p>
                 <label class="check"><input type="checkbox" name="disabled" /> Key ist deaktiviert</label>
                 <div class="notify-pair even">
                     <label class="field">Pause ab <input type="datetime-local" name="pauseFrom" /></label>

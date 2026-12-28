@@ -1,11 +1,13 @@
 @model Bastion.Server.Pages.Settings.AgentToolsModel
 @inherits TextView<TModel>
+@using Bastion.Server.Pages.Settings
 @{
     static string Local(DateTimeOffset? t) => t?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ?? "–";
     static string Devices(int n) => n == 1 ? "1 Gerät" : $"{n} Geräte";
     var total = Model.Devices.Count;
+    var tabs = new SetTabs(Context, "versionen", "geraete", "verteilung");
 }
-<div class="set-stack" data-av-busy="@(Model.Devices.Any(d => d.Style == "info") ? "1" : "0")">
+<div class="set-stack" data-panel="versionen" hidden="@tabs.Closed("versionen")" data-av-busy="@(Model.Devices.Any(d => d.Style == "info") ? "1" : "0")">
 <section class="card set-stat">
     <div><small>Freigegeben</small><strong>@(string.Join(", ", Model.Versions.Where(v => v.Release.Released).DistinctBy(v => v.Release.Tool).Select(v => v.Release.Label)) is { Length: > 0 } names ? names : "–")</strong></div>
     <div><small>Auf dem neuesten Stand</small><strong>@Model.Current von @total</strong><span class="set-prog"><i style="width:@(total == 0 ? 0 : 100 * Model.Current / total)%"></i></span></div>
@@ -60,7 +62,9 @@
         </table>
     </div>
 </section>
+</div>
 
+<div class="set-stack" data-panel="geraete" hidden="@tabs.Closed("geraete")">
 <section class="card set-list">
     <header><h2>Geräte</h2></header>
     <div class="av-total"><span class="upd-bar"><i style="width:@(total == 0 ? 0 : 100 * Model.Current / total)%"></i></span><span class="muted fine">@Model.Current von @total auf dem Stand, der für sie freigegeben ist</span></div>

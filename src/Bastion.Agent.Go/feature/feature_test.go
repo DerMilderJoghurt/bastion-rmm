@@ -1,15 +1,19 @@
 package feature
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
 func TestUninstallGoesOnAfterFailure(t *testing.T) {
 	saved := registry.uninstall
 	t.Cleanup(func() { registry.uninstall = saved })
 	registry.uninstall = nil
 	ran := false
-	OnUninstall(func() { panic("kaputt") })
-	OnUninstall(func() { ran = true })
-	if failed := Uninstall(); !ran || len(failed) != 1 || failed[0] != "kaputt" {
+	OnUninstall(func() error { panic("kaputt") })
+	OnUninstall(func() error { return errors.New("blieb") })
+	OnUninstall(func() error { ran = true; return nil })
+	if failed := Uninstall(); !ran || len(failed) != 2 || failed[0] != "kaputt" || failed[1] != "blieb" {
 		t.Fatalf("lief %v, Fehler %q", ran, failed)
 	}
 }

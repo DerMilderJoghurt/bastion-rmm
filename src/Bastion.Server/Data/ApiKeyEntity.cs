@@ -28,7 +28,7 @@ public sealed class ApiKeyEntity
     /// <summary>Wochentage und Uhrzeiten, zu denen der Key gilt, siehe ApiKeyWindow; null = immer.</summary>
     public string? WindowsJson { get; set; }
 
-    /// <summary>Darf über den MCP-Server einzelne Änderungen ohne Plan ausführen, siehe McpDirect. Die REST-API kennt keine Pläne.</summary>
+    /// <summary>Darf über den MCP-Server Änderungen ohne Plan ausführen, siehe McpDirect. Die REST-API kennt keine Pläne.</summary>
     public bool DirectChanges { get; set; }
 
     public DateTimeOffset CreatedUtc { get; set; }

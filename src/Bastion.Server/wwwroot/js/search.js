@@ -170,7 +170,7 @@
     dialog.querySelector('[data-search-slash]').addEventListener('click', () => { setScope(null); input.value = '/'; input.focus(); search(); });
     results.addEventListener('mousemove', e => { const a = e.target.closest('.search-item'); if (a) { const i = items().indexOf(a); if (i !== active) { moved = true; select(i, false); } } });
     dialog.addEventListener('click', e => { if (e.target.closest('a.search-item') && !e.ctrlKey && !e.metaKey) dialog.close(); });
-    document.querySelectorAll('[data-search-open]').forEach(b => b.addEventListener('click', open));
+    bastionFresh.each('[data-search-open]', b => b.addEventListener('click', open));
     document.addEventListener('keydown', e => {
         if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); open(); }
     });

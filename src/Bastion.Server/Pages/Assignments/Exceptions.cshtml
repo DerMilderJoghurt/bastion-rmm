@@ -1,16 +1,30 @@
-@page "/settings/assignments"
-@model Bastion.Server.Pages.Settings.AssignmentsModel
+@page "/assignments/exceptions"
+@model Bastion.Server.Pages.Assignments.ExceptionsModel
 @{
-    Layout = "_AdminLayout";
     ViewData["Title"] = "Globale Ausnahmen";
 }
-<div class="page-head set-head"><div><h1>Globale Ausnahmen</h1><p>Was alle Zuweisungen und Check-Pakete auslassen.</p></div></div>
+<div class="page-head">
+    <div class="asg-title">
+        <span class="asg-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM5.6 5.6l12.8 12.8" /></svg></span>
+        <div>
+            <h1>Globale Ausnahmen</h1>
+            <p class="summary">Was alle Zuweisungen und Check-Pakete auslassen.</p>
+        </div>
+    </div>
+</div>
+
+<partial name="_AssignmentTabs" model="@("exceptions")" />
+
 @Html.AntiForgeryToken()
+@* Aufbau und Speicherleiste wie in den Einstellungen (set-page.js), dort stand die Seite bis 0.97.2. *@
+<div class="admin-main">
 <section class="card set-sec" data-asg-global>
     <script type="application/json" data-asg-data>@Html.Raw(Model.DataJson.Replace("</", "<\\/"))</script>
     <header><div><h2>Ausnahmen für alle Zuweisungen</h2><span class="explain"><p>Was hier steht, lassen alle Zuweisungen und Check-Pakete aus, je nachdem, welche der beiden Schalter an sind. Dort erscheint es unter „Ausnahmen“ mit dem Schild „Global“. Einzelne Zuweisungen und Pakete können die globalen Ausnahmen abschalten.</p>
         <p>Trägst du eine Zuweisung ein, sind alle Geräte ausgenommen, auf die dort eine Regel zutrifft. Sie selbst gilt für diese Geräte weiter.</p></span><p>Einzelne Zuweisungen und Pakete können sie abschalten.</p></div></header>
     <div class="set-ex" data-list></div>
 </section>
+</div>
 <script src="~/js/assignments.js" asp-append-version="true"></script>
 <script src="~/js/assignment-globals.js" asp-append-version="true"></script>
+<script src="~/js/set-page.js" asp-append-version="true"></script>

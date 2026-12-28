@@ -18,14 +18,16 @@
     const Orders = { differs: 0, a: 1, b: 2, own: 3, same: 4 };
     const parts = new Map(data.parts.map(p => [p.key, p])), search = $('[data-cmp-search]'), diff = $('[data-cmp-diff]');
     const name = r => r.entry ?? r.fact ?? '', state = r => r.own ? 'own' : r.same ? 'same' : r.a === null ? 'b' : r.b === null ? 'a' : 'differs';
-    for (const p of parts.values()) {
+    function prepare() { for (const p of parts.values()) {
         for (const r of p.rows) r.state = state(r);
         // Bei den Einstellungen bleibt die Reihenfolge der Bereiche, sonst zuerst, was verschieden ist.
         if (p.key !== 'settings') p.rows.sort((x, y) => Orders[x.state] - Orders[y.state] || name(x).localeCompare(name(y), bastionLang.dates, { sensitivity: 'base', numeric: true }));
         p.different = p.rows.filter(r => !r.same).length;
         const count = $(`[data-cmp-part="${p.key}"] [data-cmp-count]`);
         count.textContent = p.missing ? '' : p.different;
-    }
+    } }
+    prepare();
+    bastionFresh.data('#cmp-data', d => { if (!d.a) return; parts.clear(); for (const p of d.parts) parts.set(p.key, p); prepare(); render(); });
     let part = parts.has(location.hash.slice(1)) ? location.hash.slice(1) : 'software';
 
     const value = text => text === null ? el('span', 'muted', '–') : el('div', 'cmp-value', ...text.split('\n').map(t => el('span', null, t)));

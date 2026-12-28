@@ -5,6 +5,7 @@
 @{
     ViewData["Title"] = Model.Device.Hostname;
     var d = Model.Device;
+    var placed = Bastion.Server.Pages.Devices.DetailsModel.PlaceOf(d);
     var a = Model.Availability;
     string Local(DateTimeOffset? t, string format = "dd.MM.yyyy HH:mm") => t?.ToLocalTime().ToString(format) ?? "–";
     string Pct(double v) => v.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',');
@@ -101,18 +102,65 @@
         </div>
     </div>
 }
-@if (d.RemovalRequestedUtc is { } requested)
+@if (Model.Removal is { Key: RemovalState.Failed } removalFailed)
 {
-    <div class="notice warn-box">
-        @if (Model.CanRemove)
+    var failure = Model.RemovalFailure;
+    <div class="notice @(removalFailed.Gone ? "warn-box" : "error-box") removal-failed">
+        <p><strong>@removalFailed.Label.</strong> @failure?.Summary <span class="muted">@Local(d.UninstallFailedUtc)</span></p>
+        @if (failure?.Causes.ToList() is { Count: > 0 } causes)
+        {
+            <ul>@foreach (var cause in causes) { <li>@cause</li> }</ul>
+        }
+        @if (failure is not null) { <p>@failure.Advice @(failure.Code is { } code and not 0 ? $"Fehlercode: {code}." : "")</p> }
+        @if (failure?.Log is { } log)
+        {
+            <details data-fresh-key="removal-log"><summary>Log vom Gerät</summary><pre>@Data(log)</pre></details>
+        }
+        @if (!removalFailed.Gone)
+        {
+        <details data-fresh-key="removal-manual"><summary>Von Hand deinstallieren</summary>
+            <p>@(Model.IsWindows ? "Führe diesen Befehl am Gerät in einer PowerShell als Administrator aus. Danach kannst du den Eintrag löschen." : "Führe diesen Befehl am Gerät in einem Terminal aus. Danach kannst du den Eintrag löschen.")</p>
+            <div class="removal-command"><code class="mono">@Model.ManualUninstall</code><button type="button" class="copy-mini" data-copy-value="@Model.ManualUninstall" aria-label="Befehl kopieren" data-tip="Kopieren"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9h11v11H9zM5 15H4V4h11v1" /></svg></button></div>
+        </details>
+        }
+        <p class="muted">@(removalFailed.Gone ? $"Sonst löscht Bastion ihn am {Local(Model.RemovalDeadline)} von selbst." : placed is null ? $"Bleibt es dabei, löscht Bastion am {Local(Model.RemovalDeadline)} nur den Eintrag." : $"Bleibt es dabei, löscht Bastion den Eintrag am {Local(Model.RemovalDeadline)}. Meldet sich der Agent danach noch einmal, deinstalliert er sich.")</p>
+        <div class="removal-actions">
+            @if (Model.CanUninstall && !removalFailed.Gone)
+            {
+                <form method="post" asp-page-handler="RetryUninstall" asp-route-tab="@Model.Tab"><button type="submit" class="button">Erneut versuchen</button></form>
+            }
+            @if (Model.CanRemove)
+            {
+                @if (placed is null && !removalFailed.Gone) { <form method="post" asp-page-handler="CancelRemoval" asp-route-tab="@Model.Tab"><button type="submit" class="button secondary">Entfernen abbrechen</button></form> }
+                <form method="post" asp-page-handler="Remove" asp-route-tab="@Model.Tab" data-ask="@(removalFailed.Gone ? "Eintrag löschen? Das lässt sich nicht rückgängig machen." : "Nur den Eintrag löschen? Das lässt sich nicht rückgängig machen. Läuft der Agent auf dem Gerät noch, meldet er sich neu an.")"><input type="hidden" name="confirm" value="@Bastion.Server.Pages.Devices.DetailsModel.ConfirmWord" /><button type="submit" class="button danger">Eintrag löschen</button></form>
+            }
+        </div>
+    </div>
+}
+else if (Model.Removal is { Key: RemovalState.Running })
+{
+    <div class="notice warn-box" data-gone="/devices">
+        <strong>Wird deinstalliert.</strong> Der Agent entfernt sich seit @Local(d.UninstallStartedUtc) vom Gerät. Das Gerät verschwindet, sobald es bestätigt hat, dass der Agent weg ist.
+        Kommt innerhalb von @((int)Uninstalls.Patience.TotalMinutes) Minuten keine Bestätigung, steht hier eine Fehlermeldung.
+    </div>
+}
+else if (d.RemovalRequestedUtc is { } requested)
+{
+    <div class="notice warn-box" data-gone="/devices">
+        @if (Model.CanRemove && placed is null)
         {
             <form method="post" asp-page-handler="CancelRemoval" asp-route-tab="@Model.Tab" class="notice-action">
                 <button type="submit" class="button secondary">Entfernen abbrechen</button>
             </form>
         }
-        <strong>Wird entfernt.</strong> Seit @Local(requested) vorgemerkt. Der Agent deinstalliert sich,
-        sobald er sich meldet. Meldet er sich bis @Local(Model.RemovalDeadline) nicht,
-        wird nur der Eintrag gelöscht und der Agent bleibt auf dem Gerät.
+        <strong>Wird entfernt.</strong> Seit @Local(requested) @if (placed is null)
+        {
+            <text>vorgemerkt. Der Agent deinstalliert sich, sobald er sich meldet. Meldet er sich bis @Local(Model.RemovalDeadline) nicht, wird nur der Eintrag gelöscht und der Agent bleibt auf dem Gerät.</text>
+        }
+        else
+        {
+            <text>vorgemerkt. Der Agent deinstalliert sich, sobald er sich meldet. Meldet er sich bis @Local(Model.RemovalDeadline) nicht, verschwindet nur der Eintrag, und der Agent deinstalliert sich trotzdem, sobald er sich wieder meldet.</text>
+        }
     </div>
 }
 
@@ -148,7 +196,7 @@
             }
             <button type="button" class="badge info queue-badge" data-queue-open data-base="/devices/@d.Id" data-name="@d.Hostname" data-offline="@(Model.Online ? "" : "1")" hidden></button>
             @if (typeLabel is not null) { <span class="badge">@typeLabel</span> }
-            @if (d.RemovalRequestedUtc is not null) { <span class="status removing">Wird entfernt</span> }
+            @if (Model.Removal is { } removal) { <span class="status removing @removal.Key" data-tip="@removal.Tip">@removal.Label</span> }
             @if (Model.Maintenances.Count > 0) { <span class="status maint">Wartung</span> }
             @if (Model.SetupFrom is not null) { <span class="status setup" tabindex="0" data-tip="@Model.SetupFrom">In Einrichtung</span> }
             @if (Model.RebootPending)
@@ -181,7 +229,7 @@
             }
         </div>
         @{ var session = Bastion.Server.Agents.DeviceSessions.View(d, Model.Online); }
-        <div class="user-chip" data-sess-device="@d.Id" data-sess="@Texts.Json(session)" hidden="@(session.Kind is null && session.Last is null)">
+        <div class="user-chip" data-fresh="off" data-sess-device="@d.Id" data-sess="@Texts.Json(session)" hidden="@(session.Kind is null && session.Last is null)">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>
             <span data-sess-text>@(session.Last is { } last ? "zuletzt: " + last : "")</span>
         </div>
@@ -358,127 +406,153 @@
             <summary class="button secondary icon-only" title="Weitere Aktionen" aria-label="Weitere Aktionen">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="3" /></svg>
             </summary>
+            @* Oben das Tägliche, dahinter gruppiert, was man seltener braucht (ab 0.98.0). Hat eine Gruppe nur einen Eintrag, steht er direkt da (site.css). *@
             <div class="menu-list">
                 @if (Model.CanInventory)
                 {
                     <form method="post" asp-page-handler="Inventory" data-inventory="@d.Hostname"><button type="submit" class="menu-item"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v4H4zM4 10h16v4H4zM4 16h16v4H4z" /></svg> Jetzt inventarisieren</button></form>
                 }
-                @if (Model.CanInstallSoftware)
-                {
-                    <button type="button" class="menu-item" data-apps-open><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16" /></svg> Software installieren</button>
-                }
-                @if (Model.CanPower)
-                {
-                    <div class="menu-sep"></div>
-                    <button type="button" class="menu-item" data-open-dialog="power-dialog" data-power="restart" disabled="@(!Model.Online)" data-tip="@(Model.Online ? null : "Das Gerät ist offline. Neu starten geht nur, solange es verbunden ist.")"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Sofort neu starten</button>
-                    <button type="button" class="menu-item" data-open-dialog="power-dialog" data-power="shutdown" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0" /></svg> Sofort herunterfahren</button>
-                    <button type="button" class="menu-item" data-open-dialog="wake-dialog" disabled="@Model.Online" data-tip="Ein anderes Gerät, das online ist, sendet das Weckpaket"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01" /></svg> Wake-on-LAN</button>
-                    <button type="button" class="menu-item" data-open-dialog="schedule-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 3M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z" /></svg> Neustart planen</button>
-                }
-                <div class="menu-sep"></div>
-                <button type="button" class="menu-item" data-queue-show><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 3M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4" /></svg> Vorgemerkte Aufträge</button>
-                <a class="menu-item" href="/devices/compare?a=@d.Id"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h7v14H4zM13 5h7v14h-7zM6.500 9h2M15.500 9h2M6.500 13h2" /></svg> Mit anderem Gerät vergleichen</a>
-                <button type="button" class="menu-item" disabled data-tip="Folgt mit Jobs und Skripten"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7M17 15v6M14 18h6" /></svg> Neuer Job <span class="soon">folgt</span></button>
-                @if (Model.CanCommands)
-                {
-                    <button type="button" class="menu-item" data-ai-run="@d.Id" data-name="@d.Hostname" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5 13.8 11.3 12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" /></svg> KI-Befehl ausführen</button>
-                }
-                @if (Model.CanMessage)
-                {
-                    <button type="button" class="menu-item" data-notice-open=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z" /></svg> Nachricht an Benutzer</button>
-                }
                 @if (Model.CanEditChecks)
                 {
                     <button type="button" class="menu-item" data-checks-run="@d.Id" data-name="@d.Hostname" disabled="@(!Model.Online)" data-tip="Alle eingeschalteten Checks messen sofort"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5L20 6" /></svg> Alle Checks ausführen</button>
                 }
-                @if (Model.CanUpdateAgent || Model.CanLog)
+                @if (Model.CanInstallSoftware)
                 {
-                    <div class="menu-sep"></div>
-                    @if (Model.CanUpdateAgent)
-                    {
-                        <form method="post" asp-page-handler="AgentUpdate" asp-route-tab="@Model.Tab"><button type="submit" class="menu-item"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V8M7 13l5-5 5 5M4 4h16" /></svg> Agent jetzt aktualisieren</button></form>
-                        <form method="post" asp-page-handler="AgentRestart" asp-route-tab="@Model.Tab" data-ask="Den Agent auf „@d.Hostname“ neu starten? Das Gerät selbst läuft weiter. Offene Fernwartungen, Shells und Übertragungen dorthin brechen ab." data-ask-ok="Neu starten"><button type="submit" class="menu-item" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Agent neu starten</button></form>
-                        @if (Bastion.Server.Agents.AgentGuardState.Parse(d.GuardJson) is { } menuGuard)
-                        {
-                            @if (menuGuard.Paused(DateTimeOffset.UtcNow))
+                    <button type="button" class="menu-item" data-apps-open><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16" /></svg> Software installieren</button>
+                }
+                @if (Model.CanCommands)
+                {
+                    <button type="button" class="menu-item" data-ai-run="@d.Id" data-name="@d.Hostname" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5 13.8 11.3 12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" /></svg> KI-Befehl ausführen</button>
+                }
+                <button type="button" class="menu-item" disabled data-tip="Folgt mit Jobs und Skripten"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7M17 15v6M14 18h6" /></svg> Neuer Job <span class="soon">folgt</span></button>
+                @if (Model.CanMessage)
+                {
+                    <button type="button" class="menu-item" data-notice-open=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z" /></svg> Nachricht an Benutzer</button>
+                }
+                <div class="menu-sep"></div>
+                @if (Model.CanPower)
+                {
+                    <div class="menu-sub">
+                        <button type="button" class="menu-item has-sub" data-menu-sub aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0" /></svg> <span>Neustart &amp; Strom</span><span class="sub-arrow" aria-hidden="true">▸</span></button>
+                        <div class="menu-sub-list">
+                            <button type="button" class="menu-item" data-open-dialog="power-dialog" data-power="restart" disabled="@(!Model.Online)" data-tip="@(Model.Online ? null : "Das Gerät ist offline. Neu starten geht nur, solange es verbunden ist.")"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Sofort neu starten</button>
+                            <button type="button" class="menu-item" data-open-dialog="schedule-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 3M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z" /></svg> Neustart planen</button>
+                            <button type="button" class="menu-item" data-open-dialog="power-dialog" data-power="shutdown" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0" /></svg> Sofort herunterfahren</button>
+                            <button type="button" class="menu-item" data-open-dialog="wake-dialog" disabled="@Model.Online" data-tip="Ein anderes Gerät, das online ist, sendet das Weckpaket"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01" /></svg> Wake-on-LAN</button>
+                        </div>
+                    </div>
+                }
+                @if (Model.CanUpdateAgent || Model.CanLog || Model.InterfaceDialog is not null)
+                {
+                    <div class="menu-sub">
+                        <button type="button" class="menu-item has-sub" data-menu-sub aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5" /></svg> <span>Agent</span><span class="sub-arrow" aria-hidden="true">▸</span></button>
+                        <div class="menu-sub-list">
+                            @if (Model.CanUpdateAgent)
                             {
-                                <form method="post" asp-page-handler="Guard" asp-route-tab="@Model.Tab"><input type="hidden" name="hours" value="0" /><button type="submit" class="menu-item" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5" /></svg> Wächter fortsetzen</button></form>
+                                <form method="post" asp-page-handler="AgentUpdate" asp-route-tab="@Model.Tab"><button type="submit" class="menu-item"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V8M7 13l5-5 5 5M4 4h16" /></svg> Agent jetzt aktualisieren</button></form>
+                                <form method="post" asp-page-handler="AgentRestart" asp-route-tab="@Model.Tab" data-ask="Den Agent auf „@d.Hostname“ neu starten? Das Gerät selbst läuft weiter. Offene Fernwartungen, Shells und Übertragungen dorthin brechen ab." data-ask-ok="Neu starten"><button type="submit" class="menu-item" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Agent neu starten</button></form>
+                                @if (Bastion.Server.Agents.AgentGuardState.Parse(d.GuardJson) is { } menuGuard)
+                                {
+                                    @if (menuGuard.Paused(DateTimeOffset.UtcNow))
+                                    {
+                                        <form method="post" asp-page-handler="Guard" asp-route-tab="@Model.Tab"><input type="hidden" name="hours" value="0" /><button type="submit" class="menu-item" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5" /></svg> Wächter fortsetzen</button></form>
+                                    }
+                                    else
+                                    {
+                                        <button type="button" class="menu-item" data-open-dialog="guard-dialog" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5" /></svg> Wächter pausieren …</button>
+                                    }
+                                }
+                                @if (d.OldAgentVersion is { } oldAgent)
+                                {
+                                    <form method="post" asp-page-handler="AgentOld" asp-route-tab="@Model.Tab" data-ask="„@d.Hostname“ auf den bisherigen Agent @oldAgent zurückstellen? Kennung, Verlauf und Einstellungen bleiben. Das Gerät bekommt danach keine Agent-Updates mehr, bis du es wieder umstellst. Offene Fernwartungen, Shells und Übertragungen dorthin brechen ab." data-ask-ok="Agent zurückstellen"><button type="submit" class="menu-item" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" /></svg> Agent zurückstellen</button></form>
+                                }
                             }
-                            else
+                            @if (Model.CanLog)
                             {
-                                <button type="button" class="menu-item" data-open-dialog="guard-dialog" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5" /></svg> Wächter pausieren …</button>
+                                <a class="menu-item" href="/devices/@d.Id/log"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM9 11h7M9 15h7M9 19h4" /></svg> Agent-Log abrufen</a>
                             }
-                        }
-                        @if (d.OldAgentVersion is { } oldAgent)
-                        {
-                            <form method="post" asp-page-handler="AgentOld" asp-route-tab="@Model.Tab" data-ask="„@d.Hostname“ auf den bisherigen Agent @oldAgent zurückstellen? Kennung, Verlauf und Einstellungen bleiben. Das Gerät bekommt danach keine Agent-Updates mehr, bis du es wieder umstellst. Offene Fernwartungen, Shells und Übertragungen dorthin brechen ab." data-ask-ok="Agent zurückstellen"><button type="submit" class="menu-item" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" /></svg> Agent zurückstellen</button></form>
-                        }
-                    }
-                    @if (Model.CanLog)
-                    {
-                        <a class="menu-item" href="/devices/@d.Id/log"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM9 11h7M9 15h7M9 19h4" /></svg> Agent-Log abrufen</a>
-                    }
+                            @if (Model.InterfaceDialog is not null)
+                            {
+                                <button type="button" class="menu-item" data-open-dialog="interface-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM3 9h18M7 7h.01" /></svg> Agent-Oberfläche</button>
+                            }
+                        </div>
+                    </div>
                 }
-                @if (Model.CanConfigure || Model.CanComputerName || Model.CanEdit || Model.CanMaintenance)
+                @if (Model.RemoteDialog is not null || Model.RustDesk is not null && (Model.CanRustDeskManage || Model.CanRustDeskPasswords))
                 {
-                    <div class="menu-sep"></div>
-                    @if (Model.CanComputerName)
-                    {
-                        <button type="button" class="menu-item" data-computer-name="/devices/@d.Id" disabled="@(!Model.Online)" data-tip="@(Model.Online ? "Den Namen im Betriebssystem ändern. Der Name in Bastion ist davon getrennt." : "Dafür muss das Gerät online sein")"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM8 9h8M12 9v6M10 15h4" /></svg> Computername ändern</button>
-                    }
-                    @if (Model.CanConfigure)
-                    {
-                        <button type="button" class="menu-item" data-open-dialog="type-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v11H3zM8 20h8M12 16v4" /></svg> Gerätetyp ändern</button>
-                        <button type="button" class="menu-item" data-schedule-zone="device" data-target="@d.Id"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2" /></svg> Zeitzone für Zeitpläne</button>
-                        <a class="menu-item" href="/map?pin=device:@d.Id"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5a7 7 0 1 0-14 0C5 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z" /></svg> Ort auf der Karte</a>
-                        @if (Model.CanSetClock) { <button type="button" class="menu-item" data-open-dialog="tz-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z" /></svg> Uhr des Geräts umstellen</button> }
-                    }
-                    @if (Model.CanEdit)
-                    {
-                        <button type="button" class="menu-item" data-move-device><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg> Zu anderem Kunden verschieben</button>
-                    }
-                    @if (Model.CanMaintenance)
-                    {
-                        <button type="button" class="menu-item" data-maint-new="device:@d.Id"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z" /></svg> Wartungsmodus setzen …</button>
-                    }
+                    <div class="menu-sub">
+                        <button type="button" class="menu-item has-sub" data-menu-sub aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3zM8 20h8M12 16v4M8.5 10l2.5 2.5 4.5-4.5" /></svg> <span>Fernwartung &amp; RustDesk</span><span class="sub-arrow" aria-hidden="true">▸</span></button>
+                        <div class="menu-sub-list">
+                            @if (Model.RemoteDialog is not null)
+                            {
+                                <button type="button" class="menu-item" data-open-dialog="remote-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3zM8 20h8M12 16v4M8.5 10l2.5 2.5 4.5-4.5" /></svg> Fernwartung einstellen …</button>
+                            }
+                            @if (Model.RustDesk is { } rdMenu && (Model.CanRustDeskManage || Model.CanRustDeskPasswords))
+                            {
+                                @* Schritte, die nicht voneinander abhängen. Was gerade nicht geht, bleibt mit Grund stehen. *@
+                                @if (Model.CanRustDeskManage)
+                                {
+                                    <form method="post" asp-page-handler="RustDeskInstall" asp-route-id="@d.Id" asp-route-tab="@Model.Tab"><button type="submit" class="menu-item" disabled="@(rdMenu.InstallProblem is not null)" title="@rdMenu.InstallProblem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16" /></svg> RustDesk installieren</button></form>
+                                    <button type="button" class="menu-item" data-open-dialog="rustdesk-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3zM8 20h8M12 16v4M9 7.5L6.5 10 9 12.5M15 7.5l2.5 2.5-2.5 2.5" /></svg> RustDesk konfigurieren …</button>
+                                }
+                                @if (Model.CanRustDeskPasswords)
+                                {
+                                    <button type="button" class="menu-item" data-fn="rustdesk" data-rd-secret="@d.Id" disabled="@(rdMenu.Id is null)" title="@(rdMenu.Id is null ? "Bastion kennt auf diesem Gerät kein RustDesk." : null)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" /></svg> RustDesk-Zugangsdaten anzeigen</button>
+                                }
+                                @if (Model.CanRustDeskManage)
+                                {
+                                    <form method="post" asp-page-handler="RustDeskRemove" asp-route-id="@d.Id" asp-route-tab="@Model.Tab" data-rd-remove="@(rdMenu.Wanted ? "" : "foreign")"><button type="submit" class="menu-item danger" disabled="@(rdMenu.RemoveProblem is not null)" title="@rdMenu.RemoveProblem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg> RustDesk deinstallieren …</button></form>
+                                }
+                            }
+                        </div>
+                    </div>
                 }
-                @if (Model.RemoteDialog is not null || Model.InterfaceDialog is not null) { <div class="menu-sep"></div> }
-                @if (Model.RemoteDialog is not null)
+                @if (Model.CanComputerName || Model.CanConfigure || Model.CanEdit)
                 {
-                    <button type="button" class="menu-item" data-open-dialog="remote-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3zM8 20h8M12 16v4M8.5 10l2.5 2.5 4.5-4.5" /></svg> Fernwartung einstellen …</button>
+                    <div class="menu-sub">
+                        <button type="button" class="menu-item has-sub" data-menu-sub aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4" /></svg> <span>Gerät ändern</span><span class="sub-arrow" aria-hidden="true">▸</span></button>
+                        <div class="menu-sub-list">
+                            @if (Model.CanComputerName)
+                            {
+                                <button type="button" class="menu-item" data-computer-name="/devices/@d.Id" disabled="@(!Model.Online)" data-tip="@(Model.Online ? "Den Namen im Betriebssystem ändern. Der Name in Bastion ist davon getrennt." : "Dafür muss das Gerät online sein")"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM8 9h8M12 9v6M10 15h4" /></svg> Computername ändern</button>
+                            }
+                            @if (Model.CanConfigure)
+                            {
+                                <button type="button" class="menu-item" data-open-dialog="type-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v11H3zM8 20h8M12 16v4" /></svg> Gerätetyp ändern</button>
+                                <button type="button" class="menu-item" data-schedule-zone="device" data-target="@d.Id"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2" /></svg> Zeitzone für Zeitpläne</button>
+                                @if (Model.CanSetClock) { <button type="button" class="menu-item" data-open-dialog="tz-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z" /></svg> Uhr des Geräts umstellen</button> }
+                                <a class="menu-item" href="/map?pin=device:@d.Id"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5a7 7 0 1 0-14 0C5 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z" /></svg> Ort auf der Karte</a>
+                            }
+                            @if (Model.CanEdit)
+                            {
+                                <button type="button" class="menu-item" data-move-device><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg> Zu anderem Kunden verschieben</button>
+                            }
+                        </div>
+                    </div>
                 }
-                @if (Model.InterfaceDialog is not null)
+                @if (Model.PasswordRuleDialog is not null || Model.CanBitLocker)
                 {
-                    <button type="button" class="menu-item" data-open-dialog="interface-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM3 9h18M7 7h.01" /></svg> Agent-Oberfläche</button>
+                    <div class="menu-sub">
+                        <button type="button" class="menu-item has-sub" data-menu-sub aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 7a4 4 0 1 1-3.9 4.9L4 19v2h3v-2h2v-2h2l1.1-1.1A4 4 0 0 1 15 7zM16 9h.01" /></svg> <span>Kennwörter &amp; BitLocker</span><span class="sub-arrow" aria-hidden="true">▸</span></button>
+                        <div class="menu-sub-list">
+                            @if (Model.PasswordRuleDialog is not null)
+                            {
+                                <button type="button" class="menu-item" data-open-dialog="password-rule-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 7a4 4 0 1 1-3.9 4.9L4 19v2h3v-2h2v-2h2l1.1-1.1A4 4 0 0 1 15 7zM16 9h.01" /></svg> Admin-Kennwörter</button>
+                            }
+                            @if (Model.CanBitLocker)
+                            {
+                                <button type="button" class="menu-item" data-open-dialog="bitlocker-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3" /></svg> BitLocker …</button>
+                            }
+                        </div>
+                    </div>
                 }
-                @if (Model.PasswordRuleDialog is not null)
+                <div class="menu-sep"></div>
+                @if (Model.CanMaintenance)
                 {
-                    <button type="button" class="menu-item" data-open-dialog="password-rule-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 7a4 4 0 1 1-3.9 4.9L4 19v2h3v-2h2v-2h2l1.1-1.1A4 4 0 0 1 15 7zM16 9h.01" /></svg> Admin-Kennwörter</button>
+                    <button type="button" class="menu-item" data-maint-new="device:@d.Id"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z" /></svg> Wartungsmodus setzen …</button>
                 }
-                @if (Model.RustDesk is { } rdMenu && (Model.CanRustDeskManage || Model.CanRustDeskPasswords))
-                {
-                    <div class="menu-sep"></div>
-                    @* Schritte, die nicht voneinander abhängen. Was gerade nicht geht, bleibt mit Grund stehen. *@
-                    @if (Model.CanRustDeskManage)
-                    {
-                        <form method="post" asp-page-handler="RustDeskInstall" asp-route-id="@d.Id" asp-route-tab="@Model.Tab"><button type="submit" class="menu-item" disabled="@(rdMenu.InstallProblem is not null)" title="@rdMenu.InstallProblem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16" /></svg> RustDesk installieren</button></form>
-                        <button type="button" class="menu-item" data-open-dialog="rustdesk-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3zM8 20h8M12 16v4M9 7.5L6.5 10 9 12.5M15 7.5l2.5 2.5-2.5 2.5" /></svg> RustDesk konfigurieren …</button>
-                    }
-                    @if (Model.CanRustDeskPasswords)
-                    {
-                        <button type="button" class="menu-item" data-fn="rustdesk" data-rd-secret="@d.Id" disabled="@(rdMenu.Id is null)" title="@(rdMenu.Id is null ? "Bastion kennt auf diesem Gerät kein RustDesk." : null)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" /></svg> RustDesk-Zugangsdaten anzeigen</button>
-                    }
-                    @if (Model.CanRustDeskManage)
-                    {
-                        <form method="post" asp-page-handler="RustDeskRemove" asp-route-id="@d.Id" asp-route-tab="@Model.Tab" data-rd-remove="@(rdMenu.Wanted ? "" : "foreign")"><button type="submit" class="menu-item danger" disabled="@(rdMenu.RemoveProblem is not null)" title="@rdMenu.RemoveProblem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg> RustDesk deinstallieren …</button></form>
-                    }
-                }
-                @if (Model.CanBitLocker)
-                {
-                    <div class="menu-sep"></div>
-                    <div class="menu-head">Sicherheit</div>
-                    <button type="button" class="menu-item" data-open-dialog="bitlocker-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3" /></svg> BitLocker …</button>
-                }
+                <button type="button" class="menu-item" data-queue-show><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 3M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4" /></svg> Vorgemerkte Aufträge</button>
+                <a class="menu-item" href="/devices/compare?a=@d.Id"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h7v14H4zM13 5h7v14h-7zM6.500 9h2M15.500 9h2M6.500 13h2" /></svg> Mit anderem Gerät vergleichen</a>
                 @if (Model.CanRemove)
                 {
                     <div class="menu-sep"></div>
@@ -495,8 +569,8 @@
 </section>
 
 <div class="dev-tabs">
-<nav class="tabs wrap">
-    @foreach (var (key, title) in Model.VisibleTabs())
+<nav class="tabs" data-tab-row="@(Model.OneRowTabs ? "all" : "more")">
+    @foreach (var (key, title) in Model.TabsByUse())
     {
         <a class="@(Model.Tab == key ? "active" : "")" data-tab-link="@title" href="/devices/@d.Id@(key == "overview" ? "" : "?tab=" + key)">
             @switch (key)
@@ -570,7 +644,9 @@
             @if (key == "custom" && Model.MissingFields.Count > 0) { <span class="count-badge warn" data-tip="@($"Noch leer: {string.Join(", ", Model.MissingFields)}")">@Model.MissingFields.Count</span> }
         </a>
     }
+    <partial name="@(Model.OneRowTabs ? "_TabArrows" : "_TabMore")" />
 </nav>
+<script src="~/js/tab-row.js" asp-append-version="true"></script>
 <div class="dev-find" data-device-search="/devices/@d.Id">
     <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" /></svg><input type="search" placeholder="In diesem Gerät suchen …" aria-label="In diesem Gerät suchen" autocomplete="off" spellcheck="false" maxlength="100" role="combobox" aria-expanded="false" aria-controls="dev-find-list" aria-autocomplete="list" /><kbd data-tip="Mit der Taste F springst du hierher">F</kbd></label>
     <div class="dev-find-list" id="dev-find-list" role="listbox" aria-label="Treffer" data-ds-results hidden></div>
@@ -1025,7 +1101,7 @@ else
                     <p class="muted fine" title="@Local(d.LastSeenUtc, "dd.MM.yyyy HH:mm:ss")">Letzter Kontakt @Bastion.Server.Pages.Devices.DetailsModel.Ago(d.LastSeenUtc)</p>
                     <p class="muted fine">Registriert @Local(d.CreatedUtc)</p>
                     <p class="muted fine">Geräte-ID <span class="mono" title="@d.Id">@d.Id.ToString()[..8]…</span><button type="button" class="copy-mini" data-copy-value="@d.Id" aria-label="Geräte-ID kopieren" data-tip="Kopieren"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9h11v11H9zM5 15H4V4h11v1" /></svg></button></p>
-                    @if (wu is { } w) { <p class="muted fine">Windows-Update: <span class="badge @w.Style">@w.Text</span></p> }
+                    @if (wu is { } w) { <p class="muted fine">Windows-Update: <span class="badge @w.Style" data-tip="@(Model.WindowsUpdateTip)" data-tip-note tabindex="@(Model.WindowsUpdateTip is null ? null : "0")">@w.Text</span></p> }
                     @if (Model.PendingUpdate is { } upd) { <p class="muted fine">@(Model.AutoUpdate ? $"Update auf {upd} folgt automatisch." : $"Update auf {upd} verfügbar.")</p> }
                     @if (Model.AutoUpdate && Model.PlannedUpdate is { } planned) { <p class="muted fine">@planned</p> }
                     @if (Model.SwitchWait is not Bastion.Server.Updates.AgentSwitchWait.None and var wait)
@@ -1545,6 +1621,7 @@ else
             <strong>Mit Deinstallation</strong>
             <ul>
                 <li>Ist das Gerät online, beendet der Agent seinen Dienst und löscht Programm, Konfiguration und Zugangsdaten sofort.</li>
+                <li>@(AgentFeatures.Supports(d.AgentVersion, AgentFeatures.UninstallReportMinVersion) ? "Es bleibt als „Wird deinstalliert“ stehen, bis es bestätigt, dass der Agent weg ist. Klappt etwas nicht, steht hier der Grund." : "Dieser Agent ist älter als 0.95.0 und meldet nur, dass er anfängt. Das Gerät verschwindet dann gleich, ohne Bestätigung.")</li>
                 <li>Ist es offline, bleibt es als „Wird entfernt“ stehen und der Agent deinstalliert sich bei der nächsten Meldung.</li>
                 <li>Meldet es sich @((int)Model.RemovalDeadlineDays) Tage lang nicht, wird nur der Eintrag gelöscht. Der Agent bleibt dann installiert.</li>
             </ul>
@@ -1561,8 +1638,8 @@ else
         {
             <p class="muted">Du darfst den Agent nicht deinstallieren lassen. Es wird nur der Eintrag gelöscht.</p>
         }
-        <label class="confirm">Zum Bestätigen „@Bastion.Server.Pages.Devices.DetailsModel.ConfirmWord“ eintippen
-            <input name="confirm" autocomplete="off" spellcheck="false" placeholder="@Bastion.Server.Pages.Devices.DetailsModel.ConfirmWord" data-confirm-input />
+        <label class="confirm">Zum Bestätigen „@Bastion.Server.Pages.Devices.DetailsModel.ShownWord“ eintippen
+            <input name="confirm" autocomplete="off" spellcheck="false" placeholder="@Bastion.Server.Pages.Devices.DetailsModel.ShownWord" data-confirm-input />
         </label>
         <div class="modal-actions">
             <button type="button" class="button secondary" data-close-dialog>Abbrechen</button>
@@ -1612,10 +1689,11 @@ else
             sel?.closest('.card')?.classList.add('highlight');
             sel?.focus();
         }
-        input.addEventListener('input', () => submit.disabled = input.value.trim().toLowerCase() !== '@Bastion.Server.Pages.Devices.DetailsModel.ConfirmWord');
+        input.addEventListener('input', () => submit.disabled = input.value.trim().toLowerCase() !== input.placeholder.toLowerCase());
         // Tagesverlauf der Verfügbarkeit
         const dayDialog = document.getElementById('day-dialog');
-        const dayData = JSON.parse(document.getElementById('day-data')?.textContent || '[]');
+        let dayData = JSON.parse(document.getElementById('day-data')?.textContent || '[]');
+        bastionFresh.data('#day-data', d => { dayData = d; });
         let current = 0;
         const q = sel => dayDialog.querySelector(sel);
         const dayZone = document.getElementById('day-data')?.dataset.zone;
@@ -1624,8 +1702,9 @@ else
         if (recent) {
             const line = bastionTimeline(recent, { zone: dayZone, whole: 'Alles' });
             line.show(JSON.parse(document.getElementById('recent-data').textContent));
+            bastionFresh.data('#recent-data', d => line.show(d, true));
             // Ein älterer Ausfall steht nur im Verlauf seines Tages.
-            document.querySelectorAll('.outages .outage').forEach(o => o.addEventListener('click', () => {
+            bastionFresh.each('.outages .outage', o => o.addEventListener('click', () => {
                 const from = Number(o.dataset.from), to = Number(o.dataset.to);
                 if (line.covers(from, to)) { line.focus(from, to); recent.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
                 const day = dayData.findIndex(d => to > d.from && from < d.to);
@@ -1683,7 +1762,9 @@ else
         const openParam = new URLSearchParams(location.search).get('open');
         if (openParam) {
             history.replaceState(null, '', location.pathname + location.search.replace(/[?&]open=[^&]*/, '').replace(/^&/, '?') + location.hash);
-            document.querySelector(`[data-open-dialog="${CSS.escape(openParam)}"]:not([disabled])`)?.click();
+            // „power-dialog:shutdown“ wählt gleich, was das Fenster tun soll.
+            const [name, power] = openParam.split(':');
+            document.querySelector(`[data-open-dialog="${CSS.escape(name)}"]${power ? `[data-power="${CSS.escape(power)}"]` : ''}:not([disabled])`)?.click();
         }
         // "…"-Menü schließen, wenn daneben geklickt wird
         document.addEventListener('click', e => document.querySelectorAll('details.menu[open]').forEach(m => { if (!m.contains(e.target)) m.removeAttribute('open'); }));

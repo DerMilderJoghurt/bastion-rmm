@@ -34,12 +34,14 @@ public sealed partial class IndexModel(
     AgentReleases releases,
     AgentUpdateOffers offers,
     AgentRestarts restarts,
+    Uninstalls uninstalls,
     NetworkDevices.NetworkDeviceService networkDevices,
     Bastion.Server.Assignments.ScheduleZones zones,
     Vulnerabilities.VulnScans scans,
     Remote.RemoteRules remoteRules,
     Checks.AlarmBoard alarms,
     MaintenanceService maintenance,
+    Bastion.Server.Patching.PatchGuard patches,
     IHubContext<AgentHub, IAgentHubClient> hub) : PageModel
 {
     public const int MaxBulk = 500;
@@ -52,7 +54,7 @@ public sealed partial class IndexModel(
         Guid Id, string Name, IReadOnlyList<string> Tags, string? Customer, Guid? CustomerId, string? Site, Guid? SiteId,
         string? User, string? Class, bool Online, bool Maintenance, bool Removing, string Os, string? Ip, string? PublicIp,
         string Agent, bool Outdated, int Problems, DateTimeOffset? Seen, int? Updates = null,
-        string Platform = "", IReadOnlyList<string>? Acts = null, IReadOnlyDictionary<string, string>? X = null, DeviceState? State = null, NetworkDevices.NetworkDeviceLink? Net = null, int? SystemUpdates = null, NetworkDevices.DeviceIcon? Look = null, string? Computer = null, SessionView? Session = null, IReadOnlyDictionary<string, string>? TagFrom = null, Checks.CheckCounts? Checks = null);
+        string Platform = "", IReadOnlyList<string>? Acts = null, IReadOnlyDictionary<string, string>? X = null, DeviceState? State = null, NetworkDevices.NetworkDeviceLink? Net = null, int? SystemUpdates = null, NetworkDevices.DeviceIcon? Look = null, string? Computer = null, SessionView? Session = null, IReadOnlyDictionary<string, string>? TagFrom = null, Checks.CheckCounts? Checks = null, RemovalState? Removal = null);
 
     /// <summary>Aktionen im Rechtsklickmenü und das Recht dafür (pro Kunde geprüft).</summary>
     private static readonly (string Key, string Permission)[] RowActions =
@@ -161,7 +163,7 @@ public sealed partial class IndexModel(
                 var s = a.SiteId is { } sid ? sitesById.GetValueOrDefault(sid) : null;
                 var online = tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff;
                 var maintenance = Maintenance.Covers(a, inherited, now);
-                var updates = UpdateCounts(a.HealthJson);
+                var updates = UpdateCounts(patches.Open(a.Id, HealthStore.Parse(a.HealthJson)));
                 var tags = extras.TagsOf(a.Id, a.Tags);
                 return new DeviceRow(
                     a.Id, a.Hostname, tags.Tags, s?.CustomerName, s?.CustomerId, s?.SiteName, s?.SiteId,
@@ -171,7 +173,7 @@ public sealed partial class IndexModel(
                     a.LastSeenUtc, updates.Total, a.OsPlatform,
                     ActsFor(access, s?.CustomerId, a, locks[a.Id], usable.Contains(a.Id)),
                     extras.Values(a, s?.CustomerId, online, geo.ProviderOf(DeviceOverview.PublicIpOf(a) ?? a.LastRemoteIp)?.Name),
-                    DeviceState.For(a, online, maintenance || a.SiteId is { } at && setup.Contains(at), now, offline.Current), SystemUpdates: updates.System, Look: NetworkDevices.NetworkDeviceKinds.ForAgent(a).View, Computer: a.SystemHostname, TagFrom: tags.From, Session: DeviceSessions.View(a, online));
+                    DeviceState.For(a, online, maintenance || a.SiteId is { } at && setup.Contains(at), now, offline.Current), SystemUpdates: updates.System, Look: NetworkDevices.NetworkDeviceKinds.ForAgent(a).View, Computer: a.SystemHostname, TagFrom: tags.From, Session: DeviceSessions.View(a, online), Removal: RemovalState.Of(a));
             })
             .Concat(withoutAgent.Select(d => NetworkRow(d, access, extras, networkLocks[d.Id])))
             .Select(d => checks.TryGetValue(d.Id, out var counts) && access.Has(Permissions.ChecksView, d.CustomerId) ? d with { Checks = counts } : d)
@@ -191,22 +193,15 @@ public sealed partial class IndexModel(
         catch (System.Text.Json.JsonException) { return null; }
     }
 
-    /// <summary>Ausstehende System- plus Anwendungs-Updates aus dem Inventar (ab 0.27.0), null = unbekannt.</summary>
-    internal static int? UpdateCount(string? healthJson) => UpdateCounts(healthJson).Total;
+    /// <summary>Ausstehende Updates aus dem Inventar (ab 0.27.0) mit dem Anteil des Systems (ab 0.70.1), der Rest sind Anwendungen. null = unbekannt.</summary>
+    internal static (int? Total, int? System) UpdateCounts(string? healthJson) => UpdateCounts(HealthStore.Parse(healthJson));
 
-    /// <summary>Dasselbe mit dem Anteil des Systems (ab 0.70.1), der Rest sind Anwendungen.</summary>
-    internal static (int? Total, int? System) UpdateCounts(string? healthJson)
+    internal static (int? Total, int? System) UpdateCounts(AgentHealthDto? h)
     {
-        if (string.IsNullOrEmpty(healthJson)) return default;
-        try
-        {
-            var h = System.Text.Json.JsonSerializer.Deserialize<AgentHealthDto>(healthJson);
-            if (h is null || (h.OsUpdates is null && h.AppUpdates is null)) return default;
-            // Ohne eigene Zahl für Anwendungen (Linux, Mac) stecken sie in der des Systems: Homebrew, Snap und Flatpak.
-            var apps = h.AppUpdates is null ? h.AppUpdateList?.Count ?? 0 : 0;
-            return ((h.OsUpdates ?? 0) + (h.AppUpdates ?? 0), h.OsUpdates is { } os ? Math.Max(0, os - apps) : null);
-        }
-        catch (System.Text.Json.JsonException) { return default; }
+        if (h is null || (h.OsUpdates is null && h.AppUpdates is null)) return default;
+        // Ohne eigene Zahl für Anwendungen (Linux, Mac) stecken sie in der des Systems: Homebrew, Snap und Flatpak.
+        var apps = h.AppUpdates is null ? h.AppUpdateList?.Count ?? 0 : 0;
+        return ((h.OsUpdates ?? 0) + (h.AppUpdates ?? 0), h.OsUpdates is { } os ? Math.Max(0, os - apps) : null);
     }
 
     internal static int ProblemCount(string? healthJson)
@@ -319,6 +314,7 @@ public sealed partial class IndexModel(
                 if (!access.Has(Permissions.DevicesEdit, owner)) return Result(false, "Für den Ziel-Standort fehlt das Recht.");
                 var ownerName = target?.Customer?.Name ?? (owner is { } o ? await db.Customers.Where(c => c.Id == o).Select(c => c.Name).FirstOrDefaultAsync(ct) : null);
                 if (owner is not null && ownerName is null) return Result(false, "Kunde nicht gefunden.");
+                if (await Bastion.Server.Customers.PlaceDeletion.BlockedAsync(db, owner, siteId, ct) is { } blocked) return Result(false, blocked);
                 var from = allowed.Select(a => a.SiteId).ToList() is var old ? await db.Sites.Where(s => old.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Customer!.Name + " · " + s.Name, ct) : [];
                 var before = allowed.ToDictionary(a => a.Id, a => a.SiteId is { } s ? from.GetValueOrDefault(s) : null);
                 foreach (var a in allowed) a.SiteId = siteId;
@@ -336,24 +332,23 @@ public sealed partial class IndexModel(
             }
             case "remove":
             {
-                if (!string.Equals(confirm?.Trim(), Pages.Devices.DetailsModel.ConfirmWord, StringComparison.OrdinalIgnoreCase))
-                    return Result(false, $"Nicht entfernt: Zum Bestätigen „{Pages.Devices.DetailsModel.ConfirmWord}“ eintippen.");
+                if (!Pages.Devices.DetailsModel.Confirms(confirm))
+                    return Result(false, $"Nicht entfernt: Zum Bestätigen „{Pages.Devices.DetailsModel.ShownWord}“ eintippen.");
                 foreach (var a in allowed)
                 {
-                    if (!uninstall)
+                    // Ist der Agent schon weg und nur ein Rest geblieben, gibt es nichts mehr zu deinstallieren.
+                    var gone = Agents.UninstallFailure.IsGone(a);
+                    if (!uninstall || gone)
                     {
                         db.Agents.Remove(a);
                         await db.SaveChangesAsync(ct);
                         tracker.Abort(a.Id);
-                        await audit.WriteAsync("device.remove", a, "Agent bleibt installiert", ct);
+                        await audit.WriteAsync("device.remove", a, gone ? Agents.RemovalState.Of(a)!.Label : "Agent bleibt installiert", ct);
                     }
                     else
                     {
-                        a.RemovalRequestedUtc ??= DateTimeOffset.UtcNow;
-                        await db.SaveChangesAsync(ct);
-                        var online = tracker.IsConnected(a.Id);
-                        await audit.WriteAsync("device.uninstall", a, online ? "sofort" : "sobald das Gerät online ist", ct);
-                        if (online) await hub.Clients.Group(AgentHub.GroupFor(a.Id)).Uninstall();
+                        await audit.WriteAsync("device.uninstall", a, tracker.IsConnected(a.Id) ? "sofort" : "sobald das Gerät online ist", ct);
+                        await uninstalls.RequestAsync(a, ct);
                     }
                     done++;
                 }

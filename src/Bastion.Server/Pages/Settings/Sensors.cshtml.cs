@@ -40,14 +40,6 @@ public sealed class SensorsModel(BastionDbContext db, SensorCatalog catalog, Sen
         Cards = new(UpdateCards.Sensors, CanRelease, order, updates.Schedule.IsActive, next.Length == 0 ? null : next, stages, others, rules, updates.Settings.Enabled, updates.Settings.IntervalHours, agents.Settings, source.LastError, source.LastCheckUtc);
     }
 
-    /// <summary>Stand für die Anzeige, solange Updates laufen.</summary>
-    public async Task<IActionResult> OnGetStateAsync(CancellationToken ct)
-    {
-        CanRelease = await MayAsync(ct);
-        await LoadDevicesAsync(ct);
-        return Partial("_SensorDevices", this);
-    }
-
     private async Task LoadDevicesAsync(CancellationToken ct)
     {
         var used = await checks.SensorsAsync(db, ct);

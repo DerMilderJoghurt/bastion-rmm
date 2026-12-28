@@ -4,12 +4,14 @@
 
   <PropertyGroup>
     <!-- Version des Webdienstes und damit des Releases. Der Agent hat seine eigene in AgentVersion.props. -->
-    <Version>0.97.2</Version>
+    <Version>0.98.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
     <!-- Version der Agent-Pakete im selben Image, gelesen von AppInfo. -->
     <AssemblyMetadata Include="AgentVersion" Value="$(AgentVersion)" />
+    <!-- Für „Über …“. Nur der Tag, sonst müsste jeder Bau alles neu übersetzen. -->
+    <AssemblyMetadata Include="BuiltOn" Value="$([System.DateTime]::UtcNow.ToString('yyyy-MM-dd'))" />
   </ItemGroup>
 
   <ItemGroup>
@@ -59,6 +61,18 @@
     <EmbeddedResource Include="../Bastion.Sensors.Ping/bin/$(Configuration)/net10.0/Bastion.Sensors.Ping.dll" LogicalName="sensor/ping.dll" />
     <EmbeddedResource Include="../Bastion.Sensors.Hardware/sensor.json" LogicalName="sensor/hardware.json" />
     <EmbeddedResource Include="../Bastion.Sensors.Hardware/bin/$(Configuration)/net10.0/Bastion.Sensors.Hardware.dll" LogicalName="sensor/hardware.dll" />
+    <!-- Aus diesen Dateien liest „Über …“ → „Komponenten“ die Versionen (About/Components.cs). Was dazukommt, muss auch das Dockerfile in die erste Stufe kopieren. -->
+    <EmbeddedResource Include="Bastion.Server.csproj" LogicalName="component/server" />
+    <EmbeddedResource Include="../Bastion.Shared/Bastion.Shared.csproj" LogicalName="component/shared" />
+    <EmbeddedResource Include="../Bastion.Agent/Bastion.Agent.csproj" LogicalName="component/winagent" />
+    <EmbeddedResource Include="../Bastion.Sensors.Hardware/Bastion.Sensors.Hardware.csproj" LogicalName="component/hardware" />
+    <EmbeddedResource Include="../Bastion.Agent.Go/go.mod" LogicalName="component/goagent" />
+    <EmbeddedResource Include="../Bastion.Connect/go.mod" LogicalName="component/goconnect" />
+    <EmbeddedResource Include="../../Dockerfile" LogicalName="component/docker" />
+    <EmbeddedResource Include="wwwroot/lib/leaflet/README.txt" LogicalName="component/leaflet" />
+    <EmbeddedResource Include="wwwroot/lib/novnc/README.txt" LogicalName="component/novnc" />
+    <EmbeddedResource Include="wwwroot/lib/swagger-ui/README.txt" LogicalName="component/swagger-ui" />
+    <EmbeddedResource Include="wwwroot/lib/xterm/README.txt" LogicalName="component/xterm" />
     <EmbeddedResource Include="Snmp/names.txt" LogicalName="snmp-names" />
     <EmbeddedResource Include="../../packaging/windows/install.ps1" LogicalName="install-windows" />
     <EmbeddedResource Include="../../packaging/unix/install.sh" LogicalName="install-unix" />

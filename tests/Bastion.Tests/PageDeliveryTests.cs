@@ -50,6 +50,15 @@ public class PageDeliveryTests
     [InlineData("/api/agent/config", "same-origin", false)]
     public void Gepackt_wird_nur_was_Bastion_selbst_anfordert(string path, string? site, bool packed) => Assert.Equal(packed, PageDelivery.Allowed(Get(path, site: site).Request));
 
+    /// <summary>Reiter in einer Zeile gilt ab Werk für alle, auch in der Datenbank.</summary>
+    [Fact]
+    public void Tabs_are_in_one_row_by_default()
+    {
+        Assert.True(new UserEntity().OneRowTabs);
+        using var db = Context();
+        Assert.Equal(true, db.Model.FindEntityType(typeof(UserEntity))!.FindProperty(nameof(UserEntity.OneRowTabs))!.GetDefaultValue());
+    }
+
     private static BastionDbContext Context() => new(new DbContextOptionsBuilder<BastionDbContext>().UseNpgsql("Host=127.0.0.1").Options);
 
     [Fact]
@@ -70,7 +79,7 @@ public class PageDeliveryTests
     [Fact]
     public void Alle_Json_Spalten_sind_zugeordnet()
     {
-        string[] light = ["SessionsJson", "DrivesJson", "NetworkJson", "HealthJson", "AgentInterfaceJson", "BitLockerIssueJson", "RemoteRuleJson", "AgentUpdateJson", "SmallJson", "GuardJson"];
+        string[] light = ["SessionsJson", "DrivesJson", "NetworkJson", "HealthJson", "AgentInterfaceJson", "BitLockerIssueJson", "RemoteRuleJson", "AgentUpdateJson", "SmallJson", "GuardJson", "UninstallFailureJson"];
         var all = typeof(AgentEntity).GetProperties(BindingFlags.Public | BindingFlags.Instance).Select(p => p.Name).Where(n => n.EndsWith("Json", StringComparison.Ordinal));
         Assert.Equal(all.Order(), light.Concat(AgentRows.Inventory).Order());
     }

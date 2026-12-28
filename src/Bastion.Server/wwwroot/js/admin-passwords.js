@@ -293,5 +293,5 @@
     }
 
     window.bastionAdminPassword = { open, rotate: (d, b, done) => rotate(d, b, done), icons: Icons };
-    document.querySelectorAll('[data-admin-account]').forEach(card);
+    bastionFresh.each('[data-admin-account]', card);
 })();

@@ -12,6 +12,7 @@ public sealed class AgentActionService(
     AgentConnectionTracker tracker,
     IServiceScopeFactory scopes,
     IOptions<BastionOptions> options,
+    Patching.PatchGuard patches,
     IHostApplicationLifetime lifetime,
     ILogger<AgentActionService> logger)
 {
@@ -32,6 +33,8 @@ public sealed class AgentActionService(
         if (AgentFeatures.MinVersionFor(kind, args) is { } min && installed is not null && !AgentFeatures.Supports(installed, min))
             return new AgentActionResult(false, $"Dafür braucht das Gerät mindestens Agent {min}, installiert ist {installed}. "
                                                 + (options.Value.AgentAutoUpdate ? "Das Update kommt von selbst." : "Bitte den Agent aktualisieren."));
+        if (patches.Filter(agentId, kind, args) is not { } allowed) return new AgentActionResult(false, Patching.PatchGuard.Refusal);
+        args = allowed;
         try
         {
             var result = await hub.Clients.Client(connection)

@@ -8,21 +8,22 @@
     const string RuleIcon = "M4 6h10M4 12h16M4 18h7M17 4l3 2-3 2";
     var typeLabel = AssignmentFilter.Types.TryGetValue(Model.Rule.Type, out var t) ? t.Label : Model.Rule.Type;
     var dis = Model.CanEdit ? null : "disabled";
-    var references = Model.Uses.Where(u => !u.Loose).ToList();
-    var loose = Model.Uses.Where(u => u.Loose).ToList();
     var used = Model.Used.Where(u => !u.Loose).ToList();
+    var places = Model.UsedIn.Sum(g => g.Places.Count);
 }
 @functions {
-    void RefList(IEnumerable<AssignmentUse> uses)
+    void RefList(IEnumerable<UsePlace> places)
     {
         <ul class="asg-devlist asg-refs">
-            @foreach (var use in uses)
+            @foreach (var use in places)
             {
-                <li><a href="@use.Href">@use.Name</a> <span class="badge asg-type-@use.Type">@(AssignmentFilter.Types.TryGetValue(use.Type!, out var type) ? type.Label : use.Type)</span>
-                    @if (!use.Active) { <span class="badge">Inaktiv</span> } <span class="muted">@use.Note</span></li>
+                <li>@if (use.Href is null) { <strong>@use.Name</strong> } else { <a href="@use.Href">@use.Name</a> }
+                    @if (use.Type is not null) { <span class="badge asg-type-@use.Type">@(AssignmentFilter.Types.TryGetValue(use.Type, out var type) ? type.Label : use.Type)</span> }
+                    @if (!use.Active) { <span class="badge">Inaktiv</span> } <span class="muted">@(use.Type is null || use.Note.StartsWith("nimmt ", StringComparison.Ordinal) ? "" : "Bedingung: ")@use.Note</span></li>
             }
         </ul>
     }
+    static IEnumerable<UsePlace> Of(IEnumerable<AssignmentUse> uses) => uses.Select(u => new UsePlace(u.Name, u.Href, u.Note, u.Type, u.Active));
 }
 @Html.AntiForgeryToken()
 
@@ -148,24 +149,35 @@
         <p class="muted">Was hier steht, lässt die Zuweisung immer aus, egal was die Regeln oder „Sonst“ sagen. Eine andere Zuweisung nimmt alle Geräte aus, auf die dort eine Regel zutrifft.</p>
         <div data-asg-exceptions></div>
         <label class="asg-switch"><input type="checkbox" role="switch" data-asg-globals disabled="@dis" /><span class="asg-switch-track"></span> Globale Ausnahmen anwenden
-            @if (Model.IsGlobal) { <span class="muted fine">Diese Zuweisung ist selbst eine globale Ausnahme, deshalb gelten die anderen hier nicht.</span> } else { <span class="muted fine">(aus den <a href="/settings/assignments">Einstellungen</a>)</span> }</label>
+            @if (Model.IsGlobal) { <span class="muted fine">Diese Zuweisung ist selbst eine globale Ausnahme, deshalb gelten die anderen hier nicht.</span> } else { <span class="muted fine">(<a href="/assignments/exceptions">ansehen</a>)</span> }</label>
     </div>
 </section>
 
-<partial name="_DevicePreview" model="@(new Bastion.Server.Assignments.DevicePreview("Betroffene Geräte", "Geräte, für die diese Zuweisung gilt", "Gerät, Kunde, Standort oder Regel suchen …", Model.CanEdit))" />
-
-@if (Model.Uses.Count + Model.Used.Count > 0)
+@if (!template)
 {
-    <section class="card asg-panel">
-        <div class="card-head"><h2>@Html.Raw(Ico("M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1")) Verbindungen zu anderen Zuweisungen</h2></div>
-        <div class="asg-panel-body">
-            @if (references.Count > 0) { <h3 class="asg-refs-head">Fragen nach dieser Zuweisung (@references.Count)</h3> RefList(references); }
-            @if (loose.Count > 0) { <h3 class="asg-refs-head">Hängen von allen Zuweisungen ab (@loose.Count)</h3> RefList(loose); }
-            @if (used.Count > 0) { <h3 class="asg-refs-head">Nach denen fragt diese Zuweisung (@used.Count)</h3> RefList(used); }
-            @if (used.Count < Model.Used.Count) { <p class="muted">Eine Bedingung fragt, ob ein Gerät in irgendeiner anderen Zuweisung ist. Damit hängt diese hier von allen ab.</p> }
-        </div>
-    </section>
+    <div class="asg-top asg-links" id="usage">
+        <section class="card asg-panel">
+            <div class="card-head"><h2>@Html.Raw(Ico("M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1")) Wird verwendet in <span class="count-badge">@places</span></h2></div>
+            <div class="asg-panel-body">
+                <p class="muted">Orte, an denen diese Zuweisung eingesetzt wird</p>
+                @foreach (var group in Model.UsedIn) { <h3 class="asg-refs-head">@group.Label (@group.Places.Count)</h3> RefList(group.Places); }
+                @if (Model.Loose.Count > 0) { <h3 class="asg-refs-head">Hängen von allen Zuweisungen ab (@Model.Loose.Count)</h3> RefList(Of(Model.Loose)); }
+                @if (places + Model.Loose.Count == 0) { <p>Diese Zuweisung wird noch nirgends verwendet.</p> }
+            </div>
+        </section>
+        <section class="card asg-panel">
+            <div class="card-head"><h2>@Html.Raw(Ico(RuleIcon)) Verwendet selbst <span class="count-badge">@used.Count</span></h2></div>
+            <div class="asg-panel-body">
+                <p class="muted">Andere Zuweisungen, die in den Bedingungen oder Ausnahmen von dieser stehen</p>
+                @if (used.Count > 0) { <h3 class="asg-refs-head">Zuweisungen (@used.Count)</h3> RefList(Of(used)); }
+                @if (used.Count < Model.Used.Count) { <p class="muted">Eine Bedingung fragt, ob ein Gerät in irgendeiner anderen Zuweisung ist. Damit hängt diese hier von allen ab.</p> }
+                @if (Model.Used.Count == 0) { <p>Diese Zuweisung verwendet keine andere.</p> }
+            </div>
+        </section>
+    </div>
 }
+
+<partial name="_DevicePreview" model="@(new Bastion.Server.Assignments.DevicePreview("Betroffene Geräte", "Geräte, für die diese Zuweisung gilt", "Gerät, Kunde, Standort oder Regel suchen …", Model.CanEdit))" />
 
 <div class="asg-savebar">
     <a class="button secondary" href="@(template ? "/templates" : "/assignments")" data-draft-discard>@(Model.CanEdit ? "Abbrechen" : "Zurück")</a>

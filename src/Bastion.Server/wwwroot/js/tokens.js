@@ -5,8 +5,12 @@
     if (!root) return;
     const $ = s => root.querySelector(s);
     // Normal steht vorn, was am längsten läuft.
-    const all = [...root.querySelectorAll('[data-tok-rows] tr')].sort((a, b) => (b.dataset.expires || '').localeCompare(a.dataset.expires || ''));
-    $('[data-tok-rows]').append(...all);
+    let all;
+    function read() {
+        all = [...root.querySelectorAll('[data-tok-rows] tr')].sort((a, b) => (b.dataset.expires || '').localeCompare(a.dataset.expires || ''));
+        $('[data-tok-rows]').append(...all);
+    }
+    read();
     let page = 1;
     const size = () => Number($('[data-tok-size]').value);
     const val = (tr, key) => tr.dataset[key] || '';
@@ -31,7 +35,7 @@
     }
     $('[data-tok-search]').addEventListener('input', () => { page = 1; render(); });
     window.bastionPaging.bindSelect($('[data-tok-size]'), 'tokens', () => { page = 1; render(); });
-    root.querySelectorAll('[data-page]').forEach(b => b.addEventListener('click', () => {
+    bastionFresh.each(root, '[data-page]', b => b.addEventListener('click', () => {
         page = { first: 1, prev: page - 1, next: page + 1, last: Infinity }[b.dataset.page];
         render();
     }));
@@ -54,7 +58,7 @@
     root.addEventListener('change', e => { if (e.target.matches('[data-tok-sel]')) syncSel(); });
     selAll.addEventListener('change', () => { boxes().filter(b => !b.closest('tr').hidden).forEach(b => b.checked = selAll.checked); syncSel(); });
     $('[data-tok-sel-clear]').addEventListener('click', () => { boxes().forEach(b => b.checked = false); syncSel(); });
-    root.querySelectorAll('[data-tok-bulk-op]').forEach(btn => btn.addEventListener('click', async () => {
+    bastionFresh.each(root, '[data-tok-bulk-op]', btn => btn.addEventListener('click', async () => {
         const op = btn.dataset.tokBulkOp;
         const ids = boxes().filter(b => b.checked && (b.dataset.active === '1') === (op === 'revoke')).map(b => b.value);
         if (!ids.length) return;
@@ -77,6 +81,7 @@
     });
     render();
     syncSel();
+    bastionFresh.on('[data-token-table]', () => { read(); cf.refresh(); render(); syncSel(); });
 
     // ---- Neues Token (ab 0.70.1): legt nur das Token an, ohne Installations-Skript ----
     const dialog = document.querySelector('[data-token-dialog]'), form = dialog.querySelector('form'), d = s => dialog.querySelector(s);

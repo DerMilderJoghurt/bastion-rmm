@@ -104,6 +104,7 @@ public static class Permissions
     public const string ChatWrite = "chat.write";
     public const string UpdatesView = "updates.view";
     public const string UpdatesInstall = "updates.install";
+    public const string PatchingManage = "patching.manage";
     public const string CustomersView = "customers.view";
     public const string CustomersEdit = "customers.edit";
     public const string CustomersCreate = "customers.create";
@@ -114,6 +115,8 @@ public static class Permissions
     public const string UsersView = "users.view";
     public const string UsersManage = "users.manage";
     public const string AuditView = "audit.view";
+    /// <summary>Fehler-Protokoll des Servers unter „Über …“ (ab 0.98.0).</summary>
+    public const string ErrorsView = "errors.view";
     /// <summary>Kommt dem Vollzugriff gleich: Wer eine Sicherung einspielt, bestimmt damit auch alle Benutzer und Rechte.</summary>
     public const string SystemMaintain = "system.maintain";
     /// <summary>Wer das hat, kann jede Rolle weitergeben, die er selbst abdeckt.</summary>
@@ -212,18 +215,19 @@ public static class Permissions
         new(ChatView, "Benutzer auf Geräten", "Chats lesen", "Unterhaltungen mit den Benutzern am Gerät lesen, auch die von anderen Technikern. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
         new(ChatWrite, "Benutzer auf Geräten", "Mit Benutzern chatten", "Nachrichten an Benutzer schreiben, Unterhaltungen übernehmen und als erledigt markieren. Nach dem Update nur im Vollzugriff enthalten.", true, [ChatView, DevicesView]),
         new(UpdatesView, "Software & Updates", "Updates ansehen", "Verfügbare und installierte Updates ansehen und nach Updates suchen.", true, [DevicesView]),
-        new(UpdatesInstall, "Software & Updates", "Updates installieren", "Updates auf dem Gerät installieren.", true, [UpdatesView, DevicesView]),
+        new(UpdatesInstall, "Software & Updates", "Updates installieren", "Updates auf dem Gerät installieren und einplanen.", true, [UpdatesView, DevicesView]),
+        new(PatchingManage, "Software & Updates", "Patchmanagement verwalten", "Richtlinien, Sperr-Regeln und Kategorien für Windows-Updates anlegen, ändern und löschen. Damit installieren Geräte aller Kunden Updates von selbst und starten neu. Nach dem Update nur im Vollzugriff enthalten.", false, [UpdatesView, DevicesView, AssignmentsView]),
         new(CustomersView, "Kunden & Standorte", "Kunden ansehen", "Kunden und Standorte anzeigen.", true, []),
         new(CustomersEdit, "Kunden & Standorte", "Kunden bearbeiten", "Kunden umbenennen, Standorte anlegen und bearbeiten.", true, [CustomersView]),
         new(CustomersCreate, "Kunden & Standorte", "Kunden anlegen", "Neue Kunden anlegen.", false, [CustomersView]),
         new(CustomersSetup, "Kunden & Standorte", "Inbetriebnahme ändern", "Kunden und Standorte scharfschalten und stilllegen. Ist etwas stillgelegt, laufen dort keine Checks und es gibt keine Alarme. Nach dem Update nur im Vollzugriff enthalten.", true, [CustomersView]),
-        new(CustomersDelete, "Kunden & Standorte", "Kunden und Standorte löschen", "Leere Kunden und Standorte löschen.", true, [CustomersView]),
+        new(CustomersDelete, "Kunden & Standorte", "Kunden und Standorte löschen", "Kunden und Standorte löschen. Sind noch Geräte darin, braucht es dazu auch „Geräte entfernen“ und „Agent deinstallieren“.", true, [CustomersView]),
         new(TokensView, "Installation", "Agent installieren", "Installationsbefehle und Tokens der Standorte sehen, Agent-Pakete laden.", true, [CustomersView]),
         new(TokensRenew, "Installation", "Tokens erneuern", "Neues Installations-Token für einen Standort erzeugen.", true, [TokensView, CustomersView]),
         new(AssignmentsView, "Automation", "Zuweisungen ansehen", "Zuweisungs-Regeln und die Geräte, die sie treffen, ansehen.", false, []),
         new(AssignmentsEdit, "Automation", "Zuweisungen bearbeiten", "Zuweisungs-Regeln anlegen, ändern, duplizieren und löschen.", false, [AssignmentsView]),
         new(CommandsRun, "Automation", "KI-Befehle ausführen", "KI-Befehle ansehen und auf Geräten starten. Sie laufen als SYSTEM bzw. root. Ein API-Key und ein KI-Programm sehen nur Befehle mit KI-Freigabe. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
-        new(CommandsScript, "Automation", "Eigene Skripte der KI", "Ein KI-Programm darf eigene Skripte vorschlagen. Jedes läuft erst, wenn ein Mensch den Plan mit dem ganzen Skript bestätigt hat, dann aber mit vollen Rechten auf dem Gerät. Nach dem Update nur im Vollzugriff enthalten.", true, [CommandsRun, DevicesView]),
+        new(CommandsScript, "Automation", "Eigene Skripte der KI", "Ein KI-Programm darf eigene Skripte vorschlagen. Jedes läuft erst, wenn ein Mensch den Plan mit dem ganzen Skript bestätigt hat, dann aber mit vollen Rechten auf dem Gerät. Sind für den Zugang „Änderungen ohne Plan“ erlaubt, läuft es ohne diese Bestätigung. Nach dem Update nur im Vollzugriff enthalten.", true, [CommandsRun, DevicesView]),
         new(CommandsManage, "Automation", "KI-Befehle verwalten", "KI-Befehle anlegen, ändern, löschen und für die KI freigeben. Die Skripte laufen mit vollen Rechten auf den Geräten. Nach dem Update nur im Vollzugriff enthalten.", false, [CommandsRun, DevicesView]),
         new(SettingsManage, "Verwaltung", "Globale Einstellungen ändern", "Einstellungen, die für ganz Bastion gelten, zum Beispiel ab wann ein Server als Störung gilt.", false, []),
         new(AgentsRelease, "Verwaltung", "Agent-Versionen verteilen", "Agent-Pakete hochladen, an Testgeräte geben und für alle Geräte freigeben, Erweiterungen verwalten. Der Agent läuft mit vollen Rechten auf jedem Gerät, deshalb hat es nach dem Update nur der Vollzugriff.", false, []),
@@ -234,6 +238,7 @@ public static class Permissions
         new(UsersManage, "Verwaltung", "Benutzer verwalten", "Benutzer und Rollen anlegen, ändern, löschen und Rechte vergeben.", false, [UsersView]),
         new(SystemMaintain, "Verwaltung", "Wartung und Sicherung", "Bastion sichern und Sicherungen einspielen, neu starten, nach Updates suchen und sie installieren. Eine Sicherung enthält alles, auch Benutzer und Schlüssel, deshalb kommt dieses Recht dem Vollzugriff gleich. Nach dem Update nur im Vollzugriff enthalten.", false, []),
         new(ApiManage, "Verwaltung", "API-Keys verwalten", "API-Keys anlegen, anzeigen, ändern, widerrufen und entfernen. Dazu KI-Programme verbinden und trennen. Key und Programm bekommen höchstens die Rechte, die man selbst hat. Nach dem Update nur im Vollzugriff enthalten.", false, []),
+        new(ErrorsView, "Verwaltung", "Fehler-Protokoll ansehen", "Unter „Über …“ sehen, welche Anfragen der Server mit einem Fehler beantwortet hat und was im Hintergrund abgestürzt ist, und Einträge löschen. Darin stehen auch Namen von Benutzern und Geräten sowie IP-Adressen. Nach dem Update nur im Vollzugriff enthalten.", false, []),
         new(AuditView, "Verwaltung", "Protokoll ansehen", "Anmeldungen und Änderungen im Protokoll ansehen.", false, []),
     ];
 

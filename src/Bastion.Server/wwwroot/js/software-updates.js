@@ -3,7 +3,7 @@
     const root = document.querySelector('[data-swu]');
     if (!root) return;
     const $ = s => root.querySelector(s);
-    const programs = JSON.parse(document.getElementById('swu-data').textContent || '[]');
+    let programs = JSON.parse(document.getElementById('swu-data').textContent || '[]');
     const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
     const single = root.dataset.state === 'customer';
     const StateKey = 'bastion.swu.state' + (single ? '.' + location.pathname : '');
@@ -42,6 +42,15 @@
         }
         if (!rows.length) list.append(el('p', 'muted swu-none', programs.length ? 'Keine Treffer für diese Filter.' : 'Keine ausstehenden Software-Updates. Die Geräte suchen alle 12 Stunden und melden das Ergebnis gleich danach.'));
     }
+
+    /** Neuer Stand vom Server: Haken und laufende Aktualisierungen bleiben. */
+    bastionFresh.data('#swu-data', list => {
+        const pick = () => JSON.stringify(programs.find(p => p.package === state.selected)), before = pick(), run = runs[state.selected];
+        // Was hier noch läuft oder gerade fertig wurde, behält seinen Eintrag, bis jemand zurückgeht.
+        programs = [...(list || []), ...programs.filter(p => runs[p.package] && !list?.some(x => x.package === p.package))];
+        renderList();
+        if (pick() !== before && (!run || run.hidden)) renderMain();
+    });
 
     function renderMain() {
         const main = $('[data-swu-main]');

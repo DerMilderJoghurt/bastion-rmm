@@ -27,6 +27,8 @@ public sealed class SettingsHints(BastionDbContext db, UpdateChecks checks, Agen
             var versions = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView).Select(a => a.AgentVersion).ToListAsync(ct);
             list.Add(new(SettingsMenu.AgentVersion, "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5", $"Agent {agent} wartet auf deine Freigabe", Older(versions, agent), "Zur Agent-Version"));
         }
+        if (access.HasGlobal(Permissions.UsersManage) && await LoginLog.OpenAsync(db, ct) is > 0 and var open)
+            list.Add(new(SettingsMenu.Logins, "M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M4 12h10M10 8l4 4-4 4", open == 1 ? "1 unbestätigter Fehlversuch" : $"{open} unbestätigte Fehlversuche", "Jemand hat versucht, sich mit falschen Daten anzumelden.", "Zu den Anmeldungen"));
         return _loaded = list;
     }
 

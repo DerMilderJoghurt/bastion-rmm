@@ -170,7 +170,7 @@ public sealed class UpdateChecks(IHttpClientFactory http, IServiceScopeFactory s
         });
     }
 
-    private static async Task<string> PostgresVersionAsync(BastionDbContext db, CancellationToken ct)
+    internal static async Task<string> PostgresVersionAsync(BastionDbContext db, CancellationToken ct)
         => (await db.Database.SqlQuery<string>($"select current_setting('server_version') as \"Value\"").FirstAsync(ct)).Split(' ')[0];
 
     private async Task<UpdateRow> PostgresAsync(CancellationToken ct)

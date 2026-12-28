@@ -16,6 +16,14 @@ public sealed record SettingsPage(string Title, string Icon, string Words, param
 /// <param name="Hint">Ein Satz für die Übersicht.</param>
 public sealed record SettingsGroup(string Title, string Hint, string Icon, params SettingsPage[] Pages);
 
+/// <summary>Eine Seite, die man in den Einstellungen sucht, die aber woanders steht (ab 0.98.0).</summary>
+/// <param name="Permission">Leer: darf jeder.</param>
+public sealed record OutsidePage(string Area, string Title, string Path, string Permission, string Words = "")
+{
+    public string Name => Title.Length == 0 ? Area : $"{Area} › {Title}";
+    public bool May(EffectiveAccess access) => Permission.Length == 0 || access.HasAny(Permission);
+}
+
 /// <summary>
 /// Gliederung der Einstellungen (ab 0.97.0): Menü, Übersicht, Pfad oben und Suche lesen alle diese Liste.
 /// Eine neue Seite ist hier eine Zeile, ein Test prüft, dass keine fehlt.
@@ -24,7 +32,7 @@ public static class SettingsMenu
 {
     public const string Home = "/settings";
     public const string HomeIcon = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z";
-    public const string Maintenance = "/settings/maintenance", AgentVersion = "/settings/agent-version";
+    public const string Maintenance = "/settings/maintenance", AgentVersion = "/settings/agent-version", Users = "/settings/users", Logins = Users + "/logins";
 
     private static SettingsPage Page(string title, string path, string icon, string words = "", string permission = Permissions.SettingsManage) => new(title, icon, words, new SettingsWay(path, permission));
 
@@ -35,6 +43,8 @@ public static class SettingsMenu
             Page("Branding", "/settings/branding", "M12 3a9 9 0 1 0 0 18c1.2 0 1.9-.9 1.9-1.9 0-1.3-1.1-1.6-1.1-2.7 0-1 .8-1.6 1.8-1.6H17a4 4 0 0 0 4-4C21 6.4 17 3 12 3zM7.5 12h.01M9.5 8h.01M14.5 8h.01", "Logo Farbe Name Design"),
             new("Felder & Tags", "M4 6h16M4 12h16M4 18h10", "Eigene Felder Kategorien", new("/settings/fields", Permissions.CustomFieldsManage), new("/settings/tags", Permissions.TagsManage))),
         new("Sicherheit & Zugang", "Wer sich anmelden darf, von wo aus und mit welchen Rechten.", "M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM9 12l2 2 4-4",
+            // Bis 0.97.2 standen die Benutzer in der Seitenleiste. Die Anmeldungen sind dort ein Reiter.
+            Page("Benutzer", Users, "M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3", "Konten Konto anlegen Techniker Rolle vergeben", Permissions.UsersView),
             Page("Anmeldung", "/settings/signin", "M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M4 12h10M10 8l4 4-4 4", "Login Kontosperre Passwort Kennwortregeln 2FA Zwei-Faktor"),
             Page("Zugriff", "/settings/access", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 2.5 3.8 5.6 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.6-3.8-9s1.3-6.5 3.8-9z", "Länder IP-Adressen Sperren Reverse Proxy"),
             Page("Rollen & Rechte", "/settings/roles", "M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM9 12l2 2 4-4", "Berechtigungen Gruppen Benutzer", Permissions.UsersView),
@@ -43,7 +53,6 @@ public static class SettingsMenu
             Page("Ausfälle & Status", "/settings/monitoring", "M3 12h4l3-8 4 16 3-8h4", "Offline Alarm Neustart ausstehend Dienste Verfügbarkeit"),
             new("Sensoren & Checks", "M12 12h.01M8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M5.6 18.4a9 9 0 0 1 0-12.8M18.4 5.6a9 9 0 0 1 0 12.8", "Papierkorb Gerätestart Neustart Wartezeit", new("/settings/sensors", Permissions.SettingsManage), new("/settings/checks", Permissions.ChecksView)),
             Page("Schwachstellen", "/settings/vulnerabilities", "M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM12 8v4.5M12 15.5h.01", "CVE Scan Sicherheit"),
-            Page("Globale Ausnahmen", "/settings/assignments", "M4 6h10M4 12h16M4 18h7M17 4l3 2-3 2", "Zuweisungen Check-Pakete", Permissions.AssignmentsEdit),
             Page("Benachrichtigungen", "/settings/notifications", "M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7zM10 20a2 2 0 0 0 4 0", "Telegram E-Mail Webhook Meldungen")),
         new("Netzwerk", "Netzwerkgeräte, SNMP und die Weltkarte.", "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4",
             Page("Kategorien & Ports", "/settings/network", "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4", "Gerätekategorien Netzwerkscan"),
@@ -63,6 +72,30 @@ public static class SettingsMenu
             Page("Wartung", Maintenance, "M20 7.5a4.5 4.5 0 0 1-6.2 4.2L7 18.5a2.1 2.1 0 0 1-3-3l6.8-6.8A4.5 4.5 0 0 1 16.5 4L14 6.5l.5 3 3 .5z", "Update Sicherung Backup Protokolle Neustart Notfallblatt", Permissions.SystemMaintain),
             Page("Daten & Aufbewahrung", "/settings/data", "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3", "Speicherplatz Logs Datenbank löschen"),
             Page("Erweiterungen", "/settings/extensions", "M9 4h6v4a2 2 0 1 0 0 4v0h5v8H4v-8h3a2 2 0 1 0 2-4z", "Addon Plugin", Permissions.AgentsRelease)),
+    ];
+
+    /// <summary>Was die Suche in den Einstellungen zusätzlich findet (ab 0.98.0): Vorgaben und Verwaltung, die bei ihrem Thema stehen.</summary>
+    public static readonly IReadOnlyList<OutsidePage> Outside =
+    [
+        new("Patchmanagement", "Richtlinien", "/patch-management?tab=policies", Permissions.UpdatesView, "Patch Windows Updates WSUS Zeitplan installieren Neustart Windows-Updates automatisch pausieren"),
+        new("Patchmanagement", "Kategorie", "/patch-management?tab=categories", Permissions.UpdatesView, "Patch Windows Updates Schweregrad Treiber Firmware Funktionsupdates optional"),
+        new("Patchmanagement", "Updates sperren", "/patch-management?tab=blocks", Permissions.UpdatesView, "Patch Windows Updates Sperr-Regel KB blockieren ausschließen verzögern"),
+        new("Patchmanagement", "Update-Steuerung", "/patch-management?tab=control", Permissions.UpdatesView, "Patch Windows Updates WSUS wer installiert automatische Updates"),
+        new("Zuweisungen", "", "/assignments", Permissions.AssignmentsView, "Regeln wenn dann automatisch"),
+        new("Zuweisungen", "Vorlagen", "/templates", Permissions.AssignmentsEdit, "Eigene Vorlage Check-Pakete KI-Befehle"),
+        new("Zuweisungen", "Globale Ausnahmen", "/assignments/exceptions", Permissions.AssignmentsEdit, "ausnehmen ausgenommen ignorieren Check-Pakete"),
+        new("Check-Pakete", "", "/check-packages", Permissions.ChecksView, "Checks Monitoring Überwachung bündeln Grenzwerte"),
+        new("KI-Befehle", "", "/ai-commands", Permissions.CommandsRun, "Skripte Befehl PowerShell bash"),
+        new("Wartungen", "", "/maintenance-windows", Permissions.DevicesView, "Wartungsfenster Wartungsmodus Zeitfenster geplant Alarme stumm"),
+        new("Installations-Tokens", "", "/install-tokens", Permissions.TokensView, "Agent installieren Token Download"),
+        new("Über Bastion RMM", "", "/about", "", "Version Lizenz Quellcode Kontakt Impressum About Info"),
+        new("Über Bastion RMM", "Fehler-Protokoll", "/about?tab=errors", Permissions.ErrorsView, "Fehler Server Absturz Fehlercode Statuscode 500 Exception"),
+        new("Über Bastion RMM", "Komponenten", "/about?tab=components", "", "Bibliotheken Pakete Lizenzen Drittanbieter Open Source"),
+        new("Mein Konto", "Profil", "/account", "", "Name E-Mail eigenes Profil"),
+        new("Mein Konto", "Anmeldung & 2FA", "/account?tab=signin", "", "Kennwort ändern Passwort Passkey Authenticator Zwei-Faktor Wiederherstellungscodes automatisch abmelden"),
+        new("Mein Konto", "Anzeige", "/account?tab=display", "", "Sprache Datum Einträge pro Seite Höhe der Tabellen Reiter in einer Zeile Meldungen"),
+        new("Mein Konto", "Fenster & Fernwartung", "/account?tab=windows", "", "Overlay Tab Fenster öffnen Shell Datei-Explorer Bildschirm"),
+        new("Mein Konto", "Suche", "/account?tab=search", "", "Bereiche der Suche Strg+K"),
     ];
 
     /// <summary>Nur was der Benutzer öffnen darf. Gruppen ohne Seite fallen weg.</summary>

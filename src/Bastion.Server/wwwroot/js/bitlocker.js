@@ -308,7 +308,7 @@
             else say(Missing + (data.inventory ? ' Starte eine Inventarisierung, um sie jetzt abzurufen.' : ' Sie kommen mit dem nächsten Inventar.'), 'notice', ...(data.inventory ? [inventoryButton()] : []));
         }
     }
-    document.querySelectorAll('[data-open-dialog="bitlocker-dialog"]').forEach(b => b.addEventListener('click', load));
+    bastionFresh.each('[data-open-dialog="bitlocker-dialog"]', b => b.addEventListener('click', load));
     // Inventar (ab 0.58.0): derselbe Dialog für die angeklickte Zeile. onChange läuft beim Schließen, wenn jemand etwas geändert hat.
     let onChange = null;
     window.bastionBitLocker = {

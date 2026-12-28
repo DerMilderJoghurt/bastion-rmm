@@ -29,6 +29,7 @@
     }));
     /** Nach neu geladenem Inhalt: nur den offenen Reiter zeigen. */
     window.bastionPanels = () => { const open = links.find(a => a.classList.contains('active'))?.dataset.tab; if (open) main.querySelectorAll('[data-panel]').forEach(p => { p.hidden = !within(p, open); }); };
+    document.addEventListener('bastion:fresh', () => window.bastionPanels());
     /** Reiter und zugeklappte Bereiche öffnen, bis man die Stelle sieht. */
     window.bastionReveal = e => {
         const panel = e.closest('[data-panel][hidden]');
@@ -76,8 +77,8 @@
     for (const f of main.querySelectorAll('[data-standard]')) {
         const row = f.closest('.limit-row, .ui-switch'), wanted = f.dataset.standard, check = f.type === 'checkbox';
         if (!row || f.closest('dialog')) continue;
-        const b = make('button', 'set-std');
-        b.type = 'button'; b.hidden = true;
+        const b = window.bastionLabelButton('set-std');
+        b.hidden = true;
         b.addEventListener('click', e => {
             e.preventDefault();
             if (check) f.checked = wanted === '1'; else if (f.bastionSet) f.bastionSet(wanted); else f.value = wanted;

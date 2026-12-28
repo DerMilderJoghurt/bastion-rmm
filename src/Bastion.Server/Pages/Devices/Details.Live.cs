@@ -92,6 +92,12 @@ public sealed partial class DetailsModel
         yield return ("links", $"Verknüpfungen ({LinkCount})");
     }
 
+    /// <summary>Eigene Wahl unter „Mein Konto“ (ab 0.98.0): alle Reiter in einer Zeile oder der Rest unter „Mehr“, siehe tab-row.js.</summary>
+    public bool OneRowTabs { get; private set; }
+    private static readonly string[] MostUsed = ["overview", "checks", "updates", "vulnerabilities", "software", "hardware"];
+    /// <summary>Vorn steht, was man am häufigsten braucht, der Rest in der gewohnten Reihenfolge.</summary>
+    public IEnumerable<(string Key, string Title)> TabsByUse() => VisibleTabs().OrderBy(t => Array.IndexOf(MostUsed, t.Key) is >= 0 and var at ? at : MostUsed.Length);
+
     internal static string NormalizeTab(string? tab) => tab is "hardware" or "checks" or "maintenance" or "custom" or "links" or "assignments" or "vulnerabilities" || LiveTabs.Contains(tab) ? tab! : "overview";
     /// <summary>Reiter, aus dem eine Aktion kam (ab 0.44.0): dorthin geht es danach zurück. Null = Übersicht.</summary>
     private string? ReturnTab => NormalizeTab(Request.Query["tab"]) is var t && t != "overview" ? t : null;

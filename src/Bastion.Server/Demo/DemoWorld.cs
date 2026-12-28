@@ -100,7 +100,24 @@ public sealed class DemoWorld(DemoMode demo, AgentConnectionTracker tracker, ISe
     public Task JobDoneAsync(Guid agent, string job, string message) => WithServicesAsync(async services =>
     {
         await services.GetRequiredService<AuditLog>().CompleteJobAsync(agent, job, true, message);
-        await Queue.ActionQueue.CompleteAsync(services.GetRequiredService<BastionDbContext>(), agent, job, true, message);
+        var db = services.GetRequiredService<BastionDbContext>();
+        await Queue.ActionQueue.CompleteAsync(db, agent, job, true, message);
+        await services.GetRequiredService<Patching.PatchService>().CompleteAsync(db, agent, new(job, true, message), CancellationToken.None);
+    });
+
+    /// <summary>Meldet jedes Update eines Auftrags einzeln, wie der Agent. Die Firmware lässt sich in der Demo nur mit Fehlern installieren, damit man auch das einmal sieht.</summary>
+    private Task ReportAsync(Guid agent, InstallJobDto job) => WithServicesAsync(async services =>
+    {
+        foreach (var key in job.Items ?? [])
+            await services.GetRequiredService<Patching.PatchService>().ReportAsync(services.GetRequiredService<BastionDbContext>(), agent, new(InstallActions.Upgrade, key, key, "", true, time.GetUtcNow(), Code: key == "fw" ? unchecked((int)0x8024200B) : null, JobId: job.Id, Partial: key == "fw"), CancellationToken.None);
+    });
+
+    /// <summary>Ändert, was das Gerät über seinen Zustand meldet.</summary>
+    public Task HealthAsync(Guid agent, Func<AgentHealthDto, AgentHealthDto> change) => WithAsync(async db =>
+    {
+        if (HealthStore.Parse(await db.Agents.AsNoTracking().Where(a => a.Id == agent).Select(a => a.HealthJson).FirstOrDefaultAsync()) is not { } health) return 0;
+        var text = HealthStore.Serialize(change(health));
+        return await db.Agents.Where(a => a.Id == agent).ExecuteUpdateAsync(s => s.SetProperty(a => a.HealthJson, text));
     });
 
     /// <summary>Der Schritt hat diesmal geklappt, ein früherer Fehler dazu gilt als behoben.</summary>
@@ -109,12 +126,16 @@ public sealed class DemoWorld(DemoMode demo, AgentConnectionTracker tracker, ISe
         foreach (var key in keys) await Updates.InstallErrors.SaveAsync(services.GetRequiredService<BastionDbContext>(), agent, new(action, key, key, "", true, DateTimeOffset.UtcNow), DateTimeOffset.UtcNow);
     });
 
-    /// <summary>„Gerät entfernen“ mit Deinstallation: Der Agent bestätigt, danach ist das Gerät weg.</summary>
-    public void Remove(Guid id) => Later(TimeSpan.FromSeconds(3), async () =>
+    /// <summary>„Gerät entfernen“ mit Deinstallation: Der Agent fängt an, meldet sich ab und bestätigt nach einer Weile, dass er weg ist.</summary>
+    public void Remove(Guid id) => Later(TimeSpan.FromSeconds(1), async () =>
     {
+        UninstallTicketDto? ticket = null;
+        await WithServicesAsync(async services => ticket = await services.GetRequiredService<Uninstalls>().StartAsync(id));
+        if (ticket is null) return;
         _online.TryRemove(id, out _);
         tracker.Disconnected(id, DemoHub.ConnectionOf(id));
-        await WithAsync(db => db.Agents.Where(a => a.Id == id && a.RemovalRequestedUtc != null).ExecuteDeleteAsync());
+        await Task.Delay(TimeSpan.FromSeconds(20), time);
+        await WithServicesAsync(services => services.GetRequiredService<Uninstalls>().ReportAsync(new(id, ticket.Ticket, true)));
     });
 
     /// <summary>Wake-on-LAN holt auch die Geräte zurück, die beim Start der Demo ausgeschaltet waren.</summary>
@@ -258,6 +279,7 @@ public sealed class DemoWorld(DemoMode demo, AgentConnectionTracker tracker, ISe
             await Task.Delay(TimeSpan.FromSeconds(4), time);
             await next.Finish();
             Change(id, j => j with { Status = "ok", FinishedUtc = time.GetUtcNow(), ExitCode = 0, Output = j.Output + "Erfolgreich beendet\n" });
+            await ReportAsync(agent, next.Job);
             await JobDoneAsync(agent, id, "Erfolgreich");
         }
     }

@@ -256,6 +256,7 @@ public static class ApiEndpoints
 
     internal static async Task WriteAsync(HttpContext http, ApiResult result, JsonSerializerOptions? format = null)
     {
+        if (!result.Ok) Errors.ErrorScope.Because(result.Json?["error"] is JsonValue reason && reason.TryGetValue(out string? text) ? text : "");
         http.Response.StatusCode = result.Status;
         http.Response.Headers.XContentTypeOptions = "nosniff";
         if (result.File is { } file)

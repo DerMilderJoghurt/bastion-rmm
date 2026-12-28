@@ -3,6 +3,7 @@
 // Seiten mit Formularen: data-bulk="Eintrag|Einträge" an der table oder Liste, je Zeile ein leeres .sel und am Löschformular data-bulk-name="Name".
 //   data-bulk-verb="entfernen"   statt „löschen“
 //   data-bulk-text="…"           was beim Löschen passiert, steht in der Rückfrage
+//   data-bulk-ask="places"       Kunden und Standorte fragen selbst nach, siehe place-delete.js
 // Listen aus JavaScript: th.sel steht im Kopf der Seite, dann
 //   const bulk = bastionBulk(table, { one, many, take, text(items), remove: async item => ({ ok, message }), done })
 //   final: false                 lässt den Satz weg, dass es kein Zurück gibt
@@ -78,20 +79,26 @@
         drop.addEventListener('click', async () => {
             const picked = [...chosen.values()], n = picked.length, what = `${n} ${n === 1 ? o.one : o.many}`;
             const text = [typeof o.text === 'function' ? o.text(picked.map(p => p.item)) : o.text, o.final === false ? '' : 'Das lässt sich nicht rückgängig machen.'].filter(Boolean).join('\n\n');
-            if (!await window.bastionConfirm(text, { title: o.take ? `${what} entfernen?` : `${what} löschen?`, ok: upper(verb), danger: true, items: picked.map(p => p.name) })) return;
+            // Steckt in den Einträgen noch etwas, fragt die Seite selbst und ergibt die Angaben für remove.
+            const extra = o.confirm ? await o.confirm(picked.map(p => p.item)) : null;
+            if (o.confirm ? !extra : !await window.bastionConfirm(text, { title: o.take ? `${what} entfernen?` : `${what} löschen?`, ok: upper(verb), danger: true, items: picked.map(p => p.name) })) return;
             busy = true; sync();
             const failed = [];
-            let good = 0, last = '';
+            let good = 0, queued = 0, last = '';
             for (const p of picked) {
                 let r;
-                try { r = await o.remove(p.item, p); } catch { r = { ok: false, message: 'Der Server ist nicht erreichbar.' }; }
-                if (r?.ok) { good++; last = r.message || ''; } else failed.push(`${p.name}: ${r?.message || 'Das hat nicht geklappt.'}`);
+                try { r = await o.remove(p.item, p, extra); } catch { r = { ok: false, message: 'Der Server ist nicht erreichbar.' }; }
+                if (r?.ok) { good++; last = r.message || ''; if (last.toLowerCase().includes(Queued)) queued++; } else failed.push(`${p.name}: ${r?.message || 'Das hat nicht geklappt.'}`);
             }
             busy = false; chosen.clear();
             const done = o.take ? 'entfernt' : 'gelöscht';
             // Hat das Gerät den Auftrag nur vorgemerkt, sagt das die Antwort des Servers.
             const toasts = [];
-            if (good) toasts.push([good === 1 ? last || `1 ${o.one} ${done}.` : last.toLowerCase().includes(Queued) ? `${good} ${o.many} vorgemerkt.` : `${good} ${o.many} ${done}.`, 'ok']);
+            if (good === 1) toasts.push([last || `1 ${o.one} ${done}.`, 'ok']);
+            else {
+                if (good > queued) toasts.push([good - queued === 1 ? `1 ${o.one} ${done}.` : `${good - queued} ${o.many} ${done}.`, 'ok']);
+                if (queued) toasts.push([queued === 1 ? `1 ${o.one} vorgemerkt.` : `${queued} ${o.many} vorgemerkt.`, 'ok']);
+            }
             if (failed.length) toasts.push([failed.slice(0, 5).join('\n') + (failed.length > 5 ? `\nund ${failed.length - 5} weitere` : ''), 'error']);
             if (o.reload) { try { sessionStorage.setItem(Later, JSON.stringify(toasts)); } catch { } location.reload(); return; }
             for (const [t, kind] of toasts) window.bastionToast(t, kind, kind === 'error' ? 12000 : 5000);
@@ -124,8 +131,10 @@
     window.bastionBulk = (root, options) => root.tHead && !root.tHead.querySelector('th.sel') ? { cell: () => '', sync() { }, off: true } : create(root, options);
 
     // ---- Seiten mit Löschformularen ----
-    async function submit(form) {
-        const r = await fetch(form.action, { method: 'POST', body: new URLSearchParams(new FormData(form)), headers: { Accept: 'text/html' } });
+    async function submit(form, _, extra) {
+        const body = new URLSearchParams(new FormData(form));
+        for (const [name, value] of Object.entries(extra || {})) body.set(name, value);
+        const r = await fetch(form.action, { method: 'POST', body, headers: { Accept: 'text/html' } });
         if (r.status === 403 || /\/forbidden/i.test(r.url)) return { ok: false, message: 'Keine Berechtigung.' };
         if (!r.ok) return { ok: false, message: `Fehler ${r.status}` };
         const note = new DOMParser().parseFromString(await r.text(), 'text/html').querySelector('[data-toast]');
@@ -133,19 +142,21 @@
     }
     function scan() {
         for (const root of document.querySelectorAll('[data-bulk]')) {
-            if (root.bulk) continue;
-            const [one, many] = root.dataset.bulk.split('|'), forms = [...root.querySelectorAll('form[data-bulk-name]')].filter(f => !f.querySelector('button[type="submit"]:disabled'));
-            root.bulk = true;
+            const [one, many] = root.dataset.bulk.split('|'), forms = [...root.querySelectorAll('form[data-bulk-name]')].filter(f => !f.bulk && !f.querySelector('button[type="submit"]:disabled'));
             // Ohne Löschrecht oder ohne löschbaren Eintrag stören leere Kästchen nur.
-            if (!forms.length) { root.classList.add('bulk-none'); continue; }
-            const bulk = create(root, { one, many: many || one, take: root.dataset.bulkVerb === 'entfernen', text: root.dataset.bulkText, remove: submit, reload: true });
-            forms.forEach((f, i) => {
+            if (!forms.length) { if (!root.bulk) root.classList.add('bulk-none'); continue; }
+            root.bulk ??= create(root, { one, many: many || one, take: root.dataset.bulkVerb === 'entfernen', text: root.dataset.bulkText, confirm: root.dataset.bulkAsk === 'places' ? forms => window.bastionPlaceDelete(forms) : null, remove: submit, reload: true });
+            for (const f of forms) {
                 const slot = f.closest('tr, li, [data-bulk-item]')?.querySelector('.sel');
-                slot?.replaceChildren(...bulk.cell(i, f.dataset.bulkName, f).childNodes);
-            });
+                f.bulk = true;
+                // Kommt derselbe Eintrag beim Aktualisieren neu herein, bleibt er markiert.
+                const key = [f.getAttribute('action'), ...[...new FormData(f)].filter(([name]) => !name.startsWith('__')).flat()].join('\n');
+                slot?.replaceChildren(...root.bulk.cell(key, f.dataset.bulkName, f).childNodes);
+            }
         }
     }
     window.bastionBulk.scan = scan;
+    document.addEventListener('bastion:fresh', scan);
     addEventListener('DOMContentLoaded', () => {
         scan();
         try {

@@ -19,6 +19,7 @@ public sealed class RequirePermissionAttribute(string permission, bool global = 
         var access = await context.HttpContext.RequestServices.GetRequiredService<UserAccess>().GetAsync(context.HttpContext.RequestAborted);
         if (global ? !access.HasGlobal(Permission) : !access.HasAny(Permission))
         {
+            Errors.ErrorScope.Because($"Recht „{Permissions.LabelOf(Permission)}“");
             context.Result = new ForbidResult();
             return;
         }

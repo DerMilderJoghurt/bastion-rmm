@@ -248,16 +248,17 @@
     $('[data-map-net]').checked = state.net;
     $('[data-map-net]').addEventListener('change', e => { state.net = e.target.checked; keep(); render(); });
 
-    async function load() {
+    async function load(quiet) {
         try {
             const r = await fetch('/api/map', { headers: { Accept: 'application/json' }, cache: 'no-store' });
             if (!r.ok) throw new Error();
             const d = await r.json();
+            if (bastionFresh.same('map', d) && quiet) return;
             places = d.places; loaded = true; root.dataset.busy = d.loading ? '1' : '';
             const note = $('[data-map-note]');
             note.hidden = !d.error; if (d.error) note.textContent = `Die Ortsdatenbank fehlt noch: ${d.error}`;
             render();
-        } catch { if (!loaded) $('[data-map-rows]').replaceChildren(el('p', 'muted map-empty', 'Die Daten ließen sich nicht laden.')); }
+        } catch { if (!loaded) $('[data-map-rows]').replaceChildren(el('p', 'muted map-empty', 'Die Daten ließen sich nicht laden.')); return false; }
     }
     await load();
     const url = new URLSearchParams(location.search), wanted = url.get('site'), pin = url.get('pin')?.split(':');
@@ -270,5 +271,5 @@
         else if (site) locate({ ...site, target: 'device', targetId: pin[1], name: site.devices.find(d => d.id === pin[1]).name, how: null, auto: site.lat == null ? null : { lat: site.lat, lon: site.lon, place: site.place, how: site.how } });
         else window.bastionToast('An diesem Standort gibt es noch keine Geräte. Den Ort kannst du festlegen, sobald eines da ist.', 'info');
     }
-    setInterval(() => { if (!document.hidden && !dialog.open) load(); }, 30000);
+    bastionFresh.every(() => load(true), { seconds: 30 });
 })();

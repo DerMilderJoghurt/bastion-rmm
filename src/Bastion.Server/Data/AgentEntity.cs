@@ -55,6 +55,17 @@ public sealed class AgentEntity : Customers.IMaintainable
     /// </summary>
     public DateTimeOffset? RemovalRequestedUtc { get; set; }
 
+    // ---- Laufende Deinstallation (ab 0.98.0), siehe Agents/Uninstalls.cs ----
+    /// <summary>Seit wann der Agent dabei ist, sich zu deinstallieren.</summary>
+    public DateTimeOffset? UninstallStartedUtc { get; set; }
+    /// <summary>SHA-256 des Belegs, mit dem das Gerät das Ergebnis meldet.</summary>
+    public byte[]? UninstallTicketHash { get; set; }
+    /// <summary>Wie oft es der Agent seit der Anforderung schon versucht hat.</summary>
+    public int UninstallTries { get; set; }
+    public DateTimeOffset? UninstallFailedUtc { get; set; }
+    /// <summary>Warum es nicht geklappt hat (UninstallFailure).</summary>
+    public string? UninstallFailureJson { get; set; }
+
     /// <summary>Jemand hat die Frage „Gab es dieses Gerät schon?“ verneint (ab 0.67.0).</summary>
     public bool PredecessorDismissed { get; set; }
 
@@ -122,6 +133,8 @@ public sealed class AgentEntity : Customers.IMaintainable
 
     /// <summary>Agent-Zustand als JSON (AgentHealthDto: Windows-Update, ausstehender Neustart, wiederkehrende Fehler; ab 0.17.0).</summary>
     public string? HealthJson { get; set; }
+    /// <summary>Update-Vorgaben, die der Agent zuletzt übernommen hat (ab 0.98.0), siehe <see cref="Patching.PatchBook.StateFor"/>.</summary>
+    public string? PatchState { get; set; }
 
     /// <summary>Installierte Software aus der Inventarisierung (JSON-Liste von SoftwareDto; ab 0.20.0).</summary>
     public string? SoftwareJson { get; set; }

@@ -17,8 +17,11 @@ public class SettingsMenuTests
     private static readonly EffectiveAccess Full = Access(Permissions.FullAccess);
     private static EffectiveAccess Access(params string[] rights) => new(rights.Select(r => (r, (Guid?)null)));
 
+    /// <summary>Alle Seiten der Einstellungen. Die Benutzer liegen in einem eigenen Ordner.</summary>
+    private static IEnumerable<string> Files() => new[] { "Settings", "Users" }.SelectMany(d => Directory.EnumerateFiles(Path.Combine(Server, "Pages", d), "*.cshtml"));
+
     /// <summary>Alle Seiten unter /settings mit ihrem Recht.</summary>
-    private static IEnumerable<(string Path, string Right)> Pages() => Directory.EnumerateFiles(Path.Combine(Server, "Pages", "Settings"), "*.cshtml")
+    private static IEnumerable<(string Path, string Right)> Pages() => Files()
         .Select(f => (Path: Regex.Match(File.ReadAllText(f), "^\uFEFF?@page \"(/settings/[^\"]+)\"").Groups[1].Value, File: f)).Where(p => p.Path.Length > 0)
         .Select(p => (p.Path, Regex.Match(File.ReadAllText(p.File + ".cs"), @"\[RequirePermission\(Permissions\.(\w+)").Groups[1].Value));
 
@@ -26,7 +29,7 @@ public class SettingsMenuTests
     public void Every_settings_page_is_in_the_menu_with_its_own_permission()
     {
         var pages = Pages().ToList();
-        Assert.True(pages.Count > 25);
+        Assert.True(pages.Count > 24);
         foreach (var (path, right) in pages)
         {
             var bare = Regex.Replace(path, @"/\{.*", "");
@@ -46,7 +49,7 @@ public class SettingsMenuTests
     [Fact]
     public void Every_settings_page_has_the_same_structure()
     {
-        foreach (var file in Directory.EnumerateFiles(Path.Combine(Server, "Pages", "Settings"), "*.cshtml"))
+        foreach (var file in Files())
         {
             var (name, text) = (Path.GetFileName(file), File.ReadAllText(file));
             // „Reiter@if (…)“: Ohne Abstand hält Razor das für eine E-Mail-Adresse und zeigt den Code an. Direkt hinter „@x.Name“ ist es erlaubt.
@@ -62,7 +65,7 @@ public class SettingsMenuTests
         foreach (var (path, _) in Pages())
         {
             if (path is "/settings/maintenance/log") continue;
-            var text = File.ReadAllText(Directory.EnumerateFiles(Path.Combine(Server, "Pages", "Settings"), "*.cshtml").First(f => Regex.IsMatch(File.ReadAllText(f), $"^\uFEFF?@page \"{Regex.Escape(path)}\"")));
+            var text = File.ReadAllText(Files().First(f => Regex.IsMatch(File.ReadAllText(f), $"^\uFEFF?@page \"{Regex.Escape(path)}\"")));
             Assert.True(text.Contains("page-head set-head", StringComparison.Ordinal), $"{path}: gemeinsamer Kopf fehlt.");
         }
     }
@@ -75,7 +78,7 @@ public class SettingsMenuTests
         Assert.Empty(SettingsMenu.For(EffectiveAccess.None));
 
         var roles = Assert.Single(SettingsMenu.For(Access(Permissions.UsersView)));
-        Assert.Equal(["Rollen & Rechte"], roles.Pages.Select(p => p.Title));
+        Assert.Equal(["Benutzer", "Rollen & Rechte"], roles.Pages.Select(p => p.Title));
 
         // Reiter mit eigenem Recht: Das Menü führt auf den, den man sehen darf.
         var tags = Access(Permissions.TagsManage);
@@ -89,6 +92,8 @@ public class SettingsMenuTests
     [InlineData("/settings", null)]
     [InlineData("/settings/language", "Allgemein › Sprache & Zeit")]
     [InlineData("/settings/roles/5b2c0000-0000-0000-0000-000000000000", "Sicherheit & Zugang › Rollen & Rechte")]
+    [InlineData("/settings/users", "Sicherheit & Zugang › Benutzer")]
+    [InlineData("/settings/users/logins?tab=open", "Sicherheit & Zugang › Benutzer")]
     [InlineData("/settings/maintenance/log", "System › Wartung")]
     [InlineData("/settings/agent-tools", "Geräte & Agent › Agent-Version")]
     [InlineData("/settings/monitoring?tab=services", "Überwachung › Ausfälle & Status")]
@@ -118,10 +123,42 @@ public class SettingsMenuTests
         Assert.Equal(hits.Count, hits.Select(h => h.Place).Distinct().Count());
         // Eine Seite ohne einzelne Schalter und ein früherer Name.
         Assert.Contains(SearchEndpoint.FindSettings("berechtigungen", Full, Quiet()), p => p.Place == "Sicherheit & Zugang › Rollen & Rechte" && p.Hits.Single().Href == "/settings/roles");
-        Assert.Contains(SearchEndpoint.FindSettings("zuweisungen", Full, Quiet()), p => p.Place == "Überwachung › Globale Ausnahmen");
+        Assert.Contains(SearchEndpoint.FindSettings("zuweisungen", Full, Quiet()), p => p.Place == "Außerhalb der Einstellungen" && p.Hits.Any(h => h is { Title: "Zuweisungen › Globale Ausnahmen", Href: "/assignments/exceptions" }));
+        // Einzelne Rechte führen zu den Rollen, und was bei seinem Thema steht, kommt am Ende.
+        Assert.Contains(SearchEndpoint.FindSettings("patch", Full, Quiet()), p => p.Place == "Sicherheit & Zugang › Rollen & Rechte" && p.Hits.Any(h => h is { Title: "Patchmanagement verwalten", State: "Recht" }));
+        Assert.Equal("Außerhalb der Einstellungen", SearchEndpoint.FindSettings("patch", Full, Quiet())[^1].Place);
+        Assert.Contains(SearchEndpoint.FindSettings("dunkel", Full, Quiet()), p => p.Place == "Allgemein › Branding");
         Assert.Empty(SearchEndpoint.FindSettings("", Full, Quiet()));
-        Assert.Empty(SearchEndpoint.FindSettings("kennwort", Access(Permissions.UsersView), Quiet()));
-        Assert.All(SearchEndpoint.FindSettings("e", Access(Permissions.AgentsRelease), Quiet()).SelectMany(p => p.Hits), h => Assert.Equal(Permissions.AgentsRelease, SettingsMenu.Find(h.Href)!.Value.Page.Ways[0].Permission));
+        // Die Benutzer und ihre Anmeldungen (seit der 0.98.0 in den Einstellungen).
+        Assert.Contains(SearchEndpoint.FindSettings("benutzer", Access(Permissions.UsersView), Quiet()), p => p.Place == "Sicherheit & Zugang › Benutzer" && p.Hits.Any(h => h.Href.StartsWith("/settings/users#", StringComparison.Ordinal)));
+        Assert.Contains(SearchEndpoint.FindSettings("fehlversuche", Access(Permissions.UsersView), Quiet()), p => p.Hits.Any(h => h.Href.StartsWith("/settings/users/logins#", StringComparison.Ordinal)));
+        // Wer nur Benutzer sieht, findet sie, die Rechte und sein eigenes Konto, aber keine Einstellung.
+        Assert.Equal(["Sicherheit & Zugang › Benutzer", "Sicherheit & Zugang › Rollen & Rechte", "Außerhalb der Einstellungen"], SearchEndpoint.FindSettings("kennwort", Access(Permissions.UsersView), Quiet()).Select(p => p.Place));
+        Assert.Equal("Mein Konto › Anmeldung & 2FA", Assert.Single(Assert.Single(SearchEndpoint.FindSettings("kennwort", EffectiveAccess.None, Quiet())).Hits).Title);
+        Assert.All(SearchEndpoint.FindSettings("e", Access(Permissions.AgentsRelease), Quiet()).Where(p => p.Place != "Außerhalb der Einstellungen").SelectMany(p => p.Hits), h => Assert.Equal(Permissions.AgentsRelease, SettingsMenu.Find(h.Href)!.Value.Page.Ways[0].Permission));
+    }
+
+    /// <summary>Seiten, die nicht in den Einstellungen liegen (ab 0.98.0): Es gibt sie, und die Suche verlangt dasselbe Recht wie die Seite.</summary>
+    [Fact]
+    public void Pages_outside_the_settings_exist_with_their_own_permission()
+    {
+        var pages = Directory.EnumerateFiles(Path.Combine(Server, "Pages"), "*.cshtml", SearchOption.AllDirectories)
+            .Select(f => (Path: Regex.Match(File.ReadAllText(f), "^\uFEFF?@page(?: \"(/[^\"{]+)\")?").Groups[1].Value, File: f)).Where(p => p.Path.Length > 0).ToDictionary(p => p.Path, p => p.File);
+        foreach (var page in SettingsMenu.Outside)
+        {
+            var path = page.Path.Split('?')[0];
+            Assert.True(pages.TryGetValue(path, out var file) || File.Exists(file = Path.Combine(Server, "Pages", path.TrimStart('/') + ".cshtml")) || File.Exists(file = Path.Combine(Server, "Pages", path.TrimStart('/'), "Index.cshtml")), path);
+            var right = Regex.Match(File.ReadAllText(file + ".cs"), @"\[RequirePermission\(Permissions\.(\w+)").Groups[1].Value;
+            // „Über …“ darf jeder öffnen, das Fehler-Protokoll darin hat ein eigenes Recht.
+            if (path == "/about") { Assert.Equal(page.Path.EndsWith("tab=errors", StringComparison.Ordinal) ? Permissions.ErrorsView : "", page.Permission); continue; }
+            // Vorlagen öffnet, wer eine ihrer Arten bearbeiten darf.
+            if (path == "/templates") Assert.Contains(page.Permission, Bastion.Server.Templates.TemplateStore.Kinds.Select(Bastion.Server.Templates.TemplateStore.Permission));
+            else Assert.Equal(right.Length == 0 ? "" : typeof(Permissions).GetField(right)!.GetValue(null), page.Permission);
+            if (page.Path.Split("tab=") is [_, var tab]) Assert.True(File.ReadAllText(file).Contains($"\"{tab}\"", StringComparison.Ordinal) || File.ReadAllText(file + ".cs").Contains($"\"{tab}\"", StringComparison.Ordinal), page.Path);
+        }
+        Assert.DoesNotContain(SettingsMenu.Outside, p => SettingsMenu.Find(p.Path) is not null);
+        Assert.Contains("\"/users/{*rest}\"", File.ReadAllText(Path.Combine(Server, "Program.cs")));
+        Assert.Contains("/settings/assignments", File.ReadAllText(Path.Combine(Server, "Program.cs")));
     }
 
     [Fact]

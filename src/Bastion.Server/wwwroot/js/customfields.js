@@ -14,15 +14,20 @@
     const when = iso => new Date(iso).toLocaleString(bastionLang.dates, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     const Dots = '••••••••';
 
-    document.querySelectorAll('[data-cf-panel]:not([data-cf-bound])').forEach(panel => {
+    bastionFresh.each('[data-cf-panel]', panel => {
+        if (panel.dataset.cfBound) return;
         panel.dataset.cfBound = '1';
         const source = panel.querySelector('[data-cf-rows]');
         if (!source) return;
-        const { rows, users } = JSON.parse(source.textContent), body = panel.querySelector('[data-cf-body]'), table = body.closest('table');
+        let { rows, users } = JSON.parse(source.textContent);
+        const body = panel.querySelector('[data-cf-body]'), table = body.closest('table');
         const canEdit = !!panel.dataset.canEdit, { scope, target } = panel.dataset, own = 'Eingetragen';
         const editing = new Map();
         const token = () => document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
-        const grouped = rows.some(r => r.category);
+        let grouped = rows.some(r => r.category);
+        // Ein gerade gezeigtes Kennwort bleibt stehen, bis es wieder verdeckt ist.
+        const redraw = () => { if (body.querySelector('[data-shown]')) setTimeout(redraw, 2000); else draw(); };
+        bastionFresh.data('[data-cf-rows]', (d, e) => { if (e !== source) return; ({ rows, users } = d); grouped = rows.some(r => r.category); redraw(); });
         // Angefangene Werte als Entwurf (ab 0.70.4), Kennwörter nie.
         const open = () => [...editing].filter(([, e]) => !e.secret), typed = () => Object.fromEntries(open().map(([id, e]) => [id, e.get()]));
         const draft = canEdit && window.bastionDraft?.({

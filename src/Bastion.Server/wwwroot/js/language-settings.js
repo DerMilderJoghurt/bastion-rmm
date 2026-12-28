@@ -14,5 +14,5 @@
         form.querySelector('button').addEventListener('click', () => input.click());
         input.addEventListener('change', () => { if (input.files.length) form.requestSubmit(); });
     }
-    document.querySelectorAll('[data-language-missing]').forEach(b => b.addEventListener('click', () => document.querySelector(`[data-language-list="${b.dataset.languageMissing}"]`).showModal()));
+    bastionFresh.each('[data-language-missing]', b => b.addEventListener('click', () => document.querySelector(`[data-language-list="${b.dataset.languageMissing}"]`).showModal()));
 })();

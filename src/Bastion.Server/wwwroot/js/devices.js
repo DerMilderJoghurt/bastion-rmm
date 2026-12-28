@@ -23,7 +23,7 @@
     // Hinter der Zahl der Geräte kann die Seite einen Zusatz mitgeben.
     const summaryNote = $('[data-dev-summary]').textContent.trim().split(' · ').slice(1).join(' · ');
     const Yes = 'Ja';
-    const statusOf = r => r.removing ? 'Wird entfernt' : r.maintenance ? 'Wartung' : r.state?.levelLabel ? `Offline (${r.state.levelLabel})` : r.state?.label ?? (r.online ? 'Online' : 'Offline');
+    const statusOf = r => r.removing ? r.removal?.label ?? 'Wird entfernt' : r.maintenance ? 'Wartung' : r.state?.levelLabel ? `Offline (${r.state.levelLabel})` : r.state?.label ?? (r.online ? 'Online' : 'Offline');
     const text = {
         name: r => r.name, customer: r => r.customer || 'Nicht zugeordnet', site: r => r.site || '–', user: r => S.names(r.session), session: r => S.text(r.session),
         class: r => r.class || '–', status: statusOf, os: r => r.os || '–', ip: r => r.ip || r.publicIp || '–', agent: r => r.agent || '–', updates: r => r.updates == null ? '–' : String(r.updates),
@@ -228,8 +228,9 @@
             case 'class': if (r.class?.startsWith('Netzwerkgerät')) { const td = el('td', null, r.class); if (r.look.label !== r.class) td.append(el('small', 'dev-kind', r.look.label)); return td; } return el('td', r.class ? '' : 'muted', r.class || '–');
             case 'status': {
                 const td = el('td', 'status-cell'), plain = r.removing || r.maintenance;
-                const badge = el('span', 'status ' + (r.removing ? 'removing' : r.maintenance ? 'maint' : r.state?.key ?? (r.online ? 'online' : 'offline')), plain ? statusOf(r) : r.state?.label ?? statusOf(r));
-                if (!plain && r.state?.hint) badge.dataset.tip = r.state.hint;
+                const badge = el('span', 'status ' + (r.removing ? `removing ${r.removal?.key ?? ''}` : r.maintenance ? 'maint' : r.state?.key ?? (r.online ? 'online' : 'offline')), plain ? statusOf(r) : r.state?.label ?? statusOf(r));
+                const tip = r.removing ? r.removal?.tip : plain ? null : r.state?.hint;
+                if (tip) badge.dataset.tip = tip;
                 td.append(badge);
                 if (!plain && r.state?.levelLabel) td.append(el('span', 'status ' + (r.state.fault ? 'fault' : 'warning'), r.state.levelLabel));
                 return td;
@@ -446,7 +447,7 @@
     }));
     document.querySelectorAll('[data-close-dialog]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
     const word = document.querySelector('[data-confirm-word]');
-    word?.addEventListener('input', () => { document.querySelector('[data-remove-submit]').disabled = word.value.trim().toLowerCase() !== word.dataset.confirmWord; });
+    word?.addEventListener('input', () => { document.querySelector('[data-remove-submit]').disabled = word.value.trim().toLowerCase() !== word.dataset.confirmWord.toLowerCase(); });
     document.querySelectorAll('[data-bulk-form]').forEach(f => f.addEventListener('submit', async e => {
         e.preventDefault();
         const params = Object.fromEntries(new FormData(f).entries());
@@ -479,14 +480,18 @@
     }));
     $('[data-bulk-run] summary').addEventListener('click', e => { if (!selected.size) e.preventDefault(); });
 
-    // Alle 15 Sekunden nachladen, außer bei offenem Dialog, Menü oder Filter.
+    // Neu gezeichnet wird nur, wenn sich etwas geändert hat (Takt in fresh.js).
     async function refresh(force) {
-        if (!force && (document.hidden || document.querySelector('dialog[open], details[open]') || document.querySelector('.col-filter'))) return;
         try {
             const res = await fetch(location.pathname + (location.search ? location.search + '&' : '?') + 'handler=Rows', { headers: { Accept: 'application/json' } });
-            if (res.ok) { rows = await res.json(); render(); }
-        } catch { }
+            if (!res.ok) return false;
+            const next = await res.json();
+            if (bastionFresh.same('devices', next) && !force) return true;
+            rows = next; render();
+            return true;
+        } catch { return false; }
     }
-    setInterval(() => refresh(false), 15000);
+    bastionFresh.same('devices', rows);
+    bastionFresh.every(() => refresh(false), { busy: () => document.querySelector('main details[open]') });
     render();
 })();

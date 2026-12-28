@@ -47,6 +47,11 @@ func platformMain(ctx context.Context, args []string) int {
 			return 1
 		}
 		return runChatNotice(false)
+	case command == "restart" && len(rest) == 0:
+		if !loadDesktop() {
+			return 1
+		}
+		return runRestart()
 	case command == "message" && len(rest) == 0:
 		if !loadDesktop() {
 			return 1

@@ -69,5 +69,7 @@
     }
     $('filter').addEventListener('click', filter);
     draw();
+    // Die Alarme stehen in der Seite, der Filter vielleicht noch nicht: Dann gilt, was zuletzt gespeichert wurde.
+    bastionFresh.data('[data-cal-data]', d => { if (d.card) { card = d.card; draw(); } });
     window.bastionCockpitAlarms = { load: () => card || load() };
 })();

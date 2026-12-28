@@ -70,5 +70,6 @@
         const render = () => { const part = new Set(foot.slice(filter.apply(rows()))); rows().forEach(r => r.hidden = !part.has(r)); };
         const foot = footerAfter(table.closest('.table-scroll') || table, table.dataset.paged, render);
         render();
+        window.bastionFresh?.on('table[data-paged]', t => { if (t === table) { filter.refresh(); render(); } });
     }));
 })();

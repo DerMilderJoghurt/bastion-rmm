@@ -63,6 +63,12 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<FirewallFlowEntity> FirewallFlows => Set<FirewallFlowEntity>();
     public DbSet<RustDeskDeviceEntity> RustDeskDevices => Set<RustDeskDeviceEntity>();
     public DbSet<UpdateEventEntity> UpdateEvents => Set<UpdateEventEntity>();
+    public DbSet<PatchCategoryEntity> PatchCategories => Set<PatchCategoryEntity>();
+    public DbSet<PatchPolicyEntity> PatchPolicies => Set<PatchPolicyEntity>();
+    public DbSet<PatchBlockEntity> PatchBlocks => Set<PatchBlockEntity>();
+    public DbSet<PatchPlanEntity> PatchPlans => Set<PatchPlanEntity>();
+    public DbSet<PatchRunEntity> PatchRuns => Set<PatchRunEntity>();
+    public DbSet<PatchItemEntity> PatchItems => Set<PatchItemEntity>();
     public DbSet<DeviceChangeEntity> DeviceChanges => Set<DeviceChangeEntity>();
     public DbSet<AgentLogEntity> AgentLogs => Set<AgentLogEntity>();
     public DbSet<CheckEntity> Checks => Set<CheckEntity>();
@@ -90,6 +96,8 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<PermissionGrantEntity> PermissionGrants => Set<PermissionGrantEntity>();
     public DbSet<PasskeyEntity> Passkeys => Set<PasskeyEntity>();
     public DbSet<AuditEntity> AuditLog => Set<AuditEntity>();
+    public DbSet<RemovedAgentEntity> RemovedAgents => Set<RemovedAgentEntity>();
+    public DbSet<Errors.ServerErrorEntity> ServerErrors => Set<Errors.ServerErrorEntity>();
     public DbSet<IpBlockEntity> IpBlocks => Set<IpBlockEntity>();
     public DbSet<LoginAttemptEntity> LoginAttempts => Set<LoginAttemptEntity>();
     public DbSet<ApiKeyEntity> ApiKeys => Set<ApiKeyEntity>();
@@ -222,6 +230,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.SessionsJson).HasColumnType("jsonb");
             e.Property(x => x.AgentUpdateJson).HasColumnType("jsonb");
             e.Property(x => x.GuardJson).HasColumnType("jsonb");
+            e.Property(x => x.UninstallFailureJson).HasColumnType("jsonb");
             e.Property(x => x.OldAgentVersion).HasMaxLength(64);
             e.Property(x => x.AgentSwitch).HasMaxLength(8);
             e.Property(x => x.ShutdownKind).HasMaxLength(16);
@@ -319,6 +328,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.MaintenanceNote).HasMaxLength(500);
             e.Property(x => x.MaintenanceBy).HasMaxLength(255);
             e.Property(x => x.SetupBy).HasMaxLength(255);
+            e.Property(x => x.DeletionBy).HasMaxLength(64);
             e.Property(x => x.Name).HasMaxLength(200).IsRequired();
             e.Property(x => x.Notes).HasMaxLength(4000);
             e.Property(x => x.Number).HasMaxLength(32);
@@ -347,6 +357,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.MaintenanceNote).HasMaxLength(500);
             e.Property(x => x.MaintenanceBy).HasMaxLength(255);
             e.Property(x => x.SetupBy).HasMaxLength(255);
+            e.Property(x => x.DeletionBy).HasMaxLength(64);
             e.Property(x => x.Name).HasMaxLength(200).IsRequired();
             e.Property(x => x.Address).HasMaxLength(800);
             e.Property(x => x.Street).HasMaxLength(500);
@@ -514,6 +525,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.PasswordHash).IsRequired();
             e.Property(x => x.SecurityStamp).HasMaxLength(64).IsRequired();
             e.Property(x => x.PageSize).HasDefaultValue(Bastion.Server.Users.PageSizes.Default);
+            e.Property(x => x.OneRowTabs).HasDefaultValue(true).ValueGeneratedNever();
             // Eine Rolle mit Benutzern lässt sich nicht löschen.
             e.HasOne(x => x.Role).WithMany(r => r.Users).HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Restrict);
             e.Ignore(x => x.Label);
@@ -947,7 +959,95 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.UpdateId).HasMaxLength(128);
             e.Property(x => x.Title).HasMaxLength(300);
             e.Property(x => x.Severity).HasMaxLength(32);
+            e.Property(x => x.Kb).HasMaxLength(32);
+            e.Property(x => x.Client).HasMaxLength(200);
+            e.Property(x => x.Reason).HasMaxLength(64);
             e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<PatchCategoryEntity>(e =>
+        {
+            e.ToTable("patch_categories");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.CategoryId).HasMaxLength(64);
+            e.Property(x => x.Name).HasMaxLength(200);
+            e.Property(x => x.Description).HasMaxLength(1000);
+            e.Property(x => x.Type).HasMaxLength(32);
+            e.Property(x => x.Severity).HasMaxLength(16);
+            e.HasIndex(x => x.CategoryId).IsUnique();
+        });
+        modelBuilder.Entity<PatchPolicyEntity>(e =>
+        {
+            // Regeln stehen als JSON in den Zuweisungen, deshalb kein Fremdschlüssel.
+            e.ToTable("patch_policies");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.Mode).HasMaxLength(16);
+            e.Property(x => x.ApprovalsJson).HasColumnType("jsonb");
+            e.Property(x => x.Schedule).HasMaxLength(16);
+            e.Property(x => x.Missed).HasMaxLength(16);
+            e.Property(x => x.Repeat).HasMaxLength(16);
+            e.Property(x => x.Restart).HasMaxLength(16);
+            e.Property(x => x.CreatedBy).HasMaxLength(255);
+            e.Property(x => x.UpdatedBy).HasMaxLength(255);
+        });
+        modelBuilder.Entity<PatchBlockEntity>(e =>
+        {
+            e.ToTable("patch_blocks", t => t.HasCheckConstraint("ck_patch_blocks_scope", "num_nonnulls(customer_id, rule_id) <= 1"));
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.Criterion).HasMaxLength(16);
+            e.Property(x => x.Value).HasMaxLength(300);
+            e.Property(x => x.Effect).HasMaxLength(16);
+            e.Property(x => x.Comment).HasMaxLength(1000);
+            e.Property(x => x.CreatedBy).HasMaxLength(255);
+            e.HasOne<CustomerEntity>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<PatchPlanEntity>(e =>
+        {
+            e.ToTable("patch_plans");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.State, x.DueUtc });
+            // Je Gerät und Update wartet höchstens ein Plan.
+            e.HasIndex(x => new { x.AgentId, x.UpdateId }).IsUnique().HasFilter("state = 'planned'");
+            e.Property(x => x.UpdateId).HasMaxLength(128);
+            e.Property(x => x.Title).HasMaxLength(300);
+            e.Property(x => x.Kb).HasMaxLength(32);
+            e.Property(x => x.Mode).HasMaxLength(16);
+            e.Property(x => x.Restart).HasMaxLength(16);
+            e.Property(x => x.State).HasMaxLength(16);
+            e.Property(x => x.CreatedBy).HasMaxLength(255);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<PatchRunEntity>(e =>
+        {
+            e.ToTable("patch_runs");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.State);
+            e.HasIndex(x => x.StartedUtc);
+            // Zu jedem Termin gibt es je Gerät genau einen Durchgang nach Richtlinie.
+            e.HasIndex(x => new { x.AgentId, x.SlotUtc }).IsUnique().HasFilter("policy_id IS NOT NULL");
+            e.HasIndex(x => new { x.AgentId, x.JobId });
+            e.Property(x => x.By).HasMaxLength(255);
+            e.Property(x => x.Occasion).HasMaxLength(16);
+            e.Property(x => x.State).HasMaxLength(16);
+            e.Property(x => x.JobId).HasMaxLength(64);
+            e.Property(x => x.Message).HasMaxLength(1000);
+            e.Property(x => x.Restart).HasMaxLength(16);
+            e.Property(x => x.RestartState).HasMaxLength(16);
+            e.Property(x => x.RestartJobId).HasMaxLength(64);
+            e.Property(x => x.RestartMessage).HasMaxLength(1000);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<PatchItemEntity>(e =>
+        {
+            e.ToTable("patch_items");
+            e.HasKey(x => new { x.RunId, x.UpdateId });
+            e.Property(x => x.UpdateId).HasMaxLength(128);
+            e.Property(x => x.Title).HasMaxLength(300);
+            e.Property(x => x.Kb).HasMaxLength(32);
+            e.Property(x => x.State).HasMaxLength(16);
+            e.Property(x => x.Message).HasMaxLength(1000);
+            e.HasOne<PatchRunEntity>().WithMany(x => x.Items).HasForeignKey(x => x.RunId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<PermissionGrantEntity>(e =>
         {
@@ -988,6 +1088,21 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasIndex(x => x.TimeUtc);
             e.HasIndex(x => x.AgentId);
             e.HasIndex(x => x.CustomerId);
+        });
+        modelBuilder.Entity<Errors.ServerErrorEntity>(e =>
+        {
+            e.ToTable("server_errors");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Fingerprint).HasMaxLength(64);
+            e.Property(x => x.Source).HasMaxLength(16);
+            e.Property(x => x.Method).HasMaxLength(16);
+            e.Property(x => x.Address).HasMaxLength(300);
+            e.Property(x => x.Exception).HasMaxLength(120);
+            e.Property(x => x.Code).HasMaxLength(40);
+            e.Property(x => x.Message).HasMaxLength(500);
+            e.Property(x => x.Version).HasMaxLength(40);
+            e.HasIndex(x => x.Fingerprint).IsUnique();
         });
         modelBuilder.Entity<IpBlockEntity>(e =>
         {
@@ -1348,6 +1463,15 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasOne(x => x.Agent).WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
             // Ohne die Unterhaltung bleibt die Rückmeldung stehen.
             e.HasOne<ChatEntity>().WithMany().HasForeignKey(x => x.ChatId).OnDelete(DeleteBehavior.SetNull);
+        });
+        modelBuilder.Entity<RemovedAgentEntity>(e =>
+        {
+            e.ToTable("removed_agents");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Hostname).HasMaxLength(255);
+            e.Property(x => x.Place).HasMaxLength(400);
+            e.Property(x => x.RemovedBy).HasMaxLength(64);
         });
         modelBuilder.Entity<TagEntity>(e =>
         {

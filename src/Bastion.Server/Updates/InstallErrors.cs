@@ -56,7 +56,7 @@ public static class InstallErrors
     }
 
     private static bool Pending(AgentHealthDto? health, string key)
-        => (health?.AppUpdateList ?? []).Any(a => $"{a.Source}:{a.Id}".Equals(key, StringComparison.OrdinalIgnoreCase)) || (health?.OsUpdateList ?? []).Any(u => u.Id.Equals(key, StringComparison.OrdinalIgnoreCase));
+        => (health?.AppUpdateList ?? []).Any(a => $"{a.Source}:{a.Id}".Equals(key, StringComparison.OrdinalIgnoreCase)) || (health?.OsUpdateList ?? []).Concat(health?.OptionalUpdates ?? []).Any(u => u.Id.Equals(key, StringComparison.OrdinalIgnoreCase));
 
     private static string? Optional(string? value, int max) => string.IsNullOrWhiteSpace(value) ? null : AgentHub.Clip(value.Trim(), max);
 }

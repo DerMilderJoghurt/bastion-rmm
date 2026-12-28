@@ -76,6 +76,34 @@ public class BrandingTests
         Assert.Equal("#4c7dff", new BrandTexts(Color: "#4C7DFF").Clean().Color);
     }
 
+    [Fact]
+    public void Contact_is_cleaned_and_only_safe_links_stay()
+    {
+        var t = new BrandTexts(Company: " Beispiel\nIT ", Address: " Musterstraße 1 \r\n\r\n12345 Musterstadt\0", Email: " support@beispiel.example ", Phone: "+49 (30) 5550-100", Website: "www.beispiel.example/hilfe").Clean();
+        Assert.Equal(("Beispiel IT", "Musterstraße 1\n12345 Musterstadt", "support@beispiel.example"), (t.Company, t.Address, t.Email));
+        Assert.Equal(("https://www.beispiel.example/hilfe", "www.beispiel.example/hilfe", "+49305550100"), (t.Website, t.WebsiteLabel, t.PhoneLink));
+        Assert.True(t.HasContact);
+        Assert.False(new BrandTexts(Name: "Beispiel").Clean().HasContact);
+        Assert.Equal(BrandTexts.AddressLines, new BrandTexts(Address: string.Join('\n', Enumerable.Range(1, 9))).Clean().Address.Split('\n').Length);
+        // Ältere Einstellungen kennen den Kontakt nicht.
+        Assert.Equal("", System.Text.Json.JsonSerializer.Deserialize<BrandTexts>("{\"Name\":\"Beispiel\"}")!.Clean().Email);
+    }
+
+    [Theory]
+    [InlineData("support@beispiel.example", "http://beispiel.example", true)]
+    [InlineData("", "", true)]
+    [InlineData("support", "", false)]
+    [InlineData("a@b.example?bcc=c@d.example", "", false)]
+    [InlineData("", "javascript:alert(1)", false)]
+    [InlineData("", "javascript://beispiel.example/%0aalert(1)", false)]
+    [InlineData("", "https://name:geheim@beispiel.example", false)]
+    [InlineData("", "beispiel", false)]
+    public void Wrong_contact_details_are_refused_with_a_reason(string email, string website, bool ok)
+    {
+        Assert.Equal(ok, BrandTexts.ContactError(email, website) is null);
+        if (!ok) Assert.Equal(("", ""), new BrandTexts(Email: email, Website: website).Clean() is var t ? (t.Email, t.Website) : default);
+    }
+
     private static byte[] Svg(string inner, string attributes = "") => Encoding.UTF8.GetBytes($"<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" {attributes}>{inner}</svg>");
 
     [Theory]

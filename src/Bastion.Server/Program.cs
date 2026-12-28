@@ -56,6 +56,13 @@ builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
 var serverLogs = new ServerLogs(demo.Enabled ? DemoServerLog.Folder : Path.Combine(tls.DataDirectory, BackupContent.LogFolder));
 if (!demo.Enabled) builder.Logging.AddProvider(serverLogs);
 builder.Services.AddSingleton(serverLogs);
+// „Über …“ → „Fehler-Protokoll“ (ab 0.98.0). In der Demo stehen dort erfundene Einträge.
+var errorLog = new Bastion.Server.Errors.ErrorLog(off: demo.Enabled);
+builder.Services.AddSingleton(errorLog);
+builder.Logging.AddProvider(new Bastion.Server.Errors.ErrorLogProvider(errorLog));
+builder.Services.AddSingleton<Bastion.Server.Errors.ErrorLogWriter>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Errors.ErrorLogWriter>());
+builder.Services.AddSingleton<Bastion.Server.Errors.ErrorHubFilter>();
 builder.Services.AddSingleton<PostgresLog>();
 if (demo.Enabled) builder.Services.AddHostedService<DemoServerLog>(); else builder.Services.AddHostedService(sp => sp.GetRequiredService<PostgresLog>());
 using var startupLoggerFactory = LoggerFactory.Create(l => { l.AddConsole(); if (!demo.Enabled) l.AddProvider(serverLogs); });
@@ -155,6 +162,8 @@ builder.Services.AddSignalR(o =>
     o.ClientTimeoutInterval = TimeSpan.FromSeconds(45);
     // Inventar mit Software-Liste (Linux: oft über 1000 Pakete) passt so in eine Nachricht.
     o.MaximumReceiveMessageSize = 8 * 1024 * 1024;
+    o.AddFilter<Bastion.Server.Errors.ErrorHubFilter>();
+    o.AddFilter<RemovedAgentFilter>();
 }).AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new Bastion.Shared.Contracts.CleanTextConverter()));
 builder.Services.AddSingleton<AgentConnectionTracker>();
 builder.Services.AddSingleton<OfflineSettings>();
@@ -174,6 +183,9 @@ builder.Services.AddSingleton<Bastion.Server.Topology.Dependencies>();
 builder.Services.AddScoped<Bastion.Server.Checks.PackagedChecks>();
 builder.Services.AddSingleton<Bastion.Server.Customers.MaintenanceService>();
 builder.Services.AddHostedService<Bastion.Server.Customers.MaintenanceClock>();
+builder.Services.AddSingleton<Bastion.Server.Patching.PatchGuard>();
+builder.Services.AddSingleton<Bastion.Server.Patching.PatchService>();
+builder.Services.AddHostedService<Bastion.Server.Patching.PatchClock>();
 builder.Services.AddSingleton<BitLockerKeys>();
 builder.Services.AddSingleton<BitLockerControl>();
 builder.Services.AddSingleton<ConfigBackups>();
@@ -183,6 +195,7 @@ builder.Services.AddSingleton<Bastion.Server.Chat.ChatRules>();
 builder.Services.AddSingleton<Bastion.Server.Chat.ChatStore>();
 builder.Services.AddSingleton<Bastion.Server.Chat.ChatLive>();
 builder.Services.AddSingleton<Bastion.Server.Chat.ChatService>();
+builder.Services.AddSingleton<Bastion.Server.Chat.ChatTargets>();
 builder.Services.AddSingleton<Bastion.Server.Notices.NoticeService>();
 builder.Services.AddSingleton<Bastion.Server.AdminPasswords.PasswordRules>();
 builder.Services.AddSingleton<Bastion.Server.AdminPasswords.PasswordVault>();
@@ -317,6 +330,10 @@ builder.Services.AddSingleton<ToolFetcher>();
 if (!demo.Enabled) builder.Services.AddHostedService(sp => sp.GetRequiredService<ToolFetcher>());
 builder.Services.AddSingleton<ConnectLauncher>();
 builder.Services.AddHostedService<RemovalCleanupService>();
+builder.Services.AddScoped<Uninstalls>();
+builder.Services.AddScoped<RemovedAgents>();
+builder.Services.AddScoped<Bastion.Server.Customers.PlaceDeletion>();
+builder.Services.AddHostedService<UninstallWatch>();
 builder.Services.AddSingleton<AgentActionService>();
 builder.Services.AddSingleton<SpeedTests>();
 builder.Services.AddSingleton<Bastion.Server.Queue.QueueSettings>();
@@ -368,7 +385,7 @@ builder.Services.AddRazorPages(o =>
     // Vorlagen öffnen sich im selben Editor.
     o.Conventions.AddPageRoute("/Assignments/Edit", "assignments/template/{template}");
     o.Conventions.AddPageRoute("/CheckPackages/Edit", "check-packages/template/{template}");
-}).AddMvcOptions(o => { o.Filters.Add<DeniedAuditFilter>(); o.Filters.Add<Bastion.Server.Api.InnerResultFilter>(); });
+}).AddMvcOptions(o => { o.Filters.Add<DeniedAuditFilter>(); o.Filters.Add<Bastion.Server.Api.InnerResultFilter>(); o.Filters.Add<Bastion.Server.Web.FreshRequests.KeepMessages>(); });
 builder.Services.AddLanguages();
 Bastion.Server.Web.PageDelivery.AddPageDelivery(builder.Services);
 builder.Services.AddHealthChecks().AddDbContextCheck<BastionDbContext>();
@@ -443,6 +460,7 @@ await using (var scope = app.Services.CreateAsyncScope())
     await zones.LoadAsync(db);
     await zones.RefreshAsync(db, CancellationToken.None);
     await app.Services.GetRequiredService<Bastion.Server.Customers.MaintenanceService>().LoadAsync(db);
+    await app.Services.GetRequiredService<Bastion.Server.Patching.PatchService>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.Remote.RemoteRules>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.RustDesk.RustDeskService>().LoadAsync(db);
     await Bastion.Server.Remote.RemoteAccessUpgrade.RunAsync(db, app.Services.GetRequiredService<Bastion.Server.Remote.RemoteRules>(), app.Services.GetRequiredService<Bastion.Server.RustDesk.RustDeskService>(), CancellationToken.None);
@@ -475,6 +493,8 @@ if (string.IsNullOrEmpty(app.Configuration["Bastion:EnrollmentToken"]))
 ProxySettings.Use(app);
 // Als Erstes: Wer nicht hineindarf, bekommt auch keine Anmeldeseite zu sehen.
 AccessGuard.Use(app);
+// Umschließt alles Weitere, damit jede Antwort mit einem Fehler ins Protokoll kommt.
+Bastion.Server.Errors.ErrorRequests.UseErrorLog(app);
 var loginRules = app.Services.GetRequiredService<LoginRules>();
 app.Use((ctx, next) => { loginRules.Frame(ctx); return next(ctx); });
 
@@ -498,6 +518,7 @@ app.Use((ctx, next) =>
     ctx.Response.Headers.RetryAfter = "30";
     return Task.CompletedTask;
 });
+Bastion.Server.Web.FreshRequests.UseFreshRequestLog(app);
 app.UseAuthentication();
 app.UseLanguage(demo.Enabled);
 app.UseAuthorization();
@@ -568,6 +589,9 @@ app.MapTunnelEndpoints();
 app.MapConnect();
 // Lesezeichen aus der Zeit vor den Rollen (bis 0.45.1).
 app.MapGet("/groups/{*rest}", () => Results.Redirect("/settings/roles")).RequireAuthorization();
+// Bis 0.97.2 standen die Benutzer in der Seitenleiste, umgekehrt die globalen Ausnahmen in den Einstellungen.
+app.MapGet("/users/{*rest}", (string? rest, HttpRequest request) => Results.LocalRedirect($"/settings/users{(string.IsNullOrEmpty(rest) ? "" : "/" + Uri.EscapeDataString(rest))}{request.QueryString}")).RequireAuthorization();
+app.MapGet("/settings/assignments", () => Results.Redirect("/assignments/exceptions")).RequireAuthorization();
 // Bis 0.96.1 hieß die Seite „Allgemein“. Wohin die Sprungmarken von damals gehören, weiß settings.js.
 app.MapGet("/settings/general", () => Results.Redirect("/settings/language")).RequireAuthorization();
 app.MapRazorPages();

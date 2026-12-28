@@ -46,4 +46,22 @@ public class PendingUpdatesTests
         Assert.Empty(done.AppUpdateList!);
         Assert.Equal(0, done.OsUpdates);
     }
+
+    [Fact]
+    public void Optionale_Updates_zaehlen_nicht_als_ausstehend()
+    {
+        var preview = Kb with { Id = "vorschau", Kb = "KB5000009", Optional = true };
+        var stored = new AgentHealthDto("default", true, ["x"], []);
+        var merged = PendingUpdates.Merge(stored, State(scanned: DateTimeOffset.UtcNow) with { Optional = [preview] }, windows: true)!;
+        Assert.Equal(1, merged.OsUpdates);
+        Assert.Equal(["0b5f"], merged.OsUpdateList!.Select(u => u.Id));
+        Assert.Equal(["vorschau"], merged.OptionalUpdates!.Select(u => u.Id));
+        var read = HealthStore.Parse(HealthStore.Serialize(merged));
+        Assert.Null(PendingUpdates.Merge(read, State(scanned: DateTimeOffset.UtcNow) with { Optional = [preview] }, windows: true));
+        // Bietet Windows es nicht mehr an, verschwindet es.
+        Assert.Null(PendingUpdates.Merge(read, State(scanned: DateTimeOffset.UtcNow), windows: true)!.OptionalUpdates);
+        // Nach einem Neustart des Agents bleibt es bis zur nächsten Suche, danach gilt sein Stand.
+        Assert.Single(PendingUpdates.KeepLast(new AgentHealthDto(null, false, null, null), merged).OptionalUpdates!);
+        Assert.Null(PendingUpdates.KeepLast(new AgentHealthDto(null, false, null, null, OsUpdates: 0, OsUpdateList: []), merged).OptionalUpdates);
+    }
 }

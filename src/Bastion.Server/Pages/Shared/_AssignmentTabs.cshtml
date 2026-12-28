@@ -1,4 +1,4 @@
-@* Reiter über der Liste der Zuweisungen, der Check-Pakete und der Vorlagen. Model: assignments, packages oder templates *@
+@* Reiter über der Liste der Zuweisungen, der Check-Pakete, der Vorlagen und der globalen Ausnahmen. Model: assignments, packages, templates oder exceptions *@
 @model string
 @inject Bastion.Server.Users.UserAccess UserAccess
 @{
@@ -8,6 +8,7 @@
         ("assignments", "/assignments", "Zuweisungen", "M4 6h10M4 12h16M4 18h7M17 4l3 2-3 2", access.HasAny(Bastion.Server.Users.Permissions.AssignmentsView)),
         ("packages", "/check-packages", "Check-Pakete", "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5", access.HasGlobal(Bastion.Server.Users.Permissions.ChecksView)),
         ("templates", "/templates", "Vorlagen", "M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z", access.HasGlobal(Bastion.Server.Users.Permissions.AssignmentsEdit) || access.HasGlobal(Bastion.Server.Users.Permissions.ChecksEdit) || access.HasGlobal(Bastion.Server.Users.Permissions.CommandsManage)),
+        ("exceptions", "/assignments/exceptions", "Globale Ausnahmen", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM5.6 5.6l12.8 12.8", access.HasGlobal(Bastion.Server.Users.Permissions.AssignmentsEdit)),
     }.Where(t => t.Show).ToList();
     if (tabs.Count < 2) { return; }
 }

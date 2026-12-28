@@ -114,9 +114,9 @@
         modes.get(dialog)();
         dialog.showModal();
     }
-    document.querySelectorAll('[data-ui-row]').forEach(tr => tr.querySelectorAll('[data-ui-edit]').forEach(b => b.addEventListener('click', () => open(tr))));
+    bastionFresh.each('[data-ui-row]', tr => tr.querySelectorAll('[data-ui-edit]').forEach(b => b.addEventListener('click', () => open(tr))));
     // „+ Eigene Regel“ (rule-new.js) hat Ebene und Ziel schon erfragt.
-    document.querySelectorAll('[data-rule-row], [data-rule-more] [data-name]').forEach(e => e.addEventListener('bastion:own-rule', () => open(e, true)));
+    bastionFresh.each('[data-rule-row], [data-rule-more] [data-name]', e => e.addEventListener('bastion:own-rule', () => open(e, true)));
 
     const root = document.querySelector('[data-ui-list]');
     if (!root) return;

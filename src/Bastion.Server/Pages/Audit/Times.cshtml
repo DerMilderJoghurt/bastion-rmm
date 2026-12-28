@@ -75,7 +75,7 @@
     <noscript><button type="submit" class="button secondary">Filtern</button></noscript>
 </form>
 
-<section class="card dev-table-card" data-audit-list>
+<section class="card dev-table-card" data-audit-list data-fresh="own">
     @if (Model.HasColumnFilter)
     {
         <div class="filter-bar"><span>@Model.Total.ToString("N0", de) @(Model.Total == 1 ? "Sitzung passt" : "Sitzungen passen") zum Filter</span>
@@ -102,7 +102,7 @@
             @foreach (var w in Model.Rows)
             {
                 var running = w.EndUtc is null && !w.Unknown;
-                <tr class="row-link" data-running="@(running ? "1" : null)" data-audit-row data-more="@Model.MoreOf(w)">
+                <tr class="row-link" data-running="@(running ? "1" : null)" data-audit-row data-fresh-key="@w.Id" data-more="@Model.MoreOf(w)">
                     <td>@(w.CustomerName.Length > 0 ? w.CustomerName : "–")</td>
                     <td>@if (Model.DeviceLink(w) is { } link) { <a href="@link">@Data(w.DeviceName)</a> } else { <span>@Data(w.DeviceName)</span> }</td>
                     <td>@(w.UserName.Length > 0 ? w.UserName : "–")</td>

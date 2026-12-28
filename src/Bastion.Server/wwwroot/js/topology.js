@@ -316,16 +316,16 @@
 
     let turn = 0;
     async function load(force) {
-        if (!force && (document.hidden || drag || document.querySelector('dialog[open]'))) return;
         const mine = ++turn;
         try {
             const r = await fetch(`/api/topology?${new URLSearchParams({ ...(state.customer ? { customer: state.customer } : {}), scans: state.scans })}`, { cache: 'no-store' });
             if (!r.ok) throw new Error();
             const next = await r.json();
-            if (mine !== turn) return;
+            if (mine !== turn || !force && (drag || bastionFresh.busy())) return;
+            if (bastionFresh.same('topology', next) && !force) return;
             data = next; moves = { ...next.moves }; render();
             stage.classList.remove('loading');
-        } catch { if (!data) { $('[data-topo-empty]').hidden = false; $('[data-topo-empty]').textContent = 'Die Daten ließen sich nicht laden.'; } }
+        } catch { if (!data) { $('[data-topo-empty]').hidden = false; $('[data-topo-empty]').textContent = 'Die Daten ließen sich nicht laden.'; } return false; }
     }
     await load(true);
     if (root.dataset.site && data) {
@@ -333,5 +333,5 @@
         if (n) fit(n.at);
         history.replaceState(null, '', location.pathname);
     }
-    setInterval(() => load(false), 30000);
+    bastionFresh.every(() => load(false), { seconds: 30, busy: () => drag });
 })();

@@ -16,6 +16,8 @@ switch (args.FirstOrDefault())
         return 0;
     case InstalledProgram.UninstallCommand:
         return InstalledProgram.RunUninstall(AgentPaths.DefaultDataDirectory(), args.Contains(InstalledProgram.QuietSwitch));
+    case Bastion.Agent.Uninstall.UninstallReporter.Command:
+        return Bastion.Agent.Uninstall.UninstallReporter.Run(args.ElementAtOrDefault(1));
     case AgentUpdater.RestartServiceCommand:
         return AgentUpdater.RestartWindowsService(args.ElementAtOrDefault(1) ?? AgentUpdater.WindowsServiceName);
     case Bastion.Agent.Guard.GuardKeeper.Command when OperatingSystem.IsWindows():
@@ -109,6 +111,10 @@ builder.Services.AddSingleton<Bastion.Agent.Actions.AdminAccountActions>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.LocalGroupActions>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.AdminAccountKeeper>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Agent.Actions.AdminAccountKeeper>());
+builder.Services.AddSingleton<Bastion.Agent.Interface.RestartQuestions>();
+builder.Services.AddSingleton<Bastion.Agent.Actions.UpdateRestarts>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Agent.Actions.UpdateRestarts>());
+builder.Services.AddHostedService<Bastion.Agent.Actions.AutomaticKeeper>();
 builder.Services.AddSingleton<UpdateGuard>();
 builder.Services.AddSingleton<AgentToolInstaller>();
 builder.Services.AddSingleton(sp => Bastion.Agent.RustDesk.RustDeskProgram.Create(sp.GetRequiredService<ILoggerFactory>().CreateLogger("RustDesk")));

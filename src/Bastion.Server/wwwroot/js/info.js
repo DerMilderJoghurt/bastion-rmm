@@ -24,8 +24,8 @@
     function enhance(text) {
         if (text.dataset.ready) return;
         text.dataset.ready = '1';
-        const b = document.createElement('button');
-        b.type = 'button'; b.className = 'info-dot'; b.innerHTML = Icon;
+        const b = window.bastionLabelButton('info-dot');
+        b.innerHTML = Icon;
         b.setAttribute('aria-label', 'Erklärung'); b.setAttribute('aria-expanded', 'false');
         b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); if (owner === b) close(); else open(b, text); });
         text.before(b);

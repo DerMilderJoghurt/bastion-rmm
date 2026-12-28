@@ -7,7 +7,7 @@
 <nav class="breadcrumb"><a href="/customers">Kunden</a> / <a href="/customers/@Model.CurrentCustomerId">@Data(Model.CustomerName)</a> / <span>@Data(Model.CurrentName)</span></nav>
 <div class="page-head">
     <div>
-        <h1>@Data(Model.CurrentName) @if (Model.Place is { Armed: false }) { <span class="status setup">In Einrichtung</span> }</h1>
+        <h1>@Data(Model.CurrentName) @if (Model.Place is { Armed: false }) { <span class="status setup">In Einrichtung</span> } @if (Model.Deletion is not null) { <span class="status removing waiting" tabindex="0" data-tip="Verschwindet, sobald alle Agents darin weg sind.">Wird gelöscht</span> }</h1>
         <p class="summary">Standort von @Data(Model.CustomerName) · @Model.DeviceCount Geräte · <span class="mono">ID @Model.Id</span></p>
     </div>
     <div class="head-actions">
@@ -28,6 +28,7 @@
 </div>
 
 @if (Model.Message is not null) { <div class="notice info" data-toast="@(Model.MessageBad ? "error" : "ok")">@Model.Message</div> }
+@if (Model.Deletion is { } deletion) { <partial name="_PlaceDeletion" model="deletion" /> }
 
 @if (Model.RemoteDialog is { } remoteDialog) { <partial name="_RemoteDialog" model="remoteDialog" /> }
 @if (Model.InterfaceDialog is { } interfaceDialog) { <partial name="_InterfaceDialog" model="interfaceDialog" /> }
@@ -108,11 +109,10 @@
             @if (Model.CanEdit) { <button type="submit" class="button">Speichern</button> }
             </fieldset>
         </form>
-        @if (Model.CanDelete)
+        @if (Model.CanDelete && Model.Deletion?.Place.ByCustomer != true)
         {
-        <form method="post" asp-page-handler="Delete" class="danger-zone" data-ask="Standort wirklich löschen?">
-            <button type="submit" class="button danger" disabled="@(Model.DeviceCount > 0)"
-                    title="@(Model.DeviceCount > 0 ? "Nur ohne Geräte möglich" : "")">Standort löschen</button>
+        <form method="post" asp-page-handler="Delete" class="danger-zone" data-place-delete>
+            <button type="submit" class="button danger">Standort löschen</button>
         </form>
         }
     </section>
@@ -126,6 +126,7 @@
 <partial name="_CopyScript" />
 <script src="~/js/tagbox.js" asp-append-version="true"></script>
 <script src="~/js/customer.js" asp-append-version="true"></script>
+<script src="~/js/place-delete.js" asp-append-version="true"></script>
 <script src="~/js/place.js" asp-append-version="true"></script>
 <script src="~/js/extra-networks.js" asp-append-version="true"></script>
 <script src="~/js/scoped.js" asp-append-version="true"></script>

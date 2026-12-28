@@ -43,9 +43,11 @@
 
     // Gesucht wird in Name, Beschreibung und „Für“, so wie es dasteht.
     const search = document.querySelector('[data-tpl-q]'), empty = table.querySelector('[data-tpl-empty]'), total = document.querySelector('[data-tpl-count]');
-    const texts = new Map(rows.map(tr => [tr, `${tr.dataset.name}\n${tr.dataset.hint}\n${bastionSay(tr.dataset.label)}`])), all = total.textContent;
+    const text = tr => `${tr.dataset.name}\n${tr.dataset.hint}\n${bastionSay(tr.dataset.label)}`;
+    let all = total.textContent;
+    bastionFresh.on('[data-tpl-count]', e => { all = e.textContent; });
     function apply() {
-        for (const tr of rows) tr.hidden = !window.bastionDom.finds(texts.get(tr), search.value);
+        for (const tr of rows) tr.hidden = !window.bastionDom.finds(text(tr), search.value);
         // Gelöschte mitgelieferte stehen in der Liste, zählen unten aber nicht mit.
         const there = rows.filter(tr => tr.dataset.gone !== '1'), shown = there.filter(tr => !tr.hidden).length;
         empty.hidden = !rows.length || rows.some(tr => !tr.hidden);

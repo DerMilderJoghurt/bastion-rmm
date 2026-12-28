@@ -43,6 +43,16 @@ public static class ChatEndpoints
             return Results.Json(new { open, mine, rows });
         });
 
+        // „Neuer Chat“ (ab 0.98.0): wen es an welchem Gerät gibt, auch ohne bisherige Unterhaltung.
+        api.MapGet("/targets", async (string? q, Guid? customer, Guid? site, bool? online, bool? lists, UserAccess users, BastionDbContext db, ChatTargets targets, HttpContext http, CancellationToken ct) =>
+        {
+            var access = await users.GetAsync(ct);
+            if (!access.HasAny(Permissions.ChatWrite)) return Results.Forbid();
+            var review = access.HasGlobal(Permissions.AssignmentsView) ? http.RequestServices.GetRequiredService<Assignments.AssignmentReview>() : null;
+            var found = await targets.FindAsync(db, access, review, q, customer, site, online == true, lists == true, ct);
+            return Results.Json(new { found.Rows, found.Total, found.More, found.Contacts, found.Off, found.OffTotal, found.Customers, found.Sites, canSettings = access.HasGlobal(Permissions.SettingsManage) });
+        });
+
         api.MapGet("/{id:guid}", async (Guid id, long? before, bool? open, UserAccess users, BastionDbContext db, ChatService chats, ChatLive live, AgentConnectionTracker tracker, CancellationToken ct) =>
             await ChatViews.DetailAsync(db, chats, live, await users.GetAsync(ct), tracker, users.ActorId!.Value, id, before ?? 0, open == true, ct) is { } detail ? Results.Json(detail) : Results.NotFound());
 
@@ -74,7 +84,7 @@ public static class ChatEndpoints
             return Results.Json(new { agent.Hostname, online, off, problem, people, canWrite = access.Has(Permissions.ChatWrite, customer), canSettings = access.HasGlobal(Permissions.SettingsManage), fileMb = (await chats.RuleAsync(db, id, ct)).FileMb });
         });
 
-        api.MapPost("/send", async (SendRequest request, UserAccess users, BastionDbContext db, ChatService chats, AuditLog audit, HttpContext http, CancellationToken ct) =>
+        api.MapPost("/send", async (SendRequest request, UserAccess users, BastionDbContext db, ChatService chats, AgentConnectionTracker tracker, ILoggerFactory loggers, AuditLog audit, HttpContext http, CancellationToken ct) =>
         {
             var access = await users.GetAsync(ct);
             string account = request.Account ?? "", name = request.Name ?? "";
@@ -87,7 +97,11 @@ public static class ChatEndpoints
             if (device is null || await FindAsync(db, access, device.Value, Permissions.ChatWrite, ct) is not { } agent) return Results.NotFound();
             var (problem, sent, started) = await chats.StaffWritesAsync(db, agent, account, name, users.ActorId!.Value, Author(http, users), request.Id, request.Text ?? "", ct);
             if (problem is not null) return Results.Json(new { ok = false, message = problem });
-            if (started) await audit.WriteAsync("chat.start", agent, $"mit {ChatViews.NameOf(sent!)}", ct);
+            if (started)
+            {
+                await audit.WriteAsync("chat.start", agent, $"mit {ChatViews.NameOf(sent!)}", ct);
+                loggers.CreateLogger("Bastion.Server.Chat").LogInformation("Chat an {Hostname} begonnen von {User}, Gerät ist {State}", agent.Hostname, users.UserName, tracker.IsConnected(agent.Id) ? "online" : "offline, die Nachricht wartet");
+            }
             return Results.Json(new { ok = true, chat = sent!.Id });
         });
 

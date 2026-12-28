@@ -153,7 +153,7 @@ func (p *place) removeFiles() {
 	}
 	// In einem Ordner mit anderem Namen liegt vielleicht noch etwas Fremdes.
 	if !ownFolder(p.data) {
-		for _, name := range []string{"config.json", "state.json", "agent.pid", superviseFile, uninstallMark} {
+		for _, name := range []string{"config.json", "state.json", "agent.pid", superviseFile, uninstallMark, removalFile} {
 			os.Remove(filepath.Join(p.data, name))
 		}
 		os.RemoveAll(filepath.Join(p.data, "update"))

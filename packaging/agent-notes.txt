@@ -1,3 +1,7 @@
-Der Agent für Windows, Linux und Mac kann jetzt KI-Befehle ausführen und schickt die Ausgabe an Bastion. Dafür braucht der Server mindestens Version 0.96.0.
-Der kleine Agent für OPNsense, NAS und Router bekommt keine neuen Funktionen. Skripte führt er nicht aus.
-Sonst ändert sich nichts. Probiere die Version zuerst an einem Testgerät aus.
+Der Agent für Windows arbeitet jetzt mit dem Patchmanagement zusammen. Dafür braucht der Server mindestens Version 0.98.0.
+Gilt für ein Gerät eine aktive Patch-Richtlinie, schaltet der Agent die automatischen Updates von Windows aus und installiert nur, was die Richtlinie freigibt. „Updates für andere Microsoft-Produkte erhalten“ schaltet er dabei ein, das bleibt auch ohne Richtlinie an. Alle fünf Minuten prüft er, ob die automatischen Updates noch aus sind, und schaltet sie sonst wieder aus. Ohne Richtlinie ändert er nichts. Beim Deinstallieren und beim Entfernen der Richtlinie stellt er die automatischen Updates wieder ein wie vorher.
+Vor einem Neustart nach Updates kann er den Benutzer fragen. Das Fenster dafür kommt mit Bastion Connect 1.18.1. Am Knopf zum Verschieben steht die Uhrzeit, bis zu der es reicht.
+Im Log steht jedes Windows-Update mit Anlass und Ergebnis, dazu umgestellte Einstellungen und Neustarts.
+Für Linux, Mac und den kleinen Agent ändert sich nichts. Probiere die Version zuerst an einem Testgerät aus.
+Optionale Updates, Treiber und Firmware meldet er eigens. War ein Update schon installiert, bevor Bastion an der Reihe war, sagt er das jetzt dazu.
+Hat Windows nur einen Teil der Updates installiert, meldet er das als „Teilweise fehlgeschlagen“ und nicht mehr als Erfolg.

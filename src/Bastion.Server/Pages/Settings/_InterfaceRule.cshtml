@@ -2,7 +2,7 @@
 @inherits TextView<TModel>
 @using Bastion.Server.Pages.Settings
 <section class="card set-sec">
-    <header><div><h2>Agent-Fenster anzeigen</h2><span class="explain">Auf dem Mac steht das Symbol in der Menüleiste.</span><p>Benutzer sehen ein Symbol neben der Uhr und können das Fenster öffnen.</p></div><div class="head-actions"><span class="asg-switch"><input type="checkbox" role="switch" name="enabled" value="true" checked="@Model.Rule.Enabled" data-ui-enabled aria-label="Agent-Fenster anzeigen" /><span class="asg-switch-track"></span></span></div></header>
+    <header><div><h2>Agent-Fenster anzeigen</h2><span class="explain">Auf dem Mac steht das Symbol in der Menüleiste.</span><p>Benutzer sehen ein Symbol neben der Uhr und können das Fenster öffnen.</p></div><div class="head-actions"><label class="asg-switch"><input type="checkbox" role="switch" name="enabled" value="true" checked="@Model.Rule.Enabled" data-ui-enabled aria-label="Agent-Fenster anzeigen" /><span class="asg-switch-track"></span></label></div></header>
 </section>
 <div class="set-stack" data-ui-rest>
     <section class="card set-sec">

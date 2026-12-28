@@ -4,7 +4,8 @@
     const root = document.querySelector('[data-api-keys]');
     if (!root) return;
     const { el, iconButton, copy, token } = window.bastionDom;
-    const keys = JSON.parse(document.getElementById('api-keys-data').textContent || '[]');
+    let keys = JSON.parse(document.getElementById('api-keys-data').textContent || '[]');
+    bastionFresh.data('#api-keys-data', next => { keys = next; });
     const dialog = document.getElementById('api-key-dialog'), form = dialog.querySelector('form'), f = form.elements, d = s => dialog.querySelector(s);
     const show = document.getElementById('api-show-dialog'), s = q => show.querySelector(q);
     const Days = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'], Trash = 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3';
@@ -23,12 +24,12 @@
     }
     const fail = (box, text) => { box.textContent = text; box.hidden = !text; };
 
-    document.querySelectorAll('[data-copy-value]').forEach(b => b.addEventListener('click', () => copy(b.dataset.copyValue)));
-    document.querySelectorAll('[data-key-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
+    bastionFresh.each('[data-copy-value]', b => b.addEventListener('click', () => copy(b.dataset.copyValue)));
+    bastionFresh.each('[data-key-close]', b => b.addEventListener('click', () => b.closest('dialog').close()));
 
     // ---- Verbundene Programme umbenennen (ab 0.95.2) ----
     const program = document.getElementById('program-dialog'), pf = program.querySelector('form'), wrong = program.querySelector('[data-program-error]');
-    document.querySelectorAll('[data-program-edit]').forEach(b => b.addEventListener('click', () => {
+    bastionFresh.each('[data-program-edit]', b => b.addEventListener('click', () => {
         pf.reset(); fail(wrong, '');
         program.dataset.id = b.dataset.programEdit;
         pf.elements.name.value = b.dataset.programName;
@@ -85,7 +86,7 @@
         if (!key) f.name.focus();
     }
     document.querySelector('[data-key-new]').addEventListener('click', () => open(null));
-    root.querySelectorAll('[data-key-edit]').forEach(b => b.addEventListener('click', () => open(keys.find(k => k.id === b.dataset.keyEdit))));
+    bastionFresh.each(root, '[data-key-edit]', b => b.addEventListener('click', () => open(keys.find(k => k.id === b.dataset.keyEdit))));
     dialog.addEventListener('close', () => { if (created) location.reload(); });
 
     form.addEventListener('submit', async e => {
@@ -116,7 +117,7 @@
 
     // ---- Anzeigen ----
     let shown = null, timer = 0;
-    root.querySelectorAll('[data-key-show]').forEach(b => b.addEventListener('click', () => {
+    bastionFresh.each(root, '[data-key-show]', b => b.addEventListener('click', () => {
         shown = b.dataset.keyShow;
         show.querySelector('form').reset(); fail(s('[data-show-error]'), '');
         s('#api-show-title').textContent = b.dataset.keyName;

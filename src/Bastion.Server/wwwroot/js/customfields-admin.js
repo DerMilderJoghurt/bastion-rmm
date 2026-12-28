@@ -3,6 +3,7 @@
     'use strict';
     const read = s => JSON.parse(document.querySelector(s).textContent);
     let data = read('[data-cfa-data]');
+    bastionFresh.data('[data-cfa-data]', d => { data = d; draw(); });
     const { types, colors } = read('[data-cfa-static]');
     const el = (tag, cls, ...kids) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids.filter(k => k != null && k !== false)); return e; };
     const svg = d => { const x = el('span'); x.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" /></svg>`; return x.firstChild; };

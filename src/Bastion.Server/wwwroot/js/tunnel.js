@@ -39,7 +39,7 @@
         const body = new URLSearchParams({ t: token, __RequestVerificationToken: csrf });
         navigator.sendBeacon?.(`/devices/${device}/tunnel?handler=Close`, body);
     };
-    root.querySelectorAll('[data-tunnel-end]').forEach(b => b.addEventListener('click', async () => {
+    bastionFresh.each(root, '[data-tunnel-end]', b => b.addEventListener('click', async () => {
         b.disabled = true;
         const body = new URLSearchParams({ t: b.dataset.tunnelEnd, __RequestVerificationToken: csrf });
         const ok = await fetch(`/devices/${device}/tunnel?handler=Close`, { method: 'POST', body }).then(r => r.ok, () => false);

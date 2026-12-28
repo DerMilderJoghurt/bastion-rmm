@@ -1,0 +1,15 @@
+@model Bastion.Server.Assignments.PatchAction.Form
+@inherits TextView<TModel>
+@using Bastion.Server.Patching
+@if (Model.All.Count == 0)
+{
+    <p class="muted">Es ist noch keine Patch-Richtlinie angelegt. Das geht unter Automation, „Patchmanagement“.</p>
+}
+<div class="bl-choice">
+    @foreach (var policy in Model.All)
+    {
+        <label><input type="radio" name="patchPolicy" value="@policy.Id" checked="@(policy.Id == Model.Chosen)" />
+            <span><strong>@Data(policy.Name)</strong><small>@(!policy.Enabled ? "Ausgeschaltet" : policy.Mode == PatchRules.Patch ? PatchRules.ScheduleText(policy) : PatchRules.Label(PatchRules.Modes, policy.Mode))</small></span></label>
+    }
+</div>
+<p class="muted fine">Treffen mehrere Richtlinien ein Gerät, gilt die mit der höheren Priorität.</p>

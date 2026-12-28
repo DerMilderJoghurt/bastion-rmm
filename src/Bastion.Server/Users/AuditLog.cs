@@ -18,6 +18,9 @@ public sealed class AuditLog(BastionDbContext db, IHttpContextAccessor http, Tim
     /// <summary>Wer gerade handelt, ohne Anfrage der Server selbst.</summary>
     public string Actor => http.HttpContext?.User.Identity?.Name is { Length: > 0 } name ? name : SystemActor;
 
+    /// <summary>Id dazu, null = der Server selbst.</summary>
+    public Guid? UserId => UserAccess.GetUserId(http.HttpContext?.User);
+
     private readonly List<AuditChange> _next = [];
 
     /// <summary>Alter und neuer Wert für den nächsten Eintrag. Nur nötig, wo <see cref="AuditChanges"/> es nicht von selbst sieht, etwa bei Einstellungen.</summary>

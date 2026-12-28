@@ -435,7 +435,8 @@
         return !feeds.complete && feeds.enabled || feeds.waiting > 0;
     }
     let timer = 0;
-    const again = (ms) => { clearTimeout(timer); timer = setTimeout(() => document.hidden || document.querySelector('dialog[open]') ? again(ms) : load(true), ms); };
+    const job = bastionFresh.every(() => load(true), { seconds: 30 });
+    const again = ms => { clearTimeout(timer); timer = setTimeout(job.now, ms); };
 
     const Key = 'bastion.vuln.' + (device ? 'device' : customer ? 'customer' : 'all');
     const state = { view: '', q: '', customer: '', tags: [], severity: '', epss: '', kind: '', update: '', unfixed: false, sort: 'severity' };
@@ -462,8 +463,11 @@
         try {
             const next = await get('Data', { customer: customer || state.customer, tags: state.tags, severity: state.severity, epss: state.epss, kind: state.kind, unfixed: state.unfixed, q: state.q.trim() });
             if (mine !== round) return;
+            const same = bastionFresh.same(root, next);
             data = next;
             const busy = notice(data.feeds);
+            if (busy || data.scanning) again(data.scanning ? 3000 : 8000); else clearTimeout(timer);
+            if (same && quiet === true) return;
             $('summary').replaceChildren(`${many(data.total.total, 'verschiedene CVE', 'verschiedene CVEs')}${data.total.findings > data.total.total ? ` (${N(data.total.findings)} Funde)` : ''} · ${N(data.rows.length)} von ${many(data.devices, 'Gerät', 'Geräten')} betroffen` + (data.feeds.updated ? ` · Datenstand ${stamp(data.feeds.updated)}` : '')
                 + (data.scanning - data.running > 0 ? ` · ${many(data.scanning - data.running, 'Gerät wartet', 'Geräte warten')} auf den Scan` : '') + (data.pending ? ` · ${many(data.pending, 'Gerät wartet', 'Geräte warten')} auf Verbindung` : ''),
                 ...missing(), ...rest(data.missing, 'noch nicht geprüft', 'Noch nicht geprüft'), ...rest(data.failed, 'mit fehlgeschlagenem Scan', 'Letzter Scan fehlgeschlagen'));
@@ -473,8 +477,7 @@
             $('progress').replaceChildren(...(data.scanning ? bar(data.running || data.done ? data.percent : null, sum > 1 ? `${N(data.done)} von ${many(sum, 'Gerät', 'Geräten')} fertig` : data.running ? 'Scan läuft' : 'Scan startet gleich') : []));
             $('hidden-text').textContent = `Ausgeblendet (${N(data.hidden)})`;
             render();
-            if (busy || data.scanning) again(data.scanning ? 3000 : 8000); else clearTimeout(timer);
-        } catch (e) { if (mine === round && !quiet) { $('summary').textContent = e.message; } }
+        } catch (e) { if (quiet === true) return false; if (mine === round && !quiet) { $('summary').textContent = e.message; } }
     }
     /** Wo „Schwachstellen anzeigen“ aus ist, zählt nichts mit. Dass dort Geräte fehlen, steht trotzdem da. */
     function missing() {
@@ -618,14 +621,16 @@
         return card;
     }
     /** Karte auf- und zuklappen, Inhalt erst beim Öffnen laden. */
+    // Beim Neuzeichnen steht in aufgeklappten Karten der letzte Stand, bis der neue da ist.
+    const filled = new Map();
     function folding(card, head, caret, set, id, fill) {
         const toggle = async () => {
             const on = card.classList.toggle('open');
             head.setAttribute('aria-expanded', on); caret.replaceChildren(icon(on ? I.up : I.down));
             if (!on) { set.delete(id); card.querySelector(':scope > .vuln-list')?.remove(); return; }
             set.add(id);
-            const box = el('div', 'vuln-list', el('p', 'muted empty flat', 'Lade …')); card.append(box);
-            try { await fill(box); } catch (e) { box.replaceChildren(el('p', 'muted empty flat', e.message)); }
+            const box = el('div', 'vuln-list', ...filled.get(id) ?? [el('p', 'muted empty flat', 'Lade …')]); card.append(box);
+            try { await fill(box); filled.set(id, [...box.childNodes]); } catch (e) { box.replaceChildren(el('p', 'muted empty flat', e.message)); }
         };
         head.tabIndex = 0; head.setAttribute('role', 'button'); head.setAttribute('aria-expanded', 'false');
         head.addEventListener('click', toggle);
@@ -663,9 +668,12 @@
             const mine = ++round;
             const next = await get('Device', { id: device, unfixed: state.unfixed, q: state.q.trim(), severity: state.severity, epss: state.epss, kind: state.kind, update: state.update });
             if (mine !== round) return;
+            const same = bastionFresh.same(root, next);
             data = next;
             const s = data.state, waiting = s?.requestedUtc || data.progress;
             const busy = notice(data.feeds, [s?.unsupported, s?.error].filter(Boolean));
+            if (waiting && data.online || busy) again(waiting ? 2000 : 8000); else clearTimeout(timer);
+            if (same && quiet === true) return;
             const p = data.progress;
             $('progress').hidden = !p;
             $('progress').replaceChildren(...(p ? bar(p.percent, p.step || 'Scan läuft', p.about) : []));
@@ -676,8 +684,7 @@
             views.find(v => v.dataset.view === 'history').textContent = `Verlauf (${N(data.history)})`;
             views.find(v => v.dataset.view === 'hidden').textContent = `Ausgeblendet (${N(data.hidden)})`;
             if (!quiet || state.view === 'now') render();
-            if (waiting && data.online || busy) again(waiting ? 2000 : 8000); else clearTimeout(timer);
-        } catch (e) { if (!quiet) $('state').textContent = e.message; }
+        } catch (e) { if (quiet === true) return false; $('state').textContent = e.message; }
     }
     /** Wann der nächste Scan kommt und was er auslässt. */
     function planLine(waiting) {

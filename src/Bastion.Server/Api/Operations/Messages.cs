@@ -18,6 +18,8 @@ public static partial class Operations
 
         Route("GET", "/chats", "list_chats", TagChat, "Chats mit Benutzern", "/api/chat/list").Needs(P.ChatView).About("tab", "open, mine oder done."),
         Route("GET", "/chats/unread", "unread_chats", TagChat, "Zahl der ungelesenen Nachrichten", "/api/chat/count").Needs(P.ChatView),
+        Route("GET", "/chats/targets", "find_chat_partner", TagChat, "Mit wem sich ein neuer Chat beginnen lässt, gesucht nach Kunde, Standort, Gerät, Benutzer, Ansprechpartner oder Telefonnummer", "/api/chat/targets").Needs(P.ChatWrite)
+            .Hint("Mit „device“ und „account“ aus einer Zeile beginnt „send_chat_message“ den Chat. Gibt es schon einen, steht seine Id in „chat“.").About("q", "Suchtext. Jedes Wort muss passen, auch Tag, Notiz, Seriennummer und IP zählen.").About("online", "true = nur wer gerade am Gerät angemeldet ist.").About("lists", "true = dazu alle Kunden und Standorte für die Auswahl."),
         Route("GET", "/chats/{id}", "get_chat", TagChat, "Ein Chat mit seinen Nachrichten", "/api/chat/{id:guid}").Needs(P.ChatView).Hide("open").About("before", "Ältere Nachrichten vor dieser Id."),
         Route("GET", "/devices/{id}/chat", "device_chat", TagChat, "Mit wem sich an einem Gerät schreiben lässt", "/api/chat/device/{id:guid}").Needs(P.ChatView),
         Route("POST", "/chats/messages", "send_chat_message", TagChat, "Chat-Nachricht schreiben", "/api/chat/send").Needs(P.ChatWrite).Hint("Entweder „chat“ oder „device“ mit „account“. „id“ ist eine selbst gewählte neue GUID, damit dieselbe Nachricht nicht zweimal ankommt."),

@@ -1,0 +1,41 @@
+@using Bastion.Server.Agents
+@model Bastion.Server.Customers.DeletionPreview
+@{
+    // Hinweis auf der Seite eines Kunden oder Standorts, der gelöscht wird (ab 0.98.0).
+    var p = Model.Place;
+    var agents = Model.Waiting;
+    var since = p.RequestedUtc?.ToLocalTime().ToString("dd.MM.yyyy, HH:mm");
+    var days = (int)Math.Round(Context.RequestServices.GetRequiredService<Microsoft.Extensions.Options.IOptions<Bastion.Server.BastionOptions>>().Value.RemovalGracePeriod.TotalDays);
+}
+<div class="notice warn-box place-deletion" data-gone="@(p.IsSite && !p.ByCustomer ? $"/customers/{p.CustomerId}?tab=sites" : "/customers")">
+    <strong>Wird gelöscht.</strong> @(string.IsNullOrEmpty(p.By) ? $"Vorgemerkt am {since}." : $"Vorgemerkt am {since} von {p.By}.")
+    @if (p.ByCustomer)
+    {
+        <p>Der ganze Kunde wird gelöscht und dieser Standort mit ihm. <a href="/customers/@p.CustomerId">Auf der Seite des Kunden abbrechen</a></p>
+    }
+    else
+    {
+        <p>@(p.IsSite ? "Der Standort verschwindet, sobald alle Agents darin weg sind." : "Der Kunde verschwindet, sobald alle Agents darin weg sind.") @($"Meldet sich ein Gerät {days} Tage lang nicht, wartet Bastion nicht länger darauf.") @("Sein Agent deinstalliert sich trotzdem, sobald er sich wieder meldet.")</p>
+    }
+    @if (agents.Count > 0)
+    {
+        <p>@(agents.Count == 1 ? "1 Gerät ist noch da:" : $"{agents.Count} Geräte sind noch da:")</p>
+        <ul class="place-devices" tabindex="0">
+            @foreach (var d in agents)
+            {
+                <li data-fresh-key="@d.Id"><span class="place-device"><a href="/devices/@d.Id">@Data(d.Name)</a>@if (!p.IsSite && d.Site.Length > 0) { <span class="muted"> · @Data(d.Site)</span> }</span>
+                    @if (!d.Online) { <span class="status offline">Offline</span> }
+                    @if (d.State is { } s) { <span class="status removing @s.Key" tabindex="0" data-tip="@s.Tip">@s.Label</span> }
+                    else { <span class="status removing failed" tabindex="0" data-tip="Für dieses Gerät ist keine Deinstallation angefordert. Lösche den Eintrag noch einmal, dann geht der Auftrag hinaus.">Nicht vorgemerkt</span> }
+                </li>
+            }
+        </ul>
+    }
+    @if (!p.ByCustomer && Model.Denied is null)
+    {
+        <div class="removal-actions">
+            <form method="post" action="@p.Url?handler=CancelDelete">@Html.AntiForgeryToken()<button type="submit" class="button secondary">Löschen abbrechen</button></form>
+            <form method="post" action="@p.Url?handler=Delete" data-place-delete="now">@Html.AntiForgeryToken()<button type="submit" class="button danger">Sofort löschen</button></form>
+        </div>
+    }
+</div>

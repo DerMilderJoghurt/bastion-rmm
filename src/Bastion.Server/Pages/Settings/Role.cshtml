@@ -24,8 +24,8 @@
         </section>
         <section class="panel">
             <h2>Benutzer mit dieser Rolle (@Model.Members.Count)</h2>
-            @if (Model.Members.Count == 0) { <p class="muted">Noch keine. Die Rolle vergibst du unter <a href="/users">Benutzer</a>.</p> }
-            else { <ul class="role-members">@foreach (var (id, label) in Model.Members) { <li><a href="/users/@id">@label</a></li> }</ul> }
+            @if (Model.Members.Count == 0) { <p class="muted">Noch keine. Die Rolle vergibst du unter <a href="/settings/users">Benutzer</a>.</p> }
+            else { <ul class="role-members">@foreach (var (id, label) in Model.Members) { <li><a href="/settings/users/@id">@label</a></li> }</ul> }
         </section>
     </div>
 </div>

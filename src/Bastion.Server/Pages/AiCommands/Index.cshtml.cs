@@ -118,12 +118,12 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, AiCom
         var guard = CommandGuard.Of(HttpContext);
         // Hat jemand den Befehl nach dem Plan geändert, läuft er nicht.
         if (guard is not null && guard.Stamp != order.Stamp) return Answer(false, "Der KI-Befehl wurde inzwischen geändert. Es ist nichts passiert.");
-        // Über die REST-API kann niemand zustimmen, und der Schalter „Änderungen ohne Plan“ gilt hier nicht.
+        // Über die REST-API kann niemand zustimmen, und der Schalter „Änderungen ohne Plan“ gilt nur im MCP-Server. Der setzt „Confirmed“.
         if (commands.ByKey && order.Changes && guard is not { Confirmed: true }) return Answer(false, "Dieser KI-Befehl ändert etwas. Er läuft nur nach einem Plan im MCP-Server, dem der Benutzer zugestimmt hat.");
         return await StartAsync(order, wait, ct);
     }
 
-    /// <summary>Eigenes Skript eines KI-Programms. Es läuft nur aus einem Plan, dem der Benutzer zugestimmt hat. In der Oberfläche gibt es dafür die Shell.</summary>
+    /// <summary>Eigenes Skript eines KI-Programms. Es läuft nur über den MCP-Server: aus einem Plan, dem der Benutzer zugestimmt hat, oder wenn der Zugang ohne Plan ändern darf. In der Oberfläche gibt es dafür die Shell.</summary>
     public async Task<IActionResult> OnPostScriptAsync(Guid agent, string? title, string? script, string? shell, int? seconds, int? wait, CancellationToken ct)
     {
         var (order, problem) = await commands.ScriptAsync(agent, title, shell, script, seconds, ct);

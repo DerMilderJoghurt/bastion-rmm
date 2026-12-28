@@ -143,7 +143,7 @@
         }
         begin();
     }
-    document.querySelectorAll('[data-cf-import]').forEach(b => b.addEventListener('click', importCsv));
+    bastionFresh.each('[data-cf-import]', b => b.addEventListener('click', importCsv));
 
     // ---- Ein Feld bei mehreren Geräten ----
     /** devices = [{ id, name }] aus der Geräteliste. */

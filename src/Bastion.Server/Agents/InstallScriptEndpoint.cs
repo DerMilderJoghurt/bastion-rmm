@@ -43,7 +43,7 @@ public static class InstallScriptEndpoint
             return Results.NotFound();
         }
         http.Response.Headers.CacheControl = "no-store";
-        if (ext == "list") return Results.Text(InstallScripts.List(InstallTokens.Status(entity, time.GetUtcNow()), Packages(os, PublicServerUrl.Resolve(options, http.Request).Url, releases, links)), "text/plain; charset=utf-8");
+        if (ext == "list") return Results.Text(InstallScripts.List(await PlaceDeletion.BlockedAsync(db, null, entity.SiteId, ct) is null ? InstallTokens.Status(entity, time.GetUtcNow()) : "revoked", Packages(os, PublicServerUrl.Resolve(options, http.Request).Url, releases, links)), "text/plain; charset=utf-8");
         var site = await db.Sites.AsNoTracking().Include(s => s.Customer).FirstAsync(s => s.Id == entity.SiteId, ct);
         var serverUrl = PublicServerUrl.Resolve(options, http.Request).Url;
         var script = Build(entity, os, token, $"{site.Customer?.Name} · {site.Name}", serverUrl, certificates);

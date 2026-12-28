@@ -238,16 +238,19 @@
     const groupQuery = extra => query({ q: f('q'), sub: f('sub'), ...order(), cols: Object.keys(state.cols).length ? JSON.stringify(state.cols) : '', ...extra });
     const idOf = g => (g.key + '\n' + (section === 'software' ? g.sub : '')).toLowerCase();
     let run = 0;
-    async function load() {
-        const mine = ++run;
-        marks();
-        if (!body.children.length) message('Wird geladen …');
-        body.classList.add('inf-busy');
+    async function load(silent) {
+        const mine = ++run, quiet = silent === true;
+        if (!quiet) {
+            marks();
+            if (!body.children.length) message('Wird geladen …');
+            body.classList.add('inf-busy');
+        }
         let data;
         try {
             if (!grouped) {
                 data = await get('Rows', query({}));
-                if (mine !== run) return;
+                if (mine !== run || quiet && (bastionFresh.busy() || bastionFresh.same(root, data))) return;
+                if (!quiet) bastionFresh.same(root, data);
                 rows = data.rows; custom(data.custom);
                 if (!bulk && canDrop()) {
                     if (!head.querySelector('th.sel')) buildHead();
@@ -258,15 +261,21 @@
                 render(); missing(data.missing); return;
             }
             data = await get('Groups', groupQuery({ p: page, per: per.value }));
-            if (mine !== run) return;
+            if (mine !== run || quiet && bastionFresh.busy()) return;
+            const same = bastionFresh.same(root, data);
+            // Aufgeklappte Einträge bleiben stehen, bis ihre Geräte neu da sind.
+            if (quiet) for (const more of body.querySelectorAll('.inf-more:not([hidden])')) { if (same) details(more.group, more.firstChild, true); else kept.set(idOf(more.group), more.firstChild); }
+            if (same && quiet) return;
             if (!data.items.length && page > 1) { page = 1; return load(); }
-        } catch { if (mine === run) { message('Die Liste konnte nicht geladen werden.'); footer(0, 0); } return; }
+        } catch { if (quiet) return false; if (mine === run) { message('Die Liste konnte nicht geladen werden.'); footer(0, 0); } return; }
         finally { if (mine === run) body.classList.remove('inf-busy'); }
         if (!data.items.length) message(f('q') || f('sub') || f('customer') || f('tag') || f('platform') || Object.keys(state.cols).length ? 'Nichts gefunden für diese Filter.' : 'Noch nichts im Inventar.');
         else body.replaceChildren(...data.items.flatMap(groupRow));
+        kept.clear();
         footer(data.total, data.items.length);
         colFilter.draw(data.total, null);
     }
+    const kept = new Map();
     // ---- Geräte, die zu einem Bereich nichts gemeldet haben (ab 0.71.0) ----
     function missing(list) {
         const box = $('[data-inf-missing]');
@@ -306,21 +315,22 @@
             else td.append(el('span', 'count-badge inf-count' + (k === 'devices' ? ' brand' : ''), g[k].toLocaleString(bastionLang.numbers)));
             tr.append(td);
         }
-        const more = el('tr', 'inf-more'), cell = el('td'); cell.colSpan = width(); more.append(cell);
+        const more = el('tr', 'inf-more'), old = kept.get(id), cell = old ?? el('td'); cell.colSpan = width(); more.append(cell); more.group = g;
         const show = on => {
             more.hidden = !on; tr.classList.toggle('open', on); caret.setAttribute('aria-expanded', String(on));
             on ? open.add(id) : open.delete(id);
-            if (on && !cell.children.length) details(g, cell);
+            if (on && !cell.children.length) details(g, cell); else if (old && on) details(g, cell, true);
         };
         tr.addEventListener('click', e => { if (!e.target.closest('a') && !String(getSelection())) show(more.hidden); });
         show(open.has(id));
         return [tr, more];
     }
-    async function details(g, cell) {
-        cell.replaceChildren(el('p', 'muted fine', 'Wird geladen …'));
+    async function details(g, cell, quiet) {
+        if (!quiet) cell.replaceChildren(el('p', 'muted fine', 'Wird geladen …'));
         let list;
         try { list = await get('Devices', query({ key: g.key, sub: section === 'software' ? g.sub : '' })); }
-        catch { cell.replaceChildren(el('p', 'muted fine', 'Die Geräte konnten nicht geladen werden.')); return; }
+        catch { if (!quiet) cell.replaceChildren(el('p', 'muted fine', 'Die Geräte konnten nicht geladen werden.')); return; }
+        if (bastionFresh.same(cell, list) && quiet) return;
         const box = el('div', 'inf-detail'), table = el('table', 'devices inf-sub'), tbody = el('tbody');
         table.dataset.cols = 'infra-devices-' + section;
         let version = null;
@@ -615,4 +625,5 @@
     setupCreate();
     buildHead();
     load();
+    bastionFresh.every(() => load(true), { seconds: 30 });
 })();

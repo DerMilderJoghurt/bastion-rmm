@@ -10,6 +10,8 @@ public static class PendingUpdates
     public const int MaxSoftware = 500;
     /// <summary>Höchstens so viele Windows-Updates gehen ins Inventar.</summary>
     public const int MaxSystem = 200;
+    /// <summary>Kennung, die Microsoft der Klasse „Treiber“ gibt.</summary>
+    public const string DriverId = "ebfc1fc5-71a4-4f7b-9aca-3b9a503104a0";
 
     /// <summary>Programme aus winget, Homebrew, Erweiterungen, Snap, Flatpak und Microsoft AutoUpdate sowie Office mit neuerer Version, ohne Paketverwaltung des Systems.</summary>
     public static List<AppVersionDto> Software(IEnumerable<AppVersionDto> apps)
@@ -36,9 +38,10 @@ public static class PendingUpdates
             AppUpdates = windows ? software.Count : old.AppUpdates,
             OsUpdates = state.ScannedUtc is null ? old.OsUpdates : system.Count,
             OsUpdateList = windows && state.ScannedUtc is not null ? system.Take(MaxSystem).ToList() : old.OsUpdateList,
+            OptionalUpdates = windows && state.ScannedUtc is not null ? state.Optional?.Take(MaxSystem).ToList() : old.OptionalUpdates,
         };
         return result.AppUpdates == old.AppUpdates && result.OsUpdates == old.OsUpdates
-            && Same(result.AppUpdateList, old.AppUpdateList) && Same(result.OsUpdateList, old.OsUpdateList) ? null : result;
+            && Same(result.AppUpdateList, old.AppUpdateList) && Same(result.OsUpdateList, old.OsUpdateList) && Same(result.OptionalUpdates, old.OptionalUpdates) ? null : result;
     }
 
     /// <summary>
@@ -52,6 +55,8 @@ public static class PendingUpdates
             AppUpdates = reported.AppUpdates ?? stored.AppUpdates,
             OsUpdates = reported.OsUpdates ?? stored.OsUpdates,
             OsUpdateList = reported.OsUpdateList ?? stored.OsUpdateList,
+            // Hat der Agent gesucht, gilt sein Stand, auch wenn es keine optionalen mehr gibt.
+            OptionalUpdates = reported.OptionalUpdates ?? (reported.OsUpdateList is null ? stored.OptionalUpdates : null),
         };
 
     private static bool Same<T>(IReadOnlyList<T>? a, IReadOnlyList<T>? b) => a is null || b is null ? a is null && b is null : a.SequenceEqual(b);

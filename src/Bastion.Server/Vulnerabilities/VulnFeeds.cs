@@ -103,7 +103,9 @@ public sealed class VulnFeeds(IServiceScopeFactory scopes, IHttpClientFactory ht
             await Task.Delay(TimeSpan.FromSeconds(20), time, stoppingToken);
             while (true)
             {
-                if (_enabled && (_hours > 0 || _force)) await RoundAsync(stoppingToken);
+                // Ist die Datenbank mitten im Abruf weg, darf das nicht den ganzen Server beenden (bis 0.97.2 war das so).
+                try { if (_enabled && (_hours > 0 || _force)) await RoundAsync(stoppingToken); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogWarning(ex, "Schwachstellen: Abruf abgebrochen, Bastion versucht es später wieder"); }
                 await _wake.WaitAsync(Check, stoppingToken);
             }
         }

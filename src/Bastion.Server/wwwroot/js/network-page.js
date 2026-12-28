@@ -1,4 +1,4 @@
-// Seite eines Netzwerkgeräts (ab 0.66.0): Werte nachladen und „Jetzt aktualisieren“.
+// Seite eines Netzwerkgeräts (ab 0.66.0): Steuerung und „Jetzt aktualisieren“.
 (() => {
     'use strict';
     const page = document.querySelector('[data-net-page]');
@@ -6,22 +6,7 @@
     const $ = s => page.querySelector(s), base = location.pathname;
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
-    // ---- Werte alle 30 Sekunden erneuern, ohne die Seite neu zu laden ----
-    async function reload() {
-        try {
-            const r = await fetch(`${base}?live=true`, { cache: 'no-store' });
-            if (!r.ok || r.redirected) return;
-            const fresh = new DOMParser().parseFromString(await r.text(), 'text/html');
-            const parts = [...page.querySelectorAll('[data-live]')], next = name => fresh.querySelector(`[data-live="${name}"]`);
-            // Mit den ersten Daten kommen ganze Bereiche dazu, dafür braucht es die Seite neu.
-            if (fresh.querySelectorAll('[data-live]').length !== parts.length || (fresh.querySelector('[data-net-traffic]')?.hidden === false && $('[data-net-traffic]')?.hidden)) { location.reload(); return; }
-            for (const part of parts) { const n = next(part.dataset.live); if (part.innerHTML !== n.innerHTML) part.innerHTML = n.innerHTML; }
-        } catch { /* nächster Versuch in 30 Sekunden */ }
-    }
-    const busy = () => document.hidden || running || document.querySelector('dialog[open], details.menu[open]') || $('[data-notes-form]')?.hidden === false || document.activeElement?.matches('input, textarea');
-    setInterval(() => { if (!busy()) { reload(); window.bastionTraffic?.(); } }, 30000);
-
-    document.querySelectorAll('[data-open-dialog]').forEach(b => b.addEventListener('click', () => document.getElementById(b.dataset.openDialog)?.showModal()));
+    bastionFresh.each('[data-open-dialog]', b => b.addEventListener('click', () => document.getElementById(b.dataset.openDialog)?.showModal()));
 
     $('[data-net-refresh]').addEventListener('click', async e => {
         const b = e.currentTarget, body = new URLSearchParams({ __RequestVerificationToken: $('input[name="__RequestVerificationToken"]').value });
@@ -33,7 +18,7 @@
             r = res.ok && !res.redirected ? await res.json() : { ok: false, message: `Fehler ${res.status}` };
         } catch { r = { ok: false, message: 'Bastion ist nicht erreichbar.' }; }
         window.bastionToast(r.message, r.ok ? 'ok' : 'error');
-        await reload();
+        await bastionFresh.now();
         await window.bastionTraffic?.();
         b.disabled = false;
         b.classList.remove('busy');
@@ -87,7 +72,7 @@
             let r = await send('Control', values);
             if (r.state === 'confirm') r = await confirmed(r);
             window.bastionToast(r.message, r.state === 'done' ? 'ok' : 'error');
-            await reload();
+            await bastionFresh.now();
         } finally {
             running = false;
             button.disabled = false;
@@ -110,7 +95,7 @@
         box.querySelector('input').disabled = box.hidden;
     }
     $('[data-forward-target]')?.addEventListener('change', () => { target(); if (!$('[data-forward-ip]').hidden) $('[data-forward-ip] input').focus(); });
-    page.querySelectorAll('[data-router-form]').forEach(d => {
+    bastionFresh.each(page, '[data-router-form]', d => {
         d.querySelectorAll('[data-net-close]').forEach(b => b.addEventListener('click', () => d.close()));
         d.querySelector('form').addEventListener('submit', e => {
             e.preventDefault();
@@ -140,6 +125,6 @@
         word.addEventListener('input', () => { dialog.querySelector('[type=submit]').disabled = word.value.trim().toLowerCase() !== word.dataset.netWord.toLowerCase(); });
     }
 
-    // Frisch angelegt läuft die erste Abfrage noch: nicht erst nach 30 Sekunden nachsehen.
-    if ($('[data-live="status"] .status.unknown')) for (const s of [4, 12]) setTimeout(() => { if (!busy()) reload(); }, s * 1000);
+    // Frisch angelegt läuft die erste Abfrage noch: gleich nachsehen.
+    if ($('[data-live="status"] .status.unknown')) for (const s of [4, 12]) setTimeout(bastionFresh.soon, s * 1000);
 })();

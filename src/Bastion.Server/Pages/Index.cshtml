@@ -20,7 +20,7 @@
     </div>
 }
 
-<section class="dev-top" data-devices data-can="@can">
+<section class="dev-top" data-fresh="own" data-devices data-can="@can">
     <h1 class="dev-title">Geräte</h1>
     <div class="dev-row">
         <p class="summary" data-dev-summary>@Model.Devices.Count(d => d.Online) von @Model.Devices.Count online</p>
@@ -168,8 +168,8 @@
             <label class="check"><input type="checkbox" name="uninstall" value="true" checked /> Agent auf den Geräten deinstallieren</label>
         }
         <p class="fine muted">Ohne Deinstallation bleibt der Agent installiert und meldet sich neu an, solange er läuft. Netzwerkgeräte haben keinen Agent und werden nur aus Bastion entfernt.</p>
-        <label class="confirm">Zum Bestätigen „@Bastion.Server.Pages.Devices.DetailsModel.ConfirmWord“ eintippen
-            <input name="confirm" autocomplete="off" spellcheck="false" placeholder="@Bastion.Server.Pages.Devices.DetailsModel.ConfirmWord" data-confirm-word="@Bastion.Server.Pages.Devices.DetailsModel.ConfirmWord" />
+        <label class="confirm">Zum Bestätigen „@Bastion.Server.Pages.Devices.DetailsModel.ShownWord“ eintippen
+            <input name="confirm" autocomplete="off" spellcheck="false" placeholder="@Bastion.Server.Pages.Devices.DetailsModel.ShownWord" data-confirm-word="@Bastion.Server.Pages.Devices.DetailsModel.ShownWord" />
         </label>
         <div class="modal-actions"><button type="button" class="button secondary" data-close-dialog>Abbrechen</button><button type="submit" class="button danger-solid" disabled data-remove-submit>Endgültig entfernen</button></div>
     </form>

@@ -40,7 +40,7 @@
 
     // ---- Gruppen ----
     const closed = new Set(store.get('bastion.nav.closed', []));
-    document.querySelectorAll('[data-nav-group]').forEach(group => {
+    bastionFresh.each('[data-nav-group]', group => {
         const key = group.dataset.navGroup, btn = group.querySelector('[data-nav-group-toggle]');
         // Gruppe mit der aktiven Seite bleibt offen.
         const apply = () => {
@@ -57,6 +57,23 @@
             else apply();
         });
     });
+
+    // ---- Die Leiste bleibt beim Seitenwechsel, wo sie war, und der offene Eintrag ist immer zu sehen (ab 0.98.0) ----
+    const list = document.querySelector('.side-nav');
+    if (list) {
+        const show = () => {
+            const a = list.querySelector('a.active');
+            if (!a) return;
+            const box = list.getBoundingClientRect(), at = a.getBoundingClientRect(), air = 32;
+            if (at.top < box.top + air) list.scrollTop -= box.top + air - at.top;
+            else if (at.bottom > box.bottom - air) list.scrollTop += at.bottom - box.bottom + air;
+        };
+        try { list.scrollTop = Number(sessionStorage.getItem('bastion.nav.top')) || 0; } catch { }
+        show();
+        // Die zuletzt verwendeten Geräte kommen erst weiter unten dazu, die Stelle von vorhin gibt es vorher noch nicht.
+        queueMicrotask(() => { try { list.scrollTop = Number(sessionStorage.getItem('bastion.nav.top')) || 0; } catch { } show(); });
+        list.addEventListener('scroll', () => { try { sessionStorage.setItem('bastion.nav.top', String(Math.round(list.scrollTop))); } catch { } }, { passive: true });
+    }
 
     // ---- Zuletzt verwendete Geräte (ab 0.39.0 im Benutzerprofil, auf jedem Rechner gleich) ----
     const recentBox = document.querySelector('[data-recent]');
@@ -153,6 +170,7 @@
         }));
     }
     renderRecent();
+    bastionFresh.on('[data-recent]', box => { recent = JSON.parse(box.dataset.items || '[]'); renderRecent(); });
 
     // ---- Dialog „Agent installieren“ ----
     const dialog = document.querySelector('[data-install-dialog]');
@@ -336,7 +354,7 @@
 // Ein Klick im Menü öffnet die Seite ohne Filter, die Sortierung bleibt (Geräte seit 0.41, alle Seiten seit 0.76). Dasselbe gilt für Kacheln im Cockpit:
 // Was dahinter steht, ist die ganze Liste oder der Filter im Link, nie der von neulich.
 for (const kind of ['click', 'auxclick']) document.addEventListener(kind, e => {
-    const a = e.target.closest('.side-nav a[href], a.brand[href], a.ctile-title[href], a.cockpit-banner[href]');
+    const a = e.target.closest('.sidebar a[href], a.ctile-title[href], a.cockpit-banner[href]');
     if (!a || e.button > 1) return;
     const path = new URL(a.href).pathname, user = document.body.dataset.user || '';
     const keep = (store, key, fields) => {

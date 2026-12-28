@@ -6,7 +6,7 @@
     const { el, button, call } = window.bastionDom, $ = s => root.querySelector(s), Pick = window.bastionPick, Show = window.bastionInstallError;
     const search = $('[data-ie-search]'), customer = $('[data-ie-customer]'), action = $('[data-ie-action]'), fixed = $('[data-ie-fixed]');
     const Key = 'bastion.ie.state', PerGroup = 20;
-    let view = JSON.parse(document.getElementById('ie-data').textContent), by = 'program', timer;
+    let view = JSON.parse(document.getElementById('ie-data').textContent), by = 'program';
     const expanded = new Set(), all = new Set();
     /** Laufende neue Versuche: Gerät, Aktion und Paket → seit wann. */
     const running = new Map();
@@ -74,8 +74,6 @@
             td.colSpan = 6; t.body.append(el('tr', null, td));
         }
         t.host.scrollTop = top;
-        clearTimeout(timer);
-        timer = setTimeout(refresh, running.size || view.rows.some(r => r.queue) ? 5000 : 30000);
     }
 
     function line(g) {
@@ -134,17 +132,18 @@
         refresh();
     }
 
-    async function refresh() {
-        clearTimeout(timer);
-        if (!document.hidden) {
-            try { view = await call('?handler=Data'); } catch { }
-            // Fertig ist ein neuer Versuch, wenn der alte Fehler behoben ist oder ein neuer dazukam.
-            for (const [key, since] of running) {
-                const rows = view.rows.filter(r => step(r) === key);
-                if (!rows.some(r => !r.fixed) || rows.some(r => !r.fixed && new Date(r.at) > since) || Date.now() - since > 30 * 60000) running.delete(key);
-            }
+    async function refresh(quiet) {
+        let next;
+        try { next = await call('?handler=Data'); } catch { return false; }
+        const own = quiet === true, before = running.size;
+        if (own && bastionFresh.busy()) return;
+        view = next;
+        // Fertig ist ein neuer Versuch, wenn der alte Fehler behoben ist oder ein neuer dazukam.
+        for (const [key, since] of running) {
+            const rows = view.rows.filter(r => step(r) === key);
+            if (!rows.some(r => !r.fixed) || rows.some(r => !r.fixed && new Date(r.at) > since) || Date.now() - since > 30 * 60000) running.delete(key);
         }
-        if (root.querySelector('.th-filter[aria-expanded="true"]')) timer = setTimeout(refresh, 5000); else render();
+        if (!bastionFresh.same('install-errors', next) || !own || running.size !== before) render();
     }
 
     customer.append(...view.customers.map(c => new Option(c.name, c.id)));
@@ -152,6 +151,6 @@
     for (const f of [customer, action]) f.addEventListener('change', render);
     fixed.addEventListener('change', () => { save(); render(); });
     search.addEventListener('input', render);
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
     render();
+    bastionFresh.every(() => refresh(true), { seconds: () => running.size || view.rows.some(r => r.queue) ? 5 : 15, busy: () => root.querySelector('.th-filter[aria-expanded="true"]') });
 })();

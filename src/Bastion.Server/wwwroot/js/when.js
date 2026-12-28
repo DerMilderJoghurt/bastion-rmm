@@ -41,7 +41,7 @@
         root.whenValue = () => { const v = n => root.querySelector(`[name="${n}"]`); return { when: v('when').value, from: v('from').value, to: v('to').value, at: v('at').value, catchUp: v('catchUp').checked }; };
         return root;
     }
-    document.querySelectorAll('[data-when]').forEach(root => {
+    bastionFresh.each('[data-when]', root => {
         const every = root.closest('form').querySelector(`select[name="${root.dataset.every}"]`);
         wire(root, () => Number(every.value) || 0);
         every.addEventListener('change', root.whenSync);

@@ -9,8 +9,12 @@ public static class AppInfo
     public static string Version { get; } = ReadVersion(typeof(AppInfo).Assembly);
 
     /// <summary>Version der mitgelieferten Agent-Pakete aus AgentVersion.props (ab 0.48.0 unabhängig vom Server).</summary>
-    public static string AgentVersion { get; } = typeof(AppInfo).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
-        .First(a => a.Key == "AgentVersion").Value!;
+    public static string AgentVersion { get; } = Metadata("AgentVersion")!;
+
+    /// <summary>Tag, an dem dieser Server gebaut wurde (ab 0.98.0).</summary>
+    public static DateOnly? BuiltOn { get; } = DateOnly.TryParseExact(Metadata("BuiltOn"), "yyyy-MM-dd", out var day) ? day : null;
+
+    private static string? Metadata(string key) => typeof(AppInfo).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == key)?.Value;
 
     internal static string ReadVersion(Assembly assembly)
     {

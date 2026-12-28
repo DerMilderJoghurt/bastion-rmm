@@ -1,9 +1,15 @@
 @page "/chat"
 @model Bastion.Server.Pages.ChatModel
+@inject Bastion.Server.Users.UserAccess Access
 @{ ViewData["Title"] = "Chat"; }
 @Html.AntiForgeryToken()
-<div class="page-head"><div><h1>Chat</h1><p class="summary">Unterhaltungen mit Benutzern aller Kunden, die du sehen darfst</p></div></div>
-<section class="card inbox" data-chat-inbox>
+<div class="page-head"><div><h1>Chat</h1><p class="summary">Unterhaltungen mit Benutzern aller Kunden, die du sehen darfst</p></div>
+    @if ((await Access.GetAsync(HttpContext.RequestAborted)).HasAny(Bastion.Server.Users.Permissions.ChatWrite))
+    {
+        <a class="button chat-new" href="/chat?new=1" data-chat-new><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Neuer Chat</a>
+    }
+</div>
+<section class="card inbox" data-chat-inbox data-fresh="own">
     <div class="il">
         <div class="ifl" role="tablist" data-chat-tabs>
             <button type="button" role="tab" data-tab="open">Offen <span></span></button>

@@ -89,8 +89,10 @@
         if (!hits.length) { const td = el('td', 'empty-row', list.length ? 'Nichts passt zum Filter.' : 'Es gibt noch keine Checks. Lege sie an einem Gerät oder in einem Check-Paket an.'); td.colSpan = table.tHead.rows[0].cells.length; body.append(el('tr', null, td)); }
         if (bulk) bulk.sync();
     }
-    async function load() {
+    async function load(quiet) {
         const r = await C.get(url('List'));
+        if (quiet === true && !r.ok) return false;
+        if (bastionFresh.same('checks-admin', r) && quiet === true) return;
         if (!r.ok) { window.bastionToast(r.message, 'error'); return; }
         list = r.rows; sensors = new Map(r.sensors.map(s => [s.id, s])); filter.refresh(); C.trash.count(document.querySelector('[data-ca-trash-count]'), r.trash); render();
     }
@@ -122,4 +124,5 @@
     const jump = () => { if (location.hash === '#papierkorb') { history.replaceState(null, '', location.pathname + location.search); trash(); } };
     window.addEventListener('hashchange', jump);
     load().then(jump);
+    bastionFresh.every(() => load(true));
 })();

@@ -249,7 +249,7 @@ public sealed class FieldsModel(BastionDbContext db, AuditLog audit, UserAccess 
 
     /// <summary>Was unter „Nur bei“ zur Wahl steht.</summary>
     public async Task<IActionResult> OnGetPlacesAsync(CancellationToken ct)
-        => new JsonResult(await AssignmentsModel.ItemsAsync(db, await users.GetAsync(ct), customerTags: true, ct), AssignmentState.Options);
+        => new JsonResult(await Assignments.ExceptionsModel.ItemsAsync(db, await users.GetAsync(ct), customerTags: true, ct), AssignmentState.Options);
 
     /// <summary>Wie viele Geräte, Standorte und Kunden das Feld mit diesen Zielen und diesem „Nur bei“ bekämen.</summary>
     public async Task<IActionResult> OnPostReachAsync([FromForm] FieldInput input, CancellationToken ct)

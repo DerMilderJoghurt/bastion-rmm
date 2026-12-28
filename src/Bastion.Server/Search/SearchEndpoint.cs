@@ -46,7 +46,7 @@ public static class SearchEndpoint
             var (access, (normal, menu)) = (await users.GetAsync(ct), await HiddenAsync(users, db, ct));
             return Results.Json(SearchAreas.All.Where(a => a.May(access)).Select(a => new { a.Key, a.Label, a.Slug, a.Icon, a.Hint, Normal = a.Normal && !normal.Contains(a.Key), Menu = !menu.Contains(a.Key) }));
         });
-        // Das Suchfeld in den Einstellungen (ab 0.97.0): nach Seiten geordnet, mit dem Stand jedes Schalters.
+        // Das Suchfeld in den Einstellungen (ab 0.97.0): nach Seiten geordnet, mit dem Stand jedes Schalters. Seit 0.98.0 auch Rechte und Seiten außerhalb der Einstellungen.
         app.MapGet("/api/search/settings", async (string? q, UserAccess users, SettingsIndex index, CancellationToken ct) =>
             Results.Json(FindSettings((q ?? "").Trim(), await users.GetAsync(ct), index.All)));
         app.MapGet("/api/search", async (string? q, string? area, int? stage, UserAccess users, BastionDbContext db, FavoriteStars favorites, AgentConnectionTracker tracker, HttpContext http, CancellationToken ct) =>
@@ -74,15 +74,30 @@ public static class SearchEndpoint
     /// <param name="Place">„Gruppe › Seite“, schon übersetzt.</param>
     public sealed record SettingPlace([property: AsIs] string Place, IReadOnlyList<SettingHit> Hits);
 
+    private const string Roles = "/settings/roles";
+
     internal static IReadOnlyList<SettingPlace> FindSettings(string text, EffectiveAccess access, IEnumerable<SettingEntry> entries)
     {
         if (text.Length is 0 or > 100) return [];
         static string Said(string place) => string.Join(" › ", place.Split(" › ").Select(Texts.Say));
         var found = entries.Where(e => access.HasGlobal(e.Permission) && e.Matches(text)).OrderByDescending(e => SettingEntry.Matches($"{e.Title} {Texts.Say(e.Title)}", text)).ToList();
+        // Was bei seinem Thema steht und nicht in den Einstellungen, kommt am Ende in einen eigenen Block (ab 0.98.0).
+        var away = found.Where(e => SettingsMenu.Find(e.Path) is null).Select(e => new SettingHit(Said($"{e.Place} › {e.Title}"), e.Href, e.State, e.Tone))
+            .Concat(SettingsMenu.Outside.Where(p => p.May(access) && SettingEntry.Matches($"{p.Name} {p.Words} {Said(p.Name)}", text)).OrderByDescending(p => SettingEntry.Matches($"{p.Name} {Said(p.Name)}", text)).Select(p => new SettingHit(Said(p.Name), p.Path))).ToList();
+        found.RemoveAll(e => SettingsMenu.Find(e.Path) is null);
         var places = found.GroupBy(e => e.Place).Select(g => new SettingPlace(Said(g.Key), [.. g.Select(e => new SettingHit(e.Title, e.Href, e.State, e.Tone))]));
         // Seiten, auf denen kein einzelner Schalter passt, etwa „Rollen & Rechte“.
         var pages = SettingsMenu.For(access).SelectMany(g => g.Pages.Select(p => (Place: $"{g.Title} › {p.Title}", Page: p)))
-            .Where(x => found.All(e => e.Place != x.Place) && SettingEntry.Matches($"{x.Place} {x.Page.Words} {Said(x.Place)}", text)).Select(x => new SettingPlace(Said(x.Place), [new(x.Page.Title, x.Page.Href(access)!)]));
+            .Where(x => found.All(e => e.Place != x.Place) && SettingEntry.Matches($"{x.Place} {x.Page.Words} {Said(x.Place)}", text)).Select(x => new SettingPlace(Said(x.Place), [new(x.Page.Title, x.Page.Href(access)!)])).ToList();
+        // Rechte stehen auf der Seite jeder Rolle, der Treffer führt zu den Rollen.
+        List<SettingHit> rights = access.HasGlobal(Permissions.UsersView) ? [.. Permissions.All.Where(p => SettingEntry.Matches($"{p.Label} {Texts.Say(p.Label)}", text)).Take(PerKind).Select(p => new SettingHit(p.Label, Roles, "Recht"))] : [];
+        if (rights.Count > 0)
+        {
+            var place = Said(SettingsMenu.Place(Roles, ""));
+            var page = pages.FindIndex(p => p.Place == place);
+            if (page >= 0) pages[page] = new(place, [.. pages[page].Hits, .. rights]); else pages.Add(new(place, rights));
+        }
+        if (away.Count > 0) pages.Add(new(Texts.Say("Außerhalb der Einstellungen"), away));
         return [.. places, .. pages];
     }
 
@@ -123,7 +138,7 @@ public static class SearchEndpoint
             var people = db.Users.AsNoTracking();
             foreach (var w in s.Words) people = people.Where(u => EF.Functions.ILike(u.Username, w.Like, "\\") || EF.Functions.ILike(u.DisplayName, w.Like, "\\") || EF.Functions.ILike(u.Email, w.Like, "\\"));
             hits.AddRange((await people.OrderBy(u => u.Username).Take(s.Take).Select(u => new { u.Id, u.Username, u.DisplayName, u.Disabled }).ToListAsync(ct))
-                .Select(u => new Hit("user", string.IsNullOrEmpty(u.DisplayName) ? u.Username : u.DisplayName, u.Username + (u.Disabled ? " · deaktiviert" : ""), $"/users/{u.Id}")));
+                .Select(u => new Hit("user", string.IsNullOrEmpty(u.DisplayName) ? u.Username : u.DisplayName, u.Username + (u.Disabled ? " · deaktiviert" : ""), $"/settings/users/{u.Id}")));
         }
         if (On(SearchAreas.Role))
             hits.AddRange((await db.Roles.AsNoTracking().Where(g => s.Likes.All(l => EF.Functions.ILike(g.Name, l, "\\"))).OrderBy(g => g.Name).Take(s.Take).Select(g => new { g.Id, g.Name }).ToListAsync(ct))

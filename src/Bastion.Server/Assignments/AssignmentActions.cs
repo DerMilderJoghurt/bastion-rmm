@@ -6,6 +6,7 @@ using Bastion.Server.Customers;
 using Bastion.Server.Data;
 using Bastion.Server.LocalGroups;
 using Bastion.Server.Pages.Settings;
+using Bastion.Server.Patching;
 using Bastion.Server.Remote;
 using Bastion.Server.Updates;
 using Bastion.Server.Users;
@@ -34,6 +35,12 @@ public abstract class AssignmentAction(string key, string label, string hint, st
     /// <summary>null = lässt sich nur auf der eigenen Seite ändern.</summary>
     public virtual string? Partial => null;
     public abstract IEnumerable<AssignmentActionState> All();
+    /// <summary>Überschrift auf der Seite der Zuweisung unter „Wird verwendet in“ (ab 0.98.0).</summary>
+    public virtual string Plural => label;
+    /// <summary>Damit lässt sich die verlinkte Seite öffnen.</summary>
+    public virtual string ViewPermission => permission;
+    /// <summary>Was die Zuweisung davon verteilt, mit Link dorthin. Wer mehrere Dinge auswählt, nennt jedes einzeln.</summary>
+    public virtual IEnumerable<(string Name, string? Href)> Places(string json) => [(Summary(json) ?? label, href.Length > 0 ? href : null)];
     /// <summary>Für das Formular.</summary>
     public virtual object? Model(string? json) => null;
     /// <summary>Formular lesen. Bei einem Problem steht der Text für die Oberfläche in Problem.</summary>
@@ -62,7 +69,7 @@ public abstract class AssignmentAction<T>(string key, string label, string hint,
     protected virtual int Rank(T rule) => 0;
 
     private string Json(T rule) => JsonSerializer.Serialize(rule, JsonSerializerOptions.Web);
-    private T? Parse(string? json)
+    protected T? Parse(string? json)
     {
         try { return string.IsNullOrEmpty(json) ? null : JsonSerializer.Deserialize<T>(json, JsonSerializerOptions.Web) is { } rule ? Clean(rule) : null; }
         catch (JsonException) { return null; }
@@ -217,6 +224,7 @@ public sealed class PackageAction(PackageRepositories packages) : AssignmentActi
     public override bool Adds => true;
     protected override PackageChoice Clean(PackageChoice rule) => new((rule.Sources ?? []).Where(s => packages.Find(s) is not null).Distinct().ToList());
     protected override object View(PackageChoice rule) => new Form(packages.All, rule.Sources);
+    public override IEnumerable<(string, string?)> Places(string json) => (Parse(json)?.Sources ?? []).Select(s => packages.Find(s)?.Name).OfType<string>().Select(name => (name, (string?)Href));
     protected override string Text(PackageChoice rule) => string.Join(", ", rule.Sources.Select(s => packages.Find(s)?.Name).OfType<string>());
     protected override string? Problem(PackageChoice rule) => rule.Sources.Count == 0 ? "Bitte mindestens eine Paketquelle auswählen." : null;
     protected override PackageChoice Read(IFormCollection form, PackageChoice before) => new(form["source"].OfType<string>().ToList());
@@ -247,6 +255,8 @@ public sealed class CheckAction(CheckService checks) : AssignmentAction<CheckCho
     protected override string Text(CheckChoice rule) => string.Join(", ", rule.Packages.Select(id => Find(id)?.Name).OfType<string>());
     protected override string? Problem(CheckChoice rule) => rule.Packages.Count == 0 ? "Bitte mindestens ein Check-Paket auswählen." : null;
     protected override CheckChoice Read(IFormCollection form, CheckChoice before) => new(form["package"].Select(v => Guid.TryParse(v, out var id) ? id : default).Where(id => id != default).ToList());
+    public override string ViewPermission => Permissions.ChecksView;
+    public override IEnumerable<(string, string?)> Places(string json) => (Parse(json)?.Packages ?? []).Select(Find).OfType<CheckPackageEntity>().Select(p => (p.Name, (string?)$"/check-packages/{p.Id}"));
     private CheckPackageEntity? Find(Guid id) => checks.Packages.FirstOrDefault(p => p.Id == id);
     protected override async Task SaveAsync(BastionDbContext db, Guid target, CheckChoice? rule, CancellationToken ct)
     {
@@ -275,13 +285,40 @@ public sealed class MaintenanceAction(MaintenanceService maintenance) : Assignme
     protected override Task SaveAsync(BastionDbContext db, Guid target, MaintenanceRule? rule, CancellationToken ct) => maintenance.SaveRuleAsync(db, target, rule, ct);
 }
 
+/// <summary>Patch-Richtlinie, die für die Geräte gilt (ab 0.98.0).</summary>
+public sealed record PatchChoice(Guid? Policy);
+
+public sealed class PatchAction(PatchService patching, TimeProvider time) : AssignmentAction<PatchChoice>("patch", "Patch-Richtlinie", "Wie die Geräte ihre Windows-Updates bekommen", "patch", Permissions.PatchingManage, "/patch-management?tab=policies")
+{
+    public sealed record Form(IReadOnlyList<PatchPolicyEntity> All, Guid? Chosen);
+    public override string Partial => "/Pages/Assignments/_PatchAction.cshtml";
+    protected override IEnumerable<(Guid, PatchChoice)> Rules => patching.Book.Policies.SelectMany(p => p.Rules.Select(rule => (rule, new PatchChoice(p.Id)))).DistinctBy(x => x.rule);
+    protected override PatchChoice Fresh => new((Guid?)null);
+    // Treffen mehrere ein Gerät, entscheidet die Priorität der Richtlinie, nicht die der Zuweisung.
+    public override bool Adds => true;
+    protected override object View(PatchChoice rule) => new Form(patching.Book.Policies, rule.Policy);
+    public override string Plural => "Patch-Richtlinien";
+    public override string ViewPermission => Permissions.UpdatesView;
+    public override IEnumerable<(string, string?)> Places(string json) => Parse(json) is { } rule && Find(rule) is { } policy ? [(policy.Name, $"{Href}&open={policy.Id}")] : [];
+    private PatchPolicyEntity? Find(PatchChoice rule) => patching.Book.Policies.FirstOrDefault(p => p.Id == rule.Policy);
+    protected override string Text(PatchChoice rule) => Find(rule)?.Name ?? "";
+    protected override string? Problem(PatchChoice rule) => Find(rule) is null ? "Bitte eine Patch-Richtlinie auswählen." : null;
+    protected override PatchChoice Read(IFormCollection form, PatchChoice before) => new(Guid.TryParse(form["patchPolicy"].FirstOrDefault(), out var id) ? id : null);
+    protected override async Task SaveAsync(BastionDbContext db, Guid target, PatchChoice? rule, CancellationToken ct)
+    {
+        await PatchService.AssignAsync(db, target, rule?.Policy, time.GetUtcNow(), ct);
+        await patching.LoadAsync(db, ct);
+    }
+}
+
 /// <summary>Alles, was eine Zuweisung auslösen kann.</summary>
 public sealed class AssignmentActions(InterfaceSettings interfaces, RemoteRules remote, Bastion.Server.RustDesk.RustDeskService rustDesk, PasswordRules passwords, AdminPasswordService passwordService, AgentRollout rollout, PackageRepositories packages,
-    GroupRules groups, LocalGroupService groupService, ScanPlans plans, ScanFolders folders, CheckService checks, Bastion.Server.Sensors.SensorUpdates sensorUpdates, ToolUpdates toolUpdates, MaintenanceService maintenance)
+    GroupRules groups, LocalGroupService groupService, ScanPlans plans, ScanFolders folders, CheckService checks, Bastion.Server.Sensors.SensorUpdates sensorUpdates, ToolUpdates toolUpdates, MaintenanceService maintenance,
+    PatchService patching, TimeProvider time)
 {
     public IReadOnlyList<AssignmentAction> Kinds { get; } =
     [
-        new InterfaceAction(interfaces), new RemoteAction(remote, rustDesk), new PasswordAction(passwords, passwordService), new UpdateAction(rollout), new SensorUpdateAction(sensorUpdates), new ToolUpdateAction(toolUpdates), new PackageAction(packages), new CheckAction(checks), new MaintenanceAction(maintenance),
+        new InterfaceAction(interfaces), new RemoteAction(remote, rustDesk), new PasswordAction(passwords, passwordService), new UpdateAction(rollout), new SensorUpdateAction(sensorUpdates), new ToolUpdateAction(toolUpdates), new PackageAction(packages), new CheckAction(checks), new MaintenanceAction(maintenance), new PatchAction(patching, time),
         new ScopedAction<GroupRule>("groups", "Lokale Gruppen", "all", Permissions.LocalGroupsManage, "/infrastructure/groups", groups, r => r.ModeText, r => r.Enabled ? 1 : 0),
         new ScopedAction<ScanPlan>("scan", "Schwachstellen-Scan", "all", Permissions.VulnerabilitiesManage, "/security#vorgaben", plans, r => r.Text, r => r.Enabled ? 1 : 0),
         new ScopedAction<ScanFolderList>("folders", "Ignorierte Ordner beim Schwachstellen-Scan", "all", Permissions.VulnerabilitiesManage, "/security#vorgaben", folders, r => r.Folders.Count == 1 ? "1 Ordner" : $"{r.Folders.Count} Ordner", _ => 0, adds: true),
@@ -289,7 +326,7 @@ public sealed class AssignmentActions(InterfaceSettings interfaces, RemoteRules 
 
     /// <summary>Kommt später. Steht schon in der Auswahl, damit klar ist, wohin es gehört.</summary>
     public static readonly IReadOnlyList<(string Label, string Hint)> Planned =
-        [("Job", "Kommt mit den Jobs"), ("Patch-Richtlinie", "Kommt mit dem Patchmanagement")];
+        [("Job", "Kommt mit den Jobs")];
 
     public AssignmentAction? Find(string? key) => Kinds.FirstOrDefault(k => k.Key == key);
     /// <summary>Arten, für die am Gerät selbst etwas Eigenes festgelegt ist. Das geht jeder Zuweisung vor.</summary>
@@ -320,6 +357,7 @@ public sealed class AssignmentActions(InterfaceSettings interfaces, RemoteRules 
             await maintenance.SyncAsync(db, ct);
             await maintenance.RunAsync(false, ct);
         }
+        if (patching.Book is { } book && (book.Policies.Any(p => p.Rules.Count > 0) || book.Hits.Count > 0 || book.Blocks.Any(b => b.RuleId is not null))) await patching.SyncAsync(db, ct);
         await checks.RefreshAsync(db, ct);
         if (passwords.Assignments.Count > 0) passwordService.Wake();
         if (groups.Assignments.Count > 0) groupService.Wake();

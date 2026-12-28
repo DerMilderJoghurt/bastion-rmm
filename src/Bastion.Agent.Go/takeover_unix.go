@@ -83,7 +83,7 @@ func init() {
 		}()
 		return feature.Done("Das Gerät wechselt zurück auf den bisherigen Agent " + to + ".")
 	})
-	feature.OnUninstall(removeTraces)
+	feature.OnUninstall(func() error { removeTraces(); return nil })
 }
 
 // completeHere: Ein vollständiger Agent ist er nur dort, wo er alles darf.

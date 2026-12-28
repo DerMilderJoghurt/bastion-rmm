@@ -3,20 +3,9 @@
     'use strict';
     const state = document.querySelector('[data-av-state]');
 
-    // ---- Stand: alle 3 Sekunden, solange etwas läuft oder gerade verteilt wurde, sonst alle 20 ----
-    let timer = 0;
+    // ---- Stand: alle 3 Sekunden, solange etwas läuft oder gerade verteilt wurde. Sonst reicht der Takt der Seite (fresh.js) ----
     const opened = Date.now();
-    const plan = () => { clearTimeout(timer); timer = setTimeout(refresh, state.querySelector('[data-av-busy="1"]') || Date.now() - opened < 120000 ? 3000 : 20000); };
-    async function refresh() {
-        try {
-            if (!document.hidden && !document.querySelector('dialog[open]') && !state.querySelector('.bulk-on')) {
-                const r = await fetch('?handler=State', { headers: { 'X-Requested-With': 'fetch' } });
-                if (r.ok && !r.redirected && !document.querySelector('dialog[open]')) { state.innerHTML = await r.text(); window.bastionPanels?.(); window.bastionBulk.scan(); }
-            }
-        } catch { /* nächster Versuch folgt */ }
-        plan();
-    }
-    plan();
+    bastionFresh.every(bastionFresh.soon, { seconds: 3, busy: () => !state.querySelector('[data-av-busy="1"]') && Date.now() - opened > 120000 });
 
     // ---- Rückfragen vor Freigeben, Zurückziehen und Löschen ----
     state.addEventListener('submit', async e => {

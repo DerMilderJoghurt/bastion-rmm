@@ -30,7 +30,7 @@
         <header><div><h2>Konto sperren</h2><span class="explain">Sperrt ein Konto nach zu vielen falschen Kennwörtern oder Codes, egal von welcher Adresse. Adressen sperrst du unter <a href="/settings/access">Zugriff</a>.</span><p>Nach zu vielen falschen Kennwörtern oder Codes.</p></div></header>
         <label class="limit-row"><span><strong>Sperren nach</strong><span class="muted fine">Eine erfolgreiche Anmeldung setzt die Zählung zurück</span></span>
             <select name="attempts" class="select" data-duration="attempts" data-min="1" data-max="@LoginRules.MaxAttempts" data-value="@login.Attempts" data-standard="@std.Attempts"><option value="0">Nie</option>@foreach (var n in LoginRules.AttemptChoices) { <option value="@n">@n Fehlversuchen</option> }</select></label>
-        <label class="limit-row"><span><strong>Dauer der Sperre</strong><span class="explain">Aufheben geht jederzeit in der <a href="/users">Benutzer-Verwaltung</a>. Der letzte Benutzer mit Vollzugriff ist höchstens 15 Minuten gesperrt.</span></span>
+        <label class="limit-row"><span><strong>Dauer der Sperre</strong><span class="explain">Aufheben geht jederzeit in der <a href="/settings/users">Benutzer-Verwaltung</a>. Der letzte Benutzer mit Vollzugriff ist höchstens 15 Minuten gesperrt.</span></span>
             <select name="lockMinutes" class="select" data-duration="minutes" data-min="1" data-max="@AccessRules.MaxMinutes" data-value="@login.Minutes" data-standard="@std.Minutes">@foreach (var n in LoginRules.MinuteChoices) { <option value="@n">@AccessRules.Span(n)</option> }<option value="0">Bis zur Freigabe</option></select></label>
     </section>
 </form>
@@ -40,7 +40,7 @@
         <header><div><h2>Zwei-Faktor-Anmeldung (2FA)</h2><p>Per Authenticator-App oder Passkey.</p></div></header>
         <label class="limit-row"><span><strong>Pflicht für</strong><span class="explain"><p>Wer 2FA haben muss, braucht eine Authenticator-App oder einen Passkey. Wer noch nichts eingerichtet hat, wird bei der nächsten Seite oder Anmeldung danach gefragt und kommt vorher nicht weiter. Ausgesperrt wird dabei niemand.</p>
                 <p>„Neue Benutzer“: Beim Anlegen ist die Pflicht schon ausgewählt, für vorhandene Benutzer ändert sich nichts.</p>
-                <p>Einzelne Benutzer nimmst du in der <a href="/users">Benutzer-Verwaltung</a> von der Pflicht aus, über „…“ oder auf der Seite des Benutzers.</p></span></span>
+                <p>Einzelne Benutzer nimmst du in der <a href="/settings/users">Benutzer-Verwaltung</a> von der Pflicht aus, über „…“ oder auf der Seite des Benutzers.</p></span></span>
             <select name="mode" class="select" data-standard="off">
                 <option value="off" selected="@(Model.TwoFactor == "off")">Niemanden, freiwillig</option>
                 <option value="new" selected="@(Model.TwoFactor == "new")">Neue Benutzer</option>

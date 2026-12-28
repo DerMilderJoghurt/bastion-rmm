@@ -7,10 +7,12 @@
     Ende mit 0 = alles weg, 1 = etwas ist geblieben (steht in der Ausgabe), 2 = nicht ausgeführt.
 .PARAMETER Quiet
     Ohne Rückfrage, für unbeaufsichtigte Läufe.
+.PARAMETER ResultFile
+    Dorthin schreibt das Skript, was sich außer dem Agent selbst nicht entfernen ließ. Daraus meldet der Agent das Ergebnis.
 #>
-param([switch] $Quiet)
+param([switch] $Quiet, [string] $ResultFile)
 
-function Remove-BastionAgent([switch] $Quiet) {
+function Remove-BastionAgent([switch] $Quiet, [string] $ResultFile) {
     $ErrorActionPreference = 'SilentlyContinue'
     $ProgressPreference = 'SilentlyContinue'
     $service = 'BastionAgent'
@@ -50,7 +52,7 @@ function Remove-BastionAgent([switch] $Quiet) {
         for ($i = 0; $i -lt 45 -and (Get-Service $service).Status -ne 'Stopped'; $i++) { Start-Sleep 1 }
         & sc.exe delete $service | Out-Null
     }
-    & schtasks.exe /delete /tn 'BastionAgentRestart' /f 2>&1 | Out-Null
+    foreach ($task in 'BastionAgentRestart', 'BastionAgentCleanup') { & schtasks.exe /delete /tn $task /f 2>&1 | Out-Null }
     $all = @(Get-CimInstance Win32_Process)
     # Läuft das Skript in der Shell von Bastion, gehören die Prozesse darüber zum Agent. Sie enden von selbst.
     $keep = @()
@@ -138,6 +140,7 @@ function Remove-BastionAgent([switch] $Quiet) {
     }
 
     # ---- Ergebnis ----
+    if ($ResultFile) { [IO.File]::WriteAllLines($ResultFile, [string[]] $problems) }
     foreach ($path in $program, $data) { if (Test-Path -LiteralPath $path) { $problems += $path } }
     foreach ($name in $service, $guard) { if (Get-Service $name) { $problems += "Dienst $name (verschwindet nach einem Neustart)" } }
     if ($problems) {
@@ -149,6 +152,6 @@ function Remove-BastionAgent([switch] $Quiet) {
     return 0
 }
 
-$bastionResult = Remove-BastionAgent -Quiet:$Quiet | Select-Object -Last 1
+$bastionResult = Remove-BastionAgent -Quiet:$Quiet -ResultFile $ResultFile | Select-Object -Last 1
 # Über „iwr | iex“ schlösse exit das Fenster und damit die Meldung.
 if ($PSCommandPath) { exit $bastionResult }

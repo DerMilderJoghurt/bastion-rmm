@@ -350,7 +350,6 @@
             return;
         }
         box.replaceChildren(el('div', 'notice warn-box', el('strong', null, 'Der Router ist nach einer Änderung nicht mehr erreichbar.'), ' ', el('span', null, p.what), el('br'), el('span', null, p.full ? 'Meldet er sich nicht, lädt er die Sicherung von vorher und startet neu, spätestens um' : 'Meldet er sich nicht, nimmt er sie selbst zurück, spätestens um'), ' ', el('strong', null, new Date(p.untilUtc).toLocaleTimeString(bastionLang.dates, { timeStyle: 'short' })), '.'));
-        clearTimeout(pending.timer); pending.timer = setTimeout(load, 5000);
     }
     function count() {
         for (const b of $$('[data-mt-area]')) {
@@ -363,8 +362,11 @@
         pick.replaceChildren(...$$('[data-mt-group]:not([hidden])').map(g => { const o = document.createElement('optgroup'); o.label = g.dataset.mtGroup; o.append(...[...g.querySelectorAll('[data-mt-area]:not([hidden])')].map(b => new Option(b.querySelector('span').textContent, b.dataset.mtArea))); return o; }));
         pick.value = shown;
     }
-    async function load() {
-        try { state = await call(`${base}?handler=State`); } catch (e) { setState(e.message, 'offline'); return; }
+    async function load(quiet) {
+        const own = quiet === true; let next;
+        try { next = await call(`${base}?handler=State`); } catch (e) { if (!own) setState(e.message, 'offline'); return false; }
+        if (bastionFresh.same(root, next) && own) return;
+        state = next;
         root.dataset.online = state.online ? '1' : '0'; refresh.disabled = !state.online;
         count(); pending(); render();
     }
@@ -391,4 +393,5 @@
     if (wanted && (byKey.has(wanted) || $(`[data-mt-area="${wanted}"]`))) shown = wanted;
     window.addEventListener('hashchange', () => { const a = fromHash(); if (a && a !== shown) show(a); });
     load();
+    bastionFresh.every(() => load(true), { seconds: () => state?.pending && state.pending.state !== 'undone' ? 5 : 15 });
 })();

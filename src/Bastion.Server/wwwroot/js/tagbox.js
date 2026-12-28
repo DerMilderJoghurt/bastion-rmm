@@ -112,9 +112,11 @@
         return { set(next) { data = next; close(); render(); } };
     };
 
-    document.querySelectorAll('[data-tag-box]').forEach(box => {
+    const boxes = new WeakMap();
+    bastionFresh.data('[data-tag-data]', (data, e) => boxes.get(e.closest('[data-tag-box]'))?.set(data));
+    bastionFresh.each('[data-tag-box]', box => {
         const token = box.querySelector('input[name="__RequestVerificationToken"]')?.value ?? '';
-        window.bastionTagBox(box, {
+        boxes.set(box, window.bastionTagBox(box, {
             data: JSON.parse(box.querySelector('[data-tag-data]').textContent), canEdit: box.dataset.edit === '1', here: box.dataset.here, below: box.dataset.below,
             async save(next, done) {
                 try {
@@ -128,6 +130,6 @@
                     return saved;
                 } catch { window.bastionToast?.('Die Tags konnten nicht gespeichert werden.', 'error'); return null; }
             },
-        });
+        }));
     });
 })();

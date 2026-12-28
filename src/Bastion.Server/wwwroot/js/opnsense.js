@@ -392,7 +392,6 @@
     function pending() {
         const box = $('[data-opn-pending]'), p = state.pending, light = $('[data-opn-online]'), decide = keep => run('Decide', form({ keep }), keep ? 'Wird bestätigt …' : 'Wird zurückgenommen …');
         light.className = 'status ' + (state.online ? 'online' : 'offline'); light.textContent = state.online ? 'Online' : 'Offline';
-        clearTimeout(pending.timer);
         if (!p) { box.replaceChildren(); return; }
         if (p.state === 'undone' || p.state === 'broken') { box.replaceChildren(el('div', 'notice error-box', el('strong', null, p.message), ' ', el('span', null, p.what), ' ', flag('manage') && button('Verstanden', 'secondary small', async () => { await post('Dismiss', form({})); load(); }))); return; }
         const left = el('strong'), tick = () => { const s = Math.max(0, Math.round((new Date(p.untilUtc) - Date.now()) / 1000)); left.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -401,7 +400,6 @@
             box.replaceChildren(el('div', 'notice warn-box', el('strong', null, 'Geht noch alles? Dann bestätige die Änderung.'), ' ', el('span', null, p.what), el('br'), el('span', null, 'Ohne Bestätigung nimmt die Firewall sie zurück in'), ' ', left, ' ', flag('manage') && el('span', 'mt-decide', button('Behalten', 'small', () => decide(true)), button('Zurücknehmen', 'secondary small', () => decide(false)))));
             clearInterval(pending.clock); pending.clock = setInterval(() => { if (left.isConnected) tick(); else clearInterval(pending.clock); }, 1000);
         } else box.replaceChildren(el('div', 'notice info', el('strong', null, 'Die Firewall übernimmt gerade eine Änderung.'), ' ', el('span', null, p.what), el('br'), el('span', null, 'Ist sie danach nicht mehr erreichbar, nimmt sie alles von selbst zurück.')));
-        pending.timer = setTimeout(load, 5000);
     }
     function count() {
         const there = { legacy: rows('legacy').length, leases: rows('leases').length || state.areas['dnsmasq-hosts'] || state.areas['kea-subnets'], guests: state.areas.zones, sessions: state.areas.zones };
@@ -415,12 +413,15 @@
         pick.replaceChildren(...$$('[data-opn-group]:not([hidden])').map(g => { const o = document.createElement('optgroup'); o.label = g.dataset.opnGroup; o.append(...[...g.querySelectorAll('[data-opn-area]:not([hidden])')].map(b => new Option(b.querySelector('span').textContent, b.dataset.opnArea))); return o; }));
         pick.value = shown;
     }
-    async function load() {
-        let r; try { r = await fetch(`${base}?handler=State`, { cache: 'no-store' }); } catch { setState('Bastion ist nicht erreichbar.', 'offline'); return; }
+    async function load(quiet) {
+        const own = quiet === true;
+        let r; try { r = await fetch(`${base}?handler=State`, { cache: 'no-store' }); } catch { if (!own) setState('Bastion ist nicht erreichbar.', 'offline'); return false; }
         // Beim ersten Mal liest die Firewall noch.
-        if (r.status === 404) { setTimeout(load, 5000); return; }
-        if (!r.ok || r.redirected) { setState(`Fehler ${r.status}`, 'offline'); return; }
-        state = await r.json();
+        if (r.status === 404) return;
+        if (!r.ok || r.redirected) { if (!own) setState(`Fehler ${r.status}`, 'offline'); return false; }
+        const next = await r.json();
+        if (bastionFresh.same(root, next) && own) return;
+        state = next;
         root.hidden = false; $('[data-opn-empty]')?.remove(); $('[data-opn-version]').textContent = state.version ?? '';
         refresh.disabled = !state.online;
         const gone = byKey.has(shown) && !state.areas[shown]; if (gone) shown = 'overview';
@@ -445,4 +446,5 @@
     shown = fromHash() ?? shown;
     window.addEventListener('hashchange', () => { const a = fromHash(); if (a && a !== shown && known(a)) go(a); });
     load();
+    bastionFresh.every(() => load(true), { seconds: () => !state || state.pending ? 5 : 15 });
 })();

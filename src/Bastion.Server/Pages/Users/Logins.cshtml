@@ -1,23 +1,25 @@
-@page "/users/logins"
+@page "/settings/users/logins"
 @model Bastion.Server.Pages.Users.LoginsModel
 @using Bastion.Server.Users
 @{
+    Layout = "_AdminLayout";
     ViewData["Title"] = "Anmeldungen";
     Microsoft.AspNetCore.Html.IHtmlContent Ico(string path) => new Microsoft.AspNetCore.Html.HtmlString($"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{path}\" /></svg>");
-    string Url(string tab) => "/users/logins" + (tab == "all" ? Model.OnlyUser is { } u ? $"?user={u}" : "" : $"?tab={tab}" + (Model.OnlyUser is { } v ? $"&user={v}" : ""));
+    string Url(string tab) => "/settings/users/logins" + (tab == "all" ? Model.OnlyUser is { } u ? $"?user={u}" : "" : $"?tab={tab}" + (Model.OnlyUser is { } v ? $"&user={v}" : ""));
     var tabs = new[] { ("all", "Alle"), ("open", "Unbestätigt"), ("failed", "Fehlgeschlagen"), ("ok", "Erfolgreich") };
 }
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
 @if (Model.Error is not null) { <div class="notice warn-box" data-toast="error">@Model.Error</div> }
-<div class="page-head">
-    <div><h1>Anmeldungen</h1><p class="summary">Wer sich wann und von wo angemeldet oder es versucht hat@(Model.OnlyName is { } name ? $", nur {name}" : "")</p></div>
+<div class="page-head set-head">
+    <div><h1>Anmeldungen</h1><p>Wer sich wann und von wo angemeldet oder es versucht hat@(Model.OnlyName is { } name ? $", nur {name}" : "")</p></div>
     <div class="head-actions">
-        @if (Model.OnlyUser is not null) { <a class="button secondary" href="/users/logins">Alle Benutzer zeigen</a> }
+        @if (Model.OnlyUser is not null) { <a class="button secondary" href="/settings/users/logins">Alle Benutzer zeigen</a> }
         @if (Model.CanManage && Model.OpenCount > 0) { <form method="post" asp-page-handler="Seen" asp-route-tab="@Model.Tab" asp-route-user="@Model.OnlyUser" data-no-draft><button type="submit" class="button">@Ico("M4 12l5 5L20 6") Alle bestätigen</button></form> }
     </div>
+    <partial name="_UserTabs" model="@("logins")" />
 </div>
-<nav class="tabs" aria-label="Ansicht">
-    @foreach (var (key, label) in tabs) { <a class="@(Model.Tab == key ? "active" : "")" href="@Url(key)">@label@if (key == "open" && Model.OpenCount > 0) { <b class="nav-count">@Model.OpenCount</b> }</a> }
+<nav class="upd-views" aria-label="Ansicht">
+    @foreach (var (key, label) in tabs) { <a href="@Url(key)" aria-selected="@(Model.Tab == key ? "true" : "false")">@label@if (key == "open" && Model.OpenCount > 0) { <b class="nav-count">@Model.OpenCount</b> }</a> }
 </nav>
 @if (Model.Rows.Count == 0)
 {
@@ -35,7 +37,7 @@ else
                 <tr data-id="@r.Id" data-open="@(r.Seen ? null : "1")" data-name="@($"{r.AtUtc.ToLocalTime():dd.MM. HH:mm} · {(r.UserName.Length > 0 ? r.UserName : r.Ip)}")">
                     @if (Model.CanManage) { <td class="sel"></td> }
                     <td class="nowrap" data-sort="@r.AtUtc.ToUnixTimeSeconds()">@r.AtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")</td>
-                    <td>@if (r.UserId is { } id) { <a href="/users/@id">@Data(r.UserName)</a> } else { @Data(r.UserName.Length > 0 ? r.UserName : "–") }</td>
+                    <td>@if (r.UserId is { } id) { <a href="/settings/users/@id">@Data(r.UserName)</a> } else { @Data(r.UserName.Length > 0 ? r.UserName : "–") }</td>
                     <td data-filter="@LoginLog.Label(r.Result)"><span class="badge @LoginLog.Badge(r.Result)">@LoginLog.Label(r.Result)</span>@if (!r.Seen) { <span class="badge outline" data-tip="Noch nicht bestätigt">Offen</span> }<div class="muted fine">@r.Details</div></td>
                     <td class="mono nowrap">@Data(r.Ip)@if (blocked) { <div><span class="badge warn">Gesperrt</span></div> }</td>
                     <td>@Data(r.Place.Length > 0 ? r.Place : "–")</td><td>@r.Browser</td>
@@ -54,7 +56,7 @@ else
     </section>
     @if (Model.Rows.Count >= LoginLog.MaxRows) { <p class="muted fine">Hier stehen die neuesten @Numbers.Here(LoginLog.MaxRows) Einträge. Ältere findest du im <a href="/audit">Activity Feed</a>.</p> }
 }
-<p class="muted fine">Unbestätigte Fehlversuche zeigt die Zahl neben „Anmeldungen“ in der Seitenleiste. Wie lange Einträge bleiben, stellst du unter <a href="/settings/data">Daten &amp; Aufbewahrung</a> ein.</p>
+<p class="muted fine">Unbestätigte Fehlversuche zeigt die Zahl neben „Einstellungen“ in der Seitenleiste. Wie lange Einträge bleiben, stellst du unter <a href="/settings/data">Daten &amp; Aufbewahrung</a> ein.</p>
 @if (Model.CanBlock)
 {
     <dialog class="modal" data-block-dialog aria-labelledby="block-title">

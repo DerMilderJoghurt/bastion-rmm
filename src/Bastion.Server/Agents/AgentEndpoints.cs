@@ -16,6 +16,14 @@ public static class AgentEndpoints
             .AllowAnonymous()
             .RequireRateLimiting(RateLimits.Registration);
 
+        app.MapPost(AgentProtocol.UninstalledPath, Uninstalls.ReportEndpoint)
+            .AllowAnonymous() // Prüfung selbst: einmaliger Beleg, die Zugangsdaten sind dann schon gelöscht
+            .RequireRateLimiting(RateLimits.Install);
+
+        app.MapPost(RemovedAgents.ReinstallPath, RemovedAgents.ReinstallEndpoint)
+            .AllowAnonymous() // Prüfung selbst: Id und Geheimnis eines gelöschten Geräts
+            .RequireRateLimiting(RateLimits.Install);
+
         app.MapHub<AgentHub>(AgentProtocol.HubPath);
         app.MapHub<AgentTrialHub>(AgentProtocol.TrialHubPath);
 
@@ -131,6 +139,7 @@ public static class AgentEndpoints
         InstallTokens installTokens,
         AgentConnectionTracker tracker,
         AuditLog audit,
+        RemovedAgents removed,
         ILogger<AgentHub> logger,
         CancellationToken ct)
     {
@@ -162,6 +171,13 @@ public static class AgentEndpoints
             return Results.Unauthorized();
         }
 
+        if (siteId is not null && await Customers.PlaceDeletion.BlockedAsync(db, null, siteId, ct) is { } blocked)
+        {
+            logger.LogWarning("Registrierung von {Ip} an Standort {SiteId} abgelehnt, er wird gerade gelöscht", http.Connection.RemoteIpAddress, siteId);
+            await audit.WriteAsAsync(null, AuditLog.AgentActor, "device.register", AuditTarget.Device(Guid.Empty, Truncate(request.Hostname, 255), siteId) with { AgentId = null }, ct: ct, error: blocked);
+            return Results.Unauthorized();
+        }
+
         if (request.ProtocolVersion != AgentProtocol.Version)
             return Results.Problem($"Protokollversion {request.ProtocolVersion} wird nicht unterstützt.", statusCode: 400);
 
@@ -187,6 +203,8 @@ public static class AgentEndpoints
         };
         db.Agents.Add(agent);
         await db.SaveChangesAsync(ct);
+        // Der alte Eintrag war samt Kunde oder Standort gelöscht, das Gerät ist absichtlich wieder da.
+        if (request.Previous is { } previous) await removed.ForgetAsync(previous.AgentId, previous.AgentSecret);
 
         logger.LogInformation("Neuer Agent {AgentId} ({Hostname}) registriert, Standort {SiteId}",
             agent.Id, agent.Hostname, siteId?.ToString() ?? "nicht zugeordnet");

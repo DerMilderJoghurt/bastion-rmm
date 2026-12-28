@@ -42,8 +42,9 @@ public static partial class Operations
         OnDevice("POST", "/adopt", "adopt_device", TagDevices, "Alten Eintrag desselben Geräts übernehmen", "Adopt").Needs(P.DevicesEdit).Risky().About("previous", "Id des alten Eintrags."),
         OnDevice("POST", "/dismiss-predecessor", "dismiss_predecessor", TagDevices, "Vorschlag „alter Eintrag“ ausblenden", "DismissPredecessor").Needs(P.DevicesEdit),
         OnDevice("DELETE", "", "remove_device", TagDevices, "Gerät entfernen, auf Wunsch mit Deinstallation des Agents", "Remove").Needs(P.DevicesRemove).With("confirm", DetailsModel.ConfirmWord).Optional("uninstall").Risky()
-            .Hint("Mit uninstall=true wird der Agent am Gerät deinstalliert, dafür ist das Recht „agents.uninstall“ nötig. Verlauf und Daten des Geräts sind danach weg."),
-        OnDevice("POST", "/cancel-removal", "cancel_device_removal", TagDevices, "Vorgemerktes Entfernen abbrechen", "CancelRemoval").Needs(P.DevicesRemove),
+            .Hint("Mit uninstall=true wird der Agent am Gerät deinstalliert, dafür ist das Recht „agents.uninstall“ nötig. Das Gerät bleibt stehen, bis es bestätigt, dass der Agent weg ist. Wie weit es ist oder woran es scheitert, steht am Gerät unter „removal“. Verlauf und Daten des Geräts sind danach weg."),
+        OnDevice("POST", "/cancel-removal", "cancel_device_removal", TagDevices, "Vorgemerktes Entfernen abbrechen", "CancelRemoval").Needs(P.DevicesRemove).Hint("Hat die Deinstallation schon begonnen, geht das erst wieder, wenn sie gescheitert ist."),
+        OnDevice("POST", "/retry-uninstall", "retry_device_uninstall", TagDevices, "Gescheiterte Deinstallation des Agents erneut versuchen", "RetryUninstall").Needs(P.AgentsUninstall).Risky(),
 
         // Mehrere Geräte auf einmal
         Bulk("maintenance", "maintenance", "Wartungsmodus für mehrere Geräte setzen oder beenden", P.DevicesMaintenance, "hours", "until", "note").Require("hours").About("hours", MaintenanceHours),

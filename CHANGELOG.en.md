@@ -3,6 +3,81 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.98.0] - 2026-12-27
+
+Agent version: 0.95.1 (new, required for patch management on Windows), Bastion Connect: 1.18.1 (new).
+
+### Added
+- **Patch management for Windows updates** under Updates & security → "Patching", with seven tabs. WinGet, Homebrew, APT, DNF and own packages will follow later.
+- **Category:** By default every update has the severity Microsoft gives it. If it has none, the default of its category counts, for example "Important" for security updates. If you set one for a category yourself, it takes precedence. You can also add a delay in days. New categories show up by themselves. Four are there from the start: **"Driver"**, **"Firmware & BIOS"**, **"Feature updates"** (a new Windows version such as 26H2) and **"Optional updates"**. Only their own category counts for these updates, by default with "Others". In new policies, they are only installed by hand.
+- **Pending updates:** all missing Windows updates on all devices with the rule that applies and the next slot. You can schedule selected updates for now, for the next slot of a policy or for a time of your own, with a restart if you like.
+- **Optional updates**, for example a preview of next month, are shown there as "Optional" and never count as pending. By default they are only installed by hand, you set that with their category.
+- **Policies:** "Allow", "Manual" or "Ignore" per severity, plus a schedule (immediately, daily, weekly, monthly on a day or for example on the second Thursday, up to four times of day) and seven ways to restart afterwards. A policy can have any number of assignments. If several hit a device, the higher priority wins.
+- **Install on restart:** If you like, Bastion also installs whatever the policy allows shortly after each restart of the device, in addition to the times of day.
+- **Catch up on a missed time:** If the device was off at that time, it can install as soon as it is back, on the same day or until the next slot. Bastion then never shuts a device down and only restarts it if Windows needs it.
+- **Pause Windows updates:** While a policy is paused, neither Bastion nor Windows installs anything by itself. If you like, set an end, after which it continues by itself. You can still install by hand in Bastion.
+- **Restart with a prompt:** The signed-in user may postpone the restart as often as you allow, by 15 minutes to 8 hours each time. If nobody is signed in, the device restarts right away. Bastion Connect shows the message with your logo and color and the buttons "Postpone" and "Restart now". The button names the time until which the restart is postponed, for example "Postpone until 16:00". The message also says how often the restart has been postponed and when the device will restart by itself at the latest. Once postponing is no longer possible, a warning with the time appears 30, 15, 5 and 1 minute before. You set these times per policy.
+- **Automatic updates of Windows** are only switched off on devices with an active policy. Customers with a WSUS or their own management simply get no assignment and stay untouched. Anyone searching for updates on the device itself still sees all of them, including those blocked in Bastion. Windows 11 then only installs them after a click on "Download & install all". Every five minutes the agent checks that they are still off and switches them off again if not. When the policy no longer applies or no longer installs anything, it restores the old setting and Windows gets its updates by itself again.
+- **Updates for other Microsoft products** such as SQL Server: With an active policy, Bastion switches this Windows setting on. It stays on even if the policy no longer applies later. Devices that never had one and devices with a WSUS stay as they are.
+- **Block updates:** rules by KB number, update ID, title or category, for all devices, one customer or one assignment. They take precedence over every policy. Bastion does not install blocked updates manually either and no longer counts them as pending anywhere.
+- **Manual installation** for everything you want to approve by hand, and **History** with all installations, what triggered them and, for errors, the cause in plain words together with the log. If an update was already installed before it was Bastion's turn, it says "No longer needed". If Windows only installed an update with errors, it says "Partially failed". If Windows reports success but offers the update again after the restart, it says "Pending again" with advice. The details also show how the whole run ended.
+- **Update control:** shows for each device who installs the updates: Bastion, Windows (also through a WSUS) or nobody, with the reason. Paused devices are listed separately.
+- **On the device** the "Updates" tab shows the card "Applicable patch rules" with all assignments, the policy that wins, the next slot and the block rules. If a device gets no updates at all, a red notice gives the reason and the solution.
+- **Agent status on the device:** Hover over "Windows automatic blocked" to see what it means, where the updates come from and when the device last reported it.
+- Assignments: new action "Patch policy".
+- **Assignments show where they are used:** On the page of an assignment, "Used in" lists all patch policies, check packages, block rules and settings as well as other assignments that use it. "Uses itself" shows the assignments in its own conditions and exceptions. A click takes you straight there. The "Used in" column now counts everything. API and MCP: "assignment_links".
+- New permission "Manage patch management" for categories, policies and block rules. Anyone who may install updates may schedule them.
+- **New chat:** The button on the "Chat" page and in the chat window at the top starts a chat without opening the device first. You search by customer, site, computer name, user, contact or phone number, and tags, notes, custom fields, serial numbers and IP addresses count as well. Customer and site narrow down the list, "Signed-in only" shows who is at the device right now.
+- **Contacts in a new chat:** If the search finds a contact, it shows them and the devices at their site, users with the same name first. If there already is a chat with someone, that one opens. If the device is off or nobody is signed in, the message arrives at the next sign-in.
+- API and MCP: read and change everything in patch management. Through MCP every change needs a plan unless you have allowed changes without a plan.
+- **Detailed log:** For every Windows update the agent records the reason and the result, along with changed settings, blocked updates and postponed restarts. The server log says why a scheduled run starts, is skipped or is caught up, which updates are left out and whether a restart follows.
+- Demo: examples of policies, block rules and categories.
+- **“About …” page:** A click on the name at the bottom left opens it. The name comes from Settings → Branding → “Name”; without an entry of your own it says “Bastion RMM”. The overview shows version, build date, agent version, database, uptime, license and source code and is open to everyone who is signed in.
+- **Contact in the branding:** Company, address, e-mail, phone and website can be shown on the “About …” page so that everyone knows who helps with questions. Empty fields are left out.
+- **Error log:** The server remembers every request it answered with an error (status 400 to 599, except 401 and 404), errors in messages from the agents and crashes in the background. For each one, it says in plain words what happened and what you can do, plus the technical details to copy. At most 100 entries are kept, identical errors share one row with their count. Bastion makes passwords, tokens and keys unreadable before saving.
+- New permission “View the error log”. After the update, only roles with full access have it.
+- **Components:** all programs, libraries and data from others that are part of Bastion, with version, purpose and license. Every build reads the versions from the project files itself.
+- API and MCP: read the overview, components and error log, delete entries from the error log and change the contact in the branding.
+- **Device tabs in one row:** All tabs of devices and customers are now in one row, with the most used ones first. If they do not all fit side by side, move the row sideways with the arrows. If you turn off "Tabs in one row" under "My account" → "Display", the rest is under "More" instead.
+- **Search in the settings** now also finds single permissions and pages that are not part of the settings, for example "Patching → Policies".
+- **Uninstall tracked to the end:** When you remove a device with uninstall, it stays listed as “Being uninstalled” until it confirms that the agent is really gone. Until now it disappeared as soon as the agent started.
+- **If the uninstall fails**, the device shows the cause in plain words, along with the error code, the log from the device and a command for uninstalling by hand. “Try again” starts it once more. If there is no answer for 20 minutes, it says “Uninstall not confirmed”. This needs agent 0.95.0, older agents still disappear right away. API and MCP show the state under “removal” and offer “retry_device_uninstall”.
+- **Agent gone, only remains left:** If another program still holds a file in the program folder, Windows deletes the rest at the next restart. The device then says “Agent gone, remains left” and offers “Delete entry” instead of “Try again”, which would never get there. If the agent has been installed again before the restart, nothing is touched. This needs agent 0.95.1.
+- **Delete customers and sites along with their devices:** Until now this only worked once no devices were left in them. A warning now lists all devices by name, including those that are offline, and says that the RMM agent will be uninstalled on them. You confirm by typing “remove”, as when removing a device. Without devices the simple question stays.
+- **Wait or delete immediately:** Either the customer or site stays as “Being deleted” until all agents are gone, with the state of each device and “Cancel deletion”. Or everything disappears right away and each agent uninstalls itself the next time it reports in. This works with older agents too.
+- **Only devices that were really deleted** receive this order. An agent that Bastion simply does not know, for example after restoring an older backup, is only turned away as before. If you reinstall the agent on a deleted device, it registers anew and stays.
+- You can delete several sites of a customer at once, even with devices in them. While a customer or site is being deleted, no new device can be added to it.
+- Deleting with devices also requires the permissions “Remove devices” and “Uninstall agent”. API and MCP: “delete_customer” and “delete_site” accept “withDevices” and “now”, and there is a preview and a way to cancel. Without “withDevices” they refuse as before if there are still devices.
+
+### Changed
+- **Sidebar reorganized:** Network and Updates & security are groups of their own, rows are closer together, and "Settings" is always visible at the bottom. Planned features are still listed in pale text, hover over them to see that they are yet to come. The sidebar remembers how far you scrolled.
+- **"Users"** is now in the settings under "Security & access", and "Sign-ins" is a tab there. Old links still work. The number of unconfirmed failed attempts is now next to "Settings".
+- **The "…" menu on the device** is divided into submenus and now fits on every screen. The right-click menu has the same layout and can now also restart, shut down and schedule a restart.
+- **My account** looks like the settings, with tabs and one shared save bar.
+- **Patching:** The tables start further up. The sources are next to the heading, the explanation is behind an "i", and the selection fields are behind the "Filter" button, which also shows how many are currently hiding something.
+- **"Global exceptions"** is now a tab under "Assignments". Old links still lead there.
+- **Switches and checkboxes** can be changed by clicking anywhere in their row. The "i" and "Default" keep doing their own thing.
+- Remote control and sensors: The text column is wider and no longer wraps after every other word. Use "Customize columns" to show "Version" and "Systems" of the sensors.
+- **All pages refresh silently in the background** without reloading. Only what has changed is replaced. Scroll position, selected rows, filters, expanded sections and unfinished input stay as they are. While a dialog is open or you are typing, Bastion waits, and in a hidden tab it only catches up when you come back. This does not count as a visit under "Recently used" and does not postpone the sign-out when idle.
+- **An open right-click menu stays open**, even when the page underneath refreshes. It only closes when you scroll yourself, click elsewhere or press Esc.
+- **MCP: "Allow changes without a plan" now applies to everything.** If the switch is on for an API key or a connected program, Bastion no longer asks about anything, not even when deleting, for actions on devices, for changes to many devices or for scripts. Until now these still needed a plan. Only the role sets limits. **If you already have the switch on, this applies right after the update.** By default it stays off, and creating API keys through MCP is still not possible.
+- The history of Windows updates now also stores Defender signatures and Store apps. They still do not count in the cockpit, and you can show them in the history.
+
+### Fixed
+- If the database went away briefly while the vulnerabilities were being fetched, the whole server stopped and restarted. It now keeps running and catches up on the fetch.
+- Windows updates were shifted by the time zone in the history, one or two hours too early in Germany, and therefore appeared twice there. The new agent reports the correct time, and Bastion uses it to correct the latest entries of each device.
+- Shortly after booting, Windows still refuses some queries. The agent now asks again soon instead of writing many warnings to the log, also for BitLocker. If Windows gives no reason, the error code is shown.
+- If Windows installed only some of the updates, the whole job counted as successful. It is now called "Partially failed", also in the API and through MCP.
+- An installed Windows update that was still waiting for the restart was offered for installation again after the next search. The new agent leaves it out until then.
+- Agent version → "Additional programs": The device table made the page several screens long. There are now tabs, and the table ends at the bottom of the screen.
+- Users: The role was cut off in the table.
+- My account: The QR code for the authenticator app was unreadable and could not be scanned.
+- **Settings and "My account":** Many switches could not be changed with the mouse. Instead the explanation opened, or nothing happened.
+- On phones some menus, for example “…” on a device, extended beyond the edge of the screen.
+- In English, devices and network devices could not be removed in the interface: Bastion asked for the word "remove" but only accepted "entfernen".
+- If a device disconnected while the server was saving its check results, the log showed an error. Shortly after connecting, single results could be lost that way.
+- **Installation on Windows:** If a first installation failed, the cleanup afterwards stopped at a missing task and left files behind.
+
 ## [0.97.2] - 2026-12-27
 
 Agent version: 0.93.0, Bastion Connect: 1.17.2 (both unchanged).

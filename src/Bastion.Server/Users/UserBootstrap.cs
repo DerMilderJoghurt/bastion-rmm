@@ -40,7 +40,7 @@ public static class UserBootstrap
             var user = await CreateFirstAdminAsync(db, users, time, admin.Username, admin.Password, "");
             AddAudit(db, time, user, "bootstrap", "Admin aus Bastion__Admin__* übernommen, Standardrollen angelegt");
             await db.SaveChangesAsync();
-            logger.LogInformation("Benutzer {User} aus der Konfiguration als Administrator übernommen. Weitere Benutzer unter /users.", user.Username);
+            logger.LogInformation("Benutzer {User} aus der Konfiguration als Administrator übernommen. Weitere Benutzer unter /settings/users.", user.Username);
             return;
         }
 

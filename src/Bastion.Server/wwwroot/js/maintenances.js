@@ -18,7 +18,7 @@
     const raw = (tag, cls, text) => { const e = el(tag, cls, text); e.translate = false; return e; };
     const status = (cls, text) => el('span', 'status ' + cls, text);
 
-    async function get(handler, args) { try { return await call(url(handler, args)); } catch (e) { bastionToast(e.message, 'error'); return null; } }
+    async function get(handler, args, quiet) { try { return await call(url(handler, args)); } catch (e) { if (!quiet) bastionToast(e.message, 'error'); return null; } }
     async function post(handler, values) { try { return await call(url(handler), values); } catch (e) { return { ok: false, message: e.message || Offline }; } }
     /** Am Gerät, Standort und Kunden steht der Wartungsmodus auch im Kopf, deshalb lädt dort die ganze Seite neu. */
     function done(message) {
@@ -289,9 +289,10 @@
             if (!hits.length) { const td = el('td', 'empty-row', !rows ? 'Lade …' : rows.length ? 'Nichts passt zum Filter.' : device ? 'Für dieses Gerät gibt es noch keine Wartung.' : 'Noch keine Wartung angelegt.'); td.colSpan = t.tHead.rows[0].cells.length; body.append(el('tr', null, td)); }
             if (bulk) bulk.sync();
         }
-        async function load() {
-            const r = await get('List', at);
-            if (!r) return;
+        async function load(quiet) {
+            const own = quiet === true, r = await get('List', at, own);
+            if (!r) return false;
+            if (own && bastionFresh.busy() || bastionFresh.same(root, r) && own) return;
             rows = r.rows;
             for (const z of root.querySelectorAll('[data-maint-zone]')) z.textContent = r.zone;
             filter.refresh(); draw();
@@ -301,7 +302,7 @@
         lists.push({ load, whole: !device });
         draw(); load();
         // Beginn und Ende kommen von selbst, die Liste soll das zeigen.
-        setInterval(() => { if (!document.hidden && !document.querySelector('dialog[open], .mt-pop')) load(); }, 60000);
+        bastionFresh.every(() => load(true));
     }
 
     /** Dasselbe Fenster aus dem Rechtsklickmenü (device-menu.js). */
