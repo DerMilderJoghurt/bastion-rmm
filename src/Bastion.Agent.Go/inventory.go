@@ -65,9 +65,10 @@ func (a *agent) inventories(ctx context.Context) {
 			continue
 		}
 		if reason == reasonConnect {
-			// Frisch gestartet und das Gerät läuft schon länger: gleich alles, am Server warten womöglich leere Reiter. Sonst erst das Nötigste.
+			// Immer zuerst das Nötigste, damit am Server gleich Name und Betriebssystem stehen. Frisch gestartet und das Gerät läuft schon länger:
+			// sofort danach alles, dort warten womöglich leere Reiter.
+			a.sendInventory(h, collectInventory(ctx, false), reason)
 			if !last.IsZero() || uptime() < 10*time.Minute {
-				a.sendInventory(h, collectInventory(ctx, false), reason)
 				if last.IsZero() || time.Since(last) > 15*time.Minute {
 					next = time.Now().Add(time.Duration(15+rand.IntN(165)) * time.Second)
 				}

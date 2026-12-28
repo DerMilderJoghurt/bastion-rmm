@@ -14,6 +14,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -312,8 +313,15 @@ func TestNetworkCheck(t *testing.T) {
 // ---- Tunnel ----
 
 func TestTunnel(t *testing.T) {
+	var now, most atomic.Int32
 	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/langsam":
+			n := now.Add(1)
+			for old := most.Load(); n > old && !most.CompareAndSwap(old, n); old = most.Load() {
+			}
+			time.Sleep(20 * time.Millisecond)
+			now.Add(-1)
 		case "/weiter":
 			http.Redirect(w, r, "/ziel", http.StatusFound)
 		case "/gepackt":
@@ -382,8 +390,24 @@ func TestTunnel(t *testing.T) {
 	if status != 200 || body != "POST hallo ja x=1&y=%2F OK " || cookies != 2 {
 		t.Errorf("%d %q %d", status, body, cookies)
 	}
-	if _, _, body := ask(tunnelRequest{Method: "GET", Path: "/", Origin: "http://127.0.0.1:1"}, ""); !strings.Contains(body, "nicht erreichbar") {
+	if _, _, body := ask(tunnelRequest{Method: "GET", Path: "/", Origin: "http://127.0.0.1:1"}, ""); !strings.HasPrefix(body, "127.0.0.1:1 nicht erreichbar") {
 		t.Error(body)
+	}
+	// Kleine Geräte nehmen nur wenige Verbindungen an: Der Rest wartet, statt zu scheitern.
+	for i := range uint32(20) {
+		data, _ := json.Marshal(tunnelRequest{Method: "GET", Path: "/langsam"})
+		p.send(tunnelHead, 1000+i, data)
+	}
+	for done := 0; done < 20; {
+		switch kind, _, m := p.next(); kind {
+		case tunnelDone:
+			done++
+		case tunnelError:
+			t.Fatal(string(m))
+		}
+	}
+	if n := most.Load(); n < 2 || n > tunnelConns {
+		t.Error("gleichzeitig", n)
 	}
 	for _, bad := range []string{"ftp://x", "http://", "http://a:b@x", "file:///etc/passwd", ""} {
 		if _, err := tunnelTarget(bad); err == nil {

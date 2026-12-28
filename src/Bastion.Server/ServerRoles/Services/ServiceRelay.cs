@@ -109,7 +109,7 @@ public sealed class ServiceChains(IServiceScopeFactory scopes, IHostApplicationL
             await Task.Delay(TimeSpan.FromSeconds(5), time, lifetime.ApplicationStopping);
             var asked = await SendAsync(step.AgentId, AgentActions.RoleList, new Dictionary<string, string> { ["service"] = chain.Service.Key, ["run"] = id }, chain.UserName);
             // Eine kurze Unterbrechung der Verbindung ist noch kein Fehler, der Auftrag läuft am Gerät weiter.
-            if (!asked.Ok) { if (asked.Message != AgentActionService.Offline || ++lost > 120) return asked; continue; }
+            if (!asked.Ok) { if (asked.Message is not (AgentActionService.Offline or AgentActionService.Lost) || ++lost > 120) return asked; continue; }
             lost = 0;
             using var doc = JsonDocument.Parse(asked.Output ?? "{}");
             if (doc.RootElement.TryGetProperty("run", out var busy) && busy.GetInt32() == 1) continue;

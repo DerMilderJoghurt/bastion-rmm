@@ -15,6 +15,8 @@ public sealed class PackageKiosk(PackageService packages, ExtensionCatalog exten
 {
     /// <summary>So lange zeigt der Kiosk, dass etwas schiefging.</summary>
     private static readonly TimeSpan Recent = TimeSpan.FromHours(24);
+    // Diese Sätze und die Texte aus InstallCauses übersetzt Bastion Connect am Gerät (kiosk_text.go).
+    internal const string NotDone = "Das hat nicht geklappt. Bitte wenden Sie sich an Ihre IT.", TooMany = "Das waren gerade sehr viele Aufträge. Bitte versuchen Sie es später noch einmal.";
     private const int AlreadyThere = unchecked((int)0x8A15002B);
     /// <summary>Mehr Aufträge in kurzer Zeit nimmt er von einem Gerät nicht an.</summary>
     private const int MaxPerHour = 30;
@@ -66,7 +68,7 @@ public sealed class PackageKiosk(PackageService packages, ExtensionCatalog exten
             _ => string.IsNullOrEmpty(available) ? KioskStates.Current : KioskStates.Update,
         };
         // Mit einem leeren Feld kann der Benutzer am Gerät nichts anfangen.
-        var message = job is { State: PackageJobEntity.Failed or PackageJobEntity.Undelivered or PackageJobEntity.Blocked } ? InstallCauses.All.GetValueOrDefault(job.Cause ?? "") is { Key: not (InstallCauses.Unknown or InstallCauses.Failed or "field") } cause ? cause.Text : "Das hat nicht geklappt. Bitte wenden Sie sich an Ihre IT." : null;
+        var message = job is { State: PackageJobEntity.Failed or PackageJobEntity.Undelivered or PackageJobEntity.Blocked } ? InstallCauses.All.GetValueOrDefault(job.Cause ?? "") is { Key: not (InstallCauses.Unknown or InstallCauses.Failed or "field") } cause ? cause.Text : NotDone : null;
         return new(p.Id, p.Name, source, installed, wanted, state, message);
     }
 
@@ -81,7 +83,7 @@ public sealed class PackageKiosk(PackageService packages, ExtensionCatalog exten
         }
         var now = time.GetUtcNow();
         var count = _starts.AddOrUpdate(agent, _ => (now, 1), (_, old) => now - old.Since > TimeSpan.FromHours(1) ? (now, 1) : (old.Since, old.Count + 1)).Count;
-        if (count > MaxPerHour) return "Das waren gerade sehr viele Aufträge. Bitte versuchen Sie es später noch einmal.";
+        if (count > MaxPerHour) return TooMany;
         var (jobs, already) = await packages.QueueAsync(db, [agent], wanted, action, config.Source, config.RunAs, "Kiosk: " + account, ct, PackageRules.Kiosk, config.Id, session);
         if (already > 0 || jobs.Count == 0) return "busy";
         _ = Task.Run(async () =>

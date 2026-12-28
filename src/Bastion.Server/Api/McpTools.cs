@@ -502,7 +502,8 @@ public sealed class McpTools(ApiParameters parameters, ApiRunner runner, McpPlan
         args = ApiRunner.Copy(args);
         if (!Defender.OfflineRisk.Concerns(Word(args["area"]), Word(args["op"])) || !Guid.TryParse(Word(args["id"]), out var device)) return (null, false);
         var db = http.RequestServices.GetRequiredService<BastionDbContext>();
-        if (!await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesPowerRestart).AnyAsync(a => a.Id == device, http.RequestAborted)) return (null, false);
+        if (await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesPowerRestart).FirstOrDefaultAsync(a => a.Id == device, http.RequestAborted) is not { } agent) return (null, false);
+        if (Defender.OfflineRisk.Never(agent) is { } never) return (never, true);
         if (await Defender.OfflineRisk.ForAsync(db, http.RequestServices.GetRequiredService<Agents.BitLockerKeys>(), device, http.RequestAborted) is not { } risk) return (null, false);
         var data = args["data"] as JsonObject ?? (args["data"] is JsonValue text ? Parse(text.ToString()) : null);
         return Defender.OfflineRisk.Confirmed(data) ? (risk.CanSuspend && Defender.OfflineRisk.Suspends(data) ? Defender.OfflineRisk.Held : risk.Text, false) : (risk.Refusal, true);

@@ -38,7 +38,7 @@ public static partial class JobCauses
         if (run.State is not (JobRunEntity.Failed or JobRunEntity.Warning or JobRunEntity.Expired)) return null;
         var (m, code) = (run.Message, run.Code);
         if (run.State == JobRunEntity.Expired) return new("offline", "Der Job lief zu diesem Termin nicht.", "Schalte im Job „Verpassten Lauf nachholen“ ein oder verlängere die Zeit, dann läuft er, sobald das Gerät wieder da ist.");
-        if (m == AgentActionService.Offline || m.StartsWith("Keine Rückmeldung", StringComparison.Ordinal) || m.StartsWith("Bastion wurde", StringComparison.Ordinal))
+        if (m is AgentActionService.Offline or AgentActionService.Lost || m.StartsWith("Keine Rückmeldung", StringComparison.Ordinal) || m.StartsWith("Bastion wurde", StringComparison.Ordinal))
             return new("lost", "Das Gerät hat sich während des Laufs nicht mehr gemeldet.", "Prüfe, ob es online ist, und führe den Job dann noch einmal aus.");
         if (m.StartsWith("Dafür braucht das Gerät mindestens Agent", StringComparison.Ordinal) || m.Contains("ist zu alt", StringComparison.Ordinal)) return new("agent", "Der Agent auf dem Gerät ist zu alt für diesen Job.", "Aktualisiere den Agent am Gerät und führe den Job dann noch einmal aus.");
         if (m.StartsWith("Das Terminal ist", StringComparison.Ordinal)) return new("locked", "Eine Regel sperrt das Terminal für dieses Gerät.", "Ändere die Sperre unter Einstellungen → Fernzugriff oder nimm das Gerät aus dem Job.");

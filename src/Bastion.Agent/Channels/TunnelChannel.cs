@@ -18,6 +18,8 @@ public sealed class TunnelChannel(ChannelSocket socket, Uri target, ILogger<Tunn
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly ConcurrentDictionary<uint, Pending> _requests = new();
 
+    private int _failed;
+
     private sealed class Pending(CancellationTokenSource cts)
     {
         public Pipe Body { get; } = new(new PipeOptions(pauseWriterThreshold: 1024 * 1024, resumeWriterThreshold: 512 * 1024));
@@ -38,6 +40,8 @@ public sealed class TunnelChannel(ChannelSocket socket, Uri target, ILogger<Tunn
         UseProxy = false,
         AutomaticDecompression = DecompressionMethods.All,
         ConnectTimeout = TimeSpan.FromSeconds(10),
+        // Mehr öffnet auch ein Browser nicht. Kleine Geräte lehnen weitere Verbindungen ab, dann fehlen einzelne Skripte und Stylesheets.
+        MaxConnectionsPerServer = 6,
         PooledConnectionIdleTimeout = TimeSpan.FromSeconds(30),
         SslOptions = { RemoteCertificateValidationCallback = (_, _, _, _) => true },
     });
@@ -97,12 +101,12 @@ public sealed class TunnelChannel(ChannelSocket socket, Uri target, ILogger<Tunn
     private async Task HandleAsync(HttpMessageInvoker client, uint id, TunnelRequestHead head, Pending pending)
     {
         var ct = pending.Cts.Token;
+        // Anderer Host (z. B. Umleitung von example.org auf www.example.org): gleiche Rechte wie das Tunnelziel,
+        // der Benutzer könnte ihn ebenso direkt eingeben.
+        var origin = head.Origin is { } o && Uri.TryCreate(o, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" ? u : target;
         try
         {
             var path = head.Path.StartsWith('/') ? head.Path : "/" + head.Path;
-            // Anderer Host (z. B. Umleitung von example.org auf www.example.org): gleiche Rechte wie das Tunnelziel,
-            // der Benutzer könnte ihn ebenso direkt eingeben.
-            var origin = head.Origin is { } o && Uri.TryCreate(o, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" ? u : target;
             using var request = new HttpRequestMessage(new HttpMethod(head.Method), new Uri(origin, path));
             if (head.HasBody) request.Content = new StreamContent(pending.Body.Reader.AsStream());
             foreach (var h in head.Headers)
@@ -139,11 +143,14 @@ public sealed class TunnelChannel(ChannelSocket socket, Uri target, ILogger<Tunn
         {
             var text = ex switch
             {
-                HttpRequestException { InnerException: System.Net.Sockets.SocketException se } => $"{target.Authority} nicht erreichbar: {se.Message}",
-                HttpRequestException hre => $"{target.Authority}: {hre.Message}",
-                TaskCanceledException => $"{target.Authority} antwortet nicht.",
+                HttpRequestException { InnerException: System.Net.Sockets.SocketException se } => $"{origin.Authority} nicht erreichbar: {se.Message}",
+                HttpRequestException hre => $"{origin.Authority}: {hre.Message}",
+                TaskCanceledException => $"{origin.Authority} antwortet nicht.",
                 _ => ex.Message,
             };
+            // Höchstens 20 je Tunnel, ohne die Angaben hinter „?“: Dort können Tokens stehen.
+            if (Interlocked.Increment(ref _failed) <= 20)
+                logger.LogInformation("Tunnel: {Method} {Path} nicht geladen: {Reason}", head.Method, head.Path.Split('?')[0], text);
             try { await socket.SendAsync(RemoteTunnelProtocol.Error, System.Text.Encoding.UTF8.GetBytes(text), CancellationToken.None, id); }
             catch (Exception) { }
         }

@@ -279,4 +279,26 @@ public class JobTests
     [InlineData("Von Hand gestartet von Alex, das Gerät ist offline", "Started by hand by Alex, the device is offline")]
     [InlineData("Auf 4 Geräten gestartet. 1 laufen schon. Offline sind 2, dort geht es los, sobald sie wieder da sind.", "Started on 4 devices. 1 are already running. 2 are offline, it starts there as soon as they are back.")]
     public void Meldungen_stehen_auch_auf_Englisch_da(string german, string english) => Assert.Equal(english, English(german));
+
+    [Fact]
+    public void Ein_Neustart_von_Hand_gilt_nicht_als_Erfolg_des_aufgehaltenen_Jobs()
+    {
+        var start = DateTimeOffset.UtcNow;
+        var step = new JobStep { Phase = JobStep.Asked, Since = start, Job = "1", Boot = start.AddDays(-1), Until = start.AddHours(1) };
+        DateTimeOffset boot = start.AddMinutes(6), back = start.AddMinutes(7);
+        (string State, string Message)? End(JobStep s, DateTimeOffset? connected, DateTimeOffset at, bool off = false, bool down = false, bool confirms = true) => JobService.PowerEnd(s, off, connected, boot, down, confirms, at);
+
+        Assert.Null(End(step, null, back));
+        Assert.Null(End(step, back, back.AddMinutes(2)));
+        Assert.Equal((JobRunEntity.Warning, JobService.OtherRestart), End(step, back, back.AddMinutes(4)));
+        // Ältere Agents bestätigen zu spät, und eine abgelöste Rückfrage bestätigt niemand mehr.
+        Assert.Equal(JobRunEntity.Ok, End(step, back, back, confirms: false)?.State);
+        Assert.Equal(JobRunEntity.Ok, End(step with { Job = null }, back, back)?.State);
+        Assert.Equal((JobRunEntity.Ok, "Neu gestartet, nach 2 Minuten wieder da"), End(step with { Phase = JobStep.Restarting, Since = start.AddMinutes(5) }, back, back));
+        // Kein Neustart: Das Gerät lief die ganze Zeit.
+        Assert.Equal(JobRunEntity.Failed, JobService.PowerEnd(step, false, start.AddDays(-1), step.Boot, false, true, start.AddMinutes(61))?.State);
+
+        Assert.Null(End(step, null, back, off: true));
+        Assert.Equal((JobRunEntity.Ok, "Heruntergefahren."), End(step, null, back, off: true, down: true));
+    }
 }

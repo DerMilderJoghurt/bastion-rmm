@@ -51,6 +51,8 @@ public static class AgentFeatures
     public const string PackageSetupMinVersion = "0.96.1";
     /// <summary>Neustart und Herunterfahren aus Jobs mit Rückfrage oder Vorwarnung, auch ohne Zwang und mit Abbrechen.</summary>
     public const string JobRestartMinVersion = "0.97.0";
+    /// <summary>Bestätigt einen Neustart aus einem Job kurz nach dem Hochfahren. Vorher wartete die Meldung auf das erste vollständige Inventar.</summary>
+    public const string RestartConfirmedMinVersion = "0.103.4";
     /// <summary>Eigene Pakete aus Bastion.</summary>
     public const string OwnPackagesMinVersion = "0.98.0";
     /// <summary>Weitere Backup-Programme, abbrechen, aufräumen und die Angaben für den Eintrag „Backup“. Welche davon ein Auftrag kann, steht in seiner Zeile, ältere Agents schicken sie einfach nicht mit.</summary>

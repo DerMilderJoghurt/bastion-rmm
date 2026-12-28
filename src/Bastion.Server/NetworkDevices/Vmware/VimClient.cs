@@ -3,6 +3,7 @@ using System.Text.Json;
 using Bastion.Server.Agents;
 using Bastion.Server.Data;
 using Bastion.Server.Languages;
+using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
 using Microsoft.EntityFrameworkCore;
 
@@ -51,8 +52,8 @@ public sealed class VimClient(IServiceScopeFactory scopes, AgentActionService ac
         if (answer.State == SshStates.Login) _blocked[device.Id] = (device.Secrets, time.GetUtcNow() + LoginPause, answer); else _blocked.TryRemove(device.Id, out _);
         if (answer.State == SshStates.HostKey && answer.Certificate is { } other) _offered[device.Id] = other;
         else if (answer.Ok) _offered.TryRemove(device.Id, out _);
-        if (!answer.Ok) logger.LogInformation("VMware {Name}: {State}, {Problem}", device.Name, answer.State, answer.Problem);
-        else if (answer.Replies.Where(r => !r.Ok).Select(r => r.Fault).Distinct().ToList() is { Count: > 0 } faults) logger.LogDebug("VMware {Name}: {Count} Aufrufe, Fehler {Faults}", device.Name, answer.Replies.Count, string.Join(", ", faults));
+        if (!answer.Ok) logger.LogInformation("VMware {Name}: {State}, {Problem}", AuditLog.OneLine(device.Name), answer.State, AuditLog.OneLine(answer.Problem));
+        else if (answer.Replies.Where(r => !r.Ok).Select(r => r.Fault).Distinct().ToList() is { Count: > 0 } faults) logger.LogDebug("VMware {Name}: {Count} Aufrufe, Fehler {Faults}", AuditLog.OneLine(device.Name), answer.Replies.Count, AuditLog.OneLine(string.Join(", ", faults)));
         if (answer is { Ok: true, Certificate: { } certificate } && access.Certificate is null)
         {
             await using var scope = scopes.CreateAsyncScope();

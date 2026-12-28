@@ -55,10 +55,12 @@ public sealed class UpdateRestarts(UpdateManager updates, RestartQuestions quest
 
     internal Func<long> Ticks { get; init; } = () => Environment.TickCount64;
     /// <summary>Meldet eine Sitzung ab, ohne Programme zu zwingen. Wirft, wenn sich das Abmelden gar nicht anstoßen ließ.</summary>
-    internal Func<NoticeScreen, Task<SignOut.Answer>> SignOut { get; init; } = s => OperatingSystem.IsWindows() ? Interface.SignOut.AskAsync(s) : Task.FromResult(new SignOut.Answer(""));
+    internal Func<NoticeScreen, IReadOnlyCollection<uint>?, Task<SignOut.Answer>> SignOut { get; init; } = (s, spared) => OperatingSystem.IsWindows() ? Interface.SignOut.AskAsync(s, spared) : Task.FromResult(new SignOut.Answer(""));
     /// <summary>So lange dürfen die Programme eines Benutzers nach dem Speichern fragen, bis der Vorgang als aufgehalten gilt.</summary>
     internal TimeSpan Patience { get; init; } = TimeSpan.FromMinutes(5);
     internal TimeSpan Look { get; init; } = TimeSpan.FromSeconds(1);
+    /// <summary>So oft fragt der Agent danach selbst, ob inzwischen gespeichert ist.</summary>
+    internal TimeSpan Again { get; init; } = TimeSpan.FromSeconds(30);
     private CancellationToken _stop;
 
     /// <summary>Windows schließt Programme zwangsweise, sobald eine Wartezeit angegeben ist, auch ohne „/f“.</summary>
@@ -107,23 +109,32 @@ public sealed class UpdateRestarts(UpdateManager updates, RestartQuestions quest
             => $"Bei {at.Account} hat {(answer.Program is { Length: > 0 } program ? $"„{program}“" : "ein Programm")} das Abmelden aufgehalten{(answer.Reason is { } reason ? $": {reason}" : ", meist wegen nicht gespeicherter Arbeit")}.";
         while (Screens().OrderBy(s => s.State switch { "disconnected" => 0, "locked" => 1, _ => 2 }).ToList() is [var next, ..] screens)
         {
-            logger.LogInformation("{Title}: Der Agent meldet {Account} ab (Sitzung {Session}, {State}, noch {Count}) und wartet bis zu {Minutes} Minuten, falls ein Programm nach dem Speichern fragt",
-                state.Title, next.Account, next.Key, next.State, People(screens.Count), (int)Patience.TotalMinutes);
+            var patient = next.State == "active";
+            logger.LogInformation("{Title}: Der Agent meldet {Account} ab (Sitzung {Session}, {State}, noch {Count}){Wait}", state.Title, next.Account, next.Key, next.State, People(screens.Count),
+                patient ? $" und wartet bis zu {(int)Patience.TotalMinutes} Minuten, falls ein Programm nach dem Speichern fragt" : ", ohne auf eine Antwort am Bildschirm zu warten");
             var from = Stopwatch.GetTimestamp();
-            var asked = "";
-            for (var i = 0; Now(next) is { } now; i++)
+            SignOut.Answer? answer = null;
+            // Windows wartet bei entsperrtem Bildschirm nur eine Minute, sperrt ihn dann und gibt auf (Ereignis 1077). Ab da fragt der Agent selbst, bis die Geduld zu Ende ist.
+            var (own, waited, due) = (!patient, TimeSpan.Zero, TimeSpan.Zero);
+            HashSet<uint> spared = [];
+            while (Now(next) is { } now)
             {
                 lock (_gate) if (_state?.Job != state.Job) return "";
-                // Sperrt der Benutzer den Bildschirm mitten im Abmelden, fragt Windows vielleicht nicht mehr weiter. Dann fragt der Agent selbst.
-                var way = now.State == "active" ? "active" : "away";
-                if (asked.Length == 0 || asked == "active" && way == "away")
+                if (!own && answer is not null && now.State != "active") (own, due) = (true, waited);
+                var leaving = own && answer is { Program: null } && due > waited;
+                if (waited >= Patience)
+                    return leaving ? Stays($"{now.Account} ließ sich nicht abmelden: Windows hat die Sitzung nicht beendet.", Leave) : Stays(Holds(now, answer!), Finished);
+                if (answer is null || own && !leaving && waited >= due)
                 {
-                    asked = way;
+                    var began = Stopwatch.GetTimestamp();
                     try
                     {
-                        var answer = await SignOut(now);
+                        var again = answer is not null;
+                        answer = await SignOut(now, again ? spared : null);
                         logger.LogInformation("Abmelden von {Account} angestoßen ({State}): {Answer}", now.Account, now.State, answer.Text);
-                        if (answer.Program is not null) return Stays(Holds(now, answer), Finished);
+                        // Wer auf die Frage hin ein Fenster geöffnet hat, bekommt kein zweites. Schließt der Benutzer das Programm, geht es weiter.
+                        if (again && answer.Opened is { } opened) spared.Add(opened);
+                        if (own && answer.Program is not null && !patient) return Stays(Holds(now, answer), Finished);
                     }
                     catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
                     {
@@ -131,12 +142,12 @@ public sealed class UpdateRestarts(UpdateManager updates, RestartQuestions quest
                         if (Now(next) is null) break;
                         return Stays($"{now.Account} ließ sich nicht abmelden: {ex.Message.TrimEnd('.', ' ')}.", Leave);
                     }
+                    waited += Stopwatch.GetElapsedTime(began);
+                    due = own && answer.Program is null ? TimeSpan.MaxValue : waited + Again;
                     continue;
                 }
-                if (i >= Patience / Look)
-                    return asked == "away" ? Stays($"{now.Account} ließ sich nicht abmelden: Windows hat die Sitzung nicht beendet.", Leave)
-                        : Stays(Holds(now, new("")), Finished);
                 await Task.Delay(Look, _stop);
+                waited += Look;
             }
             gone.Add(next.Account);
             logger.LogInformation("{Account} ist nach {Seconds} Sekunden abgemeldet", next.Account, (int)Stopwatch.GetElapsedTime(from).TotalSeconds);

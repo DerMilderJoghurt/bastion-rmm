@@ -274,6 +274,9 @@ public sealed class AgentConnectionService(
         try
         {
             var lastInventory = DateTime.UtcNow;
+            // Das Inventar läuft nebenher (ab 0.103.4): Es kann Minuten dauern, und ohne Lebenszeichen stünde das Gerät so lange auf „Offline“.
+            var running = Task.FromResult(true);
+            if (fullAt <= DateTime.UtcNow) (running, fullAt) = (BesideAsync(connection, InventoryReasons.Connect, ct), null);
             var since = DateTime.UtcNow;
             using var timer = new PeriodicTimer(AgentProtocol.HeartbeatInterval);
             while (true)
@@ -302,6 +305,8 @@ public sealed class AgentConnectionService(
                 }
 
                 // Fertiger Update-Suchlauf: Ergebnis gleich melden, sonst fehlt es im Cockpit bis zum nächsten Inventar.
+                if (!running.IsCompleted) { lastInventory = DateTime.UtcNow; continue; }
+                if (!await running) { running = Task.FromResult(true); fullAt = DateTime.UtcNow + GapPause; }
                 var current = updates.Revision;
                 var late = fullAt is { } at && DateTime.UtcNow >= at;
                 // Hat etwas nicht geantwortet, etwa kurz nach dem Start, fragt der Agent bald noch einmal (ab 0.80.1).
@@ -311,7 +316,7 @@ public sealed class AgentConnectionService(
                     var why = late ? _started ? InventoryReasons.Connect : InventoryReasons.Start : current != revision ? InventoryReasons.Updates : InventoryReasons.Schedule;
                     (fullAt, _started) = (null, true);
                     revision = current;
-                    await ReportInventoryAsync(connection, why, ct);
+                    running = BesideAsync(connection, why, ct);
                     lastInventory = DateTime.UtcNow;
                 }
             }
@@ -355,6 +360,8 @@ public sealed class AgentConnectionService(
     private volatile bool _uninstallReports;
     /// <summary>Seit dem Start des Agents gab es schon ein vollständiges Inventar.</summary>
     private bool _started;
+    /// <summary>Wann der Server zuletzt ein vollständiges Inventar angenommen hat. Brach die Verbindung vorher ab, fehlt es dort noch.</summary>
+    private DateTime? _delivered;
     private static readonly TimeSpan GapPause = TimeSpan.FromMinutes(10);
     /// <summary>Kommt die Verbindung oft weg, nicht jedes Mal alles neu sammeln.</summary>
     private static readonly TimeSpan ReconnectPause = TimeSpan.FromMinutes(15);
@@ -366,22 +373,35 @@ public sealed class AgentConnectionService(
     /// <returns>Wann das vollständige folgt, null = nicht nötig oder schon geschehen.</returns>
     private async Task<DateTime?> ReportConnectedAsync(HubConnection connection, CancellationToken ct)
     {
-        var last = inventory.LastUtc?.UtcDateTime;
+        var last = _delivered;
         var booted = DateTimeOffset.UtcNow - PlatformInfoFactory.BootTime() < TimeSpan.FromMinutes(10);
-        // Frisch installiert oder nur der Dienst neu gestartet: Am Server warten womöglich leere Reiter.
-        if (last is null && !booted) { await ReportInventoryAsync(connection, InventoryReasons.Connect, ct); _started = true; return null; }
         await SendAsync(connection, inventory.Quick(), InventoryReasons.Connect, ct);
+        // Frisch installiert oder nur der Dienst neu gestartet: Am Server warten womöglich leere Reiter, das vollständige folgt sofort.
+        if (last is null && !booted) { _started = true; return DateTime.UtcNow; }
         return last is { } at && DateTime.UtcNow - at < ReconnectPause ? null : DateTime.UtcNow + (booted && last is null ? TimeSpan.FromSeconds(Random.Shared.Next(120, 300)) : TimeSpan.FromSeconds(Random.Shared.Next(15, 180)));
     }
+
+    /// <returns>false: nicht angekommen, der Agent versucht es bald noch einmal.</returns>
+    private async Task<bool> BesideAsync(HubConnection connection, string why, CancellationToken ct)
+    {
+        try { await Task.Run(() => ReportInventoryAsync(connection, why, ct), ct); }
+        catch (Exception ex) when (ct.IsCancellationRequested || connection.State != HubConnectionState.Connected) { logger.LogDebug("Inventar abgebrochen, die Verbindung ist weg: {Message}", ex.Message); }
+        catch (Exception ex) { logger.LogWarning("Inventar nicht gemeldet, neuer Versuch in {Minutes} Minuten: {Message}", GapPause.TotalMinutes, ex.Message); return false; }
+        return true;
+    }
+
+    /// <summary>Immer nur eins zur Zeit: Zwei zugleich lesen dasselbe doppelt und bremsen sich gegenseitig.</summary>
+    private readonly SemaphoreSlim _inventory = new(1, 1);
 
     /// <summary>Lehnt der Server das Inventar ab, bleibt die Verbindung trotzdem stehen (ab 0.52.0). Der nächste Versuch folgt mit dem nächsten Inventar.</summary>
     private async Task ReportInventoryAsync(HubConnection connection, string why, CancellationToken ct)
     {
+        await _inventory.WaitAsync(ct);
         var watch = Stopwatch.StartNew();
-        // Ohne auf Antwort zu warten: Ein Server vor 0.65.0 kennt die Meldung nicht und übergeht sie.
-        await connection.SendAsync(nameof(IAgentHubServer.ReportInventoryStarted), ct);
         try
         {
+            // Ohne auf Antwort zu warten: Ein Server vor 0.65.0 kennt die Meldung nicht und übergeht sie.
+            await connection.SendAsync(nameof(IAgentHubServer.ReportInventoryStarted), ct);
             var data = inventory.Collect(fresh: why is InventoryReasons.Request or InventoryReasons.Start);
             var collected = watch.Elapsed;
             if (_compare)
@@ -393,10 +413,15 @@ public sealed class AgentConnectionService(
                 logger.LogDebug("Inventar: {Needed} von {All} Bereichen geändert", needed.Count, sums.Count);
             }
             await connection.InvokeAsync(nameof(IAgentHubServer.ReportInventory), data, ct);
+            _delivered = DateTime.UtcNow;
             logger.LogDebug("Inventar gemeldet ({Why}), gesammelt in {Collected:0.0} s, angenommen nach {Total:0.0} s", why, collected.TotalSeconds, watch.Elapsed.TotalSeconds);
         }
         catch (Microsoft.AspNetCore.SignalR.HubException ex) { logger.LogWarning("Server hat das Inventar nicht angenommen: {Message}", ex.Message); }
-        finally { MemoryRelief.Soon(); }
+        finally
+        {
+            _inventory.Release();
+            MemoryRelief.Soon();
+        }
     }
 
     /// <summary>Einen Teil des Inventars sofort neu melden (ab 0.84.0). Beantwortet ist der Auftrag, wenn der Server ihn gespeichert hat.</summary>

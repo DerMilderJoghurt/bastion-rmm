@@ -43,7 +43,11 @@
     }
     @if (Model.Tunnel is not null)
     {
-        <iframe class="tunnel-frame card" src="@(Model.Tunnel.Prefix)@path" data-tunnel-frame
+        <div class="notice warn-box" data-tunnel-framed hidden>
+            <a class="button notice-action" href="@(Model.Tunnel.Prefix)@path" target="_blank" rel="noopener" data-tunnel-newtab>In eigenem Tab öffnen</a>
+            Diese Seite läuft im eingebetteten Fenster vielleicht nicht vollständig. In einem eigenen Tab klappt es oft.
+        </div>
+        <iframe class="tunnel-frame card" allow="fullscreen *; clipboard-write *; autoplay *" src="@(Model.Tunnel.Prefix)@path" data-tunnel-frame
                 sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-pointer-lock"
                 referrerpolicy="strict-origin" title="Seite im Netz des Geräts"></iframe>
     }

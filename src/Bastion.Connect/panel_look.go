@@ -7,10 +7,7 @@ import (
 )
 
 // panelLook ist, was der Benutzer im Agent-Fenster umgeschaltet hat.
-type panelLook struct {
-	English bool `json:"english"`
-	Light   bool `json:"light"`
-}
+type panelLook struct{ English, Light bool }
 
 func lookPath() string {
 	dir, err := os.UserConfigDir()
@@ -20,14 +17,49 @@ func lookPath() string {
 	return filepath.Join(dir, "Bastion", "agent-window.json")
 }
 
-func savedLook() (l panelLook, ok bool) {
-	data, err := os.ReadFile(lookPath())
-	return l, err == nil && json.Unmarshal(data, &l) == nil
+// lookChoice ist die gespeicherte Auswahl. Was der Benutzer nie umgeschaltet hat, fehlt (ab 1.20.1) und richtet sich weiter nach dem
+// System: Wer nur dunkel wählt, legt damit nicht die Sprache fest.
+type lookChoice struct {
+	English *bool `json:"english,omitempty"`
+	Light   *bool `json:"light,omitempty"`
+}
+
+func savedLook() (c lookChoice) {
+	if data, err := os.ReadFile(lookPath()); err != nil || json.Unmarshal(data, &c) != nil {
+		return lookChoice{}
+	}
+	return c
+}
+
+// deviceLook richtet sich nach dem System, bis der Benutzer selbst umschaltet.
+func deviceLook() panelLook { return systemLook().chosen() }
+
+func (l panelLook) chosen() panelLook {
+	c := savedLook()
+	if c.English != nil {
+		l.English = *c.English
+	}
+	if c.Light != nil {
+		l.Light = *c.Light
+	}
+	return l
 }
 
 func (l panelLook) save() {
 	setSpeech(l.English)
-	saveSetting(lookPath(), l)
+	l.keep(systemLook())
+}
+
+// keep merkt sich, was von der bisherigen Anzeige abweicht.
+func (l panelLook) keep(system panelLook) {
+	c, before := savedLook(), system.chosen()
+	if l.English != before.English {
+		c.English = &l.English
+	}
+	if l.Light != before.Light {
+		c.Light = &l.Light
+	}
+	saveSetting(lookPath(), c)
 }
 
 func saveSetting(path string, value any) {

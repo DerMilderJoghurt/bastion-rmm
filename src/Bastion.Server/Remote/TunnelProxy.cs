@@ -22,6 +22,9 @@ public static partial class TunnelProxy
     /// <summary>Pfad im Tunnel, über den der Shim Cookies aus <c>document.cookie</c> setzt.</summary>
     internal const string CookieEndpoint = "~cookie";
 
+    /// <summary>Pfad im Tunnel, über den der Shim Skriptfehler der Seite meldet. Ohne sie stünde im Log nur, dass alles geladen wurde.</summary>
+    internal const string ReportEndpoint = "~report";
+
     /// <summary>Antwortkopf mit neuen Cookies des Geräts für <c>document.cookie</c> im Shim. Set-Cookie selbst darf JavaScript nie lesen.</summary>
     internal const string CookieHeader = "X-Bastion-Cookies";
     private const int MaxRewriteBytes = 8 * 1024 * 1024;
@@ -40,11 +43,24 @@ public static partial class TunnelProxy
         "Content-Security-Policy", "Content-Security-Policy-Report-Only", "X-Frame-Options", "Strict-Transport-Security",
         "Alt-Svc", "Set-Cookie", "Location", "Public-Key-Pins", "Report-To", "NEL", "Cross-Origin-Opener-Policy",
         "Cross-Origin-Embedder-Policy", "Cross-Origin-Resource-Policy", "Referrer-Policy", "Clear-Site-Data",
+        // Die Freigaben für die Sandbox gibt Bastion selbst. Kommt die des Geräts dazu (WatchGuard Firebox), lehnt der Browser Stylesheets, Skripte und Daten ab.
+        "Access-Control-Allow-Origin", "Access-Control-Allow-Credentials", "Access-Control-Allow-Headers", "Access-Control-Allow-Methods",
+        "Access-Control-Expose-Headers", "Access-Control-Max-Age",
     };
 
+    /// <summary>Kopfzeilen des Geräts, die unverändert zum Browser gehen.</summary>
+    internal static bool IsPassedOn(string name) => !SkipResponse.Contains(name);
+
     /// <summary>Sandbox für alle Antworten aus dem Tunnel. Ohne allow-same-origin: eigener Ursprung, kein Zugriff auf Bastion.</summary>
-    public const string SandboxPolicy =
-        "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-pointer-lock; frame-ancestors 'self'";
+    public const string SandboxPolicy = Sandbox + "; frame-ancestors 'self'";
+    private const string Sandbox = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-pointer-lock";
+
+    /// <summary>
+    /// Rahmen, die eine Seite des Geräts selbst enthält, liegen in ihrem undurchsichtigen Ursprung. Darauf passt keine Angabe in
+    /// <c>frame-ancestors</c>, auch „*“ nicht, der Rahmen bliebe leer. Die Sandbox gilt trotzdem, und ohne Token kommt niemand an die Seite.
+    /// </summary>
+    internal static string PolicyFor(string fetchSite, string fetchDest)
+        => fetchSite == "cross-site" && fetchDest is "iframe" or "frame" ? Sandbox : SandboxPolicy;
 
     public static IEndpointRouteBuilder MapTunnelEndpoints(this IEndpointRouteBuilder app)
     {
@@ -138,7 +154,20 @@ public static partial class TunnelProxy
             http.Response.StatusCode = 204;
             return;
         }
-        var path = "/" + rest + req.QueryString;
+        if (rest == ReportEndpoint && HttpMethods.IsPost(req.Method))
+        {
+            using var reportReader = new StreamReader(req.Body, Encoding.UTF8);
+            var chars = new char[1000];
+            var length = await reportReader.ReadBlockAsync(chars, ct);
+            var text = CleanReport(new string(chars, 0, length), tunnel.Token);
+            if (text.Length > 0 && tunnel.IsNewProblem("Skript " + text))
+                loggers.CreateLogger("Bastion.Tunnel").LogInformation("Tunnel über {Device}: Skriptfehler auf {Host}{Text}",
+                    tunnel.DeviceName, view.Target.GetLeftPart(UriPartial.Authority), text);
+            http.Response.StatusCode = 204;
+            return;
+        }
+        // „rest“ ist schon entschlüsselt. Umlaute, Leerzeichen und einzelne „%“ in Dateinamen kämen beim Gerät sonst falsch an.
+        var path = new PathString("/" + rest).ToUriComponent() + req.QueryString;
 
         // ---- Anfrage an den Agent ----
         var headers = new List<string[]>();
@@ -155,7 +184,10 @@ public static partial class TunnelProxy
         if (Uri.TryCreate(req.Headers.Referer.ToString(), UriKind.Absolute, out var referer)
             && UnmapPath(view, referer.PathAndQuery) is { } original)
             headers.Add(["Referer", original]);
+        else if (fromSandbox || IsFollowUp(req.Headers["Sec-Fetch-Site"].ToString(), req.Headers.Accept.ToString()))
+            headers.Add(["Referer", SandboxReferer(view, tunnel.LastPage)]);
 
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         var hasBody = req.ContentLength > 0 || req.Headers.TransferEncoding.Count > 0;
         uint id;
         System.Threading.Channels.ChannelReader<(byte Type, byte[] Data)> reader;
@@ -185,7 +217,9 @@ public static partial class TunnelProxy
             if (first.Type == RemoteTunnelProtocol.Error)
             {
                 finished = true;
-                await ErrorAsync(http, 502, "Ziel nicht erreichbar", Encoding.UTF8.GetString(first.Data));
+                var reason = Encoding.UTF8.GetString(first.Data);
+                LogProblem(loggers, tunnel, view, req, reason);
+                await ErrorAsync(http, 502, "Ziel nicht erreichbar", reason);
                 return;
             }
             if (first.Type != RemoteTunnelProtocol.ResponseHead) { await ErrorAsync(http, 502, "Fehler", "Unerwartete Antwort vom Agent."); return; }
@@ -204,8 +238,9 @@ public static partial class TunnelProxy
                 if (name.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)) contentType = value;
                 if (name.Equals("Content-Length", StringComparison.OrdinalIgnoreCase) && long.TryParse(value, out var len)) contentLength = len;
                 if (name.Equals("Location", StringComparison.OrdinalIgnoreCase)) res.Headers.Append("Location", RewriteUrl(value, view));
+                else if (name.Equals("Refresh", StringComparison.OrdinalIgnoreCase)) res.Headers.Append("Refresh", RewriteRefresh(value, view));
                 else if (name.Equals("Set-Cookie", StringComparison.OrdinalIgnoreCase)) res.Headers.Append("Set-Cookie", RewriteCookie(value, view, secure));
-                else if (!SkipResponse.Contains(name)) res.Headers.Append(name, value);
+                else if (IsPassedOn(name)) res.Headers.Append(name, value);
             }
             // Die CORS-Freigabe gibt es nur für Anfragen mit Origin. Ohne diesen Hinweis nimmt der Browser für fetch eine Antwort ohne Freigabe aus dem Cache.
             res.Headers.Append("Vary", "Origin");
@@ -216,7 +251,7 @@ public static partial class TunnelProxy
                 res.Headers.AccessControlExposeHeaders = string.Join(", ", res.Headers.Select(h => h.Key)
                     .Where(n => !n.StartsWith("Access-Control-", StringComparison.OrdinalIgnoreCase) && !n.Equals("Set-Cookie", StringComparison.OrdinalIgnoreCase)));
             }
-            res.Headers.ContentSecurityPolicy = SandboxPolicy;
+            res.Headers.ContentSecurityPolicy = PolicyFor(req.Headers["Sec-Fetch-Site"].ToString(), req.Headers["Sec-Fetch-Dest"].ToString());
             res.Headers["Referrer-Policy"] = "strict-origin";
             res.Headers.CacheControl = res.Headers.CacheControl.Count > 0 ? res.Headers.CacheControl : "no-cache";
             // Für Sprünge per JavaScript auf "/…" (siehe UseTunnelFallback).
@@ -227,17 +262,39 @@ public static partial class TunnelProxy
             });
 
             // Antworten ohne Inhalt (204, 304) dürfen keinen bekommen, sonst bricht der Server sie mit einem Fehler ab.
-            var kind = response.Status is 204 or 304 || !IsRewritten(req.Headers["Sec-Fetch-Dest"].ToString(), req.Headers.Accept.ToString()) ? null : RewriteKind(contentType);
-            if (kind is null && contentLength is not null && req.Method != "HEAD") res.ContentLength = contentLength;
-            if (kind is not null && req.Method != "HEAD")
+            var dest = req.Headers["Sec-Fetch-Dest"].ToString();
+            var kind = response.Status is 204 or 304 || !IsRewritten(dest, req.Headers.Accept.ToString()) ? null : RewriteKind(contentType);
+            if (response.Status >= 400) LogProblem(loggers, tunnel, view, req, response.Status.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            // Für den Referer der folgenden Anfragen, siehe SandboxReferer.
+            void Opened() { if (response.Status is >= 200 and < 300) tunnel.LastPage = new Uri(view.Target, path); }
+            if (kind == "html") Opened();
+            // Ohne Content-Type erkennt der Browser eine Seite am Inhalt, dann muss sie auch hier als Seite gelten.
+            var guess = string.IsNullOrWhiteSpace(contentType) && response.Status is not (204 or 304) && dest is "document" or "iframe" or "frame";
+            // Skripte, dazu Seitenteile, die ein Skript nachlädt: Darin wird nur ersetzt, woran eine Seite den Rahmen erkennt.
+            var script = kind is null && !guess && req.Method != "HEAD" && response.Status is not (204 or 206 or 304)
+                && (TunnelFrame.IsScript(dest, contentType) || RewriteKind(contentType) == "html");
+            if (kind is null && !guess && !script && contentLength is not null && req.Method != "HEAD") res.ContentLength = contentLength;
+            if ((kind is not null || guess) && req.Method != "HEAD")
             {
                 var body = await CollectAsync(reader, MaxRewriteBytes, ct);
                 if (body.Complete)
                 {
                     finished = true;
-                    var encoding = EncodingOf(contentType);
+                    if (guess && kind is null)
+                    {
+                        if (!LooksLikeHtml(body.Data))
+                        {
+                            res.ContentLength = body.Data.Length;
+                            await res.Body.WriteAsync(body.Data, ct);
+                            return;
+                        }
+                        kind = "html";
+                        res.ContentType = "text/html";
+                        Opened();
+                    }
+                    var encoding = EncodingOf(contentType, body.Data);
                     var text = encoding.GetString(body.Data);
-                    text = kind == "html" ? RewriteHtml(text, view, WithoutHttpOnly(deviceCookies, tunnel.HttpOnlyCookies), newCookies) : RewriteCss(text, view);
+                    text = kind == "html" ? RewriteHtml(text, view, WithoutHttpOnly(deviceCookies, tunnel.HttpOnlyCookies), newCookies, IsXhtml(contentType)) : RewriteCss(text, view);
                     var bytes = encoding.GetBytes(text);
                     res.ContentLength = bytes.Length;
                     await res.Body.WriteAsync(bytes, ct);
@@ -245,6 +302,22 @@ public static partial class TunnelProxy
                 }
                 // Zu groß zum Umschreiben: unverändert weiterreichen.
                 await res.Body.WriteAsync(body.Data, ct);
+            }
+            if (script)
+            {
+                // Manche Geräte halten eine Antwort offen und schicken nach und nach Daten. Die gehen nach kurzer Zeit unverändert weiter.
+                var body = await CollectAsync(reader, MaxRewriteBytes, ct, TimeSpan.FromSeconds(RewriteKind(contentType) == "html" ? 2 : 30));
+                var data = body.Data;
+                if (body.Complete)
+                {
+                    finished = true;
+                    // Latin-1 gibt jedes Byte unverändert zurück, gesucht werden nur einfache Buchstaben.
+                    data = Encoding.Latin1.GetBytes(TunnelFrame.Rewrite(Encoding.Latin1.GetString(data)));
+                    res.ContentLength = data.Length;
+                }
+                await res.Body.WriteAsync(data, ct);
+                if (body.Complete) return;
+                await res.Body.FlushAsync(ct);
             }
             while (await reader.WaitToReadAsync(ct))
             {
@@ -255,14 +328,20 @@ public static partial class TunnelProxy
                 }
             }
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException)
+        {
+            // Der Browser wartet nicht mehr. Nach wenigen Sekunden hat meist nur jemand die Seite gewechselt.
+            if (!http.Response.HasStarted && System.Diagnostics.Stopwatch.GetElapsedTime(started) is { TotalSeconds: >= 20 } waited)
+                LogProblem(loggers, tunnel, view, req, "abgebrochen, das Gerät hat nicht geantwortet", waited);
+        }
         catch (TimeoutException)
         {
+            LogProblem(loggers, tunnel, view, req, "Der Agent hat den Tunnel nicht rechtzeitig aufgebaut");
             if (!http.Response.HasStarted) await ErrorAsync(http, 504, "Agent nicht verbunden", "Der Agent hat den Tunnel nicht rechtzeitig aufgebaut.");
         }
         catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or IOException)
         {
-            loggers.CreateLogger("Bastion.Tunnel").LogDebug(ex, "Tunnel-Anfrage abgebrochen");
+            LogProblem(loggers, tunnel, view, req, "Verbindung zum Agent abgebrochen, " + ex.GetType().Name);
             if (!http.Response.HasStarted) await ErrorAsync(http, 502, "Verbindung unterbrochen", "Die Verbindung zum Agent ist abgebrochen.");
         }
         finally
@@ -273,11 +352,15 @@ public static partial class TunnelProxy
         }
     }
 
-    private static async Task<(byte[] Data, bool Complete)> CollectAsync(System.Threading.Channels.ChannelReader<(byte Type, byte[] Data)> reader, int max, CancellationToken ct)
+    private static async Task<(byte[] Data, bool Complete)> CollectAsync(System.Threading.Channels.ChannelReader<(byte Type, byte[] Data)> reader, int max, CancellationToken ct, TimeSpan? patience = null)
     {
         using var ms = new MemoryStream();
-        while (await reader.WaitToReadAsync(ct))
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        if (patience is { } time) limit.CancelAfter(time);
+        while (true)
         {
+            try { if (!await reader.WaitToReadAsync(limit.Token)) break; }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return (ms.ToArray(), false); }
             while (reader.TryRead(out var part))
             {
                 if (part.Type is RemoteTunnelProtocol.ResponseEnd or RemoteTunnelProtocol.Error) return (ms.ToArray(), true);
@@ -286,6 +369,34 @@ public static partial class TunnelProxy
             }
         }
         return (ms.ToArray(), true);
+    }
+
+    /// <summary>
+    /// Seiten in der Sandbox schicken nie einen Referer. Manche Geräte weisen dann alles ab, auch Skripte, Stylesheets und die Anmeldung.
+    /// Sie bekommen deshalb die Seite genannt, die zuletzt im Tunnel aufging, an einen anderen Ursprung wie im Browser nur dessen Adresse ohne Pfad.
+    /// </summary>
+    internal static string SandboxReferer(TunnelView view, Uri? lastPage)
+        => lastPage is null ? view.Target.GetLeftPart(UriPartial.Authority) + "/"
+            : lastPage.Scheme == view.Target.Scheme && SameHost(lastPage, view.Target) ? lastPage.GetLeftPart(UriPartial.Query)
+            : lastPage.GetLeftPart(UriPartial.Authority) + "/";
+
+    /// <summary>Was im Tunnel nicht geladen wurde, je Pfad und Grund einmal. Ohne die Angaben hinter „?“, darin können Tokens stehen.</summary>
+    private static void LogProblem(ILoggerFactory loggers, TunnelSession tunnel, TunnelView view, HttpRequest req, string reason, TimeSpan? waited = null)
+    {
+        var path = view.Target.GetLeftPart(UriPartial.Authority) + (UnmapPath(view, req.Path.Value!) is { } full ? new Uri(full).AbsolutePath : "/");
+        var dest = req.Headers["Sec-Fetch-Dest"].ToString();
+        if (!tunnel.IsNewProblem($"{req.Method} {path} {reason}")) return;
+        if (waited is { } time) reason += $" ({time.TotalSeconds:0} s)";
+        loggers.CreateLogger("Bastion.Tunnel").LogInformation("Tunnel über {Device}: {Method} {Path} ({Dest}) nicht geladen: {Reason}",
+            tunnel.DeviceName, req.Method, path, dest.Length > 0 ? dest : "unbekannt", reason);
+    }
+
+    /// <summary>Meldung aus der Seite, also fremder Text: eine Zeile, höchstens 500 Zeichen, ohne Tunnel-Token und ohne Angaben hinter „?“ in Adressen.</summary>
+    internal static string CleanReport(string text, string token)
+    {
+        text = new string(text.Select(c => char.IsControl(c) ? ' ' : c).ToArray()).Replace(token, "…", StringComparison.Ordinal);
+        text = UrlQuery().Replace(text, "$1").Trim();
+        return text.Length > 500 ? text[..500] : text;
     }
 
     private static bool IsLocalhost(string host) => host is "localhost" or "127.0.0.1" or "[::1]";
@@ -341,13 +452,24 @@ public static partial class TunnelProxy
         return media switch { "text/html" or "application/xhtml+xml" => "html", "text/css" => "css", _ => null };
     }
 
-    private static Encoding EncodingOf(string? contentType)
+    private static bool IsXhtml(string? contentType) => contentType?.StartsWith("application/xhtml+xml", StringComparison.OrdinalIgnoreCase) == true;
+
+    /// <summary>Beginnt wie eine Webseite. Bilder, Archive und JSON tun das nicht.</summary>
+    internal static bool LooksLikeHtml(ReadOnlySpan<byte> data)
+        => PageStart().IsMatch(Encoding.Latin1.GetString(data[..Math.Min(data.Length, 1024)]));
+
+    /// <summary>Anfrage aus einer offenen Seite statt des ersten Aufrufs. Ohne HTTPS schicken Browser kein Sec-Fetch-Site, dann zählt, was sie erwarten.</summary>
+    internal static bool IsFollowUp(string fetchSite, string accept)
+        => fetchSite.Length > 0 ? fetchSite == "cross-site" : !accept.Contains("text/html", StringComparison.OrdinalIgnoreCase);
+
+    private static Encoding EncodingOf(string? contentType, byte[] data)
     {
         if (contentType is not null && MediaTypeHeaderValue.TryParse(contentType, out var mt) && mt.Charset.HasValue)
         {
             try { return Encoding.GetEncoding(mt.Charset.Value!.Trim('"')); } catch (ArgumentException) { }
         }
-        return new UTF8Encoding(false);
+        // Alte Geräte nennen ihren Zeichensatz oft nur in der Seite. Latin-1 gibt jedes Byte unverändert zurück.
+        return System.Text.Unicode.Utf8.IsValid(data) ? new UTF8Encoding(false) : Encoding.Latin1;
     }
 
     /// <summary>
@@ -401,6 +523,10 @@ public static partial class TunnelProxy
         return value;
     }
 
+    /// <summary>Kopfzeile <c>Refresh: 0; url=/anmeldung</c>.</summary>
+    internal static string RewriteRefresh(string value, TunnelView view)
+        => RefreshTarget().Replace(value, m => m.Groups[1].Value + RewriteUrl(m.Groups[2].Value, view));
+
     private static string Map(Uri uri, TunnelView view)
     {
         var prefix = SameHost(uri, view.Target) ? view.Prefix : OriginPrefix(view, uri);
@@ -452,15 +578,26 @@ public static partial class TunnelProxy
     private static partial Regex MetaRefreshAbsolute();
     [GeneratedRegex("""<meta\s[^>]*http-equiv\s*=\s*["']?content-security-policy(?:"[^"]*"|'[^']*'|[^'">])*>""", RegexOptions.IgnoreCase)]
     private static partial Regex MetaPolicy();
-    [GeneratedRegex("""(<(?:link|script)\s[^>]*?)\sintegrity\s*=\s*(?:"[^"]*"|'[^']*')""", RegexOptions.IgnoreCase)]
+    [GeneratedRegex("""(<(?:link|script)\s[^>]*?)\sintegrity\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+)""", RegexOptions.IgnoreCase)]
     private static partial Regex Integrity();
-    [GeneratedRegex("""<head(\s[^>]*)?>""", RegexOptions.IgnoreCase)]
+    [GeneratedRegex("""^(\s*\d+\s*[;,]\s*(?:url\s*=\s*)?["']?)([^"']+)""", RegexOptions.IgnoreCase)]
+    private static partial Regex RefreshTarget();
+    [GeneratedRegex("""^(?:\xEF\xBB\xBF)?\s*<(?:!--|!doctype\s+html|html|head|body|title|script|meta|div|h1|table)""", RegexOptions.IgnoreCase)]
+    private static partial Regex PageStart();
+    [GeneratedRegex("""((?:https?:/)?/[^\s?"']*)\?[^\s"')]*""", RegexOptions.IgnoreCase)]
+    private static partial Regex UrlQuery();
+    /// <summary>Kommentare zählen nicht: Ein Skript, das in einem landet, läuft nie.</summary>
+    [GeneratedRegex("""<!--.*?-->|(?<tag><head(?:\s[^>]*)?>)""", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex HeadTag();
+    [GeneratedRegex("""^(?:[\s\uFEFF]|<!--.*?-->|<\?xml[^>]*>|<!doctype[^>]*>|<html(?:\s[^>]*)?>)+""", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex BeforeContent();
 
     [GeneratedRegex("""<link\b(?![^>]*\scrossorigin)(?=[^>]*\srel\s*=\s*["']?[^"'>]*\bstylesheet\b)""", RegexOptions.IgnoreCase)]
     private static partial Regex StylesheetTag();
+    [GeneratedRegex("""<script\b(?![^>]*\scrossorigin)(?=[^>]*\ssrc\s*=\s*["']?/tunnel/)""", RegexOptions.IgnoreCase)]
+    private static partial Regex ScriptTag();
 
-    internal static string RewriteHtml(string html, TunnelView view, string cookies = "", IReadOnlyList<string>? newCookies = null)
+    internal static string RewriteHtml(string html, TunnelView view, string cookies = "", IReadOnlyList<string>? newCookies = null, bool xhtml = false)
     {
         var p = view.Prefix;
         // 'self' passt in der Sandbox auf nichts, die Seite würde sich damit selbst aussperren. Prüfsummen passen nach dem Umschreiben nicht mehr.
@@ -470,14 +607,18 @@ public static partial class TunnelProxy
         html = MetaRefreshAbsolute().Replace(html, m => m.Groups[1].Value + RewriteUrl(m.Groups[2].Value, view));
         html = RootAttr().Replace(html, m => html.AsSpan(m.Index + m.Length).StartsWith(view.Base[1..] + "/") ? m.Value : m.Groups[1].Value + p + "/");
         html = MetaRefresh().Replace(html, m => html.AsSpan(m.Index + m.Length).StartsWith(view.Base[1..] + "/") ? m.Value : m.Groups[1].Value + p + "/");
-        html = RewriteCss(html, view);
+        html = TunnelFrame.Rewrite(RewriteCss(html, view));
         // In der Sandbox gilt jedes Stylesheet als fremd. Nur mit CORS dürfen die Skripte der Seite Regeln lesen und ergänzen.
         html = StylesheetTag().Replace(html, "<link crossorigin=\"use-credentials\"");
-        var script = "<script>" + Shim.Replace("__P__", JsonSerializer.Serialize(p)).Replace("__B__", JsonSerializer.Serialize(view.Base))
+        // Fehler in fremden Skripten nennt der Browser sonst nur „Script error.“, ohne Text und Zeile.
+        html = ScriptTag().Replace(html, "<script crossorigin=\"use-credentials\"");
+        // In XHTML ist der Inhalt eines Skripts normales XML, „&&“ und „<“ darin wären Fehler, und die Seite bliebe leer.
+        var script = (xhtml ? "<script>//<![CDATA[\n" : "<script>") + Shim.Replace("__P__", JsonSerializer.Serialize(p)).Replace("__B__", JsonSerializer.Serialize(view.Base))
             .Replace("__M__", JsonSerializer.Serialize(Origin(view.Main))).Replace("__C__", JsonSerializer.Serialize(Origin(view.Target)))
-            .Replace("__N__", JsonSerializer.Serialize(newCookies ?? [])).Replace("__K__", JsonSerializer.Serialize(cookies)) + "</script>" + ImportMap(view);
-        var head = HeadTag().Match(html);
-        return head.Success ? html.Insert(head.Index + head.Length, script) : script + html;
+            .Replace("__N__", JsonSerializer.Serialize(newCookies ?? [])).Replace("__K__", JsonSerializer.Serialize(cookies)) + (xhtml ? "\n//]]></script>" : "</script>") + ImportMap(view);
+        var head = HeadTag().Matches(html).FirstOrDefault(m => m.Groups["tag"].Success);
+        // Ohne <head> hinter den Doctype: Davor schaltet der Browser in den Modus für uralte Seiten und zeigt sie anders an.
+        return html.Insert(head is not null ? head.Index + head.Length : BeforeContent().Match(html).Length, script);
     }
 
     /// <summary>
@@ -527,13 +668,31 @@ public static partial class TunnelProxy
         if(u.charAt(0)==='/'&&u.charAt(1)!=='/'){return u.indexOf(B+'/')===0?u:P+u}
         var m=/^(https?:)?\/\/([^\/?#]+)(.*)$/i.exec(u);if(!m)return u;var s=(m[1]||(C.split(':')[0]+':')).toLowerCase(),o=s+'//'+m[2].toLowerCase(),r=m[3]||'/';
         if(r.charAt(0)!=='/')r='/'+r;if(o===L||(m[2].toLowerCase()===location.host.toLowerCase()&&o!==C&&o!==M))return r.indexOf(B+'/')===0?r:P+r;if(o===C)return P+r;if(o===M)return B+r;return B+'/~/'+s.slice(0,-1)+'/'+m[2]+r}catch(e){return u}}
+        // Seiten sollen nicht merken, dass sie in Bastion in einem Rahmen laufen. AN zählt, wie viele Rahmen des Geräts selbst darüber liegen.
+        var RP=window.parent,AO=location.ancestorOrigins,AN=0,FR=window.top!==window;
+        if(AO)while(AN<AO.length&&AO[AN]==='null')AN++;else AN=!FR||window.name.indexOf('bastion-tunnel:')===0?0:1;
+        var MT=window;for(var ai=0;ai<AN;ai++)MT=MT.parent;
+        Object.defineProperty(window,'__bastionTop',{value:MT});
+        if(FR&&!AN){try{Object.defineProperty(window,'parent',{configurable:true,enumerable:true,writable:true,value:window})}catch(e){}
+        var TG=function(e){if(e&&e.target&&/^_(top|parent)$/i.test(GA.call(e,'target')||''))e.target='_self'};
+        ['click','submit'].forEach(function(n){addEventListener(n,function(e){var x=e.target;TG(x&&x.closest&&x.closest('a,area,form'));if(e.submitter&&/^_(top|parent)$/i.test(e.submitter.formTarget))e.submitter.formTarget='_self';
+        var b=document.querySelector('base[target]');TG(b)},true)});
+        var FS=HTMLFormElement.prototype.submit;HTMLFormElement.prototype.submit=function(){TG(this);return FS.call(this)}}
+        // Meldet der Seite von Bastion, dass die Oberfläche am Rahmen scheitert. Sie bietet dann den eigenen Tab an.
+        function fh(m){if(FR&&!AN&&/cross-origin (frame|object)|Permission denied to access property/i.test(m))try{RP.postMessage({bastionTunnel:'frame'},'*')}catch(e){}}
+        var RN=0;function rp(t){fh(String(t));if(RN++>=20)return;try{N0.call(navigator,P+'/~report',location.pathname.slice(P.length)+': '+String(t).slice(0,800))}catch(e){}}
+        var N0=navigator.sendBeacon;
+        addEventListener('error',function(e){var t=e.target;if(t&&t!==window&&t.localName){var u=t.src||t.href;if(u&&String(u).indexOf(L+B+'/')!==0&&!/^(data|blob):/.test(u))rp('nicht geladen: '+t.localName+' '+u);return}
+        rp((e.message||'')+' (Zeile '+(e.lineno||0)+', '+(e.filename||'')+')')},true);
+        addEventListener('unhandledrejection',function(e){var r=e.reason;if(r instanceof Error)rp(r.name+': '+r.message+' '+String(r.stack||'').split('\n').slice(1,3).join(' '))});
         var CH='x-bastion-cookies',XS=new WeakSet();
         function nc(u,h){if(h&&u&&u.indexOf(L+P+'/')===0&&u.indexOf(L+P+'/~/')!==0)try{JSON.parse(decodeURIComponent(h)).forEach(jc)}catch(e){}}
         var F=window.fetch;if(F)window.fetch=function(i,o){if(typeof i==='string'||i instanceof URL)i=f(String(i));else if(i instanceof Request){var n=f(i.url);if(n!==i.url&&new URL(n,L).href!==i.url)i=new Request(n,i)}o=Object.assign({credentials:'include'},o||{});return F.call(this,i,o).then(function(r){nc(r.url,r.headers.get(CH));return r})};
         var X=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){arguments[1]=f(u);var r=X.apply(this,arguments);try{this.withCredentials=true}catch(e){}
         if(!XS.has(this)){XS.add(this);this.addEventListener('readystatechange',function(){if(this.readyState===2)try{nc(this.responseURL,this.getAllResponseHeaders().indexOf(CH)<0?null:this.getResponseHeader(CH))}catch(e){}})}return r};
-        var W=window.open;window.open=function(u){if(arguments.length)arguments[0]=f(u);return W.apply(this,arguments)};
+        var W=window.open;window.open=function(u,n){if(arguments.length)arguments[0]=f(u);if(FR&&!AN&&/^_(top|parent)$/i.test(n))arguments[1]='_self';return W.apply(this,arguments)};
         var E=window.EventSource;if(E){window.EventSource=function(u,o){return new E(f(u),Object.assign({withCredentials:true},o||{}))};window.EventSource.prototype=E.prototype}
+        var WS=window.WebSocket;if(WS)window.WebSocket=new Proxy(WS,{construct:function(t,a){var w=Reflect.construct(t,a);w.addEventListener('error',function(){rp('WebSocket geht im Tunnel nicht: '+a[0])});return w}});
         var N=navigator.sendBeacon;if(N)navigator.sendBeacon=function(u,d){return N.call(navigator,f(u),d)};
         ['pushState','replaceState'].forEach(function(n){var h=history[n];history[n]=function(s,t,u){try{return u==null?h.call(history,s,t):h.call(history,s,t,f(String(u)))}catch(e){try{return h.call(history,s,t)}catch(e2){}}}});
         try{navigator.serviceWorker}catch(e){try{Object.defineProperty(navigator,'serviceWorker',{configurable:true,value:{controller:null,ready:new Promise(function(){}),
@@ -559,7 +718,8 @@ public static partial class TunnelProxy
         x[1].forEach(function(n){var o=x[0].prototype[n];x[0].prototype[n]=function(s){if(arguments.length)arguments[0]=sl(s);return o.apply(this,arguments)}})});
         [['HTMLScriptElement','src'],['HTMLImageElement','src'],['HTMLIFrameElement','src'],['HTMLSourceElement','src'],['HTMLMediaElement','src'],['HTMLEmbedElement','src'],['HTMLInputElement','src'],['HTMLLinkElement','href'],['HTMLAnchorElement','href'],['HTMLFormElement','action'],['HTMLObjectElement','data']].forEach(function(x){
         var c=window[x[0]],d=c&&Object.getOwnPropertyDescriptor(c.prototype,x[1]);if(d&&d.set)Object.defineProperty(c.prototype,x[1],{configurable:true,enumerable:d.enumerable,get:d.get,set:function(v){v=ab(String(v));if(x[1]==='href')co(this,v);d.set.call(this,v)}})});
-        var A=Element.prototype.setAttribute;Element.prototype.setAttribute=function(n,v){if(T[this.localName]===String(n).toLowerCase()){v=ab(String(v));co(this,v)}return A.call(this,n,v)};
+        ['HTMLScriptElement','HTMLLinkElement'].forEach(function(n){var c=window[n];if(c&&'integrity' in c.prototype)Object.defineProperty(c.prototype,'integrity',{configurable:true,enumerable:true,get:function(){return''},set:function(){}})});
+        var A=Element.prototype.setAttribute;Element.prototype.setAttribute=function(n,v){if(String(n).toLowerCase()==='integrity')return;if(T[this.localName]===String(n).toLowerCase()){v=ab(String(v));co(this,v)}return A.call(this,n,v)};
         function fx(e){var n=T[e.localName],v=n&&GA.call(e,n);if(v){var w=ab(v);if(w!==v){co(e,w);A.call(e,n,w)}}}
         new MutationObserver(function(l){l.forEach(function(m){m.addedNodes.forEach(function(e){if(e.nodeType!==1)return;fx(e);if(e.firstElementChild)e.querySelectorAll('[src],[href],[action],[data]').forEach(fx)})})}).observe(document,{childList:true,subtree:true});
         var H=Object.prototype.hasOwnProperty,J={};__K__.split(/;\s*/).forEach(function(c){if(!c)return;var i=c.indexOf('=');J[i<0?c:c.slice(0,i)]=i<0?'':c.slice(i+1)});

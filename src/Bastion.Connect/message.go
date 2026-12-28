@@ -43,6 +43,7 @@ func (u *messenger) t(german, english string) string {
 }
 
 func (u *messenger) view(m message, left time.Duration) View {
+	u = &messenger{english: englishText(m.Text, englishText(m.Title, u.english)), light: u.light, logo: u.logo} // Knöpfe in der Sprache der Nachricht
 	l := look(u.light, m.Color)
 	at := m.At.Local()
 	sent := at.Format("15:04")

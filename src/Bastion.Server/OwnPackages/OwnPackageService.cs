@@ -120,7 +120,7 @@ public sealed class OwnPackageService(BastionDbContext db, OwnOrders orders, Own
         await packages.SyncAsync(db, ct);
         var what = $"Version {version.Version}, {InstallerKinds.Label(version.Kind)}, {(all.Count == 1 ? "1 Datei" : $"{all.Count} Dateien")}{(package.CustomerId is null ? "" : ", nur für einen Kunden")}{(reopened ? ", braucht eine neue Freigabe" : "")}";
         await audit.WriteAsync(fresh ? "package.own.create" : added ? "package.own.version" : "package.own.edit", package.Name, what, ct);
-        logger.LogInformation("Eigene Pakete: {By} hat „{Name}“ {What}: {Details}", by, package.Name, fresh ? "angelegt" : added ? "um eine Version ergänzt" : "geändert", what);
+        logger.LogInformation("Eigene Pakete: {By} hat „{Name}“ {What}: {Details}", by, AuditLog.OneLine(package.Name), fresh ? "angelegt" : added ? "um eine Version ergänzt" : "geändert", AuditLog.OneLine(what));
         return (null, package, version);
     }
 

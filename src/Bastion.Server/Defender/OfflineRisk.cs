@@ -38,6 +38,10 @@ public sealed record OfflineRisk(string Kind, string Drive)
     public static bool Suspends(JsonObject? data) => On(data, Suspend);
     private static bool On(JsonObject? data, string key) => data?[key] is JsonValue v && (v.TryGetValue(out bool b) ? b : v.ToString() == "true");
 
+    /// <returns>Warum es die Prüfung auf diesem Gerät gar nicht gibt, null = es gibt sie.</returns>
+    public static string? Never(AgentEntity agent)
+        => agent.OsPlatform != "windows" ? null : AvArea.NoOffline(agent.OsDescription.Contains("Server", StringComparison.OrdinalIgnoreCase), agent.Architecture.Contains("arm", StringComparison.OrdinalIgnoreCase));
+
     public static async Task<OfflineRisk?> ForAsync(BastionDbContext db, BitLockerKeys keys, Guid agentId, CancellationToken ct)
     {
         if (await db.Agents.AsNoTracking().Where(a => a.Id == agentId && a.OsPlatform == "windows").Select(a => new { a.DrivesJson, a.BitLockerIssueJson }).FirstOrDefaultAsync(ct) is not { } agent) return null;

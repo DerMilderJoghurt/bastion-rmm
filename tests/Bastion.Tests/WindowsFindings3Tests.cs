@@ -16,11 +16,11 @@ public sealed class WindowsFindings3Tests
 {
     private static readonly Task<PowerShellRunner.Result> Hangs = new TaskCompletionSource<PowerShellRunner.Result>().Task;
 
-    private static async Task<(bool Ok, string Message, int Tries, List<string> Late)> OfflineAsync(Func<int, Task<PowerShellRunner.Result>> answer, Func<int, bool>? down = null)
+    private static async Task<(bool Ok, string Message, int Tries, List<string> Late)> OfflineAsync(Func<int, Task<PowerShellRunner.Result>> answer, Func<int, bool>? down = null, int minutes = 60)
     {
         (OfflineScan.Again, OfflineScan.Patience, OfflineScan.Limit) = (TimeSpan.FromMilliseconds(20), TimeSpan.FromSeconds(1.5), TimeSpan.FromMilliseconds(300));
         var (tries, late) = (0, new List<string>());
-        var (ok, message) = await OfflineScan.RunAsync(() => answer(++tries), () => down?.Invoke(tries) == true, _ => { }, late.Add);
+        var (ok, message) = await OfflineScan.RunAsync(() => answer(++tries), () => down?.Invoke(tries) == true, _ => { }, late.Add, () => TimeSpan.FromMinutes(minutes));
         return (ok, message, tries, late);
     }
 
@@ -57,6 +57,53 @@ public sealed class WindowsFindings3Tests
         Assert.Equal((false, 1), (r.Ok, r.Tries));
         Assert.EndsWith("Defender meldet 0x800106ba.", r.Message);
         Assert.False((await OfflineAsync(_ => throw new InvalidOperationException("kaputt"))).Ok);
+    }
+
+    /// <summary>In den ersten Minuten nach dem Hochfahren sind auch andere Fehler oft nur vorläufig.</summary>
+    [Fact]
+    public async Task Kurz_nach_dem_Hochfahren_wiederholt_der_Agent_auch_andere_Fehler()
+    {
+        var early = await OfflineAsync(n => n < 3 ? Fails("Start-MpWDOScan : Fehler (0x800106ba)") : Works, minutes: 1);
+        Assert.Equal((true, 3), (early.Ok, early.Tries));
+        Assert.Equal(1, (await OfflineAsync(_ => Fails("Start-MpWDOScan : Fehler (0x800106ba)"), minutes: 6)).Tries);
+        // Fehlt der Teil von Defender ganz, hilft Warten nicht.
+        var missing = await OfflineAsync(_ => Fails("Start-MpWDOScan : Fehler (0x80070002)"), minutes: 1);
+        Assert.Equal((false, 1), (missing.Ok, missing.Tries));
+        Assert.Contains("(0x80070002)", missing.Message);
+    }
+
+    [Theory]
+    [InlineData("Start-MpWDOScan : Fehler", "Start-MpWDOScan : Fehler (0x80070002)")]
+    [InlineData("Fehler 0x800106ba", "Fehler 0x800106ba")]
+    [InlineData("", "(0x80070002)")]
+    public void Den_Code_nennt_sonst_das_Protokoll(string error, string expected)
+    {
+        Assert.Equal(expected, OfflineScan.WithCode(error, ["Microsoft Defender Antivirus", null, "Fehlercode: 0x80070002"]));
+        Assert.Equal(error, OfflineScan.WithCode(error, [null, "ohne Code"]));
+    }
+
+    private const string Reagent = "Konfigurationsinformationen zu Windows RE und Systemwiederherstellung:\r\n\r\n    Status von Windows RE:       {0}\r\n    Ort von Windows RE:          {1}\r\n    BCD-ID:                      00000000-0000-0000-0000-000000000000\r\n    Ort des Wiederherstellungsimages: \r\n    Index:                       0\r\n";
+
+    [Fact]
+    public void Wiederherstellungsumgebung_ist_in_jeder_Sprache_zu_erkennen()
+    {
+        Assert.True(OfflineScan.HasRecovery(0, string.Format(Reagent, "Enabled", @"\\?\GLOBALROOT\device\harddisk0\partition4\Recovery\WindowsRE")));
+        Assert.False(OfflineScan.HasRecovery(0, string.Format(Reagent, "Disabled", "")));
+        // Nicht lesbar: Dann entscheidet Defender.
+        Assert.Null(OfflineScan.HasRecovery(2, string.Format(Reagent, "Disabled", "")));
+        Assert.Null(OfflineScan.HasRecovery(0, ""));
+        Assert.Null(OfflineScan.HasRecovery(null, ""));
+    }
+
+    [Theory]
+    [InlineData("windows", "Microsoft Windows Server 2025 Standard", "X64", "Windows Server")]
+    [InlineData("windows", "Microsoft Windows 11 Pro", "Arm64", "ARM")]
+    [InlineData("windows", "Microsoft Windows 11 Pro", "X64", null)]
+    [InlineData("linux", "Ubuntu Server", "Arm64", null)]
+    public void Auf_Servern_und_mit_ARM_gibt_es_die_Pruefung_beim_Neustart_nicht(string platform, string os, string architecture, string? said)
+    {
+        var never = OfflineRisk.Never(new AgentEntity { OsPlatform = platform, OsDescription = os, Architecture = architecture });
+        if (said is null) Assert.Null(never); else Assert.Contains(said, never);
     }
 
     [Fact]
@@ -197,7 +244,24 @@ public sealed class WindowsFindings3Tests
         Assert.Equal(resumed.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(h => (nint)int.Parse(h)), back);
         Assert.Equal(asked.Count, asked.Distinct().Count());
         // So kommt die Antwort aus der Sitzung zum Dienst.
+        Assert.Equal(windows.Contains('S') && program is not null ? 2u : null, answer.Opened);
         Assert.Equal(answer, System.Text.Json.JsonSerializer.Deserialize<SignOut.Answer>(System.Text.Json.JsonSerializer.Serialize(answer)));
+    }
+
+    /// <summary>Ab der zweiten Frage öffnet niemand ein zweites Fenster „Speichern?“.</summary>
+    [Theory]
+    [InlineData("", true, false)]
+    [InlineData("2", false, false)]
+    [InlineData("", false, true)]
+    [InlineData("9", false, true)]
+    [InlineData(null, true, true)]
+    public void Wer_schon_fragt_wird_nicht_noch_einmal_gefragt(string? spared, bool dialog, bool asks)
+    {
+        var asked = 0;
+        var answer = SessionWindows.Poll([new(1, 1, true), new(2, 2, true, dialog)], (_, _) => { asked++; return SessionWindows.Reply.Yes; }, _ => null, _ => { }, id => "P" + id,
+            spared?.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(uint.Parse).ToList());
+        Assert.Equal(asks ? 2 : 0, asked);
+        Assert.Equal((asks ? null : "P2", null), (answer.Program, answer.Opened));
     }
 
     [Theory]
@@ -282,5 +346,15 @@ public sealed class WindowsFindings3Tests
             .Select(f => (Name: Path.GetFileName(f), Lines: File.ReadAllLines(f))).Where(f => f.Lines.Any(l => l.Contains("New-LocalUser ", StringComparison.Ordinal) || l.Contains("Set-LocalUser -Name $name -Password ", StringComparison.Ordinal))).ToList();
         Assert.Equal(["AdminAccountActions.cs", "LocalUserActions.cs"], files.Select(f => f.Name).Order());
         Assert.All(files, f => Assert.Contains(f.Lines, l => l.Contains("try { Set-NeedsPassword $name }", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void Der_erste_Scan_wartet_auf_das_erste_Inventar_aber_nicht_ewig()
+    {
+        var now = DateTimeOffset.UtcNow;
+        Assert.True(Bastion.Server.Vulnerabilities.VulnScans.WaitsForInventory(null, now.AddMinutes(-3), now));
+        Assert.True(Bastion.Server.Vulnerabilities.VulnScans.WaitsForInventory(null, null, now));
+        Assert.False(Bastion.Server.Vulnerabilities.VulnScans.WaitsForInventory(null, now.AddMinutes(-16), now));
+        Assert.False(Bastion.Server.Vulnerabilities.VulnScans.WaitsForInventory(now.AddDays(-1), now, now));
     }
 }

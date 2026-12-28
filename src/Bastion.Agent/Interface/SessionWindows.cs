@@ -13,7 +13,8 @@ namespace Bastion.Agent.Interface;
 /// </summary>
 internal static class SessionWindows
 {
-    internal readonly record struct Window(nint Handle, uint Process, bool Visible);
+    /// <param name="Asking">Das Programm zeigt gerade ein Fenster, das auf eine Antwort wartet, etwa „Speichern?“.</param>
+    internal readonly record struct Window(nint Handle, uint Process, bool Visible, bool Asking = false);
 
     /// <summary>Silent: keine Antwort in der Zeit, meist steht dann die Frage nach dem Speichern offen. Unreachable: Fenster schon weg oder für uns gesperrt.</summary>
     internal enum Reply { Yes, No, Silent, Unreachable }
@@ -21,8 +22,11 @@ internal static class SessionWindows
     private static readonly TimeSpan Shown = TimeSpan.FromSeconds(5), Hidden = TimeSpan.FromSeconds(2);
 
     /// <param name="resume">Es wird doch nicht abgemeldet, das Programm macht weiter.</param>
-    internal static SignOut.Answer Poll(IReadOnlyList<Window> windows, Func<nint, TimeSpan, Reply> ask, Func<nint, string?> reason, Action<nint> resume, Func<uint, string> name)
+    /// <param name="spared">Diese Programme nicht noch einmal fragen, solange sie laufen. null = es ist die erste Frage. Bei jeder weiteren bleibt auch in Ruhe, wer schon auf eine Antwort wartet: Sonst öffnete er ein zweites Fenster.</param>
+    internal static SignOut.Answer Poll(IReadOnlyList<Window> windows, Func<nint, TimeSpan, Reply> ask, Func<nint, string?> reason, Action<nint> resume, Func<uint, string> name, IReadOnlyCollection<uint>? spared = null)
     {
+        if (spared is not null && windows.Where(w => w.Asking || spared.Contains(w.Process)).Select(w => (Window?)w).FirstOrDefault() is { } busy)
+            return new($"„{name(busy.Process)}“ wartet noch auf eine Antwort, niemand gefragt", name(busy.Process), windows.Where(w => w.Process == busy.Process).Select(w => reason(w.Handle)).FirstOrDefault(r => r is not null));
         List<nint> answered = [];
         var (unreachable, ignored) = (0, 0);
         // Sichtbare zuerst: Lehnt eins ab, bleibt den anderen die Frage erspart.
@@ -39,7 +43,7 @@ internal static class SessionWindows
                 if (!visible && why is null) { ignored++; break; }
                 foreach (var handle in answered) resume(handle);
                 var who = name(program.Key);
-                return new($"„{who}“ {(reply is Reply.No ? "lehnt ab" : "antwortet nicht")}, {answered.Count} von {windows.Count} Fenstern haben geantwortet", who, why);
+                return new($"„{who}“ {(reply is Reply.No ? "lehnt ab" : "antwortet nicht")}, {answered.Count} von {windows.Count} Fenstern haben geantwortet", who, why, reply is Reply.Silent ? program.Key : null);
             }
         }
         return new($"{answered.Count} von {windows.Count} Fenstern gefragt, keins lehnt ab{(unreachable > 0 ? $", {unreachable} nicht erreichbar" : "")}{(ignored > 0 ? $", {ignored} Hilfsprogramme ohne Fenster übergangen" : "")}");
@@ -55,7 +59,7 @@ internal static class SessionWindows
     private static readonly nint LoggingOff = unchecked((nint)0x80000000u);
 
     [SupportedOSPlatform("windows")]
-    public static SignOut.Answer Ask()
+    public static SignOut.Answer Ask(IReadOnlyCollection<uint>? spared)
     {
         List<Window> windows = [];
         Dictionary<uint, bool> apps = [];
@@ -63,10 +67,12 @@ internal static class SessionWindows
             {
                 if (Native.GetWindowThreadProcessId(handle, out var process) == 0 || process == Environment.ProcessId) return true;
                 if (!apps.TryGetValue(process, out var app)) apps[process] = app = IsStoreApp(process);
-                if (!app) windows.Add(new(handle, process, IsWindowVisible(handle)));
+                // Hinter einer offenen Frage ist das Hauptfenster gesperrt, oder sie ist ein Dialog von Windows (Klasse #32770).
+                var visible = IsWindowVisible(handle);
+                if (!app) windows.Add(new(handle, process, visible, visible && (!IsWindowEnabled(handle) || ClassOf(handle) == "#32770")));
                 return true;
             }, 0)) throw new Win32Exception();
-        return Poll(windows, Send, Reason, handle => SendMessageTimeout(handle, EndSession, 0, LoggingOff, AbortIfHung, 1000, out _), NameOf);
+        return Poll(windows, Send, Reason, handle => SendMessageTimeout(handle, EndSession, 0, LoggingOff, AbortIfHung, 1000, out _), NameOf, spared);
     }
 
     [SupportedOSPlatform("windows")]
@@ -86,6 +92,13 @@ internal static class SessionWindows
         if (handle == 0) return false;
         try { return IsImmersiveProcess(handle); }
         finally { Native.CloseHandle(handle); }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static string ClassOf(nint handle)
+    {
+        var buffer = new char[64];
+        return new(buffer, 0, GetClassName(handle, buffer, buffer.Length));
     }
 
     [SupportedOSPlatform("windows")]
@@ -113,6 +126,8 @@ internal static class SessionWindows
     private delegate bool WindowVisitor(nint handle, nint value);
     [DllImport("user32.dll", SetLastError = true)] private static extern bool EnumWindows(WindowVisitor visitor, nint value);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint handle);
+    [DllImport("user32.dll")] private static extern bool IsWindowEnabled(nint handle);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetClassNameW")] private static extern int GetClassName(nint handle, [Out] char[] buffer, int size);
     [DllImport("user32.dll", SetLastError = true)] private static extern bool IsImmersiveProcess(nint process);
     [DllImport("user32.dll", SetLastError = true, EntryPoint = "SendMessageTimeoutW")] private static extern nint SendMessageTimeout(nint handle, uint message, nint wParam, nint lParam, uint flags, uint milliseconds, out nint result);
     [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)] private static extern bool ShutdownBlockReasonQuery(nint handle, [Out] char[] buffer, ref uint size);

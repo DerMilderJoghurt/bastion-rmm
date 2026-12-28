@@ -175,23 +175,43 @@ public sealed partial class JobService
 
     private async Task WatchPowerAsync(BastionDbContext db, JobRunEntity run, JobEntity job, JobStep step, DateTimeOffset now, CancellationToken ct)
     {
-        var off = JobRules.Options(job).Op == JobRules.Shutdown;
-        var here = tracker.IsConnected(run.AgentId);
+        if (await db.Agents.AsNoTracking().Where(a => a.Id == run.AgentId).Select(a => new { a.AgentVersion, Boot = a.StartedUtc ?? a.BootTimeUtc, a.ShutdownKind, a.ShutdownUtc }).FirstOrDefaultAsync(ct) is not { } agent) return;
+        DateTimeOffset? connected = tracker.IsConnected(run.AgentId) ? tracker.ConnectedSince(run.AgentId) ?? now : null;
+        var down = agent.ShutdownKind == ShutdownKind.Shutdown && agent.ShutdownUtc > step.Since;
+        if (PowerEnd(step, JobRules.Options(job).Op == JobRules.Shutdown, connected, agent.Boot, down, AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.RestartConfirmedMinVersion), now) is { } end)
+            await FinishAsync(db, run, end.State, end.Message, ct);
+    }
+
+    /// <summary>So lange hat der Agent nach dem Start Zeit, den Neustart zu bestätigen. Er schickt Ergebnisse mit dem Lebenszeichen, also alle 30 Sekunden.</summary>
+    internal static readonly TimeSpan ConfirmLimit = TimeSpan.FromMinutes(3);
+    internal const string OtherRestart = "Das Gerät wurde neu gestartet, aber nicht durch diesen Job. Vermutlich hat ihn vorher ein Programm aufgehalten, der Grund steht im Log des Agents.";
+
+    /// <summary>Wie Neustart oder Herunterfahren ausging.</summary>
+    /// <param name="connected">Seit wann das Gerät verbunden ist, null = offline.</param>
+    /// <param name="down">Das Gerät hat gemeldet, dass es herunterfährt.</param>
+    /// <param name="confirms">
+    /// Der Agent bestätigt den Neustart nach dem Hochfahren, auch wenn er aus einem anderen Grund kam. Bleibt das aus, hatte er schon aufgegeben, und das Gerät ging aus, bevor die Meldung hinausging.
+    /// </param>
+    /// <returns>null = noch offen.</returns>
+    internal static (string State, string Message)? PowerEnd(JobStep step, bool off, DateTimeOffset? connected, DateTimeOffset? boot, bool down, bool confirms, DateTimeOffset now)
+    {
+        var asked = step.Phase == JobStep.Asked;
         if (off)
-        {
-            if (!here && step.Phase == JobStep.Restarting) await FinishAsync(db, run, JobRunEntity.Ok, "Heruntergefahren.", ct);
-            else if (now > step.Until) await FinishAsync(db, run, JobRunEntity.Failed, step.Phase == JobStep.Asked ? "Keine Rückmeldung vom Gerät." : "Ein Programm hat das Herunterfahren verhindert.", ct);
-            return;
-        }
-        var agent = await db.Agents.AsNoTracking().Where(a => a.Id == run.AgentId).Select(a => new { Boot = a.StartedUtc ?? a.BootTimeUtc }).FirstOrDefaultAsync(ct);
-        // Auch ein Neustart aus einem anderen Grund erledigt die Sache.
-        if (here && agent?.Boot is { } boot && boot > step.Since.AddMinutes(-1) && (step.Boot is null || boot - step.Boot > TimeSpan.FromMinutes(1)))
-        {
-            var minutes = (int)Math.Round(((tracker.ConnectedSince(run.AgentId) ?? now) - (step.Phase == JobStep.Restarting ? step.Since : boot)).TotalMinutes);
-            await FinishAsync(db, run, JobRunEntity.Ok, minutes < 1 ? "Neu gestartet, nach weniger als einer Minute wieder da" : $"Neu gestartet, nach {Count(minutes, "1 Minute", "Minuten")} wieder da", ct);
-        }
-        else if (now > step.Until && (here || now > step.Until + BackLimit))
-            await FinishAsync(db, run, JobRunEntity.Failed, step.Phase == JobStep.Asked ? "Keine Rückmeldung vom Gerät." : here ? "Ein Programm hat den Neustart verhindert." : "Das Gerät ist nach dem Neustart nicht wieder da.", ct);
+            return connected is null && (!asked || down) ? (JobRunEntity.Ok, "Heruntergefahren.")
+                : now > step.Until ? (JobRunEntity.Failed, asked ? "Keine Rückmeldung vom Gerät." : "Ein Programm hat das Herunterfahren verhindert.") : null;
+        if (connected is { } back && Rebooted(step, boot))
+            return !asked || step.Job is null || !confirms ? (JobRunEntity.Ok, Restarted(step, boot!.Value, back)) : now - back > ConfirmLimit ? (JobRunEntity.Warning, OtherRestart) : null;
+        return now > step.Until && (connected is not null || now > step.Until + BackLimit)
+            ? (JobRunEntity.Failed, asked ? "Keine Rückmeldung vom Gerät." : connected is not null ? "Ein Programm hat den Neustart verhindert." : "Das Gerät ist nach dem Neustart nicht wieder da.") : null;
+    }
+
+    /// <summary>Auch ein Neustart aus einem anderen Grund erledigt die Sache, solange der Agent noch gefragt oder vorgewarnt hat.</summary>
+    private static bool Rebooted(JobStep step, DateTimeOffset? boot) => boot > step.Since.AddMinutes(-1) && (step.Boot is null || boot - step.Boot > TimeSpan.FromMinutes(1));
+
+    private static string Restarted(JobStep step, DateTimeOffset boot, DateTimeOffset back)
+    {
+        var minutes = (int)Math.Round((back - (step.Phase == JobStep.Restarting ? step.Since : boot)).TotalMinutes);
+        return minutes < 1 ? "Neu gestartet, nach weniger als einer Minute wieder da" : $"Neu gestartet, nach {Count(minutes, "1 Minute", "Minuten")} wieder da";
     }
 
     // ---------- Dienste ----------
@@ -297,6 +317,12 @@ public sealed partial class JobService
                 if (!result.Ok) { await FinishAsync(db, run, JobRunEntity.Failed, result.Message, ct); return; }
                 // Eine Rückfrage nach Updates hat diese abgelöst. Der Neustart kommt trotzdem, nur später.
                 if (result.Message == UpdateRestartReplaced) { Set(run, step with { Job = null, Until = now + ReplacedLimit }); Note(run, job, "Eine Rückfrage nach Updates hat diese abgelöst, Bastion wartet auf den Neustart"); await db.SaveChangesAsync(ct); return; }
+                // Beim Neustart kommt die Bestätigung oft erst danach, dann ist schon alles erledigt.
+                if (await db.Agents.AsNoTracking().Where(a => a.Id == agent).Select(a => a.StartedUtc ?? a.BootTimeUtc).FirstOrDefaultAsync(ct) is { } boot && Rebooted(step, boot))
+                {
+                    await FinishAsync(db, run, JobRunEntity.Ok, JobRules.Options(job).Op == JobRules.Shutdown ? "Heruntergefahren." : Restarted(step, boot, tracker.ConnectedSince(agent) ?? now), ct);
+                    return;
+                }
                 Set(run, step with { Phase = JobStep.Restarting, Since = now, Until = now + RestartLimit });
                 Note(run, job, result.Message);
                 await db.SaveChangesAsync(ct);

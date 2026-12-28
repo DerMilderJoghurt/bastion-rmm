@@ -71,11 +71,7 @@ func dialAgent() (net.Conn, error) {
 	return conn, nil
 }
 
-// deviceLook richtet sich nach Windows, bis der Benutzer selbst umschaltet.
-func deviceLook() (l panelLook) {
-	if l, ok := savedLook(); ok {
-		return l
-	}
+func systemLook() (l panelLook) {
 	language, _, _ := pUILanguage.Call()
 	l.English = language&0x3ff != 7
 	if key, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, registry.QUERY_VALUE); err == nil {

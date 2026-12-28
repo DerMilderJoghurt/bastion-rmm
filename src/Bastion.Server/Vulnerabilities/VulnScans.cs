@@ -265,16 +265,21 @@ public sealed class VulnScans(IServiceScopeFactory scopes, AgentActionService ac
     {
         if (!plans.Any && plans.Global.Hours == 0) return [];
         var agents = db.Agents.Where(a => a.RemovalRequestedUtc == null && !db.VulnScans.Any(s => s.AgentId == a.Id && s.RequestedUtc != null));
-        var rows = (await agents.Select(a => new { a.Id, a.AgentVersion, a.SmallJson, Scan = db.VulnScans.Where(s => s.AgentId == a.Id).Select(s => new { s.ScannedUtc, s.CancelledUtc }).FirstOrDefault() }).ToListAsync(ct))
+        var rows = (await agents.Select(a => new { a.Id, a.AgentVersion, a.SmallJson, a.LastInventoryUtc, Scan = db.VulnScans.Where(s => s.AgentId == a.Id).Select(s => new { s.ScannedUtc, s.CancelledUtc }).FirstOrDefault() }).ToListAsync(ct))
             .Where(a => tracker.IsConnected(a.Id) && !_progress.ContainsKey(a.Id) && SmallAgents.Can(a.SmallJson, AgentActions.VulnScan) && AgentFeatures.Supports(a.AgentVersion, AgentFeatures.VulnScanMinVersion)).ToList();
         if (rows.Count == 0) return [];
         var ids = rows.Select(a => a.Id).ToList();
         var rules = await plans.ResolveAsync(db, db.Agents.Where(a => ids.Contains(a.Id)), ct);
         return rows.Where(a => rules.TryGetValue(a.Id, out var r) && r.Rule.Next(Last(a.Scan?.ScannedUtc, a.Scan?.CancelledUtc), now, tracker.ConnectedSince(a.Id), zones.Of(a.Id), Bastion.Server.Assignments.FixedTime.Offset(a.Id)) <= now)
+            // Frisch installiert: erst das Inventar, beides zugleich bremst sich (ab 0.107.1).
+            .Where(a => !WaitsForInventory(a.LastInventoryUtc, tracker.ConnectedSince(a.Id), now))
             // Ein Gerät, dessen Scan gerade gescheitert ist, kommt nicht jede Minute wieder dran.
             .Where(a => !_tried.TryGetValue(a.Id, out var tried) || now - tried > TimeSpan.FromMinutes(50)).Select(a => a.Id).ToList();
     }
     private readonly ConcurrentDictionary<Guid, DateTimeOffset> _tried = new();
+
+    /// <summary>Kommt das erste Inventar nicht, wartet der Scan nicht ewig.</summary>
+    internal static bool WaitsForInventory(DateTimeOffset? inventory, DateTimeOffset? connected, DateTimeOffset now) => inventory is null && !(now - connected > TimeSpan.FromMinutes(15));
 
     /// <summary>Ein abgebrochener Scan zählt wie ein fertiger, sonst begänne er gleich wieder.</summary>
     public static DateTimeOffset? Last(DateTimeOffset? scanned, DateTimeOffset? cancelled) => scanned is null || cancelled > scanned ? cancelled ?? scanned : scanned;

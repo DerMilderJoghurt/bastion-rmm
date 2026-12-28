@@ -27,12 +27,7 @@ func dialAgent() (net.Conn, error) { return dialSocket(agentWindowSocket) }
 
 func loadDesktop() bool { return true }
 
-// deviceLook richtet sich nach dem Desktop, bis der Benutzer selbst umschaltet.
-func deviceLook() panelLook {
-	l, ok := savedLook()
-	if ok {
-		return l
-	}
+func systemLook() (l panelLook) {
 	for _, name := range []string{"LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"} {
 		if value := os.Getenv(name); value != "" {
 			l.English = !strings.HasPrefix(value, "de")

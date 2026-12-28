@@ -4000,6 +4000,7 @@
     "Dieser Typ lässt sich nicht per Skript füllen.": "This type cannot be filled by script.",
     "Dieses Gerät": "This device",
     "Dieses Gerät gibt es nicht mehr.": "This device no longer exists.",
+    "Diesen Eintrag gibt es nicht mehr, oder du darfst ihn nicht sehen.": "This entry no longer exists, or you are not allowed to see it.",
     "Dieses Gerät hat keine Energieeinstellungen, die sich ändern lassen.": "This device has no power settings that can be changed.",
     "Dieses Gerät hat keine lokalen Gruppen.": "This device has no local groups.",
     "Dieses Gerät ist in keiner Domäne und nicht in Entra ID. Windows übernimmt die Vorgabe dann nur für Benutzer, die sich zum ersten Mal anmelden. Wer schon ein Profil hat, muss selbst wechseln: Einstellungen, Apps, Standard-Apps.": "This device is in no domain and not in Entra ID. Windows then only applies the default for users who sign in for the first time. Anyone who already has a profile has to switch themselves: Settings, Apps, Default apps.",
@@ -19208,6 +19209,7 @@
     "Herunterfahren beauftragt, sofort": "Shutdown ordered, at once",
     "Ein Programm hat das Herunterfahren verhindert.": "A program prevented the shutdown.",
     "Ein Programm hat den Neustart verhindert.": "A program prevented the restart.",
+    "Das Gerät wurde neu gestartet, aber nicht durch diesen Job. Vermutlich hat ihn vorher ein Programm aufgehalten, der Grund steht im Log des Agents.": "The device was restarted, but not by this job. A program probably held the job up before that, the agent log has the reason.",
     "Neu gestartet, nach weniger als einer Minute wieder da": "Restarted, back after less than a minute",
     "Neu gestartet, nach {0} wieder da": "Restarted, back after {0}",
     "Das Gerät ist nach dem Neustart nicht wieder da.": "The device did not come back after the restart.",
@@ -22079,6 +22081,7 @@
     "Anmeldung nötig oder falsch": "Sign-in required or wrong",
     "Zugriff nicht erlaubt": "Access not allowed",
     "Diese Seite gibt es nicht": "This page does not exist",
+    "Diese Seite läuft im eingebetteten Fenster vielleicht nicht vollständig. In einem eigenen Tab klappt es oft.": "This page may not work completely in the embedded window. It often does in its own tab.",
     "Diese Art von Anfrage ist nicht erlaubt": "This type of request is not allowed",
     "Der Besucher hat zu lange gebraucht": "The visitor took too long",
     "Zu viele Anfragen": "Too many requests",
@@ -24802,6 +24805,14 @@
     "Bei {0} hat „{1}“ das Abmelden aufgehalten: {2}.": "For {0}, “{1}” held up signing out: {2}.",
     "Bei {0} hat ein Programm das Abmelden aufgehalten: {1}.": "For {0}, a program held up signing out: {1}.",
     "{0} ließ sich nicht abmelden: Windows hat die Sitzung nicht beendet.": "{0} could not be signed out: Windows did not end the session.",
-    "Die Programme in der Sitzung haben nicht rechtzeitig geantwortet": "The programs in the session did not answer in time"
+    "Die Programme in der Sitzung haben nicht rechtzeitig geantwortet": "The programs in the session did not answer in time",
+    "Die Verbindung zum Gerät ist während des Auftrags abgebrochen. Vielleicht hat es ihn trotzdem noch ausgeführt.": "The connection to the device was lost during the action. The device may still have carried it out.",
+    "Die Verbindung zu einem Gerät ist abgebrochen": "The connection to a device was lost",
+    "Das Gerät hat sich getrennt, während Bastion auf seine Antwort gewartet hat, zum Beispiel bei einem Neustart oder beim Update des Agents.": "The device disconnected while Bastion was waiting for its answer, for example during a restart or an agent update.",
+    "Ist das Gerät wieder online, ist nichts zu tun.": "If the device is back online, there is nothing to do.",
+    "Microsoft bietet die Prüfung beim Neustart für Windows Server nicht an. Nimm stattdessen die vollständige Prüfung.": "Microsoft does not offer the scan on restart for Windows Server. Use the full scan instead.",
+    "Microsoft bietet die Prüfung beim Neustart für Geräte mit ARM-Prozessor nicht an. Nimm stattdessen die vollständige Prüfung.": "Microsoft does not offer the scan on restart for devices with an ARM processor. Use the full scan instead.",
+    "Die Windows-Wiederherstellungsumgebung ist auf diesem Gerät ausgeschaltet oder fehlt. Ohne sie gibt es keine Prüfung beim Neustart, das Gerät startet deshalb nicht neu. Einschalten geht in einer Eingabeaufforderung als Administrator mit „reagentc /enable“.": "The Windows Recovery Environment is switched off or missing on this device. Without it there is no scan on restart, so the device does not restart. You can switch it on in a command prompt as administrator with “reagentc /enable”.",
+    "Auf diesem Gerät fehlt der Teil von Defender, der vor dem Start von Windows prüft (0x80070002). Das Gerät startet nicht neu. Nimm stattdessen die vollständige Prüfung.": "This device lacks the part of Defender that scans before Windows starts (0x80070002). The device does not restart. Use the full scan instead."
   }
 }

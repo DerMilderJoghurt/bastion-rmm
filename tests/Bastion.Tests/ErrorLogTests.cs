@@ -218,7 +218,7 @@ public class ErrorLogTests
         public override void Abort() { }
     }
 
-    private static ServerErrorEntity Entry(ErrorFact f) => new() { Source = f.Source, Status = f.Status, Method = f.Method, Address = f.Address, Exception = f.Exception, Code = f.Code, Message = f.Message };
+    private static ServerErrorEntity Entry(ErrorFact f) => new() { Source = f.Source, Status = f.Status, Method = f.Method, Address = f.Address, Exception = f.Exception, Code = f.Code, Message = f.Message, Detail = f.Detail };
 
     [Fact]
     public void Every_error_is_explained_in_plain_words_and_both_languages()
@@ -233,6 +233,8 @@ public class ErrorLogTests
                 Assert.NotEmpty(text);
                 Assert.True(LanguageStore.Known.Contains(text), "Fehlt in en.json: " + text);
             }
+        // Ein Gerät ist mitten im Auftrag weggegangen: Mit dem Datenträger des Servers hat das nichts zu tun.
+        Assert.Equal("Die Verbindung zu einem Gerät ist abgebrochen", ErrorTexts.Of(Entry(Fact(0, ex: new IOException("Connection 'x1' disconnected.")))).Title);
         Assert.Equal("Die Datenbank war nicht erreichbar", ErrorTexts.Of(Entry(Fact(ex: Postgres("57P01")))).Title);
         // Der Code der Datenbank steht oft in einer Hülle.
         Assert.Equal("Ein Wert ist zu lang für die Datenbank", ErrorTexts.Of(Entry(Fact(ex: new DbUpdateException("x", Postgres("22001"))))).Title);

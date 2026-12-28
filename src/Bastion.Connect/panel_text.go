@@ -74,6 +74,9 @@ func (p *Panel) t(text string) string {
 		if e, ok := english[text]; ok {
 			return e
 		}
+		if e, ok := kioskEnglish[text]; ok {
+			return e
+		}
 	}
 	return text
 }
@@ -85,7 +88,7 @@ func (p *Panel) actionError(err error) string {
 	if text, ok := known[err.Error()]; ok {
 		return p.t(text)
 	}
-	return err.Error()
+	return p.t(err.Error())
 }
 
 func (p *Panel) time(t *time.Time) string {

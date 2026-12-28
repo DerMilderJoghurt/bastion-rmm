@@ -136,6 +136,8 @@ public sealed partial class DetailsModel
         var resume = "";
         if (OfflineRisk.Concerns(area, op))
         {
+            // Vor BitLocker: Dessen Schutz soll nicht umsonst anhalten.
+            if (OfflineRisk.Never(agent) is { } never) return Json(new AgentActionResult(false, never), null);
             // Auch über die API und MCP: Wer das Gerät neu starten lässt, soll vorher wissen, dass es einen Schlüssel verlangen kann.
             var risk = await OfflineRisk.ForAsync(db, HttpContext.RequestServices.GetRequiredService<BitLockerKeys>(), agent.Id, ct);
             if (risk is not null && !OfflineRisk.Confirmed(values))

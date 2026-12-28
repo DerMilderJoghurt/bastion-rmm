@@ -18,6 +18,8 @@ public sealed class AgentActionService(
     ILogger<AgentActionService> logger)
 {
     public const string Offline = "Das Gerät ist offline.";
+    /// <summary>Das Gerät ist mitten im Auftrag weggegangen, etwa beim Neustart oder beim Update des Agents. Ob es ihn noch ausgeführt hat, weiß niemand.</summary>
+    public const string Lost = "Die Verbindung zum Gerät ist während des Auftrags abgebrochen. Vielleicht hat es ihn trotzdem noch ausgeführt.";
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(45);
     /// <summary>Rechte an einem großen Ordner zu setzen dauert.</summary>
     public static readonly TimeSpan LongTimeout = TimeSpan.FromMinutes(4);
@@ -60,7 +62,13 @@ public sealed class AgentActionService(
             logger.LogInformation("{AgentId} hat sich nach dem Auftrag zur Prüfung beim Neustart getrennt", agentId);
             return new AgentActionResult(true, "Das Gerät hat sich getrennt und startet neu. Die Prüfung vor dem Start von Windows dauert bis zu 15 Minuten.");
         }
-        catch (Exception ex) when (ex is HubException or IOException or InvalidOperationException)
+        // Alltag und kein Fehler von Bastion: ohne die Ausnahme, sonst stünde es im Fehler-Protokoll.
+        catch (IOException ex)
+        {
+            logger.LogInformation("Auftrag {Kind} an {AgentId} ohne Antwort, die Verbindung ist abgebrochen ({Reason})", kind, agentId, ex.Message);
+            return new AgentActionResult(false, Lost);
+        }
+        catch (Exception ex) when (ex is HubException or InvalidOperationException)
         {
             // Ältere Agents kennen RunAction nicht: SignalR meldet dann einen Fehler.
             logger.LogWarning(ex, "Auftrag {Kind} an {AgentId} fehlgeschlagen", kind, agentId);

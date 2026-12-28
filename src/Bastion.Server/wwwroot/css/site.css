@@ -393,7 +393,7 @@ body.public {
 .notice.predecessor { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
 .notice.predecessor > :first-child { flex: 1 1 320px; }
 .predecessor-actions { display: flex; gap: 8px; }
-.notice:has(> button.notice-action) { display: flow-root; line-height: 34px; }
+.notice:has(> button.notice-action), .notice[data-tunnel-framed]:not([hidden]) { display: flow-root; line-height: 34px; }
 .button.danger-solid { background: var(--bad); color: #fff; border: 1px solid transparent; }
 .button.danger-solid:hover:not(:disabled) { filter: brightness(1.08); }
 

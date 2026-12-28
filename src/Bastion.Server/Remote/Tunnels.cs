@@ -34,6 +34,14 @@ public sealed class TunnelSession
     /// <summary>Namen der Cookies, die das Gerät mit HttpOnly gesetzt hat. Skripte der Seite sollen sie auch im Tunnel nicht sehen.</summary>
     internal ConcurrentDictionary<string, byte> HttpOnlyCookies { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Seite des Geräts, die zuletzt im Tunnel aufging.</summary>
+    internal Uri? LastPage { get; set; }
+
+    private readonly ConcurrentDictionary<string, byte> _problems = new(StringComparer.Ordinal);
+
+    /// <summary>Oberflächen fragen manches alle paar Sekunden ab: jeden Fehler nur einmal ins Log, höchstens 100 je Tunnel.</summary>
+    internal bool IsNewProblem(string text) => _problems.Count < 100 && _problems.TryAdd(text, 0);
+
     /// <summary>
     /// Der Agent weist Anfragen über <see cref="RemoteTunnelProtocol.MaxConcurrent"/> sofort ab. Browser schicken über HTTP/2 aber leicht
     /// hundert auf einmal (Synology DSM), deshalb warten überzählige hier. Etwas Abstand zur Grenze: Der Agent zählt eine Anfrage

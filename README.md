@@ -313,7 +313,7 @@ Eine Erweiterung fügt Bastion eine weitere Paketquelle für Windows hinzu (ab A
 
 ### URL im Agentennetz öffnen
 
-Öffnet die Weboberfläche eines Geräts im Netz des Agents (Router, Drucker, NAS) im Browser. Der Server nimmt die Anfragen unter `/tunnel/<token>/…` an und schickt sie über das Relay an den Agent, der sie im lokalen Netz stellt. HTML und CSS werden auf den Tunnel umgeschrieben, die Seiten laufen per `Content-Security-Policy: sandbox` in einem eigenen Ursprung, damit ihr JavaScript nicht an die Bastion-Anmeldung kommt.
+Öffnet die Weboberfläche eines Geräts im Netz des Agents (Router, Drucker, NAS) im Browser. Der Server nimmt die Anfragen unter `/tunnel/<token>/…` an und schickt sie über das Relay an den Agent, der sie im lokalen Netz stellt. HTML und CSS werden auf den Tunnel umgeschrieben, die Seiten laufen per `Content-Security-Policy: sandbox` in einem eigenen Ursprung, damit ihr JavaScript nicht an die Bastion-Anmeldung kommt. In Skripten ersetzt der Server `window.top` (`Remote/TunnelFrame.cs`), damit Oberflächen den Rahmen nicht bemerken und vollständig erscheinen. Dateien und Daten sonst bleiben unverändert.
 
 ### SSH, RDP und VPN
 

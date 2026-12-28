@@ -519,8 +519,9 @@ func (n *chatToast) atEdge() bool { return false }
 
 func (n *chatToast) name() (own, avoid string) { return chatNoticeName, remoteNoticeName }
 
+// t richtet sich nach der Nachricht: Text und Knöpfe haben immer dieselbe Sprache.
 func (n *chatToast) t(german, english string) string {
-	if n.english {
+	if n.lock && n.english || !n.lock && englishText(n.state.Text, n.english) {
 		return english
 	}
 	return german

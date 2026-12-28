@@ -311,6 +311,7 @@ else if (signedIn)
         </header>
         @* Die Antwort auf ein Formular, etwa mit einer Fehlermeldung, gibt es beim erneuten Holen nicht mehr. *@
         <main class="content" data-fresh="@(HttpMethods.IsGet(Context.Request.Method) ? null : "off")">
+            @if (TempData[Bastion.Server.Web.GoneEntries.Key] is string gone) { <div class="notice info" data-toast="info">@gone</div> }
             @RenderBody()
         </main>
     </div>

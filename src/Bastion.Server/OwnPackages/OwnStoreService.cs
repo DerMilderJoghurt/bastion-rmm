@@ -191,7 +191,7 @@ public sealed class OwnStoreService(BastionDbContext db, OwnFiles files, OwnSett
         await db.SaveChangesAsync(ct);
         files.Wake();
         await audit.WriteAsync(old is null ? "package.store.create" : "package.store.edit", name, $"{StoreKinds.Label(kind)}{(changes.Length > 0 ? ", " + string.Join(", ", changes) : "")}", ct);
-        logger.LogInformation("Paketspeicher „{Name}“ ({Kind}) gespeichert, Verbindung: {State}", name, StoreKinds.Label(kind), test.Ok ? "steht" : test.Message);
+        logger.LogInformation("Paketspeicher „{Name}“ ({Kind}) gespeichert, Verbindung: {State}", AuditLog.OneLine(name), StoreKinds.Label(kind), test.Ok ? "steht" : test.Message);
         return (null, store.Id, test);
     }
 

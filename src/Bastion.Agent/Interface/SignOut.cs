@@ -23,7 +23,8 @@ public static class SignOut
     /// <param name="Text">Fürs Log.</param>
     /// <param name="Program">Dieses Programm lehnt ab oder wartet auf eine Antwort, die Sitzung bleibt. Leer = Name unbekannt, null = niemand lehnt ab.</param>
     /// <param name="Reason">Warum, falls das Programm es Windows gesagt hat.</param>
-    public sealed record Answer(string Text, string? Program = null, string? Reason = null);
+    /// <param name="Opened">Prozess, der auf die Frage nicht geantwortet hat. Meist steht dort jetzt ein Fenster „Speichern?“ offen.</param>
+    public sealed record Answer(string Text, string? Program = null, string? Reason = null, uint? Opened = null);
 
     // ---- läuft in der Sitzung, mit den Rechten des Benutzers ----
     public static int Run()
@@ -35,19 +36,21 @@ public static class SignOut
 
     // ---- läuft in der Sitzung als SYSTEM, sonst sind Programme mit höheren Rechten nicht zu erreichen ----
     /// <param name="file">Dorthin kommt die Antwort.</param>
-    public static int RunAsk(string? file)
+    /// <param name="spared">Fehlt bei der ersten Frage, danach die Prozesse, die in Ruhe bleiben: „0,4711“.</param>
+    public static int RunAsk(string? file, string? spared)
     {
         if (!OperatingSystem.IsWindows() || file is null) return 1;
-        File.WriteAllText(file, JsonSerializer.Serialize(SessionWindows.Ask()));
+        File.WriteAllText(file, JsonSerializer.Serialize(SessionWindows.Ask(spared?.Split(',').Select(p => uint.TryParse(p, out var id) ? id : 0).ToHashSet())));
         return 0;
     }
 
     // ---- Dienst ----
+    /// <param name="spared">null = die erste Frage. Danach fragt immer der Agent selbst und lässt diese Prozesse in Ruhe.</param>
     [SupportedOSPlatform("windows")]
-    public static async Task<Answer> AskAsync(NoticeScreen screen)
+    public static async Task<Answer> AskAsync(NoticeScreen screen, IReadOnlyCollection<uint>? spared)
     {
         var tool = Environment.ProcessPath ?? throw new InvalidOperationException("Der Agent kennt seinen eigenen Programmpfad nicht.");
-        if (screen.State == "active")
+        if (screen.State == "active" && spared is null)
         {
             var code = await new WindowsUserSession(screen.Key) { Hidden = true }.RunAsync(tool, [Command], TimeSpan.FromSeconds(30));
             return Problem(code) is { } problem ? throw new InvalidOperationException(problem) : new($"Windows fragt die Programme, Code {code}");
@@ -55,7 +58,7 @@ public static class SignOut
         var file = Path.Combine(AgentPaths.DefaultDataDirectory(), $"sign-out-{Guid.NewGuid():N}.json");
         try
         {
-            var code = await WindowsSessionLauncher.RunAsync(screen.Key, [AskCommand, file], TimeSpan.FromMinutes(2));
+            var code = await WindowsSessionLauncher.RunAsync(screen.Key, spared is null ? [AskCommand, file] : [AskCommand, file, string.Join(',', spared.Prepend(0u))], TimeSpan.FromMinutes(2));
             if (code != 0 || !File.Exists(file) || JsonSerializer.Deserialize<Answer>(await File.ReadAllTextAsync(file)) is not { } answer)
                 throw new InvalidOperationException(code is null ? "Die Programme in der Sitzung haben nicht rechtzeitig geantwortet" : $"Die Programme in der Sitzung ließen sich nicht fragen, Code {code}");
             if (answer.Program is null && !Native.WTSLogoffSession(IntPtr.Zero, screen.Key, false)) throw new Win32Exception();

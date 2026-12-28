@@ -422,7 +422,7 @@ builder.Services.AddRazorPages(o =>
     // Vorlagen öffnen sich im selben Editor.
     o.Conventions.AddPageRoute("/Assignments/Edit", "assignments/template/{template}");
     o.Conventions.AddPageRoute("/CheckPackages/Edit", "check-packages/template/{template}");
-}).AddMvcOptions(o => { o.Filters.Add<DeniedAuditFilter>(); o.Filters.Add<Bastion.Server.Web.ExpiredForms>(); o.Filters.Add<Bastion.Server.Api.InnerResultFilter>(); o.Filters.Add<Bastion.Server.Web.FreshRequests.KeepMessages>(); });
+}).AddMvcOptions(o => { o.Filters.Add<DeniedAuditFilter>(); o.Filters.Add<Bastion.Server.Web.ExpiredForms>(); o.Filters.Add<Bastion.Server.Web.GoneEntries>(); o.Filters.Add<Bastion.Server.Api.InnerResultFilter>(); o.Filters.Add<Bastion.Server.Web.FreshRequests.KeepMessages>(); });
 builder.Services.AddLanguages();
 Bastion.Server.Web.PageDelivery.AddPageDelivery(builder.Services);
 builder.Services.AddHealthChecks().AddDbContextCheck<BastionDbContext>();

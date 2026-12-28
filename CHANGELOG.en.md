@@ -3,6 +3,37 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.107.1] - 2026-12-28
+
+Agent version: 0.103.4 (new, required for the full time to save before a restart and for the notes on the scan on restart), Bastion Connect: 1.20.1 (new, for the language of the buttons). Devices with older agents stay managed as before.
+
+### Fixed
+- **Restart without “Force programs to close” while the screen is unlocked:** users now get the full five minutes to save. Windows gives up after one minute and locks the screen, from then on the agent asks again every 30 seconds (agent 0.103.4 or later). No second “Save?” window opens while the first one is still open.
+- **Windows Defender scan on restart:**
+  - Microsoft does not offer it for Windows Server and devices with an ARM processor. There, the menu item is now locked and states the reason, API and MCP refuse as well.
+  - If the Windows Recovery Environment is switched off, the agent says so beforehand and names the command to switch it on (agent 0.103.4 or later). Previously the scan failed without an explanation.
+  - Shortly after startup, the agent also tries again after other errors. If the message lacks the error code, it takes the code from the Defender log.
+- **Text and buttons in the same language:** below a German chat notice or message on the device, the buttons read “Reply” and “Later” if the agent window was set to English or Windows, macOS or Linux runs in English. The buttons now follow the language of the text. Switching between light and dark in the agent window no longer fixes the language as well.
+- If a program holds up a restart from a job and someone restarts the device by hand shortly after, the job no longer shows “Successful” but “Warning” (from agent 0.103.4). A job that shuts a device down is finished as soon as the device has signed off. Until now it sometimes stayed on “Running” and later failed with “No response”.
+- **Newly installed devices** appear in Bastion immediately, online and with their operating system. Previously they waited for the first complete inventory and showed as “Offline” until then, sometimes for several minutes (agent 0.103.4 or later). Later on, a device also stays online while an inventory takes longer.
+- The icon next to the clock now appears right after the installation: Bastion Connect is downloaded before PowerShell 7 and ffmpeg. The first vulnerability scan waits for the first inventory.
+- In the kiosk, messages about failed installations now also appear in English when the agent window is set to English.
+- If a device disconnects in the middle of an action, for example during a restart or an agent update, Bastion now says so. Previously it said “Please update the agent”, and the error log pointed to a full disk. Installations and sequences across several servers then continue instead of counting as failed.
+- **URL in the agent's network:** the web interface of the WatchGuard Firebox appeared without styling, reported that JavaScript was missing and did not allow signing in. The tunnel now copes with devices that
+  - send their own CORS headers (the cause with WatchGuard),
+  - reject requests without a referer, including the sign-in,
+  - write checksums into the page without quotation marks,
+  - send pages as XHTML or without a content type, or redirect with the “Refresh” header,
+  - have umlauts or percent signs in file names,
+  - accept only a few connections at a time (agent 0.103.4 or later).
+- **URL in the agent's network, embedded window:** some web interfaces notice that they run in a frame and then leave out the header and content (WatchGuard Firebox) or stop working. Bastion now hides the frame from all pages, not just those of one vendor.
+  - Interfaces that consist of frames themselves stayed blank and now appear. Links and forms that replace the whole page work in the window, too.
+  - Full screen and copying to the clipboard are possible in the window.
+  - If a page still fails because of the frame, Bastion offers to open it in its own tab.
+- Whatever failed to load in the tunnel is now in the server log with the reason, connection errors also in the agent log (agent 0.103.4 or later). Script errors of the page, requests without an answer and attempts to open a WebSocket are logged as well. Anything after “?” in the address is left out.
+- Opening or reloading the page of a device, customer, site, user or any other entry that no longer exists now leads to the matching list with a short note instead of an error page.
+- The “Antivirus” tab no longer stays empty when the address has an unknown word such as “constructor” after the #. Input containing line breaks always takes up a single line in the server log.
+
 ## [0.107.0] - 2026-12-28
 
 Agent version: 0.103.3 (unchanged). Devices with older agents stay managed as before.

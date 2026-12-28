@@ -661,16 +661,20 @@ public class PatchingTests
         public SignOut.Answer Away = new("");
         /// <summary>Der Benutzer sperrt den Bildschirm, sobald das Abmelden angestoßen ist.</summary>
         public bool Locks;
+        /// <summary>Nach so vielen Fragen hat der Benutzer gespeichert.</summary>
+        public int Saves = int.MaxValue;
+        /// <summary>Zustand der Sitzung bei jeder Frage und welche Prozesse in Ruhe bleiben, „-“ bei der ersten.</summary>
         public readonly List<string> States = [];
         public long Ticks = 1_000_000;
         public readonly List<uint> SignedOut = [];
         public UpdateRestarts New(DateTimeOffset? boot = null, UpdateManager? updates = null) => new(updates ?? new UpdateManager(NullLogger<UpdateManager>.Instance), new RestartQuestions(NullLogger<RestartQuestions>.Instance), Clock, NullLogger<UpdateRestarts>.Instance)
         {
-            FilePath = File, Boot = () => boot ?? T0.AddDays(-3), Screens = () => Screens, Ticks = () => Ticks, Look = TimeSpan.FromMilliseconds(1), Patience = TimeSpan.FromMilliseconds(5),
-            SignOut = s =>
+            FilePath = File, Boot = () => boot ?? T0.AddDays(-3), Screens = () => Screens, Ticks = () => Ticks, Look = TimeSpan.FromMilliseconds(1), Patience = TimeSpan.FromMilliseconds(500), Again = TimeSpan.FromMilliseconds(100),
+            SignOut = (s, spared) =>
             {
                 SignedOut.Add(s.Key);
-                States.Add(s.State);
+                States.Add($"{s.State} {(spared is null ? "-" : string.Join(",", spared))}".TrimEnd());
+                if (spared is not null && SignedOut.Count > Saves) Screens = [.. Screens.Where(x => x.Key != s.Key)];
                 if (Stuck == s.Key) throw new InvalidOperationException("Windows meldet Fehler 5, Zugriff verweigert");
                 if (Unsaved is not { } keeps || keeps != s.Key) Screens = [.. Screens.Where(x => x.Key != s.Key)];
                 else if (s.State != "active") return Task.FromResult(Away);
@@ -1054,11 +1058,9 @@ public class PatchingTests
     [InlineData("locked", "", null, 1, "Bei PC\\benutzer1 hat ein Programm das Abmelden aufgehalten, meist wegen nicht gespeicherter Arbeit. ")]
     // Alle haben zugestimmt, trotzdem bleibt die Sitzung: Dafür kann kein Programm etwas.
     [InlineData("locked", null, null, 1, "PC\\benutzer1 ließ sich nicht abmelden: Windows hat die Sitzung nicht beendet. Das Gerät läuft weiter. Melde ")]
-    // Wer erst nach der Frage sperrt, wird ein zweites Mal gefragt, diesmal vom Agent.
-    [InlineData("active", "Editor", null, 2, "Bei PC\\benutzer1 hat „Editor“ das Abmelden aufgehalten, ")]
     public async Task Gesperrte_und_getrennte_Sitzungen_nennen_das_Programm(string state, string? program, string? reason, int asked, string held)
     {
-        using var t = new Restarts { Screens = [Screen(1, state)], Unsaved = 1, Locks = true, Away = new("", program, reason) };
+        using var t = new Restarts { Screens = [Screen(1, state)], Unsaved = 1, Away = new("", program, reason) };
         var updates = new UpdateManager(NullLogger<UpdateManager>.Instance);
         var r = t.New(updates: updates);
         r.Start(new Dictionary<string, string> { ["purpose"] = "job", ["force"] = "0", ["warnings"] = "1" });
@@ -1066,11 +1068,33 @@ public class PatchingTests
         t.Clock.Now = T0.AddMinutes(1);
         await r.TickAsync();
         Assert.Equal(asked, t.SignedOut.Count);
-        if (asked == 2) Assert.Equal(["active", "locked"], t.States);
+        Assert.All(t.States, s => Assert.Equal(state + " -", s));
         Assert.Empty(t.Calls);
         Assert.True(updates.TryPeekResult(out var result) && !result.Ok);
         Assert.StartsWith(held, result.Message);
         Assert.Equal(program is null ? "signout" : "blocked", JobCauses.Of(new JobEntity { Kind = JobKinds.Power }, new JobRunEntity { State = JobRunEntity.Failed, Message = result.Message })?.Key);
+    }
+
+    /// <summary>Windows gibt nach einer Minute auf und sperrt den Bildschirm. Danach fragt der Agent selbst weiter, bis die fünf Minuten um sind.</summary>
+    [Theory]
+    [InlineData(3, null)]
+    [InlineData(int.MaxValue, "Bei PC\\benutzer1 hat „Editor“ das Abmelden aufgehalten, meist wegen nicht gespeicherter Arbeit. Das Gerät läuft weiter. Lass ")]
+    public async Task Bei_entsperrtem_Bildschirm_bleibt_die_ganze_Zeit_zum_Speichern(int saves, string? held)
+    {
+        using var t = new Restarts { Screens = [Screen(1)], Unsaved = 1, Locks = true, Saves = saves, Away = new("", "Editor", null, 7) };
+        var updates = new UpdateManager(NullLogger<UpdateManager>.Instance);
+        var r = t.New(updates: updates);
+        r.Start(new Dictionary<string, string> { ["purpose"] = "job", ["force"] = "0", ["warnings"] = "1" });
+        await r.TickAsync();
+        t.Clock.Now = T0.AddMinutes(1);
+        await r.TickAsync();
+        // Wer beim zweiten Mal ein Fenster geöffnet hat, bekommt danach keins mehr.
+        Assert.Equal(["active -", "locked", "locked 7"], t.States.Take(3));
+        Assert.InRange(t.States.Count, 3, 6);
+        Assert.Equal(held is null ? 1 : 0, t.Calls.Count);
+        Assert.True(updates.TryPeekResult(out var result));
+        Assert.Equal(held is null, result.Ok);
+        if (held is not null) Assert.StartsWith(held, result.Message);
     }
 
     [Fact]

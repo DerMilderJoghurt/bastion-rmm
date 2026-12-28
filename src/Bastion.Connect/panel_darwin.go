@@ -50,15 +50,11 @@ func newMacPanel(a *macApp) *macPanel {
 	return m
 }
 
-// deviceLook richtet sich nach macOS, bis der Benutzer selbst umschaltet.
-func deviceLook() panelLook {
-	l, ok := savedLook()
-	if !ok {
-		languages := class("NSLocale").Send(sel("preferredLanguages"))
-		l.English = objc.Send[int](languages, sel("count")) > 0 && !strings.HasPrefix(goString(languages.Send(sel("objectAtIndex:"), 0)), "de")
-		style := class("NSUserDefaults").Send(sel("standardUserDefaults")).Send(sel("stringForKey:"), nsString("AppleInterfaceStyle"))
-		l.Light = goString(style) != "Dark"
-	}
+func systemLook() (l panelLook) {
+	languages := class("NSLocale").Send(sel("preferredLanguages"))
+	l.English = objc.Send[int](languages, sel("count")) > 0 && !strings.HasPrefix(goString(languages.Send(sel("objectAtIndex:"), 0)), "de")
+	style := class("NSUserDefaults").Send(sel("standardUserDefaults")).Send(sel("stringForKey:"), nsString("AppleInterfaceStyle"))
+	l.Light = goString(style) != "Dark"
 	return l
 }
 

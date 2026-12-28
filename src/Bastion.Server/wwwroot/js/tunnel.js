@@ -11,6 +11,12 @@
     root.querySelector('[data-tunnel-recent]').replaceChildren(...recent.map(u => Object.assign(document.createElement('option'), { value: u })));
     if (target) localStorage.setItem(key, JSON.stringify([target, ...recent.filter(u => u !== target)].slice(0, 12)));
 
+    // Die Seite des Geräts meldet, wenn sie am Rahmen scheitert (siehe Shim in TunnelProxy.cs). Mehr als ein Hinweis folgt daraus nicht.
+    const framed = root.querySelector('[data-tunnel-framed]');
+    window.addEventListener('message', ev => {
+        if (framed && ev.source === frame?.contentWindow && ev.data?.bastionTunnel === 'frame') framed.hidden = false;
+    });
+
     form.addEventListener('submit', ev => {
         // Gleiches Ziel: nur im Rahmen navigieren, kein neuer Tunnel.
         if (!token || !frame) return;
@@ -21,14 +27,15 @@
         if (url.origin.toLowerCase() === target.toLowerCase()) {
             ev.preventDefault();
             frame.src = `/tunnel/${token}${url.pathname}${url.search}${url.hash}`;
-            root.querySelector('[data-tunnel-newtab]').href = frame.src;
+            root.querySelectorAll('[data-tunnel-newtab]').forEach(a => { a.href = frame.src; });
+            if (framed) framed.hidden = true;
         }
     });
     root.querySelector('[data-tunnel-reload]')?.addEventListener('click', () => { frame.src = frame.src; });
     // Umzug in den Tab: Das eigene Fenster wird nicht mehr gebraucht. Kurz warten, damit der Browser den Link noch öffnet.
-    root.querySelector('[data-tunnel-newtab]')?.addEventListener('click', () => {
+    root.querySelectorAll('[data-tunnel-newtab]').forEach(a => a.addEventListener('click', () => {
         if (bastionPopup.floating()) setTimeout(() => bastionPopup.leave(() => { }), 300);
-    });
+    }));
     // Im Overlay teilt sich der Verlauf mit der Seite darunter: nicht weiter zurück, als hier geblättert wurde.
     const before = history.length;
     root.querySelector('[data-tunnel-back]')?.addEventListener('click', () => { if (!window.bastionOverlay.self || history.length > before) history.back(); });

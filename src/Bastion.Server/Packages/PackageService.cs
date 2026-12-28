@@ -510,7 +510,7 @@ public sealed class PackageService(IServiceScopeFactory scopes, ScheduleZones zo
     }
 
     /// <summary>Ohne Verbindung, ohne Antwort oder mit voller Warteschlange geht es später weiter. Alles andere lehnt das Gerät auch beim nächsten Mal ab.</summary>
-    private static bool Later(AgentActionResult result) => result.Message == AgentActionService.Offline || result.Message.Contains("nicht rechtzeitig geantwortet", StringComparison.Ordinal) || result.Message.Contains("In der Warteschlange des Geräts stehen", StringComparison.Ordinal);
+    internal static bool Later(AgentActionResult result) => result.Message is AgentActionService.Offline or AgentActionService.Lost || result.Message.Contains("nicht rechtzeitig geantwortet", StringComparison.Ordinal) || result.Message.Contains("In der Warteschlange des Geräts stehen", StringComparison.Ordinal);
 
     /// <summary>Beendet einen Auftrag für ein eigenes Paket, bevor am Gerät etwas passiert ist. Der Grund steht auch unter „Installationsfehler“.</summary>
     private async Task RefuseAsync(BastionDbContext db, PackageJobEntity j, string state, string text, CancellationToken ct)

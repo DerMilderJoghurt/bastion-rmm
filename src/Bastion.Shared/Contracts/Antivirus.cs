@@ -98,6 +98,12 @@ public sealed record DefenderResultDto(string Key, bool Ok, string? Why = null, 
 /// <summary>Bereich und Aktionen, für Server und Agent gleich.</summary>
 public static class AvArea
 {
+    /// <summary>Microsoft Defender Offline gibt es laut Microsoft nicht für Windows Server und nicht für ARM (learn.microsoft.com, „microsoft-defender-offline“).</summary>
+    /// <returns>null = die Prüfung beim Neustart geht hier.</returns>
+    public static string? NoOffline(bool server, bool arm)
+        => server ? "Microsoft bietet die Prüfung beim Neustart für Windows Server nicht an. Nimm stattdessen die vollständige Prüfung."
+            : arm ? "Microsoft bietet die Prüfung beim Neustart für Geräte mit ARM-Prozessor nicht an. Nimm stattdessen die vollständige Prüfung." : null;
+
     /// <summary>Stand als <see cref="AntivirusStateDto"/>, Aufträge über <see cref="AgentActions.SystemAction"/>.</summary>
     public const string Area = "sys.antivirus";
     /// <summary>Antwort neben dem neuen Stand: Liste von <see cref="DefenderResultDto"/>.</summary>

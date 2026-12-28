@@ -1,5 +1,10 @@
 using System.Net;
 using Bastion.Agent.Actions;
+using Bastion.Server.Agents;
+using Bastion.Server.Data;
+using Bastion.Server.Jobs;
+using Bastion.Server.Packages;
+using Bastion.Shared.Contracts;
 
 namespace Bastion.Tests;
 
@@ -55,5 +60,14 @@ public class AgentActionTests
         Assert.False((await runner.RunAsync(new(Bastion.Shared.Contracts.AgentActions.TimeZone, new Dictionary<string, string> { ["timezone"] = "Europe/Berlin; reboot" }, "test"))).Ok);
         Assert.False((await runner.RunAsync(new(Bastion.Shared.Contracts.AgentActions.WakeOnLan, new Dictionary<string, string> { ["macs"] = "nonsense" }, "test"))).Ok);
         Assert.False((await runner.RunAsync(new(Bastion.Shared.Contracts.AgentActions.Message, new Dictionary<string, string> { ["message"] = "  " }, "test"))).Ok);
+    }
+
+    /// <summary>Ist das Gerät mitten im Auftrag weg, weiß niemand, ob es ihn noch ausgeführt hat. Pakete kommen später noch einmal dran, ein Job nennt die Verbindung als Grund.</summary>
+    [Fact]
+    public void Abgebrochene_Verbindung_ist_keine_Ablehnung()
+    {
+        Assert.True(PackageService.Later(new(false, AgentActionService.Lost)));
+        Assert.False(PackageService.Later(new(false, "Der Agent konnte den Auftrag nicht annehmen. Bitte Agent aktualisieren.")));
+        Assert.Equal("lost", JobCauses.Of(new JobEntity { Kind = JobKinds.Cmd }, new JobRunEntity { State = JobRunEntity.Failed, Message = AgentActionService.Lost })?.Key);
     }
 }

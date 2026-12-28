@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"bastion-agent/feature"
@@ -38,6 +39,7 @@ const (
 
 	tunnelChunk = 64 * 1024
 	tunnelMax   = 32
+	tunnelConns = 6
 )
 
 type tunnelRequest struct {
@@ -81,11 +83,14 @@ func tunnelChannel(ctx context.Context, _ feature.Host, c feature.Channel, optio
 		TLSHandshakeTimeout: 15 * time.Second,
 		IdleConnTimeout:     30 * time.Second,
 		DisableCompression:  true,
+		// Mehr öffnet auch ein Browser nicht. Kleine Geräte lehnen weitere Verbindungen ab, dann fehlen einzelne Skripte und Stylesheets.
+		MaxConnsPerHost: tunnelConns,
 	}
 	defer transport.CloseIdleConnections()
 
 	var mu sync.Mutex
 	requests := map[uint32]*tunnelPending{}
+	var failed atomic.Int32
 	finish := func(id uint32) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -132,7 +137,16 @@ func tunnelChannel(ctx context.Context, _ feature.Host, c feature.Channel, optio
 			go func() {
 				defer finish(id)
 				if err := tunnelServe(part, transport, c, id, target, &head, body); err != nil && part.Err() == nil {
-					_ = c.SendID(tunnelError, id, []byte(tunnelReason(target, err)))
+					asked := target
+					if u, err := tunnelTarget(head.Origin); err == nil {
+						asked = u
+					}
+					reason := tunnelReason(asked, err)
+					if failed.Add(1) <= 20 { // ohne die Angaben hinter „?“, dort können Tokens stehen
+						path, _, _ := strings.Cut(head.Path, "?")
+						logs.Info("Tunnel", "%s %s nicht geladen: %s", head.Method, path, reason)
+					}
+					_ = c.SendID(tunnelError, id, []byte(reason))
 				}
 			}()
 		case tunnelBody:

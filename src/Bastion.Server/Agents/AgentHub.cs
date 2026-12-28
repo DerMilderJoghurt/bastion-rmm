@@ -393,11 +393,6 @@ public sealed class AgentHub(
             logger.LogInformation("Agent {AgentId}: Update von {Old} auf {New} angeboten", id, inventory.AgentVersion, offer.Version);
             await Clients.Caller.OfferUpdate(offer);
         }
-        else if (toolReleases.Offers(id, inventory.AgentVersion, inventory.RuntimeIdentifier, await db.Agents.Where(a => a.Id == id).Select(a => a.CreatedUtc).FirstOrDefaultAsync()) is { Count: > 0 } tools)
-        {
-            // Erst nach einem Update: der neue Agent bekommt die Angebote beim nächsten Inventar.
-            await Clients.Caller.OfferTools(tools);
-        }
         // Bei jedem Inventar neu: Kommt ein Desktop erst später dazu, meldet der Agent das gleich und bekommt den Bildschirmteil ohne Neustart.
         if (offer is null && inventory.Small is null && !AgentSwitch.IsOld(inventory.AgentVersion, inventory.RuntimeIdentifier) && screens.Offer(inventory.AgentVersion, inventory.RuntimeIdentifier) is { } screen
             && (inventory.OsPlatform == "macos" || HealthStore.Parse(await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.HealthJson).FirstOrDefaultAsync())?.Desktop == true))
@@ -412,8 +407,13 @@ public sealed class AgentHub(
         if (offer is null && await rustDesk.ForAsync(db, id, Context.ConnectionAborted) is { } rd) await Clients.Caller.ConfigureRustDesk(rd);
 
         // Eigene PCs von Technikern und PCs mit Agent-Fenster oder mit Frage und Meldung zur Fernwartung halten „Bastion Connect“ aktuell, Linux und macOS legen es für den ersten Link bereit.
+        // Es steht vorn (ab 0.107.1): Es ist klein, und ohne es fehlen Symbol, Chat und Meldungen, solange PowerShell und ffmpeg laden. Beides in einem
+        // Angebot, denn während eines Downloads übergeht der Agent ein weiteres. Nach einem Agent-Update kommt das Angebot mit dem nächsten Inventar.
+        List<ToolOfferDto> tools = [];
         if (offer is null && (Bastion.Server.Remote.ConnectLauncher.NeedsProgramAhead(inventory.RuntimeIdentifier, inventory.AgentVersion) || ui is { Enabled: true } || chat is { Enabled: true } || await ShowsRemoteAsync(id) || await db.UserComputers.AnyAsync(c => c.AgentId == id)) && toolCatalog.Offer(AgentToolCatalog.Connect, inventory.RuntimeIdentifier) is { } tool)
-            await Clients.Caller.OfferTools([tool]);
+            tools.Add(tool);
+        if (offer is null) tools.AddRange(toolReleases.Offers(id, inventory.AgentVersion, inventory.RuntimeIdentifier, await db.Agents.Where(a => a.Id == id).Select(a => a.CreatedUtc).FirstOrDefaultAsync()));
+        if (tools.Count > 0) await Clients.Caller.OfferTools(tools);
 
         if (publicIp.Enabled && AgentFeatures.Supports(inventory.AgentVersion, AgentFeatures.PublicIpMinVersion)
             && DeviceOverview.PublicIpOf(Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString()) is null)

@@ -14,7 +14,7 @@ switch (args.FirstOrDefault())
     case Bastion.Agent.Interface.SignOut.Command:
         return Bastion.Agent.Interface.SignOut.Run();
     case Bastion.Agent.Interface.SignOut.AskCommand:
-        return Bastion.Agent.Interface.SignOut.RunAsk(args.ElementAtOrDefault(1));
+        return Bastion.Agent.Interface.SignOut.RunAsk(args.ElementAtOrDefault(1), args.ElementAtOrDefault(2));
     case AgentUpdater.VersionCommand:
         Console.WriteLine(InventoryCollector.AgentVersion);
         return 0;

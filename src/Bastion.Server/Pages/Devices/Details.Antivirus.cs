@@ -61,6 +61,7 @@ public sealed partial class DetailsModel
         {
             ok = problem is null, message = problem, online, at = saved.GetValueOrDefault(AvArea.Area)?.AtUtc, windows, old = old ? AgentFeatures.AntivirusMinVersion : null, version = agent.AgentVersion, state,
             verdict = new { verdict.State, verdict.Done, verdict.Total, verdict.Reason, gaps = verdict.Gaps.Select(g => new { g.Key, g.Why }) },
+            offlineNever = OfflineRisk.Never(agent),
             // Hinweis zu BitLocker vor der Prüfung beim Neustart, null = Windows fragt nicht nach einem Schlüssel.
             offline = windows && await OfflineRisk.ForAsync(db, HttpContext.RequestServices.GetRequiredService<BitLockerKeys>(), agent.Id, ct) is { } risk ? new { risk.Kind, risk.Text, suspend = risk.CanSuspend && (await userAccess.GetAsync(ct)).Has(Permissions.BitLockerManageSuspend, agent.Site?.CustomerId) } : null,
             plan = plan.Values.ToDictionary(v => v.Key, v => Shown(v.Value)), above = above.Values.ToDictionary(v => v.Key, v => Shown(v.Value)),

@@ -3,6 +3,37 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.107.1] - 2026-12-28
+
+Agent-Version: 0.103.4 (neu, für die volle Zeit zum Speichern vor einem Neustart und die Hinweise zur Prüfung beim Neustart nötig), Bastion Connect: 1.20.1 (neu, für die Sprache der Knöpfe). Geräte mit älteren Agents bleiben wie bisher verwaltet.
+
+### Behoben
+- **Neustart ohne „Programme zwangsweise schließen“ bei entsperrtem Bildschirm:** Zum Speichern bleiben jetzt die vollen fünf Minuten. Windows gibt schon nach einer auf und sperrt dabei den Bildschirm, danach fragt der Agent selbst alle 30 Sekunden nach (ab Agent 0.103.4). Ein zweites Fenster „Speichern?“ öffnet sich dabei nicht, solange das erste offen ist.
+- **Prüfung beim Neustart mit Windows Defender:**
+  - Microsoft bietet sie für Windows Server und Geräte mit ARM-Prozessor nicht an. Dort ist der Menüpunkt jetzt gesperrt und nennt den Grund, auch API und MCP lehnen ab.
+  - Ist die Wiederherstellungsumgebung von Windows ausgeschaltet, sagt der Agent das vorher und nennt den Befehl zum Einschalten (ab Agent 0.103.4). Bisher scheiterte die Prüfung ohne Erklärung.
+  - Kurz nach dem Hochfahren versucht es der Agent auch bei anderen Fehlern noch einmal. Fehlt der Fehlercode in der Meldung, holt er ihn aus dem Protokoll von Defender.
+- **Text und Knöpfe in derselben Sprache:** Unter einer deutschen Chat-Meldung oder Nachricht am Gerät standen „Reply“ und „Later“, wenn das Agent-Fenster auf Englisch gestellt war oder Windows, macOS oder Linux auf Englisch läuft. Die Knöpfe richten sich jetzt nach der Sprache des Textes. Wer im Agent-Fenster nur zwischen hell und dunkel umschaltet, legt damit nicht mehr die Sprache fest.
+- Hält ein Programm einen Neustart aus einem Job auf und jemand startet das Gerät kurz danach von Hand neu, steht der Job nicht mehr auf „Erfolgreich“, sondern auf „Warnung“ (ab Agent 0.103.4). Ein Job, der ein Gerät herunterfährt, ist fertig, sobald es sich abgemeldet hat. Bisher blieb er manchmal auf „Läuft“ stehen und scheiterte später mit „Keine Rückmeldung“.
+- **Frisch installierte Geräte** stehen sofort mit Betriebssystem und als online in Bastion. Bisher warteten sie auf das erste vollständige Inventar und erschienen so lange als „Offline“, manchmal mehrere Minuten (ab Agent 0.103.4). Auch später bleibt ein Gerät online, wenn ein Inventar länger dauert.
+- Das Symbol neben der Uhr kommt nach der Installation gleich dazu: Bastion Connect lädt jetzt vor PowerShell 7 und ffmpeg. Der erste Schwachstellen-Scan wartet auf das erste Inventar.
+- Im Kiosk erscheinen Meldungen zu gescheiterten Installationen jetzt auch auf Englisch, wenn das Agent-Fenster auf Englisch steht.
+- Trennt sich ein Gerät mitten in einem Auftrag, etwa bei einem Neustart oder beim Update des Agents, sagt Bastion das jetzt auch so. Bisher stand dort „Bitte Agent aktualisieren“, und im Fehler-Protokoll erschien ein Hinweis auf einen vollen Datenträger. Installationen und Abläufe über mehrere Server machen danach weiter, statt als gescheitert zu gelten.
+- **URL im Agentennetz:** Die Weboberfläche der WatchGuard Firebox erschien ohne Gestaltung, meldete fehlendes JavaScript und ließ keine Anmeldung zu. Der Tunnel kommt jetzt damit zurecht, wenn ein Gerät
+  - eigene CORS-Freigaben mitschickt (die Ursache bei WatchGuard),
+  - Anfragen ohne Referer ablehnt, auch bei der Anmeldung,
+  - Prüfsummen ohne Anführungszeichen in die Seite schreibt,
+  - Seiten als XHTML oder ohne Content-Type schickt oder mit der Kopfzeile „Refresh“ weiterleitet,
+  - Umlaute oder Prozentzeichen in Dateinamen hat,
+  - nur wenige Verbindungen gleichzeitig annimmt (ab Agent 0.103.4).
+- **URL im Agentennetz, eingebettetes Fenster:** Manche Weboberflächen erkennen, dass sie in einem Rahmen laufen, und lassen dann Kopfleiste und Inhalt weg (WatchGuard Firebox) oder brechen ab. Bastion verbirgt den Rahmen jetzt vor allen Seiten, nicht nur vor denen eines Herstellers.
+  - Oberflächen, die selbst aus Rahmen bestehen, blieben leer und erscheinen jetzt. Links und Formulare, die die ganze Seite ersetzen, gehen auch im Fenster.
+  - Vollbild und Kopieren in die Zwischenablage sind im Fenster möglich.
+  - Scheitert eine Seite trotzdem am Rahmen, bietet Bastion an, sie in einem eigenen Tab zu öffnen.
+- Was im Tunnel nicht geladen wurde, steht jetzt mit Grund im Log des Servers, Verbindungsfehler auch im Log des Agents (ab Agent 0.103.4). Dazu kommen Skriptfehler der Seite, Anfragen ohne Antwort und Versuche, einen WebSocket zu öffnen. Angaben hinter „?“ in der Adresse bleiben weg.
+- Wer die Seite eines Geräts, Kunden, Standorts, Benutzers oder eines anderen Eintrags öffnet oder neu lädt, den es nicht mehr gibt, landet mit einem kurzen Hinweis in der Liste dazu statt auf einer Fehlerseite.
+- Der Reiter „Virenscanner“ bleibt nicht mehr leer, wenn in der Adresse hinter dem # ein unbekanntes Wort wie „constructor“ steht. Eingaben mit Zeilenumbruch stehen im Server-Protokoll immer in einer Zeile.
+
 ## [0.107.0] - 2026-12-28
 
 Agent-Version: 0.103.3 (unverändert). Geräte mit älteren Agents bleiben wie bisher verwaltet.

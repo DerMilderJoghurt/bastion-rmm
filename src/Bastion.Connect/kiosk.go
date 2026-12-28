@@ -217,7 +217,7 @@ func (p *Panel) kioskItem(g KioskGroup, i KioskItem, x, y, w float64) float64 {
 	case asking:
 		message = p.t("Wirklich deinstallieren? Speichern Sie vorher, was in dem Programm offen ist.")
 	case i.State != "waiting" && i.State != "running":
-		message = i.Message
+		message = p.t(i.Message)
 	}
 	var lines []string
 	if message != "" {

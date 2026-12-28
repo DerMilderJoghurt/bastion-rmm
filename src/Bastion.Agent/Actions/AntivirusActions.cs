@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using System.Diagnostics.Eventing.Reader;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
 using System.Text.Json;
@@ -213,21 +215,60 @@ internal static class AntivirusActions
     private static async Task<AgentActionResult> OfflineAsync(string by)
     {
         if (AntivirusCollector.Collect()?.Defender is not { Enabled: true }) return new(false, "Microsoft Defender läuft auf diesem Gerät nicht.");
+        if (AvArea.NoOffline(DeviceHealth.IsServer() == true, RuntimeInformation.OSArchitecture is Architecture.Arm64 or Architecture.Arm) is { } never)
+        {
+            Log?.Invoke($"Defender: Prüfung beim Neustart abgelehnt, angefordert von {by}. {never}");
+            return new(false, never);
+        }
+        var (code, info) = await AskAsync(Path.Combine(Environment.SystemDirectory, "reagentc.exe"), TimeSpan.FromSeconds(20), "/info");
+        var recovery = OfflineScan.HasRecovery(code, info);
+        Log?.Invoke($"Defender: Wiederherstellungsumgebung von Windows {recovery switch { true => "ist an", false => "ist aus oder fehlt", _ => $"ließ sich nicht prüfen, Code {code}" }}");
+        if (recovery == false) return new(false, OfflineScan.NoRecovery);
         Log?.Invoke($"Defender: Prüfung beim Neustart angefordert von {by}, Windows läuft seit {Spoken.Time(TimeSpan.FromMilliseconds(Environment.TickCount64))}");
         // Vorher merken: Danach bleibt vielleicht keine Zeit mehr.
         OfflineResult.Ask(DateTimeOffset.UtcNow, by);
         // Ein geplanter Neustart kann schon länger angekündigt sein, es zählt nur ein neuer.
         var (before, started) = (ShutdownWatcher.Announced, DateTimeOffset.UtcNow);
-        var (ok, message) = await OfflineScan.RunAsync(() => PowerShellRunner.RunAsync("Start-MpWDOScan", null, TimeSpan.FromMinutes(3)), () => ShutdownWatcher.SystemIsShuttingDown || ShutdownWatcher.Announced is { } now && now != before,
+        var (ok, message) = await OfflineScan.RunAsync(StartOfflineAsync, () => ShutdownWatcher.SystemIsShuttingDown || ShutdownWatcher.Announced is { } now && now != before,
             text => Log?.Invoke($"Defender: {text}"), late =>
             {
                 // Die Antwort ist schon weg. Der Reiter „Virenscanner“ zeigt es beim nächsten Laden.
                 OfflineResult.Drop();
                 Show(new(OfflineResult.Product, AvArea.Offline, started, null, DateTimeOffset.UtcNow, late, false));
                 Changed?.Invoke();
-            });
+            }, () => TimeSpan.FromMilliseconds(Environment.TickCount64));
         if (!ok) OfflineResult.Drop();
         return new(ok, message);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static async Task<PowerShellRunner.Result> StartOfflineAsync()
+    {
+        var from = DateTime.UtcNow;
+        var r = await PowerShellRunner.RunAsync("Start-MpWDOScan", null, TimeSpan.FromMinutes(3));
+        if (r.ExitCode == 0) return r;
+        // Das Ereignis steht manchmal erst einen Moment später im Protokoll.
+        await Task.Delay(1000);
+        return r with { Error = OfflineScan.WithCode(r.Error, OfflineEvents(from)) };
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static List<string?> OfflineEvents(DateTime from)
+    {
+        List<string?> texts = [];
+        try
+        {
+            var query = new EventLogQuery("Microsoft-Windows-Windows Defender/Operational", PathType.LogName, $"*[System[EventID={OfflineScan.FailedEvent} and TimeCreated[@SystemTime>='{from.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture)}']]]") { ReverseDirection = true };
+            using var reader = new EventLogReader(query);
+            for (var n = 0; n < 5 && reader.ReadEvent(TimeSpan.FromSeconds(5)) is { } record; n++)
+                using (record)
+                {
+                    texts.AddRange(record.Properties.Select(p => p.Value?.ToString()));
+                    try { texts.Add(record.FormatDescription()); } catch (EventLogException) { }
+                }
+        }
+        catch (Exception ex) when (ex is EventLogException or UnauthorizedAccessException) { Log?.Invoke($"Defender: Sein Protokoll ließ sich nicht lesen, {ex.Message}"); }
+        return texts;
     }
 
     /// <summary>Eine laufende oder jüngere Prüfung geht vor.</summary>
