@@ -9,7 +9,7 @@ Eigenes Remote Monitoring & Management: ein Agent für Windows (.NET), Linux und
 - Fernwartung im Browser (Windows, Linux mit Desktop, Mac), auf Wunsch mit Abfrage beim Benutzer, Shell, Dateibrowser, Ereignisanzeige, Registrierung, SSH, RDP und VPN zu Geräten und ihrem Netz, Netzwerkscan
 - Netzwerkgeräte ohne Agent wie Switches, NAS und Drucker über Ping, SNMP (auch mit eigenen MIBs), SSH und TR-064, überwacht von einem Gerät mit Agent
 - MikroTik-Router und OPNsense-Firewalls ansehen, einstellen, sichern und aktualisieren, auch viele zugleich
-- Überwachung mit Checks, Check-Paketen, Vorlagen und Alarmen, mit 24 Sensoren von Ping bis Serverhardware
+- Überwachung mit Checks, Check-Paketen, Vorlagen und Alarmen, mit 26 Sensoren von Ping bis Serverhardware
 - RustDesk als zweite Fernwartung, mit eigenem Server, wahlweise mit Abfrage beim Benutzer oder unbeaufsichtigt
 - System- und Software-Updates, Dienste, Freigaben, Drucker, Energie, BitLocker, Hyper-V, Terminalserver
 - Serverrollen mit Hinweisen in einfachen Worten: DHCP, DNS, Dateiserver mit DFS, Druckserver, WSUS, Zertifizierungsstelle, Failover-Cluster, Datenbanken, Exchange, Webserver und mehr
@@ -24,7 +24,7 @@ Eigenes Remote Monitoring & Management: ein Agent für Windows (.NET), Linux und
 - MCP-Server für KI-Assistenten wie Claude, Änderungen erst als Plan (einzelne auf Wunsch auch ohne)
 - KI-Befehle: freigegebene Skripte, die ein KI-Assistent auf dem Gerät ausführt, wenn er sonst nicht weiterkommt
 
-> **Stand:** Bastion ist jung und ändert sich schnell. Skripte und eigene Pakete fehlen noch. Die Programme sind nicht mit einem Zertifikat von Microsoft oder Apple signiert, Windows und macOS warnen deshalb beim Installieren von Hand. Der Agent läuft mit vollen Rechten: Probiere ihn erst an Testgeräten aus.
+> **Stand:** Bastion ist jung und ändert sich schnell. Skripte laufen bisher als KI-Befehl (auch von Hand gestartet) und in eigenen Feldern, aber noch nicht als Job oder Check. Eigene Pakete gibt es bisher nur für Windows. Die Programme sind nicht mit einem Zertifikat von Microsoft oder Apple signiert, Windows und macOS warnen deshalb beim Installieren von Hand. Der Agent läuft mit vollen Rechten: Probiere ihn erst an Testgeräten aus.
 
 ## Schnellstart
 
@@ -925,5 +925,5 @@ Es gibt keine Gewährleistung. Teile von anderen und ihre Lizenzen stehen in [TH
 ## Geplant
 
 - Fernwartung: schnellere Aufnahme unter Windows (DXGI), Hardware-Videoencoder, virtuelles Display
-- Weitere Sensoren, Benachrichtigungen bei Alarmen, Skripte, eigene Pakete
+- Weitere Sensoren, Benachrichtigungen bei Alarmen, Skripte als Job und als Check
 - Signierte Skripte (Ed25519)
