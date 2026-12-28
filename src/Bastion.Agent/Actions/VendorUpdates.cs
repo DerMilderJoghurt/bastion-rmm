@@ -361,7 +361,14 @@ internal static class VendorUpdates
     [DllImport("kernel32.dll")] private static extern bool GetSystemPowerStatus(out PowerStatus status);
 
     /// <summary>Am Netz, oder das Gerät hat gar keinen Akku. Unbekannt gilt als Akku.</summary>
-    internal static bool Mains(byte ac, byte battery) => ac == 1 || battery != 255 && (battery & 128) != 0;
+    internal static bool Mains(byte ac, byte battery) => ac == 1 || NoBattery(battery);
+
+    /// <summary>128 = Windows kennt keinen Akku, 255 = es weiß es nicht.</summary>
+    internal static bool NoBattery(byte battery) => battery != 255 && (battery & 128) != 0;
+
+    /// <summary>Kein Akku im Gerät, ohne WMI gefragt. Auf Windows Server lehnt WMI die Frage danach manchmal noch Minuten nach dem Start ab.</summary>
+    [SupportedOSPlatform("windows")]
+    internal static bool NoBattery() => GetSystemPowerStatus(out var s) && NoBattery(s.Battery);
 
     [SupportedOSPlatform("windows")]
     private static bool OnMains() => GetSystemPowerStatus(out var s) && Mains(s.AcLine, s.Battery);

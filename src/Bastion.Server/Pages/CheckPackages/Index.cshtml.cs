@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Pages.CheckPackages;
 
 /// <summary>Liste der Check-Pakete (ab 0.76.0), Reiter neben den Zuweisungen.</summary>
-[RequirePermission(Permissions.ChecksView, global: true)]
+[RequirePermission(Permissions.ChecksViewPackages, global: true)]
 public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, CheckService checks, CheckPackageStore store, TemplateStore templates) : PageModel
 {
     public sealed record Target(string Name, string? Href);
@@ -28,7 +28,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Check
     public async Task OnGetAsync(CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        (CanEdit, CanAssignments) = (access.HasGlobal(Permissions.ChecksEdit), access.HasAny(Permissions.AssignmentsView));
+        (CanEdit, CanAssignments) = (new[] { Permissions.ChecksEditPackages, Permissions.ChecksEditPackageswitch, Permissions.ChecksEditPackagedelete }.Any(access.HasGlobal), access.HasAny(Permissions.AssignmentsView));
         if (CanEdit) Templates = await templates.ListAsync(TemplateStore.Package, ct);
         var inside = (await db.Checks.AsNoTracking().Where(c => c.PackageId != null).OrderBy(c => c.Position).ToListAsync(ct)).ToLookup(c => c.PackageId);
         var targets = (await AssignmentTargets.LoadAsync(db, ct)).ToDictionary(t => t.Id);
@@ -41,11 +41,11 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Check
 
     private string CurrentUser => User.Identity?.Name ?? "";
     private static JsonResult Answer(bool ok, string message, object? extra = null) => new(new { ok, message, extra });
-    private async Task<bool> CanEditAsync(CancellationToken ct) => (await userAccess.GetAsync(ct)).HasGlobal(Permissions.ChecksEdit);
+    private async Task<bool> MayAsync(string right, CancellationToken ct) => (await userAccess.GetAsync(ct)).HasGlobal(right);
 
     public async Task<IActionResult> OnPostCreateAsync(string? name, string? description, string? template, CancellationToken ct)
     {
-        if (!await CanEditAsync(ct)) return Forbid();
+        if (!await MayAsync(Permissions.ChecksEditPackages, ct)) return Forbid();
         if (await templates.NewPackageAsync(template, ct) is not { } state) return Answer(false, "Die Vorlage gibt es nicht mehr.");
         var (package, problem) = await store.CreateAsync(name, description, CurrentUser, ct, state);
         return package is null ? Answer(false, problem!) : Answer(true, "Angelegt.", new { id = package.Id });
@@ -53,20 +53,20 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Check
 
     public async Task<IActionResult> OnPostDuplicateAsync(Guid id, CancellationToken ct)
     {
-        if (!await CanEditAsync(ct)) return Forbid();
+        if (!await MayAsync(Permissions.ChecksEditPackages, ct)) return Forbid();
         return await store.DuplicateAsync(id, CurrentUser, ct) is { } copy ? Answer(true, "Kopiert. Die Kopie ist noch ausgeschaltet.", new { id = copy.Id }) : Answer(false, "Das Check-Paket gibt es nicht mehr.");
     }
 
     public async Task<IActionResult> OnPostActiveAsync(string? ids, bool active, CancellationToken ct)
     {
-        if (!await CanEditAsync(ct)) return Forbid();
+        if (!await MayAsync(Permissions.ChecksEditPackageswitch, ct)) return Forbid();
         await store.SwitchAsync(Assignments.IndexModel.ParseIds(ids), active, CurrentUser, ct);
         return Answer(true, active ? "Aktiviert." : "Deaktiviert.");
     }
 
     public async Task<IActionResult> OnPostDeleteAsync(string? ids, CancellationToken ct)
     {
-        if (!await CanEditAsync(ct)) return Forbid();
+        if (!await MayAsync(Permissions.ChecksEditPackagedelete, ct)) return Forbid();
         var gone = await store.DeleteAsync(Assignments.IndexModel.ParseIds(ids), ct);
         return gone.Count == 0 ? Answer(false, "Das Check-Paket gibt es nicht mehr.") : Answer(true, gone.Count == 1 ? $"„{gone[0].Name}“ gelöscht." : $"{gone.Count} Check-Pakete gelöscht.");
     }

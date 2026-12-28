@@ -9,7 +9,8 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Protokolle von Bastion und PostgreSQL, live und zum Zurückblättern (ab 0.76.1).</summary>
-[RequirePermission(Permissions.SystemMaintain, global: true)]
+[RequirePermission(Permissions.SystemMaintainView, global: true)]
+[HandlerPermission(Permissions.SystemMaintainLogs, "File")]
 public sealed class MaintenanceLogModel(ServerLogs logs, PostgresLog postgres, DemoMode demo, AuditLog audit) : PageModel
 {
     /// <summary>So viele Zeilen kommen auf einmal, beim Mitlaufen und beim Zurückblättern.</summary>

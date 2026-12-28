@@ -26,7 +26,7 @@
         <details class="menu">
             <summary class="icon-button" aria-label="Weitere Aktionen" data-tip="Export">@Html.Raw(Ico("M5 12h.01M12 12h.01M19 12h.01"))</summary>
             <div class="menu-list right">
-                <button type="button" class="menu-item" data-audit-export>@Html.Raw(Ico("M12 4v11M7 10l5 5 5-5M5 20h14")) Export (CSV)</button>
+                <button type="button" class="menu-item" data-need="@Permissions.AuditViewExport" data-audit-export>@Html.Raw(Ico("M12 4v11M7 10l5 5 5-5M5 20h14")) Export (CSV)</button>
             </div>
         </details>
     </div>

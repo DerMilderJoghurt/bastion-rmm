@@ -1,7 +1,8 @@
-Der Agent für Windows arbeitet jetzt mit dem Patchmanagement zusammen. Dafür braucht der Server mindestens Version 0.98.0.
-Gilt für ein Gerät eine aktive Patch-Richtlinie, schaltet der Agent die automatischen Updates von Windows aus und installiert nur, was die Richtlinie freigibt. „Updates für andere Microsoft-Produkte erhalten“ schaltet er dabei ein, das bleibt auch ohne Richtlinie an. Alle fünf Minuten prüft er, ob die automatischen Updates noch aus sind, und schaltet sie sonst wieder aus. Ohne Richtlinie ändert er nichts. Beim Deinstallieren und beim Entfernen der Richtlinie stellt er die automatischen Updates wieder ein wie vorher.
-Vor einem Neustart nach Updates kann er den Benutzer fragen. Das Fenster dafür kommt mit Bastion Connect 1.18.1. Am Knopf zum Verschieben steht die Uhrzeit, bis zu der es reicht.
-Im Log steht jedes Windows-Update mit Anlass und Ergebnis, dazu umgestellte Einstellungen und Neustarts.
-Für Linux, Mac und den kleinen Agent ändert sich nichts. Probiere die Version zuerst an einem Testgerät aus.
-Optionale Updates, Treiber und Firmware meldet er eigens. War ein Update schon installiert, bevor Bastion an der Reihe war, sagt er das jetzt dazu.
-Hat Windows nur einen Teil der Updates installiert, meldet er das als „Teilweise fehlgeschlagen“ und nicht mehr als Erfolg.
+Der Agent für Windows fragt jetzt auch bei Jobs nach, bevor er das Gerät neu startet oder herunterfährt. Dafür braucht der Server mindestens Version 0.100.0.
+Der Benutzer sieht dasselbe Fenster wie nach Windows-Updates und kann verschieben, so oft es der Job erlaubt. Das Fenster kommt mit Bastion Connect 1.20.0.
+Programme schließt der Agent nur zwangsweise, wenn das im Job eingeschaltet ist. Wird der Job in Bastion abgebrochen, verschwindet die Rückfrage.
+Der Agent erkennt jetzt alle Virenscanner, auch auf Windows Server, unter Linux und auf dem Mac. Windows Defender lässt sich aus Bastion prüfen und einstellen, ab Werk gibt Bastion nichts vor.
+War der Echtzeitschutz nur auf Zeit ausgeschaltet, schaltet der Agent ihn selbst wieder ein, auch ohne Verbindung.
+Seit Agent 0.96.0 gibt es im Agent-Fenster den Kiosk, in dem Benutzer freigegebene Programme selbst installieren. Er erscheint erst, wenn eine Konfiguration ihn einschaltet.
+Im Log steht jede Rückfrage mit Antwort und Uhrzeit, dazu jeder Neustart mit seinem Anlass.
+Für den kleinen Agent ändert sich nichts. Probiere die Version zuerst an einem Testgerät aus.

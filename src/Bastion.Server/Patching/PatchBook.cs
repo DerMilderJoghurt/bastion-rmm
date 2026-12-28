@@ -9,8 +9,10 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Patching;
 
 /// <summary>Gesperrte Updates je Gerät. Hier sieht jeder Auftrag nach, der Updates installiert, egal von welcher Seite er kommt.</summary>
-public sealed class PatchGuard
+public sealed class PatchGuard(Packages.PackageGuard? packages = null)
 {
+    /// <summary>Ausgenommene Programmpakete, auf jedem Betriebssystem.</summary>
+    public Packages.PackageGuard Packages { get; } = packages ?? new();
     public const string Refusal = "Diese Updates sind im Patchmanagement gesperrt.";
     private volatile IReadOnlyDictionary<Guid, IReadOnlySet<string>> _blocked = new Dictionary<Guid, IReadOnlySet<string>>();
     public void Set(IReadOnlyDictionary<Guid, IReadOnlySet<string>> blocked) => _blocked = blocked;
@@ -20,6 +22,7 @@ public sealed class PatchGuard
     /// <summary>Der Zustand ohne gesperrte Updates, für alles, was ausstehende Updates zählt oder auflistet.</summary>
     public AgentHealthDto? Open(Guid agent, AgentHealthDto? health)
     {
+        health = Packages.Open(agent, health);
         if (health?.OsUpdateList is not { Count: > 0 } list || Of(agent) is not { Count: > 0 } blocked) return health;
         var left = list.Where(u => !blocked.Contains(u.Id)).ToList();
         return health with { OsUpdateList = left, OsUpdates = health.OsUpdates is { } n ? Math.Max(0, n - (list.Count - left.Count)) : null };
@@ -41,7 +44,8 @@ public sealed record PatchHit(PatchPolicyEntity Policy, string Assignment, strin
 
 /// <summary>Angaben zu einem Gerät, die über seine Updates entscheiden.</summary>
 /// <param name="Held">Siehe <see cref="AgentHealthDto.UpdatesHeld"/>.</param>
-public sealed record PatchDevice(Guid Id, string Name, string Type, Guid? Site, Guid? Customer, string CustomerName, TimeZoneInfo Zone, string Agent, DateTimeOffset? LastSeen, AgentHealthDto? Health, string? Sent)
+/// <param name="Boot">Letzter Start des Geräts, siehe <see cref="AgentEntity.StartedUtc"/>.</param>
+public sealed record PatchDevice(Guid Id, string Name, string Type, Guid? Site, Guid? Customer, string CustomerName, TimeZoneInfo Zone, string Agent, DateTimeOffset? LastSeen, AgentHealthDto? Health, string? Sent, DateTimeOffset? Boot = null)
 {
     public bool Capable => AgentFeatures.Supports(Agent, PatchRules.AgentMinVersion);
     /// <summary>Alles, was sich installieren lässt, auch Optionales.</summary>

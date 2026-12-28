@@ -47,7 +47,7 @@ public sealed class SoftwareTakeoverModel(BastionDbContext db, AgentConnectionTr
     private async Task<View> LoadAsync(EffectiveAccess access, CancellationToken ct)
     {
         if (extensions.Sources.Count == 0) return new([], [], false);
-        var installIds = access.CustomerIds(Permissions.SoftwareInstall);
+        var installIds = access.CustomerIds(Permissions.SoftwareInstallSource);
         var agents = (await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.SoftwareView).Where(a => a.OsPlatform == "windows" && a.RemovalRequestedUtc == null)
             .Select(a => new { a.Id, a.Hostname, Site = a.Site == null ? null : a.Site.Name, CustomerId = a.Site == null ? null : (Guid?)a.Site.CustomerId, Customer = a.Site == null ? null : a.Site.Customer!.Name })
             .ToListAsync(ct)).ToDictionary(a => a.Id);
@@ -82,7 +82,7 @@ public sealed class SoftwareTakeoverModel(BastionDbContext db, AgentConnectionTr
                 g.Select(h => h.Device).DistinctBy(d => d.Id).OrderBy(d => d.Customer ?? "\uffff", StringComparer.CurrentCultureIgnoreCase).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToList());
         }).OrderByDescending(r => r.Devices.Count).ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         var customers = rows.SelectMany(r => r.Devices).Where(d => d.CustomerId is not null).Select(d => new Customer(d.CustomerId!.Value, d.Customer ?? "")).Distinct().OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-        return new View(rows, customers, access.HasGlobal(Permissions.SoftwareInstall));
+        return new View(rows, customers, access.HasGlobal(Permissions.SoftwareInstallSource));
     }
 
     /// <param name="Devices">Nur diese Geräte.</param>
@@ -92,7 +92,7 @@ public sealed class SoftwareTakeoverModel(BastionDbContext db, AgentConnectionTr
     public async Task<IActionResult> OnPostTakeoverAsync([FromBody] Wanted[]? wanted, CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        if (!access.HasAny(Permissions.SoftwareInstall)) return Forbid();
+        if (!access.HasAny(Permissions.SoftwareInstallSource)) return Forbid();
         if (wanted is not { Length: > 0 and <= 500 }) return BadRequest();
         var view = await LoadAsync(access, ct);
         var user = CurrentUser;
@@ -124,9 +124,9 @@ public sealed class SoftwareTakeoverModel(BastionDbContext db, AgentConnectionTr
     public async Task<IActionResult> OnPostCancelAsync([FromBody] Guid[]? jobs, CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        if (!access.HasAny(Permissions.SoftwareInstall)) return Forbid();
+        if (!access.HasAny(Permissions.SoftwareInstallSource)) return Forbid();
         if (jobs is not { Length: > 0 and <= 5000 }) return BadRequest();
-        var allowed = UserAccess.FilterDevices(db.Agents, access, Permissions.SoftwareInstall).Select(a => a.Id);
+        var allowed = UserAccess.FilterDevices(db.Agents, access, Permissions.SoftwareInstallSource).Select(a => a.Id);
         var now = DateTimeOffset.UtcNow;
         var cancelled = await db.PackageTakeovers.Where(t => jobs.Contains(t.Id) && t.Status == PackageTakeoverEntity.Waiting && allowed.Contains(t.AgentId))
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, PackageTakeoverEntity.Cancelled).SetProperty(t => t.FinishedUtc, now), ct);
@@ -140,7 +140,7 @@ public sealed class SoftwareTakeoverModel(BastionDbContext db, AgentConnectionTr
     public async Task<IActionResult> OnPostMappingAsync([FromBody] Mapping? mapping, CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        if (!access.HasGlobal(Permissions.SoftwareInstall)) return Forbid();
+        if (!access.HasGlobal(Permissions.SoftwareInstallSource)) return Forbid();
         var view = await LoadAsync(access, ct);
         if (mapping is null || view.Rows.FirstOrDefault(r => r.Source == mapping.Source && r.Key == mapping.Key && r.Package == mapping.Package) is not { } row) return BadRequest();
         await takeovers.DecideAsync(db, row.Source, row.Key, row.Package, mapping.Fits, CurrentUser, ct);

@@ -4,7 +4,10 @@
     var u = Model.User2;
     Layout = "_AdminLayout";
     ViewData["Title"] = u.Username;
-    var dis = !Model.CanManage;
+    var dis = !Model.May(Permissions.UsersManageEdit);
+    var role = Model.AllRoles.FirstOrDefault(r => r.Id == u.RoleId);
+    var tabs = new Bastion.Server.Pages.Settings.SetTabs(HttpContext, "rechte", "konto", "anmeldung").When(Model.Error is not null && Request.Query["handler"].ToString() is not ("" or "Permissions"), "konto");
+    var scope = Model.Editor.CustomerId is { } c ? "&scope=" + c : "";
 }
 
 <nav class="breadcrumb"><a href="/settings/users">Benutzer</a> / <span>@Data(u.Username)</span></nav>
@@ -17,31 +20,24 @@
             @if (Model.Locked) { <span class="status connecting">Gesperrt</span> }
         </p>
     </div>
+    <nav class="tabs" data-set-tabs aria-label="@u.Username"><a href="?tab=rechte@(scope)" data-tab="rechte" class="@tabs.Active("rechte")">Rechte</a><a href="?tab=konto@(scope)" data-tab="konto" class="@tabs.Active("konto")">Konto &amp; Rolle</a><a href="?tab=anmeldung@(scope)" data-tab="anmeldung" class="@tabs.Active("anmeldung")">Anmeldung</a></nav>
 </div>
 
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
 @if (Model.Error is not null) { <p class="error page-error">@Model.Error</p> }
 
-<div class="split">
-    <div>
-        <partial name="_PermissionEditor" view-data='new ViewDataDictionary(ViewData) { ["PermTitle"] = "Zusätzliche Rechte", ["PermHint"] = "Kommen zu den Rechten der Rolle dazu, auf Wunsch nur für einzelne Kunden." }' model="Model.Editor" />
+<div data-panel="rechte" hidden="@tabs.Closed("rechte")">
+    <p class="muted rr-hint">
+        @if (role is not null) { <span>Rolle:</span> <a data-link-need="@Permissions.UsersViewRoles" href="/settings/roles/@role.Id">@Data(role.Name)</a><text>.</text> }
+        else { <span>Dieser Benutzer hat keine Rolle.</span> }
+        <span>Was du hier anhakst, gilt nur für diesen Benutzer und kommt zur Rolle dazu.</span>
+        @if (role is null && Model.Effective.Count == 0) { <span>Bisher sieht er nach der Anmeldung nichts außer seinem Konto.</span> }
+    </p>
+    <partial name="_RightsEditor" model="Model.Editor" />
+</div>
 
-        <section class="card top-gap">
-            <div class="card-head"><h2>Wirksame Rechte</h2><span class="muted">aus der Rolle und den zusätzlichen Rechten</span></div>
-            @if (Model.Effective.Count == 0)
-            {
-                <p class="empty flat">Keine Rechte. Der Benutzer kann sich anmelden, sieht aber nichts außer seinem Konto.</p>
-            }
-            else
-            {
-                <dl class="facts">
-                    @foreach (var (label, scope) in Model.Effective) { <dt>@label</dt><dd>@scope</dd> }
-                </dl>
-            }
-        </section>
-    </div>
-
-    <div>
+<div data-panel="konto" hidden="@tabs.Closed("konto")">
+    <div class="split even">
         <section class="panel">
             <h2>Benutzer</h2>
             <form method="post" asp-page-handler="Save" class="form" data-draft="benutzer">
@@ -56,9 +52,9 @@
                         <option value="exempt">Ausgenommen</option>
                     </select>
                 </label>
-                <p class="muted fine">Die Vorgabe für alle steht unter <a href="/settings/signin">Einstellungen, Anmeldung</a>. Wer ausgenommen ist, kann 2FA trotzdem nutzen.</p>
+                <p class="muted fine">Die Vorgabe für alle steht unter <a data-link-need="@Bastion.Server.Users.Permissions.SettingsSigninView" href="/settings/signin">Einstellungen, Anmeldung</a>. Wer ausgenommen ist, kann 2FA trotzdem nutzen.</p>
                 <label class="check"><input type="checkbox" asp-for="Disabled" disabled="@(dis || Model.IsSelf)" /> Deaktiviert (kann sich nicht anmelden)</label>
-                @if (Model.CanManage) { <button type="submit" class="button">Speichern</button> }
+                @if (!dis) { <button type="submit" class="button">Speichern</button> }
             </form>
         </section>
 
@@ -72,14 +68,17 @@
                     </select>
                 </label>
                 <p class="muted fine">@(Model.IsSelf ? "Deine eigene Rolle kann nur ein anderer Benutzer ändern." : "Die Rolle bestimmt, was der Benutzer sehen und tun darf.")
-                    @if (u.RoleId is { } rid) { <a href="/settings/roles/@rid">Rolle ansehen</a> }</p>
-                @if (Model.CanManage && !Model.IsSelf) { <button type="submit" class="button">Rolle speichern</button> }
+                    @if (u.RoleId is { } rid) { <a data-link-need="@Permissions.UsersViewRoles" href="/settings/roles/@rid">Rolle ansehen</a> }</p>
+                @if (!dis && !Model.IsSelf) { <button type="submit" class="button">Rolle speichern</button> }
             </form>
         </section>
+    </div>
+</div>
 
+<div data-panel="anmeldung" hidden="@tabs.Closed("anmeldung")">
         <section class="panel">
             <h2>Anmeldung</h2>
-            <p class="muted fine"><a href="/settings/users/logins?user=@u.Id">Letzte Anmeldungen und Fehlversuche</a></p>
+            <p class="muted fine"><a data-need="@Permissions.UsersViewLogins" href="/settings/users/logins?user=@u.Id">Letzte Anmeldungen und Fehlversuche</a></p>
             <dl class="mini">
                 @if (Model.Locked) { <dt>Gesperrt</dt><dd>@(UserService.LockedForGood(u.LockedUntilUtc) ? "bis zur Freigabe" : $"bis {u.LockedUntilUtc!.Value.ToLocalTime():dd.MM.yyyy HH:mm}")</dd> }
                 <dt>Authenticator-App</dt><dd>@(u.TotpEnabled ? "eingerichtet" : "nein")</dd>
@@ -87,7 +86,7 @@
                 <dt>Wiederherstellung</dt><dd>@u.RecoveryCodeHashes.Length Codes übrig</dd>
                 <dt>Passwort geändert</dt><dd>@u.PasswordChangedUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</dd>
             </dl>
-            @if (Model.CanManage)
+            @if (Model.May(Permissions.UsersManageReset))
             {
                 <form method="post" asp-page-handler="Password" class="form top-gap">
                     <label>Neues Passwort <input name="password" type="password" minlength="@PasswordPolicy.Current.MinLength" required autocomplete="new-password" /></label>
@@ -95,25 +94,28 @@
                     <label class="check"><input type="checkbox" name="mustChange" value="true" checked /> Bei der nächsten Anmeldung ändern</label>
                     <button type="submit" class="button secondary">Passwort setzen</button>
                 </form>
+            }
+            @if (Model.May(Permissions.Any.UsersManage))
+            {
                 <div class="button-row top-gap">
-                    @if (UserService.HasTwoFactor(u))
+                    @if (UserService.HasTwoFactor(u) && Model.May(Permissions.UsersManageReset))
                     {
                         <form method="post" asp-page-handler="ResetTwoFactor" data-ask="App, Passkeys und Wiederherstellungscodes dieses Benutzers entfernen?">
                             <button type="submit" class="button secondary">2FA zurücksetzen</button>
                         </form>
                     }
-                    @if (Model.Locked)
+                    @if (Model.Locked && Model.May(Permissions.UsersManageLock))
                     {
                         <form method="post" asp-page-handler="Unlock"><button type="submit" class="button secondary">Sperre aufheben</button></form>
                     }
-                    @if (!Model.IsSelf && Model.SessionCount is > 0 and var open)
+                    @if (Model.May(Permissions.UsersManageLock) && !Model.IsSelf && Model.SessionCount is > 0 and var open)
                     {
                         <form method="post" asp-page-handler="EndSessions" data-ask="@u.Username überall abmelden? Offene Fernwartungen werden getrennt.">
                             <button type="submit" class="button secondary">Überall abmelden (@open)</button>
                         </form>
                     }
                 </div>
-                @if (!Model.IsSelf)
+                @if (!Model.IsSelf && Model.May(Permissions.UsersManageDelete))
                 {
                     <form method="post" asp-page-handler="Delete" class="danger-zone" data-ask="Benutzer @u.Username wirklich löschen?">
                         <button type="submit" class="button danger">Benutzer löschen</button>
@@ -121,5 +123,5 @@
                 }
             }
         </section>
-    </div>
 </div>
+<script src="~/js/roles.js" asp-append-version="true"></script>

@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Einstellungen, Netzwerk (ab 0.70.2): Gerätekategorien und die Ports für den Netzwerkscan.</summary>
-[RequirePermission(Permissions.SettingsManage, global: true)]
+[RequirePermission(Permissions.SettingsNetworkView, global: true, Change = Permissions.SettingsNetwork)]
 public sealed class NetworkModel(BastionDbContext db, DeviceCategories categories, AuditLog audit) : PageModel
 {
     [TempData] public string? Message { get; set; }

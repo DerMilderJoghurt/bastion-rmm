@@ -24,7 +24,7 @@ public static class CockpitCatalog
     [
         new("total", Overview, "Geräte gesamt", "Alle Geräte, die du sehen darfst", Screen),
         new("online", Overview, "Online-Geräte", "Geräte, die jetzt mit Bastion verbunden sind", Check),
-        new("alarms", Overview, "Offene Alarme", "Checks mit Warnung oder Kritisch, um die sich noch niemand gekümmert hat", Bell, Permissions.ChecksView),
+        new("alarms", Overview, "Offene Alarme", "Checks mit Warnung oder Kritisch, um die sich noch niemand gekümmert hat", Bell, Permissions.ChecksViewAlarms),
         new("servers", Overview, "Geräte offline", "Server, Netzwerkgeräte und überwachte Clients, die ohne Ankündigung weg sind. Heruntergefahrene und solche in Wartung stehen daneben. Ein Klick zeigt alle, die nicht online sind.", Server),
         new("clients", Overview, "Clients offline", "Notebooks und Desktops ohne Verbindung", Laptop),
         new("customers", Overview, "Kunden", "Kunden, die du sehen darfst", House, Permissions.CustomersView),
@@ -93,7 +93,7 @@ public static class CockpitCatalog
         new("domain-share", Inventory, "In einer Domäne", "Anteil der Windows-Geräte, die Mitglied einer Domäne sind", Net),
         new("nics", Inventory, "Netzwerkkarten", "Alle Netzwerkkarten ohne Tunnel und interne Schleifen", Net),
         new("monitors", Inventory, "Monitore", "Alle gemeldeten Monitore, auch eingebaute", Screen),
-        new("sites", Inventory, "Standorte", "Standorte der Kunden, die du sehen darfst", House, Permissions.CustomersView),
+        new("sites", Inventory, "Standorte", "Standorte der Kunden, die du sehen darfst", House, Permissions.CustomersViewSites),
     ];
 
     private static readonly Dictionary<string, CockpitTile> ByKey = All.ToDictionary(t => t.Key);

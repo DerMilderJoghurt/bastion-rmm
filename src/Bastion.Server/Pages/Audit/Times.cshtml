@@ -24,7 +24,7 @@
             <summary class="button secondary">@Html.Raw(Ico("M6 3h12v18l-6-4-6 4z")) <span data-views-name>Vorlagen</span> <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
             <div class="menu-list right views-menu" data-audit-views-list></div>
         </details>
-        <button type="button" class="button secondary" data-audit-export>@Html.Raw(Ico("M12 4v11M7 10l5 5 5-5M5 20h14")) Export (CSV)</button>
+        <button type="button" class="button secondary" data-need="@Permissions.AuditViewExport" data-audit-export>@Html.Raw(Ico("M12 4v11M7 10l5 5 5-5M5 20h14")) Export (CSV)</button>
     </div>
 </div>
 

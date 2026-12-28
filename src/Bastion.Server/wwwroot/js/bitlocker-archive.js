@@ -7,7 +7,7 @@
     const toast = (m, k) => window.bastionToast(m, k), Dots = '••••••-••••••', password = root.dataset.blArchive === 'password', Thing = password ? 'Kennwort' : 'Schlüssel';
     async function post(handler, values) {
         const r = await fetch(`?handler=${handler}`, { method: 'POST', headers: { RequestVerificationToken: token }, body: new URLSearchParams(values) });
-        if (!r.ok || r.redirected) throw new Error(r.status === 403 ? 'Dafür fehlt dir das Recht.' : 'Das hat nicht geklappt. Lade die Seite neu und versuche es noch einmal.');
+        if (!r.ok || r.redirected) throw new Error(r.status === 403 ? window.bastionDenied() : 'Das hat nicht geklappt. Lade die Seite neu und versuche es noch einmal.');
         const d = await r.json();
         if (!d.ok) throw new Error(d.message);
         return d;

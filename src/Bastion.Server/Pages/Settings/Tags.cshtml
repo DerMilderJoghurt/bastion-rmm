@@ -7,7 +7,7 @@
 }
 <div class="page-head set-head">
     <div><h1>Felder &amp; Tags</h1><p>Eigene Felder und Tags für Kunden, Standorte und Geräte.</p></div>
-    <div class="head-actions"><button type="button" class="button" data-tag-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neues Tag</button></div>
+    <div class="head-actions"><button type="button" class="button" data-need="@Permissions.TagsManageEdit" data-tag-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neues Tag</button></div>
     <partial name="_FieldTabs" model='"tags"' />
 </div>
 @Html.AntiForgeryToken()

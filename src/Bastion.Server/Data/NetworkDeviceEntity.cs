@@ -49,6 +49,12 @@ public sealed class NetworkDeviceEntity : Customers.IMaintainable
     public string RestUser { get; set; } = "";
     /// <summary>Fingerabdruck des Zertifikats, gemerkt beim ersten Mal.</summary>
     public string? RestCertificate { get; set; }
+    /// <summary>ESXi-Host oder vCenter (ab 0.105.0).</summary>
+    public bool Vmware { get; set; }
+    public int VmwarePort { get; set; } = 443;
+    public string VmwareUser { get; set; } = "";
+    /// <summary>Fingerabdruck des Zertifikats, gemerkt beim ersten Mal.</summary>
+    public string? VmwareCertificate { get; set; }
     /// <summary>Community und Kennwörter als JSON, mit den Schlüsseln des Servers verschlüsselt (NetworkDeviceSecrets).</summary>
     public string? Secrets { get; set; }
     /// <summary>Systeminformationen und Schnittstellen von selbst lesen.</summary>
@@ -69,7 +75,7 @@ public sealed class NetworkDeviceEntity : Customers.IMaintainable
     public DateTimeOffset? CheckedUtc { get; set; }
     public DateTimeOffset? LastSeenUtc { get; set; }
     public double? PingMs { get; set; }
-    /// <summary>Warum SNMP, TR-064, SSH oder die ganze Prüfung nicht geht, null = alles in Ordnung.</summary>
+    /// <summary>Warum SNMP, TR-064, SSH, VMware oder die ganze Prüfung nicht geht, null = alles in Ordnung.</summary>
     public string? Problem { get; set; }
     public string? Ip { get; set; }
     public string? Mac { get; set; }
@@ -96,6 +102,18 @@ public sealed class NetworkDeviceEntity : Customers.IMaintainable
     public string? RemoteRuleJson { get; set; }
     public List<string> Tags { get; set; } = [];
     public DateTimeOffset CreatedUtc { get; set; }
+}
+
+/// <summary>Letzter Stand eines ESXi-Hosts oder vCenters (ab 0.105.0).</summary>
+public sealed class VmwareEntity
+{
+    public Guid DeviceId { get; set; }
+    public NetworkDeviceEntity? Device { get; set; }
+    /// <summary>Tabellen und Angaben wie bei den Serverrollen (ServerServices.Vmware), samt den Alarmen und wer sie bestätigt hat.</summary>
+    public string? DataJson { get; set; }
+    public DateTimeOffset? AtUtc { get; set; }
+    public bool VCenter { get; set; }
+    public string? Version { get; set; }
 }
 
 /// <summary>Schnittstellen eines Netzwerkgeräts mit Agent (ab 0.83.0), so gespeichert wie bei Geräten ohne Agent.</summary>

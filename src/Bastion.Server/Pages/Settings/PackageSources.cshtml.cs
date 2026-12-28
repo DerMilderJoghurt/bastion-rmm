@@ -12,7 +12,9 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Eigene Paketquellen für Chocolatey (ab 0.68.6). Ohne Quelle ist Chocolatey aus.</summary>
-[RequirePermission(Permissions.AgentsRelease, global: true)]
+[RequirePermission(Permissions.AgentsReleaseSourcesView, global: true, Change = Permissions.AgentsReleaseSources)]
+[HandlerPermission(Permissions.AgentsReleaseSourcesTest, "Test")]
+[HandlerPermission(Permissions.AgentsReleaseSourcesView, "Setup")]
 public sealed class PackageSourcesModel(BastionDbContext db, PackageRepositories repositories, AgentConnectionTracker tracker, AgentActionService actions, UserAccess userAccess, AuditLog audit) : PageModel
 {
     public sealed record DeviceRow(Guid Id, string Name, string? Customer, string Repositories, string? Version, string Style, string State, string? Hint, bool Online, bool Missing);
@@ -29,7 +31,7 @@ public sealed class PackageSourcesModel(BastionDbContext db, PackageRepositories
 
     public async Task OnGetAsync(CancellationToken ct)
     {
-        CanSetup = (await userAccess.GetAsync(ct)).HasGlobal(Permissions.SoftwareInstall);
+        CanSetup = (await userAccess.GetAsync(ct)).HasGlobal(Permissions.SoftwareInstallManager);
         Rules = (await Bastion.Server.Assignments.AssignmentTargets.LoadAsync(db, ct)).Where(r => r.Type is "packages" or "all").Select(r => (r.Id, r.Name)).ToList();
         var agents = await db.Agents.AsNoTracking().Where(a => a.OsPlatform == "windows" && a.RemovalRequestedUtc == null).OrderBy(a => a.Hostname)
             .Select(a => new { a.Id, a.Hostname, Customer = a.Site == null ? null : a.Site.Customer!.Name, a.AgentVersion, a.HealthJson }).ToListAsync(ct);

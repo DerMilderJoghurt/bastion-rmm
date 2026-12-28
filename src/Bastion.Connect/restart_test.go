@@ -93,6 +93,22 @@ func TestRestartSaysWhatHappens(t *testing.T) {
 		t.Fatal(v.Buttons, v.Step, v.Note)
 	}
 	draw("neustart-englisch-dunkel", v)
+
+	// Aus einem Job geht es nicht um Updates, und das Gerät kann auch herunterfahren.
+	s.ForJob, u.english, u.light, u.logo = true, false, true, nil
+	if v = u.view(s, 90*time.Second); v.Heading != "Ihr Computer soll neu starten" || strings.Contains(v.Text, "Updates") || !strings.Contains(v.Note, "startet spätestens") {
+		t.Fatal(v.Heading, v.Text, v.Note)
+	}
+	draw("job-neustart-verschieben", v)
+	s.Off, s.Due = true, true
+	if v = u.view(s, 5*time.Minute); v.Heading != "Ihr Computer fährt bald herunter" || v.Buttons[1].Label != "Jetzt herunterfahren" || v.Step != "Herunterfahren in 5 Minuten" {
+		t.Fatal(v.Heading, v.Buttons, v.Step)
+	}
+	draw("job-herunterfahren-vorwarnung", v)
+	u.english = true
+	if v = u.view(s, 30*time.Second); v.Heading != "Your computer is about to shut down" || strings.Contains(v.Text, "restart") {
+		t.Fatal(v.Heading, v.Text)
+	}
 	if v = u.view(restartState{Due: true}, -time.Second); v.Progress != 0 {
 		t.Fatal(v.Progress)
 	}

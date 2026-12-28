@@ -32,17 +32,17 @@ public static class AuditChanges
             ("Name", "Name", null), ("Number", "Kundennummer", null), ("Matchcode", "Matchcode", null), ("Email", "E-Mail", null), ("Phone", "Telefon", null), ("Website", "Webseite", null),
             ("Street", "Straße", null), ("Zip", "PLZ", null), ("City", "Ort", null), ("Country", "Land", null), ("Tags", "Tags", null), ("InheritedTags", "Vererbte Tags", null),
             ("Notes", "Notiz", _ => Secret), ("MaintenanceUntilUtc", "Wartung bis", null), ("MaintenanceNote", "Grund der Wartung", null), ("InSetup", "In Einrichtung", null),
-            ("AgentInterfaceJson", "Agent-Oberfläche", Interface), ("RemoteRuleJson", "Fernwartung", Remoting), ("RustDeskJson", "RustDesk", v => RustDeskRule.Parse(v)?.Describe() ?? "erbt"),
+            ("AgentInterfaceJson", "Agent-Oberfläche", Interface), ("RemoteRuleJson", "Fernwartung", Remoting), ("DefenderRuleJson", "Windows Defender", v => Bastion.Server.Defender.DefenderRule.Parse(v).Describe()), ("RustDeskJson", "RustDesk", v => RustDeskRule.Parse(v)?.Describe() ?? "erbt"),
         ]),
         [typeof(SiteEntity)] = (e => ((SiteEntity)e).Id,
         [
             ("Name", "Name", null), ("Street", "Straße", null), ("AddressExtra", "Adresszusatz", null), ("Zip", "PLZ", null), ("City", "Ort", null), ("Country", "Land", null), ("Phone", "Telefon", null), ("Email", "E-Mail", null), ("Notes", "Notiz", _ => Secret), ("Tags", "Tags", null), ("InheritedTags", "Vererbte Tags", null), ("IsHeadquarters", "Hauptstandort", null),
-            ("MaintenanceUntilUtc", "Wartung bis", null), ("MaintenanceNote", "Grund der Wartung", null), ("InSetup", "In Einrichtung", null), ("AgentInterfaceJson", "Agent-Oberfläche", Interface), ("RemoteRuleJson", "Fernwartung", Remoting),
+            ("MaintenanceUntilUtc", "Wartung bis", null), ("MaintenanceNote", "Grund der Wartung", null), ("InSetup", "In Einrichtung", null), ("AgentInterfaceJson", "Agent-Oberfläche", Interface), ("RemoteRuleJson", "Fernwartung", Remoting), ("DefenderRuleJson", "Windows Defender", v => Bastion.Server.Defender.DefenderRule.Parse(v).Describe()),
         ]),
         [typeof(AgentEntity)] = (e => ((AgentEntity)e).Id,
         [
             ("Hostname", "Name", null), ("Tags", "Tags", null), ("OfflineMonitoring", "Offline-Überwachung", null), ("DeviceTypeOverride", "Geräteart", v => v ?? "automatisch"),
-            ("MaintenanceUntilUtc", "Wartung bis", null), ("MaintenanceNote", "Grund der Wartung", null), ("AgentInterfaceJson", "Agent-Oberfläche", Interface), ("RemoteRuleJson", "Fernwartung", Remoting),
+            ("MaintenanceUntilUtc", "Wartung bis", null), ("MaintenanceNote", "Grund der Wartung", null), ("AgentInterfaceJson", "Agent-Oberfläche", Interface), ("RemoteRuleJson", "Fernwartung", Remoting), ("DefenderRuleJson", "Windows Defender", v => Bastion.Server.Defender.DefenderRule.Parse(v).Describe()),
         ]),
         [typeof(NetworkDeviceEntity)] = (e => ((NetworkDeviceEntity)e).Id,
         [

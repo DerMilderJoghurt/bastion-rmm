@@ -9,6 +9,8 @@ namespace Bastion.Agent.Actions;
 /// </summary>
 public static class PowerShellRunner
 {
+    private const int MaxCommand = 28_000;
+
     public sealed record Result(int ExitCode, string Output, string Error);
 
     public static async Task<Result> RunAsync(string script, IReadOnlyDictionary<string, string>? args = null, TimeSpan? timeout = null, Action<string>? onLine = null, string? program = null)
@@ -21,11 +23,16 @@ public static class PowerShellRunner
             RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true,
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
         };
-        foreach (var a in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand",
-            Convert.ToBase64String(Encoding.Unicode.GetBytes(full)) })
-            psi.ArgumentList.Add(a);
+        var command = Convert.ToBase64String(Encoding.Unicode.GetBytes(full));
+        // Eine Befehlszeile darf unter Windows höchstens 32.767 Zeichen lang sein. Lange Skripte (ab 0.103.0) reisen deshalb als Umgebungsvariable.
+        if (command.Length > MaxCommand)
+        {
+            psi.Environment["BASTION_SCRIPT"] = full;
+            command = Convert.ToBase64String(Encoding.Unicode.GetBytes(". ([ScriptBlock]::Create($env:BASTION_SCRIPT))"));
+        }
+        foreach (var a in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", command }) psi.ArgumentList.Add(a);
         foreach (var (key, value) in args ?? new Dictionary<string, string>())
-            psi.Environment["BASTION_ARG_" + key.ToUpperInvariant()] = value;
+            psi.Environment[key.StartsWith(Part, StringComparison.Ordinal) ? key : "BASTION_ARG_" + key.ToUpperInvariant()] = value;
 
         using var p = VerboseLog.Start(psi) ?? throw new InvalidOperationException("PowerShell ließ sich nicht starten.");
         var stdout = onLine is null ? p.StandardOutput.ReadToEndAsync() : ReadLinesAsync(p.StandardOutput, onLine);
@@ -38,6 +45,41 @@ public static class PowerShellRunner
             throw new TimeoutException("PowerShell hat nicht rechtzeitig geantwortet.");
         }
         return new Result(p.ExitCode, (await stdout).Trim(), CleanError(await stderr));
+    }
+
+    private const string Part = "BASTION_PART_";
+    /// <summary>Größer darf eine Umgebungsvariable unter Windows nicht sein (32767 mit Nullzeichen).</summary>
+    private const int MaxPart = 30_000;
+    private const string LongStart = """
+        $bastionText = @('', '')
+        foreach ($k in 0, 1) {
+          for ($n = 0; $true; $n++) {
+            $e = 'BASTION_PART_' + $k + '_' + $n
+            $t = [Environment]::GetEnvironmentVariable($e)
+            if ($null -eq $t) { break }
+            $bastionText[$k] += $t
+            [Environment]::SetEnvironmentVariable($e, $null)
+          }
+        }
+        . ([scriptblock]::Create($bastionText[0]))
+        """;
+
+    /// <summary>
+    /// Für lange Skripte und Aufträge, die nicht in eine Befehlszeile passen: Beides kommt in Stücken über die Umgebung und ist dort gleich nach dem Lesen wieder weg.
+    /// Das Skript findet seinen Auftrag in <c>$bastionText[1]</c>. In einer Befehlszeile, im Log oder in einer Datei steht er nie.
+    /// </summary>
+    public static Task<Result> RunLongAsync(string script, string order, TimeSpan timeout, string? program = null)
+    {
+        var parts = new Dictionary<string, string>();
+        foreach (var (text, k) in new[] { (script.ReplaceLineEndings("\n"), 0), (order, 1) })
+            for (int at = 0, n = 0; at < text.Length; n++)
+            {
+                var length = Math.Min(MaxPart, text.Length - at);
+                if (at + length < text.Length && char.IsHighSurrogate(text[at + length - 1])) length--;
+                parts[$"{Part}{k}_{n}"] = text.Substring(at, length);
+                at += length;
+            }
+        return RunAsync(LongStart, parts, timeout, program: program);
     }
 
     private static async Task<string> ReadLinesAsync(StreamReader reader, Action<string> onLine)

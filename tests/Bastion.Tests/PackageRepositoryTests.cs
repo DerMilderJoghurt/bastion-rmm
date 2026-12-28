@@ -98,6 +98,8 @@ public sealed class PackageRepositoryTests
         Assert.Equal("2.43.0", Assert.Single(ChocoSource.ParseOutdated("git|2.40.0|2.43.0|false\r\n7zip|23.1|23.1|false\r\nchocolatey|2.6.0|2.5.1|false\r\n")).Value);
         Assert.Equal(["bastion-a1"], ChocoSource.Own("""<chocolatey><sources><source id="chocolatey" value="x"/><source id="bastion-a1" value="y"/><source id="firma" value="z"/></sources></chocolatey>"""));
         Assert.Empty(ChocoSource.Own("kaputt"));
+        Assert.Equal("bastion-b2", Assert.Single(ChocoSource.Missing([Repository("a1"), Repository("b2")], """<chocolatey><sources><source id="Bastion-A1" value="y"/></sources></chocolatey>""")).Source);
+        Assert.Single(ChocoSource.Missing([Repository("a1")], "kaputt"));
         Assert.Equal(["source", "add", "--name=bastion-a1", @"--source=\\server\pakete", "--priority=2"], ChocoSource.AddArguments(Repository("a1", @"\\server\pakete"), 2));
         Assert.Contains("--password=geheim", ChocoSource.AddArguments(Repository("a1", user: "leser", password: "geheim"), 1));
     }

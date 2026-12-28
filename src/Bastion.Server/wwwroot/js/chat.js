@@ -132,10 +132,10 @@
         field.addEventListener('input', () => { size(); drafts.set(key, field.value); types(field.value.trim() !== ''); });
         picker.type = 'file'; picker.multiple = true; picker.hidden = true;
         picker.addEventListener('change', () => { attach([...picker.files]); picker.value = ''; field.focus(); });
-        clip.setAttribute('aria-label', 'Bilder oder Dateien anhängen'); clip.dataset.tip = 'Bilder oder Dateien anhängen. Hineinziehen und Einfügen mit Strg+V geht auch.';
+        window.bastionNeed('chat.write.files', clip).setAttribute('aria-label', 'Bilder oder Dateien anhängen'); clip.dataset.tip = 'Bilder oder Dateien anhängen. Hineinziehen und Einfügen mit Strg+V geht auch.';
         // Manche Programme legen Text und ein Bild davon zugleich in die Zwischenablage. Dann ist der Text gemeint.
-        field.addEventListener('paste', e => { const files = [...e.clipboardData?.files || []]; if (files.length && !e.clipboardData.getData('text/plain')) { e.preventDefault(); attach(files); } });
-        const carries = e => !comp.hidden && e.dataTransfer?.types.includes('Files');
+        field.addEventListener('paste', e => { const files = [...e.clipboardData?.files || []]; if (files.length && window.bastionMay('chat.write.files') && !e.clipboardData.getData('text/plain')) { e.preventDefault(); attach(files); } });
+        const carries = e => !comp.hidden && window.bastionMay('chat.write.files') && e.dataTransfer?.types.includes('Files');
         root.addEventListener('dragover', e => { if (carries(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; root.classList.add('cdrop'); } });
         root.addEventListener('dragleave', e => { if (!root.contains(e.relatedTarget)) root.classList.remove('cdrop'); });
         root.addEventListener('drop', e => { root.classList.remove('cdrop'); if (carries(e)) { e.preventDefault(); attach([...e.dataTransfer.files]); field.focus(); } });
@@ -200,7 +200,8 @@
         field.addEventListener('focus', seen);
         body.addEventListener('pointerdown', seen);
         const atEnd = () => body.scrollHeight - body.scrollTop - body.clientHeight < 60;
-        function writable(text, hint) { const was = comp.hidden; comp.hidden = !text; if (was !== comp.hidden) drawTray(); field.placeholder = text || ''; note.hidden = !hint; note.replaceChildren(...[].concat(hint || [])); }
+        const says = window.bastionMay('chat.write.send');
+        function writable(text, hint) { const was = comp.hidden; comp.hidden = !text || !says && !window.bastionMay('chat.write.files'); field.disabled = !says; if (was !== comp.hidden) drawTray(); field.placeholder = text || ''; note.hidden = !hint; note.replaceChildren(...[].concat(hint || [])); }
 
         function show(next, target, text, hint) {
             poll?.stop(); poll = null;
@@ -335,7 +336,7 @@
             if (now === finished) return;
             const focus = done.contains(document.activeElement);
             finished = now;
-            done.replaceChildren(...now ? [doneButton(c, () => conv.refresh(), 'button secondary small')] : []);
+            done.replaceChildren(...now && window.bastionMay('chat.write.take') ? [doneButton(c, () => conv.refresh(), 'button secondary small')] : []);
             if (focus) done.querySelector('button')?.focus();
         }
         let people = [], pick = null, timer = null, fileMb = 0;
@@ -577,7 +578,7 @@
     function mount(inbox, page) {
         const list = inbox.querySelector('[data-chat-list]'), pane = inbox.querySelector('[data-chat-pane]'), search = inbox.querySelector('[data-chat-search]'), tabs = [...inbox.querySelectorAll('[data-tab]')];
         const query = page ? new URLSearchParams(location.search) : new URLSearchParams(memory.get('panel') || '');
-        let tab = tabs.some(t => t.dataset.tab === query.get('tab')) ? query.get('tab') : 'open', chosen = query.get('id'), picking = query.get('new') === '1' && !!document.querySelector('[data-chat-write="true"]'), sign = '', first = true;
+        let tab = tabs.some(t => t.dataset.tab === query.get('tab')) ? query.get('tab') : 'open', chosen = query.get('id'), picking = query.get('new') === '1' && window.bastionMay('chat.write.send'), sign = '', first = true;
         const head = el('div', 'ih'), conv = conversation({ change: header, read: () => poll.now(), sent(id) { tab = 'open'; choose(id); conv.focus(); } });
         const finder = targets({ pick: start, close: leave });
         let before = null, asking = null;
@@ -598,7 +599,7 @@
             check.type = 'hidden'; check.name = '__RequestVerificationToken'; check.value = token(); remote.append(check);
             head.replaceChildren(...[back, el('div', 'iwho', el('strong', null, d.name), el('div', 'muted fine', link, [d.customer, d.site].filter(Boolean).map(t => ' · ' + t).join(''), ` · ${d.account}`)),
                 el('span', 'status ' + (d.online ? 'online' : 'offline'), d.online ? 'Online' : 'Offline'), el('span', 'remote-spacer'), d.canRemote && d.online && remote,
-                ...(d.canWrite ? [doneButton(d, after),
+                ...(d.canWrite && window.bastionMay('chat.write.take') ? [doneButton(d, after),
                     !d.mine && !d.done && button('Übernehmen', I.user, 'button', change(d, 'take', after))] : [])].filter(Boolean));
         }
         const toList = () => { chosen = null; picking = false; keepUrl(); sign = ''; empty(); poll.now(); };
@@ -660,7 +661,11 @@
                     el('div', 'ci3', el('span', null, r.preview), r.waiting ? el('span', 'badge warn', r.waiting) : r.owner && !r.mine && el('span', 'badge outline', r.owner), r.unread > 0 && el('b', null, String(r.unread)))));
             b.type = 'button';
             b.addEventListener('click', () => { choose(r.id); conv.focus(); });
-            return b;
+            const after = () => { shown = ''; if (r.id === chosen) conv.refresh(); poll.now(); };
+            return window.bastionRowMenu(b, () => [{ label: 'Unterhaltung öffnen', icon: 'M5 12h14M13 6l6 6-6 6', run: () => b.click() }, { label: 'Gerät öffnen', icon: 'M3 4h18v12H3zM8 20h8M12 16v4', run: () => { location.href = '/devices/' + r.device; } },
+                ...!document.querySelector('[data-chat-write="true"]') || !window.bastionMay('chat.write.take') ? [] : tab === 'done' ? [{ label: 'Wieder öffnen', icon: I.back, run: change(r, 'reopen', after) }]
+                    : [...r.mine ? [] : [{ label: 'Übernehmen', icon: I.user, run: change(r, 'take', after) }], { label: 'Erledigt', icon: I.done, run: change(r, 'done', after, 'Als erledigt abgelegt. Schreibt der Benutzer wieder, ist die Unterhaltung wieder offen.') }],
+            ], r.name);
         }
         async function load() {
             const asked = tab + '\n' + search.value.trim();
@@ -711,7 +716,7 @@
         const x = button('', I.x, 'icon-button', () => close(true)); x.setAttribute('aria-label', 'Chat schließen');
         const esc = e => { if (e.key === 'Escape' && !document.querySelector('dialog[open], details.menu[open]')) close(true); };
         d.setAttribute('aria-label', 'Chat'); d.id = 'chat-panel';
-        const add = opener.dataset.chatWrite === 'true' && el('a', 'button small', icon(I.plus), 'Neuer Chat');
+        const add = window.bastionMay('chat.write.send') && el('a', 'button small', icon(I.plus), 'Neuer Chat');
         d.append(el('header', null, el('div', null, title), add, full, x), box);
         document.body.append(d);
         const view = mount(box, false);

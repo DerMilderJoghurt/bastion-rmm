@@ -16,8 +16,8 @@ public sealed class MapModel(BastionDbContext db, UserAccess userAccess, GeoData
     public async Task<IActionResult> OnGetAsync(CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        if (!access.HasAny(Permissions.DevicesView)) return Forbid();
-        Customers = [.. (await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.DevicesView).OrderBy(c => c.Name).Select(c => new { c.Id, c.Name }).ToListAsync(ct)).Select(c => (c.Id, c.Name))];
+        if (!access.HasAny(Permissions.DevicesViewMap)) return Forbid();
+        Customers = [.. (await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.DevicesViewMap).OrderBy(c => c.Name).Select(c => new { c.Id, c.Name }).ToListAsync(ct)).Select(c => (c.Id, c.Name))];
         return Page();
     }
 }

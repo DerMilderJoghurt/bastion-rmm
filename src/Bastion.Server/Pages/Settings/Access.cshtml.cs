@@ -8,7 +8,8 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Von wo aus man Bastion öffnen darf, Sperrliste, Reverse Proxy und Länder-Datenbank (ab 0.89.0).</summary>
-[RequirePermission(Permissions.SettingsManage, global: true)]
+[RequirePermission(Permissions.SettingsAccessView, global: true, Change = Permissions.SettingsAccess)]
+[HandlerPermission(Permissions.SettingsAccessBlock, "Block", "Unblock")]
 public sealed class AccessModel(BastionDbContext db, AccessGuard guard, ProxySettings proxies, GeoData geo, LoginSessions sessions, UserAccess access, AuditLog audit, Demo.DemoMode demo) : PageModel
 {
     /// <summary>Schnellwahl über der Länderliste.</summary>

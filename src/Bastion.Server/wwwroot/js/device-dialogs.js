@@ -56,7 +56,7 @@
                 if (customer.value === 'none') body.set('site', 'none');
                 else { body.set('customer', customer.value); if (site.value) body.set('site', site.value); }
                 const res = await fetch('/devices?handler=Bulk', { method: 'POST', headers: { Accept: 'application/json', RequestVerificationToken: token() }, body });
-                r = res.ok ? await res.json() : { ok: false, message: res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
+                r = res.ok ? await res.json() : { ok: false, message: res.status === 403 ? window.bastionDenied() : `Fehler ${res.status}` };
             } catch { r = { ok: false, message: 'Der Server antwortet nicht.' }; }
             window.bastionToast(r.message, r.ok ? 'ok' : 'error', r.ok ? 5000 : 8000, { title: devices.length === 1 ? devices[0].name : 'Geräte' });
             if (!r.ok) { go.disabled = false; return; }
@@ -173,7 +173,7 @@
             const body = new URLSearchParams({ name: input.value.trim(), restart: restart?.value ?? '-1' });
             if (account?.value.trim()) { body.set('account', account.value.trim()); body.set('password', password.value); }
             const a = await fetch(url + '?handler=ComputerName', { method: 'POST', headers: { RequestVerificationToken: token() }, body })
-                .then(x => x.ok && !x.redirected ? x.json() : { ok: false, message: x.status === 403 ? 'Dafür fehlt dir das Recht.' : `Fehler ${x.status}` }, () => ({ ok: false, message: 'Keine Verbindung zum Server.' }));
+                .then(x => x.ok && !x.redirected ? x.json() : { ok: false, message: x.status === 403 ? window.bastionDenied() : `Fehler ${x.status}` }, () => ({ ok: false, message: 'Keine Verbindung zum Server.' }));
             if (!a.ok) { error.textContent = a.message; error.hidden = false; ok.disabled = false; return; }
             dialog.close();
             window.bastionToast(a.message, 'ok', 8000);
@@ -215,7 +215,7 @@
         const signal = state => document.dispatchEvent(new CustomEvent('bastion:inventory', { detail: { state, done: !state }, cancelable: true }));
         try {
             const res = await fetch(form.action, { method: 'POST', headers: { Accept: 'application/json' }, body: new FormData(form) });
-            const r = res.ok ? await res.json() : { ok: false, message: res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
+            const r = res.ok ? await res.json() : { ok: false, message: res.status === 403 ? window.bastionDenied() : `Fehler ${res.status}` };
             window.bastionToast(r.message, r.ok ? 'ok' : 'error', r.ok ? 5000 : 8000, title);
             if (!r.ok || r.waiting) return;
             signal('requested');

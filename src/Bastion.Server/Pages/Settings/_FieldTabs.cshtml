@@ -8,10 +8,10 @@
     var here = Model != "tags";
 }
 <nav class="tabs" aria-label="Felder &amp; Tags" @(here ? Html.Raw("data-set-tabs") : null)>
-    @if (access.HasGlobal(Permissions.CustomFieldsManage))
+    @if (access.HasGlobal(Permissions.CustomFieldsManageView))
     {
         <a class="@(Model == "felder" ? "active" : "")" href="/settings/fields?tab=felder" data-tab="@(here ? "felder" : null)">Felder</a>
         <a class="@(Model == "kategorien" ? "active" : "")" href="/settings/fields?tab=kategorien" data-tab="@(here ? "kategorien" : null)">Kategorien</a>
     }
-    @if (access.HasGlobal(Permissions.TagsManage)) { <a class="@(here ? "" : "active")" href="/settings/tags">Tags</a> }
+    @if (access.HasGlobal(Permissions.TagsManageView)) { <a class="@(here ? "" : "active")" href="/settings/tags">Tags</a> }
 </nav>

@@ -1,6 +1,7 @@
 using Bastion.Agent.Actions;
 using Bastion.Agent.Interface;
 using Bastion.Server.Data;
+using Bastion.Server.Jobs;
 using Bastion.Server.Languages;
 using Bastion.Server.Patching;
 using Bastion.Shared.Contracts;
@@ -43,13 +44,13 @@ public class PatchingTests
         var p = Policy(x => { (x.Times, x.Days, x.Restart) = ([18 * 60], Saturday, PatchRules.Needed); x.ApprovalsJson = Approve(PatchRules.Allow, PatchRules.Allow, PatchRules.Ignore); });
         Assert.Null(PatchRules.Problem(p));
         Assert.Equal("Samstag um 18:00 Uhr", PatchRules.ScheduleText(p));
-        Assert.Equal(Local(2027, 1, 2, 18), PatchRules.Next(p, Berlin, T0));
+        Assert.Equal(Local(2027, 1, 2, 18), Timetable.Next(p, Berlin, T0, null));
 
         // Vorher nichts, dann eine halbe Stunde lang, danach erst wieder in einer Woche.
-        Assert.Null(PatchRules.Current(p, Berlin, Local(2027, 1, 2, 17, 59), T0));
-        Assert.Equal(Local(2027, 1, 2, 18), PatchRules.Current(p, Berlin, Local(2027, 1, 2, 18, 29), T0)!.Value.Start);
-        Assert.Null(PatchRules.Current(p, Berlin, Local(2027, 1, 2, 18, 30), T0));
-        Assert.Equal(Local(2027, 1, 9, 18), PatchRules.Next(p, Berlin, Local(2027, 1, 2, 18, 30)));
+        Assert.Null(Timetable.Current(p, Berlin, Local(2027, 1, 2, 17, 59), T0, null));
+        Assert.Equal(Local(2027, 1, 2, 18), Timetable.Current(p, Berlin, Local(2027, 1, 2, 18, 29), T0, null)!.Value.Start);
+        Assert.Null(Timetable.Current(p, Berlin, Local(2027, 1, 2, 18, 30), T0, null));
+        Assert.Equal(Local(2027, 1, 9, 18), Timetable.Next(p, Berlin, Local(2027, 1, 2, 18, 30), null));
 
         string Effect(string severity) => PatchRules.Decide(U("a"), [Cat("X", severity)], [], p).Effect;
         Assert.Equal([PatchRules.Allow, PatchRules.Allow, PatchRules.Ignore, PatchRules.Ignore, PatchRules.Ignore], new[] { "critical", "important", "moderate", "low", "other" }.Select(Effect));
@@ -61,43 +62,43 @@ public class PatchingTests
     [InlineData(1, 2027, 1, 7)]
     [InlineData(2, 2027, 1, 14)]
     [InlineData(4, 2027, 1, 28)]
-    [InlineData(PatchRules.LastWeek, 2026, 12, 31)]
+    [InlineData(Timetable.LastWeek, 2026, 12, 31)]
     public void Monatlich_an_einem_Wochentag(int week, int year, int month, int day)
     {
         var p = Policy(x => (x.Repeat, x.MonthWeek, x.Days, x.Times) = ("monthly", week, Thursday, [22 * 60]));
         Assert.Null(PatchRules.Problem(p));
-        Assert.Equal(Local(year, month, day, 22), PatchRules.Next(p, Berlin, T0));
+        Assert.Equal(Local(year, month, day, 22), Timetable.Next(p, Berlin, T0, null));
     }
 
     [Fact]
     public void Monatlich_an_einem_Tag_und_taeglich()
     {
-        Assert.Equal(Local(2027, 1, 15, 2), PatchRules.Next(Policy(x => (x.Repeat, x.MonthDay) = ("monthly", 15)), Berlin, T0));
+        Assert.Equal(Local(2027, 1, 15, 2), Timetable.Next(Policy(x => (x.Repeat, x.MonthDay) = ("monthly", 15)), Berlin, T0, null));
         var daily = Policy(x => (x.Repeat, x.Times) = ("daily", [12 * 60, 18 * 60]));
-        Assert.Equal(Local(2026, 12, 27, 18), PatchRules.Next(daily, Berlin, T0));
-        Assert.Equal(Local(2026, 12, 28, 12), PatchRules.Next(daily, Berlin, Local(2026, 12, 27, 18)));
+        Assert.Equal(Local(2026, 12, 27, 18), Timetable.Next(daily, Berlin, T0, null));
+        Assert.Equal(Local(2026, 12, 28, 12), Timetable.Next(daily, Berlin, Local(2026, 12, 27, 18), null));
     }
 
     [Fact]
     public void Den_ganzen_Tag_nutzen_und_verpasste_Termine()
     {
         var p = Policy(x => (x.Repeat, x.Times, x.Missed) = ("daily", [12 * 60], PatchRules.SameDay));
-        Assert.Equal(Local(2026, 12, 27, 12), PatchRules.Current(p, Berlin, Local(2026, 12, 27, 23, 59), T0.AddDays(-9))!.Value.Start);
-        Assert.Null(PatchRules.Current(p, Berlin, Local(2026, 12, 28, 0, 0), T0.AddDays(-9)));
+        Assert.Equal(Local(2026, 12, 27, 12), Timetable.Current(p, Berlin, Local(2026, 12, 27, 23, 59), T0.AddDays(-9), null)!.Value.Start);
+        Assert.Null(Timetable.Current(p, Berlin, Local(2026, 12, 28, 0, 0), T0.AddDays(-9), null));
 
         // Lief Bastion zur Uhrzeit nicht, bleibt eine Stunde statt einer halben.
         p.Missed = PatchRules.Skip;
         var late = Local(2026, 12, 27, 12, 45);
-        Assert.Null(PatchRules.Current(p, Berlin, late, T0.AddDays(-9)));
-        Assert.NotNull(PatchRules.Current(p, Berlin, late, Local(2026, 12, 27, 12, 40)));
+        Assert.Null(Timetable.Current(p, Berlin, late, T0.AddDays(-9), null));
+        Assert.NotNull(Timetable.Current(p, Berlin, late, Local(2026, 12, 27, 12, 40), null));
     }
 
     [Fact]
     public void Die_Uhrzeit_bleibt_bei_der_Zeitumstellung()
     {
         var p = Policy(x => (x.Repeat, x.Times) = ("daily", [18 * 60]));
-        Assert.Equal(new DateTimeOffset(2027, 3, 27, 17, 0, 0, TimeSpan.Zero), PatchRules.Next(p, Berlin, new(2027, 3, 27, 0, 0, 0, TimeSpan.Zero)));
-        Assert.Equal(new DateTimeOffset(2027, 3, 28, 16, 0, 0, TimeSpan.Zero), PatchRules.Next(p, Berlin, new(2027, 3, 28, 0, 0, 0, TimeSpan.Zero)));
+        Assert.Equal(new DateTimeOffset(2027, 3, 27, 17, 0, 0, TimeSpan.Zero), Timetable.Next(p, Berlin, new(2027, 3, 27, 0, 0, 0, TimeSpan.Zero), null));
+        Assert.Equal(new DateTimeOffset(2027, 3, 28, 16, 0, 0, TimeSpan.Zero), Timetable.Next(p, Berlin, new(2027, 3, 28, 0, 0, 0, TimeSpan.Zero), null));
     }
 
     [Theory]
@@ -156,15 +157,15 @@ public class PatchingTests
     {
         // Am Samstag war das Gerät aus. Bis zum nächsten Samstag kommt es noch dran, dann zählt der neue Termin.
         var p = Policy(x => (x.Times, x.Days, x.Missed) = ([18 * 60], Saturday, PatchRules.UntilNext));
-        Assert.Equal((Local(2027, 1, 2, 18), Local(2027, 1, 9, 18)), PatchRules.Current(p, Berlin, Local(2027, 1, 8, 9), T0.AddDays(-9)) is { } s ? (s.Start, s.Until) : default);
-        Assert.Equal(Local(2027, 1, 9, 18), PatchRules.Current(p, Berlin, Local(2027, 1, 9, 18), T0.AddDays(-9))!.Value.Start);
-        Assert.Equal(Local(2027, 1, 9, 18), PatchRules.Next(p, Berlin, Local(2027, 1, 8, 9)));
+        Assert.Equal((Local(2027, 1, 2, 18), Local(2027, 1, 9, 18)), Timetable.Current(p, Berlin, Local(2027, 1, 8, 9), T0.AddDays(-9), null) is { } s ? (s.Start, s.Until) : default);
+        Assert.Equal(Local(2027, 1, 9, 18), Timetable.Current(p, Berlin, Local(2027, 1, 9, 18), T0.AddDays(-9), null)!.Value.Start);
+        Assert.Equal(Local(2027, 1, 9, 18), Timetable.Next(p, Berlin, Local(2027, 1, 8, 9), null));
 
         // Auch über einen ganzen Monat, und bei zwei Uhrzeiten nur bis zur zweiten.
         p = Policy(x => (x.Repeat, x.MonthDay, x.Times, x.Missed) = ("monthly", 28, [22 * 60], PatchRules.UntilNext));
-        Assert.Equal(Local(2027, 1, 28, 22), PatchRules.Current(p, Berlin, Local(2027, 2, 28, 21, 59), T0.AddDays(-9))!.Value.Start);
+        Assert.Equal(Local(2027, 1, 28, 22), Timetable.Current(p, Berlin, Local(2027, 2, 28, 21, 59), T0.AddDays(-9), null)!.Value.Start);
         p = Policy(x => (x.Repeat, x.Times, x.Missed) = ("daily", [2 * 60, 14 * 60], PatchRules.SameDay));
-        Assert.Equal(Local(2026, 12, 27, 14), PatchRules.Current(p, Berlin, Local(2026, 12, 27, 3), T0.AddDays(-9))!.Value.Until);
+        Assert.Equal(Local(2026, 12, 27, 14), Timetable.Current(p, Berlin, Local(2026, 12, 27, 3), T0.AddDays(-9), null)!.Value.Until);
 
         p.Missed = "irgendwann";
         Assert.NotNull(PatchRules.Problem(p));
@@ -647,17 +648,37 @@ public class PatchingTests
         public readonly Clock Clock = new();
         public readonly List<int> Seconds = [];
         public readonly List<RestartQuestion> Questions = [];
+        public readonly List<UpdateRestarts.PowerCall> Calls = [];
         public readonly List<TimeSpan> Limits = [];
         public readonly string File = Path.Combine(Path.GetTempPath(), "bastion-" + Guid.NewGuid().ToString("N") + ".json");
         public bool? Answer = false;
         /// <summary>So lange braucht der Benutzer.</summary>
         public TimeSpan Wait;
         public IReadOnlyList<NoticeScreen> Screens = [];
+        /// <summary>In dieser Sitzung fragt ein Programm nach dem Speichern, sie bleibt. <see cref="Stuck"/> lässt sich gar nicht abmelden.</summary>
+        public uint? Unsaved, Stuck;
+        /// <summary>Antwort der Programme in einer gesperrten oder getrennten Sitzung.</summary>
+        public SignOut.Answer Away = new("");
+        /// <summary>Der Benutzer sperrt den Bildschirm, sobald das Abmelden angestoßen ist.</summary>
+        public bool Locks;
+        public readonly List<string> States = [];
+        public long Ticks = 1_000_000;
+        public readonly List<uint> SignedOut = [];
         public UpdateRestarts New(DateTimeOffset? boot = null, UpdateManager? updates = null) => new(updates ?? new UpdateManager(NullLogger<UpdateManager>.Instance), new RestartQuestions(NullLogger<RestartQuestions>.Instance), Clock, NullLogger<UpdateRestarts>.Instance)
         {
-            FilePath = File, Boot = () => boot ?? T0.AddDays(-3), Screens = () => Screens,
+            FilePath = File, Boot = () => boot ?? T0.AddDays(-3), Screens = () => Screens, Ticks = () => Ticks, Look = TimeSpan.FromMilliseconds(1), Patience = TimeSpan.FromMilliseconds(5),
+            SignOut = s =>
+            {
+                SignedOut.Add(s.Key);
+                States.Add(s.State);
+                if (Stuck == s.Key) throw new InvalidOperationException("Windows meldet Fehler 5, Zugriff verweigert");
+                if (Unsaved is not { } keeps || keeps != s.Key) Screens = [.. Screens.Where(x => x.Key != s.Key)];
+                else if (s.State != "active") return Task.FromResult(Away);
+                else if (Locks) Screens = [.. Screens.Select(x => x.Key == s.Key ? x with { State = "locked" } : x)];
+                return Task.FromResult(new SignOut.Answer(""));
+            },
             Ask = (_, question, limit) => { lock (Questions) { Questions.Add(question); Limits.Add(limit); } Clock.Now += Wait; return Task.FromResult(Answer); },
-            Restart = (seconds, _) => { lock (Seconds) Seconds.Add(seconds); return Task.CompletedTask; },
+            Restart = call => { lock (Seconds) { Seconds.Add(call.Seconds); Calls.Add(call); } return Task.CompletedTask; },
         };
         public void Dispose() => System.IO.File.Delete(File);
     }
@@ -919,7 +940,7 @@ public class PatchingTests
     {
         InterfaceCaller mine = new(1, "PC\\benutzer1"), other = new(2, "PC\\benutzer2");
         var opened = 0;
-        var q = new RestartQuestions(NullLogger<RestartQuestions>.Instance) { Tool = () => "connect", Open = (_, _) => { opened++; return Task.CompletedTask; }, Plain = (_, _, _) => throw new InvalidOperationException() };
+        var q = new RestartQuestions(NullLogger<RestartQuestions>.Instance) { Tool = _ => "connect", Open = (_, _) => { opened++; return Task.CompletedTask; }, Plain = (_, _, _, _) => throw new InvalidOperationException() };
         Assert.True(q.Current(mine).Quit);
         var asking = q.AskAsync(Screen(1), Hourly, TimeSpan.FromMinutes(30));
         var view = q.Current(mine);
@@ -941,7 +962,7 @@ public class PatchingTests
     public async Task Die_naechste_Vorwarnung_ersetzt_die_vorige()
     {
         InterfaceCaller mine = new(1, "PC\\benutzer1");
-        var q = new RestartQuestions(NullLogger<RestartQuestions>.Instance) { Tool = () => "connect", Open = (_, _) => Task.CompletedTask };
+        var q = new RestartQuestions(NullLogger<RestartQuestions>.Instance) { Tool = _ => "connect", Open = (_, _) => Task.CompletedTask };
         var first = q.AskAsync(Screen(1), Hourly with { Due = true }, TimeSpan.FromMinutes(30));
         var id = q.Current(mine).Id;
         var second = q.AskAsync(Screen(1), Hourly with { Due = true }, TimeSpan.FromMinutes(5));
@@ -960,9 +981,9 @@ public class PatchingTests
     public async Task Ohne_eigenes_Fenster_fragt_Windows(string? tool)
     {
         var text = "";
-        var q = new RestartQuestions(NullLogger<RestartQuestions>.Instance) { Tool = () => tool, Download = TimeSpan.Zero, Wait = TimeSpan.Zero, Open = (_, _) => throw new InvalidOperationException("geht nicht"), Plain = (_, t, _) => { text = t; return true; } };
+        var q = new RestartQuestions(NullLogger<RestartQuestions>.Instance) { Tool = _ => tool, Download = TimeSpan.Zero, Wait = TimeSpan.Zero, Open = (_, _) => throw new InvalidOperationException("geht nicht"), Plain = (_, _, t, _) => { text = t; return true; } };
         Assert.True(await q.AskAsync(Screen(1), Hourly, TimeSpan.FromMinutes(30)));
-        Assert.Contains($"Bei „Nein“ wird der Neustart um eine Stunde verschoben. Bisher 0 von 3 Mal verschoben. Spätestens am {DateTime.Today.AddDays(1):dd.MM.} um 01:30 Uhr startet der Computer von selbst neu.", text);
+        Assert.Contains($"Bei „Nein“ wird der Neustart um eine Stunde verschoben. Bisher 0 von 3 Mal verschoben. Der Computer startet spätestens am {DateTime.Today.AddDays(1):dd.MM.} um 01:30 Uhr von selbst neu.", text);
         Assert.Contains("wird der Neustart bis 12:15 Uhr verschoben.", (Hourly with { Next = new(DateTime.Today.AddHours(12.25)) }).Plain(30));
         Assert.Contains("um 23:59 Uhr von selbst neu, also in 1 Minute.", (Hourly with { Due = true, End = new(DateTime.Today.AddHours(23).AddMinutes(59)) }).Plain(1));
     }
@@ -996,5 +1017,128 @@ public class PatchingTests
         await booted.TickAsync();
         Assert.Single(t.Questions);
         Assert.Empty(t.Seconds);
+    }
+
+    // ---- Neustart und Herunterfahren aus einem Job (Agent ab 0.97.0) ----
+
+    [Theory]
+    // Sitzung 2 ist getrennt und kommt zuerst dran. Hält sie auf, bleibt Sitzung 1 unberührt.
+    [InlineData(2u, null, "0", new uint[] { 2 }, "Bei PC\\benutzer2 hat ein Programm das Abmelden aufgehalten, meist wegen nicht gespeicherter Arbeit. Das Gerät läuft weiter. ")]
+    [InlineData(1u, null, "0", new uint[] { 2, 1 }, "Bei PC\\benutzer1 hat ein Programm das Abmelden aufgehalten, meist wegen nicht gespeicherter Arbeit. Schon abgemeldet: PC\\benutzer2. Das Gerät läuft weiter. ")]
+    [InlineData(null, 2u, "0", new uint[] { 2 }, "PC\\benutzer2 ließ sich nicht abmelden: Windows meldet Fehler 5, Zugriff verweigert. Das Gerät läuft weiter. ")]
+    [InlineData(null, null, "0", new uint[] { 2, 1 }, null)]
+    [InlineData(1u, null, "1", new uint[0], null)]
+    public async Task Ohne_Zwang_haelt_ein_Programm_mit_ungespeicherter_Arbeit_den_Neustart_auf(uint? unsaved, uint? stuck, string force, uint[] asked, string? held)
+    {
+        using var t = new Restarts { Screens = [Screen(1), Screen(2, "disconnected")], Unsaved = unsaved, Stuck = stuck, Away = new("", "") };
+        var restarts = held is null;
+        var updates = new UpdateManager(NullLogger<UpdateManager>.Instance);
+        var r = t.New(updates: updates);
+        Assert.Equal("Der Benutzer wird vorgewarnt.", r.Start(new Dictionary<string, string> { ["purpose"] = "job", ["force"] = force, ["warnings"] = "1" }).Message);
+        await r.TickAsync();
+        t.Clock.Now = T0.AddMinutes(1);
+        await r.TickAsync();
+        Assert.Equal(asked, t.SignedOut);
+        Assert.Equal(restarts ? 1 : 0, t.Calls.Count);
+        Assert.True(updates.TryPeekResult(out var result));
+        Assert.Equal(restarts, result.Ok);
+        if (held is not null) Assert.StartsWith(held, result.Message);
+        await r.TickAsync();
+        Assert.Equal(restarts ? 1 : 0, t.Calls.Count);
+    }
+
+    [Theory]
+    // Gesperrt oder getrennt fragt der Agent selbst und kennt deshalb das Programm.
+    [InlineData("locked", "Editor", null, 1, "Bei PC\\benutzer1 hat „Editor“ das Abmelden aufgehalten, meist wegen nicht gespeicherter Arbeit. Das Gerät läuft weiter. Lass ")]
+    [InlineData("disconnected", "Editor", "Dokument1 ist nicht gespeichert", 1, "Bei PC\\benutzer1 hat „Editor“ das Abmelden aufgehalten: Dokument1 ist nicht gespeichert. Das Gerät läuft weiter. Lass ")]
+    [InlineData("locked", "", null, 1, "Bei PC\\benutzer1 hat ein Programm das Abmelden aufgehalten, meist wegen nicht gespeicherter Arbeit. ")]
+    // Alle haben zugestimmt, trotzdem bleibt die Sitzung: Dafür kann kein Programm etwas.
+    [InlineData("locked", null, null, 1, "PC\\benutzer1 ließ sich nicht abmelden: Windows hat die Sitzung nicht beendet. Das Gerät läuft weiter. Melde ")]
+    // Wer erst nach der Frage sperrt, wird ein zweites Mal gefragt, diesmal vom Agent.
+    [InlineData("active", "Editor", null, 2, "Bei PC\\benutzer1 hat „Editor“ das Abmelden aufgehalten, ")]
+    public async Task Gesperrte_und_getrennte_Sitzungen_nennen_das_Programm(string state, string? program, string? reason, int asked, string held)
+    {
+        using var t = new Restarts { Screens = [Screen(1, state)], Unsaved = 1, Locks = true, Away = new("", program, reason) };
+        var updates = new UpdateManager(NullLogger<UpdateManager>.Instance);
+        var r = t.New(updates: updates);
+        r.Start(new Dictionary<string, string> { ["purpose"] = "job", ["force"] = "0", ["warnings"] = "1" });
+        await r.TickAsync();
+        t.Clock.Now = T0.AddMinutes(1);
+        await r.TickAsync();
+        Assert.Equal(asked, t.SignedOut.Count);
+        if (asked == 2) Assert.Equal(["active", "locked"], t.States);
+        Assert.Empty(t.Calls);
+        Assert.True(updates.TryPeekResult(out var result) && !result.Ok);
+        Assert.StartsWith(held, result.Message);
+        Assert.Equal(program is null ? "signout" : "blocked", JobCauses.Of(new JobEntity { Kind = JobKinds.Power }, new JobRunEntity { State = JobRunEntity.Failed, Message = result.Message })?.Key);
+    }
+
+    [Fact]
+    public async Task Kurz_nach_dem_vorigen_Start_erkennt_der_Agent_den_Neustart_trotzdem()
+    {
+        using var t = new Restarts { Ticks = 120_000 };
+        var r = t.New();
+        r.Start(Twice);
+        await r.TickAsync();
+        var updates = new UpdateManager(NullLogger<UpdateManager>.Instance);
+        t.Ticks = 30_000;
+        t.New(T0.AddDays(-3).AddMinutes(3), updates).Restore();
+        Assert.True(updates.TryPeekResult(out var result) && result.Message == "Das Gerät wurde neu gestartet.");
+    }
+
+    [Fact]
+    public async Task Ein_Job_faehrt_herunter_ohne_Programme_zwangsweise_zu_schliessen()
+    {
+        using var t = new Restarts { Screens = [Screen(1)], Answer = true };
+        var r = t.New();
+        r.Start(new Dictionary<string, string>(Twice) { ["purpose"] = "job", ["off"] = "1", ["force"] = "0" });
+        await r.TickAsync();
+        Assert.True(t.Questions[0] is { ForJob: true, Off: true });
+        Assert.True(Assert.Single(t.Calls) is { Off: true, Force: false, Text: "Das Gerät fährt herunter." } call && UpdateRestarts.Arguments(call) is ["/s", "/t", "0", ..]);
+        Assert.Contains("/f", UpdateRestarts.Arguments(new(false, true, 60, "x")));
+        Assert.DoesNotContain("/f", UpdateRestarts.Arguments(new(false, false, 60, "x")));
+        // Nach Updates bleibt alles, wie es war.
+        using var u = new Restarts();
+        u.New().Start(Twice);
+        await u.New().TickAsync();
+        Assert.All(u.Calls, c => Assert.True(c is { Off: false, Force: true, Text: "Updates sind installiert, das Gerät startet neu." }));
+    }
+
+    [Fact]
+    public async Task Abbrechen_gilt_nur_fuer_Jobs()
+    {
+        using var t = new Restarts { Screens = [Screen(1)] };
+        var r = t.New();
+        r.Start(new Dictionary<string, string>(Twice) { ["purpose"] = "job" });
+        await r.TickAsync();
+        Assert.True(r.Start(new Dictionary<string, string> { ["op"] = "cancel" }).Ok);
+        t.Clock.Now = T0.AddDays(1);
+        await r.TickAsync();
+        Assert.Empty(t.Seconds);
+        Assert.False(r.Start(new Dictionary<string, string> { ["op"] = "cancel" }).Ok);
+        // Die Rückfrage nach Updates lässt sich so nicht abbrechen.
+        r.Start(Twice);
+        Assert.False(r.Start(new Dictionary<string, string> { ["op"] = "cancel" }).Ok);
+        await r.TickAsync();
+        Assert.Equal(2, t.Questions.Count);
+    }
+
+    [Fact]
+    public void Die_Meldung_von_Windows_spricht_bei_Jobs_nicht_von_Updates()
+    {
+        var job = Hourly with { ForJob = true };
+        Assert.StartsWith("Ihr Computer soll neu starten.", job.Plain(30));
+        Assert.Contains("wird das Herunterfahren", (job with { Off = true }).Plain(30));
+        Assert.DoesNotContain("Updates", (job with { Off = true, Due = true }).Plain(5));
+    }
+
+    /// <summary>Ein älteres Fenster spräche von Updates, dann fragt lieber Windows.</summary>
+    [Fact]
+    public async Task Jobs_brauchen_das_neue_Fenster()
+    {
+        var titles = new List<string>();
+        var q = new RestartQuestions(NullLogger<RestartQuestions>.Instance) { Tool = v => v <= new Version(1, 19, 0) ? "connect" : null, Download = TimeSpan.Zero, Open = (_, _) => throw new InvalidOperationException("zu alt"), Plain = (_, title, _, _) => { titles.Add(title); return true; } };
+        Assert.True(await q.AskAsync(Screen(1), Hourly with { ForJob = true, Off = true }, TimeSpan.FromMinutes(30)));
+        Assert.Equal(["Herunterfahren"], titles);
     }
 }

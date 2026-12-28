@@ -84,7 +84,7 @@ public sealed class FieldValueModel(BastionDbContext db, UserAccess userAccess, 
     public async Task<IActionResult> OnGetFieldsAsync(CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        if (!access.HasAny(Permissions.DevicesEdit) && !access.HasAny(Permissions.CustomersEdit)) return Forbid();
+        if (!access.HasAny(Permissions.DevicesEditFields) && !access.HasAny(Permissions.CustomersEditFields)) return Forbid();
         var list = await CustomFieldService.OrderedAsync(db, ct);
         var users = list.Any(f => f.Field.Type == "user") ? await CustomFieldService.UsersAsync(db, ct) : new Dictionary<Guid, string>();
         return new JsonResult(new

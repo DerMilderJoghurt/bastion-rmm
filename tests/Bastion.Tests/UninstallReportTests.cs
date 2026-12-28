@@ -148,10 +148,8 @@ public sealed class UninstallReportTests : IDisposable
     [InlineData(new[] { 404, 204 }, false)]
     public async Task Sends_until_the_server_answers(int[] answers, bool sent)
     {
-        using var listener = new HttpListener();
-        var port = Random.Shared.Next(20000, 40000);
-        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-        listener.Start();
+        var (listener, port) = Listen();
+        using var _ = listener;
         var job = Job($"http://127.0.0.1:{port}");
         var send = UninstallReporter.SendAsync(job, new(job.AgentId, job.Ticket, true), TimeSpan.FromSeconds(20));
         foreach (var code in sent ? answers : answers[..1])
@@ -163,6 +161,23 @@ public sealed class UninstallReportTests : IDisposable
             call.Response.Close();
         }
         Assert.Equal(sent, await send);
+    }
+
+    /// <summary>HttpListener sucht sich keinen freien Port selbst. Ist der gewählte belegt, kommt der nächste dran.</summary>
+    private static (HttpListener Listener, int Port) Listen()
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var port = Random.Shared.Next(20000, 40000);
+            var listener = new HttpListener();
+            listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+            try
+            {
+                listener.Start();
+                return (listener, port);
+            }
+            catch (HttpListenerException) when (attempt < 50) { listener.Close(); }
+        }
     }
 
     /// <summary>Auf Englisch steht „remove“ im Dialog. Der Server nahm bis zur 0.97.2 trotzdem nur „entfernen“ an.</summary>

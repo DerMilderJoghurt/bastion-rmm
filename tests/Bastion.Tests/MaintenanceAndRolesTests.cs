@@ -61,7 +61,7 @@ public class MaintenanceAndRolesTests
     {
         var all = RolesModel.Effective([Permissions.FullAccess]);
         Assert.All(Permissions.All, p => Assert.Contains(p.Key, all));
-        var some = RolesModel.Effective([Permissions.UsersManage]);
+        var some = RolesModel.Effective([Permissions.UsersManageEdit]);
         Assert.Contains(Permissions.UsersView, some);
         Assert.DoesNotContain(Permissions.FullAccess, some);
         // Jedes eingeschlossene Recht gibt es wirklich, und die Kette ist vollständig aufgezählt.

@@ -203,6 +203,21 @@ func Merge(kind string, changed map[string]string, present []string) {
 	slow.known[kind] = known
 }
 
+// Put übernimmt die eben live geholten Einzelheiten zu einem Eintrag, sonst käme mit dem nächsten Inventar wieder der ältere Stand.
+func Put(kind, id, data string) {
+	slow.Lock()
+	defer slow.Unlock()
+	known, ok := slow.known[kind]
+	if !ok || known.text == "" || id == "" || !json.Valid([]byte(data)) {
+		return
+	}
+	all := map[string]json.RawMessage{}
+	_ = json.Unmarshal([]byte(known.text), &all)
+	all[id] = json.RawMessage(data)
+	known.text = sys.JSON(all)
+	slow.known[kind] = known
+}
+
 func merge(known string, changed map[string]string, present []string) string {
 	all := map[string]json.RawMessage{}
 	_ = json.Unmarshal([]byte(known), &all)

@@ -653,7 +653,7 @@ func (w *panelWindow) show() {
 		pGetMonitorInfo.Call(monitor, uintptr(unsafe.Pointer(&info)))
 		work := info.Work
 		pSetWindowPos.Call(uintptr(w.hwnd), 0, uintptr(work.Left), uintptr(work.Top), 100, 100, 0x4|0x10) // erst dorthin, dann gilt seine Vergrößerung
-		width, height := w.frame(1000, 810)
+		width, height := w.frame(panelStart, 810)
 		width, height = min(width, work.Right-work.Left), min(height, work.Bottom-work.Top)
 		pSetWindowPos.Call(uintptr(w.hwnd), 0, uintptr((work.Left+work.Right-width)/2), uintptr((work.Top+work.Bottom-height)/2), uintptr(width), uintptr(height), 0x4|0x10)
 		w.open(w.firstSection())

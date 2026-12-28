@@ -18,9 +18,10 @@ public sealed partial class IndexModel
 
     private static string? BulkPermission(string? op) => op switch
     {
-        "restart" or "shutdown" => Permissions.DevicesPower,
-        "inventory" => Permissions.DevicesInventory,
-        "scan" => Permissions.VulnerabilitiesManage,
+        "restart" => Permissions.DevicesPowerRestart,
+        "shutdown" => Permissions.DevicesPowerShutdown,
+        "inventory" => Permissions.DevicesInventoryFull,
+        "scan" => Permissions.VulnerabilitiesManageScan,
         _ => null,
     };
 

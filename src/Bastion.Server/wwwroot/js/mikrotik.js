@@ -5,7 +5,7 @@
     const root = document.querySelector('[data-mikrotik]');
     if (!root) return;
     const { el, icon, button, iconButton, call, copy, field, check, input, select } = window.bastionDom, { raw, stamp, bytes, badge, form, facts, card, match, poster, download, traffic, diff, codes } = window.bastionNet;
-    const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)], base = root.dataset.base, flag = k => root.dataset[k] === '1', post = poster(base);
+    const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)], base = root.dataset.base, flag = k => root.dataset[k] === '1', may = right => window.bastionMay(right), post = poster(base);
     const defs = JSON.parse($('[data-mt-defs]').textContent), byKey = new Map(defs.areas.map(a => [a.key, a]));
     const pane = $('[data-mt-pane]'), stateEl = $('[data-mt-state]'), filter = $('[data-mt-filter]'), tools = $('[data-mt-tools]'), refresh = $('[data-mt-refresh]'), textEl = $('[data-mt-text]');
     const Pen = 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4', Trash = 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', Dots = 'M5 12h.01M12 12h.01M19 12h.01', Up = 'M12 19V5M6 11l6-6 6 6', Down = 'M12 5v14M6 13l6 6 6-6', Power = 'M12 3v9M6.3 7a8 8 0 1 0 11.4 0', Plus = 'M12 5v14M5 12h14', Twin = 'M9 9h11v11H9zM5 15H4V4h11v1', Bolt = 'M13 3L5 14h6l-1 7 8-11h-6z';
@@ -237,7 +237,7 @@
 
     // ---- Verkehr (NetFlow) ----
     const flows = box => traffic(box, {
-        url: base, flow: state.flow, self: 'Der Router selbst', toggle: flag('manage') && flowSwitch(state.flow.on),
+        url: base, flow: state.flow, self: 'Der Router selbst', toggle: flag('manage') && may('mikrotik.manage.network') && flowSwitch(state.flow.on),
         wait: 'Noch keine Daten. Nach dem Einschalten dauert es etwa fünf Minuten. Kommt nichts, sperrt vielleicht eine Firewall UDP-Port 2055 am überwachenden Gerät.', none: 'Zeigt, welches Gerät wie viel Internetverkehr verursacht, womit und wohin. Dafür meldet der Router seine Verbindungen per NetFlow.',
     });
     const flowSwitch = on => button(on ? 'Auswertung ausschalten' : 'Auswertung einschalten', on ? 'secondary small' : 'small', async () => {
@@ -249,7 +249,8 @@
     async function backups(box) {
         const bar = el('div', 'mt-bar'), body = el('div', null, el('p', 'sys-empty muted', 'Lade …'));
         const auto = check('Jeden Tag von selbst sichern', !state.backup.off, async v => { const r = await post('BackupAuto', form({ on: v })); window.bastionToast(r.message, r.ok ? 'ok' : 'error'); state.backup.off = !v; });
-        bar.append(auto, el('span', 'remote-spacer'), button('Jetzt sichern', 'small', async b => { b.disabled = true; b.textContent = 'Wird gesichert …'; const r = await post('Backup', form({})); window.bastionToast(r.message, r.ok ? 'ok' : 'error'); await load(); }));
+        auto.input.disabled = !may('configbackup.automatic');
+        bar.append(auto, el('span', 'remote-spacer'), may('configbackup.create') && button('Jetzt sichern', 'small', async b => { b.disabled = true; b.textContent = 'Wird gesichert …'; const r = await post('Backup', form({})); window.bastionToast(r.message, r.ok ? 'ok' : 'error'); await load(); }));
         box.replaceChildren(bar, body);
         let list;
         try { list = await call(`${base}?handler=Backups`); } catch (e) { body.replaceChildren(el('p', 'sys-empty muted', e.message)); return; }
@@ -260,19 +261,19 @@
         t.append(el('thead', null, el('tr', null, pick, ...heads, last)), b);
         const drop = async item => { const r = await post('BackupDelete', form({ backup: item.id })); return { ok: r.ok === true, message: r.message }; };
         body.replaceChildren(el('div', 'table-scroll', t));
-        const picks = window.bastionBulk(t, { one: 'Sicherung', many: 'Sicherungen', remove: drop, done: load, actions: [{ label: 'Vergleichen', when: l => l.length === 2, run: l => compare(l[0].id, l[1].id) }] });
+        const picks = window.bastionBulk(t, { one: 'Sicherung', many: 'Sicherungen', need: 'configbackup.delete', remove: drop, done: load, actions: [{ label: 'Vergleichen', need: 'configbackup.download', when: l => l.length === 2, run: l => compare(l[0].id, l[1].id) }] });
         for (const x of list) {
             const when = el('td', null, stamp(x.at)); when.dataset.value = Date.parse(x.at) / 1000;
             const size = el('td', 'num', bytes(x.size)); size.dataset.value = x.size;
             const tr = el('tr', null, picks.cell(x.id, stamp(x.at), x), when, el('td', 'mt-cell', x.reason), x.by ? raw('td', null, x.by) : el('td', 'muted', 'Bastion'), raw('td', null, x.version), size, el('td', null, x.full ? badge('Möglich', 'ok') : badge('Nur Befehle')),
-                el('td', 'live-actions', button('Änderungen', 'secondary small', () => compare(x.id)), iconButton(Dots, 'Weitere Aktionen', q => { const p = q.getBoundingClientRect(); menu(x, p.left, p.bottom + 4); })));
+                el('td', 'live-actions', may('configbackup.download') && button('Änderungen', 'secondary small', () => compare(x.id)), iconButton(Dots, 'Weitere Aktionen', q => { const p = q.getBoundingClientRect(); menu(x, p.left, p.bottom + 4); })));
             tr.addEventListener('contextmenu', e => { if (!e.shiftKey) { e.preventDefault(); menu(x, e.clientX, e.clientY); } });
             b.append(tr);
         }
         function menu(x, px, py) {
             const I = window.bastionMenu.item, Arrow = 'M12 4v11M7 10l5 5 5-5M5 20h14';
-            window.bastionMenu(px, py, stamp(x.at), [I('diff', 'M8 4v16M16 4v16M4 8h8M12 16h8', 'Änderungen ansehen') + I('text', Arrow, 'Befehle herunterladen (.rsc)') + (x.full ? I('full', Arrow, 'Vollständig herunterladen (.backup)') : ''),
-                (x.full && flag('manage') ? I('restore', 'M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4.5H8', 'Zurückspielen', '', 'danger-text') : '') + I('delete', Trash, 'Löschen', '', 'danger-text')], async key => {
+            window.bastionMenu(px, py, stamp(x.at), [!may('configbackup.download') ? '' : I('diff', 'M8 4v16M16 4v16M4 8h8M12 16h8', 'Änderungen ansehen') + I('text', Arrow, 'Befehle herunterladen (.rsc)') + (x.full ? I('full', Arrow, 'Vollständig herunterladen (.backup)') : ''),
+                (x.full && flag('manage') && may('configbackup.restore') ? I('restore', 'M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4.5H8', 'Zurückspielen', '', 'danger-text') : '') + (may('configbackup.delete') ? I('delete', Trash, 'Löschen', '', 'danger-text') : '')], async key => {
                 if (key === 'diff') compare(x.id);
                 if (key === 'text' || key === 'full') download(`${base}?handler=BackupFile`, { backup: x.id, full: key === 'full' });
                 if (key === 'delete' && await window.bastionConfirm(`Sicherung vom ${stamp(x.at)} löschen?`, { danger: true, ok: 'Löschen' })) { await drop(x); load(); }
@@ -318,7 +319,7 @@
         setState(`${bastionSay('Stand')} ${stamp(state.at)}${state.via ? `, ${bastionSay('über')} ${state.via === 'rest' ? 'REST' : 'SSH'}` : ''}`, flag('online') ? 'online' : '');
         if (def) {
             if (def.add) { const b = button('Neu', 'small', () => edit(def)); b.prepend(icon(Plus), ' '); tools.append(b); }
-            if (def.key === 'hotspot-users' && def.add) tools.prepend(button('Gutscheine erzeugen', 'secondary small', vouchers));
+            if (def.key === 'hotspot-users' && def.add && may('mikrotik.manage.wifi')) tools.prepend(button('Gutscheine erzeugen', 'secondary small', vouchers));
             let v = views.get(shown); if (!v) views.set(shown, v = table(def));
             if (v.box.parentElement !== pane) pane.replaceChildren(v.box);
             v.set(rows(shown));

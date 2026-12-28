@@ -18,7 +18,7 @@
     async function post(handler, body) {
         try {
             const r = await fetch('/settings/tags?handler=' + handler, { method: 'POST', headers: { 'Content-Type': 'application/json', RequestVerificationToken: token }, body: JSON.stringify(body) });
-            return r.ok && !r.redirected ? await r.json() : { ok: false, message: r.status === 403 ? 'Keine Berechtigung.' : `Fehler ${r.status}` };
+            return r.ok && !r.redirected ? await r.json() : { ok: false, message: r.status === 403 ? window.bastionDenied() : `Fehler ${r.status}` };
         } catch { return { ok: false, message: 'Der Server ist nicht erreichbar.' }; }
     }
     const chip = t => { const c = el('span', 'tag tag-chip', el('span', null, t.name)); c.dataset.tagName = t.name; return c; };
@@ -29,7 +29,7 @@
     const rows = table.tBodies[0], foot = window.bastionPaging.footerAfter(table.closest('.table-scroll'), 'tags', () => render());
     const filter = window.bastionFilter.attach(table, { items: () => tags, row, change: () => { foot.reset(); render(); } });
     const bulk = window.bastionBulk(table, {
-        one: 'Tag', many: 'Tags', done: load,
+        one: 'Tag', many: 'Tags', need: 'tags.manage.delete', done: load,
         text: list => { const n = list.reduce((s, t) => s + own(t).length, 0); return n ? `Sie werden an ${count(n, 'Stelle', 'Stellen')} entfernt. Das lässt sich nicht rückgängig machen.` : 'Kein Kunde, Standort oder Gerät verwendet sie.'; },
         remove: t => post('Delete', { name: t.name }),
     });
@@ -51,7 +51,7 @@
         const edit = el('button', 'icon-button', svg(Icons.edit)), drop = el('button', 'icon-button danger', svg(Icons.trash));
         edit.type = drop.type = 'button'; edit.dataset.tip = 'Bearbeiten'; edit.setAttribute('aria-label', `Tag ${t.name} bearbeiten`); drop.dataset.tip = 'Löschen'; drop.setAttribute('aria-label', `Tag ${t.name} löschen`);
         edit.addEventListener('click', e => { e.stopPropagation(); open(t); }); drop.addEventListener('click', e => { e.stopPropagation(); remove(t); });
-        act.append(edit, drop);
+        act.append(window.bastionNeed('tags.manage.edit', edit), window.bastionNeed('tags.manage.delete', drop));
         tr.append(t.locks.length ? bulk.cell() : bulk.cell(t.name, t.name, t), name, ...Kinds.map(([k]) => cell(t, k)), need, act);
         tr.addEventListener('click', e => { if (!e.target.closest('a, button, input, label')) details(t); });
         return tr;
@@ -101,7 +101,7 @@
     }
     const button = (text, cls, click) => { const b = el('button', 'button ' + cls, text); b.type = 'button'; b.addEventListener('click', click); return b; };
     function details(t) {
-        const x = dialog(['Tag ', chip(t)], [usage(t)], button('Löschen', 'danger', () => { x.close(); remove(t); }), button('Bearbeiten …', 'secondary', () => { x.close(); open(t); }), button('Schließen', '', () => x.close()));
+        const x = dialog(['Tag ', chip(t)], [usage(t)], window.bastionNeed('tags.manage.delete', button('Löschen', 'danger', () => { x.close(); remove(t); })), window.bastionNeed('tags.manage.edit', button('Bearbeiten …', 'secondary', () => { x.close(); open(t); })), button('Schließen', '', () => x.close()));
     }
     /** Vor dem Löschen steht alles da, was das Tag noch hat. */
     function remove(t) {

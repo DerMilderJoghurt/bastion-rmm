@@ -121,10 +121,10 @@ public static class DeviceViews
 
         // Vorlagen des Activity Feeds und der Benutzerliste (ab 0.46.0).
         MapViews(app, "/api/me/audit-views", Permissions.AuditView, u => u.AuditViewsJson, (u, json) => u.AuditViewsJson = json);
-        MapViews(app, "/api/me/work-views", Permissions.AuditView, u => u.WorkViewsJson, (u, json) => u.WorkViewsJson = json);
+        MapViews(app, "/api/me/work-views", Permissions.AuditViewTimes, u => u.WorkViewsJson, (u, json) => u.WorkViewsJson = json);
         MapViews(app, "/api/me/user-views", Permissions.UsersView, u => u.UserViewsJson, (u, json) => u.UserViewsJson = json);
-        MapViews(app, "/api/me/alarm-views", Permissions.ChecksView, u => u.AlarmViewsJson, (u, json) => u.AlarmViewsJson = json, any: true);
-        MapViews(app, "/api/me/package-views", Permissions.ChecksView, u => u.PackageViewsJson, (u, json) => u.PackageViewsJson = json);
+        MapViews(app, "/api/me/alarm-views", Permissions.ChecksViewAlarms, u => u.AlarmViewsJson, (u, json) => u.AlarmViewsJson = json, any: true);
+        MapViews(app, "/api/me/package-views", Permissions.ChecksViewPackages, u => u.PackageViewsJson, (u, json) => u.PackageViewsJson = json);
         Checks.AlarmPrefs.Map(app);
         return app;
     }

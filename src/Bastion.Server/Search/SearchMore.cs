@@ -22,7 +22,7 @@ internal static class SearchMore
 
     public static async Task<List<Hit>> ChecksAsync(Request s, bool alarms, bool checks, CancellationToken ct)
     {
-        var rows = await s.Services.GetRequiredService<AlarmBoard>().RowsAsync(s.Db, UserAccess.FilterDevices(s.Db.Agents, s.Access, Permissions.ChecksView), NetworkDeviceService.Filter(s.Db.NetworkDevices, s.Access, Permissions.ChecksView), _ => false, ct);
+        var rows = await s.Services.GetRequiredService<AlarmBoard>().RowsAsync(s.Db, UserAccess.FilterDevices(s.Db.Agents, s.Access, Permissions.ChecksViewAlarms), NetworkDeviceService.Filter(s.Db.NetworkDevices, s.Access, Permissions.ChecksViewAlarms), _ => false, ct);
         var found = rows.Where(r => All(s.Words, r.Name, r.SensorTitle, r.Device, r.Customer, r.Site, r.Bad ? r.Message : null))
             .OrderBy(r => r.Severity switch { "bad" => 0, "warn" => 1, _ => 2 }).ThenBy(r => r.Situation == "open" ? 0 : 1).ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(r => r.Device, StringComparer.OrdinalIgnoreCase).ToList();
         var hits = new List<Hit>();
@@ -81,7 +81,7 @@ internal static class SearchMore
 
     public static async Task<List<Hit>> FailuresAsync(Request s, CancellationToken ct)
     {
-        var devices = UserAccess.FilterDevices(s.Db.Agents.AsNoTracking(), s.Access, Permissions.SoftwareView).Where(a => a.RemovalRequestedUtc == null);
+        var devices = UserAccess.FilterDevices(s.Db.Agents.AsNoTracking(), s.Access, Permissions.SoftwareViewErrors).Where(a => a.RemovalRequestedUtc == null);
         var query = s.Db.InstallFailures.AsNoTracking().Where(f => f.FixedUtc == null).Join(devices, f => f.AgentId, a => a.Id, (f, a) => new { f.AgentId, f.Title, f.Version, f.Cause, f.AtUtc, a.Hostname, Customer = a.Site != null ? a.Site.Customer!.Name : null });
         foreach (var w in s.Words) query = query.Where(f => EF.Functions.ILike(f.Title, w.Like, "\\") || EF.Functions.ILike(f.Hostname, w.Like, "\\") || f.Customer != null && EF.Functions.ILike(f.Customer, w.Like, "\\"));
         return (await query.OrderByDescending(f => f.AtUtc).Take(s.Take).ToListAsync(ct))
@@ -96,14 +96,14 @@ internal static class SearchMore
     public static async Task<List<Hit>> FieldsAsync(Request s, CancellationToken ct)
     {
         var fields = await s.Db.CustomFields.AsNoTracking().Where(f => f.Type != "password").OrderBy(f => f.Name).ToListAsync(ct);
-        var hits = s.Access.HasGlobal(Permissions.CustomFieldsManage)
+        var hits = s.Access.HasGlobal(Permissions.CustomFieldsManageView)
             ? fields.Where(f => All(s.Words, f.Name, f.TechName)).Take(s.Take).Select(f => new Hit("field", f.Name, Sub(["Eigenes Feld", f.Description]), $"/settings/fields#find={Uri.EscapeDataString("Felder")}")).ToList() : [];
         if (!s.Single || s.Words.Count == 0) return hits;
         var byId = fields.ToDictionary(f => f.Id);
         var known = byId.Keys.ToList();
         var users = fields.Any(f => f.Type == "user") ? await CustomFieldService.UsersAsync(s.Db, ct) : new Dictionary<Guid, string>();
         var names = new Dictionary<Guid, (string Name, string Href)>();
-        if (s.Access.HasAny(Permissions.DevicesView))
+        if (s.Access.HasAny(Permissions.DevicesViewFields))
         {
             foreach (var a in await UserAccess.FilterDevices(s.Db.Agents.AsNoTracking(), s.Access, Permissions.DevicesView).Select(a => new { a.Id, a.Hostname }).ToListAsync(ct)) names[a.Id] = (a.Hostname, $"/devices/{a.Id}?tab=custom");
             foreach (var d in await NetworkDeviceService.Filter(s.Db.NetworkDevices.AsNoTracking(), s.Access).Select(d => new { d.Id, d.Name }).ToListAsync(ct)) names[d.Id] = (d.Name, $"/network-devices/{d.Id}");

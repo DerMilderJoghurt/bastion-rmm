@@ -13,6 +13,15 @@ public sealed class OutputLog(int max = 24_000)
     private bool _return;
     /// <summary>Bekommt jedes neue Stück Ausgabe, um den laufenden Schritt daraus abzulesen.</summary>
     public Action<string>? Watch { get; set; }
+    /// <summary>Werte, die niemand lesen darf, zum Beispiel Kennwörter aus eigenen Feldern. Programme wiederholen manchmal ihre Parameter.</summary>
+    public IReadOnlyList<string> Secrets { get; set; } = [];
+
+    internal static string Hide(string text, IReadOnlyList<string> secrets)
+    {
+        // Die längsten zuerst, sonst bliebe vom längeren ein Rest stehen.
+        foreach (var secret in secrets.Where(s => s.Length > 0).OrderByDescending(s => s.Length)) text = text.Replace(secret, "••••••", StringComparison.OrdinalIgnoreCase);
+        return text;
+    }
 
     public void Clear() { lock (_text) { _text.Clear(); _return = false; } }
     public void Add(string text)
@@ -48,7 +57,9 @@ public sealed class OutputLog(int max = 24_000)
     }
     public override string ToString()
     {
-        lock (_text) return string.Join('\n', _text.ToString().Split('\n').Where(l => !InstallJobs.IsSpinner(l)));
+        string text;
+        lock (_text) text = string.Join('\n', _text.ToString().Split('\n').Where(l => !InstallJobs.IsSpinner(l)));
+        return Hide(text, Secrets);
     }
 
     /// <summary>Startet ein Programm und schreibt seine Ausgabe sofort mit. Gibt Exit-Code und gesamte Ausgabe zurück.</summary>
@@ -57,7 +68,7 @@ public sealed class OutputLog(int max = 24_000)
         psi.RedirectStandardOutput = psi.RedirectStandardError = psi.RedirectStandardInput = true;
         psi.UseShellExecute = false;
         psi.CreateNoWindow = true;
-        psi.StandardOutputEncoding = psi.StandardErrorEncoding = Encoding.UTF8;
+        psi.StandardOutputEncoding = psi.StandardErrorEncoding = ConsoleText.Encoding;
         var all = new OutputLog();
         async Task Pump(StreamReader reader)
         {

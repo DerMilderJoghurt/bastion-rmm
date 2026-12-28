@@ -170,7 +170,7 @@ public class CockpitTests
 
     [Fact]
     public void BitLockerPermission_IsNotImpliedByOthers()
-        => Assert.DoesNotContain(Permissions.All, p => p.Implies.Contains(Permissions.BitLockerView) || p.Implies.Contains(Permissions.BitLockerManage));
+        => Assert.DoesNotContain(Permissions.All, p => p.Old is not ("bitlocker.view" or "bitlocker.manage") && p.Implies.Any(i => Permissions.Find(i)!.Old is "bitlocker.view" or "bitlocker.manage"));
 
     // ---- Agent ----
     [Fact]

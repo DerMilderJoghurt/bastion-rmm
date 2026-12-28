@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Einstellungen „Chat“ (ab 0.70.0): globaler Standard und Kunden mit eigener Regel.</summary>
-[RequirePermission(Permissions.SettingsManage, global: true)]
+[RequirePermission(Permissions.SettingsChatView, global: true, Change = Permissions.SettingsChat)]
 public sealed class ChatModel(BastionDbContext db, ChatRules rules, ChatService chats, LogRetention retention, InterfaceSettings interfaces, AuditLog audit, TimeProvider time) : PageModel
 {
     public sealed record CustomerRow(Guid Id, string Name, ChatRule Rule);

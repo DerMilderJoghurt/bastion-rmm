@@ -1,0 +1,23 @@
+@model Bastion.Server.Pages.Devices.DetailsModel
+@inherits TextView<TModel>
+@{
+    // Eintrag „Backup“ unter „Serverrollen“ (ab 0.102.0). Die Daten holt backup-tab.js über OnGetBackupsAsync, siehe Details.System.cs.
+    var d = Model.Device;
+}
+<div class="live-tab bk" data-backups data-fresh="own" data-base="/devices/@d.Id" data-id="@d.Id" data-name="@Data(d.Hostname)" data-install="@(Model.CanInstallSoftware ? 1 : 0)">
+    @Html.AntiForgeryToken()
+    <nav class="tabs bk-sub" aria-label="Backup">
+        <a href="/devices/@d.Id?tab=backup" data-bk-view="jobs">Jobs <span class="count-badge" hidden></span></a>
+        <a href="/devices/@d.Id?tab=backup&view=runs" data-bk-view="runs">Letzte Läufe <span class="count-badge" hidden></span></a>
+        <span class="remote-spacer"></span>
+        <span class="status" data-live-state>Lade …</span>
+        <button type="button" class="button secondary small" data-live-refresh disabled="@(!Model.Online)" data-tip="Aktuellen Stand direkt beim Gerät abfragen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Live abfragen</button>
+    </nav>
+    <div class="bk-note" data-bk-note hidden></div>
+    <div class="bk" data-bk-pane="jobs"></div>
+    <div class="bk" data-bk-pane="runs" hidden></div>
+</div>
+<script src="~/js/area-actions.js" asp-append-version="true"></script>
+<script src="~/js/area-veeam.js" asp-append-version="true"></script>
+<script src="~/js/backup-kit.js" asp-append-version="true"></script>
+<script src="~/js/backup-tab.js" asp-append-version="true"></script>

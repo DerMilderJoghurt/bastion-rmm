@@ -16,6 +16,14 @@ public static class GuestDetails
         return all.ToJsonString(JsonSerializerOptions.Web);
     }
 
+    /// <summary>Ersetzt nur diesen Eintrag. Hyper-V schreibt seine Kennungen mal groß, mal klein, es bleibt bei der vorhandenen Schreibweise.</summary>
+    public static string Put(string? known, string id, string? json)
+    {
+        var all = Read(known);
+        if (Parse(json) is { } node) all[all.FirstOrDefault(e => string.Equals(e.Key, id, StringComparison.OrdinalIgnoreCase)).Key ?? id] = node;
+        return all.ToJsonString(JsonSerializerOptions.Web);
+    }
+
     private static JsonObject Read(string? json) => Parse(json) as JsonObject ?? [];
 
     private static JsonNode? Parse(string? json)

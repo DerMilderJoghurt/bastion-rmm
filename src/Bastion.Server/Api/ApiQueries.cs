@@ -85,6 +85,9 @@ public static class ApiQueries
         var maintenance = Maintained(a, a.Site, a.Site?.Customer);
         var state = DeviceState.For(a, online, maintenance is not null || a.Site is { InSetup: true } or { Customer.InSetup: true }, now, offline.Current);
         var inherited = (await TagInheritance.LoadAsync(db, "device", [id], ct))[id];
+        var access = await users.GetAsync(ct);
+        bool may(string right) => access.Has(right, a.Site?.CustomerId);
+        var hardware = may(Permissions.DevicesViewHardware);
         return Json(new
         {
             id, name = a.Hostname, computerName = a.SystemHostname ?? a.Hostname, customer = Of(a.Site?.Customer), site = Of(a.Site), online, state = state.Key, level = Level(state.Level), stateSince = state.Since, maintenance,
@@ -94,7 +97,8 @@ public static class ApiQueries
             tags = a.Tags, inheritedTags = inherited.Select(t => new { name = t.Name, from = t.From, kind = t.Kind }), notes = a.Notes, contact = a.ContactUser is { } u ? new { id = u.Id, name = u.DisplayName.Length > 0 ? u.DisplayName : u.Username } : null,
             dependsOn = a.DependsOnId, offlineMonitoring = a.OfflineMonitoring, scheduledRestart = a.ScheduledRestartUtc, removalRequested = a.RemovalRequestedUtc, removal = Removal(a),
             agentVersion = a.AgentVersion, created = a.CreatedUtc, lastSeen = a.LastSeenUtc, lastInventory = a.LastInventoryUtc,
-            drives = Operations.Json(a.DrivesJson), network = Operations.Json(a.NetworkJson), health = Operations.Json(a.HealthJson), hardware = Operations.Json(a.HardwareJson),
+            drives = hardware ? Operations.Json(a.DrivesJson) : null, network = may(Permissions.DevicesViewNetwork) ? Operations.Json(a.NetworkJson) : null, health = hardware ? Operations.Json(a.HealthJson) : null,
+            hardware = hardware ? Operations.Json(a.HardwareJson) : null,
         });
     }
 
@@ -106,7 +110,7 @@ public static class ApiQueries
     };
 
     public static async Task<IResult> DeviceFieldsAsync(Guid id, BastionDbContext db, UserAccess users, CustomFieldService fields, CancellationToken ct)
-        => await FindAsync(db, users, id, ct) is { } a ? Json(Fields(await fields.PanelAsync("device", id, CustomFieldRules.KindOf(a), false, ct))) : Missing();
+        => await FindAsync(db, users, id, ct) is { } a && (await users.GetAsync(ct)).Has(Permissions.DevicesViewFields, a.Site?.CustomerId) ? Json(Fields(await fields.PanelAsync("device", id, CustomFieldRules.KindOf(a), false, ct))) : Missing();
 
     /// <summary>Kennwörter stehen nie dabei, nur dass eins hinterlegt ist.</summary>
     private static object Fields(CustomFieldPanel panel) => panel.Rows.Select(r => new
@@ -121,6 +125,17 @@ public static class ApiQueries
 
     public static async Task<IResult> DeviceLinksAsync(Guid id, BastionDbContext db, UserAccess users, CancellationToken ct)
         => await FindAsync(db, users, id, ct) is null ? Missing() : Json((await db.DeviceLinks.AsNoTracking().Where(l => l.AgentId == id).OrderBy(l => l.Title).ToListAsync(ct)).Select(Of));
+
+    /// <summary>Was auf dem Server läuft und sich in Bastion verwalten lässt, mit seinem Zustand. Nur, was der Benutzer dort auch ansehen darf.</summary>
+    public static async Task<IResult> ServerRolesAsync(Guid id, BastionDbContext db, UserAccess users, CancellationToken ct)
+    {
+        if (await FindAsync(db, users, id, ct) is not { } a) return Missing();
+        var access = await users.GetAsync(ct);
+        return Json((await ServerRoles.ServerRoleBook.ForAsync(db, a, p => access.Has(p, a.Site?.CustomerId), ct)).Select(r => new
+        {
+            key = r.Role.Key, title = Texts.Say(r.Role.Title), group = Texts.Say(r.Role.Group), state = r.Tone.Length > 0 ? r.Tone : r.Stand is null ? "unknown" : "ok", text = Texts.Say(r.Stand?.Text), url = $"/devices/{id}?tab={r.Role.Key}",
+        }));
+    }
 
     // ---- Netzwerkgeräte ----
     private static IQueryable<NetworkDeviceEntity> Network(BastionDbContext db, EffectiveAccess access) => NetworkDeviceService.Filter(db.NetworkDevices.AsNoTracking().Include(d => d.Customer).Include(d => d.Site), access);
@@ -149,13 +164,13 @@ public static class ApiQueries
             problem = d.Problem, lastSeen = d.LastSeenUtc, @checked = d.CheckedUtc, maintenance = Maintained(d, d.Site, d.Customer), offlineMonitoring = d.OfflineMonitoring, dependsOn = d.DependsOnId, notes = d.Notes, tags = d.Tags,
             inheritedTags = inherited.Select(t => new { name = t.Name, from = t.From, kind = t.Kind }), web = new { port = d.WebPort, scheme = d.WebScheme }, ping = d.Ping, tr064 = d.Tr064,
             // Benutzer ja, Kennwörter nie.
-            snmp = d.Snmp ? new { version = d.SnmpVersion, port = d.SnmpPort, user = d.SnmpUser } : null, ssh = d.Ssh ? new { port = d.SshPort, user = d.SshUser } : null, rest = d.Rest ? new { port = d.RestPort, tls = d.RestTls, user = d.RestUser } : null,
-            refreshed = d.RefreshedUtc, data = Operations.Json(d.DataJson),
+            snmp = d.Snmp ? new { version = d.SnmpVersion, port = d.SnmpPort, user = d.SnmpUser } : null, ssh = d.Ssh ? new { port = d.SshPort, user = d.SshUser } : null, rest = d.Rest ? new { port = d.RestPort, tls = d.RestTls, user = d.RestUser } : null, vmware = d.Vmware ? new { port = d.VmwarePort, user = d.VmwareUser } : null,
+            refreshed = d.RefreshedUtc, data = (await users.GetAsync(ct)).Has(Permissions.DevicesViewSnmp, d.CustomerId) ? Operations.Json(d.DataJson) : null,
         });
     }
 
     public static async Task<IResult> NetworkFieldsAsync(Guid id, BastionDbContext db, UserAccess users, CustomFieldService fields, CancellationToken ct)
-        => await Network(db, await users.GetAsync(ct)).AnyAsync(d => d.Id == id, ct) ? Json(Fields(await fields.PanelAsync("device", id, "network", false, ct))) : Missing();
+        => await Network(db, await users.GetAsync(ct)).Where(d => d.Id == id).Select(d => new { d.CustomerId }).FirstOrDefaultAsync(ct) is { } d && (await users.GetAsync(ct)).Has(Permissions.DevicesViewFields, d.CustomerId) ? Json(Fields(await fields.PanelAsync("device", id, "network", false, ct))) : Missing();
 
     public static async Task<IResult> NetworkLinksAsync(Guid id, BastionDbContext db, UserAccess users, CancellationToken ct)
         => await Network(db, await users.GetAsync(ct)).AnyAsync(d => d.Id == id, ct) ? Json((await db.DeviceLinks.AsNoTracking().Where(l => l.NetworkDeviceId == id).OrderBy(l => l.Title).ToListAsync(ct)).Select(Of)) : Missing();
@@ -163,30 +178,32 @@ public static class ApiQueries
     // ---- Kunden und Standorte ----
     public static async Task<IResult> CustomersAsync(string? q, string? tag, BastionDbContext db, UserAccess users, CancellationToken ct)
     {
-        var list = (IEnumerable<CustomerEntity>)await UserAccess.FilterCustomers(db.Customers.AsNoTracking().Include(c => c.Sites), await users.GetAsync(ct), Permissions.CustomersView).OrderBy(c => c.Name).ToListAsync(ct);
+        var access = await users.GetAsync(ct);
+        var list = (IEnumerable<CustomerEntity>)await UserAccess.FilterCustomers(db.Customers.AsNoTracking().Include(c => c.Sites), access, Permissions.CustomersView).OrderBy(c => c.Name).ToListAsync(ct);
         if (!string.IsNullOrWhiteSpace(tag)) list = list.Where(c => c.Tags.Contains(tag.Trim(), StringComparer.OrdinalIgnoreCase));
         if (!string.IsNullOrWhiteSpace(q)) list = list.Where(c => new[] { c.Name, c.Number, c.Matchcode, c.Email, c.Phone, c.City }.Any(v => v?.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase) == true));
         var devices = await db.Agents.Where(a => a.SiteId != null).GroupBy(a => a.Site!.CustomerId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, ct);
         return Json(list.Select(c => new
         {
             id = c.Id, name = c.Name, number = c.Number, matchcode = c.Matchcode, email = c.Email, phone = c.Phone, city = c.City, country = c.Country, tags = c.Tags, inSetup = c.InSetup, deletionRequested = c.DeletionRequestedUtc,
-            maintenance = Maintenance.Active(c, DateTimeOffset.UtcNow), devices = devices.GetValueOrDefault(c.Id), sites = c.Sites.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).Select(Of),
+            maintenance = Maintenance.Active(c, DateTimeOffset.UtcNow), devices = devices.GetValueOrDefault(c.Id), sites = c.Sites.Where(_ => access.Has(Permissions.CustomersViewSites, c.Id)).OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).Select(Of),
         }).ToList());
     }
 
-    private static async Task<bool> SeesAsync(BastionDbContext db, UserAccess users, Guid customer, CancellationToken ct)
-        => (await users.GetAsync(ct)).Has(Permissions.CustomersView, customer) && await db.Customers.AnyAsync(c => c.Id == customer, ct);
+    private static async Task<bool> SeesAsync(BastionDbContext db, UserAccess users, Guid customer, CancellationToken ct, string right = Permissions.CustomersView)
+        => (await users.GetAsync(ct)).Has(right, customer) && await db.Customers.AnyAsync(c => c.Id == customer, ct);
 
     public static async Task<IResult> CustomerAsync(Guid id, BastionDbContext db, UserAccess users, CancellationToken ct)
     {
         if (!await SeesAsync(db, users, id, ct)) return Missing();
         var c = await db.Customers.AsNoTracking().Include(x => x.Sites).FirstAsync(x => x.Id == id, ct);
-        var contacts = await db.CustomerContacts.AsNoTracking().Where(x => x.CustomerId == id).OrderBy(x => x.Name).ToListAsync(ct);
+        var access = await users.GetAsync(ct);
+        var contacts = !access.Has(Permissions.CustomersViewContacts, id) ? [] : await db.CustomerContacts.AsNoTracking().Where(x => x.CustomerId == id).OrderBy(x => x.Name).ToListAsync(ct);
         var links = await db.CustomerLinks.AsNoTracking().Where(x => x.CustomerId == id).OrderBy(x => x.Title).ToListAsync(ct);
         return Json(new
         {
             id, name = c.Name, number = c.Number, matchcode = c.Matchcode, email = c.Email, phone = c.Phone, website = c.Website, street = c.Street, zip = c.Zip, city = c.City, country = c.Country, notes = c.Notes, tags = c.Tags,
-            inheritedTags = c.InheritedTags, inSetup = c.InSetup, deletionRequested = c.DeletionRequestedUtc, maintenance = Maintained(c, null, null), created = c.CreatedUtc, updated = c.UpdatedUtc, company = Operations.Json(c.CompanyJson), sites = c.Sites.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).Select(Site),
+            inheritedTags = c.InheritedTags, inSetup = c.InSetup, deletionRequested = c.DeletionRequestedUtc, maintenance = Maintained(c, null, null), created = c.CreatedUtc, updated = c.UpdatedUtc, company = Operations.Json(c.CompanyJson), sites = c.Sites.Where(_ => access.Has(Permissions.CustomersViewSites, id)).OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).Select(Site),
             contacts = contacts.Select(Contact), links = links.Select(Of),
         });
     }
@@ -200,7 +217,7 @@ public static class ApiQueries
 
     public static async Task<IResult> SitesAsync(Guid? customer, BastionDbContext db, UserAccess users, CancellationToken ct)
     {
-        var allowed = (await users.GetAsync(ct)).CustomerIds(Permissions.CustomersView);
+        var allowed = (await users.GetAsync(ct)).CustomerIds(Permissions.CustomersViewSites);
         var query = db.Sites.AsNoTracking().Include(s => s.Customer).AsQueryable();
         if (allowed is not null) { var ids = allowed.ToList(); query = query.Where(s => ids.Contains(s.CustomerId)); }
         if (customer is not null) query = query.Where(s => s.CustomerId == customer);
@@ -209,8 +226,8 @@ public static class ApiQueries
 
     public static async Task<IResult> SiteAsync(Guid id, BastionDbContext db, UserAccess users, CancellationToken ct)
     {
-        if (await db.Sites.AsNoTracking().Include(s => s.Customer).FirstOrDefaultAsync(s => s.Id == id, ct) is not { } s || !await SeesAsync(db, users, s.CustomerId, ct)) return Missing();
-        var contacts = await db.CustomerContacts.AsNoTracking().Where(x => x.SiteId == id).OrderBy(x => x.Name).ToListAsync(ct);
+        if (await db.Sites.AsNoTracking().Include(s => s.Customer).FirstOrDefaultAsync(s => s.Id == id, ct) is not { } s || !await SeesAsync(db, users, s.CustomerId, ct, Permissions.CustomersViewSites)) return Missing();
+        var contacts = !(await users.GetAsync(ct)).Has(Permissions.CustomersViewContacts, s.CustomerId) ? [] : await db.CustomerContacts.AsNoTracking().Where(x => x.SiteId == id).OrderBy(x => x.Name).ToListAsync(ct);
         var site = Site(s);
         foreach (var (name, value) in JsonSerializer.SerializeToNode(new { notes = s.Notes, maintenance = Maintained(s, null, s.Customer), contacts = contacts.Select(Contact), created = s.CreatedUtc }, JsonSerializerOptions.Web)!.AsObject()) site[name] = value?.DeepClone();
         return Json(site);
@@ -220,7 +237,7 @@ public static class ApiQueries
         => await SeesAsync(db, users, id, ct) ? Json(Fields(await fields.PanelAsync("customer", id, "customer", false, ct))) : Missing();
 
     public static async Task<IResult> SiteFieldsAsync(Guid id, BastionDbContext db, UserAccess users, CustomFieldService fields, CancellationToken ct)
-        => await db.Sites.AsNoTracking().FirstOrDefaultAsync(s => s.Id == id, ct) is { } site && await SeesAsync(db, users, site.CustomerId, ct) ? Json(Fields(await fields.PanelAsync("site", id, "site", false, ct))) : Missing();
+        => await db.Sites.AsNoTracking().FirstOrDefaultAsync(s => s.Id == id, ct) is { } site && await SeesAsync(db, users, site.CustomerId, ct, Permissions.CustomersViewSites) ? Json(Fields(await fields.PanelAsync("site", id, "site", false, ct))) : Missing();
 
     // ---- Zugang ----
     public static async Task<IResult> MeAsync(HttpContext http, BastionDbContext db, UserAccess users, CancellationToken ct)
@@ -234,18 +251,22 @@ public static class ApiQueries
         });
     }
 
-    public static IResult PermissionList() => Json(Permissions.All.Select(p => new { key = p.Key, label = Texts.Say(p.Label), area = Texts.Say(p.Area), description = Texts.Say(p.Description), perCustomer = p.CustomerScoped }));
+    public static IResult PermissionList() => Json(Permissions.All.Select(p => new
+    {
+        key = p.Key, label = Texts.Say(p.Label), area = Texts.Say(p.Area), topic = Texts.Say(p.Topic), level = p.Level switch { PermissionLevel.View => "view", PermissionLevel.Use => "use", _ => "change" },
+        dangerous = p.Danger, perCustomer = p.CustomerScoped, implies = p.Implies, formerly = p.Old,
+    }));
 
     // ---- API-Keys ----
-    private static async Task<bool> MayKeysAsync(UserAccess users, CancellationToken ct) => (await users.GetAsync(ct)).HasGlobal(Permissions.ApiManage);
+    private static async Task<bool> MayAsync(UserAccess users, string right, CancellationToken ct) => (await users.GetAsync(ct)).HasGlobal(right);
     private static IResult Denied() => Results.Json(new { ok = false, error = Texts.Say(ApiRunner.Denied) }, statusCode: StatusCodes.Status403Forbidden);
     private static IResult Result(string? error, object? done = null) => error is null ? Json(done ?? new { ok = true }) : Results.Json(new { ok = false, error = Texts.Say(error) }, statusCode: StatusCodes.Status400BadRequest);
 
-    public static async Task<IResult> KeysAsync(ApiKeys keys, UserAccess users, CancellationToken ct) => await MayKeysAsync(users, ct) ? Json(await keys.ListAsync(ct)) : Denied();
+    public static async Task<IResult> KeysAsync(ApiKeys keys, UserAccess users, CancellationToken ct) => await MayAsync(users, Permissions.ApiManageKeysView, ct) ? Json(await keys.ListAsync(ct)) : Denied();
 
     public static async Task<IResult> CreateKeyAsync([FromBody] ApiKeyInput input, ApiKeys keys, UserAccess users, CancellationToken ct)
     {
-        if (!await MayKeysAsync(users, ct)) return Denied();
+        if (!await MayAsync(users, Permissions.ApiManageKeys, ct)) return Denied();
         var (key, secret, error) = await keys.CreateAsync(input, ct);
         return Result(error, new { ok = true, id = key?.Id, key = secret });
     }
@@ -253,7 +274,7 @@ public static class ApiQueries
     /// <summary>Was der Aufruf nicht nennt, bleibt. Sonst hübe ein neuer Name still die erlaubten Adressen und das Ablaufdatum auf.</summary>
     public static async Task<IResult> UpdateKeyAsync(Guid id, [FromBody] ApiKeyInput input, HttpContext http, ApiKeys keys, UserAccess users, CancellationToken ct)
     {
-        if (!await MayKeysAsync(users, ct)) return Denied();
+        if (!await MayAsync(users, Permissions.ApiManageKeys, ct)) return Denied();
         if (await keys.FindAsync(id, ct) is not { } key) return Missing();
         http.Request.Body.Position = 0;
         var sent = (await JsonNode.ParseAsync(http.Request.Body, cancellationToken: ct) as JsonObject)?.Select(f => f.Key).ToHashSet(StringComparer.OrdinalIgnoreCase) ?? [];
@@ -264,21 +285,21 @@ public static class ApiQueries
     }
 
     public static async Task<IResult> RevokeKeyAsync(Guid id, ApiKeys keys, UserAccess users, CancellationToken ct)
-        => !await MayKeysAsync(users, ct) ? Denied() : await keys.FindAsync(id, ct) is { } key ? Result(await keys.RevokeAsync(key, ct)) : Missing();
+        => !await MayAsync(users, Permissions.ApiManageKeysRevoke, ct) ? Denied() : await keys.FindAsync(id, ct) is { } key ? Result(await keys.RevokeAsync(key, ct)) : Missing();
 
     public static async Task<IResult> DeleteKeyAsync(Guid id, ApiKeys keys, UserAccess users, CancellationToken ct)
-        => !await MayKeysAsync(users, ct) ? Denied() : await keys.FindAsync(id, ct) is { } key ? Result(await keys.DeleteAsync(key, ct)) : Missing();
+        => !await MayAsync(users, Permissions.ApiManageKeysRevoke, ct) ? Denied() : await keys.FindAsync(id, ct) is { } key ? Result(await keys.DeleteAsync(key, ct)) : Missing();
 
-    public static async Task<IResult> ProgramsAsync(McpConnections connections, UserAccess users, CancellationToken ct) => await MayKeysAsync(users, ct) ? Json(await connections.ListAsync(ct)) : Denied();
+    public static async Task<IResult> ProgramsAsync(McpConnections connections, UserAccess users, CancellationToken ct) => await MayAsync(users, Permissions.ApiManageMcpView, ct) ? Json(await connections.ListAsync(ct)) : Denied();
 
     public sealed record ProgramNameInput(string? Name);
 
     public static async Task<IResult> RenameProgramAsync(Guid id, [FromBody] ProgramNameInput input, McpConnections connections, UserAccess users, CancellationToken ct)
-        => !await MayKeysAsync(users, ct) ? Denied() : await connections.FindAsync(id, ct) is { } connection ? Result(await connections.RenameAsync(connection, input.Name, ct)) : Missing();
+        => !await MayAsync(users, Permissions.ApiManageMcpManage, ct) ? Denied() : await connections.FindAsync(id, ct) is { } connection ? Result(await connections.RenameAsync(connection, input.Name, ct)) : Missing();
 
     public static async Task<IResult> DisconnectProgramAsync(Guid id, McpConnections connections, UserAccess users, CancellationToken ct)
     {
-        if (!await MayKeysAsync(users, ct)) return Denied();
+        if (!await MayAsync(users, Permissions.ApiManageMcpManage, ct)) return Denied();
         if (await connections.FindAsync(id, ct) is not { } connection) return Missing();
         await connections.DisconnectAsync(connection, ct);
         return Result(null);

@@ -23,6 +23,7 @@ public static class QueueRules
             AgentActions.UpdateAction => op is "scan" or "install" or "extra" or "appinstall" or "appupgrade" or Reinstall.Op or "appuninstall" or "sourceinstall" or "wingetinstall" or "brewinstall",
             AgentActions.SoftwareUninstall or AgentActions.TimeZone => true,
             AgentActions.SystemAction => SystemOps.Find(args)?.Queue == true,
+            AgentActions.RoleAction => ServerServices.Find(args.GetValueOrDefault("service"))?.Op(op) is { Later: true } role && role.Fields.All(f => f.Type != "secret"),
             _ => false,
         };
     }

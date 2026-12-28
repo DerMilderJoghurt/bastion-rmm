@@ -30,34 +30,34 @@ public sealed record SettingEntry(string Title, string Path, string Control, str
 
 /// <summary>Alle Einstellungen, die die Suche kennt. Ein Test prüft, dass es die Ziele auf den Seiten gibt.</summary>
 public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inventory, InventorySync sync, PublicIpSettings publicIp, RebootRules reboots, LogRetention retention, AgentLogs agentLogs, VulnFeeds feeds, VulnScans scans, ScanPlans plans,
-    InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, Sensors.SensorUpdates sensorUpdates, ToolUpdates toolUpdates, SignOutSettings signOut, TwoFactorSettings twoFactor, LoginRules login, AccessGuard guard, ProxySettings proxies, Notifications.Notifier notifier, Branding.BrandSettings brand, Queue.QueueSettings queue, Geo.GeoData geo, Background.ToolSettings tools, AutomaticReturn returns, Api.McpRules mcp, Checks.StartDelay startDelay)
+    InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, Sensors.SensorUpdates sensorUpdates, ToolUpdates toolUpdates, SignOutSettings signOut, TwoFactorSettings twoFactor, LoginRules login, AccessGuard guard, ProxySettings proxies, Notifications.Notifier notifier, Branding.BrandSettings brand, Queue.QueueSettings queue, Geo.GeoData geo, Background.ToolSettings tools, AutomaticReturn returns, Api.McpRules mcp, Checks.StartDelay startDelay, Defender.DefenderRules defender, OwnPackages.OwnSettings own, Packages.CatalogPlan catalogs)
 {
     private static string Minutes(TimeSpan time) => $"{(int)time.TotalMinutes} Minuten";
     private static string Access(string value) => value switch { RemoteRule.Unattended => "Ohne Abfrage", RemoteRule.Ask => "Mit Abfrage", _ => "Aus" };
     private static string Every(int days) => days == 0 ? "Nie" : days == 1 ? "Täglich" : string.Create(CultureInfo.InvariantCulture, $"Alle {days} Tage");
 
-    public IReadOnlyList<SettingEntry> All { get; } = Build(offline, inventory, sync, publicIp, reboots, retention, agentLogs, feeds, scans, plans, interfaces, passwords, chat, groups, remote, rustDesk, rustDeskVersions, rollout, sensorUpdates, toolUpdates, signOut, twoFactor, login, guard, proxies, notifier, brand, queue, geo, tools, returns, mcp, startDelay);
+    public IReadOnlyList<SettingEntry> All { get; } = Build(offline, inventory, sync, publicIp, reboots, retention, agentLogs, feeds, scans, plans, interfaces, passwords, chat, groups, remote, rustDesk, rustDeskVersions, rollout, sensorUpdates, toolUpdates, signOut, twoFactor, login, guard, proxies, notifier, brand, queue, geo, tools, returns, mcp, startDelay, defender, own, catalogs);
 
     private static List<SettingEntry> Build(OfflineSettings offline, InventorySettings inventory, InventorySync sync, PublicIpSettings publicIp, RebootRules reboots, LogRetention retention, AgentLogs agentLogs, VulnFeeds feeds, VulnScans scans, ScanPlans plans,
-        InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, Sensors.SensorUpdates sensorUpdates, ToolUpdates toolUpdates, SignOutSettings signOut, TwoFactorSettings twoFactor, LoginRules login, AccessGuard guard, ProxySettings proxies, Notifications.Notifier notifier, Branding.BrandSettings brand, Queue.QueueSettings queue, Geo.GeoData geo, Background.ToolSettings tools, AutomaticReturn returns, Api.McpRules mcp, Checks.StartDelay startDelay)
+        InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, Sensors.SensorUpdates sensorUpdates, ToolUpdates toolUpdates, SignOutSettings signOut, TwoFactorSettings twoFactor, LoginRules login, AccessGuard guard, ProxySettings proxies, Notifications.Notifier notifier, Branding.BrandSettings brand, Queue.QueueSettings queue, Geo.GeoData geo, Background.ToolSettings tools, AutomaticReturn returns, Api.McpRules mcp, Checks.StartDelay startDelay, Defender.DefenderRules defender, OwnPackages.OwnSettings own, Packages.CatalogPlan catalogs)
     {
         var list = new List<SettingEntry>();
         void Page(string path, string permission, params (string Title, string Control, string Words, Func<object?>? Value)[] entries)
             => list.AddRange(entries.Select(e => new SettingEntry(e.Title, path, e.Control, permission, e.Words, e.Value)));
 
-        Page("/settings/branding", Permissions.SettingsManage,
+        Page("/settings/branding", Permissions.SettingsBrandingView,
             ("Name der Weboberfläche", "name", "Firma Titel Browser-Tab White Label eigene Marke", () => brand.Name),
             ("Akzentfarbe", "color", "Farbe Design Firmenfarbe White Label", () => brand.Texts.Color is { Length: > 0 } color ? color.ToUpperInvariant() : "Bastion"),
             ("Hintergrund im dunklen Design", "backDark", "Hintergrundfarbe Farbe Design White Label dunkel Dark Mode", () => brand.Texts.BackDark is { Length: > 0 } color ? color.ToUpperInvariant() : "Bastion"),
             ("Hintergrund im hellen Design", "backLight", "Hintergrundfarbe Farbe Design White Label hell Light Mode", () => brand.Texts.BackLight is { Length: > 0 } color ? color.ToUpperInvariant() : "Bastion"),
             ("Eigenes Logo", "Logo", "Firmenlogo Symbol Favicon Bild hochladen White Label", null));
-        Page("/settings/branding?tab=agent", Permissions.SettingsManage,
+        Page("/settings/branding?tab=agent", Permissions.SettingsBrandingView,
             ("Titel des Agent-Fensters", "agentTitle", "Fenstertitel Name Tooltip Verknüpfung", () => brand.Texts.AgentTitle is { Length: > 0 } title ? title : Branding.BrandSettings.DefaultAgentTitle),
             ("Symbol neben der Uhr", "Symbol neben der Uhr", "Tray Taskleiste Icon Agent eigenes Logo", null));
-        Page("/settings/branding?tab=login", Permissions.SettingsManage,
+        Page("/settings/branding?tab=login", Permissions.SettingsBrandingView,
             ("Bild der Anmeldeseite", "Vorschau", "Hintergrundbild Login", null),
             ("Deckkraft des Anmeldefensters", "opacity", "Login durchsichtig Transparenz", () => $"{brand.Texts.Opacity} %"));
-        Page("/settings/language", Permissions.SettingsManage,
+        Page("/settings/language", Permissions.SettingsLanguageView,
             ("Zeitzone", "timezone", "Uhrzeit Datum", () => ServerTimeZone.Current.Replace('_', ' ')),
             ("Sprache der Weboberfläche", "language", "Language English Englisch Deutsch Übersetzung", null),
             ("Datum und Uhrzeit", "dates", "Format Schreibweise Datumsformat Zeitformat", null),
@@ -65,9 +65,9 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Abweichende Zeitzone für Zeitpläne", "Abweichende Zeitzone für Zeitpläne", "Kunde Standort Gerät Uhrzeit", null));
         Page(SettingsMenu.Users, Permissions.UsersView,
             ("Benutzer anlegen und bearbeiten", "Benutzer", "Konten Konto Techniker Rolle vergeben Kennwort Passwort zurücksetzen", null));
-        Page(SettingsMenu.Logins, Permissions.UsersView,
+        Page(SettingsMenu.Logins, Permissions.UsersViewLogins,
             ("Anmeldungen und Fehlversuche", "Anmeldungen", "Login Protokoll IP-Adresse bestätigen", null));
-        Page("/settings/signin", Permissions.SettingsManage,
+        Page("/settings/signin", Permissions.SettingsSigninView,
             ("Abmelden, wenn der Browser geschlossen wird", "close", "Automatisch abmelden Sitzung Tab", () => signOut.Current.Close),
             ("Abmelden, wenn der PC gesperrt wird", "lockPc", "Automatisch abmelden Sitzung Bildschirmsperre", () => signOut.Current.Lock),
             ("Abmelden ohne Eingabe nach", "minutes", "Automatisch abmelden Sitzung Zeit Inaktivität unbegrenzt", () => signOut.Current.TimeText),
@@ -78,7 +78,7 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Fehlgeschlagene Anmeldungen melden", "alerts", "Nachricht Telegram E-Mail Webhook Alarm Sperre", () => login.Current.Alerts switch { LoginRules.AlertsOff => "Nichts", LoginRules.AlertsLocks => "Nur Sperren", _ => "Fehlversuche und Sperren" }),
             ("Öffentliche Adresse für Passkeys", "address", "WebAuthn Domain RP-ID", () => login.Current.Address.Length > 0 ? login.Current.Address : "Automatisch"),
             ("In andere Seiten einbetten", "embed", "iframe Rahmen Dashboard Clickjacking", () => login.Current.Embed.Length > 0));
-        Page("/settings/access", Permissions.SettingsManage,
+        Page("/settings/access", Permissions.SettingsAccessView,
             ("Aus welchen Ländern man Zugriff hat", "countryMode", "Länderregel Land GeoIP Länder sperren erlauben Geoblocking", () => guard.Rules.CountryMode switch { AccessRules.Allow => "Nur bestimmte", AccessRules.Block => "Außer bestimmten", _ => "Alle" }),
             ("Erlaubt-Liste für Adressen", "allowList", "IP Whitelist Allowlist Ausnahme DynDNS Hostname", () => $"{AccessRules.Lines(guard.Rules.AllowList).Count()} Einträge"),
             ("Nur Adressen aus der Erlaubt-Liste zulassen", "onlyAllowed", "IP Whitelist Allowlist", () => guard.Rules.OnlyAllowed),
@@ -86,51 +86,62 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Sperrliste für Adressen", "Sperrliste", "IP Blacklist Blocklist sperren aufheben", () => $"{guard.Blocks.Count} gesperrt"),
             ("Reverse Proxy vertrauen", "proxyList", "Caddy nginx Traefik X-Forwarded-For vertraute Proxys Adresse", () => proxies.Any),
             ("Länder-Datenbank automatisch laden", "auto", "GeoIP DB-IP Zeitplan aktualisieren Uhrzeit", () => geo.Timing.Auto));
-        Page("/settings/api", Permissions.ApiManage,
+        Page("/settings/api", Permissions.Any.ApiManage,
             ("API-Keys", "API-Keys", "Schlüssel Token REST Schnittstelle Zugang n8n Home Assistant Skript Automatisierung", null),
             ("Swagger", "REST-API", "REST Schnittstelle OpenAPI Dokumentation openapi.json", null),
             ("KI-Assistenten verbinden", "MCP-Server", "MCP Claude ChatGPT Cursor KI AI Assistent Connector Model Context Protocol", null),
             ("KI-Programme über die Anmeldung verbinden", "Verbundene Programme", "OAuth Claude ChatGPT Gemini Zugriff trennen umbenennen Name erlauben Connector ohne Plan ändern", () => mcp.Current.On));
-        Page("/settings/notifications", Permissions.SettingsManage,
+        Page("/settings/notifications", Permissions.SettingsNotificationsView,
             ("Über Telegram benachrichtigen", "telegram", "Bot Token Chat Nachricht", () => notifier.Settings.Telegram),
             ("Per E-Mail benachrichtigen", "mail", "SMTP Mailserver Nachricht", () => notifier.Settings.Mail),
             ("Per Webhook benachrichtigen", "webhook", "Slack Discord Mattermost n8n Teams JSON", () => notifier.Settings.Webhook));
-        Page("/settings/monitoring?tab=services", Permissions.SettingsManage,
+        Page("/settings/monitoring?tab=services", Permissions.SettingsMonitoringView,
             ("Dienste vom Dienste-Check ausnehmen", "entries", "Ausgenommene Dienste ignorieren Windows-Dienst", null));
-        Page("/settings/monitoring?tab=availability", Permissions.SettingsManage,
+        Page("/settings/monitoring?tab=availability", Permissions.SettingsMonitoringView,
             ("Verfügbarkeit von Workstations und Notebooks anzeigen", "showAvailability", "Arbeitszeit Betriebsrat Datenschutz Verlauf ausblenden", null),
             ("Zeitraum der Verfügbarkeit", "hours", "Zeitstrahl Zeitleiste Stunden Tage Verlauf Prozent", null));
-        Page("/settings/map", Permissions.SettingsManage,
+        Page("/settings/map", Permissions.SettingsMapView,
             ("Ort über die Adresse bestimmen", "address", "karte postleitzahl plz standort", () => geo.Rules.Address), ("Ort über die öffentliche IP bestimmen", "ip", "karte geoip ungefähr", () => geo.Rules.Ip),
             ("Notebooks unterwegs", "roaming", "karte ort laptop mobil", () => geo.Rules.Roaming), ("Straßen von OpenStreetMap", "streets", "karte straßenkarte osm", () => geo.Rules.Streets), ("Internetanbieter zur öffentlichen IP zeigen", "provider", "isp provider asn telekom netz", () => geo.Rules.Provider), ("Ortsdatenbank", "Ortsdatenbank", "karte dbip geonames postleitzahlen aktualisieren", null));
-        Page("/settings/network", Permissions.SettingsManage,
+        Page("/settings/network", Permissions.SettingsNetworkView,
             ("Gerätekategorien", "Gerätekategorien", "Netzwerkgeräte Gerätetyp Symbol Farbe Icon", null));
-        Page("/settings/network?tab=ports", Permissions.SettingsManage,
+        Page("/settings/network?tab=ports", Permissions.SettingsNetworkView,
             ("Ports für den Netzwerkscan", "ports", "Netzwerk scannen", null));
-        Page("/settings/monitoring", Permissions.SettingsManage,
+        Page("/settings/monitoring", Permissions.SettingsMonitoringView,
             ("Gerät offline: Warnung nach", "warn", "Alarm Frist", () => Minutes(offline.Current.WarnAfter)),
             ("Gerät offline: Störung nach", "fault", "Alarm Frist", () => Minutes(offline.Current.FaultAfter)),
             ("Neustart ausstehend: was zählt", "reasons", "Reboot", () => $"{RebootRules.All.Count - reboots.Ignored.Count} von {RebootRules.All.Count}"));
-        Page("/settings/inventory", Permissions.SettingsManage,
+        Page("/settings/inventory", Permissions.SettingsInventoryView,
             ("Inventar melden", "minutes", "Inventarisierung Intervall", () => InventorySettings.Text(inventory.Minutes)),
             ("Voller Inventar-Abgleich", "full", "Inventarisierung Delta Änderungen vollständig Uhrzeit nachholen", () => sync.Plan.Text),
             ("Öffentliche IP im Internet abfragen", "on", "Adresse", () => publicIp.Enabled),
             ("Vorgemerkte Aufträge verfallen nach", "days", "Offline Warteschlange nachholen später ausführen", () => Queue.QueueSettings.DaysText(queue.Days)),
             ("Alten Eintrag nach Neuinstallation automatisch übernehmen", "Agent neu installiert", "Agent deinstalliert neu installiert wiedererkennen Gerät früherer Eintrag doppelt", () => returns.Enabled));
-        Page("/settings/vulnerabilities", Permissions.SettingsManage,
+        Page("/settings/vulnerabilities", Permissions.SettingsVulnerabilitiesView,
             ("Schwachstellen-Daten laden", "on", "CVE Sicherheit", () => feeds.Enabled),
             ("Nach neuen CVEs suchen", "hours", "Schwachstellen Sicherheit Intervall", () => VulnFeeds.HoursText(feeds.Hours)),
             ("Geräte auf Schwachstellen scannen", "every", "Schwachstellenscan Sicherheit CVE täglich Häufigkeit Intervall Zeitplan Zeitfenster feste Uhrzeit nachholen nachts", () => plans.Global.Text),
             ("Programme ohne Installation und Setup-Dateien suchen", "files", "Schwachstellenscan Schwachstellen portable Ordner", () => scans.Files),
             ("Gleichzeitige Scans", "parallel", "Schwachstellenscan Schwachstellen Anzahl", () => scans.Parallel.ToString(CultureInfo.InvariantCulture)));
-        Page("/settings/data", Permissions.SettingsManage,
+        Page("/settings/data", Permissions.SettingsDataView,
             [.. LogRetention.Areas.Select(a => ($"{a.Label} aufbewahren", $"days[{a.Key}]", "Aufbewahrung Frist löschen Verlauf", (Func<object?>?)(() => LogRetention.Text(retention.Days(a.Key))))),
             ("Speicherplatz", "Speicherplatz", "Datenbank Volume Größe", null),
             ("Agent-Logs auf dem Server speichern", "logs", "Protokoll Agent offline", () => agentLogs.On),
             ("Agent-Logs: höchstens je Gerät", "size", "Protokoll Größe Speicherplatz", () => $"{agentLogs.MegaBytes} MB")]);
-        Page("/security", Permissions.SettingsManage,
+        Page("/settings/package-storage", Permissions.SettingsStorageView,
+            ("Speicherorte für eigene Pakete", "Speicherorte", "Paketspeicher S3 SMB NFS SFTP FTPS WebDAV NAS Cloud lokal umziehen", null),
+            ("Größte Datei eigener Pakete", "maxFile", "Paketspeicher Upload Grenze Installationsdatei", () => $"{own.Limits.MaxFile} GB"),
+            ("Platz für Pakete im lokalen Speicher", "localMax", "Paketspeicher Grenze Speicherplatz", () => own.Limits.LocalMax == 0 ? "Unbegrenzt" : $"{own.Limits.LocalMax} GB"),
+            ("Freier Platz, der immer bleibt", "keepFree", "Paketspeicher Speicherplatz Reserve", () => $"{own.Limits.KeepFree} GB"),
+            ("Alte Versionen eigener Pakete löschen", "keepDays", "Paketspeicher Aufbewahrung aufräumen", () => own.Limits.KeepDays == 0 ? "Nie" : LogRetention.Text(own.Limits.KeepDays)),
+            ("Letzte Versionen eigener Pakete behalten", "keepVersions", "Paketspeicher Aufbewahrung aufräumen Anzahl", () => own.Limits.KeepVersions == 1 ? "Nur die neueste" : $"Die letzten {own.Limits.KeepVersions}"),
+            ("Gleichzeitige Downloads eigener Pakete", "downloads", "Paketspeicher Geräte laden Bandbreite Leitung", () => own.Limits.Downloads == 0 ? "Unbegrenzt" : own.Limits.Downloads.ToString(CultureInfo.InvariantCulture)),
+            ("Zwischenspeicher für eigene Pakete", "cache", "Paketspeicher Cache Server", () => own.Limits.Cache == 0 ? "Aus" : $"{own.Limits.Cache} GB"));
+        Page("/security", Permissions.SettingsVulnerabilitiesView,
             ("Ordner beim Schwachstellen-Scan ignorieren", "#vorgaben", "Schwachstellenscan ausnehmen Ausnahme Pfad überspringen", null));
-        Page("/settings/agent-interface", Permissions.SettingsManage,
+        Page("/security/defender", Permissions.ServicesViewDefender,
+            [.. Shared.Contracts.DefenderSettings.All.Where(s => s.Group != "asr").Select(s => ($"Windows Defender: {s.Title}", "#konfiguration", $"Virenscanner Virenschutz Antivirus Microsoft {s.Name}", (Func<object?>?)(() => defender.Global.Values.TryGetValue(s.Key, out var v) ? s.Say(v) : "Nicht vorgegeben")))]);
+        Page("/settings/agent-interface", Permissions.SettingsAgentuiView,
             ("Agent-Fenster anzeigen", "enabled", "Symbol Taskleiste Benutzer", () => interfaces.Global.Enabled),
             ("Agent-Fenster auch auf Servern", "servers", "", () => interfaces.Global.Servers),
             ("Agent-Fenster auf Terminalservern", "terminals", "RDS", () => interfaces.Global.Terminals),
@@ -139,7 +150,7 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Verknüpfung zum Agent-Fenster im Startmenü", "startMenu", "Agent-Oberfläche Symbol Windows", () => interfaces.Global.StartMenu),
             ("Benutzer dürfen System-Updates installieren", "userUpdates", "Windows Updates", () => interfaces.Global.UserUpdates),
             ("Sichtbare Bereiche im Agent-Fenster", "sections", "Reihenfolge", () => $"{interfaces.Global.Sections.Count} von {Shared.Contracts.InterfaceSections.All.Count}"));
-        Page("/settings/admin-passwords", Permissions.SettingsManage,
+        Page("/settings/admin-passwords", Permissions.SettingsPasswordsView,
             ("Admin-Kennwörter verwalten", "enabled", "Passwort Passwörter LAPS lokaler Administrator", () => passwords.Global.Enabled),
             ("Konto für Admin-Kennwörter", "mode", "Passwort bastion-admin Administrator", () => passwords.Global.AccountText),
             ("Admin-Kennwörter regelmäßig wechseln", "days", "Passwort rotieren", () => Every(passwords.Global.Days)),
@@ -149,9 +160,9 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Admin-Konto nur bei Bedarf aktiv", "onDemand", "deaktivieren freigeben bastion-admin", () => passwords.Global.OnDemand),
             ("Admin-Konto ohne Verbindung freigeben", "offlineMinutes", "Notfall offline", () => passwords.Global.OfflineMinutes == 0 ? "Nie" : $"Nach {PasswordRule.MinutesText(passwords.Global.OfflineMinutes)}"),
             ("Länge der Admin-Kennwörter", "length", "Passwort Zeichen", () => $"{passwords.Global.Length} Zeichen"));
-        Page("/infrastructure/groups", Permissions.LocalGroupsManage,
+        Page("/infrastructure/groups", Permissions.LocalGroupsManageView,
             ("Wer lokaler Administrator oder Benutzer sein darf", "#regeln", "Administratoren Benutzer Gruppe Mitglieder Admin-Rechte entziehen", () => groups.Global.ModeText));
-        Page("/settings/chat", Permissions.SettingsManage,
+        Page("/settings/chat", Permissions.SettingsChatView,
             ("Chat verwenden", "enabled", "Nachrichten Benutzer schreiben", () => chat.Global.Enabled),
             ("Benutzer dürfen selbst schreiben", "selfWrite", "Chat Nachrichten", () => chat.Global.SelfWrite),
             ("Chat auf Terminalservern", "terminals", "RDS", () => chat.Global.Terminals),
@@ -162,20 +173,20 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Rückmeldung an den Benutzer bei „Erledigt“ im Chat", "doneNotice", "Chat abgeschlossen fertig Nachricht", () => chat.Global.DoneNotice),
             ("Benutzer dürfen im Chat Dateien schicken", "userFiles", "Bilder Anhang Anhänge", () => chat.Global.UserFiles),
             ("Größte Datei im Chat", "fileMb", "Bilder Anhang Megabyte", () => $"{chat.Global.FileMb} MB"));
-        Page("/settings/sensors", Permissions.SettingsManage,
+        Page("/settings/sensors", Permissions.SettingsSensorsView,
             ("Sensor-Updates automatisch installieren", "automatic", "Freigabe verteilen Autoupdate Sensoren", () => sensorUpdates.Settings.Order.Automatic),
             ("Reihenfolge der Sensor-Updates", "Reihenfolge", "Testgeräte Wartezeit Stufen Zuweisung", null),
             ("Paketquelle für Sensor-Updates", "Paketquelle", "GitHub Repository suchen Intervall", null),
             ("Sensoren für die Überwachung", "Verfügbare Sensoren", "Sensor Katalog Versionen Checks Monitoring Ping hochladen freigeben Testgeräte GitHub", null),
             ("Eigene Standardwerte je Sensor", "Verfügbare Sensoren", "Vorgabe Default Grenzwerte Takt Intervall Check neue Checks", null));
-        Page("/settings/sensors?tab=ausfuehrung", Permissions.SettingsManage,
+        Page("/settings/sensors?tab=ausfuehrung", Permissions.SettingsSensorsView,
             ("Checks nach dem Gerätestart ausführen", "minutes", "Wartezeit Neustart Hochfahren Booten Verzögerung Dienste warten Minuten später Karenzzeit reboot restart boot startup delay", () => Checks.StartDelay.Text(startDelay.Minutes)));
         Page("/settings/checks", Permissions.ChecksView,
             ("Alle Checks mit Verwendung", "Alle Checks", "Monitoring Überwachung Übersicht Geräte Pakete wo verwendet", null),
             ("Papierkorb für gelöschte Checks", "#papierkorb", "wiederherstellen zurückholen gelöscht endgültig löschen Check", null));
-        Page("/settings/mibs", Permissions.SettingsManage, ("MIB-Dateien für Netzwerkgeräte", "Hochgeladene MIBs", "SNMP OID Namen Werte Hersteller hochladen Symbole", null),
+        Page("/settings/mibs", Permissions.SettingsMibsView, ("MIB-Dateien für Netzwerkgeräte", "Hochgeladene MIBs", "SNMP OID Namen Werte Hersteller hochladen Symbole", null),
             ("MIBs der Hersteller herunterladen", "MIBs der Hersteller", "SNMP Link Download Synology QNAP Cisco", null));
-        Page("/settings/remote", Permissions.SettingsManage,
+        Page("/settings/remote", Permissions.SettingsRemoteView,
             ("Fernwartung: Zugriff auf Workstations und Macs", "access", "Frage Zustimmung unbeaufsichtigt", () => Access(remote.Global.Access)),
             ("Fernwartung: Zugriff auf Server", "serverAccess", "Frage Zustimmung unbeaufsichtigt", () => Access(remote.Global.ServerAccess)),
             ("Wartezeit auf die Zustimmung", "seconds", "Frage Fernwartung", () => $"{remote.Global.Seconds} Sekunden"),
@@ -186,34 +197,36 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Dem Benutzer die Dauer der Fernwartung zeigen", "showDuration", "Minuten Meldung", () => remote.Global.ShowDuration == true),
             ("Tools im Hintergrundmodus aktualisieren", "toolDays", "Sysinternals NirSoft Werkzeuge Updates neue Fassung Abstand", () => Background.ToolSettings.Text(tools.Days)));
         // Je Funktion ein Treffer, er springt zur ersten Spalte.
-        Page("/settings/remote", Permissions.SettingsManage, [.. RemoteFunctions.All.Select(f => ($"{f.Label} erlauben", "fn." + RemoteFunctions.Of(f.Groups[0], f.Key), $"Erlaubte Funktionen sperren Regel {f.Hint}",
+        Page("/settings/remote", Permissions.SettingsRemoteView, [.. RemoteFunctions.All.Select(f => ($"{f.Label} erlauben", "fn." + RemoteFunctions.Of(f.Groups[0], f.Key), $"Erlaubte Funktionen sperren Regel {f.Hint}",
             (Func<object?>)(() => RemoteFunctions.Groups.Where(g => f.Groups.Contains(g.Key)).All(g => remote.Global.Allow?.ContainsKey(RemoteFunctions.Of(g.Key, f.Key)) != true))))]);
-        Page("/settings/rustdesk", Permissions.SettingsManage,
+        Page("/settings/rustdesk", Permissions.SettingsRustdeskView,
             ("RustDesk benutzen", "enabled", "Fernwartung", () => rustDesk.Global.Enabled),
             ("Server für RustDesk", "server", "Adresse Schlüssel eigener", () => rustDesk.Global.Official ? "Offizieller Server" : "Eigener Server"),
             ("Zugriff wie bei der Fernwartung", "sameAsRemote", "RustDesk Kennwort Zustimmung", () => rustDesk.SameAsRemote),
             ("RustDesk: Zugriff auf Workstations und Macs", "access", "Kennwort Zustimmung", () => Access(rustDesk.Global.Access)),
             ("RustDesk: Zugriff auf Server", "serverAccess", "Kennwort Zustimmung", () => Access(rustDesk.Global.ServerAccess)),
             ("RustDesk automatisch aktualisieren", "auto", "Updates", () => rustDeskVersions.State.Auto));
-        Page("/settings/agent-version", Permissions.AgentsRelease,
+        Page("/settings/agent-version", Permissions.AgentsReleaseView,
             ("Agent-Updates automatisch installieren", "automatic", "Freigabe verteilen", () => rollout.Settings.Automatic),
             ("Reihenfolge der Agent-Updates", "Reihenfolge", "Testgeräte Wartezeit Stufen", null),
             ("Paketquelle für Agent-Updates", "Paketquelle", "GitHub Repository", null));
-        Page("/settings/agent-tools", Permissions.AgentsRelease,
+        Page("/settings/agent-tools", Permissions.AgentsReleaseView,
             ("PowerShell 7 und ffmpeg automatisch aktualisieren", "automatic", "Freigabe verteilen Update pwsh Zusatzprogramme", () => toolUpdates.Settings.Order.Automatic),
             ("PowerShell 7 und ffmpeg aus dem Internet laden", "internet", "Webservice Download Microsoft Quelle Bandbreite", () => toolUpdates.Settings.Internet),
             ("Reihenfolge für PowerShell 7 und ffmpeg", "Reihenfolge", "Testgeräte Wartezeit Stufen Zuweisung", null),
             ("Nach neuen Versionen von PowerShell 7 und ffmpeg suchen", "Paketquelle", "GitHub Intervall Abstand", null));
-        Page("/settings/extensions", Permissions.AgentsRelease, ("Erweiterungen von GitHub holen", "Von GitHub holen", "Addon Repository hochladen", null));
-        Page("/settings/maintenance", Permissions.SystemMaintain,
+        Page("/settings/extensions", Permissions.AgentsReleaseExtensionsView, ("Erweiterungen von GitHub holen", "Von GitHub holen", "Addon Repository hochladen", null));
+        Page("/settings/maintenance", Permissions.SystemMaintainView,
             ("Bastion sichern", "Sicherungen von Bastion", "Backup Datensicherung erstellen herunterladen einspielen wiederherstellen Umzug", null),
             ("Notfallblatt für einen Totalausfall", "Notfallblatt", "PDF Ausfall Disaster Recovery wiederherstellen Anleitung drucken Notfall", null),
             ("Bastion aktualisieren", "Updates", "Update neue Version suchen installieren Docker Container Image PostgreSQL", null),
             ("Bastion neu starten", "Wartung", "Neustart Container Server", null),
             ("Protokolle von Bastion und PostgreSQL", "Protokolle", "Log Logs Container Docker Datenbank Fehler live", null));
-        Page("/settings/package-sources", Permissions.AgentsRelease, ("Reihenfolge der Paketquellen", "Reihenfolge", "Software installieren Winget", null));
-        Page("/settings/tags", Permissions.TagsManage, ("Alle Tags mit Farbe und Verwendung", "Alle Tags", "Schild Schlagwort Etikett umbenennen löschen vergeben Farbe", null));
-        Page("/settings/fields", Permissions.CustomFieldsManage, ("Eigene Felder und Kategorien", "Felder", "Feld anlegen Vererben Nur bei Pflichtfeld Auswahlliste Skript CSV importieren", null));
+        Page("/settings/package-catalogs", Permissions.SettingsCatalogsView,
+            ("Paketkataloge neu holen", "Abruf", "Paketkatalog Abstand Intervall Stunden aktualisieren WinGet Homebrew APT DNF Mac Linux", () => Packages.CatalogPlan.Sources.Select(catalogs.Hours).Distinct().ToList() is [var hours] ? Packages.CatalogPlan.Text(hours) : "Je Quelle verschieden"));
+        Page("/settings/package-sources", Permissions.AgentsReleaseSourcesView, ("Reihenfolge der Paketquellen", "Reihenfolge", "Software installieren Winget", null));
+        Page("/settings/tags", Permissions.TagsManageView, ("Alle Tags mit Farbe und Verwendung", "Alle Tags", "Schild Schlagwort Etikett umbenennen löschen vergeben Farbe", null));
+        Page("/settings/fields", Permissions.CustomFieldsManageView, ("Eigene Felder und Kategorien", "Felder", "Feld anlegen Vererben Nur bei Pflichtfeld Auswahlliste Skript CSV importieren", null));
         return list;
     }
 }

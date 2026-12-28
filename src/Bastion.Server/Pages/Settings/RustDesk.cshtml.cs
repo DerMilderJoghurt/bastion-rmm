@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Pages.Settings;
 
 /// <summary>RustDesk global und je Kunde, dazu die Geräte mit ihrem Stand (ab 0.62.0).</summary>
-[RequirePermission(Permissions.SettingsManage, global: true)]
+[RequirePermission(Permissions.SettingsRustdeskView, global: true, Change = Permissions.SettingsRustdesk)]
 public sealed class RustDeskModel(BastionDbContext db, RustDeskService rustDesk, RustDeskVersions versions, RustDeskUpdates updates, AgentConnectionTracker tracker, AuditLog audit) : PageModel
 {
     public sealed record CustomerRow(Guid Id, string Name, string Number, string[] Tags, RustDeskRule? Own);

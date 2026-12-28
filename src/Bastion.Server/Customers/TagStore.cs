@@ -37,7 +37,7 @@ public sealed partial class TagStore(BastionDbContext db, AssignmentActions acti
     public static string? CleanColor(string? color) => (color ?? "").Trim().ToLowerInvariant() is var c && (c.Length == 0 || Hex().IsMatch(c)) ? c : null;
 
     /// <summary>Wer irgendwo Tags vergeben darf, darf ihnen auch eine Farbe geben. Sie gilt überall.</summary>
-    public static bool MayColor(EffectiveAccess access) => access.HasGlobal(Permissions.TagsManage) || access.HasAny(Permissions.DevicesEdit) || access.HasAny(Permissions.CustomersEdit) || access.HasGlobal(Permissions.AssignmentsEdit);
+    public static bool MayColor(EffectiveAccess access) => access.HasGlobal(Permissions.TagsManageEdit) || access.HasAny(Permissions.DevicesEditTags) || access.HasAny(Permissions.CustomersEditNotes) || access.HasGlobal(Permissions.AssignmentsEditChange);
 
     /// <summary>
     /// Regeln für alle Tags mit Farbe. Jedes Schild trägt nur seinen Namen in data-tag-name, die Farbe kommt von hier. So stimmt sie überall,

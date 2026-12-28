@@ -50,10 +50,10 @@ public sealed class AssignmentUsage(BastionDbContext db, AssignmentActions actio
             }, "/assignments/exceptions", Global: true, Group: "Globale Ausnahmen"));
         foreach (var b in await db.PatchBlocks.AsNoTracking().Where(b => b.RuleId != null).OrderBy(b => b.Name).ToListAsync(ct))
             if (AssignmentTargets.Of(rules).FirstOrDefault(t => t.Id == b.RuleId) is { } target)
-                uses.Add(new(target.Entity.PilotOf ?? target.Entity.Id, $"Sperr-Regel „{b.Name}“", "gilt nur für deren Geräte", access.HasAny(Permissions.UpdatesView) ? $"/patch-management?tab=blocks&open={b.Id}" : null, Global: true, Group: "Sperr-Regeln", Places: [new(b.Name, access.HasAny(Permissions.UpdatesView) ? $"/patch-management?tab=blocks&open={b.Id}" : null, "gilt nur für deren Geräte", Active: b.Active)]));
+                uses.Add(new(target.Entity.PilotOf ?? target.Entity.Id, $"Sperr-Regel „{b.Name}“", "gilt nur für deren Geräte", access.HasAny(Permissions.UpdatesViewRules) ? $"/patch-management?tab=blocks&open={b.Id}" : null, Global: true, Group: "Sperr-Regeln", Places: [new(b.Name, access.HasAny(Permissions.UpdatesViewRules) ? $"/patch-management?tab=blocks&open={b.Id}" : null, "gilt nur für deren Geräte", Active: b.Active)]));
         foreach (var f in await db.CustomFields.AsNoTracking().Where(f => f.OnlyJson != null).OrderBy(f => f.Name).ToListAsync(ct))
             foreach (var e in CustomFields.FieldReach.Of(f).Where(e => e.Kind == "rule"))
-                uses.Add(new(e.Id, $"Eigenes Feld „{f.Name}“", "gibt es nur bei deren Geräten", access.HasGlobal(Permissions.CustomFieldsManage) ? "/settings/fields" : null, Global: true, Group: "Eigene Felder", Places: [new(f.Name, access.HasGlobal(Permissions.CustomFieldsManage) ? "/settings/fields" : null, "gibt es nur bei deren Geräten")]));
+                uses.Add(new(e.Id, $"Eigenes Feld „{f.Name}“", "gibt es nur bei deren Geräten", access.HasGlobal(Permissions.CustomFieldsManageView) ? "/settings/fields" : null, Global: true, Group: "Eigene Felder", Places: [new(f.Name, access.HasGlobal(Permissions.CustomFieldsManageView) ? "/settings/fields" : null, "gibt es nur bei deren Geräten")]));
         foreach (var package in await db.CheckPackages.AsNoTracking().Where(p => p.BranchesJson != null || p.ExceptionsJson != null).OrderBy(p => p.Name).ToListAsync(ct))
         {
             var conditions = package.Branches.Nodes.Where(n => n.Field is "rule" or "ruleName").ToList();
@@ -63,8 +63,8 @@ public sealed class AssignmentUsage(BastionDbContext db, AssignmentActions actio
                 var hits = conditions.Where(n => Refers(n, target)).ToList();
                 var (exempt, loose) = (exceptions.Contains(target.Id), !exceptions.Contains(target.Id) && hits.All(IsLoose));
                 if (hits.Count > 0 || exempt)
-                    uses.Add(new(target.Id, $"Check-Paket „{package.Name}“", string.Join(", ", hits.Select(Describe).Distinct().Concat(exempt ? [ExceptionNote] : [])), access.HasGlobal(Permissions.ChecksView) ? $"/check-packages/{package.Id}" : null, Active: package.Enabled, Loose: loose, Global: !loose,
-                        Group: "Check-Pakete", Places: [new(package.Name, access.HasGlobal(Permissions.ChecksView) ? $"/check-packages/{package.Id}" : null, string.Join(", ", hits.Select(Describe).Distinct().Concat(exempt ? [ExceptionNote] : [])), Active: package.Enabled)]));
+                    uses.Add(new(target.Id, $"Check-Paket „{package.Name}“", string.Join(", ", hits.Select(Describe).Distinct().Concat(exempt ? [ExceptionNote] : [])), access.HasGlobal(Permissions.ChecksViewPackages) ? $"/check-packages/{package.Id}" : null, Active: package.Enabled, Loose: loose, Global: !loose,
+                        Group: "Check-Pakete", Places: [new(package.Name, access.HasGlobal(Permissions.ChecksViewPackages) ? $"/check-packages/{package.Id}" : null, string.Join(", ", hits.Select(Describe).Distinct().Concat(exempt ? [ExceptionNote] : [])), Active: package.Enabled)]));
             }
         }
         return uses.ToLookup(u => u.Target);

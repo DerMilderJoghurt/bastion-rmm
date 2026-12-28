@@ -17,7 +17,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnGetConfigBackupsAsync(Guid id, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.ConfigBackup, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.ConfigBackupView, track: false, ct);
         if (agent is null) return denied!;
         var rows = await db.ConfigBackups.AsNoTracking().Where(b => b.AgentId == id).OrderByDescending(b => b.AtUtc)
             .Select(b => new { b.Id, at = b.AtUtc, changed = b.ChangedUtc, b.Title, b.Account, b.Version, b.Size, by = b.CreatedBy }).ToListAsync(ct);
@@ -26,7 +26,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostConfigBackupAsync(Guid id, [FromServices] ConfigBackups backups, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.ConfigBackup, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.ConfigBackupCreate, track: false, ct);
         if (agent is null) return denied!;
         if (!ConfigBackups.Supports(agent)) return BadRequest();
         // Der Auftrag läuft am Gerät weiter, er soll nicht am geschlossenen Tab scheitern.
@@ -37,7 +37,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostConfigBackupAutomaticAsync(Guid id, bool on, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.ConfigBackup, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.ConfigBackupAutomatic, track: false, ct);
         if (agent is null) return denied!;
         await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.ConfigBackupOff, !on), ct);
         await audit.WriteAsync("device.config.automatic", agent, on ? "eingeschaltet" : "ausgeschaltet", ct);
@@ -46,7 +46,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnGetConfigBackupFileAsync(Guid id, Guid backup, [FromServices] ConfigBackups backups, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.ConfigBackup, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.ConfigBackupDownload, track: false, ct);
         if (agent is null) return denied!;
         Response.Headers.CacheControl = "no-store";
         if (await db.ConfigBackups.AsNoTracking().FirstOrDefaultAsync(b => b.Id == backup && b.AgentId == id, ct) is not { } row) return NotFound();
@@ -59,7 +59,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostConfigBackupDeleteAsync(Guid id, Guid backup, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.ConfigBackup, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.ConfigBackupDelete, track: false, ct);
         if (agent is null) return denied!;
         if (await db.ConfigBackups.AsNoTracking().Where(b => b.Id == backup && b.AgentId == id).Select(b => new { b.ChangedUtc, b.AtUtc }).FirstOrDefaultAsync(ct) is not { } row)
             return new JsonResult(new { ok = false, message = "Diese Sicherung gibt es nicht mehr." });

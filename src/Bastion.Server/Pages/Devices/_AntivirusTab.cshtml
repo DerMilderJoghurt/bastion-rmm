@@ -1,0 +1,12 @@
+@model Bastion.Server.Pages.Devices.DetailsModel
+@inherits TextView<TModel>
+@{
+    // Reiter „Virenscanner“ (ab 0.100.0), siehe Details.Antivirus.cs. Gezeichnet wird er in antivirus.js.
+    var d = Model.Device;
+}
+<div class="vir" data-antivirus="@d.Id" data-fresh="own" data-name="@d.Hostname" data-platform="@d.OsPlatform" data-rights="@Model.AntivirusRights" data-ops="@Model.SystemRights"><p class="muted">Lade …</p></div>
+@Html.AntiForgeryToken()
+<script type="application/json" data-av-catalog>@Html.Raw(d.OsPlatform == "windows" ? Bastion.Server.Defender.DefenderCatalog.Json() : "{\"groups\":[],\"settings\":[]}")</script>
+<script src="~/js/folder-picker.js" asp-append-version="true"></script>
+<script src="~/js/defender-common.js" asp-append-version="true"></script>
+<script src="~/js/antivirus.js" asp-append-version="true"></script>

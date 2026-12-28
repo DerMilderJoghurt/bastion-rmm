@@ -11,12 +11,12 @@ namespace Bastion.Server.Demo;
 internal static class DemoNetworkDevices
 {
     /// <param name="Ports">Name, Bit pro Sekunde und wie viel im Schnitt hindurchgeht (0 = nichts angeschlossen).</param>
-    private sealed record Spec(string Name, int Site, string Kind, int Host, string Model, (string Name, long Speed, long Mean)[] Ports, bool Router = false, bool Online = true, int Web = 443, string Notes = "", bool Ping = true, bool Ssh = false, bool MikroTik = false)
+    private sealed record Spec(string Name, int Site, string Kind, int Host, string Model, (string Name, long Speed, long Mean)[] Ports, bool Router = false, bool Online = true, int Web = 443, string Notes = "", bool Ping = true, bool Ssh = false, bool MikroTik = false, bool Vmware = false)
     {
         public Guid Id { get; } = DemoData.Id("network:" + Name);
         public string Ip => $"10.{20 + Site}.10.{Host}";
         public string Mac => $"02:00:5E:{Site:X2}:01:{Host:X2}";
-        public bool Snmp => !Router && !Ssh && !MikroTik && Kind is not ("camera" or "phone");
+        public bool Snmp => !Router && !Ssh && !MikroTik && !Vmware && Kind is not ("camera" or "phone");
     }
 
     private const long G = 1_000_000_000, M = 1_000_000;
@@ -29,6 +29,7 @@ internal static class DemoNetworkDevices
         new("WLAN Büro", 0, "accesspoint", 5, "Beispiel Access Point 6E", [("eth0", 2 * G + 500 * M, 42 * M), ("wifi0", G, 31 * M), ("wifi1", G, 11 * M)]),
         new("USV Serverraum", 0, "ups", 7, "Beispiel USV 3000", [("eth0", 100 * M, 2000)]), new("Drucker Verwaltung", 0, "printer", 40, "Beispiel Farbdrucker 4500", [("eth0", G, 300_000)], Web: 80),
         new("NAS Archiv", 0, "nas", 8, "Beispiel NAS 8-Bay", [("bond0", 2 * G, 210 * M)]),
+        new("HAN-VC-01", 0, "hypervisor", 20, "VMware vCenter Server", [], Vmware: true), new("HAN-ESX-01", 0, "hypervisor", 21, "Beispiel Systems Rack Server R2 G10", [], Vmware: true), new("DO-ESX-01", 5, "hypervisor", 23, "Beispiel Systems Tower Server T1", [], Vmware: true, Notes: "Einzelner Host ohne vCenter."),
         new("Firewall Kanzlei", 2, "firewall", 1, "Beispiel Firewall 100", [("WAN", G, 22 * M), ("LAN", G, 35 * M)]), new("Switch Kanzlei", 2, "switch", 2, "Beispiel Switch 24G", Switch(14)),
         new("NAS Kanzlei", 2, "nas", 8, "Beispiel NAS 4-Bay", [("eth0", G, 38 * M), ("eth1", G, 4 * M)], Ssh: true, Notes: "Hat kein SNMP, Bastion liest es per SSH."),
         new("Drucker Empfang", 2, "printer", 40, "Beispiel Farbdrucker 4500", [("eth0", G, 210_000)], Web: 80),
@@ -48,6 +49,7 @@ internal static class DemoNetworkDevices
     public static async Task CreateAsync(IServiceProvider services, BastionDbContext db, DemoData.World w)
     {
         DemoMikroTik.Reset();
+        DemoVsphere.Reset(w.Now);
         DemoOpnSense.Reset();
         var secrets = services.GetRequiredService<NetworkDeviceSecrets>();
         foreach (var s in All)
@@ -58,7 +60,7 @@ internal static class DemoNetworkDevices
             var device = new NetworkDeviceEntity
             {
                 Id = s.Id, CustomerId = site.CustomerId, SiteId = site.Id, Name = s.Name, Host = s.Ip, Kind = s.Kind, MonitorId = monitor.Id, WebPort = s.Web, Ping = s.Ping, Snmp = s.Snmp, Tr064 = s.Router, SnmpVersion = "3", SnmpPort = 161,
-                SnmpUser = s.Snmp ? "bastion" : "", SnmpLevel = SnmpOptions.AuthPriv, SnmpAuth = "SHA-256", SnmpPrivacy = "AES-256", Tr064User = s.Router ? "bastion" : "", Ssh = s.Ssh, SshUser = s.Ssh ? "bastion" : "", SshHostKey = s.Ssh ? DemoSsh.HostKey : null, AutoRefresh = s.Snmp || s.Ssh || s.MikroTik, RefreshMinutes = 5, Online = s.Online, CheckedUtc = w.Now,
+                SnmpUser = s.Snmp ? "bastion" : "", SnmpLevel = SnmpOptions.AuthPriv, SnmpAuth = "SHA-256", SnmpPrivacy = "AES-256", Tr064User = s.Router ? "bastion" : "", Ssh = s.Ssh, SshUser = s.Ssh ? "bastion" : "", SshHostKey = s.Ssh ? DemoSsh.HostKey : null, AutoRefresh = s.Snmp || s.Ssh || s.MikroTik || s.Vmware, RefreshMinutes = 5, Online = s.Online, CheckedUtc = w.Now,
                 LastSeenUtc = s.Online ? w.Now : w.Now.AddHours(-31), PingMs = s.Online ? .6 + s.Host % 7 * .3 : null, Failures = s.Online ? 0 : 40, Problem = s.Online ? null : s.Ping ? "Antwortet nicht auf Ping" : "SNMP: Keine Antwort", Ip = s.Ip, Mac = s.Mac, DataJson = JsonSerializer.Serialize(data),
                 DataUtc = w.Now, RefreshedUtc = w.Now, Notes = s.Notes, Tags = s.Kind is "firewall" ? ["Kritisch"] : [], CreatedUtc = w.Now.AddDays(-300),
             };
@@ -68,8 +70,10 @@ internal static class DemoNetworkDevices
                 (device.Ssh, device.SshUser, device.SshHostKey, device.SshSystem) = (true, DemoMikroTik.User, DemoMikroTik.HostKey, NetworkDevices.MikroTik.RouterOsSystem.Id);
                 (device.Rest, device.RestUser, device.RestCertificate) = (s.Ip == DemoMikroTik.HotelHost, DemoMikroTik.User, s.Ip == DemoMikroTik.HotelHost ? DemoMikroTik.Certificate : null);
             }
-            secrets.Write(device, s.MikroTik ? new(SshPassword: DemoMikroTik.Password, RestPassword: device.Rest ? DemoMikroTik.Password : null) : s.Ssh ? DemoSsh.Secrets : new(null, s.Snmp ? "beispiel-auth" : null, s.Snmp ? "beispiel-privat" : null, s.Router ? "beispiel-router" : null));
+            if (s.Vmware) (device.Vmware, device.VmwareUser, device.VmwareCertificate) = (true, s.Ip == DemoVsphere.Alone ? "bastion" : DemoVsphere.User, DemoVsphere.Certificate);
+            secrets.Write(device, s.Vmware ? new(VmwarePassword: DemoVsphere.Password) : s.MikroTik ? new(SshPassword: DemoMikroTik.Password, RestPassword: device.Rest ? DemoMikroTik.Password : null) : s.Ssh ? DemoSsh.Secrets : new(null, s.Snmp ? "beispiel-auth" : null, s.Snmp ? "beispiel-privat" : null, s.Router ? "beispiel-router" : null));
             db.NetworkDevices.Add(device);
+            if (s.Vmware) await DemoVsphere.AddAsync(services, db, device, w.Now);
             if (s.MikroTik) await DemoMikroTik.AddAsync(services, db, device, w.Now, w.Staff[0].Username);
             if (s.Snmp || s.Ssh || s.MikroTik) for (var at = w.Now.AddDays(-3); at < w.Now; at = at.AddMinutes(10)) db.NetworkDeviceSamples.Add(new() { DeviceId = s.Id, AtUtc = at, RatesJson = NetworkTraffic.Serialize(Rates(s, at)) });
             if (s.Snmp)
@@ -133,7 +137,7 @@ internal static class DemoNetworkDevices
     {
         if (All.FirstOrDefault(s => s.Id == target.Id || s.Ip == target.Host) is not { } s) return new(target.Id, target.Host, null, 1.2, target.Snmp is not null, null, target.Tr064 is not null, null, target.Snmp is null ? null : new("Beispiel", "Beispielgerät", 86400, null, null, null, now), [], null);
         if (!s.Online) return new(target.Id, s.Ip, s.Mac, null, false, target.Snmp is null ? null : "Keine Antwort", false, null);
-        var data = target.Full && !s.Ssh && !s.MikroTik ? Read(s, now) : null;
+        var data = target.Full && !s.Ssh && !s.MikroTik && !s.Vmware ? Read(s, now) : null;
         return new(target.Id, s.Ip, s.Mac, Math.Round(.6 + s.Host % 7 * .3 + now.Second % 5 * .1, 1), target.Snmp is not null, null, target.Tr064 is not null, null, data?.System, data?.Interfaces, data?.Tr064);
     }
 

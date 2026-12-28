@@ -4,6 +4,7 @@ package virt
 
 import (
 	"context"
+	"maps"
 
 	"bastion-agent/feature"
 	"bastion-agent/unix/parts"
@@ -11,7 +12,18 @@ import (
 )
 
 func init() {
-	parts.Actions(Actions)
+	kept := maps.Clone(Actions)
+	for kind, area := range map[string]string{"docker.detail": "docker.details", "pve.detail": "pve.details", "pve.snapshots": "pve.snaps"} {
+		run := Actions[kind]
+		kept[kind] = func(ctx context.Context, r sys.Request) sys.Result {
+			got := run(ctx, r)
+			if got.Ok {
+				parts.Put(area, r.Args["id"], sys.Val(got.Output))
+			}
+			return got
+		}
+	}
+	parts.Actions(kept)
 	present := func(on bool) (any, error) {
 		if on {
 			return true, nil

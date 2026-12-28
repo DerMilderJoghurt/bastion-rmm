@@ -7,7 +7,7 @@ namespace Bastion.Server.Demo;
 internal static class DemoInventory
 {
     /// <summary>Die Demo zeigt Geräte mit der Agent-Version, die zu diesem Server gehört. Nur dann ist alles freigeschaltet.</summary>
-    public const string AgentVersion = "0.95.1";
+    public const string AgentVersion = "0.103.3";
     internal const long MB = 1L << 20, GB = 1L << 30;
 
     private sealed record Release(string Version, string Build, string? Kb);
@@ -20,7 +20,7 @@ internal static class DemoInventory
         ["s2025"] = ("Windows Server 2025 Standard", "24H2", [new("10.0.26100.33917", "26100.33917", "KB5134633"), new("10.0.26100.33730", "26100.33730", "KB5131077"), new("10.0.26100.32995", "26100.32995", null)]),
         ["s2022"] = ("Windows Server 2022 Standard", "21H2", [new("10.0.20348.6016", "20348.6016", "KB5133464"), new("10.0.20348.5870", "20348.5870", "KB5131090"), new("10.0.20348.5256", "20348.5256", null)]),
         ["s2019"] = ("Windows Server 2019 Standard", "1809", [new("10.0.17763.9623", "17763.9623", "KB5134640"), new("10.0.17763.9487", "17763.9487", "KB5131085"), new("10.0.17763.8880", "17763.8880", null)]),
-        ["ubuntu"] = ("Ubuntu 24.04.5 LTS", "noble", [new("24.04", "24.04", null)]), ["debian"] = ("Debian GNU/Linux 13 (trixie)", "trixie", [new("13", "13", null)]), ["pve"] = ("Proxmox VE 9.1", "trixie", [new("13", "13", null)]),
+        ["ubuntu"] = ("Ubuntu 24.04.5 LTS", "noble", [new("24.04", "24.04", null)]), ["debian"] = ("Debian GNU/Linux 13 (trixie)", "trixie", [new("13", "13", null)]), ["pve"] = ("Proxmox VE 9.1", "trixie", [new("13", "13", null)]), ["pbs"] = ("Proxmox Backup Server 4.2", "trixie", [new("13", "13", null)]),
         ["mac"] = ("macOS 27.3", "27.3", [new("27.3", "26D60", null), new("27.1", "26B91", null)]),
     };
 
@@ -52,6 +52,10 @@ internal static class DemoInventory
         var app = Apps.First(a => a.Winget == winget);
         return (string.Format(System.Globalization.CultureInfo.InvariantCulture, app.Name, app.Versions[0], app.Versions[0].Split('.')[^1]), app.Versions[0]);
     }
+
+    /// <summary>Die Programme der Geräte als Einträge im Katalog (ab 0.99.0).</summary>
+    internal static List<Data.PackageCatalogEntity> Catalog() => [.. Apps.Select(a => new Data.PackageCatalogEntity { Manager = "winget", PackageId = a.Winget, Name = Newest(a.Winget).Title, Publisher = a.Publisher, Moniker = a.Winget.Split('.')[^1].ToLowerInvariant(), Versions = [.. a.Versions.Distinct()] })];
+    internal static IEnumerable<(string Name, string Version, string Description)> AptCatalog() => Packages.Select(p => (p.Name, p.Version, p.Text));
 
     private static readonly (string Name, string Version, string Publisher, int Size, string For)[] Others =
     [
@@ -93,7 +97,7 @@ internal static class DemoInventory
                 list.Add(new("HKLM64|" + a.Winget, name, version, a.Publisher, $@"C:\Program Files\{a.Winget.Split('.')[^1]}", "exe", "machine", null, Day(i), a.Size * MB, a.Winget != "Microsoft.Edge"));
             }
             foreach (var (o, i) in Others.Select((o, i) => (o, i)).Where(x => Matches(m, x.o.For)))
-                list.Add(new("HKLM64|" + o.Name, o.Name, o.Version, o.Publisher, $@"C:\Program Files\{o.Publisher.Split(' ')[0]}", "exe", "machine", null, Day(i + 20), o.Size * MB, true));
+                list.Add(new("HKLM64|" + o.Name, o.Name, o.Name == DemoOwnPackages.Clock && m.Index % 3 == 1 ? DemoOwnPackages.ClockNow : m.Name == "DO-PC-03" && o.Version == "26.4.1" ? DemoOwnPackages.Tested : o.Version, o.Publisher, $@"C:\Program Files\{o.Publisher.Split(' ')[0]}", "exe", "machine", null, Day(i + 20), o.Size * MB, true));
             list.Add(new("HKLM64|BastionAgent", "Bastion Agent", AgentVersion, "Bastion RMM", @"C:\Program Files\Bastion\Agent", "exe", "machine", null, Day(3), 92 * MB, false));
             if (m.Index % 7 == 4 && !m.IsServer) list.Add(new("HKLM32|AnyDesk", "AnyDesk", "9.0.3", "AnyDesk Software GmbH", @"C:\Program Files (x86)\AnyDesk", "exe32", "machine", null, Day(9), 9 * MB, true));
             return list;
@@ -182,7 +186,7 @@ internal static class DemoInventory
             m.Has("hyperv"), m is { Windows: true, IsServer: true }, m.Has("docker"), m.Has("proxmox"), system.Count, m.Windows ? software.Count : null, software, m.Windows ? [.. system] : null, m.Has("terminal"),
             m.Windows ? new([new(m.Index % 8 == 3 ? "Beispiel Endpoint Security" : "Microsoft Defender Antivirus", m.Behind < 2, m.Behind > 1, now.AddHours(m.Behind > 1 ? -210 : -6))], m.Laptop ? m.Index % 5 != 3 : m.IsServer ? null : m.Index % 3 == 0, now.AddDays(-m.Index % 20 - 1)) : null,
             m.Name is "HL-SRV-01" ? ["Beispiel Hotelschnittstelle"] : m.Has("docker") ? ["fwupd-refresh.service"] : [], m.Windows || m.Mac, m.Windows ? "windows" : m.Mac ? "mac" : m.Os == "ubuntu" ? "ufw" : null,
-            m.Windows && Matches(m, "d0") ? new("O365BusinessRetail", "16.0.19822.20114", "492350f6-3a01-4f97-b9c0-c7c6ddf67d60", "x64") : null, m.Has("proxmox") ? "9.1.4" : null, UpdatesHeld: m.Windows ? false : null, Wsus: m.Windows ? false : null, OptionalUpdates: updates.Optional);
+            m.Windows && Matches(m, "d0") ? new("O365BusinessRetail", "16.0.19822.20114", "492350f6-3a01-4f97-b9c0-c7c6ddf67d60", "x64") : null, m.Has("proxmox") ? "9.1.4" : null, UpdatesHeld: m.Windows ? false : null, Wsus: m.Windows ? false : null, OptionalUpdates: updates.Optional, Roles: m.IsServer ? DemoServices.Of(m) : null);
     }
 
     private static List<ServiceDto> Services(DemoMachine m)
@@ -210,6 +214,7 @@ internal static class DemoInventory
             foreach (var (name, text) in new[] { ("ssh", "OpenBSD Secure Shell server"), ("cron", "Regular background program processing daemon"), ("systemd-timesyncd", "Network Time Synchronization"), ("unattended-upgrades", "Unattended Upgrades Shutdown"), ("bastion-agent", "Bastion Agent") }) Add(name, text);
             if (m.Has("docker")) { Add("docker", "Docker Application Container Engine"); Add("nginx", "A high performance web server and a reverse proxy server"); Add("fwupd-refresh", "Refresh fwupd metadata and update motd", false); Add("demo-portal", "Beispiel Kundenportal", own: true); }
             if (m.Has("database")) Add("postgresql", "PostgreSQL RDBMS");
+            if (m.Has("pbs")) { Add("proxmox-backup", "Proxmox Backup API Server"); Add("proxmox-backup-proxy", "Proxmox Backup API Proxy Server"); }
             if (m.Has("proxmox")) { Add("pveproxy", "PVE API Proxy Server"); Add("pvedaemon", "PVE API Daemon"); }
             if (m.Has("files")) Add("smbd", "Samba SMB Daemon");
         }
@@ -223,8 +228,10 @@ internal static class DemoInventory
             => new(name, full, enabled, admin, builtIn, now.AddDays(-days), login is { } l ? now.AddDays(-l) : null, text, locked, ou);
         if (m.Has("dc"))
         {
-            var people = Enumerable.Range(0, 14).Select(i => DemoMachine.Person(m.Site * 9 + i)).DistinctBy(p => p).ToList();
-            return new("ad", DemoData.DomainOf(m.Site), [User("Administrator", null, true, true, true, 220, 3), User("Gast", null, false, false, true, 900, null), .. people.Select((p, i) => User(DemoMachine.Account(p.First, p.Last), $"{p.First} {p.Last}", i != 11, i == 1, false, 20 + i * 9, i == 12 ? 140 : i * .6, i == 1 ? "Verwaltung und EDV" : null, i == 6, i % 3 == 0 ? "Verwaltung" : "Mitarbeiter"))]);
+            var objects = DemoDirectory.Objects(m, now);
+            var units = new ActiveDirectory.AdTree(objects);
+            return new("ad", DemoData.DomainOf(m.Site), [.. Enumerable.Range(0, objects.Items.Count).Where(i => units[i].Kind == AdObjectKinds.User && !units[i].Is(AdFlags.Hidden)).Select(i => (o: units[i], ou: units[units[i].Parent].Name)).Select(x =>
+                new LocalUserDto(x.o.Sam!, x.o.Name, !x.o.Is(AdFlags.Disabled), x.o.Is(AdFlags.Admin), x.o.Is(AdFlags.System), DateTimeOffset.FromUnixTimeSeconds(x.o.PasswordSet), x.o.LastLogon > 0 ? DateTimeOffset.FromUnixTimeSeconds(x.o.LastLogon) : null, x.o.Text, x.o.Is(AdFlags.Locked), x.ou))]);
         }
         if (m.Windows) return new("local", null, [User("Administrator", null, false, true, true, 400, null), User("Gast", null, false, false, true, 900, null), User("bastion-admin", "Bastion", true, true, false, 12, null, "Von Bastion verwaltet"), .. m.IsServer || m.Joined ? Array.Empty<LocalUserDto>() : [User(m.UserAccount, $"{first} {last}", admin: m.Index % 4 == 1)], .. m.Index % 4 == 2 ? [User("Techniker-alt", "Früherer Dienstleister", true, true, false, 1200, 410)] : Array.Empty<LocalUserDto>()]);
         return new("local", null, [User("root", "root", true, true, true, 300, 2), .. m.Mac ? [User(m.UserAccount.Replace(".", ""), $"{first} {last}", admin: true)] : new[] { User("technik", "Technik", admin: true), User("deploy", "Bereitstellung", login: 6) }]);
@@ -296,9 +303,14 @@ internal static class DemoInventory
     /// <summary>Gehört dieses Programm der Liste zu einer Paketkennung?</summary>
     internal static bool IsApp(SoftwareDto s, string package) => s.Id == "HKLM64|" + package || s.Id == "dpkg|" + package || s.Id.StartsWith("app|", StringComparison.Ordinal) && s.Name.ToLowerInvariant().Replace(' ', '-') == package;
 
+    /// <summary>Was ein eigenes Paket in der Programmliste hinterlässt.</summary>
+    internal static SoftwareDto OwnApp(string name, string version, DateTimeOffset now) => new("HKLM64|" + name, name, version, Others.FirstOrDefault(o => o.Name == name).Publisher ?? DemoOwnPackages.Publisher, @"C:\Program Files\Beispiel", "exe", "machine", null, DateOnly.FromDateTime(now.DateTime), 88 * MB, true);
+
     internal static SoftwareDto NewApp(string package, string name, DateTimeOffset now) => Apps.FirstOrDefault(a => a.Winget == package) is { } app
         ? new("HKLM64|" + package, Found.First(f => f.Id == package).Name, app.Versions[0], app.Publisher, $@"C:\Program Files\{package.Split('.')[^1]}", "exe", "machine", null, DateOnly.FromDateTime(now.DateTime), app.Size * MB, true)
         : new((Packages.Any(p => p.Name == package) ? "dpkg|" : "HKLM64|") + package, name, Packages.FirstOrDefault(p => p.Name == package).Version ?? "1.0", null, null, Packages.Any(p => p.Name == package) ? "dpkg" : "exe", "machine", null, DateOnly.FromDateTime(now.DateTime), 40 * MB, true);
+
+    internal static string SystemName(DemoMachine m) => Systems[m.Os].Name;
 
     public static InventoryDto Build(DemoMachine m, DateTimeOffset now)
     {
@@ -309,12 +321,14 @@ internal static class DemoInventory
         var updates = Updates(m, now);
         var user = UserOf(m);
         var snapshots = DemoAreas.For(m, now).ToDictionary(a => a.Key, a => JsonSerializer.Serialize(a.Value, JsonSerializerOptions.Web));
+        foreach (var service in DemoServices.Of(m)) snapshots[ServerServices.Prefix + service] = DemoServices.State(m, service, now).ToJsonString();
         snapshots[AgentActions.Updates] = JsonSerializer.Serialize(updates, JsonSerializerOptions.Web);
         snapshots[AgentActions.Autostart] = DemoAreas.Autostart(m, now).Pack();
         if (DemoAreas.Firewall(m) is { } firewall) snapshots[AgentActions.Firewall] = firewall.Pack();
+        DemoDirectory.Add(m, now, snapshots);
         return new(m.Name, m.Platform, name, release.Version, m.Mac ? "arm64" : "x64", m.Cpu, m.Cores, m.Ram * GB, AgentVersion, m.Windows ? "win-x64" : m.Mac ? "osx-arm64" : "linux-x64",
             new(m.Container ? null : m.Maker, m.Container ? null : m.Model, m.Container ? null : (m.Virtual ? "VM-" : "DEMO") + (40000 + m.Index * 73), m.Joined ? DemoData.DomainOf(m.Site) : "WORKGROUP", m.IsServer ? "Server" : "Workstation", user, now.AddDays(-(m.Behind == 2 ? 47 : m.IsServer ? 12 : 1 + m.Index % 4)).AddMinutes(-m.Index * 11),
-                release.Build, display, "Europe/Berlin", m.Laptop, m.Joined ? $"OU={(m.IsServer ? "Server" : "Arbeitsplätze")},DC={string.Join(",DC=", DemoData.DomainOf(m.Site).Split('.'))}" : null,
+                release.Build, display, "Europe/Berlin", m.Laptop, DemoDirectory.Folder(m, now),
                 m.Container ? VirtualKinds.Lxc : m.Platform != "linux" ? null : m.Virtual ? VirtualKinds.Kvm : VirtualKinds.None),
             Drives(m), [new(m.Laptop ? "WLAN" : "Ethernet", m.MacAddress, [m.Ip], true)], Health(m, updates, now), Software(m, now), Services(m), Hardware(m), Users(m, now), Roles(m), snapshots, BitLocker(m), BitLockerIssue: m is { Windows: true, IsServer: true } ? new(BitLockerIssueDto.Feature) : null,
             // Ein Gerät, das vom bisherigen Agent in .NET kam und zurückgestellt werden kann.

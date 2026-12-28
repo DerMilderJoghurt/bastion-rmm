@@ -11,6 +11,10 @@ switch (args.FirstOrDefault())
         return DesktopHelper.Run(args);
     case Bastion.Agent.Channels.LinkHandler.Command:
         return Bastion.Agent.Channels.LinkHandler.Run(args);
+    case Bastion.Agent.Interface.SignOut.Command:
+        return Bastion.Agent.Interface.SignOut.Run();
+    case Bastion.Agent.Interface.SignOut.AskCommand:
+        return Bastion.Agent.Interface.SignOut.RunAsk(args.ElementAtOrDefault(1));
     case AgentUpdater.VersionCommand:
         Console.WriteLine(InventoryCollector.AgentVersion);
         return 0;
@@ -40,6 +44,7 @@ builder.Configuration
 // Log für „Agent-Log abrufen“.
 var logDirectory = Path.Combine(builder.Configuration[$"{AgentOptions.SectionName}:{nameof(AgentOptions.DataDirectory)}"] is { Length: > 0 } configured ? configured : dataDirectory, "log");
 var logBuffer = new Bastion.Agent.Actions.LogBuffer(new Bastion.Agent.Actions.LogFile(logDirectory));
+if (OperatingSystem.IsWindows()) Bastion.Agent.Platform.Inventory.LocalSecret.Folder = Path.GetDirectoryName(logDirectory)!;
 Bastion.Agent.Actions.VerboseLog.Use(Path.GetDirectoryName(logDirectory)!, logBuffer);
 builder.Services.AddSingleton(logBuffer);
 // Am Mac landet die Konsole in einer Datei ohne Obergrenze. Dort bleibt nur der Hinweis, wo das Log jetzt steht.
@@ -56,6 +61,7 @@ builder.Logging.AddFilter<Bastion.Agent.Actions.LogBufferProvider>("Bastion", Lo
 builder.Logging.AddFilter<Bastion.Agent.Actions.LogBufferProvider>("Microsoft.AspNetCore", LogLevel.Debug);
 AppDomain.CurrentDomain.UnhandledException += (_, e) => logBuffer.Add($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} CRIT  Program: Der Agent ist abgestürzt: {e.ExceptionObject}");
 builder.Services.AddSingleton<Bastion.Agent.Actions.ProcessActions>();
+builder.Services.AddSingleton<Bastion.Agent.Actions.OwnPackageOrders>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.UpdateManager>();
 builder.Services.AddSingleton<PackageSetup>();
 builder.Services.AddSingleton<ExtensionInstaller>();
@@ -111,6 +117,7 @@ builder.Services.AddSingleton<Bastion.Agent.Actions.AdminAccountActions>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.LocalGroupActions>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.AdminAccountKeeper>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Agent.Actions.AdminAccountKeeper>());
+builder.Services.AddHostedService<Bastion.Agent.Actions.DefenderKeeper>();
 builder.Services.AddSingleton<Bastion.Agent.Interface.RestartQuestions>();
 builder.Services.AddSingleton<Bastion.Agent.Actions.UpdateRestarts>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Agent.Actions.UpdateRestarts>());
@@ -138,6 +145,8 @@ builder.Services.AddHostedService<SleepWatch>();
 builder.Services.AddSingleton<SessionWatch>();
 builder.Services.AddSingleton<GuestWatch>();
 builder.Services.AddHostedService(s => s.GetRequiredService<GuestWatch>());
+builder.Services.AddSingleton<DefenderWatch>();
+builder.Services.AddHostedService(s => s.GetRequiredService<DefenderWatch>());
 builder.Services.AddHostedService(s => s.GetRequiredService<SessionWatch>());
 if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<WindowsShutdownEvents>();
 if (OperatingSystem.IsMacOS()) builder.Services.AddHostedService<MacShutdown>();

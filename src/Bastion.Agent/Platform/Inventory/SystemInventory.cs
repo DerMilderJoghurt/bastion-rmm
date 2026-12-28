@@ -59,6 +59,7 @@ public static class SystemInventory
         AgentActions.SystemDrivers => Rows(OperatingSystem.IsWindows() ? WindowsSystem.Drivers() : OperatingSystem.IsMacOS() ? MacSystem.Drivers() : null, d => d.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Version, StringComparer.Ordinal)),
         AgentActions.SystemCertificates => Rows(OperatingSystem.IsWindows() ? WindowsSystem.Certificates() : OperatingSystem.IsLinux() ? LinuxSystem.Certificates() : OperatingSystem.IsMacOS() ? MacSystem.Certificates() : null,
             c => c.DistinctBy(x => (x.Thumbprint, x.Store)).OrderBy(x => x.To).ThenBy(x => x.Thumbprint, StringComparer.Ordinal)),
+        AvArea.Area => Write(AntivirusCollector.Collect()),
         _ when SystemAreas.Find(kind) is not null => Areas.Collect(kind),
         AgentActions.SystemEvents => Rows(OperatingSystem.IsWindows() ? WindowsSystem.Events() : OperatingSystem.IsLinux() ? LinuxSystem.Events() : OperatingSystem.IsMacOS() ? MacSystem.Events() : null, Group),
         _ => null,
@@ -115,8 +116,21 @@ public static class SystemInventory
         if (cert.Extensions.OfType<X509SubjectAlternativeNameExtension>().FirstOrDefault() is { } alt)
             names = string.Join(", ", alt.EnumerateDnsNames().Concat(alt.EnumerateIPAddresses().Select(a => a.ToString())).Take(30)) is { Length: > 0 } list ? list : null;
         return new(Name(cert.GetNameInfo(X509NameType.SimpleName, false), cert.Subject), Name(cert.GetNameInfo(X509NameType.SimpleName, true), cert.Issuer), new DateTimeOffset(cert.NotBefore).ToUniversalTime(), new DateTimeOffset(cert.NotAfter).ToUniversalTime(),
-            cert.Thumbprint, store, hasKey, names);
+            cert.Thumbprint, store, hasKey, names, Ca: cert.Extensions.OfType<X509BasicConstraintsExtension>().Any(x => x.CertificateAuthority) ? true : null, Key: KeyKind(cert));
         static string Name(string simple, string full) => simple.Length > 0 ? simple : full.Length > 0 ? full : "Ohne Namen";
+    }
+
+    /// <summary>Art und Länge des öffentlichen Schlüssels.</summary>
+    private static string? KeyKind(X509Certificate2 cert)
+    {
+        try
+        {
+            using var rsa = cert.GetRSAPublicKey();
+            if (rsa is not null) return $"RSA {rsa.KeySize}";
+            using var ec = cert.GetECDsaPublicKey();
+            return ec is null ? null : $"ECDSA {ec.KeySize}";
+        }
+        catch (CryptographicException) { return null; }
     }
 
     /// <summary>Alle Zertifikate in einem PEM-Text. Private Schlüssel darin bleiben unbeachtet.</summary>

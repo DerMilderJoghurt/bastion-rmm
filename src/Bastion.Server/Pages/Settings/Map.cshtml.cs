@@ -7,7 +7,8 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Woher die Weltkarte den Ort eines Geräts kennt (ab 0.70.4).</summary>
-[RequirePermission(Permissions.SettingsManage, global: true)]
+[RequirePermission(Permissions.SettingsMapView, global: true, Change = Permissions.SettingsMap)]
+[HandlerPermission(Permissions.SettingsMapRefresh, "Refresh")]
 public sealed class MapModel(BastionDbContext db, GeoData geo, AuditLog audit) : PageModel
 {
     public GeoRules Rules => geo.Rules;

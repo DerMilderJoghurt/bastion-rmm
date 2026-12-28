@@ -21,10 +21,10 @@
                 <div class="menu-list right">
                     <button type="button" class="menu-item" data-users-reset>@Html.Raw(Ico("M3 5h18l-7 8v6l-4 2v-8z")) Filter zurücksetzen</button>
                     <button type="button" class="menu-item" data-users-export>@Html.Raw(Ico("M12 4v11M7 10l5 5 5-5M5 20h14")) Export (CSV)</button>
-                    <a class="menu-item" href="/settings/roles">@Html.Raw(Ico("M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z")) Rollen &amp; Rechte</a>
+                    <a data-need="@Permissions.UsersViewRoles" class="menu-item" href="/settings/roles">@Html.Raw(Ico("M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z")) Rollen &amp; Rechte</a>
                 </div>
             </details>
-            @if (Model.CanManage) { <button type="button" class="button" data-users-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Benutzer anlegen</button> }
+            @if (Model.CanManage) { <button type="button" class="button" data-need="@Permissions.UsersManageEdit" data-users-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Benutzer anlegen</button> }
         </div>
         <partial name="_UserTabs" model="@("users")" />
     </div>

@@ -24,7 +24,7 @@ public static class TopologyData
 {
     public static async Task<TopoView> LoadAsync(BastionDbContext db, EffectiveAccess access, Guid? customerId, bool scans, GeoData geo, AgentConnectionTracker tracker, OfflineSettings offline, RustDesk.RustDeskService rustDesk, Remote.RemoteRules rules, Guid? userId, CancellationToken ct)
     {
-        var agents = await UserAccess.FilterDevices(db.Agents.AsNoTracking().Include(a => a.Site), access, Permissions.DevicesView)
+        var agents = await UserAccess.FilterDevices(db.Agents.AsNoTracking().Include(a => a.Site), access, Permissions.DevicesViewTopology)
             .Where(a => a.RemovalRequestedUtc == null && (customerId == null || a.Site != null && a.Site.CustomerId == customerId)).ToListAsync(ct);
         var network = await NetworkDeviceLink.WithDetails(NetworkDeviceService.Filter(db.NetworkDevices.AsNoTracking(), access)).Where(d => customerId == null || d.CustomerId == customerId).ToListAsync(ct);
         var customerIds = agents.Where(a => a.Site != null).Select(a => a.Site!.CustomerId).Concat(network.Select(d => d.CustomerId)).ToHashSet();
@@ -75,7 +75,7 @@ public static class TopologyData
             foreach (var s in sites.Where(s => s.CustomerId == c.Id))
                 if (theirs.Where(n => n.Site == s.Id).ToList() is { Count: > 0 } here) list.AddRange(TopologyBuilder.Sites(s.Id, s.Id.ToString("N"), s.Name, here, finds.GetValueOrDefault(s.Id) ?? []));
             if (theirs.Where(n => n.Site is null || !sites.Exists(s => s.Id == n.Site)).ToList() is { Count: > 0 } none) list.AddRange(TopologyBuilder.Sites(null, c.Id.ToString("N"), "Ohne Standort", none, []));
-            result.Add(new(c.Id.ToString("N"), c.Id, c.Name, access.Has(Permissions.DevicesEdit, c.Id), [.. list.OrderBy(s => s.Away)]));
+            result.Add(new(c.Id.ToString("N"), c.Id, c.Name, access.Has(Permissions.DevicesEditNetcreate, c.Id), [.. list.OrderBy(s => s.Away)]));
         }
         // Noch keinem Kunden zugeordnet: Wer über denselben Anschluss kommt, steht zusammen.
         var loose = nodes.Where(n => n.Customer is null).Select(n => n.Node).GroupBy(n => n.PublicIp).OrderBy(g => g.Key, StringComparer.Ordinal)
@@ -101,7 +101,7 @@ public static class TopologyData
     /// <summary>Was die gespeicherten Netzwerkscans gefunden haben und Bastion noch nicht kennt, je Standort.</summary>
     private static async Task<(Dictionary<Guid, List<TopoFind>>, Dictionary<Guid, DateTimeOffset>)> FindsAsync(BastionDbContext db, EffectiveAccess access, List<AgentEntity> agents, List<NetworkDeviceEntity> network, Dictionary<string, Guid> macs, CancellationToken ct)
     {
-        var allowed = agents.Where(a => a.Site is not null && access.Has(Permissions.VpnNetwork, a.Site.CustomerId)).ToDictionary(a => a.Id);
+        var allowed = agents.Where(a => a.Site is not null && access.Has(Permissions.VpnNetworkScan, a.Site.CustomerId)).ToDictionary(a => a.Id);
         var ids = allowed.Keys.ToList();
         var rows = await db.AgentSnapshots.AsNoTracking().Where(s => ids.Contains(s.AgentId) && s.Kind == AgentActions.NetScan).Select(s => new { s.AgentId, s.DataJson }).ToListAsync(ct);
         var result = new Dictionary<Guid, List<TopoFind>>();
@@ -159,7 +159,7 @@ public static class TopologyMoves
         app.MapGet("/api/topology", async (Guid? customer, bool? scans, UserAccess users, BastionDbContext db, GeoData geo, AgentConnectionTracker tracker, OfflineSettings offline, RustDesk.RustDeskService rustDesk, Remote.RemoteRules rules, CancellationToken ct) =>
         {
             var access = await users.GetAsync(ct);
-            return access.HasAny(Permissions.DevicesView) ? Results.Json(await TopologyData.LoadAsync(db, access, customer, scans == true, geo, tracker, offline, rustDesk, rules, users.UserId, ct)) : Results.Forbid();
+            return access.HasAny(Permissions.DevicesViewTopology) ? Results.Json(await TopologyData.LoadAsync(db, access, customer, scans == true, geo, tracker, offline, rustDesk, rules, users.UserId, ct)) : Results.Forbid();
         }).RequireAuthorization();
 
         app.MapPost("/api/me/topology", async (Request req, HttpContext http, IAntiforgery antiforgery, UserAccess users, BastionDbContext db, CancellationToken ct) =>

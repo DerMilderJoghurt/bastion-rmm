@@ -132,7 +132,13 @@
         rows.replaceChildren(...at.map(p => {
             const b = el('button', 'map-row' + (p.key === state.sel ? ' on' : '')), left = el('span'), right = el('span', 'map-row-end');
             b.type = 'button'; left.append(el('strong', null, p.name), el('span', 'muted fine', [p.customer, p.place].filter(Boolean).join(' · ')));
-            right.append(badge(p), count(p)); b.append(left, right); b.addEventListener('click', () => select(p)); return b;
+            right.append(badge(p), count(p)); b.append(left, right); b.addEventListener('click', () => select(p));
+            return window.bastionRowMenu(b, () => [
+                { label: 'Auf der Karte zeigen', icon: Pin, run: () => select(p) },
+                p.siteId && { label: 'Standort öffnen', icon: 'M5 12h14M13 6l6 6-6 6', run: () => { location.href = `/sites/${p.siteId}`; } },
+                p.siteId && { label: 'Topologie', icon: Tree, run: () => { location.href = `/topology?site=${p.siteId}`; } },
+                p.canSet && p.target && { label: 'Ort festlegen', icon: Pin, run: () => locate(p) },
+            ].filter(Boolean), p.name);
         }));
         if (!at.length) rows.append(el('p', 'muted map-empty', !loaded ? 'Lädt …' : !places.length ? 'Noch keine Geräte.' : at.length + none.length ? 'Noch kein Ort bekannt.' : 'Nichts für diese Filter.'));
         if (none.length) {
@@ -230,7 +236,7 @@
     dialog.querySelectorAll('[data-loc-close]').forEach(b => b.addEventListener('click', () => dialog.close()));
     async function store(body, done) {
         const r = await fetch('/api/map/pin', { method: 'POST', headers: { 'Content-Type': 'application/json', RequestVerificationToken: token }, body: JSON.stringify({ scope: subject.target, id: subject.targetId, ...body }) }).catch(() => null);
-        if (!r?.ok) return window.bastionToast(r?.status === 403 ? 'Dafür fehlt dir das Recht.' : 'Der Ort ließ sich nicht speichern.', 'error');
+        if (!r?.ok) return window.bastionToast(r?.status === 403 ? window.bastionDenied() : 'Der Ort ließ sich nicht speichern.', 'error');
         dialog.close(); close();
         window.bastionToast(done, 'ok');
         await load();

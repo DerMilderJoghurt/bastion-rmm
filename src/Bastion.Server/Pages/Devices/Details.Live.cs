@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Bastion.Server.Agents;
 using Bastion.Server.Data;
 using Bastion.Server.Queue;
+using Bastion.Server.ServerRoles;
 using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.Mvc;
@@ -29,11 +30,8 @@ public sealed partial class DetailsModel
     public bool CanManageFirewall { get; private set; }
     public bool CanSoftware { get; private set; }
     public bool CanUninstallSoftware { get; private set; }
-    public bool CanRoles { get; private set; }
     public bool CanHyperV { get; private set; }
-    public bool CanSessions { get; private set; }
     public bool CanLogoff { get; private set; }
-    public bool CanDocker { get; private set; }
     public bool CanInstallSoftware { get; private set; }
     /// <summary>Sieht die Warteschlange der Installationen im Kopf des Geräts.</summary>
     public bool SeesInstalls { get; private set; }
@@ -51,54 +49,57 @@ public sealed partial class DetailsModel
     public bool CanUpdates { get; private set; }
     public bool CanInstallUpdates { get; private set; }
 
-    /// <summary>Rollen gibt es nur auf Windows Servern, Hyper-V nur mit installierter Rolle (meldet der Agent im Inventar).</summary>
-    public bool IsWindowsServer => Health?.Server == true;
-    public bool HasHyperV => Health?.HyperV == true;
-    public bool IsTerminalServer => Health?.TerminalServer == true;
-    public bool HasDocker => Health?.Docker == true;
     public bool HasFirewall => Health?.Firewall is not null;
-    public bool HasProxmox => Health?.Proxmox == true;
 
-    private static readonly string[] LiveTabs = ["processes", "services", "system", "firewall", "software", "roles", "hyperv", "sessions", "docker", "proxmox", "users", "updates", "changes"];
+    /// <summary>Einträge im Reiter „Serverrollen“, siehe <see cref="ServerRoleBook"/>. Leer = den Reiter gibt es hier nicht.</summary>
+    public IReadOnlyList<ShownRole> ServerRoles { get; private set; } = [];
+    public ShownRole? OpenRole => ServerRoles.FirstOrDefault(r => r.Role.Key == Tab);
+    /// <summary>Auf PCs gibt es den Reiter „Serverrollen“ nicht, dort steht jeder Eintrag als eigener Reiter.</summary>
+    public bool RolesAsTabs => !Device.ServerLike;
+    public ShownRole? WorstRole => ServerRoleBook.Worst(ServerRoles);
+    /// <summary>Ein Klick auf den Reiter führt zuerst dorthin, wo etwas nicht stimmt, sonst zum ersten Eintrag.</summary>
+    public string RoleTab => (WorstRole ?? ServerRoles[0]).Role.Key;
+    /// <summary>Kacheln auf der Übersicht. „Rollen & Features“ allein sagt dort nichts, was nicht schon im Reiter steht.</summary>
+    public IEnumerable<ShownRole> RoleTiles => ServerRoles.Any(r => r.Role.Group != RoleGroups.Windows) ? ServerRoleBook.ByUrgency(ServerRoles) : [];
+
+    private static readonly string[] LiveTabs = ["processes", "services", "system", "firewall", "software", "users", "updates", "antivirus", "changes"];
     /// <summary>Karte „Verwaltetes Admin-Konto“ (ab 0.70.0). Auf dem Mac steht im Reiter „Benutzer“ nur sie.</summary>
     public bool CanAdminAccount { get; private set; }
     /// <summary>Kann der Reiter „Benutzer“ die Konten des Geräts auflisten?</summary>
-    public bool ShowUserList => CanLocalUsers && UsersSupported;
+    public bool ShowUserList => CanLocalUsers && UsersSupported && !HasDirectory;
     private bool UsersSupported => Device.OsPlatform is "windows" or "linux" or "freebsd";
 
     /// <summary>Reiter, die es auf der Geräteseite gibt: Schlüssel, Titel, Recht.</summary>
     public IEnumerable<(string Key, string Title)> VisibleTabs()
     {
         yield return ("overview", "Übersicht");
-        yield return ("hardware", "Hardware");
+        if (May(Permissions.DevicesViewHardware)) yield return ("hardware", "Hardware");
         if (CanChecks) yield return ("checks", "Checks");
+        if (CanJobs) yield return ("jobs", "Jobs");
         if (CanProcesses) yield return ("processes", "Taskmanager");
         if (CanServices) yield return ("services", "Dienste");
-        if (CanSystem) yield return ("system", "System");
+        if (CanSystem && Bastion.Server.Infrastructure.SystemMenu.All.Any(a => May(Bastion.Server.Infrastructure.AreaRights.For(a.Kind)) && (a.Kind != AgentActions.SystemEvents || CanEvents))) yield return ("system", "System");
         if (CanFirewall && HasFirewall) yield return ("firewall", "Firewall");
         if (CanSoftware) yield return ("software", "Software");
-        if (CanRoles && IsWindowsServer) yield return ("roles", "Rollen");
-        if (CanHyperV && HasHyperV) yield return ("hyperv", "Hyper-V");
-        if (CanSessions && IsTerminalServer) yield return ("sessions", "Terminalserver");
-        if (CanProxmox && HasProxmox) yield return ("proxmox", "Proxmox");
-        if (CanDocker && HasDocker) yield return ("docker", "Docker");
+        foreach (var tab in ServerRoleBook.Tabs(Device, ServerRoles)) yield return tab;
         if (CanUpdates && Device.OsPlatform is "windows" or "linux" or "macos" or "freebsd") yield return ("updates", "Updates");
+        if (CanAntivirus) yield return ("antivirus", "Virenscanner");
         if (CanVulnerabilities) yield return ("vulnerabilities", "Schwachstellen");
         if (CanLocalUsers && UsersSupported || CanAdminAccount || CanLocalGroups) yield return ("users", CanLocalGroups ? "Benutzer / Gruppen" : "Benutzer");
-        yield return ("maintenance", "Wartung");
+        if (May(Permissions.DevicesViewMaintenance)) yield return ("maintenance", "Wartung");
         if (CanAssignments) yield return ("assignments", $"Zuweisungen ({AssignmentCount})");
-        yield return ("changes", "Activity Feed");
-        yield return ("custom", "Eigene Felder");
+        if (May(Permissions.DevicesViewActivity)) yield return ("changes", "Activity Feed");
+        if (May(Permissions.DevicesViewFields)) yield return ("custom", "Eigene Felder");
         yield return ("links", $"Verknüpfungen ({LinkCount})");
     }
 
-    /// <summary>Eigene Wahl unter „Mein Konto“ (ab 0.98.0): alle Reiter in einer Zeile oder der Rest unter „Mehr“, siehe tab-row.js.</summary>
+    /// <summary>Eigene Wahl unter „Mein Konto“ (ab 0.98.0): alle Reiter, notfalls in zwei Zeilen, oder der Rest unter „Mehr“, siehe tab-row.js.</summary>
     public bool OneRowTabs { get; private set; }
-    private static readonly string[] MostUsed = ["overview", "checks", "updates", "vulnerabilities", "software", "hardware"];
+    private static readonly string[] MostUsed = ["overview", "checks", "jobs", "updates", ServerRoleBook.AnyKey, "antivirus", "vulnerabilities", "software", "hardware"];
     /// <summary>Vorn steht, was man am häufigsten braucht, der Rest in der gewohnten Reihenfolge.</summary>
-    public IEnumerable<(string Key, string Title)> TabsByUse() => VisibleTabs().OrderBy(t => Array.IndexOf(MostUsed, t.Key) is >= 0 and var at ? at : MostUsed.Length);
+    public IEnumerable<(string Key, string Title)> TabsByUse() => VisibleTabs().OrderBy(t => Array.IndexOf(MostUsed, ServerRoleBook.Find(t.Key) is null ? t.Key : ServerRoleBook.AnyKey) is >= 0 and var at ? at : MostUsed.Length);
 
-    internal static string NormalizeTab(string? tab) => tab is "hardware" or "checks" or "maintenance" or "custom" or "links" or "assignments" or "vulnerabilities" || LiveTabs.Contains(tab) ? tab! : "overview";
+    internal static string NormalizeTab(string? tab) => tab is "hardware" or "checks" or "jobs" or "maintenance" or "custom" or "links" or "assignments" or "vulnerabilities" or ServerRoleBook.AnyKey || LiveTabs.Contains(tab) || ServerRoleBook.Find(tab) is not null ? tab! : "overview";
     /// <summary>Reiter, aus dem eine Aktion kam (ab 0.44.0): dorthin geht es danach zurück. Null = Übersicht.</summary>
     private string? ReturnTab => NormalizeTab(Request.Query["tab"]) is var t && t != "overview" ? t : null;
 
@@ -148,14 +149,14 @@ public sealed partial class DetailsModel
     /// <summary>Vor dem Löschen eines Dienstes (ab 0.71.0): Programm, abhängige Dienste und warum es vielleicht nicht geht.</summary>
     public async Task<IActionResult> OnGetServiceInfoAsync(Guid id, string? name, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.ServicesDelete, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.ServicesDeleteDelete, track: false, ct);
         if (agent is null) return denied!;
         return await ServiceAnswerAsync(agent, new() { ["op"] = "inspect", ["name"] = name ?? "" }, ct);
     }
 
     public async Task<IActionResult> OnGetDeletedServicesAsync(Guid id, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.ServicesDelete, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.ServicesDeleteRestore, track: false, ct);
         if (agent is null) return denied!;
         return await ServiceAnswerAsync(agent, new() { ["op"] = "deleted" }, ct);
     }
@@ -168,7 +169,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostServiceRestoreAsync(Guid id, string? backup, string? name, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.ServicesDelete, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.ServicesDeleteRestore, track: false, ct);
         if (agent is null) return denied!;
         var result = await actions.RunAsync(agent.Id, AgentActions.ServiceControl, new Dictionary<string, string> { ["op"] = "restore", ["id"] = backup ?? "" }, CurrentUser, ct);
         await audit.WriteAsync("service.restore", agent, Short(name ?? ""), ct, result.Failure());
@@ -177,7 +178,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostServiceAsync(Guid id, string? name, string? op, string? type, CancellationToken ct)
     {
-        var permission = op == "delete" ? Permissions.ServicesDelete : Permissions.ServicesControl;
+        var permission = op switch { "delete" => Permissions.ServicesDeleteDelete, "start" => Permissions.ServicesControlStart, "stop" => Permissions.ServicesControlStop, "starttype" => Permissions.ServicesControlStarttype, _ => Permissions.ServicesControlRestart };
         var (agent, denied) = await AuthorizeAsync(id, permission, track: false, ct);
         if (agent is null) return denied!;
         if (op is not ("start" or "stop" or "restart" or "starttype" or "delete") || string.IsNullOrWhiteSpace(name)) return BadRequest();
@@ -202,6 +203,9 @@ public sealed partial class DetailsModel
         return await TabAsync(agent, AgentActions.Software, ct);
     }
 
+    /// <summary>Der Browser schickt „1“, die API „true“.</summary>
+    private bool Refresh => Request.Query["refresh"].ToString() is "1" or "true";
+
     /// <summary>
     /// Inhalt eines Reiters: der gespeicherte Stand der Inventarisierung, mit refresh=1 (Knopf „Live abfragen“) oder
     /// solange nichts gespeichert ist, direkt vom Gerät. Eine Live-Antwort wird gleich gespeichert (ab 0.46.0).
@@ -209,7 +213,7 @@ public sealed partial class DetailsModel
     private async Task<IActionResult> TabAsync(AgentEntity agent, string kind, CancellationToken ct)
     {
         var (json, at) = await SnapshotStore.LoadAsync(db, agent, kind, ct);
-        if ((Request.Query["refresh"] == "1" || json is null) && tracker.IsConnected(agent.Id))
+        if ((Refresh || json is null) && tracker.IsConnected(agent.Id))
         {
             var live = await actions.RunAsync(agent.Id, kind, new Dictionary<string, string>(), CurrentUser, ct);
             if (!live.Ok) return Json(live, null);
@@ -226,9 +230,11 @@ public sealed partial class DetailsModel
     /// <summary>Knopf an einer Karte (ab 0.80.0): nur diesen Teil neu abfragen. Der Agent meldet ihn als Inventar, damit er denselben Weg nimmt wie sonst auch.</summary>
     public async Task<IActionResult> OnPostLiveSectionAsync(Guid id, string? section, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesInventory, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesInventoryLive, track: false, ct);
         if (agent is null) return denied!;
         if (section is null || !LiveSections.All.Contains(section)) return BadRequest();
+        if (!AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.LiveSectionVersion(section)))
+            return Json(new(false, $"Dafür braucht das Gerät mindestens Agent {AgentFeatures.LiveSectionVersion(section)}, installiert ist {agent.AgentVersion}."), null);
         var result = await actions.RunAsync(id, AgentActions.InventorySection, new Dictionary<string, string> { ["section"] = section }, CurrentUser, ct);
         if (result.Ok)
         {
@@ -251,7 +257,7 @@ public sealed partial class DetailsModel
     {
         var (at, whole) = (LiveTimes(Device.LiveSectionsJson).TryGetValue(section, out var t) ? t : (DateTimeOffset?)null, Device.LastInventoryUtc);
         return new(section, CanInventory, at is null || whole > at ? whole : at, !Online ? "Das Gerät ist offline, eine Live-Abfrage geht erst wieder, wenn es online ist."
-            : !AgentFeatures.Supports(Device.AgentVersion, AgentFeatures.LiveSectionMinVersion) ? $"Dafür braucht das Gerät mindestens Agent {AgentFeatures.LiveSectionMinVersion}, installiert ist {Device.AgentVersion}." : null);
+            : !AgentFeatures.Supports(Device.AgentVersion, AgentFeatures.LiveSectionVersion(section)) ? $"Dafür braucht das Gerät mindestens Agent {AgentFeatures.LiveSectionVersion(section)}, installiert ist {Device.AgentVersion}." : null);
     }
 
     private async Task<string?> StoreAsync(AgentEntity agent, string kind, string? output, CancellationToken ct)
@@ -266,7 +272,7 @@ public sealed partial class DetailsModel
     private ContentResult StoredJson(string json, DateTimeOffset? at, bool live, string kind)
         => Content(new JsonObject
         {
-            ["ok"] = true, ["live"] = live, ["data"] = Texts.Node(JsonNode.Parse(kind == AgentActions.Updates ? Enriched(json) : json)),
+            ["ok"] = true, ["live"] = live, ["data"] = Texts.Node(JsonNode.Parse(kind == AgentActions.Updates ? Enriched(json) : kind == AgentActions.Autostart ? AutostartSeen(json) : json)),
             ["at"] = at?.ToString("O"), ["online"] = tracker.IsConnected(Guid.Parse(RouteData.Values["id"]!.ToString()!)),
         }.ToJsonString(), "application/json; charset=utf-8");
 
@@ -319,13 +325,19 @@ public sealed partial class DetailsModel
         return await DetailAsync(agent, AgentActions.HyperVDetails, vm.ToString(), AgentActions.HyperVDetail, new() { ["id"] = vm.ToString() }, ct);
     }
 
-    private static readonly string[] VmPowerOps = ["start", "stop", "shutdown", "pause", "resume", "save"];
-    private static readonly string[] VmCheckpointOps = ["checkpoint", "restore", "deletecheckpoint"];
-
     public async Task<IActionResult> OnPostVmAsync(Guid id, Guid vm, string? op, string? vmName, string? name, Guid? checkpoint, string? checkpointName, CancellationToken ct)
     {
-        var permission = VmPowerOps.Contains(op) ? Permissions.HyperVControl : VmCheckpointOps.Contains(op) ? Permissions.HyperVCheckpoints
-            : op == "console" ? Permissions.HyperVConsole : null;
+        var permission = op switch
+        {
+            "start" or "resume" => Permissions.HyperVControlStart,
+            "stop" => Permissions.HyperVControlKill,
+            "shutdown" or "pause" or "save" => Permissions.HyperVControlStop,
+            "checkpoint" => Permissions.HyperVCheckpointsCreate,
+            "restore" => Permissions.HyperVCheckpointsRestore,
+            "deletecheckpoint" => Permissions.HyperVCheckpointsDelete,
+            "console" => Permissions.HyperVConsole,
+            _ => null,
+        };
         if (permission is null) return BadRequest();
         var (agent, denied) = await AuthorizeAsync(id, permission, track: false, ct);
         if (agent is null) return denied!;
@@ -359,12 +371,12 @@ public sealed partial class DetailsModel
         var (agent, denied) = await AuthorizeAsync(id, Permissions.SoftwareView, track: false, ct);
         if (agent is null) return denied!;
         if (!tracker.IsConnected(agent.Id)) return await TabAsync(agent, AgentActions.Updates, ct);
-        return await LiveAsync(agent.Id, AgentActions.Updates, new() { ["apps"] = "1" }, ct, output => StoreAsync(agent, AgentActions.Updates, output, ct));
+        return await LiveAsync(agent.Id, AgentActions.Updates, new() { ["apps"] = "1" }, ct, live => live.Partial is null ? StoreAsync(agent, AgentActions.Updates, live.Output, ct) : Task.CompletedTask);
     }
 
     public async Task<IActionResult> OnGetAppSearchAsync(Guid id, string? manager, string? q, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.SoftwareInstall, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.SoftwareInstallNew, track: false, ct);
         if (agent is null) return denied!;
         if (manager is not ("winget" or "apt" or "dnf" or "zypper" or "pacman" or "brew" or "cask" or "flatpak" or "snap" or "apk" or "opkg" or "pkg" or "opnsense") && (manager is null || !extensions.IsSource(manager)) || string.IsNullOrWhiteSpace(q) || q.Length > 64) return BadRequest();
         return await LiveAsync(agent.Id, AgentActions.AppSearch, new() { ["manager"] = manager, ["q"] = q.Trim() }, ct);
@@ -374,8 +386,10 @@ public sealed partial class DetailsModel
     {
         var permission = op switch
         {
-            "appscan" or "appdismiss" => Permissions.SoftwareView,
-            "appinstall" or "appupgrade" or "sourceinstall" or "wingetinstall" or "brewinstall" or "flathubinstall" => Permissions.SoftwareInstall,
+            "appscan" or "appdismiss" => Permissions.SoftwareViewScan,
+            "appinstall" => Permissions.SoftwareInstallNew,
+            "appupgrade" => Permissions.SoftwareInstallUpgrade,
+            "sourceinstall" or "wingetinstall" or "brewinstall" or "flathubinstall" => Permissions.SoftwareInstallManager,
             "appuninstall" => Permissions.SoftwareUninstall,
             _ => null,
         };
@@ -383,6 +397,7 @@ public sealed partial class DetailsModel
         var (agent, denied) = await AuthorizeAsync(id, permission, track: false, ct);
         if (agent is null) return denied!;
         if (op == "sourceinstall" && !extensions.IsSource(package)) return BadRequest();
+        if (OwnPackages.OwnBook.IsOwn(package)) return await OwnAppAsync(agent, op!, package!, ct);
         var parameters = (extra ?? "").Trim();
         if (parameters.Length > 0)
         {
@@ -418,7 +433,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnGetAppVersionsAsync(Guid id, string? manager, string? package, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.SoftwareInstall, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.SoftwareInstallNew, track: false, ct);
         if (agent is null) return denied!;
         if (string.IsNullOrWhiteSpace(manager) || string.IsNullOrWhiteSpace(package) || package.Length > 128) return BadRequest();
         return await LiveAsync(agent.Id, AgentActions.AppVersions, new() { ["manager"] = manager, ["id"] = package }, ct);
@@ -436,7 +451,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnGetContainerLogsAsync(Guid id, string? container, int tail, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DockerView, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DockerViewLogs, track: false, ct);
         if (agent is null) return denied!;
         if (string.IsNullOrEmpty(container) || container.Length > 64) return BadRequest();
         return await LiveAsync(agent.Id, AgentActions.DockerLogs, new() { ["id"] = container, ["tail"] = Math.Clamp(tail, 10, 2000).ToString() }, ct);
@@ -453,7 +468,7 @@ public sealed partial class DetailsModel
     public async Task<IActionResult> OnPostContainerAsync(Guid id, string? container, string? op, string? name, CancellationToken ct)
     {
         if (!ContainerOps.Contains(op) || string.IsNullOrEmpty(container) || container.Length > 64) return BadRequest();
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DockerControl, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, op is "start" or "unpause" ? Permissions.DockerControlStart : Permissions.DockerControlStop, track: false, ct);
         if (agent is null) return denied!;
         var result = await actions.RunAsync(agent.Id, AgentActions.DockerAction, new Dictionary<string, string> { ["id"] = container, ["op"] = op! }, CurrentUser, ct);
         await audit.WriteAsync("docker." + op, agent, Short(name), ct, result.Failure());
@@ -489,7 +504,16 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostGuestAsync(Guid id, string? guest, string? node, string? op, string? guestName, string? name, string? description, CancellationToken ct)
     {
-        var permission = GuestPowerOps.Contains(op) ? Permissions.ProxmoxControl : GuestSnapshotOps.Contains(op) ? Permissions.ProxmoxSnapshots : null;
+        var permission = op switch
+        {
+            "start" or "resume" => Permissions.ProxmoxControlStart,
+            "stop" => Permissions.ProxmoxControlKill,
+            "shutdown" or "reboot" or "suspend" => Permissions.ProxmoxControlStop,
+            "snapshot" => Permissions.ProxmoxSnapshotsCreate,
+            "rollback" => Permissions.ProxmoxSnapshotsRestore,
+            "delsnapshot" => Permissions.ProxmoxSnapshotsDelete,
+            _ => null,
+        };
         if (permission is null || string.IsNullOrEmpty(guest) || string.IsNullOrEmpty(node) || guest.Length > 20 || node.Length > 64) return BadRequest();
         var (agent, denied) = await AuthorizeAsync(id, permission, track: false, ct);
         if (agent is null) return denied!;
@@ -510,7 +534,7 @@ public sealed partial class DetailsModel
     /// <summary>Gruppen zum Auswählen beim Anlegen eines Benutzers (ab 0.71.0). Ohne das Recht auf lokale Gruppen nur, was vorher schon ging: Benutzer und Administratoren.</summary>
     public async Task<IActionResult> OnGetUserGroupsAsync(Guid id, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.LocalUsersManage, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.LocalUsersManageCreate, track: false, ct);
         if (agent is null) return denied!;
         var (groups, all) = await UserGroupsAsync(agent, ct);
         var rule = LocalGroups.LocalGroupService.For(agent.OsPlatform, (await groupRules.ForAsync(db, id, ct)).Rule);
@@ -527,7 +551,7 @@ public sealed partial class DetailsModel
     private async Task<(IReadOnlyList<LocalGroupDto> Groups, bool All)> UserGroupsAsync(AgentEntity agent, CancellationToken ct)
     {
         var known = LocalGroups.LocalGroupService.Groups(await db.LocalGroupStates.AsNoTracking().FirstOrDefaultAsync(s => s.AgentId == agent.Id, ct));
-        var all = known.Count > 0 && AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.ManageMinVersion) && (await userAccess.GetAsync(ct)).Has(Permissions.LocalGroupsManage, agent.Site?.CustomerId);
+        var all = known.Count > 0 && AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.ManageMinVersion) && (await userAccess.GetAsync(ct)).Has(Permissions.LocalGroupsManageMembers, agent.Site?.CustomerId);
         if (all) return (known, true);
         return (agent.OsPlatform == "windows" ? [new(GroupPolicy.Users, "Benutzer", []), new(GroupPolicy.Admins, "Administratoren", [])] : known.Where(IsAdminGroup).Take(1).DefaultIfEmpty(new("gid:0", "sudo", [])).ToList(), false);
     }
@@ -537,8 +561,12 @@ public sealed partial class DetailsModel
     {
         var permission = op switch
         {
-            "password" or "unlock" => Permissions.LocalUsersPassword,
-            "create" or "admin" or "enable" or "disable" or "delete" => Permissions.LocalUsersManage,
+            "password" => Permissions.LocalUsersPasswordReset,
+            "unlock" => Permissions.LocalUsersPasswordUnlock,
+            "create" => Permissions.LocalUsersManageCreate,
+            "admin" => Permissions.LocalUsersManageAdmin,
+            "enable" or "disable" => Permissions.LocalUsersManageSwitch,
+            "delete" => Permissions.LocalUsersManageDelete,
             _ => null,
         };
         if (permission is null || string.IsNullOrWhiteSpace(name)) return BadRequest();
@@ -591,9 +619,9 @@ public sealed partial class DetailsModel
         var extras = op != "extra" ? [] : ExtraItems(ids, extra);
         var takeover = extras.Any(e => e.StartsWith("takeover:", StringComparison.Ordinal));
         // Auch die Suche nach BIOS und Treibern startet Programme des Herstellers, deshalb dasselbe Recht wie zum Installieren.
-        var (agent, denied) = await AuthorizeAsync(id, op == "scan" ? Permissions.UpdatesView
+        var (agent, denied) = await AuthorizeAsync(id, op == "scan" ? Permissions.UpdatesViewScan
             // Die Übernahme installiert ein Paket, wie der Dialog „Software installieren“.
-            : takeover ? Permissions.SoftwareInstall : Permissions.UpdatesInstall, track: false, ct);
+            : takeover ? Permissions.SoftwareInstallSource : Permissions.UpdatesInstallNow, track: false, ct);
         if (agent is null) return denied!;
         if (op == "extra")
         {
@@ -601,25 +629,39 @@ public sealed partial class DetailsModel
             // Gemischte Auswahl: Für die übrigen Einträge gilt das Recht auf Updates zusätzlich.
             if (takeover && !extras.All(e => e.StartsWith("takeover:", StringComparison.Ordinal)))
             {
-                var (_, no) = await AuthorizeAsync(id, Permissions.UpdatesInstall, track: false, ct);
+                var (_, no) = await AuthorizeAsync(id, Permissions.UpdatesInstallNow, track: false, ct);
                 if (no is not null) return no;
             }
             if ((extras.Length > 1 || !string.IsNullOrEmpty(quit)) && !AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.UpdateBatchMinVersion))
                 return new JsonResult(new { ok = false, message = $"Dafür braucht das Gerät mindestens Agent {AgentFeatures.UpdateBatchMinVersion}, installiert ist {agent.AgentVersion}." });
-            return Json(await deviceActions.RunAsync(agent, takeover ? Permissions.SoftwareInstall : Permissions.UpdatesInstall, AgentActions.UpdateAction, extras.Length == 1
+            return Json(await deviceActions.RunAsync(agent, takeover ? Permissions.SoftwareInstallSource : Permissions.UpdatesInstallNow, AgentActions.UpdateAction, extras.Length == 1
                 ? new Dictionary<string, string> { ["op"] = op, ["id"] = extras[0], ["quit"] = quit ?? "" }
                 : new Dictionary<string, string> { ["op"] = op, ["ids"] = string.Join(',', extras), ["quit"] = quit ?? "" },
                 "updates.extra", (extras.Length == 1 ? $"{Short(name)} ({Short(extras[0])})" : $"{extras.Length} Programme: {Short(name)}") + QuitText(quit), ct), null);
         }
         // Wo der kleine Agent keine Updates installieren kann, sucht er mit demselben Auftrag, der sie auflistet.
         if (op == "scan" && !SmallAgents.Can(agent, AgentActions.UpdateAction))
-            return Json(await deviceActions.RunAsync(agent, Permissions.UpdatesView, AgentActions.Updates, new Dictionary<string, string> { ["scan"] = "1" }, "updates.scan", "", ct), null);
+            return Json(await deviceActions.RunAsync(agent, Permissions.UpdatesViewScan, AgentActions.Updates, new Dictionary<string, string> { ["scan"] = "1" }, "updates.scan", "", ct), null);
         // Agent 0.67.0 lehnt Office ab, wenn sonst nichts offen ist, und sagt dann nur „keine Updates verfügbar“.
         if (op == "install" && ids == Updates.OfficeVersions.UpdateId && !AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.UpdateFailuresMinVersion))
             return new JsonResult(new { ok = false, message = $"Dafür braucht das Gerät mindestens Agent {AgentFeatures.UpdateFailuresMinVersion}, installiert ist {agent.AgentVersion}." });
-        return Json(await deviceActions.RunAsync(agent, op == "scan" ? Permissions.UpdatesView : Permissions.UpdatesInstall, AgentActions.UpdateAction,
+        return Json(await deviceActions.RunAsync(agent, op == "scan" ? Permissions.UpdatesViewScan : Permissions.UpdatesInstallNow, AgentActions.UpdateAction,
             new Dictionary<string, string> { ["op"] = op, ["ids"] = ids ?? "", ["quit"] = quit ?? "" }, "updates." + op,
             op == "scan" ? "" : string.IsNullOrEmpty(ids) ? "alle verfügbaren" + QuitText(quit) : $"{count} ausgewählte" + QuitText(quit), ct), null);
+    }
+
+    /// <summary>Eigene Pakete stehen nicht in einer Paketquelle. Deinstallieren geht hier trotzdem, der Auftrag läuft wie im Patchmanagement.</summary>
+    private async Task<IActionResult> OwnAppAsync(AgentEntity agent, string op, string package, CancellationToken ct)
+    {
+        IActionResult Say(bool ok, string message) => new JsonResult(new { ok, message = Texts.Say(message) });
+        if (op != "appuninstall") return Say(false, "Eigene Pakete installierst und aktualisierst du im Patchmanagement unter „Eigene Pakete“.");
+        var programs = HttpContext.RequestServices.GetRequiredService<Packages.PackageService>();
+        if ((await programs.StandsAsync(db, [agent.Id], ct))[agent.Id].Find(package) is not { } here) return Say(false, "Dieses eigene Paket ist auf dem Gerät nicht installiert.");
+        var (jobs, already) = await programs.QueueAsync(db, [agent.Id], new(here.Id, here.Name), Packages.PackageRules.Uninstall, OwnPackaging.Manager, Packages.PackageRules.System, CurrentUser, ct);
+        if (already > 0 || jobs.Count == 0) return Say(false, "Dasselbe Paket steht auf diesem Gerät schon an.");
+        await audit.WriteAsync("package.own.uninstall", here.Name, $"{here.Id} auf {agent.Hostname}", ct);
+        _ = Task.Run(() => programs.RunAsync(CancellationToken.None), CancellationToken.None);
+        return Say(true, tracker.IsConnected(agent.Id) ? "Deinstallation gestartet." : "Das Gerät ist offline. Es geht los, sobald es wieder da ist.");
     }
 
     private static string QuitText(string? quit) => quit switch { "ask" => ", Programme beenden und wieder starten", "force" => ", Programme erzwungen beenden und wieder starten", _ => "" };
@@ -635,14 +677,14 @@ public sealed partial class DetailsModel
         await db.Agents.Where(a => a.Id == agent.Id).ExecuteUpdateAsync(s => s.SetProperty(a => a.HealthJson, json), ct);
     }
 
-    private async Task<IActionResult> LiveAsync(Guid id, string kind, Dictionary<string, string> args, CancellationToken ct, Func<string, Task>? store = null)
+    private async Task<IActionResult> LiveAsync(Guid id, string kind, Dictionary<string, string> args, CancellationToken ct, Func<AgentActionResult, Task>? store = null)
     {
         if (!tracker.IsConnected(id)) return Json(new AgentActionResult(false, "Das Gerät ist offline."), null);
         var result = await actions.RunAsync(id, kind, args, CurrentUser, ct);
         JsonNode? data = null;
         if (result.Ok && !string.IsNullOrEmpty(result.Output))
         {
-            if (store is not null) await store(result.Output);
+            if (store is not null) await store(result);
             try { data = JsonNode.Parse(kind == AgentActions.Updates ? WithoutUnknown(result.Output) : result.Output); } catch (JsonException) { data = result.Output; }
         }
         return Json(result, data);

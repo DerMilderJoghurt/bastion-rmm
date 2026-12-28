@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Erlaubte Funktionen, Frage und Meldung bei der Fernwartung, global, je Zuweisung, Kunde, Standort und Gerät (ab 0.65.0).</summary>
-[RequirePermission(Permissions.SettingsManage, global: true)]
+[RequirePermission(Permissions.SettingsRemoteView, global: true, Change = Permissions.SettingsRemote)]
 public sealed class RemoteModel(BastionDbContext db, RemoteRules remoteRules, Bastion.Server.RustDesk.RustDeskService rustDesk, Background.ToolSettings tools, AuditLog audit) : PageModel
 {
     /// <param name="Scope">customer, site, device oder network.</param>

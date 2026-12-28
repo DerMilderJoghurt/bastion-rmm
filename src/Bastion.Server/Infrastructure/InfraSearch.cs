@@ -39,7 +39,7 @@ public sealed class InfraSearch(BastionDbContext db, InfraDevices devices, Infra
         ["bitlocker"] = [("drive", "Laufwerke", ""), ("protection", "Schutz", ""), ("method", "Verschlüsselung", ""), ("key", "Schlüssel", ""), ("note", "Hinweis", "")],
         ["passwords"] = [("account", "Konto", ""), ("state", "Zustand", ""), ("note", "Hinweis", ""), ("changed", "Letzter Wechsel", "date")],
         ["network"] = [("ip", "IP-Adresse", "mono"), ("mac", "MAC-Adresse", "mono"), ("gateway", "Gateway", "mono"), ("dns", "DNS-Server", "mono"), ("publicIp", "Öffentliche IP", "mono"), ("domain", "Domäne", "")],
-        ["certificates"] = [("subject", "Ausgestellt für", ""), ("names", "Weitere Namen", ""), ("issuer", "Aussteller", ""), ("from", "Gültig ab", "date"), ("expires", "Läuft ab", "date"), ("state", "Zustand", ""), ("thumbprint", "Fingerabdruck", "mono"), ("store", "Speicherort", "mono")],
+        ["certificates"] = [("subject", "Ausgestellt für", ""), ("names", "Weitere Namen", ""), ("issuer", "Aussteller", ""), ("from", "Gültig ab", "date"), ("expires", "Läuft ab", "date"), ("state", "Zustand", ""), ("uses", "Benutzt von", ""), ("thumbprint", "Fingerabdruck", "mono"), ("store", "Speicherort", "mono")],
         ["shares"] = [("share", "Freigabe", ""), ("path", "Ordner", "mono"), ("type", "Art", ""), ("description", "Beschreibung", "")],
         ["printers"] = [("printer", "Drucker", ""), ("driver", "Treiber", ""), ("address", "Adresse", "mono"), ("port", "Anschluss", "mono"), ("shareName", "Freigegeben als", ""), ("status", "Status", ""), ("location", "Standort", ""), ("comment", "Kommentar", "")],
         ["rustdesk"] = [("id", "RustDesk-ID", "mono"), ("access", "Zugriff", ""), ("state", "Stand", ""), ("version", "Version", "mono")],

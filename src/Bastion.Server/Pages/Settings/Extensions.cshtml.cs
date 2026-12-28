@@ -12,7 +12,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Erweiterungen hochladen oder von GitHub holen, ein- und ausschalten und entfernen (ab 0.68.5).</summary>
-[RequirePermission(Permissions.AgentsRelease, global: true)]
+[RequirePermission(Permissions.AgentsReleaseExtensionsView, global: true, Change = Permissions.AgentsReleaseExtensions)]
+[HandlerPermission(Permissions.AgentsReleaseExtensionsCheck, "Search", "SearchAll")]
 public sealed class ExtensionsModel(BastionDbContext db, ExtensionCatalog extensions, ExtensionSource sources, AgentConnectionTracker tracker, AuditLog audit) : PageModel
 {
     public sealed record DeviceRow(Guid Id, string Name, string? Customer, string Extension, string? Tool, string Style, string State, string? Hint);

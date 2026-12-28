@@ -16,7 +16,7 @@ public static partial class DemoGuard
 
     /// <summary>Hier darf man alles ansehen, aber nichts speichern.</summary>
     private static readonly string[] ReadOnly =
-        ["/settings/users", "/settings/roles", "/settings/branding", "/settings/extensions", "/settings/package-sources", "/settings/agent-version", "/settings/agent-tools", "/settings/sensors", "/settings/mibs", "/settings/language", "/settings/signin", "/settings/access", "/settings/api", "/settings/notifications", "/api/chat/file", "/api/maintenance", "/account"];
+        ["/settings/users", "/settings/roles", "/settings/branding", "/settings/extensions", "/settings/package-sources", "/settings/package-storage", "/settings/agent-version", "/settings/agent-tools", "/settings/sensors", "/settings/mibs", "/settings/language", "/settings/signin", "/settings/access", "/settings/api", "/settings/notifications", "/api/chat/file", "/api/maintenance", "/account"];
 
     [GeneratedRegex(@"^/devices/[0-9a-f-]{36}/(remote|shell|console|files|background|tunnel)/?$", RegexOptions.IgnoreCase)]
     private static partial Regex LivePage();
@@ -39,7 +39,7 @@ public static partial class DemoGuard
         if (path.TrimEnd('/').Equals("/account", StringComparison.OrdinalIgnoreCase) && handler?.ToLowerInvariant() is "open" or "remote" or "language" or "search" or "display") return Answer.Allow;
         if (path.TrimEnd('/').Equals("/settings/sensors", StringComparison.OrdinalIgnoreCase) && handler?.ToLowerInvariant() is "start" or "startreset" or "startdelay") return Answer.Allow;
         if (ReadOnly.Any(p => new PathString(path).StartsWithSegments(p))) return Answer.Refuse;
-        if (handler?.ToLowerInvariant() is "logo" or "passkey" or "passkeyoptions" or "connect") return Answer.Refuse;
+        if (handler?.ToLowerInvariant() is "logo" or "passkey" or "passkeyoptions" or "connect" or "ownupload" or "ownpiece") return Answer.Refuse;
         return Answer.Allow;
     }
 

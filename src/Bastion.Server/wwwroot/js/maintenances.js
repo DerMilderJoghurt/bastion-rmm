@@ -40,11 +40,11 @@
         const name = input(w?.name ?? '', { max: 100, placeholder: 'z. B. Wöchentliche Server-Wartung' }), about = input(w?.description ?? '', { lines: 2, max: 1000 });
         name.name = 'name'; about.name = 'description'; name.required = true; name.translate = about.translate = false;
         // Ein Hot Standby bleibt einer, ein Update-Neustart ist immer einmalig.
-        const kinds = el('div', 'mt-kinds'), locked = k => !!w && (w.origin === 'update' ? k !== 'once' : (w.type === 'standby') !== (k === 'standby'));
+        const allows = k => window.bastionMay(k === 'once' ? 'devices.maintenance.switch' : 'devices.maintenance.edit'), kinds = el('div', 'mt-kinds'), locked = k => !!w && (w.origin === 'update' ? k !== 'once' : (w.type === 'standby') !== (k === 'standby'));
         for (const [key, label] of Kinds) {
-            const r = el('input'); Object.assign(r, { type: 'radio', name: 'type', value: key, checked: key === (w?.type ?? 'once'), disabled: locked(key) });
+            const r = el('input'); Object.assign(r, { type: 'radio', name: 'type', value: key, checked: key === (w?.type ?? (allows('once') ? 'once' : Kinds.map(([k]) => k).find(k => k !== 'once'))), disabled: locked(key) || !w && !allows(key) });
             const l = el('label', 'mt-kind', r, el('span', null, label));
-            if (r.disabled) l.dataset.tip = w.origin === 'update' ? 'Ein Update-Neustart ist immer einmalig.' : 'Von und zu Hot Standby lässt sich eine Wartung nicht umstellen. Lege dafür eine neue an.';
+            if (r.disabled) l.dataset.tip = !w ? 'Dafür fehlt dir das Recht.' : w.origin === 'update' ? 'Ein Update-Neustart ist immer einmalig.' : 'Von und zu Hot Standby lässt sich eine Wartung nicht umstellen. Lege dafür eine neue an.';
             kinds.append(l);
         }
         const from = input(w?.from ?? now, { type: 'datetime-local' }), to = input(w?.type === 'once' && !w.to ? '' : w?.to ?? plus(now, 60), { type: 'datetime-local' }), open = check('Ohne Ende, bis auf Weiteres', w?.type === 'once' && !w.to);
@@ -235,12 +235,12 @@
         let rows = null;
         const foot = bastionPaging.footerAfter(t.closest('.table-scroll'), device ? 'device-maintenances' : 'maintenances', draw), filter = bastionFilter.attach(t, { items: found, row, change: () => { foot.reset(); draw(); } });
         const bulk = !device && bastionBulk(t, {
-            one: 'Wartungsfenster', many: 'Wartungsfenster', text: items => gone(items), done: load, remove: w => post('Delete', { window: w.id }),
-            actions: [{ label: 'Einschalten', when: items => items.some(w => !w.enabled), run: items => toggle(items, true) }, { label: 'Ausschalten', when: items => items.some(w => w.enabled && w.state !== 'ended'), run: items => toggle(items, false) }],
+            one: 'Wartungsfenster', many: 'Wartungsfenster', text: items => gone(items), done: load, need: 'devices.maintenance.delete', remove: w => post('Delete', { window: w.id }),
+            actions: [{ label: 'Einschalten', when: items => items.some(w => !w.enabled && w.canEdit), run: items => toggle(items, true) }, { label: 'Ausschalten', when: items => items.some(w => w.enabled && w.canEdit && w.state !== 'ended'), run: items => toggle(items, false) }],
         });
         async function toggle(items, on) {
             const failed = [];
-            for (const w of items.filter(w => w.enabled !== on)) { const r = await post('Toggle', { window: w.id, on }); if (!r.ok) failed.push(`${w.name}: ${r.message}`); }
+            for (const w of items.filter(w => w.enabled !== on && w.canEdit)) { const r = await post('Toggle', { window: w.id, on }); if (!r.ok) failed.push(`${w.name}: ${r.message}`); }
             if (failed.length) { bastionToast(failed.join('\n'), 'error'); load(); } else done(on ? 'Eingeschaltet.' : 'Ausgeschaltet.');
         }
         function found() {
@@ -261,7 +261,7 @@
             if (device) {
                 const move1 = own.canJoin ? iconButton(Icons.join, 'Gerät wieder aufnehmen', () => move(w, own, false)) : iconButton(Icons.leave, own.canLeave ? 'Gerät aus Fenster entfernen' : own.why ?? '', () => move(w, own, true), 'warn');
                 move1.disabled = !own.canJoin && !own.canLeave;
-                if (root.dataset.maintEdit === '1') acts.append(move1, bin ?? '');
+                if (root.dataset.maintEdit === '1') acts.append(window.bastionNeed('devices.maintenance.exempt', move1), bin ?? '');
                 tr = el('tr', null, first, type, from, when(w.start, w.startAt), when(w.end ?? (w.start && 'bis auf Weiteres'), w.endAt), st, acts);
             } else {
                 const customers = el('td', null, w.customers.length ? raw('span', null, w.customers.slice(0, 2).join(', ') + (w.customers.length > 2 ? ` +${w.customers.length - 2}` : '')) : el('span', 'muted', '–'), w.site && raw('small', 'muted mt-under-line', w.site));
@@ -270,7 +270,7 @@
                 acts.append(bin ?? '');
                 const next = when(w.next ?? w.start, w.nextAt ?? w.startAt); if (w.next || w.start) next.append(el('small', 'muted mt-under-line', w.zone));
                 const cell = el('td', 'num', count); cell.dataset.sort = w.devices; cell.dataset.filter = w.devices;
-                tr = el('tr', null, w.canEdit ? bulk.cell(w.id, w.name, w) : bulk.cell(), first, customers, type, from, next, cell, st, acts);
+                tr = el('tr', null, w.canEdit || w.canDelete ? bulk.cell(w.id, w.name, w) : bulk.cell(), first, customers, type, from, next, cell, st, acts);
             }
             tr.dataset.rowDetails = '';
             tr.addEventListener('click', e => { if (!e.target.closest('a, button, input, label')) edit(w.id); });

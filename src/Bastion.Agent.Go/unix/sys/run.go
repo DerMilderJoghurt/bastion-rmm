@@ -13,7 +13,9 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -35,10 +37,14 @@ type Command struct {
 	Stdin string
 	// StdoutOnly lässt die Fehlerausgabe weg.
 	StdoutOnly bool
+	// Output bekommt die Ausgabe unverändert statt des Ergebnisses, für alles, was zu groß für den Speicher ist.
+	Output io.Writer
 	// Quiet lässt den Aufruf aus dem ausführlichen Log weg, für alles, was alle paar Sekunden läuft.
 	Quiet bool
 	// Dir ist ohne Angabe /tmp.
 	Dir string
+	// As startet das Programm mit den Rechten dieses Kontos statt als root.
+	As string
 }
 
 // Trace bekommt bei eingeschaltetem ausführlichem Log jedes gestartete Programm. Genannt werden nur der Name und ein
@@ -59,6 +65,27 @@ func trace(c Command) {
 	Trace(text)
 }
 
+// credential sind Konto und Gruppen für As.
+func credential(name string) (*syscall.Credential, string, error) {
+	u, err := user.Lookup(name)
+	if err != nil {
+		return nil, "", err
+	}
+	uid, errUid := strconv.ParseUint(u.Uid, 10, 32)
+	gid, errGid := strconv.ParseUint(u.Gid, 10, 32)
+	if err := errors.Join(errUid, errGid); err != nil {
+		return nil, "", err
+	}
+	c := &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}
+	groups, _ := u.GroupIds()
+	for _, g := range groups {
+		if id, err := strconv.ParseUint(g, 10, 32); err == nil {
+			c.Groups = append(c.Groups, uint32(id))
+		}
+	}
+	return c, u.HomeDir, nil
+}
+
 func (c Command) build(ctx context.Context) *exec.Cmd {
 	trace(c)
 	cmd := exec.CommandContext(ctx, c.File, c.Args...)
@@ -67,6 +94,14 @@ func (c Command) build(ctx context.Context) *exec.Cmd {
 		cmd.Dir = "/tmp"
 	}
 	env := map[string]string{"LC_ALL": "C", "LANG": "C"}
+	var rights *syscall.Credential
+	if c.As != "" {
+		found, home, err := credential(c.As)
+		if err != nil {
+			cmd.Err = err // sonst liefe es als root
+		}
+		rights, env["HOME"], env["USER"], env["LOGNAME"] = found, home, c.As, c.As
+	}
 	for k, v := range c.Env {
 		env[k] = v
 	}
@@ -84,7 +119,7 @@ func (c Command) build(ctx context.Context) *exec.Cmd {
 		cmd.Stdin = strings.NewReader(c.Stdin)
 	}
 	// Eigene Gruppe, damit bei einer Zeitüberschreitung auch die Unterprozesse enden.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Credential: rights}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	// Ein Dienst, den ein Paket neu startet, kann die Ausgabe offen halten.
 	cmd.WaitDelay = 5 * time.Second
@@ -110,6 +145,9 @@ func (c Command) Split(ctx context.Context) (code int, output, errorText string)
 	var out, errs bytes.Buffer
 	cmd := c.build(ctx)
 	cmd.Stdout, cmd.Stderr = &out, &errs
+	if c.Output != nil {
+		cmd.Stdout = c.Output
+	}
 	err := cmd.Run()
 	if ctx.Err() != nil {
 		return -1, "", Timeout

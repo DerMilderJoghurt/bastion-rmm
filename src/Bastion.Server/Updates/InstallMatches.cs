@@ -19,13 +19,14 @@ public static partial class InstallMatches
     private static readonly string[] Apps = ["winget", "office", "brew", "cask", "mau", "sparkle", "snap", "flatpak"];
 
     /// <summary>Nach einem vollständigen Inventar, dessen Software-Liste lückenlos ist.</summary>
-    public static async Task CloseAsync(BastionDbContext db, Guid agent, DateTimeOffset now, CancellationToken ct = default)
+    public static async Task CloseAsync(BastionDbContext db, Guid agent, DateTimeOffset now, OwnPackages.OwnOrders? own = null, CancellationToken ct = default)
     {
         var open = await db.InstallFailures.AsNoTracking().Where(f => f.AgentId == agent && f.FixedUtc == null)
             .Select(f => new InstallFailureEntity { Id = f.Id, AtUtc = f.AtUtc, Action = f.Action, Key = f.Key, Title = f.Title, Source = f.Source, Version = f.Version }).ToListAsync(ct);
         if (open.Count == 0) return;
         var state = await db.Agents.AsNoTracking().Where(a => a.Id == agent).Select(a => new { a.SoftwareJson, a.HealthJson }).FirstOrDefaultAsync(ct);
         if (Read<List<SoftwareDto>>(state?.SoftwareJson) is not { Count: > 0 and < SoftwareStore.MaxEntries } software) return;
+        if (own is not null) await own.CloseAsync(db, agent, software, now, ct);
         var since = open.Min(f => f.AtUtc);
         var changes = await db.DeviceChanges.AsNoTracking().Where(c => c.AgentId == agent && c.Area == DeviceChanges.Software && c.AtUtc > since).ToListAsync(ct);
         // Kennt die Paketverwaltung das Programm, nennt sie seinen Namen in der Software-Liste. Der Fall selbst trägt nach einer Installation oft nur den Namen aus der Paketquelle.

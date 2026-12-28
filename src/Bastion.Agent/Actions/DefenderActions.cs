@@ -69,7 +69,7 @@ internal static class DefenderActions
     /// Mit diesen Vorgaben gelten nur zentral festgelegte Ausnahmen. Windows nimmt eine eigene trotzdem erst einmal an und verwirft sie später wieder, deshalb sagt es
     /// der Agent gleich.
     /// </summary>
-    private static string? CentralOnly()
+    internal static string? CentralOnly()
     {
         if (On(Policy, "DisableLocalAdminMerge") || On(Policy + @"\Policy Manager", "DisableLocalAdminMerge")) return "Eine Richtlinie lässt auf diesem Gerät nur zentral festgelegte Ausnahmen zu. Trag sie dort ein, wo die Richtlinie verwaltet wird.";
         return On(Local + @"\Features", "TPExclusions") ? "Der Manipulationsschutz schützt auf diesem Gerät auch die Ausnahmen. Sie lassen sich nur über Intune oder Configuration Manager ändern." : null;

@@ -20,7 +20,7 @@
         clearTimeout(timer);
         try {
             const r = await fetch(`${base}?handler=State`, { cache: 'no-store', headers: { Accept: 'application/json' } });
-            if (!r.ok || r.redirected) throw new Error(r.status === 403 ? 'Keine Berechtigung.' : `Fehler ${r.status}`);
+            if (!r.ok || r.redirected) throw new Error(r.status === 403 ? window.bastionDenied() : `Fehler ${r.status}`);
             state = await r.json();
             show();
         } catch (e) { info.textContent = e.message; }

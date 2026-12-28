@@ -8,7 +8,7 @@
         if (customer) body.set('customer', customer);
         try {
             const r = await fetch('/security?handler=Scan', { method: 'POST', headers: { RequestVerificationToken: token }, body });
-            if (!r.ok) throw new Error(r.status === 403 ? 'Keine Berechtigung.' : `Fehler ${r.status}`);
+            if (!r.ok) throw new Error(r.status === 403 ? window.bastionDenied() : `Fehler ${r.status}`);
             const res = await r.json();
             window.bastionToast(res.message, res.ok ? 'ok' : 'warn');
             return res.ok;

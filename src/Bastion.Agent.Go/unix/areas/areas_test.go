@@ -238,7 +238,9 @@ func TestEreignisse(t *testing.T) {
 	eq(t, []any{len(list), list[0].Count, list[0].Level, list[0].Message, list[1].Log, list[1].Level}, []any{2, 2, "error", "Fehler bei Vorgang 5678", "Kernel", "warning"})
 }
 
-func TestZertifikate(t *testing.T) {
+// testPem ist ein Zertifikat samt privatem Schlüssel und einem kaputten Block, wie es Webserver oft in einer Datei haben.
+func testPem(t *testing.T) string {
+	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
@@ -248,7 +250,11 @@ func TestZertifikate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})) + string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})) + "-----BEGIN CERTIFICATE-----\nkaputt\n-----END CERTIFICATE-----\n"
+	return string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})) + string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})) + "-----BEGIN CERTIFICATE-----\nkaputt\n-----END CERTIFICATE-----\n"
+}
+
+func TestZertifikate(t *testing.T) {
+	text := testPem(t)
 	list := parsePem(text, "/etc/nginx/nas.pem", 5)
 	eq(t, []any{len(list), list[0].Subject, *list[0].Names, len(list[0].Thumbprint)}, []any{1, "nas.example.com", "nas.example.com, www.example.com", 40})
 }

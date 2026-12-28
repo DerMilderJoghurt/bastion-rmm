@@ -29,13 +29,13 @@ public static partial class PatchRules
 {
     public const string Allow = "allow", Manual = "manual", Ignore = "ignore", Blocked = "blocked", None = "none", Pause = "pause", Paused = "paused";
     public const string Patch = "patch", Windows = "windows";
-    public const string Now = "now", Timed = "timed", Policy = "policy", Time = "time";
+    public const string Now = Timetable.Now, Timed = Timetable.Timed, Every = Timetable.Every, Policy = "policy", Time = "time";
     public const string Never = "never", Ask = "ask", Needed = "needed", NeededOff = "neededoff", Always = "always", AlwaysOff = "alwaysoff", Installed = "installed";
     public const string Other = "other", Critical = "critical";
     /// <summary>Schweregrad einer Kategorie, die niemand selbst bewertet hat.</summary>
     public const string Auto = "auto";
     public const string ByMicrosoft = "microsoft", ByCategory = "category", ByDefault = "default";
-    public const string Skip = "skip", SameDay = "day", UntilNext = "next";
+    public const string Skip = Timetable.Skip, SameDay = Timetable.SameDay, UntilNext = Timetable.UntilNext;
     public const string AtSlot = "slot", CaughtUp = "late", Booted = "boot";
     /// <summary>Ab diesem Agent gibt es Kategorien, die Übernahme der automatischen Updates und die Rückfrage vor dem Neustart.</summary>
     public const string AgentMinVersion = AgentFeatures.PatchMinVersion;
@@ -48,13 +48,11 @@ public static partial class PatchRules
     public static readonly IReadOnlyList<string> Restarts = [Never, Ask, Needed, NeededOff, Always, AlwaysOff, Installed];
     public static readonly IReadOnlyList<(string Key, string Label)> Criteria = [("kb", "KB-Nummer"), ("id", "Update-ID"), ("title", "Titel enthält"), ("category", "Kategorie")];
     public static readonly IReadOnlyList<(string Key, string Label)> Effects = [("block", "Nicht installieren"), (Manual, "Nur von Hand"), (Allow, "Sofort erlauben")];
-    /// <summary>Was passiert, wenn das Gerät zur Uhrzeit aus war.</summary>
-    public static readonly IReadOnlyList<string> MissedChoices = [Skip, SameDay, UntilNext];
     /// <summary>Anlass eines Durchgangs nach Richtlinie. Zur Uhrzeit ist der Normalfall und braucht keinen Hinweis.</summary>
     public static readonly IReadOnlyList<(string Key, string Label)> Occasions = [(CaughtUp, "Nachgeholt"), (Booted, "Nach Neustart")];
     /// <summary>Anlass einer Installation für das Log des Agents, zum Beispiel „Richtlinie „Server“, nach Neustart“.</summary>
     internal static string Why(PatchRunEntity run, string? schedule)
-        => run.PolicyId is null ? $"eingeplant von {run.By}" : $"Richtlinie „{run.By}“" + (run.Occasion == CaughtUp ? ", nachgeholt" : run.Occasion == Booted ? ", nach Neustart" : schedule == Now ? ", sofort" : schedule == Timed ? ", nach Zeitplan" : "");
+        => run.PolicyId is null ? $"eingeplant von {run.By}" : $"Richtlinie „{run.By}“" + (run.Occasion == CaughtUp ? ", nachgeholt" : run.Occasion == Booted ? ", nach Neustart" : schedule == Now ? ", sofort" : schedule is Timed or Every ? ", nach Zeitplan" : "");
 
     /// <summary>Verhalten beim Neustart, für das Log des Servers. In der Oberfläche steht es in patching.js.</summary>
     internal static string RestartName(string mode) => mode switch
@@ -71,20 +69,12 @@ public static partial class PatchRules
         => policy is null ? "keine aktive Richtlinie" : $"Richtlinie „{policy.Name}“" + (policy.Mode == Pause ? ", pausiert" : policy.Mode == Windows ? ", Windows macht es selbst" : IgnoresAll(policy) ? ", alles auf „Ignorieren“" : "");
 
     public static readonly IReadOnlyList<(string Key, string Label)> Sources = [(ByMicrosoft, "von Microsoft"), (ByCategory, "in der Kategorie festgelegt"), (ByDefault, "Standard der Kategorie, Microsoft gibt keinen an")];
-    public const int LastWeek = 5;
-    /// <summary>„Am zweiten Donnerstag im Monat“, so wie es im Satz steht.</summary>
-    public static readonly IReadOnlyList<(string Key, string Label)> Weeks = [("1", "ersten"), ("2", "zweiten"), ("3", "dritten"), ("4", "vierten"), ("5", "letzten")];
     public static readonly IReadOnlyList<int> AskSteps = [15, 30, 60, 120, 240, 360, 480];
 
     public const int MaxDays = 365, MaxTimes = 4, MinGap = 120, MaxName = 100, MaxComment = 1000, MaxPriority = 1000, MaxAsks = 20, MaxWarnings = 6, MaxWarning = 240;
     /// <summary>Minuten vor dem erzwungenen Neustart, ab Werk. Der Agent nimmt dieselben, wenn nichts dabeisteht.</summary>
     public static readonly IReadOnlyList<int> Warnings = [30, 15, 5, 1];
-    /// <summary>So lange nach der Uhrzeit beginnt eine Installation noch. Danach säße der Benutzer womöglich schon am Gerät.</summary>
-    public static readonly TimeSpan Window = TimeSpan.FromMinutes(30);
-    /// <summary>Lief Bastion zur Uhrzeit selbst nicht, holt es den Termin so lange nach.</summary>
-    public static readonly TimeSpan Late = TimeSpan.FromMinutes(60);
-    /// <summary>Nach einem Neustart des Geräts wartet Bastion kurz, damit alle Dienste laufen. Meldet es sich erst später, ist der Anlass vorbei.</summary>
-    public static readonly TimeSpan BootWait = TimeSpan.FromMinutes(5), BootLimit = TimeSpan.FromMinutes(60);
+    public static readonly TimeSpan Window = Timetable.Window, Late = Timetable.Late, BootWait = Timetable.BootWait, BootLimit = Timetable.BootLimit;
     /// <summary>So oft in 24 Stunden installiert Bastion höchstens nach einem Neustart. Ein Gerät, das ständig neu startet, kommt sonst nicht zur Ruhe.</summary>
     public const int MaxBoots = 3;
     /// <summary>So lange wartet ein von Hand eingeplantes Update auf das Gerät.</summary>
@@ -229,7 +219,7 @@ public static partial class PatchRules
     /// <summary>Womit eine neue Richtlinie anfängt.</summary>
     public static PatchPolicyEntity Fresh() => new()
     {
-        Name = "", Enabled = false, Mode = Patch, Schedule = Timed, Times = [120], Repeat = MaintenanceWindows.Weekly, Days = 31, MonthDay = 1, Restart = Never, Postpone = true, Asks = 3, AskEvery = 60, Warnings = [.. Warnings],
+        Name = "", Enabled = false, Mode = Patch, Schedule = Timed, Times = [120], Every = 240, Repeat = MaintenanceWindows.Weekly, Days = 31, MonthDay = 1, Restart = Never, Postpone = true, Asks = 3, AskEvery = 60, Warnings = [.. Warnings],
         ApprovalsJson = ToJson(new Dictionary<string, PatchApproval> { [Critical] = new(Allow), ["important"] = new(Allow), ["moderate"] = new(Allow), ["low"] = new(Allow), [Other] = new(Manual) }),
     };
 
@@ -244,83 +234,19 @@ public static partial class PatchRules
         if (p.Restart == Ask && p.Postpone && (p.Asks is < 1 or > MaxAsks || !AskSteps.Contains(p.AskEvery))) return $"Die Zahl der Rückfragen liegt zwischen 1 und {MaxAsks}.";
         if (p.Restart == Ask && (p.Warnings.Count is < 1 or > MaxWarnings || p.Warnings.Exists(w => w is < 1 or > MaxWarning) || p.Warnings.Distinct().Count() < p.Warnings.Count))
             return $"Bitte 1 bis {MaxWarnings} verschiedene Vorwarnungen angeben, jede zwischen 1 und {MaxWarning} Minuten vor dem Neustart.";
-        if (p.Schedule == Now) return p.Restart is Always or AlwaysOff ? "„Immer“ neu starten oder herunterfahren geht nur mit festen Uhrzeiten." : null;
-        if (p.Schedule != Timed) return "Diesen Zeitplan gibt es nicht.";
-        if (!MissedChoices.Contains(p.Missed)) return "Diese Einstellung gibt es nicht.";
-        if (p.Times.Count is < 1 or > MaxTimes || p.Times.Exists(t => t is < 0 or >= 24 * 60)) return $"Bitte 1 bis {MaxTimes} gültige Uhrzeiten angeben.";
-        var times = p.Times.Order().ToList();
-        // Auch über Mitternacht hinweg: 23:00 und 00:30 liegen zu dicht beieinander.
-        if (times.Count > 1 && times.Select((t, i) => ((times[(i + 1) % times.Count] - t) + 24 * 60) % (24 * 60)).Any(gap => gap < MinGap)) return "Zwischen zwei Uhrzeiten müssen mindestens zwei Stunden liegen.";
-        return p.Repeat switch
-        {
-            MaintenanceWindows.Daily => null,
-            MaintenanceWindows.Weekly => (p.Days & MaintenanceWindows.EveryDay) == 0 || p.Days is < 0 or > MaintenanceWindows.EveryDay ? "Bitte mindestens einen Wochentag wählen." : null,
-            MaintenanceWindows.Monthly when p.MonthWeek != 0 => p.MonthWeek is < 0 or > LastWeek || !Enumerable.Range(0, 7).Any(d => p.Days == 1 << d) ? "Bitte einen Wochentag im Monat wählen." : null,
-            MaintenanceWindows.Monthly => p.MonthDay is < 1 or > MaintenanceWindows.MaxMonthDay ? $"Der Tag im Monat liegt zwischen 1 und {MaintenanceWindows.MaxMonthDay}." : null,
-            _ => "Diese Wiederholung gibt es nicht.",
-        };
+        if (p is { Schedule: Now or Every, Restart: Always or AlwaysOff }) return "„Immer“ neu starten oder herunterfahren geht nur mit festen Uhrzeiten.";
+        return p.Schedule == Now ? null : p.Schedule is not (Timed or Every) ? "Diesen Zeitplan gibt es nicht." : Timetable.Problem(p, MaxTimes, MinGap);
     }
-
-    private static readonly string[] DayNames = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
-    /// <summary>Ein einzelner Tag ausgeschrieben, mehrere kurz.</summary>
-    private static string DaysText(int days) => int.PopCount(days) == 1 && int.TrailingZeroCount(days) < 7 ? DayNames[int.TrailingZeroCount(days)] : MaintenanceWindows.DaysText(days);
 
     /// <summary>Was die Richtlinie gerade tut, in Worten: ihr Zeitplan oder warum sie nichts installiert.</summary>
     public static string Text(PatchPolicyEntity p) => p.Mode switch { Patch => ScheduleText(p), Pause => "Pausiert", _ => Label(Modes, p.Mode) };
 
     /// <summary>Zeitplan in Worten, zum Beispiel „Montag bis Freitag um 02:00 Uhr“.</summary>
-    public static string ScheduleText(PatchPolicyEntity p)
-    {
-        if (p.Schedule == Now) return "Sofort, sobald ein Update freigegeben ist";
-        var days = p.Repeat switch { MaintenanceWindows.Monthly when p.MonthWeek > 0 => $"Am {Label(Weeks, p.MonthWeek.ToString())} {DaysText(p.Days)} im Monat", MaintenanceWindows.Monthly => $"Am {p.MonthDay}. im Monat", MaintenanceWindows.Daily => "Täglich", _ => DaysText(p.Days) };
-        return $"{days} um {string.Join(", ", p.Times.Order().Select(MaintenanceWindows.TimeText))} Uhr";
-    }
+    public static string ScheduleText(PatchPolicyEntity p) => p.Schedule == Now ? "Sofort, sobald ein Update freigegeben ist" : Timetable.Text(p);
 
     /// <summary>Was zu den Uhrzeiten dazukommt, je Punkt ein kurzer Text.</summary>
     public static IReadOnlyList<string> Extras(PatchPolicyEntity p)
-        => p.Mode != Patch || p.Schedule != Timed ? [] : [.. new[] { p.AtBoot ? "Auch nach Neustart" : null, p.Missed switch { SameDay => "Holt am selben Tag nach", UntilNext => "Holt Verpasstes nach", _ => null } }.OfType<string>()];
-
-    // ---------- Termine ----------
-
-    /// <param name="Until">Bis dahin darf die Installation noch beginnen.</param>
-    public readonly record struct Slot(DateTimeOffset Start, DateTimeOffset Until);
-
-    private static bool InMonth(PatchPolicyEntity p, DateTime day) => p.MonthWeek switch
-    {
-        0 => day.Day == p.MonthDay,
-        _ when (p.Days & 1 << ((int)day.DayOfWeek + 6) % 7) == 0 => false,
-        LastWeek => day.AddDays(7).Month != day.Month,
-        _ => (day.Day - 1) / 7 + 1 == p.MonthWeek,
-    };
-
-    /// <summary>Alle Termine von gestern an, der früheste zuerst. Holt die Richtlinie Verpasstes bis zum nächsten Termin nach, auch die davor.</summary>
-    private static IEnumerable<Slot> Around(PatchPolicyEntity p, TimeZoneInfo zone, DateTimeOffset now)
-    {
-        if (p.Schedule != Timed) yield break;
-        var today = TimeZoneInfo.ConvertTime(now, zone).Date;
-        var times = p.Times.Order().ToList();
-        List<(DateTimeOffset At, DateTime Day)> starts = [];
-        for (var i = p.Missed == UntilNext ? -35 : -1; i <= 62; i++)
-        {
-            var day = today.AddDays(i);
-            if (p.Repeat == MaintenanceWindows.Weekly && (p.Days & 1 << ((int)day.DayOfWeek + 6) % 7) == 0 || p.Repeat == MaintenanceWindows.Monthly && !InMonth(p, day)) continue;
-            starts.AddRange(times.Select(t => (ScheduleZones.ToUtc(day.AddMinutes(t), zone), day)));
-        }
-        for (var i = 0; i < starts.Count; i++)
-        {
-            var (start, day) = starts[i];
-            var next = i + 1 < starts.Count ? starts[i + 1].At : start + Window;
-            var midnight = ScheduleZones.ToUtc(day.AddDays(1), zone);
-            yield return new(start, p.Missed switch { UntilNext => next, SameDay => next < midnight ? next : midnight, _ => start + Window });
-        }
-    }
-
-    /// <summary>Der Termin, der gerade läuft.</summary>
-    /// <param name="serverStart">Davor lief Bastion nicht, solche Termine holt es länger nach.</param>
-    public static Slot? Current(PatchPolicyEntity p, TimeZoneInfo zone, DateTimeOffset now, DateTimeOffset serverStart)
-        => Around(p, zone, now).Select(s => s.Start < serverStart && s.Until < s.Start + Late ? s with { Until = s.Start + Late } : s).Where(s => s.Start <= now && s.Until > now).Select(s => (Slot?)s).LastOrDefault();
-
-    public static DateTimeOffset? Next(PatchPolicyEntity p, TimeZoneInfo zone, DateTimeOffset after) => Around(p, zone, after).Where(s => s.Start > after).Select(s => (DateTimeOffset?)s.Start).FirstOrDefault();
+        => p.Mode != Patch || p.Schedule is not (Timed or Every) ? [] : [.. new[] { p.AtBoot ? "Auch nach Neustart" : null, p.Schedule == Every ? null : p.Missed switch { SameDay => "Holt am selben Tag nach", UntilNext => "Holt Verpasstes nach", _ => null } }.OfType<string>()];
 
     // ---------- Entscheiden ----------
 
@@ -371,8 +297,8 @@ public static partial class PatchRules
     }
 
     /// <summary>Wann ein freigegebenes Update nach Richtlinie frühestens kommt.</summary>
-    public static DateTimeOffset? PlannedFor(PatchPolicyEntity p, PatchVerdict v, TimeZoneInfo zone, DateTimeOffset now)
-        => v.Effect != Allow ? null : p.Schedule == Now ? v.From > now ? v.From : now : Next(p, zone, v.From > now ? v.From.Value.AddTicks(-1) : now);
+    public static DateTimeOffset? PlannedFor(PatchPolicyEntity p, PatchVerdict v, TimeZoneInfo zone, DateTimeOffset now, DateTimeOffset? boot)
+        => v.Effect != Allow ? null : p.Schedule == Now ? v.From > now ? v.From : now : Timetable.Next(p, zone, v.From > now ? v.From.Value.AddTicks(-1) : now, boot);
 
     // ---------- Neustart ----------
 

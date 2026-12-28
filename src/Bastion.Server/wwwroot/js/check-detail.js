@@ -126,6 +126,7 @@
      * o = { row, sensor, device, href: Seite des Geräts (nur, wo man nicht schon dort ist), url(from, to, hours), canEdit, run(), edit(), remove(), toggle(on), certify(fingerprint), closed() }. Liefert { update(row) } für neue Ergebnisse aus der Liste.
      */
     function open(o) {
+        const may = what => window.bastionMay('checks.edit.' + what);
         let row = o.row, data = null, shown = 0, newest = null, asked = null;
         const details = at => C.get(`${o.url(null, null, 24)}&at=${+new Date(at)}`);
         const s = o.sensor, view = s.view, main = s.values.find(v => v.key === view.main) || { unit: '', decimals: 0, label: 'Wert' }, unit = main.unit || '';
@@ -143,12 +144,12 @@
         const visit = o.href && el('a', 'button secondary small', icon('M3 5h18v11H3zM9 20h6M12 16v4'), ' Zum Gerät');
         if (visit) visit.href = o.href;
         inside.hidden = true;
-        const plotTitle = el('h3', null, view.title), d = C.dialog('cd', el('div', 'modal-head cd-head', C.sensorIcon(s, true), el('div', 'cd-title', title, sub), el('span', 'remote-spacer'), on, visit, o.canEdit && run, o.canEdit && iconButton(Icons.edit, 'Bearbeiten', () => o.edit()), o.canEdit && iconButton(Icons.trash, 'Löschen', () => o.remove(), 'danger'), iconButton(Icons.close, 'Schließen', () => d.close())),
+        const plotTitle = el('h3', null, view.title), d = C.dialog('cd', el('div', 'modal-head cd-head', C.sensorIcon(s, true), el('div', 'cd-title', title, sub), el('span', 'remote-spacer'), on, visit, o.canEdit && may('run') && run, o.canEdit && may('change') && iconButton(Icons.edit, 'Bearbeiten', () => o.edit()), o.canEdit && may('delete') && iconButton(Icons.trash, 'Löschen', () => o.remove(), 'danger'), iconButton(Icons.close, 'Schließen', () => d.close())),
             el('div', 'cd-body', notes, now, pinned, inside, el('div', 'cd-range', chips, custom), tiles, el('section', 'card cd-box', el('div', 'cd-box-head', plotTitle, legend), plot), el('section', 'card cd-box', el('div', 'cd-box-head', el('h3', null, 'Status-Verlauf'), counted), bars), tableBox, more));
-        if (!o.canEdit) box.disabled = true;
+        if (!o.canEdit || !may('switch')) box.disabled = true;
 
         const line = m => {
-            const text = el('button', 'cd-text', m.message || '–'); text.type = 'button'; text.dataset.tip = 'Ganze Meldung anzeigen'; text.addEventListener('click', () => message(m, details));
+            const text = el('button', 'cd-text', m.message || '–'); text.type = 'button'; text.dataset.tip = text.dataset.menu = 'Ganze Meldung anzeigen'; text.addEventListener('click', () => message(m, details));
             const value = m.values[main.key];
             return el('tr', null, el('td', 'nowrap', when(m.at)), el('td', null, badge(m.status)), el('td', 'num', value == null ? el('span', 'muted', '–') : number(value, main.decimals)), el('td', null, text, ...tags(m)), el('td', 'num', number(m.duration)));
         };
@@ -167,7 +168,7 @@
                 el('span', null, 'Nach einem Firmware-Update, einem Zurücksetzen oder einem Tausch der Karte ist das normal. Sonst könnte sich dort ein anderes Gerät als die Karte ausgeben und das Kennwort abfangen. Solange es niemand bestätigt, misst der Check nichts.'),
                 el('dl', null, el('dt', null, 'Bisher'), el('dd', null, el('code', null, c.known)), el('dt', null, 'Neu'), el('dd', null, el('code', null, c.offered), el('small', 'muted', `seit ${when(c.offeredAt, false)}`))));
             if (c.fixed) box.append(el('span', null, 'Im Check ist ein Fingerabdruck fest eingetragen. Trage dort den neuen ein oder leere das Feld, dann merkt Bastion ihn sich selbst.'));
-            else if (o.canEdit) {
+            else if (o.canEdit && may('change')) {
                 const yes = button('Neues Zertifikat bestätigen', 'small', async () => {
                     if (!await window.bastionConfirm('Bastion meldet sich danach wieder an der Karte an. Bestätige es nur, wenn du weißt, warum es sich geändert hat.', { title: 'Neues Zertifikat bestätigen?', ok: 'Bestätigen' })) return;
                     yes.disabled = true; await o.certify(c.offered); yes.disabled = false;
@@ -177,7 +178,7 @@
             return box;
         }
         function known(c) {
-            pinned.hidden = !c || c.fixed || !!c.offered && !o.canEdit;
+            pinned.hidden = !c || c.fixed || !!c.offered && !(o.canEdit && may('change'));
             if (pinned.hidden) return;
             const text = el('span', null, c.by ? `Zertifikat der Karte bestätigt von ${c.by} am ${when(c.since, false)}` : `Zertifikat der Karte gemerkt am ${when(c.since, false)}`), forget = el('button', 'link-button', 'Vergessen');
             forget.type = 'button';
@@ -185,14 +186,14 @@
                 if (await window.bastionConfirm('Bastion nimmt dann bei der nächsten Messung das Zertifikat, das die Karte zeigt, ohne es mit dem bisherigen zu vergleichen.', { title: 'Zertifikat vergessen?', ok: 'Vergessen', danger: true })) await o.certify('');
             });
             text.dataset.tip = c.known;
-            pinned.replaceChildren(text, ...(o.canEdit ? [forget] : []));
+            pinned.replaceChildren(text, ...(o.canEdit && may('change') ? [forget] : []));
         }
 
         function draw() {
             title.replaceChildren(o.device.name, o.device.customer ? el('span', 'muted', ` · ${o.device.customer}`) : '', el('span', 'badge brand', s.title));
             sub.textContent = row.address || '';
             box.checked = row.enabled; run.disabled = !row.enabled || !!row.problem;
-            box.disabled = !o.canEdit || row.locked;
+            box.disabled = !o.canEdit || !may('switch') || row.locked;
             const text = el('button', 'cd-text', row.message || (row.status === 'pending' ? 'Noch nicht gemessen' : '–')); text.type = 'button'; text.disabled = !row.message;
             text.addEventListener('click', () => message({ status: row.measured, at: row.at, message: row.message, more: !!row.at }, async () => newest ?? details(row.at)));
             now.replaceChildren(el('div', null, el('strong', null, row.name), el('span', 'muted fine', s.title, ' · ', row.live ? el('span', 'ck-live', 'Live') : row.every), text), el('div', 'cd-now-right', C.state(row), row.at ? el('span', 'muted fine', when(row.at)) : null, row.since && row.status !== 'ok' && row.status !== 'off' ? el('span', 'muted fine', `seit ${when(row.since, false)}`) : null));

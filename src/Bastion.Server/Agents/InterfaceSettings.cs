@@ -55,7 +55,7 @@ public sealed record InterfaceAssignment(Guid RuleId, InterfaceRule Rule);
 /// <summary>Die geltende Regel und woher sie kommt, für die Oberfläche in Worten.</summary>
 public sealed record InterfaceSource(InterfaceRule Rule, string From);
 
-public sealed class InterfaceSettings(AgentToolCatalog tools, AgentConnectionTracker tracker, IHubContext<AgentHub, IAgentHubClient> hub, RebootRules reboots, Bastion.Server.Branding.BrandSettings brand)
+public sealed class InterfaceSettings(AgentToolCatalog tools, AgentConnectionTracker tracker, IHubContext<AgentHub, IAgentHubClient> hub, RebootRules reboots, Bastion.Server.Branding.BrandSettings brand, Packages.PackageService packages)
 {
     private const string Key = "agent.interface", AssignmentsKey = "agent.interface.assignments";
     private volatile InterfaceRule _global = new();
@@ -161,6 +161,8 @@ public sealed class InterfaceSettings(AgentToolCatalog tools, AgentConnectionTra
         var icons = AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.BrandingMinVersion);
         // Ältere Agents kennen die Dateisuche nicht und zeigten einen leeren Bereich.
         IReadOnlyList<string> sections = AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.StorageMinVersion) ? rule.Sections : [.. rule.Sections.Where(s => s != InterfaceSections.Search)];
+        // Der Kiosk ist kein Schalter: Er erscheint, sobald eine Konfiguration hier etwas anbietet.
+        if (AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.PackagesMinVersion) && packages.Book.Active(agent.Id).Any(h => h.Config.Kiosk)) sections = [.. sections, InterfaceSections.Kiosk];
         return new AgentInterfaceDto(on, sections, rule.AllowsUpdates(agent), company, color, logo,
             DeviceOverview.PublicIpOf(agent.LastRemoteIp) ?? agent.PublicIp, [.. reboots.Ignored], rule.Pinned, rule.Desktop, rule.StartMenu,
             brand.Texts.AgentTitle, brand.Texts.AgentSubtitle, icons ? brand.Tray(dark: true) : null, icons ? brand.Tray(dark: false) : null);

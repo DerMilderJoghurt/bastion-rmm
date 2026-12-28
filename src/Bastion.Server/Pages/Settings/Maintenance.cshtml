@@ -14,11 +14,11 @@
 }
 <div class="page-head set-head">
     <div><h1>Wartung</h1><p>Bastion selbst aktualisieren, sichern und neu starten.</p></div>
-    <div class="head-actions"><button type="button" class="button secondary" data-up-restart>@Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5") Bastion neu starten</button>
-        <span class="head-actions" data-panel="updates" hidden="@tabs.Closed("updates")"><button type="button" class="button secondary" data-up-search>@Ico("M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4") Nach Updates suchen</button>
-            @if (newer is not null) { <button type="button" class="button" data-up-install>@Ico("M12 4v12M7 11l5 5 5-5M5 20h14") @($"Bastion {newer} installieren")</button> }</span>
-        <span class="head-actions" data-panel="sicherungen" hidden="@tabs.Closed("sicherungen")"><button type="button" class="button secondary" data-up-restore>@Ico(Upload) Datei einspielen</button>
-            <button type="button" class="button" data-up-create>@Ico("M12 5v14M5 12h14") Sicherung erstellen</button></span></div>
+    <div class="head-actions"><button type="button" class="button secondary" data-need="@Permissions.SystemMaintainRestart" data-up-restart>@Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5") Bastion neu starten</button>
+        <span class="head-actions" data-panel="updates" hidden="@tabs.Closed("updates")"><button type="button" class="button secondary" data-need="@Permissions.SystemMaintainCheck" data-up-search>@Ico("M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4") Nach Updates suchen</button>
+            @if (newer is not null) { <button type="button" class="button" data-need="@Permissions.SystemMaintainUpdate" data-up-install>@Ico("M12 4v12M7 11l5 5 5-5M5 20h14") @($"Bastion {newer} installieren")</button> }</span>
+        <span class="head-actions" data-panel="sicherungen" hidden="@tabs.Closed("sicherungen")"><button type="button" class="button secondary" data-need="@Permissions.SystemMaintainRestore" data-up-restore>@Ico(Upload) Datei einspielen</button>
+            <button type="button" class="button" data-need="@Permissions.SystemMaintainBackup" data-up-create>@Ico("M12 5v14M5 12h14") Sicherung erstellen</button></span></div>
     <nav class="tabs" data-set-tabs aria-label="Wartung">
         <a href="/settings/maintenance" data-tab="updates" class="@tabs.Active("updates")">Updates</a>
         <a href="/settings/maintenance?tab=sicherungen" data-tab="sicherungen" class="@tabs.Active("sicherungen")">Sicherungen @if (Model.Backups.Count > 0) {<em>@Model.Backups.Count</em>}</a>
@@ -99,7 +99,7 @@ else if (docker is { Ready: false, Socket: true })
 
 <div data-panel="protokolle" hidden="@tabs.Closed("protokolle")">
     <section class="card set-sec" id="logs">
-        <header><div><h2>Protokolle</h2><p>Was die Container melden, live und zum Zurückblättern. Wie lange sie bleiben, bestimmt <a href="/settings/data?tab=protokolle">Daten &amp; Aufbewahrung</a>.</p></div></header>
+        <header><div><h2>Protokolle</h2><p>Was die Container melden, live und zum Zurückblättern. Wie lange sie bleiben, bestimmt <a data-link-need="@Bastion.Server.Users.Permissions.SettingsDataView" href="/settings/data?tab=protokolle">Daten &amp; Aufbewahrung</a>.</p></div></header>
         <div class="limit-row keep"><span><strong>Bastion</strong><span class="muted fine">Der Server selbst</span></span><a class="button secondary" href="/settings/maintenance/log?src=@ServerLogs.ServerKey">@Ico("M5 4h14v16H5zM8 8h8M8 12h8M8 16h5") Ansehen</a></div>
         <div class="limit-row keep"><span><strong>PostgreSQL</strong><span class="muted fine">Die Datenbank</span></span><a class="button secondary" href="/settings/maintenance/log?src=@ServerLogs.DatabaseKey">@Ico("M12 3c4.4 0 8 1.300 8 3s-3.600 3-8 3-8-1.300-8-3 3.600-3 8-3zM4 6v12c0 1.700 3.600 3 8 3s8-1.300 8-3V6M4 12c0 1.700 3.600 3 8 3s8-1.300 8-3") Ansehen</a></div>
     </section>

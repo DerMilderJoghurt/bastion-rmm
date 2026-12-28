@@ -17,7 +17,7 @@
         let r;
         try { r = await fetch('?' + q, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', RequestVerificationToken: token() }, body: JSON.stringify(body) }); }
         catch { throw new Error('Der Server ist nicht erreichbar.'); }
-        if (!r.ok || r.redirected) throw new Error(r.status === 403 ? 'Keine Berechtigung.' : r.status === 404 ? 'Den Eintrag gibt es nicht mehr.' : `Fehler ${r.status}`);
+        if (!r.ok || r.redirected) throw new Error(r.status === 403 ? window.bastionDenied() : r.status === 404 ? 'Den Eintrag gibt es nicht mehr.' : `Fehler ${r.status}`);
         const answer = await r.json();
         if (!answer.ok) throw new Error(answer.error);
         return answer;

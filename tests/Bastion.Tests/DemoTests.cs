@@ -1,3 +1,4 @@
+using Bastion.Server.Agents;
 using System.Collections;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -65,6 +66,9 @@ public class DemoTests
     [InlineData("GET", "/api/maintenance/backups/x.bastion-backup", null)]
     [InlineData("POST", "/api/setup/restore", null)]
     [InlineData("POST", "/customers/x", "Logo")]
+    [InlineData("POST", "/patch-management/packages", "OwnUpload")]
+    [InlineData("POST", "/patch-management/packages", "OwnPiece")]
+    [InlineData("POST", "/settings/package-storage", "Try")]
     [InlineData("POST", "/devices/24d217a0-b394-3caa-acd4-137f48bb3ddf", "Connect")]
     [InlineData("POST", "/devices/24d217a0-b394-3caa-acd4-137f48bb3ddf/shell", null)]
     [InlineData("POST", "/DEVICES/24d217a0-b394-3caa-acd4-137f48bb3ddf/Remote/", null)]
@@ -73,6 +77,8 @@ public class DemoTests
     [Theory]
     [InlineData("GET", "/settings/users", null)]
     [InlineData("GET", "/settings/branding", null)]
+    [InlineData("GET", "/settings/package-storage", null)]
+    [InlineData("POST", "/patch-management/packages", "OwnRelease")]
     [InlineData("GET", "/api/connect", null)]
     [InlineData("POST", "/account", "Open")]
     [InlineData("POST", "/account", "Display")]
@@ -131,7 +137,7 @@ public class DemoTests
     [Fact]
     public void Inventories_fit_what_the_server_accepts()
     {
-        Assert.All(Devices.Value, d => Assert.InRange(d.Inventory.Snapshots!.Count, 1, 48));
+        Assert.All(Devices.Value, d => Assert.InRange(d.Inventory.Snapshots!.Count, 1, SnapshotStore.MaxKinds));
         Assert.Equal(DemoMachine.All().Count, DemoMachine.All().Select(m => m.Id).Distinct().Count());
         Assert.Equal(DemoMachine.All().Count, DemoMachine.All().Select(m => m.Ip).Distinct().Count());
     }

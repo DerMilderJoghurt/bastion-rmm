@@ -22,7 +22,7 @@ public static class FavoriteKinds
         new(Device, (db, access, id) => UserAccess.FilterDevices(db.Agents, access, Permissions.DevicesView).AnyAsync(a => a.Id == id)),
         new(Network, (db, access, id) => NetworkDeviceService.Filter(db.NetworkDevices, access).AnyAsync(d => d.Id == id)),
         new(Assignment, async (db, access, id) => access.HasAny(Permissions.AssignmentsView) && await db.AssignmentRules.AnyAsync(r => r.Id == id && r.PilotOf == null)),
-        new(Package, async (db, access, id) => access.HasGlobal(Permissions.ChecksView) && await db.CheckPackages.AnyAsync(p => p.Id == id)),
+        new(Package, async (db, access, id) => access.HasGlobal(Permissions.ChecksViewPackages) && await db.CheckPackages.AnyAsync(p => p.Id == id)),
     ];
 
     public static FavoriteKind? Find(string? key) => All.FirstOrDefault(k => k.Key == key);

@@ -4,8 +4,8 @@
 //   bastionPatching.block(vorgabe)    Fenster „Neue Sperr-Regel“
 (() => {
     'use strict';
-    const { el, icon, button, iconButton, call, field, input, select, check, finds } = window.bastionDom;
-    const Page = '/patch-management', Offline = 'Der Server ist nicht erreichbar.', Dash = '–';
+    const { el, icon, button, iconButton, field, input, select, check, finds } = window.bastionDom;
+    const Page = '/patch-management', kit = window.bastionPatchKit(Page), { get, post, act, quietly, raw, link, cell, note, when, bytes, swatch, errorLine, say } = kit, url = kit.url;
     const Icons = {
         pen: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', bin: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', plus: 'M12 5v14M5 12h14', open: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6', close: 'M6 6l12 12M18 6L6 18',
         clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2', ban: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM5.700 5.700l12.600 12.600', load: 'M12 3v11M7 10l5 5 5-5M4 20h16', power: 'M12 4v8M7.500 7a7 7 0 1 0 9 0',
@@ -18,48 +18,7 @@
     const OptionalTip = 'Windows bietet dieses Update nur zur Auswahl an. Es zählt nicht als ausstehend. Ob es von selbst kommt, bestimmen seine Kategorie und die Richtlinie.';
     const PlanModes = { now: 'Von Hand: sofort', policy: 'Von Hand: wie Richtlinie', time: 'Von Hand: eigener Termin' };
 
-    const url = (handler, args = {}) => `${Page}?${new URLSearchParams({ handler, ...Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined && v !== null && v !== '')) })}`;
-    /** Im Hintergrund geholt (quietly): keine Meldung bei einem Fehler, und null heißt, dass es nichts Neues gibt. */
-    let quiet = false;
-    const quietly = load => { quiet = true; try { return load(); } finally { quiet = false; } };
-    async function get(handler, args) {
-        const silent = quiet;
-        try {
-            const r = await call(url(handler, args));
-            if (silent && bastionFresh.busy()) return null;
-            return bastionFresh.same('patch-' + handler, r) && silent ? null : r;
-        } catch (e) { if (silent) throw e; bastionToast(e.message, 'error'); return null; }
-    }
-    async function post(handler, values) { try { return await call(url(handler), values); } catch (e) { return { ok: false, message: e.message || Offline }; } }
-    async function act(handler, values) { const r = await post(handler, values); bastionToast(r.message, r.ok ? 'ok' : 'error'); return r.ok; }
-    /** Text eines Benutzers oder eines Geräts, den der Browser nicht übersetzt. */
-    const raw = (tag, cls, text) => { const e = el(tag, cls, text); e.translate = false; return e; };
-    const link = (href, text, cls = 'plain') => { const a = raw('a', cls, text); a.href = href; return a; };
-    const cell = (cls, ...kids) => el('td', cls, ...kids.length && kids.some(k => k) ? kids : [el('span', 'muted', Dash)]);
-    const note = text => el('small', 'muted pm-under', text);
-    /** Zeitpunkt in der Ortszeit des Geräts, ohne Zone in der des Browsers. */
-    function when(ms, zone) {
-        if (!ms) return '';
-        const o = { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' };
-        try { return new Date(ms).toLocaleString(bastionLang.dates, zone ? { ...o, timeZone: zone } : o); } catch { return new Date(ms).toLocaleString(bastionLang.dates, o); }
-    }
-    function bytes(n) {
-        if (!(n > 0)) return '';
-        const units = ['B', 'KB', 'MB', 'GB'];
-        let i = 0;
-        while (n >= 1024 && i < 3) { n /= 1024; i++; }
-        return n.toLocaleString(bastionLang.numbers, { maximumFractionDigits: n < 10 && i > 1 ? 1 : 0 }) + ' ' + units[i];
-    }
     const severity = u => { const s = Severities.find(x => x[0] === u.severity) ?? Severities[4]; return el('span', 'badge ' + (s[2] || 'outline'), s[1]); };
-    const swatch = (on, change, label) => {
-        const i = el('input'), l = el('label', 'asg-switch', i, el('span', 'asg-switch-track'));
-        i.type = 'checkbox'; i.checked = on; i.setAttribute('role', 'switch'); i.setAttribute('aria-label', label); i.disabled = !change;
-        if (change) i.addEventListener('change', async () => { i.disabled = true; if (!await change(i.checked)) i.checked = !i.checked; i.disabled = false; });
-        l.input = i; l.addEventListener('click', e => e.stopPropagation());
-        return l;
-    };
-    const errorLine = () => Object.assign(el('p', 'error mt-error'), { hidden: true });
-    const say = (line, text) => { line.hidden = !text; line.textContent = text || ''; if (text) line.scrollIntoView({ block: 'nearest' }); };
 
     // ---------- Updates einplanen ----------
     /**
@@ -150,7 +109,7 @@
     if (card) {
         const State = { wins: 'ok', loses: 'outline', off: 'outline', none: 'outline' }, Who = { policy: ['ok', 'Per Richtlinie gesteuert'], paused: ['warn', 'Pausiert'], windows: ['info', 'Von Windows aktualisiert'], none: ['bad', 'Ohne Updates'] };
         const load = async () => {
-            const silent = quiet, r = await get('Device', { device: card.dataset.pmDevice });
+            const silent = kit.silent(), r = await get('Device', { device: card.dataset.pmDevice });
             if (!r) { if (!silent) card.hidden = true; return; }
             const line = (cls, ...cells) => el('tr', cls, ...cells);
             const rows = r.rules.map(p => line(p.status === 'wins' ? null : 'faded',
@@ -175,59 +134,7 @@
 
     const root = document.querySelector('[data-pm]');
     if (!root) return;
-    const $ = s => root.querySelector(s), all = s => [...root.querySelectorAll(s)], manage = root.dataset.manage === '1', asked = new URLSearchParams(location.search);
-    const has = (value, values) => window.bastionPick.has(value, values);
-    const filters = Object.fromEntries(all('[data-pm-f]').map(s => [s.dataset.pmF, s])), search = $('[data-pm-q]');
-    /** Die Auswahlfelder stehen hinter dem Knopf „Filter“. Er zeigt, wie viele davon gerade etwas wegfiltern. */
-    const moreFilters = $('[data-pm-filters]'), filterRow = $('[data-pm-more]');
-    function countFilters() {
-        if (!moreFilters) return;
-        const n = Object.values(filters).filter(f => f.value).length;
-        moreFilters.querySelector('span').textContent = n ? `Filter (${n})` : 'Filter';
-        moreFilters.classList.toggle('on', n > 0);
-    }
-    function showFilters(open) {
-        filterRow.hidden = !open; moreFilters.setAttribute('aria-expanded', open);
-        try { sessionStorage.setItem('bastion.pm.filters', open ? '1' : ''); } catch { /* ohne Speicher bleibt die Zeile einfach zu */ }
-        dispatchEvent(new Event('resize'));
-    }
-    if (moreFilters) {
-        moreFilters.addEventListener('click', () => showFilters(filterRow.hidden));
-        try { if (sessionStorage.getItem('bastion.pm.filters')) showFilters(true); } catch { /* siehe oben */ }
-    }
-    /** Füllt ein Filterfeld. Was schon gewählt ist, bleibt. */
-    function fill(key, entries) {
-        const s = filters[key], old = s.value, first = s.options[0];
-        if ([...s.options].slice(1).map(o => o.value + o.text).join('\n') === entries.map(([v, t]) => v + t).join('\n')) return;
-        s.replaceChildren(first, ...entries.map(([v, t]) => new Option(t, v)));
-        s.value = old;
-    }
-    const names = values => [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b, bastionLang.numbers, { numeric: true })).map(v => [v, v]);
-    const pairs = list => [...new Map(list.filter(([v]) => v)).entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1]), bastionLang.numbers, { numeric: true }));
-    const empty = (t, text) => { const td = el('td', 'empty-row', text); td.colSpan = t.tHead.rows[0].cells.length; return el('tr', null, td); };
-    /** Seite mit einer Tabelle: rows() liefert alle Zeilen, match filtert, row zeichnet eine. */
-    function table(key, { match, row, none, load, sorts, after }) {
-        const t = $('table.pm-table'), body = t.tBodies[0];
-        let rows = null;
-        if (sorts) window.bastionSort.values(t, sorts.value, sorts.kinds);
-        const foot = bastionPaging.footerAfter(t.closest('.table-scroll'), key, () => draw()), restart = () => { foot.reset(); draw(); };
-        const found = () => (rows ?? []).filter(match), filter = bastionFilter.attach(t, { items: found, row, change: restart });
-        function draw() {
-            const hits = filter.apply(found()), page = foot.slice(hits);
-            body.replaceChildren(...page.map(row));
-            if (!page.length) body.append(empty(t, !rows ? 'Lade …' : rows.length ? 'Nichts passt zum Filter.' : none));
-            countFilters();
-            after?.(hits, page, rows ?? []);
-        }
-        async function reload() { const r = await load(); if (!r) return; rows = r; filter.refresh(); draw(); }
-        search.addEventListener('input', restart);
-        for (const s of Object.values(filters)) s.addEventListener('change', restart);
-        $('[data-pm-reload]')?.addEventListener('click', reload);
-        draw(); reload();
-        // Der Stand ändert sich von selbst, sobald ein Gerät fertig ist.
-        bastionFresh.every(() => quietly(reload));
-        return { draw, reload, restart };
-    }
+    const { $, all, manage, asked, has, filters, search, fill, names, pairs, table } = kit.page(root);
 
     // ---------- Kategorie ----------
     function categories() {
@@ -256,6 +163,7 @@
         const checked = new Set(), planButton = $('[data-pm-plan]'), nowButton = $('[data-pm-now]'), cancel = $('[data-pm-unplan]'), every = $('[data-pm-all]'), blocked = $('[data-pm-blocked]');
         let devices = new Map(), policies = new Map(), rules = new Map(), choices = [], list = [], shown = [], page = [];
         const key = u => u.device + ':' + u.id, of = u => devices.get(u.device), free = u => of(u).canPlan && u.effect !== 'blocked' && !u.running;
+        const mayNow = window.bastionMay('updates.install.now'), mayPlan = window.bastionMay('updates.install.plan');
         const rule = asked.get('rule');
         if (rule) blocked.checked = true;
         /** Text der Spalte „Regel“, danach wird auch gefiltert. */
@@ -304,7 +212,7 @@
                 if (e.shiftKey || e.target.closest('a')) return;
                 e.preventDefault();
                 const { item } = window.bastionMenu;
-                window.bastionMenu(e.clientX, e.clientY, u.title, [item('open', Icons.open, 'Einzelheiten'), free(u) && item('now', Icons.load, 'Jetzt installieren'), free(u) && item('plan', Icons.clock, 'Einplanen'), u.plan?.state === 'planned' && d.canPlan && item('cancel', Icons.close, 'Plan absagen'), manage && u.effect !== 'blocked' && item('block', Icons.ban, 'Update sperren')].filter(Boolean),
+                window.bastionMenu(e.clientX, e.clientY, u.title, [item('open', Icons.open, 'Einzelheiten'), free(u) && mayNow && item('now', Icons.load, 'Jetzt installieren'), free(u) && mayPlan && item('plan', Icons.clock, 'Einplanen'), u.plan?.state === 'planned' && d.canPlan && mayPlan && item('cancel', Icons.close, 'Plan absagen'), manage && u.effect !== 'blocked' && item('block', Icons.ban, 'Update sperren')].filter(Boolean),
                     what => ({ open: () => details(u), now: () => install([u]), plan: () => open([u]), cancel: () => unplan([u]), block: () => block(blockFrom(u), t.reload) })[what]());
             });
             return tr;
@@ -316,7 +224,7 @@
             const conf = [
                 { name: 'Entscheidung', value: Decisions[u.effect] || 'Nicht konfiguriert' }, { name: 'Richtlinie', value: p?.name, mono: true }, { name: 'Zeitplan', value: p?.schedule }, { name: 'Freigegeben ab', value: u.from ? when(u.from, d.zone) : '' }, { name: 'Sperr-Regel', value: r && `${r.name} (${r.text})`, mono: true },
                 { name: 'Geplant für', value: planned(u) }, { name: 'Eingeplant von', value: u.plan?.by, mono: true }, { name: 'Neustart danach', value: u.plan && u.plan.mode !== 'policy' ? { needed: 'Nur wenn Windows es verlangt', always: 'Immer' }[u.plan.restart] ?? 'Nein' : '' }];
-            const actions = [free(u) && { label: 'Jetzt installieren', run: () => install([u]) }, free(u) && { label: 'Einplanen', run: () => open([u]) }, u.plan?.state === 'planned' && d.canPlan && { label: 'Plan absagen', run: () => unplan([u]) }, manage && u.effect !== 'blocked' && { label: 'Sperren', run: () => block(blockFrom(u), t.reload), danger: true }].filter(Boolean);
+            const actions = [free(u) && mayNow && { label: 'Jetzt installieren', run: () => install([u]) }, free(u) && mayPlan && { label: 'Einplanen', run: () => open([u]) }, u.plan?.state === 'planned' && d.canPlan && mayPlan && { label: 'Plan absagen', run: () => unplan([u]) }, manage && u.effect !== 'blocked' && { label: 'Sperren', run: () => block(blockFrom(u), t.reload), danger: true }].filter(Boolean);
             bastionDetails(u.title, [{ title: 'Update', facts: facts.filter(f => f.value) }, { title: 'Geltende Regel', facts: conf.filter(f => f.value) }], { device: { id: d.id, name: d.name, place: d.customer ?? '' }, actions });
         }
         const picked = () => list.filter(u => checked.has(key(u)) && free(u));
@@ -478,12 +386,11 @@
     }
 
     // ---------- Richtlinien ----------
-    const Days = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'], LongDays = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
     const Settings = [['patch', 'Aktiv', 'Bastion installiert die Updates nach den Freigaben und dem Zeitplan darunter, auch für andere Microsoft-Produkte wie SQL Server. Windows installiert auf diesen Geräten nichts mehr von selbst. Wer am Gerät selbst nach Updates sucht, sieht dort weiter alle.'], ['pause', 'Windows-Updates pausieren', 'Vorübergehend installiert weder Bastion noch Windows etwas von selbst. Von Hand geht es in Bastion weiter.'], ['windows', 'Windows macht es selbst', 'Bastion installiert nichts und stellt die automatischen Updates wieder ein wie vorher. Windows holt sich die Updates dann wieder selbst, auch für andere Microsoft-Produkte.'],
         ['off', 'Richtlinie deaktiviert', 'Dasselbe wie der Schalter oben: Die Richtlinie zählt nicht. Für ihre Geräte gilt die nächste passende, sonst installiert Windows wieder selbst.']];
     const Restarts = [['never', 'Nie', 'Bastion startet nichts neu.'], ['ask', 'Mit Rückfrage beim Benutzer', 'Wenn Windows einen Neustart braucht. Ist niemand angemeldet, startet das Gerät gleich neu.'], ['needed', 'Bei Bedarf neu starten', 'Nur wenn Windows es verlangt, zwei Minuten nach einer Warnung.'], ['neededoff', 'Bei Bedarf herunterfahren', 'Nur wenn Windows einen Neustart verlangt. Das Gerät bleibt danach aus.'],
         ['always', 'Immer neu starten', 'Zu jedem Termin, auch wenn es nichts zu installieren gab.'], ['alwaysoff', 'Immer herunterfahren', 'Zu jedem Termin, auch wenn es nichts zu installieren gab. Das Gerät bleibt danach aus.'], ['installed', 'Nach Installation neu starten', 'Sobald mindestens ein Update installiert ist, auch wenn Windows es nicht verlangt.']];
-    const Fresh = { id: '', name: '', enabled: false, priority: 0, mode: 'patch', office: false, schedule: 'timed', times: ['02:00'], missed: 'skip', atBoot: false, repeat: 'weekly', days: 31, day: 1, week: 0, restart: 'never', postpone: true, asks: 3, askEvery: 60, warnings: [30, 15, 5, 1], assignments: [],
+    const Fresh = { id: '', name: '', enabled: false, priority: 0, mode: 'patch', office: false, schedule: 'timed', times: ['02:00'], every: 240, fromBoot: false, missed: 'skip', atBoot: false, repeat: 'weekly', days: 31, day: 1, week: 0, restart: 'never', postpone: true, asks: 3, askEvery: 60, warnings: [30, 15, 5, 1], assignments: [],
         approvals: [['other', 'manual', null], ['low', 'allow', null], ['moderate', 'allow', null], ['important', 'allow', null], ['critical', 'allow', null]].map(([severity, action, days]) => ({ severity, action, days })) };
     function policies() {
         const list = $('[data-pm-policies]'), form = $('[data-pm-form]');
@@ -495,7 +402,7 @@
             draft?.saved(); dirty = false; return true;
         }
         async function load(open) {
-            const silent = quiet, was = JSON.stringify(by(current)), r = await get('Policies');
+            const silent = kit.silent(), was = JSON.stringify(by(current)), r = await get('Policies');
             if (!r) return;
             rows = r.rows; targets = r.targets; draw();
             // Wer gerade etwas ändert, behält seine Eingaben, und eine unveränderte Richtlinie bleibt einfach stehen.
@@ -583,24 +490,14 @@
             const office = check('Auch Microsoft 365 und Office (Klick-und-Los) aktualisieren', p.office, null, 'Gilt für Office, das sich selbst aktualisiert. Es kommt ohne Verzögerung dran.');
 
             // ---- Zeitplan ----
-            const schedule = options('schedule', [['now', 'Sofortige Installation', 'Sobald ein Update freigegeben ist, auch tagsüber.'], ['timed', 'Zeitabhängige Installation', 'Nur zu festen Uhrzeiten.']], p.schedule, change);
-            const clocks = el('div', 'pm-times'), atBoot = check('Beim Neustart installieren', p.atBoot, null, 'Zusätzlich zu den Uhrzeiten: Etwa fünf Minuten nach jedem Neustart des Geräts kommt dran, was die Richtlinie erlaubt. Dasselbe Update versucht Bastion dabei nur einmal in 24 Stunden.');
-            const missed = select([['day', 'Nur am selben Tag'], ['next', 'Bis zum nächsten Termin']], p.missed === 'day' ? 'day' : 'next'), late = check('Verpassten Zeitpunkt nachholen', p.missed !== 'skip', null, 'War das Gerät zur Uhrzeit aus, installiert es, sobald es wieder da ist. Sonst wartet es bis zum nächsten Termin.');
-            const lateMore = el('div', 'pm-sub', field('So lange nachholen', missed)), calm = el('p', 'muted fine', 'Beim Nachholen und nach einem Neustart arbeitet vielleicht gerade jemand am Gerät. Dann startet Bastion es nur neu, wenn Windows das braucht, und fährt es nie herunter.');
-            const more = button('Weitere Uhrzeit', 'secondary small', () => { const last = times.at(-1).value || '02:00', [h, m] = last.split(':').map(Number); clock(`${String((h + 2) % 24).padStart(2, '0')}:${String(m).padStart(2, '0')}`); change(); }); more.prepend(icon(Icons.plus));
-            const times = [];
-            function clock(value) {
-                const t = input(value, { type: 'time' }), bin = iconButton(Icons.bin, 'Uhrzeit entfernen', () => { times.splice(times.indexOf(t), 1); line.remove(); change(); }, 'danger'), line = el('div', 'pm-time', t, bin);
-                t.required = true; times.push(t); clocks.append(line);
-            }
-            p.times.forEach(clock);
-            const repeat = select([['daily', 'Täglich'], ['weekly', 'Wöchentlich'], ['monthly', 'Monatlich']], p.repeat), day = input(p.day || 1, { type: 'number' }); Object.assign(day, { min: 1, max: 28 });
-            const ticks = Days.map((d, i) => { const t = el('input'); Object.assign(t, { type: 'checkbox', checked: p.repeat === 'weekly' ? (p.days & 1 << i) !== 0 : i < 5 }); return t; });
-            const weekdays = el('div', 'field', el('span', null, 'Wochentage'), el('div', 'mt-days', ...ticks.map((t, i) => el('label', 'mt-day', t, el('span', null, Days[i])))));
-            const on2 = options('monthly', [['day', 'An einem Tag im Monat'], ['week', 'An einem Wochentag im Monat']], p.week ? 'week' : 'day', change);
-            const week = select([['1', 'ersten'], ['2', 'zweiten'], ['3', 'dritten'], ['4', 'vierten'], ['5', 'letzten']], String(p.week || 2)), weekday = select(LongDays.map((d, i) => [String(1 << i), d]), p.week ? String(p.days) : '2');
-            const dayField = field('Tag im Monat (1–28)', day), weekField = el('div', 'pm-nth', el('span', null, 'Am'), week, weekday), monthly = el('div', 'pm-monthly', on2.box, dayField, weekField);
-            const timed = el('div', 'pm-stack', el('div', 'field', el('span', null, 'Uhrzeiten (Ortszeit des Geräts)'), clocks), el('div', 'pm-more', more, el('small', 'muted', 'Jede Uhrzeit ist ein eigener Durchgang mit eigenem Neustart. So kommen auch Updates mit, die Windows erst nach dem Neustart anbietet. Höchstens vier Uhrzeiten, mindestens zwei Stunden Abstand.')), field('Wiederholen', repeat), weekdays, monthly, el('div', 'pm-stack pm-extras', atBoot, late, lateMore, calm));
+            const calm = el('p', 'muted fine', 'Beim Nachholen und nach einem Systemstart arbeitet vielleicht gerade jemand am Gerät. Dann startet Bastion es nur neu, wenn Windows das braucht, und fährt es nie herunter.');
+            const often = el('p', 'muted fine', 'Läuft noch eine Installation, wartet der nächste Durchgang. „Immer neu starten“ und „Immer herunterfahren“ gibt es bei einem Abstand nicht, sonst wäre das Gerät mehrmals am Tag weg.');
+            const schedule = bastionSchedule({ ...p, once: null }, {
+                kinds: ['now', 'timed', 'every'], labels: { now: 'Sofortige Installation' }, hints: { now: 'Sobald ein Update freigegeben ist, auch tagsüber.' }, maxTimes: 4, lateSteps: true, readOnly: !manage, change, after: [calm, often],
+                timesHint: 'Jede Uhrzeit ist ein eigener Durchgang mit eigenem Neustart. So kommen auch Updates mit, die Windows erst nach dem Neustart anbietet. Höchstens vier Uhrzeiten, mindestens zwei Stunden Abstand.',
+                boot: { label: 'Beim Systemstart installieren', hint: 'Zusätzlich zum Zeitplan, etwa fünf Minuten nach dem Hochfahren. Dasselbe Update versucht Bastion dabei nur einmal in 24 Stunden.' },
+                late: { hint: 'War das Gerät zur Uhrzeit aus, installiert es, sobald es wieder da ist. Sonst wartet es bis zum nächsten Termin.' },
+            });
 
             // ---- Neustart ----
             const restart = choice('Neustart-Verhalten', Restarts, p.restart), postpone = check('Benutzer darf den Neustart verschieben', p.postpone), asks = input(p.asks, { type: 'number' }), every = select([['15', '15 Minuten'], ['30', '30 Minuten'], ['60', '1 Stunde'], ['120', '2 Stunden'], ['240', '4 Stunden'], ['360', '6 Stunden'], ['480', '8 Stunden']], String(p.askEvery));
@@ -616,28 +513,26 @@
 
             const groups = {
                 approvals: group('Automatische Freigabe', el('p', 'muted fine', 'Der Schweregrad kommt von Microsoft oder aus der Kategorie, wenn du dort einen eingestellt hast. Steht hier eine Verzögerung, gilt sie statt der in der Kategorie.'), grid, el('p', 'muted fine', 'Zu „Andere“ gehören ab Werk auch Treiber, Firmware, optionale Updates und Funktionsupdates wie eine neue Windows-Version. Ihren Schweregrad und ihre Verzögerung stellst du unter „Kategorie“ ein.'), nothing, office),
-                schedule: group('Zeitplan', schedule.box, timed), restart: group('Neustart-Verhalten', restart.box, ask),
+                schedule: group('Zeitplan', schedule.box), restart: group('Neustart-Verhalten', restart.box, ask),
             };
             function sync() {
-                const isTimed = schedule.value === 'timed';
                 for (const g of Object.values(groups)) g.hidden = set === 'windows';
-                timed.hidden = !isTimed; lateMore.hidden = !late.input.checked; calm.hidden = !late.input.checked && !atBoot.input.checked; weekdays.hidden = repeat.value !== 'weekly'; monthly.hidden = repeat.value !== 'monthly'; dayField.hidden = on2.value !== 'day'; weekField.hidden = on2.value !== 'week';
+                schedule.sync(); calm.hidden = !schedule.boot.checked && (schedule.kind !== 'timed' || !schedule.late.checked); often.hidden = schedule.kind !== 'every';
                 nothing.hidden = [...approvals.values()].some(a => a.what.value !== 'ignore');
-                askMore.hidden = !postpone.input.checked; more.disabled = times.length >= 4 || !manage;
-                for (const b of clocks.querySelectorAll('.icon-button')) b.hidden = times.length < 2;
+                askMore.hidden = !postpone.input.checked;
                 for (const w of warnings) w.nextElementSibling.textContent = Number(w.value) === 1 ? 'Minute' : 'Minuten';
                 moreWarnings.disabled = warnings.length >= 6 || !manage;
                 for (const b of warns.querySelectorAll('.icon-button')) b.hidden = warnings.length < 2;
                 for (const { what, days } of approvals.values()) days.disabled = what.value !== 'allow' || !manage;
-                // „Immer“ braucht einen Termin.
-                for (const o of restart.list.options) o.disabled = !isTimed && o.value.startsWith('always');
+                // „Immer“ braucht eine feste Uhrzeit.
+                for (const o of restart.list.options) o.disabled = schedule.kind !== 'timed' && o.value.startsWith('always');
                 if (restart.list.selectedOptions[0]?.disabled) restart.list.value = 'needed';
                 pause.hidden = mode.value !== 'pause'; ask.hidden = restart.value !== 'ask';
                 mode.explain(); restart.explain();
             }
             read = () => ({
                 enabled: on.input.checked, name: name.value, assignments: chosen.map(a => ({ ...a })), priority: Number(priority.value || 0), mode: set, pausedUntil: set === 'pause' && until.value ? new Date(until.value).toISOString() : null, approvals: [...approvals].map(([s, a]) => ({ severity: s, action: a.what.value, days: a.days.value === '' ? null : Number(a.days.value) })), office: office.input.checked,
-                schedule: schedule.value, times: times.map(t => t.value), missed: late.input.checked ? missed.value : 'skip', atBoot: atBoot.input.checked, repeat: repeat.value, days: repeat.value === 'monthly' ? Number(weekday.value) : ticks.reduce((n, t, i) => n | (t.checked ? 1 << i : 0), 0), day: Number(day.value || 0), week: repeat.value === 'monthly' && on2.value === 'week' ? Number(week.value) : 0,
+                ...schedule.read(), once: undefined,
                 restart: restart.value, postpone: postpone.input.checked, asks: Number(asks.value || 0), askEvery: Number(every.value), warnings: warnings.map(w => Number(w.value || 0)),
             });
             const error = errorLine(), save = button('Speichern', '', send), drop = button('Verwerfen', 'secondary', async () => { if (await leave()) { if (p.id) show(by(p.id)); else load(); } }), gone = p.id && button('Löschen', 'secondary danger-text', remove);

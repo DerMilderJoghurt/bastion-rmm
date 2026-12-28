@@ -90,9 +90,9 @@ public class ChannelTests
     [Fact]
     public void ViewerPermissionsExist()
     {
-        foreach (var key in new[] { Bastion.Server.Users.Permissions.EventsView, Bastion.Server.Users.Permissions.RegistryView, Bastion.Server.Users.Permissions.RegistryEdit })
+        foreach (var key in new[] { Bastion.Server.Users.Permissions.EventsView, Bastion.Server.Users.Permissions.RegistryView, Bastion.Server.Users.Permissions.RegistryEditChange })
             Assert.True(Bastion.Server.Users.Permissions.IsKnown(key));
-        Assert.Contains(Bastion.Server.Users.Permissions.RegistryView, Bastion.Server.Users.Permissions.Find(Bastion.Server.Users.Permissions.RegistryEdit)!.Implies);
+        Assert.Contains(Bastion.Server.Users.Permissions.RegistryView, Bastion.Server.Users.Permissions.Find(Bastion.Server.Users.Permissions.RegistryEditChange)!.Implies);
     }
 
     [Fact]

@@ -1,0 +1,12 @@
+@model Bastion.Server.Pages.Devices.DetailsModel
+@inherits TextView<TModel>
+@using Bastion.Shared.Contracts
+@* Ältere Agents melden nur die Sitzungen, für sie bleibt die frühere Ansicht. *@
+@if (Model.Health?.Roles?.Contains(ServerServices.Rds.Key) == true)
+{
+    <partial name="_ServicePane" model="(Model, ServerServices.Rds)" />
+}
+else
+{
+    <partial name="_InventoryTab" model="Model" />
+}

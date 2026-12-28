@@ -10,7 +10,7 @@
             const device = devices[id];
             if (!device) return null;
             const a = document.createElement('a');
-            a.className = cls; a.href = `/devices/${device.id}`; a.dataset.tip = bastionSay(`Gerät „${device.name}“ öffnen`);
+            a.className = cls; a.href = `/devices/${device.id}`; a.dataset.menu = 'Gerät öffnen'; a.dataset.tip = bastionSay(`Gerät „${device.name}“ öffnen`);
             a.innerHTML = Icon; a.append(text || device.name);
             a.addEventListener('click', e => e.stopPropagation());
             return a;

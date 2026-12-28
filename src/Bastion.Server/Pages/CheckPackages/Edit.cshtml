@@ -8,7 +8,7 @@
 }
 @Html.AntiForgeryToken()
 
-<nav class="breadcrumb">@if (Model.CanAssignments) { <a href="/assignments">Zuweisungen</a><text> / </text> }@if (template) { <a href="/templates">Vorlagen</a> } else { <a href="/check-packages">Check-Pakete</a> } / <span data-cp-crumb>@Data(Model.Package.Name)</span></nav>
+<nav class="breadcrumb">@if (Model.CanAssignments) { <a href="/assignments">Zuweisungen</a><text> / </text> }@if (template) { <a href="/templates">Vorlagen</a> } else { <a data-link-need="@Permissions.ChecksViewPackages" href="/check-packages">Check-Pakete</a> } / <span data-cp-crumb>@Data(Model.Package.Name)</span></nav>
 
 <div class="page-head">
     <div class="asg-title">
@@ -77,7 +77,7 @@
     <div class="asg-panel-body">
         <p class="muted">Was hier steht, bekommt aus diesem Paket keine Checks, egal was die Blöcke oder „Sonst“ sagen. Eine Zuweisung nimmt alle Geräte aus, auf die dort eine Regel zutrifft.</p>
         <div data-cp-exceptions></div>
-        <label class="asg-switch"><input type="checkbox" role="switch" data-cp-globals disabled="@dis" /><span class="asg-switch-track"></span> Globale Ausnahmen anwenden <span class="muted fine">(<a href="/assignments/exceptions">ansehen</a>)</span></label>
+        <label class="asg-switch"><input type="checkbox" role="switch" data-cp-globals disabled="@dis" /><span class="asg-switch-track"></span> Globale Ausnahmen anwenden <span class="muted fine">(<a data-link-need="@Permissions.AssignmentsEditExceptions" href="/assignments/exceptions">ansehen</a>)</span></label>
     </div>
 </section>
 

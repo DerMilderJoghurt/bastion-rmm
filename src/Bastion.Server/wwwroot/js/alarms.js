@@ -121,21 +121,22 @@
         else C.ran({ ok: true, message: `${usable.length} Checks ausgeführt.`, extra: { status: total.bad ? 'bad' : total.warn || total.unknown ? 'warn' : 'ok' } });
         await load(true);
     }
+    const may = what => window.bastionMay('checks.edit.' + what);
     async function silence(r, on) { say(await C.post('/alarms?handler=Silent', { items: `${r.id}:${r.agent}`, on })); await load(true); }
     /** Hinter den drei Punkten und mit der rechten Maustaste auf der Zeile. */
     function menu(r, x, y) {
         const { item } = window.bastionMenu, sections = [];
         const why = !r.enabled ? 'Der Check ist ausgeschaltet' : r.problem || (!r.online ? r.net ? 'Das Überwachungsgerät ist gerade nicht verbunden' : 'Das Gerät ist gerade nicht verbunden' : running.has(keyOf(r)) ? 'Ausführung angefordert …' : null);
-        if (r.edit) sections.push(C.alarmMenu(ref(r).hot, r.state));
-        sections.push((r.contact ? '' : item('check', Icons.eye, 'Check-Ergebnis öffnen') + (r.edit ? item('run', Icons.play, 'Jetzt ausführen', window.bastionMenu.off(why)) : '')) + (r.message ? item('message', Path.message, 'Ganze Meldung anzeigen') : '') + item('device', Path.screen, 'Gerät öffnen'));
-        if (r.edit && !r.contact) sections.push(r.silent ? item('loud', Path.bell, 'Wieder Alarm auslösen', r.silentInPackage ? `disabled data-tip="${bastionSay('Im Paket ist der Alarm ausgeschaltet')}"` : '') : item('silent', Path.snooze, 'Keinen Alarm mehr auslösen'));
+        if (r.edit && may('alarms')) sections.push(C.alarmMenu(ref(r).hot, r.state));
+        sections.push((r.contact ? '' : item('check', Icons.eye, 'Check-Ergebnis öffnen') + (r.edit && may('run') ? item('run', Icons.play, 'Jetzt ausführen', window.bastionMenu.off(why)) : '')) + (r.message ? item('message', Path.message, 'Ganze Meldung anzeigen') : '') + item('device', Path.screen, 'Gerät öffnen'));
+        if (r.edit && !r.contact && may('alarms')) sections.push(r.silent ? item('loud', Path.bell, 'Wieder Alarm auslösen', r.silentInPackage ? `disabled data-tip="${bastionSay('Im Paket ist der Alarm ausgeschaltet')}"` : '') : item('silent', Path.snooze, 'Keinen Alarm mehr auslösen'));
         window.bastionMenu(x, y, bastionSay('Alarme & Checks'), sections, what => ({
             check: () => open(r), run: () => run([r]), message: () => tell(r), device: () => { location.href = pageOf(r); },
             ack: () => C.alarm.ack([ref(r)], again), snooze: () => C.alarm.snooze([ref(r)], ref(r).name, again), reopen: () => C.alarm.reopen([ref(r)], again), silent: () => silence(r, true), loud: () => silence(r, false),
         })[what]());
     }
     const below = b => { const at = b.getBoundingClientRect(); return [at.right - 240, at.bottom + 4]; };
-    const right = (row, r) => { row.addEventListener('contextmenu', e => { if (!e.shiftKey && !e.target.closest('a')) { e.preventDefault(); menu(r, e.clientX, e.clientY); } }); return row; };
+    const right = (row, r) => { row.addEventListener('contextmenu', e => { if (!e.shiftKey) { e.preventDefault(); menu(r, e.clientX, e.clientY); } }); return row; };
     const tell = r => C.message({ status: r.contact ? r.status : r.measured, at: r.at, message: r.message, more: !r.contact && !!r.at }, C.detailsOf(r));
     /** Ein Klick auf die Meldung öffnet dasselbe wie einer auf die Zeile. „Letzter Kontakt“ hat keine Einzelansicht. */
     const read = r => r.contact ? tell(r) : open(r);
@@ -182,7 +183,7 @@
         const scroll = el('div', 'table-scroll', table);
         foot = pager();
         box.replaceChildren(...(view() === 'table' ? [el('div', 'al-fold', el('span', 'remote-spacer'), button('Alle aufklappen', 'ghost small', () => { folded.clear(); draw(); }), button('Alle zuklappen', 'ghost small', () => { for (const r of answer?.rows || []) folded.add('c' + (r.customerId ?? '')); draw(); }), kindsButton())] : []), scroll, foot.host);
-        if (canEdit) bulk = window.bastionBulk(table, { one: 'Check', many: 'Checks', actions: [{ label: 'Sofort ausführen', when: items => items.some(runs), run }, ...C.alarmBulk(ref, again)] });
+        if (canEdit) bulk = window.bastionBulk(table, { one: 'Check', many: 'Checks', actions: [{ label: 'Sofort ausführen', need: 'checks.edit.run', when: items => items.some(runs), run }, ...C.alarmBulk(ref, again)] });
     }
     function pager() {
         const per = el('select', 'select'), range = el('span', 'muted'), numbers = el('div', 'pager al-pager'), host = el('div', 'dev-foot', el('label', 'dev-per', 'pro Seite ', per), range, numbers);
@@ -331,7 +332,8 @@
         menu: knob, listEl: knob.querySelector('[data-al-views-list]'), list: data.views.map(v => ({ ...v, state: v.value })), url: '/api/me/alarm-views', token: window.bastionDom.token(),
         state: () => { const q = new URLSearchParams(params); q.delete('p'); return { query: q.toString() }; },
         full: s => { const q = new URLSearchParams(String(s?.query || '')); q.delete('p'); q.sort(); return { query: q.toString() }; },
-        apply: s => { params = new URLSearchParams(String(s?.query || '')); params.delete('handler'); params.set('view', view()); remember({ view: view() }); build(); fill(); load(); },
+        // Vorlagen vom Reiter „Jobs“ führen dorthin (ab 0.100.0).
+        apply: (s, scope) => { if (scope === 'jobs') { location.href = '/alarms?' + (s?.query || ''); return; } params = new URLSearchParams(String(s?.query || '')); params.delete('handler'); params.set('view', view()); remember({ view: view() }); build(); fill(); load(); },
     });
     load();
     bastionFresh.every(() => load('poll'), { busy: () => running.size });

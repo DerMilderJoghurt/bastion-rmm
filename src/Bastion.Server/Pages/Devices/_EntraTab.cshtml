@@ -1,0 +1,23 @@
+@model Bastion.Server.Pages.Devices.DetailsModel
+@inherits TextView<TModel>
+@{ var d = Model.Device; }
+@* Entra Connect und Entra Cloud Sync (ab 0.103.0), gezeichnet von entra.js *@
+<div class="ad" data-entra data-id="@d.Id" data-base="/devices/@d.Id" data-name="@d.Hostname" data-online="@(Model.Online ? 1 : 0)" data-can="@(Model.CanEntraControl ? "control" : "")" data-fresh="own">
+    @Html.AntiForgeryToken()
+    <div class="ad-topbar">
+        <nav class="tabs ad-tabs" data-entra-nav aria-label="Entra Connect">
+            <a href="/devices/@d.Id?tab=entra" data-entra-tab="ov">Übersicht</a>
+            <a href="/devices/@d.Id?tab=entra&amp;entra=err" data-entra-tab="err">Fehler</a>
+            <a href="/devices/@d.Id?tab=entra&amp;entra=run" data-entra-tab="run">Läufe</a>
+        </nav>
+        <div class="ad-stand">
+            <span class="status" data-live-state>Lade …</span>
+            <button type="button" class="button secondary small" data-live-refresh disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> <span>Live abfragen</span></button>
+        </div>
+    </div>
+    <div data-entra-main></div>
+</div>
+<script src="~/js/stand.js" asp-append-version="true"></script>
+<script src="~/js/patch-kit.js" asp-append-version="true"></script>
+<script src="~/js/ad-kit.js" asp-append-version="true"></script>
+<script src="~/js/entra.js" asp-append-version="true"></script>

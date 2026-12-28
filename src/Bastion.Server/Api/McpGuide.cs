@@ -19,6 +19,7 @@ public static class McpGuide
         new("API-Keys anlegen und ändern", "Mit einem eigenen Key könnte der Assistent sich selbst mehr erlauben. Auflisten, widerrufen und löschen geht."),
         new("Sich selbst Änderungen ohne Plan erlauben", "Ab Werk braucht jede Änderung einen Plan, der einmal und höchstens 30 Minuten gilt. Änderungen ohne Plan erlaubst nur du, hier in Bastion, je API-Key und je verbundenem Programm. Dann führt der Assistent alles sofort und ohne Rückfrage aus, was seine Rolle darf."),
         new("Alle Dateien herunterladen", "Textdateien und Bilder kommen an, lange Texte gekürzt. PDF, ZIP und Ähnliches gibt es nur über die REST-API."),
+        new("Eigene Pakete hochladen", "Installationsdateien wählt ein Mensch aus. Hochladen geht in Bastion und über die REST-API. Vorhandene Pakete ändern, testen und löschen geht."),
         new("Große Dateien hochladen", "Höchstens 10 MB je Datei."),
         new("Von selbst Bescheid geben", "Bastion antwortet nur, wenn der Assistent fragt. Für neue Alarme gibt es die Benachrichtigungen."),
     ];

@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Pages.Settings;
 
 /// <summary>„Inventar &amp; Aufträge“ (ab 0.97.0): was die Agents wann melden und wie lange Aufträge auf sie warten. Stand vorher unter „Überwachung“ und „Allgemein“.</summary>
-[RequirePermission(Permissions.SettingsManage, global: true)]
+[RequirePermission(Permissions.SettingsInventoryView, global: true, Change = Permissions.SettingsInventory)]
 public sealed class InventoryModel(BastionDbContext db, PublicIpSettings publicIp, InventorySettings inventory, InventorySync sync, ExtensionCatalog agents, QueueSettings queue, AutomaticReturn returns, AuditLog audit) : PageModel
 {
     [TempData] public string? Message { get; set; }

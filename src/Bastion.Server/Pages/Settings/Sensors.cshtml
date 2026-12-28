@@ -15,7 +15,7 @@
         <partial name="_UpdateCheck" model="Model.Cards" />
         @if (Model.CanRelease)
         {
-            <button type="button" class="button" data-sn-upload>@Html.Raw(Ico("M12 19V7M7 12l5-5 5 5M4 21h16")) Paket hochladen</button>
+            <button type="button" class="button" data-need="@Permissions.AgentsReleaseSensors" data-sn-upload>@Html.Raw(Ico("M12 19V7M7 12l5-5 5 5M4 21h16")) Paket hochladen</button>
             <input type="file" accept=".bastion-sensor" hidden data-sn-file />
         }
     </div>

@@ -30,19 +30,25 @@
     {
         <p class="muted fine">@(Model.Below == 1 ? "1 Standort ist noch in Einrichtung." : $"{Model.Below} Standorte sind noch in Einrichtung.")</p>
     }
-    @if (Model.CanSetup)
+    @if (Model.CanArm || Model.CanDisarm)
     {
         <div class="place-acts">
-            <form method="post" action="@Model.Action?handler=Arm" data-ask="@(Model.Site ? $"Standort „{Model.Name}“ scharfschalten?" : $"Kunde „{Model.Name}“ scharfschalten?") Checks laufen dann und lösen Alarme aus. Von Hand ausgeschaltete bleiben aus.">
-                @Html.AntiForgeryToken()
-                <input type="hidden" name="armed" value="true" />
-                <button type="submit" class="button small" disabled="@(!Model.InSetup)">Scharfschalten</button>
-            </form>
-            <form method="post" action="@Model.Action?handler=Arm" data-ask="@(Model.Site ? $"Standort „{Model.Name}“ stilllegen?" : $"Kunde „{Model.Name}“ stilllegen?") Checks laufen dann nicht mehr und offene Alarme werden geschlossen. Das gilt auch für neue Geräte, bis du wieder scharfschaltest.">
-                @Html.AntiForgeryToken()
-                <input type="hidden" name="armed" value="false" />
-                <button type="submit" class="button secondary small" disabled="@Model.InSetup">Stilllegen</button>
-            </form>
+            @if (Model.CanArm)
+            {
+                <form method="post" action="@Model.Action?handler=Arm" data-ask="@(Model.Site ? $"Standort „{Model.Name}“ scharfschalten?" : $"Kunde „{Model.Name}“ scharfschalten?") Checks laufen dann und lösen Alarme aus. Von Hand ausgeschaltete bleiben aus.">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="armed" value="true" />
+                    <button type="submit" class="button small" disabled="@(!Model.InSetup)">Scharfschalten</button>
+                </form>
+            }
+            @if (Model.CanDisarm)
+            {
+                <form method="post" action="@Model.Action?handler=Arm" data-ask="@(Model.Site ? $"Standort „{Model.Name}“ stilllegen?" : $"Kunde „{Model.Name}“ stilllegen?") Checks laufen dann nicht mehr und offene Alarme werden geschlossen. Das gilt auch für neue Geräte, bis du wieder scharfschaltest.">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="armed" value="false" />
+                    <button type="submit" class="button secondary small" disabled="@Model.InSetup">Stilllegen</button>
+                </form>
+            }
         </div>
     }
 </section>

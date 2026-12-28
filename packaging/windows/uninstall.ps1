@@ -144,7 +144,8 @@ function Remove-BastionAgent([switch] $Quiet, [string] $ResultFile) {
     foreach ($path in $program, $data) { if (Test-Path -LiteralPath $path) { $problems += $path } }
     foreach ($name in $service, $guard) { if (Get-Service $name) { $problems += "Dienst $name (verschwindet nach einem Neustart)" } }
     if ($problems) {
-        Write-Host 'Nicht alles ließ sich entfernen. Meist hilft ein Neustart und danach ein zweiter Lauf:' -ForegroundColor Yellow
+        # Mit -ResultFile kümmert sich der Agent um den Rest und meldet selbst, was daraus wird.
+        Write-Host $(if ($ResultFile) { 'Das ließ sich noch nicht entfernen:' } else { 'Nicht alles ließ sich entfernen. Meist hilft ein Neustart und danach ein zweiter Lauf:' }) -ForegroundColor Yellow
         $problems | ForEach-Object { Write-Host "  $_" }
         return 1
     }

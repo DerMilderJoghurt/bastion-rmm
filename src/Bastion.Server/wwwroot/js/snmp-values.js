@@ -16,7 +16,7 @@
     }
     async function post(handler, data = {}) {
         const body = new URLSearchParams({ ...data, __RequestVerificationToken: document.querySelector('input[name="__RequestVerificationToken"]').value });
-        try { const r = await fetch(`${base}?handler=${handler}`, { method: 'POST', body }); return r.ok && !r.redirected ? await r.json() : { ok: false, message: r.status === 403 ? 'Dafür fehlt dir das Recht.' : `Fehler ${r.status}` }; }
+        try { const r = await fetch(`${base}?handler=${handler}`, { method: 'POST', body }); return r.ok && !r.redirected ? await r.json() : { ok: false, message: r.status === 403 ? window.bastionDenied() : `Fehler ${r.status}` }; }
         catch { return { ok: false, message: 'Bastion ist nicht erreichbar.' }; }
     }
 

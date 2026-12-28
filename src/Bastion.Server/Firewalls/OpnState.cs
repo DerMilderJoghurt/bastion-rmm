@@ -17,6 +17,10 @@ public sealed record OpnPart(IReadOnlyList<Dictionary<string, string>>? Rows = n
 /// <param name="Live">Antworten auf <see cref="OpnCatalog.Lives"/>, wie sie die Firewall gibt.</param>
 public sealed record OpnState(Dictionary<string, OpnPart> Areas, Dictionary<string, JsonElement> Live)
 {
+    /// <summary>Quellen, die nach dem letzten ganzen Lesen einzeln abgefragt wurden, und wann (ab 0.106.0). Alles Übrige ist so alt wie der ganze Stand.</summary>
+    public Dictionary<string, DateTimeOffset>? Times { get; init; }
+
+
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     public static OpnState? Parse(string? json)

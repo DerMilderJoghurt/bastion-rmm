@@ -8,11 +8,12 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Eine Rolle: Name, Benutzer und Rechte, auch nur für einzelne Kunden.</summary>
-[RequirePermission(Permissions.UsersView, global: true)]
+[RequirePermission(Permissions.UsersViewRoles, global: true, Change = Permissions.UsersManageRoles)]
 public sealed class RoleModel(BastionDbContext db, UserService users, UserAccess access, AuditLog audit) : PageModel
 {
     public RoleEntity Role { get; private set; } = new();
-    public IReadOnlyList<(Guid Id, string Label)> Members { get; private set; } = [];
+    public sealed record Member(Guid Id, string Label, string Username, DateTimeOffset? LastLoginUtc);
+    public IReadOnlyList<Member> Members { get; private set; } = [];
     public PermissionEditorView Editor { get; private set; } = new();
     public bool CanManage { get; private set; }
     public string? Error { get; private set; }
@@ -39,17 +40,17 @@ public sealed class RoleModel(BastionDbContext db, UserService users, UserAccess
     {
         if (await ManagedAsync(id, ct) is not { } role) return Forbid();
         var change = await GrantEditor.ApplyAsync(db, null, id, scope, perms, ct);
-        if (change is null) return RedirectToPage(null, null, new { id, scope }, "rechte");
+        if (change is null) return RedirectToPage(new { id, scope });
         if (!await users.SaveKeepingAdminAsync(ct)) return await FailAsync(id, UserAdmin.LastAdmin, ct, scope);
         var scopeName = scope is { } c ? await db.Customers.Where(x => x.Id == c).Select(x => x.Name).FirstOrDefaultAsync(ct) ?? "?" : "Alle Kunden";
         await audit.WriteAsync("permissions", role, $"{scopeName}: {change}", ct);
         Message = "Rechte gespeichert.";
-        return RedirectToPage(null, null, new { id, scope }, "rechte");
+        return RedirectToPage(new { id, scope });
     }
 
     /// <summary>Die Rolle Administrator bleibt unveränderlich.</summary>
     private async Task<RoleEntity?> ManagedAsync(Guid id, CancellationToken ct)
-        => (await access.GetAsync(ct)).HasGlobal(Permissions.UsersManage)
+        => (await access.GetAsync(ct)).HasGlobal(Permissions.UsersManageRoles)
             ? await db.Roles.FirstOrDefaultAsync(r => r.Id == id && !r.IsSystem, ct)
             : null;
 
@@ -66,8 +67,8 @@ public sealed class RoleModel(BastionDbContext db, UserService users, UserAccess
         var role = await db.Roles.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct);
         if (role is null) return false;
         Role = role;
-        CanManage = !role.IsSystem && (await access.GetAsync(ct)).HasGlobal(Permissions.UsersManage);
-        Members = (await db.Users.AsNoTracking().Where(u => u.RoleId == id).OrderBy(u => u.Username).ToListAsync(ct)).Select(u => (u.Id, u.Label)).ToList();
+        CanManage = !role.IsSystem && (await access.GetAsync(ct)).HasGlobal(Permissions.UsersManageRoles);
+        Members = (await db.Users.AsNoTracking().Where(u => u.RoleId == id).OrderBy(u => u.Username).ToListAsync(ct)).Select(u => new Member(u.Id, u.Label, u.Username, u.LastLoginUtc)).ToList();
         Editor = await GrantEditor.LoadAsync(db, null, id, scope, CanManage, ct);
         return true;
     }

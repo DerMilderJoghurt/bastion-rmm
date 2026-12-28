@@ -175,6 +175,14 @@ public interface IAgentHubServer
     /// <summary>Jemand hat im Agent-Fenster an diesem Gerät etwas ausgelöst (<see cref="InterfaceActions"/>; ab 0.53.0).</summary>
     Task ReportInterfaceAction(string action, string account, string details, string? jobId);
 
+    /// <summary>Programme, die Benutzer an diesem Gerät selbst installieren dürfen (ab Agent 0.96.0).</summary>
+    Task<IReadOnlyList<KioskGroupDto>> KioskList();
+
+    /// <summary>Ein Benutzer installiert, aktualisiert oder entfernt im Kiosk ein Programm. Ob er das darf, entscheidet der Server.</summary>
+    /// <param name="session">Windows-Sitzung des Benutzers, null = unbekannt oder kein Windows.</param>
+    /// <returns>null = angenommen, sonst denied, busy oder ein Text.</returns>
+    Task<string?> KioskStart(string account, int? session, Guid group, string package, string action);
+
     /// <summary>Was der Benutzer am Gerät auf die Frage zur Fernwartung geantwortet hat (<see cref="RemoteAnswers"/>; ab 0.61.0).</summary>
     Task ReportRemoteAnswer(Guid sessionId, string answer, string account);
 

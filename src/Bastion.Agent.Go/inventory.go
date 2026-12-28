@@ -126,6 +126,7 @@ var liveSections = map[string]struct{ fields, hardware []string }{
 	"network":  {fields: []string{"network"}, hardware: []string{"adapters"}},
 	"hardware": {fields: []string{"details"}, hardware: []string{"firmware", "gpus"}},
 	"memory":   {hardware: []string{"memory"}},
+	"status":   {fields: []string{"details", "security"}},
 	"monitors": {hardware: []string{"monitors"}},
 }
 
@@ -135,10 +136,12 @@ func (a *agent) sectionAction(ctx context.Context, name string) feature.Result {
 	if !ok {
 		return feature.Failed("Diesen Teil kennt der Agent nicht.")
 	}
-	i := collectInventory(ctx, false)
-	i.Sync = &inventorySync{Sums: map[string]string{}, Reason: "section"}
-	i.Health, i.extraHealth = nil, nil
 	keep := func(field string) bool { return slices.Contains(section.fields, field) }
+	i := collectParts(ctx, false, keep("security"))
+	i.Sync = &inventorySync{Sums: map[string]string{}, Reason: "section"}
+	if !keep("security") {
+		i.Health, i.extraHealth = nil, nil
+	}
 	if !keep("details") {
 		i.Details = nil
 	}
@@ -150,6 +153,9 @@ func (a *agent) sectionAction(ctx context.Context, name string) feature.Result {
 	}
 	maps.DeleteFunc(i.extraValues, func(field string, _ any) bool { return !keep(field) })
 	answered := i.Details != nil || i.Drives != nil || i.Network != nil || len(i.extraValues) > 0
+	if keep("security") {
+		answered = i.Health != nil
+	}
 	if len(section.hardware) > 0 {
 		var all any
 		if s, ok := feature.FindSection("hardware"); ok {
@@ -295,6 +301,11 @@ func merge(into map[string]json.RawMessage, values map[string]any) error {
 var sumNames = map[string]string{"software": "sw.list", "services": "svc.list", "users": "users.list"}
 
 func collectInventory(ctx context.Context, full bool) *inventory {
+	return collectParts(ctx, full, full)
+}
+
+// collectParts sammelt mit full alles, sonst nur das Nötigste. status liest auch ohne full jede Angabe zum Zustand.
+func collectParts(ctx context.Context, full, status bool) *inventory {
 	if full {
 		// Jeder Lauf sammelt neu: Was beim letzten Mal fehlschlug und jetzt klappt, ist erledigt.
 		logs.Resolve("Inventar", "Dienste")
@@ -340,6 +351,8 @@ func collectInventory(ctx context.Context, full bool) *inventory {
 				}
 			}
 		}
+	}
+	if status {
 		for _, field := range feature.Health() {
 			collect, _ := feature.FindHealth(field)
 			parts["health."+field] = func() {
@@ -404,6 +417,8 @@ func collectInventory(ctx context.Context, full bool) *inventory {
 		i.Health.Problems = logs.Repeated() // erst jetzt, sonst fehlt, was dieser Lauf nicht lesen konnte
 		if full {
 			i.Health.complete(i)
+		} else if status && !feature.IsComplete() {
+			i.Health.complete(&inventory{Services: collectServices()})
 		}
 	}
 	return i

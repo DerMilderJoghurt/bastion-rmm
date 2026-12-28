@@ -14,7 +14,7 @@
 @if (Model.Error is not null) { <div class="notice error-box" data-toast="error">@Model.Error Es wurde nichts gespeichert.</div> }
 <div class="page-head set-head">
     <div><h1>RustDesk</h1><p>Zweite Fernwartung neben der von Bastion, zum Beispiel für Macs, Linux-Desktops oder als Ersatzweg.</p></div>
-    <div class="head-actions" data-panel="regeln" hidden="@tabs.Closed("regeln")"><button type="button" class="button" data-rule-new><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Eigene Regel</button></div>
+    <div class="head-actions" data-panel="regeln" hidden="@tabs.Closed("regeln")"><button type="button" class="button" data-need="@Permissions.SettingsRustdesk" data-rule-new><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Eigene Regel</button></div>
     <div class="head-actions" data-panel="updates" hidden="@tabs.Closed("updates")">
         <form method="post" asp-page-handler="Search"><button type="submit" class="button secondary">Jetzt suchen</button></form>
         @if (up.Found is { } newer) { <form method="post" asp-page-handler="Distribute"><button type="submit" class="button">@newer.Version jetzt verteilen</button></form> }</div>

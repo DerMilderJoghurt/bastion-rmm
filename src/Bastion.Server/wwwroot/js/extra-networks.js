@@ -13,7 +13,7 @@
     async function call(url, body) {
         const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
         const r = await fetch(url, body ? { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json', RequestVerificationToken: token } } : { cache: 'no-store' });
-        if (!r.ok || r.redirected) throw new Error(r.status === 403 ? 'Keine Berechtigung.' : r.status === 404 ? 'Das gibt es nicht mehr.' : `Fehler ${r.status}`);
+        if (!r.ok || r.redirected) throw new Error(r.status === 403 ? window.bastionDenied() : r.status === 404 ? 'Das gibt es nicht mehr.' : `Fehler ${r.status}`);
         return r.json();
     }
     const load = (id, scope = 'device') => call(`/api/networks/${scope}/${id}`);

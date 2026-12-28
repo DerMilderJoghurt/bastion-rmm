@@ -10,7 +10,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Alle Tags mit Farbe und Verwendung (ab 0.71.0), zweiter Reiter von „Felder &amp; Tags“.</summary>
-[RequirePermission(Permissions.TagsManage)]
+[RequirePermission(Permissions.TagsManageView, global: true, Change = Permissions.TagsManageEdit)]
+[HandlerPermission(Permissions.TagsManageDelete, "Delete")]
 public sealed class TagsModel(BastionDbContext db, TagStore store, AssignmentActions actions, UserAccess users, AuditLog audit) : PageModel
 {
     public void OnGet() { }
@@ -81,26 +82,26 @@ public sealed class TagsModel(BastionDbContext db, TagStore store, AssignmentAct
             var full = false;
             switch (kind)
             {
-                case "customer" when await db.Customers.FirstOrDefaultAsync(c => c.Id == id, ct) is { } c && access.Has(Permissions.CustomersEdit, c.Id):
+                case "customer" when await db.Customers.FirstOrDefaultAsync(c => c.Id == id, ct) is { } c && access.Has(Permissions.CustomersEditNotes, c.Id):
                     var (own, passing) = TagStore.With(c.Tags, c.InheritedTags, name, mode);
                     if (full = own.Count > 30 || passing.Count > 30) break;
                     (c.Tags, c.InheritedTags, where) = ([.. own], [.. passing], c);
                     break;
-                case "site" when await db.Sites.FirstOrDefaultAsync(s => s.Id == id, ct) is { } s && access.Has(Permissions.CustomersEdit, s.CustomerId):
+                case "site" when await db.Sites.FirstOrDefaultAsync(s => s.Id == id, ct) is { } s && access.Has(Permissions.CustomersEditSites, s.CustomerId):
                     (own, passing) = TagStore.With(s.Tags, s.InheritedTags, name, mode);
                     if (full = own.Count > 30 || passing.Count > 30) break;
                     (s.Tags, s.InheritedTags, where) = ([.. own], [.. passing], s);
                     break;
-                case "rule" when access.HasGlobal(Permissions.AssignmentsEdit) && await db.AssignmentRules.FirstOrDefaultAsync(r => r.Id == id && r.PilotOf == null, ct) is { } r:
+                case "rule" when access.HasGlobal(Permissions.AssignmentsEditChange) && await db.AssignmentRules.FirstOrDefaultAsync(r => r.Id == id && r.PilotOf == null, ct) is { } r:
                     (own, passing) = TagStore.With(r.Tags, r.InheritedTags, name, mode);
                     if (full = own.Count > 30 || passing.Count > 30) break;
                     (r.Tags, r.InheritedTags, where, rules) = (own, passing, r, true);
                     break;
-                case "device" when await UserAccess.FilterDevices(db.Agents, access, Permissions.DevicesEdit).FirstOrDefaultAsync(a => a.Id == id, ct) is { } a:
+                case "device" when await UserAccess.FilterDevices(db.Agents, access, Permissions.DevicesEditTags).FirstOrDefaultAsync(a => a.Id == id, ct) is { } a:
                     if (full = a.Tags.Count >= Devices.DetailsModel.MaxTags) break;
                     (a.Tags, where) = (Pages.IndexModel.MergeTags(a.Tags, [name], []), a);
                     break;
-                case "device" when await NetworkDeviceService.Filter(db.NetworkDevices, access).FirstOrDefaultAsync(d => d.Id == id, ct) is { } d && access.Has(Permissions.DevicesEdit, d.CustomerId):
+                case "device" when await NetworkDeviceService.Filter(db.NetworkDevices, access).FirstOrDefaultAsync(d => d.Id == id, ct) is { } d && access.Has(Permissions.DevicesEditNetdetails, d.CustomerId):
                     if (full = d.Tags.Count >= Devices.DetailsModel.MaxTags) break;
                     (d.Tags, where) = (Pages.IndexModel.MergeTags(d.Tags, [name], []), d);
                     break;

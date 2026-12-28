@@ -16,7 +16,7 @@ window.bastionBackground = remote => {
         const body = new URLSearchParams({ __RequestVerificationToken: token, session: root.dataset.session, ...fields });
         try {
             const r = await fetch(`${page}?handler=${handler}`, { method: 'POST', body });
-            if (r.status === 403) return { ok: false, message: 'Dafür fehlt dir das Recht „Hintergrundmodus“.' };
+            if (r.status === 403) return { ok: false, message: window.bastionDenied() };
             if (!r.ok || r.redirected) return { ok: false, message: 'Der Server hat nicht geantwortet. Bitte die Seite neu laden.' };
             return await r.json();
         } catch { return { ok: false, message: 'Der Server ist nicht erreichbar.' }; }

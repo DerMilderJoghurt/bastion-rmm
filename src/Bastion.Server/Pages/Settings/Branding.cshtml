@@ -68,7 +68,7 @@ else if (Model.Tab == BrandingModel.Login)
                 <div class="limit-row" data-brand-image="@BrandImages.Login" data-fallback=""><span><strong>Eigenes Bild</strong><span class="muted fine">PNG, JPEG oder WEBP, höchstens 5 MB. Das Bild ist ohne Anmeldung sichtbar.</span></span>
                     <span class="set-ctl">
                         <button type="button" class="icon-button" data-brand-clear hidden="@(Brand.Url(BrandImages.Login) is null)" aria-label="Bild zurücksetzen" data-tip="Auf Standard zurücksetzen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6M4.5 10a8 8 0 1 1-.5 4" /></svg></button>
-                        <button type="button" class="button secondary" data-brand-choose><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V9M7 13l5-5 5 5M4 4h16" /></svg> Bild ersetzen</button>
+                        <button type="button" class="button secondary" data-need="@Permissions.SettingsBranding" data-brand-choose><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V9M7 13l5-5 5 5M4 4h16" /></svg> Bild ersetzen</button>
                         <input type="file" name="@BrandImages.Login" accept="image/png,image/jpeg,image/webp" data-brand-file hidden />
                         <input type="hidden" name="drop" value="@BrandImages.Login" data-brand-drop disabled />
                     </span></div>

@@ -59,7 +59,7 @@ public sealed class AgentReleaseTests : IDisposable
     }
 
     [Fact]
-    public void Recht_gilt_global() => Assert.False(Permissions.All.Single(p => p.Key == Permissions.AgentsRelease).CustomerScoped);
+    public void Recht_gilt_global() => Assert.All(Permissions.All.Where(p => p.Old == "agents.release"), p => Assert.True(p.Global));
 
     [Fact]
     public void Automatisch_freigegeben_wird_nur_was_keinen_Menschen_braucht()

@@ -53,6 +53,12 @@ public sealed partial class NetworkDeviceInput
     public string? RestPassword { get; set; }
     /// <summary>Zertifikat, das der Benutzer im Dialog gesehen und angenommen hat.</summary>
     public string? RestCertificate { get; set; }
+    public bool Vmware { get; set; }
+    public int? VmwarePort { get; set; }
+    public string? VmwareUser { get; set; }
+    public string? VmwarePassword { get; set; }
+    /// <summary>Zertifikat von ESXi oder vCenter, das der Benutzer im Dialog gesehen und angenommen hat.</summary>
+    public string? VmwareCertificate { get; set; }
     public bool AutoRefresh { get; set; }
     public int? RefreshMinutes { get; set; }
     public int? SnmpWalkMax { get; set; }
@@ -88,7 +94,7 @@ public sealed partial class NetworkDeviceInput
         var level = SnmpOptions.Levels.Contains(SnmpLevel) ? SnmpLevel! : SnmpOptions.AuthPriv;
         var user = Validation.Clean(SnmpUser, 64);
         var (community, auth, privacy, router) = (Pick(Community, kept.Community), Pick(AuthPassword, kept.AuthPassword), Pick(PrivacyPassword, kept.PrivacyPassword), Pick(Tr064Password, kept.Tr064Password));
-        if ((Snmp || Ssh || Rest) && AutoRefresh && (RefreshMinutes ?? DefaultRefresh) is < MinRefresh or > MaxRefresh) return $"Das Intervall muss zwischen {MinRefresh} und {MaxRefresh} Minuten liegen.";
+        if ((Snmp || Ssh || Rest || Vmware) && AutoRefresh && (RefreshMinutes ?? DefaultRefresh) is < MinRefresh or > MaxRefresh) return $"Das Intervall muss zwischen {MinRefresh} und {MaxRefresh} Minuten liegen.";
         if (Snmp)
         {
             if ((SnmpPort ?? SnmpOptions.DefaultPort) is < 1 or > 65535) return "Der SNMP-Port muss zwischen 1 und 65535 liegen.";
@@ -114,13 +120,20 @@ public sealed partial class NetworkDeviceInput
             if (restUser.Length == 0) return "Bitte den Benutzer für REST angeben.";
             if (restPassword is null) return "Bitte das Kennwort für REST angeben.";
         }
-        if (new[] { community, auth, privacy, router, sshPassword, passphrase, restPassword }.Any(x => x?.Length > 256)) return "Kennwörter dürfen höchstens 256 Zeichen lang sein.";
+        var (vmwareUser, vmwarePassword) = (Validation.Clean(VmwareUser, 128), Pick(VmwarePassword, kept.VmwarePassword));
+        if (Vmware)
+        {
+            if ((VmwarePort ?? 443) is < 1 or > 65535) return "Der Port für VMware muss zwischen 1 und 65535 liegen.";
+            if (vmwareUser.Length == 0) return "Bitte den Benutzer für VMware angeben.";
+            if (vmwarePassword is null) return "Bitte das Kennwort für VMware angeben.";
+        }
+        if (new[] { community, auth, privacy, router, sshPassword, passphrase, restPassword, vmwarePassword }.Any(x => x?.Length > 256)) return "Kennwörter dürfen höchstens 256 Zeichen lang sein.";
 
         if (host != d.Host)
         {
             // Anderes Ziel: Was bisher bekannt war, gehört zu einem anderen Gerät.
             (d.Online, d.Failures, d.CheckedUtc, d.LastSeenUtc, d.PingMs, d.Problem) = (null, 0, null, null, null, null);
-            (d.Ip, d.Mac, d.DataJson, d.DataUtc, d.SshHostKey, d.RestCertificate) = (null, null, null, null, null, null);
+            (d.Ip, d.Mac, d.DataJson, d.DataUtc, d.SshHostKey, d.RestCertificate, d.VmwareCertificate) = (null, null, null, null, null, null, null);
         }
         (d.Name, d.Host, d.Kind) = (name, host, NetworkDeviceKinds.Find(Kind).Key);
         (d.WebPort, d.WebScheme) = (WebPort ?? DefaultWebPort, WebScheme is "http" or "https" ? WebScheme : "auto");
@@ -137,6 +150,9 @@ public sealed partial class NetworkDeviceInput
         var restPort = RestPort is > 0 and <= 65535 ? RestPort.Value : RestTls || !Rest ? 443 : 80;
         if (restPort != d.RestPort || RestTls != d.RestTls) (d.RestPort, d.RestTls, d.RestCertificate) = (restPort, RestTls, null);
         if (Rest && RestTls && CertificatePattern().IsMatch(RestCertificate ?? "")) d.RestCertificate = RestCertificate;
+        (d.Vmware, d.VmwareUser) = (Vmware, vmwareUser);
+        if (VmwarePort is > 0 and <= 65535 && VmwarePort != d.VmwarePort) (d.VmwarePort, d.VmwareCertificate) = (VmwarePort.Value, null);
+        if (Vmware && CertificatePattern().IsMatch(VmwareCertificate ?? "")) d.VmwareCertificate = VmwareCertificate;
         (d.AutoRefresh, d.RefreshMinutes) = (AutoRefresh, Math.Clamp(RefreshMinutes ?? DefaultRefresh, MinRefresh, MaxRefresh));
         (d.SnmpWalkMax, d.SnmpWalkVendor) = (Math.Clamp(SnmpWalkMax ?? SnmpTypes.DefaultCount, SnmpTypes.MinCount, SnmpTypes.MaxCount), SnmpWalkVendor);
         // Nach einer Änderung gleich neu lesen.
@@ -144,7 +160,7 @@ public sealed partial class NetworkDeviceInput
         // Was nicht mehr gebraucht wird, bleibt auch nicht gespeichert.
         var v3 = Snmp && version == SnmpOptions.V3;
         secrets = new(Snmp && !v3 ? community : null, v3 && level != SnmpOptions.NoAuth ? auth : null, v3 && level == SnmpOptions.AuthPriv ? privacy : null, Tr064 ? router : null,
-            Ssh && !byKey ? sshPassword : null, Ssh && byKey ? key : null, Ssh && byKey ? passphrase : null, Rest ? restPassword : null);
+            Ssh && !byKey ? sshPassword : null, Ssh && byKey ? key : null, Ssh && byKey ? passphrase : null, Rest ? restPassword : null, Vmware ? vmwarePassword : null);
         return null;
     }
 

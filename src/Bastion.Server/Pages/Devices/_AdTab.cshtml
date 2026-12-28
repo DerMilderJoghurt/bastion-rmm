@@ -1,0 +1,28 @@
+@model Bastion.Server.Pages.Devices.DetailsModel
+@inherits TextView<TModel>
+@{
+    var d = Model.Device;
+    string[] can = [.. new[] { ("password", Model.CanAdPassword), ("manage", Model.CanAdManage), ("delete", Model.CanAdDelete), ("admin", Model.CanAdAdmin), ("logoff", Model.CanAdLogoff) }.Where(c => c.Item2).Select(c => c.Item1)];
+    (string Key, string Title)[] tabs = [("ov", "Übersicht"), ("dir", "Verzeichnis"), ("acc", "Konten prüfen"), ("rep", "Replikation"), ("pol", "Richtlinien"), ("bin", "Papierkorb")];
+}
+@* Active Directory auf einem Domänencontroller (ab 0.103.0), gezeichnet von ad.js *@
+<div class="ad" data-ad data-id="@d.Id" data-base="/devices/@d.Id" data-name="@d.Hostname" data-online="@(Model.Online ? 1 : 0)" data-can="@string.Join(' ', can)" data-fresh="own">
+    @Html.AntiForgeryToken()
+    <div class="ad-topbar">
+        <nav class="tabs ad-tabs" data-ad-nav aria-label="Active Directory">
+            @foreach (var t in tabs) { <a href="/devices/@d.Id?tab=ad&amp;ad=@t.Key" data-ad-tab="@t.Key">@t.Title</a> }
+        </nav>
+        <div class="ad-stand">
+            <span class="status" data-live-state>Lade …</span>
+            <button type="button" class="button secondary small" data-live-refresh disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> <span>Live abfragen</span></button>
+        </div>
+    </div>
+    <div data-ad-main></div>
+    @if (d.SiteId is { } site) { <button type="button" data-install-open data-install-site-id="@site" hidden>Agent installieren</button> }
+</div>
+<script src="~/js/stand.js" asp-append-version="true"></script>
+<script src="~/js/patch-kit.js" asp-append-version="true"></script>
+<script src="~/js/ad-kit.js" asp-append-version="true"></script>
+<script src="~/js/ad-objects.js" asp-append-version="true"></script>
+<script src="~/js/ad-props.js" asp-append-version="true"></script>
+<script src="~/js/ad.js" asp-append-version="true"></script>

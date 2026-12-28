@@ -47,6 +47,13 @@
                             <tbody data-events-rows></tbody>
                         </table>
                         <div class="tool-pad muted" data-events-empty hidden>Keine Ereignisse gefunden.</div>
+                        @if (Model.SavedUrl is { } saved)
+                        {
+                            <div class="tool-pad" data-events-saved hidden>
+                                <p class="muted">Die Fehler und Warnungen der letzten Tage hat Bastion mit dem letzten Inventar gespeichert.</p>
+                                <a class="button secondary" href="@saved" target="_top">Gespeicherte Ereignisse ansehen</a>
+                            </div>
+                        }
                         <div class="tool-more"><button type="button" class="button secondary" data-events-more hidden>Ältere laden</button></div>
                     </div>
                     <div class="tool-detail" data-events-detail>

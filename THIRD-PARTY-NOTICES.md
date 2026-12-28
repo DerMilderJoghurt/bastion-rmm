@@ -6,7 +6,7 @@ Bastion RMM steht unter der [AGPL-3.0](LICENSE). Die folgenden Teile stammen von
 
 | Paket | Lizenz |
 |---|---|
-| .NET, ASP.NET Core, Entity Framework Core, SignalR, System.Management (Microsoft) | MIT |
+| .NET, ASP.NET Core, Entity Framework Core, SignalR, System.Management, System.Security.Cryptography.Pkcs (Microsoft) | MIT |
 | Npgsql und Npgsql.EntityFrameworkCore.PostgreSQL | PostgreSQL |
 | EFCore.NamingConventions | Apache-2.0 |
 | BouncyCastle.Cryptography | MIT |
@@ -16,6 +16,10 @@ Bastion RMM steht unter der [AGPL-3.0](LICENSE). Die folgenden Teile stammen von
 | MaxMind.Db | Apache-2.0 |
 | SkiaSharp (enthält Skia) | MIT, Skia BSD-3-Clause |
 | SSH.NET | MIT |
+| FluentFTP | MIT |
+| SMBLibrary | LGPL-3.0-or-later, Quelltext: [github.com/TalAloni/SMBLibrary](https://github.com/TalAloni/SMBLibrary) |
+| Microsoft.Data.Sqlite (enthält SQLite) | MIT, SQLite gemeinfrei |
+| SQLitePCLRaw | Apache-2.0 |
 
 ## Weboberfläche
 

@@ -156,7 +156,7 @@ public sealed class ChatTargets(ChatRules rules, AgentConnectionTracker tracker,
         var watch = Stopwatch.StartNew();
         var text = (search ?? "").Trim();
         if (text.Length > 100) text = text[..100];
-        var allowed = UserAccess.FilterDevices(UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView), access, Permissions.ChatWrite).Where(a => a.RemovalRequestedUtc == null);
+        var allowed = UserAccess.FilterDevices(UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView), access, Permissions.ChatWriteSend).Where(a => a.RemovalRequestedUtc == null);
         var agents = allowed;
         if (customer is not null) agents = agents.Where(a => a.Site!.CustomerId == customer);
         if (site is not null) agents = agents.Where(a => a.SiteId == site);
@@ -267,8 +267,8 @@ public sealed class ChatTargets(ChatRules rules, AgentConnectionTracker tracker,
 
     private static async Task<List<Contact>> ContactsAsync(BastionDbContext db, EffectiveAccess access, Guid? customer, Guid? site, CancellationToken ct)
     {
-        if (!access.HasAny(Permissions.CustomersView)) return [];
-        var allowed = access.CustomerIds(Permissions.CustomersView)?.ToList();
+        if (!access.HasAny(Permissions.CustomersViewContacts)) return [];
+        var allowed = access.CustomerIds(Permissions.CustomersViewContacts)?.ToList();
         return await db.CustomerContacts.AsNoTracking().Where(c => (allowed == null || allowed.Contains(c.CustomerId)) && (customer == null || c.CustomerId == customer) && (site == null || c.SiteId == null && db.Sites.Any(s => s.Id == site && s.CustomerId == c.CustomerId) || c.SiteId == site))
             .Select(c => new Contact(c.Name, c.Position, c.Email, c.Phone, c.Mobile, c.CustomerId, db.Customers.Where(x => x.Id == c.CustomerId).Select(x => x.Name).FirstOrDefault(), c.SiteId, db.Sites.Where(x => x.Id == c.SiteId).Select(x => x.Name).FirstOrDefault())).ToListAsync(ct);
     }

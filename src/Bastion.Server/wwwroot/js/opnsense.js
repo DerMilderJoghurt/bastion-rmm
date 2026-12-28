@@ -5,7 +5,7 @@
     const root = document.querySelector('[data-opnsense]');
     if (!root) return;
     const { el, icon, button, iconButton, call, field, check, input, select } = window.bastionDom, { raw, stamp, bytes, badge, cell, time, form, facts, card, match, poster, traffic, diff, codes } = window.bastionNet;
-    const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)], base = root.dataset.base, flag = k => root.dataset[k] === '1', post = poster(base);
+    const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)], base = root.dataset.base, flag = k => root.dataset[k] === '1', may = (...rights) => window.bastionMay(...rights), change = def => flag('manage') && may(def.right), post = poster(base);
     const defs = JSON.parse($('[data-opn-defs]').textContent), byKey = new Map(defs.areas.map(a => [a.key, a]));
     const pane = $('[data-opn-pane]'), stateEl = $('[data-opn-state]'), filter = $('[data-opn-filter]'), tools = $('[data-opn-tools]'), refresh = $('[data-opn-refresh]'), textEl = $('[data-opn-text]');
     const Pen = 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4', Trash = 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', Dots = 'M5 12h.01M12 12h.01M19 12h.01', Up = 'M12 19V5M6 11l6-6 6 6', Down = 'M12 5v14M6 13l6 6 6-6', Power = 'M12 3v9M6.3 7a8 8 0 1 0 11.4 0', Plus = 'M12 5v14M5 12h14', Twin = 'M9 9h11v11H9zM5 15H4V4h11v1', Sheet = 'M6 3h9l4 4v14H6zM15 3v4h4M9 12h7M9 16h7';
@@ -194,9 +194,9 @@
     function table(def) {
         const fields = fieldsOf(def.key), all = rows(def.key), cols = state.areas[def.key].columns.map(c => fields.find(f => f.key === c) ?? { key: c, label: c, kind: 'text' });
         const lead = def.key === 'rules' || def.move ? cols.filter(f => /^descr/.test(f.key)) : [], show = [...lead, ...cols.filter(f => !lead.includes(f))].filter(f => !all.length || f.key === 'interface' || all.some(r => r[f.key]));
-        const manage = flag('manage'), bulk = manage && (def.toggle || !def.look) && {
+        const manage = change(def), bulk = manage && (def.toggle || !def.look) && {
             one: 'Eintrag', many: 'Einträge',
-            actions: [...(def.toggle ? [{ label: 'Einschalten', run: l => toggle(def, l, true), when: l => l.some(r => !isOn(r)) }, { label: 'Ausschalten', run: l => toggle(def, l, false), when: l => l.some(isOn) }] : []), ...(def.look ? [] : [{ label: 'Als Vorlage speichern', run: l => template(def, l) }, { label: 'Löschen', run: l => remove(def, l) }])],
+            actions: [...(def.toggle ? [{ label: 'Einschalten', run: l => toggle(def, l, true), when: l => l.some(r => !isOn(r)) }, { label: 'Ausschalten', run: l => toggle(def, l, false), when: l => l.some(isOn) }] : []), ...(def.look ? [] : [{ label: 'Als Vorlage speichern', need: 'opnsense.manage.templates', run: l => template(def, l) }, { label: 'Löschen', run: l => remove(def, l) }])],
         };
         return grid({
             key: def.key, bulk, empty: 'Hier ist an der Firewall nichts eingetragen.',
@@ -231,7 +231,7 @@
     }
     /** Regeln aus der alten Ansicht der OPNsense: schalten und löschen. */
     function legacy() {
-        const def = { key: 'legacy' }, manage = flag('manage'), Action = { pass: ['Erlauben', 'ok'], block: ['Verwerfen', 'bad'], reject: ['Ablehnen', 'bad'] };
+        const def = { key: 'legacy' }, manage = flag('manage') && may('opnsense.manage.rules'), Action = { pass: ['Erlauben', 'ok'], block: ['Verwerfen', 'bad'], reject: ['Ablehnen', 'bad'] };
         return grid({
             key: 'legacy', empty: 'Keine alten Regeln.', bulk: manage && { one: 'Eintrag', many: 'Einträge', actions: [{ label: 'Einschalten', run: l => toggle(def, l, true), when: l => l.some(r => !isOn(r)) }, { label: 'Ausschalten', run: l => toggle(def, l, false), when: l => l.some(isOn) }, { label: 'Löschen', run: l => remove(def, l) }] },
             heads: [...['Art', 'Zustand', 'Beschreibung', 'Schnittstelle', 'Aktion', 'Protokoll', 'Quelle', 'Ziel', 'Weiter an'].map(h => head(h)), head('', 'live-actions')],
@@ -246,7 +246,7 @@
         key: 'leases', empty: 'Gerade ist keine Adresse vergeben.', heads: [head('Gerät'), head('IP-Adresse'), head('MAC-Adresse'), head('Schnittstelle'), head('Fest'), head('Läuft ab', 'date'), head('', 'live-actions')],
         row(r) {
             const fixed = r.is_reserved === '1' || r.is_reserved === 'true', until = +r.expire > 0 ? new Date(r.expire * 1000) : null, target = state.areas['dnsmasq-hosts'] && r.is_kea !== '1' ? 'dnsmasq-hosts' : 'kea-reservations', def = byKey.get(target);
-            const acts = flag('manage') && !fixed && state.areas[target] ? [{ key: 'fix', icon: Plus, label: 'Adresse fest vergeben', run: () => edit(def, null, { copyOf: target === 'dnsmasq-hosts' ? { host: r.hostname === '*' ? '' : r.hostname ?? '', ip: r.address, hwaddr: r.hwaddr } : { hostname: r.hostname ?? '', ip_address: r.address, hw_address: r.hwaddr } }) }] : [];
+            const acts = flag('manage') && may('opnsense.manage.network') && !fixed && state.areas[target] ? [{ key: 'fix', icon: Plus, label: 'Adresse fest vergeben', run: () => edit(def, null, { copyOf: target === 'dnsmasq-hosts' ? { host: r.hostname === '*' ? '' : r.hostname ?? '', ip: r.address, hwaddr: r.hwaddr } : { hostname: r.hostname ?? '', ip_address: r.address, hw_address: r.hwaddr } }) }] : [];
             return wired(el('tr', null, cell(r.hostname === '*' ? '' : r.hostname, 'host'), cell(r.address, 'mono'), cell(r.hwaddr, 'mono'), cell(r.if_descr), el('td', null, fixed ? badge('Ja', 'ok') : badge('Nein')), time(until)), r.hostname || r.address, acts);
         },
     });
@@ -254,7 +254,7 @@
         key: 'sessions', empty: 'Gerade ist niemand angemeldet.', heads: [head('Benutzer'), head('IP-Adresse'), head('MAC-Adresse'), head('Seit', 'date'), head('Herunter', 'num'), head('Hoch', 'num'), head('', 'live-actions')],
         row(r) {
             const size = v => { const t = el('td', 'num', bytes(v)); t.dataset.value = v; return t; };
-            const acts = flag('manage') ? [{ key: 'end', icon: Power, label: 'Abmelden', danger: true, run: async () => { if (await window.bastionConfirm(`${bastionSay('Gast abmelden?')} ${r.name || r.ip}`, { danger: true, ok: 'Abmelden' })) run('Disconnect', form({ session: r.id, name: r.name || r.ip })); } }] : [];
+            const acts = flag('manage') && may('opnsense.manage.guests') ? [{ key: 'end', icon: Power, label: 'Abmelden', danger: true, run: async () => { if (await window.bastionConfirm(`${bastionSay('Gast abmelden?')} ${r.name || r.ip}`, { danger: true, ok: 'Abmelden' })) run('Disconnect', form({ session: r.id, name: r.name || r.ip })); } }] : [];
             return wired(el('tr', null, cell(r.name, 'host'), cell(r.ip, 'mono'), cell(r.mac, 'mono'), time(r.since), size(r.down), size(r.up)), r.name || r.ip, acts);
         },
     });
@@ -268,7 +268,7 @@
         if (S.interfaces?.length) grid.append(card('Schnittstellen', facts(S.interfaces.map(i => [i.title, el('span', null, tone(i), i.ipv4 && ' ', i.ipv4 && raw('span', 'mono', split(i.ipv4).join(', ')), raw('small', 'muted block', [i.device, i.speed].filter(Boolean).join(', ')))]))));
         if (S.vpn?.length) grid.append(card('VPN', facts(S.vpn.slice(0, 12).map(v => [v.title, el('span', null, tone(v), raw('small', 'muted block', [v.kind, v.remote].filter(Boolean).join(', ')))])), state.areas['wg-peers'] && button('WireGuard', 'secondary small', () => go('wg-peers'))));
         if (state.backup) grid.append(card('Sicherung', facts([['Letzte', state.backup.at ? stamp(state.backup.at) : bastionSay('Noch nie')], ['Gespeicherte Stände', String(state.backup.count)], ['Nach jeder Änderung', el('span', null, state.backup.off ? 'Aus' : 'Ein')]]), button('Ansehen', 'secondary small', () => go('backups'))));
-        for (const f of state.forms) grid.append(card(f.label, facts(f.fields.filter(x => x.front).map(x => [x.label, f.values[x.key] ? show(x, f.values) : null])), manage && button('Ändern', 'secondary small', () => settings(f))));
+        for (const f of state.forms) grid.append(card(f.label, facts(f.fields.filter(x => x.front).map(x => [x.label, f.values[x.key] ? show(x, f.values) : null])), change(f) && button('Ändern', 'secondary small', () => settings(f))));
         for (const g of S.gateways ?? []) if (g.tone === 'bad') hints.push(['Ein Gateway antwortet nicht:', g.title, null]);
         const open = rows('rules').filter(r => isOn(r) && r.action === 'pass' && r.direction !== 'out' && r.source_net === 'any' && r.source_not !== '1' && r.destination_net === 'any' && r.destination_not !== '1' && !r.destination_port && (S.gateways ?? []).some(g => split(r['%interface'] ?? r.interface).includes(g.interface)));
         if (open.length) hints.push(['Diese Regel lässt aus dem Internet alles durch:', open.map(r => nameOf(byKey.get('rules'), r)).join(', '), 'rules']);
@@ -293,7 +293,7 @@
 
     // ---- Verkehr (NetFlow) ----
     const flows = box => traffic(box, {
-        url: base, flow: state.flow, self: 'Die Firewall selbst', toggle: flag('manage') && button(state.flow.on ? 'Auswertung ausschalten' : 'Auswertung einschalten', state.flow.on ? 'secondary small' : 'small', flowSwitch),
+        url: base, flow: state.flow, self: 'Die Firewall selbst', toggle: flag('manage') && may('opnsense.manage.network') && button(state.flow.on ? 'Auswertung ausschalten' : 'Auswertung einschalten', state.flow.on ? 'secondary small' : 'small', flowSwitch),
         wait: 'Noch keine Daten. Nach dem Einschalten dauert es etwa fünf Minuten.', none: 'Zeigt, welches Gerät wie viel Verkehr verursacht, womit und wohin. Dafür meldet die Firewall ihre Verbindungen per NetFlow an den Agent, der auf ihr läuft.',
     });
     async function flowSwitch() {
@@ -309,20 +309,21 @@
         const url = `/devices/${root.dataset.id}?handler=ConfigBackup`, tell = r => window.bastionToast(r.message ?? 'Gespeichert.', r.ok ? 'ok' : 'error'), ask = (what, values) => call(url + what, values).catch(e => ({ ok: false, message: e.message }));
         const bar = el('div', 'mt-bar'), body = el('div', null, el('p', 'sys-empty muted', 'Lade …'));
         const auto = check('Nach jeder Änderung von selbst sichern', !state.backup.off, async v => { const r = await ask('Automatic', { on: v }); if (!r.ok) { auto.input.checked = !v; tell(r); } else state.backup.off = !v; });
-        bar.append(auto, el('span', 'remote-spacer'), state.online && button('Jetzt sichern', 'small', async b => { b.disabled = true; b.textContent = 'Wird gesichert …'; tell(await ask('', {})); await load(); }));
+        auto.input.disabled = !may('configbackup.automatic');
+        bar.append(auto, el('span', 'remote-spacer'), state.online && may('configbackup.create') && button('Jetzt sichern', 'small', async b => { b.disabled = true; b.textContent = 'Wird gesichert …'; tell(await ask('', {})); await load(); }));
         box.replaceChildren(bar, body);
         const r = await ask('s'); if (!r.rows) { body.replaceChildren(el('p', 'sys-empty muted', r.message ?? '')); return; }
         if (!r.rows.length) { body.replaceChildren(el('p', 'sys-empty muted', 'Noch keine Sicherung. Bastion sichert nach jeder Änderung.')); return; }
         const drop = x => ask('Delete', { backup: x.id }), at = x => x.changed || x.at;
         const g = grid({
             key: 'backups', empty: '', heads: [head('Geändert', 'date'), head('Änderung'), head('Benutzer'), head('Gesichert', 'date'), head('Gesichert von'), head('Version'), head('Größe', 'num'), head('', 'live-actions')],
-            bulk: { one: 'Sicherung', many: 'Sicherungen', text: 'Die Sicherungen sind danach endgültig weg.', remove: drop, done: load, actions: [{ label: 'Vergleichen', when: l => l.length === 2, run: l => compare(l[0].id, l[1].id) }] },
+            bulk: { one: 'Sicherung', many: 'Sicherungen', need: 'configbackup.delete', text: 'Die Sicherungen sind danach endgültig weg.', remove: drop, done: load, actions: [{ label: 'Vergleichen', need: 'configbackup.download', when: l => l.length === 2, run: l => compare(l[0].id, l[1].id) }] },
             row(x, picks) {
                 const size = el('td', 'num', bytes(x.size)); size.dataset.value = x.size;
-                const acts = [{ key: 'diff', icon: 'M8 4v16M16 4v16M4 8h8M12 16h8', label: 'Änderungen ansehen', run: () => compare(x.id) }, { key: 'file', icon: 'M12 4v11M7 10l5 5 5-5M5 20h14', label: 'Herunterladen', run: () => { location.href = `${url}File&backup=${x.id}`; } },
-                    ...(flag('manage') ? [{ key: 'restore', icon: 'M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4.5H8', label: 'Zurückspielen', danger: true, run: () => restore(x) }] : []),
-                    { key: 'delete', icon: Trash, label: 'Löschen', danger: true, run: async () => { if (!await window.bastionConfirm(`${bastionSay('Sicherung löschen?')} ${stamp(at(x))}`, { danger: true, ok: 'Löschen' })) return; const a = await drop(x); if (a.ok) load(); else tell(a); } }];
-                return wired(el('tr', null, picks.cell(x.id, stamp(at(x)), x), time(at(x)), cell(x.title, 'mt-cell'), cell(x.account), time(x.at), x.by ? raw('td', null, x.by) : el('td', 'muted', 'Bastion'), cell(x.version), size), stamp(at(x)), acts, () => compare(x.id));
+                const acts = [...(may('configbackup.download') ? [{ key: 'diff', icon: 'M8 4v16M16 4v16M4 8h8M12 16h8', label: 'Änderungen ansehen', run: () => compare(x.id) }, { key: 'file', icon: 'M12 4v11M7 10l5 5 5-5M5 20h14', label: 'Herunterladen', run: () => { location.href = `${url}File&backup=${x.id}`; } }] : []),
+                    ...(flag('manage') && may('configbackup.restore') ? [{ key: 'restore', icon: 'M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4.5H8', label: 'Zurückspielen', danger: true, run: () => restore(x) }] : []),
+                    ...(may('configbackup.delete') ? [{ key: 'delete', icon: Trash, label: 'Löschen', danger: true, run: async () => { if (!await window.bastionConfirm(`${bastionSay('Sicherung löschen?')} ${stamp(at(x))}`, { danger: true, ok: 'Löschen' })) return; const a = await drop(x); if (a.ok) load(); else tell(a); } }] : [])];
+                return wired(el('tr', null, picks.cell(x.id, stamp(at(x)), x), time(at(x)), cell(x.title, 'mt-cell'), cell(x.account), time(x.at), x.by ? raw('td', null, x.by) : el('td', 'muted', 'Bastion'), cell(x.version), size), stamp(at(x)), acts, may('configbackup.download') ? () => compare(x.id) : null);
             },
         });
         body.replaceChildren(el('p', 'muted fine sys-text', `${bastionSay('Die Dateien enthalten Kennwörter und private Schlüssel der Firewall. Bastion speichert sie verschlüsselt, heruntergeladen sind sie es nicht mehr.')} ${bastionSay('So viele Stände bleiben')}: ${r.keep}.`), g.box); g.set(r.rows); loose = g;
@@ -339,7 +340,7 @@
     async function guests(box) {
         if (!state.providers.length) { box.replaceChildren(el('p', 'sys-empty muted', 'Für Gutscheine braucht die Firewall einen Server vom Typ „Voucher“. Den legst du dort unter „System“, „Zugang“, „Server“ an und wählst ihn hier beim Gäste-Portal unter „Anmeldung über“.')); return; }
         if (!state.providers.includes(provider)) provider = state.providers[0];
-        const bar = el('div', 'mt-bar'), body = el('div', null, el('p', 'sys-empty muted', 'Lade …')), manage = flag('manage') && state.online;
+        const bar = el('div', 'mt-bar'), body = el('div', null, el('p', 'sys-empty muted', 'Lade …')), manage = flag('manage') && may('opnsense.manage.guests') && state.online;
         if (state.providers.length > 1) { const s = select(state.providers.map(p => [p, p]), provider); s.translate = false; s.addEventListener('change', () => { provider = s.value; guests(box); }); bar.append(s); }
         bar.append(el('span', 'remote-spacer'), manage && button('Gutscheine erstellen', 'small', vouchers)); box.replaceChildren(bar, body);
         if (!state.online) { body.replaceChildren(el('p', 'sys-empty muted', 'Gutscheine liest Bastion direkt von der Firewall. Dafür muss sie online sein.')); return; }
@@ -379,9 +380,9 @@
         $$('[data-opn-area]').forEach(b => b.setAttribute('aria-current', String(b.dataset.opnArea === shown)));
         $('[data-opn-title]').textContent = def?.label ?? Own[shown][0]; textEl.textContent = def?.hint ?? Own[shown]?.[1] ?? '';
         filter.hidden = !listed && !['guests', 'backups'].includes(shown); tools.replaceChildren();
-        setState(`${bastionSay('Stand')} ${stamp(state.at)}`, state.online ? 'online' : '');
+        setState(`${bastionSay('Stand')} ${stamp(state.times?.[shown] ?? state.at)}`, state.online ? 'online' : '');
         if (listed) {
-            if (def && !def.look && flag('manage')) { const b = button('Neu', 'small', () => edit(def)); b.prepend(icon(Plus), ' '); tools.append(b); }
+            if (def && !def.look && change(def)) { const b = button('Neu', 'small', () => edit(def)); b.prepend(icon(Plus), ' '); tools.append(b); }
             // Welche Spalten es gibt, hängt vom Inhalt ab.
             const sign = def ? state.areas[shown].columns.filter(c => rows(shown).some(r => r[c])).join() : ''; let v = views.get(shown);
             if (!v || v.sign !== sign) views.set(shown, v = Object.assign(def ? table(def) : Grids[shown](), { sign }));

@@ -35,8 +35,9 @@ public static class InstallReports
     /// <param name="error">null = hat geklappt.</param>
     /// <param name="output">Ausgabe des Paketprogramms.</param>
     /// <param name="log">Protokoll des Installationsprogramms, wenn es eins geschrieben hat.</param>
-    public static void Add(string action, string key, string title, string source, string? error, int? code, string? output, string? log = null, string? version = null, string? jobId = null, bool asUser = false, bool custom = false)
-        => Waiting.Writer.TryWrite(Create(action, key, title, source, error, code, output, log, version, jobId, asUser, custom));
+    /// <param name="program">Nur eigene Pakete: Eintrag in der Programmliste danach.</param>
+    public static void Add(string action, string key, string title, string source, string? error, int? code, string? output, string? log = null, string? version = null, string? jobId = null, bool asUser = false, bool custom = false, SoftwareDto? program = null)
+        => Waiting.Writer.TryWrite(Create(action, key, title, source, error, code, output, log, version, jobId, asUser, custom) with { Program = program });
 
     /// <summary>Ein Windows-Update, für das es nichts mehr zu tun gab. Ok, weil nichts fehlschlug.</summary>
     public static void AddGone(string key, string title, string gone, string? jobId)
@@ -110,5 +111,5 @@ internal static partial class InstallerLog
         finally { try { File.Delete(file); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
     }
 
-    [GeneratedRegex(@"(?:^|\s)/(?:l|log)(?:[\*a-z!+]*\s|=)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)] private static partial Regex Logs();
+    [GeneratedRegex(@"(?:^|\s)/(?:l|log)(?:[\*a-z!+]*\s|=)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)] internal static partial Regex Logs();
 }

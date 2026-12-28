@@ -1,0 +1,16 @@
+@model Bastion.Server.Pages.Devices.DetailsModel
+@inherits TextView<TModel>
+@using Bastion.Server.ServerRoles
+<section class="card collapsible" data-collapse="server-roles">
+    <div class="card-head">
+        <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@ServerRoleBook.Icon" /></svg> @ServerRoleBook.TitleFor(Model.Device)</h2>
+        <button type="button" class="icon-button collapse-toggle" data-collapse-toggle aria-expanded="true" data-tip="Einklappen" aria-label="Einklappen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg></button>
+    </div>
+    <div class="role-tiles">
+        @foreach (var r in Model.RoleTiles)
+        {
+            <a class="role-tile @r.Tone" href="/devices/@Model.Device.Id?tab=@r.Role.Key" data-role="@r.Role.Key"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@r.Role.Icon" /></svg></i><span><strong>@r.Role.Title</strong><small>@(r.Stand?.Text ?? "Noch kein Stand")</small></span></a>
+        }
+    </div>
+</section>
+<script src="~/js/server-roles.js" asp-append-version="true" data-online="@(Model.Online ? 1 : 0)"></script>

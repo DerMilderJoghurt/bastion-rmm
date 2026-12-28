@@ -339,10 +339,41 @@ func PackageCommand(ctx context.Context, id, verb, version, extra string) (Comma
 	if !ok {
 		return Command{}, errors.New("Die weiteren Parameter enthalten unerlaubte Zeichen oder ein offenes Anführungszeichen.")
 	}
-	if len(more) > 0 && (verb != "install" || manager != "flatpak" && manager != "snap") {
-		return Command{}, errors.New("Weitere Parameter gibt es hier nur beim Installieren unter Windows.")
+	if len(more) > 0 {
+		if err := extraAllowed(manager, verb, more); err != nil {
+			return Command{}, err
+		}
 	}
-	return command(ctx, manager, name, verb, version, more)
+	c, err := command(ctx, manager, name, verb, version, more)
+	c.Extra = more
+	return c, err
+}
+
+// Weitere Parameter für APT und DNF. Beide laufen als root und könnten über manche davon beliebige Befehle starten oder die Prüfung der
+// Signatur abschalten, deshalb sind nur diese erlaubt.
+var extraOptions = map[string][]string{
+	"apt": {"--no-install-recommends", "--install-recommends", "--install-suggests", "--allow-downgrades", "--allow-change-held-packages", "--reinstall", "--fix-missing", "-t=", "--target-release="},
+	"dnf": {"--best", "--nobest", "--allowerasing", "--skip-broken", "--refresh", "--enablerepo=", "--disablerepo=", "--exclude=", "--setopt=install_weak_deps=False", "--setopt=install_weak_deps=True"},
+}
+
+func extraAllowed(manager, verb string, more []string) error {
+	switch {
+	case verb == "uninstall", !slices.Contains([]string{"apt", "dnf", "brew", "cask"}, manager) && (verb != "install" || manager != "flatpak" && manager != "snap"):
+		return errors.New("Weitere Parameter gibt es hier nicht.")
+	case manager == "brew" || manager == "cask":
+		if i := slices.IndexFunc(more, func(a string) bool { return !strings.HasPrefix(a, "-") }); i >= 0 {
+			return fmt.Errorf("Der weitere Parameter „%s“ geht hier nicht, er muss mit einem Strich beginnen.", more[i])
+		}
+	case extraOptions[manager] != nil:
+		for _, a := range more {
+			if !slices.ContainsFunc(extraOptions[manager], func(o string) bool {
+				return a == o && !strings.HasSuffix(o, "=") || strings.HasSuffix(o, "=") && strings.HasPrefix(a, o) && ValidName(a[len(o):])
+			}) {
+				return fmt.Errorf("Der weitere Parameter „%s“ geht hier nicht. Erlaubt sind: %s", a, strings.Join(extraOptions[manager], ", "))
+			}
+		}
+	}
+	return nil
 }
 
 func command(ctx context.Context, manager, name, verb, version string, extra []string) (Command, error) {
@@ -386,15 +417,15 @@ func command(ctx context.Context, manager, name, verb, version string, extra []s
 	}
 	switch manager {
 	case "apt":
-		args := append(append([]string{"-y"}, aptConf...), "install", "--", pinned("="))
+		args := append(append(append([]string{"-y"}, aptConf...), "install"), append(slices.Clone(extra), "--", pinned("="))...)
 		if verb == "uninstall" {
 			args = []string{"-y", "-o", "DPkg::Lock::Timeout=30", "remove", "--", name}
 		} else if verb == "upgrade" && version == "" {
-			args = append(append([]string{"-y"}, aptConf...), "install", "--only-upgrade", "--", name)
+			args = append(append(append([]string{"-y"}, aptConf...), "install", "--only-upgrade"), append(slices.Clone(extra), "--", name)...)
 		}
 		return Command{File: "/usr/bin/apt-get", Args: args, Tool: "apt-get", Env: aptEnv}, nil
 	case "dnf":
-		return Command{File: "/usr/bin/dnf", Args: []string{pick("remove", "upgrade", "install"), "-y", "--", pinned("-")}, Tool: "dnf"}, nil
+		return Command{File: "/usr/bin/dnf", Args: append(append([]string{pick("remove", "upgrade", "install"), "-y"}, extra...), "--", pinned("-")), Tool: "dnf"}, nil
 	case "zypper":
 		return Command{File: "/usr/bin/zypper", Args: []string{"-n", pick("remove", "update", "install"), "--", pinned("=")}, Tool: "zypper"}, nil
 	case "pacman":
@@ -411,7 +442,7 @@ func command(ctx context.Context, manager, name, verb, version string, extra []s
 	if manager == "cask" {
 		args = append(args, "--cask")
 	}
-	file, all, err := brewCall(ctx, append(args, name)...)
+	file, all, err := brewCall(ctx, append(append(args, extra...), name)...)
 	return Command{File: file, Args: all, Tool: "brew"}, err
 }
 

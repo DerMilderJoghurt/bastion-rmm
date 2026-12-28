@@ -78,11 +78,11 @@
                 <select name="hours" data-duration="hours" data-min="1" data-max="@AvailabilityWindow.MaxHours" data-value="@Model.AvailabilityHours" data-standard="@AvailabilityWindow.DefaultHours">@foreach (var h in AvailabilityWindow.HourChoices) { <option value="@h" selected="@(h == Model.AvailabilityHours)">@AvailabilityWindow.HoursText(h)</option> }</select></label>
             <label class="limit-row"><span><strong>Tageskästchen und Prozentwert</strong></span>
                 <select name="days" data-duration="days" data-min="1" data-max="@AvailabilityWindow.MaxDays" data-value="@Model.AvailabilityDays" data-standard="@AvailabilityWindow.DefaultDays">@foreach (var n in AvailabilityWindow.DayChoices) { <option value="@n" selected="@(n == Model.AvailabilityDays)">@AvailabilityWindow.DaysText(n)</option> }</select></label>
-            @if (Model.AvailabilityKept is > 0 and var kept) { <p class="muted @(kept < Model.AvailabilityDays || kept * 24 < Model.AvailabilityHours ? "warn-text" : "")">Bastion hebt den Verlauf @LogRetention.Text(kept) auf. Für ältere Tage gibt es keine Daten. Ändern kannst du das unter <a href="/settings/data">Aufbewahrung</a>.</p> }
+            @if (Model.AvailabilityKept is > 0 and var kept) { <p class="muted @(kept < Model.AvailabilityDays || kept * 24 < Model.AvailabilityHours ? "warn-text" : "")">Bastion hebt den Verlauf @LogRetention.Text(kept) auf. Für ältere Tage gibt es keine Daten. Ändern kannst du das unter <a data-link-need="@Bastion.Server.Users.Permissions.SettingsDataView" href="/settings/data">Aufbewahrung</a>.</p> }
         </section>
     </form>
     <section class="card set-list" data-avail>
-        <header><div><h2>Ausnahmen</h2><p>Gerät geht vor Standort, Standort vor Kunde.</p></div><div class="head-actions"><button type="button" class="button secondary" data-avail-add><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Hinzufügen</button></div></header>
+        <header><div><h2>Ausnahmen</h2><p>Gerät geht vor Standort, Standort vor Kunde.</p></div><div class="head-actions"><button type="button" class="button secondary" data-need="@Permissions.SettingsMonitoring" data-avail-add><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Hinzufügen</button></div></header>
         <div class="table-scroll"><table class="devices" data-cols="availability-rules"><thead><tr><th>Gilt für</th><th>Ebene</th><th>Anzeige</th><th data-filter="off" class="live-actions"></th></tr></thead><tbody></tbody></table></div>
     </section>
 </div>

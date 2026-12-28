@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Pages.Settings;
 
 /// <summary>„Ausfälle &amp; Status“: ab wann ein fehlender Server als Warnung und als Störung gilt (ab 0.47.0). Inventar und öffentliche IP stehen seit 0.97.0 unter „Inventar &amp; Aufträge“.</summary>
-[RequirePermission(Permissions.SettingsManage, global: true)]
+[RequirePermission(Permissions.SettingsMonitoringView, global: true, Change = Permissions.SettingsMonitoring)]
 public sealed partial class MonitoringModel(BastionDbContext db, OfflineSettings offline, RebootRules reboots, InterfaceSettings interfaces, ServiceExclusions exclusions, AvailabilityWindow window, LogRetention retention, UserAccess userAccess, AuditLog audit) : PageModel
 {
     /// <summary>Leer = Ausfälle, sonst services oder availability (ab 0.70.2).</summary>

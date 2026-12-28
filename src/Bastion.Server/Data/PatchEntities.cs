@@ -18,7 +18,7 @@ public sealed class PatchCategoryEntity
 }
 
 /// <summary>Richtlinie für Windows-Updates (ab 0.98.0). Für welche Geräte sie gilt, sagen Zuweisungen.</summary>
-public sealed class PatchPolicyEntity
+public sealed class PatchPolicyEntity : Patching.ITimetable
 {
     public Guid Id { get; set; }
     public string Name { get; set; } = "";
@@ -34,14 +34,19 @@ public sealed class PatchPolicyEntity
     /// <summary>Je Schweregrad, was mit einem Update passiert, als JSON (<see cref="Patching.PatchApproval"/>).</summary>
     public string ApprovalsJson { get; set; } = "{}";
     public bool Office { get; set; }
-    /// <summary>now oder timed.</summary>
+    /// <summary>now, timed oder every (ab 0.99.0).</summary>
     public string Schedule { get; set; } = "timed";
     /// <summary>Minuten seit Mitternacht in der Ortszeit des Geräts.</summary>
     public List<int> Times { get; set; } = [];
-    /// <summary>War das Gerät zur Uhrzeit aus: skip, day oder next, siehe <see cref="Patching.PatchRules.MissedChoices"/>.</summary>
+    /// <summary>War das Gerät zur Uhrzeit aus: skip, day oder next, siehe <see cref="Patching.Timetable.MissedChoices"/>.</summary>
     public string Missed { get; set; } = "skip";
     /// <summary>Installiert zusätzlich nach jedem Neustart des Geräts.</summary>
     public bool AtBoot { get; set; }
+    /// <summary>Nur mit every: Abstand in Minuten, ab 0.99.0.</summary>
+    public int Every { get; set; } = 240;
+    /// <summary>Nur mit every: Der Abstand zählt ab dem Start des Geräts.</summary>
+    public bool FromBoot { get; set; }
+    DateTime? Patching.ITimetable.OnceAt => null;
     /// <summary>daily, weekly oder monthly.</summary>
     public string Repeat { get; set; } = "weekly";
     /// <summary>Bit 0 = Montag.</summary>

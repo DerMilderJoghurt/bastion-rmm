@@ -47,8 +47,14 @@ internal static partial class DemoAreas
         if (m.Mac) OnMac(m, now, d);
         if (m is { Windows: true, IsServer: true }) OnServer(m, now, d);
         if (!m.Windows) d["sys.cron"] = Cron(m, now);
-        if (Backups(m, now) is var (jobs, runs)) (d[BackupAreas.Jobs], d[BackupAreas.Runs]) = (jobs, runs);
+        if (DemoBackups.For(m, now) is var (jobs, runs)) (d[BackupAreas.Jobs], d[BackupAreas.Runs]) = (jobs, runs);
         if (VeeamAgent(m)) d[BackupAreas.Space] = m.Index % 10 == 0 ? Space(3, true) : Space(null, false);
+        if (!m.Small)
+        {
+            var guard = DemoAntivirus.State(m, now, d.GetValueOrDefault(DefenderExclusions.Area) as JsonArray ?? []);
+            d[AvArea.Area] = guard;
+            if (m.Windows) d[DefenderExclusions.Area] = DemoAntivirus.Exclusions(guard, d[DefenderExclusions.Area] as JsonArray ?? []);
+        }
         return d;
     }
 
@@ -119,16 +125,39 @@ internal static partial class DemoAreas
     private static List<CertificateDto> Certificates(DemoMachine m, DateTimeOffset now)
     {
         var domain = DemoData.DomainOf(m.Site);
+        var own = $"{domain.Split('.')[0].ToUpperInvariant()}-CA";
         var list = new List<CertificateDto>();
-        void Add(string subject, string issuer, double from, double to, string? names = null, bool key = true) => list.Add(new(subject, issuer, now.AddDays(-from), now.AddDays(to), Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(m.Name + subject))), m.Windows ? "Computer, Eigene Zertifikate" : m.Mac ? "System" : "/etc/ssl/certs", key, names));
-        if (m.Joined) Add($"{m.Name.ToLowerInvariant()}.{domain}", $"{domain} CA", 120, 245);
-        if (m.Has("iis") && !m.Has("exchange")) Add($"intranet.{domain}", $"{domain} CA", 340, m.Index % 2 == 0 ? 21 : 12);
-        if (m.Has("exchange")) Add($"mail.{domain}", "Beispiel Trust CA", 380, -3, $"mail.{domain}, autodiscover.{domain}");
-        if (m.Has("docker")) Add($"portal.{domain}", "Beispiel Trust CA", 60, 29, $"portal.{domain}");
-        if (m.Has("proxmox")) Add($"{m.Name.ToLowerInvariant()}.{domain}", "Proxmox Virtual Environment", 400, 330);
-        if (list.Count == 0) Add(m.Name, m.Name, 300, 3300, null, false);
+        void Add(string subject, string issuer, double from, double to, string? names, string[] uses, string? renew = null, string? note = null, bool ca = false, bool key = true, string? store = null)
+            => list.Add(new(subject, issuer, now.AddDays(-from), now.AddDays(to + .4), DemoServices.Thumb(m, subject + (store is null ? "" : list.Count.ToString(System.Globalization.CultureInfo.InvariantCulture))), store ?? (m.Windows ? "Eigene Zertifikate" : m.Mac ? "System" : "/etc/ssl/certs"), key, names,
+                uses.Length > 0 || m.Windows && !subject.StartsWith(m.Name + ".", StringComparison.OrdinalIgnoreCase) ? uses : null, renew, note, ca, issuer == LetsEncrypt ? "ECDSA P-256" : ca ? "RSA 4096" : "RSA 2048"));
+        if (m.Has("dc") && m.Has("ca")) Add($"Stammzertifikat {own}", $"Stammzertifikat {own}", 1773, 53, null, [], ca: true);
+        if (m.Joined) Add($"{m.Name.ToLowerInvariant()}.{domain}", own, 120, 245, null, m.Has("terminal") ? ["Remotedesktop"] : []);
+        if (m.Name == "HAN-DC-01") Add($"fernzugriff.{domain}", "Beispiel TLS CA 2026", 360, 5, null, ["VPN (SSTP)"]);
+        if (m.Has("sql")) Add($"sql.{domain}", own, 210, 520, null, [$"SQL Server: {(m.Name == "HAN-SRV-01" ? "MSSQLSERVER" : "HOTEL")}"]);
+        if (m.Has("exchange"))
+        {
+            string[] uses = ["Exchange: Mailversand und Empfang", "Exchange: Outlook und Webdienste", "IIS: Default Web Site"];
+            Add($"mail.{domain}", "Beispiel TLS CA 2025", 380, -3, $"mail.{domain}, autodiscover.{domain}", uses);
+            Add($"mail.{domain}", "Beispiel TLS CA 2026", 4, 194, $"mail.{domain}, autodiscover.{domain}", [], store: "Eigene Zertifikate");
+            Add("Microsoft Exchange Server Auth Certificate", "Microsoft Exchange Server Auth Certificate", 900, 900, null, ["Exchange: Anmeldung zwischen Servern"]);
+            Add($"alt-mail.{domain}", "Beispiel TLS CA 2023", 1100, -372, null, []);
+        }
+        else if (m.Has("iis"))
+        {
+            Add($"intranet.{domain}", own, 353, 12, null, ["IIS: Intranet"]);
+            Add($"*.{domain}", "Beispiel TLS CA 2026", 55, 143, $"*.{domain}, {domain}", ["IIS: Buchung"]);
+        }
+        if (m.Has("docker"))
+        {
+            Add($"shop.{domain}", LetsEncrypt, 81, 9, $"shop.{domain}, www.shop.{domain}", ["nginx: shop"], CertificateRenew.Failed, "Certbot ist gescheitert: Unter dem Namen antwortet ein anderer Server oder der falsche Ordner.", store: "/etc/letsencrypt/live");
+            Add($"portal.{domain}", LetsEncrypt, 61, 29, null, ["nginx: portal"], CertificateRenew.Auto, store: "/etc/letsencrypt/live");
+            Add($"status.{domain}", LetsEncrypt, 19, 71, null, ["nginx: status"], CertificateRenew.Auto, store: "/etc/letsencrypt/live");
+        }
+        if (m.Has("proxmox")) Add($"{m.Name.ToLowerInvariant()}.{domain}", "Proxmox Virtual Environment", 400, 330, null, ["Proxmox: Weboberfläche"]);
+        if (list.Count == 0) Add(m.Name, m.Name, 300, 3300, null, [], key: false);
         return list;
     }
+    private const string LetsEncrypt = "Let’s Encrypt";
 
     internal static List<SystemEventDto> Events(DemoMachine m, DateTimeOffset now)
     {
@@ -152,8 +181,12 @@ internal static partial class DemoAreas
         var guests = DemoMachine.All().Where(x => x.Virtual && x.Site == m.Site).ToList();
         if (m.Has("hyperv"))
         {
+            // HAN-BACKUP nimmt die Kopien der Hyper-V-Replikation auf und hat eine eigene VM, die umgekehrt auf HAN-SRV-01 kopiert wird.
+            var copies = m.Name == "HAN-BACKUP";
             var vms = guests.Select((g, i) => (Name: g.Name, On: true, Ram: g.Ram, Ip: (string?)g.Ip, Mac: g.MacAddress, Os: g.Has("dc") ? "Windows Server 2022 Standard" : "Windows Server 2022 Standard", Points: i == 0 ? 1 : 0))
-                .Append((Name: "HAN-WAWI-01", On: true, Ram: 32, Ip: "10.20.10.15", Mac: "02:00:5E:00:02:15", Os: "Windows Server 2022 Standard", Points: 2)).Append((Name: "HAN-TEST-01", On: false, Ram: 8, Ip: null, Mac: "02:00:5E:00:02:16", Os: "Windows 11 Pro", Points: 0)).ToList();
+                .Append((Name: "HAN-WAWI-01", On: true, Ram: 32, Ip: "10.20.10.15", Mac: "02:00:5E:00:02:15", Os: "Windows Server 2022 Standard", Points: 2)).Append((Name: "HAN-TEST-01", On: false, Ram: 8, Ip: null, Mac: "02:00:5E:00:02:16", Os: "Windows 11 Pro", Points: 0))
+                .Append((Name: "HAN-LAGER-01", On: true, Ram: 16, Ip: "10.20.10.17", Mac: "02:00:5E:00:02:17", Os: "Windows Server 2022 Standard", Points: 0))
+                .Where(v => !copies || v.Name != "HAN-TEST-01").Select(v => v with { On = v.On && (v.Name == "HAN-LAGER-01") == copies }).ToList();
             VmDto Vm(int i) => new(DemoData.Id("vm:" + vms[i].Name).ToString(), vms[i].Name, vms[i].On ? "running" : "off", vms[i].On ? 3 + i * 5 : 0, vms[i].On ? vms[i].Ram * GB : 0, vms[i].On ? (long)(vms[i].Ram * GB * .7) : 0, vms[i].On ? 1_036_800 + i * 7000 : 0, vms[i].Points);
             d[AgentActions.HyperVList] = vms.Select((_, i) => Vm(i)).ToList();
             d[AgentActions.HyperVDetails] = vms.Select((v, i) => (v, Vm: Vm(i))).ToDictionary(x => x.Vm.Id, x => new VmDetailDto(x.Vm, x.v.On ? x.v.Os : null, x.v.On ? x.v.Name : null, 2, "10.0", x.v.On ? "Aktuell" : null, "StartIfRunning", 4, x.v.Ram * GB, true, 2 * GB, x.v.Ram * 2 * GB,
@@ -187,7 +220,7 @@ internal static partial class DemoAreas
                 : [("nextcloud", "nextcloud:32-apache", "cloud", 8081, 720), ("nextcloud-db", "mariadb:11", "cloud", 0, 280), ("renderfarm", "ghcr.io/beispiel/render:2.8", "render", 9000, 2100)])
                 .Select(c => (Id: Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(m.Name + c.Item1))).ToLowerInvariant()[..12], Name: c.Item1, Image: c.Item2, Project: c.Item3, Port: c.Item4, Ram: c.Item5)).ToList();
             string State(int ram) => ram > 0 ? "running" : "exited";
-            d[AgentActions.DockerList] = list.Select((c, i) => new ContainerDto(c.Id, c.Name, c.Image, State(c.Ram), c.Ram > 0 ? "Up 12 days" : "Exited (1) 3 days ago", c.Port > 0 ? [$"127.0.0.1:{c.Port}->{c.Port}/tcp"] : [], now.AddDays(-40 - i), c.Ram > 0 ? .4 + i * 1.7 : null, c.Ram > 0 ? c.Ram * MB : null, m.Ram * GB, c.Project, c.Ram > 0 && i < 2 ? "healthy" : null)).ToList();
+            d[AgentActions.DockerList] = list.Select((c, i) => new ContainerDto(c.Id, c.Name, c.Image, State(c.Ram), c.Ram > 0 ? "Up 12 days" : "Exited (1) 3 days ago", c.Port > 0 ? [$"127.0.0.1:{c.Port}->{c.Port}/tcp"] : [], now.AddDays(-40 - i), c.Ram > 0 ? .4 + i * 1.7 : null, c.Ram > 0 ? c.Ram * MB : null, m.Ram * GB, c.Project, c.Ram > 0 && i < 3 ? c.Name == "portal-cache" ? "unhealthy" : "healthy" : null)).ToList();
             d[AgentActions.DockerDetails] = list.ToDictionary(c => c.Id, c => new ContainerDetailDto(c.Id, c.Name, c.Image, "sha256:" + c.Id, State(c.Ram), null, now.AddDays(-40), now.AddDays(-12), c.Ram > 0 ? null : now.AddDays(-3), c.Ram > 0 ? 0 : 1, false, "unless-stopped", 0, 0, c.Name, c.Project, c.Name, false, "bridge", null, c.Ram > 0 ? 1.2 : null, c.Ram > 0 ? c.Ram * MB : null, null,
                 c.Port > 0 ? [$"127.0.0.1:{c.Port}->{c.Port}/tcp"] : [], [new(c.Project + "_default", "172.20.0.5", null, "172.20.0.1", "02:42:ac:14:00:05")], [new("volume", c.Project + "_data", "/data", true)], ["TZ", "LANG"]));
             d["sys.containers"] = Rows("title state tone image created imageDate ports autostart ident", [.. list.Select((c, i) => new object?[] { c.Name, c.Ram > 0 ? "Läuft" : "Beendet", c.Ram > 0 ? "ok" : "warn", c.Image, now.AddDays(-40 - i), now.AddDays(-60 - i * 40), c.Port > 0 ? $"127.0.0.1:{c.Port} → {c.Port}/tcp" : null, "Ja", c.Id })]);
@@ -358,7 +391,7 @@ internal static partial class DemoAreas
         ["/usr/bin/certbot -q renew", "Alle 12 Stunden", now.AddHours(5), "root", m.Has("docker") ? "Zuletzt fehlgeschlagen" : "An", m.Has("docker") ? "bad" : "ok", "certbot.timer", null, "0 */12 * * *", "timer", "demo2"], ["/usr/local/bin/aufraeumen.sh", "Sonntags um 04:30", null, "technik", "Aus", null, "Tabelle von technik", null, "30 4 * * 0", "cron", "demo3"]);
 
     // ---- Datensicherung ----
-    private static bool VeeamAgent(DemoMachine m) => m.Index % 5 == 0 && m is { Windows: true, IsServer: false };
+    internal static bool VeeamAgent(DemoMachine m) => m.Index % 5 == 0 && m is { Windows: true, IsServer: false };
 
     internal static JsonNode Exclusion(string kind, string value)
     {
@@ -372,47 +405,5 @@ internal static partial class DemoAreas
     {
         int? Old(string key) => int.TryParse((rows.FirstOrDefault() as JsonObject)?[key]?.ToString(), out var n) ? n : null;
         return Space(order.Target ? order.Percent : Old("percent"), order.Disks is { } on ? !on : Old("quiet") == 1);
-    }
-
-    private static (JsonArray Jobs, JsonArray Runs)? Backups(DemoMachine m, DateTimeOffset now)
-    {
-        if (!m.Has("veeam") && !VeeamAgent(m) && m.Name != "HB-SRV-01") return null;
-        var (jobs, runs) = (new JsonArray(), new List<object?[]>());
-        // Maschinen, Mengen und Protokoll eines Laufs, wie sie die Programme nennen.
-        object?[] Detail(int i, string tone, DateTimeOffset start, long size, string product, string target)
-        {
-            string At(int minutes) => start.AddMinutes(minutes).ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture);
-            var end = start.AddMinutes(product == BackupAreas.VeeamAgent ? 21 : 72);
-            string[] end2 = tone switch { "bad" => [$"{At(12)}  Failed: The target is not available."], "warn" => [$"{At(60)}  Warning: Free space on the target is low."], _ => [] };
-            if (product == BackupAreas.VeeamAgent)
-                return [null, null, null, null, tone == "bad" ? null : "Ziel", target, null, string.Join('\n', [$"{At(0)}  Windows-Ereignis 110: Veeam Agent job \"Sicherung\" has been started.", .. end2, $"{At(21)}  Windows-Ereignis 190: Veeam Agent job \"Sicherung\" finished with {(tone == "bad" ? "Failed" : "Success")}."]), end];
-            string Machine(string name, double share, string state) => string.Join('\t', name, state, (long)(size * share * 9), (long)(size * share * 1.9), state == "bad" ? "" : (long)(size * share), (int)(900 + share * 3000), state == "bad" ? "Das Ziel ist nicht erreichbar." : state == "warn" ? "Auf dem Ziel wird der Platz knapp." : "");
-            return [size * 9, (long)(size * 1.9), size, 85L * 1024 * 1024 + i * 1024 * 1024, "Ziel", target,
-                string.Join('\n', Machine("DEMO-DC-01", .2, "ok"), Machine("DEMO-SQL-01", .5, tone), Machine("DEMO-FILE-01", .3, "ok")),
-                string.Join('\n', [$"{At(0)}  Job started", $"{At(1)}  Building list of machines to process", $"{At(2)}  Processing DEMO-DC-01", $"{At(9)}  Processing DEMO-SQL-01", .. end2, $"{At(40)}  Processing DEMO-FILE-01", $"{At(71)}  Load: Source 21% > Proxy 34% > Network 40% > Target 88%", $"{At(72)}  Primary bottleneck: Target"]), end];
-        }
-        void Job(string product, string title, string kind, string modes, string type, string target, double size, int count, int[] bad, int[] warn, string length, int? running = null, string? hint = null)
-        {
-            var id = DemoData.Id("backup:" + m.Name + title).ToString();
-            var mine = Enumerable.Range(0, count).Select(i =>
-            {
-                var tone = bad.Contains(i) ? "bad" : warn.Contains(i) ? "warn" : "ok";
-                var full = i % 7 == 5;
-                return (object?[])[now.AddDays(-i).AddHours(-13), title, product, tone switch { "bad" => "Fehlgeschlagen", "warn" => "Mit Warnung", _ => "Erfolgreich" }, tone, full ? "Voll" : "Inkrementell", length, (long)(size * (full ? 6 : .8 + i % 5 * .1) * GB), tone switch { "bad" => "Das Ziel ist nicht erreichbar.", "warn" => "Auf dem Ziel wird der Platz knapp.", _ => null }, id, .. Detail(i, tone, now.AddDays(-i).AddHours(-13), (long)(size * (full ? 6 : .8 + i % 5 * .1) * GB), product, target)];
-            }).ToList();
-            runs.AddRange(mine);
-            var last = mine[0];
-            foreach (var row in Rows("title product kind state tone last mode duration size next target note result id type modes running percent begun",
-                [title, product, kind, running is { } p ? $"Läuft, {p} %" : last[3], running is null ? last[4] : "info", ((DateTimeOffset)last[0]!).AddHours(1), last[5], length, last[7], now.AddHours(11), target, last[8] ?? hint, last[4], id, type, modes, running is null ? 0 : 1, running, running is null ? null : now.AddMinutes(-25)])) jobs.Add(row!.DeepClone());
-        }
-        if (m.Has("veeam"))
-        {
-            Job(BackupAreas.VeeamServer, "Server täglich", "Sicherung", "normal full", "job", "NAS Serverraum", 64, 30, [9, 10], [17], "1 Std. 12 Min.", running: 64);
-            Job(BackupAreas.VeeamServer, "Kopie ins Lager", "Sicherungskopie", "normal", "job", "NAS Braunschweig", 60, 24, [], [0, 3], "2 Std. 5 Min.");
-            Job(BackupAreas.VeeamServer, "Arbeitsplätze Fertigung", "Veeam Agent, verwaltet", "normal full", "computer", "NAS Serverraum", 12, 30, [0], [], "34 Min.");
-        }
-        else if (m.IsServer) Job(BackupAreas.Windows, "Windows-Server-Sicherung", "Dieses Gerät", "normal", "server", "Sicherungsplatte (E:)", 22, 21, [], [4], "48 Min.");
-        else Job(BackupAreas.VeeamAgent, "Sicherung " + m.Name, "Dieses Gerät", "normal full standalone", "agent", "NAS", 7, 18, m.Index % 10 == 0 ? [0, 1, 2] : [4], [], "21 Min.");
-        return (jobs, Rows("start title product state tone mode duration size note id processed read sent speed neck target objects log end", [.. runs.OrderByDescending(r => (DateTimeOffset)r[0]!)]));
     }
 }

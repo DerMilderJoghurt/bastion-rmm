@@ -88,7 +88,7 @@ internal static class DemoData
         Assignments(db, world);
         DemoCommands.Create(db, world);
         Links(db, world);
-        await db.SaveChangesAsync();
+        await DemoAntivirus.SeedAsync(db);
         db.ChangeTracker.Clear();
         return world;
     }
@@ -108,6 +108,7 @@ internal static class DemoData
         await DemoHistory.CreateAsync(services, db, w);
         await DemoChecks.CreateAsync(services, db, w);
         await DemoErrors.CreateAsync(db, w);
+        await DemoJobs.CreateAsync(services, db, w);
         Guid nas = (await db.NetworkDevices.OrderBy(d => d.Name).FirstAsync(d => d.Kind == "nas")).Id;
         foreach (var (kind, id) in new[] { ("customer", w.CustomerOf(w.Machine("HL-SRV-01")).Id), ("customer", w.CustomerOf(w.Machine("HAN-SRV-01")).Id), ("device", w.Machine("HL-SRV-01").Id), ("device", w.Machine("DO-DC-01").Id), ("device", w.Machine("HL-KASSE-01").Id),
             ("network", nas), ("assignment", Id("rule:Alle Windows-Server")), ("package", Id("checks:server")) })

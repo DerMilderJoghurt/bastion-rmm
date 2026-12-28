@@ -9,7 +9,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Einstellungen „Schwachstellen“ (eigene Seite ab 0.97.0, vorher unter „Daten &amp; Aufbewahrung“): woher die CVEs kommen und wann Bastion die Geräte scannt.</summary>
-[RequirePermission(Permissions.SettingsManage, global: true)]
+[RequirePermission(Permissions.SettingsVulnerabilitiesView, global: true, Change = Permissions.SettingsVulnerabilities)]
+[HandlerPermission(Permissions.SettingsVulnerabilitiesRefresh, "Refresh")]
 public sealed class VulnerabilitiesModel(BastionDbContext db, VulnFeeds feeds, VulnScans scans, ScanPlans plans, IConfiguration configuration, AuditLog audit, Demo.DemoMode demo, IServiceScopeFactory scopes, TimeProvider time) : PageModel
 {
     public static readonly string[] VulnTables = ["vuln_cves", "vuln_ranges", "vuln_exploited", "vuln_epss", "vuln_euvd", "vuln_feeds"];

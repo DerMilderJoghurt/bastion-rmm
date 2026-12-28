@@ -1,6 +1,7 @@
 using Bastion.Server.Customers;
 using Bastion.Server.Agents;
 using Bastion.Server.Data;
+using Bastion.Server.Remote;
 using Bastion.Server.Updates;
 using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
@@ -48,9 +49,10 @@ public sealed partial class DetailsModel
             await audit.WriteAsync("files.start", agent, details, ct, "Das Gerät ist offline.");
             return Shared.OfflineView.Result(this, "Dateibrowser", agent.Hostname, id, Url.Page("Details", "Files", new { id })!, ("account", account));
         }
-        var readOnly = !(await userAccess.GetAsync(ct)).Has(Permissions.FilesEdit, agent.Site?.CustomerId);
+        var rights = FileRights.Of(await userAccess.GetAsync(ct), agent.Site?.CustomerId);
+        var readOnly = FileRights.ReadOnly(rights);
         var option = account is null ? null : RemoteFilesProtocol.UserOption(account);
-        var session = remoteSessions.Create(id, CurrentUser, userAccess.UserId, readOnly, RemoteChannelKinds.Files, agent.Hostname, option);
+        var session = remoteSessions.Create(id, CurrentUser, userAccess.UserId, readOnly, RemoteChannelKinds.Files, agent.Hostname, option, files: rights);
         await hub.Clients.Group(AgentHub.GroupFor(id)).StartChannel(new RemoteChannelRequest(session.Id, RemoteChannelKinds.Files, CurrentUser, option));
         await audit.WriteAsync("files.start", agent, string.Join(", ", new[] { details, readOnly ? "nur lesen" : "" }.Where(d => d.Length > 0)), ct);
         return RedirectToPage("Files", new { id, session = session.Id });
@@ -97,7 +99,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostInventoryAsync(Guid id, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesInventory, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesInventoryFull, track: false, ct);
         if (agent is null) return denied!;
         // Vormerken ist hier nicht nötig: Nach jedem Verbinden inventarisiert der Agent von selbst.
         if (!tracker.IsConnected(id)) return new JsonResult(new { ok = true, waiting = true, message = "Das Gerät ist offline. Sobald es sich meldet, inventarisiert es sich von selbst.", at = agent.LastInventoryUtc });
@@ -117,18 +119,19 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostPowerAsync(Guid id, string? mode, int delay, string? message, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesPower, track: false, ct);
-        if (agent is null) return denied!;
         var restart = mode != "shutdown";
+        var permission = restart ? Permissions.DevicesPowerRestart : Permissions.DevicesPowerShutdown;
+        var (agent, denied) = await AuthorizeAsync(id, permission, track: false, ct);
+        if (agent is null) return denied!;
         delay = Math.Clamp(delay, 0, 24 * 3600);
         var args = new Dictionary<string, string> { ["delay"] = delay.ToString() };
         if (!string.IsNullOrWhiteSpace(message)) args["message"] = message.Trim();
-        return Done(id, await deviceActions.RunAsync(agent, Permissions.DevicesPower, restart ? AgentActions.Restart : AgentActions.Shutdown, args, restart ? "device.restart" : "device.shutdown", delay > 0 ? $"in {delay} s" : "sofort", ct));
+        return Done(id, await deviceActions.RunAsync(agent, permission, restart ? AgentActions.Restart : AgentActions.Shutdown, args, restart ? "device.restart" : "device.shutdown", delay > 0 ? $"in {delay} s" : "sofort", ct));
     }
 
     public async Task<IActionResult> OnPostScheduleRestartAsync(Guid id, DateTime? when, string? message, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesPower, track: true, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesPowerSchedule, track: true, ct);
         if (agent is null) return denied!;
         if (when is null) return Done(id, new(false, "Bitte Datum und Uhrzeit wählen."));
         var zone = await ZoneAsync(id, ct);
@@ -151,7 +154,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostCancelRestartAsync(Guid id, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesPower, track: true, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesPowerSchedule, track: true, ct);
         if (agent is null) return denied!;
         agent.ScheduledRestartUtc = null;
         await db.SaveChangesAsync(ct);
@@ -166,7 +169,7 @@ public sealed partial class DetailsModel
     /// </summary>
     public async Task<IActionResult> OnPostWakeAsync(Guid id, Guid? via, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesPower, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesPowerWake, track: false, ct);
         if (agent is null) return denied!;
         List<NetworkAdapterDto> nics;
         try { nics = string.IsNullOrEmpty(agent.NetworkJson) ? [] : System.Text.Json.JsonSerializer.Deserialize<List<NetworkAdapterDto>>(agent.NetworkJson) ?? []; }
@@ -215,7 +218,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostAgentUpdateAsync(Guid id, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.AgentsUpdate, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.AgentsUpdateInstall, track: false, ct);
         if (agent is null) return denied!;
         Device = agent;
         if (!options.Value.AgentAutoUpdate) return Done(id, new(false, "Agent-Updates sind auf dem Server abgeschaltet (BASTION_AGENT_AUTO_UPDATE)."));
@@ -237,7 +240,7 @@ public sealed partial class DetailsModel
     /// <summary>„Zurückstellen“ (ab 0.82.0): Linux und macOS wechseln auf den bisherigen .NET-Agent und bleiben dort.</summary>
     public async Task<IActionResult> OnPostAgentOldAsync(Guid id, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.AgentsUpdate, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.AgentsUpdateSwitch, track: false, ct);
         if (agent is null) return denied!;
         if (agent.OldAgentVersion is not { } old) return await FailedAsync("agent.old", agent, "Der bisherige Agent liegt auf diesem Gerät nicht mehr.", ct);
         if (!tracker.IsConnected(id)) return await FailedAsync("agent.old", agent, "Das Gerät ist offline.", ct);
@@ -252,7 +255,7 @@ public sealed partial class DetailsModel
     /// <summary>„Auf den neuen Agent umstellen“ (ab 0.82.0): gibt den Umstieg für dieses Gerät frei.</summary>
     public async Task<IActionResult> OnPostAgentGoAsync(Guid id, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.AgentsUpdate, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.AgentsUpdateSwitch, track: false, ct);
         if (agent is null) return denied!;
         await switches.SetAsync(db, [id], AgentSwitch.Go, ct);
         await audit.WriteAsync("agent.go", agent, agent.AgentVersion, ct);
@@ -264,7 +267,7 @@ public sealed partial class DetailsModel
     /// <summary>„Agent neu starten“ (ab 0.68.8): nur der Dienst, nicht das Gerät.</summary>
     public async Task<IActionResult> OnPostAgentRestartAsync(Guid id, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.AgentsUpdate, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.AgentsUpdateRestart, track: false, ct);
         if (agent is null) return denied!;
         if (!tracker.IsConnected(id)) return await FailedAsync("agent.restart", agent, "Das Gerät ist offline.", ct);
         return Done(id, restarts.Start(agent, userAccess.UserId, CurrentUser, HttpContext.Connection.RemoteIpAddress?.ToString())
@@ -274,7 +277,7 @@ public sealed partial class DetailsModel
     /// <summary>Wächter pausieren (ab 0.84.0): 0 Stunden setzt ihn fort, ohne Angabe pausiert er, bis jemand ihn fortsetzt.</summary>
     public async Task<IActionResult> OnPostGuardAsync(Guid id, int? hours, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.AgentsUpdate, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.AgentsUpdateSwitch, track: false, ct);
         if (agent is null) return denied!;
         if (!ModelState.IsValid || hours is < 0 or > AgentGuardState.MaxHours) return BadRequest();
         var action = hours == 0 ? "agent.guard.resume" : "agent.guard.pause";
@@ -296,7 +299,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostDeviceTypeAsync(Guid id, string? type, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesConfigure, track: true, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesConfigureType, track: true, ct);
         if (agent is null) return denied!;
         if (!DeviceTypes.Any(t => t.Value == (type ?? ""))) return BadRequest();
         agent.DeviceTypeOverride = string.IsNullOrEmpty(type) ? null : type;
@@ -311,7 +314,7 @@ public sealed partial class DetailsModel
     /// <summary>Schalter „Überwachen, ob … offline geht“ (ab 0.47.0 für Server, ab 0.76.1 auch für Clients).</summary>
     public async Task<IActionResult> OnPostOfflineMonitoringAsync(Guid id, bool on, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesConfigure, track: true, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesConfigureOffline, track: true, ct);
         if (agent is null) return denied!;
         agent.OfflineMonitoring = on;
         await db.SaveChangesAsync(ct);
@@ -322,7 +325,7 @@ public sealed partial class DetailsModel
     /// <summary>„Hängt ab von“ (ab 0.83.0).</summary>
     public async Task<IActionResult> OnPostDependsOnAsync(Guid id, Guid? parent, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesConfigure, track: true, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesConfigureDependency, track: true, ct);
         if (agent is null) return denied!;
         if (await dependencies.SetAsync(db, id, parent, p => agent.DependsOnId = p, ct) is not { } text) return BadRequest();
         await audit.WriteAsync("device.depends", agent, text, ct);
@@ -331,7 +334,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostTimeZoneAsync(Guid id, string? timezone, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesConfigure, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesConfigureTimezone, track: false, ct);
         if (agent is null) return denied!;
         if (timezone is null || !TimeZones.Contains(timezone) && timezone != Bastion.Server.Assignments.ZoneNames.Of(agent.TimeZone)) return BadRequest();
         Dictionary<string, string> args = new() { ["timezone"] = timezone };
@@ -340,14 +343,14 @@ public sealed partial class DetailsModel
             if (Bastion.Server.Assignments.ZoneNames.Windows(timezone) is not { } windows) return Done(id, new(false, $"Zu „{timezone}“ gibt es keine Windows-Zeitzone."));
             args["windows"] = windows;
         }
-        var result = await deviceActions.RunAsync(agent, Permissions.DevicesConfigure, AgentActions.TimeZone, args, "device.timezone", timezone, ct);
+        var result = await deviceActions.RunAsync(agent, Permissions.DevicesConfigureTimezone, AgentActions.TimeZone, args, "device.timezone", timezone, ct);
         if (result.Ok && tracker.IsConnected(id)) await hub.RequestInventoryAsync(tracker, id);
         return Done(id, result);
     }
 
     public async Task<IActionResult> OnPostMaintenanceAsync(Guid id, int hours, DateTime? until, string? note, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesMaintenance, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesMaintenanceSwitch, track: false, ct);
         if (agent is null) return denied!;
         var error = await maintenance.QuickAsync(db, audit, new(MaintenanceWindows.Level.Agent, id), agent, hours, until, note, User.FindFirst("bastion:display")?.Value ?? User.Identity?.Name ?? "", (await ZoneAsync(id, ct)).Zone, ct);
         if (error is not null) return Done(id, new(false, error));

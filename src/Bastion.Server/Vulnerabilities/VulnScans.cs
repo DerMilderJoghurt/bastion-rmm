@@ -21,6 +21,8 @@ public sealed class VulnScans(IServiceScopeFactory scopes, AgentActionService ac
     private static readonly TimeSpan Tick = TimeSpan.FromSeconds(2), GiveUp = TimeSpan.FromMinutes(40), FixAge = TimeSpan.FromDays(14);
 
     private volatile bool _files = true;
+    /// <summary>Scans aus Jobs mit eigener Vorgabe (ab 0.100.0).</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, bool> _own = new();
     /// <summary>Auch Programme ohne Installation und Setup-Dateien suchen.</summary>
     public bool Files => _files;
 
@@ -88,8 +90,12 @@ public sealed class VulnScans(IServiceScopeFactory scopes, AgentActionService ac
     }
 
     /// <summary>Merkt den Scan für diese Geräte vor. Die Rechte prüft der Aufrufer.</summary>
-    public async Task RequestAsync(BastionDbContext db, IReadOnlyCollection<Guid> agents, string user, CancellationToken ct)
+    /// <param name="files">Nur für diesen Scan: auch Programme ohne Installation und Setup-Dateien suchen. null = wie in den Einstellungen.</param>
+    public async Task RequestAsync(BastionDbContext db, IReadOnlyCollection<Guid> agents, string user, CancellationToken ct, bool? files = null)
     {
+        foreach (var id in agents)
+            if (files is { } own) _own[id] = own;
+            else _own.TryRemove(id, out _);
         // Geräte ohne passende Quelle haben nichts zu vergleichen.
         var none = (await db.Agents.AsNoTracking().Where(a => agents.Contains(a.Id) && a.SmallJson != null).Select(a => new { a.Id, a.SmallJson, a.OsPlatform, a.OsDescription }).ToListAsync(ct))
             .Where(a => !VulnMatcher.Covers(a.SmallJson, a.OsPlatform, a.OsDescription)).Select(a => a.Id).ToHashSet();
@@ -246,7 +252,7 @@ public sealed class VulnScans(IServiceScopeFactory scopes, AgentActionService ac
             _running[id] = (now, 0);
             _progress[id] = new(null, "");
             var skip = (await folders.CollectAsync(db, id, ct)).Where(f => f.Folder.Skip).Select(f => f.Folder.Path).Distinct().ToList();
-            var result = await actions.RunAsync(id, AgentActions.VulnScan, new Dictionary<string, string> { ["op"] = "start", ["files"] = _files ? "1" : "0", ["skip"] = JsonSerializer.Serialize(skip, JsonSerializerOptions.Web) }, System, ct);
+            var result = await actions.RunAsync(id, AgentActions.VulnScan, new Dictionary<string, string> { ["op"] = "start", ["files"] = (_own.TryRemove(id, out var own) ? own : _files) ? "1" : "0", ["skip"] = JsonSerializer.Serialize(skip, JsonSerializerOptions.Web) }, System, ct);
             if (result.Ok) continue;
             _running.TryRemove(id, out _);
             _progress.TryRemove(id, out _);
@@ -349,6 +355,7 @@ public sealed class VulnScans(IServiceScopeFactory scopes, AgentActionService ac
             var args = JsonSerializer.Deserialize<Dictionary<string, string>>(fix.ArgsJson) ?? [];
             var result = expired ? new AgentActionResult(false, "Das Gerät war zwei Wochen lang offline.") : await actions.RunAsync(fix.AgentId, AgentActions.UpdateAction, args, fix.RequestedBy, ct);
             await audit.WriteAsAsync(null, System, "vuln.fix", agent, $"{fix.Name}, vorgemerkt von {fix.RequestedBy}", ct, result.Failure());
+            await scope.ServiceProvider.GetRequiredService<Packages.PackageService>().RecordAsync(db, audit, agent.Id, AgentActions.UpdateAction, args, fix.RequestedBy, result.JobId(), ct);
         }
     }
 }

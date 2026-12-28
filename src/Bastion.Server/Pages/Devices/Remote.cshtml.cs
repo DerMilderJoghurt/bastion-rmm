@@ -55,7 +55,7 @@ public sealed class RemoteModel(
 
         var rights = await access.GetAsync(ct);
         CanFiles = rights.Has(Permissions.FilesView, agent.Site?.CustomerId) && await gate.LockAsync(agent, RemoteFunctions.Files, ct) is null;
-        CanEditFiles = rights.Has(Permissions.FilesEdit, agent.Site?.CustomerId);
+        CanEditFiles = rights.Has(Permissions.Any.FilesEdit, agent.Site?.CustomerId);
         CanChat = rights.Has(Permissions.ChatView, agent.Site?.CustomerId);
         Device = agent;
         SessionId = s.Id;
@@ -78,9 +78,10 @@ public sealed class RemoteModel(
             await audit.WriteAsync("files.start", agent, "aus der Fernwartung", ct, "Das Gerät ist offline.");
             return new JsonResult(new { ok = false, message = "Das Gerät ist offline." });
         }
-        var readOnly = !rights.Has(Permissions.FilesEdit, agent.Site?.CustomerId);
+        var files = FileRights.Of(rights, agent.Site?.CustomerId);
+        var readOnly = FileRights.ReadOnly(files);
         var user = User.Identity?.Name ?? "unbekannt";
-        var session = sessions.Create(id, user, access.UserId, readOnly, RemoteChannelKinds.Files, agent.Hostname);
+        var session = sessions.Create(id, user, access.UserId, readOnly, RemoteChannelKinds.Files, agent.Hostname, files: files);
         await hub.Clients.Group(AgentHub.GroupFor(id)).StartChannel(new RemoteChannelRequest(session.Id, RemoteChannelKinds.Files, user));
         await audit.WriteAsync("files.start", agent, readOnly ? "aus der Fernwartung, nur lesen" : "aus der Fernwartung", ct);
         return new JsonResult(new { ok = true, session = session.Id.ToString("N"), readOnly });

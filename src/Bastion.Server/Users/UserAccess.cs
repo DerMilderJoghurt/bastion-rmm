@@ -19,6 +19,9 @@ public sealed class UserAccess(IHttpContextAccessor http, BastionDbContext db)
 
     private EffectiveAccess? _access;
 
+    /// <summary>Welches Recht der laufenden Anfrage gefehlt hat, siehe <see cref="EffectiveAccess.Missing"/>.</summary>
+    public string? Missing => _access?.Missing;
+
     public Guid? UserId => GetUserId(http.HttpContext?.User);
     public Guid? ApiKeyId => Id(http.HttpContext?.User, ApiKeyClaim);
     /// <summary>Wer handelt: der Benutzer oder der API-Key. Beides sind eindeutige Ids.</summary>
@@ -63,7 +66,7 @@ public sealed class UserAccess(IHttpContextAccessor http, BastionDbContext db)
     /// <summary>Tabellen in voller Länge statt bis zum unteren Fensterrand (ab 0.79.0), siehe fit.js.</summary>
     public async Task<bool> GetLongTablesAsync(CancellationToken ct = default) => (await GetProfileAsync(ct)).LongTables;
 
-    /// <summary>true = alle Reiter bei Geräten und Kunden in einer Zeile, false = der Rest unter „Mehr“ (ab 0.98.0), siehe tab-row.js.</summary>
+    /// <summary>true = alle Reiter bei Geräten und Kunden, notfalls in zwei Zeilen, false = der Rest unter „Mehr“ (ab 0.98.0), siehe tab-row.js.</summary>
     public async Task<bool> GetOneRowTabsAsync(CancellationToken ct = default) => (await GetProfileAsync(ct)).OneRowTabs;
 
     /// <summary>Einstellungen der Fernwartung aus dem Profil, auch wo Fernwartung, Shell und „URL im Agentennetz“ aufgehen (ab 0.67.0).</summary>

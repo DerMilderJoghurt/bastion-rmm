@@ -118,29 +118,7 @@ internal static partial class Areas
         return rows;
     }
 
-    /// <summary>Alle Regeln aus „Attack surface reduction rules reference“ von Microsoft, Stand Dezember 2026. Basic: von Microsoft immer empfohlen.</summary>
-    internal static readonly (string Id, string Title, bool Basic)[] Asr =
-    [
-        ("56a863a9-875e-4185-98a7-b882c64b5ce5", "Angreifbare signierte Treiber", true),
-        ("9e6c4e1f-7d60-472f-ba1a-a39ef669e4b2", "Diebstahl von Anmeldedaten aus Windows (LSASS)", true),
-        ("e6db77e5-3df2-4cf1-b95a-636979351e5b", "Dauerhaftes Einnisten über WMI", true),
-        ("7674ba52-37eb-4a4f-a9a1-f0f9a1619a2c", "Adobe Reader startet andere Programme", false),
-        ("d4f940ab-401b-4efc-aadc-ad5f3c50688a", "Office startet andere Programme", false),
-        ("be9ba2d9-53ea-4cdc-84e5-9b1eeee46550", "Ausführbare Dateien aus E-Mails", false),
-        ("01443614-cd74-433a-b99e-2ecdc07bfc25", "Unbekannte und seltene Programme", false),
-        ("5beb7efe-fd9a-4556-801d-275e5ffc04cc", "Verschleierte Skripte", false),
-        ("d3e037e1-3eb8-44c8-a917-57927947596d", "JavaScript und VBScript starten Heruntergeladenes", false),
-        ("3b576869-a4ec-4529-8536-b80a7769e899", "Office legt ausführbare Dateien an", false),
-        ("75668c1f-73b5-4cf0-bb93-3ecf5cb7cc84", "Office greift in andere Programme ein", false),
-        ("26190899-1602-49e8-8b27-eb1d0a1ce869", "Outlook startet andere Programme", false),
-        ("d1e49aac-8f56-4280-b9ba-993a6d77406c", "Programmstarts über PsExec und WMI", false),
-        ("33ddedf1-c6e0-47cb-833e-de6133960387", "Neustart in den abgesicherten Modus", false),
-        ("b2b3f03d-6a65-4f7b-a9c7-1c7ef74a9ba4", "Unsignierte Programme von USB-Sticks", false),
-        ("c0033c00-d16d-4114-a5a0-dc9b3a7d2ceb", "Kopierte oder nachgemachte Systemprogramme", false),
-        ("a8f5898e-1dc8-49a9-9878-85004b8a61e6", "Webshells auf Servern", false),
-        ("92e97fa1-2edf-4476-bdd6-9dd0b4dddc7b", "Office-Makros rufen Windows-Funktionen auf", false),
-        ("c1db55ab-c21a-4637-bb3f-a12568109d35", "Zusätzlicher Schutz vor Erpressungssoftware", false),
-    ];
+    internal static IReadOnlyList<(string Id, string Title, bool Basic)> Asr => DefenderSettings.Asr;
 
     internal static IEnumerable<AreaRow> AsrRows(IReadOnlyDictionary<string, (int Mode, string Origin)> set) => Asr.Select(r =>
     {

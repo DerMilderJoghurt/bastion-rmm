@@ -300,7 +300,7 @@
         $('[data-dev-picked]').hidden = !n;
         $('.dev-chips').classList.toggle('covered', !!n);
         $('[data-dev-picked-count]').textContent = `${n} markiert`;
-        const map = { remove: 'remove', maintenance: 'maintenance', tags: 'edit', site: 'edit' };
+        const map = { remove: 'remove', maintenance: 'maintenance', tags: 'tags', site: 'site' };
         document.querySelectorAll('[data-bulk]').forEach(b => {
             const allowed = can[map[b.dataset.bulk]];
             b.disabled = !n || !allowed;
@@ -308,11 +308,11 @@
         });
         // Genau zwei Geräte lassen sich vergleichen (ab 0.78.0). Netzwerkgeräte haben kein Inventar.
         const two = n === 2 ? rows.filter(r => selected.has(r.id) && !r.net) : [];
-        $('[data-dev-compare]').hidden = two.length !== 2;
+        $('[data-dev-compare]').hidden = two.length !== 2 || !can.compare;
         const run = $('[data-bulk-run]');
         run.classList.toggle('disabled', !n);
         if (!n) run.open = false;
-        run.querySelectorAll('[data-run]').forEach(b => b.disabled = !can[{ inventory: 'inventory', agentupdate: 'agentupdate', restart: 'power', shutdown: 'power', scan: 'scan', message: 'message', field: 'edit', rdinstall: 'rustdesk', rdremove: 'rustdesk' }[b.dataset.run]]);
+        run.querySelectorAll('[data-run]').forEach(b => b.disabled = !can[{ inventory: 'inventory', agentupdate: 'agentupdate', restart: 'restart', shutdown: 'shutdown', scan: 'scan', message: 'message', field: 'field', rdinstall: 'rustdesk', rdremove: 'rustdesk' }[b.dataset.run]]);
     }
 
     function buildHead() {
@@ -420,7 +420,7 @@
     async function bulk(op, params) {
         const body = new URLSearchParams({ op, ids: [...selected].join(','), ...params });
         const res = await fetch('/devices?handler=Bulk', { method: 'POST', headers: { Accept: 'application/json', RequestVerificationToken: token }, body });
-        const r = res.ok ? await res.json() : { ok: false, message: res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
+        const r = res.ok ? await res.json() : { ok: false, message: res.status === 403 ? window.bastionDenied() : `Fehler ${res.status}` };
         const left = (r.rows || []).filter(x => !x.ok);
         if (left.length) window.bastionAlert(r.message, { title: r.ok ? 'Nicht bei allen Geräten ausgeführt' : 'Nicht ausgeführt', items: left.map(x => `${x.name}: ${x.text}`) });
         else window.bastionToast(r.message, r.ok ? 'ok' : 'error', r.ok ? 5000 : 8000, { title: 'Geräte' });

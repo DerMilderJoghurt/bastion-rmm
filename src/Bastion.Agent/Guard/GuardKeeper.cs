@@ -161,19 +161,40 @@ public sealed class GuardKeeper(IOptions<AgentOptions> options, IHostApplication
         </Task>
         """;
 
-    /// <summary>Die geplante Aufgabe. Eine deaktivierte bleibt es.</summary>
+    /// <summary>Hat jemand die Aufgabe abgeschaltet? Windows vermerkt das unter „Settings“, die Auslöser haben einen eigenen Schalter.</summary>
+    internal static bool IsOff(string xml)
+    {
+        try
+        {
+            return System.Xml.Linq.XDocument.Parse(xml.TrimStart('\uFEFF', '\0')).Root is { } root
+                && root.Elements().FirstOrDefault(e => e.Name.LocalName == "Settings")?.Elements().FirstOrDefault(e => e.Name.LocalName == "Enabled")?.Value.Trim() is "false" or "0";
+        }
+        catch (System.Xml.XmlException) { return false; }
+    }
+
+    /// <summary>Die geplante Aufgabe. Eine deaktivierte schaltet der Agent wieder ein (ab 0.103.2), wie den angehaltenen Dienst auch. Wer den Wächter nicht will, hält ihn in Bastion an.</summary>
     /// <returns>Warum es sie nicht gibt, sonst null. Der Wächter passt trotzdem auf.</returns>
     [SupportedOSPlatform("windows")]
     private async Task<string?> EnsureTaskAsync(CancellationToken ct)
     {
-        if (File.Exists(Path.Combine(Environment.SystemDirectory, "Tasks", ServiceName))) return null;
+        var known = Path.Combine(Environment.SystemDirectory, "Tasks", ServiceName);
+        var off = false;
+        try
+        {
+            if (File.Exists(known) && !(off = IsOff(await File.ReadAllTextAsync(known, ct)))) return null;
+        }
+        // Lesen darf sie sonst immer. Geht es gerade nicht, ist sie jedenfalls da.
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { logger.LogDebug("Geplante Aufgabe „{Name}“ nicht gelesen: {Message}", ServiceName, ex.Message); return null; }
+        // Angehalten heißt angehalten, dann bleibt auch die Aufgabe, wie sie ist.
+        if (off && _files.Pause(DateTimeOffset.UtcNow) is not null) return null;
         var file = Path.Combine(options.Value.DataDirectory, "guard", "task.xml");
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             await File.WriteAllTextAsync(file, TaskXml, System.Text.Encoding.Unicode, ct);
             await RunAsync(ct, "schtasks.exe", "/create", "/tn", ServiceName, "/xml", file, "/f");
-            logger.LogInformation("Geplante Aufgabe „{Name}“ eingerichtet", ServiceName);
+            if (off) logger.LogWarning("Geplante Aufgabe „{Name}“ war deaktiviert und ist wieder eingeschaltet", ServiceName);
+            else logger.LogInformation("Geplante Aufgabe „{Name}“ eingerichtet", ServiceName);
             return null;
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)

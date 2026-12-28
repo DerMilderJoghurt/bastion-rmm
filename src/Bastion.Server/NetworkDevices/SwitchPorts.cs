@@ -114,6 +114,9 @@ public sealed class KnownDevices(TimeProvider time)
     {
         private readonly Dictionary<string, KnownDevice> _macs = all.Where(d => d.Mac is not null).GroupBy(d => d.Mac!).ToDictionary(g => g.Key, g => g.First());
         private readonly ILookup<string, KnownDevice> _ips = all.Where(d => d.Ip is not null).ToLookup(d => d.Ip!);
+        private readonly ILookup<string, KnownDevice> _names = all.Where(d => d.Url is not null).ToLookup(d => d.Name.Split('.')[0], StringComparer.OrdinalIgnoreCase);
+        /// <summary>Nur eigene Geräte in Bastion. Gibt es den Namen mehrfach, zählt der eigene Standort.</summary>
+        public KnownDevice? ByName(string name, Guid? site) => _names[name.Split('.')[0]].FirstOrDefault(d => d.Site == site) ?? (_names[name.Split('.')[0]].Select(d => d.Id).Distinct().Count() == 1 ? _names[name.Split('.')[0]].First() : null);
         public KnownDevice? ByMac(string mac) => _macs.GetValueOrDefault(mac);
         /// <summary>Dieselbe Adresse gibt es an jedem Standort, deshalb zählt zuerst der eigene.</summary>
         public KnownDevice? ByIp(string ip, Guid? site) => _ips[ip].FirstOrDefault(d => d.Site == site) ?? (_ips[ip].Select(d => d.Site).Distinct().Count() == 1 ? _ips[ip].First() : null);

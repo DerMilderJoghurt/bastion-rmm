@@ -21,4 +21,7 @@ try {
     }
     Write-Host 'Fertig. Klicke in Bastion am Geraet auf den gewuenschten Punkt im Menue "VPN".'
 }
-finally { Remove-Item -Recurse -Force -Path $bastionDir -ErrorAction SilentlyContinue }
+finally {
+    # Nicht mit Remove-Item: Steht in TEMP ein kurzer Name wie ERIKA~1.BEI, bricht es in Windows PowerShell 5.1 ab, auch mit "SilentlyContinue".
+    foreach ($bastionTry in 1..3) { try { [IO.Directory]::Delete($bastionDir, $true); break } catch { Start-Sleep -Milliseconds 300 } }
+}

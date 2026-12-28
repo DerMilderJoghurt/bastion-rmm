@@ -21,7 +21,13 @@ internal sealed record BackupMore(long? Processed = null, long? Read = null, lon
 /// <param name="Id">Kennung im Programm, null = unbekannt.</param>
 /// <param name="Type">Womit das Programm ihn startet.</param>
 /// <param name="Modes">Mögliche Arten zu starten, durch Leerzeichen getrennt, leer = lässt sich nicht starten.</param>
-internal sealed record BackupJob(string Product, string? Id, string Name, string? Kind, string Type, string Modes, IReadOnlyList<BackupRun> Runs, DateTimeOffset? Next = null, string? Target = null, string? Note = null, bool Enabled = true, string? Problem = null);
+/// <param name="Stops">Mögliche Arten abzubrechen, siehe <see cref="BackupAreas.StopSoft"/>.</param>
+/// <param name="Locked">Warum sich der Auftrag nicht starten lässt.</param>
+/// <param name="Outcome">Letztes Ergebnis bei Programmen, die keine Läufe mit Uhrzeit nennen.</param>
+/// <param name="Busy">Läuft gerade, ohne dass der Beginn bekannt ist.</param>
+/// <param name="Fault">Woran die Abfrage gescheitert ist, siehe <see cref="BackupAreas.FaultDenied"/>.</param>
+internal sealed record BackupJob(string Product, string? Id, string Name, string? Kind, string Type, string Modes, IReadOnlyList<BackupRun> Runs, DateTimeOffset? Next = null, string? Target = null, string? Note = null, bool Enabled = true, string? Problem = null,
+    string? Stops = null, string? Locked = null, string? Failed = null, string? Fault = null, string? Version = null, string? About = null, string? Outcome = null, bool Busy = false);
 
 /// <summary>Angaben zu einem Lauf in die Form von Bastion bringen.</summary>
 internal static partial class BackupText
@@ -44,8 +50,8 @@ internal static partial class BackupText
 }
 
 /// <summary>
-/// Sicherungen mit Veeam Backup &amp; Replication, Veeam Agent und der Windows-Sicherung (ab 0.79.0). Alles liest das Konto SYSTEM mit seinen eigenen Rechten.
-/// Zugangsdaten fragt und speichert Bastion nicht, auch keine Inhalte der Sicherungen.
+/// Sicherungen mit Veeam Backup &amp; Replication, Veeam Agent und der Windows-Sicherung (ab 0.79.0), dazu Cove, NAKIVO und Acronis (ab 0.102.0). Alles liest das Konto SYSTEM mit seinen eigenen Rechten.
+/// Nur NAKIVO verlangt eine Anmeldung, sie bleibt auf dem Gerät. Inhalte der Sicherungen liest Bastion nie.
 /// </summary>
 [SupportedOSPlatform("windows")]
 internal static class BackupJobs
@@ -61,7 +67,7 @@ internal static class BackupJobs
             if (Ready.Remove(kind, out var known) && DateTime.UtcNow - known.At < TimeSpan.FromMinutes(2)) return known.Rows;
             if (All() is not { } jobs) return null;
             var (list, runs) = (JobRows(jobs), RunRows(jobs));
-            if (jobs.Any(j => j.Runs.Any(r => r.Running))) SystemInventory.Again?.Invoke(BackupAreas.Jobs);
+            if (jobs.Any(j => j.Busy || j.Runs.Any(r => r.Running))) SystemInventory.Again?.Invoke(BackupAreas.Jobs);
             var other = kind == BackupAreas.Jobs ? BackupAreas.Runs : BackupAreas.Jobs;
             Ready[other] = (DateTime.UtcNow, kind == BackupAreas.Jobs ? runs : list);
             return kind == BackupAreas.Jobs ? list : runs;
@@ -72,7 +78,7 @@ internal static class BackupJobs
     public static List<BackupJob>? All()
     {
         var (jobs, found) = (new List<BackupJob>(), false);
-        foreach (var source in new Func<List<BackupJob>?>[] { VeeamServer.Jobs, VeeamAgent.Jobs, WindowsBackup.Jobs })
+        foreach (var source in new Func<List<BackupJob>?>[] { VeeamServer.Jobs, VeeamAgent.Jobs, WindowsBackup.Jobs, CoveBackup.Jobs, NakivoBackup.Jobs, AcronisBackup.Jobs })
             if (source() is { } list) { found = true; jobs.AddRange(list); }
         return found ? jobs : null;
     }
@@ -80,10 +86,11 @@ internal static class BackupJobs
     internal static List<AreaRow> JobRows(IEnumerable<BackupJob> jobs) => jobs.Select(j =>
     {
         var (now, last) = (j.Runs.FirstOrDefault(r => r.Running), j.Runs.FirstOrDefault(r => !r.Running));
-        var (state, tone) = j.Problem is not null ? ("Nicht lesbar", "bad") : now is not null ? (now.Percent is { } p ? $"Läuft, {p} %" : "Läuft", "info") : last is null ? ("Noch kein Lauf", "warn") : Result(last.Result);
+        var (state, tone) = j.Problem is not null ? ("Nicht lesbar", "bad") : now is not null ? (now.Percent is { } p ? $"Läuft, {p} %" : "Läuft", "info") : j.Busy ? ("Läuft", "info") : last is null && j.Outcome is not null ? Result(j.Outcome) : last is null ? ("Noch kein Lauf", "warn") : Result(last.Result);
         return new AreaRow(("title", j.Name), ("product", j.Product), ("kind", j.Kind), ("state", state), ("tone", tone), ("last", last?.End ?? last?.Start), ("mode", last?.Mode), ("duration", last is null ? null : Duration(last)), ("size", last?.Size), ("next", j.Next), ("target", j.Target),
             ("plan", j.Enabled ? null : "Zeitplan ausgeschaltet"), ("note", j.Problem ?? (now is null ? last?.Note : null) ?? j.Note),
-            ("result", last?.Result), ("id", j.Id), ("type", j.Type), ("modes", j.Modes), ("running", now is null ? 0 : 1), ("percent", now?.Percent), ("begun", now?.Start));
+            ("result", last?.Result ?? j.Outcome), ("id", j.Id), ("type", j.Type), ("modes", j.Modes), ("running", now is null && !j.Busy ? 0 : 1), ("percent", now?.Percent), ("begun", now?.Start),
+            ("version", j.Version), ("about", j.About), ("stops", j.Stops), ("locked", j.Locked), ("failed", j.Failed), ("fault", j.Problem is null ? null : j.Fault ?? BackupAreas.FaultOther));
     }).ToList();
 
     internal static List<AreaRow> RunRows(IEnumerable<BackupJob> jobs) => jobs.SelectMany(j => j.Runs.Where(r => !r.Running).Take(BackupAreas.RunsPerJob).Select(r =>
@@ -113,7 +120,7 @@ internal static class BackupJobs
                 var result = Text(r, "result");
                 return new BackupRun(Time(r, "start")!.Value, Time(r, "end"), result switch { "running" => null, "ok" or "warn" or "bad" => result, _ => "unknown" }, Text(r, "mode"), Number(r, "size") is > 0 and var s ? s : null, Number(r, "percent") is >= 0 and <= 100 and var p ? (int)p : null, Text(r, "note"), More(r));
             }).OrderByDescending(r => r.Start).ToList(),
-            Time(e, "next"), Text(e, "target"), Text(e, "note"), Text(e, "enabled") != "0")).ToList();
+            Time(e, "next"), Text(e, "target"), Text(e, "note"), Text(e, "enabled") != "0", Stops: Text(e, "stops"), Version: Text(e, "version"), About: Text(e, "about"))).ToList();
 
         static BackupMore? More(JsonElement r)
         {
@@ -133,6 +140,8 @@ internal static class BackupJobs
     {
         var (jobs, loading, errors) = (new List<BackupProgress>(), false, new List<string>());
         if (VeeamAgent.Installed) jobs.AddRange(VeeamAgent.Running());
+        foreach (var running in new Func<List<BackupProgress>>[] { CoveBackup.Running, NakivoBackup.Running, AcronisBackup.Running })
+            try { jobs.AddRange(running()); } catch (Exception ex) when (ex is InvalidOperationException or TimeoutException) { errors.Add(ex.Message); }
         foreach (var (there, watcher) in new[] { (VeeamServer.Installed, VeeamServer.Watcher), (WindowsBackup.HasServerBackup, WindowsBackup.Watcher) })
         {
             if (!there) continue;

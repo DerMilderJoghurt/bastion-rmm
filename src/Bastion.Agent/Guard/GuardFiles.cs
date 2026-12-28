@@ -39,10 +39,10 @@ public sealed class GuardFiles(string dataDirectory)
     public bool Updating => File.Exists(Path.Combine(dataDirectory, "update", "probation.json"));
 
     public GuardPause? Pause(DateTimeOffset now) => Read<GuardPause>(PauseFile) is { } p && (p.Until is not { } until || until > now) ? p : null;
-    public void SetPause(GuardPause? pause) { if (pause is null) File.Delete(PauseFile); else Write(PauseFile, pause); }
+    public void SetPause(GuardPause? pause) { if (pause is null) Forget(PauseFile); else Write(PauseFile, pause); }
 
     public GuardEnd? End => Read<GuardEnd>(EndFile);
-    public void SetEnd(string? why) { if (why is null) File.Delete(EndFile); else Write(EndFile, new GuardEnd(DateTimeOffset.UtcNow, why)); }
+    public void SetEnd(string? why) { if (why is null) Forget(EndFile); else Write(EndFile, new GuardEnd(DateTimeOffset.UtcNow, why)); }
 
     public GuardAlive? Alive => Read<GuardAlive>(AliveFile);
     public void SetAlive(long beat) => Write(AliveFile, new GuardAlive(Environment.ProcessId, beat, DateTimeOffset.UtcNow));
@@ -88,6 +88,9 @@ public sealed class GuardFiles(string dataDirectory)
         try { return File.Exists(path) ? JsonSerializer.Deserialize<T>(File.ReadAllText(path)) : null; }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { return null; }
     }
+
+    /// <summary>Bei der ersten Installation gibt es den Ordner noch nicht, dann wirft File.Delete einen Fehler.</summary>
+    private static void Forget(string file) { if (File.Exists(file)) File.Delete(file); }
 
     private void Write<T>(string path, T value)
     {

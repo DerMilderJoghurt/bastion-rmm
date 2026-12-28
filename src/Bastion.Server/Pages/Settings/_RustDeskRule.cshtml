@@ -20,7 +20,7 @@
         <header><div><h2>Zugriff</h2><span class="explain"><p><b>Mit Abfrage:</b> Jemand am Gerät muss jede Verbindung erlauben, ist niemand da, gibt es keinen Zugriff.</p><p><b>Unbeaufsichtigt:</b> Bastion hinterlegt je Gerät ein eigenes Passwort, die Verbindung steht sofort.</p><p>Für ein einzelnes Gerät lässt sich das auf seiner Seite ändern.</p></span></div></header>
         @if (ViewData["Switch"] is true)
         {
-            <label class="ui-switch"><span><strong>Zugriff wie bei der Fernwartung</strong><span class="explain">„Mit Abfrage“ oder „Unbeaufsichtigt“ kommt dann überall aus <a href="/settings/remote">Einstellungen → „Fernwartung“</a>. Fragen und Wartezeit bestimmt weiter RustDesk selbst.</span><span class="muted fine">Gilt dann überall, auch je Kunde, Standort, Gerät und Zuweisung</span></span>
+            <label class="ui-switch"><span><strong>Zugriff wie bei der Fernwartung</strong><span class="explain">„Mit Abfrage“ oder „Unbeaufsichtigt“ kommt dann überall aus <a data-link-need="@Bastion.Server.Users.Permissions.SettingsRemoteView" href="/settings/remote">Einstellungen → „Fernwartung“</a>. Fragen und Wartezeit bestimmt weiter RustDesk selbst.</span><span class="muted fine">Gilt dann überall, auch je Kunde, Standort, Gerät und Zuweisung</span></span>
             <span class="asg-switch"><input type="checkbox" role="switch" name="sameAsRemote" value="true" checked="@same" data-rd-sync /><span class="asg-switch-track"></span></span></label>
         }
         <label class="limit-row"><span><strong>Workstations und Macs</strong></span>

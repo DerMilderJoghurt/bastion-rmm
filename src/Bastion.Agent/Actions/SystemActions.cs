@@ -20,10 +20,12 @@ public static class SystemActions
             {
                 AgentActions.SystemShares => await Task.Run(() => ShareActions.Run(op, data, by)),
                 AgentActions.SystemPrinters => await PrinterActions.RunAsync(op, data),
+                AgentActions.SystemCertificates => await Task.Run(() => CertificateActions.Run(op, data, by)),
                 "sys.profiles" => await Task.Run(() => ProfileActions.Run(op, data)),
                 BackupAreas.Jobs => await BackupActions.RunAsync(op, data),
                 BackupAreas.Space when OperatingSystem.IsWindows() => await VeeamSpace.RunAsync(op, data),
                 DefenderExclusions.Area when OperatingSystem.IsWindows() => await DefenderActions.RunAsync(op, data),
+                AvArea.Area => await AntivirusActions.RunAsync(op, data, by),
                 DefaultApps.Area => await DefaultAppsActions.RunAsync(op, data),
                 PowerRules.Area => await Task.Run(() => PowerActions.Run(op, data)),
                 "sys.cron" => await CronActions.RunAsync(op, data, by),

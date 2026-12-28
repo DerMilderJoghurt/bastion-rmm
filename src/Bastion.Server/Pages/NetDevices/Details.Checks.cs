@@ -31,10 +31,10 @@ public sealed partial class DetailsModel
     private async Task LoadChecksAsync(EffectiveAccess access, CancellationToken ct)
     {
         MonitorSince = Link.Monitor is not null && !Link.MonitorOnline ? Device.Monitor!.LastSeenUtc : null;
-        (CanChecks, CanEditChecks) = (access.Has(Permissions.ChecksView, Device.CustomerId), access.Has(Permissions.ChecksEdit, Device.CustomerId));
+        (CanChecks, CanEditChecks) = (access.Has(Permissions.ChecksView, Device.CustomerId), access.Has(Permissions.Any.ChecksEdit, Device.CustomerId));
         if (Device.Ping && CheckService.Supports(Device.Monitor?.AgentVersion) && await db.Checks.AsNoTracking().FirstOrDefaultAsync(c => c.NetworkDeviceId == Device.Id && c.Auto && c.Enabled, ct) is { } ping) PingEvery = CheckService.Every(ping);
         if (CanChecks)
-            ChecksJson = Texts.Json(new { plans = Checks.Sensors.Plans, zone = ZoneName, sensors = CheckViews.Sensors(Checks, Device.Monitor?.OsPlatform), canEdit = CanEditChecks, canPackages = access.HasGlobal(Permissions.ChecksView), canEditPackages = access.HasGlobal(Permissions.ChecksEdit), supported = Link.Monitor is null || CheckService.Supports(Device.Monitor?.AgentVersion), minAgent = AgentFeatures.ChecksMinVersion,
+            ChecksJson = Texts.Json(new { plans = Checks.Sensors.Plans, zone = ZoneName, sensors = CheckViews.Sensors(Checks, Device.Monitor?.OsPlatform), canEdit = CanEditChecks, canPackages = access.HasGlobal(Permissions.ChecksViewPackages), canEditPackages = access.HasGlobal(Permissions.ChecksEditPackages), supported = Link.Monitor is null || CheckService.Supports(Device.Monitor?.AgentVersion), minAgent = AgentFeatures.ChecksMinVersion,
                 monitor = Link.Monitor is null ? null : new { name = Link.MonitorName }, device = new { id = Device.Id, name = Device.Name, customer = Device.Customer?.Name, address = Device.Host } });
     }
 
@@ -45,7 +45,7 @@ public sealed partial class DetailsModel
         if (await AuthorizeAsync(id, Permissions.ChecksView, false, ct) is { } denied) return denied;
         var all = await CurrentAsync(ct);
         var access = await userAccess.GetAsync(ct);
-        var (packages, assignments) = (access.HasGlobal(Permissions.ChecksView), access.HasGlobal(Permissions.AssignmentsView));
+        var (packages, assignments) = (access.HasGlobal(Permissions.ChecksViewPackages), access.HasGlobal(Permissions.AssignmentsView));
         var states = await CheckService.StatesAsync(db, id, ct);
         var alarms = await Checks.AlarmsAsync(db, id, ct);
         var (online, now) = (all.Monitor is { } m && tracker.IsConnected(m), DateTimeOffset.UtcNow);
@@ -56,8 +56,8 @@ public sealed partial class DetailsModel
     private PackagedChecks Packaged => Service<PackagedChecks>();
     private async Task<PackagedChecks.Place> PlaceAsync(CancellationToken ct) => new(Device.Id, true, Device, CurrentUser, (await CurrentAsync(ct)).Checks, () => PublishAsync(ct));
     private static JsonResult Said(PackagedChecks.Answer a) => Answer(a.Ok, a.Message, a.Extra);
-    private async Task<IActionResult> PackagedAsync(Guid id, Func<PackagedChecks.Place, Task<PackagedChecks.Answer>> act, CancellationToken ct, bool track = false)
-        => await AuthorizeAsync(id, Permissions.ChecksEdit, track, ct) is { } denied ? denied : Said(await act(await PlaceAsync(ct)));
+    private async Task<IActionResult> PackagedAsync(Guid id, string right, Func<PackagedChecks.Place, Task<PackagedChecks.Answer>> act, CancellationToken ct, bool track = false)
+        => await AuthorizeAsync(id, right, track, ct) is { } denied ? denied : Said(await act(await PlaceAsync(ct)));
 
     private static HashSet<Guid> Picked(string? ids) => [.. Assignments.IndexModel.ParseIds(ids)];
     private static string Names(IEnumerable<DeviceCheck> checks) => Short(checks.Select(c => c.Check.Name));
@@ -66,7 +66,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostCheckSaveAsync(Guid id, [FromBody] CheckService.Input input, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.ChecksEdit, false, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.ChecksEditChange, false, ct) is { } denied) return denied;
         if (input is { Detach: true, Id: { } packed }) return Said(await Packaged.DetachAsync(await PlaceAsync(ct), packed, input, ct));
         var now = DateTimeOffset.UtcNow;
         CheckEntity? check, before = null;
@@ -112,7 +112,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostCheckTestAsync(Guid id, [FromBody] CheckService.Input input, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.ChecksEdit, false, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.ChecksEditChange, false, ct) is { } denied) return denied;
         await LinkAsync(ct);
         var check = new CheckEntity { Id = Guid.NewGuid() };
         if (input.Id is { } known && await db.Checks.AnyAsync(c => c.Id == known && c.NetworkDeviceId == id && c.Auto, ct)) input = input with { Settings = new(input.Settings ?? []) { ["address"] = Device.Host } };
@@ -132,7 +132,7 @@ public sealed partial class DetailsModel
     /// <param name="ids">Leer = alle, die eingeschaltet sind.</param>
     public async Task<IActionResult> OnPostCheckRunAsync(Guid id, string? ids, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.ChecksEdit, false, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.ChecksEditRun, false, ct) is { } denied) return denied;
         await LinkAsync(ct);
         var (all, wanted) = ((await CurrentAsync(ct)).Checks, Picked(ids));
         var asked = all.Where(c => wanted.Count == 0 || wanted.Contains(c.Check.Id)).ToList();
@@ -153,25 +153,25 @@ public sealed partial class DetailsModel
         return Answer(true, results.Count == 1 ? $"{chosen[0].Check.Name}: {Texts.Say(text)}" : text, new { status });
     }
 
-    public Task<IActionResult> OnPostCheckToggleAsync(Guid id, string? ids, bool on, CancellationToken ct) => PackagedAsync(id, at => Packaged.ToggleAsync(at, Picked(ids), on, ct), ct);
+    public Task<IActionResult> OnPostCheckToggleAsync(Guid id, string? ids, bool on, CancellationToken ct) => PackagedAsync(id, Permissions.ChecksEditSwitch, at => Packaged.ToggleAsync(at, Picked(ids), on, ct), ct);
 
     /// <summary>Geht der automatische Ping-Check, geht der Haken „Ping“ mit. Sonst käme er beim nächsten Speichern wieder.</summary>
-    public Task<IActionResult> OnPostCheckDeleteAsync(Guid id, string? ids, CancellationToken ct) => PackagedAsync(id, at =>
+    public Task<IActionResult> OnPostCheckDeleteAsync(Guid id, string? ids, CancellationToken ct) => PackagedAsync(id, Permissions.ChecksEditDelete, at =>
     {
         // Gespeichert wird der Haken zusammen mit dem Rest.
         if (at.All.Any(c => c.Check.Auto && Picked(ids).Contains(c.Check.Id))) (Device.Ping, Device.PingMs) = (false, null);
         return Packaged.DeleteAsync(at, Picked(ids), ct);
     }, ct, track: true);
 
-    public Task<IActionResult> OnPostCheckDetachAsync(Guid id, Guid check, CancellationToken ct) => PackagedAsync(id, at => Packaged.DetachAsync(at, check, null, ct), ct);
-    public Task<IActionResult> OnPostCheckAttachAsync(Guid id, Guid check, CancellationToken ct) => PackagedAsync(id, at => Packaged.AttachAsync(at, check, ct), ct);
+    public Task<IActionResult> OnPostCheckDetachAsync(Guid id, Guid check, CancellationToken ct) => PackagedAsync(id, Permissions.ChecksEditChange, at => Packaged.DetachAsync(at, check, null, ct), ct);
+    public Task<IActionResult> OnPostCheckAttachAsync(Guid id, Guid check, CancellationToken ct) => PackagedAsync(id, Permissions.ChecksEditChange, at => Packaged.AttachAsync(at, check, ct), ct);
     /// <param name="certificate">Der neue Fingerabdruck, leer = das gemerkte vergessen.</param>
-    public Task<IActionResult> OnPostCheckCertificateAsync(Guid id, Guid check, string? certificate, CancellationToken ct) => PackagedAsync(id, at => Packaged.CertificateAsync(at, check, certificate, ct), ct);
+    public Task<IActionResult> OnPostCheckCertificateAsync(Guid id, Guid check, string? certificate, CancellationToken ct) => PackagedAsync(id, Permissions.ChecksEditChange, at => Packaged.CertificateAsync(at, check, certificate, ct), ct);
     public async Task<IActionResult> OnGetCheckAttachAsync(Guid id, Guid check, CancellationToken ct)
-        => await AuthorizeAsync(id, Permissions.ChecksEdit, false, ct) is { } denied ? denied : new JsonResult(await Packaged.PreviewAsync(await PlaceAsync(ct), check, ct));
+        => await AuthorizeAsync(id, Permissions.ChecksEditChange, false, ct) is { } denied ? denied : new JsonResult(await Packaged.PreviewAsync(await PlaceAsync(ct), check, ct));
 
-    private async Task<IActionResult?> NoPackagesAsync(Guid id, CancellationToken ct) => await AuthorizeAsync(id, Permissions.ChecksEdit, false, ct)
-        ?? ((await userAccess.GetAsync(ct)).HasGlobal(Permissions.ChecksEdit) ? null : Answer(false, "Dafür brauchst du das Recht „Checks ändern und ausführen“ für alle Kunden."));
+    private async Task<IActionResult?> NoPackagesAsync(Guid id, CancellationToken ct) => await AuthorizeAsync(id, Permissions.ChecksEditPackages, false, ct)
+        ?? ((await userAccess.GetAsync(ct)).HasGlobal(Permissions.ChecksEditPackages) ? null : Answer(false, $"Dafür brauchst du das Recht „{Permissions.LabelOf(Permissions.ChecksEditPackages)}“ für alle Kunden."));
     public async Task<IActionResult> OnGetCheckInPackageAsync(Guid id, Guid check, CancellationToken ct) => await NoPackagesAsync(id, ct) ?? new JsonResult(await Packaged.InPackageAsync(await PlaceAsync(ct), check, ct));
     public async Task<IActionResult> OnPostCheckInPackageAsync(Guid id, [FromBody] CheckService.Input input, CancellationToken ct) => await NoPackagesAsync(id, ct) ?? Said(await Packaged.SaveInPackageAsync(await PlaceAsync(ct), input, ct));
 
@@ -181,7 +181,7 @@ public sealed partial class DetailsModel
         => await AuthorizeAsync(id, Permissions.ChecksView, false, ct) is { } denied ? denied : CheckViews.Trash(await CheckTrash.ReadAsync(db, Checks, id, (await CurrentAsync(ct)).Checks, ct));
 
     /// <summary>Kommt der automatische Ping-Check zurück, ist auch der Haken „Ping“ wieder da.</summary>
-    public Task<IActionResult> OnPostCheckRestoreAsync(Guid id, string? ids, CancellationToken ct) => PackagedAsync(id, at => Packaged.RestoreAsync(at, Picked(ids), async own =>
+    public Task<IActionResult> OnPostCheckRestoreAsync(Guid id, string? ids, CancellationToken ct) => PackagedAsync(id, Permissions.ChecksEditDelete, at => Packaged.RestoreAsync(at, Picked(ids), async own =>
     {
         if (own.Any(c => c.Auto)) { Device.Ping = true; await db.SaveChangesAsync(ct); }
         // Die Adresse kann sich inzwischen geändert haben.
@@ -190,7 +190,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostCheckPurgeAsync(Guid id, string? ids, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.ChecksEdit, false, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.ChecksEditDelete, false, ct) is { } denied) return denied;
         var wanted = Picked(ids);
         var names = await CheckTrash.Of(db, id).Where(c => wanted.Contains(c.Id)).OrderBy(c => c.Name).Select(c => c.Name).ToListAsync(ct);
         if (names.Count == 0) return Answer(false, "Diesen Check gibt es nicht mehr.");

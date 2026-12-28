@@ -23,7 +23,7 @@
         const r = post
             ? await fetch(url, { method: 'POST', headers: { RequestVerificationToken: document.querySelector('input[name="__RequestVerificationToken"]').value }, body: values })
             : await fetch(`${url}&${values}`, { cache: 'no-store', headers: { Accept: 'application/json' } });
-        if (!r.ok || r.redirected) throw new Error(r.status === 403 ? 'Keine Berechtigung.' : `Fehler ${r.status}`);
+        if (!r.ok || r.redirected) throw new Error(r.status === 403 ? window.bastionDenied() : `Fehler ${r.status}`);
         return r.json();
     }
 
@@ -69,14 +69,14 @@
     const drifted = n => n ? el('span', 'badge warn', many(n, 'Abweichung', 'Abweichungen')) : el('span', 'muted', '–');
     /** Mitglieder mit „Entfernen“ und „Hinzufügen“, d = { id, name, platform, online } */
     function memberEditor(g, d, changed) {
-        const list = memberList(g, m => m.sid && button('Entfernen', 'small danger', async b => {
+        const list = memberList(g, m => m.sid && window.bastionMay('localgroups.manage.members') && button('Entfernen', 'small danger', async b => {
             const admin = g.sid === Admins || ['sudo', 'wheel', 'admin'].includes(g.title);
             if (!await window.bastionConfirm(`${m.name} aus „${g.title}“ auf ${d.name} entfernen?${admin ? ' Das Konto verliert damit die Admin-Rechte.' : ''} Wer gerade angemeldet ist, behält seine Rechte bis zur nächsten Anmeldung.`, { title: 'Aus der Gruppe entfernen', ok: 'Entfernen', danger: true })) return;
             b.disabled = true;
             if (await sendMember({ device: d.id, group: g.sid, sid: m.sid })) changed(); else b.disabled = false;
         }));
-        const add = button('Hinzufügen …', 'small secondary', () => addMembers(g, d, changed));
-        return el('div', null, list, el('div', 'lg-add', add, g.own && button('Gruppe bearbeiten …', 'small secondary', () => editGroup(g, d, changed)), g.own && button('Gruppe löschen', 'small danger', () => deleteGroup(g, d, changed))));
+        const mine = window.bastionMay('localgroups.manage.members'), add = mine && button('Hinzufügen …', 'small secondary', () => addMembers(g, d, changed));
+        return el('div', null, list, el('div', 'lg-add', add, mine && g.own && button('Gruppe bearbeiten …', 'small secondary', () => editGroup(g, d, changed)), mine && g.own && button('Gruppe löschen', 'small danger', () => deleteGroup(g, d, changed))));
     }
     /** Neue Gruppe oder vorhandene ändern (ab 0.71.0), g = null legt an. */
     async function editGroup(g, d, changed) {
@@ -175,8 +175,8 @@
         const onlyDrift = choice('Nur Abweichungen', 'drift');
         views.append(choice('Leere ausblenden', 'empty'), onlyDrift);
         const check = button('Jetzt prüfen', 'secondary small', async b => { b.disabled = true; try { const r = await call('Check', { device: id }, true); window.bastionToast(r.message, r.ok ? 'ok' : 'warn'); } catch (e) { failed(e); } load(); });
-        const rule = button('Regel …', 'secondary small', () => rules('device:' + id, d.name));
-        const create = button('Neue Gruppe …', 'small', () => editGroup(null, { id, name: d.name, platform: d.platform, online: d.online && !d.old }, load));
+        const rule = window.bastionNeed('localgroups.manage.rules', button('Regel …', 'secondary small', () => rules('device:' + id, d.name)));
+        const create = window.bastionNeed('localgroups.manage.members', button('Neue Gruppe …', 'small', () => editGroup(null, { id, name: d.name, platform: d.platform, online: d.online && !d.old }, load)));
         function draw() {
             const text = stateText(d), windows = d.platform === 'windows', from = d.from[0].toUpperCase() + d.from.slice(1);
             info.replaceChildren(text ? '' : [windows ? d.on ? `Regel: ${d.mode}, ${from}.` : `Keine Regel (${d.from}), Bastion ändert hier nichts.` : 'Regeln für Gruppen gibt es nur unter Windows.', waitText(d) ? waitText(d) + '.' : `${d.on ? 'Geprüft' : 'Gelesen'}: ${stamp(d.at)}`].join(' '));

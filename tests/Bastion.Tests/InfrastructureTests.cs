@@ -26,16 +26,20 @@ public class InfrastructureTests
         // Die Gruppen des Menüs stehen zusammen und in ihrer Reihenfolge.
         Assert.Equal(SystemAreas.Groups, InfraSection.All.Select(s => s.Group).Distinct());
         // Alles, was aus dem Reiter „System“ kommt, braucht dessen Recht.
-        Assert.All(InfraSection.All.Where(s => s.Area is not null), s => Assert.Equal(Permissions.ServicesView, s.Permission));
+        Assert.All(InfraSection.All.Where(s => s.Area is not null), s => Assert.Equal("services.view", Permissions.Find(s.Permission)!.Old));
         string[] always = ["hardware", "support", "age", "network"];
         string[] With(string key) => [.. always.Append(key).Order()];
-        string[] Sorted(params string[] permissions) => [.. Visible(Access([Permissions.DevicesView, .. permissions])).Order()];
+        string[] Sorted(params string[] permissions) => [.. Visible(Access([Permissions.DevicesViewInventory, Permissions.DevicesViewHardware, Permissions.DevicesViewAge, Permissions.DevicesViewNetwork, .. permissions])).Order()];
         Assert.Equal(always.Order(), Sorted());
         Assert.Equal(With("software"), Sorted(Permissions.SoftwareView));
-        Assert.Equal(With("bitlocker"), Sorted(Permissions.BitLockerView));
-        Assert.Equal(With("passwords"), Sorted(Permissions.AdminPasswordsView));
+        Assert.Equal(With("bitlocker"), Sorted(Permissions.BitLockerViewList));
+        Assert.Equal(With("passwords"), Sorted(Permissions.AdminPasswordsViewCurrent));
         Assert.Equal(With("rustdesk"), Sorted(Permissions.RustDeskPasswords));
         Assert.Empty(Visible(EffectiveAccess.None));
+        // Jeder Bereich hat sein eigenes Recht, und ohne das für das Inventar geht keiner.
+        Assert.Contains("age", Visible(Access(Permissions.DevicesViewInventory, Permissions.DevicesViewAge)));
+        Assert.DoesNotContain("network", Visible(Access(Permissions.DevicesViewInventory, Permissions.DevicesViewAge)));
+        Assert.Empty(Visible(Access(Permissions.SoftwareView)));
         Assert.Null(InfraSection.Find("terminals"));
     }
 

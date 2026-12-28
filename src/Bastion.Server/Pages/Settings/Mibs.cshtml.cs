@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Hochgeladene MIB-Dateien, aus denen die Namen der SNMP-Werte kommen (ab 0.70.4).</summary>
-[RequirePermission(Permissions.SettingsManage, global: true), RequestSizeLimit(MibLibrary.MaxRequest), RequestFormLimits(MultipartBodyLengthLimit = MibLibrary.MaxRequest)]
+[RequirePermission(Permissions.SettingsMibsView, global: true, Change = Permissions.SettingsMibs), RequestSizeLimit(MibLibrary.MaxRequest), RequestFormLimits(MultipartBodyLengthLimit = MibLibrary.MaxRequest)]
 public sealed class MibsModel(BastionDbContext db, MibLibrary mibs, AuditLog audit) : PageModel
 {
     private const string Target = "SNMP-MIBs";

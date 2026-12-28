@@ -3,6 +3,7 @@ using Bastion.Server.Data;
 using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Pages.Devices;
 
@@ -12,11 +13,15 @@ public sealed class EventsModel(BastionDbContext db, UserAccess userAccess, Agen
 {
     /// <summary>Sitzung im Reiter „Zeiten“, das Fenster meldet sich dafür regelmäßig.</summary>
     public Guid WorkId { get; private set; }
+    /// <summary>Die wichtigsten Ereignisse stehen auch im Inventar (Reiter „System“). Dorthin führt das Fenster, wenn das Gerät nicht antwortet (ab 0.106.0).</summary>
+    public string? SavedUrl { get; private set; }
 
     public async Task<IActionResult> OnGetAsync(Guid id, CancellationToken ct)
     {
         if (await AuthorizeAsync(id, Permissions.EventsView, ct) is { } denied) return denied;
         await audit.WriteAsync("events.view", Device, "", ct);
+        if (Windows && await HasAsync(Permissions.ServicesView, ct) && await Db.AgentSnapshots.AsNoTracking().AnyAsync(s => s.AgentId == id && s.Kind == AgentActions.SystemEvents, ct))
+            SavedUrl = $"/devices/{id}?tab=system#{Bastion.Server.Infrastructure.SystemMenu.All.First(a => a.Kind == AgentActions.SystemEvents).Key}";
         if (Windows) WorkId = await times.OpenWindowAsync(WorkTypes.Events, Device, UserAccess.GetUserId(User), User.Identity?.Name ?? "");
         return Page();
     }

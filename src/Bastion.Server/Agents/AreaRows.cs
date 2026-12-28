@@ -57,6 +57,9 @@ public static class AreaRows
         return JsonSerializer.Serialize(Read(now).Select(With).Concat(before.Values).DistinctBy(Key).Where(r => r.GetValueOrDefault("start") is long start && start >= since).OrderByDescending(r => (long)r["start"]).Take(BackupAreas.KeepRuns).Select(Lean), JsonSerializerOptions.Web);
     }
 
+    /// <summary>Steht in diesem Bereich überhaupt etwas?</summary>
+    public static bool Any(string? json) => json is { Length: > 2 } && Read(json).Any();
+
     private static readonly string[] Kept = ["end", "processed", "read", "sent", "speed", "neck", "target", "version", BackupAreas.Objects, BackupAreas.Log];
 
     /// <summary>

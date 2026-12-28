@@ -12,7 +12,7 @@ namespace Bastion.Agent.Actions;
 /// die Weboberfläche fragt den Stand ab (<see cref="AgentActions.Updates"/>). Windows über die Windows-Update-API
 /// (COM, per PowerShell), Linux über apt bzw. dnf, sonst (zypper, pacman, Homebrew) über UnixPackages.
 /// </summary>
-public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuffer? log = null)
+public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuffer? log = null, OwnPackageOrders? own = null)
 {
     private readonly object _gate = new();
     private DateTimeOffset? _scanned;
@@ -78,7 +78,8 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
                 {
                     _installs = new InstallJobs(logger, Path.Combine(AgentPaths.DefaultDataDirectory(), "install-queue.json"))
                     {
-                        Completed = Complete, Upgraded = (id, name, error) => Track(id, name, error), Execute = ExecuteAsync,
+                        Completed = Complete, Upgraded = (id, name, error) => Track(id, name, error), Execute = ExecuteAsync, OwnFiles = own, RestartNeeded = id => _reboots[id] = true,
+                        Prepare = job => Care.PrepareAsync(job.Manager, job.Op != "appuninstall", job.Output),
                         // Erst wenn alles abgearbeitet ist, lohnt sich der Blick auf den neuen Stand.
                         Finished = () => { string op; lock (_gate) (op, _next) = (_next ?? "appscan", null); Scan(op, again: true); return Task.CompletedTask; },
                     };
@@ -227,7 +228,7 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
                 if (AppManagers.SplitArguments(extra) is null) return new AgentActionResult(false, "Die weiteren Parameter enthalten unerlaubte Zeichen (& | < > ^ % !) oder ein offenes Anführungszeichen.");
                 var mode = op == Reinstall.Op ? args.GetValueOrDefault("mode") ?? Reinstall.Over : null;
                 if (mode is not null && !Reinstall.Allows(id, mode)) return new AgentActionResult(false, "So lässt sich dieses Programm nicht neu installieren.");
-                return Queued(Installs.Enqueue(op, id, name, op == Reinstall.Op ? null : version, asUser, op == Reinstall.Op ? null : extra, mode));
+                return Queued(Installs.Enqueue(op, id, name, op == Reinstall.Op ? null : version, asUser, op == Reinstall.Op ? null : extra, mode, args));
             }
             if (op != "appscan") return Queued(Installs.Enqueue(op, op switch { "wingetinstall" => "winget", "brewinstall" => "Homebrew", "flathubinstall" => "Flathub", _ => source!.Manifest.Name }, args));
             lock (_gate) if (_scan is not null) return new AgentActionResult(false, "Es wird gerade nach Updates gesucht.");
@@ -285,6 +286,14 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
     {
         var (refusal, name) = await SoftwareActions.CheckUninstallAsync(args);
         return refusal ?? Queued(Installs.Enqueue("uninstall", name, args.Where(a => a.Key is "id" or "with").ToDictionary()));
+    }
+
+    /// <summary>Auftrag für ein eigenes Paket (ab 0.98.0).</summary>
+    public AgentActionResult OwnPackage(IReadOnlyDictionary<string, string> args)
+    {
+        if (own is null || !OperatingSystem.IsWindows()) return new(false, "Eigene Pakete gibt es bisher nur unter Windows.");
+        var (order, refusal) = own.Read(args);
+        return order is null ? new(false, refusal ?? "Diesen Auftrag versteht der Agent nicht.") : Queued(Installs.Enqueue(order, args));
     }
 
     /// <summary>Nach dem Start: Was noch wartete, geht weiter.</summary>
@@ -728,15 +737,22 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
         lock (_gate) if (PackageSources.Active.Count > 0) (_matches, _matchNotes) = (matches.Where(m => PackageSources.Find(m.Source) is not null).DistinctBy(m => m.App).ToList(), notes);
     }
 
+    private SourceCare? _care;
+    /// <summary>Richtet weitere Paketverwaltungen vor einem Auftrag ein und hält sie aktuell (ab 0.96.1).</summary>
+    private SourceCare Care => _care ??= new(logger, PackageSources.Find, FailedLately, (id, output) => AppManagers.UpgradeAsync(id, output), (id, name, error) => Track(id, name, error));
+
+    /// <summary>Ein Fehlschlag wird frühestens nach einem Tag wiederholt.</summary>
+    private bool FailedLately(string id) => _failures.List().Any(f => f.Id.Equals(id, StringComparison.OrdinalIgnoreCase) && f.Date > DateTimeOffset.UtcNow.AddDays(-1));
+
     private async Task UpdateSourceAsync(PackageSource source)
     {
         AppVersionDto? outdated;
         lock (_gate) outdated = _apps.FirstOrDefault(a => a.Source == source.Id && a.Available is { Length: > 0 } && source.IsSelf(a.Id));
         if (outdated is null) return;
         var id = $"{source.Id}:{outdated.Id}";
-        // Während einer Installation ist die Paketverwaltung womöglich in Benutzung. Ein Fehlschlag wird frühestens nach einem Tag wiederholt.
-        if (_failures.List().Any(f => f.Id.Equals(id, StringComparison.OrdinalIgnoreCase) && f.Date > DateTimeOffset.UtcNow.AddDays(-1))) return;
+        if (FailedLately(id)) return;
         string? error = null;
+        // Während einer Installation ist die Paketverwaltung womöglich in Benutzung.
         if (!await Installs.TryAloneAsync(async () =>
         {
             Progress(80, $"{source.Manifest.Name} wird aktualisiert …");
@@ -834,12 +850,14 @@ public sealed partial class UpdateManager(ILogger<UpdateManager> logger, LogBuff
 
     private string SourceOf(string id) => id.Contains(':') ? id.Split(':')[0] : id == AppManagers.OfficeId ? "office" : _source ?? "windows";
 
-    private Task<string?> Upgrade(string id) => AppManagers.UpgradeAsync(id, _output, (code, log) => _installer = (code, log ?? _installer.Log));
+    private async Task<string?> Upgrade(string id)
+        => await Care.PrepareAsync(id.Split(':')[0], true, _output) ?? await AppManagers.UpgradeAsync(id, _output, (code, log) => _installer = (code, log ?? _installer.Log));
 
     private async Task<string?> TakeoverAsync(PackageSource source, string package)
     {
         List<AppVersionDto> apps;
         lock (_gate) apps = _apps;
+        if (await Care.PrepareAsync(source.Id, true, _output) is { } missing) return missing;
         source.Attach(_output, text => { Progress(0, text); _output.Line(text); });
         return await source.AdoptAsync(package, apps);
     }

@@ -1,0 +1,21 @@
+@inherits TextView<TModel>
+@inject Bastion.Server.Users.UserAccess Access
+@using Bastion.Server.Users
+@{
+    // Punkte unter „Sicherheit“ (ab 0.100.0), nur wenn es mehr als einen gibt.
+    var access = await Access.GetAsync(Context.RequestAborted);
+    var items = new[]
+    {
+        (Url: "/security", Title: "Schwachstellen", Icon: "M12 4l9 16H3zM12 10v4M12 17h.01", Show: access.HasAny(Permissions.VulnerabilitiesView)),
+        (Url: "/security/defender", Title: "Windows Defender", Icon: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM8.5 12l2.5 2.5 4.5-5", Show: access.HasAny(Permissions.ServicesViewDefender)),
+    }.Where(i => i.Show).ToList();
+}
+@if (items.Count > 1)
+{
+    <nav class="admin-nav card sec-nav" aria-label="Sicherheit">
+        @foreach (var i in items)
+        {
+            <a href="@i.Url" class="@(Context.Request.Path.Value!.Equals(i.Url, StringComparison.OrdinalIgnoreCase) ? "active" : null)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@i.Icon" /></svg> @i.Title</a>
+        }
+    </nav>
+}

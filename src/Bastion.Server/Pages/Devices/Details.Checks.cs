@@ -26,11 +26,11 @@ public sealed partial class DetailsModel
 
     private async Task LoadChecksAsync(AgentEntity agent, EffectiveAccess access, CancellationToken ct)
     {
-        (CanChecks, CanEditChecks) = (access.Has(Permissions.ChecksView, agent.Site?.CustomerId), access.Has(Permissions.ChecksEdit, agent.Site?.CustomerId));
+        (CanChecks, CanEditChecks) = (access.Has(Permissions.ChecksView, agent.Site?.CustomerId), access.Has(Permissions.Any.ChecksEdit, agent.Site?.CustomerId));
         if (!CanChecks) return;
         ChecksDot = CheckService.DotOf(await Checks.ForAsync(db, agent.Id, ct), await CheckService.StatesAsync(db, agent.Id, ct), await Checks.AlarmsAsync(db, agent.Id, ct), DateTimeOffset.UtcNow);
         if (Tab == "checks")
-            ChecksJson = Texts.Json(new { plans = Checks.Sensors.Plans, zone = zones.For(agent).Label, sensors = CheckViews.Sensors(Checks, agent.OsPlatform), canEdit = CanEditChecks, canPackages = access.HasGlobal(Permissions.ChecksView), canEditPackages = access.HasGlobal(Permissions.ChecksEdit), supported = CheckService.Supports(agent.AgentVersion), minAgent = AgentFeatures.ChecksMinVersion, device = new { id = agent.Id, name = agent.Hostname, customer = agent.Site?.Customer?.Name } });
+            ChecksJson = Texts.Json(new { plans = Checks.Sensors.Plans, zone = zones.For(agent).Label, sensors = CheckViews.Sensors(Checks, agent.OsPlatform), canEdit = CanEditChecks, canPackages = access.HasGlobal(Permissions.ChecksViewPackages), canEditPackages = access.HasGlobal(Permissions.ChecksEditPackages), supported = CheckService.Supports(agent.AgentVersion), minAgent = AgentFeatures.ChecksMinVersion, device = new { id = agent.Id, name = agent.Hostname, customer = agent.Site?.Customer?.Name } });
     }
 
     public async Task<IActionResult> OnGetChecksAsync(Guid id, CancellationToken ct)
@@ -40,7 +40,7 @@ public sealed partial class DetailsModel
         var all = await Checks.ForAsync(db, id, ct);
         var states = await CheckService.StatesAsync(db, id, ct);
         var alarms = await Checks.AlarmsAsync(db, id, ct);
-        var packages = (await userAccess.GetAsync(ct)).HasGlobal(Permissions.ChecksView);
+        var packages = (await userAccess.GetAsync(ct)).HasGlobal(Permissions.ChecksViewPackages);
         var assignments = (await userAccess.GetAsync(ct)).HasGlobal(Permissions.AssignmentsView);
         var now = DateTimeOffset.UtcNow;
         return new JsonResult(new
@@ -62,9 +62,9 @@ public sealed partial class DetailsModel
     private PackagedChecks.Place PlaceOf(AgentEntity agent, IReadOnlyList<DeviceCheck> all, CancellationToken ct) => new(agent.Id, false, agent, CurrentUser, all, () => Checks.RefreshAsync(db, db.Agents.Where(a => a.Id == agent.Id), ct));
     private static JsonResult Said(PackagedChecks.Answer a) => Answer(a.Ok, a.Message, a.Extra);
 
-    private async Task<IActionResult> PackagedAsync(Guid id, Func<PackagedChecks.Place, Task<PackagedChecks.Answer>> act, CancellationToken ct)
+    private async Task<IActionResult> PackagedAsync(Guid id, string right, Func<PackagedChecks.Place, Task<PackagedChecks.Answer>> act, CancellationToken ct)
     {
-        var (agent, all, denied) = await ChecksForAsync(id, Permissions.ChecksEdit, ct);
+        var (agent, all, denied) = await ChecksForAsync(id, right, ct);
         return agent is null ? denied! : Said(await act(PlaceOf(agent, all, ct)));
     }
 
@@ -75,7 +75,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostCheckSaveAsync(Guid id, [FromBody] CheckService.Input input, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.ChecksEdit, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.ChecksEditChange, track: false, ct);
         if (agent is null) return denied!;
         if (input is { Detach: true, Id: { } packed }) return Said(await Packaged.DetachAsync(PlaceOf(agent, await Checks.ForAsync(db, id, ct), ct), packed, input, ct));
         var now = DateTimeOffset.UtcNow;
@@ -109,7 +109,7 @@ public sealed partial class DetailsModel
     /// <summary>Misst einmal mit den Angaben im Dialog, ohne etwas zu speichern.</summary>
     public async Task<IActionResult> OnPostCheckTestAsync(Guid id, [FromBody] CheckService.Input input, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.ChecksEdit, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.ChecksEditChange, track: false, ct);
         if (agent is null) return denied!;
         var check = new CheckEntity { Id = Guid.NewGuid() };
         if (Checks.Fill(check, input with { Name = string.IsNullOrWhiteSpace(input.Name) ? "Test" : input.Name }) is { } problem) return Answer(false, problem);
@@ -120,7 +120,7 @@ public sealed partial class DetailsModel
         }
         if (!CheckService.Supports(agent.AgentVersion)) return Answer(false, $"Dafür braucht das Gerät mindestens Agent {AgentFeatures.ChecksMinVersion}.");
         if (Checks.Sensors.Offer(check.Sensor, id) is not { } offer) return Answer(false, "Diesen Sensor gibt es nicht.");
-        var result = await deviceActions.RunAsync(agent, Permissions.ChecksEdit, AgentActions.Check, new Dictionary<string, string> { ["op"] = "test", ["check"] = JsonSerializer.Serialize(Checks.Describe(new DeviceCheck(check, null, null, null, null) { Certificate = await CheckService.CardAsync(db, input.Id, id, ct) })), ["sensor"] = JsonSerializer.Serialize(offer) },
+        var result = await deviceActions.RunAsync(agent, Permissions.ChecksEditChange, AgentActions.Check, new Dictionary<string, string> { ["op"] = "test", ["check"] = JsonSerializer.Serialize(Checks.Describe(new DeviceCheck(check, null, null, null, null) { Certificate = await CheckService.CardAsync(db, input.Id, id, ct) })), ["sensor"] = JsonSerializer.Serialize(offer) },
             "check.test", $"{Checks.Sensors.Find(check.Sensor)!.Name}: {CheckViews.Subject(Checks.Sensors.Find(check.Sensor), check)}", ct);
         if (!result.Ok || CheckViews.Results(result.Output) is not [var measured, ..]) return Answer(false, result.Ok ? "Antwort des Geräts unlesbar." : result.Message);
         return Answer(true, "", new { status = CheckViews.Status((short)measured.Status), message = CleanText.Of(measured.Message), duration = measured.DurationMs });
@@ -129,7 +129,7 @@ public sealed partial class DetailsModel
     /// <param name="ids">Leer = alle, die eingeschaltet sind.</param>
     public async Task<IActionResult> OnPostCheckRunAsync(Guid id, string? ids, CancellationToken ct)
     {
-        var (agent, all, denied) = await ChecksForAsync(id, Permissions.ChecksEdit, ct);
+        var (agent, all, denied) = await ChecksForAsync(id, Permissions.ChecksEditRun, ct);
         if (agent is null) return denied!;
         var wanted = Picked(ids);
         var chosen = all.Where(c => (c.Runs || c.Waits) && (wanted.Count == 0 || wanted.Contains(c.Check.Id))).ToList();
@@ -151,7 +151,7 @@ public sealed partial class DetailsModel
         }
         else if (there.Count > 0)
         {
-            var result = await deviceActions.RunAsync(agent, Permissions.ChecksEdit, AgentActions.Check, new Dictionary<string, string> { ["op"] = "run", ["ids"] = string.Join(',', there.Select(c => c.Check.Id)) }, "check.run", words, ct);
+            var result = await deviceActions.RunAsync(agent, Permissions.ChecksEditRun, AgentActions.Check, new Dictionary<string, string> { ["op"] = "run", ["ids"] = string.Join(',', there.Select(c => c.Check.Id)) }, "check.run", words, ct);
             if (result.Ok && CheckViews.Results(result.Output) is { Count: > 0 } more)
             {
                 await Checks.StoreAsync(id, more, ct);
@@ -185,8 +185,8 @@ public sealed partial class DetailsModel
 
     // ---------- Ein, aus, löschen ----------
 
-    public Task<IActionResult> OnPostCheckToggleAsync(Guid id, string? ids, bool on, CancellationToken ct) => PackagedAsync(id, at => Packaged.ToggleAsync(at, Picked(ids), on, ct), ct);
-    public Task<IActionResult> OnPostCheckDeleteAsync(Guid id, string? ids, CancellationToken ct) => PackagedAsync(id, at => Packaged.DeleteAsync(at, Picked(ids), ct), ct);
+    public Task<IActionResult> OnPostCheckToggleAsync(Guid id, string? ids, bool on, CancellationToken ct) => PackagedAsync(id, Permissions.ChecksEditSwitch, at => Packaged.ToggleAsync(at, Picked(ids), on, ct), ct);
+    public Task<IActionResult> OnPostCheckDeleteAsync(Guid id, string? ids, CancellationToken ct) => PackagedAsync(id, Permissions.ChecksEditDelete, at => Packaged.DeleteAsync(at, Picked(ids), ct), ct);
 
     // ---------- Papierkorb ----------
 
@@ -196,11 +196,11 @@ public sealed partial class DetailsModel
         return agent is null ? denied! : CheckViews.Trash(await CheckTrash.ReadAsync(db, Checks, id, all, ct));
     }
 
-    public Task<IActionResult> OnPostCheckRestoreAsync(Guid id, string? ids, CancellationToken ct) => PackagedAsync(id, at => Packaged.RestoreAsync(at, Picked(ids), null, ct), ct);
+    public Task<IActionResult> OnPostCheckRestoreAsync(Guid id, string? ids, CancellationToken ct) => PackagedAsync(id, Permissions.ChecksEditDelete, at => Packaged.RestoreAsync(at, Picked(ids), null, ct), ct);
 
     public async Task<IActionResult> OnPostCheckPurgeAsync(Guid id, string? ids, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.ChecksEdit, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.ChecksEditDelete, track: false, ct);
         if (agent is null) return denied!;
         var wanted = Picked(ids);
         var names = await CheckTrash.Of(db, id).Where(c => wanted.Contains(c.Id)).OrderBy(c => c.Name).Select(c => c.Name).ToListAsync(ct);
@@ -212,31 +212,31 @@ public sealed partial class DetailsModel
 
     // ---------- Abkoppeln und wieder verknüpfen ----------
 
-    public Task<IActionResult> OnPostCheckDetachAsync(Guid id, Guid check, CancellationToken ct) => PackagedAsync(id, at => Packaged.DetachAsync(at, check, null, ct), ct);
-    public Task<IActionResult> OnPostCheckAttachAsync(Guid id, Guid check, CancellationToken ct) => PackagedAsync(id, at => Packaged.AttachAsync(at, check, ct), ct);
+    public Task<IActionResult> OnPostCheckDetachAsync(Guid id, Guid check, CancellationToken ct) => PackagedAsync(id, Permissions.ChecksEditChange, at => Packaged.DetachAsync(at, check, null, ct), ct);
+    public Task<IActionResult> OnPostCheckAttachAsync(Guid id, Guid check, CancellationToken ct) => PackagedAsync(id, Permissions.ChecksEditChange, at => Packaged.AttachAsync(at, check, ct), ct);
     /// <param name="certificate">Der neue Fingerabdruck, leer = das gemerkte vergessen.</param>
-    public Task<IActionResult> OnPostCheckCertificateAsync(Guid id, Guid check, string? certificate, CancellationToken ct) => PackagedAsync(id, at => Packaged.CertificateAsync(at, check, certificate, ct), ct);
+    public Task<IActionResult> OnPostCheckCertificateAsync(Guid id, Guid check, string? certificate, CancellationToken ct) => PackagedAsync(id, Permissions.ChecksEditChange, at => Packaged.CertificateAsync(at, check, certificate, ct), ct);
 
     /// <summary>Vorschau: Was sich ändert, wenn der Check wieder dem Paket folgt.</summary>
     public async Task<IActionResult> OnGetCheckAttachAsync(Guid id, Guid check, CancellationToken ct)
     {
-        var (agent, all, denied) = await ChecksForAsync(id, Permissions.ChecksEdit, ct);
+        var (agent, all, denied) = await ChecksForAsync(id, Permissions.ChecksEditChange, ct);
         return agent is null ? denied! : new JsonResult(await Packaged.PreviewAsync(PlaceOf(agent, all, ct), check, ct));
     }
 
     // ---------- Im Paket bearbeiten ----------
 
-    private async Task<IActionResult?> NoPackagesAsync(CancellationToken ct) => (await userAccess.GetAsync(ct)).HasGlobal(Permissions.ChecksEdit) ? null : Answer(false, "Dafür brauchst du das Recht „Checks ändern und ausführen“ für alle Kunden.");
+    private async Task<IActionResult?> NoPackagesAsync(CancellationToken ct) => (await userAccess.GetAsync(ct)).HasGlobal(Permissions.ChecksEditPackages) ? null : Answer(false, $"Dafür brauchst du das Recht „{Permissions.LabelOf(Permissions.ChecksEditPackages)}“ für alle Kunden.");
 
     public async Task<IActionResult> OnGetCheckInPackageAsync(Guid id, Guid check, CancellationToken ct)
     {
-        var (agent, all, denied) = await ChecksForAsync(id, Permissions.ChecksEdit, ct);
+        var (agent, all, denied) = await ChecksForAsync(id, Permissions.ChecksEditPackages, ct);
         return agent is null ? denied! : await NoPackagesAsync(ct) ?? new JsonResult(await Packaged.InPackageAsync(PlaceOf(agent, all, ct), check, ct));
     }
 
     public async Task<IActionResult> OnPostCheckInPackageAsync(Guid id, [FromBody] CheckService.Input input, CancellationToken ct)
     {
-        var (agent, all, denied) = await ChecksForAsync(id, Permissions.ChecksEdit, ct);
+        var (agent, all, denied) = await ChecksForAsync(id, Permissions.ChecksEditPackages, ct);
         return agent is null ? denied! : await NoPackagesAsync(ct) ?? Said(await Packaged.SaveInPackageAsync(PlaceOf(agent, all, ct), input, ct));
     }
 

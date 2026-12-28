@@ -15,7 +15,12 @@ namespace Bastion.Agent.Actions;
 public sealed record PackageCommand(string File, string[] Args, string Tool, Func<int, bool> IsOk, IReadOnlyDictionary<string, string>? Env = null)
 {
     /// <summary>Kurzform für die erste Zeile der Ausgabe.</summary>
-    public string Display => Tool + " " + string.Join(' ', Args.Select(a => a.Contains(' ') ? $"\"{a}\"" : a));
+    public string Display => Tool + " " + string.Join(' ', Args.Where((_, i) => !IsExtra(i)).Select(a => a.Contains(' ') ? $"\"{a}\"" : a)) + (Extra is { Count: > 0 } ? " …" : "");
+
+    /// <summary>Weitere Parameter aus dem Auftrag. Darin kann ein Lizenzschlüssel stehen, deshalb nennt sie keine Ausgabe und kein Log.</summary>
+    public IReadOnlyList<string>? Extra { get; init; }
+    /// <summary>Die weiteren Parameter stehen am Stück am Ende.</summary>
+    private bool IsExtra(int index) => Extra is { Count: > 0 } more && Args.Length >= more.Count && index >= Args.Length - more.Count && Args[^more.Count..].SequenceEqual(more);
 }
 
 public static partial class AppManagers
@@ -170,7 +175,7 @@ public static partial class AppManagers
                 $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }
                 $depFiles = @(Get-ChildItem (Join-Path $dir 'deps') -Recurse -Include *.appx, *.msix | Where-Object { $_.FullName -match "\$arch\" } | ForEach-Object FullName)
                 Add-AppxProvisionedPackage -Online -PackagePath $bundle -DependencyPackagePath $depFiles -LicensePath $license | Out-Null
-            } finally { Remove-Item -Path $dir -Recurse -Force -ErrorAction SilentlyContinue }
+            } finally { try { [IO.Directory]::Delete($dir, $true) } catch { } }
             """;
         var r = await PowerShellRunner.RunAsync(script, timeout: TimeSpan.FromMinutes(15));
         if (r.ExitCode == 0) await Task.Delay(TimeSpan.FromSeconds(3));
@@ -203,12 +208,20 @@ public static partial class AppManagers
         }
         if (verb == "upgrade" && cmd.Tool == "winget") return (await UpgradeWingetAsync(id, cmd, false, Run, line => log?.Line(line))).Error;
         var exit = await Run(cmd, false);
-        return Failure(cmd, exit, LastLine(output), output);
+        return Failure(cmd, exit, InstallJobs.LastLine(output), output);
     }
 
     /// <summary>Fehlermeldung zu einem Exit-Code, null = in Ordnung.</summary>
     internal static string? Failure(PackageCommand cmd, int code, string lastLine, string output = "")
-        => cmd.IsOk(code) ? null : (cmd.Tool == "winget" ? WingetUpgrade.Explain(code) : cmd.Tool == "brew" ? AppSwap.Explain(output) : null) ?? $"{cmd.Tool} meldet {code}: {lastLine}";
+        => cmd.IsOk(code) ? null : (cmd.Tool == "winget" ? WingetUpgrade.Explain(code) : cmd.Tool == "brew" ? AppSwap.Explain(output) : null) ?? $"{cmd.Tool} meldet {code}: {(cmd.Tool == "choco" ? ChocoReason(output) : null) ?? lastLine}";
+
+    /// <summary>Choco hängt an jede Fehlermeldung einen Verweis auf seine Hilfe an, über zwei Zeilen. Der Grund steht davor.</summary>
+    internal static string? ChocoReason(string output)
+        => output.Split('\n').LastOrDefault(l => ChocoFailure().IsMatch(l)) is { } line ? ChocoName().Replace(line.Trim(), "") : null;
+
+    [GeneratedRegex(@"\bnot (?:installed|upgraded|uninstalled)\. |\bis not installed\. |\(exited -?\d+\)|^\s*(?:-\s+\S+\s+-\s+)?(?:ERROR: |Unable to |Error while running )", RegexOptions.CultureInvariant)] private static partial Regex ChocoFailure();
+    /// <summary>„ - name - name not installed. …“ in der Zusammenfassung am Ende.</summary>
+    [GeneratedRegex(@"^-\s+(?:(\S+)\s+-\s+(?=\1\s))?", RegexOptions.CultureInvariant)] private static partial Regex ChocoName();
 
     /// <summary>Aktualisiert mit winget und merkt sich, wenn es dafür auf keinem Weg ein Update gibt.</summary>
     internal static async Task<WingetUpgrade.Result> UpgradeWingetAsync(string id, PackageCommand cmd, bool asUser, Func<PackageCommand, bool, Task<int>> run, Action<string> note)
@@ -227,12 +240,13 @@ public static partial class AppManagers
     /// Befehl für install, upgrade oder uninstall. version = bestimmte Version (sonst die neueste),
     /// user = winget als angemeldeter Benutzer (Benutzerinstallation) statt maschinenweit.
     /// </summary>
-    public static async Task<(PackageCommand? Command, string? Error)> CommandAsync(string id, string verb, string? version, bool user, string? extra = null)
+    /// <param name="elevated">Als angemeldeter Benutzer, aber mit dessen Administratorrechten. Dann entscheidet winget selbst, ob das Paket für alle oder nur für ihn ist.</param>
+    public static async Task<(PackageCommand? Command, string? Error)> CommandAsync(string id, string verb, string? version, bool user, string? extra = null, bool elevated = false)
     {
         var (manager, package) = id.Split(':', 2) is [var m, var p] ? (m, p) : ("", "");
         if (!ValidVersion(version)) return (null, "Ungültige Version.");
         if (SplitArguments(extra) is not { } more) return (null, "Die weiteren Parameter enthalten unerlaubte Zeichen oder ein offenes Anführungszeichen.");
-        if (more.Length > 0 && (verb != "install" || manager is not ("winget" or "flatpak" or "snap") && PackageSources.Find(manager) is null)) return (null, "Weitere Parameter gibt es hier nur beim Installieren unter Windows.");
+        if (more.Length > 0 && (verb == "uninstall" || verb != "install" && manager is "flatpak" or "snap" || manager is not ("winget" or "flatpak" or "snap") && PackageSources.Find(manager) is null)) return (null, "Weitere Parameter gibt es hier nur beim Installieren und Aktualisieren unter Windows.");
         if (UnixPackages.Names.Contains(manager)) return await UnixPackages.CommandAsync(manager, package, verb, version, more);
         if (!PackageId().IsMatch(package)) return (null, "Ungültige Kennung.");
         var ver = string.IsNullOrEmpty(version) || verb == "uninstall" ? [] : new[] { "--version", version };
@@ -241,25 +255,27 @@ public static partial class AppManagers
             if (WingetPath() is not { } winget) return (null, "winget ist nicht installiert.");
             string[] args = verb == "uninstall"
                 ? ["uninstall", "--id", package, "--exact", "--silent", "--accept-source-agreements", "--disable-interactivity"]
-                : WingetInstall(verb, package, ver, user, more);
+                : WingetInstall(verb, package, ver, user, more, elevated);
             // 0 = ok; 0x8A150109/0x8A15010B = fertig nach einem Neustart; 0x8A15002B beim Installieren = schon auf dem neuesten Stand.
             return (new PackageCommand(user ? "winget" : winget, args, "winget",
-                c => c is 0 or unchecked((int)0x8A150109) or unchecked((int)0x8A15010B) || verb == "install" && c == WingetUpgrade.NotApplicable), null);
+                c => c is 0 or unchecked((int)0x8A150109) or unchecked((int)0x8A15010B) || verb == "install" && c == WingetUpgrade.NotApplicable) { Extra = [.. args.TakeLast(verb == "uninstall" ? 0 : WingetExtra(more).Length)] }, null);
         }
         if (manager == Chocolatey.ChocoSource.Id && Chocolatey.ChocoSource.SetsSource(more)) return (null, "Paketquelle und Anmeldung legt Bastion fest, bitte diese Parameter weglassen.");
         if (PackageSources.Find(manager) is { } source)
             return !source.IsInstalled ? (null, $"{source.Manifest.Name} ist nicht installiert.")
-                : source.Command(verb, package, verb == "uninstall" || string.IsNullOrEmpty(version) ? null : version, more) is { } command ? (command, null) : (null, "Das unterstützt diese Paketquelle nicht.");
+                : source.Command(verb, package, verb == "uninstall" || string.IsNullOrEmpty(version) ? null : version, more) is { } command ? (command with { Extra = more }, null) : (null, "Das unterstützt diese Paketquelle nicht.");
         return (null, "Unbekannte Quelle.");
     }
 
     // Diese Parameter stehen auch als Hinweis im Dialog „Software installieren“ (apps.js, Always). Doppelt lehnt winget sie ab.
     private static readonly string[] WingetAlways = ["--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"];
 
-    internal static string[] WingetInstall(string verb, string package, string[] version, bool user, string[] extra)
+    private static string[] WingetExtra(string[] extra) => [.. extra.Where(a => a is not "-h" && !WingetAlways.Contains(a))];
+
+    internal static string[] WingetInstall(string verb, string package, string[] version, bool user, string[] extra, bool elevated = false)
     {
-        string[] scope = extra.Any(a => a == "--scope" || a.StartsWith("--scope=", StringComparison.Ordinal)) ? [] : ["--scope", user ? "user" : "machine"];
-        return [verb, "--id", package, "--exact", .. version, .. WingetAlways, .. scope, .. extra.Where(a => a is not "-h" && !WingetAlways.Contains(a))];
+        string[] scope = elevated || extra.Any(a => a == "--scope" || a.StartsWith("--scope=", StringComparison.Ordinal)) ? [] : ["--scope", user ? "user" : "machine"];
+        return [verb, "--id", package, "--exact", .. version, .. WingetAlways, .. scope, .. WingetExtra(extra)];
     }
 
     /// <summary>Teilt an Leerzeichen, "…" hält zusammen. null bei Zeichen, die cmd auswertet (winget läuft beim Benutzer über cmd), oder offenem Anführungszeichen.</summary>
@@ -315,7 +331,7 @@ public static partial class AppManagers
             var psi = new ProcessStartInfo(file)
             {
                 RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true,
-                StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+                StandardOutputEncoding = ConsoleText.Encoding, StandardErrorEncoding = ConsoleText.Encoding,
             };
             foreach (var a in args) psi.ArgumentList.Add(a);
             foreach (var (k, v) in env ?? new Dictionary<string, string>()) psi.Environment[k] = v;

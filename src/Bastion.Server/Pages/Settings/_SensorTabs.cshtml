@@ -11,9 +11,9 @@
     string? Active(string tab) => here ? tabs.Active(tab) : null;
 }
 <nav class="tabs" data-set-tabs aria-label="Sensoren &amp; Checks">
-    @if (access.HasGlobal(Permissions.SettingsManage)) { <a class="@Active("sensoren")" href="/settings/sensors" data-tab="@(here ? "sensoren" : null)">Sensoren</a> }
+    @if (access.HasGlobal(Permissions.SettingsSensorsView)) { <a class="@Active("sensoren")" href="/settings/sensors" data-tab="@(here ? "sensoren" : null)">Sensoren</a> }
     @if (access.HasGlobal(Permissions.ChecksView)) { <a class="@(here ? "" : "active")" href="/settings/checks">Checks</a> }
-    @if (access.HasGlobal(Permissions.SettingsManage))
+    @if (access.HasGlobal(Permissions.SettingsSensorsView))
     {
         <a class="@Active("ausfuehrung")" href="/settings/sensors?tab=ausfuehrung" data-tab="@(here ? "ausfuehrung" : null)">Ausführung</a>
         <a class="@Active("geraete")" href="/settings/sensors?tab=geraete" data-tab="@(here ? "geraete" : null)">Geräte</a>

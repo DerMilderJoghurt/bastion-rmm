@@ -25,18 +25,21 @@ public sealed class MikroTikModel(BastionDbContext db, UserAccess userAccess, Ag
 
     private const string Hidden = "••••••••";
 
+    private Func<string, bool> _may = _ => false;
+
     private async Task<IActionResult?> AuthorizeAsync(Guid id, string permission, CancellationToken ct, bool changes = true)
     {
         var device = await NetworkDeviceLink.WithDetails(db.NetworkDevices).FirstOrDefaultAsync(d => d.Id == id, ct);
         var access = await userAccess.GetAsync(ct);
-        if (device is null || !access.Has(Permissions.DevicesView, device.CustomerId)) return NotFound();
+        if (device is null || !access.Has(Permissions.DevicesViewMikrotik, device.CustomerId)) return NotFound();
         if (!access.Has(permission, device.CustomerId)) return Forbid();
         Device = device;
-        (CanManage, CanCommand, CanBackup) = (access.Has(Permissions.MikroTikManage, device.CustomerId), access.Has(Permissions.MikroTikCommand, device.CustomerId), access.Has(Permissions.ConfigBackup, device.CustomerId));
+        (CanManage, CanCommand, CanBackup) = (access.Has(Permissions.Any.MikroTikManage, device.CustomerId), access.Has(Permissions.Any.MikroTikCommand, device.CustomerId), access.Has(Permissions.Any.ConfigBackup, device.CustomerId));
+        _may = right => access.Has(right, device.CustomerId);
         Online = device.MonitorId is { } agent && tracker.IsConnected(agent);
-        if (permission == Permissions.DevicesView && !changes) return null;
+        if (permission == Permissions.DevicesViewMikrotik && !changes) return null;
         Locked = CanManage || CanCommand ? await gate.DenyAsync(device, ct, RemoteFunctions.Router) : null;
-        return changes && Locked is not null && permission != Permissions.DevicesView ? Answer(ChangeResult.No(Locked)) : null;
+        return changes && Locked is not null && permission != Permissions.DevicesViewMikrotik ? Answer(ChangeResult.No(Locked)) : null;
     }
 
     private static JsonResult Answer(ChangeResult r) => new(new { state = r.State, message = r.Message, output = r.Output, id = r.NewId });
@@ -44,7 +47,7 @@ public sealed class MikroTikModel(BastionDbContext db, UserAccess userAccess, Ag
 
     public async Task<IActionResult> OnGetAsync(Guid id, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.DevicesView, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.DevicesViewMikrotik, ct) is { } denied) return denied;
         State = await MikroTikState.LoadAsync(db, id, ct);
         return State is null ? Redirect($"/network-devices/{id}") : Page();
     }
@@ -56,20 +59,20 @@ public sealed class MikroTikModel(BastionDbContext db, UserAccess userAccess, Ag
         {
             key = a.Key, group = a.Group, label = a.Label, hint = a.Hint, harmless = a.Harmless, move = a.Move, power = a.Power, add = a.Add && Allowed(a), change = a.Change && Allowed(a), toggle = a.Toggle && Allowed(a), remove = a.Remove && Allowed(a), keep = a.Keep,
             fields = a.Fields.Select(Field),
-            actions = RosActions.All.Where(x => x.Area == a.Key && (x.Power ? CanCommand : CanManage) && Locked is null).Select(Action),
+            actions = RosActions.All.Where(x => x.Area == a.Key && _may(RosRights.Of(x)) && Locked is null).Select(Action),
         }),
-        forms = RosCatalog.Forms.Select(f => new { key = f.Key, label = f.Label, change = CanManage && Locked is null, fields = f.Fields.Select(Field) }),
-        actions = RosActions.All.Where(x => x.Area is null && CanManage && Locked is null).Select(Action),
+        forms = RosCatalog.Forms.Select(f => new { key = f.Key, label = f.Label, change = _may(RosRights.OfForm(f.Key)) && Locked is null, fields = f.Fields.Select(Field) }),
+        actions = RosActions.All.Where(x => x.Area is null && _may(RosRights.Of(x)) && Locked is null).Select(Action),
         minutes = RosPlans.Minutes,
     });
-    private bool Allowed(RosArea a) => Locked is null && (a.Power ? CanCommand : CanManage);
+    private bool Allowed(RosArea a) => Locked is null && _may(RosRights.Of(a));
     private static object Field(RosField f) => new { key = f.Key, label = f.Label, kind = f.Kind, options = f.Options, edit = f.Edit, show = f.Show, required = f.Required, onlyNew = f.OnlyNew, hint = f.Hint };
     private static object Action(RosAction a) => new { key = a.Key, label = a.Label, confirm = a.Confirm, shows = a.Shows, fields = a.Fields?.Select(Field) };
 
     /// <summary>Der gespeicherte Stand aller Bereiche.</summary>
     public async Task<IActionResult> OnGetStateAsync(Guid id, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.DevicesView, ct, false) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.DevicesViewMikrotik, ct, false) is { } denied) return denied;
         if (await db.MikroTiks.AsNoTracking().FirstOrDefaultAsync(m => m.DeviceId == id, ct) is not { } row || MikroTikState.Parse(row.DataJson) is not { } state) return NotFound();
         return new JsonResult(new
         {
@@ -83,13 +86,13 @@ public sealed class MikroTikModel(BastionDbContext db, UserAccess userAccess, Ag
     }
 
     /// <summary>In Skripten stehen oft Kennwörter. Die sieht nur, wer am Router ohnehin alles darf.</summary>
-    private Dictionary<string, List<Dictionary<string, string>>> Shown(MikroTikState state) => state.Areas.ToDictionary(a => a.Key, a => a.Key is ("scripts" or "schedulers") && !CanCommand
+    private Dictionary<string, List<Dictionary<string, string>>> Shown(MikroTikState state) => state.Areas.ToDictionary(a => a.Key, a => a.Key is ("scripts" or "schedulers") && !_may(Permissions.MikroTikCommandScripts)
         ? [.. a.Value.Select(r => r.ToDictionary(v => v.Key, v => v.Key is "source" or "on-event" ? Hidden : v.Value))] : a.Value);
 
     /// <summary>Einen Bereich oder alles live lesen.</summary>
     public async Task<IActionResult> OnPostReadAsync(Guid id, string? area, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.DevicesView, ct, false) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.DevicesViewMikrotik, ct, false) is { } denied) return denied;
         var error = area is { Length: > 0 } ? await changes.RereadAsync(db, Device, area, ct) : await monitor.RefreshAsync(Device, ct);
         return new JsonResult(new { ok = error is null, message = error });
     }
@@ -98,7 +101,7 @@ public sealed class MikroTikModel(BastionDbContext db, UserAccess userAccess, Ag
     {
         if (edit is not { Area: not null, Verb: not null }) return BadRequest();
         var area = RosCatalog.Find(edit.Area);
-        if (await AuthorizeAsync(id, area?.Power == true ? Permissions.MikroTikCommand : Permissions.MikroTikManage, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, area is null ? Permissions.MikroTikManageNetwork : RosRights.Of(area), ct) is { } denied) return denied;
         return await LogAsync("netdevice.mikrotik", await changes.EditAsync(db, Device, edit, Who, ct));
     }
 
@@ -106,7 +109,7 @@ public sealed class MikroTikModel(BastionDbContext db, UserAccess userAccess, Ag
     public async Task<IActionResult> OnPostFormAsync(Guid id, [FromBody] FormInput input, CancellationToken ct)
     {
         if (input is not { Key: not null, Values: not null }) return BadRequest();
-        if (await AuthorizeAsync(id, Permissions.MikroTikManage, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, RosRights.OfForm(input.Key), ct) is { } denied) return denied;
         return await LogAsync("netdevice.mikrotik", await changes.FormAsync(db, Device, input.Key, input.Values, Who, ct));
     }
 
@@ -114,14 +117,14 @@ public sealed class MikroTikModel(BastionDbContext db, UserAccess userAccess, Ag
     public async Task<IActionResult> OnPostActAsync(Guid id, [FromBody] ActInput input, CancellationToken ct)
     {
         if (RosActions.Find(input.Key) is not { } action) return NotFound();
-        if (await AuthorizeAsync(id, action.Power ? Permissions.MikroTikCommand : Permissions.MikroTikManage, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, RosRights.Of(action), ct) is { } denied) return denied;
         return await LogAsync("netdevice.mikrotik.action", await changes.ActAsync(db, Device, action, input.Entry, input.Values ?? [], Who, ct));
     }
 
     public sealed record ScriptInput(string Script, bool Guard);
     public async Task<IActionResult> OnPostScriptAsync(Guid id, [FromBody] ScriptInput input, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.MikroTikCommand, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.MikroTikCommandRun, ct) is { } denied) return denied;
         if (string.IsNullOrWhiteSpace(input.Script) || input.Script.Length > RosPlans.MaxValue) return Answer(ChangeResult.No("Bitte gib die Befehle ein, höchstens 60.000 Zeichen."));
         var lines = input.Script.Split('\n').Count(l => l.Trim() is { Length: > 0 } t && t[0] != '#');
         // Der Text selbst kommt nicht ins Protokoll, darin können Kennwörter stehen.
@@ -130,14 +133,14 @@ public sealed class MikroTikModel(BastionDbContext db, UserAccess userAccess, Ag
 
     public async Task<IActionResult> OnPostVouchersAsync(Guid id, [FromBody] RosChanges.VoucherInput input, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.MikroTikManage, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.MikroTikManageWifi, ct) is { } denied) return denied;
         return await LogAsync("netdevice.mikrotik", await changes.VouchersAsync(db, Device, input, Who, ct));
     }
 
     /// <summary>„Der Router hat die Änderung zurückgenommen“ gelesen.</summary>
     public async Task<IActionResult> OnPostDismissAsync(Guid id, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.MikroTikManage, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.Any.MikroTikManage, ct) is { } denied) return denied;
         var row = await db.MikroTiks.FirstOrDefaultAsync(m => m.DeviceId == id, ct);
         if (PendingChange.Parse(row?.PendingJson) is { State: PendingChange.Undone }) { row!.PendingJson = null; await db.SaveChangesAsync(ct); }
         return new JsonResult(new { ok = true });
@@ -152,13 +155,13 @@ public sealed class MikroTikModel(BastionDbContext db, UserAccess userAccess, Ag
     // ---- Sicherungen ----
     public async Task<IActionResult> OnGetBackupsAsync(Guid id, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.ConfigBackup, ct, false) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.ConfigBackupView, ct, false) is { } denied) return denied;
         return new JsonResult(await db.MikroTikBackups.AsNoTracking().Where(b => b.DeviceId == id).OrderByDescending(b => b.AtUtc).Select(b => new { b.Id, at = b.AtUtc, b.Reason, by = b.CreatedBy, b.Version, b.Size, full = b.Binary != null }).ToListAsync(ct));
     }
 
     public async Task<IActionResult> OnPostBackupAsync(Guid id, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.ConfigBackup, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.ConfigBackupCreate, ct) is { } denied) return denied;
         var (_, added, error) = await backups.TakeAsync(db, Device, "Von Hand", Who, true, ct);
         await audit.WriteAsync("netdevice.mikrotik.backup", Device, "", CancellationToken.None, error);
         return new JsonResult(new { ok = error is null, message = error ?? (added ? "Gesichert." : "Seit der letzten Sicherung hat sich nichts geändert.") });
@@ -166,7 +169,7 @@ public sealed class MikroTikModel(BastionDbContext db, UserAccess userAccess, Ag
 
     public async Task<IActionResult> OnPostBackupAutoAsync(Guid id, bool on, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.ConfigBackup, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.ConfigBackupAutomatic, ct) is { } denied) return denied;
         await db.MikroTiks.Where(m => m.DeviceId == id).ExecuteUpdateAsync(s => s.SetProperty(m => m.BackupOff, !on), ct);
         await audit.WriteAsync("netdevice.mikrotik.backup", Device, on ? "Tägliche Sicherung eingeschaltet" : "Tägliche Sicherung ausgeschaltet", ct);
         return new JsonResult(new { ok = true, message = "Gespeichert." });
@@ -178,7 +181,7 @@ public sealed class MikroTikModel(BastionDbContext db, UserAccess userAccess, Ag
     /// <summary>Unterschiede zum Stand davor oder zu einem gewählten.</summary>
     public async Task<IActionResult> OnPostCompareAsync(Guid id, Guid backup, Guid? with, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.ConfigBackup, ct, false) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.ConfigBackupDownload, ct, false) is { } denied) return denied;
         var row = await BackupAsync(id, backup, ct);
         if (row is null) return NotFound();
         var other = with is not null ? await BackupAsync(id, with, ct) : await db.MikroTikBackups.AsNoTracking().Where(b => b.DeviceId == id && b.AtUtc < row.AtUtc).OrderByDescending(b => b.AtUtc).FirstOrDefaultAsync(ct);
@@ -191,7 +194,7 @@ public sealed class MikroTikModel(BastionDbContext db, UserAccess userAccess, Ag
     /// <param name="full">Die vollständige Datei für den Router, sonst die lesbaren Befehle.</param>
     public async Task<IActionResult> OnPostBackupFileAsync(Guid id, Guid backup, bool full, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.ConfigBackup, ct, false) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.ConfigBackupDownload, ct, false) is { } denied) return denied;
         if (await BackupAsync(id, backup, ct) is not { } row) return NotFound();
         var content = full ? backups.Full(row) : backups.Text(row) is { } text ? System.Text.Encoding.UTF8.GetBytes(text) : null;
         await audit.WriteAsync("netdevice.mikrotik.download", Device, Named(row) + " heruntergeladen", ct, content is null ? "Nicht mehr lesbar" : null);
@@ -203,7 +206,7 @@ public sealed class MikroTikModel(BastionDbContext db, UserAccess userAccess, Ag
 
     public async Task<IActionResult> OnPostRestoreAsync(Guid id, Guid backup, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.ConfigBackup, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.ConfigBackupRestore, ct) is { } denied) return denied;
         if (!CanManage) return Forbid();
         if (await BackupAsync(id, backup, ct) is not { Binary: not null } row) return NotFound();
         var (_, _, before) = await backups.TakeAsync(db, Device, "Vor: Sicherung zurückgespielt", Who, true, ct);
@@ -214,7 +217,7 @@ public sealed class MikroTikModel(BastionDbContext db, UserAccess userAccess, Ag
 
     public async Task<IActionResult> OnPostBackupDeleteAsync(Guid id, Guid backup, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.ConfigBackup, ct, false) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.ConfigBackupDelete, ct, false) is { } denied) return denied;
         if (await BackupAsync(id, backup, ct) is not { } row) return new JsonResult(new { ok = true });
         await db.MikroTikBackups.Where(b => b.Id == backup).ExecuteDeleteAsync(ct);
         await audit.WriteAsync("netdevice.mikrotik.forget", Device, Named(row), ct);
@@ -224,13 +227,13 @@ public sealed class MikroTikModel(BastionDbContext db, UserAccess userAccess, Ag
     // ---- Verkehr ----
     public async Task<IActionResult> OnGetFlowAsync(Guid id, int hours, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.DevicesView, ct, false) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.DevicesViewMikrotik, ct, false) is { } denied) return denied;
         return new JsonResult(await flows.SummaryAsync(db, Device, Math.Clamp(hours, 1, 168), ct));
     }
 
     public async Task<IActionResult> OnPostFlowAsync(Guid id, bool on, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.MikroTikManage, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.MikroTikManageNetwork, ct) is { } denied) return denied;
         return await LogAsync("netdevice.mikrotik", await flows.SwitchAsync(db, Device, on, Who, ct));
     }
 }

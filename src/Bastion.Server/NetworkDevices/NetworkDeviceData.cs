@@ -107,7 +107,7 @@ public static class NetworkDeviceState
     public static DeviceState For(NetworkDeviceEntity d, NetworkDeviceLink link)
     {
         if (link.Monitor is null) return Unknown("Nicht geprüft", "Es ist kein Gerät ausgewählt, das dieses hier überwacht.");
-        if (!d.Ping && !d.Snmp && !d.Tr064 && !d.Ssh && !d.Rest) return Unknown("Nicht geprüft", "Alle Wege, das Gerät abzufragen, sind ausgeschaltet.");
+        if (!d.Ping && !d.Snmp && !d.Tr064 && !d.Ssh && !d.Rest && !d.Vmware) return Unknown("Nicht geprüft", "Alle Wege, das Gerät abzufragen, sind ausgeschaltet.");
         if (!link.MonitorOnline) return Unknown("Nicht geprüft", $"Das überwachende Gerät „{link.MonitorName}“ ist offline." + (d.LastSeenUtc is { } seen ? $" Letzte Antwort {Time(seen)}" : ""));
         return d.Online switch
         {

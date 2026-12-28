@@ -24,9 +24,9 @@ public sealed class NetworkModel(BastionDbContext db, UserAccess userAccess, Age
 
     public async Task<IActionResult> OnGetAsync(Guid id, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.VpnNetwork, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.Any.VpnNetwork, ct) is { } denied) return denied;
         CanWeb = await HasAsync(Permissions.RemoteTunnel, ct);
-        CanAdopt = Device.Site is not null && await HasAsync(Permissions.DevicesEdit, ct);
+        CanAdopt = Device.Site is not null && await HasAsync(Permissions.DevicesEditNetcreate, ct);
         Choice = await NetworkScans.LoadChoiceAsync(Db, id, ct);
         if (await Remote.ExtraNets.FindAsync(Db, Remote.ExtraNets.Device, id, ct) is { } place) Extra = (await Remote.ExtraNets.ForAsync(Db, place, ct)).Where(n => n.On).ToList();
         Site = Device.Site?.Name;
@@ -37,7 +37,7 @@ public sealed class NetworkModel(BastionDbContext db, UserAccess userAccess, Age
     /// <summary>Stand eines laufenden Scans, sonst das letzte gespeicherte Ergebnis.</summary>
     public async Task<IActionResult> OnGetStateAsync(Guid id, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.VpnNetwork, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.Any.VpnNetwork, ct) is { } denied) return denied;
         var online = tracker.IsConnected(id);
         NetScanDto? live = null;
         if (online && AgentFeatures.Supports(Device.AgentVersion, AgentFeatures.NetScanMinVersion))
@@ -58,7 +58,7 @@ public sealed class NetworkModel(BastionDbContext db, UserAccess userAccess, Age
     /// <param name="extra">Ports zusätzlich zu denen aus den Einstellungen.</param>
     public async Task<IActionResult> OnPostStartAsync(Guid id, string? ranges, bool local, string? extra, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.VpnNetwork, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.VpnNetworkScan, ct) is { } denied) return denied;
         var (own, problem) = ScanRanges.Parse(ranges);
         if (problem is not null) return new JsonResult(new { ok = false, message = problem });
         var more = string.IsNullOrWhiteSpace(extra) ? [] : ScanPorts.Parse(extra, ScanPorts.MaxExtra);

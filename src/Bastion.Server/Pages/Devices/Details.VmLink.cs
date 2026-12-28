@@ -41,7 +41,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostVmLinkAsync(Guid id, string? vm, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesEdit, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesEditVm, track: false, ct);
         if (agent is null) return denied!;
         await LoadAsync(agent, ct);
         var links = HttpContext.RequestServices.GetRequiredService<VmLinks>();

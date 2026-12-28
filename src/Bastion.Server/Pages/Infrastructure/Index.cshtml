@@ -22,7 +22,7 @@
             <summary class="icon-button" aria-label="Weitere Aktionen" data-tip="@(s.Key == "hardware" ? "Spalten und Export" : "Export")">@Html.Raw(Ico("M5 12h.01M12 12h.01M19 12h.01"))</summary>
             <div class="menu-list right">
                 @if (s.Key == "hardware") { <button type="button" class="menu-item" data-inf-columns>@Html.Raw(Ico("M4 5h4v14H4zM10 5h4v14h-4zM16 5h4v14h-4z")) Spalten</button> }
-                <button type="button" class="menu-item" data-inf-export>@Html.Raw(Ico("M12 4v11M7 10l5 5 5-5M5 20h14")) Export (CSV)</button>
+                <button type="button" class="menu-item" data-need="@Permissions.DevicesViewExport" data-inf-export>@Html.Raw(Ico("M12 4v11M7 10l5 5 5-5M5 20h14")) Export (CSV)</button>
             </div>
         </details>
     </div>
@@ -118,6 +118,7 @@
     <script src="~/js/area-actions.js" asp-append-version="true"></script>
     <script src="~/js/area-cron.js" asp-append-version="true"></script>
     <script src="~/js/area-power.js" asp-append-version="true"></script>
+    <script src="~/js/backup-kit.js" asp-append-version="true"></script>
     <script src="~/js/area-backup.js" asp-append-version="true"></script>
     <script src="~/js/area-veeam.js" asp-append-version="true"></script>
     <script src="~/js/area-defender.js" asp-append-version="true"></script>

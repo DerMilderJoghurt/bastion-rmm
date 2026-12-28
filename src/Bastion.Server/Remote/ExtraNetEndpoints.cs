@@ -155,9 +155,9 @@ public static class ExtraNetEndpoints
     private static async Task<(ExtraNets.Place? Place, IResult? Denied)> EditableAsync(string scope, Guid id, UserAccess users, BastionDbContext db, CancellationToken ct)
         => await ExtraNets.FindAsync(db, scope, id, ct) is not { } place ? (null, Results.NotFound()) : MayEdit(await users.GetAsync(ct), place) ? (place, null) : (null, Results.Forbid());
 
-    internal static bool MayView(EffectiveAccess access, ExtraNets.Place place) => access.Has(Permissions.VpnNetwork, place.CustomerId) || MayEdit(access, place);
+    internal static bool MayView(EffectiveAccess access, ExtraNets.Place place) => access.Has(Permissions.Any.VpnNetwork, place.CustomerId) || MayEdit(access, place);
 
     /// <summary>Netze am Kunden und Standort gelten für viele Geräte. Dafür braucht es zusätzlich das Recht, Kunden zu bearbeiten.</summary>
     internal static bool MayEdit(EffectiveAccess access, ExtraNets.Place place)
-        => access.Has(Permissions.NetworksEdit, place.CustomerId) && (place.Scope == ExtraNets.Device || access.Has(Permissions.CustomersEdit, place.CustomerId));
+        => access.Has(Permissions.NetworksEdit, place.CustomerId) && (place.Scope == ExtraNets.Device || access.Has(Permissions.CustomersEditRules, place.CustomerId));
 }

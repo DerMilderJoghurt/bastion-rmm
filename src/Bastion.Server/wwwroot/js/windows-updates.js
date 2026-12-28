@@ -101,7 +101,7 @@
             const r = await fetch(root.dataset.url + '?handler=InstallUpdates', {
                 method: 'POST', headers: { RequestVerificationToken: token }, body: new URLSearchParams({ items: items.map(u => u.key).join('\n') })
             });
-            if (!r.ok) throw new Error(r.status === 403 ? 'Keine Berechtigung.' : `Fehler ${r.status}`);
+            if (!r.ok) throw new Error(r.status === 403 ? window.bastionDenied() : `Fehler ${r.status}`);
             const res = await r.json();
             if (res.started) window.bastionToast(`Installation auf ${res.started} ${res.started === 1 ? 'Gerät' : 'Geräten'} gestartet. Den Fortschritt siehst du im Reiter „Updates“ des Geräts.`, 'ok', 7000);
             if (res.waiting) window.bastionToast(`${res.waiting} ${res.waiting === 1 ? 'Gerät ist' : 'Geräte sind'} offline, die Installation ist dort vorgemerkt.`, 'info', 7000);

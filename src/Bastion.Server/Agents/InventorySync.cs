@@ -79,7 +79,7 @@ public sealed class InventorySync(IServiceScopeFactory scopes, AgentConnectionTr
     public async Task StoredAsync(BastionDbContext db, Guid id, string agentVersion, InventorySyncDto sync, IReadOnlySet<string> stored, DateTimeOffset now, CancellationToken ct)
     {
         var known = Parse(await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.InventorySumsJson).FirstOrDefaultAsync(ct));
-        var next = sync.Sums.Where(s => s.Key.Length <= 32 && !s.Key.StartsWith('~') && (stored.Contains(s.Key) || known.GetValueOrDefault(s.Key) == s.Value)).Take(64).ToDictionary(s => s.Key, s => s.Value.Length > 64 ? s.Value[..64] : s.Value);
+        var next = sync.Sums.Where(s => s.Key.Length <= 32 && !s.Key.StartsWith('~') && (stored.Contains(s.Key) || known.GetValueOrDefault(s.Key) == s.Value)).Take(128).ToDictionary(s => s.Key, s => s.Value.Length > 64 ? s.Value[..64] : s.Value);
         var same = next.Keys.Where(k => !stored.Contains(k)).ToArray();
         var full = sync.Sums.Count > 0 && same.Length == 0 && next.Count == sync.Sums.Count;
         (next[AgentMark], next[ServerMark]) = (agentVersion, AppInfo.Version);

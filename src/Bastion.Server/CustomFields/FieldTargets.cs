@@ -25,19 +25,19 @@ public sealed record FieldTarget(Guid Id, string Scope, string Kind, string Name
                 if (ids is not null) (agents, net) = (agents.Where(a => ids.Contains(a.Id)), net.Where(d => ids.Contains(d.Id)));
                 var list = (await agents.Select(a => new { a.Id, a.Hostname, a.SystemHostname, a.SerialNumber, a.OsPlatform, a.DeviceType, a.DeviceTypeOverride, a.SiteId, Site = a.Site!.Name, CustomerId = (Guid?)a.Site.CustomerId, Customer = a.Site.Customer!.Name }).ToListAsync(ct))
                     .Select(a => new FieldTarget(a.Id, "device", CustomFieldRules.KindOf(new AgentEntity { OsPlatform = a.OsPlatform, DeviceType = a.DeviceType, DeviceTypeOverride = a.DeviceTypeOverride }), a.Hostname,
-                        a.Customer ?? "", a.Site ?? "", a.CustomerId, a.SiteId, access.Has(Permissions.DevicesEdit, a.CustomerId), Words(a.SystemHostname, a.SerialNumber))).ToList();
+                        a.Customer ?? "", a.Site ?? "", a.CustomerId, a.SiteId, access.Has(Permissions.DevicesEditFields, a.CustomerId), Words(a.SystemHostname, a.SerialNumber))).ToList();
                 list.AddRange((await net.Select(d => new { d.Id, d.Name, d.Host, d.SiteId, Site = d.Site!.Name, d.CustomerId, Customer = d.Customer!.Name }).ToListAsync(ct))
-                    .Select(d => new FieldTarget(d.Id, "device", "network", d.Name, d.Customer, d.Site ?? "", d.CustomerId, d.SiteId, access.Has(Permissions.DevicesEdit, d.CustomerId), Words(d.Host))));
+                    .Select(d => new FieldTarget(d.Id, "device", "network", d.Name, d.Customer, d.Site ?? "", d.CustomerId, d.SiteId, access.Has(Permissions.DevicesEditFields, d.CustomerId), Words(d.Host))));
                 return list;
             case "site":
-                var allowed = access.CustomerIds(Permissions.CustomersView)?.ToList();
+                var allowed = access.CustomerIds(Permissions.CustomersViewSites)?.ToList();
                 return (await db.Sites.AsNoTracking().Where(s => (allowed == null || allowed.Contains(s.CustomerId)) && (ids == null || ids.Contains(s.Id)))
                         .Select(s => new { s.Id, s.Name, s.CustomerId, Customer = s.Customer!.Name }).ToListAsync(ct))
-                    .Select(s => new FieldTarget(s.Id, "site", "site", s.Name, s.Customer, s.Name, s.CustomerId, s.Id, access.Has(Permissions.CustomersEdit, s.CustomerId), [])).ToList();
+                    .Select(s => new FieldTarget(s.Id, "site", "site", s.Name, s.Customer, s.Name, s.CustomerId, s.Id, access.Has(Permissions.CustomersEditFields, s.CustomerId), [])).ToList();
             case "customer":
                 return (await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.CustomersView).Where(c => ids == null || ids.Contains(c.Id))
                         .Select(c => new { c.Id, c.Name, c.Number, c.Matchcode }).ToListAsync(ct))
-                    .Select(c => new FieldTarget(c.Id, "customer", "customer", c.Name, c.Name, "", c.Id, null, access.Has(Permissions.CustomersEdit, c.Id), Words(c.Number, c.Matchcode))).ToList();
+                    .Select(c => new FieldTarget(c.Id, "customer", "customer", c.Name, c.Name, "", c.Id, null, access.Has(Permissions.CustomersEditFields, c.Id), Words(c.Number, c.Matchcode))).ToList();
             default:
                 return [];
         }

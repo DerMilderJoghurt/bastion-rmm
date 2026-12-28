@@ -64,6 +64,7 @@ public static class RelayEndpoints
                 catch (System.Text.Json.JsonException) { return false; }
                 if (request is null) return false;
                 if (session.ViewOnly && !RemoteFilesProtocol.IsReadOnly(request.Op)) return false;
+                if (session.Files is { } rights && (FileRights.For(request.Op) is not { } right || !rights.Contains(right))) return false;
                 if (session.Option == RemoteSession.UploadOnly && (request.Op != RemoteFilesProtocol.OpUpload || request.Sub is not null)) return false;
                 // Ganze Ordner: Die Pfade kommen aus dem Browser und dürfen nicht aus dem Zielordner herausführen. Der Agent prüft noch einmal.
                 if (request.Sub is { Length: > 0 } sub && !RemoteFilesProtocol.IsInside(sub) || request.Folders?.All(RemoteFilesProtocol.IsInside) == false
@@ -100,7 +101,7 @@ public static class RelayEndpoints
                 _ = AuditAsync(scopes, session, "files." + request.Op, details, logger);
                 return true;
             case RemoteFilesProtocol.UploadChunk:
-                return !session.ViewOnly;
+                return !session.ViewOnly && session.Files?.Contains(Users.Permissions.FilesEditUpload) != false;
             case RemoteFilesProtocol.Cancel:
                 if (message.Count >= 5 && session.Transfers.Remove(System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(message.AsSpan(1)), out var stopped)) _ = AuditAsync(scopes, session, "files.cancel", stopped, logger);
                 else if (session.Uploads.Take() is { } half) _ = AuditAsync(scopes, session, "files.upload", half + " · abgebrochen", logger);

@@ -46,8 +46,8 @@ public sealed class PatchService(IServiceScopeFactory scopes, ScheduleZones zone
 
     public async Task<List<PatchDevice>> DevicesAsync(BastionDbContext db, IQueryable<AgentEntity> agents, CancellationToken ct)
         => (await agents.AsNoTracking().Where(a => a.OsPlatform == "windows" && a.RemovalRequestedUtc == null)
-                .Select(a => new { a.Id, a.Hostname, a.DeviceType, a.DeviceTypeOverride, a.SiteId, Customer = (Guid?)a.Site!.CustomerId, CustomerName = a.Site.Customer!.Name, a.TimeZone, a.AgentVersion, a.LastSeenUtc, a.HealthJson, a.PatchState }).ToListAsync(ct))
-            .Select(a => new PatchDevice(a.Id, a.Hostname, AgentEntity.TypeOf("windows", a.DeviceType, a.DeviceTypeOverride) ?? "–", a.SiteId, a.Customer, a.CustomerName ?? "", zones.For(a.Id, a.SiteId, null, a.Customer, null, a.TimeZone).Zone, a.AgentVersion, a.LastSeenUtc, HealthStore.Parse(a.HealthJson), a.PatchState)).ToList();
+                .Select(a => new { a.Id, a.Hostname, a.DeviceType, a.DeviceTypeOverride, a.SiteId, Customer = (Guid?)a.Site!.CustomerId, CustomerName = a.Site.Customer!.Name, a.TimeZone, a.AgentVersion, a.LastSeenUtc, a.HealthJson, a.PatchState, a.StartedUtc }).ToListAsync(ct))
+            .Select(a => new PatchDevice(a.Id, a.Hostname, AgentEntity.TypeOf("windows", a.DeviceType, a.DeviceTypeOverride) ?? "–", a.SiteId, a.Customer, a.CustomerName ?? "", zones.For(a.Id, a.SiteId, null, a.Customer, null, a.TimeZone).Zone, a.AgentVersion, a.LastSeenUtc, HealthStore.Parse(a.HealthJson), a.PatchState, a.StartedUtc)).ToList();
 
     /// <summary>Liest Richtlinien, Sperr-Regeln und Kategorien neu und wertet aus, für wen sie gelten. Danach erfahren es die Agents.</summary>
     public async Task SyncAsync(BastionDbContext db, CancellationToken ct)
@@ -282,7 +282,7 @@ public sealed class PatchService(IServiceScopeFactory scopes, ScheduleZones zone
     /// <summary>Richtlinien, die auch nach einem Neustart des Geräts installieren.</summary>
     private async Task BootsAsync(BastionDbContext db, PatchBook book, DateTimeOffset now, CancellationToken ct)
     {
-        var wanted = book.Hits.Keys.Where(id => tracker.IsConnected(id) && book.Winner(id)?.Policy is { Mode: PatchRules.Patch, Schedule: PatchRules.Timed, AtBoot: true }).ToList();
+        var wanted = book.Hits.Keys.Where(id => tracker.IsConnected(id) && book.Winner(id)?.Policy is { Mode: PatchRules.Patch, Schedule: PatchRules.Timed or PatchRules.Every, AtBoot: true }).ToList();
         if (wanted.Count == 0) return;
         var (oldest, newest, since) = (now - PatchRules.BootLimit, now - PatchRules.BootWait, now - Again);
         var booted = (await db.Agents.AsNoTracking().Where(a => wanted.Contains(a.Id) && a.StartedUtc >= oldest && a.StartedUtc <= newest).Select(a => new { a.Id, Started = a.StartedUtc!.Value }).ToListAsync(ct))
@@ -316,22 +316,28 @@ public sealed class PatchService(IServiceScopeFactory scopes, ScheduleZones zone
     /// <summary>Legt zu jedem laufenden Termin den Durchgang an und sucht kurz vor einem Termin noch einmal nach Updates.</summary>
     private async Task SlotsAsync(BastionDbContext db, PatchBook book, DateTimeOffset now, CancellationToken ct)
     {
-        var timed = book.Hits.Keys.Where(id => book.Winner(id)?.Policy is { Mode: PatchRules.Patch, Schedule: PatchRules.Timed }).ToList();
+        var timed = book.Hits.Keys.Where(id => book.Winner(id)?.Policy is { Mode: PatchRules.Patch, Schedule: PatchRules.Timed or PatchRules.Every }).ToList();
         if (timed.Count == 0) return;
-        List<(Guid Id, PatchPolicyEntity Policy, PatchRules.Slot Slot)> due = [];
-        foreach (var a in await db.Agents.AsNoTracking().Where(a => timed.Contains(a.Id)).Select(a => new { a.Id, a.SiteId, Customer = (Guid?)a.Site!.CustomerId, a.TimeZone, a.CreatedUtc }).ToListAsync(ct))
+        List<(Guid Id, PatchPolicyEntity Policy, Timetable.Slot Slot)> due = [];
+        foreach (var a in await db.Agents.AsNoTracking().Where(a => timed.Contains(a.Id)).Select(a => new { a.Id, a.SiteId, Customer = (Guid?)a.Site!.CustomerId, a.TimeZone, a.CreatedUtc, a.StartedUtc }).ToListAsync(ct))
         {
             var policy = book.Winner(a.Id)!.Policy;
             var zone = zones.For(a.Id, a.SiteId, null, a.Customer, null, a.TimeZone).Zone;
-            if (PatchRules.Next(policy, zone, now) is { } next && next - now <= ScanAhead && tracker.IsConnected(a.Id)) Scan(a.Id, now);
+            if (Timetable.Next(policy, zone, now, a.StartedUtc) is { } next && next - now <= ScanAhead && tracker.IsConnected(a.Id)) Scan(a.Id, now);
             // Wer die Richtlinie erst nach dem Termin geändert hat, meint den nächsten.
-            if (PatchRules.Current(policy, zone, now, _started) is { } slot && policy.UpdatedUtc <= slot.Start && a.CreatedUtc <= slot.Start && !_there.ContainsKey((a.Id, slot.Start)) && (now < slot.Start + PatchRules.Late || tracker.IsConnected(a.Id))) due.Add((a.Id, policy, slot));
+            if (Timetable.Current(policy, zone, now, _started, a.StartedUtc) is { } slot && policy.UpdatedUtc <= slot.Start && a.CreatedUtc <= slot.Start && !_there.ContainsKey((a.Id, slot.Start)) && (now < slot.Start + PatchRules.Late || tracker.IsConnected(a.Id))) due.Add((a.Id, policy, slot));
         }
         foreach (var old in _there.Keys.Where(k => now - k.Slot > TimeSpan.FromDays(40))) _there.TryRemove(old, out _);
         if (due.Count == 0) return;
         var oldest = due.Min(d => d.Slot.Start);
         var known = (await db.PatchRuns.AsNoTracking().Where(r => r.PolicyId != null && r.SlotUtc >= oldest).Select(r => new { r.AgentId, r.SlotUtc }).ToListAsync(ct)).Select(r => (r.AgentId, r.SlotUtc)).ToHashSet();
         due.RemoveAll(d => known.Contains((d.Id, d.Slot.Start)));
+        // Läuft vom letzten Mal noch etwas, wartet der nächste Durchgang. Ist es bis zum Ende seiner Frist nicht fertig, kommt der übernächste dran.
+        if (due.Exists(d => d.Policy.Schedule == PatchRules.Every))
+        {
+            var open = (await db.PatchRuns.AsNoTracking().Where(r => r.State == PatchRunEntity.Sending || r.State == PatchRunEntity.Running).Select(r => r.AgentId).ToListAsync(ct)).ToHashSet();
+            due.RemoveAll(d => d.Policy.Schedule == PatchRules.Every && open.Contains(d.Id));
+        }
         // Nachholen gilt nur, wenn das Gerät zur Uhrzeit wirklich fehlte. War es da, hatte die Richtlinie damals nichts zu tun oder galt dort noch nicht.
         foreach (var d in due.Where(d => now >= d.Slot.Start + PatchRules.Late).ToList())
         {
@@ -350,6 +356,13 @@ public sealed class PatchService(IServiceScopeFactory scopes, ScheduleZones zone
         {
             if (!devices.TryGetValue(id, out var d)) continue;
             var items = Wanted(book, d, policy, plans, now);
+            if (policy.Schedule == PatchRules.Every)
+            {
+                // Dasselbe Update kommt nur einmal in 24 Stunden dran, sonst ginge es mit einem, das immer scheitert, im Kreis. Leere Durchgänge legt Bastion bei einem Abstand nicht an.
+                var tried = await TriedAsync(db, id, now, ct);
+                items.RemoveAll(i => tried.Contains(i.UpdateId));
+                if (items.Count == 0) continue;
+            }
             // Ist es verbunden, sucht es vor dem Installieren noch einmal. Findet es nichts, ist der Termin damit erledigt.
             if (items.Count == 0 && !tracker.IsConnected(id) && policy.Restart is not (PatchRules.Always or PatchRules.AlwaysOff)) continue;
             db.PatchRuns.Add(RunOf(d, policy, slot.Start, slot.Until, items, now));
@@ -513,10 +526,10 @@ public sealed class PatchService(IServiceScopeFactory scopes, ScheduleZones zone
             }
             if (!await FreshAsync(db, agent, now, ct)) return;
             var device = (await DevicesAsync(db, db.Agents.Where(a => a.Id == agent.Id), ct)).Single();
-            if (run.Occasion == PatchRules.AtSlot && policy.Schedule == PatchRules.Timed && (agent.StartedUtc > run.SlotUtc || now >= run.SlotUtc + PatchRules.Late))
+            if (run.Occasion == PatchRules.AtSlot && policy.Schedule is PatchRules.Timed or PatchRules.Every && (agent.StartedUtc > run.SlotUtc || now >= run.SlotUtc + PatchRules.Late))
             {
                 // Wer den Zeitplan inzwischen geändert hat, will den alten Termin nicht mehr nachholen.
-                if (PatchRules.Current(policy, device.Zone, now, _started)?.Start != run.SlotUtc)
+                if (Timetable.Current(policy, device.Zone, now, _started, device.Boot)?.Start != run.SlotUtc)
                 {
                     db.Remove(run);
                     await db.SaveChangesAsync();
@@ -528,7 +541,7 @@ public sealed class PatchService(IServiceScopeFactory scopes, ScheduleZones zone
             }
             var boot = run.Occasion == PatchRules.Booted;
             var wanted = Wanted(book, device, policy, boot ? [] : await PolicyPlansAsync(db, ct), now);
-            if (boot && await TriedAsync(db, agent.Id, now, ct) is var tried) wanted.RemoveAll(w => tried.Contains(w.UpdateId));
+            if ((boot || policy.Schedule == PatchRules.Every) && await TriedAsync(db, agent.Id, now, ct) is var tried) wanted.RemoveAll(w => tried.Contains(w.UpdateId));
             if (policy.Schedule == PatchRules.Now) wanted.RemoveAll(w => !run.Items.Exists(i => i.UpdateId == w.UpdateId));
             db.RemoveRange(run.Items.Where(i => !wanted.Exists(w => w.UpdateId == i.UpdateId)));
             run.Items.RemoveAll(i => !wanted.Exists(w => w.UpdateId == i.UpdateId));

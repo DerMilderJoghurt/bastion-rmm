@@ -57,7 +57,7 @@ public sealed class BackgroundModel(
         PrefsJson = Recent.RemotePrefs.Parse(me?.RemotePrefsJson)?.ToJson() ?? "";
         LicenseAccepted = me?.SysinternalsAcceptedUtc is not null;
         CanRemote = await HasAsync(Permissions.RemoteView, ct);
-        CanLog = await HasAsync(Permissions.AgentsLog, ct);
+        CanLog = await HasAsync(Permissions.AgentsLogView, ct);
         return Page();
     }
 

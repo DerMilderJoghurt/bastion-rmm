@@ -91,6 +91,13 @@ func TestKennungenUndParameter(t *testing.T) {
 		if _, err := PackageCommand(context.Background(), "apt:cowsay", "install", "", "--force"); err == nil {
 			t.Error("Parameter angenommen")
 		}
+		for _, bad := range []string{"-o=x", "-o APT::Update::Pre-Invoke::=id", "nano", "--target-release=../x -y"} {
+			if _, err := PackageCommand(context.Background(), "apt:cowsay", "install", "", bad); err == nil {
+				t.Errorf("%q angenommen", bad)
+			}
+		}
+		c, err = PackageCommand(context.Background(), "apt:cowsay", "upgrade", "", "--no-install-recommends")
+		eq(t, []any{err, strings.Join(c.Args[len(c.Args)-5:], " "), strings.Contains(c.Display(), "recommends")}, []any{nil, "install --only-upgrade --no-install-recommends -- cowsay", false})
 	}
 }
 

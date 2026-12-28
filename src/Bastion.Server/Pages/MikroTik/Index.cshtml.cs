@@ -29,9 +29,9 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Agent
 
     public async Task<IActionResult> OnGetAsync(CancellationToken ct)
     {
-        if (await AccessAsync(Permissions.DevicesView, ct) is not { } access) return Forbid();
-        (CanManage, CanCommand, CanBackup) = (access.HasAny(Permissions.MikroTikManage), access.HasAny(Permissions.MikroTikCommand), access.HasAny(Permissions.ConfigBackup));
-        CanAdopt = CanCommand && access.HasAny(Permissions.DevicesEdit);
+        if (await AccessAsync(Permissions.DevicesViewMikrotik, ct) is not { } access) return Forbid();
+        (CanManage, CanCommand, CanBackup) = (access.HasAny(Permissions.MikroTikManageUpdate), access.HasAny(Permissions.Any.MikroTikCommand), access.HasAny(Permissions.ConfigBackupCreate));
+        CanAdopt = access.HasAny(Permissions.MikroTikCommandAdopt) && access.HasAny(Permissions.DevicesEditNetcreate);
         if (CanAdopt) Customers = await service.OptionsAsync(access, ct);
         return Page();
     }
@@ -40,8 +40,8 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Agent
 
     public async Task<IActionResult> OnGetDataAsync(CancellationToken ct)
     {
-        if (await AccessAsync(Permissions.DevicesView, ct) is not { } access) return Forbid();
-        var rows = await db.MikroTiks.AsNoTracking().Where(m => m.DataJson != null && NetworkDeviceService.Filter(db.NetworkDevices, access, Permissions.DevicesView).Any(d => d.Id == m.DeviceId))
+        if (await AccessAsync(Permissions.DevicesViewMikrotik, ct) is not { } access) return Forbid();
+        var rows = await db.MikroTiks.AsNoTracking().Where(m => m.DataJson != null && NetworkDeviceService.Filter(db.NetworkDevices, access, Permissions.DevicesViewMikrotik).Any(d => d.Id == m.DeviceId))
             .Select(m => new { m.DeviceId, m.DataJson, m.AtUtc, m.BackupCheckedUtc, m.BackupProblem, m.BackupOff, m.PendingJson, m.Device!.Name, m.Device.Host, m.Device.CustomerId, Customer = m.Device.Customer!.Name, Site = m.Device.Site!.Name, m.Device.MonitorId, m.Device.SiteId, Snap = m.Device.Online }).ToListAsync(ct);
         var all = rows.Select(r => (Row: r, State: MikroTikState.Parse(r.DataJson))).Where(r => r.State is not null).Select(r => (r.Row, State: r.State!)).OrderBy(r => r.Row.Name, StringComparer.OrdinalIgnoreCase).ToList();
         // Router, die schon in Bastion stehen, sind keine neuen Geräte.
@@ -55,7 +55,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Agent
                 online = r.Row.MonitorId is { } agent && tracker.IsConnected(agent) && r.Row.Snap != false, cpu = r.State.One("resource").Get("cpu-load"), uptime = r.State.One("resource").Get("uptime"), at = r.Row.AtUtc,
                 backup = r.Row.BackupCheckedUtc, backupProblem = r.Row.BackupProblem, backupOff = r.Row.BackupOff, pending = PendingChange.Parse(r.Row.PendingJson)?.State,
                 open = r.State.Many("services").Where(s => Plain.Contains(s.Get("name") ?? "") && s.Get("disabled") is not ("true" or "yes") && s.Get("dynamic") is not ("true" or "yes") && s.Get("address") is null).Select(s => s.Get("name")),
-                manage = access.Has(Permissions.MikroTikManage, r.Row.CustomerId), command = access.Has(Permissions.MikroTikCommand, r.Row.CustomerId), save = access.Has(Permissions.ConfigBackup, r.Row.CustomerId),
+                manage = access.Has(Permissions.MikroTikManageUpdate, r.Row.CustomerId), command = access.Has(Permissions.MikroTikCommandApply, r.Row.CustomerId), save = access.Has(Permissions.ConfigBackupCreate, r.Row.CustomerId),
             }),
             radios = all.SelectMany(r => r.State.Many("wifi").Concat(r.State.Many("wireless")).Select(w =>
             {
@@ -75,7 +75,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Agent
             })),
             found = all.SelectMany(r => r.State.Many("neighbors").Where(n => n.Get("platform") == "MikroTik" && n.Get("mac-address") is { } mac && !known.Contains(mac) && !hosts.Any(h => h.CustomerId == r.Row.CustomerId && h.Host == n.Get("address")))
                 .Select(n => new { mac = n.Get("mac-address"), name = n.Get("identity"), address = n.Get("address"), board = n.Get("board"), version = n.Get("version")?.Split(' ')[0], over = r.Row.Name, id = r.Row.DeviceId, port = n.Get("interface"), customerId = r.Row.CustomerId, customer = r.Row.Customer, siteId = r.Row.SiteId, monitorId = r.Row.MonitorId })).DistinctBy(n => n.mac),
-            templates = access.HasAny(Permissions.MikroTikCommand) ? (await RunTemplates.ListAsync(db.MikroTikTemplates, RosSamples.Shipped, ct, gone: true)).Select(t => new { id = t.Id, name = t.Name, description = t.Description, script = t.Body, at = t.AtUtc, by = t.By, builtIn = t.BuiltIn, changed = t.Changed, gone = t.Gone, asked = RosRuns.Asked(t.Body) }) : [],
+            templates = access.HasAny(Permissions.MikroTikCommandTemplates) || access.HasAny(Permissions.MikroTikCommandApply) ? (await RunTemplates.ListAsync(db.MikroTikTemplates, RosSamples.Shipped, ct, gone: true)).Select(t => new { id = t.Id, name = t.Name, description = t.Description, script = t.Body, at = t.AtUtc, by = t.By, builtIn = t.BuiltIn, changed = t.Changed, gone = t.Gone, asked = RosRuns.Asked(t.Body) }) : [],
             holders = RosRuns.KnownHolders,
             runs = await RunsAsync(access, all.Select(r => r.Row.DeviceId).ToHashSet(), ct),
         });
@@ -83,12 +83,12 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Agent
 
     /// <summary>Aufträge, von denen der Benutzer mindestens einen Router sehen darf. Die anderen darin zählen nur mit.</summary>
     private async Task<IEnumerable<object>> RunsAsync(EffectiveAccess access, HashSet<Guid> visible, CancellationToken ct)
-        => (await db.MikroTikRuns.AsNoTracking().OrderByDescending(r => r.CreatedUtc).Take(100).ToListAsync(ct)).Select(r => (Run: r, Plan: RunPlan.Parse(r.PlanJson))).Where(r => r.Plan is not null && (access.IsFullAccess || r.Plan.Items.Any(i => visible.Contains(i.Id)))).Select(r => r.Plan!.Show(r.Run, visible, access.HasAny(Permissions.MikroTikCommand)));
+        => (await db.MikroTikRuns.AsNoTracking().OrderByDescending(r => r.CreatedUtc).Take(100).ToListAsync(ct)).Select(r => (Run: r, Plan: RunPlan.Parse(r.PlanJson))).Where(r => r.Plan is not null && (access.IsFullAccess || r.Plan.Items.Any(i => visible.Contains(i.Id)))).Select(r => r.Plan!.Show(r.Run, visible, access.HasAny(Permissions.MikroTikCommandApply)));
 
     public sealed record TemplateInput(Guid? Id, string? Name, string? Description, string? Script);
     public async Task<IActionResult> OnPostTemplateAsync([FromBody] TemplateInput input, CancellationToken ct)
     {
-        if (await AccessAsync(Permissions.MikroTikCommand, ct) is null) return Forbid();
+        if (await AccessAsync(Permissions.MikroTikCommandTemplates, ct) is null) return Forbid();
         var (name, script) = (Validation.Clean(input.Name, MaxName), (input.Script ?? "").Replace("\0", "").Replace("\r", "").Trim());
         if (name.Length == 0) return Answer(false, "Bitte einen Namen angeben.");
         if (script.Length is 0 or > MaxScript) return Answer(false, "Bitte gib die Befehle ein, höchstens 60.000 Zeichen.");
@@ -100,7 +100,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Agent
 
     public async Task<IActionResult> OnPostTemplateDeleteAsync(Guid id, CancellationToken ct)
     {
-        if (await AccessAsync(Permissions.MikroTikCommand, ct) is null) return Forbid();
+        if (await AccessAsync(Permissions.MikroTikCommandTemplates, ct) is null) return Forbid();
         if (await RunTemplates.DropAsync(db.MikroTikTemplates, RosSamples.Shipped, id, time.GetUtcNow(), Who, ct) is not { } name) return Answer(false, RunTemplates.Missing);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("mikrotik.template", null, $"„{name}“ gelöscht", ct);
@@ -110,7 +110,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Agent
     /// <summary>Holt das Original einer mitgelieferten Vorlage zurück, auch einer gelöschten (ab 0.97.2).</summary>
     public async Task<IActionResult> OnPostTemplateResetAsync(Guid id, CancellationToken ct)
     {
-        if (await AccessAsync(Permissions.MikroTikCommand, ct) is null) return Forbid();
+        if (await AccessAsync(Permissions.MikroTikCommandTemplates, ct) is null) return Forbid();
         if (await RunTemplates.ResetAsync(db.MikroTikTemplates, RosSamples.Shipped, id, ct) is not { } name) return Answer(false, RunTemplates.Missing);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("mikrotik.template", null, $"„{name}“ zurückgesetzt", ct);
@@ -121,7 +121,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Agent
     public async Task<IActionResult> OnPostRunAsync([FromBody] RunInput input, CancellationToken ct)
     {
         var update = input.Kind == RosRuns.Update;
-        var permission = update ? Permissions.MikroTikManage : Permissions.MikroTikCommand;
+        var permission = update ? Permissions.MikroTikManageUpdate : Permissions.MikroTikCommandApply;
         if (input.Kind is not (RosRuns.Update or RosRuns.Script) || await AccessAsync(permission, ct) is not { } access) return Forbid();
         var ids = (input.Ids ?? []).Distinct().ToList();
         var devices = await NetworkDeviceService.Filter(db.NetworkDevices.AsNoTracking(), access, permission).Where(d => ids.Contains(d.Id) && db.MikroTiks.Any(m => m.DeviceId == d.Id)).ToListAsync(ct);
@@ -159,7 +159,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Agent
     {
         var run = await db.MikroTikRuns.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct);
         if (run is null || RunPlan.Parse(run.PlanJson) is not { } plan) return null;
-        var permission = run.Kind == RosRuns.Update ? Permissions.MikroTikManage : Permissions.MikroTikCommand;
+        var permission = run.Kind == RosRuns.Update ? Permissions.MikroTikManageUpdate : Permissions.MikroTikCommandApply;
         if (await AccessAsync(permission, ct) is not { } access) return null;
         var ids = plan.Items.Select(i => i.Id).ToList();
         var customers = await db.NetworkDevices.Where(d => ids.Contains(d.Id)).Select(d => d.CustomerId).Distinct().ToListAsync(ct);
@@ -168,7 +168,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Agent
 
     public async Task<IActionResult> OnPostBackupAsync(Guid id, CancellationToken ct)
     {
-        if (await AccessAsync(Permissions.ConfigBackup, ct) is not { } access || await NetworkDeviceService.Filter(db.NetworkDevices, access, Permissions.ConfigBackup).FirstOrDefaultAsync(d => d.Id == id, ct) is not { } device) return Forbid();
+        if (await AccessAsync(Permissions.ConfigBackupCreate, ct) is not { } access || await NetworkDeviceService.Filter(db.NetworkDevices, access, Permissions.ConfigBackupCreate).FirstOrDefaultAsync(d => d.Id == id, ct) is not { } device) return Forbid();
         var (_, fresh, error) = await backups.TakeAsync(db, device, "Von Hand", Who, true, ct);
         await audit.WriteAsync("netdevice.mikrotik.backup", device, "", ct, error);
         return error is not null ? Answer(false, error) : Answer(true, fresh ? "Gesichert." : "Seit der letzten Sicherung hat sich nichts geändert.");
@@ -177,7 +177,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Agent
     /// <summary>Befehle für einen eigenen Benutzer, zum Einfügen am Router.</summary>
     public async Task<IActionResult> OnPostCommandsAsync(bool manage, bool harden, CancellationToken ct)
     {
-        if (await AccessAsync(Permissions.DevicesEdit, ct) is null) return Forbid();
+        if (await AccessAsync(Permissions.DevicesEditNetcreate, ct) is null) return Forbid();
         var password = RosAdopt.NewPassword();
         Response.Headers.CacheControl = "no-store";
         return new JsonResult(new { ok = true, user = RosAdopt.Account, password, text = "{\n" + RosAdopt.Commands(password, manage, harden) + "\n}" });
@@ -186,11 +186,11 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Agent
     public async Task<IActionResult> OnPostAdoptAsync([FromBody] AdoptInput input, CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        if (!access.Has(Permissions.DevicesEdit, input.Customer) || !access.Has(Permissions.MikroTikCommand, input.Customer)) return Forbid();
+        if (!access.Has(Permissions.DevicesEditNetcreate, input.Customer) || !access.Has(Permissions.MikroTikCommandAdopt, input.Customer)) return Forbid();
         var (device, problem) = await adopt.RunAsync(input, access, Who, ct);
         if (device is null)
         {
-            await audit.WriteAsync("mikrotik.adopt", new AuditTarget("network", input.Name) { CustomerId = input.Customer, SiteId = input.Site }, input.Host, CancellationToken.None, problem);
+            await audit.WriteAsync("mikrotik.adopt", new AuditTarget("network", input.Name ?? "") { CustomerId = input.Customer, SiteId = input.Site }, input.Host ?? "", CancellationToken.None, problem);
             return Answer(false, problem!);
         }
         await audit.WriteAsync("mikrotik.adopt", device, device.Host, CancellationToken.None);

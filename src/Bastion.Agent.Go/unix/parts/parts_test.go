@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"bastion-agent/feature"
 	"bastion-agent/unix/sys"
@@ -89,4 +90,23 @@ func TestAuftragMitLuecke(t *testing.T) {
 	if got := run(context.Background(), nil, feature.Request{RequestedBy: "Muster"}); !got.Ok || got.Message != "Muster" || len(got.Partial) != 1 {
 		t.Error(got)
 	}
+}
+
+func TestPutReplacesOneEntry(t *testing.T) {
+	slow.Lock()
+	slow.known["test.put"] = stored{time.Now(), `{"a":{"x":1},"b":{"x":2}}`}
+	slow.Unlock()
+	Put("test.put", "a", `{"x":3}`)
+	Put("test.put", "b", `kaputt`)
+	Put("test.put", "", `{}`)
+	Put("test.fehlt", "a", `{}`)
+	slow.Lock()
+	defer slow.Unlock()
+	if got := slow.known["test.put"].text; got != `{"a":{"x":3},"b":{"x":2}}` {
+		t.Error(got)
+	}
+	if _, ok := slow.known["test.fehlt"]; ok {
+		t.Error("Bereich ohne Stand darf nicht mit einem einzelnen Eintrag beginnen")
+	}
+	delete(slow.known, "test.put")
 }

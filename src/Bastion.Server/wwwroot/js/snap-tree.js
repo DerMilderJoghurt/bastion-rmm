@@ -51,7 +51,7 @@ window.bastionSnaps = (() => {
         if (!value) { td.append(el('span', 'muted', '—')); if (value == null && unknown) td.dataset.tip = unknown; return td; }
         const b = el('button', 'snap-count', String(value));
         b.type = 'button';
-        b.dataset.tip = 'Snapshots zeigen';
+        b.dataset.tip = 'Snapshots zeigen'; b.dataset.menu = 'Snapshots';
         b.addEventListener('click', e => { e.stopPropagation(); open(); });
         td.append(b);
         return td;

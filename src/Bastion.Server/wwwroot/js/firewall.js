@@ -25,7 +25,7 @@
     async function load(refresh = false) {
         try {
             const res = await fetch(`${base}?handler=Firewall${refresh ? '&refresh=1' : ''}`, { headers: { Accept: 'application/json' } });
-            if (!res.ok) throw new Error(res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}`);
+            if (!res.ok) throw new Error(res.status === 403 ? window.bastionDenied() : `Fehler ${res.status}`);
             const r = await res.json();
             if (!stand.show(r)) return;
             state = r.data;
@@ -45,14 +45,14 @@
         let r;
         try {
             const res = await fetch(`${base}?handler=Firewall`, { method: 'POST', headers: { Accept: 'application/json', RequestVerificationToken: token }, body: new URLSearchParams(params) });
-            r = res.ok ? await res.json() : { ok: false, message: res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
+            r = res.ok ? await res.json() : { ok: false, message: res.status === 403 ? window.bastionDenied() : `Fehler ${res.status}` };
         } catch { r = { ok: false, message: 'Bastion ist gerade nicht erreichbar.' }; }
         working = false;
         await load(!r.ok && !stand.offline);
         return r;
     }
     const toast = r => window.bastionToast(r.message, r.ok ? 'ok' : 'error', r.ok ? 5000 : 12000);
-    const usable = () => canAct && !working;
+    const may = what => window.bastionMay('firewall.manage.' + what), usable = what => canAct && may(what) && !working;
 
     // ---- Profile ----
     function toggle(on, enabled, label, fn) {
@@ -72,7 +72,7 @@
         head.innerHTML = icon(Shield, on ? 'M8.5 12l2.5 2.5 4.5-5' : 'M9.5 9.5l5 5M14.5 9.5l-5 5');
         head.append(el('h3', '', title));
         if (p.active && p.key !== 'all') head.append(el('span', 'badge ok', 'Gerade aktiv'));
-        head.append(toggle(on, usable() && !stand.offline && !p.policy, `${title} ein- oder ausschalten`, v => switchProfile(p, title, v)));
+        head.append(toggle(on, usable('switch') && !stand.offline && !p.policy, `${title} ein- oder ausschalten`, v => switchProfile(p, title, v)));
         const text = el('p');
         text.append('Eingehend ', el('b', '', on ? Default[p.inbound] || '–' : 'alles offen'), ' · Ausgehend ', el('b', '', on ? Default[p.outbound] || '–' : 'zulassen'));
         card.append(head, text);
@@ -92,7 +92,7 @@
     }
 
     // ---- Regeln ----
-    const bulk = canAct && window.bastionBulk($('rows').closest('table'), {
+    const bulk = canAct && may('delete') && window.bastionBulk($('rows').closest('table'), {
         one: 'Regel', many: 'Regeln', text: 'Die Regeln gibt es danach am Gerät nicht mehr.', remove: r => change({ op: 'delete', rule: r.id }),
     });
     function visible() {
@@ -130,7 +130,7 @@
             td.colSpan = bulk ? 10 : 9;
             const tr = el('tr'); tr.append(td); $('rows').append(tr);
         }
-        if ($('add')) $('add').disabled = !usable() || !kind.fields.length;
+        if ($('add')) $('add').disabled = !usable('rules') || !kind.fields.length;
     }
     function fillScopes() {
         const select = $('scope'), scopes = state.scopes || [];
@@ -143,7 +143,7 @@
         tr.sortItem = r;
         const why = r.policy ? `Kommt aus: ${PolicyText[r.policy]}` : r.locked ? (state.kind === 'windows' || state.kind === 'mac' ? 'Regel des Bastion-Agents, sie ist geschützt' : 'Lässt sich hier nicht ändern') : '';
         const on = el('td');
-        on.append(toggle(r.enabled, usable() && kind.toggle && !why, `Regel ${r.name} ein- oder ausschalten`, async v => toast(await change({ op: 'rule', rule: r.id, on: v ? '1' : '0' }))));
+        on.append(toggle(r.enabled, usable('rules') && kind.toggle && !why, `Regel ${r.name} ein- oder ausschalten`, async v => toast(await change({ op: 'rule', rule: r.id, on: v ? '1' : '0' }))));
         const name = el('td');
         const title = el('span', 'sw-name', r.name);
         if (r.description) title.title = r.description;
@@ -158,9 +158,9 @@
         port.title = other ? `${r.in ? 'Port der Gegenstelle' : 'Port am Gerät'}: ${other}` : r.port || '';
         const act = el('td', 'live-actions');
         if (why) { const lock = el('span', 'fw-lock'); lock.dataset.tip = why; lock.innerHTML = icon(Lock); act.append(lock); }
-        else if (canAct) {
+        else if (canAct && may(kind.edit ? 'rules' : 'delete')) {
             const b = el('button', 'icon-button' + (kind.edit ? '' : ' danger'));
-            b.type = 'button'; b.disabled = !usable();
+            b.type = 'button'; b.disabled = working;
             b.dataset.tip = kind.edit ? 'Bearbeiten' : 'Löschen'; b.setAttribute('aria-label', `${b.dataset.tip}: ${r.name}`);
             b.innerHTML = icon(kind.edit ? 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4' : 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13');
             b.addEventListener('click', () => kind.edit ? openDialog(r) : remove(r));

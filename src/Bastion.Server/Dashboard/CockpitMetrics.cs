@@ -77,8 +77,8 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
 
     /// <summary>Alarme für die Kachel und die Karte darunter, je Aufruf nur einmal gelesen.</summary>
     public async Task<List<Checks.AlarmRow>> AlarmRowsAsync(EffectiveAccess access, CancellationToken ct)
-        => _alarmRows ??= await alarms.RowsAsync(db, UserAccess.FilterDevices(db.Agents, access, Permissions.ChecksView), NetworkDevices.NetworkDeviceService.Filter(db.NetworkDevices, access, Permissions.ChecksView),
-            customer => access.Has(Permissions.ChecksEdit, customer), ct);
+        => _alarmRows ??= await alarms.RowsAsync(db, UserAccess.FilterDevices(db.Agents, access, Permissions.ChecksViewAlarms), NetworkDevices.NetworkDeviceService.Filter(db.NetworkDevices, access, Permissions.ChecksViewAlarms),
+            customer => access.Has(Permissions.ChecksEditAlarms, customer), ct);
 
     public async Task<Dictionary<string, TileValue>> ComputeAsync(IReadOnlyList<CockpitDevice> devices, IEnumerable<string> keys, EffectiveAccess access, CancellationToken ct)
     {
@@ -373,7 +373,7 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
     private async Task<List<(Guid Id, bool Maintenance)>> NetworkOfflineAsync(EffectiveAccess access, CancellationToken ct)
     {
         var found = await NetworkDevices.NetworkDeviceService.Filter(db.NetworkDevices.AsNoTracking(), access)
-            .Where(d => d.Online == false && d.OfflineMonitoring && d.MonitorId != null && (d.Ping || d.Snmp || d.Tr064 || d.Ssh || d.Rest)).OrderBy(d => d.Name).Select(d => new { d.Id, d.MonitorId }).ToListAsync(ct);
+            .Where(d => d.Online == false && d.OfflineMonitoring && d.MonitorId != null && (d.Ping || d.Snmp || d.Tr064 || d.Ssh || d.Rest || d.Vmware)).OrderBy(d => d.Name).Select(d => new { d.Id, d.MonitorId }).ToListAsync(ct);
         var maintained = found.Count == 0 ? [] : await Checks.CheckService.MaintainedAsync(db, null, _now, ct);
         return found.Where(d => tracker.IsConnected(d.MonitorId!.Value)).Select(d => (d.Id, maintained.Contains(d.Id))).ToList();
     }

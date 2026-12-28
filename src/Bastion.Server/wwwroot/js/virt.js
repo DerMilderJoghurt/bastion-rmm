@@ -26,12 +26,12 @@
 
     async function get(handler, params = {}) {
         const res = await fetch(`${base}?${new URLSearchParams({ handler, ...params })}`, { headers: { Accept: 'application/json' } });
-        if (!res.ok) throw new Error(res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}`);
+        if (!res.ok) throw new Error(res.status === 403 ? window.bastionDenied() : `Fehler ${res.status}`);
         return res.json();
     }
     async function post(handler, params) {
         const res = await fetch(`${base}?handler=${handler}`, { method: 'POST', headers: { Accept: 'application/json', RequestVerificationToken: token }, body: new URLSearchParams(params) });
-        if (!res.ok) return { ok: false, message: res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
+        if (!res.ok) return { ok: false, message: res.status === 403 ? window.bastionDenied() : `Fehler ${res.status}` };
         return res.json();
     }
     function iconButton(label, path, fn, cls = '') {
@@ -81,7 +81,7 @@
         if (r.ok) (docker ? showContainer : showGuest)(r.data);
     }
     function rowOpens(tr, act, item, open) {
-        tr.classList.add('clickable');
+        tr.classList.add('clickable'); tr.dataset.rowDetails = '';
         // Auch ein gesperrter Knopf soll die Zeile nicht öffnen.
         act.addEventListener('click', e => e.stopPropagation());
         tr.addEventListener('click', () => { if (!getSelection().toString()) open(item); });
@@ -93,7 +93,7 @@
     function containerButtons(c) {
         const list = [];
         if (can.control) {
-            const add = (op, label, icon, enabled, cls) => { const b = iconButton(label, icon, () => containerOp(c, op), cls); b.disabled = !enabled || stand.offline; list.push(b); };
+            const add = (op, label, icon, enabled, cls) => { if (!window.bastionMay('docker.control.' + (op === 'start' || op === 'unpause' ? 'start' : 'stop'))) return; const b = iconButton(label, icon, () => containerOp(c, op), cls); b.disabled = !enabled || stand.offline; list.push(b); };
             const s = c.state;
             add(s === 'paused' ? 'unpause' : 'start', s === 'paused' ? 'Fortsetzen' : 'Starten', Icons.start, ['exited', 'created', 'paused', 'dead'].includes(s));
             add('stop', 'Stoppen', Icons.stop, ['running', 'restarting', 'paused'].includes(s), 'danger');
@@ -217,7 +217,8 @@
     function guestButtons(g) {
         const list = [];
         if (can.control && !g.template) {
-            const add = (op, label, icon, enabled, cls) => { const b = iconButton(label, icon, () => guestOp(g, op), cls); b.disabled = !enabled || !!g.lock || stand.offline; list.push(b); };
+            const Need = { start: 'start', resume: 'start', stop: 'kill' };
+            const add = (op, label, icon, enabled, cls) => { if (!window.bastionMay('proxmox.control.' + (Need[op] ?? 'stop'))) return; const b = iconButton(label, icon, () => guestOp(g, op), cls); b.disabled = !enabled || !!g.lock || stand.offline; list.push(b); };
             const s = g.status;
             add(s === 'paused' ? 'resume' : 'start', s === 'paused' ? 'Fortsetzen' : 'Starten', Icons.start, s === 'stopped' || s === 'paused');
             add('shutdown', 'Herunterfahren', Icons.shutdown, s === 'running');
@@ -306,8 +307,8 @@
             tr.sortItem = s;
             const act = el('td', 'live-actions');
             if (can.snapshots) {
-                act.append(iconButton('Zurücksetzen', Icons.restore, async () => { const res = await guestOp(snapOf, 'rollback', { name: s.name }); if (res) loadSnapshots(); }));
-                act.append(iconButton('Löschen', Icons.trash, async () => { const res = await guestOp(snapOf, 'delsnapshot', { name: s.name }); if (res) setTimeout(loadSnapshots, 1500); }, 'danger'));
+                act.append(window.bastionNeed('proxmox.snapshots.restore', iconButton('Zurücksetzen', Icons.restore, async () => { const res = await guestOp(snapOf, 'rollback', { name: s.name }); if (res) loadSnapshots(); })));
+                act.append(window.bastionNeed('proxmox.snapshots.delete', iconButton('Löschen', Icons.trash, async () => { const res = await guestOp(snapOf, 'delsnapshot', { name: s.name }); if (res) setTimeout(loadSnapshots, 1500); }, 'danger')));
                 act.querySelectorAll('button').forEach(b => { b.disabled = stand.offline; });
             }
             tr.append(window.bastionSnaps.cell(entry, s.name), td(fmtTime(s.time), 'muted'), td(s.description, 'muted'), td(s.vmState ? 'ja' : '—'), act);

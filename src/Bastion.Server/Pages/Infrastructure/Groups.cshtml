@@ -7,7 +7,7 @@
 @Html.AntiForgeryToken()
 <div class="page-head">
     <div><h1>Lokale Gruppen</h1><p class="summary">Alle lokalen Gruppen und wer darin steht. Wer unter Windows Administrator oder Benutzer sein darf, legst du mit einer Regel fest.</p></div>
-    <div class="head-actions"><button type="button" class="button" data-lg-rules>Regeln festlegen</button></div>
+    <div class="head-actions"><button type="button" class="button" data-need="@Permissions.LocalGroupsManageRules" data-lg-rules>Regeln festlegen</button></div>
 </div>
 <section class="card dev-table-card" data-local-groups="">
     <div class="lg-bar">

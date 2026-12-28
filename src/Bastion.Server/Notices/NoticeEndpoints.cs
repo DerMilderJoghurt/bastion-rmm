@@ -29,13 +29,13 @@ public static class NoticeEndpoints
             }
             var users = http.RequestServices.GetRequiredService<UserAccess>();
             if (users.ActorId is null) return Results.Unauthorized();
-            return (await users.GetAsync(http.RequestAborted)).HasAny(Permissions.DevicesMessage) ? await next(context) : Results.Forbid();
+            return (await users.GetAsync(http.RequestAborted)).HasAny(Permissions.Any.DevicesMessage) ? await next(context) : Results.Forbid();
         });
 
         // Wer am Gerät angemeldet ist und ob er antworten kann.
         api.MapGet("/device/{id:guid}/people", async (Guid id, UserAccess users, BastionDbContext db, NoticeService notices, AgentActionService actions, AgentConnectionTracker tracker, CancellationToken ct) =>
         {
-            if (await Devices(db, await users.GetAsync(ct)).Include(a => a.Site).FirstOrDefaultAsync(a => a.Id == id, ct) is not { } agent) return Results.NotFound();
+            if (await Devices(db, await users.GetAsync(ct), Permissions.DevicesMessageOne).Include(a => a.Site).FirstOrDefaultAsync(a => a.Id == id, ct) is not { } agent) return Results.NotFound();
             var (online, choose) = (tracker.IsConnected(id), NoticeService.Supports(agent));
             List<ChatPersonDto> people = [];
             string? problem = null;
@@ -54,21 +54,21 @@ public static class NoticeEndpoints
 
         api.MapGet("/device/{id:guid}", async (Guid id, UserAccess users, BastionDbContext db, TimeProvider time, CancellationToken ct) =>
         {
-            var devices = Devices(db, await users.GetAsync(ct));
+            var devices = Devices(db, await users.GetAsync(ct), Permissions.DevicesMessageView);
             if (!await devices.AnyAsync(a => a.Id == id, ct)) return Results.NotFound();
             return Results.Json(await ListAsync(db, db.Notices.Where(n => db.NoticeRecipients.Any(r => r.NoticeId == n.Id && r.AgentId == id)), db.NoticeRecipients.Where(r => r.AgentId == id), time, ct));
         });
 
         api.MapGet("/customer/{id:guid}", async (Guid id, UserAccess users, BastionDbContext db, TimeProvider time, CancellationToken ct) =>
         {
-            var devices = Devices(db, await users.GetAsync(ct));
+            var devices = Devices(db, await users.GetAsync(ct), Permissions.DevicesMessageView);
             return Results.Json(await ListAsync(db, db.Notices.Where(n => n.CustomerId == id && db.NoticeRecipients.Any(r => r.NoticeId == n.Id && devices.Any(a => a.Id == r.AgentId))),
                 db.NoticeRecipients.Where(r => devices.Any(a => a.Id == r.AgentId)), time, ct));
         });
 
         api.MapPost("/device/{id:guid}", async (Guid id, SendRequest request, UserAccess users, BastionDbContext db, NoticeService notices, AgentConnectionTracker tracker, AuditLog audit, HttpContext http, CancellationToken ct) =>
         {
-            if (await Devices(db, await users.GetAsync(ct)).FirstOrDefaultAsync(a => a.Id == id, ct) is not { } agent) return Results.NotFound();
+            if (await Devices(db, await users.GetAsync(ct), Permissions.DevicesMessageOne).FirstOrDefaultAsync(a => a.Id == id, ct) is not { } agent) return Results.NotFound();
             if (Problem(request) is { } problem) return No(problem);
             if (!tracker.IsConnected(id))
             {
@@ -92,9 +92,9 @@ public static class NoticeEndpoints
         api.MapPost("/customer/{id:guid}", async (Guid id, SendRequest request, UserAccess users, BastionDbContext db, NoticeService notices, AgentConnectionTracker tracker, AuditLog audit, HttpContext http, CancellationToken ct) =>
         {
             var access = await users.GetAsync(ct);
-            if (!access.Has(Permissions.DevicesMessage, id) || await db.Customers.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct) is not { } customer) return Results.NotFound();
+            if (!access.Has(Permissions.DevicesMessageMany, id) || await db.Customers.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct) is not { } customer) return Results.NotFound();
             if (Problem(request) is { } problem) return No(problem);
-            var agents = (await Devices(db, access).Where(a => a.Site != null && a.Site.CustomerId == id && a.RemovalRequestedUtc == null && (request.Site == null || a.SiteId == request.Site)).ToListAsync(ct))
+            var agents = (await Devices(db, access, Permissions.DevicesMessageMany).Where(a => a.Site != null && a.Site.CustomerId == id && a.RemovalRequestedUtc == null && (request.Site == null || a.SiteId == request.Site)).ToListAsync(ct))
                 .Where(a => request.Target is not ("Workstation" or "Server") || a.ServerLike == (request.Target == "Server")).ToList();
             var online = agents.Where(a => tracker.IsConnected(a.Id)).Select(a => a.Id).ToList();
             if (agents.Count == 0 || online.Count == 0 && !request.Later) return No("Keines der gewählten Geräte ist online, es wurde nichts gesendet.");
@@ -107,7 +107,7 @@ public static class NoticeEndpoints
         // Markierte Geräte aus der Geräteliste (ab 0.70.2). Die Kennung in der Adresse ist dort leer.
         api.MapGet("/list/{id:guid}", async (Guid id, UserAccess users, BastionDbContext db, TimeProvider time, CancellationToken ct) =>
         {
-            var devices = Devices(db, await users.GetAsync(ct));
+            var devices = Devices(db, await users.GetAsync(ct), Permissions.DevicesMessageView);
             return Results.Json(await ListAsync(db, db.Notices.Where(n => n.CustomerId == null && db.NoticeRecipients.Any(r => r.NoticeId == n.Id && devices.Any(a => a.Id == r.AgentId))),
                 db.NoticeRecipients.Where(r => devices.Any(a => a.Id == r.AgentId)), time, ct));
         });
@@ -117,7 +117,7 @@ public static class NoticeEndpoints
             if (Problem(request) is { } problem) return No(problem);
             var ids = (request.Devices ?? []).Distinct().Take(Pages.IndexModel.MaxBulk).ToList();
             if (ids.Count == 0) return No("Keine Geräte markiert.");
-            var agents = await Devices(db, await users.GetAsync(ct)).Where(a => ids.Contains(a.Id) && a.RemovalRequestedUtc == null).ToListAsync(ct);
+            var agents = await Devices(db, await users.GetAsync(ct), Permissions.DevicesMessageMany).Where(a => ids.Contains(a.Id) && a.RemovalRequestedUtc == null).ToListAsync(ct);
             var online = agents.Where(a => tracker.IsConnected(a.Id)).Select(a => a.Id).ToHashSet();
             if (agents.Count == 0 || online.Count == 0 && !request.Later) return No(agents.Count == 0 ? "An keines der markierten Geräte kannst du eine Nachricht senden." : "Keines der markierten Geräte ist online, es wurde nichts gesendet.");
             var notice = await notices.SendAsync(db, agents, null, users.ActorId!.Value, Author(http, users), Title(request), Text(request), request.Timeout, request.Reply, [], request.Later, ct);
@@ -130,8 +130,8 @@ public static class NoticeEndpoints
         return app;
     }
 
-    private static IQueryable<AgentEntity> Devices(BastionDbContext db, EffectiveAccess access)
-        => UserAccess.FilterDevices(UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView), access, Permissions.DevicesMessage);
+    private static IQueryable<AgentEntity> Devices(BastionDbContext db, EffectiveAccess access, string right)
+        => UserAccess.FilterDevices(UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView), access, right);
 
     private static async Task<object> ListAsync(BastionDbContext db, IQueryable<NoticeEntity> which, IQueryable<NoticeRecipientEntity> visible, TimeProvider time, CancellationToken ct)
     {

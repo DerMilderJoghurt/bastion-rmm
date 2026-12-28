@@ -40,14 +40,14 @@ public sealed class OpnSenseModel(BastionDbContext db, UserAccess userAccess, Ag
         if (agent is null || !access.Has(Permissions.DevicesView, customer)) return NotFound();
         if (!access.Has(permission, customer)) return Forbid();
         Device = agent;
-        (CanManage, CanBackup, Online) = (access.Has(Permissions.OpnSenseManage, customer), access.Has(Permissions.ConfigBackup, customer), tracker.IsConnected(id));
+        (CanManage, CanBackup, Online) = (access.Has(Permissions.Any.OpnSenseManage, customer), access.Has(Permissions.Any.ConfigBackup, customer), tracker.IsConnected(id));
         Locked = CanManage ? await gate.DenyAsync(agent, ct, RemoteFunctions.Router) : null;
-        return Locked is not null && permission == Permissions.OpnSenseManage ? Answer(ChangeResult.No(Locked)) : null;
+        return Locked is not null && RemoteFunctions.For(permission) == RemoteFunctions.Router ? Answer(ChangeResult.No(Locked)) : null;
     }
 
     public async Task<IActionResult> OnGetAsync(Guid id, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.DevicesView, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.DevicesViewOpnsense, ct) is { } denied) return denied;
         if (SmallAgents.SystemOf(Device) != "opnsense") return Redirect($"/devices/{id}");
         var row = await db.Firewalls.AsNoTracking().Where(f => f.AgentId == id).Select(f => new { f.Version, f.Problem, Read = f.DataJson != null }).FirstOrDefaultAsync(ct);
         Version = row?.Version;
@@ -62,22 +62,36 @@ public sealed class OpnSenseModel(BastionDbContext db, UserAccess userAccess, Ag
     /// <summary>Beschreibung aller Bereiche für opnsense.js. Welche Felder es gibt, steht im Stand der Firewall.</summary>
     public string Definitions => Bastion.Server.Languages.Texts.JsonExact(new
     {
-        areas = OpnCatalog.Areas.Select(a => new { key = a.Key, group = a.Group, label = a.Label, hint = a.Hint, look = a.Look, toggle = a.Toggle, move = a.Order is not null, harmless = a.Harmless }),
+        areas = OpnCatalog.Areas.Select(a => new { key = a.Key, group = a.Group, label = a.Label, hint = a.Hint, right = OpnRights.Of(a.Key), look = a.Look, toggle = a.Toggle, move = a.Order is not null, harmless = a.Harmless }),
     });
 
     public async Task<IActionResult> OnGetStateAsync(Guid id, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.DevicesView, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.DevicesViewOpnsense, ct) is { } denied) return denied;
         if (await db.Firewalls.AsNoTracking().FirstOrDefaultAsync(f => f.AgentId == id, ct) is not { } row || OpnState.Parse(row.DataJson) is not { } state) return NotFound();
         var areas = await db.AgentSnapshots.AsNoTracking().Where(s => s.AgentId == id && s.Kind.StartsWith(SystemAreas.FirewallPrefix) && s.Kind != SystemAreas.FirewallHistory).ToDictionaryAsync(s => s.Kind[SystemAreas.FirewallPrefix.Length..], s => AreaRows.Read(s.DataJson).ToList(), ct);
         return new JsonResult(new
         {
-            at = row.AtUtc, version = row.Version, online = Online, problem = row.Problem, areas = OpnView.Areas(state), forms = OpnView.Forms(state), legacy = OpnPlans.LegacyRows(state), snapshot = areas,
+            at = row.AtUtc, times = Times(state), version = row.Version, online = Online, problem = row.Problem, areas = OpnView.Areas(state), forms = OpnView.Forms(state), legacy = OpnPlans.LegacyRows(state), snapshot = areas,
             leases = state.LiveRows("leases").Concat(state.LiveRows("leases-kea")), sessions = Guests(state), providers = Providers(state),
             pending = OpnPending.Parse(row.PendingJson) is { } p ? new { p.What, p.By, p.AtUtc, p.UntilUtc, p.State, p.Message } : null,
             backup = CanBackup ? new { off = Device.ConfigBackupOff, count = await db.ConfigBackups.CountAsync(b => b.AgentId == id, ct), at = await db.ConfigBackups.Where(b => b.AgentId == id).MaxAsync(b => (DateTimeOffset?)b.AtUtc, ct) } : null,
             flow = new { on = row.Flow, at = row.FlowUtc, problem = row.FlowProblem, nets = Nets(state, areas) },
         });
+    }
+
+    /// <summary>Bereiche, die nach dem letzten ganzen Lesen einzeln abgefragt wurden, mit ihrem eigenen Zeitpunkt.</summary>
+    internal static Dictionary<string, DateTimeOffset> Times(OpnState state)
+    {
+        var found = new Dictionary<string, DateTimeOffset>();
+        if (state.Times is not { Count: > 0 } times) return found;
+        void Add(string key, params string[] sources) { if (sources.Where(times.ContainsKey).Select(s => times[s]).ToList() is { Count: > 0 } at) found[key] = at.Max(); }
+        foreach (var area in OpnCatalog.Areas) Add(area.Key, area.Source);
+        Add("legacy", [.. times.Keys.Where(k => k.StartsWith("legacy-", StringComparison.Ordinal))]);
+        Add("leases", "leases", "leases-kea");
+        Add("sessions", "sessions");
+        Add("guests", "sessions", "voucher-servers");
+        return found;
     }
 
     /// <summary>Angemeldete Gäste. Die Antwort der Firewall ist je nach Version eine Liste oder hat „rows“.</summary>
@@ -101,7 +115,7 @@ public sealed class OpnSenseModel(BastionDbContext db, UserAccess userAccess, Ag
     /// <summary>Einen Bereich oder alles live lesen.</summary>
     public async Task<IActionResult> OnPostReadAsync(Guid id, string? area, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.DevicesView, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.DevicesViewOpnsense, ct) is { } denied) return denied;
         if (!OpnReader.Supports(Device)) return BadRequest();
         string[]? only = area switch { null or "" => null, "legacy" => [OpnCatalog.Legacy], "leases" => ["leases", "leases-kea"], "guests" => ["sessions", "voucher-servers"], _ => OpnCatalog.Find(area) is { } a ? [a.Source] : null };
         return await reader.ReadAsync(db, id, only, Who, ct) is { } error ? Say(false, error) : Say(true, "Gelesen.");
@@ -111,7 +125,7 @@ public sealed class OpnSenseModel(BastionDbContext db, UserAccess userAccess, Ag
     public async Task<IActionResult> OnPostEditAsync(Guid id, [FromBody] EditInput input, CancellationToken ct)
     {
         if (input?.Edit is not { Area: not null, Verb: not null }) return BadRequest();
-        if (await AuthorizeAsync(id, Permissions.OpnSenseManage, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, OpnRights.Of(input.Edit.Area), ct) is { } denied) return denied;
         return await LogAsync(await changes.RunAsync(db, Device, s => OpnPlans.For(input.Edit, s), input.Confirm, Who, ct));
     }
 
@@ -119,7 +133,7 @@ public sealed class OpnSenseModel(BastionDbContext db, UserAccess userAccess, Ag
     public async Task<IActionResult> OnPostFormAsync(Guid id, [FromBody] FormInput input, CancellationToken ct)
     {
         if (input is not { Key: not null, Values: not null }) return BadRequest();
-        if (await AuthorizeAsync(id, Permissions.OpnSenseManage, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, OpnRights.OfForm(input.Key), ct) is { } denied) return denied;
         return await LogAsync(await changes.RunAsync(db, Device, s => OpnPlans.ForForm(input.Key, input.Values, s), input.Confirm, Who, ct));
     }
 
@@ -133,14 +147,14 @@ public sealed class OpnSenseModel(BastionDbContext db, UserAccess userAccess, Ag
     /// <summary>Eine Änderung behalten oder zurücknehmen, solange die Frist läuft.</summary>
     public async Task<IActionResult> OnPostDecideAsync(Guid id, bool keep, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.OpnSenseManage, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.Any.OpnSenseManage, ct) is { } denied) return denied;
         return await LogAsync(await changes.DecideAsync(db, id, keep, Who, ct), "opnsense.guard");
     }
 
     /// <summary>„Die Firewall hat die Änderung zurückgenommen“ gelesen.</summary>
     public async Task<IActionResult> OnPostDismissAsync(Guid id, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.OpnSenseManage, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.Any.OpnSenseManage, ct) is { } denied) return denied;
         if (OpnPending.Parse(await db.Firewalls.Where(f => f.AgentId == id).Select(f => f.PendingJson).FirstOrDefaultAsync(ct)) is { Open: false }) await db.Firewalls.Where(f => f.AgentId == id).ExecuteUpdateAsync(s => s.SetProperty(f => f.PendingJson, (string?)null), ct);
         return Say(true, "");
     }
@@ -148,7 +162,7 @@ public sealed class OpnSenseModel(BastionDbContext db, UserAccess userAccess, Ag
     /// <summary>Neues Schlüsselpaar für eine WireGuard-Instanz oder ein PSK, von der Firewall erzeugt. Gespeichert ist es erst mit dem Eintrag.</summary>
     public async Task<IActionResult> OnPostKeysAsync(Guid id, bool psk, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.OpnSenseManage, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.OpnSenseManageVpn, ct) is { } denied) return denied;
         var (parts, problem) = await reader.CallAsync(id, Who, ct, OpnReader.Ask("keys", psk ? new(@"Wireguard\Client", "psk") : new(@"Wireguard\Server", "keyPair")));
         Response.Headers.CacheControl = "no-store";
         if (problem is not null || Data(parts, "keys") is not { } data || data.ValueKind != JsonValueKind.Object) return Say(false, problem ?? "Die Firewall hat keinen Schlüssel erzeugt.");
@@ -165,7 +179,7 @@ public sealed class OpnSenseModel(BastionDbContext db, UserAccess userAccess, Ag
     /// <summary>Einträge dieser Firewall als Vorlage für andere übernehmen.</summary>
     public async Task<IActionResult> OnPostTemplateAsync(Guid id, [FromBody] TemplateInput input, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.OpnSenseManage, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.OpnSenseManageTemplates, ct) is { } denied) return denied;
         if (OpnCatalog.Find(input.Area) is not { Look: false } area || await OpnState.LoadAsync(db, id, ct) is not { } state || state.Part(area.Source)?.Fields is not { } fields) return NotFound();
         var items = state.Rows(area).Where(r => input.Ids.Contains(r.GetValueOrDefault(".id"))).Select(r => OpnPlans.ToItem(area, r, fields)).ToList();
         if (items.Count == 0) return Say(false, "Den Eintrag gibt es an der Firewall nicht mehr. Bitte neu laden.");
@@ -183,7 +197,7 @@ public sealed class OpnSenseModel(BastionDbContext db, UserAccess userAccess, Ag
 
     public async Task<IActionResult> OnGetTemplatesAsync(Guid id, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.OpnSenseManage, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.OpnSenseManageTemplates, ct) is { } denied) return denied;
         return new JsonResult((await RunTemplates.ListAsync(db.FirewallTemplates, OpnSamples.Shipped, ct)).Select(t => new { t.Id, t.Name }));
     }
 
@@ -193,7 +207,7 @@ public sealed class OpnSenseModel(BastionDbContext db, UserAccess userAccess, Ag
     /// <summary>Gutscheine eines Servers, nach Gruppen.</summary>
     public async Task<IActionResult> OnGetVouchersAsync(Guid id, string provider, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.DevicesView, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.DevicesViewOpnsense, ct) is { } denied) return denied;
         var voucher = new OpnCall(@"CaptivePortal\Voucher", "listVoucherGroups");
         var (parts, problem) = await reader.CallAsync(id, Who, ct, OpnReader.Ask("groups", voucher, [Uri.EscapeDataString(provider)]));
         if (problem is not null) return Say(false, problem);
@@ -213,7 +227,7 @@ public sealed class OpnSenseModel(BastionDbContext db, UserAccess userAccess, Ag
     public sealed record VoucherInput(string Provider, string Group, int Count, int Minutes, int Days);
     public async Task<IActionResult> OnPostVouchersAsync(Guid id, [FromBody] VoucherInput input, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.OpnSenseManage, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.OpnSenseManageGuests, ct) is { } denied) return denied;
         var group = Validation.Clean(input.Group, 60);
         if (group.Length == 0 || group.IndexOfAny(['&', '#', '/', '<', '>', '%', '+']) >= 0) return Say(false, "Bitte gib der Gruppe einen Namen ohne Sonderzeichen.");
         if (input.Count is < 1 or > MaxVouchers || input.Minutes is < 1 or > 60 * 24 * 366 || input.Days is < 0 or > 3660) return Say(false, $"Höchstens {MaxVouchers} Gutscheine auf einmal.");
@@ -230,7 +244,7 @@ public sealed class OpnSenseModel(BastionDbContext db, UserAccess userAccess, Ag
     /// <summary>Gutscheine löschen: eine ganze Gruppe oder nur die abgelaufenen darin. Oder einen einzelnen sofort beenden.</summary>
     public async Task<IActionResult> OnPostVoucherDropAsync(Guid id, string provider, string group, bool expired, string? code, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.OpnSenseManage, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.OpnSenseManageGuests, ct) is { } denied) return denied;
         var server = Uri.EscapeDataString(provider ?? "");
         var call = code is { Length: > 0 } ? OpnReader.Ask("drop", new(@"CaptivePortal\Voucher", "expireVoucher"), [server], "POST", new Dictionary<string, string> { ["username"] = code })
             : OpnReader.Ask("drop", new(@"CaptivePortal\Voucher", expired ? "dropExpiredVouchers" : "dropVoucherGroup"), [server, Uri.EscapeDataString(group ?? "")], "POST");
@@ -243,7 +257,7 @@ public sealed class OpnSenseModel(BastionDbContext db, UserAccess userAccess, Ag
     /// <summary>Einen Gast abmelden.</summary>
     public async Task<IActionResult> OnPostDisconnectAsync(Guid id, string session, string? name, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.OpnSenseManage, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.OpnSenseManageGuests, ct) is { } denied) return denied;
         var (parts, problem) = await reader.CallAsync(id, Who, CancellationToken.None, OpnReader.Ask("end", new(@"CaptivePortal\Session", "disconnect"), null, "POST", new Dictionary<string, string> { ["sessionId"] = session }));
         problem ??= Refused(parts, "end");
         await audit.WriteAsync("opnsense.action", Device, $"Gast „{Validation.Clean(name, 60)}“ abgemeldet", CancellationToken.None, problem);
@@ -260,7 +274,7 @@ public sealed class OpnSenseModel(BastionDbContext db, UserAccess userAccess, Ag
     /// <summary>Unterschiede zum Stand davor oder zu einem gewählten.</summary>
     public async Task<IActionResult> OnPostCompareAsync(Guid id, Guid backup, Guid? with, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.ConfigBackup, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.ConfigBackupDownload, ct) is { } denied) return denied;
         if (await BackupAsync(id, backup, ct) is not { } row) return NotFound();
         var other = with is { } w ? await BackupAsync(id, w, ct) : await db.ConfigBackups.AsNoTracking().Where(b => b.AgentId == id && b.AtUtc < row.AtUtc).OrderByDescending(b => b.AtUtc).FirstOrDefaultAsync(ct);
         if (other is { } o && o.AtUtc > row.AtUtc) (row, other) = (o, row);
@@ -272,7 +286,7 @@ public sealed class OpnSenseModel(BastionDbContext db, UserAccess userAccess, Ag
     /// <summary>Alle Einstellungen durch eine Sicherung ersetzen. Kommt die Firewall danach nicht zurück, nimmt sie es wieder zurück.</summary>
     public async Task<IActionResult> OnPostRestoreAsync(Guid id, Guid backup, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.ConfigBackup, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.ConfigBackupRestore, ct) is { } denied) return denied;
         if (!CanManage) return Forbid();
         if (Locked is not null) return Say(false, Locked);
         if (await BackupAsync(id, backup, ct) is not { } row) return NotFound();
@@ -286,13 +300,13 @@ public sealed class OpnSenseModel(BastionDbContext db, UserAccess userAccess, Ag
     // ---- Verkehr ----
     public async Task<IActionResult> OnGetFlowAsync(Guid id, int hours, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.DevicesView, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.DevicesViewOpnsense, ct) is { } denied) return denied;
         return new JsonResult(await flows.SummaryAsync(db, id, Math.Clamp(hours, 1, 168), ct));
     }
 
     public async Task<IActionResult> OnPostFlowAsync(Guid id, bool on, string[]? nets, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.OpnSenseManage, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.OpnSenseManageNetwork, ct) is { } denied) return denied;
         return await LogAsync(await flows.SwitchAsync(db, Device, on, nets ?? [], Who, ct));
     }
 }

@@ -2,4 +2,7 @@
 @model SecurityModel
 @{ ViewData["Title"] = "Sicherheit"; }
 <div class="page-head"><div><h1>Sicherheit</h1></div></div>
-<partial name="_Vulnerabilities" model="Model.View" />
+<div class="sec-grid">
+    <partial name="_SecurityNav" />
+    <div><partial name="_Vulnerabilities" model="Model.View" /></div>
+</div>

@@ -116,15 +116,19 @@ func fixed[T any](read func(ctx context.Context) []T) reader {
 // known sind die Bereiche und wie viele Stunden ein Stand gilt, 0 = bei jedem Inventar neu.
 var known = map[string]area{
 	"sys.security": {0, fixed(security)}, "sys.shares": {0, fixed(shares)}, "sys.printers": {0, fixed(printers)},
-	"sys.certs": {1, fixed(certificates)}, "sys.events": {1, fixed(events)},
+	avArea: {0, antivirus}, "sys.certs": {1, fixed(certificates)}, "sys.events": {1, fixed(events)},
 	"sys.extensions": {6, rows(extensions)}, "sys.remotetools": {0, rows(remoteTools)}, "sys.containers": {0, containers}, "sys.runtimes": {6, rows(runtimes)},
 	"sys.attached": {0, rows(attached)}, "sys.memory": {24, rows(memory)}, "sys.power": {1, rows(power)}, "sys.battery": {12, rows(battery)}, "sys.time": {6, rows(clock)},
 	"sys.cron": {1, rows(crons)}, "sys.sshkeys": {1, rows(sshKeys)}, "sys.profiles": {24, profiles}, "sys.drives": {0, rows(drives)}, "sys.wifi": {6, rows(wifi)}, "sys.vpn": {6, rows(vpn)},
 }
 
 func init() {
+	addBackups()
 	// Auf NAS und OpenWrt verwaltet das System das alles selbst, und Ordner zu zählen hielte dort die Festplatten wach.
 	if sys.Appliance() {
+		if !sys.HomeAssistant() {
+			applianceBackups()
+		}
 		return
 	}
 	if sys.Mac {
@@ -149,7 +153,7 @@ func init() {
 
 type changer func(ctx context.Context, op string, data []byte, by string) sys.Result
 
-var changers = map[string]changer{"sys.shares": changeShare, "sys.printers": changePrinter, "sys.power": changePower, "sys.profiles": changeProfile, "sys.cron": changeCron}
+var changers = map[string]changer{"sys.shares": changeShare, "sys.printers": changePrinter, "sys.power": changePower, "sys.profiles": changeProfile, "sys.cron": changeCron, avArea: changeAntivirus}
 
 var errOrder = errors.New("Der Auftrag ist unvollständig.")
 

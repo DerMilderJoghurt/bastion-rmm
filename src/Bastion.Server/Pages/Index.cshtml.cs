@@ -60,9 +60,10 @@ public sealed partial class IndexModel(
     private static readonly (string Key, string Permission)[] RowActions =
     [
         ("remote", Permissions.RemoteView), ("rustdesk", Permissions.RustDeskConnect), ("files", Permissions.FilesView), ("shell", Permissions.RemoteShell),
-        ("events", Permissions.EventsView), ("registry", Permissions.RegistryView), ("autostart", Permissions.AutostartView), ("speedtest", Permissions.DevicesSpeedTest), ("checks", Permissions.ChecksEdit), ("tunnel", Permissions.RemoteTunnel),
-        ("vpn", Permissions.VpnDevice), ("vpnnet", Permissions.VpnNetwork),
-        ("power", Permissions.DevicesPower), ("maintenance", Permissions.DevicesMaintenance), ("edit", Permissions.DevicesEdit), ("bitlocker", Permissions.BitLockerView), ("bitlocker", Permissions.BitLockerManage),
+        ("events", Permissions.EventsView), ("registry", Permissions.RegistryView), ("autostart", Permissions.AutostartView), ("tasks", Permissions.AutostartViewTasks), ("speedtest", Permissions.DevicesSpeedTestView),
+        ("checks", Permissions.ChecksEditRun), ("tunnel", Permissions.RemoteTunnel), ("ports", Permissions.VpnDevicePorts), ("vpn", Permissions.VpnDeviceTunnel), ("vpnnet", Permissions.VpnNetworkTunnel), ("scan", Permissions.VpnNetworkScan),
+        ("restart", Permissions.DevicesPowerRestart), ("shutdown", Permissions.DevicesPowerShutdown), ("schedule", Permissions.DevicesPowerSchedule), ("wake", Permissions.DevicesPowerWake),
+        ("maintenance", Permissions.DevicesMaintenanceSwitch), ("move", Permissions.DevicesEditSite), ("bitlocker", Permissions.Any.BitLockerView), ("bitlocker", Permissions.Any.BitLockerManage),
     ];
 
     /// <summary>Aktionen, die der Benutzer im Rechtsklickmenü für Geräte dieses Kunden sieht.</summary>
@@ -125,22 +126,27 @@ public sealed partial class IndexModel(
         var allowed = access.CustomerIds(Permissions.DevicesView);
         var allSites = await SiteOption.LoadAsync(db, ct);
         SiteOptions = allSites.Where(s => allowed is null || allowed.Contains(s.CustomerId)).ToList();
-        EditSites = allSites.Where(s => access.Has(Permissions.DevicesEdit, s.CustomerId)).ToList();
+        EditSites = allSites.Where(s => access.Has(Permissions.DevicesEditSite, s.CustomerId)).ToList();
         var sitesById = allSites.ToDictionary(s => s.SiteId);
         Can = new Dictionary<string, bool>
         {
-            ["edit"] = access.HasAny(Permissions.DevicesEdit),
-            ["remove"] = access.HasAny(Permissions.DevicesRemove),
+            ["addnetwork"] = access.HasAny(Permissions.DevicesEditNetcreate),
+            ["tags"] = access.HasAny(Permissions.DevicesEditTags),
+            ["site"] = access.HasAny(Permissions.DevicesEditSite),
+            ["field"] = access.HasAny(Permissions.DevicesEditFields),
+            ["compare"] = access.HasAny(Permissions.DevicesViewCompare),
+            ["remove"] = access.HasAny(Permissions.DevicesRemoveDevice) || access.HasAny(Permissions.AgentsUninstall),
             ["uninstall"] = access.HasAny(Permissions.AgentsUninstall),
-            ["maintenance"] = access.HasAny(Permissions.DevicesMaintenance),
-            ["inventory"] = access.HasAny(Permissions.DevicesInventory),
-            ["power"] = access.HasAny(Permissions.DevicesPower),
-            ["agentupdate"] = access.HasAny(Permissions.AgentsUpdate),
-            ["rustdesk"] = access.HasAny(Permissions.RustDeskManage),
-            ["message"] = access.HasAny(Permissions.DevicesMessage),
-            ["scan"] = access.HasAny(Permissions.VulnerabilitiesManage),
+            ["maintenance"] = access.HasAny(Permissions.DevicesMaintenanceSwitch),
+            ["inventory"] = access.HasAny(Permissions.DevicesInventoryFull),
+            ["restart"] = access.HasAny(Permissions.DevicesPowerRestart),
+            ["shutdown"] = access.HasAny(Permissions.DevicesPowerShutdown),
+            ["agentupdate"] = access.HasAny(Permissions.AgentsUpdateInstall),
+            ["rustdesk"] = access.HasAny(Permissions.RustDeskManageInstall),
+            ["message"] = access.HasAny(Permissions.DevicesMessageMany),
+            ["scan"] = access.HasAny(Permissions.VulnerabilitiesManageScan),
             ["checks"] = access.HasAny(Permissions.ChecksView),
-            ["unassign"] = access.HasGlobal(Permissions.DevicesEdit),
+            ["unassign"] = access.HasGlobal(Permissions.DevicesEditSite),
         };
 
         var query = UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView);
@@ -220,11 +226,11 @@ public sealed partial class IndexModel(
     public async Task<IActionResult> OnGetMoveTargetsAsync(CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        if (!access.HasAny(Permissions.DevicesEdit)) return Forbid();
-        var customers = await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.DevicesEdit).OrderBy(c => c.Name)
+        if (!access.HasAny(Permissions.DevicesEditSite)) return Forbid();
+        var customers = await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.DevicesEditSite).OrderBy(c => c.Name)
             .Select(c => new { c.Id, c.Name, Sites = c.Sites.OrderByDescending(s => s.IsHeadquarters).ThenBy(s => s.Name).Select(s => new { s.Id, s.Name, Main = s.IsHeadquarters }).ToList() })
             .ToListAsync(ct);
-        return new JsonResult(new { customers, unassign = access.Has(Permissions.DevicesEdit, null) });
+        return new JsonResult(new { customers, unassign = access.Has(Permissions.DevicesEditSite, null) });
     }
 
     /// <summary>
@@ -240,11 +246,12 @@ public sealed partial class IndexModel(
         if (BulkPermission(op) is not null) return await BulkRunAsync(op!, idList, delay, message, ct);
         var permission = op switch
         {
-            "maintenance" => Permissions.DevicesMaintenance,
-            "tags" or "site" => Permissions.DevicesEdit,
-            "remove" => uninstall ? Permissions.AgentsUninstall : Permissions.DevicesRemove,
-            "agentupdate" => Permissions.AgentsUpdate,
-            "rdinstall" or "rdremove" => Permissions.RustDeskManage,
+            "maintenance" => Permissions.DevicesMaintenanceSwitch,
+            "tags" => Permissions.DevicesEditTags,
+            "site" => Permissions.DevicesEditSite,
+            "remove" => uninstall ? Permissions.AgentsUninstall : Permissions.DevicesRemoveDevice,
+            "agentupdate" => Permissions.AgentsUpdateInstall,
+            "rdinstall" or "rdremove" => Permissions.RustDeskManageInstall,
             _ => null,
         };
         if (permission is null) return BadRequest();
@@ -254,7 +261,7 @@ public sealed partial class IndexModel(
         // Netzwerkgeräte haben keinen Agent: Nur Tags, Verschieben und Entfernen gelten auch für sie.
         var found = await db.NetworkDevices.Where(d => idList.Contains(d.Id)).ToListAsync(ct);
         var forNetwork = op is "tags" or "site" or "remove";
-        var network = found.Where(d => forNetwork && access.Has(Permissions.DevicesView, d.CustomerId) && access.Has(op == "remove" ? Permissions.DevicesRemove : permission, d.CustomerId)).ToList();
+        var network = found.Where(d => forNetwork && access.Has(Permissions.DevicesViewNetdevices, d.CustomerId) && access.Has(op == "remove" ? Permissions.DevicesRemoveNetdevice : permission, d.CustomerId)).ToList();
         var noAgent = forNetwork ? 0 : found.Count;
         var skipped = idList.Count - allowed.Count - network.Count - noAgent;
         if (noAgent > 0 && allowed.Count == 0 && skipped == 0) return Result(false, "Das geht nur bei Geräten mit Agent.");
@@ -311,11 +318,11 @@ public sealed partial class IndexModel(
                 var target = siteId is { } sid ? await db.Sites.AsNoTracking().Include(s => s.Customer).FirstOrDefaultAsync(s => s.Id == sid, ct) : null;
                 if (siteId is not null && target is null) return Result(false, "Standort nicht gefunden.");
                 var owner = target?.CustomerId ?? customer;
-                if (!access.Has(Permissions.DevicesEdit, owner)) return Result(false, "Für den Ziel-Standort fehlt das Recht.");
+                if (!access.Has(Permissions.DevicesEditSite, owner)) return Result(false, "Für den Ziel-Standort fehlt das Recht.");
                 var ownerName = target?.Customer?.Name ?? (owner is { } o ? await db.Customers.Where(c => c.Id == o).Select(c => c.Name).FirstOrDefaultAsync(ct) : null);
                 if (owner is not null && ownerName is null) return Result(false, "Kunde nicht gefunden.");
                 if (await Bastion.Server.Customers.PlaceDeletion.BlockedAsync(db, owner, siteId, ct) is { } blocked) return Result(false, blocked);
-                var from = allowed.Select(a => a.SiteId).ToList() is var old ? await db.Sites.Where(s => old.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Customer!.Name + " · " + s.Name, ct) : [];
+                var from = allowed.Select(a => a.SiteId).ToList() is var old ? await db.Sites.Where(s => old.Contains(s.Id)).Select(s => new { s.Id, Name = s.Customer!.Name + " · " + s.Name }).ToDictionaryAsync(s => s.Id, s => s.Name, ct) : [];
                 var before = allowed.ToDictionary(a => a.Id, a => a.SiteId is { } s ? from.GetValueOrDefault(s) : null);
                 foreach (var a in allowed) a.SiteId = siteId;
                 await db.SaveChangesAsync(ct);

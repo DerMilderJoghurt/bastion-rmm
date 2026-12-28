@@ -159,11 +159,13 @@ public static class UserBootstrap
         [
             (admin, [Permissions.FullAccess]),
             (NewRole("Techniker", "Geräte betreuen, Fernwartung, Agents installieren.", time),
-                [Permissions.DevicesEdit, Permissions.RemoteControl, Permissions.CustomersView, Permissions.TokensView,
-                 Permissions.DevicesInventory, Permissions.DevicesPower, Permissions.DevicesMessage, Permissions.AgentsLog, Permissions.EventsView]),
-            (NewRole("Nur lesen", "Geräte, Kunden und Standorte ansehen.", time), [Permissions.DevicesView, Permissions.CustomersView]),
+                Rights("devices.edit", "remote.control", "customers.view", "tokens.view", "devices.inventory", "devices.power", "devices.message", "agents.log", "events.view")),
+            (NewRole("Nur lesen", "Geräte, Kunden und Standorte ansehen.", time), Rights("devices.view", "customers.view")),
         ];
     }
+
+    /// <summary>Die Startrollen stehen hier in den Namen von früher, je einer für eine ganze Gruppe von Rechten.</summary>
+    private static string[] Rights(params string[] groups) => [.. groups.SelectMany(Permissions.Expand).Distinct()];
 
     private static void AddAudit(BastionDbContext db, TimeProvider time, UserEntity user, string action, string details)
         => db.AuditLog.Add(new AuditEntity { TimeUtc = time.GetUtcNow(), UserId = user.Id, UserName = user.Username, Action = action, Target = user.Username, TargetType = "user", TargetId = user.Id, Details = details, Ip = "Server" });

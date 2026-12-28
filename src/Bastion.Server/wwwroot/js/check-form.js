@@ -16,13 +16,13 @@
     async function post(url, body, json = false) {
         try {
             const r = await fetch(url, { method: 'POST', headers: { Accept: 'application/json', RequestVerificationToken: token(), ...(json ? { 'Content-Type': 'application/json' } : {}) }, body: json ? JSON.stringify(body) : new URLSearchParams(body) });
-            if (r.status === 403) return { ok: false, message: 'Dafür fehlt dir das Recht.' };
+            if (r.status === 403) return { ok: false, message: window.bastionDenied() };
             if (r.redirected) return { ok: false, message: 'Du bist nicht mehr angemeldet. Bitte die Seite neu laden.' };
             return r.ok ? await r.json() : { ok: false, message: `Fehler ${r.status}` };
         } catch { return Offline; }
     }
     async function get(url) {
-        try { const r = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' }); return r.ok && !r.redirected ? await r.json() : { ok: false, message: r.status === 403 ? 'Dafür fehlt dir das Recht.' : `Fehler ${r.status}` }; }
+        try { const r = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' }); return r.ok && !r.redirected ? await r.json() : { ok: false, message: r.status === 403 ? window.bastionDenied() : `Fehler ${r.status}` }; }
         catch { return Offline; }
     }
     /** „Als Vorlage speichern“ an einer Zuweisung oder einem Paket (ab 0.83.0). */

@@ -75,18 +75,21 @@ public static class DeviceSearch
         var page = $"/devices/{agent.Id}";
         string Tab(string tab) => $"{page}?tab={tab}";
         var hardware = Read<HardwareDto>(agent.HardwareJson);
-        var system = may(Permissions.ServicesView);
-        string[] kinds = [.. system ? AgentActions.SystemKinds.Where(k => k != AgentActions.SystemEvents || may(Permissions.EventsView)) : [], AgentActions.Updates, AgentActions.Firewall, AgentActions.TerminalSessions, AgentActions.HyperVList, AgentActions.ProxmoxList, AgentActions.DockerList, AgentActions.Autostart];
+        var system = may(Permissions.Any.ServicesView);
+        string[] kinds = [.. system ? AgentActions.SystemKinds.Where(k => may(AreaRights.For(k)) && (k != AgentActions.SystemEvents || may(Permissions.EventsView))) : [], AgentActions.Updates, AgentActions.Firewall, AgentActions.TerminalSessions, AgentActions.HyperVList, AgentActions.ProxmoxList, AgentActions.DockerList, AgentActions.Autostart];
         var saved = await db.AgentSnapshots.AsNoTracking().Where(s => s.AgentId == agent.Id && kinds.Contains(s.Kind)).ToDictionaryAsync(s => s.Kind, s => s.DataJson, ct);
         T? Saved<T>(string permission, string kind) where T : class => may(permission) ? Read<T>(saved.GetValueOrDefault(kind)) : null;
 
+        var roles = await ServerRoles.ServerRoleBook.ForAsync(db, agent, may, ct);
         List<Area> areas =
         [
             new("overview", "Übersicht", "M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z", page, Overview(agent, hardware)),
-            new("hardware", "Hardware", "M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4", Tab("hardware"), HardwareRows(agent, hardware)),
         ];
+        if (may(Permissions.DevicesViewHardware)) areas.Add(new("hardware", "Hardware", "M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4", Tab("hardware"), HardwareRows(agent, hardware)));
+        // Seit der 0.103.0 stehen die Konten der Domäne unter „Active Directory“, sobald der Agent sie meldet.
+        var domain = may(Permissions.AdView) ? await services.GetRequiredService<ActiveDirectory.AdDesk>().LoadAsync(agent.Id, ct, AdKinds.Base, AdKinds.Objects, AdKinds.Policies) : null;
         if (system)
-            areas.Add(new("areas", "Bereiche im Reiter „System“", "M4 6h16M4 12h16M4 18h10", Tab("system"), SystemMenu.All.Where(m => saved.ContainsKey(m.Kind)).Select(m => new Entry(m.Title, [], m.Text, $"{Tab("system")}#{m.Key}")), Said: true, Marks: false));
+            areas.Add(new("areas", "Bereiche im Reiter „System“", "M4 6h16M4 12h16M4 18h10", Tab("system"), SystemMenu.All.Where(m => saved.ContainsKey(m.Kind) && may(AreaRights.For(m.Kind)) && SystemMenu.Shows(m.Kind, roles)).Select(m => new Entry(m.Title, [], m.Text, Tab(SystemMenu.TabOf(m, roles)))), Said: true, Marks: false));
         if (may(Permissions.SoftwareView))
             areas.Add(new("software", "Software", "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9", Tab("software"), Rows(agent.SoftwareJson).Select(s =>
                 new Entry(Of(s, "name"), [new("Hersteller", Of(s, "publisher")), new("Version", Of(s, "version")), new("Benutzer", Of(s, "user")), new("Ordner", Of(s, "location")), new("Kennung", Of(s, "id"))], Join(Of(s, "version"), Of(s, "publisher")), Mark: [Of(s, "version")]))));
@@ -95,12 +98,22 @@ public static class DeviceSearch
                 new Entry(Of(s, "displayName") is { Length: > 0 } shown ? shown : Of(s, "name"), [new("Dienstname", Of(s, "name")), new("Beschreibung", Of(s, "description"))], Join(Of(s, "name"), ServiceState(Of(s, "status"))), Mark: [Of(s, "name")]))));
         if (Saved<UpdateStateDto>(Permissions.UpdatesView, AgentActions.Updates) is { } updates)
             areas.Add(new("updates", "Updates", "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5", Tab("updates"), UpdateRows(updates)));
-        if (may(Permissions.LocalUsersView) && Read<LocalUsersDto>(agent.UsersJson)?.Users is { } users)
+        if (domain?.Tree is { } tree)
+        {
+            areas.Add(new("directory", "Active Directory", "M10 3h4v4h-4zM4 17h4v4H4zM16 17h4v4h-4zM12 7v5M6 17v-5h12v5", $"{Tab("ad")}&ad=dir", Enumerable.Range(0, tree.Items.Count).Where(i => !tree[i].Is(AdFlags.Hidden) && tree[i].Kind != AdObjectKinds.Domain).Select(i => (i, o: tree[i])).Select(x =>
+                new Entry(x.o.Name, [new("Anmeldename", tree.SamOf(x.i)), new("Anzeigename", x.o.Display ?? ""), new("E-Mail-Adresse", x.o.Mail ?? ""), new("Beschreibung", x.o.Text ?? ""), new("Abteilung", x.o.Department ?? "")],
+                    Join(Texts.Say(ActiveDirectory.AdViews.Type(x.o)), tree.Path(x.o.Parent)), $"{Tab("ad")}&ad=dir&folder={(AdObjectKinds.Folder(x.o.Kind) ? x.o.Id : $"{tree[x.o.Parent].Id}&item={x.o.Id}")}"))));
+            areas.Add(new("policies", "Gruppenrichtlinien", "M6 3h9l4 4v14H6zM9 11h7M9 15h7", $"{Tab("ad")}&ad=pol", (domain.Policies?.Items ?? []).Select(p =>
+                new Entry(p.Name, [new("Beschreibung", p.Text ?? "")], string.Join(", ", p.Links.Select(l => l.Name).Distinct()), $"{Tab("ad")}&ad=pol&policy={p.Id}"))));
+        }
+        else if (may(Permissions.LocalUsersView) && Read<LocalUsersDto>(agent.UsersJson)?.Users is { } users)
             areas.Add(new("users", "Benutzer", "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0", Tab("users"), users.Select(u =>
                 new Entry(u.Name, [new("Name", u.FullName ?? ""), new("Beschreibung", u.Description ?? ""), new("Ordner", u.Container ?? "")], Join(u.FullName, u.Admin ? "Administrator" : null, u.Enabled ? null : "Deaktiviert")))));
-        if (LocalGroupService.MinVersion(agent.OsPlatform) is not null && may(Permissions.LocalGroupsManage) && await db.LocalGroupStates.AsNoTracking().FirstOrDefaultAsync(s => s.AgentId == agent.Id, ct) is { } groups)
+        if (LocalGroupService.MinVersion(agent.OsPlatform) is not null && may(Permissions.LocalGroupsManageView) && await db.LocalGroupStates.AsNoTracking().FirstOrDefaultAsync(s => s.AgentId == agent.Id, ct) is { } groups)
             areas.Add(new("groups", "Lokale Gruppen", "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M17 11a4 4 0 0 0 0-8M22 21a7 7 0 0 0-5-6.7", $"{Tab("users")}&view=groups", LocalGroupService.Groups(groups).Select(g =>
                 new Entry(LocalGroupService.Title(g), [.. g.Members.Select(m => new Fact("Mitglied", m.Name ?? m.Sid))]))));
+        if (roles.Count > 0)
+            areas.Add(new("serverroles", ServerRoles.ServerRoleBook.TitleFor(agent), ServerRoles.ServerRoleBook.Icon, Tab(ServerRoles.ServerRoleBook.AnyKey), roles.Select(r => new Entry(r.Role.Title, [], r.Stand?.Text, Tab(r.Role.Key))), Said: true));
         if (Rows(may(Permissions.TerminalView) ? saved.GetValueOrDefault(AgentActions.TerminalSessions) : null).ToList() is { Count: > 0 } sessions)
             areas.Add(new("sessions", "Terminalserver", "M3 4h18v12H3zM8 20h8M12 16v4", Tab("sessions"), sessions.Select(s => new Entry(Of(s, "user"), [new("Verbunden von", Of(s, "client"))], Of(s, "client")))));
         if (may(Permissions.RolesView) && agent.EffectiveDeviceType == "Server" && agent.OsPlatform == "windows")
@@ -117,16 +130,27 @@ public static class DeviceSearch
             areas.Add(new("autostart", "Autostart und Aufgaben", "M12 7v5l3 3M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z", $"{page}/autostart", starts.Select(s =>
                 new Entry(s.Name, [new("Befehl", s.Command ?? ""), new("Benutzer", s.User ?? "")], s.Command, s.Task ? $"{page}/tasks" : null))));
         if (may(Permissions.ChecksView)) areas.Add(new("checks", "Checks", "M3 12l4 4L15 8M12 15l1 1 8-8", Tab("checks"), await ChecksAsync(db, agent, services.GetRequiredService<CheckService>(), Tab("checks"), ct), Marks: false));
-        areas.Add(new("custom", "Eigene Felder", "M5 4h14v16H5zM8 8h8M8 12h8M8 16h5", Tab("custom"), await FieldsAsync(agent, services.GetRequiredService<CustomFieldService>(), ct)));
+        if (may(Permissions.DevicesViewFields)) areas.Add(new("custom", "Eigene Felder", "M5 4h14v16H5zM8 8h8M8 12h8M8 16h5", Tab("custom"), await FieldsAsync(agent, services.GetRequiredService<CustomFieldService>(), ct)));
+        if (Saved<AntivirusStateDto>(Permissions.ServicesViewAntivirus, AvArea.Area) is { } guard)
+            areas.Add(new("antivirus", "Virenscanner", "M8 9a4 4 0 0 1 8 0M7 9h10v5a5 5 0 0 1-10 0zM12 9v10M3 8l4 2M21 8l-4 2M3 13h4M17 13h4", Tab("antivirus"), [
+                .. guard.Products.Select(p => new Entry(p.Name, [new("Hersteller", p.Maker ?? ""), new("Version", p.Version ?? "")], Join(p.Maker, p.Version))),
+                .. (guard.Threats ?? []).Select(t => new Entry(t.Name, [new("Datei", string.Join(", ", t.Files)), new("Benutzer", t.User ?? "")], t.Files.FirstOrDefault(), $"{Tab("antivirus")}#funde")),
+                .. DefenderSettings.All.Where(s => guard.Defender is { Enabled: true } d && d.Values.ContainsKey(s.Key)).Select(s => new Entry(s.Title, [new("Name bei Microsoft", s.Name)], s.Say(guard.Defender!.Values[s.Key]), $"{Tab("antivirus")}#einstellungen"))]));
         if (may(Permissions.VulnerabilitiesView))
             areas.Add(new("vulnerabilities", "Schwachstellen", "M12 3l8 3v6c0 5-3.4 8-8 9-4.6-1-8-4-8-9V6zM12 8v4M12 15.5h.01", Tab("vulnerabilities"), await VulnerabilitiesAsync(db, agent.Id, ct)));
         if (global && await services.GetRequiredService<AssignmentReview>().ForDeviceAsync(agent.Id, ct) is { } review)
             areas.Add(new("assignments", "Zuweisungen", "M4 7h10M4 12h16M4 17h7M17 5v4M10 15v4", Tab("assignments"), review.List.Where(r => r.Applies).Select(r => new Entry(r.Name, [], r.Type))));
         areas.Add(new("links", "Verknüpfungen", "M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1", Tab("links"),
             (await db.DeviceLinks.AsNoTracking().Where(l => l.AgentId == agent.Id).ToListAsync(ct)).Select(l => new Entry(l.Title, [new("Adresse", l.Url), new("Beschreibung", l.Description ?? "")], l.Url))));
-        foreach (var item in SystemMenu.All)
+        var offered = roles.Where(r => r.Role.Service is not null).Select(r => (r.Role, Service: ServerServices.Find(r.Role.Service)!)).ToList();
+        string[] serviceKinds = [.. offered.Select(s => s.Service.Kind)];
+        var states = await db.AgentSnapshots.AsNoTracking().Where(s => s.AgentId == agent.Id && serviceKinds.Contains(s.Kind)).ToDictionaryAsync(s => s.Kind, s => s.DataJson, ct);
+        foreach (var (role, service) in offered)
+            if (ServerRoles.Services.ServiceStore.Read(states.GetValueOrDefault(service.Kind)) is { } state)
+                areas.Add(new("srv-" + service.Key, service.Title, role.Icon, Tab(role.Key), service.Tables.SelectMany(t => ServiceRows(t, state, Tab(role.Key))), Said: true));
+        foreach (var item in SystemMenu.All.Where(i => SystemMenu.ServiceOf(i.Kind, roles) is null))
             if (saved.TryGetValue(item.Kind, out var json))
-                areas.Add(new("sys-" + item.Key, item.Title, item.Icon, $"{Tab("system")}#{item.Key}", item.Columns is { } columns ? Described(item.Kind, columns, json) : OwnRows(item.Kind, json), Said: true));
+                areas.Add(new("sys-" + item.Key, item.Title, item.Icon, Tab(SystemMenu.TabOf(item, roles)), item.Columns is { } columns ? Described(item.Kind, columns, json) : OwnRows(item.Kind, json), Said: true));
         return areas;
     }
 
@@ -213,6 +237,21 @@ public static class DeviceSearch
     }
 
     // ---- Reiter „System“ ----
+    /// <summary>Zeilen eines Dienstes unter „Serverrollen“. Zahlen und Zeiten sucht niemand.</summary>
+    private static IEnumerable<Entry> ServiceRows(ServiceTable table, ServiceStateDto state, string tab)
+    {
+        var shown = table.Columns.Where(c => c.Type is not ("hidden" or "date" or "day" or "bytes" or "num" or "percent" or "progress")).ToList();
+        foreach (var row in state.Tables.GetValueOrDefault(table.Key) ?? [])
+        {
+            string Text(string key) => row.GetValueOrDefault(key)?.ToString() ?? "";
+            var title = Text(table.Columns[0].Key);
+            if (string.IsNullOrWhiteSpace(title)) continue;
+            if (title.All(char.IsAsciiDigit)) title = $"{table.Title}: {title}";
+            var more = shown.Where(c => c.Key != table.Columns[0].Key && !c.Detail && c.Type != "lines").Select(c => Text(c.Key)).Where(v => v.Length > 0).Take(2).ToList();
+            yield return new(title, [.. shown.Select(c => new Fact(c.Title, Text(c.Key))).Where(f => f.Value.Length > 0)], string.Join(" · ", [table.Title, .. more]), $"{tab}#{table.Key}", more);
+        }
+    }
+
     private static IEnumerable<Entry> Described(string kind, IReadOnlyList<AreaColumn> columns, string json)
     {
         var shown = columns.Where(c => c.Type != "hidden").ToList();

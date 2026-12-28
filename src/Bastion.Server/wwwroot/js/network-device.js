@@ -9,7 +9,7 @@
         let html;
         try {
             const r = await fetch(`${Url}?${new URLSearchParams(Object.entries(values).filter(([, v]) => v != null && v !== ''))}`, { cache: 'no-store' });
-            if (!r.ok || r.redirected) throw new Error(r.status === 403 ? 'Dafür fehlt dir das Recht.' : 'Der Dialog konnte nicht geladen werden.');
+            if (!r.ok || r.redirected) throw new Error(r.status === 403 ? window.bastionDenied() : 'Der Dialog konnte nicht geladen werden.');
             html = await r.text();
         } catch (e) { window.bastionToast(e.message, 'error'); return; }
         document.querySelector('[data-nd-dialog]')?.remove();
@@ -30,6 +30,9 @@
     function bind(dialog, done) {
         const $ = s => dialog.querySelector(s), $$ = s => [...dialog.querySelectorAll(s)];
         const form = $('[data-nd-form]'), customers = JSON.parse(dialog.dataset.customers);
+        // Was der Benutzer nicht ändern darf, bleibt zu sehen und wird unverändert mitgeschickt (NetworkDeviceService.Details sagt, was wozu gehört).
+        const Details = ['Name', 'Kind', 'Customer', 'Site', 'WebPort', 'WebScheme', 'AutoRefresh', 'RefreshMinutes', 'SnmpWalkMax', 'SnmpWalkVendor'], shut = dialog.dataset.closed;
+        if (shut) for (const e of form.elements) if (e.name && e.type !== 'hidden' && Details.includes(e.name) === (shut === 'details')) (e.closest('label') ?? e).inert = true;
         const customer = $('[data-nd-customer]'), site = $('[data-nd-site]'), monitor = $('[data-nd-monitor]');
         const result = $('[data-nd-result]'), save = $('[data-nd-save]'), test = $('[data-nd-test]');
         $$('[data-nd-close]').forEach(b => b.addEventListener('click', () => dialog.close()));
@@ -60,8 +63,9 @@
             set('[data-nd-part=tr064]', field('Tr064').checked);
             set('[data-nd-part=ssh]', field('Ssh').checked);
             set('[data-nd-part=rest]', field('Rest').checked);
+            set('[data-nd-part=vmware]', field('Vmware').checked);
             $('[data-nd-plain-note]').hidden = field('RestTls').checked;
-            set('[data-nd-part=refresh]', field('Snmp').checked || field('Ssh').checked || field('Rest').checked);
+            set('[data-nd-part=refresh]', field('Snmp').checked || field('Ssh').checked || field('Rest').checked || field('Vmware').checked);
             const byKey = field('SshLogin').value === 'key';
             set('[data-nd-ssh-key]', byKey); set('[data-nd-ssh-password]', !byKey);
             set('[data-nd-v2]', !v3); set('[data-nd-v3]', v3); set('[data-nd-auth]', auth); set('[data-nd-priv]', priv);
@@ -81,6 +85,7 @@
         // Üblicher Port je nach Verschlüsselung, solange niemand einen eigenen eingetragen hat.
         field('RestTls').addEventListener('change', () => { const port = field('RestPort'); if (['80', '443', ''].includes(port.value)) port.value = field('RestTls').checked ? 443 : 80; });
         for (const name of ['Host', 'RestPort', 'RestTls', 'Monitor']) field(name).addEventListener('input', () => { field('RestCertificate').value = ''; });
+        for (const name of ['Host', 'VmwarePort', 'Monitor']) field(name).addEventListener('input', () => { field('VmwareCertificate').value = ''; });
         // Der Schlüssel des Geräts gehört zu dieser Adresse.
         for (const name of ['Host', 'SshPort', 'Monitor']) field(name).addEventListener('input', () => { field('SshHostKey').value = ''; });
         // Ein früheres Testergebnis gilt nach einer Änderung nicht mehr.
@@ -90,23 +95,25 @@
             const body = new FormData(form), id = form.dataset.id;
             try {
                 const r = await fetch(`${Url}?handler=${handler}${id ? '&id=' + id : ''}`, { method: 'POST', headers: { Accept: 'application/json' }, body });
-                return r.ok && !r.redirected ? await r.json() : { ok: false, message: r.status === 403 ? 'Dafür fehlt dir das Recht.' : `Fehler ${r.status}` };
+                return r.ok && !r.redirected ? await r.json() : { ok: false, message: r.status === 403 ? window.bastionDenied() : `Fehler ${r.status}` };
             } catch { return { ok: false, message: 'Bastion ist nicht erreichbar.' }; }
         }
         const report = (lines, busy) => {
             result.replaceChildren(...lines.map(l => {
-                const row = el('div', 'nd-line' + (busy ? '' : l.ok ? ' ok' : ' bad'));
-                row.append(el('span', 'nd-mark', busy ? '…' : l.ok ? '✓' : '✕'));
+                const row = el('div', 'nd-line' + (busy ? '' : l.ok ? ' ok' : l.soft ? '' : ' bad'));
+                row.append(el('span', 'nd-mark', busy ? '…' : l.ok ? '✓' : l.soft ? '–' : '✕'));
                 if (l.label) row.append(el('strong', '', l.label));
                 row.append(el('span', '', l.text));
                 if (l.key) field('SshHostKey').value = l.key;
                 if (l.certificate) field('RestCertificate').value = l.certificate;
-                if (l.other || l.otherCertificate) {
+                if (l.vmware) field('VmwareCertificate').value = l.vmware;
+                const other = l.other ?? l.otherCertificate ?? l.otherVmware;
+                if (other) {
                     const accept = el('button', 'button secondary small', l.other ? 'Neuen Schlüssel annehmen' : 'Neues Zertifikat annehmen');
                     accept.type = 'button';
                     accept.addEventListener('click', async () => {
-                        if (!await window.bastionConfirm(`${l.other ? 'Neuer Schlüssel' : 'Neues Zertifikat'}: ${l.other ?? l.otherCertificate}. Nimm das nur an, wenn du weißt, warum es sich geändert hat, etwa nach einem Werksreset oder Gerätetausch. Sonst könnte jemand das Kennwort abfangen.`, { title: 'Neuen SSH-Schlüssel annehmen?', ok: 'Annehmen' })) return;
-                        field(l.other ? 'SshHostKey' : 'RestCertificate').value = l.other ?? l.otherCertificate;
+                        if (!await window.bastionConfirm(`${l.other ? 'Neuer Schlüssel' : 'Neues Zertifikat'}: ${other}. Nimm das nur an, wenn du weißt, warum es sich geändert hat, etwa nach einem Werksreset oder Gerätetausch. Sonst könnte jemand das Kennwort abfangen.`, { title: l.other ? 'Neuen SSH-Schlüssel annehmen?' : 'Neues Zertifikat annehmen?', ok: 'Annehmen' })) return;
+                        field(l.other ? 'SshHostKey' : l.otherVmware ? 'VmwareCertificate' : 'RestCertificate').value = other;
                         test.click();
                     });
                     row.append(accept);

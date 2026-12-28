@@ -12,6 +12,7 @@ namespace Bastion.Tests;
 public sealed class ApiTests
 {
     private static readonly Assembly Server = typeof(Operations).Assembly;
+    private static readonly Language English = new LanguageStore().Find("en")!;
 
     /// <summary>Alle Handler aller Seiten als „/Devices/Details POST Rename“.</summary>
     private static IEnumerable<string> Handlers()
@@ -75,7 +76,8 @@ public sealed class ApiTests
     {
         var texts = Operations.All.SelectMany(o => new[] { o.Tag, o.Summary, o.Note }.Concat(o.Described.Values)).Concat(ApiWords.About.Values)
             .Concat(ApiLeftOut.Closed.SelectMany(c => new[] { c.Title, c.Reason })).Concat(Written()).OfType<string>().Distinct();
-        var missing = texts.Where(t => !LanguageStore.Known.Contains(t)).Order().ToList();
+        // Zusammengesetzte Texte übersetzt Language.Say Teil für Teil.
+        var missing = texts.SelectMany(t => LanguageStore.Known.Contains(t) ? [] : t.Split(Language.Joint)).Distinct().Where(t => !LanguageStore.Known.Contains(t) && English.Say(t) == t).Order().ToList();
         Assert.True(missing.Count == 0, string.Join("\n", missing));
     }
 
@@ -86,6 +88,25 @@ public sealed class ApiTests
         Assert.Empty(Operations.All.GroupBy(o => o.Method + " " + Regex.Replace(o.Path, @"\{\w+\}", "{}")).Where(g => g.Count() > 1).Select(g => g.Key));
         Assert.All(Operations.All, o => Assert.Matches("^[a-z][a-z0-9_]{2,63}$", o.Id));
         Assert.All(Operations.All, o => Assert.True(o.Reads || o.Method is "POST" or "PUT" or "DELETE"));
+    }
+
+    /// <summary>Eine Pflichtangabe muss der Handler auch unter diesem Namen lesen, bei Paketen auch jede beschriebene. Bis zur 0.100.0 kamen die Pakete einer Konfiguration über die API nie an.</summary>
+    [Fact]
+    public void Jede_verlangte_Angabe_kennt_der_Handler()
+    {
+        static string NameOf(ParameterInfo p) => p.GetCustomAttribute<Microsoft.AspNetCore.Mvc.FromFormAttribute>()?.Name ?? p.GetCustomAttribute<Microsoft.AspNetCore.Mvc.FromQueryAttribute>()?.Name ?? p.Name!;
+        static IEnumerable<string> Inner(Type type, int depth) => depth == 0 || type.Namespace?.StartsWith("Bastion", StringComparison.Ordinal) != true ? [] : type.GetProperties().SelectMany(p => Inner(p.PropertyType, depth - 1).Prepend(p.Name));
+        List<string> odd = [];
+        foreach (var op in Operations.All)
+        {
+            if (op.Target is not PageTarget t || Server.GetCustomAttributes<RazorCompiledItemAttribute>().First(i => i.Identifier == $"/Pages{t.Page}.cshtml").Type.GetProperty("Model")?.PropertyType is not { } model) continue;
+            var method = model.GetMethods().First(m => Regex.IsMatch(m.Name, $"^On{t.Verb}{t.Handler}(Async)?$", RegexOptions.IgnoreCase));
+            var known = method.GetParameters().SelectMany(p => Inner(p.ParameterType, 3).Prepend(NameOf(p)))
+                .Concat(model.GetProperties().Where(p => p.GetCustomAttribute<Microsoft.AspNetCore.Mvc.BindPropertyAttribute>() is not null).SelectMany(p => Inner(p.PropertyType, 3).Prepend(p.Name)))
+                .Concat(op.Fields.Select(f => f.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            odd.AddRange((op.Path.Contains("package", StringComparison.Ordinal) ? op.Described.Keys.Concat(op.Choices.Keys).Concat(op.Needed) : op.Needed).Distinct().Where(n => !known.Contains(op.HandlerName(n))).Select(n => $"{op.Id}: {n}"));
+        }
+        Assert.True(odd.Count == 0, string.Join("\n", odd));
     }
 
     [Theory]

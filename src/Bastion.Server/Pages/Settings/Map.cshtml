@@ -6,7 +6,7 @@
     var de = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
 }
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
-<div class="page-head set-head"><div><h1>Weltkarte</h1><p>Woher Bastion den Ort eines Geräts kennt.</p></div><div class="head-actions"><a class="button secondary" href="/map">Zur Karte</a></div></div>
+<div class="page-head set-head"><div><h1>Weltkarte</h1><p>Woher Bastion den Ort eines Geräts kennt.</p></div><div class="head-actions"><a data-need="@Bastion.Server.Users.Permissions.DevicesViewMap" class="button secondary" href="/map">Zur Karte</a></div></div>
 <form method="post" class="set-form" data-draft="weltkarte">
     <section class="card set-sec">
         <header><div><h2>Ort bestimmen</h2><p>Von oben nach unten: Der erste Weg, der einen Ort ergibt, gilt.</p></div></header>

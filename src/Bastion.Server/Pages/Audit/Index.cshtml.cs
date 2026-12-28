@@ -18,6 +18,7 @@ namespace Bastion.Server.Pages.Audit;
 /// Alle Filter stehen in der Adresse; wwwroot/js/audit.js tauscht nur die Tabelle aus.
 /// </summary>
 [RequirePermission(Permissions.AuditView, global: true)]
+[HandlerPermission(Permissions.AuditViewExport, "Export")]
 public sealed class IndexModel(BastionDbContext db, UserAccess access) : AuditPage(db, access)
 {
     public const int MaxExport = 50_000;
@@ -46,6 +47,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : AuditPa
 
     /// <summary>Ziele der gezeigten Einträge, die es noch gibt; nur sie werden verlinkt.</summary>
     private readonly HashSet<Guid> _alive = [];
+    private bool _fields, _api;
 
     public async Task OnGetAsync(CancellationToken ct)
     {
@@ -198,26 +200,30 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : AuditPa
         _ => Descending ? q.OrderByDescending(a => a.TimeUtc) : q.OrderBy(a => a.TimeUtc),
     }) is var o && Sort == "time" && !Descending ? o.ThenBy(a => a.Id) : o.ThenByDescending(a => a.Id);
 
+    /// <summary>Wohin ein Eintrag führt: nur zu dem, was es noch gibt und was der Benutzer öffnen darf.</summary>
     private async Task LoadAliveAsync(CancellationToken ct)
     {
-        var agents = Entries.Where(a => a.AgentId is not null).Select(a => a.AgentId!.Value).Distinct().ToList();
+        var rights = await Access.GetAsync(ct);
+        (_fields, _api) = (rights.HasGlobal(Permissions.CustomFieldsManageView), rights.HasGlobal(Permissions.Any.ApiManage));
+        var agents = rights.HasAny(Permissions.DevicesView) ? Entries.Where(a => a.AgentId is not null).Select(a => a.AgentId!.Value).Distinct().ToList() : [];
         if (agents.Count > 0) _alive.UnionWith(await Db.Agents.Where(a => agents.Contains(a.Id)).Select(a => a.Id).ToListAsync(ct));
         var ids = Entries.SelectMany(a => new[] { a.TargetId, a.CustomerId, a.UserId }).OfType<Guid>().Distinct().ToList();
         if (ids.Count == 0) return;
-        _alive.UnionWith(await Db.Customers.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
-        _alive.UnionWith(await Db.Sites.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
-        _alive.UnionWith(await Db.NetworkDevices.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
-        _alive.UnionWith(await Db.Users.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
-        _alive.UnionWith(await Db.Roles.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
-        _alive.UnionWith(await Db.CheckPackages.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
-        _alive.UnionWith(await Db.AiCommands.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
-        _alive.UnionWith(await Db.AssignmentRules.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
+        if (rights.HasAny(Permissions.CustomersView)) _alive.UnionWith(await Db.Customers.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
+        if (rights.HasAny(Permissions.CustomersViewSites)) _alive.UnionWith(await Db.Sites.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
+        if (rights.HasAny(Permissions.DevicesViewNetdevices)) _alive.UnionWith(await Db.NetworkDevices.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
+        if (rights.HasAny(Permissions.UsersView)) _alive.UnionWith(await Db.Users.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
+        if (rights.HasAny(Permissions.UsersViewRoles)) _alive.UnionWith(await Db.Roles.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
+        if (rights.HasAny(Permissions.ChecksViewPackages)) _alive.UnionWith(await Db.CheckPackages.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
+        if (rights.HasAny(Permissions.JobsView)) _alive.UnionWith(await Db.Jobs.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
+        if (rights.HasAny(Permissions.CommandsView)) _alive.UnionWith(await Db.AiCommands.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
+        if (rights.HasAny(Permissions.AssignmentsView)) _alive.UnionWith(await Db.AssignmentRules.Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct));
     }
 
     public string? TargetLink(AuditEntity a) => a switch
     {
         { TargetType: "device", AgentId: { } d } when _alive.Contains(d) => $"/devices/{d}",
-        { TargetType: "customfield" } => "/settings/fields",
+        { TargetType: "customfield" } when _fields => "/settings/fields",
         { TargetId: { } t } when _alive.Contains(t) => a.TargetType switch
         {
             "customer" => $"/customers/{t}",
@@ -227,8 +233,9 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : AuditPa
             "role" => $"/settings/roles/{t}",
             "assignment" => $"/assignments/{t}",
             "checkpackage" => $"/check-packages/{t}",
+            "job" => $"/jobs?open={t}",
             "aicommand" => $"/ai-commands?open={t}",
-            "apikey" or "mcp" => "/settings/api",
+            "apikey" or "mcp" when _api => "/settings/api",
             _ => null,
         },
         _ => null,

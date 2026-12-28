@@ -28,7 +28,7 @@ internal static class DemoErrors
             """), Device("DO-DB-01"), Device("DO-PC-01"));
         Add(.7, 0, 12, Fact(Request, 429, "POST", "/login", "", "", "", new(ErrorWho.Ip, "203.0.113.24"), "POST /login"));
         Add(1.1, 2, 4, Fact(Request, 504, "GET", "/api/devices/…/sessions", "TimeoutException", "", "", admin, "GET /api/devices/…/sessions\nSystem.TimeoutException: The operation has timed out."));
-        Add(1.4, 0, 2, Fact(Request, 403, "POST", "/devices/…/install", "", "", "Recht „Software installieren“", tina, "POST /devices/…/install\nGrund: Recht „Software installieren“"));
+        Add(1.4, 0, 2, Fact(Request, 403, "POST", "/devices/…/install", "", "", "Recht „Software: Software suchen und installieren“", tina, "POST /devices/…/install\nGrund: Recht „Software: Software suchen und installieren“"));
         Add(2, 0, 1, Fact(Request, 400, "POST", "/settings/monitoring", "AntiforgeryValidationException", ErrorFact.OldForm, "", admin, "POST /settings/monitoring\nMicrosoft.AspNetCore.Antiforgery.AntiforgeryValidationException: The antiforgery token could not be decrypted."));
         Add(3.7, 4, 7, Fact(ErrorSources.Task, 0, "", "VulnFeeds", "HttpRequestException", "", "CVE-Liste laden", ErrorWho.Bastion, "System.Net.Http.HttpRequestException: Name or service not known (feeds.example:443)\n   at System.Net.Http.HttpConnectionPool.ConnectToTcpHostAsync(String host, Int32 port, HttpRequestMessage initialRequest, Boolean async, CancellationToken cancellationToken)"));
         Add(5.2, 0, 1, Fact(Request, 413, "POST", "/settings/branding", "BadHttpRequestException", "", "", admin, "POST /settings/branding\nMicrosoft.AspNetCore.Http.BadHttpRequestException: Request body too large."));

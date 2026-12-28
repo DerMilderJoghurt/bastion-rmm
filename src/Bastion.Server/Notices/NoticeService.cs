@@ -17,6 +17,8 @@ public sealed class NoticeService(IServiceScopeFactory scopes, ChatService chats
     private const int AtOnce = 16;
     /// <summary>Das Gerät war beim Senden offline und bekommt sie, sobald es sich meldet (ab 0.70.4). Diesen Stand kennt nur der Server.</summary>
     public const string Queued = "queued";
+    /// <summary>Jemand hat eine Nachricht bestätigt oder beantwortet: Gerät und Nachricht. Ein Job, der sie geschickt hat, trägt es bei sich nach (ab 0.106.0).</summary>
+    public Func<BastionDbContext, Guid, Guid, Task>? Answered { get; set; }
     public TimeSpan QueueAge => TimeSpan.FromDays(queue.Days);
     /// <summary>Ein Agent meldet in seiner Antwort und danach von selbst. Beides nacheinander, sonst gäbe es einen Empfänger doppelt.</summary>
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _gates = new();
@@ -134,6 +136,7 @@ public sealed class NoticeService(IServiceScopeFactory scopes, ChatService chats
             }
         }
         finally { gate.Release(); }
+        if (Answered is { } tell) foreach (var id in finished.Where(f => f.Recipient.State == NoticeStates.Confirmed).Select(f => f.Notice.Id).Distinct()) await tell(db, agent.Id, id);
         if (audit is null) return;
         foreach (var (notice, r) in finished)
             await audit.WriteAsAsync(null, AuditLog.AgentActor, r.State == NoticeStates.Confirmed ? "notice.confirmed" : "notice.unconfirmed", agent,
@@ -153,6 +156,7 @@ public sealed class NoticeService(IServiceScopeFactory scopes, ChatService chats
         {
             row.ChatId = chat.Id;
             await db.SaveChangesAsync(ct);
+            if (Answered is { } tell) await tell(db, agent.Id, id);
         }
         if (started) await audit.WriteAsAsync(null, AuditLog.AgentActor, "chat.start", agent, $"Antwort auf „{notice.Title}“ von {NameOf(row)}", ct);
         return true;

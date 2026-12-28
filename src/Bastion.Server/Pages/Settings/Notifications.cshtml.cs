@@ -8,7 +8,8 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Wohin Bastion Nachrichten schickt: Webhook, Telegram und E-Mail (ab 0.89.0).</summary>
-[RequirePermission(Permissions.SettingsManage, global: true)]
+[RequirePermission(Permissions.SettingsNotificationsView, global: true, Change = Permissions.SettingsNotifications)]
+[HandlerPermission(Permissions.SettingsNotificationsTest, "Test")]
 public sealed class NotificationsModel(BastionDbContext db, Notifier notifier, AuditLog audit, Demo.DemoMode demo) : PageModel
 {
     public NotifySettings Settings { get; private set; } = new();

@@ -1,0 +1,7 @@
+@model Bastion.Server.Pages.Devices.DetailsModel
+@inherits TextView<TModel>
+@using Bastion.Shared.Contracts
+@{
+    var service = ServerServices.Find(Model.OpenRole!.Role.Service)!;
+}
+<partial name="_ServicePane" model="(Model, service)" />

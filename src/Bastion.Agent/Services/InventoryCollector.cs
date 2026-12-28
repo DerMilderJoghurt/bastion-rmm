@@ -72,6 +72,7 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
         }
         var result = Part(InventorySections.Details, Basics);
         if (name is LiveSections.Drives) result = result with { Details = null, Drives = Part(InventorySections.Drives, () => Safe<IReadOnlyList<DriveDto>?>(DriveCollector.Collect, null, "Laufwerke")) };
+        if (name is LiveSections.Status) result = result with { Health = Part(InventorySections.Security, () => Safe<AgentHealthDto?>(() => Health(Safe(Bastion.Agent.Actions.ServiceActions.Collect, null, "Dienste")), null, "Zustand")) };
         if (name is LiveSections.Memory or LiveSections.Monitors) result = result with { Details = null };
         if (name is LiveSections.Network) result = result with { Network = Safe<IReadOnlyList<NetworkAdapterDto>?>(NetworkCollector.Collect, null, "Netzwerkkarten") };
         if (name is LiveSections.Network or LiveSections.Hardware or LiveSections.Memory or LiveSections.Monitors)
@@ -80,6 +81,13 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
             gaps.Add(InventorySections.Hardware);
         }
         return result with { Incomplete = [.. gaps], Sync = new(new Dictionary<string, string>(), InventoryReasons.Section) };
+    }
+
+    /// <summary>Ein einzelner Bereich, den der Agent von sich aus meldet, etwa nach einem neuen Fund (ab 0.106.0).</summary>
+    internal InventoryDto Area(string kind, string json)
+    {
+        var (basics, gap) = Gaps.Watch(Basics);
+        return basics with { Details = null, Snapshots = new Dictionary<string, string> { [kind] = json }, Incomplete = gap ? [InventorySections.Details] : null, Sync = new(new Dictionary<string, string>(), InventoryReasons.Section) };
     }
 
     /// <summary>So oft hintereinander gilt ein Bereich als vorübergehend unvollständig. Danach ist es auf diesem Gerät eben so, und der Server nimmt, was da ist.</summary>
@@ -192,7 +200,8 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
         void Add(string kind, bool? present, Func<AgentActionResult?> query)
         {
             if (present != true) return;
-            var name = AgentActions.SystemTitle(kind) ?? kind.Split('.')[0];
+            var name = AgentActions.SystemTitle(kind) ?? AdKinds.Title(kind) ?? ServerServices.OfKind(kind)?.Title ?? kind.Split('.')[0];
+            var max = kind.StartsWith(ServerServices.Prefix, StringComparison.Ordinal) ? ServerServices.MaxChars : AdKinds.MaxChars(kind);
             AgentActionResult? r = null;
             try
             {
@@ -211,9 +220,9 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
                 failed[kind] = Reason(ex.Message);
             }
             if (r is { Ok: false }) failed[kind] = Reason(r.Message);
-            if (r is { Ok: true, Output.Length: > AgentActions.MaxSnapshotChars }) failed[kind] = "Es sind zu viele Einträge, um sie zu speichern.";
+            if (r is { Ok: true, Output: { } large } && large.Length > max) failed[kind] = "Es sind zu viele Einträge, um sie zu speichern.";
             if (r is { Ok: false }) logger.LogWarning("{Name} nicht abgefragt: {Message}", name, r.Message);
-            if (r is { Ok: true, Output: { Length: > 0 and <= AgentActions.MaxSnapshotChars } output }) result[kind] = output;
+            if (r is { Ok: true, Output: { Length: > 0 } output } && output.Length <= max) result[kind] = output;
         }
         Add(AgentActions.HyperVList, Safe(DeviceHealth.HyperV, null), () => Bastion.Agent.Actions.HyperVActions.ListAsync().GetAwaiter().GetResult());
         Add(AgentActions.DockerList, Safe(DeviceHealth.Docker, null), () => Bastion.Agent.Actions.DockerActions.ListAsync().GetAwaiter().GetResult());
@@ -223,9 +232,17 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
         Add(AgentActions.Firewall, Safe(Bastion.Agent.Actions.FirewallActions.Kind, null) is not null, Bastion.Agent.Actions.FirewallActions.List);
         Add(AgentActions.Autostart, true, () => Bastion.Agent.Actions.Autostart.AutostartActions.ListAsync().GetAwaiter().GetResult());
         Add(AgentActions.Updates, updates is not null, () => updates!.Snapshot());
+        // Active Directory, Gruppenrichtlinien und Entra Connect (ab 0.103.0). Was live gelesen wurde, ersetzt hier den gemerkten Stand.
+        ActiveDirectory.AdReader.Fresh = (kind, fresh) => _slow[kind] = (DateTime.UtcNow, fresh);
+        if (OperatingSystem.IsWindows())
+            foreach (var kind in AdKinds.All)
+                Add(kind, true, () => Slow(kind, kind is AdKinds.Policies ? 4 : kind is AdKinds.Deleted or AdKinds.GpoResult ? 2 : 1, () => ActiveDirectory.AdReader.StateAsync(kind).GetAwaiter().GetResult()));
         // Reiter „System“ (ab 0.78.0).
         foreach (var kind in AgentActions.SystemKinds)
             Add(kind, true, () => Slow(kind, kind is AgentActions.SystemDrivers ? 12 : kind is AgentActions.SystemEvents or AgentActions.SystemCertificates ? 1 : SystemAreas.Find(kind)?.Hours ?? 0, () => Platform.Inventory.SystemInventory.Collect(kind) is { } json ? new(true, "", json) : null));
+        // Reiter „Serverrollen“ (ab 0.105.0).
+        Bastion.Agent.Roles.RoleServices.Log = (level, text) => logger.Log(level, "Serverrollen: {Text}", text);
+        foreach (var role in Bastion.Agent.Roles.RoleServices.Present()) Add(role.Service.Kind, true, () => Slow(role.Service.Kind, role.Service.Hours, () => Bastion.Agent.Roles.RoleServices.Collect(role)));
         // Einzelheiten zu jeder VM und jedem Container: bei vielen eine Abfrage je Eintrag, deshalb nicht jede Stunde.
         Details(AgentActions.HyperVList, AgentActions.HyperVDetails, (VmDto v) => (v.Id, new() { ["id"] = v.Id }), Bastion.Agent.Actions.HyperVActions.DetailAsync);
         Details(AgentActions.DockerList, AgentActions.DockerDetails, (ContainerDto c) => (c.Id, new() { ["id"] = c.Id }), Bastion.Agent.Actions.DockerActions.DetailAsync);
@@ -277,6 +294,13 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
         _slow[kind] = known with { Result = known.Result with { Output = GuestDetails.Merge(output, changed, present) } };
     }
 
+    /// <summary>Die eben live geholten Einzelheiten zu einem Eintrag gelten auch für die nächsten Inventare (ab 0.97.0).</summary>
+    internal void Put(string kind, string id, string json)
+    {
+        if (!_slow.TryGetValue(kind, out var known) || known.Result is not { Ok: true, Output: { Length: > 0 } output }) return;
+        _slow[kind] = known with { Result = known.Result with { Output = GuestDetails.Put(output, id, json) } };
+    }
+
     private AgentHealthDto Health(IReadOnlyList<ServiceDto>? services)
     {
         var reasons = Safe(DeviceHealth.RebootReasons, (IReadOnlyList<string>?)null);
@@ -305,7 +329,8 @@ public sealed class InventoryCollector(IPlatformInfo platform, ILogger<Inventory
             Extensions: extensions?.Status(),
             PackageTool: packages is null ? null : Safe(packages.Status, null, "Paketquellen"),
             UpdatesHeld: Safe(Bastion.Agent.Actions.WindowsAutomatic.Held, null),
-            Wsus: Safe(Bastion.Agent.Actions.WindowsAutomatic.Wsus, null));
+            Wsus: Safe(Bastion.Agent.Actions.WindowsAutomatic.Wsus, null),
+            Roles: Safe<IReadOnlyList<string>?>(() => [.. Bastion.Agent.Roles.RoleServices.Present().Select(r => r.Service.Key)], null));
     }
 
     private void Booting(string name, string message) => logger.LogInformation("{Name}: Windows ist gerade erst hochgefahren und noch nicht so weit, der Agent fragt bald noch einmal ({Message})", name, message);

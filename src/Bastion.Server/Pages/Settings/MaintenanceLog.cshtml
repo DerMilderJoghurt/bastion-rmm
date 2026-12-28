@@ -7,7 +7,7 @@
     ViewData["Title"] = "Protokolle";
     Microsoft.AspNetCore.Html.IHtmlContent Ico(string path) => new Microsoft.AspNetCore.Html.HtmlString($"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{path}\" /></svg>");
 }
-<div class="page-head"><div><a class="muted" href="/settings/maintenance">← Wartung</a><h1>Protokolle</h1></div>
+<div class="page-head"><div><a data-link-need="@Bastion.Server.Users.Permissions.SystemMaintainView" class="muted" href="/settings/maintenance">← Wartung</a><h1>Protokolle</h1></div>
     <div class="head-actions">
         <div class="al-views" role="tablist" aria-label="Quelle">
             @foreach (var key in new[] { ServerLogs.ServerKey, ServerLogs.DatabaseKey })
@@ -34,6 +34,6 @@
     </div>
     <pre class="log-view" data-slog-view tabindex="0" aria-label="Protokoll"></pre>
 </section>
-<p class="muted fine">@($"Bastion hebt die Protokolle {Model.Logs.Days} Tage auf, je Protokoll höchstens {Model.Logs.MegaBytes} MB.") <a href="/settings/data#server-logs">Ändern</a></p>
+<p class="muted fine">@($"Bastion hebt die Protokolle {Model.Logs.Days} Tage auf, je Protokoll höchstens {Model.Logs.MegaBytes} MB.") <a data-link-need="@Bastion.Server.Users.Permissions.SettingsDataView" href="/settings/data#server-logs">Ändern</a></p>
 <partial name="_CopyScript" />
 <script src="~/js/server-log.js" asp-append-version="true"></script>

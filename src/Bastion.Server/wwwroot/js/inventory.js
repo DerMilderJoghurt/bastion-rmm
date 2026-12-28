@@ -27,14 +27,14 @@
     async function get(handler, params = {}) {
         const q = new URLSearchParams({ handler, ...params });
         const res = await fetch(`${base}?${q}`, { headers: { Accept: 'application/json' } });
-        if (!res.ok) throw new Error(res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}`);
+        if (!res.ok) throw new Error(res.status === 403 ? window.bastionDenied() : `Fehler ${res.status}`);
         return res.json();
     }
     async function post(handler, params) {
         const res = await fetch(`${base}?handler=${handler}`, {
             method: 'POST', headers: { Accept: 'application/json', RequestVerificationToken: token }, body: new URLSearchParams(params),
         });
-        if (!res.ok) return { ok: false, message: res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
+        if (!res.ok) return { ok: false, message: res.status === 403 ? window.bastionDenied() : `Fehler ${res.status}` };
         return res.json();
     }
     // Oben rechts; in offenen Dialogen bleibt die Meldung im Dialog (Dialoge liegen über allem).
@@ -175,7 +175,7 @@
                 box.append(el('span', 'badge upd', `↑ ${m.available}`));
                 const waits = Queue?.find(`${m.source}:${m.id}`, false, true);
                 if (waits) box.append(Queue.badge(waits));
-                else if (canInstall && window.bastionApps && m.source !== 'opnsense') {
+                else if (canInstall && window.bastionMay('software.install.upgrade') && window.bastionApps && m.source !== 'opnsense') {
                     const b = el('button', 'button small secondary', 'Aktualisieren'); b.type = 'button';
                     b.addEventListener('click', () => { b.disabled = true; window.bastionApps.upgrade(m.source, m.id, s.name); });
                     box.append(b);
@@ -228,7 +228,7 @@
         else { box.append(el('span', 'muted fine', 'Aktuell')); box.title = `Verglichen mit ${c.package} ${c.version} aus ${source}`; }
         const waits = Queue?.find(`takeover:${c.source}/${c.package}`);
         if (waits) box.append(Queue.badge(waits));
-        else if (canInstall) {
+        else if (canInstall && window.bastionMay('software.install.source')) {
             const b = el('button', 'button small secondary', `In ${source} übernehmen`); b.type = 'button'; b.disabled = !queue && (searching || !!adopting);
             b.addEventListener('click', () => adopt(c, b));
             box.append(b);
@@ -337,7 +337,8 @@
     function vmButtons(vm, onDone) {
         const list = [];
         if (!can.control) return list;
-        const add = (op, label, icon, enabled, cls) => { const b = iconButton(label, icon, () => vmOp(vm, op, onDone), cls); b.disabled = !enabled || stand.offline; list.push(b); };
+        const Need = { start: 'start', resume: 'start', stop: 'kill' };
+        const add = (op, label, icon, enabled, cls) => { if (!window.bastionMay('hyperv.control.' + (Need[op] ?? 'stop'))) return; const b = iconButton(label, icon, () => vmOp(vm, op, onDone), cls); b.disabled = !enabled || stand.offline; list.push(b); };
         const s = vm.state;
         add(s === 'paused' ? 'resume' : 'start', s === 'paused' ? 'Fortsetzen' : 'Starten', Icons.start, ['off', 'saved', 'paused'].includes(s));
         add('shutdown', 'Herunterfahren', Icons.shutdown, s === 'running');
@@ -363,7 +364,7 @@
     // die Fernwartung startet erst, wenn vmconnect läuft.
     async function openVmConsole(vm) {
         const form = document.querySelector('form[data-popup][target^="bastion-remote-"]');
-        if (!form) { toast('Für die Konsole fehlt das Recht „Fernwartung“.', false, root); return; }
+        if (!form) { toast('Für die Konsole fehlt dir das Recht „Fernwartung: Gerät steuern“.', false, root); return; }
         const win = bastionPopup.prepare(form.action, form.target, form.dataset.popup, form.closest('[data-popup-device]')?.dataset.popupName);
         setState(`${vm.name}: Konsole wird geöffnet …`, 'maint');
         const r = await post('Vm', { vm: vm.id, op: 'console', vmName: vm.name });
@@ -382,6 +383,7 @@
         rows.replaceChildren(...usual(list).map(v => {
             const tr = el('tr', 'clickable');
             tr.sortItem = v;
+            tr.dataset.rowDetails = '';
             tr.addEventListener('click', () => openVm(v));
             const st = el('td'); st.append(el('span', 'badge ' + StateCls[v.state], StateText[v.state] || v.state));
             const act = el('td', 'live-actions');
@@ -495,8 +497,8 @@
             tr.sortItem = c;
             const act = el('td', 'live-actions');
             if (can.checkpoints) {
-                act.append(iconButton('Auf diesen Prüfpunkt zurücksetzen', Icons.restore, () => checkpointOp(c, 'restore')),
-                    iconButton('Prüfpunkt löschen', Icons.trash, () => checkpointOp(c, 'deletecheckpoint'), 'danger'));
+                act.append(window.bastionNeed('hyperv.checkpoints.restore', iconButton('Auf diesen Prüfpunkt zurücksetzen', Icons.restore, () => checkpointOp(c, 'restore'))),
+                    window.bastionNeed('hyperv.checkpoints.delete', iconButton('Prüfpunkt löschen', Icons.trash, () => checkpointOp(c, 'deletecheckpoint'), 'danger')));
                 act.querySelectorAll('button').forEach(b => { b.disabled = stand.offline; });
             }
             tr.append(window.bastionSnaps.cell(entry, c.name), td(fmtTime(c.created), 'muted'), td(c.parent, 'muted'), act);

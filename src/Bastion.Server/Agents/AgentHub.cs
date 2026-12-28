@@ -22,6 +22,7 @@ public sealed class AgentHub(
     AgentSwitches switches,
     InstallQueues installs,
     Uninstalls uninstalls,
+    OwnPackages.OwnOrders ownPackages,
     AuditLog audit,
     ConnectLauncher connect,
     PublicIpSettings publicIp,
@@ -51,6 +52,9 @@ public sealed class AgentHub(
     Patching.PatchService patching,
     RemovedAgents removed,
     Customers.PlaceDeletion places,
+    Packages.PackageService programs,
+    Packages.PackageKiosk kiosk,
+    Jobs.JobService jobs,
     IHostApplicationLifetime lifetime,
     ILogger<AgentHub> logger) : Hub<IAgentHubClient>, IAgentHubServer
 {
@@ -81,6 +85,7 @@ public sealed class AgentHub(
 
         var ip = Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString();
         var now = DateTimeOffset.UtcNow;
+        var back = await db.Agents.AsNoTracking().AnyAsync(a => a.Id == id && (a.ShutdownKind == ShutdownKind.Shutdown || a.ShutdownKind == ShutdownKind.Restart));
         await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s
             // Gleich danach meldet das Gerät den genauen Zeitpunkt, beim Schnellstart von Windows aber nicht.
             .SetProperty(a => a.StartedUtc, a => a.ShutdownKind == ShutdownKind.Shutdown || a.ShutdownKind == ShutdownKind.Restart ? now : a.StartedUtc)
@@ -89,7 +94,8 @@ public sealed class AgentHub(
             .SetProperty(a => a.ShutdownKind, (string?)null)
             .SetProperty(a => a.ShutdownUtc, (DateTimeOffset?)null));
 
-        logger.LogInformation("Agent {AgentId} verbunden von {Ip}", id, ip);
+        logger.LogInformation("Agent {AgentId} verbunden von {Ip}{Boot}", id, ip, back ? ", das Gerät ist neu hochgefahren" : "");
+        if (back) jobs.Booted(id);
         await Clients.Caller.ServerInfo(extensions.ServerInfo);
 
         // Gerät wurde zum Entfernen vorgemerkt, während es offline war: jetzt deinstallieren.
@@ -223,7 +229,7 @@ public sealed class AgentHub(
                 await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s
                     .SetProperty(a => a.LastUser, ClipOrNull(d.LastUser, 255))
                     .SetProperty(a => a.LastUserSeenUtc, now));
-            if (started != start?.StartedUtc) checks.Touch();
+            if (started != start?.StartedUtc) { checks.Touch(); jobs.Booted(id); }
         });
         await Part("Ergebnisse von Checks", () => StoreEarlyAsync(id));
         if (inventory.Drives is { } drives && !await KeptAsync(InventorySections.Drives)) await Part("Laufwerke", async () =>
@@ -288,12 +294,12 @@ public sealed class AgentHub(
         }, AgentActions.Roles);
 
         // Stand der übrigen Reiter (Hyper-V, Terminalserver, Docker, Proxmox, Updates; ab 0.46.0).
-        foreach (var (kind, output) in (inventory.Snapshots ?? new Dictionary<string, string>()).Take(48))
+        foreach (var (kind, output) in (inventory.Snapshots ?? new Dictionary<string, string>()).Take(SnapshotStore.MaxKinds))
         {
             if (await KeptAsync(kind)) continue;
             await Part(Clip(kind, 32), async () =>
             {
-                if (output is not { Length: <= SnapshotStore.MaxChars } || SnapshotStore.Normalize(kind, output) is not { } snapshot) return;
+                if (output is null || output.Length > SnapshotStore.MaxFor(kind) || SnapshotStore.Normalize(kind, output) is not { } snapshot) return;
                 await SnapshotStore.SaveAsync(db, id, kind, snapshot, DateTimeOffset.UtcNow);
                 if (kind != AgentActions.Updates) return;
                 // Der Zustand unten ist noch nicht überschrieben: Er nennt Schweregrad und Datum der eben installierten Updates.
@@ -327,22 +333,17 @@ public sealed class AgentHub(
                 System.Text.Json.JsonSerializer.Deserialize<HardwareDto>(json, System.Text.Json.JsonSerializerOptions.Web)!, DeviceChanges.CompareHardware, agentUpdated, at, default);
         }, InventorySections.Hardware);
 
-        if (section)
-        {
-            await Part("Prüfsummen", () => sync.ForgetAsync(db, id, stored, Context.ConnectionAborted));
-            if (failed.Count > 0) throw new HubException($"Bastion konnte nicht alles speichern: {string.Join(", ", failed)}");
-            return;
-        }
-
         // Zuletzt, damit der Agent-Status auch zeigt, was hier nicht zu speichern war.
         if (inventory.Health is { } health) await Part("Zustand", async () =>
         {
             health = office.Apply(extensions.Known(health));
             var unsure = gaps.Contains(InventorySections.Security);
-            var stored = health.AppUpdateList is not null && health.OsUpdates is not null && !unsure ? null
+            var stored = health.AppUpdateList is not null && health.OsUpdates is not null && !unsure && !section ? null
                 : await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.HealthJson).FirstOrDefaultAsync();
             health = PendingUpdates.KeepLast(health, HealthStore.Parse(stored));
             if (unsure && HealthStore.Parse(stored) is { } last) health = health with { Security = last.Security ?? health.Security, FailedServices = health.FailedServices ?? last.FailedServices };
+            // Der Knopf an der Karte fragt nur den Zustand. Was der Agent dabei nicht nennt, gilt weiter.
+            else if (section && HealthStore.Parse(stored) is { } known) health = InventoryGaps.Fill(health, known);
             await InstallErrors.CloseGoneAsync(db, id, health, now);
             var json = HealthStore.Serialize(health with
             {
@@ -366,8 +367,15 @@ public sealed class AgentHub(
             await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.HealthJson, json));
         });
 
+        if (section)
+        {
+            await Part("Prüfsummen", () => sync.ForgetAsync(db, id, stored, Context.ConnectionAborted));
+            if (failed.Count > 0) throw new HubException($"Bastion konnte nicht alles speichern: {string.Join(", ", failed)}");
+            return;
+        }
+
         // Nach Software und Zustand: Auch was jemand am Gerät selbst installiert hat, erledigt einen Installationsfehler.
-        if (!partial && !gaps.Contains(AgentActions.Software) && !failed.Contains("Software")) await Part("Installationsfehler", () => InstallMatches.CloseAsync(db, id, now));
+        if (!partial && !gaps.Contains(AgentActions.Software) && !failed.Contains("Software")) await Part("Installationsfehler", () => InstallMatches.CloseAsync(db, id, now, ownPackages));
 
         // Erst jetzt, damit die Geräteseite beim Warten auf ein neues Inventar alle Teile vorfindet.
         if (inventory.Sync is { } sums && !partial) await Part("Prüfsummen", () => sync.StoredAsync(db, id, version, sums, stored, now, default));
@@ -419,7 +427,11 @@ public sealed class AgentHub(
 
     public Task ReportFieldScripts(Guid run, IReadOnlyList<FieldScriptResultDto> results) => fieldScripts.ReportAsync(AgentId, run, results, Context.ConnectionAborted);
 
-    public Task ReportScript(ScriptResultDto result) => Commands.AiCommandService.FinishAsync(db, audit, commandSignals, AgentId, result, DateTimeOffset.UtcNow);
+    public async Task ReportScript(ScriptResultDto result)
+    {
+        // Befehle aus Jobs und KI-Befehle laufen auf demselben Weg.
+        if (!await jobs.FinishScriptAsync(db, AgentId, result, Context.ConnectionAborted)) await Commands.AiCommandService.FinishAsync(db, audit, commandSignals, AgentId, result, DateTimeOffset.UtcNow);
+    }
 
     private Task<SystemFacts?> FactsAsync(Guid id)
         => db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => new SystemFacts(a.OsPlatform, a.OsDescription, a.OsVersion, a.OsDisplayVersion, a.OsBuild, a.SystemHostname ?? a.Hostname, a.Domain, a.CpuCores)).FirstOrDefaultAsync();
@@ -440,6 +452,10 @@ public sealed class AgentHub(
         if (name is null || jobId?.Length > 64 || await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id) is not { } agent) return;
         await audit.WriteAsAsync(null, AuditLog.AgentActor, name, agent, $"Benutzer am Gerät: {Clip(account, 200)}{(details is { Length: > 0 } ? ", " + Clip(details, 300) : "")}", jobId: jobId);
     }
+
+    public Task<IReadOnlyList<KioskGroupDto>> KioskList() => kiosk.ListAsync(db, AgentId, Context.ConnectionAborted);
+
+    public Task<string?> KioskStart(string account, int? session, Guid group, string package, string action) => kiosk.StartAsync(db, AgentId, Clip(account, 200), session, group, Clip(package, 200), Clip(action, 16), Context.ConnectionAborted);
 
     public Task<ChatPageDto?> ChatMessages(string account, long after) => chats.PageAsync(db, AgentId, Clip(account, ChatLimits.Account), after, Context.ConnectionAborted);
 
@@ -631,6 +647,8 @@ public sealed class AgentHub(
         await PackageTakeovers.FinishAsync(db, AgentId, result.JobId, result.Ok, Clip(result.Message, 1000));
         await Queue.ActionQueue.CompleteAsync(db, AgentId, result.JobId, result.Ok, Clip(result.Message, 1000));
         await patching.CompleteAsync(db, AgentId, result, Context.ConnectionAborted);
+        await programs.CompleteAsync(db, AgentId, result, Context.ConnectionAborted);
+        await jobs.CompleteAsync(db, AgentId, result with { Message = Clip(result.Message, 1000) }, Context.ConnectionAborted);
     }
 
     /// <summary>Ausgang einer Installation, Aktualisierung oder Deinstallation für „Installationsfehler“ (ab 0.76.1).</summary>
@@ -638,6 +656,8 @@ public sealed class AgentHub(
     {
         await InstallErrors.SaveAsync(db, AgentId, report, DateTimeOffset.UtcNow, Context.ConnectionAborted);
         await patching.ReportAsync(db, AgentId, report, Context.ConnectionAborted);
+        await programs.ReportAsync(db, AgentId, report, Context.ConnectionAborted);
+        await jobs.ReportAsync(db, AgentId, report, Context.ConnectionAborted);
     }
 
     private static List<UpdateDto>? Clipped(IReadOnlyList<UpdateDto>? updates) => updates?.Take(PendingUpdates.MaxSystem).Select(u => u with

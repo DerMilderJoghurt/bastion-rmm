@@ -346,6 +346,9 @@ func (m *manager) Action(_ context.Context, r sys.Request) sys.Result {
 				}
 			}
 		}
+		if why := strings.TrimSpace(r.Args["why"]); why != "" && len([]rune(why)) <= 300 && !sys.HasControl(why) {
+			args["why"] = why
+		}
 		return queued(m.installs.add(op, name, args))
 	case "extra":
 		// Mehrere Einträge stehen in „ids“, ein einzelner in „id“.

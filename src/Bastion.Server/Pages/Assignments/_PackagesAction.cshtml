@@ -1,0 +1,15 @@
+@model Bastion.Server.Assignments.PackagesAction.Form
+@inherits TextView<TModel>
+@using Bastion.Server.Packages
+@if (Model.All.Count == 0)
+{
+    <p class="muted">Es ist noch keine Konfiguration für Programmpakete angelegt. Das geht unter Automation, „Patchmanagement“.</p>
+}
+<div class="bl-choice">
+    @foreach (var (config, source) in Model.All)
+    {
+        <label><input type="checkbox" name="packageConfig" value="@config.Id" checked="@Model.Chosen.Contains(config.Id)" />
+            <span><strong>@Data(config.Name)</strong><small>@source, @(config.Enabled ? PackageRules.Text(config) : "Ausgeschaltet")</small></span></label>
+    }
+</div>
+<p class="muted fine">Treffen mehrere Konfigurationen ein Gerät, gelten alle zusammen.</p>

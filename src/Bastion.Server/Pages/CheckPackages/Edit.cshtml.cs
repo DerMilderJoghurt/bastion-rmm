@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Pages.CheckPackages;
 
 /// <summary>Editor eines Check-Pakets (ab 0.76.0): Checks, die immer laufen, und Blöcke mit Bedingungen wie bei den Zuweisungen.</summary>
-[RequirePermission(Permissions.ChecksView, global: true)]
+[RequirePermission(Permissions.ChecksViewPackages, global: true)]
 public sealed class EditModel(BastionDbContext db, UserAccess userAccess, CheckService checks, CheckPackageStore store, ConditionLists lists, AssignmentStore assignments, TemplateStore templates) : PageModel
 {
     public const int PreviewLimit = 5000;
@@ -38,7 +38,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, CheckS
         CheckPackageState state;
         if (Template is not null)
         {
-            if (!access.HasGlobal(Permissions.ChecksEdit)) return Forbid();
+            if (!access.HasGlobal(Permissions.ChecksEditPackages)) return Forbid();
             if (await templates.FindAsync(TemplateStore.Package, Template, ct) is not var (title, _, json)) return NotFound();
             (Package, state) = (new() { Name = title }, TemplateStore.PackageState(json) with { Name = title });
         }
@@ -48,8 +48,8 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, CheckS
             (Package, state) = (package, CheckPackageStore.Read(package, await db.Checks.AsNoTracking().Where(c => c.PackageId == id).ToListAsync(ct)));
         }
         State = state;
-        (CanEdit, CanAssignments) = (access.HasGlobal(Permissions.ChecksEdit), access.HasAny(Permissions.AssignmentsView));
-        CanCreate = CanEdit && Template is null && access.HasGlobal(Permissions.AssignmentsEdit);
+        (CanEdit, CanAssignments) = (access.HasGlobal(Permissions.ChecksEditPackages), access.HasAny(Permissions.AssignmentsView));
+        CanCreate = CanEdit && Template is null && access.HasGlobal(Permissions.AssignmentsEditChange);
         if (CanCreate) Templates = await templates.ListAsync(TemplateStore.Assignment, ct);
         var options = await lists.LoadAsync(null, access, ct);
         DataJson = JsonSerializer.Serialize(new
@@ -66,7 +66,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, CheckS
             targets = (await AssignmentTargets.LoadAsync(db, ct)).Select(t => Target(t, CanAssignments)),
             globals = (await GlobalExceptions.LoadAsync(db, ct)).Where(e => e.InPackages && (e.Kind != "device" || options.Devices.Any(d => d.Id == e.Id))).Select(e => new { kind = e.Kind, id = e.Id, tag = e.Tag, note = e.Note, forRules = e.InRules, forPackages = e.InPackages }),
             canEdit = CanEdit,
-            canGlobals = access.HasGlobal(Permissions.AssignmentsEdit),
+            canGlobals = access.HasGlobal(Permissions.AssignmentsEditExceptions),
             today = AssignmentBranches.Today,
         }, AssignmentState.Options);
         return Page();
@@ -122,7 +122,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, CheckS
     public async Task<IActionResult> OnPostAssignmentAsync([FromBody] AssignmentInput input, CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        if (!access.HasGlobal(Permissions.ChecksEdit) || !access.HasGlobal(Permissions.AssignmentsEdit)) return Forbid();
+        if (!access.HasGlobal(Permissions.ChecksEditPackages) || !access.HasGlobal(Permissions.AssignmentsEditChange)) return Forbid();
         var name = Bastion.Server.Customers.Validation.Clean(input.Name, 200);
         if (name.Length == 0) return Problem("Bitte einen Namen angeben.");
         if (await templates.NewAssignmentAsync(input.Template, name, false, ct) is not { } state) return Problem("Die Vorlage gibt es nicht mehr.");
@@ -133,14 +133,14 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, CheckS
     /// <summary>Ein Check aus dem Dialog wartet im Editor auf das Speichern des Pakets, auch als Entwurf im Browser. Kennwörter kommen deshalb nur verschlüsselt dorthin.</summary>
     public async Task<IActionResult> OnPostSealAsync([FromBody] CheckService.Input input, CancellationToken ct)
     {
-        if (!(await userAccess.GetAsync(ct)).HasGlobal(Permissions.ChecksEdit)) return Forbid();
+        if (!(await userAccess.GetAsync(ct)).HasGlobal(Permissions.ChecksEditPackages)) return Forbid();
         var (settings, problem) = checks.Seal(input);
         return problem is null ? Json(new { ok = true, settings }) : Problem(problem);
     }
 
     public async Task<IActionResult> OnPostSaveAsync(Guid id, [FromBody] CheckPackageState input, CancellationToken ct)
     {
-        if (!(await userAccess.GetAsync(ct)).HasGlobal(Permissions.ChecksEdit)) return Forbid();
+        if (!(await userAccess.GetAsync(ct)).HasGlobal(Permissions.ChecksEditPackages)) return Forbid();
         if (Template is not null) return await templates.SaveAsync(Template, input, User.Identity?.Name ?? "", ct) is { } wrong ? Problem(wrong) : Json(new { ok = true, message = Texts.Say("Gespeichert. Pakete, die es schon gibt, bleiben, wie sie sind.") });
         if (await db.CheckPackages.FirstOrDefaultAsync(p => p.Id == id, ct) is not { } package) return Problem(Gone);
         return await store.SaveAsync(package, input, User.Identity?.Name ?? "", ct) is { } problem ? Problem(problem) : Json(new { ok = true, message = Texts.Say("Gespeichert.") });

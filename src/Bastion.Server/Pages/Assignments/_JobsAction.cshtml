@@ -1,0 +1,15 @@
+@model Bastion.Server.Assignments.JobsAction.Form
+@inherits TextView<TModel>
+@using Bastion.Server.Jobs
+@if (Model.All.Count == 0)
+{
+    <p class="muted">Es ist noch kein Job für mehrere Geräte angelegt. Das geht unter Automation, „Jobs“.</p>
+}
+<div class="bl-choice">
+    @foreach (var job in Model.All)
+    {
+        <label><input type="checkbox" name="job" value="@job.Id" checked="@Model.Chosen.Contains(job.Id)" />
+            <span><strong>@Data(job.Name)</strong><small>@JobRules.KindText(job), @(job.Enabled ? JobPlan.Text(job) : "Ausgeschaltet")</small></span></label>
+    }
+</div>
+<p class="muted fine">Ein neues Gerät bekommt jeden Job ab dem nächsten Termin, nichts wird sofort ausgeführt.</p>

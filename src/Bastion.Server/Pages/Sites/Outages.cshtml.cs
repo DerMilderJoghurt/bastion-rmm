@@ -27,7 +27,7 @@ public sealed class OutagesModel(BastionDbContext db, UserAccess userAccess, Log
     private async Task<bool> LoadAsync(Guid id, CancellationToken ct)
     {
         var site = await db.Sites.AsNoTracking().Include(s => s.Customer).FirstOrDefaultAsync(s => s.Id == id, ct);
-        if (site is null || !(await userAccess.GetAsync(ct)).Has(Permissions.DevicesView, site.CustomerId)) return false;
+        if (site is null || !(await userAccess.GetAsync(ct)).Has(Permissions.DevicesViewReports, site.CustomerId)) return false;
         Site = site;
         if (!OutageReport.MinMinutes.Contains(Min)) Min = 1;
         if (To is null || To > Today) To = Today;
@@ -40,7 +40,8 @@ public sealed class OutagesModel(BastionDbContext db, UserAccess userAccess, Log
         return true;
     }
 
-    private static DateTimeOffset Midnight(DateOnly day) { var t = day.ToDateTime(TimeOnly.MinValue); return new(t, TimeZoneInfo.Local.GetUtcOffset(t)); }
+    /// <summary>Tagesbeginn in der Zeitzone des Servers, als UTC: Etwas anderes nimmt PostgreSQL in einer Abfrage nicht an.</summary>
+    public static DateTimeOffset Midnight(DateOnly day, TimeZoneInfo? zone = null) { var t = day.ToDateTime(TimeOnly.MinValue); return new DateTimeOffset(t, (zone ?? TimeZoneInfo.Local).GetUtcOffset(t)).ToUniversalTime(); }
     public static string Time(DateTimeOffset t) => t.ToLocalTime().ToString("dd.MM.yyyy, HH:mm", CultureInfo.InvariantCulture);
     public string Address => string.Join(", ", new[] { Site.Street, $"{Site.Zip} {Site.City}".Trim() }.Where(x => !string.IsNullOrWhiteSpace(x)));
 

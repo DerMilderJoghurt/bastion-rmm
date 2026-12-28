@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Automatisches Abmelden (ab 0.70.3), 2FA-Pflicht (ab 0.76.1), dazu ab 0.89.0 Kontosperre, Kennwortregeln, Meldungen, Einbetten und Passkey-Adresse. Alles gilt für alle.</summary>
-[RequirePermission(Permissions.SettingsManage, global: true)]
+[RequirePermission(Permissions.SettingsSigninView, global: true, Change = Permissions.SettingsSignin)]
 public sealed class SignInModel(BastionDbContext db, SignOutSettings settings, TwoFactorSettings twoFactor, LoginRules rules, Notifier notifier, UserAccess access, AuditLog audit) : PageModel
 {
     public SignOutRule Rule => settings.Current;

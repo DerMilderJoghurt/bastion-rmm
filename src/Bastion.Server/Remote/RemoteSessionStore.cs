@@ -24,6 +24,8 @@ public sealed class RemoteSession(Guid id, Guid agentId, string requestedBy, Dat
     public Guid? UserId { get; } = userId;
     /// <summary>Nur zusehen: Eingaben des Browsers filtert das Relay heraus.</summary>
     public bool ViewOnly { get; } = viewOnly;
+    /// <summary>Beim Dateibrowser: was erlaubt ist, siehe <see cref="FileRights"/> (ab 0.107.0). null = alles, was <see cref="ViewOnly"/> zulässt.</summary>
+    public IReadOnlySet<string>? Files { get; init; }
     /// <summary>Entschlacken ist durch eine Regel gesperrt (ab 0.70.3). Das Relay verwirft die Nachricht.</summary>
     public bool NoDeclutter { get; init; }
     public Guid Id { get; } = id;
@@ -83,10 +85,10 @@ public sealed class RemoteSessionStore(TimeProvider time, IHttpContextAccessor? 
     private readonly ConcurrentDictionary<Guid, RemoteSession> _sessions = new();
 
     public RemoteSession Create(Guid agentId, string requestedBy, Guid? userId = null, bool viewOnly = false,
-        string kind = RemoteSession.DesktopKind, string deviceName = "", string? option = null, string? mode = null, bool noDeclutter = false)
+        string kind = RemoteSession.DesktopKind, string deviceName = "", string? option = null, string? mode = null, bool noDeclutter = false, IReadOnlySet<string>? files = null)
     {
         Cleanup();
-        var session = new RemoteSession(Guid.NewGuid(), agentId, requestedBy, time.GetUtcNow(), userId, viewOnly, kind) { DeviceName = deviceName, NoDeclutter = noDeclutter, Option = option, Mode = mode, LoginId = Users.UserService.SessionId(http?.HttpContext?.User) };
+        var session = new RemoteSession(Guid.NewGuid(), agentId, requestedBy, time.GetUtcNow(), userId, viewOnly, kind) { DeviceName = deviceName, NoDeclutter = noDeclutter, Files = files, Option = option, Mode = mode, LoginId = Users.UserService.SessionId(http?.HttpContext?.User) };
         Add(session);
         return session;
     }

@@ -27,42 +27,25 @@ public sealed class WindowsSessionLauncher : IHelperLauncher
         if (background) args = args.Append(DesktopHelper.BackgroundArgument);
         var commandLine = string.Join(' ', new[] { file }.Concat(args).Select(Quote));
 
-        if (!Native.OpenProcessToken(Native.GetCurrentProcess(),
-                Native.TOKEN_DUPLICATE | Native.TOKEN_QUERY | Native.TOKEN_ASSIGN_PRIMARY | Native.TOKEN_ADJUST_DEFAULT | Native.TOKEN_ADJUST_SESSIONID,
-                out var token))
-            throw new Win32Exception();
+        var info = Start(file, commandLine, sessionId, @"winsta0\default", Native.CREATE_NO_WINDOW);
+        Native.CloseHandle(info.hProcess);
+        return new Helper(Process.GetProcessById(info.dwProcessId));
+    }
+
+    /// <summary>Startet diese Programmdatei unsichtbar als SYSTEM in der Sitzung und wartet auf ihr Ende.</summary>
+    /// <returns>Ihr Rückgabewert, null = nicht rechtzeitig fertig und deshalb beendet.</returns>
+    public static Task<int?> RunAsync(uint sessionId, string[] args, TimeSpan wait) => Task.Run(() =>
+    {
+        var (file, prefix) = ChildProcessLauncher.SelfCommand();
+        var info = Start(file, string.Join(' ', new[] { file }.Concat(prefix).Concat(args).Select(Quote)), sessionId, @"winsta0\default", Native.CREATE_NO_WINDOW);
         try
         {
-            if (!Native.DuplicateTokenEx(token, Native.MAXIMUM_ALLOWED, IntPtr.Zero, Native.SecurityImpersonation, Native.TokenPrimary, out var primary))
-                throw new Win32Exception();
-            try
-            {
-                // Gleiches SYSTEM-Konto, aber in der Sitzung des Benutzers.
-                if (!Native.SetTokenInformation(primary, Native.TokenSessionId, ref sessionId, sizeof(uint)))
-                    throw new Win32Exception();
-
-                var startup = new Native.STARTUPINFO
-                {
-                    cb = Marshal.SizeOf<Native.STARTUPINFO>(),
-                    lpDesktop = @"winsta0\default",
-                };
-                if (!Native.CreateProcessAsUser(primary, file, commandLine, IntPtr.Zero, IntPtr.Zero, false,
-                        Native.CREATE_NO_WINDOW, IntPtr.Zero, Path.GetDirectoryName(file), ref startup, out var info))
-                    throw new Win32Exception();
-                Native.CloseHandle(info.hThread);
-                Native.CloseHandle(info.hProcess);
-                return new Helper(Process.GetProcessById(info.dwProcessId));
-            }
-            finally
-            {
-                Native.CloseHandle(primary);
-            }
+            if (Native.WaitForSingleObject(info.hProcess, (uint)wait.TotalMilliseconds) == 0 && Native.GetExitCodeProcess(info.hProcess, out var code)) return (int?)code;
+            Native.TerminateProcess(info.hProcess, 11);
+            return null;
         }
-        finally
-        {
-            Native.CloseHandle(token);
-        }
-    }
+        finally { Native.CloseHandle(info.hProcess); }
+    });
 
     /// <summary>Ein Programm sichtbar als SYSTEM in der aktiven Konsolensitzung starten (z. B. vmconnect für die VM-Konsole).</summary>
     /// <param name="session">Andere Sitzung als die am Bildschirm des Geräts.</param>
@@ -71,6 +54,12 @@ public sealed class WindowsSessionLauncher : IHelperLauncher
         var sessionId = session ?? Native.WTSGetActiveConsoleSessionId();
         if (sessionId == Native.NoConsoleSession)
             throw new InvalidOperationException("Keine aktive Konsolensitzung (kein Bildschirm angeschlossen?).");
+        Native.CloseHandle(Start(file, commandLine, sessionId, desktop, 0).hProcess);
+    }
+
+    /// <summary>Gleiches SYSTEM-Konto wie der Dienst, aber in der Sitzung des Benutzers. hProcess schließt der Aufrufer.</summary>
+    private static Native.PROCESS_INFORMATION Start(string file, string commandLine, uint sessionId, string desktop, uint flags)
+    {
         if (!Native.OpenProcessToken(Native.GetCurrentProcess(),
                 Native.TOKEN_DUPLICATE | Native.TOKEN_QUERY | Native.TOKEN_ASSIGN_PRIMARY | Native.TOKEN_ADJUST_DEFAULT | Native.TOKEN_ADJUST_SESSIONID,
                 out var token))
@@ -85,10 +74,10 @@ public sealed class WindowsSessionLauncher : IHelperLauncher
                     throw new Win32Exception();
                 var startup = new Native.STARTUPINFO { cb = Marshal.SizeOf<Native.STARTUPINFO>(), lpDesktop = desktop };
                 if (!Native.CreateProcessAsUser(primary, file, commandLine, IntPtr.Zero, IntPtr.Zero, false,
-                        0, IntPtr.Zero, Path.GetDirectoryName(file), ref startup, out var info))
+                        flags, IntPtr.Zero, Path.GetDirectoryName(file), ref startup, out var info))
                     throw new Win32Exception();
                 Native.CloseHandle(info.hThread);
-                Native.CloseHandle(info.hProcess);
+                return info;
             }
             finally { Native.CloseHandle(primary); }
         }

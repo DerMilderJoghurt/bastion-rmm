@@ -34,6 +34,10 @@ public sealed class AgentEntity : Customers.IMaintainable
     public string? SmallJson { get; set; }
     /// <summary>Einstellungen der Firewall nicht von selbst sichern, siehe <see cref="ConfigBackupEntity"/>.</summary>
     public bool ConfigBackupOff { get; set; }
+    /// <summary>Braucht keine Datensicherung: der Grund (ab 0.102.0). null = steht auf der Seite „Backups“ unter „Ohne Backup“, solange Bastion keine kennt.</summary>
+    public string? BackupExempt { get; set; }
+    public string? BackupExemptBy { get; set; }
+    public DateTimeOffset? BackupExemptUtc { get; set; }
 
     public DateTimeOffset CreatedUtc { get; set; }
     public DateTimeOffset? LastSeenUtc { get; set; }
@@ -178,6 +182,8 @@ public sealed class AgentEntity : Customers.IMaintainable
     public string? BitLockerIssueJson { get; set; }
     /// <summary>Eigene Regel für die Fernwartung als JSON (<see cref="Remote.RemoteRule"/>; ab 0.65.0), null = erbt.</summary>
     public string? RemoteRuleJson { get; set; }
+    /// <summary>Eigene Vorgaben für Microsoft Defender (ab 0.100.0), siehe <see cref="Bastion.Server.Defender.DefenderRule"/>. null = erbt alles.</summary>
+    public string? DefenderRuleJson { get; set; }
     /// <summary>Letzte Meldung zum eigenen Update als JSON (AgentUpdateStatus; ab 0.59.0).</summary>
     public string? AgentUpdateJson { get; set; }
     /// <summary>Stand des Wächters und seine letzten Eingriffe als JSON (<see cref="Agents.AgentGuardState"/>; ab 0.84.0), null = der Agent hat noch keinen.</summary>

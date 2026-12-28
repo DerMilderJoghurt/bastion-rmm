@@ -2,6 +2,7 @@
 //   bastionInstallError.open({ id })                      ein Fall von der Seite „Installationsfehler“
 //   bastionInstallError.open({ agent, job | key, wait })  nach Auftrag oder Paket. Mit wait wartet es, bis der Agent das Protokoll nachgereicht hat
 //   bastionInstallError.button({ … })                     Knopf dafür
+//   load({ … }) holt nur die Angaben, logView(text) zeichnet ein Protokoll. Für Seiten mit eigenem Fenster (ab 0.99.0)
 (() => {
     'use strict';
     const { el, icon, button, iconButton, copy } = window.bastionDom;
@@ -17,7 +18,7 @@
         for (let n = 0; ; n++) {
             const r = await fetch('/install-errors?' + query, { headers: { Accept: 'application/json' }, cache: 'no-store' });
             if (r.ok && !r.redirected) return r.json();
-            if (r.status !== 404) throw new Error(r.status === 403 ? 'Keine Berechtigung.' : `Fehler ${r.status}`);
+            if (r.status !== 404) throw new Error(r.status === 403 ? window.bastionDenied() : `Fehler ${r.status}`);
             if (!what.wait || n >= 6) return null;
             await pause(800);
         }
@@ -67,7 +68,7 @@
     }
 
     window.bastionInstallError = {
-        open, Action,
+        open, Action, load, logView,
         button: (what, cls = 'secondary small') => button('Ursache und Protokoll', cls, async b => { b.disabled = true; await open(what); b.disabled = false; }),
     };
 })();

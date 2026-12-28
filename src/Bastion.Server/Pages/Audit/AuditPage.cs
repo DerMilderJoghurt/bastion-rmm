@@ -13,6 +13,7 @@ namespace Bastion.Server.Pages.Audit;
 public abstract class AuditPage(BastionDbContext db, UserAccess access) : PageModel
 {
     protected readonly BastionDbContext Db = db;
+    protected readonly UserAccess Access = access;
 
     [BindProperty(SupportsGet = true, Name = "from")] public string? From { get; set; }
     [BindProperty(SupportsGet = true, Name = "to")] public string? To { get; set; }
@@ -37,7 +38,7 @@ public abstract class AuditPage(BastionDbContext db, UserAccess access) : PageMo
     public IReadOnlyList<string> DeviceTags { get; private set; } = [];
     public IReadOnlyList<DeviceViews.View> Views { get; private set; } = [];
 
-    protected async Task StartAsync(CancellationToken ct) { if (!PageSizes.All.Contains(Per)) Per = await access.GetPageSizeAsync(ct); }
+    protected async Task StartAsync(CancellationToken ct) { if (!PageSizes.All.Contains(Per)) Per = await Access.GetPageSizeAsync(ct); }
 
     protected async Task LoadChoicesAsync(IQueryable<string> users, Expression<Func<UserEntity, string?>> views, CancellationToken ct)
     {
@@ -47,7 +48,7 @@ public abstract class AuditPage(BastionDbContext db, UserAccess access) : PageMo
         UserNames = await users.Distinct().OrderBy(n => n).Take(500).ToListAsync(ct);
         CustomerTags = (await Db.Customers.AsNoTracking().Select(c => c.Tags).ToListAsync(ct)).SelectMany(t => t).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
         DeviceTags = await Bastion.Server.Customers.TagInheritance.NamesAsync(Db, Db.Agents.AsNoTracking(), null, ct);
-        if (access.UserId is { } uid) Views = DeviceViews.Parse(await Db.Users.AsNoTracking().Where(u => u.Id == uid).Select(views).FirstOrDefaultAsync(ct));
+        if (Access.UserId is { } uid) Views = DeviceViews.Parse(await Db.Users.AsNoTracking().Where(u => u.Id == uid).Select(views).FirstOrDefaultAsync(ct));
     }
 
     /// <summary>Geräte mit einem dieser Tags, getrennt nach eingeschlossen und ausgeschlossen.</summary>

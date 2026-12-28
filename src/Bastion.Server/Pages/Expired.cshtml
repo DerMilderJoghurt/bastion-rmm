@@ -1,0 +1,13 @@
+@page "/expired"
+@attribute [Microsoft.AspNetCore.Authorization.AllowAnonymous]
+@{
+    ViewData["Title"] = "Nicht mehr aktuell";
+    var back = Bastion.Server.Web.ExpiredForms.Back(HttpContext.Request.Query["back"]);
+}
+<div class="page-head">
+    <h1>Das hat nicht geklappt</h1>
+</div>
+<section class="panel">
+    <p>@Bastion.Server.Web.ExpiredForms.Message</p>
+    <p><a class="button" href="@back">Zurück zur Seite</a></p>
+</section>

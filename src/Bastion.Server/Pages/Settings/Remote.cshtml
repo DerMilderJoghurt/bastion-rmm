@@ -14,7 +14,7 @@
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
 <div class="page-head set-head">
     <div><h1>Fernwartung</h1><span class="explain">Die genauere Regel gewinnt, für jede Funktion einzeln. Änderungen gelten ab der nächsten Verbindung. Name, Farbe und Logo in der Frage kommen aus den Firmendaten des Kunden.</span><p>Was am Gerät erlaubt ist, ob der Benutzer zustimmen muss und was er davon sieht.</p></div>
-    <div class="head-actions" data-panel="regeln" hidden="@tabs.Closed("regeln")"><button type="button" class="button" data-rule-new><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Eigene Regel</button></div>
+    <div class="head-actions" data-panel="regeln" hidden="@tabs.Closed("regeln")"><button type="button" class="button" data-need="@Permissions.SettingsRemote" data-rule-new><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Eigene Regel</button></div>
     <nav class="tabs" data-set-tabs aria-label="Fernwartung">
         <a href="/settings/remote" data-tab="funktionen" class="@tabs.Active("funktionen")">Funktionen</a>
         <a href="/settings/remote?tab=abfrage" data-tab="abfrage" class="@tabs.Active("abfrage")">Abfrage &amp; Sitzung</a>

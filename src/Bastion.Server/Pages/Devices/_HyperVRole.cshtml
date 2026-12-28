@@ -1,0 +1,29 @@
+@model Bastion.Server.Pages.Devices.DetailsModel
+@inherits TextView<TModel>
+@using Bastion.Shared.Contracts
+@* Hyper-V mit zwei Teilen. Ältere Agents und Windows-Clients melden keine Replikation, dort bleibt es bei der Liste der VMs. *@
+@{
+    var replicates = Model.Health?.Roles?.Contains(ServerServices.Replica.Key) == true;
+    var replica = replicates && Context.Request.Query["part"] == ServerServices.Replica.Key;
+    var here = $"/devices/{Model.Device.Id}?tab=hyperv";
+}
+@if (replicates)
+{
+    // Einen Punkt gibt es dort nur wegen der Replikation.
+    var (tone, tip) = (Model.OpenRole!.Tone, Model.OpenRole.Stand?.Text);
+    <nav class="tabs role-parts" aria-label="Hyper-V">
+        <a href="@here" class="@(replica ? null : "active")" aria-current="@(replica ? null : "page")">Virtuelle Maschinen</a>
+        <a href="@here&part=replica" class="@(replica ? "active" : null)" aria-current="@(replica ? "page" : null)">
+            Replikation
+            @if (tone.Length > 0) { <i class="tab-dot @tone" data-tip="@tip"></i> }
+        </a>
+    </nav>
+}
+@if (replica)
+{
+    <partial name="_ServicePane" model="(Model, ServerServices.Replica)" />
+}
+else
+{
+    <partial name="_InventoryTab" model="Model" />
+}

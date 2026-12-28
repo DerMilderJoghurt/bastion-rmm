@@ -85,7 +85,7 @@
 
     /** @param pick Dateien oder ein Fund aus bastionFiles.dropped und picked. */
     async function upload(pick) {
-        if (!canUpload) { toast('Für das Hochladen fehlt das Recht „Dateien bearbeiten“.'); return; }
+        if (!canUpload) { toast('Für das Hochladen fehlt das Recht „Dateien: Dateien hochladen“.'); return; }
         if (Array.isArray(pick)) pick = window.bastionFiles.loose(pick);
         open(true);
         try {

@@ -47,6 +47,7 @@ public sealed partial class DetailsModel(
     ExtensionCatalog extensions,
     Queue.DeviceActions deviceActions,
     LocalGroups.GroupRules groupRules,
+    Bastion.Server.Defender.DefenderRules defenderRules,
     Queue.ActionQueue queue,
     Notices.NoticeService notices,
     SpeedTests speedTests, Topology.Dependencies dependencies, MaintenanceService maintenance) : PageModel
@@ -61,6 +62,9 @@ public sealed partial class DetailsModel(
     public string AdminAccountRule { get; private set; } = "";
     /// <summary>Eigene Regel für Frage und Meldung bei der Fernwartung (ab 0.65.0).</summary>
     public Shared.RemoteDialog? RemoteDialog { get; private set; }
+    /// <summary>Hat der Benutzer an diesem Gerät ein Recht (ab 0.107.0)? Für Knöpfe und Felder, die ein eigenes haben.</summary>
+    public Func<string, bool> May { get; private set; } = _ => false;
+    private bool CanEditAdopt => May(Permissions.DevicesEditAdopt);
     public bool CanEdit { get; private set; }
     public bool CanRemove { get; private set; }
     public bool CanUninstall { get; private set; }
@@ -210,6 +214,12 @@ public sealed partial class DetailsModel(
     public bool CanAssignments { get; private set; }
     public int AssignmentCount { get; private set; }
 
+    /// <summary>Reiter „Jobs“ (ab 0.100.0), <see cref="CanNewJob"/> dazu „Neuer Job“ nur für dieses Gerät.</summary>
+    public bool CanJobs { get; private set; }
+    public bool CanNewJob { get; private set; }
+    /// <summary>Ein eingeschalteter Job ist hier zuletzt gescheitert, und niemand hat sich darum gekümmert.</summary>
+    public bool JobsFailed { get; private set; }
+
     public const int MaxTags = 20;
     public const int MaxTagLength = 40;
 
@@ -221,9 +231,14 @@ public sealed partial class DetailsModel(
         SiteId = agent.SiteId;
         await LoadAsync(agent, ct);
         LinkCount = await db.DeviceLinks.CountAsync(l => l.AgentId == id, ct);
-        CanAssignments = (await userAccess.GetAsync(ct)).HasGlobal(Permissions.AssignmentsView);
+        var access = await userAccess.GetAsync(ct);
+        CanAssignments = access.HasGlobal(Permissions.AssignmentsView);
         if (CanAssignments) AssignmentCount = await HttpContext.RequestServices.GetRequiredService<Bastion.Server.Assignments.AssignmentReview>().CountForDeviceAsync(id, ct);
-        if (!VisibleTabs().Any(t => t.Key == Tab)) Tab = "overview";
+        (CanJobs, CanNewJob) = (access.Has(Permissions.JobsView, agent.Site?.CustomerId), access.Has(Permissions.JobsManageEdit, agent.Site?.CustomerId));
+        if (CanJobs) JobsFailed = await HttpContext.RequestServices.GetRequiredService<Bastion.Server.Jobs.JobService>().FailedOnAsync(db, id, ct);
+        // Eine feste Adresse für den Reiter, der Eintrag dahinter wechselt mit dem Zustand.
+        if (Tab == Bastion.Server.ServerRoles.ServerRoleBook.AnyKey && ServerRoles.Count > 0) return RedirectToPage(new { id, tab = RoleTab });
+        if (OpenRole is null && !VisibleTabs().Any(t => t.Key == Tab)) Tab = "overview";
         OneRowTabs = await userAccess.GetOneRowTabsAsync(ct);
         if (CanAdopt) Predecessors = await deviceReturn.FindAsync(agent, ct);
         // Zuletzt verwendete Geräte im Profil merken (ab 0.39.0, auf jedem Rechner gleich).
@@ -235,7 +250,7 @@ public sealed partial class DetailsModel(
         var custom = HttpContext.RequestServices.GetRequiredService<Bastion.Server.CustomFields.CustomFieldService>();
         var kind = Bastion.Server.CustomFields.CustomFieldRules.KindOf(agent);
         MissingFields = await custom.MissingAsync(agent.Id, kind, ct);
-        if (Tab == "custom") Fields = await custom.PanelAsync("device", agent.Id, kind, CanEdit, ct);
+        if (Tab == "custom") Fields = await custom.PanelAsync("device", agent.Id, kind, May(Permissions.DevicesEditFields), ct);
         return Page();
     }
 
@@ -244,14 +259,14 @@ public sealed partial class DetailsModel(
 
     public async Task<IActionResult> OnGetTrafficAsync(Guid id, int index, int hours, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesView, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesViewTraffic, track: false, ct);
         if (agent is null) return denied!;
         return new JsonResult(await Bastion.Server.NetworkDevices.NetworkTraffic.ChartAsync(retention, index, hours, (int)Bastion.Server.NetworkDevices.AgentPortMonitor.Every.TotalMinutes, async from => [.. (await db.AgentTraffic.AsNoTracking().Where(s => s.AgentId == id && s.AtUtc >= from).OrderBy(s => s.AtUtc).Select(s => new { s.AtUtc, s.RatesJson }).ToListAsync(ct)).Select(s => (s.AtUtc, s.RatesJson))]));
     }
 
     public async Task<IActionResult> OnPostAssignAsync(Guid id, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesEdit, track: true, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesEditSite, track: true, ct);
         if (agent is null) return denied!;
         var target = SiteId is { } siteId ? await db.Sites.AsNoTracking().Include(s => s.Customer).FirstOrDefaultAsync(s => s.Id == siteId, ct) : null;
         if (SiteId is not null && target is null)
@@ -273,7 +288,7 @@ public sealed partial class DetailsModel(
             return Page();
         }
         // Auch beim Ziel-Kunden muss der Benutzer Geräte bearbeiten dürfen.
-        if (!(await userAccess.GetAsync(ct)).Has(Permissions.DevicesEdit, target?.CustomerId)) return Forbid();
+        if (!(await userAccess.GetAsync(ct)).Has(Permissions.DevicesEditSite, target?.CustomerId)) return Forbid();
         var before = agent.SiteId is { } old ? await db.Sites.Where(s => s.Id == old).Select(s => s.Customer!.Name + " · " + s.Name).FirstOrDefaultAsync(ct) : null;
         agent.SiteId = SiteId;
         await db.SaveChangesAsync(ct);
@@ -317,7 +332,7 @@ public sealed partial class DetailsModel(
     /// <summary>Entfernt das Gerät, auf Wunsch mit Deinstallation des Agents.</summary>
     public async Task<IActionResult> OnPostRemoveAsync(Guid id, bool uninstall, string? confirm, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, uninstall ? Permissions.AgentsUninstall : Permissions.DevicesRemove, track: true, ct);
+        var (agent, denied) = await AuthorizeAsync(id, uninstall ? Permissions.AgentsUninstall : Permissions.DevicesRemoveDevice, track: true, ct);
         if (agent is null) return denied!;
         if (!Confirms(confirm))
         {
@@ -385,7 +400,7 @@ public sealed partial class DetailsModel(
     /// <summary>Hebt ein vorgemerktes Entfernen wieder auf.</summary>
     public async Task<IActionResult> OnPostCancelRemovalAsync(Guid id, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesRemove, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesRemoveCancel, track: false, ct);
         if (agent is null) return denied!;
         // Sonst bliebe der Kunde oder Standort für immer auf „Wird gelöscht“ stehen.
         var kept = PlaceOf(agent) is not null
@@ -455,7 +470,7 @@ public sealed partial class DetailsModel(
 
     public async Task<IActionResult> OnPostContactAsync(Guid id, Guid? contact, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesEdit, track: true, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesEditContact, track: true, ct);
         if (agent is null) return denied!;
         var user = contact is { } uid ? await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == uid, ct) : null;
         if (contact is not null && user is null) return RedirectToPage(new { id, tab = ReturnTab });
@@ -468,7 +483,7 @@ public sealed partial class DetailsModel(
 
     public async Task<IActionResult> OnPostNotesAsync(Guid id, string? notes, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesEdit, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesEditNotes, track: false, ct);
         if (agent is null) return denied!;
         var text = (notes ?? "").Trim();
         if (text.Length > 8000) text = text[..8000];
@@ -479,7 +494,7 @@ public sealed partial class DetailsModel(
 
     public async Task<IActionResult> OnPostAddTagAsync(Guid id, string? tag, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesEdit, track: true, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesEditTags, track: true, ct);
         if (agent is null) return denied!;
         var added = new List<string>();
         foreach (var t in ParseTags(tag))
@@ -496,7 +511,7 @@ public sealed partial class DetailsModel(
 
     public async Task<IActionResult> OnPostRemoveTagAsync(Guid id, string? tag, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesEdit, track: true, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesEditTags, track: true, ct);
         if (agent is null) return denied!;
         agent.Tags = agent.Tags.Where(t => !string.Equals(t, tag, StringComparison.OrdinalIgnoreCase)).ToList();
         await db.SaveChangesAsync(ct);
@@ -518,8 +533,10 @@ public sealed partial class DetailsModel(
         Online = tracker.IsConnected(agent.Id) && agent.LastSeenUtc >= DateTimeOffset.UtcNow - options.Value.OfflineAfter;
         var access = await userAccess.GetAsync(ct);
         var customer = agent.SiteId is { } sid ? await db.Sites.Where(s => s.Id == sid).Select(s => (Guid?)s.CustomerId).FirstOrDefaultAsync(ct) : null;
-        CanEdit = access.Has(Permissions.DevicesEdit, customer);
-        CanRemove = access.Has(Permissions.DevicesRemove, customer);
+        May = right => access.Has(right, customer);
+        ViewData[RightsView.Customer] = customer;
+        CanEdit = access.Has(Permissions.Any.DevicesEdit, customer);
+        CanRemove = access.Has(Permissions.Any.DevicesRemove, customer);
         CanUninstall = access.Has(Permissions.AgentsUninstall, customer);
         CanRemote = AgentFeatures.HasRemoteDesktop(agent) && access.Has(Permissions.RemoteView, customer);
         AwaitsDesktop = !CanRemote && agent is { OsPlatform: "linux", SmallJson: null } && access.Has(Permissions.RemoteView, customer);
@@ -528,77 +545,77 @@ public sealed partial class DetailsModel(
         await LoadRustDeskAsync(agent, access, customer, ct);
         CanSeeCustomers = access.HasAny(Permissions.CustomersView);
         InheritedTags = [.. (await TagInheritance.LoadAsync(db, "device", [agent.Id], ct))[agent.Id]];
-        CanInventory = access.Has(Permissions.DevicesInventory, customer);
-        CanPower = access.Has(Permissions.DevicesPower, customer);
+        CanInventory = access.Has(Permissions.Any.DevicesInventory, customer);
+        CanPower = access.Has(Permissions.Any.DevicesPower, customer);
         // Bei jedem Windows, auch Home und Server ohne das Feature (ab 0.70.2). Geht etwas nicht, steht der Grund im Fenster.
         var bitLocker = agent.OsPlatform == "windows";
-        CanBitLockerKeys = bitLocker && access.Has(Permissions.BitLockerView, customer);
-        CanBitLockerManage = bitLocker && access.Has(Permissions.BitLockerManage, customer);
-        CanMessage = access.Has(Permissions.DevicesMessage, customer);
-        CanConfigure = access.Has(Permissions.DevicesConfigure, customer);
+        CanBitLockerKeys = bitLocker && access.Has(Permissions.BitLockerViewKeys, customer);
+        CanBitLockerManage = bitLocker && access.Has(Permissions.Any.BitLockerManage, customer);
+        CanMessage = access.Has(Permissions.Any.DevicesMessage, customer);
+        CanConfigure = access.Has(Permissions.Any.DevicesConfigure, customer);
         CanComputerName = access.Has(Permissions.DevicesComputerName, customer);
-        CanMaintenance = access.Has(Permissions.DevicesMaintenance, customer);
+        CanMaintenance = access.Has(Permissions.Any.DevicesMaintenance, customer);
         DependsOn = await Shared.DependsOnBox.ForAsync(dependencies, db, agent.Id, agent.DependsOnId, $"/devices/{agent.Id}?handler=DependsOn", CanConfigure, ct);
-        if (access.HasGlobal(Permissions.SettingsManage)) RemoteDialog = Shared.RemoteDialog.ForDevice(agent, await remoteRules.ResolveAsync(db, agent, ct, inherited: true));
-        if (access.HasGlobal(Permissions.SettingsManage) && (agent.OsPlatform is "windows" or "macos" || agent.OsPlatform == "linux" && AgentFeatures.HasDesktop(agent))) InterfaceDialog = Shared.InterfaceDialog.ForDevice(agent, await interfaces.ResolveAsync(db, agent, ct, inherited: true));
-        CanUpdateAgent = access.Has(Permissions.AgentsUpdate, customer);
-        CanLog = access.Has(Permissions.AgentsLog, customer);
+        if (access.HasGlobal(Permissions.SettingsRemote)) RemoteDialog = Shared.RemoteDialog.ForDevice(agent, await remoteRules.ResolveAsync(db, agent, ct, inherited: true));
+        if (access.HasGlobal(Permissions.SettingsAgentui) && (agent.OsPlatform is "windows" or "macos" || agent.OsPlatform == "linux" && AgentFeatures.HasDesktop(agent))) InterfaceDialog = Shared.InterfaceDialog.ForDevice(agent, await interfaces.ResolveAsync(db, agent, ct, inherited: true));
+        CanUpdateAgent = access.Has(Permissions.Any.AgentsUpdate, customer);
+        CanLog = access.Has(Permissions.AgentsLogView, customer);
         CanBackground = agent.OsPlatform == "windows" && access.Has(Permissions.RemoteBackground, customer);
         CanShell = access.Has(Permissions.RemoteShell, customer);
-        CanCommands = agent.OsPlatform is "windows" or "linux" or "macos" && access.Has(Permissions.CommandsRun, customer);
+        CanCommands = agent.OsPlatform is "windows" or "linux" or "macos" && access.Has(Permissions.CommandsRunStart, customer);
         CanEvents = access.Has(Permissions.EventsView, customer);
         CanProcesses = access.Has(Permissions.ProcessesView, customer);
         CanKill = access.Has(Permissions.ProcessesKill, customer);
         CanServices = access.Has(Permissions.ServicesView, customer);
-        CanControlServices = access.Has(Permissions.ServicesControl, customer) && Lock(RemoteFunctions.Services) is null;
-        CanDeleteServices = access.Has(Permissions.ServicesDelete, customer) && Lock(RemoteFunctions.Services) is null;
+        CanSystem = access.Has(Permissions.Any.ServicesView, customer);
+        CanControlServices = access.Has(Permissions.Any.ServicesControl, customer) && Lock(RemoteFunctions.Services) is null;
+        CanDeleteServices = access.Has(Permissions.Any.ServicesDelete, customer) && Lock(RemoteFunctions.Services) is null;
         SystemRights = string.Join(' ', Bastion.Server.Queue.SystemOps.All.Select(o => o.Area).Append("sys.drives").Distinct().SelectMany(a => Bastion.Server.Queue.SystemOps.Allowed(a, p => access.Has(p, customer)).Select(op => $"{a}:{op}")));
-        CanAutostart = access.Has(Permissions.AutostartView, customer);
-        CanSpeedTest = access.Has(Permissions.DevicesSpeedTest, customer);
+        AntivirusRights = string.Join(' ', new[] { (Permissions.DefenderConfigure, "set"), (Permissions.DefenderWeakenPause, "pause"), (Permissions.DefenderWeakenRules, "weaken"), (Permissions.DefenderWeakenAllow, "allow"), (Permissions.DefenderManage, "exclude") }.Where(r => access.Has(r.Item1, customer)).Select(r => r.Item2));
+        CanAutostart = access.Has(Permissions.Any.AutostartView, customer);
+        CanSpeedTest = access.Has(Permissions.Any.DevicesSpeedTest, customer);
         await LoadChecksAsync(agent, access, ct);
         CanFirewall = access.Has(Permissions.FirewallView, customer);
         CanVulnerabilities = access.Has(Permissions.VulnerabilitiesView, customer);
-        CanManageVulnerabilities = access.Has(Permissions.VulnerabilitiesManage, customer);
-        CanHideEverywhere = access.HasGlobal(Permissions.VulnerabilitiesManage);
-        CanManageFirewall = access.Has(Permissions.FirewallManage, customer);
+        CanManageVulnerabilities = access.Has(Permissions.Any.VulnerabilitiesManage, customer);
+        CanHideEverywhere = access.HasGlobal(Permissions.VulnerabilitiesManageHide);
+        CanManageFirewall = access.Has(Permissions.Any.FirewallManage, customer);
         CanSoftware = access.Has(Permissions.SoftwareView, customer);
         CanUninstallSoftware = access.Has(Permissions.SoftwareUninstall, customer);
-        CanInstallSoftware = access.Has(Permissions.SoftwareInstall, customer);
+        CanInstallSoftware = access.Has(Permissions.Any.SoftwareInstall, customer);
         SeesInstalls = CanInstallSoftware || access.Has(Permissions.SoftwareView, customer) || access.Has(Permissions.UpdatesView, customer);
-        CanRoles = access.Has(Permissions.RolesView, customer);
         CanHyperV = access.Has(Permissions.HyperVView, customer);
-        CanSessions = access.Has(Permissions.TerminalView, customer);
         CanLogoff = access.Has(Permissions.TerminalLogoff, customer);
-        CanControlVms = access.Has(Permissions.HyperVControl, customer);
-        CanCheckpoints = access.Has(Permissions.HyperVCheckpoints, customer);
-        CanDocker = access.Has(Permissions.DockerView, customer);
-        CanControlContainers = access.Has(Permissions.DockerControl, customer);
+        CanControlVms = access.Has(Permissions.Any.HyperVControl, customer);
+        CanCheckpoints = access.Has(Permissions.Any.HyperVCheckpoints, customer);
+        CanControlContainers = access.Has(Permissions.Any.DockerControl, customer);
         CanProxmox = access.Has(Permissions.ProxmoxView, customer);
-        CanControlGuests = access.Has(Permissions.ProxmoxControl, customer);
-        CanPveSnapshots = access.Has(Permissions.ProxmoxSnapshots, customer);
+        CanControlGuests = access.Has(Permissions.Any.ProxmoxControl, customer);
+        CanPveSnapshots = access.Has(Permissions.Any.ProxmoxSnapshots, customer);
         await LoadVmAsync(customer, ct);
         CanPveConsole = access.Has(Permissions.ProxmoxConsole, customer) && Lock(RemoteFunctions.Console) is null;
         CanHyperVConsole = access.Has(Permissions.HyperVConsole, customer) && Lock(RemoteFunctions.Console) is null;
         CanLocalUsers = access.Has(Permissions.LocalUsersView, customer);
-        CanLocalGroups = LocalGroups.LocalGroupService.MinVersion(agent.OsPlatform) is not null && access.Has(Permissions.LocalGroupsManage, customer)
+        CanLocalGroups = LocalGroups.LocalGroupService.MinVersion(agent.OsPlatform) is not null && access.Has(Permissions.Any.LocalGroupsManage, customer)
             && !await db.LocalGroupStates.AnyAsync(s => s.AgentId == agent.Id && s.State == GroupStates.DomainController, ct);
         // Auch ohne Regel, sonst ließe sich im Reiter keine festlegen (ab 0.70.2).
-        CanAdminAccount = agent.OsPlatform is "windows" or "linux" or "macos" && (access.Has(Permissions.AdminPasswordsView, customer) || access.Has(Permissions.AdminPasswordsRotate, customer));
+        CanAdminAccount = agent.OsPlatform is "windows" or "linux" or "macos" && (access.Has(Permissions.Any.AdminPasswordsView, customer) || access.Has(Permissions.Any.AdminPasswordsRotate, customer));
         if (CanAdminAccount) AdminAccountRule = (await passwordRules.ForAsync(db, agent.Id, ct)).From;
-        if (access.HasGlobal(Permissions.SettingsManage))
+        if (access.HasGlobal(Permissions.SettingsPasswords))
             PasswordRuleDialog = new(AdminPasswords.PasswordRules.Device, agent.Id, agent.Hostname, passwordRules.Own(AdminPasswords.PasswordRules.Device, agent.Id), await passwordRules.ForAsync(db, agent.Id, ct, inherited: true), $"/devices/{agent.Id}");
-        CanUserPassword = access.Has(Permissions.LocalUsersPassword, customer);
-        CanManageUsers = access.Has(Permissions.LocalUsersManage, customer);
+        CanUserPassword = access.Has(Permissions.Any.LocalUsersPassword, customer);
+        CanManageUsers = access.Has(Permissions.Any.LocalUsersManage, customer);
         CanUpdates = access.Has(Permissions.UpdatesView, customer);
-        CanInstallUpdates = access.Has(Permissions.UpdatesInstall, customer);
+        LoadDirectoryRights(access, customer);
+        CanInstallUpdates = access.Has(Permissions.UpdatesInstallNow, customer);
         CanTunnel = access.Has(Permissions.RemoteTunnel, customer);
-        CanVpnDevice = access.Has(Permissions.VpnDevice, customer);
-        CanVpnNetwork = access.Has(Permissions.VpnNetwork, customer);
+        CanVpnDevice = access.Has(Permissions.Any.VpnDevice, customer);
+        CanVpnNetwork = access.Has(Permissions.Any.VpnNetwork, customer);
         CanRegistry = access.Has(Permissions.RegistryView, customer);
         CanFiles = access.Has(Permissions.FilesView, customer);
         CanChat = access.Has(Permissions.ChatView, customer);
-        CanEditFiles = access.Has(Permissions.FilesEdit, customer);
-        CanConfigBackup = ConfigBackups.Supports(agent) && access.Has(Permissions.ConfigBackup, customer);
+        CanEditFiles = access.Has(Permissions.Any.FilesEdit, customer);
+        CanConfigBackup = ConfigBackups.Supports(agent) && access.Has(Permissions.Any.ConfigBackup, customer);
         if (CanRemove && ConfigBackups.Supports(agent)) ConfigBackupCount = await db.ConfigBackups.CountAsync(b => b.AgentId == agent.Id, ct);
         Restrict(agent);
         try
@@ -620,7 +637,7 @@ public sealed partial class DetailsModel(
         State = DeviceState.For(agent, Online, Maintenances.Count > 0 || SetupFrom is not null, DateTimeOffset.UtcNow, offline.Current);
         // Zugeordnete Geräte wechseln hier nur innerhalb ihres Kunden (ab 0.64.0), zu einem anderen führt „Zu anderem Kunden verschieben“.
         // Ohne Zuordnung stehen alle Standorte zur Wahl, bei deren Kunden der Benutzer Geräte bearbeiten darf.
-        SiteOptions = allSites.Where(s => CurrentSite is { } site ? s.CustomerId == site.CustomerId : access.Has(Permissions.DevicesEdit, s.CustomerId)).ToList();
+        SiteOptions = allSites.Where(s => CurrentSite is { } site ? s.CustomerId == site.CustomerId : access.Has(Permissions.DevicesEditSite, s.CustomerId)).ToList();
         if (CanRemove && agent.OsPlatform == "windows") StoredBitLockerKeys = await db.BitLockerKeys.CountAsync(k => k.AgentId == agent.Id && k.Secret != null, ct);
         if (agent.OsPlatform == "windows")
             SuspendedDrives = await db.BitLockerKeys.Where(k => k.AgentId == agent.Id && k.Current && k.State == BitLockerStates.Suspended).Select(k => k.Drive).Distinct().OrderBy(d => d).ToListAsync(ct);
@@ -629,7 +646,7 @@ public sealed partial class DetailsModel(
         var now = DateTimeOffset.UtcNow;
         var from = now - TimeSpan.FromHours(Math.Max((window.Days + 1) * 24, window.Hours));
         Zone = zones.For(agent);
-        ShowsAvailability = availability.Shows(agent);
+        ShowsAvailability = May(Permissions.DevicesViewUptime) && availability.Shows(agent);
         var intervals = await AvailabilityLog.Since(db, from)
             .Where(a => ShowsAvailability && a.AgentId == agent.Id)
             .Select(a => new { a.StartUtc, a.EndUtc, a.EndKind })
@@ -649,6 +666,9 @@ public sealed partial class DetailsModel(
             Health = string.IsNullOrEmpty(agent.HealthJson) ? null : System.Text.Json.JsonSerializer.Deserialize<AgentHealthDto>(agent.HealthJson);
         }
         catch (System.Text.Json.JsonException) { Health = null; }
+        ServerRoles = await Bastion.Server.ServerRoles.ServerRoleBook.ForAsync(db, agent, p => access.Has(p, customer), ct);
+        var directory = await db.AgentSnapshots.AsNoTracking().Where(x => x.AgentId == agent.Id && (x.Kind == AdKinds.Base || x.Kind == AdKinds.GpoResult)).Select(x => x.Kind).ToListAsync(ct);
+        (HasDirectory, HasGpoResult) = (CanAd && directory.Contains(AdKinds.Base), directory.Contains(AdKinds.GpoResult));
 
         var users = await db.Users.AsNoTracking().Where(u => !u.Disabled || u.Id == agent.ContactUserId)
             .OrderBy(u => u.DisplayName == "" ? u.Username : u.DisplayName)
@@ -672,6 +692,7 @@ public sealed partial class DetailsModel(
         (CanTunnel, CanVpnDevice, CanVpnNetwork) = (CanTunnel && tunnel, CanVpnDevice && Channel(RemoteChannelKinds.Net), CanVpnNetwork && Channel(RemoteChannelKinds.Net));
         (CanInventory, CanMessage, CanLog, CanPower) = (CanInventory, CanMessage && Can(AgentActions.Message), CanLog && Can(AgentActions.Log), CanPower && Can(AgentActions.Restart));
         (CanProcesses, CanKill) = (CanProcesses && Can(AgentActions.Processes), CanKill && Can(AgentActions.ProcessKill));
+        CanSystem = CanSystem && Can(AgentActions.Services);
         (CanServices, CanControlServices, CanDeleteServices) = (CanServices && Can(AgentActions.Services), CanControlServices && Can(AgentActions.ServiceControl), false);
         (CanSoftware, CanUninstallSoftware, CanInstallSoftware) = (CanSoftware && Can(AgentActions.Software), CanUninstallSoftware && Can(AgentActions.SoftwareUninstall), CanInstallSoftware && Can(AgentActions.AppSearch));
         (CanUpdates, CanInstallUpdates) = (CanUpdates && Can(AgentActions.Updates), CanInstallUpdates && Can(AgentActions.UpdateAction));
@@ -680,7 +701,7 @@ public sealed partial class DetailsModel(
         (CanSpeedTest, CanAutostart, CanComputerName) = (CanSpeedTest && Can(AgentActions.SpeedTest), CanAutostart && Can(AgentActions.Autostart), CanComputerName && Can(AgentActions.ComputerName));
         if (!Can(AgentActions.SystemAction)) SystemRights = "";
         if (CanConfigBackup) SystemRights = $"{SystemRights} {SystemAreas.FirewallHistory}:config".Trim();
-        CanRoles = CanHyperV = CanSessions = CanDocker = CanProxmox = CanFirewall = false;
+        CanHyperV = CanProxmox = CanFirewall = false;
         if (!SmallAgents.Measures(agent.SmallJson)) CanChecks = CanEditChecks = false;
         if (!Vulnerabilities.VulnMatcher.Covers(agent)) CanVulnerabilities = CanManageVulnerabilities = false;
         CanAdminAccount = CanLocalGroups = CanChat = CanBackground = CanEvents = CanRegistry = false;

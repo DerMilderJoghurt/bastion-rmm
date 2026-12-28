@@ -265,7 +265,7 @@
         if (options) { preselect(siteId); return; }
         try {
             const res = await fetch('/install?handler=Options', { headers: { Accept: 'application/json' } });
-            if (!res.ok) throw new Error(res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}`);
+            if (!res.ok) throw new Error(res.status === 403 ? window.bastionDenied() : `Fehler ${res.status}`);
             options = await res.json();
             customerSel.replaceChildren(el('option', '', options.customers.length ? 'Kunde wählen …' : 'Noch keine Kunden mit Standort angelegt'));
             customerSel.firstChild.value = '';

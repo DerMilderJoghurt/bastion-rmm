@@ -39,7 +39,7 @@ internal static partial class Areas
     internal static void Forget(string folder) => Sizes.TryRemove(folder, out _);
 
     [SupportedOSPlatform("windows")]
-    private static List<AreaRow> ProfilesWindows()
+    internal static List<AreaRow> ProfilesWindows()
     {
         var profiles = WindowsSystem.Query(WindowsSystem.Cim, "SELECT SID, LocalPath, Loaded, Special, LastUseTime FROM Win32_UserProfile", o => WindowsSystem.Text(o, "SID") is { } sid && UserHives.IsPerson(sid)
             ? new { Sid = sid, Path = WindowsSystem.Text(o, "LocalPath") ?? "", Loaded = WindowsSystem.Text(o, "Loaded") == "True", Special = WindowsSystem.Text(o, "Special") == "True", Used = WindowsSystem.Text(o, "LastUseTime") } : null);

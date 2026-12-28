@@ -27,7 +27,7 @@
         url.searchParams.set('handler', handler);
         for (const [k, v] of Object.entries(params)) if (v !== '' && v != null) url.searchParams.set(k, v);
         const res = await fetch(url, { headers: { Accept: 'application/json' } });
-        if (!res.ok) throw new Error(res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}`);
+        if (!res.ok) throw new Error(res.status === 403 ? window.bastionDenied() : `Fehler ${res.status}`);
         const body = await res.json();
         if (!body.ok) throw new Error(body.message || 'Fehler');
         return body.data;
@@ -76,6 +76,7 @@
         if (reset) { entries = []; before = 0; rows.replaceChildren(); showDetail(null); }
         setState('Lade …', 'connecting');
         more.hidden = true;
+        let failed = false;
         try {
             const levels = [...root.querySelectorAll('.tool-levels input:checked')].map(i => i.value).join(',');
             const page = await api('Query', {
@@ -88,10 +89,14 @@
             more.hidden = !page.more;
             setState(`${entries.length.toLocaleString(bastionLang.numbers)} Ereignisse`, 'online');
         } catch (e) {
+            failed = true;
             setState(e.message, 'offline');
         } finally {
             loading = false;
-            $('[data-events-empty]').hidden = entries.length > 0;
+            $('[data-events-empty]').hidden = entries.length > 0 || failed;
+            // Antwortet das Gerät nicht, gibt es noch den gespeicherten Stand.
+            const saved = $('[data-events-saved]');
+            if (saved) saved.hidden = entries.length > 0 || !failed;
         }
     }
 
@@ -110,10 +115,12 @@
                 tr.classList.add('selected');
                 showDetail(e);
             });
+            window.bastionRowMenu(tr, () => [{ label: 'Einzelheiten', icon: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01', run: () => tr.click() }, { label: 'Meldung kopieren', icon: 'M9 9h11v11H9zM5 15H4V4h11v1', run: () => copyEvent(e) }], `${e.provider}, ${e.eventId}`);
             return tr;
         }));
     }
 
+    const copyEvent = e => window.bastionDom.copy(`${log} | ${fmt(e.time)} | ${e.levelName} | ${e.provider} | ID ${e.eventId}\n${e.message}`);
     function showDetail(e) {
         if (!e) { detail.innerHTML = '<div class="muted tool-pad">Ereignis auswählen, um Details zu sehen.</div>'; return; }
         const pre = Object.assign(document.createElement('pre'), { className: 'tool-message', textContent: e.message });
@@ -124,8 +131,7 @@
             dl.append(Object.assign(document.createElement('dt'), { textContent: k }), Object.assign(document.createElement('dd'), { textContent: String(v) }));
         }
         const copy = Object.assign(document.createElement('button'), { type: 'button', className: 'button secondary', textContent: 'Kopieren' });
-        copy.addEventListener('click', () => navigator.clipboard?.writeText(
-            `${log} | ${fmt(e.time)} | ${e.levelName} | ${e.provider} | ID ${e.eventId}\n${e.message}`));
+        copy.addEventListener('click', () => copyEvent(e));
         const head = document.createElement('div');
         head.className = 'tool-detail-head';
         head.append(Object.assign(document.createElement('strong'), { textContent: `Ereignis ${e.eventId}, ${e.provider}` }), copy);

@@ -12,13 +12,13 @@ public sealed partial class DetailsModel
     public IReadOnlyList<DeviceReturn.Candidate> Predecessors { get; private set; } = [];
 
     /// <summary>Beim Übernehmen ändert sich ein Eintrag und einer verschwindet, also braucht es beide Rechte.</summary>
-    private bool CanAdopt => CanEdit && CanRemove;
+    private bool CanAdopt => CanEditAdopt && CanRemove;
 
     public async Task<IActionResult> OnPostAdoptAsync(Guid id, Guid previous, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesEdit, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesEditAdopt, track: false, ct);
         if (agent is null) return denied!;
-        if (!(await userAccess.GetAsync(ct)).Has(Permissions.DevicesRemove, agent.Site?.CustomerId)) return Forbid();
+        if (!(await userAccess.GetAsync(ct)).Has(Permissions.DevicesRemoveDevice, agent.Site?.CustomerId)) return Forbid();
         var old = await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == previous, ct);
         if (old is null) return NotFound();
         var result = await deviceReturn.AdoptAsync(agent, previous, CurrentUser, ct);
@@ -35,7 +35,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostDismissPredecessorAsync(Guid id, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesEdit, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesEditAdopt, track: false, ct);
         if (agent is null) return denied!;
         await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.PredecessorDismissed, true), ct);
         await audit.WriteAsync("device.adopt.dismiss", agent, ct: ct);

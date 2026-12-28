@@ -152,7 +152,7 @@
         const r = await fetch(form.getAttribute('action') || location.href, { method: 'POST', body: new FormData(form), headers: { Accept: 'text/html' } });
         if (/^\/login/.test(new URL(r.url).pathname)) throw new Error('Du bist nicht mehr angemeldet. Lade die Seite neu und melde dich an.');
         if (r.headers.get('content-type')?.includes('json')) { const a = await r.json(); return { ok: !!a.ok, text: a.message || `Fehler ${r.status}`, kind: a.ok ? 'ok' : 'info' }; }
-        if (!r.ok) throw new Error(r.status === 403 ? 'Keine Berechtigung.' : r.status === 400 ? 'Der Server hat die Angaben nicht angenommen. Lade die Seite neu und versuch es noch einmal.' : `Fehler ${r.status}`);
+        if (!r.ok) throw new Error(r.status === 403 ? window.bastionDenied() : r.status === 400 ? 'Der Server hat die Angaben nicht angenommen. Lade die Seite neu und versuch es noch einmal.' : `Fehler ${r.status}`);
         const page = new DOMParser().parseFromString(await r.text(), 'text/html');
         const wrong = page.querySelector('[data-toast="error"]') || [...page.querySelectorAll('.admin-main .error:not([hidden])')].find(e => e.textContent.trim() && !e.closest('dialog'));
         if (wrong) return { ok: false, text: wrong.textContent.trim(), kind: 'error' };

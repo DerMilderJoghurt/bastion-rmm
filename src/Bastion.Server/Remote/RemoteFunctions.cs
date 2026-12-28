@@ -49,23 +49,23 @@ public static class RemoteFunctions
     /// <summary>Kunde, Standort und Zuweisung legen für alle Gerätearten fest.</summary>
     public const string AllGroups = "wsan";
 
-    /// <summary>Die Funktion hinter einem Recht. SSH, RDP und VPN zum Gerät teilen sich eins, die unterscheidet <see cref="ForConnect"/>.</summary>
-    public static string? For(string permission) => permission switch
+    /// <summary>Die Funktion hinter einem Recht, für alle Rechte, die aus demselben alten entstanden sind. SSH, RDP und VPN zum Gerät teilen sich eins, die unterscheidet <see cref="ForConnect"/>.</summary>
+    public static string? For(string permission) => (permission.StartsWith(Permissions.Any.Prefix, StringComparison.Ordinal) ? permission[Permissions.Any.Prefix.Length..] : Permissions.Find(permission)?.Old ?? permission) switch
     {
-        Permissions.RemoteView or Permissions.RemoteControl => Remote,
-        Permissions.RemoteBackground => Background,
-        Permissions.RustDeskConnect or Permissions.RustDeskPasswords => RustDesk,
-        Permissions.ProxmoxConsole or Permissions.HyperVConsole => Console,
-        Permissions.RemoteShell or Permissions.CommandsRun or Permissions.CommandsScript => Shell,
-        Permissions.FilesView or Permissions.FilesEdit or Permissions.FilesSession => Files,
-        Permissions.RegistryView or Permissions.RegistryEdit => Registry,
-        Permissions.EventsView => Events,
-        Permissions.ProcessesView or Permissions.ProcessesKill => Processes,
-        Permissions.ServicesView or Permissions.ServicesControl or Permissions.ServicesDelete => Services,
-        Permissions.AutostartView or Permissions.AutostartEdit or Permissions.AutostartManage => Autostart,
-        Permissions.VpnNetwork => Network,
-        Permissions.RemoteTunnel => Web,
-        Permissions.RoutersControl or Permissions.MikroTikManage or Permissions.MikroTikCommand or Permissions.OpnSenseManage => Router,
+        "remote.view" or "remote.control" => Remote,
+        "remote.background" => Background,
+        "rustdesk.connect" or "rustdesk.passwords" => RustDesk,
+        "proxmox.console" or "hyperv.console" => Console,
+        "remote.shell" or "commands.run" or "commands.script" => Shell,
+        "files.view" or "files.edit" or "files.session" => Files,
+        "registry.view" or "registry.edit" => Registry,
+        "events.view" => Events,
+        "processes.view" or "processes.kill" => Processes,
+        "services.view" or "services.control" or "services.delete" => Services,
+        "autostart.view" or "autostart.edit" or "autostart.manage" => Autostart,
+        "vpn.network" => Network,
+        "remote.tunnel" => Web,
+        "routers.control" or "mikrotik.manage" or "mikrotik.command" or "opnsense.manage" => Router,
         _ => null,
     };
 

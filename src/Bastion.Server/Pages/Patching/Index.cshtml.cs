@@ -19,7 +19,9 @@ namespace Bastion.Server.Pages.Patching;
 /// Patchmanagement (ab 0.98.0), zurzeit für Windows-Updates. Die Reiter zeichnet patching.js, das auch die Karte „Geltende Patch-Regeln“ am Gerät füllt.
 /// Ansehen darf, wer Updates sieht, und nur die eigenen Geräte. Richtlinien, Sperr-Regeln und Kategorien gelten für alle Kunden und brauchen ein eigenes Recht.
 /// </summary>
-[RequirePermission(Permissions.UpdatesView)]
+[RequirePermission(Permissions.Any.UpdatesView)]
+[HandlerPermission(Permissions.UpdatesView, "Updates", "History", "Device", "Export")]
+[HandlerPermission(Permissions.UpdatesViewRules, "Policies", "Blocks", "Categories", "Control")]
 public sealed partial class IndexModel(BastionDbContext db, UserAccess userAccess, PatchService patching, AgentConnectionTracker tracker, AuditLog audit, TimeProvider time) : PageModel
 {
     public const int MaxHistory = 5000, MaxHistoryDays = 365, MaxPlan = 2000;
@@ -34,20 +36,32 @@ public sealed partial class IndexModel(BastionDbContext db, UserAccess userAcces
         ("control", "Update-Steuerung", "M4 7h10M18 7h2M4 17h2M10 17h10M14 7a2 2 0 1 0 4 0 2 2 0 0 0-4 0zM6 17a2 2 0 1 0 4 0 2 2 0 0 0-4 0z"),
     ];
 
+    /// <summary>Welches Recht ein Reiter braucht (ab 0.107.0).</summary>
+    public static string RightOf(string tab) => tab is "pending" or "manual" or "history" ? Permissions.UpdatesView : Permissions.UpdatesViewRules;
+    /// <summary>Die Reiter, die dieser Benutzer sehen darf.</summary>
+    public IReadOnlyList<(string Key, string Label, string Icon)> Shown { get; private set; } = [];
     public string Tab { get; private set; } = "pending";
     public bool CanManage { get; private set; }
     public bool CanPlan { get; private set; }
 
     private string By => User.FindFirst("bastion:display")?.Value ?? User.Identity?.Name ?? "";
     private static JsonResult Answer(bool ok, string message, Guid? id = null) => new(new { ok, message = Texts.Say(message), id });
-    private static JsonResult Denied() => new(new { ok = false, message = Texts.Say("Dafür fehlt das Recht „Patchmanagement verwalten“.") }) { StatusCode = StatusCodes.Status403Forbidden };
-    private async Task<bool> ManagesAsync(CancellationToken ct) => (await userAccess.GetAsync(ct)).HasGlobal(Permissions.PatchingManage);
+    private static JsonResult Denied(string right) => new(new { ok = false, message = Texts.Say($"Dafür fehlt das Recht „{Permissions.LabelOf(right)}“.") }) { StatusCode = StatusCodes.Status403Forbidden };
+    private async Task<bool> MayAsync(string right, CancellationToken ct) => (await userAccess.GetAsync(ct)).HasGlobal(right);
 
-    public async Task OnGetAsync(string? tab, CancellationToken ct)
+    public async Task<IActionResult> OnGetAsync(string? tab, CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        (CanManage, CanPlan) = (access.HasGlobal(Permissions.PatchingManage), access.HasAny(Permissions.UpdatesInstall));
+        Shown = [.. Tabs.Where(t => access.HasAny(RightOf(t.Key)))];
+        // Wer hier nichts sehen darf, hat ein Recht an den Programmpaketen.
+        if (Shown.Count == 0) return RedirectToPage("/Patching/Packages");
         if (Tabs.Any(t => t.Key == tab)) Tab = tab!;
+        else if (Shown.All(t => t.Key != Tab)) Tab = Shown[0].Key;
+        if (Shown.All(t => t.Key != Tab)) return Forbid();
+        // Was „ändern“ heißt, hängt am Reiter: Richtlinien, Kategorien oder Sperren (auch aus der Liste der Updates heraus).
+        var change = Tab switch { "policies" => Permissions.PatchingManagePolicies, "categories" => Permissions.PatchingManageCategories, _ => Permissions.PatchingManageBlocks };
+        (CanManage, CanPlan) = (access.HasGlobal(change), access.HasAny(Permissions.Any.UpdatesInstall));
+        return Page();
     }
 
     // ---------- Geräte ----------
@@ -72,7 +86,7 @@ public sealed partial class IndexModel(BastionDbContext db, UserAccess userAcces
         var inherited = await TagInheritance.LoadAsync(db, "device", ids, ct);
         var customers = await db.Customers.AsNoTracking().Select(c => new { c.Id, c.Tags }).ToDictionaryAsync(c => c.Id, c => c.Tags, ct);
         return [.. devices.Select(d => new DeviceRow(d.Id, d.Name, d.Type, d.Customer is null ? null : d.CustomerName, d.Customer, TagInheritance.Join(own.GetValueOrDefault(d.Id), inherited[d.Id].Select(t => t.Name)), d.Customer is { } c ? [.. customers.GetValueOrDefault(c) ?? []] : [],
-            tracker.IsConnected(d.Id), Ms(d.LastSeen), d.Zone.Id, access.Has(Permissions.UpdatesInstall, d.Customer), access.Has(Permissions.DevicesPower, d.Customer)))];
+            tracker.IsConnected(d.Id), Ms(d.LastSeen), d.Zone.Id, access.Has(Permissions.Any.UpdatesInstall, d.Customer), access.Has(Permissions.DevicesPowerRestart, d.Customer)))];
     }
 
     // ---------- Ausstehende Updates ----------
@@ -117,9 +131,9 @@ public sealed partial class IndexModel(BastionDbContext db, UserAccess userAcces
             {
                 var key = (d.Id, u.Id.ToLowerInvariant());
                 var v = book.Decide(d, u);
-                var next = policy is null ? null : PatchRules.PlannedFor(policy, v, d.Zone, now);
+                var next = policy is null ? null : PatchRules.PlannedFor(policy, v, d.Zone, now, d.Boot);
                 var plan = plans[key].LastOrDefault();
-                var at = plan is null ? null : plan.Mode == PatchRules.Policy && plan.DueUtc is null ? policy?.Mode != PatchRules.Patch ? null : policy.Schedule == PatchRules.Now ? now : PatchRules.Next(policy, d.Zone, now) : plan.DueUtc;
+                var at = plan is null ? null : plan.Mode == PatchRules.Policy && plan.DueUtc is null ? policy?.Mode != PatchRules.Patch ? null : policy.Schedule == PatchRules.Now ? now : Timetable.Next(policy, d.Zone, now, d.Boot) : plan.DueUtc;
                 var first = new[] { next, at, due[key].Min() }.OfType<DateTimeOffset>().Select(x => (DateTimeOffset?)x).Min();
                 list.Add(new(d.Id, u.Id, u.Title, u.Kb, v.Severity, PatchRules.Label(PatchRules.Severities, v.Severity), PatchRules.Label(PatchRules.Sources, v.Source), [.. book.CategoriesOf(u).Select(c => Said(c, c.Name)).DefaultIfEmpty(u.Category ?? "").Where(c => c.Length > 0)], Updates.UpdateSizes.Known(u).SizeBytes, u.RebootRequired, Ms(u.Date),
                     v.Effect, Ms(v.From), policy?.Id, Ms(next), plan is null ? null : new(plan.Id, plan.Mode, Ms(at), plan.Restart, plan.State, plan.CreatedBy, Ms(plan.CreatedUtc)), Ms(first), !online && first <= now, running.Contains(key), v.Block?.Id, u.Optional == true, u.DriverClass));
@@ -177,15 +191,15 @@ public sealed partial class IndexModel(BastionDbContext db, UserAccess userAcces
         if (wanted.Count > MaxPlan) return Answer(false, $"Mehr als {MaxPlan} Updates gehen nicht auf einmal.");
         var access = await userAccess.GetAsync(ct);
         var ids = wanted.Select(w => w.Agent).Distinct().ToList();
-        var devices = (await patching.DevicesAsync(db, UserAccess.FilterDevices(db.Agents, access, Permissions.UpdatesInstall).Where(a => ids.Contains(a.Id)), ct)).ToDictionary(d => d.Id);
+        var devices = (await patching.DevicesAsync(db, UserAccess.FilterDevices(db.Agents, access, mode == PatchRules.Now ? Permissions.UpdatesInstallNow : Permissions.UpdatesInstallPlan).Where(a => ids.Contains(a.Id)), ct)).ToDictionary(d => d.Id);
         if (devices.Count != ids.Count) return Forbid();
-        if (restart != PatchRules.Never && mode != PatchRules.Policy && devices.Values.Any(d => !access.Has(Permissions.DevicesPower, d.Customer))) return Answer(false, "Für den Neustart fehlt das Recht, diese Geräte neu zu starten.");
+        if (restart != PatchRules.Never && mode != PatchRules.Policy && devices.Values.Any(d => !access.Has(Permissions.DevicesPowerRestart, d.Customer))) return Answer(false, "Für den Neustart fehlt das Recht, diese Geräte neu zu starten.");
         var (book, now) = (patching.Book, time.GetUtcNow());
         var chosen = mode == PatchRules.Policy && policy is not null ? book.Policies.FirstOrDefault(p => p.Id == policy) : null;
         if (mode == PatchRules.Policy && policy is not null)
         {
             if (chosen is not { Enabled: true, Mode: PatchRules.Patch }) return Answer(false, "Diese Richtlinie ist ausgeschaltet oder installiert keine Updates.");
-            if (chosen.Restart != PatchRules.Never && devices.Values.Any(d => book.Winner(d.Id)?.Policy.Id != chosen.Id && !access.Has(Permissions.DevicesPower, d.Customer))) return Answer(false, "Für den Neustart fehlt das Recht, diese Geräte neu zu starten.");
+            if (chosen.Restart != PatchRules.Never && devices.Values.Any(d => book.Winner(d.Id)?.Policy.Id != chosen.Id && !access.Has(Permissions.DevicesPowerRestart, d.Customer))) return Answer(false, "Für den Neustart fehlt das Recht, diese Geräte neu zu starten.");
         }
         int blocked = 0, without = 0, gone = 0;
         List<PatchPlanEntity> fresh = [];
@@ -198,7 +212,7 @@ public sealed partial class IndexModel(BastionDbContext db, UserAccess userAcces
             var own = book.Winner(agent)?.Policy;
             var borrowed = chosen is not null && own?.Id != chosen.Id ? chosen : null;
             if (mode == PatchRules.Policy && borrowed is null && own?.Mode != PatchRules.Patch) { without++; continue; }
-            DateTimeOffset? due = mode switch { PatchRules.Now => now, PatchRules.Time => ScheduleZones.ToUtc(at!.Value, d.Zone), _ => borrowed is null ? null : borrowed.Schedule == PatchRules.Now ? now : PatchRules.Next(borrowed, d.Zone, now) };
+            DateTimeOffset? due = mode switch { PatchRules.Now => now, PatchRules.Time => ScheduleZones.ToUtc(at!.Value, d.Zone), _ => borrowed is null ? null : borrowed.Schedule == PatchRules.Now ? now : Timetable.Next(borrowed, d.Zone, now, d.Boot) };
             if (mode == PatchRules.Time && due < now.AddMinutes(-1)) return Answer(false, "Der Zeitpunkt liegt in der Vergangenheit.");
             fresh.Add(new() { Id = Guid.CreateVersion7(), AgentId = agent, UpdateId = u.Id, Title = u.Title.Length > 300 ? u.Title[..300] : u.Title, Kb = u.Kb, Mode = mode, DueUtc = due, Restart = (mode == PatchRules.Policy ? borrowed?.Restart ?? PatchRules.Never : restart) is var after && after == PatchRules.Never ? null : after, CreatedUtc = now, CreatedBy = By });
         }
@@ -232,7 +246,7 @@ public sealed partial class IndexModel(BastionDbContext db, UserAccess userAcces
     {
         var wanted = Split(ids).Select(x => Guid.TryParse(x, out var g) ? g : default).Where(g => g != default).ToList();
         var access = await userAccess.GetAsync(ct);
-        var may = UserAccess.FilterDevices(db.Agents, access, Permissions.UpdatesInstall).Select(a => a.Id);
+        var may = UserAccess.FilterDevices(db.Agents, access, Permissions.UpdatesInstallPlan).Select(a => a.Id);
         var plans = await db.PatchPlans.Where(p => wanted.Contains(p.Id) && p.State == PatchPlanEntity.Planned && may.Contains(p.AgentId)).ToListAsync(ct);
         if (plans.Count == 0) return Answer(false, "Dazu gibt es keinen offenen Plan mehr.");
         db.PatchPlans.RemoveRange(plans);
@@ -271,7 +285,7 @@ public sealed partial class IndexModel(BastionDbContext db, UserAccess userAcces
     /// <param name="days">So viele Tage nach dem Erscheinen gibt eine Richtlinie Updates daraus frühestens frei. Leer = bleibt.</param>
     public async Task<IActionResult> OnPostCategoryAsync(Guid category, string? severity, int? days, CancellationToken ct)
     {
-        if (!await ManagesAsync(ct)) return Denied();
+        if (!await MayAsync(Permissions.PatchingManageCategories, ct)) return Denied(Permissions.PatchingManageCategories);
         if (await db.PatchCategories.FirstOrDefaultAsync(c => c.Id == category, ct) is not { } c) return Answer(false, "Diese Kategorie gibt es nicht mehr.");
         if (severity is not null and not PatchRules.Auto && PatchRules.Severities.All(s => s.Key != severity)) return Answer(false, "Diesen Schweregrad gibt es nicht.");
         if (severity == PatchRules.Auto && PatchRules.StandingOf(c.CategoryId, c.Name) is not null) return Answer(false, "Diese Kategorie braucht einen eigenen Schweregrad. „Wie Microsoft“ gibt es hier nicht.");
@@ -409,7 +423,7 @@ public sealed partial class IndexModel(BastionDbContext db, UserAccess userAcces
             ? all.List.Where(a => a is { Applies: true, Active: true } && !hits.Any(h => h.Href.StartsWith(a.Href, StringComparison.Ordinal))).ToList() : [];
         return new JsonResult(new
         {
-            ok = true, state, reason, advice = state == PatchRules.None ? PatchRules.Advice(d.Health?.WindowsUpdate) : null, pausedUntil = Ms(winner?.Policy.PausedUntilUtc), zone = d.Zone.Id, manage = access.HasGlobal(Permissions.PatchingManage),
+            ok = true, state, reason, advice = state == PatchRules.None ? PatchRules.Advice(d.Health?.WindowsUpdate) : null, pausedUntil = Ms(winner?.Policy.PausedUntilUtc), zone = d.Zone.Id, manage = access.HasGlobal(Permissions.PatchingManagePolicies),
             rules = hits.Select(h => new
             {
                 id = (Guid?)h.Policy.Id, name = new Raw(h.Policy.Name), priority = (int?)h.Policy.Priority, assignment = names ? new Raw(h.Assignment) : null, href = names ? h.Href : null,
@@ -419,7 +433,7 @@ public sealed partial class IndexModel(BastionDbContext db, UserAccess userAcces
             {
                 id = (Guid?)null, name = new Raw(""), priority = (int?)null, assignment = (Raw?)new Raw(a.Name), href = (string?)a.Href, status = "none", text = "Nicht konfiguriert", schedule = "", extras = (IReadOnlyList<Extra>)[],
             })),
-            next = winner?.Policy is { Mode: PatchRules.Patch } w ? Ms(PatchRules.Next(w, d.Zone, now)) : null,
+            next = winner?.Policy is { Mode: PatchRules.Patch } w ? Ms(Timetable.Next(w, d.Zone, now, d.Boot)) : null,
             updates = p.Updates,
             blocks = book.BlocksFor(device, d.Customer).Select(b => new { b.Id, name = new Raw(b.Name), text = CriterionText(b), effect = b.Effect, scope = b.CustomerId is not null ? "Kunde" : b.RuleId is not null ? "Zuweisung" : "Global" }),
         });

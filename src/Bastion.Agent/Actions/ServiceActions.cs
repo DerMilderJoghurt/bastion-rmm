@@ -32,7 +32,8 @@ public static class ServiceActions
             try { return await ServiceRemoval.RunAsync(op, "", args.GetValueOrDefault("id") ?? "", by); }
             catch (Exception ex) when (Known(ex)) { return new AgentActionResult(false, $"Fehlgeschlagen: {(ex.InnerException ?? ex).Message}"); }
         }
-        if (name.Length is 0 or > 256 || name[0] == '-' || name.Any(c => char.IsControl(c) || c is '"' or '\'' or ';' or '&' or '|' or '`' or '$'))
+        // Unter Windows gehört „$“ bei benannten Instanzen vom SQL Server zum Namen.
+        if (name.Length is 0 or > 256 || name[0] == '-' || name.Any(c => char.IsControl(c) || c is '"' or '\'' or ';' or '&' or '|' or '`' || c == '$' && !OperatingSystem.IsWindows()))
             return new AgentActionResult(false, "Ungültiger Dienstname.");
         if (op == "starttype") return await StartTypeAsync(name, args.GetValueOrDefault("type") ?? "");
         if (op is not ("start" or "stop" or "restart" or "inspect" or "delete")) return new AgentActionResult(false, "Unbekannte Aktion.");

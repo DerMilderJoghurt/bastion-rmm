@@ -25,26 +25,26 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Agent
 
     private async Task<EffectiveAccess?> AccessAsync(string permission, CancellationToken ct) => await userAccess.GetAsync(ct) is var a && a.HasAny(permission) ? a : null;
     /// <summary>Updates haben ihr eigenes Recht, das an jedem Gerät gilt.</summary>
-    private static string RightOf(string kind) => kind == OpnRuns.Update ? Permissions.UpdatesInstall : Permissions.OpnSenseManage;
+    private static string RightOf(string kind) => kind == OpnRuns.Update ? Permissions.UpdatesInstallNow : Permissions.OpnSenseManageApply;
 
     public async Task<IActionResult> OnGetAsync(CancellationToken ct)
     {
-        if (await AccessAsync(Permissions.DevicesView, ct) is not { } access) return Forbid();
-        (CanManage, CanUpdate, CanBackup) = (access.HasAny(Permissions.OpnSenseManage), access.HasAny(Permissions.UpdatesInstall), access.HasAny(Permissions.ConfigBackup));
+        if (await AccessAsync(Permissions.DevicesViewOpnsense, ct) is not { } access) return Forbid();
+        (CanManage, CanUpdate, CanBackup) = (access.HasAny(Permissions.Any.OpnSenseManage), access.HasAny(Permissions.UpdatesInstallNow), access.HasAny(Permissions.ConfigBackupCreate));
         return Page();
     }
 
     public async Task<IActionResult> OnGetDataAsync(CancellationToken ct)
     {
-        if (await AccessAsync(Permissions.DevicesView, ct) is not { } access) return Forbid();
-        var list = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView).Join(db.Firewalls.AsNoTracking().Where(f => f.DataJson != null), a => a.Id, f => f.AgentId, (a, f) => new
+        if (await AccessAsync(Permissions.DevicesViewOpnsense, ct) is not { } access) return Forbid();
+        var list = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesViewOpnsense).Join(db.Firewalls.AsNoTracking().Where(f => f.DataJson != null), a => a.Id, f => f.AgentId, (a, f) => new
         {
             a.Id, a.Hostname, CustomerId = (Guid?)a.Site!.CustomerId, Customer = a.Site.Customer!.Name, Site = a.Site.Name, a.ConfigBackupOff, f.Version, f.DataJson, f.AtUtc, f.Problem, f.PendingJson, f.Flow, Backup = db.ConfigBackups.Where(b => b.AgentId == a.Id).Max(b => (DateTimeOffset?)b.AtUtc),
         }).ToListAsync(ct);
         var ids = list.Select(f => f.Id).ToHashSet();
         var areas = (await db.AgentSnapshots.AsNoTracking().Where(s => ids.Contains(s.AgentId) && (s.Kind == "opn.system" || s.Kind == "opn.gateways" || s.Kind == "opn.vpn")).ToListAsync(ct)).ToLookup(s => (s.AgentId, s.Kind), s => AreaRows.Read(s.DataJson).ToList());
         List<Dictionary<string, object>> Area(Guid id, string kind) => areas[(id, kind)].FirstOrDefault() ?? [];
-        var manage = access.HasAny(Permissions.OpnSenseManage);
+        var manage = access.HasAny(Permissions.OpnSenseManageTemplates) || access.HasAny(Permissions.OpnSenseManageApply);
         return new JsonResult(new
         {
             firewalls = list.OrderBy(f => f.Hostname, StringComparer.OrdinalIgnoreCase).Select(f =>
@@ -58,7 +58,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Agent
                     updates = Value("Updates") is { } text ? OpnState.Number(text.Split(' ')[0]) : (long?)null, major = Value("Nächste Hauptversion"),
                     down = Area(f.Id, "opn.gateways").Where(g => g.GetValueOrDefault("tone") as string == "bad").Select(g => g.GetValueOrDefault("title")),
                     rules = state?.Part("rules")?.Rows?.Count ?? 0, legacy = state is null ? 0 : OpnPlans.LegacyRows(state).Count(), vpn = vpn.Count, connected = vpn.Count(v => v.GetValueOrDefault("tone") as string == "ok"),
-                    manage = access.Has(Permissions.OpnSenseManage, f.CustomerId), update = access.Has(Permissions.UpdatesInstall, f.CustomerId), save = access.Has(Permissions.ConfigBackup, f.CustomerId),
+                    manage = access.Has(Permissions.OpnSenseManageApply, f.CustomerId), update = access.Has(Permissions.UpdatesInstallNow, f.CustomerId), save = access.Has(Permissions.ConfigBackupCreate, f.CustomerId),
                 };
             }),
             templates = manage ? (await RunTemplates.ListAsync(db.FirewallTemplates, OpnSamples.Shipped, ct, gone: true)).Select(t => new { id = t.Id, name = t.Name, description = t.Description, at = t.AtUtc, by = t.By, builtIn = t.BuiltIn, changed = t.Changed, gone = t.Gone, asked = OpnRuns.Asked(t.Body), items = Shown(OpnRuns.Items(t.Body) ?? []) }) : [],
@@ -82,7 +82,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Agent
     public sealed record TemplateInput(Guid? Id, string? Name, string? Description, ItemInput[]? Items);
     public async Task<IActionResult> OnPostTemplateAsync([FromBody] TemplateInput input, CancellationToken ct)
     {
-        if (await AccessAsync(Permissions.OpnSenseManage, ct) is null) return Forbid();
+        if (await AccessAsync(Permissions.OpnSenseManageTemplates, ct) is null) return Forbid();
         var name = Validation.Clean(input.Name, 100);
         if (name.Length == 0) return Answer(false, "Bitte einen Namen angeben.");
         if (input.Items is not { Length: > 0 and <= OpnPlans.MaxItems } given) return Answer(false, input.Items is { Length: > 0 } ? $"Höchstens {OpnPlans.MaxItems} Einträge je Vorlage." : "Die Vorlage enthält keine Einträge.");
@@ -104,7 +104,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Agent
 
     public async Task<IActionResult> OnPostTemplateDeleteAsync(Guid id, CancellationToken ct)
     {
-        if (await AccessAsync(Permissions.OpnSenseManage, ct) is null) return Forbid();
+        if (await AccessAsync(Permissions.OpnSenseManageTemplates, ct) is null) return Forbid();
         if (await RunTemplates.DropAsync(db.FirewallTemplates, OpnSamples.Shipped, id, time.GetUtcNow(), Who, ct) is not { } name) return Answer(false, RunTemplates.Missing);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("opnsense.template", null, $"„{name}“ gelöscht", ct);
@@ -114,7 +114,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Agent
     /// <summary>Holt das Original einer mitgelieferten Vorlage zurück, auch einer gelöschten (ab 0.97.2).</summary>
     public async Task<IActionResult> OnPostTemplateResetAsync(Guid id, CancellationToken ct)
     {
-        if (await AccessAsync(Permissions.OpnSenseManage, ct) is null) return Forbid();
+        if (await AccessAsync(Permissions.OpnSenseManageTemplates, ct) is null) return Forbid();
         if (await RunTemplates.ResetAsync(db.FirewallTemplates, OpnSamples.Shipped, id, ct) is not { } name) return Answer(false, RunTemplates.Missing);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("opnsense.template", null, $"„{name}“ zurückgesetzt", ct);

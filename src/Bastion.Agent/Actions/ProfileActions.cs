@@ -25,7 +25,7 @@ internal static class ProfileActions
     }
 
     [SupportedOSPlatform("windows")]
-    private static AgentActionResult Delete(string sid, string path)
+    internal static AgentActionResult Delete(string sid, string path)
     {
         // Nur die SIDs echter Benutzer, damit fallen SYSTEM, die Dienstkonten und das Standardprofil weg.
         if (!UserHives.IsPerson(sid)) return new(false, "Das ist kein Profil eines Benutzers.");

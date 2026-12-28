@@ -12,7 +12,12 @@ using Microsoft.Extensions.Options;
 namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Agent-Versionen hochladen, an Testgeräte geben und für alle freigeben (ab 0.59.0).</summary>
-[RequirePermission(Permissions.AgentsRelease, global: true)]
+[RequirePermission(Permissions.AgentsReleaseView, global: true, Change = Permissions.AgentsReleaseAll)]
+[HandlerPermission(Permissions.AgentsReleaseCheck, "Check")]
+[HandlerPermission(Permissions.AgentsReleaseTest, "Test")]
+[HandlerPermission(Permissions.AgentsReleasePlan, "Automatic", "Stages")]
+[HandlerPermission(Permissions.AgentsReleaseWithdraw, "Withdraw", "Delete")]
+[HandlerPermission(Permissions.AgentsReleaseUpload, "Upload", "Source")]
 public sealed class AgentVersionModel(
     BastionDbContext db,
     AgentReleases releases,

@@ -20,7 +20,7 @@
     {
         ("Benutzer und Anmeldung", [LogRetention.Activity, LogRetention.Logins, LogRetention.Chat, LogRetention.Notices]),
         ("Geräte", [LogRetention.Changes, LogRetention.Availability, LogRetention.Speed, LogRetention.Commands, LogRetention.AgentLogs]),
-        ("Überwachung und Updates", [LogRetention.Checks, LogRetention.Traffic, LogRetention.Updates, LogRetention.InstallErrors, LogRetention.Vulnerabilities]),
+        ("Überwachung und Updates", [LogRetention.Checks, LogRetention.Traffic, LogRetention.Updates, LogRetention.InstallErrors, LogRetention.Jobs, LogRetention.Vulnerabilities]),
     };
 }
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
@@ -80,7 +80,7 @@
     </form>
     <form method="post" asp-page-handler="ServerLogs" class="set-form" data-draft="server-logs" id="server-logs">
         <section class="card set-sec">
-            <header><div><h2>Protokolle von Bastion und PostgreSQL</h2><p>Du findest sie unter <a href="/settings/maintenance?tab=protokolle">Wartung</a>. Zusammen belegen sie gerade @T(Model.ServerLogs.Server.Size + Model.ServerLogs.Database.Size) im Volume des Servers.</p></div></header>
+            <header><div><h2>Protokolle von Bastion und PostgreSQL</h2><p>Du findest sie unter <a data-link-need="@Bastion.Server.Users.Permissions.SystemMaintainView" href="/settings/maintenance?tab=protokolle">Wartung</a>. Zusammen belegen sie gerade @T(Model.ServerLogs.Server.Size + Model.ServerLogs.Database.Size) im Volume des Servers.</p></div></header>
             <label class="limit-row"><span><strong>Aufbewahren</strong></span>
                 <select name="days" data-duration="days" data-min="1" data-max="@ServerLogs.MaxDays" data-value="@Model.ServerLogs.Days" data-standard="@ServerLogs.DefaultDays">@foreach (var d in ServerLogs.DayChoices) { <option value="@d" selected="@(d == Model.ServerLogs.Days)">@LogRetention.Text(d)</option> }</select></label>
             <label class="limit-row"><span><strong>Höchstens je Protokoll</strong><span class="explain">So viel Speicherplatz darf jedes der beiden Protokolle belegen. Ist er voll, werden die ältesten Zeilen gelöscht, auch vor Ablauf der Frist.</span><span class="muted fine">Ist es voll, gehen die ältesten Zeilen, auch vor Ablauf der Frist</span></span>

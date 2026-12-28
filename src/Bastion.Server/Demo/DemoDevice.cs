@@ -121,12 +121,15 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
             AgentActions.Updates => await UpdatesAsync(),
             AgentActions.UpdateAction => await UpdateAsync(Arg("op"), args),
             AgentActions.SoftwareUninstall => await UninstallAsync(Arg("id")),
+            AgentActions.OwnPackage => OwnPackage(args),
             AgentActions.Autostart => AutostartDto.Parse(await World.ReadAsync(agent, kind)) is { } auto ? new(true, "", auto.Pack()) : Missing(),
             AgentActions.AutostartAction => await AutostartAsync(Arg("op"), args),
             AgentActions.Firewall => FirewallDto.Parse(await World.ReadAsync(agent, kind)) is { } wall ? new(true, "", wall.Pack()) : Missing(),
             AgentActions.FirewallAction => await FirewallAsync(Arg("op"), args),
             AgentActions.SystemList => await SystemAsync(Arg("kind")),
             AgentActions.SystemAction => await SystemActionAsync(Arg("area"), Arg("op"), JsonNode.Parse(Arg("data") is { Length: > 0 } data ? data : "{}") as JsonObject ?? []),
+            AgentActions.RoleList => await World.ReadAsync(agent, ServerServices.Prefix + Arg("service")) is { } role ? new(true, "", role) : Missing("Diesen Dienst gibt es auf dem Gerät nicht."),
+            AgentActions.RoleAction => await ServiceActAsync(args),
             AgentActions.HyperVDetail => await DetailAsync(AgentActions.HyperVDetails, Arg("id")),
             AgentActions.DockerDetail => await DetailAsync(AgentActions.DockerDetails, Arg("id")),
             AgentActions.ProxmoxDetail => await DetailAsync(AgentActions.ProxmoxDetails, Arg("id")),
@@ -137,13 +140,17 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
             AgentActions.DockerLogs => new(true, "", DemoLive.ContainerLog(Now)),
             AgentActions.ServiceControl => await ServiceAsync(Arg("name"), Arg("op"), args),
             AgentActions.LocalUserAction => await UserAsync(Arg("name"), Arg("op"), args),
+            AgentActions.AdRead => await DirectoryAsync(args),
+            AgentActions.AdAction => await DirectoryAsync(Arg("op"), args),
+            AgentActions.GpoRefresh => await PoliciesAsync(),
+            AgentActions.EntraAction => await EntraAsync(Arg("op")),
             AgentActions.LocalGroups => await GroupsAsync(Arg("op"), args),
             AgentActions.TerminalLogoff => await EditAsync<List<TerminalSessionDto>>(AgentActions.TerminalSessions, l => [.. l.Where(s => s.Id.ToString(CultureInfo.InvariantCulture) != Arg("id"))], "Benutzer abgemeldet"),
             AgentActions.AdminAccount => await AdminAccountAsync(Arg("op"), Arg("account"), Arg("id")),
             AgentActions.Check => await ChecksAsync(Arg("op"), args),
             AgentActions.Restart or AgentActions.Shutdown => Power(kind == AgentActions.Restart, Arg("delay")),
             AgentActions.PatchState => await PatchStateAsync(Arg("hold") == "1"),
-            AgentActions.PatchRestart => PatchRestart(),
+            AgentActions.PatchRestart => PatchRestart(Arg("op") == "cancel", Arg("off") == "1"),
             AgentActions.AgentRestart => Played("Der Agent startet neu"),
             AgentActions.GuardPause => Played(Arg("minutes") == "0" ? "Der Wächter passt wieder auf" : "Der Wächter ist pausiert"),
             AgentActions.FirewallConfig => DemoFirewall.Backup(Machine, Now),
@@ -174,6 +181,7 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
             AgentActions.NetPorts => new(true, "", JsonSerializer.Serialize(DemoFirewall.ReadPorts(Machine, Now))),
             AgentActions.NetDevice => new(true, "", JsonSerializer.Serialize((JsonSerializer.Deserialize<List<NetDeviceTarget>>(Arg("targets")) ?? []).Select(t => DemoNetworkDevices.Answer(t, Now)))),
             AgentActions.NetControl => new(true, "", JsonSerializer.Serialize(Control(JsonSerializer.Deserialize<Tr064Command>(Arg("command"))))),
+            AgentActions.Rest when Arg("op") == NetworkDevices.Vmware.VimClient.Mark => new(true, "", Zipped.Pack(DemoVsphere.Answer(JsonSerializer.Deserialize<RestOrder>(Arg("order"))!, Now))),
             AgentActions.Rest => new(true, "", Zipped.Pack(DemoMikroTik.Answer(JsonSerializer.Deserialize<RestOrder>(Arg("order"))!, Now))),
             AgentActions.Flow => new(true, "", Zipped.Pack(Machine.Firewall ? DemoMikroTik.Flows("127.0.0.1", Machine.Site, Now) : DemoMikroTik.Flows(Arg("sources"), Now))),
             AgentActions.OpnRead or AgentActions.OpnCall => DemoOpnSense.Read(Machine, Arg("plan"), Now),
@@ -196,7 +204,11 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
     {
         var drives = await World.WithAsync(db => db.Agents.AsNoTracking().Where(a => a.Id == agent).Select(a => a.DrivesJson).FirstOrDefaultAsync());
         var result = DemoCommands.Play(Machine, drives is null ? [] : JsonSerializer.Deserialize<List<DriveDto>>(drives) ?? [], run, script, Now);
-        World.Later(TimeSpan.FromSeconds(1.2), () => World.WithServicesAsync(s => Commands.AiCommandService.FinishAsync(s.GetRequiredService<BastionDbContext>(), s.GetRequiredService<AuditLog>(), s.GetRequiredService<Commands.CommandSignals>(), agent, result, Now)));
+        World.Later(TimeSpan.FromSeconds(1.2), () => World.WithServicesAsync(async s =>
+        {
+            var db = s.GetRequiredService<BastionDbContext>();
+            if (!await s.GetRequiredService<Jobs.JobService>().FinishScriptAsync(db, agent, result, CancellationToken.None)) await Commands.AiCommandService.FinishAsync(db, s.GetRequiredService<AuditLog>(), s.GetRequiredService<Commands.CommandSignals>(), agent, result, Now);
+        }));
         return new(true, "");
     }
 
@@ -206,6 +218,103 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
 
     private async Task<AgentActionResult> DetailAsync(string kind, string id)
         => await World.ReadAsync(agent, kind) is { } json && JsonNode.Parse(json)?[id] is { } one ? new(true, "", one.ToJsonString()) : Missing("Das Gerät meldet hierzu nichts.");
+
+    // ---- Active Directory ----
+    private static AgentActionResult Unreadable => Missing("Das Gerät meldet hierzu nichts.");
+
+    private async Task<T?> StoredAsync<T>(string kind) where T : class => await World.ReadAsync(agent, kind) is { } json ? JsonSerializer.Deserialize<T>(json, JsonSerializerOptions.Web) : null;
+
+    private async Task<AgentActionResult> DirectoryAsync(IReadOnlyDictionary<string, string> args)
+    {
+        var id = args.GetValueOrDefault("id") ?? "";
+        switch (args.GetValueOrDefault("op"))
+        {
+            case "detail":
+                return await StoredAsync<AdObjectsDto>(AdKinds.Objects) is { } all && DemoDirectory.Detail(all, id, Now) is { } detail ? Ok(detail) : Missing("Das Objekt gibt es nicht mehr.");
+            case "policy":
+                return (await StoredAsync<AdPoliciesDto>(AdKinds.Policies))?.Items.FirstOrDefault(p => p.Id == id) is { } policy ? Ok(DemoDirectory.Content(policy.Name)) : Missing("Die Richtlinie gibt es nicht mehr.");
+            default:
+                var kind = args.GetValueOrDefault("kind") ?? "";
+                if (kind == AdKinds.Objects) return await StoredAsync<AdObjectsDto>(kind) is { } objects ? new(true, "", Packed.Write(objects)) : Unreadable;
+                return AdKinds.All.Contains(kind) && await World.ReadAsync(agent, kind) is { } json ? new(true, "", json) : Unreadable;
+        }
+    }
+
+    private async Task<AgentActionResult> DirectoryAsync(string op, IReadOnlyDictionary<string, string> args)
+    {
+        var change = JsonSerializer.Deserialize<AdChangeDto>(args.GetValueOrDefault("data") ?? "{}", JsonSerializerOptions.Web) ?? new();
+        var ids = (args.GetValueOrDefault("ids") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);
+        AgentActionResult Done(string message, params AdChangedDto[] items) => new(true, message + " (in der Demo nur nachgespielt)", JsonSerializer.Serialize(items, JsonSerializerOptions.Web));
+        switch (op)
+        {
+            case AdOps.Sync: return Done("Der Abgleich zwischen den Domänencontrollern ist angestoßen.", new AdChangedDto("", ""));
+            case AdOps.Roles: return Missing("Betriebsmasterrollen lassen sich in der Demo nicht verschieben: Der andere Domänencontroller ist nicht erreichbar.");
+            case AdOps.Bin:
+                await World.EditAsync<AdBaseDto>(agent, AdKinds.Base, b => b with { Bin = true, KeepDays = 180 });
+                return Done("Der Papierkorb ist eingeschaltet.", new AdChangedDto("", ""));
+            case AdOps.RuleSave or AdOps.RuleDelete:
+                var names = await StoredAsync<AdObjectsDto>(AdKinds.Objects) is { } known ? known.Items.GroupBy(o => o.Id).ToDictionary(g => g.Key, g => g.First().Name) : [];
+                await World.EditAsync<AdBaseDto>(agent, AdKinds.Base, b =>
+                {
+                    var rules = b.Rules.ToList();
+                    if (op == AdOps.RuleDelete) rules.RemoveAll(r => ids.Any(i => i.Equals(r.Id, StringComparison.OrdinalIgnoreCase)));
+                    else if (change.Rule is { } rule)
+                    {
+                        rule = rule with { Id = rule.Id == "new" ? Guid.NewGuid().ToString() : rule.Id, ForNames = [.. (rule.For ?? []).Select(f => names.GetValueOrDefault(ActiveDirectory.AdTree.Key(f)) ?? f)] };
+                        if (rules.FindIndex(r => r.Id == rule.Id) is >= 0 and var i) rules[i] = rule; else rules.Add(rule);
+                    }
+                    return b with { Rules = rules };
+                });
+                return Done(op == AdOps.RuleSave ? $"Kennwortregel „{change.Rule?.Name}“ gespeichert." : "Kennwortregel gelöscht.", new AdChangedDto("", ""));
+        }
+        var bin = World.Deleted(agent);
+        List<AdChangedDto> items = [];
+        await World.EditAsync<AdObjectsDto>(agent, AdKinds.Objects, objects =>
+        {
+            var draft = DemoDirectory.Draft.From(objects);
+            // Was schon beim Start im Papierkorb liegt, kennt die Demo nur mit Namen.
+            if (op == AdOps.Restore && World.ReadAsync(agent, AdKinds.Deleted).GetAwaiter().GetResult() is { } json && JsonSerializer.Deserialize<AdDeletedDto>(json, JsonSerializerOptions.Web) is { } gone)
+                foreach (var x in gone.Items.Where(x => ids.Any(i => ActiveDirectory.AdTree.Key(i) == x.Id) && !bin.Exists(n => n.Data.Id == x.Id)))
+                    if (x.From is { } from && new ActiveDirectory.AdTree(objects) is var tree && tree.FindFolder(DistinguishedName.Path(from)) is >= 0 and var folder) bin.Add(new(new(x.Id, x.Kind, 0, x.Name, x.Sam, Created: Now.AddDays(-400).ToUnixTimeSeconds()), tree[folder].Id));
+                    else bin.Add(new(new(x.Id, x.Kind, 0, x.Name, x.Sam, Created: Now.AddDays(-400).ToUnixTimeSeconds()), objects.Items[0].Id));
+            items = DemoDirectory.Change(draft, bin, op, ids, change, Now);
+            return items.TrueForAll(i => i.Error is not null) ? null : draft.Build();
+        });
+        if (op is AdOps.Delete or AdOps.Restore)
+            await World.EditAsync<AdDeletedDto>(agent, AdKinds.Deleted, d =>
+            {
+                var rest = d.Items.Where(x => !items.Exists(i => ActiveDirectory.AdTree.Key(i.Id) == x.Id)).ToList();
+                if (op == AdOps.Delete) rest.InsertRange(0, bin.Where(n => !rest.Exists(x => x.Id == n.Data.Id)).Select(n => new AdDeletedItemDto(n.Data.Id, n.Data.Kind, n.Data.Name, n.Data.Sam, Now, "", false)));
+                return new(rest, rest.Count);
+            });
+        if (op is AdOps.Unlock or AdOps.Password) await World.EditAsync<AdBaseDto>(agent, AdKinds.Base, b => b);
+        if (items.Count == 0) return Unreadable;
+        var failed = items.FirstOrDefault(i => i.Error is not null);
+        return new(failed is null, failed is null ? (items.Count == 1 ? $"„{items[0].Name}“: erledigt." : $"{items.Count} Objekte: erledigt.") + " (in der Demo nur nachgespielt)" : $"{failed.Name}: {failed.Error}", JsonSerializer.Serialize(items, JsonSerializerOptions.Web));
+    }
+
+    /// <summary>Rechnet neu aus, was ankommt: Wer das Gerät vorher in die richtige Gruppe aufgenommen hat, sieht hier den Erfolg.</summary>
+    private async Task<AgentActionResult> PoliciesAsync()
+    {
+        if (!Machine.Joined) return Missing("Das Gerät ist in keiner Domäne.");
+        await Task.Delay(1500);
+        var dc = DemoMachine.All().First(x => x.Has("dc") && DemoData.DomainOf(x.Site) == DemoData.DomainOf(Machine.Site)).Id;
+        if (await World.ReadAsync(dc, AdKinds.Objects) is not { } a || await World.ReadAsync(dc, AdKinds.Policies) is not { } b) return Unreadable;
+        var (objects, policies) = (JsonSerializer.Deserialize<AdObjectsDto>(a, JsonSerializerOptions.Web)!, JsonSerializer.Deserialize<AdPoliciesDto>(b, JsonSerializerOptions.Web)!);
+        return await EditAsync<GpoResultDto>(AdKinds.GpoResult, _ => DemoDirectory.Result(Machine, objects, policies, Now), "Gruppenrichtlinien neu geladen");
+    }
+
+    private async Task<AgentActionResult> EntraAsync(string op)
+    {
+        await Task.Delay(800);
+        return await EditAsync<EntraSyncDto>(AdKinds.Entra, s => op switch
+        {
+            EntraOps.On => s with { Enabled = true, NextUtc = Now.AddMinutes(s.EveryMinutes ?? 30) },
+            EntraOps.Off => s with { Enabled = false, NextUtc = null },
+            EntraOps.Stop => s with { Running = false },
+            _ => s with { NextUtc = Now.AddMinutes(s.EveryMinutes ?? 30), Runs = [DemoDirectory.Run(Now, op == EntraOps.Full ? 380 : 42, op == EntraOps.Full, 0, 2, s.Errors is { Count: > 0 } ? "errors" : "ok", s.Errors?.Count ?? 0, s.Errors is { Count: > 0 } ? "completed-export-errors" : "success"), .. s.Runs ?? []] },
+        }, op switch { EntraOps.On => "Der Abgleich läuft wieder nach Zeitplan", EntraOps.Off => "Der Abgleich ist angehalten", EntraOps.Stop => "Der laufende Abgleich ist beendet", _ => "Der Abgleich ist gestartet" });
+    }
 
     private Task<AgentActionResult> ServiceAsync(string name, string op, IReadOnlyDictionary<string, string> args) => op switch
     {
@@ -367,10 +476,19 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
     private async Task<AgentActionResult> SystemActionAsync(string area, string op, JsonObject data)
     {
         string Of(string key) => data[key]?.ToString() ?? "";
-        if (op is "progress") return new(true, "", "null");
         if (op is "log") return Ok(new { text = DemoHomeAssistant.Log(Of("ident"), Now) });
         if (op is "backups") return Ok(Array.Empty<ShareBackupDto>());
+        if (area == AvArea.Area) return await AntivirusAsync(op, data);
         var rows = JsonNode.Parse(await World.ReadAsync(agent, area) ?? "[]") as JsonArray ?? [];
+        if (area == BackupAreas.Jobs)
+        {
+            if (op == "progress") return Ok(DemoBackups.Progress(rows, Now));
+            if (op == "preview") return Ok(DemoBackups.Preview(Now));
+            if (op == "login") return Played(Of("user").Length > 0 ? "Anmeldung gespeichert" : "Anmeldung entfernt", "{}");
+            if (op == "stop" ? !DemoBackups.Stop(rows, data) : !DemoBackups.Start(rows, data, Now)) return Missing(op == "stop" ? "Der Auftrag läuft nicht mehr." : "Den Auftrag gibt es nicht mehr, oder er läuft schon.");
+            await World.EditAsync<JsonArray>(agent, area, _ => rows);
+            return Played(op switch { "stop" => "Der Lauf wird abgebrochen", "prune" => "Aufräumen gestartet", _ => "Sicherung gestartet" }, "{}");
+        }
         JsonObject? Row(string column, string value) => rows.OfType<JsonObject>().FirstOrDefault(r => r[column]?.ToString() == value);
         if (op == "inspect")
             return (area, Row("name", Of("name"))) switch
@@ -382,6 +500,7 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
         switch (area, op)
         {
             case (AgentActions.SystemShares or AgentActions.SystemPrinters, "delete"): if (Row("name", Of("name")) is { } gone) rows.Remove(gone); break;
+            case (AgentActions.SystemCertificates, "delete"): if (Row("thumbprint", Of("thumbprint")) is { } cert) rows.Remove(cert); break;
             case (AgentActions.SystemShares, "save"):
                 if (Row("name", Of("old")) is { } old) rows.Remove(old);
                 rows.Add(JsonSerializer.SerializeToNode(new ShareDto(Of("name"), Of("path"), "Ordner", Of("description"), Of("hidden") == "true"), JsonSerializerOptions.Web));
@@ -403,6 +522,41 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
             case (DefenderExclusions.Area, "delete"): if (Row("title", Of("value")) is { } exclusion) rows.Remove(exclusion); break;
         }
         return Played("Gespeichert", new JsonObject { [area] = rows }.ToJsonString());
+    }
+
+    // ---- Reiter „Serverrollen“ ----
+    private async Task<AgentActionResult> ServiceActAsync(IReadOnlyDictionary<string, string> args)
+    {
+        if (ServerServices.Find(args.GetValueOrDefault("service")) is not { } service || service.Op(args.GetValueOrDefault("op")) is not { } op || !ServiceRules.TryRead(args.GetValueOrDefault("ids"), args.GetValueOrDefault("values"), out var ids, out var values)) return Missing();
+        if (JsonNode.Parse(await World.ReadAsync(agent, service.Kind) ?? "{}") is not JsonObject state) return Missing();
+        var (message, reply) = DemoServices.Act(service, op, ids, values, state, Now);
+        return op.Query ? new(true, message, reply.ToJsonString()) : Played(message, reply.ToJsonString());
+    }
+
+    private async Task<AgentActionResult> AntivirusAsync(string op, JsonObject data)
+    {
+        if (op == AvArea.Offline)
+        {
+            World.PowerOff(agent, true);
+            var asked = Now;
+            World.Later(TimeSpan.FromSeconds(60), () => World.EditAsync<AntivirusStateDto>(agent, AvArea.Area, s => s with { Scan = new("Microsoft Defender", AvArea.Offline, asked, null, Now, "Fertig, nichts gefunden.") }));
+            return Played("Das Gerät startet jetzt neu und prüft vor dem Start von Windows. Das dauert bis zu 15 Minuten.");
+        }
+        (List<DefenderResultDto>? Results, string Message, bool Ok) said = (null, "", false);
+        var json = await World.EditAsync<AntivirusStateDto>(agent, AvArea.Area, state =>
+        {
+            (var next, said.Results, said.Message, said.Ok) = DemoAntivirus.After(state, op, data, Now, (delay, change) => World.Later(delay, () => World.EditAsync(agent, AvArea.Area, change)));
+            return next;
+        });
+        if (json is null) return Missing();
+        if (!said.Ok) return Missing(said.Message);
+        var output = new JsonObject { [AvArea.Area] = JsonNode.Parse(json) };
+        if (said.Results is { } results)
+        {
+            output[AvArea.Results] = JsonSerializer.SerializeToNode(results, JsonSerializerOptions.Web);
+            output[DefenderExclusions.Area] = DemoAntivirus.Exclusions(JsonSerializer.Deserialize<AntivirusStateDto>(json, JsonSerializerOptions.Web)!, JsonNode.Parse(await World.ReadAsync(agent, DefenderExclusions.Area) ?? "[]") as JsonArray ?? []);
+        }
+        return Played(said.Message, output.ToJsonString());
     }
 
     // ---- Updates und Software ----
@@ -497,6 +651,34 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
         return Played(text, AgentActions.JobPrefix + job);
     }
 
+    /// <summary>Eigenes Paket: Danach steht das Programm mit seiner neuen Version in der Liste, oder es ist weg.</summary>
+    private AgentActionResult OwnPackage(IReadOnlyDictionary<string, string> args)
+    {
+        if (JsonSerializer.Deserialize<OwnPackageOrder>(args.GetValueOrDefault(OwnPackaging.OrderArg) ?? "null", OwnPackaging.Json) is not { } order) return Missing();
+        var uninstall = order.Action == InstallActions.Uninstall;
+        var (job, text) = World.Enqueue(agent, new(InstallId(), uninstall ? "appuninstall" : order.Action == InstallActions.Upgrade ? "appupgrade" : "appinstall", order.Name, order.Package, OwnPackaging.Manager, uninstall ? null : order.Version,
+            args.GetValueOrDefault("runAs") ?? "system", "queued", "", Now, null, null, null, Items: [order.Package]), async id =>
+        {
+            SoftwareDto? program = null;
+            if (!order.Unlisted)
+                await SoftwareAsync(list =>
+                {
+                    var there = ProgramMatch.Find(list, order.Match);
+                    if (uninstall) return [.. list.Where(s => s.Id != there?.Id)];
+                    program = there is null ? DemoInventory.OwnApp(order.Name, order.Version, Now) : there with { Version = order.Version };
+                    return [.. list.Where(s => s.Id != there?.Id), program];
+                });
+            InstallReportDto report = new(order.Action, order.Package, order.Name, OwnPackaging.Manager, true, Now, uninstall ? null : order.Version, 0, JobId: id, Program: program);
+            await World.WithServicesAsync(async s =>
+            {
+                var db = s.GetRequiredService<BastionDbContext>();
+                await Updates.InstallErrors.SaveAsync(db, agent, report, Now);
+                await s.GetRequiredService<Packages.PackageService>().ReportAsync(db, agent, report, CancellationToken.None);
+            });
+        });
+        return Played(text, AgentActions.JobPrefix + job);
+    }
+
     // ---- Benutzer, Gruppen, Admin-Konto ----
     internal static GroupReply Groups(DemoMachine m)
     {
@@ -573,11 +755,19 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
     }
 
     /// <summary>In der Demo stimmt der Benutzer dem Neustart nach kurzer Zeit zu.</summary>
-    private AgentActionResult PatchRestart()
+    private AgentActionResult PatchRestart(bool cancel, bool off)
     {
+        if (cancel) { World.Unask(agent); return new(true, "Die Rückfrage ist abgesagt."); }
         var job = InstallId();
-        World.Later(TimeSpan.FromSeconds(20), async () => { World.PowerOff(agent, true); await World.JobDoneAsync(agent, job, "Der Benutzer hat neu gestartet."); });
-        return new(true, "Der Benutzer wird gefragt.", AgentActions.JobPrefix + job);
+        var (alone, going) = (DemoLive.People(Machine).Count == 0, off ? "fährt herunter" : "startet neu");
+        World.Ask(agent, job);
+        World.Later(TimeSpan.FromSeconds(alone ? 5 : 20), async () =>
+        {
+            if (!World.Unask(agent, job)) return;
+            await World.JobDoneAsync(agent, job, alone ? $"Niemand war angemeldet, das Gerät {going}." : off ? "Der Benutzer hat das Herunterfahren bestätigt." : "Der Benutzer hat neu gestartet.");
+            World.PowerOff(agent, !off);
+        });
+        return new(true, alone ? $"Niemand ist angemeldet, das Gerät {going}." : "Der Benutzer wird gefragt.", AgentActions.JobPrefix + job);
     }
 
     private AgentActionResult Notice(string json)

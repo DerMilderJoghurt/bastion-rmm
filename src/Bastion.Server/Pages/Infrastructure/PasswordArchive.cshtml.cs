@@ -20,17 +20,17 @@ public sealed class PasswordArchiveModel(BastionDbContext db, UserAccess userAcc
     public async Task<IActionResult> OnGetAsync(CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        if (!access.HasAny(Permissions.DevicesView) || !access.HasAny(Permissions.AdminPasswordsView)) return Forbid();
+        if (!access.HasAny(Permissions.DevicesViewInventory) || !access.HasAny(Permissions.AdminPasswordsViewArchive)) return Forbid();
         var all = await db.AdminPasswords.AsNoTracking().Where(p => p.RemovedUtc != null).OrderByDescending(p => p.RemovedUtc).ThenBy(p => p.Hostname).ThenByDescending(p => p.CreatedUtc).ToListAsync(ct);
         var customers = await db.Customers.AsNoTracking().Select(c => new { c.Id, c.Name }).ToDictionaryAsync(c => c.Id, c => c.Name, ct);
         Rows = all.Select(p => (Entry: p, Customer: p.CustomerId is { } id && customers.ContainsKey(id) ? id : (Guid?)null)).Where(x => Allowed(access, x.Customer))
             .Select(x => new Row(x.Entry.Id, x.Entry.Hostname ?? "", x.Entry.SerialNumber, x.Customer is { } id ? customers[id] : x.Entry.CustomerName, x.Entry.SiteName, x.Entry.Account,
                 x.Entry.State switch { PasswordStates.Current => "Galt zuletzt", PasswordStates.Pending => "Wechsel war offen", _ => "Früheres" },
-                x.Entry.FromUtc, x.Entry.ToUtc, x.Entry.RemovedUtc!.Value, access.Has(Permissions.AdminPasswordsRotate, x.Customer))).ToList();
+                x.Entry.FromUtc, x.Entry.ToUtc, x.Entry.RemovedUtc!.Value, access.Has(Permissions.AdminPasswordsRotateDelete, x.Customer))).ToList();
         return Page();
     }
 
-    private static bool Allowed(EffectiveAccess access, Guid? customer) => access.Has(Permissions.DevicesView, customer) && access.Has(Permissions.AdminPasswordsView, customer);
+    private static bool Allowed(EffectiveAccess access, Guid? customer) => access.Has(Permissions.DevicesViewInventory, customer) && access.Has(Permissions.AdminPasswordsViewArchive, customer);
 
     public async Task<IActionResult> OnPostKeyAsync(Guid id, bool copy, string? reason, [FromServices] PasswordVault vault, [FromServices] PasswordRules rules, CancellationToken ct)
     {
@@ -50,7 +50,7 @@ public sealed class PasswordArchiveModel(BastionDbContext db, UserAccess userAcc
         var (row, customer) = await FindAsync(id, ct);
         var access = await userAccess.GetAsync(ct);
         if (row is null || !Allowed(access, customer)) return Missing();
-        if (!access.Has(Permissions.AdminPasswordsRotate, customer)) return Forbid();
+        if (!access.Has(Permissions.AdminPasswordsRotateDelete, customer)) return Forbid();
         db.AdminPasswords.Remove(row);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("adminpassword.delete", Target(row, customer), $"Archiv, {row.Account}", ct);

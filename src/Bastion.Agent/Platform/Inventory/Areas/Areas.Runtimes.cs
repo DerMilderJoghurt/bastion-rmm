@@ -282,6 +282,7 @@ internal static partial class Areas
     [SupportedOSPlatform("windows")]
     private static List<AreaRow> BatteryWindows()
     {
+        if (Actions.VendorUpdates.NoBattery()) return [];
         if (WindowsSystem.Query(WindowsSystem.Cim, "SELECT DeviceID FROM Win32_Battery", o => WindowsSystem.Text(o, "DeviceID")).Count == 0) return [];
         var file = Path.Combine(Path.GetTempPath(), $"bastion-akku-{Guid.NewGuid():N}.xml");
         try

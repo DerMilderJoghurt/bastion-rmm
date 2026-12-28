@@ -33,7 +33,7 @@ public sealed partial class DetailsModel
         {
             history,
             server = agent.EffectiveDeviceType == "Server",
-            inventory = tracker.IsConnected(id) && (await userAccess.GetAsync(ct)).Has(Permissions.DevicesInventory, agent.Site?.CustomerId),
+            inventory = tracker.IsConnected(id) && (await userAccess.GetAsync(ct)).Has(Permissions.DevicesInventoryFull, agent.Site?.CustomerId),
             issue = BitLockerIssue.Read(agent.BitLockerIssueJson) is { } issue ? new { kind = issue.Kind, text = issue.Sentence, at = issue.At } : null,
             minVersion = AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.BitLockerMinVersion) ? null : AgentFeatures.BitLockerMinVersion,
             controlMinVersion = AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.BitLockerControlMinVersion) ? null : AgentFeatures.BitLockerControlMinVersion,
@@ -57,7 +57,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostBitLockerActionAsync(Guid id, string op, string drive, bool full, bool test, int restarts, bool clear, [FromServices] BitLockerControl control, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.BitLockerManage, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, op switch { "encrypt" => Permissions.BitLockerManageEncrypt, "decrypt" => Permissions.BitLockerManageDecrypt, _ => Permissions.BitLockerManageSuspend }, track: false, ct);
         if (agent is null) return denied!;
         if (agent.OsPlatform != "windows" || op is not ("encrypt" or "suspend" or "resume" or "decrypt") || drive is not [>= 'A' and <= 'Z', ':'] || restarts is < 0 or > 15) return BadRequest();
         var details = $"Laufwerk {drive}";
@@ -85,12 +85,12 @@ public sealed partial class DetailsModel
         var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesView, track: false, ct);
         if (agent is null) return (null, denied);
         var access = await userAccess.GetAsync(ct);
-        return access.Has(Permissions.BitLockerView, agent.Site?.CustomerId) || access.Has(Permissions.BitLockerManage, agent.Site?.CustomerId) ? (agent, null) : (null, Forbid());
+        return access.Has(Permissions.BitLockerViewList, agent.Site?.CustomerId) || access.Has(Permissions.Any.BitLockerManage, agent.Site?.CustomerId) ? (agent, null) : (null, Forbid());
     }
 
     public async Task<IActionResult> OnPostBitLockerKeyAsync(Guid id, Guid key, bool copy, [FromServices] BitLockerKeys keys, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.BitLockerView, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.BitLockerViewKeys, track: false, ct);
         if (agent is null) return denied!;
         Response.Headers.CacheControl = "no-store";
         var row = await db.BitLockerKeys.AsNoTracking().FirstOrDefaultAsync(k => k.Id == key && k.AgentId == id, ct);
@@ -105,9 +105,9 @@ public sealed partial class DetailsModel
     /// <summary>Löscht einen früheren Schlüssel, den kein Laufwerk mehr hat (ab 0.68.8). Aktuelle kämen mit dem nächsten Inventar zurück.</summary>
     public async Task<IActionResult> OnPostBitLockerForgetAsync(Guid id, Guid key, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.BitLockerView, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.BitLockerViewList, track: false, ct);
         if (agent is null) return denied!;
-        if (!(await userAccess.GetAsync(ct)).Has(Permissions.BitLockerManage, agent.Site?.CustomerId)) return Forbid();
+        if (!(await userAccess.GetAsync(ct)).Has(Permissions.BitLockerManageForget, agent.Site?.CustomerId)) return Forbid();
         var row = await db.BitLockerKeys.FirstOrDefaultAsync(k => k.Id == key && k.AgentId == id, ct);
         if (row is null) return new JsonResult(new { ok = false, message = "Den Schlüssel gibt es nicht mehr." });
         if (row.Current) return new JsonResult(new { ok = false, message = "Das Laufwerk hat diesen Schlüssel noch, deshalb bleibt er gespeichert." });

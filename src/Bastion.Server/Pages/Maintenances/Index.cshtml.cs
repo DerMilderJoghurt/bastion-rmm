@@ -18,7 +18,7 @@ namespace Bastion.Server.Pages.Maintenances;
 /// Wartungen (ab 0.97.2, vorher nur das Fenster „Regelmäßige Wartungsfenster“): die Seite und alles, was der Reiter am Gerät und das Fenster „Wartungsmodus setzen“ davon brauchen.
 /// Beides zeichnet maintenances.js. Sehen darf ein Fenster, wer eins seiner Geräte sieht, ändern nur, wer alle in Wartung setzen darf.
 /// </summary>
-[RequirePermission(Permissions.DevicesView)]
+[RequirePermission(Permissions.DevicesViewMaintenance)]
 public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, MaintenanceService maintenance, ScheduleZones zones, AuditLog audit, TimeProvider time) : PageModel
 {
     public const int MaxDevices = 500;
@@ -80,11 +80,11 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Maint
     /// <param name="at">Nur Wartungen dieses Kunden, Standorts oder Geräts, zum Beispiel „customer:Id“.</param>
     public async Task<IActionResult> OnGetAsync([FromQuery(Name = "for")] string? at, CancellationToken ct)
     {
-        CanCreate = (await userAccess.GetAsync(ct)).HasAny(Permissions.DevicesMaintenance);
+        CanCreate = (await userAccess.GetAsync(ct)).HasAny(Permissions.Any.DevicesMaintenance);
         if (Split(at) is not ({ } kind, var id)) return Page();
-        if (await PlaceAsync(kind, id, Permissions.DevicesView, ct) is not { } p) return NotFound();
+        if (await PlaceAsync(kind, id, Permissions.DevicesViewMaintenance, ct) is not { } p) return NotFound();
         (Only, OnlyName, OnlyHref) = ($"{p.Kind}:{p.Id}", p.Name, p.Href);
-        CanCreate = (await userAccess.GetAsync(ct)).Has(Permissions.DevicesMaintenance, p.Customer);
+        CanCreate = (await userAccess.GetAsync(ct)).Has(Permissions.Any.DevicesMaintenance, p.Customer);
         return Page();
     }
 
@@ -104,13 +104,13 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Maint
     /// <summary>Was sich in einer neuen Wartung auswählen lässt, oder mit Ziel nur dessen Zeitzone.</summary>
     public async Task<IActionResult> OnGetOptionsAsync(string? kind, Guid id, CancellationToken ct)
     {
-        if (kind is not null) return await PlaceAsync(kind, id, Permissions.DevicesMaintenance, ct) is { } p ? new JsonResult(new { ok = true, zone = ScheduleZone.Name(p.Zone), now = Local(time.GetUtcNow(), p.Zone), name = new Raw(p.Name) }) : NotFound();
+        if (kind is not null) return await PlaceAsync(kind, id, Permissions.Any.DevicesMaintenance, ct) is { } p ? new JsonResult(new { ok = true, zone = ScheduleZone.Name(p.Zone), now = Local(time.GetUtcNow(), p.Zone), name = new Raw(p.Name) }) : NotFound();
         var access = await userAccess.GetAsync(ct);
-        if (!access.HasAny(Permissions.DevicesMaintenance)) return Forbid();
-        var allowed = access.CustomerIds(Permissions.DevicesMaintenance)?.ToList();
-        var customers = await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.DevicesMaintenance).OrderBy(c => c.Name).Select(c => new { c.Id, c.Name }).ToListAsync(ct);
+        if (!access.HasAny(Permissions.Any.DevicesMaintenance)) return Forbid();
+        var allowed = access.CustomerIds(Permissions.Any.DevicesMaintenance)?.ToList();
+        var customers = await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.Any.DevicesMaintenance).OrderBy(c => c.Name).Select(c => new { c.Id, c.Name }).ToListAsync(ct);
         var now = time.GetUtcNow();
-        var devices = await maintenance.DevicesAsync(db, UserAccess.FilterDevices(db.Agents, access, Permissions.DevicesMaintenance), db.NetworkDevices.Where(d => allowed == null || allowed.Contains(d.CustomerId)), ct);
+        var devices = await maintenance.DevicesAsync(db, UserAccess.FilterDevices(db.Agents, access, Permissions.Any.DevicesMaintenance), db.NetworkDevices.Where(d => allowed == null || allowed.Contains(d.CustomerId)), ct);
         return new JsonResult(new
         {
             ok = true,
@@ -155,14 +155,14 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Maint
         var devices = await maintenance.DevicesAsync(db, windows, ct);
         List<Guid> places = [.. windows.Select(w => w.SiteId).OfType<Guid>().Distinct()];
         var owners = await db.Sites.AsNoTracking().Where(s => places.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.CustomerId, ct);
-        var all = access.HasGlobal(Permissions.DevicesView);
+        var all = access.HasGlobal(Permissions.DevicesViewMaintenance);
         List<View> list = [];
         foreach (var w in windows)
         {
             var members = Plans.Members(w, devices).ToList();
-            var seen = all ? members : members.FindAll(d => access.Has(Permissions.DevicesView, d.Customer));
+            var seen = all ? members : members.FindAll(d => access.Has(Permissions.DevicesViewMaintenance, d.Customer));
             var customer = w.CustomerId ?? (w.SiteId is { } s && owners.TryGetValue(s, out var c) ? c : null);
-            if (all || seen.Count > 0 || customer is not null && access.Has(Permissions.DevicesView, customer)) list.Add(new(w, members, seen, maintenance.ZoneOf(w, devices), access));
+            if (all || seen.Count > 0 || customer is not null && access.Has(Permissions.DevicesViewMaintenance, customer)) list.Add(new(w, members, seen, maintenance.ZoneOf(w, devices), access));
         }
         return list;
     }
@@ -179,7 +179,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Maint
         Place? place = null;
         if (!string.IsNullOrEmpty(kind))
         {
-            if ((place = await PlaceAsync(kind, id, Permissions.DevicesView, ct)) is null) return null;
+            if ((place = await PlaceAsync(kind, id, Permissions.DevicesViewMaintenance, ct)) is null) return null;
             Guid? site = kind switch { "site" => id, "device" => await db.Agents.Where(a => a.Id == id).Select(a => a.SiteId).FirstOrDefaultAsync(ct), "network" => await db.NetworkDevices.Where(d => d.Id == id).Select(d => d.SiteId).FirstOrDefaultAsync(ct), _ => null };
             var customer = place.Customer;
             query = kind switch
@@ -206,15 +206,18 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Maint
     private static string? Shown(DateTimeOffset? at, TimeZoneInfo zone) => at is { } t && t != Plans.Forever ? TimeZoneInfo.ConvertTime(t, zone).ToString(Time, CultureInfo.InvariantCulture) : null;
 
     /// <summary>Ändern darf es nur, wer jedes Gerät darin in Wartung setzen darf. Fenster aus Zuweisungen ändert man dort.</summary>
-    private static bool MayEdit(View v) => v.Window.RuleId is null && (v.Window.CustomerId is { } c ? v.Access.Has(Permissions.DevicesMaintenance, c)
-        : v.Members.Count == 0 ? v.Access.HasGlobal(Permissions.DevicesMaintenance) : v.Members.TrueForAll(d => v.Access.Has(Permissions.DevicesMaintenance, d.Customer)));
+    private static bool May(View v, string right) => v.Window.RuleId is null && (v.Window.CustomerId is { } c ? v.Access.Has(right, c)
+        : v.Members.Count == 0 ? v.Access.HasGlobal(right) : v.Members.TrueForAll(d => v.Access.Has(right, d.Customer)));
+
+    /// <summary>Einmalige Wartungen sind der Wartungsmodus eines Geräts. Für wiederkehrende gibt es ein eigenes Recht (ab 0.107.0).</summary>
+    private static string RightFor(string kind) => kind == Plans.Once ? Permissions.DevicesMaintenanceSwitch : Permissions.DevicesMaintenanceEdit;
 
     /// <param name="own">Nur in der Liste eines Geräts. Dann zählt seine Uhr.</param>
     private Row RowOf(View v, Device? own, Dictionary<Guid, string> assignments)
     {
         var (w, now) = (v.Window, time.GetUtcNow());
         var zone = own?.Zone ?? v.Zone;
-        var (state, over, may) = (Plans.State(w, zone, now), Plans.Over(w, now), MayEdit(v));
+        var (state, over) = (Plans.State(w, zone, now), Plans.Over(w, now));
         var next = Plans.Next(w, zone, now);
         var slot = Plans.Running(w, zone, now) is { } running && w.Enabled && over is null ? running : !Plans.Repeats(w.Kind) && w.StartUtc is { } start ? new(start, over ?? w.EndUtc ?? Plans.Forever) : next is { } at ? new(at, at.AddMinutes(w.Minutes)) : (Plans.Slot?)null;
         var end = slot is { End: var e } && e != Plans.Forever ? e : (DateTimeOffset?)null;
@@ -224,7 +227,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Maint
             w.SiteId is null ? null : v.Seen.FirstOrDefault()?.SiteName, w.Kind, Plans.Label(Plans.Kinds, w.Kind), w.Origin, Plans.Label(Plans.Origins, w.Origin), Plans.Text(w), state, Plans.Label(Plans.States, state), Plans.Current(w, zone, now) is not null,
             Shown(next, zone), next?.ToUnixTimeSeconds(), Shown(slot?.Start, zone), slot?.Start.ToUnixTimeSeconds(), Shown(end, zone), end?.ToUnixTimeSeconds(), ScheduleZone.Name(zone), v.Seen.Count(d => w.Devices.Find(r => r.Device == d.Id) is not { LeftBy: not null }), !w.PauseChecks, w.Enabled,
             w.Days, w.Kind == Plans.Monthly ? w.MonthDay : null, Plans.Repeats(w.Kind) ? Plans.TimeText(w.StartMinute) : null, Plans.Repeats(w.Kind) ? w.Minutes : null, w.Kind == Plans.Once && w.StartUtc is { } f ? Local(f, zone) : null, w.Kind == Plans.Once && w.EndUtc is { } t ? Local(t, zone) : null,
-            may, may, w.RuleId is { } rule && assignments.TryGetValue(rule, out var assignment) ? assignment : null, w.CreatedBy, Shown(w.CreatedUtc, zone)!, own is null ? null : PartOf(v, own));
+            May(v, RightFor(w.Kind)), May(v, Permissions.DevicesMaintenanceDelete), w.RuleId is { } rule && assignments.TryGetValue(rule, out var assignment) ? assignment : null, w.CreatedBy, Shown(w.CreatedUtc, zone)!, own is null ? null : PartOf(v, own));
     }
 
     private Part PartOf(View v, Device d)
@@ -235,8 +238,8 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Maint
         var (state, label) = row?.LeftUtc is not null ? ("released", "Wartung vorbei") : over ? ("ended", "Beendet") : Plans.Current(w, d.Zone, now, default, row?.SkipUntilUtc) is not null ? ("active", "In Wartung")
             : !w.Enabled ? ("waiting", "Ausgeschaltet") : row?.SkipUntilUtc > now || w.SkipUntilUtc > now ? ("skipped", "Dieses Mal beendet") : ("waiting", Plans.Repeats(w.Kind) ? "Wiederkehrend" : "Geplant");
         var note = row?.LeftUtc is { } left ? $"Freigegeben am {TimeZoneInfo.ConvertTime(left, d.Zone):dd.MM.yyyy, HH:mm:ss} ({(row.LeftBy is null ? "Gerät wieder online" : $"entfernt von {row.LeftBy}")})" : null;
-        var may = v.Access.Has(Permissions.DevicesMaintenance, d.Customer);
-        var why = !may ? "Keine Berechtigung." : over ? "Die Wartung ist schon beendet." : Plans.Repeats(w.Kind) && v.Members.TrueForAll(m => m.Id == d.Id || w.Devices.Exists(r => r.Device == m.Id && r.LeftUtc is not null)) ? Last : null;
+        var may = v.Access.Has(Permissions.DevicesMaintenanceExempt, d.Customer);
+        var why = !may ? "Dafür fehlt dir das Recht." : over ? "Die Wartung ist schon beendet." : Plans.Repeats(w.Kind) && v.Members.TrueForAll(m => m.Id == d.Id || w.Devices.Exists(r => r.Device == m.Id && r.LeftUtc is not null)) ? Last : null;
         return new(d.Id, d.Network, d.Name, d.CustomerName, d.SiteName, d.Href, state, label, note, row?.LeftUtc is null && why is null, row?.LeftUtc is not null && may && !over, why);
     }
 
@@ -304,9 +307,10 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Maint
         MaintenanceWindowEntity w = new() { Enabled = true };
         List<Device> members;
         TimeZoneInfo zone;
+        var right = RightFor(TypeOf(type, days ?? 0));
         if (!string.IsNullOrEmpty(kind))
         {
-            if (await PlaceAsync(kind, id, Permissions.DevicesMaintenance, ct) is not { } p) return NotFound();
+            if (await PlaceAsync(kind, id, right, ct) is not { } p) return NotFound();
             zone = p.Zone;
             if (kind == "customer") w.CustomerId = id; else if (kind == "site") w.SiteId = id; else w.Devices.Add(new() { AgentId = kind == "device" ? id : null, NetworkDeviceId = kind == "network" ? id : null });
             members = kind is "customer" or "site" ? [] : await maintenance.DevicesAsync(db, [w], ct);
@@ -318,7 +322,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Maint
             if (ids.Count > MaxDevices) return Answer(false, $"Mehr als {MaxDevices} Geräte gehen nicht auf einmal.");
             var access = await userAccess.GetAsync(ct);
             members = await maintenance.DevicesAsync(db, db.Agents.Where(a => ids.Contains(a.Id)), db.NetworkDevices.Where(d => ids.Contains(d.Id)), ct);
-            if (members.Count != ids.Count || members.Exists(d => !access.Has(Permissions.DevicesMaintenance, d.Customer))) return NotFound();
+            if (members.Count != ids.Count || members.Exists(d => !access.Has(right, d.Customer))) return NotFound();
             w.Devices.AddRange(members.Select(d => new MaintenanceWindowDeviceEntity { AgentId = d.Network ? null : d.Id, NetworkDeviceId = d.Network ? d.Id : null }));
             zone = maintenance.ZoneOf(w, members);
         }
@@ -341,20 +345,23 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Maint
         => w.Kind == Plans.Once ? $"{Maintenance.Stamp(w.StartUtc!.Value, zone)} {(w.EndUtc is { } end ? "bis " + Maintenance.Stamp(end, zone) : "bis auf Weiteres")}" : Plans.Text(w);
 
     /// <summary>Fenster zum Ändern laden.</summary>
-    private async Task<(View? View, IActionResult? Denied)> EditAsync(Guid window, CancellationToken ct)
+    /// <param name="right">null = das Recht für diese Art von Wartung.</param>
+    private async Task<(View? View, IActionResult? Denied)> EditAsync(Guid window, string? right, CancellationToken ct)
     {
         if (await ViewAsync(window, ct, track: true) is not { } v) return (null, Answer(false, Gone));
         if (v.Window.RuleId is not null) return (null, Answer(false, "Dieses Fenster kommt aus einer Zuweisung und wird dort geändert."));
-        return MayEdit(v) ? (v, null) : (null, Forbid());
+        return May(v, right ?? RightFor(v.Window.Kind)) ? (v, null) : (null, Forbid());
     }
 
     /// <param name="type">Leer = bleibt.</param>
     /// <param name="enabled">Leer = bleibt.</param>
     public async Task<IActionResult> OnPostSaveAsync(Guid window, string? name, string? description, string? type, DateTime? from, DateTime? to, int? days, int? day, string? start, int? minutes, bool? onlyAlarms, bool? enabled, CancellationToken ct)
     {
-        var (v, denied) = await EditAsync(window, ct);
+        var (v, denied) = await EditAsync(window, null, ct);
         if (v is null) return denied!;
         var w = v.Window;
+        // Wer nur einmalige Wartungen darf, macht daraus keine wiederkehrende.
+        if (!string.IsNullOrEmpty(type) && type != w.Kind && !May(v, RightFor(type))) return Forbid();
         // Zeigt das Formular einen übersetzten Text und niemand ändert ihn, bleibt der ursprüngliche.
         if (name == Texts.Say(w.Name)) name = w.Name;
         if (description == Texts.Say(w.Description)) description = w.Description;
@@ -372,7 +379,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Maint
 
     public async Task<IActionResult> OnPostToggleAsync(Guid window, bool on, CancellationToken ct)
     {
-        var (v, denied) = await EditAsync(window, ct);
+        var (v, denied) = await EditAsync(window, null, ct);
         if (v is null) return denied!;
         (v.Window.Enabled, v.Window.SkipUntilUtc, v.Window.UpdatedUtc, v.Window.UpdatedBy) = (on, null, time.GetUtcNow(), By);
         await db.SaveChangesAsync(ct);
@@ -383,7 +390,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Maint
 
     public async Task<IActionResult> OnPostDeleteAsync(Guid window, CancellationToken ct)
     {
-        var (v, denied) = await EditAsync(window, ct);
+        var (v, denied) = await EditAsync(window, Permissions.DevicesMaintenanceDelete, ct);
         if (v is null) return denied!;
         db.MaintenanceWindows.Remove(v.Window);
         await db.SaveChangesAsync(ct);
@@ -401,7 +408,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Maint
     {
         if (await ViewAsync(window, ct, track: true) is not { } v) return Answer(false, Gone);
         if (v.Seen.Find(d => d.Id == device) is not { } d) return Answer(false, "Dieses Gerät gehört nicht zu dem Fenster.");
-        if (!v.Access.Has(Permissions.DevicesMaintenance, d.Customer)) return Forbid();
+        if (!v.Access.Has(Permissions.DevicesMaintenanceExempt, d.Customer)) return Forbid();
         var part = PartOf(v, d);
         if (leave ? !part.CanLeave : !part.CanJoin) return Answer(false, part.Why ?? (leave ? "Das Gerät ist schon herausgenommen." : "Das Gerät ist schon dabei."));
         if (leave) MaintenanceService.TakeOut(v.Window, d, v.Members, time.GetUtcNow(), By);

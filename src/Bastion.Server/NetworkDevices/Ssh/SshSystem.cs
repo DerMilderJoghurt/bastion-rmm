@@ -9,8 +9,9 @@ public sealed record SshFacts(string System, string? Model = null, string? Versi
 
 /// <summary>Ausgewertete Antwort eines Geräts, in derselben Form wie die Werte aus SNMP und von Geräten mit Agent.</summary>
 /// <param name="Interfaces">null = das Gerät nennt keine.</param>
+/// <param name="Vmware">Bei ESXi und vCenter alles, was auf ihrer Seite steht.</param>
 /// <param name="Router">Bei RouterOS alle gelesenen Menüs, siehe <see cref="MikroTik.RosCatalog"/>.</param>
-public sealed record SshReading(SshFacts Facts, SnmpSystemDto System, IReadOnlyList<SnmpInterfaceDto>? Interfaces, DeviceLoadDto? Load, IReadOnlyDictionary<string, List<Dictionary<string, string>>>? Router = null);
+public sealed record SshReading(SshFacts Facts, SnmpSystemDto System, IReadOnlyList<SnmpInterfaceDto>? Interfaces, DeviceLoadDto? Load, IReadOnlyDictionary<string, List<Dictionary<string, string>>>? Router = null, ServiceStateDto? Vmware = null);
 
 /// <summary>
 /// Weiß, welche Befehle ein Betriebssystem versteht und was ihre Ausgaben bedeuten (ab 0.83.0). Der Agent führt nur aus, darum braucht ein neuer Hersteller kein Agent-Update.

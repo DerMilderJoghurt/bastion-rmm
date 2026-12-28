@@ -1,0 +1,58 @@
+@page "/backups"
+@model BackupsModel
+@{
+    ViewData["Title"] = "Backups";
+    Microsoft.AspNetCore.Html.IHtmlContent Ico(string path) => new Microsoft.AspNetCore.Html.HtmlString($"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{path}\" /></svg>");
+}
+@Html.AntiForgeryToken()
+<div class="page-head">
+    <div>
+        <h1>Backups</h1>
+        <p class="summary">Alle Sicherungen aller Kunden, Fehlgeschlagenes steht oben</p>
+    </div>
+</div>
+<div class="bk" data-backup-page data-fresh="own" data-exempt="@(Model.CanExempt ? 1 : 0)" data-start="@(Model.CanStart ? 1 : 0)">
+    <div class="bk-tiles" role="group" aria-label="Nach Status filtern">
+        @foreach (var (key, cls, name) in new[] { ("bad", "bad", "Fehlgeschlagen"), ("old", "bad", "Zu alt"), ("warn", "warn", "Mit Warnung"), ("run", "info", "Läuft"), ("ok", "ok", "In Ordnung"), ("none", "outline", "Ohne Backup") })
+        {
+            <button type="button" class="card stat" data-bk-tile="@key" aria-pressed="false"><span class="badge @cls nowrap">@name</span><b>–</b><small></small></button>
+        }
+    </div>
+    <nav class="tabs bk-sub" aria-label="Ansicht">
+        <a href="/backups" data-bk-view="servers">Server <span class="count-badge" hidden></span></a>
+        <a href="/backups?view=jobs" data-bk-view="jobs">Jobs <span class="count-badge" hidden></span></a>
+        <a href="/backups?view=none" data-bk-view="none">Ohne Backup <span class="count-badge" hidden></span></a>
+        <span class="remote-spacer"></span>
+        <span class="status" data-bk-stand>Lade …</span>
+        <button type="button" class="button secondary small" data-bk-live disabled data-tip="Alle Geräte der Liste, die online sind, direkt abfragen">@Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5") Live abfragen</button>
+    </nav>
+    <section class="card bk-filter">
+        <input type="search" class="live-filter" data-bk-q data-no-dirty placeholder="Server, Kunde, Job oder Meldung suchen …" aria-label="Suchen" />
+        <select class="select" data-pick data-bk-f="customer" aria-label="Kunde"><option value="">Alle Kunden</option></select>
+        <select class="select" data-pick data-bk-f="program" aria-label="Programm"><option value="">Alle Programme</option></select>
+        <select class="select" data-pick data-bk-f="state" aria-label="Status"><option value="">Jeder Status</option><option value="bad">Fehlgeschlagen</option><option value="old">Zu alt</option><option value="warn">Mit Warnung</option><option value="run">Läuft</option><option value="ok">In Ordnung</option><option value="off">Ausgeschaltet</option></select>
+        <select class="select" data-bk-f="device" aria-label="Geräte"><option value="server">Nur Server</option><option value="">Server und PCs</option><option value="pc">Nur PCs</option></select>
+        <label class="check" data-bk-hidden hidden><input type="checkbox" /> Ausgeblendete zeigen</label>
+    </section>
+    <section class="card" data-bk-pane="servers">
+        <div class="table-scroll"><table class="devices live-table bk-table bk-servers" data-cols="backups-servers">
+            <thead><tr><th class="sel"></th><th>Server</th><th>Status</th><th>Programm</th><th>Jobs</th><th data-tip="Letzte gute Sicherung">Letzte gute</th><th data-filter="off" data-sort="off">Letzte 14 Tage</th><th>Was los ist</th><th class="live-actions" aria-label="Aktionen" data-filter="off" data-sort="off"></th></tr></thead>
+            <tbody></tbody>
+        </table></div>
+    </section>
+    <section class="card" data-bk-pane="jobs" hidden>
+        <div class="table-scroll"><table class="devices live-table bk-table" data-cols="backups-jobs"><thead></thead><tbody></tbody></table></div>
+    </section>
+    <div class="bk" data-bk-pane="none" hidden>
+        <section class="card">
+            <div class="table-scroll"><table class="devices live-table bk-table bk-missing" data-cols="backups-missing">
+                <thead><tr><th class="sel"></th><th>Server</th><th>Kunde</th><th>Warum</th><th>System</th><th>Letzter Kontakt</th><th class="live-actions" aria-label="Aktionen" data-filter="off" data-sort="off"></th></tr></thead>
+                <tbody></tbody>
+            </table></div>
+        </section>
+        <div class="notice info-box">VMs, die über ihren Host gesichert werden, stehen hier nicht. Server, die absichtlich kein Backup haben, kannst du mit „Braucht keins“ und einem Grund ausblenden.</div>
+    </div>
+</div>
+<script src="~/js/area-actions.js" asp-append-version="true"></script>
+<script src="~/js/backup-kit.js" asp-append-version="true"></script>
+<script src="~/js/backups.js" asp-append-version="true"></script>

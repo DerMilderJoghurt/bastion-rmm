@@ -12,7 +12,27 @@ public sealed class UserAdmin(BastionDbContext db, UserService users, UserAccess
 {
     public const string LastAdmin = "Nicht gespeichert: Danach hätte kein aktiver Benutzer mehr Vollzugriff.";
 
-    public async Task<bool> CanManageAsync(CancellationToken ct) => (await access.GetAsync(ct)).HasGlobal(Permissions.UsersManage);
+    /// <param name="right">Eines der Rechte unter „Benutzer“, zum Beispiel <see cref="Permissions.UsersManageEdit"/>.</param>
+    public async Task<bool> MayAsync(string right, CancellationToken ct) => (await access.GetAsync(ct)).HasGlobal(right);
+
+    /// <summary>
+    /// Warum sich dieses Konto nicht ändern lässt, null = es geht (ab 0.107.0). Wer keine Rollen verwalten darf, ändert nur Konten, die höchstens so viel dürfen wie er selbst.
+    /// Sonst wäre ein neues Passwort für einen Administrator ein Weg zum Vollzugriff.
+    /// </summary>
+    public async Task<string?> StrongerAsync(UserEntity user, CancellationToken ct)
+    {
+        var mine = await access.GetAsync(ct);
+        return IsSelf(user) || mine.HasGlobal(Permissions.UsersManageRoles) || mine.Covers(new(await UserAccess.LoadGrantsAsync(db, user.Id, ct))) ? null
+            : $"{user.Label} darf mehr als du. Dieses Konto kann nur ändern, wer Rollen und Rechte ändern darf.";
+    }
+
+    /// <summary>Warum sich diese Rolle nicht vergeben lässt, null = es geht (ab 0.107.0).</summary>
+    public async Task<string?> TooStrongAsync(Guid? role, CancellationToken ct)
+    {
+        var mine = await access.GetAsync(ct);
+        return role is not { } id || mine.HasGlobal(Permissions.UsersManageRoles) || mine.Covers(await UserAccess.RoleAsync(db, id, ct)) ? null
+            : "Diese Rolle darf mehr als du. Vergeben kann sie nur, wer Rollen und Rechte ändern darf.";
+    }
 
     private bool IsSelf(UserEntity user) => user.Id == access.UserId;
 
@@ -70,6 +90,7 @@ public sealed class UserAdmin(BastionDbContext db, UserService users, UserAccess
         var names = await db.Roles.AsNoTracking().Where(r => r.Id == roleId || r.Id == user.RoleId).ToDictionaryAsync(r => r.Id, r => r.Name, ct);
         if (roleId is { } wanted && !names.ContainsKey(wanted)) return "Diese Rolle gibt es nicht mehr.";
         if (user.RoleId == roleId) return null;
+        if (await TooStrongAsync(roleId, ct) is { } much) return much;
         string Name(Guid? id) => id is { } r ? names.GetValueOrDefault(r, "?") : "keine Rolle";
         var details = $"{Name(user.RoleId)} → {Name(roleId)}";
         user.RoleId = roleId;

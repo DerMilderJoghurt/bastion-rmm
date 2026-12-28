@@ -30,7 +30,7 @@
         bastionFresh.data('[data-cf-rows]', (d, e) => { if (e !== source) return; ({ rows, users } = d); grouped = rows.some(r => r.category); redraw(); });
         // Angefangene Werte als Entwurf (ab 0.70.4), Kennwörter nie.
         const open = () => [...editing].filter(([, e]) => !e.secret), typed = () => Object.fromEntries(open().map(([id, e]) => [id, e.get()]));
-        const draft = canEdit && window.bastionDraft?.({
+        const draft = !canEdit ? null : window.bastionDraft?.({
             key: `${location.pathname}#felder`, base: Object.fromEntries(rows.filter(r => r.type !== 'password').map(r => [r.id, r.own?.value ?? null])), before: table.closest('.table-scroll') || table,
             isDirty: () => open().some(([, e]) => e.get() !== e.before), read: typed,
             apply(d) { for (const r of rows) if (r.canSet && r.type !== 'password' && r.id in d) start(r, d[r.id]); },
@@ -44,7 +44,7 @@
                 method: 'POST', headers: { RequestVerificationToken: token(), Accept: 'application/json' }, body: new URLSearchParams(data),
             }).catch(() => null);
             if (!res) return { ok: false, message: 'Keine Verbindung zum Server.' };
-            return res.ok ? res.json() : { ok: false, message: res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
+            return res.ok ? res.json() : { ok: false, message: res.status === 403 ? window.bastionDenied() : `Fehler ${res.status}` };
         }
 
         function secret(at, targetId) {

@@ -38,6 +38,8 @@
             if (run) { const c = counts(run); meta.append(el('span', 'badge swu-run ' + (c.done < c.total ? 'info' : c.failed ? 'bad' : 'ok'), `${c.done} / ${c.total}`)); }
             b.append(meta);
             b.addEventListener('click', () => { state.selected = p.package; if (runs[p.package]) runs[p.package].hidden = false; checked.clear(); window.bastionFilter.url.write({}); save(); renderList(); renderMain(); });
+            window.bastionRowMenu(b, () => [{ label: 'Betroffene Geräte anzeigen', icon: 'M3 4h18v12H3zM8 20h8M12 16v4', run: () => b.click() },
+                { label: 'Name kopieren', icon: 'M9 9h11v11H9zM5 15H4V4h11v1', run: () => window.bastionDom.copy(p.name) }, { label: 'Paket-ID kopieren', icon: 'M9 9h11v11H9zM5 15H4V4h11v1', run: () => window.bastionDom.copy(p.id) }], p.name);
             list.append(b);
         }
         if (!rows.length) list.append(el('p', 'muted swu-none', programs.length ? 'Keine Treffer für diese Filter.' : 'Keine ausstehenden Software-Updates. Die Geräte suchen alle 12 Stunden und melden das Ergebnis gleich danach.'));
@@ -141,7 +143,7 @@
                     method: 'POST', headers: { RequestVerificationToken: token },
                     body: new URLSearchParams({ package: p.package, name: p.name, ids: ids.join(',') })
                 });
-                if (!r.ok) throw new Error(r.status === 403 ? 'Keine Berechtigung.' : `Fehler ${r.status}`);
+                if (!r.ok) throw new Error(r.status === 403 ? window.bastionDenied() : `Fehler ${r.status}`);
                 const res = await r.json();
                 if (res.denied) window.bastionToast(`${res.denied} ${res.denied === 1 ? 'Gerät' : 'Geräte'} übersprungen (keine Berechtigung).`, 'warn');
                 if (res.waiting) window.bastionToast(`${res.waiting} ${res.waiting === 1 ? 'Gerät ist' : 'Geräte sind'} offline, das Update ist dort vorgemerkt.`, 'info', 7000);

@@ -40,18 +40,22 @@
         }));
         return {
             reset() { page = 1; },
-            slice(items) {
-                const per = Number(select.value);
-                pages = Math.max(1, Math.ceil(items.length / per));
+            /** Seite, die gerade gilt, und wie viele Einträge sie hat. Für Listen, deren Seiten einzeln vom Server kommen (ab 0.99.0). */
+            get page() { return page; }, get size() { return Number(select.value); },
+            /** Zeigt Bereich und Knöpfe für so viele Einträge. Liefert, der wievielte Eintrag auf der Seite der erste ist. */
+            show(total) {
+                const per = Number(select.value), n = v => v.toLocaleString(window.bastionLang.numbers);
+                pages = Math.max(1, Math.ceil(total / per));
                 page = Math.min(Math.max(1, page), pages);
-                const from = (page - 1) * per, part = items.slice(from, from + per);
-                host.hidden = items.length <= Sizes[0];
-                host.querySelector('[data-range]').textContent = items.length ? `${from + 1}–${from + part.length} von ${items.length}` : '0 von 0';
+                const from = (page - 1) * per;
+                host.hidden = total <= Sizes[0];
+                host.querySelector('[data-range]').textContent = total ? `${n(from + 1)}–${n(Math.min(total, from + per))} von ${n(total)}` : '0 von 0';
                 host.querySelector('.pager-num').textContent = `${page} / ${pages}`;
                 host.querySelector('[data-go="first"]').disabled = host.querySelector('[data-go="prev"]').disabled = page <= 1;
                 host.querySelector('[data-go="last"]').disabled = host.querySelector('[data-go="next"]').disabled = page >= pages;
-                return part;
+                return from;
             },
+            slice(items) { const from = this.show(items.length); return items.slice(from, from + Number(select.value)); },
         };
     }
     // Fußzeile hinter ein Element setzen.

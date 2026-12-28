@@ -144,7 +144,7 @@ public sealed class McpSignInTests
     {
         var (a, b) = (Guid.NewGuid(), Guid.NewGuid());
         var full = new EffectiveAccess([(Permissions.FullAccess, null)]);
-        var role = new EffectiveAccess([(Permissions.DevicesView, null), (Permissions.CustomersView, a), (Permissions.CustomersView, b), (Permissions.ApiManage, null)]);
+        var role = new EffectiveAccess([(Permissions.DevicesView, null), (Permissions.CustomersView, a), (Permissions.CustomersView, b), (Permissions.ApiManageKeys, null)]);
         var user = new EffectiveAccess([(Permissions.DevicesView, a), (Permissions.CustomersView, b), (Permissions.UsersView, null)]);
         foreach (var both in new[] { role.Within(user), user.Within(role) })
         {
@@ -153,7 +153,7 @@ public sealed class McpSignInTests
             Assert.False(both.HasGlobal(Permissions.DevicesView));
             Assert.Equal([b], both.CustomerIds(Permissions.CustomersView)!);
             Assert.False(both.HasAny(Permissions.UsersView));
-            Assert.False(both.HasAny(Permissions.ApiManage));
+            Assert.False(both.HasAny(Permissions.ApiManageKeys));
             Assert.True(role.Covers(both) && user.Covers(both));
         }
         Assert.Same(user, full.Within(user));

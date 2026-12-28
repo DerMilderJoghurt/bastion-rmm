@@ -111,6 +111,7 @@ public sealed record GpuDto(string Name, string? Driver, long? MemoryBytes);
 /// <param name="PackageTool">Chocolatey mit den Paketquellen aus Bastion (ab Agent 0.70.0), null = keine Quelle gilt.</param>
 /// <param name="Wsus">Windows holt seine Updates von einem WSUS (ab Agent 0.94.0), null = älterer Agent oder kein Windows.</param>
 /// <param name="OptionalUpdates">Optionale Windows-Updates (ab Agent 0.94.4). Sie stehen getrennt, damit nichts sie als ausstehend zählt.</param>
+/// <param name="Roles">Dienste aus <see cref="ServerServices"/>, die es auf dem Gerät gibt (ab Agent 0.98.0), null = älterer Agent.</param>
 /// <param name="UpdatesHeld">Bastion hat die automatischen Updates von Windows ausgeschaltet (ab Agent 0.94.0), null = älterer Agent oder kein Windows.</param>
 public sealed record AgentHealthDto(
     string? WindowsUpdate,
@@ -136,7 +137,8 @@ public sealed record AgentHealthDto(
     PackageToolDto? PackageTool = null,
     bool? UpdatesHeld = null,
     bool? Wsus = null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<UpdateDto>? OptionalUpdates = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<UpdateDto>? OptionalUpdates = null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Roles = null);
 
 /// <summary>Virenschutz und Verschlüsselung (nur Windows; ab Agent 0.54.0).</summary>
 /// <param name="BitLocker">BitLocker schützt das Systemlaufwerk; null = unbekannt.</param>
@@ -427,17 +429,24 @@ public static class AgentActions
     public const string SystemList = "sys.list", SystemSecurity = "sys.security", SystemNetwork = "sys.network", SystemPorts = "sys.ports", SystemShares = "sys.shares", SystemPrinters = "sys.printers",
         SystemDrivers = "sys.drivers", SystemCertificates = "sys.certs", SystemEvents = "sys.events";
     /// <summary>Bereiche mit eigener Form, dazu alle aus <see cref="SystemAreas"/> (ab 0.79.0).</summary>
-    public static readonly IReadOnlyList<string> SystemKinds = [SystemSecurity, SystemNetwork, SystemPorts, SystemShares, SystemPrinters, SystemDrivers, SystemCertificates, SystemEvents, .. SystemAreas.All.Select(a => a.Kind)];
+    public static readonly IReadOnlyList<string> SystemKinds = [SystemSecurity, SystemNetwork, SystemPorts, SystemShares, SystemPrinters, SystemDrivers, SystemCertificates, SystemEvents, AvArea.Area, .. SystemAreas.All.Select(a => a.Kind)];
     /// <summary>
     /// Etwas in einem Bereich des Reiters „System“ ändern (ab 0.79.0): Args area (Art des Bereichs), op und data (JSON, je nach Bereich).
     /// Output ist bei einer Abfrage die Antwort, nach einer Änderung der neue Stand des Bereichs wie bei <see cref="SystemList"/>.
     /// </summary>
     public const string SystemAction = "sys.action";
+    /// <summary>Dienst im Reiter „Serverrollen“ neu lesen (ab Agent 0.98.0): Args service (<see cref="ServerService.Key"/>). Output: <see cref="ServiceStateDto"/>.</summary>
+    public const string RoleList = "srv.list";
+    /// <summary>
+    /// Etwas an einem Dienst abfragen oder ändern (ab Agent 0.98.0): Args service, op (<see cref="ServiceOp.Key"/>), ids (JSON-Liste) und values (JSON-Objekt).
+    /// Output: <see cref="ServiceReplyDto"/>.
+    /// </summary>
+    public const string RoleAction = "srv.action";
     /// <summary>Überschrift eines Bereichs im Reiter „System“, null = gehört nicht dazu.</summary>
     public static string? SystemTitle(string kind) => kind switch
     {
         SystemSecurity => "Sicherheit", SystemNetwork => "Netzwerk", SystemPorts => "Offene Ports", SystemShares => "Freigaben", SystemPrinters => "Drucker", SystemDrivers => "Treiber",
-        SystemCertificates => "Zertifikate", SystemEvents => "Fehler und Warnungen", _ => SystemAreas.Find(kind)?.Title,
+        SystemCertificates => "Zertifikate", SystemEvents => "Fehler und Warnungen", AvArea.Area => "Virenscanner", _ => SystemAreas.Find(kind)?.Title,
     };
     /// <summary>Einzelheiten aller VMs, Gäste oder Container (ab 0.78.0): JSON, Kennung → Einzelheiten.</summary>
     public const string HyperVDetails = "hv.details", ProxmoxDetails = "pve.details", ProxmoxAllSnapshots = "pve.snaps", DockerDetails = "docker.details";
@@ -493,6 +502,8 @@ public static class AgentActions
     public const string Updates = "updates.list";
     /// <summary>Updates steuern: Args op (scan, install; unter Windows auch appscan, appinstall, appupgrade, appuninstall mit id "winget:…", wingetinstall, sourceinstall), ids (durch Komma getrennt, leer = alle verfügbaren).</summary>
     public const string UpdateAction = "updates.action";
+    /// <summary>Eigenes Paket installieren, aktualisieren oder deinstallieren (ab Agent 0.98.0), siehe <see cref="OwnPackageOrder"/>.</summary>
+    public const string OwnPackage = "packages.own";
     /// <summary>
     /// Vorgaben aus dem Patchmanagement (nur Windows, ab Agent 0.94.0): Args hold (1 = automatische Updates von Windows aus, 0 = so wie vorher) und
     /// blocked (gesperrte Updates, durch Komma getrennt). Der Agent merkt sich beides.
@@ -510,6 +521,26 @@ public static class AgentActions
     public const string AppSearch = "apps.search";
     /// <summary>Verfügbare Versionen eines Pakets (ab 0.23.0). Args: manager, id.</summary>
     public const string AppVersions = "apps.versions";
+    /// <summary>
+    /// Paketlisten der eingerichteten Repositorys (nur APT und DNF, ab Agent 0.96.0). Ohne Args: JSON-Liste von <see cref="PackageFeedDto"/>. Mit feed (deren Id): alle Pakete daraus,
+    /// ein Paket je Zeile, die Spalten Name, Versionen (neueste zuerst, durch Leerzeichen getrennt) und Beschreibung mit Tabulator getrennt, das Ganze gepackt (<see cref="Packed"/>).
+    /// </summary>
+    public const string AppCatalog = "apps.catalog";
+
+    /// <summary>
+    /// Active Directory, Gruppenrichtlinien und Entra Connect lesen (ab Agent 0.98.0): Args op. state (kind aus <see cref="AdKinds"/>), detail (id, Output
+    /// <see cref="AdDetailDto"/>) und policy (id, Output <see cref="GpoContentDto"/>). Den Baum packt der Agent mit <see cref="Packed"/>.
+    /// </summary>
+    public const string AdRead = "ad.read";
+    /// <summary>
+    /// Verzeichnis ändern (ab Agent 0.98.0): Args op aus <see cref="AdOps"/>, ids (durch Komma getrennt), data (JSON <see cref="AdChangeDto"/>), password und admin (1 = darf auch Admin-Konten).
+    /// Output: JSON-Liste von <see cref="AdChangedDto"/>. Kennwort und Angaben gehören nie ins Log.
+    /// </summary>
+    public const string AdAction = "ad.action";
+    /// <summary>Entra Connect steuern (ab Agent 0.98.0): Args op aus <see cref="EntraOps"/>.</summary>
+    public const string EntraAction = "entra.action";
+    /// <summary>Gruppenrichtlinien auf dem Gerät neu laden, wie gpupdate (ab Agent 0.98.0). Keine Args.</summary>
+    public const string GpoRefresh = "gpo.refresh";
 
     /// <summary>Docker-Container. Output: JSON-Liste von <see cref="ContainerDto"/>.</summary>
     public const string DockerList = "docker.list";
@@ -704,6 +735,14 @@ public sealed record AppVersionDto(string Name, string Id, string Version, strin
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Origin = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? Classic = null);
 
+/// <summary>Ein Repository von APT oder DNF, so wie es am Gerät eingerichtet ist (ab Agent 0.96.0).</summary>
+/// <param name="Id">Auf Geräten mit demselben Repository gleich, zum Beispiel „apt|Ubuntu|noble|main“.</param>
+/// <param name="Label">Für die Oberfläche: „Ubuntu noble/main“ oder „apt.postgresql.org“.</param>
+/// <param name="System">Betriebssystem des Geräts, zum Beispiel „Ubuntu 24.04“.</param>
+/// <param name="Foreign">Repository eines Herstellers, nicht der Distribution.</param>
+/// <param name="Stamp">Ändert sich, sobald es neue Pakete gibt.</param>
+public sealed record PackageFeedDto(string Id, string Label, string System, bool Foreign, string Stamp);
+
 /// <summary>Flatpak am Gerät (ab Agent 0.78.0): eingerichtete Quellen für alle Benutzer und die Benutzer, für die sich einzeln installieren lässt.</summary>
 public sealed record FlatpakDto(IReadOnlyList<string> Remotes, IReadOnlyList<string> Users);
 
@@ -834,6 +873,8 @@ public static class InterfaceSections
     public const string Device = "device", Hardware = "hardware", Software = "software", Search = "search", Tools = "tools", Updates = "updates", Remote = "remote", Vpn = "vpn";
     /// <summary>Gehört zur Regel für den Chat, nicht zum Agent-Fenster (ab 0.70.0).</summary>
     public const string Chat = "chat";
+    /// <summary>Freigegebene Programme zum Selbstinstallieren (ab Agent 0.96.0). Erscheint von selbst, sobald eine Konfiguration am Gerät etwas im Kiosk anbietet.</summary>
+    public const string Kiosk = "kiosk";
     public static readonly IReadOnlyList<string> All = [Device, Hardware, Software, Search, Tools, Updates, Remote, Vpn];
 }
 
@@ -849,6 +890,27 @@ public static class InterfaceSections
 public sealed record AgentInterfaceDto(bool Enabled, IReadOnlyList<string> Sections, bool UserUpdates, string Company = "", string Color = "",
     string? Logo = null, string? PublicIp = null, IReadOnlyList<string>? QuietReboots = null, bool Pinned = false, bool Desktop = false, bool StartMenu = false,
     string? Title = null, string? Subtitle = null, string? IconDark = null, string? IconLight = null);
+
+/// <summary>Ein Programm im Kiosk (ab Agent 0.96.0).</summary>
+/// <param name="Id">„winget:Mozilla.Firefox“.</param>
+/// <param name="Source">Name der Paketquelle für die Anzeige, zum Beispiel „WinGet“.</param>
+/// <param name="Installed">Installierte Version, null = nicht installiert.</param>
+/// <param name="Version">Version, die der Kiosk installiert, null = nicht bekannt.</param>
+/// <param name="State">Siehe <see cref="KioskStates"/>.</param>
+/// <param name="Message">Was zuletzt schiefging, in Worten.</param>
+public sealed record KioskItemDto(string Id, string Name, string Source, string? Installed, string? Version, string State, string? Message = null);
+
+/// <param name="Name">Name der Konfiguration, er steht als Überschrift im Kiosk.</param>
+/// <param name="Remove">Benutzer dürfen die Programme auch deinstallieren.</param>
+public sealed record KioskGroupDto(Guid Id, string Name, bool Remove, IReadOnlyList<KioskItemDto> Items);
+
+public static class KioskStates
+{
+    /// <summary>Nicht installiert, aktuell, es gibt ein Update, wartet, läuft, fertig nach einem Neustart oder von der IT gesperrt.</summary>
+    public const string None = "none", Current = "current", Update = "update", Waiting = "waiting", Running = "running", Reboot = "reboot", Blocked = "blocked";
+    /// <summary>Was ein Benutzer auslösen kann.</summary>
+    public const string Install = "install", Upgrade = "upgrade", Uninstall = "uninstall";
+}
 
 /// <summary>Was jemand im Agent-Fenster auslösen kann.</summary>
 public static class InterfaceActions

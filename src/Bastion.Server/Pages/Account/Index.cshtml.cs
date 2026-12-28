@@ -67,7 +67,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
         var changed = new List<string>();
         if (Me.PageSize != PageSizes.Clean(PageSize)) changed.Add($"{PageSizes.Clean(PageSize)} Einträge pro Seite");
         if (Me.LongTables != LongTables) changed.Add(LongTables ? "Tabellen in voller Länge" : "Tabellen bis zum Bildschirmrand");
-        if (Me.OneRowTabs != OneRowTabs) changed.Add(OneRowTabs ? "Reiter in einer Zeile: an" : "Reiter in einer Zeile: aus");
+        if (Me.OneRowTabs != OneRowTabs) changed.Add(OneRowTabs ? "Alle Reiter anzeigen: an" : "Alle Reiter anzeigen: aus");
         if (Me.QuietRuns == RunNotices) changed.Add(RunNotices ? "Meldung nach Checks von Hand: an" : "Meldung nach Checks von Hand: aus");
         (Me.PageSize, Me.LongTables, Me.OneRowTabs, Me.QuietRuns) = (PageSizes.Clean(PageSize), LongTables, OneRowTabs, !RunNotices);
         await db.SaveChangesAsync(ct);

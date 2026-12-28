@@ -1,0 +1,46 @@
+@page "/settings/package-catalogs"
+@using Bastion.Server.Packages
+@model Bastion.Server.Pages.Settings.PackageCatalogsModel
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "Paketkataloge";
+    const string again = "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    string At(DateTimeOffset? t) => t is { } x ? x.ToLocalTime().ToString("dd.MM.yyyy HH:mm") : "–";
+    var soon = DateTimeOffset.UtcNow.AddMinutes(5);
+}
+@if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
+<div class="page-head set-head"><div><h1>Paketkataloge</h1><p>Wie oft Bastion nachsieht, welche Programme und Versionen es gibt.</p></div>
+    <div class="head-actions"><button type="button" class="button secondary" data-need="@Permissions.SettingsCatalogsLoad" data-pcat-load="">@Html.Raw(Ico(again))Alle jetzt laden</button></div></div>
+
+<form method="post" asp-page-handler="Plan" class="set-form" data-draft="paketkataloge">
+    <section class="card set-sec">
+        <header><div><h2>Abruf</h2><span class="explain"><p>Der Katalog ist die Liste, die du im <a href="/patch-management/packages">Patchmanagement</a> durchsuchst. Welche Updates ein Gerät braucht, meldet es unabhängig davon selbst.</p>
+            <p>WinGet und Homebrew holt der Server direkt beim Hersteller, Angaben über deine Geräte gehen dabei nicht nach außen. Ist dort nichts Neues, lädt er auch nichts herunter.</p>
+            <p>Die Listen von APT und DNF kommen von deinen Linux-Geräten, denn dort stehen auch eigene Paketquellen. Ab Agent 0.103.1 frischt das Gerät sie vorher auf.</p>
+            <p>Weitere Paketquellen haben keinen Katalog, dort sucht Bastion direkt über ein Gerät.</p></span><p>Gerade ist etwas Neues erschienen? Mit „Jetzt laden“ holst du einen Katalog jederzeit sofort.</p></div></header>
+        @foreach (var r in Model.Rows)
+        {
+            <label class="limit-row"><span><strong>@r.Label</strong><span class="muted fine">@r.From</span></span>
+                <select name="@r.Key" data-duration="hours" data-min="1" data-max="@CatalogPlan.MaxHours" data-value="@r.Hours" data-standard="@CatalogPlan.Default">@foreach (var h in CatalogPlan.Choices) { <option value="@h" selected="@(h == r.Hours)">@CatalogPlan.Text(h)</option> }</select></label>
+        }
+    </section>
+</form>
+<section class="card set-list" data-pcat data-busy="@(Model.Rows.Any(r => r.Busy) ? "1" : "")">
+    <header><div><h2>Stand</h2></div></header>
+    <div class="table-scroll" data-no-fit>
+        <table class="devices" data-cols="set-catalogs"><thead><tr><th>Katalog</th><th>Pakete</th><th>Zuletzt geladen</th><th>Nächster Abruf</th><th>Zustand</th><th data-filter="off">Aktionen</th></tr></thead><tbody>
+            @foreach (var r in Model.Rows)
+            {
+                <tr data-fresh-key="@r.Key"><td><strong>@r.Label</strong></td>
+                    <td data-sort="@r.Count">@Numbers.Here(r.Count)@if (r.Repositories > 0) { <span class="inf-below">@(r.Repositories == 1 ? "aus 1 Paketquelle" : $"aus {r.Repositories} Paketquellen")</span> }</td>
+                    <td data-sort="@(r.Checked?.ToUnixTimeSeconds() ?? 0)">@At(r.Checked)</td>
+                    <td data-sort="@(r.Next?.ToUnixTimeSeconds() ?? 0)">@(r.Hours == 0 ? "Nur von Hand" : r.Next is null ? "–" : r.Next < soon ? "In wenigen Minuten" : At(r.Next))</td>
+                    <td data-filter="@r.State"><span class="badge @r.Badge">@r.State</span>@if (r.Hint is not null) { <span class="inf-below">@r.Hint</span> }</td>
+                    <td class="nowrap"><button type="button" class="button secondary small" data-need="@Permissions.SettingsCatalogsLoad" data-pcat-load="@r.Key" disabled="@r.Busy">Jetzt laden</button></td></tr>
+            }
+        </tbody></table>
+    </div>
+</section>
+@Html.AntiForgeryToken()
+<script src="~/js/package-catalogs.js" asp-append-version="true"></script>

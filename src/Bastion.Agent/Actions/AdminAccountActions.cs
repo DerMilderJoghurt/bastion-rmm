@@ -182,7 +182,7 @@ public sealed class AdminAccountActions(IOptions<AgentOptions> options, AdminAcc
         return lines is ["missing"] ? new(AdminAccountStates.Missing) : lines.Length > 0 ? new(AdminAccountStates.InUse, Message: string.Join(", ", lines.Take(5)) + (lines.Length > 5 ? " …" : "")) : null;
     }
 
-    private const string WindowsSet = """
+    private const string WindowsSet = LocalUserActions.NeedsPassword + """
         $name = $env:BASTION_ARG_NAME
         $pw = ConvertTo-SecureString $env:BASTION_ARG_PASSWORD -AsPlainText -Force
         $user = Get-LocalUser -Name $name -ErrorAction SilentlyContinue
@@ -198,6 +198,7 @@ public sealed class AdminAccountActions(IOptions<AgentOptions> options, AdminAcc
             try { Add-LocalGroupMember -Group $group -Member $name }
             catch { if ($_.FullyQualifiedErrorId -notlike 'MemberExists*') { throw } }
         }
+        try { Set-NeedsPassword $name } catch { throw "Das Kennwort ist gesetzt, Windows erlaubt dem Konto aber weiter ein leeres: $($_.Exception.Message)" }
         """;
 
     private static async Task<(bool Changed, string? Error)> WindowsAsync(string account, bool own, string password)

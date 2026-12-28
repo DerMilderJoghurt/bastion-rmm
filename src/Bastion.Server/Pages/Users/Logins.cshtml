@@ -14,7 +14,7 @@
     <div><h1>Anmeldungen</h1><p>Wer sich wann und von wo angemeldet oder es versucht hat@(Model.OnlyName is { } name ? $", nur {name}" : "")</p></div>
     <div class="head-actions">
         @if (Model.OnlyUser is not null) { <a class="button secondary" href="/settings/users/logins">Alle Benutzer zeigen</a> }
-        @if (Model.CanManage && Model.OpenCount > 0) { <form method="post" asp-page-handler="Seen" asp-route-tab="@Model.Tab" asp-route-user="@Model.OnlyUser" data-no-draft><button type="submit" class="button">@Ico("M4 12l5 5L20 6") Alle bestätigen</button></form> }
+        @if (Model.CanSee && Model.OpenCount > 0) { <form method="post" asp-page-handler="Seen" asp-route-tab="@Model.Tab" asp-route-user="@Model.OnlyUser" data-no-draft><button type="submit" class="button">@Ico("M4 12l5 5L20 6") Alle bestätigen</button></form> }
     </div>
     <partial name="_UserTabs" model="@("logins")" />
 </div>
@@ -29,24 +29,24 @@ else
 {
     <section class="card dev-table-card">
         <div class="table-scroll"><table class="devices act-fixed" data-cols="logins" data-paged="logins" data-logins>
-            <thead><tr>@if (Model.CanManage) { <th class="sel"></th> }<th>Zeit</th><th>Benutzer</th><th>Ergebnis</th><th>IP-Adresse</th><th>Land</th><th>Browser</th>@if (Model.CanManage || Model.CanBlock) { <th data-filter="off"></th> }</tr></thead>
+            <thead><tr>@if (Model.CanSee || Model.CanDelete) { <th class="sel"></th> }<th>Zeit</th><th>Benutzer</th><th>Ergebnis</th><th>IP-Adresse</th><th>Land</th><th>Browser</th>@if (Model.CanSee || Model.CanDelete || Model.CanBlock) { <th data-filter="off"></th> }</tr></thead>
             <tbody>
             @foreach (var r in Model.Rows)
             {
                 var blocked = Model.BlockedIps.Contains(r.Ip);
                 <tr data-id="@r.Id" data-open="@(r.Seen ? null : "1")" data-name="@($"{r.AtUtc.ToLocalTime():dd.MM. HH:mm} · {(r.UserName.Length > 0 ? r.UserName : r.Ip)}")">
-                    @if (Model.CanManage) { <td class="sel"></td> }
+                    @if (Model.CanSee || Model.CanDelete) { <td class="sel"></td> }
                     <td class="nowrap" data-sort="@r.AtUtc.ToUnixTimeSeconds()">@r.AtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")</td>
-                    <td>@if (r.UserId is { } id) { <a href="/settings/users/@id">@Data(r.UserName)</a> } else { @Data(r.UserName.Length > 0 ? r.UserName : "–") }</td>
+                    <td>@if (r.UserId is { } id) { <a data-link-need="@Bastion.Server.Users.Permissions.UsersView" href="/settings/users/@id">@Data(r.UserName)</a> } else { @Data(r.UserName.Length > 0 ? r.UserName : "–") }</td>
                     <td data-filter="@LoginLog.Label(r.Result)"><span class="badge @LoginLog.Badge(r.Result)">@LoginLog.Label(r.Result)</span>@if (!r.Seen) { <span class="badge outline" data-tip="Noch nicht bestätigt">Offen</span> }<div class="muted fine">@r.Details</div></td>
                     <td class="mono nowrap">@Data(r.Ip)@if (blocked) { <div><span class="badge warn">Gesperrt</span></div> }</td>
                     <td>@Data(r.Place.Length > 0 ? r.Place : "–")</td><td>@r.Browser</td>
-                    @if (Model.CanManage || Model.CanBlock)
+                    @if (Model.CanSee || Model.CanDelete || Model.CanBlock)
                     {
                         <td class="live-actions">
-                            @if (Model.CanManage && !r.Seen) { <form method="post" asp-page-handler="Seen" asp-route-tab="@Model.Tab" asp-route-user="@Model.OnlyUser" class="inline-form" data-no-draft><input type="hidden" name="ids" value="@r.Id" /><button type="submit" class="icon-button" aria-label="Bestätigen" data-tip="Bestätigen">@Ico("M4 12l5 5L20 6")</button></form> }
+                            @if (Model.CanSee && !r.Seen) { <form method="post" asp-page-handler="Seen" asp-route-tab="@Model.Tab" asp-route-user="@Model.OnlyUser" class="inline-form" data-no-draft><input type="hidden" name="ids" value="@r.Id" /><button type="submit" class="icon-button" aria-label="Bestätigen" data-tip="Bestätigen">@Ico("M4 12l5 5L20 6")</button></form> }
                             @if (Model.CanBlock && r.Ip.Length > 0 && !blocked) { <button type="button" class="icon-button" data-block-ip="@r.Ip" aria-label="Adresse sperren" data-tip="Adresse sperren">@Ico("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM5.7 5.7l12.6 12.6")</button> }
-                            @if (Model.CanManage) { <form method="post" asp-page-handler="Delete" asp-route-tab="@Model.Tab" asp-route-user="@Model.OnlyUser" class="inline-form" data-delete data-ask="Diesen Eintrag löschen? Im Activity Feed bleibt die Anmeldung stehen."><input type="hidden" name="id" value="@r.Id" /><button type="submit" class="icon-button danger" aria-label="Löschen" data-tip="Löschen">@Ico("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13")</button></form> }
+                            @if (Model.CanDelete) { <form method="post" asp-page-handler="Delete" asp-route-tab="@Model.Tab" asp-route-user="@Model.OnlyUser" class="inline-form" data-delete data-ask="Diesen Eintrag löschen? Im Activity Feed bleibt die Anmeldung stehen."><input type="hidden" name="id" value="@r.Id" /><button type="submit" class="icon-button danger" aria-label="Löschen" data-tip="Löschen">@Ico("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13")</button></form> }
                         </td>
                     }
                 </tr>
@@ -54,9 +54,9 @@ else
             </tbody>
         </table></div>
     </section>
-    @if (Model.Rows.Count >= LoginLog.MaxRows) { <p class="muted fine">Hier stehen die neuesten @Numbers.Here(LoginLog.MaxRows) Einträge. Ältere findest du im <a href="/audit">Activity Feed</a>.</p> }
+    @if (Model.Rows.Count >= LoginLog.MaxRows) { <p class="muted fine">Hier stehen die neuesten @Numbers.Here(LoginLog.MaxRows) Einträge. Ältere findest du im <a data-link-need="@Bastion.Server.Users.Permissions.AuditView" href="/audit">Activity Feed</a>.</p> }
 }
-<p class="muted fine">Unbestätigte Fehlversuche zeigt die Zahl neben „Einstellungen“ in der Seitenleiste. Wie lange Einträge bleiben, stellst du unter <a href="/settings/data">Daten &amp; Aufbewahrung</a> ein.</p>
+<p class="muted fine">Unbestätigte Fehlversuche zeigt die Zahl neben „Einstellungen“ in der Seitenleiste. Wie lange Einträge bleiben, stellst du unter <a data-link-need="@Bastion.Server.Users.Permissions.SettingsDataView" href="/settings/data">Daten &amp; Aufbewahrung</a> ein.</p>
 @if (Model.CanBlock)
 {
     <dialog class="modal" data-block-dialog aria-labelledby="block-title">

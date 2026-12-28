@@ -25,6 +25,12 @@ public partial class LanguageTests
     // ---- Mitgelieferte Datei ----
 
     /// <summary>Steht ein Text zweimal in der Sprachdatei, gewinnt still der letzte.</summary>
+    /// <summary>Was in beiden Sprachen gleich heißt, darf kein Muster verändern.</summary>
+    [Theory]
+    [InlineData("SQL Server")]
+    [InlineData("Active Directory")]
+    public void Names_stay_as_they_are(string name) => Assert.Equal(name, English.Say(name));
+
     [Fact]
     public void Kein_Text_steht_doppelt_in_der_Sprachdatei()
     {
@@ -125,6 +131,16 @@ public partial class LanguageTests
     [Fact]
     public void Several_sentences_are_translated_one_by_one()
         => Assert.Equal("Ubuntu 24.04 LTS gets updates until 01.04.2029 (without Ubuntu Pro). New version: Ubuntu 26.04 LTS.", English.Say("Ubuntu 24.04 LTS bekommt Updates bis zum 01.04.2029 (ohne Ubuntu Pro). Neue Version: Ubuntu 26.04 LTS."));
+
+    [Fact] // ab 0.105.0
+    public void A_value_does_not_swallow_the_next_sentence()
+    {
+        var language = Sample(("Zusammen {0}.", "{0} in total."), ("Sie bleiben.", "They stay."), ("{0} nicht {1}", "{0} not {1}"), ("Der zweite Server ist {0}.", "The second server is {0}."), ("Grund: {0}", "Reason: {0}"));
+        Assert.Equal("9,2 GB in total. They stay.", language.Say("Zusammen 9,2 GB. Sie bleiben."));
+        Assert.Equal("The second server is DC-02. They stay.", language.Say("Der zweite Server ist DC-02. Sie bleiben."));
+        // Was der Hersteller schreibt, darf mehrere Sätze lang sein.
+        Assert.Equal("Reason: Access denied. Try again.", language.Say("Grund: Access denied. Try again."));
+    }
 
     [Theory] // ab 0.89.0
     [InlineData("Mindestens 10 Zeichen → Mindestens 12 Zeichen, darin mindestens 1 Großbuchstabe, 2 Zahlen, 1 Sonderzeichen", "At least 10 characters → At least 12 characters, including at least 1 uppercase letter, 2 digits, 1 special character")]

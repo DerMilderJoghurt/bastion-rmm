@@ -1,0 +1,118 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "vmware",
+  "name": "VMware-Alarme",
+  "version": "1.0.0",
+  "minServer": "0.105.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Gerät",
+  "description": "Alarme aus dem vCenter. Ohne vCenter bildet Bastion sie aus den Meldungen des ESXi-Hosts zu Hardware, Datenspeichern und Einstellungen.",
+  "icon": "M4 14h16v6H4zM8 17h.01M4 4h6v6H4zM14 4h6v6h-6z",
+  "tags": [],
+  "intervalSeconds": 300,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": false,
+  "network": true,
+  "fields": [
+    {
+      "key": "level",
+      "label": "Melden",
+      "type": "choice",
+      "default": "red",
+      "choices": [
+        {
+          "value": "red",
+          "label": "Nur rote"
+        },
+        {
+          "value": "both",
+          "label": "Rote und gelbe"
+        }
+      ]
+    },
+    {
+      "key": "wait",
+      "label": "Erst melden nach",
+      "type": "number",
+      "min": 0,
+      "max": 1440,
+      "default": "5",
+      "unit": "Minuten",
+      "hint": "So lange muss ein Alarm schon anstehen."
+    },
+    {
+      "key": "skip",
+      "label": "Bestätigte nicht melden",
+      "type": "switch",
+      "default": "true",
+      "hint": "Hat jemand den Alarm im vCenter oder in Bastion schon bestätigt, bleibt Bastion still."
+    }
+  ],
+  "values": [
+    {
+      "key": "red",
+      "label": "Rote Alarme",
+      "decimals": 0
+    },
+    {
+      "key": "yellow",
+      "label": "Gelbe Alarme",
+      "decimals": 0
+    }
+  ],
+  "limits": [],
+  "view": {
+    "title": "Alarme",
+    "main": "red",
+    "lines": [
+      {
+        "value": "red",
+        "label": "Rot"
+      },
+      {
+        "value": "yellow",
+        "label": "Gelb"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Rote Alarme",
+        "value": "red",
+        "of": "last"
+      },
+      {
+        "label": "Gelbe Alarme",
+        "value": "yellow",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "VMware-Alarme": "VMware alarms",
+      "Gerät": "Device",
+      "Alarme aus dem vCenter. Ohne vCenter bildet Bastion sie aus den Meldungen des ESXi-Hosts zu Hardware, Datenspeichern und Einstellungen.": "Alarms from vCenter. Without vCenter, Bastion derives them from what the ESXi host reports about hardware, datastores and settings.",
+      "Melden": "Report",
+      "Nur rote": "Only red ones",
+      "Rote und gelbe": "Red and yellow ones",
+      "Erst melden nach": "Report only after",
+      "Minuten": "minutes",
+      "So lange muss ein Alarm schon anstehen.": "An alarm must have been active for this long.",
+      "Bestätigte nicht melden": "Do not report acknowledged ones",
+      "Hat jemand den Alarm im vCenter oder in Bastion schon bestätigt, bleibt Bastion still.": "If someone has already acknowledged the alarm in vCenter or in Bastion, Bastion stays quiet.",
+      "Rote Alarme": "Red alarms",
+      "Gelbe Alarme": "Yellow alarms",
+      "Alarme": "Alarms",
+      "Rot": "Red",
+      "Gelb": "Yellow",
+      "Kein Alarm steht an": "No alarm is active",
+      "Kein roter Alarm, 1 gelber": "No red alarm, 1 yellow",
+      "Kein roter Alarm, {0} gelbe": "No red alarm, {0} yellow",
+      "Dafür muss „VMware“ am Netzwerkgerät eingeschaltet sein.": "This requires “VMware” to be switched on for the network device.",
+      "Der Host wurde noch nicht gelesen.": "The host has not been read yet."
+    }
+  }
+}

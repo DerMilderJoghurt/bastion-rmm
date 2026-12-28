@@ -5,9 +5,9 @@
 //   data-bulk-text="…"           was beim Löschen passiert, steht in der Rückfrage
 //   data-bulk-ask="places"       Kunden und Standorte fragen selbst nach, siehe place-delete.js
 // Listen aus JavaScript: th.sel steht im Kopf der Seite, dann
-//   const bulk = bastionBulk(table, { one, many, take, text(items), remove: async item => ({ ok, message }), done })
+//   const bulk = bastionBulk(table, { one, many, take, text(items), remove: async item => ({ ok, message }), done, need: 'Recht zum Löschen' })
 //   final: false                 lässt den Satz weg, dass es kein Zurück gibt
-//   actions: [{ label, run(items) }]  weitere Knöpfe für die markierten Zeilen (ab 0.71.0). Ohne remove fehlt der Knopf zum Löschen
+//   actions: [{ label, run(items), need: 'Recht' }]  weitere Knöpfe für die markierten Zeilen (ab 0.71.0). Ohne remove fehlt der Knopf zum Löschen
 //            when(items) blendet den Knopf aus, wenn er zu den markierten Zeilen nicht passt
 //   bulk.cell(key, name, item)   ergibt die Zelle für den Zeilenanfang, bulk.cell() eine leere
 (() => {
@@ -30,8 +30,8 @@
 
         drop.type = none.type = 'button';
         drop.innerHTML = Trash + upper(verb);
-        const more = (o.actions || []).map(a => { const b = el('button', 'button secondary small', a.label); b.type = 'button'; b.fits = a.when; b.addEventListener('click', () => a.run([...chosen.values()].map(p => p.item))); return b; });
-        inner.append(count, ...more, ...(o.remove ? [drop] : []), none);
+        const more = (o.actions || []).filter(a => !a.need || window.bastionMay(a.need)).map(a => { const b = el('button', 'button secondary small', a.label); b.type = 'button'; b.fits = a.when; b.addEventListener('click', () => a.run([...chosen.values()].map(p => p.item))); return b; });
+        inner.append(count, ...more, ...(o.remove && (!o.need || window.bastionMay(o.need)) ? [drop] : []), none);
         bar.append(inner);
         if (table) {
             head.append(all);
@@ -126,23 +126,26 @@
                 return td;
             },
             sync: plan,
+            /** Was gerade markiert ist, etwa für das Rechtsklickmenü. */
+            picked: () => [...chosen.values()].map(p => p.item),
+            clear() { chosen.clear(); sync(); },
         };
     }
-    window.bastionBulk = (root, options) => root.tHead && !root.tHead.querySelector('th.sel') ? { cell: () => '', sync() { }, off: true } : create(root, options);
+    window.bastionBulk = (root, options) => root.tHead && !root.tHead.querySelector('th.sel') ? { cell: () => '', sync() { }, picked: () => [], clear() { }, off: true } : create(root, options);
 
     // ---- Seiten mit Löschformularen ----
     async function submit(form, _, extra) {
         const body = new URLSearchParams(new FormData(form));
         for (const [name, value] of Object.entries(extra || {})) body.set(name, value);
         const r = await fetch(form.action, { method: 'POST', body, headers: { Accept: 'text/html' } });
-        if (r.status === 403 || /\/forbidden/i.test(r.url)) return { ok: false, message: 'Keine Berechtigung.' };
+        if (r.status === 403 || /\/forbidden/i.test(r.url)) return { ok: false, message: window.bastionDenied() };
         if (!r.ok) return { ok: false, message: `Fehler ${r.status}` };
         const note = new DOMParser().parseFromString(await r.text(), 'text/html').querySelector('[data-toast]');
         return { ok: note?.dataset.toast !== 'error', message: note?.textContent.trim() };
     }
     function scan() {
         for (const root of document.querySelectorAll('[data-bulk]')) {
-            const [one, many] = root.dataset.bulk.split('|'), forms = [...root.querySelectorAll('form[data-bulk-name]')].filter(f => !f.bulk && !f.querySelector('button[type="submit"]:disabled'));
+            const [one, many] = root.dataset.bulk.split('|'), forms = [...root.querySelectorAll('form[data-bulk-name]')].filter(f => !f.bulk && !f.dataset.locked && !f.querySelector('button[type="submit"]:disabled'));
             // Ohne Löschrecht oder ohne löschbaren Eintrag stören leere Kästchen nur.
             if (!forms.length) { if (!root.bulk) root.classList.add('bulk-none'); continue; }
             root.bulk ??= create(root, { one, many: many || one, take: root.dataset.bulkVerb === 'entfernen', text: root.dataset.bulkText, confirm: root.dataset.bulkAsk === 'places' ? forms => window.bastionPlaceDelete(forms) : null, remove: submit, reload: true });

@@ -13,7 +13,7 @@
 
     async function call(url, options = {}) {
         const r = await fetch(url, { cache: 'no-store', ...options });
-        if (!r.ok || r.redirected) throw new Error(r.status === 403 ? 'Keine Berechtigung.' : r.status === 404 ? 'Das gibt es nicht mehr.' : `Fehler ${r.status}`);
+        if (!r.ok || r.redirected) throw new Error(r.status === 403 ? window.bastionDenied() : r.status === 404 ? 'Das gibt es nicht mehr.' : `Fehler ${r.status}`);
         return r.json();
     }
     const post = (url, body) => call(url, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json', RequestVerificationToken: token() } });

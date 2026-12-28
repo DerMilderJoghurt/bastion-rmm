@@ -75,7 +75,7 @@ public static class ConnectEndpoints
         CertificateProvider certificates, AgentDownloadLinks links, Microsoft.Extensions.Options.IOptions<BastionOptions> options, HttpContext http, CancellationToken ct)
     {
         var access = await users.GetAsync(ct);
-        if (users.UserId is not { } uid || !access.HasAny(Permissions.VpnDevice)) return Results.Forbid();
+        if (users.UserId is not { } uid || !access.HasAny(Permissions.Any.VpnDevice)) return Results.Forbid();
         var linked = await db.UserComputers.AsNoTracking().Where(c => c.UserId == uid).OrderBy(c => c.Agent.Hostname)
             .Select(c => new { c.AgentId, c.Agent.Hostname, Customer = c.Agent.Site == null ? null : c.Agent.Site.Customer!.Name, c.Account, c.Agent.AgentVersion, c.Agent.OsPlatform, c.Agent.Architecture, c.Agent.AgentRid }).ToListAsync(ct);
         var setups = new Dictionary<string, bool>
@@ -117,7 +117,7 @@ public static class ConnectEndpoints
         AgentDownloadLinks links, Microsoft.Extensions.Options.IOptions<BastionOptions> options, CancellationToken ct)
     {
         var access = await users.GetAsync(ct);
-        if (!access.HasAny(Permissions.VpnDevice) && !access.HasAny(Permissions.RemoteControl)) return Results.Forbid(); // auch für die Tasten der Fernwartung
+        if (!access.HasAny(Permissions.Any.VpnDevice) && !access.HasAny(Permissions.RemoteControl)) return Results.Forbid(); // auch für die Tasten der Fernwartung
         (os, arch) = (os ?? "windows", ConnectPackages.Architectures.FirstOrDefault(a => a == arch) ?? "amd64");
         if (!setup.AvailableFor(os, arch)) return Results.NotFound();
         var url = ServerUrl(http, options.Value);

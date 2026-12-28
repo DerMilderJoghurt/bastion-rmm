@@ -128,6 +128,13 @@ type certificate struct {
 	Store      string    `json:"store"`
 	HasKey     *bool     `json:"hasKey"`
 	Names      *string   `json:"names"`
+	// Ab 0.104.0. Uses sagt, wer das Zertifikat gerade benutzt. Renew ist „auto“, wenn es sich selbst erneuert, und „failed“, wenn das
+	// scheitert, der Grund steht dann in RenewNote.
+	Uses      []string `json:"uses,omitempty"`
+	Renew     string   `json:"renew,omitempty"`
+	RenewNote string   `json:"renewNote,omitempty"`
+	Ca        bool     `json:"ca,omitempty"`
+	Key       string   `json:"key,omitempty"`
 }
 
 var certFolders = []string{"/etc/letsencrypt/live", "/etc/pve/local", "/etc/nginx", "/etc/apache2", "/etc/httpd", "/etc/pki/tls/certs", "/etc/haproxy", "/etc/caddy", "/var/lib/caddy/.local/share/caddy/certificates", "/etc/ssl/private", "/etc/ssl/local", "/etc/postfix", "/etc/dovecot", "/etc/cockpit/ws-certs.d", "/opt/certs"}
@@ -145,6 +152,7 @@ func certificates(ctx context.Context) []certificate {
 				}
 			}
 		}
+		list = certUses(ctx, list)
 	}
 	list = distinct(list, func(c certificate) [2]string { return [2]string{c.Thumbprint, c.Store} })
 	slices.SortStableFunc(list, func(a, b certificate) int { return cmp.Or(a.To.Compare(b.To), cmp.Compare(a.Thumbprint, b.Thumbprint)) })
@@ -203,7 +211,8 @@ func parsePem(text, store string, most int) []certificate {
 		sum := sha1.Sum(c.Raw)
 		list = append(list, certificate{Subject: sys.Clean(simple([]string{c.Subject.CommonName}, c.Subject.OrganizationalUnit, c.Subject.Organization, c.Subject.String())),
 			Issuer: sys.Clean(simple([]string{c.Issuer.CommonName}, c.Issuer.OrganizationalUnit, c.Issuer.Organization, c.Issuer.String())), From: c.NotBefore.UTC(), To: c.NotAfter.UTC(),
-			Thumbprint: strings.ToUpper(hex.EncodeToString(sum[:])), Store: store, Names: sys.Str(sys.Clean(strings.Join(names[:min(len(names), 30)], ", ")))})
+			Thumbprint: strings.ToUpper(hex.EncodeToString(sum[:])), Store: store, Names: sys.Str(sys.Clean(strings.Join(names[:min(len(names), 30)], ", "))),
+			Ca: c.IsCA, Key: keyKind(c)})
 	}
 	return list
 }

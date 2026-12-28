@@ -3,6 +3,6 @@
 @inject Bastion.Server.Data.BastionDbContext Db
 @{ var open = await Bastion.Server.Users.LoginLog.OpenAsync(Db, Context.RequestAborted); }
 <nav class="tabs" aria-label="Benutzer">
-    <a href="/settings/users" class="@(Model == "users" ? "active" : "")"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3" /></svg> Benutzer</a>
-    <a href="/settings/users/logins" class="@(Model == "logins" ? "active" : "")"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M4 12h10M10 8l4 4-4 4" /></svg> Anmeldungen @if (open > 0) { <b class="nav-count" data-tip="Unbestätigte Fehlversuche">@(open > 99 ? "99+" : open)</b> }</a>
+    <a data-need="@Bastion.Server.Users.Permissions.UsersView" href="/settings/users" class="@(Model == "users" ? "active" : "")"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3" /></svg> Benutzer</a>
+    <a data-need="@Bastion.Server.Users.Permissions.UsersViewLogins" href="/settings/users/logins" class="@(Model == "logins" ? "active" : "")"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M4 12h10M10 8l4 4-4 4" /></svg> Anmeldungen @if (open > 0) { <b class="nav-count" data-tip="Unbestätigte Fehlversuche">@(open > 99 ? "99+" : open)</b> }</a>
 </nav>

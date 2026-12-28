@@ -21,7 +21,8 @@ public sealed class CustomFieldService(BastionDbContext db, IDataProtectionProvi
     /// <summary>So viele Änderungen bleiben je Feld und Gerät, Standort oder Kunde stehen.</summary>
     public const int KeepChanges = 100;
 
-    private IDataProtector Protector => dataProtection.CreateProtector("Bastion.CustomFields.Password.v1");
+    internal const string PasswordPurpose = "Bastion.CustomFields.Password.v1";
+    private IDataProtector Protector => dataProtection.CreateProtector(PasswordPurpose);
 
     /// <summary>Namen für Felder vom Typ „Bastion-Benutzer“.</summary>
     public static async Task<IReadOnlyDictionary<Guid, string>> UsersAsync(BastionDbContext db, CancellationToken ct)

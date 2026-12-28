@@ -20,23 +20,25 @@ public sealed class BitLockerArchiveModel(BastionDbContext db, UserAccess userAc
     public async Task<IActionResult> OnGetAsync(CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        if (!access.HasAny(Permissions.DevicesView) || !access.HasAny(Permissions.BitLockerView)) return Forbid();
+        if (!access.HasAny(Permissions.DevicesViewInventory) || !access.HasAny(Permissions.BitLockerViewList)) return Forbid();
         var all = await db.BitLockerArchive.AsNoTracking().OrderByDescending(a => a.RemovedUtc).ThenBy(a => a.Hostname).ThenBy(a => a.Drive).ToListAsync(ct);
         var customers = await db.Customers.AsNoTracking().Select(c => new { c.Id, c.Name }).ToDictionaryAsync(c => c.Id, c => c.Name, ct);
         Rows = all.Select(a => (Entry: a, Customer: a.CustomerId is { } id && customers.ContainsKey(id) ? id : (Guid?)null))
             .Where(x => Allowed(access, x.Customer))
             .Select(x => new Row(x.Entry.Id, x.Entry.Hostname, x.Entry.SerialNumber, x.Customer is { } id ? customers[id] : x.Entry.CustomerName, x.Entry.SiteName, x.Entry.Drive, x.Entry.Label, x.Entry.KeyId,
-                x.Entry.Current, x.Entry.LastSeenUtc, x.Entry.RemovedUtc, access.Has(Permissions.BitLockerManage, x.Customer))).ToList();
+                x.Entry.Current, x.Entry.LastSeenUtc, x.Entry.RemovedUtc, access.Has(Permissions.BitLockerManageForget, x.Customer))).ToList();
         return Page();
     }
 
-    private static bool Allowed(EffectiveAccess access, Guid? customer) => access.Has(Permissions.DevicesView, customer) && access.Has(Permissions.BitLockerView, customer);
+    private static bool Allowed(EffectiveAccess access, Guid? customer) => access.Has(Permissions.DevicesViewInventory, customer) && access.Has(Permissions.BitLockerViewList, customer);
 
     public async Task<IActionResult> OnPostKeyAsync(Guid id, bool copy, [FromServices] BitLockerKeys keys, CancellationToken ct)
     {
         Response.Headers.CacheControl = "no-store";
         var (row, customer) = await FindAsync(id, ct);
-        if (row is null || !Allowed(await userAccess.GetAsync(ct), customer)) return Missing();
+        var access = await userAccess.GetAsync(ct);
+        if (row is null || !Allowed(access, customer)) return Missing();
+        if (!access.Has(Permissions.BitLockerViewKeys, customer)) return Forbid();
         if (keys.Reveal(row) is not { } plain) return new JsonResult(new { ok = false, message = "Der Schlüssel lässt sich nicht lesen." });
         // Erst protokollieren, dann herausgeben.
         await audit.WriteAsync(copy ? "device.bitlocker.copy" : "device.bitlocker.reveal", Target(row, customer), $"Archiv, Laufwerk {row.Drive}, Schlüssel-ID {row.KeyId}", ct);
@@ -48,7 +50,7 @@ public sealed class BitLockerArchiveModel(BastionDbContext db, UserAccess userAc
         var (row, customer) = await FindAsync(id, ct);
         var access = await userAccess.GetAsync(ct);
         if (row is null || !Allowed(access, customer)) return Missing();
-        if (!access.Has(Permissions.BitLockerManage, customer)) return Forbid();
+        if (!access.Has(Permissions.BitLockerManageForget, customer)) return Forbid();
         db.BitLockerArchive.Remove(row);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("device.bitlocker.delete", Target(row, customer), $"Archiv, Laufwerk {row.Drive}, Schlüssel-ID {row.KeyId}", ct);

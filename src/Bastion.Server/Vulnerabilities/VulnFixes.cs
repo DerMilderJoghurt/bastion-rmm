@@ -45,7 +45,7 @@ internal static partial class VulnFixes
         var update = updates.Where(u => u.Status == "available" && UpdateId().IsMatch(u.Id) && !NotSystem().IsMatch(u.Title) && (u.Kb is { } kb && known.Contains(kb) || Cumulative().IsMatch(u.Title)))
             .OrderByDescending(u => u.Date).ThenByDescending(u => u.Kb).FirstOrDefault();
         var closes = gaps.Where(g => g.Fixed is not null).Sum(g => g.Count);
-        return update is null || closes == 0 ? null : new VulnFix(update.Kb ?? update.Title, "Windows Update", new Dictionary<string, string> { ["op"] = "install", ["ids"] = update.Id }, closes, Permissions.UpdatesInstall);
+        return update is null || closes == 0 ? null : new VulnFix(update.Kb ?? update.Title, "Windows Update", new Dictionary<string, string> { ["op"] = "install", ["ids"] = update.Id }, closes, Permissions.UpdatesInstallNow);
     }
 
     /// <summary>„curl:amd64“ (apt) und „apk:curl“ → curl</summary>
@@ -60,7 +60,7 @@ internal static partial class VulnFixes
         var scheme = mine[0].Source switch { "dnf" when program.Match.Length > 0 => VersionOrder.Rpm, "zypper" => VersionOrder.Rpm, "apk" => VersionOrder.Apk, "pkg" => VersionOrder.Pkg, _ => VersionOrder.Dpkg };
         var version = mine.Select(u => u.NewVersion).OfType<string>().FirstOrDefault();
         var closes = gaps.Where(g => g.Fixed is { } f && (version is null || VersionOrder.Compare(scheme, Epoch(version, f), f) >= 0)).Sum(g => g.Count);
-        return closes == 0 ? null : new VulnFix(version ?? "Paketupdate", mine[0].Source ?? "Paketupdate", new Dictionary<string, string> { ["op"] = "install", ["ids"] = string.Join(',', mine.Select(u => u.Id).Distinct()) }, closes, Permissions.UpdatesInstall);
+        return closes == 0 ? null : new VulnFix(version ?? "Paketupdate", mine[0].Source ?? "Paketupdate", new Dictionary<string, string> { ["op"] = "install", ["ids"] = string.Join(',', mine.Select(u => u.Id).Distinct()) }, closes, Permissions.UpdatesInstallNow);
     }
 
     /// <summary>Die Update-Liste nennt die Epoche nicht immer, die Liste der Lücken schon.</summary>
@@ -74,6 +74,6 @@ internal static partial class VulnFixes
         if (update is null) return null;
         var version = update.Available!;
         var closes = gaps.Where(g => g.Fixed is { } f ? VersionOrder.Compare("", version, f) >= 0 : g.Last is { } l && VersionOrder.Compare("", version, l) > 0).Sum(g => g.Count);
-        return closes == 0 ? null : new VulnFix(version, update.Source, new Dictionary<string, string> { ["op"] = "appupgrade", ["id"] = update.Source + ":" + update.Id, ["name"] = update.Name }, closes, Permissions.SoftwareInstall);
+        return closes == 0 ? null : new VulnFix(version, update.Source, new Dictionary<string, string> { ["op"] = "appupgrade", ["id"] = update.Source + ":" + update.Id, ["name"] = update.Name }, closes, Permissions.SoftwareInstallUpgrade);
     }
 }

@@ -103,7 +103,7 @@ public sealed class AlarmBoard(CheckService checks, AgentConnectionTracker track
         }).ToListAsync(ct);
         // Über einzelne Geräte nur bei wenigen, sonst ist die ganze Tabelle schneller.
         networks = networks.Where(n => n.Online == false || db.Checks.Any(c => c.NetworkDeviceId == n.Id));
-        var network = await networks.AsNoTracking().Select(n => new { n.Id, n.Name, n.Online, n.LastSeenUtc, Asked = n.Ping || n.Snmp || n.Tr064 || n.Ssh || n.Rest, n.OfflineMonitoring, n.Tags, n.SiteId, Site = n.Site == null ? null : n.Site.Name, n.CustomerId, Customer = n.Customer!.Name, CustomerTags = n.Customer.Tags }).ToListAsync(ct);
+        var network = await networks.AsNoTracking().Select(n => new { n.Id, n.Name, n.Online, n.LastSeenUtc, Asked = n.Ping || n.Snmp || n.Tr064 || n.Ssh || n.Rest || n.Vmware, n.OfflineMonitoring, n.Tags, n.SiteId, Site = n.Site == null ? null : n.Site.Name, n.CustomerId, Customer = n.Customer!.Name, CustomerTags = n.Customer.Tags }).ToListAsync(ct);
         var ids = devices.Select(d => d.Id).Concat(network.Select(n => n.Id)).ToHashSet();
         var states = (await db.CheckStates.AsNoTracking().Select(s => new { s.CheckId, s.DeviceId, s.Status, s.Measured, s.Message, s.AtUtc, s.SinceUtc, s.Streak }).ToListAsync(ct))
             .Where(s => ids.Contains(s.DeviceId)).ToDictionary(s => (s.CheckId, s.DeviceId), s => new CheckStateEntity { CheckId = s.CheckId, DeviceId = s.DeviceId, Status = s.Status, Measured = s.Measured, Message = s.Message, AtUtc = s.AtUtc, SinceUtc = s.SinceUtc, Streak = s.Streak });

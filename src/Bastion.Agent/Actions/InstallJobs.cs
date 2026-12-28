@@ -17,6 +17,12 @@ internal sealed class InstallJob(string id, string op, string name, IReadOnlyDic
     public IReadOnlyDictionary<string, string> Args { get; } = args;
     public string Manager = "", Package = "", RunAs = "system";
     public string? Version, Extra;
+    /// <summary>Mit den Administratorrechten des angemeldeten Benutzers (ab 0.96.0).</summary>
+    public bool Elevated;
+    /// <summary>Windows-Sitzung, in der es laufen soll, null = wer gerade am Gerät arbeitet.</summary>
+    public uint? Session;
+    /// <summary>Auftrag für ein eigenes Paket (ab 0.98.0). Er kann Kennwörter enthalten und steht deshalb nie auf der Platte.</summary>
+    public OwnPackageOrder? Order;
     /// <summary>Kennungen der Programme und Updates darin, null = alle verfügbaren.</summary>
     public string[]? Items = [];
     public string Status = "queued";
@@ -67,8 +73,14 @@ public sealed partial class InstallJobs(ILogger logger, string? file = null)
     /// <summary>Meldet jede fertige Aktualisierung (Paket, Name, Fehlertext oder null).</summary>
     public Action<string, string, string?>? Upgraded { get; set; }
 
+    /// <summary>Nummer eines Auftrags, nach dem das Gerät einen Neustart braucht.</summary>
+    public Action<string>? RestartNeeded { get; set; }
+
     /// <summary>Führt aus, was kein einzelnes Paket ist. Gibt den Fehlertext zurück oder null.</summary>
     internal Func<InstallJob, Task<string?>>? Execute { get; set; }
+
+    /// <summary>Bringt vor einem Paket dessen Paketverwaltung in Ordnung. Gibt zurück, warum es nicht losgehen kann, oder null.</summary>
+    internal Func<InstallJob, Task<string?>>? Prepare { get; set; }
 
     /// <summary>Was am Gerät sonst gerade installiert, null = nichts.</summary>
     internal Func<Task<string?>> Foreign { get; set; } = ForeignInstalls.FindAsync;
@@ -137,13 +149,15 @@ public sealed partial class InstallJobs(ILogger logger, string? file = null)
     }
 
     /// <summary>op = appinstall, appupgrade, appreinstall oder appuninstall; package = "manager:id".</summary>
-    public (string Id, string Text) Enqueue(string op, string package, string name, string? version, bool asUser, string? extra = null, string? mode = null)
+    public (string Id, string Text) Enqueue(string op, string package, string name, string? version, bool asUser, string? extra = null, string? mode = null, IReadOnlyDictionary<string, string>? order = null)
     {
         var args = new Dictionary<string, string> { ["op"] = op, ["id"] = package, ["name"] = name };
         if (!string.IsNullOrEmpty(version)) args["version"] = version;
         if (asUser) args["runAs"] = "user";
         if (!string.IsNullOrWhiteSpace(extra)) args["extra"] = extra;
         if (!string.IsNullOrEmpty(mode)) args["mode"] = mode;
+        foreach (var key in (string[])["elevated", "session", "why"])
+            if (order?.GetValueOrDefault(key) is { Length: > 0 and <= 300 } value) args[key] = value;
         return Add(FromArgs(NewId(), op, name, args));
     }
 
@@ -162,6 +176,7 @@ public sealed partial class InstallJobs(ILogger logger, string? file = null)
             {
                 Manager = manager, Package = package, Items = [key], Version = args.GetValueOrDefault("version") is { Length: > 0 } v ? v : null,
                 RunAs = args.GetValueOrDefault("runAs") == "user" ? "user" : "system", Extra = args.GetValueOrDefault("extra"),
+                Elevated = args.GetValueOrDefault("elevated") == "1", Session = uint.TryParse(args.GetValueOrDefault("session"), out var session) ? session : null,
             };
         }
         var list = args.GetValueOrDefault("ids") is { Length: > 0 } ids ? ids.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : key.Length > 0 ? [key] : op == "install" ? null : (string[])[];
@@ -225,7 +240,7 @@ public sealed partial class InstallJobs(ILogger logger, string? file = null)
         {
             List<Saved> list;
             // Weitere Parameter können Lizenzschlüssel enthalten und stehen deshalb nie auf der Platte.
-            lock (_gate) list = _jobs.Where(j => j.Status is "queued" or "running").Reverse().Select(j => new Saved(j.Id, j.Op, j.Name, j.Status == "running" || j.Begun, !string.IsNullOrWhiteSpace(j.Extra), j.Args.Where(a => a.Key != "extra").ToDictionary(), j.Gone)).ToList();
+            lock (_gate) list = _jobs.Where(j => j.Status is "queued" or "running").Reverse().Select(j => new Saved(j.Id, j.Op, j.Name, j.Status == "running" || j.Begun, !string.IsNullOrWhiteSpace(j.Extra) || j.Order is not null, j.Args.Where(a => a.Key is not ("extra" or OwnPackaging.OrderArg or OwnPackaging.SignatureArg)).ToDictionary(), j.Gone)).ToList();
             try { if (list.Count == 0) File.Delete(file); else File.WriteAllText(file, System.Text.Json.JsonSerializer.Serialize(list)); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { logger.LogWarning("Warteschlange der Installationen nicht gespeichert: {Message}", ex.Message); }
         }
@@ -246,6 +261,7 @@ public sealed partial class InstallJobs(ILogger logger, string? file = null)
             // Zwischen Deinstallieren und Installieren unterbrochen: Das Programm fehlt, der zweite Teil muss noch laufen.
             var job = FromArgs(s.Id, s.Gone ? "appinstall" : s.Op, s.Name, s.Args);
             var problem = s.Gone ? null : s.Started ? "Dabei wurde das Gerät oder der Agent neu gestartet. Ob es gewirkt hat, zeigt die Liste nach der nächsten Suche."
+                : job.Manager == OwnPackaging.Manager ? "Das Gerät wurde neu gestartet, bevor es losging. Bitte noch einmal starten. Geplante Pakete kommen beim nächsten Termin von selbst wieder an die Reihe."
                 : s.Extra ? "Das Gerät wurde neu gestartet. Weitere Parameter merkt sich Bastion nicht, bitte noch einmal starten." : null;
             lock (_gate)
             {
@@ -321,6 +337,11 @@ public sealed partial class InstallJobs(ILogger logger, string? file = null)
     {
         try
         {
+            if (IsPackage(job.Op) && Prepare is { } prepare)
+            {
+                await FreeAsync(job);
+                if (await prepare(job) is { } missing) { Done(job, false, null, missing); return; }
+            }
             if (job.Op == Reinstall.Op) await RunReinstallAsync(job);
             else if (IsPackage(job.Op)) await RunPackageAsync(job);
             else
@@ -399,10 +420,10 @@ public sealed partial class InstallJobs(ILogger logger, string? file = null)
 
     private async Task<int> RunCommandAsync(InstallJob job, PackageCommand command, bool asUser)
     {
-        job.Output.Line($"[start] {command.Display} runAs={(asUser ? "Benutzer" : "System")}");
+        job.Output.Line($"[start] {command.Display} runAs={(asUser ? "Benutzer" : "System")}{(asUser && job.Elevated ? ", mit erhöhten Rechten" : "")}");
         var (logged, logFile) = command.Args is ["download", ..] ? (command, null) : InstallerLog.For(command, asUser);
         int exit;
-        try { exit = asUser && OperatingSystem.IsWindows() ? await RunAsUserAsync(job.Output, command) : await RunProcessAsync(job, logged); }
+        try { exit = asUser && OperatingSystem.IsWindows() ? await RunAsUserAsync(job.Output, command, job.Session, job.Elevated) : await RunProcessAsync(job, logged); }
         finally { job.Log = InstallerLog.Take(logFile) ?? job.Log; }
         job.Output.Line($"[ende] Exit-Code {exit}");
         return exit;
@@ -412,6 +433,7 @@ public sealed partial class InstallJobs(ILogger logger, string? file = null)
 
     private async Task RunPackageAsync(InstallJob job)
     {
+        if (job.Manager == OwnPackaging.Manager) { await RunOwnAsync(job); return; }
         var package = $"{job.Manager}:{job.Package}";
         var verb = job.Op switch { "appupgrade" => "upgrade", "appuninstall" => "uninstall", _ => "install" };
         if (package == AppManagers.OfficeId)
@@ -428,7 +450,7 @@ public sealed partial class InstallJobs(ILogger logger, string? file = null)
         var outcome = await RepeatAsync(job, async () =>
         {
             own.Clear();
-            var (cmd, error) = await AppManagers.CommandAsync(package, verb, job.Version, job.RunAs == "user", job.Extra);
+            var (cmd, error) = await AppManagers.CommandAsync(package, verb, job.Version, job.RunAs == "user", job.Extra, job.Elevated);
             if (cmd is null) return new Outcome(false, null, error);
             if (verb == "upgrade" && cmd.Tool == "winget")
             {
@@ -443,9 +465,15 @@ public sealed partial class InstallJobs(ILogger logger, string? file = null)
     }
 
     /// <summary>Ein Paket ist fertig: melden und für „Installationsfehler“ festhalten.</summary>
-    private void Done(InstallJob job, bool ok, int? code, string? message)
+    private void Done(InstallJob job, bool ok, int? code, string? message, SoftwareDto? program = null)
     {
-        if (IsPackage(job.Op))
+        if (job.Manager == OwnPackaging.Manager)
+        {
+            InstallReports.Add(job.Op switch { "appupgrade" => InstallActions.Upgrade, "appuninstall" => InstallActions.Uninstall, _ => InstallActions.Install }, $"{job.Manager}:{job.Package}", job.Name, job.Manager,
+                ok ? null : message ?? "", code, job.Output.ToString(), job.Log, job.Version, job.Id, job.RunAs == "user", program: program);
+            job.Log = null;
+        }
+        else if (IsPackage(job.Op))
         {
             // Fehlt das Programm nach einer Neuinstallation, ist der nächste sinnvolle Schritt eine Installation.
             InstallReports.Add(job.Op switch { "appupgrade" => InstallActions.Upgrade, "appuninstall" => InstallActions.Uninstall, Reinstall.Op when !job.Gone => job.Args.GetValueOrDefault("mode") == Reinstall.Clean ? InstallActions.CleanReinstall : InstallActions.Reinstall, _ => InstallActions.Install }, $"{job.Manager}:{job.Package}", job.Name, job.Manager,
@@ -458,7 +486,8 @@ public sealed partial class InstallJobs(ILogger logger, string? file = null)
 
     private void Finish(InstallJob job, bool ok, int? code, string? message)
     {
-        if (message is not null) job.Output.Line($"[fehler] {message}");
+        if (message is not null) job.Output.Line($"[{(ok ? "hinweis" : "fehler")}] {message}");
+        logger.LogInformation("{Name} ({Op}): {Result}{Why}", job.Name, job.Op, ok ? "fertig" : $"fehlgeschlagen{(code is { } c ? $" ({InstallCauses.Show(c)})" : "")}, {message}", job.Args.GetValueOrDefault("why") is { } why ? $" ({why})" : "");
         lock (_gate) { (job.Status, job.ExitCode, job.Message, job.FinishedUtc, job.Wait) = (ok ? "ok" : "failed", code, message, DateTimeOffset.UtcNow, null); Trim(); }
         Save();
         Changed();
@@ -466,15 +495,16 @@ public sealed partial class InstallJobs(ILogger logger, string? file = null)
     }
 
     private static string LastLine(InstallJob job) => LastLine(job.Output.ToString());
-    private static string LastLine(string text)
-        => text.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0 && !l.StartsWith("[ende]", StringComparison.Ordinal)) ?? "";
+    /// <summary>Die letzte Zeile, die etwas über das Ergebnis sagt: keine eigenen Marken, keine reine Adresse, keine Werbung und kein Verweis auf ein Protokoll am Gerät.</summary>
+    internal static string LastLine(string text) => text.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0 && !Noise().IsMatch(l)) ?? "";
+    [GeneratedRegex(@"^(?:\[(?:start|ende|hinweis|fehler|fertig|warten)\]|https?://\S+$|Enjoy using |Did you know |Software installed as |.*(?:to the next level at|for detailed information about)\b|See the log for details|Exit code was )", RegexOptions.IgnoreCase)] private static partial Regex Noise();
 
     private async Task<int> RunProcessAsync(InstallJob job, PackageCommand cmd)
     {
         var psi = new ProcessStartInfo(cmd.File)
         {
             RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, UseShellExecute = false, CreateNoWindow = true,
-            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+            StandardOutputEncoding = ConsoleText.Encoding, StandardErrorEncoding = ConsoleText.Encoding,
             WorkingDirectory = OperatingSystem.IsWindows() ? Environment.SystemDirectory : "/tmp",
         };
         foreach (var a in cmd.Args) psi.ArgumentList.Add(a);
@@ -500,12 +530,18 @@ public sealed partial class InstallJobs(ILogger logger, string? file = null)
 
     /// <summary>winget als angemeldeter Benutzer in dessen Sitzung (Pseudo-Konsole, Ausgabe ohne Steuerzeichen).</summary>
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    internal static async Task<int> RunAsUserAsync(OutputLog output, PackageCommand cmd)
+    internal static async Task<int> RunAsUserAsync(OutputLog output, PackageCommand cmd, uint? wanted = null, bool elevated = false)
     {
-        var session = Remote.Windows.Native.WTSGetActiveConsoleSessionId();
-        if (session == Remote.Windows.Native.NoConsoleSession) throw new InvalidOperationException("Es ist niemand am Bildschirm angemeldet.");
-        var cmdExe = Path.Combine(Environment.SystemDirectory, "cmd.exe");
-        using var term = TerminalFactory.Start(cmdExe, ["/c", cmd.Tool, .. cmd.Args], Environment.SystemDirectory, 160, 40, session);
+        var session = SessionFor(wanted) ?? throw new InvalidOperationException("Es ist niemand am Bildschirm angemeldet.");
+        var admin = elevated && ConPtyProcess.CanElevate(session);
+        // Mit erhöhten Rechten nur, wenn der Verweis des Benutzers wirklich zum winget von Microsoft führt. Bis zum Ende bleibt er offen, damit ihn niemand austauscht.
+        using var alias = admin && cmd.Tool == "winget" && ConPtyProcess.ProfileOf(session) is { } profile ? WingetAlias.Hold(profile) : null;
+        if (elevated) output.Line(alias is not null ? "[hinweis] Läuft mit den Administratorrechten des angemeldeten Benutzers."
+            : admin ? "[hinweis] winget ist beim angemeldeten Benutzer nicht wie üblich eingerichtet, es geht mit seinen normalen Rechten weiter."
+            : "[hinweis] Der angemeldete Benutzer ist kein Administrator, es geht mit seinen normalen Rechten weiter.");
+        // /d: Was der Benutzer für jede Eingabeaufforderung eingetragen hat, soll hier nicht mitlaufen.
+        string[] args = ["/d", "/c", alias is null ? cmd.Tool : WingetAlias.Relative, .. cmd.Args];
+        using var term = TerminalFactory.Start(Path.Combine(Environment.SystemDirectory, "cmd.exe"), args, Environment.SystemDirectory, 160, 40, session, alias is not null);
         var buffer = new byte[8192];
         var pump = Task.Run(async () =>
         {
@@ -516,6 +552,16 @@ public sealed partial class InstallJobs(ILogger logger, string? file = null)
         var code = await term.WaitForExitAsync(cts.Token);
         await Task.WhenAny(pump, Task.Delay(2000));
         return code;
+    }
+
+    /// <summary>Die gewünschte Sitzung, solange dort noch jemand angemeldet ist, sonst der Bildschirm am Gerät und zuletzt eine aktive Remotedesktop-Sitzung.</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    internal static uint? SessionFor(uint? wanted)
+    {
+        var people = Remote.Windows.WindowsSessions.List().Where(s => s.User.Length > 0).ToList();
+        if (wanted is { } id) return people.Exists(s => s.Id == id) ? id : null;
+        var screen = Remote.Windows.Native.WTSGetActiveConsoleSessionId();
+        return people.Find(s => s.Id == screen)?.Id ?? people.Find(s => s.State == "Aktiv")?.Id;
     }
 
     /// <summary>Eintrag aus dem Reiter „Software“ entfernen. Der Fehler kommt zurück, gemeldet ist er dann schon.</summary>

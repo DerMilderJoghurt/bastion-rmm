@@ -78,7 +78,10 @@ public sealed class Commissioning(CheckService checks, TimeProvider time)
         var ids = (await agents.Select(a => a.Id).Concat(networks.Select(d => d.Id)).ToListAsync(ct)).ToHashSet();
         var closed = 0;
         if (!armed)
+        {
             closed = await db.CheckAlarms.Where(a => a.EndedUtc == null && ids.Contains(a.DeviceId)).ExecuteUpdateAsync(s => s.SetProperty(a => a.EndedUtc, now).SetProperty(a => a.EndReason, EndReason), ct);
+            closed += await db.JobAlarms.Where(a => a.EndedUtc == null && ids.Contains(a.AgentId)).ExecuteUpdateAsync(s => s.SetProperty(a => a.EndedUtc, now).SetProperty(a => a.EndReason, EndReason), ct);
+        }
         else
         {
             // Ein neuer Anfang: Was vor dem Stilllegen schlecht war, soll nicht als alte Störung weiterlaufen, sondern neu gemeldet werden, wenn es noch so ist.

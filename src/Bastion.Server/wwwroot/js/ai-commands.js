@@ -3,7 +3,7 @@
     'use strict';
     const table = document.querySelector('[data-ac-list]');
     if (!table) return;
-    const { el, iconButton, button, call, finds, finder } = window.bastionDom, body = table.tBodies[0], rows = bastionFresh.list(body, 'tr[data-id]', () => apply()), canManage = !!table.querySelector('th.sel');
+    const { el, iconButton, button, call, finds, finder } = window.bastionDom, body = table.tBodies[0], rows = bastionFresh.list(body, 'tr[data-id]', () => apply()), canManage = !!table.querySelector('th.sel'), may = what => canManage && window.bastionMay('commands.manage.' + what);
     let commands = new Map(JSON.parse(document.getElementById('ai-commands').textContent).map(c => [c.id, c]));
     bastionFresh.data('#ai-commands', list => { commands = new Map(list.map(c => [c.id, c])); });
     const search = document.querySelector('[data-ac-q]'), empty = body.querySelector('[data-ac-empty]'), total = document.querySelector('[data-ac-count]');
@@ -74,7 +74,7 @@
         edit.querySelector('[data-ac-title]').textContent = as ? (as.key ? `${bastionSay('Vorlage')}: ${c.name}` : bastionSay('Neue Vorlage')) : current ? c.name : bastionSay('Neuer KI-Befehl');
         dots(); show(['windows', 'linux', 'mac'].find(k => f[k].value) ?? 'windows');
         edit.showModal();
-        if (!current && canManage) f.name.focus();
+        if (!current && may('edit')) f.name.focus();
     }
     form.addEventListener('submit', async e => {
         e.preventDefault();
@@ -115,8 +115,9 @@
     };
     if (canManage) {
         const bulk = bastionBulk(table, {
+            need: 'commands.manage.delete',
             one: 'KI-Befehl', many: 'KI-Befehle', text: gone, final: true, reload: true, remove: tr => post('Delete', { ids: tr.dataset.id }),
-            actions: [{ label: 'Für die KI freigeben', run: list => release(list, true), when: list => list.some(tr => tr.dataset.ai !== '1') }, { label: 'KI-Freigabe ausschalten', run: list => release(list, false), when: list => list.some(tr => tr.dataset.ai === '1') }],
+            actions: [{ label: 'Für die KI freigeben', need: 'commands.manage.share', run: list => release(list, true), when: list => list.some(tr => tr.dataset.ai !== '1') }, { label: 'KI-Freigabe ausschalten', need: 'commands.manage.share', run: list => release(list, false), when: list => list.some(tr => tr.dataset.ai === '1') }],
         });
         bastionFresh.each(body, 'tr[data-id]', tr => tr.prepend(bulk.cell(tr.dataset.id, tr.dataset.name, tr)));
     }
@@ -128,8 +129,8 @@
         e.preventDefault();
         const item = window.bastionMenu.item;
         window.bastionMenu(e.clientX, e.clientY, tr.dataset.name, [
-            item('open', 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', canManage ? 'Bearbeiten' : 'Ansehen') + (canManage ? item('copy', 'M9 9h11v11H9zM5 15H4V4h11v1', 'Duplizieren') + item('template', 'M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z', 'Als Vorlage speichern') + item('release', 'M12 3v9M6.500 6.500a8 8 0 1 0 11 0', tr.dataset.ai === '1' ? 'KI-Freigabe ausschalten' : 'Für die KI freigeben') : ''),
-            canManage ? item('delete', 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', 'Löschen', '', 'danger') : '',
+            item('open', 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', may('edit') ? 'Bearbeiten' : 'Ansehen') + (may('edit') ? item('copy', 'M9 9h11v11H9zM5 15H4V4h11v1', 'Duplizieren') + item('template', 'M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z', 'Als Vorlage speichern') : '') + (may('share') ? item('release', 'M12 3v9M6.500 6.500a8 8 0 1 0 11 0', tr.dataset.ai === '1' ? 'KI-Freigabe ausschalten' : 'Für die KI freigeben') : ''),
+            may('delete') ? item('delete', 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', 'Löschen', '', 'danger') : '',
         ], act => actions[act](tr));
     });
 

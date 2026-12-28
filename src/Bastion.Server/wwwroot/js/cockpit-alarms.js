@@ -14,8 +14,11 @@
         const title = [r.customer || bastionSay('Ohne Kunde'), r.device, r.contact ? bastionSay(r.name) : r.name].join(' · ');
         const b = el('button', 'cal-row', el('span', `badge ${r.severity}`, r.severity === 'bad' ? 'Kritisch' : 'Warnung'), el('span', 'cal-text', el('strong', null, title), el('span', 'muted', r.message || r.problem || '–')), el('span', 'muted cal-when', C.when(r.since, false)));
         b.type = 'button'; b.dataset.tip = r.contact ? 'Zum Gerät' : 'Verlauf öffnen';
-        b.addEventListener('click', () => C.show(r, sensors.get(r.sensor), load));
-        return b;
+        const open = () => C.show(r, sensors.get(r.sensor), load);
+        b.addEventListener('click', open);
+        return window.bastionRowMenu(b, () => [!r.contact && { label: 'Check-Ergebnis öffnen', icon: C.Icons.eye, run: open }, { label: 'Gerät öffnen', icon: 'M3 4h18v12H3zM8 20h8M12 16v4', run: () => { location.href = C.pageOf(r); } },
+            { label: 'In neuem Tab öffnen', icon: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5', run: () => window.open(C.linkOf(r), '_blank', 'noopener') },
+            r.message && { label: 'Meldung kopieren', icon: 'M9 9h11v11H9zM5 15H4V4h11v1', run: () => window.bastionDom.copy(r.message) }].filter(Boolean), title);
     }
     function draw() {
         if (!card) return;

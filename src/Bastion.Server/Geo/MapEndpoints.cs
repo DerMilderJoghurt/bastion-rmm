@@ -17,14 +17,14 @@ public static class MapEndpoints
         app.MapGet("/api/map", async (UserAccess users, BastionDbContext db, GeoData geo, AgentConnectionTracker tracker, OfflineSettings offline, CancellationToken ct) =>
         {
             var access = await users.GetAsync(ct);
-            return access.HasAny(Permissions.DevicesView) ? Results.Json(new { places = await DeviceMap.LoadAsync(db, access, geo, tracker, offline, ct), loading = geo.Running, error = geo.Sources.FirstOrDefault(s => s.On && s.Month is null)?.Error }) : Results.Forbid();
+            return access.HasAny(Permissions.DevicesViewMap) ? Results.Json(new { places = await DeviceMap.LoadAsync(db, access, geo, tracker, offline, ct), loading = geo.Running, error = geo.Sources.FirstOrDefault(s => s.On && s.Month is null)?.Error }) : Results.Forbid();
         }).RequireAuthorization();
 
         app.MapGet("/api/map/search", async (string? q, UserAccess users, GeoData geo, CancellationToken ct)
-            => (await users.GetAsync(ct)).HasAny(Permissions.DevicesView) ? Results.Json(geo.Search((q ?? "")[..Math.Min(q?.Length ?? 0, 100)])) : Results.Forbid()).RequireAuthorization();
+            => (await users.GetAsync(ct)).HasAny(Permissions.DevicesViewMap) ? Results.Json(geo.Search((q ?? "")[..Math.Min(q?.Length ?? 0, 100)])) : Results.Forbid()).RequireAuthorization();
 
         app.MapGet("/api/map/near", async (double lat, double lon, UserAccess users, GeoData geo, CancellationToken ct)
-            => (await users.GetAsync(ct)).HasAny(Permissions.DevicesView) ? Valid(lat, lon) ? Results.Json(geo.Near(lat, lon)) : Results.BadRequest() : Results.Forbid()).RequireAuthorization();
+            => (await users.GetAsync(ct)).HasAny(Permissions.DevicesViewMap) ? Valid(lat, lon) ? Results.Json(geo.Near(lat, lon)) : Results.BadRequest() : Results.Forbid()).RequireAuthorization();
 
         app.MapPost("/api/map/pin", async (PinRequest req, HttpContext http, IAntiforgery antiforgery, UserAccess users, BastionDbContext db, GeoData geo, AuditLog audit, CancellationToken ct) =>
         {
@@ -35,19 +35,19 @@ public static class MapEndpoints
             if (req.Scope == "site")
             {
                 if (await db.Sites.AsNoTracking().Include(s => s.Customer).FirstOrDefaultAsync(s => s.Id == req.Id, ct) is not { } site || !access.Has(Permissions.CustomersView, site.CustomerId)) return Results.NotFound();
-                if (!access.Has(Permissions.CustomersEdit, site.CustomerId)) return Results.Forbid();
+                if (!access.Has(Permissions.CustomersEditSites, site.CustomerId)) return Results.Forbid();
                 (name, action, target) = (site, "site.location", site.Id);
             }
             else if (req.Scope == "device" && await db.Agents.AsNoTracking().Include(a => a.Site).FirstOrDefaultAsync(a => a.Id == req.Id, ct) is { } agent)
             {
-                if (!access.Has(Permissions.DevicesView, agent.Site?.CustomerId)) return Results.NotFound();
-                if (!access.Has(Permissions.DevicesEdit, agent.Site?.CustomerId)) return Results.Forbid();
+                if (!access.Has(Permissions.DevicesViewMap, agent.Site?.CustomerId)) return Results.NotFound();
+                if (!access.Has(Permissions.DevicesEditSite, agent.Site?.CustomerId)) return Results.Forbid();
                 (name, action, target) = (agent, "device.location", agent.Id);
             }
             else if (req.Scope == "device" && await db.NetworkDevices.AsNoTracking().FirstOrDefaultAsync(d => d.Id == req.Id, ct) is { } device)
             {
-                if (!access.Has(Permissions.DevicesView, device.CustomerId)) return Results.NotFound();
-                if (!access.Has(Permissions.DevicesEdit, device.CustomerId)) return Results.Forbid();
+                if (!access.Has(Permissions.DevicesViewMap, device.CustomerId)) return Results.NotFound();
+                if (!access.Has(Permissions.DevicesEditSite, device.CustomerId)) return Results.Forbid();
                 (name, action, target) = (device, "netdevice.location", device.Id);
             }
             else return Results.NotFound();

@@ -308,8 +308,10 @@ function Install-BastionAgent([string] $ServerUrl, [string] $EnrollmentToken, [s
         if ($stopped -and -not (Test-Running)) {
             if (Start-Agent) { Write-Host 'Der vorherige Agent läuft wieder.' } else { Write-Host 'Der vorherige Agent startet nicht.' -ForegroundColor Red }
         }
-        $leftovers = @($new, $old, $backup, $work) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
-        if ($leftovers) { Remove-Item -LiteralPath $leftovers -Recurse -Force -ErrorAction SilentlyContinue }
+        # Nicht mit Remove-Item: Steht in TEMP ein kurzer Name wie ERIKA~1.BEI, bricht es in Windows PowerShell 5.1 ab, auch mit „SilentlyContinue“.
+        foreach ($path in @($new, $old, $backup, $work) | Where-Object { $_ }) {
+            try { if ([IO.Directory]::Exists($path)) { [IO.Directory]::Delete($path, $true) } elseif ([IO.File]::Exists($path)) { [IO.File]::Delete($path) } } catch { }
+        }
     }
 }
 

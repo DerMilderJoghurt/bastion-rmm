@@ -17,7 +17,7 @@
 }
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
 @if ((Model.Error ?? Model.Failed) is { } error) { <div class="notice warn-box" data-toast="error">@error</div> }
-<div class="page-head set-head"><div><h1>Benachrichtigungen</h1><span class="explain">Bisher meldet Bastion darüber fehlgeschlagene Anmeldungen und Sperren. Was genau, wählst du unter <a href="/settings/signin">Anmeldung</a>. Mehrere Wege gleichzeitig gehen auch. Token und Kennwort speichert Bastion verschlüsselt und zeigt sie nie wieder an.</span><p>Über welche Wege Bastion euch schreibt.</p></div></div>
+<div class="page-head set-head"><div><h1>Benachrichtigungen</h1><span class="explain">Bisher meldet Bastion darüber fehlgeschlagene Anmeldungen und Sperren. Was genau, wählst du unter <a data-link-need="@Bastion.Server.Users.Permissions.SettingsSigninView" href="/settings/signin">Anmeldung</a>. Mehrere Wege gleichzeitig gehen auch. Token und Kennwort speichert Bastion verschlüsselt und zeigt sie nie wieder an.</span><p>Über welche Wege Bastion euch schreibt.</p></div></div>
 <form method="post" asp-page-handler="Test" id="probe" data-no-draft hidden></form>
 <form method="post" class="set-form" data-draft="benachrichtigungen" autocomplete="off">
     <section class="card set-sec">

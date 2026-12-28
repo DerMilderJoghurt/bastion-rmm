@@ -68,7 +68,7 @@ public sealed class ShellModel(
         Shell = shell ?? "";
         UserSession = user is > 0 ? user : null;
         Container = ct2 is > 0 ? ct2 : null;
-        CanCommands = Container is null && (await userAccess.GetAsync(ct)).Has(Permissions.CommandsRun, agent.Site?.CustomerId);
+        CanCommands = Container is null && (await userAccess.GetAsync(ct)).Has(Permissions.CommandsRunStart, agent.Site?.CustomerId);
         // Sitzung gehört zu genau einem Ziel: Container-Konsole nicht als Host-Shell weiterverwenden und umgekehrt.
         var isContainer = s.Option?.StartsWith("pct:", StringComparison.Ordinal) == true;
         if (Container is { } c ? s.Option != $"pct:{c}" : isContainer) return NotFound();

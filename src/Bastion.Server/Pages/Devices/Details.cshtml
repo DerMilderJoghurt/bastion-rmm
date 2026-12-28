@@ -2,6 +2,7 @@
 @model Bastion.Server.Pages.Devices.DetailsModel
 @inject Bastion.Server.Geo.GeoData Geo
 @using Bastion.Server.Agents
+@using Bastion.Server.ServerRoles
 @{
     ViewData["Title"] = Model.Device.Hostname;
     var d = Model.Device;
@@ -79,7 +80,7 @@
 @if (Model.CanRustDeskManage && Model.RustDesk is { Undecided: true } foreign)
 {
     <div class="notice info">
-        <button type="button" class="button secondary notice-action" data-open-dialog="rustdesk-dialog">Auswählen</button>
+        <button type="button" class="button secondary notice-action" data-need="@Permissions.RustDeskManageAccess" data-open-dialog="rustdesk-dialog">Auswählen</button>
         <strong>RustDesk ist hier bereits installiert</strong>@(foreign.Id is null ? "" : $" (ID {foreign.Id})"). Bastion hat nichts daran geändert. Du entscheidest, wie es weitergeht.
     </div>
 }
@@ -222,9 +223,9 @@ else if (d.RemovalRequestedUtc is { } requested)
                     @if (Model.VmGuest is { } vm)
                     {
                         <a href="@Bastion.Server.Pages.Devices.DetailsModel.VmHref(vm)" data-tip="@(vm.Name.Equals(d.ComputerName, StringComparison.OrdinalIgnoreCase) ? (vm.IsContainer ? "Diesen Container auf dem Host öffnen" : "Diese VM auf dem Host öffnen") : $"{(vm.IsContainer ? "Container" : "VM")} „{vm.Name}“ auf dem Host öffnen")"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="7" rx="1.5" /><rect x="3" y="14" width="18" height="7" rx="1.5" /><path d="M7 6.5h.01M7 17.5h.01" /></svg>@(vm.IsContainer ? "Container auf" : "VM auf") @Data(vm.Host)</a>
-                        @if (Model.CanEdit) { <button type="button" class="icon-button" data-open-dialog="vm-dialog" data-tip="Zuordnung ändern" aria-label="Zuordnung ändern"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg></button> }
+                        @if (Model.CanEdit) { <button type="button" class="icon-button" data-need="@Permissions.DevicesEditVm" data-open-dialog="vm-dialog" data-tip="Zuordnung ändern" aria-label="Zuordnung ändern"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg></button> }
                     }
-                    else { <button type="button" class="link-button" data-open-dialog="vm-dialog" data-tip="@(Model.VmLost is { } lost ? $"„{lost}“ meldet kein Host mehr" : "Bastion konnte das Gegenstück auf dem Host nicht eindeutig erkennen")">@(Bastion.Server.Virtual.MachineKind.Of(d).IsContainer ? "Container auf dem Host zuordnen" : "VM auf dem Host zuordnen")</button> }
+                    else { <button type="button" class="link-button" data-need="@Permissions.DevicesEditVm" data-open-dialog="vm-dialog" data-tip="@(Model.VmLost is { } lost ? $"„{lost}“ meldet kein Host mehr" : "Bastion konnte das Gegenstück auf dem Host nicht eindeutig erkennen")">@(Bastion.Server.Virtual.MachineKind.Of(d).IsContainer ? "Container auf dem Host zuordnen" : "VM auf dem Host zuordnen")</button> }
                 </span>
             }
         </div>
@@ -318,13 +319,13 @@ else if (d.RemovalRequestedUtc is { } requested)
                     }
                     @if (Model.CanVpnNetwork)
                     {
-                        <a class="menu-item@(Model.Online ? "" : " disabled")" data-fn="vpnnet" asp-page="Network" asp-route-id="@d.Id" target="bastion-scan-@d.Id.ToString("N")" data-popup="1500x900">
+                        <a class="menu-item@(Model.Online ? "" : " disabled")" data-fn="vpnnet" asp-page="Network" asp-route-id="@d.Id" target="bastion-scan-@d.Id.ToString("N")" data-need="@Permissions.VpnNetworkScan" data-popup="1500x900">
                             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12l6-6M4.9 4.9a10 10 0 1 0 14.2 0M8 8a5.7 5.7 0 1 0 8 0" /></svg>Netzwerkscan
                         </a>
                     }
                     @if (Model.CanSpeedTest)
                     {
-                        <button type="button" class="menu-item" data-offline-ok data-open-dialog="speedtest-dialog">
+                        <button type="button" class="menu-item" data-offline-ok data-need="@Permissions.DevicesSpeedTestRun" data-open-dialog="speedtest-dialog">
                             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 18a9 9 0 1 1 15 0M12 14l4-5M12 14h.01" /></svg>Speedtest
                         </button>
                     }
@@ -347,22 +348,22 @@ else if (d.RemovalRequestedUtc is { } requested)
                 </summary>
                 <div class="menu-list shell-menu-list">
                     <div class="menu-head">Direkt verbinden</div>
-                    <button type="button" class="menu-item" data-fn="ssh" data-connect="ssh" disabled="@(!Model.Online)">
+                    <button type="button" class="menu-item" data-fn="ssh" data-need="@Permissions.VpnDevicePorts" data-connect="ssh" disabled="@(!Model.Online)">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8l4 4-4 4M11 16h8" /></svg>SSH
                     </button>
-                    <button type="button" class="menu-item" data-fn="rdp" data-connect="rdp" disabled="@(!Model.Online)">
+                    <button type="button" class="menu-item" data-fn="rdp" data-need="@Permissions.VpnDevicePorts" data-connect="rdp" disabled="@(!Model.Online)">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3zM8 20h8M12 16v4" /></svg>RDP
                     </button>
                     <div class="menu-head">VPN</div>
-                    <button type="button" class="menu-item" data-fn="vpn" data-connect="device" disabled="@(!Model.Online)">
+                    <button type="button" class="menu-item" data-fn="vpn" data-need="@Permissions.VpnDeviceTunnel" data-connect="device" disabled="@(!Model.Online)">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z" /></svg>VPN zum Gerät
                     </button>
                     @if (Model.CanVpnNetwork)
                     {
-                        <button type="button" class="menu-item" data-fn="vpnnet" data-connect="network" disabled="@(!Model.Online)">
+                        <button type="button" class="menu-item" data-fn="vpnnet" data-need="@Permissions.VpnNetworkTunnel" data-connect="network" disabled="@(!Model.Online)">
                             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4" /></svg>VPN ins Agent-Netzwerk
                         </button>
-                        <button type="button" class="menu-item" data-extra-networks="device" data-target="@d.Id">
+                        <button type="button" class="menu-item" data-need="@Permissions.NetworksEdit" data-extra-networks="device" data-target="@d.Id">
                             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M4 12h9M4 17h6M18 11v8M14 15h8" /></svg>Weitere Netze …
                         </button>
                     }
@@ -414,7 +415,7 @@ else if (d.RemovalRequestedUtc is { } requested)
                 }
                 @if (Model.CanEditChecks)
                 {
-                    <button type="button" class="menu-item" data-checks-run="@d.Id" data-name="@d.Hostname" disabled="@(!Model.Online)" data-tip="Alle eingeschalteten Checks messen sofort"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5L20 6" /></svg> Alle Checks ausführen</button>
+                    <button type="button" class="menu-item" data-need="@Permissions.ChecksEditRun" data-checks-run="@d.Id" data-name="@d.Hostname" disabled="@(!Model.Online)" data-tip="Alle eingeschalteten Checks messen sofort"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5L20 6" /></svg> Alle Checks ausführen</button>
                 }
                 @if (Model.CanInstallSoftware)
                 {
@@ -424,7 +425,10 @@ else if (d.RemovalRequestedUtc is { } requested)
                 {
                     <button type="button" class="menu-item" data-ai-run="@d.Id" data-name="@d.Hostname" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5 13.8 11.3 12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" /></svg> KI-Befehl ausführen</button>
                 }
-                <button type="button" class="menu-item" disabled data-tip="Folgt mit Jobs und Skripten"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7M17 15v6M14 18h6" /></svg> Neuer Job <span class="soon">folgt</span></button>
+                @if (Model.CanNewJob)
+                {
+                    <a class="menu-item" href="/devices/@d.Id?tab=jobs&amp;new=1" data-job-new><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7M17 15v6M14 18h6" /></svg> Neuer Job</a>
+                }
                 @if (Model.CanMessage)
                 {
                     <button type="button" class="menu-item" data-notice-open=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z" /></svg> Nachricht an Benutzer</button>
@@ -435,10 +439,10 @@ else if (d.RemovalRequestedUtc is { } requested)
                     <div class="menu-sub">
                         <button type="button" class="menu-item has-sub" data-menu-sub aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0" /></svg> <span>Neustart &amp; Strom</span><span class="sub-arrow" aria-hidden="true">▸</span></button>
                         <div class="menu-sub-list">
-                            <button type="button" class="menu-item" data-open-dialog="power-dialog" data-power="restart" disabled="@(!Model.Online)" data-tip="@(Model.Online ? null : "Das Gerät ist offline. Neu starten geht nur, solange es verbunden ist.")"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Sofort neu starten</button>
-                            <button type="button" class="menu-item" data-open-dialog="schedule-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 3M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z" /></svg> Neustart planen</button>
-                            <button type="button" class="menu-item" data-open-dialog="power-dialog" data-power="shutdown" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0" /></svg> Sofort herunterfahren</button>
-                            <button type="button" class="menu-item" data-open-dialog="wake-dialog" disabled="@Model.Online" data-tip="Ein anderes Gerät, das online ist, sendet das Weckpaket"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01" /></svg> Wake-on-LAN</button>
+                            <button type="button" class="menu-item" data-need="@Permissions.DevicesPowerRestart" data-open-dialog="power-dialog" data-power="restart" disabled="@(!Model.Online)" data-tip="@(Model.Online ? null : "Das Gerät ist offline. Neu starten geht nur, solange es verbunden ist.")"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Sofort neu starten</button>
+                            <button type="button" class="menu-item" data-need="@Permissions.DevicesPowerSchedule" data-open-dialog="schedule-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 3M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z" /></svg> Neustart planen</button>
+                            <button type="button" class="menu-item" data-need="@Permissions.DevicesPowerShutdown" data-open-dialog="power-dialog" data-power="shutdown" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0" /></svg> Sofort herunterfahren</button>
+                            <button type="button" class="menu-item" data-need="@Permissions.DevicesPowerWake" data-open-dialog="wake-dialog" disabled="@Model.Online" data-tip="Ein anderes Gerät, das online ist, sendet das Weckpaket"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01" /></svg> Wake-on-LAN</button>
                         </div>
                     </div>
                 }
@@ -459,7 +463,7 @@ else if (d.RemovalRequestedUtc is { } requested)
                                     }
                                     else
                                     {
-                                        <button type="button" class="menu-item" data-open-dialog="guard-dialog" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5" /></svg> Wächter pausieren …</button>
+                                        <button type="button" class="menu-item" data-need="@Permissions.AgentsUpdateSwitch" data-open-dialog="guard-dialog" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5" /></svg> Wächter pausieren …</button>
                                     }
                                 }
                                 @if (d.OldAgentVersion is { } oldAgent)
@@ -493,7 +497,7 @@ else if (d.RemovalRequestedUtc is { } requested)
                                 @if (Model.CanRustDeskManage)
                                 {
                                     <form method="post" asp-page-handler="RustDeskInstall" asp-route-id="@d.Id" asp-route-tab="@Model.Tab"><button type="submit" class="menu-item" disabled="@(rdMenu.InstallProblem is not null)" title="@rdMenu.InstallProblem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16" /></svg> RustDesk installieren</button></form>
-                                    <button type="button" class="menu-item" data-open-dialog="rustdesk-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3zM8 20h8M12 16v4M9 7.5L6.5 10 9 12.5M15 7.5l2.5 2.5-2.5 2.5" /></svg> RustDesk konfigurieren …</button>
+                                    <button type="button" class="menu-item" data-need="@Permissions.RustDeskManageAccess" data-open-dialog="rustdesk-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3zM8 20h8M12 16v4M9 7.5L6.5 10 9 12.5M15 7.5l2.5 2.5-2.5 2.5" /></svg> RustDesk konfigurieren …</button>
                                 }
                                 @if (Model.CanRustDeskPasswords)
                                 {
@@ -518,14 +522,14 @@ else if (d.RemovalRequestedUtc is { } requested)
                             }
                             @if (Model.CanConfigure)
                             {
-                                <button type="button" class="menu-item" data-open-dialog="type-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v11H3zM8 20h8M12 16v4" /></svg> Gerätetyp ändern</button>
-                                <button type="button" class="menu-item" data-schedule-zone="device" data-target="@d.Id"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2" /></svg> Zeitzone für Zeitpläne</button>
-                                @if (Model.CanSetClock) { <button type="button" class="menu-item" data-open-dialog="tz-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z" /></svg> Uhr des Geräts umstellen</button> }
-                                <a class="menu-item" href="/map?pin=device:@d.Id"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5a7 7 0 1 0-14 0C5 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z" /></svg> Ort auf der Karte</a>
+                                <button type="button" class="menu-item" data-need="@Permissions.DevicesConfigureType" data-open-dialog="type-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v11H3zM8 20h8M12 16v4" /></svg> Gerätetyp ändern</button>
+                                <button type="button" class="menu-item" data-need="@Permissions.DevicesConfigureTimezone" data-schedule-zone="device" data-target="@d.Id"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2" /></svg> Zeitzone für Zeitpläne</button>
+                                @if (Model.CanSetClock) { <button type="button" class="menu-item" data-need="@Permissions.DevicesConfigureTimezone" data-open-dialog="tz-dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9z" /></svg> Uhr des Geräts umstellen</button> }
+                                <a class="menu-item" data-need="@Permissions.DevicesEditSite" href="/map?pin=device:@d.Id"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5a7 7 0 1 0-14 0C5 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z" /></svg> Ort auf der Karte</a>
                             }
                             @if (Model.CanEdit)
                             {
-                                <button type="button" class="menu-item" data-move-device><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg> Zu anderem Kunden verschieben</button>
+                                <button type="button" class="menu-item" data-need="@Permissions.DevicesEditSite" data-move-device><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg> Zu anderem Kunden verschieben</button>
                             }
                         </div>
                     </div>
@@ -552,7 +556,7 @@ else if (d.RemovalRequestedUtc is { } requested)
                     <button type="button" class="menu-item" data-maint-new="device:@d.Id"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z" /></svg> Wartungsmodus setzen …</button>
                 }
                 <button type="button" class="menu-item" data-queue-show><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5l3 3M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4" /></svg> Vorgemerkte Aufträge</button>
-                <a class="menu-item" href="/devices/compare?a=@d.Id"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h7v14H4zM13 5h7v14h-7zM6.500 9h2M15.500 9h2M6.500 13h2" /></svg> Mit anderem Gerät vergleichen</a>
+                <a data-need="@Permissions.DevicesViewCompare" class="menu-item" href="/devices/compare?a=@d.Id"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h7v14H4zM13 5h7v14h-7zM6.500 9h2M15.500 9h2M6.500 13h2" /></svg> Mit anderem Gerät vergleichen</a>
                 @if (Model.CanRemove)
                 {
                     <div class="menu-sep"></div>
@@ -572,7 +576,7 @@ else if (d.RemovalRequestedUtc is { } requested)
 <nav class="tabs" data-tab-row="@(Model.OneRowTabs ? "all" : "more")">
     @foreach (var (key, title) in Model.TabsByUse())
     {
-        <a class="@(Model.Tab == key ? "active" : "")" data-tab-link="@title" href="/devices/@d.Id@(key == "overview" ? "" : "?tab=" + key)">
+        <a class="@(Model.Tab == key || key == ServerRoleBook.AnyKey && Model.OpenRole is not null ? "active" : "")" data-tab-link="@title" href="/devices/@d.Id@(key == "overview" ? "" : "?tab=" + (key == ServerRoleBook.AnyKey ? Model.RoleTab : key))">
             @switch (key)
             {
                 case "overview":
@@ -583,6 +587,9 @@ else if (d.RemovalRequestedUtc is { } requested)
                     break;
                 case "checks":
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12l4 4L15 8M12 15l1 1 8-8" /></svg>
+                    break;
+                case "jobs":
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z" /></svg>
                     break;
                 case "processes":
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4" /></svg>
@@ -605,8 +612,8 @@ else if (d.RemovalRequestedUtc is { } requested)
                 case "software":
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M4 7.5l8 4.5 8-4.5M12 12v9" /></svg>
                     break;
-                case "roles":
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><path d="M17.5 14v7M14 17.5h7" /></svg>
+                case ServerRoleBook.AnyKey:
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="@ServerRoleBook.Icon" /></svg>
                     break;
                 case "users":
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4" /><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3" /></svg>
@@ -617,11 +624,8 @@ else if (d.RemovalRequestedUtc is { } requested)
                 case "updates":
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5M12 8v5l3 2" /></svg>
                     break;
-                case "docker":
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18c0 4-3 8-9 8s-9-4-9-8zM5 12V9h3v3M8 12V9h3v3M11 12V9h3v3M8 9V6h3v3M11 9V6h3v3M14 12V9h3v3M19 10c1-1 2-1 3-.5" /></svg>
-                    break;
-                case "proxmox":
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="7" rx="1.5" /><rect x="3" y="14" width="18" height="7" rx="1.5" /><path d="M7 6.5h.01M7 17.5h.01M11 6.5h6M11 17.5h6" /></svg>
+                case "antivirus":
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9a4 4 0 0 1 8 0M7 9h10v5a5 5 0 0 1-10 0zM12 9v10M3 8l4 2M21 8l-4 2M3 13h4M17 13h4M4 20l4-3M20 20l-4-3" /></svg>
                     break;
                 case "custom":
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10" /></svg>
@@ -632,15 +636,15 @@ else if (d.RemovalRequestedUtc is { } requested)
                 case "assignments":
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M4 12h16M4 18h7M17 4l3 2-3 2" /></svg>
                     break;
-                case "sessions":
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v12H3zM8 20h8M12 16v4M12 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8.5 13.5a3.5 3.5 0 0 1 7 0" /></svg>
-                    break;
-                case "hyperv":
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2" /><path d="M8 21h8M12 17v4M7 9h4M7 12h7" /></svg>
+                default:
+                    if (ServerRoleBook.Find(key) is { } own) { <svg viewBox="0 0 24 24" aria-hidden="true"><path d="@own.Icon" /></svg> }
                     break;
             }
             @title
             @if (key == "checks") { <i class="tab-dot @Model.ChecksDot" data-checks-dot hidden="@(Model.ChecksDot is null)" data-tip="@(Model.ChecksDot == "bad" ? "Mindestens ein Check ist kritisch" : "Mindestens ein Check hat eine Warnung")"></i> }
+            @if (key == "jobs") { <i class="tab-dot bad" data-jobs-dot hidden="@(!Model.JobsFailed)" data-tip="Mindestens ein Job ist fehlgeschlagen"></i> }
+            @if (key == ServerRoleBook.AnyKey && Model.WorstRole is { } worst) { <i class="tab-dot @worst.Tone" data-tip="@worst.Tip"></i> }
+            @if (Model.ServerRoles.FirstOrDefault(r => r.Role.Key == key) is { Tone.Length: > 0 } sick) { <i class="tab-dot @sick.Tone" data-tip="@sick.Stand!.Text"></i> }
             @if (key == "custom" && Model.MissingFields.Count > 0) { <span class="count-badge warn" data-tip="@($"Noch leer: {string.Join(", ", Model.MissingFields)}")">@Model.MissingFields.Count</span> }
         </a>
     }
@@ -665,6 +669,10 @@ else if (Model.Tab == "checks" && Model.CanChecks)
 {
     <partial name="_Checks" model='new Bastion.Server.Checks.ChecksPanel($"/devices/{Model.Device.Id}", Model.ChecksJson, Model.CanEditChecks, Network: false)' />
 }
+else if (Model.Tab == "jobs")
+{
+    <partial name="_JobsTab" model="Model" />
+}
 else if (Model.Tab == "system")
 {
     <partial name="_SystemTab" model="Model" />
@@ -677,17 +685,21 @@ else if (Model.Tab == "vulnerabilities")
 {
     <partial name="_VulnerabilitiesTab" model="Model" />
 }
+else if (Model.Tab == "antivirus")
+{
+    <partial name="_AntivirusTab" model="Model" />
+}
 else if (Model.Tab == "changes")
 {
     <partial name="_ChangesTab" model="Model" />
 }
-else if (Model.Tab is "software" or "roles" or "hyperv" or "sessions")
+else if (Model.OpenRole is not null)
+{
+    <partial name="_ServerRoles" model="Model" />
+}
+else if (Model.Tab == "software")
 {
     <partial name="_InventoryTab" model="Model" />
-}
-else if (Model.Tab is "docker" or "proxmox")
-{
-    <partial name="_VirtTab" model="Model" />
 }
 else if (Model.Tab is "users" or "updates")
 {
@@ -703,7 +715,7 @@ else if (Model.Tab == "assignments")
 }
 else if (Model.Tab == "links")
 {
-    <partial name="_Links" model='new Bastion.Server.Customers.WebLinks.View(d.Id, Model.Links, Model.CanEdit, "Noch keine Verknüpfungen für dieses Gerät.")' />
+    <partial name="_Links" model='new Bastion.Server.Customers.WebLinks.View(d.Id, Model.Links, Model.May(Permissions.DevicesEditLinks), "Noch keine Verknüpfungen für dieses Gerät.")' />
 }
 else if (Model.Tab == "custom" && Model.Fields is { } cf)
 {
@@ -762,7 +774,7 @@ else if (Model.Tab == "hardware")
                 <p class="muted fine hw-hint">Mehr Angaben (BIOS, Mainboard, Arbeitsspeicher, Monitore) meldet der Agent ab Version 0.21.0.</p>
             }
         </section>
-        @if (hw?.Adapters is { Count: > 0 } nics)
+        @if (Model.May(Permissions.DevicesViewNetwork) && hw?.Adapters is { Count: > 0 } nics)
         {
             <section class="card" data-live-card="network">
                 <div class="card-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="14" width="18" height="7" rx="1" /><path d="M7 14v-4h10v4M12 10V3M7 17.5h.01M11 17.5h.01" /></svg> Netzwerkadapter <span class="count-badge">@nics.Count</span></h2> <partial name="_LiveSection" model="@Model.LiveButton("network")" /></div>
@@ -875,7 +887,7 @@ else if (Model.Tab == "hardware")
                 </div>
             }
         </section>
-        @if (hw?.Adapters is null)
+        @if (Model.May(Permissions.DevicesViewNetwork) && hw?.Adapters is null)
         {
         <section class="card" data-live-card="network">
             <div class="card-head"><h2>Netzwerk</h2> <partial name="_LiveSection" model="@Model.LiveButton("network")" /></div>
@@ -911,6 +923,7 @@ else
 {
 <div class="device-grid">
     <div class="device-main">
+        @if (Model.RoleTiles.Any()) { <partial name="_ServerRoleTiles" model="Model" /> }
         @if (Model.ShowsAvailability) {
         <section class="card collapsible" data-collapse="availability">
             <div class="card-head">
@@ -1039,8 +1052,8 @@ else
     </div>
 
     <aside class="device-side">
-        <section class="card tile">
-            <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4" /></svg> Agent-Status</h2>
+        <section class="card tile" data-live-card="status">
+            <div class="tile-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4" /></svg> Agent-Status</h2> <partial name="_LiveSection" model="@Model.LiveButton("status")" /></div>
             @{
                 var problems = Bastion.Server.Agents.AgentProblems.Current(Model.Health, DateTimeOffset.UtcNow);
                 var severe = problems.Any(Bastion.Server.Agents.AgentProblems.IsSevere);
@@ -1066,7 +1079,7 @@ else
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M8 12l3 3 5-6" /></svg>
                     <strong>Agent OK</strong>
                 }
-                @if (d.LastInventoryUtc is not null) { <span class="muted fine" title="Zeitpunkt des letzten Statusberichts">gemeldet @Local(d.LastInventoryUtc, "dd.MM.yyyy HH:mm:ss")</span> }
+                @if (Model.LiveButton("status").At is { } reported) { <span class="muted fine" title="Zeitpunkt des letzten Statusberichts">gemeldet @Local(reported, "dd.MM.yyyy HH:mm:ss")</span> }
             </div>
             @if (blocked is not null)
             {
@@ -1075,7 +1088,7 @@ else
                     <p>Seit @Local(blocked.Utc, "dd.MM. HH:mm"), von <span class="mono">@d.AgentVersion</span> auf <span class="mono">@blocked.Version</span>. Bastion hat den Agent am @Local(blocked.RestartUtc, "dd.MM. 'um' HH:mm") neu gestartet, das hat nicht geholfen.@(Model.CanPower ? " Ein Neustart des Geräts löst das meistens." : "")</p>
                     <div class="agent-stuck-actions">
                         @if (Model.CanUpdateAgent) { <form method="post" asp-page-handler="AgentUpdate" asp-route-tab="@Model.Tab"><button type="submit" class="button secondary small">Noch einmal versuchen</button></form> }
-                        @if (Model.CanPower) { <button type="button" class="button secondary small" data-open-dialog="power-dialog" data-power="restart" disabled="@(!Model.Online)">Gerät neu starten …</button> }
+                        @if (Model.CanPower) { <button type="button" class="button secondary small" data-need="@Permissions.DevicesPowerRestart" data-open-dialog="power-dialog" data-power="restart" disabled="@(!Model.Online)">Gerät neu starten …</button> }
                     </div>
                 </div>
             }
@@ -1138,7 +1151,7 @@ else
                             }
                             else
                             {
-                                <button type="button" class="button secondary small" data-open-dialog="guard-dialog" disabled="@(!Model.Online)" data-tip="@(Model.Online ? null : "Das Gerät ist offline.")">Pausieren …</button>
+                                <button type="button" class="button secondary small" data-need="@Permissions.AgentsUpdateSwitch" data-open-dialog="guard-dialog" disabled="@(!Model.Online)" data-tip="@(Model.Online ? null : "Das Gerät ist offline.")">Pausieren …</button>
                             }
                         }
                     </h3>
@@ -1189,12 +1202,12 @@ else
             <partial name="_DependsOn" model="Model.DependsOn" />
         </section>
 
-        <section class="card tile">
-            <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 7a8 8 0 1 0 11.4 0" /></svg> Neustart-Status</h2>
+        <section class="card tile" data-live-card="status">
+            <div class="tile-head"><h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 7a8 8 0 1 0 11.4 0" /></svg> Neustart-Status</h2> <partial name="_LiveSection" model="@Model.LiveButton("status")" /></div>
             @if (Model.RebootPending)
             {
                 <p class="reboot-pending" data-tip="@Model.RebootTip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 16H3z" /><path d="M12 10v4M12 17h.01" /></svg>
-                    Neustart ausstehend@(Model.RebootReasons switch { { Count: 1 } one => $" ({one[0]})", { Count: > 1 } more => $" ({more.Count} Gründe)", _ => "" })</p>
+                    @(Model.RebootReasons switch { { Count: 1 } one => $"Neustart ausstehend ({one[0]})", { Count: > 1 } more => $"Neustart ausstehend ({more.Count} Gründe)", _ => "Neustart ausstehend" })</p>
             }
             @if (Model.HiddenRebootReasons is { Count: > 0 } quiet)
             {
@@ -1258,14 +1271,14 @@ else
             <div class="tags">
                 @foreach (var tag in d.Tags)
                 {
-                    if (!Model.CanEdit) { <span class="tag tag-chip" data-tag-name="@tag">@Data(tag)</span> continue; }
+                    if (!Model.May(Permissions.DevicesEditTags)) { <span class="tag tag-chip" data-tag-name="@tag">@Data(tag)</span> continue; }
                     <form method="post" asp-page-handler="RemoveTag" asp-route-tab="@Model.Tab" data-ask="Tag „@tag“ entfernen?">
                         <input type="hidden" name="tag" value="@tag" />
                         <button type="button" class="tag tag-chip" data-tag-menu data-tag-name="@tag" aria-haspopup="dialog" aria-expanded="false">@Data(tag)</button>
                     </form>
                 }
             </div>
-            @if (Model.CanEdit && d.Tags.Count < Bastion.Server.Pages.Devices.DetailsModel.MaxTags)
+            @if (Model.May(Permissions.DevicesEditTags) && d.Tags.Count < Bastion.Server.Pages.Devices.DetailsModel.MaxTags)
             {
                 <form method="post" asp-page-handler="AddTag" asp-route-tab="@Model.Tab" class="tag-add">
                     <input name="tag" maxlength="200" placeholder="Tag eingeben, Enter zum Hinzufügen" autocomplete="off" />
@@ -1284,7 +1297,7 @@ else
                 <h2 class="with-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h10l4 4v12H5z" /><path d="M14 4v5h5M8 13h8M8 17h5" /></svg> Notizen</h2>
                 @if (Model.CanEdit)
                 {
-                    <button type="button" class="icon-button" title="Notizen bearbeiten" aria-label="Notizen bearbeiten" data-edit-notes>
+                    <button type="button" class="icon-button" title="Notizen bearbeiten" aria-label="Notizen bearbeiten" data-need="@Permissions.DevicesEditNotes" data-edit-notes>
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
                     </button>
                 }
@@ -1292,7 +1305,7 @@ else
             <div data-notes-view>
                 @if (string.IsNullOrWhiteSpace(d.Notes))
                 {
-                    <p class="muted"><em>Keine Notizen.@(Model.CanEdit ? " Mit dem Stift eintragen." : "")</em></p>
+                    <p class="muted"><em>Keine Notizen.@(Model.May(Permissions.DevicesEditNotes) ? " Mit dem Stift eintragen." : "")</em></p>
                 }
                 else
                 {
@@ -1493,7 +1506,7 @@ else
 
 @if (Model.CanMessage) { <partial name="_NoticeDialog" model="Bastion.Server.Notices.NoticeDialog.ForDevice(d.Id, Model.Online)" /> }
 
-@if (Model.ShowsVm && Model.CanEdit)
+@if (Model.ShowsVm && Model.May(Permissions.DevicesEditVm))
 {
 <dialog class="modal" id="vm-dialog" aria-labelledby="vm-link-title">
     <form method="post" asp-page-handler="VmLink" asp-route-tab="@Model.Tab" class="modal-body">

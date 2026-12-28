@@ -16,6 +16,8 @@ public sealed partial class DetailsModel
         return await TabAsync(agent, AgentActions.Firewall, ct);
     }
 
+    public static string FirewallRight(string? op) => op switch { "profile" => Permissions.FirewallManageSwitch, "delete" => Permissions.FirewallManageDelete, _ => Permissions.FirewallManageRules };
+
     /// <summary>Was der Agent bei der jeweiligen Aktion wissen muss. Geprüft wird am Gerät, nur dort steht der aktuelle Stand.</summary>
     private static string[]? FirewallFields(string? op) => op switch
     {
@@ -29,7 +31,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostFirewallAsync(Guid id, string? op, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.FirewallManage, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, FirewallRight(op), track: false, ct);
         if (agent is null) return denied!;
         if (FirewallFields(op) is not { } fields) return BadRequest();
         // „id“ ist in der Adresse schon die Geräte-Id, ein gleichnamiges Formularfeld würde sie überdecken.
@@ -38,7 +40,7 @@ public sealed partial class DetailsModel
         args["op"] = op!;
         // Der Name im Protokoll kommt aus dem gespeicherten Stand, nicht vom Browser.
         var before = FirewallDto.Parse((await SnapshotStore.LoadAsync(db, agent, AgentActions.Firewall, ct)).Json);
-        var result = await deviceActions.RunAsync(agent, Permissions.FirewallManage, AgentActions.FirewallAction, args, "firewall." + op, FirewallDetails(args, before), ct);
+        var result = await deviceActions.RunAsync(agent, FirewallRight(op), AgentActions.FirewallAction, args, "firewall." + op, FirewallDetails(args, before), ct);
         // Die Antwort enthält den neuen Stand, der Reiter zeigt ihn danach ohne neue Abfrage.
         if (result.Ok && !result.Queued()) await StoreAsync(agent, AgentActions.Firewall, result.Output, ct);
         return Json(result with { Output = null }, null);

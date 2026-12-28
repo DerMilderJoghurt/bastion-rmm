@@ -98,6 +98,7 @@ type hit struct {
 const (
 	panelBar, panelHead, panelPad = 104.0, 62.0, 24.0
 	panelMinW, panelMinH          = 820.0, 580.0
+	panelStart                    = 1060.0 // Breite beim Öffnen, auf kleinen Bildschirmen höchstens der ganze Bildschirm
 )
 
 type Panel struct {
@@ -128,6 +129,7 @@ type Panel struct {
 	typing           bool
 	files            fileSearch
 	chat             chatPane
+	kiosk            kioskPane
 	chatGate         sync.Mutex // eine Abfrage nach der anderen
 	viewer           *pictureView
 	wish             string        // Bereich, mit dem sich das Fenster als Nächstes zeigen soll
@@ -254,7 +256,7 @@ func (p *Panel) scrolled() {
 }
 
 func (p *Panel) searching() bool {
-	return p.section == "chat" || p.section == "software" || p.section == "updates" || p.section == "search"
+	return p.section == "chat" || p.section == "kiosk" || p.section == "software" || p.section == "updates" || p.section == "search"
 }
 
 func (p *Panel) focusSearch() {
@@ -295,7 +297,7 @@ func (p *Panel) enter() {
 }
 
 func (p *Panel) open(section string) {
-	p.section, p.confirm, p.typing, p.menu = section, false, section == "search" || section == "chat", nil
+	p.section, p.confirm, p.kiosk.confirm, p.typing, p.menu = section, false, "", section == "search" || section == "chat", nil
 	p.scroll[section], p.chat.away = 0, false
 	p.host.invalidate()
 	go p.load(section, false)
@@ -364,6 +366,11 @@ func (p *Panel) refresh() (state AgentState, ok bool) {
 		if stale {
 			go p.load(p.section, true)
 		}
+		if p.section == "kiosk" && !stale {
+			if shown, _ := p.host.active(); shown {
+				go p.loadKiosk()
+			}
+		}
 		if p.section == "chat" {
 			if shown, front := p.host.active(); shown {
 				go p.loadChat(front)
@@ -412,6 +419,8 @@ func (p *Panel) load(section string, again bool) {
 			slices.SortFunc(apps, func(a, b Program) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
 			p.host.post(func() { p.apps = apps; p.host.invalidate() })
 		}
+	case "kiosk":
+		p.loadKiosk()
 	case "chat":
 		p.host.post(func() {
 			if shown, front := p.host.active(); shown {
@@ -629,7 +638,7 @@ func (p *Panel) sectionTitle(section string) string {
 	if p.mac && section == "updates" {
 		return "macOS-Updates"
 	}
-	return map[string]string{"device": "Ihr Gerät", "hardware": "Hardware", "software": "Software", "search": "Dateisuche", "tools": "Tools", "updates": "Windows Updates", "remote": "Fernwartung", "chat": "Chat", "vpn": "VPN"}[section]
+	return map[string]string{"device": "Ihr Gerät", "hardware": "Hardware", "software": "Software", "kiosk": "Kiosk", "search": "Dateisuche", "tools": "Tools", "updates": "Windows Updates", "remote": "Fernwartung", "chat": "Chat", "vpn": "VPN"}[section]
 }
 
 func (p *Panel) sidebar(sections []string) {
@@ -718,6 +727,8 @@ func (p *Panel) body(x, y, w float64) (end float64) {
 		return p.hardwareBody(x, y, w)
 	case "software":
 		return p.softwareBody(x, y, w)
+	case "kiosk":
+		return p.kioskBody(x, y, w)
 	case "search":
 		return p.searchBody(x, y, w)
 	case "tools":

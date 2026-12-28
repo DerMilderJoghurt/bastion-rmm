@@ -6,7 +6,7 @@ using Bastion.Shared.Contracts;
 namespace Bastion.Server.Queue;
 
 /// <summary>Führt einen Auftrag am Gerät aus und schreibt ihn in den Activity Feed. Ist das Gerät offline, merkt es ihn vor (ab 0.70.4), wenn das bei ihm geht.</summary>
-public sealed class DeviceActions(BastionDbContext db, AgentConnectionTracker tracker, AgentActionService actions, ActionQueue queue, AuditLog audit, UserAccess access)
+public sealed class DeviceActions(BastionDbContext db, AgentConnectionTracker tracker, AgentActionService actions, ActionQueue queue, AuditLog audit, UserAccess access, Packages.PackageService packages)
 {
     /// <param name="permission">Recht, das der Aufrufer schon geprüft hat. Beim Ausführen eines vorgemerkten Auftrags zählt es noch einmal.</param>
     /// <param name="details">Einzelheiten für den Activity Feed, nie Kennwörter.</param>
@@ -17,6 +17,7 @@ public sealed class DeviceActions(BastionDbContext db, AgentConnectionTracker tr
         var result = await actions.RunAsync(agent.Id, kind, args, access.UserName, ct);
         if (queued && !result.Ok && result.Message == AgentActionService.Offline) return await QueueAsync();
         await audit.WriteAsync(action, agent, details, ct, result.Failure(), result.JobId());
+        await packages.RecordAsync(db, audit, agent.Id, kind, args, access.UserName, result.JobId(), ct);
         return result;
 
         async Task<AgentActionResult> QueueAsync()

@@ -52,7 +52,7 @@
             </div>
             <div class="apps-detail-foot">
                 <button type="button" class="link-button" data-apps-back>← Abbrechen</button>
-                <button type="button" class="button" data-apps-do-install><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16" /></svg> Installieren</button>
+                <button type="button" class="button" data-need="@Permissions.SoftwareInstallNew" data-apps-do-install><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16" /></svg> Installieren</button>
             </div>
         </div>
         <div class="apps-installs" data-apps-installs hidden>
@@ -62,7 +62,7 @@
         <div class="apps-job" data-apps-job hidden><div class="upd-bar"><span style="width:40%"></span></div><span class="fine" data-apps-job-text></span></div>
         <div class="apps-head" data-apps-head>
             <h3 data-apps-upd-title>Updates verfügbar</h3>
-            <button type="button" class="button secondary small" data-apps-refresh><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Neu laden</button>
+            <button type="button" class="button secondary small" data-need="@Permissions.SoftwareViewScan" data-apps-refresh><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Neu laden</button>
         </div>
         <div class="apps-list" data-apps-updates><p class="muted">Lade …</p></div>
         <p class="muted fine" data-apps-hint>Mindestens 2 Zeichen eingeben, um zu suchen.</p>

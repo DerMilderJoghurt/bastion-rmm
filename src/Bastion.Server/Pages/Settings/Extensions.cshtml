@@ -14,10 +14,10 @@
 @if (Model.Message is not null) { <div class="notice @(Model.MessageBad ? "error-box" : "info")" data-toast="@(Model.MessageBad ? "error" : "ok")">@Model.Message</div> }
 <div class="page-head set-head">
     <div><h1>Erweiterungen</h1><p>Eine Erweiterung fügt Bastion eine Paketquelle hinzu. Angenommen wird nur, was der Herausgeber von Bastion signiert hat.</p></div>
-    <div class="head-actions" data-panel="installiert" hidden="@tabs.Closed("installiert")"><button type="button" class="button" data-ext-upload>@Html.Raw(Ico("M12 19V7M7 12l5-5 5 5M4 21h16")) Erweiterung hochladen</button></div>
+    <div class="head-actions" data-panel="installiert" hidden="@tabs.Closed("installiert")"><button type="button" class="button" data-need="@Permissions.AgentsReleaseExtensions" data-ext-upload>@Html.Raw(Ico("M12 19V7M7 12l5-5 5 5M4 21h16")) Erweiterung hochladen</button></div>
     <div class="head-actions" data-panel="quellen" hidden="@tabs.Closed("quellen")">
         @if (Model.Sources.Count > 1) { <form method="post" asp-page-handler="SearchAll"><button type="submit" class="button secondary">Alle prüfen</button></form> }
-        @if (Model.Sources.Count < ExtensionSource.Max) { <button type="button" class="button @(Model.Sources.Count > 0 ? "secondary" : "")" data-ext-open="ext-source">Repository hinzufügen</button> }
+        @if (Model.Sources.Count < ExtensionSource.Max) { <button type="button" class="button @(Model.Sources.Count > 0 ? "secondary" : "")" data-need="@Permissions.AgentsReleaseExtensions" data-ext-open="ext-source">Repository hinzufügen</button> }
     </div>
     <nav class="tabs" data-set-tabs aria-label="Erweiterungen">
         <a href="/settings/extensions" data-tab="installiert" class="@tabs.Active("installiert")">Installiert @if (Model.All.Count > 0) {<em>@Model.All.Count</em>}</a>
@@ -48,7 +48,7 @@
                     <div class="notice info ext-changed"><div><strong>Mit dieser Fassung haben sich die Hinweise geändert.</strong> @m!.Notice!.Text @m.Notice.More</div>
                         <form method="post" asp-page-handler="Switch"><input type="hidden" name="extension" value="@e.State.Id" /><input type="hidden" name="on" value="true" /><input type="hidden" name="confirmed" value="true" /><button type="submit" class="button secondary small">Gelesen</button></form></div>
                 }
-                @if (e.Active && m!.Kind == Bastion.Extensions.ExtensionPackage.RepositoryKind) { <p>Reihenfolge und Geräte stellst du unter <a href="/settings/package-sources">Paketquellen</a> ein.</p> }
+                @if (e.Active && m!.Kind == Bastion.Extensions.ExtensionPackage.RepositoryKind) { <p>Reihenfolge und Geräte stellst du unter <a data-link-need="@Bastion.Server.Users.Permissions.AgentsReleaseSourcesView" href="/settings/package-sources">Paketquellen</a> ein.</p> }
                 <dl class="ext-facts">
                     <dt>Version</dt><dd>@e.State.Version@if (Model.Newer(e.State.Id) is { } newer) { <text> <span class="badge info">@newer verfügbar</span></text> }</dd>
                     <dt>Signatur</dt><dd>@if (m is not null) { <span class="badge ok">Gültig</span> } else { <span class="badge bad">Nicht geprüft</span> }</dd>
@@ -66,7 +66,7 @@
                 }
                 else if (m?.Notice is not null && e.Problem is null)
                 {
-                    <button type="button" class="button" data-ext-open="notice-@e.State.Id">Einschalten …</button>
+                    <button type="button" class="button" data-need="@Permissions.AgentsReleaseExtensions" data-ext-open="notice-@e.State.Id">Einschalten …</button>
                 }
                 else if (e.Problem is null)
                 {
@@ -135,7 +135,7 @@
                     <div class="av-source-actions">
                         @if (offer is not null) { <form method="post" asp-page-handler="Install"><input type="hidden" name="source" value="@s.Id" /><button type="submit" class="button">@offer.Version einspielen</button></form> }
                         <form method="post" asp-page-handler="Search"><input type="hidden" name="source" value="@s.Id" /><button type="submit" class="button secondary">Prüfen</button></form>
-                        <button type="button" class="button secondary" data-ext-open="ext-source-@s.Id">Ändern</button>
+                        <button type="button" class="button secondary" data-need="@Permissions.AgentsReleaseExtensions" data-ext-open="ext-source-@s.Id">Ändern</button>
                         <form method="post" asp-page-handler="RemoveSource" data-bulk-name="@s.Repository" data-ask="@s.Repository entfernen? Adresse und Token werden gelöscht. Vorhandene Erweiterungen bleiben, bekommen von dort aber keine neuen Fassungen mehr."><input type="hidden" name="source" value="@s.Id" /><button type="submit" class="button danger-outline">Entfernen</button></form>
                     </div>
                 </li>

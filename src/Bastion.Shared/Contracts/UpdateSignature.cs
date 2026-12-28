@@ -11,6 +11,7 @@ public static class UpdateSignature
     private const string Context = "bastion-agent-update:v1";
     private const string ToolContext = "bastion-agent-tool:v1";
     private const string SensorContext = "bastion-agent-sensor:v1";
+    private const string OwnPackageContext = "bastion-own-package:v1";
     private const string SensorProgramsContext = "bastion-agent-sensor-programs:v1";
 
     public static byte[] Payload(string runtimeIdentifier, string version, string sha256Hex)
@@ -27,6 +28,9 @@ public static class UpdateSignature
     public static byte[] SensorProgramsPayload(string id, string version, IReadOnlyDictionary<string, SensorProgramDto> programs)
         => Encoding.UTF8.GetBytes($"{SensorProgramsContext}\n{id}\n{version}"
             + string.Concat(programs.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"\n{p.Key} {p.Value.File.ToLowerInvariant()} {p.Value.Bytes} {p.Value.Sha256.ToLowerInvariant()} {p.Value.Size}"))));
+
+    /// <summary>Signierter Auftrag für ein eigenes Paket (ab Agent 0.98.0): der ganze <see cref="OwnPackageOrder"/> als JSON, so wie er verschickt wird.</summary>
+    public static byte[] OwnPackagePayload(string order) => Encoding.UTF8.GetBytes($"{OwnPackageContext}\n{order}");
 
     /// <summary>
     /// Vergleicht zwei Versionen wie "0.4.0" oder "0.4.0-ci.3". Verglichen wird nur Major.Minor.Patch;

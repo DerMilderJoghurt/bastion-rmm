@@ -102,7 +102,7 @@
                 <div class="vm-pane" data-vm-pane="checkpoints" hidden>
                     @if (Model.CanCheckpoints)
                     {
-                        <form class="vm-checkpoint-new" data-vm-checkpoint-form>
+                        <form class="vm-checkpoint-new" data-need="@Permissions.HyperVCheckpointsCreate" data-vm-checkpoint-form>
                             <input type="text" maxlength="100" placeholder="Name des Prüfpunkts (leer = Datum und Uhrzeit)" data-vm-checkpoint-name aria-label="Name des Prüfpunkts" />
                             <button type="submit" class="button">Prüfpunkt anlegen</button>
                         </form>

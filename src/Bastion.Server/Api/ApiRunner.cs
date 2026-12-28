@@ -269,12 +269,17 @@ public sealed class ApiRunner(ApiParameters parameters, IServiceScopeFactory sco
     {
         var read = page.Operation;
         var all = new JsonObject();
+        ApiResult? denied = null;
+        var seen = false;
         // Was unter einem Weg der API zusammengehört, darf in der Oberfläche auf mehreren Seiten stehen (ab 0.97.0).
         foreach (var tab in Operations.All.Where(o => o.Merges && o.Target is PageTarget && (o.Path == read.Path || o.Path.StartsWith(read.Path + "/", StringComparison.Ordinal))).GroupBy(o => (((PageTarget)o.Target).Page, o.Tab)))
         {
             var source = await parameters.ResolveAsync(tab.First());
             var (_, forms, problem) = await FormsAsync(outer, source with { Endpoint = parameters.EndpointOf(await parameters.PageAsync(tab.Key.Page)) }, args, tab.Key.Tab, ct);
+            // Jede Seite hat ihr eigenes Recht (ab 0.107.0). Was dieser Zugang nicht sehen darf, fehlt in der Antwort.
+            if (problem is { Status: StatusCodes.Status403Forbidden }) { denied = problem; continue; }
             if (problem is not null) return problem;
+            seen = true;
             foreach (var op in tab)
             {
                 var target = await parameters.ResolveAsync(op);
@@ -284,7 +289,7 @@ public sealed class ApiRunner(ApiParameters parameters, IServiceScopeFactory sco
                 if (values.Count > 0) all[op.Path.Length > read.Path.Length ? op.Path[(read.Path.Length + 1)..] : "general"] = values;
             }
         }
-        return new(StatusCodes.Status200OK, all);
+        return !seen && denied is not null ? denied : new(StatusCodes.Status200OK, all);
     }
 
     // ---- Die Antwort ----

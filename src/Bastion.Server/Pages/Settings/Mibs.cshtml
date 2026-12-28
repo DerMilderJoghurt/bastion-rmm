@@ -8,13 +8,13 @@
 }
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
 <div class="page-head set-head"><div><h1>SNMP-MIBs</h1><p>Damit stehen bei den SNMP-Werten deiner Netzwerkgeräte Namen statt Nummern.</p></div>
-    <div class="head-actions"><button type="button" class="button" data-mib-upload>@Ico("M12 16V4M7 9l5-5 5 5M5 20h14") MIBs hochladen</button></div>
+    <div class="head-actions"><button type="button" class="button" data-need="@Permissions.SettingsMibs" data-mib-upload>@Ico("M12 16V4M7 9l5-5 5 5M5 20h14") MIBs hochladen</button></div>
     <nav class="tabs" data-set-tabs aria-label="SNMP-MIBs">
         <a href="/settings/mibs" data-tab="hochgeladen" class="@tabs.Active("hochgeladen")">Hochgeladen @if (Model.Rows.Count > 0) { <em>@Model.Rows.Count</em> }</a>
         <a href="/settings/mibs?tab=hersteller" data-tab="hersteller" class="@tabs.Active("hersteller")">Von Herstellern</a>
     </nav></div>
 <div data-panel="hochgeladen" hidden="@tabs.Closed("hochgeladen")">
-<button type="button" class="mib-drop" data-mib-upload data-mib-drop>@Ico("M12 16V4M7 9l5-5 5 5M5 20h14")<span><strong>Dateien hierher ziehen</strong><span class="muted fine">Auch mehrere auf einmal oder als ZIP. Die Dateien bekommst du beim Hersteller des Geräts.</span></span></button>
+<button type="button" class="mib-drop" data-need="@Permissions.SettingsMibs" data-mib-upload data-mib-drop>@Ico("M12 16V4M7 9l5-5 5 5M5 20h14")<span><strong>Dateien hierher ziehen</strong><span class="muted fine">Auch mehrere auf einmal oder als ZIP. Die Dateien bekommst du beim Hersteller des Geräts.</span></span></button>
 @if (Model.Rows.Count == 0)
 {
     <section class="card set-list"><header><h2>Hochgeladene MIBs</h2></header><p class="empty flat">Noch keine MIBs hochgeladen. Die Namen der üblichen Werte (System, Schnittstellen, IP, Speicher, Prozessor) kennt Bastion schon.</p></section>

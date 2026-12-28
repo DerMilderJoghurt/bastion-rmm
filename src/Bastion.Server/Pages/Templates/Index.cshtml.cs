@@ -31,9 +31,10 @@ public sealed class IndexModel(TemplateStore store, UserAccess userAccess) : Pag
     {
         Q = (q ?? "").Trim();
         var access = await userAccess.GetAsync(ct);
-        Kinds = [.. TemplateStore.Kinds.Where(k => access.HasGlobal(TemplateStore.Permission(k)))];
-        if (Kinds.Count == 0) return Forbid();
-        foreach (var kind in Kinds) Rows = [.. Rows, .. (await store.ListAsync(kind, ct, gone: true)).Where(t => t.Key != "empty")];
+        var seen = TemplateStore.Kinds.Where(k => access.HasGlobal(TemplateStore.ViewPermission(k))).ToList();
+        if (seen.Count == 0) return Forbid();
+        Kinds = [.. seen.Where(k => access.HasGlobal(TemplateStore.Permission(k)))];
+        foreach (var kind in seen) Rows = [.. Rows, .. (await store.ListAsync(kind, ct, gone: true)).Where(t => t.Key != "empty")];
         return Page();
     }
 
@@ -47,7 +48,7 @@ public sealed class IndexModel(TemplateStore store, UserAccess userAccess) : Pag
     /// <summary>Eine Vorlage mit ihrem Inhalt, wie ihn die Editoren kennen.</summary>
     public async Task<IActionResult> OnGetContentAsync(string? kind, string key, CancellationToken ct)
     {
-        if (!await MayAsync(kind, ct)) return Forbid();
+        if (kind is null || !TemplateStore.Kinds.Contains(kind) || !(await userAccess.GetAsync(ct)).HasGlobal(TemplateStore.ViewPermission(kind))) return Forbid();
         if (await store.FindAsync(kind!, key, ct) is not var (name, hint, json)) return NotFound();
         var content = JsonNode.Parse(json) as JsonObject ?? [];
         (content["name"], content["description"]) = (name, hint);

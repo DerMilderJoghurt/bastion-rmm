@@ -49,7 +49,11 @@
     {
         <div class="admin-bar">@Switch()</div>
     }
-    @if (users && !Model.ShowUserList)
+    @if (users && Model.HasDirectory)
+    {
+        <div class="notice info">Auf einem Domänencontroller gibt es keine lokalen Benutzer. Die Benutzer der Domäne findest du unter <a href="/devices/@d.Id?tab=ad&amp;ad=dir">Active Directory</a>.</div>
+    }
+    else if (users && !Model.ShowUserList)
     {
         <p class="muted fine">Die Benutzer dieses Geräts kann Bastion hier nicht auflisten.</p>
     }
@@ -183,7 +187,7 @@
                 <span class="muted fine" data-upd-meta></span>
                 <span class="remote-spacer"></span>
                 <button type="button" class="button secondary small" data-live-refresh disabled="@(!Model.Online)" data-tip="Aktuellen Stand direkt beim Gerät abfragen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Live abfragen</button>
-                <button type="button" class="button secondary small" data-upd-scan><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg> Jetzt suchen</button>
+                <button type="button" class="button secondary small" data-need="@Permissions.UpdatesViewScan" data-upd-scan><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg> Jetzt suchen</button>
                 @if (Model.CanInstallUpdates)
                 {
                     <button type="button" class="button secondary small" data-upd-reinstall hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8M20 3v5h-5M12 8v7M9 12.5l3 3 3-3M5 20h14" /></svg> <span></span></button>
@@ -257,5 +261,6 @@
 <script src="~/js/admin.js" asp-append-version="true"></script>
 @if (Model.Tab == "updates" && d.OsPlatform == "windows")
 {
+    <script src="~/js/patch-kit.js" asp-append-version="true"></script>
     <script src="~/js/patching.js" asp-append-version="true"></script>
 }

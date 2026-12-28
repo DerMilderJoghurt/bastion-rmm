@@ -88,6 +88,14 @@ public sealed class PackageSource
     public async Task<List<AppVersionDto>> SearchAsync(string text)
         => (await _source.SearchAsync(_host, text)).Where(p => ExtensionPackage.IsPackage(p.Id)).Take(40).Select(App).ToList();
 
+    /// <summary>Neueste Version der Paketverwaltung selbst, sonst warum sie nicht zu erfahren war.</summary>
+    public async Task<(string? Version, string? Problem)> NewestSelfAsync()
+    {
+        if (_source is Chocolatey.ChocoSource choco) return await choco.NewestAsync(_host, Manifest.SelfPackage!);
+        var versions = await _source.VersionsAsync(_host, Manifest.SelfPackage!);
+        return versions.Aggregate((string?)null, (best, v) => best is null || LooseVersion.IsNewer(v, best) ? v : best) is { } newest ? (newest, null) : (null, "Die Paketquelle nennt keine Version.");
+    }
+
     public Task<IReadOnlyList<string>> VersionsAsync(string package) => _source.VersionsAsync(_host, package);
 
     public PackageCommand? Command(string verb, string package, string? version, IReadOnlyList<string> more)

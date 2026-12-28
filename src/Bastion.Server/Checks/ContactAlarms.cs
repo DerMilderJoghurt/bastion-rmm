@@ -50,7 +50,7 @@ public sealed class ContactAlarms(IServiceScopeFactory scopes, AgentConnectionTr
         }
         var networks = db.NetworkDevices.Where(d => d.Online == false || db.CheckAlarms.Any(a => a.CheckId == null && a.EndedUtc == null && a.DeviceId == d.Id));
         var measured = await checks.ForNetworkAsync(db, networks, ct);
-        foreach (var d in await networks.AsNoTracking().Select(d => new NetworkContact(d.Id, d.Online, d.LastSeenUtc, (d.Ping || d.Snmp || d.Tr064 || d.Ssh || d.Rest) && d.OfflineMonitoring)).ToListAsync(ct))
+        foreach (var d in await networks.AsNoTracking().Select(d => new NetworkContact(d.Id, d.Online, d.LastSeenUtc, (d.Ping || d.Snmp || d.Tr064 || d.Ssh || d.Rest || d.Vmware) && d.OfflineMonitoring)).ToListAsync(ct))
         {
             if (!measured.TryGetValue(d.Id, out var own)) continue;
             if (lost.ContainsKey(d.Id) || !seen.Add(d.Id)) continue;

@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Was das Agent-Fenster auf den Geräten zeigt, global, je Zuweisung, Kunde, Standort und Gerät (ab 0.54.0).</summary>
-[RequirePermission(Permissions.SettingsManage, global: true)]
+[RequirePermission(Permissions.SettingsAgentuiView, global: true, Change = Permissions.SettingsAgentui)]
 public sealed class AgentInterfaceModel(BastionDbContext db, InterfaceSettings interfaces, AuditLog audit) : PageModel
 {
     /// <param name="Scope">customer, site oder device.</param>

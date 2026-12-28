@@ -17,33 +17,46 @@ public sealed class EffectiveAccess
         {
             // Vollzugriff gilt nur ohne Kundenbeschränkung, sonst könnte man über einen Kunden Benutzer verwalten.
             if (permission == Permissions.FullAccess && customerId is not null) continue;
-            foreach (var p in Permissions.Expand(permission))
-            {
-                var info = Permissions.Find(p);
-                if (customerId is null || info is null || !info.CustomerScoped)
-                {
-                    // Nicht beschränkbare Rechte gelten nur, wenn sie global vergeben sind.
-                    if (customerId is null) _global.Add(p);
-                    continue;
-                }
-                if (!_perCustomer.TryGetValue(p, out var set)) _perCustomer[p] = set = [];
-                set.Add(customerId.Value);
-            }
+            foreach (var p in Permissions.Expand(permission)) Add(p, customerId);
         }
+    }
+
+    private void Add(string permission, Guid? customerId)
+    {
+        var info = Permissions.Find(permission);
+        // Nicht beschränkbare Rechte gelten nur, wenn sie global vergeben sind.
+        if (customerId is not null && info is not { CustomerScoped: true }) return;
+        Mark(permission, customerId);
+        if (info is { Old.Length: > 0 }) Mark(Permissions.Any.Prefix + info.Old, customerId);
+    }
+
+    private void Mark(string key, Guid? customerId)
+    {
+        if (customerId is not { } id) { _global.Add(key); return; }
+        if (!_perCustomer.TryGetValue(key, out var set)) _perCustomer[key] = set = [];
+        set.Add(id);
     }
 
     public bool IsFullAccess => _global.Contains(Permissions.FullAccess);
 
+    /// <summary>Das letzte Recht, nach dem jemand vergeblich gefragt hat (ab 0.107.0). Wird die Anfrage danach abgelehnt, steht es in der Meldung.</summary>
+    public string? Missing { get; private set; }
+
+    private bool Asked(string permission, bool has)
+    {
+        if (!has) Missing = permission;
+        return has;
+    }
+
     /// <summary>Recht für alle Kunden (und für Geräte ohne Standort).</summary>
-    public bool HasGlobal(string permission) => _global.Contains(permission);
+    public bool HasGlobal(string permission) => Asked(permission, _global.Contains(permission));
 
     /// <summary>Recht für mindestens einen Kunden oder global, z. B. für Menüpunkte.</summary>
-    public bool HasAny(string permission) => _global.Contains(permission) || _perCustomer.ContainsKey(permission);
+    public bool HasAny(string permission) => Asked(permission, _global.Contains(permission) || _perCustomer.ContainsKey(permission));
 
     /// <summary>Recht für einen Kunden. <c>null</c> = Gerät ohne Standort: dafür zählt nur ein globales Recht.</summary>
     public bool Has(string permission, Guid? customerId)
-        => _global.Contains(permission)
-           || customerId is { } id && _perCustomer.TryGetValue(permission, out var set) && set.Contains(id);
+        => Asked(permission, _global.Contains(permission) || customerId is { } id && _perCustomer.TryGetValue(permission, out var set) && set.Contains(id));
 
     /// <summary>Kunden, für die das Recht gilt. <c>null</c> = alle Kunden.</summary>
     public IReadOnlySet<Guid>? CustomerIds(string permission)
@@ -60,17 +73,16 @@ public sealed class EffectiveAccess
         if (limit.IsFullAccess) return this;
         if (IsFullAccess) return limit;
         var both = new EffectiveAccess([]);
-        foreach (var p in _global.Where(limit._global.Contains)) both._global.Add(p);
-        foreach (var p in Permissions.All.Select(p => p.Key).Where(p => !both._global.Contains(p)))
+        foreach (var p in Permissions.All.Select(p => p.Key))
         {
             var (mine, theirs) = (CustomerIds(p), limit.CustomerIds(p));
-            var shared = mine is null ? theirs! : theirs is null ? mine : mine.Where(theirs.Contains).ToHashSet();
-            if (shared.Count > 0) both._perCustomer[p] = [.. shared];
+            if (mine is null && theirs is null) both.Add(p, null);
+            else foreach (var customer in mine is null ? theirs! : theirs is null ? mine : mine.Where(theirs.Contains)) both.Add(p, customer);
         }
         return both;
     }
 
     /// <summary>Alle wirksamen Rechte mit ihrem Geltungsbereich, z. B. für die Anzeige.</summary>
     public IEnumerable<(string Permission, IReadOnlySet<Guid>? Customers)> List()
-        => Permissions.All.Select(p => p.Key).Where(HasAny).Select(p => (p, CustomerIds(p)));
+        => Permissions.All.Select(p => p.Key).Where(p => _global.Contains(p) || _perCustomer.ContainsKey(p)).Select(p => (p, CustomerIds(p)));
 }

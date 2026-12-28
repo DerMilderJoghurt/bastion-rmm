@@ -45,8 +45,8 @@
         @if (Model.Result?.Ok == true)
         {
             <button type="button" class="button secondary" data-log-copy>Kopieren</button>
-            <button type="button" class="button@(Model.Stored && Model.StoredUtc is not null ? " secondary" : "")" data-log-save="@Model.FileName">Herunterladen</button>
-            @if (Model.Stored && Model.StoredUtc is not null) { <a class="button secondary" href="?handler=File" download data-tip="Das ganze Log auf dem Server, ohne Filter">Alles herunterladen</a> }
+            <button type="button" class="button@(Model.Stored && Model.StoredUtc is not null ? " secondary" : "")" data-need="@Permissions.AgentsLogDownload" data-log-save="@Model.FileName">Herunterladen</button>
+            @if (Model.Stored && Model.StoredUtc is not null) { <a class="button secondary" data-need="@Permissions.AgentsLogDownload" href="?handler=File" download data-tip="Das ganze Log auf dem Server, ohne Filter">Alles herunterladen</a> }
         }
     </form>
 </div>
@@ -63,7 +63,7 @@ else if (Model.Result is not null)
 {
     if (Model.Pages && !Model.Stored)
     {
-        <form method="post" class="log-verbose" data-log-verbose data-until="@Model.VerboseUntil?.ToString("O")">
+        <form method="post" class="log-verbose" data-need="@Permissions.AgentsLogVerbose" data-log-verbose data-until="@Model.VerboseUntil?.ToString("O")">
             @Html.AntiForgeryToken()
             <label class="check"><input type="checkbox" checked="@(Model.VerboseUntil is not null)" /> Ausführliches Log</label>
             <span class="muted fine" data-log-until></span>

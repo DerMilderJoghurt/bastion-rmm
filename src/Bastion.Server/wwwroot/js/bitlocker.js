@@ -4,7 +4,7 @@
     const dialog = document.getElementById('bitlocker-dialog');
     if (!dialog) return;
     const list = dialog.querySelector('[data-bl-list]');
-    const can = { keys: dialog.dataset.keys === '1', manage: dialog.dataset.manage === '1' };
+    const can = { keys: dialog.dataset.keys === '1', manage: dialog.dataset.manage === '1' }; const may = what => window.bastionMay('bitlocker.manage.' + what);
     let online = dialog.dataset.online === '1', changed = false;
     const Poll = 5000;
     const Dots = '••••••-••••••-••••••-••••••';
@@ -25,7 +25,7 @@
     async function post(handler, values) {
         const body = new URLSearchParams({ ...values, __RequestVerificationToken: document.querySelector('input[name="__RequestVerificationToken"]').value });
         const r = await fetch(`${dialog.dataset.base}?handler=${handler}`, { method: 'POST', body });
-        if (r.status === 403 || r.redirected) throw new Error('Dafür fehlt dir das Recht.');
+        if (r.status === 403 || r.redirected) throw new Error(window.bastionDenied());
         if (!r.ok) throw new Error('Das hat nicht geklappt. Lade die Seite neu und versuche es noch einmal.');
         const res = await r.json();
         if (!res.ok) throw new Error(res.message);
@@ -67,7 +67,7 @@
     const oldKey = v => {
         const box = el('section', 'bl-volume'), head = el('div', 'bl-head');
         head.append(el('strong', null, v.drive), el('span', 'muted', v.label || ''), el('span', 'badge', 'Früherer Schlüssel'));
-        if (can.manage) {
+        if (can.manage && may('forget')) {
             const b = el('button', 'button ghost small danger', 'Löschen'); b.type = 'button';
             b.addEventListener('click', async () => {
                 if (!await window.bastionConfirm(`Laufwerk ${v.drive}, Schlüssel-ID ${v.keyId}. Lässt sich mit diesem Schlüssel noch etwas entsperren, zum Beispiel ein altes Image oder eine ausgebaute Festplatte, ist das danach nicht mehr möglich. Das Löschen lässt sich nicht rückgängig machen.`, { title: 'Früheren Schlüssel löschen?', ok: 'Löschen', danger: true })) return;
@@ -143,7 +143,8 @@
             actions.replaceChildren();
             const d = c.live;
             if (!can.manage || !d || d.kind === 'removable') return;
-            const add = (text, open, issue, cls = 'secondary') => {
+            const add = (text, open, issue, cls = 'secondary', need = 'encrypt') => {
+                if (!may(need)) return;
                 const b = el('button', 'button ' + cls, text); b.type = 'button';
                 if (issue) b.disabled = true; else b.addEventListener('click', open);
                 actions.append(b);
@@ -153,9 +154,9 @@
             if (d.state === 'testpending') add('Sofort verschlüsseln …', start, d.encryptIssue);
             if (d.state === 'waiting') add('Schutz einschalten', () => act('encrypt'), d.encryptIssue, '');
             if (d.state === 'encryptpaused') add('Verschlüsselung fortsetzen', () => act('encrypt'), d.encryptIssue, '');
-            if (d.state === 'suspended') add('Schutz fortsetzen', () => act('resume'), null, '');
-            if (d.state === 'on') add('Schutz anhalten …', suspend);
-            if (['on', 'suspended', 'waiting', 'encrypting', 'encryptpaused', 'decryptpaused'].includes(d.state)) add(d.state === 'decryptpaused' ? 'Entschlüsselung fortsetzen …' : 'Entschlüsseln …', decrypt, d.decryptIssue, 'danger');
+            if (d.state === 'suspended') add('Schutz fortsetzen', () => act('resume'), null, '', 'suspend');
+            if (d.state === 'on') add('Schutz anhalten …', suspend, null, 'secondary', 'suspend');
+            if (['on', 'suspended', 'waiting', 'encrypting', 'encryptpaused', 'decryptpaused'].includes(d.state)) add(d.state === 'decryptpaused' ? 'Entschlüsselung fortsetzen …' : 'Entschlüsseln …', decrypt, d.decryptIssue, 'danger', 'decrypt');
         }
 
         // ---- Rückfragen ----
@@ -237,7 +238,7 @@
         return a;
     }
     function inventoryButton() {
-        const b = el('button', 'button small', 'Jetzt inventarisieren'), mine = run;
+        const b = window.bastionNeed('devices.inventory.full', el('button', 'button small', 'Jetzt inventarisieren')), mine = run;
         b.type = 'button';
         b.addEventListener('click', async () => {
             b.disabled = true; b.textContent = 'Inventarisierung angefordert …';

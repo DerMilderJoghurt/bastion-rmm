@@ -8,7 +8,7 @@
     const button = (text, cls, onClick) => { const b = el('button', 'button' + (cls ? ' ' + cls : ''), text); b.type = 'button'; b.addEventListener('click', onClick); return b; };
     const read = key => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
     const store = (key, value) => { try { value == null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value)); } catch { /* privates Fenster */ } };
-    const getJson = async url => { const r = await fetch(url, { cache: 'no-store' }); if (!r.ok || r.redirected) throw new Error(r.status === 403 ? 'Keine Berechtigung.' : `Fehler ${r.status}`); return r.json(); };
+    const getJson = async url => { const r = await fetch(url, { cache: 'no-store' }); if (!r.ok || r.redirected) throw new Error(r.status === 403 ? window.bastionDenied() : `Fehler ${r.status}`); return r.json(); };
     /** DNS im VPN an oder aus. Mit id gilt es sofort für dieses VPN, sonst nur für die nächsten. */
     const setNames = async (on, id) => {
         const r = await fetch(`/api/connect/${id ? id + '/' : ''}names?on=${on}`, { method: 'POST' }).catch(() => null);
@@ -293,7 +293,7 @@
         let r;
         try {
             const res = await fetch(`/devices/${target.id}?handler=Connect`, { method: 'POST', body: fields });
-            r = res.ok && !res.redirected ? await res.json() : { ok: false, message: res.ok || res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
+            r = res.ok && !res.redirected ? await res.json() : { ok: false, message: res.ok || res.status === 403 ? window.bastionDenied() : `Fehler ${res.status}` };
         } catch { r = { ok: false, message: 'Bastion ist nicht erreichbar.' }; }
         if (mine !== job) { if (r.ok) stop(r.id); return; }
         const retry = (cls = '') => button('Noch einmal', cls, () => connect(target, null));

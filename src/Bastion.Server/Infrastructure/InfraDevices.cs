@@ -26,7 +26,7 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
 
     public static IQueryable<AgentEntity> Query(BastionDbContext db, EffectiveAccess access, InfraSection section, Scope scope)
     {
-        var query = UserAccess.FilterDevices(UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView), access, section.Permission);
+        var query = UserAccess.FilterDevices(UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesViewInventory), access, section.Permission);
         query = query.Where(Picked.Parse(scope.Customer), x =>
         {
             var ids = x.Ids();
@@ -92,7 +92,7 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
                 ? RustDesk(remote[a.Id], RustDeskService.Effective((f.CustomerId is { } id ? rules!.GetValueOrDefault(id) : null) ?? rustDesk.Global, a, remote[a.Id].Access, asked?[a.Id]))
                 : volumes is not null ? BitLocker(a, volumes[a.Id]) : hardware ? Hardware(a, custom!.Values(a, f.CustomerId)) : section.Key == "support" ? Support(a, DateOnly.FromDateTime(DateTime.UtcNow)) : section.Key == "age" ? Age(a, DateOnly.FromDateTime(DateTime.UtcNow)) : Network(a);
             return new InfraRow(a.Id, a.Hostname, a.ServerLike, a.IsNotebook, tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff,
-                f.Customer, f.CustomerId, f.Site, values, bitLocker && access.Has(Permissions.BitLockerManage, f.CustomerId) || accounts is not null && access.Has(Permissions.AdminPasswordsRotate, f.CustomerId), a.SystemHostname);
+                f.Customer, f.CustomerId, f.Site, values, bitLocker && access.Has(Permissions.Any.BitLockerManage, f.CustomerId) || accounts is not null && access.Has(Permissions.Any.AdminPasswordsRotate, f.CustomerId), a.SystemHostname);
         }).ToList();
         // Der Prozessor einer virtuellen Maschine ist der des Hosts, ihr Alter sagt also nichts.
         if (section.Key == "age") rows = rows.Where(r => r.Values.Count > 0).ToList();
@@ -166,8 +166,8 @@ public sealed class InfraDevices(BastionDbContext db, RebootRules reboots, Agent
             "certificates" => (Json<List<CertificateDto>>(json, JsonSerializerOptions.Web) ?? []).Select(c =>
             {
                 var days = (int)Math.Floor((c.To - now).TotalDays);
-                return Of(("subject", c.Subject), ("names", c.Names), ("from", c.From.ToUnixTimeMilliseconds()), ("thumbprint", c.Thumbprint), ("expires", c.To.ToUnixTimeMilliseconds()), ("state", days < 0 ? "Abgelaufen" : days < 45 ? "Läuft bald ab" : "Gültig"),
-                    ("note", days < 0 ? null : days == 1 ? "noch 1 Tag" : $"noch {days} Tage"), ("issuer", c.Issuer == c.Subject ? "Selbst ausgestellt" : c.Issuer), ("store", c.Store), ("key", c.HasKey switch { true => "Vorhanden", false => "Nein", _ => null }));
+                return Of(("subject", c.Subject), ("names", c.Names), ("from", c.From.ToUnixTimeMilliseconds()), ("thumbprint", c.Thumbprint), ("expires", c.To.ToUnixTimeMilliseconds()), ("state", days < 0 ? "Abgelaufen" : days < Certificates.CertificateRules.Default.Warn ? "Läuft bald ab" : "Gültig"),
+                    ("note", days < 0 ? null : days == 1 ? "noch 1 Tag" : $"noch {days} Tage"), ("issuer", c.Issuer == c.Subject ? "Selbst ausgestellt" : c.Issuer), ("store", c.Store), ("uses", c.Uses switch { { Count: > 0 } uses => string.Join(", ", uses), { } => "Niemand", _ => null }), ("key", c.HasKey switch { true => "Vorhanden", false => "Nein", _ => null }));
             }),
             "shares" => (Json<List<ShareDto>>(json, JsonSerializerOptions.Web) ?? []).Select(s => Of(("share", s.Name), ("path", s.Path), ("type", s.Type), ("hidden", s.Hidden ? "Ja" : "Nein"), ("description", s.Description))),
             _ => (Json<List<PrinterDto>>(json, JsonSerializerOptions.Web) ?? []).Select(p => Of(("printer", p.Name), ("driver", p.Driver), ("port", p.Port), ("standard", p.Default ? "Ja" : "Nein"), ("shared", p.Shared ? "Ja" : "Nein"), ("status", p.Status),

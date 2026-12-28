@@ -17,7 +17,7 @@
         if (json) headers['Content-Type'] = 'application/json';
         try {
             const r = await fetch('/settings/fields?handler=' + handler, { method: 'POST', body: json ? JSON.stringify(body) : body, headers });
-            if (!r.ok || r.redirected) return { error: r.status === 403 ? 'Dafür fehlt dir das Recht.' : `Fehler ${r.status}` };
+            if (!r.ok || r.redirected) return { error: r.status === 403 ? window.bastionDenied() : `Fehler ${r.status}` };
             return await r.json();
         } catch { return { error: 'Der Server ist nicht erreichbar.' }; }
     }
@@ -33,15 +33,16 @@
     const fieldBody = fieldTable.tBodies[0], catBody = catTable.tBodies[0];
     const nameOf = id => data.categories.find(c => c.id === id)?.name ?? NoCategory;
     const bulk = (table, one, many, handler, text) => window.bastionBulk(table, {
-        one, many, text, done: () => draw(),
+        one, many, text, need: 'customfields.manage.delete', done: () => draw(),
         async remove(x) { const a = await post(handler, new URLSearchParams({ id: x.id })); if (a.data) data = a.data; return { ok: !a.error, message: a.error || a.message }; },
     });
     const fieldBulk = bulk(fieldTable, 'Feld', 'Felder', 'Delete', list => { const n = list.reduce((sum, f) => sum + f.values, 0); return n ? `${n === 1 ? 'Der eine Wert geht' : `Alle ${n.toLocaleString(bastionLang.numbers)} Werte gehen`} samt Verlauf verloren.` : ''; });
     const catBulk = bulk(catTable, 'Kategorie', 'Kategorien', 'DeleteCategory', `Die Felder darin bleiben erhalten und stehen dann unter „${NoCategory}“.`);
     const fieldFilter = window.bastionFilter.attach(fieldTable, { items: () => data.fields, row: f => fieldRow(f), change: () => draw() });
     const catFilter = window.bastionFilter.attach(catTable, { items: () => data.categories, row: c => catRow(c), change: () => draw() });
-    const gripCell = label => { const g = el('button', 'asg-grip dc-grip', svg(Icons.grip)); g.type = 'button'; g.setAttribute('aria-label', `${label} verschieben, auch mit den Pfeiltasten`); return el('td', 'dc-grip-cell', g); };
-    const open = (tr, run) => { tr.classList.add('row-link'); tr.addEventListener('click', e => { if (!e.target.closest('button, a')) run(); }); return tr; };
+    const mayEdit = window.bastionMay('customfields.manage.edit'), dropper = b => window.bastionNeed('customfields.manage.delete', b);
+    const gripCell = label => { const g = el('button', 'asg-grip dc-grip', svg(Icons.grip)); g.type = 'button'; g.hidden = !mayEdit; g.setAttribute('aria-label', `${label} verschieben, auch mit den Pfeiltasten`); return el('td', 'dc-grip-cell', g); };
+    const open = (tr, run) => { if (!mayEdit) return tr; tr.classList.add('row-link'); tr.addEventListener('click', e => { if (!e.target.closest('button, a')) run(); }); return tr; };
 
     function fieldRow(f) {
         const name = el('td', 'host', el('span', 'inf-title', f.name), f.required && el('span', 'badge', 'Pflicht'), f.inheritTo.length > 0 && Object.assign(el('span', 'badge', 'Vererbt'), { title: 'An ' + f.inheritText }), f.scripts && el('span', 'badge info', 'Skript'), el('div', 'muted fine mono', f.techName));
@@ -50,17 +51,17 @@
         if (f.type === 'list') type.append(el('div', 'cf-chips', ...f.options.slice(0, 5).map(o => window.bastionField.chip(o.name, o.color)), f.options.length > 5 && el('span', 'muted fine', `+${f.options.length - 5}`)));
         const target = el('td', null, f.targetText, f.only.length > 0 && el('div', 'muted fine', 'Nur bei ' + f.only.slice(0, 2).map(e => e.name).join(', ') + (f.only.length > 2 ? ` und ${f.only.length - 2} weiteren` : ''))); target.dataset.filter = f.targetText.split(', ').join('\n');
         const standard = el('td', null, f.defaultText ? window.bastionField.view(f, f.defaultValue, f.defaultText) : el('span', 'muted', '–')); standard.dataset.filter = f.defaultText;
-        const usage = el('button', 'link-button', f.values.toLocaleString(bastionLang.numbers)); usage.type = 'button'; usage.dataset.tip = 'Zeigt, wo ein Wert steht'; usage.addEventListener('click', () => showUsage(f.id));
+        const usage = el('button', 'link-button', f.values.toLocaleString(bastionLang.numbers)); usage.type = 'button'; usage.dataset.tip = 'Zeigt, wo ein Wert steht'; usage.dataset.menu = 'Verwendung anzeigen'; usage.addEventListener('click', () => showUsage(f.id));
         const tr = el('tr', null, fieldBulk.cell(f.id, f.name, f), gripCell(f.name), name, el('td', null, nameOf(f.categoryId)), type, target, standard, el('td', 'num', f.values ? usage : el('span', 'muted', '0')), el('td', 'num', f.rules ? String(f.rules) : '–'),
-            el('td', 'live-actions', iconButton(Icons.edit, 'Bearbeiten', () => edit(f)), iconButton(Icons.trash, 'Löschen', () => remove(f), 'danger')));
+            el('td', 'live-actions', mayEdit && iconButton(Icons.edit, 'Bearbeiten', () => edit(f)), dropper(iconButton(Icons.trash, 'Löschen', () => remove(f), 'danger'))));
         tr.dataset.id = f.id;
         return open(tr, () => edit(f));
     }
     function catRow(c) {
         const tr = el('tr', null, catBulk.cell(c.id, c.name, c), gripCell(c.name), el('td', 'host', el('span', 'inf-title', c.name)), el('td', 'num', String(data.fields.filter(f => f.categoryId === c.id).length)),
-            el('td', 'live-actions', iconButton(Icons.edit, 'Umbenennen', () => category(c)), iconButton(Icons.trash, 'Löschen', async () => {
+            el('td', 'live-actions', mayEdit && iconButton(Icons.edit, 'Umbenennen', () => category(c)), dropper(iconButton(Icons.trash, 'Löschen', async () => {
                 if (await window.bastionConfirm(`Kategorie „${c.name}“ löschen? Ihre Felder bleiben erhalten und stehen dann unter „${NoCategory}“.`)) send('DeleteCategory', new URLSearchParams({ id: c.id }));
-            }, 'danger')));
+            }, 'danger'))));
         tr.dataset.id = c.id;
         return open(tr, () => category(c));
     }

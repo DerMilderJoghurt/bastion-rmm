@@ -46,6 +46,11 @@
     <InternalsVisibleTo Include="Bastion.Tests" />
   </ItemGroup>
 
+  <!-- Je Dienst im Reiter „Serverrollen“ ein Skript, siehe Roles/PowerShellService.cs. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Roles/Scripts/*.ps1" LogicalName="roles/%(Filename)" />
+  </ItemGroup>
+
   <!-- Dieselben Skripte liegen den Paketen bei. -->
   <ItemGroup>
     <EmbeddedResource Include="../../packaging/windows/uninstall.ps1" LogicalName="uninstall-windows" />

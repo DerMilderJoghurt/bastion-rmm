@@ -20,10 +20,11 @@ public sealed record NetworkDeviceLink(string Href, string Kind, string Icon, Gu
         var via = device.Monitor is { } m && m.Site?.CustomerId == device.CustomerId ? m : null;
         var acts = new List<string>();
         if (via is not null && access.Has(Permissions.RemoteTunnel, device.CustomerId)) acts.Add("web");
-        if (via is not null && access.Has(Permissions.VpnNetwork, device.CustomerId)) acts.Add("vpnnet");
-        if (access.Has(Permissions.DevicesMaintenance, device.CustomerId)) acts.Add("maintenance");
-        if (access.Has(Permissions.DevicesEdit, device.CustomerId)) acts.Add("edit");
-        if (access.Has(Permissions.DevicesRemove, device.CustomerId)) acts.Add("remove");
+        if (via is not null && access.Has(Permissions.VpnNetworkTunnel, device.CustomerId)) acts.Add("vpnnet");
+        if (access.Has(Permissions.DevicesMaintenanceSwitch, device.CustomerId)) acts.Add("maintenance");
+        if ((access.Has(Permissions.DevicesEditNetdetails, device.CustomerId) || access.Has(Permissions.DevicesEditNetlogin, device.CustomerId))) acts.Add("edit");
+        if (access.Has(Permissions.DevicesEditSite, device.CustomerId)) acts.Add("move");
+        if (access.Has(Permissions.DevicesRemoveNetdevice, device.CustomerId)) acts.Add("remove");
         acts.AddRange(locks.Acts);
         return new(HrefOf(device.Id), kind.Label, kind.Icon, via?.Id, via?.Hostname, via is not null && tracker.IsConnected(via.Id),
             NetworkDeviceInput.WebUrl(device), NetworkDeviceInput.WebUrl(device, device.Ip), device.Ip ?? device.Host, acts);

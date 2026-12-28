@@ -15,7 +15,7 @@ namespace Bastion.Server.Pages.AiCommands;
 /// KI-Befehle (ab 0.96.0): die Liste und alles, was die Fenster am Gerät und in der Shell, die API und der MCP-Server davon brauchen.
 /// Was ein KI-Programm sieht und darf, entscheidet <see cref="AiCommandService"/>.
 /// </summary>
-[RequirePermission(Permissions.CommandsRun)]
+[RequirePermission(Permissions.CommandsView)]
 public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, AiCommandService commands, TemplateStore templates, TimeProvider time) : PageModel
 {
     /// <param name="Shell">Womit das Windows-Skript läuft.</param>
@@ -41,11 +41,11 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, AiCom
     public bool CanManage { get; private set; }
 
     private static JsonResult Answer(bool ok, string message, object? extra = null) => new(new { ok, message, extra });
-    private async Task<bool> CanManageAsync(CancellationToken ct) => (await userAccess.GetAsync(ct)).HasGlobal(Permissions.CommandsManage);
+    private async Task<bool> MayAsync(string right, CancellationToken ct) => (await userAccess.GetAsync(ct)).HasGlobal(right);
 
     public async Task OnGetAsync(CancellationToken ct)
     {
-        CanManage = await CanManageAsync(ct);
+        CanManage = await MayAsync(Permissions.Any.CommandsManage, ct);
         Rows = [.. (await commands.Visible.AsNoTracking().OrderBy(c => c.Name).ToListAsync(ct)).Select(Row.Of)];
         if (CanManage) _templates = await templates.CommandsAsync(ct, gone: true);
     }
@@ -71,7 +71,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, AiCom
 
     private async Task<IActionResult> SaveAsync(Guid? id, AiCommandInput input, CancellationToken ct)
     {
-        if (!await CanManageAsync(ct)) return Forbid();
+        if (!await MayAsync(Permissions.CommandsManageEdit, ct)) return Forbid();
         var (command, problem) = await commands.SaveAsync(id, input, ct);
         if (command is null) return Answer(false, problem!);
         return Answer(true, !commands.ByKey ? "Gespeichert." : "Gespeichert, aber nicht für die KI freigegeben. Das kann nur der Benutzer in Bastion auf der Seite „KI-Befehle“.", new { id = command.Id });
@@ -80,14 +80,14 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, AiCom
     /// <summary>Die KI-Freigabe setzt nur ein Mensch. Über die API gibt es diesen Handler nicht, und der Dienst prüft es noch einmal.</summary>
     public async Task<IActionResult> OnPostReleaseAsync(string? ids, bool on, CancellationToken ct)
     {
-        if (!await CanManageAsync(ct) || commands.ByKey) return Forbid();
+        if (!await MayAsync(Permissions.CommandsManageShare, ct) || commands.ByKey) return Forbid();
         await commands.ReleaseAsync(Assignments.IndexModel.ParseIds(ids), on, ct);
         return Answer(true, on ? "Für die KI freigegeben." : "Die KI-Freigabe ist aus.");
     }
 
     public async Task<IActionResult> OnPostDeleteAsync(string? ids, CancellationToken ct)
     {
-        if (!await CanManageAsync(ct)) return Forbid();
+        if (!await MayAsync(Permissions.CommandsManageDelete, ct)) return Forbid();
         var gone = await commands.DeleteAsync(Assignments.IndexModel.ParseIds(ids), ct);
         return gone.Count == 0 ? Answer(false, commands.Unknown) : Answer(true, gone.Count == 1 ? $"„{gone[0].Name}“ gelöscht." : $"{gone.Count} KI-Befehle gelöscht.");
     }
@@ -95,7 +95,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, AiCom
     /// <summary>Übernimmt Vorlagen als Befehle. Was es unter dem Namen schon gibt, bleibt.</summary>
     public async Task<IActionResult> OnPostTemplatesAsync(string? keys, CancellationToken ct)
     {
-        if (!await CanManageAsync(ct)) return Forbid();
+        if (!await MayAsync(Permissions.CommandsManageEdit, ct)) return Forbid();
         var wanted = (keys ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
         var added = 0;
         var chosen = (await templates.CommandsAsync(ct)).Where(t => wanted.Contains(t.Info.Key)).ToList();

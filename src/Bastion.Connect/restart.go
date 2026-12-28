@@ -23,7 +23,10 @@ type restartState struct {
 	// Next: bis dahin reicht das Verschieben, gezählt ab dem Erscheinen der Frage. 0 bei Agents vor 0.95.1.
 	Next int64 `json:"next"`
 	// Due: Verschieben geht nicht mehr, das Gerät startet nach Ablauf der Zeit neu.
-	Due     bool   `json:"due"`
+	Due bool `json:"due"`
+	// ForJob: kommt von einem Job und nicht nach Updates. Off: herunterfahren statt neu starten. Beides ab Agent 0.97.0.
+	ForJob  bool   `json:"forJob"`
+	Off     bool   `json:"off"`
 	Left    int    `json:"left"`  // Millisekunden
 	Total   int    `json:"total"` // Millisekunden
 	Company string `json:"company"`
@@ -94,6 +97,13 @@ func (u *restarter) view(s restartState, left time.Duration) View {
 		Cancel:   hitNone, Open: true}
 	at := u.at(time.UnixMilli(s.End), u.now())
 	now := u.t("Jetzt neu starten", "Restart now")
+	if s.Off {
+		now = u.t("Jetzt herunterfahren", "Shut down now")
+	}
+	if s.ForJob {
+		u.job(&v, s, left, at, now)
+		return v
+	}
 	if s.Due {
 		v.Heading = u.t("Ihr Computer startet bald neu", "Your computer will restart soon")
 		if left <= time.Minute {
@@ -117,6 +127,37 @@ func (u *restarter) view(s restartState, left time.Duration) View {
 	v.Step = fmt.Sprintf(u.t("Wird in %s automatisch verschoben", "Will be postponed automatically in %s"), u.remaining(left))
 	v.Buttons = []Button{{u.postpone(s), false}, {now, true}}
 	return v
+}
+
+// job beschriftet das Fenster für Neustart und Herunterfahren aus einem Job (ab 1.20.0). Um Updates geht es dabei nicht.
+func (u *restarter) job(v *View, s restartState, left time.Duration, at, now string) {
+	pick := func(restart, restartEnglish, off, offEnglish string) string {
+		if s.Off {
+			return u.t(off, offEnglish)
+		}
+		return u.t(restart, restartEnglish)
+	}
+	if s.Due {
+		v.Heading = pick("Ihr Computer startet bald neu", "Your computer will restart soon", "Ihr Computer fährt bald herunter", "Your computer will shut down soon")
+		if left <= time.Minute {
+			v.Heading = pick("Ihr Computer startet gleich neu", "Your computer is about to restart", "Ihr Computer fährt gleich herunter", "Your computer is about to shut down")
+		}
+		v.Text = fmt.Sprintf(pick("Ihr Computer startet %s von selbst neu. Bitte speichern Sie vorher Ihre Arbeit.", "Your computer will restart by itself %s. Please save your work before then.",
+			"Ihr Computer fährt %s von selbst herunter. Bitte speichern Sie vorher Ihre Arbeit.", "Your computer will shut down by itself %s. Please save your work before then."), at)
+		if s.Asks > 0 {
+			v.Note = fmt.Sprintf(u.t("%d von %d Mal verschoben.", "Postponed %d of %d times."), s.Asks, s.Asks)
+		}
+		v.Step = fmt.Sprintf(pick("Neustart in %s", "Restart in %s", "Herunterfahren in %s", "Shutdown in %s"), u.remaining(left))
+		v.Buttons = []Button{{u.t("OK", "OK"), false}, {now, true}}
+		return
+	}
+	v.Heading = pick("Ihr Computer soll neu starten", "Your computer needs to restart", "Ihr Computer soll herunterfahren", "Your computer needs to shut down")
+	v.Text = u.t("Bitte speichern Sie vorher Ihre Arbeit.", "Please save your work first.")
+	total := max(s.Asks, s.More+1)
+	v.Note = fmt.Sprintf(pick("%d von %d Mal verschoben. Ihr Computer startet spätestens %s von selbst neu.", "Postponed %d of %d times. Your computer will restart by itself %s at the latest.",
+		"%d von %d Mal verschoben. Ihr Computer fährt spätestens %s von selbst herunter.", "Postponed %d of %d times. Your computer will shut down by itself %s at the latest."), total-s.More-1, total, at)
+	v.Step = fmt.Sprintf(u.t("Wird in %s automatisch verschoben", "Will be postponed automatically in %s"), u.remaining(left))
+	v.Buttons = []Button{{u.postpone(s), false}, {now, true}}
 }
 
 func runRestart() int {

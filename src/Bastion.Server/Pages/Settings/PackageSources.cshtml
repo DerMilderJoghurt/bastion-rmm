@@ -13,7 +13,7 @@
     var missing = Model.Devices.Count(d => d.Missing);
 }
 <div class="page-head set-head"><div><h1>Paketquellen</h1><p>Eigene Paketquellen für Chocolatey auf Windows-Geräten, zum Beispiel Nexus, ProGet oder ein Ordner im Netz.</p></div>
-    @if (own < PackageRepositories.Max) { <div class="head-actions"><button type="button" class="button" data-pkg-open="pkg-new"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Paketquelle</button></div> }</div>
+    @if (own < PackageRepositories.Max) { <div class="head-actions"><button type="button" class="button" data-need="@Permissions.AgentsReleaseSources" data-pkg-open="pkg-new"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Paketquelle</button></div> }</div>
 
 @if (Model.Message is not null) { <div class="notice @(Model.MessageBad ? "error-box" : "info")" data-toast="@(Model.MessageBad ? "error" : "ok")">@Model.Message</div> }
 

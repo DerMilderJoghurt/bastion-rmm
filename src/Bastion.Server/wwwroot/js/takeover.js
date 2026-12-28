@@ -125,7 +125,7 @@
     async function send(handler, body) {
         try {
             const r = await fetch('?handler=' + handler, { method: 'POST', headers: { RequestVerificationToken: token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-            if (!r.ok || r.redirected) throw new Error(r.redirected ? 'Bitte neu anmelden.' : r.status === 403 ? 'Dafür fehlt dir das Recht.' : `Fehler ${r.status}`);
+            if (!r.ok || r.redirected) throw new Error(r.redirected ? 'Bitte neu anmelden.' : r.status === 403 ? window.bastionDenied() : `Fehler ${r.status}`);
             const answer = await r.json();
             view = answer.view; fill(); render();
             return answer;

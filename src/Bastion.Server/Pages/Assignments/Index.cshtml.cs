@@ -26,7 +26,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
     {
         // Bis zur 0.76.0 standen die Check-Pakete auf dieser Seite.
         if (section == "packages") return Redirect("/check-packages");
-        CanEdit = await CanEditAsync(ct);
+        CanEdit = await MayAsync(Permissions.Any.AssignmentsEdit, ct);
         if (CanEdit) Templates = await templates.ListAsync(TemplateStore.Assignment, ct);
         var used = await usage.LoadAsync(ct);
         var all = actions.All();
@@ -52,7 +52,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
         if (await review.ForDeviceAsync(id, ct) is not { } found) return NotFound();
         return new JsonResult(new
         {
-            canEdit = await CanEditAsync(ct),
+            canEdit = await MayAsync(Permissions.AssignmentsEditChange, ct),
             device = new { id, name = found.Device.Name, customerId = found.Device.CustomerId, customer = found.Device.Customer, siteId = found.Device.SiteId, site = found.Device.Site },
             list = found.List.Select(w => new { w.Id, w.Name, w.Href, w.Active, w.Type, typeLabel = TypeLabel(w.Type), w.Applies, w.Verdict, w.Exempt, w.Rules, w.Actions, siteCount = found.Counts.GetValueOrDefault(w.Id).Site, customerCount = found.Counts.GetValueOrDefault(w.Id).Customer }),
         });
@@ -62,17 +62,17 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
     public async Task<IActionResult> OnGetCustomerAsync(Guid id, Guid? site, CancellationToken ct)
     {
         if (!(await userAccess.GetAsync(ct)).Has(Permissions.CustomersView, id) || await db.Customers.AsNoTracking().Where(c => c.Id == id).Select(c => new { c.Name, Sites = c.Sites.OrderBy(s => s.Name).Select(s => new { s.Id, s.Name }).ToList() }).FirstOrDefaultAsync(ct) is not { } customer) return NotFound();
-        return new JsonResult(new { canEdit = await CanEditAsync(ct), id, name = customer.Name, sites = customer.Sites,
+        return new JsonResult(new { canEdit = await MayAsync(Permissions.AssignmentsEditChange, ct), id, name = customer.Name, sites = customer.Sites,
             list = (await review.ForCustomerAsync(id, [.. customer.Sites.Select(s => s.Id)], site, ct)).Select(p => new { p.Id, p.Name, p.Type, typeLabel = TypeLabel(p.Type), p.Active, p.Count, p.Sites, p.Exempt }) });
     }
 
-    private async Task<bool> CanEditAsync(CancellationToken ct) => (await userAccess.GetAsync(ct)).HasGlobal(Permissions.AssignmentsEdit);
+    private async Task<bool> MayAsync(string right, CancellationToken ct) => (await userAccess.GetAsync(ct)).HasGlobal(right);
 
     private static JsonResult Result(bool ok, string message, object? extra = null) => new(new { ok, message, extra });
 
     public async Task<IActionResult> OnPostCreateAsync(string? name, string? template, CancellationToken ct)
     {
-        if (!await CanEditAsync(ct)) return Forbid();
+        if (!await MayAsync(Permissions.AssignmentsEditChange, ct)) return Forbid();
         var clean = Validation.Clean(name, 200);
         if (clean.Length == 0) return Result(false, "Bitte einen Namen angeben.");
         if (await templates.NewAssignmentAsync(template, clean, true, ct) is not { } state) return Result(false, "Die Vorlage gibt es nicht mehr.");
@@ -82,7 +82,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
 
     public async Task<IActionResult> OnPostDuplicateAsync(Guid id, CancellationToken ct)
     {
-        if (!await CanEditAsync(ct)) return Forbid();
+        if (!await MayAsync(Permissions.AssignmentsEditChange, ct)) return Forbid();
         var src = await db.AssignmentRules.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id && r.PilotOf == null, ct);
         if (src is null) return Result(false, "Die Zuweisung gibt es nicht mehr.");
         var state = store.Read(src) with { Name = Validation.Clean($"{src.Name} (Kopie)", 200), Active = false };
@@ -104,7 +104,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
     /// <summary>Erster Schritt: zeigt, was in der Datei steht und was sich hier nicht von selbst findet.</summary>
     public async Task<IActionResult> OnPostAnalyzeAsync([FromBody] ImportInput input, CancellationToken ct)
     {
-        if (!await CanEditAsync(ct)) return Forbid();
+        if (!await MayAsync(Permissions.AssignmentsEditImport, ct)) return Forbid();
         var (file, problem) = AssignmentTransfer.Parse(input.Json ?? "");
         if (file is null) return Result(false, problem!);
         var (references, options) = await transfer.AnalyzeAsync(file, ct);
@@ -113,7 +113,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
 
     public async Task<IActionResult> OnPostImportAsync([FromBody] ImportInput input, CancellationToken ct)
     {
-        if (!await CanEditAsync(ct)) return Forbid();
+        if (!await MayAsync(Permissions.AssignmentsEditImport, ct)) return Forbid();
         var (file, problem) = AssignmentTransfer.Parse(input.Json ?? "");
         if (file is null) return Result(false, problem!);
         var (created, notes, failed) = await transfer.ImportAsync(file, input.Map ?? [], await userAccess.GetAsync(ct), User.Identity?.Name ?? "", ct);
@@ -125,7 +125,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
     /// <summary>„Ausnehmen“ am Gerät, beim Kunden und im Fenster der betroffenen Geräte.</summary>
     public async Task<IActionResult> OnPostExemptAsync([FromBody] ExemptInput input, CancellationToken ct)
     {
-        if (!await CanEditAsync(ct)) return Forbid();
+        if (!await MayAsync(Permissions.AssignmentsEditChange, ct)) return Forbid();
         if (await db.AssignmentRules.FirstOrDefaultAsync(r => r.Id == input.Rule && r.PilotOf == null, ct) is not { } rule) return Result(false, "Die Zuweisung gibt es nicht mehr.");
         var exception = new AssignmentException(input.Id, input.Note, Kind: input.Kind ?? "device", Tag: input.Tag);
         return await store.ExemptAsync(rule, exception, input.Remove, await userAccess.GetAsync(ct), User.Identity?.Name ?? "", ct) is { } problem ? Result(false, problem)
@@ -152,7 +152,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
     /// <param name="confirmed">Der Benutzer hat gesehen, was mit ihnen wegfällt und wer allgemein von anderen Zuweisungen abhängt.</param>
     public async Task<IActionResult> OnPostDeleteAsync(string? ids, bool confirmed, CancellationToken ct)
     {
-        if (!await CanEditAsync(ct)) return Forbid();
+        if (!await MayAsync(Permissions.AssignmentsEditDelete, ct)) return Forbid();
         var list = ParseIds(ids);
         if (list.Count == 0) return Result(false, "Keine Zuweisung markiert.");
         var all = await db.AssignmentRules.Where(r => r.PilotOf == null).ToListAsync(ct);
@@ -169,7 +169,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Audit
 
     public async Task<IActionResult> OnPostActiveAsync(string? ids, bool active, CancellationToken ct)
     {
-        if (!await CanEditAsync(ct)) return Forbid();
+        if (!await MayAsync(Permissions.AssignmentsEditSwitch, ct)) return Forbid();
         var list = ParseIds(ids);
         var rules = await db.AssignmentRules.Where(r => (list.Contains(r.Id) || r.PilotOf != null && list.Contains(r.PilotOf.Value)) && r.Active != active).ToListAsync(ct);
         foreach (var r in rules) { r.Active = active; r.UpdatedUtc = DateTimeOffset.UtcNow; }

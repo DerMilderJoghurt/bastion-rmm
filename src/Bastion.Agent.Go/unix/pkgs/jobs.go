@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"bastion-agent/logs"
 	"bastion-agent/unix/report"
 	"bastion-agent/unix/sys"
 )
@@ -614,6 +615,7 @@ func (q *jobs) single(ctx context.Context, x *job) (*int, string, error) {
 	if err := q.free(ctx, x); err != nil {
 		return nil, "", err
 	}
+	logs.Info("pakete", "%s: %s beginnt (%s)", x.Name, x.Op, or(x.args["why"], "ohne Anlass"))
 	command, err := PackageCommand(ctx, x.key(), verb, sys.Val(x.Version), x.args["extra"])
 	if err != nil {
 		return nil, err.Error(), nil
@@ -643,6 +645,11 @@ func (q *jobs) finish(x *job, code *int, problem string) {
 	}
 	if problem != "" {
 		x.log.Line("[fehler] " + problem)
+	}
+	if why := or(x.args["why"], "ohne Anlass"); problem != "" {
+		logs.Warn("pakete", "%s: %s gescheitert (%s): %s", x.Name, x.Op, why, sys.LastLine(problem))
+	} else {
+		logs.Info("pakete", "%s: %s fertig (%s)", x.Name, x.Op, why)
 	}
 	q.mu.Lock()
 	x.Status, x.ExitCode, x.Message, x.FinishedUtc, x.Wait = "ok", code, sys.Str(problem), sys.Ptr(time.Now().UTC()), nil

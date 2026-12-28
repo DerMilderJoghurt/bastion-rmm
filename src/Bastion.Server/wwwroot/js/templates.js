@@ -58,7 +58,7 @@
 
     // „Neue Vorlage“ in der Auswahl beim Anlegen führt hierher und nennt die Art.
     const fresh = new URLSearchParams(location.search).get('new');
-    if (fresh !== null) addEventListener('load', () => { history.replaceState(null, '', location.pathname); open(); const s = form.elements.kind; if ([...s.options].some(o => o.value === fresh)) { if (s.bastionSet) s.bastionSet(fresh); else s.value = fresh; } });
+    if (fresh !== null && form.elements.kind.options.length) addEventListener('load', () => { history.replaceState(null, '', location.pathname); open(); const s = form.elements.kind; if ([...s.options].some(o => o.value === fresh)) { if (s.bastionSet) s.bastionSet(fresh); else s.value = fresh; } });
 
     let saved = null;
     try { saved = sessionStorage.getItem('bastion-saved:' + location.pathname); sessionStorage.removeItem('bastion-saved:' + location.pathname); } catch { }

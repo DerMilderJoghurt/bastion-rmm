@@ -26,7 +26,7 @@ public static class DeviceMap
 {
     public static async Task<IReadOnlyList<MapPlace>> LoadAsync(BastionDbContext db, EffectiveAccess access, GeoData geo, AgentConnectionTracker tracker, OfflineSettings offline, CancellationToken ct)
     {
-        var agents = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView).Where(a => a.RemovalRequestedUtc == null).WithoutInventory().ToListAsync(ct);
+        var agents = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesViewMap).Where(a => a.RemovalRequestedUtc == null).WithoutInventory().ToListAsync(ct);
         var network = await NetworkDeviceService.Filter(db.NetworkDevices.AsNoTracking(), access).ToListAsync(ct);
         var siteIds = agents.Where(a => a.SiteId != null).Select(a => a.SiteId!.Value).ToHashSet();
         var customerIds = network.Select(d => d.CustomerId).ToHashSet();
@@ -39,7 +39,7 @@ public static class DeviceMap
         if (rules.Roaming)
         {
             // Den Router braucht nur die Erkennung unterwegs, er steht im Inventar.
-            var hardware = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView).Where(a => a.RemovalRequestedUtc == null).Select(a => new { a.Id, a.HardwareJson }).ToDictionaryAsync(a => a.Id, a => a.HardwareJson, ct);
+            var hardware = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesViewMap).Where(a => a.RemovalRequestedUtc == null).Select(a => new { a.Id, a.HardwareJson }).ToDictionaryAsync(a => a.Id, a => a.HardwareJson, ct);
             foreach (var a in agents) a.HardwareJson = hardware.GetValueOrDefault(a.Id);
         }
 
@@ -69,7 +69,7 @@ public static class DeviceMap
         GeoPoint? Pinned(string scope, Guid id) => pins.TryGetValue((scope, id), out var p) ? new(p.Lat, p.Lon, p.Place, p.Country, "manual") : null;
         static GeoGuess? Guess(GeoPoint? p) => p is null ? null : new(p.Lat, p.Lon, p.Place, p.How);
         MapPlace One(string kind, MapDevice d, GeoPoint at, GeoPoint? auto, string? customer, Guid? customerId, Guid? site)
-            => new($"{kind}:{d.Id}", kind, d.Name, customer, customerId, site, at.Lat, at.Lon, at.Place, at.Country, at.How, "device", d.Id, access.Has(Permissions.DevicesEdit, customerId), false, Guess(auto), [d]);
+            => new($"{kind}:{d.Id}", kind, d.Name, customer, customerId, site, at.Lat, at.Lon, at.Place, at.Country, at.How, "device", d.Id, access.Has(Permissions.DevicesEditSite, customerId), false, Guess(auto), [d]);
 
         foreach (var site in sites)
         {
@@ -94,7 +94,7 @@ public static class DeviceMap
                 places.Add(One(own is null ? "away" : "device", d, elsewhere, own is null ? null : at, customer.Name, customer.Id, site.Id));
             }
             if (here.Count > 0)
-                places.Add(new($"site:{site.Id}", "site", site.Name, customer.Name, customer.Id, site.Id, at?.Lat, at?.Lon, at?.Place ?? "", at?.Country, at?.How, "site", site.Id, access.Has(Permissions.CustomersEdit, customer.Id), access.Has(Permissions.DevicesEdit, customer.Id), Guess(auto), Sort(here)));
+                places.Add(new($"site:{site.Id}", "site", site.Name, customer.Name, customer.Id, site.Id, at?.Lat, at?.Lon, at?.Place ?? "", at?.Country, at?.How, "site", site.Id, access.Has(Permissions.CustomersEditSites, customer.Id), access.Has(Permissions.DevicesEditSite, customer.Id), Guess(auto), Sort(here)));
         }
         // Netzwerkgeräte von Kunden ganz ohne Standort.
         foreach (var group in devices.Where(d => d.Site is null && d.Customer is not null).GroupBy(d => d.Customer!.Value))
@@ -103,7 +103,7 @@ public static class DeviceMap
             var here = new List<MapDevice>();
             foreach (var (_, _, d) in group) if (Pinned("device", d.Id) is { } own) places.Add(One("device", d, own, null, customer.Name, customer.Id, null)); else here.Add(d);
             var at = rules.Address ? geo.OfAddress(AddressOf(customer), customer.Country) : null;
-            if (here.Count > 0) places.Add(new($"customer:{customer.Id}", "customer", customer.Name, customer.Name, customer.Id, null, at?.Lat, at?.Lon, at?.Place ?? "", at?.Country, at?.How, null, null, false, access.Has(Permissions.DevicesEdit, customer.Id), null, Sort(here)));
+            if (here.Count > 0) places.Add(new($"customer:{customer.Id}", "customer", customer.Name, customer.Name, customer.Id, null, at?.Lat, at?.Lon, at?.Place ?? "", at?.Country, at?.How, null, null, false, access.Has(Permissions.DevicesEditSite, customer.Id), null, Sort(here)));
         }
         // Noch keinem Kunden zugeordnet: jedes für sich nach seiner Adresse, am selben Ort zusammen.
         var loose = new List<(MapDevice Device, GeoPoint? At)>();
@@ -114,7 +114,7 @@ public static class DeviceMap
             var at = group.First().At;
             var here = Sort([.. group.Select(x => x.Device)]);
             var single = here.Count == 1 ? here[0].Id : (Guid?)null;
-            places.Add(new($"loose:{group.Key}", "loose", "Nicht zugeordnet", null, null, null, at?.Lat, at?.Lon, at?.Place ?? "", at?.Country, at?.How, single is null ? null : "device", single, single is not null && access.HasGlobal(Permissions.DevicesEdit), single is null && access.HasGlobal(Permissions.DevicesEdit), Guess(at), here));
+            places.Add(new($"loose:{group.Key}", "loose", "Nicht zugeordnet", null, null, null, at?.Lat, at?.Lon, at?.Place ?? "", at?.Country, at?.How, single is null ? null : "device", single, single is not null && access.HasGlobal(Permissions.DevicesEditSite), single is null && access.HasGlobal(Permissions.DevicesEditSite), Guess(at), here));
         }
         return [.. places.OrderBy(p => p.Customer is null).ThenBy(p => p.Customer, StringComparer.CurrentCultureIgnoreCase).ThenBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)];
     }

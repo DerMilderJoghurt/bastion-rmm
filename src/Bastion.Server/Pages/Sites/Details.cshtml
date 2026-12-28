@@ -11,10 +11,10 @@
         <p class="summary">Standort von @Data(Model.CustomerName) · @Model.DeviceCount Geräte · <span class="mono">ID @Model.Id</span></p>
     </div>
     <div class="head-actions">
-    @if (Model.CanSeeDevices) { <a class="button secondary" href="/sites/@Model.Id/outages">Ausfallbericht</a> }
-    @if (Model.CanMaintenance) { <button type="button" class="button secondary" data-maint-new="site:@Model.Id">Wartungsmodus setzen</button> <a class="button secondary" href="/maintenance-windows?for=site:@Model.Id">Wartungen</a> }
-    @if (Model.CanEdit) { <button type="button" class="button secondary" data-schedule-zone="site" data-target="@Model.Id">Zeitzone für Zeitpläne</button> }
-    @if (Model.CanNetworks) { <button type="button" class="button secondary" data-extra-networks="site" data-target="@Model.Id">Weitere Netze</button> }
+    @if (Model.CanSeeDevices) { <a class="button secondary" data-need="@Permissions.DevicesViewReports" href="/sites/@Model.Id/outages">Ausfallbericht</a> }
+    @if (Model.CanMaintenance) { <button type="button" class="button secondary" data-maint-new="site:@Model.Id">Wartungsmodus setzen</button> <a data-need="@Bastion.Server.Users.Permissions.DevicesViewMaintenance" class="button secondary" href="/maintenance-windows?for=site:@Model.Id">Wartungen</a> }
+    @if (Model.May(Permissions.CustomersEditRules)) { <button type="button" class="button secondary" data-need="@Permissions.CustomersEditRules" data-schedule-zone="site" data-target="@Model.Id">Zeitzone für Zeitpläne</button> }
+    @if (Model.CanNetworks) { <button type="button" class="button secondary" data-need="@Permissions.NetworksEdit" data-extra-networks="site" data-target="@Model.Id">Weitere Netze</button> }
     @if (Model.RemoteDialog is not null) { <button type="button" class="button secondary" data-open-dialog="remote-dialog">Fernwartung</button> }
     @if (Model.InterfaceDialog is not null) { <button type="button" class="button secondary" data-open-dialog="interface-dialog">Agent-Oberfläche</button> }
     @if (Model.CanSeeToken)

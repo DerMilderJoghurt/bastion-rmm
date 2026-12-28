@@ -28,7 +28,7 @@ public sealed class RegistryModel(BastionDbContext db, UserAccess userAccess, Ag
     public async Task<IActionResult> OnGetAsync(Guid id, CancellationToken ct)
     {
         if (await AuthorizeAsync(id, Permissions.RegistryView, ct) is { } denied) return denied;
-        CanEdit = await HasAsync(Permissions.RegistryEdit, ct);
+        CanEdit = await HasAsync(Permissions.Any.RegistryEdit, ct);
         await audit.WriteAsync("registry.view", Device, "", ct);
         if (Windows) WorkId = await times.OpenWindowAsync(WorkTypes.Registry, Device, UserAccess.GetUserId(User), User.Identity?.Name ?? "");
         return Page();
@@ -42,7 +42,7 @@ public sealed class RegistryModel(BastionDbContext db, UserAccess userAccess, Ag
 
     public async Task<IActionResult> OnPostSetAsync(Guid id, string? path, string? user, string? name, string? type, string? data, bool fresh, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.RegistryEdit, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.RegistryEditChange, ct) is { } denied) return denied;
         type = Types.Contains(type) ? type! : "REG_SZ";
         var args = new Dictionary<string, string> { ["path"] = path ?? "", ["user"] = user ?? "", ["name"] = name ?? "", ["type"] = type, ["data"] = data ?? "" };
         // Ein neuer Wert darf keinen vorhandenen überschreiben (ab Agent 0.79.0).
@@ -54,7 +54,7 @@ public sealed class RegistryModel(BastionDbContext db, UserAccess userAccess, Ag
 
     public async Task<IActionResult> OnPostDeleteAsync(Guid id, string? path, string? user, string? name, bool key, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.RegistryEdit, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.RegistryEditDelete, ct) is { } denied) return denied;
         var args = new Dictionary<string, string> { ["path"] = path ?? "", ["user"] = user ?? "" };
         if (!key) args["name"] = name ?? "";
         var (result, json) = await RunAsync(AgentActions.RegistryDelete, args, ct);
@@ -64,7 +64,7 @@ public sealed class RegistryModel(BastionDbContext db, UserAccess userAccess, Ag
 
     public async Task<IActionResult> OnPostCreateKeyAsync(Guid id, string? path, string? user, string? name, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.RegistryEdit, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.RegistryEditCreate, ct) is { } denied) return denied;
         var (result, json) = await RunAsync(AgentActions.RegistryCreateKey, new() { ["path"] = path ?? "", ["user"] = user ?? "", ["name"] = name ?? "" }, ct);
         await audit.WriteAsync("registry.createkey", Device, $"{path}\\{name}{Of(path, user)}", ct, result.Failure());
         return json;
@@ -75,7 +75,7 @@ public sealed class RegistryModel(BastionDbContext db, UserAccess userAccess, Ag
 
     public async Task<IActionResult> OnPostRenameAsync(Guid id, string? path, string? user, string? name, string? to, bool key, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.RegistryEdit, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.RegistryEditChange, ct) is { } denied) return denied;
         var args = Tool("rename", path, user); args["to"] = to ?? "";
         if (!key) args["name"] = name ?? "";
         var (result, json) = await RunAsync(AgentActions.RegistryTool, args, ct);
@@ -101,7 +101,7 @@ public sealed class RegistryModel(BastionDbContext db, UserAccess userAccess, Ag
     /// <summary>Ein Schlüssel samt Unterschlüsseln (path) oder die Treffer einer Suche (search) als .reg-Datei.</summary>
     public async Task<IActionResult> OnPostExportAsync(Guid id, string? path, string? user, string? search, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.RegistryView, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.RegistryViewExport, ct) is { } denied) return denied;
         var args = Tool("export", path, user);
         if (!string.IsNullOrEmpty(search)) args["id"] = search;
         var (result, json) = await RunAsync(AgentActions.RegistryTool, args, ct);

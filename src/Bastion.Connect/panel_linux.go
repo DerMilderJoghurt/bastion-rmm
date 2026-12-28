@@ -407,7 +407,7 @@ func (m *linuxPanel) show() {
 	if !m.visible.Load() {
 		m.scale = screenScale(m.x.conn, m.x.screen)
 		area := m.x.workArea()
-		width, height := min(int(1000*m.scale), area.Dx()), min(int(780*m.scale), area.Dy()-int(40*m.scale)) // oben kommt noch die Titelleiste
+		width, height := min(int(panelStart*m.scale), area.Dx()), min(int(780*m.scale), area.Dy()-int(40*m.scale)) // oben kommt noch die Titelleiste
 		x, y := area.Min.X+(area.Dx()-width)/2, area.Min.Y+(area.Dy()-height)/2
 		const position, size, smallest = 1 << 2, 1 << 3, 1 << 4
 		hints := make([]uint32, 18)

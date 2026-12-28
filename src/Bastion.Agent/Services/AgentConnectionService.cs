@@ -46,6 +46,7 @@ public sealed class AgentConnectionService(
     Bastion.Agent.Actions.ScriptRunner scripts,
     SessionWatch sessions,
     GuestWatch guests,
+    DefenderWatch defender,
     Guard.GuardKeeper guard,
     IHostApplicationLifetime lifetime,
     ILogger<AgentConnectionService> logger) : BackgroundService
@@ -94,6 +95,7 @@ public sealed class AgentConnectionService(
 
             adminAccount.Disconnected();
             guests.Disconnected();
+            defender.Disconnected();
             checks.Disconnected();
             var delay = RetryDelays[Math.Min(attempt++, RetryDelays.Length - 1)];
             // Etwas Zufall, damit nach einem Server-Neustart nicht alle Agents gleichzeitig kommen.
@@ -261,6 +263,7 @@ public sealed class AgentConnectionService(
         scripts.Connected(result => connection.InvokeAsync(nameof(IAgentHubServer.ReportScript), result, ct));
         guests.Connected(found => connection.InvokeAsync(nameof(IAgentHubServer.ReportGuests), found, ct));
         var fullAt = await ReportConnectedAsync(connection, ct);
+        defender.Connected(found => connection.InvokeAsync(nameof(IAgentHubServer.ReportInventory), found, ct));
         await updater.ConnectedAsync(ct); // ab hier gilt eine frisch installierte Version als übernommen
 
         var upload = new LogUpload(log, (part, token) => connection.InvokeAsync<AgentLogReply>(nameof(IAgentHubServer.StoreLog), part, token));
@@ -404,7 +407,7 @@ public sealed class AgentConnectionService(
             var name = request.Args.GetValueOrDefault("section") ?? "";
             if (await Task.Run(() => inventory.Section(name), ct) is not { } data) return new(false, "Diesen Teil kennt der Agent nicht.");
             // Hat genau das Gefragte nicht geantwortet, gibt es keinen neuen Stand.
-            if (name switch { LiveSections.General => data.Details is null, LiveSections.Drives => data.Drives is null || data.Incomplete!.Contains(InventorySections.Drives), LiveSections.Network => data.Network is null, LiveSections.Hardware => data.Hardware?.Firmware is null,
+            if (name switch { LiveSections.General => data.Details is null, LiveSections.Status => data.Health is null, LiveSections.Drives => data.Drives is null || data.Incomplete!.Contains(InventorySections.Drives), LiveSections.Network => data.Network is null, LiveSections.Hardware => data.Hardware?.Firmware is null,
                     LiveSections.Memory => data.Hardware?.Memory is null, _ => data.Hardware?.Monitors is null }) return new(false, "Das Gerät hat darauf nicht geantwortet.");
             await connection.InvokeAsync(nameof(IAgentHubServer.ReportInventory), data, ct);
             return new(true, "Neu abgefragt.");

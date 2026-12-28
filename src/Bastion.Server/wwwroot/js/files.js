@@ -3,7 +3,7 @@
     'use strict';
     const root = document.querySelector('[data-files]');
     if (!root) return;
-    const readOnly = root.dataset.readOnly === '1';
+    const readOnly = root.dataset.readOnly === '1', may = right => window.bastionMay('files.' + right), canLoad = may('view.download'), canSpace = may('view.space'), canUpload = !readOnly && may('edit.upload'), canChange = !readOnly && may('edit.folders'), canDelete = !readOnly && may('edit.delete');
     const windows = root.dataset.windows === '1';
     const sep = windows ? '\\' : '/';
     // Suche, Aufräumen und die schnelle Analyse kennt der Agent ab 0.66.0.
@@ -176,12 +176,10 @@
         const actions = document.createElement('td');
         actions.className = 'files-actions';
         const full = join(current, e.name);
-        if (!e.dir) actions.append(action('Herunterladen', Down, () => download(full, e.name, e.size)));
-        else actions.append(action('Speicheranalyse', Pie, () => analyze(full)));
-        if (!readOnly) {
-            actions.append(action('Umbenennen', 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4', () => rename(full, e.name)));
-            actions.append(action('Löschen', Bin, () => remove([e]), 'danger'));
-        }
+        if (!e.dir) { if (canLoad) actions.append(action('Herunterladen', Down, () => download(full, e.name, e.size))); }
+        else if (canSpace) actions.append(action('Speicheranalyse', Pie, () => analyze(full)));
+        if (canChange) actions.append(action('Umbenennen', 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4', () => rename(full, e.name)));
+        if (canDelete) actions.append(action('Löschen', Bin, () => remove([e]), 'danger'));
         tr.append(check, name, size, date, actions);
         tr.dataset.ctrlClick = '';
         // Wie im Explorer: Strg+Klick markiert einzelne dazu, Umschalt+Klick einen Bereich. Ein einfacher Klick markiert nichts,
@@ -283,7 +281,7 @@
     // ---- Interne Zwischenablage (Kopieren/Ausschneiden/Einfügen auf dem Gerät) ----
     const describe = list => list.length === 1 ? `„${list[0].name ?? baseName(list[0])}“` : `${list.length} Einträge`;
     function setClip(mode, list) {
-        if (readOnly || !list.length) return;
+        if (!canChange || !list.length) return;
         clip = { mode, paths: pathsOf(list) };
         updateClip();
         alertBox(`${describe(list)} ${mode === 'cut' ? 'ausgeschnitten' : 'kopiert'}. Im Zielordner mit Strg+V oder „Hier einfügen“ ablegen.`, true);
@@ -294,7 +292,7 @@
         if (clip) $('[data-clip-text]').textContent = `${describe(clip.paths)} ${clip.mode === 'cut' ? 'ausgeschnitten' : 'kopiert'}`;
     }
     async function paste(target = current) {
-        if (!clip || readOnly || !target) return;
+        if (!clip || !canChange || !target) return;
         const move = clip.mode === 'cut';
         const ok = await transfer(move ? 'move' : 'copy', clip.paths, target);
         if (ok && move) { clip = null; updateClip(); }
@@ -317,7 +315,7 @@
         } catch (e) { t.finish(e.message, false); refresh(); return false; }
     }
     async function zip(list) {
-        if (readOnly || !list.length) return;
+        if (!canChange || !list.length) return;
         const suggestion = list.length === 1 ? `${list[0].dir ? list[0].name : (list[0].name.replace(/\.[^.]+$/, '') || list[0].name)}.zip` : `${baseName(current) || 'Archiv'}.zip`;
         const name = await bastionPrompt('Name der ZIP-Datei', suggestion);
         if (!name) return;
@@ -347,7 +345,7 @@
     }
     /** @param pick Fund aus bastionFiles.dropped, picked oder loose. */
     async function upload(pick, dir = current) {
-        if (readOnly || !dir) return;
+        if (!canUpload || !dir) return;
         try {
             const r = await moves.upload(pick, { dir, known: name => dir === current && entries.some(e => e.name.toLowerCase() === name.toLowerCase()) });
             if (r && dir === current) refresh();
@@ -360,7 +358,7 @@
         try { await request('rename', { path, name: next }); refresh([next]); } catch (e) { alertBox(e.message); }
     }
     async function remove(list) {
-        if (readOnly || !list.length) return [];
+        if (!canDelete || !list.length) return [];
         const text = list.length === 1
             ? (list[0].dir ? `Ordner „${list[0].name}“ mit allem Inhalt löschen?` : `„${list[0].name}“ löschen?`)
             : `${list.length} Einträge löschen${list.some(e => e.dir) ? ' (Ordner mit allem Inhalt)' : ''}?`;
@@ -402,7 +400,7 @@
         if (note) list.append(note);
     }
     function pick(op, list) {
-        if (readOnly || !list.length) return;
+        if (!canChange || !list.length) return;
         const paths = pathsOf(list);
         picker.querySelector('[data-picker-title]').textContent = `${describe(list)} ${op === 'move' ? 'verschieben' : 'kopieren'} nach …`;
         const ok = picker.querySelector('[data-picker-ok]');
@@ -443,8 +441,8 @@
         const box = document.createElement('span');
         box.className = 'files-actions';
         box.append(action(e.dir ? 'Ordner öffnen' : 'Ordner der Datei öffnen', 'M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', () => { dialog.close(); reveal(e); }));
-        if (!e.mount) box.append(action(e.dir ? 'Als ZIP herunterladen' : 'Herunterladen', Down, () => downloadSelection([e])));
-        if (!readOnly && !e.mount) box.append(action('Löschen', Bin, async () => { if ((await remove([e])).length) gone(); }, 'danger'));
+        if (canLoad && !e.mount) box.append(action(e.dir ? 'Als ZIP herunterladen' : 'Herunterladen', Down, () => downloadSelection([e])));
+        if (canDelete && !e.mount) box.append(action('Löschen', Bin, async () => { if ((await remove([e])).length) gone(); }, 'danger'));
         return box;
     }
 
@@ -740,10 +738,10 @@
         }));
         // Attribute: nur mit Recht „Dateien bearbeiten“; Versteckt nur unter Windows.
         propsState = { ro: !!p.readOnly, hidden: !!p.hidden };
-        props.querySelector('[data-props-attrs]').hidden = readOnly;
+        props.querySelector('[data-props-attrs]').hidden = !canChange;
         propsRo.checked = propsState.ro; propsHidden.checked = propsState.hidden;
         props.querySelector('[data-props-hidden-wrap]').hidden = !p.canHide;
-        propsSave.hidden = readOnly; propsSave.disabled = true;
+        propsSave.hidden = !canChange; propsSave.disabled = true;
         const acl = p.access || [];
         props.querySelector('[data-props-acl]').hidden = !acl.length;
         props.querySelector('[data-props-acl-rows]').replaceChildren(...acl.map(a => {
@@ -795,11 +793,11 @@
     function showContext(x, y, list) {
         const items = [];
         const one = list.length === 1 ? list[0] : null;
-        const edit = !readOnly;
+        const edit = canChange;
         if (list.length) {
             if (one) items.push(menuItem('Öffnen', () => openEntry(one), { key: 'Enter' }));
-            items.push(menuItem(one && one.dir ? 'Ordner als ZIP herunterladen' : list.length > 1 ? 'Als ZIP herunterladen' : 'Herunterladen', () => downloadSelection(list)));
-            if (one && one.dir) items.push(menuItem('Speicheranalyse', () => analyze(join(current, one.name))));
+            if (canLoad) items.push(menuItem(one && one.dir ? 'Ordner als ZIP herunterladen' : list.length > 1 ? 'Als ZIP herunterladen' : 'Herunterladen', () => downloadSelection(list)));
+            if (canSpace && one && one.dir) items.push(menuItem('Speicheranalyse', () => analyze(join(current, one.name))));
             items.push(sepEl());
             items.push(menuItem('Kopieren', () => setClip('copy', list), { disabled: !edit, key: 'Strg+C' }));
             items.push(menuItem('Ausschneiden', () => setClip('cut', list), { disabled: !edit, key: 'Strg+X' }));
@@ -812,13 +810,13 @@
             items.push(menuItem(list.length > 1 ? 'Pfade kopieren' : 'Pfad kopieren', () => copyPaths(list)));
             items.push(menuItem('Eigenschaften', () => properties(join(current, one.name)), { disabled: !one }));
             items.push(sepEl());
-            items.push(menuItem('Löschen', () => remove(list), { disabled: !edit, danger: true, key: 'Entf' }));
+            items.push(menuItem('Löschen', () => remove(list), { disabled: !canDelete, danger: true, key: 'Entf' }));
         } else {
-            items.push(menuItem('Einfügen', () => paste(), { disabled: readOnly || !clip, key: 'Strg+V' }));
-            items.push(menuItem('Neuer Ordner', mkdir, { disabled: readOnly }));
+            items.push(menuItem('Einfügen', () => paste(), { disabled: !canChange || !clip, key: 'Strg+V' }));
+            items.push(menuItem('Neuer Ordner', mkdir, { disabled: !canChange }));
             items.push(menuItem('Neu laden', () => refresh()));
             items.push(sepEl());
-            items.push(menuItem('Speicheranalyse', () => analyze(current)));
+            if (canSpace) items.push(menuItem('Speicheranalyse', () => analyze(current)));
             items.push(menuItem('Pfad kopieren', () => copyPaths([])));
             items.push(menuItem('Eigenschaften', () => properties(current)));
         }
@@ -863,10 +861,10 @@
         const key = ev.key.toLowerCase();
         const list = selectedEntries();
         if (mod && key === 'a') { ev.preventDefault(); selected = new Set(visibleList.map(e => e.name)); updateSelection(); }
-        else if (mod && key === 'c' && list.length && !readOnly) { ev.preventDefault(); setClip('copy', list); }
-        else if (mod && key === 'x' && list.length && !readOnly) { ev.preventDefault(); setClip('cut', list); }
+        else if (mod && key === 'c' && list.length && canChange) { ev.preventDefault(); setClip('copy', list); }
+        else if (mod && key === 'x' && list.length && canChange) { ev.preventDefault(); setClip('cut', list); }
         else if (ev.key === 'Delete' && list.length) { ev.preventDefault(); remove(list); }
-        else if (ev.key === 'F2' && list.length === 1 && !readOnly) { ev.preventDefault(); rename(join(current, list[0].name), list[0].name); }
+        else if (ev.key === 'F2' && list.length === 1 && canChange) { ev.preventDefault(); rename(join(current, list[0].name), list[0].name); }
         else if (ev.key === 'Enter' && list.length === 1) { ev.preventDefault(); openEntry(list[0]); }
         else if (ev.key === 'Backspace' && !mod && current !== null) { ev.preventDefault(); up(); }
     });
@@ -887,7 +885,7 @@
     $('[data-files-upload-folder]')?.addEventListener('change', ev => { upload(window.bastionFiles.picked(ev.target.files)); ev.target.value = ''; });
     // Ziehen und Ablegen aus dem Explorer bzw. Finder
     const drop = $('[data-files-drop]'), zone = $('[data-files-dropzone]');
-    if (!readOnly) {
+    if (canUpload) {
         drop.addEventListener('dragover', ev => { if ([...ev.dataTransfer.types].includes('Files')) { ev.preventDefault(); zone.hidden = false; } });
         drop.addEventListener('dragleave', ev => { if (!drop.contains(ev.relatedTarget)) zone.hidden = true; });
         drop.addEventListener('drop', async ev => {

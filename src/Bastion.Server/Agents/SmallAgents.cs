@@ -48,8 +48,8 @@ public static class SmallAgents
     public static bool Offers(AgentEntity agent, string menuKey) => agent.SmallJson is null || menuKey switch
     {
         "shell" => HasChannel(agent, RemoteChannelKinds.Shell), "files" => HasChannel(agent, RemoteChannelKinds.Files), "tunnel" => HasChannel(agent, RemoteChannelKinds.Tunnel),
-        "vpn" or "vpnnet" => HasChannel(agent, RemoteChannelKinds.Net), "power" => Can(agent, AgentActions.Restart), "speedtest" => Can(agent, AgentActions.SpeedTest),
-        "autostart" => Can(agent, AgentActions.Autostart), "remote" or "rustdesk" or "events" or "registry" or "bitlocker" => false, "checks" => Measures(agent.SmallJson), _ => true,
+        "vpn" or "vpnnet" or "ports" or "scan" => HasChannel(agent, RemoteChannelKinds.Net), "restart" or "shutdown" or "schedule" or "wake" => Can(agent, AgentActions.Restart), "speedtest" => Can(agent, AgentActions.SpeedTest),
+        "autostart" or "tasks" => Can(agent, AgentActions.Autostart), "remote" or "rustdesk" or "events" or "registry" or "bitlocker" => false, "checks" => Measures(agent.SmallJson), _ => true,
     };
 
     /// <summary>Auf Firewalls und Routern liegt neben den eigenen Netzen das des Anbieters. Dort muss jedes Netz für das VPN einzeln gewählt werden.</summary>

@@ -3,6 +3,7 @@
 //   ctx = { id, name, platform, online, computer, can(op), done(state, at) }
 //   row(row, ctx) → [{ key, label, danger, run }]     create(ctx) → { label, run } oder null
 //   more(row, Gerät) → Promise mit weiteren Blöcken für das Fenster mit den Einzelheiten, z. B. das Protokoll einer Sicherung
+//   live(ctx) → Promise, läuft vor „Live abfragen“, wenn der Bereich noch etwas anderes braucht
 //   bulk(ctx) → { one, many, verb, text(rows), name(row), locked(row), send(row) → Antwort } für mehrere auf einmal
 (() => {
     'use strict';
@@ -61,7 +62,7 @@
     const format = (type, v) => v === undefined || v === null || v === '' ? '' : type === 'bytes' ? size(Number(v)) : type === 'rate' ? `${size(Number(v))}/s` : type === 'date' ? when(v) : type === 'day' ? day(v) : typeof v === 'number' ? v.toLocaleString(bastionLang.numbers) : String(v);
     /** Zelle einer Tabelle. Mehrere Zeilen stehen untereinander, höchstens drei, der Rest steht in den Einzelheiten. */
     function cell(c, row) {
-        const v = format(c.type, row[c.key]), say = c.type === 'mono' ? t => t : bastionSay, td = el('td', !v ? 'muted' : c.type === 'mono' ? 'mono fine area-text' : c.type === 'num' || c.type === 'bytes' ? 'num' : c.type === 'date' || c.type === 'day' ? 'nowrap' : 'area-text');
+        const v = format(c.type, row[c.key]), say = c.type === 'mono' || c.type === 'raw' ? t => t : bastionSay, td = el('td', !v ? 'muted' : c.type === 'mono' ? 'mono fine area-text' : c.type === 'num' || c.type === 'bytes' ? 'num' : c.type === 'date' || c.type === 'day' ? 'nowrap' : 'area-text');
         if (!v) td.append('—');
         else if (c.type === 'badge') td.append(el('span', 'badge ' + (v.length < 30 ? 'nowrap ' : '') + (row.tone || ''), say(v)));
         else if (c.type === 'lines') { const all = v.split('\n'); td.dataset.filter = all.map(say).join('\n'); td.append(...all.slice(0, 3).map(l => el('span', 'line-row', say(l))), ...(all.length > 3 ? [el('span', 'muted fine line-row', `und ${all.length - 3} weitere`)] : [])); }
@@ -132,7 +133,7 @@
             if (!detail) return;
             create.hidden = detail.exists || !!old;
             info.replaceChildren(...[detail.locked && notice('error-box', detail.locked), !detail.exists && old && notice('warn-box', 'Den Ordner gibt es auf dem Gerät nicht mehr.'), detail.risk && notice('warn-box', el('strong', null, 'Achtung: '), detail.risk)].filter(Boolean));
-            const rows = el('div', 'share-list'), canRights = !detail.noRights && !(mac);
+            const rows = el('div', 'share-list'), canRights = !detail.noRights && !mac && ctx.can('rights');
             const broad = rights.filter(r => r.everyone && !r.fixed && !r.deny);
             for (const r of rights) {
                 const level = r.fixed || r.inherited || r.rights === 'special' || !canRights ? el('span', 'muted', (r.deny ? 'Verweigert: ' : '') + (RightText[r.rights] || r.rights)) : select(Object.entries(RightText).filter(([k]) => k !== 'special' && (windows || k !== 'full')), r.rights);
@@ -168,7 +169,7 @@
         submit(w, ctx, Shares, 'save', () => {
             const n = plain(name.value.trim());
             if (!path.value.trim() || !n) { toast(path.value.trim() ? 'Der Name fehlt.' : 'Der Ordner fehlt.', 'error'); return null; }
-            const changed = detail && !detail.noRights && !mac && (touched || same() !== before);
+            const changed = detail && !detail.noRights && !mac && ctx.can('rights') && (touched || same() !== before);
             return {
                 old: old?.name ?? null, name: windows && hidden.input.checked ? n + '$' : windows ? n : name.value.trim(), path: path.value.trim(), description: text.value.trim(), hidden: hidden.input.checked,
                 create: !create.hidden && create.input.checked, open: !!detail?.shareRights && open.input.checked || !old && windows, inherit: inherit.input.checked, rights: changed ? rights : null,

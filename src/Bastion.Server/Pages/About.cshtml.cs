@@ -69,7 +69,7 @@ public sealed class AboutModel(BastionDbContext db, UserAccess users, AuditLog a
     public async Task OnGetAsync(CancellationToken ct)
     {
         var access = await users.GetAsync(ct);
-        (CanErrors, CanApi) = (access.HasGlobal(Permissions.ErrorsView), access.HasGlobal(Permissions.ApiManage));
+        (CanErrors, CanApi) = (access.HasGlobal(Permissions.ErrorsView), access.HasGlobal(Permissions.Any.ApiManage));
         Postgres = await UpdateChecks.PostgresVersionAsync(db, ct);
         Parts = Components.All(Postgres);
         if (CanErrors) Errors = await RowsAsync(access, ct);
@@ -100,7 +100,7 @@ public sealed class AboutModel(BastionDbContext db, UserAccess users, AuditLog a
 
     public async Task<IActionResult> OnPostDeleteErrorAsync(Guid id, CancellationToken ct)
     {
-        if (!(await users.GetAsync(ct)).HasGlobal(Permissions.ErrorsView)) return Forbid();
+        if (!(await users.GetAsync(ct)).HasGlobal(Permissions.ErrorsViewDelete)) return Forbid();
         var error = await db.ServerErrors.AsNoTracking().FirstOrDefaultAsync(e => e.Id == id, ct);
         if (error is null || await writer.DeleteAsync(db, id, ct) == 0) return InnerCall.Of(HttpContext) is not null ? NotFound() : Done("Der Eintrag war schon gelöscht.");
         var title = ErrorTexts.Of(error).Title;
@@ -111,7 +111,7 @@ public sealed class AboutModel(BastionDbContext db, UserAccess users, AuditLog a
 
     public async Task<IActionResult> OnPostClearErrorsAsync(CancellationToken ct)
     {
-        if (!(await users.GetAsync(ct)).HasGlobal(Permissions.ErrorsView)) return Forbid();
+        if (!(await users.GetAsync(ct)).HasGlobal(Permissions.ErrorsViewDelete)) return Forbid();
         var gone = await writer.DeleteAsync(db, null, ct);
         if (gone > 0) await audit.WriteAsync("errors.clear", "Fehler-Protokoll", gone == 1 ? "1 Eintrag" : $"{gone} Einträge", ct);
         logger.LogInformation("Fehler-Protokoll: {Count} Einträge gelöscht von {User}", gone, users.UserName);

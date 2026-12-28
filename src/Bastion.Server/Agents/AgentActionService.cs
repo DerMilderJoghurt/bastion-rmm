@@ -13,6 +13,7 @@ public sealed class AgentActionService(
     IServiceScopeFactory scopes,
     IOptions<BastionOptions> options,
     Patching.PatchGuard patches,
+    SnapshotRefresh refresh,
     IHostApplicationLifetime lifetime,
     ILogger<AgentActionService> logger)
 {
@@ -33,6 +34,8 @@ public sealed class AgentActionService(
         if (AgentFeatures.MinVersionFor(kind, args) is { } min && installed is not null && !AgentFeatures.Supports(installed, min))
             return new AgentActionResult(false, $"Dafür braucht das Gerät mindestens Agent {min}, installiert ist {installed}. "
                                                 + (options.Value.AgentAutoUpdate ? "Das Update kommt von selbst." : "Bitte den Agent aktualisieren."));
+        if (patches.Packages.Filter(agentId, kind, args) is not { } unexcepted) return new AgentActionResult(false, Packages.PackageGuard.Refusal);
+        args = unexcepted;
         if (patches.Filter(agentId, kind, args) is not { } allowed) return new AgentActionResult(false, Patching.PatchGuard.Refusal);
         args = allowed;
         try
@@ -40,14 +43,22 @@ public sealed class AgentActionService(
             var result = await hub.Clients.Client(connection)
                 .RunAction(new AgentActionRequest(kind, args, user))
                 // Nicht an die Anfrage gebunden: Schließt jemand den Tab, läuft der Auftrag auf dem Gerät weiter und gehört mit Ergebnis ins Protokoll.
-                .WaitAsync(kind is AgentActions.SystemAction or AgentActions.Check or AgentActions.Ssh or AgentActions.Rest ? LongTimeout : Timeout, lifetime.ApplicationStopping);
+                .WaitAsync(kind is AgentActions.SystemAction or AgentActions.RoleList or AgentActions.RoleAction or AgentActions.Check or AgentActions.Ssh or AgentActions.Rest or AgentActions.AppCatalog
+                    or AgentActions.AdRead or AgentActions.AdAction or AgentActions.EntraAction or AgentActions.GpoRefresh ? LongTimeout : Timeout, lifetime.ApplicationStopping);
             result = result with { Output = CleanText.Json(result.Output) };
             if (result.Ok && (kind is AgentActions.Shutdown or AgentActions.Restart) && args.GetValueOrDefault("delay") is null or "0") await ExpectShutdownAsync(agentId, kind);
+            if (result.Ok) refresh.After(agentId, kind, args, user);
             return result;
         }
         catch (TimeoutException)
         {
             return new AgentActionResult(false, "Das Gerät hat nicht rechtzeitig geantwortet.");
+        }
+        // Die Prüfung beim Neustart antwortet erst, wenn Windows herunterfährt. Ist die Verbindung schneller weg, hat es geklappt.
+        catch (Exception ex) when (ex is IOException && Defender.OfflineRisk.Concerns(args.GetValueOrDefault("area"), args.GetValueOrDefault("op")))
+        {
+            logger.LogInformation("{AgentId} hat sich nach dem Auftrag zur Prüfung beim Neustart getrennt", agentId);
+            return new AgentActionResult(true, "Das Gerät hat sich getrennt und startet neu. Die Prüfung vor dem Start von Windows dauert bis zu 15 Minuten.");
         }
         catch (Exception ex) when (ex is HubException or IOException or InvalidOperationException)
         {

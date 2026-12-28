@@ -50,6 +50,8 @@ public sealed class CustomerEntity : Customers.IMaintainable, Customers.ICommiss
     public string? AgentInterfaceJson { get; set; }
     /// <summary>Eigene Regel für die Fernwartung als JSON (<see cref="Remote.RemoteRule"/>; ab 0.65.0), null = erbt.</summary>
     public string? RemoteRuleJson { get; set; }
+    /// <summary>Eigene Vorgaben für Microsoft Defender (ab 0.100.0), siehe <see cref="Bastion.Server.Defender.DefenderRule"/>. null = erbt alles.</summary>
+    public string? DefenderRuleJson { get; set; }
     /// <summary>Eigene Regel für RustDesk als JSON (<see cref="RustDesk.RustDeskRule"/>; ab 0.62.0), null = erbt global.</summary>
     public string? RustDeskJson { get; set; }
     public List<SiteEntity> Sites { get; set; } = [];

@@ -73,7 +73,9 @@ public sealed partial class ChocoSource(IReadOnlyList<ChocoRepository> repositor
         await _gate.WaitAsync();
         try
         {
-            if (_applied || ChocoPath() is null) return;
+            if (ChocoPath() is null) return;
+            // Wurde Chocolatey seitdem entfernt und neu eingerichtet, sind die Einträge weg, auch wenn sie schon einmal da waren.
+            if (_applied && await MissingAsync() is []) return;
             await RemoveAsync(host, repositories.Select(r => r.Source).ToHashSet(StringComparer.OrdinalIgnoreCase));
             string? error = null;
             for (var n = 0; n < repositories.Count; n++)
@@ -81,11 +83,24 @@ public sealed partial class ChocoSource(IReadOnlyList<ChocoRepository> repositor
                 var result = await RunAsync(host, TimeSpan.FromMinutes(1), AddArguments(repositories[n], n + 1));
                 if (result.ExitCode != 0) error ??= $"{repositories[n].Name} ließ sich nicht eintragen: {LastLine(result.Output)}";
             }
+            // Gleich nach dem Einrichten schreibt Chocolatey seine Einstellungen zum ersten Mal. Fehlt danach etwas, kommt es noch einmal dran.
+            foreach (var r in error is null ? await MissingAsync() : [])
+            {
+                host.Log($"[hinweis] {r.Name} fehlt noch in Chocolatey und wird noch einmal eingetragen.");
+                await RunAsync(host, TimeSpan.FromMinutes(1), AddArguments(r, repositories.ToList().IndexOf(r) + 1));
+            }
+            if (error is null && await MissingAsync() is [var still, ..]) error = $"{still.Name} ließ sich nicht eintragen: Chocolatey hat die Quelle nicht übernommen.";
             Error = error;
             _applied = error is null;
         }
         finally { _gate.Release(); }
     }
+
+    /// <summary>Quellen, die in den Einstellungen von Chocolatey fehlen.</summary>
+    private async Task<List<ChocoRepository>> MissingAsync() => Config() is { } file && File.Exists(file) ? Missing(repositories, await File.ReadAllTextAsync(file)) : [.. repositories];
+    internal static List<ChocoRepository> Missing(IReadOnlyList<ChocoRepository> wanted, string config) => Own(config) is var known ? [.. wanted.Where(r => !known.Contains(r.Source, StringComparer.OrdinalIgnoreCase))] : [];
+
+    private static string? Config() => ChocoPath() is { } choco ? Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(choco))!, "config", "chocolatey.config") : null;
 
     internal static string[] AddArguments(ChocoRepository r, int priority)
         => ["source", "add", $"--name={r.Source}", $"--source={r.Address}", $"--priority={priority}", .. r.User is null ? Array.Empty<string>() : [$"--user={r.User}", $"--password={r.Password}"]];
@@ -93,9 +108,7 @@ public sealed partial class ChocoSource(IReadOnlyList<ChocoRepository> repositor
     /// <summary>Entfernt Einträge von Bastion, die nicht mehr gebraucht werden.</summary>
     public static async Task RemoveAsync(IPackageHost host, IReadOnlySet<string> keep)
     {
-        if (ChocoPath() is not { } choco) return;
-        var config = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(choco))!, "config", "chocolatey.config");
-        if (!File.Exists(config)) return;
+        if (Config() is not { } config || !File.Exists(config)) return;
         foreach (var name in Own(await File.ReadAllTextAsync(config)).Where(n => !keep.Contains(n))) await RunAsync(host, TimeSpan.FromMinutes(1), "source", "remove", $"--name={name}");
     }
 
@@ -155,6 +168,7 @@ public sealed partial class ChocoSource(IReadOnlyList<ChocoRepository> repositor
         finally { try { Directory.Delete(directory, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
         // Ein frisches Chocolatey bringt das öffentliche Verzeichnis als Quelle mit. Bastion nutzt nur die eingetragenen Quellen.
         if (!repositories.Any(p => p.Signed)) await RunAsync(host, TimeSpan.FromMinutes(1), "source", "disable", "--name=chocolatey");
+        _applied = false;
         await ApplyAsync(host);
         return Error;
     }
@@ -230,6 +244,24 @@ public sealed partial class ChocoSource(IReadOnlyList<ChocoRepository> repositor
         var answers = await Task.WhenAll(repositories.Select(async r => ParseList((await RunAsync(host, TimeSpan.FromSeconds(35), "search", package, "--exact", "--all-versions", "-r", "--no-progress", $"--source={r.Source}")).Output)));
         return answers.SelectMany(a => a).Where(p => p.Id.Equals(package, StringComparison.OrdinalIgnoreCase)).Select(p => p.Version).Distinct()
             .Order(Comparer<string>.Create((a, b) => LooseVersion.IsNewer(a, b) ? -1 : LooseVersion.IsNewer(b, a) ? 1 : 0)).ToList();
+    }
+
+    /// <summary>Neueste Version eines Pakets aus der ersten Quelle, die es hat. Fehlt die Version, steht daneben, warum.</summary>
+    public async Task<(string? Version, string? Problem)> NewestAsync(IPackageHost host, string package)
+    {
+        await ApplyAsync(host);
+        foreach (var repository in repositories)
+        {
+            var result = await RunAsync(host, TimeSpan.FromSeconds(60), "search", package, "--exact", "-r", "--no-progress", $"--source={repository.Source}");
+            if (ParseList(result.Output).Find(p => p.Id.Equals(package, StringComparison.OrdinalIgnoreCase)).Version is { } version)
+            {
+                _origins[package] = (repository, version);
+                return (version, null);
+            }
+            // 2 heißt „nichts gefunden“. Antwortet eine Quelle nicht, zählt keine spätere, sonst käme das Paket aus der falschen.
+            if (result.ExitCode is not (0 or 2)) return (null, $"{repository.Name}: {LastLine(result.Output)}");
+        }
+        return (null, $"Das Paket „{package}“ liegt in keiner Paketquelle.");
     }
 
     /// <summary>Quelle und Anmeldung bestimmt Bastion, sonst käme über einen Parameter doch eine fremde Quelle dazu.</summary>

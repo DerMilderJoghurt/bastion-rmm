@@ -1,5 +1,7 @@
 using Bastion.Server.Data;
 using Bastion.Server.NetworkDevices;
+using Bastion.Server.NetworkDevices.Vmware;
+using Bastion.Server.ServerRoles.Services;
 using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.Mvc;
@@ -25,7 +27,7 @@ public sealed class FormModel(BastionDbContext db, UserAccess userAccess, Networ
         WebPort = Device.WebPort, WebScheme = Device.WebScheme, Ping = Device.Ping, Snmp = Device.Snmp, Tr064 = Device.Tr064, SnmpVersion = Device.SnmpVersion, SnmpPort = Device.SnmpPort,
         SnmpUser = Device.SnmpUser, SnmpLevel = Device.SnmpLevel, SnmpAuth = Device.SnmpAuth, SnmpPrivacy = Device.SnmpPrivacy, SnmpWalkMax = Device.SnmpWalkMax, SnmpWalkVendor = Device.SnmpWalkVendor,
         Tr064User = Device.Tr064User, Ssh = Device.Ssh, SshPort = Device.SshPort, SshUser = Device.SshUser, SshLogin = Stored.SshKey is null ? "password" : "key", SshSystem = Device.SshSystem, SshOldMethods = Device.SshOldMethods,
-        Rest = Device.Rest, RestPort = Device.RestPort, RestTls = Device.RestTls, RestUser = Device.RestUser, AutoRefresh = Device.AutoRefresh, RefreshMinutes = Device.RefreshMinutes,
+        Rest = Device.Rest, RestPort = Device.RestPort, RestTls = Device.RestTls, RestUser = Device.RestUser, Vmware = Device.Vmware, VmwarePort = Device.VmwarePort, VmwareUser = Device.VmwareUser, AutoRefresh = Device.AutoRefresh, RefreshMinutes = Device.RefreshMinutes,
     };
 
     private static NetworkDeviceEntity Default() => new()
@@ -34,14 +36,18 @@ public sealed class FormModel(BastionDbContext db, UserAccess userAccess, Networ
         SnmpVersion = SnmpOptions.V2, SnmpPort = SnmpOptions.DefaultPort, SnmpLevel = SnmpOptions.AuthPriv, SnmpAuth = SnmpOptions.AuthMethods[0], SnmpPrivacy = SnmpOptions.PrivacyMethods[0],
     };
 
+    /// <summary>Darf der Benutzer Adresse und Zugangsdaten ändern (ab 0.107.0)? Bei einem neuen Gerät gehört das dazu.</summary>
+    public bool CanLogin { get; private set; } = true;
+    public bool CanDetails { get; private set; } = true;
+
     /// <summary>Gerät zum Ändern laden; ohne Id ein neues.</summary>
     private async Task<IActionResult?> LoadAsync(Guid? id, EffectiveAccess access, CancellationToken ct)
     {
-        if (!access.HasAny(Permissions.DevicesEdit)) return Forbid();
-        if (id is not { } known) return null;
+        if (id is not { } known) return access.HasAny(Permissions.DevicesEditNetcreate) ? null : Forbid();
         var device = await db.NetworkDevices.FirstOrDefaultAsync(d => d.Id == known, ct);
-        if (device is null || !access.Has(Permissions.DevicesView, device.CustomerId)) return NotFound();
-        if (!access.Has(Permissions.DevicesEdit, device.CustomerId)) return Forbid();
+        if (device is null || !access.Has(Permissions.DevicesViewNetdevices, device.CustomerId)) return NotFound();
+        if (!access.Has(Permissions.DevicesEditNetdetails, device.CustomerId) && !access.Has(Permissions.DevicesEditNetlogin, device.CustomerId)) return Forbid();
+        (CanLogin, CanDetails) = (access.Has(Permissions.DevicesEditNetlogin, device.CustomerId), access.Has(Permissions.DevicesEditNetdetails, device.CustomerId));
         Device = device;
         return null;
     }
@@ -51,7 +57,7 @@ public sealed class FormModel(BastionDbContext db, UserAccess userAccess, Networ
     {
         var access = await userAccess.GetAsync(ct);
         if (await LoadAsync(id, access, ct) is { } denied) return denied;
-        Customers = await service.OptionsAsync(access, ct);
+        Customers = await service.OptionsAsync(access, ct, IsNew ? Permissions.DevicesEditNetcreate : Permissions.Any.DevicesEdit);
         if (IsNew)
         {
             if (Customers.FirstOrDefault(c => c.Id == customer || c.Monitors.Any(m => m.Id == monitorId) || c.Sites.Any(x => x.Id == site)) is { } c) (Device.CustomerId, Device.MonitorId) = (c.Id, monitorId);
@@ -82,9 +88,11 @@ public sealed class FormModel(BastionDbContext db, UserAccess userAccess, Networ
     {
         var access = await userAccess.GetAsync(ct);
         if (await LoadAsync(id, access, ct) is { } denied) return denied;
+        // Der Test schickt gespeicherte Zugangsdaten an die Adresse aus dem Formular.
+        if (!CanLogin) return Forbid();
         // Nur prüfen: Nichts davon darf in der Datenbank landen.
         db.Entry(Device).State = EntityState.Detached;
-        var (r, ssh, rest, error) = await service.TestAsync(Device, input, access, ct);
+        var (r, ssh, rest, vmware, error) = await service.TestAsync(Device, input, access, ct);
         if (r is null) return new JsonResult(new { ok = false, message = error ?? "Das überwachende Gerät hat nichts zurückgemeldet." });
         var lines = new List<object>();
         if (r.Error is not null) lines.Add(new { ok = false, label = "Adresse", text = r.Error });
@@ -105,6 +113,23 @@ public sealed class FormModel(BastionDbContext db, UserAccess userAccess, Networ
             ok = rest.Reading is not null, label = "REST", text = rest.Problem ?? string.Join(", ", new[] { rest.Reading!.System.Name, rest.Reading.Facts.Model, rest.Reading.Facts.Version, rest.Reading.Interfaces is { Count: > 0 } found ? $"{found.Count} Schnittstellen" : null }.Where(x => !string.IsNullOrEmpty(x))),
             certificate = rest.Answer.State == SshStates.Ok ? rest.Answer.HostKey : null, otherCertificate = rest.Answer.State == SshStates.HostKey ? rest.Answer.HostKey : null,
         });
+        if (vmware is not null && r.Error is null)
+        {
+            var state = vmware.Reading?.Vmware;
+            lines.Add(new
+            {
+                ok = state is not null, label = "Verbindung", text = vmware.Problem ?? string.Join(", ", new[] { InsightBuilder.Text(state!.Facts, "product"), InsightBuilder.Text(state.Facts, "version"), InsightBuilder.Text(state.Facts, "model") }.Where(x => x.Length > 0)),
+                vmware = vmware.Answer.State == SshStates.Ok ? vmware.Answer.HostKey : null, otherVmware = vmware.Answer.State == SshStates.HostKey ? vmware.Answer.HostKey : null,
+            });
+            if (state is not null)
+            {
+                int Count(string table) => state.Tables.GetValueOrDefault(table)?.Count ?? 0;
+                lines.Add(new { ok = true, label = "Ansehen", text = $"{Count("hosts")} {(Count("hosts") == 1 ? "Host" : "Hosts")} · {Count("vms")} {(Count("vms") == 1 ? "VM" : "VMs")} · {Count("stores")} Datenspeicher" });
+                var may = state.Facts.GetValueOrDefault("canChange");
+                // Ansehen reicht zum Speichern, deshalb ist das kein Fehler.
+                lines.Add(new { ok = may is true, soft = may is not true, label = "Steuern", text = may is true ? "Starten, Stoppen und Snapshots gehen." : VmwareService.OnlyReading(state) });
+            }
+        }
         return new JsonResult(new { ok = true, lines });
     }
 }

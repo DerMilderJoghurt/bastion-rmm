@@ -163,8 +163,7 @@
         const free = data.kinds.filter(k => k.here && !target.actions[k.key] && (typeSel.value === 'all' || k.type === typeSel.value || k.type === 'all'));
         const menu = !canEdit ? '' : `<details class="menu asg-act-menu"><summary class="button small asg-add">${ico(Icons.plus)} Aktion hinzufügen</summary><div class="menu-list">
             ${free.map(k => `<button type="button" class="menu-item" data-act-add="${esc(k.key)}" ${k.allowed ? '' : 'disabled data-tip="Dafür fehlt dir das Recht"'}><span><strong>${esc(k.label)}</strong><small>${esc(k.hint)}</small></span></button>`).join('')}
-            ${free.length ? '' : '<p class="muted fine">Für diesen Typ steht schon alles drin.</p>'}
-            ${data.planned.map(p => `<button type="button" class="menu-item" disabled><span><strong>${esc(p.label)}</strong><small>${esc(p.hint)}</small></span><span class="soon">Folgt</span></button>`).join('')}</div></details>`;
+            ${free.length ? '' : '<p class="muted fine">Für diesen Typ steht schon alles drin.</p>'}</div></details>`;
         return `<div class="asg-then" data-then="${esc(key)}"><div class="asg-join"><span class="asg-if then">Dann</span></div><div class="asg-then-body">
             ${rows ? `<ul class="asg-actions">${rows}</ul>` : `<p class="muted fine asg-empty">${key === 'else' ? 'Noch keine Aktion.' : 'Noch keine Aktion. Andere Zuweisungen können trotzdem fragen, ob ein Gerät hier Mitglied ist.'}</p>`}${menu}</div></div>`;
     }

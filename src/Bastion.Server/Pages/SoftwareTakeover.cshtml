@@ -16,7 +16,7 @@
 {
     <section class="card block"><div class="ext-empty">@Html.Raw(Ico("M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4"))
         <strong>Keine Paketquelle eingerichtet</strong>
-        <span class="muted">Trag unter <a href="/settings/package-sources">Einstellungen → Paketquellen</a> eine eigene Paketquelle für Chocolatey ein.</span></div></section>
+        <span class="muted">Trag unter <a data-link-need="@Bastion.Server.Users.Permissions.AgentsReleaseSourcesView" href="/settings/package-sources">Einstellungen → Paketquellen</a> eine eigene Paketquelle für Chocolatey ein.</span></div></section>
 }
 else
 {

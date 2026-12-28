@@ -53,6 +53,7 @@ public static partial class Texts
     {
         "id", "key", "kind", "code", "value", "name", "hostname", "host", "customer", "site", "user", "account", "username", "displayName", "path", "url", "link", "href", "icon", "color", "tag", "version", "publisher", "notes", "comment", "serial", "model",
         "by", "slug", "query", "filter", "display", "data", "output", "sha256", "address", "mac", "ip", "sid", "program", "file", "fileName", "folder", "drive", "product", "owner", "vendor", "manufacturer", "script", "command", "content", "lines", "company", "author", "contact", "email", "json",
+        "dn", "upn", "wql", "viaName", "adminName", "departmentName", "netbios", "forest", "tenant",
     };
 
     private static readonly DefaultJsonTypeInfoResolver Resolver = new() { Modifiers = { Translate } };

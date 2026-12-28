@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using Bastion.Agent.Platform;
 using Bastion.Shared.Contracts;
 
 namespace Bastion.Agent.Actions;
@@ -29,7 +30,7 @@ public sealed class ScriptRunner(ILogger<ScriptRunner> logger)
             ScriptResultDto result;
             try { result = await RunAsync(id, shell, script, limit); }
             finally { _parallel.Release(); }
-            logger.LogInformation("Skript {Id}: {State} nach {Seconds:0.0} s", id, result.Problem ?? $"Code {result.ExitCode}", result.Milliseconds / 1000d);
+            logger.LogInformation("Skript {Id}: {State}", id, result.Problem ?? $"Code {result.ExitCode} nach {Spoken.Time(TimeSpan.FromMilliseconds(result.Milliseconds))}");
             lock (_finished)
             {
                 _finished.Enqueue(result);

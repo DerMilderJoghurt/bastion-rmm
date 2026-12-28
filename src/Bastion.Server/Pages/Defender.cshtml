@@ -1,0 +1,13 @@
+@page "/security/defender"
+@model DefenderModel
+@{ ViewData["Title"] = "Windows Defender"; }
+<div class="page-head"><div><h1>Sicherheit</h1></div></div>
+<div class="sec-grid">
+    <partial name="_SecurityNav" />
+    <div class="vir" data-defender data-fresh="own" data-scan="@(Model.CanScan ? "1" : "")" data-exclude="@(Model.CanExclude ? "1" : "")"><p class="muted">Lade …</p></div>
+</div>
+@Html.AntiForgeryToken()
+<script type="application/json" data-av-catalog>@Html.Raw(Bastion.Server.Defender.DefenderCatalog.Json())</script>
+<script src="~/js/folder-picker.js" asp-append-version="true"></script>
+<script src="~/js/defender-common.js" asp-append-version="true"></script>
+<script src="~/js/defender.js" asp-append-version="true"></script>

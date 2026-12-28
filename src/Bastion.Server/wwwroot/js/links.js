@@ -11,7 +11,7 @@
         button.disabled = true;
         try {
             const res = await fetch(form.action, { method: 'POST', body: new FormData(form) });
-            if (!res.ok) throw new Error(res.status === 404 ? 'Diese Verknüpfung gibt es nicht mehr.' : res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}`);
+            if (!res.ok) throw new Error(res.status === 404 ? 'Diese Verknüpfung gibt es nicht mehr.' : res.status === 403 ? window.bastionDenied() : `Fehler ${res.status}`);
             const page = new DOMParser().parseFromString(await res.text(), 'text/html'), fresh = page.querySelector('[data-links]');
             if (!fresh) { location.reload(); return; } // abgemeldet
             const said = page.querySelector('[data-toast]'), failed = said?.dataset.toast === 'error';

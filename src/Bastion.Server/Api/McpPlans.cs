@@ -2,10 +2,12 @@ using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Bastion.Server.ActiveDirectory;
 using Bastion.Server.Data;
 using Bastion.Server.Languages;
 using Bastion.Server.NetworkDevices;
 using Bastion.Server.Users;
+using Bastion.Shared.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Api;
@@ -100,7 +102,7 @@ public static partial class McpNames
             found.AddRange(Firewalls.OpnSamples.Shipped.Concat(NetworkDevices.MikroTik.RosSamples.Shipped).Where(x => ids.Contains(x.Id)).Select(x => new Found(x.Id, "Vorlage", Texts.Say(x.Name), null)));
         }
         // Nur freigegebene, andere kennt ein KI-Programm nicht.
-        if (found.Count < ids.Count && access.HasAny(Permissions.CommandsRun))
+        if (found.Count < ids.Count && access.HasAny(Permissions.CommandsView))
             found.AddRange(await db.AiCommands.AsNoTracking().Where(x => ids.Contains(x.Id) && x.AiAllowed).Select(x => new Found(x.Id, "KI-Befehl", x.Name, null)).ToListAsync(ct));
         if (found.Count < ids.Count && access.HasGlobal(Permissions.UsersView))
         {
@@ -108,9 +110,28 @@ public static partial class McpNames
             found.AddRange(await db.Roles.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new Found(x.Id, "Rolle", x.Name, null)).ToListAsync(ct));
             found.AddRange(await db.ApiKeys.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new Found(x.Id, "API-Key", x.Name, null)).ToListAsync(ct));
         }
-        if (found.Count < ids.Count && access.HasGlobal(Permissions.ApiManage))
+        if (found.Count < ids.Count && access.HasGlobal(Permissions.ApiManageKeysView))
             found.AddRange(await db.McpConnections.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new Found(x.Id, "KI-Programm", x.Name + " (" + x.Target + ")", null)).ToListAsync(ct));
         var known = found.DistinctBy(f => f.Id).ToDictionary(f => f.Id);
         return [.. given.Select(g => known.TryGetValue(g.Id, out var f) ? new Named(g.Field, g.Id, Texts.Say(f.Type), f.Name, f.Where) : new Named(g.Field, g.Id, null, null, null))];
+    }
+
+    /// <summary>Konten, Gruppen, Ordner und Kennwortregeln einer Domäne stehen nur im Stand ihres Domänencontrollers (ab 0.103.0).</summary>
+    public static async Task<List<Named>> FromDirectoryAsync(BastionDbContext db, AdDesk desk, EffectiveAccess access, JsonObject args, List<Named> names, CancellationToken ct)
+    {
+        if (!Guid.TryParse(args["id"]?.ToString(), out var device)) return names;
+        var agent = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.Any.AdView).Where(a => a.Id == device).Select(a => new { a.Id }).FirstOrDefaultAsync(ct);
+        if (agent is null) return names;
+        var world = await desk.LoadAsync(agent.Id, ct, AdKinds.Base, AdKinds.Objects, AdKinds.Policies, AdKinds.Deleted);
+        return [.. names.Select(n =>
+        {
+            if (n.Name is not null) return n;
+            var key = n.Id.ToString("N");
+            if (world.Tree is { } tree && tree.Find(key) is >= 0 and var i)
+                return n with { Type = Texts.Say(AdObjectKinds.Title(tree[i].Kind)), Name = tree[i].Name, Where = tree[i].Parent >= 0 ? tree.Path(tree[i].Parent) : null };
+            if (world.Deleted?.Items.FirstOrDefault(d => AdTree.Key(d.Id).Equals(key, StringComparison.OrdinalIgnoreCase)) is { } gone) return n with { Type = Texts.Say(AdObjectKinds.Title(gone.Kind)), Name = gone.Name, Where = Texts.Say("Papierkorb") };
+            if (world.Base?.Rules.FirstOrDefault(r => AdTree.Key(r.Id).Equals(key, StringComparison.OrdinalIgnoreCase)) is { } rule) return n with { Type = Texts.Say("Kennwortregel"), Name = rule.Name };
+            return world.Policies?.Items.FirstOrDefault(p => AdTree.Key(p.Id).Equals(key, StringComparison.OrdinalIgnoreCase)) is { } policy ? n with { Type = Texts.Say("Gruppenrichtlinie"), Name = policy.Name } : n;
+        })];
     }
 }

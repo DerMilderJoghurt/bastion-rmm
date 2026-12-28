@@ -206,7 +206,7 @@ internal static class WindowsSystem
     }
 
     // ---- Zertifikate ----
-    private static readonly (string Name, string Label)[] Stores = [("My", "Eigene Zertifikate"), ("WebHosting", "Webhosting"), ("Remote Desktop", "Remotedesktop")];
+    internal static readonly (string Name, string Label)[] Stores = [("My", "Eigene Zertifikate"), ("WebHosting", "Webhosting"), ("Remote Desktop", "Remotedesktop")];
 
     public static List<CertificateDto> Certificates()
     {
@@ -219,7 +219,7 @@ internal static class WindowsSystem
                 foreach (var cert in store.Certificates) using (cert) list.Add(SystemInventory.Certificate(cert, label, cert.HasPrivateKey));
             }
             catch (CryptographicException) { }
-        return list;
+        return CertificateUses.Add(list);
     }
 
     // ---- Ereignisse ----

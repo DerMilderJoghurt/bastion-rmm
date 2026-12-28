@@ -9,7 +9,7 @@
 }
 @if (Model.Message is not null) { <div class="notice info" data-toast="@(Model.Problem ? "warn" : "ok")">@Model.Message</div> }
 <div class="page-head set-head"><div><h1>Sprache &amp; Zeit</h1><p>Sprache, Datum und Zeitzone der Weboberfläche.</p></div>
-    <div class="head-actions" data-panel="zeitzonen" hidden="@tabs.Closed("zeitzonen")"><button type="button" class="button" data-zone-add>@Ico("M12 5v14M5 12h14")Hinzufügen</button></div>
+    <div class="head-actions" data-panel="zeitzonen" hidden="@tabs.Closed("zeitzonen")"><button type="button" class="button" data-need="@Permissions.SettingsLanguage" data-zone-add>@Ico("M12 5v14M5 12h14")Hinzufügen</button></div>
     <div class="head-actions" data-panel="sprachen" hidden="@tabs.Closed("sprachen")"><a class="button secondary" href="/settings/language?handler=File" download>@Ico("M12 4v12M7 11l5 5 5-5M5 20h14")Leere Vorlage</a>
         <form method="post" asp-page-handler="Upload" enctype="multipart/form-data" class="inline-form" data-no-draft data-language-upload><input type="file" name="file" accept=".json,application/json" hidden /><button type="button" class="button">@Ico("M12 16V4M7 9l5-5 5 5M5 20h14")Datei hochladen</button></form></div>
     <nav class="tabs" data-set-tabs aria-label="Sprache &amp; Zeit"><a href="?tab=einstellungen" data-tab="einstellungen" class="@tabs.Active("einstellungen")">Einstellungen</a><a href="?tab=zeitzonen" data-tab="zeitzonen" class="@tabs.Active("zeitzonen")">Abweichende Zeitzonen</a><a href="?tab=sprachen" data-tab="sprachen" class="@tabs.Active("sprachen")">Sprachdateien <em>@Numbers.Here(Model.States.Count)</em></a></nav></div>

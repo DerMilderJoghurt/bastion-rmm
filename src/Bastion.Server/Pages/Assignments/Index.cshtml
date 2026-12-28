@@ -19,9 +19,9 @@
     @if (Model.CanEdit)
     {
         <div class="head-actions">
-            <button type="button" class="button secondary" data-asg-import>@Html.Raw(Ico("M12 15V4M7 9l5-5 5 5M5 20h14")) Importieren</button>
+            <button type="button" class="button secondary" data-need="@Permissions.AssignmentsEditImport" data-asg-import>@Html.Raw(Ico("M12 15V4M7 9l5-5 5 5M5 20h14")) Importieren</button>
             <input type="file" accept=".json,application/json" data-asg-file hidden />
-            <button type="button" class="button" data-asg-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neue Zuweisung</button>
+            <button type="button" class="button" data-need="@Permissions.AssignmentsEditChange" data-asg-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neue Zuweisung</button>
         </div>
     }
 </div>
@@ -45,10 +45,10 @@
         {
             <div class="asg-bulk" data-asg-bulk hidden>
                 <span data-asg-selcount></span>
-                <button type="button" class="button small secondary" data-asg-bulk-op="on">Aktivieren</button>
-                <button type="button" class="button small secondary" data-asg-bulk-op="off">Deaktivieren</button>
+                <button type="button" class="button small secondary" data-need="@Permissions.AssignmentsEditSwitch" data-asg-bulk-op="on">Aktivieren</button>
+                <button type="button" class="button small secondary" data-need="@Permissions.AssignmentsEditSwitch" data-asg-bulk-op="off">Deaktivieren</button>
                 <button type="button" class="button small secondary" data-asg-bulk-op="export">Exportieren</button>
-                <button type="button" class="button small danger" data-asg-bulk-op="delete">Löschen</button>
+                <button type="button" class="button small danger" data-need="@Permissions.AssignmentsEditDelete" data-asg-bulk-op="delete">Löschen</button>
             </div>
         }
     </div>
@@ -75,12 +75,12 @@
                     <td>@if (r.Then.Length == 0) { <span class="muted">—</span> } else { @r.Then }</td>
                     <td>@if (r.Tags.Count == 0) { <span class="muted">—</span> } @foreach (var tag in r.Tags) { <span class="tag" data-tag-name="@tag">@Data(tag)</span> }</td>
                     <td data-value="@r.Uses">@if (r.Uses == 0) { <span class="muted">—</span> } else { <a class="badge info" href="/assignments/@r.Id#usage" data-tip="@r.Where">@r.Uses</a> }</td>
-                    <td data-value="@(r.Active ? "Aktiv" : "Inaktiv")"><label class="asg-switch small"><input type="checkbox" role="switch" data-asg-on checked="@r.Active" disabled="@(!Model.CanEdit)" aria-label="Zuweisung ein- oder ausschalten" /><span class="asg-switch-track"></span></label></td>
+                    <td data-value="@(r.Active ? "Aktiv" : "Inaktiv")"><label class="asg-switch small"><input type="checkbox" role="switch" data-lock="@Permissions.AssignmentsEditSwitch" data-asg-on checked="@r.Active" disabled="@(!Model.CanEdit)" aria-label="Zuweisung ein- oder ausschalten" /><span class="asg-switch-track"></span></label></td>
                     <td class="asg-actions">
                         @if (Model.CanEdit)
                         {
-                            <button type="button" class="icon-button" data-asg-act="copy" data-tip="Duplizieren">@Html.Raw(Ico("M9 9h11v11H9zM5 15H4V4h11v1"))</button>
-                            <button type="button" class="icon-button danger" data-asg-act="delete" data-tip="Löschen">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"))</button>
+                            <button type="button" class="icon-button" data-need="@Permissions.AssignmentsEditChange" data-asg-act="copy" data-tip="Duplizieren">@Html.Raw(Ico("M9 9h11v11H9zM5 15H4V4h11v1"))</button>
+                            <button type="button" class="icon-button danger" data-need="@Permissions.AssignmentsEditDelete" data-asg-act="delete" data-tip="Löschen">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"))</button>
                         }
                     </td>
                 </tr>

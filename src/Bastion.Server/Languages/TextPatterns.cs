@@ -50,8 +50,9 @@ internal sealed partial class TextPatterns
         // „Vorher → Nachher“ und „1 Großbuchstabe, 2 Zahlen“: Kennt die Sprachdatei jeden Teil, gehen sie vor. Sonst reicht ein Muster wie „{0} Zahlen“ über alles.
         if (All(text, " → ", depth) is { } change) return change;
         if (text.Length > 0 && char.IsAsciiDigit(text[0]) && All(text, ", ", depth) is { } list) return list;
-        if (Match(text, depth) is { } hit) return hit;
-        if (depth > 3 || _entries.Count == 0) return null;
+        // Ein Wert, der über das Ende eines Satzes reicht, ist oft gar keiner: Zuerst jeden Satz für sich versuchen.
+        var hit = Match(text, depth, out var across);
+        if (hit is not null && !across || depth > 3 || _entries.Count == 0) return hit;
         var parts = Joints().Split(text);
         if (parts.Length > 1)
         {
@@ -60,12 +61,13 @@ internal sealed partial class TextPatterns
             {
                 var said = HtmlTexts.Swap(parts[i], t => Find(t, depth + 1));
                 // Ein Satz, den die Sprachdatei nicht kennt: Dann bleibt alles deutsch.
-                if (said == parts[i] && parts[i].Contains(' ') && Sentence().IsMatch(said)) return null;
+                if (said == parts[i] && parts[i].Contains(' ') && Sentence().IsMatch(said)) return hit;
                 changed |= said != parts[i];
                 parts[i] = said;
             }
-            return changed ? string.Concat(parts) : null;
+            return changed ? string.Concat(parts) : hit;
         }
+        if (hit is not null) return hit;
         // Eine Aufzählung nur, wenn jedes Wort darin bekannt ist.
         parts = text.Split(", ");
         if (parts.Length < 2) return null;
@@ -86,11 +88,14 @@ internal sealed partial class TextPatterns
         return changed ? string.Join(joint, parts) : null;
     }
 
-    private string? Match(string text, int depth)
+    /// <param name="across">Ein eingesetzter Wert enthält selbst mehrere Sätze.</param>
+    private string? Match(string text, int depth, out bool across)
     {
+        across = false;
         if (text.Length > 4000 || _byWord.Count == 0) return null;
         Pattern? best = null;
         Match? hit = null;
+        var wide = false;
         foreach (var word in Word().Matches(text).Select(m => m.Value).Distinct(StringComparer.Ordinal))
         {
             if (!_byWord.TryGetValue(word, out var list)) continue;
@@ -120,9 +125,11 @@ internal sealed partial class TextPatterns
             half |= best.Letters < Short && said == group.Value && group.Value.Contains(' ') && Sentence().IsMatch(group.Value);
             // „{0} an {1}“ darf nicht über zwei Angaben reichen, die einzeln besser passen.
             half |= best.Letters < Short && group.Value.Contains(" · ", StringComparison.Ordinal);
+            wide |= Joints().IsMatch(group.Value);
             return said;
         });
         // Lieber ganz deutsch als halb übersetzt.
+        across = wide;
         return half || !sure ? null : result;
     }
 }

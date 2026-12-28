@@ -65,7 +65,7 @@ internal static class ActionLog
     private static readonly HashSet<string> Shown = new(StringComparer.Ordinal)
     {
         "op", "name", "id", "pid", "tree", "path", "type", "drive", "manager", "source", "version", "log", "levels", "lines", "level", "delay", "timeout", "timezone", "macs", "node", "container", "tail",
-        "profile", "on", "dir", "action", "protocol", "port", "program", "account", "existing", "files", "admin", "enabled", "restarts", "full", "test", "clear", "checkpoint", "target", "eventId", "max", "fullname", "mustchange", "hide", "demand", "offline", "open", "area",
+        "profile", "on", "dir", "action", "protocol", "port", "program", "account", "existing", "files", "admin", "enabled", "restarts", "full", "test", "clear", "checkpoint", "target", "eventId", "max", "fullname", "mustchange", "hide", "demand", "offline", "open", "area", "service",
     };
 
     /// <summary>Fragt eine offene Seite oder der Server ständig ab: nur im ausführlichen Log.</summary>
@@ -80,6 +80,7 @@ internal static class ActionLog
             if (string.IsNullOrEmpty(value)) continue;
             if (Shown.Contains(key) && !(r.Kind == AgentActions.AdminAccount && key == "id")) parts.Add($"{key} {Short(value)}");
             else if (key == "why") parts.Add(Short(value, 200));
+            else if (key == "ids" && r.Kind == AgentActions.RoleAction) { if (ServiceRules.TryRead(value, null, out var rows, out _) && rows.Count > 0) parts.Add(rows.Count == 1 ? Short(rows[0]) : $"{rows.Count} Einträge: {Short(string.Join(", ", rows), 200)}"); }
             else if (key == "ids") parts.Add($"{value.Split(',').Length} Einträge");
             else if (key == "items" && r.Kind == AgentActions.VulnScan) parts.Add($"{value.Split("\"key\"").Length - 1} Programme");
         }

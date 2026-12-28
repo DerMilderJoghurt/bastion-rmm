@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Bastion.Server.Checks;
 using Bastion.Server.Data;
+using Bastion.Server.Jobs;
 using Bastion.Server.NetworkDevices;
 using Bastion.Server.Recent;
 using Bastion.Server.Users;
@@ -13,7 +14,7 @@ using Microsoft.Extensions.Options;
 namespace Bastion.Server.Pages;
 
 /// <summary>Seite „Alarme“ (ab 0.76.0): alle Checks aller Geräte, die der Benutzer sehen darf. Filter und Seiten rechnet der Server.</summary>
-public sealed class AlarmsModel(BastionDbContext db, UserAccess userAccess, AlarmBoard board, CheckService checks, AuditLog audit, TimeProvider time, IOptions<JsonOptions> json) : PageModel
+public sealed class AlarmsModel(BastionDbContext db, UserAccess userAccess, AlarmBoard board, CheckService checks, JobService jobs, AuditLog audit, TimeProvider time, IOptions<JsonOptions> json) : PageModel
 {
     public const int MaxItems = 1000, MaxValues = 2000;
     /// <summary>Ab so vielen Alarmen in 30 Tagen gilt ein Check als wiederkehrend gestört.</summary>
@@ -23,19 +24,39 @@ public sealed class AlarmsModel(BastionDbContext db, UserAccess userAccess, Alar
     /// <summary>Die erste Seite der Liste, damit sie gleich mit dem Rest erscheint (ab 0.76.2). Ansicht und Länge gehören dazu: Passen sie nicht, fragt alarms.js wie immer nach.</summary>
     public (string View, int Per, string Json)? First { get; private set; }
 
-    public async Task<IActionResult> OnGetAsync(string? view, string? sort, string? dir, int p, CancellationToken ct)
+    /// <summary>Die Reiter „Checks“ und „Jobs“ (ab 0.100.0) mit der Zahl ihrer offenen Alarme.</summary>
+    public bool HasChecks { get; private set; }
+    public bool HasJobs { get; private set; }
+    public bool OnJobs { get; private set; }
+    public int OpenChecks { get; private set; }
+    public int OpenJobs { get; private set; }
+    /// <summary>Vorlagen beider Reiter. Speichern darf sie, wer Checks sehen darf, sonst steht hier null.</summary>
+    public string ViewsJson { get; private set; } = "null";
+
+    private static object Views(string? json) => DeviceViews.Parse(json).Select(v => new { name = v.Name, value = v.State, scope = v.Scope, color = v.Color });
+
+    public async Task<IActionResult> OnGetAsync(string? view, string? sort, string? dir, int p, string? tab, CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        if (!access.HasAny(Permissions.ChecksView)) return Forbid();
-        var customers = await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.ChecksView).OrderBy(c => c.Name).Select(c => new { c.Id, c.Name }).ToListAsync(ct);
+        (HasChecks, HasJobs) = (access.HasAny(Permissions.ChecksViewAlarms), access.HasAny(Permissions.JobsView));
+        if (!HasChecks && !HasJobs) return Forbid();
+        OnJobs = HasJobs && (tab == "jobs" || !HasChecks);
+        if (HasJobs) OpenJobs = await jobs.OpenAlarmsAsync(db, d => access.Has(Permissions.JobsView, d.Customer), ct);
+        if (HasChecks && HasJobs) OpenChecks = (await RowsAsync(ct))!.Count(r => r is { Enabled: true, Situation: "open" });
+        if (OnJobs)
+        {
+            if (HasChecks) ViewsJson = Texts.Json(Views(userAccess.UserId is { } me ? await db.Users.AsNoTracking().Where(u => u.Id == me).Select(u => u.AlarmViewsJson).FirstOrDefaultAsync(ct) : null));
+            return Page();
+        }
+        var customers = await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.ChecksViewAlarms).OrderBy(c => c.Name).Select(c => new { c.Id, c.Name }).ToListAsync(ct);
         var saved = userAccess.UserId is { } user ? await db.Users.AsNoTracking().Where(u => u.Id == user).Select(u => new { u.AlarmViewsJson, u.AlarmPrefsJson }).FirstOrDefaultAsync(ct) : null;
         var prefs = AlarmPrefs.Parse(saved?.AlarmPrefsJson);
         DataJson = Texts.Json(new
         {
             prefs,
-            sensors = CheckViews.Sensors(checks, null), canEdit = access.HasAny(Permissions.ChecksEdit), customers = customers.Select(c => new { id = c.Id, name = c.Name }),
+            sensors = CheckViews.Sensors(checks, null), canEdit = access.HasAny(Permissions.ChecksEditAlarms), customers = customers.Select(c => new { id = c.Id, name = c.Name }),
             kinds = AlarmBoard.Kinds.Select(k => new { id = k, label = AlarmBoard.KindTitle(k) }),
-            views = DeviceViews.Parse(saved?.AlarmViewsJson).Select(v => new { name = v.Name, value = v.State, scope = v.Scope, color = v.Color }),
+            views = Views(saved?.AlarmViewsJson),
         });
         var (shown, per) = (view is "list" or "table" or "devices" ? view : prefs.View, await userAccess.GetPageSizeAsync(ct));
         if (await OnGetDataAsync(shown, sort, dir, p, per, ct) is JsonResult { Value: { } first }) First = (shown, per, JsonSerializer.Serialize(first, json.Value.JsonSerializerOptions));
@@ -45,7 +66,7 @@ public sealed class AlarmsModel(BastionDbContext db, UserAccess userAccess, Alar
     private async Task<List<AlarmRow>?> RowsAsync(CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        return access.HasAny(Permissions.ChecksView) ? await board.RowsAsync(db, UserAccess.FilterDevices(db.Agents, access, Permissions.ChecksView), NetworkDeviceService.Filter(db.NetworkDevices, access, Permissions.ChecksView), customer => access.Has(Permissions.ChecksEdit, customer), ct) : null;
+        return access.HasAny(Permissions.ChecksViewAlarms) ? await board.RowsAsync(db, UserAccess.FilterDevices(db.Agents, access, Permissions.ChecksViewAlarms), NetworkDeviceService.Filter(db.NetworkDevices, access, Permissions.ChecksViewAlarms), customer => access.Has(Permissions.ChecksEditAlarms, customer), ct) : null;
     }
 
     // ---------- Filter ----------
@@ -203,11 +224,11 @@ public sealed class AlarmsModel(BastionDbContext db, UserAccess userAccess, Alar
     private async Task<(List<AlarmRow>? Rows, IActionResult? Denied)> PickAsync(string? items, CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        if (!access.HasAny(Permissions.ChecksEdit)) return (null, Forbid());
+        if (!access.HasAny(Permissions.ChecksEditAlarms)) return (null, Forbid());
         var wanted = (items ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Take(MaxItems + 1).Select(i => i.Split(':')).Where(i => i.Length == 2).Select(i => (Guid.TryParse(i[0], out var c) ? c : default, Guid.TryParse(i[1], out var a) ? a : default)).ToHashSet();
         if (wanted.Count is 0 or > MaxItems) return (null, BadRequest());
         var agents = wanted.Select(w => w.Item2).Distinct().ToList();
-        var rows = (await board.RowsAsync(db, UserAccess.FilterDevices(db.Agents, access, Permissions.ChecksEdit).Where(a => agents.Contains(a.Id)), NetworkDeviceService.Filter(db.NetworkDevices, access, Permissions.ChecksEdit).Where(d => agents.Contains(d.Id)), _ => true, ct)).Where(r => wanted.Contains((r.Id, r.Agent))).ToList();
+        var rows = (await board.RowsAsync(db, UserAccess.FilterDevices(db.Agents, access, Permissions.ChecksEditAlarms).Where(a => agents.Contains(a.Id)), NetworkDeviceService.Filter(db.NetworkDevices, access, Permissions.ChecksEditAlarms).Where(d => agents.Contains(d.Id)), _ => true, ct)).Where(r => wanted.Contains((r.Id, r.Agent))).ToList();
         return rows.Count == 0 ? (null, Answer(false, "Diesen Check gibt es nicht mehr.")) : (rows, null);
     }
 

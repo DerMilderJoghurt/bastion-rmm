@@ -87,6 +87,7 @@ public sealed class OpnReader(IServiceScopeFactory scopes, AgentActionService ac
             else await db.Entry(row).ReloadAsync(CancellationToken.None);
             if (problem is not null) { if (only is null) { row.Problem = Clip(problem); await db.SaveChangesAsync(CancellationToken.None); } return problem; }
             var state = OpnState.Parse(row.DataJson) ?? new([], []);
+            state = state with { Times = only is null ? null : state.Times ?? [] };
             if (only is null && left.Count == 0)
             {
                 foreach (var gone in state.Areas.Keys.Where(k => !parts.ContainsKey(k)).ToList()) state.Areas.Remove(gone);
@@ -98,6 +99,7 @@ public sealed class OpnReader(IServiceScopeFactory scopes, AgentActionService ac
                 _asked[(agent, key)] = asked;
                 if (OpnCatalog.Lives.Any(l => l.Key == key)) { if (line.TryGetProperty("data", out var data)) state.Live[key] = data.Clone(); else state.Live.Remove(key); }
                 else state.Areas[key] = Part(line);
+                if (state.Times is { } times) times[key] = time.GetUtcNow();
             }
             (row.DataJson, row.Problem, row.Version) = (state.Write(), left.Count > 0 ? $"Nicht alles gelesen, es fehlen {left.Count} Bereiche." : null, version ?? row.Version);
             if (only is null) (row.AtUtc, row.Sha256) = (time.GetUtcNow(), left.Count > 0 ? null : sum);

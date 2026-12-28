@@ -16,9 +16,11 @@
 
     const ref = r => ({ check: r.id, device: data.device.id, name: `${r.name}: ${data.device.name}`, hot: r.alarmed, handled: r.alarm });
     const act = async (handler, args) => { const r = await C.post(url(handler), args); await load(true); return r; };
+    const may = what => window.bastionMay('checks.edit.' + what);
     const bulk = edit && window.bastionBulk(table, {
+        need: 'checks.edit.delete',
         one: 'Check', many: 'Checks', final: false, text: items => deleteText(items), remove: r => C.post(url('CheckDelete'), { ids: r.id }), done: () => load(true),
-        actions: [{ label: 'Sofort ausführen', when: items => items.some(r => r.enabled && !r.problem), run: items => run(items.filter(r => r.enabled && !r.problem).map(r => r.id)) }, ...C.alarmBulk(ref, () => load(true)), { label: 'Einschalten', run: items => toggle(items, true) }, { label: 'Ausschalten', run: items => toggle(items, false) }],
+        actions: [{ label: 'Sofort ausführen', need: 'checks.edit.run', when: items => items.some(r => r.enabled && !r.problem), run: items => run(items.filter(r => r.enabled && !r.problem).map(r => r.id)) }, ...C.alarmBulk(ref, () => load(true)), { label: 'Einschalten', need: 'checks.edit.switch', run: items => toggle(items, true) }, { label: 'Ausschalten', need: 'checks.edit.switch', run: items => toggle(items, false) }],
     });
     function deleteText(items) {
         const packed = items.some(r => r.package);
@@ -90,11 +92,11 @@
     function menu(r, x, y, whole) {
         const { item } = window.bastionMenu, sections = [], off = (when, why) => when ? `disabled data-tip="${why}"` : '';
         const packages = data.canPackages ? item('packages', Icons.box, 'Zur Pakete-Übersicht') : '';
-        if (r.package) sections.push(item('inside', Icons.edit, 'Im Paket bearbeiten', off(!data.canEditPackages, 'Dafür brauchst du das Recht für alle Kunden')) + packages, item('detach', Icons.unlink, 'Nur abkoppeln (ohne zu bearbeiten)'));
-        else if (r.detached) sections.push(item('attach', Icons.link, 'Wieder mit Paket verknüpfen', off(r.detached.problem, r.detached.problem)) + packages);
-        sections.push(item('delete', Icons.trash, 'Löschen', '', 'danger'));
-        const why = blocked(r), first = whole && [item('open', Icons.eye, 'Check-Ergebnis öffnen') + (edit ? item('run', Icons.play, 'Jetzt ausführen', window.bastionMenu.off(why)) + item('change', r.package ? Icons.unlink : Icons.edit, r.package ? 'Vom Paket abkoppeln und bearbeiten' : 'Bearbeiten')
-            + item('toggle', 'M12 4v8M7.5 7a7 7 0 1 0 9 0', r.enabled ? 'Ausschalten' : 'Einschalten', off(r.locked, bastionSay('Im Paket ausgeschaltet'))) : '')];
+        if (r.package) sections.push(item('inside', Icons.edit, 'Im Paket bearbeiten', off(!data.canEditPackages, 'Dafür brauchst du das Recht für alle Kunden')) + packages, may('change') ? item('detach', Icons.unlink, 'Nur abkoppeln (ohne zu bearbeiten)') : '');
+        else if (r.detached) sections.push((may('change') ? item('attach', Icons.link, 'Wieder mit Paket verknüpfen', off(r.detached.problem, r.detached.problem)) : '') + packages);
+        if (may('delete')) sections.push(item('delete', Icons.trash, 'Löschen', '', 'danger'));
+        const why = blocked(r), first = whole && [item('open', Icons.eye, 'Check-Ergebnis öffnen') + (edit ? (may('run') ? item('run', Icons.play, 'Jetzt ausführen', window.bastionMenu.off(why)) : '') + (may('change') ? item('change', r.package ? Icons.unlink : Icons.edit, r.package ? 'Vom Paket abkoppeln und bearbeiten' : 'Bearbeiten') : '')
+            + (may('switch') ? item('toggle', 'M12 4v8M7.5 7a7 7 0 1 0 9 0', r.enabled ? 'Ausschalten' : 'Einschalten', off(r.locked, bastionSay('Im Paket ausgeschaltet'))) : '') : '')];
         window.bastionMenu(x, y, whole ? r.name : bastionSay('Alarme & Checks'), edit ? [...(first || []), C.alarmMenu(r.alarmed, r.alarm), ...sections] : first, what => ({ open: () => open(r.id), run: () => run([r.id]), change: () => change(r), toggle: () => toggle([r], !r.enabled), ack: () => C.alarm.ack([ref(r)], () => load(true)), reopen: () => C.alarm.reopen([ref(r)], () => load(true)), snooze: () => C.alarm.snooze([ref(r)], ref(r).name, () => load(true)), inside: () => inPackage(r), packages: () => { location.href = '/assignments?section=packages'; }, detach: () => detach(r), attach: () => attach(r), delete: () => remove(r) })[what]());
     }
     function source(r) {
@@ -119,7 +121,7 @@
         text.type = 'button'; text.dataset.rowToggle = ''; text.addEventListener('click', () => open(r.id));
         const sw = C.switcher(r.enabled, 'Check ein- oder ausschalten'), box = sw.querySelector('input'), on = el('td', null, sw);
         on.dataset.filter = r.enabled ? 'Aktiv' : 'Inaktiv';
-        box.disabled = !edit || r.locked; if (r.locked) sw.dataset.tip = 'Im Paket ausgeschaltet';
+        box.disabled = !edit || !may('switch') || r.locked; if (r.locked) sw.dataset.tip = 'Im Paket ausgeschaltet';
         // Der Schalter springt erst um, wenn der Server es gespeichert hat.
         box.addEventListener('click', e => { e.preventDefault(); toggle([r], !r.enabled); });
         const acts = el('td', 'ck-acts');
@@ -127,7 +129,7 @@
             const go = iconButton(Icons.play, busy ? 'Jetzt ausführen' : blocked(r) || 'Jetzt ausführen', () => run([r.id]), 'ck-run'), change1 = r.package ? iconButton(Icons.unlink, 'Vom Paket abkoppeln und bearbeiten', () => change(r), 'ck-unlink') : iconButton(Icons.edit, 'Bearbeiten', () => change(r));
             go.disabled = !!blocked(r);
             const dots = iconButton(Icons.more, 'Weitere Aktionen', b => { const at = b.getBoundingClientRect(); menu(r, at.right - 250, at.bottom + 4); });
-            acts.append(el('span', null, go, change1, dots));
+            acts.append(el('span', null, may('run') && go, may('change') && change1, dots));
         }
         const tr = el('tr', r.enabled ? null : 'ck-off', edit && bulk.cell(r.id, r.name, r), el('td', null, el('div', 'ck-name', C.sensorIcon(s), el('span', null, name, el('small', 'muted', r.sensorTitle, r.address ? ` · ${r.address}` : '')))), status, el('td', 'ck-msg-cell', text), el('td', 'nowrap', r.at ? when(r.at) : el('span', 'muted', '–')), el('td', 'nowrap', r.live ? el('span', 'ck-live', 'Live') : r.edit.dailyAt?.length > 2 ? Object.assign(el('span', null, r.every), { title: bastionSay(C.rhythm(r.edit, true)) }) : r.every), el('td', null, source(r)), on, acts);
         tr.dataset.check = r.id;

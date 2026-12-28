@@ -11,7 +11,12 @@ using Microsoft.Extensions.Options;
 namespace Bastion.Server.Pages.Settings;
 
 /// <summary>PowerShell 7 und ffmpeg auf den Windows-Geräten: suchen, ausprobieren, freigeben (ab 0.80.0). Aufbau wie „Agent-Version“ und „Sensoren“.</summary>
-[RequirePermission(Permissions.AgentsRelease, global: true)]
+[RequirePermission(Permissions.AgentsReleaseView, global: true, Change = Permissions.AgentsReleaseAll)]
+[HandlerPermission(Permissions.AgentsReleaseCheck, "Check")]
+[HandlerPermission(Permissions.AgentsReleaseTest, "Test")]
+[HandlerPermission(Permissions.AgentsReleasePlan, "Automatic", "Stages")]
+[HandlerPermission(Permissions.AgentsReleaseWithdraw, "Withdraw", "Delete")]
+[HandlerPermission(Permissions.AgentsReleaseUpload, "Source", "Internet")]
 public sealed class AgentToolsModel(BastionDbContext db, ToolReleases releases, ToolUpdates updates, ToolFetcher fetcher, AgentSource agents, AgentConnectionTracker tracker, IOptions<BastionOptions> options, AuditLog audit) : PageModel
 {
     /// <param name="Row">null = aus dem Image.</param>

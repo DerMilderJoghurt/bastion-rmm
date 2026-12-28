@@ -1,0 +1,139 @@
+@page "/patch-management/packages"
+@model Bastion.Server.Pages.Patching.PackagesModel
+@using Bastion.Server.Packages
+@{
+    ViewData["Title"] = "Patchmanagement";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    const string Glass = "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5", Again = "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5", Load = "M12 3v11M7 10l5 5 5-5M4 20h16", Plus = "M12 5v14M5 12h14", Dots = "M5 12h.01M12 12h.01M19 12h.01";
+    const string Funnel = "M4 5h16l-6 8v5l-4 2v-7z";
+    var s = Model.Source;
+    var system = s.Key is "apt" or "dnf";
+    var about = Model.Tab switch
+    {
+        "catalog" when s.Own => "Eigene MSI- und EXE-Dateien, die Bastion ohne Fenster installiert und aktuell hält. Verteilt wird eine Version erst, wenn sie freigegeben ist. Installierte Programme erkennt Bastion auch dann, wenn sie jemand von Hand installiert hat.",
+        "catalog" when system => "Alle Pakete aus den Paketquellen deiner Linux-Geräte, auch aus eigenen. Wähle Geräte aus und installiere ein Paket dort direkt. Offline-Geräte kommen dran, sobald sie wieder da sind.",
+        "catalog" => "Alle Pakete dieser Quelle. Wähle Geräte aus und installiere ein Paket dort direkt. Offline-Geräte kommen dran, sobald sie wieder da sind.",
+        "configs" => "Eine Konfiguration legt fest, welche Pakete Bastion wann installiert und aktuell hält oder im Kiosk anbietet. Für welche Geräte sie gilt, sagen ihre Zuweisungen. Treffen mehrere ein Gerät, gelten alle zusammen.",
+        "exceptions" => "Pakete auf dieser Liste installiert und aktualisiert Bastion nicht, auch nicht von Hand oder im Kiosk. Sie zählen nicht als ausstehend.",
+        _ => "Was Bastion auf den Geräten installiert, aktualisiert oder deinstalliert hat, und warum etwas nicht geklappt hat.",
+    };
+}
+@functions
+{
+    private static string Tip(string source) => source switch { "apt" or "dnf" => "Name, Beschreibung oder Paketquelle suchen …", "brew" => "Name oder Beschreibung suchen …", _ => "Name, Hersteller, Schlagwort oder Befehl suchen …" };
+}
+@Html.AntiForgeryToken()
+<div class="page-head pm-page-head"><h1>Patchmanagement</h1><partial name="_Sources" model="@s.Key" /></div>
+<div class="pm-main" data-pk="@Model.Tab" data-source="@s.Key" data-label="@s.Label" data-many="@s.Many" data-system="@(system ? "1" : "0")" data-user="@(s.AsUser ? "1" : "0")" data-windows="@(s.Windows ? "1" : "0")" data-manage="@(Model.CanManage ? "1" : "0")" data-install="@(Model.CanInstall ? "1" : "0")" data-own="@(Model.CanOwn ? "1" : "0")" data-parameters="@(Model.CanParameters ? "1" : "0")" data-allowed="@(PackageRules.Allowed.TryGetValue(s.Key, out var allowed) ? string.Join(", ", allowed) : null)"
+     data-within="@System.Text.Json.JsonSerializer.Serialize(Bastion.Server.Pages.Patching.PackagesModel.SearchIn(s).Select(x => new[] { x.Key, x.Label }))">
+    <nav class="tabs wrap pm-tabs" aria-label="Bereich">
+        @foreach (var t in Model.Shown)
+        {
+            <a href="/patch-management/packages?source=@Uri.EscapeDataString(s.Key)&tab=@t.Key" class="@(t.Key == Model.Tab ? "active" : null)" aria-current="@(t.Key == Model.Tab ? "page" : null)">@Html.Raw(Ico(t.Icon)) @(t.Key == "catalog" && s.Own ? "Pakete" : t.Label)</a>
+            @if (t.Key == Model.Tab) { <span class="explain">@about</span> }
+        }
+    </nav>
+    @if (Model.Tab == "catalog" && s.Own)
+    {
+        <section class="card dev-filters"><div class="dev-row">
+            <label class="dev-search">@Html.Raw(Ico(Glass))<input type="search" placeholder="Name, Beschreibung oder Kunde suchen …" autocomplete="off" spellcheck="false" data-pm-q /></label>
+            <button type="button" class="button secondary pm-more-filters" data-pm-filters aria-expanded="false" aria-controls="pm-filters">@Html.Raw(Ico(Funnel)) <span>Filter</span></button>
+            @if (Model.CanOwn) { <button type="button" class="button" data-need="@Permissions.PackagesManageEdit" data-pm-new>@Html.Raw(Ico(Plus)) Neues Paket</button> }
+            <details class="menu"><summary class="button secondary icon-only" aria-label="Weitere Aktionen" data-tip="Weitere Aktionen">@Html.Raw(Ico(Dots))</summary>
+                <div class="menu-list right"><button type="button" class="menu-item" data-ow-live>@Html.Raw(Ico(Again)) Live abfragen, was installiert ist</button>
+                    @if (Model.CanStores) { <a class="menu-item" href="/settings/package-storage">@Html.Raw(Ico("M4 6h16v5H4zM4 13h16v5H4zM8 8.500h.01M8 15.500h.01")) Paketspeicher einstellen</a> }</div></details>
+            <button type="button" class="icon-button" data-pm-reload data-tip="Neu laden" aria-label="Neu laden">@Html.Raw(Ico(Again))</button>
+        </div>
+        <div class="dev-row pm-filters" id="pm-filters" data-pm-more hidden>
+            <select class="select" data-pick data-pm-f="state" aria-label="Stand"><option value="">Jeder Stand</option><option value="test">Im Test</option><option value="released">@PackagesModel.ReleasedText</option></select>
+            <select class="select" data-pick data-pm-f="kind" aria-label="Typ"><option value="">Jeder Typ</option></select>
+            <select class="select" data-pick data-pm-f="customer" aria-label="Gültig für"><option value="">Alle Kunden</option></select>
+        </div>
+        <p class="muted fine pkg-state" data-pk-state hidden></p></section>
+        <section class="card"><div class="table-scroll"><table class="devices dev-table pm-table pkg-fit ow-list" data-cols="packages-own">
+            <thead><tr>@if (Model.CanOwnDelete) { <th class="sel"></th> }<th>Name</th><th>Neueste</th><th>Versionen</th><th>Typ</th><th>Größe</th><th>Gültig für</th><th>Stand</th><th class="head-wrap">Hochgeladen von</th><th class="head-wrap">Hochgeladen am</th>@if (Model.CanInstall || Model.CanOwn) { <th data-filter="off">Aktionen</th> }</tr></thead><tbody></tbody></table></div></section>
+    }
+    else if (Model.Tab == "catalog")
+    {
+        @if (Model.CanInstall) { <section class="card dev-filters"><div class="pkg-devs" data-pk-devices></div></section> }
+        <section class="card dev-filters"><div class="dev-row">
+            <span class="pkg-in"><select class="select" data-pk-in aria-label="Suchen in">@foreach (var (key, label) in Bastion.Server.Pages.Patching.PackagesModel.SearchIn(s)) { <option value="@key">@label</option> }</select></span>
+            <label class="dev-search">@Html.Raw(Ico(Glass))<input type="search" placeholder="@Tip(s.Key)" autocomplete="off" spellcheck="false" data-pm-q /></label>
+            <button type="button" class="button secondary pm-more-filters" data-pm-filters aria-expanded="false" aria-controls="pm-filters">@Html.Raw(Ico(Funnel)) <span>Filter</span></button>
+            @if (Model.CanRefresh && CatalogPlan.Has(s.Key))
+            {
+                <details class="menu"><summary class="button secondary icon-only" aria-label="Weitere Aktionen" data-tip="Weitere Aktionen">@Html.Raw(Ico(Dots))</summary>
+                    <div class="menu-list right"><button type="button" class="menu-item" data-pk-refresh>@Html.Raw(Ico(Again)) Katalog jetzt laden</button>
+                        @if (Model.CanCatalogs) { <a class="menu-item" href="/settings/package-catalogs">@Html.Raw(Ico("M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2")) Abstand einstellen</a> }</div></details>
+            }
+            <button type="button" class="icon-button" data-pm-reload data-tip="Neu laden" aria-label="Neu laden">@Html.Raw(Ico(Again))</button>
+        </div>
+        <div class="dev-row pm-filters" id="pm-filters" data-pm-more hidden>
+            @if (system) { <select class="select" data-pick data-pm-f="system" aria-label="Verfügbar für"><option value="">Alle Systeme</option></select> }
+            else if (s.Key != "brew") { <select class="select" data-pick data-pm-f="publisher" aria-label="Hersteller"><option value="">Alle Hersteller</option></select> }
+            <select class="select" data-pick data-pm-f="stand" aria-label="Stand auf den gewählten Geräten"><option value="">Jeder Stand</option><option value="installed">Installiert</option><option value="missing">Nicht installiert</option><option value="update">Update verfügbar</option></select>
+            <select class="select" data-pick data-pm-f="config" aria-label="Konfiguration"><option value="">Jede Konfiguration</option></select>
+            <select class="select" data-pick data-pm-f="exception" aria-label="Ausnahme"><option value="">Mit und ohne Ausnahme</option><option value="with">Mit Ausnahme</option><option value="without">Ohne Ausnahme</option></select>
+        </div>
+        <p class="muted fine pkg-state"><span data-pk-state></span>@if (Model.CanManage && CatalogPlan.Has(s.Key)) { <text> </text><button type="button" class="link-button" data-pk-refresh>Katalog jetzt laden</button> }</p></section>
+        <section class="card"><div class="table-scroll"><table class="devices dev-table pm-table pkg-fit" data-cols="packages-catalog@(system ? "-system" : "")" data-filter="own">
+            <thead><tr><th data-sort="name" data-pk-col="name">Name</th>
+                @if (system) { <th data-sort="off">Beschreibung</th><th data-sort="off" data-pk-col="system">Verfügbar für</th> }
+                else if (s.Key == "brew") { <th data-sort="off">Beschreibung</th> }
+                else { <th data-sort="id" data-pk-col="package">Paket-ID</th><th data-sort="publisher" data-pk-col="publisher">Hersteller</th> }
+                <th data-sort="off">Version</th><th data-sort="off">Auf den Geräten</th>@if (Model.CanInstall) { <th data-sort="off">Installieren</th> }</tr></thead><tbody></tbody></table></div></section>
+    }
+    else if (Model.Tab == "configs")
+    {
+        <div class="pm-policies">
+            <section class="card pm-list">
+                <div class="pm-list-head"><h3>Konfigurationen</h3>@if (Model.CanManage) { <button type="button" class="button small" data-pm-new>@Html.Raw(Ico(Plus)) Neue Konfiguration</button> }</div>
+                <label class="dev-search">@Html.Raw(Ico(Glass))<input type="search" placeholder="Name, Zuweisung oder Tag suchen …" autocomplete="off" spellcheck="false" data-pm-q data-no-draft data-no-dirty /></label>
+                <div data-pm-policies><p class="muted">Lade …</p></div>
+            </section>
+            <section class="card pm-form" data-pm-form><p class="muted">Wähle links eine Konfiguration aus.</p></section>
+        </div>
+    }
+    else if (Model.Tab == "exceptions")
+    {
+        <section class="card dev-filters"><div class="dev-row">
+            <label class="dev-search">@Html.Raw(Ico(Glass))<input type="search" placeholder="Paket, Paket-ID oder Grund suchen …" autocomplete="off" spellcheck="false" data-pm-q /></label>
+            @if (Model.CanManage) { <button type="button" class="button" data-pm-new>@Html.Raw(Ico(Plus)) Ausnahme hinzufügen</button> }
+            <button type="button" class="icon-button" data-pm-reload data-tip="Neu laden" aria-label="Neu laden">@Html.Raw(Ico(Again))</button>
+        </div></section>
+        <section class="card"><div class="table-scroll"><table class="devices dev-table pm-table pkg-fit" data-cols="packages-exceptions">
+            <thead><tr>@if (Model.CanManage) { <th class="sel"></th> }<th>Paket</th><th>Paket-ID</th><th>Geltungsbereich</th><th>Grund</th><th>Hinzugefügt von</th><th>Hinzugefügt am</th>@if (Model.CanManage) { <th data-filter="off">Aktionen</th> }</tr></thead><tbody></tbody></table></div></section>
+    }
+    else
+    {
+        <section class="card dev-filters"><div class="dev-row">
+            <label class="dev-search">@Html.Raw(Ico(Glass))<input type="search" placeholder="Paket, Gerät oder Fehler suchen …" autocomplete="off" spellcheck="false" data-pm-q /></label>
+            <select class="select" data-pk-in aria-label="Suchen in"><option value="">Überall suchen</option><option value="name">Paket</option><option value="bare">Paket-ID</option><option value="device">Gerät</option><option value="by">Konfiguration</option></select>
+            <button type="button" class="button secondary pm-more-filters" data-pm-filters aria-expanded="false" aria-controls="pm-filters">@Html.Raw(Ico(Funnel)) <span>Filter</span></button>
+            <details class="menu"><summary class="button secondary">Vorlagen</summary>
+                <div class="menu-list right">
+                    <button type="button" class="menu-item" data-pm-preset="today">Heute</button><button type="button" class="menu-item" data-pm-preset="week">Letzte 7 Tage</button>
+                    <button type="button" class="menu-item" data-pm-preset="failed">Fehlgeschlagen in 30 Tagen</button><button type="button" class="menu-item" data-pm-preset="kiosk">Im Kiosk in 30 Tagen</button>
+                </div></details>
+            <details class="menu"><summary class="button secondary icon-only" aria-label="Weitere Aktionen" data-tip="Weitere Aktionen">@Html.Raw(Ico(Dots))</summary>
+                <div class="menu-list right"><a class="menu-item" href="/patch-management/packages?handler=Export&source=@Uri.EscapeDataString(s.Key)" download data-pm-export>@Html.Raw(Ico(Load)) Als CSV herunterladen</a></div></details>
+            <button type="button" class="icon-button" data-pm-reload data-tip="Neu laden" aria-label="Neu laden">@Html.Raw(Ico(Again))</button>
+        </div>
+        <div class="dev-row pm-filters" id="pm-filters" data-pm-more hidden>
+            <select class="select" data-pick data-pm-f="customer" aria-label="Kunde"><option value="">Alle Kunden</option></select>
+            <select class="select" data-pick data-pm-f="type" aria-label="Geräteklasse"><option value="">Alle Geräteklassen</option></select>
+            <select class="select" data-pick data-pm-f="customerTag" aria-label="Kunden-Tag"><option value="">Alle Kunden-Tags</option></select>
+            <select class="select" data-pick data-pm-f="config" aria-label="Konfiguration"><option value="">Jede Konfiguration</option></select>
+            <select class="select" data-pick data-pm-f="state" aria-label="Status"><option value="">Jeder Status</option>@foreach (var (key, label) in PackageRules.States) { <option value="@key">@label</option> }</select>
+            <select class="select" data-pick data-pm-f="action" aria-label="Aktion"><option value="">Jede Aktion</option>@foreach (var (key, label) in PackageRules.Actions) { <option value="@key">@label</option> }</select>
+            <select class="select" data-pick data-pm-f="kind" aria-label="Anlass"><option value="">Jeder Anlass</option><option value="config">Konfiguration</option><option value="manual">Von Hand</option><option value="kiosk">Im Kiosk</option></select>
+        </div>
+        <div class="pm-bar"><label class="field-inline pm-range">Zeitraum <input type="date" data-pm-from /></label><label class="field-inline pm-range">Bis <input type="date" data-pm-to /></label><span class="muted fine" data-pm-count></span><label class="check"><input type="checkbox" data-pk-skipped /><span data-pk-skipped-text>Übersprungene anzeigen (0)</span></label></div></section>
+        <section class="card"><div class="table-scroll"><table class="devices dev-table pm-table pkg-fit" data-cols="packages-history">
+            <thead><tr><th>Zeitpunkt</th><th>Kunde</th><th>Gerät</th><th>Konfiguration</th><th>Paket</th><th>Version</th><th>Status</th><th>Details</th><th>Aktion</th></tr></thead><tbody></tbody></table></div></section>
+    }
+</div>
+<script src="~/js/patch-kit.js" asp-append-version="true"></script>
+<script src="~/js/schedule.js" asp-append-version="true"></script>
+@if (s.Own) { <script src="~/js/own-packages.js" asp-append-version="true"></script> }
+<script src="~/js/packages.js" asp-append-version="true"></script>

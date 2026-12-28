@@ -115,7 +115,7 @@
         if (customers) return;
         try {
             const res = await fetch('/install?handler=Options', { headers: { Accept: 'application/json' } });
-            if (!res.ok) throw new Error(res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}`);
+            if (!res.ok) throw new Error(res.status === 403 ? window.bastionDenied() : `Fehler ${res.status}`);
             customers = (await res.json()).customers;
             f.customer.replaceChildren(option(customers.length ? 'Kunde wählen …' : 'Noch keine Kunden mit Standort angelegt', ''), ...customers.map(c => option(c.name, c.id)));
             if (customers.length === 1) f.customer.value = customers[0].id;

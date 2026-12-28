@@ -11,10 +11,14 @@ public sealed class SearchModel(UserAccess userAccess, InfraSearch search) : Pag
     public async Task<IActionResult> OnGetAsync(CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        return InfraSection.All.Any(s => s.Allowed(access)) ? Page() : Forbid();
+        return access.HasAny(Permissions.DevicesViewInventorysearch) && InfraSection.All.Any(s => s.Allowed(access)) ? Page() : Forbid();
     }
 
     /// <param name="all">Für den Export: mehr Treffer je Bereich.</param>
     public async Task<IActionResult> OnGetFindAsync(string? q, bool all, CancellationToken ct)
-        => new JsonResult(await search.FindAsync(await userAccess.GetAsync(ct), q is { Length: > 200 } ? q[..200] : q ?? "", all ? InfraSearch.PerExport : InfraSearch.PerSection, ct));
+    {
+        var access = await userAccess.GetAsync(ct);
+        if (!access.HasAny(Permissions.DevicesViewInventorysearch) || (all && !access.HasAny(Permissions.DevicesViewExport))) return Forbid();
+        return new JsonResult(await search.FindAsync(access, q is { Length: > 200 } ? q[..200] : q ?? "", all ? InfraSearch.PerExport : InfraSearch.PerSection, ct));
+    }
 }

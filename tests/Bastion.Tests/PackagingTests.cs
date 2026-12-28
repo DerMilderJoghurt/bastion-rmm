@@ -33,4 +33,16 @@ public class PackagingTests
         foreach (var part in new[] { Bastion.Server.Agents.RemovedAgents.ReinstallPath, Bastion.Shared.Contracts.AgentProtocol.AgentIdHeader, Bastion.Shared.Contracts.AgentProtocol.AgentSecretHeader, "removed", "busy" })
             Assert.Contains(part, script, StringComparison.Ordinal);
     }
+
+    /// <summary>Mit einem kurzen Namen in TEMP (ERIKA~1.BEI) bricht Remove-Item in Windows PowerShell 5.1 ab, auch mit „SilentlyContinue“. Nach einer geglückten Installation stand dann eine rote Meldung da.</summary>
+    [Theory]
+    [InlineData("packaging/windows/install.ps1")]
+    [InlineData("src/Bastion.Connect/windows/install.ps1")]
+    public void Installers_clean_up_without_an_error(string file)
+    {
+        var script = File.ReadAllText(Path.Combine(RepoRoot(), file));
+        var last = string.Join('\n', script[script.LastIndexOf("finally {", StringComparison.Ordinal)..].Split('\n').Where(l => !l.TrimStart().StartsWith('#')));
+        Assert.DoesNotContain("Remove-Item", last, StringComparison.Ordinal);
+        Assert.Contains("[IO.Directory]::Delete(", last, StringComparison.Ordinal);
+    }
 }

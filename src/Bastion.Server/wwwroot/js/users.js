@@ -5,7 +5,7 @@
     if (!root) return;
     const $ = s => root.querySelector(s);
     const read = id => JSON.parse(document.getElementById(id).textContent || '[]');
-    const token = $('input[name="__RequestVerificationToken"]').value, canManage = root.dataset.canManage === '1';
+    const token = $('input[name="__RequestVerificationToken"]').value, canManage = root.dataset.canManage === '1', may = right => window.bastionMay('users.manage.' + right);
     const roles = read('users-roles');
     let rows = read('users-data');
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -41,8 +41,8 @@
 
     // ---- Tabelle ----
     const head = $('[data-users-head]'), body = $('[data-users-rows]'), per = $('[data-users-per]');
-    if (canManage) head.append(el('th', 'sel'));
-    const bulk = canManage && window.bastionBulk(head.closest('table'), {
+    if (may('delete')) head.append(el('th', 'sel'));
+    const bulk = may('delete') && window.bastionBulk(head.closest('table'), {
         one: 'Benutzer', many: 'Benutzer', text: 'Laufende Sitzungen enden sofort.', done: () => refresh(),
         remove: r => post('Action', { user: r.id, op: 'delete' }),
     });
@@ -69,7 +69,7 @@
         if (!r.roleId) sel.append(new Option(NoRole, ''));
         sel.append(...roles.map(x => new Option(x.name, x.id)));
         sel.value = r.roleId || '';
-        sel.disabled = !canManage || r.self;
+        sel.disabled = !may('edit') || r.self;
         sel.addEventListener('change', () => setRole(r, sel));
         role.append(sel);
         if (r.extra) { const x = el('span', 'badge user-extra', `+${r.extra}`); x.dataset.tip = `${r.extra} zusätzliche ${r.extra === 1 ? 'Recht' : 'Rechte'} direkt am Benutzer`; role.append(x); }
@@ -80,11 +80,13 @@
         two.append(mark);
         // Aktiv und trotzdem ausgenommen: Der Benutzer dürfte seine 2FA wieder entfernen.
         if (r.twoFactor && r.twoFactorRule === 'exempt') { const x = el('span', 'badge user-extra', 'Ausgenommen'); x.dataset.tip = 'Von der globalen 2FA-Pflicht ausgenommen'; two.append(x); }
-        const more = el('td', 'user-more'), b = el('button', 'icon-button'); b.type = 'button';
+        const more = el('td', 'user-more'), b = el('button', 'icon-button'); b.type = 'button'; b.dataset.menu = 'off';
         b.setAttribute('aria-label', `Aktionen für ${r.name}`); b.innerHTML = ico('M5 12h.01M12 12h.01M19 12h.01');
         b.addEventListener('click', e => { e.stopPropagation(); openMenu(r, b); });
         more.append(b);
         if (bulk) tr.append(r.self ? bulk.cell() : bulk.cell(r.id, r.name, r));
+        // Ohne den ersten Eintrag: Die Zeile selbst öffnet den Benutzer schon.
+        window.bastionRowMenu(tr, () => actionsOf(r).slice(1).filter(Boolean).map(([label, icon, run, cls]) => ({ label, icon, run, danger: cls === 'danger' })), r.name);
         tr.append(name, el('td', null, r.email || '–'), role, status, two, el('td', null, column('lastLogin').text(r)), el('td', 'muted', column('created').text(r)), more);
         return tr;
     }
@@ -115,7 +117,7 @@
     async function post(handler, params) {
         try {
             const r = await fetch(`/settings/users?handler=${handler}`, { method: 'POST', headers: { Accept: 'application/json', RequestVerificationToken: token }, body: new URLSearchParams(params) });
-            if (!r.ok) return { ok: false, message: r.status === 403 ? 'Keine Berechtigung.' : `Fehler ${r.status}` };
+            if (!r.ok) return { ok: false, message: r.status === 403 ? window.bastionDenied() : `Fehler ${r.status}` };
             return await r.json();
         } catch { return { ok: false, message: 'Der Server antwortet nicht.' }; }
     }
@@ -136,24 +138,30 @@
         await refresh();
     }
     const menu = $('[data-users-menu]');
-    function openMenu(r, button) {
-        if (!menu.hidden && menu.dataset.id === r.id) { menu.hidden = true; return; }
-        const items = [[canManage ? 'Bearbeiten' : 'Ansehen', 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4', () => { location.href = `/settings/users/${r.id}`; }]];
+    /** Was mit einem Benutzer geht: [Text, Symbol, Funktion, Klasse], null = Linie. */
+    function actionsOf(r) {
+        const items = [[may('edit') ? 'Bearbeiten' : 'Ansehen', 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4', () => { location.href = `/settings/users/${r.id}`; }]];
         const act = (op, question, opts) => async () => { if (question && !await window.bastionConfirm(question, opts)) return; report(await post('Action', { user: r.id, op })); await refresh(); };
         if (canManage) {
-            items.push(['Benutzernamen ändern', 'M4 7V5h16v2M12 5v14M9 19h6', () => edit('user-rename', r)]);
-            items.push(['Passwort zurücksetzen', 'M14.500 9.500a4 4 0 1 0-4 4c.500 0 1-.100 1.500-.300L14 15h2v2h2v2h3v-3l-6.800-6.800c.200-.500.300-1 .300-1.700z', () => edit('user-password', r)]);
+            if (may('edit')) items.push(['Benutzernamen ändern', 'M4 7V5h16v2M12 5v14M9 19h6', () => edit('user-rename', r)]);
+            if (may('reset')) items.push(['Passwort zurücksetzen', 'M14.500 9.500a4 4 0 1 0-4 4c.500 0 1-.100 1.500-.300L14 15h2v2h2v2h3v-3l-6.800-6.800c.200-.500.300-1 .300-1.700z', () => edit('user-password', r)]);
             const rule = to => async () => { report(await post('TwoFactor', { user: r.id, rule: to })); await refresh(); };
-            for (const to of Object.keys(Rules)) if (to !== r.twoFactorRule) items.push([{ global: '2FA-Pflicht wie global', required: '2FA zur Pflicht machen', exempt: 'Von der 2FA-Pflicht ausnehmen' }[to], 'M12 3l8 4v5c0 5-3.500 8-8 9-4.500-1-8-4-8-9V7z', rule(to)]);
-            if (r.status === 'locked') items.push(['Sperre aufheben', 'M7 11V8a5 5 0 0 1 9.6-2M5 11h14v10H5z', act('unlock')]);
-            if (r.twoFactor) items.push(['2FA zurücksetzen', 'M4 12a8 8 0 1 0 2.3-5.7M4 4v5h5', act('2fa', `2FA von ${r.name} zurücksetzen? Authenticator-App, Passkeys und Wiederherstellungscodes werden entfernt.`, { ok: 'Zurücksetzen' })]);
-            if (!r.self) {
+            for (const to of Object.keys(Rules)) if (may('edit') && to !== r.twoFactorRule) items.push([{ global: '2FA-Pflicht wie global', required: '2FA zur Pflicht machen', exempt: 'Von der 2FA-Pflicht ausnehmen' }[to], 'M12 3l8 4v5c0 5-3.500 8-8 9-4.500-1-8-4-8-9V7z', rule(to)]);
+            if (r.status === 'locked' && may('lock')) items.push(['Sperre aufheben', 'M7 11V8a5 5 0 0 1 9.6-2M5 11h14v10H5z', act('unlock')]);
+            if (r.twoFactor && may('reset')) items.push(['2FA zurücksetzen', 'M4 12a8 8 0 1 0 2.3-5.7M4 4v5h5', act('2fa', `2FA von ${r.name} zurücksetzen? Authenticator-App, Passkeys und Wiederherstellungscodes werden entfernt.`, { ok: 'Zurücksetzen' })]);
+            if (!r.self && may('lock')) {
                 items.push(r.status === 'disabled' ? ['Aktivieren', 'M5 12l5 5L20 7', act('enable')]
                     : ['Deaktivieren', 'M5.6 5.6l12.8 12.8M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', act('disable', `${r.name} deaktivieren? Laufende Sitzungen enden sofort.`, { ok: 'Deaktivieren' })]);
+            }
+            if (!r.self && may('delete')) {
                 items.push(null, ['Löschen', 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', act('delete', `Benutzer ${r.name} löschen? Das lässt sich nicht rückgängig machen.`, { danger: true, ok: 'Löschen' }), 'danger']);
             }
         }
-        menu.replaceChildren(...items.map(i => {
+        return items;
+    }
+    function openMenu(r, button) {
+        if (!menu.hidden && menu.dataset.id === r.id) { menu.hidden = true; return; }
+        menu.replaceChildren(...actionsOf(r).map(i => {
             if (!i) return el('div', 'menu-sep');
             const b = el('button', 'menu-item ' + (i[3] || '')); b.type = 'button'; b.innerHTML = ico(i[1]); b.append(' ' + i[0]);
             b.addEventListener('click', () => { menu.hidden = true; i[2](); });

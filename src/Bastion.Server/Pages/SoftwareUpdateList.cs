@@ -22,10 +22,10 @@ public sealed record SoftwareUpdateList(IReadOnlyList<SoftwareUpdateList.Program
     };
 
     public static async Task<SoftwareUpdateList> LoadAsync(BastionDbContext db, AgentConnectionTracker tracker, EffectiveAccess access, TimeSpan offlineAfter,
-        Guid? customer, CancellationToken ct)
+        Guid? customer, Packages.PackageGuard excepted, CancellationToken ct)
     {
         var cutoff = DateTimeOffset.UtcNow - offlineAfter;
-        var installIds = access.CustomerIds(Permissions.SoftwareInstall);
+        var installIds = access.CustomerIds(Permissions.SoftwareInstallUpgrade);
         var agents = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.SoftwareView)
             .Where(a => a.RemovalRequestedUtc == null && a.HealthJson != null && (customer == null || a.Site!.CustomerId == customer))
             .Select(a => new
@@ -40,7 +40,7 @@ public sealed record SoftwareUpdateList(IReadOnlyList<SoftwareUpdateList.Program
         var devices = new HashSet<Guid>();
         foreach (var a in agents)
         {
-            var list = HealthStore.Parse(a.HealthJson)?.AppUpdateList;
+            var list = excepted.Open(a.Id, HealthStore.Parse(a.HealthJson))?.AppUpdateList;
             if (list is not { Count: > 0 }) continue;
             var online = tracker.IsConnected(a.Id) && a.LastSeenUtc >= cutoff;
             var canInstall = installIds is null || (a.CustomerId is { } c && installIds.Contains(c));

@@ -65,7 +65,8 @@ public static class OpenApi
         if (op.Permission is { } permission) notes.Add($"{Say("Recht")}: {Say(Permissions.LabelOf(permission))}");
         var about = new JsonObject { ["operationId"] = op.Id, ["tags"] = new JsonArray(Say(op.Tag)), ["summary"] = Say(op.Summary) };
         if (notes.Count > 0) about["description"] = string.Join("\n\n", notes);
-        if (op.Permission is { } key) about["x-permission"] = key;
+        // „any:“ ist nur intern. In der API steht der frühere Name für alle Rechte, die daraus geworden sind.
+        if (op.Permission is { } key) about["x-permission"] = key.StartsWith(Permissions.Any.Prefix, StringComparison.Ordinal) ? key[Permissions.Any.Prefix.Length..] : key;
         if (op.Danger) about["x-danger"] = true;
 
         var simple = target.Parameters.Where(p => p.Kind == ParameterKind.Simple).ToList();

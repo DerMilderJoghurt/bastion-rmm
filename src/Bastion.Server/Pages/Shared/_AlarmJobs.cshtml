@@ -1,0 +1,59 @@
+@model Bastion.Server.Pages.AlarmsModel
+@inherits TextView<TModel>
+@{
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    const string Round = "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z";
+    (string Key, string Label, string Color, string Icon)[] tiles =
+    [
+        ("bad", "Fehlgeschlagen", "bad", Round + "M9 9l6 6M15 9l-6 6"), ("warn", "Warnung", "warn", "M12 4l9 16H3zM12 10v4M12 17h.01"), ("running", "Läuft", "info", "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5"),
+        ("ok", "Erfolgreich", "ok", Round + "M8 12.5l2.7 2.7L16 9.8"), ("expired", "Verfallen", "none", Round + "M12 7v5l3 2"), ("cancelled", "Abgebrochen", "none", Round + "M6 6l12 12"),
+    ];
+}
+<div class="al-page" data-aj data-fresh="own">
+    @Html.AntiForgeryToken()
+    <script type="application/json" data-aj-views>@Html.Raw(Model.ViewsJson.Replace("</", "<\\/"))</script>
+    <div class="page-head">
+        <div><h1>Alarme</h1></div>
+        <div class="head-actions">
+            <button type="button" class="button ghost" data-aj-reset>@Html.Raw(Ico("M3 5h18l-7 8v6l-4 2v-8zM16 3l5 5M21 3l-5 5")) Filter zurücksetzen</button>
+            <details class="menu" data-aj-menu>
+                <summary class="button secondary">@Html.Raw(Ico("M6 3h12v18l-6-4-6 4z")) <span data-views-name>Vorlagen</span> <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
+                <div class="menu-list right views-menu" data-aj-list-views></div>
+            </details>
+            <a class="button secondary" href="/jobs">@Html.Raw(Ico("M13 2L4 14h7l-1 8 9-12h-7z")) Zu den Jobs</a>
+        </div>
+    </div>
+    <partial name="_AlarmTabs" model="Model" />
+    <div class="al-tiles aj-tiles">
+        @foreach (var t in tiles)
+        {
+            <button type="button" class="al-tile @t.Color" data-aj-tile="@t.Key" data-tip="Nur diesen Status zeigen"><span><small>@t.Label</small><b data-aj-count="@t.Key">–</b></span><i>@Html.Raw(Ico(t.Icon))</i></button>
+        }
+    </div>
+    <section class="card dev-filters al-filters">
+        <div class="al-chips"><span class="al-chips-label">Status</span><span data-aj-chips="s"></span></div>
+        <div class="al-chips"><span class="al-chips-label">Zustand <span class="hint" tabindex="0" data-tip="@("Gilt für Läufe mit offenem Alarm.\nOffen: noch niemand hat sich darum gekümmert.\nBestätigt: jemand weiß Bescheid. Das gilt, bis der Job wieder erfolgreich läuft.\nZurückgestellt: bis zu einem Zeitpunkt nicht als offen gezählt.")">i</span></span><span data-aj-chips="z"></span></div>
+        <div class="al-fields">
+            <div class="dev-field" data-aj-field="kind">Art</div>
+            <div class="dev-field" data-aj-field="type">Geräteklasse</div>
+            <div class="dev-field" data-aj-field="customer">Kunde</div>
+            <div class="dev-field" data-aj-field="ctag">Kunden-Tag</div>
+            <div class="dev-field" data-aj-field="dtag">Geräte-Tag</div>
+            <div class="dev-field al-search">Suche
+                <input type="search" class="live-filter" name="q" placeholder="Job, Gerät, Kunde oder Meldung …" aria-label="Suche" autocomplete="off" /></div>
+        </div>
+        <div class="al-switches">
+            <label class="asg-switch"><input type="checkbox" role="switch" name="live" /><span class="asg-switch-track"></span> Offline-Geräte ausblenden</label>
+            <label class="asg-switch"><input type="checkbox" role="switch" name="off" /><span class="asg-switch-track"></span> Ausgeschaltete Jobs ausblenden</label>
+            <label class="asg-switch"><input type="checkbox" role="switch" name="hide" /><span class="asg-switch-track"></span> Bestätigte und zurückgestellte ausblenden <span class="hint" tabindex="0" data-tip="Wählst du sie oben beim Zustand, siehst du sie trotzdem.">i</span></label>
+            <label class="asg-switch"><input type="checkbox" role="switch" name="repeat" /><span class="asg-switch-track"></span> Nur wiederkehrende <span class="hint" tabindex="0" data-tip="Zeigt nur Jobs, die auf einem Gerät in den letzten 30 Tagen mindestens dreimal gescheitert sind. So findest du Störungen, die immer wieder kommen.">i</span></label>
+            <span class="remote-spacer"></span>
+            <button type="button" class="icon-button" data-aj-refresh aria-label="Aktualisieren" data-tip="Aktualisieren">@Html.Raw(Ico("M20 11a8 8 0 1 0-2.300 5.700M20 4v7h-7"))</button>
+        </div>
+    </section>
+    <section class="card al-list"><div class="table-scroll"><table class="devices al-table acts-fixed aj-table" data-cols="alarm-jobs">
+        <thead><tr><th class="sel"></th><th data-sort="state">Status</th><th>Kunde</th><th data-col-lock>Gerät</th><th>Job</th><th>Meldung</th><th>Letzter Lauf</th><th>Nächster Lauf</th><th data-sort="alarm">Zustand</th><th class="ck-acts" data-filter="off">Aktionen</th></tr></thead><tbody></tbody></table></div></section>
+</div>
+<script src="~/js/views.js" asp-append-version="true"></script>
+<script src="~/js/jobs.js" asp-append-version="true"></script>
+<script src="~/js/jobs-alarms.js" asp-append-version="true"></script>

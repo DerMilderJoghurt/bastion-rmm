@@ -47,18 +47,20 @@ public sealed partial class DetailsModel
 
     private void SetExtraRights(EffectiveAccess access, Guid customer)
     {
-        CanMessage = access.Has(Permissions.DevicesMessage, customer);
+        CanMessage = access.Has(Permissions.DevicesMessageMany, customer);
         CanSeeSoftwareUpdates = access.Has(Permissions.SoftwareView, customer);
         CanSeeWindowsUpdates = access.Has(Permissions.UpdatesView, customer);
-        CanScan = access.Has(Permissions.VulnerabilitiesManage, customer);
+        CanScan = access.Has(Permissions.VulnerabilitiesManageScan, customer);
         CanVulnerabilities = access.Has(Permissions.VulnerabilitiesView, customer);
         CanAssignments = access.HasGlobal(Permissions.AssignmentsView);
-        CanInstallWindowsUpdates = access.Has(Permissions.UpdatesInstall, customer);
+        CanInstallWindowsUpdates = access.Has(Permissions.UpdatesInstallNow, customer);
     }
 
     public bool TabVisible(string key) => key switch
     {
         "devices" => CanSeeDevices,
+        "sites" => May(Permissions.CustomersViewSites),
+        "contacts" => May(Permissions.CustomersViewContacts),
         "assignments" => CanAssignments,
         "vulnerabilities" => CanVulnerabilities,
         "updates" => CanSeeSoftwareUpdates || CanSeeWindowsUpdates,
@@ -94,7 +96,7 @@ public sealed partial class DetailsModel
                 UpdatesTab = CanSeeWindowsUpdates && (Request.Query["utab"] == "windows" || !CanSeeSoftwareUpdates) ? "windows" : "software";
                 if (UpdatesTab == "software")
                 {
-                    Software = await SoftwareUpdateList.LoadAsync(db, tracker, access, options.Value.OfflineAfter, customer, ct);
+                    Software = await SoftwareUpdateList.LoadAsync(db, tracker, access, options.Value.OfflineAfter, customer, HttpContext.RequestServices.GetRequiredService<Bastion.Server.Packages.PackageGuard>(), ct);
                     break;
                 }
                 var windows = agents.Where(a => a.OsPlatform == "windows" && a.RemovalRequestedUtc == null)
@@ -123,7 +125,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostContactAsync(Guid id, [FromForm] ContactInput input, Guid? back, CancellationToken ct)
     {
-        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEdit, false, ct);
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEditContacts, false, ct);
         if (customer is null) return denied!;
         var name = Validation.Clean(input.Name, 200);
         var email = Validation.Clean(input.Email, 200);
@@ -158,7 +160,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostDeleteContactAsync(Guid id, Guid contactId, Guid? back, CancellationToken ct)
     {
-        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEdit, false, ct);
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEditContacts, false, ct);
         if (customer is null) return denied!;
         var contact = await db.CustomerContacts.FirstOrDefaultAsync(c => c.Id == contactId && c.CustomerId == id, ct);
         if (contact is null) return NotFound();
@@ -178,7 +180,7 @@ public sealed partial class DetailsModel
     // ---------- Verknüpfungen ----------
     public async Task<IActionResult> OnPostLinkAsync(Guid id, Guid? linkId, string? title, string? url, string? description, CancellationToken ct)
     {
-        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEdit, false, ct);
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEditNotes, false, ct);
         if (customer is null) return denied!;
         var saved = await WebLinks.SaveAsync(db, db.CustomerLinks.Where(l => l.CustomerId == id), () => new CustomerLinkEntity { CustomerId = id }, linkId, title, url, description, ct);
         if (saved.Error is not null) return Fail(id, "links", saved.Error);
@@ -189,7 +191,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostDeleteLinkAsync(Guid id, Guid linkId, CancellationToken ct)
     {
-        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEdit, false, ct);
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEditNotes, false, ct);
         if (customer is null) return denied!;
         if (await WebLinks.DeleteAsync(db, db.CustomerLinks.Where(l => l.CustomerId == id), linkId, ct) is not { } link) return NotFound();
         await audit.WriteAsync("customer.link", customer, $"{link.Title} gelöscht", ct);
@@ -217,7 +219,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostLogoAsync(Guid id, IFormFile? logo, CancellationToken ct)
     {
-        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEdit, false, ct);
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEditCompany, false, ct);
         if (customer is null) return denied!;
         if (logo is null || logo.Length == 0) return Result(false, "Bitte eine Datei auswählen.");
         if (logo.Length > MaxLogoBytes) return Result(false, "Das Logo ist zu groß (höchstens 2 MB).");
@@ -237,7 +239,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostDeleteLogoAsync(Guid id, CancellationToken ct)
     {
-        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEdit, false, ct);
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEditCompany, false, ct);
         if (customer is null) return denied!;
         await db.CustomerLogos.Where(l => l.CustomerId == id).ExecuteDeleteAsync(ct);
         await audit.WriteAsync("customer.update", customer, "Logo entfernt", ct);
@@ -267,7 +269,7 @@ public sealed partial class DetailsModel
     /// <summary>Installiert die gewählten Windows-Updates sofort. Der Agent startet das Gerät danach nicht selbst neu.</summary>
     public async Task<IActionResult> OnPostInstallUpdatesAsync(Guid id, string? items, CancellationToken ct)
     {
-        var (customer, denied) = await AuthorizeAsync(id, Permissions.UpdatesInstall, false, ct);
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.UpdatesInstallNow, false, ct);
         if (customer is null) return denied!;
         if (ParseUpdateSelection(items) is not { } selection) return BadRequest();
         var ids = selection.Keys.ToList();
@@ -278,7 +280,7 @@ public sealed partial class DetailsModel
         var away = agents.Where(a => !tracker.IsConnected(a.Id)).ToList();
         var queued = new List<(string Name, AgentActionResult Result)>();
         foreach (var a in away)
-            queued.Add((a.Hostname, await queue.AddAsync(db, audit, a, Permissions.UpdatesInstall, AgentActions.UpdateAction, new Dictionary<string, string> { ["op"] = "install", ["ids"] = string.Join(',', selection[a.Id]), ["quit"] = "" },
+            queued.Add((a.Hostname, await queue.AddAsync(db, audit, a, Permissions.UpdatesInstallNow, AgentActions.UpdateAction, new Dictionary<string, string> { ["op"] = "install", ["ids"] = string.Join(',', selection[a.Id]), ["quit"] = "" },
                 "updates.install", $"{selection[a.Id].Count} ausgewählte, über die Kundenseite", userAccess, ct)));
         var results = await Task.WhenAll(agents.Except(away).Select(async a => (a.Id, a.Hostname, Count: selection[a.Id].Count, Result: await actions.RunAsync(a.Id, AgentActions.UpdateAction,
             new Dictionary<string, string> { ["op"] = "install", ["ids"] = string.Join(',', selection[a.Id]) }, user, ct))));

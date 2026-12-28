@@ -40,7 +40,7 @@
                     <td class="av-actions">
                         @if (r.ReleasedUtc is null)
                         {
-                            <button type="button" class="button secondary small" data-av-test>Testgeräte</button>
+                            <button type="button" class="button secondary small" data-need="@Permissions.AgentsReleaseTest" data-av-test>Testgeräte</button>
                             <form method="post" asp-page="/Settings/AgentVersion" asp-page-handler="Release" data-confirm-title="Agent @r.Version @(Model.Ordered ? "" : "für alle ")freigeben?" data-confirm-ok="Freigeben"
                                   data-confirm="@(v.Tested > 0 ? $"Der Test war auf {Devices(v.Tested)} erfolgreich." : "Achtung: Diese Version lief noch auf keinem Testgerät.") @(Model.Ordered ? "Die Geräte aktualisieren sich in der eingestellten Reihenfolge." : "Alle Geräte mit einer älteren Version aktualisieren sich.")">
                                 <input type="hidden" name="id" value="@r.Id" /><button type="submit" class="button small @(v.Tested > 0 ? "" : "secondary")">@(Model.Ordered ? "Freigeben" : "Für alle freigeben")</button></form>

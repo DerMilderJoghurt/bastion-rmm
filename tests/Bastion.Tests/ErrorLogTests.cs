@@ -246,7 +246,8 @@ public class ErrorLogTests
         Assert.False(new EffectiveAccess([(Permissions.DevicesView, null)]).HasGlobal(Permissions.ErrorsView));
         var page = File.ReadAllText(Path.Combine(RepoRoot(), "src/Bastion.Server/Pages/About.cshtml.cs"));
         // Vier Handler lesen oder löschen im Protokoll, jeder prüft selbst.
-        Assert.Equal(4, page.Split("HasGlobal(Permissions.ErrorsView)").Length - 2);
+        Assert.Equal(4, page.Split("HasGlobal(Permissions.ErrorsView").Length - 2);
+        Assert.Equal(2, page.Split("HasGlobal(Permissions.ErrorsViewDelete)").Length - 1);
         foreach (var action in new[] { "errors.delete", "errors.clear" }) Assert.Contains($"\"{action}\"", page);
     }
 

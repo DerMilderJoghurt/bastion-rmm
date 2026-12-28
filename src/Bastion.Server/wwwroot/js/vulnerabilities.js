@@ -4,7 +4,7 @@
     const root = document.querySelector('[data-vuln]');
     if (!root) return;
     const $ = name => root.querySelector(`[data-v-${name}]`);
-    const { device, customer } = root.dataset, manage = !!root.dataset.manage;
+    const { device, customer } = root.dataset, manage = !!root.dataset.manage && window.bastionMay('vulnerabilities.manage.hide'), rule = !!root.dataset.manage && window.bastionMay('vulnerabilities.manage.rules');
     /** Gerät, zu dem eine Lücke gehört: am Gerät die Seite selbst, beim Kunden das aufgeklappte. */
     const own = device ? { id: device, name: root.dataset.name, site: root.dataset.site, siteName: root.dataset.siteName, of: root.dataset.of, ofName: root.dataset.ofName, everywhere: !!root.dataset.global } : null;
     const token = () => document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
@@ -58,14 +58,14 @@
         const q = new URLSearchParams({ handler });
         for (const [k, v] of Object.entries(args)) for (const x of Array.isArray(v) ? v : [v]) if (x !== '' && x != null && x !== false) q.append(k, x);
         const r = await fetch('/security?' + q, { cache: 'no-store', headers: { Accept: 'application/json' } });
-        if (!r.ok) throw new Error(r.status === 403 ? 'Keine Berechtigung.' : `Fehler ${r.status}`);
+        if (!r.ok) throw new Error(r.status === 403 ? window.bastionDenied() : `Fehler ${r.status}`);
         return r.json();
     }
     async function post(handler, args) {
         const body = new URLSearchParams();
         for (const [k, v] of Object.entries(args)) for (const x of Array.isArray(v) ? v : [v]) if (x != null) body.append(k, x);
         const r = await fetch('/security?handler=' + handler, { method: 'POST', headers: { RequestVerificationToken: token() }, body });
-        if (!r.ok) throw new Error(r.status === 403 ? 'Keine Berechtigung.' : `Fehler ${r.status}`);
+        if (!r.ok) throw new Error(r.status === 403 ? window.bastionDenied() : `Fehler ${r.status}`);
         return r.json();
     }
     const failed = e => window.bastionToast(e.message || 'Das hat nicht geklappt.', 'error');
@@ -109,6 +109,7 @@
             }
             tr.append(el('td', 'vuln-grade', badge(c.severity), c.condition && maybe(0, c.condition)), el('td', 'mid', score(c.score)), chance(c.epss, c.above), el('td', null, nvd(c.id)), el('td', null, c.exploited ? flame() : null), ...(context.program ? [] : [el('td', 'mid', N(c.devices))]),
                 el('td', 'mono fine', c.fixed || (c.last ? 'nach ' + c.last : 'noch offen')), el('td', 'nowrap', date(c.published)), el('td', 'vuln-text', c.text || '–'));
+            tr.dataset.rowDetails = '';
             tr.addEventListener('click', () => drawer(c, context, list));
             return tr;
         }, 'Keine Lücken.', { Schweregrad: c => c.severity, Score: c => c.score, Angriffswahrscheinlichkeit: c => c.epss, CVE: c => c.id, Geräte: c => c.devices, Veröffentlicht: c => c.published });
@@ -642,6 +643,7 @@
         const t = table('vuln-software', ['Software', 'Versionen', 'Geräte', 'CVEs', 'Schweregrade', 'Angriffswahrscheinlichkeit', ''], sorted(), s => {
             const tr = el('tr', 'vuln-row', el('td', null, el('div', 'sw-name', s.group), el('div', 'muted fine', [s.publisher, s.kind !== 'installed' && Kinds[s.kind]].filter(Boolean).join(' · '))), el('td', 'mono fine vuln-versions', s.versions.slice(0, 3).join(', ') + (s.versions.length > 3 ? ' …' : '')), el('td', 'mid', N(s.devices)), el('td', 'mid', N(s.counts.total)), marks(s.counts), chance(s.counts.epss),
                 el('td', 'right', s.fix ? button('Beheben', '', I.shield, () => fixDialog(s.group, s.group)) : el('span', 'muted fine', s.kind === 'installed' ? 'Kein Update über Bastion' : '')));
+            tr.dataset.rowDetails = '';
             tr.addEventListener('click', () => softwareSide(s));
             return tr;
         }, 'Keine Software mit Schwachstellen.');
@@ -744,7 +746,7 @@
         if (p.kind !== 'portable' && p.kind !== 'setup') return [];
         const out = [];
         if (p.places?.length) out.push(el('span', 'vuln-places', `Liegt auch in ${many(p.places.length, 'weiterem Ordner', 'weiteren Ordnern')}:`, ...p.places.slice(0, 20).map(x => el('span', 'vuln-path', x)), p.places.length > 20 && el('span', 'vuln-path', `und ${N(p.places.length - 20)} weitere`)));
-        if (manage && p.path) out.push(el('span', 'vuln-ignore', button('Diesen Ordner ignorieren …', 'secondary', I.eye, () => rulesDialog('device', dev.id, parent(p.path)))));
+        if (rule && p.path) out.push(el('span', 'vuln-ignore', button('Diesen Ordner ignorieren …', 'secondary', I.eye, () => rulesDialog('device', dev.id, parent(p.path)))));
         return out;
     }
     function historyView(rows) {

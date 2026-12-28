@@ -14,7 +14,7 @@ namespace Bastion.Agent.Actions;
 public sealed class AgentActionRunner(LogBuffer log, ScriptRunner scripts, ILogger<AgentActionRunner> logger, ProcessActions processes, UpdateManager updates,
     Bastion.Agent.Channels.OwnComputer ownComputer, Bastion.Agent.Discovery.NetworkScanner scanner, Bastion.Agent.Discovery.NetworkDevices networkDevices, Bastion.Agent.Discovery.SnmpWalks walks, Bastion.Agent.Discovery.SshRunner ssh, Bastion.Agent.Discovery.RestRunner rest, Bastion.Agent.Discovery.FlowCollector flows,
     FirewallActions firewall, Bastion.Agent.Updates.PackageSetup packages, Bastion.Agent.Network.SpeedTest speedTest,
-    ProgramFinder programFinder, Bastion.Agent.Remote.Background.BackgroundHost background, AdminAccountActions adminAccount, Bastion.Agent.Interface.NoticeBoard notices, LocalGroupActions localGroups, Bastion.Agent.Sensors.CheckRunner checks, UpdateRestarts restarts)
+    ProgramFinder programFinder, Bastion.Agent.Remote.Background.BackgroundHost background, AdminAccountActions adminAccount, Bastion.Agent.Interface.NoticeBoard notices, LocalGroupActions localGroups, Bastion.Agent.Sensors.CheckRunner checks, UpdateRestarts restarts, Bastion.Agent.Services.InventoryCollector inventory)
 {
     public const int MaxMessageChars = 1000;
     public const int MaxDelaySeconds = 24 * 3600;
@@ -56,6 +56,8 @@ public sealed class AgentActionRunner(LogBuffer log, ScriptRunner scripts, ILogg
                 AgentActions.Firewall => FirewallActions.List(),
                 AgentActions.SystemList => Platform.Inventory.SystemInventory.List(Arg(request.Args, "kind")),
                 AgentActions.SystemAction => await SystemActions.RunAsync(request.Args, request.RequestedBy ?? ""),
+                AgentActions.RoleList => await Roles.RoleServices.ListAsync(request.Args),
+                AgentActions.RoleAction => await Roles.RoleServices.RunAsync(request.Args, request.RequestedBy ?? ""),
                 AgentActions.FirewallAction => await firewall.RunAsync(request.Args),
                 AgentActions.Autostart => await WholeAsync(request.Kind, Autostart.AutostartActions.ListAsync),
                 AgentActions.AutostartAction => await Autostart.AutostartActions.RunAsync(request.Args),
@@ -69,19 +71,23 @@ public sealed class AgentActionRunner(LogBuffer log, ScriptRunner scripts, ILogg
                 AgentActions.BackgroundRun => await background.LaunchAsync(request.Args),
                 AgentActions.Roles => await RolesActions.ListAsync(),
                 AgentActions.HyperVList => await HyperVActions.ListAsync(),
-                AgentActions.HyperVDetail => await HyperVActions.DetailAsync(request.Args),
+                AgentActions.HyperVDetail => Keep(AgentActions.HyperVDetails, request, await HyperVActions.DetailAsync(request.Args)),
                 AgentActions.HyperVAction => await HyperVActions.ActionAsync(request.Args),
                 AgentActions.HyperVConsole => HyperVActions.Console(request.Args),
                 AgentActions.ChatPeople => new(true, "", JsonSerializer.Serialize(Bastion.Agent.Interface.SessionPeople.List(), JsonSerializerOptions.Web)),
                 AgentActions.TerminalSessions => OperatingSystem.IsWindows() ? TerminalSessionActions.List() : NotWindows,
                 AgentActions.TerminalLogoff => OperatingSystem.IsWindows() ? await TerminalSessionActions.LogoffAsync(request.Args) : NotWindows,
+                AgentActions.AdRead => await ActiveDirectory.AdReader.RunAsync(request.Args),
+                AgentActions.AdAction => await ActiveDirectory.AdActions.RunAsync(request.Args),
+                AgentActions.EntraAction => await ActiveDirectory.EntraConnect.RunAsync(request.Args),
+                AgentActions.GpoRefresh => await ActiveDirectory.GpoResults.RefreshAsync(),
                 AgentActions.DockerList => await DockerActions.ListAsync(),
                 AgentActions.DockerAction => await DockerActions.ActionAsync(request.Args),
                 AgentActions.DockerLogs => await DockerActions.LogsAsync(request.Args),
-                AgentActions.DockerDetail => await DockerActions.DetailAsync(request.Args),
+                AgentActions.DockerDetail => Keep(AgentActions.DockerDetails, request, await DockerActions.DetailAsync(request.Args)),
                 AgentActions.ProxmoxList => await ProxmoxActions.ListAsync(),
-                AgentActions.ProxmoxSnapshots => await ProxmoxActions.SnapshotsAsync(request.Args),
-                AgentActions.ProxmoxDetail => await ProxmoxActions.DetailAsync(request.Args),
+                AgentActions.ProxmoxSnapshots => Keep(AgentActions.ProxmoxAllSnapshots, request, await ProxmoxActions.SnapshotsAsync(request.Args)),
+                AgentActions.ProxmoxDetail => Keep(AgentActions.ProxmoxDetails, request, await ProxmoxActions.DetailAsync(request.Args)),
                 AgentActions.ProxmoxAction => await ProxmoxActions.ActionAsync(request.Args),
                 AgentActions.LocalUsers => await WholeAsync(request.Kind, LocalUserActions.ListAsync),
                 AgentActions.LocalUserAction => await LocalUserActions.ActionAsync(request.Args),
@@ -89,6 +95,7 @@ public sealed class AgentActionRunner(LogBuffer log, ScriptRunner scripts, ILogg
                 AgentActions.AppSearch => await AppManagers.SearchAsync(request.Args),
                 AgentActions.AppVersions => await AppManagers.VersionsAsync(request.Args),
                 AgentActions.UpdateAction => updates.Action(request.Args),
+                AgentActions.OwnPackage => updates.OwnPackage(request.Args),
                 AgentActions.PatchState => OperatingSystem.IsWindows() ? WindowsAutomatic.Apply(request.Args, updates.Rescan, text => logger.LogInformation("{Text}", text)) : NotWindows,
                 AgentActions.PatchRestart => OperatingSystem.IsWindows() ? restarts.Start(request.Args) : NotWindows,
                 AgentActions.PackageTest => OperatingSystem.IsWindows() ? await packages.TestAsync(request.Args) : NotWindows,
@@ -114,6 +121,13 @@ public sealed class AgentActionRunner(LogBuffer log, ScriptRunner scripts, ILogg
             logger.LogWarning(ex, "Auftrag {Kind} fehlgeschlagen ({What} von {User}, {Seconds:0.0} s)", request.Kind, what, request.RequestedBy, clock.Elapsed.TotalSeconds);
             return new AgentActionResult(false, $"Fehlgeschlagen: {ex.Message}");
         }
+    }
+
+    /// <summary>Live geholte Einzelheiten merkt sich auch das Inventar, sonst schickte es beim nächsten Mal wieder die älteren.</summary>
+    private AgentActionResult Keep(string area, AgentActionRequest request, AgentActionResult result)
+    {
+        if (result is { Ok: true, Output: { Length: > 0 } json } && Arg(request.Args, "id") is { Length: > 0 } id) inventory.Put(area, id, json);
+        return result;
     }
 
     /// <summary>Hat etwas nicht geantwortet, sagt die Antwort es dazu.</summary>

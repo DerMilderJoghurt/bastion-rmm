@@ -13,17 +13,37 @@ public sealed partial class DetailsModel
     public bool CanAutostart { get; private set; }
     public bool CanSpeedTest { get; private set; }
 
+    /// <summary>Autostart und Aufgaben sind zwei Rechte (ab 0.107.0). Was fehlt, kommt gar nicht erst in die Antwort.</summary>
+    private (bool Programs, bool Tasks) _autostart = (true, true);
+
+    private string AutostartSeen(string json) => _autostart is (true, true) || AutostartDto.Parse(json) is not { } all ? json : (all with { Items = [.. all.Items.Where(i => i.Task ? _autostart.Tasks : _autostart.Programs)] }).ToJson();
+
+    /// <summary>Rechte für einen Schritt an einem Eintrag. Kennt Bastion den Eintrag nicht, müssen es beide sein.</summary>
+    public static string[] AutostartRights(string? op, bool? task) => (op, task) switch
+    {
+        ("run", _) => [Permissions.AutostartManageRun],
+        ("create" or "edit", _) => [Permissions.AutostartEditTasks],
+        ("delete", true) => [Permissions.AutostartEditDelete],
+        ("delete", false) => [Permissions.AutostartEditPrograms],
+        ("delete", _) => [Permissions.AutostartEditDelete, Permissions.AutostartEditPrograms],
+        (_, true) => [Permissions.AutostartManageTasks],
+        (_, false) => [Permissions.AutostartManagePrograms],
+        _ => [Permissions.AutostartManageTasks, Permissions.AutostartManagePrograms],
+    };
+
     public async Task<IActionResult> OnGetAutostartAsync(Guid id, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.AutostartView, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.Any.AutostartView, track: false, ct);
         if (agent is null) return denied!;
+        var access = await userAccess.GetAsync(ct);
+        _autostart = (access.Has(Permissions.AutostartView, agent.Site?.CustomerId), access.Has(Permissions.AutostartViewTasks, agent.Site?.CustomerId));
         return await TabAsync(agent, AgentActions.Autostart, ct);
     }
 
     /// <summary>Eine geplante Aufgabe zum Bearbeiten, immer frisch vom Gerät (ab 0.68.8).</summary>
     public async Task<IActionResult> OnGetTaskPlanAsync(Guid id, string? entry, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.AutostartEdit, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.AutostartEditTasks, track: false, ct);
         if (agent is null) return denied!;
         if (string.IsNullOrEmpty(entry) || entry.Length > MaxEntry) return BadRequest();
         var result = await actions.RunAsync(agent.Id, AgentActions.AutostartAction, new Dictionary<string, string> { ["op"] = "plan", ["id"] = entry }, CurrentUser, ct);
@@ -36,7 +56,7 @@ public sealed partial class DetailsModel
     public async Task<IActionResult> OnPostAutostartAsync(Guid id, string? op, string? entry, bool on, string? plan, CancellationToken ct)
     {
         var edits = op is "delete" or "create" or "edit";
-        var (agent, denied) = await AuthorizeAsync(id, edits ? Permissions.AutostartEdit : Permissions.AutostartManage, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, edits ? Permissions.Any.AutostartEdit : Permissions.Any.AutostartManage, track: false, ct);
         if (agent is null) return denied!;
         if (!edits && op is not ("toggle" or "run") || op != "create" && string.IsNullOrEmpty(entry) || entry?.Length > MaxEntry) return BadRequest();
         if (edits && !AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.TaskEditMinVersion))
@@ -52,8 +72,11 @@ public sealed partial class DetailsModel
         }
         // Der Name im Protokoll kommt aus dem gespeicherten Stand, nicht vom Browser.
         var before = entry is null ? null : AutostartDto.Parse((await SnapshotStore.LoadAsync(db, agent, AgentActions.Autostart, ct)).Json)?.Items.FirstOrDefault(i => i.Id == entry);
+        var access = await userAccess.GetAsync(ct);
+        var rights = AutostartRights(op, before?.Task);
+        if (rights.Any(r => !access.Has(r, agent.Site?.CustomerId))) return Forbid();
         var name = op == "create" ? Short(task!.Name) : Short(before?.Name ?? entry) + (before?.User is { } user ? $" ({Short(user)})" : "");
-        var result = await deviceActions.RunAsync(agent, edits ? Permissions.AutostartEdit : Permissions.AutostartManage, AgentActions.AutostartAction, args, "autostart." + op, op switch
+        var result = await deviceActions.RunAsync(agent, rights[0], AgentActions.AutostartAction, args, "autostart." + op, op switch
         {
             "toggle" => $"{name}: {(on ? "ein" : "aus")}",
             "delete" => before?.Command is { } gone ? $"{name}: {Short(gone)}" : name,
@@ -78,7 +101,7 @@ public sealed partial class DetailsModel
         var hidden = new List<string>();
         if (!access.Has(Permissions.SoftwareView, agent.Site?.CustomerId)) hidden.Add(DeviceChanges.Software);
         if (!access.Has(Permissions.LocalUsersView, agent.Site?.CustomerId)) hidden.Add(DeviceChanges.Users);
-        if (!access.Has(Permissions.BitLockerView, agent.Site?.CustomerId) && !access.Has(Permissions.BitLockerManage, agent.Site?.CustomerId)) hidden.Add(DeviceChanges.BitLocker);
+        if (!access.Has(Permissions.BitLockerViewList, agent.Site?.CustomerId) && !access.Has(Permissions.Any.BitLockerManage, agent.Site?.CustomerId)) hidden.Add(DeviceChanges.BitLocker);
         var changes = await db.DeviceChanges.AsNoTracking().Where(c => c.AgentId == id && !hidden.Contains(c.Area)).OrderByDescending(c => c.Id).Take(MaxChanges + 1).ToListAsync(ct);
         // Wer was getan hat, sieht nur, wer auch den Activity Feed sehen darf.
         var all = access.HasGlobal(Permissions.AuditView);
@@ -99,7 +122,7 @@ public sealed partial class DetailsModel
     // ---- Speedtest ----
     public async Task<IActionResult> OnGetSpeedTestAsync(Guid id, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesSpeedTest, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesSpeedTestView, track: false, ct);
         if (agent is null) return denied!;
         var online = tracker.IsConnected(id);
         SpeedTestDto? test = null;
@@ -123,7 +146,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostSpeedTestStopAsync(Guid id, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesSpeedTest, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesSpeedTestRun, track: false, ct);
         if (agent is null) return denied!;
         if (!tracker.IsConnected(id)) return Json(new AgentActionResult(false, "Das Gerät ist offline."), null);
         if (!AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.SpeedTestStopMinVersion))
@@ -136,7 +159,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostSpeedTestAsync(Guid id, string? target, bool single, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesSpeedTest, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesSpeedTestRun, track: false, ct);
         if (agent is null) return denied!;
         if (!SpeedTestTargets.IsKnown(target)) return BadRequest();
         if (!tracker.IsConnected(id)) return Json(new AgentActionResult(false, "Das Gerät ist offline."), null);

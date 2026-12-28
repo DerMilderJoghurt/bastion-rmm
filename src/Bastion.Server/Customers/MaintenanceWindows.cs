@@ -8,11 +8,11 @@ namespace Bastion.Server.Customers;
 public static class MaintenanceWindows
 {
     public const string Once = "once", Daily = "daily", Weekly = "weekly", Monthly = "monthly", Standby = "standby";
-    public const string Manual = "manual", Rule = "rule", Update = "update";
+    public const string Manual = "manual", Rule = "rule", Update = "update", Job = "job";
     public const string Active = "active", Recurring = "recurring", Planned = "planned", Ended = "ended", Off = "off";
 
     public static readonly IReadOnlyList<(string Key, string Label)> Kinds = [(Once, "Einmalig"), (Daily, "Täglich"), (Weekly, "Wöchentlich"), (Monthly, "Monatlich"), (Standby, "Hot Standby")];
-    public static readonly IReadOnlyList<(string Key, string Label)> Origins = [(Manual, "Manuell"), (Rule, "Regel"), (Update, "Update-Neustart")];
+    public static readonly IReadOnlyList<(string Key, string Label)> Origins = [(Manual, "Manuell"), (Rule, "Regel"), (Update, "Update-Neustart"), (Job, "Job")];
     public static readonly IReadOnlyList<(string Key, string Label)> States = [(Active, "Aktiv"), (Standby, "Hot Standby"), (Recurring, "Wiederkehrend"), (Planned, "Geplant"), (Ended, "Beendet"), (Off, "Ausgeschaltet")];
     public static string Label(IEnumerable<(string Key, string Label)> of, string key) => of.FirstOrDefault(x => x.Key == key).Label ?? key;
 

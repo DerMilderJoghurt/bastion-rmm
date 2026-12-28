@@ -16,14 +16,14 @@ namespace Bastion.Server.Pages.Infrastructure;
 /// <summary>Lokale Gruppen (ab 0.70.1): Stand aller Geräte, Regeln je Ebene und die Vorschau, bevor Bastion etwas ändert.</summary>
 public sealed class GroupsModel(BastionDbContext db, UserAccess userAccess, GroupRules rules, LocalGroupService service, AgentConnectionTracker tracker, Queue.ActionQueue queue, AuditLog audit) : PageModel
 {
-    private const string Right = Permissions.LocalGroupsManage;
+    private const string Right = Permissions.LocalGroupsManageView, Members = Permissions.LocalGroupsManageMembers, RuleRight = Permissions.LocalGroupsManageRules;
     private static readonly Dictionary<string, string> Scopes = new() { ["all"] = GroupRules.GlobalScope, ["customer"] = GroupRules.Customer, ["site"] = GroupRules.Site, ["device"] = GroupRules.Device, ["rule"] = GroupRules.Assignment };
 
     public async Task<IActionResult> OnGetAsync(CancellationToken ct) => (await userAccess.GetAsync(ct)).HasAny(Right) ? Page() : Forbid();
 
-    private IQueryable<AgentEntity> Devices(EffectiveAccess access) => Readable(access).Where(a => a.OsPlatform == "windows");
+    private IQueryable<AgentEntity> Devices(EffectiveAccess access, string right) => Readable(access, right).Where(a => a.OsPlatform == "windows");
     /// <summary>Lesen lassen sich die Gruppen auch unter Linux und Mac (ab 0.70.2), Regeln gibt es nur für Windows.</summary>
-    private IQueryable<AgentEntity> Readable(EffectiveAccess access) => UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Right).Where(a => (a.OsPlatform == "windows" || a.OsPlatform == "linux" || a.OsPlatform == "macos") && a.SmallJson == null && a.RemovalRequestedUtc == null);
+    private IQueryable<AgentEntity> Readable(EffectiveAccess access, string right = Right) => UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, right).Where(a => (a.OsPlatform == "windows" || a.OsPlatform == "linux" || a.OsPlatform == "macos") && a.SmallJson == null && a.RemovalRequestedUtc == null);
 
     private sealed record DeviceState(Guid Id, string Name, string? Platform, string? Site, string? Customer, bool Online, ScopedRule<GroupRule> Rule, string? Old, LocalGroupStateEntity? State, IReadOnlyList<LocalGroupDto> Groups, IReadOnlyList<GroupStep> Steps)
     {
@@ -109,22 +109,22 @@ public sealed class GroupsModel(BastionDbContext db, UserAccess userAccess, Grou
     private async Task<bool?> MayAsync(EffectiveAccess access, string? level, Guid? target, CancellationToken ct)
     {
         if (level is null || !Scopes.ContainsKey(level) || level != "all" && target is null) return null;
-        if (level == "all") return access.HasGlobal(Right);
-        if (level == "rule") return await Bastion.Server.Assignments.AssignmentTargets.FindAsync(db, target, ct) is not null ? access.HasGlobal(Right) && access.HasGlobal(Permissions.AssignmentsView) : null;
-        if (level == "device") return await Devices(access).AnyAsync(a => a.Id == target, ct) ? true : null;
+        if (level == "all") return access.HasGlobal(RuleRight);
+        if (level == "rule") return await Bastion.Server.Assignments.AssignmentTargets.FindAsync(db, target, ct) is not null ? access.HasGlobal(RuleRight) && access.HasGlobal(Permissions.AssignmentsView) : null;
+        if (level == "device") return await Devices(access, RuleRight).AnyAsync(a => a.Id == target, ct) ? true : null;
         var customer = level == "customer" ? await db.Customers.Where(c => c.Id == target).Select(c => (Guid?)c.Id).FirstOrDefaultAsync(ct) : await db.Sites.Where(s => s.Id == target).Select(s => (Guid?)s.CustomerId).FirstOrDefaultAsync(ct);
-        return customer is null ? null : access.Has(Right, customer);
+        return customer is null ? null : access.Has(RuleRight, customer);
     }
 
     public async Task<IActionResult> OnGetTargetsAsync(CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        if (!access.HasAny(Right)) return Forbid();
-        var customers = UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Right);
+        if (!access.HasAny(RuleRight)) return Forbid();
+        var customers = UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, RuleRight);
         var sites = await db.Sites.AsNoTracking().Where(s => customers.Any(c => c.Id == s.CustomerId)).OrderBy(s => s.Name).Select(s => new { s.Id, s.Name, s.CustomerId }).ToListAsync(ct);
-        var global = access.HasGlobal(Right);
+        var global = access.HasGlobal(RuleRight);
         var assignments = global && access.HasGlobal(Permissions.AssignmentsView) ? await Bastion.Server.Assignments.AssignmentTargets.LoadAsync(db, ct) : [];
-        var devices = await Devices(access).OrderBy(a => a.Hostname).Select(a => new { a.Id, Name = a.Hostname }).ToListAsync(ct);
+        var devices = await Devices(access, RuleRight).OrderBy(a => a.Hostname).Select(a => new { a.Id, Name = a.Hostname }).ToListAsync(ct);
         // Gibt es auf der Ebene schon etwas Eigenes, steht das in der Auswahl dabei.
         string? Mode(string scope, Guid id) => rules.Own(scope, id)?.ModeText;
         return new JsonResult(new
@@ -150,7 +150,7 @@ public sealed class GroupsModel(BastionDbContext db, UserAccess userAccess, Grou
         };
         // Was auf den Geräten dieser Ebene gefunden wurde, zum Auswählen.
         var own = rules.Own(Scopes[level!], id);
-        var devices = Devices(access);
+        var devices = Devices(access, RuleRight);
         devices = level switch { "device" => devices.Where(a => a.Id == id), "site" => devices.Where(a => a.SiteId == id), "customer" => devices.Where(a => a.Site!.CustomerId == id), _ => devices };
         var states = await db.LocalGroupStates.AsNoTracking().Where(s => s.GroupsJson != null && devices.Any(a => a.Id == s.AgentId)).ToListAsync(ct);
         var found = states.SelectMany(s => LocalGroupService.Groups(s)).Where(g => g.Sid is GroupPolicy.Admins or GroupPolicy.Users).SelectMany(g => g.Members.Where(m => m.Name is not null && GroupPolicy.Reason(g.Sid, m, null, null) is null).Select(m => (g.Sid, Entry: Entry(m), m.Source)))
@@ -237,7 +237,7 @@ public sealed class GroupsModel(BastionDbContext db, UserAccess userAccess, Grou
     public async Task<IActionResult> OnGetAccountsAsync(Guid device, CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        if (await Readable(access).Where(a => a.Id == device).Select(a => new { a.UsersJson, a.UsersUtc }).FirstOrDefaultAsync(ct) is not { } d) return NotFound();
+        if (await Readable(access, RuleRight).Where(a => a.Id == device).Select(a => new { a.UsersJson, a.UsersUtc }).FirstOrDefaultAsync(ct) is not { } d) return NotFound();
         LocalUsersDto? users = null;
         try { users = d.UsersJson is null ? null : JsonSerializer.Deserialize<LocalUsersDto>(d.UsersJson, JsonSerializerOptions.Web); } catch (JsonException) { }
         return new JsonResult(new { at = d.UsersUtc, users = (users?.Users ?? []).Where(u => u.Source is null).OrderBy(u => u.Name, StringComparer.CurrentCultureIgnoreCase).Select(u => new { u.Name, u.FullName, u.Enabled, u.Description }) });
@@ -250,7 +250,7 @@ public sealed class GroupsModel(BastionDbContext db, UserAccess userAccess, Grou
     public async Task<IActionResult> OnPostMemberAsync(Guid device, string? group, string[]? names, string? sid, bool sure, CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        if (await Readable(access).FirstOrDefaultAsync(a => a.Id == device, ct) is not { } agent) return NotFound();
+        if (await Readable(access, Members).FirstOrDefaultAsync(a => a.Id == device, ct) is not { } agent) return NotFound();
         var state = await db.LocalGroupStates.AsNoTracking().FirstOrDefaultAsync(s => s.AgentId == device, ct);
         if (LocalGroupService.Groups(state).FirstOrDefault(g => g.Sid == group) is not { } known) return NotFound();
         var list = (names ?? []).Select(n => n?.Trim() ?? "").Where(n => n.Length is > 0 and <= 256).Distinct(StringComparer.OrdinalIgnoreCase).Take(50).ToList();
@@ -274,7 +274,7 @@ public sealed class GroupsModel(BastionDbContext db, UserAccess userAccess, Grou
             if (!tracker.IsConnected(device))
             {
                 var args = new Dictionary<string, string> { ["op"] = "member", ["group"] = known.Sid, ["sid"] = entry.Sid ?? "", ["name"] = entry.Name, ["add"] = leaves is null ? "1" : "0" };
-                var answer = await queue.AddAsync(db, audit, agent, Right, AgentActions.LocalGroups, args, leaves is null ? "localgroup.add" : "localgroup.remove", $"{title}: {name}", userAccess, ct);
+                var answer = await queue.AddAsync(db, audit, agent, Members, AgentActions.LocalGroups, args, leaves is null ? "localgroup.add" : "localgroup.remove", $"{title}: {name}", userAccess, ct);
                 if (answer.Ok) later = answer.Message; else failed.Add(answer.Message);
                 continue;
             }
@@ -293,7 +293,7 @@ public sealed class GroupsModel(BastionDbContext db, UserAccess userAccess, Grou
     public async Task<IActionResult> OnPostGroupAsync(Guid device, string? op, string? group, string? name, string? comment, string[]? members, CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        if (await Readable(access).FirstOrDefaultAsync(a => a.Id == device, ct) is not { } agent) return NotFound();
+        if (await Readable(access, Members).FirstOrDefaultAsync(a => a.Id == device, ct) is not { } agent) return NotFound();
         if (op is not ("create" or "edit" or "delete")) return BadRequest();
         (name, comment) = (name?.Trim() ?? "", comment?.Trim() ?? "");
         LocalGroupDto? known = null;
@@ -312,7 +312,7 @@ public sealed class GroupsModel(BastionDbContext db, UserAccess userAccess, Grou
         var detail = op switch { "create" => name + (list.Count > 0 ? $", Mitglieder: {string.Join(", ", list)}" : ""), "delete" => known!.Name, _ => known!.Name == name ? $"{name}: Beschreibung" : $"{known.Name} → {name}" };
         if (!tracker.IsConnected(device))
         {
-            var answer = await queue.AddAsync(db, audit, agent, Right, AgentActions.LocalGroups, args, "localgroup." + op, detail, userAccess, ct);
+            var answer = await queue.AddAsync(db, audit, agent, Members, AgentActions.LocalGroups, args, "localgroup." + op, detail, userAccess, ct);
             return new JsonResult(new { ok = answer.Ok, message = answer.Message });
         }
         var (ok, message) = await service.SendAsync(db, agent, args, User.Identity?.Name ?? "?", ct);

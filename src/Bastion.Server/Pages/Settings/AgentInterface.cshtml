@@ -12,7 +12,7 @@
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
 <div class="page-head set-head">
     <div><h1>Agent-Oberfläche</h1><span class="explain"><p>Für Windows (x64), Mac und Linux mit grafischer Oberfläche. Zeigt ein Linux-Desktop keine Symbole, steht „Bastion Agent“ im Startmenü.</p><p>Verbundene Geräte übernehmen Änderungen sofort. Name, Farbe und Logo kommen aus den Firmendaten des Kunden.</p></span><p>Das Fenster des Agents mit Symbol neben der Uhr, auf dem Mac in der Menüleiste.</p></div>
-    <div class="head-actions" data-panel="regeln" hidden="@tabs.Closed("regeln")"><button type="button" class="button" data-rule-new><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Eigene Regel</button></div>
+    <div class="head-actions" data-panel="regeln" hidden="@tabs.Closed("regeln")"><button type="button" class="button" data-need="@Permissions.SettingsAgentui" data-rule-new><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Eigene Regel</button></div>
     <nav class="tabs" data-set-tabs aria-label="Agent-Oberfläche">
         <a href="/settings/agent-interface" data-tab="standard" class="@tabs.Active("standard")">Standard</a>
         <a href="/settings/agent-interface?tab=regeln" data-tab="regeln" class="@tabs.Active("regeln")">Eigene Regeln @if (own > 0) {<em>@own</em>}</a>

@@ -35,7 +35,8 @@ public sealed class Language
     public Language(string code, string name, string locale, IReadOnlyDictionary<string, string> texts)
     {
         (Code, Name, Locale) = (code, name, locale);
-        Entries = texts.Where(t => t.Value.Length > 0 && t.Value != t.Key).ToFrozenDictionary(StringComparer.Ordinal);
+        // „SQL Server“ heißt überall so. Fehlt es hier, macht ein Muster wie „{0} Server“ daraus „SQL servers“.
+        Entries = texts.Where(t => t.Value.Length > 0 && (t.Value != t.Key || t.Key.Contains(' ') && !t.Key.Contains('{'))).ToFrozenDictionary(StringComparer.Ordinal);
         _patterns = new(() => new TextPatterns(Entries));
         using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
         foreach (var (key, value) in Entries.OrderBy(e => e.Key, StringComparer.Ordinal)) hash.AppendData(System.Text.Encoding.UTF8.GetBytes(key + "\0" + value + "\0"));

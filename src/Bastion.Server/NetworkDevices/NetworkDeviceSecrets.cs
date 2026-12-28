@@ -8,7 +8,7 @@ namespace Bastion.Server.NetworkDevices;
 
 /// <summary>Geheime Angaben eines Netzwerkgeräts. Leer = nicht gesetzt.</summary>
 public sealed record DeviceSecrets(string? Community = null, string? AuthPassword = null, string? PrivacyPassword = null, string? Tr064Password = null,
-    string? SshPassword = null, string? SshKey = null, string? SshPassphrase = null, string? RestPassword = null);
+    string? SshPassword = null, string? SshKey = null, string? SshPassphrase = null, string? RestPassword = null, string? VmwarePassword = null);
 
 /// <summary>Ver- und entschlüsselt die Zugangsdaten. Sie verlassen den Server nur in Richtung des Agents, der sie für die Abfrage braucht, nie zum Browser.</summary>
 public sealed class NetworkDeviceSecrets(IDataProtectionProvider dataProtection)
@@ -39,6 +39,11 @@ public sealed class NetworkDeviceSecrets(IDataProtectionProvider dataProtection)
     public RestAccess? Rest(NetworkDeviceEntity device) => Rest(device, Read(device));
 
     public static RestAccess? Rest(NetworkDeviceEntity d, DeviceSecrets s) => d.Rest ? new(d.RestTls, d.RestPort, d.RestUser, s.RestPassword, d.RestCertificate) : null;
+
+    /// <summary>Zugang zu ESXi oder vCenter, null = ausgeschaltet.</summary>
+    public RestAccess? Vmware(NetworkDeviceEntity device) => Vmware(device, Read(device));
+
+    public static RestAccess? Vmware(NetworkDeviceEntity d, DeviceSecrets s) => d.Vmware ? new(true, d.VmwarePort, d.VmwareUser, s.VmwarePassword, d.VmwareCertificate) : null;
 
     private static SnmpAccess Access(NetworkDeviceEntity d, DeviceSecrets s) => d.SnmpVersion == SnmpOptions.V3
         ? new(d.SnmpVersion, d.SnmpPort, null, d.SnmpUser, d.SnmpLevel, d.SnmpAuth, s.AuthPassword, d.SnmpPrivacy, s.PrivacyPassword)

@@ -19,7 +19,7 @@ public sealed partial class DetailsModel
     /// </summary>
     public async Task<IActionResult> OnPostRenameAsync(Guid id, string? name, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesEdit, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesEditName, track: false, ct);
         if (agent is null) return denied!;
         var text = Validation.Clean(name, MaxName);
         var own = text.Length > 0 && text != agent.ComputerName;
@@ -56,7 +56,7 @@ public sealed partial class DetailsModel
         return new JsonResult(new
         {
             name = agent.ComputerName, windows, domain, max = ComputerNames.MaxLength(windows), risks = risks.Select(r => new { r.Text, r.Blocks }), own = agent.SystemHostname is null ? null : agent.Hostname,
-            mayRestart = (await userAccess.GetAsync(ct)).Has(Permissions.DevicesPower, await CustomerOfAsync(agent, ct)), online = tracker.IsConnected(id),
+            mayRestart = (await userAccess.GetAsync(ct)).Has(Permissions.DevicesPowerRestart, await CustomerOfAsync(agent, ct)), online = tracker.IsConnected(id),
         });
     }
 
@@ -78,10 +78,10 @@ public sealed partial class DetailsModel
         if (windows && DomainOf(agent) is not null && !string.IsNullOrWhiteSpace(account)) (args["joinUser"], args["joinPassword"]) = (account.Trim(), password ?? "");
         var result = await deviceActions.RunAsync(agent, Permissions.DevicesComputerName, AgentActions.ComputerName, args, "device.computername", $"{old} → {text}", ct);
         if (!result.Ok) return Answer(false, result.Message);
-        if (windows && restart >= 0 && (await userAccess.GetAsync(ct)).Has(Permissions.DevicesPower, customer))
+        if (windows && restart >= 0 && (await userAccess.GetAsync(ct)).Has(Permissions.DevicesPowerRestart, customer))
         {
             var delay = Math.Clamp(restart, 0, 24 * 3600);
-            var power = await deviceActions.RunAsync(agent, Permissions.DevicesPower, AgentActions.Restart, new Dictionary<string, string> { ["delay"] = delay.ToString(), ["message"] = "Der Computer bekommt einen neuen Namen." },
+            var power = await deviceActions.RunAsync(agent, Permissions.DevicesPowerRestart, AgentActions.Restart, new Dictionary<string, string> { ["delay"] = delay.ToString(), ["message"] = "Der Computer bekommt einen neuen Namen." },
                 "device.restart", delay > 0 ? $"in {delay} s" : "sofort", ct);
             return Answer(true, power.Ok ? $"Der Computer heißt nach dem Neustart „{text}“. {power.Message}" : $"Der Name ist geändert, aber der Neustart hat nicht geklappt: {power.Message}");
         }
@@ -102,7 +102,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostLinkAsync(Guid id, Guid? linkId, string? title, string? url, string? description, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesEdit, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesEditLinks, track: false, ct);
         if (agent is null) return denied!;
         var saved = await WebLinks.SaveAsync(db, db.DeviceLinks.Where(l => l.AgentId == id), () => new DeviceLinkEntity { AgentId = id }, linkId, title, url, description, ct);
         if (saved.Error is not null) TempData["ActionError"] = saved.Error;
@@ -117,7 +117,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostDeleteLinkAsync(Guid id, Guid linkId, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesEdit, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesEditLinks, track: false, ct);
         if (agent is null) return denied!;
         if (await WebLinks.DeleteAsync(db, db.DeviceLinks.Where(l => l.AgentId == id), linkId, ct) is not { } link) return NotFound();
         await audit.WriteAsync("device.link", agent, $"{link.Title} gelöscht", ct);

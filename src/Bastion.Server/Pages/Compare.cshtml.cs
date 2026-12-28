@@ -25,8 +25,8 @@ public sealed class CompareModel(BastionDbContext db, UserAccess userAccess) : P
     public async Task<IActionResult> OnGetAsync(Guid? a, Guid? b, CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        if (!access.HasAny(Permissions.DevicesView)) return Forbid();
-        var visible = UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView).Where(d => d.RemovalRequestedUtc == null);
+        if (!access.HasAny(Permissions.DevicesViewCompare)) return Forbid();
+        var visible = UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesViewCompare).Where(d => d.RemovalRequestedUtc == null);
         Devices = [.. (await visible.Select(d => new { d.Id, d.Hostname, d.OsPlatform, Customer = d.Site == null ? null : d.Site.Customer!.Name, Site = d.Site == null ? null : d.Site.Name }).ToListAsync(ct))
             .OrderBy(d => d.Hostname, StringComparer.CurrentCultureIgnoreCase).Select(d => new Device(d.Id, d.Hostname, d.OsPlatform, d.Customer, d.Site))];
         (A, B) = (Devices.FirstOrDefault(d => d.Id == a)?.Id, Devices.FirstOrDefault(d => d.Id == b)?.Id);
@@ -51,12 +51,14 @@ public sealed class CompareModel(BastionDbContext db, UserAccess userAccess) : P
             => !Both(permission) ? new(key, title, [], NoRight) : Gap(x, y) is { } gap ? new(key, title, [], gap) : new(key, title, rows(), null);
 
         var settings = DeviceCompare.Facts(a, b).ToList();
-        if (Both(Permissions.ServicesView))
+        // Bereiche, die der Benutzer an beiden Geräten sehen darf.
+        var areas = DeviceCompare.Areas.Where(x => Both(AreaRights.For(x.Kind))).ToList();
+        if (areas.Count > 0)
         {
-            var kinds = DeviceCompare.Areas.Select(x => x.Kind).ToArray();
+            var kinds = areas.Select(x => x.Kind).ToArray();
             var stored = await db.AgentSnapshots.AsNoTracking().Where(s => (s.AgentId == first || s.AgentId == second) && kinds.Contains(s.Kind)).Select(s => new { s.AgentId, s.Kind, s.DataJson }).ToListAsync(ct);
             string? Of(Guid id, string kind) => stored.FirstOrDefault(s => s.AgentId == id && s.Kind == kind)?.DataJson;
-            foreach (var area in DeviceCompare.Areas) settings.AddRange(DeviceCompare.Area(area, Of(first, area.Kind), Of(second, area.Kind)));
+            foreach (var area in areas) settings.AddRange(DeviceCompare.Area(area, Of(first, area.Kind), Of(second, area.Kind)));
         }
         return new(new(a.Id, a.Hostname, a.LastInventoryUtc), new(b.Id, b.Hostname, b.LastInventoryUtc),
         [

@@ -25,7 +25,7 @@
         try {
             const r = await fetch('?handler=' + handler, { method: 'POST', headers: { RequestVerificationToken: token(), ...(raw ? { 'Content-Type': 'application/octet-stream' } : {}) }, body: raw ? body : new URLSearchParams(body) });
             if (r.status === 413) return { ok: false, message: 'Die Datei ist zu groß.' };
-            return r.ok && !r.redirected ? await r.json() : { ok: false, message: r.status === 403 ? 'Dafür fehlt dir das Recht.' : `Fehler ${r.status}` };
+            return r.ok && !r.redirected ? await r.json() : { ok: false, message: r.status === 403 ? window.bastionDenied() : `Fehler ${r.status}` };
         } catch { return { ok: false, message: 'Keine Verbindung zum Server.' }; }
     }
     const say = r => window.bastionToast(r.message, r.ok ? 'ok' : 'error');
@@ -38,6 +38,7 @@
             el('td', null, el('span', 'badge ' + tone, text)), el('td', 'num', String(s.checks)), el('td', null, s.platforms || 'Alle'), el('td', 'nowrap', s.every, s.form?.own && el('div', 'muted fine', 'Eigene Standardwerte')),
             el('td', 'ck-acts', s.form && adjust(s, load)));
         tr.tabIndex = 0;
+        tr.dataset.rowDetails = '';
         tr.addEventListener('click', e => { if (!String(getSelection()) && !e.target.closest('button')) show(s.id); });
         tr.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target === tr) show(s.id); });
         return tr;
@@ -89,7 +90,8 @@
                 return r.ok;
             }),
         }));
-        b.dataset.tip = 'Standardwerte für neue Checks anpassen';
+        window.bastionNeed('settings.sensors', b);
+        b.dataset.tip = b.dataset.menu = 'Standardwerte für neue Checks anpassen';
         return b;
     }
     function starts(s) {

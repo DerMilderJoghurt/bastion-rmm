@@ -1,0 +1,33 @@
+@page "/certificates"
+@model CertificatesModel
+@{
+    ViewData["Title"] = "Zertifikate";
+}
+<div class="page-head cert-head">
+    <div>
+        <h1>Zertifikate</h1>
+        <p class="summary" data-cert-summary>Was auf deinen Geräten liegt, wer es benutzt und wann es abläuft. Bastion liest nur die öffentlichen Zertifikate, nie die privaten Schlüssel.</p>
+    </div>
+    <span class="cert-state"><span class="status" data-cert-state></span><button type="button" class="button secondary" data-need="@Permissions.ServicesViewCertificateslive" data-cert-refresh>Jetzt abfragen</button></span>
+</div>
+<section class="certs" data-certs data-fresh="own" data-checks="@(Model.CanChecks ? "1" : "")">
+    <div class="sv-tiles" data-cert-tiles></div>
+    <section class="card dev-filters"><div class="dev-row">
+        <label class="dev-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg><input type="search" placeholder="Name, Gerät, Aussteller oder Fingerabdruck …" aria-label="Name, Gerät, Aussteller oder Fingerabdruck" data-cert-search data-no-draft data-no-dirty /></label>
+        <label class="dev-field">Kunde <select class="select" data-pick data-cert-customer data-no-dirty><option value="">Alle Kunden</option></select></label>
+        <label class="dev-field">Geräte <select class="select" data-cert-devices data-no-dirty><option value="">Server</option><option value="all">Server und PCs</option></select></label>
+        <label class="dev-field">Benutzt von <select class="select" data-pick data-cert-use data-no-dirty><option value="">Allem</option></select></label>
+        <label class="dev-field">Zeigen <select class="select" data-cert-show data-no-dirty><option value="">Nur benutzte</option><option value="all">Auch unbenutzte</option><option value="hidden">Ausgeblendete</option></select></label>
+        <span class="remote-spacer"></span>
+        <button type="button" class="button secondary" data-cert-rules>Warnungen …</button>
+        <button type="button" class="icon-button" data-need="@Permissions.DevicesViewExport" data-cert-csv data-tip="Als CSV speichern" aria-label="Als CSV speichern"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14" /></svg></button>
+    </div></section>
+    <p class="notice info-box" data-cert-note hidden></p>
+    <section class="card sv-list"><div class="table-scroll"><table class="devices live-table sv-table cert-table" data-cols="certificates">
+        <thead><tr><th class="sel"></th><th>Zertifikat</th><th>Gerät</th><th>Benutzt von</th><th>Stand</th><th>Läuft ab</th><th class="live-actions" aria-label="Aktionen" data-filter="off"></th></tr></thead>
+        <tbody></tbody>
+    </table></div></section>
+</section>
+@Html.AntiForgeryToken()
+<script type="application/json" id="cert-data">@Html.Raw(Texts.Json(Model.Data))</script>
+<script src="~/js/certificates.js" asp-append-version="true"></script>

@@ -11,6 +11,9 @@
         values: [[1, 'Werte', 'Wert']],
         attempts: [[1, 'Fehlversuche', 'Fehlversuch']],
         megabytes: [[1, 'MB', 'MB']],
+        gigabytes: [[1, 'GB', 'GB']],
+        devices: [[1, 'Geräte', 'Gerät']],
+        versions: [[1, 'Versionen', 'Version']],
     };
     const known = new WeakSet();
 

@@ -30,7 +30,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Infra
         if (InfraSection.Find(section) is not { } found) return NotFound();
         if (!found.Allowed(access)) return Forbid();
         Section = found;
-        CanSeeUnassigned = access.HasGlobal(Permissions.DevicesView) && access.HasGlobal(found.Permission);
+        CanSeeUnassigned = access.HasGlobal(Permissions.DevicesViewInventory) && access.HasGlobal(found.Permission);
         var customers = await InfraDevices.Query(db, access, found, new()).Where(a => a.Site != null)
             .Select(a => new { a.Site!.CustomerId, a.Site.Customer!.Name, a.Site.Customer.Tags }).ToListAsync(ct);
         Customers = customers.DistinctBy(c => c.CustomerId).OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase).Select(c => (c.CustomerId, c.Name)).ToList();
@@ -96,7 +96,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Infra
     {
         var access = await userAccess.GetAsync(ct);
         var agent = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView).Include(a => a.Site!.Customer).FirstOrDefaultAsync(a => a.Id == id, ct);
-        return (agent, access.Has(Permissions.AdminPasswordsView, agent?.Site?.CustomerId), access.Has(Permissions.AdminPasswordsRotate, agent?.Site?.CustomerId));
+        return (agent, access.Has(Permissions.AdminPasswordsViewCurrent, agent?.Site?.CustomerId), access.Has(Permissions.AdminPasswordsRotateChange, agent?.Site?.CustomerId));
     }
 
     public async Task<IActionResult> OnGetPasswordStateAsync(Guid id, [FromServices] PasswordRules rules, [FromServices] AgentConnectionTracker tracker, [FromServices] Bastion.Server.Assignments.ScheduleZones zones, CancellationToken ct)

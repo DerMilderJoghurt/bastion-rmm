@@ -164,7 +164,7 @@ else if (Model.Required == "2fa")
                 <select asp-for="PageSize" class="select" data-standard="@PageSizes.Default">@foreach (var n in PageSizes.All) { <option value="@n">@n</option> }</select></label>
             <label class="limit-row"><span><strong>Höhe der Tabellen</strong><span class="explain">„Bis zum Bildschirmrand“: Die Liste scrollt in sich. „Volle Länge“: Es stehen so viele Einträge untereinander, wie du bei „Einträge pro Seite“ wählst, und die ganze Seite scrollt. Die Spaltenköpfe bleiben in beiden Fällen sichtbar.</span></span>
                 <select asp-for="LongTables" class="select" data-standard="false"><option value="false">Bis zum Bildschirmrand</option><option value="true">Volle Länge</option></select></label>
-            <label class="ui-switch"><span><strong>Reiter in einer Zeile</strong><span class="explain">Gilt bei Geräten und Kunden. Ist der Bildschirm für alle zu schmal, schiebst du die Zeile mit den Pfeilen zur Seite. Der offene Reiter ist immer zu sehen.</span><span class="muted fine">An: Alle Reiter stehen in einer Zeile. Aus: Was nicht passt, steht unter „Mehr“.</span></span>
+            <label class="ui-switch"><span><strong>Alle Reiter anzeigen</strong><span class="explain">Gilt bei Geräten und Kunden. Am Handy bleibt es bei einer Zeile, die du mit dem Finger oder den Pfeilen zur Seite schiebst. Der offene Reiter ist immer zu sehen.</span><span class="muted fine">An: Was nicht in eine Zeile passt, steht in einer zweiten. Aus: Es steht unter „Mehr“.</span></span>
                 <span class="asg-switch"><input asp-for="OneRowTabs" type="checkbox" role="switch" data-standard="1" /><span class="asg-switch-track"></span></span></label>
         </section>
         <section class="card set-sec">

@@ -1,0 +1,55 @@
+@page "/network-devices/{id:guid}/vmware"
+@model Bastion.Server.Pages.NetDevices.VmwareModel
+@using Bastion.Server.NetworkDevices
+@{
+    ViewData["Title"] = $"{Model.Device.Name}: VMware";
+    var d = Model.Device;
+    var link = Model.Link;
+    const string Globe = "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18";
+    Microsoft.AspNetCore.Html.IHtmlContent Ico(string path) => new Microsoft.AspNetCore.Html.HtmlString($"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{path}\" /></svg>");
+    var web = link.Acts.Contains("web");
+    // Eine Regel kann die Weboberfläche sperren, dann steht der Grund dabei.
+    var locked = link.Acts.FirstOrDefault(a => a.StartsWith("web=", StringComparison.Ordinal))?[4..];
+}
+<nav class="breadcrumb"><a href="/devices">Geräte</a> / <a href="/customers/@d.CustomerId">@Data(d.Customer?.Name)</a> / <a href="/network-devices/@d.Id">@Data(d.Name)</a> / <span>VMware</span></nav>
+<div class="page-head">
+    <div>
+        <h1>@Data(d.Name) <span class="status @(d.Online == false ? "offline" : Model.Online ? "online" : "unknown")" data-tip="@(Model.Online ? "Ob das Gerät auf die letzte Abfrage geantwortet hat." : Model.Away)">@(d.Online == false ? "Nicht erreichbar" : Model.Online ? "Erreichbar" : "Nicht bekannt")</span></h1>
+        <p class="summary">@if (Model.Summary.Length > 0) { <span translate="no">@Model.Summary</span> <span>·</span> } <span class="mono">@d.Host</span></p>
+    </div>
+    <div class="head-actions">
+        @if (web) { <button type="button" class="button" data-vmware-web disabled="@(!link.MonitorOnline || locked is not null)" data-tip="@(locked ?? (link.MonitorOnline ? null : Model.Away))">@Ico(Globe) Weboberfläche öffnen</button> }
+        <details class="menu">
+            <summary class="button secondary icon-only" aria-label="Weitere Aktionen" data-tip="Weitere Aktionen">@Ico("M5 12h.01M12 12h.01M19 12h.01")</summary>
+            <div class="menu-list right">
+                <a class="menu-item" href="/network-devices/@d.Id">@Ico("M6 3h9l4 4v14H6zM14 3v5h5") Seite des Geräts</a>
+                @if (Model.CanChecks) { <button type="button" class="menu-item" data-vmware-report>@Ico("M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4") In Bastion melden …</button> }
+                @if (Model.CanEdit) { <button type="button" class="menu-item" data-need="@Permissions.DevicesEditNetlogin" data-network-device="@Texts.JsonExact(new { id = d.Id })">@Ico("M4 20h4L19 9l-4-4L4 16z") Verbindung ändern …</button> }
+            </div>
+        </details>
+    </div>
+</div>
+@if (Model.Certificate) { <div class="notice error-box"><strong>Anderes Zertifikat.</strong> Das Gerät weist sich anders aus als bisher, darum meldet sich Bastion dort nicht mehr an. Auf der <a href="/network-devices/@d.Id">Seite des Geräts</a> kannst du das neue annehmen.</div> }
+else if (d.Problem is { } problem) { <div class="notice warn-box"><strong>Letzte Abfrage:</strong> @problem</div> }
+
+<div class="service-pane" data-service="vmware" data-base="/network-devices/@d.Id/vmware" data-id="@d.Id" data-name="@d.Name" data-computer="@d.Name" data-platform="network" data-online="@(Model.Online ? "1" : "0")" data-can-system=""
+     data-offline="@(d.Monitor is { } m ? $"Dafür muss „{m.Hostname}“ online sein" : "Dafür fehlt ein Gerät, das dieses hier überwacht")" data-away="Bastion kann dieses Gerät gerade nicht fragen."
+     data-link="@Texts.Json(link)" data-report="@(Model.CanChecks ? "1" : null)" data-report-edit="@(Model.CanEditChecks ? "1" : null)" data-edit="@(Model.CanEdit ? "1" : null)">
+    @Html.AntiForgeryToken()
+    <script type="application/json" data-service-def>@Html.Raw(Model.Definition)</script>
+    <div class="sv-bar-row sv-page-bar">
+        <select class="select" data-service-instance aria-label="Instanz" hidden></select>
+        <nav class="tabs sv-tabs" aria-label="VMware" data-service-tabs></nav>
+    </div>
+    <div class="sv-head">
+        <span data-service-state></span>
+        <span class="remote-spacer"></span>
+        <span class="status" data-live-state>Lade …</span>
+        <span class="sv-tools" data-service-tools></span>
+        <button type="button" class="button secondary small" data-live-refresh disabled="@(!Model.Online)">@Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5") Live abfragen</button>
+    </div>
+    <div class="sv-body" data-service-body></div>
+</div>
+<script src="~/js/area-actions.js" asp-append-version="true"></script>
+<script src="~/js/vmware.js" asp-append-version="true"></script>
+<script src="~/js/server-service.js" asp-append-version="true"></script>

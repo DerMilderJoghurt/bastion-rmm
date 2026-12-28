@@ -152,7 +152,7 @@
     area.addEventListener('click', async e => {
         const act = e.target.closest('[data-rule-do]'), add = e.target.closest('[data-add-check]'), check = e.target.closest('[data-check-do]');
         if (add) return addCheck(add.closest('[data-rule]').dataset.rule || null);
-        if (check && !check.disabled) return check.dataset.checkDo === 'edit' ? editCheck(checkOf(check)) : checkMenu(checkOf(check), check);
+        if (check && !check.disabled) return check.dataset.checkDo === 'edit' ? editCheck(checkOf(check)) : checkMenu(checkOf(check), check.getBoundingClientRect().right - 250, check.getBoundingClientRect().bottom + 4);
         if (!act || act.disabled) return;
         const what = act.dataset.ruleDo, b = blocks.find(x => x.id === act.closest('[data-rule]').dataset.rule), i = blocks.indexOf(b);
         if (what === 'fold') { if (!closed.delete(b.id)) closed.add(b.id); render(); area.querySelector(`[data-rule="${b.id}"] [data-rule-do="fold"]`).focus(); return; }
@@ -172,6 +172,12 @@
         } else if (what === 'up' || what === 'down') { blocks.splice(i, 1); blocks.splice(i + (what === 'up' ? -1 : 1), 0, b); }
         else if (what === 'until') { untilDialog(b); return; }
         render(); changed();
+    });
+    // Rechtsklick auf einen Check: dasselbe Menü wie hinter „…“ (ab 0.106.0).
+    if (canEdit) area.addEventListener('contextmenu', e => {
+        const row = e.target.closest('[data-check]');
+        if (!row || e.shiftKey) return;
+        e.preventDefault(); checkMenu(checkOf(row), e.clientX, e.clientY);
     });
     sortable(order => { blocks.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)); render(); changed(); });
     bastionFresh.each('[data-cp-add]', btn => btn.addEventListener('click', () => {
@@ -209,10 +215,10 @@
             save: async v => { const r = await sealed(v); if (!r.ok) return r; Object.assign(c, r.values, { id: c.id, branch: c.branch, enabled: c.enabled, rollout: c.rollout }); render(); changed(); return { ok: true }; },
         });
     }
-    function checkMenu(c, at) {
-        const item = window.bastionMenu.item, box = at.getBoundingClientRect(), mine = inBlock(c.branch || null), i = mine.indexOf(c);
+    function checkMenu(c, x, y) {
+        const item = window.bastionMenu.item, mine = inBlock(c.branch || null), i = mine.indexOf(c);
         const places = [null, ...blocks.map(b => b.id), ...(other ? [other] : [])].filter(id => id !== (c.branch || null));
-        window.bastionMenu(box.right - 250, box.bottom + 4, c.name, [
+        window.bastionMenu(x, y, c.name, [
             (sensors.some(s => s.id === c.sensor) ? item('edit', I.edit, 'Bearbeiten') : '') + item('copy', I.copy, 'Duplizieren') + (i > 0 ? item('up', Paths.up, 'Nach oben') : '') + (i < mine.length - 1 ? item('down', Paths.down, 'Nach unten') : ''),
             places.map(id => item('to:' + (id || ''), Paths.move, `Verschieben nach „${labelOf(id)}“`)).join(''),
             item('delete', I.trash, 'Löschen', '', 'danger'),

@@ -5,7 +5,7 @@
     if (!root) return;
     const kind = root.dataset.admin, base = root.dataset.base, os = root.dataset.os;
         // Offline zeigt der Reiter den gespeicherten Stand, Änderungen gehen dann nicht.
-    const can = { password: root.dataset.canPassword === '1', manage: root.dataset.canManage === '1', install: root.dataset.canInstall === '1' };
+    const can = { password: root.dataset.canPassword === '1', manage: root.dataset.canManage === '1', install: root.dataset.canInstall === '1' }, may = right => window.bastionMay('localusers.' + right);
     // „Benutzer“ und „Gruppen“ (ab 0.70.2). Die Ansicht steht in der Adresse, damit Links und Neuladen sie treffen.
     window.bastionUserView = view => {
         root.querySelectorAll('[data-ug-view]').forEach(v => { v.hidden = v.dataset.ugView !== view; });
@@ -28,12 +28,12 @@
     const fmtBytes = n => !n ? '—' : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : n < 1073741824 ? `${(n / 1048576).toFixed(1).replace('.', bastionLang.comma)} MB` : `${(n / 1073741824).toFixed(1).replace('.', bastionLang.comma)} GB`;
     async function get(handler, refresh = false) {
         const res = await fetch(`${base}?handler=${handler}${refresh ? '&refresh=1' : ''}`, { headers: { Accept: 'application/json' } });
-        if (!res.ok) throw new Error(res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}`);
+        if (!res.ok) throw new Error(res.status === 403 ? window.bastionDenied() : `Fehler ${res.status}`);
         return res.json();
     }
     async function post(handler, params) {
         const res = await fetch(`${base}?handler=${handler}`, { method: 'POST', headers: { Accept: 'application/json', RequestVerificationToken: token }, body: new URLSearchParams(params) });
-        if (!res.ok) return { ok: false, message: res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
+        if (!res.ok) return { ok: false, message: res.status === 403 ? window.bastionDenied() : `Fehler ${res.status}` };
         return res.json();
     }
     // Oben rechts; in offenen Dialogen bleibt die Meldung im Dialog (Dialoge liegen über allem).
@@ -93,11 +93,11 @@
             const act = el('td', 'live-actions');
             const pve = u.source === 'pve';
             if (!managed) {
-                if (can.password && (!pve || u.name.endsWith('@pve'))) act.append(iconButton('Kennwort zurücksetzen', Icons.key, () => openDialog('password', u)));
-                if (mode === 'ad' && can.password && u.locked) act.append(iconButton('Entsperren', Icons.unlock, () => userOp(u, 'unlock')));
-                if (mode === 'local' && can.manage && !pve && !(u.builtIn && os !== 'windows'))
+                if (can.password && may('password.reset') && (!pve || u.name.endsWith('@pve'))) act.append(iconButton('Kennwort zurücksetzen', Icons.key, () => openDialog('password', u)));
+                if (mode === 'ad' && can.password && may('password.unlock') && u.locked) act.append(iconButton('Entsperren', Icons.unlock, () => userOp(u, 'unlock')));
+                if (mode === 'local' && can.manage && may('manage.admin') && !pve && !(u.builtIn && os !== 'windows'))
                     act.append(iconButton(u.admin ? 'Admin-Rechte entziehen' : 'Admin-Rechte geben', Icons.crown, () => userOp(u, 'admin', { admin: u.admin ? 'false' : 'true' }), u.admin ? 'on' : ''));
-                if ((can.manage || (mode === 'ad' && can.password)) && !(pve && u.builtIn))
+                if (can.manage && may('manage.switch') && !(pve && u.builtIn))
                     act.append(u.enabled ? iconButton('Deaktivieren', Icons.stop, () => userOp(u, 'disable'), 'danger') : iconButton('Aktivieren', Icons.start, () => userOp(u, 'enable')));
                 if (deletable(u)) act.append(iconButton('Löschen', Icons.trash, () => userOp(u, 'delete'), 'danger'));
             }
@@ -113,7 +113,7 @@
         return name === u.name.toLowerCase() && (mode === 'ad' || !domain || domain === (root.dataset.computer || '').toLowerCase());
     });
     if (kind === 'users') document.addEventListener('bastion:sessions', () => { if (users.length) renderUsers(); });
-    const deletable = u => mode === 'local' && can.manage && !u.builtIn && !isManaged(u);
+    const deletable = u => mode === 'local' && can.manage && may('manage.delete') && !u.builtIn && !isManaged(u);
     // Dieses Konto verwaltet Bastion. Ein Kennwort von Hand würde beim nächsten Wechsel ohnehin überschrieben.
     const isManaged = u => mode === 'local' && window.bastionAdminAccount && u.name.toLowerCase() === window.bastionAdminAccount.toLowerCase();
     const bulk = kind === 'users' && window.bastionBulk(rows.closest('table'), {
@@ -236,7 +236,7 @@
             mode = r.data.mode; users = r.data.users;
             root.querySelectorAll('[data-ad-only]').forEach(e => e.hidden = mode !== 'ad');
             const create = $('[data-user-create]');
-            if (create) create.hidden = mode !== 'local' || !can.manage;
+            if (create) create.hidden = mode !== 'local' || !can.manage || !may('manage.create');
             $('[data-users-hint]').textContent = mode === 'ad'
                 ? `Domänencontroller: Benutzer der Domäne ${r.data.domain || ''}. Kennwörter zurücksetzen, Konten entsperren, aktivieren und deaktivieren.`
                 : os === 'windows' ? 'Lokale Benutzer des Geräts.' : (users.some(u => u.source === 'pve') ? 'root und Benutzer des Geräts mit UID ab 1000 (übrige Systemkonten ausgeblendet) sowie die Benutzer der Proxmox-Oberfläche.' : 'root und Benutzer des Geräts mit UID ab 1000 (übrige Systemkonten ausgeblendet).');
@@ -408,7 +408,7 @@
     const askQuit = (text, value, one, skip, items) => window.bastionChoose(text, { value, items, ok: 'Installieren', legend: one ? 'Wenn das Programm geöffnet ist' : 'Wenn Programme geöffnet sind', choices: QuitChoices(one, skip) });
     const Skipped = 'Bei Übernahmen bleibt ein geöffnetes Programm unverändert und steht danach unter „Fehlgeschlagen“.';
 
-    const allowed = x => x.action === 'restart' ? root.dataset.canRestart === '1' : x.action === 'takeover' ? root.dataset.canSoftware === '1' : can.install;
+    const allowed = x => x.action === 'restart' ? root.dataset.canRestart === '1' : x.action === 'takeover' ? root.dataset.canSoftware === '1' && window.bastionMay('software.install.source') : can.install;
     /** Warum sich eine Zeile nicht auswählen lässt; leer = sie lässt sich auswählen. */
     function unselectable(x) {
         if (!x.action) return x.note || 'Bastion kann diesen Eintrag nur anzeigen.';

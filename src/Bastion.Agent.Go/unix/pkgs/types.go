@@ -6,6 +6,7 @@ package pkgs
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -159,6 +160,8 @@ type Command struct {
 	Args []string
 	Tool string
 	Env  map[string]string
+	// Extra sind die weiteren Parameter aus dem Auftrag. Sie stehen auch in Args, Display nennt sie nicht.
+	Extra []string
 	// do läuft statt des Programms, wenn das nur anstößt und jemand anderes die Arbeit macht.
 	do func(ctx context.Context, write func(string)) (int, string)
 }
@@ -166,11 +169,19 @@ type Command struct {
 // Display ist die Kurzform für die erste Zeile der Ausgabe.
 func (c Command) Display() string {
 	parts := []string{c.Tool}
+	hidden := slices.Clone(c.Extra)
 	for _, a := range c.Args {
+		if i := slices.Index(hidden, a); i >= 0 {
+			hidden = slices.Delete(hidden, i, i+1)
+			continue
+		}
 		if strings.Contains(a, " ") {
 			a = `"` + a + `"`
 		}
 		parts = append(parts, a)
+	}
+	if len(c.Extra) > 0 {
+		parts = append(parts, "…")
 	}
 	return strings.Join(parts, " ")
 }

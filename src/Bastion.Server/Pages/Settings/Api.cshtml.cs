@@ -12,7 +12,10 @@ using Microsoft.Extensions.Options;
 namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Adressen der API und die API-Keys (ab 0.93.0).</summary>
-[RequirePermission(Permissions.ApiManage, global: true)]
+[RequirePermission(Permissions.Any.ApiManage, global: true, Change = Permissions.ApiManageKeys)]
+[HandlerPermission(Permissions.ApiManageKeysRevoke, "Revoke", "Delete")]
+[HandlerPermission(Permissions.ApiManageMcp, "Programs", "Direct")]
+[HandlerPermission(Permissions.ApiManageMcpManage, "Rename", "Disconnect")]
 public sealed class ApiModel(BastionDbContext db, ApiKeys keys, McpConnections connections, McpRules rules, UserAccess access, UserService users, WebAuthn webAuthn, LanguageStore languages, AuditLog audit, TimeProvider time, IOptions<BastionOptions> options) : PageModel
 {
     /// <param name="Mine">Der Benutzer hat alle Rechte der Rolle. Nur dann darf er den Key ändern oder ansehen.</param>
@@ -39,16 +42,21 @@ public sealed class ApiModel(BastionDbContext db, ApiKeys keys, McpConnections c
 
     public Task OnGetAsync(CancellationToken ct) => LoadAsync(rules.Current, ct);
 
+    public bool SeesKeys { get; private set; }
+    public bool SeesPrograms { get; private set; }
+
     private async Task LoadAsync(McpRules.Values joining, CancellationToken ct)
     {
         Joining = joining;
-        Programs = await connections.ListAsync(ct);
+        var mayI = await access.GetAsync(ct);
+        (SeesKeys, SeesPrograms) = (mayI.HasGlobal(Permissions.ApiManageKeysView), mayI.HasGlobal(Permissions.ApiManageMcpView));
+        if (SeesPrograms) Programs = await connections.ListAsync(ct);
         Response.Headers.CacheControl = "no-store";
         var server = PublicServerUrl.Resolve(options, Request).Url;
         (Address, McpAddress) = (server + ApiEndpoints.Base, server + McpServer.Path);
         Roles = await keys.RolesAsync(ct);
         var mine = Roles.Select(r => r.Id).ToHashSet();
-        Rows = [.. (await keys.ListAsync(ct)).Select(k => new Row(k, mine.Contains(k.RoleId)))];
+        if (SeesKeys) Rows = [.. (await keys.ListAsync(ct)).Select(k => new Row(k, mine.Contains(k.RoleId)))];
         if (await MeAsync(ct) is { } me) (HasTotp, HasPasskey) = (me.TotpEnabled, me.Passkeys.Count > 0);
     }
 

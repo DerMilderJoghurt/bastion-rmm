@@ -1,3 +1,7 @@
+using Bastion.Server.ServerRoles;
+using Bastion.Server.ServerRoles.Services;
+using Bastion.Shared.Contracts;
+
 namespace Bastion.Server.Users;
 
 /// <summary>Anzeigenamen und Arten der protokollierten Aktionen (Activity Feed).</summary>
@@ -219,6 +223,10 @@ public static class AuditActions
         ["service.restart"] = "Dienst neu gestartet",
         ["service.delete"] = "Dienst gelöscht",
         ["service.restore"] = "Gelöschter Dienst wiederhergestellt",
+        ["certificate.delete"] = "Zertifikat vom Gerät gelöscht",
+        ["certificate.hide"] = "Zertifikat ausgeblendet",
+        ["certificate.show"] = "Zertifikat wieder eingeblendet",
+        ["certificate.rules"] = "Warnschwellen für Zertifikate geändert",
         ["share.save"] = "Freigabe gespeichert",
         ["share.delete"] = "Freigabe entfernt",
         ["share.restore"] = "Freigabe oder Rechte wiederhergestellt",
@@ -228,8 +236,24 @@ public static class AuditActions
         ["cron.run"] = "Cronjob von Hand gestartet",
         ["profile.delete"] = "Benutzerprofil gelöscht",
         ["backup.start"] = "Datensicherung von Hand gestartet",
+        ["backup.stop"] = "Datensicherung abgebrochen",
+        ["backup.prune"] = "Alte Sicherungen aufgeräumt",
+        ["backup.login"] = "Anmeldung für ein Backup-Programm geändert",
+        ["backup.exempt"] = "Server braucht kein Backup",
         ["defender.exclude"] = "Defender-Ausnahme angelegt",
         ["defender.unexclude"] = "Defender-Ausnahme entfernt",
+        ["defender.rule"] = "Vorgaben für Windows Defender geändert",
+        ["defender.apply"] = "Windows Defender eingestellt",
+        ["defender.pause"] = "Echtzeitschutz auf Zeit ausgeschaltet",
+        ["defender.resume"] = "Echtzeitschutz wieder eingeschaltet",
+        ["defender.remove"] = "Offene Funde entfernt",
+        ["defender.restore"] = "Datei aus der Quarantäne geholt",
+        ["defender.allow"] = "Fund zugelassen",
+        ["defender.unallow"] = "Fund nicht mehr zugelassen",
+        ["antivirus.scan"] = "Virenprüfung gestartet",
+        ["antivirus.update"] = "Virendefinitionen aktualisiert",
+        ["antivirus.cancel"] = "Virenprüfung abgebrochen",
+        ["antivirus.offline"] = "Virenprüfung beim Neustart gestartet",
         ["backup.space"] = "Platzwarnungen des Veeam Agent geändert",
         ["defaults.save"] = "Standardprogramme vorgegeben",
         ["power.save"] = "Energieeinstellungen geändert",
@@ -249,6 +273,30 @@ public static class AuditActions
         ["localuser.disable"] = "Benutzer am Gerät deaktiviert",
         ["localuser.unlock"] = "Benutzer am Gerät entsperrt",
         ["localuser.delete"] = "Benutzer am Gerät gelöscht",
+        ["ad.unlock"] = "Domänenkonto entsperrt",
+        ["ad.password"] = "Kennwort in der Domäne zurückgesetzt",
+        ["ad.mustchange"] = "Kennwortwechsel in der Domäne verlangt",
+        ["ad.enable"] = "Domänenkonto aktiviert",
+        ["ad.disable"] = "Domänenkonto deaktiviert",
+        ["ad.create"] = "Im Active Directory angelegt",
+        ["ad.edit"] = "Im Active Directory geändert",
+        ["ad.rename"] = "Im Active Directory umbenannt",
+        ["ad.move"] = "Im Active Directory verschoben",
+        ["ad.join"] = "In Domänengruppe aufgenommen",
+        ["ad.quit"] = "Aus Domänengruppe entfernt",
+        ["ad.leave"] = "Mitarbeiter ausgeschieden",
+        ["ad.sync"] = "Domänencontroller abgeglichen",
+        ["ad.delete"] = "Im Active Directory gelöscht",
+        ["ad.restore"] = "Aus dem AD-Papierkorb wiederhergestellt",
+        ["ad.rule"] = "Kennwortregel der Domäne gespeichert",
+        ["ad.ruledelete"] = "Kennwortregel der Domäne gelöscht",
+        ["ad.roles"] = "Betriebsmasterrollen verschoben",
+        ["ad.bin"] = "AD-Papierkorb eingeschaltet",
+        ["ad.gpo.refresh"] = "Gruppenrichtlinien neu geladen",
+        ["entra.sync"] = "Entra-Abgleich gestartet",
+        ["entra.stop"] = "Entra-Abgleich abgebrochen",
+        ["entra.on"] = "Entra-Abgleich eingeschaltet",
+        ["entra.off"] = "Entra-Abgleich angehalten",
         ["updates.scan"] = "Nach Updates gesucht",
         ["updates.install"] = "Updates installiert",
         ["updates.plan"] = "Updates eingeplant",
@@ -258,9 +306,51 @@ public static class AuditActions
         ["patch.policy.toggle"] = "Patch-Richtlinie ein- oder ausgeschaltet",
         ["patch.policy.resume"] = "Pause der Patch-Richtlinie beendet",
         ["patch.policy.delete"] = "Patch-Richtlinie gelöscht",
+        ["package.install"] = "Programmpaket direkt installiert",
+        ["package.cancel"] = "Installation eines Programmpakets abgesagt",
+        ["package.config.save"] = "Paket-Konfiguration gespeichert",
+        ["package.config.toggle"] = "Paket-Konfiguration ein- oder ausgeschaltet",
+        ["package.config.delete"] = "Paket-Konfiguration gelöscht",
+        ["package.exception.save"] = "Ausnahme für ein Programmpaket gespeichert",
+        ["package.exception.delete"] = "Ausnahme für ein Programmpaket gelöscht",
+        ["package.catalog.refresh"] = "Paketkatalog aktualisiert",
+        ["package.catalog.plan"] = "Abruf der Paketkataloge geändert",
+        ["package.own.create"] = "Eigenes Paket angelegt",
+        ["package.own.version"] = "Neue Version eines eigenen Pakets hochgeladen",
+        ["package.own.edit"] = "Eigenes Paket geändert",
+        ["package.own.release"] = "Eigenes Paket freigegeben",
+        ["package.own.withdraw"] = "Freigabe eines eigenen Pakets zurückgenommen",
+        ["package.own.test"] = "Testlauf eines eigenen Pakets gestartet",
+        ["package.own.install"] = "Eigenes Paket installiert",
+        ["package.own.update"] = "Eigenes Paket aktualisiert",
+        ["package.own.uninstall"] = "Eigenes Paket deinstalliert",
+        ["package.own.delete"] = "Eigenes Paket gelöscht",
+        ["package.own.keep"] = "Alte Versionen eines eigenen Pakets: Regel geändert",
+        ["package.own.version.delete"] = "Version eines eigenen Pakets gelöscht",
+        ["package.store.create"] = "Speicherort für Pakete angelegt",
+        ["package.store.edit"] = "Speicherort für Pakete geändert",
+        ["package.store.test"] = "Speicherort für Pakete getestet",
+        ["package.store.standard"] = "Standard-Speicherort für Pakete geändert",
+        ["package.store.delete"] = "Speicherort für Pakete gelöscht",
+        ["package.store.move"] = "Umzug von Paketen gestartet",
+        ["package.store.stop"] = "Umzug von Paketen angehalten",
+        ["package.store.limits"] = "Grenzen für eigene Pakete geändert",
         ["patch.block.save"] = "Sperr-Regel für Updates gespeichert",
         ["patch.block.toggle"] = "Sperr-Regel für Updates ein- oder ausgeschaltet",
         ["patch.block.delete"] = "Sperr-Regel für Updates gelöscht",
+        ["job.save"] = "Job gespeichert",
+        ["job.toggle"] = "Job ein- oder ausgeschaltet",
+        ["job.delete"] = "Job gelöscht",
+        ["job.empty"] = "Job hat kein Gerät mehr",
+        ["job.run"] = "Job von Hand gestartet",
+        ["job.cancel"] = "Job abgebrochen",
+        ["job.done"] = "Job ausgeführt",
+        ["job.failed"] = "Job fehlgeschlagen",
+        ["job.ack"] = "Fehler eines Jobs als erledigt markiert",
+        ["job.confirmed"] = "Alarm eines Jobs bestätigt",
+        ["job.snooze"] = "Alarm eines Jobs zurückgestellt",
+        ["job.reopen"] = "Alarm eines Jobs wieder geöffnet",
+        ["settings.jobs"] = "Einstellungen für Jobs geändert",
         ["patch.category"] = "Update-Kategorie geändert",
         ["updates.extra"] = "Weitere Update-Quelle verwendet",
         ["install.token.revoke"] = "Installations-Token widerrufen",
@@ -539,6 +629,13 @@ public static class AuditActions
         ["access.denied"] = "Zugriff verweigert",
     };
 
+    // Aktionen an Serverrollen heißen wie in ihrer Beschreibung (ab 0.105.0).
+    static AuditActions()
+    {
+        foreach (var service in ServerServices.All.Concat(ServerServices.Remote))
+            foreach (var op in service.AllOps.Where(o => !o.Query || o.Noted)) Names[ServiceOrders.Audit(service, op)] = service.Name(op);
+    }
+
     public static string Describe(string action) => Names.GetValueOrDefault(action, action);
     /// <summary>Alle Aktionen nach ihrem Namen sortiert, für die Spalte „Aktion“.</summary>
     public static List<string> ByLabel => [.. Names.OrderBy(n => n.Value, StringComparer.CurrentCultureIgnoreCase).Select(n => n.Key)];
@@ -561,8 +658,10 @@ public static class AuditActions
         "mcp" => "mcp",
         "netdevice" => "network",
         "access" => action == "access.denied" ? "page" : "settings",
+        "certificate" => action == "certificate.rules" ? "settings" : "device",
         "system" or "errors" or "settings" or "agentversion" or "extension" or "packages" or "sensor" => "settings",
         "checkpackage" => "checkpackage",
+        "job" => "job",
         "aicommand" => "aicommand",
         _ => "device",
     };
@@ -570,7 +669,7 @@ public static class AuditActions
     public static readonly (string Key, string Label)[] Types =
     [
         ("device", "Gerät"), ("network", "Netzwerkgerät"), ("customer", "Kunde"), ("site", "Standort"), ("user", "Benutzer"), ("role", "Rolle"),
-        ("assignment", "Zuweisung"), ("customfield", "Eigenes Feld"), ("checkpackage", "Check-Paket"), ("aicommand", "KI-Befehl"), ("token", "Token"), ("apikey", "API-Key"), ("mcp", "KI-Programm"), ("page", "Seite"), ("settings", "Einstellungen"),
+        ("assignment", "Zuweisung"), ("customfield", "Eigenes Feld"), ("checkpackage", "Check-Paket"), ("job", "Job"), ("aicommand", "KI-Befehl"), ("token", "Token"), ("apikey", "API-Key"), ("mcp", "KI-Programm"), ("page", "Seite"), ("settings", "Einstellungen"),
     ];
 
     public static string TypeLabel(string type) => Types.FirstOrDefault(t => t.Key == type).Label ?? type;
@@ -579,7 +678,7 @@ public static class AuditActions
     public static string? DeviceTab(string action) => Area(action) is { } area && !NoTab.Contains(area) ? area : null;
 
     /// <summary>Bereich, zu dem die Aktion gehört („Kontext“). Die meisten sind zugleich ein Reiter am Gerät.</summary>
-    public static string? Area(string action) => action.IndexOf('.') is > 0 and var dot ? TabPrefixes.FirstOrDefault(p => p.Prefix == action[..dot]).Tab : null;
+    public static string? Area(string action) => ServiceOrders.OfAudit(action) is { } role ? ServerRoleBook.TabOf(role.Service.Key) : action.IndexOf('.') is > 0 and var dot ? TabPrefixes.FirstOrDefault(p => p.Prefix == action[..dot]).Tab : null;
 
     /// <summary>Bereiche mit eigenem Fenster statt eines Reiters (ab 0.70.3).</summary>
     public static readonly string[] NoTab = ["remote", "background", "files", "shell", "events", "registry", "connect", "tunnel", "rustdesk", "chat", "commands"];
@@ -589,9 +688,9 @@ public static class AuditActions
     [
         ("check", "checks"), ("process", "processes"), ("service", "services"), ("autostart", "services"), ("firewall", "firewall"), ("software", "software"), ("apps", "software"), ("updates", "updates"),
         ("localuser", "users"), ("localgroup", "users"), ("adminpassword", "users"), ("adminaccount", "users"),
-        ("docker", "docker"), ("vuln", "vulnerabilities"), ("proxmox", "proxmox"), ("hyperv", "hyperv"), ("terminal", "sessions"), ("customfield", "custom"),
+        ("docker", "docker"), ("vuln", "vulnerabilities"), ("certificate", "system"), ("proxmox", "proxmox"), ("hyperv", "hyperv"), ("terminal", "sessions"), ("customfield", "custom"),
         ("remote", "remote"), ("background", "background"), ("files", "files"), ("shell", "shell"), ("events", "events"), ("registry", "registry"), ("connect", "connect"), ("tunnel", "tunnel"),
-        ("rustdesk", "rustdesk"), ("chat", "chat"), ("command", "commands"),
+        ("rustdesk", "rustdesk"), ("chat", "chat"), ("command", "commands"), ("job", "jobs"),
     ];
 
     public static string AreaLabel(string area) => area switch
@@ -599,7 +698,7 @@ public static class AuditActions
         "checks" => "Checks", "processes" => "Taskmanager", "services" => "Dienste", "firewall" => "Firewall", "software" => "Software", "updates" => "Updates", "users" => "Benutzer / Gruppen",
         "docker" => "Docker", "vulnerabilities" => "Schwachstellen", "proxmox" => "Proxmox", "hyperv" => "Hyper-V", "sessions" => "Terminalserver", "custom" => "Eigene Felder",
         "remote" => "Fernwartung", "background" => "Hintergrundmodus", "files" => "Dateien", "shell" => "Terminal", "events" => "Ereignisanzeige", "registry" => "Registrierung",
-        "connect" => "SSH, RDP, VPN", "tunnel" => "URL im Agentennetz", "rustdesk" => "RustDesk", "chat" => "Chat", "commands" => "KI-Befehle", _ => area,
+        "connect" => "SSH, RDP, VPN", "tunnel" => "URL im Agentennetz", "rustdesk" => "RustDesk", "chat" => "Chat", "commands" => "KI-Befehle", "jobs" => "Jobs", "system" => "System", _ => ServerRoleBook.Find(area)?.Title ?? area,
     };
 
     // ---- Schweregrad und Farbe (ab 0.70.3) ----
@@ -617,16 +716,17 @@ public static class AuditActions
         "login.recovery", "logout.revoke", "account.totp.disable", "account.passkey.remove", "login.delete", "access.block", "access.block.auto", "access.unblock", "settings.access", "settings.proxies", "settings.lockout", "settings.password", "settings.embed", "settings.address", "user.password", "user.rename", "user.2fa.rule", "settings.2fa", "user.2fa.reset", "user.delete", "user.role", "user.groups", "role.update", "role.delete",
         "group.update", "group.members", "group.delete", "permissions", "bootstrap",
         "files.delete", "files.cleanuprun", "autostart.delete", "localgroup.add", "localgroup.remove", "localgroup.delete", "localgroup.drift", "localuser.password", "localuser.admin", "localuser.disable", "localuser.delete",
-        "registry.set", "registry.delete", "registry.createkey", "registry.rename", "process.kill", "service.stop", "service.restart", "service.starttype", "service.delete", "service.restore", "share.save", "share.delete", "share.restore", "printer.delete", "cron.delete", "profile.delete", "firewall.profile", "firewall.rule", "firewall.edit", "firewall.delete",
+        "ad.password", "ad.disable", "ad.join", "ad.quit", "ad.leave", "ad.delete", "ad.rule", "ad.ruledelete", "ad.roles", "ad.bin", "entra.stop", "entra.off",
+        "registry.set", "registry.delete", "registry.createkey", "registry.rename", "process.kill", "service.stop", "service.restart", "service.starttype", "service.delete", "service.restore", "share.save", "share.delete", "share.restore", "certificate.delete", "certificate.hide", "printer.delete", "cron.delete", "profile.delete", "firewall.profile", "firewall.rule", "firewall.edit", "firewall.delete",
         "software.uninstall", "apps.appuninstall", "device.computername", "device.remove", "device.uninstall", "device.uninstall.failed", "device.uninstalled", "device.remove.expired", "device.restart", "device.shutdown", "device.restart.missed",
         "device.bitlocker.reveal", "device.bitlocker.copy", "device.bitlocker.delete", "device.bitlocker.suspend", "device.bitlocker.decrypt", "customfield.reveal", "customfield.delete",
-        "adminpassword.view", "adminpassword.copy", "adminpassword.failed", "adminpassword.delete", "adminaccount.open", "adminaccount.offline", "rustdesk.password.view", "rustdesk.remove",
+        "adminpassword.view", "adminpassword.copy", "adminpassword.failed", "adminpassword.delete", "adminaccount.open", "adminaccount.offline", "rustdesk.password.view", "rustdesk.remove", "defender.pause", "defender.restore", "defender.allow", "defender.rule", "antivirus.offline",
         "remote.declined", "remote.blocked", "terminal.logoff", "hyperv.stop", "hyperv.restore", "hyperv.deletecheckpoint", "proxmox.stop", "proxmox.rollback", "proxmox.delsnapshot", "docker.stop",
         "vuln.ignore", "vuln.falsepositive", "assignment.delete", "customer.delete", "customer.delete.request", "site.delete", "site.delete.request", "site.token", "netdevice.remove", "netdevice.mikrotik.forget", "opnsense.restore", "install.token.revoke", "install.token.delete", "mcp.connect", "mcp.direct", "mcp.disconnect", "mcp.rename", "settings.mcp", "apikey.create", "apikey.revoke", "apikey.delete", "apikey.reveal", "apikey.failed",
-        "agent.update.failed", "agent.guard", "agent.guard.pause", "agentversion.withdraw", "agentversion.delete", "extension.remove", "packages.remove", "notice.unconfirmed", "check.delete", "check.purge", "check.off", "checkpackage.delete", "checkpackage.off", "aicommand.delete", "aicommand.release", "patch.policy.save", "patch.policy.toggle", "patch.policy.delete", "patch.block.delete", "updates.plan.expired", "command.change", "command.script", "sensor.withdraw", "sensor.delete",
+        "job.failed", "job.delete", "agent.update.failed", "agent.guard", "agent.guard.pause", "agentversion.withdraw", "agentversion.delete", "extension.remove", "packages.remove", "notice.unconfirmed", "check.delete", "check.purge", "check.off", "checkpackage.delete", "checkpackage.off", "aicommand.delete", "aicommand.release", "patch.policy.save", "patch.policy.toggle", "patch.policy.delete", "patch.block.delete", "package.config.save", "package.config.toggle", "package.config.delete", "package.exception.delete", "updates.plan.expired", "command.change", "command.script", "sensor.withdraw", "sensor.delete",
     ];
 
-    public static string Severity(string action, bool? success) => CriticalActions.Contains(action) ? Critical : success == false || WarningActions.Contains(action) ? Warning : Info;
+    public static string Severity(string action, bool? success) => CriticalActions.Contains(action) ? Critical : success == false || WarningActions.Contains(action) || ServiceOrders.OfAudit(action)?.Op.Danger == true ? Warning : Info;
 
     private static readonly string[] Secrets = ["device.bitlocker.reveal", "device.bitlocker.copy", "customfield.reveal", "adminpassword.view", "adminpassword.copy", "adminaccount.open", "adminaccount.offline", "rustdesk.password.view", "login.recovery", "apikey.reveal"];
 
@@ -642,7 +742,7 @@ public static class AuditActions
                 or "delsnapshot" or "drift" or "clear" or "unlink" or "cleanuprun" or "stop" or "shutdown" or "unconfirmed" or "block" => "r",
             "create" or "add" or "mkdir" or "login" or "register" or "return" or "setup" or "upload" or "enable" or "adopt" or "accepted" or "confirmed" or "release" or "checkpoint" or "snapshot" or "token"
                 or "createkey" or "import" or "duplicate" or "link" => "g",
-            "end" or "close" or "logout" or "auto" or "view" or "list" or "log" or "browse" or "search" or "done" or "cancel" or "appscan" or "closed" or "dismiss" or "reveal" => "s",
+            "end" or "close" or "logout" or "auto" or "view" or "list" or "log" or "browse" or "search" or "done" or "cancel" or "appscan" or "closed" or "dismiss" or "reveal" or "ack" or "snooze" => "s",
             "change" or "script" or "start" or "restart" or "restarting" or "run" or "install" or "sourceinstall" or "wingetinstall" or "brewinstall" or "flathubinstall" or "appinstall" or "appupgrade" or "appreinstall" or "scan" or "speedtest" or "inventory" or "wol" or "message"
                 or "console" or "ssh" or "rdp" or "device" or "network" or "open" or "connect" or "test" or "reboot" or "resume" or "pause" or "unpause" or "suspend" or "save" or "restore" or "rollback" or "logoff"
                 or "fix" or "scheduled" or "schedule" or "download" or "downloadzip" or "zip" or "copy" or "move" or "refresh" or "control" or "encrypt" or "decrypt" or "extra" or "now" or "fetch" or "takeover" or "updated" or "check" => "o",

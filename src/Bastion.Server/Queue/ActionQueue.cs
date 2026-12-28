@@ -18,7 +18,7 @@ namespace Bastion.Server.Queue;
 /// erteilt wurden, einen Neustart zuletzt. Vorher prüft es, ob das Recht dafür noch besteht und ob der Eintrag am Gerät noch der ist, den der
 /// Techniker gesehen hat. Der Eintrag im Activity Feed bekommt das Ergebnis nachgetragen.
 /// </summary>
-public sealed class ActionQueue(IServiceScopeFactory scopes, AgentConnectionTracker tracker, AgentActionService actions, Updates.InstallQueues installs, LocalGroupService groups, Notices.NoticeService notices, QueueSettings settings,
+public sealed class ActionQueue(IServiceScopeFactory scopes, AgentConnectionTracker tracker, AgentActionService actions, Updates.InstallQueues installs, LocalGroupService groups, Notices.NoticeService notices, Packages.PackageService packages, QueueSettings settings,
     IHubContext<AgentHub, IAgentHubClient> hub, IDataProtectionProvider dataProtection, IOptions<BastionOptions> options, TimeProvider time, ILogger<ActionQueue> logger) : BackgroundService
 {
     /// <summary>Kennung im Activity Feed, solange der Auftrag wartet.</summary>
@@ -199,6 +199,7 @@ public sealed class ActionQueue(IServiceScopeFactory scopes, AgentConnectionTrac
             if (await db.QueuedActions.Where(q => q.Id == row.Id && q.State == QueuedActionEntity.Waiting).ExecuteUpdateAsync(s => s.SetProperty(q => q.State, QueuedActionEntity.Running).SetProperty(q => q.StartedUtc, now), CancellationToken.None) == 0) continue;
             (row.State, row.StartedUtc) = (QueuedActionEntity.Running, now);
             var result = await RunAsync(db, agent, row, args);
+            await packages.RecordAsync(db, audit, id, row.Kind, args, row.UserName, result.JobId(), CancellationToken.None);
             if (!result.Ok && PackageTakeovers.IsLater(result.Message) && (row.Kind == AgentActions.UpdateAction || !tracker.IsConnected(id)))
             {
                 (row.State, row.Message) = (QueuedActionEntity.Waiting, Clip(result.Message, 1000));
@@ -230,6 +231,8 @@ public sealed class ActionQueue(IServiceScopeFactory scopes, AgentConnectionTrac
         if (result.Ok && row.Kind is AgentActions.FirewallAction or AgentActions.AutostartAction && QueueRules.SourceOf(row.Kind) is { } source && SnapshotStore.Normalize(source, result.Output) is { } json)
             await SnapshotStore.SaveAsync(db, agent.Id, source, json, time.GetUtcNow(), CancellationToken.None);
         if (result.Ok && row.Kind == AgentActions.SystemAction) await SystemOps.StoreAsync(db, agent.Id, args["area"], result.Output, time.GetUtcNow(), CancellationToken.None);
+        if (result.Ok && row.Kind == AgentActions.RoleAction && ServerServices.Find(args.GetValueOrDefault("service")) is { } service && service.Op(args.GetValueOrDefault("op")) is { } op)
+            await ServerRoles.Services.ServiceOrders.StoreAsync(db, agent.Id, service, ServerRoles.Services.ServiceStore.Reply(service, op, result.Output), time.GetUtcNow(), CancellationToken.None);
         return result;
     }
 
@@ -237,7 +240,7 @@ public sealed class ActionQueue(IServiceScopeFactory scopes, AgentConnectionTrac
     internal static async Task<bool> AllowedAsync(BastionDbContext db, QueuedActionEntity row, AgentEntity agent, CancellationToken ct)
         => (row.UserId is { } user && await db.Users.AnyAsync(u => u.Id == user && !u.Disabled, ct) ? new EffectiveAccess(await UserAccess.LoadGrantsAsync(db, user, ct))
             : row.ApiKeyId is { } key ? await Api.ApiKeys.AccessLaterAsync(db, key, ct)
-            : EffectiveAccess.None).Has(row.Permission, agent.Site?.CustomerId);
+            : EffectiveAccess.None).Has(Permissions.Current(row.Permission), agent.Site?.CustomerId);
 
     private static async Task LaterAsync(BastionDbContext db, QueuedActionEntity row, string message, CancellationToken ct)
     {

@@ -36,27 +36,28 @@
                 + has('vpnnet', () => item('net:vpn', P.vpn, 'Über VPN öffnen', lock('vpnnet', away)) + item('net:ssh', P.shell, 'SSH', lock('vpnnet', lock('ssh', away))) + item('net:rdp', P.open, 'RDP', lock('vpnnet', lock('rdp', away)))));
         }
         const shells = win ? [['cmd', 'Eingabeaufforderung (cmd)'], ['powershell', 'Windows PowerShell'], ['pwsh', 'PowerShell 7+ (pwsh)']] : [['bash', 'bash'], ['sh', 'sh']];
-        const start = !net && acts.has('autostart');
+        const start = !net && acts.has('autostart'), tasks = !net && acts.has('tasks'), way = act => acts.has(act);
         sections.push([
             has('remote', () => item('remote', P.remote, 'Bildschirm ansehen', lock('remote', off))),
             has('rustdesk', () => item('rustdesk', P.rustdesk, 'RustDesk', lock('rustdesk'))),
             has('files', () => item('files', P.files, 'Datei-Explorer', lock('files', off))),
             has('shell', () => group(P.shell, 'Shell', shells.map(([v, l]) => item('shell:' + v, P.shell, l, lock('shell', off))))),
-            has('vpn', () => group(P.vpn, 'VPN, SSH und RDP', [item('connect:ssh', P.shell, 'SSH', lock('ssh', off)), item('connect:rdp', P.open, 'RDP', lock('rdp', off)), item('connect:device', P.vpn, 'VPN zum Gerät', lock('vpn', off)),
-                has('vpnnet', () => item('connect:network', P.net, 'VPN ins Agent-Netzwerk', lock('vpnnet', off)))])),
+            !net && group(P.vpn, 'VPN, SSH und RDP', [way('ports') && item('connect:ssh', P.shell, 'SSH', lock('ssh', off)), way('ports') && item('connect:rdp', P.open, 'RDP', lock('rdp', off)),
+                way('vpn') && item('connect:device', P.vpn, 'VPN zum Gerät', lock('vpn', off)), way('vpnnet') && item('connect:network', P.net, 'VPN ins Agent-Netzwerk', lock('vpnnet', off))]),
             group(win ? P.events : P.autostart, win ? 'Windows ansehen' : 'Autostart und Aufgaben', [win && has('events', () => item('events', P.events, 'Ereignisanzeige', lock('events', off))),
                 win && has('registry', () => item('registry', P.registry, 'Registrierungs-Editor', lock('registry', off))),
-                start && item('autostart', P.autostart, 'Autostart', lock('autostart')), start && item('tasks', P.tasks, 'Geplante Aufgaben', lock('autostart'))]),
-            group(P.net, 'Netzwerk', [!net && has('vpnnet', () => item('scan', P.scan, 'Netzwerkscan', lock('vpnnet', off))), !net && has('speedtest', () => item('speedtest', P.speed, 'Speedtest')),
+                start && item('autostart', P.autostart, 'Autostart', lock('autostart')), tasks && item('tasks', P.tasks, 'Geplante Aufgaben', lock('autostart'))]),
+            group(P.net, 'Netzwerk', [!net && has('scan', () => item('scan', P.scan, 'Netzwerkscan', lock('vpnnet', off))), !net && has('speedtest', () => item('speedtest', P.speed, 'Speedtest')),
                 has('tunnel', () => item('tunnel', P.tunnel, 'URL im Agentennetz öffnen', lock('web', off)))]),
-        ].join(''));
+        ].filter(Boolean).join(''));
         sections.push([
             !net && has('checks', () => item('checks', 'M4 12l5 5L20 6', 'Alle Checks ausführen', off)),
             has('maintenance', () => item('maint', P.maint, 'Wartungsmodus setzen …')),
-            has('power', () => group(P.power, 'Neustart & Strom', [item('power:restart', P.restart, 'Sofort neu starten …', off), item('schedule', P.plan, 'Neustart planen …'), item('power:shutdown', P.power, 'Sofort herunterfahren …', off),
-                item('wake', P.wake, 'Aufwecken (Wake-on-LAN)', on ? 'disabled data-tip="Gerät ist bereits eingeschaltet"' : '')])),
+            !net && group(P.power, 'Neustart & Strom', [way('restart') && item('power:restart', P.restart, 'Sofort neu starten …', off), way('schedule') && item('schedule', P.plan, 'Neustart planen …'), way('shutdown') && item('power:shutdown', P.power, 'Sofort herunterfahren …', off),
+                way('wake') && item('wake', P.wake, 'Aufwecken (Wake-on-LAN)', on ? 'disabled data-tip="Gerät ist bereits eingeschaltet"' : '')]),
             has('bitlocker', () => item('bitlocker', 'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3', 'BitLocker …')),
-            has('edit', () => (net ? item('net:edit', P.edit, 'Bearbeiten …') : '') + item('move', 'M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4', 'Zu anderem Kunden verschieben …')),
+            net && has('edit', () => item('net:edit', P.edit, 'Bearbeiten …')),
+            has('move', () => item('move', 'M4 8h14M14 4l4 4-4 4M20 16H6M10 12l-4 4 4 4', 'Zu anderem Kunden verschieben …')),
         ].filter(Boolean).join(''));
         show(x, y, r.name, [...sections, ...extra], act => run(r, act) || other?.(act));
     }

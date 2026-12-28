@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Auf welchen Geräten Bastion ein Admin-Konto verwaltet, global, je Zuweisung, Kunde, Standort und Gerät (ab 0.70.0).</summary>
-[RequirePermission(Permissions.SettingsManage, global: true)]
+[RequirePermission(Permissions.SettingsPasswordsView, global: true, Change = Permissions.SettingsPasswords)]
 public sealed class AdminPasswordsModel(BastionDbContext db, PasswordRules rules, PasswordVault vault, AdminPasswordService service, AuditLog audit) : PageModel
 {
     public sealed record ScopeRow(string Scope, Guid Id, string Name, string Sub, string Search, string[] Tags, bool Own, PasswordRule Rule, string From);

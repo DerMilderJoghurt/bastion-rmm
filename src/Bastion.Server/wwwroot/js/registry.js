@@ -4,7 +4,7 @@
     const root = document.querySelector('[data-registry]');
     if (!root) return;
     const $ = s => root.querySelector(s);
-    const base = root.dataset.base, canEdit = root.dataset.canEdit === '1', hasTools = root.dataset.tools === '1';
+    const base = root.dataset.base, canEdit = root.dataset.canEdit === '1', may = what => canEdit && window.bastionMay('registry.edit.' + what), canCreate = may('create'), canChange = may('change'), canDelete = may('delete'), hasTools = root.dataset.tools === '1';
     const stateEl = $('[data-reg-state]');
     $('[data-tool-close]').addEventListener('click', () => bastionPopup.leave(() => history.back()));
     bastionPopup.tabButton($('[data-tool-tab]'), () => `${base}#${encodeURIComponent(current)}${user ? `&user=${user}` : ''}`);
@@ -43,7 +43,7 @@
             for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
         }
         const res = await fetch(url, init);
-        if (!res.ok) throw new Error(res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}`);
+        if (!res.ok) throw new Error(res.status === 403 ? window.bastionDenied() : `Fehler ${res.status}`);
         const body = await res.json();
         if (!body.ok) throw new Error(body.message || 'Fehler');
         return body;
@@ -143,7 +143,7 @@
             return false;
         }
     }
-    const bulk = canEdit && window.bastionBulk(rows.closest('table'), {
+    const bulk = canDelete && window.bastionBulk(rows.closest('table'), {
         one: 'Wert', many: 'Werte', text: () => `Schlüssel ${current}${ofUser()}`, done: () => open(current),
         remove: v => call('Delete', { path: current, name: v.name }, true).catch(e => ({ ok: false, message: e.message })),
     });
@@ -158,8 +158,8 @@
             const actions = document.createElement('td');
             actions.className = 'files-actions';
             if (canEdit) {
-                actions.append(button('Bearbeiten', 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4', () => edit(v)));
-                if (!(v.name === '' && v.display === '(Wert nicht festgelegt)'))
+                if (canChange) actions.append(button('Bearbeiten', 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4', () => edit(v)));
+                if (canDelete && !(v.name === '' && v.display === '(Wert nicht festgelegt)'))
                     actions.append(button('Löschen', 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', () => removeValue(v), 'danger'));
             }
             if (bulk) tr.append(v.name === '' && v.display === '(Wert nicht festgelegt)' ? bulk.cell() : bulk.cell(`${current}\\${v.name}`, v.name || '(Standard)', v));
@@ -167,11 +167,11 @@
             tr.addEventListener('click', () => pickRow(tr));
             tr.reg = v;
             tr.addEventListener('contextmenu', ev => { if (ev.shiftKey) return; ev.preventDefault(); ev.stopPropagation(); pickRow(tr); valueMenu(v, ev.clientX, ev.clientY); });
-            if (canEdit) tr.addEventListener('dblclick', ev => { if (!ev.target.closest('button')) edit(v); });
+            if (canChange) tr.addEventListener('dblclick', ev => { if (!ev.target.closest('button')) edit(v); });
             return tr;
         }));
-        const editKey = canEdit && current.includes('\\');
-        root.querySelectorAll('[data-reg-newvalue], [data-reg-newkey]').forEach(b => b.disabled = !canEdit || !current);
+        const editKey = canDelete && current.includes('\\');
+        root.querySelectorAll('[data-reg-newvalue], [data-reg-newkey]').forEach(b => b.disabled = !canCreate || !current);
         const del = $('[data-reg-delkey]');
         if (del) del.disabled = !editKey || !!fixed(current);
     }
@@ -288,8 +288,8 @@
     const Kinds = [['REG_SZ', 'Zeichenfolge', P.text], ['REG_BINARY', 'Binärwert', P.bits], ['REG_DWORD', 'DWORD-Wert (32-Bit)', P.bits], ['REG_QWORD', 'QWORD-Wert (64-Bit)', P.bits], ['REG_MULTI_SZ', 'Wert der mehrteiligen Zeichenfolge', P.text], ['REG_EXPAND_SZ', 'Wert der erweiterbaren Zeichenfolge', P.text]];
     const off = why => why ? `disabled data-tip="${why}"` : '';
     const old = hasTools ? '' : `Braucht mindestens Agent ${root.dataset.toolsVersion}`;
-    const locked = canEdit ? '' : 'Du darfst die Registrierung nur lesen';
-    const news = () => sub(P.add, 'Neu', item('newkey', P.key, 'Schlüssel') + '<div class="menu-sep"></div>' + Kinds.map(([t, label, d]) => item('new:' + t, d, label)).join(''), off(locked));
+    const No = canEdit ? 'Dafür fehlt dir das Recht' : 'Du darfst die Registrierung nur lesen', noCreate = canCreate ? '' : No, noChange = canChange ? '' : No, noDelete = canDelete ? '' : No;
+    const news = () => sub(P.add, 'Neu', item('newkey', P.key, 'Schlüssel') + '<div class="menu-sep"></div>' + Kinds.map(([t, label, d]) => item('new:' + t, d, label)).join(''), off(noCreate));
     /** Hauptzweige und was direkt unter HKEY_LOCAL_MACHINE und HKEY_USERS liegt, gehört fest zu Windows. */
     const fixed = path => !path.includes('\\') || /^(HKEY_LOCAL_MACHINE|HKEY_USERS)\\[^\\]+$/i.test(path) || /^HKEY_CURRENT_USER\\Software$/i.test(path) ? 'Gehört fest zu Windows' : '';
     async function create(act, path) {
@@ -304,7 +304,7 @@
         li.querySelector(':scope > .tree-row').classList.add('marked');
         window.bastionMenu(x, y, path.split('\\').pop(), [
             item('toggle', isOpen ? 'M6 15l6-6 6 6' : P.open, isOpen ? 'Reduzieren' : 'Erweitern') + news() + item('find', P.find, 'Suchen …', off(old)),
-            item('delete', P.del, 'Löschen', off(locked || fixed(path)), 'danger') + item('rename', P.name, 'Umbenennen', off(locked || fixed(path) || old)),
+            item('delete', P.del, 'Löschen', off(noDelete || fixed(path)), 'danger') + item('rename', P.name, 'Umbenennen', off(noChange || fixed(path) || old)),
             item('export', P.save, 'Exportieren', off(old)) + item('rights', P.rights, 'Berechtigungen …', off(old)),
             item('copy', P.copy, 'Schlüsselnamen kopieren'),
         ], async act => {
@@ -321,8 +321,8 @@
     function valueMenu(v, x, y) {
         const none = v.name === '' && v.display === '(Wert nicht festgelegt)';
         window.bastionMenu(x, y, v.name || '(Standard)', [
-            item('edit', P.name, 'Bearbeiten …', off(locked)),
-            item('delete', P.del, 'Löschen', off(locked || (none ? 'Der Wert ist nicht festgelegt' : '')), 'danger') + item('rename', P.text, 'Umbenennen', off(locked || (v.name === '' ? 'Der Standardwert hat keinen Namen' : '') || old)),
+            item('edit', P.name, 'Bearbeiten …', off(noChange)),
+            item('delete', P.del, 'Löschen', off(noDelete || (none ? 'Der Wert ist nicht festgelegt' : '')), 'danger') + item('rename', P.text, 'Umbenennen', off(noChange || (v.name === '' ? 'Der Standardwert hat keinen Namen' : '') || old)),
             item('name', P.copy, 'Namen kopieren') + item('data', P.copy, 'Daten kopieren', off(none ? 'Der Wert ist nicht festgelegt' : '')),
         ], act => act === 'edit' ? edit(v) : act === 'delete' ? removeValue(v) : act === 'rename' ? renameValue(v) : act === 'name' ? window.bastionDom.copy(v.name || '(Standard)', 'Name kopiert.') : window.bastionDom.copy(v.data, 'Daten kopiert.'));
     }
@@ -335,8 +335,8 @@
     // Tasten wie im regedit: F2 umbenennen, Entf löschen, F5 neu laden, Strg+F suchen.
     document.addEventListener('keydown', ev => {
         if (document.querySelector('dialog[open]') || document.querySelector('.ctx-menu:not([hidden])') || ev.target.closest('input, textarea, select') || !current) return;
-        const v = rows.querySelector('tr.selected')?.reg, act = ev.key === 'F2' && canEdit && hasTools ? () => v ? v.name && renameValue(v) : !fixed(current) && renameKey(current)
-            : ev.key === 'Delete' && canEdit ? () => v ? removeValue(v) : !fixed(current) && removeKey(current)
+        const v = rows.querySelector('tr.selected')?.reg, act = ev.key === 'F2' && canChange && hasTools ? () => v ? v.name && renameValue(v) : !fixed(current) && renameKey(current)
+            : ev.key === 'Delete' && canDelete ? () => v ? removeValue(v) : !fixed(current) && removeKey(current)
                 : ev.key === 'F5' ? () => open(current) : (ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'f' && tools ? () => tools.search('all') : null;
         if (act) { ev.preventDefault(); act(); }
     });

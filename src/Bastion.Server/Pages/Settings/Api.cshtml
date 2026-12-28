@@ -15,7 +15,7 @@
 @if ((Model.Refused ?? Model.Error) is { } error) { <div class="notice warn-box" data-toast="error">@error</div> }
 <div class="page-head set-head"><div><h1>API &amp; MCP</h1><p>Bastion aus Skripten, anderen Programmen und mit KI-Assistenten steuern.</p></div>
     <div class="head-actions" data-panel="rest" hidden="@tabs.Closed("rest")"><a class="button secondary" href="@ApiEndpoints.Document" target="_blank" rel="noopener">openapi.json</a><a class="button" href="/api/docs" target="_blank" rel="noopener">@Ico("M5 4h11l3 3v13H5zM9 11h6M9 15h6") Swagger öffnen</a></div>
-    <div class="head-actions" data-panel="keys" hidden="@tabs.Closed("keys")"><button type="button" class="button" data-key-new>@Ico("M12 5v14M5 12h14") API-Key anlegen</button></div>
+    <div class="head-actions" data-panel="keys" hidden="@tabs.Closed("keys")"><button type="button" class="button" data-key-new data-need="@Permissions.ApiManageKeys">@Ico("M12 5v14M5 12h14") API-Key anlegen</button></div>
     <nav class="tabs" data-set-tabs aria-label="API &amp; MCP"><a href="?tab=rest" data-tab="rest" class="@tabs.Active("rest")">REST-API</a><a href="?tab=mcp" data-tab="mcp" class="@tabs.Active("mcp")">MCP-Server @if (Model.Programs.Count > 0) { <em>@Numbers.Here(Model.Programs.Count)</em> }</a><a href="?tab=keys" data-tab="keys" class="@tabs.Active("keys")">API-Keys @if (Model.Rows.Count > 0) { <em>@Numbers.Here(Model.Rows.Count)</em> }</a></nav></div>
 
 <div data-panel="rest" hidden="@tabs.Closed("rest")">
@@ -40,7 +40,8 @@
     <section class="card set-list" id="programme">
         <header><div><h2>Verbundene Programme</h2><span class="explain">@($"KI-Programme, denen jemand über die Bastion-Anmeldung Zugriff gegeben hat. Ein Programm darf nie mehr als dieser Benutzer. Es verliert den Zugriff, wenn du es trennst, wenn der Benutzer deaktiviert wird oder ein neues Kennwort bekommt und nach {McpConnections.IdleDays} Tagen ohne Benutzung.")</span><p>KI-Programme, denen jemand über die Bastion-Anmeldung Zugriff gegeben hat.</p></div></header>
     @if (Model.NoSignIn) { <div class="notice warn-box">Über die Anmeldung verbinden geht nur, wenn Bastion über HTTPS läuft.</div> }
-    @if (Model.Programs.Count == 0) { <p class="empty flat">Noch kein Programm verbunden.</p> }
+    @if (!Model.SeesPrograms) { <p class="empty flat">Die verbundenen Programme darfst du nicht sehen.</p> }
+    else if (Model.Programs.Count == 0) { <p class="empty flat">Noch kein Programm verbunden.</p> }
     else
     {
         <div class="table-scroll"><table class="devices act-fixed" data-cols="mcp-programs" data-paged="mcp-programs" data-bulk="Programm|Programme" data-bulk-verb="trennen" data-bulk-text="Die Programme verlieren sofort den Zugriff. Was sie getan haben, bleibt im Activity Feed.">
@@ -60,7 +61,7 @@
                     <td class="mono fine">@Data(c.Target)</td>
                     <td class="nowrap" data-sort="@c.CreatedUtc.ToUnixTimeSeconds()">@Stamp(c.CreatedUtc)</td>
                     <td class="live-actions">
-                        <a class="icon-button" href="/audit?actor=@Uri.EscapeDataString(McpConnections.UserPrefix + c.Name)" aria-label="Activity Feed zu @c.Name" data-tip="Activity Feed">@Ico("M4 6h16M4 12h16M4 18h10")</a>
+                        <a data-link-need="@Bastion.Server.Users.Permissions.AuditView" class="icon-button" href="/audit?actor=@Uri.EscapeDataString(McpConnections.UserPrefix + c.Name)" aria-label="Activity Feed zu @c.Name" data-tip="Activity Feed">@Ico("M4 6h16M4 12h16M4 18h10")</a>
                         <button type="button" class="icon-button" data-program-edit="@c.Id" data-program-name="@c.Name" aria-label="@c.Name umbenennen" data-tip="Umbenennen">@Ico("M4 20h4L19 9l-4-4L4 16zM13 7l4 4")</button>
                         @if (c.DirectChanges)
                         {
@@ -81,7 +82,7 @@
     <form method="post" asp-page-handler="Programs" class="set-form" data-draft="ki-programme">
         <section class="card set-sec">
             <header><div><h2>Wer sich verbinden darf</h2></div></header>
-            <label class="ui-switch"><span><strong>Verbinden über die Bastion-Anmeldung</strong><span class="explain">@($"Zustimmen kann nur, wer das Recht „API-Keys verwalten“ hat. Erlaubt sind {string.Join(", ", McpRules.Known.Select(k => k.Name))} und Programme auf deinem eigenen PC.")</span><span class="muted fine">Sonst geht es nur mit einem API-Key</span></span>
+            <label class="ui-switch"><span><strong>Verbinden über die Bastion-Anmeldung</strong><span class="explain">@($"Zustimmen kann nur, wer das Recht „KI-Programme (MCP): Verbinden“ hat. Erlaubt sind {string.Join(", ", McpRules.Known.Select(k => k.Name))} und Programme auf deinem eigenen PC.")</span><span class="muted fine">Sonst geht es nur mit einem API-Key</span></span>
                 <span class="asg-switch"><input type="checkbox" role="switch" name="on" value="true" checked="@Model.Joining.On" data-standard="@(mcpStandard.On ? "1" : "0")" /><span class="asg-switch-track"></span></span></label>
             <label class="limit-row tall sub" data-on="on"><span><strong>Weitere erlaubte Adressen</strong><span class="muted fine">Eine je Zeile</span></span>
                 <textarea name="targets" rows="3" maxlength="8000" spellcheck="false" class="mono" placeholder="ki.example.com">@Model.Joining.Targets</textarea></label>
@@ -106,7 +107,7 @@
                 }
             </div>
         }
-        <p class="muted fine">Statt „API-Key“ setzt du den Key ein, den Bastion beim Anlegen zeigt. Menüs und Dateien der anderen Hersteller können sich ändern, Stand Dezember 2026. Assistenten im Browser fragen meist von Servern in den USA aus an. Erlaubst du unter <a href="/settings/access">Zugriff</a> nur bestimmte Länder, trag die Adressen des Anbieters dort in die Erlaubt-Liste ein.</p>
+        <p class="muted fine">Statt „API-Key“ setzt du den Key ein, den Bastion beim Anlegen zeigt. Menüs und Dateien der anderen Hersteller können sich ändern, Stand Dezember 2026. Assistenten im Browser fragen meist von Servern in den USA aus an. Erlaubst du unter <a data-link-need="@Bastion.Server.Users.Permissions.SettingsAccessView" href="/settings/access">Zugriff</a> nur bestimmte Länder, trag die Adressen des Anbieters dort in die Erlaubt-Liste ein.</p>
     </details>
     <details class="card set-adv" data-plain>
         <summary>Was ein Assistent darf</summary>
@@ -114,7 +115,7 @@
             <li>Eine Änderung prüft Bastion ab Werk zuerst und zeigt sie als Plan. Ausgeführt wird sie erst in einem zweiten Schritt, nach deinem Ja im Assistenten. Erlaube ihm „execute_change“ deshalb nicht dauerhaft.</li>
             <li>Je API-Key und je verbundenem Programm kannst du Änderungen ohne Plan erlauben. Dann fragt Bastion bei nichts mehr nach: Der Assistent ändert, löscht, startet Geräte neu und führt Skripte aus, sobald er es für richtig hält. Begrenzen kannst du ihn dann nur noch über seine Rolle.</li>
             <li>Gespeicherte Kennwörter, BitLocker-Schlüssel und Tokens gibt Bastion auch hier nie heraus.</li>
-            <li>Der Assistent darf, was seine Rolle darf. Soll er nur nachsehen, gib ihm eine Rolle ohne Rechte zum Ändern. <a href="/settings/roles">Rollen &amp; Rechte</a></li>
+            <li>Der Assistent darf, was seine Rolle darf. Soll er nur nachsehen, gib ihm eine Rolle ohne Rechte zum Ändern. <a data-link-need="@Permissions.UsersViewRoles" href="/settings/roles">Rollen &amp; Rechte</a></li>
             <li>Was er liest, geht an den Anbieter des Assistenten.</li>
         </ul>
     </details>
@@ -130,7 +131,8 @@
 <section class="card set-list" id="keys" data-api-keys data-totp="@(Model.HasTotp ? "1" : "0")" data-passkey="@(Model.HasPasskey ? "1" : "0")">
     @Html.AntiForgeryToken()
     <header><div><h2>API-Keys</h2><p>Jeder Key hat eine Rolle und damit genau deren Rechte und Kunden.</p></div></header>
-    @if (Model.Rows.Count == 0) { <p class="empty flat">Noch keine API-Keys.</p> }
+    @if (!Model.SeesKeys) { <p class="empty flat">Die API-Keys darfst du nicht sehen.</p> }
+    else if (Model.Rows.Count == 0) { <p class="empty flat">Noch keine API-Keys.</p> }
     else
     {
         <div class="table-scroll"><table class="devices act-fixed" data-cols="api-keys" data-paged="api-keys" data-bulk="API-Key|API-Keys" data-bulk-verb="entfernen" data-bulk-text="Programme mit diesen Keys haben danach keinen Zugriff mehr. Was sie getan haben, bleibt im Activity Feed.">
@@ -150,11 +152,11 @@
                     <td data-filter="@string.Join(", ", k.AllowedIps)">@if (k.AllowedIps.Count == 0) { <span class="muted">alle</span> } else { foreach (var ip in k.AllowedIps.Take(3)) { <div class="mono fine">@Data(ip)</div> } if (k.AllowedIps.Count > 3) { <div class="muted fine">und @(k.AllowedIps.Count - 3) weitere</div> } }</td>
                     <td class="nowrap" data-sort="@k.CreatedUtc.ToUnixTimeSeconds()">@Stamp(k.CreatedUtc)<div class="muted fine">von @Data(k.CreatedBy)</div></td>
                     <td class="live-actions">
-                        <a class="icon-button" href="/audit?actor=@Uri.EscapeDataString(ApiKeys.UserPrefix + k.Name)" aria-label="Activity Feed zu @k.Name" data-tip="Activity Feed">@Ico("M4 6h16M4 12h16M4 18h10")</a>
+                        <a data-link-need="@Bastion.Server.Users.Permissions.AuditView" class="icon-button" href="/audit?actor=@Uri.EscapeDataString(ApiKeys.UserPrefix + k.Name)" aria-label="Activity Feed zu @k.Name" data-tip="Activity Feed">@Ico("M4 6h16M4 12h16M4 18h10")</a>
                         @if (mine && k.RevokedUtc is null)
                         {
-                            <button type="button" class="icon-button" data-key-show="@k.Id" data-key-name="@k.Name" aria-label="@k.Name anzeigen" data-tip="Anzeigen">@Ico("M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z")</button>
-                            <button type="button" class="icon-button" data-key-edit="@k.Id" aria-label="@k.Name bearbeiten" data-tip="Bearbeiten">@Ico("M4 20h4L19 9l-4-4L4 16zM13 7l4 4")</button>
+                            <button type="button" class="icon-button" data-need="@Permissions.ApiManageKeys" data-key-show="@k.Id" data-key-name="@k.Name" aria-label="@k.Name anzeigen" data-tip="Anzeigen">@Ico("M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z")</button>
+                            <button type="button" class="icon-button" data-need="@Permissions.ApiManageKeys" data-key-edit="@k.Id" aria-label="@k.Name bearbeiten" data-tip="Bearbeiten">@Ico("M4 20h4L19 9l-4-4L4 16zM13 7l4 4")</button>
                         }
                         @if (k.RevokedUtc is null)
                         {
@@ -181,7 +183,7 @@
                         <option value="">Rolle wählen …</option>
                         @foreach (var r in Model.Roles) { <option value="@r.Id">@Data(r.Name)</option> }
                     </select>
-                    <span class="fine">Zur Wahl stehen Rollen, deren Rechte du selbst hast. Für einen Key lohnt sich eine <a href="/settings/roles">eigene Rolle</a>.</span>
+                    <span class="fine">Zur Wahl stehen Rollen, deren Rechte du selbst hast. Für einen Key lohnt sich eine <a data-link-need="@Permissions.UsersViewRoles" href="/settings/roles">eigene Rolle</a>.</span>
                 </label>
                 <label class="field">Gültig bis <input type="date" name="expires" /><span class="fine">Leer gilt der Key unbegrenzt.</span></label>
                 <label class="field">Nur von diesen Adressen <input name="ips" spellcheck="false" autocomplete="off" placeholder="192.0.2.10, 198.51.100.0/24" /><span class="fine">Leer gilt er von überall. Mehrere mit Komma trennen.</span></label>

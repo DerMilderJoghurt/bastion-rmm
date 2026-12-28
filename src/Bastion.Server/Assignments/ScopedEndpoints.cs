@@ -28,7 +28,7 @@ public static class ScopedEndpoints
         // Alle Ziele für „Hinzufügen“ in den Einstellungen.
         api.MapGet("/targets", async (UserAccess users, BastionDbContext db, CancellationToken ct) =>
         {
-            if (!(await users.GetAsync(ct)).HasGlobal(Permissions.SettingsManage)) return Results.Forbid();
+            if (!(await users.GetAsync(ct)).HasGlobal(Permissions.SettingsMonitoring)) return Results.Forbid();
             var sites = await db.Sites.AsNoTracking().OrderBy(s => s.Name).Select(s => new { s.Id, s.Name, s.CustomerId }).ToListAsync(ct);
             return Results.Json(new
             {
@@ -39,7 +39,7 @@ public static class ScopedEndpoints
 
         api.MapGet("/zones", async (UserAccess users, BastionDbContext db, ScheduleZones zones, CancellationToken ct) =>
         {
-            if (!(await users.GetAsync(ct)).HasGlobal(Permissions.SettingsManage)) return Results.Forbid();
+            if (!(await users.GetAsync(ct)).HasGlobal(Permissions.SettingsLanguageView)) return Results.Forbid();
             var rows = new List<object>();
             foreach (var (target, rule) in await OwnAsync(db, zones, ct))
             {
@@ -89,12 +89,12 @@ public static class ScopedEndpoints
         });
 
         api.MapGet("/availability", async (UserAccess users, BastionDbContext db, AvailabilityRules rules, CancellationToken ct)
-            => (await users.GetAsync(ct)).HasGlobal(Permissions.SettingsManage)
+            => (await users.GetAsync(ct)).HasGlobal(Permissions.SettingsMonitoringView)
                 ? Results.Json(new { global = rules.Global.Show, rows = (await OwnAsync(db, rules, ct)).Select(r => new { r.Target.Scope, r.Target.Id, r.Target.Name, r.Target.Sub, show = r.Rule.Show }) }) : Results.Forbid());
 
         api.MapPost("/availability", async (ShowRequest request, UserAccess users, BastionDbContext db, AvailabilityRules rules, AuditLog audit, CancellationToken ct) =>
         {
-            if (!(await users.GetAsync(ct)).HasGlobal(Permissions.SettingsManage)) return Results.Forbid();
+            if (!(await users.GetAsync(ct)).HasGlobal(Permissions.SettingsMonitoring)) return Results.Forbid();
             var global = request.Scope == AvailabilityRules.GlobalScope;
             var target = global ? null : await FindAsync(db, request.Scope, request.Id ?? default, ct);
             if (!global && target is null || global && request.Show is null) return Results.BadRequest();
@@ -108,7 +108,7 @@ public static class ScopedEndpoints
     private static string Now(TimeZoneInfo zone) => TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone).ToString("HH:mm");
 
     private static bool May(EffectiveAccess access, Target target)
-        => access.HasGlobal(Permissions.SettingsManage) || access.Has(target.Scope == ScheduleZones.Device ? Permissions.DevicesConfigure : Permissions.CustomersEdit, target.CustomerId);
+        => access.HasGlobal(Permissions.SettingsLanguage) || access.Has(target.Scope == ScheduleZones.Device ? Permissions.DevicesConfigureTimezone : Permissions.CustomersEditRules, target.CustomerId);
 
     private static Task<AgentEntity?> DeviceAsync(BastionDbContext db, Guid id, CancellationToken ct) => db.Agents.AsNoTracking().Include(a => a.Site!.Customer).FirstOrDefaultAsync(a => a.Id == id, ct);
 

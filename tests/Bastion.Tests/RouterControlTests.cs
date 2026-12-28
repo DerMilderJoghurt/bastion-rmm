@@ -196,8 +196,8 @@ public class RouterControlTests
     [Fact]
     public void ControlNeedsItsOwnRightAndANewAgent()
     {
-        Assert.DoesNotContain(Permissions.All, p => p.Implies.Contains(Permissions.RoutersControl));
-        Assert.True(Permissions.Find(Permissions.RoutersControl)!.CustomerScoped);
+        Assert.DoesNotContain(Permissions.All, p => p.Old != "routers.control" && p.Implies.Any(i => Permissions.Find(i)!.Old == "routers.control"));
+        Assert.All(Permissions.All.Where(p => p.Old == "routers.control"), p => Assert.True(p.CustomerScoped));
         Assert.Equal(AgentFeatures.NetControlMinVersion, AgentFeatures.MinVersionFor(AgentActions.NetControl, new Dictionary<string, string>()));
     }
 

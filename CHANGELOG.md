@@ -3,6 +3,282 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.107.0] - 2026-12-28
+
+Agent-Version: 0.103.3 (unverändert). Geräte mit älteren Agents bleiben wie bisher verwaltet.
+
+### Neu
+- **Rechte viel feiner:** Aus 157 Rechten sind 557 geworden. Ansehen, Bedienen, Ändern und Löschen lassen sich fast überall getrennt vergeben, zum Beispiel Dienste starten ohne Dienste stoppen oder Benutzer ansehen ohne ihre Anmeldungen. Auch jede Einstellungsseite und jede Serverrolle hat eigene Rechte.
+- **Seite der Rolle neu:** 16 Bereiche mit Themen zum Aufklappen. Je Bereich und Thema stellst du mit einem Klick „Nichts“, „Ansehen“, „Bedienen“ oder „Ändern“ ein, darunter kannst du jedes Recht einzeln an- und abhaken. Eine Suche und Filter für vergebene, gefährliche und neue Rechte helfen beim Finden.
+- **Gefährliche Rechte** sind gekennzeichnet, zum Beispiel eine Shell als SYSTEM, Kennwörter ansehen oder Bastion zurückspielen. Keine Stufe schaltet sie mit ein, du hakst sie immer einzeln an.
+- **Rollen vergleichen:** Der Reiter „Vergleichen“ stellt Rollen nebeneinander und zeigt auf Wunsch nur die Unterschiede.
+- **Benutzer mit eigenen Rechten:** Auf der Seite des Benutzers siehst du, was er aus seiner Rolle hat und was zusätzlich nur für ihn oder nur für einen Kunden gilt.
+- Fehlt ein Recht, nennt die Meldung jetzt genau, welches.
+- API und MCP prüfen dieselben Rechte. Die bisherigen Namen der Rechte gelten in der API weiter und stehen dort für alle Rechte, die daraus geworden sind.
+
+### Geändert
+- **Beim Update ändert sich für niemanden etwas:** Rollen, Benutzer, API-Keys und KI-Programme dürfen danach genau dasselbe wie vorher. Aus jedem alten Haken werden die passenden neuen.
+- Rechte, die mit künftigen Versionen dazukommen, hat ab Werk nur der Vollzugriff.
+- Knöpfe, Menüpunkte und Felder, für die du kein Recht hast, erscheinen nicht oder sind gesperrt.
+- Wer Benutzer anlegen, aber keine Rollen ändern darf, kann keine Rolle vergeben, die mehr darf als er selbst, und keine Konten ändern, die mehr dürfen.
+
+## [0.106.0] - 2026-12-28
+
+Agent-Version: 0.103.3 (neu, für „Live abfragen“ am Agent-Status und Neustart-Status und für frische Paketlisten aus APT und DNF nötig). Geräte mit älteren Agents bleiben wie bisher verwaltet.
+
+### Neu
+- **Rechtsklick-Menü in jeder Liste:** Jede Tabellenzeile in Bastion hat jetzt ein Menü mit dem, was an der Zeile geht: öffnen, in neuem Tab öffnen, Einzelheiten, ihre Knöpfe, ein- und ausschalten, zu den Favoriten, auswählen und löschen. Gefährliches steht unten und fragt wie gewohnt nach. Angeboten wird nur, wofür du die Rechte hast. Kommt später eine neue Liste dazu, hat sie das Menü von selbst.
+- **Kopieren per Rechtsklick:** den Wert unter dem Zeiger, die ganze Zeile (passt in jede Tabellenkalkulation) oder den markierten Text. Kennwörter und Schlüssel sind davon ausgenommen, die kopierst du weiter über ihren eigenen Knopf.
+- **Eigene Menüs** für Standorte auf der Weltkarte, Kunden, Standorte, Netze und gefundene Adressen in der Topologie, Unterhaltungen im Chat, Alarme im Cockpit, Software-Updates, Ereignisse in der Ereignisanzeige und Checks in einem Check-Paket.
+- Drucker, Freigaben, Energiepläne und andere Listen der Infrastruktur bieten im Menü zusätzlich „Gerät öffnen“ und „In neuem Tab öffnen“.
+- In Eingabefeldern und mit gedrückter Umschalttaste erscheint wie bisher das Menü des Browsers.
+- **Alles gespeichert und live:** Einzelheiten zu VMs und Containern ersetzen nach jeder Live-Abfrage den gespeicherten Stand. Ist das Gerät offline, siehst du den letzten.
+- **Nach Aktionen sofort aktuell:** Startest oder beendest du einen Dienst, eine VM oder einen Container, änderst einen Benutzer oder meldest jemanden ab, liest Bastion den betroffenen Teil danach neu, auch bei Aktionen über API und MCP.
+- **Agent-Status und Neustart-Status** haben einen eigenen Knopf „Live abfragen“ (ab Agent 0.103.0).
+- **Ereignisanzeige:** Antwortet das Gerät nicht, führt ein Knopf zu den gespeicherten Fehlern und Warnungen.
+- API und MCP: Mit `refresh` fragen die Listen (Dienste, Software, Updates, Benutzer, Container und mehr) das Gerät live ab.
+- OPNsense: Jeder Bereich zeigt, wann er zuletzt gelesen wurde.
+- **Paketkataloge:** Unter Einstellungen → „Paketkataloge“ legst du je Quelle (WinGet, Homebrew, APT, DNF) fest, wie oft Bastion den Katalog neu holt: von stündlich bis einmal am Tag, benutzerdefiniert oder nur von Hand. Ab Werk bleibt es bei einmal am Tag. Mit „Jetzt laden“ holst du einen Katalog jederzeit sofort, auch direkt im Patchmanagement.
+- Geräte mit APT oder DNF frischen ihre Paketlisten auf, bevor sie den Katalog liefern (ab Agent 0.103.1). So fehlt nichts, was gerade erst erschienen ist.
+- **Alte Versionen eigener Pakete löschen, nach Zeitraum und Anzahl:** Bastion löscht eine Version erst, wenn sie älter als der Zeitraum ist und nicht mehr zu den letzten Versionen gehört, die bleiben sollen (Vorschlag: die letzten 10). Beides stellst du unter Einstellungen → „Paketspeicher“ ein und änderst es bei Bedarf am einzelnen Paket. Dort steht auch, welche Versionen es gerade treffen würde. Ab Werk löscht Bastion nichts. Die neueste freigegebene Version bleibt immer, ebenso jede, die eine Konfiguration fest vorgibt.
+- **Neue Funde von Windows Defender** meldet das Gerät sofort, nicht erst mit dem nächsten Inventar (ab Agent 0.103.1).
+- **Prüfung beim Neustart mit Windows Defender:** Ist das Systemlaufwerk mit BitLocker geschützt, warnt Bastion vorher, denn Windows kann beim Start den Wiederherstellungsschlüssel verlangen. Du siehst auch, ob Bastion den aktuellen Schlüssel gespeichert hat. Auf Wunsch hält ein Kästchen BitLocker nur für diesen Neustart an, ab Werk ist es aus. Über API und MCP startet die Prüfung erst, wenn der Hinweis bestätigt ist.
+- Nach der Prüfung beim Neustart steht ihr Ergebnis im Reiter „Virenscanner“, auch wenn sie gar nicht gelaufen ist (ab Agent 0.103.2).
+- **Jobs in zwei Reitern:** „Globale Jobs“ zeigt, was über Zuweisungen oder für mehrere Geräte gilt, „Einzelne Geräte“ die Jobs für genau ein Gerät, beide mit Anzahl. Ein Link auf einen Job öffnet gleich den richtigen Reiter. Der Filter „Nur ein Gerät“ entfällt.
+- API und MCP: `uninstall_app` deinstalliert auch eigene Pakete.
+
+### Geändert
+- **Reiter am Gerät und am Kunden:** Passen nicht alle in eine Zeile, stehen sie jetzt in einer zweiten, statt dass du sie zur Seite schiebst. Am Handy bleibt es bei einer Zeile zum Schieben. Der Schalter unter „Mein Konto“ → „Anzeige“ heißt jetzt „Alle Reiter anzeigen“.
+- **PCs haben keinen Reiter „Serverrollen“ mehr:** Läuft auf einem Gerät, das kein Server ist, zum Beispiel eine Sicherung oder Hyper-V, steht das dort als eigener Reiter mit seinem Namen, etwa „Backup“. Auf Servern bleibt alles, wie es ist, und alte Links gehen weiter.
+- **Eigene Pakete:** „Hochgeladen von“ und „Hochgeladen am“ sind zwei Spalten, jede mit eigenem Filter.
+- **Windows Defender, „Zulassen“:** Defender führt manche Datei unter mehreren Namen und sperrt sie nach dem Zulassen des einen unter dem anderen. Bastion sagt das jetzt vorher. Sperrt Defender eine zugelassene Bedrohung danach noch einmal, steht am Fund „Zulassen wirkt nicht“ (ab Agent 0.103.1), dann hilft eine Ausnahme für die Datei oder den Ordner.
+- **Funde aus Downloads:** Bastion speichert die Adresse nur noch ohne den Teil hinter dem Fragezeichen, darin stehen oft Zugangsschlüssel. Vorhandene Einträge kürzt der Server beim ersten Start. In den Einzelheiten steht die Adresse jetzt unter „Heruntergeladen von“.
+- Funde, die laut Defender nicht mehr aktiv sind, stehen nicht mehr als „Offen“ da (ab Agent 0.103.2).
+- **Jobs:** Wartet ein Gerät, weil dort noch ein anderer Job läuft, steht das jetzt da: „Wartet auf anderen Job“. Bei Nachrichten zeigt der Job, ob sie bestätigt oder beantwortet wurde.
+- **Jobs bleiben stehen, wenn es ihr Gerät nicht mehr gibt.** Bisher löschte Bastion einen Job nur für ein Gerät still mit. Jetzt steht am Job „Seine Geräte gibt es nicht mehr“, und im Activity Feed der Grund.
+- **History im Patchmanagement:** Fertige Aufträge stehen sofort als fertig da, nicht erst nach 10 bis 20 Sekunden. Auch Installationen, Updates und Deinstallationen am Gerät, über „Ausstehende Software-Updates“, Schwachstellen, Jobs, API und MCP stehen jetzt in der History.
+- **Fehlerursachen:** Bastion erkennt mehr Ursachen, zum Beispiel eine fehlende Transform-Datei, ein fehlendes Laufwerk, eine Version, die es in der Paketquelle nicht mehr gibt, oder eine nicht eingetragene Paketquelle. Werbung und Hinweise am Ende der Ausgabe gelten nicht mehr als Ursache. Gibt es kein Protokoll, verweist Bastion auch nicht darauf.
+
+### Behoben
+- Eine unvollständige Antwort bei „Weitere Quellen“ ersetzt den gespeicherten Stand nicht mehr.
+- Der Neustart-Status mit mehreren Gründen war auf Englisch halb übersetzt.
+- Der Ausfallbericht eines Standorts öffnete sich nur, wenn der Server in der Zeitzone UTC lief, sonst kam eine Fehlerseite.
+- Mehrere Geräte auf einmal zu einem anderen Kunden oder Standort zu verschieben brach mit einem Fehler ab, wenn sie schon einem Standort zugeordnet waren.
+- Große Kataloge aus APT und DNF, etwa Debian „main“ oder Ubuntu „universe“, kamen mit „Die Antwort ist zu groß“ nie an. Mit Agent 0.103.1 kommen sie vollständig.
+- Stand die Maus über einem Untermenü links, zum Beispiel im Inventar, bewegte das Mausrad erst die Liste rechts. Jetzt scrollt dort nur das Menü, und es reicht immer bis zum unteren Bildschirmrand.
+- Virenscanner: Eine unbekannte Prüfart über API oder MCP lehnt Bastion jetzt ab. Vorher lief still eine Schnellprüfung.
+- Windows Defender: Stellst du einen Wert auf „Nicht vorgeben“, sagt Bastion jetzt, dass am Gerät der letzte Wert stehen bleibt. Vorher hieß es „Am Gerät eingestellt“.
+- **Fehler 400 beim Löschen eines Paketspeichers:** Hatte sich eine Seite im Hintergrund aktualisiert, fehlte neu dazugekommenen Knöpfen und Formularen der Sicherheitsschlüssel. Der Klick endete dann auf einer Fehlerseite des Browsers. Das betraf alle Seiten.
+- Ist eine Seite wirklich zu lange offen, sagt Bastion das jetzt in einfachen Worten und führt zurück, statt „HTTP ERROR 400“ zu zeigen.
+- Einen anderen Paketspeicher zum Standard zu machen, brach manchmal mit einem Fehler ab.
+- Eine laufende Prüfung mit Windows Defender lässt sich wieder abbrechen (ab Agent 0.103.1).
+- Im Activity Feed stehen bei Windows Defender die Namen der Funde statt nur ihrer Nummern.
+- Remotedesktop: Die eingebauten Lizenzpakete von Windows zählen nicht mehr als installierte Lizenzen, und die Rolle wird zuverlässig gelesen (teils ab Agent 0.103.1).
+- Geräte ohne Akku melden bei Firmware-Updates nicht mehr, dass das Netzteil fehlt (ab Agent 0.103.1).
+- **Neustart und Herunterfahren ohne „Programme zwangsweise schließen“ verwerfen keine ungespeicherte Arbeit mehr** (ab Agent 0.103.2). Der Agent meldet zuerst alle Benutzer nacheinander ab, und jedes Programm darf das ablehnen. Dann läuft das Gerät weiter, und der Job sagt, bei wem es hing und wer schon abgemeldet ist. Bei gesperrtem Bildschirm und in getrennten Sitzungen fragt der Agent die Programme selbst und nennt das Programm, das ablehnt (ab Agent 0.103.3). Im Zweifel startet das Gerät nicht neu.
+- Ist beim Neustart aus einem Job niemand angemeldet, steht das im Lauf statt einer Vorwarnung, die es nie gab.
+- Gibt es ein Paket in der Paketquelle nicht, sagt Bastion genau das. Bei Chocolatey steht als Meldung der Grund statt nur „assistance.“ (ab Agent 0.103.2).
+- Wird Chocolatey frisch eingerichtet, sind die Paketquellen gleich danach eingetragen, und die erste Installation klappt (ab Agent 0.103.1).
+- Programme wie „WinMerge x64“ erkennt Bastion jetzt als installiert, auch im Kiosk. Sagt WinGet „schon installiert“, springt der Knopf im Kiosk nicht mehr wortlos zurück.
+- Installieren als angemeldeter Benutzer mit erhöhten Rechten scheiterte bei WinGet mit 0xC0000022 (ab Agent 0.103.1).
+- Eigene Pakete: „Erneut versuchen“ nach einem gescheiterten Testlauf startet wieder einen Testlauf, statt eine Freigabe zu verlangen.
+- Prüfung beim Neustart: Bastion meldete Erfolg, auch wenn Windows sie ablehnte. Jetzt wartet der Agent die Antwort von Windows ab. Kurz nach dem Hochfahren versucht er es mehrmals und sagt sonst, woran es liegt (ab Agent 0.103.2).
+- Jobs beim Systemstart mit „Sofort nach dem Start“ beginnen wenige Sekunden nach der Verbindung statt erst nach bis zu 50 Sekunden.
+- Hat jemand die geplante Aufgabe des Wächters unter Windows deaktiviert, schaltet der Agent sie wieder ein (ab Agent 0.103.2).
+- Auswahllisten für Zuweisungen zeigen bei sehr vielen Geräten immer dieselben Einträge.
+- Jobs: Ohne ausgewählten Job stand rechts „Kein Job passt zum Filter“, obwohl links welche passten.
+- **Lokale Konten unter Windows:** Neu angelegte Konten trugen den Vermerk „Kennwort nicht erforderlich“, auch das Admin-Konto von Bastion. Das Kennwort galt trotzdem, Windows hätte später aber auch ein leeres erlaubt. Der Agent nimmt den Vermerk jetzt weg, bei schon angelegten Konten beim nächsten Kennwortwechsel über Bastion (ab Agent 0.103.3).
+- **Installationsbefehle für Windows:** Nach „Fertig“ konnte beim Aufräumen noch eine rote Meldung von `Remove-Item` erscheinen, wenn Windows den Benutzerordner abgekürzt schreibt (etwa `ERIKA~1`). Betroffen waren Bastion Connect und der Agent. Installiert war trotzdem alles, nur der Ordner in Temp blieb liegen.
+- Umlaute in den Ausgaben älterer Windows-Programme wie msiexec sind wieder lesbar (ab Agent 0.103.1).
+
+## [0.105.0] - 2026-12-28
+
+Agent-Version: 0.102.0 (neu, für die neuen Dienste unter „Serverrollen“ und für VMware nötig), Bastion Connect: 1.20.0. Geräte mit älteren Agents bleiben wie bisher verwaltet. DHCP-Bereiche, DNS-Zonen, Freigaben und Drucker stehen dort weiter unter „System“.
+
+### Neu
+- **„DHCP“ unter „Serverrollen“:** Bereiche mit Belegung, Leases, Reservierungen, Optionen, Filter und Failover. Du legst Bereiche an, prüfst sie vorher auf Konflikte, machst aus einer Lease eine Reservierung und sperrst MAC-Adressen.
+- **„DNS“:** Zonen, Einträge, Weiterleitungen und Zwischenspeicher. Einträge, die das Active Directory braucht, sind gesperrt.
+- **„Dateiserver“:** Freigaben, offene Dateien, Sitzungen, Laufwerke, Schattenkopien und Kontingente. Dazu DFS mit Ordnern, Zielen und Replikation, auf Wunsch zählt Bastion die wartenden Dateien.
+- **„Druckserver“:** Drucker, Aufträge, Treiber und Anschlüsse. „Hängenden Auftrag beheben“ geht Schritt für Schritt vor und startet die Druckwarteschlange nur, wenn es nicht anders geht.
+- **„Terminalserver“ ausführlicher:** Sitzungen, Sammlungen, veröffentlichte Programme, Profile und Lizenzen.
+- **„WSUS“:** Computer, Updates, Gruppen und Abgleiche, Updates freigeben oder ablehnen, Server aufräumen.
+- **„Zertifizierungsstelle“:** ausgestellte und gesperrte Zertifikate, offene Anträge, Vorlagen und Sperrlisten. Bastion warnt vor Vorlagen, mit denen sich jeder ein fremdes Zertifikat holen kann. Den privaten Schlüssel der Stelle liest Bastion nie aus.
+- **„Failover-Cluster“:** Knoten, Rollen, Datenträger, Netzwerke und Ereignisse. Bastion sagt, wie viele Knoten noch ausfallen dürfen, und prüft vor dem Leeren, ob der Platz auf den anderen reicht.
+- **Hyper-V-Replikation** im Bereich „Hyper-V“: Stand jeder Kopie, Testfailover immer ohne Netzwerk, geplant und im Notfall umschalten, Richtung umdrehen und Replikation einrichten.
+- **VMware ESXi und vCenter:** eigene Seite am Netzwerkgerät, abgefragt von einem Agent im selben Netz. Virtuelle Maschinen, Snapshots, Datenspeicher, Netzwerke, Hosts, Hardware und Ereignisse, dazu Starten, Herunterfahren, Snapshots und Wartung.
+- **VMware-Alarme:** Bestätigst du einen Alarm in Bastion, ist er auch im vCenter bestätigt. Ohne vCenter bildet Bastion die Alarme aus den Meldungen des Hosts. Auf Wunsch stehen sie auch unter „Alarme“, ab Werk ist das aus.
+- **Zwei neue Checks:** „Serverrollen“ meldet, was bei einem Dienst Aufmerksamkeit braucht, „VMware-Alarme“ die Alarme aus vCenter oder ESXi.
+- **Inventar und Live-Abfrage** überall. Das Ergebnis ersetzt im Inventar, was sich geändert hat. Ist ein Gerät offline, zeigt Bastion den letzten Stand.
+- **Rechtsklick-Menüs** in allen neuen Tabellen, **Suche am Gerät** auch in den neuen Inhalten.
+- **Neue Rechte** je Dienst zum Ansehen und Verwalten. Nach dem Update hat sie nur der Vollzugriff.
+- API und MCP: Stand und jede Aktion der neuen Dienste und von VMware.
+- **Ausführliches Log** im Agent und auf dem Server. Kennwörter und Schlüssel stehen nie im Log.
+- Demo: Beispiele für alle neuen Dienste, ein vCenter und drei ESXi-Hosts.
+
+### Geändert
+- „DHCP-Bereiche“, „DNS-Zonen“, „Freigaben“ und „Drucker“ unter „System“ führen auf Servern in die neuen Bereiche, sobald der Agent neu genug ist. Auf PCs bleibt alles, wo es war.
+- Texte aus mehreren Sätzen übersetzt Bastion jetzt Satz für Satz. Vorher blieben manche halb deutsch.
+
+## [0.104.0] - 2026-12-28
+
+Agent-Version: 0.101.0 (neu, für Datenbanken, Exchange, Webserver und die Benutzung von Zertifikaten nötig), Bastion Connect: 1.20.0. Geräte mit älteren Agents bleiben wie bisher verwaltet. SQL-Server, Webseiten und Exchange stehen dort weiter unter „System“.
+
+### Neu
+- **„SQL Server“ unter „Serverrollen“:** Instanzen, Datenbanken mit Größe und letzter Sicherung, Aufträge des SQL-Agents, Sitzungen und Einstellungen. Du sicherst Datenbanken, prüfst sie auf Schäden, startest Aufträge und beendest Sitzungen, die andere aufhalten.
+- **Zugriff auf SQL Server einrichten:** Der Agent darf dort ab Werk nichts lesen. Einmal mit einem Konto anmelden oder den angezeigten Befehl selbst ausführen genügt. Bastion speichert das Kennwort nicht.
+- **Sicherungen stören Veeam nicht:** Bastion sichert SQL-Datenbanken ab Werk als Kopie, die Kette anderer Programme bleibt heil.
+- **„PostgreSQL“ und „MySQL und MariaDB“:** Unter Linux Datenbanken, Sitzungen, Benutzer und Einstellungen, dazu Sichern, Aufräumen, Abfrage abbrechen und Anmeldung sperren. Unter Windows Version, Datenordner und Neustart.
+- **„Exchange“:** Zustand, Komponenten, Datenbanken, Postfächer und Warteschlangen, dazu Wartungsmodus und Grenzen je Postfach. Mails nachverfolgen geht nur mit eigenem Recht und zeigt nie den Inhalt.
+- **„Webserver“:** IIS, nginx, Apache und Caddy mit Webseiten, Anwendungspools, Zertifikaten und Fehlern aus dem Protokoll. Unter Linux prüft Bastion die Konfiguration, bevor es sie neu lädt.
+- **Hinweise in einfachen Worten:** Jeder Dienst zeigt oben, was Aufmerksamkeit braucht, was das bedeutet und was du tun kannst.
+- **Seite „Zertifikate“** unter „Updates & Sicherheit“: die Zertifikate aller Geräte mit Restlaufzeit und wer sie benutzt. Ausblenden mit Grund, unbenutzte unter Windows löschen, alles live abfragen. Private Schlüssel liest Bastion nie aus.
+- **Grenzen einstellbar:** gelb ab 30 Tagen, rot ab 7, Zertifizierungsstellen gelb ab 60. Zertifikate, die sich selbst erneuern, melden sich nur, wenn das scheitert. Dieselben Grenzen gelten für den Check „Zertifikate“.
+- **Live abfragen** überall. Das Ergebnis ersetzt im Inventar, was sich geändert hat.
+- **Rechtsklick-Menüs** in allen neuen Tabellen, **Suche am Gerät** auch in den neuen Inhalten.
+- **Neue Rechte** je Dienst zum Ansehen und Verwalten, dazu „Mails in Exchange nachverfolgen“ und „Zertifikate ausblenden und löschen“. Nach dem Update hat sie nur der Vollzugriff.
+- API und MCP: Stand und jede Aktion der Dienste, dazu „list_certificates“, „refresh_certificates“, „hide_certificates“, „show_certificates“, „delete_certificates“ und „set_certificate_rules“.
+- **Ausführliches Log** im Agent und auf dem Server. Kennwörter stehen nie im Log.
+- Demo: Beispiele für alle Dienste und Zertifikate.
+
+### Geändert
+- „SQL-Server“, „IIS-Webseiten“ und „Exchange“ stehen nicht mehr unter „System“, sondern unter „Serverrollen“, sobald der Agent neu genug ist.
+
+## [0.103.0] - 2026-12-28
+
+Agent-Version: 0.100.0 (neu, für Active Directory, Gruppenrichtlinien und Entra Connect nötig), Bastion Connect: 1.20.0. Domänencontroller mit älteren Agents zeigen die AD-Benutzer weiter im Reiter „Benutzer“.
+
+### Neu
+- **„Active Directory“ unter „Serverrollen“:** die Domäne als Baum wie in „Active Directory-Benutzer und -Computer“, mit Suche, Rechtsklick-Menüs und einer Übersicht, was gerade nicht stimmt.
+- **Benutzer, Gruppen, Computer, Kontakte und Ordner** anlegen, bearbeiten, umbenennen, verschieben und löschen, auch mehrere auf einmal. Dazu Konten entsperren, Kennwörter zurücksetzen, Mitglieder ändern und alle Attribute ansehen.
+- **Verschieben mit Vorschau:** Bastion sagt vorher, welche Gruppenrichtlinien dazukommen und welche wegfallen.
+- **„Mitarbeiter ausscheiden lassen“:** Konto deaktivieren, Kennwort ersetzen, aus allen Gruppen nehmen und verschieben, alles in einem Schritt.
+- **„Konten prüfen“:** gesperrte, abgelaufene und lange nicht benutzte Konten, Kennwörter, die bald ablaufen, und Konten mit veralteter Verschlüsselung. Bei gesperrten Konten steht dabei, von welchem Gerät die falschen Kennwörter kommen.
+- **Computer** sind mit ihren Geräten in Bastion verknüpft. Computer ohne Agent findest du mit einem Klick.
+- **Replikation:** welcher Domänencontroller sich mit welchem abgleicht, Fehler in einfachen Worten, Abgleich von Hand anstoßen und Betriebsmasterrollen verschieben.
+- **Papierkorb:** gelöschte Konten samt Gruppen wiederherstellen, den Papierkorb einschalten.
+- **Kennwortregeln** der Domäne und für einzelne Gruppen ansehen, anlegen und ändern.
+- **Gruppenrichtlinien:** alle Richtlinien mit Inhalt, Verknüpfungen und den Geräten, auf denen sie ankommen. „Warum kommt sie nicht an?“ prüft Schritt für Schritt Ordner, Vererbung, Gruppen, Filter und Replikation. Geändert werden Richtlinien weiter in der Konsole von Microsoft.
+- **Gruppenrichtlinien am Gerät:** Der Reiter „System“ zeigt, welche Richtlinien dort wirklich gelten und warum andere nicht. „Neu laden“ holt sie sofort.
+- **„Entra Connect“ unter „Serverrollen“:** letzter Abgleich, Läufe und Objekte, die nicht in Entra ankommen, mit Ursache und Lösung. Den Abgleich startest du von Hand oder hältst ihn an. Bastion warnt vor Versionen, die ab dem 07.04.2027 nicht mehr abgleichen. Die Bremse gegen zu viele Löschungen hebt Bastion nie auf.
+- **Sieben neue Rechte** für Active Directory und Entra Connect. Konten mit Macht über die ganze Domäne ändert nur, wer das eigene Recht dafür hat. Wer bisher Benutzer ansehen oder Kennwörter zurücksetzen durfte, darf das nach dem Update auch hier. Alles andere hat zuerst nur der Vollzugriff.
+- **Inventar und Live-Abfrage:** Alles wird gespeichert und lässt sich live abfragen, das Ergebnis ersetzt den gespeicherten Stand. Ist der Server offline, zeigt Bastion den letzten Stand.
+- **Suche am Gerät** findet auch Konten, Gruppen, Computer und Richtlinien der Domäne.
+- API und MCP: 39 neue Funktionen für Active Directory, Gruppenrichtlinien und Entra Connect.
+- **Ausführliches Log:** Agent und Server schreiben mit, was sie lesen und ändern. Neue Kennwörter speichert Bastion nie, sie stehen auch in keinem Log.
+- Demo: drei Domänen mit Beispielen für alles davon.
+
+### Geändert
+- Die Liste der AD-Benutzer, „Ungenutzte Konten“ und „Domänencontroller“ stehen jetzt unter „Active Directory“, sobald der Agent 0.100.0 auf dem Server läuft.
+
+## [0.102.0] - 2026-12-28
+
+Agent-Version: 0.99.0 (neu, für Proxmox, Synology, Cove, NAKIVO und Acronis sowie zum Abbrechen nötig), Bastion Connect: 1.20.0. Geräte mit älteren Agents bleiben wie bisher verwaltet und zeigen weiter die Sicherungen von Veeam und Windows.
+
+### Neu
+- **Reiter „Serverrollen“ am Gerät:** Hyper-V, Proxmox, Docker, Terminalserver und „Rollen & Features“ stehen jetzt unter einem Reiter, links im Menü nach Gruppen. Ein Punkt zeigt, wo etwas nicht stimmt. Auf der Übersicht hat jeder Dienst eine Kachel mit seinem Zustand. Das Menü lässt sich einklappen, am Handy wird es zu einer Auswahl. Alte Links funktionieren weiter. API und MCP: „device_server_roles“.
+- **„Backup“ unter „Serverrollen“:** alle Aufträge mit Status, letzter guter Sicherung, Ziel und Zeitplan, dazu die letzten Läufe. Jeder Lauf zeigt seine Maschinen und das Protokoll.
+- **Fehler in einfachen Worten:** Ist ein Lauf gescheitert, stehen dort die Ursache, was du tun kannst und die Meldung des Programms im Wortlaut.
+- **Weitere Programme:** neben Veeam und der Windows-Sicherung jetzt auch Proxmox Backup Server, Proxmox VE, Active Backup for Business und Hyper Backup von Synology, Cove Data Protection, NAKIVO und Acronis.
+- **Veeam Backup & Replication 12 und 13:** Der Agent liest aus dem Modul von Veeam, ob es PowerShell 5.1 oder 7 braucht, und versucht sonst die andere. Fehlt PowerShell 7, installierst du es direkt am Gerät.
+- **Starten und abbrechen:** normal oder als Vollbackup, am Proxmox VE auch nur für die fehlgeschlagenen Maschinen. Abbrechen geht sofort, bei manchen Programmen auch nach der aktuellen Maschine. Nicht jedes Programm lässt beides zu, Bastion zeigt nur, was geht.
+- **Aufräumen am Proxmox Backup Server:** Vor dem Löschen zeigt eine Vorschau, welche Sicherungen wegfallen.
+- **Seite „Backups“:** alle Server mit Backup über alle Kunden, dazu alle Läufe und die Server ohne Backup. Mehrere Aufträge oder alle fehlgeschlagenen startest du auf einmal. Braucht ein Server kein Backup, blendest du ihn mit Grund aus.
+- **„Zu alt“:** Kommt eine Sicherung deutlich seltener als üblich, warnt Bastion, auch wenn der letzte Lauf gut war.
+- **Live abfragen** am Gerät und auf der Seite „Backups“. Das Ergebnis ersetzt den gespeicherten Stand.
+- **Rechtsklick-Menüs** für Aufträge, Läufe und Server.
+- **Vier neue Rechte:** „Datensicherung abbrechen“, „Alte Sicherungen aufräumen“, „Anmeldung für Backup-Programme hinterlegen“ und „Server ohne Backup ausblenden“. Nach dem Update hat sie nur der Vollzugriff.
+- API und MCP: „list_device_backups“, „device_backups“, „start_backup“, „stop_backup“ und „exempt_from_backup“, das Aufräumen über die Aktionen am Gerät.
+- **Ausführliches Log:** Agent und Server schreiben mit, welche Programme sie finden, was sie starten und woran eine Abfrage scheitert. Kennwörter stehen nie im Log.
+- Demo: Beispiele für alle Programme außer Synology.
+
+### Geändert
+- „Datensicherung“ steht nicht mehr unter „System“, sondern als „Backup“ unter „Serverrollen“.
+
+## [0.101.0] - 2026-12-28
+
+Agent-Version: 0.98.0 (neu, für eigene Pakete nötig), Bastion Connect: 1.20.0 (unverändert). Geräte mit älteren Agents bleiben wie bisher verwaltet, eigene Pakete überspringt Bastion dort.
+
+**Für die compose-Datei:** Damit eigene Pakete in einem Ordner auf dem Host liegen, kommt beim Dienst `server` unter `volumes` die Zeile `- ./pakete:/pakete` dazu. Der Ordner muss dem Benutzer des Containers gehören (`mkdir -p pakete && sudo chown 1654 pakete`). Ohne die Zeile landen die Pakete im Volume `server-data`, es geht trotzdem alles.
+
+### Neu
+- **Eigene Pakete im Patchmanagement:** Lade MSI- und EXE-Dateien hoch und verteile sie wie Pakete aus WinGet, mit Konfiguration, Zeitplan, mehreren Zuweisungen, Ausnahmen und History.
+- **Bastion erkennt den Installer:** MSI, Inno Setup, NSIS, InstallShield, WiX-Bundle, Squirrel und MSI in EXE. Name, Version und passende Parameter trägt es gleich ein.
+- **Versionen:** Eine neue Version probierst du auf Wunsch erst auf einem Gerät aus. Verteilt wird sie, sobald du sie freigibst. Eine Freigabe lässt sich zurücknehmen.
+- **Platzhalter in den Parametern:** `{{Paketordner}}` und deine eigenen Felder von Gerät, Standort und Kunde. Die Vorschau zeigt den fertigen Befehl für ein Gerät und was noch fehlt. Fehlt ein Wert, startet nichts. Kennwort-Felder erscheinen nur als Punkte und nie im Log.
+- **Bis zu 20 Zusatzdateien** je Version, zum Beispiel Antwortdateien. Pakete gelten auf Wunsch nur für einen Kunden.
+- **Schon installiert?** Bastion erkennt ein Paket auch, wenn es jemand von Hand installiert hat. Mit „Installiert als“ hilfst du nach. Es lässt sich dann genauso aktualisieren und deinstallieren.
+- **Im Kiosk** bieten Konfigurationen auch eigene Pakete an.
+- **Installationsfehler** zeigen auch eigene Pakete, mit Fehlercode, Protokoll und Ursache in einfachen Worten, egal ob nach Zeitplan, von Hand oder aus dem Kiosk.
+- **Jobs** können auch eigene Pakete deinstallieren.
+- **Einstellungen → System → Paketspeicher:** Pakete liegen lokal, in S3 oder auf SMB, NFS, SFTP, FTPS und WebDAV. Du kannst mehrere Orte anlegen, die Verbindung testen und Pakete umziehen. Dazu Grenzen für Dateigröße, Speicherplatz und gleichzeitige Downloads. Alte Versionen löscht Bastion ab Werk nie.
+- **S3 direkt:** Auf Wunsch laden Geräte mit einem befristeten Link direkt vom Speicher. Ab Werk aus.
+- **Sicherheit:** Jeder Auftrag ist unterschrieben und gilt nur für ein Gerät. Der Agent prüft jede Datei, bevor er etwas startet.
+- **Neues Recht** „Eigene Pakete verwalten“. Nach dem Update hat es nur der Vollzugriff.
+- API und MCP für eigene Pakete und den Paketspeicher. Freigeben geht nur in der Oberfläche, hochladen nicht über MCP.
+- **Rechtsklick-Menüs** für Pakete und Versionen, und ein ausführliches Log auf Server und Agent.
+
+### Behoben
+- Über API und MCP ließ sich keine Konfiguration für Programmpakete anlegen, die Liste der Pakete kam nie an.
+
+## [0.100.0] - 2026-12-28
+
+Agent-Version: 0.97.0 (neu, für Rückfragen aus Jobs und den Reiter „Virenscanner“ nötig), Bastion Connect: 1.20.0 (neu, für das Fenster dazu). Geräte mit älteren Agents bleiben wie bisher verwaltet. Fragt ein Job den Benutzer, meldet Bastion dort, dass der Agent zu alt ist.
+
+### Neu
+- **Jobs** unter Automation: Bastion führt Aufgaben nach Zeitplan oder von Hand auf deinen Geräten aus. Zur Wahl stehen CMD-Befehl, Neustarten oder Herunterfahren, Dienste steuern, Software deinstallieren, Wake-on-LAN, Nachricht an Benutzer, Wartungsmodus und Schwachstellen-Scan. PowerShell- und Bash-Skripte folgen später.
+- **Für wen:** Ein Job gilt für beliebig viele Zuweisungen, für einzelne Geräte oder für beides. Trifft er ein Gerät mehrfach, läuft er dort trotzdem nur einmal. Neue Geräte kommen von selbst dazu.
+- **Zeitplan:** feste Uhrzeiten täglich, wöchentlich, monatlich, vierteljährlich oder jährlich, ein fester Abstand (auf Wunsch ab Systemstart), einmalig, einmal je Gerät oder ganz ohne. Dazu „Beim Systemstart“ mit Verzögerung und das Nachholen verpasster Läufe. Alle Zeiten gelten in der Ortszeit des Geräts.
+- **Neustart mit Rückfrage:** Der Benutzer sieht dasselbe Fenster wie nach Windows-Updates und kann bis zu dreimal verschieben. Auf Wunsch startet ein Gerät nur neu, wenn ein Neustart nötig ist oder der letzte lange her ist. „Programme zwangsweise schließen“ ist ab Werk aus.
+- **Ausführungen:** jeder Lauf mit Ergebnis, Dauer und Ablauf. Bei Fehlern stehen die Ursache in einfachen Worten, der Fehlercode und die Ausgabe dabei, auf Wunsch alles als Textdatei. Von dort führst du den Job noch einmal aus oder brichst einen Lauf ab.
+- **Neustarts:** eine Übersicht aller Geräte mit Laufzeit, ausstehendem und geplantem Neustart. Von dort planst du Neustarts für mehrere Geräte, sagst sie ab oder fragst den aktuellen Stand live ab.
+- **Reiter „Jobs“ am Gerät:** die Jobs aus Zuweisungen, die nur für dieses Gerät und der Verlauf. „Neuer Job“ im Gerätemenü legt einen Job nur für dieses Gerät an. „Abbrechen“ beendet ihn mit allen weiteren Terminen, der Verlauf bleibt.
+- **Alarme von Jobs:** Unter „Alarme“ gibt es den zweiten Reiter „Jobs“ mit dem letzten Lauf je Job und Gerät. Alarme lassen sich bestätigen, zurückstellen oder mit „Erledigt“ und einem Kommentar schließen. Läuft der Job wieder, schließt sich der Alarm von selbst.
+- **In Zuweisungen** lassen sich Jobs direkt auswählen, und jede Zuweisung zeigt, welche Jobs sie benutzen.
+- **Inventar:** Hat ein Job Dienste gesteuert oder Programme deinstalliert, fragt Bastion das Inventar des Geräts gleich neu ab.
+- **Rechtsklick-Menüs** in allen Listen der Jobs. Das Menü öffnet sich jetzt auch in Fenstern.
+- **Einstellungen → Überwachung → Jobs:** Verzögerung nach dem Systemstart, Vorgaben für Nachholen und Alarm und wie lange der Verlauf bleibt.
+- **Drei neue Rechte:** „Jobs ansehen“, „Jobs ausführen“ und „Jobs verwalten“. Dazu braucht es immer das Recht für das, was der Job tut. Nach dem Update hat sie nur der Vollzugriff.
+- API und MCP: 26 neue Funktionen für Jobs, Läufe, Alarme und Neustarts.
+- **Reiter „Virenscanner“ am Gerät:** alle erkannten Virenscanner mit Status, auch auf Windows Server ohne Sicherheitscenter, dazu Linux und Mac. Bastion zeigt, woran es einen Virenscanner erkannt hat.
+- **Windows Defender am Gerät** prüfen, aktualisieren und einstellen, Funde entfernen, Dateien aus der Quarantäne holen, Ausnahmen pflegen. Ausschalten geht nur mit eigenem Recht, Grund und auf Zeit, danach schaltet der Agent den Schutz selbst wieder ein.
+- **Seite „Windows Defender“ unter „Sicherheit“:** Stand aller Geräte, Vorgaben global, je Kunde, Standort oder Gerät, Ausnahmen, Funde und Quarantäne. Ab Werk gibt Bastion nichts vor.
+- Für ESET, Kaspersky und Bitdefender lassen sich Prüfung und Aktualisierung starten, für Sophos die Prüfung, für ClamAV beides.
+- **Drei Rechte dafür:** „Virenscanner bedienen“, „Windows Defender einstellen“ und „Windows Defender abschwächen“. Nach dem Update hat sie nur der Vollzugriff. API und MCP können alles davon auch.
+- **Ausführliches Log:** Server und Agent schreiben mit, warum ein Job beginnt, wartet, ausfällt oder scheitert.
+
+### Geändert
+- „Defender-Ausnahmen“ stehen jetzt im Reiter „Virenscanner“ statt unter „System“.
+
+## [0.99.0] - 2026-12-28
+
+Agent-Version: 0.96.1 (neu, für Kiosk, Paketkatalog und Zusatzparameter nötig), Bastion Connect: 1.19.0 (neu, für den Kiosk nötig). Geräte mit älteren Agents bleiben wie bisher verwaltet.
+
+### Neu
+- **Programmpakete im Patchmanagement:** WinGet, Homebrew, APT und DNF haben jetzt eigene Bereiche mit den Reitern „Katalog“, „Konfiguration“, „Ausnahmen“ und „History“. Eigene Pakete folgen später.
+- **Katalog:** alle Pakete der Quelle mit Paket-ID, Hersteller, Version und der Angabe, auf wie vielen der gewählten Geräte sie sind und wo ein Update fehlt. Du suchst überall oder nur nach Name, Paket-ID, Hersteller, Schlagwort oder Befehl. Bei WinGet wählst du auf Wunsch eine ältere Version. Bei APT und DNF kommt der Katalog aus den Paketquellen der Geräte.
+- **Live abfragen:** Was auf den Geräten installiert ist, kommt aus dem Inventar. „Live abfragen“ fragt die gewählten Geräte sofort und ersetzt damit den gespeicherten Stand. Ist ein Gerät aus, gilt der letzte.
+- **Direkt installieren:** Geräte wählen, Paket wählen, fertig. Im Fenster stehen die Zielgeräte, „Ausführen als“ und auf Wunsch zusätzliche Parameter. Ist ein Gerät aus, installiert es, sobald es wieder da ist.
+- **Konfiguration:** legt für beliebig viele Zuweisungen fest, welche Pakete Bastion installiert und aktuell hält, nur aktualisiert oder ob es alles aus dieser Quelle aktualisiert. Es gilt immer die neueste oder eine ausgewählte Version. Im Fenster „Pakete zuweisen“ suchst du im Katalog und nimmst mehrere Pakete auf einmal auf. Treffen mehrere Konfigurationen ein Gerät, gelten alle zusammen. Mit Tags ordnest und findest du sie wieder.
+- **Zeitplan:** feste Uhrzeiten (bis zu zwölf am Tag) oder ein fester Abstand: jede Stunde, alle 2, 4, 6 oder 8 Stunden oder ein eigener ab 15 Minuten, auf Wunsch gezählt ab dem Systemstart. Dazu „Beim Systemstart durchführen“ und „Verpassten Zeitpunkt nachholen“.
+- **Fester Abstand auch für Windows-Updates:** Die Richtlinien kennen jetzt ebenfalls „In festem Abstand“ mit „Ab Systemstart“.
+- **Ausnahmen:** Diese Pakete installiert und aktualisiert Bastion nicht, für alle Geräte, einen Kunden oder eine Zuweisung. Das gilt auch von Hand und im Kiosk, und sie zählen nicht als ausstehend.
+- **History:** jede Installation, jedes Update und jede Deinstallation mit Auslöser, Konfiguration und Ergebnis. Bei Fehlern stehen die Ursache in einfachen Worten, der Fehlercode und das Protokoll vom Gerät dabei. Von dort versuchst du es noch einmal oder legst eine Ausnahme an. Übersprungenes ist erst einmal ausgeblendet.
+- **Rechtsklick-Menüs** in Katalog, Konfiguration, Ausnahmen und History, mit den passenden Aktionen für jede Zeile. Konfigurationen lassen sich dort auch duplizieren.
+- **Kiosk im Agent-Fenster:** Benutzer unter Windows, auf dem Mac und unter Linux mit grafischer Oberfläche installieren freigegebene Programme selbst, ohne Administrator-Rechte. Die Programme stehen untereinander, gruppiert nach dem Namen der Konfiguration, mit Suche und Filter. Ob Benutzer auch deinstallieren dürfen, stellst du je Konfiguration ein. Kiosk und Deinstallieren sind ab Werk aus.
+- **Schon Installiertes wird erkannt**, egal ob es über Bastion, am Gerät von Hand oder über den Kiosk kam. Unter Windows aktualisiert und deinstalliert Bastion es dann auch, im Kiosk ebenso. Auf dem Mac geht das für Programme, die Homebrew verwaltet, unter Linux für alles aus APT und DNF. Konfigurationen mit Zeitplan lassen von Hand Installiertes in Ruhe und schreiben das in die History.
+- **Eigene Paketquellen für Windows:** Fehlt die Paketverwaltung auf einem Gerät, richtet Bastion sie vor der ersten Installation selbst ein, auch über Konfigurationen und den Kiosk. Vor jedem Auftrag prüft der Agent außerdem, ob sie aktuell ist, und aktualisiert sie sonst zuerst. Klappt das nicht, läuft der Auftrag mit der vorhandenen Version weiter, und das Protokoll nennt den Grund.
+- Wer Konfigurationen und Ausnahmen ändern darf, regelt das Recht „Patchmanagement verwalten“. Zum Installieren und Deinstallieren gelten die vorhandenen Rechte für Software, für zusätzliche Parameter zusätzlich „Remote-Shell“.
+- API und MCP: 22 neue Funktionen für Katalog, Konfigurationen, Ausnahmen und History.
+- **Ausführliches Log:** Server und Agent schreiben mit, warum eine Konfiguration läuft, was sie überspringt und wie jede Installation ausging. Zusätzliche Parameter stehen nie im Log.
+- Demo: Beispiele für alle vier Quellen.
+
+### Geändert
+- Das Agent-Fenster ist etwas breiter.
+- Zuweisungen zeigen unter „Wird verwendet in“ auch Paket-Konfigurationen und Ausnahmen.
+
+### Behoben
+- Kam eine Anmeldung ohne Benutzernamen oder Passwort an, zum Beispiel von einem Programm ohne Browser, stand das als Absturz im Fehler-Protokoll. Jetzt heißt es einfach „Benutzername oder Passwort falsch“.
+
 ## [0.98.0] - 2026-12-27
 
 Agent-Version: 0.95.1 (neu, für das Patchmanagement auf Windows nötig), Bastion Connect: 1.18.1 (neu).

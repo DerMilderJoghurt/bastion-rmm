@@ -13,7 +13,7 @@
     const source = p => (p || '').includes(':') ? p.slice(0, p.indexOf(':')) : '';
     const modes = p => None.includes(source(p)) ? [] : [...Both.includes(source(p)) ? ['over'] : [], ...may.uninstall ? ['clean'] : []];
     function why(p) {
-        if (!may.install) return 'Dafür fehlt dir das Recht „Software installieren“.';
+        if (!may.install) return 'Dafür fehlt dir das Recht „Software: Neu installieren und wiederholen“.';
         if (!source(p)) return 'Neu installieren geht nicht: Dieses Programm kennt keine der Paketquellen, Bastion hat also kein Installationsprogramm dafür.';
         if (source(p) === 'office') return 'Office kann Bastion nur aktualisieren.';
         if (source(p) === 'mau') return 'Microsoft AutoUpdate kann Programme nur aktualisieren.';

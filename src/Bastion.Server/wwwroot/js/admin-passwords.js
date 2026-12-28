@@ -26,7 +26,7 @@
         const r = post
             ? await fetch(url, { method: 'POST', headers: { RequestVerificationToken: document.querySelector('input[name="__RequestVerificationToken"]').value }, body: query })
             : await fetch(`${url}&${query}`, { cache: 'no-store' });
-        if (!r.ok || r.redirected) throw new Error(r.status === 403 ? 'Dafür fehlt dir das Recht.' : 'Das hat nicht geklappt. Lade die Seite neu und versuche es noch einmal.');
+        if (!r.ok || r.redirected) throw new Error(r.status === 403 ? window.bastionDenied() : 'Das hat nicht geklappt. Lade die Seite neu und versuche es noch einmal.');
         return r.json();
     }
     const fail = e => toast(e instanceof TypeError ? 'Der Server ist nicht erreichbar.' : e.message, false);

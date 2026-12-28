@@ -14,6 +14,8 @@ public sealed record InstallCause(string Key, string Text, string? Advice = null
 public static partial class InstallCauses
 {
     public const string Unknown = "unknown", Failed = "failed";
+    /// <summary>Anfang der Meldung, wenn der Agent eine fehlende Paketverwaltung nicht einrichten konnte.</summary>
+    public const string NoSetup = "Die Paketverwaltung fehlt auf dem Gerät und ließ sich nicht einrichten.";
 
     public static readonly IReadOnlyDictionary<string, InstallCause> All = new InstallCause[]
     {
@@ -33,21 +35,34 @@ public static partial class InstallCauses
         new("source", "Windows findet das ursprüngliche Installationspaket des Programms nicht mehr.", "Installiere dieselbe Version noch einmal darüber, danach klappt die Deinstallation in der Regel."),
         new("service", "Der Windows Installer antwortet nicht.", "Starte das Gerät neu. Bleibt es dabei, ist der Dienst „Windows Installer“ beschädigt oder abgeschaltet."),
         new("package", "Das Installationspaket ist beschädigt oder passt nicht zu diesem Windows Installer.", "Versuche es noch einmal. Bleibt es dabei, liegt es am Paket des Herstellers."),
+        new("transform", "Eine Transform-Datei (MST) fehlt oder passt nicht zum Paket.", "Prüfe den Dateinamen hinter „TRANSFORMS=“ in den Parametern, und ob die MST-Datei als Zusatzdatei am Paket liegt."),
+        new("drive", "Am Gerät fehlt ein Laufwerk, das die Installation braucht.", "Welches es ist, nennt die Zeile aus dem Protokoll. Oft ist es ein Netzlaufwerk, das nur beim Benutzer verbunden ist, oder ein Ordner in den Parametern."),
+        new("version", "Diese Version gibt es in der Paketquelle nicht.", "Wähle eine andere Version. Steht sie fest in einer Konfiguration, ändere sie dort."),
+        new("nosource", "Die Paketquelle ist auf dem Gerät nicht eingetragen.", "Versuche es noch einmal, der Agent trägt sie dabei neu ein. Bleibt es dabei, prüfe sie unter Einstellungen → Paketquellen."),
+        new("unreleased", "Diese Version ist noch nicht freigegeben.", "Gib sie am Paket frei oder starte dort einen Testlauf."),
         new("other", "Eine andere Version des Programms ist schon installiert.", "Deinstalliere sie zuerst und installiere dann die neue."),
         new("older", "Die ältere Version des Programms lässt sich nicht entfernen.", "Installiere die ältere Version noch einmal darüber oder entferne sie von Hand. Danach klappt es in der Regel."),
         new("step", "Ein Schritt im Installationspaket selbst ist fehlgeschlagen.", "Welcher es war, nennt das Protokoll. Das Paket kommt vom Hersteller, oft hilft ein Neustart oder eine neuere Version."),
         new("newer", "Es ist schon dieselbe oder eine neuere Version installiert."),
         new("system", "Das Programm unterstützt dieses Gerät nicht.", "Prüfe Architektur und Version des Betriebssystems."),
-        new("missing", "Das Programm ist nicht mehr installiert oder die Paketquelle kennt es nicht.", "Lade die Liste der Software neu."),
+        new("missing", "Das Programm ist nicht mehr installiert oder die Paketquelle kennt es nicht.", "Lade die Liste der Software neu und prüfe den Namen des Pakets."),
+        new("notfound", "Dieses Paket gibt es in der Paketquelle nicht.", "Prüfe den Namen des Pakets. Steht es fest in einer Konfiguration, ändere es dort."),
         new("temp", "Der Ordner für temporäre Dateien ist voll oder gesperrt.", "Leere ihn und prüfe seine Rechte."),
         new("noupdate", "Winget findet kein passendes Update für dieses Programm.", "Aktualisiere es auf dem Weg, auf dem es installiert wurde."),
         new("reinstall", "Dieses Programm lässt sich nicht aktualisieren.", "Deinstalliere es und installiere dann die neue Version."),
         new("parameter", "Das Installationsprogramm versteht einen der Parameter nicht.", "Prüfe die weiteren Parameter."),
         new("argument", "Winget lehnt einen der weiteren Parameter oder seinen Wert ab.", "Prüfe Schreibweise und Wert, bei „--architecture“ zum Beispiel x64 oder x86."),
         new("oldwinget", "Winget ist auf diesem Gerät zu alt.", "Aktualisiere am Gerät den „App-Installer“ und versuche es dann noch einmal."),
+        new("setup", "Die Paketverwaltung fehlt auf dem Gerät und ließ sich nicht einrichten.", "Prüfe, ob das Gerät die Paketquelle erreicht und ob das Paket der Paketverwaltung selbst darin liegt. Die Prüfung findest du unter Einstellungen → Paketquellen."),
         new("interrupted", "Eine frühere Installation wurde unterbrochen und blockiert alle weiteren.", "Führe am Gerät „dpkg --configure -a“ aus und versuche es dann noch einmal."),
         new("timeout", "Das Installationsprogramm wurde nicht rechtzeitig fertig.", "Vielleicht wartet es unsichtbar auf eine Eingabe. Per Fernwartung siehst du mehr."),
         new("nouser", "Es ist niemand am Gerät angemeldet.", "Versuche es noch einmal, wenn der Benutzer angemeldet ist."),
+        new("notlisted", "Das Installationsprogramm meldet Erfolg, aber das Programm steht nicht in der Programmliste.", "Vergleiche am Gerät den Namen und trag ihn am Paket unter „Installiert als“ ein. Oft fehlt auch ein Parameter, dann hat das Installationsprogramm nichts getan."),
+        new("unchanged", "Das Installationsprogramm meldet Erfolg, installiert ist aber dieselbe Version wie vorher.", "Oft lief das Programm noch, oder es fehlt ein Parameter. Beende das Programm am Gerät und versuche es noch einmal."),
+        new("field", "Ein eigenes Feld für die Parameter ist leer, deshalb hat Bastion nichts gestartet.", "Trag den Wert am Gerät, am Standort oder beim Kunden ein. Beim nächsten Termin installiert Bastion das Paket von selbst."),
+        new("ownfile", "Das Gerät konnte die Paketdatei nicht laden.", "Prüfe die Verbindung des Geräts zu Bastion und unter Einstellungen, Paketspeicher den Speicherort."),
+        new("ownsign", "Der Agent hat das Paket nicht angenommen, weil die Datei oder der Auftrag nicht zur Unterschrift von Bastion passt.", "Versuche es noch einmal. Bleibt es dabei, lade die Datei neu hoch."),
+        new("owncode", "Das Installationsprogramm hat einen Code gemeldet, der am Paket als Fehler eingetragen ist.", "Was er bedeutet, steht in der Meldung."),
         new(Failed, "Das Installationsprogramm ist mit einem schweren Fehler abgebrochen.", "Den genauen Grund nennt nur das Protokoll. Oft hilft schon ein Neustart des Geräts."),
         new(Unknown, "Ursache nicht erkannt.", "Schau ins Protokoll. Den Code kann der Hersteller des Programms erklären."),
     }.ToDictionary(c => c.Key);
@@ -55,18 +70,30 @@ public static partial class InstallCauses
     /// <summary>Schlüssel der Ursache, <see cref="Unknown"/> wenn weder Code noch Protokoll sie nennen.</summary>
     public static string Find(string source, int? code, int? inner, string? message, string? log)
     {
-        var windows = source is "winget" or "msi" or "windows" or "inno" or "nsis" or "exe";
+        var windows = source is "winget" or "msi" or "windows" or "inno" or "nsis" or "exe" or OwnPackaging.Manager;
         // Der Exit-Code des Installationsprogramms sagt mehr als „Installation fehlgeschlagen“ von winget.
         string?[] found =
         [
             inner is { } i ? Windows(i) : null,
+            code is > 1000 and var passed && source == "choco" ? Windows(passed) : null,
             code is { } c && windows ? unchecked((uint)c) >> 16 == 0x8A15 ? Winget(unchecked((uint)c)) : Windows(c) : null,
         ];
         var text = $"{message}\n{log}";
         // Diese Meldungen kommen vom Agent selbst, oft ohne Code.
         if (source == "winget" && Own.FirstOrDefault(o => (message ?? "").Contains(o.Text, StringComparison.Ordinal)).Key is { } own) return own;
+        if (source == OwnPackaging.Manager && OwnTexts.FirstOrDefault(o => (message ?? "").Contains(o.Text, StringComparison.Ordinal)).Key is { } mine) return mine;
+        if (windows && InInno(text, code) is { } inno) return inno;
         var best = found.FirstOrDefault(f => f is not null and not Failed) ?? (windows ? InMsiLog(text) : InOutput(text)) ?? found.FirstOrDefault(f => f is not null);
         return best ?? (text.Contains("Zeitüberschreitung", StringComparison.Ordinal) ? "timeout" : text.Contains("Es ist niemand am Bildschirm angemeldet", StringComparison.Ordinal) ? "nouser" : Unknown);
+    }
+
+    /// <summary>Ursache zum Anzeigen. Hat Bastion oder der Agent selbst abgelehnt, steht der Grund schon in der Meldung, und ohne Protokoll hilft der Verweis darauf nicht.</summary>
+    /// <param name="log">Es gibt ein Protokoll dazu.</param>
+    public static InstallCause For(string? key, int? code, string? message, bool log)
+    {
+        if (All.GetValueOrDefault(key ?? "") is { Key: not Unknown } known) return known;
+        if (code is null && !log && !string.IsNullOrWhiteSpace(message)) return new(Unknown, message.Trim());
+        return log ? All[Unknown] : All[Unknown] with { Advice = code is null ? null : "Ein Protokoll gibt es dazu nicht. Was der Code bedeutet, weiß der Hersteller des Programms." };
     }
 
     private static readonly (string Text, string Key)[] Own =
@@ -75,12 +102,17 @@ public static partial class InstallCauses
         ("Winget findet dieses Programm auf dem Gerät nicht", "missing"), ("Winget findet für dieses Programm kein passendes Update", "noupdate"),
     ];
 
+    private static readonly (string Text, string Key)[] OwnTexts =
+    [
+        ("steht nicht in der Programmliste", "notlisted"), ("steht aber weiter Version", "unchanged"), ("nicht ausgefüllt", "field"), ("nicht freigegeben", "unreleased"), ("Die Paketdatei ließ sich nicht laden", "ownfile"), ("passt nicht zur Unterschrift", "ownsign"), ("laut Paket", "owncode"), ("ist nicht (mehr) installiert", "missing"), ("Zu wenig Platz", "space"),
+    ];
+
     /// <summary>Exit-Codes von Windows Installer und Fehlernummern von Windows, auch als HRESULT.</summary>
     private static string? Windows(int code) => unchecked((uint)code) switch
     {
         1618 or 0x80070652 or 0x80240016 => "busy",
         1602 or 1223 or 0x800704C7 or 0x80070642 => "cancelled",
-        5 or 740 or 1640 or 1645 or 0x80070005 or 0x800702E4 => "denied",
+        0xC0000022 or 5 or 740 or 1640 or 1645 or 0x80070005 or 0x800702E4 => "denied",
         32 or 0x80070020 => "inuse",
         1625 or 1643 or 1644 or 1649 or 0x80070659 => "policy",
         112 or 0x80070070 => "space",
@@ -88,7 +120,8 @@ public static partial class InstallCauses
         1605 or 1614 or 0x80070645 => "missing",
         1612 or 0x8007064C => "source",
         1601 or 1631 or 1652 => "service",
-        1613 or 1619 or 1620 or 1624 or 1635 or 1636 or 1637 or 0x800F081F => "package",
+        1624 => "transform",
+        1613 or 1619 or 1620 or 1635 or 1636 or 1637 or 0x800F081F => "package",
         1632 => "temp",
         1633 or 1654 or 1259 or 1623 or 0x80240017 => "system",
         1638 or 0x80070666 => "other",
@@ -117,6 +150,7 @@ public static partial class InstallCauses
         0x8A150061 or 0x8A15010D => "other",
         0x8A15004F or 0x8A15010E => "newer",
         0x8A150010 or 0x8A150113 => "system",
+        0x8A150017 => "version",
         0x8A150014 or 0x8A15002F => "missing",
         0x8A15002B or 0x8A150050 or 0x8A150068 => "noupdate",
         0x8A150114 => "reinstall",
@@ -130,17 +164,31 @@ public static partial class InstallCauses
     private static string? InMsiLog(string text)
     {
         if (text.Contains("Out of disk space", StringComparison.OrdinalIgnoreCase)) return "space";
-        return MsiError().Match(text) is not { Success: true } m ? null : m.Groups[1].Value switch
-        {
-            "1500" => "busy",
-            "1306" => "inuse",
-            "1307" => "space",
-            "1303" or "1730" or "1925" => "denied",
-            "1706" => "source",
-            "1714" => "older",
-            "1720" or "1721" or "1722" => "step",
-            _ => null,
-        };
+        // Der erste Fehler, den die Liste kennt. Davor stehen oft Meldungen, die niemanden weiterbringen.
+        return MsiError().Matches(text).Select(m => MsiNumber(m.Groups[1].Value)).FirstOrDefault(k => k is not null);
+    }
+
+    private static string? MsiNumber(string number) => number switch
+    {
+        "1500" => "busy",
+        "1306" => "inuse",
+        "1307" => "space",
+        "1303" or "1310" or "1321" or "1402" or "1406" or "1730" or "1925" => "denied",
+        "1305" or "1311" or "1335" => "package",
+        "1327" => "drive",
+        "1316" or "1706" => "source",
+        "1714" => "older",
+        "1720" or "1721" or "1722" => "step",
+        _ => null,
+    };
+
+    /// <summary>Inno Setup hat eigene Exit-Codes, 5 heißt dort „abgebrochen“ und nicht „Zugriff verweigert“. Warum, steht im Protokoll.</summary>
+    private static string? InInno(string text, int? code)
+    {
+        if (!text.Contains("Inno Setup version", StringComparison.OrdinalIgnoreCase)) return null;
+        bool Has(string part) => text.Contains(part, StringComparison.OrdinalIgnoreCase);
+        return Has("in use by another process") || Has("appears to be in use") || Has("failed; code 32.") ? "inuse" : Has("failed; code 112.") || Has("not enough free disk space") ? "space" : Has("failed; code 5.") ? "denied"
+            : code switch { 8 => "reboot", 2 or 5 => "cancelled", 1 or 3 or 4 or 7 => Failed, _ => null };
     }
 
     private static string? InOutput(string text)
@@ -152,13 +200,14 @@ public static partial class InstallCauses
     // Bastion startet diese Programme mit LC_ALL=C, die Meldungen sind deshalb immer englisch.
     private static readonly (string Pattern, string Key)[] Outputs =
     [
-        ("dpkg was interrupted", "interrupted"),
+        (NoSetup, "setup"), ("dpkg was interrupted", "interrupted"),
         ("läuft seit über", "busy"), ("Could not get lock", "busy"), ("Unable to acquire the dpkg frontend lock", "busy"), ("Waiting for process with pid", "busy"), ("another process is already running", "busy"), ("System management is locked", "busy"),
         ("No space left on device", "space"), ("You don't have enough free space", "space"), ("not enough free disk space", "space"),
         ("Temporary failure resolving", "network"), ("Could not resolve", "network"), ("Could not connect to", "network"), ("Network is unreachable", "network"),
         ("NO_PUBKEY", "signature"), ("is not signed", "signature"), ("GPG check FAILED", "signature"), ("The following signatures", "signature"),
         ("unmet dependencies", "dependency"), ("Depsolve Error", "dependency"), ("nothing provides", "dependency"),
-        ("Unable to locate package", "missing"), ("No match for argument", "missing"), ("No available formula or cask", "missing"),
+        ("Unable to locate package", "notfound"), ("No match for argument", "notfound"), ("No available formula or cask", "notfound"),
+        ("for the selected source could not be resolved", "nosource"), ("was not found with the source", "notfound"), ("Cannot uninstall a non-existent package", "missing"), ("remote name could not be resolved", "network"), ("Unable to connect to source", "network"), ("Checksum for", "hash"), ("The remote server returned an error: (404)", "download"),
         ("has running apps", "inuse"), ("404  Not Found", "download"), ("Failed to fetch", "download"), ("Permission denied", "denied"),
     ];
 

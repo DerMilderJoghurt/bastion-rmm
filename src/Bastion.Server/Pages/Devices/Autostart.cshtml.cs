@@ -17,10 +17,10 @@ public sealed class AutostartModel(BastionDbContext db, UserAccess userAccess, A
 
     public async Task<IActionResult> OnGetAsync(Guid id, string view, CancellationToken ct)
     {
-        if (await AuthorizeAsync(id, Permissions.AutostartView, ct) is { } denied) return denied;
+        if (await AuthorizeAsync(id, Permissions.Any.AutostartView, ct) is { } denied) return denied;
         Tasks = view == "tasks";
-        CanManage = await HasAsync(Permissions.AutostartManage, ct);
-        CanEdit = await HasAsync(Permissions.AutostartEdit, ct);
+        CanManage = await HasAsync(Permissions.Any.AutostartManage, ct);
+        CanEdit = await HasAsync(Permissions.Any.AutostartEdit, ct);
         return Page();
     }
 }

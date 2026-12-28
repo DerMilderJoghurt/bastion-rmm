@@ -1,0 +1,171 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "serverroles",
+  "name": "Serverrollen",
+  "version": "1.0.0",
+  "minServer": "0.105.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Gerät",
+  "description": "Meldet, was bei DHCP, DNS, Dateiserver, Druckserver und den anderen Serverrollen unter „Das braucht Aufmerksamkeit“ steht.",
+  "icon": "M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01",
+  "tags": [],
+  "intervalSeconds": 3600,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": false,
+  "fields": [
+    {
+      "key": "service",
+      "label": "Serverrolle",
+      "type": "choice",
+      "default": "all",
+      "choices": [
+        {
+          "value": "all",
+          "label": "Alle erkannten"
+        },
+        {
+          "value": "dhcp",
+          "label": "DHCP"
+        },
+        {
+          "value": "dns",
+          "label": "DNS"
+        },
+        {
+          "value": "files",
+          "label": "Dateiserver"
+        },
+        {
+          "value": "print",
+          "label": "Druckserver"
+        },
+        {
+          "value": "rds",
+          "label": "Terminalserver"
+        },
+        {
+          "value": "mssql",
+          "label": "SQL Server"
+        },
+        {
+          "value": "postgres",
+          "label": "PostgreSQL"
+        },
+        {
+          "value": "mysql",
+          "label": "MySQL und MariaDB"
+        },
+        {
+          "value": "exchange",
+          "label": "Exchange"
+        },
+        {
+          "value": "web",
+          "label": "Webserver"
+        },
+        {
+          "value": "wsus",
+          "label": "WSUS"
+        },
+        {
+          "value": "ca",
+          "label": "Zertifizierungsstelle"
+        },
+        {
+          "value": "cluster",
+          "label": "Failover-Cluster"
+        },
+        {
+          "value": "replica",
+          "label": "Hyper-V-Replikation"
+        }
+      ],
+      "hint": "Der Check liest das Inventar. Neu ist der Stand nach jeder Inventarisierung und jeder Live-Abfrage."
+    },
+    {
+      "key": "warnings",
+      "label": "Auch gelbe Hinweise melden",
+      "type": "switch",
+      "default": "true"
+    }
+  ],
+  "values": [
+    {
+      "key": "red",
+      "label": "Rote Hinweise",
+      "decimals": 0
+    },
+    {
+      "key": "yellow",
+      "label": "Gelbe Hinweise",
+      "decimals": 0
+    }
+  ],
+  "limits": [],
+  "view": {
+    "title": "Hinweise",
+    "main": "red",
+    "lines": [
+      {
+        "value": "red",
+        "label": "Rot"
+      },
+      {
+        "value": "yellow",
+        "label": "Gelb"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Rote Hinweise",
+        "value": "red",
+        "of": "last"
+      },
+      {
+        "label": "Gelbe Hinweise",
+        "value": "yellow",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Serverrollen": "Server roles",
+      "Gerät": "Device",
+      "Meldet, was bei DHCP, DNS, Dateiserver, Druckserver und den anderen Serverrollen unter „Das braucht Aufmerksamkeit“ steht.": "Reports what DHCP, DNS, file server, print server and the other server roles list under “This needs attention”.",
+      "Serverrolle": "Server role",
+      "Alle erkannten": "All detected ones",
+      "Der Check liest das Inventar. Neu ist der Stand nach jeder Inventarisierung und jeder Live-Abfrage.": "The check reads the inventory. It is refreshed with every inventory run and every live query.",
+      "Auch gelbe Hinweise melden": "Report yellow notes as well",
+      "Rote Hinweise": "Red notes",
+      "Gelbe Hinweise": "Yellow notes",
+      "Hinweise": "Notes",
+      "Rot": "Red",
+      "Gelb": "Yellow",
+      "Nichts braucht Aufmerksamkeit": "Nothing needs attention",
+      "Nichts Rotes, 1 gelber Hinweis": "Nothing red, 1 yellow note",
+      "Nichts Rotes, {0} gelbe Hinweise": "Nothing red, {0} yellow notes",
+      "Auf dem Gerät ist keine dieser Serverrollen erkannt.": "None of these server roles was detected on the device.",
+      "Diese Serverrolle ist auf dem Gerät nicht erkannt.": "This server role was not detected on the device.",
+      "Diesen Dienst kennt Bastion nicht.": "Bastion does not know this service.",
+      "DHCP": "DHCP",
+      "DNS": "DNS",
+      "Dateiserver": "File server",
+      "Druckserver": "Print server",
+      "Terminalserver": "Terminal server",
+      "WSUS": "WSUS",
+      "Zertifizierungsstelle": "Certification authority",
+      "Failover-Cluster": "Failover cluster",
+      "Hyper-V-Replikation": "Hyper-V replication",
+      "SQL Server": "SQL Server",
+      "PostgreSQL": "PostgreSQL",
+      "MySQL und MariaDB": "MySQL and MariaDB",
+      "Exchange": "Exchange",
+      "Webserver": "Web server"
+    }
+  }
+}

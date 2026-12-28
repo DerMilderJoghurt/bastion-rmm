@@ -33,14 +33,16 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
     public bool CanVulnerabilities { get; private set; }
     public bool CanScan { get; private set; }
 
-    public bool CanEdit { get; private set; }
+    private EffectiveAccess Access { get; set; } = EffectiveAccess.None;
+    /// <summary>Ob der Benutzer dieses Recht bei diesem Kunden hat (ab 0.107.0).</summary>
+    public bool May(string right) => Access.Has(right, Customer.Id);
     /// <summary>Weitere Netze im VPN eintragen (ab 0.80.0).</summary>
     public bool CanNetworks { get; private set; }
     public bool CanDelete { get; private set; }
     public bool CanInstall { get; private set; }
     public bool CanSeeDevices { get; private set; }
     public string Tab { get; private set; } = "devices";
-    /// <summary>Eigene Wahl unter „Mein Konto“ (ab 0.98.0): alle Reiter in einer Zeile oder der Rest unter „Mehr“, siehe tab-row.js.</summary>
+    /// <summary>Eigene Wahl unter „Mein Konto“ (ab 0.98.0): alle Reiter, notfalls in zwei Zeilen, oder der Rest unter „Mehr“, siehe tab-row.js.</summary>
     public bool OneRowTabs { get; private set; }
 
     private async Task<(CustomerEntity? Customer, IActionResult? Denied)> AuthorizeAsync(Guid id, string permission, bool track, CancellationToken ct)
@@ -100,7 +102,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
     /// <summary>Wartungsmodus für den ganzen Kunden, gilt für alle Geräte darunter (ab 0.46.0).</summary>
     public async Task<IActionResult> OnPostMaintenanceAsync(Guid id, int hours, DateTime? until, string? note, CancellationToken ct)
     {
-        var (customer, denied) = await AuthorizeAsync(id, Permissions.DevicesMaintenance, false, ct);
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.DevicesMaintenanceSwitch, false, ct);
         if (customer is null) return denied!;
         var error = await maintenance.QuickAsync(db, audit, new(MaintenanceWindows.Level.Customer, id), customer, hours, until, note, User.FindFirst("bastion:display")?.Value ?? User.Identity?.Name ?? "", zones.ForScope(null, null, id, null).Zone, ct);
         MessageBad = error is not null;
@@ -111,8 +113,9 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
     /// <summary>Scharfschalten oder stilllegen (ab 0.80.0).</summary>
     public async Task<IActionResult> OnPostArmAsync(Guid id, bool armed, CancellationToken ct)
     {
-        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersSetup, true, ct);
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.Any.CustomersSetup, true, ct);
         if (customer is null) return denied!;
+        if (!(await userAccess.GetAsync(ct)).Has(armed ? Permissions.CustomersSetupArm : Permissions.CustomersSetupDisarm, id)) return Forbid();
         Message = await Shared.PlaceCards.ArmAsync(HttpContext, db, audit, customer, null, armed, ct);
         return RedirectToPage(new { id, tab = "overview" });
     }
@@ -120,7 +123,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
     /// <param name="show">Ein ausgeschalteter Schalter kommt gar nicht erst mit.</param>
     public async Task<IActionResult> OnPostShowVulnerabilitiesAsync(Guid id, string? show, CancellationToken ct)
     {
-        var (customer, denied) = await AuthorizeAsync(id, Permissions.VulnerabilitiesManage, false, ct);
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.VulnerabilitiesManageDisplay, false, ct);
         if (customer is null) return denied!;
         Message = await Shared.PlaceCards.ShowAsync(HttpContext, db, audit, customer, null, show ?? "off", ct);
         return RedirectToPage(new { id, tab = "overview" });
@@ -145,7 +148,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
     /// <summary>Stammdaten, Kontakt und Anschrift.</summary>
     public async Task<IActionResult> OnPostSaveAsync(Guid id, [FromForm] MasterInput input, CancellationToken ct)
     {
-        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEdit, true, ct);
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEditDetails, true, ct);
         if (customer is null) return denied!;
         var name = Validation.Clean(input.Name, 200);
         if (name.Length == 0) { Message = "Bitte einen Namen angeben."; return RedirectToPage(new { id, tab = "overview" }); }
@@ -170,7 +173,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
 
     public async Task<IActionResult> OnPostCompanyAsync(Guid id, [FromForm] CompanyData input, CancellationToken ct)
     {
-        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEdit, true, ct);
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEditCompany, true, ct);
         if (customer is null) return denied!;
         customer.CompanyJson = input.Clean().ToJson();
         customer.UpdatedUtc = DateTimeOffset.UtcNow;
@@ -183,7 +186,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
     /// <summary>Kunden-Tags (Komma-getrennt), höchstens 30, je 40 Zeichen.</summary>
     public async Task<IActionResult> OnPostTagsAsync(Guid id, string? tags, string? inherited, CancellationToken ct)
     {
-        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEdit, true, ct);
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEditNotes, true, ct);
         if (customer is null) return denied!;
         (customer.Tags, customer.InheritedTags) = TagBox.Parse(tags, inherited);
         customer.UpdatedUtc = DateTimeOffset.UtcNow;
@@ -198,7 +201,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
 
     public async Task<IActionResult> OnPostNotesAsync(Guid id, string? notes, CancellationToken ct)
     {
-        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEdit, true, ct);
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEditNotes, true, ct);
         if (customer is null) return denied!;
         customer.Notes = Validation.Clean(notes, 4000);
         customer.UpdatedUtc = DateTimeOffset.UtcNow;
@@ -210,7 +213,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
 
     public async Task<IActionResult> OnPostAddSiteAsync(Guid id, string? siteName, bool headquarters, [FromForm] SiteInput input, string?[]? contactName, string?[]? contactPosition, string?[]? contactPhone, string?[]? contactEmail, CancellationToken ct)
     {
-        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEdit, true, ct);
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEditSitecreate, true, ct);
         if (customer is null) return denied!;
         var name = Validation.Clean(siteName, 200);
         if (name.Length == 0) return Fail(id, "sites", "Bitte einen Namen für den Standort angeben.");
@@ -243,7 +246,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
 
     public async Task<IActionResult> OnPostHeadquartersAsync(Guid id, Guid siteId, CancellationToken ct)
     {
-        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEdit, true, ct);
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEditSites, true, ct);
         if (customer is null) return denied!;
         var site = await db.Sites.AsNoTracking().FirstOrDefaultAsync(s => s.Id == siteId && s.CustomerId == id, ct);
         if (site is null) return NotFound();
@@ -259,7 +262,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
     /// <summary>Was beim Löschen verschwindet, für die Rückfrage (js/place-delete.js).</summary>
     public async Task<IActionResult> OnGetDeletePreviewAsync(Guid id, CancellationToken ct)
     {
-        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersDelete, false, ct);
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersDeleteCustomer, false, ct);
         return customer is null || await places.FindAsync(id, null, ct) is not { } place ? denied ?? NotFound() : new JsonResult((await places.PreviewAsync(place, await userAccess.GetAsync(ct), ct)).ForPage());
     }
 
@@ -268,7 +271,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
     /// <param name="now">Alles sofort löschen. Sonst bleibt der Kunde stehen, bis alle Agents weg sind.</param>
     public async Task<IActionResult> OnPostDeleteAsync(Guid id, string? confirm, bool withDevices = false, bool now = false, CancellationToken ct = default)
     {
-        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersDelete, false, ct);
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersDeleteCustomer, false, ct);
         if (customer is null || await places.FindAsync(id, null, ct) is not { } place) return denied ?? NotFound();
         // Mit Geräten darin wird es so ernst wie beim Entfernen eines Geräts.
         if (withDevices && !Bastion.Server.Pages.Devices.DetailsModel.Confirms(confirm))
@@ -283,7 +286,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
 
     public async Task<IActionResult> OnPostCancelDeleteAsync(Guid id, CancellationToken ct)
     {
-        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersDelete, false, ct);
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersDeleteCustomer, false, ct);
         if (customer is null || await places.FindAsync(id, null, ct) is not { } place) return denied ?? NotFound();
         var result = await places.CancelAsync(place, ct);
         (Message, MessageBad) = (result.Message, !result.Ok);
@@ -296,13 +299,14 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         Customer = customer;
         Company = CompanyData.Parse(customer.CompanyJson);
         var access = await userAccess.GetAsync(ct);
+        ViewData[RightsView.Customer] = (Guid?)customer.Id;
         if (customer.DeletionRequestedUtc is not null && await places.FindAsync(customer.Id, null, ct) is { } place) Deletion = await places.PreviewAsync(place, access, ct);
-        CanEdit = access.Has(Permissions.CustomersEdit, customer.Id);
-        CanNetworks = CanEdit && access.Has(Permissions.NetworksEdit, customer.Id);
-        CanDelete = access.Has(Permissions.CustomersDelete, customer.Id);
+        Access = access;
+        CanNetworks = access.Has(Permissions.Any.CustomersEdit, customer.Id) && access.Has(Permissions.NetworksEdit, customer.Id);
+        CanDelete = access.Has(Permissions.CustomersDeleteCustomer, customer.Id);
         CanInstall = access.Has(Permissions.TokensView, customer.Id);
         CanSeeDevices = access.Has(Permissions.DevicesView, customer.Id);
-        CanAddNetwork = CanSeeDevices && access.Has(Permissions.DevicesEdit, customer.Id);
+        CanAddNetwork = CanSeeDevices && access.Has(Permissions.DevicesEditNetcreate, customer.Id);
         Tab = AllTabs.Any(t => t.Key == tab) ? tab! : CanSeeDevices ? "devices" : "overview";
         SetExtraRights(access, customer.Id);
         if (!TabVisible(Tab)) Tab = "overview";
@@ -318,12 +322,12 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         var inherited = await Maintenance.SitesAsync(db, now, ct);
         var setup = await Commissioning.SitesAsync(db, ct);
         Maintenances = Maintenance.For(null, null, customer, now);
-        CanMaintenance = access.Has(Permissions.DevicesMaintenance, customer.Id);
-        if (access.HasGlobal(Permissions.SettingsManage))
+        CanMaintenance = access.Has(Permissions.Any.DevicesMaintenance, customer.Id);
+        if (access.HasGlobal(Permissions.SettingsRemote))
             RemoteDialog = new("customer", customer.Id, customer.Name, Bastion.Server.Remote.RemoteRule.Parse(customer.RemoteRuleJson), remoteRules.ForGlobal, $"/customers/{customer.Id}");
-        if (access.HasGlobal(Permissions.SettingsManage))
+        if (access.HasGlobal(Permissions.SettingsAgentui))
             InterfaceDialog = new("customer", customer.Id, customer.Name, InterfaceRule.Parse(customer.AgentInterfaceJson), new(interfaces.Global, "globaler Standard"), $"/customers/{customer.Id}");
-        if (access.HasGlobal(Permissions.SettingsManage))
+        if (access.HasGlobal(Permissions.SettingsPasswords))
             PasswordRuleDialog = new(AdminPasswords.PasswordRules.Customer, customer.Id, customer.Name, passwordRules.Own(AdminPasswords.PasswordRules.Customer, customer.Id), new(passwordRules.Global, "globaler Standard"), $"/customers/{customer.Id}");
         var usable = await rustDesk.UsableAsync(db, ct);
         var locks = await remoteRules.ResolveAsync(db, agents, ct);
@@ -352,7 +356,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         await LoadExtrasAsync(customer.Id, agents, siteNames, access, ct);
         if (Tab == "fields")
             Fields = await HttpContext.RequestServices.GetRequiredService<Bastion.Server.CustomFields.CustomFieldService>()
-                .PanelAsync("customer", customer.Id, "customer", CanEdit, ct);
+                .PanelAsync("customer", customer.Id, "customer", access.Has(Permissions.CustomersEditFields, customer.Id), ct);
         if (Tab == "overview") Place = await Shared.PlaceCards.LoadAsync(HttpContext, db, access, customer, null, ct);
         if (Tab == "overview")
             KnownTags = (await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.CustomersView).Select(c => new { c.Tags, c.InheritedTags }).ToListAsync(ct))

@@ -64,13 +64,13 @@ public sealed class LogModel(BastionDbContext db, UserAccess userAccess, AgentAc
     /// <summary>Gerätename und Zeitpunkt des Abrufs.</summary>
     public string FileName => $"agent-log-{new string(Device.Hostname.Where(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_').ToArray())}-{DateTime.Now:yyyy-MM-dd_HH-mm}.txt";
 
-    private async Task<IActionResult?> LoadAsync(Guid id, int? lines, string? level, string? q, string? src, CancellationToken ct)
+    private async Task<IActionResult?> LoadAsync(Guid id, int? lines, string? level, string? q, string? src, CancellationToken ct, string right = Permissions.AgentsLogView)
     {
         var agent = await db.Agents.AsNoTracking().Include(a => a.Site).FirstOrDefaultAsync(a => a.Id == id, ct);
         if (agent is null) return NotFound();
         var access = await userAccess.GetAsync(ct);
         if (!access.Has(Permissions.DevicesView, agent.Site?.CustomerId)) return NotFound();
-        if (!access.Has(Permissions.AgentsLog, agent.Site?.CustomerId)) return Forbid();
+        if (!access.Has(right, agent.Site?.CustomerId)) return Forbid();
         Device = agent;
         Online = tracker.IsConnected(id);
         StoredUtc = await AgentLogs.LastAsync(db, id, ct);
@@ -133,7 +133,7 @@ public sealed class LogModel(BastionDbContext db, UserAccess userAccess, AgentAc
     /// <summary>Alles, was der Server hat, ungefiltert als Textdatei.</summary>
     public async Task<IActionResult> OnGetFileAsync(Guid id, CancellationToken ct)
     {
-        if (await LoadAsync(id, null, null, null, FromServer, ct) is { } refused) return refused;
+        if (await LoadAsync(id, null, null, null, FromServer, ct, Permissions.AgentsLogDownload) is { } refused) return refused;
         if (StoredUtc is null) return NotFound();
         await audit.WriteAsync("agent.log", Device, "ganzes Log vom Server heruntergeladen", ct);
         Response.ContentType = "text/plain; charset=utf-8";
@@ -145,7 +145,7 @@ public sealed class LogModel(BastionDbContext db, UserAccess userAccess, AgentAc
 
     public async Task<IActionResult> OnPostVerboseAsync(Guid id, bool on, CancellationToken ct)
     {
-        if (await LoadAsync(id, null, null, null, FromDevice, ct) is { } refused) return refused;
+        if (await LoadAsync(id, null, null, null, FromDevice, ct, Permissions.AgentsLogVerbose) is { } refused) return refused;
         var result = await VerboseAsync(on ? "1" : "0", ct);
         await audit.WriteAsync("agent.logverbose", Device, on ? "eingeschaltet, 24 Stunden" : "ausgeschaltet", ct, result.Failure());
         return new JsonResult(new { ok = result.Ok, message = result.Message, until = UntilOf(result) });

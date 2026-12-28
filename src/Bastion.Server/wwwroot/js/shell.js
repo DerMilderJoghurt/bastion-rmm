@@ -177,7 +177,7 @@
             if (loaded) return;
             try {
                 const r = await fetch(`/ai-commands?handler=Device&agent=${root.dataset.device}`, { cache: 'no-store', headers: { Accept: 'application/json' } });
-                if (!r.ok) throw new Error(r.status === 403 ? 'Keine Berechtigung.' : `Fehler ${r.status}`);
+                if (!r.ok) throw new Error(r.status === 403 ? window.bastionDenied() : `Fehler ${r.status}`);
                 const { commands } = await r.json();
                 loaded = true;
                 if (!commands.length) { note('Für dieses Betriebssystem gibt es noch keinen KI-Befehl.'); return; }

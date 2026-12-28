@@ -20,7 +20,7 @@
         for (const [k, v] of Object.entries(values)) for (const x of [v].flat()) form.append(k, x);
         try {
             const r = await fetch('/settings/network?handler=' + handler, { method: 'POST', body: form, headers: { RequestVerificationToken: document.querySelector('input[name="__RequestVerificationToken"]').value } });
-            if (!r.ok || r.redirected) throw new Error(r.status === 403 ? 'Keine Berechtigung.' : `Fehler ${r.status}`);
+            if (!r.ok || r.redirected) throw new Error(r.status === 403 ? window.bastionDenied() : `Fehler ${r.status}`);
             const answer = await r.json();
             if (answer.error) throw new Error(answer.error);
             data = answer;

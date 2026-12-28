@@ -16,7 +16,7 @@
         try {
             const body = new URLSearchParams({ __RequestVerificationToken: document.querySelector('input[name="__RequestVerificationToken"]').value });
             const r = await fetch(`/devices/${id}?handler=RustDesk`, { method: 'POST', body });
-            if (r.status === 403 || r.redirected) throw new Error('Dafür fehlt dir das Recht.');
+            if (r.status === 403 || r.redirected) throw new Error(window.bastionDenied());
             if (!r.ok) throw new Error('Das hat nicht geklappt. Lade die Seite neu und versuche es noch einmal.');
             const res = await r.json();
             if (!res.ok) throw new Error(res.message);
@@ -48,7 +48,7 @@
     const reason = e => e instanceof TypeError ? 'Der Server ist nicht erreichbar.' : e.message;
     async function ask(url, options) {
         const r = await fetch(url, { cache: 'no-store', ...options });
-        if (r.status === 403 || r.redirected) throw new Error('Dafür fehlt dir das Recht.');
+        if (r.status === 403 || r.redirected) throw new Error(window.bastionDenied());
         if (r.status === 404) throw new Error('Bastion kennt auf diesem Gerät kein RustDesk.');
         if (!r.ok) throw new Error('Das hat nicht geklappt. Lade die Seite neu und versuche es noch einmal.');
         return r.json();

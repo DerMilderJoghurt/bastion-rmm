@@ -1,246 +1,300 @@
 namespace Bastion.Server.Users;
 
-/// <summary>Ein Recht, wie es in der Oberfläche erscheint.</summary>
-/// <param name="CustomerScoped">Lässt sich auf einzelne Kunden beschränken.</param>
-/// <param name="Implies">Rechte, die automatisch mit gelten (z. B. „Bearbeiten“ schließt „Ansehen“ ein).</param>
-public sealed record PermissionInfo(string Key, string Area, string Label, string Description, bool CustomerScoped, string[] Implies);
-
-/// <summary>Alle Rechte von Bastion. Neue Funktionen bekommen hier ihren Eintrag.</summary>
+/// <summary>
+/// Rechte von Bastion. Jedes steht mit Bezeichnung und Stufe in <see cref="PermissionCatalog"/>. Seit der 0.107.0 gibt es für fast jede Aktion ein eigenes Recht. Wer eine Aktion prüft,
+/// nimmt immer das genaue Recht. <see cref="Any"/> ist nur für Menüs und Seiten da, die sich zeigen, sobald man dort irgendetwas darf.
+/// </summary>
 public static class Permissions
 {
     /// <summary>Vollzugriff: alle Rechte, auch künftige. Nur für alle Kunden.</summary>
     public const string FullAccess = "*";
 
-    public const string DevicesView = "devices.view";
-    public const string DevicesEdit = "devices.edit";
-    public const string DevicesRemove = "devices.remove";
-    public const string AgentsUninstall = "agents.uninstall";
-    public const string DevicesInventory = "devices.inventory";
-    public const string DevicesPower = "devices.power";
-    public const string DevicesComputerName = "devices.computername";
-    public const string DevicesMessage = "devices.message";
-    public const string DevicesConfigure = "devices.configure";
-    public const string DevicesMaintenance = "devices.maintenance";
-    public const string AgentsUpdate = "agents.update";
-    /// <summary>Pakete hochladen und freigeben. Alle Agents führen sie als SYSTEM bzw. root aus.</summary>
-    public const string AgentsRelease = "agents.release";
-    public const string AgentsLog = "agents.log";
-    public const string DevicesSpeedTest = "devices.speedtest";
-    public const string BitLockerView = "bitlocker.view";
-    public const string BitLockerManage = "bitlocker.manage";
-    public const string ConfigBackup = "configbackup";
-    public const string RustDeskConnect = "rustdesk.connect";
-    public const string RustDeskManage = "rustdesk.manage";
-    public const string RustDeskPasswords = "rustdesk.passwords";
-    public const string RemoteView = "remote.view";
-    public const string RemoteControl = "remote.control";
-    public const string RemoteBackground = "remote.background";
-    public const string RemoteShell = "remote.shell";
-    /// <summary>KI-Befehle ansehen und auf Geräten starten (ab 0.96.0).</summary>
-    public const string CommandsRun = "commands.run";
-    /// <summary>Über die API oder den MCP-Server eigene Skripte vorschlagen und nach Bestätigung ausführen.</summary>
-    public const string CommandsScript = "commands.script";
-    public const string CommandsManage = "commands.manage";
-    public const string FilesView = "files.view";
-    public const string FilesEdit = "files.edit";
-    public const string FilesSession = "files.session";
-    public const string RemoteTunnel = "remote.tunnel";
-    public const string VpnDevice = "vpn.device";
-    public const string VpnNetwork = "vpn.network";
-    /// <summary>Weitere Netze eintragen, die ein Gerät erreicht (ab 0.80.0). Beim Kunden und Standort braucht es zusätzlich <see cref="CustomersEdit"/>.</summary>
-    public const string NetworksEdit = "networks.edit";
-    public const string RoutersControl = "routers.control";
-    public const string MikroTikManage = "mikrotik.manage";
-    public const string MikroTikCommand = "mikrotik.command";
-    public const string OpnSenseManage = "opnsense.manage";
-    public const string EventsView = "events.view";
-    public const string RegistryView = "registry.view";
-    public const string RegistryEdit = "registry.edit";
-    public const string ProcessesView = "processes.view";
-    public const string ProcessesKill = "processes.kill";
-    public const string ServicesView = "services.view";
-    public const string ServicesControl = "services.control";
-    public const string ServicesDelete = "services.delete";
-    public const string SharesManage = "shares.manage";
-    public const string PrintersManage = "printers.manage";
-    public const string ProfilesDelete = "profiles.delete";
-    public const string BackupStart = "backup.start";
-    public const string BackupWarnings = "backup.warnings";
-    public const string DefenderManage = "defender.manage";
-    public const string DefaultAppsManage = "defaultapps.manage";
-    public const string PowerManage = "power.manage";
-    public const string AutostartView = "autostart.view";
-    public const string AutostartManage = "autostart.manage";
-    public const string AutostartEdit = "autostart.edit";
-    public const string FirewallView = "firewall.view";
-    public const string FirewallManage = "firewall.manage";
-    public const string VulnerabilitiesView = "vulnerabilities.view";
-    public const string VulnerabilitiesManage = "vulnerabilities.manage";
-    public const string ChecksView = "checks.view";
-    public const string ChecksEdit = "checks.edit";
-    public const string SoftwareView = "software.view";
-    public const string SoftwareUninstall = "software.uninstall";
-    public const string SoftwareInstall = "software.install";
-    public const string RolesView = "roles.view";
-    public const string HyperVView = "hyperv.view";
-    public const string HyperVControl = "hyperv.control";
-    public const string HyperVCheckpoints = "hyperv.checkpoints";
-    public const string HyperVConsole = "hyperv.console";
-    public const string TerminalView = "terminal.view";
-    public const string TerminalLogoff = "terminal.logoff";
-    public const string DockerView = "docker.view";
-    public const string DockerControl = "docker.control";
-    public const string ProxmoxView = "proxmox.view";
-    public const string ProxmoxControl = "proxmox.control";
-    public const string ProxmoxSnapshots = "proxmox.snapshots";
-    public const string ProxmoxConsole = "proxmox.console";
-    public const string LocalUsersView = "localusers.view";
-    public const string LocalUsersPassword = "localusers.password";
-    public const string LocalUsersManage = "localusers.manage";
-    public const string AdminPasswordsView = "adminpasswords.view";
-    public const string AdminPasswordsRotate = "adminpasswords.rotate";
-    public const string LocalGroupsManage = "localgroups.manage";
-    public const string ChatView = "chat.view";
-    public const string ChatWrite = "chat.write";
-    public const string UpdatesView = "updates.view";
-    public const string UpdatesInstall = "updates.install";
-    public const string PatchingManage = "patching.manage";
-    public const string CustomersView = "customers.view";
-    public const string CustomersEdit = "customers.edit";
-    public const string CustomersCreate = "customers.create";
-    public const string CustomersDelete = "customers.delete";
-    public const string CustomersSetup = "customers.setup";
-    public const string TokensView = "tokens.view";
-    public const string TokensRenew = "tokens.renew";
-    public const string UsersView = "users.view";
-    public const string UsersManage = "users.manage";
-    public const string AuditView = "audit.view";
-    /// <summary>Fehler-Protokoll des Servers unter „Über …“ (ab 0.98.0).</summary>
-    public const string ErrorsView = "errors.view";
-    /// <summary>Kommt dem Vollzugriff gleich: Wer eine Sicherung einspielt, bestimmt damit auch alle Benutzer und Rechte.</summary>
-    public const string SystemMaintain = "system.maintain";
-    /// <summary>Wer das hat, kann jede Rolle weitergeben, die er selbst abdeckt.</summary>
-    public const string ApiManage = "api.manage";
-    public const string AssignmentsView = "assignments.view";
-    public const string AssignmentsEdit = "assignments.edit";
-    public const string SettingsManage = "settings.manage";
-    /// <summary>Skripte an eigenen Feldern: Sie laufen auf allen passenden Geräten als SYSTEM bzw. root.</summary>
-    public const string CustomFieldsScripts = "customfields.scripts";
-    public const string TagsManage = "tags.manage";
-    public const string CustomFieldsManage = "customfields.manage";
+    // ---- Geräte ----
+    public const string DevicesView = "devices.view.list", DevicesViewUptime = "devices.view.uptime", DevicesViewActivity = "devices.view.activity",
+        DevicesViewSearch = "devices.view.search", DevicesViewCompare = "devices.view.compare", DevicesViewFields = "devices.view.fields", DevicesViewUnqueue = "devices.view.unqueue";
+    public const string DevicesEditName = "devices.edit.name", DevicesEditNotes = "devices.edit.notes", DevicesEditTags = "devices.edit.tags", DevicesEditFields = "devices.edit.fields",
+        DevicesEditLinks = "devices.edit.links", DevicesEditContact = "devices.edit.contact", DevicesEditSite = "devices.edit.site", DevicesEditVm = "devices.edit.vm",
+        DevicesEditAdopt = "devices.edit.adopt";
+    public const string DevicesConfigureType = "devices.configure.type", DevicesConfigureTimezone = "devices.configure.timezone",
+        DevicesConfigureDependency = "devices.configure.dependency", DevicesConfigureOffline = "devices.configure.offline";
+    public const string DevicesPowerRestart = "devices.power.restart", DevicesPowerShutdown = "devices.power.shutdown", DevicesPowerSchedule = "devices.power.schedule",
+        DevicesPowerWake = "devices.power.wake";
+    public const string AgentsLogView = "agents.log.view", AgentsLogDownload = "agents.log.download", AgentsLogVerbose = "agents.log.verbose", AgentsUpdateInstall = "agents.update.install",
+        AgentsUpdateRestart = "agents.update.restart", AgentsUpdateSwitch = "agents.update.switch", AgentsUninstall = "agents.uninstall";
+    public const string DevicesComputerName = "devices.computername", DevicesRemoveDevice = "devices.remove.device", DevicesRemoveCancel = "devices.remove.cancel";
+    public const string DevicesSpeedTestView = "devices.speedtest.view", DevicesSpeedTestRun = "devices.speedtest.run";
+    public const string TokensView = "tokens.view.list", TokensViewDownload = "tokens.view.download", TokensViewCreate = "tokens.view.create", TokensRenewRenew = "tokens.renew.renew",
+        TokensRenewRevoke = "tokens.renew.revoke";
 
-    public static readonly IReadOnlyList<PermissionInfo> All =
-    [
-        new(DevicesView, "Geräte", "Geräte ansehen", "Geräteliste, Geräteseite, Inventar und Verfügbarkeit.", true, []),
-        new(DevicesEdit, "Geräte", "Geräte bearbeiten", "Standort ändern, Notizen und Tags pflegen.", true, [DevicesView]),
-        new(DevicesRemove, "Geräte", "Geräte entfernen", "Gerät aus Bastion löschen (Agent bleibt installiert).", true, [DevicesView]),
-        new(AgentsUninstall, "Geräte", "Agent deinstallieren", "Beim Entfernen den Agent vom Gerät löschen lassen.", true, [DevicesRemove, DevicesView]),
-        new(DevicesInventory, "Geräte", "Inventar anfordern", "„Jetzt inventarisieren“: Agent meldet Inventar sofort neu.", true, [DevicesView]),
-        new(DevicesPower, "Geräte", "Neustarten und Herunterfahren", "Sofort oder geplant neu starten, herunterfahren, per Wake-on-LAN wecken.", true, [DevicesView]),
-        new(DevicesComputerName, "Geräte", "Computername ändern", "Den Namen im Betriebssystem des Geräts ändern. Freigaben, Verknüpfungen und die Domäne hängen daran. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
-        new(DevicesMessage, "Geräte", "Benachrichtigung senden", "Nachricht auf dem Bildschirm der angemeldeten Benutzer anzeigen.", true, [DevicesView]),
-        new(DevicesConfigure, "Geräte", "Geräteeinstellungen ändern", "Gerätetyp und Zeitzone des Geräts festlegen.", true, [DevicesView]),
-        new(DevicesMaintenance, "Geräte", "Wartungsmodus", "Wartungsmodus ein- und ausschalten.", true, [DevicesView]),
-        new(AgentsUpdate, "Geräte", "Agent aktualisieren", "Agent sofort auf die freigegebene Version bringen.", true, [DevicesView]),
-        new(AgentsLog, "Geräte", "Agent-Log abrufen", "Die letzten Log-Zeilen des Agents ansehen und herunterladen.", true, [DevicesView]),
-        new(DevicesSpeedTest, "Geräte", "Speedtest", "Geschwindigkeit der Internetverbindung vom Gerät aus messen und frühere Ergebnisse ansehen. Lastet die Leitung kurz aus und verbraucht Daten. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
-        new(BitLockerView, "Geräte", "BitLocker-Schlüssel ansehen", "Wiederherstellungsschlüssel der Laufwerke anzeigen und kopieren. Damit lässt sich ein verschlüsseltes Laufwerk öffnen, deshalb hat es nach dem Update nur der Vollzugriff.", true, [DevicesView]),
-        new(ConfigBackup, "Geräte", "Firewall-Einstellungen sichern", "Einstellungen von OPNsense, pfSense und MikroTik sichern, herunterladen, zurückspielen und Sicherungen löschen. Sie enthalten Kennwörter und private Schlüssel, deshalb hat es nach dem Update nur der Vollzugriff.", true, [DevicesView]),
-        new(BitLockerManage, "Geräte", "BitLocker steuern", "Laufwerke verschlüsseln und entschlüsseln, den Schutz anhalten und fortsetzen. Zeigt keine Schlüssel. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
-        new(RemoteView, "Fernzugriff", "Bildschirm ansehen", "Fernwartung starten, nur zusehen.", true, [DevicesView]),
-        new(RemoteControl, "Fernzugriff", "Gerät steuern", "Fernwartung mit Maus, Tastatur und Strg+Alt+Entf.", true, [RemoteView, DevicesView]),
-        new(RustDeskConnect, "Fernzugriff", "Mit RustDesk verbinden", "Gerät mit RustDesk sehen und steuern. Bei unbeaufsichtigtem Zugriff bekommt der Benutzer dafür das Passwort des Geräts. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
-        new(RustDeskManage, "Fernzugriff", "RustDesk am Gerät einstellen", "RustDesk installieren und entfernen, Abfrage oder unbeaufsichtigten Zugriff für ein Gerät festlegen und ein schon vorhandenes RustDesk übernehmen. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
-        new(RustDeskPasswords, "Fernzugriff", "RustDesk-Passwörter ansehen", "Übersicht aller RustDesk-IDs im Inventar, Passwörter einzeln anzeigen und kopieren. Damit lässt sich ein Gerät auch ohne Bastion steuern, deshalb hat es nach dem Update nur der Vollzugriff.", true, [DevicesView]),
-        new(RemoteBackground, "Fernzugriff", "Hintergrundmodus", "Programme als SYSTEM auf einer verborgenen Arbeitsfläche starten und bedienen, der Benutzer am Gerät sieht davon nichts. Gibt volle Kontrolle über das Gerät. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
-        new(RemoteShell, "Fernzugriff", "Remote-Shell", "PowerShell, cmd oder bash auf dem Gerät als SYSTEM bzw. root. Gibt volle Kontrolle über das Gerät.", true, [DevicesView]),
-        new(FilesView, "Fernzugriff", "Dateien ansehen", "Dateibrowser öffnen, Ordner durchsuchen und Dateien herunterladen.", true, [DevicesView]),
-        new(FilesEdit, "Fernzugriff", "Dateien bearbeiten", "Dateien hochladen, Ordner anlegen, umbenennen und löschen.", true, [FilesView, DevicesView]),
-        new(FilesSession, "Fernzugriff", "Dateien als angemeldeter Benutzer", "Den Dateibrowser unter Windows mit den Rechten eines angemeldeten Benutzers öffnen, samt seinen Netzlaufwerken. Nach dem Update nur im Vollzugriff enthalten.", true, [FilesView, DevicesView]),
-        new(VpnDevice, "Fernzugriff", "SSH, RDP und VPN zum Gerät", "Vom eigenen PC aus alle Ports des Geräts erreichen, mit dem Programm Bastion Connect.", true, [DevicesView]),
-        new(VpnNetwork, "Fernzugriff", "VPN ins Agent-Netzwerk und Netzwerkscan", "Vom eigenen PC aus alle Geräte im Netz des Agents erreichen, auch solche ohne Agent, und das Netz danach durchsuchen (Netzwerkscan).", true, [DevicesView, VpnDevice]),
-        new(NetworksEdit, "Fernzugriff", "Weitere Netze eintragen", "Netze festlegen, die über das VPN ins Agent-Netzwerk zusätzlich erreichbar sind. Bei Kunden und Standorten braucht es dazu das Recht „Kunden bearbeiten“. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
-        new(RemoteTunnel, "Fernzugriff", "URL im Agentennetz öffnen", "Webseiten von Geräten im Netz des Agents (Router, Drucker, NAS) über den Agent im Browser öffnen.", true, [DevicesView]),
-        new(RoutersControl, "Fernzugriff", "Router steuern", "FRITZ!Box und andere Router über TR-064 steuern: neu starten, Internet neu verbinden, WLAN und Steckdosen schalten, Geräte wecken und sperren, Updates installieren, Portfreigaben ändern, Einstellungen sichern. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
-        new(MikroTikManage, "Fernzugriff", "MikroTik ändern", "Einstellungen von MikroTik-Routern ändern: Firewall, Netze, DHCP, VPN, WLAN, Bandbreite und Gäste. Dazu neu starten, aktualisieren und Verbindungen trennen. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
-        new(MikroTikCommand, "Fernzugriff", "MikroTik: Befehle, Skripte und Benutzer", "Eigene Befehle an MikroTik-Router senden, Vorlagen anwenden, Skripte, Zeitpläne und Benutzer am Router ändern. Gibt volle Kontrolle über den Router. Nach dem Update nur im Vollzugriff enthalten.", true, [MikroTikManage, DevicesView]),
-        new(OpnSenseManage, "Fernzugriff", "OPNsense ändern", "Einstellungen von OPNsense-Firewalls ändern: Regeln, NAT, Aliase, Netze, DHCP, DNS, VPN, Bandbreite und Gäste. Dazu Vorlagen anwenden und Gutscheine erstellen. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
-        new(EventsView, "Fernzugriff", "Ereignisanzeige", "Ereignisprotokolle von Windows und Protokolle von Home Assistant lesen.", true, [DevicesView]),
-        new(RegistryView, "Fernzugriff", "Registrierung ansehen", "Registrierungs-Editor öffnen, Schlüssel und Werte lesen.", true, [DevicesView]),
-        new(RegistryEdit, "Fernzugriff", "Registrierung bearbeiten", "Werte und Schlüssel anlegen, ändern und löschen.", true, [RegistryView, DevicesView]),
-        new(ProcessesView, "Taskmanager & Dienste", "Taskmanager ansehen", "Laufende Prozesse und die Auslastung des Geräts live ansehen.", true, [DevicesView]),
-        new(ProcessesKill, "Taskmanager & Dienste", "Prozesse beenden", "Prozesse im Taskmanager beenden.", true, [ProcessesView, DevicesView]),
-        new(ServicesView, "Taskmanager & Dienste", "Dienste ansehen", "Dienste mit Status und Starttyp ansehen.", true, [DevicesView]),
-        new(ServicesControl, "Taskmanager & Dienste", "Dienste steuern", "Dienste starten, stoppen und neu starten.", true, [ServicesView, DevicesView]),
-        new(ServicesDelete, "Taskmanager & Dienste", "Dienste löschen", "Dienste löschen, die nicht zum Betriebssystem gehören, und gelöschte wiederherstellen. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),
-        new(SharesManage, "System am Gerät", "Freigaben ändern", "Ordner freigeben, Freigaben ändern und entfernen, dazu die Rechte an diesen Ordnern setzen. Damit lassen sich Daten eines Geräts für andere öffnen. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),
-        new(ProfilesDelete, "System am Gerät", "Benutzerprofile löschen", "Unter Windows das Profil eines nicht angemeldeten Benutzers samt allen Dateien endgültig löschen. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),
-        new(PrintersManage, "System am Gerät", "Drucker ändern", "Drucker umbenennen, freigeben, auf eine andere IP-Adresse umstellen, anhalten und löschen, Warteschlange leeren. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),
-        new(BackupStart, "System am Gerät", "Datensicherung starten", "Sicherungen von Veeam, Windows und Home Assistant von Hand starten, auch als Vollbackup. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),
-        new(DefenderManage, "System am Gerät", "Defender-Ausnahmen ändern", "Festlegen, was der Virenschutz von Windows nicht prüft. Eine falsche Ausnahme lässt Schadsoftware durch. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),
-        new(BackupWarnings, "System am Gerät", "Veeam-Platzwarnungen ändern", "Beim Veeam Agent für Windows einstellen, ab wann er bei wenig freiem Platz warnt, oder die Warnungen abschalten. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),
-        new(DefaultAppsManage, "System am Gerät", "Standardprogramme vorgeben", "Unter Windows festlegen, womit Webseiten, E-Mail-Links, PDF- und andere Dateien aufgehen. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),
-        new(PowerManage, "System am Gerät", "Energieeinstellungen ändern", "Energiesparplan, Zeiten für Bildschirm und Energiesparmodus, Netzschalter, Zuklappen, Schnellstart und Energiemenü ändern. Nach dem Update nur im Vollzugriff enthalten.", true, [ServicesView, DevicesView]),
-        new(AutostartView, "Taskmanager & Dienste", "Autostart und Aufgaben ansehen", "Programme im Autostart und geplante Aufgaben mit Befehl, Zeitplan und letztem Ergebnis ansehen. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
-        new(AutostartManage, "Taskmanager & Dienste", "Autostart und Aufgaben ändern", "Einträge ein- und ausschalten und Aufgaben von Hand starten. Nach dem Update nur im Vollzugriff enthalten.", true, [AutostartView, DevicesView]),
-        new(AutostartEdit, "Taskmanager & Dienste", "Autostart löschen, Aufgaben anlegen und bearbeiten", "Einträge löschen und geplante Aufgaben anlegen und bearbeiten. Eine Aufgabe kann jeden Befehl als SYSTEM bzw. root ausführen und gibt damit volle Kontrolle über das Gerät. Nach dem Update nur im Vollzugriff enthalten.", true, [AutostartManage, AutostartView, DevicesView]),
-        new(FirewallView, "Taskmanager & Dienste", "Firewall ansehen", "Zustand der Firewall und ihre Regeln ansehen. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
-        new(FirewallManage, "Taskmanager & Dienste", "Firewall ändern", "Firewall ein- und ausschalten, Regeln anlegen, ändern und löschen. Kann ein Gerät für andere im Netz öffnen. Nach dem Update nur im Vollzugriff enthalten.", true, [FirewallView, DevicesView]),
-        new(VulnerabilitiesView, "Sicherheit", "Schwachstellen ansehen", "Bekannte Sicherheitslücken in Programmen und Systemen ansehen, am Gerät, beim Kunden und unter „Sicherheit“. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
-        new(VulnerabilitiesManage, "Sicherheit", "Schwachstellen scannen und ausblenden", "Scans von Hand starten und Schwachstellen mit Begründung ausblenden. Zum Beheben braucht es zusätzlich die Rechte für Updates. Nach dem Update nur im Vollzugriff enthalten.", true, [VulnerabilitiesView, DevicesView]),
-        new(ChecksView, "Überwachung", "Checks ansehen", "Checks eines Geräts mit Status, Messwerten und Verlauf ansehen, für alle Kunden auch die Check-Pakete. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
-        new(ChecksEdit, "Überwachung", "Checks ändern und ausführen", "Checks anlegen, ändern, löschen, ein- und ausschalten und von Hand ausführen, für alle Kunden auch die Check-Pakete. Nach dem Update nur im Vollzugriff enthalten.", true, [ChecksView, DevicesView]),
-        new(SoftwareView, "Software & Updates", "Software ansehen", "Installierte Anwendungen eines Geräts ansehen.", true, [DevicesView]),
-        new(SoftwareUninstall, "Software & Updates", "Software deinstallieren", "Anwendungen still deinstallieren.", true, [SoftwareView, DevicesView]),
-        new(SoftwareInstall, "Software & Updates", "Software installieren", "Anwendungen über winget und andere Paketquellen suchen, installieren und aktualisieren, fehlende Paketverwaltungen einrichten.", true, [SoftwareView, DevicesView]),
-        new(RolesView, "Software & Updates", "Rollen und Features ansehen", "Installierte Rollen und Features von Windows Servern ansehen.", true, [DevicesView]),
-        new(HyperVView, "Hyper-V", "Hyper-V ansehen", "Virtuelle Maschinen, ihre Details und Prüfpunkte ansehen.", true, [DevicesView]),
-        new(HyperVControl, "Hyper-V", "Hyper-V steuern", "VMs starten, herunterfahren, ausschalten, anhalten und speichern.", true, [HyperVView, DevicesView]),
-        new(HyperVCheckpoints, "Hyper-V", "Hyper-V-Prüfpunkte verwalten", "Prüfpunkte anlegen, VMs darauf zurücksetzen und Prüfpunkte löschen.", true, [HyperVView, DevicesView]),
-        new(HyperVConsole, "Hyper-V", "Hyper-V-Konsole öffnen", "Die Konsole einer VM auf dem Host öffnen (vmconnect) und über die Fernwartung bedienen.", true, [HyperVView, RemoteControl, RemoteView, DevicesView]),
-        new(TerminalView, "Terminalserver", "Terminalserver ansehen", "Angemeldete Benutzer eines Terminalservers mit Status, Anmeldezeit und Leerlauf ansehen.", true, [DevicesView]),
-        new(TerminalLogoff, "Terminalserver", "Benutzer am Terminalserver abmelden", "Sitzungen auf dem Terminalserver beenden. Nicht gespeicherte Arbeit geht verloren.", true, [TerminalView, DevicesView]),
-        new(DockerView, "Docker", "Docker ansehen", "Container mit Status, Image, Ports, Auslastung und Logs ansehen.", true, [DevicesView]),
-        new(DockerControl, "Docker", "Docker steuern", "Container starten, stoppen, neu starten, anhalten und fortsetzen.", true, [DockerView, DevicesView]),
-        new(ProxmoxView, "Proxmox", "Proxmox ansehen", "VMs und Container (LXC) eines Proxmox-Hosts und ihre Snapshots ansehen.", true, [DevicesView]),
-        new(ProxmoxControl, "Proxmox", "Proxmox steuern", "VMs und Container starten, herunterfahren, ausschalten, neu starten, anhalten und fortsetzen.", true, [ProxmoxView, DevicesView]),
-        new(ProxmoxSnapshots, "Proxmox", "Proxmox-Snapshots verwalten", "Snapshots anlegen, Gäste darauf zurücksetzen und Snapshots löschen.", true, [ProxmoxView, DevicesView]),
-        new(ProxmoxConsole, "Proxmox", "Proxmox-Konsole öffnen", "Bildschirm von VMs (noVNC) und Konsole von Containern (als root im Container) bedienen.", true, [ProxmoxView, DevicesView]),
-        new(LocalUsersView, "Benutzer auf Geräten", "Benutzer ansehen", "Lokale Benutzer eines Geräts bzw. AD-Benutzer auf Domänencontrollern ansehen.", true, [DevicesView]),
-        new(LocalUsersPassword, "Benutzer auf Geräten", "Kennwörter zurücksetzen", "Kennwörter lokaler Benutzer bzw. von AD-Benutzern setzen und Konten entsperren.", true, [LocalUsersView, DevicesView]),
-        new(LocalUsersManage, "Benutzer auf Geräten", "Benutzer verwalten", "Lokale Benutzer anlegen, Admin-Rechte geben oder entziehen, Benutzer aktivieren und deaktivieren.", true, [LocalUsersView, DevicesView]),
-        new(AdminPasswordsView, "Benutzer auf Geräten", "Admin-Kennwörter ansehen", "Kennwörter der von Bastion verwalteten Admin-Konten einzeln anzeigen und kopieren, auch frühere und die entfernter Geräte. Damit lässt sich alles auf dem Gerät ändern, deshalb hat es nach dem Update nur der Vollzugriff.", true, [DevicesView]),
-        new(AdminPasswordsRotate, "Benutzer auf Geräten", "Admin-Kennwörter wechseln", "Kennwort eines verwalteten Admin-Kontos sofort wechseln, ohne es zu sehen. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
-        new(LocalGroupsManage, "Benutzer auf Geräten", "Lokale Gruppen festlegen", "Alle lokalen Gruppen sehen und bestimmen, wer in den Windows-Gruppen „Administratoren“ und „Benutzer“ stehen darf, und Geräte automatisch angleichen. Damit lassen sich Admin-Rechte geben und nehmen, deshalb hat es nach dem Update nur der Vollzugriff.", true, [LocalUsersView, DevicesView]),
-        new(ChatView, "Benutzer auf Geräten", "Chats lesen", "Unterhaltungen mit den Benutzern am Gerät lesen, auch die von anderen Technikern. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
-        new(ChatWrite, "Benutzer auf Geräten", "Mit Benutzern chatten", "Nachrichten an Benutzer schreiben, Unterhaltungen übernehmen und als erledigt markieren. Nach dem Update nur im Vollzugriff enthalten.", true, [ChatView, DevicesView]),
-        new(UpdatesView, "Software & Updates", "Updates ansehen", "Verfügbare und installierte Updates ansehen und nach Updates suchen.", true, [DevicesView]),
-        new(UpdatesInstall, "Software & Updates", "Updates installieren", "Updates auf dem Gerät installieren und einplanen.", true, [UpdatesView, DevicesView]),
-        new(PatchingManage, "Software & Updates", "Patchmanagement verwalten", "Richtlinien, Sperr-Regeln und Kategorien für Windows-Updates anlegen, ändern und löschen. Damit installieren Geräte aller Kunden Updates von selbst und starten neu. Nach dem Update nur im Vollzugriff enthalten.", false, [UpdatesView, DevicesView, AssignmentsView]),
-        new(CustomersView, "Kunden & Standorte", "Kunden ansehen", "Kunden und Standorte anzeigen.", true, []),
-        new(CustomersEdit, "Kunden & Standorte", "Kunden bearbeiten", "Kunden umbenennen, Standorte anlegen und bearbeiten.", true, [CustomersView]),
-        new(CustomersCreate, "Kunden & Standorte", "Kunden anlegen", "Neue Kunden anlegen.", false, [CustomersView]),
-        new(CustomersSetup, "Kunden & Standorte", "Inbetriebnahme ändern", "Kunden und Standorte scharfschalten und stilllegen. Ist etwas stillgelegt, laufen dort keine Checks und es gibt keine Alarme. Nach dem Update nur im Vollzugriff enthalten.", true, [CustomersView]),
-        new(CustomersDelete, "Kunden & Standorte", "Kunden und Standorte löschen", "Kunden und Standorte löschen. Sind noch Geräte darin, braucht es dazu auch „Geräte entfernen“ und „Agent deinstallieren“.", true, [CustomersView]),
-        new(TokensView, "Installation", "Agent installieren", "Installationsbefehle und Tokens der Standorte sehen, Agent-Pakete laden.", true, [CustomersView]),
-        new(TokensRenew, "Installation", "Tokens erneuern", "Neues Installations-Token für einen Standort erzeugen.", true, [TokensView, CustomersView]),
-        new(AssignmentsView, "Automation", "Zuweisungen ansehen", "Zuweisungs-Regeln und die Geräte, die sie treffen, ansehen.", false, []),
-        new(AssignmentsEdit, "Automation", "Zuweisungen bearbeiten", "Zuweisungs-Regeln anlegen, ändern, duplizieren und löschen.", false, [AssignmentsView]),
-        new(CommandsRun, "Automation", "KI-Befehle ausführen", "KI-Befehle ansehen und auf Geräten starten. Sie laufen als SYSTEM bzw. root. Ein API-Key und ein KI-Programm sehen nur Befehle mit KI-Freigabe. Nach dem Update nur im Vollzugriff enthalten.", true, [DevicesView]),
-        new(CommandsScript, "Automation", "Eigene Skripte der KI", "Ein KI-Programm darf eigene Skripte vorschlagen. Jedes läuft erst, wenn ein Mensch den Plan mit dem ganzen Skript bestätigt hat, dann aber mit vollen Rechten auf dem Gerät. Sind für den Zugang „Änderungen ohne Plan“ erlaubt, läuft es ohne diese Bestätigung. Nach dem Update nur im Vollzugriff enthalten.", true, [CommandsRun, DevicesView]),
-        new(CommandsManage, "Automation", "KI-Befehle verwalten", "KI-Befehle anlegen, ändern, löschen und für die KI freigeben. Die Skripte laufen mit vollen Rechten auf den Geräten. Nach dem Update nur im Vollzugriff enthalten.", false, [CommandsRun, DevicesView]),
-        new(SettingsManage, "Verwaltung", "Globale Einstellungen ändern", "Einstellungen, die für ganz Bastion gelten, zum Beispiel ab wann ein Server als Störung gilt.", false, []),
-        new(AgentsRelease, "Verwaltung", "Agent-Versionen verteilen", "Agent-Pakete hochladen, an Testgeräte geben und für alle Geräte freigeben, Erweiterungen verwalten. Der Agent läuft mit vollen Rechten auf jedem Gerät, deshalb hat es nach dem Update nur der Vollzugriff.", false, []),
-        new(CustomFieldsManage, "Verwaltung", "Eigene Felder verwalten", "Eigene Felder für Geräte, Kunden und Standorte anlegen, ändern und löschen. Werte setzt, wer das Gerät bzw. den Kunden bearbeiten darf.", false, []),
-        new(TagsManage, "Verwaltung", "Tags verwalten", "Alle Tags mit ihrer Verwendung sehen, anlegen, umbenennen und löschen. Das wirkt bei allen Kunden und Geräten zugleich. Tags eintragen und färben kann, wer das Gerät, den Kunden oder die Zuweisung bearbeiten darf.", false, []),
-        new(CustomFieldsScripts, "Verwaltung", "Skripte für eigene Felder", "Skripte an eigenen Feldern anlegen, ändern und auf einem Gerät testen. Sie laufen bei jeder Inventarisierung mit vollen Rechten auf allen passenden Geräten, deshalb hat es nach dem Update nur der Vollzugriff.", false, [CustomFieldsManage]),
-        new(UsersView, "Verwaltung", "Benutzer ansehen", "Benutzer, Rollen und deren Rechte anzeigen.", false, []),
-        new(UsersManage, "Verwaltung", "Benutzer verwalten", "Benutzer und Rollen anlegen, ändern, löschen und Rechte vergeben.", false, [UsersView]),
-        new(SystemMaintain, "Verwaltung", "Wartung und Sicherung", "Bastion sichern und Sicherungen einspielen, neu starten, nach Updates suchen und sie installieren. Eine Sicherung enthält alles, auch Benutzer und Schlüssel, deshalb kommt dieses Recht dem Vollzugriff gleich. Nach dem Update nur im Vollzugriff enthalten.", false, []),
-        new(ApiManage, "Verwaltung", "API-Keys verwalten", "API-Keys anlegen, anzeigen, ändern, widerrufen und entfernen. Dazu KI-Programme verbinden und trennen. Key und Programm bekommen höchstens die Rechte, die man selbst hat. Nach dem Update nur im Vollzugriff enthalten.", false, []),
-        new(ErrorsView, "Verwaltung", "Fehler-Protokoll ansehen", "Unter „Über …“ sehen, welche Anfragen der Server mit einem Fehler beantwortet hat und was im Hintergrund abgestürzt ist, und Einträge löschen. Darin stehen auch Namen von Benutzern und Geräten sowie IP-Adressen. Nach dem Update nur im Vollzugriff enthalten.", false, []),
-        new(AuditView, "Verwaltung", "Protokoll ansehen", "Anmeldungen und Änderungen im Protokoll ansehen.", false, []),
-    ];
+    // ---- Fernzugriff ----
+    public const string RemoteView = "remote.view", RemoteControl = "remote.control", RemoteBackground = "remote.background";
+    public const string RustDeskConnect = "rustdesk.connect", RustDeskPasswords = "rustdesk.passwords", RustDeskManageInstall = "rustdesk.manage.install",
+        RustDeskManageAccess = "rustdesk.manage.access", RustDeskManageAdopt = "rustdesk.manage.adopt";
+    public const string RemoteShell = "remote.shell";
+    public const string FilesView = "files.view.list", FilesViewDownload = "files.view.download", FilesViewSpace = "files.view.space", FilesEditUpload = "files.edit.upload",
+        FilesEditFolders = "files.edit.folders", FilesEditDelete = "files.edit.delete", FilesSession = "files.session";
+    public const string VpnDevicePorts = "vpn.device.ports", VpnDeviceTunnel = "vpn.device.tunnel", VpnNetworkTunnel = "vpn.network.tunnel", VpnNetworkScan = "vpn.network.scan",
+        NetworksEdit = "networks.edit";
+    public const string RemoteTunnel = "remote.tunnel";
+
+    // ---- Werkzeuge am Gerät ----
+    public const string ProcessesView = "processes.view", ProcessesKill = "processes.kill";
+    public const string ServicesView = "services.view.services", ServicesControlStart = "services.control.start", ServicesControlStop = "services.control.stop",
+        ServicesControlRestart = "services.control.restart", ServicesControlStarttype = "services.control.starttype", ServicesDeleteDelete = "services.delete.delete",
+        ServicesDeleteRestore = "services.delete.restore";
+    public const string AutostartView = "autostart.view.programs", AutostartManagePrograms = "autostart.manage.programs", AutostartEditPrograms = "autostart.edit.programs";
+    public const string AutostartViewTasks = "autostart.view.tasks", AutostartManageTasks = "autostart.manage.tasks", AutostartManageRun = "autostart.manage.run",
+        AutostartEditTasks = "autostart.edit.tasks", AutostartEditDelete = "autostart.edit.delete";
+    public const string EventsView = "events.view";
+    public const string RegistryView = "registry.view.list", RegistryViewExport = "registry.view.export", RegistryEditCreate = "registry.edit.create",
+        RegistryEditChange = "registry.edit.change", RegistryEditDelete = "registry.edit.delete";
+    public const string FirewallView = "firewall.view", FirewallManageSwitch = "firewall.manage.switch", FirewallManageRules = "firewall.manage.rules",
+        FirewallManageDelete = "firewall.manage.delete";
+    public const string LocalUsersView = "localusers.view", LocalUsersPasswordReset = "localusers.password.reset", LocalUsersPasswordUnlock = "localusers.password.unlock",
+        LocalUsersManageCreate = "localusers.manage.create", LocalUsersManageSwitch = "localusers.manage.switch", LocalUsersManageAdmin = "localusers.manage.admin",
+        LocalUsersManageDelete = "localusers.manage.delete";
+    public const string ServicesViewProfiles = "services.view.profiles", ProfilesDelete = "profiles.delete";
+    public const string ServicesViewShares = "services.view.shares", SharesManageEdit = "shares.manage.edit", SharesManageRights = "shares.manage.rights",
+        SharesManageDelete = "shares.manage.delete";
+    public const string ServicesViewPrinters = "services.view.printers", PrintersManageQueue = "printers.manage.queue", PrintersManagePause = "printers.manage.pause",
+        PrintersManageEdit = "printers.manage.edit", PrintersManageDelete = "printers.manage.delete";
+    public const string ServicesViewDefaults = "services.view.defaults", DefaultAppsManage = "defaultapps.manage";
+    public const string ServicesViewPower = "services.view.power", PowerManage = "power.manage";
+
+    // ---- Inventar ----
+    public const string DevicesInventoryFull = "devices.inventory.full", DevicesInventoryLive = "devices.inventory.live";
+    public const string DevicesViewHardware = "devices.view.hardware", DevicesViewAge = "devices.view.age", ServicesViewPeripherals = "services.view.peripherals";
+    public const string DevicesViewNetwork = "devices.view.network", DevicesViewTraffic = "devices.view.traffic", ServicesViewPorts = "services.view.ports";
+    public const string ServicesViewHardening = "services.view.hardening", ServicesViewAudit = "services.view.audit", ServicesViewKeys = "services.view.keys",
+        ServicesViewPrivacy = "services.view.privacy";
+    public const string ServicesViewUserdata = "services.view.userdata", ServicesViewCloud = "services.view.cloud", ServicesViewPolicies = "services.view.policies";
+    public const string ServicesViewApps = "services.view.apps", ServicesViewOffice = "services.view.office", ServicesViewRemotetools = "services.view.remotetools",
+        ServicesViewOther = "services.view.other";
+    public const string DevicesViewInventory = "devices.view.inventory", DevicesViewInventorysearch = "devices.view.inventorysearch", DevicesViewExport = "devices.view.export";
+
+    // ---- Sicherheit ----
+    public const string ServicesViewAntivirus = "services.view.antivirus", AntivirusScanRun = "antivirus.scan.run", AntivirusScanUpdate = "antivirus.scan.update",
+        AntivirusScanClean = "antivirus.scan.clean", AntivirusScanEnable = "antivirus.scan.enable";
+    public const string ServicesViewDefender = "services.view.defender", DefenderConfigure = "defender.settings", DefenderManage = "defender.manage",
+        DefenderWeakenPause = "defender.weaken.pause", DefenderWeakenRules = "defender.weaken.rules", DefenderWeakenAllow = "defender.weaken.allow";
+    public const string BitLockerViewKeys = "bitlocker.view.keys", BitLockerViewList = "bitlocker.view.list", BitLockerManageSuspend = "bitlocker.manage.suspend",
+        BitLockerManageEncrypt = "bitlocker.manage.encrypt", BitLockerManageDecrypt = "bitlocker.manage.decrypt", BitLockerManageForget = "bitlocker.manage.forget";
+    public const string AdminPasswordsViewCurrent = "adminpasswords.view.current", AdminPasswordsViewArchive = "adminpasswords.view.archive",
+        AdminPasswordsRotateChange = "adminpasswords.rotate.change", AdminPasswordsRotateDelete = "adminpasswords.rotate.delete";
+    public const string LocalGroupsManageView = "localgroups.manage.view", LocalGroupsManageMembers = "localgroups.manage.members", LocalGroupsManageRules = "localgroups.manage.rules";
+    public const string VulnerabilitiesView = "vulnerabilities.view", VulnerabilitiesManageScan = "vulnerabilities.manage.scan", VulnerabilitiesManageHide = "vulnerabilities.manage.hide",
+        VulnerabilitiesManageDisplay = "vulnerabilities.manage.display", VulnerabilitiesManageRules = "vulnerabilities.manage.rules";
+    public const string ServicesViewCertificates = "services.view.certificates", ServicesViewCertificateslive = "services.view.certificateslive",
+        CertificatesManageHide = "certificates.manage.hide", CertificatesManageLimits = "certificates.manage.limits", CertificatesManageDelete = "certificates.manage.delete";
+
+    // ---- Software & Updates ----
+    public const string SoftwareView = "software.view.list", SoftwareViewScan = "software.view.scan", SoftwareViewErrors = "software.view.errors",
+        SoftwareInstallNew = "software.install.new", SoftwareInstallUpgrade = "software.install.upgrade", SoftwareInstallRepair = "software.install.repair",
+        SoftwareInstallSource = "software.install.source", SoftwareInstallManager = "software.install.manager", SoftwareUninstall = "software.uninstall";
+    public const string UpdatesView = "updates.view.list", UpdatesViewScan = "updates.view.scan", UpdatesInstallNow = "updates.install.now", UpdatesInstallPlan = "updates.install.plan";
+    public const string UpdatesViewRules = "updates.view.rules", PatchingManagePolicies = "patching.manage.policies", PatchingManageCategories = "patching.manage.categories",
+        PatchingManageBlocks = "patching.manage.blocks";
+    public const string UpdatesViewCatalog = "updates.view.catalog", PatchingManageRefresh = "patching.manage.refresh", PatchingManageConfigs = "patching.manage.configs",
+        PatchingManageExceptions = "patching.manage.exceptions";
+    public const string UpdatesViewOwn = "updates.view.own", PackagesManageEdit = "packages.manage.edit", PackagesManageTest = "packages.manage.test",
+        PackagesManageRelease = "packages.manage.release", PackagesManageDelete = "packages.manage.delete";
+
+    // ---- Serverrollen ----
+    public const string RolesView = "roles.view";
+    public const string HyperVView = "hyperv.view.vms", HyperVControlStart = "hyperv.control.start", HyperVControlStop = "hyperv.control.stop", HyperVControlKill = "hyperv.control.kill",
+        HyperVCheckpointsCreate = "hyperv.checkpoints.create", HyperVCheckpointsRestore = "hyperv.checkpoints.restore", HyperVCheckpointsDelete = "hyperv.checkpoints.delete",
+        HyperVConsole = "hyperv.console";
+    public const string HyperVViewReplica = "hyperv.view.replica", SrvReplicaTest = "srv.replica.manage.test", SrvReplicaPause = "srv.replica.manage.pause",
+        SrvReplicaFailover = "srv.replica.manage.failover", SrvReplicaSetup = "srv.replica.manage.setup", SrvReplicaServices = "srv.replica.manage.services";
+    public const string ProxmoxView = "proxmox.view", ProxmoxControlStart = "proxmox.control.start", ProxmoxControlStop = "proxmox.control.stop",
+        ProxmoxControlKill = "proxmox.control.kill", ProxmoxSnapshotsCreate = "proxmox.snapshots.create", ProxmoxSnapshotsRestore = "proxmox.snapshots.restore",
+        ProxmoxSnapshotsDelete = "proxmox.snapshots.delete", ProxmoxConsole = "proxmox.console";
+    public const string SrvVmwareView = "srv.vmware.view", SrvVmwareAlarms = "srv.vmware.manage.alarms", SrvVmwarePower = "srv.vmware.manage.power",
+        SrvVmwareKill = "srv.vmware.manage.kill", SrvVmwareSnapshots = "srv.vmware.manage.snapshots", SrvVmwareRestore = "srv.vmware.manage.restore",
+        SrvVmwareHosts = "srv.vmware.manage.hosts", SrvVmwareSsh = "srv.vmware.manage.ssh";
+    public const string SrvClusterView = "srv.cluster.view", SrvClusterRoles = "srv.cluster.manage.roles", SrvClusterStop = "srv.cluster.manage.stop",
+        SrvClusterNodes = "srv.cluster.manage.nodes", SrvClusterSettings = "srv.cluster.manage.settings", SrvClusterServices = "srv.cluster.manage.services";
+    public const string DockerView = "docker.view.containers", DockerViewLogs = "docker.view.logs", DockerControlStart = "docker.control.start", DockerControlStop = "docker.control.stop";
+    public const string TerminalView = "terminal.view", TerminalLogoff = "terminal.logoff", SrvRdsDisconnect = "srv.rds.manage.disconnect", SrvRdsDrain = "srv.rds.manage.drain",
+        SrvRdsApps = "srv.rds.manage.apps", SrvRdsRules = "srv.rds.manage.rules", SrvRdsProfiles = "srv.rds.manage.profiles", SrvRdsServices = "srv.rds.manage.services";
+    public const string SrvDhcpView = "srv.dhcp.view", SrvDhcpReservations = "srv.dhcp.manage.reservations", SrvDhcpLeases = "srv.dhcp.manage.leases",
+        SrvDhcpScopes = "srv.dhcp.manage.scopes", SrvDhcpDelete = "srv.dhcp.manage.delete", SrvDhcpFilters = "srv.dhcp.manage.filters", SrvDhcpSync = "srv.dhcp.manage.sync",
+        SrvDhcpServices = "srv.dhcp.manage.services";
+    public const string SrvDnsView = "srv.dns.view", SrvDnsRecords = "srv.dns.manage.records", SrvDnsDelete = "srv.dns.manage.delete", SrvDnsZones = "srv.dns.manage.zones",
+        SrvDnsForwarders = "srv.dns.manage.forwarders", SrvDnsCache = "srv.dns.manage.cache", SrvDnsServices = "srv.dns.manage.services";
+    public const string SrvFilesView = "srv.files.view", SrvFilesSessions = "srv.files.manage.sessions", SrvFilesShadows = "srv.files.manage.shadows",
+        SrvFilesShadowplan = "srv.files.manage.shadowplan", SrvFilesShadowdelete = "srv.files.manage.shadowdelete", SrvFilesQuotas = "srv.files.manage.quotas",
+        SrvFilesDfs = "srv.files.manage.dfs", SrvFilesServices = "srv.files.manage.services";
+    public const string SrvPrintView = "srv.print.view", SrvPrintJobs = "srv.print.manage.jobs", SrvPrintPause = "srv.print.manage.pause", SrvPrintPrinters = "srv.print.manage.printers",
+        SrvPrintDrivers = "srv.print.manage.drivers", SrvPrintServices = "srv.print.manage.services";
+    public const string SrvWsusView = "srv.wsus.view", SrvWsusApprove = "srv.wsus.manage.approve", SrvWsusSync = "srv.wsus.manage.sync", SrvWsusGroups = "srv.wsus.manage.groups",
+        SrvWsusPlan = "srv.wsus.manage.plan", SrvWsusServices = "srv.wsus.manage.services";
+    public const string SrvCaView = "srv.ca.view", SrvCaRequests = "srv.ca.manage.requests", SrvCaRevoke = "srv.ca.manage.revoke", SrvCaTemplates = "srv.ca.manage.templates",
+        SrvCaCrl = "srv.ca.manage.crl", SrvCaServices = "srv.ca.manage.services";
+    public const string SrvMssqlView = "srv.mssql.view", SrvMssqlBackup = "srv.mssql.manage.backup", SrvMssqlJobs = "srv.mssql.manage.jobs", SrvMssqlSessions = "srv.mssql.manage.sessions",
+        SrvMssqlOffline = "srv.mssql.manage.offline", SrvMssqlSettings = "srv.mssql.manage.settings", SrvMssqlAccess = "srv.mssql.manage.access",
+        SrvMssqlServices = "srv.mssql.manage.services";
+    public const string SrvPostgresView = "srv.postgres.view", SrvPostgresBackup = "srv.postgres.manage.backup", SrvPostgresVacuum = "srv.postgres.manage.vacuum",
+        SrvPostgresSessions = "srv.postgres.manage.sessions", SrvPostgresUsers = "srv.postgres.manage.users", SrvPostgresSettings = "srv.postgres.manage.settings",
+        SrvPostgresServices = "srv.postgres.manage.services";
+    public const string SrvMysqlView = "srv.mysql.view", SrvMysqlBackup = "srv.mysql.manage.backup", SrvMysqlOptimize = "srv.mysql.manage.optimize",
+        SrvMysqlSessions = "srv.mysql.manage.sessions", SrvMysqlUsers = "srv.mysql.manage.users", SrvMysqlSettings = "srv.mysql.manage.settings",
+        SrvMysqlServices = "srv.mysql.manage.services";
+    public const string SrvExchangeView = "srv.exchange.view", SrvExchangeTrace = "srv.exchange.trace", SrvExchangeQueues = "srv.exchange.manage.queues",
+        SrvExchangeQuotas = "srv.exchange.manage.quotas", SrvExchangeDatabases = "srv.exchange.manage.databases", SrvExchangeMaintenance = "srv.exchange.manage.maintenance",
+        SrvExchangeServices = "srv.exchange.manage.services";
+    public const string SrvWebView = "srv.web.view", SrvWebSites = "srv.web.manage.sites", SrvWebPools = "srv.web.manage.pools", SrvWebServices = "srv.web.manage.services";
+
+    // ---- Active Directory ----
+    public const string AdView = "ad.view.objects", AdViewBin = "ad.view.bin", AdDeleteObjects = "ad.delete.objects", AdDeleteRestore = "ad.delete.restore";
+    public const string AdPasswordUnlock = "ad.password.unlock", AdPasswordReset = "ad.password.reset", AdManageUsers = "ad.manage.users", AdManageSwitch = "ad.manage.switch",
+        AdManageLeave = "ad.manage.leave";
+    public const string AdManageMembers = "ad.manage.members", AdManageGroups = "ad.manage.groups", AdManageComputers = "ad.manage.computers", AdManageFolders = "ad.manage.folders";
+    public const string AdViewReplication = "ad.view.replication", AdManageSync = "ad.manage.sync";
+    public const string AdAdminAccounts = "ad.admin.accounts", AdAdminPasswordrules = "ad.admin.passwordrules", AdAdminRoles = "ad.admin.roles", AdAdminBin = "ad.admin.bin";
+    public const string AdViewPolicies = "ad.view.policies", AdManagePolicies = "ad.manage.policies";
+    public const string EntraView = "entra.view", EntraControlSync = "entra.control.sync", EntraControlSwitch = "entra.control.switch";
+
+    // ---- Backups ----
+    public const string ServicesViewBackups = "services.view.backups", ServicesViewBackuppage = "services.view.backuppage", BackupStart = "backup.start", BackupStop = "backup.stop",
+        BackupPrune = "backup.prune";
+    public const string BackupLogin = "backup.login", BackupExempt = "backup.exempt", BackupWarnings = "backup.warnings";
+    public const string ConfigBackupView = "configbackup.view", ConfigBackupCreate = "configbackup.create", ConfigBackupDownload = "configbackup.download",
+        ConfigBackupAutomatic = "configbackup.automatic", ConfigBackupRestore = "configbackup.restore", ConfigBackupDelete = "configbackup.delete";
+
+    // ---- Netzwerk ----
+    public const string DevicesViewNetdevices = "devices.view.netdevices", DevicesViewNettraffic = "devices.view.nettraffic", DevicesViewSnmp = "devices.view.snmp",
+        DevicesViewNetrefresh = "devices.view.netrefresh", DevicesInventorySnmp = "devices.inventory.snmp", DevicesEditNetcreate = "devices.edit.netcreate",
+        DevicesEditNetdetails = "devices.edit.netdetails", DevicesEditNetlogin = "devices.edit.netlogin", DevicesEditNetoffline = "devices.edit.netoffline",
+        DevicesEditNettrust = "devices.edit.nettrust", DevicesRemoveNetdevice = "devices.remove.netdevice";
+    public const string DevicesViewTopology = "devices.view.topology", DevicesViewMap = "devices.view.map";
+    public const string RoutersControlRestart = "routers.control.restart", RoutersControlWifi = "routers.control.wifi", RoutersControlHosts = "routers.control.hosts",
+        RoutersControlPorts = "routers.control.ports", RoutersControlUpdate = "routers.control.update", RoutersControlBackup = "routers.control.backup";
+    public const string DevicesViewMikrotik = "devices.view.mikrotik", MikroTikManageRestart = "mikrotik.manage.restart", MikroTikManageUpdate = "mikrotik.manage.update",
+        MikroTikManageFirewall = "mikrotik.manage.firewall", MikroTikManageNetwork = "mikrotik.manage.network", MikroTikManageWifi = "mikrotik.manage.wifi";
+    public const string MikroTikCommandRun = "mikrotik.command.run", MikroTikCommandApply = "mikrotik.command.apply", MikroTikCommandTemplates = "mikrotik.command.templates",
+        MikroTikCommandScripts = "mikrotik.command.scripts", MikroTikCommandUsers = "mikrotik.command.users", MikroTikCommandAdopt = "mikrotik.command.adopt";
+    public const string DevicesViewOpnsense = "devices.view.opnsense", OpnSenseManageGuests = "opnsense.manage.guests", OpnSenseManageApply = "opnsense.manage.apply",
+        OpnSenseManageTemplates = "opnsense.manage.templates", OpnSenseManageRules = "opnsense.manage.rules", OpnSenseManageNetwork = "opnsense.manage.network",
+        OpnSenseManageVpn = "opnsense.manage.vpn", OpnSenseManageShaper = "opnsense.manage.shaper";
+
+    // ---- Überwachung ----
+    public const string ChecksViewAlarms = "checks.view.alarms", ChecksEditAlarms = "checks.edit.alarms";
+    public const string ChecksView = "checks.view.list", ChecksEditRun = "checks.edit.run", ChecksEditSwitch = "checks.edit.switch", ChecksEditChange = "checks.edit.change",
+        ChecksEditDelete = "checks.edit.delete";
+    public const string ChecksViewPackages = "checks.view.packages", ChecksEditPackages = "checks.edit.packages", ChecksEditPackageswitch = "checks.edit.packageswitch",
+        ChecksEditPackagedelete = "checks.edit.packagedelete";
+    public const string DevicesViewMaintenance = "devices.view.maintenance", DevicesMaintenanceSwitch = "devices.maintenance.switch", DevicesMaintenanceEdit = "devices.maintenance.edit",
+        DevicesMaintenanceDelete = "devices.maintenance.delete", DevicesMaintenanceExempt = "devices.maintenance.exempt";
+
+    // ---- Automation ----
+    public const string AssignmentsView = "assignments.view", AssignmentsEditSwitch = "assignments.edit.switch", AssignmentsEditChange = "assignments.edit.change",
+        AssignmentsEditDelete = "assignments.edit.delete", AssignmentsEditPilot = "assignments.edit.pilot", AssignmentsEditImport = "assignments.edit.import",
+        AssignmentsEditExceptions = "assignments.edit.exceptions";
+    public const string AssignmentsEditTemplatelist = "assignments.edit.templatelist", AssignmentsEditTemplates = "assignments.edit.templates";
+    public const string JobsView = "jobs.view", JobsRunStart = "jobs.run.start", JobsRunCancel = "jobs.run.cancel", JobsRunConfirm = "jobs.run.confirm", JobsManageEdit = "jobs.manage.edit",
+        JobsManageSwitch = "jobs.manage.switch", JobsManageDelete = "jobs.manage.delete", JobsManageRestarts = "jobs.manage.restarts";
+    public const string CommandsView = "commands.run.view", CommandsRunStart = "commands.run.start", CommandsScript = "commands.script", CommandsManageEdit = "commands.manage.edit",
+        CommandsManageShare = "commands.manage.share", CommandsManageDelete = "commands.manage.delete";
+
+    // ---- Kunden & Standorte ----
+    public const string CustomersView = "customers.view.list", CustomersViewContacts = "customers.view.contacts", CustomersCreate = "customers.create",
+        CustomersEditDetails = "customers.edit.details", CustomersEditCompany = "customers.edit.company", CustomersEditNotes = "customers.edit.notes",
+        CustomersEditFields = "customers.edit.fields", CustomersEditContacts = "customers.edit.contacts", CustomersEditRules = "customers.edit.rules",
+        CustomersDeleteCustomer = "customers.delete.customer";
+    public const string CustomersViewSites = "customers.view.sites", CustomersEditSitecreate = "customers.edit.sitecreate", CustomersEditSites = "customers.edit.sites",
+        CustomersEditSitemove = "customers.edit.sitemove", CustomersDeleteSite = "customers.delete.site";
+    public const string CustomersSetupArm = "customers.setup.arm", CustomersSetupDisarm = "customers.setup.disarm";
+    public const string DevicesViewReports = "devices.view.reports";
+
+    // ---- Chat & Nachrichten ----
+    public const string ChatView = "chat.view", ChatWriteSend = "chat.write.send", ChatWriteTake = "chat.write.take", ChatWriteFiles = "chat.write.files";
+    public const string DevicesMessageView = "devices.message.view", DevicesMessageOne = "devices.message.one", DevicesMessageMany = "devices.message.many";
+
+    // ---- Einstellungen ----
+    public const string SettingsLanguageView = "settings.language.view", SettingsLanguage = "settings.language";
+    public const string SettingsBrandingView = "settings.branding.view", SettingsBranding = "settings.branding";
+    public const string CustomFieldsManageView = "customfields.manage.view", CustomFieldsManageEdit = "customfields.manage.edit", CustomFieldsManageDelete = "customfields.manage.delete",
+        CustomFieldsScripts = "customfields.scripts";
+    public const string TagsManageView = "tags.manage.view", TagsManageEdit = "tags.manage.edit", TagsManageDelete = "tags.manage.delete";
+    public const string SettingsSigninView = "settings.signin.view", SettingsSignin = "settings.signin";
+    public const string SettingsAccessView = "settings.access.view", SettingsAccessBlock = "settings.access.block", SettingsAccess = "settings.access";
+    public const string SettingsMonitoringView = "settings.monitoring.view", SettingsMonitoring = "settings.monitoring";
+    public const string SettingsSensorsView = "settings.sensors.view", SettingsSensors = "settings.sensors", AgentsReleaseSensorcheck = "agents.release.sensorcheck",
+        AgentsReleaseSensors = "agents.release.sensors";
+    public const string SettingsVulnerabilitiesView = "settings.vulnerabilities.view", SettingsVulnerabilitiesRefresh = "settings.vulnerabilities.refresh",
+        SettingsVulnerabilities = "settings.vulnerabilities";
+    public const string SettingsNotificationsView = "settings.notifications.view", SettingsNotificationsTest = "settings.notifications.test",
+        SettingsNotifications = "settings.notifications";
+    public const string SettingsJobsView = "settings.jobs.view", SettingsJobs = "settings.jobs";
+    public const string SettingsNetworkView = "settings.network.view", SettingsNetwork = "settings.network";
+    public const string SettingsMibsView = "settings.mibs.view", SettingsMibs = "settings.mibs";
+    public const string SettingsMapView = "settings.map.view", SettingsMapRefresh = "settings.map.refresh", SettingsMap = "settings.map";
+    public const string AgentsReleaseView = "agents.release.view", AgentsReleaseCheck = "agents.release.check", AgentsReleaseTest = "agents.release.test",
+        AgentsReleaseAll = "agents.release.all", AgentsReleasePlan = "agents.release.plan", AgentsReleaseWithdraw = "agents.release.withdraw", AgentsReleaseUpload = "agents.release.upload";
+    public const string SettingsAgentuiView = "settings.agentui.view", SettingsAgentui = "settings.agentui";
+    public const string SettingsInventoryView = "settings.inventory.view", SettingsInventory = "settings.inventory";
+    public const string AgentsReleaseSourcesView = "agents.release.sources.view", AgentsReleaseSourcesTest = "agents.release.sources.test", AgentsReleaseSources = "agents.release.sources";
+    public const string SettingsPasswordsView = "settings.passwords.view", SettingsPasswords = "settings.passwords";
+    public const string SettingsRemoteView = "settings.remote.view", SettingsRemote = "settings.remote";
+    public const string SettingsRustdeskView = "settings.rustdesk.view", SettingsRustdesk = "settings.rustdesk";
+    public const string SettingsChatView = "settings.chat.view", SettingsChat = "settings.chat";
+    public const string SettingsDataView = "settings.data.view", SettingsData = "settings.data";
+    public const string SettingsCatalogsView = "settings.catalogs.view", SettingsCatalogsLoad = "settings.catalogs.load", SettingsCatalogs = "settings.catalogs";
+    public const string SettingsStorageView = "settings.storage.view", SettingsStorage = "settings.storage";
+    public const string AgentsReleaseExtensionsView = "agents.release.extensions.view", AgentsReleaseExtensionsCheck = "agents.release.extensions.check",
+        AgentsReleaseExtensions = "agents.release.extensions";
+
+    // ---- Verwaltung ----
+    public const string UsersView = "users.view.list", UsersViewLogins = "users.view.logins", UsersManageLoginseen = "users.manage.loginseen",
+        UsersManageLogindelete = "users.manage.logindelete", UsersManageReset = "users.manage.reset", UsersManageEdit = "users.manage.edit", UsersManageLock = "users.manage.lock",
+        UsersManageDelete = "users.manage.delete";
+    public const string UsersViewRoles = "users.view.roles", UsersManageRoles = "users.manage.roles";
+    public const string ApiManageKeysView = "api.manage.keys.view", ApiManageKeysRevoke = "api.manage.keys.revoke", ApiManageKeys = "api.manage.keys";
+    public const string ApiManageMcpView = "api.manage.mcp.view", ApiManageMcp = "api.manage.mcp", ApiManageMcpManage = "api.manage.mcp.manage";
+    public const string AuditView = "audit.view.feed", AuditViewTimes = "audit.view.times", AuditViewExport = "audit.view.export";
+    public const string ErrorsView = "errors.view.list", ErrorsViewDelete = "errors.view.delete";
+    public const string SystemMaintainView = "system.maintain.view", SystemMaintainLogs = "system.maintain.logs", SystemMaintainBackup = "system.maintain.backup",
+        SystemMaintainCheck = "system.maintain.check", SystemMaintainRestart = "system.maintain.restart", SystemMaintainUpdate = "system.maintain.update",
+        SystemMaintainRestore = "system.maintain.restore", SystemMaintainDelete = "system.maintain.delete", SystemMaintainSheet = "system.maintain.sheet";
+
+    /// <summary>
+    /// Trifft zu, sobald man eines der Rechte hat, die aus einem früheren Recht entstanden sind. Für Menüs, Reiter und Seiten mit mehreren Aktionen.
+    /// Die Aktion selbst prüft danach ihr genaues Recht.
+    /// </summary>
+    public static class Any
+    {
+        internal const string Prefix = "any:";
+        public const string DevicesView = Prefix + "devices.view", DevicesEdit = Prefix + "devices.edit", DevicesRemove = Prefix + "devices.remove",
+            DevicesInventory = Prefix + "devices.inventory", DevicesPower = Prefix + "devices.power", DevicesMessage = Prefix + "devices.message",
+            DevicesConfigure = Prefix + "devices.configure", DevicesMaintenance = Prefix + "devices.maintenance", AgentsUpdate = Prefix + "agents.update", AgentsLog = Prefix + "agents.log",
+            DevicesSpeedTest = Prefix + "devices.speedtest", BitLockerView = Prefix + "bitlocker.view", ConfigBackup = Prefix + "configbackup",
+            BitLockerManage = Prefix + "bitlocker.manage", RustDeskManage = Prefix + "rustdesk.manage", FilesView = Prefix + "files.view", FilesEdit = Prefix + "files.edit",
+            VpnDevice = Prefix + "vpn.device", VpnNetwork = Prefix + "vpn.network", RoutersControl = Prefix + "routers.control", MikroTikManage = Prefix + "mikrotik.manage",
+            MikroTikCommand = Prefix + "mikrotik.command", OpnSenseManage = Prefix + "opnsense.manage", RegistryView = Prefix + "registry.view", RegistryEdit = Prefix + "registry.edit",
+            ServicesView = Prefix + "services.view", ServicesControl = Prefix + "services.control", ServicesDelete = Prefix + "services.delete", SharesManage = Prefix + "shares.manage",
+            CertificatesManage = Prefix + "certificates.manage", PrintersManage = Prefix + "printers.manage", AntivirusScan = Prefix + "antivirus.scan",
+            DefenderWeaken = Prefix + "defender.weaken", AutostartView = Prefix + "autostart.view", AutostartManage = Prefix + "autostart.manage", AutostartEdit = Prefix + "autostart.edit",
+            FirewallManage = Prefix + "firewall.manage", VulnerabilitiesManage = Prefix + "vulnerabilities.manage", ChecksView = Prefix + "checks.view", ChecksEdit = Prefix + "checks.edit",
+            SoftwareView = Prefix + "software.view", SoftwareInstall = Prefix + "software.install", HyperVView = Prefix + "hyperv.view", HyperVControl = Prefix + "hyperv.control",
+            HyperVCheckpoints = Prefix + "hyperv.checkpoints", DockerView = Prefix + "docker.view", DockerControl = Prefix + "docker.control", ProxmoxControl = Prefix + "proxmox.control",
+            ProxmoxSnapshots = Prefix + "proxmox.snapshots", LocalUsersPassword = Prefix + "localusers.password", LocalUsersManage = Prefix + "localusers.manage",
+            AdView = Prefix + "ad.view", AdPassword = Prefix + "ad.password", AdManage = Prefix + "ad.manage", AdDelete = Prefix + "ad.delete", AdAdmin = Prefix + "ad.admin",
+            EntraControl = Prefix + "entra.control", AdminPasswordsView = Prefix + "adminpasswords.view", AdminPasswordsRotate = Prefix + "adminpasswords.rotate",
+            LocalGroupsManage = Prefix + "localgroups.manage", ChatWrite = Prefix + "chat.write", UpdatesView = Prefix + "updates.view", UpdatesInstall = Prefix + "updates.install",
+            PatchingManage = Prefix + "patching.manage", PackagesManage = Prefix + "packages.manage", CustomersView = Prefix + "customers.view", CustomersEdit = Prefix + "customers.edit",
+            CustomersSetup = Prefix + "customers.setup", CustomersDelete = Prefix + "customers.delete", TokensView = Prefix + "tokens.view", TokensRenew = Prefix + "tokens.renew",
+            AssignmentsEdit = Prefix + "assignments.edit", JobsRun = Prefix + "jobs.run", JobsManage = Prefix + "jobs.manage", CommandsRun = Prefix + "commands.run",
+            CommandsManage = Prefix + "commands.manage", SettingsManage = Prefix + "settings.manage", AgentsRelease = Prefix + "agents.release",
+            CustomFieldsManage = Prefix + "customfields.manage", TagsManage = Prefix + "tags.manage", UsersView = Prefix + "users.view", UsersManage = Prefix + "users.manage",
+            SystemMaintain = Prefix + "system.maintain", ApiManage = Prefix + "api.manage", ErrorsView = Prefix + "errors.view", AuditView = Prefix + "audit.view",
+            SrvDhcp = Prefix + "srv.dhcp.manage", SrvDns = Prefix + "srv.dns.manage", SrvFiles = Prefix + "srv.files.manage", SrvPrint = Prefix + "srv.print.manage",
+            SrvRds = Prefix + "srv.rds.manage", SrvMssql = Prefix + "srv.mssql.manage", SrvPostgres = Prefix + "srv.postgres.manage", SrvMysql = Prefix + "srv.mysql.manage",
+            SrvExchange = Prefix + "srv.exchange.manage", SrvWeb = Prefix + "srv.web.manage", SrvWsus = Prefix + "srv.wsus.manage", SrvCa = Prefix + "srv.ca.manage",
+            SrvCluster = Prefix + "srv.cluster.manage", SrvReplica = Prefix + "srv.replica.manage", SrvVmware = Prefix + "srv.vmware.manage";
+    }
+
+    public static IReadOnlyList<PermissionInfo> All => PermissionCatalog.All;
 
     private static readonly Dictionary<string, PermissionInfo> ByKey = All.ToDictionary(p => p.Key);
 
@@ -248,19 +302,22 @@ public static class Permissions
 
     public static bool IsKnown(string key) => key == FullAccess || ByKey.ContainsKey(key);
 
-    public static string LabelOf(string key) => key == FullAccess ? "Vollzugriff" : ByKey.TryGetValue(key, out var p) ? p.Label : key;
+    /// <summary>Bezeichnung für Meldungen, auch für ein Recht aus der Zeit vor der 0.107.0.</summary>
+    public static string LabelOf(string key)
+        => key == FullAccess ? "Vollzugriff" : ByKey.TryGetValue(key, out var p) ? p.Name : PermissionHistory.Label(key.StartsWith(Any.Prefix, StringComparison.Ordinal) ? key[Any.Prefix.Length..] : key) ?? key;
 
-    /// <summary>Ein Recht samt allem, was es einschließt.</summary>
+    /// <summary>Für gespeicherte Aufträge aus der Zeit vor der 0.107.0: Ein Name von früher trifft zu, sobald man eines der Rechte hat, die daraus entstanden sind.</summary>
+    public static string Current(string key) => IsKnown(key) || key.StartsWith(Any.Prefix, StringComparison.Ordinal) || PermissionHistory.Label(key) is null ? key : Any.Prefix + key;
+
+    /// <summary>Ein Recht samt allem, was es einschließt. Ein Name von früher steht für alle Rechte, die daraus entstanden sind.</summary>
     public static IEnumerable<string> Expand(string key)
     {
-        if (key == FullAccess)
-        {
-            yield return FullAccess;
-            foreach (var p in All) yield return p.Key;
-            yield break;
-        }
-        yield return key;
-        if (ByKey.TryGetValue(key, out var info))
-            foreach (var implied in info.Implies) yield return implied;
+        if (key == FullAccess) return All.Select(p => p.Key).Prepend(FullAccess);
+        var seen = new HashSet<string>();
+        var open = new Stack<string>(ByKey.ContainsKey(key) ? [key] : PermissionHistory.Rights(key));
+        while (open.TryPop(out var next))
+            if (seen.Add(next) && ByKey.TryGetValue(next, out var info))
+                foreach (var implied in info.Implies) open.Push(implied);
+        return seen;
     }
 }

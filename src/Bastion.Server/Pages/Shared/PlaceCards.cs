@@ -18,7 +18,7 @@ namespace Bastion.Server.Pages.Shared;
 /// <param name="Since">null = seit der Anlage.</param>
 /// <param name="Own">„Schwachstellen anzeigen“ hier: an, aus oder null = wie beim Kunden.</param>
 /// <param name="CustomerShows">Was beim Kunden gilt.</param>
-public sealed record PlaceCards(string Action, bool Site, string Name, string CustomerName, bool InSetup, bool Above, int Below, DateTimeOffset? Since, DateTimeOffset Created, string? By, Commissioning.Numbers? Numbers, bool CanSetup,
+public sealed record PlaceCards(string Action, bool Site, string Name, string CustomerName, bool InSetup, bool Above, int Below, DateTimeOffset? Since, DateTimeOffset Created, string? By, Commissioning.Numbers? Numbers, bool CanArm, bool CanDisarm,
     bool SeesVulnerabilities, bool CanVulnerabilities, bool? Own, bool CustomerShows)
 {
     public bool Armed => !InSetup && !Above;
@@ -34,8 +34,8 @@ public sealed record PlaceCards(string Action, bool Site, string Name, string Cu
         // Wer Checks nicht sehen darf, sieht auch ihre Zahl nicht.
         var numbers = access.Has(Permissions.ChecksView, customer.Id) ? await http.RequestServices.GetRequiredService<Commissioning>().CountAsync(db, customer.Id, site?.Id, ct) : null;
         return new(site is null ? $"/customers/{customer.Id}" : $"/sites/{site.Id}", site is not null, site?.Name ?? customer.Name, customer.Name, place.InSetup, site is not null && customer.InSetup,
-            site is not null ? 0 : await db.Sites.CountAsync(s => s.CustomerId == customer.Id && s.InSetup, ct), from.SetupUtc, from == customer ? customer.CreatedUtc : site!.CreatedUtc, from.SetupBy, numbers, access.Has(Permissions.CustomersSetup, customer.Id),
-            access.Has(Permissions.VulnerabilitiesView, customer.Id), access.Has(Permissions.VulnerabilitiesManage, customer.Id),
+            site is not null ? 0 : await db.Sites.CountAsync(s => s.CustomerId == customer.Id && s.InSetup, ct), from.SetupUtc, from == customer ? customer.CreatedUtc : site!.CreatedUtc, from.SetupBy, numbers, access.Has(Permissions.CustomersSetupArm, customer.Id), access.Has(Permissions.CustomersSetupDisarm, customer.Id),
+            access.Has(Permissions.VulnerabilitiesView, customer.Id), access.Has(Permissions.VulnerabilitiesManageDisplay, customer.Id),
             (site is null ? displays.Own(VulnDisplays.Customer, customer.Id) : displays.Own(VulnDisplays.Site, site.Id))?.Show, displays.ForSite(null, null, customer.Id, customer.Name).Rule.Show);
     }
 

@@ -3,29 +3,45 @@
 @{
     Layout = "_AdminLayout";
     ViewData["Title"] = Model.Role.Name;
+    var tabs = new SetTabs(HttpContext, "rechte", "benutzer", "angaben").When(Model.Error is not null && Request.Query["handler"] == "Save", "angaben");
+    var scope = Model.Editor.CustomerId is { } c ? "&scope=" + c : "";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
 }
-<nav class="breadcrumb"><a href="/settings/roles">Rollen &amp; Rechte</a> / <span>@Model.Role.Name</span></nav>
-<div class="page-head set-head"><div><h1>@Model.Role.Name</h1>
-    @if (Model.Role.IsSystem) { <p>Systemrolle mit allen Rechten, auch denen künftiger Funktionen. Sie lässt sich nicht ändern.</p> }</div></div>
+<nav class="breadcrumb"><a href="/settings/roles">Rollen &amp; Rechte</a> / <span>@Data(Model.Role.Name)</span></nav>
+<div class="page-head set-head"><div><h1>@Data(Model.Role.Name)</h1>
+    @if (Model.Role.IsSystem) { <p>Systemrolle mit allen Rechten, auch denen künftiger Funktionen. Sie lässt sich nicht ändern.</p> }
+    else if (Model.Role.Description.Length > 0) { <p>@Data(Model.Role.Description)</p> }</div>
+    <div class="head-actions">
+        @if (Model.CanManage) { <a class="button secondary" href="/settings/roles?kopie=@Model.Role.Id">@Html.Raw(Ico("M9 9h11v11H9zM5 15H4V4h11v1")) Kopieren</a> }
+        <a class="button secondary" href="/settings/roles?tab=vergleichen">@Html.Raw(Ico("M9 4H4v16h5zM20 4h-5v16h5zM12 3v18")) Vergleichen</a>
+    </div>
+    <nav class="tabs" data-set-tabs aria-label="@Model.Role.Name"><a href="?tab=rechte@(scope)" data-tab="rechte" class="@tabs.Active("rechte")">Rechte</a><a href="?tab=benutzer@(scope)" data-tab="benutzer" class="@tabs.Active("benutzer")">Benutzer <em>@Numbers.Here(Model.Members.Count)</em></a><a href="?tab=angaben@(scope)" data-tab="angaben" class="@tabs.Active("angaben")">Name &amp; Beschreibung</a></nav></div>
 
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
 @if (Model.Error is not null) { <p class="error page-error">@Model.Error</p> }
 
-<div class="split">
-    <div><partial name="_PermissionEditor" model="Model.Editor" /></div>
-    <div>
-        <section class="panel">
-            <h2>Rolle</h2>
-            <form method="post" asp-page-handler="Save" class="form" data-draft="rolle">
-                <label>Name <input name="name" value="@Model.Role.Name" maxlength="100" required disabled="@(!Model.CanManage)" /></label>
-                <label>Beschreibung <textarea name="description" rows="3" maxlength="1000" disabled="@(!Model.CanManage)">@Model.Role.Description</textarea></label>
-                @if (Model.CanManage) { <button type="submit" class="button">Speichern</button> }
-            </form>
-        </section>
-        <section class="panel">
-            <h2>Benutzer mit dieser Rolle (@Model.Members.Count)</h2>
-            @if (Model.Members.Count == 0) { <p class="muted">Noch keine. Die Rolle vergibst du unter <a href="/settings/users">Benutzer</a>.</p> }
-            else { <ul class="role-members">@foreach (var (id, label) in Model.Members) { <li><a href="/settings/users/@id">@label</a></li> }</ul> }
-        </section>
-    </div>
+<div data-panel="rechte" hidden="@tabs.Closed("rechte")"><partial name="_RightsEditor" model="Model.Editor" /></div>
+
+<div data-panel="benutzer" hidden="@tabs.Closed("benutzer")">
+    <section class="card set-list">
+        @if (Model.Members.Count == 0) { <p class="empty flat">Noch keine. Die Rolle vergibst du unter <a data-link-need="@Bastion.Server.Users.Permissions.UsersView" href="/settings/users">Benutzer</a>.</p> }
+        else
+        {
+            <div class="table-scroll"><table class="devices" data-cols="role-members">
+                <thead><tr><th>Name</th><th>Benutzername</th><th>Letzte Anmeldung</th></tr></thead>
+                <tbody>@foreach (var u in Model.Members) { <tr><td class="host"><a data-link-need="@Bastion.Server.Users.Permissions.UsersView" href="/settings/users/@u.Id">@Data(u.Label)</a></td><td>@Data(u.Username)</td><td>@(u.LastLoginUtc?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ?? "nie")</td></tr> }</tbody>
+            </table></div>
+        }
+    </section>
 </div>
+
+<div data-panel="angaben" hidden="@tabs.Closed("angaben")">
+    <section class="card set-sec">
+        <form method="post" asp-page-handler="Save" asp-route-id="@Model.Role.Id" class="form" data-draft="rolle">
+            <label>Name <input name="name" value="@Model.Role.Name" maxlength="100" required disabled="@(!Model.CanManage)" /></label>
+            <label>Beschreibung <textarea name="description" rows="3" maxlength="1000" disabled="@(!Model.CanManage)">@Model.Role.Description</textarea></label>
+            @if (Model.CanManage) { <button type="submit" class="button">Speichern</button> }
+        </form>
+    </section>
+</div>
+<script src="~/js/roles.js" asp-append-version="true"></script>

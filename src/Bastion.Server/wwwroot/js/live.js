@@ -16,14 +16,14 @@
 
     async function get(handler, refresh = false) {
         const res = await fetch(`${base}?handler=${handler}${refresh ? '&refresh=1' : ''}`, { headers: { Accept: 'application/json' } });
-        if (!res.ok) throw new Error(res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}`);
+        if (!res.ok) throw new Error(res.status === 403 ? window.bastionDenied() : `Fehler ${res.status}`);
         return res.json();
     }
     async function post(handler, params) {
         const res = await fetch(`${base}?handler=${handler}`, {
             method: 'POST', headers: { Accept: 'application/json', RequestVerificationToken: token }, body: new URLSearchParams(params),
         });
-        if (!res.ok) return { ok: false, message: res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
+        if (!res.ok) return { ok: false, message: res.status === 403 ? window.bastionDenied() : `Fehler ${res.status}` };
         return res.json();
     }
     const toast = (text, ok) => window.bastionToast(text, ok ? 'ok' : 'error', ok ? 5000 : 8000);
@@ -123,7 +123,7 @@
                 // Offline ist der angezeigte Stand alt. Vorgemerkt geht deshalb alles, geprüft wird am Gerät.
                 start.disabled = !stand.offline && running || s.startType === 'disabled';
                 stop.disabled = restart.disabled = !stand.offline && !running;
-                act.append(start, stop, restart);
+                act.append(...[['start', start], ['stop', stop], ['restart', restart]].filter(([op]) => window.bastionMay('services.control.' + op)).map(([, b]) => b));
             }
             if (canDelete && s.own) { const b = iconButton('Löschen', 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', () => removeService(s)); b.classList.add('danger'); act.append(b); }
             tr.append(name, status, startCell(s), el('td', 'num muted', s.pid ? String(s.pid) : '—'), act);
@@ -135,9 +135,9 @@
     const StartChoice = windows ? { auto: 'Automatisch', delayed: 'Automatisch (verzögert)', manual: 'Manuell', disabled: 'Deaktiviert' } : root.dataset.os === 'macos' ? { auto: 'Aktiviert', disabled: 'Deaktiviert' } : { auto: 'Autostart an', manual: 'Autostart aus' };
     function startCell(s) {
         const cell = el('td'), text = StartText[s.startType] || s.startType;
-        if (!canAct || !(s.startType in StartText) || ['boot', 'system'].includes(s.startType)) { cell.textContent = text; return cell; }
+        if (!canAct || !window.bastionMay('services.control.starttype') || !(s.startType in StartText) || ['boot', 'system'].includes(s.startType)) { cell.textContent = text; return cell; }
         const b = el('button', 'svc-start', text);
-        b.type = 'button'; b.dataset.tip = 'Starttyp ändern'; b.setAttribute('aria-haspopup', 'menu');
+        b.type = 'button'; b.dataset.tip = b.dataset.menu = 'Starttyp ändern'; b.setAttribute('aria-haspopup', 'menu');
         b.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>');
         b.addEventListener('click', e => { e.stopPropagation(); openStart(s, b); });
         cell.append(b);

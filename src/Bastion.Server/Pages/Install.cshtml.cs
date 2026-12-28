@@ -10,7 +10,7 @@ using Microsoft.Extensions.Options;
 
 namespace Bastion.Server.Pages;
 
-[RequirePermission(Permissions.TokensView)]
+[RequirePermission(Permissions.TokensViewCreate)]
 public sealed class InstallModel(
     UserAccess userAccess,
     IOptions<BastionOptions> options,
@@ -31,7 +31,7 @@ public sealed class InstallModel(
     public async Task<IActionResult> OnGetOptionsAsync(CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        var allowed = access.CustomerIds(Permissions.TokensView);
+        var allowed = access.CustomerIds(Permissions.TokensViewCreate);
         var sites = (await SiteOption.LoadAsync(db, ct)).Where(s => allowed is null || allowed.Contains(s.CustomerId)).ToList();
         var customers = sites.GroupBy(s => (s.CustomerId, s.CustomerName)).Select(g => new
         {
@@ -57,7 +57,7 @@ public sealed class InstallModel(
         var entity = await db.Sites.AsNoTracking().Include(s => s.Customer).FirstOrDefaultAsync(s => s.Id == site, ct);
         if (entity is null) return NotFound();
         var access = await userAccess.GetAsync(ct);
-        if (!access.Has(Permissions.TokensView, entity.CustomerId)) return Forbid();
+        if (!access.Has(Permissions.TokensViewCreate, entity.CustomerId)) return Forbid();
 
         var user = User.Identity?.Name ?? "unbekannt";
         var (token, record) = await installTokens.CreateAsync(site, os, days, user, ct, uses);

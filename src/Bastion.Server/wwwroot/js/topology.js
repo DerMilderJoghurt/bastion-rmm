@@ -13,6 +13,7 @@
         unknown: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 16.5h.01', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6',
         remote: 'M3 4h18v12H3zM8 20h8M12 16v4', open: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
     };
+    const Copy = 'M9 9h11v11H9zM5 15H4V4h11v1';
     // Maße in Bildpunkten bei Größe 100 %.
     const Card = { w: 190, h: 60, x: 14, y: 15 }, Pill = { w: 296, h: 48 }, Router = { w: 248, h: 60 }, Line = { w: 220, h: 60 }, Top = { w: 196, h: 60 }, Small = { w: 176, h: 168 };
     const Pad = 20, Head = 46, Shown = 9;
@@ -82,11 +83,21 @@
                 const b = button('topo-net' + (net.guessed ? ' guess' : '') + (net.virtual ? ' virtual' : ''), svg(Icon.net), el('strong', '', net.name), net.note ? el('small', '', net.note) : null, n, svg(open ? Icon.up : Icon.down, 'topo-chev'));
                 b.setAttribute('aria-expanded', open);
                 b.dataset.tip = [net.virtual && 'Virtuelles Netz', net.guessed && 'Netzmaske nicht gemeldet, Bastion nimmt /24 an', open ? 'Zuklappen' : 'Aufklappen'].filter(Boolean).join('\n');
-                b.addEventListener('click', () => { state.open.set(net.key, !open); render(); });
+                const toggle = () => { state.open.set(net.key, !open); render(); };
+                b.addEventListener('click', toggle); siteMenu(b, { name: net.name }, open ? 'Zuklappen' : 'Aufklappen', toggle);
                 return b;
             }),
         };
     }
+    /** Rechtsklick auf einen Standort oder ein Netz (ab 0.106.0). */
+    const siteMenu = (b, site, label, toggle) => window.bastionRowMenu(b, () => [{ label, icon: label === 'Zuklappen' ? Icon.up : 'M6 9l6 6 6-6', run: toggle }, ...!site.id ? [] : [
+        { label: 'Standort öffnen', icon: Icon.open, run: () => { location.href = `/sites/${site.id}`; } }, { label: 'In neuem Tab öffnen', icon: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5', run: () => window.open(`/sites/${site.id}`, '_blank', 'noopener') },
+        window.bastionMay('devices.view.reports') && { label: 'Ausfallbericht', icon: 'M3 12h4l3-8 4 16 3-8h4', run: () => { location.href = `/sites/${site.id}/outages`; } }]].filter(Boolean), site.name);
+    const customerMenu = (a, c) => window.bastionRowMenu(a, () => [{ label: 'Kunde öffnen', icon: Icon.open, run: () => a.click() }, { label: 'In neuem Tab öffnen', icon: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5', run: () => window.open(a.href, '_blank', 'noopener') },
+        window.bastionFavorite && { html: window.bastionFavorite.item('customer', c.id), act: 'favorite', run: () => window.bastionFavorite.toggle('customer', c.id) }].filter(Boolean), c.name);
+    /** Eine Adresse aus einem Netzwerkscan, die es in Bastion noch nicht gibt. */
+    const findMenu = (e, n) => { const { find, router } = n.info, ip = find?.ip ?? router?.ip, mac = find?.mac ?? router?.mac; return window.bastionRowMenu(e, () => [{ label: 'Einzelheiten', icon: Icon.unknown, run: () => details(n) },
+        ip && { label: 'IP-Adresse kopieren', icon: Copy, run: () => window.bastionDom.copy(ip) }, mac && { label: 'MAC-Adresse kopieren', icon: Copy, run: () => window.bastionDom.copy(mac) }].filter(Boolean), find?.name || ip); };
     function siteBox(site, customer) {
         const all = members(site), on = all.filter(id => dev(id).online).length, open = isOpen(site, customer);
         const toggle = () => { state.open.set(site.key, !open); render(); };
@@ -95,7 +106,7 @@
             frame: () => {
                 const bar = el('span', 'topo-bar', el('i')); bar.firstChild.style.width = `${all.length ? 100 * on / all.length : 0}%`;
                 const b = button('topo-site small' + (site.away ? ' away' : ''), el('span', 'topo-site-name', svg(Icon.router), el('strong', '', site.name)), el('span', 'topo-site-n', el('b', '', all.length), all.length === 1 ? ' Gerät' : ' Geräte'), bar, el('small', on < all.length ? 'bad' : '', on < all.length ? `${all.length - on} offline` : 'alle online'));
-                b.dataset.tip = 'Aufklappen'; b.addEventListener('click', toggle); return b;
+                b.dataset.tip = 'Aufklappen'; b.addEventListener('click', toggle); return siteMenu(b, site, 'Aufklappen', toggle);
             },
         };
         const q = !!state.q, nets = site.nets.filter(n => (state.virtual || !n.virtual) && (n.devices.some(d => shows(d.device)) || state.scans && n.finds.length || n.router && !n.virtual)).map(n => netBox(site, n, q));
@@ -122,7 +133,7 @@
             key: site.key, w: inner, h, x: 0, y: 0, kids, links: lines, site, open, note: site.away ? 44 : 0, first: site.routers.map(r => r.key).concat(nets.filter(n => !n.net.router && !n.net.virtual).map(n => n.key)),
             frame: () => {
                 const b = el('button', 'topo-title', el('strong', '', site.name), el('span', 'muted', `${all.length} ${all.length === 1 ? 'Gerät' : 'Geräte'}`), svg(Icon.up, 'topo-chev')); b.type = 'button';
-                b.dataset.tip = 'Zuklappen'; b.addEventListener('click', toggle);
+                b.dataset.tip = 'Zuklappen'; b.addEventListener('click', toggle); siteMenu(b, site, 'Zuklappen', toggle);
                 return el('div', 'topo-frame topo-site' + (site.away ? ' away' : ''), b, site.away ? el('p', 'topo-note', 'Meldet sich über einen anderen Anschluss') : null);
             },
         };
@@ -143,7 +154,7 @@
             x += w + 24;
         }
         const total = sites.reduce((n, s) => n + members(s.site).length, 0);
-        return { key: 'c' + c.key, w: x - 24 + Pad, h: Math.max(...kids.map(k => k.y + k.h)) + Pad, x: 0, y: 0, kids, links: lines, customer: c, frame: () => el('div', 'topo-frame topo-customer', c.id ? Object.assign(el('a', 'topo-name', c.name), { href: `/customers/${c.id}` }) : el('span', 'topo-name', c.name), el('span', 'muted', `${total} ${total === 1 ? 'Gerät' : 'Geräte'}`)) };
+        return { key: 'c' + c.key, w: x - 24 + Pad, h: Math.max(...kids.map(k => k.y + k.h)) + Pad, x: 0, y: 0, kids, links: lines, customer: c, frame: () => el('div', 'topo-frame topo-customer', c.id ? customerMenu(Object.assign(el('a', 'topo-name', c.name), { href: `/customers/${c.id}` }), c) : el('span', 'topo-name', c.name), el('span', 'muted', `${total} ${total === 1 ? 'Gerät' : 'Geräte'}`)) };
     }
     /** Alle Kästen mit fertigen Plätzen. Ein Rahmen wächst mit, wenn darin etwas nach außen gezogen wurde. */
     function place(n, ox, oy, out) {
@@ -180,7 +191,7 @@
             e.dataset.key = n.key; n.el = e;
             if (n.info) {
                 if (n.info.d) { e.addEventListener('click', () => details(n)); e.addEventListener('contextmenu', ev => menu(ev, n.info.d)); e.classList.toggle('dim', q && !hit(n.info.d, n.info.ip, siteName(n), customerName(n))); }
-                else { e.addEventListener('click', () => details(n)); e.classList.toggle('dim', q); }
+                else { e.addEventListener('click', () => details(n)); findMenu(e, n); e.classList.toggle('dim', q); }
                 e.classList.toggle('sel', state.sel === n.key);
             }
             (e.classList.contains('topo-frame') ? inFrames : inBoxes).push(e);

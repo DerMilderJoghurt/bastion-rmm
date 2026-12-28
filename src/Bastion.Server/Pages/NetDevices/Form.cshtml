@@ -9,11 +9,12 @@
     string Kept(string? value) => value is null ? "" : "Gespeichert, leer lassen zum Behalten";
     var customers = Texts.Json(Model.Customers);
 }
-<dialog class="modal nd-modal" aria-labelledby="nd-title" data-nd-dialog data-customers="@customers" data-site="@d.SiteId" data-monitor="@d.MonitorId">
+<dialog class="modal nd-modal" aria-labelledby="nd-title" data-nd-dialog data-customers="@customers" data-site="@d.SiteId" data-monitor="@d.MonitorId" data-closed="@(!Model.CanLogin ? "login" : !Model.CanDetails ? "details" : null)">
     <form class="modal-body" method="post" autocomplete="off" data-nd-form data-id="@(Model.IsNew ? "" : d.Id)">
         @Html.AntiForgeryToken()
         <div class="modal-head"><h2 id="nd-title">@(Model.IsNew ? "Netzwerkgerät hinzufügen" : "Netzwerkgerät bearbeiten")</h2>
             <button type="button" class="icon-button" data-nd-close aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button></div>
+        @if (!Model.CanLogin || !Model.CanDetails) { <div class="notice info-box">Blasse Felder kannst du nur ansehen, dafür fehlt dir das Recht „@Permissions.LabelOf(Model.CanLogin ? Permissions.DevicesEditNetdetails : Permissions.DevicesEditNetlogin)“.</div> }
         <div class="nd-grid">
             <label class="field">Kunde *
                 <select name="Customer" data-nd-customer><option value="">Kunde wählen …</option>
@@ -38,6 +39,7 @@
             <label class="check"><input type="checkbox" name="Tr064" value="true" checked="@d.Tr064" data-nd-toggle="tr064" /> TR-064 <span class="hint" data-tip="Schnittstelle der FRITZ!Box und mancher anderer Router. Liefert Modell, Version, Internetverbindung und angemeldete Geräte und lässt den Router steuern.">i</span></label>
             <label class="check"><input type="checkbox" name="Ssh" value="true" checked="@d.Ssh" data-nd-toggle="ssh" /> SSH <span class="hint" data-tip="Für Geräte ohne SNMP: Bastion meldet sich an und liest Modell, Version, Auslastung, Speicherplatz und Schnittstellen. Es führt nur lesende Befehle aus.">i</span></label>
             <label class="check"><input type="checkbox" name="Rest" value="true" checked="@d.Rest" data-nd-toggle="rest" /> REST (MikroTik) <span class="hint" data-tip="Schnittstelle von RouterOS ab 7.1. Bastion liest darüber alle Bereiche des Routers und kann ihn einstellen. SNMP und SSH dürfen gleichzeitig an sein: SSH braucht Bastion für vollständige Sicherungen und springt ein, wenn REST nicht antwortet.">i</span></label>
+            <label class="check"><input type="checkbox" name="Vmware" value="true" checked="@d.Vmware" data-nd-toggle="vmware" /> VMware (ESXi, vCenter) <span class="hint" data-tip="Schnittstelle von ESXi und vCenter ab 6.0. Bastion liest darüber VMs, Snapshots, Datenspeicher, Hardware und Alarme und kann VMs steuern. Im Betrieb übernimmt das vCenter alle Hosts darunter, sie brauchen dann keinen eigenen Eintrag.">i</span></label>
         </fieldset>
 
         <fieldset class="nd-part" data-nd-part="snmp"><legend>SNMP</legend>
@@ -106,6 +108,16 @@
             <input type="hidden" name="RestCertificate" data-nd-certificate />
             <p class="connect-warn" data-nd-plain-note hidden>Ohne Verschlüsselung kann jeder im Netz des Kunden das Kennwort mitlesen.</p>
             <p class="fine">Lege am Router eine eigene Gruppe und einen eigenen Benutzer an. Zum Ansehen reichen die Rechte <span class="mono">read, api, rest-api, ssh, ftp, test</span>, zum Einstellen und Sichern kommen <span class="mono">write, policy, reboot, sensitive</span> dazu. @if (d.RestCertificate is { } seen) { <span>Bekanntes Zertifikat: <span class="mono net-wrap">@seen</span></span> } else { <span>Das Zertifikat merkt sich Bastion beim ersten Mal.</span> }</p>
+        </fieldset>
+
+        <fieldset class="nd-part" data-nd-part="vmware"><legend>VMware (ESXi oder vCenter ab 6.0)</legend>
+            <div class="nd-grid">
+                <label class="field">Benutzer * <input name="VmwareUser" value="@d.VmwareUser" maxlength="128" spellcheck="false" autocomplete="off" placeholder="bastion@vsphere.local" /></label>
+                <label class="field">Passwort * <input type="password" name="VmwarePassword" maxlength="256" autocomplete="new-password" placeholder="@Kept(s.VmwarePassword)" data-stored="@(s.VmwarePassword is null ? null : "1")" /></label>
+                <label class="field">Port <input type="number" name="VmwarePort" value="@d.VmwarePort" min="1" max="65535" /></label>
+            </div>
+            <input type="hidden" name="VmwareCertificate" data-nd-vmware-certificate />
+            <p class="fine">Lege am besten einen eigenen Benutzer an. Zum Ansehen reicht die Rolle „Nur lesen“ auf der obersten Ebene, zum Steuern braucht er Rechte auf VMs, Snapshots und Alarme. Das Kennwort liegt verschlüsselt auf dem Bastion-Server und wird nie wieder angezeigt. @if (d.VmwareCertificate is { } vmware) { <span>Bekanntes Zertifikat: <span class="mono net-wrap">@vmware</span></span> } else { <span>Das Zertifikat merkt sich Bastion beim ersten Mal.</span> }</p>
         </fieldset>
 
         <fieldset class="nd-part" data-nd-part="refresh"><legend>Aktualisieren</legend>

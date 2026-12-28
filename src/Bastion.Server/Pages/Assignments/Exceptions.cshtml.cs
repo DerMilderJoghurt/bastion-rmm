@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Pages.Assignments;
 
 /// <summary>Ausnahmen, die für alle Zuweisungen (ab 0.70.2) und Check-Pakete (ab 0.76.1) gelten, je nach Schalter (ab 0.77.0).</summary>
-[RequirePermission(Permissions.AssignmentsEdit, global: true)]
+[RequirePermission(Permissions.AssignmentsEditExceptions, global: true)]
 public sealed class ExceptionsModel(BastionDbContext db, UserAccess userAccess, AssignmentStore store, AssignmentReview review) : PageModel
 {
     public string DataJson { get; private set; } = "{}";

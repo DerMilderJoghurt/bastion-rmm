@@ -125,13 +125,16 @@
 
     // ---- Übernehmen ----
     let touched = new Set(), added = [];
+    const keys = new WeakMap();
     const parentOf = live => live.nodeType === Node.ELEMENT_NODE ? live : live.parentElement;
     /** Formulare mit Entwurf oder Speicherleiste gehören dem, der sie ausfüllt. */
     const locked = f => !!f.closest('form[data-draft], [data-fresh="off"]') || !!f.form?.matches('[data-draft]');
     function attributes(old, next, live) {
         for (const name of new Set([...old.getAttributeNames(), ...next.getAttributeNames()])) {
-            const was = old.getAttribute(name), now = next.getAttribute(name);
+            const was = old.getAttribute(name);
+            let now = next.getAttribute(name);
             if (was === now) continue;
+            if (now === '') now = keys.get(next)?.[name] ?? now;
             if (name === 'open' && (live.nodeName === 'DETAILS' || live.nodeName === 'DIALOG') || name === 'selected') continue;
             if (name === 'class') {
                 const a = new Set(old.classList), b = new Set(next.classList);
@@ -149,6 +152,7 @@
     }
     function link(copy, next) {
         pair(next, copy);
+        for (const [name, value] of Object.entries(keys.get(next) ?? {})) copy.setAttribute(name, value);
         if (leaf(next)) return;
         for (let c = copy.firstChild, n = next.firstChild; c && n; c = c.nextSibling, n = n.nextSibling) link(c, n);
     }
@@ -219,9 +223,11 @@
 
     // Diese Schlüssel sind bei jedem Aufruf andere, der alte gilt weiter.
     const plain = html => html.replace(/(name="__RequestVerificationToken" type="hidden" value=")[^"]*|(\bdata-token=")[^"]*/g, '$1$2');
+    // Ein neu eingesetztes Formular braucht seinen trotzdem, sonst lehnt der Server es ab. Deshalb merkt sich keys, was dort stand.
     function clean(root) {
-        for (const i of root.querySelectorAll('input[name="__RequestVerificationToken"]')) i.setAttribute('value', '');
-        for (const e of root.querySelectorAll('[data-token]')) e.setAttribute('data-token', '');
+        const empty = (e, name) => { const was = e.getAttribute(name); if (was) keys.set(e, { ...keys.get(e), [name]: was }); e.setAttribute(name, ''); };
+        for (const i of root.querySelectorAll('input[name="__RequestVerificationToken"]')) empty(i, 'value');
+        for (const e of root.querySelectorAll('[data-token]')) empty(e, 'data-token');
         return root;
     }
     const listeners = [], binders = [];
@@ -233,8 +239,13 @@
             if (!next || !old) continue;
             clean(old); clean(next);
             if (only) {
-                const [o, n] = [old, next].map(r => r.querySelector(only));
-                if (o && n) { const spot = document.createComment(''); n.before(spot); patch(o, n); const now = spot.nextSibling; if (now !== o) o.replaceWith(now); }
+                // Dieselben Angaben stehen manchmal auf mehreren Karten, dann gehören die Treffer der Reihe nach zusammen.
+                const [here, there] = [old, next].map(r => [...r.querySelectorAll(only)]);
+                for (const [i, o] of here.entries()) {
+                    const n = there[i];
+                    if (!n) break;
+                    const spot = document.createComment(''); n.before(spot); patch(o, n); const now = spot.nextSibling; if (now !== o) o.replaceWith(now);
+                }
                 continue;
             }
             patch(old, next);
@@ -338,11 +349,11 @@
         if (gone) { location.href = gone.dataset.gone; return true; }
         if (r.redirected || r.status === 403 || r.status === 404) { page.stop(); return true; }
         if (!r.ok) return false;
-        const html = plain(await r.text());
+        const sent = await r.text(), html = plain(sent);
         if (html === last) return true;
         // In der Zwischenzeit hat vielleicht jemand ein Menü geöffnet.
         if (!force && busy()) { setTimeout(() => page.now(), 2000); return true; }
-        const next = new DOMParser().parseFromString(html, 'text/html');
+        const next = new DOMParser().parseFromString(sent, 'text/html');
         // Nach einem Update von Bastion passen neue Seite und alte Skripte nicht zusammen.
         if (next.body.dataset.build !== build) { page.stop(); return true; }
         apply(next, null, own ? Roots.slice(1) : Roots);

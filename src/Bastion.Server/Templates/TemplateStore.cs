@@ -21,7 +21,9 @@ public sealed class TemplateStore(BastionDbContext db, CheckService checks, Chec
     public static readonly string[] Kinds = [Assignment, Package, Command];
     public const int Max = 200;
 
-    public static string Permission(string kind) => kind switch { Package => Permissions.ChecksEdit, Command => Permissions.CommandsManage, _ => Permissions.AssignmentsEdit };
+    public static string Permission(string kind) => kind switch { Package => Permissions.ChecksEditPackages, Command => Permissions.CommandsManageEdit, _ => Permissions.AssignmentsEditTemplates };
+    /// <summary>Recht zum Ansehen. Für Zuweisungen gibt es ein eigenes (ab 0.107.0).</summary>
+    public static string ViewPermission(string kind) => kind == Assignment ? Permissions.AssignmentsEditTemplatelist : Permission(kind);
     /// <summary>Wofür eine Vorlage ist, auf Deutsch.</summary>
     public static string Label(string kind) => kind switch { Package => "Check-Paket", Command => "KI-Befehl", _ => "Zuweisung" };
     /// <summary>Kennwörter kommen in keine Vorlage.</summary>

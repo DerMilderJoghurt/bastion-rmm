@@ -80,7 +80,7 @@ public sealed class McpConsentModel(McpRules rules, McpConnections connections, 
             return null;
         }
         if (rules.ServerFor(Request) is not { } server) return Stop("Die Anmeldung für KI-Programme ist ausgeschaltet oder Bastion läuft nicht über HTTPS.");
-        if (!(await access.GetAsync(ct)).HasGlobal(Permissions.ApiManage)) return Stop("Dafür fehlt dir das Recht „API-Keys verwalten“.", "Frag jemanden, der es hat, oder lass dir das Recht geben.");
+        if (!(await access.GetAsync(ct)).HasGlobal(Permissions.ApiManageMcp)) return Stop("Dafür fehlt dir das Recht „KI-Programme (MCP): Verbinden“.", "Frag jemanden, der es hat, oder lass dir das Recht geben.");
         if (Client is not { Length: > 0 }) return Stop("Die Anfrage ist unvollständig.", "Fang im Programm noch einmal von vorn an.");
         Program = McpRules.IsAddress(Client) ? await rules.AskAsync(Client, ct) : await connections.ClientAsync(Client, ct) is { } row ? new(row.ClientId, row.Name, row.RedirectUris.Split('\n')) : null;
         if (Program is null && McpRules.IsAddress(Client) && !rules.MayAsk(Client)) return Forbidden(Client);

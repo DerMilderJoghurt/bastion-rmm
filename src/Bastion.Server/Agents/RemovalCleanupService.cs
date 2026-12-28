@@ -60,6 +60,11 @@ public sealed class RemovalCleanupService(
         await db.CheckStates.Where(s => !db.Agents.Any(a => a.Id == s.DeviceId) && !db.NetworkDevices.Any(d => d.Id == s.DeviceId)).ExecuteDeleteAsync(ct);
         await db.CheckAlarms.Where(s => !db.Agents.Any(a => a.Id == s.DeviceId) && !db.NetworkDevices.Any(d => d.Id == s.DeviceId)).ExecuteDeleteAsync(ct);
         await db.CheckResults.Where(s => !db.Agents.Any(a => a.Id == s.DeviceId) && !db.NetworkDevices.Any(d => d.Id == s.DeviceId)).ExecuteDeleteAsync(ct);
+        foreach (var job in await Jobs.JobService.ForgetDevicesAsync(db, ct))
+        {
+            logger.LogInformation("Job „{Job}“: Seine Geräte gibt es nicht mehr. Er bleibt stehen, läuft aber nirgends", job.Name);
+            await scope.ServiceProvider.GetRequiredService<AuditLog>().WriteAsAsync(null, AuditLog.SystemActor, "job.empty", null, $"„{job.Name}“: Seine Geräte gibt es nicht mehr. Der Job bleibt stehen, bis ihn jemand löscht oder ihm ein Gerät gibt.", ct);
+        }
         if (deleted > 0)
             logger.LogInformation("{Count} vorgemerkte Geräte nach Ablauf der Frist entfernt (Agent hat sich nicht gemeldet)", deleted);
         return deleted;

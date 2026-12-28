@@ -1,0 +1,10 @@
+@model Bastion.Server.Pages.AlarmsModel
+@inherits TextView<TModel>
+@* Reiter „Checks“ und „Jobs“ der Seite „Alarme“ (ab 0.100.0), dahinter die Zahl der offenen Alarme. Wer nur eins davon sehen darf, sieht keine Reiter. *@
+@if (Model.HasChecks && Model.HasJobs)
+{
+    <nav class="tabs wrap al-tabs" aria-label="Bereich">
+        <a href="/alarms" class="@(Model.OnJobs ? null : "active")" aria-current="@(Model.OnJobs ? null : "page")"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12l4 4L15 8M12 15l1 1 8-8" /></svg> Checks <span class="count-badge" data-tip="Offene Alarme" hidden="@(Model.OpenChecks == 0)">@Model.OpenChecks</span></a>
+        <a href="/alarms?tab=jobs" class="@(Model.OnJobs ? "active" : null)" aria-current="@(Model.OnJobs ? "page" : null)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z" /></svg> Jobs <span class="count-badge" data-aj-open data-tip="Offene Alarme" hidden="@(Model.OpenJobs == 0)">@Model.OpenJobs</span></a>
+    </nav>
+}

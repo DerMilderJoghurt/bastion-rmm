@@ -57,6 +57,8 @@ public static class AgentEndpoints
             .RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute { AuthenticationSchemes = AgentAuthenticationHandler.SchemeName });
         app.MapGet("/api/agent/tools/{name}/{rid}", ToolDownload)
             .RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute { AuthenticationSchemes = AgentAuthenticationHandler.SchemeName });
+        app.MapGet("/api/agent/packages/{job:guid}/{sha}", Bastion.Server.OwnPackages.OwnDownloads.Endpoint)
+            .RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute { AuthenticationSchemes = AgentAuthenticationHandler.SchemeName });
         SshFiles.Map(app);
         SpeedTests.Map(app);
         return app;
@@ -111,10 +113,10 @@ public static class AgentEndpoints
         var platform = AgentPackageCatalog.FindPlatform(rid);
         if (platform is null) return Results.NotFound();
 
-        // Angemeldeter Benutzer mit Recht „Agent installieren“ (für irgendeinen Kunden) oder gültiger Link.
+        // Angemeldeter Benutzer mit dem Recht „Agent-Pakete laden“ (für irgendeinen Kunden) oder gültiger Link.
         var isAdmin = http.User.Identity?.IsAuthenticated == true
                       && (await http.RequestServices.GetRequiredService<Bastion.Server.Users.UserAccess>().GetAsync(http.RequestAborted))
-                          .HasAny(Bastion.Server.Users.Permissions.TokensView);
+                          .HasAny(Bastion.Server.Users.Permissions.TokensViewDownload);
         if (!isAdmin && !links.IsValid(t, platform.Rid))
         {
             logger.LogWarning("Agent-Download {Rid} ohne gültigen Link von {Ip}", platform.Rid, http.Connection.RemoteIpAddress);

@@ -52,6 +52,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<BitLockerKeyEntity> BitLockerKeys => Set<BitLockerKeyEntity>();
     public DbSet<BitLockerArchiveEntity> BitLockerArchive => Set<BitLockerArchiveEntity>();
     public DbSet<ConfigBackupEntity> ConfigBackups => Set<ConfigBackupEntity>();
+    public DbSet<VmwareEntity> Vmwares => Set<VmwareEntity>();
     public DbSet<MikroTikEntity> MikroTiks => Set<MikroTikEntity>();
     public DbSet<MikroTikBackupEntity> MikroTikBackups => Set<MikroTikBackupEntity>();
     public DbSet<MikroTikTemplateEntity> MikroTikTemplates => Set<MikroTikTemplateEntity>();
@@ -69,6 +70,21 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<PatchPlanEntity> PatchPlans => Set<PatchPlanEntity>();
     public DbSet<PatchRunEntity> PatchRuns => Set<PatchRunEntity>();
     public DbSet<PatchItemEntity> PatchItems => Set<PatchItemEntity>();
+    public DbSet<PackageConfigEntity> PackageConfigs => Set<PackageConfigEntity>();
+    public DbSet<PackageExceptionEntity> PackageExceptions => Set<PackageExceptionEntity>();
+    public DbSet<PackagePassEntity> PackagePasses => Set<PackagePassEntity>();
+    public DbSet<PackageJobEntity> PackageJobs => Set<PackageJobEntity>();
+    public DbSet<PackageFeedEntity> PackageFeeds => Set<PackageFeedEntity>();
+    public DbSet<PackageCatalogEntity> PackageCatalog => Set<PackageCatalogEntity>();
+    public DbSet<JobEntity> Jobs => Set<JobEntity>();
+    public DbSet<JobRunEntity> JobRuns => Set<JobRunEntity>();
+    public DbSet<JobAlarmEntity> JobAlarms => Set<JobAlarmEntity>();
+    public DbSet<OwnPackageEntity> OwnPackages => Set<OwnPackageEntity>();
+    public DbSet<OwnVersionEntity> OwnVersions => Set<OwnVersionEntity>();
+    public DbSet<OwnVersionFileEntity> OwnVersionFiles => Set<OwnVersionFileEntity>();
+    public DbSet<OwnFileEntity> OwnFiles => Set<OwnFileEntity>();
+    public DbSet<OwnStoreEntity> OwnStores => Set<OwnStoreEntity>();
+    public DbSet<OwnInstallEntity> OwnInstalls => Set<OwnInstallEntity>();
     public DbSet<DeviceChangeEntity> DeviceChanges => Set<DeviceChangeEntity>();
     public DbSet<AgentLogEntity> AgentLogs => Set<AgentLogEntity>();
     public DbSet<CheckEntity> Checks => Set<CheckEntity>();
@@ -124,6 +140,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<AssignmentVersionEntity> AssignmentVersions => Set<AssignmentVersionEntity>();
     public DbSet<Assignments.ScopeRuleEntity> ScopeRules => Set<Assignments.ScopeRuleEntity>();
     public DbSet<AdminAccountEntity> AdminAccounts => Set<AdminAccountEntity>();
+    public DbSet<DefenderStateEntity> DefenderStates => Set<DefenderStateEntity>();
     public DbSet<LocalGroupStateEntity> LocalGroupStates => Set<LocalGroupStateEntity>();
     public DbSet<AdminPasswordEntity> AdminPasswords => Set<AdminPasswordEntity>();
     public DbSet<AdminPasswordViewEntity> AdminPasswordViews => Set<AdminPasswordViewEntity>();
@@ -141,6 +158,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<VulnFindingEntity> VulnFindings => Set<VulnFindingEntity>();
     public DbSet<VulnScanEntity> VulnScans => Set<VulnScanEntity>();
     public DbSet<VulnHiddenEntity> VulnHidden => Set<VulnHiddenEntity>();
+    public DbSet<HiddenCertificateEntity> HiddenCertificates => Set<HiddenCertificateEntity>();
     public DbSet<VulnHistoryEntity> VulnHistory => Set<VulnHistoryEntity>();
     public DbSet<VulnFixEntity> VulnFixes => Set<VulnFixEntity>();
 
@@ -232,6 +250,8 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.GuardJson).HasColumnType("jsonb");
             e.Property(x => x.UninstallFailureJson).HasColumnType("jsonb");
             e.Property(x => x.OldAgentVersion).HasMaxLength(64);
+            e.Property(x => x.BackupExempt).HasMaxLength(300);
+            e.Property(x => x.BackupExemptBy).HasMaxLength(255);
             e.Property(x => x.AgentSwitch).HasMaxLength(8);
             e.Property(x => x.ShutdownKind).HasMaxLength(16);
             e.Property(x => x.LogPosition).HasMaxLength(64);
@@ -282,6 +302,9 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.RestTls).HasDefaultValue(true).ValueGeneratedNever();
             e.Property(x => x.RestUser).HasMaxLength(64);
             e.Property(x => x.RestCertificate).HasMaxLength(64);
+            e.Property(x => x.VmwarePort).HasDefaultValue(443).ValueGeneratedNever();
+            e.Property(x => x.VmwareUser).HasMaxLength(128);
+            e.Property(x => x.VmwareCertificate).HasMaxLength(64);
             e.Property(x => x.SshHostKey).HasMaxLength(160);
             e.Property(x => x.Secrets).HasMaxLength(4000);
             e.Property(x => x.Problem).HasMaxLength(500);
@@ -569,6 +592,13 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Method).HasMaxLength(32);
             e.Property(x => x.State).HasMaxLength(16);
             e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<VmwareEntity>(e =>
+        {
+            e.ToTable("vmwares");
+            e.HasKey(x => x.DeviceId);
+            e.HasOne(x => x.Device).WithOne().HasForeignKey<VmwareEntity>(x => x.DeviceId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Version).HasMaxLength(64);
         });
         modelBuilder.Entity<MikroTikEntity>(e =>
         {
@@ -1049,6 +1079,224 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Message).HasMaxLength(1000);
             e.HasOne<PatchRunEntity>().WithMany(x => x.Items).HasForeignKey(x => x.RunId).OnDelete(DeleteBehavior.Cascade);
         });
+        modelBuilder.Entity<JobEntity>(e =>
+        {
+            // Regeln stehen als JSON in den Zuweisungen, deshalb kein Fremdschlüssel.
+            e.ToTable("jobs");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.Description).HasMaxLength(1000);
+            e.Property(x => x.Kind).HasMaxLength(16);
+            e.Property(x => x.OptionsJson).HasColumnType("jsonb");
+            e.Property(x => x.Schedule).HasMaxLength(16);
+            e.Property(x => x.Repeat).HasMaxLength(16);
+            e.Property(x => x.OnceAt).HasColumnType("timestamp without time zone");
+            e.Property(x => x.FirstAt).HasColumnType("timestamp without time zone");
+            e.Property(x => x.Alarm).HasMaxLength(16);
+            e.Property(x => x.CreatedBy).HasMaxLength(255);
+            e.Property(x => x.UpdatedBy).HasMaxLength(255);
+            e.Property(x => x.CancelledBy).HasMaxLength(255);
+        });
+        modelBuilder.Entity<JobRunEntity>(e =>
+        {
+            e.ToTable("job_runs");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.JobId, x.AgentId, x.SlotUtc });
+            e.HasIndex(x => new { x.AgentId, x.SlotUtc });
+            e.HasIndex(x => x.SlotUtc);
+            e.HasIndex(x => x.State).HasFilter("state IN ('waiting', 'running')").HasDatabaseName("ix_job_runs_state_open");
+            // Je Job und Gerät wartet oder läuft höchstens einer.
+            e.HasIndex(x => new { x.JobId, x.AgentId }).IsUnique().HasFilter("state IN ('waiting', 'running')").HasDatabaseName("ix_job_runs_open");
+            // Der Zeitplan, das Gerät und jemand in der Oberfläche können gleichzeitig dran sein, dann gilt der erste.
+            e.Property(x => x.State).HasMaxLength(16).IsConcurrencyToken();
+            e.Property(x => x.Occasion).HasMaxLength(16);
+            e.Property(x => x.By).HasMaxLength(255);
+            e.Property(x => x.Message).HasMaxLength(1000);
+            e.Property(x => x.AckBy).HasMaxLength(255);
+            e.Property(x => x.AckNote).HasMaxLength(500);
+            e.Property(x => x.StepJson).HasColumnType("jsonb");
+            e.Ignore(x => x.Open);
+            e.HasOne(x => x.Job).WithMany().HasForeignKey(x => x.JobId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<JobAlarmEntity>(e =>
+        {
+            e.ToTable("job_alarms");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.StartedUtc);
+            e.HasIndex(x => new { x.JobId, x.AgentId }).IsUnique().HasFilter("ended_utc IS NULL").HasDatabaseName("ix_job_alarms_open");
+            e.Property(x => x.Level).HasMaxLength(16);
+            e.Property(x => x.EndReason).HasMaxLength(200);
+            e.Property(x => x.HandledBy).HasMaxLength(100);
+            e.Property(x => x.HandledNote).HasMaxLength(500);
+            e.HasOne<JobEntity>().WithMany().HasForeignKey(x => x.JobId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<PackageConfigEntity>(e =>
+        {
+            // Regeln stehen als JSON in den Zuweisungen, deshalb kein Fremdschlüssel.
+            e.ToTable("package_configs");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Source).HasMaxLength(32);
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.RunAs).HasMaxLength(16);
+            e.Property(x => x.What).HasMaxLength(16);
+            e.Property(x => x.PackagesJson).HasColumnType("jsonb");
+            e.Property(x => x.Schedule).HasMaxLength(16);
+            e.Property(x => x.Missed).HasMaxLength(16);
+            e.Property(x => x.OnceAt).HasColumnType("timestamp without time zone");
+            e.Property(x => x.Repeat).HasMaxLength(16);
+            e.Property(x => x.CreatedBy).HasMaxLength(255);
+            e.Property(x => x.UpdatedBy).HasMaxLength(255);
+        });
+        modelBuilder.Entity<PackageExceptionEntity>(e =>
+        {
+            e.ToTable("package_exceptions", t => t.HasCheckConstraint("ck_package_exceptions_scope", "num_nonnulls(customer_id, rule_id) <= 1"));
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Source).HasMaxLength(32);
+            e.Property(x => x.PackageId).HasMaxLength(256);
+            e.Property(x => x.Name).HasMaxLength(300);
+            e.Property(x => x.Reason).HasMaxLength(1000);
+            e.Property(x => x.CreatedBy).HasMaxLength(255);
+            e.HasOne<CustomerEntity>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<PackagePassEntity>(e =>
+        {
+            e.ToTable("package_passes");
+            e.HasKey(x => x.Id);
+            // Zu jedem Termin gibt es je Gerät und Konfiguration genau einen Durchgang.
+            e.HasIndex(x => new { x.ConfigId, x.AgentId, x.SlotUtc }).IsUnique();
+            e.HasIndex(x => x.State);
+            e.HasIndex(x => x.SlotUtc);
+            e.Property(x => x.Occasion).HasMaxLength(16);
+            e.Property(x => x.State).HasMaxLength(16);
+            e.Property(x => x.ScanJobId).HasMaxLength(64);
+            e.Property(x => x.Message).HasMaxLength(1000);
+            e.HasOne<PackageConfigEntity>().WithMany().HasForeignKey(x => x.ConfigId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<PackageJobEntity>(e =>
+        {
+            e.ToTable("package_jobs");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.State);
+            e.HasIndex(x => new { x.Source, x.AtUtc });
+            e.HasIndex(x => new { x.AgentId, x.JobId });
+            e.HasIndex(x => new { x.AgentId, x.PackageId });
+            // Übersprungenes schreibt Bastion fort, statt bei jedem Durchgang eine neue Zeile anzulegen.
+            e.HasIndex(x => new { x.ConfigId, x.AgentId, x.PackageId }).IsUnique().HasFilter("state = 'skipped' AND config_id IS NOT NULL");
+            e.Property(x => x.By).HasMaxLength(255);
+            e.Property(x => x.Occasion).HasMaxLength(16);
+            e.Property(x => x.Source).HasMaxLength(32);
+            e.Property(x => x.PackageId).HasMaxLength(256);
+            e.Property(x => x.Name).HasMaxLength(300);
+            e.Property(x => x.Action).HasMaxLength(16);
+            e.Property(x => x.FromVersion).HasMaxLength(128);
+            e.Property(x => x.Version).HasMaxLength(128);
+            e.Property(x => x.RunAs).HasMaxLength(16);
+            e.Property(x => x.Parameters).HasMaxLength(500);
+            e.Property(x => x.State).HasMaxLength(16);
+            e.Property(x => x.Reason).HasMaxLength(16);
+            e.Property(x => x.JobId).HasMaxLength(64);
+            e.Property(x => x.Cause).HasMaxLength(16);
+            e.Property(x => x.Message).HasMaxLength(1000);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<OwnPackageEntity>(e =>
+        {
+            e.ToTable("own_packages");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.Slug).IsUnique();
+            e.Property(x => x.Slug).HasMaxLength(64);
+            e.Property(x => x.Name).HasMaxLength(200);
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.Property(x => x.InstalledAs).HasMaxLength(200);
+            e.Property(x => x.CreatedBy).HasMaxLength(255);
+            e.Property(x => x.UpdatedBy).HasMaxLength(255);
+            // Mit dem Kunden gehen auch seine Pakete, die Dateien räumt der Paketspeicher weg.
+            e.HasOne<CustomerEntity>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<OwnVersionEntity>(e =>
+        {
+            e.ToTable("own_versions");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.PackageId, x.Version }).IsUnique();
+            e.Property(x => x.Version).HasMaxLength(64);
+            e.Property(x => x.Kind).HasMaxLength(16);
+            e.Property(x => x.Mark).HasMaxLength(200);
+            e.Property(x => x.Publisher).HasMaxLength(200);
+            e.Property(x => x.Signer).HasMaxLength(200);
+            e.Property(x => x.Arch).HasMaxLength(8);
+            e.Property(x => x.ProductCode).HasMaxLength(64);
+            e.Property(x => x.UpgradeCode).HasMaxLength(64);
+            e.Property(x => x.Shown).HasMaxLength(128);
+            e.Property(x => x.CodesJson).HasColumnType("jsonb");
+            e.Property(x => x.CreatedBy).HasMaxLength(255);
+            e.Property(x => x.ReleasedBy).HasMaxLength(255);
+            e.HasOne<OwnPackageEntity>().WithMany(x => x.Versions).HasForeignKey(x => x.PackageId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<OwnVersionFileEntity>(e =>
+        {
+            e.ToTable("own_version_files");
+            e.HasKey(x => new { x.VersionId, x.Position });
+            e.HasIndex(x => x.Sha256);
+            e.Property(x => x.Name).HasMaxLength(255);
+            e.Property(x => x.Sha256).HasMaxLength(64);
+            e.HasOne<OwnVersionEntity>().WithMany(x => x.Files).HasForeignKey(x => x.VersionId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<OwnFileEntity>().WithMany().HasForeignKey(x => x.Sha256).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<OwnFileEntity>(e =>
+        {
+            e.ToTable("own_files");
+            e.HasKey(x => x.Sha256);
+            e.Property(x => x.Sha256).HasMaxLength(64);
+            e.Property(x => x.Error).HasMaxLength(1000);
+            e.HasOne<OwnStoreEntity>().WithMany().HasForeignKey(x => x.StoreId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<OwnStoreEntity>().WithMany().HasForeignKey(x => x.MoveTo).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<OwnStoreEntity>(e =>
+        {
+            e.ToTable("own_stores");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.Standard).IsUnique().HasFilter("standard");
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.Kind).HasMaxLength(16);
+            e.Property(x => x.SettingsJson).HasColumnType("jsonb");
+            e.Property(x => x.Error).HasMaxLength(1000);
+        });
+        modelBuilder.Entity<OwnInstallEntity>(e =>
+        {
+            e.ToTable("own_installs");
+            e.HasKey(x => new { x.AgentId, x.PackageId });
+            e.Property(x => x.Version).HasMaxLength(64);
+            e.Property(x => x.Shown).HasMaxLength(128);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<OwnPackageEntity>().WithMany().HasForeignKey(x => x.PackageId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<PackageFeedEntity>(e =>
+        {
+            e.ToTable("package_feeds");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasMaxLength(300);
+            e.Property(x => x.Manager).HasMaxLength(32);
+            e.Property(x => x.Label).HasMaxLength(300);
+            e.Property(x => x.Stamp).HasMaxLength(200);
+            e.Property(x => x.Error).HasMaxLength(1000);
+        });
+        modelBuilder.Entity<PackageCatalogEntity>(e =>
+        {
+            e.ToTable("package_catalog");
+            e.HasKey(x => new { x.Manager, x.PackageId });
+            e.Property(x => x.Manager).HasMaxLength(32);
+            e.Property(x => x.PackageId).HasMaxLength(256);
+            e.Property(x => x.Name).HasMaxLength(300);
+            e.Property(x => x.Publisher).HasMaxLength(200);
+            e.Property(x => x.Moniker).HasMaxLength(200);
+            e.Property(x => x.Tags).HasMaxLength(2000);
+            e.Property(x => x.Commands).HasMaxLength(1000);
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.Property(x => x.Origin).HasMaxLength(500);
+        });
         modelBuilder.Entity<PermissionGrantEntity>(e =>
         {
             e.ToTable("permission_grants", t => t.HasCheckConstraint("ck_permission_grants_principal",
@@ -1347,6 +1595,15 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasOne<SiteEntity>().WithMany().HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<CustomerEntity>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
         });
+        modelBuilder.Entity<HiddenCertificateEntity>(e =>
+        {
+            e.ToTable("hidden_certificates");
+            e.HasKey(x => new { x.AgentId, x.Thumbprint });
+            e.Property(x => x.Thumbprint).HasMaxLength(64);
+            e.Property(x => x.Reason).HasMaxLength(500);
+            e.Property(x => x.CreatedBy).HasMaxLength(64);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
         modelBuilder.Entity<VulnHistoryEntity>(e =>
         {
             e.ToTable("vuln_history");
@@ -1374,6 +1631,13 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Kind).HasMaxLength(16);
             e.Property(x => x.Scope).HasMaxLength(16);
             e.Property(x => x.Json).HasColumnType("jsonb");
+        });
+        modelBuilder.Entity<DefenderStateEntity>(e =>
+        {
+            e.ToTable("defender_states");
+            e.HasKey(x => x.AgentId);
+            e.Property(x => x.RuleKey).HasMaxLength(64);
+            e.HasOne<AgentEntity>().WithOne().HasForeignKey<DefenderStateEntity>(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<LocalGroupStateEntity>(e =>
         {

@@ -26,8 +26,8 @@ public sealed class ConditionLists(BastionDbContext db, UserAccess userAccess, I
         var visible = UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView);
         var others = NetworkDeviceService.Filter(db.NetworkDevices, access).AsNoTracking();
         if (!network) others = others.Where(d => false);
-        var devices = (await visible.Select(a => new { a.Id, Name = a.Hostname, Sub = a.Site == null ? null : a.Site.Customer!.Name }).Take(MaxPicks).ToListAsync(ct))
-            .Concat(await others.Select(d => new { d.Id, d.Name, Sub = d.Customer == null ? null : d.Customer.Name }).Take(MaxPicks).ToListAsync(ct));
+        var devices = (await visible.OrderBy(a => a.Hostname).ThenBy(a => a.Id).Select(a => new { a.Id, Name = a.Hostname, Sub = a.Site == null ? null : a.Site.Customer!.Name }).Take(MaxPicks).ToListAsync(ct))
+            .Concat(await others.OrderBy(d => d.Name).ThenBy(d => d.Id).Select(d => new { d.Id, d.Name, Sub = d.Customer == null ? null : d.Customer.Name }).Take(MaxPicks).ToListAsync(ct));
         var customers = await db.Customers.AsNoTracking().OrderBy(c => c.Name).Select(c => new { c.Id, c.Name, c.Number, Sites = c.Sites.OrderBy(s => s.Name).Select(s => new { s.Id, s.Name }).ToList() }).ToListAsync(ct);
         var rules = await db.AssignmentRules.AsNoTracking().Where(r => r.Id != except && r.PilotOf == null).OrderBy(r => r.Name).Select(r => new { r.Id, r.Name, r.Active }).ToListAsync(ct);
         var fields = await db.CustomFields.AsNoTracking().Where(f => f.Type != "password").OrderBy(f => f.Name).Select(f => new { f.Id, f.Name, f.Type, f.Options }).ToListAsync(ct);
@@ -80,7 +80,7 @@ public sealed class ConditionLists(BastionDbContext db, UserAccess userAccess, I
             if (f is null || f.Type == "password") return [];
             if (f.Type == "list") return f.Options;
             if (f.Type == "user") return D((await CustomFields.CustomFieldService.UsersAsync(db, ct)).Values);
-            var used = await db.CustomFieldValues.AsNoTracking().Where(v => v.FieldId == fid).Select(v => v.Value).Distinct().Take(5000).ToListAsync(ct);
+            var used = await db.CustomFieldValues.AsNoTracking().Where(v => v.FieldId == fid).Select(v => v.Value).Distinct().OrderBy(v => v).Take(5000).ToListAsync(ct);
             return D(used.Append(f.DefaultValue).Select(v => v.Length == 0 ? v : CustomFields.CustomFieldRules.Display(f, v)));
         }
         if (field is "customerNumber" or "customerTags")

@@ -15,7 +15,7 @@ public static class ConnectModes
 
     public static bool IsValid(string? mode) => mode is Ssh or Rdp or Device or Network;
     public static bool IsVpn(string mode) => mode is Device or Network;
-    public static string Permission(string mode) => mode == Network ? Permissions.VpnNetwork : Permissions.VpnDevice;
+    public static string Permission(string mode) => mode switch { Network => Permissions.VpnNetworkTunnel, Ssh or Rdp => Permissions.VpnDevicePorts, _ => Permissions.VpnDeviceTunnel };
     public static int DefaultPort(string mode) => mode == Ssh ? 22 : 3389;
 
     public static string Label(string mode) => mode switch { Ssh => "SSH", Rdp => "RDP", Device => "VPN zum Gerät", _ => "VPN ins Agent-Netzwerk" };
@@ -68,7 +68,7 @@ public sealed partial class ConnectSession
     public string? Host { get; init; }
     /// <summary>Was der Agent zulassen soll, wenn weitere Netze im Spiel sind (ab 0.80.0), siehe <see cref="ExtraNets.Scope"/>. null = wie bisher.</summary>
     public string? Scope { get; init; }
-    public string Permission => Host is null ? ConnectModes.Permission(Mode) : Permissions.VpnNetwork;
+    public string Permission => Host is null ? ConnectModes.Permission(Mode) : Permissions.VpnNetworkTunnel;
     /// <summary>Wohin die Verbindung geht, für Programm und Webseite.</summary>
     public string Target => Host ?? DeviceName;
 

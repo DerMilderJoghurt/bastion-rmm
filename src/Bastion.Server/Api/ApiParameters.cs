@@ -104,7 +104,7 @@ public sealed class ApiParameters(PageLoader loader, Microsoft.AspNetCore.Mvc.In
         {
             var source = p.BindingInfo?.BindingSource;
             if (p.ParameterType == typeof(CancellationToken) || source == BindingSource.Services) continue;
-            foreach (var found in Describe(p.Name, p.ParameterType, source == BindingSource.Body, p.ParameterInfo.HasDefaultValue ? p.ParameterInfo.DefaultValue : null, p.ParameterInfo.HasDefaultValue)) yield return found with { Sure = !found.Loose && IsSure(p.ParameterInfo) };
+            foreach (var found in Describe(p.BindingInfo?.BinderModelName ?? p.Name, p.ParameterType, source == BindingSource.Body, p.ParameterInfo.HasDefaultValue ? p.ParameterInfo.DefaultValue : null, p.ParameterInfo.HasDefaultValue)) yield return found with { Sure = !found.Loose && IsSure(p.ParameterInfo) };
         }
         foreach (var bound in page.BoundProperties.OfType<PageBoundPropertyDescriptor>())
         {

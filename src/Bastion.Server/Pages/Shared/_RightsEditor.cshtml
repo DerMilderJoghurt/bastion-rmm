@@ -1,0 +1,114 @@
+@model Bastion.Server.Users.PermissionEditorView
+@{
+    // Rechte einer Rolle oder eines Benutzers nach Bereich und Thema (ab 0.107.0). Stufen, Suche und Filter macht roles.js.
+    var global = Model.CustomerId is null;
+    var areas = PermissionCatalog.Areas.Select(a => (a.Title, a.Icon, Topics: a.Topics.Select(t => (t.Title, Rights: t.Rights.Where(r => global || r.CustomerScoped).ToList(), Global: t.Rights.All(r => r.Global)))
+        .Where(t => t.Rights.Count > 0).ToList())).Where(a => a.Topics.Count > 0).ToList();
+    var full = Model.Granted.Contains(Permissions.FullAccess);
+    var fresh = Permissions.All.Any(p => p.Old.Length == 0);
+    bool On(PermissionInfo p) => Model.Everything || Model.Granted.Contains(p.Key) || Model.Inherited.ContainsKey(p.Key);
+    string[] levels = ["Nichts", "Ansehen", "Bedienen", "Ändern"];
+    Microsoft.AspNetCore.Html.HtmlString Ico(string d, string cls = "") => new($"<svg class=\"{cls}\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>");
+    const string Right = "M9 6l6 6-6 6", Warn = "M12 4l9 16H3zM12 10v4M12 17h.01";
+    var tab = ViewData["RightsTab"] as string;
+    string Scope(Guid? id) => "?scope=" + id + (tab is null ? "" : "&tab=" + tab);
+}
+@{
+    // Was eine Stufe umfasst, steht hier und in roles.js: alles bis dahin ohne die gefährlichen Rechte. Gibt null, wenn etwas dazwischen angehakt ist.
+    int? Stage(IReadOnlyCollection<PermissionInfo> rights)
+    {
+        var plain = rights.Where(r => !r.Danger).ToList();
+        var on = plain.Where(On).ToList();
+        if (on.Count == 0) return rights.Any(On) ? null : 0;
+        var top = on.Max(r => r.Level);
+        return plain.Where(r => r.Level <= top).All(On) ? (int)top : null;
+    }
+    async Task Head(IReadOnlyCollection<PermissionInfo> rights, string name)
+    {
+        var (n, danger, stage) = (rights.Count(On), rights.Count(r => r.Danger && On(r)), Stage(rights));
+        <span class="rr-x"><span class="rr-d" data-tip="Gefährliche Rechte" hidden="@(danger == 0)">@Ico(Warn)<b>@danger</b></span><span class="rr-n @(n == 0 ? "zero" : "")">@n von @rights.Count</span></span>
+        <span class="rr-seg @(stage is null ? "own" : "")" role="group" aria-label="Stufe für @name">@for (var i = 0; i < levels.Length; i++)
+        {
+            <button type="button" class="@(stage == i ? "on" : "")" data-stage="@i" aria-pressed="@(stage == i ? "true" : "false")" disabled="@(!Model.CanEdit || Model.Everything || (i > 0 && !rights.Any(r => !r.Danger && (int)r.Level == i)))">@levels[i]</button>
+        }</span>
+        await Task.CompletedTask;
+    }
+}
+<div class="rr" data-rights id="rechte">
+    @if (Model.Scopes.Count > 1 || Model.OtherCustomers.Count > 0)
+    {
+        <div class="rr-scope">
+            <span class="muted">Gilt für</span>
+            @foreach (var s in Model.Scopes) { <a class="@(s.CustomerId == Model.CustomerId ? "on" : "")" href="@Scope(s.CustomerId)">@if (s.CustomerId is null) { <text>Alle Kunden</text> } else { @Data(s.Label) }</a> }
+            @if (Model.CanEdit && Model.OtherCustomers.Count > 0)
+            {
+                <select data-scope-add data-no-draft aria-label="Rechte nur für einen Kunden">
+                    <option value="">+ Kunde</option>
+                    @foreach (var c in Model.OtherCustomers) { <option value="@Scope(c.Id)">@Data(c.Name)</option> }
+                </select>
+            }
+        </div>
+    }
+    @if (!global)
+    {
+        <p class="muted rr-hint"><span>Diese Rechte gelten nur für diesen Kunden und kommen zu denen für alle Kunden dazu.</span> <span>Was ganz Bastion betrifft, zum Beispiel Benutzer und Einstellungen, gibt es nur für alle Kunden.</span></p>
+    }
+    <form method="post" asp-page-handler="@Model.Handler" asp-route-id="@ViewContext.RouteData.Values["id"]" data-draft="rechte@(Model.CustomerId is { } c0 ? "-" + c0 : "")" data-rights-form>
+        <input type="hidden" name="scope" value="@Model.CustomerId" />
+        @if (Model.Everything)
+        {
+            <div class="notice info-box rr-note"><span>@(Model.Inherited.TryGetValue(Permissions.FullAccess, out var why) && why == GrantEditor.FromRole ? "Die Rolle dieses Benutzers hat Vollzugriff. Er darf alles, auch was mit künftigen Versionen dazukommt." : "Vollzugriff: Hier ist alles erlaubt, auch was mit künftigen Versionen dazukommt.")</span></div>
+        }
+        else if (global)
+        {
+            <section class="card rr-full"><label class="ui-switch" data-row><span><strong>Vollzugriff</strong><span class="explain">Alle Rechte, auch die gefährlichen und die von künftigen Versionen.</span></span>
+                <span class="asg-switch"><input type="checkbox" role="switch" name="perms" value="@Permissions.FullAccess" checked="@full" disabled="@(!Model.CanEdit)" data-full /><span class="asg-switch-track"></span></span></label></section>
+        }
+        <div data-rights-body hidden="@(full && !Model.Everything)">
+            <div class="rr-tools">
+                <label class="dev-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg><input type="search" placeholder="Recht suchen, z. B. „Neustart“" aria-label="Recht suchen" autocomplete="off" data-no-draft data-rights-search /></label>
+                <div class="rr-chips" role="group" aria-label="Rechte filtern">
+                    <button type="button" class="on" data-show="" aria-pressed="true">Alle</button>
+                    <button type="button" data-show="on" aria-pressed="false">Vergeben <em data-given>@areas.Sum(a => a.Topics.Sum(t => t.Rights.Count(On)))</em></button>
+                    <button type="button" data-show="danger" aria-pressed="false">Gefährlich</button>
+                    @if (fresh) { <button type="button" data-show="new" aria-pressed="false">Neu</button> }
+                </div>
+            </div>
+            <div class="rr-legend" data-legend><span><b>Ansehen</b> <span>nur lesen</span></span><span><b>Bedienen</b> <span>tägliche Arbeit</span></span><span><b>Ändern</b> <span>anlegen, ändern, löschen</span></span><span class="rr-dl">@Ico(Warn) <span>Gefährliches hakst du immer einzeln an</span></span></div>
+            <div class="notice warn-box rr-note" data-legend="danger" hidden>Mit diesen Rechten kann man ein Gerät oder Bastion ganz übernehmen, Schutz abschalten oder Daten endgültig löschen. Keine Stufe schaltet sie mit ein.</div>
+            <div class="notice info-box rr-note" data-legend="new" hidden>Diese Rechte sind mit einem Update dazugekommen. Ab Werk hat sie nur der Vollzugriff.</div>
+            <p class="muted rr-hits" data-hits role="status" hidden></p>
+            <div class="rr-tree">
+                @foreach (var a in areas)
+                {
+                    <section class="card rr-a" data-area>
+                        <header><button type="button" class="rr-h" data-open aria-expanded="false">@Ico(Right, "rr-c")<span class="rr-i">@Ico(a.Icon)</span><strong>@a.Title</strong></button>@{ await Head(a.Topics.SelectMany(t => t.Rights).ToList(), a.Title); }</header>
+                        <div class="rr-ts">
+                            @foreach (var t in a.Topics)
+                            {
+                                <div class="rr-t" data-topic>
+                                    <div class="rr-th"><button type="button" class="rr-h" data-open aria-expanded="false">@Ico(Right, "rr-c")<span data-title>@t.Title</span>@if (t.Global) { <small class="muted">nur für alle Kunden</small> }</button>@{ await Head(t.Rights, t.Title); }</div>
+                                    <div class="rr-rs">
+                                        @foreach (var r in t.Rights)
+                                        {
+                                            var from = Model.Inherited.GetValueOrDefault(r.Key);
+                                            var own = Model.Granted.Contains(r.Key);
+                                            <label class="rr-r @(from is not null && !own ? "inh" : "")" data-row data-level="@((int)r.Level)" data-danger="@(r.Danger ? "1" : "")" data-new="@(r.Old.Length == 0 ? "1" : "")" data-inherited="@(from is null ? "" : "1")">
+                                                <input type="checkbox" name="perms" value="@r.Key" data-implies="@string.Join(' ', r.Implies)" checked="@On(r)" disabled="@(!Model.CanEdit || Model.Everything || (from is not null && !own))" />
+                                                <span data-label>@r.Label</span>
+                                                @if (r.Danger) { <span class="badge bad rr-b">@Ico(Warn) Gefährlich</span> }
+                                                @if (r.Old.Length == 0) { <span class="badge info rr-b">Neu</span> }
+                                                <span class="muted rr-l">@(from is null ? levels[(int)r.Level] : own ? GrantEditor.Also(from) : from)</span>
+                                            </label>
+                                        }
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    </section>
+                }
+            </div>
+        </div>
+        @if (Model.CanEdit && !Model.Everything) { <div class="form-actions"><button type="submit" class="button">Speichern</button></div> }
+    </form>
+</div>

@@ -44,7 +44,7 @@ public static class OpnView
         var fields = state.Part(f.Key)!.Fields!;
         return new
         {
-            key = f.Key, label = f.Label, values = state.One(f.Key),
+            key = f.Key, label = f.Label, right = OpnRights.OfForm(f.Key), values = state.One(f.Key),
             fields = f.Front.Where(fields.ContainsKey).Select(k => Field(f.Key, k, fields[k], true)).Concat(fields.Where(x => !f.Front.Contains(x.Key) && !OpnCatalog.IsInner(x.Key)).Select(x => Field(f.Key, x.Key, x.Value, false))),
         };
     });

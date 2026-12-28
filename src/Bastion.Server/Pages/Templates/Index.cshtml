@@ -18,7 +18,7 @@
             <p class="summary">Womit eine neue Zuweisung, ein neues Check-Paket oder ein neuer KI-Befehl anfängt. Wenn du eine Vorlage änderst oder löschst, bleibt alles, was schon daraus entstanden ist, wie es ist.</p>
         </div>
     </div>
-    <div class="head-actions"><button type="button" class="button" data-tpl-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neue Vorlage</button></div>
+    <div class="head-actions"><button type="button" class="button" data-tpl-new hidden="@(Model.Kinds.Count == 0)">@Html.Raw(Ico("M12 5v14M5 12h14")) Neue Vorlage</button></div>
 </div>
 
 <partial name="_AssignmentTabs" model="@("templates")" />
@@ -47,7 +47,8 @@
                     <td>@if (t.Gone) { <span class="badge">Gelöscht</span> } else if (!t.BuiltIn) { <span class="badge brand">Eigene</span> } else if (t.Changed) { <span class="badge warn" data-tip="Mitgeliefert, von euch angepasst. Updates von Bastion ändern daran nichts.">Angepasst</span> } else { <span class="badge ok">Mitgeliefert</span> }</td>
                     <td data-value="@(t.AtUtc?.ToUnixTimeSeconds() ?? 0)">@if (t.AtUtc is { } at) { @at.ToLocalTime().ToString("dd.MM.yyyy HH:mm")<text> </text><small class="muted">@Data(t.By)</small> } else { <span class="muted">—</span> }</td>
                     <td class="asg-actions">
-                        @if (t.Gone)
+                        @if (!Model.Kinds.Contains(t.Kind)) { }
+                        else if (t.Gone)
                         {
                             <button type="button" class="button small secondary" data-tpl-act="reset">Wiederherstellen</button>
                         }

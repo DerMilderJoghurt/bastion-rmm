@@ -1,0 +1,90 @@
+@page "/settings/package-storage"
+@using Bastion.Server.OwnPackages
+@using Bastion.Server.OwnPackages.Storage
+@model Bastion.Server.Pages.Settings.PackageStorageModel
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "Paketspeicher";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    var icons = new Dictionary<string, string>
+    {
+        [StoreKinds.Local] = "M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01", [StoreKinds.S3] = "M7 18a4 4 0 0 1-.500-8A6 6 0 0 1 18 9.500a4.200 4.200 0 0 1-.500 8.500z", [StoreKinds.Smb] = "M4 4h7v6H4zM13 14h7v6h-7zM7.500 10v7H13",
+        [StoreKinds.Nfs] = "M4 6h6l2 2h8v11H4z", [StoreKinds.Sftp] = "M4 5h16v14H4zM8 9l3 3-3 3M13 15h3", [StoreKinds.Ftps] = "M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3", [StoreKinds.WebDav] = "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18",
+    };
+    const string star = "M12 4l2.400 5 5.600.800-4 3.900 1 5.500-5-2.700-5 2.700 1-5.500-4-3.900 5.600-.800z", move = "M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4", bin = "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3";
+    var l = Model.Limits; var std = new OwnLimits();
+    string Gb(int n) => $"{n} GB";
+    string Last(int n) => n == 1 ? "Nur die neueste" : $"Die letzten {n}";
+    string Days(int n) => n % 365 == 0 ? n == 365 ? "Nach 1 Jahr" : $"Nach {n / 365} Jahren" : $"Nach {n} Tagen";
+    Microsoft.AspNetCore.Html.IHtmlContent Options(int[] all, int now, Func<int, string> text, string? zero = null)
+    {
+        var b = new Microsoft.AspNetCore.Html.HtmlContentBuilder();
+        foreach (var n in all.Union(now > 0 ? [now] : Array.Empty<int>()).Order()) b.AppendHtml($"<option value=\"{n}\"{(n == now ? " selected" : "")}>").Append(text(n)).AppendHtml("</option>");
+        if (zero is not null) b.AppendHtml($"<option value=\"0\"{(now == 0 ? " selected" : "")}>").Append(zero).AppendHtml("</option>");
+        return b;
+    }
+}
+@if (Model.Message is not null) { <div class="notice @(Model.MessageBad ? "error-box" : "info")" data-toast="@(Model.MessageBad ? "error" : "ok")">@Model.Message</div> }
+<div class="page-head set-head"><div><h1>Paketspeicher</h1><p>Wo die Dateien deiner <a href="/patch-management/packages?source=own">eigenen Pakete</a> liegen.</p></div>
+    <div class="head-actions"><button type="button" class="button" data-need="@Permissions.SettingsStorage" data-pst-new>@Html.Raw(Ico("M12 5v14M5 12h14"))Speicherort</button></div></div>
+
+<section class="card set-sec" id="stores">
+    <header><div><h2>Speicherorte</h2><p>Neue Pakete landen im Standard. Beim Hochladen kannst du einen anderen Ort wählen.</p></div></header>
+    <ul class="ext-repos pkg-list pst-list" data-bulk="Speicherort|Speicherorte" data-bulk-text="Am Speicherort selbst bleibt alles, wie es ist.">
+        @foreach (var r in Model.Stores)
+        {
+            var s = r.Store; var (style, state) = Bastion.Server.Pages.Settings.PackageStorageModel.State(r);
+            <li data-store="@s.Id" data-name="@s.Name" data-kind="@s.Kind" data-standard="@(s.Standard ? "1" : "")" data-files="@r.Files" data-fresh-key="@s.Id">
+                <span class="sel"></span>
+                <span class="pst-ic">@Html.Raw(Ico(icons.GetValueOrDefault(s.Kind, icons[StoreKinds.Local])))</span>
+                <div class="pkg-text">
+                    <strong>@Data(s.Name)</strong> <span class="badge outline">@StoreKinds.Label(s.Kind)</span> <span class="badge @style">@state</span>@if (s.Standard) { <text> </text><span class="badge pst-std">Standard</span> }
+                    @if (s.Kind == StoreKinds.Local)
+                    {
+                        <p class="fine">@if (r.Mounted) { <span class="mono">@OwnFiles.DefaultFolder</span><text> · </text><span>Ordner auf dem Host, über Docker eingebunden</span> } else if (r.Locked) { <span>Im Datenordner von Bastion, in /pakete darf Bastion nicht schreiben</span> } else { <span>Im Datenordner von Bastion, /pakete ist nicht eingebunden</span> }</p>
+                    }
+                    else { <p class="mono fine">@Data(r.Settings.Text(s.Kind))</p> }
+                    @if (r.Locked) { <p class="fine av-error">Gib den Ordner auf dem Host dem Benutzer von Bastion, neue Pakete landen dann dort: <code>chown -R @FolderStorage.Owner ./pakete</code></p> }
+                    <p class="muted fine">@Model.Usage(r)</p>
+                    @if (s.Error is not null) { <p class="fine av-error">@s.Error@(r.Files > 0 ? " Installationen von dort warten so lange." : "")</p> }
+                </div>
+                <div class="av-source-actions">
+                    <button type="button" class="button secondary" data-need="@Permissions.SettingsStorage" data-pst-test>Testen</button>
+                    <button type="button" class="button secondary" data-pst-edit>Ändern</button>
+                    <details class="menu"><summary class="button secondary icon-only" aria-label="Weitere Aktionen" data-tip="Weitere Aktionen">@Html.Raw(Ico("M5 12h.01M12 12h.01M19 12h.01"))</summary>
+                        <div class="menu-list right">
+                            @if (!s.Standard) { <button type="button" class="menu-item" data-need="@Permissions.SettingsStorage" data-pst-standard>@Html.Raw(Ico(star)) Als Standard setzen</button> }
+                            <button type="button" class="menu-item" data-need="@Permissions.SettingsStorage" data-pst-move disabled="@(r.Files == 0 || Model.Stores.Count < 2)">@Html.Raw(Ico(move)) Pakete umziehen</button>
+                            @if (!s.Standard && r.Files == 0) { <form method="post" asp-page-handler="Delete" data-bulk-name="@s.Name" data-ask="„@s.Name“ löschen? Am Speicherort selbst bleibt alles, wie es ist."><input type="hidden" name="id" value="@s.Id" /><button type="submit" class="menu-item danger">@Html.Raw(Ico(bin)) Löschen</button></form> }
+                            else { <button type="button" class="menu-item danger" disabled data-tip="@(s.Standard ? "Der Standard lässt sich nicht löschen." : "Hier liegen noch Pakete. Zieh sie zuerst um.")">@Html.Raw(Ico(bin)) Löschen</button> }
+                        </div></details>
+                </div>
+            </li>
+        }
+    </ul>
+</section>
+
+<form method="post" asp-page-handler="Limits" class="set-form" data-draft="paketspeicher">
+    <section class="card set-sec">
+        <header><div><h2>Grenzen</h2></div></header>
+        <label class="limit-row"><span><strong>Größte Datei</strong><span class="muted fine">Je Installationsdatei oder Zusatzdatei</span></span>
+            <select name="maxFile" data-duration="gigabytes" data-min="1" data-max="50" data-value="@l.MaxFile" data-standard="@std.MaxFile">@Options(Bastion.Server.Pages.Settings.PackageStorageModel.FileChoices, l.MaxFile, Gb)</select></label>
+        <label class="limit-row"><span><strong>Platz für Pakete im lokalen Speicher</strong><span class="muted fine">Ist er voll, nimmt Bastion dort keine neuen Pakete an</span></span>
+            <select name="localMax" data-duration="gigabytes" data-min="1" data-max="10000" data-value="@l.LocalMax" data-standard="@std.LocalMax">@Options(Bastion.Server.Pages.Settings.PackageStorageModel.LocalChoices, l.LocalMax, Gb, "Unbegrenzt")</select></label>
+        <label class="limit-row"><span><strong>Freier Platz, der immer bleibt</strong><span class="muted fine">Damit Datenbank und Sicherungen nicht stehen bleiben</span></span>
+            <select name="keepFree" data-duration="gigabytes" data-min="1" data-max="1000" data-value="@l.KeepFree" data-standard="@std.KeepFree">@Options(Bastion.Server.Pages.Settings.PackageStorageModel.FreeChoices, l.KeepFree, Gb)</select></label>
+        <label class="limit-row"><span><strong>Alte Versionen löschen</strong><span class="explain">Gelöscht wird nur, was älter ist und nicht mehr zu den letzten Versionen gehört. Gezählt wird ab dem Hochladen. Die neueste freigegebene Version bleibt immer, ebenso jede Version, die eine Konfiguration fest vorgibt. Am einzelnen Paket lässt sich beides ändern.</span><span class="muted fine">Erst wenn eine Version so alt ist, kommt sie infrage</span></span>
+            <select name="keepDays" data-duration="days" data-min="1" data-max="3650" data-value="@l.KeepDays" data-standard="@std.KeepDays">@Options(Bastion.Server.Pages.Settings.PackageStorageModel.DayChoices, l.KeepDays, Days, "Nie")</select></label>
+        <label class="limit-row"><span><strong>Letzte Versionen behalten</strong><span class="muted fine">Sie bleiben, egal wie alt sie sind</span></span>
+            <select name="keepVersions" data-duration="versions" data-min="1" data-max="@OwnPackageRules.MaxVersions" data-value="@l.KeepVersions" data-standard="@std.KeepVersions">@Options(Bastion.Server.Pages.Settings.PackageStorageModel.VersionChoices, l.KeepVersions, Last)</select></label>
+    </section>
+    <section class="card set-sec">
+        <header><div><h2>Verteilung an die Geräte</h2></div></header>
+        <label class="limit-row"><span><strong>Gleichzeitige Downloads</strong><span class="muted fine">So viele Geräte laden zur selben Zeit, die anderen warten</span></span>
+            <select name="downloads" data-duration="devices" data-min="1" data-max="50" data-value="@l.Downloads" data-standard="@std.Downloads">@Options(Bastion.Server.Pages.Settings.PackageStorageModel.DownloadChoices, l.Downloads, n => n.ToString(), "Unbegrenzt")</select></label>
+        <label class="limit-row"><span><strong>Zwischenspeicher auf dem Server</strong><span class="explain">Der Zwischenspeicher muss mindestens so groß sein wie die größte Datei. Ist er aus, bleibt eine Datei nur so lange auf dem Server, wie Geräte sie laden.</span><span class="muted fine">Hält Dateien von anderen Speicherorten bereit, damit Bastion sie nicht für jedes Gerät neu holt</span></span>
+            <select name="cache" data-duration="gigabytes" data-min="1" data-max="1000" data-value="@l.Cache" data-standard="@std.Cache">@Options(Bastion.Server.Pages.Settings.PackageStorageModel.CacheChoices, l.Cache, Gb, "Aus")</select></label>
+    </section>
+</form>
+<script src="~/js/patch-kit.js" asp-append-version="true"></script>
+<script src="~/js/package-storage.js" asp-append-version="true" data-kinds="@Texts.Json(StoreKinds.All.Select(k => new { k.Key, k.Label, k.Hint, icon = icons[k.Key] }))"></script>

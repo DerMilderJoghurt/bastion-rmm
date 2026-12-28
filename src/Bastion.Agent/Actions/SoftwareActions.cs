@@ -240,8 +240,9 @@ public static class SoftwareActions
         return new Target(prefix, sub, path, name!, app!.Text("DisplayVersion"), file, arguments, user, null) { Root = root };
     }
 
+    /// <summary>Sitzung des Benutzers, dem ein Eintrag „HKU:S-1-5-21-…“ gehört.</summary>
     [SupportedOSPlatform("windows")]
-    private static RemoteSessionEntry? Session(string prefix)
+    internal static RemoteSessionEntry? Session(string prefix)
     {
         var account = UserName(prefix[4..]);
         return WindowsSessions.List().Where(x => x.User.Length > 0 && string.Equals(x.User, account, StringComparison.OrdinalIgnoreCase)).OrderByDescending(x => x.State == "Aktiv").FirstOrDefault();
@@ -283,6 +284,29 @@ public static class SoftwareActions
             null => Result($"Die Deinstallation von „{name}“ ist nach {(int)UninstallLimit.TotalMinutes} Minuten noch nicht fertig.", null),
         };
     }
+
+    /// <summary>Befehl, den das Programm selbst zum Deinstallieren eingetragen hat, ohne die Schalter für „ohne Fenster“.</summary>
+    [SupportedOSPlatform("windows")]
+    internal static (string File, string Arguments)? OwnUninstaller(string id)
+    {
+        if (Place(id) is not { } place) return null;
+        using var root = RegistryKey.OpenBaseKey(place.User ? RegistryHive.Users : RegistryHive.LocalMachine, RegistryView.Registry64);
+        using var app = root.OpenSubKey(place.Key);
+        return app is null ? null : SilentUninstall.Split(app.Text("UninstallString"));
+    }
+
+    /// <summary>Steht das Programm noch in „Programme und Features“?</summary>
+    [SupportedOSPlatform("windows")]
+    internal static bool Listed(string id)
+    {
+        if (Place(id) is not { } place) return false;
+        using var root = RegistryKey.OpenBaseKey(place.User ? RegistryHive.Users : RegistryHive.LocalMachine, RegistryView.Registry64);
+        using var key = root.OpenSubKey(place.Key);
+        return key is not null;
+    }
+
+    private static (bool User, string Key)? Place(string id) => id.Split('|', 2) is not [var prefix, { Length: > 0 } sub] || sub.Contains('\\') ? null
+        : prefix switch { "HKLM64" => (false, UninstallKey + "\\" + sub), "HKLM32" => (false, UninstallKey32 + "\\" + sub), _ when prefix.StartsWith("HKU:S-1-5-21-", StringComparison.Ordinal) => (true, prefix[4..] + "\\" + UninstallKey + "\\" + sub), _ => null };
 
     [SupportedOSPlatform("windows")]
     private static bool Listed(string prefix, string path, string sub)

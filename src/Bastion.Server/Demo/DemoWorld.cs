@@ -103,6 +103,8 @@ public sealed class DemoWorld(DemoMode demo, AgentConnectionTracker tracker, ISe
         var db = services.GetRequiredService<BastionDbContext>();
         await Queue.ActionQueue.CompleteAsync(db, agent, job, true, message);
         await services.GetRequiredService<Patching.PatchService>().CompleteAsync(db, agent, new(job, true, message), CancellationToken.None);
+        await services.GetRequiredService<Packages.PackageService>().CompleteAsync(db, agent, new(job, true, message), CancellationToken.None);
+        await services.GetRequiredService<Jobs.JobService>().CompleteAsync(db, agent, new(job, true, message), CancellationToken.None);
     });
 
     /// <summary>Meldet jedes Update eines Auftrags einzeln, wie der Agent. Die Firmware lässt sich in der Demo nur mit Fehlern installieren, damit man auch das einmal sieht.</summary>
@@ -188,6 +190,14 @@ public sealed class DemoWorld(DemoMode demo, AgentConnectionTracker tracker, ISe
     public Running? Current(Guid agent, string what) => _running.GetValueOrDefault((agent, what));
     public void End(Guid agent, string what) => _running.TryRemove((agent, what), out _);
 
+    private readonly ConcurrentDictionary<Guid, List<DemoDirectory.Draft.Node>> _deleted = new();
+    /// <summary>Was seit dem Start im Verzeichnis eines Domänencontrollers gelöscht wurde, samt allen Angaben zum Wiederherstellen.</summary>
+    internal List<DemoDirectory.Draft.Node> Deleted(Guid agent) => _deleted.GetOrAdd(agent, _ => []);
+    /// <summary>Die offene Rückfrage vor einem Neustart je Gerät. Eine neue löst die alte ab, eine abgesagte startet nichts mehr.</summary>
+    private readonly ConcurrentDictionary<Guid, string> _asked = new();
+    public void Ask(Guid agent, string job) => _asked[agent] = job;
+    public bool Unask(Guid agent, string? job = null) => job is null ? _asked.TryRemove(agent, out _) : _asked.TryRemove(new(agent, job));
+
     private readonly ConcurrentDictionary<string, byte> _seen = new();
     public bool FirstTime(string key) => _seen.TryAdd(key, 0);
 
@@ -217,6 +227,9 @@ public sealed class DemoWorld(DemoMode demo, AgentConnectionTracker tracker, ISe
         lock (queue) list = Places(queue);
         installs.Set(agent, [.. list.Select(j => j with { Output = "" })]);
     }
+
+    /// <param name="finish">Bekommt die Nummer des Auftrags.</param>
+    public (string Job, string Text) Enqueue(Guid agent, InstallJobDto job, Func<string, Task> finish) => Enqueue(agent, job, () => finish(job.Id));
 
     /// <returns>Nummer des Auftrags und die Antwort darauf.</returns>
     public (string Job, string Text) Enqueue(Guid agent, InstallJobDto job, Func<Task> finish)

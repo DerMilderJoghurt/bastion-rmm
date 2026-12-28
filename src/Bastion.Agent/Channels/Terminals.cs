@@ -21,10 +21,10 @@ public interface ITerminalProcess : IDisposable
 public static class TerminalFactory
 {
     /// <param name="userSession">Windows: Sitzungs-ID, in der das Terminal als angemeldeter Benutzer läuft; null = als Dienstkonto (SYSTEM).</param>
-    public static ITerminalProcess Start(string file, IReadOnlyList<string> args, string workingDirectory, int columns, int rows, uint? userSession = null)
+    public static ITerminalProcess Start(string file, IReadOnlyList<string> args, string workingDirectory, int columns, int rows, uint? userSession = null, bool elevated = false)
     {
         if (OperatingSystem.IsWindows())
-            return new ConPtyProcess(file, args, workingDirectory, columns, rows, userSession);
+            return new ConPtyProcess(file, args, workingDirectory, columns, rows, userSession, elevated);
         return ScriptPtyProcess.Start(file, args, workingDirectory, columns, rows);
     }
 
@@ -55,7 +55,7 @@ public sealed class ConPtyProcess : ITerminalProcess
     private readonly FileStream _output;
     private bool _disposed;
 
-    public ConPtyProcess(string file, IReadOnlyList<string> args, string workingDirectory, int columns, int rows, uint? userSession = null)
+    public ConPtyProcess(string file, IReadOnlyList<string> args, string workingDirectory, int columns, int rows, uint? userSession = null, bool elevated = false)
     {
         var token = IntPtr.Zero;
         var environment = IntPtr.Zero;
@@ -64,6 +64,7 @@ public sealed class ConPtyProcess : ITerminalProcess
             // Token des angemeldeten Benutzers holen (geht nur als SYSTEM-Dienst); Umgebung und Profilordner dazu.
             if (!WTSQueryUserToken(sessionId, out token))
                 throw new Win32Exception(Marshal.GetLastWin32Error(), $"In Sitzung {sessionId} ist kein Benutzer angemeldet.");
+            if (elevated && Linked(token) is { } admin) { CloseHandle(token); token = admin; }
             if (!CreateEnvironmentBlock(out environment, token, false)) environment = IntPtr.Zero;
             var size = 260;
             var profile = new System.Text.StringBuilder(size);
@@ -79,6 +80,40 @@ public sealed class ConPtyProcess : ITerminalProcess
             if (token != IntPtr.Zero) CloseHandle(token);
         }
     }
+
+    /// <summary>Hat der Benutzer dieser Sitzung Administratorrechte, mit denen sich etwas starten lässt (ab 0.96.0)?</summary>
+    internal static bool CanElevate(uint session)
+    {
+        if (!WTSQueryUserToken(session, out var token)) return false;
+        try
+        {
+            if (Elevation(token) == ElevationFull) return true;
+            if (Linked(token) is not { } admin) return false;
+            CloseHandle(admin);
+            return true;
+        }
+        finally { CloseHandle(token); }
+    }
+
+    /// <summary>Profilordner des Benutzers in dieser Sitzung.</summary>
+    internal static string? ProfileOf(uint session)
+    {
+        if (!WTSQueryUserToken(session, out var token)) return null;
+        try
+        {
+            var size = 260;
+            var profile = new System.Text.StringBuilder(size);
+            return GetUserProfileDirectory(token, profile, ref size) && Directory.Exists(profile.ToString()) ? profile.ToString() : null;
+        }
+        finally { CloseHandle(token); }
+    }
+
+    // TOKEN_ELEVATION_TYPE: 1 = ohne Benutzerkontensteuerung, 2 = schon mit erhöhten Rechten, 3 = Administrator mit eingeschränkten Rechten.
+    private const int ElevationFull = 2, ElevationLimited = 3, TokenElevationType = 18, TokenLinkedToken = 19;
+    private static int Elevation(IntPtr token) => GetTokenInformation(token, TokenElevationType, out var type, IntPtr.Size, out _) ? unchecked((int)type.ToInt64()) : 0;
+
+    /// <summary>Das zweite Token eines Administrators, das Windows sonst erst nach der Rückfrage herausgibt. Der Dienst bekommt es ohne.</summary>
+    private static IntPtr? Linked(IntPtr token) => Elevation(token) == ElevationLimited && GetTokenInformation(token, TokenLinkedToken, out var linked, IntPtr.Size, out _) && linked != IntPtr.Zero ? linked : null;
 
     private static (IntPtr, Process, FileStream, FileStream) Create(string file, IReadOnlyList<string> args, string workingDirectory,
         int columns, int rows, IntPtr token, IntPtr environment)
@@ -196,6 +231,7 @@ public sealed class ConPtyProcess : ITerminalProcess
         IntPtr threadAttributes, bool inheritHandles, uint flags, IntPtr environment, string? currentDirectory,
         ref STARTUPINFOEX startupInfo, out PROCESS_INFORMATION info);
     [DllImport("wtsapi32.dll", SetLastError = true)] private static extern bool WTSQueryUserToken(uint sessionId, out IntPtr token);
+    [DllImport("advapi32.dll", SetLastError = true)] private static extern bool GetTokenInformation(IntPtr token, int what, out IntPtr value, int length, out int needed);
     [DllImport("userenv.dll", SetLastError = true)] private static extern bool CreateEnvironmentBlock(out IntPtr environment, IntPtr token, bool inherit);
     [DllImport("userenv.dll")] private static extern bool DestroyEnvironmentBlock(IntPtr environment);
     [DllImport("userenv.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "GetUserProfileDirectoryW")]

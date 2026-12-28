@@ -1,5 +1,5 @@
-// Reiterleiste bei Geräten und Kunden (ab 0.98.0, je Benutzer unter „Mein Konto“ → „Reiter in einer Zeile“).
-//   data-tab-row="all"   Alle Reiter in einer Zeile. Passen nicht alle, lässt sie sich schieben, dafür kommen Pfeile an den Rand (_TabArrows am Ende).
+// Reiterleiste bei Geräten und Kunden (ab 0.98.0, je Benutzer unter „Mein Konto“ → „Alle Reiter anzeigen“).
+//   data-tab-row="all"   Alle Reiter. Passen sie nicht in eine Zeile, brechen sie um (site.css). Am Handy bleibt es bei einer Zeile, die sich schieben lässt, dafür kommen Pfeile an den Rand (_TabArrows am Ende).
 //   data-tab-row="more"  So viele Reiter, wie passen, der offene immer. Der Rest steht als Link unter „Mehr“ (_TabMore am Ende).
 (() => {
     'use strict';

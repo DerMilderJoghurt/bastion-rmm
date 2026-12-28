@@ -6,15 +6,23 @@
     const ctx = el('div', 'ctx-menu');
     ctx.hidden = true;
     ctx.setAttribute('role', 'menu');
-    const svg = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" /></svg>`;
-    /** Menüeintrag, icon ist ein Pfad für das Symbol. */
+    const svg = d => d.startsWith('<') ? d : `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" /></svg>`;
+    /** Menüeintrag, icon ist ein Pfad für das Symbol oder ein fertiges <svg>. */
     const item = (act, icon, label, attrs = '', cls = '') => `<button type="button" class="menu-item ${cls}" data-ctx="${act}" ${attrs}>${svg(icon)}${esc(label)}</button>`;
     let pick = null;
+    // Rechtsklick auf einen Link: Das Menü des Browsers fehlt dann, deshalb bietet jedes Menü den neuen Tab selbst an (ab 0.106.0).
+    const TabText = 'In neuem Tab öffnen', TabIcon = 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5';
+    let link = null;
+    window.addEventListener('contextmenu', e => { link = e.target.closest?.('a[href]') ?? null; setTimeout(() => { link = null; }); }, true);
     /** Rechtsklickmenü an der Stelle x, y. sections = Blöcke aus item(), dazwischen steht eine Linie. run(act) bekommt den gewählten Eintrag. */
     function show(x, y, title, sections, run) {
-        if (!ctx.isConnected) document.body.append(ctx, fly);
+        // Ein offenes Fenster (dialog) liegt über allem anderen, das Menü muss deshalb hinein.
+        const home = [...document.querySelectorAll('dialog:modal')].at(-1) ?? document.body;
+        if (ctx.parentNode !== home) home.append(ctx, fly);
+        const to = link && /^https?:/.test(link.href) && !(link.matches('td.host a, a[data-row-link], a.topo-name') && sections.some(s => s && s.includes(TabText))) ? link.href : null;
+        if (to) sections = [...sections, item('open-link', TabIcon, sections.some(s => s && s.includes(TabText)) ? 'Link in neuem Tab öffnen' : TabText)];
         ctx.innerHTML = `<div class="ctx-title">${esc(title)}</div>` + sections.filter(Boolean).join('<div class="menu-sep"></div>');
-        pick = run; shut();
+        pick = to ? act => act === 'open-link' ? window.open(to, '_blank', 'noopener') : run(act) : run; shut();
         ctx.hidden = false;
         // Im Fenster halten.
         ctx.style.left = Math.max(4, Math.min(x, window.innerWidth - ctx.offsetWidth - 4)) + 'px';
@@ -62,7 +70,7 @@
     document.addEventListener('keydown', e => {
         if (ctx.hidden) return;
         const inFly = fly.contains(document.activeElement);
-        if (e.key === 'Escape') closeMenu();
+        if (e.key === 'Escape') { e.preventDefault(); closeMenu(); }
         else if (e.key === 'ArrowRight' && document.activeElement?.dataset?.sub) { e.preventDefault(); unfold(document.activeElement, true); }
         else if (e.key === 'ArrowLeft' && inFly) { e.preventDefault(); const b = owner; shut(); b?.focus(); }
         else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Bastion.Server.Data;
 using Bastion.Shared.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -13,6 +14,10 @@ public static class SnapshotStore
 {
     /// <summary>Größter Stand je Art, den das Inventar annimmt.</summary>
     public const int MaxChars = AgentActions.MaxSnapshotChars;
+
+    /// <summary>Mehr Arten nimmt ein Inventar nicht an.</summary>
+    public const int MaxKinds = 200;
+    public static int MaxFor(string kind) => AdKinds.All.Contains(kind) ? AdKinds.MaxChars(kind) : kind.StartsWith(ServerServices.Prefix, StringComparison.Ordinal) ? ServerServices.MaxChars : MaxChars;
 
     /// <summary>Prüft die Antwort des Geräts und bringt sie in die gespeicherte Form; null = unbekannte Art oder unlesbar.</summary>
     public static string? Normalize(string kind, string? json)
@@ -42,10 +47,23 @@ public static class SnapshotStore
                 AgentActions.SystemDrivers => List<DriverDto>(json, 3000),
                 AgentActions.SystemCertificates => List<CertificateDto>(json, 1000),
                 AgentActions.SystemEvents => List<SystemEventDto>(json, 500),
+                AvArea.Area => Write(Read<AntivirusStateDto>(json) is var av && av.Products is null ? throw new JsonException() : av with
+                {
+                    Products = av.Products.Take(50).ToList(), Threats = av.Threats?.Take(AvArea.MaxThreats).Select(t => t.Tidy()).ToList(), Searched = av.Searched?.Take(20).ToList(),
+                    Defender = av.Defender is null ? null : av.Defender with { Exclusions = av.Defender.Exclusions?.Take(AvArea.MaxExclusions).ToList(), Values = (av.Defender.Values ?? new Dictionary<string, string>()).Where(v => DefenderSettings.Find(v.Key) is not null).ToDictionary(v => v.Key, v => v.Value) },
+                }),
                 AgentActions.HyperVDetails => Write(Read<Dictionary<string, VmDetailDto>>(json)),
                 AgentActions.ProxmoxDetails => Write(Read<Dictionary<string, PveDetailDto>>(json)),
                 AgentActions.ProxmoxAllSnapshots => Write(Read<Dictionary<string, List<PveSnapshotDto>>>(json)),
                 AgentActions.DockerDetails => Write(Read<Dictionary<string, ContainerDetailDto>>(json)),
+                AdKinds.Base => Write(Read<AdBaseDto>(json)),
+                AdKinds.Objects => Packed.Read<AdObjectsDto>(json, AdKinds.MaxPlain, CleanTextConverter.Web) is { } objects && ActiveDirectory.AdTree.Sound(objects) ? Write(objects) : null,
+                AdKinds.Replication => Write(Read<AdReplicationDto>(json) is var r ? r with { Links = r.Links.Take(5000).ToList() } : null),
+                AdKinds.Policies => Write(Read<AdPoliciesDto>(json) is var p ? p with { Items = p.Items.Take(5000).ToList() } : null),
+                AdKinds.Deleted => Write(Read<AdDeletedDto>(json) is var b ? b with { Items = b.Items.Take(5000).ToList() } : null),
+                AdKinds.GpoResult => Write(Read<GpoResultDto>(json) is var g ? g with { Items = g.Items.Take(2000).ToList() } : null),
+                AdKinds.Entra => Write(Read<EntraSyncDto>(json)),
+                _ when ServerServices.OfKind(kind) is { } service => ServerRoles.Services.ServiceStore.Normalize(service, json),
                 _ => SystemAreas.Find(kind) is { } area ? AreaRows.Normalize(area, json) : null,
             };
         }
@@ -92,6 +110,7 @@ public static class SnapshotStore
                 await agent.ExecuteUpdateAsync(s => s.SetProperty(a => a.RolesJson, json).SetProperty(a => a.RolesUtc, at), ct);
                 break;
             default:
+                if (ServerServices.OfKind(kind) is not null) json = ServerRoles.Services.ServiceStore.Keep(await db.AgentSnapshots.AsNoTracking().Where(s => s.AgentId == agentId && s.Kind == kind).Select(s => s.DataJson).FirstOrDefaultAsync(ct), json);
                 if (kind == BackupAreas.Runs) json = AreaRows.KeepRuns(await db.AgentSnapshots.AsNoTracking().Where(s => s.AgentId == agentId && s.Kind == kind).Select(s => s.DataJson).FirstOrDefaultAsync(ct), json, at);
                 // In einem Befehl, weil Inventar und Live-Abfrage gleichzeitig schreiben können.
                 await db.Database.ExecuteSqlAsync($"""
@@ -100,6 +119,49 @@ public static class SnapshotStore
                     """, ct);
                 break;
         }
+    }
+
+    /// <summary>Unter diesem Namen steht an live geholten Einzelheiten, von wann sie sind. Die übrigen im selben Bereich sind so alt wie das Inventar.</summary>
+    private const string EntryAt = "$at";
+
+    /// <summary>
+    /// Live geholte Einzelheiten zu einer VM oder einem Container ersetzen im gespeicherten Stand nur diesen Eintrag (ab 0.106.0). Die Prüfsumme des Bereichs bleibt:
+    /// Ältere Agents hielten sonst beim nächsten Inventar ihren bis zu sechs Stunden alten Stand dagegen.
+    /// </summary>
+    /// <returns>false = die Antwort ist unlesbar, gespeichert ist nichts.</returns>
+    public static async Task<bool> SaveEntryAsync(BastionDbContext db, Guid agentId, string kind, string id, string? output, DateTimeOffset at, CancellationToken ct = default)
+    {
+        if (Entry(kind, id, output, at) is not { Length: <= MaxChars } entry) return false;
+        var known = await db.AgentSnapshots.AsNoTracking().Where(s => s.AgentId == agentId && s.Kind == kind).Select(s => s.DataJson).FirstOrDefaultAsync(ct);
+        // Hyper-V schreibt seine Kennungen mal groß, mal klein. Es bleibt bei der Schreibweise aus dem Inventar.
+        if (FindEntry(known, id) is { Key: var same } && same != id) entry = Entry(kind, same, output, at)!;
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO agent_snapshots (agent_id, kind, data_json, at_utc) VALUES ({agentId}, {kind}, {entry}::jsonb, {at})
+            ON CONFLICT (agent_id, kind) DO UPDATE SET data_json = agent_snapshots.data_json || excluded.data_json
+            """, ct);
+        return true;
+    }
+
+    internal static string? Entry(string kind, string id, string? output, DateTimeOffset at)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(output) || Normalize(kind, new JsonObject { [id] = JsonNode.Parse(output) }.ToJsonString()) is not { } json || JsonNode.Parse(json) is not JsonObject { Count: 1 } all) return null;
+            if (all[id] is null) return null;
+            if (all[id] is JsonObject one) one[EntryAt] = at.ToString("O");
+            return all.ToJsonString(JsonSerializerOptions.Web);
+        }
+        catch (JsonException) { return null; }
+    }
+
+    /// <summary>Ein Eintrag aus den gespeicherten Einzelheiten, dazu sein eigener Zeitpunkt, wenn er live geholt wurde.</summary>
+    internal static (string Key, JsonNode Data, DateTimeOffset? At)? FindEntry(string? json, string id)
+    {
+        if (json is null || (JsonNode.Parse(json) as JsonObject)?.FirstOrDefault(p => string.Equals(p.Key, id, StringComparison.OrdinalIgnoreCase)) is not { Value: { } found, Key: var key }) return null;
+        var data = found.DeepClone();
+        DateTimeOffset? at = data is JsonObject one && one[EntryAt] is JsonValue text && DateTimeOffset.TryParse(text.ToString(), System.Globalization.CultureInfo.InvariantCulture, out var time) ? time : null;
+        (data as JsonObject)?.Remove(EntryAt);
+        return (key, data, at);
     }
 
     public static async Task<(string? Json, DateTimeOffset? At)> LoadAsync(BastionDbContext db, AgentEntity agent, string kind, CancellationToken ct)

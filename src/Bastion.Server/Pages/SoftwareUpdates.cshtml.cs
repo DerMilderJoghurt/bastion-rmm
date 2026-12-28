@@ -29,7 +29,7 @@ public sealed partial class SoftwareUpdatesModel(BastionDbContext db, AgentConne
     {
         var access = await userAccess.GetAsync(ct);
         if (!access.HasAny(Permissions.SoftwareView)) return Forbid();
-        var list = await SoftwareUpdateList.LoadAsync(db, tracker, access, options.Value.OfflineAfter, null, ct);
+        var list = await SoftwareUpdateList.LoadAsync(db, tracker, access, options.Value.OfflineAfter, null, HttpContext.RequestServices.GetRequiredService<Bastion.Server.Packages.PackageGuard>(), ct);
         Programs = list.Programs;
         CustomerList = list.Customers;
         DeviceCount = list.DeviceCount;
@@ -52,10 +52,10 @@ public sealed partial class SoftwareUpdatesModel(BastionDbContext db, AgentConne
             .Select(x => Guid.TryParse(x, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).Distinct().ToList();
         if (wanted.Count == 0 || wanted.Count > MaxDevicesPerRun) return BadRequest();
         var access = await userAccess.GetAsync(ct);
-        if (!access.HasAny(Permissions.SoftwareInstall)) return Forbid();
+        if (!access.HasAny(Permissions.SoftwareInstallUpgrade)) return Forbid();
         var label = (name ?? "").Trim();
         if (label.Length > 120 || label.Any(char.IsControl)) label = "";
-        var targets = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.SoftwareInstall)
+        var targets = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.SoftwareInstallUpgrade)
             .Where(a => wanted.Contains(a.Id) && a.RemovalRequestedUtc == null)
             .ToListAsync(ct);
         var user = User.Identity?.Name ?? "unbekannt";
@@ -66,7 +66,7 @@ public sealed partial class SoftwareUpdatesModel(BastionDbContext db, AgentConne
         var queued = new List<RunResult>();
         foreach (var t in away)
         {
-            var r = await queue.AddAsync(db, audit, t, Permissions.SoftwareInstall, AgentActions.UpdateAction, args, "apps.appupgrade", details, userAccess, ct);
+            var r = await queue.AddAsync(db, audit, t, Permissions.SoftwareInstallUpgrade, AgentActions.UpdateAction, args, "apps.appupgrade", details, userAccess, ct);
             queued.Add(new(t.Id, t.Hostname, r.Ok, r.Message));
         }
         var results = await Task.WhenAll(targets.Except(away).Select(async t =>
@@ -81,8 +81,12 @@ public sealed partial class SoftwareUpdatesModel(BastionDbContext db, AgentConne
                 return new RunResult(t.Id, t.Hostname, false, "Agent hat nicht geantwortet.");
             }
         }));
+        var packages = HttpContext.RequestServices.GetRequiredService<Packages.PackageService>();
         foreach (var r in results)
+        {
             await audit.WriteAsync("apps.appupgrade", AuditTarget.Device(r.Id, r.Name), details, ct, r.Ok ? null : r.Message, r.JobId);
+            await packages.RecordAsync(db, audit, r.Id, AgentActions.UpdateAction, args, user, r.JobId, ct);
+        }
         var missing = wanted.Count - targets.Count;
         return new JsonResult(new
         {

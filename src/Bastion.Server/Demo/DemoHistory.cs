@@ -41,6 +41,7 @@ internal static class DemoHistory
         Queue(services, db, w);
         await db.SaveChangesAsync();
         await DemoInstallErrors.CreateAsync(db, w);
+        await DemoPackages.CreateAsync(services, db, w);
         foreach (var name in new[] { "HAN-DC-01", "DO-DC-01", "HL-SRV-01" })
         {
             var m = w.Machine(name);
@@ -299,7 +300,8 @@ internal static class DemoHistory
         Log(27, 0, "docker.restart", w.Machine("DO-WEB-01"), "portal-web", seconds: 4);
         Log(31, 2, "proxmox.snapshot", w.Machine("DO-PVE-01"), "DO-EX-01: vor_update", seconds: 21);
         Log(52, 1, "hyperv.checkpoint", w.Machine("HAN-SRV-01"), "HAN-DC-01: Vor dem Update", seconds: 14);
-        Log(53, 1, "backup.start", w.Machine("HAN-BACKUP"), "Sicherung Server", seconds: 2);
+        Log(53, 1, "backup.start", w.Machine("HAN-BACKUP"), "Veeam Backup & Replication: Freigaben Konstruktion, Normale Sicherung", seconds: 2);
+        Log(54, 0, "backup.stop", w.Machine("DO-PBS-01"), "Proxmox Backup Server: Prüfung wöchentlich, sofort", seconds: 1);
         Log(75, 0, "service.start", w.Machine("HL-SRV-01"), "Beispiel Hotelschnittstelle (DemoHotel)", "Der Dienst antwortete nicht rechtzeitig auf die Startanforderung.", 30);
         Log(96, 3, "share.save", w.Machine("HB-SRV-01"), "Befunde", seconds: 3, changes: [new("Rechte", "Benutzer: Lesen", "Praxisteam: Ändern")]);
         Log(29, -1, "device.adopt.auto", win[5], $"{win[5].Name}, zuletzt online {w.Now.AddHours(-30).ToLocalTime():dd.MM.yyyy HH:mm}, Seriennummer und MAC-Adresse stimmen überein");
@@ -450,9 +452,9 @@ internal static class DemoHistory
                 CreatedUtc = at, ExpiresUtc = at.AddDays(14), State = state, Message = message, StartedUtc = done ? at.AddHours(2) : null, FinishedUtc = done ? at.AddHours(2.1) : null,
             });
         }
-        Add("DO-NB-02", AgentActions.ServiceControl, "service.restart", "Druckwarteschlange (Spooler)", Permissions.ServicesControl, 0, new() { ["name"] = "Spooler", ["op"] = "restart" });
-        Add("DO-NB-02", AgentActions.UpdateAction, "updates.install", "Alle verfügbaren Updates", Permissions.UpdatesInstall, 1, new() { ["op"] = "install", ["ids"] = "" }, hours: 26);
-        Add("M-NB-01", AgentActions.ServiceControl, "service.restart", "Windows-Zeitgeber (W32Time)", Permissions.ServicesControl, 2, new() { ["name"] = "W32Time", ["op"] = "restart" });
-        Add("DO-NB-01", AgentActions.ServiceControl, "service.stop", "Beispiel Zeiterfassung (DemoZeit)", Permissions.ServicesControl, 0, new(), QueuedActionEntity.Done, "Der Dienst wurde beendet.", 49);
+        Add("DO-NB-02", AgentActions.ServiceControl, "service.restart", "Druckwarteschlange (Spooler)", Permissions.ServicesControlRestart, 0, new() { ["name"] = "Spooler", ["op"] = "restart" });
+        Add("DO-NB-02", AgentActions.UpdateAction, "updates.install", "Alle verfügbaren Updates", Permissions.UpdatesInstallNow, 1, new() { ["op"] = "install", ["ids"] = "" }, hours: 26);
+        Add("M-NB-01", AgentActions.ServiceControl, "service.restart", "Windows-Zeitgeber (W32Time)", Permissions.ServicesControlRestart, 2, new() { ["name"] = "W32Time", ["op"] = "restart" });
+        Add("DO-NB-01", AgentActions.ServiceControl, "service.stop", "Beispiel Zeiterfassung (DemoZeit)", Permissions.ServicesControlStop, 0, new(), QueuedActionEntity.Done, "Der Dienst wurde beendet.", 49);
     }
 }

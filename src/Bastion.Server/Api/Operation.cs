@@ -97,6 +97,8 @@ public sealed partial class Operation(string method, string path, string id, str
     public Operation Lines(string name) { ByLine.Add(name); return this; }
     public Operation EachWith(string name, params string[] fields) { Entries[name] = fields; return this; }
     public Operation Field<T>(string name, bool required = false) { Fields.Add(new(name, typeof(T), required)); return this; }
+    /// <summary>Liest den gespeicherten Stand, auf Wunsch live vom Gerät (ab 0.106.0). Was live kommt, ersetzt den gespeicherten Stand.</summary>
+    public Operation Fresh() => Field<bool>("refresh").Optional("refresh").About("refresh", "true fragt das Gerät live und ersetzt damit den gespeicherten Stand, sonst kommt der gespeicherte Stand. Ist das Gerät offline, kommt immer der gespeicherte.");
     /// <summary>„id“ steht bei manchen Handlern im Weg und im Körper für Verschiedenes. In der API heißt das im Körper dann <paramref name="name"/>.</summary>
     public Operation Into<T>(string name, string field) { Inside[name] = field; Hidden.Add(field); return Field<T>(name, PathNames.Contains(name) || Needed.Contains(name)); }
     public Operation Bound(params string[] names) { BoundNames = names; return this; }

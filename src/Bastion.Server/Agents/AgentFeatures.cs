@@ -1,3 +1,4 @@
+using Bastion.Server.NetworkDevices.Vmware;
 using Bastion.Server.Data;
 using Bastion.Shared.Contracts;
 
@@ -26,6 +27,8 @@ public static class AgentFeatures
     public const string ReinstallMinVersion = "0.84.0";
     /// <summary>Ganze Ordner im Dateibrowser hochladen.</summary>
     public const string FolderUploadMinVersion = "0.84.0", ExtraNetsMinVersion = "0.84.0", LiveSectionMinVersion = "0.84.0";
+    /// <summary>Reiter „Virenscanner“ und Vorgaben für Windows Defender.</summary>
+    public const string AntivirusMinVersion = "0.97.0";
     private static readonly HashSet<string> MoreAreas = [SystemAreas.RuntimeArea, SystemAreas.UsageArea, "sys.battery", "sys.secureboot", "sys.hardening", "sys.audit", "sys.privacy"];
     /// <summary>Ab diesem Agent gibt es den Bereich im Inventar.</summary>
     public static string AreaMinVersion(string kind) => MoreAreas.Contains(kind) ? MoreAreasMinVersion : kind == BackupAreas.Space ? VeeamSpaceMinVersion : ManageMinVersion;
@@ -42,6 +45,26 @@ public static class AgentFeatures
     public const string PatchMinVersion = "0.94.0";
     /// <summary>Meldet nach der Deinstallation, dass der Agent weg ist oder was geblieben ist.</summary>
     public const string UninstallReportMinVersion = "0.95.0";
+    /// <summary>Paketlisten aus APT und DNF, Kiosk, Parameter auch beim Aktualisieren und unter Linux, winget beim Benutzer mit erhöhten Rechten.</summary>
+    public const string PackagesMinVersion = "0.96.0";
+    /// <summary>Richtet eine fehlende Paketverwaltung vor der Installation selbst ein und prüft vor jedem Auftrag, ob sie aktuell ist.</summary>
+    public const string PackageSetupMinVersion = "0.96.1";
+    /// <summary>Neustart und Herunterfahren aus Jobs mit Rückfrage oder Vorwarnung, auch ohne Zwang und mit Abbrechen.</summary>
+    public const string JobRestartMinVersion = "0.97.0";
+    /// <summary>Eigene Pakete aus Bastion.</summary>
+    public const string OwnPackagesMinVersion = "0.98.0";
+    /// <summary>Weitere Backup-Programme, abbrechen, aufräumen und die Angaben für den Eintrag „Backup“. Welche davon ein Auftrag kann, steht in seiner Zeile, ältere Agents schicken sie einfach nicht mit.</summary>
+    public const string BackupMinVersion = "0.99.0";
+    /// <summary>Liest und ändert Active Directory, liest Gruppenrichtlinien samt Grund und Entra Connect.</summary>
+    public const string AdMinVersion = "0.100.0";
+    /// <summary>Liest und ändert Dienste im Reiter „Serverrollen“ wie DHCP, DNS und Dateiserver.</summary>
+    public const string RolesMinVersion = "0.101.0";
+    /// <summary>Reicht auch SOAP weiter, für ESXi und vCenter.</summary>
+    public const string VmwareMinVersion = "0.102.0";
+    /// <summary>DHCP, DNS, Dateiserver, Druckserver, Terminalserver, WSUS, Zertifizierungsstelle, Failover-Cluster und Hyper-V-Replikation. Ältere Agents melden diese Dienste nicht, dann fehlt nur der Eintrag.</summary>
+    public const string MoreRolesMinVersion = "0.102.0";
+    /// <summary>Karten „Agent-Status“ und „Neustart-Status“ einzeln live abfragen.</summary>
+    public const string LiveStatusMinVersion = "0.103.0";
     public const string SnmpWalkMoreMinVersion = "0.82.0", ChecksMinVersion = "0.81.0", LogPagesMinVersion = "0.74.0", ChatMinVersion = "0.74.0", ChatFilesMinVersion = "0.75.0", NoticeMinVersion = "0.75.0", AdminAccessMinVersion = "0.75.0", LocalGroupsMinVersion = "0.75.0", AllGroupsMinVersion = "0.76.0", FoldersMinVersion = "0.77.0", BrandingMinVersion = "0.77.0", SpeedTestStopMinVersion = "0.76.0", FieldScriptsMinVersion = "0.76.0", UpdateBatchMinVersion = "0.75.0", VulnFoldersMinVersion = "0.75.0", BackgroundMinVersion = "0.74.0", AdminAccountMinVersion = "0.74.0", VulnScanMinVersion = "0.73.0", ConnectMinVersion = "0.48.0", ConnectUnixMinVersion = "0.52.0", PublicIpMinVersion = "0.50.0", InterfaceMinVersion = "0.53.0", BitLockerMinVersion = "0.54.0", InterfaceTerminalMinVersion = "0.54.0", BitLockerControlMinVersion = "0.55.0", MacInventoryMinVersion = "0.56.0", InterfaceMacMinVersion = "0.60.0", InterfaceLinuxMinVersion = "0.61.0", RemoteUnixMinVersion = "0.61.0", PackageArgsMinVersion = "0.61.2", NetScanMinVersion = "0.61.2", NetScanRangesMinVersion = "0.61.3", VpnNamesMinVersion = "0.61.2", NetDeviceMinVersion = "0.62.0", NetControlMinVersion = "0.63.0", NetControlRangeMinVersion = "0.64.0", RejoinMinVersion = "0.65.0", UninstallQuestionMinVersion = "0.65.0", StorageMinVersion = "0.66.0", FirewallMinVersion = "0.66.0", MoreUpdatesMinVersion = "0.67.0", UpdateFailuresMinVersion = "0.67.1", RegistryUsersMinVersion = "0.68.0", GuestDetailMinVersion = "0.68.0", ExtensionsMinVersion = "0.69.0", PackageRepositoriesMinVersion = "0.70.0", AutostartMinVersion = "0.71.0", SpeedTestMinVersion = "0.72.0", TaskEditMinVersion = "0.72.0", InventoryIntervalMinVersion = "0.72.0", LogFileMinVersion = "0.72.0", AgentRestartMinVersion = "0.72.0", SystemMinVersion = "0.78.0", FlatpakMinVersion = "0.78.0", ToolRefreshMinVersion = "0.78.0", SnmpWalkMinVersion = "0.78.0", SessionsMinVersion = "0.78.0", ManageMinVersion = "0.79.0", VeeamSpaceMinVersion = "0.80.0", LogUploadMinVersion = "0.80.0", DefenderMinVersion = "0.80.0", GapsMinVersion = "0.80.1";
 
     /// <summary>Kann die Fernwartung den Bildschirm zeigen? Mac und Linux ab 0.65.0, Linux nur mit grafischer Oberfläche.</summary>
@@ -100,6 +123,7 @@ public static class AgentFeatures
         new("Netzwerkgeräte überwachen", NetDeviceMinVersion, [AgentActions.NetDevice]),
         new("Netzwerkgeräte per SSH auslesen", SshMinVersion, [AgentActions.Ssh]),
         new("MikroTik über REST und NetFlow", RestMinVersion, [AgentActions.Rest, AgentActions.Flow]),
+        new("ESXi und vCenter abfragen", VmwareMinVersion, [AgentActions.Rest], [VimClient.Mark]),
         new("OPNsense ansehen und ändern (ab OPNsense 24.7)", OpnManageMinVersion, [AgentActions.OpnRead, AgentActions.OpnCall, AgentActions.OpnChange, AgentActions.OpnGuard], Applies: a => SmallAgents.SystemOf(a) == "opnsense"),
         new("Router über TR-064 steuern", NetControlMinVersion, [AgentActions.NetControl]),
         new("Portbereiche am Router freigeben", NetControlRangeMinVersion, []),
@@ -107,6 +131,11 @@ public static class AgentFeatures
         new("Dateisuche, Aufräumen und schnelle Speicheranalyse", StorageMinVersion, []),
         new("Firewall ansehen und ändern", FirewallMinVersion, [AgentActions.Firewall, AgentActions.FirewallAction]),
         new("Patchmanagement für Windows-Updates", PatchMinVersion, [AgentActions.PatchState, AgentActions.PatchRestart], Applies: Windows),
+        new("Neustart aus Jobs mit Rückfrage beim Benutzer", JobRestartMinVersion, [], Applies: Windows),
+        new("Eigene Pakete installieren", OwnPackagesMinVersion, [AgentActions.OwnPackage], Applies: Windows),
+        new("Kiosk mit freigegebenen Programmen", PackagesMinVersion, [], Applies: a => !Linux(a)),
+        new("Paketlisten aus APT und DNF für den Katalog", PackagesMinVersion, [AgentActions.AppCatalog], Applies: a => Linux(a)),
+        new("Weitere Paketquellen vor jedem Auftrag einrichten und aktualisieren", PackageSetupMinVersion, [], Applies: Windows),
         new("Office, Store, BIOS und Treiber aktualisieren", MoreUpdatesMinVersion, [AgentActions.UpdateAction], ["extra"], Windows),
         new("Einzelheiten zu Containern und Proxmox-Gästen", GuestDetailMinVersion, [AgentActions.DockerDetail, AgentActions.ProxmoxDetail], Applies: Linux),
         new("Flatpak und Snap installieren, Pakete aus der Software-Liste entfernen", FlatpakMinVersion, [], Applies: Linux),
@@ -134,8 +163,10 @@ public static class AgentFeatures
         new("Freigaben und Drucker ändern", ManageMinVersion, [AgentActions.SystemAction]),
         new("Energieeinstellungen ändern", ManageMinVersion, []),
         new("Datensicherung, OneDrive, Entra ID und weitere Bereiche im Inventar", ManageMinVersion, []),
+        new("Datensicherungen von Proxmox, Synology, Cove, NAKIVO und Acronis, dazu abbrechen und aufräumen", BackupMinVersion, [], Applies: a => a.OsPlatform != "macos"),
         new("Platzwarnungen des Veeam Agent ansehen und ändern", VeeamSpaceMinVersion, [], Applies: Windows),
         new("Defender-Ausnahmen anlegen und entfernen", DefenderMinVersion, [], Applies: Windows),
+        new("Virenscanner erkennen und steuern", AntivirusMinVersion, []),
         new("Benutzerprofile löschen und Standardprogramme vorgeben", ManageMinVersion, [], Applies: Windows),
         new("Cronjobs anlegen und bearbeiten", ManageMinVersion, [], Applies: a => Linux(a) || Mac(a)),
         new("Nach der Fernwartung sperren und die Dauer zeigen", FoldersMinVersion, [], Applies: a => Windows(a) || Mac(a) || HasRemoteDesktop(a)),
@@ -159,20 +190,30 @@ public static class AgentFeatures
         new("Warteschlange für alle Installationen", InstallQueueMinVersion, [AgentActions.UpdateAction], ["appcancel"]),
         new("Weitere Netze im VPN ins Agent-Netzwerk", ExtraNetsMinVersion, [AgentActions.NetCheck]),
         new("Einzelne Karten am Gerät live abfragen", LiveSectionMinVersion, [AgentActions.InventorySection]),
+        new("Agent-Status und Neustart-Status live abfragen", LiveStatusMinVersion, []),
         new("VMs und Container jede Minute abgleichen", ExtraNetsMinVersion, [], Applies: a => Windows(a) || Linux(a)),
         new("Ganze Ordner hochladen", FolderUploadMinVersion, []),
         new("Software neu installieren", ReinstallMinVersion, [AgentActions.UpdateAction], [Reinstall.Op]),
         new("PowerShell 7 und ffmpeg direkt vom Hersteller laden", ToolSourceMinVersion, [], Applies: Windows),
         new("Container und Art der virtuellen Maschine selbst erkennen", VirtualKindMinVersion, [], Applies: Linux),
         new("KI-Befehle", ScriptsMinVersion, [AgentActions.ScriptRun]),
+        new("Active Directory und Entra Connect", AdMinVersion, [AgentActions.AdRead, AgentActions.AdAction, AgentActions.EntraAction], Applies: a => Windows(a) && Server(a)),
+        new("Gruppenrichtlinien neu laden und den Grund sehen, warum eine nicht ankommt", AdMinVersion, [AgentActions.GpoRefresh], Applies: Windows),
         new("Checks", ChecksMinVersion, [AgentActions.Check]),
         new("Reiter „System“ und Inventar nur mit Änderungen", SystemMinVersion, [AgentActions.SystemList]),
+        new("Serverrollen verwalten", RolesMinVersion, [AgentActions.RoleList, AgentActions.RoleAction], Applies: Server),
+        new("DHCP und weitere Windows-Dienste unter „Serverrollen“", MoreRolesMinVersion, [], Applies: a => Windows(a) && Server(a)),
     ];
 
     /// <summary>Älteste Agent-Version, die den Auftrag versteht; null, wenn jeder Agent ihn kennt.</summary>
     public static string? MinVersionFor(string kind, IReadOnlyDictionary<string, string> args)
-        => All.Where(f => f.Kinds.Contains(kind) && (f.Ops is null || f.Ops.Contains(args.GetValueOrDefault("op"))))
+        => kind == AgentActions.PatchRestart && args.GetValueOrDefault("purpose") == "job" ? JobRestartMinVersion
+            : kind == AgentActions.SystemAction && args.GetValueOrDefault("area") == AvArea.Area || kind == AgentActions.SystemList && args.GetValueOrDefault("kind") == AvArea.Area ? AntivirusMinVersion
+            : All.Where(f => f.Kinds.Contains(kind) && (f.Ops is null || f.Ops.Contains(args.GetValueOrDefault("op"))))
             .Select(f => f.MinVersion).MaxBy(v => v, Comparer<string>.Create(UpdateSignature.CompareVersions));
+
+    /// <summary>Älteste Agent-Version, die diese Karte einzeln abfragen kann, siehe <see cref="LiveSections"/>.</summary>
+    public static string LiveSectionVersion(string section) => section == LiveSections.Status ? LiveStatusMinVersion : LiveSectionMinVersion;
 
     /// <summary>Unbekannte Versionen gelten als neu genug: Dann entscheidet der Agent selbst.</summary>
     public static bool Supports(string? agentVersion, string minVersion)

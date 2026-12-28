@@ -34,7 +34,7 @@ public sealed partial class DetailsModel
     private async Task LoadRustDeskAsync(AgentEntity agent, EffectiveAccess access, Guid? customer, CancellationToken ct)
     {
         if (agent.SmallJson is not null || !RustDeskPackages.Exists(agent.OsPlatform, agent.Architecture)) return;
-        CanRustDeskManage = access.Has(Permissions.RustDeskManage, customer);
+        CanRustDeskManage = access.Has(Permissions.Any.RustDeskManage, customer);
         CanRustDeskPasswords = access.Has(Permissions.RustDeskPasswords, customer);
         var row = await db.RustDeskDevices.AsNoTracking().FirstOrDefaultAsync(r => r.AgentId == agent.Id, ct);
         var rule = rustDesk.RuleFor(agent);
@@ -91,7 +91,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostRustDeskInstallAsync(Guid id, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.RustDeskManage, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.RustDeskManageInstall, track: false, ct);
         if (agent is null) return denied!;
         var row = await RustDeskService.RowAsync(db, id, ct);
         if (rustDesk.InstallProblem(agent, row) is { } problem) Message = problem;
@@ -108,7 +108,7 @@ public sealed partial class DetailsModel
 
     public async Task<IActionResult> OnPostRustDeskRemoveAsync(Guid id, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.RustDeskManage, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.RustDeskManageInstall, track: false, ct);
         if (agent is null) return denied!;
         var row = await db.RustDeskDevices.FirstOrDefaultAsync(r => r.AgentId == id, ct);
         if (RustDeskService.RemoveProblem(agent, row) is { } problem) Message = problem;
@@ -127,12 +127,15 @@ public sealed partial class DetailsModel
     /// <summary>Speichert den Zugriff und, bei einem vorhandenen RustDesk, die Entscheidung dazu.</summary>
     public async Task<IActionResult> OnPostRustDeskSettingsAsync(Guid id, string? access, string? choice, string? password, bool renew, CancellationToken ct)
     {
-        var (agent, denied) = await AuthorizeAsync(id, Permissions.RustDeskManage, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.Any.RustDeskManage, track: false, ct);
         if (agent is null) return denied!;
         access = string.IsNullOrEmpty(access) ? null : access;
         choice = string.IsNullOrEmpty(choice) ? null : choice;
         if (access is not (null or RustDeskRule.Ask or RustDeskRule.Unattended or RustDeskRule.Off) || choice is not (null or RustDeskService.TakeOver or RustDeskService.UseExisting or RustDeskService.Leave) || password?.Length > 200) return BadRequest();
         var row = await RustDeskService.RowAsync(db, id, ct);
+        // Jede Angabe hat ihr eigenes Recht. Was gleich bleibt, braucht keins.
+        if ((row.Access != access || renew && row.Secret is not null) && (await AuthorizeAsync(id, Permissions.RustDeskManageAccess, track: false, ct)).Denied is { } noAccess) return noAccess;
+        if ((row.Choice != choice || choice == RustDeskService.UseExisting && !string.IsNullOrEmpty(password)) && (await AuthorizeAsync(id, Permissions.RustDeskManageAdopt, track: false, ct)).Denied is { } noAdopt) return noAdopt;
         var log = new List<(string Action, string Details)>();
         if (row.Access != access)
         {

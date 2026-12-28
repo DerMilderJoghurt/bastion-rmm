@@ -31,7 +31,7 @@
         for (const [k, v] of Object.entries(values)) if (v != null) body.set(k, v);
         try {
             const r = await fetch(`${base}?handler=${handler}`, { method: 'POST', body });
-            if (!r.ok || r.redirected) return { state: 'failed', message: r.status === 403 ? 'Dafür fehlt dir das Recht.' : `Fehler ${r.status}` };
+            if (!r.ok || r.redirected) return { state: 'failed', message: r.status === 403 ? window.bastionDenied() : `Fehler ${r.status}` };
             if (!r.headers.get('content-type')?.includes('octet-stream')) return await r.json();
             const a = el('a');
             a.href = URL.createObjectURL(await r.blob());

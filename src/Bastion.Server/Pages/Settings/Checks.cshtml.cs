@@ -16,7 +16,7 @@ public sealed class ChecksModel(BastionDbContext db, CheckService checks, AlarmB
 {
     public bool CanEdit { get; private set; }
 
-    public async Task OnGetAsync(CancellationToken ct) => CanEdit = (await users.GetAsync(ct)).HasGlobal(Permissions.ChecksEdit);
+    public async Task OnGetAsync(CancellationToken ct) => CanEdit = (await users.GetAsync(ct)).HasGlobal(Permissions.Any.ChecksEdit);
 
     /// <param name="Kind">Woher er kommt, siehe <see cref="CheckTrash.Own"/> bis <see cref="CheckTrash.Package"/>.</param>
     /// <param name="From">Name des Pakets, bei einem abgekoppelten der von damals.</param>

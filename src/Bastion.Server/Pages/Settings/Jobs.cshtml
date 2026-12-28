@@ -1,0 +1,32 @@
+@page "/settings/jobs"
+@model Bastion.Server.Pages.Settings.JobsModel
+@using Bastion.Server.Agents
+@using Bastion.Server.Jobs
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "Jobs";
+    var s = Model.Settings;
+}
+@if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
+<div class="page-head set-head">
+    <div><h1>Jobs</h1><p>Was für alle Jobs gilt, die nichts Eigenes eingestellt haben.</p></div>
+    <div class="head-actions"><a class="button secondary" data-need="@Bastion.Server.Users.Permissions.JobsView" href="/jobs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z" /></svg> Zu den Jobs</a></div>
+</div>
+
+<form method="post" class="set-form" data-draft="jobs" data-retention>
+    <section class="card set-sec">
+        <header><div><h2>Beim Systemstart</h2><p>Gezählt wird ab dem Start des Geräts. Merkt Bastion den Start erst später, läuft der Job sofort.</p></div></header>
+        <label class="limit-row"><span><strong>Verzögerung nach dem Start</strong><span class="muted fine">Gibt Diensten Zeit zum Starten</span></span>
+            <select name="bootDelay" data-duration="seconds" data-min="0" data-max="@JobPlan.MaxBootDelay" data-value="@s.BootDelay" data-standard="@JobSettings.DefaultBootDelay">@foreach (var d in JobSettings.Delays) { <option value="@d" selected="@(d == s.BootDelay)">@JobSettings.DelayText(d)</option> }</select></label>
+    </section>
+    <section class="card set-sec">
+        <header><div><h2>Ausführungen</h2><p>Die ersten beiden gelten für neue Jobs, vorhandene behalten ihre Werte.</p></div></header>
+        <label class="limit-row"><span><strong>Verpasste Läufe nachholen</strong><span class="muted fine">Nicht bei Neustarts, dort ist es ab Werk aus</span></span>
+            <select name="catchUp" data-duration="minutes" data-min="5" data-max="@JobPlan.MaxCatchUp" data-value="@s.CatchUp" data-standard="@JobSettings.DefaultCatchUp">@foreach (var m in JobSettings.CatchUps) { <option value="@m" selected="@(m == s.CatchUp)">@JobPlan.Span(m)</option> }</select></label>
+        <label class="limit-row"><span><strong>Alarm bei einem Fehler</strong><span class="muted fine">Steht unter „Alarme“</span></span>
+            <select name="alarm" data-standard="@JobRules.Warning">@foreach (var a in JobRules.Alarms) { <option value="@a.Key" selected="@(a.Key == s.Alarm)">@a.Label</option> }</select></label>
+        <label class="limit-row"><span><strong>Verlauf aufbewahren</strong><span class="muted fine">Ältere Läufe löscht Bastion von selbst, der letzte je Gerät bleibt</span></span>
+            <select name="days" data-duration="days" data-min="@Bastion.Server.Pages.Settings.JobsModel.Area.Min" data-max="@LogArea.MaxDays" data-value="@Model.Days" data-standard="@Bastion.Server.Pages.Settings.JobsModel.Area.Default">@foreach (var d in Bastion.Server.Pages.Settings.JobsModel.Area.Choices) { <option value="@d" selected="@(d == Model.Days)">@LogRetention.Text(d)</option> }</select></label>
+    </section>
+</form>
+<script src="~/js/data-settings.js" asp-append-version="true"></script>

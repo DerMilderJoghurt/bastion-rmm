@@ -11,7 +11,9 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Verwaltung der eigenen Felder (ab 0.29.0).</summary>
-[RequirePermission(Permissions.CustomFieldsManage)]
+[RequirePermission(Permissions.CustomFieldsManageView, global: true, Change = Permissions.CustomFieldsManageEdit)]
+[HandlerPermission(Permissions.CustomFieldsManageDelete, "Delete", "DeleteCategory")]
+[HandlerPermission(Permissions.CustomFieldsScripts, "TestScript")]
 public sealed class FieldsModel(BastionDbContext db, AuditLog audit, UserAccess users, CustomFieldService service, FieldScripts runner, AssignmentStore assignments, AgentConnectionTracker tracker) : PageModel
 {
     /// <summary>Alles, was die Seite zum Zeichnen braucht. Nach jeder Änderung schickt der Server es neu.</summary>

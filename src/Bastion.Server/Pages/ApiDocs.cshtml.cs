@@ -8,5 +8,5 @@ public sealed class ApiDocsModel(UserAccess access) : PageModel
 {
     public bool CanManage { get; private set; }
 
-    public async Task OnGetAsync(CancellationToken ct) => CanManage = (await access.GetAsync(ct)).HasGlobal(Permissions.ApiManage);
+    public async Task OnGetAsync(CancellationToken ct) => CanManage = (await access.GetAsync(ct)).HasGlobal(Permissions.Any.ApiManage);
 }

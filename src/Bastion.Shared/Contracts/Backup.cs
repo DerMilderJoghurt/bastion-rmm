@@ -11,6 +11,15 @@ public static class BackupAreas
     /// <summary>So viele Läufe je Auftrag bekommen sie bei jeder Abfrage, und so viele Läufe je Gerät behält sie der Server.</summary>
     public const int DetailedPerJob = 3, KeepDetailed = 1000;
     public const string VeeamServer = "Veeam Backup & Replication", VeeamAgent = "Veeam Agent", Windows = "Windows-Sicherung";
+    /// <summary>Weitere Programme (ab 0.102.0).</summary>
+    public const string ProxmoxVe = "Proxmox VE", ProxmoxBackup = "Proxmox Backup Server", ActiveBackup = "Active Backup for Business", HyperBackup = "Hyper Backup", Cove = "Cove Data Protection", Nakivo = "NAKIVO Backup & Replication", Acronis = "Acronis Cyber Protect";
+
+    /// <summary>Arten von Aufträgen mit eigenem Verhalten (ab 0.102.0): Aufräumen löscht Sicherungen, ein Gast kommt von einem fremden Proxmox VE, „manual“ sammelt von Hand gestartete Läufe.</summary>
+    public const string Prune = "prune", Verify = "verify", Collect = "gc", Sync = "sync", Guest = "guest", Manual = "manual";
+    /// <summary>Abbrechen: nach der aktuellen Maschine oder sofort.</summary>
+    public const string StopSoft = "soft", StopNow = "now";
+    /// <summary>Warum sich ein Programm nicht abfragen lässt. Dazu zeigt Bastion, was man tun kann.</summary>
+    public const string FaultDenied = "denied", FaultShell = "pwsh", FaultLogin = "login", FaultOther = "other";
 
     /// <summary>Arten zu starten: normal (inkrementell nach Plan), aktives Vollbackup, eigenständiges Vollbackup außerhalb der Kette.</summary>
     public static string? Mode(string mode) => mode switch { "normal" => "Normale Sicherung", "full" => "Aktives Vollbackup", "standalone" => "Eigenständiges Vollbackup", _ => null };
@@ -18,7 +27,19 @@ public static class BackupAreas
 
 /// <summary>Eine Sicherung von Hand starten.</summary>
 /// <param name="Type">Art des Auftrags in der Verwaltung des Programms, wie ihn der Agent gemeldet hat.</param>
-public sealed record BackupStart(string Product, string? Id, string Name, string Mode, string? Type = null);
+/// <param name="Only">Nur diese Maschinen, durch Komma getrennt (ab 0.102.0, Proxmox VE). null = alle des Auftrags.</param>
+public sealed record BackupStart(string Product, string? Id, string Name, string Mode, string? Type = null, string? Only = null);
+
+/// <summary>Was ein Aufräumauftrag löschen würde (ab 0.102.0).</summary>
+/// <param name="Partial">Die Zeit reichte nicht für alle Gruppen, es können also mehr sein.</param>
+/// <param name="Items">Je Zeile eine Sicherung, die wegfällt, höchstens <see cref="MaxItems"/>.</param>
+public sealed record BackupPrunePreview(int Remove, int Total, int Groups, int Guarded, bool Partial, string? Keep, IReadOnlyList<string> Items)
+{
+    public const int MaxItems = 500;
+}
+
+/// <summary>Zugang zu einem Programm, das ohne Anmeldung nichts verrät (ab 0.102.0). Er bleibt verschlüsselt auf dem Gerät, Bastion speichert ihn nicht. Leer = entfernen.</summary>
+public sealed record BackupLogin(string Product, string? User, string? Password);
 
 /// <summary>Läuft gerade. <paramref name="Percent"/> ist null, solange das Programm noch vorbereitet.</summary>
 public sealed record BackupProgress(string Product, string? Id, string Name, int? Percent);

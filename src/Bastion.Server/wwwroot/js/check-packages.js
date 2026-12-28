@@ -3,7 +3,7 @@
     'use strict';
     const table = document.querySelector('[data-cp-list]');
     if (!table) return;
-    const C = window.bastionChecks, body = table.tBodies[0], rows = bastionFresh.list(body, 'tr[data-id]', () => apply()), canEdit = !!table.querySelector('th.sel');
+    const C = window.bastionChecks, body = table.tBodies[0], rows = bastionFresh.list(body, 'tr[data-id]', () => apply()), canEdit = !!table.querySelector('th.sel'), may = what => canEdit && window.bastionMay('checks.edit.' + what);
     const search = document.querySelector('[data-cp-q]'), empty = body.querySelector('[data-cp-empty]'), total = document.querySelector('[data-cp-count]');
     const post = (handler, data) => C.post('/check-packages?handler=' + handler, data);
     const reload = text => { if (text) try { sessionStorage.setItem('bastion-saved:' + location.pathname, text); } catch { } location.reload(); };
@@ -38,8 +38,9 @@
     }
     if (canEdit) {
         const bulk = bastionBulk(table, {
+            need: 'checks.edit.packagedelete',
             one: 'Check-Paket', many: 'Check-Pakete', text: gone, final: true, reload: true, remove: tr => post('Delete', { ids: tr.dataset.id }),
-            actions: [{ label: 'Aktivieren', run: list => active(list, true), when: list => list.some(tr => tr.dataset.active !== '1') }, { label: 'Deaktivieren', run: list => active(list, false), when: list => list.some(tr => tr.dataset.active === '1') }],
+            actions: [{ label: 'Aktivieren', need: 'checks.edit.packageswitch', run: list => active(list, true), when: list => list.some(tr => tr.dataset.active !== '1') }, { label: 'Deaktivieren', need: 'checks.edit.packageswitch', run: list => active(list, false), when: list => list.some(tr => tr.dataset.active === '1') }],
         });
         bastionFresh.each(body, 'tr[data-id]', tr => tr.prepend(bulk.cell(tr.dataset.id, tr.dataset.name, tr)));
     }
@@ -52,8 +53,8 @@
         const item = window.bastionMenu.item, I = C.Icons;
         window.bastionMenu(e.clientX, e.clientY, tr.dataset.name, [
             item('open', I.box, 'Öffnen') + item('tab', 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5', 'In neuem Tab öffnen') + window.bastionFavorite.item('package', tr.dataset.id),
-            canEdit ? item('copy', I.copy, 'Duplizieren') + item('template', 'M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z', 'Als Vorlage speichern') + item('active', 'M12 3v9M6.500 6.500a8 8 0 1 0 11 0', tr.dataset.active === '1' ? 'Deaktivieren' : 'Aktivieren') : '',
-            canEdit ? item('delete', I.trash, 'Löschen', '', 'danger') : '',
+            (may('packages') ? item('copy', I.copy, 'Duplizieren') + item('template', 'M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z', 'Als Vorlage speichern') : '') + (may('packageswitch') ? item('active', 'M12 3v9M6.500 6.500a8 8 0 1 0 11 0', tr.dataset.active === '1' ? 'Deaktivieren' : 'Aktivieren') : ''),
+            may('packagedelete') ? item('delete', I.trash, 'Löschen', '', 'danger') : '',
         ], act => act === 'favorite' ? window.bastionFavorite.toggle('package', tr.dataset.id) : actions[act](tr));
     });
 

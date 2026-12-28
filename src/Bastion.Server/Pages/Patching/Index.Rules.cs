@@ -26,18 +26,18 @@ public sealed partial class IndexModel
         var access = await userAccess.GetAsync(ct);
         var names = access.HasAny(Permissions.AssignmentsView);
         var targets = await AssignmentTargets.LoadAsync(db, ct);
-        var visible = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.UpdatesView).Select(a => a.Id).ToListAsync(ct);
+        var visible = await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.UpdatesViewRules).Select(a => a.Id).ToListAsync(ct);
         var book = patching.Book;
         var policies = await db.PatchPolicies.AsNoTracking().OrderBy(p => p.Name).ToListAsync(ct);
         return new JsonResult(new
         {
-            ok = true, manage = access.HasGlobal(Permissions.PatchingManage),
+            ok = true, manage = access.HasGlobal(Permissions.PatchingManagePolicies),
             rows = policies.Select(p =>
             {
                 var approvals = PatchRules.Approvals(p);
                 return new
                 {
-                    p.Id, name = new Raw(p.Name), p.Enabled, p.Priority, p.Mode, pausedUntil = Ms(p.PausedUntilUtc), p.Office, p.Schedule, times = p.Times.Order().Select(MaintenanceWindows.TimeText), p.Missed, p.AtBoot, p.Repeat, p.Days, day = p.MonthDay, week = p.MonthWeek, p.Restart, p.Postpone, p.Asks, p.AskEvery, warnings = p.Warnings.OrderDescending(),
+                    p.Id, name = new Raw(p.Name), p.Enabled, p.Priority, p.Mode, pausedUntil = Ms(p.PausedUntilUtc), p.Office, p.Schedule, times = p.Times.Order().Select(MaintenanceWindows.TimeText), p.Missed, p.AtBoot, p.Every, p.FromBoot, p.Repeat, p.Days, day = p.MonthDay, week = p.MonthWeek, p.Restart, p.Postpone, p.Asks, p.AskEvery, warnings = p.Warnings.OrderDescending(),
                     approvals = PatchRules.Severities.Select(s => new { severity = s.Key, action = approvals[s.Key].Action, days = approvals[s.Key].Days }),
                     assignments = p.Rules.Select(r => targets.Find(t => t.Id == r)).Select((t, i) => new { id = p.Rules[i], name = new Raw(!names ? "" : t?.Name ?? Texts.Say("Gelöschte Zuweisung")), href = names ? t?.Href : null, active = t?.Active == true }),
                     devices = visible.Count(d => book.Winner(d)?.Policy.Id == p.Id), beaten = visible.Count(d => book.Hits.GetValueOrDefault(d)?.Any(h => h.Policy.Id == p.Id) == true && book.Winner(d)?.Policy.Id != p.Id),
@@ -62,7 +62,9 @@ public sealed partial class IndexModel
     /// <param name="pausedUntil">Nur mit pause: Zeitpunkt mit Zeitzone, ab dem die Richtlinie von selbst wieder installiert. „none“ = ohne Ende.</param>
     /// <param name="critical">Was mit Updates dieses Schweregrads passiert: allow, manual oder ignore.</param>
     /// <param name="criticalDays">Verzögerung in Tagen. -1 = so wie in der Kategorie.</param>
-    /// <param name="schedule">now oder timed.</param>
+    /// <param name="schedule">now, timed oder every.</param>
+    /// <param name="every">Nur mit every: Abstand in Minuten, ab 15.</param>
+    /// <param name="fromBoot">Nur mit every: Der Abstand zählt ab dem Start des Geräts.</param>
     /// <param name="times">Bis zu vier Uhrzeiten in Ortszeit des Geräts, mit Komma getrennt.</param>
     /// <param name="missed">War das Gerät zur Uhrzeit aus: skip = nicht nachholen, day = am selben Tag, next = bis zum nächsten Termin.</param>
     /// <param name="atBoot">Installiert zusätzlich nach jedem Neustart des Geräts.</param>
@@ -71,9 +73,9 @@ public sealed partial class IndexModel
     /// <param name="warnings">Nur mit ask: Minuten vor dem erzwungenen Neustart, zu denen der Benutzer gewarnt wird, mit Komma getrennt.</param>
     /// <param name="week">Monatlich an einem Wochentag: 1 bis 4 = der wievielte, 5 = der letzte, 0 = am <paramref name="day"/>.</param>
     public async Task<IActionResult> OnPostSavePolicyAsync(Guid? policy, string? name, bool? enabled, string? assignments, int? priority, string? mode, string? pausedUntil, string? critical, int? criticalDays, string? important, int? importantDays, string? moderate, int? moderateDays,
-        string? low, int? lowDays, string? other, int? otherDays, bool? office, string? schedule, string? times, string? missed, bool? atBoot, string? repeat, int? days, int? day, int? week, string? restart, bool? postpone, int? asks, int? askEvery, string? warnings, CancellationToken ct)
+        string? low, int? lowDays, string? other, int? otherDays, bool? office, string? schedule, string? times, int? every, bool? fromBoot, string? missed, bool? atBoot, string? repeat, int? days, int? day, int? week, string? restart, bool? postpone, int? asks, int? askEvery, string? warnings, CancellationToken ct)
     {
-        if (!await ManagesAsync(ct)) return Denied();
+        if (!await MayAsync(Permissions.PatchingManagePolicies, ct)) return Denied(Permissions.PatchingManagePolicies);
         PatchPolicyEntity? p;
         if (policy is null) p = PatchRules.Fresh();
         else if ((p = await db.PatchPolicies.FirstOrDefaultAsync(x => x.Id == policy, ct)) is null) return Answer(false, NoPolicy);
@@ -93,6 +95,7 @@ public sealed partial class IndexModel
         }
         if (p.PausedUntilUtc <= time.GetUtcNow()) return Answer(false, "Das Ende der Pause muss in der Zukunft liegen.");
         (p.Schedule, p.Times, p.Missed, p.AtBoot, p.Repeat, p.Days, p.MonthDay, p.MonthWeek) = (schedule ?? p.Schedule, times is null ? p.Times : Clock(times)!, missed ?? p.Missed, atBoot ?? p.AtBoot, repeat ?? p.Repeat, days ?? p.Days, day ?? p.MonthDay, week ?? p.MonthWeek);
+        (p.Every, p.FromBoot) = (every ?? p.Every, fromBoot ?? p.FromBoot);
         (p.Restart, p.Postpone, p.Asks, p.AskEvery) = (restart ?? p.Restart, postpone ?? p.Postpone, asks ?? p.Asks, askEvery ?? p.AskEvery);
         var approvals = PatchRules.Approvals(p);
         foreach (var (key, action, delay) in new[] { (PatchRules.Critical, critical, criticalDays), ("important", important, importantDays), ("moderate", moderate, moderateDays), ("low", low, lowDays), (PatchRules.Other, other, otherDays) })
@@ -126,7 +129,7 @@ public sealed partial class IndexModel
 
     public async Task<IActionResult> OnPostTogglePolicyAsync(Guid policy, bool? on, CancellationToken ct)
     {
-        if (!await ManagesAsync(ct)) return Denied();
+        if (!await MayAsync(Permissions.PatchingManagePolicies, ct)) return Denied(Permissions.PatchingManagePolicies);
         if (await db.PatchPolicies.FirstOrDefaultAsync(x => x.Id == policy, ct) is not { } p) return Answer(false, NoPolicy);
         (p.Enabled, p.UpdatedUtc, p.UpdatedBy) = (on ?? !p.Enabled, time.GetUtcNow(), By);
         await db.SaveChangesAsync(ct);
@@ -137,7 +140,7 @@ public sealed partial class IndexModel
 
     public async Task<IActionResult> OnPostDeletePolicyAsync(Guid policy, CancellationToken ct)
     {
-        if (!await ManagesAsync(ct)) return Denied();
+        if (!await MayAsync(Permissions.PatchingManagePolicies, ct)) return Denied(Permissions.PatchingManagePolicies);
         if (await db.PatchPolicies.FirstOrDefaultAsync(x => x.Id == policy, ct) is not { } p) return Answer(false, NoPolicy);
         db.PatchPolicies.Remove(p);
         await db.SaveChangesAsync(ct);
@@ -157,7 +160,7 @@ public sealed partial class IndexModel
     public async Task<IActionResult> OnGetBlocksAsync(CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        var (names, manage) = (access.HasAny(Permissions.AssignmentsView), access.HasGlobal(Permissions.PatchingManage));
+        var (names, manage) = (access.HasAny(Permissions.AssignmentsView), access.HasGlobal(Permissions.PatchingManageBlocks));
         var customers = await db.Customers.AsNoTracking().OrderBy(c => c.Name).Select(c => new { c.Id, c.Name }).ToListAsync(ct);
         var targets = await AssignmentTargets.LoadAsync(db, ct);
         var devices = await VisibleAsync(access, null, ct);
@@ -166,7 +169,7 @@ public sealed partial class IndexModel
         return new JsonResult(new
         {
             ok = true, manage,
-            rows = (await db.PatchBlocks.AsNoTracking().OrderBy(b => b.Name).ToListAsync(ct)).Where(b => b.CustomerId is null || access.Has(Permissions.UpdatesView, b.CustomerId)).Select(b => new
+            rows = (await db.PatchBlocks.AsNoTracking().OrderBy(b => b.Name).ToListAsync(ct)).Where(b => b.CustomerId is null || access.Has(Permissions.UpdatesViewRules, b.CustomerId)).Select(b => new
             {
                 b.Id, name = new Raw(b.Name), b.Criterion, value = new Raw(b.Value), text = b.Criterion == "category" ? $"Kategorie: {SaidCategory(b.Value)}" : CriterionText(b), b.Effect, effectText = PatchRules.Label(PatchRules.Effects, b.Effect), customerId = b.CustomerId, assignmentId = b.RuleId,
                 scope = b.CustomerId is not null ? "customer" : b.RuleId is not null ? "assignment" : "global", scopeText = b.CustomerId is not null ? "Kunde" : b.RuleId is not null ? "Zuweisung" : "Global",
@@ -186,7 +189,7 @@ public sealed partial class IndexModel
     /// <param name="effect">block = sperren, manual = nur von Hand, allow = sofort erlauben.</param>
     public async Task<IActionResult> OnPostSaveBlockAsync(Guid? block, string? name, string? criterion, string? value, string? scope, Guid? target, string? effect, string? comment, bool? active, CancellationToken ct)
     {
-        if (!await ManagesAsync(ct)) return Denied();
+        if (!await MayAsync(Permissions.PatchingManageBlocks, ct)) return Denied(Permissions.PatchingManageBlocks);
         PatchBlockEntity? b;
         if (block is null) b = new() { Id = Guid.CreateVersion7(), CreatedUtc = time.GetUtcNow(), CreatedBy = By };
         else if ((b = await db.PatchBlocks.FirstOrDefaultAsync(x => x.Id == block, ct)) is null) return Answer(false, NoBlock);
@@ -220,7 +223,7 @@ public sealed partial class IndexModel
 
     public async Task<IActionResult> OnPostToggleBlockAsync(Guid block, bool? on, CancellationToken ct)
     {
-        if (!await ManagesAsync(ct)) return Denied();
+        if (!await MayAsync(Permissions.PatchingManageBlocks, ct)) return Denied(Permissions.PatchingManageBlocks);
         if (await db.PatchBlocks.FirstOrDefaultAsync(x => x.Id == block, ct) is not { } b) return Answer(false, NoBlock);
         b.Active = on ?? !b.Active;
         await db.SaveChangesAsync(ct);
@@ -231,7 +234,7 @@ public sealed partial class IndexModel
 
     public async Task<IActionResult> OnPostDeleteBlockAsync(Guid block, CancellationToken ct)
     {
-        if (!await ManagesAsync(ct)) return Denied();
+        if (!await MayAsync(Permissions.PatchingManageBlocks, ct)) return Denied(Permissions.PatchingManageBlocks);
         if (await db.PatchBlocks.FirstOrDefaultAsync(x => x.Id == block, ct) is not { } b) return Answer(false, NoBlock);
         db.PatchBlocks.Remove(b);
         await db.SaveChangesAsync(ct);

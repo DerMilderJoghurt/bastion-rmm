@@ -65,7 +65,7 @@ public class HomeAssistantTests
     public void Logs_need_their_own_right_and_apps_the_one_for_services()
     {
         Assert.All([SystemAreas.HomeAssistantSystem, SystemAreas.HomeAssistantApps], a => Assert.Equal(["log"], SystemOps.Allowed(a, p => p == Permissions.EventsView)));
-        Assert.Equal(["start", "stop", "restart"], SystemOps.Allowed(SystemAreas.HomeAssistantApps, p => p == Permissions.ServicesControl));
+        Assert.Equal(["start", "stop", "restart"], SystemOps.Allowed(SystemAreas.HomeAssistantApps, p => p is Permissions.ServicesControlStart or Permissions.ServicesControlStop or Permissions.ServicesControlRestart));
     }
 
     /// <summary>Für die Apps gibt es keine Liste mit Schwachstellen. Der Name „Alpine“ aus dem Container darf nicht dazu führen, dass verglichen wird.</summary>

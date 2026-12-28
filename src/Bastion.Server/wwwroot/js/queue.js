@@ -39,7 +39,7 @@
             const b = el('button', 'button secondary small', 'Zurücknehmen');
             b.type = 'button';
             b.addEventListener('click', () => cancel(r, b));
-            act.append(b);
+            act.append(window.bastionNeed('devices.view.unqueue', b));
         }
         return el('tr', null, el('td', null, el('span', 'sw-name', r.action), r.details && el('span', 'muted fine queue-details', r.details)), el('td', null, r.user), el('td', 'muted', time(r.at)),
             el('td', 'muted', r.state === 'waiting' ? time(r.expires) : '–'), el('td', null, el('span', `status ${cls}`, text)),
@@ -51,7 +51,7 @@
         let answer;
         try {
             const res = await fetch(`${base}?handler=QueueCancel`, { method: 'POST', headers: { RequestVerificationToken: token }, body: new URLSearchParams({ entry: r.id }) });
-            answer = res.ok ? await res.json() : { ok: false, message: res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
+            answer = res.ok ? await res.json() : { ok: false, message: res.status === 403 ? window.bastionDenied() : `Fehler ${res.status}` };
         } catch { answer = { ok: false, message: 'Bastion ist gerade nicht erreichbar.' }; }
         window.bastionToast(answer.message, answer.ok ? 'ok' : 'error');
         button.disabled = false;

@@ -115,7 +115,7 @@ public sealed class AiCommandService(BastionDbContext db, UserAccess userAccess,
     }
 
     // ---- Ausführen ----
-    public async Task<IQueryable<AgentEntity>> DevicesAsync(CancellationToken ct, string permission = Permissions.CommandsRun)
+    public async Task<IQueryable<AgentEntity>> DevicesAsync(CancellationToken ct, string permission = Permissions.CommandsView)
         => UserAccess.FilterDevices(db.Agents.AsNoTracking().Where(a => a.RemovalRequestedUtc == null), await userAccess.GetAsync(ct), permission);
 
     private async Task<(AgentEntity? Agent, string? Problem)> DeviceAsync(Guid id, string permission, CancellationToken ct)
@@ -131,7 +131,7 @@ public sealed class AiCommandService(BastionDbContext db, UserAccess userAccess,
     public async Task<(ScriptOrder? Order, string? Problem)> CommandAsync(Guid device, Guid command, CancellationToken ct)
     {
         if (await Visible.AsNoTracking().FirstOrDefaultAsync(c => c.Id == command, ct) is not { } c) return (null, Unknown);
-        var (agent, problem) = await DeviceAsync(device, Permissions.CommandsRun, ct);
+        var (agent, problem) = await DeviceAsync(device, Permissions.CommandsRunStart, ct);
         if (agent is null) return (null, problem);
         return For(c, agent.OsPlatform) is var (shell, script) ? (new(agent, c.Id, c.Name, shell, script, c.Changes, c.Seconds), null) : (null, $"„{c.Name}“ hat kein Skript für das Betriebssystem dieses Geräts.");
     }

@@ -11,7 +11,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Pages.Audit;
 
 /// <summary>Reiter „Zeiten“ (ab 0.70.3): wie lange Fernwartung, Terminal, Dateibrowser und andere Werkzeuge offen waren.</summary>
-[RequirePermission(Permissions.AuditView, global: true)]
+[RequirePermission(Permissions.AuditViewTimes, global: true)]
+[HandlerPermission(Permissions.AuditViewExport, "Export")]
 public sealed class TimesModel(BastionDbContext db, UserAccess access) : AuditPage(db, access)
 {
     [BindProperty(SupportsGet = true, Name = "type")] public string[] TypeFilter { get; set; } = [];
@@ -65,11 +66,12 @@ public sealed class TimesModel(BastionDbContext db, UserAccess access) : AuditPa
         Sum = TimeSpan.FromSeconds(await query.Where(w => !w.Unknown).SumAsync(w => ((w.EndUtc ?? Now) - w.StartUtc).TotalSeconds, ct));
         PageNo = Math.Clamp(PageNo, 1, Pages);
         Rows = await Ordered(query).Skip((PageNo - 1) * Per).Take(Per).ToListAsync(ct);
+        var rights = await Access.GetAsync(ct);
         var ids = Rows.Where(w => w.AgentId is not null).Select(w => w.AgentId!.Value).Distinct().ToList();
-        _alive = [.. await Db.Agents.Where(a => ids.Contains(a.Id)).Select(a => a.Id).ToListAsync(ct)];
+        if (rights.HasAny(Permissions.DevicesView)) _alive = [.. await Db.Agents.Where(a => ids.Contains(a.Id)).Select(a => a.Id).ToListAsync(ct)];
         ids = Rows.SelectMany(w => new[] { w.CustomerId, w.UserId }).OfType<Guid>().Distinct().ToList();
-        _alive.UnionWith(await Db.Customers.Where(c => ids.Contains(c.Id)).Select(c => c.Id).ToListAsync(ct));
-        _alive.UnionWith(await Db.Users.Where(u => ids.Contains(u.Id)).Select(u => u.Id).ToListAsync(ct));
+        if (rights.HasAny(Permissions.CustomersView)) _alive.UnionWith(await Db.Customers.Where(c => ids.Contains(c.Id)).Select(c => c.Id).ToListAsync(ct));
+        if (rights.HasAny(Permissions.UsersView)) _alive.UnionWith(await Db.Users.Where(u => ids.Contains(u.Id)).Select(u => u.Id).ToListAsync(ct));
         await LoadChoicesAsync(Db.WorkTimes.Select(w => w.UserName).Where(n => n != ""), u => u.WorkViewsJson, ct);
     }
 

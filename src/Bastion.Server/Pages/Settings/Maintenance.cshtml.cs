@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Reiter „Wartung“ (ab 0.75.0): Bastion sichern, zurückspielen, nach Updates suchen, aktualisieren und neu starten.</summary>
-[RequirePermission(Permissions.SystemMaintain, global: true)]
+[RequirePermission(Permissions.SystemMaintainView, global: true)]
 public sealed class MaintenanceModel(BastionDbContext db, BackupService backups, UpdateChecks checks, UpdateService updates, UpkeepFolders folders, DemoMode demo, TimeProvider time) : PageModel
 {
     public IReadOnlyList<StoredBackup> Backups { get; private set; } = [];

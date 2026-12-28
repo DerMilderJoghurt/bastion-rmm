@@ -32,7 +32,7 @@ public sealed class IndexModel(UserAccess userAccess, BastionDbContext db, Audit
             .Select(t => new Row(t.Id, t.TokenPrefix.Length > 0 ? t.TokenPrefix + "…" : "bit_…", t.Site!.Customer?.Name ?? "", t.Site.Name,
                 Bastion.Server.Customers.InstallTokens.OsName(t.Os), t.CreatedUtc, t.ExpiresUtc, Bastion.Server.Customers.InstallTokens.IsUnlimited(t.ExpiresUtc),
                 t.Enrollments, t.MaxEnrollments, Bastion.Server.Customers.InstallTokens.Status(t, now), t.CreatedBy, t.Note,
-                access.Has(Permissions.TokensRenew, t.Site.CustomerId)))
+                access.Has(Permissions.TokensRenewRevoke, t.Site.CustomerId)))
             .ToList();
     }
 
@@ -45,7 +45,7 @@ public sealed class IndexModel(UserAccess userAccess, BastionDbContext db, Audit
         var entity = await db.Sites.AsNoTracking().Include(s => s.Customer).FirstOrDefaultAsync(s => s.Id == site, ct);
         if (entity is null) return NotFound();
         var access = await userAccess.GetAsync(ct);
-        if (!access.Has(Permissions.TokensView, entity.CustomerId)) return Forbid();
+        if (!access.Has(Permissions.TokensViewCreate, entity.CustomerId)) return Forbid();
 
         var (token, record) = await installTokens.CreateAsync(site, os, days.Value, User.Identity?.Name ?? "unbekannt", ct, uses, note);
         await audit.WriteAsync("install.token", $"{entity.Customer?.Name} · {entity.Name}", Bastion.Server.Customers.InstallTokens.Describe(os, days.Value, uses ?? 0), ct);
@@ -100,7 +100,7 @@ public sealed class IndexModel(UserAccess userAccess, BastionDbContext db, Audit
         var now = time.GetUtcNow();
         var tokens = await db.InstallTokens.Include(t => t.Site).ThenInclude(s => s!.Customer)
             .Where(t => ids.Contains(t.Id)).ToListAsync(ct);
-        var allowed = tokens.Where(t => access.Has(Permissions.TokensRenew, t.Site!.CustomerId)).ToList();
+        var allowed = tokens.Where(t => access.Has(Permissions.TokensRenewRevoke, t.Site!.CustomerId)).ToList();
         var done = 0;
         foreach (var t in allowed)
         {
@@ -127,7 +127,7 @@ public sealed class IndexModel(UserAccess userAccess, BastionDbContext db, Audit
         var access = await userAccess.GetAsync(ct);
         var now = time.GetUtcNow();
         var all = await db.InstallTokens.Include(t => t.Site).ToListAsync(ct);
-        var invalid = all.Where(t => Bastion.Server.Customers.InstallTokens.Status(t, now) != "active" && access.Has(Permissions.TokensRenew, t.Site!.CustomerId)).ToList();
+        var invalid = all.Where(t => Bastion.Server.Customers.InstallTokens.Status(t, now) != "active" && access.Has(Permissions.TokensRenewRevoke, t.Site!.CustomerId)).ToList();
         db.InstallTokens.RemoveRange(invalid);
         await db.SaveChangesAsync(ct);
         if (invalid.Count > 0) await audit.WriteAsync("install.token.purge", "", $"{invalid.Count} ungültige Tokens entfernt", ct);
@@ -140,7 +140,7 @@ public sealed class IndexModel(UserAccess userAccess, BastionDbContext db, Audit
         var token = await db.InstallTokens.Include(t => t.Site).ThenInclude(s => s!.Customer).FirstOrDefaultAsync(t => t.Id == id, ct);
         if (token is null) return (null, "");
         var access = await userAccess.GetAsync(ct);
-        if (!access.Has(Permissions.TokensRenew, token.Site!.CustomerId)) return (null, "");
+        if (!access.Has(Permissions.TokensRenewRevoke, token.Site!.CustomerId)) return (null, "");
         return (token, $"{token.Site.Customer?.Name} · {token.Site.Name}");
     }
 }

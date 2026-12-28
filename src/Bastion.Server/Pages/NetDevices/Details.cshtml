@@ -19,7 +19,7 @@
     Microsoft.AspNetCore.Html.IHtmlContent Ico(string path) => new Microsoft.AspNetCore.Html.HtmlString($"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{path}\" /></svg>");
     const string Globe = "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18", Shield = "M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6z", Cross = "M6 6l12 12M18 6L6 18";
     var features = router?.Features;
-    bool Can(string action) => Model.CanControl && features?.Actions.Contains(action) == true;
+    bool Can(string action) => Model.CanControl && Model.MayRouter(action) && features?.Actions.Contains(action) == true;
     // Knopf, der den Router steuert (network-page.js). Mit ask fragt er vorher nach.
     Microsoft.AspNetCore.Html.IHtmlContent Act(string label, object args, string? ask = null, string css = "button secondary small", bool danger = false)
     {
@@ -33,8 +33,8 @@
     }
     var others = string.Join(", ", new[] { d.Ping && Model.PingEvery is null ? "Ping" : null, d.Snmp ? $"SNMP v{d.SnmpVersion}" : null, d.Tr064 ? "TR-064" : null }.Where(x => x is not null));
     var facts = Model.Data?.Ssh;
-    var refresh = (d.Snmp || d.Ssh || d.Rest) && d.AutoRefresh ? $"alle {d.RefreshMinutes} Minuten" : d.Tr064 && !d.Snmp ? "alle 15 Minuten" : "aus";
-    var checks = string.Join(" · ", new[] { Model.PingEvery is { } every ? $"Ping {Texts.Say(every)}" : null, others.Length > 0 ? Texts.Say($"{others} jede Minute") : null, d.Ssh ? "SSH" : null, d.Rest ? "REST" : null }.Where(x => x is not null));
+    var refresh = (d.Snmp || d.Ssh || d.Rest || d.Vmware) && d.AutoRefresh ? $"alle {d.RefreshMinutes} Minuten" : d.Tr064 && !d.Snmp ? "alle 15 Minuten" : "aus";
+    var checks = string.Join(" · ", new[] { Model.PingEvery is { } every ? $"Ping {Texts.Say(every)}" : null, others.Length > 0 ? Texts.Say($"{others} jede Minute") : null, d.Ssh ? "SSH" : null, d.Rest ? "REST" : null, d.Vmware ? "VMware" : null }.Where(x => x is not null));
 }
 @if (TempData["Message"] is string done) { <div class="notice info" data-toast="ok" data-toast-title="@d.Name">@done</div> }
 @if (TempData["ActionError"] is string problem) { <div class="notice error-box" data-toast="error" data-toast-title="@d.Name">@problem</div> }
@@ -64,13 +64,14 @@
             </details>
         }
         @if (Model.IsMikroTik) { <a class="button secondary" href="/network-devices/@d.Id/mikrotik">@Ico("M3 13h18v7H3zM7 16.5h.01M11 16.5h.01M12 13V9M8.5 6.5a5 5 0 0 1 7 0M6 4a9 9 0 0 1 12 0") MikroTik</a> }
-        <button type="button" class="button secondary" data-net-refresh>@Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5") Jetzt aktualisieren</button>
+        @if (d.Vmware) { <a class="button secondary" data-need="@Permissions.SrvVmwareView" href="/network-devices/@d.Id/vmware">@Ico("M4 14h16v6H4zM8 17h.01M4 4h6v6H4zM14 4h6v6h-6z") VMware</a> }
+        <button type="button" class="button secondary" data-need="@Permissions.DevicesViewNetrefresh" data-net-refresh>@Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5") Jetzt aktualisieren</button>
         @if (Model.CanEdit || Model.CanRemove || Model.CanMibs || Model.CanMaintenance)
         {
             <details class="menu">
                 <summary class="button secondary icon-only" aria-label="Weitere Aktionen" data-tip="Weitere Aktionen">@Ico("M5 12h.01M12 12h.01M19 12h.01")</summary>
                 <div class="menu-list right">
-                    @if (Model.CanEdit) { <button type="button" class="menu-item" data-network-device="@Texts.JsonExact(new { id = d.Id })">@Ico("M4 20h4L19 9l-4-4L4 16z") Bearbeiten</button> }
+                    @if (Model.CanData) { <button type="button" class="menu-item" data-network-device="@Texts.JsonExact(new { id = d.Id })">@Ico("M4 20h4L19 9l-4-4L4 16z") Bearbeiten</button> }
                     @if (Model.RemoteDialog is not null) { <button type="button" class="menu-item" data-open-dialog="remote-dialog">@Ico("M3 4h18v12H3zM8 20h8M12 16v4M8.5 10l2.5 2.5 4.5-4.5") Fernwartung einstellen</button> }
                     @if (Model.CanMaintenance) { <button type="button" class="menu-item" data-maint-new="network:@d.Id">@Ico("M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z") Wartungsmodus setzen …</button> }
                     @if (Model.CanMibs) { <button type="button" class="menu-item" data-mib-upload>@Ico("M12 16V4M7 9l5-5 5 5M5 20h14") MIB hochladen</button> }
@@ -100,19 +101,19 @@
     }
     else if (Model.NewCertificate is { } newCertificate)
     {
-        <div class="notice error-box"><strong>Anderes Zertifikat.</strong> Der Router weist sich über REST anders aus als bisher, darum meldet sich Bastion dort nicht mehr an. Nach einem Werksreset oder einem neuen Zertifikat ist das normal. Sonst könnte jemand das Kennwort abfangen.
-            <span class="ssh-keys">Bisher <span class="mono">@d.RestCertificate</span><br />Jetzt <span class="mono">@newCertificate</span></span>
-            @if (Model.CanEdit) { <form method="post" asp-page-handler="Certificate" asp-route-id="@d.Id" data-confirm-title="Neues Zertifikat annehmen?" data-confirm-ok="Annehmen" data-confirm="Bastion meldet sich danach wieder über REST an. Nimm es nur an, wenn du weißt, warum es sich geändert hat."><input type="hidden" name="certificate" value="@newCertificate" /><button class="button secondary small">Neues Zertifikat annehmen</button></form> }
+        <div class="notice error-box"><strong>Anderes Zertifikat.</strong> Das Gerät weist sich anders aus als bisher, darum meldet sich Bastion dort nicht mehr an. Nach einem Werksreset oder einem neuen Zertifikat ist das normal. Sonst könnte jemand das Kennwort abfangen.
+            <span class="ssh-keys">Bisher <span class="mono">@(d.Vmware ? d.VmwareCertificate : d.RestCertificate)</span><br />Jetzt <span class="mono">@newCertificate</span></span>
+            @if (Model.CanEdit) { <form method="post" asp-page-handler="Certificate" asp-route-id="@d.Id" data-confirm-title="Neues Zertifikat annehmen?" data-confirm-ok="Annehmen" data-confirm="Bastion meldet sich danach wieder an. Nimm es nur an, wenn du weißt, warum es sich geändert hat."><input type="hidden" name="certificate" value="@newCertificate" /><button class="button secondary small">Neues Zertifikat annehmen</button></form> }
         </div>
     }
     else if (d.Problem is not null) { <div class="notice warn-box"><strong>Letzte Abfrage:</strong> @d.Problem</div> }
 </div>
 
 @if (Model.CanChecks) { <partial name="_Checks" model='new Bastion.Server.Checks.ChecksPanel(link.Href, Model.ChecksJson, Model.CanEditChecks, Network: true)' /> }
-<partial name="_MaintenanceList" model='($"network:{d.Id}", Model.CanMaintenance)' />
+@if (Model.CanSeeMaintenance) { <partial name="_MaintenanceList" model='($"network:{d.Id}", Model.CanMaintenance)' /> }
 <div class="device-grid">
     <div class="device-main">
-        @if (d.Snmp || d.Ssh || d.Rest || system is not null)
+        @if (d.Snmp || d.Ssh || d.Rest || d.Vmware || system is not null)
         {
             <section class="card block">
                 <div class="block-head"><h2 class="block-title"><span class="block-icon">@Ico("M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01")</span>Systeminformationen</h2></div>
@@ -293,12 +294,12 @@
                 </table></div></div>
             </section>
         }
-        @if (!d.Snmp && !d.Tr064 && !d.Ssh && !d.Rest)
+        @if (!d.Snmp && !d.Tr064 && !d.Ssh && !d.Rest && !d.Vmware)
         {
-            <section class="card block"><p class="muted net-hint">Mehr als die Erreichbarkeit zeigt Bastion mit SNMP (Switch, NAS, Drucker), SSH (Router, Firewall, Switch, NAS) oder TR-064 (FRITZ!Box). @(Model.CanEdit ? "Einschalten kannst du das unter „Bearbeiten“." : "")</p></section>
+            <section class="card block"><p class="muted net-hint">Mehr als die Erreichbarkeit zeigt Bastion mit SNMP (Switch, NAS, Drucker), SSH (Router, Firewall, Switch, NAS), TR-064 (FRITZ!Box) oder VMware (ESXi, vCenter). @(Model.CanData ? "Einschalten kannst du das unter „Bearbeiten“." : "")</p></section>
         }
         <partial name="_CustomFields" model="Model.Fields" />
-        <partial name="_Links" model='new Bastion.Server.Customers.WebLinks.View(d.Id, Model.Links, Model.CanEdit, "Noch keine Verknüpfungen für dieses Gerät.")' />
+        <partial name="_Links" model='new Bastion.Server.Customers.WebLinks.View(d.Id, Model.Links, Model.CanLinks, "Noch keine Verknüpfungen für dieses Gerät.")' />
     </div>
 
     <div class="device-side">
@@ -325,7 +326,7 @@
                 <dt>Prüfung</dt><dd>@(checks.Length > 0 ? checks : "aus")</dd>
                 <dt>Ping</dt><dd>@(d.PingMs is { } ms ? NetworkDeviceFormat.Ms(ms) : "–")</dd>
                 <dt>Letzte Antwort</dt><dd>@Local(d.LastSeenUtc)</dd>
-                @if (d.Snmp || d.Tr064 || d.Ssh || d.Rest)
+                @if (d.Snmp || d.Tr064 || d.Ssh || d.Rest || d.Vmware)
                 {
                     <dt>Automatisch aktualisieren</dt><dd>@refresh</dd>
                     @if (d.Snmp) { <dt>Walk-Grenze</dt><dd>@Bastion.Server.Numbers.De(d.SnmpWalkMax) OIDs@(d.SnmpWalkVendor ? ", mit Hersteller-OIDs" : ", ohne Hersteller-OIDs")</dd> }
@@ -339,11 +340,11 @@
             <div class="tags">
                 @foreach (var tag in d.Tags)
                 {
-                    if (!Model.CanEdit) { <span class="tag tag-chip" data-tag-name="@tag">@Data(tag)</span> continue; }
+                    if (!Model.CanTags) { <span class="tag tag-chip" data-tag-name="@tag">@Data(tag)</span> continue; }
                     <form method="post" asp-page-handler="RemoveTag" data-ask="Tag „@tag“ entfernen?"><input type="hidden" name="tag" value="@tag" /><button type="button" class="tag tag-chip" data-tag-menu data-tag-name="@tag" aria-haspopup="dialog" aria-expanded="false">@Data(tag)</button></form>
                 }
             </div>
-            @if (Model.CanEdit && d.Tags.Count < Bastion.Server.Pages.Devices.DetailsModel.MaxTags)
+            @if (Model.CanTags && d.Tags.Count < Bastion.Server.Pages.Devices.DetailsModel.MaxTags)
             {
                 <form method="post" asp-page-handler="AddTag" class="tag-add"><input name="tag" maxlength="200" placeholder="Tag eingeben, Enter zum Hinzufügen" autocomplete="off" /></form>
                 <p class="muted fine">Mehrere Tags mit Komma trennen.</p>
@@ -353,9 +354,9 @@
         </section>
         <section class="card tile">
             <div class="tile-head"><h2 class="with-icon">@Ico("M5 4h10l4 4v12H5zM14 4v5h5M8 13h8M8 17h5") Notizen</h2>
-                @if (Model.CanEdit) { <button type="button" class="icon-button" title="Notizen bearbeiten" aria-label="Notizen bearbeiten" data-edit-notes>@Ico("M4 20h4L19 9l-4-4L4 16z")</button> }</div>
+                @if (Model.CanNotes) { <button type="button" class="icon-button" title="Notizen bearbeiten" aria-label="Notizen bearbeiten" data-edit-notes>@Ico("M4 20h4L19 9l-4-4L4 16z")</button> }</div>
             <div data-notes-view>
-                @if (string.IsNullOrWhiteSpace(d.Notes)) { <p class="muted"><em>Keine Notizen.@(Model.CanEdit ? " Mit dem Stift eintragen." : "")</em></p> }
+                @if (string.IsNullOrWhiteSpace(d.Notes)) { <p class="muted"><em>Keine Notizen.@(Model.CanNotes ? " Mit dem Stift eintragen." : "")</em></p> }
                 else { <p class="notes">@Data(d.Notes)</p> }
             </div>
             <form method="post" asp-page-handler="Notes" class="form" data-draft="notizen" data-notes-form hidden>

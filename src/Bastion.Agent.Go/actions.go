@@ -23,6 +23,7 @@ import (
 	"bastion-agent/feature"
 	"bastion-agent/logs"
 	"bastion-agent/tool"
+	"bastion-agent/unix/parts"
 )
 
 const (
@@ -53,6 +54,17 @@ func actionKinds() []string {
 	return slices.Compact(kinds)
 }
 
+// outputLimit: So viele Zeichen darf die Antwort auf einen Auftrag haben.
+func outputLimit(kind string) int {
+	switch kind {
+	case "log", "opn.config", "sys.list":
+		return maxLogOutput
+	case "sw.list", "vuln.scan", "net.ssh", "net.rest", "net.flow", "opn.read", "opn.call", "apps.catalog":
+		return maxListOutput
+	}
+	return maxOutput
+}
+
 func (a *agent) runAction(r feature.Request) (result feature.Result) {
 	begun := time.Now()
 	defer func() {
@@ -60,14 +72,8 @@ func (a *agent) runAction(r feature.Request) (result feature.Result) {
 			logs.Error("Auftrag", "%s: %v", r.Kind, p)
 			result = feature.Failed("Der Auftrag ist gescheitert.")
 		}
-		limit := maxOutput
-		switch r.Kind {
-		case "log", "opn.config", "sys.list":
-			limit = maxLogOutput
-		case "sw.list", "vuln.scan", "net.ssh", "net.rest", "net.flow", "opn.read", "opn.call":
-			limit = maxListOutput
-		}
-		if result.Output != nil && len(*result.Output) > limit {
+		if result.Output != nil && len(*result.Output) > outputLimit(r.Kind) {
+			logs.Warn("Auftrag", "%s: Die Antwort hat %d Zeichen, erlaubt sind %d", r.Kind, len(*result.Output), outputLimit(r.Kind))
 			result = feature.Failed("Die Antwort ist zu groß.")
 		}
 		how := "erledigt"
@@ -451,10 +457,12 @@ func childrenOf(pid int) []int {
 func systemAction(kind string) feature.Result {
 	result := map[string]json.RawMessage{}
 	var last error
+	var partial []string
 	for _, area := range areas() {
 		if kind != "" && area.kind != kind {
 			continue
 		}
+		parts.Forget(area.kind) // live heißt frisch, nicht aus dem Zwischenspeicher
 		text, err := area.json()
 		if err != nil {
 			last = err
@@ -464,6 +472,9 @@ func systemAction(kind string) feature.Result {
 		} else if text != "" { // gepackt
 			result[area.kind], _ = json.Marshal(text)
 		}
+		if err != nil && result[area.kind] != nil {
+			partial = append(partial, area.kind)
+		}
 	}
 	if len(result) == 0 {
 		if last != nil {
@@ -471,7 +482,9 @@ func systemAction(kind string) feature.Result {
 		}
 		return feature.Failed("Das gibt es auf diesem Gerät nicht.")
 	}
-	return feature.Answer("", result)
+	answer := feature.Answer("", result)
+	answer.Partial = partial
+	return answer
 }
 
 // ---- Ordner zur Auswahl ----

@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 namespace Bastion.Server.Pages.Settings;
 
 /// <summary>„Sprache &amp; Zeit“: Standardsprache, Schreibweise des Datums und Sprachdateien (ab 0.73.0), dazu die Zeitzonen (ab 0.97.0).</summary>
-[RequirePermission(Permissions.SettingsManage, global: true), RequestSizeLimit(LanguageStore.MaxFile + 65536)]
+[RequirePermission(Permissions.SettingsLanguageView, global: true, Change = Permissions.SettingsLanguage), RequestSizeLimit(LanguageStore.MaxFile + 65536)]
 public sealed class LanguageModel(BastionDbContext db, LanguageStore store, AuditLog audit) : PageModel
 {
     public LanguageStore Store => store;

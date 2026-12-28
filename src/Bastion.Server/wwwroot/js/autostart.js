@@ -4,7 +4,7 @@
     const root = document.querySelector('[data-autostart]');
     if (!root) return;
     const base = root.dataset.base, view = root.dataset.view;
-    const canAct = root.dataset.canAct === '1', canEdit = root.dataset.canEdit === '1';
+    const canAct = root.dataset.canAct === '1', canEdit = root.dataset.canEdit === '1', canRun = window.bastionMay('autostart.manage.run'), canDelete = window.bastionMay('autostart.edit.delete');
     const token = root.querySelector('input[name="__RequestVerificationToken"]').value;
     const $ = name => root.querySelector(`[data-as-${name}]`);
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
@@ -24,7 +24,7 @@
     async function load(refresh = false) {
         try {
             const res = await fetch(`${base}?handler=Autostart${refresh ? '&refresh=1' : ''}`, { headers: { Accept: 'application/json' } });
-            if (!res.ok) throw new Error(res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}`);
+            if (!res.ok) throw new Error(res.status === 403 ? window.bastionDenied() : `Fehler ${res.status}`);
             const r = await res.json();
             if (!stand.show(r)) return;
             state = r.data;
@@ -38,7 +38,7 @@
         let r;
         try {
             const res = await fetch(`${base}?handler=Autostart`, { method: 'POST', headers: { Accept: 'application/json', RequestVerificationToken: token }, body: new URLSearchParams(params) });
-            r = res.ok ? await res.json() : { ok: false, message: res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
+            r = res.ok ? await res.json() : { ok: false, message: res.status === 403 ? window.bastionDenied() : `Fehler ${res.status}` };
         } catch { r = { ok: false, message: 'Bastion ist gerade nicht erreichbar.' }; }
         working = false;
         await load(!r.ok && !stand.offline);
@@ -48,7 +48,7 @@
     const ready = () => !working, usable = () => canAct && ready();
 
     // Der Kopf wird bei jedem Zeichnen neu gebaut, die Auswahlspalte bleibt dieselbe.
-    const selHead = canEdit ? $('head').querySelector('.sel') : null;
+    const selHead = canEdit && canDelete ? $('head').querySelector('.sel') : null;
     const bulk = selHead && window.bastionBulk($('head').closest('table'), {
         one: view === 'task' ? 'Aufgabe' : 'Eintrag', many: view === 'task' ? 'Aufgaben' : 'Einträge',
         text: list => [view === 'task' ? 'Die Aufgaben werden am Gerät entfernt und laufen nicht mehr.' : 'Die Einträge werden am Gerät entfernt und starten nicht mehr mit. Die Programme selbst bleiben installiert.',
@@ -113,9 +113,9 @@
             b.addEventListener('click', run);
             act.append(b);
         };
-        if (canAct && i.canRun) button('Starten', 'M8 5v14l11-7z', () => run(i), '', !!i.running);
+        if (canRun && i.canRun) button('Starten', 'M8 5v14l11-7z', () => run(i), '', !!i.running);
         if (dialog && i.canEdit) button('Bearbeiten', 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', () => edit(i), '', stand.offline);
-        if (canEdit && i.canDelete) button('Löschen', 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', () => remove(i), 'danger');
+        if (canEdit && canDelete && i.canDelete) button('Löschen', 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', () => remove(i), 'danger');
         tr.append(act);
         return tr;
     }
@@ -169,7 +169,7 @@
         let r;
         try {
             const res = await fetch(`${base}?handler=TaskPlan&entry=${encodeURIComponent(i.id)}`, { headers: { Accept: 'application/json' } });
-            r = res.ok ? await res.json() : { ok: false, message: res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
+            r = res.ok ? await res.json() : { ok: false, message: res.status === 403 ? window.bastionDenied() : `Fehler ${res.status}` };
         } catch { r = { ok: false, message: 'Bastion ist gerade nicht erreichbar.' }; }
         working = false;
         await load();

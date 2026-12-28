@@ -29,6 +29,7 @@ public abstract class DeviceToolPage(BastionDbContext db, UserAccess userAccess,
         if (!access.Has(Permissions.DevicesView, agent.Site?.CustomerId)) return NotFound();
         if (!access.Has(permission, agent.Site?.CustomerId)) return Forbid();
         Device = agent;
+        ViewData[RightsView.Customer] = agent.Site?.CustomerId;
         return await Gate.RefuseAsync(this, agent, permission, ct);
     }
 

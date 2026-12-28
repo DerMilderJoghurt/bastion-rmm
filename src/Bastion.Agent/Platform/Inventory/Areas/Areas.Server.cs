@@ -266,7 +266,7 @@ internal static partial class Areas
                   elseif ($null -ne $days) { add @{ title = 'Remotedesktop, Kulanzzeit'; kind = $mode; state = $(if ($days -gt 0) { "Noch $days Tage" } else { 'Abgelaufen' }); tone = $(if ($days -lt 14) { 'bad' } else { 'warn' }); until = $(if ($days -gt 0) { ms (Get-Date).AddDays($days) }) } }
                 }
                 if (Get-Service TermServLicensing -ErrorAction SilentlyContinue) {
-                  Get-WmiObject Win32_TSLicenseKeyPack -ErrorAction SilentlyContinue | Where-Object { $_.KeyPackType -notin 0, 1, 4 -or $_.TotalLicenses -lt 100000 -and $_.KeyPackType -ne 4 } | ForEach-Object {
+                  Get-WmiObject Win32_TSLicenseKeyPack -ErrorAction SilentlyContinue | Where-Object { $_.KeyPackType -notin 4, 6 -and $_.TotalLicenses -lt 4294967295 } | ForEach-Object {
                     $until = $null; try { $until = [System.Management.ManagementDateTimeConverter]::ToDateTime($_.ExpirationDate) } catch { }
                     $left = if ($until -and $until.Year -lt 2036) { [int]($until - (Get-Date)).TotalDays } else { $null }
                     $full = $_.TotalLicenses -gt 0 -and $_.IssuedLicenses -ge $_.TotalLicenses

@@ -342,7 +342,7 @@ func (m *macPanel) create() bool {
 	if m.window != 0 {
 		return true
 	}
-	frame := nsRect{Size: nsSize{1000, 780}}
+	frame := nsRect{Size: nsSize{panelStart, 780}}
 	const style = 1 | 2 | 4 | 8 // Titel, Schließen, Ablegen, Größe
 	m.window = objc.Send[objc.ID](class("NSWindow").Send(sel("alloc")), sel("initWithContentRect:styleMask:backing:defer:"), frame, uint(style), uint(2), false)
 	if m.window == 0 {

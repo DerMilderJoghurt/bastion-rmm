@@ -1,0 +1,28 @@
+@model (Bastion.Server.Pages.Devices.DetailsModel Owner, Bastion.Shared.Contracts.ServerService Service)
+@inherits TextView<TModel>
+@{
+    var (device, service) = Model;
+}
+@* Ein Dienst im Reiter „Serverrollen“. Alles darin baut js/server-service.js aus der Beschreibung in ServerServices. *@
+<div class="service-pane" data-service="@service.Key" data-id="@device.Device.Id" data-name="@device.Device.Hostname" data-computer="@(device.Device.SystemHostname ?? device.Device.Hostname)" data-platform="@device.Device.OsPlatform" data-online="@(device.Online ? "1" : "0")" data-can-system="@device.SystemRights">
+    @Html.AntiForgeryToken()
+    <script type="application/json" data-service-def>@Html.Raw(await device.ServiceJsonAsync(service))</script>
+    <div class="sv-head">
+        <span class="sv-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@device.OpenRole!.Role.Icon" /></svg></span>
+        <h2 data-live-title>@service.Title</h2>
+        <span data-service-state></span>
+        <span class="muted sv-os">@device.Device.OsDescription</span>
+        <span class="remote-spacer"></span>
+        <span class="status" data-live-state>Lade …</span>
+        <span class="sv-tools" data-service-tools></span>
+        <button type="button" class="button secondary small" data-live-refresh disabled="@(!device.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg> Live abfragen</button>
+    </div>
+    <div class="sv-bar-row">
+        <select class="select" data-service-instance aria-label="Instanz" hidden></select>
+        <nav class="tabs sv-tabs" aria-label="@service.Title" data-service-tabs></nav>
+    </div>
+    <div class="sv-body" data-service-body></div>
+</div>
+<script src="~/js/folder-picker.js" asp-append-version="true"></script>
+<script src="~/js/area-actions.js" asp-append-version="true"></script>
+<script src="~/js/server-service.js" asp-append-version="true"></script>

@@ -25,9 +25,9 @@
         }
         @if (!Model.ReadOnly)
         {
-            <button type="button" class="button secondary" data-files-mkdir data-in-folder>Neuer Ordner</button>
-            <label class="button secondary @(Model.Folders ? "" : "off")" data-in-folder data-tip="@(Model.FoldersHint ?? "Mit allen Unterordnern. Leere Unterordner kommen nur mit, wenn du den Ordner in die Liste ziehst.")">Ordner hochladen<input type="file" webkitdirectory multiple hidden data-files-upload-folder disabled="@(!Model.Folders)" /></label>
-            <label class="button" data-in-folder data-tip="Oder Dateien und Ordner einfach in die Liste ziehen">Hochladen<input type="file" multiple hidden data-files-upload /></label>
+            <button type="button" class="button secondary" data-need="@Permissions.FilesEditFolders" data-files-mkdir data-in-folder>Neuer Ordner</button>
+            <label data-need="@Permissions.FilesEditUpload" class="button secondary @(Model.Folders ? "" : "off")" data-in-folder data-tip="@(Model.FoldersHint ?? "Mit allen Unterordnern. Leere Unterordner kommen nur mit, wenn du den Ordner in die Liste ziehst.")">Ordner hochladen<input type="file" webkitdirectory multiple hidden data-files-upload-folder disabled="@(!Model.Folders)" /></label>
+            <label data-need="@Permissions.FilesEditUpload" class="button" data-in-folder data-tip="Oder Dateien und Ordner einfach in die Liste ziehen">Hochladen<input type="file" multiple hidden data-files-upload /></label>
         }
         <button type="button" class="icon-button" data-files-tab data-tip="In eigenem Tab öffnen. Dort startet eine neue Verbindung im selben Ordner." aria-label="In eigenem Tab öffnen" hidden>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
@@ -47,7 +47,7 @@
                 <input class="mono" data-files-path placeholder="Laufwerke" spellcheck="false" aria-label="Pfad" />
                 <input type="search" data-files-filter data-in-folder placeholder="Filtern" aria-label="Filtern" />
                 <button type="button" class="icon-button" data-hidden-eye data-in-folder></button>
-                <button type="button" class="button secondary small" data-files-analyze data-in-folder>
+                <button type="button" class="button secondary small" data-need="@Permissions.FilesViewSpace" data-files-analyze data-in-folder>
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9h-9zM15 3.5A9 9 0 0 1 20.5 9H15z" /></svg>
                     Analyse
                 </button>
@@ -65,22 +65,22 @@
                     <h2>Laufwerke</h2>
                     @if (!Model.ReadOnly && Model.Account is null)
                     {
-                        <span data-tip="@Model.StorageHint"><button type="button" class="button secondary small" data-files-cleanup-open disabled="@(!Model.Storage)">Aufräumen</button></span>
+                        <span data-tip="@Model.StorageHint"><button type="button" class="button secondary small" data-need="@Permissions.FilesEditDelete" data-files-cleanup-open disabled="@(!Model.Storage)">Aufräumen</button></span>
                     }
                 </div>
                 <div class="files-drives" data-files-drives></div>
             </div>
             <div class="files-selbar" data-files-selbar>
                 <strong data-sel-count></strong>
-                <button type="button" class="link-button" data-sel="download">Herunterladen</button>
+                <button type="button" class="link-button" data-need="@Permissions.FilesViewDownload" data-sel="download">Herunterladen</button>
                 @if (!Model.ReadOnly)
                 {
-                    <button type="button" class="link-button" data-sel="copy">Kopieren</button>
-                    <button type="button" class="link-button" data-sel="cut">Ausschneiden</button>
-                    <button type="button" class="link-button" data-sel="copyto">Kopieren nach …</button>
-                    <button type="button" class="link-button" data-sel="moveto">Verschieben nach …</button>
-                    <button type="button" class="link-button" data-sel="zip">Als ZIP packen</button>
-                    <button type="button" class="link-button danger" data-sel="delete">Löschen</button>
+                    <button type="button" class="link-button" data-need="@Permissions.FilesEditFolders" data-sel="copy">Kopieren</button>
+                    <button type="button" class="link-button" data-need="@Permissions.FilesEditFolders" data-sel="cut">Ausschneiden</button>
+                    <button type="button" class="link-button" data-need="@Permissions.FilesEditFolders" data-sel="copyto">Kopieren nach …</button>
+                    <button type="button" class="link-button" data-need="@Permissions.FilesEditFolders" data-sel="moveto">Verschieben nach …</button>
+                    <button type="button" class="link-button" data-need="@Permissions.FilesEditFolders" data-sel="zip">Als ZIP packen</button>
+                    <button type="button" class="link-button danger" data-need="@Permissions.FilesEditDelete" data-sel="delete">Löschen</button>
                 }
                 <span class="remote-spacer"></span>
                 <button type="button" class="link-button" data-sel="clear">Auswahl aufheben</button>

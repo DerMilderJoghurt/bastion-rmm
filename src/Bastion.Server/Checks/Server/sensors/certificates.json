@@ -1,0 +1,86 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "certificates",
+  "name": "Zertifikate",
+  "version": "1.0.0",
+  "minServer": "0.104.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Sicherheit",
+  "description": "Meldet Zertifikate auf dem Gerät, die bald ablaufen, schon abgelaufen sind oder sich nicht mehr selbst erneuern. Ab wann, steht auf der Seite „Zertifikate“ unter „Warnungen“.",
+  "icon": "M5 4h14v11H5zM8 8h8M8 11h5M14 15v6l2-1.5 2 1.5v-6",
+  "tags": [],
+  "intervalSeconds": 3600,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": false,
+  "fields": [],
+  "values": [
+    {
+      "key": "days",
+      "label": "Tage bis zum nächsten Ablauf",
+      "decimals": 0
+    },
+    {
+      "key": "count",
+      "label": "Zertifikate",
+      "decimals": 0
+    },
+    {
+      "key": "trouble",
+      "label": "Mit Problem",
+      "decimals": 0
+    }
+  ],
+  "limits": [],
+  "view": {
+    "title": "Tage bis zum nächsten Ablauf",
+    "main": "days",
+    "lines": [
+      {
+        "value": "days",
+        "label": "Tage"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Nächster Ablauf in Tagen",
+        "value": "days",
+        "of": "last"
+      },
+      {
+        "label": "Zertifikate",
+        "value": "count",
+        "of": "last"
+      },
+      {
+        "label": "Mit Problem",
+        "value": "trouble",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Zertifikate": "Certificates",
+      "Sicherheit": "Security",
+      "Meldet Zertifikate auf dem Gerät, die bald ablaufen, schon abgelaufen sind oder sich nicht mehr selbst erneuern. Ab wann, steht auf der Seite „Zertifikate“ unter „Warnungen“.": "Reports certificates on the device that expire soon, have already expired or no longer renew themselves. The limits are set on the “Certificates” page under “Warnings”.",
+      "Tage bis zum nächsten Ablauf": "Days until the next expiry",
+      "Mit Problem": "With a problem",
+      "Tage": "Days",
+      "Nächster Ablauf in Tagen": "Next expiry in days",
+      "Das Gerät hat noch keine Zertifikate gemeldet.": "The device has not reported any certificates yet.",
+      "Hier liegt kein Zertifikat, das jemand benutzt.": "There is no certificate here that anyone uses.",
+      "{0}: Erneuerung gescheitert, {1}": "{0}: renewal failed, {1}",
+      "seit {0} Tagen abgelaufen": "expired {0} days ago",
+      "seit heute abgelaufen": "expired today",
+      "läuft heute ab": "expires today",
+      "läuft morgen ab": "expires tomorrow",
+      "läuft in {0} Tagen ab": "expires in {0} days",
+      "1 Zertifikat, alles in Ordnung": "1 certificate, all fine",
+      "{0} Zertifikate, alles in Ordnung": "{0} certificates, all fine"
+    }
+  }
+}

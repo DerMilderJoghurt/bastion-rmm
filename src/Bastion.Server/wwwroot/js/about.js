@@ -28,7 +28,7 @@
         if (e.reason) fact('Grund', e.reason);
         const more = e.detail && el('details', null, el('summary', null, 'Technische Angaben'), el('pre', 'ab-pre', e.detail));
         if (more) more.open = true;
-        const drop = button('Löschen', 'secondary danger-text', () => { d.close(); row.querySelector('form[data-bulk-name] button')?.click(); });
+        const drop = window.bastionNeed('errors.view.delete', button('Löschen', 'secondary danger-text', () => { d.close(); row.querySelector('form[data-bulk-name] button')?.click(); }));
         const title = el('h2', null, e.title), body = el('div', 'modal-body', el('div', 'modal-head', title, iconButton(Close, 'Schließen', () => d.close())), el('p', null, e.text),
             el('div', 'notice info', el('strong', null, 'Was du tun kannst:'), ` ${e.advice}`), el('dl', 'ab-kv', ...facts), more,
             el('div', 'modal-actions', drop, button('Angaben kopieren', 'secondary', () => copy(report(e))), button('Schließen', '', () => d.close())));

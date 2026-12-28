@@ -13,7 +13,7 @@
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
 <div class="page-head set-head">
     <div><h1>Chat</h1><p>Schreiben mit den Benutzern am Gerät. Alles läuft über den Agent, ohne fremden Dienst.</p></div>
-    <div class="head-actions" data-panel="regeln" hidden="@tabs.Closed("regeln")"><button type="button" class="button" data-rule-new><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Eigene Regel</button></div>
+    <div class="head-actions" data-panel="regeln" hidden="@tabs.Closed("regeln")"><button type="button" class="button" data-need="@Permissions.SettingsChat" data-rule-new><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Eigene Regel</button></div>
     <nav class="tabs" data-set-tabs aria-label="Chat">
         <a href="/settings/chat" data-tab="standard" class="@tabs.Active("standard")">Standard</a>
         <a href="/settings/chat?tab=regeln" data-tab="regeln" class="@tabs.Active("regeln")">Eigene Regeln @if (Model.Rows.Count > 0) {<em>@Model.Rows.Count</em>}</a>

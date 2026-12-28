@@ -25,7 +25,7 @@
         let r;
         try { r = await fetch(`${base}?handler=${handler}`, { method: 'POST', headers: { RequestVerificationToken: token(), ...(json ? { 'Content-Type': 'application/json' } : {}) }, body: json ? JSON.stringify(body) : body }); }
         catch { return bad('Bastion ist nicht erreichbar.'); }
-        if (!r.ok || r.redirected) return bad(r.status === 403 ? 'Dafür fehlt dir das Recht.' : `Fehler ${r.status}`);
+        if (!r.ok || r.redirected) return bad(r.status === 403 ? window.bastionDenied() : `Fehler ${r.status}`);
         return r.json();
     };
     /** Lädt eine Datei über ein Formular, damit der Browser sie speichert. */

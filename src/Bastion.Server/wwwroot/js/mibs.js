@@ -94,6 +94,7 @@
         dialog.showModal();
     }
     bastionFresh.each('tr[data-module]', tr => {
+        tr.dataset.rowDetails = '';
         tr.addEventListener('click', e => { if (!e.target.closest('button, a, input, label, .sel') && !String(getSelection())) show(tr.dataset.module); });
         tr.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target === tr) show(tr.dataset.module); });
     });
@@ -148,12 +149,12 @@
         });
         text.focus();
     }
-    list.addEventListener('click', e => { const b = e.target.closest('[data-mib-category]'); if (b) category([b.closest('tr')]); });
+    list.addEventListener('click', e => { const b = e.target.closest('[data-mib-category]'); if (b && window.bastionMay('settings.mibs')) category([b.closest('tr')]); });
     // bulk.js und dom.js stehen am Ende der Seite.
     addEventListener('DOMContentLoaded', () => {
-        const bulk = window.bastionBulk(list, {
+        const bulk = window.bastionBulk(list, { need: 'settings.mibs',
             one: 'MIB', many: 'MIBs', text: 'Werte daraus stehen danach wieder nur als Nummer da.', reload: true, remove: tr => post('Delete', [['module', tr.dataset.module]]),
-            actions: [{ label: 'Kategorie ändern', run: category }],
+            actions: [{ label: 'Kategorie ändern', need: 'settings.mibs', run: category }],
         });
         for (const tr of mibs) tr.querySelector('.sel').replaceChildren(...bulk.cell(tr.dataset.module, tr.dataset.module, tr).childNodes);
     });

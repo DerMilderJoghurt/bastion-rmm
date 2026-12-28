@@ -100,7 +100,7 @@
             }
             <span class="av-days"><select name="days" aria-label="Wartezeit nach der Freigabe" data-av-days data-duration="days" data-min="1" data-max="@AgentStage.MaxDays" data-value="@stage.Days">@Options(stage.Days)</select></span>
             <span class="av-times" data-av-times><span class="muted">von</span><input type="time" name="from" value="@stage.From" aria-label="Frühestens um" /><span class="muted">bis</span><input type="time" name="to" value="@stage.To" aria-label="Spätestens um" /></span>
-            @if (others) { <span class="av-stage-gap"></span> } else { <button type="button" class="icon-button danger" data-av-stage-del aria-label="Zeile entfernen">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"))</button> }
+            @if (others) { <span class="av-stage-gap"></span> } else { <button type="button" class="icon-button danger" data-need="@Permissions.AgentsReleasePlan" data-av-stage-del aria-label="Zeile entfernen">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"))</button> }
         </div>
     }
 }
@@ -113,7 +113,7 @@
             @foreach (var s in Model.Stages) { await StageLine(s.Stage, false); }
         </div>
         <div class="av-stage-add">
-            <button type="button" class="button secondary small" data-av-stage-add disabled="@(Model.Rules.Count == 0)">@Html.Raw(Ico("M12 5v14M5 12h14")) Zuweisung hinzufügen</button>
+            <button type="button" class="button secondary small" data-need="@Permissions.AgentsReleasePlan" data-av-stage-add disabled="@(Model.Rules.Count == 0)">@Html.Raw(Ico("M12 5v14M5 12h14")) Zuweisung hinzufügen</button>
             <span class="muted fine">@words.Pick <a href="/assignments">Zu den Zuweisungen</a></span>
         </div>
         @{ await StageLine(Model.Order.Others ?? new(), true); }

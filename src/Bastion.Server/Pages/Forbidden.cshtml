@@ -1,11 +1,14 @@
 @page "/forbidden"
 @{
     ViewData["Title"] = "Keine Berechtigung";
+    // Aus RightsView.DenyAsync, von außen kommt hier nur an, was es als Recht wirklich gibt.
+    var right = Permissions.IsKnown(Request.Query["right"].ToString()) ? Permissions.LabelOf(Request.Query["right"].ToString()) : null;
 }
 <div class="page-head">
     <h1>Keine Berechtigung</h1>
 </div>
-<section class="card">
+<section class="panel">
     <p>Für diese Seite oder Aktion fehlt dir ein Recht. Wende dich an einen Administrator, wenn du sie brauchst.</p>
+    @if (right is not null) { <p>Gebraucht wird das Recht <strong>@right</strong>.</p> }
     <p><a href="/">Zur Startseite</a> · <a href="/account">Mein Konto</a></p>
 </section>

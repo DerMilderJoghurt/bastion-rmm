@@ -18,8 +18,8 @@
     <div class="head-actions">
         @if (Model.CanManage)
         {
-            <button type="button" class="button secondary" data-ac-templates>@Html.Raw(Ico("M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z")) Vorlagen</button>
-            <button type="button" class="button" data-ac-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neuer KI-Befehl</button>
+            <button type="button" class="button secondary" data-need="@Permissions.CommandsManageEdit" data-ac-templates>@Html.Raw(Ico("M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z")) Vorlagen</button>
+            <button type="button" class="button" data-need="@Permissions.CommandsManageEdit" data-ac-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neuer KI-Befehl</button>
         }
     </div>
 </div>
@@ -48,15 +48,15 @@
                     <td class="host" data-value="@c.Name"><button type="button" class="link-button ac-name" data-ac-act="open"><span class="asg-row-icon">@Html.Raw(Ico(Spark))</span>@Data(c.Name)</button>@if (c.Description.Length > 0) { <small class="muted cp-about">@Data(c.Description)</small> }</td>
                     <td data-value="@string.Join(", ", c.Platforms.Select(p => p.Label))">@foreach (var (key, label) in c.Platforms) { <span class="badge ac-os" data-os="@key">@label</span> }</td>
                     <td data-value="@(c.Changes ? "Ändert etwas" : "Nur lesen")"><span class="badge @(c.Changes ? "warn" : "ok")">@(c.Changes ? "Ändert etwas" : "Nur lesen")</span></td>
-                    <td data-value="@(c.AiAllowed ? "Freigegeben" : "Gesperrt")"><label class="asg-switch small"><input type="checkbox" role="switch" data-ac-ai checked="@c.AiAllowed" disabled="@(!Model.CanManage)" aria-label="KI-Freigabe ein- oder ausschalten" /><span class="asg-switch-track"></span></label></td>
+                    <td data-value="@(c.AiAllowed ? "Freigegeben" : "Gesperrt")"><label class="asg-switch small"><input type="checkbox" role="switch" data-lock="@Permissions.CommandsManageShare" data-ac-ai checked="@c.AiAllowed" disabled="@(!Model.CanManage)" aria-label="KI-Freigabe ein- oder ausschalten" /><span class="asg-switch-track"></span></label></td>
                     <td class="nowrap" data-value="@c.UpdatedUtc.ToUnixTimeSeconds()">@c.UpdatedUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")<small class="muted block">@Data(c.UpdatedBy)</small></td>
                     <td class="asg-actions">
                         @if (Model.CanManage)
                         {
                             <button type="button" class="icon-button" data-ac-act="open" data-tip="Bearbeiten" aria-label="Bearbeiten">@Html.Raw(Ico("M4 20h4L19 9l-4-4L4 16zM13 7l4 4"))</button>
-                            <button type="button" class="icon-button" data-ac-act="copy" data-tip="Duplizieren" aria-label="Duplizieren">@Html.Raw(Ico("M9 9h11v11H9zM5 15H4V4h11v1"))</button>
-                            <button type="button" class="icon-button" data-ac-act="template" data-tip="Als Vorlage speichern" aria-label="Als Vorlage speichern">@Html.Raw(Ico("M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z"))</button>
-                            <button type="button" class="icon-button danger" data-ac-act="delete" data-tip="Löschen" aria-label="Löschen">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"))</button>
+                            <button type="button" class="icon-button" data-need="@Permissions.CommandsManageEdit" data-ac-act="copy" data-tip="Duplizieren" aria-label="Duplizieren">@Html.Raw(Ico("M9 9h11v11H9zM5 15H4V4h11v1"))</button>
+                            <button type="button" class="icon-button" data-need="@Permissions.CommandsManageEdit" data-ac-act="template" data-tip="Als Vorlage speichern" aria-label="Als Vorlage speichern">@Html.Raw(Ico("M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z"))</button>
+                            <button type="button" class="icon-button danger" data-need="@Permissions.CommandsManageDelete" data-ac-act="delete" data-tip="Löschen" aria-label="Löschen">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"))</button>
                         }
                         else { <button type="button" class="icon-button" data-ac-act="open" data-tip="Ansehen" aria-label="Ansehen">@Html.Raw(Ico("M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"))</button> }
                     </td>
@@ -72,7 +72,7 @@
 <dialog class="modal wide ac-dialog" data-ac-edit>
     <form method="dialog" class="modal-body" autocomplete="off">
         <div class="modal-head"><h2 data-ac-title>Neuer KI-Befehl</h2></div>
-        <fieldset disabled="@(!Model.CanManage)">
+        <fieldset disabled="@(!Model.CanManage)" data-lock="@Permissions.CommandsManageEdit">
             <label class="field">Name <input type="text" name="name" maxlength="@Bastion.Server.Commands.AiCommandService.MaxName" required autocomplete="off" placeholder="zum Beispiel Freier Speicherplatz" /></label>
             <label class="field">Beschreibung <input type="text" name="description" maxlength="@Bastion.Server.Commands.AiCommandService.MaxDescription" autocomplete="off" placeholder="Wofür der Befehl gut ist. Danach sucht die KI ihn aus." /></label>
             <div class="ac-pair">
@@ -97,7 +97,7 @@
                 <div class="field" data-ac-release><span>KI-Freigabe</span><label class="asg-switch"><input type="checkbox" role="switch" name="aiAllowed" value="true" /><span class="asg-switch-track"></span><span>Die KI darf diesen Befehl sehen und ausführen</span></label></div>
             </div>
         </fieldset>
-        <div class="modal-actions"><button type="button" class="button secondary" data-close>@(Model.CanManage ? "Abbrechen" : "Schließen")</button>@if (Model.CanManage) { <button type="submit" class="button">Speichern</button> }</div>
+        <div class="modal-actions"><button type="button" class="button secondary" data-close>@(Model.CanManage ? "Abbrechen" : "Schließen")</button>@if (Model.CanManage) { <button type="submit" class="button" data-need="@Permissions.CommandsManageEdit">Speichern</button> }</div>
     </form>
 </dialog>
 @if (Model.CanManage)

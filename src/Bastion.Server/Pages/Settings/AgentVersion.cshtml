@@ -10,7 +10,7 @@
 <div class="page-head set-head"><div><h1>Agent-Version</h1><p>@(Model.Cards.Ordered ? "Neue Versionen gehen nach der Freigabe in der eingestellten Reihenfolge an alle Geräte." : "Neue Versionen gehen nach der Freigabe an alle Geräte.") Gibt es mehrere, gilt die höchste.</p></div>
     <div class="head-actions">
         <partial name="_UpdateCheck" model="Model.Cards" />
-        <button type="button" class="button" data-av-upload>@Html.Raw(Ico("M12 19V7M7 12l5-5 5 5M4 21h16")) Paket hochladen</button>
+        <button type="button" class="button" data-need="@Permissions.AgentsReleaseUpload" data-av-upload>@Html.Raw(Ico("M12 19V7M7 12l5-5 5 5M4 21h16")) Paket hochladen</button>
     </div>
     <partial name="_AgentTabs" model='"agent"' /></div>
 @if (!Model.AutoUpdate)

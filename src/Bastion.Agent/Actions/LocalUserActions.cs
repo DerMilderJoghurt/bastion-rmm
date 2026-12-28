@@ -107,7 +107,24 @@ public static partial class LocalUserActions
         ConvertTo-Json -InputObject @($list) -Compress
         """;
 
-    private const string WindowsAction = """
+    /// <summary>
+    /// New-LocalUser lässt an jedem neuen Konto „Kennwort nicht erforderlich“ stehen (UF_PASSWD_NOTREQD, 0x20), auch mit Kennwort. Damit dürfte es später ein leeres bekommen, an den
+    /// Kennwortregeln vorbei. Set-LocalUser ändert daran nichts, das geht nur über ADSI (ab 0.103.3).
+    /// </summary>
+    internal const string NeedsPassword = """
+        function Set-NeedsPassword($n) {
+            $a = [ADSI]"WinNT://./$n,user"
+            $flags = [int]$a.UserFlags.Value
+            if (-not ($flags -band 0x20)) { return }
+            $a.UserFlags = $flags -band (-bnot 0x20)
+            $a.SetInfo()
+            $a.RefreshCache()
+            if ([int]$a.UserFlags.Value -band 0x20) { throw 'Windows hat die Änderung nicht übernommen.' }
+        }
+
+        """;
+
+    private const string WindowsAction = NeedsPassword + """
         $name = $env:BASTION_ARG_NAME
         $adminGroup = Get-LocalGroup -SID 'S-1-5-32-544'
         function Set-MustChange($n) { $a = [ADSI]"WinNT://./$n,user"; $a.PasswordExpired = 1; $a.SetInfo() }
@@ -117,6 +134,8 @@ public static partial class LocalUserActions
                 $p = @{ Name = $name; Password = $pw }
                 if ($env:BASTION_ARG_FULLNAME) { $p.FullName = $env:BASTION_ARG_FULLNAME }
                 New-LocalUser @p | Out-Null
+                $loose = $null
+                try { Set-NeedsPassword $name } catch { $loose = $_.Exception.Message }
                 if ($env:BASTION_ARG_NEVEREXPIRES -eq '1') { Set-LocalUser -Name $name -PasswordNeverExpires $true }
                 elseif ($env:BASTION_ARG_MUSTCHANGE -eq '1') { Set-MustChange $name }
                 if ($env:BASTION_ARG_PICKED -eq '1') {
@@ -128,12 +147,16 @@ public static partial class LocalUserActions
                     Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $name -ErrorAction SilentlyContinue
                     if ($env:BASTION_ARG_ADMIN -eq '1') { Add-LocalGroupMember -Group $adminGroup -Member $name }
                 }
+                if ($loose) { throw "Der Benutzer ist angelegt, Windows erlaubt ihm aber weiter ein leeres Kennwort: $loose" }
             }
             'password' {
                 $pw = ConvertTo-SecureString $env:BASTION_ARG_PASSWORD -AsPlainText -Force
                 Set-LocalUser -Name $name -Password $pw
+                $loose = $null
+                try { Set-NeedsPassword $name } catch { $loose = $_.Exception.Message }
                 if ($env:BASTION_ARG_NEVEREXPIRES -eq '1') { Set-LocalUser -Name $name -PasswordNeverExpires $true }
                 elseif ($env:BASTION_ARG_MUSTCHANGE -eq '1') { Set-LocalUser -Name $name -PasswordNeverExpires $false; Set-MustChange $name }
+                if ($loose) { throw "Das Kennwort ist gesetzt, Windows erlaubt dem Benutzer aber weiter ein leeres: $loose" }
             }
             'delete' {
                 $u = Get-LocalUser -Name $name

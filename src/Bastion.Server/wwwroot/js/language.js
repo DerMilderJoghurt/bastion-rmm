@@ -20,8 +20,10 @@
         }
         for (const list of patterns.values()) list.sort((a, b) => b.letters - a.letters || b.key.length - a.key.length);
     };
+    /** Reicht ein eingesetzter Wert über das Ende eines Satzes? Gilt für den letzten Aufruf von match. */
+    let across = false;
     function match(text, depth) {
-        let best = null, hit = null;
+        let best = null, hit = null, wide = false;
         for (const w of new Set(text.match(word) ?? [])) {
             for (const p of patterns.get(w) ?? []) {
                 if (best && p.letters <= best.letters) break;
@@ -30,7 +32,7 @@
                 if (m) { best = p; hit = m; break; }
             }
         }
-        if (!best) return null;
+        if (!best) { across = false; return null; }
         const order = [...best.key.matchAll(slot)].map(m => m[1]);
         // „{0} und {1}“ passt auf fast alles: Da muss mindestens ein Wert eine Zahl oder ein bekannter Text sein.
         let half = false, sure = best.letters >= 5;
@@ -43,27 +45,33 @@
             sure ||= other !== hit[i] || /\d/.test(other) || words.has(other) || /^\S+\/\S+$/.test(other); // Zeitzone
             half ||= best.letters < 12 && other === hit[i] && hit[i].includes(' ') && sentence.test(hit[i]);
             half ||= best.letters < 12 && hit[i].includes(' · ');
+            wide ||= joints.test(hit[i]);
             return other;
         });
         // Lieber ganz deutsch als halb übersetzt.
+        across = wide;
         return half || !sure ? null : result;
     }
     // Zeilen, Angaben und Sätze hintereinander, jede für sich übersetzt.
     const joints = /(\n+| · |(?<=[.!?]) (?=[\p{Lu}„\d]))/u;
     function find(text, depth) {
-        const whole = words.get(text) ?? match(text, depth);
-        if (whole != null || depth > 3) return whole;
+        const fixed = words.get(text);
+        if (fixed != null) return fixed;
+        // Gleiche Regel wie TextPatterns.Find: Reicht ein Wert über mehrere Sätze, zuerst jeden Satz für sich versuchen.
+        const whole = match(text, depth);
+        if (whole != null && !across || depth > 3) return whole;
         const parts = text.split(joints);
         if (parts.length > 1) {
             let changed = false;
             for (let i = 0; i < parts.length; i += 2) {
                 const other = swap(parts[i], depth + 1);
-                if (other === parts[i] && other.includes(' ') && sentence.test(other)) return null;
+                if (other === parts[i] && other.includes(' ') && sentence.test(other)) return whole;
                 changed ||= other !== parts[i];
                 parts[i] = other;
             }
-            return changed ? parts.join('') : null;
+            return changed ? parts.join('') : whole;
         }
+        if (whole != null) return whole;
         const list = text.split(', ');
         return list.length > 1 && list.every(t => words.has(t)) ? list.map(t => words.get(t)).join(', ') : null;
     }

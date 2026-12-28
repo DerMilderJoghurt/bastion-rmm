@@ -9,17 +9,22 @@ Eigenes Remote Monitoring & Management: ein Agent für Windows (.NET), Linux und
 - Fernwartung im Browser (Windows, Linux mit Desktop, Mac), auf Wunsch mit Abfrage beim Benutzer, Shell, Dateibrowser, Ereignisanzeige, Registrierung, SSH, RDP und VPN zu Geräten und ihrem Netz, Netzwerkscan
 - Netzwerkgeräte ohne Agent wie Switches, NAS und Drucker über Ping, SNMP (auch mit eigenen MIBs), SSH und TR-064, überwacht von einem Gerät mit Agent
 - MikroTik-Router und OPNsense-Firewalls ansehen, einstellen, sichern und aktualisieren, auch viele zugleich
-- Überwachung mit Checks, Check-Paketen, Vorlagen und Alarmen, mit 22 Sensoren von Ping bis Serverhardware
+- Überwachung mit Checks, Check-Paketen, Vorlagen und Alarmen, mit 24 Sensoren von Ping bis Serverhardware
 - RustDesk als zweite Fernwartung, mit eigenem Server, wahlweise mit Abfrage beim Benutzer oder unbeaufsichtigt
 - System- und Software-Updates, Dienste, Freigaben, Drucker, Energie, BitLocker, Hyper-V, Terminalserver
+- Serverrollen mit Hinweisen in einfachen Worten: DHCP, DNS, Dateiserver mit DFS, Druckserver, WSUS, Zertifizierungsstelle, Failover-Cluster, Datenbanken, Exchange, Webserver und mehr
+- VMware ESXi und vCenter samt Alarmen, ohne Agent auf dem Host
 - Patchmanagement für Windows-Updates mit Richtlinien, Zeitplänen, Sperr-Regeln und Verlauf
+- Programmpakete über WinGet, Homebrew, APT und DNF verteilen und aktuell halten, mit Kiosk zum Selbstinstallieren
+- Eigene Pakete (MSI und EXE) hochladen, testen, freigeben und verteilen, gespeichert lokal, in S3 oder auf SMB, NFS, SFTP, FTPS und WebDAV
+- Jobs nach Zeitplan oder von Hand: neu starten, Dienste steuern, Befehle ausführen, deinstallieren, wecken, Nachrichten schicken und mehr
 - Schwachstellen (CVEs) erkennen und beheben, mit Prüfung am Gerät
 - Benutzer, Rollen, Rechte je Kunde, Zwei-Faktor-Anmeldung und ein Protokoll über alles
 - API mit Swagger für fast alles, was die Oberfläche kann
 - MCP-Server für KI-Assistenten wie Claude, Änderungen erst als Plan (einzelne auf Wunsch auch ohne)
 - KI-Befehle: freigegebene Skripte, die ein KI-Assistent auf dem Gerät ausführt, wenn er sonst nicht weiterkommt
 
-> **Stand:** Bastion ist jung und ändert sich schnell. Skripte, Jobs und das Patchmanagement für andere Quellen als Windows Update fehlen noch. Die Programme sind nicht mit einem Zertifikat von Microsoft oder Apple signiert, Windows und macOS warnen deshalb beim Installieren von Hand. Der Agent läuft mit vollen Rechten: Probiere ihn erst an Testgeräten aus.
+> **Stand:** Bastion ist jung und ändert sich schnell. Skripte und eigene Pakete fehlen noch. Die Programme sind nicht mit einem Zertifikat von Microsoft oder Apple signiert, Windows und macOS warnen deshalb beim Installieren von Hand. Der Agent läuft mit vollen Rechten: Probiere ihn erst an Testgeräten aus.
 
 ## Schnellstart
 
@@ -169,7 +174,7 @@ Klappt keine direkte Verbindung, läuft das Bild über den eigenen Server und be
 - **Offline**: Der Knopf „RustDesk“ bleibt aktiv, auch wenn der Agent nicht verbunden ist. So kommst du auf ein Gerät, dessen Agent nicht läuft.
 - **Alle IDs und Passwörter** stehen unter Inventar → „RustDesk“. Jedes Anzeigen und Kopieren eines Passworts kommt in den Activity Feed. Von einem vorhandenen RustDesk kennt Bastion nur das Passwort, das jemand eingetragen hat.
 - **Abschalten** global oder beim Kunden oder das Entfernen des Agents deinstalliert RustDesk nur, wenn Bastion es installiert hat. Nach dem Wiedereinschalten kommt es nicht von allein zurück. Bei einem übernommenen kommen die alten Einstellungen zurück und das Passwort von Bastion wird ungültig. Das alte Passwort lässt sich nicht wiederherstellen.
-- **Rechte**: `rustdesk.connect` zum Verbinden, `rustdesk.manage` für die Einstellung am Gerät, `rustdesk.passwords` für die Übersicht der Passwörter. Jede geöffnete Verbindung steht im Activity Feed. Wer sich unbeaufsichtigt verbinden darf, bekommt dabei das Passwort des Geräts und könnte es sich merken. Nach einem Personalwechsel deshalb „Neues Passwort erzeugen“.
+- **Rechte**: `rustdesk.connect` zum Verbinden, `rustdesk.manage.install`, `rustdesk.manage.access` und `rustdesk.manage.adopt` für die Einstellung am Gerät, `rustdesk.passwords` für die Übersicht der Passwörter. Jede geöffnete Verbindung steht im Activity Feed. Wer sich unbeaufsichtigt verbinden darf, bekommt dabei das Passwort des Geräts und könnte es sich merken. Nach einem Personalwechsel deshalb „Neues Passwort erzeugen“.
 - **Mac**: Bildschirmaufnahme und Bedienungshilfen muss jemand am Mac einmal selbst für RustDesk erlauben, das gibt macOS so vor.
 - **Linux**: nur mit grafischer Oberfläche und apt, dnf, yum oder zypper. Unter Wayland kann das System zusätzlich nach der Bildschirmfreigabe fragen.
 
@@ -194,7 +199,7 @@ Der Reiter „Firewall“ zeigt Zustand und Regeln (ab Agent 0.66.0): unter Wind
 
 - **Autostart und geplante Aufgaben** (Menü „Werkzeuge“, ab Agent 0.71.0): Programme, die mit dem System oder bei der Anmeldung starten, und geplante Aufgaben. Unter Windows Registrierung, Autostart-Ordner und Aufgabenplanung, unter Linux systemd-Timer, cron und der Autostart der Oberfläche, auf dem Mac LaunchAgents und LaunchDaemons (`Actions/Autostart`). Der Stand kommt mit jeder Inventarisierung. Ausschalten lässt sich immer rückgängig machen: Windows merkt sich den Zustand wie im Task-Manager, eine Cron-Zeile wird mit der Markierung `#bastion-aus#` auskommentiert.
   - Ab Agent 0.72.0 lassen sich Einträge löschen und Aufgaben anlegen und bearbeiten: in der Aufgabenplanung, als Timer von systemd (ohne systemd in cron) oder als LaunchDaemon (`Contracts/TaskPlan.cs`).
-  - Ansehen, Schalten und Bearbeiten sind drei Rechte. Eine Aufgabe kann jeden Befehl als SYSTEM oder root ausführen, das Recht zum Bearbeiten gehört also nur in vertraute Hände.
+  - Ansehen, Schalten, Starten, Bearbeiten und Löschen sind eigene Rechte. Eine Aufgabe kann jeden Befehl als SYSTEM oder root ausführen, das Recht zum Bearbeiten gehört also nur in vertraute Hände.
 - **Änderungen**: Bastion vergleicht jedes neue Inventar mit dem vorigen und hält fest, was sich an Software, Hardware, Benutzern, IP-Adressen und Betriebssystem geändert hat (`Agents/DeviceChanges.cs`). Die Zeit ist die des Inventars, nicht die der Änderung. Einträge bleiben ein Jahr. Software und Benutzer sieht nur, wer auch die Reiter dazu sehen darf.
 - **Lücken im Inventar**: Kurz nach dem Start und beim Herunterfahren antwortet manches am Gerät nicht. Ab Agent 0.80.1 meldet der Agent solche Bereiche als unvollständig (`Platform/Gaps.cs`) und fragt nach zehn Minuten noch einmal. Der Server behält so lange, was er schon weiß (`Agents/InventoryGaps.cs`).
 - **Speedtest** (Menü „Werkzeuge“, ab Agent 0.72.0): startet nur per Klick und läuft etwa 10 Sekunden je Richtung. „Mehrfach“ misst mit vier Verbindungen, was die Leitung insgesamt schafft, „Einzeln“ mit einer.
@@ -217,18 +222,65 @@ Mehrere Einträge laufen nacheinander, die Ausgabe erscheint sofort (`UpdateRuns
 
 ### Patchmanagement
 
-Ab 0.98.0 mit Agent ab 0.94.0, bisher nur für Windows-Updates. `Patching/PatchRules.cs` rechnet (Schweregrad, Freigabe, Termin, Neustart), `Patching/PatchService.cs` setzt es alle 20 Sekunden um.
+Für Windows-Updates ab 0.98.0 mit Agent ab 0.94.0, für Programmpakete siehe unten. `Patching/PatchRules.cs` rechnet (Schweregrad, Freigabe, Termin, Neustart), `Patching/PatchService.cs` setzt es alle 20 Sekunden um.
 
 - **Automatische Updates**: Gilt für ein Gerät eine aktive Richtlinie, setzt der Agent `NoAutoUpdate = 1` unter `HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU` und merkt sich den alten Wert (`Actions/WindowsAutomatic.cs`). Alle fünf Minuten sieht er nach und setzt ihn wieder, wenn ihn etwas geändert hat, auch ohne Verbindung (`Actions/AutomaticKeeper.cs`, ab Agent 0.94.1). Pausiert die Richtlinie („Windows-Updates pausieren“, auf Wunsch mit Ende), bleibt der Wert gesetzt, dann installiert niemand von selbst. Ohne aktive Richtlinie, mit „Windows macht es selbst“, wenn eine Richtlinie alles ignoriert, und beim Deinstallieren stellt er den alten Wert wieder her. Einen WSUS fasst er nie an. Setzt eine Gruppenrichtlinie den Wert anders, ändern ihn beide abwechselnd, das gehört dann in der Gruppenrichtlinie bereinigt. Wer am Gerät selbst in den Einstellungen nach Updates sucht, sieht dort weiter alle, auch in Bastion gesperrte, und kann sie auch installieren. Windows 11 tut das nach der Suche nicht von selbst, sondern erst nach einem Klick auf „Alle herunterladen und installieren“.
 - **Andere Microsoft-Produkte** (SQL Server, ältere Office-Versionen und Ähnliches): Mit aktiver Richtlinie meldet der Agent das Gerät bei Microsoft Update an, das entspricht „Updates für andere Microsoft-Produkte erhalten“ in den Einstellungen von Windows. Er prüft das stündlich und vor jeder Suche. Fällt die Richtlinie weg, bleibt es an, auch nach dem Deinstallieren. Geräte ohne Richtlinie und mit WSUS fasst er nicht an.
 - **Termine** gelten in der Ortszeit des Geräts. Eine Installation beginnt höchstens 30 Minuten nach der Uhrzeit, mit „Verpassten Zeitpunkt nachholen“ bis zum Ende des Tages oder bis zum nächsten Termin. Nachgeholt wird nur, wenn das Gerät zur Uhrzeit nicht verbunden war. War Bastion selbst aus, holt es den Termin bis zu einer Stunde lang nach.
 - **Beim Neustart installieren** läuft zusätzlich etwa fünf Minuten nach einem Neustart des Geräts. Damit nichts im Kreis läuft, versucht Bastion dasselbe Update so nur einmal in 24 Stunden und installiert höchstens dreimal am Tag nach einem Neustart. Der Schnellstart von Windows zählt nicht als Neustart. Dabei und beim Nachholen fährt Bastion ein Gerät nie herunter und startet es nur neu, wenn Windows es braucht (`PatchRules.Gentle`).
 - **Schweregrad**: Ab Werk gilt der von Microsoft (`MsrcSeverity`) für das einzelne Update. Viele Updates haben keinen, dann zählt der Standard der Kategorie (`PatchRules.DefaultSeverity`). Eine eigene Bewertung der Kategorie geht beidem vor.
-- **Neustart**: Defender-Signaturen lösen nie einen aus, und später als sechs Stunden nach dem Durchgang startet Bastion nichts mehr neu. Die Rückfrage beim Benutzer führt der Agent allein, auch ohne Verbindung (`Actions/UpdateRestarts.cs`). Das Fenster zeigt Bastion Connect ab 1.18.0, seit 1.18.1 mit der Uhrzeit am Knopf zum Verschieben (`restart.go`, im Agent `Interface/RestartQuestions.cs`). Fehlt es oder geht es nicht auf, fragt Windows selbst. Die Verzögerung zählt ab dem Erscheinen der Rückfrage, deshalb steht die Uhrzeit des erzwungenen Neustarts von Anfang an fest, auch wenn niemand antwortet. Davor kommen die Vorwarnungen der Richtlinie (`Warnings`, ab Werk 30, 15, 5 und 1 Minute). War das Gerät zum Termin im Ruhezustand, beginnt der Ablauf mit neuer Uhrzeit.
+- **Neustart**: Defender-Signaturen lösen nie einen aus, und später als sechs Stunden nach dem Durchgang startet Bastion nichts mehr neu. Die Rückfrage beim Benutzer führt der Agent allein, auch ohne Verbindung (`Actions/UpdateRestarts.cs`). Ohne „Programme zwangsweise schließen“ startet er sich in jeder Sitzung selbst mit `sign-out` und meldet sie mit ExitWindowsEx ohne Zwang ab (`Interface/SignOut.cs`, ab Agent 0.103.2), weil Windows Programme nur auf diesem Weg ablehnen lässt. Das Fenster zeigt Bastion Connect ab 1.18.0, seit 1.18.1 mit der Uhrzeit am Knopf zum Verschieben (`restart.go`, im Agent `Interface/RestartQuestions.cs`). Fehlt es oder geht es nicht auf, fragt Windows selbst. Die Verzögerung zählt ab dem Erscheinen der Rückfrage, deshalb steht die Uhrzeit des erzwungenen Neustarts von Anfang an fest, auch wenn niemand antwortet. Davor kommen die Vorwarnungen der Richtlinie (`Warnings`, ab Werk 30, 15, 5 und 1 Minute). War das Gerät zum Termin im Ruhezustand, beginnt der Ablauf mit neuer Uhrzeit.
 - **Steht wieder aus** (`again`): Meldet Windows ein Update als installiert und bietet es in der ersten Suche nach dem Neustart trotzdem wieder an, trägt Bastion das in der History nach (`PatchService.OfferedAgain`). Es zählen nur Durchgänge der letzten acht Tage und Suchen vom ersten Tag nach dem Start. Fehlt das Update in einer späteren dieser Suchen, ohne dass es noch einmal installiert wurde, gilt es wieder als installiert.
 - **Optionale Updates** (Vorschau) nennt die normale Suche von Windows Update nicht, der Agent fragt sie ab 0.94.4 eigens ab (`DeploymentAction='OptionalInstallation'`). Dazu kommt, was Windows mit `BrowseOnly` als optional kennzeichnet. Sie stehen getrennt in `OptionalUpdates`, zählen deshalb nirgends als ausstehend und kommen nicht über „Alle installieren“ mit.
 - **Treiber, Firmware, Funktionsupdates und optionale Updates** haben je eine Kategorie, die Bastion selbst anlegt (`PatchRules.Standing`), ab Werk mit dem Schweregrad „Andere“. Für sie zählt nur diese Kategorie, auch wenn Microsoft einen anderen Schweregrad nennt (`PatchRules.KindOf`). Treiber, Firmware und Funktionsupdates gehören auch dann dazu, wenn Windows sie nicht als optional anbietet, und gehen „Optionale Updates“ vor. Treiber erkennt Bastion an der Klasse oder am Typ, Firmware an der Treiberklasse „Firmware“ (`DriverClass`, ab Agent 0.94.4, ersatzweise am Titel). Firmware, die ein Hersteller in einen gewöhnlichen Treiber packt, kennzeichnet Windows nicht, sie bleibt bei „Treiber“. Funktionsupdates erkennt Bastion an der Klasse „Upgrades“ oder am Titel.
 - **Sperr-Regeln** gelten für jeden Weg über Bastion: Richtlinie, von Hand, API und MCP. Was jemand am Gerät selbst installiert, verhindern sie nicht.
+
+#### Programmpakete
+
+Ab 0.99.0 mit Agent ab 0.96.0 für WinGet, Homebrew, APT und DNF. `Packages/PackageRules.cs` rechnet, `Packages/PackageService.cs` legt alle 20 Sekunden fällige Durchgänge an und schickt sie über die Warteschlange für Installationen an die Geräte. Den Zeitplan teilen sich Windows-Updates und Pakete (`Patching/Timetable.cs`).
+
+- **Katalog** (`Packages/PackageCatalog.cs`): Den Index von WinGet und die Listen von Homebrew holt der Server beim Hersteller und schickt dabei nichts über die Geräte mit. Gespeichert wird alles in PostgreSQL. Der Index von WinGet ist eine SQLite-Datei in einem MSIX-Paket (`Packages/PackageLists.cs`). Bei APT und DNF melden die Geräte ihre Repositorys samt Inhalt, deshalb stehen auch private darin. Wie oft das geschieht, steht je Quelle unter Einstellungen → „Paketkataloge“ (`Packages/CatalogPlan.cs`, ab Werk einmal am Tag, 0 = nur von Hand), „Jetzt laden“ geht jederzeit. Ab Agent 0.103.1 frischt das Gerät seine Listen dafür vorher auf. Solange der Katalog leer ist, geht die Suche direkt über ein Gerät.
+- **Konfigurationen** gelten alle zusammen, es gibt keine Priorität. Ein fester Abstand zählt ab Mitternacht Ortszeit des Geräts oder mit „Ab Systemstart“ ab dem Hochfahren.
+- **Ausnahmen** gelten für jeden Weg über Bastion: Zeitplan, von Hand, Kiosk, API und MCP.
+- **Von Hand Installiertes** erkennt Bastion am Software-Inventar, über die Paket-ID oder den Namen. Konfigurationen mit Zeitplan lassen es in Ruhe, von Hand und im Kiosk lässt es sich unter Windows aktualisieren und deinstallieren.
+- **Zusätzliche Parameter** brauchen das Recht „Remote-Shell“ und müssen auf der Liste der Quelle stehen, das prüfen Server und Agent. Sie kommen nie ins Log.
+- **Kiosk** (`Packages/PackageKiosk.cs`, in Bastion Connect `kiosk.go`): Der Server prüft bei jedem Klick noch einmal, ob das Paket für dieses Gerät freigegeben ist. Unter Linux gibt es ihn nur auf Geräten mit grafischer Oberfläche.
+
+#### Eigene Pakete
+
+Ab 0.101.0 mit Agent ab 0.98.0, zuerst MSI und EXE unter Windows. Der Code liegt in `OwnPackages/`. Für Konfigurationen, Ausnahmen, Kiosk und History sind sie eine Quelle wie WinGet (Kennung `own:<name>`).
+
+- **Hochladen:** Der Browser schickt die Datei in Stücken und setzt nach einem Abbruch fort. `InstallerReader.cs` liest Typ, Name, Version und Aussteller aus, ohne die Datei zu starten.
+- **Test und Freigabe:** Verteilt wird nur, was ein Mensch in der Oberfläche freigegeben hat. Der Test auf einem Gerät ist freiwillig. Freigeben geht nicht über API oder MCP, hochladen nicht über MCP.
+- **Platzhalter:** `{{Paketordner}}` und eigene Felder wie `{{lizenz}}`, das Gerät geht vor Standort und Kunde. Fehlt ein Wert, startet nichts („Nicht gestartet“). Werte dürfen keine weiteren Parameter einschleusen. Kennwort-Felder zeigt Bastion nie an und schreibt sie in kein Log.
+- **Auftrag:** Der Server unterschreibt jeden Auftrag mit Ed25519, er gilt für genau ein Gerät und nur kurz. Der Agent prüft Unterschrift und SHA-256 jeder Datei, bevor er etwas startet (`Actions/OwnPackageOrders.cs`, `Actions/InstallJobs.Own.cs`).
+- **Erkennen:** Ob ein Paket installiert ist, sagt die Software-Liste des Geräts: Produktkennung, „Installiert als“ oder Name. Wer es installiert hat, ist egal.
+
+**Paketspeicher** (Einstellungen → System → Paketspeicher): „Lokal“ ist der Ordner `/pakete` im Container, in der `docker-compose.yml` mit `./pakete:/pakete` eingebunden. Er muss dem Benutzer des Containers gehören, sonst weicht Bastion in das Volume `server-data` aus und sagt das auf der Seite:
+
+```bash
+mkdir -p pakete && sudo chown 1654 pakete
+```
+
+NFS bindet Docker ein, Bastion bekommt den Ordner. Alle anderen Orte spricht Bastion selbst an und hält oft gebrauchte Dateien in einem Zwischenspeicher. Zugangsdaten liegen verschlüsselt in der Datenbank. Unbekannte Zertifikate und SSH-Schlüssel musst du einmal bestätigen. **Paketdateien sind nicht Teil der Sicherung von Bastion**, sichere den Speicherort selbst.
+
+### Jobs
+
+Ab 0.100.0, für Rückfragen beim Benutzer mit Agent ab 0.97.0. `Jobs/JobPlan.cs` rechnet Termine, `Jobs/JobRules.cs` prüft die Angaben je Art, `Jobs/JobBook.cs` sagt, welcher Job welche Geräte trifft, und `Jobs/JobService.cs` legt Läufe an, führt sie aus und verfolgt sie bis zum Ergebnis (`JobService.Kinds.cs` je Art).
+
+- **Ein Termin, ein Lauf:** Je Job und Gerät läuft nur einer zugleich. Fällt der nächste Termin in einen laufenden, entfällt er und steht so im Log. Verpasste Termine holt Bastion höchstens einmal nach.
+- **Systemstart:** Gezählt wird ab dem Start, den der Agent meldet. Höchstens zehnmal in 24 Stunden, falls ein Gerät immer wieder abstürzt. Für Neustart und Herunterfahren gibt es das nicht.
+- **Neustart:** Fertig ist der Lauf erst, wenn das Gerät mit neuer Startzeit wieder da ist. Verpasste Neustarts holt Bastion ab Werk nicht nach.
+- **Rechte:** Jede Art braucht zusätzlich ihr eigenes Recht (`JobKinds.All`). Jobs mit Zuweisungen brauchen beide für alle Kunden, weil auch später dazukommende Geräte mitmachen.
+- **Alarme** (`job_alarms`) gibt es je Job und Gerät einen. Geräte in Wartung lösen keinen aus.
+
+### Virenscanner und Windows Defender
+
+Ab 0.100.0 mit Agent ab 0.97.0. Der Agent erkennt Virenscanner über das Sicherheitscenter von Windows, auf Servern über Dienste und installierte Programme (`Platform/AntivirusCollector.cs`), unter Linux und auf dem Mac über `unix/areas/antivirus.go`. Alle Einstellungen von Defender stehen in `Contracts/DefenderSettings.cs`, für Server, Agent und Oberfläche gleich.
+
+- **Vorgaben** gelten global, je Kunde, Standort oder Gerät, das Genauere gewinnt (`Defender/DefenderRules.cs`). `Defender/DefenderEnforcer.cs` schickt nur, was abweicht. Was Gruppenrichtlinie, Intune oder Manipulationsschutz festhalten, fasst Bastion nicht an, ebenso wenig Geräte, auf denen ein anderer Virenscanner schützt. Nimmt ein Gerät etwas nicht an, folgt der nächste Versuch nach sechs Stunden.
+- **Echtzeitschutz auf Zeit aus:** Der Agent schaltet ihn selbst wieder ein, auch ohne Verbindung und nach einem Neustart (`Actions/DefenderKeeper.cs`).
+- **Abschwächen** braucht ein eigenes Recht und einen Grund.
 
 ### Fehlgeschlagene Installationen
 
@@ -247,6 +299,7 @@ Unter **Einstellungen → Paketquellen** trägst du eigene Quellen für Chocolat
 - **Öffentliches Verzeichnis**: Nach den [Bedingungen von Chocolatey](https://chocolatey.org/terms) darf es nicht direkt genutzt werden, um Geräte zu verwalten. Server und Agent lehnen seine Adressen ab, auch als Ziel einer Weiterleitung (`Contracts/PackageRepositories.cs`). Übernimm die Pakete, die du brauchst, in deine eigene Quelle.
 - **Reihenfolge**: Hat eine Quelle das Paket, zählen die folgenden dafür nicht. Jeder Aufruf von `choco` nennt die Quellen ausdrücklich, was am Gerät von Hand eingetragen ist, bleibt unberührt und ungenutzt.
 - **Anmeldung**: Das Kennwort liegt verschlüsselt in der Datenbank und geht nur an Geräte, für die die Quelle gilt. Dort verschlüsselt es Chocolatey in der eigenen Konfiguration, der Agent speichert es nicht.
+- **Einrichten und aktuell halten** (ab Agent 0.96.1, `Actions/SourceCare.cs`): Fehlt Chocolatey, holt der Agent es vor der ersten Installation aus deiner Quelle, das Paket `chocolatey` muss also darin liegen. Vor jedem Auftrag prüft er, ob es dort eine neuere Version gibt, und aktualisiert zuerst. Bei mehreren Paketen hintereinander gilt die Antwort zehn Minuten. Scheitert die Aktualisierung, läuft der Auftrag mit der vorhandenen Version, der nächste Versuch folgt nach einem Tag.
 - **Ordner im Netz**: Der Agent greift mit dem Computerkonto zu, die Freigabe muss es also zulassen.
 - **Programme übernehmen** (Automation → „Übernahme“): Bastion vergleicht die installierten Programme mit deinen Quellen und übernimmt sie nach einer Rückfrage in Chocolatey, höchstens auf fünf Geräten zugleich. Offline-Geräte holen es nach (`Updates/PackageTakeovers.cs`).
 
@@ -315,7 +368,7 @@ Der Wächter hält den Agent am Laufen (ab Agent 0.88.0), auch wenn ihn jemand a
 | NAS, Firewalls, anderes Linux, FreeBSD | Eintrag im Zeitplan des Systems |
 | Home Assistant OS | keiner, dort startet der Supervisor die App neu |
 
-- Startet der Agent nicht, versucht es der Wächter in wachsenden Abständen weiter, höchstens eine Stunde auseinander. Während eines Updates, beim Deinstallieren und solange er in Bastion pausiert ist, greift er nicht ein. Unter Windows bleibt auch ein deaktivierter Dienst aus.
+- Startet der Agent nicht, versucht es der Wächter in wachsenden Abständen weiter, höchstens eine Stunde auseinander. Während eines Updates, beim Deinstallieren und solange er in Bastion pausiert ist, greift er nicht ein. Unter Windows bleibt auch ein deaktivierter Dienst aus. Eine deaktivierte Aufgabe schaltet der Agent dagegen wieder ein (ab Agent 0.103.2).
 - Kommt der Agent nicht mehr voran, obwohl er läuft, wird er ebenfalls neu gestartet. Hilft das nicht, verdoppelt sich jedes Mal die Wartezeit.
 - Alles dafür liegt im Ordner `guard` neben den Daten des Agents, die Eingriffe meldet er beim nächsten Verbinden (`Agents/AgentGuardState.cs`).
 
@@ -328,7 +381,7 @@ Unter Home Assistant OS läuft der kleine Agent als App, früher Add-on genannt 
 - **Alles läuft über den Supervisor** (`unix/ha`, `unix/homeassistant`): Versionen, Updates, Apps, Sicherungen, Protokolle, Neustart. Dafür hat die App die Rolle `manager`, der geschützte Modus bleibt an.
 - **Updates**: Vor dem Update von Home Assistant Core oder einer App legt der Agent eine Teilsicherung an, je Programm bleibt die letzte. Scheitert sie, bleibt es bei der alten Version.
 - **Shell und Dateien** reichen so weit, wie Home Assistant es einer App erlaubt: Die Shell läuft im Container der App, Dateien gibt es in den eingebundenen Ordnern.
-- **Rechte in Bastion**: Protokolle brauchen „Ereignisanzeige“, Sicherungen „Datensicherung starten“, Apps starten und stoppen „Dienste steuern“.
+- **Rechte in Bastion**: Protokolle brauchen „Ereignisse und Protokolle lesen“, Sicherungen „Sicherung starten“, Apps starten und stoppen die Rechte unter „Dienste“.
 
 ### VMs und Container
 
@@ -359,7 +412,7 @@ RouterOS 6 und 7 liest und ändert Bastion über REST (ab 7.1) und SSH, SNMP dar
 - **Ändern**: Vor jeder Änderung sichert Bastion und legt am Router einen Zeitplan an, der sie nach 5 Minuten zurücknimmt. Danach meldet es sich neu an und löscht den Zeitplan. Klappt das nicht mehr, kommt der Router von selbst zum alten Stand zurück (`RosPlan.cs`, `RosChanges.cs`).
 - **Aufträge** (`RosRuns.cs`): Updates und Vorlagen laufen in Wellen und halten nach einem Fehler an. Werte für Platzhalter liegen verschlüsselt in der Datenbank, bis der Auftrag fertig ist.
 - **Verkehr je Gerät** (`RosFlows.cs`, `FlowParser.cs`): Der Router schickt NetFlow an UDP-Port 2055 des überwachenden Geräts. Gespeichert werden Adressen, Ports und Mengen für 14 Tage, keine Inhalte.
-- **Rechte**: „MikroTik ändern“ für die üblichen Einstellungen, „MikroTik: Befehle, Skripte und Benutzer“ für alles, womit man den Router ganz übernehmen kann.
+- **Rechte**: die einzelnen Rechte unter „MikroTik“ für die üblichen Einstellungen, die unter „MikroTik: volle Kontrolle“ für alles, womit man den Router ganz übernehmen kann.
 
 ### OPNsense
 
@@ -370,7 +423,7 @@ Eine OPNsense ab Version 24.7 liest und ändert Bastion über den Agent darauf (
 - **Aufträge** (`OpnRuns.cs`): Updates und Vorlagen laufen in Wellen und halten nach einem Fehler an. Kennwörter in einer Vorlage werden zu Platzhaltern. Ihre Werte liegen verschlüsselt in der Datenbank, bis der Auftrag fertig ist.
 - **Verkehr je Gerät** (`OpnFlows.cs`): Die Firewall schickt NetFlow an den Agent, der auf ihr läuft, durchs Netz geht nichts zusätzlich. Andere NetFlow-Ziele bleiben eingetragen. Gespeichert werden Adressen, Ports und Mengen für 14 Tage, keine Inhalte.
 - **Gutscheine**: Bastion liest und erzeugt sie direkt an der Firewall und speichert sie nicht. Dafür braucht sie einen Server vom Typ „Voucher“ („System“, „Zugang“, „Server“).
-- **Rechte**: „OPNsense ändern“ für alles, was Bastion dort einstellt, „Firewall-Einstellungen sichern“ für Sicherungen. Zum Zurückspielen braucht es beide.
+- **Rechte**: die einzelnen Rechte unter „OPNsense“ für alles, was Bastion dort einstellt, die unter „Konfiguration von Firewalls und Routern“ für Sicherungen. Zurückspielen ist ein eigenes, gefährliches Recht.
 - **Geprüft** an OPNsense 25.7, 26.1 und 26.7 in virtuellen Maschinen.
 
 ### Branding
@@ -405,11 +458,38 @@ Ab Agent 0.75.0 zeigt Bastion Connect (`message.go`) die Nachricht in der Sitzun
 
 Die Seite „Inventar“ zeigt das gespeicherte Inventar über alle Kunden. Programme, Dienste und Rollen gruppiert und blättert die Datenbank (`Infrastructure/InfraGroups.cs`), Hardware, BitLocker und Netzwerk haben eine Zeile je Gerät (`Infrastructure/InfraDevices.cs`). Ein neuer Bereich ist ein Eintrag in `SystemAreas` (`Bastion.Shared/Contracts/SystemAreas.cs`), der Agent meldet dazu die Zeilen. Reiter „System“, Inventar, Einzelheiten, Suche und Export bauen sich daraus. Bereiche mit eigener Form stehen in `Infrastructure/InfraSection.cs`.
 
-Einzelne Karten am Gerät fragt der Knopf im Kopf der Karte live ab (ab Agent 0.84.0, `LiveSections` in `Contracts/SystemInventory.cs`). Der Agent meldet diesen Teil als Inventar, der Server ergänzt den Rest aus dem gespeicherten Stand.
+Einzelne Karten am Gerät fragt der Knopf im Kopf der Karte live ab (ab Agent 0.84.0, `LiveSections` in `Contracts/SystemInventory.cs`). Der Agent meldet diesen Teil als Inventar, der Server ergänzt den Rest aus dem gespeicherten Stand. „Agent-Status“ und „Neustart-Status“ gehen ab Agent 0.103.0. Nach einer Aktion an Diensten, Benutzern, Sitzungen, VMs oder Containern liest `Agents/SnapshotRefresh.cs` den betroffenen Teil neu, egal ob sie aus dem Browser, der API oder über MCP kam. Live abgefragte Einzelheiten zu einer VM oder einem Container ersetzt `SnapshotStore.SaveEntryAsync` im gespeicherten Stand.
 
 **Laufzeitumgebungen, Programmnutzung, Akku, Secure-Boot-Zertifikate, Härtung, Überwachungsrichtlinien und App-Zugriffe** (ab Agent 0.83.0, im Agent `Platform/Inventory/Areas/Areas.Runtimes.cs` und `Areas.Hardening.cs`): Das Ende der Unterstützung steht im Server in `Updates/RuntimeSupport.cs` und muss mit neuen Versionen gepflegt werden. Von der Programmnutzung kommen nur Programm und letztes Datum an, kein Benutzer und kein Verlauf. Das Gerätealter schätzt der Server aus Prozessor und BIOS-Datum (`Infrastructure/DeviceAge.cs`).
 
 **Datensicherung** (ab Agent 0.79.0, `Contracts/Backup.cs`, im Agent `Actions/BackupActions.cs`): Veeam Backup & Replication liest der Agent über das PowerShell-Modul von Veeam, ab Version 13 braucht das PowerShell 7 auf dem Server. Der Agent läuft als SYSTEM. Dieses Konto braucht in Veeam unter „Users and Roles“ die Rolle „Veeam Backup Administrator“. Zugangsdaten speichert Bastion dafür keine. Reicht der Zugriff nicht, steht der Grund am Gerät.
+
+**Weitere Backup-Programme** (ab 0.102.0 mit Agent ab 0.99.0): Proxmox Backup Server, Proxmox VE und Synology liest der Go-Agent (`unix/backups`), Cove, NAKIVO und Acronis der Windows-Agent (`Platform/Inventory/OtherBackups.cs`). Welche PowerShell Veeam braucht, steht im Manifest seines Moduls (`VeeamServer.cs`), nicht in der Hauptversion. Am Proxmox VE startet Bastion `vzdump` mit den Einstellungen des Auftrags, denn einen Start per Auftrag kennt die Kommandozeile nicht. Cove bricht immer alles ab, was gerade läuft. Bei Synology gibt es keine offiziell beschriebene Schnittstelle, nach großen Updates von DSM also prüfen. NAKIVO verlangt eine Anmeldung, sie liegt nur auf dem Gerät und ist mit DPAPI verschlüsselt.
+
+**Seite „Backups“** (ab 0.102.0, `Backups/`): `BackupBook.cs` sammelt den Stand aller Geräte, `BackupReading.cs` bewertet ihn, `BackupAdvice.cs` übersetzt Fehlermeldungen in Ursache und Rat. „Zu alt“ heißt: Die letzte gute Sicherung ist älter als das Zweieinhalbfache des üblichen Abstands, mindestens zwei Tage.
+
+**Reiter „Serverrollen“** (ab 0.102.0, `ServerRoles/ServerRoleBook.cs`): Dort steht, welcher Dienst wann erscheint, in welcher Gruppe und mit welchem Zustand. Neue Dienste kommen nur dort dazu. Auf Geräten, die kein Server sind, wird aus jedem Eintrag ein eigener Reiter (`Tabs`).
+
+**Active Directory und Gruppenrichtlinien** (ab 0.103.0 mit Agent ab 0.100.0): Der Agent liest das Verzeichnis per LDAP auf dem Domänencontroller (`src/Bastion.Agent/ActiveDirectory/`), höchstens 30.000 Objekte. Der Server hält den Baum fertig aufgebaut bereit (`ActiveDirectory/AdTree.cs`, `AdDesk.cs`), `AdViews.cs` bewertet Konten und Replikation, `GpoLogic.cs` rechnet aus, wo eine Richtlinie gilt. Welche an einem Gerät wirklich ankommt, sagt dort `gpresult /x`. Jede Änderung prüft der Server (`AdChanges.cs`, `Contracts/AdChangeCheck.cs`) und danach der Agent noch einmal, samt der Frage, ob ein Admin-Konto betroffen ist. LAPS-Kennwörter, BitLocker-Schlüssel und andere Geheimnisse liest der Agent nie aus (`AdDetails.cs`).
+
+**Entra Connect** (ab 0.103.0 mit Agent ab 0.100.0): Zustand, Läufe und Fehler kommen aus dem PowerShell-Modul `ADSync`, das Microsoft mitinstalliert (`EntraConnect.cs`), `EntraViews.cs` übersetzt die Fehler in Ursache und Lösung. Die Löschbremse (`Export Deletion Threshold`) ändert Bastion nicht.
+
+**Dienste unter „Serverrollen“** (ab 0.104.0 mit Agent ab 0.101.0): `Contracts/Services/ServerServices.*.cs` beschreibt je Dienst Tabellen, Aktionen und Felder. Daraus entstehen Oberfläche, Rechte, Prüfung, API und MCP. Der Windows-Agent liest mit `Roles/Scripts/*.ps1` (PowerShell 5.1), der Go-Agent mit `unix/srv`. Hinweise in einfachen Worten stehen in `ServerRoles/Services/Insights.*.cs`.
+
+- **SQL Server:** SYSTEM darf dort seit Version 2012 nichts lesen. „Zugriff einrichten“ gibt dem Agent-Konto mit einer einmaligen Anmeldung die nötigen Rechte. Die Anmeldung wird weder gespeichert noch geloggt. Sicherungen laufen mit `COPY_ONLY`.
+- **PostgreSQL und MySQL/MariaDB** kennen ihre letzte Sicherung nicht. Bastion zeigt nur Sicherungen, die es selbst angelegt hat. Unter Windows gibt es nur Version, Datenordner und Neustart.
+- **Bewusst nicht dabei:** Datenbanken löschen oder wiederherstellen, freie SQL-Abfragen, Inhalte von Postfächern.
+- **Agents ohne diese Dienste:** SQL-Server, IIS-Webseiten und Exchange bleiben unter „System“ (`SystemMenu.Services`).
+
+**Windows-Dienste und VMware** (ab 0.105.0 mit Agent ab 0.102.0):
+
+- **Zwei Geräte zugleich:** Rückstau der DFS-Replikation und geplantes Umschalten einer Hyper-V-Kopie brauchen beide Server. `ServiceRelay` und `ServiceChains` führen die Schritte nacheinander aus und brechen ab, sobald einer scheitert. Jeder Schritt prüft das Recht am jeweiligen Gerät.
+- **Testfailover** startet die Kopie immer ohne Netzwerk, sonst stünde etwa ein Domänencontroller doppelt im Netz.
+- **Zertifizierungsstelle:** Bastion liest nur öffentliche Angaben, nie den privaten Schlüssel.
+- **VMware** (`NetworkDevices/Vmware/`): Der Server spricht die SOAP-Schnittstelle (`VimClient`, `VimReader`), ein Agent im selben Netz reicht nur weiter. Nötig ist ESXi oder vCenter ab 6.0. Am besten bekommt Bastion einen eigenen Benutzer, zum Ansehen reicht „Nur lesen“. Das Kennwort liegt verschlüsselt auf dem Server. Der Fingerabdruck des Zertifikats wird beim ersten Mal gemerkt, weist sich das Gerät später anders aus, meldet sich Bastion nicht mehr an. Mit der kostenlosen ESXi-Lizenz geht voraussichtlich nur das Ansehen.
+- **Bewusst nicht dabei:** VMs anlegen oder löschen, Verschieben zwischen Hosts, Inhalte von Dateien und Druckaufträgen.
+
+**Seite „Zertifikate“** (ab 0.104.0, `Certificates/`): `CertificateBoard.cs` sammelt die Zertifikate aller Geräte aus dem Inventar, `CertificateRules.cs` legt die Grenzen fest. Wer ein Zertifikat benutzt, ermittelt der Agent (`Platform/Inventory/CertificateUses.cs`). Kann er das nicht sicher sagen, gilt es als benutzt und lässt sich nicht löschen. Private Schlüssel liest Bastion nie aus.
 
 **Einzelheiten je Lauf** (ab Agent 0.80.0): Für die letzten drei Läufe je Auftrag liest der Agent auch die gesicherten Systeme und Meldungen. Der Server behält sie für bis zu 1.000 Läufe je Gerät, danach nur die Zeile im Verlauf.
 
@@ -444,7 +524,7 @@ Wie oft und in welchem Zeitfenster Bastion von selbst scannt und welche Ordner e
 
 „Schwachstellen anzeigen“ schaltet die Anzeige je Kunde und Standort aus (ab 0.80.0, `VulnDisplay.cs`). Gescannt und verglichen wird weiter, nur Listen und Zahlen lassen diese Geräte weg.
 
-Der Server braucht ausgehend HTTPS zu `nvd.nist.gov`, `github.com`, `raw.githubusercontent.com`, `api.msrc.microsoft.com`, `euvdservices.enisa.europa.eu`, `epss.empiricalsecurity.com` und je nach Geräten `security-tracker.debian.org`, `security-metadata.canonical.com` und `storage.googleapis.com`. Downloads von GitHub kommen von `release-assets.githubusercontent.com`.
+Der Server braucht ausgehend HTTPS zu `nvd.nist.gov`, `github.com`, `raw.githubusercontent.com`, `api.msrc.microsoft.com`, `euvdservices.enisa.europa.eu`, `epss.empiricalsecurity.com`, für den Paketkatalog `cdn.winget.microsoft.com` und `formulae.brew.sh` und je nach Geräten `security-tracker.debian.org`, `security-metadata.canonical.com` und `storage.googleapis.com`. Downloads von GitHub kommen von `release-assets.githubusercontent.com`.
 
 Dieses Produkt nutzt Daten der NVD, wird aber nicht von der NVD unterstützt oder zertifiziert. Weitere Quellen: EUVD (ENISA) und EPSS ([FIRST.org](https://www.first.org/epss)).
 
@@ -842,5 +922,5 @@ Es gibt keine Gewährleistung. Teile von anderen und ihre Lizenzen stehen in [TH
 ## Geplant
 
 - Fernwartung: schnellere Aufnahme unter Windows (DXGI), Hardware-Videoencoder, virtuelles Display
-- Weitere Sensoren, Benachrichtigungen bei Alarmen, Skripte, Aufgaben, Patchmanagement
+- Weitere Sensoren, Benachrichtigungen bei Alarmen, Skripte, eigene Pakete
 - Signierte Skripte (Ed25519)

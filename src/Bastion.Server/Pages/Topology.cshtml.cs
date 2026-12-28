@@ -17,8 +17,8 @@ public sealed class TopologyModel(BastionDbContext db, UserAccess userAccess) : 
     public async Task<IActionResult> OnGetAsync(Guid? customer, Guid? site, CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        if (!access.HasAny(Permissions.DevicesView)) return Forbid();
-        Customers = [.. (await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.DevicesView).OrderBy(c => c.Name).Select(c => new { c.Id, c.Name }).ToListAsync(ct)).Select(c => (c.Id, c.Name))];
+        if (!access.HasAny(Permissions.DevicesViewTopology)) return Forbid();
+        Customers = [.. (await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.DevicesViewTopology).OrderBy(c => c.Name).Select(c => new { c.Id, c.Name }).ToListAsync(ct)).Select(c => (c.Id, c.Name))];
         if (site is { } s && await db.Sites.Where(x => x.Id == s).Select(x => (Guid?)x.CustomerId).FirstOrDefaultAsync(ct) is { } owner && Customers.Any(c => c.Id == owner)) (Customer, Site) = (owner, s);
         else if (customer is { } c && Customers.Any(x => x.Id == c)) Customer = c;
         return Page();

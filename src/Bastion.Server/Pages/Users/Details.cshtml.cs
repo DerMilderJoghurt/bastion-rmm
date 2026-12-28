@@ -14,7 +14,11 @@ public sealed class DetailsModel(BastionDbContext db, UserService users, UserAdm
     public IReadOnlyList<RoleEntity> AllRoles { get; private set; } = [];
     public PermissionEditorView Editor { get; private set; } = new();
     public IReadOnlyList<(string Label, string Scope)> Effective { get; private set; } = [];
-    public bool CanManage { get; private set; }
+    private EffectiveAccess Mine { get; set; } = EffectiveAccess.None;
+    /// <summary>false = das Konto darf mehr als der angemeldete Benutzer, siehe <see cref="UserAdmin.StrongerAsync"/>.</summary>
+    public bool CanEdit { get; private set; }
+    /// <summary>Ob der Benutzer dieses Recht an diesem Konto hat (ab 0.107.0).</summary>
+    public bool May(string right) => CanEdit && Mine.HasGlobal(right);
     public bool IsSelf { get; private set; }
     public bool Locked { get; private set; }
 
@@ -40,7 +44,8 @@ public sealed class DetailsModel(BastionDbContext db, UserService users, UserAdm
 
     public async Task<IActionResult> OnPostSaveAsync(Guid id, CancellationToken ct)
     {
-        if (await ManagedUserAsync(id, ct) is not { } user) return Forbid();
+        if (await ManagedUserAsync(id, Permissions.UsersManageEdit, ct) is not { } user) return Forbid();
+        if (await admin.StrongerAsync(user, ct) is { } stronger) return await FailAsync(id, stronger, ct);
         if (Disabled && user.Id == access.UserId) return await FailAsync(id, "Du kannst dich nicht selbst deaktivieren.", ct);
 
         // Vorher prüfen: Ist der neue Name schon vergeben, bleibt auch alles andere, wie es war.
@@ -62,7 +67,8 @@ public sealed class DetailsModel(BastionDbContext db, UserService users, UserAdm
 
     public async Task<IActionResult> OnPostPasswordAsync(Guid id, string? password, bool mustChange, CancellationToken ct)
     {
-        if (await ManagedUserAsync(id, ct) is not { } user) return Forbid();
+        if (await ManagedUserAsync(id, Permissions.UsersManageReset, ct) is not { } user) return Forbid();
+        if (await admin.StrongerAsync(user, ct) is { } stronger) return await FailAsync(id, stronger, ct);
         if (await admin.SetPasswordAsync(user, password, mustChange, HttpContext, ct) is { } error) return await FailAsync(id, error, ct);
         Message = "Passwort gesetzt. Laufende Sitzungen des Benutzers wurden beendet.";
         return RedirectToPage(new { id });
@@ -70,7 +76,8 @@ public sealed class DetailsModel(BastionDbContext db, UserService users, UserAdm
 
     public async Task<IActionResult> OnPostResetTwoFactorAsync(Guid id, CancellationToken ct)
     {
-        if (await ManagedUserAsync(id, ct) is not { } user) return Forbid();
+        if (await ManagedUserAsync(id, Permissions.UsersManageReset, ct) is not { } user) return Forbid();
+        if (await admin.StrongerAsync(user, ct) is { } stronger) return await FailAsync(id, stronger, ct);
         await admin.ResetTwoFactorAsync(user, HttpContext, ct);
         Message = "Authenticator-App, Passkeys und Wiederherstellungscodes entfernt.";
         return RedirectToPage(new { id });
@@ -81,7 +88,8 @@ public sealed class DetailsModel(BastionDbContext db, UserService users, UserAdm
     /// <summary>Beendet alle Anmeldungen des Benutzers sofort (ab 0.70.3). Anmelden kann er sich gleich wieder.</summary>
     public async Task<IActionResult> OnPostEndSessionsAsync(Guid id, CancellationToken ct)
     {
-        if (await ManagedUserAsync(id, ct) is not { } user || user.Id == access.UserId) return Forbid();
+        if (await ManagedUserAsync(id, Permissions.UsersManageLock, ct) is not { } user || user.Id == access.UserId) return Forbid();
+        if (await admin.StrongerAsync(user, ct) is { } stronger) return await FailAsync(id, stronger, ct);
         var ended = sessions.EndAll(id, null, SignOutReasons.Revoked);
         if (ended > 0) await audit.WriteAsync("logout.revoke", user, $"{ended} {(ended == 1 ? "Anmeldung" : "Anmeldungen")}", ct);
         Message = $"{user.Username} ist überall abgemeldet.";
@@ -90,7 +98,8 @@ public sealed class DetailsModel(BastionDbContext db, UserService users, UserAdm
 
     public async Task<IActionResult> OnPostUnlockAsync(Guid id, CancellationToken ct)
     {
-        if (await ManagedUserAsync(id, ct) is not { } user) return Forbid();
+        if (await ManagedUserAsync(id, Permissions.UsersManageLock, ct) is not { } user) return Forbid();
+        if (await admin.StrongerAsync(user, ct) is { } stronger) return await FailAsync(id, stronger, ct);
         await admin.UnlockAsync(user, ct);
         Message = "Sperre aufgehoben.";
         return RedirectToPage(new { id });
@@ -98,7 +107,8 @@ public sealed class DetailsModel(BastionDbContext db, UserService users, UserAdm
 
     public async Task<IActionResult> OnPostRoleAsync(Guid id, Guid? roleId, CancellationToken ct)
     {
-        if (await ManagedUserAsync(id, ct) is not { } user) return Forbid();
+        if (await ManagedUserAsync(id, Permissions.UsersManageEdit, ct) is not { } user) return Forbid();
+        if (await admin.StrongerAsync(user, ct) is { } stronger) return await FailAsync(id, stronger, ct);
         if (await admin.SetRoleAsync(user, roleId, ct) is { } error) return await FailAsync(id, error, ct);
         Message = "Rolle gespeichert.";
         return RedirectToPage(new { id });
@@ -106,27 +116,28 @@ public sealed class DetailsModel(BastionDbContext db, UserService users, UserAdm
 
     public async Task<IActionResult> OnPostPermissionsAsync(Guid id, Guid? scope, List<string> perms, CancellationToken ct)
     {
-        if (await ManagedUserAsync(id, ct) is not { } user) return Forbid();
+        if (await ManagedUserAsync(id, Permissions.UsersManageRoles, ct) is not { } user) return Forbid();
         var change = await GrantEditor.ApplyAsync(db, id, null, scope, perms, ct);
-        if (change is null) return RedirectToPage(null, null, new { id, scope }, "rechte");
+        if (change is null) return RedirectToPage(new { id, scope });
         if (!await users.SaveKeepingAdminAsync(ct))
             return await FailAsync(id, UserAdmin.LastAdmin, ct, scope);
         await audit.WriteAsync("permissions", user, $"{await ScopeNameAsync(scope, ct)}: {change}", ct);
         Message = "Rechte gespeichert.";
-        return RedirectToPage(null, null, new { id, scope }, "rechte");
+        return RedirectToPage(new { id, scope });
     }
 
     public async Task<IActionResult> OnPostDeleteAsync(Guid id, CancellationToken ct)
     {
-        if (await ManagedUserAsync(id, ct) is not { } user) return Forbid();
+        if (await ManagedUserAsync(id, Permissions.UsersManageDelete, ct) is not { } user) return Forbid();
+        if (await admin.StrongerAsync(user, ct) is { } stronger) return await FailAsync(id, stronger, ct);
         if (await admin.DeleteAsync(user, ct) is { } error) return await FailAsync(id, error, ct);
         return RedirectToPage("Index");
     }
 
     // ------------------------------------------------------------------
 
-    private async Task<UserEntity?> ManagedUserAsync(Guid id, CancellationToken ct)
-        => (await access.GetAsync(ct)).HasGlobal(Permissions.UsersManage)
+    private async Task<UserEntity?> ManagedUserAsync(Guid id, string right, CancellationToken ct)
+        => (await access.GetAsync(ct)).HasGlobal(right)
             ? await db.Users.FirstOrDefaultAsync(u => u.Id == id, ct)
             : null;
 
@@ -147,11 +158,12 @@ public sealed class DetailsModel(BastionDbContext db, UserService users, UserAdm
         var user = await db.Users.AsNoTracking().Include(u => u.Passkeys).FirstOrDefaultAsync(u => u.Id == id, ct);
         if (user is null) return false;
         User2 = user;
-        CanManage = (await access.GetAsync(ct)).HasGlobal(Permissions.UsersManage);
+        Mine = await access.GetAsync(ct);
+        CanEdit = await admin.StrongerAsync(user, ct) is null;
         IsSelf = user.Id == access.UserId;
         Locked = user.LockedUntilUtc > time.GetUtcNow();
         AllRoles = await db.Roles.AsNoTracking().OrderByDescending(r => r.IsSystem).ThenBy(r => r.Name).ToListAsync(ct);
-        Editor = await GrantEditor.LoadAsync(db, id, null, scope, CanManage, ct);
+        Editor = await GrantEditor.LoadAsync(db, id, null, scope, May(Permissions.UsersManageRoles), ct);
 
         var effective = new EffectiveAccess(await UserAccess.LoadGrantsAsync(db, id, ct));
         var names = await db.Customers.AsNoTracking().ToDictionaryAsync(c => c.Id, c => c.Name, ct);

@@ -46,7 +46,7 @@ public class AreaTests
             Assert.NotNull(o.Text(new()));
         });
         Assert.Null(SystemOps.Find("sys.cron", "rm"));
-        Assert.Equal(["inspect", "save", "delete"], SystemOps.Allowed("sys.cron", p => p == Permissions.AutostartEdit));
+        Assert.Equal(["inspect", "save", "delete"], SystemOps.Allowed("sys.cron", p => p is Permissions.AutostartEditTasks or Permissions.AutostartEditDelete));
     }
 
     [Fact]

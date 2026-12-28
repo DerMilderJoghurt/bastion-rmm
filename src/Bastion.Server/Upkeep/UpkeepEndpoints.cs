@@ -37,47 +37,52 @@ public static class UpkeepEndpoints
         return await next(context);
     }
 
+    private sealed record UpkeepRight(string Key);
+    private static void Needs(this IEndpointConventionBuilder route, string right) => route.WithMetadata(new UpkeepRight(right));
+
     public static void MapUpkeep(this IEndpointRouteBuilder app)
     {
         var api = app.MapGroup("/api/maintenance").RequireAuthorization().AddEndpointFilter(GuardAsync).AddEndpointFilter(async (context, next) =>
         {
             var users = context.HttpContext.RequestServices.GetRequiredService<UserAccess>();
             if (users.ActorId is null) return Results.Unauthorized();
-            return (await users.GetAsync(context.HttpContext.RequestAborted)).HasGlobal(Permissions.SystemMaintain) ? await next(context) : Results.Forbid();
+            // Jede Adresse nennt ihr Recht selbst. Fehlt es dort, geht nichts.
+            var right = context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<UpkeepRight>()?.Key;
+            return right is not null && (await users.GetAsync(context.HttpContext.RequestAborted)).HasGlobal(right) ? await next(context) : Results.Forbid();
         });
-        api.MapGet("/", (BackupService backups) => Results.Json(new { job = backups.Job, backups = backups.List().Select(b => new { b.Name, b.Size, b.CreatedUtc, b.Version, Reason = BackupReasons.Label(b.Reason), b.Problem }) }));
-        api.MapPost("/backups", (CreateRequest request, BackupService backups, HttpContext http) => Problem(request.Password, request.Password2) is { } problem ? Fail(problem) : Started(backups.Create(request.Password!, BackupReasons.Manual, Actor(http))));
+        api.MapGet("/", (BackupService backups) => Results.Json(new { job = backups.Job, backups = backups.List().Select(b => new { b.Name, b.Size, b.CreatedUtc, b.Version, Reason = BackupReasons.Label(b.Reason), b.Problem }) })).Needs(Permissions.SystemMaintainView);
+        api.MapPost("/backups", (CreateRequest request, BackupService backups, HttpContext http) => Problem(request.Password, request.Password2) is { } problem ? Fail(problem) : Started(backups.Create(request.Password!, BackupReasons.Manual, Actor(http)))).Needs(Permissions.SystemMaintainBackup);
         api.MapGet("/backups/{name}", async (string name, BackupService backups, AuditLog audit) =>
         {
             if (backups.PathOf(name) is not { } path) return Results.NotFound();
             await audit.WriteAsync("system.backup.download", name);
             return Results.File(path, "application/octet-stream", name, enableRangeProcessing: true);
-        });
+        }).Needs(Permissions.SystemMaintainRestore);
         api.MapGet("/emergency-sheet", async (EmergencySheet sheet, HttpContext http, AuditLog audit) =>
         {
             var file = sheet.Create(await sheet.FactsAsync(http.Request, http.RequestAborted));
             await audit.WriteAsync("system.emergency-sheet");
             return Results.File(file, "application/pdf", EmergencySheet.FileName);
-        });
+        }).Needs(Permissions.SystemMaintainSheet);
         api.MapPost("/backups/delete", async (NamesRequest request, BackupService backups, AuditLog audit) =>
         {
             var gone = (request.Names ?? []).Take(500).Where(backups.Delete).ToList();
             foreach (var name in gone) await audit.WriteAsync("system.backup.delete", name);
             return gone.Count == 0 ? Fail("Die Sicherung lässt sich gerade nicht löschen.") : Results.Json(new { ok = true, count = gone.Count });
-        });
+        }).Needs(Permissions.SystemMaintainDelete);
         api.MapPost("/restart", async (BackupService backups, AuditLog audit) =>
         {
             if (backups.Busy) return Fail(Occupied);
             await audit.WriteAsync("system.restart");
             return backups.Restart() ? Results.Json(new { ok = true }) : Fail(Occupied);
-        });
+        }).Needs(Permissions.SystemMaintainRestart);
         api.MapPost("/check-updates", async (UpdateChecks checks, AuditLog audit) =>
         {
             // Ohne das Abbruchsignal der Anfrage: Das Ergebnis steht auch nach dem Schließen der Seite da.
             if (await checks.CheckAsync(CancellationToken.None) is not { } report) return Fail("Die Suche läuft gerade schon.");
             await audit.WriteAsync("system.check", "", report.Rows.Where(r => r.State == "update").Select(r => $"{r.Name} {r.Latest}").ToList() is { Count: > 0 } found ? $"Gefunden: {string.Join(", ", found)}" : "Alles aktuell");
             return Results.Json(new { ok = true });
-        });
+        }).Needs(Permissions.SystemMaintainCheck);
         api.MapPost("/update", async (UpdateStart request, BackupService backups, UpdateService updates, HttpContext http) =>
         {
             if (Problem(request.Password, request.Password2) is { } problem) return Fail(problem);
@@ -86,7 +91,7 @@ public static class UpkeepEndpoints
             if (!docker.Ready) return Fail(docker.Problem ?? "Der Docker-Socket ist nicht eingebunden.");
             if (docker.Built && !request.ReplaceBuilt) return Fail("Bestätige, dass dein selbst gebautes Image ersetzt wird.");
             return Started(backups.Update(request.Version!, request.Password!, Actor(http)));
-        });
+        }).Needs(Permissions.SystemMaintainUpdate);
         MapRestore(api);
 
         // Ersteinrichtung: Noch gibt es keine Benutzer, der Code aus dem Log ersetzt die Anmeldung.
@@ -117,8 +122,8 @@ public static class UpkeepEndpoints
             }
             catch (BackupException ex) { return Fail(ex.Message); }
             catch (IOException ex) when (!http.RequestAborted.IsCancellationRequested) { return Fail(ex.Message); }
-        });
-        api.MapPost("/check", (CheckRequest request, BackupService backups) => string.IsNullOrEmpty(request.Password) ? Fail("Gib das Kennwort der Sicherung ein.") : Started(backups.Check(request.Name, request.Upload, request.Password)));
-        api.MapPost("/restore", (RestoreRequest request, BackupService backups, HttpContext http) => backups.Restore(request.Check, request.Safety, Actor(http)) is { } job ? Started(job) : Fail("Die Prüfung ist abgelaufen. Prüf die Sicherung bitte noch einmal."));
+        }).Needs(Permissions.SystemMaintainRestore);
+        api.MapPost("/check", (CheckRequest request, BackupService backups) => string.IsNullOrEmpty(request.Password) ? Fail("Gib das Kennwort der Sicherung ein.") : Started(backups.Check(request.Name, request.Upload, request.Password))).Needs(Permissions.SystemMaintainRestore);
+        api.MapPost("/restore", (RestoreRequest request, BackupService backups, HttpContext http) => backups.Restore(request.Check, request.Safety, Actor(http)) is { } job ? Started(job) : Fail("Die Prüfung ist abgelaufen. Prüf die Sicherung bitte noch einmal.")).Needs(Permissions.SystemMaintainRestore);
     }
 }

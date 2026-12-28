@@ -30,17 +30,11 @@
 }
 @Html.AntiForgeryToken()
 <div class="page-head pm-page-head"><h1>Patchmanagement</h1>
-    <nav class="card pm-sources" aria-label="Quelle">
-        <a class="active" href="/patch-management" aria-current="page">@Html.Raw(Ico("M3 5l8-1v8H3zM13 3.700l8-1.200V12h-8zM3 13.500h8v7l-8-1zM13 13.500h8v8.500l-8-1.200z")) Windows Updates</a>
-        @foreach (var (name, path) in new[] { ("WinGet", "M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9"), ("Homebrew", "M6 7h10v13H6zM16 10h3v6h-3M8 4h6v3H8z"), ("APT", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12h8M12 8v8"), ("DNF", "M4 17h16M6 17c0-7 3-10 6-10s6 3 6 10M4 20h16"), ("Eigene Pakete", "M4 8l8-4 8 4v8l-8 4-8-4z") })
-        {
-            <span aria-disabled="true" data-tip="@name folgt in einer späteren Version">@Html.Raw(Ico(path)) @name</span>
-        }
-    </nav>
+    <partial name="_Sources" model="@("windows")" />
 </div>
 <div class="pm-main" data-pm="@Model.Tab" data-manage="@(Model.CanManage ? "1" : "0")" data-plan="@(Model.CanPlan ? "1" : "0")">
     <nav class="tabs wrap pm-tabs" aria-label="Bereich">
-        @foreach (var t in Bastion.Server.Pages.Patching.IndexModel.Tabs)
+        @foreach (var t in Model.Shown)
         {
             <a href="/patch-management?tab=@t.Key" class="@(t.Key == Model.Tab ? "active" : null)" aria-current="@(t.Key == Model.Tab ? "page" : null)">@Html.Raw(Ico(t.Icon)) @t.Label</a>
             @if (t.Key == Model.Tab) { <span class="explain">@about</span> }
@@ -76,9 +70,9 @@
         <div class="pm-bar">
             @if (Model.CanPlan)
             {
-                @if (Model.Tab == "manual") { <button type="button" class="button" data-pm-now disabled>@Html.Raw(Ico(Load)) <span>Jetzt installieren (0)</span></button> }
-                <button type="button" class="button @(Model.Tab == "manual" ? "secondary" : "")" data-pm-plan disabled>@Html.Raw(Ico("M5 5h14v15H5zM5 10h14M9 3v4M15 3v4")) <span>Ausgewählte planen (0)</span></button>
-                <button type="button" class="button secondary" data-pm-unplan hidden>@Html.Raw(Ico("M6 6l12 12M18 6L6 18")) <span>Plan absagen (0)</span></button>
+                @if (Model.Tab == "manual") { <button type="button" class="button" data-need="@Permissions.UpdatesInstallNow" data-pm-now disabled>@Html.Raw(Ico(Load)) <span>Jetzt installieren (0)</span></button> }
+                <button type="button" class="button @(Model.Tab == "manual" ? "secondary" : "")" data-need="@Permissions.UpdatesInstallPlan" data-pm-plan disabled>@Html.Raw(Ico("M5 5h14v15H5zM5 10h14M9 3v4M15 3v4")) <span>Ausgewählte planen (0)</span></button>
+                <button type="button" class="button secondary" data-need="@Permissions.UpdatesInstallPlan" data-pm-unplan hidden>@Html.Raw(Ico("M6 6l12 12M18 6L6 18")) <span>Plan absagen (0)</span></button>
             }
             <span class="muted fine" data-pm-count></span><span class="badge outline" data-pm-optional data-tip="Windows bietet sie nur zur Auswahl an, zum Beispiel als Vorschau. Sie zählen nicht als ausstehend. Ob Bastion sie von selbst installiert, bestimmen ihre Kategorie und die Richtlinie." hidden></span>
             <label class="check"><input type="checkbox" data-pm-blocked /><span data-pm-blocked-text>Gesperrte anzeigen (0)</span></label>
@@ -157,4 +151,6 @@
             <thead><tr><th>Gerät</th><th>Kunde</th><th>Geräteklasse</th><th>Zustand</th><th>Grund</th><th>Richtlinie</th><th>Zuletzt gesehen</th></tr></thead><tbody></tbody></table></div></section>
     }
 </div>
+<script src="~/js/schedule.js" asp-append-version="true"></script>
+<script src="~/js/patch-kit.js" asp-append-version="true"></script>
 <script src="~/js/patching.js" asp-append-version="true"></script>

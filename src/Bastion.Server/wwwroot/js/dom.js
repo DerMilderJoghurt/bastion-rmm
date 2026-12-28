@@ -14,7 +14,9 @@
             r = await fetch(url, values === undefined ? { headers: { Accept: 'application/json' }, cache: 'no-store' }
                 : { method: 'POST', headers: { RequestVerificationToken: token() }, body: new URLSearchParams(Object.entries(values).filter(([, v]) => v !== null && v !== undefined)) });
         } catch { throw new Error('Der Server ist nicht erreichbar.'); }
-        if (!r.ok || r.redirected) throw new Error(r.status === 403 ? 'Keine Berechtigung.' : `Fehler ${r.status}`);
+        // Die Seite war zu lange offen: Dazu schickt der Server einen Satz mit.
+        const said = r.status === 400 ? (await r.json().catch(() => null))?.message : null;
+        if (!r.ok || r.redirected) throw new Error(said || (r.status === 403 ? window.bastionDenied() : `Fehler ${r.status}`));
         return r.json();
     }
     async function copy(text, done = 'Kopiert.') {

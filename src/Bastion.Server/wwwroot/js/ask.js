@@ -72,6 +72,13 @@
             }
             actions.before(set);
         }
+        let tick = null;
+        if (job.opts.check) {
+            const label = document.createElement('label'), box = document.createElement('span'), strong = document.createElement('strong'), hint = document.createElement('span');
+            tick = document.createElement('input'); tick.type = 'checkbox'; label.className = 'ask-choice ask-check';
+            strong.textContent = job.opts.check.label; hint.className = 'muted fine'; hint.textContent = job.opts.check.hint || '';
+            box.append(strong, hint); label.append(tick, box); actions.before(label);
+        }
         if (job.kind !== 'alert' && !job.opts.readOnly) {
             const cancel = document.createElement('button');
             cancel.type = 'button'; cancel.className = 'button secondary'; cancel.textContent = job.opts.cancel || 'Abbrechen';
@@ -86,7 +93,7 @@
             const yes = d.returnValue === 'ok';
             d.remove();
             busy = false;
-            job.resolve(job.kind === 'confirm' ? yes : job.kind === 'choose' ? (yes ? choice : null) : job.kind === 'prompt' ? (yes && !job.opts.readOnly ? input.value.trim() || (job.opts.empty ? '' : null) : null) : undefined);
+            job.resolve(job.kind === 'confirm' ? (tick ? yes && { checked: tick.checked } : yes) : job.kind === 'choose' ? (yes ? choice : null) : job.kind === 'prompt' ? (yes && !job.opts.readOnly ? input.value.trim() || (job.opts.empty ? '' : null) : null) : undefined);
             next();
         });
         // Fenster mit offenem Dialog (z. B. Installations-Dialog): neuen Dialog darüberlegen.
@@ -100,6 +107,7 @@
      * Ergibt den gewählten Wert oder null beim Abbrechen.
      */
     window.bastionChoose = (text, opts) => show('choose', text, opts.value ?? opts.choices[0].value, opts);
+    /** Mit opts.check = { label, hint } steht ein Kästchen im Fenster (ab 0.106.0), das Ergebnis ist dann { checked } oder false. */
     window.bastionConfirm = (text, opts) => show('confirm', text, null, opts);
     window.bastionPrompt = (text, value = '', opts) => show('prompt', text, value, opts);
     window.bastionAlert = (text, opts) => show('alert', text, null, opts);

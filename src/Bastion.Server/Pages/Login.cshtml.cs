@@ -40,6 +40,8 @@ public sealed class LoginModel(UserService users, LoginLog log, BastionDbContext
     public async Task<IActionResult> OnPostAsync(string? returnUrl, CancellationToken ct)
     {
         ReturnUrl = Local(returnUrl);
+        // Leere Felder kommen als null an, zum Beispiel von einem Programm ohne Browser.
+        (Username, Password) = (Username ?? "", Password ?? "");
         var (result, user) = await users.CheckPasswordAsync(Username, Password, ct);
         Password = "";
         switch (result)

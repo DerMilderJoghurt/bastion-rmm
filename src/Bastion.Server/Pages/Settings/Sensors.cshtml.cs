@@ -12,7 +12,9 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Sensoren mit ihren Versionen: suchen, hochladen, an Testgeräten ausprobieren und freigeben (ab 0.76.0).</summary>
-[RequirePermission(Permissions.SettingsManage, global: true)]
+[RequirePermission(Permissions.SettingsSensorsView, global: true, Change = Permissions.AgentsReleaseSensors)]
+[HandlerPermission(Permissions.SettingsSensors, "Start", "StartReset", "StartDelay")]
+[HandlerPermission(Permissions.AgentsReleaseSensorcheck, "Check")]
 public sealed class SensorsModel(BastionDbContext db, SensorCatalog catalog, SensorSource source, SensorUpdates updates, Bastion.Server.Updates.AgentSource agents, UserAccess userAccess, Checks.CheckService checks, AgentConnectionTracker tracker, Checks.StartDelay delay, AuditLog audit) : PageModel
 {
     public bool CanRelease { get; private set; }
@@ -72,7 +74,7 @@ public sealed class SensorsModel(BastionDbContext db, SensorCatalog catalog, Sen
         return online ? ("info", "Wird verteilt", null) : ("", "Wartet auf Verbindung", null);
     }
 
-    private async Task<bool> MayAsync(CancellationToken ct) => (await userAccess.GetAsync(ct)).HasGlobal(Permissions.AgentsRelease);
+    private async Task<bool> MayAsync(CancellationToken ct) => (await userAccess.GetAsync(ct)).HasGlobal(Permissions.AgentsReleaseSensors);
 
     public sealed record VersionRow(Guid? Id, [property: AsIs] string Version, string Source, [property: AsIs] DateTimeOffset? AddedUtc, [property: AsIs] string? AddedBy, long Size, bool Released, bool Active, [property: AsIs] string? NeedsServer, [property: AsIs] string MinAgent, IReadOnlyList<Guid> Test, int Installed, int Waiting, bool Withdrawn);
     public sealed record Row([property: AsIs] string Id, string Name, string Category, string Description, IReadOnlyList<string> Tags, int IntervalSeconds, string? Platforms, int Checks, IReadOnlyList<VersionRow> Versions, string Every, object? Form, [property: AsIs] string? OwnBy, [property: AsIs] DateTimeOffset? OwnUtc);

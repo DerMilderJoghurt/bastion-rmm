@@ -24,7 +24,9 @@ public static class InventorySections
 public static class LiveSections
 {
     public const string General = "general", Network = "network", Hardware = "hardware", Memory = "memory", Monitors = "monitors", Drives = "drives";
-    public static readonly IReadOnlyList<string> All = [General, Network, Hardware, Memory, Monitors, Drives];
+    /// <summary>Zustand: Neustart nötig, Virenschutz, fehlgeschlagene Dienste und Probleme des Agents (Agent ab 0.97.0).</summary>
+    public const string Status = "status";
+    public static readonly IReadOnlyList<string> All = [General, Network, Hardware, Memory, Monitors, Drives, Status];
 }
 
 /// <summary>Anlass eines Inventars.</summary>
@@ -52,7 +54,19 @@ public sealed record PrinterDto(string Name, string? Driver, string? Port, bool 
 public sealed record DriverDto(string Name, string? Provider, string? Version, string? Date, string? Class);
 /// <summary>Nur das öffentliche Zertifikat, nie der private Schlüssel.</summary>
 /// <param name="HasKey">Der private Schlüssel liegt auf dem Gerät. null = unbekannt.</param>
-public sealed record CertificateDto(string Subject, string Issuer, DateTimeOffset From, DateTimeOffset To, string Thumbprint, string Store, bool? HasKey, string? Names);
+/// <param name="Uses">Wer es gerade benutzt, zum Beispiel „IIS: Shop“ (ab 0.104.0). null = das Gerät weiß es nicht, leer = niemand.</param>
+/// <param name="Renew"><see cref="CertificateRenew"/>, null = jemand muss es von Hand erneuern oder es ist unbekannt.</param>
+/// <param name="RenewNote">Warum die Erneuerung scheitert.</param>
+/// <param name="Ca">Zertifikat einer Zertifizierungsstelle, an ihm hängen andere.</param>
+/// <param name="Key">Art und Länge des Schlüssels, zum Beispiel „RSA 2048“.</param>
+public sealed record CertificateDto(string Subject, string Issuer, DateTimeOffset From, DateTimeOffset To, string Thumbprint, string Store, bool? HasKey, string? Names,
+    IReadOnlyList<string>? Uses = null, string? Renew = null, string? RenewNote = null, bool? Ca = null, string? Key = null);
+
+/// <summary>Zertifikate, die sich selbst erneuern (certbot, Caddy, win-acme, Remotedesktop).</summary>
+public static class CertificateRenew
+{
+    public const string Auto = "auto", Failed = "failed";
+}
 /// <summary>Gleiche Meldungen zusammengefasst, mit Anzahl und dem letzten Zeitpunkt.</summary>
 /// <param name="Level">critical, error oder warning.</param>
 public sealed record SystemEventDto(DateTimeOffset Last, string Level, string Log, string Source, string? Id, string Message, int Count);

@@ -179,8 +179,9 @@ public sealed class ConnectTests
     [Fact]
     public void Network_needs_its_own_right_and_agent_gets_the_scope()
     {
-        Assert.Equal(Permissions.VpnNetwork, ConnectModes.Permission(ConnectModes.Network));
-        foreach (var mode in new[] { ConnectModes.Ssh, ConnectModes.Rdp, ConnectModes.Device }) Assert.Equal(Permissions.VpnDevice, ConnectModes.Permission(mode));
+        Assert.Equal(Permissions.VpnNetworkTunnel, ConnectModes.Permission(ConnectModes.Network));
+        foreach (var mode in new[] { ConnectModes.Ssh, ConnectModes.Rdp }) Assert.Equal(Permissions.VpnDevicePorts, ConnectModes.Permission(mode));
+        Assert.Equal(Permissions.VpnDeviceTunnel, ConnectModes.Permission(ConnectModes.Device));
         Assert.Equal("port:2222", ConnectModes.Scope(ConnectModes.Ssh, 2222));
         Assert.Equal("device", ConnectModes.Scope(ConnectModes.Device, 3389));
         Assert.False(ConnectModes.IsValid("anders"));

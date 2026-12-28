@@ -16,7 +16,7 @@ public sealed record LogArea(string Key, string Label, string Description, strin
 /// <summary>Wie lange Verläufe aufbewahrt werden (ab 0.69.0, vorher fest). 0 = unbegrenzt.</summary>
 public sealed class LogRetention
 {
-    public const string Activity = "activity", Changes = "changes", Speed = "speedtests", Availability = "availability", Updates = "updates", InstallErrors = "installerrors", Commands = "commands", Traffic = "traffic", Logins = "logins", Vulnerabilities = "vulnerabilities", Chat = "chat", Notices = "notices", Checks = "checks", AgentLogs = "agentlogs";
+    public const string Activity = "activity", Changes = "changes", Speed = "speedtests", Availability = "availability", Updates = "updates", InstallErrors = "installerrors", Commands = "commands", Traffic = "traffic", Logins = "logins", Vulnerabilities = "vulnerabilities", Chat = "chat", Notices = "notices", Checks = "checks", AgentLogs = "agentlogs", Jobs = "jobs";
     // Cockpit und Geräteseite rechnen mit 30 Tagen, kürzer geht es deshalb nicht.
     private static readonly int[] Common = [30, 60, 90, 180, 365, 730, 1825, 0];
 
@@ -27,13 +27,14 @@ public sealed class LogRetention
         new(Changes, "Änderungen", "Änderungen an Software, Hardware und System. Einträge zu BitLocker bleiben immer erhalten.", "device_changes", 365, Common),
         new(Speed, "Speedtests", "Ergebnisse der Speedtests", "speed_tests", 365, Common),
         new(Availability, "Verfügbarkeit", "Wann Geräte online und offline waren", "agent_availability", 90, Common),
-        new(Updates, "Update-Verlauf", "Installierte und fehlgeschlagene Updates", "update_events", 90, Common),
+        new(Updates, "Update-Verlauf", "Installierte und fehlgeschlagene Updates, dazu die History der Programmpakete", "update_events", 90, Common),
         new(InstallErrors, "Installationsfehler", "Fehlgeschlagene Installationen, Updates und Deinstallationen samt Protokoll", "install_failures", 90, Common),
         new(Commands, "KI-Befehle", "Ausgeführte KI-Befehle und Skripte mit ihrer Ausgabe", "ai_command_runs", 90, Common),
         new(Vulnerabilities, "Behobene Schwachstellen", "Schwachstellen, die ein Gerät einmal hatte", "vuln_history", 365, Common),
         new(Chat, "Chats", "Nachrichten mit den Benutzern am Gerät samt Bildern und Dateien. Kunden mit eigener Chat-Regel haben ihre eigene Frist.", "chat_messages", 90, Common),
         new(Notices, "Nachrichten an Benutzer", "Gesendete Nachrichten und wer sie bestätigt hat", "notices", 90, Common),
         new(Checks, "Messwerte der Checks", "Alle einzelnen Messungen. Wie es zuletzt aussah, bleibt immer erhalten.", "check_results", 90, [7, 14, 30, 60, 90, 180, 365, 730, 0]),
+        new(Jobs, "Jobs", "Läufe der Jobs samt Ausgabe. Der letzte je Job und Gerät bleibt immer erhalten.", "job_runs", 90, Common),
         new(AgentLogs, "Agent-Logs", "Logs der Agents auf dem Server, auch lesbar, wenn das Gerät aus ist", "agent_logs", 30, [7, 14, 30, 60, 90, 180, 365]),
         new(Traffic, "Netzwerkverkehr", "Verkehr an den Schnittstellen der Netzwerkgeräte", "network_device_samples", 30, [7, 14, 30, 60, 90, 180, 365]),
     ];
@@ -97,12 +98,13 @@ public sealed class LogRetention
                 () => Both(Run(db.MaintenancePeriods.Where(x => x.EndUtc < limit)), () => Run(db.MaintenanceWindows.Where(w => w.EndedUtc < limit || w.Kind == Customers.MaintenanceWindows.Once && w.EndUtc < limit)))),
             Activity => Both(Run(db.AuditLog.Where(x => x.TimeUtc < limit)), () => Run(db.WorkTimes.Where(x => x.StartUtc < limit && (x.EndUtc != null || x.Unknown)))),
             Logins => Run(db.LoginAttempts.Where(x => x.AtUtc < limit)),
-            Updates => Both(Run(db.UpdateEvents.Where(x => x.AtUtc < limit)), () => Both(Run(db.PatchRuns.Where(x => x.FinishedUtc < limit)), () => Run(db.PatchPlans.Where(x => x.State != PatchPlanEntity.Planned && x.CreatedUtc < limit)))),
+            Updates => Both(Run(db.UpdateEvents.Where(x => x.AtUtc < limit)), () => Both(Run(db.PatchRuns.Where(x => x.FinishedUtc < limit)), () => Both(Run(db.PatchPlans.Where(x => x.State != PatchPlanEntity.Planned && x.CreatedUtc < limit)), () => Run(db.PackageJobs.Where(x => x.State != PackageJobEntity.Waiting && x.State != PackageJobEntity.Running && x.AtUtc < limit))))),
             InstallErrors => Run(db.InstallFailures.Where(x => x.AtUtc < limit)),
             Commands => Run(db.AiCommandRuns.Where(x => x.StartedUtc < limit)),
             Changes => Run(db.DeviceChanges.Where(x => x.AtUtc < limit && x.Area != DeviceChanges.BitLocker)),
             Speed => Run(db.SpeedTests.Where(x => x.AtUtc < limit)),
             Checks => Run(db.CheckResults.Where(x => x.AtUtc < limit)),
+            Jobs => Both(Run(Server.Jobs.JobService.Old(db, limit)), () => Run(db.JobAlarms.Where(x => x.EndedUtc < limit))),
             AgentLogs => Run(db.AgentLogs.Where(x => x.AtUtc < limit)),
             Traffic => Both(Run(db.NetworkDeviceSamples.Where(x => x.AtUtc < limit)), () => Run(db.AgentTraffic.Where(x => x.AtUtc < limit))),
             Vulnerabilities => Run(db.VulnHistory.Where(x => x.GoneUtc < limit)),

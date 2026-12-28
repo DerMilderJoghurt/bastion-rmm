@@ -1,0 +1,35 @@
+@model Bastion.Server.Pages.Devices.DetailsModel
+@inherits TextView<TModel>
+@using Bastion.Server.ServerRoles
+@{
+    var open = Model.OpenRole!;
+    var worst = Model.WorstRole;
+}
+@* Reiter „Serverrollen“: links alles, was auf dem Server läuft (ServerRoles/ServerRoleBook.cs), rechts der Inhalt des offenen Eintrags. Auf PCs ist jeder Eintrag ein eigener Reiter, das Menü entfällt. *@
+@if (Model.RolesAsTabs)
+{
+    <script src="~/js/server-roles.js" asp-append-version="true" data-online="@(Model.Online ? 1 : 0)"></script>
+    <div class="role-main"><partial name="@open.Role.View" model="Model" /></div>
+    return;
+}
+<div class="role-grid" data-roles="@(open.Role.OwnTree ? "tree" : "")">
+    <button type="button" class="role-pick" data-roles-pick aria-expanded="false" aria-controls="role-nav">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="@open.Role.Icon" /></svg><span>@open.Role.Title</span>
+        @if (worst is not null) { <i class="tab-dot @worst.Tone" data-tip="@worst.Tip"></i> }
+        <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+    </button>
+    <nav class="admin-nav sys-nav role-nav" id="role-nav" aria-label="Serverrollen">
+        @foreach (var g in Model.ServerRoles.GroupBy(r => r.Role.Group))
+        {
+            <div><h3>@g.Key</h3>
+                @foreach (var r in g)
+                {
+                    <a href="/devices/@Model.Device.Id?tab=@r.Role.Key" class="@(r == open ? "active" : null)" aria-current="@(r == open ? "page" : null)" data-role="@r.Role.Key"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="@r.Role.Icon" /></svg><span>@r.Role.Title</span>@if (r.Tone.Length > 0) { <i class="tab-dot @r.Tone" data-tip="@r.Stand!.Text"></i> }</a>
+                }
+            </div>
+        }
+        <button type="button" data-roles-slim><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg><span>Einklappen</span></button>
+    </nav>
+    <script src="~/js/server-roles.js" asp-append-version="true" data-online="@(Model.Online ? 1 : 0)"></script>
+    <div class="role-main"><partial name="@open.Role.View" model="Model" /></div>
+</div>

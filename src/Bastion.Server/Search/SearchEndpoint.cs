@@ -90,7 +90,7 @@ public static class SearchEndpoint
         var pages = SettingsMenu.For(access).SelectMany(g => g.Pages.Select(p => (Place: $"{g.Title} › {p.Title}", Page: p)))
             .Where(x => found.All(e => e.Place != x.Place) && SettingEntry.Matches($"{x.Place} {x.Page.Words} {Said(x.Place)}", text)).Select(x => new SettingPlace(Said(x.Place), [new(x.Page.Title, x.Page.Href(access)!)])).ToList();
         // Rechte stehen auf der Seite jeder Rolle, der Treffer führt zu den Rollen.
-        List<SettingHit> rights = access.HasGlobal(Permissions.UsersView) ? [.. Permissions.All.Where(p => SettingEntry.Matches($"{p.Label} {Texts.Say(p.Label)}", text)).Take(PerKind).Select(p => new SettingHit(p.Label, Roles, "Recht"))] : [];
+        List<SettingHit> rights = access.HasGlobal(Permissions.UsersViewRoles) ? [.. Permissions.All.Where(p => SettingEntry.Matches($"{p.Name} {Texts.Say(p.Name)}", text)).Take(PerKind).Select(p => new SettingHit(p.Name, $"{Roles}?tab=vergleichen#recht={p.Key}", "Recht"))] : [];
         if (rights.Count > 0)
         {
             var place = Said(SettingsMenu.Place(Roles, ""));
@@ -132,7 +132,7 @@ public static class SearchEndpoint
             hits.AddRange(s.Services.GetRequiredService<SettingsIndex>().All.Where(e => access.HasGlobal(e.Permission) && (s.Text.Length == 0 || e.Matches(s.Text))).OrderByDescending(e => SettingEntry.Matches(e.Title, s.Text)).Take(s.Take)
                 .Select(e => new Hit("setting", e.Title, e.Sub, e.Href, Badges: e.State is { } state ? [new(state, e.Tone)] : null)));
         if (On(SearchAreas.Permission))
-            hits.AddRange(Permissions.All.Where(p => s.Text.Length == 0 || SettingEntry.Matches(p.Label, s.Text)).Take(s.Take).Select(p => new Hit("permission", p.Label, $"Einstellungen › Rollen & Rechte › {p.Area}", "/settings/roles")));
+            hits.AddRange(Permissions.All.Where(p => s.Text.Length == 0 || SettingEntry.Matches(p.Name, s.Text)).Take(s.Take).Select(p => new Hit("permission", p.Name, $"Einstellungen › Rollen & Rechte › {p.Area}", $"{Roles}?tab=vergleichen#recht={p.Key}")));
         if (On(SearchAreas.User))
         {
             var people = db.Users.AsNoTracking();
@@ -232,7 +232,7 @@ public static class SearchEndpoint
     private static async Task<List<Hit>> SitesAsync(Request r, CancellationToken ct)
     {
         var (words, likes) = (r.Words, r.Likes);
-        var allowed = r.Access.CustomerIds(Permissions.CustomersView)?.ToList();
+        var allowed = r.Access.CustomerIds(Permissions.CustomersViewSites)?.ToList();
         var sites = r.Db.Sites.AsNoTracking().Where(s => allowed == null || allowed.Contains(s.CustomerId));
         foreach (var w in words)
         {
@@ -260,7 +260,7 @@ public static class SearchEndpoint
     private static async Task<List<Hit>> ContactsAsync(Request s, CancellationToken ct)
     {
         var (text, words, db, access) = (s.Text, s.Words, s.Db, s.Access);
-        var allowed = access.CustomerIds(Permissions.CustomersView)?.ToList();
+        var allowed = access.CustomerIds(Permissions.CustomersViewContacts)?.ToList();
         var contacts = db.CustomerContacts.AsNoTracking().Where(c => allowed == null || allowed.Contains(c.CustomerId));
         var digits = Digits(text);
         // Nummern stehen mit Leerzeichen, Klammern oder +49 da, gesucht wird nach den Ziffern.

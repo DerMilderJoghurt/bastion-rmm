@@ -24,9 +24,18 @@
     });
 
     // ---- Bereiche mit eigener Form ----
+    /** Nur Windows, und nur was nachweislich niemand benutzt. Der Agent prüft es vorher noch einmal. */
+    const loose = (c, x) => x.platform === 'windows' && x.can('delete') && !!c.uses && !c.uses.length && !c.ca, cert = c => ({ thumbprint: c.thumbprint, store: c.store, subject: c.subject });
+    A.add('sys.certs', {
+        row: (c, x) => loose(c, x) ? [{ key: 'delete', label: 'Vom Gerät löschen …', danger: true, run: async () => { if (await window.bastionConfirm(`„${c.subject}“ von ${x.name} löschen?\n${bastionSay('Der Agent prüft vorher, ob es doch jemand benutzt. Programme, die Bastion nicht kennt, sieht er dabei nicht. Zurückholen lässt es sich nur aus einer Sicherung oder mit der ursprünglichen Datei.')}`, { danger: true, ok: 'Löschen' })) await A.send(x, 'sys.certs', 'delete', cert(c)); } }] : [],
+        bulk: x => x.platform === 'windows' && x.can('delete') ? { one: 'Zertifikat', many: 'Zertifikate', text: () => 'Der Agent prüft vorher, ob es doch jemand benutzt.', name: c => c.subject, locked: c => !loose(c, x), send: c => A.send(x, 'sys.certs', 'delete', cert(c), { quiet: true }) } : null,
+    });
     const Severity = { critical: ['Kritisch', 'bad'], error: ['Fehler', 'bad'], warning: ['Warnung', 'warn'] };
     const name = (text, ...more) => el('td', null, el('span', 'sw-name', text), ...more.filter(Boolean).flatMap(m => [' ', m]));
-    const left = c => Math.floor((new Date(c.to) - Date.now()) / 86400000), days = n => n < 0 ? ['Abgelaufen', 'bad'] : [n === 1 ? '1 Tag' : `${n} Tage`, n < 14 ? 'bad' : n < 45 ? 'warn' : 'ok'];
+    const left = c => Math.floor((new Date(c.to) - Date.now()) / 86400000), limits = JSON.parse(root.dataset.certRules);
+    /** Rest der Laufzeit, gefärbt wie auf der Seite „Zertifikate“ (CertificateRules.Judge). */
+    const days = c => { const n = left(c), idle = c.uses && !c.uses.length && !c.ca && !limits.unused, tone = n < 0 || n < limits.bad ? 'bad' : n < (c.ca ? Math.max(limits.warn, limits.caWarn) : limits.warn) ? 'warn' : 'ok'; return [n < 0 ? 'Abgelaufen' : n === 1 ? '1 Tag' : `${n} Tage`, n >= 0 && c.renew === 'auto' && limits.renewOnly ? 'ok' : c.renew === 'failed' && tone === 'ok' ? 'warn' : idle && tone !== 'ok' ? '' : tone]; };
+    const usedBy = c => c.uses?.length ? c.uses.join('\n') : c.uses ? c.ca ? 'Eigene Zertifizierungsstelle' : 'Niemand' : '';
     const printerTone = s => /offline|fehler|stau/i.test(s) ? 'bad' : /^(bereit|druckt)$/i.test(s) ? 'ok' : 'warn', yes = b => b ? 'Ja' : 'Nein';
     const fact = (n, value, mono, badge) => ({ name: n, value: value === null || value === undefined ? '' : String(value), mono: !!mono, badge: badge || '' });
     const Own = {
@@ -45,10 +54,10 @@
         },
         'sys.drivers': { heads: ['Gerät', 'Art', 'Hersteller', 'Version', 'Datum'], row: d => [td(d.name), td(d.class), td(d.provider), td(d.version, 'mono fine'), td(d.date)] },
         'sys.certs': {
-            heads: ['Ausgestellt für', 'Läuft ab', 'Rest', 'Aussteller', 'Speicherort', 'Schlüssel', 'Fingerabdruck'], title: c => c.subject,
-            row: c => [el('td', null, el('span', 'sw-name', c.subject), c.names && el('span', 'muted fine block', c.names)), td(day(c.to)), badge(...days(left(c))),
+            heads: ['Ausgestellt für', 'Läuft ab', 'Rest', 'Benutzt von', 'Aussteller', 'Speicherort', 'Schlüssel', 'Fingerabdruck'], title: c => c.subject,
+            row: c => [el('td', null, el('span', 'sw-name', c.subject), c.names && el('span', 'muted fine block', c.names)), td(day(c.to)), badge(...days(c)), td(usedBy(c), 'cert-uses'),
                 td(c.issuer === c.subject ? 'Selbst ausgestellt' : c.issuer), td(c.store, 'fine'), td(c.hasKey === true ? 'Vorhanden' : c.hasKey === false ? 'Nein' : null), td(c.thumbprint, 'mono fine')],
-            facts: c => [fact('Ausgestellt für', c.subject), fact('Weitere Namen', c.names), fact('Aussteller', c.issuer), fact('Gültig ab', stamp(c.from)), fact('Läuft ab', stamp(c.to)), fact('Rest', days(left(c))[0], 0, days(left(c))[1]), fact('Privater Schlüssel', c.hasKey === true ? 'Liegt auf dem Gerät' : c.hasKey === false ? 'Nein' : ''), fact('Fingerabdruck', c.thumbprint, 1), fact('Speicherort', c.store, 1)],
+            facts: c => [fact('Ausgestellt für', c.subject), fact('Weitere Namen', c.names), fact('Aussteller', c.issuer), fact('Gültig ab', stamp(c.from)), fact('Läuft ab', stamp(c.to)), fact('Rest', days(c)[0], 0, days(c)[1] || 'plain'), fact('Benutzt von', usedBy(c)), fact('Erneuerung', c.renewNote || (c.renew === 'auto' ? 'Erneuert sich selbst' : '')), fact('Schlüssel', c.key), fact('Privater Schlüssel', c.hasKey === true ? 'Liegt auf dem Gerät' : c.hasKey === false ? 'Nein' : ''), fact('Fingerabdruck', c.thumbprint, 1), fact('Speicherort', c.store, 1)],
         },
         'sys.events': {
             heads: ['Zuletzt', 'Stufe', '#Anzahl', 'Quelle', 'Meldung', 'Protokoll', 'ID'], title: e => e.source,
@@ -78,7 +87,7 @@
         const box = el('div', null, wrap);
         let items = [], picks = null;
         const foot = window.bastionPaging.footerAfter(wrap, 'sys-' + key, () => draw());
-        const line = x => { const tr = el('tr', null, ...(bulk ? [bulk.locked(x) ? picks.cell() : picks.cell(bulk.name(x) + '\n' + (x.path || x.port || x.id || ''), bulk.name(x), x)] : []), ...row(x, act)); return tr; };
+        const line = x => { const tr = el('tr', null, ...(bulk ? [bulk.locked(x) ? picks.cell() : picks.cell(bulk.name(x) + '\n' + (x.path || x.port || x.id || x.thumbprint || ''), bulk.name(x), x)] : []), ...row(x, act)); return tr; };
         const cf = window.bastionFilter.attach(t, { items: () => items, row: line, change: () => { foot.reset(); draw(); } });
         if (bulk) picks = window.bastionBulk(t, { one: bulk.one, many: bulk.many, take: bulk.take, final: bulk.final, text: bulk.text, remove: bulk.send, done: () => load(true) });
         function draw() {
@@ -156,6 +165,7 @@
     async function load(refresh = false, quiet = false) {
         if (refresh) { refreshButton.disabled = true; setState('Wird live abgefragt …', 'maint'); }
         const asked = shown;
+        if (refresh) await A.find(asked)?.live?.(ctx(asked));
         let r;
         try { r = await call(`${root.dataset.base}?handler=System${refresh ? `&refresh=true&kind=${asked}` : ''}`); } catch (e) { r = { ok: false, message: e.message, online }; }
         if (!refresh && bastionFresh.same(root, r) && quiet) return;
@@ -181,13 +191,16 @@
         history.replaceState(null, '', `#${defs.get(kind).key}`);
         render(); window.dispatchEvent(new Event('resize'));
     }
-    $$('[data-area]').forEach(b => b.addEventListener('click', () => show(b.dataset.area)));
-    $('[data-sys-pick]').addEventListener('change', e => show(e.target.value));
+    // Die Ausnahmen von Defender stehen seit 0.100.0 im Reiter „Virenscanner“, alte Links führen dorthin.
+    const moved = kind => kind === 'sys.defender' && root.dataset.antivirus ? (location.replace(root.dataset.antivirus), true) : false;
+    $$('[data-area]').forEach(b => b.addEventListener('click', () => { if (!moved(b.dataset.area)) show(b.dataset.area); }));
+    $('[data-sys-pick]').addEventListener('change', e => { if (!moved(e.target.value)) show(e.target.value); });
     filter.addEventListener('input', render);
     refreshButton.addEventListener('click', () => load(true));
     document.addEventListener('bastion:inventory', e => { e.preventDefault(); if (!e.detail.done) setState(e.detail.state === 'running' ? 'Wird inventarisiert …' : 'Inventarisierung angefordert …', 'maint'); else load(); });
     const fromHash = () => [...defs.values()].find(d => d.key === location.hash.slice(1))?.kind;
-    window.addEventListener('hashchange', () => { const kind = fromHash(); if (kind && kind !== shown) show(kind); });
+    window.addEventListener('hashchange', () => { const kind = fromHash(); if (kind && kind !== shown && !moved(kind)) show(kind); });
+    moved(fromHash());
     shown = fromHash() ?? $('[data-area]').dataset.area;
     load();
     bastionFresh.every(() => load(false, true), { seconds: 30, busy: () => refreshButton.disabled && online });

@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Bastion.Server.ActiveDirectory;
 using Bastion.Server.Commands;
 using Bastion.Server.Data;
 using Bastion.Server.Languages;
@@ -47,8 +48,8 @@ public sealed class McpTools(ApiParameters parameters, ApiRunner runner, McpPlan
     /// <summary>Das Häufigste gleich als eigenes Werkzeug.</summary>
     internal static readonly string[] Direct = ["search", "list_customers", "list_devices", "get_device", "list_checks", "list_alarms", "list_software_updates", "list_vulnerabilities", "list_activity", "list_ai_commands"];
 
-    /// <summary>Damit käme ein Assistent an einen Schlüssel für die API und könnte ohne Plan ändern.</summary>
-    internal static readonly string[] Closed = ["create_api_key", "update_api_key"];
+    /// <summary>Mit den ersten beiden käme ein Assistent an einen Schlüssel für die API und könnte ohne Plan ändern. Die anderen brächten Programme ins Haus, die auf Geräten mit vollen Rechten laufen.</summary>
+    internal static readonly string[] Closed = ["create_api_key", "update_api_key", "start_package_upload", "upload_package_piece", "discard_package_upload", "create_own_package", "create_own_package_version"];
 
     private static readonly IReadOnlyDictionary<string, Operation> Known = Operations.All.Where(o => !Closed.Contains(o.Id)).ToDictionary(o => o.Id, StringComparer.Ordinal);
     private static readonly JsonSerializerOptions Readable = new(JsonSerializerDefaults.Web) { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
@@ -78,7 +79,7 @@ public sealed class McpTools(ApiParameters parameters, ApiRunner runner, McpPlan
             ((JsonObject)schema["properties"]!)["view"] = View();
             list.Add(Offer(op.Id, Texts.Say(op.Summary), About(op), true, schema));
         }
-        if (access.HasAny(Permissions.CommandsRun))
+        if (access.HasAny(Permissions.CommandsRunStart))
             list.Add(Tool(Run, "KI-Befehl ausführen", "Führt einen freigegebenen KI-Befehl auf einem Gerät aus und liefert die Ausgabe. Liest er nur, läuft er sofort. Ändert er etwas, kommt ein Plan zurück, den der Benutzer erst bestätigen muss, außer dieser Zugang darf ohne Plan ändern.", !McpDirect.Has(http), new()
             {
                 ["device"] = Text("Id oder Name des Geräts."),
@@ -154,7 +155,7 @@ public sealed class McpTools(ApiParameters parameters, ApiRunner runner, McpPlan
                 if (Pick(access, call.Args, out var op) is { } wrong) return wrong;
                 if (!op!.Reads) return Failed($"„{op.Id}“ ändert etwas. Dafür gibt es „plan_change“.");
                 return Inside(call.Args) is { } args ? await ReadAsync(http, op, args, call.Args["view"]) : Failed("„arguments“ muss ein Objekt sein.");
-            case Run: return access.HasAny(Permissions.CommandsRun) ? await RunAsync(http, access, call.Args) : null;
+            case Run: return access.HasAny(Permissions.CommandsRunStart) ? await RunAsync(http, access, call.Args) : null;
             case Change: return Known.Values.Any(o => !o.Reads && May(access, o)) ? await ChangeAsync(http, access, call.Args) : null;
             case Plan: return Known.Values.Any(o => !o.Reads && May(access, o)) ? await PlanAsync(http, access, call.Args) : null;
             case Execute: return Known.Values.Any(o => !o.Reads && May(access, o)) ? await ExecuteAsync(http, call) : null;
@@ -397,13 +398,17 @@ public sealed class McpTools(ApiParameters parameters, ApiRunner runner, McpPlan
         if (!checkedOff.Ok) return await AnswerAsync(op, checkedOff, [], http.RequestAborted);
         var (order, problem) = await OrderAsync(http, op, own);
         if (problem is not null) return Failed(problem);
+        var (warning, refused) = await RiskAsync(http, access, op, own);
+        if (refused) return Failed(warning!);
 
         var names = await McpNames.FindAsync(http.RequestServices.GetRequiredService<BastionDbContext>(), access, own, http.RequestAborted);
+        if (names.Exists(n => n.Name is null)) names = await McpNames.FromDirectoryAsync(http.RequestServices.GetRequiredService<BastionDbContext>(), http.RequestServices.GetRequiredService<AdDesk>(), access, own, names, http.RequestAborted);
         var (id, until) = (McpPlans.NewId(), time.GetUtcNow() + McpPlans.Lifetime);
         var differ = preview.Changes.Where(c => !Same(c.Before, c.After)).SelectMany(Split).ToList();
         var equal = preview.Changes.Where(c => Same(c.Before, c.After)).ToList();
         var shown = new JsonObject { ["plan"] = id, ["validUntil"] = until.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture), ["function"] = op.Id, ["does"] = Texts.Say(op.Summary) };
         if (op.Danger) shown["danger"] = Texts.Say("Vorsicht: Das löscht, überschreibt oder unterbricht etwas und lässt sich nicht einfach zurücknehmen.");
+        if (warning is not null) shown["warning"] = Texts.Say(warning);
         if (op.Note is { } note) shown["note"] = Texts.Say(note);
         if (names.Count > 0)
             shown["targets"] = new JsonArray([.. names.Select(n =>
@@ -423,7 +428,7 @@ public sealed class McpTools(ApiParameters parameters, ApiRunner runner, McpPlan
         if (file is not null) shown["file"] = new JsonObject { ["name"] = file.Name, ["bytes"] = file.Content.Length };
         shown["next"] = Texts.Say(McpDirect.Has(http) ? "Noch ist nichts passiert. Dieser Zugang darf ohne Rückfrage ändern: Hat der Benutzer die Änderung verlangt, ruf gleich „execute_change“ mit dieser Id auf. Wollte er sie nur sehen, zeig sie ihm."
             : order is not null ? "Noch ist nichts passiert. Zeig dem Benutzer das Gerät und das ganze Skript aus „script“ und erklär in einfachen Worten, was es tut. Warte auf sein Ja. Erst dann „execute_change“ mit dieser Id aufrufen." : "Noch ist nichts passiert. Zeig dem Benutzer den Plan mit den Namen und warte auf sein Ja. Erst dann „execute_change“ mit dieser Id aufrufen.");
-        plans.Add(new(id, KeyOf(http), op, (JsonObject)own.DeepClone(), file, until, shown, Worded(op, names, differ, rest, file) + (order is null ? "" : $"\n\n{order.Name} ({order.Shell}):\n{order.Script}"), StampOf(preview), order?.Stamp));
+        plans.Add(new(id, KeyOf(http), op, (JsonObject)own.DeepClone(), file, until, shown, Worded(op, names, differ, rest, file) + (warning is null ? "" : "\n\n⚠ " + Texts.Say(warning)) + (order is null ? "" : $"\n\n{order.Name} ({order.Shell}):\n{order.Script}"), StampOf(preview), order?.Stamp));
         return Said(shown);
     }
 
@@ -488,6 +493,19 @@ public sealed class McpTools(ApiParameters parameters, ApiRunner runner, McpPlan
         Guid Id(string name) => Guid.TryParse(Word(args[name]), out var id) ? id : Guid.Empty;
         return op.Id == RunCommand ? await commands.CommandAsync(Id("device"), Id("command"), http.RequestAborted)
             : await commands.ScriptAsync(Id("device"), Word(args["title"]), Word(args["shell"]), args["script"] is JsonValue v ? v.ToString() : null, Whole(args["seconds"]), http.RequestAborted);
+    }
+
+    /// <summary>Die Prüfung beim Neustart kann ein Gerät mit BitLocker aussperren. Das gehört in den Plan, nicht erst in die Antwort danach.</summary>
+    private static async Task<(string? Text, bool Refused)> RiskAsync(HttpContext http, EffectiveAccess access, Operation op, JsonObject args)
+    {
+        if (op.Id != "device_system_action") return (null, false);
+        args = ApiRunner.Copy(args);
+        if (!Defender.OfflineRisk.Concerns(Word(args["area"]), Word(args["op"])) || !Guid.TryParse(Word(args["id"]), out var device)) return (null, false);
+        var db = http.RequestServices.GetRequiredService<BastionDbContext>();
+        if (!await UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesPowerRestart).AnyAsync(a => a.Id == device, http.RequestAborted)) return (null, false);
+        if (await Defender.OfflineRisk.ForAsync(db, http.RequestServices.GetRequiredService<Agents.BitLockerKeys>(), device, http.RequestAborted) is not { } risk) return (null, false);
+        var data = args["data"] as JsonObject ?? (args["data"] is JsonValue text ? Parse(text.ToString()) : null);
+        return Defender.OfflineRisk.Confirmed(data) ? (risk.CanSuspend && Defender.OfflineRisk.Suspends(data) ? Defender.OfflineRisk.Held : risk.Text, false) : (risk.Refusal, true);
     }
 
     private async Task<JsonObject> StartAsync(HttpContext http, Operation op, JsonObject args, McpFile? file, CommandGuard? guard, CancellationToken ct)

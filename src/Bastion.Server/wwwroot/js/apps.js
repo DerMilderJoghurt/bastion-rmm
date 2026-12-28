@@ -27,12 +27,12 @@
 
     async function get(handler, params = {}) {
         const res = await fetch(`${base}?${new URLSearchParams({ handler, ...params })}`, { headers: { Accept: 'application/json' } });
-        if (!res.ok) return { ok: false, message: res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
+        if (!res.ok) return { ok: false, message: res.status === 403 ? window.bastionDenied() : `Fehler ${res.status}` };
         return res.json();
     }
     async function post(params) {
         const res = await fetch(`${base}?handler=Apps`, { method: 'POST', headers: { Accept: 'application/json', RequestVerificationToken: token }, body: new URLSearchParams(params) });
-        if (!res.ok) return { ok: false, message: res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
+        if (!res.ok) return { ok: false, message: res.status === 403 ? window.bastionDenied() : `Fehler ${res.status}` };
         return res.json();
     }
     const trash = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
@@ -226,7 +226,7 @@
     function renderInstallable(managers, busy, stage) {
         const installable = state.supported ? (state.installable || []) : [];
         const missing = $('[data-apps-missing]');
-        missing.hidden = stage !== 'none' || !state.supported;
+        missing.hidden = stage !== 'none' || !state.supported || !window.bastionMay('software.install.manager');
         if (!missing.hidden) {
             const need = os === 'windows' ? ['winget', ...Sources.map(s => s.name)].join(' oder ') : os === 'macos' || os === 'osx' ? 'Homebrew' : 'apt, dnf, zypper oder pacman';
             $('[data-apps-missing-text]').textContent = `Damit Bastion Software installieren und aktualisieren kann, braucht das Gerät ${need}. `
@@ -242,7 +242,7 @@
         }
         const extra = $('[data-apps-extra]');
         const rest = installable.filter(m => ManagerInfo[m]);
-        extra.hidden = !['ready', 'unknown'].includes(stage) || rest.length === 0;
+        extra.hidden = !['ready', 'unknown'].includes(stage) || rest.length === 0 || !window.bastionMay('software.install.manager');
         extra.replaceChildren(document.createTextNode(rest.length === 1 && rest[0] === 'flathub' ? 'Flathub, die übliche Quelle für Flatpaks, fehlt auf diesem Gerät. Einrichten:' : 'Zusätzlich installierbar:'), ...rest.map(m => installButton(m, busy, true)));
     }
     function kindBadge(src) { const [text, cls, tip] = Kind[src], b = el('span', 'badge ' + cls, text); b.dataset.tip = tip; return b; }
@@ -264,7 +264,7 @@
         if (update) {
             const waits = Queue.find(`${src}:${a.id}`, false, true);
             if (waits) act.append(Queue.badge(waits));
-            else if (src !== 'opnsense') {
+            else if (src !== 'opnsense' && window.bastionMay('software.install.upgrade')) {
                 const b = el('button', 'button small'); b.type = 'button'; b.innerHTML = refresh + ' Aktualisieren';
                 b.addEventListener('click', () => { b.disabled = true; enqueue('appupgrade', src, a); });
                 act.append(b);
@@ -273,7 +273,7 @@
             const installed = a.installed || known;
             if (installed) act.append(el('span', 'badge ok', 'Installiert'));
             else {
-                const b = el('button', 'icon-button'); b.type = 'button'; b.innerHTML = download; b.dataset.tip = 'Installieren …'; b.setAttribute('aria-label', 'Installieren');
+                const b = window.bastionNeed('software.install.new', el('button', 'icon-button')); b.type = 'button'; b.innerHTML = download; b.dataset.tip = 'Installieren …'; b.setAttribute('aria-label', 'Installieren');
                 // Der ganze Eintrag öffnet die Installation (ab 0.89.1), der Knopf bleibt für die Tastatur. Markierter Text ist kein Klick.
                 r.classList.add('pick');
                 r.addEventListener('click', () => { if (!r.contains(getSelection().anchorNode) || getSelection().isCollapsed) openDetail(a); });

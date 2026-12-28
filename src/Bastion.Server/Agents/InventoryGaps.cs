@@ -76,5 +76,15 @@ internal static class InventoryGaps
         }, now.Adapters?.Select(n => n with { Metric = n.Metric ?? was.Adapters?.FirstOrDefault(a => a.Name == n.Name)?.Metric }).ToList() ?? was.Adapters, now.Memory ?? was.Memory, now.Monitors ?? was.Monitors, now.Gpus ?? was.Gpus);
     }
 
+    /// <summary>Zustand aus einer Live-Abfrage der Karte (ab 0.106.0): Was der Agent dabei nicht nennt, gilt weiter. Ob ein Neustart aussteht, sagt er immer.</summary>
+    public static AgentHealthDto Fill(AgentHealthDto now, AgentHealthDto was) => now with
+    {
+        WindowsUpdate = now.WindowsUpdate ?? was.WindowsUpdate, RebootPending = now.RebootPending ?? was.RebootPending, RebootReasons = now.RebootPending is null ? was.RebootReasons : now.RebootReasons,
+        HyperV = now.HyperV ?? was.HyperV, Server = now.Server ?? was.Server, Docker = now.Docker ?? was.Docker, Proxmox = now.Proxmox ?? was.Proxmox, ProxmoxVersion = now.ProxmoxVersion ?? was.ProxmoxVersion,
+        TerminalServer = now.TerminalServer ?? was.TerminalServer, Security = now.Security ?? was.Security, FailedServices = now.FailedServices ?? was.FailedServices, Desktop = now.Desktop ?? was.Desktop,
+        Firewall = now.Firewall ?? was.Firewall, Office = now.Office ?? was.Office, Extensions = now.Extensions ?? was.Extensions, PackageTool = now.PackageTool ?? was.PackageTool,
+        UpdatesHeld = now.UpdatesHeld ?? was.UpdatesHeld, Wsus = now.Wsus ?? was.Wsus,
+    };
+
     private static string? Or(string? now, string? was) => string.IsNullOrWhiteSpace(now) ? was : now;
 }

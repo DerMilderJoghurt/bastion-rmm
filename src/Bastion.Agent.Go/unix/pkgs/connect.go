@@ -13,7 +13,7 @@ import (
 )
 
 // Actions sind die Aufträge dieses Pakets.
-var Actions = sys.Actions{"sw.list": SoftwareAction, "sw.uninstall": Uninstall, "updates.list": Updates.List, "updates.action": Updates.Action, "apps.search": Search, "apps.versions": Versions}
+var Actions = sys.Actions{"sw.list": SoftwareAction, "sw.uninstall": Uninstall, "updates.list": Updates.List, "updates.action": Updates.Action, "apps.search": Search, "apps.versions": Versions, "apps.catalog": Catalog}
 
 func init() {
 	s := small()

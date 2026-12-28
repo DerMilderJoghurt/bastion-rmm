@@ -24,7 +24,7 @@ public sealed partial class DetailsModel
         if (!ConnectModes.IsValid(mode)) return BadRequest();
         // Ziel aus dem Netzwerkscan. Ob es wirklich im Netz des Geräts liegt, prüft der Agent.
         if (host is not null && (ConnectModes.IsVpn(mode!) || !IPAddress.TryParse(host, out var ip) || ip.AddressFamily != AddressFamily.InterNetwork || ip.ToString() != host)) return BadRequest();
-        var (agent, denied) = await AuthorizeAsync(id, host is null ? ConnectModes.Permission(mode!) : Permissions.VpnNetwork, track: false, ct);
+        var (agent, denied) = await AuthorizeAsync(id, host is null ? ConnectModes.Permission(mode!) : Permissions.VpnNetworkTunnel, track: false, ct);
         if (agent is null) return denied!;
         var target = port ?? ConnectModes.DefaultPort(mode!);
         user = user?.Trim();

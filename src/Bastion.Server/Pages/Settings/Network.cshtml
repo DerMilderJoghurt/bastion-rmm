@@ -9,7 +9,7 @@
 @if (Model.Error is not null) { <div class="notice error-box" data-toast="error">@Model.Error</div> }
 <div class="page-head set-head">
     <div><h1>Kategorien &amp; Ports</h1><p>Wie Bastion Geräte einordnet und was der Netzwerkscan prüft.</p></div>
-    <div class="head-actions" data-panel="kategorien" hidden="@tabs.Closed("kategorien")"><button type="button" class="button" data-dc-new><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Neue Kategorie</button></div>
+    <div class="head-actions" data-panel="kategorien" hidden="@tabs.Closed("kategorien")"><button type="button" class="button" data-need="@Permissions.SettingsNetwork" data-dc-new><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Neue Kategorie</button></div>
     <nav class="tabs" data-set-tabs aria-label="Kategorien &amp; Ports">
         <a href="/settings/network" data-tab="kategorien" class="@tabs.Active("kategorien")">Gerätekategorien</a>
         <a href="/settings/network?tab=ports" data-tab="ports" class="@tabs.Active("ports")">Ports</a>

@@ -1,8 +1,8 @@
 namespace Bastion.Server.Demo;
 
 /// <summary>Ein erfundenes Gerät. Alles Weitere leitet <see cref="DemoInventory"/> daraus ab, immer gleich.</summary>
-/// <param name="Os">w11, w11old (24H2), w10, s2025, s2022, s2019, ubuntu, debian, pve, opnsense, haos oder mac.</param>
-/// <param name="Role">Was das Gerät besonders macht: dc, hyperv, files, sql, iis, exchange, terminal, veeam, docker, proxmox, database, pos.</param>
+/// <param name="Os">w11, w11old (24H2), w10, s2025, s2022, s2019, ubuntu, debian, pve, pbs, opnsense, haos oder mac.</param>
+/// <param name="Role">Was das Gerät besonders macht: dc, hyperv, files, sql, iis, exchange, terminal, print, wsus, ca, cluster, veeam, docker, proxmox, pbs, database, pos.</param>
 /// <param name="Behind">0 = alles aktuell, 1 = ein paar Updates offen, 2 = lange nicht gepflegt.</param>
 internal sealed record DemoMachine(int Index, string Name, int Site, string Os, string Maker, string Model, string Cpu, int Cores, int Ram, int Disk, double Used, string[] Role, int Behind, bool Laptop, string[] Tags,
     string? Notes = null, int OfflineHours = 0)
@@ -57,8 +57,8 @@ internal sealed record DemoMachine(int Index, string Name, int Site, string Os, 
             list.Add(new(list.Count, name, site, os, os == "mac" ? "Apple" : "Beispiel Computer", model, cpu, cores, ram, disk, used, Split(roles), behind, laptop, Split(tags), notes, offline));
         }
         Server("HAN-DC-01", 0, "s2022", "dc", 8, 120, .41, behind: 1, vm: true);
-        Server("HAN-SRV-01", 0, "s2022", "hyperv files sql", 256, 4000, .72, 1, "Kritisch", "Zweites Netzteil wird überwacht. Vor jedem Neustart die Fertigungsleitung anrufen.");
-        Server("HAN-BACKUP", 0, "s2019", "veeam", 32, 16000, .86, 1);
+        Server("HAN-SRV-01", 0, "s2022", "hyperv cluster replica files print sql", 256, 4000, .72, 1, "Kritisch", "Zweites Netzteil wird überwacht. Vor jedem Neustart die Fertigungsleitung anrufen.");
+        Server("HAN-BACKUP", 0, "s2019", "veeam hyperv replica", 64, 16000, .86, 1);
         Desk("HAN-PC-01", 0, "w11", 0, .38);
         Desk("HAN-PC-02", 0, "w11", 0, .55, 1);
         Desk("HAN-PC-03", 0, "w11", 2, .47);
@@ -77,12 +77,12 @@ internal sealed record DemoMachine(int Index, string Name, int Site, string Os, 
         Desk("HL-PC-EMPFANG", 3, "w11", 0, .35, 1);
         Desk("HL-PC-BÜRO", 3, "w11", 0, .49);
         Desk("HL-KASSE-01", 3, "w10", 3, .64, 2, "pos", "Kasse");
-        Server("HB-SRV-01", 4, "s2022", "files", 32, 2000, .54);
+        Server("HB-SRV-01", 4, "s2022", "files print wsus", 32, 2000, .54);
         Desk("HB-PC-01", 4, "w11", 0, .31);
         Desk("HB-PC-02", 4, "w11", 0, .42, 1);
         Desk("HB-PC-LABOR", 4, "w11old", 3, .73, 1);
         Server("DO-PVE-01", 5, "pve", "proxmox", 256, 7600, .48, tags: "Kritisch");
-        Server("DO-DC-01", 5, "s2025", "dc", 8, 120, .38, behind: 1, vm: true);
+        Server("DO-DC-01", 5, "s2025", "dc ca", 8, 120, .38, behind: 1, vm: true);
         Server("DO-TS-01", 5, "s2022", "terminal", 64, 500, .69, vm: true);
         Server("DO-EX-01", 5, "s2019", "exchange iis", 64, 2000, .74, 1, vm: true);
         Server("DO-WEB-01", 5, "ubuntu", "docker", 16, 200, .57, 1, vm: true);
@@ -103,10 +103,12 @@ internal sealed record DemoMachine(int Index, string Name, int Site, string Os, 
         Server("B-SRV-01", 9, "debian", "docker files", 32, 4000, .44);
         // Drei Server, die nicht online sind: heruntergefahren, in Wartung und ohne Ankündigung weg.
         Server("DO-ARCHIV-01", 5, "s2019", "files", 16, 4000, .66, vm: true, offline: 30);
-        Server("BS-SRV-01", 1, "s2022", "files", 32, 2000, .48, offline: 2);
+        Server("BS-SRV-01", 1, "s2022", "files print", 32, 2000, .48, offline: 2);
         Server("KS-SRV-01", 6, "s2022", "files", 32, 2000, .59, offline: 3);
         list.Add(new(list.Count, "DO-FW-01", 5, "opnsense", "Beispiel Systems", "Firewall Appliance N100", "Intel(R) N100", 4, 8, 128, .14, [], 1, false, ["Kritisch"], "Glasfaser an Anschluss 1, Mobilfunk als Ersatz an Anschluss 3."));
         list.Add(new(list.Count, "HL-HA-01", 3, "haos", "Nabu Casa", "Home Assistant Green", "Cortex-A55", 4, 4, 32, .41, [], 1, false, [], "Steuert Licht und Heizung im Hotel."));
+        // Kam mit 0.102.0 dazu und steht deshalb hinten: An der Nummer eines Geräts hängen seine Daten.
+        Server("DO-PBS-01", 5, "pbs", "pbs", 64, 24000, .71);
         return _all = list;
     }
 

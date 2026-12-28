@@ -20,7 +20,7 @@
         clearTimeout(timer);
         try {
             const res = await fetch(`${base}?handler=SpeedTest`, { cache: 'no-store', headers: { Accept: 'application/json' } });
-            if (!res.ok) throw new Error(res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}`);
+            if (!res.ok) throw new Error(res.status === 403 ? window.bastionDenied() : `Fehler ${res.status}`);
             const before = state?.running;
             state = await res.json();
             // Während der Messung ist die Leitung voll, dann kann eine Nachfrage auch einmal ohne Antwort bleiben.
@@ -76,7 +76,7 @@
     async function post(handler, values) {
         try {
             const res = await fetch(`${base}?handler=${handler}`, { method: 'POST', headers: { Accept: 'application/json', RequestVerificationToken: form.elements.__RequestVerificationToken.value }, body: new URLSearchParams(values) });
-            return res.ok ? await res.json() : { ok: false, message: res.status === 403 ? 'Keine Berechtigung.' : `Fehler ${res.status}` };
+            return res.ok ? await res.json() : { ok: false, message: res.status === 403 ? window.bastionDenied() : `Fehler ${res.status}` };
         } catch { return { ok: false, message: 'Bastion ist gerade nicht erreichbar.' }; }
     }
     async function stop() {

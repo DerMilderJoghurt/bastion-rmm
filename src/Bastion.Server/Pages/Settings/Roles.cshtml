@@ -1,36 +1,51 @@
 @page "/settings/roles"
 @model Bastion.Server.Pages.Settings.RolesModel
+@using System.Text.Json
 @{
     Layout = "_AdminLayout";
     ViewData["Title"] = "Rollen & Rechte";
-    var tabs = new SetTabs(HttpContext, "rollen", "rechte");
-    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
-    var areas = Permissions.All.GroupBy(p => p.Area).ToList();
-    const string Pencil = "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4", Trash = "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3";
+    // „rechte“ hieß der Reiter bis zur 0.106.0.
+    var tabs = new SetTabs(HttpContext, "rollen", "vergleichen").When(Request.Query["tab"] == "rechte", "vergleichen");
+    var total = Permissions.All.Count;
+    var order = Permissions.All.Select((p, i) => (p.Key, i)).ToDictionary(p => p.Key, p => p.i);
+    string Ico(string d, string cls = "") => $"<svg class=\"{cls}\" viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    const string Pencil = "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4", Trash = "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3", Copy = "M9 9h11v11H9zM5 15H4V4h11v1", Warn = "M12 4l9 16H3zM12 10v4M12 17h.01", Right = "M9 6l6 6-6 6";
 }
 <div class="page-head set-head"><div><h1>Rollen &amp; Rechte</h1><p>Jeder Benutzer hat eine Rolle. Sie legt fest, was er darf, auch beim Fernzugriff.</p></div>
-    @if (Model.CanManage) { <div class="head-actions" data-panel="rollen" hidden="@tabs.Closed("rollen")"><button type="button" class="button" data-role-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neue Rolle</button></div> }
-    <nav class="tabs" data-set-tabs aria-label="Rollen &amp; Rechte"><a href="?tab=rollen" data-tab="rollen" class="@tabs.Active("rollen")">Rollen <em>@Numbers.Here(Model.Roles.Count)</em></a><a href="?tab=rechte" data-tab="rechte" class="@tabs.Active("rechte")">Rechte</a></nav></div>
+    @if (Model.CanManage) { <div class="head-actions"><button type="button" class="button" data-need="@Permissions.UsersManageRoles" data-role-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neue Rolle</button></div> }
+    <nav class="tabs" data-set-tabs aria-label="Rollen &amp; Rechte"><a href="?tab=rollen" data-tab="rollen" class="@tabs.Active("rollen")">Rollen <em>@Numbers.Here(Model.Roles.Count)</em></a><a href="?tab=vergleichen" data-tab="vergleichen" class="@tabs.Active("vergleichen")">Vergleichen</a></nav></div>
 
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
 @if (Model.Error is not null) { <div class="notice" data-toast="error">@Model.Error</div> }
 
 <div data-panel="rollen" hidden="@tabs.Closed("rollen")">
+@if (Model.ShowNews)
+{
+    <div class="notice info-box rr-note rr-up">@Html.Raw(Ico("M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM9 12l2 2 4-4"))
+        <div><strong>Die Rechte sind jetzt feiner aufgeteilt: @total statt @PermissionHistory.Count</strong><p>Alle Rollen, Benutzer, API-Keys und KI-Programme dürfen genau dasselbe wie vorher. Aus jedem alten Haken sind die passenden neuen geworden.</p></div>
+        <form method="post" asp-page-handler="News"><button type="submit" class="button secondary small">Verstanden</button></form></div>
+}
 <section class="card set-list">
     <div class="table-scroll">
         <table class="devices role-table" data-cols="roles" data-bulk="Rolle|Rollen">
-            <thead><tr>@if (Model.CanManage) { <th class="sel"></th> }<th>Name</th><th>Typ</th><th>Beschreibung</th><th class="num">Benutzer</th><th class="num">Aktionen</th></tr></thead>
+            <thead><tr>@if (Model.CanManage) { <th class="sel"></th> }<th>Name</th><th>Typ</th><th>Beschreibung</th><th class="num">Rechte</th><th class="num">Gefährliche</th><th class="num">Nur für Kunden</th><th class="num">Benutzer</th><th class="num">Aktionen</th></tr></thead>
             <tbody>
             @foreach (var r in Model.Roles)
             {
+                var full = r.Granted.Contains(Permissions.FullAccess);
+                var danger = Permissions.All.Count(p => p.Danger && r.Granted.Contains(p.Key));
                 <tr>
                     @if (Model.CanManage) { <td class="sel"></td> }
-                    <td class="host"><a href="/settings/roles/@r.Id">@r.Name</a></td>
+                    <td class="host"><a href="/settings/roles/@r.Id">@Data(r.Name)</a></td>
                     <td><span class="user-badge @(r.System ? "off" : "own")">@(r.System ? "System" : "Eigene")</span></td>
-                    <td class="muted">@r.Description</td>
+                    <td class="muted">@Data(r.Description)</td>
+                    <td class="num" data-sort="@(full ? total : r.Granted.Count)">@if (full) { <span>Alle</span> } else { <span>@r.Granted.Count von @total</span> }</td>
+                    <td class="num" data-sort="@danger">@if (full) { <span>Alle</span> } else if (danger > 0) { <span class="rr-d">@Html.Raw(Ico(Warn))@danger</span> } else { <span class="muted">0</span> }</td>
+                    <td class="num" data-sort="@r.Scoped">@if (r.Scoped > 0) { <a href="/settings/roles/@r.Id" data-tip="Zusätzliche Rechte nur für einzelne Kunden">@r.Scoped @(r.Scoped == 1 ? "Kunde" : "Kunden")</a> } else { <span class="muted">0</span> }</td>
                     <td class="num"><span class="user-badge off">@r.Users</span></td>
                     <td class="num role-actions">
                         <a class="icon-button @(r.System ? "disabled" : "")" href="@(r.System ? null : $"/settings/roles/{r.Id}")" aria-label="@r.Name bearbeiten" data-tip="@(r.System ? "Nicht änderbar" : "Bearbeiten")">@Html.Raw(Ico(Pencil))</a>
+                        @if (Model.CanManage) { <button type="button" class="icon-button" data-role-copy="@r.Id" aria-label="@r.Name kopieren" data-tip="@(r.System ? "Nicht kopierbar" : "Kopieren")" disabled="@r.System">@Html.Raw(Ico(Copy))</button> }
                         <form method="post" asp-page-handler="Delete" asp-route-id="@r.Id" data-bulk-name="@r.Name" data-ask="Rolle „@r.Name“ löschen?" data-tip="@(r.System ? "Lässt sich nicht löschen" : r.Users > 0 ? "Hat noch Benutzer" : "Löschen")">
                             <button type="submit" class="icon-button" disabled="@(r.System || r.Users > 0 || !Model.CanManage)" aria-label="@r.Name löschen">@Html.Raw(Ico(Trash))</button>
                         </form>
@@ -41,58 +56,44 @@
         </table>
     </div>
 </section>
-
 </div>
 
-<div data-panel="rechte" hidden="@tabs.Closed("rechte")">
-<section class="card set-list role-matrix" data-matrix data-can-manage="@(Model.CanManage ? "1" : "0")">
+<div data-panel="vergleichen" hidden="@tabs.Closed("vergleichen")">
+<div data-compare data-can-manage="@(Model.CanManage ? "1" : "0")">
     @Html.AntiForgeryToken()
-    <header><div><h2>Rechte</h2><p>Der Administrator hat immer alle Rechte. Alle anderen Rollen haben genau die Rechte, die hier angehakt sind. Änderungen gelten nach dem Speichern sofort.</p></div></header>
-    @* In voller Höhe, es scrollt nur die Seite. *@
-    <div class="table-scroll@(Model.Roles.Count > 6 ? "" : " matrix-tall")" data-no-fit>
-        @* Kein Filter in den Spalten: eine Tafel aus Rechten und Rollen, die Bereiche klappen selbst auf. *@
-        <table class="devices" data-cols="off" data-filter="off">
-            <thead><tr>
-                <th class="matrix-area">Bereich</th>
-                @foreach (var r in Model.Roles)
-                {
-                    <th data-role="@r.Id" data-name="@r.Name" @(r.System ? "data-system" : "")>
-                        <div class="matrix-role"><span>@r.Name</span>
-                            @if (!r.System && Model.CanManage) { <button type="button" class="icon-button small" data-role-menu aria-label="Aktionen für @r.Name">@Html.Raw(Ico("M12 5h.01M12 12h.01M12 19h.01"))</button> }
-                        </div>
-                        @if (r.Scoped > 0) { <a class="matrix-scoped" href="/settings/roles/@r.Id" data-tip="Zusätzliche Rechte nur für einzelne Kunden">+ @r.Scoped @(r.Scoped == 1 ? "Kunde" : "Kunden")</a> }
-                    </th>
-                }
-            </tr></thead>
-            @foreach (var (area, index) in areas.Select((a, i) => (a, i)))
-            {
-                <tbody data-area="@index">
-                    <tr class="matrix-head">
-                        <td><button type="button" class="matrix-toggle" data-row-toggle aria-expanded="false">@Html.Raw(Ico("M9 6l6 6-6 6")) @area.Key <span class="muted">(@area.Count())</span></button></td>
-                        @foreach (var r in Model.Roles) { <td><input type="checkbox" data-all aria-label="@area.Key für @r.Name" disabled="@(r.System || !Model.CanManage)" /></td> }
-                    </tr>
-                    @foreach (var p in area)
+    <div class="rr-tools">
+        <label class="dev-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg><input type="search" placeholder="Recht suchen, z. B. „Neustart“" aria-label="Recht suchen" autocomplete="off" data-no-draft data-cmp-search /></label>
+        <label class="rr-only"><input type="checkbox" data-no-draft data-cmp-only /> Nur Unterschiede</label>
+    </div>
+    <p class="muted rr-hint">Verglichen wird, was für alle Kunden gilt. Einzelne Rechte kannst du hier direkt an- und abhaken, Stufen auf der Seite der Rolle.</p>
+    <section class="card set-list rr-cmp">
+        <div class="table-scroll" data-no-fit>
+            @* Kein Filter in den Spalten: eine Tafel aus Rechten und Rollen, die Bereiche klappen selbst auf. *@
+            <table class="devices" data-cols="off" data-filter="off" data-menu="off">
+                <thead><tr><th>Bereich</th>
+                    @foreach (var r in Model.Roles)
                     {
-                        <tr class="matrix-perm" hidden>
-                            <td><strong>@p.Label</strong><span class="muted">@p.Description</span></td>
-                            @foreach (var r in Model.Roles)
-                            {
-                                <td><input type="checkbox" data-perm="@p.Key" data-implies="@string.Join(' ', p.Implies)" checked="@r.Granted.Contains(p.Key)" disabled="@(r.System || !Model.CanManage)" aria-label="@p.Label für @r.Name" /></td>
-                            }
-                        </tr>
+                        <th data-role="@r.Id" data-name="@r.Name" data-full="@(r.Granted.Contains(Permissions.FullAccess) ? "1" : "")" data-rights="@string.Join(',', r.Granted.Where(order.ContainsKey).Select(k => order[k]).Order())"><a href="/settings/roles/@r.Id">@Data(r.Name)</a></th>
                     }
+                </tr></thead>
+                <tbody>
+                @foreach (var a in PermissionCatalog.Areas)
+                {
+                    <tr class="a"><td><button type="button" class="rr-h" data-open aria-expanded="false">@Html.Raw(Ico(Right, "rr-c"))<strong>@a.Title</strong></button></td></tr>
+                    @foreach (var t in a.Topics)
+                    {
+                        <tr class="t" hidden><td><button type="button" class="rr-h" data-open aria-expanded="false">@Html.Raw(Ico(Right, "rr-c"))<span>@t.Title</span></button></td></tr>
+                        @foreach (var p in t.Rights)
+                        {
+                            <tr class="r" hidden data-key="@p.Key" data-level="@((int)p.Level)" data-danger="@(p.Danger ? "1" : "")" data-implies="@string.Join(' ', p.Implies)"><td><span data-label>@p.Label</span>@if (p.Danger) { <span class="rr-d" data-tip="Gefährlich">@Html.Raw(Ico(Warn))</span> }</td></tr>
+                        }
+                    }
+                }
                 </tbody>
-            }
-        </table>
-    </div>
-    <div class="ctx-menu" data-matrix-menu hidden>
-        <button type="button" class="menu-item" data-act="all">@Html.Raw(Ico("M5 12l5 5L20 7")) Alle Rechte einschalten</button>
-        <button type="button" class="menu-item" data-act="none">@Html.Raw(Ico("M6 6l12 12M18 6L6 18")) Alle Rechte ausschalten</button>
-        <div class="menu-sep"></div>
-        <button type="button" class="menu-item" data-act="edit">@Html.Raw(Ico(Pencil)) Rolle bearbeiten</button>
-        <button type="button" class="menu-item" data-act="scoped">@Html.Raw(Ico("M4 20V8l6-4 6 4v12M16 11h4v9M4 20h16M8 10h4M8 14h4")) Rechte für einzelne Kunden</button>
-    </div>
-</section>
+            </table>
+        </div>
+    </section>
+</div>
 </div>
 
 @if (Model.CanManage)
@@ -105,7 +106,7 @@
             <label class="field">Rechte übernehmen von
                 <select name="copyFrom">
                     <option value="">Ohne Rechte beginnen</option>
-                    @foreach (var r in Model.Roles.Where(r => !r.System)) { <option value="@r.Id">@r.Name</option> }
+                    @foreach (var r in Model.Roles.Where(r => !r.System)) { <option value="@r.Id">@Data(r.Name)</option> }
                 </select>
             </label>
             <div class="modal-actions"><button type="button" class="button secondary" data-close>Abbrechen</button><button type="submit" class="button">Rolle anlegen</button></div>

@@ -15,7 +15,7 @@ public sealed partial class DetailsModel
         if (agent is null) return denied!;
         var access = await userAccess.GetAsync(ct);
         var customer = agent.Site?.CustomerId;
-        if (!access.Has(Permissions.SoftwareView, customer) && !access.Has(Permissions.SoftwareInstall, customer) && !access.Has(Permissions.UpdatesView, customer)) return Forbid();
+        if (!access.Has(Permissions.SoftwareView, customer) && !access.Has(Permissions.Any.SoftwareInstall, customer) && !access.Has(Permissions.UpdatesView, customer)) return Forbid();
         var jobs = installs.Of(id);
         if (output && jobs.Count > 0 && tracker.IsConnected(id))
         {
@@ -40,8 +40,8 @@ public sealed partial class DetailsModel
     internal static string PermissionFor(InstallJobDto job) => job.Op switch
     {
         "appuninstall" or "uninstall" => Permissions.SoftwareUninstall,
-        "install" => Permissions.UpdatesInstall,
-        "extra" => job.Items?.Any(i => i.StartsWith("takeover:", StringComparison.Ordinal)) == true ? Permissions.SoftwareInstall : Permissions.UpdatesInstall,
-        _ => Permissions.SoftwareInstall,
+        "install" => Permissions.UpdatesInstallNow,
+        "extra" => job.Items?.Any(i => i.StartsWith("takeover:", StringComparison.Ordinal)) == true ? Permissions.SoftwareInstallSource : Permissions.UpdatesInstallNow,
+        _ => Permissions.SoftwareInstallNew,
     };
 }

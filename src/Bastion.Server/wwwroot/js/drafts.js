@@ -38,6 +38,8 @@
         return {
             /** Nach jeder Änderung aufrufen. Wer weiterarbeitet, statt den alten Entwurf zu holen, ersetzt ihn. */
             changed() { if (isDirty()) close(); clearTimeout(timer); timer = setTimeout(write, 300); },
+            /** Sofort merken, bevor die Seite selbst etwas anderes zeigt (ab 0.100.0). */
+            keep() { guard.write(); },
             saved(newBase) { close(); guard.drop(); if (newBase !== undefined) base = newBase; },
             offer(host) {
                 if (!waiting || same(waiting.data, read())) { if (waiting) { store.drop(k); waiting = null; } return; }

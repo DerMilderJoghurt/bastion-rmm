@@ -72,6 +72,9 @@ public sealed partial class LanguageStore
             var texts = file.Language == English.Language ? new Dictionary<string, string>(English.Texts, StringComparer.Ordinal) : new(StringComparer.Ordinal);
             foreach (var (key, value) in file.Texts) if (value.Length > 0) texts[key] = value;
             foreach (var (key, value) in sensors.SelectMany(s => s.GetValueOrDefault(file.Language) ?? new Dictionary<string, string>())) if (value is { Length: > 0 } && IsSafe(key, value)) texts.TryAdd(key, value);
+            // Rechte heißen in Meldungen „Thema: Recht“ (ab 0.107.0). Beide Teile stehen einzeln in der Sprachdatei.
+            foreach (var right in Users.PermissionCatalog.All)
+                if (texts.GetValueOrDefault(right.Topic) is { Length: > 0 } topic && texts.GetValueOrDefault(right.Label) is { Length: > 0 } label) texts.TryAdd(right.Name, $"{topic}: {label}");
             all[file.Language] = new Language(file.Language, file.Name, LocaleOf(file), texts);
         }
         return all;

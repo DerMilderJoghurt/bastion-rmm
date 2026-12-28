@@ -4,6 +4,7 @@ using System.Text.Json;
 using Bastion.Server.Agents;
 using Bastion.Server.Customers;
 using Bastion.Server.Data;
+using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
 using Microsoft.EntityFrameworkCore;
 
@@ -47,6 +48,17 @@ public sealed record RouterResult(string State, string Message, string? What = n
 /// </summary>
 public sealed class RouterControl(AgentActionService actions, NetworkDeviceSecrets secrets, NetworkDeviceMonitor monitor, AgentConnectionTracker tracker, IServiceScopeFactory scopes, TimeProvider time)
 {
+    /// <summary>Welches Recht ein Schritt am Router braucht (ab 0.107.0).</summary>
+    public static string RightOf(string? action) => action switch
+    {
+        Tr064Actions.Wlan or Tr064Actions.Plug => Permissions.RoutersControlWifi,
+        Tr064Actions.Wake or Tr064Actions.Block => Permissions.RoutersControlHosts,
+        Tr064Actions.ForwardAdd or Tr064Actions.ForwardRemove => Permissions.RoutersControlPorts,
+        Tr064Actions.UpdateSearch or Tr064Actions.UpdateInstall => Permissions.RoutersControlUpdate,
+        Tr064Actions.Backup => Permissions.RoutersControlBackup,
+        _ => Permissions.RoutersControlRestart,
+    };
+
     public const int MinBackupPassword = 8, MaxBackupPassword = 64;
     private const int MaxFile = 8 * 1024 * 1024;
     private static readonly TimeSpan PendingTime = TimeSpan.FromMinutes(5), RefreshWait = TimeSpan.FromSeconds(8);

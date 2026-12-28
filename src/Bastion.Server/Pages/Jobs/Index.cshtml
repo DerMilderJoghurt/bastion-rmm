@@ -1,0 +1,72 @@
+@page "/jobs"
+@model Bastion.Server.Pages.Jobs.IndexModel
+@{
+    ViewData["Title"] = "Jobs";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    const string Glass = "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5", Again = "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5", Plus = "M12 5v14M5 12h14", Bolt = "M13 2L4 14h7l-1 8 9-12h-7z", Gear = "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M4.9 4.9L7 7M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1";
+    var about = Model.Tab switch
+    {
+        "runs" => "Jeder Lauf auf jedem Gerät, neueste zuerst. Ein Klick auf eine Zeile öffnet das Log mit Ursache und Ausgabe.",
+        "single" => "Jobs, die nur auf einem Gerät laufen. Du legst sie hier oder am Gerät im Reiter „Jobs“ an. Wird das Gerät gelöscht, bleibt der Job hier stehen.",
+        "restarts" => "Wie lange jedes Gerät schon läuft, ob es einen Neustart braucht und wann ein Job es neu startet. „Neustart planen“ legt dafür einen einmaligen Job an.",
+        _ => "Ein Job erledigt etwas auf Geräten, von selbst nach Plan oder von Hand. Hier stehen die Jobs, die über Zuweisungen oder für mehrere Geräte gelten.",
+    };
+}
+@Html.AntiForgeryToken()
+<div class="page-head pm-page-head jb-page-head"><span class="asg-icon">@Html.Raw(Ico(Bolt))</span><h1>Jobs</h1><span class="remote-spacer"></span>
+    @if (Model.CanSettings) { <a data-need="@Bastion.Server.Users.Permissions.SettingsJobsView" class="button secondary" href="/settings/jobs">@Html.Raw(Ico(Gear)) Einstellungen</a> }
+    @if (Model.CanManage) { <a class="button" href="/jobs?new=1" data-jb-new>@Html.Raw(Ico(Plus)) Neuer Job</a> }
+</div>
+<div class="pm-main jb-main" data-jb="@Model.Tab" data-fresh="own">
+    <nav class="tabs wrap pm-tabs" aria-label="Bereich">
+        @foreach (var t in Bastion.Server.Pages.Jobs.IndexModel.Tabs)
+        {
+            <a href="@(t.Key == "jobs" ? "/jobs" : $"/jobs?tab={t.Key}")" class="@(t.Key == Model.Tab ? "active" : null)" aria-current="@(t.Key == Model.Tab ? "page" : null)">@Html.Raw(Ico(t.Icon)) @t.Label@if (Model.Count.TryGetValue(t.Key, out var n)) { <text> </text><span class="count-badge" data-jb-n="@t.Key">@n</span> }</a>
+            @if (t.Key == Model.Tab) { <span class="explain">@about</span> }
+        }
+    </nav>
+    @if (Model.Tab == "runs")
+    {
+        <section class="card dev-filters"><div class="dev-row">
+            <label class="dev-search">@Html.Raw(Ico(Glass))<input type="search" placeholder="Job, Gerät oder Meldung suchen …" autocomplete="off" spellcheck="false" data-jb-q /></label>
+            <select class="select" data-jb-days aria-label="Zeitraum"><option value="1">Letzte 24 Stunden</option><option value="7" selected>Letzte 7 Tage</option><option value="30">Letzte 30 Tage</option><option value="90">Letzte 90 Tage</option><option value="365">Alle</option></select>
+            <select class="select" data-pick data-jb-f="customer" aria-label="Kunde"><option value="">Alle Kunden</option></select>
+            <select class="select" data-pick data-jb-f="state" aria-label="Status"><option value="">Jeder Status</option></select>
+            <select class="select" data-pick data-jb-f="kind" aria-label="Art"><option value="">Alle Arten</option></select>
+            <button type="button" class="icon-button" data-jb-reload data-tip="Neu laden" aria-label="Neu laden">@Html.Raw(Ico(Again))</button>
+        </div></section>
+        <section class="card"><p class="muted fine jb-more" data-jb-more hidden></p><div class="table-scroll"><table class="devices dev-table pm-table" data-cols="job-runs">
+            <thead><tr><th>Zeitpunkt</th><th>Gerät</th><th>Kunde</th><th>Job</th><th>Status</th><th>Dauer</th><th>Meldung</th><th>Auslöser</th></tr></thead><tbody></tbody></table></div></section>
+    }
+    else if (Model.Tab == "restarts")
+    {
+        <section class="card dev-filters"><div class="dev-row">
+            <label class="dev-search">@Html.Raw(Ico(Glass))<input type="search" placeholder="Gerät, Kunde oder Standort suchen …" autocomplete="off" spellcheck="false" data-jb-q /></label>
+            <select class="select" data-pick data-jb-f="customer" aria-label="Kunde"><option value="">Alle Kunden</option></select>
+            <select class="select" data-pick data-jb-f="customerTag" aria-label="Kunden-Tag"><option value="">Alle Kunden-Tags</option></select>
+            <select class="select" data-pick data-jb-f="tag" aria-label="Geräte-Tag"><option value="">Alle Geräte-Tags</option></select>
+            <button type="button" class="icon-button" data-jb-reload data-tip="Neu laden" aria-label="Neu laden">@Html.Raw(Ico(Again))</button>
+        </div><div class="jb-chips" data-jb-chips></div></section>
+        <section class="card"><div class="table-scroll"><table class="devices dev-table pm-table" data-cols="job-restarts">
+            <thead><tr><th class="sel"></th><th>Gerät</th><th>Kunde</th><th>Standort</th><th>Klasse</th><th>Status</th><th data-sort="uptime">Betriebszeit</th><th>Neustart nötig</th><th data-sort="planned">Geplanter Neustart</th></tr></thead><tbody></tbody></table></div></section>
+    }
+    else
+    {
+        <div class="pm-policies jb-policies">
+            <section class="card pm-list jb-list">
+                <div class="pm-list-head"><h3>@(Model.Tab == "single" ? "Jobs für einzelne Geräte" : "Globale Jobs")</h3></div>
+                <label class="dev-search">@Html.Raw(Ico(Glass))<input type="search" placeholder="@(Model.Tab == "single" ? "Name, Gerät oder Art suchen …" : "Name, Zuweisung oder Art suchen …")" autocomplete="off" spellcheck="false" data-jb-q data-no-draft data-no-dirty /></label>
+                <div class="jb-two">
+                    <select class="select" data-pick data-jb-f="kind" aria-label="Art"><option value="">Alle Arten</option></select>
+                    <select class="select" data-jb-sort aria-label="Sortieren"><option value="name">Nach Name</option><option value="next">Nächster Lauf zuerst</option><option value="last">Letzter Lauf zuerst</option><option value="bad">Fehler zuerst</option></select>
+                </div>
+                <div class="jb-chips" data-jb-chips></div>
+                <div class="jb-items" data-jb-list><p class="muted">Lade …</p></div>
+            </section>
+            <section class="card jb-detail" data-jb-detail><p class="muted jb-empty">Lade …</p></section>
+        </div>
+    }
+</div>
+<script src="~/js/jobs.js" asp-append-version="true"></script>
+<script src="~/js/jobs-form.js" asp-append-version="true"></script>
+<script src="~/js/jobs-page.js" asp-append-version="true"></script>

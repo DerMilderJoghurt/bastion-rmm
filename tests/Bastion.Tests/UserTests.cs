@@ -32,7 +32,7 @@ public class PermissionTests
     {
         var access = new EffectiveAccess([(Permissions.FullAccess, A)]);
         Assert.False(access.IsFullAccess);
-        Assert.False(access.HasAny(Permissions.UsersManage));
+        Assert.False(access.HasAny(Permissions.UsersManageEdit));
         Assert.False(access.Has(Permissions.DevicesView, A));
     }
 
@@ -53,8 +53,8 @@ public class PermissionTests
     [Fact]
     public void GlobalOnlyPermissionsCannotBeScoped()
     {
-        var access = new EffectiveAccess([(Permissions.UsersManage, A), (Permissions.AuditView, A), (Permissions.CustomersCreate, A)]);
-        Assert.False(access.HasAny(Permissions.UsersManage));
+        var access = new EffectiveAccess([(Permissions.UsersManageEdit, A), (Permissions.AuditView, A), (Permissions.CustomersCreate, A)]);
+        Assert.False(access.HasAny(Permissions.UsersManageEdit));
         Assert.False(access.HasAny(Permissions.AuditView));
         Assert.False(access.HasAny(Permissions.CustomersCreate));
     }
@@ -62,11 +62,11 @@ public class PermissionTests
     [Fact]
     public void GrantsAddUp()
     {
-        var access = new EffectiveAccess([(Permissions.DevicesView, null), (Permissions.DevicesEdit, B)]);
+        var access = new EffectiveAccess([(Permissions.DevicesView, null), (Permissions.DevicesEditName, B)]);
         Assert.Null(access.CustomerIds(Permissions.DevicesView));
         Assert.True(access.Has(Permissions.DevicesView, A));
-        Assert.True(access.Has(Permissions.DevicesEdit, B));
-        Assert.False(access.Has(Permissions.DevicesEdit, A));
+        Assert.True(access.Has(Permissions.DevicesEditName, B));
+        Assert.False(access.Has(Permissions.DevicesEditName, A));
     }
 
     [Fact]

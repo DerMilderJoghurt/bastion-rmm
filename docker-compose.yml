@@ -65,6 +65,9 @@ services:
     volumes:
       - ./certs:/certs:ro
       - server-data:/data
+      # Eigene Pakete aus dem Patchmanagement. Der Ordner muss dem Benutzer des Containers gehören: mkdir -p pakete && chown 1654 pakete
+      # Ohne diese Zeile oder ohne Schreibrecht legt Bastion die Pakete in server-data ab.
+      - ./pakete:/pakete
       # Für „Update installieren“ unter Einstellungen, Wartung. Die nächste Zeile und unten group_add einkommentieren.
       # Wer den Socket benutzen darf, hat praktisch root-Rechte auf dem ganzen Server. Ohne ihn geht alles andere trotzdem.
       # - /var/run/docker.sock:/var/run/docker.sock

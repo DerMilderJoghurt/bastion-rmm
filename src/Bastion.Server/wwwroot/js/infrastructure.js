@@ -189,11 +189,11 @@
     const ctx = r => ({ id: r.id, name: r.name, platform: r.platform, computer: r.computer || r.name, online: r.online, can: op => (r.ops || []).includes(op), done: () => load(), reload: () => load() });
     const item = r => { const v = r.values; return section === 'shares' ? { ...v, name: v.share, hidden: v.hidden === 'Ja' } : section === 'printers' ? { ...v, name: v.printer, default: v.standard === 'Ja', shared: v.shared === 'Ja', paused: v.paused === 'Ja' } : v; };
     const actionsOf = r => acts?.row?.(item(r), ctx(r)) || [];
+    const Icons = { edit: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4', drop: 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3' };
+    const iconOf = a => a.key === 'edit' ? Icons.edit : a.danger ? Icons.drop : a.icon || '';
     function openMenu(r, x, y) {
-        const all = actionsOf(r), Icons = { edit: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4', drop: 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3' };
-        if (!all.length) return false;
-        window.bastionMenu(x, y, r.name, [all.filter(a => !a.danger), all.filter(a => a.danger)].filter(g => g.length).map(g => g.map(a => window.bastionMenu.item(a.key, a.key === 'edit' ? Icons.edit : a.danger ? Icons.drop : a.icon || '', a.label, '', a.danger ? 'danger-text' : '')).join('')), key => all.find(a => a.key === key)?.run());
-        return true;
+        const all = actionsOf(r);
+        window.bastionMenu(x, y, r.name, [all.filter(a => !a.danger), all.filter(a => a.danger)].filter(g => g.length).map(g => g.map(a => window.bastionMenu.item(a.key, iconOf(a), a.label, '', a.danger ? 'danger-text' : '')).join('')), key => all.find(a => a.key === key)?.run());
     }
     /** „Neue Freigabe …“ und Ähnliches: erst das Gerät, dann dasselbe Fenster wie dort. */
     async function setupCreate() {
@@ -507,10 +507,12 @@
         eye.setAttribute('aria-label', eye.dataset.tip = 'Passwort anzeigen'); copy.setAttribute('aria-label', copy.dataset.tip = 'Passwort kopieren');
         box.append(shown, eye, copy); td.className = ''; td.append(box);
     }
+    // Sicherungen stehen am Gerät unter „Serverrollen“.
+    const Backups = { backup: 'backup', backupruns: 'backup&view=runs', veeam: 'backup' };
     function row(r) {
         const tr = el('tr'), name = el('td', 'host'), a = el('a', 'host-link');
         const at = area ? section : { certificates: 'certs', shares: 'shares', printers: 'printers' }[section];
-        a.href = at ? `/devices/${r.id}?tab=system#${at}` : section === 'passwords' ? `/devices/${r.id}?tab=users` : ['bitlocker', 'network', 'rustdesk'].includes(section) ? `/devices/${r.id}` : `/devices/${r.id}?tab=hardware`;
+        a.href = Backups[at] ? `/devices/${r.id}?tab=${Backups[at]}` : at ? `/devices/${r.id}?tab=system#${at}` : section === 'passwords' ? `/devices/${r.id}?tab=users` : ['bitlocker', 'network', 'rustdesk'].includes(section) ? `/devices/${r.id}` : `/devices/${r.id}?tab=hardware`;
         a.innerHTML = r.server ? Srv : Pc; a.append(r.name); if (r.computer) a.dataset.tip = `Computername: ${r.computer}`; name.append(a);
         if (r.laptop) name.append(' ', el('span', 'badge outline inf-laptop', 'Notebook'));
         if (bulk) { const b = acts.bulk(ctx(r)), x = item(r); tr.append(b && !b.locked(x) ? bulk.cell(`${r.id}|${b.name(x)}|${x.path || x.port || x.id || ''}`, `${r.name}: ${b.name(x)}`, r) : bulk.cell()); }
@@ -541,7 +543,7 @@
         if (section === 'bitlocker') {
             // Dieselben Aktionen wie am Gerät, ohne die Liste zu verlassen (ab 0.58.0).
             const show = () => window.bastionBitLocker.open({ id: r.id, name: r.name, keys: true, manage: r.manage, online: r.online }, () => setTimeout(load, 1500));
-            const act = el('td', 'inf-act'); act.append(button('button small secondary', 'Anzeigen', show)); tr.append(act);
+            const act = el('td', 'inf-act'); const keys = button('button small secondary', 'Anzeigen', show); keys.dataset.menu = 'BitLocker-Schlüssel anzeigen'; act.append(keys); tr.append(act);
             onRow(tr, show);
         }
         else if (section === 'rustdesk') onRow(tr, () => window.bastionRustDeskSecret(r.id));
@@ -551,8 +553,10 @@
         if (acts?.row) {
             const act = el('td', 'inf-act');
             if (actionsOf(r).length) {
-                act.append(window.bastionDom.iconButton('M5 12h.01M12 12h.01M19 12h.01', 'Aktionen', b => { const q = b.getBoundingClientRect(); openMenu(r, q.left, q.bottom + 4); }, 'small'));
-                tr.addEventListener('contextmenu', e => { if (!e.shiftKey && openMenu(r, e.clientX, e.clientY)) e.preventDefault(); });
+                const more = window.bastionDom.iconButton('M5 12h.01M12 12h.01M19 12h.01', 'Aktionen', b => { const q = b.getBoundingClientRect(); openMenu(r, q.left, q.bottom + 4); }, 'small');
+                more.dataset.menu = 'off';
+                act.append(more);
+                window.bastionRowMenu(tr, () => actionsOf(r).map(a => ({ label: a.label, icon: iconOf(a), danger: a.danger, run: a.run })), r.name);
             }
             tr.append(act);
         }

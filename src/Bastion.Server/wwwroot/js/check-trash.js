@@ -17,6 +17,7 @@
     }
 
     function open(o) {
+        if (!window.bastionMay('checks.edit.delete')) o = { ...o, edit: false };
         let rows = [], busy = false;
         const search = el('input', 'live-filter'), body = el('tbody'), info = el('p', 'muted fine', 'Checks bleiben hier ohne zeitliche Grenze liegen. Ihre Messungen werden so lange aufgehoben, wie unter „Daten & Aufbewahrung“ eingestellt.');
         search.type = 'search'; search.placeholder = 'Check suchen …'; search.setAttribute('aria-label', 'Suchen');

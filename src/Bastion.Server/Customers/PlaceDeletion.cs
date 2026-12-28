@@ -74,10 +74,10 @@ public sealed class PlaceDeletion(BastionDbContext db, Uninstalls uninstalls, Re
     private static string? Denied(DeletionPlace place, IReadOnlyList<DeletionDevice> devices, EffectiveAccess access)
     {
         bool Has(string right) => access.Has(right, place.CustomerId);
-        if (!Has(Permissions.CustomersDelete)) return "Du darfst Kunden und Standorte nicht löschen.";
+        if (!Has(place.IsSite ? Permissions.CustomersDeleteSite : Permissions.CustomersDeleteCustomer)) return place.IsSite ? "Du darfst Standorte nicht löschen." : "Du darfst Kunden nicht löschen.";
         if (devices.Count == 0) return null;
-        var missing = new[] { (Permissions.DevicesView, true), (Permissions.DevicesRemove, true), (Permissions.AgentsUninstall, devices.Any(d => !d.Network)) }
-            .Where(r => r.Item2 && !Has(r.Item1)).Select(r => $"„{Permissions.All.First(p => p.Key == r.Item1).Label}“").ToList();
+        var missing = new[] { (Permissions.DevicesView, true), (Permissions.DevicesRemoveDevice, devices.Any(d => !d.Network)), (Permissions.DevicesRemoveNetdevice, devices.Any(d => d.Network)), (Permissions.AgentsUninstall, devices.Any(d => !d.Network)) }
+            .Where(r => r.Item2 && !Has(r.Item1)).Select(r => $"„{Permissions.LabelOf(r.Item1)}“").ToList();
         return missing.Count == 0 ? null
             : $"{(place.IsSite ? "Am Standort" : "Beim Kunden")} „{place.Name}“ {Still(devices.Count)}. Um sie mitzulöschen, "
                 + (missing.Count == 1 ? $"fehlt dir das Recht {missing[0]}." : $"fehlen dir die Rechte {string.Join(", ", missing.SkipLast(1))} und {missing[^1]}.");

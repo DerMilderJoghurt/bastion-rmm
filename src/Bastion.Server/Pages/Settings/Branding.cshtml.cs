@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Name, Farbe und Logo der eigenen Firma (ab 0.70.3).</summary>
-[RequirePermission(Permissions.SettingsManage, global: true)]
+[RequirePermission(Permissions.SettingsBrandingView, global: true, Change = Permissions.SettingsBranding)]
 public sealed class BrandingModel(BastionDbContext db, BrandSettings brand, InterfaceSettings interfaces, ChatService chats, AuditLog audit) : PageModel
 {
     public const string Web = "web", Agent = "agent", Login = "login";

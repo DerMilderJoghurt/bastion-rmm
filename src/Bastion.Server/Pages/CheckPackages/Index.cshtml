@@ -20,7 +20,7 @@
             <summary class="button secondary">@Html.Raw(Ico("M6 3h12v18l-6-4-6 4z")) <span data-views-name>Vorlagen</span> <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
             <div class="menu-list right views-menu" data-cp-views-list></div>
         </details>
-        @if (Model.CanEdit) { <button type="button" class="button" data-cp-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neues Paket</button> }
+        @if (Model.CanEdit) { <button type="button" class="button" data-need="@Permissions.ChecksEditPackages" data-cp-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neues Paket</button> }
     </div>
 </div>
 
@@ -56,14 +56,14 @@
                         else { foreach (var t in p.Targets) { if (t.Href is null) { <span class="tag">@Data(t.Name)</span> } else { <a class="tag" href="@t.Href">@Data(t.Name)</a> } } }
                     </td>
                     <td class="num" data-value="@p.Devices"><span class="badge @(p.Devices > 0 ? "ok" : "")">@p.Devices</span></td>
-                    <td data-value="@(p.Enabled ? "Aktiv" : "Inaktiv")"><label class="asg-switch small"><input type="checkbox" role="switch" data-cp-on checked="@p.Enabled" disabled="@(!Model.CanEdit)" aria-label="Paket ein- oder ausschalten" /><span class="asg-switch-track"></span></label></td>
+                    <td data-value="@(p.Enabled ? "Aktiv" : "Inaktiv")"><label class="asg-switch small"><input type="checkbox" role="switch" data-lock="@Permissions.ChecksEditPackageswitch" data-cp-on checked="@p.Enabled" disabled="@(!Model.CanEdit)" aria-label="Paket ein- oder ausschalten" /><span class="asg-switch-track"></span></label></td>
                     <td class="asg-actions">
                         @if (Model.CanEdit)
                         {
                             <a class="icon-button" href="/check-packages/@p.Id" data-tip="Bearbeiten" aria-label="Bearbeiten">@Html.Raw(Ico("M4 20h4L19 9l-4-4L4 16zM13 7l4 4"))</a>
-                            <button type="button" class="icon-button" data-cp-act="template" data-tip="Als Vorlage speichern">@Html.Raw(Ico("M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z"))</button>
-                            <button type="button" class="icon-button" data-cp-act="copy" data-tip="Duplizieren">@Html.Raw(Ico("M9 9h11v11H9zM5 15H4V4h11v1"))</button>
-                            <button type="button" class="icon-button danger" data-cp-act="delete" data-tip="Löschen">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"))</button>
+                            <button type="button" class="icon-button" data-need="@Permissions.ChecksEditPackages" data-cp-act="template" data-tip="Als Vorlage speichern">@Html.Raw(Ico("M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z"))</button>
+                            <button type="button" class="icon-button" data-need="@Permissions.ChecksEditPackages" data-cp-act="copy" data-tip="Duplizieren">@Html.Raw(Ico("M9 9h11v11H9zM5 15H4V4h11v1"))</button>
+                            <button type="button" class="icon-button danger" data-need="@Permissions.ChecksEditPackagedelete" data-cp-act="delete" data-tip="Löschen">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"))</button>
                         }
                     </td>
                 </tr>
