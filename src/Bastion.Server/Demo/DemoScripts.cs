@@ -10,7 +10,8 @@ namespace Bastion.Server.Demo;
 /// <summary>Bibliothek der Demo (ab 0.111.0): Kategorien, Skripte, Quellen, SNMP-Vorlagen und ein paar Läufe. Zu GitHub geht in der Demo nichts, die Dateien stehen hier.</summary>
 internal static class DemoScripts
 {
-    private const string Repo = "beispiel-it/skripte", Speicher = "Freien Speicher prüfen", Spooler = "Druckwarteschlange aufräumen", Profile = "Alte Benutzerprofile löschen", Temp = "Temporäre Dateien aufräumen";
+    public const string Speicher = "Freien Speicher prüfen";
+    private const string Repo = "beispiel-it/skripte", Spooler = "Druckwarteschlange aufräumen", Profile = "Alte Benutzerprofile löschen", Temp = "Temporäre Dateien aufräumen";
 
     private const string SpaceOld = """
         param(

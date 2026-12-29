@@ -38,6 +38,7 @@
             @if (Model.Tab != "wishes") { <select class="select" data-pick data-cm-f="kind" aria-label="Art"><option value="">Alle Arten</option></select> }
             @if (Model.Tab == "find")
             {
+                <select class="select" data-pick data-cm-f="category" aria-label="Kategorie"><option value="">Alle Kategorien</option></select>
                 <select class="select" data-pick data-cm-f="vendor" aria-label="Hersteller"><option value="">Alle Hersteller</option></select>
                 <select class="select" data-pick data-cm-f="system" aria-label="System"><option value="">Alle Systeme</option></select>
                 <select class="select" data-cm-order aria-label="Reihenfolge"><option value="name">Nach Name</option><option value="new">Neueste zuerst</option><option value="liked">Beliebteste zuerst</option></select>
@@ -54,7 +55,7 @@
         <thead><tr>
         @switch (Model.Tab)
         {
-            case "find": <th>Name</th><th>Art</th><th>Stand</th><th>Hersteller</th><th>System</th><th>Tags</th><th>Von</th><th data-sort="liked">Bewertung</th><th data-sort="version">Fassung</th><th data-sort="changed">Geändert</th><th data-filter="off"></th> break;
+            case "find": <th>Name</th><th>Art</th><th>Kategorie</th><th>Stand</th><th>Hersteller</th><th>System</th><th>Tags</th><th>Von</th><th data-sort="liked">Bewertung</th><th data-sort="version">Fassung</th><th data-sort="changed">Geändert</th><th data-filter="off"></th> break;
             case "mine": <th class="sel"></th><th>Name</th><th>Art</th><th>Stand</th><th>Quelle</th><th data-sort="version">Fassung</th><th data-sort="at">Übernommen</th><th data-filter="off"></th> break;
             case "shared": <th class="sel"></th><th>Name</th><th>Art</th><th>Stand</th><th>GitHub-Konto</th><th data-sort="version">Fassung</th><th data-sort="liked">Bewertung</th><th data-sort="at">Geteilt</th><th data-filter="off"></th> break;
             default: <th>Titel</th><th>Art</th><th>Stand</th><th data-sort="liked">Daumen hoch</th><th>Von</th><th data-sort="created">Erstellt</th><th data-filter="off"></th> break;

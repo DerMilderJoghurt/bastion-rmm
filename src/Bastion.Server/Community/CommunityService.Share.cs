@@ -14,11 +14,11 @@ namespace Bastion.Server.Community;
 
 /// <summary>Angaben aus dem Fenster „Teilen“.</summary>
 /// <param name="Items">Nur bei einem Paket: seine Teile als „art:kennung“.</param>
-public sealed record ShareForm(string? Name, string? Description, string? Vendor, IReadOnlyList<string>? Systems, IReadOnlyList<string>? Tags, string? News, IReadOnlyList<string>? Items);
+public sealed record ShareForm(string? Name, string? Description, string? Vendor, IReadOnlyList<string>? Systems, IReadOnlyList<string>? Tags, string? News, IReadOnlyList<string>? Items, string? Category = null);
 
 /// <summary>Was hinausgehen würde.</summary>
 /// <param name="Seen">Prüfsumme des Gezeigten. Beim Absenden muss sie noch stimmen.</param>
-public sealed record ShareView(ShareEntry Entry, IReadOnlyList<string> Removed, IReadOnlyList<ShareHint> Hints, string Seen);
+public sealed record ShareView(ShareEntry Entry, IReadOnlyList<string> Removed, IReadOnlyList<ShareHint> Hints, string Seen, string Category = "", string Doubt = "");
 
 // Teilen, zurückziehen, bewerten, wünschen. Alles davon geht über ein Issue im Repository der Community. Schreiben darf dort nur dessen eigener Workflow.
 public sealed partial class CommunityService
@@ -63,8 +63,23 @@ public sealed partial class CommunityService
         var entry = new ShareEntry(ShareEntry.FormatName, ShareEntry.SchemaNow, id, kind, ShareEntry.Line(string.IsNullOrWhiteSpace(form.Name) ? name : form.Name, ShareEntry.MaxName), ShareEntry.Block(form.Description ?? description, ShareEntry.MaxDescription),
             ShareEntry.Line(form.Vendor ?? vendor, 60), [.. (form.Systems ?? systems).Where(ShareKinds.Systems.ContainsKey).Distinct()], ShareEntry.CleanTags(form.Tags), ShareEntry.Block(form.News, ShareEntry.MaxNews), AppInfo.Version.Split('+')[0], content, parts);
         if (entry.Name.Length == 0) throw new ShareException("Gib dem Eintrag einen Namen.");
+        foreach (var p in parts.Where(p => p.Kind == ShareKinds.Script)) p.Content["category"] = Sort(p.Name, p.Description, [], p.Content, null);
+        var (category, doubt) = ("", "");
+        if (kind == ShareKinds.Script)
+        {
+            content["category"] = category = Sort(entry.Name, entry.Description, entry.Tags, content, form.Category);
+            doubt = CommunityCategories.Doubt(category, entry.Name, entry.Description, entry.Tags, CommunityCategories.TextOf(content));
+        }
         if (Encoding.UTF8.GetByteCount(entry.Write()) > ShareEntry.MaxBytes) throw new ShareException("Der Eintrag ist zu groß zum Teilen.");
-        return new(entry, [.. removed.Distinct()], ShareCheck.Inspect(entry, [.. names.Private()]), Seen(entry));
+        return new(entry, [.. removed.Distinct()], ShareCheck.Inspect(entry, [.. names.Private()]), Seen(entry), category, doubt);
+
+        // Ohne Auswahl zählt, wonach das Skript aussieht, danach die Kategorie in der Bibliothek. Deren eigener Name geht nie hinaus.
+        static string Sort(string name, string about, IEnumerable<string> tags, JsonObject content, string? chosen)
+        {
+            var own = CommunityCategories.Find(content["category"]?.ToString());
+            if (chosen is not null) return CommunityCategories.Find(chosen);
+            return CommunityCategories.Guess(name, about, tags, CommunityCategories.TextOf(content)) is { Length: > 0 } guess ? guess : own;
+        }
 
         async Task<ShareDraft> ReadAsync(string k, string l)
         {
@@ -115,6 +130,7 @@ public sealed partial class CommunityService
         if (await db.CommunityImports.AnyAsync(i => i.Kind == kind && i.Local == local && i.SourceId == main.Id, ct)) throw new ShareException("Das kommt selbst aus der Community. Teilen lässt sich nur, was von dir ist.");
         var view = await BuildAsync(kind, local, form, ct);
         if (view.Seen != seen) throw new ShareException("Der Inhalt hat sich gerade geändert. Sieh ihn dir noch einmal an.");
+        if (kind == ShareKinds.Script && view.Category.Length == 0) throw new ShareException("Wähle eine Kategorie, damit andere das Skript finden.");
         if (view.Hints.Any(h => h.Block)) throw new ShareException("Darin steht noch ein Kennwort oder Schlüssel. Entferne es zuerst.");
         if (view.Hints.Count > 0 && !fine) throw new ShareException("Bestätige zuerst, dass die gefundenen Stellen öffentlich werden dürfen.");
         if (kind == ShareKinds.Bundle && local.Length == 0) local = view.Entry.Id.ToString();
@@ -126,26 +142,32 @@ public sealed partial class CommunityService
         var (body, pieces, mark) = Pack(view.Entry, hash);
         var title = $"[{ShareKinds.Find(kind)!.One}] {view.Entry.Name}";
         var issues = Path(main.Repository);
-        if (row is null)
+        var missing = row is null or { Issue: 0 };
+        if (!missing)
+        {
+            try
+            {
+                foreach (var p in pieces) await accounts.CallAsync(account, HttpMethod.Post, $"{issues}/{row!.Issue}/comments", new { body = p }, ct);
+                await accounts.CallAsync(account, HttpMethod.Patch, $"{issues}/{row!.Issue}", new { title, body, state = "open" }, ct);
+                Fill();
+                await db.SaveChangesAsync(CancellationToken.None);
+                await TidyAsync(account, issues, row.Issue, mark, ct);
+            }
+            // Auf GitHub gelöscht: Der Eintrag kommt als neues Issue, seine Kennung bleibt.
+            catch (ShareGoneException) { missing = true; }
+        }
+        if (missing)
         {
             var made = await accounts.CallAsync(account, HttpMethod.Post, issues, new { title, body }, ct);
-            row = new() { Id = Guid.CreateVersion7(), Kind = kind, Local = local, Entry = view.Entry.Id, Issue = made.GetProperty("number").GetInt32(), UserId = account.UserId, GitHubId = account.GitHubId };
-            db.CommunityShares.Add(row);
+            if (row is null) db.CommunityShares.Add(row = new() { Id = Guid.CreateVersion7(), Kind = kind, Local = local, Entry = view.Entry.Id, UserId = account.UserId, GitHubId = account.GitHubId });
+            row.Issue = made.GetProperty("number").GetInt32();
             Fill();
             // Ab hier steht der Eintrag auf GitHub, das darf nicht verloren gehen.
             await db.SaveChangesAsync(CancellationToken.None);
             foreach (var p in pieces) await accounts.CallAsync(account, HttpMethod.Post, $"{issues}/{row.Issue}/comments", new { body = p }, ct);
         }
-        else
-        {
-            foreach (var p in pieces) await accounts.CallAsync(account, HttpMethod.Post, $"{issues}/{row.Issue}/comments", new { body = p }, ct);
-            await accounts.CallAsync(account, HttpMethod.Patch, $"{issues}/{row.Issue}", new { title, body, state = "open" }, ct);
-            Fill();
-            await db.SaveChangesAsync(CancellationToken.None);
-            await TidyAsync(account, issues, row.Issue, mark, ct);
-        }
         await audit.WriteAsync("community.share", new AuditTarget("community", view.Entry.Name), $"{ShareKinds.Find(kind)!.One}, Konto {account.Login}{(again ? ", neue Fassung" : "")}", ct);
-        return row;
+        return row!;
 
         void Fill()
         {
@@ -191,7 +213,7 @@ public sealed partial class CommunityService
         catch (Exception e) when (e is ShareException or KeyNotFoundException or InvalidOperationException) { logger.LogInformation("Alte Teile in Issue {Issue} bleiben: {Message}", issue, e.Message); }
     }
 
-    /// <summary>Nimmt einen eigenen Eintrag aus der Community. Wer ihn schon übernommen hat, behält ihn.</summary>
+    /// <summary>Nimmt einen eigenen Eintrag aus der Community. Wer ihn schon übernommen hat, behält ihn. Das Issue wird gelöscht, darf das Konto das nicht, nur geschlossen.</summary>
     public async Task WithdrawAsync(Guid id, CancellationToken ct)
     {
         await NeedAsync(Permissions.CommunityShare, ct);
@@ -199,10 +221,16 @@ public sealed partial class CommunityService
         var row = await db.CommunityShares.FirstOrDefaultAsync(s => s.Id == id, ct) ?? throw new ShareException(NoImport);
         if (row.State == CommunityShareEntity.Withdrawn) return;
         var account = await SenderAsync(row, ct);
-        await accounts.CallAsync(account, HttpMethod.Patch, $"{Path(Repository)}/{row.Issue}", new { state = "closed", state_reason = "not_planned" }, ct);
+        var (issue, gone) = ($"{Path(Repository)}/{row.Issue}", row.Issue == 0);
+        try
+        {
+            if (!gone && !(gone = await accounts.DeleteIssueAsync(account, issue, ct))) await accounts.CallAsync(account, HttpMethod.Patch, issue, new { state = "closed", state_reason = "not_planned" }, ct);
+        }
+        catch (ShareGoneException) { gone = true; }
+        if (gone) row.Issue = 0;
         (row.State, row.Note) = (CommunityShareEntity.Withdrawn, null);
         await db.SaveChangesAsync(CancellationToken.None);
-        await audit.WriteAsync("community.withdraw", new AuditTarget("community", row.Name), $"Konto {account.Login}", ct);
+        await audit.WriteAsync("community.withdraw", new AuditTarget("community", row.Name), $"Konto {account.Login}, Issue auf GitHub {(gone ? "gelöscht" : "geschlossen")}", ct);
     }
 
     /// <summary>Gleicht ab, was aus den eigenen Einträgen geworden ist: angenommen, abgelehnt oder entfernt.</summary>
@@ -228,6 +256,7 @@ public sealed partial class CommunityService
                 var why = comments.EnumerateArray().LastOrDefault(c => c.GetProperty("user").GetProperty("login").GetString() == "github-actions[bot]");
                 (row.State, row.Note) = (CommunityShareEntity.Refused, why.ValueKind == JsonValueKind.Object ? ShareEntry.Block(why.GetProperty("body").GetString(), 1000) : null);
             }
+            catch (ShareGoneException) { (row.State, row.Note, row.Issue) = (CommunityShareEntity.Withdrawn, "Steht nicht mehr in der Community.", 0); }
             catch (ShareException e) { logger.LogInformation("Stand von Issue {Issue} nicht gelesen: {Message}", row.Issue, e.Message); return; }
         }
     }

@@ -3,6 +3,33 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.112.0] - 2026-12-29
+
+Agent-Version: 0.106.0 (unverändert).
+
+Ohne Regel verschickt Bastion keine Alarme. Die erste legst du unter Einstellungen → Benachrichtigungen an. Neue Rechte (Regeln, Verlauf, offene Nachrichten) hat zuerst nur „Vollzugriff“.
+
+### Neu
+- **Benachrichtigungen für Alarme:** Regeln bestimmen, wer was über welchen Kanal erfährt.
+  - Je Regel wählst du Meldungen, Checks, Kunden, Art, System (Windows, Mac, Linux-Server, Linux-Client) und Tags der Geräte und ab welcher Stufe sie gilt. Ohne Auswahl gilt sie für alles. Beim Check „Skript“ wählst du auf Wunsch einzelne Skripte.
+  - Neben den Checks meldet Bastion: Gerät offline, Standort nicht erreichbar, Sicherung fehlgeschlagen, Job oder Update fehlgeschlagen, Zertifikat läuft ab, neue kritische Schwachstelle und neues Gerät.
+  - Mit „Nichts senden“ nimmst du etwas aus: Regeln darunter bekommen es nicht mehr. Die Reihenfolge änderst du mit den Pfeilen.
+  - Empfänger ist der aus dem Kanal, ein eigener je Regel oder der Hauptkontakt des Kunden. Ist wieder alles in Ordnung, kommt eine Entwarnung.
+- **Neue Kanäle:** Microsoft 365 (Graph mit OAuth, ohne SMTP) und Apprise mit deinem eigenen Server. E-Mail (SMTP), Telegram und Webhook gibt es weiter.
+- **Ersatzkanal:** Klappt ein Kanal zweimal hintereinander nicht, nimmt Bastion einen anderen.
+- **Ruhezeiten:** nachts und an ganzen Tagen nur Kritisches, der Rest kommt danach gesammelt. Ab Werk aus.
+- **Weniger Nachrichten:** Ab drei Meldungen kurz nacheinander kommt eine gemeinsame Nachricht. Fällt ein ganzer Standort aus, meldet Bastion den Standort statt jedes Geräts. In Wartung bleibt es still.
+- **Erinnerung**, solange ein kritischer Alarm offen ist und ihn niemand übernommen hat, ab Werk alle vier Stunden.
+- **Verlauf und Offen:** was verschickt wurde, was wartet und was gescheitert ist, mit Wortlaut. Offenes sendest du noch einmal oder verwirfst es.
+- **Community, Kategorien:** Skripte haben eine Kategorie, nach der du filtern kannst. Beim Teilen wählst du sie aus einer festen Liste, Bastion schlägt eine passende vor und fragt nach, wenn die Wahl nicht passt. Die Kategorien deiner Bibliothek bleiben, wie sie sind.
+
+### Geändert
+- **Workflows:** Der Stern für Favoriten steht vorne in der Zeile.
+- **Community:** Die Liste holt Bastion auf Wunsch jede Stunde, alle zwei Stunden oder in einem eigenen Abstand. „Zurückziehen“ löscht auch das Issue bei GitHub, wenn das Konto es darf.
+
+### Sicherheit
+- Das Token des Telegram-Bots und die Adressen von Webhooks standen im Log des Servers. Das ist behoben. Hast du Logs des Servers weitergegeben, erzeuge beim BotFather ein neues Token.
+
 ## [0.111.0] - 2026-12-29
 
 Agent-Version: 0.106.0 (neu). Sie ist für Skripte aus der Bibliothek, für Checks aus SNMP-Vorlagen und für Bedingungen auf Dateien, Ordner und Registrierung nötig, alles andere läuft weiter mit allen Agents ab 0.78.0. Bastion Connect 1.22.0 bringt die Knöpfe für Workflows ins Agent-Fenster.

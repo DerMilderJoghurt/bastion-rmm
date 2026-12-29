@@ -91,10 +91,18 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Swagger", "REST-API", "REST Schnittstelle OpenAPI Dokumentation openapi.json", null),
             ("KI-Assistenten verbinden", "MCP-Server", "MCP Claude ChatGPT Cursor KI AI Assistent Connector Model Context Protocol", null),
             ("KI-Programme über die Anmeldung verbinden", "Verbundene Programme", "OAuth Claude ChatGPT Gemini Zugriff trennen umbenennen Name erlauben Connector ohne Plan ändern", () => mcp.Current.On));
-        Page("/settings/notifications", Permissions.SettingsNotificationsView,
+        Page("/settings/notifications?tab=kanaele", Permissions.SettingsNotificationsView,
             ("Über Telegram benachrichtigen", "telegram", "Bot Token Chat Nachricht", () => notifier.Settings.Telegram),
             ("Per E-Mail benachrichtigen", "mail", "SMTP Mailserver Nachricht", () => notifier.Settings.Mail),
-            ("Per Webhook benachrichtigen", "webhook", "Slack Discord Mattermost n8n Teams JSON", () => notifier.Settings.Webhook));
+            ("Per Webhook benachrichtigen", "webhook", "Slack Discord Mattermost n8n Teams JSON", () => notifier.Settings.Webhook),
+            ("Über Microsoft 365 benachrichtigen", "graph", "Graph OAuth Entra ID Azure Exchange Outlook Mail.Send", () => notifier.Settings.Graph),
+            ("Über Apprise benachrichtigen", "apprise", "Discord ntfy Pushover Gotify Signal Matrix Teams", () => notifier.Settings.Apprise),
+            ("Ersatzkanal", "fallback", "Ausfall Kanal zweiter Weg", () => notifier.Settings.Fallback.Length > 0));
+        Page("/settings/notifications?tab=ruhe", Permissions.SettingsNotificationsView,
+            ("Benachrichtigungen zusammenfassen", "collect", "Sammeln Flut viele Alarme bündeln", null),
+            ("Ruhezeiten", "quiet", "Nacht Wochenende Feierabend still nur Kritisches Sammelnachricht", null),
+            ("Standort nicht erreichbar", "site", "Ausfall Internet alle Geräte offline eine Nachricht", null),
+            ("Erinnerung an offene Alarme", "remind", "kritisch erneut wiederholen", null));
         Page("/settings/monitoring?tab=services", Permissions.SettingsMonitoringView,
             ("Dienste vom Dienste-Check ausnehmen", "entries", "Ausgenommene Dienste ignorieren Windows-Dienst", null));
         Page("/settings/monitoring?tab=availability", Permissions.SettingsMonitoringView,

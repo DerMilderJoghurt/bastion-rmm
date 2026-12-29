@@ -158,6 +158,18 @@ Ist die Karte selbst als Netzwerkgerät angelegt, kann die Adresse im Check leer
 
 Was die Hersteller über SNMP melden, steht in `snmp.json`. Geprüft ist alles an nachgestellten Karten (`tests/hardware`), noch nicht an echten.
 
+### Benachrichtigungen
+
+Einstellungen → Benachrichtigungen (`/settings/notifications`, `Notifications/`, Regeln ab 0.112.0). Alle zehn Sekunden vergleicht `NotifyWatch` offene Alarme und Ereignisse mit den Regeln und schreibt daraus Nachrichten, die Tabelle `notify_deliveries` ist zugleich Warteschlange und Verlauf (90 Tage).
+
+- **Kanäle:** SMTP, Microsoft 365, Telegram, Apprise und Webhook. Jeder lässt sich testen, Kennwörter und Tokens liegen verschlüsselt in der Datenbank.
+  - Microsoft 365 braucht eine App-Registrierung in Entra mit der Anwendungsberechtigung `Mail.Send`, der Zustimmung des Administrators und einem geheimen Clientschlüssel. Schränke die App in Exchange Online auf das Postfach ein, sonst darf sie im Namen aller Postfächer senden.
+  - Apprise braucht einen eigenen Apprise-API-Server, Bastion bringt keinen mit.
+- **Regeln** gelten von oben nach unten. „Senden“ hält nichts auf, „Nichts senden“ nimmt die Meldung allen Regeln darunter weg. Eine neue Regel meldet nichts, was schon vorher offen war.
+- **System:** Linux mit grafischer Oberfläche ist ein Linux-Client, ohne ein Linux-Server. Ein von Hand gesetzter Gerätetyp geht vor.
+- **Folgen:** Liegt ein Ausfall an einem übergeordneten Gerät oder am Standort, kommt dafür eine Meldung statt vieler.
+- **Fehler:** Klappt der Versand nicht, versucht Bastion es mit wachsendem Abstand noch einmal, ab dem zweiten Mal über den Ersatzkanal.
+
 ### RustDesk
 
 Zusätzlich zur eigenen Fernwartung installiert Bastion auf Wunsch [RustDesk](https://rustdesk.com), zum Beispiel für Macs und Linux-Desktops oder als Ersatzweg. Nach der Installation ist es aus. Ein Klick auf „RustDesk“ neben „Fernwartung“ öffnet RustDesk auf dem eigenen PC mit ausgefüllter ID, Server und, falls nötig, Passwort. Auf dem eigenen PC muss RustDesk installiert sein, Einstellungen braucht es dort keine.
@@ -306,6 +318,7 @@ Seite „Community“ (`Community/`, `Sharing/`, ab 0.111.0). Einträge liegen i
 
 - **Lesen** geht ohne Konto. Bastion holt die Liste einmal am Tag von `raw.githubusercontent.com`, der Abstand ist einstellbar.
 - **Teilen:** Unter Einstellungen → Community verbindest du ein GitHub-Konto (Device Flow). Bastion legt je Eintrag ein Issue an, ein Workflow im Repository prüft es und schreibt die Datei in den Ordner des Kontos. Fremde Einträge kann niemand ändern.
+- **Kategorien** der Skripte stehen fest in `Community/categories.json`, dieselbe Datei prüft im Repository (ab 0.112.0).
 - **Prüfung:** `Community/patterns.json` liegt auch im Repository. Kennwörter und Schlüssel blockieren, gefährliche Befehle warnen nur.
 - **Übernommenes** ist ausgeschaltet und ohne Ziel, Skripte sind bis zur Freigabe gesperrt. Neue Fassungen übernimmt Bastion nie von selbst.
 
@@ -694,7 +707,7 @@ Ein Gerät gilt als **online**, wenn es eine offene Verbindung hat und der letzt
 - Benutzernamen ändern und Passwörter zurücksetzen kann, wer „Benutzer verwalten“ darf. Unter Einstellungen → „Anmeldung“ wird 2FA für neue oder für alle Benutzer zur Pflicht, Ausnahmen gibt es je Benutzer.
 - **Zugriff** (`/settings/access`): erlaubte oder gesperrte Länder, Erlaubt-Liste (Adressen, Netze, Hostnamen mit DynDNS), Sperrliste und automatische Sperre einer Adresse nach zu vielen Fehlversuchen (Vorgabe: 10 in einer Stunde, dann eine Stunde gesperrt, das lokale Netz ausgenommen). Die Regeln gelten für die Weboberfläche und Bastion Connect, **Agents sind immer ausgenommen**. Das Land schlägt Bastion auf dem eigenen Server in DB-IP City Lite nach. Bastion speichert nichts, womit du dich selbst aussperrst. Der Notausgang ist `BASTION_ACCESS_RULES=off`.
 - **Anmeldungen** (`/settings/users/logins`, Reiter bei „Benutzer“): jede Anmeldung und jeder Fehlversuch mit Adresse, Land und Browser. Fehlversuche bestätigst du dort, oder du sperrst die Adresse. Die eigenen letzten Anmeldungen stehen unter „Mein Konto“.
-- **Benachrichtigungen** (`/settings/notifications`): Fehlversuche und Sperren meldet Bastion über Telegram, E-Mail (STARTTLS) oder einen Webhook.
+- **Benachrichtigungen** (`/settings/notifications`): Fehlversuche und Sperren meldet Bastion über die eingeschalteten Kanäle, siehe [Benachrichtigungen](#benachrichtigungen).
 - **Einbetten**: Andere Seiten dürfen Bastion nur dann in einem Rahmen zeigen, wenn sie unter „Anmeldung“ eingetragen sind.
 - Das **Protokoll** (`/audit`) zeigt Anmeldungen, Fehlversuche und Änderungen an Benutzern, Rechten, Geräten und Kunden (12 Monate).
 
@@ -959,5 +972,5 @@ Es gibt keine Gewährleistung. Teile von anderen und ihre Lizenzen stehen in [TH
 ## Geplant
 
 - Fernwartung: schnellere Aufnahme unter Windows (DXGI), Hardware-Videoencoder, virtuelles Display
-- Weitere Sensoren, Benachrichtigungen bei Alarmen, Skripte als Job und als Check
+- Weitere Sensoren
 - Signierte Skripte (Ed25519)

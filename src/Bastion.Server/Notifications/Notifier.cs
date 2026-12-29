@@ -34,12 +34,44 @@ public sealed record NotifySettings
     /// <summary>Empfänger, mit Komma getrennt.</summary>
     public string MailTo { get; init; } = "";
 
-    [System.Text.Json.Serialization.JsonIgnore] public bool Any => Webhook || Telegram || Mail;
+    /// <summary>Microsoft 365 über Microsoft Graph (ab 0.112.0): Anmeldung als Anwendung, ohne Kennwort eines Postfachs.</summary>
+    public bool Graph { get; init; }
+    public string GraphTenant { get; init; } = "";
+    public string GraphApp { get; init; } = "";
+    public string GraphSecret { get; init; } = "";
+    /// <summary>Bis dahin gilt der Clientschlüssel, leer = unbekannt. Microsoft sagt es der Anwendung nicht.</summary>
+    public DateOnly? GraphUntil { get; init; }
+    public string GraphFrom { get; init; } = "";
+    public string GraphTo { get; init; } = "";
+
+    /// <summary>Eigener Apprise-Server (ab 0.112.0).</summary>
+    public bool Apprise { get; init; }
+    public string AppriseUrl { get; init; } = "";
+    public string AppriseKey { get; init; } = "";
+    public string AppriseTags { get; init; } = "";
+    public string AppriseUser { get; init; } = "";
+    public string ApprisePassword { get; init; } = "";
+
+    /// <summary>Kanal, der einspringt, wenn eine Nachricht zweimal nicht ankam. Leer = keiner.</summary>
+    public string Fallback { get; init; } = "";
+    public string FallbackTo { get; init; } = "";
+
+    [System.Text.Json.Serialization.JsonIgnore] public bool Any => Webhook || Telegram || Mail || Graph || Apprise;
+
+    public bool On(string channel) => channel switch { NotifyChannels.Mail => Mail, NotifyChannels.Graph => Graph, NotifyChannels.Telegram => Telegram, NotifyChannels.Apprise => Apprise, NotifyChannels.Webhook => Webhook, _ => false };
 
     public string? Error()
     {
         if (Webhook && !(Uri.TryCreate(WebhookUrl, UriKind.Absolute, out var url) && url.Scheme is "http" or "https")) return "Webhook: Bitte eine Adresse mit https:// oder http:// eintragen.";
         if (Telegram && (TelegramToken.Length == 0 || TelegramChat.Length == 0)) return "Telegram: Bitte Bot-Token und Chat-ID eintragen.";
+        if (Graph && (!Guid.TryParse(GraphTenant, out _) && !(GraphTenant.Contains('.') && Uri.CheckHostName(GraphTenant) == UriHostNameType.Dns) || !Guid.TryParse(GraphApp, out _))) return "Microsoft 365: Bitte Verzeichnis-ID und Anwendungs-ID aus Entra ID eintragen.";
+        if (Graph && GraphSecret.Length == 0) return "Microsoft 365: Bitte den geheimen Clientschlüssel eintragen.";
+        if (Graph && !MailAddress.TryCreate(GraphFrom, out _)) return "Microsoft 365: Bitte ein gültiges Absender-Postfach eintragen.";
+        if (Graph && NotifyChannels.Problem(NotifyChannels.Graph, GraphTo, true) is { } graph) return $"Microsoft 365: {graph}";
+        if (Apprise && !(Uri.TryCreate(AppriseUrl, UriKind.Absolute, out var server) && server.Scheme is "http" or "https")) return "Apprise: Bitte eine Adresse mit https:// oder http:// eintragen.";
+        if (Apprise && (AppriseKey.Length == 0 || !AppriseKey.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))) return "Apprise: Bitte den Schlüssel der Konfiguration eintragen, nur Buchstaben, Ziffern, Bindestrich und Unterstrich.";
+        if (Fallback.Length > 0 && !On(Fallback)) return "Der Ersatzkanal ist selbst nicht eingeschaltet.";
+        if (Fallback.Length > 0 && NotifyChannels.Problem(Fallback, FallbackTo, false) is { } spare) return $"Ersatzkanal: {spare}";
         if (!Mail) return null;
         if (MailHost.Length == 0 || Uri.CheckHostName(MailHost) == UriHostNameType.Unknown || MailPort is < 1 or > 65535) return "E-Mail: Bitte Server und Port prüfen.";
         if (!MailAddress.TryCreate(MailFrom, out _)) return "E-Mail: Bitte einen gültigen Absender eintragen.";
@@ -48,11 +80,21 @@ public sealed record NotifySettings
 
     [System.Text.Json.Serialization.JsonIgnore] public IReadOnlyList<string> Receivers => MailTo.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     /// <summary>Für den Activity Feed, ohne Adressen und Geheimnisse.</summary>
-    [System.Text.Json.Serialization.JsonIgnore] public string Summary => !Any ? "aus" : string.Join(", ", new[] { Webhook ? "Webhook" : null, Telegram ? "Telegram" : null, Mail ? "E-Mail" : null }.OfType<string>());
+    [System.Text.Json.Serialization.JsonIgnore] public string Summary => !Any ? "aus" : string.Join(", ", new[] { Webhook ? "Webhook" : null, Telegram ? "Telegram" : null, Mail ? "E-Mail" : null, Graph ? "Microsoft 365" : null, Apprise ? "Apprise" : null }.OfType<string>());
 }
 
 /// <param name="Event">Kennung für die Auswertung im Webhook, etwa „login.failed“.</param>
-public sealed record Notification(string Event, string Title, string Message);
+public sealed record Notification(string Event, string Title, string Message)
+{
+    /// <summary>0 = Hinweis, 1 = Warnung, 2 = kritisch.</summary>
+    public short Level { get; init; } = 1;
+    /// <summary>Entwarnung.</summary>
+    public bool Solved { get; init; }
+    /// <summary>Kennung der Nachricht, auf die diese antwortet.</summary>
+    public string? ReplyTo { get; init; }
+    /// <summary>Einzelheiten für die Auswertung im Webhook.</summary>
+    public object? Items { get; init; }
+}
 
 /// <summary>Schickt Nachrichten im Hintergrund, damit keine Anmeldung auf einen Mailserver wartet.</summary>
 public sealed class Notifier(IHttpClientFactory http, IDataProtectionProvider protection, LanguageStore languages, DemoMode demo, Branding.BrandSettings brand, TimeProvider time, ILogger<Notifier> logger) : BackgroundService
@@ -67,6 +109,10 @@ public sealed class Notifier(IHttpClientFactory http, IDataProtectionProvider pr
     /// <summary>Letztes Ergebnis je Weg; Text = Fehler, null = zugestellt.</summary>
     public IReadOnlyDictionary<string, (DateTimeOffset At, string? Error)> Last => _last;
     private volatile Dictionary<string, (DateTimeOffset, string?)> _last = [];
+    private readonly Lock _gate = new();
+    /// <summary>Anmeldung bei Microsoft, gilt rund eine Stunde.</summary>
+    private volatile GraphLogin? _graph;
+    private sealed record GraphLogin(NotifySettings For, string Token, DateTimeOffset Until);
 
     public static void Configure(HttpClient client)
     {
@@ -102,21 +148,42 @@ public sealed class Notifier(IHttpClientFactory http, IDataProtectionProvider pr
     public void Send(Notification message) { if (_settings.Any && !demo.Enabled) _queue.Writer.TryWrite(message); }
 
     /// <summary>Schickt sofort und sagt je Weg, was dabei herauskam.</summary>
-    /// <param name="only">Nur dieser Weg (webhook, telegram oder mail, ab 0.97.2), sonst alle eingeschalteten.</param>
+    /// <param name="only">Nur dieser Weg (siehe <see cref="NotifyChannels"/>), sonst alle eingeschalteten.</param>
     public async Task<IReadOnlyDictionary<string, string?>> SendNowAsync(Notification message, CancellationToken ct, string? only = null)
     {
         var settings = _settings;
         // Nachrichten gehen an alle Techniker, deshalb in der Vorgabe für die Oberfläche und nicht in der Sprache dessen, der sie auslöst.
+        message = InDefault(() => message with { Title = $"{brand.Name}: {Texts.Say(message.Title)}", Message = string.Join('\n', message.Message.Split('\n').Select(Texts.Say)) });
+        Dictionary<string, string?> results = [];
+        foreach (var channel in NotifyChannels.All.Where(c => settings.On(c.Key) && (only is null || only == c.Key))) results[channel.Name] = (await DeliverAsync(channel.Key, "", message, ct)).Error;
+        return results;
+    }
+
+    /// <summary>Führt etwas in der Sprache aus, die für Nachrichten gilt.</summary>
+    public T InDefault<T>(Func<T> make)
+    {
         var language = languages.Find(languages.Default) ?? Language.German;
         var before = Texts.Current;
-        try { Texts.Current = new(language, DateStyle.For(languages.DefaultDates.Length > 0 ? languages.DefaultDates : null, language)); message = message with { Title = $"{brand.Name}: {Texts.Say(message.Title)}", Message = string.Join('\n', message.Message.Split('\n').Select(Texts.Say)) }; }
+        try { Texts.Current = new(language, DateStyle.For(languages.DefaultDates.Length > 0 ? languages.DefaultDates : null, language)); return make(); }
         finally { Texts.Current = before; }
-        Dictionary<string, string?> results = [];
-        if (settings.Webhook && only is null or "webhook") results["Webhook"] = await TryAsync(() => WebhookAsync(settings, message, ct), ct);
-        if (settings.Telegram && only is null or "telegram") results["Telegram"] = await TryAsync(() => TelegramAsync(settings, message, ct), ct);
-        if (settings.Mail && only is null or "mail") results["E-Mail"] = await TryAsync(() => MailAsync(settings, message, ct), ct);
-        if (settings == _settings) _last = _last.Where(l => !results.ContainsKey(l.Key)).Concat(results.Select(r => KeyValuePair.Create(r.Key, (time.GetUtcNow(), r.Value)))).ToDictionary();
-        return results;
+    }
+
+    /// <summary>Schickt eine fertige Nachricht über einen Kanal (ab 0.112.0).</summary>
+    /// <param name="to">Empfänger, leer = wie im Kanal eingetragen.</param>
+    /// <returns>Kennung der Nachricht für eine spätere Antwort, oder warum es nicht ging.</returns>
+    public async Task<(string? Reference, string? Error)> DeliverAsync(string channel, string to, Notification message, CancellationToken ct)
+    {
+        var settings = _settings;
+        if (demo.Enabled) return (null, DemoMode.Refused);
+        if (!settings.On(channel)) return (null, "Dieser Kanal ist nicht eingeschaltet.");
+        string? reference = null;
+        var error = await TryAsync(async () => reference = await (channel switch
+        {
+            NotifyChannels.Mail => MailAsync(settings, to, message, ct), NotifyChannels.Graph => GraphAsync(settings, to, message, ct), NotifyChannels.Telegram => TelegramAsync(settings, to, message, ct),
+            NotifyChannels.Apprise => AppriseAsync(settings, to, message, ct), _ => WebhookAsync(settings, to, message, ct),
+        }), ct);
+        if (settings == _settings) lock (_gate) _last = new(_last) { [NotifyChannels.NameOf(channel)] = (time.GetUtcNow(), error) };
+        return (reference, error);
     }
 
     private async Task<string?> TryAsync(Func<Task> send, CancellationToken ct)
@@ -137,35 +204,119 @@ public sealed class Notifier(IHttpClientFactory http, IDataProtectionProvider pr
         }
     }
 
-    private async Task WebhookAsync(NotifySettings s, Notification m, CancellationToken ct)
+    private async Task<string?> WebhookAsync(NotifySettings s, string to, Notification m, CancellationToken ct)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, s.WebhookUrl)
+        var url = to.Length > 0 ? to : s.WebhookUrl;
+        using var request = new HttpRequestMessage(HttpMethod.Post, url)
         {
-            // „text“ und „content“ verstehen Slack, Mattermost und Discord, alles andere ist für die eigene Auswertung.
-            Content = JsonContent.Create(new { @event = m.Event, title = m.Title, message = m.Message, text = $"{m.Title}\n{m.Message}", content = $"{m.Title}\n{m.Message}", time = time.GetUtcNow() }),
+            // „text“ und „content“ verstehen Slack, Mattermost und Discord, alles andere ist für die eigene Auswertung. Discord nimmt höchstens 2000 Zeichen.
+            Content = JsonContent.Create(new { @event = m.Event, title = m.Title, message = m.Message, level = m.Level switch { 0 => "info", 1 => "warning", _ => "critical" }, solved = m.Solved, items = m.Items, text = $"{m.Title}\n{m.Message}", content = Cut($"{m.Title}\n{m.Message}", 1900), time = time.GetUtcNow() }),
         };
-        if (s.WebhookToken.Length > 0) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Open(s.WebhookToken));
-        using var response = await http.CreateClient(HttpClientName).SendAsync(request, ct);
+        // Das Token gehört zur Adresse im Kanal und geht nie an einen anderen Server.
+        if (s.WebhookToken.Length > 0 && NotifyChannels.HostOf(url) == NotifyChannels.HostOf(s.WebhookUrl)) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Open(s.WebhookToken));
+        using var response = await SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
+        return null;
     }
 
-    private async Task TelegramAsync(NotifySettings s, Notification m, CancellationToken ct)
+    /// <summary>Mit Länge statt in Stücken: Manche Empfänger, etwa hinter einfachen Webservern, sehen sonst einen leeren Inhalt.</summary>
+    private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
-        using var response = await http.CreateClient(HttpClientName).PostAsJsonAsync($"https://api.telegram.org/bot{Uri.EscapeDataString(Open(s.TelegramToken)).Replace("%3A", ":")}/sendMessage", new { chat_id = s.TelegramChat, text = $"{m.Title}\n{m.Message}" }, ct);
+        await request.Content!.LoadIntoBufferAsync(ct);
+        return await http.CreateClient(HttpClientName).SendAsync(request, ct);
+    }
+
+    private static string Cut(string text, int most) => text.Length <= most ? text : text[..(most - 2)] + " …";
+
+    private async Task<string?> TelegramAsync(NotifySettings s, string to, Notification m, CancellationToken ct)
+    {
+        var chat = to.Length > 0 ? to : s.TelegramChat;
+        // Gibt es die alte Nachricht nicht mehr, kommt die Antwort als gewöhnliche.
+        object? reply = m.ReplyTo is { } r && r.Split('/') is [var where, var number] && where == chat && long.TryParse(number, out var old) ? new { message_id = old, allow_sending_without_reply = true } : null;
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"https://api.telegram.org/bot{Uri.EscapeDataString(Open(s.TelegramToken)).Replace("%3A", ":")}/sendMessage") { Content = JsonContent.Create(new { chat_id = chat, text = Cut($"{m.Title}\n{m.Message}", 4000), reply_parameters = reply, link_preview_options = new { is_disabled = true } }) };
+        using var response = await SendAsync(request, ct);
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.NotFound) throw new InvalidOperationException("Telegram kennt dieses Bot-Token nicht.");
         if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden) throw new InvalidOperationException("Telegram kann an diese Chat-ID nicht senden. Schreib dem Bot zuerst selbst eine Nachricht oder nimm ihn in die Gruppe auf.");
         response.EnsureSuccessStatusCode();
+        return await ReadAsync(response, ct) is { } answer && answer.TryGetProperty("result", out var result) && result.TryGetProperty("message_id", out var id) ? $"{chat}/{id}" : null;
     }
 
-    private async Task MailAsync(NotifySettings s, Notification m, CancellationToken ct)
+    private static async Task<JsonElement?> ReadAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        try { using var doc = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct)); return doc.RootElement.ValueKind == JsonValueKind.Object ? doc.RootElement.Clone() : null; }
+        catch (JsonException) { return null; }
+    }
+
+    private async Task<string?> MailAsync(NotifySettings s, string to, Notification m, CancellationToken ct)
     {
         using var client = new SmtpClient(s.MailHost, s.MailPort) { EnableSsl = s.MailTls, Timeout = 20_000 };
         if (s.MailUser.Length > 0) client.Credentials = new NetworkCredential(s.MailUser, Open(s.MailPassword));
-        using var mail = new MailMessage { From = new MailAddress(s.MailFrom), Subject = m.Title.ReplaceLineEndings(" "), Body = m.Message };
-        foreach (var to in s.Receivers) mail.To.Add(to);
+        using var mail = new MailMessage { From = new MailAddress(s.MailFrom), Subject = Cut(m.Title.ReplaceLineEndings(" "), 250), Body = m.Message };
+        foreach (var address in to.Length > 0 ? NotifyChannels.Split(to) : s.Receivers) mail.To.Add(address);
+        var id = NewId(s.MailFrom);
+        mail.Headers.Add("Message-ID", id);
+        if (m.ReplyTo is { } old) { mail.Headers.Add("In-Reply-To", old); mail.Headers.Add("References", old); }
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(TimeSpan.FromSeconds(20));
         await client.SendMailAsync(mail, limit.Token);
+        return id;
+    }
+
+    private static string NewId(string from) => $"<{Guid.NewGuid():N}@{new MailAddress(from).Host}>";
+
+    // ---- Microsoft 365 ----
+
+    private async Task<string> GraphTokenAsync(NotifySettings s, CancellationToken ct)
+    {
+        if (_graph is { } known && ReferenceEquals(known.For, s) && known.Until > time.GetUtcNow()) return known.Token;
+        using var response = await http.CreateClient(HttpClientName).PostAsync($"https://login.microsoftonline.com/{Uri.EscapeDataString(s.GraphTenant)}/oauth2/v2.0/token",
+            new FormUrlEncodedContent(new Dictionary<string, string> { ["client_id"] = s.GraphApp, ["client_secret"] = Open(s.GraphSecret), ["scope"] = "https://graph.microsoft.com/.default", ["grant_type"] = "client_credentials" }), ct);
+        var answer = await ReadAsync(response, ct);
+        if (response.IsSuccessStatusCode && answer?.TryGetProperty("access_token", out var token) == true)
+        {
+            var seconds = answer.Value.TryGetProperty("expires_in", out var e) && e.TryGetInt32(out var n) ? n : 3600;
+            return (_graph = new(s, token.GetString()!, time.GetUtcNow().AddSeconds(Math.Max(0, seconds - 300)))).Token;
+        }
+        throw new InvalidOperationException(NotifyChannels.SignInProblem(answer?.TryGetProperty("error_description", out var text) == true ? text.GetString() ?? "" : ""));
+    }
+
+    private async Task<string?> GraphAsync(NotifySettings s, string to, Notification m, CancellationToken ct)
+    {
+        var token = await GraphTokenAsync(s, ct);
+        var id = NewId(s.GraphFrom);
+        var mime = NotifyChannels.Mime(s.GraphFrom, to.Length > 0 ? NotifyChannels.Split(to) : NotifyChannels.Split(s.GraphTo), Cut(m.Title.ReplaceLineEndings(" "), 250), m.Message, id, m.ReplyTo, time.GetUtcNow());
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"https://graph.microsoft.com/v1.0/users/{Uri.EscapeDataString(s.GraphFrom)}/sendMail") { Content = new StringContent(Convert.ToBase64String(System.Text.Encoding.ASCII.GetBytes(mime)), System.Text.Encoding.ASCII, "text/plain") };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var response = await http.CreateClient(HttpClientName).SendAsync(request, ct);
+        if (response.IsSuccessStatusCode) return id;
+        // Eine gerade erteilte Berechtigung steht erst in einer neuen Anmeldung.
+        _graph = null;
+        throw response.StatusCode switch
+        {
+            HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized => new InvalidOperationException("Microsoft lässt das Senden nicht zu. Der App fehlt die Anwendungsberechtigung „Mail.Send“ mit Zustimmung eines Administrators, oder sie darf dieses Postfach nicht benutzen. Neue Berechtigungen gelten oft erst nach einigen Minuten."),
+            HttpStatusCode.NotFound => new InvalidOperationException("Das Absender-Postfach gibt es in Microsoft 365 nicht."),
+            HttpStatusCode.TooManyRequests => new InvalidOperationException("Microsoft nimmt gerade nichts mehr an. Bastion versucht es später noch einmal."),
+            _ => new HttpRequestException(null, null, response.StatusCode),
+        };
+    }
+
+    // ---- Apprise ----
+
+    private async Task<string?> AppriseAsync(NotifySettings s, string to, Notification m, CancellationToken ct)
+    {
+        var tags = to.Length > 0 ? to : s.AppriseTags;
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{s.AppriseUrl.TrimEnd('/')}/notify/{s.AppriseKey}")
+        {
+            // Tags mit Komma heißen bei Apprise „einer davon“.
+            Content = JsonContent.Create(new { title = m.Title, body = m.Message, type = m.Solved ? "success" : m.Level switch { 0 => "info", 1 => "warning", _ => "failure" }, format = "text", tag = tags.Length > 0 ? tags : null }, options: new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull }),
+        };
+        if (s.AppriseUser.Length > 0) request.Headers.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($"{s.AppriseUser}:{Open(s.ApprisePassword)}")));
+        using var response = await SendAsync(request, ct);
+        if (response.StatusCode == HttpStatusCode.NoContent || response.StatusCode == HttpStatusCode.NotFound) throw new InvalidOperationException("Diesen Schlüssel gibt es auf dem Apprise-Server nicht, oder er hat keine Konfiguration.");
+        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) throw new InvalidOperationException("Der Apprise-Server verlangt einen anderen Benutzernamen oder ein anderes Kennwort.");
+        if (response.StatusCode == HttpStatusCode.FailedDependency) throw new InvalidOperationException("Apprise hat keinen Dienst zu diesem Tag, oder einer davon hat die Nachricht nicht angenommen.");
+        response.EnsureSuccessStatusCode();
+        return null;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

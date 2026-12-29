@@ -13,9 +13,10 @@ public sealed record CommunityWorks([property: AsIs] string System, string Basti
 /// <param name="Key">Konto und Id, in einer Sammlung der Pfad der Datei.</param>
 /// <param name="Hash">Prüfsumme der Datei. Bastion übernimmt nur, was dazu passt.</param>
 /// <param name="Sent">Prüfsumme dessen, was eingereicht wurde.</param>
+/// <param name="Category">Kategorie eines Skripts, leer = keine oder eine, die es hier noch nicht gibt.</param>
 public sealed record CommunityItem(string Key, Guid Id, string Kind, [property: AsIs] string Name, [property: AsIs] string Description, [property: AsIs] string Vendor, IReadOnlyList<string> Systems, [property: AsIs] IReadOnlyList<string> Tags,
     [property: AsIs] string Author, long AuthorId, int Version, string Hash, string Bastion, [property: AsIs] string News, int Issue, DateTimeOffset? Created, DateTimeOffset? Changed, int Up, IReadOnlyList<CommunityWorks> Works, IReadOnlyList<CommunityVersion> Versions,
-    IReadOnlyList<string> Parts, int Reports = 0, string Sent = "", bool Risky = false);
+    IReadOnlyList<string> Parts, int Reports = 0, string Sent = "", bool Risky = false, string Category = "");
 
 /// <summary>Wunsch oder Fehler, den jemand gemeldet hat.</summary>
 /// <param name="State">open, planned oder done. Den Stand ändert nur, wem das Repository gehört.</param>
@@ -59,7 +60,7 @@ public static class CommunityLists
         return i with
         {
             Name = ShareEntry.Line(i.Name, ShareEntry.MaxName), Description = ShareEntry.Block(i.Description, ShareEntry.MaxDescription), Vendor = ShareEntry.Line(i.Vendor, 60), News = ShareEntry.Block(i.News, ShareEntry.MaxNews), Author = ShareEntry.Line(i.Author, 60),
-            Systems = [.. (i.Systems ?? []).Where(ShareKinds.Systems.ContainsKey).Distinct()], Tags = ShareEntry.CleanTags(i.Tags), Bastion = ShareEntry.Line(i.Bastion, 20), Up = Math.Max(0, i.Up), Reports = Math.Max(0, i.Reports), Version = Math.Max(0, i.Version), Sent = i.Sent ?? "",
+            Systems = [.. (i.Systems ?? []).Where(ShareKinds.Systems.ContainsKey).Distinct()], Tags = ShareEntry.CleanTags(i.Tags), Bastion = ShareEntry.Line(i.Bastion, 20), Up = Math.Max(0, i.Up), Reports = Math.Max(0, i.Reports), Version = Math.Max(0, i.Version), Sent = i.Sent ?? "", Category = CommunityCategories.Find(i.Category),
             Works = [.. (i.Works ?? []).Where(w => w is { Count: > 0 }).Take(50).Select(w => w with { System = ShareEntry.Line(w.System, 60), Bastion = ShareEntry.Line(w.Bastion, 20) })],
             Versions = [.. (i.Versions ?? []).Where(v => v is { Number: > 0, Hash.Length: 64 }).OrderByDescending(v => v.Number).Take(100).Select(v => v with { News = ShareEntry.Block(v.News, ShareEntry.MaxNews), Bastion = ShareEntry.Line(v.Bastion, 20) })],
             Parts = [.. (i.Parts ?? []).Where(p => ShareKinds.Find(p) is not null).Take(ShareEntry.MaxParts)],

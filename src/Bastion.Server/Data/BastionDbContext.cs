@@ -124,6 +124,9 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<WorkflowRecordEntity> WorkflowRecords => Set<WorkflowRecordEntity>();
     public DbSet<WorkflowNoticeEntity> WorkflowNotices => Set<WorkflowNoticeEntity>();
     public DbSet<WorkflowDigestEntity> WorkflowDigests => Set<WorkflowDigestEntity>();
+    public DbSet<NotifyRuleEntity> NotifyRules => Set<NotifyRuleEntity>();
+    public DbSet<NotifyDeliveryEntity> NotifyDeliveries => Set<NotifyDeliveryEntity>();
+    public DbSet<NotifyMarkEntity> NotifyMarks => Set<NotifyMarkEntity>();
     public DbSet<InstallFailureEntity> InstallFailures => Set<InstallFailureEntity>();
     public DbSet<FavoriteEntity> Favorites => Set<FavoriteEntity>();
     public DbSet<VmLinkEntity> VmLinks => Set<VmLinkEntity>();
@@ -820,6 +823,23 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasOne<UserEntity>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<WorkflowDigestEntity>(e => e.HasIndex(x => x.DueUtc));
+        modelBuilder.Entity<NotifyRuleEntity>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(200);
+            e.Property(x => x.CreatedBy).HasMaxLength(255);
+            e.Property(x => x.UpdatedBy).HasMaxLength(255);
+        });
+        modelBuilder.Entity<NotifyDeliveryEntity>(e =>
+        {
+            foreach (var name in new[] { nameof(NotifyDeliveryEntity.Event), nameof(NotifyDeliveryEntity.Kind), nameof(NotifyDeliveryEntity.State), nameof(NotifyDeliveryEntity.Channel), nameof(NotifyDeliveryEntity.Via) }) e.Property(name).HasMaxLength(20);
+            foreach (var name in new[] { nameof(NotifyDeliveryEntity.Rule), nameof(NotifyDeliveryEntity.Incident), nameof(NotifyDeliveryEntity.Source) }) e.Property(name).HasMaxLength(200);
+            e.HasIndex(x => x.CreatedUtc);
+            e.HasIndex(x => x.DueUtc).HasFilter("state IN ('waiting', 'held')");
+            e.HasIndex(x => x.Incident).HasFilter("closed_utc IS NULL");
+            e.HasIndex(x => new { x.RuleId, x.Source });
+            e.HasOne<NotifyRuleEntity>().WithMany().HasForeignKey(x => x.RuleId).OnDelete(DeleteBehavior.SetNull);
+        });
+        modelBuilder.Entity<NotifyMarkEntity>(e => { e.HasKey(x => x.Key); e.Property(x => x.Key).HasMaxLength(60); });
         modelBuilder.Entity<ScriptCategoryEntity>(e =>
         {
             e.ToTable("script_categories");

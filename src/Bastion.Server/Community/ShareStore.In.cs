@@ -139,7 +139,9 @@ public sealed partial class ShareStore
     {
         var d = Read<ScriptDefinition>(content["definition"]) ?? throw Gone();
         var key = Guid.TryParse(content["key"]?.ToString(), out var k) ? k : Guid.NewGuid();
-        var category = content["category"]?.ToString() is { Length: > 0 } wanted ? await db.ScriptCategories.AsNoTracking().Where(c => c.Name.ToLower() == wanted.ToLower()).Select(c => (Guid?)c.Id).FirstOrDefaultAsync(ct) : null;
+        // Der Schlüssel aus der Community passt zur gleichnamigen Kategorie hier, auf Deutsch oder Englisch.
+        List<string> wanted = content["category"]?.ToString().Trim().ToLowerInvariant() is { Length: > 0 } text ? CommunityCategories.All.FirstOrDefault(c => c.Key == CommunityCategories.Find(text)) is { } known ? [text, .. known.Names.Select(n => n.ToLowerInvariant())] : [text] : [];
+        var category = wanted.Count > 0 ? await db.ScriptCategories.AsNoTracking().Where(c => wanted.Contains(c.Name.ToLower())).Select(c => (Guid?)c.Id).FirstOrDefaultAsync(ct) : null;
         var (bySensor, byJob) = (content["checks"]?.GetValue<bool>() ?? true, content["jobs"]?.GetValue<bool>() ?? true);
         var author = content["author"]?.ToString() ?? "";
         var read = new ReadScript(name, about, d, true, author) { Meta = new(key, name, about, "", author, content["license"]?.ToString() ?? "", bySensor, byJob, d) };

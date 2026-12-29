@@ -1,11 +1,18 @@
 @page "/settings/notifications"
+@using Bastion.Server.Notifications
+@using Bastion.Server.Users
 @model Bastion.Server.Pages.Settings.NotificationsModel
+@inject UserAccess Access
 @{
     Layout = "_AdminLayout";
     ViewData["Title"] = "Benachrichtigungen";
-    var s = Model.Settings;
-    const string Kept = "Hinterlegt, leer lassen zum Behalten";
-    const string Send = "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M21 3L10 14M21 3l-7 18-4-7-7-4z\" /></svg>";
+    var (s, t) = (Model.Settings, Model.Timing);
+    var log = (await Access.GetAsync()).HasGlobal(Permissions.SettingsNotificationsLog);
+    var tabs = new SetTabs(HttpContext, "regeln", "verlauf", "offen", "kanaele", "ruhe").When(Model.Error is not null, "kanaele");
+    const string Kept = "Hinterlegt, leer lassen zum Behalten", Glass = "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.500-3.500";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    var send = Ico("M21 3L10 14M21 3l-7 18-4-7-7-4z");
+    (int Day, string Name)[] days = [(1, "Mo"), (2, "Di"), (3, "Mi"), (4, "Do"), (5, "Fr"), (6, "Sa"), (0, "So")];
 }
 @functions {
     private Microsoft.AspNetCore.Html.IHtmlContent State(string way)
@@ -17,41 +24,161 @@
 }
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
 @if ((Model.Error ?? Model.Failed) is { } error) { <div class="notice warn-box" data-toast="error">@error</div> }
-<div class="page-head set-head"><div><h1>Benachrichtigungen</h1><span class="explain">Bisher meldet Bastion darüber fehlgeschlagene Anmeldungen und Sperren. Was genau, wählst du unter <a data-link-need="@Bastion.Server.Users.Permissions.SettingsSigninView" href="/settings/signin">Anmeldung</a>. Mehrere Wege gleichzeitig gehen auch. Token und Kennwort speichert Bastion verschlüsselt und zeigt sie nie wieder an.</span><p>Über welche Wege Bastion euch schreibt.</p></div></div>
-<form method="post" asp-page-handler="Test" id="probe" data-no-draft hidden></form>
-<form method="post" class="set-form" data-draft="benachrichtigungen" autocomplete="off">
-    <section class="card set-sec">
-        <header><div><h2>Telegram</h2><span class="explain">Leg mit BotFather einen Bot an. Schreib ihm danach selbst eine Nachricht oder nimm ihn in eine Gruppe auf, sonst darf er dir nicht schreiben.</span><p>Über einen eigenen Bot. @State("Telegram")</p></div>
-            <div class="head-actions"><button type="submit" form="probe" name="way" value="telegram" class="button secondary small" data-when-saved="@(s.Telegram && !Model.Demo ? "" : "off")" data-on="telegram">@Html.Raw(Send)Testen</button>
-                <label class="asg-switch"><input type="checkbox" role="switch" name="telegram" value="true" checked="@s.Telegram" aria-label="Über Telegram senden" /><span class="asg-switch-track"></span></label></div></header>
-        <div class="set-body" data-on="telegram" hidden="@(!s.Telegram)">
-            <label class="limit-row"><span><strong>Bot-Token</strong><span class="muted fine">Verschlüsselt gespeichert</span></span><input type="password" name="telegramToken" maxlength="200" autocomplete="new-password" spellcheck="false" placeholder="@(s.TelegramToken.Length > 0 ? Kept : "")" /></label>
-            <label class="limit-row"><span><strong>Chat-ID</strong></span><input name="telegramChat" value="@s.TelegramChat" maxlength="100" spellcheck="false" autocomplete="off" placeholder="-1001234567890" /></label>
+<div class="nt" data-notify>
+<div class="page-head set-head"><div><h1>Benachrichtigungen</h1><span class="explain">Hier steht, wer bei was eine Nachricht bekommt. Meldungen zur Anmeldung, von Workflows und zur Sicherung von Bastion gehen unabhängig von den Regeln über alle eingeschalteten Kanäle. Was davon die Anmeldung meldet, wählst du unter <a data-link-need="@Permissions.SettingsSigninView" href="/settings/signin">Anmeldung</a>.</span><p class="summary">Wer bei was eine Nachricht bekommt, und worüber.</p></div>
+    <div class="head-actions"><span data-panel="regeln" hidden="@tabs.Closed("regeln")"><button type="button" class="button" data-need="@Permissions.SettingsNotificationsRules" data-nt-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neue Regel</button></span></div>
+    <nav class="tabs" data-set-tabs aria-label="Benachrichtigungen"><a href="?tab=regeln" data-tab="regeln" class="@tabs.Active("regeln")">Regeln <em data-nt-count="rules" hidden></em></a>@if (log) { <a href="?tab=verlauf" data-tab="verlauf" class="@tabs.Active("verlauf")">Verlauf</a><a href="?tab=offen" data-tab="offen" class="@tabs.Active("offen")">Offen und Fehler <em data-nt-count="open" hidden></em></a> }<a href="?tab=kanaele" data-tab="kanaele" class="@tabs.Active("kanaele")">Kanäle</a><a href="?tab=ruhe" data-tab="ruhe" class="@tabs.Active("ruhe")">Ruhe und Sammeln</a></nav></div>
+
+<div data-panel="regeln" hidden="@tabs.Closed("regeln")" data-fresh="own">
+    <section class="card nt-note"><p class="nt-info">@Html.Raw(Ico("M4 6h16M4 12h16M4 18h10"))<span>Bastion geht die Regeln von oben nach unten durch. Passen mehrere auf <b>Senden</b>, gehen alle raus. Trifft eine auf <b>Nichts senden</b>, ist dort Schluss und alles darunter bleibt still.</span></p></section>
+    <section class="card dev-filters"><div class="dev-row">
+        <label class="dev-search">@Html.Raw(Ico(Glass))<input type="search" placeholder="Regel, Kunde oder Empfänger suchen …" autocomplete="off" spellcheck="false" data-nt-q="rules" data-no-dirty /></label>
+        <select class="select" data-pick data-nt-f="channel" aria-label="Kanal"><option value="">Alle Kanäle</option><option value="mail">E-Mail (SMTP)</option><option value="graph">Microsoft 365</option><option value="telegram">Telegram</option><option value="apprise">Apprise</option><option value="webhook">Webhook</option></select>
+        <select class="select" data-pick data-nt-f="active" aria-label="Aktiv"><option value="">Aktiv und inaktiv</option><option value="on">Aktiv</option><option value="off">Inaktiv</option></select>
+    </div></section>
+    <section class="card"><div class="table-scroll"><table class="devices dev-table asg-table pm-table" data-cols="notify-rules" data-nt-table="rules">
+        <thead><tr><th class="sel"></th><th data-sort="order">Platz</th><th>Name</th><th>Gilt für</th><th>Meldungen</th><th>Aktion</th><th>Kanal</th><th>Aktiv</th><th data-filter="off"></th></tr></thead><tbody></tbody></table></div></section>
+</div>
+@if (log)
+{
+    foreach (var (key, name, open) in new[] { ("verlauf", "log", false), ("offen", "open", true) })
+    {
+        <div data-panel="@key" hidden="@tabs.Closed(key)" data-fresh="own">
+            <section class="card dev-filters"><div class="dev-row">
+                <label class="dev-search">@Html.Raw(Ico(Glass))<input type="search" placeholder="Kunde, Gerät oder Meldung suchen …" autocomplete="off" spellcheck="false" data-nt-q="@name" data-no-dirty /></label>
+                @if (!open) { <select class="select" data-nt-days aria-label="Zeitraum" data-no-dirty><option value="1">Letzte 24 Stunden</option><option value="7" selected>Letzte 7 Tage</option><option value="30">Letzte 30 Tage</option><option value="90">Letzte 90 Tage</option></select> }
+            </div></section>
+            <section class="card"><div class="table-scroll"><table class="devices dev-table asg-table pm-table" data-cols="notify-@name" data-nt-table="@name">
+                <thead><tr>@if (open) { <th class="sel"></th> }<th data-sort="at">Zeitpunkt</th><th>Zustand</th><th>Meldung</th><th>Regel</th><th>Kanal</th><th>Zustellung</th><th data-filter="off"></th></tr></thead><tbody></tbody></table></div></section>
         </div>
-    </section>
+    }
+}
+
+<div data-panel="kanaele" hidden="@tabs.Closed("kanaele")">
+<form method="post" asp-page-handler="Test" id="probe" data-no-draft hidden></form>
+<form method="post" class="set-form" action="/settings/notifications" data-draft="benachrichtigungen" autocomplete="off">
     <section class="card set-sec">
-        <header><div><h2>E-Mail</h2><p>Über deinen Mailserver. @State("E-Mail")</p></div>
-            <div class="head-actions"><button type="submit" form="probe" name="way" value="mail" class="button secondary small" data-when-saved="@(s.Mail && !Model.Demo ? "" : "off")" data-on="mail">@Html.Raw(Send)Testen</button>
+        <header><div><h2>E-Mail (SMTP)</h2><p>Über deinen Mailserver. @State("E-Mail")</p></div>
+            <div class="head-actions"><button type="submit" form="probe" name="way" value="mail" class="button secondary small" data-when-saved="@(s.Mail && !Model.Demo ? "" : "off")" data-on="mail">@Html.Raw(send)Testen</button>
                 <label class="asg-switch"><input type="checkbox" role="switch" name="mail" value="true" checked="@s.Mail" aria-label="Per E-Mail senden" /><span class="asg-switch-track"></span></label></div></header>
         <div class="set-body" data-on="mail" hidden="@(!s.Mail)">
             <div class="limit-row"><span><strong>Server</strong><span class="muted fine">SMTP-Adresse und Port</span></span>
-                <span class="set-ctl"><input name="mailHost" value="@s.MailHost" maxlength="253" spellcheck="false" autocomplete="off" placeholder="smtp.example.de" aria-label="SMTP-Server" /><input type="number" name="mailPort" value="@s.MailPort" min="1" max="65535" aria-label="Port" /></span></div>
+                <span class="set-ctl"><input class="nt-host" name="mailHost" value="@s.MailHost" maxlength="253" spellcheck="false" autocomplete="off" placeholder="smtp.example.de" aria-label="SMTP-Server" /><input type="number" name="mailPort" value="@s.MailPort" min="1" max="65535" aria-label="Port" /></span></div>
             <label class="ui-switch"><span><strong>Mit STARTTLS verschlüsseln</strong><span class="explain">Üblich auf Port 587. Port 465 (sofort verschlüsselt) unterstützt Bastion nicht.</span></span>
                 <span class="asg-switch"><input type="checkbox" role="switch" name="mailTls" value="true" checked="@s.MailTls" /><span class="asg-switch-track"></span></span></label>
             <label class="limit-row"><span><strong>Benutzername</strong></span><input name="mailUser" value="@s.MailUser" maxlength="254" spellcheck="false" autocomplete="off" /></label>
             <label class="limit-row"><span><strong>Kennwort</strong><span class="muted fine">Verschlüsselt gespeichert</span></span><input type="password" name="mailPassword" maxlength="500" autocomplete="new-password" placeholder="@(s.MailPassword.Length > 0 ? Kept : "")" /></label>
             <label class="limit-row"><span><strong>Absender</strong></span><input type="email" name="mailFrom" value="@s.MailFrom" maxlength="254" autocomplete="off" placeholder="bastion@example.de" /></label>
-            <label class="limit-row"><span><strong>Empfänger</strong><span class="muted fine">Mehrere mit Komma</span></span><input name="mailTo" value="@s.MailTo" maxlength="2000" autocomplete="off" placeholder="technik@example.de" /></label>
+            <label class="limit-row"><span><strong>Empfänger ab Werk</strong><span class="muted fine">Mehrere mit Komma. Jede Regel kann eigene haben</span></span><input name="mailTo" value="@s.MailTo" maxlength="2000" autocomplete="off" placeholder="technik@example.de" /></label>
         </div>
     </section>
     <section class="card set-sec">
-        <header><div><h2>Webhook</h2><span class="explain">Bastion schickt JSON per POST. Das verstehen Slack, Mattermost, Discord und n8n direkt.</span><p>Für Slack, Mattermost, Discord und n8n. @State("Webhook")</p></div>
-            <div class="head-actions"><button type="submit" form="probe" name="way" value="webhook" class="button secondary small" data-when-saved="@(s.Webhook && !Model.Demo ? "" : "off")" data-on="webhook">@Html.Raw(Send)Testen</button>
+        <header><div><h2>Microsoft 365</h2><p>Über Microsoft Graph, ohne SMTP und ohne Kennwort eines Postfachs. @State("Microsoft 365")</p></div>
+            <div class="head-actions"><button type="submit" form="probe" name="way" value="graph" class="button secondary small" data-when-saved="@(s.Graph && !Model.Demo ? "" : "off")" data-on="graph">@Html.Raw(send)Testen</button>
+                <label class="asg-switch"><input type="checkbox" role="switch" name="graph" value="true" checked="@s.Graph" aria-label="Über Microsoft 365 senden" /><span class="asg-switch-track"></span></label></div></header>
+        <div class="set-body" data-on="graph" hidden="@(!s.Graph)">
+            <label class="limit-row"><span><strong>Verzeichnis-ID (Mandant)</strong></span><input name="graphTenant" value="@s.GraphTenant" maxlength="253" spellcheck="false" autocomplete="off" placeholder="00000000-0000-0000-0000-000000000000" /></label>
+            <label class="limit-row"><span><strong>Anwendungs-ID</strong></span><input name="graphApp" value="@s.GraphApp" maxlength="60" spellcheck="false" autocomplete="off" placeholder="00000000-0000-0000-0000-000000000000" /></label>
+            <label class="limit-row"><span><strong>Geheimer Clientschlüssel</strong><span class="muted fine">Verschlüsselt gespeichert</span></span><input type="password" name="graphSecret" maxlength="500" autocomplete="new-password" spellcheck="false" placeholder="@(s.GraphSecret.Length > 0 ? Kept : "")" /></label>
+            <label class="limit-row"><span><strong>Läuft ab am</strong><span class="muted fine">Bastion erinnert 30 Tage vorher</span></span><input type="date" name="graphUntil" value="@(s.GraphUntil?.ToString("yyyy-MM-dd"))" /></label>
+            <label class="limit-row"><span><strong>Absender-Postfach</strong></span><input type="email" name="graphFrom" value="@s.GraphFrom" maxlength="254" autocomplete="off" placeholder="technik@example.de" /></label>
+            <label class="limit-row"><span><strong>Empfänger ab Werk</strong><span class="muted fine">Mehrere mit Komma. Jede Regel kann eigene haben</span></span><input name="graphTo" value="@s.GraphTo" maxlength="2000" autocomplete="off" placeholder="technik@example.de" /></label>
+            <details class="nt-steps"><summary>Die App in Entra ID braucht die Anwendungsberechtigung Mail.Send mit Zustimmung eines Administrators. <span class="link-button">Schritt für Schritt</span></summary>
+                <ol>
+                    <li>Im Entra Admin Center unter „App-Registrierungen“ eine neue Registrierung anlegen, nur für dieses Verzeichnis und ohne Umleitungs-URI.</li>
+                    <li>Aus der Übersicht die Verzeichnis-ID und die Anwendungs-ID hier eintragen.</li>
+                    <li>Unter „API-Berechtigungen“ Microsoft Graph, „Anwendungsberechtigungen“ und dort „Mail.Send“ hinzufügen, danach die Administratorzustimmung erteilen.</li>
+                    <li>Unter „Zertifikate und Geheimnisse“ einen geheimen Clientschlüssel anlegen. Hier gehört der Wert hinein, nicht die Geheimnis-ID. Er ist nur einmal zu sehen.</li>
+                    <li>Das Absender-Postfach darf ein freigegebenes Postfach sein. Die Berechtigung gilt sonst für alle Postfächer: Eingrenzen lässt sie sich in Exchange Online mit „Role Based Access Control for Applications“.</li>
+                </ol></details>
+        </div>
+    </section>
+    <section class="card set-sec">
+        <header><div><h2>Telegram</h2><span class="explain">Leg mit BotFather einen Bot an. Schreib ihm danach selbst eine Nachricht oder nimm ihn in eine Gruppe auf, sonst darf er dir nicht schreiben.</span><p>Über einen eigenen Bot. @State("Telegram")</p></div>
+            <div class="head-actions"><button type="submit" form="probe" name="way" value="telegram" class="button secondary small" data-when-saved="@(s.Telegram && !Model.Demo ? "" : "off")" data-on="telegram">@Html.Raw(send)Testen</button>
+                <label class="asg-switch"><input type="checkbox" role="switch" name="telegram" value="true" checked="@s.Telegram" aria-label="Über Telegram senden" /><span class="asg-switch-track"></span></label></div></header>
+        <div class="set-body" data-on="telegram" hidden="@(!s.Telegram)">
+            <label class="limit-row"><span><strong>Bot-Token</strong><span class="muted fine">Verschlüsselt gespeichert</span></span><input type="password" name="telegramToken" maxlength="200" autocomplete="new-password" spellcheck="false" placeholder="@(s.TelegramToken.Length > 0 ? Kept : "")" /></label>
+            <label class="limit-row"><span><strong>Chat-ID ab Werk</strong><span class="muted fine">Jede Regel kann einen eigenen Chat haben</span></span><input name="telegramChat" value="@s.TelegramChat" maxlength="100" spellcheck="false" autocomplete="off" placeholder="-1001234567890" /></label>
+        </div>
+    </section>
+    <section class="card set-sec">
+        <header><div><h2>Apprise</h2><p>Über deinen eigenen Apprise-Server, damit über 100 Dienste wie Discord, ntfy oder Pushover. @State("Apprise")</p></div>
+            <div class="head-actions"><button type="submit" form="probe" name="way" value="apprise" class="button secondary small" data-when-saved="@(s.Apprise && !Model.Demo ? "" : "off")" data-on="apprise">@Html.Raw(send)Testen</button>
+                <label class="asg-switch"><input type="checkbox" role="switch" name="apprise" value="true" checked="@s.Apprise" aria-label="Über Apprise senden" /><span class="asg-switch-track"></span></label></div></header>
+        <div class="set-body" data-on="apprise" hidden="@(!s.Apprise)">
+            <label class="limit-row"><span><strong>Adresse</strong></span><input name="appriseUrl" value="@s.AppriseUrl" maxlength="2000" spellcheck="false" autocomplete="off" inputmode="url" placeholder="https://apprise.example.de" /></label>
+            <label class="limit-row"><span><strong>Schlüssel der Konfiguration</strong><span class="muted fine">Unter diesem Namen stehen die Dienste auf dem Apprise-Server</span></span><input name="appriseKey" value="@s.AppriseKey" maxlength="128" spellcheck="false" autocomplete="off" placeholder="bastion" /></label>
+            <label class="limit-row"><span><strong>Tags ab Werk</strong><span class="muted fine">Jede Regel kann eigene Tags haben. Leer = alle ohne Tag</span></span><input name="appriseTags" value="@s.AppriseTags" maxlength="500" spellcheck="false" autocomplete="off" placeholder="technik" /></label>
+            <label class="limit-row"><span><strong>Benutzername</strong><span class="muted fine">Nur, wenn der Server eine Anmeldung verlangt</span></span><input name="appriseUser" value="@s.AppriseUser" maxlength="254" spellcheck="false" autocomplete="off" /></label>
+            <label class="limit-row"><span><strong>Kennwort</strong><span class="muted fine">Verschlüsselt gespeichert</span></span><input type="password" name="apprisePassword" maxlength="500" autocomplete="new-password" placeholder="@(s.ApprisePassword.Length > 0 ? Kept : "")" /></label>
+        </div>
+    </section>
+    <section class="card set-sec">
+        <header><div><h2>Webhook</h2><span class="explain">Bastion schickt JSON per POST. Das verstehen Slack, Mattermost, Discord und n8n direkt.</span><p>JSON per POST, für n8n, Slack, Mattermost und Discord. @State("Webhook")</p></div>
+            <div class="head-actions"><button type="submit" form="probe" name="way" value="webhook" class="button secondary small" data-when-saved="@(s.Webhook && !Model.Demo ? "" : "off")" data-on="webhook">@Html.Raw(send)Testen</button>
                 <label class="asg-switch"><input type="checkbox" role="switch" name="webhook" value="true" checked="@s.Webhook" aria-label="An einen Webhook senden" /><span class="asg-switch-track"></span></label></div></header>
         <div class="set-body" data-on="webhook" hidden="@(!s.Webhook)">
-            <label class="limit-row"><span><strong>Adresse</strong></span><input name="webhookUrl" value="@s.WebhookUrl" maxlength="2000" spellcheck="false" autocomplete="off" inputmode="url" placeholder="https://n8n.example.de/webhook/bastion" /></label>
-            <label class="limit-row"><span><strong>Token</strong><span class="muted fine">Nur, wenn die Gegenstelle eins verlangt</span></span><input type="password" name="webhookToken" maxlength="500" autocomplete="new-password" spellcheck="false" placeholder="@(s.WebhookToken.Length > 0 ? Kept : "")" /></label>
+            <label class="limit-row"><span><strong>Adresse</strong><span class="muted fine">Jede Regel kann eine eigene haben</span></span><input name="webhookUrl" value="@s.WebhookUrl" maxlength="2000" spellcheck="false" autocomplete="off" inputmode="url" placeholder="https://n8n.example.de/webhook/bastion" /></label>
+            <label class="limit-row"><span><strong>Token</strong><span class="muted fine">Nur, wenn die Gegenstelle eins verlangt. Geht nur an denselben Server</span></span><input type="password" name="webhookToken" maxlength="500" autocomplete="new-password" spellcheck="false" placeholder="@(s.WebhookToken.Length > 0 ? Kept : "")" /></label>
             @if (s.WebhookToken.Length > 0) { <label class="ui-switch sub"><span><strong>Hinterlegtes Token entfernen</strong></span><span class="asg-switch"><input type="checkbox" role="switch" name="webhookTokenDrop" value="true" /><span class="asg-switch-track"></span></span></label> }
         </div>
     </section>
+    <section class="card set-sec">
+        <header><div><h2>Ersatzkanal</h2><p>Kommt eine Nachricht zweimal nicht an, nimmt Bastion diesen Weg. Jede Regel kann einen eigenen haben.</p></div></header>
+        <div class="set-body">
+            <label class="limit-row"><span><strong>Kanal</strong></span><select class="select" name="fallback">
+                <option value="">Kein Ersatz</option>
+                @foreach (var c in NotifyChannels.All) { <option value="@c.Key" selected="@(s.Fallback == c.Key)">@(c.Key == NotifyChannels.Mail ? "E-Mail (SMTP)" : c.Name)</option> }
+            </select></label>
+            <label class="limit-row" data-on="fallback"><span><strong>Empfänger</strong><span class="muted fine">Leer = wie im Kanal eingetragen</span></span><input name="fallbackTo" value="@s.FallbackTo" maxlength="2000" spellcheck="false" autocomplete="off" /></label>
+        </div>
+    </section>
 </form>
+</div>
+
+<div data-panel="ruhe" hidden="@tabs.Closed("ruhe")">
+<form method="post" class="set-form" asp-page-handler="Timing" data-draft="benachrichtigungen-zeiten">
+    <section class="card set-sec">
+        <header><div><h2>Zusammenfassen</h2><p>Fallen viele Geräte auf einmal aus, kommt eine Nachricht mit Liste statt 20 einzelner.</p></div>
+            <div class="head-actions"><label class="asg-switch"><input type="checkbox" role="switch" name="collect" value="true" checked="@t.Collect" data-standard="1" aria-label="Zusammenfassen" /><span class="asg-switch-track"></span></label></div></header>
+        <div class="set-body" data-on="collect" hidden="@(!t.Collect)">
+            <label class="limit-row"><span><strong>Ab wie vielen Meldungen</strong><span class="muted fine">Je Regel und Empfänger</span></span><input type="number" name="collectFrom" value="@t.CollectFrom" min="2" max="1000" data-standard="3" /></label>
+            <label class="limit-row"><span><strong>So lange sammeln</strong><span class="muted fine">Die Nachricht kommt entsprechend später</span></span><select class="select" name="collectSeconds" data-duration="seconds" data-min="10" data-max="3600" data-value="@t.CollectSeconds" data-standard="60">
+                @foreach (var n in NotifyTiming.SecondChoices) { <option value="@n" selected="@(n == t.CollectSeconds)">@(n < 60 ? $"{n} Sekunden" : n == 60 ? "1 Minute" : $"{n / 60} Minuten")</option> }
+            </select></label>
+        </div>
+    </section>
+    <section class="card set-sec">
+        <header><div><h2>Ruhezeiten</h2><p>In dieser Zeit kommt nur Kritisches sofort. Der Rest kommt gesammelt am Ende.</p></div>
+            <div class="head-actions"><label class="asg-switch"><input type="checkbox" role="switch" name="quiet" value="true" checked="@t.Quiet" data-standard="0" aria-label="Ruhezeiten" /><span class="asg-switch-track"></span></label></div></header>
+        <div class="set-body" data-on="quiet" hidden="@(!t.Quiet)">
+            <div class="limit-row"><span><strong>Nachts</strong><span class="muted fine">Zweimal dieselbe Uhrzeit = keine Nachtruhe</span></span><span class="set-ctl nt-night"><span>von</span><input type="time" name="quietFrom" value="@t.QuietFrom.ToString("HH\\:mm")" aria-label="Beginn" required /><span>bis</span><input type="time" name="quietTo" value="@t.QuietTo.ToString("HH\\:mm")" aria-label="Ende" required /></span></div>
+            <div class="limit-row"><span><strong>Ganze Tage</strong><span class="muted fine">Die Sammelnachricht kommt am nächsten Tag nach der Nacht</span></span><span class="nt-days">@foreach (var (day, name) in days) { <label class="chip"><input type="checkbox" name="quietDays" value="@day" checked="@t.QuietDays.Contains(day)" />@name</label> }</span></div>
+            <label class="ui-switch"><span><strong>Was schon wieder in Ordnung ist, kurz erwähnen</strong><span class="muted fine">Steht am Ende der Sammelnachricht</span></span><span class="asg-switch"><input type="checkbox" role="switch" name="quietSolved" value="true" checked="@t.QuietSolved" data-standard="1" /><span class="asg-switch-track"></span></span></label>
+        </div>
+    </section>
+    <section class="card set-sec">
+        <header><div><h2>Standort nicht erreichbar</h2><p>Sind alle Agents eines Standorts gleichzeitig weg, kommt nur eine Nachricht für den Standort.</p></div>
+            <div class="head-actions"><label class="asg-switch"><input type="checkbox" role="switch" name="site" value="true" checked="@t.Site" data-standard="1" aria-label="Standort nicht erreichbar" /><span class="asg-switch-track"></span></label></div></header>
+        <div class="set-body" data-on="site" hidden="@(!t.Site)">
+            <label class="limit-row"><span><strong>Ab wie vielen Geräten</strong><span class="muted fine">Es zählen Geräte, deren Ausfall Bastion überwacht</span></span><input type="number" name="siteFrom" value="@t.SiteFrom" min="2" max="1000" data-standard="2" /></label>
+        </div>
+    </section>
+    <section class="card set-sec">
+        <header><div><h2>Wartung</h2><p>Geräte in Wartung melden nichts. Was danach noch offen ist, meldet Bastion nach dem Ende.</p></div>
+            <div class="head-actions"><label class="asg-switch"><input type="checkbox" role="switch" name="maintenance" value="true" checked="@t.Maintenance" data-standard="1" aria-label="Wartung" /><span class="asg-switch-track"></span></label></div></header>
+    </section>
+    <section class="card set-sec">
+        <header><div><h2>Erinnerung</h2><p>Ist ein kritischer Alarm noch offen und hat ihn niemand übernommen, meldet Bastion ihn erneut.</p></div>
+            <div class="head-actions"><label class="asg-switch"><input type="checkbox" role="switch" name="remind" value="true" checked="@t.Remind" data-standard="1" aria-label="Erinnerung" /><span class="asg-switch-track"></span></label></div></header>
+        <div class="set-body" data-on="remind" hidden="@(!t.Remind)">
+            <label class="limit-row"><span><strong>Abstand</strong><span class="muted fine">Jede Regel kann einen eigenen haben. Fehlgeschlagene Sicherungen höchstens einmal am Tag</span></span><select class="select" name="remindHours" data-duration="hours" data-min="1" data-max="720" data-value="@t.RemindHours" data-standard="4">
+                @foreach (var n in NotifyTiming.RemindChoices) { <option value="@n" selected="@(n == t.RemindHours)">@(n == 1 ? "Jede Stunde" : n == 24 ? "Täglich" : $"Alle {n} Stunden")</option> }
+            </select></label>
+        </div>
+    </section>
+</form>
+</div>
+</div>
+<script src="~/js/notify.js" asp-append-version="true"></script>

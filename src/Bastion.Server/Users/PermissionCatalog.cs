@@ -921,7 +921,11 @@ public static class PermissionCatalog
             [
                 new(SettingsNotificationsView, View, "Ansehen", "settings.manage", []) { Global = true },
                 new(SettingsNotificationsTest, Use, "Testnachricht senden", "settings.manage", [SettingsNotificationsView]) { Global = true },
-                new(SettingsNotifications, Change, "Ändern", "settings.manage", [SettingsNotificationsView]) { Global = true },
+                new(SettingsNotificationsLog, View, "Verlauf mit Kunden und Geräten ansehen", "", [SettingsNotificationsView]) { Global = true },
+                new(SettingsNotificationsRetry, Use, "Offene Nachrichten senden oder verwerfen", "", [SettingsNotificationsLog]) { Global = true },
+                new(SettingsNotifications, Change, "Kanäle und Zeiten ändern", "settings.manage", [SettingsNotificationsView]) { Global = true },
+                new(SettingsNotificationsRules, Change, "Regeln anlegen und ändern", "", [SettingsNotificationsView]) { Global = true },
+                new(SettingsNotificationsRulesDelete, Change, "Regeln löschen", "", [SettingsNotificationsRules]) { Global = true },
             ]),
             new("Vorgaben für Jobs",
             [

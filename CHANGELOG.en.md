@@ -3,6 +3,33 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.112.0] - 2026-12-29
+
+Agent version: 0.106.0 (unchanged).
+
+Without a rule, Bastion sends no alarms. Create the first one under Settings → Notifications. At first only “Full access” has the new permissions (rules, history, open messages).
+
+### Added
+- **Notifications for alarms:** rules decide who learns what through which channel.
+  - For each rule you choose events, checks, customers, type, system (Windows, Mac, Linux server, Linux client) and tags of the devices and the level it starts at. Without a selection it applies to everything. For the check “Script” you can pick single scripts.
+  - Besides checks, Bastion reports: device offline, site unreachable, backup failed, job or update failed, certificate about to expire, new critical vulnerability and new device.
+  - “Send nothing” leaves something out: rules below no longer get it. Change the order with the arrows.
+  - The recipient is the one from the channel, a separate one per rule or the customer's main contact. Once everything is fine again, an all-clear follows.
+- **New channels:** Microsoft 365 (Graph with OAuth, without SMTP) and Apprise with your own server. Email (SMTP), Telegram and webhook are still there.
+- **Fallback channel:** if a channel fails twice in a row, Bastion uses another one.
+- **Quiet hours:** at night and on whole days only critical messages, the rest follows together afterwards. Off by default.
+- **Fewer messages:** three or more reports in quick succession become one message. If a whole site goes down, Bastion reports the site instead of every device. During maintenance it stays quiet.
+- **Reminder** while a critical alarm is open and nobody has taken it, every four hours by default.
+- **History and Open:** what was sent, what is waiting and what failed, with the wording. You can send open messages again or discard them.
+- **Community, categories:** scripts have a category you can filter by. When sharing you pick it from a fixed list, Bastion suggests a suitable one and asks if the choice does not fit. The categories of your own library stay as they are.
+
+### Changed
+- **Workflows:** the star for favourites is at the front of the row.
+- **Community:** Bastion can fetch the list every hour, every two hours or at your own interval. “Withdraw” also deletes the issue on GitHub if the account is allowed to.
+
+### Security
+- The token of the Telegram bot and the addresses of webhooks were written to the server log. This is fixed. If you passed on server logs, create a new token with BotFather.
+
 ## [0.111.0] - 2026-12-29
 
 Agent version: 0.106.0 (new). It is needed for scripts from the library, checks from SNMP templates and conditions on files, folders and the registry. Everything else keeps working with all agents from 0.78.0. Bastion Connect 1.22.0 adds the workflow buttons to the agent window.

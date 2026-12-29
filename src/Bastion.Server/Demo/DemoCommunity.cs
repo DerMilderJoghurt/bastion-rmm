@@ -39,7 +39,8 @@ internal static class DemoCommunity
             var (entry, author) = (Entry(s), 1000 + s.Author.Length * 37L);
             var hash = ShareEntry.HashOf(entry.Write());
             return new(s.Own ? $"dienste/{s.Name}.bastion.json" : $"{author}/{entry.Id}", entry.Id, s.Kind, s.Name, s.Text, s.Vendor, s.Systems, s.Tags, s.Author, author, s.Version, hash, "0.111.0", s.News, s.Own ? 0 : issue, w.Now.AddDays(-s.Age - 14), w.Now.AddDays(-s.Age), s.Up,
-                s.Works == 0 ? [] : [new("Windows 11", "0.111.0", (s.Works + 1) / 2), new("Windows Server 2022", "0.111.0", s.Works / 2)], [.. Enumerable.Range(1, s.Version).Reverse().Select(n => new CommunityVersion(n, w.Now.AddDays(-s.Age - (s.Version - n) * 5), n == s.Version ? s.News : n == 1 ? "" : "Kleine Verbesserungen.", hash, "0.111.0"))], [.. entry.Parts.Select(p => p.Kind)]);
+                s.Works == 0 ? [] : [new("Windows 11", "0.111.0", (s.Works + 1) / 2), new("Windows Server 2022", "0.111.0", s.Works / 2)], [.. Enumerable.Range(1, s.Version).Reverse().Select(n => new CommunityVersion(n, w.Now.AddDays(-s.Age - (s.Version - n) * 5), n == s.Version ? s.News : n == 1 ? "" : "Kleine Verbesserungen.", hash, "0.111.0"))], [.. entry.Parts.Select(p => p.Kind)],
+                Category: s.Kind == ShareKinds.Script ? CommunityCategories.Guess(s.Name, s.Text, s.Tags, CommunityCategories.TextOf(entry.Content)) : "");
         }
         var main = await db.CommunitySources.FirstAsync(s => s.Main);
         (main.EntriesJson, main.CheckedUtc, main.Commit) = (CommunityLists.Write(All.Where(s => !s.Own).Select((s, i) => Item(s, 20 + i * 3))), w.Now.AddHours(-4), "c07be51d3f");

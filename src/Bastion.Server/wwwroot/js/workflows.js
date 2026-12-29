@@ -90,7 +90,7 @@
         const trigger = t => el('span', 'wf-trig', icon(t.icon ?? Icons.wf), ' ', el('span', null, t.title), t.more && el('small', 'muted', t.more));
         function row(r) {
             const link = raw('a', 'plain', r.name); link.href = `/workflows/${r.id}`;
-            const name = mark(el('td', 'host', el('div', 'lb-n', icon(blocks ? Icons.gear : Icons.wf), el('div', null, link, ' ', r.unchecked && badge('warn', r.origin === 'ai' ? 'Entwurf der KI' : 'Ungeprüft'), r.problem && badge('bad', 'Angehalten'), (r.problem || r.description) && raw('small', r.problem ? 'r' : null, r.problem ? bastionSay(r.problem) : r.description)))), r.name, r.name);
+            const name = mark(el('td', 'host fav-cell', el('div', 'lb-n', window.bastionFavorite.button('workflow', r.id), icon(blocks ? Icons.gear : Icons.wf), el('div', null, link, ' ', r.unchecked && badge('warn', r.origin === 'ai' ? 'Entwurf der KI' : 'Ungeprüft'), r.problem && badge('bad', 'Angehalten'), (r.problem || r.description) && raw('small', r.problem ? 'r' : null, r.problem ? bastionSay(r.problem) : r.description)))), r.name, r.name);
             const tags = mark(cell(...r.tags.flatMap((t, i) => [i ? ' ' : '', raw('span', 'badge outline', t)])), r.tags.join('\n')), changed = mark(cell(el('span', null, when(r.updated), raw('small', 'muted block', r.by))), when(r.updated, true), r.updated);
             const tr = el('tr');
             const actions = el('td', 'asg-actions', !blocks && may('run') ? iconButton(Icons.run, 'Jetzt ausführen', () => W.start({ id: r.id, done: reload })) : null, dots(r.name, () => items(r), k => choose(r, k)));

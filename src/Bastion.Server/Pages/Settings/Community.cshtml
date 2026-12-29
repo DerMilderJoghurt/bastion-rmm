@@ -4,7 +4,7 @@
     Layout = "_AdminLayout";
     ViewData["Title"] = "Community";
     string Local(DateTimeOffset t) => t.ToLocalTime().ToString("dd.MM.yyyy HH:mm");
-    string Hours(int h) => h switch { 0 => "Nur von Hand", 168 => "Einmal in der Woche", 24 => "Einmal am Tag", 72 => "Alle 3 Tage", _ => $"Alle {h} Stunden" };
+    string Hours(int h) => h switch { 0 => "Nur von Hand", 1 => "Jede Stunde", 168 => "Einmal in der Woche", 24 => "Einmal am Tag", 72 => "Alle 3 Tage", _ => $"Alle {h} Stunden" };
 }
 @if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
 <div class="page-head set-head"><div><h1>Community</h1><p>Mit wem Bastion teilt und woher es Einträge holt.</p></div><div class="head-actions"><a data-need="@Bastion.Server.Users.Permissions.CommunityView" class="button secondary" href="/community">Zur Community</a></div></div>
@@ -33,8 +33,8 @@
         <label class="ui-switch"><span><strong>Benutzer dürfen ihr eigenes GitHub-Konto verbinden</strong><span class="explain">Dafür brauchen sie das Recht „Eigenes GitHub-Konto verbinden“. Wer eins verbunden hat, teilt damit. Schaltest du es aus, benutzt Bastion die eigenen Konten nicht mehr.</span>@if (Model.Own > 0) { <span class="muted fine">@(Model.Own == 1 ? "Ein eigenes Konto verbunden" : $"{Model.Own} eigene Konten verbunden")</span> }</span>
             <span class="asg-switch"><input type="checkbox" role="switch" name="own" value="true" checked="@Model.Rules.OwnAccounts" data-standard="0" /><span class="asg-switch-track"></span></span></label>
         <label class="field"><span>Liste von GitHub holen</span>
-            <select class="select" name="hours" data-standard="24">
-                @foreach (var h in Bastion.Server.Community.CommunitySettings.Choices.Append(Model.Rules.Hours).Distinct()) { <option value="@h" selected="@(h == Model.Rules.Hours)">@Hours(h)</option> }
+            <select class="select" name="hours" data-duration="hours" data-min="1" data-max="720" data-value="@Model.Rules.Hours" data-standard="24">
+                @foreach (var h in Bastion.Server.Community.CommunitySettings.Choices) { <option value="@h" selected="@(h == Model.Rules.Hours)">@Hours(h)</option> }
             </select><small class="muted">Bastion zeigt neue Fassungen dann an. Übernommen wird nie etwas von selbst.</small></label>
     </section>
 </form>

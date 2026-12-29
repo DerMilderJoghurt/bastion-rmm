@@ -46,7 +46,7 @@
     const kindCell = (kind, icons) => mark(el('td', null, badge('outline', Names[kind] ?? kind)), bastionSay(Names[kind] ?? kind));
     const version = n => n > 0 ? String(n) : '';
     const reload = () => page.reload(true);
-    let page = null, kinds = [];
+    let page = null, kinds = [], sorts = [];
 
     // ---------- Eintrag ansehen und übernehmen ----------
     /** r = Zeile aus der Liste, version = frühere Fassung, file = Inhalt einer Datei statt eines Eintrags. */
@@ -58,7 +58,7 @@
         const state = own ? own.same ? el('p', 'notice info-box', el('strong', null, 'Schon übernommen.'), ' ', el('span', null, 'Hier läuft genau dieser Inhalt.')) : el('p', 'notice info-box', el('strong', null, old ? 'Andere Fassung.' : 'Neue Fassung.'), ' ', el('span', null, 'Links siehst du, was sich gegenüber der Fassung bei dir ändert. Bis du sie übernimmst, läuft die alte weiter.'))
             : el('p', 'notice warn-box', el('strong', null, 'Ungeprüft.'), ' ', el('span', null, 'Lies den ganzen Inhalt, bevor du ihn übernimmst. Danach ist er ausgeschaltet und ohne Ziel, Skripte sind bis zur Freigabe gesperrt.'));
         const works = (d.works ?? []).slice(0, 8), list = el('div', 'cm-versions', ...(d.versions ?? []).map(v => { const b = el('button', 'link-button', `Fassung ${v.number}`); b.type = 'button'; b.disabled = v.number === e.version; b.addEventListener('click', () => { f.d.close(); open(r, v.number); }); return el('div', null, b, ' ', el('small', 'muted', when(v.at, true)), v.news && raw('small', 'block', v.news)); }));
-        const side = el('div', 'lb-side', el('div', 'lb-box', el('h3', null, 'Angaben'), kv([['Art', el('span', null, Names[e.kind])], ['Von', d.author], ['Hersteller', e.vendor], ['Systeme', e.systems.map(s => Systems[s]).join(', ')], ['Tags', e.tags.join(', ')], ['Fassung', version_(e, d)], ['Für Bastion ab', e.bastion], ['Geändert', when(d.changed, true)]])),
+        const side = el('div', 'lb-side', el('div', 'lb-box', el('h3', null, 'Angaben'), kv([['Art', el('span', null, Names[e.kind])], ['Kategorie', d.category && el('span', null, d.category)], ['Von', d.author], ['Hersteller', e.vendor], ['Systeme', e.systems.map(s => Systems[s]).join(', ')], ['Tags', e.tags.join(', ')], ['Fassung', version_(e, d)], ['Für Bastion ab', e.bastion], ['Geändert', when(d.changed, true)]])),
             e.parts.length > 0 && el('div', 'lb-box', el('h3', null, 'Kommt mit'), el('ul', 'cm-parts', ...e.parts.map(p => el('li', null, badge('outline', Names[p.kind]), ' ', raw('span', null, p.name))))),
             el('div', 'lb-box', el('h3', null, 'Darauf achten'), ...hits(e.hints, 'Nichts Auffälliges gefunden.'), el('small', 'muted', 'Das ist nur eine Lesehilfe und kein Schutz.')),
             d.versions?.length > 0 && el('div', 'lb-box', el('h3', null, 'Fassungen'), list),
@@ -81,7 +81,7 @@
     }
     const version_ = (e, d) => e.version > 0 ? d.latest > e.version ? el('span', null, `${e.version}, die neueste ist ${d.latest}`) : String(e.version) : '';
     async function report(issue) {
-        const text = await bastionPrompt('Was stimmt damit nicht? Die Meldung ist öffentlich auf GitHub. Melden es mehrere, verschwindet der Eintrag.', { title: 'Eintrag melden', ok: 'Melden' }); if (text) await act('Vote', { issue, kind: 'report', on: true, text });
+        const text = await bastionPrompt('Was stimmt damit nicht? Die Meldung ist öffentlich auf GitHub. Danach sieht sich jemand den Eintrag an.', { title: 'Eintrag melden', ok: 'Melden' }); if (text) await act('Vote', { issue, kind: 'report', on: true, text });
     }
     /** Was nach dem Übernehmen noch zu tun ist. */
     function done(a) {
@@ -116,16 +116,16 @@
 
     // ---------- Entdecken ----------
     function find() {
-        const Month = 30 * 86400000, state = r => r.newer ? 'Neue Fassung verfügbar' : r.imported ? 'Übernommen' : r.mine ? 'Von hier geteilt' : '';
+        const sort = r => r.kind !== 'script' ? '' : bastionSay(sorts.find(c => c.key === r.category)?.label ?? 'Ohne Kategorie'), Month = 30 * 86400000, state = r => r.newer ? 'Neue Fassung verfügbar' : r.imported ? 'Übernommen' : r.mine ? 'Von hier geteilt' : '';
         const chip = chips([['fresh', 'Neu', r => Date.now() - (r.created ?? 0) < Month], ['newer', 'Neue Fassung verfügbar', r => r.newer], ['open', 'Noch nicht übernommen', r => !r.imported], ['own', 'Eigene Sammlungen', r => !!r.from]]);
         const liked = r => r.up + r.works, items = r => [item('view', Icons.eye, r.newer ? 'Neue Fassung vergleichen' : 'Ansehen'), r.issue > 0 && may('vote') ? item('report', Icons.flag, 'Melden') : ''], run = r => k => k === 'report' ? report(r.issue) : open(r);
         page = table({
-            match: r => chip.fits(r) && has(filters.kind.value, r.kind) && has(filters.vendor.value, r.vendor) && has(filters.system.value, r.systems) && (!search.value.trim() || finds([r.name, r.description, r.vendor, r.author, r.from, ...r.tags, bastionSay(Names[r.kind]), ...r.systems.map(s => Systems[s])].join(' '), search.value)),
+            match: r => chip.fits(r) && has(filters.kind.value, r.kind) && has(filters.category.value, r.kind === 'script' ? r.category || 'none' : '') && has(filters.vendor.value, r.vendor) && has(filters.system.value, r.systems) && (!search.value.trim() || finds([r.name, r.description, r.vendor, r.author, r.from, ...r.tags, bastionSay(Names[r.kind]), sort(r), ...r.systems.map(s => Systems[s])].join(' '), search.value)),
             arrange: list => order.value === 'name' ? list : [...list].sort((a, b) => order.value === 'new' ? (b.changed ?? 0) - (a.changed ?? 0) : liked(b) - liked(a)), none: 'Hier steht noch nichts. Teile selbst etwas, oder hol die Liste mit „Jetzt aktualisieren“.',
             sorts: { value: (r, k) => k === 'liked' ? liked(r) : r[k] ?? 0, kinds: { liked: 'number', version: 'number', changed: 'date' } },
             row(r) {
                 const open_ = el('button', 'link-button', ''); open_.type = 'button'; open_.append(raw('span', null, r.name)); open_.addEventListener('click', () => open(r)); const kind = kinds.find(k => k.key === r.kind), s = state(r);
-                const tr = el('tr', null, mark(el('td', 'host', el('div', 'lb-n', icon(kind?.icon ?? Icons.file), el('div', null, open_, ' ', r.risky && badge('warn', 'Auffällig'), r.reports > 0 && badge('warn', 'Gemeldet'), r.description && raw('small', null, r.description), r.parts > 0 && el('small', 'muted', `${r.parts} Teile kommen mit`)))), r.name), kindCell(r.kind),
+                const tr = el('tr', null, mark(el('td', 'host', el('div', 'lb-n', icon(kind?.icon ?? Icons.file), el('div', null, open_, ' ', r.risky && badge('warn', 'Auffällig'), r.reports > 0 && badge('warn', 'Gemeldet'), r.description && raw('small', null, r.description), r.parts > 0 && el('small', 'muted', `${r.parts} Teile kommen mit`)))), r.name), kindCell(r.kind), mark(cell(sort(r) && raw('span', null, sort(r))), sort(r)),
                     mark(cell(s && badge(r.newer ? 'info' : r.imported ? 'ok' : 'outline', s)), bastionSay(s)), mark(cell(r.vendor && raw('span', null, r.vendor)), r.vendor), cell(r.systems.map(x => Systems[x]).join(', ')), mark(cell(...r.tags.flatMap((t, i) => [i ? ' ' : '', raw('span', 'badge outline', t)])), r.tags.join('\n')),
                     mark(cell(raw('span', null, r.from || r.author)), r.from || r.author), mark(cell(liked(r) > 0 && el('span', 'cm-likes', icon(Thumb), String(r.up), r.works > 0 && el('small', 'muted', `läuft bei ${r.works}`))), String(liked(r)), liked(r)), mark(cell(version(r.version)), version(r.version), r.version), mark(cell(when(r.changed, true)), when(r.changed, true), r.changed ?? 0),
                     el('td', 'asg-actions', withIcon(Icons.eye, r.newer ? 'Vergleichen' : 'Ansehen', 'secondary small', () => open(r)), dots(r.name, () => items(r), run(r))));
@@ -134,7 +134,7 @@
             load: async () => {
                 const r = await get('List'); if (!r) return null;
                 return { all: r, rows: r.entries.sort((a, b) => a.name.localeCompare(b.name, bastionLang.numbers)), after() {
-                    kinds = r.kinds; chip.count(r.entries); fill('kind', pairs(r.entries.map(e => [e.kind, r.kinds.find(k => k.key === e.kind).many]).concat(wanted.kind ? [[wanted.kind, r.kinds.find(k => k.key === wanted.kind)?.many ?? wanted.kind]] : []))); fill('vendor', pairs(r.entries.map(e => [e.vendor, e.vendor]))); fill('system', pairs(r.entries.flatMap(e => e.systems.map(s => [s, Systems[s]]))));
+                    kinds = r.kinds; sorts = r.categories; chip.count(r.entries); fill('category', pairs(r.entries.filter(e => e.kind === 'script').map(e => [e.category || 'none', sort(e)]))); fill('kind', pairs(r.entries.map(e => [e.kind, r.kinds.find(k => k.key === e.kind).many]).concat(wanted.kind ? [[wanted.kind, r.kinds.find(k => k.key === wanted.kind)?.many ?? wanted.kind]] : []))); fill('vendor', pairs(r.entries.map(e => [e.vendor, e.vendor]))); fill('system', pairs(r.entries.flatMap(e => e.systems.map(s => [s, Systems[s]]))));
                     checked(r.sources);
                 } };
             },
@@ -174,11 +174,11 @@
     // ---------- Von hier geteilt ----------
     function shared() {
         const States = { sent: ['info', 'Wird geprüft'], published: ['ok', 'Veröffentlicht'], refused: ['bad', 'Abgelehnt'], withdrawn: ['', 'Zurückgezogen'] };
-        const Text = 'Es verschwindet aus der Community. Wer es schon übernommen hat, behält es.', live = r => r.may && r.state !== 'withdrawn';
+        const Text = 'Es verschwindet aus der Community und wird auf GitHub gelöscht. Darf dein GitHub-Konto dort nichts löschen, wird es geschlossen. Wer es schon übernommen hat, behält es.', live = r => r.may && r.state !== 'withdrawn';
         const chip = chips(Object.entries(States).map(([k, [, text]]) => [k, text, r => r.state === k]));
         const bulk = bastionBulk($('table.pm-table'), { need: 'community.share', take: true, one: 'Eintrag', many: 'Einträge', text: Text, remove: r => post('Withdraw', { ids: r.id }), done: reload });
         const again = r => r.kind === 'bundle' ? (get('List').then(l => { kinds = l?.kinds ?? []; bundle(r); })) : window.bastionShare(r.kind, r.local, r.name, { form: r.form, done: reload });
-        const items = r => [(may('share') && r.may && !r.gone ? item('again', Icons.share, r.state === 'withdrawn' ? 'Noch einmal teilen …' : 'Neue Fassung teilen …') : '') + item('github', Icons.open, 'Auf GitHub ansehen'), may('share') && live(r) ? item('withdraw', Icons.bin, 'Zurückziehen', '', 'danger') : ''];
+        const items = r => [(may('share') && r.may && !r.gone ? item('again', Icons.share, r.state === 'withdrawn' ? 'Noch einmal teilen …' : 'Neue Fassung teilen …') : '') + (r.link ? item('github', Icons.open, 'Auf GitHub ansehen') : ''), may('share') && live(r) ? item('withdraw', Icons.bin, 'Zurückziehen', '', 'danger') : ''];
         const run = r => async k => { if (k === 'again') again(r); else if (k === 'github') window.open(r.link, '_blank', 'noopener'); else if (k === 'withdraw' && await bastionConfirm(Text, { title: `„${r.name}“ zurückziehen?`, ok: 'Zurückziehen', danger: true })) { await act('Withdraw', { ids: r.id }); reload(); } };
         page = table({
             match: r => chip.fits(r) && has(filters.kind.value, r.kind) && (!search.value.trim() || finds([r.name, r.login, bastionSay(Names[r.kind])].join(' '), search.value)), none: 'Du hast noch nichts geteilt.', bulk: () => bulk, sorts: { value: (r, k) => k === 'liked' ? r.up + r.works : r[k] ?? 0, kinds: { version: 'number', liked: 'number', at: 'date' } },

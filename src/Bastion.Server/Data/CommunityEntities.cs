@@ -61,7 +61,7 @@ public sealed class CommunityShareEntity
     [MaxLength(400)] public string Local { get; set; } = "";
     /// <summary>Kennung des Eintrags, bleibt über alle Fassungen gleich.</summary>
     public Guid Entry { get; set; }
-    /// <summary>Nummer auf GitHub.</summary>
+    /// <summary>Nummer auf GitHub. 0 = dort gelöscht.</summary>
     public int Issue { get; set; }
     /// <summary>Benutzer, über dessen eigenes Konto geteilt wurde. null = das Konto dieses Bastion.</summary>
     public Guid? UserId { get; set; }

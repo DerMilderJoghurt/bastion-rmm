@@ -12,7 +12,10 @@ using Bastion.Shared.Contracts;
 namespace Bastion.Server.Community;
 
 /// <summary>Problem beim Teilen oder Übernehmen, schon als Satz für die Oberfläche.</summary>
-public sealed class ShareException(string message) : Exception(message);
+public class ShareException(string message) : Exception(message);
+
+/// <summary>Das Issue gibt es auf GitHub nicht (mehr).</summary>
+public sealed class ShareGoneException(string message) : ShareException(message);
 
 /// <summary>Eine Art, die sich teilen lässt.</summary>
 /// <param name="One">Einzahl, <paramref name="Many"/> Mehrzahl.</param>

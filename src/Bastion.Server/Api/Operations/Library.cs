@@ -62,7 +62,7 @@ public static partial class Operations
     private static IEnumerable<Operation> ForCommunity() =>
     [
         Common("GET", "", "list_community", "Alles, was die Community und die eigenen Sammlungen anbieten: Skripte, Workflows, Jobs, Checks, Vorlagen und mehr", "List").Hint(CommunityHint),
-        Common("GET", "/{source}/entry", "get_community_entry", "Einen Eintrag ganz ansehen, mit Hinweisen, Fassungen und dem Vergleich mit der Fassung hier", "Entry").Require("key").About("key", "Aus list_community.").About("version", "Frühere Fassung. Leer = die neueste.").Hint(CommunityHint),
+        Common("GET", "/{source}/entry", "get_community_entry", "Einen Eintrag ganz ansehen, mit Kategorie, Hinweisen, Fassungen und dem Vergleich mit der Fassung hier", "Entry").Require("key").About("key", "Aus list_community.").About("version", "Frühere Fassung. Leer = die neueste.").Hint(CommunityHint),
         Common("POST", "/{source}/import", "import_community_entry", "Eintrag aus der Community übernehmen oder auf seine neue Fassung bringen", "Import", P.CommunityImport).Require("key").About("key", "Aus list_community.").About("version", "Frühere Fassung. Leer = die neueste.")
             .About("overwrite", "true = auch ersetzen, was hier angepasst wurde.").Risky().Hint("Danach ist der Eintrag aus und ohne Ziel. Skripte gibt ein Mensch in der Oberfläche frei."),
         Common("POST", "/file", "import_community_file", "Datei übernehmen, die jemand aus Bastion exportiert hat", "File", P.CommunityImport).Require("text").About("text", "Inhalt der Datei.").About("check", "true = nur ansehen, nichts übernehmen.").About("overwrite", "true = auch ersetzen, was hier angepasst wurde.").Risky(),

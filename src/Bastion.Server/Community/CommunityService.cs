@@ -192,6 +192,7 @@ public sealed partial class CommunityService(BastionDbContext db, ShareStore sto
     private static void Judge(HttpResponseMessage response, string? token)
     {
         if (response.IsSuccessStatusCode) return;
+        if (response.StatusCode == HttpStatusCode.Gone) throw new ShareGoneException("Diesen Eintrag gibt es auf GitHub nicht mehr.");
         throw new ShareException(response.StatusCode switch
         {
             HttpStatusCode.Unauthorized => "GitHub lehnt den Token ab. Er ist falsch, abgelaufen oder zurückgezogen.",

@@ -38,6 +38,8 @@ public static partial class DemoGuard
         // Eigene Vorlieben zur Anzeige sperren niemanden aus.
         if (path.TrimEnd('/').Equals("/account", StringComparison.OrdinalIgnoreCase) && handler?.ToLowerInvariant() is "open" or "remote" or "language" or "search" or "display") return Answer.Allow;
         if (path.TrimEnd('/').Equals("/settings/sensors", StringComparison.OrdinalIgnoreCase) && handler?.ToLowerInvariant() is "start" or "startreset" or "startdelay") return Answer.Allow;
+        // Regeln und Zeiten lassen sich ausprobieren. Verschickt wird in der Demo nichts.
+        if (path.TrimEnd('/').Equals("/settings/notifications", StringComparison.OrdinalIgnoreCase) && handler?.ToLowerInvariant() is "save" or "switch" or "move" or "delete" or "drop" or "timing") return Answer.Allow;
         if (ReadOnly.Any(p => new PathString(path).StartsWithSegments(p))) return Answer.Refuse;
         // Eigene Quellen für Skripte würden bei GitHub nachsehen.
         if (path.TrimEnd('/').Equals("/settings/community", StringComparison.OrdinalIgnoreCase) && handler?.ToLowerInvariant() is "source" or "connect") return Answer.Refuse;

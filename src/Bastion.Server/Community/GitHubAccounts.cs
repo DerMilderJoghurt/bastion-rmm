@@ -152,6 +152,16 @@ public sealed class GitHubAccounts(BastionDbContext db, IHttpClientFactory http,
         catch (UnauthorizedAccessException) { await LostAsync(account, ct); throw; }
     }
 
+    /// <summary>Löscht ein Issue ganz. Das kann GitHub nur über GraphQL und erlaubt es nur dem Besitzer des Repositorys.</summary>
+    /// <returns>false = GitHub lässt es mit diesem Konto nicht zu.</returns>
+    public async Task<bool> DeleteIssueAsync(GitHubAccountEntity account, string issue, CancellationToken ct)
+    {
+        var node = Text(await CallAsync(account, HttpMethod.Get, issue, null, ct), "node_id");
+        if (node.Length == 0) return false;
+        var answer = await CallAsync(account, HttpMethod.Post, "/graphql", new { query = "mutation($id:ID!){deleteIssue(input:{issueId:$id}){repository{id}}}", variables = new { id = node } }, ct);
+        return answer.ValueKind == JsonValueKind.Object && answer.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object && data.TryGetProperty("deleteIssue", out var done) && done.ValueKind == JsonValueKind.Object;
+    }
+
     private async Task<JsonElement> SendAsync(HttpMethod method, string path, string token, object? body, CancellationToken ct)
     {
         try
@@ -175,8 +185,10 @@ public sealed class GitHubAccounts(BastionDbContext db, IHttpClientFactory http,
                 HttpStatusCode.Unauthorized => new UnauthorizedAccessException(),
                 HttpStatusCode.TooManyRequests => new ShareException("GitHub nimmt gerade nichts mehr an. Versuche es in ein paar Minuten noch einmal."),
                 HttpStatusCode.Forbidden when response.Headers.Contains("Retry-After") || response.Headers.TryGetValues("x-ratelimit-remaining", out var left) && left.Contains("0") => new ShareException("GitHub nimmt gerade nichts mehr an. Versuche es in ein paar Minuten noch einmal."),
-                HttpStatusCode.Forbidden or HttpStatusCode.NotFound => new ShareException("GitHub lässt das mit diesem Konto nicht zu. Ist die App „Bastion RMM Community“ dort noch erlaubt?"),
-                HttpStatusCode.Gone or HttpStatusCode.UnprocessableEntity => new ShareException("GitHub hat den Eintrag nicht angenommen."),
+                HttpStatusCode.NotFound => new ShareGoneException("GitHub lässt das mit diesem Konto nicht zu. Ist die App „Bastion RMM Community“ dort noch erlaubt?"),
+                HttpStatusCode.Forbidden => new ShareException("GitHub lässt das mit diesem Konto nicht zu. Ist die App „Bastion RMM Community“ dort noch erlaubt?"),
+                HttpStatusCode.Gone => new ShareGoneException("Diesen Eintrag gibt es auf GitHub nicht mehr."),
+                HttpStatusCode.UnprocessableEntity => new ShareException("GitHub hat den Eintrag nicht angenommen."),
                 _ => new ShareException("GitHub ist gerade nicht erreichbar. Versuche es in ein paar Minuten noch einmal."),
             };
         }

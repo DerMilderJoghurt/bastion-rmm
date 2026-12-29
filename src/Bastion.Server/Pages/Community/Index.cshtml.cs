@@ -61,14 +61,14 @@ public sealed class IndexModel(BastionDbContext db, CommunityService community, 
         var access = await userAccess.GetAsync(ct);
         return new JsonResult(new
         {
-            ok = true, kinds = ShareKinds.All.Select(k => new { k.Key, k.One, k.Many, k.Icon, allowed = k.Edit.Length == 0 || access.HasGlobal(k.Edit), shares = k.View.Length == 0 || access.HasGlobal(k.View) }), systems = ShareKinds.Systems.Select(s => new { s.Key, label = s.Value }),
+            ok = true, kinds = ShareKinds.All.Select(k => new { k.Key, k.One, k.Many, k.Icon, allowed = k.Edit.Length == 0 || access.HasGlobal(k.Edit), shares = k.View.Length == 0 || access.HasGlobal(k.View) }), systems = ShareKinds.Systems.Select(s => new { s.Key, label = s.Value }), categories = CommunityCategories.Listed(),
             sources = sources.Select(s => new { s.Id, s.Main, s.Name, s.Repository, count = CommunityLists.Items(s.EntriesJson).Count, @checked = Ms(s.CheckedUtc), s.Error }),
             entries = sources.SelectMany(s => CommunityLists.Items(s.EntriesJson).Select(e =>
             {
                 var own = imports.GetValueOrDefault((s.Id, e.Key));
                 return new
                 {
-                    source = s.Id, from = s.Main ? "" : s.Name, key = Say(e.Key), e.Kind, e.Name, description = Say(e.Description), vendor = Say(e.Vendor), e.Systems, tags = e.Tags.Select(Say), author = Say(e.Author), e.Version, e.Bastion, e.Issue, created = Ms(e.Created), changed = Ms(e.Changed), e.Up,
+                    source = s.Id, from = s.Main ? "" : s.Name, key = Say(e.Key), e.Kind, e.Name, description = Say(e.Description), vendor = Say(e.Vendor), e.Systems, tags = e.Tags.Select(Say), e.Category, author = Say(e.Author), e.Version, e.Bastion, e.Issue, created = Ms(e.Created), changed = Ms(e.Changed), e.Up,
                     works = e.Works.Sum(w => w.Count), parts = e.Parts.Count, e.Reports, e.Risky, imported = own?.Id, own?.Local, newer = own is not null && (e.Version > own.Version || e.Version == 0 && own.Hash != e.Hash), mine = e.Issue > 0 && shares.Contains(e.Issue), votes = votes[e.Issue],
                 };
             })),
@@ -100,7 +100,7 @@ public sealed class IndexModel(BastionDbContext db, CommunityService community, 
         var own = (await db.CommunityImports.AsNoTracking().Where(i => i.ParentId == null && i.SourceId == source && i.Entry == key).ToListAsync(ct)).Find(Mine);
         return new JsonResult(new
         {
-            ok = true, entry = Shown(e), latest = item.Version, author = Say(item.Author), created = Ms(item.Created), changed = Ms(item.Changed), item.Up, works = item.Works, item.Reports, item.Issue, link = item.Issue > 0 ? $"https://github.com/{s.Repository}/issues/{item.Issue}" : null,
+            ok = true, entry = Shown(e), latest = item.Version, author = Say(item.Author), created = Ms(item.Created), changed = Ms(item.Changed), category = item.Kind == ShareKinds.Script ? CommunityCategories.NameOf(item.Category) : "", item.Up, works = item.Works, item.Reports, item.Issue, link = item.Issue > 0 ? $"https://github.com/{s.Repository}/issues/{item.Issue}" : null,
             versions = item.Versions.Select(v => new { v.Number, at = Ms(v.At), news = Say(v.News), v.Bastion }), imported = await OwnAsync(own, e, ct), votes = item.Issue > 0 ? (await VotesAsync(ct)).Where(v => v.Issue == item.Issue).Select(v => v.Kind) : [],
         });
     });
@@ -204,7 +204,7 @@ public sealed class IndexModel(BastionDbContext db, CommunityService community, 
             var item = items.GetValueOrDefault(s.Issue);
             rows.Add(new
             {
-                s.Id, s.Kind, local = Say(s.Local), s.Name, s.State, note = s.Note, s.Version, s.Issue, link = $"https://github.com/{main.Repository}/issues/{s.Issue}", login = Say(s.Login), own = s.UserId is not null, at = Ms(s.SharedUtc), by = Say(s.SharedBy), up = item?.Up ?? 0, works = item?.Works.Sum(w => w.Count) ?? 0,
+                s.Id, s.Kind, local = Say(s.Local), s.Name, s.State, note = s.Note, s.Version, s.Issue, link = s.Issue > 0 ? $"https://github.com/{main.Repository}/issues/{s.Issue}" : null, login = Say(s.Login), own = s.UserId is not null, at = Ms(s.SharedUtc), by = Say(s.SharedBy), up = item?.Up ?? 0, works = item?.Works.Sum(w => w.Count) ?? 0,
                 reports = item?.Reports ?? 0, may = s.GitHubId == mine?.GitHubId || s.GitHubId == global, gone = s.Kind != ShareKinds.Bundle && await store.NameAsync(s.Kind, s.Local, ct) is null, form = JsonDocument.Parse(s.FormJson).RootElement,
             });
         }
@@ -233,7 +233,7 @@ public sealed class IndexModel(BastionDbContext db, CommunityService community, 
         var account = await accounts.ForAsync(userAccess.UserId, await userAccess.GetAsync(ct), ct);
         return new JsonResult(new
         {
-            ok = true, message = "", entry = Shown(v.Entry), hints = Hints(v.Hints), v.Removed, v.Seen, account = account is null ? null : new { login = Say(account.Login), own = account.UserId is not null, problem = account.Problem is not null },
+            ok = true, message = "", entry = Shown(v.Entry), hints = Hints(v.Hints), v.Removed, v.Seen, v.Category, v.Doubt, categories = v.Entry.Kind == ShareKinds.Script ? CommunityCategories.Listed() : null, account = account is null ? null : new { login = Say(account.Login), own = account.UserId is not null, problem = account.Problem is not null },
             shared = share is null || share.State == CommunityShareEntity.Withdrawn ? null : new { share.Version, share.State, share.Issue, form = JsonDocument.Parse(share.FormJson).RootElement }, foreign = await db.CommunityImports.AnyAsync(i => i.Kind == input.Kind && i.Local == input.Local && i.SourceId != null, ct),
         });
     });

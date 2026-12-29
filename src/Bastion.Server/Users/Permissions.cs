@@ -231,7 +231,8 @@ public static class Permissions
     public const string SettingsVulnerabilitiesView = "settings.vulnerabilities.view", SettingsVulnerabilitiesRefresh = "settings.vulnerabilities.refresh",
         SettingsVulnerabilities = "settings.vulnerabilities";
     public const string SettingsNotificationsView = "settings.notifications.view", SettingsNotificationsTest = "settings.notifications.test",
-        SettingsNotifications = "settings.notifications";
+        SettingsNotifications = "settings.notifications", SettingsNotificationsRules = "settings.notifications.rules", SettingsNotificationsRulesDelete = "settings.notifications.rules.delete",
+        SettingsNotificationsLog = "settings.notifications.log", SettingsNotificationsRetry = "settings.notifications.retry";
     public const string SettingsJobsView = "settings.jobs.view", SettingsJobs = "settings.jobs";
     public const string SettingsNetworkView = "settings.network.view", SettingsNetwork = "settings.network";
     public const string SettingsMibsView = "settings.mibs.view", SettingsMibs = "settings.mibs";

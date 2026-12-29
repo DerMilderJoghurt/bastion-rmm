@@ -293,9 +293,11 @@ builder.Services.AddSingleton<SignOutSettings>();
 builder.Services.AddSingleton<TwoFactorSettings>();
 builder.Services.AddSingleton<LoginRules>();
 builder.Services.AddSingleton<LoginAlerts>();
-builder.Services.AddHttpClient(Bastion.Server.Notifications.Notifier.HttpClientName, Bastion.Server.Notifications.Notifier.Configure).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+// Ohne Log des HttpClient: In den Adressen stecken Geheimnisse, bei Telegram das Token des Bots.
+builder.Services.AddHttpClient(Bastion.Server.Notifications.Notifier.HttpClientName, Bastion.Server.Notifications.Notifier.Configure).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
 builder.Services.AddSingleton<Bastion.Server.Notifications.Notifier>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Notifications.Notifier>());
+builder.Services.AddHostedService<Bastion.Server.Notifications.NotifyWatch>();
 builder.Services.AddSingleton<AccessGuard>();
 builder.Services.AddHostedService<AccessGuardService>();
 builder.Services.AddScoped<LoginLog>();
@@ -319,7 +321,7 @@ builder.Services.AddHttpClient(OfficeVersions.HttpClientName, OfficeVersions.Con
 builder.Services.AddSingleton<OfficeVersions>();
 builder.Services.AddHttpClient(Bastion.Server.Background.ToolCatalog.HttpClientName, Bastion.Server.Background.ToolCatalog.Configure);
 builder.Services.AddSingleton<Bastion.Server.Background.ToolSettings>();
-builder.Services.AddHttpClient(Bastion.Server.Workflows.WorkflowSteps.HttpClientName, Bastion.Server.Workflows.WorkflowSteps.Configure).ConfigurePrimaryHttpMessageHandler(Bastion.Server.Workflows.WorkflowSteps.Handler);
+builder.Services.AddHttpClient(Bastion.Server.Workflows.WorkflowSteps.HttpClientName, Bastion.Server.Workflows.WorkflowSteps.Configure).ConfigurePrimaryHttpMessageHandler(Bastion.Server.Workflows.WorkflowSteps.Handler).RemoveAllLoggers();
 builder.Services.AddSingleton<Bastion.Server.Workflows.WorkflowSettings>();
 builder.Services.AddSingleton<Bastion.Server.Workflows.WorkflowVault>();
 builder.Services.AddSingleton<Bastion.Server.Workflows.WorkflowEngine>();

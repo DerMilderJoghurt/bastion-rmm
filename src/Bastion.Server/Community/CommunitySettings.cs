@@ -7,7 +7,7 @@ namespace Bastion.Server.Community;
 public sealed class CommunitySettings
 {
     private const string HoursKey = "community.hours", OwnKey = "community.own";
-    public static readonly IReadOnlyList<int> Choices = [0, 6, 12, 24, 72, 168];
+    public static readonly IReadOnlyList<int> Choices = [0, 1, 2, 6, 12, 24, 72, 168];
 
     /// <summary>So oft holt Bastion die Liste von GitHub, in Stunden. 0 = nur von Hand.</summary>
     public int Hours { get; private set; } = 24;
