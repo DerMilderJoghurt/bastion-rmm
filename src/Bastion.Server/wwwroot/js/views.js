@@ -2,7 +2,7 @@
 // mit dem jetzigen Filter überschreiben, umbenennen, einfärben und löschen. Der Knopf zeigt die gewählte Vorlage und ob der Filter davon abweicht.
 //   menu     <details>, im Knopf ein [data-views-name]
 //   listEl   Platz für die Liste
-//   list     Vorlagen vom Server [{ name, state, scope, color }]
+//   list     Vorlagen vom Server [{ name, state, scope, color, default }]
 //   url      Endpunkt für save, edit und delete
 //   token    Anti-Forgery-Token
 //   state()  aktueller Filter, apply(state, scope) stellt ihn wieder her
@@ -10,11 +10,13 @@
 //   scope()  Bereich, zu dem der Filter gehört, etwa ein Kunde
 //   read(v)  bringt eine Vorlage aus einer älteren Version auf den heutigen Stand
 //   kept     Der Filter bleibt über einen Seitenwechsel hinweg stehen, die Auswahl der Vorlage dann auch
+// Mit dem Stern ist eine Vorlage der Standard der Liste (ab 0.111.0). Sie gilt bei jedem Öffnen, außer die Adresse bringt selbst einen Filter mit.
 // Ergebnis: sync() nach jeder Änderung am Filter aufrufen, api(body) für eigene Aufträge.
 window.bastionViews = ({ menu, listEl, list, url, token, state, apply, full = s => s ?? {}, scope = () => '', read = v => v, kept = false }) => {
     list = list.map(read);
     const Icons = {
         save: 'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6', edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', drop: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', plus: 'M12 5v14M5 12h14', x: 'M6 6l12 12M18 6L6 18',
+        star: 'M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6-4.5-4.2 6.1-.7z',
     };
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
     const icon = d => { const t = el('template'); t.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" /></svg>`; return t.content.firstChild; };
@@ -78,6 +80,12 @@ window.bastionViews = ({ menu, listEl, list, url, token, state, apply, full = s 
         try { await api({ op: 'delete', name: v.name }); } catch { failed('Vorlage konnte nicht gelöscht werden.'); }
     }
 
+    async function standard(v) {
+        const on = !v.default;
+        try { await api({ op: 'default', name: v.name, on }); } catch { failed('Vorlage konnte nicht gespeichert werden.'); return; }
+        window.bastionToast(on ? `Die Liste öffnet sich ab jetzt mit der Vorlage „${v.name}“.` : 'Die Liste öffnet sich wieder ohne Vorlage.', 'ok');
+    }
+
     /** Name und Farbe, für eine neue Vorlage und zum Bearbeiten. */
     function dialog(v) {
         menu.open = false;
@@ -125,7 +133,9 @@ window.bastionViews = ({ menu, listEl, list, url, token, state, apply, full = s 
             if (on) b.setAttribute('aria-current', 'true');
             // Erst der Filter, dann die Auswahl: Sonst gälte die Vorlage ohne gesetzten Filter gleich wieder als zurückgesetzt.
             b.addEventListener('click', () => { menu.open = false; apply(v.state, v.scope || ''); choose(v.name); });
-            line.append(b, button(Icons.save, 'Filter mit aktuell gesetztem überschreiben', `Vorlage ${v.name} überschreiben`, 'view-save', () => overwrite(v)),
+            const star = button(Icons.star, v.default ? 'Standard: Mit dieser Vorlage öffnet sich die Liste' : 'Als Standard: Die Liste öffnet sich immer damit', `Vorlage ${v.name} als Standard`, 'view-star', () => standard(v));
+            star.setAttribute('aria-pressed', String(!!v.default));
+            line.append(b, star, button(Icons.save, 'Filter mit aktuell gesetztem überschreiben', `Vorlage ${v.name} überschreiben`, 'view-save', () => overwrite(v)),
                 button(Icons.edit, 'Name und Farbe', `Vorlage ${v.name} bearbeiten`, '', () => dialog(v)), button(Icons.drop, 'Löschen', `Vorlage ${v.name} löschen`, 'danger', () => remove(v)));
             listEl.append(line);
         }
@@ -133,6 +143,11 @@ window.bastionViews = ({ menu, listEl, list, url, token, state, apply, full = s 
         const add = el('button', 'menu-item'); add.type = 'button'; add.append(icon(Icons.plus), ' ', 'In neuer Vorlage speichern'); add.addEventListener('click', () => dialog());
         listEl.append(add);
     }
+    /** Zurück und Neuladen lassen den Filter, wie er war. */
+    const fresh = !/^(reload|back_forward)$/.test(performance.getEntriesByType('navigation')[0]?.type) && ![...new URLSearchParams(location.search).keys()].some(k => k !== 'view' && k !== 'tab');
+    const first = fresh && list.find(v => v.default && (v.scope || '') === scope());
+    // Erst wenn die Seite fertig aufgebaut ist.
+    if (first) queueMicrotask(() => { apply(first.state, first.scope || ''); choose(first.name); });
     render(); sync();
     return { sync, api, get list() { return list; } };
 };

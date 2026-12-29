@@ -5,6 +5,7 @@ package window
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -94,6 +95,7 @@ type (
 		Front    bool     `json:"front"`
 		Typing   []string `json:"typing"`
 		FileMb   int      `json:"fileMb"`
+		Start    int64    `json:"start"` // Früheres ist gelöscht, 0 = noch nicht bekannt
 		Draft    *bubble  `json:"draft"`
 	}
 	chatWake struct {
@@ -116,7 +118,9 @@ type (
 type talk struct {
 	state    room
 	messages []chatMessage
-	loading  bool
+	// first: erste Nachricht seit dem ersten Laden, 0 = noch keine da.
+	first   int64
+	loading bool
 	// watched: So lange sieht vermutlich noch ein Fenster zu. Neues wird dann sofort geladen.
 	watched     time.Time
 	typing      []string
@@ -388,11 +392,11 @@ func (c *chatRooms) view(who caller, after int64, window, front bool) *chatView 
 	if front {
 		c.active[who.key] = clock()
 	}
-	v := &chatView{Provider: c.config.Provider, CanWrite: c.canWrite(who.account, window), Online: online().Connected(), Messages: []bubble{}, Typing: []string{}}
+	v := &chatView{Provider: c.config.Provider, CanWrite: c.canWrite(who.account, window), Online: online().Connected(), Messages: []bubble{}, Typing: []string{}, Start: math.MaxInt64}
 	if t := c.rooms[key(who.account)]; t != nil {
 		t.watched = clock().Add(5 * time.Second)
 		c.fetch(who.account, t)
-		v.Loading, v.Read, v.Typing = t.loading, t.state.StaffReadId, typingIn(t)
+		v.Loading, v.Read, v.Typing, v.Start = t.loading, t.state.StaffReadId, typingIn(t), t.first
 		for _, m := range t.messages {
 			if m.Id > after {
 				v.Messages = append(v.Messages, bubble{m.Id, m.Kind == fromUser, m.Kind == fromAuto, m.Author, m.Text, m.AtUtc, m.File})
@@ -441,6 +445,9 @@ func (c *chatRooms) add(t *talk, page chatPage) {
 		if m.Id > last {
 			t.messages = append(t.messages, m)
 		}
+	}
+	if t.first == 0 && len(t.messages) > 0 {
+		t.first = t.messages[0].Id
 	}
 	if n := len(t.messages); n > keepMessages {
 		t.messages = slices.Clone(t.messages[n-keepMessages:])

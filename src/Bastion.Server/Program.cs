@@ -152,6 +152,9 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy(RateLimits.Download, ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
+    o.AddPolicy(RateLimits.Hook, ctx => RateLimitPartition.GetFixedWindowLimiter(
+        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1) }));
     o.AddPolicy(RateLimits.Install, ctx => RateLimitPartition.GetFixedWindowLimiter(
         ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 600, Window = TimeSpan.FromMinutes(1) }));
@@ -316,6 +319,15 @@ builder.Services.AddHttpClient(OfficeVersions.HttpClientName, OfficeVersions.Con
 builder.Services.AddSingleton<OfficeVersions>();
 builder.Services.AddHttpClient(Bastion.Server.Background.ToolCatalog.HttpClientName, Bastion.Server.Background.ToolCatalog.Configure);
 builder.Services.AddSingleton<Bastion.Server.Background.ToolSettings>();
+builder.Services.AddHttpClient(Bastion.Server.Workflows.WorkflowSteps.HttpClientName, Bastion.Server.Workflows.WorkflowSteps.Configure).ConfigurePrimaryHttpMessageHandler(Bastion.Server.Workflows.WorkflowSteps.Handler);
+builder.Services.AddSingleton<Bastion.Server.Workflows.WorkflowSettings>();
+builder.Services.AddSingleton<Bastion.Server.Workflows.WorkflowVault>();
+builder.Services.AddSingleton<Bastion.Server.Workflows.WorkflowEngine>();
+builder.Services.AddSingleton<Bastion.Server.Workflows.WorkflowButtons>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Workflows.WorkflowEngine>());
+builder.Services.AddHostedService<Bastion.Server.Workflows.WorkflowWatch>();
+builder.Services.AddScoped<Bastion.Server.Workflows.WorkflowSteps>();
+builder.Services.AddScoped<Bastion.Server.Workflows.WorkflowStore>();
 builder.Services.AddSingleton<Bastion.Server.Snmp.MibLibrary>();
 builder.Services.AddSingleton<Bastion.Server.Snmp.SnmpWalks>();
 builder.Services.AddSingleton<Bastion.Server.Snmp.SnmpRemotes>();
@@ -336,6 +348,8 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Vul
 builder.Services.AddSingleton<AgentSource>();
 if (!demo.Enabled) builder.Services.AddHostedService(sp => sp.GetRequiredService<AgentSource>());
 ExtensionSource.Register(builder.Services);
+Bastion.Server.Library.ScriptSources.Register(builder.Services);
+Bastion.Server.Community.CommunityService.Register(builder.Services);
 builder.Services.AddSingleton<PackageRepositories>();
 if (!demo.Enabled) builder.Services.AddHostedService<PackageRepositoryService>();
 builder.Services.AddSingleton<Bastion.Server.Sensors.SensorStarts>();
@@ -387,6 +401,8 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<AutomaticReturn>()
 builder.Services.AddScoped<Bastion.Server.Assignments.AssignmentUsage>();
 builder.Services.AddScoped<Bastion.Server.Customers.TagStore>();
 builder.Services.AddScoped<Bastion.Server.Assignments.AssignmentStore>();
+builder.Services.AddScoped<Bastion.Server.Assignments.ConditionGuard>();
+builder.Services.AddHostedService<Bastion.Server.Assignments.ConditionWatch>();
 builder.Services.AddScoped<Bastion.Server.Assignments.ConditionLists>();
 builder.Services.AddScoped<Bastion.Server.Checks.CheckPackageStore>();
 builder.Services.AddScoped<Bastion.Server.Templates.TemplateStore>();
@@ -412,6 +428,13 @@ builder.Services.AddScoped<Bastion.Server.CustomFields.CustomFieldService>();
 builder.Services.AddSingleton<Bastion.Server.CustomFields.FieldScripts>();
 builder.Services.AddSingleton<Bastion.Server.Commands.CommandSignals>();
 builder.Services.AddScoped<Bastion.Server.Commands.AiCommandService>();
+builder.Services.AddSingleton<Bastion.Server.Library.ScriptVault>();
+builder.Services.AddSingleton<Bastion.Server.Library.ScriptIndex>();
+builder.Services.AddSingleton<Bastion.Server.Library.SnmpTemplates>();
+builder.Services.AddSingleton<Bastion.Server.Library.ScriptFlights>();
+builder.Services.AddSingleton<Bastion.Server.Library.ScriptChecks>();
+builder.Services.AddScoped<Bastion.Server.Library.ScriptLauncher>();
+builder.Services.AddScoped<Bastion.Server.Library.ScriptLibrary>();
 builder.Services.AddScoped<Bastion.Server.CustomFields.FieldImport>();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<WebAuthn>();
@@ -465,6 +488,10 @@ await using (var scope = app.Services.CreateAsyncScope())
     var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
     await ServerTimeZone.LoadAsync(db);
     await app.Services.GetRequiredService<LanguageStore>().LoadAsync(db);
+    await app.Services.GetRequiredService<Bastion.Server.Library.ScriptIndex>().LoadAsync(db);
+    await app.Services.GetRequiredService<Bastion.Server.Library.SnmpTemplates>().LoadAsync(db);
+    await Bastion.Server.Community.CommunityService.EnsureAsync(db, app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<BastionOptions>>().Value.Community, DateTimeOffset.UtcNow);
+    await app.Services.GetRequiredService<Bastion.Server.Community.CommunitySettings>().LoadAsync(db);
     await Bastion.Server.Defender.ThreatCleanup.RunAsync(db, app.Logger);
     await AvailabilityLog.CloseDanglingAsync(db, DateTimeOffset.UtcNow);
     await app.Services.GetRequiredService<OfflineSettings>().LoadAsync(db);
@@ -479,6 +506,7 @@ await using (var scope = app.Services.CreateAsyncScope())
     await app.Services.GetRequiredService<Bastion.Server.Api.McpRules>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.Branding.BrandSettings>().LoadAsync(db);
     await app.Services.GetRequiredService<RebootRules>().LoadAsync(db);
+    await app.Services.GetRequiredService<Bastion.Server.Workflows.WorkflowSettings>().LoadAsync(db);
     await app.Services.GetRequiredService<InventorySettings>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.Packages.CatalogPlan>().LoadAsync(db);
     await app.Services.GetRequiredService<InventorySync>().LoadAsync(db);
@@ -626,6 +654,7 @@ app.MapDeviceViews();
 Bastion.Server.Chat.ChatEndpoints.MapChat(app);
 Bastion.Server.Chat.ChatEndpoints.MapChatFiles(app);
 Bastion.Server.Notices.NoticeEndpoints.MapNotices(app);
+Bastion.Server.Workflows.WorkflowEndpoints.Map(app);
 RemotePrefs.Map(app);
 // Vorschau für Cron-Ausdrücke, damit Fenster und Agent dieselben Regeln benutzen (ab 0.71.0).
 app.MapGet("/api/defender", (string kind, string value) =>

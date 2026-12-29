@@ -17,10 +17,11 @@ public static class DeviceViews
     public const int MaxStateBytes = 8 * 1024;
 
     /// <param name="Color">„#rrggbb“ oder null (ab 0.75.0).</param>
-    public sealed record View(string Name, JsonElement State, string Scope, string? Color = null);
-    /// <param name="Op">save, edit, delete, in der Geräteliste auch import.</param>
+    /// <param name="Default">Mit dieser Vorlage öffnet sich die Liste (ab 0.111.0), höchstens eine je Liste.</param>
+    public sealed record View(string Name, JsonElement State, string Scope, string? Color = null, bool Default = false);
+    /// <param name="Op">save, edit, default, delete, in der Geräteliste auch import.</param>
     /// <param name="NewName">Neuer Name bei „edit“.</param>
-    public sealed record ChangeRequest(string? Op, string? Name, JsonElement? State, string? Scope, List<View>? Import, string? Color = null, string? NewName = null);
+    public sealed record ChangeRequest(string? Op, string? Name, JsonElement? State, string? Scope, List<View>? Import, string? Color = null, string? NewName = null, bool On = false);
 
     public static List<View> Parse(string? json)
     {
@@ -51,15 +52,18 @@ public static class DeviceViews
     public static List<View>? Change(List<View> list, ChangeRequest req, string? scope = null)
     {
         if (req.Op == "delete") return Delete(list, req.Name);
+        if (req.Op == "default")
+            // Checks und Jobs teilen sich die Vorlagen der Alarme, dort hat jeder Reiter seine eigene.
+            return list.Find(v => Same(v.Name, req.Name)) is { } wanted ? [.. list.Select(v => v == wanted ? v with { Default = req.On } : v.Scope == "jobs" == (wanted.Scope == "jobs") ? v with { Default = false } : v)] : null;
         if (Customers.TagStore.CleanColor(req.Color) is not { } color) return null;
         if (req.Op == "save" && Clean(req.Name, req.State, scope ?? req.Scope) is { } view)
             // Beim Überschreiben des Filters bleibt die Farbe, wie sie ist.
-            return Save(list, view with { Color = req.Color is null ? list.FirstOrDefault(v => Same(v.Name, view.Name))?.Color : color.Length > 0 ? color : null });
+            return list.Find(v => Same(v.Name, view.Name)) is var old ? Save(list, view with { Color = req.Color is null ? old?.Color : color.Length > 0 ? color : null, Default = old?.Default == true }) : null;
         if (req.Op == "edit" && list.FindIndex(v => Same(v.Name, req.Name)) is >= 0 and var at && Clean(req.NewName, list[at].State, list[at].Scope) is { } renamed)
         {
             // Ein Name, den schon eine andere Vorlage hat, würde sie verschlucken.
             if (list.Where((_, i) => i != at).Any(v => Same(v.Name, renamed.Name))) return null;
-            return [.. list.Select((v, i) => i == at ? renamed with { Color = color.Length > 0 ? color : null } : v)];
+            return [.. list.Select((v, i) => i == at ? renamed with { Color = color.Length > 0 ? color : null, Default = v.Default } : v)];
         }
         return null;
     }

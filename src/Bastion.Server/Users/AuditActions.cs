@@ -470,6 +470,7 @@ public static class AuditActions
         ["chat.take"] = "Chat übernommen",
         ["chat.done"] = "Chat erledigt",
         ["chat.reopen"] = "Chat wieder geöffnet",
+        ["chat.delete"] = "Chat gelöscht",
         ["settings.chat"] = "Chat-Einstellungen geändert",
         ["customer.chat"] = "Chat-Einstellungen des Kunden geändert",
         ["settings.interface"] = "Agent-Oberfläche geändert",
@@ -540,6 +541,45 @@ public static class AuditActions
         ["command.run"] = "KI-Befehl ausgeführt (nur lesen)",
         ["command.change"] = "KI-Befehl ausgeführt (ändert etwas)",
         ["command.script"] = "Eigenes Skript der KI ausgeführt",
+        ["script.create"] = "Skript angelegt",
+        ["script.update"] = "Skript geändert",
+        ["script.import"] = "Skript importiert",
+        ["script.newer"] = "Neue Fassung eines Skripts gefunden",
+        ["script.release"] = "Skript geprüft und freigegeben",
+        ["script.skip"] = "Neue Fassung eines Skripts übersprungen",
+        ["script.lock"] = "Freigabe eines Skripts zurückgenommen",
+        ["script.delete"] = "Skript gelöscht",
+        ["script.share"] = "Skript zum Teilen vorbereitet",
+        ["script.report"] = "Skript der Community gemeldet",
+        ["snmptemplate.change"] = "SNMP-Vorlage geändert",
+        ["script.run"] = "Skript ausgeführt",
+        ["script.test"] = "Skript auf einem Gerät getestet",
+        ["script.heal"] = "Selbstheilung gestartet",
+        ["condition.frozen"] = "Bedingung wechselt zu oft",
+        ["scriptcategory.create"] = "Skript-Kategorie angelegt",
+        ["scriptcategory.update"] = "Skript-Kategorie umbenannt",
+        ["scriptcategory.delete"] = "Skript-Kategorie gelöscht",
+        ["scriptsource.create"] = "Quelle für Skripte hinzugefügt",
+        ["scriptsource.update"] = "Quelle für Skripte geändert",
+        ["scriptsource.delete"] = "Quelle für Skripte entfernt",
+        ["workflow.created"] = "Workflow angelegt",
+        ["workflow.changed"] = "Workflow geändert",
+        ["workflow.restored"] = "Frühere Fassung eines Workflows zurückgeholt",
+        ["workflow.deleted"] = "Workflow gelöscht",
+        ["workflow.on"] = "Workflow eingeschaltet",
+        ["workflow.off"] = "Workflow ausgeschaltet",
+        ["workflow.stop"] = "Not-Aus für Workflows",
+        ["workflow.resume"] = "Not-Aus für Workflows aufgehoben",
+        ["workflow.run"] = "Workflow gestartet",
+        ["workflow.halted"] = "Lauf eines Workflows angehalten",
+        ["workflow.approved"] = "Schritt eines Workflows zugestimmt",
+        ["workflow.refused"] = "Schritt eines Workflows abgelehnt",
+        ["workflow.exported"] = "Workflow exportiert",
+        ["workflow.imported"] = "Workflow importiert",
+        ["workflow.hook"] = "Webadresse eines Workflows erneuert",
+        ["snmptemplate.create"] = "SNMP-Vorlage angelegt",
+        ["snmptemplate.update"] = "SNMP-Vorlage geändert",
+        ["snmptemplate.delete"] = "SNMP-Vorlage gelöscht",
         ["checkpackage.create"] = "Check-Paket angelegt",
         ["checkpackage.update"] = "Check-Paket geändert",
         ["checkpackage.on"] = "Check-Paket eingeschaltet",
@@ -672,13 +712,16 @@ public static class AuditActions
         "checkpackage" => "checkpackage",
         "job" => "job",
         "aicommand" => "aicommand",
+        "script" => action is "script.run" or "script.test" or "script.heal" ? "device" : "script",
+        "scriptcategory" or "scriptsource" or "snmptemplate" => "script",
+        "workflow" => "workflow",
         _ => "device",
     };
 
     public static readonly (string Key, string Label)[] Types =
     [
         ("device", "Gerät"), ("network", "Netzwerkgerät"), ("customer", "Kunde"), ("site", "Standort"), ("user", "Benutzer"), ("role", "Rolle"),
-        ("assignment", "Zuweisung"), ("customfield", "Eigenes Feld"), ("checkpackage", "Check-Paket"), ("job", "Job"), ("aicommand", "KI-Befehl"), ("token", "Token"), ("apikey", "API-Key"), ("mcp", "KI-Programm"), ("page", "Seite"), ("settings", "Einstellungen"),
+        ("assignment", "Zuweisung"), ("customfield", "Eigenes Feld"), ("checkpackage", "Check-Paket"), ("job", "Job"), ("aicommand", "KI-Befehl"), ("script", "Bibliothek"), ("workflow", "Workflow"), ("token", "Token"), ("apikey", "API-Key"), ("mcp", "KI-Programm"), ("page", "Seite"), ("settings", "Einstellungen"),
     ];
 
     public static string TypeLabel(string type) => Types.FirstOrDefault(t => t.Key == type).Label ?? type;
@@ -699,7 +742,7 @@ public static class AuditActions
         ("localuser", "users"), ("localgroup", "users"), ("adminpassword", "users"), ("adminaccount", "users"),
         ("docker", "docker"), ("vuln", "vulnerabilities"), ("certificate", "system"), ("proxmox", "proxmox"), ("hyperv", "hyperv"), ("terminal", "sessions"), ("customfield", "custom"),
         ("remote", "remote"), ("background", "background"), ("files", "files"), ("shell", "shell"), ("events", "events"), ("registry", "registry"), ("connect", "connect"), ("tunnel", "tunnel"),
-        ("rustdesk", "rustdesk"), ("chat", "chat"), ("command", "commands"), ("job", "jobs"),
+        ("rustdesk", "rustdesk"), ("chat", "chat"), ("command", "commands"), ("job", "jobs"), ("script", "jobs"),
     ];
 
     public static string AreaLabel(string area) => area switch
@@ -732,7 +775,7 @@ public static class AuditActions
         "adminpassword.view", "adminpassword.copy", "adminpassword.failed", "adminpassword.delete", "adminaccount.open", "adminaccount.offline", "rustdesk.password.view", "rustdesk.remove", "defender.pause", "defender.restore", "defender.allow", "defender.rule", "antivirus.offline",
         "remote.declined", "remote.blocked", "terminal.logoff", "hyperv.stop", "hyperv.restore", "hyperv.deletecheckpoint", "proxmox.stop", "proxmox.rollback", "proxmox.delsnapshot", "docker.stop",
         "vuln.ignore", "vuln.falsepositive", "assignment.delete", "customer.delete", "customer.delete.request", "site.delete", "site.delete.request", "site.token", "netdevice.remove", "netdevice.mikrotik.forget", "opnsense.restore", "install.token.revoke", "install.token.delete", "mcp.connect", "mcp.direct", "mcp.disconnect", "mcp.rename", "settings.mcp", "apikey.create", "apikey.revoke", "apikey.delete", "apikey.reveal", "apikey.failed",
-        "job.failed", "job.delete", "agent.update.failed", "agent.guard", "agent.guard.pause", "agentversion.withdraw", "agentversion.delete", "extension.remove", "packages.remove", "notice.unconfirmed", "check.delete", "check.purge", "check.off", "checkpackage.delete", "checkpackage.off", "aicommand.delete", "aicommand.release", "patch.policy.save", "patch.policy.toggle", "patch.policy.delete", "patch.block.delete", "package.config.save", "package.config.toggle", "package.config.delete", "package.exception.delete", "updates.plan.expired", "command.change", "command.script", "sensor.withdraw", "sensor.delete",
+        "job.failed", "job.delete", "workflow.deleted", "workflow.stop", "workflow.hook", "script.delete", "script.newer", "script.lock", "script.heal", "agent.update.failed", "agent.guard", "agent.guard.pause", "agentversion.withdraw", "agentversion.delete", "extension.remove", "packages.remove", "notice.unconfirmed", "check.delete", "check.purge", "check.off", "checkpackage.delete", "checkpackage.off", "aicommand.delete", "aicommand.release", "patch.policy.save", "patch.policy.toggle", "patch.policy.delete", "patch.block.delete", "package.config.save", "package.config.toggle", "package.config.delete", "package.exception.delete", "updates.plan.expired", "command.change", "command.script", "sensor.withdraw", "sensor.delete",
     ];
 
     public static string Severity(string action, bool? success) => CriticalActions.Contains(action) ? Critical : success == false || WarningActions.Contains(action) || ServiceOrders.OfAudit(action)?.Op.Danger == true ? Warning : Info;

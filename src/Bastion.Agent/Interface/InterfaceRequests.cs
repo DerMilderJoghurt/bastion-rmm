@@ -160,6 +160,56 @@ public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryC
         }
     }
 
+    // ---------- Knöpfe aus Workflows (ab 0.106.0) ----------
+
+    /// <summary>Ab dieser Version zeigt Bastion Connect die Knöpfe.</summary>
+    private static readonly Version ActionsVersion = new(1, 22, 0);
+    private readonly SemaphoreSlim _actions = new(1, 1);
+    private (DateTimeOffset At, IReadOnlyList<UserActionDto> List)? _buttons;
+
+    /// <summary>Welche Workflows Benutzer hier selbst starten dürfen. Das weiß nur der Server.</summary>
+    public async Task<InterfaceActionList> ActionsAsync(CancellationToken ct)
+    {
+        if (!Shows(InterfaceSections.Actions)) return new(false, Error: "denied");
+        await _actions.WaitAsync(ct);
+        try
+        {
+            if (_buttons is { } known && DateTimeOffset.UtcNow - known.At < TimeSpan.FromSeconds(2)) return new(true, known.List);
+            if (ownComputer.Server is not { State: HubConnectionState.Connected } server) return new(false, Error: "offline");
+            var list = await server.InvokeAsync<IReadOnlyList<UserActionDto>>(nameof(IAgentHubServer.ActionList), ct);
+            _buttons = (DateTimeOffset.UtcNow, list);
+            return new(true, list);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger.LogWarning("Knöpfe: Der Server nennt sie nicht: {Message}", ex.Message);
+            return new(false, Error: "offline");
+        }
+        finally { _actions.Release(); }
+    }
+
+    /// <summary>Ein Benutzer drückt einen Knopf. Ob er das darf und ob die Antworten passen, prüft der Server. Ins Log kommen die Antworten nicht.</summary>
+    public async Task<InterfaceResult> StartActionAsync(InterfaceRequest request, InterfaceCaller caller, CancellationToken ct)
+    {
+        if (!Shows(InterfaceSections.Actions) || !Guid.TryParse(request.Id, out var id) || request.Text is { Length: > 20_000 }) return new(false, "denied");
+        Dictionary<string, string> answers;
+        try { answers = string.IsNullOrEmpty(request.Text) ? [] : JsonSerializer.Deserialize<Dictionary<string, string>>(request.Text) ?? []; }
+        catch (JsonException) { return new(false, "denied"); }
+        if (ownComputer.Server is not { State: HubConnectionState.Connected } server) return new(false, "offline");
+        try
+        {
+            var problem = await server.InvokeAsync<string?>(nameof(IAgentHubServer.ActionStart), caller.Account, id, answers, ct);
+            logger.LogInformation("Knöpfe: {Account} hat {Id} gedrückt: {Result}", caller.Account, id, problem ?? "angenommen");
+            _buttons = null;
+            return new(problem is null, problem);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger.LogWarning("Knöpfe: {Id} ließ sich nicht starten: {Message}", id, ex.Message);
+            return new(false, "offline");
+        }
+    }
+
     private static long Number(string? id) => long.TryParse(id, out var n) && n > 0 ? n : 0;
 
     public Task<InterfaceResult> SendChatAsync(InterfaceRequest request, InterfaceCaller caller, CancellationToken ct) => chat.SendAsync(caller, request.Id, request.Text, Enabled, ct);
@@ -194,7 +244,8 @@ public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryC
         if (inventory.Last is null) _ = Task.Run(() => inventory.Collect(fresh: true)); // ohne Verbindung hat noch niemand gesammelt
         var config = Config!;
         var shared = DeviceHealth.TerminalServer() == true;
-        var sections = config.Sections.Where(s => s != InterfaceSections.Kiosk || OwnComputer.IsAtLeast(AgentToolPaths.CurrentVersion("connect"), KioskVersion)).Where(s => s != InterfaceSections.Vpn
+        var sections = config.Sections.Where(s => s != InterfaceSections.Kiosk || OwnComputer.IsAtLeast(AgentToolPaths.CurrentVersion("connect"), KioskVersion))
+            .Where(s => s != InterfaceSections.Actions || OwnComputer.IsAtLeast(AgentToolPaths.CurrentVersion("connect"), ActionsVersion)).Where(s => s != InterfaceSections.Vpn
             || !shared && ownComputer.Load().Any(l => string.Equals(l.Account, caller.Account, StringComparison.OrdinalIgnoreCase))).ToList();
         if (chat.Shows(caller.Account, window: true) && OwnComputer.IsAtLeast(AgentToolPaths.CurrentVersion("connect"), ChatWindowService.ProgramVersion)) sections.Add(InterfaceSections.Chat);
         var u = updates.Peek();

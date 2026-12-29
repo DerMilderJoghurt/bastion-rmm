@@ -77,6 +77,9 @@ func (p *Panel) t(text string) string {
 		if e, ok := kioskEnglish[text]; ok {
 			return e
 		}
+		if e, ok := actionEnglish[text]; ok {
+			return e
+		}
 	}
 	return text
 }

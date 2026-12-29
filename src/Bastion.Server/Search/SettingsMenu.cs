@@ -38,8 +38,9 @@ public static class SettingsMenu
 
     public static readonly IReadOnlyList<SettingsGroup> Groups =
     [
-        new("Allgemein", "Sprache, Zeitzone, dein Logo und eigene Felder.", "M4 7h9M17 7h3M4 17h3M11 17h9M15 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM9 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4z",
+        new("Allgemein", "Sprache, Zeitzone, dein Logo, Community und eigene Felder.", "M4 7h9M17 7h3M4 17h3M11 17h9M15 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM9 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4z",
             Page("Sprache & Zeit", "/settings/language", "M4 6h9M8.5 4v2M11 6c-1 4-4 7-7 8M6 9c1 2 3 4 6 5M12 20l4.5-10L21 20M13.7 16.5h5.6", "Zeitzone Übersetzung Datum", Permissions.SettingsLanguageView),
+            Page("Community", "/settings/community", "M9 5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM3 20c0-4 3-6 6-6s6 2 6 6M16 5.5a3 3 0 0 1 0 6M17 14c2.5.5 4 2.5 4 6", "GitHub Konto teilen Sammlung", Permissions.SettingsCommunityView),
             Page("Branding", "/settings/branding", "M12 3a9 9 0 1 0 0 18c1.2 0 1.9-.9 1.9-1.9 0-1.3-1.1-1.6-1.1-2.7 0-1 .8-1.6 1.8-1.6H17a4 4 0 0 0 4-4C21 6.4 17 3 12 3zM7.5 12h.01M9.5 8h.01M14.5 8h.01", "Logo Farbe Name Design", Permissions.SettingsBrandingView),
             new("Felder & Tags", "M4 6h16M4 12h16M4 18h10", "Eigene Felder Kategorien", new("/settings/fields", Permissions.CustomFieldsManageView), new("/settings/tags", Permissions.TagsManageView))),
         new("Sicherheit & Zugang", "Wer sich anmelden darf, von wo aus und mit welchen Rechten.", "M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM9 12l2 2 4-4",
@@ -96,6 +97,9 @@ public static class SettingsMenu
         new("Zuweisungen", "Globale Ausnahmen", "/assignments/exceptions", Permissions.AssignmentsEditExceptions, "ausnehmen ausgenommen ignorieren Check-Pakete"),
         new("Check-Pakete", "", "/check-packages", Permissions.ChecksViewPackages, "Checks Monitoring Überwachung bündeln Grenzwerte"),
         new("KI-Befehle", "", "/ai-commands", Permissions.CommandsView, "Skripte Befehl PowerShell bash"),
+        new("Community", "", "/community", Permissions.CommunityView, "Teilen Vorlagen Skripte GitHub herunterladen"), new("Community", "Wünsche und Fehler", "/community?tab=wishes", Permissions.CommunityView, "Feedback Bug Idee melden Vorschlag"),
+        new("Workflows", "", "/workflows", Permissions.WorkflowsView, "Automatisierung Auslöser Bedingung Schritte Ablauf"), new("Workflows", "Läufe", "/workflows?tab=runs", Permissions.WorkflowsView, "Verlauf Freigabe wartet"), new("Workflows", "Bausteine", "/workflows?tab=blocks", Permissions.WorkflowsView, ""),
+        new("Bibliothek", "", "/library", Permissions.LibraryView, "Skripte PowerShell Bash"), new("Bibliothek", "Quellen", "/library?tab=sources", Permissions.LibraryView, "GitHub Repository Gist"), new("Bibliothek", "SNMP-Vorlagen", "/library?tab=snmp", Permissions.LibraryView, "OID"),
         new("Jobs", "", "/jobs", Permissions.JobsView, "Aufgaben Zeitplan automatisch Dienste CMD Wake-on-LAN Nachricht"),
         new("Jobs", "Einzelne Geräte", "/jobs?tab=single", Permissions.JobsView, "ein Gerät Aufgaben Zeitplan nur dieses Gerät"),
         new("Jobs", "Ausführungen", "/jobs?tab=runs", Permissions.JobsView, "Verlauf Läufe Log Ergebnis fehlgeschlagen"),

@@ -92,6 +92,20 @@
         return J.menu(tr, r, load, { device: false });
     });
 
+    // ---------- Skripte von Hand (ab 0.111.0) ----------
+    const S = window.bastionScripts, Occasions = { manual: 'Von Hand', test: 'Test', heal: 'Selbstheilung', condition: 'Bedingung' };
+    let scripts = [];
+    const byHand = $('[data-jd-scripts]') && table('scripts', 'Auf diesem Gerät ist noch kein Skript von Hand gelaufen.', () => scripts, r => {
+        const open = el('button', 'link-button', r.name), [cls, label] = S.States[r.state] ?? ['', r.state], why = Occasions[r.occasion] ?? r.occasion;
+        open.type = 'button'; open.translate = false; open.addEventListener('click', e => { e.stopPropagation(); S.show(r.id, r.name).then(load); });
+        const tr = el('tr', null, mark(el('td', 'host', el('span', 'jb-name', el('span', 'jb-i', icon(S.Icons.code)), open)), r.name), mark(el('td', null, badge(cls, label)), bastionSay(label)), mark(cell('nowrap', when(r.started, zone)), undefined, r.started),
+            mark(cell('nowrap', r.finished && S.seconds(r.milliseconds)), undefined, r.milliseconds), el('td', null, r.by && raw('span', null, r.by), raw('small', 'muted pm-under', bastionSay(why))), el('td', 'pm-wide', r.problem || r.summary ? raw('span', r.problem ? 'pm-cause' : null, r.problem || r.summary) : el('span', 'muted', Dash)));
+        tr.sortItem = r; tr.dataset.rowDetails = '';
+        tr.addEventListener('click', e => { if (!e.target.closest('a, button')) open.click(); });
+        return tr;
+    });
+    async function loadScripts() { if (!byHand) return; const r = await window.bastionDom.call(S.url('Runs', { agent: me.id, take: 200 })).catch(() => null); if (r?.ok) { scripts = r.runs; byHand(true); } }
+
     // ---------- Neuer Job ----------
     async function edit(id) {
         const [c, r] = await Promise.all([choices ?? J.get('Choices'), id ? J.get('Job', { id }, 'edit') : null]);
@@ -132,12 +146,14 @@
 
     // ---------- Laden ----------
     async function load() {
+        loadScripts();
         const [r, h] = await Promise.all([J.get('Device', { device: me.id }), J.get('Runs', { device: me.id, days: Days }, 'device-runs')]);
         if (r) { rows = r.rows; zone = r.zone; if (add) add.hidden = !r.create; assigned(true); own(true); }
         if (h) { runs = h.rows; $('[data-jd-more]').hidden = !h.more; old(true); }
         const dot = document.querySelector('[data-jobs-dot]');
         if (dot && r) dot.hidden = !rows.some(j => j.enabled && j.last?.state === 'bad' && !j.last.acked);
     }
+    document.addEventListener('bastion:script', loadScripts);
     off.addEventListener('change', () => { assigned(true); own(true); });
     load().then(() => {
         const q = new URLSearchParams(location.search);

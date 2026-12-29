@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Bastion.Server.Agents;
 using Bastion.Server.Chat;
+using Bastion.Server.Community;
+using Bastion.Server.Customers;
 using Bastion.Server.Data;
 using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
@@ -13,6 +15,9 @@ namespace Bastion.Server.Notices;
 public static class NoticeEndpoints
 {
     public sealed record SendRequest(string? Title, string? Text, int Timeout, bool Reply, IReadOnlyList<string>? Accounts, Guid? Site, string? Target, IReadOnlyList<Guid>? Devices = null, bool Later = false);
+
+    /// <param name="Id">null = neuer Text.</param>
+    public sealed record TextRequest(Guid? Id, string? Name, string? Title, string? Text);
 
     private const int Recent = 20;
 
@@ -127,8 +132,46 @@ public static class NoticeEndpoints
             var skipped = ids.Count - agents.Count;
             return Results.Json(new { ok = true, message = skipped == 0 ? "" : $"{skipped} {(skipped == 1 ? "Gerät" : "Geräte")} übersprungen: ohne Agent oder ohne Recht.", id = notice.Id });
         });
+        // Fertige Texte (ab 0.111.0). Ansehen darf sie, wer Nachrichten senden darf, ändern nur, wer das bei allen Kunden darf.
+        api.MapGet("/texts", async (UserAccess users, BastionDbContext db, CancellationToken ct) => Results.Json(new
+        {
+            edit = (await users.GetAsync(ct)).HasGlobal(Permissions.DevicesMessageOne),
+            texts = (await db.Templates.AsNoTracking().Where(t => t.Kind == MessageTexts.Kind && !t.Gone).ToListAsync(ct)).OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase)
+                .Select(t => { var text = MessageTexts.Parse(t.Json); return new { t.Id, t.Name, text.Title, text.Text }; }),
+        }));
+        api.MapPost("/texts", async (TextRequest request, UserAccess users, BastionDbContext db, AuditLog audit, TimeProvider time, CancellationToken ct) =>
+        {
+            if (!(await users.GetAsync(ct)).HasGlobal(Permissions.DevicesMessageOne)) return Results.Forbid();
+            var name = Validation.Clean(request.Name, 100);
+            if (name.Length == 0) return No("Bitte einen Namen angeben.");
+            var (text, problem) = MessageTexts.Clean(request.Title, request.Text);
+            if (text is null) return No(problem!);
+            var rows = await db.Templates.Where(t => t.Kind == MessageTexts.Kind).ToListAsync(ct);
+            // Derselbe Name überschreibt nur, wenn der Benutzer genau diese Vorlage ändern will.
+            var row = request.Id is { } id ? rows.Find(t => t.Id == id) : null;
+            if (request.Id is not null && row is null) return No("Die Vorlage gibt es nicht mehr.");
+            if (rows.Any(t => t != row && string.Equals(t.Name, name, StringComparison.CurrentCultureIgnoreCase))) return No("Eine Vorlage mit diesem Namen gibt es schon.");
+            if (row is null && rows.Count >= MessageTexts.Max) return No($"Möglich sind höchstens {MessageTexts.Max} eigene Vorlagen.");
+            var created = row is null;
+            if (row is null) db.Templates.Add(row = new() { Id = Guid.CreateVersion7(), Kind = MessageTexts.Kind });
+            (row.Name, row.Json, row.UpdatedUtc, row.UpdatedBy) = (name, text.Json(), time.GetUtcNow(), users.UserName);
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync(created ? "template.create" : "template.update", TextTarget(name), "", ct);
+            return Results.Json(new { ok = true, message = "", id = row.Id });
+        });
+        api.MapPost("/texts/{id:guid}/delete", async (Guid id, UserAccess users, BastionDbContext db, AuditLog audit, CancellationToken ct) =>
+        {
+            if (!(await users.GetAsync(ct)).HasGlobal(Permissions.DevicesMessageOne)) return Results.Forbid();
+            if (await db.Templates.FirstOrDefaultAsync(t => t.Id == id && t.Kind == MessageTexts.Kind, ct) is not { } row) return No("Die Vorlage gibt es nicht mehr.");
+            db.Templates.Remove(row);
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("template.delete", TextTarget(row.Name), "", ct);
+            return Results.Json(new { ok = true, message = "" });
+        });
         return app;
     }
+
+    private static AuditTarget TextTarget(string name) => new("template", $"{name} (Nachrichtentext)");
 
     private static IQueryable<AgentEntity> Devices(BastionDbContext db, EffectiveAccess access, string right)
         => UserAccess.FilterDevices(UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView), access, right);

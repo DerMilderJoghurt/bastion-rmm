@@ -106,9 +106,13 @@ internal static class DemoData
         await DemoVulnerabilities.CreateAsync(services, db, w);
         await DemoNetworkDevices.CreateAsync(services, db, w);
         await DemoHistory.CreateAsync(services, db, w);
+        await DemoScripts.CreateAsync(services, db, w);
+        await DemoCommunity.CreateAsync(db, w);
         await DemoChecks.CreateAsync(services, db, w);
+        await DemoScripts.UseAsync(services, db, w);
         await DemoErrors.CreateAsync(db, w);
         await DemoJobs.CreateAsync(services, db, w);
+        await DemoWorkflows.CreateAsync(db, w);
         Guid nas = (await db.NetworkDevices.OrderBy(d => d.Name).FirstAsync(d => d.Kind == "nas")).Id;
         foreach (var (kind, id) in new[] { ("customer", w.CustomerOf(w.Machine("HL-SRV-01")).Id), ("customer", w.CustomerOf(w.Machine("HAN-SRV-01")).Id), ("device", w.Machine("HL-SRV-01").Id), ("device", w.Machine("DO-DC-01").Id), ("device", w.Machine("HL-KASSE-01").Id),
             ("network", nas), ("assignment", Id("rule:Alle Windows-Server")), ("package", Id("checks:server")) })
@@ -244,7 +248,7 @@ internal static class DemoData
             db.CustomFieldValues.Add(new() { FieldId = field.Id, Scope = scope, TargetId = target, Value = value, UpdatedBy = w.Staff[0].Username, UpdatedUtc = w.Now.AddDays(-60) });
         }
         string[] all = ["server", "client", "mac", "linux", "netagent"];
-        var level = Add(contract, "vertrag", "Vertragsart", "list", ["customer"], 0, ["Ohne", "Basis", "Rundum"], ["", "#2563eb", "#16a34a"], "Bestimmt, wie schnell wir reagieren", all);
+        var level = Add(contract, "vertrag", "Vertragsart", "list", ["customer"], 0, ["Ohne", "Basis", "Rundum"], ["", "blau", "gruen"], "Bestimmt, wie schnell wir reagieren", all);
         var until = Add(contract, "vertrag_bis", "Vertrag läuft bis", "date", ["customer"], 1);
         var bought = Add(device, "anschaffung", "Anschaffung", "date", all, 0);
         var number = Add(device, "inventarnummer", "Inventarnummer", "text", all, 1, text: "Steht auf dem Aufkleber am Gerät");

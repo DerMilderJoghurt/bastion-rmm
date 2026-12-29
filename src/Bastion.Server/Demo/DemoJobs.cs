@@ -38,6 +38,12 @@ internal static class DemoJobs
         var remove = Add("Alten PDF-Drucker entfernen", JobKinds.Uninstall, new() { Source = JobRules.Windows, Programs = [new("PDF-Drucker Beispiel", "PDF-Drucker Beispiel")] }, "Arbeitsplätze Demo Logistik", [], 7, j => (j.Schedule, j.OnceAt) = (JobPlan.Once, w.Now.AddDays(-6).Date.AddHours(20)));
         var scan = Add("Nachts nach Schwachstellen suchen", JobKinds.Scan, new(), "Alle Windows-Server", [], 25, j => Weekly(j, 60, Wednesday));
         Add("Lager-PCs herunterfahren", JobKinds.Power, new() { Op = JobRules.Shutdown, Users = JobRules.Skip }, null, ["KS-PC-01", "KS-PC-02"], 5, j => (j.Schedule, j.OnceAt, j.CatchUp) = (JobPlan.Once, w.Now.AddDays(-4).Date.AddHours(22), 0));
+        // Aus der Bibliothek (ab 0.111.0).
+        var clean = Add("Temporäre Dateien am Wochenende aufräumen", JobKinds.Script, new() { ScriptId = DemoScripts.Id("Temporäre Dateien aufräumen") }, "Alle Windows-Server", [], 28, j =>
+        {
+            Weekly(j, 4 * 60, Sunday);
+            j.OptionsJson = JobRules.ToJson(JobRules.Options(j) with { ScriptName = "Temporäre Dateien aufräumen", ScriptOs = ["windows"] });
+        });
         // Nur auf einem Gerät: Sie stehen auf der Seite „Jobs“ im Reiter „Einzelne Geräte“.
         var clock = Add("Zeitdienst neu starten", JobKinds.Service, new() { Services = [new("W32Time", "Windows-Zeitgeber")] }, null, ["DO-DC-01"], 30, j => (j.Times, j.Repeat) = ([5 * 60], JobPlan.Daily));
         Add("Neustart nach dem Umbau", JobKinds.Power, new() { Op = JobRules.Restart, Users = JobRules.Warn }, null, ["DO-DC-01"], 2, j => (j.Schedule, j.OnceAt, j.CatchUp, j.Enabled, j.CancelledUtc, j.CancelledBy) = (JobPlan.Once, w.Now.AddDays(3).Date.AddHours(22), 0, false, w.Now.AddDays(-1), "Demo-Admin"));
@@ -73,6 +79,7 @@ internal static class DemoJobs
             ? new("„PDF-Drucker Beispiel“ nicht deinstalliert", JobRunEntity.Failed, 5, 1602, "PDF-Drucker Beispiel: Für das Programm ist kein stiller Weg bekannt", Steps: ["2 Deinstallation von „PDF-Drucker Beispiel“ nicht möglich: Für das Programm ist kein stiller Weg bekannt"])
             : new("„PDF-Drucker Beispiel“ deinstalliert", Seconds: 34, Steps: ["2 Deinstallation von „PDF-Drucker Beispiel“ beauftragt", "34 „PDF-Drucker Beispiel“ deinstalliert"]));
         Runs(clock, (_, back) => new("„Windows-Zeitgeber“ neu gestartet", Seconds: 2, Steps: ["2 Dienst „Windows-Zeitgeber“ neu gestartet"]));
+        Runs(clean, (d, back) => new($"{1.1 + (d.Name.Length + back) % 5 * .6:0.0} GB frei geworden".Replace('.', ','), Seconds: 21 + d.Name.Length, Code: 0, Output: $"{1.1 + (d.Name.Length + back) % 5 * .6:0.0} GB frei geworden".Replace('.', ',')));
         await db.SaveChangesAsync();
 
         // Zu jedem Fehler, der zuletzt noch offen war, gehört ein Alarm.

@@ -19,7 +19,7 @@ import (
 )
 
 // Skripte der KI-Befehle (script.run, ab 0.93.0). Der Auftrag ist sofort beantwortet, die Ausgabe folgt über ReportScript, notfalls erst nach
-// dem nächsten Verbinden. Der Text eines Skripts steht nie im Log.
+// dem nächsten Verbinden. Der Text eines Skripts steht nie im Log. Skripte aus der Bibliothek (ab 0.106.0) bringen dazu ihre Angaben mit, siehe library.go.
 
 const (
 	commandVariable = "BASTION_SCRIPT"
@@ -41,6 +41,7 @@ type commandResult struct {
 	Milliseconds int64   `json:"milliseconds"`
 	TimedOut     bool    `json:"timedOut"`
 	Truncated    bool    `json:"truncated"`
+	Program      string  `json:"program,omitempty"`
 }
 
 var (
@@ -50,13 +51,19 @@ var (
 )
 
 func runCommand(_ context.Context, r sys.Request) sys.Result {
-	id, text := r.Args["id"], r.Args["script"]
+	id, text, shell, longest := r.Args["id"], r.Args["script"], r.Args["shell"], commandScript
+	setup, err := parseSetup(r.Args["setup"])
+	if setup != nil {
+		longest = libraryScript
+	}
 	switch {
+	case err != nil:
+		return sys.Fail(err.Error())
 	case !commandId.MatchString(id) || text == "":
 		return sys.Fail("Der Auftrag ist unvollständig.")
-	case len([]rune(text)) > commandScript:
+	case len([]rune(text)) > longest:
 		return sys.Fail("Das Skript ist zu lang.")
-	case r.Args["shell"] != "bash":
+	case shell != "bash" && (shell != "powershell" || setup == nil || setup.Edition != "7"):
 		return sys.Fail("Dieses Skript passt nicht zum Betriebssystem des Geräts.")
 	}
 	seconds, err := strconv.Atoi(r.Args["limit"])
@@ -66,7 +73,7 @@ func runCommand(_ context.Context, r sys.Request) sys.Result {
 	limit := time.Duration(min(max(seconds, 1), commandMost)) * time.Second
 	go func() {
 		parallel <- struct{}{}
-		result := command(id, text, limit)
+		result := command(id, shell, text, limit, setup)
 		<-parallel
 		how := ""
 		if result.Problem != nil {
@@ -80,29 +87,64 @@ func runCommand(_ context.Context, r sys.Request) sys.Result {
 	return sys.Result{Ok: true, Message: "Das Skript läuft.", Output: sys.Ptr("job:" + id)}
 }
 
-// command führt ein Skript als root aus. Sein Text kommt über eine Umgebungsvariable, die das Skript selbst nicht mehr sieht.
-func command(id, text string, limit time.Duration) (result commandResult) {
+// command führt ein Skript als root aus, mit setup.User als angemeldeter Benutzer. Sein Text kommt über Umgebungsvariablen, die das Skript selbst nicht mehr sieht.
+func command(id, shell, text string, limit time.Duration, setup *scriptSetup) (result commandResult) {
 	start := time.Now()
 	result.Id = id
 	output, errs := &head{max: commandOutput}, &head{max: commandErrors}
 	defer func() {
 		result.Milliseconds = time.Since(start).Milliseconds()
-		result.Output, result.Errors = output.String(), errs.String()
+		result.Output, result.Errors = setup.mask(output.String()), setup.mask(errs.String())
 		result.Truncated = output.cut() || errs.cut()
 	}()
 	ctx, stop := context.WithTimeout(context.Background(), limit)
 	defer stop()
-	shell := "/bin/sh"
-	if sys.IsFile("/bin/bash") {
-		shell = "/bin/bash"
+	parts, names := split(strings.ReplaceAll(strings.ReplaceAll(sys.Clean(text), "\r\n", "\n"), "\r", "\n")), []string{}
+	added := []string{}
+	for n, part := range parts {
+		name := commandVariable
+		if n > 0 {
+			name += "_" + strconv.Itoa(n)
+		}
+		names = append(names, name)
+		added = append(added, name+"="+part)
 	}
-	cmd := exec.CommandContext(ctx, shell, "-c", `s=$`+commandVariable+`; unset `+commandVariable+`; eval "$s"`)
+	var args []string
+	if shell == "powershell" {
+		if setup.Bits == 32 {
+			result.Problem = sys.Ptr("Diese PowerShell gibt es nur unter Windows. Stell das Skript auf PowerShell 7 in 64 Bit um.")
+			return result
+		}
+		if result.Program = findPwsh(); result.Program == "" {
+			result.Problem = sys.Ptr("PowerShell 7 ist auf diesem Gerät nicht installiert. Installiere sie dort (Paket „powershell“) und starte das Skript noch einmal.")
+			return result
+		}
+		args = []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-EncodedCommand", libraryStart}
+		added = append(added, "BASTION_VALUES="+setup.encoded())
+	} else {
+		if result.Program = "/bin/sh"; sys.IsFile("/bin/bash") {
+			result.Program = "/bin/bash"
+		}
+		args = []string{"-c", "s=${" + strings.Join(names, "}${") + "}; unset " + strings.Join(names, " ") + `; eval "$s"`}
+		added = append(added, setup.variables()...)
+	}
+	cmd := exec.CommandContext(ctx, result.Program, args...)
 	cmd.Dir = "/"
-	cmd.Env = append(cmd.Environ(),
-		// Der Dienst startet mit einem kurzen Suchpfad, auf dem Mac ohne Homebrew.
-		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/homebrew/bin",
-		commandVariable+"="+strings.ReplaceAll(strings.ReplaceAll(sys.Clean(text), "\r\n", "\n"), "\r", "\n"))
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	// Der Dienst startet mit einem kurzen Suchpfad, auf dem Mac ohne Homebrew.
+	cmd.Env = append(cmd.Environ(), "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/homebrew/bin")
+	var rights *syscall.Credential
+	if setup != nil && setup.User {
+		var env []string
+		var err error
+		if rights, env, err = userRights(ctx); err != nil {
+			result.Problem = sys.Ptr(err.Error())
+			return result
+		}
+		// Die Umgebung des Dienstes geht den Benutzer nichts an.
+		cmd.Env = env
+	}
+	cmd.Env = append(cmd.Env, added...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Credential: rights}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	// Lässt ein Skript etwas im Hintergrund laufen, hält das die Ausgabe offen.
 	cmd.WaitDelay = 2 * time.Second

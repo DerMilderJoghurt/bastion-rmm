@@ -456,9 +456,9 @@
         const item = window.bastionMenu.item;
         window.bastionMenu(e.clientX, e.clientY, tr.dataset.name, [
             item('open', Icons.rule, 'Öffnen') + item('tab', Icons.open, 'In neuem Tab öffnen') + item('devices', Icons.device, 'Betroffene Geräte anzeigen') + window.bastionFavorite.item('assignment', tr.dataset.id),
-            item('export', Icons.export, 'Als Datei exportieren') + (may('change') ? item('copy', Icons.copy, 'Duplizieren') : '') + (may('switch') ? item('active', Icons.out, tr.dataset.active === '1' ? 'Deaktivieren' : 'Aktivieren') : ''),
+            item('export', Icons.export, 'Als Datei exportieren') + (may('change') ? item('copy', Icons.copy, 'Duplizieren') : '') + (may('switch') ? item('active', Icons.out, tr.dataset.active === '1' ? 'Deaktivieren' : 'Aktivieren') : '') + window.bastionShare.item(),
             may('delete') ? item('delete', Icons.trash, 'Löschen', '', 'danger') : '',
-        ], act => act === 'favorite' ? window.bastionFavorite.toggle('assignment', tr.dataset.id) : actions[act](tr));
+        ], act => act === 'favorite' ? window.bastionFavorite.toggle('assignment', tr.dataset.id) : act === 'community' ? window.bastionShare('assignment', tr.dataset.id, tr.dataset.name) : actions[act](tr));
     });
     bulk?.addEventListener('click', async e => {
         const op = e.target.closest('[data-asg-bulk-op]')?.dataset.asgBulkOp;

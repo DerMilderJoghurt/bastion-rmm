@@ -227,6 +227,17 @@ func snmpDevice(t *testing.T, values []gosnmp.SnmpPDU, loop bool) int {
 				many = int(asked.MaxRepetitions)
 			}
 			var next []gosnmp.SnmpPDU
+			if asked.PDUType == gosnmp.GetRequest {
+				for _, v := range values {
+					if oidOf(v) == oidOf(asked.Variables[0]) {
+						next = append(next, v)
+					}
+				}
+				if len(next) == 0 {
+					next = append(next, gosnmp.SnmpPDU{Name: asked.Variables[0].Name, Type: gosnmp.NoSuchInstance})
+				}
+				many = 0
+			}
 			for _, v := range values {
 				if len(next) < many && (loop || slices.Compare(oidNumbers(oidOf(v)), start) > 0) {
 					next = append(next, v)
@@ -273,6 +284,36 @@ func TestWalk(t *testing.T) {
 	equal(t, nil, err)
 	if _, err = walkAll(t, snmpDevice(t, deviceValues(57), true), true); err == nil || !strings.Contains(err.Error(), "immer wieder") {
 		t.Error(err)
+	}
+}
+
+// Eine SNMP-Vorlage liest nur ihre eigenen Nummern: einzelne Werte direkt, Spalten samt allem darunter.
+func TestWalkOnlySomeRoots(t *testing.T) {
+	port := snmpDevice(t, deviceValues(57), false)
+	c := newSnmp(context.Background(), addr("127.0.0.1"), snmpAccess{Version: "2c", Port: port, Community: "public"})
+	defer c.close()
+	c.patience(500, nil)
+	var list []string
+	take := func(v snmpValue) bool { list = append(list, v.Value); return true }
+	equal(t, nil, c.walkRoots([]string{"1.3.6.1.2.1.1.5.0", "1.3.6.1.2.1.1.9.0", "1.3.6.1.4.1.99999.5", "1.3.6.1.4.1.99999.5.3", "1.3.6.1.4.1.99999.6"}, take))
+	equal(t, 58, len(list))
+	equal(t, "NAS-01", list[0])
+}
+
+// Jeder weitere Versuch wartet länger als der davor.
+func TestSnmpWaitsLongerEachTime(t *testing.T) {
+	c, _ := net.ListenPacket("udp4", "127.0.0.1:0")
+	defer c.Close()
+	s := newSnmp(context.Background(), addr("127.0.0.1"), snmpAccess{Version: "2c", Port: c.LocalAddr().(*net.UDPAddr).Port, Community: "public"})
+	defer s.close()
+	two := 2
+	s.patience(100, &two)
+	start := time.Now()
+	if err := s.check(); err == nil || !strings.HasPrefix(err.Error(), "Keine Antwort per SNMP.") {
+		t.Error(err)
+	}
+	if took := time.Since(start); took < 550*time.Millisecond || took > 1500*time.Millisecond {
+		t.Error(took)
 	}
 }
 

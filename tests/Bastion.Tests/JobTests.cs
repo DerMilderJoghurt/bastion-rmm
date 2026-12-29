@@ -142,10 +142,8 @@ public class JobTests
     }
 
     [Theory]
-    [InlineData("powershell", "Skripte als Job folgen noch.")]
-    [InlineData("bash", "Skripte als Job folgen noch.")]
     [InlineData("quatsch", "Diese Art gibt es nicht.")]
-    public void Skripte_folgen_noch(string kind, string problem) => Assert.Equal(problem, JobRules.Problem(Job(j => j.Kind = kind)));
+    public void Unbekannte_Arten_gibt_es_nicht(string kind, string problem) => Assert.Equal(problem, JobRules.Problem(Job(j => j.Kind = kind)));
 
     [Fact]
     public void Jede_Art_prueft_ihre_Angaben()

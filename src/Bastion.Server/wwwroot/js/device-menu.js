@@ -14,6 +14,7 @@
         autostart: 'M12 3v7M7.5 5.8a8 8 0 1 0 9 0', tasks: 'M12 7v5l3 3M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z',
         speed: 'M4.5 18a9 9 0 1 1 15 0M12 14l4-5M12 14h.01', scan: 'M12 12l6-6M4.9 4.9a10 10 0 1 0 14.2 0M8 8a5.7 5.7 0 1 0 8 0',
         power: 'M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0', restart: 'M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5', plan: 'M12 7v5l3 3M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z',
+        script: 'M8 7l-5 5 5 5M16 7l5 5-5 5M13.500 5l-3 14', workflows: 'M4 4h6v6H4zM14 14h6v6h-6zM7 10v4a3 3 0 0 0 3 3h4',
         edit: 'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4', open: 'M3 4h18v12H3zM8 20h8M12 16v4', tab: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
     };
     const show = window.bastionMenu, { item, sub } = show;
@@ -42,6 +43,7 @@
             has('rustdesk', () => item('rustdesk', P.rustdesk, 'RustDesk', lock('rustdesk'))),
             has('files', () => item('files', P.files, 'Datei-Explorer', lock('files', off))),
             has('shell', () => group(P.shell, 'Shell', shells.map(([v, l]) => item('shell:' + v, P.shell, l, lock('shell', off))))),
+            !net && has('script', () => item('script', P.script, 'Skript ausführen …', lock('shell', off))),
             !net && group(P.vpn, 'VPN, SSH und RDP', [way('ports') && item('connect:ssh', P.shell, 'SSH', lock('ssh', off)), way('ports') && item('connect:rdp', P.open, 'RDP', lock('rdp', off)),
                 way('vpn') && item('connect:device', P.vpn, 'VPN zum Gerät', lock('vpn', off)), way('vpnnet') && item('connect:network', P.net, 'VPN ins Agent-Netzwerk', lock('vpnnet', off))]),
             group(win ? P.events : P.autostart, win ? 'Windows ansehen' : 'Autostart und Aufgaben', [win && has('events', () => item('events', P.events, 'Ereignisanzeige', lock('events', off))),
@@ -52,6 +54,7 @@
         ].filter(Boolean).join(''));
         sections.push([
             !net && has('checks', () => item('checks', 'M4 12l5 5L20 6', 'Alle Checks ausführen', off)),
+            has('workflows', () => item('workflows', P.workflows, 'Workflows …')),
             has('maintenance', () => item('maint', P.maint, 'Wartungsmodus setzen …')),
             !net && group(P.power, 'Neustart & Strom', [way('restart') && item('power:restart', P.restart, 'Sofort neu starten …', off), way('schedule') && item('schedule', P.plan, 'Neustart planen …'), way('shutdown') && item('power:shutdown', P.power, 'Sofort herunterfahren …', off),
                 way('wake') && item('wake', P.wake, 'Aufwecken (Wake-on-LAN)', on ? 'disabled data-tip="Gerät ist bereits eingeschaltet"' : '')]),
@@ -94,6 +97,8 @@
         else if (act === 'autostart') bastionPopup.open(id, name, `/devices/${id}/autostart`, 'bastion-autostart-' + n, '1300x820', true);
         else if (act === 'tasks') bastionPopup.open(id, name, `/devices/${id}/tasks`, 'bastion-tasks-' + n, '1400x820', true);
         else if (act === 'checks') runChecks(id, name);
+        else if (act === 'script') window.bastionScripts.run(id, name);
+        else if (act === 'workflows') window.bastionWorkflows.device(id, name);
         else if (act === 'speedtest') location.href = `/devices/${id}?open=speedtest-dialog`;
         else if (act === 'scan') bastionPopup.open(id, name, `/devices/${id}/network`, 'bastion-scan-' + n, '1500x900');
         else if (act === 'tunnel') bastionPopup.open(id, name, `/devices/${id}/tunnel`, 'bastion-tunnel-' + n, '1400x900');

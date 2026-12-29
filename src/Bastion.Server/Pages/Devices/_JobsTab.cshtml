@@ -2,13 +2,14 @@
 @inherits TextView<TModel>
 @{
     string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
-    const string Bolt = "M13 2L4 14h7l-1 8 9-12h-7z", Screen = "M4 5h16v11H4zM9 20h6M12 16v4", Past = "M12 21a9 9 0 1 0-8.5-6M3 20v-5h5M12 8v5l3 2", Plus = "M12 5v14M5 12h14";
+    const string Bolt = "M13 2L4 14h7l-1 8 9-12h-7z", Screen = "M4 5h16v11H4zM9 20h6M12 16v4", Past = "M12 21a9 9 0 1 0-8.5-6M3 20v-5h5M12 8v5l3 2", Plus = "M12 5v14M5 12h14", Code = "M8 7l-5 5 5 5M16 7l5 5-5 5M13.500 5l-3 14", Play = "M7 4l12 8-12 8z";
 }
 <div class="jb-device" data-jd="@Model.Device.Id" data-name="@Model.Device.Hostname" data-fresh="off">
     @Html.AntiForgeryToken()
     <div class="jb-top">
         <label class="asg-switch"><input type="checkbox" role="switch" data-jd-off data-no-draft data-no-dirty /><span class="asg-switch-track"></span> Ausgeschaltete Jobs anzeigen</label>
         <span class="remote-spacer"></span>
+        @if (Model.CanWorkflows) { <button type="button" class="button secondary" data-workflows="@Model.Device.Id" data-name="@Model.Device.Hostname">@Html.Raw(Ico("M4 4h6v6H4zM14 14h6v6h-6zM7 10v4a3 3 0 0 0 3 3h4")) Workflows an diesem Gerät</button> }
         @if (Model.CanNewJob) { <a class="button" href="/devices/@Model.Device.Id?tab=jobs&amp;new=1" data-job-new data-jd-new>@Html.Raw(Ico(Plus)) Neuer Job</a> }
     </div>
     <section class="card block jb-card">
@@ -30,6 +31,15 @@
         <div class="table-scroll" data-no-fit><table class="devices dev-table pm-table acts-fixed" data-cols="device-job-runs" data-jd-table="runs">
             <thead><tr><th>Name</th><th>Status</th><th>Art</th><th>Geplant für</th><th>Fertig</th><th>Meldung</th><th class="ck-acts" data-filter="off"></th></tr></thead><tbody><tr><td class="empty-row" colspan="7">Lade …</td></tr></tbody></table></div>
     </section>
+    @if (Model.CanScripts)
+    {
+        <section class="card block jb-card" data-jd-scripts>
+            <div class="block-head"><h2 class="block-title"><span class="block-icon">@Html.Raw(Ico(Code))</span> Skripte von Hand</h2>@if (Model.CanRunScript) { <button type="button" class="button secondary small" data-script-run="@Model.Device.Id" data-name="@Model.Device.Hostname">@Html.Raw(Ico(Play)) Skript ausführen …</button> }</div>
+            <p class="muted fine mt-intro">Aus der Bibliothek gestartet, ohne Job. Auch Tests und Selbstheilungen stehen hier. Ein Klick zeigt die Ausgabe.</p>
+            <div class="table-scroll" data-no-fit><table class="devices dev-table pm-table" data-cols="device-script-runs" data-jd-table="scripts">
+                <thead><tr><th>Name</th><th>Status</th><th>Gestartet</th><th>Dauer</th><th>Von</th><th>Meldung</th></tr></thead><tbody><tr><td class="empty-row" colspan="6">Lade …</td></tr></tbody></table></div>
+        </section>
+    }
 </div>
 <script src="~/js/jobs.js" asp-append-version="true"></script>
 <script src="~/js/jobs-form.js" asp-append-version="true"></script>

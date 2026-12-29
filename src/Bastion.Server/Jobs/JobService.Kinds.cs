@@ -4,6 +4,7 @@ using Bastion.Server.Agents;
 using Bastion.Server.Chat;
 using Bastion.Server.Customers;
 using Bastion.Server.Data;
+using Bastion.Server.Library;
 using Bastion.Server.Notices;
 using Bastion.Server.Packages;
 using Bastion.Server.Remote;
@@ -49,6 +50,7 @@ public sealed partial class JobService
             await (job.Kind switch
             {
                 JobKinds.Cmd => CommandAsync(db, run, job, options, agent),
+                JobKinds.Script => ScriptAsync(scope, db, run, job, options, agent),
                 JobKinds.Power => PowerAsync(scope, db, run, job, options, agent),
                 JobKinds.Service => ServicesAsync(db, run, job, options),
                 JobKinds.Uninstall => UninstallAsync(scope, db, run, job, options, agent),
@@ -80,15 +82,18 @@ public sealed partial class JobService
 
     // ---------- CMD-Befehl ----------
 
+    /// <summary>Wer an einem Gerät das Terminal sperrt, will dort auch keine Befehle.</summary>
+    private async Task<bool> LockedAsync(BastionDbContext db, JobRunEntity run, AgentEntity agent)
+    {
+        if ((await remote.ResolveAsync(db, agent, CancellationToken.None)).Lock(RemoteFunctions.GroupOf(agent), RemoteFunctions.Shell) is not { } locked) return false;
+        await FinishAsync(db, run, JobRunEntity.Failed, $"Das Terminal ist für dieses Gerät gesperrt, deshalb laufen dort auch keine Befehle. {locked}", CancellationToken.None);
+        return true;
+    }
+
     private async Task CommandAsync(BastionDbContext db, JobRunEntity run, JobEntity job, JobOptions o, AgentEntity agent)
     {
         if (Commands.AiCommandService.Unable(agent) is { } unable) { await FinishAsync(db, run, JobRunEntity.Failed, unable, CancellationToken.None); return; }
-        // Wer an einem Gerät das Terminal sperrt, will dort auch keine Befehle.
-        if ((await remote.ResolveAsync(db, agent, CancellationToken.None)).Lock(RemoteFunctions.GroupOf(agent), RemoteFunctions.Shell) is { } locked)
-        {
-            await FinishAsync(db, run, JobRunEntity.Failed, $"Das Terminal ist für dieses Gerät gesperrt, deshalb laufen dort auch keine Befehle. {locked}", CancellationToken.None);
-            return;
-        }
+        if (await LockedAsync(db, run, agent)) return;
         var seconds = o.Seconds ?? 300;
         Set(run, new() { Phase = JobStep.Script, Since = time.GetUtcNow(), Until = time.GetUtcNow().AddSeconds(seconds).AddMinutes(5) });
         Note(run, job, $"Befehl an das Gerät geschickt, Höchstdauer {JobSettings.DelayText(seconds)}");
@@ -101,12 +106,49 @@ public sealed partial class JobService
         if (!answer.Ok) await RefusedAsync(db, run, job, answer.Message);
     }
 
+    /// <summary>Skript aus der Bibliothek, immer in der freigegebenen Fassung.</summary>
+    private async Task ScriptAsync(AsyncServiceScope scope, BastionDbContext db, JobRunEntity run, JobEntity job, JobOptions o, AgentEntity agent)
+    {
+        var script = scriptIndex.Find(o.ScriptId);
+        if (ScriptIndex.Unusable(script, check: false) is { } unusable) { await FinishAsync(db, run, JobRunEntity.Failed, unusable, CancellationToken.None); return; }
+        if (await LockedAsync(db, run, agent)) return;
+        var (prepared, problem) = await scope.ServiceProvider.GetRequiredService<ScriptLauncher>().PrepareAsync(ScriptUse.Of(script)!, agent, o.Values, CancellationToken.None);
+        if (prepared is null) { await FinishAsync(db, run, JobRunEntity.Failed, problem!, CancellationToken.None); return; }
+        var (now, seconds) = (time.GetUtcNow(), prepared.Use.Definition.Seconds);
+        Set(run, new() { Phase = JobStep.Script, Since = now, Until = now.AddSeconds(seconds).AddMinutes(5) });
+        Note(run, job, $"Skript „{prepared.Use.Name}“, Fassung {prepared.Use.Number}, an das Gerät geschickt, Höchstdauer {JobSettings.DelayText(seconds)}");
+        if (prepared.Shown.Count > 0) Note(run, job, "Eingaben: " + string.Join(", ", prepared.Shown.Select(v => $"{v.Key} = {ScriptResults.OneLine(v.Value)}")));
+        await db.SaveChangesAsync();
+        flights.Add(run.Id, new(prepared.Use, prepared.Secrets, now.AddSeconds(seconds).AddMinutes(30)), now);
+        prepared.Args["id"] = run.Id.ToString();
+        var answer = await actions.RunAsync(agent.Id, AgentActions.ScriptRun, prepared.Args, User(run), CancellationToken.None);
+        if (!answer.Ok) await RefusedAsync(db, run, job, answer.Message);
+    }
+
+    private async Task ScriptDoneAsync(BastionDbContext db, JobRunEntity run, JobEntity? job, Guid agent, ScriptResultDto result, CancellationToken ct)
+    {
+        var flight = flights.Take(run.Id);
+        // Nach einem Neustart des Servers ist nicht mehr bekannt, welche Fassung lief.
+        var definition = flight?.Use.Definition ?? (job is null ? null : scriptIndex.Find(JobRules.Options(job).ScriptId)?.Definition) ?? new();
+        result = ScriptLauncher.Clean(result, flight?.Secrets ?? []);
+        var outcome = ScriptResults.Read(definition, result);
+        (run.Output, run.Errors, run.Code) = (result.Output, result.Errors, result.ExitCode);
+        if (result.Program is { Length: > 0 } program) Note(run, job, $"Gelaufen mit {program}, {Seconds(result.Milliseconds)}, Rückgabewert {result.ExitCode?.ToString(CultureInfo.InvariantCulture) ?? "keiner"}");
+        if (string.IsNullOrWhiteSpace(result.Problem))
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            if (await scope.ServiceProvider.GetRequiredService<ScriptLauncher>().FillAsync(definition, outcome.Data, agent, flight?.Use.Name ?? job?.Name ?? "", ct) is { } trouble) Note(run, job, $"Rückgaben: {trouble}");
+        }
+        await FinishAsync(db, run, outcome.State switch { ScriptOutcome.Ok => JobRunEntity.Ok, ScriptOutcome.Warn => JobRunEntity.Warning, _ => JobRunEntity.Failed }, outcome.Message, ct);
+    }
+
     /// <summary>Der Agent meldet, was herauskam.</summary>
     /// <returns>false = das Skript gehört nicht zu einem Job.</returns>
     public async Task<bool> FinishScriptAsync(BastionDbContext db, Guid agent, ScriptResultDto result, CancellationToken ct)
     {
         if (await db.JobRuns.FirstOrDefaultAsync(r => r.Id == result.Id && r.AgentId == agent, ct) is not { } run) return false;
         if (run.State != JobRunEntity.Running) return true;
+        if (_book.Jobs.GetValueOrDefault(run.JobId) is var job && (job?.Kind == JobKinds.Script || flights.Has(run.Id))) { await ScriptDoneAsync(db, run, job, agent, result, ct); return true; }
         (run.Output, run.Errors, run.Code) = (result.Output ?? "", result.Errors ?? "", result.ExitCode);
         var ok = string.IsNullOrWhiteSpace(result.Problem) && result.ExitCode is 0;
         await FinishAsync(db, run, ok ? JobRunEntity.Ok : JobRunEntity.Failed,

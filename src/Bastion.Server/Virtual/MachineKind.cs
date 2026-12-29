@@ -22,6 +22,10 @@ public readonly record struct MachineKind(string? Kind)
     /// <summary>Oberbegriff, für Filter.</summary>
     public string? Group => Kind switch { null => null, VirtualKinds.None => PhysicalName, _ => IsContainer ? ContainerName : VirtualName };
 
+    /// <summary>Alle Arten zum Auswählen (ab 0.111.0).</summary>
+    public static IEnumerable<KeyValuePair<string, string>> Choices => new[] { VirtualKinds.None, VirtualKinds.Kvm, VirtualKinds.HyperV, VirtualKinds.VMware, VirtualKinds.VirtualBox, VirtualKinds.Xen, VirtualKinds.Parallels, VirtualKinds.Bhyve, VirtualKinds.Wsl,
+        VirtualKinds.Lxc, VirtualKinds.Docker, VirtualKinds.Podman, VirtualKinds.OpenVz, VirtualKinds.Nspawn }.Select(k => new KeyValuePair<string, string>(k, new MachineKind(k) is var m && k == VirtualKinds.None ? PhysicalName : m.Platform!));
+
     private string? Platform => Kind switch
     {
         VirtualKinds.Lxc => "LXC", VirtualKinds.Docker => "Docker", VirtualKinds.Podman => "Podman", VirtualKinds.OpenVz => "OpenVZ", VirtualKinds.Nspawn => "systemd-nspawn",

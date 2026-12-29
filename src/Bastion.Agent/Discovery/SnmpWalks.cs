@@ -62,9 +62,9 @@ public sealed class SnmpWalks(ILogger<SnmpWalks> logger)
             {
                 var ip = IPAddress.TryParse(order.Host, out var fixedIp) ? fixedIp : (await Dns.GetHostAddressesAsync(order.Host, AddressFamily.InterNetwork, stop.Token)).FirstOrDefault()
                     ?? throw new SnmpFailure("Der Name lässt sich im Netz des überwachenden Geräts nicht auflösen.");
-                var client = new SnmpClient(new(ip, order.Access.Port), order.Access);
+                var client = new SnmpClient(new(ip, order.Access.Port), order.Access, order.TimeoutMs, order.Retries);
                 var max = Math.Clamp(order.Max, 1, SnmpTypes.MaxCount);
-                await foreach (var value in client.WalkAsync(order.Vendor, stop.Token))
+                await foreach (var value in order.Roots is { Count: > 0 } roots ? client.WalkAsync(roots, stop.Token) : client.WalkAsync(order.Vendor, stop.Token))
                 {
                     if (count == max) { limited = true; break; }
                     count++;
@@ -72,7 +72,7 @@ public sealed class SnmpWalks(ILogger<SnmpWalks> logger)
                     if (part.Count >= PerPart || watch.Elapsed - sent > Every) await SendAsync(false);
                     if (!known) { logger.LogInformation("SNMP-Werte von {Host}: vom Server abgebrochen", order.Host); return; }
                 }
-                if (count == 0) error = "Das Gerät liefert keine Werte. Darf der Benutzer oder die Community alles lesen?";
+                if (count == 0 && order.Roots is not { Count: > 0 }) error = "Das Gerät liefert keine Werte. Darf der Benutzer oder die Community alles lesen?";
             }
             catch (SnmpFailure ex) { error = ex.Message; }
             catch (SocketException) { error = "Der Name lässt sich im Netz des überwachenden Geräts nicht auflösen."; }

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using System.Text.Json;
 using Bastion.Agent.Platform;
 using Bastion.Shared.Contracts;
 
@@ -8,10 +9,11 @@ namespace Bastion.Agent.Actions;
 /// <summary>
 /// Führt die Skripte der KI-Befehle aus (ab 0.93.0), als SYSTEM bzw. root und mit einer Höchstdauer. Der Auftrag ist sofort beantwortet, die Ausgabe folgt
 /// über <see cref="IAgentHubServer.ReportScript"/>, notfalls erst nach dem nächsten Verbinden. Der Text eines Skripts steht nie im Log.
+/// Skripte aus der Bibliothek (ab 0.106.0) bringen dazu ihre Eingaben mit, wählen die PowerShell und laufen auf Wunsch als angemeldeter Benutzer.
 /// </summary>
 public sealed class ScriptRunner(ILogger<ScriptRunner> logger)
 {
-    private const string Variable = "BASTION_SCRIPT";
+    private const string Variable = "BASTION_SCRIPT", ValuesVariable = "BASTION_VALUES";
     private const int MaxWaiting = 200;
     private readonly SemaphoreSlim _parallel = new(4), _sending = new(1);
     private readonly Queue<ScriptResultDto> _finished = [];
@@ -20,15 +22,19 @@ public sealed class ScriptRunner(ILogger<ScriptRunner> logger)
     public AgentActionResult Action(IReadOnlyDictionary<string, string> args)
     {
         if (!Guid.TryParse(args.GetValueOrDefault("id"), out var id) || args.GetValueOrDefault("script") is not { Length: > 0 } script) return new(false, "Der Auftrag ist unvollständig.");
-        if (script.Length > ScriptResultDto.MaxScript) return new(false, "Das Skript ist zu lang.");
+        var setup = ScriptSetupDto.Parse(args.GetValueOrDefault(ScriptSetupDto.Key));
+        if (setup is null && args.ContainsKey(ScriptSetupDto.Key)) return new(false, "Der Auftrag ist unvollständig.");
+        if (script.Length > (setup is null ? ScriptResultDto.MaxScript : ScriptSetupDto.MaxScript)) return new(false, "Das Skript ist zu lang.");
+        if (setup?.Values?.FirstOrDefault(v => !ScriptNames.Valid(v.Name)) is { } wrong) return new(false, $"Die Eingabe „{wrong.Name}“ hat einen Namen, der nicht geht.");
         var shell = args.GetValueOrDefault("shell") ?? "";
-        if (OperatingSystem.IsWindows() ? shell is not (ScriptShells.PowerShell or ScriptShells.Cmd) : shell != ScriptShells.Bash) return new(false, "Dieses Skript passt nicht zum Betriebssystem des Geräts.");
+        if (OperatingSystem.IsWindows() ? shell is not (ScriptShells.PowerShell or ScriptShells.Cmd) : shell != ScriptShells.Bash && !(shell == ScriptShells.PowerShell && setup?.Edition == ScriptSetupDto.Seven))
+            return new(false, "Dieses Skript passt nicht zum Betriebssystem des Geräts.");
         var limit = TimeSpan.FromSeconds(int.TryParse(args.GetValueOrDefault("limit"), out var s) ? Math.Clamp(s, 1, ScriptResultDto.MaxSeconds) : ScriptResultDto.DefaultSeconds);
         _ = Task.Run(async () =>
         {
             await _parallel.WaitAsync();
             ScriptResultDto result;
-            try { result = await RunAsync(id, shell, script, limit); }
+            try { result = await RunAsync(id, shell, script, limit, setup); }
             finally { _parallel.Release(); }
             logger.LogInformation("Skript {Id}: {State}", id, result.Problem ?? $"Code {result.ExitCode} nach {Spoken.Time(TimeSpan.FromMilliseconds(result.Milliseconds))}");
             lock (_finished)
@@ -66,25 +72,42 @@ public sealed class ScriptRunner(ILogger<ScriptRunner> logger)
         finally { _sending.Release(); }
     }
 
-    internal static async Task<ScriptResultDto> RunAsync(Guid id, string shell, string script, TimeSpan limit)
+    internal static async Task<ScriptResultDto> RunAsync(Guid id, string shell, string script, TimeSpan limit, ScriptSetupDto? setup = null)
     {
+        var secrets = ScriptMask.Secrets(setup);
         var clock = Stopwatch.StartNew();
         var (output, errors) = (new Head(ScriptResultDto.MaxOutput), new Head(ScriptResultDto.MaxErrors));
+        string? file = null, program = null;
         ScriptResultDto Result(int? code, string? problem, bool late = false)
         {
             var text = errors.Text;
             if (text.StartsWith("#< CLIXML", StringComparison.Ordinal)) text = PowerShellRunner.ErrorText(text);
-            return new(id, code, output.Text, text, problem, clock.ElapsedMilliseconds, late, output.Cut || errors.Cut);
+            return new(id, code, ScriptMask.Apply(output.Text, secrets), ScriptMask.Apply(text, secrets), problem is null ? null : ScriptMask.Apply(problem, secrets), clock.ElapsedMilliseconds, late, output.Cut || errors.Cut, program);
         }
-        string? file = null;
         Process? process = null;
+        IDisposable? own = null;
         try
         {
+            if (shell == ScriptShells.PowerShell) { if (Missing(setup, out program) is { } missing) return Result(null, missing); }
+            else program = shell == ScriptShells.Cmd ? Path.Combine(Environment.SystemDirectory, "cmd.exe") : File.Exists("/bin/bash") ? "/bin/bash" : "/bin/sh";
             if (shell == ScriptShells.Cmd) file = WriteBatch(id, script);
-            process = VerboseLog.Start(Command(shell, script, file)) ?? throw new InvalidOperationException("Das Skript ließ sich nicht starten.");
-            process.StandardInput.Close();
+            var command = Command(shell, program!, script, file, setup);
+            StreamReader said, wrong;
+            if (setup?.User == true)
+            {
+                if (!OperatingSystem.IsWindows()) return Result(null, "Als angemeldeter Benutzer läuft ein Skript mit diesem Agent nur unter Windows.");
+                if (InstallJobs.SessionFor(null) is not { } session) return Result(null, "Niemand ist angemeldet. Das Skript soll als angemeldeter Benutzer laufen.");
+                var started = UserScriptProcess.Start(command, session, file);
+                (own, process, said, wrong) = (started, started.Process, started.Output, started.Errors);
+            }
+            else
+            {
+                process = VerboseLog.Start(command) ?? throw new InvalidOperationException("Das Skript ließ sich nicht starten.");
+                process.StandardInput.Close();
+                (said, wrong) = (process.StandardOutput, process.StandardError);
+            }
             using var timeout = new CancellationTokenSource(limit);
-            var reading = Task.WhenAll(output.ReadAsync(process.StandardOutput), errors.ReadAsync(process.StandardError));
+            var reading = Task.WhenAll(output.ReadAsync(said), errors.ReadAsync(wrong));
             try { await process.WaitForExitAsync(timeout.Token).WaitAsync(timeout.Token); }
             catch (OperationCanceledException) when (!process.HasExited)
             {
@@ -101,6 +124,7 @@ public sealed class ScriptRunner(ILogger<ScriptRunner> logger)
         catch (Exception ex) { return Result(null, ex.Message); }
         finally
         {
+            own?.Dispose();
             process?.Dispose();
             if (file is not null) try { File.Delete(file); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
@@ -120,29 +144,69 @@ public sealed class ScriptRunner(ILogger<ScriptRunner> logger)
 
     internal static string Batch(string script) => "@echo off\r\n@chcp 65001>nul\r\n" + script.ReplaceLineEndings("\r\n") + "\r\n";
 
-    private static ProcessStartInfo Command(string shell, string script, string? file)
+    /// <summary>Sucht genau die PowerShell, die das Skript verlangt. Fehlt sie, startet nie still eine andere.</summary>
+    /// <returns>null = gefunden, sonst was fehlt und was hilft.</returns>
+    internal static string? Missing(ScriptSetupDto? setup, out string? program)
+    {
+        var (seven, narrow) = (setup?.Edition == ScriptSetupDto.Seven, setup?.Bits == 32);
+        program = null;
+        if (!OperatingSystem.IsWindows())
+        {
+            if (!seven || narrow) return "Diese PowerShell gibt es nur unter Windows. Stell das Skript auf PowerShell 7 in 64 Bit um.";
+            return (program = Channels.ShellChannel.FindSystemPwsh()) is not null ? null : "PowerShell 7 ist auf diesem Gerät nicht installiert. Installiere sie dort (Paket „powershell“) und starte das Skript noch einmal.";
+        }
+        if (setup is null)
+        {
+            program = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+            return null;
+        }
+        if (!narrow && !Environment.Is64BitOperatingSystem) return "Dieses Windows ist eine 32-Bit-Version. Stell das Skript auf 32 Bit um.";
+        if (!seven)
+        {
+            // Ein 32-Bit-Programm sieht unter „System32“ die 32-Bit-Fassung, die andere erreicht es nur über „Sysnative“.
+            var folder = !Environment.Is64BitOperatingSystem ? Environment.SystemDirectory
+                : narrow ? Environment.GetFolderPath(Environment.SpecialFolder.SystemX86)
+                : Environment.Is64BitProcess ? Environment.SystemDirectory : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Sysnative");
+            program = Path.Combine(folder, "WindowsPowerShell", "v1.0", "powershell.exe");
+            if (File.Exists(program)) return null;
+            program = null;
+            return $"Windows PowerShell 5.1 ({(narrow ? "32" : "64")} Bit) fehlt auf diesem Gerät. {(narrow ? "Stell das Skript auf 64 Bit um. Auf Windows Server ohne Oberfläche gibt es 32 Bit nur mit dem Feature „WoW64-Unterstützung“." : "Prüfe unter „Windows-Features“, ob PowerShell eingeschaltet ist.")}";
+        }
+        var programs = Environment.GetEnvironmentVariable(narrow ? "ProgramFiles(x86)" : "ProgramW6432") ?? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        program = new[] { "7", "7-preview" }.Select(v => Path.Combine(programs, "PowerShell", v, "pwsh.exe")).FirstOrDefault(File.Exists);
+        // Die mitgebrachte PowerShell 7 des Agents hat dieselben Bit wie der Agent.
+        if (program is null && Environment.Is64BitProcess != narrow) program = Updates.AgentToolPaths.Find("pwsh", "pwsh.exe");
+        if (program is not null) return null;
+        return narrow ? "PowerShell 7 in 32 Bit ist auf diesem Gerät nicht installiert. Installiere dort das Paket „PowerShell 7 x86“ von Microsoft oder stell das Skript auf 64 Bit um."
+            : "PowerShell 7 ist auf diesem Gerät nicht installiert. Installiere sie dort, zum Beispiel über WinGet mit „Microsoft.PowerShell“, oder stell das Skript auf Windows PowerShell 5.1 um.";
+    }
+
+    private static ProcessStartInfo Command(string shell, string program, string script, string? file, ScriptSetupDto? setup)
     {
         var windows = OperatingSystem.IsWindows();
-        var psi = new ProcessStartInfo(shell switch
-        {
-            ScriptShells.PowerShell => Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"),
-            ScriptShells.Cmd => Path.Combine(Environment.SystemDirectory, "cmd.exe"),
-            _ => File.Exists("/bin/bash") ? "/bin/bash" : "/bin/sh",
-        })
+        var psi = new ProcessStartInfo(program)
         {
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true,
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8, WorkingDirectory = windows ? Environment.SystemDirectory : "/",
         };
         string[] arguments;
+        // Der Dienst startet mit einem kurzen Suchpfad, auf dem Mac ohne Homebrew.
+        if (!windows) psi.Environment["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/homebrew/bin";
+        // Eingaben stehen nie in der Befehlszeile, die sieht jeder am Gerät.
+        if (shell != ScriptShells.PowerShell) foreach (var v in setup?.Values ?? []) psi.Environment[v.Name] = v.Value;
         if (shell == ScriptShells.Cmd) arguments = ["/d", "/c", file!];
         else
         {
-            psi.Environment[Variable] = script.ReplaceLineEndings("\n");
-            arguments = windows
-                ? ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-OutputFormat", "Text", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(PowerShellStart))]
-                : ["-c", $"s=${Variable}; unset {Variable}; eval \"$s\""];
-            // Der Dienst startet mit einem kurzen Suchpfad, auf dem Mac ohne Homebrew.
-            if (!windows) psi.Environment["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/homebrew/bin";
+            var parts = ScriptSetupDto.Parts(script.ReplaceLineEndings("\n")).ToList();
+            string Name(int n) => n == 0 ? Variable : $"{Variable}_{n}";
+            for (var n = 0; n < parts.Count; n++) psi.Environment[Name(n)] = parts[n];
+            if (shell == ScriptShells.PowerShell && setup is not null)
+                // Base64, weil PowerShell 7 aus JSON sonst von selbst Datumswerte macht.
+                psi.Environment[ValuesVariable] = JsonSerializer.Serialize((setup.Values ?? []).Select(v => new { n = v.Name, t = v.Type, v = Convert.ToBase64String(Encoding.UTF8.GetBytes(v.Value)) }));
+            var names = Enumerable.Range(0, parts.Count).Select(Name).ToList();
+            arguments = shell == ScriptShells.PowerShell
+                ? ["-NoLogo", "-NoProfile", "-NonInteractive", .. windows ? ["-ExecutionPolicy", "Bypass"] : (string[])[], "-OutputFormat", "Text", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(setup is null ? PowerShellStart : LibraryStart))]
+                : ["-c", $"s={string.Concat(names.Select(n => $"${{{n}}}"))}; unset {string.Join(' ', names)}; eval \"$s\""];
         }
         foreach (var a in arguments) psi.ArgumentList.Add(a);
         return psi;
@@ -155,6 +219,31 @@ public sealed class ScriptRunner(ILogger<ScriptRunner> logger)
         Remove-Variable b -ErrorAction SilentlyContinue; $global:LASTEXITCODE=0
         $s=[scriptblock]::Create($env:{{Variable}}); Remove-Item env:{{Variable}}
         . $s
+        exit $LASTEXITCODE
+        """;
+
+    /// <summary>
+    /// Skripte aus der Bibliothek: Eingaben, die im param-Block stehen, kommen als Parameter an, die übrigen als Variable mit demselben Namen. Kennwörter werden zu SecureString, wenn das Skript einen erwartet.
+    /// </summary>
+    internal const string LibraryStart = """
+        $ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8
+        try { $bastionB=$Host.UI.RawUI.BufferSize; $bastionB.Width=240; $Host.UI.RawUI.BufferSize=$bastionB } catch { }
+        $global:LASTEXITCODE=0
+        $bastionS=$env:BASTION_SCRIPT; Remove-Item env:BASTION_SCRIPT
+        for ($bastionN=1; $true; $bastionN++) { $bastionE='BASTION_SCRIPT_'+$bastionN; $bastionT=[Environment]::GetEnvironmentVariable($bastionE); if ($null -eq $bastionT) { break }; $bastionS+=$bastionT; [Environment]::SetEnvironmentVariable($bastionE,$null) }
+        $bastionV=ConvertFrom-Json $env:BASTION_VALUES; Remove-Item env:BASTION_VALUES
+        $bastionS=[scriptblock]::Create($bastionS); $bastionP=@{}; $bastionK=@{}
+        if ($bastionS.Ast.ParamBlock) { foreach ($bastionE in $bastionS.Ast.ParamBlock.Parameters) { $bastionK[$bastionE.Name.VariablePath.UserPath]=$bastionE.StaticType } }
+        foreach ($bastionE in $bastionV) {
+          $bastionT=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($bastionE.v))
+          if ($bastionE.t -eq 'number') { $bastionT=[double]::Parse($bastionT,[Globalization.CultureInfo]::InvariantCulture); if ([Math]::Abs($bastionT) -lt 1e15 -and $bastionT -eq [Math]::Floor($bastionT)) { $bastionT=[long]$bastionT } }
+          elseif ($bastionE.t -eq 'bool') { $bastionT=$bastionT -eq 'true' }
+          elseif ($bastionE.t -eq 'date') { $bastionT=[datetime]::Parse($bastionT,[Globalization.CultureInfo]::InvariantCulture) }
+          elseif ($bastionE.t -eq 'password' -and $bastionK[$bastionE.n] -eq [Security.SecureString]) { $bastionB=New-Object Security.SecureString; foreach ($bastionC in $bastionT.ToCharArray()) { $bastionB.AppendChar($bastionC) }; $bastionT=$bastionB }
+          if ($bastionK.ContainsKey($bastionE.n)) { $bastionP[$bastionE.n]=$bastionT } else { Set-Variable -Name $bastionE.n -Value $bastionT }
+        }
+        Remove-Variable bastionB,bastionC,bastionE,bastionK,bastionN,bastionT,bastionV -ErrorAction SilentlyContinue
+        . $bastionS @bastionP
         exit $LASTEXITCODE
         """;
 

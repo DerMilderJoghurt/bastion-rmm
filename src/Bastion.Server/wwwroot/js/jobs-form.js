@@ -101,6 +101,10 @@
                 read: () => ({ script: script.value, seconds: seconds.value }),
             };
         },
+        script(o, c, change) {
+            const part = window.bastionScripts.chooser('job', { script: o.scriptId, values: o.values ?? {} }, change);
+            return { box: group('Skript aus der Bibliothek', part.box), missing: () => part.problem() ?? '', read: () => { const { script, values } = part.read(); return { scriptId: script, values }; } };
+        },
         power(o) {
             const op = segment([['restart', 'Neu starten'], ['shutdown', 'Herunterfahren']], o.op ?? 'restart', 'Was tun');
             const users = radios([['ask', 'Fragen', 'Dasselbe Fenster wie bei den Windows-Updates, mit Verschieben. Danach geht es ohne weitere Frage los.'], ['warn', 'Nur vorwarnen', 'Der Benutzer sieht eine Meldung, verschieben kann er nicht.'], ['skip', 'Überspringen, solange jemand angemeldet ist', 'Der Job läuft dann erst beim nächsten Termin.']], o.users ?? 'ask');
@@ -236,11 +240,11 @@
 
     // ---------- Das ganze Formular ----------
     window.bastionJobForm = (job, c, { device, change } = {}) => {
-        const v = job ?? { enabled: true, name: '', description: '', kind: c.kinds.find(k => k.allowed && !k.soon)?.key, options: {}, assignments: [], devices: device ? [device.id] : [], plan: { schedule: device ? 'once' : 'timed', repeat: 'weekly', days: 64 }, alarm: c.defaults.alarm, retry: 0 };
+        const v = job ?? { enabled: true, name: '', description: '', kind: c.kinds.find(k => k.allowed)?.key, options: {}, assignments: [], devices: device ? [device.id] : [], plan: { schedule: device ? 'once' : 'timed', repeat: 'weekly', days: 64 }, alarm: c.defaults.alarm, retry: 0 };
         const on = J.swatch(v.enabled, () => true, 'Job aktiv'), name = input(v.name, { max: 100 }), about = input(v.description, { max: 1000 });
         name.required = true; name.translate = about.translate = false;
         const kind = select(c.kinds.map(k => [k.key, k.label]), v.kind);
-        for (const o of kind.options) { const k = c.kinds.find(x => x.key === o.value); if (k.soon) { o.disabled = true; o.text = `${bastionSay(k.label)} (${bastionSay('folgt')})`; o.dataset.soon = ''; } else if (!k.allowed) { o.disabled = true; o.text = `${bastionSay(k.label)} (${bastionSay('dafür fehlt das Recht')})`; } }
+        for (const o of kind.options) { const k = c.kinds.find(x => x.key === o.value); if (!k.allowed) { o.disabled = true; o.text = `${bastionSay(k.label)} (${bastionSay('dafür fehlt das Recht')})`; } }
         const parts = new Map(), slot = el('div', 'jb-slot'), error = J.errorLine();
         const part = () => { const k = kind.value; if (!parts.has(k)) parts.set(k, Kinds[k](k === v.kind ? v.options ?? {} : {}, c, touched, device)); return parts.get(k); };
 
@@ -299,7 +303,7 @@
         let seen = '';
         function touched() {
             sync(); J.say(error, ''); change?.();
-            const { name: _, description: __, enabled: ___, alarm: ____, retry: _____, ...rest } = read(), now = JSON.stringify({ k: rest.kind, s: rest.options.source, a: rest.assignments, d: rest.devices, p: rest.plan });
+            const { name: _, description: __, enabled: ___, alarm: ____, retry: _____, ...rest } = read(), now = JSON.stringify({ k: rest.kind, s: rest.options.source ?? rest.options.scriptId, a: rest.assignments, d: rest.devices, p: rest.plan });
             if (now === seen) return;
             seen = now; clearTimeout(timer); timer = setTimeout(preview, 400);
         }

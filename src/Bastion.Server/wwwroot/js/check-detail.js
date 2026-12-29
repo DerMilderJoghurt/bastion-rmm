@@ -28,23 +28,25 @@
         return el('div', 'ckl', ...groups, parts.cut && el('p', 'muted fine ckl-cut', 'Hier fehlt etwas: Der Agent auf dem messenden Gerät ist noch zu alt für die ganze Liste. Nach seinem Update ist sie vollständig.'));
     }
     const Words = { ok: 'OK', warn: 'Warnung', bad: 'Kritisch', skip: 'Ausgelassen', info: '' };
-    const plain = d => !d ? '' : d.parts ? d.parts.groups.map(g => [g.title, ...g.rows.map(r => '  ' + [Words[r.status] && `[${bastionSay(Words[r.status])}]`, r.text ? `${r.label}: ${r.text}` : r.label, r.state && `(${r.state})`, r.hint && `· ${r.hint}`].filter(Boolean).join(' '))].join('\n')).join('\n\n') : d.detail || '';
-    const whole = d => d.parts ? list(d.parts) : el('pre', 'ck-message-text', d.detail);
-    const any = d => d?.ok && (d.parts || d.detail);
+    /** Lauf eines Skripts (ab 0.111.0): Rückgabewert, gestaltetes Ergebnis, übergebene Werte und die Ausgabe im Original. */
+    const played = run => { const box = el('div', 'lb lb-run'); window.bastionScripts.paint(box, run); return box; };
+    const plain = d => !d ? '' : d.run ? [d.run.output, d.run.errors].filter(Boolean).join('\n\n') : d.parts ? d.parts.groups.map(g => [g.title, ...g.rows.map(r => '  ' + [Words[r.status] && `[${bastionSay(Words[r.status])}]`, r.text ? `${r.label}: ${r.text}` : r.label, r.state && `(${r.state})`, r.hint && `· ${r.hint}`].filter(Boolean).join(' '))].join('\n')).join('\n\n') : d.detail || '';
+    const whole = d => d.run ? played(d.run) : d.parts ? list(d.parts) : el('pre', 'ck-message-text', d.detail);
+    const any = d => d?.ok && (d.run || d.parts || d.detail);
     /** Fenster mit dem ganzen Text einer Messung. details(at) holt ihre Einzelheiten, wenn m.more sagt, dass es welche gibt. */
     function message(m, details) {
         let more = null;
         const place = el('div', 'ck-message-more', el('span', 'muted', 'Lade …')); place.hidden = !m.more || !details;
         const d = C.dialog('ck-message', C.head('Meldung', () => d.close()), el('div', 'ck-message-top', badge(m.status), el('span', 'muted', when(m.at)), ...tags(m)), el('p', 'ck-message-main', m.message || '–'), place,
             el('div', 'modal-actions', button('Kopieren', 'secondary', () => copy([m.message, plain(more)].filter(Boolean).join('\n\n'))), button('Schließen', '', () => d.close())));
-        if (!place.hidden) details(m.at).then(r => { more = r; if (any(r)) place.replaceChildren(whole(r)); else place.hidden = true; d.classList.toggle('wide', !!r.parts); });
+        if (!place.hidden) details(m.at).then(r => { more = r; if (any(r)) place.replaceChildren(whole(r)); else place.hidden = true; d.classList.toggle('wide', !!(r.parts || r.run)); });
         return d;
     }
 
     function tags(m) {
         const late = m.late && el('span', 'badge outline', 'Spät geliefert');
         if (late) late.dataset.tip = 'Kam erst lange nach der Messung bei Bastion an, zum Beispiel weil das Gerät keine Verbindung hatte. Solche Ergebnisse öffnen keinen Alarm.';
-        return [m.manual && el('span', 'badge outline', 'Von Hand'), late];
+        return [m.manual && el('span', 'badge outline', 'Von Hand'), late, m.heal && el('span', 'badge info', 'Selbstheilung gestartet'), m.healed && el('span', 'badge ok', 'Selbst geheilt')];
     }
 
     /** Runde Zahl für die Achse, die mindestens max erreicht. */
@@ -140,20 +142,25 @@
         const legendOf = lines => el('span', 'cd-legend', ...lines.map((l, i) => { const x = el('span', null, el('i'), l.label); x.firstChild.style.background = Colors[i]; return x; }));
         const others = (view.more || []).map(c => ({ ...c, def: s.values.find(v => v.key === c.lines[0].value) || {}, plot: el('div', 'cd-plot') }));
         const plot = el('div', 'cd-plot'), bars = el('div', 'cd-bars'), counted = el('span', 'muted fine'), legend = legendOf(view.lines);
-        const table = el('table', 'devices cd-table', el('thead', null, el('tr', null, el('th', null, 'Zeitpunkt'), el('th', null, 'Status'), el('th', 'num', `${main.label}${unit ? ` (${unit})` : ''}`), el('th', null, 'Meldung'), el('th', 'num', 'Dauer (ms)')))), body = el('tbody'), scroll = el('div', 'table-scroll', table);
-        table.dataset.cols = 'check-results'; table.append(body);
+        // SNMP-Vorlagen: Welche Werte es gibt, steht erst im Verlauf. Je Einheit ein Diagramm, höchstens vier Linien darin.
+        const seriesBox = el('div', 'cd-series'); seriesBox.hidden = true; let drawn = [], drawnFor = '';
+        const script = s.id === 'script', notices = el('section', 'card cd-box cd-alarms'); notices.hidden = true;
+        const table = el('table', 'devices cd-table', el('thead', null, el('tr', null, el('th', null, 'Zeitpunkt'), el('th', null, 'Status'), el('th', 'num', script ? 'Exit-Code' : `${main.label}${unit ? ` (${unit})` : ''}`), el('th', null, 'Meldung'), el('th', 'num', script ? 'Dauer (s)' : 'Dauer (ms)')))), body = el('tbody'), scroll = el('div', 'table-scroll', table);
+        table.dataset.cols = script ? 'check-results-script' : 'check-results'; table.append(body);
         const tableBox = el('section', 'card', scroll), more = el('p', 'muted fine cd-more');
         const visit = o.href && el('a', 'button secondary small', icon('M3 5h18v11H3zM9 20h6M12 16v4'), ' Zum Gerät');
         if (visit) visit.href = o.href;
         inside.hidden = true;
-        const plotTitle = el('h3', null, view.title), d = C.dialog('cd', el('div', 'modal-head cd-head', C.sensorIcon(s, true), el('div', 'cd-title', title, sub), el('span', 'remote-spacer'), on, visit, o.canEdit && may('run') && run, o.canEdit && may('change') && iconButton(Icons.edit, 'Bearbeiten', () => o.edit()), o.canEdit && may('delete') && iconButton(Icons.trash, 'Löschen', () => o.remove(), 'danger'), iconButton(Icons.close, 'Schließen', () => d.close())),
-            el('div', 'cd-body', notes, now, pinned, inside, el('div', 'cd-range', chips, custom), tiles, el('section', 'card cd-box', el('div', 'cd-box-head', plotTitle, legend), plot), ...others.map(c => el('section', 'card cd-box', el('div', 'cd-box-head', el('h3', null, c.title), legendOf(c.lines)), c.plot)), el('section', 'card cd-box', el('div', 'cd-box-head', el('h3', null, 'Status-Verlauf'), counted), bars), tableBox, more));
+        const source = script && window.bastionMay('library.view') && row.edit.settings.script && el('a', 'button secondary small', icon(window.bastionScripts.Icons.code), ' Skript ansehen');
+        if (source) source.href = `/library?open=${row.edit.settings.script}`;
+        const plotTitle = el('h3', null, view.title), mainBox = el('section', 'card cd-box', el('div', 'cd-box-head', plotTitle, legend), plot), d = C.dialog('cd', el('div', 'modal-head cd-head', C.sensorIcon(s, true), el('div', 'cd-title', title, sub), el('span', 'remote-spacer'), on, visit, source, o.canEdit && may('run') && run, o.canEdit && may('change') && iconButton(Icons.edit, 'Bearbeiten', () => o.edit()), o.canEdit && may('delete') && iconButton(Icons.trash, 'Löschen', () => o.remove(), 'danger'), iconButton(Icons.close, 'Schließen', () => d.close())),
+            el('div', 'cd-body', notes, now, pinned, inside, el('div', 'cd-range', chips, custom), tiles, mainBox, seriesBox, ...others.map(c => el('section', 'card cd-box', el('div', 'cd-box-head', el('h3', null, c.title), legendOf(c.lines)), c.plot)), el('section', 'card cd-box', el('div', 'cd-box-head', el('h3', null, 'Status-Verlauf'), counted), bars), notices, tableBox, more));
         if (!o.canEdit || !may('switch')) box.disabled = true;
 
         const line = m => {
             const text = el('button', 'cd-text', m.message || '–'); text.type = 'button'; text.dataset.tip = text.dataset.menu = 'Ganze Meldung anzeigen'; text.addEventListener('click', () => message(m, details));
-            const value = m.values[main.key];
-            return el('tr', null, el('td', 'nowrap', when(m.at)), el('td', null, badge(m.status)), el('td', 'num', value == null ? el('span', 'muted', '–') : number(value, main.decimals)), el('td', null, text, ...tags(m)), el('td', 'num', number(m.duration)));
+            const value = script ? data?.script?.codes[m.at] : m.values[main.key];
+            return el('tr', null, el('td', 'nowrap', when(m.at)), el('td', null, badge(m.status)), el('td', 'num', value == null ? el('span', 'muted', '–') : number(value, script ? 0 : main.decimals)), el('td', null, text, ...tags(m)), el('td', 'num', script ? number(m.duration / 1000, 1) : number(m.duration)));
         };
         const filter = window.bastionFilter.attach(table, { url: false, items: () => data?.rows || [], row: line, change: () => { foot.reset(); rows(); } });
         const foot = window.bastionPaging.footerAfter(scroll, 'check-results', () => rows());
@@ -198,7 +205,7 @@
             box.disabled = !o.canEdit || !may('switch') || row.locked;
             const text = el('button', 'cd-text', row.message || (row.status === 'pending' ? 'Noch nicht gemessen' : '–')); text.type = 'button'; text.disabled = !row.message;
             text.addEventListener('click', () => message({ status: row.measured, at: row.at, message: row.message, more: !!row.at }, async () => newest ?? details(row.at)));
-            now.replaceChildren(el('div', null, el('strong', null, row.name), el('span', 'muted fine', s.title, ' · ', row.live ? el('span', 'ck-live', 'Live') : row.every), text), el('div', 'cd-now-right', C.state(row), row.at ? el('span', 'muted fine', when(row.at)) : null, row.since && row.status !== 'ok' && row.status !== 'off' ? el('span', 'muted fine', `seit ${when(row.since, false)}`) : null));
+            now.replaceChildren(el('div', null, el('strong', null, row.name), el('span', 'muted fine', s.title, ' · ', row.live ? el('span', 'ck-live', 'Live') : row.every, ...(row.package ? [' · ', el('span', null, `Paket „${row.package.name}“`)] : [])), text), el('div', 'cd-now-right', C.state(row), row.at ? el('span', 'muted fine', when(row.at)) : null, row.since && row.status !== 'ok' && row.status !== 'off' ? el('span', 'muted fine', `seit ${when(row.since, false)}`) : null));
             const hints = [row.problem, row.streak > 0 && row.status === 'ok' && row.enabled ? `Die letzte Messung war nicht in Ordnung. Der Status ändert sich erst nach ${row.edit.confirm} Messungen in Folge, bisher ${row.streak}.` : null, row.stale ? 'Seit mehreren Intervallen ist keine Messung angekommen.' : null].filter(Boolean);
             notes.replaceChildren(...[certificate(row.certificate)].filter(Boolean), ...hints.map(t => el('div', 'notice warn-box', t)));
             known(row.certificate);
@@ -230,12 +237,25 @@
                 return el('div', 'card', el('small', null, t.label), el('b', null, n == null ? '–' : `${number(n, Math.abs(n) >= 100 ? 0 : def.unit === '%' && n % 1 ? 1 : def.decimals)}\u00a0${def.unit || ''}`));
             }));
         }
+        function seriesOf(points) {
+            const known = (data.series ?? []).filter(x => points.some(p => p.values[x.key] != null)), key = JSON.stringify(known);
+            if (key === drawnFor) return drawn;
+            drawnFor = key; drawn = [];
+            for (const unit of new Set(known.map(x => x.unit))) {
+                const lines = known.filter(x => x.unit === unit).map(x => ({ value: x.key, label: x.label }));
+                for (let i = 0; i < lines.length; i += Colors.length) { const some = lines.slice(i, i + Colors.length); drawn.push({ unit, lines: some, title: some.length === 1 ? some[0].label : unit ? `${bastionSay('Werte in')} ${unit}` : bastionSay('Werte'), plot: el('div', 'cd-plot') }); }
+            }
+            seriesBox.hidden = !drawn.length; mainBox.hidden = drawn.length > 0;
+            seriesBox.replaceChildren(...drawn.map(c => { const h = el('h3', null, c.title), l = legendOf(c.lines); h.translate = l.translate = false; return el('section', 'card cd-box', el('div', 'cd-box-head', h, l), c.plot); }));
+            return drawn;
+        }
         function plots() {
             if (!data || !d.open) return;
             const points = data.points || [...data.rows].reverse();
             const limitsOf = (lines, unit) => s.limits.filter(l => lines.some(x => x.value === l.value) && row.edit.limits[l.key] != null).map(l => ({ at: row.edit.limits[l.key], level: l.level, label: `${bastionSay(l.level === 'error' ? 'Kritisch ab' : 'Warnung ab')} ${number(row.edit.limits[l.key])} ${unit}` }));
             chart(plot, { points, from: data.from, to: data.to, lines: view.lines, limits: limitsOf(view.lines, unit), unit, digits: main.decimals, interval: range < 0 ? s.live : row.interval, title: view.title });
             for (const c of others) chart(c.plot, { points, from: data.from, to: data.to, lines: c.lines, limits: limitsOf(c.lines, c.def.unit || ''), unit: c.def.unit || '', digits: c.def.decimals, interval: range < 0 ? s.live : row.interval, title: c.title });
+            for (const c of seriesOf(points)) chart(c.plot, { points, from: data.from, to: data.to, lines: c.lines, limits: [], unit: c.unit, digits: 1, interval: range < 0 ? s.live : row.interval, title: c.title });
             strip(bars, points, m => message(m, details));
             counted.textContent = data.total === 1 ? '1 Messung' : `${number(data.total)} Messungen`;
         }
@@ -243,14 +263,34 @@
             const mine = ++shown, r = await C.get(o.url(picked?.[0], picked?.[1], range));
             if (mine !== shown || !d.open) return;
             if (!r.ok) { window.bastionToast(r.message, 'error'); return; }
-            data = r; filter.refresh();
+            data = r; if (script) scripted(); filter.refresh();
             numbers(); plots(); rows();
             more.textContent = data.total > data.rows.length ? `Die Tabelle zeigt die neuesten ${number(data.rows.length)} Messungen, Diagramm und Kennzahlen alle.` : '';
             more.hidden = !more.textContent;
         }
+        /** Bei Skripten: welcher Messung eine Selbstheilung folgte, welche danach wieder gut war, und die Vermerke zum Alarm. */
+        function scripted() {
+            const all = [...data.rows].reverse(), x = data.script ?? { codes: {}, heals: [], alarms: [] };
+            for (const m of all) m.more = true;
+            for (const h of x.heals) {
+                const before = all.findLast(m => m.at <= h.started + 5000), after = all.find(m => m.at > (h.finished ?? h.started));
+                if (before && before.status !== 'ok') before.heal = true;
+                if (after?.status === 'ok') after.healed = true;
+            }
+            const lines = [
+                ...x.alarms.flatMap(a => [{ at: a.from, badge: C.badge(a.status), text: 'Alarm ausgelöst' }, a.handled && { at: a.handled, badge: el('span', 'badge info', a.snooze ? 'Zurückgestellt' : 'Bestätigt'), text: a.by ? `von ${a.by}` : '', note: a.note }, a.to && { at: a.to, badge: C.badge('ok'), text: 'Alarm vorbei' }]),
+                ...x.heals.map(h => ({ at: h.started, badge: el('span', 'badge ' + (h.state === 'ok' ? 'info' : h.state === 'running' ? 'outline' : 'warn'), 'Selbstheilung'), run: h })),
+            ].filter(Boolean).sort((a, b) => b.at - a.at).slice(0, 30);
+            notices.hidden = !lines.length;
+            notices.replaceChildren(el('div', 'cd-box-head', el('h3', null, 'Vermerke')), el('div', 'cd-notices', ...lines.flatMap(l => {
+                const open = l.run && button(l.run.name, 'link-button', () => window.bastionScripts.show(l.run.id, l.run.name)); if (open) { open.className = 'link-button'; open.translate = false; }
+                const mine = l.note && el('span', 'muted', `„${l.note}“`), said = l.run && (l.run.message || l.run.summary); if (mine) mine.translate = false;
+                return [el('span', 'muted nowrap', when(l.at)), l.badge, el('div', null, l.text, open, mine && ' ', mine, said && el('small', 'muted', ` ${said}`))];
+            })));
+        }
         let width = 0, wait = 0;
-        const watch = new ResizeObserver(() => { if (Math.abs(plot.clientWidth - width) < 2) return; width = plot.clientWidth; clearTimeout(wait); wait = setTimeout(plots, 60); });
-        watch.observe(plot);
+        const watch = new ResizeObserver(() => { const now = table.clientWidth; if (Math.abs(now - width) < 2) return; width = now; clearTimeout(wait); wait = setTimeout(plots, 60); });
+        watch.observe(plot); watch.observe(table);
         d.addEventListener('close', () => { watch.disconnect(); o.closed(); });
         if (row.live) range = -1; else if (range < 0) range = 24;
         draw(); rows(); load(); look();

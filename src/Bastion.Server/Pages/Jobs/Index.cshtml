@@ -14,6 +14,7 @@
 }
 @Html.AntiForgeryToken()
 <div class="page-head pm-page-head jb-page-head"><span class="asg-icon">@Html.Raw(Ico(Bolt))</span><h1>Jobs</h1><span class="remote-spacer"></span>
+    <partial name="_FromCommunity" model='"job"' />
     @if (Model.CanSettings) { <a data-need="@Bastion.Server.Users.Permissions.SettingsJobsView" class="button secondary" href="/settings/jobs">@Html.Raw(Ico(Gear)) Einstellungen</a> }
     @if (Model.CanManage) { <a class="button" href="/jobs?new=1" data-jb-new>@Html.Raw(Ico(Plus)) Neuer Job</a> }
 </div>

@@ -35,6 +35,7 @@ const (
 	partVpn      = "vpn"
 	partChat     = "chat"
 	partKiosk    = "kiosk"
+	partActions  = "actions"
 )
 
 type (
@@ -243,6 +244,10 @@ func handle(ctx context.Context, r request, c caller) any {
 		return kiosk(c)
 	case "kioskstart":
 		return startKiosk(c, r.Id, r.Text)
+	case "actions":
+		return actions()
+	case "actionstart":
+		return startAction(c, r.Id, r.Text)
 	case "endremote":
 		return Visitors.end(ctx, r.Id, c, shows(partRemote))
 	// Frage und Meldung zur Fernwartung gibt es unabhängig vom Agent-Fenster.
@@ -300,7 +305,7 @@ func state(ctx context.Context, c caller) windowState {
 	r := rule()
 	sections := []string{}
 	for _, s := range r.Sections {
-		if s == partVpn && !own.linked(c.account) || s == partKiosk && !tools.AtLeast(tools.Version(tools.Connect), 1, 19, 0) {
+		if s == partVpn && !own.linked(c.account) || s == partKiosk && !tools.AtLeast(tools.Version(tools.Connect), 1, 19, 0) || s == partActions && !tools.AtLeast(tools.Version(tools.Connect), 1, 22, 0) {
 			continue
 		}
 		sections = append(sections, s)

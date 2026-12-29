@@ -23,6 +23,8 @@ public sealed class FilterNode
     public string? Key { get; set; }
     /// <summary>Nur in Gruppen mit „mix“ (ab 0.70.2): „and“ oder „or“ zum Eintrag davor. UND bindet stärker, „a und b oder c“ heißt „(a und b) oder c“.</summary>
     public string? Join { get; set; }
+    /// <summary>Minuten, die ein neues Ergebnis bestehen muss, bevor es zählt (ab 0.111.0). Nur bei Feldern, die sich schnell ändern, null = sofort.</summary>
+    public int? Wait { get; set; }
 
     /// <summary>Die Einträge einer Gruppe in Stücke zerlegt: Innerhalb eines Stücks gilt UND, zwischen den Stücken ODER.</summary>
     [JsonIgnore]
@@ -51,9 +53,18 @@ public sealed class FilterNode
 }
 
 /// <summary>Art eines Filterfelds; bestimmt Operatoren und Eingabe im Editor.</summary>
-public enum FieldKind { Text, Enum, Bool, List, Tags, Version, Rule, Number, Choice, Date, Custom, Pick, Time, Class }
+public enum FieldKind { Text, Enum, Bool, List, Tags, Version, Rule, Number, Choice, Date, Custom, Pick, Time, Class, Build, Ip, Port, Level, Path, Registry, Used, Percent, Script }
 
-public sealed record FilterField(string Key, string Label, FieldKind Kind, string Placeholder, string[]? Options = null);
+/// <param name="Group">Überschrift in der Auswahl.</param>
+/// <param name="Unit">Steht hinter der Zahl.</param>
+/// <param name="Settles">Ändert sich im Betrieb schnell und hat deshalb eine Wartezeit.</param>
+/// <param name="Lazy">Kennt auch „unbekannt“, siehe <see cref="MoreConditions"/>.</param>
+/// <param name="Hint">Was das Feld genau meint, in einem Satz.</param>
+public sealed record FilterField(string Key, string Label, FieldKind Kind, string Placeholder, string[]? Options = null, string Group = "", string? Unit = null, bool Settles = false, bool Lazy = false, string? Hint = null)
+{
+    /// <summary>Feste Auswahl aus Wert und Beschriftung.</summary>
+    public IReadOnlyList<KeyValuePair<string, string>>? Choices { get; init; }
+}
 
 public sealed record FilterOperator(string Key, string Label, bool NeedsValue = true, bool MultiValue = false);
 
@@ -66,39 +77,112 @@ public static class AssignmentFilter
     /// <summary>Höchstens so viele Geräte, Kunden oder Standorte in einer Bedingung.</summary>
     public const int MaxPicks = 500;
 
+    private const string Device = "Gerät", Place = "Kunde und Standort", System = "System und Zustand", Parts = "Hardware", Net = "Netzwerk", Safety = "Sicherheit", Programs = "Programme und Dateien", People = "Benutzer und Domäne", Own = "Bastion";
+
     public static readonly IReadOnlyList<FilterField> Fields =
     [
+        // ---- Gerät ----
         // Einzelne Geräte, Kunden und Standorte (ab 0.70.2): Die Regel merkt sich die Kennung, Umbenennen ändert also nichts.
-        new("devicePick", "Gerät", FieldKind.Pick, "Gerät suchen"),
-        new("customerPick", "Kunde", FieldKind.Pick, "Kunde suchen"),
-        new("sitePick", "Standort", FieldKind.Pick, "Standort suchen"),
-        new("name", "Gerätename", FieldKind.Text, "Gerätename"),
-        new("class", "Geräteklasse", FieldKind.Class, "", ["Server", "Workstation", NetworkDeviceKinds.Class, NetworkDeviceKinds.AgentClass, "Linux", "Mac"]),
-        new("category", "Netzwerkgerät-Kategorie", FieldKind.Enum, ""),
-        new("os", "Betriebssystem", FieldKind.Text, "z. B. Windows Server 2022"),
-        new("manufacturer", "Hersteller", FieldKind.Text, "Hersteller"),
-        new("model", "Modell", FieldKind.Text, "Modell"),
-        new("laptop", "Ist Laptop", FieldKind.Bool, ""),
-        new("vm", "Virtuell (VM oder Container)", FieldKind.Bool, ""),
-        new("container", "Container (LXC, Docker)", FieldKind.Bool, ""),
-        new("software", "Anwendung", FieldKind.List, "Name der Anwendung"),
-        new("softwareVersion", "Software mit Version", FieldKind.Version, "Name der Anwendung"),
-        new("service", "Dienstname", FieldKind.List, "Dienstname oder Anzeigename"),
-        new("role", "Rolle / Feature", FieldKind.List, "z. B. AD-Domain-Services oder Hyper-V"),
-        new("ou", "AD-Organisationseinheit (OU)", FieldKind.Text, "z. B. OU=Clients,DC=firma,DC=local"),
-        new("domain", "Domäne / Arbeitsgruppe", FieldKind.Text, "Domäne"),
-        new("id", "Geräte-ID", FieldKind.Text, "Geräte-ID"),
-        new("tags", "Geräte-Tags", FieldKind.Tags, "Tag"),
-        new("customer", "Kundenname", FieldKind.Text, "Kunde"),
-        new("customerNumber", "Kundennummer", FieldKind.Text, "Kundennummer"),
-        new("customerTags", "Kunden-Tags", FieldKind.Tags, "Tag des Kunden"),
-        new("armed", "Kunde scharfgeschaltet", FieldKind.Bool, ""),
-        new("site", "Standort-Name", FieldKind.Text, "Standort"),
-        new("rule", "Mitglied von Zuweisung", FieldKind.Rule, ""),
-        new("ruleName", "Name der Zuweisung", FieldKind.Text, "Name einer anderen Zuweisung"),
+        new("devicePick", "Gerät", FieldKind.Pick, "Gerät suchen", Group: Device),
+        new("name", "Gerätename", FieldKind.Text, "Gerätename", Group: Device),
+        new("class", "Geräteklasse", FieldKind.Class, "", ["Server", "Workstation", NetworkDeviceKinds.Class, NetworkDeviceKinds.AgentClass, "Linux", "Mac"], Group: Device),
+        new("category", "Netzwerkgerät-Kategorie", FieldKind.Enum, "", Group: Device),
+        new("tags", "Geräte-Tags", FieldKind.Tags, "Tag", Group: Device),
+        new("manufacturer", "Hersteller", FieldKind.Text, "Hersteller", Group: Device),
+        new("model", "Modell", FieldKind.Text, "Modell", Group: Device),
+        new("laptop", "Ist Laptop", FieldKind.Bool, "", Group: Device),
+        new("vm", "Virtuell (VM oder Container)", FieldKind.Bool, "", Group: Device),
+        new("container", "Container (LXC, Docker)", FieldKind.Bool, "", Group: Device),
+        new("vmKind", "Art der virtuellen Maschine", FieldKind.Enum, "", Group: Device, Lazy: true) { Choices = [.. Virtual.MachineKind.Choices] },
+        new("age", "Alter des Geräts", FieldKind.Number, "z. B. 5", Group: Device, Lazy: true, Unit: "Jahre", Hint: "Gerechnet ab dem Datum des BIOS. Ein BIOS-Update macht das Gerät deshalb jünger."),
+        new("warranty", "Garantie, verbleibend", FieldKind.Number, "z. B. 90", Group: Device, Lazy: true, Unit: "Tage", Hint: "Gerechnet mit dem eigenen Feld „Garantie“ vom Typ Datum. Abgelaufen ergibt eine negative Zahl."),
+        new("random", "Zufällige Auswahl", FieldKind.Percent, "z. B. 10", Group: Device, Lazy: true, Unit: "% der Geräte", Hint: "Jedes Gerät hat eine feste Stelle, die sich nie ändert. Wer die Zahl erhöht, nimmt Geräte dazu, keines fällt heraus."),
+        new("id", "Geräte-ID", FieldKind.Text, "Geräte-ID", Group: Device),
+        // ---- Kunde und Standort ----
+        new("customerPick", "Kunde", FieldKind.Pick, "Kunde suchen", Group: Place),
+        new("sitePick", "Standort", FieldKind.Pick, "Standort suchen", Group: Place),
+        new("customer", "Kundenname", FieldKind.Text, "Kunde", Group: Place),
+        new("customerNumber", "Kundennummer", FieldKind.Text, "Kundennummer", Group: Place),
+        new("customerTags", "Kunden-Tags", FieldKind.Tags, "Tag des Kunden", Group: Place),
+        new("site", "Standort-Name", FieldKind.Text, "Standort", Group: Place),
+        new("armed", "Kunde scharfgeschaltet", FieldKind.Bool, "", Group: Place),
+        // ---- System ----
+        new("os", "Betriebssystem", FieldKind.Text, "z. B. Windows Server 2022", Group: System),
+        new("winVersion", "Windows-Version", FieldKind.Build, "z. B. 24H2", Group: System, Lazy: true, Hint: "Das Funktionsupdate, bei Linux und Mac die Version des Systems."),
+        new("osBuild", "Build", FieldKind.Build, "z. B. 26100 oder 26100.4061", Group: System, Lazy: true),
+        new("osEdition", "Edition", FieldKind.Text, "z. B. Pro oder Enterprise", Group: System, Lazy: true),
+        new("osLanguage", "Sprache des Systems", FieldKind.Text, "z. B. de-DE", Group: System, Lazy: true),
+        new("role", "Rolle / Feature", FieldKind.List, "z. B. AD-Domain-Services oder Hyper-V", Group: System),
+        new("online", "Online", FieldKind.Bool, "", Group: System, Lazy: true, Settles: true),
+        new("notSeen", "Nicht gesehen seit", FieldKind.Number, "z. B. 30", Group: System, Lazy: true, Unit: "Tagen", Settles: true),
+        new("restart", "Neustart nötig", FieldKind.Bool, "", Group: System, Lazy: true, Settles: true),
+        new("uptime", "Läuft ohne Neustart seit", FieldKind.Number, "z. B. 14", Group: System, Lazy: true, Unit: "Tagen", Settles: true),
+        new("updates", "Fehlende Updates", FieldKind.Number, "z. B. 1", Group: System, Lazy: true, Unit: "Updates", Settles: true),
+        new("backupAge", "Letzte gute Sicherung vor", FieldKind.Number, "z. B. 3", Group: System, Lazy: true, Unit: "Tagen", Settles: true, Hint: "Leer heißt: Auf dem Gerät ist keine Sicherung eingerichtet."),
+        // ---- Hardware ----
+        new("ram", "Arbeitsspeicher", FieldKind.Number, "z. B. 8", Group: Parts, Lazy: true, Unit: "GB"),
+        new("cpu", "Prozessor", FieldKind.Text, "z. B. Core(TM) i5", Group: Parts, Lazy: true),
+        new("cores", "Prozessorkerne", FieldKind.Number, "z. B. 4", Group: Parts, Lazy: true, Unit: "Kerne"),
+        new("diskFree", "Freier Platz auf dem Systemlaufwerk", FieldKind.Number, "z. B. 20", Group: Parts, Lazy: true, Unit: "GB"),
+        new("diskFreePercent", "Freier Platz auf dem Systemlaufwerk in Prozent", FieldKind.Number, "z. B. 10", Group: Parts, Lazy: true, Unit: "%"),
+        new("diskType", "Systemlaufwerk ist", FieldKind.Enum, "", Group: Parts, Lazy: true) { Choices = [new("ssd", "SSD"), new("hdd", "Festplatte (HDD)")] },
+        new("biosVersion", "BIOS-Version", FieldKind.Build, "z. B. 1.18", Group: Parts, Lazy: true),
+        new("tpm", "TPM vorhanden und aktiv", FieldKind.Bool, "", Group: Parts, Lazy: true),
+        new("secureBoot", "Secure Boot", FieldKind.Bool, "", Group: Parts, Lazy: true),
+        new("battery", "Akku, verbleibende Kapazität", FieldKind.Number, "z. B. 70", Group: Parts, Lazy: true, Unit: "%"),
+        new("printer", "Drucker", FieldKind.List, "Name des Druckers", Group: Parts, Lazy: true),
+        new("monitor", "Monitor", FieldKind.List, "Name oder Hersteller", Group: Parts, Lazy: true),
+        new("attached", "Angeschlossenes Gerät", FieldKind.List, "z. B. Dock, USV oder Kamera", Group: Parts, Lazy: true, Hint: "Name, Hersteller oder Art. Docks, USVs und alles andere an USB."),
+        // ---- Netzwerk ----
+        new("ip", "IP-Adresse", FieldKind.Ip, "z. B. 192.168.10.0/24", Group: Net, Lazy: true),
+        new("publicIp", "Öffentliche IP-Adresse", FieldKind.Ip, "z. B. 203.0.113.0/24", Group: Net, Lazy: true),
+        new("gateway", "Gateway", FieldKind.List, "z. B. 192.168.10.1", Group: Net, Lazy: true),
+        new("dns", "DNS-Server", FieldKind.List, "z. B. 192.168.10.2", Group: Net, Lazy: true),
+        new("connection", "Verbunden über", FieldKind.Enum, "", Group: Net, Lazy: true) { Choices = [new("ethernet", "Kabel"), new("wireless", "WLAN")] },
+        new("vpn", "VPN verbunden", FieldKind.Bool, "", Group: Net, Lazy: true),
+        new("openPort", "Offener Port", FieldKind.Port, "z. B. 3389", Group: Net, Lazy: true, Hint: "Ports, die auch von anderen Geräten erreichbar sind."),
+        new("share", "Freigabe", FieldKind.List, "Name der Freigabe", Group: Net, Lazy: true),
+        // ---- Sicherheit ----
+        new("vulnerability", "Schwachstelle", FieldKind.Level, "", Group: Safety, Lazy: true, Settles: true) { Choices = [new("4", "kritisch"), new("3", "hoch"), new("2", "mittel"), new("1", "niedrig")] },
+        new("exploited", "Schwachstelle, die schon ausgenutzt wird", FieldKind.Bool, "", Group: Safety, Lazy: true, Settles: true),
+        new("antivirus", "Virenscanner", FieldKind.List, "z. B. Microsoft Defender", Group: Safety, Lazy: true, Settles: true),
+        new("antivirusActive", "Virenschutz läuft", FieldKind.Bool, "", Group: Safety, Lazy: true, Settles: true),
+        new("antivirusCurrent", "Virenschutz ist aktuell", FieldKind.Bool, "", Group: Safety, Lazy: true, Settles: true),
+        new("bitlocker", "Systemlaufwerk verschlüsselt (BitLocker, FileVault)", FieldKind.Bool, "", Group: Safety, Lazy: true, Settles: true),
+        new("firewall", "Firewall des Systems an", FieldKind.Bool, "", Group: Safety, Lazy: true, Settles: true),
+        new("certificate", "Nächstes Zertifikat läuft ab in", FieldKind.Number, "z. B. 30", Group: Safety, Lazy: true, Unit: "Tagen", Hint: "Eigene Zertifikate mit privatem Schlüssel. Abgelaufen ergibt eine negative Zahl."),
+        // ---- Programme und Dateien ----
+        new("software", "Anwendung", FieldKind.List, "Name der Anwendung", Group: Programs),
+        new("softwareVersion", "Software mit Version", FieldKind.Version, "Name der Anwendung", Group: Programs),
+        new("softwareCount", "Anzahl der Programme", FieldKind.Number, "z. B. 100", Group: Programs, Lazy: true, Unit: "Programme"),
+        new("lastUsed", "Programm zuletzt benutzt", FieldKind.Used, "Name der Anwendung", Group: Programs, Lazy: true, Hint: "Weiß Windows es von einem Programm nicht, trifft die Bedingung nicht zu."),
+        new("service", "Dienstname", FieldKind.List, "Dienstname oder Anzeigename", Group: Programs),
+        new("task", "Geplante Aufgabe", FieldKind.List, "Name der Aufgabe", Group: Programs, Lazy: true),
+        new("file", "Datei oder Ordner", FieldKind.Path, "z. B. C:\\Programme\\Firma\\app.exe", Group: Programs, Lazy: true, Hint: "Der Agent sieht nur nach, ob es genau diesen Pfad gibt. Den Inhalt meldet er nicht."),
+        new("registry", "Registrierung", FieldKind.Registry, "z. B. HKLM\\SOFTWARE\\Firma\\\\Version", Group: Programs, Lazy: true, Hint: "Schlüssel, dann \\\\ und der Name des Werts. Ohne \\\\ geht es nur um den Schlüssel. Der Agent meldet nur diesen einen Wert."),
+        // ---- Benutzer und Domäne ----
+        new("user", "Angemeldeter Benutzer", FieldKind.List, "z. B. anna", Group: People, Lazy: true, Settles: true),
+        new("lastUser", "Zuletzt angemeldet", FieldKind.Text, "z. B. anna", Group: People, Lazy: true),
+        new("localAdmin", "Lokaler Administrator", FieldKind.List, "Name des Kontos", Group: People, Lazy: true),
+        new("userCount", "Anzahl der lokalen Konten", FieldKind.Number, "z. B. 3", Group: People, Lazy: true, Unit: "Konten"),
+        new("domain", "Domäne / Arbeitsgruppe", FieldKind.Text, "Domäne", Group: People),
+        new("ou", "AD-Organisationseinheit (OU)", FieldKind.Text, "z. B. OU=Clients,DC=firma,DC=local", Group: People),
+        new("adGroup", "AD-Gruppe des Computers", FieldKind.List, "Name der Gruppe", Group: People, Lazy: true, Hint: "Auch Gruppen in Gruppen. Braucht einen Domänencontroller mit Agent beim selben Kunden."),
+        new("entra", "Mit Entra ID verbunden", FieldKind.Bool, "", Group: People, Lazy: true),
+        // ---- Bastion ----
+        new("rule", "Mitglied von Zuweisung", FieldKind.Rule, "", Group: Own),
+        new("ruleName", "Name der Zuweisung", FieldKind.Text, "Name einer anderen Zuweisung", Group: Own),
+        new("alarm", "Offener Alarm von", FieldKind.List, "Name des Checks", Group: Own, Lazy: true, Settles: true),
+        new("check", "Check auf dem Gerät", FieldKind.List, "Name des Checks", Group: Own, Lazy: true, Settles: true),
+        new("maintenance", "Im Wartungsmodus", FieldKind.Bool, "", Group: Own, Lazy: true, Settles: true),
+        new("jobDone", "Job erfolgreich gelaufen", FieldKind.List, "Name des Jobs", Group: Own, Lazy: true, Settles: true, Hint: "Es zählt der letzte Lauf auf dem Gerät."),
+        new("jobFailed", "Job fehlgeschlagen", FieldKind.List, "Name des Jobs", Group: Own, Lazy: true, Settles: true, Hint: "Es zählt der letzte Lauf auf dem Gerät."),
+        new("agentVersion", "Agent-Version", FieldKind.Build, "z. B. 0.106", Group: Own, Lazy: true),
+        new("since", "In Bastion seit", FieldKind.Number, "z. B. 7", Group: Own, Lazy: true, Unit: "Tagen"),
         // Zeitfenster nach der Uhr des Servers (ab 0.70.2), Aufbau siehe TimeWindow.
-        new("time", "Zeitfenster", FieldKind.Time, ""),
-        new("custom", "Eigene Felder", FieldKind.Custom, "Wert"),
+        new("time", "Zeitfenster", FieldKind.Time, "", Group: Own),
+        new("custom", "Eigene Felder", FieldKind.Custom, "Wert", Group: Own),
+        new("script", "Eigene Bedingung per Skript", FieldKind.Script, "", Group: Own, Lazy: true, Hint: "Ein freigegebenes Skript aus der Bibliothek. Meldet es „in Ordnung“, trifft die Bedingung zu. Bastion führt es regelmäßig aus und merkt sich das Ergebnis, ein Fehler zählt als unbekannt."),
     ];
 
 
@@ -126,9 +210,22 @@ public static class AssignmentFilter
         [FieldKind.Pick] = [new("eq", "ist"), new("neq", "ist nicht"), In, NotIn],
         [FieldKind.Time] = [new("eq", "liegt innerhalb von"), new("neq", "liegt außerhalb von")],
         [FieldKind.Custom] = [],
+        [FieldKind.Build] = [Eq, Neq, new("ge", "mindestens"), new("gt", "neuer als"), new("le", "höchstens"), new("lt", "älter als")],
+        [FieldKind.Ip] = [new("in", "liegt in", MultiValue: true), new("notin", "liegt nicht in", MultiValue: true)],
+        [FieldKind.Port] = [new("in", "ist einer von", MultiValue: true), new("notin", "ist keiner von", MultiValue: true)],
+        [FieldKind.Level] = [new("ge", "mindestens"), new("lt", "höchstens unter")],
+        [FieldKind.Path] = [new("exists", "ist vorhanden", NeedsValue: false), new("notexists", "fehlt", NeedsValue: false)],
+        [FieldKind.Registry] = [new("exists", "ist vorhanden", NeedsValue: false), new("notexists", "fehlt", NeedsValue: false), new("eq", "Wert ist gleich"), new("neq", "Wert ist nicht gleich"), new("contains", "Wert enthält"),
+            new("ge", "Wert mindestens"), new("lt", "Wert kleiner als")],
+        [FieldKind.Used] = [new("unused", "seit so vielen Tagen nicht mehr"), new("used", "in den letzten Tagen")],
+        [FieldKind.Percent] = [new("eq", "gehört dazu bei"), new("neq", "gehört nicht dazu bei")],
+        [FieldKind.Script] = [new("eq", "trifft zu"), new("neq", "trifft nicht zu")],
     };
 
     private static readonly Dictionary<string, FilterField> ByKey = Fields.ToDictionary(f => f.Key);
+
+    /// <summary>Bedingungen, bei denen <see cref="FilterNode.Value"/> sagt, worum es geht, und <see cref="FilterNode.Version"/> der Wert dazu ist.</summary>
+    public static bool Named(FieldKind kind) => kind is FieldKind.Version or FieldKind.Path or FieldKind.Registry or FieldKind.Used or FieldKind.Script;
 
     public static FilterField? Find(string? key) => key is null ? null : ByKey.GetValueOrDefault(key);
 
@@ -160,7 +257,8 @@ public static class AssignmentFilter
     /// Prüft und bereinigt einen Filterbaum aus dem Browser. Wirft <see cref="ArgumentException"/> mit einer
     /// Meldung für die Oberfläche, wenn er unbrauchbar ist. Die Wurzel ist immer eine Gruppe.
     /// </summary>
-    public static FilterNode Sanitize(FilterNode? root, IReadOnlyDictionary<Guid, string>? customTypes = null)
+    /// <param name="holds">Bedingungen, die sich schnell ändern, bekommen eine Wartezeit. Workflows prüfen im Augenblick des Auslösers und brauchen keine.</param>
+    public static FilterNode Sanitize(FilterNode? root, IReadOnlyDictionary<Guid, string>? customTypes = null, bool holds = true)
     {
         var count = 0;
         FilterNode Clean(FilterNode n, int depth)
@@ -195,14 +293,18 @@ public static class AssignmentFilter
             else if (value.Length > MaxValue) value = value[..MaxValue];
             var version = (n.Version ?? "").Trim();
             if (version.Length > 64) version = version[..64];
-            return new FilterNode
+            if (kind == FieldKind.Script) value = Guid.TryParse(value, out var script) ? script.ToString() : "";
+            var clean = new FilterNode
             {
                 Field = field.Key,
                 Cmp = op.Key,
-                Value = op.NeedsValue || field.Kind == FieldKind.Version ? value : null,
-                Version = field.Kind == FieldKind.Version && op.NeedsValue ? version : null,
+                Value = op.NeedsValue || Named(field.Kind) ? value : null,
+                Version = Named(field.Kind) && op.NeedsValue ? version : null,
                 Key = key,
+                Wait = n.Wait,
             };
+            MoreConditions.Check(clean, field, holds);
+            return clean;
         }
         return Clean(root ?? FilterNode.EmptyGroup(), 0);
     }
@@ -214,9 +316,9 @@ public static class AssignmentFilter
     /// <summary>Editor-Katalog für den Browser, in der Sprache des Benutzers.</summary>
     public static JsonNode? Catalog() => Texts.Node(JsonSerializer.SerializeToNode(new
     {
-        fields = Fields.Select(f => new { key = f.Key, label = f.Label, kind = f.Kind.ToString().ToLowerInvariant(), placeholder = f.Placeholder, options = f.Options,
+        fields = Fields.Select(f => new { key = f.Key, label = f.Label, kind = f.Kind.ToString().ToLowerInvariant(), placeholder = f.Placeholder, options = f.Options, group = f.Group, unit = f.Unit, settles = f.Settles, hint = f.Hint, suggest = ConditionLists.Suggests(f.Key),
             // Kategorien lassen sich umbenennen, die Regel merkt sich deshalb die Kennung.
-            choices = f.Key == "category" ? NetworkDeviceKinds.All.Select(k => new { value = k.Key, label = k.Label }) : null }),
+            choices = f.Key == "category" ? NetworkDeviceKinds.All.Select(k => new { value = k.Key, label = k.Label }) : f.Choices?.Select(c => new { value = c.Key, label = c.Value }) }),
         operators = Operators.ToDictionary(kv => kv.Key.ToString().ToLowerInvariant(),
             kv => kv.Value.Select(o => new { key = o.Key, label = o.Label, needsValue = o.NeedsValue, multi = o.MultiValue })),
     }, AssignmentState.Options));

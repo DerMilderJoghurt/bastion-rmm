@@ -94,7 +94,7 @@
                 const n = j.failed > 0 && el('span', 'jb-err', String(j.failed)); if (n) n.dataset.tip = j.failed === 1 ? 'Auf 1 Gerät fehlgeschlagen' : `Auf ${j.failed} Geräten fehlgeschlagen`;
                 const next = el('span', 'badge ' + (['missed', 'empty'].includes(j.next.state) ? 'warn' : 'outline'), j.next.at ? `${bastionSay('Nächster Lauf')} ${when(j.next.at)}` : j.next.text);
                 const more = iconButton(Icons.dots, 'Weitere Aktionen', b => { const r = more.getBoundingClientRect(); menu(j, r.left, r.bottom); });
-                const top = el('div', 'pm-item-top', bulk.cell(j.manage ? j.id : null, j.name, j, 'span'), kindIcon(j.kind), name, n, on, more);
+                const top = el('div', 'pm-item-top', bulk.cell(j.manage ? j.id : null, j.name, j, 'span'), kindIcon(j.kind), name, window.bastionFavorite.button('job', j.id), n, on, more);
                 const item = el('div', 'pm-item' + (j.id === current ? ' active' : '') + (j.enabled ? '' : ' off'), top, el('div', 'pm-item-under', el('span', 'fine muted', el('span', null, j.kindText), ' · ', raw('span', null, where(j)))), el('small', 'muted', j.plan), el('div', 'pm-item-marks', summary(j), next));
                 item.dataset.key = j.id;
                 item.addEventListener('click', async e => { if (e.target.closest('a, label, input, .icon-button') || j.id === current && !form || !await leave()) return; if (j.id !== current) reset(); current = j.id; place(); draw(); await show(true); if (matchMedia('(max-width: 900px)').matches) detail.scrollIntoView({ behavior: 'smooth', block: 'start' }); else if (detail.getBoundingClientRect().top < 0) scrollTo({ top: 0, behavior: 'smooth' }); });
@@ -115,10 +115,12 @@
         function menu(j, x, y) {
             const { item } = window.bastionMenu;
             window.bastionMenu(x, y, j.name, [
-                (j.run ? item('run', Icons.run, 'Jetzt ausführen') : '') + item('runs', Icons.hist, 'Ausführungen'),
-                j.manage && (window.bastionMay('jobs.manage.edit') ? item('edit', Icons.pen, 'Bearbeiten') + item('copy', Icons.copy, 'Duplizieren') : '') + (window.bastionMay('jobs.manage.switch') ? item('toggle', j.enabled ? Icons.stop : Icons.done, j.enabled ? 'Ausschalten' : 'Einschalten') : ''),
+                (j.run ? item('run', Icons.run, 'Jetzt ausführen') : '') + item('runs', Icons.hist, 'Ausführungen') + window.bastionFavorite.item('job', j.id),
+                j.manage && (window.bastionMay('jobs.manage.edit') ? item('edit', Icons.pen, 'Bearbeiten') + item('copy', Icons.copy, 'Duplizieren') : '') + (window.bastionMay('jobs.manage.switch') ? item('toggle', j.enabled ? Icons.stop : Icons.done, j.enabled ? 'Ausschalten' : 'Einschalten') : '') + (j.single ? '' : window.bastionShare.item()),
                 j.manage && window.bastionMay('jobs.manage.delete') && item('delete', Icons.bin, 'Löschen', '', 'danger'),
             ], async what => {
+                if (what === 'favorite') { window.bastionFavorite.toggle('job', j.id); return; }
+                if (what === 'community') { window.bastionShare('job', j.id, j.name); return; }
                 if (what !== 'run' && !await leave()) return;
                 if (current !== j.id && what !== 'run' && what !== 'delete' && what !== 'toggle') { reset(); current = j.id; }
                 ({ run: () => runNow(j.id), runs: () => { view = 'runs'; place(); draw(); show(true); }, edit: () => edit(j.id), copy: () => edit(j.id, true), toggle: async () => { if (await J.toggle(j, !j.enabled, true)) load(); }, delete: () => J.remove(j, () => { if (current === j.id) { current = null; reset(); } load(); }) })[what]?.();
@@ -154,7 +156,7 @@
             const more = iconButton(Icons.dots, 'Weitere Aktionen', () => { const r = more.getBoundingClientRect(); menu(by(j.id) ?? j, r.left, r.bottom); });
             const plan = el('p', 'muted', el('span', null, j.kindText), ' · ', el('span', null, j.plan));
             if (j.single) plan.append(' · ', raw('span', null, j.device));
-            detail.replaceChildren(el('div', 'jb-head', el('span', 'asg-icon', icon(KindIcons[j.kind] ?? Icons.job)), el('div', 'jb-h', raw('h2', null, j.name), plan), j.run && action(Icons.run, 'Jetzt ausführen', 'secondary', () => runNow(j.id)), j.manage && window.bastionMay('jobs.manage.edit') && action(Icons.pen, 'Bearbeiten', 'secondary', () => edit(j.id)), more), stats, tabs, body);
+            detail.replaceChildren(el('div', 'jb-head', el('span', 'asg-icon', icon(KindIcons[j.kind] ?? Icons.job)), el('div', 'jb-h', el('div', 'jb-name', raw('h2', null, j.name), window.bastionFavorite.button('job', j.id)), plan), j.run && action(Icons.run, 'Jetzt ausführen', 'secondary', () => runNow(j.id)), j.manage && window.bastionMay('jobs.manage.edit') && action(Icons.pen, 'Bearbeiten', 'secondary', () => edit(j.id)), more), stats, tabs, body);
             if (view === 'runs') devices(body); else info(body);
         }
         function info(body) {

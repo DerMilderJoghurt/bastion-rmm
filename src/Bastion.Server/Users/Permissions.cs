@@ -196,6 +196,12 @@ public static class Permissions
         JobsManageSwitch = "jobs.manage.switch", JobsManageDelete = "jobs.manage.delete", JobsManageRestarts = "jobs.manage.restarts";
     public const string CommandsView = "commands.run.view", CommandsRunStart = "commands.run.start", CommandsScript = "commands.script", CommandsManageEdit = "commands.manage.edit",
         CommandsManageShare = "commands.manage.share", CommandsManageDelete = "commands.manage.delete";
+    public const string CommunityView = "community.view", CommunityImport = "community.import", CommunityShare = "community.share", CommunityVote = "community.vote", CommunityWish = "community.wish", CommunityAccount = "community.account",
+        SettingsCommunityView = "settings.community.view", SettingsCommunity = "settings.community";
+    public const string LibraryView = "library.view", LibraryEdit = "library.edit", LibraryDelete = "library.delete", LibraryCategories = "library.categories", LibraryRelease = "library.release",
+        LibraryImport = "library.import", LibrarySources = "library.sources", LibraryRun = "library.run", LibrarySnmp = "library.snmp";
+    public const string WorkflowsView = "workflows.view", WorkflowsRun = "workflows.run", WorkflowsApprove = "workflows.approve", WorkflowsEdit = "workflows.edit", WorkflowsSwitch = "workflows.switch", WorkflowsDelete = "workflows.delete",
+        WorkflowsStop = "workflows.stop", WorkflowsWeb = "workflows.web", WorkflowsHook = "workflows.hook", WorkflowsButton = "workflows.button";
 
     // ---- Kunden & Standorte ----
     public const string CustomersView = "customers.view.list", CustomersViewContacts = "customers.view.contacts", CustomersCreate = "customers.create",
@@ -208,7 +214,7 @@ public static class Permissions
     public const string DevicesViewReports = "devices.view.reports";
 
     // ---- Chat & Nachrichten ----
-    public const string ChatView = "chat.view", ChatWriteSend = "chat.write.send", ChatWriteTake = "chat.write.take", ChatWriteFiles = "chat.write.files";
+    public const string ChatView = "chat.view", ChatWriteSend = "chat.write.send", ChatWriteTake = "chat.write.take", ChatWriteFiles = "chat.write.files", ChatDelete = "chat.delete";
     public const string DevicesMessageView = "devices.message.view", DevicesMessageOne = "devices.message.one", DevicesMessageMany = "devices.message.many";
 
     // ---- Einstellungen ----

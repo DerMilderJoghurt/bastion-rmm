@@ -3,6 +3,7 @@ using Bastion.Server.Assignments;
 using Bastion.Server.Customers;
 using Bastion.Server.Data;
 using Bastion.Server.Jobs;
+using Bastion.Server.Library;
 using Bastion.Server.Packages;
 using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
@@ -31,7 +32,7 @@ public sealed partial class IndexModel
         return new JsonResult(new
         {
             ok = true, all = access.HasGlobal(Permissions.JobsManageEdit),
-            kinds = JobKinds.All.Select(k => new { k.Key, k.Label, k.Soon, allowed = access.HasAny(k.Permission), needs = Permissions.LabelOf(k.Permission) }),
+            kinds = JobKinds.All.Select(k => new { k.Key, k.Label, allowed = access.HasAny(k.Permission), needs = Permissions.LabelOf(k.Permission) }),
             targets = (targets?.Values ?? Enumerable.Empty<AssignmentTarget>()).Where(Fits).OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase).Select(t => new { t.Id, name = new Raw(t.Name), t.Href, t.Active }),
             devices = devices.Values.OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).Select(d => new { id = d.Id, name = new Raw(d.Name), customer = new Raw(d.CustomerName), site = new Raw(d.SiteName), d.Type, d.Platform, manage = access.Has(Permissions.JobsManageEdit, d.Customer) }),
             templates = JobRules.Templates.Select(t => new { t.Label, script = new Raw(t.Script), t.Seconds }), sources = JobRules.Sources.Select(s => new { s.Key, s.Label }),
@@ -83,7 +84,7 @@ public sealed partial class IndexModel
         var access = await userAccess.GetAsync(ct);
         if (!access.HasAny(Permissions.JobsManageEdit)) return Denied();
         var j = input.Job is { } id && service.Book.Jobs.TryGetValue(id, out var before) ? JsonSerializer.Deserialize<JobEntity>(JsonSerializer.Serialize(before))! : new JobEntity { Kind = input.Kind ?? "" };
-        var problem = input.Apply(j, settings);
+        var problem = input.Apply(j, settings) ?? (j.Kind == JobKinds.Script ? scripts.FillJob(j, null, false) : null);
         var known = (await AssignmentTargets.LoadAsync(db, ct)).Where(Fits).Select(t => t.Id).ToHashSet();
         j.Rules = access.HasGlobal(Permissions.JobsManageEdit) ? [.. j.Rules.Where(known.Contains)] : [];
         var v = new Viewer(access, await JobBook.BuildAsync(db, zones, [j], ct));
@@ -111,7 +112,9 @@ public sealed partial class IndexModel
         if (before is not null && !v.Manages(before, Permissions.JobsManageEdit)) return Denied(Missing(before, Permissions.JobsManageEdit));
         var j = before ?? new JobEntity { Id = Guid.CreateVersion7(), CreatedUtc = now, CreatedBy = By, Alarm = settings.Alarm, Repeat = JobPlan.Weekly, CatchUp = input.Kind == JobKinds.Power ? 0 : settings.CatchUp };
         var (old, plan, was) = (before is null ? null : Say(j), JsonSerializer.Serialize(JobTime.Of(j)), j.Enabled);
+        var options = j.OptionsJson;
         if (input.Apply(j, settings) is { } wrong) return Answer(false, wrong);
+        if (j.Kind == JobKinds.Script && input.Options is not null && scripts.FillJob(j, options, true) is { } script) return Answer(false, script);
         if (JobRules.Problem(j) is { } why) return Answer(false, why);
         var targets = (await AssignmentTargets.LoadAsync(db, ct)).ToDictionary(t => t.Id);
         // Was es nicht mehr gibt, fällt beim nächsten Speichern heraus.
@@ -119,7 +122,7 @@ public sealed partial class IndexModel
         if (j.Rules.Exists(r => !targets.TryGetValue(r, out var t) || !Fits(t))) return Answer(false, "Diese Zuweisung gibt es nicht, oder sie gehört nicht zu den Jobs.");
         var devices = await JobBook.DevicesAsync(db, zones, db.Agents.Where(a => j.Devices.Contains(a.Id)), ct);
         j.Devices.RemoveAll(d => !devices.ContainsKey(d));
-        if (j.Rules.Count == 0 && j.Devices.Count == 0) return Answer(false, "Bitte mindestens eine Zuweisung oder ein Gerät wählen.");
+        if (j.Enabled && j.Rules.Count == 0 && j.Devices.Count == 0) return Answer(false, JobRules.NoTarget);
         var wider = new Viewer(v.Access, new() { Devices = devices });
         if (devices.Values.Any(d => !wider.Sees(d)) || !wider.Manages(j, Permissions.JobsManageEdit)) return Denied(Missing(j, Permissions.JobsManageEdit));
         if (JobRules.OnlyOne(j) && JobRules.Unfit(j, JobRules.Options(j), devices[j.Devices[0]].Platform) is { } unfit) return Answer(false, unfit);
@@ -158,6 +161,10 @@ public sealed partial class IndexModel
         var (list, denied) = await PickAsync(v, jobs, Permissions.JobsManageSwitch, ct);
         if (denied is not null) return denied;
         list.RemoveAll(j => j.Enabled == on);
+        // Ein übernommener Job hat noch kein Ziel, und sein Skript ist vielleicht noch nicht freigegeben.
+        if (on)
+            foreach (var j in list)
+                if ((j.Rules.Count == 0 && j.Devices.Count == 0 ? JobRules.NoTarget : j.Kind == JobKinds.Script ? Library.ScriptIndex.Unusable(scripts.Find(JobRules.Options(j).ScriptId), check: false) : null) is { } why) return Answer(false, list.Count > 1 ? $"„{j.Name}“: {why}" : why);
         foreach (var j in list)
         {
             (j.Enabled, j.UpdatedUtc, j.UpdatedBy) = (on, now, By);
@@ -200,7 +207,8 @@ public sealed partial class IndexModel
     /// <summary>Startet Jobs sofort. Der Zeitplan bleibt, wie er ist.</summary>
     /// <param name="jobs">Ein oder mehrere Jobs.</param>
     /// <param name="devices">Nur auf diesen Geräten, leer = auf allen.</param>
-    public async Task<IActionResult> OnPostRunAsync(string? jobs, string? devices, CancellationToken ct)
+    /// <param name="outside">Auch auf den genannten Geräten, die nicht zum Job gehören, ein einziges Mal (ab 0.111.0, für Workflows).</param>
+    public async Task<IActionResult> OnPostRunAsync(string? jobs, string? devices, CancellationToken ct, bool outside = false)
     {
         var (v, only) = (await ViewerAsync(ct), Ids(devices));
         var (ids, started, running, offline) = (Ids(jobs), 0, 0, 0);
@@ -208,7 +216,7 @@ public sealed partial class IndexModel
         if (list.Count == 0) return Answer(false, NoJob);
         foreach (var j in list)
         {
-            var hits = v.Of(j).Where(d => only.Count == 0 || only.Contains(d.Id)).ToList();
+            var hits = outside && only.Count > 0 ? [.. only.Select(id => v.Book.Devices.GetValueOrDefault(id)).OfType<JobDevice>().Where(v.Sees)] : v.Of(j).Where(d => only.Count == 0 || only.Contains(d.Id)).ToList();
             var may = hits.Where(d => v.Runs(j, d)).ToList();
             if (may.Count == 0 && hits.Count > 0) return Denied($"Dafür fehlt das Recht „{Permissions.LabelOf(Permissions.JobsRunStart)}“ oder „{Permissions.LabelOf(JobKinds.RightOf(j) ?? Permissions.JobsRunStart)}“.");
             if (may.Count == 0) { if (list.Count == 1) return Answer(false, only.Count > 0 ? "Zu diesem Job gehört keins der gewählten Geräte." : "Der Job trifft gerade kein Gerät."); continue; }

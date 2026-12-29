@@ -124,9 +124,26 @@
         const live = el('p', 'muted fine ck-live-note', `Das Gerät misst ständig, etwa alle ${s.live} Sekunden, und die Ansicht läuft mit. Im Verlauf steht ein Ergebnis je Minute. Einen Alarm gibt es erst, wenn mehrere Messungen in Folge schlecht sind.`);
         const first = el('div', 'ck-page'), second = el('div', 'ck-page'); second.hidden = true;
 
+        // „Skript“ fragt nach dem, was das gewählte Skript braucht. Die Werte stehen als ein Feld im Check.
+        let chosen = null;
+        if (s.id === 'script') {
+            const had = c?.settings ?? o.preset?.settings ?? {}; let values = {};
+            try { values = JSON.parse(had.values || '{}'); } catch { /* Alte oder kaputte Werte: neu eingeben. */ }
+            chosen = window.bastionScripts.chooser('check', { script: had.script, values }, () => { if (!name.value && chosen.name) name.value = chosen.name; follow(); });
+            if (!o.defaults) first.append(chosen.box);
+            readers.push(['script', () => chosen.read().script ?? ''], ['values', () => { const v = chosen.read().values; return Object.keys(v).length ? JSON.stringify(v) : ''; }]);
+        }
+        // „SNMP“ wählt eine Vorlage aus der Bibliothek und auf Wunsch nur einige ihrer Werte.
+        if (s.id === 'snmp' && !o.defaults) {
+            const had = c?.settings ?? o.preset?.settings ?? {}, picker = window.bastionScripts.templates({ template: had.template, only: had.only }, () => { if (!name.value && picker.name) name.value = picker.name; follow(); });
+            picker.box.dataset.key = 'template'; first.append(picker.box);
+            readers.push(['template', () => picker.read().template], ['only', () => picker.read().only]);
+        }
         for (const f of s.fields) {
+            if (chosen) break;
+            if (s.id === 'snmp' && (f.key === 'template' || f.key === 'only')) continue;
             if (o.defaults && (f.key === s.subject || f.secret)) continue;
-            const value = c ? c.settings[f.key] ?? '' : o.preset?.settings?.[f.key] ?? b.settings[f.key] ?? f.usual ?? '', locked = o.fixed?.[f.key];
+            const value = c ? c.settings[f.key] ?? (f.choices ? f.usual : null) ?? '' : o.preset?.settings?.[f.key] ?? b.settings[f.key] ?? f.usual ?? '', locked = o.fixed?.[f.key];
             let field, kept = '';
             if (f.type === 'choice') { field = el('select', 'select'); field.append(...(f.choices || []).map(x => new Option(x.label, x.value))); field.value = value; }
             else if (f.type === 'switch') { field = el('input'); field.type = 'checkbox'; field.checked = value === 'true'; }
@@ -201,6 +218,8 @@
                 if (first.contains(bad)) show(first); else if (second.contains(bad)) show(second);
                 fail(bad.validity.valueMissing ? 'Bitte alle Felder mit * ausfüllen.' : bad.validationMessage); bad.focus(); return null;
             }
+            const wrong = !o.defaults && chosen?.problem();
+            if (wrong) { show(first); fail(wrong); return null; }
             const set = {};
             for (const [key, value] of limits) {
                 const v = value();

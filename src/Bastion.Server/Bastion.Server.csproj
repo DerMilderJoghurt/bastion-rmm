@@ -4,7 +4,7 @@
 
   <PropertyGroup>
     <!-- Version des Webdienstes und damit des Releases. Der Agent hat seine eigene in AgentVersion.props. -->
-    <Version>0.110.0</Version>
+    <Version>0.111.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
@@ -57,6 +57,7 @@
     <EmbeddedResource Include="Discovery\vendors.txt.gz" LogicalName="vendors.txt.gz" />
     <EmbeddedResource Include="Background/tools.json" LogicalName="background-tools" />
     <EmbeddedResource Include="Languages/en.json" LogicalName="language-en" />
+    <EmbeddedResource Include="Community/patterns.json" LogicalName="Bastion.Server.Community.patterns.json" />
     <EmbeddedResource Include="Demo/cves.json" LogicalName="demo-cves" />
     <EmbeddedResource Include="Demo/opnsense.json" LogicalName="demo-opnsense" />
     <EmbeddedResource Include="Sensors/plans.json" LogicalName="sensor-plans" />

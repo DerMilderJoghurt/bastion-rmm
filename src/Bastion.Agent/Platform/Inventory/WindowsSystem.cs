@@ -45,6 +45,23 @@ internal static class WindowsSystem
     internal const string Cim = @"\\.\root\CIMV2";
     internal static string? Text(ManagementBaseObject o, string name) => o.Text(name)?.Trim() is { Length: > 0 } s ? s : null;
     internal static long Number(ManagementBaseObject o, string name) => long.TryParse(o.Text(name), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : 0;
+    /// <summary>Sprachen, in denen es Windows gibt, nach ihrer Nummer in der Registrierung. Der Agent läuft ohne Sprachdaten, .NET kennt die Nummern hier also nicht.</summary>
+    private static readonly Dictionary<string, string> Languages = new()
+    {
+        ["401"] = "ar-SA", ["402"] = "bg-BG", ["404"] = "zh-TW", ["804"] = "zh-CN", ["C04"] = "zh-HK", ["405"] = "cs-CZ", ["406"] = "da-DK", ["407"] = "de-DE", ["807"] = "de-CH", ["C07"] = "de-AT", ["408"] = "el-GR", ["409"] = "en-US", ["809"] = "en-GB",
+        ["C0A"] = "es-ES", ["40A"] = "es-ES", ["80A"] = "es-MX", ["425"] = "et-EE", ["40B"] = "fi-FI", ["40C"] = "fr-FR", ["C0C"] = "fr-CA", ["40D"] = "he-IL", ["41A"] = "hr-HR", ["40E"] = "hu-HU", ["410"] = "it-IT", ["411"] = "ja-JP", ["412"] = "ko-KR",
+        ["427"] = "lt-LT", ["426"] = "lv-LV", ["414"] = "nb-NO", ["413"] = "nl-NL", ["415"] = "pl-PL", ["416"] = "pt-BR", ["816"] = "pt-PT", ["418"] = "ro-RO", ["419"] = "ru-RU", ["41B"] = "sk-SK", ["424"] = "sl-SI", ["81A"] = "sr-Latn-RS",
+        ["41D"] = "sv-SE", ["41E"] = "th-TH", ["41F"] = "tr-TR", ["422"] = "uk-UA",
+    };
+    /// <summary>Sprache, in der Windows sich zeigt, z. B. „de-DE“.</summary>
+    private static string? Language()
+    {
+        using (var chosen = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\MUI\Settings"))
+            if (chosen?.GetValue("PreferredUILanguages") is string[] { Length: > 0 } list) return list[0];
+        using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Nls\Language");
+        return key?.Text("InstallLanguage")?.Trim() is { Length: > 0 } code ? Languages.GetValueOrDefault(code.TrimStart('0').ToUpperInvariant()) : null;
+    }
+
     private static int? Value(string path, string name)
     {
         using var key = Registry.LocalMachine.OpenSubKey(path);
@@ -64,6 +81,9 @@ internal static class WindowsSystem
         var tpm = TryQuery("TPM", @"\\.\root\CIMV2\Security\MicrosoftTpm", "SELECT * FROM Win32_Tpm", o => new Tuple<bool, string?>(Text(o, "IsEnabled_InitialValue") == "True" && Text(o, "IsActivated_InitialValue") == "True", Text(o, "SpecVersion")?.Split(',')[0].Trim())).FirstOrDefault();
         list.Add(tpm is null ? new("TPM", "Nicht vorhanden oder im BIOS aus", "warn") : new("TPM", $"{(tpm.Item1 ? "Aktiv" : "Vorhanden, aber nicht aktiv")}{(tpm.Item2 is { } v ? $", Version {v}" : "")}", tpm.Item1 ? "ok" : "warn"));
         if (Activation() is { } activation) list.Add(activation);
+        var wall = Actions.WindowsFirewall.On();
+        list.Add(new("Firewall", wall ? "An" : "Aus", wall ? "ok" : "warn"));
+        if (Language() is { } language) list.Add(new("Sprache", language));
         // Bit 2 = Speicherintegrität, 1 = Credential Guard.
         if (TryQuery("Speicherintegrität", @"\\.\root\Microsoft\Windows\DeviceGuard", "SELECT SecurityServicesRunning FROM Win32_DeviceGuard", o => o["SecurityServicesRunning"] as uint[]).FirstOrDefault() is { } running)
         {

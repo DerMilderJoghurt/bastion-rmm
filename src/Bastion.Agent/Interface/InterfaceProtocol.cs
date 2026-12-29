@@ -5,14 +5,17 @@ namespace Bastion.Agent.Interface;
 /// <summary>Wer am anderen Ende der Pipe sitzt. Das sagt Windows, nicht das Fenster.</summary>
 public sealed record InterfaceCaller(uint? Session, string Account);
 
-/// <summary>Anfrage des Fensters, eine JSON-Zeile. Op: state, device, software, updates, inventory, scan, install, kiosk, kioskstart, endremote, remote, remotelogo, answer, chat, chatread, chatsend, chatwait, chattyping, chatfile, chatget, chatopen, chatnotice, chatlater, chatlock, notice, noticelogo, noticeok, restart, restartlogo, restartanswer, noticereply.</summary>
-/// <param name="Id">Bei kioskstart die Gruppe aus der Liste.</param>
-/// <param name="Text">Bei kioskstart Aktion und Paket („install winget:Mozilla.Firefox“), bei chatsend die Nachricht, bei chatfile der Name der Datei.</param>
+/// <summary>Anfrage des Fensters, eine JSON-Zeile. Op: state, device, software, updates, inventory, scan, install, kiosk, kioskstart, actions, actionstart, endremote, remote, remotelogo, answer, chat, chatread, chatsend, chatwait, chattyping, chatfile, chatget, chatopen, chatnotice, chatlater, chatlock, notice, noticelogo, noticeok, restart, restartlogo, restartanswer, noticereply.</summary>
+/// <param name="Id">Bei kioskstart die Gruppe aus der Liste, bei actionstart der Knopf.</param>
+/// <param name="Text">Bei kioskstart Aktion und Paket („install winget:Mozilla.Firefox“), bei actionstart die Antworten als JSON, bei chatsend die Nachricht, bei chatfile der Name der Datei.</param>
 /// <param name="Size">Bei chatfile: So viele Bytes folgen, sobald der Agent mit ok geantwortet hat.</param>
 public sealed record InterfaceRequest(string? Op, string? Id = null, string? Text = null, long Size = 0);
 
 /// <summary>Programme im Kiosk (ab 0.96.0). Error wie bei <see cref="InterfaceResult"/>.</summary>
 public sealed record InterfaceKiosk(bool Ok, IReadOnlyList<KioskGroupDto>? Groups = null, string? Error = null);
+
+/// <summary>Knöpfe für den Benutzer (ab 0.106.0). Error wie bei <see cref="InterfaceResult"/>.</summary>
+public sealed record InterfaceActionList(bool Ok, IReadOnlyList<UserActionDto>? Actions = null, string? Error = null);
 
 /// <summary>Antwort auf „chatget“. Ist sie ok, folgen genau so viele Bytes.</summary>
 public sealed record InterfaceFile(bool Ok, long Size = 0, string? Error = null);

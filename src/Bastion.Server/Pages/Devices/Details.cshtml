@@ -425,6 +425,14 @@ else if (d.RemovalRequestedUtc is { } requested)
                 {
                     <button type="button" class="menu-item" data-ai-run="@d.Id" data-name="@d.Hostname" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5 13.8 11.3 12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" /></svg> KI-Befehl ausführen</button>
                 }
+                @if (Model.CanRunScript)
+                {
+                    <button type="button" class="menu-item" data-fn="shell" data-script-run="@d.Id" data-name="@d.Hostname" disabled="@(!Model.Online)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.500 5l-3 14" /></svg> Skript ausführen …</button>
+                }
+                @if (Model.CanWorkflows)
+                {
+                    <button type="button" class="menu-item" data-workflows="@d.Id" data-name="@d.Hostname"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 14h6v6h-6zM7 10v4a3 3 0 0 0 3 3h4" /></svg> Workflows …</button>
+                }
                 @if (Model.CanNewJob)
                 {
                     <a class="menu-item" href="/devices/@d.Id?tab=jobs&amp;new=1" data-job-new><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h7M17 15v6M14 18h6" /></svg> Neuer Job</a>

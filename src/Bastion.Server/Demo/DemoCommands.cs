@@ -21,7 +21,7 @@ internal static class DemoCommands
     }
 
     public static ScriptResultDto Play(DemoMachine m, IReadOnlyList<DriveDto> drives, Guid run, string script, DateTimeOffset now)
-        => new(run, 0, Output(m, drives, script, now), "", null, 400 + m.Index * 37 % 900);
+        => DemoScripts.Play(m, drives, script) is var (output, code) ? new(run, code, output, "", null, 900 + m.Index * 53 % 2400) : new(run, 0, Output(m, drives, script, now), "", null, 400 + m.Index * 37 % 900);
 
     private static string Output(DemoMachine m, IReadOnlyList<DriveDto> drives, string script, DateTimeOffset now)
     {

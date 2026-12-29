@@ -189,6 +189,13 @@ public interface IAgentHubServer
     /// <returns>null = angenommen, sonst denied, busy oder ein Text.</returns>
     Task<string?> KioskStart(string account, int? session, Guid group, string package, string action);
 
+    /// <summary>Workflows, die Benutzer an diesem Gerät selbst starten dürfen (ab Agent 0.106.0).</summary>
+    Task<IReadOnlyList<UserActionDto>> ActionList();
+
+    /// <summary>Ein Benutzer drückt so einen Knopf. Ob er das darf und ob die Antworten passen, entscheidet der Server.</summary>
+    /// <returns>null = angenommen, sonst denied, busy oder ein Text.</returns>
+    Task<string?> ActionStart(string account, Guid id, IReadOnlyDictionary<string, string> answers);
+
     /// <summary>Was der Benutzer am Gerät auf die Frage zur Fernwartung geantwortet hat (<see cref="RemoteAnswers"/>; ab 0.61.0).</summary>
     Task ReportRemoteAnswer(Guid sessionId, string answer, string account);
 

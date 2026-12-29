@@ -48,7 +48,7 @@ public sealed class UserEntity
     /// <summary>Nach „Jetzt ausführen“ nicht melden, was die Checks ergeben haben (ab 0.76.0). Fehlschläge werden immer gemeldet.</summary>
     public bool QuietRuns { get; set; }
     /// <summary>Tabellen zeigen alle Einträge der Seite untereinander, statt am unteren Fensterrand zu enden (ab 0.79.0), siehe fit.js.</summary>
-    public bool LongTables { get; set; }
+    public bool LongTables { get; set; } = true;
     /// <summary>Alle Reiter bei Geräten und Kunden, was nicht in eine Zeile passt, steht in einer zweiten (ab 0.98.0, ab Werk ein). Aus: Was nicht passt, steht unter „Mehr“, siehe tab-row.js.</summary>
     public bool OneRowTabs { get; set; } = true;
     /// <summary>Filter-Vorlagen des Reiters „Zeiten“ (ab 0.70.3).</summary>

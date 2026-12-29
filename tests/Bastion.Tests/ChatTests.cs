@@ -237,6 +237,27 @@ public class ChatTests
         Assert.Equal("offline", await Send(Guid.NewGuid().ToString(), "Hallo"));
     }
 
+    /// <summary>Gelöscht (ab 0.111.0): Die nächste Liste nennt sie nicht mehr. Ein offenes Fenster erfährt, dass auch das schon Gezeigte weg ist.</summary>
+    [Fact]
+    public async Task Deleted_conversation_disappears_from_an_open_window()
+    {
+        var device = new Device();
+        device.Staff(Erika, 5, "Hallo");
+        device.Staff(Max, 6, "Hallo");
+        Assert.Equal(5, (await device.WaitAsync(() => device.Rooms.View(Erika, 0, true, false)!, v => v.Messages.Count == 1)).Start);
+        await device.WaitAsync(() => device.Rooms.View(Max, 0, true, false)!, v => v.Messages.Count == 1);
+        device.Rooms.Configure(new(true, true, "Beispiel IT-Service", "Muster GmbH", "#0d9488", null, [new(Max.Account, 6, 6, 0, 0, true)]));
+        var gone = device.Rooms.View(Erika, 5, true, false)!;
+        Assert.Empty(gone.Messages);
+        Assert.Equal(long.MaxValue, gone.Start);
+        Assert.Equal(6, device.Rooms.View(Max, 6, true, false)!.Start);
+        // Danach beginnt ein neuer Chat, ohne das Alte.
+        device.Stored.Remove(Erika.Account.ToLowerInvariant());
+        device.Staff(Erika, 9, "Neu");
+        var fresh = await device.WaitAsync(() => device.Rooms.View(Erika, 5, true, false)!, v => v.Messages.Count == 1);
+        Assert.Equal((9, "Neu"), (fresh.Start, fresh.Messages[0].Text));
+    }
+
     [Fact]
     public void Switched_off_forgets_everything()
     {

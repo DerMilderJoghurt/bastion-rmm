@@ -36,7 +36,7 @@ public sealed class InstallModel(
         var customers = sites.GroupBy(s => (s.CustomerId, s.CustomerName)).Select(g => new
         {
             id = g.Key.CustomerId, name = g.Key.CustomerName,
-            sites = g.Select(s => new { id = s.SiteId, name = s.SiteName }).ToList(),
+            sites = g.Select(s => new { id = s.SiteId, name = s.SiteName, main = s.Main }).ToList(),
         });
         var packages = AgentPackageCatalog.Platforms.Where(p => releases.InstallPackage(p) is not null)
             .Select(p => new { rid = p.Rid, os = OsKey(p.Os), arch = p.Architecture, system = p.IsSmall ? p.Name : null }).ToList();

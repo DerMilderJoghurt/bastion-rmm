@@ -12,11 +12,16 @@ namespace Bastion.Agent.Discovery;
 internal sealed class SnmpFailure(string message) : Exception(message);
 
 /// <summary>Liest per SNMP v1, v2c und v3 Systeminformationen und Schnittstellen aus (ab 0.62.0). Es wird nur gelesen, nie gesetzt.</summary>
-internal sealed class SnmpClient(IPEndPoint endpoint, SnmpAccess access)
+/// <param name="timeoutMs">So lange wartet der erste Versuch, der zweite doppelt so lang und so weiter. 0 = immer zwei Sekunden.</param>
+/// <param name="retries">Weitere Versuche nach dem ersten.</param>
+internal sealed class SnmpClient(IPEndPoint endpoint, SnmpAccess access, int timeoutMs = 0, int retries = 1)
 {
     internal const int MaxInterfaces = 1024;
-    private const int Attempts = 2, Repetitions = 20;
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(2);
+    private const int Repetitions = 20;
+    /// <summary>Nach einer abgelaufenen Uhr des Geräts braucht es immer einen zweiten Versuch.</summary>
+    private readonly int _attempts = Math.Clamp(retries, 0, 10) + 1;
+    private int _attempt = 1;
+    private TimeSpan Timeout => timeoutMs <= 0 ? TimeSpan.FromSeconds(2) : TimeSpan.FromMilliseconds(Math.Clamp(timeoutMs, 100, 60_000) * _attempt);
 
     private const string System = "1.3.6.1.2.1.1", IfTable = "1.3.6.1.2.1.2.2.1", IfXTable = "1.3.6.1.2.1.31.1.1.1";
     internal const string UpTime = System + ".3.0";
@@ -172,6 +177,38 @@ internal sealed class SnmpClient(IPEndPoint endpoint, SnmpAccess access)
         }
     }
 
+    /// <summary>Nur diese Nummern und was darunter steht (ab 0.106.0). Kennt das Gerät eine davon nicht, geht es mit der nächsten weiter.</summary>
+    public async IAsyncEnumerable<SnmpValueDto> WalkAsync(IReadOnlyList<string> roots, [global::System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        var full = _version == VersionCode.V1 ? 1 : Repetitions;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var root in roots)
+        {
+            var whole = new ObjectIdentifier(root).ToNumerical();
+            // Einen einzelnen Wert findet „der nächste nach“ nur von der Nummer davor aus, also direkt fragen.
+            var own = await GetAsync([root], ct);
+            foreach (var v in own) if (v.Data.TypeCode is not (SnmpType.NoSuchObject or SnmpType.NoSuchInstance or SnmpType.EndOfMibView) && ValueOf(v.Data) is { } value && seen.Add(root)) yield return new(root, value.Type, value.Text);
+            if (whole[^1] == 0) continue;
+            var (next, last, size) = (new ObjectIdentifier(root), whole, full);
+            for (var inside = true; inside;)
+            {
+                IList<Variable> answer;
+                try { answer = await NextAsync(next, size, ct); }
+                catch (SnmpFailure) when (size > 1) { size = size > 5 ? 5 : 1; continue; }
+                inside = answer.Count > 0;
+                foreach (var v in answer)
+                {
+                    var id = v.Id.ToNumerical();
+                    if (v.Data.TypeCode is SnmpType.EndOfMibView || id.Length <= whole.Length || !id.AsSpan(0, whole.Length).SequenceEqual(whole)) { inside = false; break; }
+                    if (Compare(id, last) <= 0) throw new SnmpFailure("Das Gerät liefert dieselben Werte immer wieder. Hier endet das Lesen.");
+                    (last, next) = (id, v.Id);
+                    var oid = v.Id.ToString();
+                    if (oid.Length <= SnmpTypes.MaxOid && ValueOf(v.Data) is { } value && seen.Add(oid)) yield return new(oid, value.Type, value.Text);
+                }
+            }
+        }
+    }
+
     internal static int Compare(uint[] a, uint[] b)
     {
         for (var i = 0; i < Math.Min(a.Length, b.Length); i++) if (a[i] != b[i]) return a[i].CompareTo(b[i]);
@@ -232,6 +269,7 @@ internal sealed class SnmpClient(IPEndPoint endpoint, SnmpAccess access)
     {
         for (var attempt = 1; ; attempt++)
         {
+            _attempt = attempt;
             try
             {
                 if (_version == VersionCode.V3 && _report is null) await DiscoverAsync(ct);
@@ -242,7 +280,7 @@ internal sealed class SnmpClient(IPEndPoint endpoint, SnmpAccess access)
                 {
                     var reason = ReportReason(reply);
                     // Uhr des Geräts abgelaufen oder neu gestartet: einmal neu kennenlernen.
-                    if (reason is null && attempt < Attempts) { _report = reply; continue; }
+                    if (reason is null && attempt < Math.Max(_attempts, 2)) { _report = reply; continue; }
                     throw new SnmpFailure(reason ?? "Das Gerät lehnt die Anfrage ab.");
                 }
                 var pdu = reply.Pdu();
@@ -254,7 +292,7 @@ internal sealed class SnmpClient(IPEndPoint endpoint, SnmpAccess access)
             }
             catch (Exception ex) when ((ex is OperationCanceledException or SnmpTimeoutException) && !ct.IsCancellationRequested)
             {
-                if (attempt < Attempts) continue;
+                if (attempt < _attempts) continue;
                 throw new SnmpFailure(_version == VersionCode.V3 ? "Keine Antwort per SNMP. Ist es am Gerät eingeschaltet, stimmen Port, Verfahren und Passwort für die Verschlüsselung?"
                     : "Keine Antwort per SNMP. Ist es am Gerät eingeschaltet, stimmen Port und Community?");
             }

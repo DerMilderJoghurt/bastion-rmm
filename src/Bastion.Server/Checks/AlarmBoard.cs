@@ -163,7 +163,7 @@ public sealed class AlarmBoard(CheckService checks, AgentConnectionTracker track
             var idle = away is not null && c is { Enabled: true, Setup: false, Held: false, After: null };
             var (severity, status, reason) = Judge(c, s, alarm is not null, maintained.Contains(device), ended, idle, kind == Network, behind.GetValueOrDefault(device)?.Reason);
             var alarmed = severity is "bad" or "warn";
-            return new(c.Check.Id, device, c.Check.Name, c.Check.Sensor, sensor?.Name ?? c.Check.Sensor, CheckViews.Subject(sensor, c.Check), severity, status, reason, idle ? CheckViews.Unchecked : CheckViews.Status(s?.Measured ?? CheckStateEntity.Pending),
+            return new(c.Check.Id, device, c.Check.Name, c.Check.Sensor, sensor?.Name ?? c.Check.Sensor, checks.SubjectOf(sensor, c.Check), severity, status, reason, idle ? CheckViews.Unchecked : CheckViews.Status(s?.Measured ?? CheckStateEntity.Pending),
                 idle ? away! : s?.Message ?? "", s?.AtUtc, alarmed && alarm is not null ? alarm.StartedUtc : s?.SinceUtc, name, customer, customerId, site, siteId, kind, KindTitle(kind), online, kind == Network, false, c.Enabled, c.Silent, c.Package is not null && c.Check.Silent, may, c.Problem, count, alarmed ? AlarmHandling.Of(alarm, now) : null)
             {
                 CustomerTags = customerTags ?? [], DeviceTags = tags, Every = CheckService.Every(c.Check), Rhythm = c.Check.DailyAt?.Length > 2 ? CheckService.Every(c.Check, all: true) : null, Live = c.Check.Live,

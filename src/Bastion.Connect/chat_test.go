@@ -10,6 +10,7 @@ import (
 	"image"
 	"image/color"
 	"io"
+	"math"
 	"net"
 	"os"
 	"path/filepath"
@@ -363,5 +364,21 @@ func TestWindowStartsWithDevice(t *testing.T) {
 	p.wish, p.mode, p.section = "", "chat", "chat"
 	if p.firstSection() != "chat" {
 		t.Fatal("Das Fenster nur mit dem Chat bleibt beim Chat")
+	}
+}
+
+// Gelöscht: Auch das schon Gezeigte verschwindet, ein älterer Agent (Start 0) ändert nichts.
+func TestDeletedChat(t *testing.T) {
+	p, _ := samplePanel(t)
+	p.showChat(chatView{Start: 4, Messages: []chatBubble{{ID: 4, Text: "Alt"}, {ID: 5, Text: "Alt"}}}, false)
+	if p.showChat(chatView{}, false); len(p.chat.list) != 2 {
+		t.Fatal(p.chat.list)
+	}
+	if p.showChat(chatView{Start: math.MaxInt64}, false); len(p.chat.list) != 0 {
+		t.Fatal(p.chat.list)
+	}
+	p.showChat(chatView{Start: 4, Messages: []chatBubble{{ID: 4}}}, false)
+	if p.showChat(chatView{Start: 9, Messages: []chatBubble{{ID: 9, Text: "Neu"}}}, false); len(p.chat.list) != 1 || p.chat.list[0].Text != "Neu" {
+		t.Fatal(p.chat.list)
 	}
 }

@@ -1,0 +1,86 @@
+@page "/library"
+@model Bastion.Server.Pages.Scripts.IndexModel
+@{
+    ViewData["Title"] = "Bibliothek";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    const string Glass = "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.500-3.500", Plus = "M12 5v14M5 12h14", Down = "M12 4v11M7 11l5 5 5-5M5 20h14";
+}
+@Html.AntiForgeryToken()
+<div class="lb">
+<div class="page-head">
+    <div class="asg-title">
+        <span class="asg-icon">@Html.Raw(Ico("M5 4h4v16H5zM10 4h4v16h-4zM15.500 4.500l3.800 1-3.600 15-3.800-1"))</span>
+        <div>
+            <h1>Bibliothek</h1>
+            <p class="summary">Skripte für Checks und Jobs: selbst geschrieben, aus der Community oder von GitHub. Fremde Skripte laufen erst, wenn du sie geprüft und freigegeben hast.</p>
+        </div>
+    </div>
+    <div class="head-actions">
+        @if (Model.Tab == "sources")
+        {
+            <button type="button" class="button" data-need="@Permissions.LibrarySources" data-lb-act="source">@Html.Raw(Ico(Plus)) Quelle hinzufügen</button>
+        }
+        else if (Model.Tab == "snmp")
+        {
+            <partial name="_FromCommunity" model='"snmp"' />
+            <a class="button secondary" data-link-need="@Permissions.SettingsMibsView" href="/settings/mibs">@Html.Raw(Ico(Down)) MIB-Dateien</a>
+            <button type="button" class="button" data-need="@Permissions.LibrarySnmp" data-lb-act="snmp">@Html.Raw(Ico(Plus)) Neue Vorlage</button>
+        }
+        else
+        {
+            <partial name="_FromCommunity" model='"script"' />
+            <button type="button" class="button secondary" data-lb-act="import">@Html.Raw(Ico(Down)) Importieren</button>
+            <button type="button" class="button" data-need="@Permissions.LibraryEdit" data-lb-act="new">@Html.Raw(Ico(Plus)) Neues Skript</button>
+        }
+    </div>
+</div>
+<div class="pm-main lb-main" data-lb="@Model.Tab" data-fresh="own">
+    <nav class="tabs wrap pm-tabs" aria-label="Bereich">
+        @foreach (var t in Bastion.Server.Pages.Scripts.IndexModel.Tabs)
+        {
+            <a href="@(t.Key == "scripts" ? "/library" : $"/library?tab={t.Key}")" class="@(t.Key == Model.Tab ? "active" : null)" aria-current="@(t.Key == Model.Tab ? "page" : null)">@Html.Raw(Ico(t.Icon)) @t.Label@if (Model.Count.TryGetValue(t.Key, out var n)) { <text> </text><span class="count-badge" data-lb-n="@t.Key">@n</span> }</a>
+        }
+    </nav>
+    @if (Model.Tab == "scripts")
+    {
+        <div class="lb-grid">
+            <section class="card lb-cats" data-lb-cats aria-label="Kategorien"></section>
+            <div>
+                <section class="card dev-filters">
+                    <div class="dev-row">
+                        <label class="dev-search">@Html.Raw(Ico(Glass))<input type="search" placeholder="Name, Beschreibung oder Skript suchen …" autocomplete="off" spellcheck="false" data-lb-q /></label>
+                        <select class="select" data-pick data-lb-f="use" aria-label="Einsatz"><option value="">Jeder Einsatz</option><option value="checks">Monitoring</option><option value="jobs">Job</option><option value="none">Nicht gewählt</option></select>
+                        <select class="select" data-pick data-lb-f="language" aria-label="Sprache"><option value="">Alle Sprachen</option></select>
+                        <select class="select" data-pick data-lb-f="origin" aria-label="Quelle"><option value="">Alle Quellen</option></select>
+                    </div>
+                    <div class="dev-chips" data-lb-chips></div>
+                </section>
+                <section class="card"><div class="table-scroll"><table class="devices dev-table asg-table pm-table" data-cols="library">
+                    <thead><tr><th class="sel"></th><th>Name</th><th>Status</th><th>Kategorie</th><th>Einsatz</th><th>Sprache</th><th>Quelle</th><th>Verwendet in</th><th data-sort="updated">Geändert</th><th data-filter="off"></th></tr></thead><tbody></tbody></table></div></section>
+            </div>
+        </div>
+    }
+    else if (Model.Tab == "sources")
+    {
+        <section class="card"><div class="table-scroll"><table class="devices dev-table asg-table pm-table" data-cols="library-sources">
+            <thead><tr><th class="sel"></th><th>Quelle</th><th>Art</th><th>Lizenz</th><th data-sort="scripts">Skripte</th><th data-sort="imported">Importiert</th><th data-sort="newer">Neue Fassungen</th><th data-sort="checked">Zuletzt nachgesehen</th><th>Täglich</th><th data-filter="off"></th></tr></thead><tbody></tbody></table></div></section>
+        <p class="notice info-box"><strong>Nachsehen heißt nicht übernehmen.</strong> Bastion schaut einmal am Tag nach neuen Fassungen und zeigt sie an. Auf deinen Geräten läuft weiter die Fassung, die du freigegeben hast, bis du die neue verglichen und freigegeben hast. Die Geräte holen nie etwas von GitHub, sie bekommen alles von Bastion.</p>
+    }
+    else
+    {
+        <section class="card dev-filters"><div class="dev-row">
+            <label class="dev-search">@Html.Raw(Ico(Glass))<input type="search" placeholder="Name, Hersteller, Wert oder OID suchen …" autocomplete="off" spellcheck="false" data-lb-q /></label>
+            <select class="select" data-pick data-lb-f="category" aria-label="Kategorie"><option value="">Alle Kategorien</option></select>
+            <select class="select" data-pick data-lb-f="maker" aria-label="Hersteller"><option value="">Alle Hersteller</option></select>
+        </div></section>
+        <section class="card"><div class="table-scroll"><table class="devices dev-table asg-table pm-table" data-cols="library-snmp">
+            <thead><tr><th class="sel"></th><th>Name</th><th>Kategorie</th><th>Hersteller</th><th>Geräteklasse</th><th>SNMP</th><th data-sort="values">Werte</th><th data-sort="used">Verwendet in</th><th data-sort="updated">Geändert</th><th data-filter="off"></th></tr></thead><tbody></tbody></table></div></section>
+        <p class="notice info-box"><strong>So wird daraus ein Check.</strong> Trag in der Vorlage ein, welche Werte ein Gerät über SNMP nennt und wann sie auffällig sind. Danach wählst du sie im Check „SNMP“ aus, am Netzwerkgerät oder in einem Check-Paket.</p>
+    }
+</div>
+</div>
+<script src="~/js/library-edit.js" asp-append-version="true"></script>
+<script src="~/js/library-build.js" asp-append-version="true"></script>
+<script src="~/js/library-flow.js" asp-append-version="true"></script>
+<script src="~/js/library.js" asp-append-version="true"></script>
+@if (Model.Tab == "snmp") { <script src="~/js/library-snmp.js" asp-append-version="true"></script> }

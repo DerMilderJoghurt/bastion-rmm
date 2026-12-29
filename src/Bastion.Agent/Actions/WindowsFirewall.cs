@@ -22,6 +22,14 @@ internal sealed class WindowsFirewall : IFirewall
 
     public string Kind => "windows";
 
+    /// <summary>Ob sie im Netz, in dem das Gerät gerade hängt, an ist (ab 0.106.0).</summary>
+    public static bool On()
+    {
+        var active = ActiveProfiles();
+        var profiles = new[] { Profile("domain", "DomainProfile", ["DomainProfile"], (active & 1) != 0), Profile("private", "StandardProfile", ["PrivateProfile", "StandardProfile"], (active & 2) != 0), Profile("public", "PublicProfile", ["PublicProfile", "StandardProfile"], (active & 4) != 0) };
+        return !ServiceDisabled() && (profiles.Any(p => p.Active) ? profiles.Where(p => p.Active) : profiles).All(p => p.Enabled);
+    }
+
     // ---- Lesen ----
     public FirewallDto Read()
     {

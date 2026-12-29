@@ -17,7 +17,7 @@ namespace Bastion.Server.Pages.Jobs;
 /// Jeder sieht nur Jobs, die mindestens eins seiner Geräte treffen, und darin nur diese Geräte. Was ein Job tut, braucht zusätzlich das Recht dafür, sonst käme man über einen Job an Befehle.
 /// </summary>
 [RequirePermission(Permissions.JobsView)]
-public sealed partial class IndexModel(BastionDbContext db, UserAccess userAccess, JobService service, JobSettings settings, RebootRules reboots, AgentConnectionTracker tracker, ScheduleZones zones, AuditLog audit, TimeProvider time) : PageModel
+public sealed partial class IndexModel(BastionDbContext db, UserAccess userAccess, JobService service, JobSettings settings, RebootRules reboots, AgentConnectionTracker tracker, ScheduleZones zones, AuditLog audit, Library.ScriptIndex scripts, TimeProvider time) : PageModel
 {
     public const int MaxRuns = 5000, MaxDays = 365;
     public static readonly IReadOnlyList<(string Key, string Label, string Icon)> Tabs =
@@ -144,7 +144,7 @@ public sealed partial class IndexModel(BastionDbContext db, UserAccess userAcces
         var targets = await TargetsAsync(v.Access, ct);
         return new JsonResult(new
         {
-            ok = true, manage = v.Access.HasAny(Permissions.JobsManageEdit), run = v.Access.HasAny(Permissions.JobsRunStart), kinds = JobKinds.All.Select(k => new { k.Key, k.Label, k.Short, k.Soon }),
+            ok = true, manage = v.Access.HasAny(Permissions.JobsManageEdit), run = v.Access.HasAny(Permissions.JobsRunStart), kinds = JobKinds.All.Select(k => new { k.Key, k.Label, k.Short }),
             rows = v.Book.Jobs.Values.Where(v.Sees).OrderBy(j => j.Name, StringComparer.CurrentCultureIgnoreCase).Select(j => Row(v, j, [.. last[j.Id]], targets)),
         });
     }

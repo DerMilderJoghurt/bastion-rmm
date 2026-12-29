@@ -127,7 +127,7 @@ public class SmallRules0761Tests
     [Fact]
     public void Favorite_kinds_are_known()
     {
-        Assert.Equal(["assignment", "customer", "device", "network", "package"], FavoriteKinds.All.Select(k => k.Key).Order());
-        Assert.Null(FavoriteKinds.Find("job"));
+        Assert.Equal(["assignment", "customer", "device", "job", "network", "package", "workflow"], FavoriteKinds.All.Select(k => k.Key).Order());
+        Assert.Null(FavoriteKinds.Find("gibtesnicht"));
     }
 }

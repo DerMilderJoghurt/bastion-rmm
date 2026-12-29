@@ -49,7 +49,8 @@
         const cell = target.closest('td');
         const mine = e => entryOf(e) === entry && shown(e, entry), title = titleOf(entry), all = sel => [...entry.querySelectorAll(sel)].filter(mine);
         const go = [], acts = [], harm = [], rest = [];
-        const row = entry.matches('tr'), extra = own.get(entry)?.items?.().filter(Boolean) ?? [];
+        const row = entry.matches('tr'), extra = own.get(entry)?.items?.().filter(Boolean) ?? [], shared = entry.dataset.share?.match(/^(\w+):(.+)$/);
+        if (shared && window.bastionMay('community.share')) extra.push({ label: 'Mit der Community teilen', icon: window.bastionShare.icon, run: () => window.bastionShare(shared[1], shared[2], title) });
 
         // ---- Wohin die Zeile führt ----
         const main = row ? entry.dataset.href ? null : entry.querySelector('a[data-row-link], td.host a[href]') : null, href = entry.dataset.href || main?.getAttribute('href');

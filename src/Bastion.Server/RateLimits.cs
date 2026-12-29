@@ -11,4 +11,6 @@ public static class RateLimits
     public const string McpRegister = "mcpregister";
     /// <summary>Installations-Skripte: Hinter einer Adresse starten morgens viele Geräte zugleich, jedes fragt einmal nach.</summary>
     public const string Install = "install";
+    /// <summary>Andere Programme starten Workflows über eine Webadresse.</summary>
+    public const string Hook = "hook";
 }

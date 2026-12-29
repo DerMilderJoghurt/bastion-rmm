@@ -130,6 +130,7 @@ type Panel struct {
 	files            fileSearch
 	chat             chatPane
 	kiosk            kioskPane
+	actions          actionPane
 	chatGate         sync.Mutex // eine Abfrage nach der anderen
 	viewer           *pictureView
 	wish             string        // Bereich, mit dem sich das Fenster als Nächstes zeigen soll
@@ -256,7 +257,7 @@ func (p *Panel) scrolled() {
 }
 
 func (p *Panel) searching() bool {
-	return p.section == "chat" || p.section == "kiosk" || p.section == "software" || p.section == "updates" || p.section == "search"
+	return p.section == "actions" && p.actions.field != "" || p.section == "chat" || p.section == "kiosk" || p.section == "software" || p.section == "updates" || p.section == "search"
 }
 
 func (p *Panel) focusSearch() {
@@ -299,6 +300,8 @@ func (p *Panel) enter() {
 func (p *Panel) open(section string) {
 	p.section, p.confirm, p.kiosk.confirm, p.typing, p.menu = section, false, "", section == "search" || section == "chat", nil
 	p.scroll[section], p.chat.away = 0, false
+	p.closeAction()
+	p.typing = section == "search" || section == "chat"
 	p.host.invalidate()
 	go p.load(section, false)
 }
@@ -366,9 +369,9 @@ func (p *Panel) refresh() (state AgentState, ok bool) {
 		if stale {
 			go p.load(p.section, true)
 		}
-		if p.section == "kiosk" && !stale {
+		if (p.section == "kiosk" || p.section == "actions") && !stale {
 			if shown, _ := p.host.active(); shown {
-				go p.loadKiosk()
+				go p.load(p.section, true)
 			}
 		}
 		if p.section == "chat" {
@@ -421,6 +424,8 @@ func (p *Panel) load(section string, again bool) {
 		}
 	case "kiosk":
 		p.loadKiosk()
+	case "actions":
+		p.loadActions()
 	case "chat":
 		p.host.post(func() {
 			if shown, front := p.host.active(); shown {
@@ -638,7 +643,7 @@ func (p *Panel) sectionTitle(section string) string {
 	if p.mac && section == "updates" {
 		return "macOS-Updates"
 	}
-	return map[string]string{"device": "Ihr Gerät", "hardware": "Hardware", "software": "Software", "kiosk": "Kiosk", "search": "Dateisuche", "tools": "Tools", "updates": "Windows Updates", "remote": "Fernwartung", "chat": "Chat", "vpn": "VPN"}[section]
+	return map[string]string{"device": "Ihr Gerät", "hardware": "Hardware", "software": "Software", "kiosk": "Kiosk", "actions": "Aktionen", "search": "Dateisuche", "tools": "Tools", "updates": "Windows Updates", "remote": "Fernwartung", "chat": "Chat", "vpn": "VPN"}[section]
 }
 
 func (p *Panel) sidebar(sections []string) {
@@ -729,6 +734,8 @@ func (p *Panel) body(x, y, w float64) (end float64) {
 		return p.softwareBody(x, y, w)
 	case "kiosk":
 		return p.kioskBody(x, y, w)
+	case "actions":
+		return p.actionsBody(x, y, w)
 	case "search":
 		return p.searchBody(x, y, w)
 	case "tools":

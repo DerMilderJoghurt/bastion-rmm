@@ -67,9 +67,10 @@
             // Mit dem Recht auf Zuweisungen sind sie dort ein Reiter.
             new("Check-Pakete", "/check-packages", "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5", ActiveAny("/check-packages"), !Has(Bastion.Server.Users.Permissions.AssignmentsView) && access.HasGlobal(Bastion.Server.Users.Permissions.ChecksViewPackages)),
             new("Jobs", "/jobs", "M13 2L4 14h7l-1 8 9-12h-7z", ActiveAny("/jobs"), Has(Bastion.Server.Users.Permissions.JobsView)),
-            new("Workflows", null, "M4 4h6v6H4zM14 14h6v6h-6zM7 10v4a3 3 0 0 0 3 3h4", "", devices),
+            new("Workflows", "/workflows", "M4 4h6v6H4zM14 14h6v6h-6zM7 10v4a3 3 0 0 0 3 3h4", ActiveAny("/workflows"), Has(Bastion.Server.Users.Permissions.WorkflowsView), Approvals: Has(Bastion.Server.Users.Permissions.WorkflowsApprove)),
             new("KI-Befehle", "/ai-commands", "M12 3l1.8 4.7L18.5 9.5 13.8 11.3 12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z", ActiveAny("/ai-commands"), Has(Bastion.Server.Users.Permissions.CommandsView)),
-            new("Bibliothek", null, "M5 4h4v16H5zM10 4h4v16h-4zM15.5 4.5l3.8 1 -3.6 15-3.8-1", "", devices),
+            new("Bibliothek", "/library", "M5 4h4v16H5zM10 4h4v16h-4zM15.5 4.5l3.8 1 -3.6 15-3.8-1", ActiveAny("/library"), Has(Bastion.Server.Users.Permissions.LibraryView)),
+            new("Community", "/community", "M9 5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM3 20c0-4 3-6 6-6s6 2 6 6M16 5.5a3 3 0 0 1 0 6M17 14c2.5.5 4 2.5 4 6", ActiveAny("/community"), Has(Bastion.Server.Users.Permissions.CommunityView)),
             new("Übernahme", "/software-takeover", "M12 3v10M8 9l4 4 4-4M4 15v5h16v-5", ActiveAny("/software-takeover"), Extensions.Sources.Count > 0 && Has(Bastion.Server.Users.Permissions.SoftwareView)),
         ]),
         new NavGroup("admin", "Verwaltung", "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z", [
@@ -83,7 +84,7 @@
         Count: Global(Bastion.Server.Users.Permissions.UsersViewLogins) ? await Bastion.Server.Users.LoginLog.OpenAsync(Db, Context.RequestAborted) : 0);
 }
 @functions {
-    private sealed record NavItem(string Title, string? Href, string Icon, string Active, bool Show, bool Unread = false, int Count = 0);
+    private sealed record NavItem(string Title, string? Href, string Icon, string Active, bool Show, bool Unread = false, int Count = 0, bool Approvals = false);
     private sealed record NavGroup(string Key, string Title, string Icon, NavItem[] Items);
 }
 <!DOCTYPE html>
@@ -112,6 +113,12 @@
     <script src="~/js/hidden-files.js" asp-append-version="true"></script>
     <script src="~/js/side-grip.js" asp-append-version="true"></script>
     <script src="~/js/dom.js" asp-append-version="true"></script>
+    @if (signedIn)
+    {
+        <script src="~/js/library-kit.js" asp-append-version="true"></script>
+        <script src="~/js/workflow-kit.js" asp-append-version="true"></script>
+        <script src="~/js/community-kit.js" asp-append-version="true"></script>
+    }
     <script src="~/js/reinstall.js" asp-append-version="true" data-install="@(signedIn && Has(Bastion.Server.Users.Permissions.SoftwareInstallRepair) ? "1" : "")" data-uninstall="@(signedIn && Has(Bastion.Server.Users.Permissions.SoftwareUninstall) ? "1" : "")"></script>
     <script src="~/js/install-error.js" asp-append-version="true"></script>
     <script src="~/js/menu.js" asp-append-version="true"></script>
@@ -189,7 +196,7 @@ else if (signedIn)
                                 continue;
                             }
                             <a class="@item.Active" href="@item.Href" data-tip-side="@item.Title">
-                                @Html.Raw(Icon(item.Icon))<span class="nav-label">@item.Title</span>@if (item.Unread) { <b class="nav-count" data-chat-count hidden></b> }
+                                @Html.Raw(Icon(item.Icon))<span class="nav-label">@item.Title</span>@if (item.Unread) { <b class="nav-count" data-chat-count hidden></b> }@if (item.Approvals) { <b class="nav-count" data-wf-approvals data-tip="Workflows warten auf eine Freigabe" hidden></b> }
                             </a>
                         }
                     </div>
@@ -280,6 +287,10 @@ else if (signedIn)
             {
                 <a class="icon-button chat-top @ActiveAny("/chat")" href="/chat" aria-label="Chat" data-tip="Chat mit Benutzern" data-chat-toggle data-chat-write="@(Has(Bastion.Server.Users.Permissions.Any.ChatWrite) ? "true" : "false")" aria-expanded="false">@Html.Raw(Icon("M4 5h16v11H9l-5 4zM8 9h8M8 12.5h5"))<b data-chat-count hidden></b></a>
             }
+            <details class="menu wf-bell" data-wf-bell hidden>
+                <summary class="icon-button chat-top" aria-label="Meldungen" data-tip="Meldungen aus Workflows">@Html.Raw(Icon("M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20h4"))<b data-wf-unread hidden></b></summary>
+                <div class="menu-list" data-wf-notices></div>
+            </details>
             <button type="button" class="icon-button" data-search-open aria-label="Suchen" data-tip="Suchen (Strg+K)">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
             </button>

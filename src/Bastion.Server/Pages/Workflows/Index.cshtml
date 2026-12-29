@@ -1,0 +1,87 @@
+@page "/workflows"
+@model Bastion.Server.Pages.Workflows.IndexModel
+@{
+    ViewData["Title"] = "Workflows";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    const string Glass = "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.500-3.500", Plus = "M12 5v14M5 12h14", Down = "M12 4v11M7 11l5 5 5-5M5 20h14";
+}
+@Html.AntiForgeryToken()
+<div class="wf">
+<div class="page-head">
+    <div class="asg-title">
+        <span class="asg-icon">@Html.Raw(Ico("M4 4h6v6H4zM14 14h6v6h-6zM7 10v4a3 3 0 0 0 3 3h4"))</span>
+        <div>
+            <h1>Workflows</h1>
+            <p class="summary">Wenn etwas passiert, erledigt Bastion den Rest: Auslöser, Bedingungen und Schritte. Ein Workflow arbeitet in Bastion selbst und kann Jobs und Skripte auf Geräten starten.</p>
+        </div>
+    </div>
+    <div class="head-actions">
+        <partial name="_FromCommunity" model='"workflow"' />
+        @if (Model.Tab is "workflows" or "blocks")
+        {
+            <button type="button" class="button secondary danger-text" data-need="@Permissions.WorkflowsStop" data-wf-act="stop" hidden="@(Model.Stopped is not null)">@Html.Raw(Ico("M8 3h8l5 5v8l-5 5H8l-5-5V8zM12 8v5M12 16h.01")) Not-Aus</button>
+            <details class="menu">
+                <summary class="button secondary icon-only" aria-label="Weitere Aktionen" data-tip="Weitere Aktionen">@Html.Raw(Ico("M5 12h.01M12 12h.01M19 12h.01"))</summary>
+                <div class="menu-list">
+                    <button type="button" class="menu-item" data-need="@Permissions.WorkflowsEdit" data-wf-act="import">@Html.Raw(Ico(Down)) Aus Datei importieren</button>
+                    <a class="menu-item" href="/workflows?handler=Export" download>@Html.Raw(Ico("M12 15V4M8 8l4-4 4 4M5 12v8h14v-8")) Alle exportieren</a>
+                </div>
+            </details>
+        }
+        @if (Model.Tab == "workflows")
+        {
+            <button type="button" class="button secondary" data-need="@Permissions.WorkflowsEdit" data-wf-act="template">@Html.Raw(Ico("M5 4h14v16H5zM9 8h6M9 12h6M9 16h3")) Aus Vorlage</button>
+            <a class="button" data-need="@Permissions.WorkflowsEdit" href="/workflows/new">@Html.Raw(Ico(Plus)) Neuer Workflow</a>
+        }
+        else if (Model.Tab == "blocks")
+        {
+            <a class="button" data-need="@Permissions.WorkflowsEdit" href="/workflows/new?kind=block">@Html.Raw(Ico(Plus)) Neuer Baustein</a>
+        }
+    </div>
+</div>
+<div class="pm-main" data-wf="@Model.Tab" data-fresh="own">
+    <nav class="tabs wrap pm-tabs" aria-label="Bereich">
+        @foreach (var t in Bastion.Server.Pages.Workflows.IndexModel.Tabs)
+        {
+            <a href="@(t.Key == "workflows" ? "/workflows" : $"/workflows?tab={t.Key}")" class="@(t.Key == Model.Tab ? "active" : null)" aria-current="@(t.Key == Model.Tab ? "page" : null)">@Html.Raw(Ico(t.Icon)) @t.Label@if (t.Key == "runs" && Model.Waiting > 0) { <text> </text><span class="count-badge" data-tip="Läufe, die auf eine Freigabe warten">@Model.Waiting</span> }</a>
+        }
+    </nav>
+    <div class="notice warn-box wf-stopped" data-wf-stopped hidden></div>
+    @if (Model.Tab is "workflows" or "blocks")
+    {
+        <section class="card dev-filters">
+            <div class="dev-row">
+                <label class="dev-search">@Html.Raw(Ico(Glass))<input type="search" placeholder="Name, Beschreibung oder Auslöser suchen …" autocomplete="off" spellcheck="false" data-wf-q /></label>
+                @if (Model.Tab == "workflows") { <select class="select" data-pick data-wf-f="trigger" aria-label="Auslöser"><option value="">Jeder Auslöser</option></select> }
+                <select class="select" data-pick data-wf-f="tag" aria-label="Tags"><option value="">Alle Tags</option></select>
+            </div>
+            <div class="dev-chips" data-wf-chips></div>
+        </section>
+        <section class="card"><div class="table-scroll"><table class="devices dev-table asg-table pm-table" data-cols="workflows-@Model.Tab">
+            <thead><tr><th class="sel"></th><th>Name</th>
+                @if (Model.Tab == "workflows") { <th>Aktiv</th><th>Auslöser</th><th data-sort="last">Letzter Lauf</th><th>Ergebnis</th><th data-sort="next">Nächster Lauf</th> } else { <th data-sort="steps">Schritte</th><th>Verwendet in</th> }
+                <th>Tags</th><th data-sort="updated">Geändert</th><th data-filter="off"></th></tr></thead><tbody></tbody></table></div></section>
+    }
+    else if (Model.Tab == "runs")
+    {
+        <section class="card dev-filters">
+            <div class="dev-row">
+                <label class="dev-search">@Html.Raw(Ico(Glass))<input type="search" placeholder="Workflow, Gerät oder Meldung suchen …" autocomplete="off" spellcheck="false" data-wf-q /></label>
+                <select class="select" data-pick data-wf-f="workflow" aria-label="Workflow"><option value="">Alle Workflows</option></select>
+            </div>
+            <div class="dev-chips" data-wf-chips></div>
+        </section>
+        <section class="card"><div class="table-scroll"><table class="devices dev-table asg-table pm-table" data-cols="workflows-runs">
+            <thead><tr><th class="sel"></th><th data-sort="started">Beginn</th><th>Workflow</th><th>Gerät</th><th>Auslöser</th><th>Ergebnis</th><th>Meldung</th><th data-sort="lasted">Dauer</th><th data-filter="off"></th></tr></thead><tbody></tbody></table></div></section>
+    }
+    else
+    {
+        <section class="card dev-filters"><div class="dev-row"><select class="select" data-pick data-wf-f="days" aria-label="Zeitraum"><option value="7">Letzte 7 Tage</option><option value="30" selected>Letzte 30 Tage</option><option value="90">Letzte 90 Tage</option></select></div></section>
+        <div class="wf-tiles" data-wf-tiles></div>
+        <section class="card"><div class="table-scroll"><table class="devices dev-table asg-table pm-table" data-cols="workflows-stats">
+            <thead><tr><th>Workflow</th><th data-sort="ok">Erfolgreich</th><th data-sort="partly">Teilweise</th><th data-sort="failed">Fehlgeschlagen</th><th data-sort="per">Minuten je Lauf</th><th data-sort="minutes">Gesparte Zeit</th></tr></thead><tbody></tbody></table></div></section>
+        <p class="notice info-box"><strong>So entsteht die gesparte Zeit.</strong> Trag im Workflow ein, wie viele Minuten ein Lauf dir spart. Bastion zählt sie nur bei erfolgreichen Läufen.</p>
+    }
+</div>
+</div>
+<script src="~/js/workflows.js" asp-append-version="true"></script>

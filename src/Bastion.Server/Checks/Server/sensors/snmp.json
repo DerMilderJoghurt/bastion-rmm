@@ -1,0 +1,44 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "snmp",
+  "name": "SNMP",
+  "version": "1.0.0",
+  "minServer": "0.111.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Netzwerk",
+  "description": "Fragt die Werte einer SNMP-Vorlage aus der Bibliothek ab, zum Beispiel von USV, Klimagerät oder Switch, und bewertet sie nach den Grenzen der Vorlage.",
+  "icon": "M12 5v6M5 19v-3h14v3M12 11v5M9 2h6v3H9zM3 19h4v3H3zM17 19h4v3h-4z",
+  "tags": ["USV", "Temperatur", "OID", "MIB"],
+  "intervalSeconds": 300,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": true,
+  "fields": [
+    { "key": "template", "label": "SNMP-Vorlage", "type": "text", "required": true },
+    { "key": "only", "label": "Nur diese Werte", "type": "text" },
+    { "key": "address", "label": "Adresse", "type": "host", "placeholder": "192.0.2.10", "hint": "Name oder IP-Adresse, unter der dieses Gerät das andere erreicht. Bei einem Netzwerkgerät kann das Feld leer bleiben, dann ist es selbst gemeint." },
+    { "key": "access", "label": "Zugang für SNMP", "type": "choice", "default": "usual", "hint": "Der Zugang am Netzwerkgerät geht vor. Hat es keinen, gilt der aus der Vorlage.", "choices": [{ "value": "usual", "label": "Vom Netzwerkgerät oder aus der Vorlage" }, { "value": "own", "label": "Hier eintragen" }] },
+    { "key": "snmp", "label": "SNMP-Version", "type": "choice", "default": "2c", "choices": [{ "value": "2c", "label": "v2c" }, { "value": "3", "label": "v3" }, { "value": "1", "label": "v1" }], "when": { "access": ["own"] } },
+    { "key": "community", "label": "Community", "type": "text", "secret": true, "hint": "Bastion speichert sie verschlüsselt und zeigt sie nicht mehr an.", "when": { "access": ["own"], "snmp": ["2c", "1"] } },
+    { "key": "user", "label": "Benutzer", "type": "text", "when": { "access": ["own"], "snmp": ["3"] } },
+    { "key": "auth", "label": "Anmeldung", "type": "choice", "default": "SHA-256", "choices": [{ "value": "SHA-256", "label": "SHA-256" }, { "value": "SHA-512", "label": "SHA-512" }, { "value": "SHA-1", "label": "SHA-1" }, { "value": "MD5", "label": "MD5" }], "when": { "access": ["own"], "snmp": ["3"] } },
+    { "key": "password", "label": "Kennwort für die Anmeldung", "type": "text", "secret": true, "hint": "Bastion speichert es verschlüsselt und zeigt es nicht mehr an.", "when": { "access": ["own"], "snmp": ["3"] } },
+    { "key": "cipher", "label": "Verschlüsselung", "type": "choice", "default": "AES-128", "choices": [{ "value": "AES-128", "label": "AES-128" }, { "value": "AES-192", "label": "AES-192" }, { "value": "AES-256", "label": "AES-256" }, { "value": "DES", "label": "DES" }], "when": { "access": ["own"], "snmp": ["3"] } },
+    { "key": "privacy", "label": "Kennwort für die Verschlüsselung", "type": "text", "secret": true, "hint": "Leer heißt: ohne Verschlüsselung.", "when": { "access": ["own"], "snmp": ["3"] } },
+    { "key": "port", "label": "Port", "type": "number", "placeholder": "161", "min": 0, "max": 65535, "hint": "Leer heißt: 161.", "when": { "access": ["own"] } }
+  ],
+  "values": [
+    { "key": "bad", "label": "Auffällige Werte", "unit": "", "decimals": 0 }
+  ],
+  "limits": [],
+  "view": {
+    "title": "Auffällige Werte",
+    "main": "bad",
+    "lines": [{ "value": "bad", "label": "Auffällige Werte" }],
+    "tiles": []
+  },
+  "texts": { "en": {} }
+}

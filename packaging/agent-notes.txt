@@ -1,3 +1,10 @@
+Neu in 0.106.0: Der Agent führt Skripte aus der neuen Bibliothek aus. Dafür braucht der Server mindestens Version 0.111.0.
+Unter Windows laufen sie in Windows PowerShell 5.1 oder PowerShell 7, jeweils in 32 oder 64 Bit, auf Wunsch als angemeldeter Benutzer. Fehlt die gewählte PowerShell am Gerät, startet nichts anderes, und Bastion nennt den Grund. Unter Linux und auf dem Mac geht neben bash auch PowerShell 7.
+Eingaben bekommt das Skript erst beim Start. Kennwörter darunter ersetzt der Agent in der Ausgabe durch ***.
+Für Checks aus SNMP-Vorlagen liest der Agent nur die Werte der Vorlage statt aller Werte des Geräts.
+Für Bedingungen in Zuweisungen und Workflows fragt der Agent genau die Dateien, Ordner und Registrierungswerte ab, die dort stehen, und meldet nur „vorhanden“ oder den einen Wert. Unter Windows meldet er dazu, ob die Firewall an ist und in welcher Sprache Windows läuft.
+Im Agent-Fenster können Knöpfe stehen, mit denen Benutzer einen freigegebenen Workflow starten, zum Beispiel „Mein Drucker druckt nicht“. Ohne Freigabe in Bastion erscheint keiner. Die Knöpfe kommen mit Bastion Connect 1.22.0.
+Löscht ein Admin einen Chat in Bastion, verschwindet er auch im Agent-Fenster.
 Neu in 0.105.0: Der Agent kann jetzt Meldungen von Netzwerkgeräten empfangen (SNMP-Traps), zum Beispiel von einer WatchGuard Firebox. Dafür braucht der Server mindestens Version 0.110.0.
 Das ist ab Werk aus. Erst wenn ein Check es einschaltet, öffnet der Agent UDP-Port 162, und er nimmt nur Meldungen von den Adressen aus diesen Checks an.
 Neu in 0.104.1: Der Agent für Linux, Mac und NAS bringt den Sensor „NTP-Synchronisation“ mit. Er vergleicht die Uhr des Geräts mit einem Zeitserver und stellt sie nicht. Agents ab 0.91.0 laden ihn auch ohne dieses Update nach, am Agent für Windows ändert sich nichts.

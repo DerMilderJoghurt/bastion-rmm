@@ -93,7 +93,7 @@ public sealed partial class SnmpWalks(IServiceScopeFactory scopes, AgentActionSe
 
     /// <summary>Liest ein Gerät, das nicht als Netzwerkgerät angelegt ist, für einen Check (ab 0.109.0). Gespeichert wird davon hier nichts.</summary>
     /// <returns>null = der Agent liest gerade schon zu viel, dann später noch einmal. Mit Fehler sind die Werte unvollständig oder leer.</returns>
-    public async Task<(IReadOnlyList<SnmpValueDto> Values, string? Error)?> ReadAsync(AgentEntity agent, string host, SnmpAccess access, CancellationToken ct)
+    public async Task<(IReadOnlyList<SnmpValueDto> Values, string? Error)?> ReadAsync(AgentEntity agent, string host, SnmpAccess access, CancellationToken ct, SnmpWish? wish = null)
     {
         if (!AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.SnmpWalkMinVersion)) return ([], $"Das Gerät, das misst, braucht mindestens Agent {AgentFeatures.SnmpWalkMinVersion}, installiert ist {agent.AgentVersion}.");
         if (_runs.Values.Count(r => r.Agent == agent.Id) >= PerAgent || _runs.Count >= Together) return null;
@@ -104,7 +104,7 @@ public sealed partial class SnmpWalks(IServiceScopeFactory scopes, AgentActionSe
         _runs[id] = run;
         try
         {
-            var order = new SnmpWalkOrder(id, id, host, access, max, true);
+            var order = new SnmpWalkOrder(id, id, host, access, max, true, wish?.Roots, wish?.TimeoutMs ?? 0, wish?.Retries ?? 1);
             var answer = await actions.RunAsync(agent.Id, AgentActions.SnmpWalk, new Dictionary<string, string> { ["op"] = "start", ["order"] = JsonSerializer.Serialize(order) }, "Bastion", ct);
             if (!answer.Ok) return ([], answer.Message);
             while (await Task.WhenAny(waiting.Task, Task.Delay(TimeSpan.FromSeconds(5), time, ct)) != waiting.Task)

@@ -27,7 +27,7 @@
     <section class="card fav-empty">
         <span class="fav-empty-icon">@Html.Raw(Ico(Bastion.Server.Favorites.FavoriteStars.Icon))</span>
         <strong>Noch keine Favoriten</strong>
-        <p class="muted">Klicke bei einem Kunden, einem Gerät, einer Zuweisung oder einem Check-Paket auf den Stern neben dem Namen. In den Listen erscheint er, sobald die Maus auf der Zeile steht.</p>
+        <p class="muted">Klicke bei einem Kunden, einem Gerät, einer Zuweisung, einem Check-Paket, einem Job oder einem Workflow auf den Stern neben dem Namen. In den Listen erscheint er, sobald die Maus auf der Zeile steht.</p>
     </section>
 }
 @if (Model.CustomerRows.Count > 0)
@@ -112,6 +112,46 @@
                     <td>@p.Checks</td>
                     <td>@p.Devices</td>
                     <td>@if (p.Active) { <span class="badge ok">Aktiv</span> } else { <span class="badge">Inaktiv</span> }</td>
+                </tr>
+            }
+            </tbody>
+        </table></div>
+    </section>
+}
+@if (Model.Jobs.Count > 0)
+{
+    <section class="card fav-card">
+        <h2>@Html.Raw(Ico("M13 2L4 14h7l-1 8 9-12h-7z")) Jobs <span class="count-badge">@Model.Jobs.Count</span></h2>
+        <div class="table-scroll"><table class="devices live-table fav-table" data-cols="favorites-jobs" data-no-fit>
+            <thead><tr><th>Name</th><th>Art</th><th>Zeitplan</th><th>Geräte</th><th>Aktiv</th></tr></thead>
+            <tbody>
+            @foreach (var j in Model.Jobs)
+            {
+                <tr data-href="/jobs?open=@j.Id" data-fav-row="job:@j.Id" data-name="@j.Name">
+                    <td class="host fav-cell">@await Stars.ButtonAsync("job", j.Id)<a class="host-link" href="/jobs?open=@j.Id">@Data(j.Name)</a></td>
+                    <td>@j.Kind</td>
+                    <td>@j.Plan</td>
+                    <td>@j.Devices</td>
+                    <td>@if (j.Enabled) { <span class="badge ok">Aktiv</span> } else { <span class="badge">Inaktiv</span> }</td>
+                </tr>
+            }
+            </tbody>
+        </table></div>
+    </section>
+}
+@if (Model.Workflows.Count > 0)
+{
+    <section class="card fav-card">
+        <h2>@Html.Raw(Ico("M4 4h6v6H4zM14 14h6v6h-6zM7 10v4a3 3 0 0 0 3 3h4")) Workflows <span class="count-badge">@Model.Workflows.Count</span></h2>
+        <div class="table-scroll"><table class="devices live-table fav-table" data-cols="favorites-workflows" data-no-fit>
+            <thead><tr><th>Name</th><th>Beschreibung</th><th>Aktiv</th></tr></thead>
+            <tbody>
+            @foreach (var w in Model.Workflows)
+            {
+                <tr data-href="/workflows/@w.Id" data-fav-row="workflow:@w.Id" data-name="@w.Name">
+                    <td class="host fav-cell">@await Stars.ButtonAsync("workflow", w.Id)<a class="host-link" href="/workflows/@w.Id">@Data(w.Name)</a></td>
+                    <td>@Data(w.Description)</td>
+                    <td>@if (w.Enabled) { <span class="badge ok">Aktiv</span> } else { <span class="badge">Inaktiv</span> }</td>
                 </tr>
             }
             </tbody>

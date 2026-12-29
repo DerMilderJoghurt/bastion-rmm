@@ -115,6 +115,38 @@
         sync();
     }
 
+    // ---- Fertige Texte ----
+    const texts = dialog.querySelector('[data-notice-text]'), act = name => dialog.querySelector(`[data-notice-text-act="${name}"]`);
+    let saved = [], mayTexts = false;
+    const chosenText = () => saved.find(t => t.id === texts.value);
+    const textTools = () => { const one = !!chosenText(); act('save').hidden = !mayTexts; act('delete').hidden = !mayTexts || !one; act('share').hidden = !one || !window.bastionMay('community.share'); };
+    async function loadTexts(pick) {
+        try { ({ texts: saved, edit: mayTexts } = await get('/api/notices/texts')); } catch { return; }
+        const keep = pick ?? texts.value;
+        texts.replaceChildren(new Option(bastionSay('Ohne Vorlage'), ''), ...saved.map(t => { const o = new Option(t.name, t.id); o.translate = false; return o; }));
+        texts.value = saved.some(t => t.id === keep) ? keep : '';
+        texts.dispatchEvent(new Event('bastion:options'));
+        textTools();
+    }
+    const change = async (url, body) => {
+        const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', RequestVerificationToken: form.elements.__RequestVerificationToken.value }, body: JSON.stringify(body) });
+        const a = r.ok ? await r.json() : { ok: false, message: `Fehler ${r.status}` };
+        if (!a.ok) toast(a.message, 'error');
+        return a;
+    };
+    texts.addEventListener('change', () => { const t = chosenText(); if (t) { form.elements.title.value = t.title || form.elements.title.value; form.elements.text.value = t.text; } textTools(); });
+    act('save').addEventListener('click', async () => {
+        const now = chosenText(), name = (await window.bastionPrompt('Name der Vorlage. Mit demselben Namen änderst du die gewählte.', now?.name ?? '', { title: 'Als Vorlage speichern', ok: 'Speichern' }))?.trim();
+        if (!name) return;
+        const a = await change('/api/notices/texts', { id: now && now.name.toLowerCase() === name.toLowerCase() ? now.id : null, name, title: form.elements.title.value, text: form.elements.text.value });
+        if (a.ok) { toast('Vorlage gespeichert.', 'ok'); await loadTexts(a.id); }
+    });
+    act('delete').addEventListener('click', async () => {
+        const t = chosenText();
+        if (t && await window.bastionConfirm('Schon gesendete Nachrichten bleiben, wie sie sind.', { title: `„${t.name}“ löschen?`, ok: 'Löschen', danger: true }) && (await change(`/api/notices/texts/${t.id}/delete`, {})).ok) await loadTexts('');
+    });
+    act('share').addEventListener('click', () => { const t = chosenText(); if (t) window.bastionShare('message', t.id, t.name); });
+
     // ---- Dialog ----
     function page(name) {
         dialog.querySelectorAll('[data-notice-tab]').forEach(t => { t.classList.toggle('active', t.dataset.noticeTab === name); t.setAttribute('aria-selected', t.dataset.noticeTab === name); });
@@ -126,6 +158,7 @@
         if (!dialog.open) dialog.showModal();
         load();
         ask();
+        loadTexts();
         if (name === 'write') form.elements.text.focus();
     }
     // Der Knopf in der Liste der angemeldeten Benutzer wählt diesen einen vor.

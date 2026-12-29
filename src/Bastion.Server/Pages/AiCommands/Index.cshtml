@@ -16,6 +16,7 @@
         </div>
     </div>
     <div class="head-actions">
+        <partial name="_FromCommunity" model='"command"' />
         @if (Model.CanManage)
         {
             <button type="button" class="button secondary" data-need="@Permissions.CommandsManageEdit" data-ac-templates>@Html.Raw(Ico("M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z")) Vorlagen</button>

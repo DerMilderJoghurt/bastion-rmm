@@ -2,6 +2,7 @@ using Bastion.Server.Assignments;
 using Bastion.Server.Customers;
 using Bastion.Server.Data;
 using Bastion.Server.Languages;
+using Bastion.Server.Library;
 
 namespace Bastion.Server.Jobs;
 
@@ -25,7 +26,7 @@ public sealed record JobInput
 
     public static JobInput Of(JobEntity j) => new()
     {
-        Job = j.Id, Name = j.Name, Description = j.Description, Enabled = j.Enabled, Kind = j.Kind, Options = JobRules.Options(j), Assignments = j.Rules, Devices = j.Devices, Plan = JobTime.Of(j), Alarm = j.Alarm, Retry = j.RetryMinutes,
+        Job = j.Id, Name = j.Name, Description = j.Description, Enabled = j.Enabled, Kind = j.Kind, Options = ScriptJobs.Mask(JobRules.Options(j)), Assignments = j.Rules, Devices = j.Devices, Plan = JobTime.Of(j), Alarm = j.Alarm, Retry = j.RetryMinutes,
     };
 
     /// <summary>Überträgt die Angaben. Ob der Job danach gültig ist, prüft <see cref="JobRules.Problem"/>.</summary>

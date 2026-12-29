@@ -129,9 +129,9 @@
         e.preventDefault();
         const item = window.bastionMenu.item;
         window.bastionMenu(e.clientX, e.clientY, tr.dataset.name, [
-            item('open', 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', may('edit') ? 'Bearbeiten' : 'Ansehen') + (may('edit') ? item('copy', 'M9 9h11v11H9zM5 15H4V4h11v1', 'Duplizieren') + item('template', 'M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z', 'Als Vorlage speichern') : '') + (may('share') ? item('release', 'M12 3v9M6.500 6.500a8 8 0 1 0 11 0', tr.dataset.ai === '1' ? 'KI-Freigabe ausschalten' : 'Für die KI freigeben') : ''),
+            item('open', 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', may('edit') ? 'Bearbeiten' : 'Ansehen') + (may('edit') ? item('copy', 'M9 9h11v11H9zM5 15H4V4h11v1', 'Duplizieren') + item('template', 'M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z', 'Als Vorlage speichern') : '') + (may('share') ? item('release', 'M12 3v9M6.500 6.500a8 8 0 1 0 11 0', tr.dataset.ai === '1' ? 'KI-Freigabe ausschalten' : 'Für die KI freigeben') : '') + window.bastionShare.item(),
             may('delete') ? item('delete', 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', 'Löschen', '', 'danger') : '',
-        ], act => actions[act](tr));
+        ], act => act === 'community' ? window.bastionShare('command', tr.dataset.id, tr.dataset.name) : actions[act](tr));
     });
 
     // ---- Vorlagen ----

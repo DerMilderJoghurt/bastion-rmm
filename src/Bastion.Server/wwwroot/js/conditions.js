@@ -7,18 +7,19 @@
         grip: 'M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01',
     };
     /**
-     * o = { area: Element mit allen Bedingungen, data: Katalog, Kunden, Geräte …, canEdit, emptyText, roots(): oberste Gruppen, render(): alles neu zeichnen, changed(preview): etwas wurde geändert }.
+     * o = { area: Element mit allen Bedingungen, data: Katalog, Kunden, Geräte …, canEdit, emptyText, roots(): oberste Gruppen, render(): alles neu zeichnen, changed(preview): etwas wurde geändert, host: Fenster, in dem die Bedingungen stehen }.
      * Jeder Block mit Bedingungen steckt in einem .asg-rule.
      */
-    window.bastionConditions = ({ area, data, canEdit, emptyText, roots, render, changed }) => {
+    window.bastionConditions = ({ area, data, canEdit, emptyText, roots, render, changed, host, waits = true }) => {
         const fields = Object.fromEntries(data.catalog.fields.map(f => [f.key, f])), ops = data.catalog.operators, customers = data.customers;
         const sites = customers.flatMap(c => c.sites.map(s => ({ ...s, sub: c.name })));
         // Wer nur lesen darf, sieht dieselben Felder gesperrt.
         const picker = (box, items, selected, opts) => window.bastionAssignments.picker(box, items, selected, { ...opts, disabled: opts.disabled || !canEdit });
         const PickItems = { devicePick: data.devices, customerPick: customers, sitePick: sites };
-        const names = new Map([...data.devices, ...customers, ...sites, ...data.rules, ...(data.customFields || [])].map(x => [x.id, x.name]));
+        const scripts = data.conditionScripts || data.scripts || [];
+        const names = new Map([...data.devices, ...customers, ...sites, ...data.rules, ...(data.customFields || []), ...scripts].map(x => [x.id, x.name]));
         const nameOf = id => names.get(id) || '(gelöscht)';
-        const SuggestFields = new Set(['id', 'name', 'os', 'manufacturer', 'model', 'domain', 'ou', 'tags', 'customer', 'customerNumber', 'customerTags', 'site', 'software', 'softwareVersion', 'service', 'role', 'ruleName', 'custom']);
+        const SuggestFields = new Set(data.catalog.fields.filter(f => f.suggest).map(f => f.key));
         /** Felder, deren Wert für sich nichts sagt (ab 0.71.0): Suchen geht nach dem Namen, unter dem Feld steht, wofür der Wert steht. */
         const Known = {
             id: { what: 'Gerät', items: data.devices.map(d => ({ value: d.id, name: d.name, sub: d.sub })) },
@@ -58,6 +59,7 @@
             }
             const o = { field: node.field, cmp: node.cmp, value: node.value ?? '' };
             if (node.version != null) o.version = node.version;
+            if (waits && fields[node.field]?.settles) o.wait = node.wait ?? DefaultWait;
             if (node.field === 'custom' && node.key) o.key = node.key;
             return o;
         }
@@ -76,7 +78,13 @@
         const contains = (node, id) => node._id === id || (node.items || []).some(c => contains(c, id));
 
         // ---------------- Bedingungen ----------------
-        const fieldOptions = data.catalog.fields.map(f => `<option value="${esc(f.key)}">${esc(f.label)}</option>`).join('');
+        const grouped = [...new Set(data.catalog.fields.map(f => f.group))];
+        const fieldOptions = grouped.map(g => `<optgroup label="${esc(g)}">${data.catalog.fields.filter(f => f.group === g).map(f => `<option value="${esc(f.key)}" ${f.hint ? `data-find="${esc(f.hint)}"` : ''}>${esc(f.label)}</option>`).join('')}</optgroup>`).join('');
+        // Bei diesen sagt der erste Wert, worum es geht, und der zweite, womit verglichen wird.
+        const Named = { version: 'Version, z. B. 24.1', registry: 'Wert', used: 'Tage', path: '', script: '' };
+        const DefaultWait = 60, Waits = [[0, 'sofort'], [5, 'nach 5 Minuten'], [15, 'nach 15 Minuten'], [30, 'nach 30 Minuten'], [60, 'nach 1 Stunde'], [240, 'nach 4 Stunden'], [1440, 'nach 1 Tag'], [10080, 'nach 7 Tagen']];
+        const Hours = [[1, 'jede Stunde'], [4, 'alle 4 Stunden'], [12, 'alle 12 Stunden'], [24, 'jeden Tag'], [168, 'jede Woche'], [720, 'alle 30 Tage']];
+        const pickOf = (list, value, text) => (list.some(x => x[0] === value) ? list : [...list, [value, text(value)]].sort((a, b) => a[0] - b[0])).map(([v, t]) => `<option value="${v}" ${v === value ? 'selected' : ''}>${t}</option>`).join('');
         const customFields = data.customFields || [];
         const CustomKinds = { number: 'number', bool: 'bool', list: 'choice', date: 'date' };
         const customOf = node => customFields.find(c => c.id === node.key);
@@ -113,9 +121,14 @@
             const dis = canEdit ? '' : 'disabled';
             if (!f) return '';
             const kind = kindOf(node);
-            if (f.kind === 'version') {
-                return `<input type="text" class="asg-in" data-k="value" value="${esc(node.value)}" placeholder="${esc(f.placeholder)}" data-suggest ${dis} autocomplete="off" />` +
-                    (op && op.needsValue ? `<input type="text" class="asg-in asg-version" data-k="version" value="${esc(node.version)}" placeholder="Version, z. B. 24.1" ${dis} />` : '');
+            if (f.kind === 'script') {
+                const list = scripts, gone = node.value && !list.some(s => s.id === node.value);
+                return `<select class="select asg-in" data-k="value" ${dis}><option value="">Skript wählen</option>${gone ? `<option value="${esc(node.value)}" selected>${esc(nameOf(node.value))}</option>` : ''}${list.map(s => `<option value="${esc(s.id)}" ${s.id === node.value ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+                    <select class="select asg-in asg-version" data-k="version" aria-label="Wie oft das Skript läuft" ${dis}>${pickOf(Hours, +node.version || 24, h => `alle ${h} Stunden`)}</select>`;
+            }
+            if (f.kind in Named) {
+                return `<input type="text" class="asg-in" data-k="value" value="${esc(node.value)}" placeholder="${esc(f.placeholder)}" ${f.suggest ? 'data-suggest' : ''} ${dis} autocomplete="off" />` +
+                    (op && op.needsValue ? `<input type="text" class="asg-in asg-version" data-k="version" value="${esc(node.version)}" placeholder="${Named[f.kind]}" ${f.kind === 'used' ? 'inputmode="numeric"' : ''} ${dis} />` : '');
             }
             if (f.kind === 'pick') return `<div class="asg-picker asg-in-pick" data-pick></div>`;
             if (f.kind === 'time') return timeInput(node, dis);
@@ -126,8 +139,11 @@
                 return `<select class="select asg-in" data-k="value" ${dis}><option value="">Bitte wählen</option>${c.options.map(o => `<option ${o === node.value ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
             }
             if (kind === 'date') return `<input type="date" class="asg-in" data-k="value" value="${esc(node.value)}" ${dis} />`;
-            if (kind === 'number') return `<input type="text" inputmode="decimal" class="asg-in" data-k="value" value="${esc(node.value)}" placeholder="Zahl" ${dis} autocomplete="off" />`;
-            if (f.kind === 'enum' || f.kind === 'class' && !op?.multi) {
+            if (kind === 'number' || kind === 'percent') {
+                const input = `<input type="text" inputmode="decimal" class="asg-in" data-k="value" value="${esc(node.value)}" placeholder="${esc(f.placeholder && f.kind !== 'custom' ? f.placeholder : 'Zahl')}" ${dis} autocomplete="off" />`;
+                return f.unit ? `<span class="asg-with-unit">${input}<span class="muted">${esc(f.unit)}</span></span>` : input;
+            }
+            if (f.kind === 'enum' || f.kind === 'level' || f.kind === 'class' && !op?.multi) {
                 return `<select class="select asg-in" data-k="value" ${dis}><option value="">Bitte wählen</option>${(f.choices || f.options.map(o => ({ value: o, label: o }))).map(o => `<option value="${esc(o.value)}" ${o.value === node.value ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`;
             }
             if (kind === 'bool') {
@@ -143,7 +159,7 @@
                 const values = splitValues(node.value);
                 return `<div class="asg-chips ${canEdit ? '' : 'disabled'}" data-chips ${TagFields.has(node.field) ? 'data-tags' : ''} ${Known[node.field] ? `data-known="${node.field}"` : ''}>
                     ${values.map(v => chipHtml(v, TagFields.has(node.field), node.field)).join('')}
-                    <input type="text" class="asg-chip-input" placeholder="${esc(f.label)} tippen zum Filtern …" ${SuggestFields.has(node.field) || f.kind === 'class' ? 'data-suggest' : ''} ${dis} autocomplete="off" />
+                    <input type="text" class="asg-chip-input" placeholder="${['ip', 'port'].includes(f.kind) ? esc(f.placeholder) : `${esc(f.label)} tippen zum Filtern …`}" ${SuggestFields.has(node.field) || f.kind === 'class' ? 'data-suggest' : ''} ${dis} autocomplete="off" />
                     <input type="hidden" class="asg-in" data-k="value" value="${esc(values.join(', '))}" />
                 </div>`;
             }
@@ -189,6 +205,7 @@
                 <select class="select asg-in" data-k="cmp" ${dis}>${opOptions}</select>
                 ${valueInput(node)}
                 ${canEdit ? `<button type="button" class="icon-button danger" data-del data-tip="Bedingung löschen">${ico(Icons.trash)}</button>` : ''}
+                ${f?.hint || waits && f?.settles ? `<div class="asg-more muted fine">${waits && f.settles ? `<label>Zählt, wenn es so bleibt: <select class="select asg-in" data-k="wait" ${dis}>${pickOf(Waits, node.wait ?? DefaultWait, m => `nach ${m} Minuten`)}</select></label>` : ''}${f.hint ? `<span>${esc(f.hint)}</span>` : ''}</div>` : ''}
             </div>`;
         }
 
@@ -307,7 +324,7 @@
                 return;
             }
             const was = node[k];
-            node[k] = input.value;
+            node[k] = k === 'wait' ? +input.value : input.value;
             const known = k === 'value' && input.closest('.asg-known')?.querySelector('[data-known-as]');
             if (known) known.textContent = meaningText(node);
             if (k === 'field' || k === 'key') {
@@ -315,11 +332,12 @@
                 if (k === 'field') node.key = node.field === 'custom' ? customFields[0]?.id : undefined;
                 node.cmp = opsFor(node)[0]?.key || 'eq';
                 node.value = kindOf(node) === 'bool' ? 'true' : kindOf(node) === 'time' ? AnyTime : '';
-                node.version = fields[node.field]?.kind === 'version' ? '' : undefined;
+                node.version = fields[node.field]?.kind in Named ? fields[node.field].kind === 'script' ? '24' : '' : undefined;
+                node.wait = undefined;
                 redraw(node);
                 focusK(node, k === 'field' && node.field === 'custom' ? 'key' : 'cmp');
             } else if (k === 'cmp') {
-                if (fields[node.field]?.kind === 'version' && node.version === undefined) node.version = '';
+                if (fields[node.field]?.kind in Named && node.version === undefined) node.version = '';
                 // Wechsel zwischen „ist gleich“ (Auswahl) und „ist eines von“ (Text) bei Auswahlfeldern: Wert passt nicht mehr.
                 if (kindOf(node) === 'choice' && was !== node.cmp) node.value = '';
                 if (['pick', 'class'].includes(kindOf(node)) && (node.cmp === 'eq' || node.cmp === 'neq')) node.value = splitValues(node.value)[0] || '';
@@ -336,6 +354,11 @@
             const f = fields[n.field], op = opsFor(n).find(o => o.key === n.cmp);
             if (!f) return 'unbekannte Bedingung';
             const label = f.kind === 'custom' ? customOf(n)?.name || 'Eigenes Feld' : f.label;
+            if (f.kind === 'path') return `${label} „${n.value}“ ${op?.label || ''}`;
+            if (f.kind === 'registry') return `${label} „${n.value}“ ${op?.label || ''}${op?.needsValue ? ` „${n.version || '?'}“` : ''}`;
+            if (f.kind === 'used') return n.cmp === 'used' ? `„${n.value}“ in den letzten ${n.version || '?'} Tagen benutzt` : `„${n.value}“ seit ${n.version || '?'} Tagen nicht benutzt`;
+            if (f.kind === 'percent') return `${label}: ${n.cmp === 'neq' ? 'nicht bei' : 'bei'} ${n.value || '?'} % der Geräte`;
+            if (f.kind === 'script') return `Skript ${n.value ? `„${nameOf(n.value)}“` : '…'} ${op?.label || ''}`;
             if (f.kind === 'version') return `„${n.value}“ ${op?.label || ''}${op?.needsValue ? ` ${n.version || '?'}` : ''}`;
             if (op && !op.needsValue) return `${label} ${op.label}`;
             let values;
@@ -345,7 +368,7 @@
             else if (kindOf(n) === 'bool') return `${label}: ${n.value === 'false' ? 'Nein' : 'Ja'}`;
             else if (Known[n.field]) values = (op?.multi ? splitValues(n.value) : [n.value]).filter(v => v).map(v => { const name = meaning(n.field, v); return name ? n.field === 'id' ? name : `${v} (${name})` : v; });
             else values = (op?.multi ? splitValues(n.value) : [n.value]).filter(v => v).map(v => f.choices?.find(c => c.value === v)?.label || v);
-            return `${label} ${op?.label || ''} ${values.length ? values.slice(0, 4).map(v => `„${v}“`).join(', ') + (values.length > 4 ? ` und ${values.length - 4} weitere` : '') : '…'}`;
+            return `${label} ${op?.label || ''} ${values.length ? values.slice(0, 4).map(v => `„${v}“`).join(', ') + (values.length > 4 ? ` und ${values.length - 4} weitere` : '') : '…'}${f.unit ? ` ${f.unit}` : ''}`;
         }
         function groupText(items) {
             const parts = [];
@@ -358,13 +381,14 @@
         sg.className = 'asg-suggest';
         sg.hidden = true;
         sg.setAttribute('role', 'listbox');
-        document.body.append(sg);
+        (host || document.body).append(sg);
+        if (host) sg.style.position = 'fixed';
         let sgInput = null, sgItems = [], sgActive = -1, sgRun = 0, sgTimer = 0;
         function sgPlace() {
             if (!sgInput) return;
             const r = (sgInput.closest('[data-chips]') || sgInput).getBoundingClientRect();
-            sg.style.left = (r.left + window.scrollX) + 'px';
-            sg.style.top = (r.bottom + window.scrollY + 4) + 'px';
+            sg.style.left = (r.left + (host ? 0 : window.scrollX)) + 'px';
+            sg.style.top = (r.bottom + (host ? 0 : window.scrollY) + 4) + 'px';
             sg.style.minWidth = r.width + 'px';
         }
         function sgClose() { sg.hidden = true; sgInput = null; sgItems = []; sgActive = -1; }

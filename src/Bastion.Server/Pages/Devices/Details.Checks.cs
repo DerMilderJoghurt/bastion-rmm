@@ -73,10 +73,19 @@ public sealed partial class DetailsModel
 
     // ---------- Anlegen und ändern ----------
 
+    /// <summary>Checks mit einem Skript führen etwas auf dem Gerät aus. Das darf nur, wer es auch von Hand dürfte (ab 0.111.0).</summary>
+    private async Task<IActionResult?> ScriptLockedAsync(AgentEntity agent, CheckService.Input input, CancellationToken ct)
+    {
+        if ((await userAccess.GetAsync(ct)).Has(Permissions.LibraryRun, agent.Site?.CustomerId)) return null;
+        var before = input.Id is { } id ? await db.Checks.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct) : null;
+        return Library.ScriptIndex.Changes(input.Sensor, input.Settings, before) ? Answer(false, Library.ScriptIndex.NeedsRun) : null;
+    }
+
     public async Task<IActionResult> OnPostCheckSaveAsync(Guid id, [FromBody] CheckService.Input input, CancellationToken ct)
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.ChecksEditChange, track: false, ct);
         if (agent is null) return denied!;
+        if (await ScriptLockedAsync(agent, input, ct) is { } locked) return locked;
         if (input is { Detach: true, Id: { } packed }) return Said(await Packaged.DetachAsync(PlaceOf(agent, await Checks.ForAsync(db, id, ct), ct), packed, input, ct));
         var now = DateTimeOffset.UtcNow;
         CheckEntity? check, before = null;
@@ -111,6 +120,7 @@ public sealed partial class DetailsModel
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.ChecksEditChange, track: false, ct);
         if (agent is null) return denied!;
+        if (await ScriptLockedAsync(agent, input, ct) is { } locked) return locked;
         var check = new CheckEntity { Id = Guid.NewGuid() };
         if (Checks.Fill(check, input with { Name = string.IsNullOrWhiteSpace(input.Name) ? "Test" : input.Name }) is { } problem) return Answer(false, problem);
         if (Server.Has(check.Sensor))
@@ -160,6 +170,7 @@ public sealed partial class DetailsModel
             else if (results.Count == 0) return Answer(false, result.Ok ? "Antwort des Geräts unlesbar." : result.Message);
         }
         else await audit.WriteAsync("check.run", agent, words, CancellationToken.None);
+        if (results.Count == 0) return Answer(true, "Das Skript läuft noch. Das Ergebnis steht im Verlauf, sobald es fertig ist.", new { status = "" });
         var (text, status) = CheckViews.Summary([.. results.Select(r => r with { Message = CleanText.Of(r.Message) ?? "" })]);
         return Answer(true, results.Count == 1 ? $"{chosen[0].Check.Name}: {Texts.Say(text)}" : text, new { status });
     }

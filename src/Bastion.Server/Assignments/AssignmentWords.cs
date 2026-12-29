@@ -21,6 +21,7 @@ public sealed class AssignmentWords(IReadOnlyDictionary<Guid, string> names)
         foreach (var x in await db.Customers.AsNoTracking().Select(a => new { a.Id, a.Name }).ToListAsync(ct)) names[x.Id] = x.Name;
         foreach (var x in await db.Sites.AsNoTracking().Select(a => new { a.Id, a.Name }).ToListAsync(ct)) names[x.Id] = x.Name;
         foreach (var x in await db.AssignmentRules.AsNoTracking().Select(a => new { a.Id, a.Name }).ToListAsync(ct)) names[x.Id] = x.Name;
+        foreach (var x in await db.Scripts.AsNoTracking().Select(a => new { a.Id, a.Name }).ToListAsync(ct)) names[x.Id] = x.Name;
         foreach (var x in await db.CustomFields.AsNoTracking().Select(a => new { a.Id, a.Name }).ToListAsync(ct)) names[x.Id] = x.Name;
         return new(names);
     }
@@ -35,7 +36,17 @@ public sealed class AssignmentWords(IReadOnlyDictionary<Guid, string> names)
         var label = field.Kind == FieldKind.Custom ? node.Key is null ? "Eigenes Feld (nicht gewählt)" : NameOf(node.Key) : field.Label;
         var op = AssignmentFilter.Operators.Values.SelectMany(o => o).Where(o => o.Key == node.Cmp).ToList() is { Count: > 0 } all
             ? AssignmentFilter.Operators[field.Kind].FirstOrDefault(o => o.Key == node.Cmp) ?? all[0] : null;
-        if (op is { NeedsValue: false }) return field.Kind == FieldKind.Version ? $"„{node.Value}“ {op.Label}" : $"{label} {op.Label}";
+        var wait = node.Wait is > 0 and var minutes ? $" (seit {(minutes % 60 == 0 ? minutes == 60 ? "1 Stunde" : $"{minutes / 60} Stunden" : $"{minutes} Minuten")})" : "";
+        switch (field.Kind)
+        {
+            case FieldKind.Path: return $"{label} „{node.Value}“ {op?.Label}";
+            case FieldKind.Registry: return op is { NeedsValue: false } ? $"{label} „{node.Value}“ {op.Label}" : $"{label} „{node.Value}“, {op?.Label} „{node.Version}“";
+            case FieldKind.Used: return node.Cmp == "used" ? $"„{node.Value}“ in den letzten {node.Version} Tagen benutzt" : $"„{node.Value}“ seit {node.Version} Tagen nicht benutzt";
+            case FieldKind.Percent: return $"{label}: {(node.Cmp == "neq" ? "nicht bei" : "bei")} {node.Value} % der Geräte";
+            case FieldKind.Script: return $"Skript „{NameOf(node.Value)}“ {op?.Label}";
+            case FieldKind.Bool when field.Lazy: return $"{label}: {(node.Value == "false" ? "Nein" : "Ja")}{wait}";
+        }
+        if (op is { NeedsValue: false }) return field.Kind == FieldKind.Version ? $"„{node.Value}“ {op.Label}" : $"{label} {op.Label}{wait}";
         var values = field.Kind switch
         {
             FieldKind.Pick => AssignmentFilter.SplitValues(node.Value).Select(NameOf).ToList(),
@@ -43,6 +54,7 @@ public sealed class AssignmentWords(IReadOnlyDictionary<Guid, string> names)
             FieldKind.Bool => [node.Value == "false" ? "Nein" : "Ja"],
             FieldKind.Time => [TimeWindow.Parse(node.Value)?.Text ?? "?"],
             FieldKind.Version => [node.Version ?? ""],
+            _ when field.Choices is { } choices => [choices.FirstOrDefault(c => c.Key == node.Value).Value ?? ""],
             _ when field.Key == "category" => [NetworkDeviceKinds.Find(node.Value).Label],
             // Eine Geräte-ID sagt für sich nichts (ab 0.71.0).
             _ when field.Key == "id" => [.. (op?.MultiValue == true ? AssignmentFilter.SplitValues(node.Value) : [node.Value ?? ""]).Select(v => Guid.TryParse(v, out var g) && names.TryGetValue(g, out var name) ? name : v)],
@@ -50,7 +62,24 @@ public sealed class AssignmentWords(IReadOnlyDictionary<Guid, string> names)
             _ => [node.Value is "true" ? "Ja" : node.Value is "false" ? "Nein" : node.Value ?? ""],
         };
         var text = values.Count == 0 ? "(nichts gewählt)" : string.Join(", ", values.Take(5).Select(v => $"„{v}“")) + (values.Count > 5 ? $" und {values.Count - 5} weitere" : "");
-        return field.Kind == FieldKind.Version ? $"„{node.Value}“, {op?.Label} {text}" : $"{label} {op?.Label} {text}";
+        return field.Kind == FieldKind.Version ? $"„{node.Value}“, {op?.Label} {text}" : $"{label} {op?.Label} {text}{(field.Unit is null ? "" : $" {field.Unit}")}{wait}";
+    }
+
+    /// <summary>Was am Gerät zu einer Bedingung aus <see cref="MoreConditions"/> bekannt ist.</summary>
+    public string? Actual(FilterNode node, FilterField field, DeviceFacts d)
+    {
+        if (field.Kind == FieldKind.Percent) return $"Stelle {MoreConditions.Share(d.Id):0.##} von 100";
+        if (d.More?.GetValueOrDefault(MoreConditions.KeyOf(node)) is not { } fact) return "unbekannt";
+        if (field.Kind == FieldKind.Level) return fact.Number is null or 0 ? "keine offen" : $"schlimmste: {field.Choices?.FirstOrDefault(c => c.Key == $"{fact.Number:0}").Value}";
+        if (field.Kind == FieldKind.Registry && fact.Texts is { Count: > 0 } value) return value[0];
+        if (field.Kind is FieldKind.Path or FieldKind.Registry) return fact.Yes switch { true => "vorhanden", false => "fehlt", _ => "unbekannt" };
+        if (field.Kind == FieldKind.Used)
+            return (fact.Pairs ?? []).Where(p => (node.Value ?? "").Length > 0 && p.Key.Contains(node.Value!, StringComparison.OrdinalIgnoreCase)).Take(3).Select(p => $"{p.Key}: {(p.Value is { } days ? $"vor {days:0} Tagen" : "unbekannt")}").ToList() is { Count: > 0 } used ? string.Join(", ", used) : "nicht installiert";
+        if (fact.Yes is { } yes) return yes ? "Ja" : "Nein";
+        if (fact.Number is { } number) return $"{number:0.##}{(field.Unit is null ? "" : $" {field.Unit}")}";
+        if (fact.Texts is not { Count: > 0 } texts) return "gibt es dort nicht";
+        if (field.Choices is { } choices) return choices.FirstOrDefault(c => c.Key == texts[0]).Value ?? texts[0];
+        return string.Join(", ", texts.Take(3)) + (texts.Count > 3 ? $" und {texts.Count - 3} weitere" : "");
     }
 
     /// <summary>Der passende Wert vom Gerät, kurz.</summary>

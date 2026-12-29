@@ -15,7 +15,7 @@
         <button type="button" class="button secondary" data-need="@Permissions.CustomFieldsManageEdit" data-cf-import>@Html.Raw(Ico("M12 3v12M7 10l5 5 5-5M4 20h16")) CSV importieren</button>
         <button type="button" class="button" data-need="@Permissions.CustomFieldsManageEdit" data-cf-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neues Feld</button>
     </div>
-    <div class="head-actions" data-panel="kategorien" hidden="@tabs.Closed("kategorien")"><button type="button" class="button" data-need="@Permissions.CustomFieldsManageEdit" data-cat-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neue Kategorie</button></div>
+    <div class="head-actions" data-panel="kategorien" hidden="@tabs.Closed("kategorien")"><partial name="_FromCommunity" model='"fields"' /><button type="button" class="button" data-need="@Permissions.CustomFieldsManageEdit" data-cat-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neue Kategorie</button></div>
     <partial name="_FieldTabs" model="tabs.Open" />
 </div>
 @Html.AntiForgeryToken()

@@ -40,7 +40,7 @@ public static class OwnComputerEndpoints
     }
 
     /// <summary>Geräte, die gerade online sind und gefragt werden können.</summary>
-    private static async Task<IResult> ChoicesAsync(string? q, UserAccess users, BastionDbContext db, AgentConnectionTracker tracker, CancellationToken ct)
+    private static async Task<IResult> ChoicesAsync(string? q, Guid? customer, UserAccess users, BastionDbContext db, AgentConnectionTracker tracker, CancellationToken ct)
     {
         var access = await users.GetAsync(ct);
         if (users.UserId is not { } uid || !access.HasAny(Permissions.VpnOwnChoose)) return Results.Forbid();
@@ -54,10 +54,13 @@ public static class OwnComputerEndpoints
             var sessions = DeviceSessions.View(a, true);
             var user = sessions.Users.FirstOrDefault(u => u.State == SessionStates.Active)?.User;
             var why = !OwnComputers.CanAsk(a) ? $"Braucht Agent {OwnComputers.MinVersion}, das Update kommt von selbst" : user is null && sessions.Kind is not null ? "Niemand angemeldet" : null;
-            return new { id = a.Id, name = a.Hostname, customer = a.Site?.Customer?.Name, os = AgentOsName(a), user, why };
-        }).Where(a => string.IsNullOrWhiteSpace(q) || q.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries).All(w => $"{a.name} {a.customer} {a.os} {a.user}".Contains(w, StringComparison.CurrentCultureIgnoreCase)))
-            .OrderBy(a => a.why is not null).ThenBy(a => a.name, StringComparer.CurrentCultureIgnoreCase).ToList();
-        return Results.Json(new { computers = found.Take(MaxChoices), total = found.Count });
+            return new { id = a.Id, name = a.Hostname, customer = a.Site?.Customer?.Name, customerId = a.Site?.CustomerId, os = AgentOsName(a), user, why };
+        }).ToList();
+        // Zur Wahl stehen nur Kunden, von denen gerade ein passendes Gerät online ist.
+        var customers = found.Where(a => a.customerId is not null).GroupBy(a => a.customerId).Select(g => new { id = g.Key, name = g.First().customer, count = g.Count() }).OrderBy(c => c.name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        found = [.. found.Where(a => customer is null || a.customerId == customer).Where(a => string.IsNullOrWhiteSpace(q) || q.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries).All(w => $"{a.name} {a.customer} {a.os} {a.user}".Contains(w, StringComparison.CurrentCultureIgnoreCase)))
+            .OrderBy(a => a.why is not null).ThenBy(a => a.name, StringComparer.CurrentCultureIgnoreCase)];
+        return Results.Json(new { computers = found.Take(MaxChoices), total = found.Count, customers });
     }
 
     private static string AgentOsName(AgentEntity a) => string.IsNullOrWhiteSpace(a.OsDescription) ? InstallTokens.OsName(a.OsPlatform) : a.OsDescription;

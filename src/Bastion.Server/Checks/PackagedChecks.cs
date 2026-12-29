@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Checks;
 
 /// <summary>Was man an einem Gerät mit Checks aus einem Paket tun kann: ausschalten, auslassen, abkoppeln, wieder verknüpfen. Gilt seit 0.83.0 für Geräte mit und ohne Agent.</summary>
-public sealed class PackagedChecks(BastionDbContext db, CheckService checks, AuditLog audit)
+public sealed class PackagedChecks(BastionDbContext db, CheckService checks, AuditLog audit, UserAccess access)
 {
     /// <param name="Network">Netzwerkgerät ohne Agent.</param>
     /// <param name="Publish">Sagt dem messenden Gerät Bescheid.</param>
@@ -132,6 +132,7 @@ public sealed class PackagedChecks(BastionDbContext db, CheckService checks, Aud
     {
         if (Inside(at, input.Id ?? default) is not { } found) return new(false, Gone);
         if (await db.Checks.FirstOrDefaultAsync(c => c.Id == found.Check.Id, ct) is not { } check) return new(false, "Diesen Check gibt es nicht mehr.");
+        if (Library.ScriptIndex.Changes(check.Sensor, input.Settings, check) && !(await access.GetAsync(ct)).HasGlobal(Permissions.LibraryRun)) return new(false, Library.ScriptIndex.NeedsRun);
         if (checks.Fill(check, input with { Sensor = check.Sensor }) is { } problem) return new(false, problem);
         (check.UpdatedUtc, check.UpdatedBy) = (DateTimeOffset.UtcNow, at.By);
         await db.SaveChangesAsync(ct);

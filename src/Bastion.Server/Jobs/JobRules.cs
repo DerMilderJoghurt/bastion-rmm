@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Bastion.Server.Agents;
 using Bastion.Server.Data;
 using Bastion.Server.Languages;
+using Bastion.Server.Library;
 using Bastion.Server.Updates;
 using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
@@ -57,26 +58,32 @@ public sealed record JobOptions
     public bool? Quiet { get; init; }
     /// <summary>Auch Programme ohne Installation und alte Setup-Dateien suchen.</summary>
     public bool? Files { get; init; }
+    /// <summary>Skript aus der Bibliothek (ab 0.111.0).</summary>
+    public Guid? ScriptId { get; init; }
+    /// <summary>Werte für seine Eingaben, je technischem Namen. Was fehlt, nimmt das Skript wie dort festgelegt. Kennwörter stehen als *** da und bleiben beim Speichern so, wie sie sind.</summary>
+    public IReadOnlyDictionary<string, ScriptValue>? Values { get; init; }
+    /// <summary>Name und Betriebssysteme des Skripts trägt Bastion selbst ein.</summary>
+    [AsIs] public string? ScriptName { get; init; }
+    public IReadOnlyList<string>? ScriptOs { get; init; }
 }
 
 /// <param name="Permission">Dieses Recht braucht jemand zusätzlich, um solche Jobs anzulegen, zu ändern oder auszuführen.</param>
-/// <param name="Soon">Steht schon im Formular, geht aber noch nicht.</param>
-public sealed record JobKind(string Key, string Label, string Short, string Permission, bool Soon = false);
+public sealed record JobKind(string Key, string Label, string Short, string Permission);
 
 /// <summary>Arten der Jobs.</summary>
 public static class JobKinds
 {
-    public const string Cmd = "cmd", Power = "power", Service = "service", Uninstall = "uninstall", Wol = "wol", Notice = "notice", Maintenance = "maintenance", Scan = "scan";
+    public const string Cmd = "cmd", Power = "power", Service = "service", Uninstall = "uninstall", Wol = "wol", Notice = "notice", Script = "script", Maintenance = "maintenance", Scan = "scan";
 
     public static readonly IReadOnlyList<JobKind> All =
     [
-        new("powershell", "PowerShell-Skript", "PowerShell", Permissions.RemoteShell, Soon: true), new("bash", "Bash-Skript (Linux und Mac)", "Bash", Permissions.RemoteShell, Soon: true),
+        new(Script, "Skript aus der Bibliothek", "Skript", Permissions.LibraryRun),
         new(Cmd, "CMD-Befehl", "CMD-Befehl", Permissions.RemoteShell), new(Power, "Neustarten oder herunterfahren", "Neustarten", Permissions.Any.DevicesPower), new(Service, "Dienste steuern", "Dienste", Permissions.Any.ServicesControl),
         new(Uninstall, "Software deinstallieren", "Deinstallation", Permissions.SoftwareUninstall), new(Wol, "Wake-on-LAN", "Wake-on-LAN", Permissions.DevicesPowerWake), new(Notice, "Nachricht an Benutzer", "Nachricht", Permissions.DevicesMessageMany),
         new(Maintenance, "Wartungsmodus setzen", "Wartungsmodus", Permissions.DevicesMaintenanceSwitch), new(Scan, "Schwachstellen-Scan", "Schwachstellen-Scan", Permissions.VulnerabilitiesManageScan),
     ];
 
-    public static JobKind? Find(string? key) => All.FirstOrDefault(k => k.Key == key && !k.Soon);
+    public static JobKind? Find(string? key) => All.FirstOrDefault(k => k.Key == key);
 
     /// <summary>Das Recht für genau diesen Job: Wer Dienste nur starten darf, legt keinen Job an, der sie beendet (ab 0.107.0). null = diese Art gibt es nicht.</summary>
     public static string? RightOf(JobEntity j) => Find(j.Kind) is not { } kind ? null : (kind.Key, JobRules.Options(j).Op) switch
@@ -161,6 +168,7 @@ public static class JobRules
         JobKinds.Notice => new() { Title = Trim(o.Title), Text = CleanText.Of(o.Text ?? "")!.ReplaceLineEndings("\n").Trim(), Hours = o.Hours ?? 24, Close = o.Close ?? 0, Reply = o.Reply ?? true },
         JobKinds.Maintenance => new() { Title = Trim(o.Title), Minutes = o.Minutes ?? 240, Quiet = o.Quiet ?? true },
         JobKinds.Scan => new() { Files = o.Files ?? false },
+        JobKinds.Script => new() { ScriptId = o.ScriptId, Values = o.Values is { Count: > 0 } ? o.Values : null },
         _ => new(),
     };
 
@@ -178,13 +186,15 @@ public static class JobRules
 
     // ---------- Prüfen ----------
 
+    public const string NoTarget = "Bitte mindestens eine Zuweisung oder ein Gerät wählen.";
     public static string? Problem(JobEntity j)
     {
         if (string.IsNullOrWhiteSpace(j.Name)) return "Bitte einen Namen angeben.";
         if (j.Name.Length > MaxName) return $"Der Name darf höchstens {MaxName} Zeichen haben.";
         if (j.Description.Length > MaxDescription) return $"Die Beschreibung darf höchstens {MaxDescription} Zeichen haben.";
-        if (JobKinds.Find(j.Kind) is null) return JobKinds.All.Any(k => k.Key == j.Kind) ? "Skripte als Job folgen noch." : "Diese Art gibt es nicht.";
-        if (j.Rules.Count == 0 && j.Devices.Count == 0) return "Bitte mindestens eine Zuweisung oder ein Gerät wählen.";
+        if (JobKinds.Find(j.Kind) is null) return "Diese Art gibt es nicht.";
+        // Aus der Community kommt ein Job ohne Ziel und ausgeschaltet.
+        if (j.Enabled && j.Rules.Count == 0 && j.Devices.Count == 0) return NoTarget;
         if (j.Devices.Count > MaxDevices) return $"Ein Job fasst höchstens {MaxDevices} einzelne Geräte. Nimm dafür eine Zuweisung.";
         if (j.Alarm is not (NoAlarm or Warning or Critical)) return "Diesen Alarm gibt es nicht.";
         if (j.RetryMinutes is not (0 or >= 5 and <= JobPlan.Day)) return "Der neue Versuch geht zwischen 5 Minuten und 24 Stunden.";
@@ -202,6 +212,7 @@ public static class JobRules
             case JobKinds.Cmd:
                 if (o.Script is null or { Length: 0 or > ScriptResultDto.MaxScript }) return $"Der Befehl braucht 1 bis {ScriptResultDto.MaxScript} Zeichen.";
                 return o.Seconds is not (>= 10 and <= ScriptResultDto.MaxSeconds) ? "Die Höchstdauer liegt zwischen 10 Sekunden und 1 Stunde." : null;
+            case JobKinds.Script: return o.ScriptId is null ? "Bitte ein Skript wählen." : null;
             case JobKinds.Power:
                 if (o.Op is not (Restart or Shutdown) || o.Users is not (Ask or Warn or Skip) || o.When is not (Always or Needed or Uptime)) return "Diese Einstellung gibt es nicht.";
                 if (o.Warn is not (>= 0 and <= MaxWarn)) return "Die Vorwarnzeit darf höchstens 24 Stunden sein.";
@@ -236,6 +247,7 @@ public static class JobRules
     public static string? Unfit(JobEntity j, JobOptions o, string platform) => j.Kind switch
     {
         JobKinds.Cmd when platform != Windows => "CMD-Befehle laufen nur unter Windows.",
+        JobKinds.Script when o.ScriptOs is { } os && !os.Contains(platform) => "Das Skript ist nicht für dieses Betriebssystem gedacht.",
         JobKinds.Uninstall when o.Source is Windows or "winget" or OwnPackaging.Manager && platform != Windows => "Dieses Programm gibt es nur unter Windows.",
         JobKinds.Uninstall when o.Source == "brew" && platform != "macos" => "Homebrew gibt es nur auf dem Mac.",
         JobKinds.Uninstall when o.Source is "apt" or "dnf" && platform != "linux" => "Diese Pakete gibt es nur unter Linux.",
@@ -249,6 +261,7 @@ public static class JobRules
         return j.Kind switch
         {
             JobKinds.Cmd => "Führt einen CMD-Befehl aus",
+            JobKinds.Script => $"Führt das Skript „{o.ScriptName}“ aus",
             JobKinds.Power => (o.Op == Shutdown ? "Fährt das Gerät herunter" : "Startet das Gerät neu") + (o.When == Needed ? ", wenn ein Neustart nötig ist" : o.When == Uptime ? $", wenn es seit {o.Days} Tagen keinen Neustart gab" : ""),
             JobKinds.Service => $"{(o.Op switch { Start => "Startet", Stop => "Beendet", _ => "Startet neu" })}: {string.Join(", ", (o.Services ?? []).Select(s => s.Label ?? s.Name))}",
             JobKinds.Uninstall => $"Deinstalliert: {string.Join(", ", (o.Programs ?? []).Select(p => p.Name))}",

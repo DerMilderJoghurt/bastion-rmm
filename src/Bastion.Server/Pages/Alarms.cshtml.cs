@@ -33,7 +33,7 @@ public sealed class AlarmsModel(BastionDbContext db, UserAccess userAccess, Alar
     /// <summary>Vorlagen beider Reiter. Speichern darf sie, wer Checks sehen darf, sonst steht hier null.</summary>
     public string ViewsJson { get; private set; } = "null";
 
-    private static object Views(string? json) => DeviceViews.Parse(json).Select(v => new { name = v.Name, value = v.State, scope = v.Scope, color = v.Color });
+    private static object Views(string? json) => DeviceViews.Parse(json).Select(v => new { name = v.Name, value = v.State, scope = v.Scope, color = v.Color, @default = v.Default });
 
     public async Task<IActionResult> OnGetAsync(string? view, string? sort, string? dir, int p, string? tab, CancellationToken ct)
     {

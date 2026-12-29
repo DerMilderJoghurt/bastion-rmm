@@ -8,7 +8,7 @@ using Microsoft.Extensions.Caching.Memory;
 namespace Bastion.Server.Assignments;
 
 /// <summary>Was die Bedingungen in Zuweisungen und Check-Paketen zur Auswahl anbieten, nur aus dem, was der Benutzer sehen darf.</summary>
-public sealed class ConditionLists(BastionDbContext db, UserAccess userAccess, IMemoryCache cache)
+public sealed class ConditionLists(BastionDbContext db, UserAccess userAccess, IMemoryCache cache, Library.ScriptIndex scripts)
 {
     public const int MaxPicks = 20000;
 
@@ -17,7 +17,8 @@ public sealed class ConditionLists(BastionDbContext db, UserAccess userAccess, I
     public sealed record Customer(Guid Id, string Name, string? Number, IReadOnlyList<Place> Sites);
     public sealed record Rule(Guid Id, string Name, bool Active);
     public sealed record Field(Guid Id, string Name, string Type, IReadOnlyList<string> Options);
-    public sealed record Options(IReadOnlyList<Customer> Customers, IReadOnlyList<Device> Devices, IReadOnlyList<Rule> Rules, IReadOnlyList<Field> CustomFields, IReadOnlyList<string> Tags);
+    public sealed record Script(Guid Id, string Name);
+    public sealed record Options(IReadOnlyList<Customer> Customers, IReadOnlyList<Device> Devices, IReadOnlyList<Rule> Rules, IReadOnlyList<Field> CustomFields, IReadOnlyList<string> Tags, IReadOnlyList<Script> Scripts);
 
     /// <param name="except">Diese Zuweisung steht nicht zur Auswahl, null = alle.</param>
     /// <param name="network">Auch Netzwerkgeräte anbieten.</param>
@@ -37,11 +38,15 @@ public sealed class ConditionLists(BastionDbContext db, UserAccess userAccess, I
             [.. devices.OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).Select(d => new Device(d.Id, d.Name, d.Sub))],
             [.. rules.Select(r => new Rule(r.Id, r.Name, r.Active))],
             [.. fields.Select(f => new Field(f.Id, f.Name, f.Type, f.Options))],
-            [.. await TagInheritance.NamesAsync(db, visible, others, ct)]);
+            [.. await TagInheritance.NamesAsync(db, visible, others, ct)],
+            [.. scripts.All.Where(s => ConditionGuard.Unusable(s) is null).OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).Select(s => new Script(s.Id, s.Name))]);
     }
 
     private static readonly HashSet<string> SuggestFields =
-        ["name", "os", "manufacturer", "model", "domain", "ou", "tags", "customer", "customerNumber", "customerTags", "site", "software", "softwareVersion", "service", "role", "ruleName", "custom"];
+        ["id", "name", "os", "manufacturer", "model", "domain", "ou", "tags", "customer", "customerNumber", "customerTags", "site", "software", "softwareVersion", "service", "role", "ruleName", "custom"];
+
+    /// <summary>Ob es zu diesem Feld Vorschläge aus dem Inventar gibt.</summary>
+    public static bool Suggests(string field) => SuggestFields.Contains(field) || AssignmentFilter.Find(field) is { Lazy: true, Kind: FieldKind.Text or FieldKind.List or FieldKind.Build or FieldKind.Used or FieldKind.Port };
 
     /// <summary>
     /// Vorschläge beim Tippen: Werte des Felds aus den Geräten, die der Benutzer sehen darf. Treffer am Anfang zuerst.
@@ -49,7 +54,7 @@ public sealed class ConditionLists(BastionDbContext db, UserAccess userAccess, I
     /// </summary>
     public async Task<IReadOnlyList<string>> SuggestAsync(string? field, string? key, string? q, CancellationToken ct)
     {
-        if (field is null || !SuggestFields.Contains(field)) return [];
+        if (field is null || !Suggests(field)) return [];
         var access = await userAccess.GetAsync(ct);
         if (!access.HasAny(Permissions.DevicesView)) return [];
         var cacheKey = $"asg-suggest:{userAccess.UserId}:{field}:{key}";
@@ -106,6 +111,7 @@ public sealed class ConditionLists(BastionDbContext db, UserAccess userAccess, I
             "software" or "softwareVersion" => D(devices.SelectMany(d => d.Software).Select(s => s.Name)),
             "service" => D(devices.SelectMany(d => d.Services)),
             "role" => D(devices.SelectMany(d => d.Roles ?? [])),
+            _ when MoreConditions.Has(field) => D(devices.Select(d => d.More?.GetValueOrDefault(field)).OfType<Fact>().SelectMany(f => f.Pairs?.Select(p => p.Key) ?? f.Texts ?? [])),
             _ => [],
         };
     }

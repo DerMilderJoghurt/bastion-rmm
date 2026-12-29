@@ -25,6 +25,7 @@ public sealed record NetworkDeviceLink(string Href, string Kind, string Icon, Gu
         if ((access.Has(Permissions.DevicesEditNetdetails, device.CustomerId) || access.Has(Permissions.DevicesEditNetlogin, device.CustomerId))) acts.Add("edit");
         if (access.Has(Permissions.DevicesEditSite, device.CustomerId)) acts.Add("move");
         if (access.Has(Permissions.DevicesRemoveNetdevice, device.CustomerId)) acts.Add("remove");
+        if (access.HasGlobal(Permissions.WorkflowsView)) acts.Add("workflows");
         acts.AddRange(locks.Acts);
         return new(HrefOf(device.Id), kind.Label, kind.Icon, via?.Id, via?.Hostname, via is not null && tracker.IsConnected(via.Id),
             NetworkDeviceInput.WebUrl(device), NetworkDeviceInput.WebUrl(device, device.Ip), device.Ip ?? device.Host, acts);

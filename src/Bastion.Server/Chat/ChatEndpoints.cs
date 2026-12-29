@@ -196,6 +196,12 @@ public static class ChatEndpoints
             await audit.WriteAsync("chat.done", agent, $"mit {ChatViews.NameOf(chat)}{(told ? ", Rückmeldung geschickt" : "")}", ct);
         }, ct));
 
+        api.MapPost("/{id:guid}/delete", (Guid id, UserAccess users, BastionDbContext db, ChatService chats, AuditLog audit, CancellationToken ct) => ChangeAsync(id, Permissions.ChatDelete, users, db, async (chat, agent) =>
+        {
+            // Wer und wann, nie was darin stand.
+            if (await chats.DeleteAsync(db, chat, ct)) await audit.WriteAsync("chat.delete", agent, $"mit {ChatViews.NameOf(chat)}", CancellationToken.None);
+        }, ct));
+
         api.MapPost("/{id:guid}/reopen", (Guid id, UserAccess users, BastionDbContext db, ChatService chats, AuditLog audit, CancellationToken ct) => ChangeAsync(id, Permissions.ChatWriteTake, users, db, async (chat, agent) =>
         {
             await chats.ReopenAsync(db, chat, ct);

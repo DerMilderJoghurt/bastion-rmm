@@ -17,7 +17,7 @@ import (
 
 func TestSkriptEinesKiBefehls(t *testing.T) {
 	const id = "0b6c1f0e-2f7e-4f0a-9d0b-6c5a4f1f2a11"
-	run := func(text string, limit time.Duration) commandResult { return command(id, text, limit) }
+	run := func(text string, limit time.Duration) commandResult { return command(id, "bash", text, limit, nil) }
 	if r := run("echo eins\r\necho zwei\necho drei >&2; exit 3", 10*time.Second); r.Output != "eins\nzwei" || r.Errors != "drei" || r.ExitCode == nil || *r.ExitCode != 3 || r.Problem != nil || r.Truncated {
 		t.Errorf("%+v", r)
 	}

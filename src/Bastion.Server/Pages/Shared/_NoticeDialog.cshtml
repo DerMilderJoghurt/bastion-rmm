@@ -28,6 +28,12 @@
             {
                 <fieldset class="checks" data-notice-people><legend>Empfänger</legend><p class="muted fine">Frage das Gerät …</p></fieldset>
             }
+            <div class="notice-texts" data-notice-texts data-no-draft>
+                <label class="field">Vorlage <select class="select" data-notice-text><option value="">Ohne Vorlage</option></select></label>
+                <button type="button" class="icon-button" data-notice-text-act="save" data-tip="Als Vorlage speichern" aria-label="Als Vorlage speichern" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6" /></svg></button>
+                <button type="button" class="icon-button" data-notice-text-act="share" data-tip="Mit der Community teilen" aria-label="Mit der Community teilen" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7.500 8.500L12 4l4.500 4.500M5 13v7h14v-7" /></svg></button>
+                <button type="button" class="icon-button danger" data-notice-text-act="delete" data-tip="Vorlage löschen" aria-label="Vorlage löschen" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg></button>
+            </div>
             <label class="field">Titel <input name="title" maxlength="100" value="Nachricht vom IT-Support" /></label>
             <label class="field">Nachricht <textarea name="text" rows="5" maxlength="1000" required></textarea></label>
             <label class="field">Automatisch schließen nach

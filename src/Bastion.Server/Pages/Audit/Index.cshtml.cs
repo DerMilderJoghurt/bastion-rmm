@@ -234,6 +234,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess access) : AuditPa
             "assignment" => $"/assignments/{t}",
             "checkpackage" => $"/check-packages/{t}",
             "job" => $"/jobs?open={t}",
+            "workflow" => $"/workflows/{t}",
             "aicommand" => $"/ai-commands?open={t}",
             "apikey" or "mcp" when _api => "/settings/api",
             _ => null,

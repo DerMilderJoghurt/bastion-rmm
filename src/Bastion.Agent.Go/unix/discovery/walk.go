@@ -25,6 +25,11 @@ type walkOrder struct {
 	Access     *snmpAccess
 	Max        int
 	Vendor     bool
+	// Roots sind die Nummern, die mit allem darunter gelesen werden (ab 0.106.0). Leer heißt: alles.
+	Roots []string
+	// TimeoutMs gilt für den ersten Versuch, jeder weitere wartet entsprechend länger. 0 = wie bisher.
+	TimeoutMs int
+	Retries   *int
 }
 
 // walkPart ist ein Teil des Ergebnisses. Der letzte sagt, wie es ausging. Limited heißt: Die Höchstzahl ist erreicht, es fehlen Werte.
@@ -122,8 +127,11 @@ func runWalk(ctx context.Context, order walkOrder, report func(walkPart) (bool, 
 		}
 		c := newSnmp(ctx, ip, *order.Access)
 		defer c.close()
+		if order.TimeoutMs > 0 {
+			c.patience(order.TimeoutMs, order.Retries)
+		}
 		most := min(max(order.Max, 1), maxWalkCount)
-		return c.walk(order.Vendor, func(v snmpValue) bool {
+		take := func(v snmpValue) bool {
 			if count == most {
 				limited = true
 				return false
@@ -131,7 +139,11 @@ func runWalk(ctx context.Context, order walkOrder, report func(walkPart) (bool, 
 			count++
 			part = append(part, v)
 			return len(part) < valuesPerPart && time.Since(sent) < partEvery || send(false, "")
-		})
+		}
+		if len(order.Roots) > 0 {
+			return c.walkRoots(order.Roots, take)
+		}
+		return c.walk(order.Vendor, take)
 	}()
 	problem := ""
 	switch failure := snmpFailure(""); {
@@ -142,7 +154,7 @@ func runWalk(ctx context.Context, order walkOrder, report func(walkPart) (bool, 
 		problem = fmt.Sprintf("Nach %.0f Minuten beendet.", maxWalk.Minutes())
 	case err != nil:
 		problem = "Abgebrochen."
-	case count == 0:
+	case count == 0 && len(order.Roots) == 0:
 		problem = "Das Gerät liefert keine Werte. Darf der Benutzer oder die Community alles lesen?"
 	}
 	if lost == nil {

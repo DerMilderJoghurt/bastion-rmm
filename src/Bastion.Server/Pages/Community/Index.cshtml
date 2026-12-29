@@ -1,0 +1,66 @@
+@page "/community"
+@model Bastion.Server.Pages.Community.IndexModel
+@{
+    ViewData["Title"] = "Community";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    const string Glass = "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.500-3.500", Down = "M12 4v11M7 11l5 5 5-5M5 20h14", Up = "M12 15V4M8 8l4-4 4 4M5 12v8h14v-8", People = "M9 5a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7zM3 20c0-4 3-6 6-6s6 2 6 6M16 5.500a3 3 0 0 1 0 6M17 14c2.500.5 4 2.500 4 6";
+}
+@Html.AntiForgeryToken()
+<div class="wf">
+<div class="page-head">
+    <div class="asg-title">
+        <span class="asg-icon">@Html.Raw(Ico(People))</span>
+        <div>
+            <h1>Community</h1>
+            <p class="summary">Skripte, Workflows, Checks, Vorlagen und mehr von anderen Bastion-Benutzern. Übernommenes ist zuerst ausgeschaltet und ohne Ziel, bis du es geprüft hast.</p>
+        </div>
+    </div>
+    <div class="head-actions">
+        <button type="button" class="button secondary" data-need="@Permissions.CommunityWish" data-cm-act="wish">@Html.Raw(Ico("M12 3a6 6 0 0 0-4 10.500V17h8v-3.500A6 6 0 0 0 12 3zM9 20h6")) Wunsch oder Fehler melden</button>
+        <button type="button" class="button secondary" data-need="@Permissions.CommunityImport" data-cm-act="file">@Html.Raw(Ico(Down)) Aus Datei</button>
+        <button type="button" class="button" data-need="@Permissions.CommunityShare" data-cm-act="share">@Html.Raw(Ico(Up)) Teilen</button>
+    </div>
+</div>
+<div class="pm-main" data-cm="@Model.Tab" data-fresh="own">
+    <nav class="tabs wrap pm-tabs" aria-label="Bereich">
+        @foreach (var t in Bastion.Server.Pages.Community.IndexModel.Tabs)
+        {
+            <a href="@(t.Key == "find" ? "/community" : $"/community?tab={t.Key}")" class="@(t.Key == Model.Tab ? "active" : null)" aria-current="@(t.Key == Model.Tab ? "page" : null)">@Html.Raw(Ico(t.Icon)) @t.Label</a>
+        }
+    </nav>
+    @if (Model.Tab == "find")
+    {
+        <p class="notice warn-box"><strong>Diese Einträge hat niemand geprüft.</strong> Jeder mit einem GitHub-Konto kann hier etwas teilen. Sieh dir den ganzen Inhalt an, bevor du ihn übernimmst.</p>
+    }
+    <section class="card dev-filters">
+        <div class="dev-row">
+            <label class="dev-search">@Html.Raw(Ico(Glass))<input type="search" placeholder="Name, Beschreibung, Hersteller oder Tag suchen …" autocomplete="off" spellcheck="false" data-cm-q /></label>
+            @if (Model.Tab != "wishes") { <select class="select" data-pick data-cm-f="kind" aria-label="Art"><option value="">Alle Arten</option></select> }
+            @if (Model.Tab == "find")
+            {
+                <select class="select" data-pick data-cm-f="vendor" aria-label="Hersteller"><option value="">Alle Hersteller</option></select>
+                <select class="select" data-pick data-cm-f="system" aria-label="System"><option value="">Alle Systeme</option></select>
+                <select class="select" data-cm-order aria-label="Reihenfolge"><option value="name">Nach Name</option><option value="new">Neueste zuerst</option><option value="liked">Beliebteste zuerst</option></select>
+            }
+            @if (Model.Tab is "find" or "wishes")
+            {
+                <button type="button" class="button secondary" data-cm-act="refresh">@Html.Raw(Ico("M20 12a8 8 0 1 1-2.300-5.700M20 4v5h-5")) Jetzt aktualisieren</button>
+            }
+        </div>
+        <div class="dev-chips" data-cm-chips></div>
+        <p class="muted fine" data-cm-note hidden></p>
+    </section>
+    <section class="card"><div class="table-scroll"><table class="devices dev-table asg-table pm-table" data-cols="community-@Model.Tab">
+        <thead><tr>
+        @switch (Model.Tab)
+        {
+            case "find": <th>Name</th><th>Art</th><th>Stand</th><th>Hersteller</th><th>System</th><th>Tags</th><th>Von</th><th data-sort="liked">Bewertung</th><th data-sort="version">Fassung</th><th data-sort="changed">Geändert</th><th data-filter="off"></th> break;
+            case "mine": <th class="sel"></th><th>Name</th><th>Art</th><th>Stand</th><th>Quelle</th><th data-sort="version">Fassung</th><th data-sort="at">Übernommen</th><th data-filter="off"></th> break;
+            case "shared": <th class="sel"></th><th>Name</th><th>Art</th><th>Stand</th><th>GitHub-Konto</th><th data-sort="version">Fassung</th><th data-sort="liked">Bewertung</th><th data-sort="at">Geteilt</th><th data-filter="off"></th> break;
+            default: <th>Titel</th><th>Art</th><th>Stand</th><th data-sort="liked">Daumen hoch</th><th>Von</th><th data-sort="created">Erstellt</th><th data-filter="off"></th> break;
+        }
+        </tr></thead><tbody></tbody></table></div></section>
+    <p class="cm-foot muted fine" data-cm-account></p>
+</div>
+</div>
+<script src="~/js/community.js" asp-append-version="true"></script>

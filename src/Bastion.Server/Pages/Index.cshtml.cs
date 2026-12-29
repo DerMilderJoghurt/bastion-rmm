@@ -59,7 +59,7 @@ public sealed partial class IndexModel(
     /// <summary>Aktionen im Rechtsklickmenü und das Recht dafür (pro Kunde geprüft).</summary>
     private static readonly (string Key, string Permission)[] RowActions =
     [
-        ("remote", Permissions.RemoteView), ("rustdesk", Permissions.RustDeskConnect), ("files", Permissions.FilesView), ("shell", Permissions.RemoteShell),
+        ("remote", Permissions.RemoteView), ("rustdesk", Permissions.RustDeskConnect), ("files", Permissions.FilesView), ("shell", Permissions.RemoteShell), ("script", Permissions.LibraryRun), ("workflows", Permissions.WorkflowsView),
         ("events", Permissions.EventsView), ("registry", Permissions.RegistryView), ("autostart", Permissions.AutostartView), ("tasks", Permissions.AutostartViewTasks), ("speedtest", Permissions.DevicesSpeedTestView),
         ("checks", Permissions.ChecksEditRun), ("tunnel", Permissions.RemoteTunnel), ("ports", Permissions.VpnDevicePorts), ("vpn", Permissions.VpnDeviceTunnel), ("vpnnet", Permissions.VpnNetworkTunnel), ("scan", Permissions.VpnNetworkScan),
         ("restart", Permissions.DevicesPowerRestart), ("shutdown", Permissions.DevicesPowerShutdown), ("schedule", Permissions.DevicesPowerSchedule), ("wake", Permissions.DevicesPowerWake),
@@ -134,6 +134,7 @@ public sealed partial class IndexModel(
             ["tags"] = access.HasAny(Permissions.DevicesEditTags),
             ["site"] = access.HasAny(Permissions.DevicesEditSite),
             ["field"] = access.HasAny(Permissions.DevicesEditFields),
+            ["workflow"] = access.HasAny(Permissions.WorkflowsRun),
             ["compare"] = access.HasAny(Permissions.DevicesViewCompare),
             ["remove"] = access.HasAny(Permissions.DevicesRemoveDevice) || access.HasAny(Permissions.AgentsUninstall),
             ["uninstall"] = access.HasAny(Permissions.AgentsUninstall),

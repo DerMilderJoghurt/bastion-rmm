@@ -22,9 +22,12 @@ Eigenes Remote Monitoring & Management: ein Agent für Windows (.NET), Linux und
 - Benutzer, Rollen, Rechte je Kunde, Zwei-Faktor-Anmeldung und ein Protokoll über alles
 - API mit Swagger für fast alles, was die Oberfläche kann
 - MCP-Server für KI-Assistenten wie Claude, Änderungen erst als Plan (einzelne auf Wunsch auch ohne)
+- Skriptbibliothek mit Eingaben, Rückgaben, Fassungen und Quellen auf GitHub, für Jobs, Checks und direkt am Gerät
+- Workflows: Wenn etwas passiert, erledigt Bastion die nächsten Schritte
+- Community: Skripte, Workflows, Vorlagen und mehr mit anderen teilen und übernehmen
 - KI-Befehle: freigegebene Skripte, die ein KI-Assistent auf dem Gerät ausführt, wenn er sonst nicht weiterkommt
 
-> **Stand:** Bastion ist jung und ändert sich schnell. Skripte laufen bisher als KI-Befehl (auch von Hand gestartet) und in eigenen Feldern, aber noch nicht als Job oder Check. Eigene Pakete gibt es bisher nur für Windows. Die Programme sind nicht mit einem Zertifikat von Microsoft oder Apple signiert, Windows und macOS warnen deshalb beim Installieren von Hand. Der Agent läuft mit vollen Rechten: Probiere ihn erst an Testgeräten aus.
+> **Stand:** Bastion ist jung und ändert sich schnell. Eigene Pakete gibt es bisher nur für Windows. Die Programme sind nicht mit einem Zertifikat von Microsoft oder Apple signiert, Windows und macOS warnen deshalb beim Installieren von Hand. Der Agent läuft mit vollen Rechten: Probiere ihn erst an Testgeräten aus.
 
 ## Schnellstart
 
@@ -277,6 +280,34 @@ Ab 0.100.0, für Rückfragen beim Benutzer mit Agent ab 0.97.0. `Jobs/JobPlan.cs
 - **Neustart:** Fertig ist der Lauf erst, wenn das Gerät mit neuer Startzeit wieder da ist. Verpasste Neustarts holt Bastion ab Werk nicht nach.
 - **Rechte:** Jede Art braucht zusätzlich ihr eigenes Recht (`JobKinds.All`). Jobs mit Zuweisungen brauchen beide für alle Kunden, weil auch später dazukommende Geräte mitmachen.
 - **Alarme** (`job_alarms`) gibt es je Job und Gerät einen. Geräte in Wartung lösen keinen aus.
+
+### Skriptbibliothek
+
+Seite „Bibliothek“ (`Library/`, ab 0.111.0). Ein Skript hat Fassungen, nur die freigegebene läuft. Freigeben geht nur in der Oberfläche, nicht über API oder MCP.
+
+- **Sprachen:** Windows PowerShell 5.1 und PowerShell 7 (32 und 64 Bit), Eingabeaufforderung und Bash. Fehlt die gewählte am Gerät, startet nichts anderes.
+- **Eingaben** bekommt das Skript als Parameter und Umgebungsvariablen, nie als Text im Skript. Kennwörter liegen verschlüsselt in der Datenbank und erscheinen in der Ausgabe als `***`.
+- **Ausgabe:** Am Ende darf ein JSON-Objekt stehen: `{"status":"ok","summary":"…","output":{…}}`. Widersprechen sich `status` und Rückgabewert, gilt der schlechtere.
+- **Quellen:** Repositories, einzelne Dateien und Gists von GitHub. Bastion lädt sie selbst und speichert die Fassung, Geräte holen nichts von GitHub.
+- **SNMP-Vorlagen** (`Library/SnmpTemplates.cs`) beschreiben Werte über ihre OID, der Check „SNMP-Vorlage“ prüft sie.
+
+### Workflows
+
+Seite „Workflows“ (`Workflows/`, ab 0.111.0). Ein Workflow läuft im Server und kann Jobs und Skripte auf Geräten starten.
+
+- **Auslöser** erkennt `WorkflowWatch.cs` alle zehn Sekunden im Vergleich mit dem letzten Stand. Alle Auslöser und Schritte stehen in `WorkflowCatalog.cs`.
+- **Rechte:** Schritte laufen über dieselben Funktionen wie die API, mit den Rechten dessen, der den Workflow zuletzt geändert hat. Verliert er ein Recht, hält der Schritt an.
+- **Schutz:** Störende Schritte brauchen eine Bestätigung, Ketten enden nach fünf Workflows, dazu Obergrenze und Pause je Gerät und der Not-Aus. „Gerät entfernen“ fragt bei jedem Lauf.
+- **Entwürfe** aus API, MCP und Dateien sind ausgeschaltet und ungeprüft.
+
+### Community
+
+Seite „Community“ (`Community/`, `Sharing/`, ab 0.111.0). Einträge liegen im öffentlichen Repository [bastion-community](https://github.com/DerMilderJoghurt/bastion-community).
+
+- **Lesen** geht ohne Konto. Bastion holt die Liste einmal am Tag von `raw.githubusercontent.com`, der Abstand ist einstellbar.
+- **Teilen:** Unter Einstellungen → Community verbindest du ein GitHub-Konto (Device Flow). Bastion legt je Eintrag ein Issue an, ein Workflow im Repository prüft es und schreibt die Datei in den Ordner des Kontos. Fremde Einträge kann niemand ändern.
+- **Prüfung:** `Community/patterns.json` liegt auch im Repository. Kennwörter und Schlüssel blockieren, gefährliche Befehle warnen nur.
+- **Übernommenes** ist ausgeschaltet und ohne Ziel, Skripte sind bis zur Freigabe gesperrt. Neue Fassungen übernimmt Bastion nie von selbst.
 
 ### Virenscanner und Windows Defender
 
@@ -560,11 +591,11 @@ Die Bereiche nach „/“ stehen in `Search/SearchAreas.cs`, je Bereich ein Eint
 
 ### Favoriten
 
-Der Stern neben dem Namen merkt sich Kunden, Geräte, Netzwerkgeräte, Zuweisungen und Check-Pakete je Benutzer (`Favorites/FavoriteStars.cs`). Eine neue Art ist dort ein Eintrag in `FavoriteKinds`.
+Der Stern neben dem Namen merkt sich Kunden, Geräte, Netzwerkgeräte, Zuweisungen, Check-Pakete, Jobs und Workflows je Benutzer (`Favorites/FavoriteStars.cs`). Eine neue Art ist dort ein Eintrag in `FavoriteKinds`.
 
 ### Filtervorlagen
 
-Jeder Benutzer speichert Filter der Geräteliste, der Alarme, der Check-Pakete, der Benutzerliste, des Inventars und des Activity Feeds als Vorlagen (`wwwroot/js/views.js`, `Recent/DeviceViews.cs`). Der Knopf zeigt die gewählte Vorlage und ob der Filter davon abweicht. Vorlagen lassen sich überschreiben, umbenennen, einfärben und löschen.
+Jeder Benutzer speichert Filter der Geräteliste, der Alarme, der Check-Pakete, der Benutzerliste, des Inventars und des Activity Feeds als Vorlagen (`wwwroot/js/views.js`, `Recent/DeviceViews.cs`). Der Knopf zeigt die gewählte Vorlage und ob der Filter davon abweicht. Vorlagen lassen sich überschreiben, umbenennen, einfärben und löschen. Der Stern macht eine zum Standard, dann lädt die Seite sie immer (ab 0.111.0).
 
 ### Daten und Aufbewahrung
 

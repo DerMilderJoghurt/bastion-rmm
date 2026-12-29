@@ -27,6 +27,15 @@ public static class CheckHistory
             chunk.SelectMany(p => p.Values).GroupBy(v => v.Key).ToDictionary(g => g.Key, g => how[g.Key] switch { "max" => g.Max(v => v.Value), "min" => g.Min(v => v.Value), _ => g.Average(v => v.Value) })))], stats);
     }
 
+    /// <summary>Bei SNMP-Vorlagen bestimmt die Vorlage, welche Werte es gibt. Wie sie heißen, merkt sich der Check.</summary>
+    private static async Task<object?> SeriesAsync(BastionDbContext db, CheckEntity check, Guid device, CancellationToken ct)
+    {
+        if (check.Sensor != Library.SnmpTemplateSensor.SensorId) return null;
+        var json = await db.Set<CheckMemoryEntity>().AsNoTracking().Where(m => m.CheckId == check.Id && m.DeviceId == device).Select(m => m.Json).FirstOrDefaultAsync(ct);
+        try { return System.Text.Json.JsonSerializer.Deserialize<Library.SnmpTemplateSensor.Known>(json ?? "{}")?.Series.Select(s => new { key = s.Key, s.Value.Label, s.Value.Unit }); }
+        catch (System.Text.Json.JsonException) { return null; }
+    }
+
     private static int Weight(short status) => status switch { (short)SensorStatus.Error => 3, (short)SensorStatus.Warning => 2, (short)SensorStatus.Unknown => 1, _ => 0 };
 
     /// <summary>Messungen für die Einzelansicht.</summary>
@@ -36,9 +45,15 @@ public static class CheckHistory
     /// <param name="at">Nur die Einzelheiten dieser einen Messung. Bei manchen Sensoren sind das hundert Zeilen, deshalb kommen sie nicht mit dem Verlauf.</param>
     public static async Task<IActionResult> ReadAsync(BastionDbContext db, CheckService checks, CheckEntity check, Guid device, Guid? live, int hours, DateTimeOffset? from, DateTimeOffset? to, long? at, CancellationToken ct)
     {
+        var script = check.Sensor == Library.ScriptChecks.SensorId;
         if (at is { } moment)
         {
             var time = DateTimeOffset.FromUnixTimeMilliseconds(Math.Clamp(moment, 0, 253402300799000));
+            if (script)
+            {
+                var run = await db.ScriptRuns.AsNoTracking().FirstOrDefaultAsync(r => r.CheckId == check.Id && r.AgentId == device && r.ResultUtc >= time && r.ResultUtc < time.AddMilliseconds(1), ct);
+                return new JsonResult(new { ok = true, run = run is null ? null : await Library.ScriptRunView.ShowAsync(db, run, "", DateTimeOffset.UtcNow, 0, null, ct) });
+            }
             var detail = (live is { } own ? checks.Recent(check.Id, own).LastOrDefault(r => r.AtUtc.ToUnixTimeMilliseconds() == moment)?.Detail : null)
                 ?? await db.CheckResults.AsNoTracking().Where(r => r.CheckId == check.Id && r.DeviceId == device && r.AtUtc >= time && r.AtUtc < time.AddMilliseconds(1)).Select(r => r.Detail).FirstOrDefaultAsync(ct);
             var parts = CheckParts.Read(detail);
@@ -48,7 +63,7 @@ public static class CheckHistory
         if (hours == Live)
         {
             var recent = live is { } by ? checks.Recent(check.Id, by) : [];
-            return new JsonResult(new { ok = true, from = (now - CheckService.LiveSpan).ToUnixTimeMilliseconds(), to = now.ToUnixTimeMilliseconds(), total = recent.Count,
+            return new JsonResult(new { ok = true, from = (now - CheckService.LiveSpan).ToUnixTimeMilliseconds(), to = now.ToUnixTimeMilliseconds(), total = recent.Count, series = await SeriesAsync(db, check, device, ct),
                 rows = recent.Reverse().Select(r => new { at = r.AtUtc.ToUnixTimeMilliseconds(), status = CheckViews.Status(r.Status), message = r.Message, more = r.Detail is not null, values = CheckEntity.Read<double>(r.ValuesJson), duration = r.DurationMs, manual = false, late = false }) });
         }
         var end = hours > 0 ? now : (to ?? now).ToUniversalTime();
@@ -64,6 +79,7 @@ public static class CheckHistory
         return new JsonResult(new
         {
             ok = true, from = start.ToUnixTimeMilliseconds(), to = end.ToUnixTimeMilliseconds(), total, oldest = oldest?.ToUnixTimeMilliseconds(), rows,
+            script = script ? await Library.ScriptRunView.CheckAsync(db, check.Id, device, start, end, ct) : null, series = await SeriesAsync(db, check, device, ct),
             stats = points?.Stats, points = points?.Points.Select(p => new { at = p.At, status = CheckViews.Status(p.Status), values = p.Values }),
         });
     }

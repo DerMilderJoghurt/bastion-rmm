@@ -282,6 +282,22 @@ public sealed class ChatService(ChatRules rules, LogRetention retention, AgentCo
         await TellAsync(chat);
     }
 
+    /// <summary>
+    /// Löscht eine Unterhaltung samt Bildern und Dateien (ab 0.111.0). Das Gerät bekommt danach die ganze Liste: Was darin fehlt, vergisst auch ein
+    /// älterer Agent. Ist es gerade aus, bekommt es sie beim nächsten Verbinden.
+    /// </summary>
+    /// <returns>false, wenn sie inzwischen schon jemand gelöscht hat.</returns>
+    public async Task<bool> DeleteAsync(BastionDbContext db, ChatEntity chat, CancellationToken ct)
+    {
+        var files = await db.ChatMessages.AsNoTracking().Where(m => m.ChatId == chat.Id && m.FileId != null).Select(m => m.FileId!.Value).ToListAsync(ct);
+        if (await db.Chats.Where(c => c.Id == chat.Id).ExecuteDeleteAsync(ct) == 0) return false;
+        // Ab hier gibt es sie nicht mehr. Bricht jemand die Anfrage ab, muss der Rest trotzdem weg.
+        foreach (var file in files) store.Delete(file);
+        live.Changed(chat.Id, chat.AgentId);
+        await PushAsync(db, db.Agents.Where(a => a.Id == chat.AgentId), CancellationToken.None);
+        return true;
+    }
+
     /// <summary>Übernimmt jemand die Unterhaltung, ändert sich am Gerät nichts.</summary>
     public void Refresh(ChatEntity chat) => live.Changed(chat.Id, chat.AgentId);
 

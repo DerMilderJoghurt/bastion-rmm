@@ -347,18 +347,24 @@
         const search = el('label', 'tokens-search connect-search', ''), input = el('input'), rows = el('div', 'connect-pcs'), hint = text('', 'muted fine');
         Object.assign(input, { type: 'search', placeholder: 'Name oder Kunde suchen', maxLength: 100, autocomplete: 'off' }); input.setAttribute('aria-label', 'Name oder Kunde suchen');
         search.append(symbol(FindIcon), input);
+        // Kunde und Suche gelten zusammen (ab 0.111.0).
+        const customer = el('select'), tools = el('div', 'connect-tools'); customer.setAttribute('aria-label', 'Kunde'); customer.append(new Option('Alle Kunden', '')); customer.dataset.noDraft = customer.dataset.noDirty = '';
+        tools.append(customer, search);
         rows.setAttribute('role', 'radiogroup'); rows.setAttribute('aria-label', heading);
         let picked = null, asked = 0;
         const ok = button('Am Gerät anfragen', '', () => askDevice(picked)); ok.disabled = true;
-        const mine = show(heading, [...(note ? [text(note, 'error')] : []), text('Zur Wahl stehen Geräte mit Agent, die gerade online sind. Server sind ausgenommen, weil dort mehrere Leute arbeiten.'),
-            search, rows, hint, text('Am gewählten Gerät erscheint eine Rückfrage. Erst nach „Erlauben“ gehört es zu dir.')], [back(), ok]);
+        const mine = show(heading, [...(note ? [text(note, 'error')] : []), text('Zur Wahl stehen Geräte mit Agent, die gerade online sind. Server sind ausgenommen, weil dort mehrere Leute arbeiten, Linux ohne Oberfläche ebenso.'),
+            tools, rows, hint, text('Am gewählten Gerät erscheint eine Rückfrage. Erst nach „Erlauben“ gehört es zu dir.')], [back(), ok]);
         async function load() {
             const nr = ++asked;
             if (!rows.children.length) rows.replaceChildren(busy('Lade die Geräte …'));
             let r;
-            try { r = await getJson(`/api/connect/computers/choices?q=${encodeURIComponent(input.value.trim())}`); }
+            try { r = await getJson(`/api/connect/computers/choices?q=${encodeURIComponent(input.value.trim())}${customer.value ? `&customer=${customer.value}` : ''}`); }
             catch (e) { if (mine === job && nr === asked) rows.replaceChildren(text(e.message, 'error')); return; }
             if (mine !== job || nr !== asked) return;
+            const kept = customer.value;
+            customer.replaceChildren(customer.options[0], ...r.customers.map(c => { const o = new Option(`${c.name} (${c.count})`, c.id); o.translate = false; return o; }));
+            customer.value = r.customers.some(c => c.id === kept) ? kept : ''; tools.classList.toggle('one', r.customers.length < 2);
             if (!r.computers.some(c => c.id === picked?.id)) { picked = null; ok.disabled = true; }
             hint.textContent = r.total > r.computers.length ? `${r.computers.length} von ${r.total} Geräten. Die Suche findet die anderen.` : '';
             hint.hidden = !hint.textContent;
@@ -371,11 +377,12 @@
                 l.append(i, info);
                 return l;
             }));
-            if (!r.computers.length) rows.replaceChildren(text(input.value.trim() ? 'Dazu passt kein Gerät, das gerade online ist.' : 'Gerade ist kein passendes Gerät online.', 'muted'));
+            if (!r.computers.length) rows.replaceChildren(text(input.value.trim() || customer.value ? 'Dazu passt kein Gerät, das gerade online ist.' : 'Gerade ist kein passendes Gerät online.', 'muted'));
         }
         let timer;
         input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 250); });
         input.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
+        customer.addEventListener('change', load);
         if (system) input.focus(); // am Handy verdeckte die Tastatur sonst die Liste
         await load();
     }

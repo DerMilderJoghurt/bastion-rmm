@@ -6,6 +6,7 @@ using Bastion.Sensors;
 using Bastion.Server.Agents;
 using Bastion.Server.Assignments;
 using Bastion.Server.Data;
+using Bastion.Server.Library;
 using Bastion.Server.Sensors;
 using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.SignalR;
@@ -46,7 +47,7 @@ public sealed record DeviceCheck(CheckEntity Check, CheckPackageEntity? Package,
 /// Checks (ab 0.76.0): was auf welchem Gerät läuft, wie es dorthin kommt und was mit den Ergebnissen passiert. Ein Gerät hat seine eigenen Checks und die aus allen
 /// Paketen, deren Zuweisung auf es zutrifft.
 /// </summary>
-public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker tracker, IHubContext<AgentHub, IAgentHubClient> hub, IServiceScopeFactory scopes, LogRetention retention, ScheduleZones zones, TimeProvider time, ILogger<CheckService> logger, Topology.Dependencies dependencies, CheckSecrets secrets, StartDelay delay)
+public sealed class CheckService(SensorCatalog sensors, ScriptIndex scripts, SnmpTemplates templates, AgentConnectionTracker tracker, IHubContext<AgentHub, IAgentHubClient> hub, IServiceScopeFactory scopes, LogRetention retention, ScheduleZones zones, TimeProvider time, ILogger<CheckService> logger, Topology.Dependencies dependencies, CheckSecrets secrets, StartDelay delay)
 {
     /// <summary>Was jedes Gerät zuletzt bekommen hat, als Prüfsumme.</summary>
     private readonly ConcurrentDictionary<Guid, string> _sent = new();
@@ -138,6 +139,12 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
     /// <param name="monitor">Name des überwachenden Geräts, wenn der Check zu einem Netzwerkgerät gehört.</param>
     private string? ProblemOf(CheckEntity c, string? platform, string? version, string? small, string? monitor)
     {
+        if (c.Sensor == ScriptChecks.SensorId)
+        {
+            var script = scripts.Find(c.Settings.GetValueOrDefault(ScriptChecks.ScriptField));
+            return ScriptIndex.Unusable(script, check: true) ?? ScriptLauncher.Unable(script!.Definition!, script.Name, new() { OsPlatform = platform ?? "", AgentVersion = version ?? "", SmallJson = small });
+        }
+        if (c.Sensor == SnmpTemplateSensor.SensorId) return templates.ProblemOf(c.Settings.GetValueOrDefault(SnmpTemplateSensor.TemplateField));
         if (sensors.Find(c.Sensor) is { Server: true }) return null;
         if (!SmallAgents.Measures(small)) return monitor is null ? "Der kleine Agent auf diesem Gerät misst Checks erst ab Version 0.86.0." : $"Der kleine Agent auf „{monitor}“ misst Checks erst ab Version 0.86.0. Wähle ein anderes Gerät zum Überwachen.";
         if (sensors.Find(c.Sensor) is not { } sensor) return $"Der Sensor „{c.Sensor}“ fehlt.";
@@ -446,8 +453,9 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
     /// <summary>Speichert Messungen eines Geräts. Schon bekannte, fremde und zu alte fallen weg.</summary>
     /// <param name="agent">Gerät, das gemessen hat.</param>
     /// <param name="server">Bastion hat selbst gemessen. <paramref name="agent"/> ist dann das Gerät oder Netzwerkgerät, um das es geht.</param>
+    /// <param name="hold">Eine Selbstheilung läuft: Ein neuer Alarm wartet, bis die nächste Messung zeigt, ob sie geholfen hat.</param>
     /// <returns>So viele sind neu.</returns>
-    public async Task<int> StoreAsync(Guid agent, IReadOnlyList<CheckResultDto> results, CancellationToken ct, bool server = false)
+    public async Task<int> StoreAsync(Guid agent, IReadOnlyList<CheckResultDto> results, CancellationToken ct, bool server = false, bool hold = false)
     {
         var now = time.GetUtcNow();
         var limit = retention.Limit(LogRetention.Checks, now);
@@ -524,7 +532,7 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
                 var alarm = open.GetValueOrDefault(key);
                 // Bestätigt hat jemand höchstens das, was vorher war.
                 if (other?.OfferedUtc == result.AtUtc) alarm?.Reopen();
-                if (Judge(alarm, state, before, result, check.Quiet || differs.GetValueOrDefault(key) is { } own && (own.Silent || own.Paused) || maintained.Contains(result.DeviceId)) is { } raised) db.CheckAlarms.Add(open[key] = raised);
+                if (Judge(alarm, state, before, result, hold || check.Quiet || differs.GetValueOrDefault(key) is { } own && (own.Silent || own.Paused) || maintained.Contains(result.DeviceId)) is { } raised) db.CheckAlarms.Add(open[key] = raised);
                 else if (alarm?.EndedUtc is not null) open.Remove(key);
                 if (check.Auto && network.TryGetValue(result.DeviceId, out var target)) NetworkDevices.NetworkDeviceMonitor.Pinged(target, state, result);
             }
@@ -692,17 +700,25 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
     {
         if (sensors.Find(input.Sensor ?? check.Sensor) is not { } sensor) return "Diesen Sensor gibt es nicht.";
         if (!CheckSecrets.Any(sensor)) return Fill(sensor, check, input);
-        var (hidden, problem) = secrets.Seal(sensor, input.Settings ?? []);
+        // Ein ausgeschalteter Check darf auf ein Skript warten, das noch niemand freigegeben hat, zum Beispiel aus der Community.
+        var waits = !input.Enabled && sensor.Id == ScriptChecks.SensorId && scripts.Find(input.Settings?.GetValueOrDefault(ScriptChecks.ScriptField)) is { Definition: null };
+        var (hidden, problem) = waits ? ([], null) : Hide(sensor, input.Settings ?? []);
         if ((problem ?? Fill(CheckSecrets.Open(sensor), check, input)) is { } wrong) return wrong;
         check.Settings = check.Settings.Concat(hidden).ToDictionary(s => s.Key, s => s.Value);
         return null;
     }
 
+    /// <summary>Was der Check prüft: die Adresse, bei Checks mit einem Skript oder einer SNMP-Vorlage deren Name.</summary>
+    public string? SubjectOf(SensorManifest? sensor, CheckEntity c) => c.Sensor == ScriptChecks.SensorId ? scripts.Find(c.Settings.GetValueOrDefault(ScriptChecks.ScriptField))?.Name
+        : c.Sensor == SnmpTemplateSensor.SensorId ? templates.Find(c.Settings.GetValueOrDefault(SnmpTemplateSensor.TemplateField))?.Name : CheckViews.Subject(sensor, c);
+
+    private (Dictionary<string, string> Hidden, string? Problem) Hide(SensorManifest sensor, IReadOnlyDictionary<string, string> settings) => sensor.Id == ScriptChecks.SensorId ? scripts.SealCheck(settings) : secrets.Seal(sensor, settings);
+
     /// <summary>Verschlüsselt die Kennwörter, bevor die Angaben im Editor eines Pakets auf das Speichern warten.</summary>
     public (Dictionary<string, string>? Settings, string? Problem) Seal(Input input)
     {
         if (sensors.Find(input.Sensor) is not { } sensor) return (null, "Diesen Sensor gibt es nicht.");
-        var (hidden, problem) = secrets.Seal(sensor, input.Settings ?? []);
+        var (hidden, problem) = Hide(sensor, input.Settings ?? []);
         return problem is null ? ((CheckSecrets.Strip(sensor, input.Settings) ?? []).Concat(hidden).ToDictionary(s => s.Key, s => s.Value), null) : (null, problem);
     }
 
@@ -790,7 +806,7 @@ public sealed class CheckService(SensorCatalog sensors, AgentConnectionTracker t
         if (from.DailyAt is not null && to.DailyAt is not null) Add("Verpasstes nachholen", from.CatchUp ? "an" : "aus", to.CatchUp ? "an" : "aus");
         if (sensors.Find(to.Sensor) is { } sensor)
         {
-            string Value(SensorField f, CheckEntity c) => c.Settings.GetValueOrDefault(f.Key) is not { Length: > 0 } v ? "" : f.Type switch { "switch" => v == "true" ? "an" : "aus", "choice" => f.Choices?.FirstOrDefault(x => x.Value == v)?.Label ?? v, _ => f.Unit is { } unit ? $"{v} {unit}" : v };
+            string Value(SensorField f, CheckEntity c) => c.Settings.GetValueOrDefault(f.Key) is not { Length: > 0 } v ? "" : sensor.Id == ScriptChecks.SensorId ? scripts.Find(v)?.Name ?? v : f.Key == SnmpTemplateSensor.TemplateField && sensor.Id == SnmpTemplateSensor.SensorId ? templates.Find(v)?.Name ?? v : f.Type switch { "switch" => v == "true" ? "an" : "aus", "choice" => f.Choices?.FirstOrDefault(x => x.Value == v)?.Label ?? v, _ => f.Unit is { } unit ? $"{v} {unit}" : v };
             foreach (var f in sensor.Fields)
                 if (!f.Secret) Add(f.Label, Value(f, from), Value(f, to));
                 else if (Value(f, from) is var a && Value(f, to) is var b && a != b) list.Add(CheckSecrets.Changes(f, a, b));

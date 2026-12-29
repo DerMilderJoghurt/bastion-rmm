@@ -35,6 +35,7 @@ type chatView struct {
 	Typing   []string     `json:"typing"` // wer auf der anderen Seite gerade schreibt
 	FileMB   int          `json:"fileMb"` // größte erlaubte Datei, 0 = keine
 	Messages []chatBubble `json:"messages"`
+	Start    int64        `json:"start"` // Mit dieser Nachricht beginnt die Unterhaltung, Früheres ist gelöscht (ab 1.22.0). 0 = nicht bekannt.
 	Draft    *chatBubble  `json:"draft"` // Darauf will der Benutzer antworten. In der Unterhaltung steht es erst mit seiner Antwort.
 }
 
@@ -179,6 +180,12 @@ func (p *Panel) loadChat(active bool) {
 
 func (p *Panel) showChat(v chatView, active bool) {
 	c := &p.chat
+	if old := len(c.list); old > 0 && c.list[0].ID < v.Start {
+		if c.list = slices.DeleteFunc(c.list, func(m chatBubble) bool { return m.ID < v.Start }); len(c.list) == 0 {
+			c.away, c.read = false, 0
+		}
+		clear(c.lines)
+	}
 	for _, m := range v.Messages {
 		if len(c.list) == 0 || m.ID > c.list[len(c.list)-1].ID {
 			c.list = append(c.list, m)

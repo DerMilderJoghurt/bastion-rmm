@@ -1,0 +1,20 @@
+{
+  "about": "Muster für die Prüfung vor dem Teilen. Dieselbe Datei liegt in bastion-rmm (src/Bastion.Server/Community) und in bastion-community (check).",
+  "block": [
+    { "text": "sieht nach einem privaten Schlüssel aus", "pattern": "-----BEGIN [A-Z ]*PRIVATE KEY" },
+    { "text": "sieht nach einem Token oder Schlüssel aus", "pattern": "\\b(?:gh[pousr]_\\w{30,}|github_pat_\\w{40,}|glpat-[\\w-]{20,}|AKIA[0-9A-Z]{16}|xox[abpr]-[\\w-]{20,}|eyJ[\\w-]{20,}\\.[\\w-]{20,}|sk-[\\w-]{20,}|AIza[\\w-]{35}|\\d{8,10}:[\\w-]{35})(?![\\w-])" },
+    { "text": "sieht nach einem Kennwort aus", "pattern": "(?:kennwort|passwor[dt]|passphrase|pwd|secret|token|api_?key)\\w*[\"']?\\s*[:=]\\s*(?:\"(?![\"$%{*])[^\"\\s]{4,}\"|'(?![$%{*])[^'\\s]{4,}')", "ignoreCase": true },
+    { "text": "sieht nach einem Kennwort aus", "pattern": "ConvertTo-SecureString\\s+(?:-String\\s+)?[\"'](?!\\$)[^\"']{3,}[\"']", "ignoreCase": true },
+    { "text": "enthält eine Adresse mit Zugangsdaten", "pattern": "[a-z]+://[^\\s/:@\"'$]+:[^\\s/@\"'$]{3,}@[\\w.-]+", "ignoreCase": true },
+    { "text": "enthält eine Webadresse mit Schlüssel", "pattern": "https://(?:hooks\\.slack\\.com/services|discord(?:app)?\\.com/api/webhooks|[\\w.-]+\\.webhook\\.office\\.com|api\\.telegram\\.org/bot)[/\\w:-]{10,}", "ignoreCase": true }
+  ],
+  "warn": [
+    { "text": "führt Text als Befehl aus", "pattern": "\\b(?:Invoke-Expression|iex)\\b|\\beval\\s|\\|\\s*(?:ba)?sh\\b", "ignoreCase": true },
+    { "text": "entschlüsselt versteckten Text", "pattern": "FromBase64String|\\s-(?:enc|encodedcommand)\\b|base64\\s+(?:-d|--decode)", "ignoreCase": true },
+    { "text": "lädt etwas aus dem Internet oder schickt etwas dorthin", "pattern": "Invoke-WebRequest|Invoke-RestMethod|\\b(?:iwr|irm|curl|wget)\\b|DownloadString|DownloadFile|Net\\.WebClient|HttpClient|Start-BitsTransfer|bitsadmin", "ignoreCase": true },
+    { "text": "löscht ganze Laufwerke", "pattern": "\\bFormat-Volume|Clear-Disk|\\bmkfs|\\bdd\\s+if=|Remove-Partition|diskpart", "ignoreCase": true },
+    { "text": "löscht Dateien samt Unterordnern", "pattern": "Remove-Item\\b.*-Recurse|\\brm\\s+(?:-\\w*r\\w*|--recursive)|\\brmdir\\s+/s|\\brd\\s+/s", "ignoreCase": true },
+    { "text": "ändert den Schutz des Geräts", "pattern": "Set-MpPreference|Add-MpPreference|DisableRealtimeMonitoring|netsh\\s+advfirewall\\s+set|Set-NetFirewallProfile|\\bufw\\s+disable", "ignoreCase": true },
+    { "text": "ändert Benutzer oder Gruppen", "pattern": "New-LocalUser|Add-LocalGroupMember|\\buseradd\\b|Set-LocalUser|\\bchpasswd\\b", "ignoreCase": true }
+  ]
+}

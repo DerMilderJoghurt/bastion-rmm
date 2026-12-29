@@ -45,7 +45,7 @@ public class SettingsMenuTests
         Assert.Equal(ways.Count, ways.Distinct().Count());
         Assert.Empty(ways.Except(pages.Select(p => p.Path)));
         Assert.Equal(7, SettingsMenu.Groups.Count);
-        Assert.Equal(29, SettingsMenu.Groups.Sum(g => g.Pages.Length));
+        Assert.Equal(30, SettingsMenu.Groups.Sum(g => g.Pages.Length));
     }
 
     /// <summary>Jede Seite der Einstellungen hat denselben Aufbau (ab 0.97.2): Kopf mit einem Satz und Knöpfen, darunter Abschnitte, gespeichert wird unten in der Leiste.</summary>
@@ -76,7 +76,7 @@ public class SettingsMenuTests
     [Fact]
     public void Everybody_sees_only_what_they_may_open()
     {
-        Assert.Equal(29, SettingsMenu.For(Full).Sum(g => g.Pages.Length));
+        Assert.Equal(30, SettingsMenu.For(Full).Sum(g => g.Pages.Length));
         Assert.False(SettingsMenu.Any(EffectiveAccess.None));
         Assert.Empty(SettingsMenu.For(EffectiveAccess.None));
 

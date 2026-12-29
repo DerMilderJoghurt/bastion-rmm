@@ -1,0 +1,26 @@
+@page "/library/snmp/{id:guid}"
+@model Bastion.Server.Pages.Scripts.SnmpModel
+@{
+    ViewData["Title"] = "SNMP-Vorlage";
+    var t = Model.Template;
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+}
+@Html.AntiForgeryToken()
+<div class="lb">
+<nav class="breadcrumb"><a href="/library?tab=snmp">SNMP-Vorlagen</a> / <span data-sn="name">@Data(t.Name)</span></nav>
+<div class="page-head">
+    <div class="asg-title">
+        <span class="asg-icon">@Html.Raw(Ico("M12 5v6M5 19v-3h14v3M12 11v5M9 2h6v3H9zM3 19h4v3H3zM17 19h4v3h-4z"))</span>
+        <div>
+            <h1 data-sn="name">@Data(t.Name)</h1>
+            <p class="summary" data-sn="used"></p>
+        </div>
+    </div>
+    <div class="head-actions" data-sn="actions"></div>
+</div>
+<div class="sn-page" data-snmp="@t.Id" data-fresh="own">
+    <section class="card sn-card" data-sn="base"></section>
+    <section class="card sn-card" data-sn="items"></section>
+</div>
+</div>
+<script src="~/js/library-snmp.js" asp-append-version="true"></script>

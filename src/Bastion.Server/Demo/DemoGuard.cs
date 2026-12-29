@@ -39,6 +39,9 @@ public static partial class DemoGuard
         if (path.TrimEnd('/').Equals("/account", StringComparison.OrdinalIgnoreCase) && handler?.ToLowerInvariant() is "open" or "remote" or "language" or "search" or "display") return Answer.Allow;
         if (path.TrimEnd('/').Equals("/settings/sensors", StringComparison.OrdinalIgnoreCase) && handler?.ToLowerInvariant() is "start" or "startreset" or "startdelay") return Answer.Allow;
         if (ReadOnly.Any(p => new PathString(path).StartsWithSegments(p))) return Answer.Refuse;
+        // Eigene Quellen für Skripte würden bei GitHub nachsehen.
+        if (path.TrimEnd('/').Equals("/settings/community", StringComparison.OrdinalIgnoreCase) && handler?.ToLowerInvariant() is "source" or "connect") return Answer.Refuse;
+        if (path.TrimEnd('/').Equals("/library", StringComparison.OrdinalIgnoreCase) && handler?.ToLowerInvariant() is "source") return Answer.Refuse;
         if (handler?.ToLowerInvariant() is "logo" or "passkey" or "passkeyoptions" or "connect" or "ownupload" or "ownpiece") return Answer.Refuse;
         return Answer.Allow;
     }

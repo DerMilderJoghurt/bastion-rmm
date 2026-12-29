@@ -47,7 +47,7 @@
         /** Rechtsklickmenü an einer Zeile. blocks() liefert Blöcke aus Einträgen [Symbol, Text, Aktion, Grund, warum es gerade nicht geht, gefährlich]. Mit Umschalt und auf Feldern kommt das Menü des Browsers. */
         const menu = (node, title, blocks) => node.addEventListener('contextmenu', e => {
             if (e.shiftKey || e.target.closest('input, textarea, select')) return;
-            const all = blocks().map(b => b.filter(Boolean)).filter(b => b.length), runs = all.flat().map(i => i[2]);
+            const shared = node.dataset.share?.match(/^(\w+):(.+)$/), all = [...blocks(), shared && window.bastionMay('community.share') ? [[window.bastionShare.icon, 'Mit der Community teilen', () => window.bastionShare(shared[1], shared[2], title)]] : []].map(b => b.filter(Boolean)).filter(b => b.length), runs = all.flat().map(i => i[2]);
             if (!all.length) return;
             e.preventDefault(); e.stopPropagation();
             let n = 0;

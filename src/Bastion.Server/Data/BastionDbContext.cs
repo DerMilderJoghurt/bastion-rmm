@@ -104,6 +104,26 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<SpeedTestEntity> SpeedTests => Set<SpeedTestEntity>();
     public DbSet<AiCommandEntity> AiCommands => Set<AiCommandEntity>();
     public DbSet<AiCommandRunEntity> AiCommandRuns => Set<AiCommandRunEntity>();
+    public DbSet<ScriptEntity> Scripts => Set<ScriptEntity>();
+    public DbSet<ScriptVersionEntity> ScriptVersions => Set<ScriptVersionEntity>();
+    public DbSet<ScriptCategoryEntity> ScriptCategories => Set<ScriptCategoryEntity>();
+    public DbSet<CommunitySourceEntity> CommunitySources => Set<CommunitySourceEntity>();
+    public DbSet<CommunityImportEntity> CommunityImports => Set<CommunityImportEntity>();
+    public DbSet<CommunityShareEntity> CommunityShares => Set<CommunityShareEntity>();
+    public DbSet<CommunityVoteEntity> CommunityVotes => Set<CommunityVoteEntity>();
+    public DbSet<GitHubAccountEntity> GitHubAccounts => Set<GitHubAccountEntity>();
+    public DbSet<ScriptSourceEntity> ScriptSources => Set<ScriptSourceEntity>();
+    public DbSet<ScriptRunEntity> ScriptRuns => Set<ScriptRunEntity>();
+    public DbSet<SnmpTemplateEntity> SnmpTemplates => Set<SnmpTemplateEntity>();
+    public DbSet<ConditionHoldEntity> ConditionHolds => Set<ConditionHoldEntity>();
+    public DbSet<ConditionValueEntity> ConditionValues => Set<ConditionValueEntity>();
+    public DbSet<WorkflowEntity> Workflows => Set<WorkflowEntity>();
+    public DbSet<WorkflowVersionEntity> WorkflowVersions => Set<WorkflowVersionEntity>();
+    public DbSet<WorkflowRunEntity> WorkflowRuns => Set<WorkflowRunEntity>();
+    public DbSet<WorkflowMarkEntity> WorkflowMarks => Set<WorkflowMarkEntity>();
+    public DbSet<WorkflowRecordEntity> WorkflowRecords => Set<WorkflowRecordEntity>();
+    public DbSet<WorkflowNoticeEntity> WorkflowNotices => Set<WorkflowNoticeEntity>();
+    public DbSet<WorkflowDigestEntity> WorkflowDigests => Set<WorkflowDigestEntity>();
     public DbSet<InstallFailureEntity> InstallFailures => Set<InstallFailureEntity>();
     public DbSet<FavoriteEntity> Favorites => Set<FavoriteEntity>();
     public DbSet<VmLinkEntity> VmLinks => Set<VmLinkEntity>();
@@ -565,6 +585,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.SecurityStamp).HasMaxLength(64).IsRequired();
             e.Property(x => x.PageSize).HasDefaultValue(Bastion.Server.Users.PageSizes.Default);
             e.Property(x => x.OneRowTabs).HasDefaultValue(true).ValueGeneratedNever();
+            e.Property(x => x.LongTables).HasDefaultValue(true).ValueGeneratedNever();
             // Eine Rolle mit Benutzern lässt sich nicht löschen.
             e.HasOne(x => x.Role).WithMany(r => r.Users).HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Restrict);
             e.Ignore(x => x.Label);
@@ -761,6 +782,158 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Problem).HasMaxLength(1000);
             e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<AiCommandEntity>().WithMany().HasForeignKey(x => x.CommandId).OnDelete(DeleteBehavior.SetNull);
+        });
+        modelBuilder.Entity<WorkflowEntity>(e =>
+        {
+            e.Property(x => x.Kind).HasMaxLength(20);
+            e.Property(x => x.Name).HasMaxLength(200);
+            e.Property(x => x.Origin).HasMaxLength(20);
+            e.Property(x => x.CreatedBy).HasMaxLength(255);
+            e.Property(x => x.UpdatedBy).HasMaxLength(255);
+            e.HasOne<UserEntity>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.SetNull);
+        });
+        modelBuilder.Entity<WorkflowVersionEntity>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(200);
+            e.Property(x => x.SavedBy).HasMaxLength(255);
+            e.HasIndex(x => new { x.WorkflowId, x.Number }).IsUnique();
+            e.HasOne<WorkflowEntity>().WithMany().HasForeignKey(x => x.WorkflowId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<WorkflowRunEntity>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(200);
+            e.Property(x => x.Trigger).HasMaxLength(40);
+            e.Property(x => x.State).HasMaxLength(20);
+            e.Property(x => x.Branch).HasMaxLength(10);
+            e.Property(x => x.By).HasMaxLength(255);
+            e.HasIndex(x => new { x.WorkflowId, x.StartedUtc });
+            e.HasIndex(x => new { x.DeviceId, x.StartedUtc });
+            e.HasIndex(x => x.ParentId);
+            e.HasIndex(x => x.WakeUtc).HasFilter("finished_utc IS NULL");
+            e.HasOne<WorkflowEntity>().WithMany().HasForeignKey(x => x.WorkflowId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<WorkflowMarkEntity>(e => { e.HasKey(x => x.Key); e.Property(x => x.Key).HasMaxLength(60); });
+        modelBuilder.Entity<WorkflowRecordEntity>(e => e.HasIndex(x => x.AtUtc));
+        modelBuilder.Entity<WorkflowNoticeEntity>(e =>
+        {
+            e.HasIndex(x => new { x.UserId, x.AtUtc });
+            e.HasOne<UserEntity>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<WorkflowDigestEntity>(e => e.HasIndex(x => x.DueUtc));
+        modelBuilder.Entity<ScriptCategoryEntity>(e =>
+        {
+            e.ToTable("script_categories");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.Name).IsUnique();
+            e.Property(x => x.Name).HasMaxLength(64);
+        });
+        modelBuilder.Entity<ScriptEntity>(e =>
+        {
+            e.ToTable("scripts");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.Key).IsUnique();
+            e.HasIndex(x => x.Name).IsUnique();
+            e.Ignore(x => x.State);
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.Description).HasMaxLength(1000);
+            e.Property(x => x.Origin).HasMaxLength(16);
+            e.Property(x => x.OriginName).HasMaxLength(200);
+            e.Property(x => x.Path).HasMaxLength(400);
+            e.Property(x => x.License).HasMaxLength(100);
+            e.Property(x => x.Author).HasMaxLength(100);
+            e.Property(x => x.CreatedBy).HasMaxLength(64);
+            e.Property(x => x.UpdatedBy).HasMaxLength(64);
+            e.HasOne(x => x.Category).WithMany().HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(x => x.Source).WithMany().HasForeignKey(x => x.SourceId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(x => x.Current).WithMany().HasForeignKey(x => x.CurrentId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(x => x.Release).WithMany().HasForeignKey(x => x.ReleasedId).OnDelete(DeleteBehavior.SetNull);
+        });
+        modelBuilder.Entity<ScriptVersionEntity>(e =>
+        {
+            e.ToTable("script_versions");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.ScriptId, x.Number }).IsUnique();
+            e.Property(x => x.Hash).HasMaxLength(64);
+            e.Property(x => x.Commit).HasMaxLength(64);
+            e.Property(x => x.Note).HasMaxLength(500);
+            e.Property(x => x.CreatedBy).HasMaxLength(64);
+            e.Property(x => x.ReleasedBy).HasMaxLength(64);
+            e.HasOne(x => x.Script).WithMany().HasForeignKey(x => x.ScriptId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<CommunityImportEntity>(e =>
+        {
+            e.HasIndex(x => new { x.Kind, x.Local });
+            e.HasIndex(x => x.Entry);
+            e.HasOne<CommunitySourceEntity>().WithMany().HasForeignKey(x => x.SourceId).OnDelete(DeleteBehavior.SetNull);
+        });
+        modelBuilder.Entity<CommunityShareEntity>(e =>
+        {
+            e.HasIndex(x => new { x.Kind, x.Local });
+            e.HasOne<UserEntity>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.SetNull);
+        });
+        modelBuilder.Entity<CommunityVoteEntity>().HasIndex(x => new { x.Issue, x.GitHubId, x.Kind }).IsUnique();
+        modelBuilder.Entity<GitHubAccountEntity>(e =>
+        {
+            e.HasIndex(x => x.UserId).IsUnique();
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<ScriptSourceEntity>(e =>
+        {
+            e.ToTable("script_sources");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Kind).HasMaxLength(16);
+            e.Property(x => x.Name).HasMaxLength(200);
+            e.Property(x => x.Repository).HasMaxLength(200);
+            e.Property(x => x.Branch).HasMaxLength(200);
+            e.Property(x => x.Path).HasMaxLength(400);
+            e.Property(x => x.License).HasMaxLength(100);
+            e.Property(x => x.Commit).HasMaxLength(64);
+            e.Property(x => x.Error).HasMaxLength(400);
+            e.Property(x => x.CreatedBy).HasMaxLength(64);
+        });
+        modelBuilder.Entity<ConditionHoldEntity>(e =>
+        {
+            e.ToTable("condition_holds");
+            e.HasKey(x => new { x.AgentId, x.Key });
+            e.Property(x => x.Key).HasMaxLength(32);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<ConditionValueEntity>(e =>
+        {
+            e.ToTable("condition_values");
+            e.HasKey(x => new { x.AgentId, x.Key });
+            e.Property(x => x.Key).HasMaxLength(600);
+            e.Property(x => x.Value).HasMaxLength(2000);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<ScriptRunEntity>(e =>
+        {
+            e.ToTable("script_runs");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.AgentId, x.StartedUtc });
+            e.HasIndex(x => x.StartedUtc);
+            e.HasIndex(x => new { x.CheckId, x.AgentId, x.ResultUtc });
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.Occasion).HasMaxLength(16);
+            e.Property(x => x.Actor).HasMaxLength(64);
+            e.Property(x => x.State).HasMaxLength(16);
+            e.Property(x => x.Message).HasMaxLength(500);
+            e.Property(x => x.Problem).HasMaxLength(1000);
+            e.Property(x => x.Trouble).HasMaxLength(1000);
+            e.Property(x => x.Program).HasMaxLength(400);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<ScriptEntity>().WithMany().HasForeignKey(x => x.ScriptId).OnDelete(DeleteBehavior.SetNull);
+        });
+        modelBuilder.Entity<SnmpTemplateEntity>(e =>
+        {
+            e.ToTable("snmp_templates");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.Name).IsUnique();
+            foreach (var text in new[] { nameof(SnmpTemplateEntity.Name), nameof(SnmpTemplateEntity.Category), nameof(SnmpTemplateEntity.Maker), nameof(SnmpTemplateEntity.DeviceClass) }) e.Property(text).HasMaxLength(100);
+            e.Property(x => x.Description).HasMaxLength(2000);
+            e.Property(x => x.User).HasMaxLength(64);
+            foreach (var way in new[] { nameof(SnmpTemplateEntity.Version), nameof(SnmpTemplateEntity.Level), nameof(SnmpTemplateEntity.Auth), nameof(SnmpTemplateEntity.Privacy) }) e.Property(way).HasMaxLength(16);
+            e.Property(x => x.UpdatedBy).HasMaxLength(64);
         });
         modelBuilder.Entity<InstallFailureEntity>(e =>
         {

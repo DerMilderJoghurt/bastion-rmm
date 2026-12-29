@@ -270,7 +270,8 @@
         siteSel.firstChild.value = '';
         if (c) for (const s of c.sites) { const o = el('option', '', s.name); o.value = s.id; siteSel.append(o); }
         siteSel.disabled = !c;
-        if (c && c.sites.length >= 1) siteSel.value = c.sites[0].id;
+        // Der Hauptsitz ist vorausgewählt (ab 0.111.0), ohne einen der erste Standort.
+        if (c?.sites.length) siteSel.value = (c.sites.find(s => s.main) ?? c.sites[0]).id;
         updateButtons();
     }
     // Vorauswahl eines Standorts (Knopf „Agent für diesen Standort“ oder alter Link /install?site=…).

@@ -14,7 +14,7 @@ public sealed record FavoriteKind(string Key, Func<BastionDbContext, EffectiveAc
 
 public static class FavoriteKinds
 {
-    public const string Customer = "customer", Device = "device", Network = "network", Assignment = "assignment", Package = "package";
+    public const string Customer = "customer", Device = "device", Network = "network", Assignment = "assignment", Package = "package", Job = "job", Workflow = "workflow";
 
     public static readonly IReadOnlyList<FavoriteKind> All =
     [
@@ -23,6 +23,9 @@ public static class FavoriteKinds
         new(Network, (db, access, id) => NetworkDeviceService.Filter(db.NetworkDevices, access).AnyAsync(d => d.Id == id)),
         new(Assignment, async (db, access, id) => access.HasAny(Permissions.AssignmentsView) && await db.AssignmentRules.AnyAsync(r => r.Id == id && r.PilotOf == null)),
         new(Package, async (db, access, id) => access.HasGlobal(Permissions.ChecksViewPackages) && await db.CheckPackages.AnyAsync(p => p.Id == id)),
+        // Ob er ein Gerät des Jobs sieht, prüft die Seite „Favoriten“ beim Anzeigen.
+        new(Job, async (db, access, id) => access.HasAny(Permissions.JobsView) && await db.Jobs.AnyAsync(j => j.Id == id)),
+        new(Workflow, async (db, access, id) => access.HasGlobal(Permissions.WorkflowsView) && await db.Workflows.AnyAsync(w => w.Id == id && w.Kind == WorkflowEntity.Whole)),
     ];
 
     public static FavoriteKind? Find(string? key) => All.FirstOrDefault(k => k.Key == key);

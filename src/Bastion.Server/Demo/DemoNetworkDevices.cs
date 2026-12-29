@@ -174,7 +174,7 @@ internal static class DemoNetworkDevices
             list.AddRange(data.Interfaces.Select(i => new SnmpValueDto($"{mib}17.1.4.1.2.{i.Index}", SnmpTypes.Integer, i.Index.ToString())));
         }
         if (s.Kind == "ups")
-            list.AddRange([new(mib + "33.1.1.1.0", SnmpTypes.Text, "Beispiel"), new(mib + "33.1.1.2.0", SnmpTypes.Text, s.Model), new(mib + "33.1.2.1.0", SnmpTypes.Integer, "2"), new(mib + "33.1.2.3.0", SnmpTypes.Integer, "46"), new(mib + "33.1.2.4.0", SnmpTypes.Integer, "100"), new(mib + "33.1.2.7.0", SnmpTypes.Integer, "24")]);
+            list.AddRange([new(mib + "33.1.1.1.0", SnmpTypes.Text, "Beispiel"), .. Enumerable.Range(1, 3).Select(i => new SnmpValueDto($"{mib}33.1.4.4.1.5.{i}", SnmpTypes.Integer, (22 + i * 6 + now.Minute % 5).ToString())), new(mib + "33.1.1.2.0", SnmpTypes.Text, s.Model), new(mib + "33.1.2.1.0", SnmpTypes.Integer, "2"), new(mib + "33.1.2.3.0", SnmpTypes.Integer, "46"), new(mib + "33.1.2.4.0", SnmpTypes.Integer, "100"), new(mib + "33.1.2.7.0", SnmpTypes.Integer, "24")]);
         if (s.Kind == "printer")
             list.AddRange([new(mib + "43.5.1.1.16.1", SnmpTypes.Text, s.Model), new(mib + "43.10.2.1.4.1.1", SnmpTypes.Counter, "48213"), new(mib + "43.11.1.1.6.1.1", SnmpTypes.Text, "Toner Schwarz"), new(mib + "43.11.1.1.8.1.1", SnmpTypes.Integer, "100"), new(mib + "43.11.1.1.9.1.1", SnmpTypes.Integer, "23")]);
         if (s.Firebox) list.AddRange(Firebox(s, sys, now));

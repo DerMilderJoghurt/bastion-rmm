@@ -87,7 +87,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, Condit
             customers = options.Customers,
             devices = options.Devices,
             rules = options.Rules,
-            customFields = options.CustomFields,
+            customFields = options.CustomFields, scripts = options.Scripts,
             tags = options.Tags,
             ownTags = (await db.AssignmentRules.AsNoTracking().Select(r => new { r.Tags, r.InheritedTags }).ToListAsync(ct)).SelectMany(r => r.Tags.Concat(r.InheritedTags)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase),
             globals = globals.Where(e => e.InRules).Select(e => new { kind = e.Kind, id = e.Id, tag = e.Tag, note = e.Note, forRules = e.InRules, forPackages = e.InPackages }),

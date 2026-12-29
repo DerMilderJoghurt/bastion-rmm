@@ -61,7 +61,7 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, CheckS
             customers = options.Customers,
             devices = options.Devices,
             rules = options.Rules,
-            customFields = options.CustomFields,
+            customFields = options.CustomFields, scripts = options.Scripts,
             tags = options.Tags,
             targets = (await AssignmentTargets.LoadAsync(db, ct)).Select(t => Target(t, CanAssignments)),
             globals = (await GlobalExceptions.LoadAsync(db, ct)).Where(e => e.InPackages && (e.Kind != "device" || options.Devices.Any(d => d.Id == e.Id))).Select(e => new { kind = e.Kind, id = e.Id, tag = e.Tag, note = e.Note, forRules = e.InRules, forPackages = e.InPackages }),
@@ -134,13 +134,24 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, CheckS
     public async Task<IActionResult> OnPostSealAsync([FromBody] CheckService.Input input, CancellationToken ct)
     {
         if (!(await userAccess.GetAsync(ct)).HasGlobal(Permissions.ChecksEditPackages)) return Forbid();
+        if (await ScriptLockedAsync([input], ct)) return Problem(Library.ScriptIndex.NeedsRun);
         var (settings, problem) = checks.Seal(input);
         return problem is null ? Json(new { ok = true, settings }) : Problem(problem);
+    }
+
+    /// <summary>Checks mit einem Skript führen etwas auf Geräten aus. Das darf nur, wer es auch von Hand dürfte.</summary>
+    private async Task<bool> ScriptLockedAsync(IReadOnlyList<CheckService.Input> list, CancellationToken ct)
+    {
+        if ((await userAccess.GetAsync(ct)).HasGlobal(Permissions.LibraryRun)) return false;
+        var ids = list.Select(c => c.Id).OfType<Guid>().ToList();
+        var before = await db.Checks.AsNoTracking().Where(c => ids.Contains(c.Id)).ToDictionaryAsync(c => c.Id, ct);
+        return list.Any(c => Library.ScriptIndex.Changes(c.Sensor, c.Settings, c.Id is { } id ? before.GetValueOrDefault(id) : null));
     }
 
     public async Task<IActionResult> OnPostSaveAsync(Guid id, [FromBody] CheckPackageState input, CancellationToken ct)
     {
         if (!(await userAccess.GetAsync(ct)).HasGlobal(Permissions.ChecksEditPackages)) return Forbid();
+        if (await ScriptLockedAsync(input.Checks ?? [], ct)) return Problem(Library.ScriptIndex.NeedsRun);
         if (Template is not null) return await templates.SaveAsync(Template, input, User.Identity?.Name ?? "", ct) is { } wrong ? Problem(wrong) : Json(new { ok = true, message = Texts.Say("Gespeichert. Pakete, die es schon gibt, bleiben, wie sie sind.") });
         if (await db.CheckPackages.FirstOrDefaultAsync(p => p.Id == id, ct) is not { } package) return Problem(Gone);
         return await store.SaveAsync(package, input, User.Identity?.Name ?? "", ct) is { } problem ? Problem(problem) : Json(new { ok = true, message = Texts.Say("Gespeichert.") });

@@ -420,6 +420,7 @@
                 const off = p.assignments.length > 0 && p.assignments.every(a => !a.active);
                 const item = el('div', 'pm-item' + (p.id === current ? ' active' : '') + (p.enabled ? '' : ' off'), el('div', 'pm-item-top', name, toggle), under, el('small', 'muted', p.pausedUntil ? `Pausiert bis ${when(p.pausedUntil)}` : p.text), el('div', 'pm-item-marks', ...p.extras.map(x => el('span', 'badge outline', x.text)), !p.enabled ? el('span', 'badge outline', 'Ausgeschaltet') : el('span', 'badge outline', p.devices === 1 ? 'gilt für 1 Gerät' : `gilt für ${p.devices} Geräte`), p.enabled && p.beaten > 0 && el('span', 'badge outline', p.beaten === 1 ? 'auf 1 Gerät überstimmt' : `auf ${p.beaten} Geräten überstimmt`), off && el('span', 'badge warn', 'Regel inaktiv')));
                 item.addEventListener('click', async e => { if (!e.target.closest('a, label, input') && p.id !== current && await leave()) show(p); });
+                item.dataset.share = 'patch:' + p.id; item.dataset.name = p.name;
                 return item;
             }));
             if (!hits.length) list.append(el('p', 'muted', rows.length ? 'Nichts passt zur Suche.' : 'Noch keine Richtlinie angelegt.'));

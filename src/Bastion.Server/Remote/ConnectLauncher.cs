@@ -19,7 +19,9 @@ public sealed class ConnectLauncher(AgentActionService actions, AgentToolCatalog
     public static bool CanBeOwnComputer(AgentEntity a) => a.OsPlatform switch
     {
         "windows" => a.Architecture == "x64" && !a.ServerLike && AgentFeatures.Supports(a.AgentVersion, AgentFeatures.ConnectMinVersion),
-        "linux" or "macos" => a.SmallJson is null && AgentFeatures.Supports(a.AgentVersion, AgentFeatures.ConnectUnixMinVersion),
+        // Linux gilt überall als Server. Ein Arbeitsplatz ist es mit Oberfläche, solange niemand es von Hand als Server einträgt.
+        "linux" => a.SmallJson is null && a.DeviceTypeOverride != "Server" && !AgentEntity.NetworkTypes.Contains(a.DeviceType) && AgentFeatures.HasDesktop(a) && AgentFeatures.Supports(a.AgentVersion, AgentFeatures.ConnectUnixMinVersion),
+        "macos" => a.SmallJson is null && AgentFeatures.Supports(a.AgentVersion, AgentFeatures.ConnectUnixMinVersion),
         _ => false,
     };
 

@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Checks.Server;
 
 /// <summary>Führt die Checks aus, die Bastion selbst auswertet (ab 0.83.0). Danach geht jedes Ergebnis denselben Weg wie das eines Geräts, mit Verlauf, Alarm und Wartung.</summary>
-public sealed class ServerCheckService(IServiceScopeFactory scopes, CheckService checks, IEnumerable<IServerSensor> sensors, Sensors.ServerSensors packages, Snmp.SnmpTraps traps, NetworkDevices.AgentPortMonitor ports, ScheduleZones zones, TimeProvider time, ILogger<ServerCheckService> logger) : BackgroundService
+public sealed class ServerCheckService(IServiceScopeFactory scopes, CheckService checks, IEnumerable<IServerSensor> sensors, Sensors.ServerSensors packages, Snmp.SnmpTraps traps, Library.ScriptChecks scripts, NetworkDevices.AgentPortMonitor ports, ScheduleZones zones, TimeProvider time, ILogger<ServerCheckService> logger) : BackgroundService
 {
     private const int Parallel = 4;
     private readonly IReadOnlyDictionary<string, IServerSensor> _sensors = sensors.ToDictionary(s => s.Id);
@@ -42,7 +42,7 @@ public sealed class ServerCheckService(IServiceScopeFactory scopes, CheckService
             var states = (await db.CheckStates.AsNoTracking().Where(s => db.Checks.Any(c => c.Id == s.CheckId && mine.Contains(c.Sensor))).Select(s => new { s.CheckId, s.DeviceId, s.AtUtc }).ToListAsync(ct)).ToDictionary(s => (s.CheckId, s.DeviceId), s => s.AtUtc);
             void Add(Guid device, bool network, IEnumerable<DeviceCheck> list)
             {
-                List<CheckEntity> ready = [.. list.Where(c => c.Runs && Has(c.Check.Sensor) && (traps.Waits(c.Check.Id, device) || IsDue(c.Check, states.TryGetValue((c.Check.Id, device), out var at) ? at : null, now, zones.Of(device)))).Select(c => c.Check)];
+                List<CheckEntity> ready = [.. list.Where(c => c.Runs && Has(c.Check.Sensor) && (traps.Waits(c.Check.Id, device) || scripts.Wants(c.Check.Id, device) || IsDue(c.Check, states.TryGetValue((c.Check.Id, device), out var at) ? at : null, now, zones.Of(device)))).Select(c => c.Check)];
                 if (ready.Count > 0) due.Add((device, network, ready));
             }
             var agents = await checks.ForAsync(db, db.Agents, ct);
@@ -69,7 +69,7 @@ public sealed class ServerCheckService(IServiceScopeFactory scopes, CheckService
     /// <summary>Misst und speichert.</summary>
     public async Task<List<CheckResultDto>> RunAsync(Guid device, bool network, IReadOnlyList<CheckEntity> list, bool manual, CancellationToken ct)
     {
-        List<CheckResultDto> results = [];
+        List<CheckResultDto> results = [], stored = [];
         await using (var scope = scopes.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
@@ -81,7 +81,7 @@ public sealed class ServerCheckService(IServiceScopeFactory scopes, CheckService
             {
                 var row = memories.GetValueOrDefault(check.Id);
                 var measure = new ServerMeasure(new(checks.Describe(check).Settings), time.GetUtcNow(), manual, last.TryGetValue(check.Id, out var at) ? at : null, row?.Json, checks.Sensors.Find(check.Sensor), check.Limits, zones.Of(device), check.Id) { Urgent = traps.Waits(check.Id, device) };
-                if (await MeasureAsync(target, check, measure, ct) is not { } result) continue;
+                if (await MeasureAsync(target, check, measure, ct) is not { } result) { if (measure.Stored is { } known) stored.Add(known); continue; }
                 results.Add(result);
                 if (measure.Memory is null || measure.Memory == row?.Json) continue;
                 if (row is null) db.CheckMemories.Add(row = new() { CheckId = check.Id, DeviceId = device });
@@ -90,7 +90,7 @@ public sealed class ServerCheckService(IServiceScopeFactory scopes, CheckService
             await db.SaveChangesAsync(ct);
         }
         if (results.Count > 0) await checks.StoreAsync(device, results, ct, server: true);
-        return results;
+        return [.. results, .. stored];
     }
 
     /// <summary>„Jetzt testen“ im Dialog, ohne etwas zu speichern.</summary>
@@ -98,7 +98,7 @@ public sealed class ServerCheckService(IServiceScopeFactory scopes, CheckService
     {
         await using var scope = scopes.CreateAsyncScope();
         var target = new ServerTarget(scope.ServiceProvider.GetRequiredService<BastionDbContext>(), scope.ServiceProvider, device, network);
-        return await MeasureAsync(target, check, new(new(checks.Describe(check).Settings), time.GetUtcNow(), true, null, null, checks.Sensors.Find(check.Sensor), check.Limits, zones.Of(device), check.Id), ct) ?? new(check.Id, time.GetUtcNow(), (int)SensorStatus.Unknown, "Dazu liegt noch nichts vor.", new Dictionary<string, double>(), 0, true);
+        return await MeasureAsync(target, check, new(new(checks.Describe(check).Settings), time.GetUtcNow(), true, null, null, checks.Sensors.Find(check.Sensor), check.Limits, zones.Of(device), check.Id) { Test = true }, ct) ?? new(check.Id, time.GetUtcNow(), (int)SensorStatus.Unknown, "Dazu liegt noch nichts vor.", new Dictionary<string, double>(), 0, true);
     }
 
     private async Task<CheckResultDto?> MeasureAsync(ServerTarget target, CheckEntity check, ServerMeasure measure, CancellationToken ct)

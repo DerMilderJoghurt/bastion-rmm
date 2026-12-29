@@ -12,7 +12,7 @@ public static partial class Operations
     private static Operation Job(string method, string path, string id, string summary, string handler, string? permission = null)
         => Page(method, "/jobs" + path, id, TagJobs, summary, "/Jobs/Index", handler).Needs(permission ?? (method == "GET" ? P.JobsView : P.Any.JobsManage));
 
-    private static Operation JobFields(Operation op) => op.OneOf("kind", [.. JobKinds.All.Where(k => !k.Soon).Select(k => k.Key)])
+    private static Operation JobFields(Operation op) => op.OneOf("kind", [.. JobKinds.All.Select(k => k.Key)])
         .About("kind", "cmd = CMD-Befehl, power = neu starten oder herunterfahren, service = Dienste, uninstall = Programme deinstallieren, wol = Wake-on-LAN, notice = Nachricht an Benutzer, maintenance = Wartungsmodus, scan = Schwachstellen-Scan. Jede Art braucht zusätzlich ihr eigenes Recht.")
         .About("options", "Was der Job tut, ersetzt alles Bisherige. cmd: script, seconds. power: op (restart, shutdown), users (ask, warn, skip), warn (Minuten), asks, askEvery (Minuten), when (always, needed, uptime), days, force. service: op (restart, start, stop), services [{name,label}], onlyRunning. "
             + "uninstall: source (windows, winget, brew, apt, dnf, own), programs [{id,name}], below (nur ältere Versionen). wol: macs (leer = die Geräte des Jobs), verify. notice: title, text, hours, close, reply. maintenance: title, minutes, quiet. scan: files.")
@@ -33,7 +33,7 @@ public static partial class Operations
         Job("PUT", "/enabled", "toggle_jobs", "Jobs ein- oder ausschalten, das gilt für alle ihre Geräte", "Toggle").Needs(P.JobsManageSwitch).Require("jobs"),
         Job("POST", "/{job}/cancel", "cancel_job", "Einen Job für ein einzelnes Gerät abbrechen, alle weiteren Termine entfallen", "Cancel").Needs(P.JobsManageSwitch).Risky(),
         Job("DELETE", "", "delete_jobs", "Jobs mit allen Läufen und Alarmen löschen", "Delete").Needs(P.JobsManageDelete).Require("jobs").Risky(),
-        Job("POST", "/run", "run_jobs", "Jobs sofort ausführen, der Zeitplan bleibt", "Run", P.JobsRunStart).Require("jobs").About("devices", "Nur auf diesen Geräten, Ids mit Komma getrennt. Leer = auf allen des Jobs.").Risky(),
+        Job("POST", "/run", "run_jobs", "Jobs sofort ausführen, der Zeitplan bleibt", "Run", P.JobsRunStart).Require("jobs").About("devices", "Nur auf diesen Geräten, Ids mit Komma getrennt. Leer = auf allen des Jobs.").About("outside", "true = auch auf genannten Geräten, die nicht zum Job gehören, ein einziges Mal.").Risky(),
 
         Job("GET", "/runs", "list_job_runs", "Läufe von Jobs mit Ergebnis, die neuesten zuerst", "Runs").Needs(P.JobsView),
         Job("GET", "/runs/{id}", "get_job_run", "Ein Lauf mit Ursache in einfachen Worten, Fehlercode, Ausgabe und Ablauf", "Run").Needs(P.JobsView),

@@ -1,0 +1,27 @@
+@page "/workflows/{id}"
+@model Bastion.Server.Pages.Workflows.EditModel
+@{
+    var what = Model.Block ? "Baustein" : "Workflow";
+    ViewData["Title"] = Model.Id is null ? Model.Block ? "Neuer Baustein" : "Neuer Workflow" : what;
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+}
+@Html.AntiForgeryToken()
+<div class="wf" data-we data-fresh="own">
+    <script type="application/json" data-we-data>@Html.Raw(Model.DataJson.Replace("</", "<\\/"))</script>
+    <nav class="breadcrumb"><a href="/workflows">Workflows</a> / @if (Model.Block) { <a href="/workflows?tab=blocks">Bausteine</a><text> / </text> }<span data-we-crumb translate="no">@Data(Model.Name)</span></nav>
+    <div class="page-head">
+        <div class="asg-title">
+            <span class="asg-icon">@Html.Raw(Ico("M4 4h6v6H4zM14 14h6v6h-6zM7 10v4a3 3 0 0 0 3 3h4"))</span>
+            <div><h1 data-we-title>@(Model.Id is null ? (Model.Block ? "Neuer Baustein" : "Neuer Workflow") : Data(Model.Name))</h1><p class="summary" data-we-about translate="no"></p></div>
+            @if (Model.Id is { } id && !Model.Block) { @await Stars.ButtonAsync("workflow", id) }
+        </div>
+        <div class="head-actions" data-we-actions></div>
+    </div>
+    <div data-we-notes></div>
+    <div class="wf-page"><div class="wf-flow" data-we-flow></div><aside class="wf-side" data-we-side></aside></div>
+</div>
+<script src="~/js/assignments.js" asp-append-version="true"></script>
+<script src="~/js/conditions.js" asp-append-version="true"></script>
+<script src="~/js/workflow-fields.js" asp-append-version="true"></script>
+<script src="~/js/workflow-tools.js" asp-append-version="true"></script>
+<script src="~/js/workflow-edit.js" asp-append-version="true"></script>

@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using Bastion.Agent.Channels;
+using Bastion.Server.Agents;
 using Bastion.Server.Data;
 using Bastion.Server.Remote;
 
@@ -126,7 +127,7 @@ public class ConnectPackageTests : IDisposable
     [InlineData("linux", "arm64", "0.52.0", true)]
     [InlineData("macos", "arm64", "0.52.0", true)]
     public void Which_agents_can_open_connections(string platform, string arch, string version, bool expected)
-        => Assert.Equal(expected, ConnectLauncher.CanBeOwnComputer(new AgentEntity { OsPlatform = platform, Architecture = arch, AgentVersion = version, DeviceType = "Workstation" }));
+        => Assert.Equal(expected, ConnectLauncher.CanBeOwnComputer(new AgentEntity { OsPlatform = platform, Architecture = arch, AgentVersion = version, DeviceType = "Workstation", HealthJson = HealthStore.Serialize(new Bastion.Shared.Contracts.AgentHealthDto(null, null, null, null, Desktop: true)) }));
 
     [Fact]
     public void Desktop_entry_quotes_the_program()

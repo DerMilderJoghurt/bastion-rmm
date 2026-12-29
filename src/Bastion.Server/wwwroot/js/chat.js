@@ -4,7 +4,7 @@
     const I = {
         x: 'M6 6l12 12M18 6L6 18', send: 'M21 3L10 14M21 3l-7 18-4-7-7-4z', gear: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3', user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
         done: 'M5 12l5 5L20 7', back: 'M4 4v6h6M4.5 15a8 8 0 1 0 1.5-8.5L4 10', remote: 'M3 4h18v12H3zM8 20h8M12 16v4M10 8l4 2-4 2z', chat: 'M4 5h16v11H9l-5 4zM8 9h8M8 12.5h5', left: 'M15 5l-7 7 7 7', plus: 'M12 5v14M5 12h14', find: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5', phone: 'M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a1 1 0 0 1-1 1A16 16 0 0 1 4 5a1 1 0 0 1 1-1z',
-        clip: 'M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8', file: 'M14 3H6v18h12V7zM14 3v4h4', load: 'M12 4v11M7 11l5 5 5-5M5 20h14',
+        clip: 'M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8', file: 'M14 3H6v18h12V7zM14 3v4h4', load: 'M12 4v11M7 11l5 5 5-5M5 20h14', trash: 'M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
     };
     const Max = 2000;
     const icon = d => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', d); s.append(p); return s; };
@@ -15,7 +15,7 @@
     const uuid = () => crypto.randomUUID ? crypto.randomUUID() : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (+c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> +c / 4).toString(16));
     async function get(url) {
         const r = await fetch('/api/chat' + url, { cache: 'no-store' });
-        if (!r.ok) throw new Error(r.status === 404 ? 'Die Unterhaltung gibt es nicht mehr.' : `Fehler ${r.status}`);
+        if (!r.ok) throw Object.assign(new Error(r.status === 404 ? 'Die Unterhaltung gibt es nicht mehr.' : `Fehler ${r.status}`), { gone: r.status === 404 });
         return r.json();
     }
     async function post(url, body) {
@@ -233,6 +233,8 @@
                 if (document.hasFocus() && atEnd()) seen();
             } catch (x) {
                 if (mine !== id) return;
+                // Gelöscht, während sie offen war.
+                if (x.gone && data) { data = null; older = []; sign = ''; drafts.delete(key); writable(null, null); on.gone?.(mine); }
                 if (!data) body.replaceChildren(el('div', 'cempty muted', x.message));
             }
         }
@@ -320,6 +322,15 @@
     const change = (d, url, after, text) => async () => { try { await post(`/${d.id}/${url}`); if (text) toast(text, 'ok'); after(); } catch (x) { toast(x.message, 'error'); } };
     const doneButton = (d, after, cls = 'button secondary') => d.done ? button('Wieder öffnen', I.back, cls, change(d, 'reopen', after))
         : button('Erledigt', I.done, cls, change(d, 'done', after, 'Als erledigt abgelegt. Schreibt der Benutzer wieder, ist die Unterhaltung wieder offen.'));
+    // Ganze Chats löschen (ab 0.111.0), hier und am Gerät.
+    const Forget = 'Der Verlauf verschwindet in Bastion und im Fenster des Benutzers, samt Bildern und Dateien. Ist das Gerät aus, beim nächsten Verbinden. Schreibt der Benutzer wieder, beginnt ein neuer Chat.';
+    const remove = async d => { try { await post(`/${d.id}/delete`); return { ok: true }; } catch (x) { return { ok: false, message: x.message }; } };
+    const ask = (d, after) => async () => {
+        if (!await window.bastionConfirm(`${Forget}\n\nDas lässt sich nicht rückgängig machen.`, { title: `Chat mit ${d.name} löschen?`, ok: 'Löschen', danger: true })) return;
+        const r = await remove(d);
+        toast(r.ok ? 'Der Chat ist gelöscht.' : r.message, r.ok ? 'ok' : 'error');
+        if (r.ok) after();
+    };
     const States = { active: 'angemeldet', locked: 'angemeldet, Bildschirm gesperrt', disconnected: 'Sitzung getrennt' };
 
     // ---- Leiste am Gerät ----
@@ -579,7 +590,7 @@
         const list = inbox.querySelector('[data-chat-list]'), pane = inbox.querySelector('[data-chat-pane]'), search = inbox.querySelector('[data-chat-search]'), tabs = [...inbox.querySelectorAll('[data-tab]')];
         const query = page ? new URLSearchParams(location.search) : new URLSearchParams(memory.get('panel') || '');
         let tab = tabs.some(t => t.dataset.tab === query.get('tab')) ? query.get('tab') : 'open', chosen = query.get('id'), picking = query.get('new') === '1' && window.bastionMay('chat.write.send'), sign = '', first = true;
-        const head = el('div', 'ih'), conv = conversation({ change: header, read: () => poll.now(), sent(id) { tab = 'open'; choose(id); conv.focus(); } });
+        const head = el('div', 'ih'), conv = conversation({ change: header, read: () => poll.now(), gone: id => { if (chosen === id) toList(); }, sent(id) { tab = 'open'; choose(id); conv.focus(); } });
         const finder = targets({ pick: start, close: leave });
         let before = null, asking = null;
         const fit = () => { const main = inbox.closest('main'), below = parseFloat(getComputedStyle(main).paddingBottom) || 0; inbox.style.height = Math.max(420, innerHeight - inbox.getBoundingClientRect().top - scrollY - below) + 'px'; };
@@ -599,9 +610,11 @@
             check.type = 'hidden'; check.name = '__RequestVerificationToken'; check.value = token(); remote.append(check);
             head.replaceChildren(...[back, el('div', 'iwho', el('strong', null, d.name), el('div', 'muted fine', link, [d.customer, d.site].filter(Boolean).map(t => ' · ' + t).join(''), ` · ${d.account}`)),
                 el('span', 'status ' + (d.online ? 'online' : 'offline'), d.online ? 'Online' : 'Offline'), el('span', 'remote-spacer'), d.canRemote && d.online && remote,
+                window.bastionMay('chat.delete') && trash(d),
                 ...(d.canWrite && window.bastionMay('chat.write.take') ? [doneButton(d, after),
                     !d.mine && !d.done && button('Übernehmen', I.user, 'button', change(d, 'take', after))] : [])].filter(Boolean));
         }
+        function trash(d) { const b = button('', I.trash, 'icon-button danger-text', ask(d, toList)); b.setAttribute('aria-label', 'Chat löschen'); b.dataset.tip = 'Chat löschen'; return b; }
         const toList = () => { chosen = null; picking = false; keepUrl(); sign = ''; empty(); poll.now(); };
         /** Sucht jemanden für einen neuen Chat. @param fresh Mit leerer Suche. */
         function find(fresh) {
@@ -665,8 +678,11 @@
             return window.bastionRowMenu(b, () => [{ label: 'Unterhaltung öffnen', icon: 'M5 12h14M13 6l6 6-6 6', run: () => b.click() }, { label: 'Gerät öffnen', icon: 'M3 4h18v12H3zM8 20h8M12 16v4', run: () => { location.href = '/devices/' + r.device; } },
                 ...!document.querySelector('[data-chat-write="true"]') || !window.bastionMay('chat.write.take') ? [] : tab === 'done' ? [{ label: 'Wieder öffnen', icon: I.back, run: change(r, 'reopen', after) }]
                     : [...r.mine ? [] : [{ label: 'Übernehmen', icon: I.user, run: change(r, 'take', after) }], { label: 'Erledigt', icon: I.done, run: change(r, 'done', after, 'Als erledigt abgelegt. Schreibt der Benutzer wieder, ist die Unterhaltung wieder offen.') }],
+                ...window.bastionMay('chat.delete') ? [{ label: 'Löschen', icon: I.trash, danger: true, run: ask(r, () => { if (r.id === chosen) toList(); else { sign = ''; poll.now(); } }) }] : [],
             ], r.name);
         }
+        const bulk = window.bastionMay('chat.delete') && window.bastionBulk(list, { one: 'Chat', many: 'Chats', text: Forget, remove, done: () => { sign = ''; counter?.now(); return poll.now(); } });
+        const line = r => bulk ? el('div', 'cirow', bulk.cell(r.id, `${r.name} · ${r.hostname}`, r, 'span'), row(r)) : row(r);
         async function load() {
             const asked = tab + '\n' + search.value.trim();
             let r;
@@ -677,7 +693,7 @@
             if (now !== sign) {
                 sign = now;
                 const y = list.scrollTop, focus = list.contains(document.activeElement);
-                list.replaceChildren(...r.rows.length ? r.rows.map(row) : [el('p', 'muted iempty', search.value.trim() ? 'Nichts gefunden.' : { open: 'Keine offenen Unterhaltungen.', mine: 'Du hast keine Unterhaltung übernommen.', done: 'Noch nichts erledigt.' }[tab])]);
+                list.replaceChildren(...r.rows.length ? r.rows.map(line) : [el('p', 'muted iempty', search.value.trim() ? 'Nichts gefunden.' : { open: 'Keine offenen Unterhaltungen.', mine: 'Du hast keine Unterhaltung übernommen.', done: 'Noch nichts erledigt.' }[tab])]);
                 list.scrollTop = y;
                 if (focus) list.querySelector('.act')?.focus({ preventScroll: true });
             }

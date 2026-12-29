@@ -251,7 +251,8 @@ public class SnmpMibTests
                     var from = pdu.Variables[0].Id;
                     var many = pdu.TypeCode == SnmpType.GetBulkRequestPdu ? pdu.ErrorIndex.ToInt32() : 1;
                     var next = (loop ? values : values.Where(v => v.Key > from)).Take(many).Select(v => new Variable(v.Key, v.Value)).ToList();
-                    if (next.Count < many) next.Add(new(next.Count > 0 ? next[^1].Id : from, new EndOfMibView()));
+                    if (pdu.TypeCode == SnmpType.GetRequestPdu) next = [new(from, values.TryGetValue(from, out var own) ? own : new NoSuchInstance())];
+                    else if (next.Count < many) next.Add(new(next.Count > 0 ? next[^1].Id : from, new EndOfMibView()));
                     var answer = new ResponseMessage(m.RequestId(), m.Version, m.Community(), ErrorCode.NoError, 0, next);
                     await _socket.SendAsync(answer.ToBytes(), asked.RemoteEndPoint);
                 }
@@ -284,6 +285,30 @@ public class SnmpMibTests
         using var device = new Device(Values(57));
         Assert.Equal(59, (await ReadAsync(device, true)).Count);
         Assert.Equal(["NAS-01", "7"], (await ReadAsync(device, false)).Select(v => v.Value));
+    }
+
+    /// <summary>Eine SNMP-Vorlage liest nur ihre eigenen Nummern: einzelne Werte direkt, Spalten samt allem darunter.</summary>
+    [Fact]
+    public async Task Walk_can_read_only_some_numbers()
+    {
+        using var device = new Device(Values(57));
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        List<SnmpValueDto> all = [];
+        await foreach (var v in new SnmpClient(device.At, Access(device.At.Port), 500).WalkAsync(["1.3.6.1.2.1.1.5.0", "1.3.6.1.2.1.1.9.0", $"{Root}.5", $"{Root}.5.3", $"{Root}.6"], limit.Token)) all.Add(v);
+        Assert.Equal(58, all.Count);
+        Assert.Equal("NAS-01", all[0].Value);
+    }
+
+    /// <summary>Jeder weitere Versuch wartet länger als der davor.</summary>
+    [Fact]
+    public async Task Each_further_try_waits_longer()
+    {
+        using var silent = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        var at = (IPEndPoint)silent.Client.LocalEndPoint!;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var failure = await Assert.ThrowsAsync<SnmpFailure>(() => new SnmpClient(at, Access(at.Port), 100, 2).CheckAsync(Limit()));
+        Assert.StartsWith("Keine Antwort per SNMP.", failure.Message);
+        Assert.InRange(watch.ElapsedMilliseconds, 550, 5000);
     }
 
     [Fact]

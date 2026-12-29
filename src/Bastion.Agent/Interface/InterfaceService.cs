@@ -250,6 +250,8 @@ public sealed class InterfaceService(InterfaceRequests requests, ILogger<Interfa
                     "chatwait" => await requests.WaitChatAsync(r, caller, ct),
                     "kiosk" => await requests.KioskAsync(caller, ct),
                     "kioskstart" => await requests.StartKioskAsync(r, caller, ct),
+                    "actions" => await requests.ActionsAsync(ct),
+                    "actionstart" => await requests.StartActionAsync(r, caller, ct),
                     "chatfile" => await ReceiveFileAsync(stream, reader, r, caller, ct),
                     _ => requests.Handle(r, caller),
                 };

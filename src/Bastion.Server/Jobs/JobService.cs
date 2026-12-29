@@ -6,6 +6,7 @@ using Bastion.Server.Assignments;
 using Bastion.Server.Checks;
 using Bastion.Server.Customers;
 using Bastion.Server.Data;
+using Bastion.Server.Library;
 using Bastion.Server.Notices;
 using Bastion.Server.Remote;
 using Bastion.Server.Updates;
@@ -22,7 +23,7 @@ namespace Bastion.Server.Jobs;
 /// Läufe stehen in der Datenbank, deshalb geht es nach einem Neustart des Servers weiter. Was je Art passiert, steht in JobService.Kinds.cs.
 /// </summary>
 public sealed partial class JobService(IServiceScopeFactory scopes, ScheduleZones zones, AgentConnectionTracker tracker, AgentActionService actions, InstallQueues installs, RebootRules reboots, RemoteRules remote,
-    IHubContext<AgentHub, IAgentHubClient> hub, VulnScans scans, NoticeService notices, MaintenanceService maintenance, JobSettings settings, TimeProvider time, ILogger<JobService> logger)
+    IHubContext<AgentHub, IAgentHubClient> hub, VulnScans scans, NoticeService notices, MaintenanceService maintenance, JobSettings settings, ScriptIndex scriptIndex, ScriptFlights flights, TimeProvider time, ILogger<JobService> logger)
 {
     /// <summary>Gleichzeitig angesprochene Geräte.</summary>
     private const int AtOnce = 16;

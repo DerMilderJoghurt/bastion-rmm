@@ -13,8 +13,16 @@ public sealed record DeviceFacts(
     IReadOnlyList<(string Name, string? Version)> Software, IReadOnlyList<string> Services, IReadOnlyList<string>? Roles = null,
     bool? IsLaptop = null, string? AdOu = null, IReadOnlyDictionary<Guid, string>? Custom = null,
     string? CustomerNumber = null, IReadOnlyList<string>? CustomerTags = null, string? Category = null, string? ComputerName = null,
-    bool Inventoried = true, IReadOnlyList<string>? SiteTags = null, string? Virtualization = null, bool Armed = true)
+    bool Inventoried = true, IReadOnlyList<string>? SiteTags = null, string? Virtualization = null, bool Armed = true,
+    IReadOnlyDictionary<string, Fact>? More = null, IReadOnlyDictionary<string, bool?>? Holds = null)
 {
+    /// <summary>Ergebnis einer Bedingung aus <see cref="MoreConditions"/>, mit Wartezeit das zuletzt bestätigte. null = unbekannt.</summary>
+    public bool? Ask(FilterNode node, FilterField field)
+        => node.Wait is not null && field.Settles && Holds is not null && Holds.TryGetValue(MoreConditions.HoldOf(node), out var held) ? held : AskNow(node, field);
+    /// <summary>Dasselbe ohne Wartezeit.</summary>
+    public bool? AskNow(FilterNode node, FilterField field)
+        => MoreConditions.Eval(node, field.Kind, field.Key == MoreConditions.Random ? Fact.Of(MoreConditions.Share(Id)) : More?.GetValueOrDefault(MoreConditions.KeyOf(node)));
+
     private Virtual.MachineKind Machine => Virtual.MachineKind.Of(Virtualization, Manufacturer, Model);
     /// <summary>VM oder Container.</summary>
     public bool IsVirtual => Machine.IsVirtual;
@@ -97,7 +105,7 @@ public sealed class AssignmentEvaluator(IReadOnlyDictionary<Guid, RuleDefinition
 
     private bool Possible(RuleDefinition rule, DeviceFacts device)
     {
-        if (device.Inventoried) return false;
+        if (device.Inventoried && !rule.Filter.Descendants().Any(n => MoreConditions.Has(n.Field))) return false;
         _missing = true;
         try { return Matches(rule, device); }
         finally { _missing = null; }
@@ -146,7 +154,8 @@ public sealed class AssignmentEvaluator(IReadOnlyDictionary<Guid, RuleDefinition
         }
         var field = AssignmentFilter.Find(node.Field);
         if (field is null) return false;
-        if (_missing is { } assumed && FromInventory.Contains(field.Key)) return assumed;
+        if (field.Lazy) return d.Ask(node, field) ?? _missing ?? false;
+        if (_missing is { } assumed && !d.Inventoried && FromInventory.Contains(field.Key)) return assumed;
         var cmp = node.Cmp ?? "eq";
         var value = node.Value ?? "";
         return field.Key switch
@@ -191,7 +200,15 @@ public sealed class AssignmentEvaluator(IReadOnlyDictionary<Guid, RuleDefinition
         if (node.IsGroup)
         {
             var items = node.Items!.Select((item, i) => Explain(item, d, words, root, i == 0 ? null : node.Op == FilterNode.Mix ? item.Join ?? "and" : node.Op == "or" ? "or" : "and")).ToList();
-            return new(Eval(node, d, [root]), "", null, join, !d.Inventoried && items.Any(i => i.Open), items);
+            return new(Eval(node, d, [root]), "", null, join, items.Any(i => i.Open), items);
+        }
+        if (AssignmentFilter.Find(node.Field) is { Lazy: true } lazy)
+        {
+            var (now, held) = (d.AskNow(node, lazy), d.Ask(node, lazy));
+            var actual = words.Actual(node, lazy, d);
+            // Gemessen ist schon etwas anderes, es zählt aber noch nicht.
+            if (now != held) actual = $"{actual}{(actual is null ? "" : ", ")}{(node.Wait > 0 ? $"zählt erst nach {node.Wait} Minuten" : "zählt noch nicht")}";
+            return new(held, words.Describe(node), actual, join, held is null);
         }
         var open = !d.Inventoried && FromInventory.Contains(node.Field ?? "");
         return new(open ? null : Eval(node, d, [root]), words.Describe(node), open ? null : node.Field is "rule" or "ruleName" ? Memberships(d, words, root)
@@ -403,13 +420,15 @@ public static class AssignmentLoader
             })
             .ToListAsync(ct);
         var own = fields.Contains("custom") ? await CustomValues.LoadAsync(db, rows.SelectMany(r => new[] { r.Id, r.CustomerId, r.SiteId }), ct) : null;
+        var (more, holds) = await ConditionLoader.LoadAsync(db, agents, fields, ct);
         return rows.Select(a => new DeviceFacts(
             a.Id, a.Hostname,
             ClassesOf(a.OsPlatform, a.DeviceType, a.DeviceTypeOverride),
             a.OsDescription, a.Manufacturer, a.Model, a.Domain, Customers.TagInheritance.Join(a.Tags, a.FromSite, a.FromCustomer), a.CustomerId, a.Customer, a.SiteId, a.Site,
             ParseSoftware(a.SoftwareJson), ParseServices(a.ServicesJson), ParseRoles(a.RolesJson),
             a.IsLaptop is { } laptop ? laptop && AgentEntity.TypeOf(a.OsPlatform, a.DeviceType, a.DeviceTypeOverride) != NetworkDeviceKinds.AgentClass : null, a.AdOu, own?.Of(a.Id, a.CustomerId, a.SiteId, CustomFields.CustomFieldRules.KindOf(new AgentEntity { OsPlatform = a.OsPlatform, DeviceType = a.DeviceType, DeviceTypeOverride = a.DeviceTypeOverride })),
-            a.CustomerNumber, a.CustomerTags, ComputerName: a.SystemHostname, Inventoried: a.LastInventoryUtc is not null, SiteTags: Customers.TagInheritance.Join(a.SiteTags, a.FromCustomer), Virtualization: a.Virtualization, Armed: !a.Setup)).ToList();
+            a.CustomerNumber, a.CustomerTags, ComputerName: a.SystemHostname, Inventoried: a.LastInventoryUtc is not null, SiteTags: Customers.TagInheritance.Join(a.SiteTags, a.FromCustomer), Virtualization: a.Virtualization, Armed: !a.Setup,
+            More: more?.GetValueOrDefault(a.Id), Holds: holds?.GetValueOrDefault(a.Id))).ToList();
     }
 
     /// <summary>Netzwerkgeräte als <see cref="DeviceFacts"/> (ab 0.66.0). Nur für die Vorschau der Regeln: Was einen Agent braucht, bekommt sie nie zu sehen.</summary>

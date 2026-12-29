@@ -46,7 +46,7 @@ public sealed class UserAccess(IHttpContextAccessor http, BastionDbContext db)
     {
         if (_profile is { } known) return known;
         var row = UserId is { } id ? await db.Users.AsNoTracking().Where(u => u.Id == id).Select(u => new { u.PageSize, u.RemotePrefsJson, u.TableLayoutsJson, u.ShowHiddenFiles, u.QuietRuns, u.LongTables, u.OneRowTabs }).FirstOrDefaultAsync(ct) : null;
-        var profile = (row is null ? PageSizes.Default : PageSizes.Clean(row.PageSize), RemotePrefs.Parse(row?.RemotePrefsJson) ?? new(), row?.TableLayoutsJson, row?.ShowHiddenFiles ?? false, row?.QuietRuns ?? false, row?.LongTables ?? false, row?.OneRowTabs ?? true);
+        var profile = (row is null ? PageSizes.Default : PageSizes.Clean(row.PageSize), RemotePrefs.Parse(row?.RemotePrefsJson) ?? new(), row?.TableLayoutsJson, row?.ShowHiddenFiles ?? false, row?.QuietRuns ?? false, row?.LongTables ?? true, row?.OneRowTabs ?? true);
         _profile = profile;
         return profile;
     }

@@ -20,6 +20,9 @@ func (p *Panel) limit() int {
 	if p.section == "chat" {
 		return chatLimit
 	}
+	if p.section == "actions" {
+		return 100
+	}
 	return inputLimit
 }
 
@@ -41,11 +44,11 @@ func (in *textInput) selection() (from, to int) {
 
 // input ist das Feld des offenen Bereichs. Sein Text steht in p.search, dort lesen ihn die Listen.
 func (p *Panel) input() *textInput {
-	in := p.inputs[p.section]
-	if in == nil || string(in.text) != p.search[p.section] {
-		text := []rune(p.search[p.section])
+	in := p.inputs[p.field()]
+	if in == nil || string(in.text) != p.search[p.field()] {
+		text := []rune(p.search[p.field()])
 		in = &textInput{textState: textState{text: text, caret: len(text), anchor: len(text)}}
-		p.inputs[p.section] = in
+		p.inputs[p.field()] = in
 	}
 	return in
 }
@@ -70,8 +73,10 @@ func (p *Panel) replace(insert []rune, typing bool) {
 }
 
 func (p *Panel) textChanged() {
-	p.search[p.section] = string(p.input0().text)
-	if p.section != "chat" {
+	p.search[p.field()] = string(p.input0().text)
+	if p.section == "actions" {
+		p.actions.wrong = ""
+	} else if p.section != "chat" {
 		p.scroll[p.section] = 0
 	} else {
 		p.tellTyping()
@@ -80,7 +85,7 @@ func (p *Panel) textChanged() {
 	p.host.invalidate()
 }
 
-func (p *Panel) input0() *textInput { return p.inputs[p.section] }
+func (p *Panel) input0() *textInput { return p.inputs[p.field()] }
 
 func (p *Panel) typed(r rune) {
 	if p.typing && !unicode.IsControl(r) {
@@ -177,10 +182,10 @@ func (p *Panel) edit(op string, extend, word bool) bool {
 			p.replace(nil, false)
 		}
 	case "paste":
-		section := p.section
+		section, field := p.section, p.field()
 		text := func() {
 			p.host.pasteText(func(text string) {
-				if p.section == section && p.typing {
+				if p.section == section && p.field() == field && p.typing {
 					p.replace(oneLine(text), false)
 				}
 			})

@@ -53,9 +53,9 @@
         const item = window.bastionMenu.item, I = C.Icons;
         window.bastionMenu(e.clientX, e.clientY, tr.dataset.name, [
             item('open', I.box, 'Öffnen') + item('tab', 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5', 'In neuem Tab öffnen') + window.bastionFavorite.item('package', tr.dataset.id),
-            (may('packages') ? item('copy', I.copy, 'Duplizieren') + item('template', 'M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z', 'Als Vorlage speichern') : '') + (may('packageswitch') ? item('active', 'M12 3v9M6.500 6.500a8 8 0 1 0 11 0', tr.dataset.active === '1' ? 'Deaktivieren' : 'Aktivieren') : ''),
+            (may('packages') ? item('copy', I.copy, 'Duplizieren') + item('template', 'M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z', 'Als Vorlage speichern') : '') + (may('packageswitch') ? item('active', 'M12 3v9M6.500 6.500a8 8 0 1 0 11 0', tr.dataset.active === '1' ? 'Deaktivieren' : 'Aktivieren') : '') + window.bastionShare.item(),
             may('packagedelete') ? item('delete', I.trash, 'Löschen', '', 'danger') : '',
-        ], act => act === 'favorite' ? window.bastionFavorite.toggle('package', tr.dataset.id) : actions[act](tr));
+        ], act => act === 'favorite' ? window.bastionFavorite.toggle('package', tr.dataset.id) : act === 'community' ? window.bastionShare('checkpackage', tr.dataset.id, tr.dataset.name) : actions[act](tr));
     });
 
     const create = document.querySelector('[data-cp-create]');

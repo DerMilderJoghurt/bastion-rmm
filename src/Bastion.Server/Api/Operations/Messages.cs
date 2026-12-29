@@ -15,6 +15,9 @@ public static partial class Operations
         Route("POST", "/devices/messages", "send_bulk_message", TagMessages, "Nachricht an mehrere ausgewählte Geräte schicken", "/api/notices/list/{id:guid}").Needs(P.DevicesMessageMany).With("id", Guid.Empty.ToString()).Require("devices").Hint(NoticeHint).About("devices", "Ids der Geräte."),
         Route("GET", "/customers/{id}/messages", "list_customer_messages", TagMessages, "Nachrichten an die Geräte eines Kunden", "/api/notices/customer/{id:guid}").Needs(P.DevicesMessageView),
         Route("POST", "/customers/{id}/messages", "send_customer_message", TagMessages, "Nachricht an alle Geräte eines Kunden oder Standorts schicken", "/api/notices/customer/{id:guid}").Needs(P.DevicesMessageMany).Hint(NoticeHint),
+        Route("GET", "/messages/texts", "list_message_texts", TagMessages, "Fertige Texte für Nachrichten an Benutzer", "/api/notices/texts").Needs(P.DevicesMessageOne),
+        Route("POST", "/messages/texts", "save_message_text", TagMessages, "Fertigen Text für Nachrichten anlegen oder ändern", "/api/notices/texts").Needs(P.DevicesMessageOne).Hint("Ohne „id“ entsteht ein neuer Text."),
+        Route("DELETE", "/messages/texts/{id}", "delete_message_text", TagMessages, "Fertigen Text für Nachrichten löschen", "/api/notices/texts/{id:guid}/delete").Needs(P.DevicesMessageOne),
 
         Route("GET", "/chats", "list_chats", TagChat, "Chats mit Benutzern", "/api/chat/list").Needs(P.ChatView).About("tab", "open, mine oder done."),
         Route("GET", "/chats/unread", "unread_chats", TagChat, "Zahl der ungelesenen Nachrichten", "/api/chat/count").Needs(P.ChatView),
@@ -29,6 +32,7 @@ public static partial class Operations
         Route("POST", "/chats/{id}/take", "take_chat", TagChat, "Chat übernehmen", "/api/chat/{id:guid}/take").Needs(P.ChatWriteTake),
         Route("POST", "/chats/{id}/done", "finish_chat", TagChat, "Chat abschließen", "/api/chat/{id:guid}/done").Needs(P.ChatWriteTake),
         Route("POST", "/chats/{id}/reopen", "reopen_chat", TagChat, "Abgeschlossenen Chat wieder öffnen", "/api/chat/{id:guid}/reopen").Needs(P.ChatWriteTake),
+        Route("DELETE", "/chats/{id}", "delete_chat", TagChat, "Chat samt Bildern und Dateien löschen, in Bastion und am Gerät", "/api/chat/{id:guid}/delete").Needs(P.ChatDelete),
     ];
 
     private const string NoticeHint = "„timeout“ in Sekunden, 0 = bis jemand sie schließt. Mit „reply“ kann der Benutzer antworten. „later“ stellt sie zu, sobald das Gerät wieder da ist.";

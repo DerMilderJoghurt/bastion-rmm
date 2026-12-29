@@ -3,6 +3,44 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.111.0] - 2026-12-29
+
+Agent-Version: 0.106.0 (neu). Sie ist für Skripte aus der Bibliothek, für Checks aus SNMP-Vorlagen und für Bedingungen auf Dateien, Ordner und Registrierung nötig, alles andere läuft weiter mit allen Agents ab 0.78.0. Bastion Connect 1.22.0 bringt die Knöpfe für Workflows ins Agent-Fenster.
+
+Neue Rechte hat zuerst nur „Vollzugriff“. Anderen Rollen gibst du sie unter Einstellungen → Rollen.
+
+### Neu
+- **Bibliothek für Skripte:** eigene Seite links im Menü, mit Kategorien, Fassungen und Vergleich.
+  - Dateien ziehst du einfach hinein. Bastion erkennt PowerShell, Eingabeaufforderung und Bash und liest die Eingaben aus.
+  - PowerShell 5.1 oder 7, jeweils in 32 oder 64 Bit. Fehlt die gewählte Fassung am Gerät, startet nichts anderes, und Bastion sagt, was zu tun ist.
+  - Eingaben mit eigener Maske, Rückgaben mit eigener Anzeige (Tabelle, Balken, Heatmap und mehr). Rückgaben füllen auf Wunsch eigene Felder. Kennwörter erscheinen nirgends im Klartext.
+  - Ein Skript läuft direkt am Gerät, als Job, als Check oder als Selbstheilung, wenn ein Check einen Fehler meldet.
+  - Skripte aus GitHub-Repositories und von einzelnen Adressen. Importiertes ist gesperrt, bis du es freigibst, und neue Fassungen übernimmt Bastion nie von selbst.
+- **Workflows:** Wenn etwas passiert, erledigt Bastion die nächsten Schritte, zum Beispiel „Neues Gerät ist Domänencontroller, dann Tag DC“.
+  - Auslöser wie Zeitplan, neues Gerät, offline, Alarm, Job, Tag, Anmeldung, Fund im Netzwerk oder eine Webadresse. Dazu Bedingungen, Verzweigungen, Warten, Wiederholen und Rückfragen.
+  - Testlauf ohne Folgen, Rückschau auf 30 Tage, Verlauf je Schritt, Auswertung mit gesparter Zeit, Vorlagen, Bausteine und Variablen je Kunde.
+  - Ein Workflow darf nur, was du selbst darfst. Schritte, die ein Gerät stören oder etwas löschen, bestätigst du beim Anlegen, auf Wunsch laufen sie nur im Wartungsfenster. Der Not-Aus hält alle an.
+  - Einzelne Workflows kannst du Benutzern als Knopf im Agent-Fenster geben. Ab Werk ist das aus.
+- **Community:** eigene Seite links im Menü mit einer Suche über alles, was andere geteilt haben: Skripte, Workflows, Zuweisungen, Jobs, Check-Pakete, SNMP-Vorlagen, KI-Befehle, Vorlagen für OPNsense und MikroTik, Patch-Richtlinien, eigene Felder, Filtervorlagen, Nachrichtentexte, Übersetzungen und mehr.
+  - Suchen und Übernehmen geht ohne Konto. Zum Teilen verbindest du unter Einstellungen → Community einmal ein GitHub-Konto, auf Wunsch dürfen Benutzer ihr eigenes nehmen.
+  - Vor dem Teilen siehst du alles, was hinausgeht. Kunden, Geräte, Webadressen und Kennwörter entfernt Bastion, und findet es trotzdem noch ein Kennwort oder einen Schlüssel, geht nichts hinaus.
+  - Übernommenes ist ausgeschaltet und ohne Ziel. Bastion zeigt neue Fassungen mit Vergleich, übernimmt sie nie von selbst, und zurück zur vorigen geht es auch.
+  - Bewerten, „Wunsch oder Fehler melden“, Export und Import als Datei und eine private Sammlung aus einem eigenen GitHub-Repository.
+- **SNMP-Vorlagen** in der Bibliothek: eigene Werte und Tabellen über ihre OID, mit Grenzen, Formeln und Klartext. Der Check „SNMP-Vorlage“ prüft sie.
+- **25 neue Bedingungen** für Zuweisungen und Workflows, zum Beispiel Windows-Version, freier Speicher, IP-Bereich, offener Port, Betriebszeit, Alter der Sicherung, Datei oder Registrierungswert vorhanden und ein eigenes Skript. Der Editor zeigt sie in Gruppen mit Suche. Kennt Bastion einen Wert nicht, trifft die Bedingung nicht zu.
+- **Chats löschen**, einzeln oder mehrere, samt Bildern und Dateien, auch im Agent-Fenster. Dafür gibt es ein eigenes Recht.
+- **Vorlagen für Nachrichten** an Benutzer.
+- **Filtervorlage als Standard:** Der Stern an einer Vorlage lädt sie auf dieser Seite immer.
+- **Jobs als Favoriten**.
+
+### Geändert
+- **Tabellen** zeigen ab Werk die volle Länge. Wer „Bis zum Bildschirmrand“ selbst gewählt hat, behält es. Umstellen kannst du es im Profil.
+- **Agent installieren:** Der Hauptsitz des Kunden ist schon ausgewählt.
+- **Bastion Connect im Profil:** „Gerät auswählen“ lässt sich nach Kunde filtern.
+
+### Behoben
+- Linux-Server standen im Profil unter „Gerät auswählen“, obwohl Server ausgenommen sind.
+
 ## [0.110.0] - 2026-12-28
 
 Agent-Version: 0.105.0 (neu, nur für die Meldungen einer Firebox nötig). Alles andere läuft weiter mit allen Agents ab 0.78.0.

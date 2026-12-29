@@ -27,6 +27,9 @@ Gar nicht lesen oder durchsuchen: `Data/Migrations/` (28 MB, erzeugt), `wwwroot/
 | `src/Bastion.Server/Agents/` | `AgentHub.cs` (Verbindung), `AgentFeatures.cs` (Mindestversionen) |
 | `src/Bastion.Server/Data/` | Entities und `BastionDbContext.cs` |
 | `src/Bastion.Server/Api/` | REST in `Operations/`, MCP in `Mcp*.cs` |
+| `src/Bastion.Server/Library/` | Skriptbibliothek und SNMP-Vorlagen, Seiten in `Pages/Scripts/` |
+| `src/Bastion.Server/Workflows/` | Workflows: Auslöser und Schritte in `WorkflowCatalog.cs`, Ablauf in `WorkflowEngine.cs` |
+| `src/Bastion.Server/Community/`, `Sharing/` | Teilen über das Repo bastion-community, Export und Import mit Namen statt Kennungen |
 | `src/Bastion.Server/Demo/` | Beispieldaten und Sperren der Demo |
 | `src/Bastion.Shared/Contracts/` | DTOs und Protokoll zwischen Server und Agent |
 | `src/Bastion.Agent/` | Windows-Agent: `Actions/`, `Platform/` (Inventar), `Channels/` (Shell, Dateien, Tunnel), `Remote/` (Bildschirm, auch Linux/macOS) |
@@ -41,6 +44,7 @@ Gar nicht lesen oder durchsuchen: `Data/Migrations/` (28 MB, erzeugt), `wwwroot/
 - **Neuer Seiten-Handler:** Zeile in `Api/Operations/` oder begründeter Eintrag in `Api/ApiLeftOut.cs`.
 - **Neue Einstellungsseite:** ins Einstellungsmenü, mit eigenem Recht.
 - **Neuer Inventarbereich:** Beispieldaten in `Demo/`.
+- **Workflows, Skripte, Community:** Ein Workflow darf nur, was sein Verfasser darf. Skripte freigeben geht nur in der Oberfläche. Übernommenes ist aus und ohne Ziel. `Community/patterns.json` muss mit der Kopie in bastion-community übereinstimmen.
 - **Neuer Sensor:** zuerst `docs/SENSOREN.md` lesen. Er kommt als eigenes Paket, ohne Änderung und ohne Update am Server.
 - **Neue Agent-Funktion:** Mindestversion in `AgentFeatures.cs`. Ältere Agents müssen weiter funktionieren.
 - **Windows und Unix:** Agent-Funktionen gibt es oft doppelt (C# und Go). Prüfen, ob beide betroffen sind.

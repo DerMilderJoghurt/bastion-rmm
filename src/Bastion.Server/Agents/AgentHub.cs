@@ -44,6 +44,7 @@ public sealed class AgentHub(
     Chat.ChatService chats,
     Notices.NoticeService notices,
     CustomFields.FieldScripts fieldScripts,
+    Library.ScriptLauncher scriptLauncher,
     Commands.CommandSignals commandSignals,
     InventorySync sync,
     AutomaticReturn returns,
@@ -54,6 +55,7 @@ public sealed class AgentHub(
     Customers.PlaceDeletion places,
     Packages.PackageService programs,
     Packages.PackageKiosk kiosk,
+    Workflows.WorkflowButtons buttons,
     Jobs.JobService jobs,
     IHostApplicationLifetime lifetime,
     ILogger<AgentHub> logger) : Hub<IAgentHubClient>, IAgentHubServer
@@ -429,8 +431,8 @@ public sealed class AgentHub(
 
     public async Task ReportScript(ScriptResultDto result)
     {
-        // Befehle aus Jobs und KI-Befehle laufen auf demselben Weg.
-        if (!await jobs.FinishScriptAsync(db, AgentId, result, Context.ConnectionAborted)) await Commands.AiCommandService.FinishAsync(db, audit, commandSignals, AgentId, result, DateTimeOffset.UtcNow);
+        // Befehle aus Jobs, Skripte und KI-Befehle laufen auf demselben Weg.
+        if (!await jobs.FinishScriptAsync(db, AgentId, result, Context.ConnectionAborted) && !await scriptLauncher.FinishAsync(AgentId, result, Context.ConnectionAborted)) await Commands.AiCommandService.FinishAsync(db, audit, commandSignals, AgentId, result, DateTimeOffset.UtcNow);
     }
 
     private Task<SystemFacts?> FactsAsync(Guid id)
@@ -456,6 +458,10 @@ public sealed class AgentHub(
     public Task<IReadOnlyList<KioskGroupDto>> KioskList() => kiosk.ListAsync(db, AgentId, Context.ConnectionAborted);
 
     public Task<string?> KioskStart(string account, int? session, Guid group, string package, string action) => kiosk.StartAsync(db, AgentId, Clip(account, 200), session, group, Clip(package, 200), Clip(action, 16), Context.ConnectionAborted);
+
+    public Task<IReadOnlyList<UserActionDto>> ActionList() => buttons.ListAsync(db, AgentId, Context.ConnectionAborted);
+
+    public Task<string?> ActionStart(string account, Guid id, IReadOnlyDictionary<string, string> answers) => buttons.StartAsync(db, AgentId, Clip(account, 200), id, answers, Context.ConnectionAborted);
 
     public Task<ChatPageDto?> ChatMessages(string account, long after) => chats.PageAsync(db, AgentId, Clip(account, ChatLimits.Account), after, Context.ConnectionAborted);
 

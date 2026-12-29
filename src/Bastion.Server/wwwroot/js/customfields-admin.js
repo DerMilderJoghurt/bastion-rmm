@@ -62,7 +62,7 @@
             el('td', 'live-actions', mayEdit && iconButton(Icons.edit, 'Umbenennen', () => category(c)), dropper(iconButton(Icons.trash, 'Löschen', async () => {
                 if (await window.bastionConfirm(`Kategorie „${c.name}“ löschen? Ihre Felder bleiben erhalten und stehen dann unter „${NoCategory}“.`)) send('DeleteCategory', new URLSearchParams({ id: c.id }));
             }, 'danger'))));
-        tr.dataset.id = c.id;
+        tr.dataset.id = c.id; tr.dataset.share = 'fields:' + c.id;
         return open(tr, () => category(c));
     }
     function wide(text, columns, cls) { const td = el('td', cls === 'cf-group' ? '' : cls, text); td.colSpan = columns; return el('tr', cls === 'cf-group' ? cls : '', td); }

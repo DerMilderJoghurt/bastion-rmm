@@ -313,6 +313,12 @@ public static class AgentActions
     /// </summary>
     public const string ScriptRun = "script.run";
 
+    /// <summary>
+    /// Bedingungen zu Dateien und zur Registrierung (ab Agent 0.106.0): Args items (JSON-Liste aus „file|Pfad“ und „registry|Schlüssel\\Name“, höchstens <see cref="PathFactDto.Max"/>).
+    /// Der Agent sieht nur genau dort nach. Ausgabe: JSON-Objekt aus Eintrag und <see cref="PathFactDto"/>.
+    /// </summary>
+    public const string ConditionPaths = "condition.paths";
+
     /// <summary>Geladene Werkzeuge im Hintergrundmodus erneuern (ab Agent 0.78.0): Args session, tools (JSON-Liste aus <see cref="BackgroundLaunch"/>). Das Ergebnis kommt als Auftrag nach.</summary>
     public const string BackgroundRefresh = "background.refresh";
     /// <summary>Programm im Hintergrundmodus starten (ab Agent 0.74.0): Args session, launch (JSON <see cref="BackgroundLaunch"/>).</summary>
@@ -900,6 +906,8 @@ public static class InterfaceSections
     public const string Chat = "chat";
     /// <summary>Freigegebene Programme zum Selbstinstallieren (ab Agent 0.96.0). Erscheint von selbst, sobald eine Konfiguration am Gerät etwas im Kiosk anbietet.</summary>
     public const string Kiosk = "kiosk";
+    /// <summary>Knöpfe, mit denen Benutzer freigegebene Workflows starten (ab Agent 0.106.0). Erscheint von selbst, sobald es für das Gerät einen gibt.</summary>
+    public const string Actions = "actions";
     public static readonly IReadOnlyList<string> All = [Device, Hardware, Software, Search, Tools, Updates, Remote, Vpn];
 }
 
@@ -915,6 +923,21 @@ public static class InterfaceSections
 public sealed record AgentInterfaceDto(bool Enabled, IReadOnlyList<string> Sections, bool UserUpdates, string Company = "", string Color = "",
     string? Logo = null, string? PublicIp = null, IReadOnlyList<string>? QuietReboots = null, bool Pinned = false, bool Desktop = false, bool StartMenu = false,
     string? Title = null, string? Subtitle = null, string? IconDark = null, string? IconLight = null);
+
+/// <summary>Frage, die der Benutzer vor dem Start beantwortet (ab Agent 0.106.0).</summary>
+/// <param name="Type">text, number, choice, switch oder date. Kennwörter fragt das Agent-Fenster nie.</param>
+/// <param name="Usual">Vorgabe.</param>
+public sealed record UserQuestionDto(string Key, string Label, string Type, IReadOnlyList<string> Choices, string Usual, bool Required);
+
+/// <summary>Knopf im Agent-Fenster, hinter dem ein Workflow steht (ab Agent 0.106.0).</summary>
+/// <param name="State">ready, running, approval, done, failed oder pause.</param>
+/// <param name="At">Bei done und failed das Ende des letzten Laufs, bei pause: ab dann geht es wieder.</param>
+public sealed record UserActionDto(Guid Id, string Label, string Hint, string State, DateTimeOffset? At, IReadOnlyList<UserQuestionDto> Questions);
+
+public static class UserActionStates
+{
+    public const string Ready = "ready", Running = "running", Approval = "approval", Done = "done", Failed = "failed", Pause = "pause";
+}
 
 /// <summary>Ein Programm im Kiosk (ab Agent 0.96.0).</summary>
 /// <param name="Id">„winget:Mozilla.Firefox“.</param>
@@ -954,10 +977,18 @@ public sealed record FieldScriptResultDto(Guid Field, string Output, string? Err
     public static readonly TimeSpan Limit = TimeSpan.FromSeconds(30);
 }
 
+/// <summary>Antwort auf <see cref="AgentActions.ConditionPaths"/>.</summary>
+/// <param name="Yes">Vorhanden, null = ließ sich nicht feststellen.</param>
+/// <param name="Value">Nur bei einem Wert der Registrierung.</param>
+public sealed record PathFactDto(bool? Yes, string? Value = null, string? Problem = null)
+{
+    public const int Max = 100, MaxValue = 500;
+}
+
 /// <summary>Womit ein Skript läuft, siehe <see cref="AgentActions.ScriptRun"/>.</summary>
 public static class ScriptShells
 {
-    /// <summary>Windows PowerShell 5.1, Eingabeaufforderung (als .cmd-Datei) und bash. Fehlt bash, nimmt der Agent /bin/sh.</summary>
+    /// <summary>PowerShell (ohne <see cref="ScriptSetupDto"/> immer Windows PowerShell 5.1), Eingabeaufforderung (als .cmd-Datei) und bash. Fehlt bash, nimmt der Agent /bin/sh.</summary>
     public const string PowerShell = "powershell", Cmd = "cmd", Bash = "bash";
 }
 
@@ -967,7 +998,8 @@ public static class ScriptShells
 /// <param name="Errors">Was das Skript als Fehler ausgab, höchstens <see cref="MaxErrors"/> Zeichen.</param>
 /// <param name="Problem">Warum es nicht zu Ende lief, null = in Ordnung.</param>
 /// <param name="Truncated">Es gab mehr Ausgabe, als hier steht.</param>
-public sealed record ScriptResultDto(Guid Id, int? ExitCode, string Output, string Errors, string? Problem, long Milliseconds, bool TimedOut = false, bool Truncated = false)
+/// <param name="Program">Womit es lief, zum Beispiel der Pfad der PowerShell (ab Agent 0.106.0).</param>
+public sealed record ScriptResultDto(Guid Id, int? ExitCode, string Output, string Errors, string? Problem, long Milliseconds, bool TimedOut = false, bool Truncated = false, string? Program = null)
 {
     /// <summary>Unter Windows fasst eine Umgebungsvariable höchstens 32.767 Zeichen.</summary>
     public const int MaxScript = 30_000;

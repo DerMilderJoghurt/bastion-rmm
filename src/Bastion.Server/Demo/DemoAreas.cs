@@ -65,7 +65,7 @@ internal static partial class DemoAreas
         {
             var old = m.Os == "w10";
             return [new("Startart", "UEFI"), m.Behind == 2 ? new("Secure Boot", "Aus", "warn") : new("Secure Boot", "An", "ok"), old ? new("TPM", "Nicht vorhanden oder im BIOS aus", "warn") : new("TPM", "Aktiv, Version 2.0", "ok"),
-                new("Windows-Aktivierung", "Aktiviert" + (m.IsServer ? " (MAK)" : " (OEM)"), "ok"), old ? new("Speicherintegrität", "Aus") : new("Speicherintegrität", "An", "ok"), new("Schutz der Anmeldedaten (LSA)", old ? "Aus oder Vorgabe" : "An", old ? null : "ok"),
+                new("Windows-Aktivierung", "Aktiviert" + (m.IsServer ? " (MAK)" : " (OEM)"), "ok"), old ? new("Speicherintegrität", "Aus") : new("Speicherintegrität", "An", "ok"), new("Schutz der Anmeldedaten (LSA)", old ? "Aus oder Vorgabe" : "An", old ? null : "ok"), new("Firewall", "An", "ok"), new("Sprache", "de-DE"),
                 new("Benutzerkontensteuerung (UAC)", "An", "ok"), !m.IsServer && !m.Has("pos") ? new("Remotedesktop (RDP)", "Aus", "ok") : m.Has("pos") ? new("Remotedesktop (RDP)", "An, ohne Anmeldung auf Netzwerkebene", "bad") : new("Remotedesktop (RDP)", "An, mit Anmeldung auf Netzwerkebene"),
                 old ? new("SMB 1", "An", "bad") : new("SMB 1", "Aus", "ok"), .. m.Has("pos") ? [new SystemFactDto("Automatische Anmeldung", "An", "warn")] : Array.Empty<SystemFactDto>()];
         }

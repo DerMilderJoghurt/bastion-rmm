@@ -7,7 +7,7 @@ namespace Bastion.Server.Data;
 public sealed class TemplateEntity
 {
     public Guid Id { get; set; }
-    /// <summary>assignment, package oder command.</summary>
+    /// <summary>assignment, package, command oder message (Text für eine Nachricht an Benutzer, ab 0.111.0, ohne Eintrag auf der Seite „Vorlagen“).</summary>
     public string Kind { get; set; } = "";
     /// <summary>Gehört zu dieser mitgelieferten Vorlage, null = eigene.</summary>
     public string? BuiltIn { get; set; }

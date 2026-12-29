@@ -54,7 +54,7 @@ public static class CheckViews
         var alarm = alarms.Open.GetValueOrDefault(check.Id);
         var (status, quiet) = Shown(c, state, alarm is not null, alarms.Maintenance, alarms.Closed.TryGetValue(check.Id, out var closed) ? closed : null, alarms.Behind);
         var alarmed = !idle && status is "bad" or "warn" or "unknown";
-        return new(check.Id, check.Name, check.Sensor, sensor?.Name ?? check.Sensor, Subject(sensor, check), idle ? Unchecked : status, idle ? away : latest?.Message ?? state?.Message,
+        return new(check.Id, check.Name, check.Sensor, sensor?.Name ?? check.Sensor, checks.SubjectOf(sensor, check), idle ? Unchecked : status, idle ? away : latest?.Message ?? state?.Message,
             latest?.AtUtc ?? state?.AtUtc, alarmed && alarm is not null ? alarm.StartedUtc : state is { Status: not CheckStateEntity.Pending } ? state.SinceUtc : null, idle ? Unchecked : state is null ? null : Status(state.Measured), state?.Streak ?? 0,
             // Beim ausgeschalteten Gerät ist das normal und steht schon oben auf der Seite.
             c.Runs && state is not null && online && now - state.AtUtc > TimeSpan.FromSeconds(check.IntervalSeconds * 3 + 120),

@@ -19,9 +19,10 @@ import (
 
 func init() {
 	parts.Actions(sys.Actions{
-		"timezone":     timeZone,
-		"computername": computerName,
-		"script.run":   runCommand,
+		"timezone":        timeZone,
+		"computername":    computerName,
+		"script.run":      runCommand,
+		"condition.paths": pathFacts,
 		"roles.list": func(context.Context, sys.Request) sys.Result {
 			return sys.Fail("Rollen und Features gibt es nur unter Windows Server.")
 		},

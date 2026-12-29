@@ -45,6 +45,7 @@ public sealed class AgentActionRunner(LogBuffer log, ScriptRunner scripts, ILogg
                 AgentActions.RegistryDelete => OperatingSystem.IsWindows() ? RegistryActions.Delete(request.Args) : NotWindows,
                 AgentActions.RegistryCreateKey => OperatingSystem.IsWindows() ? RegistryActions.CreateKey(request.Args) : NotWindows,
                 AgentActions.RegistryTool => OperatingSystem.IsWindows() ? RegistryTools.Run(request.Args) : NotWindows,
+                AgentActions.ConditionPaths => PathFacts.Read(request.Args),
                 AgentActions.Processes => processes.List(),
                 AgentActions.ProcessKill => ProcessActions.Kill(request.Args),
                 AgentActions.Services => await WholeAsync(request.Kind, () => Task.FromResult(ServiceActions.List())),

@@ -19,6 +19,7 @@
     @if (Model.CanEdit)
     {
         <div class="head-actions">
+            <partial name="_FromCommunity" model='"assignment"' />
             <button type="button" class="button secondary" data-need="@Permissions.AssignmentsEditImport" data-asg-import>@Html.Raw(Ico("M12 15V4M7 9l5-5 5 5M5 20h14")) Importieren</button>
             <input type="file" accept=".json,application/json" data-asg-file hidden />
             <button type="button" class="button" data-need="@Permissions.AssignmentsEditChange" data-asg-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neue Zuweisung</button>

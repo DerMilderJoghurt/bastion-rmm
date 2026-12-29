@@ -1,0 +1,58 @@
+@page "/settings/community"
+@model Bastion.Server.Pages.Settings.CommunityModel
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "Community";
+    string Local(DateTimeOffset t) => t.ToLocalTime().ToString("dd.MM.yyyy HH:mm");
+    string Hours(int h) => h switch { 0 => "Nur von Hand", 168 => "Einmal in der Woche", 24 => "Einmal am Tag", 72 => "Alle 3 Tage", _ => $"Alle {h} Stunden" };
+}
+@if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
+<div class="page-head set-head"><div><h1>Community</h1><p>Mit wem Bastion teilt und woher es Einträge holt.</p></div><div class="head-actions"><a data-need="@Bastion.Server.Users.Permissions.CommunityView" class="button secondary" href="/community">Zur Community</a></div></div>
+<section class="card set-sec" data-cms>
+    <header><div><h2>GitHub-Konto dieses Bastion</h2><p>Damit teilt Bastion Einträge und Bewertungen. Suchen und übernehmen geht auch ohne.</p></div></header>
+    @if (!Model.Possible)
+    {
+        <p class="muted">Für dieses Bastion ist keine GitHub-App eingetragen. Teilen geht dann nur als Datei.</p>
+    }
+    else if (Model.Account is { } a)
+    {
+        <div class="ui-switch"><span><strong>@Data(a.Login)</strong><span class="muted fine">Verbunden am @Local(a.ConnectedUtc) von @Data(a.ConnectedBy)</span>
+            @if (a.Problem is not null) { <span class="av-error">Die Verbindung zu GitHub ist abgelaufen. Bitte neu verbinden.</span> }</span>
+            <span class="cm-buttons">@if (a.Problem is not null) { <button type="button" class="button small" data-cms-act="connect">Neu verbinden</button> }<button type="button" class="button secondary small danger-text" data-cms-act="disconnect">Trennen</button></span></div>
+    }
+    else
+    {
+        <div class="ui-switch"><span><strong>Noch nicht verbunden</strong><span class="muted fine">Du meldest dich auf GitHub an und gibst dort nur einen Code ein. Bastion sieht dein Kennwort nicht.</span></span>
+            <button type="button" class="button small" data-cms-act="connect">Mit GitHub verbinden</button></div>
+    }
+    <p class="muted fine">Auf GitHub sieht man das Konto, nicht aber, wer in Bastion geteilt hat. Das steht nur hier im Activity Feed.</p>
+</section>
+<form method="post" class="set-form" data-draft="community">
+    <section class="card set-sec">
+        <header><div><h2>Verhalten</h2></div></header>
+        <label class="ui-switch"><span><strong>Benutzer dürfen ihr eigenes GitHub-Konto verbinden</strong><span class="explain">Dafür brauchen sie das Recht „Eigenes GitHub-Konto verbinden“. Wer eins verbunden hat, teilt damit. Schaltest du es aus, benutzt Bastion die eigenen Konten nicht mehr.</span>@if (Model.Own > 0) { <span class="muted fine">@(Model.Own == 1 ? "Ein eigenes Konto verbunden" : $"{Model.Own} eigene Konten verbunden")</span> }</span>
+            <span class="asg-switch"><input type="checkbox" role="switch" name="own" value="true" checked="@Model.Rules.OwnAccounts" data-standard="0" /><span class="asg-switch-track"></span></span></label>
+        <label class="field"><span>Liste von GitHub holen</span>
+            <select class="select" name="hours" data-standard="24">
+                @foreach (var h in Bastion.Server.Community.CommunitySettings.Choices.Append(Model.Rules.Hours).Distinct()) { <option value="@h" selected="@(h == Model.Rules.Hours)">@Hours(h)</option> }
+            </select><small class="muted">Bastion zeigt neue Fassungen dann an. Übernommen wird nie etwas von selbst.</small></label>
+    </section>
+</form>
+<section class="card set-sec" data-cms-sources>
+    <header><div><h2>Eigene Sammlungen</h2><p>Ein eigenes Repository auf GitHub mit Einträgen, die du aus Bastion als Datei gespeichert hast. Sie erscheinen in der Community nur hier bei dir.</p></div>
+        <div class="head-actions"><button type="button" class="button secondary small" data-cms-act="source"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> Sammlung hinzufügen</button></div></header>
+    @if (Model.Sources.Count == 0) { <p class="muted">Noch keine Sammlung.</p> }
+    else
+    {
+        <div class="table-scroll" data-no-fit><table class="devices" data-cols="settings-community"><thead><tr><th>Name</th><th>Repository</th><th>Einträge</th><th>Zuletzt geholt</th><th data-filter="off"></th></tr></thead><tbody>
+            @foreach (var (s, count) in Model.Sources)
+            {
+                <tr data-id="@s.Id" data-name="@Data(s.Name)" data-address="@Data(s.Repository + (s.Path.Length > 0 ? "/tree/" + (s.Branch.Length > 0 ? s.Branch : "HEAD") + "/" + s.Path : ""))" data-branch="@Data(s.Branch)" data-token="@(s.Token is null ? "" : "1")">
+                    <td><strong>@Data(s.Name)</strong></td><td>@Data(s.Repository)@if (s.Path.Length > 0) { <small class="muted block">@Data(s.Path)</small> }@if (s.Token is not null) { <small class="muted block">Lese-Token hinterlegt</small> }</td><td>@count</td>
+                    <td>@(s.CheckedUtc is { } at ? Local(at) : "Noch nie")@if (s.Error is not null) { <small class="av-error block">@s.Error</small> }</td>
+                    <td class="asg-actions"><button type="button" class="button secondary small" data-cms-act="edit">Bearbeiten</button> <button type="button" class="button secondary small danger-text" data-cms-act="remove">Entfernen</button></td></tr>
+            }
+        </tbody></table></div>
+    }
+</section>
+<script src="~/js/community-settings.js" asp-append-version="true"></script>

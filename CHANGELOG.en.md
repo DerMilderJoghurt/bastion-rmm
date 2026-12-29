@@ -3,6 +3,44 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.111.0] - 2026-12-29
+
+Agent version: 0.106.0 (new). It is needed for scripts from the library, checks from SNMP templates and conditions on files, folders and the registry. Everything else keeps working with all agents from 0.78.0. Bastion Connect 1.22.0 adds the workflow buttons to the agent window.
+
+At first only “Full access” has the new permissions. Give them to other roles under Settings → Roles.
+
+### Added
+- **Script library:** its own page in the menu on the left, with categories, versions and comparison.
+  - Just drag files in. Bastion recognizes PowerShell, Command Prompt and Bash and reads the inputs.
+  - PowerShell 5.1 or 7, each in 32 or 64 bit. If the chosen version is missing on the device, nothing else starts, and Bastion tells you what to do.
+  - Inputs with their own form, results with their own view (table, bars, heat map and more). Results can fill custom fields. Passwords never appear in plain text.
+  - A script runs directly on the device, as a job, as a check or as self-healing when a check reports an error.
+  - Scripts from GitHub repositories and single addresses. Imported scripts stay locked until you release them, and Bastion never takes over new versions by itself.
+- **Workflows:** when something happens, Bastion does the next steps, for example “New device is a domain controller, then tag DC”.
+  - Triggers such as schedule, new device, offline, alarm, job, tag, sign-in, network discovery or a web address. Plus conditions, branches, waiting, repeating and approvals.
+  - Test run without consequences, a look back over 30 days, history per step, evaluation with time saved, templates, building blocks and variables per customer.
+  - A workflow may only do what you may do. You confirm steps that disturb a device or delete something when creating them, and they can be limited to the maintenance window. The emergency stop halts all of them.
+  - You can give single workflows to users as a button in the agent window. This is off by default.
+- **Community:** its own page in the menu on the left, with one search across everything others have shared: scripts, workflows, assignments, jobs, check packages, SNMP templates, AI commands, templates for OPNsense and MikroTik, patch policies, custom fields, filter templates, message texts, translations and more.
+  - Searching and importing works without an account. To share, connect a GitHub account once under Settings → Community. If you like, users may use their own.
+  - Before sharing you see everything that goes out. Bastion removes customers, devices, web addresses and passwords, and if it still finds a password or key, nothing goes out.
+  - Imported entries are switched off and have no target. Bastion shows new versions with a comparison, never takes them over by itself, and you can go back to the previous one.
+  - Ratings, “Report a request or bug”, export and import as a file, and a private collection from your own GitHub repository.
+- **SNMP templates** in the library: your own values and tables by OID, with limits, formulas and plain text. The “SNMP template” check uses them.
+- **25 new conditions** for assignments and workflows, for example Windows version, free space, IP range, open port, uptime, age of the backup, file or registry value present, and your own script. The editor shows them in groups with a search. If Bastion does not know a value, the condition does not match.
+- **Delete chats**, one or several, including pictures and files, also in the agent window. There is a separate permission for it.
+- **Templates for messages** to users.
+- **Default filter template:** the star on a template always loads it on that page.
+- **Jobs as favorites**.
+
+### Changed
+- **Tables** show their full length by default. Anyone who chose “Up to the edge of the screen” keeps it. You can change it in your profile.
+- **Installing the agent:** the customer’s main site is already selected.
+- **Bastion Connect in the profile:** “Choose a device” can be filtered by customer.
+
+### Fixed
+- Linux servers were listed under “Choose a device” in the profile although servers are excluded.
+
 ## [0.110.0] - 2026-12-28
 
 Agent version: 0.105.0 (new, only required for messages from a Firebox). Everything else keeps working with every agent from 0.78.0.

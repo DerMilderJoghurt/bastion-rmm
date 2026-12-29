@@ -315,6 +315,7 @@
                 const off = c.assignments.length > 0 && c.assignments.every(a => !a.active);
                 const item = el('div', 'pm-item' + (c.id === current ? ' active' : '') + (c.enabled ? '' : ' off'), el('div', 'pm-item-top', name, toggle), under, el('small', 'muted', c.text), el('div', 'pm-item-marks', ...c.tags.map(x => raw('span', 'tag', x)), ...c.extras.map(x => el('span', 'badge outline', x.text)), el('span', 'badge outline', !c.enabled ? 'Ausgeschaltet' : c.devices === 1 ? 'gilt für 1 Gerät' : `gilt für ${c.devices} Geräte`), off && el('span', 'badge warn', 'Regel inaktiv')));
                 item.addEventListener('click', async e => { if (!e.target.closest('a, label, input') && c.id !== current && await leave()) show(c); });
+                if (!Own) item.dataset.share = 'programs:' + c.id;
                 menu(item, c.name, () => [[[Icons.pen, manage ? 'Bearbeiten' : 'Ansehen', async () => { if (c.id !== current && await leave()) show(c); }], [Icons.open, 'In der History ansehen', () => { location.href = `${Page}?source=${encodeURIComponent(source)}&tab=history&config=${c.id}`; }]],
                     [manage && [Icons.power, c.enabled ? 'Ausschalten' : 'Einschalten', () => toggle.input.click()], manage && [Icons.copy, 'Duplizieren', async () => { if (await leave()) show({ ...structuredClone(c), id: '', enabled: false, name: `${c.name} (${bastionSay('Kopie')})`.slice(0, 100) }); }]],
                     [manage && [Icons.bin, 'Löschen', () => removeConfig(c), '', true]]]);

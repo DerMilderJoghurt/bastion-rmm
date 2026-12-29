@@ -4,6 +4,7 @@ using Bastion.Server.Checks;
 using Bastion.Server.Customers;
 using Bastion.Server.Data;
 using Bastion.Server.Favorites;
+using Bastion.Server.Jobs;
 using Bastion.Server.NetworkDevices;
 using Bastion.Server.Users;
 using Microsoft.AspNetCore.Mvc;
@@ -15,7 +16,7 @@ namespace Bastion.Server.Pages;
 
 /// <summary>Eigene Favoriten (ab 0.76.1), je Art ein Bereich. Leere Bereiche fehlen, Gelöschtes und Unsichtbares ebenso.</summary>
 public sealed class FavoritesModel(BastionDbContext db, UserAccess userAccess, FavoriteStars favorites, AgentConnectionTracker tracker, IOptions<BastionOptions> options, OfflineSettings offline,
-    RustDesk.RustDeskService rustDesk, Remote.RemoteRules remoteRules, AlarmBoard board, CheckService checks, AssignmentReview review) : PageModel
+    RustDesk.RustDeskService rustDesk, Remote.RemoteRules remoteRules, AlarmBoard board, CheckService checks, AssignmentReview review, JobService jobs) : PageModel
 {
     /// <summary>Offene Alarme, um die sich noch niemand kümmert.</summary>
     public sealed record Alarms(int Bad, int Warn)
@@ -27,12 +28,16 @@ public sealed class FavoritesModel(BastionDbContext db, UserAccess userAccess, F
     public sealed record RuleRow(Guid Id, string Name, bool Active, int Rules, int Devices);
     public sealed record PackageRow(Guid Id, string Name, string Description, bool Active, int Checks, int Devices);
 
+    public sealed record JobRow(Guid Id, string Name, string Kind, string Plan, int Devices, bool Enabled);
+
     public IReadOnlyList<CustomerRow> CustomerRows { get; private set; } = [];
     public IReadOnlyList<DeviceRow> Devices { get; private set; } = [];
     public IReadOnlyList<RuleRow> Rules { get; private set; } = [];
     public IReadOnlyList<PackageRow> Packages { get; private set; } = [];
+    public IReadOnlyList<JobRow> Jobs { get; private set; } = [];
+    public IReadOnlyList<WorkflowEntity> Workflows { get; private set; } = [];
     public bool CanAlarms { get; private set; }
-    public bool Empty => CustomerRows.Count + Devices.Count + Rules.Count + Packages.Count == 0;
+    public bool Empty => CustomerRows.Count + Devices.Count + Rules.Count + Packages.Count + Jobs.Count + Workflows.Count == 0;
 
     public async Task<IActionResult> OnGetAsync(CancellationToken ct)
     {
@@ -76,6 +81,16 @@ public sealed class FavoritesModel(BastionDbContext db, UserAccess userAccess, F
             .Concat(networkDevices.Select(d => new DeviceRow(Customers.DetailsModel.ToRow(d, NetworkDeviceLink.For(d, access, tracker, networkLocks[d.Id])), d.Customer?.Name, Count(r => r.Agent == d.Id))))
             .OrderBy(d => d.Device.Hostname, StringComparer.OrdinalIgnoreCase)];
 
+        if (access.HasAny(Permissions.JobsView) && await favorites.IdsAsync(FavoriteKinds.Job, ct) is { Count: > 0 } jobIds)
+        {
+            var book = jobs.Book;
+            var all = access.HasGlobal(Permissions.JobsView);
+            Jobs = [.. jobIds.Where(book.Jobs.ContainsKey).Select(id => (Job: book.Jobs[id], Devices: book.Of(id).Keys.Count(d => book.Devices.TryGetValue(d, out var at) && access.Has(Permissions.JobsView, at.Customer))))
+                .Where(j => all || j.Devices > 0).OrderBy(j => j.Job.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(j => new JobRow(j.Job.Id, j.Job.Name, JobRules.KindText(j.Job), JobPlan.Text(j.Job), j.Devices, j.Job.Enabled))];
+        }
+        if (access.HasGlobal(Permissions.WorkflowsView) && await favorites.IdsAsync(FavoriteKinds.Workflow, ct) is { Count: > 0 } workflowIds)
+            Workflows = await db.Workflows.AsNoTracking().Where(w => workflowIds.Contains(w.Id) && w.Kind == WorkflowEntity.Whole).OrderBy(w => w.Name).ToListAsync(ct);
         if (access.HasAny(Permissions.AssignmentsView) && await favorites.IdsAsync(FavoriteKinds.Assignment, ct) is { Count: > 0 } ruleIds)
         {
             var counts = await review.CountsAsync(ct);

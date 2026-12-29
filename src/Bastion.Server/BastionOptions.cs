@@ -20,6 +20,14 @@ public sealed class BastionOptions
     public string AgentUploadsPath { get; set; } = "";
     /// <summary>Schnittstelle, über die Bastion nach neuen Agents sucht. Nur für einen eigenen Spiegel oder Tests ändern.</summary>
     public string AgentSourceApi { get; set; } = "https://api.github.com";
+    /// <summary>Rohdateien auf GitHub, für Skripte aus Quellen ohne Token (ab 0.111.0).</summary>
+    public string ScriptSourceRaw { get; set; } = "https://raw.githubusercontent.com";
+    /// <summary>Anmeldung bei GitHub zum Teilen (ab 0.111.0). Nur für Tests ändern.</summary>
+    public string GitHubWeb { get; set; } = "https://github.com";
+    /// <summary>Repository der Community.</summary>
+    public string Community { get; set; } = "DerMilderJoghurt/bastion-community";
+    /// <summary>Öffentliche Kennung der GitHub-App, mit der sich Bastion zum Teilen anmeldet. Ein Geheimnis gibt es dazu nicht. Leer = Anmelden geht nicht, teilen nur als Datei.</summary>
+    public string CommunityApp { get; set; } = "Iv23ligRqPDIyrR51fCw";
     /// <summary>Quellcode dieser Fassung, in der Seitenleiste verlinkt. Wer Bastion ändert und anderen bereitstellt, trägt hier seinen ein (AGPL-3.0, §13).</summary>
     public string SourceUrl { get; set; } = "https://github.com/DerMilderJoghurt/bastion-rmm";
     /// <summary>Ordner mit „Bastion Connect“ für den PC des Technikers. Leer = Ordner connect neben dem Server.</summary>

@@ -78,7 +78,9 @@
     const contents = items => el('div', 'opn-items', ...items.map(i => el('details', null, el('summary', null, el('span', 'muted', i.label), ' ', raw('strong', null, i.name)), el('dl', 'facts right', ...i.values.flatMap(v => [el('dt', null, v.label), raw('dd', null, v.value.replaceAll('\n', ', '))])))));
     function templateRow(t, picks) {
         const count = el('td', 'num', String(t.items.length)); count.dataset.value = t.items.length; count.dataset.tip = t.items.map(i => i.name).join(', ');
-        return el('tr', t.gone ? 'mt-off' : null, t.gone ? picks.cell() : picks.cell(t.id, t.name, t), raw('td', 'host', t.name), cell(t.description, 'mt-cell'), count, cell(t.asked.join(', '), 'mt-cell'), templates.origin(t), time(t.at), cell(t.by), templates.actions(t));
+        const tr = el('tr', t.gone ? 'mt-off' : null, t.gone ? picks.cell() : picks.cell(t.id, t.name, t), raw('td', 'host', t.name), cell(t.description, 'mt-cell'), count, cell(t.asked.join(', '), 'mt-cell'), templates.origin(t), time(t.at), cell(t.by), templates.actions(t));
+        if (!t.gone && (!t.builtIn || t.changed)) { tr.dataset.share = 'opnsense:' + t.id; tr.dataset.name = t.name; }
+        return tr;
     }
     function choose(t) {
         const list = data.firewalls.filter(f => f.manage), w = window.bastionDialog('Auf welche Firewalls?'), boxes = list.map(f => { const c = check(f.name, false); c.translate = false; return c; });

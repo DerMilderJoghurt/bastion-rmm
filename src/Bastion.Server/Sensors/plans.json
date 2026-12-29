@@ -16,7 +16,6 @@
     {"id": "pop3", "title": "POP3-Postfach", "category": "Netzwerk", "text": "Öffnet ein Postfach zur Probe und misst, wie schnell der Mailserver antwortet.", "icon": "M3 6h18v12H3zM3 7l9 7 9-7"},
     {"id": "securepoint", "title": "SecurePoint", "category": "Netzwerk", "text": "Liest von einer SecurePoint-Firewall die Auslastung, die Laufzeit der Lizenz und den Zustand der VPN-Server.", "icon": "M4 5h16v14H4zM4 10h16M4 15h16M9 5v5M15 10v5M9 15v4"},
     {"id": "smtp", "title": "SMTP-Mailserver, Versandtest", "category": "Netzwerk", "text": "Verschickt bei jedem Lauf eine kurze Testmail. So fällt auf, wenn der Mailserver nichts mehr annimmt.", "icon": "M3 6h18v12H3zM3 7l9 7 9-7"},
-    {"id": "snmp", "title": "SNMP", "category": "Netzwerk", "text": "Fragt Werte per SNMP ab, zum Beispiel von Switch, Drucker oder USV, und vergleicht sie mit deinen Grenzen.", "icon": "M12 5v6M5 19v-3h14v3M12 11v5M9 2h6v3H9zM3 19h4v3H3zM17 19h4v3h-4z"},
     {"id": "ssh", "title": "SSH-Verbindung", "category": "Netzwerk", "text": "Meldet sich per SSH an, mit Kennwort oder Schlüssel, und achtet auf Wunsch darauf, dass es noch derselbe Server ist.", "icon": "M15 9a4 4 0 1 0-4 4l1-1 8 8v-4h-3v-3z"},
     {"id": "certificate", "title": "SSL-Zertifikat", "category": "Netzwerk", "text": "Erinnert rechtzeitig daran, dass das Zertifikat einer Webseite abläuft.", "icon": "M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3"},
     {"id": "tcp-connections", "title": "TCP-Verbindungen", "category": "Netzwerk", "text": "Zählt offene TCP-Verbindungen und findet Programme, die ihre nicht mehr schließen.", "icon": "M9 3v5M15 3v5M7 8h10v4a5 5 0 0 1-10 0zM12 17v4"},
@@ -110,7 +109,6 @@
     {"id": "iis-pools", "title": "IIS-Anwendungspools", "category": "Anwendungen", "text": "Meldet Anwendungspools im IIS, die stehen geblieben sind.", "icon": "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"},
     {"id": "mailstore", "title": "MailStore", "category": "Anwendungen", "text": "Achtet darauf, dass MailStore läuft und neue Mails archiviert.", "icon": "M3 6h18v12H3zM3 7l9 7 9-7"},
     {"id": "msmq", "title": "MSMQ-Warteschlangen", "category": "Anwendungen", "text": "Zählt die Nachrichten in den Warteschlangen und meldet einen Stau.", "icon": "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"},
-    {"id": "script", "title": "Skript", "category": "Sonstiges", "text": "Dein eigenes PowerShell-Skript entscheidet, ob alles in Ordnung ist.", "icon": "M8 8l-4 4 4 4M16 8l4 4-4 4M13 6l-2 12"},
     {"id": "sql", "title": "SQL", "category": "Sonstiges", "text": "Führt deine eigene SQL-Abfrage aus und bewertet, was zurückkommt.", "icon": "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"}
   ],
   "texts": {

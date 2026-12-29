@@ -19,7 +19,8 @@ public sealed record ChatBubble(long Id, bool Mine, bool Auto, string Author, st
 /// <param name="Typing">Wer von der Gegenseite gerade schreibt.</param>
 /// <param name="Draft">Nachricht, auf die der Benutzer antworten will. In der Unterhaltung steht sie erst mit seiner Antwort.</param>
 /// <param name="FileMb">So groß darf eine Datei sein, 0 = keine erlaubt.</param>
-public sealed record ChatView(string Provider, bool CanWrite, bool Online, bool Loading, long Read, IReadOnlyList<ChatBubble> Messages, bool Front = false, IReadOnlyList<string>? Typing = null, int FileMb = 0, ChatBubble? Draft = null);
+/// <param name="Start">Mit dieser Nachricht beginnt die Unterhaltung, Früheres ist gelöscht (ab 0.106.0). 0 = noch nicht bekannt.</param>
+public sealed record ChatView(string Provider, bool CanWrite, bool Online, bool Loading, long Read, IReadOnlyList<ChatBubble> Messages, bool Front = false, IReadOnlyList<string>? Typing = null, int FileMb = 0, ChatBubble? Draft = null, long Start = 0);
 
 /// <summary>Antwort auf „chatwait“: Sie kommt erst, wenn sich etwas getan hat, spätestens nach einer halben Minute.</summary>
 /// <param name="Open">Der Benutzer hat auf die Meldung geklickt: Fenster zeigen, Bereich „Chat“.</param>
@@ -45,6 +46,8 @@ public sealed class ChatRooms(OwnComputer ownComputer, ILogger<ChatRooms> logger
     {
         public ChatRoomDto State = new("", 0, 0, 0, 0, false);
         public List<ChatMessageDto> Messages = [];
+        /// <summary>Erste Nachricht seit dem ersten Laden, 0 = noch keine da.</summary>
+        public long First;
         public bool Loading;
         /// <summary>So lange sieht vermutlich noch ein Fenster zu. Neues wird dann sofort geladen.</summary>
         public DateTimeOffset Watched;
@@ -229,7 +232,7 @@ public sealed class ChatRooms(OwnComputer ownComputer, ILogger<ChatRooms> logger
             var draft = DraftOf(caller.Account);
             return new(config.Provider, CanWrite(caller.Account, window), Online, room is { Loading: true }, room?.State.StaffReadId ?? 0,
                 (room?.Messages ?? []).Where(m => m.Id > after).Select(m => new ChatBubble(m.Id, m.Kind == ChatKinds.User, m.Kind == ChatKinds.Auto, m.Author, m.Text, m.AtUtc, m.File)).ToList(), !window && Wished(caller.Session ?? 0), TypingIn(room), CanWrite(caller.Account, window) ? config.FileMb : 0,
-                draft is null ? null : new(0, false, false, draft.Author, $"{draft.Title}\n{draft.Text}", draft.AtUtc));
+                draft is null ? null : new(0, false, false, draft.Author, $"{draft.Title}\n{draft.Text}", draft.AtUtc), room?.First ?? long.MaxValue);
         }
     }
 
@@ -257,8 +260,10 @@ public sealed class ChatRooms(OwnComputer ownComputer, ILogger<ChatRooms> logger
     {
         var last = room.Messages.Count > 0 ? room.Messages[^1].Id : 0;
         room.Messages.AddRange(page.Messages.Where(m => m.Id > last));
+        if (room.First == 0 && room.Messages.Count > 0) room.First = room.Messages[0].Id;
         if (room.Messages.Count > Keep) room.Messages.RemoveRange(0, room.Messages.Count - Keep);
-        Update(page.Room);
+        // Inzwischen gelöscht: Eine späte Antwort bringt die Unterhaltung nicht zurück.
+        if (_rooms.GetValueOrDefault(Key(page.Room.Account)) == room) Update(page.Room);
     }
 
     /// <summary>Das Fenster zeigt alles bis zu dieser Nachricht. Hinter einem gesperrten Bildschirm hat sie niemand gesehen.</summary>

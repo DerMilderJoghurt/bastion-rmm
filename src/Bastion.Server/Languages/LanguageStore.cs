@@ -153,6 +153,9 @@ public sealed partial class LanguageStore
         row.Value = value;
     }
 
+    /// <summary>Nur was hier hochgeladen wurde, null = nichts.</summary>
+    public LanguageFile? Uploaded(string code) => _uploads.GetValueOrDefault(code)?.File;
+
     public LanguageState State(Language language)
     {
         var upload = _uploads.GetValueOrDefault(language.Code);

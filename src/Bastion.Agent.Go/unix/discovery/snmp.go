@@ -100,6 +100,9 @@ type snmpClient struct {
 	ready bool
 	// reason ist die Nummer des letzten Berichts, mit dem das Gerät eine Anfrage abgelehnt hat (v3).
 	reason byte
+	// first ist die Wartezeit des ersten Versuchs, wenn der Auftrag eine nennt.
+	first time.Duration
+	again int
 }
 
 // reportConn liest Berichte mit. Lehnt ein Gerät Benutzer oder Kennwort ab, ist sein Bericht nicht unterschrieben, und gosnmp verwirft ihn
@@ -186,6 +189,14 @@ func (c *snmpClient) request(send func() (*gosnmp.SnmpPacket, error)) ([]gosnmp.
 	}
 	c.reason = 0
 	reply, err := send()
+	// gosnmp kann die Wartezeit nur verdoppeln, deshalb wiederholt Bastion hier selbst.
+	for try := 1; try <= c.again && errors.Is(err, gosnmp.ErrMaxRetriesExceeded) && c.ctx.Err() == nil; try++ {
+		c.g.Timeout = c.first * time.Duration(try+1)
+		reply, err = send()
+	}
+	if c.first > 0 {
+		c.g.Timeout = c.first
+	}
 	if err == nil && reply.PDUType == gosnmp.Report {
 		err = gosnmp.ErrUnknownReportPDU
 	}
@@ -438,6 +449,82 @@ func (c *snmpClient) walk(vendor bool, take func(snmpValue) bool) error {
 			return nil
 		}
 	}
+}
+
+// patience wartet beim ersten Versuch first Millisekunden, beim zweiten doppelt so lang und so weiter.
+func (c *snmpClient) patience(first int, retries *int) {
+	step := time.Duration(min(max(first, 100), 60_000)) * time.Millisecond
+	again := 1
+	if retries != nil {
+		again = min(max(*retries, 0), 10)
+	}
+	c.first, c.again, c.g.Retries, c.g.Timeout = step, again, 0, step
+}
+
+// walkRoots liest nur diese Nummern und was darunter steht. Kennt das Gerät eine davon nicht, geht es mit der nächsten weiter.
+func (c *snmpClient) walkRoots(roots []string, take func(snmpValue) bool) error {
+	seen := map[string]bool{}
+	// Sagt take nein, ist Schluss.
+	pass := func(v gosnmp.SnmpPDU) bool {
+		oid := oidOf(v)
+		kind, text, ok := snmpValueOf(v)
+		if !ok || seen[oid] || len(oid) > maxOid {
+			return true
+		}
+		seen[oid] = true
+		return take(snmpValue{oid, kind, text})
+	}
+	full := uint32(repetitions)
+	if c.old() {
+		full = 1
+	}
+	for _, root := range roots {
+		// Einen einzelnen Wert findet „der nächste nach“ nur von der Nummer davor aus, also direkt fragen.
+		own, err := c.get(root)
+		if err != nil {
+			return err
+		}
+		for _, v := range own {
+			if v.Type != gosnmp.NoSuchObject && v.Type != gosnmp.NoSuchInstance && v.Type != gosnmp.EndOfMibView && !pass(v) {
+				return nil
+			}
+		}
+		if strings.HasSuffix(root, ".0") {
+			continue
+		}
+		from, last, size := root, oidNumbers(root), full
+		for inside := true; inside; {
+			answer, err := c.next(from, size)
+			if failure := snmpFailure(""); errors.As(err, &failure) && size > 1 {
+				if size > 5 {
+					size = 5
+				} else {
+					size = 1
+				}
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			inside = len(answer) > 0
+			for _, v := range answer {
+				oid := oidOf(v)
+				if v.Type == gosnmp.EndOfMibView || !strings.HasPrefix(oid, root+".") {
+					inside = false
+					break
+				}
+				id := oidNumbers(oid)
+				if slices.Compare(id, last) <= 0 {
+					return snmpFailure("Das Gerät liefert dieselben Werte immer wieder. Hier endet das Lesen.")
+				}
+				last, from = id, oid
+				if !pass(v) {
+					return nil
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func oidNumbers(oid string) []uint64 {

@@ -226,6 +226,10 @@ public sealed partial class DetailsModel(
     /// <summary>Reiter „Jobs“ (ab 0.100.0), <see cref="CanNewJob"/> dazu „Neuer Job“ nur für dieses Gerät.</summary>
     public bool CanJobs { get; private set; }
     public bool CanNewJob { get; private set; }
+    /// <summary>Skripte aus der Bibliothek: ausführen, und ihre Läufe im Reiter „Jobs“ sehen (ab 0.111.0).</summary>
+    public bool CanRunScript { get; private set; }
+    public bool CanWorkflows { get; private set; }
+    public bool CanScripts { get; private set; }
     /// <summary>Ein eingeschalteter Job ist hier zuletzt gescheitert, und niemand hat sich darum gekümmert.</summary>
     public bool JobsFailed { get; private set; }
 
@@ -244,6 +248,8 @@ public sealed partial class DetailsModel(
         CanAssignments = access.HasGlobal(Permissions.AssignmentsView);
         if (CanAssignments) AssignmentCount = await HttpContext.RequestServices.GetRequiredService<Bastion.Server.Assignments.AssignmentReview>().CountForDeviceAsync(id, ct);
         (CanJobs, CanNewJob) = (access.Has(Permissions.JobsView, agent.Site?.CustomerId), access.Has(Permissions.JobsManageEdit, agent.Site?.CustomerId));
+        (CanScripts, CanWorkflows) = (access.HasAny(Permissions.LibraryView), access.HasGlobal(Permissions.WorkflowsView));
+        CanRunScript = access.Has(Permissions.LibraryRun, agent.Site?.CustomerId) && Bastion.Server.Agents.SmallAgents.Can(agent, AgentActions.ScriptRun);
         if (CanJobs) JobsFailed = await HttpContext.RequestServices.GetRequiredService<Bastion.Server.Jobs.JobService>().FailedOnAsync(db, id, ct);
         // Eine feste Adresse für den Reiter, der Eintrag dahinter wechselt mit dem Zustand.
         if (Tab == Bastion.Server.ServerRoles.ServerRoleBook.AnyKey && ServerRoles.Count > 0) return RedirectToPage(new { id, tab = RoleTab });

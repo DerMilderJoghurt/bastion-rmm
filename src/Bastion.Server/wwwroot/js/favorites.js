@@ -1,4 +1,4 @@
-// Favoriten (ab 0.76.1): Stern bei Kunden, Geräten, Zuweisungen und Check-Paketen. Die Seiten bringen den Knopf fertig mit (FavoriteStars.ButtonAsync),
+// Favoriten (ab 0.76.1): Stern bei Kunden, Geräten, Zuweisungen, Check-Paketen und Jobs. Die Seiten bringen den Knopf fertig mit (FavoriteStars.ButtonAsync),
 // Listen, die ihre Zeilen selbst bauen, holen ihn mit bastionFavorite.button(art, id). bastionFavorite.item(art, id) ist der Eintrag für Rechtsklickmenüs.
 (() => {
     'use strict';

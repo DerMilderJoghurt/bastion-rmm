@@ -78,7 +78,9 @@
 
     // ---- Vorlagen ----
     function templateRow(t, picks) {
-        return el('tr', t.gone ? 'mt-off' : null, t.gone ? picks.cell() : picks.cell(t.id, t.name, t), raw('td', 'host', t.name), cell(t.description, 'mt-cell'), cell(t.asked.join(', '), 'mt-cell'), templates.origin(t), time(t.at), cell(t.by), templates.actions(t));
+        const tr = el('tr', t.gone ? 'mt-off' : null, t.gone ? picks.cell() : picks.cell(t.id, t.name, t), raw('td', 'host', t.name), cell(t.description, 'mt-cell'), cell(t.asked.join(', '), 'mt-cell'), templates.origin(t), time(t.at), cell(t.by), templates.actions(t));
+        if (!t.gone && (!t.builtIn || t.changed)) { tr.dataset.share = 'mikrotik:' + t.id; tr.dataset.name = t.name; }
+        return tr;
     }
     function choose(t) {
         const list = data.routers.filter(r => r.command), w = window.bastionDialog('Auf welche Router?'), boxes = list.map(r => { const c = check(r.name, false); c.translate = false; return c; });

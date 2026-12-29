@@ -10,7 +10,7 @@
 @if (Model.Message is not null) { <div class="notice info" data-toast="@(Model.Problem ? "warn" : "ok")">@Model.Message</div> }
 <div class="page-head set-head"><div><h1>Sprache &amp; Zeit</h1><p>Sprache, Datum und Zeitzone der Weboberfläche.</p></div>
     <div class="head-actions" data-panel="zeitzonen" hidden="@tabs.Closed("zeitzonen")"><button type="button" class="button" data-need="@Permissions.SettingsLanguage" data-zone-add>@Ico("M12 5v14M5 12h14")Hinzufügen</button></div>
-    <div class="head-actions" data-panel="sprachen" hidden="@tabs.Closed("sprachen")"><a class="button secondary" href="/settings/language?handler=File" download>@Ico("M12 4v12M7 11l5 5 5-5M5 20h14")Leere Vorlage</a>
+    <div class="head-actions" data-panel="sprachen" hidden="@tabs.Closed("sprachen")"><partial name="_FromCommunity" model='"language"' /><a class="button secondary" href="/settings/language?handler=File" download>@Ico("M12 4v12M7 11l5 5 5-5M5 20h14")Leere Vorlage</a>
         <form method="post" asp-page-handler="Upload" enctype="multipart/form-data" class="inline-form" data-no-draft data-language-upload><input type="file" name="file" accept=".json,application/json" hidden /><button type="button" class="button">@Ico("M12 16V4M7 9l5-5 5 5M5 20h14")Datei hochladen</button></form></div>
     <nav class="tabs" data-set-tabs aria-label="Sprache &amp; Zeit"><a href="?tab=einstellungen" data-tab="einstellungen" class="@tabs.Active("einstellungen")">Einstellungen</a><a href="?tab=zeitzonen" data-tab="zeitzonen" class="@tabs.Active("zeitzonen")">Abweichende Zeitzonen</a><a href="?tab=sprachen" data-tab="sprachen" class="@tabs.Active("sprachen")">Sprachdateien <em>@Numbers.Here(Model.States.Count)</em></a></nav></div>
 
@@ -51,7 +51,7 @@
         {
             var l = s.Language;
             var total = LanguageStore.Known.Count;
-            <tr>
+            <tr data-share="@(!l.IsGerman && s.Own > 0 ? $"language:{l.Code}" : null)">
                 <td class="host"><strong>@Data(l.Name)</strong></td><td class="mono">@Data(l.Code)</td>
                 <td>@(l.IsGerman ? "Fest eingebaut" : s.BuiltIn && s.Own == 0 ? "Mitgeliefert" : s.BuiltIn ? $"Mitgeliefert, {Numbers.De(s.Own)} eigene Texte" : "Hochgeladen")</td>
                 <td data-sort="@(total - s.Missing.Count)">@if (s.Missing.Count == 0) { <span class="badge ok">Vollständig</span> } else { <button type="button" class="badge warn" data-language-missing="@l.Code">@Numbers.Here(s.Missing.Count) Texte fehlen</button> <span class="muted fine">@(100 * (total - s.Missing.Count) / total) %</span> }</td>

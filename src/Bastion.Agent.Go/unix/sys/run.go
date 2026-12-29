@@ -65,6 +65,9 @@ func trace(c Command) {
 	Trace(text)
 }
 
+// Rights sind Konto, Gruppen und Ordner eines Benutzers, für Programme, die nicht über Command laufen.
+func Rights(name string) (*syscall.Credential, string, error) { return credential(name) }
+
 // credential sind Konto und Gruppen für As.
 func credential(name string) (*syscall.Credential, string, error) {
 	u, err := user.Lookup(name)

@@ -68,6 +68,21 @@ func security(ctx context.Context) []fact {
 	default:
 		list = append(list, newFact("AppArmor", "Aus", ""))
 	}
+	if conf := sys.File("/etc/ufw/ufw.conf"); conf != "" || sys.IsFile("/usr/bin/firewall-cmd") {
+		on := strings.Contains(strings.ToLower(conf), "\nenabled=yes") || strings.HasPrefix(strings.ToLower(conf), "enabled=yes")
+		if !on && sys.IsFile("/usr/bin/firewall-cmd") {
+			code, _ := sys.Run(ctx, 10*time.Second, "/usr/bin/firewall-cmd", "--state")
+			on = code == 0
+		}
+		if on {
+			list = append(list, newFact("Firewall", "An", "ok"))
+		} else {
+			list = append(list, newFact("Firewall", "Aus", ""))
+		}
+	}
+	if lang := language(sys.File("/etc/default/locale") + "\n" + sys.File("/etc/locale.conf")); lang != "" {
+		list = append(list, newFact("Sprache", lang, ""))
+	}
 	if ssh := sys.File("/etc/ssh/sshd_config"); ssh != "" {
 		// Zusatzdateien stehen oben in der Datei und gehen deshalb vor, die erste Angabe zählt.
 		text := ""
@@ -84,6 +99,19 @@ func security(ctx context.Context) []fact {
 		}
 	}
 	return list
+}
+
+// language macht aus „LANG=de_DE.UTF-8“ „de-DE“ wie unter Windows.
+func language(config string) string {
+	for _, line := range sys.Lines(config) {
+		if value, ok := strings.CutPrefix(strings.TrimSpace(line), "LANG="); ok {
+			value, _, _ = strings.Cut(strings.Trim(value, `"'`), ".")
+			if len(value) >= 2 && value != "POSIX" {
+				return strings.ReplaceAll(value, "_", "-")
+			}
+		}
+	}
+	return ""
 }
 
 func sshFacts(config string) []fact {

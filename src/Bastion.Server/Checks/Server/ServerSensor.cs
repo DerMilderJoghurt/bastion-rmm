@@ -34,6 +34,10 @@ public sealed class ServerMeasure(SensorInput input, DateTimeOffset now, bool ma
     public IReadOnlyDictionary<string, double> Limits { get; } = limits ?? new Dictionary<string, double>();
     /// <summary>Das Gerät hat sich gerade selbst gemeldet. Dann liest Bastion es sofort neu.</summary>
     public bool Urgent { get; init; }
+    /// <summary>„Jetzt testen“: Nichts davon kommt in den Verlauf.</summary>
+    public bool Test { get; init; }
+    /// <summary>Der Sensor hat sein Ergebnis schon selbst gespeichert.</summary>
+    public CheckResultDto? Stored { get; set; }
     public SensorInput Input { get; } = input;
     public Guid Check { get; } = check;
     /// <summary>Wann die Werte gelesen wurden, um die es geht. Bis dahin gilt jetzt.</summary>

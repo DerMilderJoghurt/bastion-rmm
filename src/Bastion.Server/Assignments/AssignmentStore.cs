@@ -42,7 +42,7 @@ public sealed record AssignmentPilot(DateTimeOffset StartUtc, int Days, string B
 }
 
 /// <summary>Liest, prüft und speichert Zuweisungen samt „Dann“, Verlauf und Testphase (ab 0.70.2).</summary>
-public sealed class AssignmentStore(BastionDbContext db, AssignmentActions actions, AuditLog audit, TimeProvider time)
+public sealed class AssignmentStore(BastionDbContext db, AssignmentActions actions, AuditLog audit, TimeProvider time, ConditionGuard guard)
 {
     public const int KeepVersions = 50;
 
@@ -113,6 +113,7 @@ public sealed class AssignmentStore(BastionDbContext db, AssignmentActions actio
             if (filter.Descendants().Any(n => n.Field == "rule" && n.Value == id.ToString())) return (null, "Eine Zuweisung kann nicht Mitglied von sich selbst sein.");
             rules.Add(new(Own(rule.Id), Validation.Clean(rule.Name, 100) is { Length: > 0 } n ? n : null, filter, rule.Off, rule.Until, Actions(rule.Actions, label)));
         }
+        if (await guard.ProblemAsync(rules.SelectMany(r => r.Filter!.Descendants()), await guard.OfAssignmentAsync(id, ct), ct) is { } denied) return (null, denied);
         var other = input.Else is null ? null : new AssignmentState.Other(Own(input.Else.Id), Actions(input.Else.Actions, "Sonst"));
         if (problem is not null) return (null, problem);
         var exceptions = await CleanAsync(input.Exceptions, by, ct, coming);

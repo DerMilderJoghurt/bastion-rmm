@@ -208,7 +208,7 @@ internal sealed class DemoDevice(DemoWorld? world, Guid agent) : IAgentHubClient
         World.Later(TimeSpan.FromSeconds(1.2), () => World.WithServicesAsync(async s =>
         {
             var db = s.GetRequiredService<BastionDbContext>();
-            if (!await s.GetRequiredService<Jobs.JobService>().FinishScriptAsync(db, agent, result, CancellationToken.None)) await Commands.AiCommandService.FinishAsync(db, s.GetRequiredService<AuditLog>(), s.GetRequiredService<Commands.CommandSignals>(), agent, result, Now);
+            if (!await s.GetRequiredService<Jobs.JobService>().FinishScriptAsync(db, agent, result, CancellationToken.None) && !await s.GetRequiredService<Library.ScriptLauncher>().FinishAsync(agent, result, CancellationToken.None)) await Commands.AiCommandService.FinishAsync(db, s.GetRequiredService<AuditLog>(), s.GetRequiredService<Commands.CommandSignals>(), agent, result, Now);
         }));
         return new(true, "");
     }

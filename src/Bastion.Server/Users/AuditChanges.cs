@@ -74,6 +74,9 @@ public static class AuditChanges
             ("Name", "Name", null), ("Description", "Beschreibung", null), ("AiAllowed", "KI-Freigabe", null), ("Changes", "Ändert etwas", null), ("Seconds", "Höchstdauer in Sekunden", null), ("WindowsShell", "Windows-Skript läuft mit", null),
             ("WindowsScript", "Skript für Windows", _ => Secret), ("LinuxScript", "Skript für Linux", _ => Secret), ("MacScript", "Skript für macOS", _ => Secret),
         ]),
+        [typeof(ScriptEntity)] = (e => ((ScriptEntity)e).Id, [("Name", "Name", null), ("Description", "Beschreibung", null), ("ForChecks", "Einsatz Monitoring", null), ("ForJobs", "Einsatz Job", null)]),
+        [typeof(ScriptCategoryEntity)] = (e => ((ScriptCategoryEntity)e).Id, [("Name", "Name", null)]),
+        [typeof(ScriptSourceEntity)] = (e => ((ScriptSourceEntity)e).Id, [("Name", "Name", null), ("Repository", "Repository", null), ("Branch", "Zweig", null), ("Path", "Ordner", null), ("Daily", "Täglich nachsehen", null)]),
         [typeof(InstallTokenEntity)] = (e => ((InstallTokenEntity)e).Id, [("ExpiresUtc", "Gültig bis", null), ("MaxEnrollments", "Höchstens Geräte", null), ("Note", "Notiz", null)]),
     };
 

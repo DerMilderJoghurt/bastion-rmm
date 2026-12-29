@@ -20,7 +20,7 @@ public sealed record CheckPackageState(string? Name, string? Description, bool E
 }
 
 /// <summary>Anlegen, ändern und löschen von Check-Paketen.</summary>
-public sealed class CheckPackageStore(BastionDbContext db, CheckService checks, AssignmentStore assignments, AuditLog audit, TimeProvider time)
+public sealed class CheckPackageStore(BastionDbContext db, CheckService checks, AssignmentStore assignments, AuditLog audit, TimeProvider time, ConditionGuard guard)
 {
     public const int MaxChecks = 200;
 
@@ -63,6 +63,7 @@ public sealed class CheckPackageStore(BastionDbContext db, CheckService checks, 
         if (await TakenAsync(name, package.Id, ct)) return "Ein Check-Paket mit diesem Namen gibt es schon.";
         var (branches, problem) = await BranchesAsync(input, false, ct);
         if (problem is not null) return problem;
+        if (await guard.ProblemAsync(branches.Nodes, package.Branches.Nodes, ct) is { } denied) return denied;
         var wanted = input.Checks ?? [];
         if (wanted.Count > MaxChecks) return $"Ein Check-Paket kann höchstens {MaxChecks} Checks haben.";
         var known = branches.Rules.Select(b => (Guid?)b.Id).Append(branches.Else).OfType<Guid>().ToHashSet();
