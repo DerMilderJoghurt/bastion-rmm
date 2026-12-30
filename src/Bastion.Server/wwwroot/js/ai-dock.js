@@ -17,12 +17,16 @@
             dock.append(frame);
             document.body.append(dock);
         } else if (hash) frame.contentWindow.postMessage({ bastionAi: hash }, location.origin);
-        document.body.classList.add('ai-docked'); dock.hidden = false; opener.setAttribute('aria-expanded', 'true');
+        document.body.classList.add('ai-docked');
+        if (dock.hidden) { dock.hidden = false; if (!hash) frame.contentWindow.bastionAiBack?.(); }
+        opener.setAttribute('aria-expanded', 'true');
         store(localStorage, Open, '1');
     }
     function hide() {
         document.body.classList.remove('ai-docked'); if (dock) dock.hidden = true;
         opener.setAttribute('aria-expanded', 'false'); store(localStorage, Open, null);
+        // Läuft dort noch eine Antwort, fragt die Seite ab jetzt oft genug nach.
+        window.bastionAiNews?.();
     }
     window.bastionAiDock = hash => hash === null ? hide() : show(hash);
     /** Ist dieser Chat gerade neben der Seite zu sehen, braucht es keine Meldung. */

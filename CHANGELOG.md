@@ -3,6 +3,16 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.116.1] - 2026-12-30
+
+Agent-Version: 0.108.0 (unverändert).
+
+### Behoben
+- **KI-Chat, Zahl in der Seitenleiste:** Bist du auf einer anderen Seite, während die KI antwortet, erscheinen Zahl und Meldung jetzt wenige Sekunden nach der Antwort. Bisher dauerte es bis zu einer halben Minute, und jeder Seitenwechsel fing von vorn an.
+- **KI-Chat, offener Chat:** Siehst du die Antwort schon, verschwindet die Zahl von selbst, ohne Klick in der Liste. Die Meldung „Die Antwort der KI ist fertig“ kommt dann auch nicht mehr.
+- **KI-Chat an der Seite:** Ist er zugeklappt, gilt eine neue Antwort als ungelesen und wird gemeldet.
+- **KI-Chat auf zwei Geräten:** Kommst du zu einem offenen Chat zurück, in dem du woanders weitergeschrieben hast, lädt er die neuen Nachrichten.
+
 ## [0.116.0] - 2026-12-30
 
 Agent-Version: 0.108.0 (unverändert).

@@ -217,7 +217,10 @@
                     if (lost) { failedBack?.(); wrong('Die Verbindung zu Bastion ist abgerissen.'); }
                     flow.querySelector(':scope > .ai-wait')?.remove();
                     for (const row of steps.values()) row.classList.remove('busy');
-                    busy(false); seen(); chats(); spent();
+                    busy(false); spent();
+                    missed = !visible();
+                    // Erst gelesen, dann die Liste: Sonst holt sie noch die alte Zahl.
+                    seen().then(chats);
                 }
             }
         }
@@ -231,9 +234,29 @@
     }
     const decide = (message, yes) => { if (!running) follow(signal => post(`/chats/${chat}/decide`, { message, yes }, signal)); };
     /** Gesehen ist eine Antwort erst, wenn die Seite wirklich zu sehen ist. */
-    const seen = () => { if (chat && info?.mine && !document.hidden) post(`/chats/${chat}/seen`).then(() => { window.bastionAiNews?.(); tell({ bastionAi: 'news' }); }).catch(() => { }); };
-    document.addEventListener('visibilitychange', () => { if (!running) seen(); });
-    window.bastionAiOpen = id => id === chat && !document.hidden;
+    async function seen() {
+        if (!chat || !info?.mine || !visible()) return;
+        try { await post(`/chats/${chat}/seen`); } catch { return; }
+        window.bastionAiNews?.(); tell({ bastionAi: 'news' });
+    }
+    /** Der Chat an der Seite lebt weiter, wenn man ihn schließt. Zu sehen ist er dann nicht. */
+    const visible = () => !document.hidden && !(Side && window.frameElement?.parentElement?.hidden);
+    let missed = false;
+    /** Wieder zu sehen: Was hier schon steht, ist jetzt gelesen. Kam die Antwort über ein anderes Gerät, wird sie erst geholt. */
+    async function back() {
+        if (running || !visible()) return;
+        if (!missed) {
+            await chats();
+            const now = rows.find(c => c.id === chat);
+            if (now?.mine && (now.unread || now.running) && !running && !redo) load(chat, null, true);
+            return;
+        }
+        missed = false;
+        await seen(); chats();
+    }
+    document.addEventListener('visibilitychange', back);
+    window.bastionAiBack = back;
+    window.bastionAiOpen = id => id === chat && visible();
 
     // ---- Schreiben ----
     const chosen = () => { const [provider, ...name] = model.value.split('|'); return { provider, model: name.join('|') }; };
@@ -470,11 +493,11 @@
         choose(c.provider + '|' + c.model);
         headline();
         side.classList.remove('open');
-        chats();
+        missed = !visible();
+        if (c.running) chats(); else seen().then(chats);
         const spot = jump && has(jump);
         if (spot) { spot.scrollIntoView({ block: 'center' }); spot.classList.add('ai-spot'); setTimeout(() => spot.classList.remove('ai-spot'), 2500); } else down();
         if (c.running) follow(signal => fetch(`/api/ai/chats/${id}/live?after=${c.messages.at(-1)?.id ?? 0}`, { cache: 'no-store', signal }));
-        else seen();
     }
     $('fresh').addEventListener('click', () => { topic = null; fresh(); });
     $('menu').addEventListener('click', () => side.classList.toggle('open'));

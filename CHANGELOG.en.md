@@ -3,6 +3,16 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.116.1] - 2026-12-30
+
+Agent version: 0.108.0 (unchanged).
+
+### Fixed
+- **AI chat, number in the sidebar:** if you are on another page while the AI is answering, the number and the message now appear a few seconds after the answer. Before, it took up to half a minute, and every page change started over.
+- **AI chat, open chat:** if you can already see the answer, the number disappears by itself, without a click in the list. “The AI's answer is ready” no longer appears then either.
+- **AI chat at the side:** while it is closed, a new answer counts as unread and is announced.
+- **AI chat on two devices:** when you return to an open chat that you continued elsewhere, it loads the new messages.
+
 ## [0.116.0] - 2026-12-30
 
 Agent version: 0.108.0 (unchanged).
