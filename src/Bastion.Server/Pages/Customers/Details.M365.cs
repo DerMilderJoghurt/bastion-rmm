@@ -24,7 +24,7 @@ public sealed partial class DetailsModel
         if (customer is null) return denied!;
         var (now, rows) = (DateTimeOffset.UtcNow, new List<object>());
         foreach (var t in await db.M365Tenants.AsNoTracking().Where(t => t.CustomerId == id).OrderBy(t => t.Name).ThenBy(t => t.Id).ToListAsync(ct))
-            rows.Add(new { tenant = M365Views.Head(t, Clouds.Reading(t.Id), Demo), tiles = await M365Views.TilesAsync(db, t.Id, now, ct) });
+            rows.Add(new { tenant = M365Views.Head(t, Clouds.Reading(t.Id), Demo), tiles = await M365Views.TilesAsync(db, t, now, ct) });
         return new JsonResult(new { ok = true, rows }, Texts.Web);
     }
 
@@ -48,9 +48,12 @@ public sealed partial class DetailsModel
     }
 
     /// <param name="tenant">Dieses erneuern, leer = ein weiteres verbinden.</param>
-    public Task<IActionResult> OnPostM365ConnectAsync(Guid id, Guid? tenant, bool exchange, CancellationToken ct) => LinkAsync(id, async (user, _) =>
+    /// <param name="manage">Auch die Rechte zum Ändern geben.</param>
+    /// <param name="names">In den Berichten Namen statt Platzhalter zeigen.</param>
+    /// <param name="keys">Auch das Recht, BitLocker-Schlüssel abzurufen.</param>
+    public Task<IActionResult> OnPostM365ConnectAsync(Guid id, Guid? tenant, bool exchange, bool manage, bool names, bool keys, CancellationToken ct) => LinkAsync(id, async (user, _) =>
     {
-        var (code, address, until) = await Clouds.StartAsync(user, id, tenant, exchange, ct);
+        var (code, address, until) = await Clouds.StartAsync(user, id, tenant, exchange, manage, names, keys, ct);
         return new JsonResult(new { ok = true, code = new Patching.IndexModel.Raw(code), address, until = until.ToUnixTimeMilliseconds() });
     }, ct);
 
@@ -61,12 +64,14 @@ public sealed partial class DetailsModel
 
     /// <summary>Mit einer von Hand angelegten Anwendung verbinden oder erneuern.</summary>
     /// <param name="until">Bis wann das Geheimnis gilt, zum Beispiel 2027-12-31.</param>
-    public Task<IActionResult> OnPostM365ByHandAsync(Guid id, Guid? tenant, string? directory, string? app, string? secret, DateOnly? until, bool exchange, CancellationToken ct) => LinkAsync(id, async (_, _) =>
-        await DoneAsync(await Clouds.ByHandAsync(db, id, tenant, directory, app, secret, until, exchange, User.Identity?.Name ?? "", ct)), ct);
+    /// <param name="manage">Die Anwendung hat auch die Rechte zum Ändern, und Bastion darf sie benutzen.</param>
+    /// <param name="keys">Die Anwendung darf auch BitLocker-Schlüssel abrufen.</param>
+    public Task<IActionResult> OnPostM365ByHandAsync(Guid id, Guid? tenant, string? directory, string? app, string? secret, DateOnly? until, bool exchange, bool manage, bool keys, CancellationToken ct) => LinkAsync(id, async (_, _) =>
+        await DoneAsync(await Clouds.ByHandAsync(db, id, tenant, directory, app, secret, until, exchange, manage, keys, User.Identity?.Name ?? "", ct)), ct);
 
     private async Task<IActionResult> DoneAsync(M365Tenants.Connected done)
     {
-        await audit.WriteAsync(done.New ? "m365.connect" : "m365.renew", done.Tenant, done.Account.Length > 0 ? $"Angemeldet war {done.Account}" : "Von Hand", CancellationToken.None);
+        await audit.WriteAsync(done.New ? "m365.connect" : "m365.renew", done.Tenant, (done.Account.Length > 0 ? $"Angemeldet war {done.Account}" : "Von Hand") + (done.Tenant.Manage ? ", mit Verwalten" : "") + (done.Tenant.Keys ? ", mit BitLocker-Schlüsseln" : ""), CancellationToken.None);
         return new JsonResult(new { ok = true, waiting = false, message = done.New ? "Verbunden. Bastion liest jetzt alles ein." : "Neu verbunden. Bastion liest jetzt alles ein.", id = done.Tenant.Id, account = new Patching.IndexModel.Raw(done.Account), note = done.Note });
     }
 
@@ -85,6 +90,23 @@ public sealed partial class DetailsModel
         await db.SaveChangesAsync(ct);
         if (changes.Count > 0) await audit.WriteAsync("m365.update", t, string.Join(", ", changes), ct);
         return Said(true, "Gespeichert.");
+    }
+
+    /// <summary>Verwalten ein- oder ausschalten. Aus wirkt sofort, die Rechte bei Microsoft gehen beim nächsten Verbinden weg.</summary>
+    /// <param name="on">true = Bastion darf hier etwas ändern.</param>
+    public async Task<IActionResult> OnPostM365ManageAsync(Guid id, Guid tenant, bool on, CancellationToken ct)
+    {
+        var (t, denied) = await CloudAsync(id, tenant, Permissions.M365Connect, ct);
+        if (t is null) return denied!;
+        if (Demo) return Said(false, DemoMode.Refused);
+        if (on && !t.Granted) return Said(false, "Die Anwendung hat bei Microsoft noch keine Rechte zum Ändern. Verbinde dieses Microsoft 365 neu und wähle dabei „Verwalten“.");
+        if (t.Manage != on)
+        {
+            t.Manage = on;
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync(on ? "m365.manage.on" : "m365.manage.off", t, t.Domain, ct);
+        }
+        return Said(true, on ? "Verwalten ist eingeschaltet." : "Verwalten ist aus. Bastion liest hier nur noch.");
     }
 
     public async Task<IActionResult> OnPostM365ReadAsync(Guid id, Guid tenant, CancellationToken ct)

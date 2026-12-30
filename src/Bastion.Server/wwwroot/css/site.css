@@ -6863,6 +6863,7 @@ div.ow-args:focus-within { border-color: var(--brand); box-shadow: 0 0 0 3px var
 .sv-table .host-link { color: var(--brand-hi); text-decoration: none; }
 .sv-table .host-link:hover { text-decoration: underline; }
 .sv-percent { display: inline-flex; align-items: center; gap: 9px; font-variant-numeric: tabular-nums; }
+.sv-percent > span:last-child { white-space: nowrap; }
 .sv-meter { width: 84px; height: 7px; flex: none; border-radius: 9px; background: var(--line); overflow: hidden; }
 .sv-meter i { display: block; height: 100%; border-radius: 9px; background: var(--brand); }
 .sv-meter.warn i { background: var(--warn); }
@@ -8354,6 +8355,62 @@ dialog.nt-dialog { width: min(940px, calc(100vw - 32px)); max-width: none; }
 .m3-help .cm-steps { margin-top: 12px; }
 .m3-help .button { margin-top: 8px; }
 .m3-rights { display: block; max-height: 150px; margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: var(--elevated); font-size: 12px; line-height: 1.6; overflow: auto; white-space: pre; }
+/* Vergleich und Verwalten (ab 0.116.0) */
+.m3-num { color: inherit; text-decoration: none; }
+.m3-num:hover { color: var(--brand-hi); text-decoration: underline; }
+.m3-num.warn { color: var(--warn); font-weight: 600; }
+.m3-num.bad { color: var(--bad); font-weight: 600; }
+.m3-modes { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.m3-modes [aria-pressed="true"] { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-hi); }
+.m3-side { display: grid; gap: 8px; margin-bottom: 12px; }
+.m3-side .dev-search { width: 100%; max-width: none; }
+.m3-choose { max-height: 260px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; overflow: auto; }
+.m3-choose > p { margin: 10px; }
+.m3-line { display: flex; align-items: center; gap: 10px; margin: 0; padding: 7px 10px; border-radius: 7px; cursor: pointer; }
+.m3-line[hidden], .m3-manage [hidden], .m3-side[hidden] { display: none; }
+.m3-line:hover { background: var(--elevated); }
+.m3-line > span { display: flex; flex: 1; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; min-width: 0; overflow-wrap: anywhere; }
+.m3-line small { margin-left: auto; }
+.m3-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 14px; }
+.m3-trace .m3-two { row-gap: 12px; margin-bottom: 14px; }
+.m3-login { display: flex; align-items: center; gap: 8px; }
+.m3-login > input { flex: 1 1 50%; min-width: 0; }
+.m3-login > :last-child { flex: 1 1 50%; min-width: 0; }
+.m3-land { max-width: 90px; text-transform: uppercase; }
+.m3-block { margin: 16px 0 0; padding-top: 14px; border-top: 1px solid var(--line); }
+.m3-block h3 { margin: 0 0 10px; font-size: 14.5px; }
+.m3-steps { display: grid; gap: 10px; margin: 12px 0 0; padding: 0; list-style: none; }
+.m3-steps li { display: flex; gap: 10px; align-items: flex-start; }
+.m3-chip { color: inherit; text-decoration: none; }
+.m3-chip:hover { color: var(--brand-hi); }
+.m3-chip[hidden] { display: none; }
+.m3-target { padding: 0 18px 18px; gap: 14px; }
+.m3-target strong { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; }
+.m3-target .bad .m3-sign { color: var(--warn); }
+.m3-target .off { opacity: .65; }
+.m3-inner { margin: 0 0 12px; padding: 12px 14px 0; border: 1px solid var(--line); border-radius: 10px; }
+.m3-inner[hidden] { display: none; }
+.m3-seen { flex-wrap: wrap; justify-content: flex-start; gap: 2px 10px; }
+.m3-rule > span > span { display: block; }
+.m3-line .m3-rule small, .m3-rule small { margin-left: 0; }
+.m3-trace { padding: 0 18px 4px; }
+.m3-trace > p { margin: 0 0 14px; }
+.m3-trace .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-size: 13px; color: var(--muted); }
+.m3-trace .field input { width: 100%; box-sizing: border-box; font: inherit; font-size: 13.5px; color: var(--ink); background: var(--app); border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; height: 34px; }
+.m3-trace .field input:focus { outline: none; border-color: var(--brand); }
+.m3-steps li > div { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.m3-sign { flex: none; color: var(--muted); }
+.m3-sign svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.m3-steps .ok .m3-sign { color: var(--ok); }
+.m3-steps .failed .m3-sign, .m3-bad { color: var(--bad); }
+.m3-steps .open, .m3-steps .skipped { color: var(--muted); }
+.m3-pass { margin-top: 16px; }
+.m3-pass dd { display: flex; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+.m3-rows { margin-bottom: 14px; }
+.m3-row { display: flex; align-items: center; gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.m3-row > div { display: grid; flex: 1; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.m3 .ad-card > header > .check { margin: 0; }
+.m3-facts > .button { margin-top: 14px; }
 @media (max-width: 640px) {
     .m3-tiles { grid-template-columns: 1fr 1fr; gap: 8px; }
     .card.m3-tile { padding: 10px 12px; }

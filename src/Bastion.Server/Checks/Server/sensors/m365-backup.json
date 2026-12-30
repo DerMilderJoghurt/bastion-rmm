@@ -1,0 +1,77 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "m365-backup",
+  "name": "Postfächer ohne Backup",
+  "version": "1.0.0",
+  "minServer": "0.116.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Microsoft 365",
+  "description": "Postfächer, für die Bastion kein Backup erkennt. Sicher erkennt es nur Microsoft 365 Backup. Von anderen Programmen sieht es, dass sie verbunden sind.",
+  "icon": "M4 6c0-2 16-2 16 0v12c0 2-16 2-16 0zM4 6c0 2 16 2 16 0M12 11v6M9 14l3 3 3-3",
+  "tags": [],
+  "intervalSeconds": 3600,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": false,
+  "fields": [],
+  "values": [
+    {
+      "key": "count",
+      "label": "Ohne Backup",
+      "decimals": 0
+    },
+    {
+      "key": "boxes",
+      "label": "Postfächer",
+      "decimals": 0
+    }
+  ],
+  "limits": [],
+  "view": {
+    "title": "Postfächer ohne Backup",
+    "main": "count",
+    "lines": [
+      {
+        "value": "count",
+        "label": "Ohne Backup"
+      },
+      {
+        "value": "boxes",
+        "label": "Postfächer"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Ohne Backup",
+        "value": "count",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Microsoft 365": "Microsoft 365",
+      "Anzahl": "Count",
+      "Tage": "days",
+      "Neu": "New",
+      "{0} und {1} weitere": "{0} and {1} more",
+      "Microsoft hat das Recht {0} noch nicht freigeschaltet. Direkt nach dem Verbinden dauert das ein paar Minuten, sonst verbinde neu.": "Microsoft has not enabled the permission {0} yet. Right after connecting this takes a few minutes, otherwise connect again.",
+      "Dieser Bereich ist noch nicht gelesen.": "This area has not been read yet.",
+      "Dieser Sensor gehört zu einem Microsoft 365 und nicht zu einem Gerät.": "This sensor belongs to a Microsoft 365 and not to a device.",
+      "Postfächer ohne Backup": "Mailboxes without backup",
+      "Postfächer, für die Bastion kein Backup erkennt. Sicher erkennt es nur Microsoft 365 Backup. Von anderen Programmen sieht es, dass sie verbunden sind.": "Mailboxes for which Bastion finds no backup. It only recognizes Microsoft 365 Backup for certain. For other programs it sees that they are connected.",
+      "Ohne Backup": "Without backup",
+      "Postfächer": "Mailboxes",
+      "Microsoft nennt noch keine Postfächer.": "Microsoft does not list any mailboxes yet.",
+      "Backup laut Eintrag: {0}": "Backup according to entry: {0}",
+      "Ein Backup-Programm ist verbunden: {0}. Welche Postfächer es sichert, verrät es nicht.": "A backup program is connected: {0}. It does not reveal which mailboxes it backs up.",
+      "Microsoft 365 Backup sichert alle Postfächer": "Microsoft 365 Backup covers all mailboxes",
+      "Bastion findet kein Backup für die Postfächer": "Bastion finds no backup for the mailboxes",
+      "1 Postfach ohne Backup": "1 mailbox without backup",
+      "{0} Postfächer ohne Backup": "{0} mailboxes without backup"
+    }
+  }
+}

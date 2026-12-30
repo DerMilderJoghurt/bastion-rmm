@@ -13,8 +13,13 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Workflows;
 
 /// <summary>Gerät eines Laufs, mit oder ohne Agent.</summary>
-public sealed record WorkflowDevice(Guid Id, bool Network, string Name, Guid? SiteId, string Site, Guid? CustomerId, string Customer)
+/// <param name="Cloud">Kein Gerät, sondern ein Microsoft 365, dessen Check einen Alarm gemeldet hat.</param>
+public sealed record WorkflowDevice(Guid Id, bool Network, string Name, Guid? SiteId, string Site, Guid? CustomerId, string Customer, bool Cloud = false)
 {
+    /// <summary>Seite in Bastion.</summary>
+    public string Link => $"{(Cloud ? "/m365/" : Network ? "/network-devices/" : "/devices/")}{Id}";
+    /// <summary>Darf ihn der Benutzer sehen?</summary>
+    public bool Seen(EffectiveAccess access) => access.Has(Cloud ? Permissions.M365View : Permissions.DevicesView, CustomerId);
     public string Place => string.Join(", ", new[] { Customer, Site }.Where(x => x.Length > 0));
 
     public static async Task<WorkflowDevice?> LoadAsync(BastionDbContext db, Guid id, CancellationToken ct) => (await LoadAsync(db, [id], ct)).GetValueOrDefault(id);
@@ -24,8 +29,10 @@ public sealed record WorkflowDevice(Guid Id, bool Network, string Name, Guid? Si
         if (ids.Count == 0) return [];
         var own = await db.Agents.AsNoTracking().Where(a => ids.Contains(a.Id) && a.RemovalRequestedUtc == null).Select(a => new { a.Id, a.Hostname, a.SiteId, Site = a.Site!.Name, Customer = (Guid?)a.Site.CustomerId, CustomerName = a.Site.Customer!.Name }).ToListAsync(ct);
         var other = own.Count == ids.Count ? [] : await db.NetworkDevices.AsNoTracking().Where(d => ids.Contains(d.Id)).Select(d => new { d.Id, d.Name, d.SiteId, Site = d.Site!.Name, d.CustomerId, CustomerName = d.Customer!.Name }).ToListAsync(ct);
+        var clouds = own.Count + other.Count == ids.Count ? [] : await db.M365Tenants.AsNoTracking().Where(t => ids.Contains(t.Id)).Select(t => new { t.Id, t.Name, t.CustomerId, CustomerName = t.Customer!.Name }).ToListAsync(ct);
         return own.Select(a => new WorkflowDevice(a.Id, false, a.Hostname, a.SiteId, a.Site ?? "", a.Customer, a.CustomerName ?? ""))
-            .Concat(other.Select(d => new WorkflowDevice(d.Id, true, d.Name, d.SiteId, d.Site ?? "", d.CustomerId, d.CustomerName ?? ""))).ToDictionary(d => d.Id);
+            .Concat(other.Select(d => new WorkflowDevice(d.Id, true, d.Name, d.SiteId, d.Site ?? "", d.CustomerId, d.CustomerName ?? "")))
+            .Concat(clouds.Select(t => new WorkflowDevice(t.Id, false, t.Name, null, "", t.CustomerId, t.CustomerName ?? "", true))).ToDictionary(d => d.Id);
     }
 }
 

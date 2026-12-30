@@ -412,7 +412,7 @@ public sealed class WorkflowEngine(IServiceScopeFactory scopes, WorkflowSettings
             var data = new WorkflowData { Trigger = t.Values?.ToDictionary() ?? [], Alarms = [.. t.Alarms ?? []], Group = t.Group, Input = input?.ToDictionary() ?? [], Secret = secrets?.ToDictionary() ?? [], Variables = d.Variables.ToDictionary(v => v.Name, v => device?.CustomerId is { } c && v.Customers.TryGetValue(c, out var own) ? own : v.Value) };
             var run = new WorkflowRunEntity
             {
-                Id = Guid.NewGuid(), WorkflowId = w.Id, Name = w.Name, Number = w.Number, DeviceId = device?.Id, Network = device?.Network == true, Device = device?.Name ?? "", Place = device?.Place ?? "", CustomerId = device?.CustomerId ?? t.Customer, Trigger = t.Trigger, Reason = WorkflowText.Clip(t.Reason, 500), By = by,
+                Id = Guid.NewGuid(), WorkflowId = w.Id, Name = w.Name, Number = w.Number, DeviceId = device?.Id, Network = device?.Network == true, Cloud = device?.Cloud == true, Device = device?.Name ?? "", Place = device?.Place ?? "", CustomerId = device?.CustomerId ?? t.Customer, Trigger = t.Trigger, Reason = WorkflowText.Clip(t.Reason, 500), By = by,
                 OwnerId = owner ?? w.OwnerId, Branch = hit ? "then" : "else", PlanJson = nothing ? "[]" : hit ? then : other, DataJson = data.Json(), ParentId = parent, BatchId = batch, Chain = [.. t.Chain ?? []], StartedUtc = now,
             };
             if (nothing) (run.State, run.Branch, run.FinishedUtc, run.Message) = (WorkflowRunEntity.Nothing, "", now, open ? "Zu den Bedingungen fehlen noch Daten vom Gerät. Deshalb lief auch „Sonst“ nicht." : "Die Bedingungen treffen nicht zu.");
@@ -559,15 +559,19 @@ public sealed class WorkflowMatcher
     public IEnumerable<DeviceFacts> Devices => _facts.Values;
 
     public static Task<WorkflowMatcher> LoadAsync(BastionDbContext db, IReadOnlyList<FilterNode> filters, IReadOnlyCollection<Guid> agents, IReadOnlyCollection<Guid> networks, CancellationToken ct)
-        => LoadAsync(db, filters, db.Agents.Where(a => agents.Contains(a.Id)), networks.Count > 0 ? db.NetworkDevices.Where(d => networks.Contains(d.Id)) : null, ct);
+        => LoadAsync(db, filters, db.Agents.Where(a => agents.Contains(a.Id)), networks.Count > 0 ? db.NetworkDevices.Where(d => networks.Contains(d.Id)) : null, ct, agents);
 
-    public static async Task<WorkflowMatcher> LoadAsync(BastionDbContext db, IReadOnlyList<FilterNode> filters, IQueryable<AgentEntity> agents, IQueryable<NetworkDeviceEntity>? networks, CancellationToken ct)
+    public static async Task<WorkflowMatcher> LoadAsync(BastionDbContext db, IReadOnlyList<FilterNode> filters, IQueryable<AgentEntity> agents, IQueryable<NetworkDeviceEntity>? networks, CancellationToken ct, IReadOnlyCollection<Guid>? clouds = null)
     {
         var rows = await db.AssignmentRules.AsNoTracking().ToListAsync(ct);
         var fields = AssignmentLoader.UsedFields(rows);
         fields.UnionWith(filters.SelectMany(f => f.Descendants()).Select(n => n.Field).OfType<string>());
         var facts = await AssignmentLoader.DevicesAsync(db, agents, fields, ct);
         if (networks is not null) facts.AddRange(await AssignmentLoader.NetworkAsync(db, networks, fields, ct));
+        // Von einem Microsoft 365 kennen Bedingungen den Namen und den Kunden, alles andere trifft nicht zu.
+        if (clouds is { Count: > 0 })
+            facts.AddRange((await db.M365Tenants.AsNoTracking().Include(t => t.Customer).Where(t => clouds.Contains(t.Id)).ToListAsync(ct)).Select(t =>
+                new DeviceFacts(t.Id, t.Name, [], "", null, null, null, [], t.CustomerId, t.Customer?.Name, null, null, [], [], CustomerNumber: t.Customer?.Number, CustomerTags: t.Customer?.Tags)));
         var rules = rows.ToDictionary(r => r.Id, RuleDefinition.From);
         var own = filters.Distinct().ToDictionary(f => f, f => new RuleDefinition(Guid.NewGuid(), "", true, new HashSet<Guid>(), new HashSet<Guid>(), f, SkipGlobals: true));
         foreach (var rule in own.Values) rules[rule.Id] = rule;

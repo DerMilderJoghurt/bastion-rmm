@@ -149,6 +149,8 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<PackageMappingEntity> PackageMappings => Set<PackageMappingEntity>();
     public DbSet<M365TenantEntity> M365Tenants => Set<M365TenantEntity>();
     public DbSet<M365AreaEntity> M365Areas => Set<M365AreaEntity>();
+    public DbSet<M365RunEntity> M365Runs => Set<M365RunEntity>();
+    public DbSet<M365TemplateEntity> M365Templates => Set<M365TemplateEntity>();
     public DbSet<AgentSnapshotEntity> AgentSnapshots => Set<AgentSnapshotEntity>();
     public DbSet<PermissionGrantEntity> PermissionGrants => Set<PermissionGrantEntity>();
     public DbSet<PasskeyEntity> Passkeys => Set<PasskeyEntity>();
@@ -648,6 +650,9 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Service).HasMaxLength(64);
             e.Property(x => x.CreatedBy).HasMaxLength(64);
             e.Property(x => x.ConnectedAs).HasMaxLength(255);
+            e.Property(x => x.EmergencyJson).HasColumnType("jsonb").HasDefaultValue("[]").IsRequired();
+            e.Property(x => x.TargetJson).HasColumnType("jsonb").HasDefaultValue("{}").IsRequired();
+            e.Property(x => x.BackupNote).HasMaxLength(200).HasDefaultValue("").IsRequired();
             e.Property(x => x.Error).HasMaxLength(1000);
             e.HasOne(x => x.Customer).WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
         });
@@ -657,7 +662,30 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.HasKey(x => new { x.TenantId, x.Kind });
             e.Property(x => x.Kind).HasMaxLength(32);
             e.Property(x => x.DataJson).HasColumnType("jsonb").IsRequired();
+            e.Property(x => x.SummaryJson).HasColumnType("jsonb");
             e.Property(x => x.Problem).HasMaxLength(1000);
+            e.HasOne<M365TenantEntity>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<M365RunEntity>(e =>
+        {
+            e.ToTable("m365_runs");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.TenantId, x.StartedUtc });
+            e.Property(x => x.Kind).HasMaxLength(40);
+            e.Property(x => x.Subject).HasMaxLength(300);
+            e.Property(x => x.State).HasMaxLength(20);
+            e.Property(x => x.By).HasMaxLength(64);
+            e.Property(x => x.StepsJson).HasColumnType("jsonb").IsRequired();
+            e.HasOne<M365TenantEntity>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<M365TemplateEntity>(e =>
+        {
+            e.ToTable("m365_templates");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.TenantId);
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.UpdatedBy).HasMaxLength(64);
+            e.Property(x => x.DataJson).HasColumnType("jsonb").IsRequired();
             e.HasOne<M365TenantEntity>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<AgentSnapshotEntity>(e =>

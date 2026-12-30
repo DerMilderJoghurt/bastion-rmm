@@ -52,8 +52,9 @@
             new("Activity Feed", "/audit", "M3 12h4l3-8 4 16 3-8h4", ActiveAny("/audit"), Global(Bastion.Server.Users.Permissions.AuditView)),
         ]),
         new NavGroup("fleet", "Kunden & Geräte", "M4 20V8l6-4 6 4v12M16 11h4v9M4 20h16", [
-            new("Kunden", "/customers", "M4 20V8l6-4 6 4v12M16 11h4v9M4 20h16M8 10h4M8 14h4", ActiveAny("/customers", "/sites/", "/m365/"), Has(Bastion.Server.Users.Permissions.CustomersView)),
+            new("Kunden", "/customers", "M4 20V8l6-4 6 4v12M16 11h4v9M4 20h16M8 10h4M8 14h4", ActiveAny("/customers", "/sites/"), Has(Bastion.Server.Users.Permissions.CustomersView)),
             new("Geräte", "/devices", "M3 4h18v12H3zM8 20h8M12 16v4", ActiveAny("/devices"), devices),
+            new("Microsoft 365", "/m365", "M7 18a4.5 4.5 0 0 1-.5-9A6 6 0 0 1 18 9.5a4.3 4.3 0 0 1-.5 8.5z", ActiveAny("/m365"), Has(Bastion.Server.Users.Permissions.M365View)),
             new("Wartungen", "/maintenance-windows", "M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z", ActiveAny("/maintenance-windows"), Has(Bastion.Server.Users.Permissions.DevicesViewMaintenance)),
             new("Chat", "/chat", "M4 5h16v11H9l-5 4zM8 9h8M8 12.5h5", ActiveAny("/chat"), Has(Bastion.Server.Users.Permissions.ChatView), Unread: true),
             new("Inventar", "/infrastructure", "M4 5h16v5H4zM4 14h16v5H4zM8 7.5h.01M8 16.5h.01", ActiveAny("/infrastructure"), Has(Bastion.Server.Users.Permissions.DevicesViewInventory)),

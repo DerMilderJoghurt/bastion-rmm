@@ -51,6 +51,7 @@
             const later = run => { w.d.close(); run(); };
             if (o.locked && can.unlock) top.append(tool(act('open', 'Entsperren', 'secondary small', () => later(() => ops.unlock([row])))));
             if (kind === 'user' && can.reset) top.append(tool(act('key', 'Kennwort …', 'secondary small', () => later(() => ops.password(row)))));
+            if (o.cloud) { const a = kit.link(`/m365/${o.cloud.tenant}?tab=users&item=${o.cloud.id}`, ''); a.className = 'button secondary small'; a.dataset.tip = o.cloud.name; a.append(icon(I.cloud), el('span', null, 'Microsoft 365')); top.append(a); }
             if (row.device) { const a = kit.link(`/devices/${row.device.id}`, ''); a.className = 'button secondary small'; a.append(icon(I.pc), el('span', null, 'Gerät öffnen')); top.append(a); }
             function tool(b) { if (!online) { b.disabled = true; b.dataset.tip = 'Dafür muss der Domänencontroller online sein'; } return b; }
             const nav = el('nav', 'tabs ad-pt'), panes = {}, made = {};

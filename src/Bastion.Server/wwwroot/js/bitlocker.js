@@ -34,10 +34,10 @@
     function fact(name, value) { const d = el('div'); d.append(el('dt', null, name), typeof value === 'string' ? el('dd', null, value) : value); return d; }
 
     // ---- Schlüssel ----
-    function keyLine(v) {
+    function keyLine(v, from = { handler: 'BitLockerKey', values: {}, seen: 'Zuletzt gemeldet' }) {
         const box = el('div', 'bl-keybox'), facts = el('dl', 'bl-facts'), id = el('dd');
         id.append(el('code', null, v.keyId));
-        facts.append(fact('Schlüssel-ID', id), fact('Zuletzt gemeldet', date(v.seen)));
+        facts.append(fact('Schlüssel-ID', id), v.seen ? fact(from.seen, date(v.seen)) : '');
         const line = el('div', 'bl-key'), text = el('code', 'bl-secret', Dots);
         const eye = el('button', 'icon-button'), copy = el('button', 'icon-button');
         eye.type = copy.type = 'button'; eye.innerHTML = ico(I.eye); copy.innerHTML = ico(I.copy);
@@ -49,7 +49,7 @@
             if (text.dataset.shown) { hide(); return; }
             eye.disabled = true;
             try {
-                const { key } = await post('BitLockerKey', { key: v.id, copy: 'false' });
+                const { key } = await post(from.handler, { ...from.values, key: v.id, copy: 'false' });
                 if (!dialog.open || !text.isConnected) return;
                 text.textContent = key; text.dataset.shown = '1'; eye.innerHTML = ico(I.off); label(eye, 'Schlüssel verbergen');
                 hideTimer = setTimeout(hide, 60000); // nach einer Minute wieder verdecken, zum Abtippen reicht das
@@ -58,11 +58,23 @@
         copy.addEventListener('click', async () => {
             if (!navigator.clipboard) { toast('Kopieren geht nur über HTTPS.', 'error'); return; }
             copy.disabled = true;
-            try { await navigator.clipboard.writeText((await post('BitLockerKey', { key: v.id, copy: 'true' })).key); toast('Schlüssel kopiert.', 'ok'); }
+            try { await navigator.clipboard.writeText((await post(from.handler, { ...from.values, key: v.id, copy: 'true' })).key); toast('Schlüssel kopiert.', 'ok'); }
             catch (e) { toast(e.name === 'NotAllowedError' ? 'Der Browser hat das Kopieren nicht erlaubt.' : e.message, 'error'); } finally { copy.disabled = false; }
         });
         line.append(text, eye, copy); box.append(facts, line);
         return box;
+    }
+    /** Schlüssel, die nur in Entra liegen. Gefragt wird Microsoft erst nach einem Klick, denn auch dort steht jeder Abruf im Protokoll. */
+    function entra() {
+        const d = el('details', 'bl-old'), box = el('div'); d.dataset.part = 'entra'; d.append(el('summary', null, 'Schlüssel aus Microsoft 365'), box); let asked = false;
+        const Kinds = { operatingSystemVolume: 'Windows-Laufwerk', fixedDataVolume: 'Datenlaufwerk', removableDataVolume: 'Wechseldatenträger' };
+        d.addEventListener('toggle', async () => {
+            if (!d.open || asked) return; asked = true; box.replaceChildren(el('p', 'muted', 'Wird geladen …'));
+            let r; try { r = await json('BitLockerEntra'); } catch { r = { ok: false, message: 'Microsoft hat nicht geantwortet.' }; }
+            if (!r.ok) { asked = false; box.replaceChildren(el('p', 'notice', r.message)); return; }
+            box.replaceChildren(...r.keys.length ? r.keys.map(k => { const s = el('section', 'bl-volume'), head = el('div', 'bl-head'); head.append(el('strong', null, Kinds[k.volume] ?? 'Laufwerk'), el('span', 'badge outline', 'Aus Entra')); s.append(head, keyLine({ id: k.id, keyId: k.id, seen: k.at }, { handler: 'BitLockerEntraKey', values: { tenant: k.tenant }, seen: 'Hinterlegt am' })); return s; }) : [el('p', 'muted', 'In Entra liegt zu diesem Gerät kein Schlüssel.')]);
+        });
+        return d;
     }
     const oldKey = v => {
         const box = el('section', 'bl-volume'), head = el('div', 'bl-head');
@@ -268,9 +280,10 @@
             c.show(c.live);
         }
         const opened = [...list.querySelectorAll('.bl-old[open]')].map(d => d.dataset.part);
-        list.querySelectorAll('.bl-old').forEach(d => d.remove());
+        const cloud = list.querySelector('[data-part=entra]'); list.querySelectorAll('.bl-old').forEach(d => d.remove());
         const old = can.keys ? data.volumes.filter(v => !v.current && v.hasKey) : [];
         if (old.length) { const d = el('details', 'bl-old'); d.dataset.part = 'keys'; d.open = opened.includes('keys'); d.append(el('summary', null, `Frühere Schlüssel (${old.length})`), ...old.map(oldKey)); list.append(d); }
+        if (can.keys && data.entra) list.append(cloud ?? entra());
         if (data.history.length) { const d = el('details', 'bl-old'); d.dataset.part = 'history'; d.open = opened.includes('history'); d.append(el('summary', null, `Verlauf (${data.history.length})`), history(data.history)); list.append(d); }
         return data;
     }
@@ -288,7 +301,7 @@
             say(r.drives.length ? '' : 'Windows meldet kein Laufwerk für BitLocker.', 'muted');
             for (const d of r.drives) cardOf(d.drive).show(d);
             for (const [drive, c] of cards) if (!r.drives.some(d => d.drive === drive)) c.show(null);
-            const old = list.querySelector('.bl-old'); if (old) list.append(old);
+            list.append(...list.querySelectorAll('.bl-old'));
         }
         if (r.ok && r.drives?.some(d => ['encrypting', 'decrypting'].includes(d.state))) timer = setTimeout(() => live(mine), Poll);
     }

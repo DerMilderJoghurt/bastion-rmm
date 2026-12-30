@@ -169,7 +169,7 @@ public sealed class WorkflowWatch(IServiceScopeFactory scopes, WorkflowEngine en
         foreach (var t in targets.DistinctBy(t => t.Device ?? Guid.Empty))
         {
             // Nur Geräte von Kunden, die der Besitzer sehen darf.
-            if (t.Device is { } id && (devices.GetValueOrDefault(id) is not { } device || !access.Has(Permissions.DevicesView, device.CustomerId) || recent.Contains(id))) continue;
+            if (t.Device is { } id && (devices.GetValueOrDefault(id) is not { } device || !device.Seen(access) || recent.Contains(id))) continue;
             if (t.Chain is { Count: > 0 } chain && (chain.Contains(w.Id) || chain.Count >= WorkflowEngine.MaxChain)) loops.Add(t); else list.Add(t);
         }
         var before = db.ChangeTracker.Entries<WorkflowRunEntity>().Count();
@@ -190,7 +190,7 @@ public sealed class WorkflowWatch(IServiceScopeFactory scopes, WorkflowEngine en
         }
         foreach (var t in loops)
             if (t.Device is { } id && !await db.WorkflowRuns.AnyAsync(r => r.WorkflowId == w.Id && r.DeviceId == id && r.State == WorkflowRunEntity.Nothing && r.StartedUtc > now.AddMinutes(-15), ct))
-                db.WorkflowRuns.Add(new() { Id = Guid.NewGuid(), WorkflowId = w.Id, Name = w.Name, Number = w.Number, OwnerId = w.OwnerId, DeviceId = id, Device = devices[id].Name, Place = devices[id].Place, CustomerId = devices[id].CustomerId, Trigger = t.Trigger, Reason = t.Reason, BatchId = Guid.NewGuid(), StartedUtc = now, FinishedUtc = now, State = WorkflowRunEntity.Nothing, Message = "Nicht gestartet, denn der Workflow hat das selbst ausgelöst (Schutz vor Endlosschleifen)." });
+                db.WorkflowRuns.Add(new() { Id = Guid.NewGuid(), WorkflowId = w.Id, Name = w.Name, Number = w.Number, OwnerId = w.OwnerId, DeviceId = id, Cloud = devices[id].Cloud, Device = devices[id].Name, Place = devices[id].Place, CustomerId = devices[id].CustomerId, Trigger = t.Trigger, Reason = t.Reason, BatchId = Guid.NewGuid(), StartedUtc = now, FinishedUtc = now, State = WorkflowRunEntity.Nothing, Message = "Nicht gestartet, denn der Workflow hat das selbst ausgelöst (Schutz vor Endlosschleifen)." });
         return runs.Count > 0;
     }
 
@@ -221,6 +221,7 @@ public sealed class WorkflowWatch(IServiceScopeFactory scopes, WorkflowEngine en
         string M(string key) => e.Marks.GetValueOrDefault(key) ?? "";
         bool Like() => W("name").Length == 0 || M("name").Contains(W("name"), StringComparison.OrdinalIgnoreCase);
         bool Is(string key) => W(key) is "" or "any" || W(key).Equals(M(key), StringComparison.OrdinalIgnoreCase);
+        if (t.Kind is WorkflowCatalog.Alarm or WorkflowCatalog.AlarmEnd or WorkflowCatalog.Check && W(WorkflowCatalog.Source) != "any" && (W(WorkflowCatalog.Source) == WorkflowCatalog.Cloud) != (M(WorkflowCatalog.Source) == WorkflowCatalog.Cloud)) return false;
         return t.Kind switch
         {
             WorkflowCatalog.Alarm => (W("level") != "critical" || M("level") == "critical") && Like(), WorkflowCatalog.Check => Is("to") && Like(),
@@ -247,17 +248,17 @@ public sealed class WorkflowWatch(IServiceScopeFactory scopes, WorkflowEngine en
             {
                 var end = kind == WorkflowCatalog.AlarmEnd;
                 var rows = await db.CheckAlarms.AsNoTracking().Where(a => a.CheckId != null && (end ? a.EndedUtc > from && a.EndedUtc <= to : a.StartedUtc > from && a.StartedUtc <= to)).OrderByDescending(a => a.Id).Take(MaxEvents)
-                    .Join(db.Checks, a => a.CheckId, c => c.Id, (a, c) => new { a.Id, a.CheckId, a.DeviceId, a.Status, At = end ? a.EndedUtc!.Value : a.StartedUtc, c.Name }).ToListAsync(ct);
+                    .Join(db.Checks, a => a.CheckId, c => c.Id, (a, c) => new { a.Id, a.CheckId, a.DeviceId, a.Status, At = end ? a.EndedUtc!.Value : a.StartedUtc, c.Name, Cloud = c.M365TenantId != null }).ToListAsync(ct);
                 var ids = rows.Select(r => r.CheckId).Distinct().ToList();
                 var said = rows.Count == 0 ? [] : await db.CheckStates.AsNoTracking().Where(s => ids.Contains(s.CheckId)).Select(s => new { s.CheckId, s.DeviceId, s.Message }).ToDictionaryAsync(s => (s.CheckId, s.DeviceId), s => s.Message, ct);
-                return [.. rows.Select(r => new WorkflowEvent(kind, r.DeviceId, r.At, $"{kind}:{r.Id}", end ? $"Alarm geschlossen: {r.Name}" : $"Alarm: {r.Name} ({Level(r.Status)})", Of(("level", r.Status >= 2 ? "critical" : "warning"), ("name", r.Name)),
+                return [.. rows.Select(r => new WorkflowEvent(kind, r.DeviceId, r.At, $"{kind}:{r.Id}", end ? $"Alarm geschlossen: {r.Name}" : $"Alarm: {r.Name} ({Level(r.Status)})", Of(("level", r.Status >= 2 ? "critical" : "warning"), ("name", r.Name), (WorkflowCatalog.Source, r.Cloud ? WorkflowCatalog.Cloud : null)),
                     Of(("Check", r.Name), ("Meldung", said.GetValueOrDefault((r.CheckId!.Value, r.DeviceId)) ?? ""), ("Status", Level(r.Status))), [$"{r.CheckId}:{r.DeviceId}"]))];
             }
             case WorkflowCatalog.Check:
             {
                 // Für die Rückschau reicht der heutige Stand, der Verlauf jedes einzelnen Checks wäre zu groß.
-                var rows = await db.CheckStates.AsNoTracking().Where(s => s.SinceUtc > from && s.SinceUtc <= to).OrderByDescending(s => s.SinceUtc).Take(MaxEvents).Join(db.Checks, s => s.CheckId, c => c.Id, (s, c) => new { s.CheckId, s.DeviceId, s.Status, s.Message, s.SinceUtc, c.Name }).ToListAsync(ct);
-                return [.. rows.Select(r => new WorkflowEvent(kind, r.DeviceId, r.SinceUtc, $"{r.CheckId:N}{r.DeviceId:N}{r.SinceUtc.UtcTicks}", $"{r.Name}: {Level(r.Status)}", Of(("to", Math.Min((int)r.Status, 2).ToString(CultureInfo.InvariantCulture)), ("name", r.Name)), Of(("Check", r.Name), ("Meldung", r.Message), ("Status", Level(r.Status))), [$"{r.CheckId}:{r.DeviceId}"]))];
+                var rows = await db.CheckStates.AsNoTracking().Where(s => s.SinceUtc > from && s.SinceUtc <= to).OrderByDescending(s => s.SinceUtc).Take(MaxEvents).Join(db.Checks, s => s.CheckId, c => c.Id, (s, c) => new { s.CheckId, s.DeviceId, s.Status, s.Message, s.SinceUtc, c.Name, Cloud = c.M365TenantId != null }).ToListAsync(ct);
+                return [.. rows.Select(r => new WorkflowEvent(kind, r.DeviceId, r.SinceUtc, $"{r.CheckId:N}{r.DeviceId:N}{r.SinceUtc.UtcTicks}", $"{r.Name}: {Level(r.Status)}", Of(("to", Math.Min((int)r.Status, 2).ToString(CultureInfo.InvariantCulture)), ("name", r.Name), (WorkflowCatalog.Source, r.Cloud ? WorkflowCatalog.Cloud : null)), Of(("Check", r.Name), ("Meldung", r.Message), ("Status", Level(r.Status))), [$"{r.CheckId}:{r.DeviceId}"]))];
             }
             case WorkflowCatalog.Job:
             {

@@ -25,8 +25,14 @@ public sealed class MicrosoftSetup(IHttpClientFactory http, IOptions<BastionOpti
     private const string Scopes = "openid profile https://graph.microsoft.com/Application.ReadWrite.All https://graph.microsoft.com/AppRoleAssignment.ReadWrite.All";
     /// <summary>Braucht es zusätzlich, um der Anwendung eine Rolle im Verzeichnis zu geben.</summary>
     public const string RoleScope = "https://graph.microsoft.com/RoleManagement.ReadWrite.Directory";
+    /// <summary>Braucht es zusätzlich, um in den Berichten Namen statt Platzhalter zu zeigen. Nur der Administrator bekommt das Recht, nicht die Anwendung.</summary>
+    public const string NamesScope = "https://graph.microsoft.com/ReportSettings.ReadWrite.All";
+    /// <summary>Steht in <see cref="Ready.Missing"/>, wenn sich die Namen nicht einschalten ließen.</summary>
+    public const string NamesMissing = "names";
     public const string HttpClientName = "microsoft365";
     public const string NoAnswer = "Microsoft ist gerade nicht erreichbar. Versuche es in ein paar Minuten noch einmal.";
+    /// <summary>„Exchange Online Message Trace“. Ohne diesen Dienst im Verzeichnis lehnt Microsoft jede Nachverfolgung ab.</summary>
+    public const string Trace = "8bd644d1-64a1-4d4b-ae52-2e0cbf64e373";
     private static readonly int[] Lifetimes = [730, 180];
 
     private sealed record Waiting(string Code, DateTimeOffset Until) { public DateTimeOffset Next { get; set; } public int Pace { get; set; } = 5; }
@@ -46,8 +52,11 @@ public sealed class MicrosoftSetup(IHttpClientFactory http, IOptions<BastionOpti
     /// <param name="Optional">Gibt es sie hier nicht oder klappt sie nicht, geht es ohne sie weiter.</param>
     public sealed record Permission(string Resource, string Name, bool Optional = false);
     /// <param name="Known">Anwendung, die Bastion hier schon angelegt hat. Sie bekommt ein neues Zertifikat und bleibt dieselbe.</param>
-    /// <param name="Role">Vorlage einer Rolle im Verzeichnis, die sie zusätzlich bekommt. Ohne Erfolg geht es ohne sie weiter.</param>
-    public sealed record Plan(string Name, string Notes, IReadOnlyList<Permission> Permissions, string? Known = null, string? Role = null);
+    /// <param name="Roles">Vorlagen der Rollen im Verzeichnis, die sie zusätzlich bekommt. Ohne Erfolg geht es ohne sie weiter.</param>
+    /// <param name="Names">In den Nutzungsberichten Namen statt Platzhalter zeigen. Ohne Erfolg geht es ohne weiter.</param>
+    /// <param name="Services">Dienste von Microsoft, die es im Verzeichnis geben muss. Ohne Erfolg geht es ohne sie weiter.</param>
+    /// <param name="Retire">Diese Rechte und Rollen verliert sie, falls sie sie noch hat.</param>
+    public sealed record Plan(string Name, string Notes, IReadOnlyList<Permission> Permissions, string? Known = null, IReadOnlyList<string>? Roles = null, bool Names = false, IReadOnlyList<string>? Retire = null, IReadOnlyList<string>? Services = null);
     /// <param name="Pfx">Zertifikat samt Schlüssel, Base64. Vor dem Speichern verschlüsseln.</param>
     /// <param name="Missing">Zusätze, die nicht geklappt haben.</param>
     public sealed record Ready(string App, string Service, string Pfx, DateTimeOffset Until, IReadOnlyList<string> Missing);
@@ -56,9 +65,9 @@ public sealed class MicrosoftSetup(IHttpClientFactory http, IOptions<BastionOpti
     private string GraphBase => options.Value.MicrosoftGraph.TrimEnd('/');
 
     /// <returns>Code, den der Administrator bei Microsoft eingibt, und die Adresse dafür.</returns>
-    public async Task<(string Code, string Address, DateTimeOffset Until)> StartAsync(string who, bool role, CancellationToken ct)
+    public async Task<(string Code, string Address, DateTimeOffset Until)> StartAsync(string who, bool role, CancellationToken ct, bool names = false)
     {
-        var (_, answer) = await AskAsync(new(HttpMethod.Post, $"{LoginBase}/organizations/oauth2/v2.0/devicecode") { Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["client_id"] = Client, ["scope"] = role ? $"{Scopes} {RoleScope}" : Scopes }) }, ct);
+        var (_, answer) = await AskAsync(new(HttpMethod.Post, $"{LoginBase}/organizations/oauth2/v2.0/devicecode") { Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["client_id"] = Client, ["scope"] = $"{Scopes}{(role ? " " + RoleScope : "")}{(names ? " " + NamesScope : "")}" }) }, ct);
         var (device, code) = (Str(answer, "device_code"), Str(answer, "user_code"));
         if (device.Length == 0 || code.Length == 0) throw new MicrosoftSetupException(NoAnswer);
         var now = time.GetUtcNow();
@@ -153,7 +162,7 @@ public sealed class MicrosoftSetup(IHttpClientFactory http, IOptions<BastionOpti
                 (sign, until) = Certificate(plan.Name, days);
                 var keys = new[] { new { type = "AsymmetricX509Cert", usage = "Verify", displayName = $"CN={plan.Name}", key = Convert.ToBase64String(sign.RawData) } };
                 var (code, answer) = id.Length > 0
-                    ? await CallAsync(token, HttpMethod.Patch, $"/v1.0/applications/{id}", new { keyCredentials = keys, requiredResourceAccess = access }, ct)
+                    ? await CallAsync(token, HttpMethod.Patch, $"/v1.0/applications/{id}", new { displayName = plan.Name, notes = plan.Notes, keyCredentials = keys, requiredResourceAccess = access }, ct)
                     : await CallAsync(token, HttpMethod.Post, "/v1.0/applications", new { displayName = plan.Name, signInAudience = "AzureADMyOrg", notes = plan.Notes, requiredResourceAccess = access, keyCredentials = keys }, ct);
                 if ((int)code is >= 200 and < 300)
                 {
@@ -173,10 +182,19 @@ public sealed class MicrosoftSetup(IHttpClientFactory http, IOptions<BastionOpti
                     if ((int)code is >= 200 and < 300 || ErrorOf(answer).Contains("already exists", StringComparison.OrdinalIgnoreCase)) continue;
                     if (permission.Optional) missing.Add(permission.Name); else throw Refused(code, answer);
                 }
-                if (plan.Role is { } template)
+                foreach (var template in plan.Roles ?? [])
                 {
                     var (code, answer) = await RetryAsync(() => CallAsync(token, HttpMethod.Post, "/v1.0/roleManagement/directory/roleAssignments", new { principalId = service, roleDefinitionId = template, directoryScopeId = "/" }, ct), ct);
                     if ((int)code is < 200 or >= 300 && !ErrorOf(answer).Contains("exist", StringComparison.OrdinalIgnoreCase)) missing.Add(template);
+                }
+                foreach (var needed in plan.Services ?? [])
+                    try { await ServiceAsync(token, needed, create: true, ct); }
+                    catch (MicrosoftSetupException e) { logger.LogInformation("Dienst {Service} bei Microsoft nicht angelegt: {Reason}", needed, e.Message); missing.Add(needed); }
+                if (made is null && plan.Retire is { Count: > 0 } retire) await RetireAsync(token, service, retire, ct);
+                if (plan.Names)
+                {
+                    var (code, _) = await CallAsync(token, HttpMethod.Patch, "/v1.0/admin/reportSettings", new { displayConcealedNames = false }, ct);
+                    if ((int)code is < 200 or >= 300) missing.Add(NamesMissing);
                 }
                 Ready ready = new(app, service, Convert.ToBase64String(sign.Export(X509ContentType.Pkcs12)), until, missing);
                 await save(ready);
@@ -191,6 +209,23 @@ public sealed class MicrosoftSetup(IHttpClientFactory http, IOptions<BastionOpti
             logger.LogInformation("Microsoft 365 nicht verbunden: {Reason}", e.Message);
             throw;
         }
+    }
+
+    /// <summary>Nimmt der Anwendung Rechte und Rollen weg, die sie nicht mehr braucht.</summary>
+    private async Task RetireAsync(string token, string service, IReadOnlyList<string> retire, CancellationToken ct)
+    {
+        Dictionary<string, HashSet<string>> old = [];
+        foreach (var app in new[] { Graph, Exchange })
+        {
+            var (resource, offered) = await OfferedAsync(token, app, ct);
+            old[resource] = [.. offered.Where(o => retire.Contains(o.Key)).Select(o => o.Value)];
+        }
+        var (_, given) = await CallAsync(token, HttpMethod.Get, $"/v1.0/servicePrincipals/{service}/appRoleAssignments?$top=999", null, ct);
+        foreach (var g in M365Client.Items(given))
+            if (old.TryGetValue(Str(g, "resourceId"), out var ids) && ids.Contains(Str(g, "appRoleId"))) await CallAsync(token, HttpMethod.Delete, $"/v1.0/servicePrincipals/{service}/appRoleAssignments/{Uri.EscapeDataString(Str(g, "id"))}", null, ct);
+        var (_, roles) = await CallAsync(token, HttpMethod.Get, $"/v1.0/roleManagement/directory/roleAssignments?$filter=principalId eq '{service}'", null, ct);
+        foreach (var r in M365Client.Items(roles))
+            if (retire.Contains(Str(r, "roleDefinitionId"))) await CallAsync(token, HttpMethod.Delete, $"/v1.0/roleManagement/directory/roleAssignments/{Uri.EscapeDataString(Str(r, "id"))}", null, ct);
     }
 
     /// <summary>Welche Berechtigungen eine Anwendung von Microsoft anbietet, Name und Kennung.</summary>

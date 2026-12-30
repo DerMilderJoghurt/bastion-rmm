@@ -1,7 +1,8 @@
 @using Bastion.Server.Microsoft365
 @* Verbinden, Bearbeiten und Trennen eines Microsoft 365 (ab 0.115.0). Gebraucht beim Kunden und auf der Seite des Tenants, gezeichnet von m365-connect.js. *@
 @Html.AntiForgeryToken()
-<script type="application/json" data-m365-rights>@Html.Raw(Texts.Json(M365Reader.Permissions(true).Select(p => new { name = new Bastion.Server.Pages.Patching.IndexModel.Raw(p.Name), exchange = p.Resource == MicrosoftSetup.Exchange })).Replace("</", "<\\/"))</script>
+<script type="application/json" data-m365-rights>@Html.Raw(Texts.Json(M365Reader.Permissions(true, true, true).Select(p => new { name = new Bastion.Server.Pages.Patching.IndexModel.Raw(p.Name), exchange = p.Resource == MicrosoftSetup.Exchange, keys = p.Name == M365Reader.KeyRight, change = M365Reader.Changing.Any(c => c.Name == p.Name) })).Replace("</", "<\\/"))</script>
 <script src="~/js/patch-kit.js" asp-append-version="true"></script>
 <script src="~/js/ad-kit.js" asp-append-version="true"></script>
+<script src="~/js/invent.js" asp-append-version="true"></script>
 <script src="~/js/m365-connect.js" asp-append-version="true"></script>

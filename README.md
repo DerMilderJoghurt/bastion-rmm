@@ -181,13 +181,18 @@ Einstellungen → Benachrichtigungen (`/settings/notifications`, `Notifications/
 
 ### Microsoft 365 je Kunde
 
-Ab 0.115.0, `Microsoft365/`, beim Kunden im Reiter „Microsoft 365“. Ein Kunde kann mehrere haben.
+`Microsoft365/`, beim Kunden im Reiter „Microsoft 365“ und für alle zusammen in der Seitenleiste. Ein Kunde kann mehrere haben.
 
-- **Verbinden:** Ein Globaler Administrator des Kunden meldet sich einmal mit einem Code an. Bastion legt in dessen Entra die App „Bastion RMM (nur lesen)“ mit eigenem Zertifikat an und vergisst die Anmeldung des Administrators. Sperrt eine Richtlinie die Anmeldung mit Code, geht es von Hand mit eigener App-Registrierung.
-- **Rechte:** Alle Berechtigungen sind nur zum Lesen, die Liste steht in `M365Reader.Permissions`. Inhalte von E-Mails und Dateien gehören nicht dazu. Für Weiterleitungen am Postfach bekommt die App auf Wunsch die Rolle „Globaler Leser“, denn Microsoft Graph nennt sie nicht. Neue Rechte kommen bei Microsoft erst nach und nach an. Bastion wartet darauf kurz, liest in der ersten Stunde alle fünf Minuten nach und nennt solange, welches Recht noch fehlt.
-- **Zusatzlizenzen:** Mehrfaktor je Benutzer, letzte Anmeldung, verdächtige Anmeldungen und Regeln für den Zugriff gibt Microsoft nur mit Entra ID P1 oder P2 heraus, Richtlinien der Geräte nur mit Intune. Fehlt etwas, steht das im Bereich, der Rest wird trotzdem gelesen.
-- **Checks:** 17 Sensoren (`Checks/Server/sensors/m365-*.json`) werten den zuletzt gelesenen Stand aus. Beim Verbinden entstehen die üblichen von selbst.
-- **Trennen:** Bastion löscht seine Daten. Die App im Entra des Kunden löscht man dort von Hand, weil Bastion nur lesen darf.
+- **Verbinden:** Ein Globaler Administrator des Kunden meldet sich einmal mit einem Code an. Bastion legt in dessen Entra die App „Bastion RMM“ mit eigenem Zertifikat an und vergisst die Anmeldung des Administrators. Sperrt eine Richtlinie die Anmeldung mit Code, geht es von Hand mit eigener App-Registrierung.
+- **Lesen:** Die Liste der Rechte steht in `M365Reader.Permissions`. Inhalte von E-Mails und Dateien gehören nicht dazu. Für Weiterleitungen am Postfach bekommt die App auf Wunsch die Rolle „Globaler Leser“, denn Microsoft Graph nennt sie nicht. Neue Rechte kommen bei Microsoft erst nach und nach an. Bastion wartet darauf kurz, liest in der ersten Stunde alle fünf Minuten nach und nennt solange, welches Recht noch fehlt.
+- **Verwalten:** Ab Werk aus, je Microsoft 365 beim Verbinden einschaltbar. Die App bekommt dann mehr Rechte und die Rollen „Benutzeradministrator“ und „Exchange-Administrator“. Wer in Bastion was ändern darf, legen die Rechte `m365.*` fest, jede Änderung steht im Verlauf und im Activity Feed. Konten mit Admin-Rolle, dynamische Gruppen und Gruppen, denen man Rollen zuweisen kann, ändert Bastion nie.
+- **Konten aus dem Active Directory:** Kennwort, Sperre und „Mitarbeiter geht“ laufen zusätzlich über den Domänencontroller, wenn dort ein Agent online ist. Sonst hebt der nächste Abgleich die Sperre in der Cloud wieder auf.
+- **Postfächer:** Weiterleitung, Zugriff und Umwandeln gehen nur über die Schnittstelle, die auch die PowerShell von Exchange benutzt. Microsoft beschreibt sie nicht, sie kann sich also ändern.
+- **Nachverfolgung:** Nach dem Verbinden dauert es einige Stunden, bis Microsoft sie freigibt. Bastion speichert die Ergebnisse nicht und lässt den Betreff weg.
+- **BitLocker-Schlüssel aus Entra:** Eigener Haken beim Verbinden. Zu sehen nur am Gerät, nie über API oder MCP, jeder Abruf wird mitgeschrieben.
+- **Zusatzlizenzen:** Mehrfaktor je Benutzer, letzte Anmeldung, verdächtige Anmeldungen, der Alarm zum Notfall-Admin und Regeln für den Zugriff brauchen Entra ID P1 oder P2, Richtlinien und Befehle für Geräte brauchen Intune. Fehlt etwas, steht das im Bereich, der Rest wird trotzdem gelesen.
+- **Checks:** Die Sensoren (`Checks/Server/sensors/m365-*.json`) werten den zuletzt gelesenen Stand aus. Beim Verbinden entstehen die üblichen von selbst, „Sollzustand eingehalten“, „Postfächer ohne Backup“ und „Störung bei Microsoft“ fügst du bei Bedarf hinzu. Alarme können Workflows starten.
+- **Trennen:** Bastion löscht seine Daten. Die App im Entra des Kunden löscht man dort von Hand.
 
 ### RustDesk
 

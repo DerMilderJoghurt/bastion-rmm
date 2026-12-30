@@ -277,7 +277,7 @@ public sealed class WorkflowStore(BastionDbContext db, WorkflowEngine engine, Wo
         var needs = WorkflowRules.Rights(d, await OthersAsync(ct));
         foreach (var customer in devices.Count == 0 ? [null] : known.Values.Select(x => x.CustomerId).Distinct())
         {
-            if (!(devices.Count == 0 ? access.HasAny(Permissions.WorkflowsRun) : access.Has(Permissions.WorkflowsRun, customer) && access.Has(Permissions.DevicesView, customer))) throw new ArgumentException($"Dafür fehlt das Recht „{Permissions.LabelOf(Permissions.WorkflowsRun)}“.");
+            if (!(devices.Count == 0 ? access.HasAny(Permissions.WorkflowsRun) : access.Has(Permissions.WorkflowsRun, customer) && known.Values.Where(x => x.CustomerId == customer).All(x => x.Seen(access)))) throw new ArgumentException($"Dafür fehlt das Recht „{Permissions.LabelOf(Permissions.WorkflowsRun)}“.");
             if (WorkflowRules.Lacks(access, needs, customer, devices.Count == 0) is { } right) throw new ArgumentException($"Dieser Workflow braucht das Recht „{Permissions.LabelOf(right)}“, das dir fehlt.");
         }
         var (input, secrets) = Answers(d, given);
@@ -404,7 +404,7 @@ public sealed class WorkflowStore(BastionDbContext db, WorkflowEngine engine, Wo
         Dictionary<Guid, DateTimeOffset> last = [];
         foreach (var e in events.OrderBy(e => e.At))
         {
-            if (devices.GetValueOrDefault(e.Device) is not { } device || !access.Has(Permissions.DevicesView, device.CustomerId)) continue;
+            if (devices.GetValueOrDefault(e.Device) is not { } device || !device.Seen(access)) continue;
             // Die Pause je Gerät gilt auch hier.
             if (d.PauseMinutes > 0 && last.TryGetValue(e.Device, out var before) && e.At < before.AddMinutes(d.PauseMinutes)) continue;
             var hit = matcher.Matches(filter, e.Device);

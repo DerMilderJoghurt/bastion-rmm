@@ -234,6 +234,13 @@ else if (d.RemovalRequestedUtc is { } requested)
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></svg>
             <span data-sess-text>@(session.Last is { } last ? "zuletzt: " + last : "")</span>
         </div>
+        @if (Model.HasM365)
+        {
+            <a class="user-chip m3-chip" href="#" data-fresh="off" data-m365-device="@d.Id" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4.5 4.5 0 0 1-.5-9A6 6 0 0 1 18 9.5a4.3 4.3 0 0 1-.5 8.5z" /></svg>
+                <span data-m365-text></span>
+            </a>
+        }
     </div>
     <div class="device-actions">
         @if (Model.CanRemote || Model.AwaitsDesktop)
@@ -1435,6 +1442,7 @@ else
 <script src="~/js/extra-networks.js" asp-append-version="true"></script>
 <script src="~/js/scoped.js" asp-append-version="true"></script>
 @if (Model.Ports is not null) { <script src="~/js/traffic.js" asp-append-version="true"></script> }
+@if (Model.HasM365) { <script src="~/js/m365-device.js" asp-append-version="true"></script> }
 <script src="~/js/timeline.js" asp-append-version="true"></script>
 @if (Model.ShowsAvailability) {
 <script type="application/json" id="recent-data">@Html.Raw(Model.RecentJson())</script>

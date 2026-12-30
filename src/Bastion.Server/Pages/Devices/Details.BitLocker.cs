@@ -1,5 +1,6 @@
 using Bastion.Server.Agents;
 using Bastion.Server.Data;
+using Bastion.Server.Microsoft365;
 using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.Mvc;
@@ -32,6 +33,8 @@ public sealed partial class DetailsModel
         return new JsonResult(new
         {
             history,
+            // Ein Microsoft 365 des Kunden darf seine Schlüssel herausgeben, und Entra kennt dieses Gerät.
+            entra = (await M365Links.VaultsAsync(db, agent, ct)).Count > 0,
             server = agent.EffectiveDeviceType == "Server",
             inventory = tracker.IsConnected(id) && (await userAccess.GetAsync(ct)).Has(Permissions.DevicesInventoryFull, agent.Site?.CustomerId),
             issue = BitLockerIssue.Read(agent.BitLockerIssueJson) is { } issue ? new { kind = issue.Kind, text = issue.Sentence, at = issue.At } : null,

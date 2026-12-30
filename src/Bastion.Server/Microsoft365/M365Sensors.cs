@@ -15,8 +15,8 @@ public abstract class M365Sensor(string id, string area) : IServerSensor
     public static bool Is(string? sensor) => sensor?.StartsWith(Prefix, StringComparison.Ordinal) == true;
     public const string WrongPlace = "Dieser Sensor gehört zu einem Microsoft 365 und nicht zu einem Gerät.", OnlyHere = "An einem Microsoft 365 gehen nur dessen eigene Sensoren.";
 
-    /// <summary>Diese Checks legt Bastion beim Verbinden an. Die anderen gibt es unter „Check hinzufügen“.</summary>
-    public static readonly IReadOnlyList<string> Standard = ["m365-connection", "m365-mailbox", "m365-forward", "m365-admins", "m365-mfa", "m365-risk", "m365-consent", "m365-apps", "m365-licenses", "m365-health", "m365-domains"];
+    /// <summary>Diese Checks legt Bastion beim Verbinden an, <see cref="M365AlertSensor"/> sobald es Meldungen lesen kann. Die anderen gibt es unter „Check hinzufügen“.</summary>
+    public static readonly IReadOnlyList<string> Standard = ["m365-connection", "m365-mailbox", "m365-forward", "m365-admins", "m365-mfa", "m365-risk", "m365-consent", "m365-apps", "m365-licenses", "m365-domains"];
 
     public string Id => id;
 
@@ -118,6 +118,73 @@ public sealed class M365ForwardSensor() : M365Sensor("m365-forward", M365Areas.M
     }
 }
 
+/// <summary>Regeln im Posteingang, die nach einem übernommenen Konto aussehen.</summary>
+public sealed class M365RuleSensor() : M365Sensor(Key, M365Areas.Rules)
+{
+    public const string Key = "m365-rules";
+    protected override SensorReading Judge(M365TenantEntity tenant, string? json, object? extra, ServerMeasure measure) => Judge(M365Areas.Read<M365Rules>(json), measure);
+    internal static SensorReading Judge(M365Rules data, ServerMeasure measure)
+    {
+        if (data.Closed.ContainsKey(M365Reader.RuleRight)) return Refused(data, M365Reader.RuleRight, "Microsoft gibt die Regeln im Posteingang nicht heraus.");
+        var fine = Words(measure, "allowed");
+        var rules = data.Rules.Where(r => r is { Enabled: true, Weight: > 0 } && !fine.Contains(r.Upn.ToLowerInvariant())).ToList();
+        // Viele löschen selbst per Regel. Was schon immer da war und nur das tut, ist kein Alarm, eine neue schon.
+        var fresh = Fresh(rules, r => $"{r.User}:{r.Id}", measure, Whole(measure, "days", 7)).Select(f => f.Item).ToHashSet();
+        var bad = rules.Where(r => r.Weight >= 2 || fresh.Contains(r)).ToList();
+        Dictionary<string, double> values = new() { ["count"] = bad.Count, ["new"] = fresh.Count };
+        return bad.Count == 0 ? Reading("Keine verdächtige Regel im Posteingang", values)
+            : Reading(Readings.Join([.. bad.Select(M365RuleJudge.Say)]), values, bad.Any(r => r.Weight >= 2) ? SensorStatus.Error : SensorStatus.Warning, Lines(bad.Select(r => $"{r.Upn}: {(r.Title.Length > 0 ? r.Title : "–")}{(r.To.Count > 0 ? " → " + string.Join(", ", r.To) : "")}{(r.Folder is null ? "" : $" → {r.Folder}")}")));
+    }
+}
+
+/// <summary>Jemand meldet sich mit einem Notfall-Admin an. Das Konto liegt sonst unbenutzt im Tresor.</summary>
+public sealed class M365EmergencySensor() : M365Sensor(Key, M365Areas.Guard)
+{
+    public const string Key = "m365-emergency";
+    protected override SensorReading Judge(M365TenantEntity tenant, string? json, object? extra, ServerMeasure measure) => Judge(M365Areas.Read<M365Guard>(json), M365Target.Emergency(tenant), measure);
+    internal static SensorReading Judge(M365Guard data, IReadOnlyList<string> marked, ServerMeasure measure)
+    {
+        if (marked.Count == 0) return Readings.Missing("Kein Konto ist als Notfall-Admin markiert.");
+        if (data.Closed.ContainsKey(M365Reader.SignInRight)) return Refused(data, M365Reader.SignInRight, "Anmeldungen zeigt Microsoft nur mit Entra ID P1 beim Kunden.");
+        var since = measure.Now.AddHours(-Whole(measure, "hours", 24));
+        var seen = data.SignIns.Where(s => s.At >= since && marked.Contains(s.User, StringComparer.OrdinalIgnoreCase)).OrderByDescending(s => s.At).ToList();
+        var (good, failed) = (seen.Where(s => s.Ok).ToList(), seen.Where(s => !s.Ok).ToList());
+        Dictionary<string, double> values = new() { ["count"] = good.Count, ["failed"] = failed.Count };
+        if (seen.Count == 0) return Reading("Niemand hat sich mit einem Notfall-Admin angemeldet", values);
+        return Reading(Readings.Join([.. good.DistinctBy(s => s.User).Select(s => $"Notfall-Admin {s.Name} hat sich angemeldet"), .. failed.DistinctBy(s => s.User).Select(s => $"Fehlgeschlagene Anmeldung mit dem Notfall-Admin {s.Name}")]), values,
+            good.Count > 0 ? SensorStatus.Error : SensorStatus.Warning, Lines(seen.Select(s => string.Join(", ", new[] { $"{s.At?.UtcDateTime:yyyy-MM-dd HH:mm} UTC", s.Upn, s.App, s.Ip, s.City, s.Country, s.Error }.OfType<string>()))));
+    }
+}
+
+/// <summary>Abweichungen vom Sollzustand.</summary>
+public sealed class M365TargetSensor() : M365Sensor("m365-target", M365Areas.Security)
+{
+    protected override async Task<object?> ExtraAsync(ServerTarget target, string? json, CancellationToken ct) => await target.Db.M365Tenants.AsNoTracking().FirstOrDefaultAsync(t => t.Id == target.Id, ct) is { } t ? await M365Target.LoadAsync(target.Db, t, ct) : null;
+    protected override SensorReading Judge(M365TenantEntity tenant, string? json, object? extra, ServerMeasure measure) => Judge(extra as List<M365TargetItem> ?? [], measure);
+    internal static SensorReading Judge(List<M365TargetItem> items, ServerMeasure measure)
+    {
+        var (bad, known) = (items.Where(i => i.State == M365Target.Bad).ToList(), items.Count(i => i.State is M365Target.Ok or M365Target.Bad));
+        if (known == 0) return Readings.Missing("Dieser Bereich ist noch nicht gelesen.");
+        Dictionary<string, double> values = new() { ["count"] = bad.Count, ["percent"] = Math.Round((known - bad.Count) * 100.0 / known, 1) };
+        return bad.Count == 0 ? Reading($"Alles wie vorgesehen, {known} Punkte geprüft", values) : Reading(Readings.Join([.. bad.Select(i => $"Weicht ab: {i.Title}")]), values, SensorStatus.Warning, Lines(bad.Select(i => $"{i.Title}: {i.Found}")));
+    }
+}
+
+/// <summary>Postfächer ohne Backup, soweit Bastion das erkennen kann.</summary>
+public sealed class M365BackupSensor() : M365Sensor("m365-backup", M365Areas.Mailboxes)
+{
+    protected override async Task<object?> ExtraAsync(ServerTarget target, string? json, CancellationToken ct) => M365Backups.Apps(M365Areas.Read<M365Apps>(await target.Db.M365Areas.AsNoTracking().Where(a => a.TenantId == target.Id && a.Kind == M365Areas.Apps).Select(a => a.DataJson).FirstOrDefaultAsync(ct)));
+    protected override SensorReading Judge(M365TenantEntity tenant, string? json, object? extra, ServerMeasure measure) => Judge(M365Areas.Read<M365Mailboxes>(json), extra as IReadOnlyList<string> ?? [], tenant.BackupNote, measure);
+    internal static SensorReading Judge(M365Mailboxes data, IReadOnlyList<string> apps, string note, ServerMeasure measure)
+    {
+        if (data.Boxes.Count == 0) return Refused(data, M365Reader.ReportRight, "Microsoft nennt noch keine Postfächer.");
+        var open = data.Boxes.Where(b => M365Backups.Of(b, apps, note) == M365Backups.None).ToList();
+        Dictionary<string, double> values = new() { ["count"] = open.Count, ["boxes"] = data.Boxes.Count };
+        return open.Count == 0 ? Reading(note.Length > 0 ? $"Backup laut Eintrag: {note}" : apps.Count > 0 ? $"Ein Backup-Programm ist verbunden: {string.Join(", ", apps)}. Welche Postfächer es sichert, verrät es nicht." : "Microsoft 365 Backup sichert alle Postfächer", values)
+            : Reading(open.Count == data.Boxes.Count ? "Bastion findet kein Backup für die Postfächer" : open.Count == 1 ? "1 Postfach ohne Backup" : $"{open.Count} Postfächer ohne Backup", values, SensorStatus.Warning, Lines(open.Select(b => b.Upn)));
+    }
+}
+
 public sealed class M365AdminSensor() : M365Sensor("m365-admins", M365Areas.Users)
 {
     protected override SensorReading Judge(M365TenantEntity tenant, string? json, object? extra, ServerMeasure measure) => Judge(M365Areas.Read<M365Users>(json), measure);
@@ -166,6 +233,22 @@ public sealed class M365RiskSensor() : M365Sensor("m365-risk", M365Areas.Securit
         Dictionary<string, double> values = new() { ["count"] = bad.Count };
         return bad.Count == 0 ? Reading("Keine verdächtigen Anmeldungen", values)
             : Reading(Readings.Join([.. bad.Select(b => b.Level == "high" ? $"{b.Name}: Konto stark gefährdet" : $"{b.Name}: verdächtige Anmeldung")]), values, bad.Any(b => b.Level == "high") ? SensorStatus.Error : SensorStatus.Warning, Lines(bad.Select(b => b.Upn)));
+    }
+}
+
+/// <summary>Offene Meldungen von Microsoft Defender.</summary>
+public sealed class M365AlertSensor() : M365Sensor(Key, M365Areas.Alerts)
+{
+    public const string Key = "m365-alerts";
+    protected override SensorReading Judge(M365TenantEntity tenant, string? json, object? extra, ServerMeasure measure) => Judge(M365Areas.Read<M365Alerts>(json), measure);
+    internal static SensorReading Judge(M365Alerts data, ServerMeasure measure)
+    {
+        if (data.Alerts.Count == 0 && data.Closed.ContainsKey(M365Reader.AlertRight)) return Refused(data, M365Reader.AlertRight, "Microsoft gibt die Meldungen von Defender nicht heraus. Meist gibt es beim Kunden kein Defender.");
+        var from = measure.Input.Text("level") switch { "high" => 3, "low" => 1, "informational" => 0, _ => 2 };
+        var open = data.Alerts.Where(a => a.Open && a.Rank >= from).OrderByDescending(a => a.Rank).ThenByDescending(a => a.At).ToList();
+        Dictionary<string, double> values = new() { ["count"] = open.Count, ["high"] = open.Count(a => a.Rank == 3) };
+        return open.Count == 0 ? Reading("Keine offene Meldung von Defender", values)
+            : Reading(Readings.Join([.. open.Select(a => a.Who.Count > 0 ? $"{a.Title} ({a.Who[0]})" : a.Title)]), values, open[0].Rank == 3 ? SensorStatus.Error : SensorStatus.Warning, Lines(open.Select(a => $"{a.Service}: {a.Title}{(a.Who.Count > 0 ? $" ({string.Join(", ", a.Who)})" : "")}")));
     }
 }
 

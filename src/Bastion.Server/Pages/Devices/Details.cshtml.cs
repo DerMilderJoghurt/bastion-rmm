@@ -580,6 +580,7 @@ public sealed partial class DetailsModel(
         var bitLocker = agent.OsPlatform == "windows";
         CanBitLockerKeys = bitLocker && access.Has(Permissions.BitLockerViewKeys, customer);
         CanBitLockerManage = bitLocker && access.Has(Permissions.Any.BitLockerManage, customer);
+        HasM365 = await HasM365Async(customer, access, ct);
         CanMessage = access.Has(Permissions.Any.DevicesMessage, customer);
         CanConfigure = access.Has(Permissions.Any.DevicesConfigure, customer);
         CanComputerName = access.Has(Permissions.DevicesComputerName, customer);

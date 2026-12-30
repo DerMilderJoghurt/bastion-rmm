@@ -197,6 +197,8 @@ public static partial class Operations
         LocalUser("POST", "/users/{name}/disable", "disable_local_user", "Lokalen Benutzer deaktivieren", "disable", P.LocalUsersManageSwitch).Risky(),
         LocalUser("DELETE", "/users/{name}", "delete_local_user", "Lokalen Benutzer löschen", "delete", P.LocalUsersManageDelete).Risky(),
         OnDevice("GET", "/bitlocker", "bitlocker_drives", TagSystem, "BitLocker: Laufwerke und Voraussetzungen", "BitLocker").Needs(P.BitLockerViewList),
+        OnDevice("GET", "/bitlocker/entra", "bitlocker_entra", TagSystem, "BitLocker: welche Schlüssel Microsoft 365 zu einem Gerät hat, ohne die Schlüssel selbst", "BitLockerEntra").Needs(P.BitLockerViewKeys),
+        OnDevice("GET", "/m365", "device_m365", TagDevices, "Die Konten in Microsoft 365, die zu einem Gerät gehören", "M365").Needs(P.M365View),
         OnDevice("GET", "/bitlocker/status", "bitlocker_status", TagSystem, "BitLocker: Fortschritt einer Verschlüsselung", "BitLockerStatus").Needs(P.Any.BitLockerManage),
         OnDevice("POST", "/bitlocker/{op}", "bitlocker_action", TagSystem, "Laufwerk mit BitLocker verschlüsseln, anhalten, fortsetzen oder entschlüsseln", "BitLockerAction").Needs(P.Any.BitLockerManage).OneOf("op", "encrypt", "suspend", "resume", "decrypt").Require("drive").Optional("full", "test", "restarts", "clear").Risky()
             .About("drive", "Laufwerksbuchstabe, zum Beispiel C:.").About("full", "Ganzes Laufwerk statt nur belegter Bereiche verschlüsseln.").About("test", "Vorher mit einem Neustart prüfen, ob der Schutz funktioniert.").About("restarts", "Beim Anhalten: nach so vielen Neustarts geht es weiter."),

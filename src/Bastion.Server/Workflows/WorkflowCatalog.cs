@@ -53,6 +53,10 @@ public static class WorkflowCatalog
     private static WorkflowField Number(string key, string label, string usual, string hint = "", string only = "") => new(key, label, "number", true, hint, usual, null, only);
     private static readonly WorkflowField Delay = new("delay", "Erst nach so vielen Minuten", "number", false, "Nur, wenn es dann immer noch so ist. 0 = sofort.", "0");
 
+    /// <summary>Alarme gibt es auch ohne Gerät, bei Microsoft 365 (ab 0.116.0). Ohne Angabe zählen wie bisher nur die von Geräten.</summary>
+    public const string Source = "of", Devices = "devices", Cloud = "m365";
+    private static readonly WorkflowField From = Pick(Source, "Von", Devices, (Devices, "Geräten"), (Cloud, "Microsoft 365"), ("any", "Beiden"));
+
     public static readonly IReadOnlyList<WorkflowKind> Triggers =
     [
         new(Schedule, "Zeitplan", "Alle x Minuten, Stunden oder Tage, oder zu festen Uhrzeiten", "Von selbst", Clock,
@@ -62,10 +66,10 @@ public static class WorkflowCatalog
         new(Online, "Gerät wieder online", "Nach einem Ausfall", "Geräte", Pc, [Delay]),
         new(Unseen, "Lange nicht gesehen", "Ein Gerät war mehrere Tage nicht mehr da", "Geräte", Hour, [Number("days", "Tage", "30")]),
         new(Alarm, "Alarm geöffnet", "Von allen oder nur von bestimmten Checks", "Alarme und Checks", Bell,
-            [Pick("level", "Schwere", "any", ("any", "Warnung oder kritisch"), ("critical", "Nur kritisch")), Text("name", "Name des Checks enthält"), Delay]),
-        new(AlarmEnd, "Alarm geschlossen", "Alles ist wieder in Ordnung", "Alarme und Checks", Bell, [Text("name", "Name des Checks enthält")]),
+            [From, Pick("level", "Schwere", "any", ("any", "Warnung oder kritisch"), ("critical", "Nur kritisch")), Text("name", "Name des Checks enthält"), Delay]),
+        new(AlarmEnd, "Alarm geschlossen", "Alles ist wieder in Ordnung", "Alarme und Checks", Bell, [From, Text("name", "Name des Checks enthält")]),
         new(Check, "Check wechselt den Status", "Auch ohne Alarm, zum Beispiel zurück auf OK", "Alarme und Checks", Mon,
-            [Pick("to", "Neuer Status", "any", ("any", "Egal"), ("0", "OK"), ("1", "Warnung"), ("2", "Kritisch")), Text("name", "Name des Checks enthält")]),
+            [From, Pick("to", "Neuer Status", "any", ("any", "Egal"), ("0", "OK"), ("1", "Warnung"), ("2", "Kritisch")), Text("name", "Name des Checks enthält")]),
         new(Job, "Job fertig", "Erfolgreich, fehlgeschlagen oder beides", "Alarme und Checks", JobIcon,
             [new("job", "Job", "job", false, "Leer = jeder Job"), Pick("result", "Ergebnis", "failed", ("failed", "Fehlgeschlagen"), ("ok", "Erfolgreich"), ("any", "Beides"))]),
         new(Tag, "Tag geändert", "Gesetzt oder entfernt", "Änderungen", TagIcon, [new("tag", "Tag", "tag", false, "Leer = jeder Tag"), Pick("op", "Was", "add", ("add", "Kommt dazu"), ("remove", "Fällt weg"), ("any", "Beides"))]),

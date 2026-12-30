@@ -31,7 +31,7 @@ public static class M365Views
         return new(area, M365Areas.Title(area), number, unit, text, tone, row?.AtUtc, row?.Problem);
     }
 
-    private static string? Core(string area) => area switch { M365Areas.Security => M365Reader.ScoreRight, M365Areas.Mailboxes or M365Areas.Storage => M365Reader.ReportRight, M365Areas.Health => M365Reader.HealthRight, _ => null };
+    private static string? Core(string area) => area switch { M365Areas.Security => M365Reader.ScoreRight, M365Areas.Mailboxes or M365Areas.Storage => M365Reader.ReportRight, M365Areas.Health => M365Reader.HealthRight, M365Areas.Alerts => M365Reader.AlertRight, M365Areas.Audit => M365Reader.SignInRight, _ => null };
 
     /// <summary>Warum in einem Bereich etwas fehlt, wenn es an den Rechten der Anwendung liegt.</summary>
     internal static string? RightsNote(IReadOnlyDictionary<string, string> closed, DateTimeOffset connected, DateTimeOffset now)
@@ -101,6 +101,18 @@ public static class M365Views
                 var (text, tone) = gone > 0 ? (Some(gone, "Schlüssel abgelaufen", "Schlüssel abgelaufen"), "bad") : soon > 0 ? (Some(soon, "Schlüssel läuft bald ab", "Schlüssel laufen bald ab"), "warn") : ($"{N(d.Apps.Count(a => a.Strong))} mit weitreichenden Rechten", "");
                 return (d.Apps.Count, "", text, tone);
             }
+            case M365Areas.Alerts:
+            {
+                var open = M365Areas.Read<M365Alerts>(json).Alerts.Where(a => a.Open).ToList();
+                var high = open.Count(a => a.Rank == 3);
+                return (open.Count, "", open.Count == 0 ? "Keine offene Meldung" : high > 0 ? Some(high, "davon mit hohem Schweregrad", "davon mit hohem Schweregrad") : "offen", open.Count == 0 ? "ok" : high > 0 ? "bad" : "warn");
+            }
+            case M365Areas.Audit:
+            {
+                var changes = M365Areas.Read<M365Audit>(json).Changes;
+                var today = changes.Count(c => c.At >= now.AddDays(-1));
+                return (changes.Count(c => c.At >= now.AddDays(-7)), "", $"in 7 Tagen, {N(today)} in den letzten 24 Stunden", "");
+            }
             case M365Areas.Health:
             {
                 var d = M365Areas.Read<M365Health>(json);
@@ -119,11 +131,21 @@ public static class M365Views
     /// <summary>Ein PC der Firma, der in den letzten 30 Tagen da war, aber keinen Agent hat. Dieselbe Regel wie der Check „Agent fehlt“ ab Werk.</summary>
     public static bool Lacks(M365Device d, M365Match match, DateTimeOffset now) => d is { Pc: true, Enabled: true, Join: not "registered", Private: not true } && d.Seen >= now.AddDays(-30) && match.Find(d) is null;
 
-    public static async Task<List<M365Tile>> TilesAsync(BastionDbContext db, Guid tenant, DateTimeOffset now, CancellationToken ct)
+    public const string Target = "target";
+
+    public static async Task<List<M365Tile>> TilesAsync(BastionDbContext db, M365TenantEntity t, DateTimeOffset now, CancellationToken ct)
     {
-        var rows = await db.M365Areas.AsNoTracking().Where(a => a.TenantId == tenant).ToDictionaryAsync(a => a.Kind, ct);
-        var match = rows.ContainsKey(M365Areas.Devices) ? await M365Match.LoadAsync(db, tenant, ct) : null;
-        return [.. M365Areas.All.Select(a => Tile(a.Key, rows.GetValueOrDefault(a.Key), match, now))];
+        var rows = await db.M365Areas.AsNoTracking().Where(a => a.TenantId == t.Id).ToDictionaryAsync(a => a.Kind, ct);
+        var match = rows.ContainsKey(M365Areas.Devices) ? await M365Match.LoadAsync(db, t.Id, ct) : null;
+        List<M365Tile> tiles = [.. M365Areas.All.Select(a => Tile(a.Key, rows.GetValueOrDefault(a.Key), match, now))];
+        // Eine Regel wie von einem Angreifer geht jedem vollen Postfach vor.
+        if (M365Areas.Read<M365Rules>(rows.GetValueOrDefault(M365Areas.Rules)?.DataJson).Rules.Count(r => r is { Enabled: true, Weight: >= 2 }) is > 0 and var bad && tiles.FindIndex(x => x.Key == M365Areas.Mailboxes) is >= 0 and var at)
+            tiles[at] = tiles[at] with { Text = Some(bad, "verdächtige Regel im Posteingang", "verdächtige Regeln im Posteingang"), Tone = "bad" };
+        T? Of<T>(string area) where T : class, new() => rows.TryGetValue(area, out var row) && row.AtUtc is not null ? M365Areas.Read<T>(row.DataJson) : null;
+        var items = M365Target.Judge(Of<M365Users>(M365Areas.Users), Of<M365Security>(M365Areas.Security), Of<M365Storage>(M365Areas.Storage), M365Target.Emergency(t), M365Target.Settings(t));
+        var (open, known) = (items.Count(i => i.State == M365Target.Bad), items.Count(i => i.State is M365Target.Ok or M365Target.Bad));
+        tiles.Insert(2, new(Target, "Sollzustand", known == 0 ? null : open, "", known == 0 ? "Noch nicht gelesen" : open == 0 ? "Alles wie vorgesehen" : Some(open, "Abweichung", "Abweichungen"), known == 0 ? "" : open == 0 ? "ok" : "warn", rows.GetValueOrDefault(M365Areas.Security)?.AtUtc, null));
+        return tiles;
     }
 
     /// <summary>
@@ -142,6 +164,17 @@ public static class M365Views
                 var names = M365Areas.Read<M365Licenses>(await db.M365Areas.AsNoTracking().Where(a => a.TenantId == t.Id && a.Kind == M365Areas.Licenses).Select(a => a.DataJson).FirstOrDefaultAsync(ct)).Skus.DistinctBy(s => s.Id).ToDictionary(s => s.Id, s => s.Name, StringComparer.OrdinalIgnoreCase);
                 foreach (var u in Items(data, "users"))
                     if (u["skus"] is JsonArray skus) u["skus"] = new JsonArray([.. skus.Select(s => (string?)s).OfType<string>().Select(s => (JsonNode?)JsonValue.Create(names.GetValueOrDefault(s, s)))]);
+                data["emergency"] = JsonSerializer.SerializeToNode(M365Target.Emergency(t), M365Areas.Json);
+                break;
+            case M365Areas.Security:
+                data["emergency"] = JsonSerializer.SerializeToNode(M365Target.Emergency(t), M365Areas.Json);
+                data["guard"] = await PartAsync(M365Areas.Guard);
+                break;
+            case M365Areas.Mailboxes:
+                data["rules"] = await PartAsync(M365Areas.Rules);
+                var apps = M365Backups.Apps(M365Areas.Read<M365Apps>(await db.M365Areas.AsNoTracking().Where(a => a.TenantId == t.Id && a.Kind == M365Areas.Apps).Select(a => a.DataJson).FirstOrDefaultAsync(ct)));
+                data["backup"] = new JsonObject { ["note"] = t.BackupNote, ["apps"] = JsonSerializer.SerializeToNode(apps, M365Areas.Json) };
+                foreach (var b in Items(data, "boxes")) if (b.Deserialize<M365Mailbox>(M365Areas.Json) is { } box) b["backup"] = M365Backups.Of(box, apps, t.BackupNote);
                 break;
             case M365Areas.Devices:
                 var match = await M365Match.LoadAsync(db, t.Id, ct);
@@ -168,14 +201,53 @@ public static class M365Views
             ["ok"] = true, ["area"] = area, ["title"] = Texts.Say(M365Areas.Title(area)), ["at"] = row?.AtUtc, ["tried"] = row?.TriedUtc, ["problem"] = row?.Problem is { } p ? Texts.Say(p) : null,
             ["notes"] = new JsonArray([.. notes.Select(n => (string?)n).OfType<string>().Select(n => (JsonNode?)JsonValue.Create(Texts.Say(n)))]), ["data"] = data,
         };
+        // Diese Bereiche haben keinen eigenen Reiter und werden öfter gelesen, deshalb mit eigenem Stand.
+        async Task<JsonNode?> PartAsync(string part)
+        {
+            if (await db.M365Areas.AsNoTracking().FirstOrDefaultAsync(a => a.TenantId == t.Id && a.Kind == part, ct) is not { AtUtc: { } at } found) return null;
+            var inside = JsonNode.Parse(found.DataJson) as JsonObject ?? [];
+            inside.Remove("notes");
+            inside["at"] = at;
+            return inside;
+        }
         static IEnumerable<JsonObject> Items(JsonObject data, string key) => (data[key] as JsonArray ?? []).OfType<JsonObject>();
+    }
+
+    /// <summary>Alle Microsoft 365, die man sehen darf, mit den Zahlen für den Vergleich.</summary>
+    public static async Task<List<object>> CompareAsync(BastionDbContext db, Users.EffectiveAccess access, Func<Guid, string?> reading, Guid? customer, DateTimeOffset now, CancellationToken ct)
+    {
+        var query = M365Tenants.Filter(db.M365Tenants.AsNoTracking().Include(t => t.Customer), access, Users.Permissions.CustomersView);
+        if (customer is not null) query = query.Where(t => t.CustomerId == customer);
+        var tenants = await query.OrderBy(t => t.Customer!.Name).ThenBy(t => t.Name).ToListAsync(ct);
+        var numbers = await NumbersAsync(db, [.. tenants.Select(t => t.Id)], now, ct);
+        return [.. tenants.Select(t => (object)new
+        {
+            id = t.Id, customerId = t.CustomerId, customer = new Pages.Patching.IndexModel.Raw(t.Customer?.Name ?? ""), name = new Pages.Patching.IndexModel.Raw(t.Name), organization = new Pages.Patching.IndexModel.Raw(t.Organization), domain = new Pages.Patching.IndexModel.Raw(t.Domain), directory = new Pages.Patching.IndexModel.Raw(t.Directory),
+            manage = t.Manage, read = t.ReadUtc, error = t.Error, errorSince = t.ErrorSinceUtc, reading = reading(t.Id) is { } area ? area.Length == 0 ? "Wartet …" : M365Areas.Title(area) : null,
+            numbers = numbers.GetValueOrDefault(t.Id) ?? [],
+        })];
+    }
+
+    /// <summary>Die Zahlen für den Vergleich, je Microsoft 365.</summary>
+    public static async Task<Dictionary<Guid, Dictionary<string, double>>> NumbersAsync(BastionDbContext db, IReadOnlyCollection<Guid> ids, DateTimeOffset now, CancellationToken ct)
+    {
+        var areas = await db.M365Areas.AsNoTracking().Where(a => ids.Contains(a.TenantId) && a.AtUtc != null).Select(a => new { a.TenantId, a.Kind, a.SummaryJson }).ToListAsync(ct);
+        // Vor der 0.116.0 gelesen: Die Zahlen dazu gibt es noch nicht. Einmal ausrechnen reicht.
+        foreach (var a in areas.Where(a => a.SummaryJson is null && M365Summary.Has(a.Kind)).ToList())
+        {
+            var json = await db.M365Areas.Where(x => x.TenantId == a.TenantId && x.Kind == a.Kind).Select(x => x.DataJson).FirstOrDefaultAsync(ct);
+            var made = M365Summary.Of(a.Kind, json ?? "{}", now);
+            await db.M365Areas.Where(x => x.TenantId == a.TenantId && x.Kind == a.Kind).ExecuteUpdateAsync(s => s.SetProperty(x => x.SummaryJson, made), ct);
+            areas.Add(new { a.TenantId, a.Kind, SummaryJson = made });
+        }
+        return areas.Where(a => a.SummaryJson is not null).GroupBy(a => a.TenantId).ToDictionary(g => g.Key, g => g.SelectMany(a => M365Summary.Read(a.SummaryJson)).GroupBy(n => n.Key).ToDictionary(n => n.Key, n => n.First().Value));
     }
 
     /// <summary>Was auf der Seite und in der API von einem Microsoft 365 steht. Nie das Geheimnis.</summary>
     public static object Head(M365TenantEntity t, string? reading, bool demo = false) => new
     {
         id = t.Id, customerId = t.CustomerId, name = new Pages.Patching.IndexModel.Raw(t.Name), organization = new Pages.Patching.IndexModel.Raw(t.Organization), domain = new Pages.Patching.IndexModel.Raw(t.Domain), directory = new Pages.Patching.IndexModel.Raw(t.Directory),
-        intervalHours = t.IntervalHours, exchange = t.Exchange, byHand = t.Service.Length == 0, connected = t.ConnectedUtc, connectedAs = new Pages.Patching.IndexModel.Raw(t.ConnectedAs), createdBy = new Pages.Patching.IndexModel.Raw(t.CreatedBy), until = t.SecretUntil?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+        intervalHours = t.IntervalHours, exchange = t.Exchange, manage = t.Manage, granted = t.Granted, keys = t.Keys, byHand = t.Service.Length == 0, connected = t.ConnectedUtc, connectedAs = new Pages.Patching.IndexModel.Raw(t.ConnectedAs), createdBy = new Pages.Patching.IndexModel.Raw(t.CreatedBy), until = t.SecretUntil?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
         read = t.ReadUtc, error = t.Error, errorSince = t.ErrorSinceUtc, reading = reading is null ? null : reading.Length == 0 ? "Wartet …" : M365Areas.Title(reading), demo,
     };
 }

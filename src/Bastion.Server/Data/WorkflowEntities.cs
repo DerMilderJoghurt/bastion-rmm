@@ -66,6 +66,8 @@ public sealed class WorkflowRunEntity
     /// <summary>Gerät mit Agent oder Netzwerkgerät, null = der Lauf gehört zu keinem Gerät.</summary>
     public Guid? DeviceId { get; set; }
     public bool Network { get; set; }
+    /// <summary>Kein Gerät, sondern ein Microsoft 365 (ab 0.116.0).</summary>
+    public bool Cloud { get; set; }
     /// <summary>Name und Ort beim Start, damit der Verlauf auch nach dem Entfernen lesbar bleibt.</summary>
     public string Device { get; set; } = "";
     public string Place { get; set; } = "";

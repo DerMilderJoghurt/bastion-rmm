@@ -1,0 +1,93 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "m365-rules",
+  "name": "Verdächtige Regeln im Posteingang",
+  "version": "1.0.0",
+  "minServer": "0.116.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Microsoft 365",
+  "description": "Regeln, die E-Mails löschen, verstecken oder nach außen leiten. So bleiben Angreifer nach der Übernahme eines Kontos unbemerkt. Was klar danach aussieht, ist kritisch.",
+  "icon": "M3 6h18v12H3zM3 7l9 7 9-7",
+  "tags": [],
+  "intervalSeconds": 900,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": false,
+  "fields": [
+    {
+      "key": "allowed",
+      "label": "Diese Postfächer nicht prüfen",
+      "type": "text",
+      "hint": "Anmeldenamen, mit Komma getrennt."
+    },
+    {
+      "key": "days",
+      "label": "Neue Regeln melden, so viele Tage",
+      "type": "number",
+      "default": "7",
+      "min": 1,
+      "max": 90
+    }
+  ],
+  "values": [
+    {
+      "key": "count",
+      "label": "Verdächtige Regeln",
+      "decimals": 0
+    },
+    {
+      "key": "new",
+      "label": "Neu",
+      "decimals": 0
+    }
+  ],
+  "limits": [],
+  "view": {
+    "title": "Verdächtige Regeln",
+    "main": "count",
+    "lines": [
+      {
+        "value": "count",
+        "label": "Verdächtige Regeln"
+      },
+      {
+        "value": "new",
+        "label": "Neu"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Verdächtige Regeln",
+        "value": "count",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Microsoft 365": "Microsoft 365",
+      "Anzahl": "Count",
+      "Tage": "days",
+      "Neu": "New",
+      "{0} und {1} weitere": "{0} and {1} more",
+      "Microsoft hat das Recht {0} noch nicht freigeschaltet. Direkt nach dem Verbinden dauert das ein paar Minuten, sonst verbinde neu.": "Microsoft has not enabled the permission {0} yet. Right after connecting this takes a few minutes, otherwise connect again.",
+      "Dieser Bereich ist noch nicht gelesen.": "This area has not been read yet.",
+      "Dieser Sensor gehört zu einem Microsoft 365 und nicht zu einem Gerät.": "This sensor belongs to a Microsoft 365 and not to a device.",
+      "Verdächtige Regeln im Posteingang": "Suspicious inbox rules",
+      "Regeln, die E-Mails löschen, verstecken oder nach außen leiten. So bleiben Angreifer nach der Übernahme eines Kontos unbemerkt. Was klar danach aussieht, ist kritisch.": "Rules that delete, hide or send emails outside. This is how attackers stay unnoticed after taking over an account. What clearly looks like that is critical.",
+      "Diese Postfächer nicht prüfen": "Do not check these mailboxes",
+      "Anmeldenamen, mit Komma getrennt.": "Sign-in names, separated by commas.",
+      "Neue Regeln melden, so viele Tage": "Report new rules for this many days",
+      "Verdächtige Regeln": "Suspicious rules",
+      "Keine verdächtige Regel im Posteingang": "No suspicious inbox rule",
+      "Microsoft gibt die Regeln im Posteingang nicht heraus.": "Microsoft does not provide the inbox rules.",
+      "{0}: Regel leitet nach außen und versteckt die E-Mails": "{0}: rule forwards outside and hides the emails",
+      "{0}: Regel leitet nach außen": "{0}: rule forwards outside",
+      "{0}: Regel löscht E-Mails": "{0}: rule deletes emails",
+      "{0}: Regel versteckt E-Mails": "{0}: rule hides emails"
+    }
+  }
+}

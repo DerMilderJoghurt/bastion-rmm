@@ -1,0 +1,85 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "m365-emergency",
+  "name": "Anmeldung mit dem Notfall-Admin",
+  "version": "1.0.0",
+  "minServer": "0.116.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Microsoft 365",
+  "description": "Meldet sich jemand mit einem Konto an, das als Notfall-Admin markiert ist. Ein Erfolg ist kritisch, ein Fehlversuch eine Warnung. Braucht Entra ID P1.",
+  "icon": "M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM12 8v5M12 16v.5",
+  "tags": [],
+  "intervalSeconds": 300,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": false,
+  "fields": [
+    {
+      "key": "hours",
+      "label": "Melden, so viele Stunden",
+      "type": "number",
+      "default": "24",
+      "min": 1,
+      "max": 168
+    }
+  ],
+  "values": [
+    {
+      "key": "count",
+      "label": "Anmeldungen",
+      "decimals": 0
+    },
+    {
+      "key": "failed",
+      "label": "Fehlversuche",
+      "decimals": 0
+    }
+  ],
+  "limits": [],
+  "view": {
+    "title": "Anmeldungen",
+    "main": "count",
+    "lines": [
+      {
+        "value": "count",
+        "label": "Anmeldungen"
+      },
+      {
+        "value": "failed",
+        "label": "Fehlversuche"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Anmeldungen",
+        "value": "count",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Microsoft 365": "Microsoft 365",
+      "Anzahl": "Count",
+      "Tage": "days",
+      "Neu": "New",
+      "{0} und {1} weitere": "{0} and {1} more",
+      "Microsoft hat das Recht {0} noch nicht freigeschaltet. Direkt nach dem Verbinden dauert das ein paar Minuten, sonst verbinde neu.": "Microsoft has not enabled the permission {0} yet. Right after connecting this takes a few minutes, otherwise connect again.",
+      "Dieser Bereich ist noch nicht gelesen.": "This area has not been read yet.",
+      "Dieser Sensor gehört zu einem Microsoft 365 und nicht zu einem Gerät.": "This sensor belongs to a Microsoft 365 and not to a device.",
+      "Anmeldung mit dem Notfall-Admin": "Sign-in with the emergency admin",
+      "Meldet sich jemand mit einem Konto an, das als Notfall-Admin markiert ist. Ein Erfolg ist kritisch, ein Fehlversuch eine Warnung. Braucht Entra ID P1.": "Someone signs in with an account marked as emergency admin. A success is critical, a failed attempt a warning. Requires Entra ID P1.",
+      "Melden, so viele Stunden": "Report for this many hours",
+      "Anmeldungen": "Sign-ins",
+      "Fehlversuche": "Failed attempts",
+      "Kein Konto ist als Notfall-Admin markiert.": "No account is marked as emergency admin.",
+      "Anmeldungen zeigt Microsoft nur mit Entra ID P1 beim Kunden.": "Microsoft shows sign-ins only with Entra ID P1 at the customer.",
+      "Niemand hat sich mit einem Notfall-Admin angemeldet": "Nobody signed in with an emergency admin",
+      "Notfall-Admin {0} hat sich angemeldet": "Emergency admin {0} signed in",
+      "Fehlgeschlagene Anmeldung mit dem Notfall-Admin {0}": "Failed sign-in with the emergency admin {0}"
+    }
+  }
+}

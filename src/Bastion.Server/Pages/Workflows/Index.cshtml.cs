@@ -52,7 +52,9 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Workf
     internal static IQueryable<WorkflowRunEntity> Seen(BastionDbContext db, EffectiveAccess access)
     {
         var customers = access.CustomerIds(Permissions.DevicesView);
-        return customers is null ? db.WorkflowRuns.AsNoTracking() : db.WorkflowRuns.AsNoTracking().Where(r => r.DeviceId == null && r.CustomerId == null || r.CustomerId != null && customers.Contains(r.CustomerId.Value));
+        var runs = customers is null ? db.WorkflowRuns.AsNoTracking() : db.WorkflowRuns.AsNoTracking().Where(r => r.DeviceId == null && r.CustomerId == null || r.CustomerId != null && (r.Cloud || customers.Contains(r.CustomerId.Value)));
+        // Läufe zu einem Microsoft 365 zeigen dessen Alarme, dafür zählt dessen Recht.
+        return access.CustomerIds(Permissions.M365View) is { } clouds ? runs.Where(r => !r.Cloud || r.CustomerId != null && clouds.Contains(r.CustomerId.Value)) : runs;
     }
 
     // ---------- Liste ----------
@@ -187,7 +189,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Workf
 
     private static object RunOf(WorkflowRunEntity r) => new
     {
-        r.Id, r.WorkflowId, r.Name, r.Number, r.DeviceId, r.Network, device = Say(r.Device), place = Say(r.Place), r.Trigger, r.Reason, by = Say(r.By), r.State, r.Branch, message = r.Message, started = Ms(r.StartedUtc), finished = Ms(r.FinishedUtc), wake = Ms(r.WakeUtc), parent = r.ParentId,
+        r.Id, r.WorkflowId, r.Name, r.Number, r.DeviceId, r.Network, r.Cloud, device = Say(r.Device), place = Say(r.Place), r.Trigger, r.Reason, by = Say(r.By), r.State, r.Branch, message = r.Message, started = Ms(r.StartedUtc), finished = Ms(r.FinishedUtc), wake = Ms(r.WakeUtc), parent = r.ParentId,
     };
 
     /// <param name="workflow">Nur dieser Workflow.</param>
@@ -258,7 +260,7 @@ public sealed class IndexModel(BastionDbContext db, UserAccess userAccess, Workf
     public async Task<IActionResult> OnGetDeviceAsync(Guid device, CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        if ((await WorkflowDevice.LoadAsync(db, device, ct)) is not { } known || !access.Has(Permissions.DevicesView, known.CustomerId)) return Answer(false, "Dieses Gerät gibt es nicht mehr.");
+        if ((await WorkflowDevice.LoadAsync(db, device, ct)) is not { Cloud: false } known || !access.Has(Permissions.DevicesView, known.CustomerId)) return Answer(false, "Dieses Gerät gibt es nicht mehr.");
         var all = (await db.Workflows.AsNoTracking().Where(w => w.Kind == WorkflowEntity.Whole).OrderBy(w => w.Name).ToListAsync(ct)).Select(w => (w, d: WorkflowDefinition.Parse(w.DefinitionJson))).ToList();
         var words = await WorkflowWords.LoadAsync(db, ct);
         var filters = all.ToDictionary(x => x.w.Id, x => x.d.If ?? FilterNode.EmptyGroup());

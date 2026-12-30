@@ -1,5 +1,5 @@
 // Microsoft 365 eines Kunden (ab 0.115.0): verbinden, umbenennen, neu lesen und trennen, dazu die Liste beim Kunden. Was darin steht, zeigt m365.js.
-//   const m = bastionM365(kunde, 'connect read disconnect', danach)   connect(tenant?), edit(tenant), read(tenant), remove(tenant), menu(tenant, x, y)
+//   const m = bastionM365(kunde, 'connect read disconnect', danach)   connect(tenant?), manage(tenant), names(tenant), edit(tenant), read(tenant), remove(tenant), menu(tenant, x, y)
 //   bastionM365.status(tenant)   Stand als Abzeichen
 //   bastionM365.tile(kachel, adresse)   ein Bereich als Kachel
 (() => {
@@ -31,16 +31,21 @@
     function make(customer, can, done = () => { }) {
         const kit = window.bastionPatchKit('/customers/' + customer), may = what => can.split(' ').includes(what);
         const Mail = 'Weiterleitungen aus Exchange mitlesen', MailHint = 'Dafür bekommt die App in deren Exchange die Rolle „Globaler Leser“. Ohne sie fehlen nur die Weiterleitungen, die am Postfach eingestellt sind.';
+        const Manage = 'Verwalten: Bastion darf hier auch etwas ändern', ManageHint = 'Für Benutzer, Lizenzen, Gruppen, Postfächer und Geräte. Die App bekommt dafür mehr Rechte und die Rollen „Benutzeradministrator“ und „Exchange-Administrator“. Was jemand in Bastion davon darf, legst du in den Rollen fest. Lässt sich jederzeit ausschalten.';
+        const Keys = 'BitLocker-Schlüssel abrufen', KeysHint = 'Die App darf dann die Wiederherstellungsschlüssel aus Entra lesen. Bastion zeigt sie nur am Gerät, speichert sie nicht und schreibt jeden Abruf mit.';
+        const Names = 'Namen in den Berichten zeigen', NamesHint = 'Microsoft zeigt bei Postfächern, OneDrive und SharePoint sonst nur Platzhalter. Das stellt die Einstellung für das ganze Microsoft 365 um, auch in dessen Admin Center.';
 
         // ---- Verbinden mit Anmeldung ----
-        function connect(t) {
-            const f = K.dialog(t ? `„${t.name}“ neu verbinden` : 'Microsoft 365 verbinden', 'cm-connect'), exchange = check(Mail, t ? t.exchange : true, null, MailHint); f.d.dataset.noDraft = f.d.dataset.noDirty = '';
-            f.content.append(el('p', null, 'Bastion legt im Microsoft 365 des Kunden die App „Bastion RMM (nur lesen)“ an. Dafür meldet sich einmal ein Globaler Administrator des Kunden bei Microsoft an.'),
-                el('ul', 'nt-list', el('li', null, 'Die App darf nur lesen. Inhalte von E-Mails und Dateien liest Bastion nicht.'), el('li', null, 'Microsoft fragt nach der Zustimmung für „Microsoft Graph Command Line Tools“. Das ist die App von Microsoft, mit der Bastion einrichtet.'),
-                    el('li', null, 'Bastion sieht das Kennwort nicht und speichert die Anmeldung nicht. Angemeldet bleibt nur die neue App, mit einem eigenen Zertifikat.'), t && el('li', null, 'Alles Gelesene und die Checks bleiben. Die App bekommt ein neues Zertifikat.')), exchange);
+        /** want = was schon angekreuzt ist, zum Beispiel { manage: true }. */
+        function connect(t, want = {}) {
+            const f = K.dialog(t ? `„${t.name}“ neu verbinden` : 'Microsoft 365 verbinden', 'cm-connect'), exchange = check(Mail, t ? t.exchange : true, null, MailHint), names = check(Names, true, null, NamesHint), keys = check(Keys, t?.keys ?? false, null, KeysHint), may_ = el('li'), manage = check(Manage, want.manage ?? t?.manage ?? false, () => rights_(), ManageHint);
+            const rights_ = () => { const on = manage.input.checked; may_.textContent = on ? 'Die App darf lesen und verwalten. Inhalte von E-Mails und Dateien liest Bastion nicht.' : 'Die App darf nur lesen. Inhalte von E-Mails und Dateien liest Bastion nicht.'; if (on) exchange.input.checked = true; exchange.input.disabled = on; }; rights_(); f.d.dataset.noDraft = f.d.dataset.noDirty = '';
+            f.content.append(el('p', null, 'Bastion legt im Microsoft 365 des Kunden die App „Bastion RMM“ an. Dafür meldet sich einmal ein Globaler Administrator des Kunden bei Microsoft an.'),
+                el('ul', 'nt-list', may_, el('li', null, 'Microsoft fragt nach der Zustimmung für „Microsoft Graph Command Line Tools“. Das ist die App von Microsoft, mit der Bastion einrichtet.'),
+                    el('li', null, 'Bastion sieht das Kennwort nicht und speichert die Anmeldung nicht. Angemeldet bleibt nur die neue App, mit einem eigenen Zertifikat.'), t && el('li', null, 'Alles Gelesene und die Checks bleiben. Die App bekommt ein neues Zertifikat.')), manage, names, exchange, keys);
             f.left(button('Von Hand verbinden', 'secondary', () => { f.d.close(); byHand(t); }));
             f.ok.textContent = 'Weiter'; f.ok.onclick = () => f.busy(async () => {
-                const r = await kit.post('M365Connect', { tenant: t?.id, exchange: exchange.input.checked }); if (!r.ok) { f.say(r.message); return; } if (!f.d.isConnected) return;
+                const r = await kit.post('M365Connect', { tenant: t?.id, exchange: exchange.input.checked, manage: manage.input.checked, names: names.input.checked, keys: keys.input.checked }); if (!r.ok) { f.say(r.message); return; } if (!f.d.isConnected) return;
                 const open = el('a', 'button', 'Microsoft öffnen'), code = raw('strong', 'cm-code', r.code), state = el('p', 'muted', 'Bastion wartet auf die Anmeldung …'); open.href = r.address; open.target = '_blank'; open.rel = 'noopener noreferrer'; state.setAttribute('role', 'status');
                 f.content.replaceChildren(el('ol', 'cm-steps', el('li', null, el('span', null, 'Kopiere diesen Code:'), el('div', 'cm-codeline', code, K.withIcon(K.Icons.copy, 'Kopieren', 'secondary small', () => copy(r.code)))), el('li', null, el('span', null, 'Öffne Microsoft, gib den Code ein und melde dich als Globaler Administrator des Kunden an.'), el('div', null, open)), el('li', null, 'Stimme den Rechten zu. Danach geht es hier von selbst weiter.')), state,
                     el('p', 'muted fine', 'Bist du in diesem Browser schon mit einem anderen Konto bei Microsoft angemeldet, öffne die Seite in einem privaten Fenster.'),
@@ -70,22 +75,34 @@
         // ---- Von Hand ----
         function byHand(t) {
             const f = K.dialog(t ? `„${t.name}“ von Hand verbinden` : 'Microsoft 365 von Hand verbinden', 'cm-connect'); f.d.dataset.noDraft = '';
-            const Id = '00000000-0000-0000-0000-000000000000', directory = input(t ? t.directory : '', { max: 100, mono: true, placeholder: Id }), app = input('', { max: 100, mono: true, placeholder: Id }), secret = input('', { type: 'password', max: 500 }), until = input('', { type: 'date' }), exchange = check(Mail, t ? t.exchange : true, null, MailHint);
+            const Id = '00000000-0000-0000-0000-000000000000', directory = input(t ? t.directory : '', { max: 100, mono: true, placeholder: Id }), app = input('', { max: 100, mono: true, placeholder: Id }), secret = input('', { type: 'password', max: 500 }), until = input('', { type: 'date' }), manage = check(Manage, t?.manage ?? false, on => { extra.hidden = !on; if (on) exchange.input.checked = true; exchange.input.disabled = on; }, 'Nur ankreuzen, wenn die App auch die Rechte zum Ändern hat. Die stehen oben in der Anleitung.'), keys = check(Keys, t?.keys ?? false, on => { vault.hidden = !on; }, KeysHint), exchange = check(Mail, t ? t.exchange : true, null, MailHint); if (t?.manage) exchange.input.disabled = true;
             secret.autocomplete = 'new-password'; if (t) directory.readOnly = true;
-            const list = names => raw('code', 'm3-rights', names.join('\n')), graph = rights.filter(r => !r.exchange).map(r => r.name), office = rights.filter(r => r.exchange).map(r => r.name);
+            const list = names => raw('code', 'm3-rights', names.join('\n')), change = rights.filter(r => r.change).map(r => r.name), graph = rights.filter(r => !r.exchange && !r.change && !r.keys).map(r => r.name), office = rights.filter(r => r.exchange).map(r => r.name);
+            const extra = el('li', null, el('span', null, 'Zum Verwalten zusätzlich bei Microsoft Graph diese Rechte und der App die Rollen „Benutzeradministrator“ und „Exchange-Administrator“:'), list(change), K.withIcon(K.Icons.copy, 'Kopieren', 'secondary small', () => copy(change.join('\n')))); extra.hidden = !t?.manage;
+            const secrets = rights.filter(r => r.keys).map(r => r.name), vault = el('li', null, el('span', null, 'Für die BitLocker-Schlüssel zusätzlich bei Microsoft Graph dieses Recht:'), list(secrets)); vault.hidden = !t?.keys;
             const help = el('details', 'm3-help', el('summary', null, 'So legst du die App an'), el('ol', 'cm-steps',
                 el('li', null, 'Öffne im Entra Admin Center des Kunden „App-Registrierungen“ und lege eine neue an.'),
                 el('li', null, el('span', null, 'Füge unter „API-Berechtigungen“ bei Microsoft Graph diese Anwendungsberechtigungen hinzu:'), list(graph), K.withIcon(K.Icons.copy, 'Kopieren', 'secondary small', () => copy(graph.join('\n')))),
-                el('li', null, el('span', null, 'Für Weiterleitungen zusätzlich bei „Office 365 Exchange Online“ dieses Recht und der App die Rolle „Globaler Leser“:'), list(office)),
-                el('li', null, 'Klicke auf „Administratorzustimmung erteilen“.'), el('li', null, 'Erstelle unter „Zertifikate & Geheimnisse“ ein Geheimnis und kopiere seinen Wert.')));
-            f.content.append(help, field('Verzeichnis-ID (Mandant)', directory, 'Steht in der Übersicht der App.'), field('Anwendungs-ID (Client)', app), field('Geheimnis (Wert)', secret, 'Bastion speichert es verschlüsselt und zeigt es nicht mehr an.'), field('Geheimnis gültig bis', until, 'Damit dich der Check „Verbindung zu Microsoft 365“ rechtzeitig erinnert.'), exchange);
+                el('li', null, el('span', null, 'Für Weiterleitungen zusätzlich bei „Office 365 Exchange Online“ dieses Recht und der App die Rolle „Globaler Leser“:'), list(office)), extra, vault,
+                el('li', null, 'Klicke auf „Administratorzustimmung erteilen“.'), el('li', null, 'Erstelle unter „Zertifikate & Geheimnisse“ ein Geheimnis und kopiere seinen Wert.'), el('li', null, el('span', null, 'Für die Nachverfolgung von E-Mails lege einmal das Gegenstück bei Microsoft an, zum Beispiel in der Cloud Shell:'), raw('code', 'm3-rights', 'az ad sp create --id 8bd644d1-64a1-4d4b-ae52-2e0cbf64e373'))));
+            f.content.append(help, field('Verzeichnis-ID (Mandant)', directory, 'Steht in der Übersicht der App.'), field('Anwendungs-ID (Client)', app), field('Geheimnis (Wert)', secret, 'Bastion speichert es verschlüsselt und zeigt es nicht mehr an.'), field('Geheimnis gültig bis', until, 'Damit dich der Check „Verbindung zu Microsoft 365“ rechtzeitig erinnert.'), manage, exchange, keys);
             f.ok.textContent = 'Verbinden'; f.ok.onclick = () => f.busy(async () => {
                 if (!directory.value.trim() || !app.value.trim() || !secret.value) { f.say('Bitte Verzeichnis-ID, Anwendungs-ID und Geheimnis angeben.'); return; }
-                const r = await kit.post('M365ByHand', { tenant: t?.id, directory: directory.value.trim(), app: app.value.trim(), secret: secret.value, until: until.value || null, exchange: exchange.input.checked });
+                const r = await kit.post('M365ByHand', { tenant: t?.id, directory: directory.value.trim(), app: app.value.trim(), secret: secret.value, until: until.value || null, exchange: exchange.input.checked, manage: manage.input.checked, keys: keys.input.checked });
                 if (!r.ok) { f.say(r.message); return; }
                 secret.value = ''; f.d.dataset.noDirty = ''; finish(f, r, !t);
             });
         }
+
+        // ---- Verwalten und Namen ----
+        async function manage(t) {
+            if (t.manage) {
+                if (!await window.bastionConfirm('Bastion ändert hier danach nichts mehr und liest nur noch. Die Rechte bei Microsoft gehen weg, sobald du neu verbindest und „Verwalten“ dabei nicht ankreuzt.', { title: 'Verwalten ausschalten?', ok: 'Ausschalten' })) return;
+                if (await kit.act('M365Manage', { tenant: t.id, on: false })) done();
+            } else if (t.granted) { if (await kit.act('M365Manage', { tenant: t.id, on: true })) done(); }
+            else if (t.byHand) byHand({ ...t, manage: true }); else connect(t, { manage: true });
+        }
+        const names = t => connect(t);
 
         // ---- Ändern ----
         function edit(t) {
@@ -95,14 +112,14 @@
         }
         async function read(t) { if (await kit.act('M365Read', { tenant: t.id })) done(); }
         async function remove(t) {
-            if (!await window.bastionConfirm(['Bastion löscht alles, was es daraus gelesen hat, samt den Checks und Alarmen dazu. Beim Kunden ändert sich nichts.', 'Die App „Bastion RMM (nur lesen)“ bleibt in seinem Entra stehen, weil Bastion dort nur lesen darf. Lösche sie dort unter „App-Registrierungen“ von Hand.'].map(bastionSay).join('\n\n'), { title: `„${t.name}“ trennen?`, ok: 'Trennen', danger: true })) return;
+            if (!await window.bastionConfirm(['Bastion löscht alles, was es daraus gelesen hat, samt den Checks und Alarmen dazu. Beim Kunden ändert sich nichts.', 'Die App „Bastion RMM“ bleibt in seinem Entra stehen. Lösche sie dort unter „App-Registrierungen“ von Hand.'].map(bastionSay).join('\n\n'), { title: `„${t.name}“ trennen?`, ok: 'Trennen', danger: true })) return;
             if (await kit.act('M365Disconnect', { tenant: t.id })) done('gone');
         }
         const Demo = 'In der Demo geht das nicht';
         const groups = (t, open) => [(open ? item('open', K.Icons.open, 'Öffnen') : '') + (may('read') ? item('read', Again, 'Jetzt lesen', window.bastionMenu.off(t.reading ? 'Bastion liest gerade' : t.demo ? Demo : '')) : '') + item('checks', Checks, 'Checks ansehen'),
-            may('connect') ? item('edit', K.Icons.pen, 'Bearbeiten …') + item('again', Off, 'Neu verbinden …', window.bastionMenu.off(t.demo ? Demo : '')) : '', item('copy', K.Icons.copy, 'Verzeichnis-ID kopieren'), may('disconnect') ? item('remove', K.Icons.bin, 'Trennen …', '', 'danger') : ''].filter(Boolean);
-        const menu = (t, x, y, open) => window.bastionMenu(x, y, t.name, groups(t, open), what => ({ open: () => { location.href = '/m365/' + t.id; }, checks: () => { location.href = `/m365/${t.id}?tab=checks`; }, read: () => read(t), edit: () => edit(t), again: () => t.byHand ? byHand(t) : connect(t), copy: () => copy(t.directory), remove: () => remove(t) })[what]());
-        return { kit, may, connect, byHand, edit, read, remove, menu };
+            may('connect') ? item('edit', K.Icons.pen, 'Bearbeiten …') + item('again', Off, 'Neu verbinden …', window.bastionMenu.off(t.demo ? Demo : '')) + item('manage', K.Icons.pen, t.manage ? 'Verwalten ausschalten …' : 'Verwalten einschalten …', window.bastionMenu.off(t.demo ? Demo : '')) : '', item('copy', K.Icons.copy, 'Verzeichnis-ID kopieren'), may('disconnect') ? item('remove', K.Icons.bin, 'Trennen …', '', 'danger') : ''].filter(Boolean);
+        const menu = (t, x, y, open) => window.bastionMenu(x, y, t.name, groups(t, open), what => ({ open: () => { location.href = '/m365/' + t.id; }, checks: () => { location.href = `/m365/${t.id}?tab=checks`; }, read: () => read(t), edit: () => edit(t), again: () => t.byHand ? byHand(t) : connect(t), manage: () => manage(t), copy: () => copy(t.directory), remove: () => remove(t) })[what]());
+        return { kit, may, connect, manage, names, byHand, edit, read, remove, menu };
     }
     window.bastionM365 = Object.assign(make, { status, tile, size, amount, when });
 
@@ -122,7 +139,7 @@
     }
     function draw() {
         if (!rows.length) {
-            box.replaceChildren(el('section', 'card ad-empty', el('span', null, icon(Cloud)), el('h2', null, 'Noch kein Microsoft 365 verbunden'), el('p', 'muted', 'Bastion zeigt dann Benutzer, Sicherheit, Lizenzen, Postfächer, Speicher, Geräte, Apps, Störungen und Domains dieses Kunden und meldet sich mit Checks, wenn etwas auffällt. Es liest nur und ändert nichts.'), m.may('connect') && add('Microsoft 365 verbinden')));
+            box.replaceChildren(el('section', 'card ad-empty', el('span', null, icon(Cloud)), el('h2', null, 'Noch kein Microsoft 365 verbunden'), el('p', 'muted', 'Bastion zeigt dann Benutzer, Sicherheit, Lizenzen, Postfächer, Speicher, Geräte, Apps, Störungen und Domains dieses Kunden und meldet sich mit Checks, wenn etwas auffällt. Ändern darf es erst etwas, wenn du „Verwalten“ einschaltest.'), m.may('connect') && add('Microsoft 365 verbinden')));
             return;
         }
         box.replaceChildren(el('div', 'm3-bar', el('p', 'muted', 'Ein Kunde kann mehrere Microsoft 365 haben. Jedes hat eigene Angaben und eigene Checks.'), m.may('connect') && add('Weiteres verbinden', 'secondary small')), ...rows.map(card));

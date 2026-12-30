@@ -5,6 +5,7 @@ using Bastion.Server;
 using Bastion.Server.Checks.Server;
 using Bastion.Server.Data;
 using Bastion.Server.Microsoft365;
+using Bastion.Server.Workflows;
 using Bastion.Sensors;
 using Bastion.Server.Sensors;
 using Microsoft.AspNetCore.DataProtection;
@@ -14,7 +15,7 @@ using Microsoft.Extensions.Options;
 namespace Bastion.Tests;
 
 /// <summary>Microsoft 365 je Kunde (ab 0.115.0) gegen ein nachgebautes Microsoft: Anmeldung, Lesen, Sensoren und Zuordnung zu den Geräten in Bastion.</summary>
-public class Microsoft365Tests
+public partial class Microsoft365Tests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 30, 12, 0, 0, TimeSpan.Zero);
     private const string Directory = "11111111-1111-1111-1111-111111111111";
@@ -173,7 +174,7 @@ public class Microsoft365Tests
     public async Task Exchange_only_gets_read_commands()
     {
         var client = Client(new Cloud());
-        await Assert.ThrowsAsync<ArgumentException>(() => client.ExchangeAsync(Tenant(client), "Set-Mailbox", new Dictionary<string, object>(), default));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.ExchangeAsync(Tenant(client), "Set-Mailbox", new Dictionary<string, object?>(), default));
         // Auch die Rechte sind nur zum Lesen. Exchange.ManageAsApp allein darf nichts, dort zählt die Rolle „Globaler Leser“.
         Assert.All(M365Reader.Permissions(true).Where(p => p.Name != M365Reader.ExchangeRight), p => { Assert.Contains("Read", p.Name, StringComparison.Ordinal); Assert.DoesNotContain("Write", p.Name, StringComparison.Ordinal); });
         Assert.DoesNotContain(M365Reader.Permissions(true), p => p.Name is "Mail.Read" or "Files.Read.All" or "Sites.Read.All");
@@ -205,6 +206,7 @@ public class Microsoft365Tests
     {
         var cloud = Company().On("/v1.0/reports/authenticationMethods", NoP1, 403).On("/v1.0/identityProtection/riskDetections", NoP1, 403).On("/v1.0/identityProtection/riskyUsers", NoP1, 403).On("/v1.0/identity/conditionalAccess", NoRight, 403)
             .On("/v1.0/policies/identitySecurityDefaultsEnforcementPolicy", """{"isEnabled":true}""")
+            .On("/v1.0/policies/authorizationPolicy", """{"allowInvitesFrom":"everyone","guestUserRoleId":"a0b1b346-4d3e-4e8b-98f8-753987be4970","defaultUserRolePermissions":{"allowedToCreateApps":true,"permissionGrantPoliciesAssigned":["ManagePermissionGrantsForSelf.microsoft-user-default-legacy"]}}""")
             .On("/v1.0/security/secureScores", """{"value":[{"currentScore":30,"maxScore":60,"createdDateTime":"2026-12-29T00:00:00Z","controlScores":[{"controlName":"a","score":1},{"controlName":"b","score":0},{"controlName":"weg","score":0}]}]}""")
             .On("/v1.0/security/secureScoreControlProfiles", """{"value":[{"id":"a","title":"A","maxScore":2},{"id":"b","title":"B","maxScore":9,"actionUrl":"javascript:alert(1)","remediation":"<p>Tu &amp; lass</p><br/>es"},{"id":"weg","title":"W","maxScore":9,"deprecated":true}]}""");
         cloud.Answers["/v1.0/users?"] = () => cloud.Asked[^1].Path.Contains("signInActivity", StringComparison.Ordinal) ? Cloud.Text(NoP1, 403) : Cloud.Text("""{"value":[{"id":"u1","displayName":"Chef","userPrincipalName":"chef@firma.example","accountEnabled":true}]}""");
@@ -248,7 +250,7 @@ public class Microsoft365Tests
         var cloud = Company().On("/v1.0/admin/reportSettings", """{"displayConcealedNames":false}""")
             .On("/v1.0/reports/getMailboxUsageDetail", MailReport)
             .On("/v1.0/users/u2/mailFolders/inbox/messageRules", """{"value":[{"isEnabled":true,"actions":{"forwardTo":[{"emailAddress":{"address":"Privat@Mail.Example"}}],"redirectTo":[{"emailAddress":{"address":"chef@Firma.example"}}]}},{"isEnabled":true,"actions":{"markAsRead":true}}]}""")
-            .On($"/adminapi/v2.0/{Directory}/Mailbox", """
+            .On($"/adminapi/beta/{Directory}/InvokeCommand", """
                 {"value":[{"UserPrincipalName":"chef@firma.example","DisplayName":"Chef","RecipientTypeDetails":"UserMailbox","ForwardingSmtpAddress":"smtp:chef@anderswo.example","ForwardingAddress":null,"DeliverToMailboxAndForward":true},
                  {"UserPrincipalName":"buero@firma.example","DisplayName":"Büro","RecipientTypeDetails":"SharedMailbox","ForwardingSmtpAddress":null}]}
                 """);
@@ -599,7 +601,7 @@ public class Microsoft365Tests
         var wanted = M365Reader.Permissions(true);
         var cloud = Ready([.. wanted.Where(p => p.Resource == MicrosoftSetup.Graph && p.Name != "ReportSettings.Read.All").Select(p => p.Name)]).On("/v1.0/roleManagement/directory/roleAssignments", NoRight, 403);
         MicrosoftSetup.Ready? saved = null;
-        var ready = await Setup(cloud).SetUpAsync(Admin, new("Bastion", "", wanted, Role: M365Reader.GlobalReader), r => { saved = r; return Task.CompletedTask; });
+        var ready = await Setup(cloud).SetUpAsync(Admin, new("Bastion", "", wanted, Roles: [M365Reader.GlobalReader]), r => { saved = r; return Task.CompletedTask; });
         Assert.Same(saved, ready);
         // Was optional ist und nicht klappt, hält das Verbinden nicht auf.
         Assert.Equal(["ReportSettings.Read.All", M365Reader.GlobalReader], ready.Missing);
@@ -618,5 +620,147 @@ public class Microsoft365Tests
         var e = await Assert.ThrowsAsync<MicrosoftSetupException>(() => Setup(cloud).SetUpAsync(Admin, new("Bastion", "", M365Reader.Permissions(false)), _ => throw new InvalidOperationException("darf nicht speichern")));
         Assert.Contains("Globaler Administrator", e.Message, StringComparison.Ordinal);
         Assert.Contains(cloud.Asked, a => a.Method == HttpMethod.Delete && a.Path == "/v1.0/applications/obj");
+    }
+
+    // ---- Verwalten (ab 0.116.0) ----
+
+    [Fact]
+    public async Task Nothing_changes_while_managing_is_off()
+    {
+        var cloud = new Cloud();
+        var client = Client(cloud);
+        var t = Tenant(client);
+        var no = await Assert.ThrowsAnyAsync<Exception>(() => client.ChangeAsync(t, HttpMethod.Patch, "/v1.0/users/u1", new { accountEnabled = false }, default));
+        Assert.Equal(M365Client.ManageOff, no.Message);
+        no = await Assert.ThrowsAnyAsync<Exception>(() => client.ExchangeChangeAsync(t, "Set-Mailbox", new Dictionary<string, object?>(), default));
+        Assert.Equal(M365Client.ManageOff, no.Message);
+        // Nicht einmal eine Anmeldung ging hinaus.
+        Assert.Empty(cloud.Asked);
+
+        t.Manage = true;
+        cloud.On("/v1.0/users/u1", "", 204).On($"/adminapi/beta/{Directory}/InvokeCommand", """{"value":[]}""");
+        await client.ChangeAsync(t, HttpMethod.Patch, "/v1.0/users/u1", new { accountEnabled = false }, default);
+        await client.ExchangeChangeAsync(t, "Set-Mailbox", new Dictionary<string, object?> { ["Identity"] = "u1" }, default);
+        Assert.Contains(cloud.Asked, a => a.Method == HttpMethod.Patch && a.Body.Contains("false", StringComparison.Ordinal));
+        // Auch mit „Verwalten“ gehen nur die Befehle, die Bastion braucht.
+        foreach (var command in new[] { "Remove-Mailbox", "New-InboxRule", "Search-Mailbox", "Get-Mailbox" }) await Assert.ThrowsAsync<ArgumentException>(() => client.ExchangeChangeAsync(t, command, new Dictionary<string, object?>(), default));
+    }
+
+    [Fact]
+    public async Task A_change_is_not_sent_twice()
+    {
+        var cloud = new Cloud();
+        var client = Client(cloud);
+        var t = Tenant(client);
+        t.Manage = true;
+        cloud.On("/v1.0/users", """{"error":{"code":"InternalServerError","message":"x"}}""", 500);
+        await Assert.ThrowsAsync<M365Exception>(() => client.ChangeAsync(t, HttpMethod.Post, "/v1.0/users", new { displayName = "x" }, default));
+        Assert.Single(cloud.Asked, a => a.Path == "/v1.0/users");
+    }
+
+    [Fact]
+    public void Managing_asks_for_more_rights_but_never_for_contents()
+    {
+        var read = M365Reader.Permissions(true).Select(p => p.Name).ToHashSet();
+        var manage = M365Reader.Permissions(true, true).Select(p => p.Name).ToList();
+        Assert.Equal(manage.Count, manage.Distinct().Count());
+        Assert.Contains(M365Reader.UserWrite, manage);
+        Assert.DoesNotContain(M365Reader.UserWrite, read);
+        Assert.DoesNotContain(manage, p => p.StartsWith("Mail.", StringComparison.Ordinal) || p.StartsWith("Files.", StringComparison.Ordinal) || p.StartsWith("Sites.", StringComparison.Ordinal) || p.StartsWith("Chat", StringComparison.Ordinal) || p is "Directory.ReadWrite.All" or "RoleManagement.ReadWrite.Directory" or "Application.ReadWrite.All");
+    }
+
+    [Theory]
+    [InlineData("Unable to update the specified properties for on-premises mastered Directory Sync objects or objects currently undergoing migration.", 400, "Active Directory")]
+    [InlineData("Another object with the same value for property userPrincipalName already exists.", 400, "gibt es schon")]
+    [InlineData("Subscription with SKU s1 does not have any available licenses.", 400, "keine mehr frei")]
+    [InlineData("The specified password does not comply with password complexity requirements.", 400, "Kennwort")]
+    [InlineData("Insufficient privileges to complete the operation.", 403, "verbinde dieses Microsoft 365 neu")]
+    public async Task Errors_say_what_to_do(string message, int status, string says)
+    {
+        var cloud = new Cloud().On("/v1.0/users/u1", JsonSerializer.Serialize(new { error = new { code = "Request_BadRequest", message } }), status);
+        var client = Client(cloud);
+        var t = Tenant(client);
+        t.Manage = true;
+        var e = await Assert.ThrowsAsync<M365Exception>(() => client.ChangeAsync(t, HttpMethod.Patch, "/v1.0/users/u1", new { a = 1 }, default));
+        Assert.Contains(says, M365Changes.Explain(e), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Auto_replies_survive_the_way_through_html()
+    {
+        const string Text = "Hallo,\nich bin <weg> & komme \"bald\".";
+        Assert.DoesNotContain("<weg>", M365Changes.ToHtml(Text), StringComparison.Ordinal);
+        Assert.Equal(Text, M365Changes.FromHtml(M365Changes.ToHtml(Text)));
+        Assert.Equal("Erste\nZweite", M365Changes.FromHtml("<html><head><style>p{}</style></head><body><p>Erste</p><p>Zweite</p></body></html>"));
+    }
+
+    [Fact]
+    public async Task Users_say_whether_they_come_from_the_active_directory()
+    {
+        var cloud = Company().On("/v1.0/users-page2", """
+            {"value":[{"id":"u5","displayName":"Lager","userPrincipalName":"lager@firma.example","accountEnabled":true,"userType":"Member","onPremisesSyncEnabled":true,"onPremisesDomainName":"firma.local","onPremisesSamAccountName":"lager","onPremisesLastSyncDateTime":"2026-12-30T11:30:00Z"}]}
+            """);
+        var data = await ReadAsync<M365Users>(cloud, M365Areas.Users);
+        var ad = data.Users.Single(u => u.Name == "Lager");
+        Assert.Equal((true, "firma.local", "lager", Now.AddMinutes(-30)), (ad.Synced, ad.AdDomain, ad.AdName, ad.AdSync));
+        Assert.All(data.Users.Where(u => u != ad), u => Assert.True(u is { Synced: false, AdDomain: null, AdName: null }));
+    }
+
+    [Fact]
+    public async Task Alerts_from_Defender_and_the_audit_log()
+    {
+        var cloud = Company()
+            .On("/v1.0/security/alerts_v2", """
+                {"value":[{"id":"a1","title":"Alt","severity":"high","status":"resolved","serviceSource":"microsoftDefenderForEndpoint","createdDateTime":"2026-12-29T00:00:00Z"},
+                 {"id":"a2","title":"Regel im Postfach","description":"<b>x</b>","severity":"medium","status":"new","serviceSource":"microsoftDefenderForOffice365","createdDateTime":"2026-12-28T00:00:00Z","evidence":[{"userAccount":{"userPrincipalName":"chef@firma.example"}}]}]}
+                """)
+            .On("/v1.0/auditLogs/directoryAudits", """
+                {"value":[{"id":"c1","activityDateTime":"2026-12-29T00:00:00Z","activityDisplayName":"Update user","category":"UserManagement","loggedByService":"Core Directory","result":"success","initiatedBy":{"user":{"displayName":"Chef","userPrincipalName":"chef@firma.example"}},
+                 "targetResources":[{"displayName":"Büro","type":"User","modifiedProperties":[{"displayName":"Department","oldValue":"\"Lager\"","newValue":"\"Büro\""},{"displayName":"StrongAuthenticationPhone","newValue":"\"+49 30 1\""}]}]}]}
+                """);
+        var alerts = await ReadAsync<M365Alerts>(cloud, M365Areas.Alerts);
+        Assert.Equal(["a2", "a1"], alerts.Alerts.Select(a => a.Id));
+        Assert.Equal(["chef@firma.example"], alerts.Alerts[0].Who);
+        Assert.Equal(SensorStatus.Warning, M365AlertSensor.Judge(alerts, Measure("m365-alerts")).Status);
+        Assert.Equal(SensorStatus.Ok, M365AlertSensor.Judge(alerts, Measure("m365-alerts", null, null, ("level", "high"))).Status);
+
+        var change = Assert.Single((await ReadAsync<M365Audit>(cloud, M365Areas.Audit)).Changes);
+        Assert.Equal(("Chef", false, true), (change.By, change.App, change.Ok));
+        // Telefonnummern aus der Anmeldung bleiben draußen.
+        Assert.Equal(new M365ChangeValue("Department", "Lager", "Büro"), Assert.Single(Assert.Single(change.Targets).Values));
+
+        // Ohne Defender beim Kunden sagt der Check nicht „alles gut“.
+        cloud.On("/v1.0/security/alerts_v2", NoRight, 403);
+        Assert.NotEqual(SensorStatus.Ok, M365AlertSensor.Judge(await ReadAsync<M365Alerts>(cloud, M365Areas.Alerts), Measure("m365-alerts")).Status);
+    }
+
+    [Fact]
+    public void Outages_are_no_alarm_by_themselves() => Assert.DoesNotContain("m365-health", M365Sensor.Standard);
+
+    [Fact]
+    public void The_comparison_only_shows_what_Microsoft_gives_out()
+    {
+        Dictionary<string, double> Of(string area, object data) => M365Summary.Read(M365Summary.Of(area, JsonSerializer.Serialize(data, M365Areas.Json), Now));
+        Assert.Equal(1, Of(M365Areas.Security, new M365Security { Mfa = [new("1", "A", "a@firma.example", true, false, false, []) { Enabled = true }, new("2", "B", "b@firma.example", false, false, true, []) { Enabled = true }] })[M365Summary.MfaAdmins]);
+        Assert.DoesNotContain(M365Summary.Mfa, Of(M365Areas.Security, new M365Security()).Keys);
+        M365Alerts closed = new();
+        closed.Closed[M365Reader.AlertRight] = "other";
+        Assert.Empty(Of(M365Areas.Alerts, closed));
+        Assert.Null(M365Summary.Of(M365Areas.Apps, "{}", Now));
+    }
+
+    [Theory]
+    [InlineData("", false, true)]
+    [InlineData("", true, false)]
+    [InlineData("m365", true, true)]
+    [InlineData("m365", false, false)]
+    [InlineData("any", true, true)]
+    [InlineData("any", false, true)]
+    public void Workflows_choose_between_devices_and_Microsoft_365(string of, bool cloud, bool fits)
+    {
+        Dictionary<string, string> with = of.Length > 0 ? new() { ["of"] = of } : [], marks = new() { ["level"] = "critical", ["name"] = "Meldungen von Defender" };
+        if (cloud) marks["of"] = "m365";
+        foreach (var kind in new[] { WorkflowCatalog.Alarm, WorkflowCatalog.AlarmEnd, WorkflowCatalog.Check })
+            Assert.Equal(fits, WorkflowWatch.Fits(new() { Kind = kind, With = with }, new(kind, Guid.NewGuid(), Now, "x", "x", marks, new Dictionary<string, string>())));
     }
 }

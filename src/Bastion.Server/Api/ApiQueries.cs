@@ -198,9 +198,11 @@ public static class ApiQueries
         var access = await users.GetAsync(ct);
         var query = Microsoft365.M365Tenants.Filter(db.M365Tenants.AsNoTracking().Include(t => t.Customer), access, Permissions.CustomersView);
         if (customer is not null) query = query.Where(t => t.CustomerId == customer);
-        return Json((await query.OrderBy(t => t.Customer!.Name).ThenBy(t => t.Name).ToListAsync(ct)).Select(t => new
+        var rows = await query.OrderBy(t => t.Customer!.Name).ThenBy(t => t.Name).ToListAsync(ct);
+        var numbers = await Microsoft365.M365Views.NumbersAsync(db, [.. rows.Select(t => t.Id)], DateTimeOffset.UtcNow, ct);
+        return Json(rows.Select(t => new
         {
-            id = t.Id, name = t.Name, customer = Of(t.Customer), organization = t.Organization, domain = t.Domain, directory = t.Directory, intervalHours = t.IntervalHours, read = t.ReadUtc, reading = clouds.Reading(t.Id) is not null, error = t.Error is { } e ? Texts.Say(e) : null, errorSince = t.ErrorSinceUtc, secretUntil = t.SecretUntil,
+            id = t.Id, name = t.Name, manage = t.Manage, numbers = numbers.GetValueOrDefault(t.Id), customer = Of(t.Customer), organization = t.Organization, domain = t.Domain, directory = t.Directory, intervalHours = t.IntervalHours, read = t.ReadUtc, reading = clouds.Reading(t.Id) is not null, error = t.Error is { } e ? Texts.Say(e) : null, errorSince = t.ErrorSinceUtc, secretUntil = t.SecretUntil,
         }).ToList());
     }
 

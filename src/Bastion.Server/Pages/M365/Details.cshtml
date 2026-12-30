@@ -5,7 +5,7 @@
     ViewData["Title"] = t.Name;
     string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
 }
-<nav class="breadcrumb"><a href="/customers">Kunden</a> / <a href="/customers/@t.CustomerId?tab=m365">@Data(t.Customer?.Name)</a> / <span>@Data(t.Name)</span></nav>
+<nav class="breadcrumb"><a href="/m365">Microsoft 365</a> / <a href="/customers/@t.CustomerId?tab=m365">@Data(t.Customer?.Name)</a> / <span>@Data(t.Name)</span></nav>
 <div class="ad m3" data-m365 data-id="@t.Id" data-customer="@t.CustomerId" data-area="@Model.Tab" data-fresh="own">
     <script type="application/json" data-m365-state>@Html.Raw(Model.Json.Replace("</", "<\\/"))</script>
     <section class="device-head card">
@@ -15,7 +15,7 @@
             <div class="device-sub" data-m365-sub></div>
         </div>
         <div class="device-actions">
-            <a class="button secondary" href="/customers/@t.CustomerId?tab=m365">@Html.Raw(Ico("M19 12H5M11 6l-6 6 6 6")) Zurück</a>
+            <a class="button secondary" href="/m365">@Html.Raw(Ico("M19 12H5M11 6l-6 6 6 6")) Zurück</a>
             @if (Model.CanRead) { <button type="button" class="button secondary" data-m365-read>@Html.Raw(Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5")) Jetzt lesen</button> }
             @if (Model.CanConnect || Model.CanDisconnect) { <button type="button" class="button secondary icon-only" data-m365-more aria-label="Weitere Aktionen" data-tip="Weitere Aktionen">@Html.Raw(Ico("M5 12h.01M12 12h.01M19 12h.01"))</button> }
         </div>
@@ -33,4 +33,6 @@
     else { <div class="ad-view" data-m365-main><section class="card ad-empty"><p class="muted">Lade …</p></section></div> }
 </div>
 <partial name="_M365Kit" />
+<script src="~/js/m365-safety.js" asp-append-version="true"></script>
+<script src="~/js/m365-manage.js" asp-append-version="true"></script>
 <script src="~/js/m365.js" asp-append-version="true"></script>

@@ -3,6 +3,36 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.116.0] - 2026-12-30
+
+Agent version: 0.108.0 (unchanged).
+
+To use everything, reconnect each Microsoft 365 once (menu “…” → “Reconnect”). Making changes is off by default, you switch it on per Microsoft 365 with “Manage”. At first only “Full access” has the new permissions.
+
+### Added
+- **Microsoft 365 in the sidebar:** one page compares all customers. Click a number to open what is behind it. “Add customers” connects an existing or a new customer.
+- **Manage Microsoft 365:** block users, sign them out everywhere, reset password and multifactor, change licences and groups, also for several users at once. For mailboxes: automatic replies, forwarding, access and converting to a shared mailbox. Sync, lock and reset devices through Intune. Bastion does not change accounts with an admin role.
+- **Employee leaves:** block the account, convert and hand over the mailbox, forwarding, automatic reply, licences and groups in one go. If the account comes from Active Directory, Bastion handles both sides together.
+- **New employee:** create an account with licences and groups, from a template if you like.
+- **Account hacked:** one button blocks the account, resets password and multifactor, signs out everywhere and turns off suspicious rules and forwarding. You also see recent sign-ins* and apps with access.
+- **Suspicious inbox rules** raise an alarm, for example when a rule forwards invoices externally and hides them.
+- **Target state:** 12 settings that should be right in every Microsoft 365, with an explanation and where to find them at Microsoft. Turn off what should not count for a customer.
+- **Emergency admin:** mark the account that normally nobody uses. If someone signs in with it*, you get an alarm.
+- **Defender:** Microsoft Defender alerts with an alarm. **Audit log:** who changed what at Microsoft.
+- **Email not delivered?** Message tracing shows what happened to an email and explains the reason.
+- **Clean up:** accounts unused for a long time*, invitations never accepted and groups without members or owners.
+- **Mailbox backup:** which mailboxes “Microsoft 365 Backup” protects and whether another backup product is connected.
+- **Users and devices belong together:** a device shows its Microsoft 365 account, a user shows their devices and their Active Directory account. The list tells whether an account comes from Active Directory or exists only in the cloud.
+- **BitLocker keys from Entra** appear on the device if you want. Bastion does not store them and logs every retrieval.
+- **Workflows** now also start on Microsoft 365 alarms.
+- **Edit AI providers:** a pencil in the list opens models, key and prices.
+- **API and MCP** can do the same. They never return passwords or BitLocker keys.
+- \* This needs Entra ID P1 at the customer.
+
+### Changed
+- Mailboxes, OneDrive and SharePoint show names instead of placeholders. Bastion changes this when connecting if you want, Microsoft takes up to two days.
+- Microsoft outages no longer raise an alarm. Only open ones are shown at first, “Include resolved” shows the rest.
+
 ## [0.115.0] - 2026-12-30
 
 Agent version: 0.108.0 (unchanged).

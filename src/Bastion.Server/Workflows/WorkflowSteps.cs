@@ -41,6 +41,7 @@ public sealed class WorkflowSteps(WorkflowEngine engine, AgentConnectionTracker 
         var kind = WorkflowCatalog.StepOf(s.Kind);
         if (kind is null) return StepResult.Bad($"Den Schritt „{s.Kind}“ gibt es nicht mehr.");
         if (kind.Device.Length > 0 && c.Device is null) return StepResult.Bad(NeedsDevice);
+        if (kind.Device.Length > 0 && c.Device!.Cloud && s.Kind != "alarm") return StepResult.Bad("Dieser Schritt braucht ein Gerät. Dieser Lauf kam von einem Microsoft 365.");
         if (kind.Device == "agent" && c.Device!.Network) return StepResult.Bad(NeedsAgent);
         var now = time.GetUtcNow();
         string W(string key) => s.With.GetValueOrDefault(key) ?? "";
@@ -444,7 +445,7 @@ public sealed class WorkflowSteps(WorkflowEngine engine, AgentConnectionTracker 
             await c.Db.SaveChangesAsync(ct);
             return StepResult.Ok(collect == "hour" ? "Kommt mit der nächsten Sammelmeldung." : "Kommt mit der Sammelmeldung um 8 Uhr.");
         }
-        return await SendAsync(c.Db, target, title, text, c.Device is { } d ? $"{(d.Network ? "/network-devices/" : "/devices/")}{d.Id}" : "/workflows", c.Device?.CustomerId, ct) is { } problem ? StepResult.Bad(problem) : StepResult.Ok("Geschickt.");
+        return await SendAsync(c.Db, target, title, text, c.Device?.Link ?? "/workflows", c.Device?.CustomerId, ct) is { } problem ? StepResult.Bad(problem) : StepResult.Ok("Geschickt.");
     }
 
     /// <summary>Schickt eine Meldung an einen Benutzer, eine Rolle oder alle eingerichteten Wege.</summary>
@@ -536,7 +537,7 @@ public sealed class WorkflowSteps(WorkflowEngine engine, AgentConnectionTracker 
     private static Dictionary<string, object?> Told(WorkflowContext c) => new()
     {
         ["workflow"] = c.Run.Name, ["trigger"] = c.Run.Trigger, ["reason"] = c.Run.Reason, ["run"] = c.Run.Id,
-        ["device"] = c.Device is { } d ? new { id = d.Id, name = d.Name, customer = d.Customer, site = d.Site, network = d.Network } : null, ["data"] = c.Data.Trigger, ["input"] = c.Data.Input, ["results"] = c.Data.Results,
+        ["device"] = c.Device is { } d ? new { id = d.Id, name = d.Name, customer = d.Customer, site = d.Site, network = d.Network, microsoft365 = d.Cloud } : null, ["data"] = c.Data.Trigger, ["input"] = c.Data.Input, ["results"] = c.Data.Results,
     };
 
     // ---- Netzwerkgeräte ----

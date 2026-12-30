@@ -2,6 +2,7 @@ using System.Text.Json;
 using Bastion.Server.ActiveDirectory;
 using Bastion.Server.Agents;
 using Bastion.Server.Data;
+using Bastion.Server.Microsoft365;
 using Bastion.Server.Users;
 using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.Mvc;
@@ -206,8 +207,10 @@ public sealed partial class DetailsModel
         var sam = tree.SamOf(i);
         var locked = w.Base?.Locks.Where(l => l.Sam.Equals(sam, StringComparison.OrdinalIgnoreCase)).OrderByDescending(l => l.At).FirstOrDefault();
         var rule = o.Kind == AdObjectKinds.User ? w.RuleFor(i) : null;
+        var cloud = o.Kind == AdObjectKinds.User && agent.Site?.CustomerId is { } owner && (await userAccess.GetAsync(ct)).Has(Permissions.M365View, owner) ? await M365Directory.CloudAsync(db, owner, w.Base, sam, ct) : null;
         return new
         {
+            cloud = cloud is { } c ? new { tenant = c.Tenant.Id, id = c.User.Id, name = c.Tenant.Name, manage = c.Tenant.Manage } : null,
             row = AdViews.Row(tree, i, devices, now), dn = tree.Dn(i), path = tree.Path(i), o.Upn, display = o.Display ?? o.Name, email = o.Mail, departmentName = o.Department, o.Scope, distribution = o.Is(AdFlags.Distribution), host = o.Host, key = o.Is(AdFlags.BitLocker),
             disabled = o.Is(AdFlags.Disabled), locked = o.Is(AdFlags.Locked), mustChange = o.Is(AdFlags.MustChange), neverExpires = o.Is(AdFlags.NeverExpires), noAes = o.Is(AdFlags.NoAes),
             created = At(o.Created), passwordSet = At(o.PasswordSet), ends = At(o.Ends), lockedAt = At(o.LockedAt), adminName = tree.AdminBy(i),

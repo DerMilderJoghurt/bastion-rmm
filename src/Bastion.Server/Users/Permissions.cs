@@ -216,8 +216,10 @@ public static class Permissions
     public const string CustomersViewSites = "customers.view.sites", CustomersEditSitecreate = "customers.edit.sitecreate", CustomersEditSites = "customers.edit.sites",
         CustomersEditSitemove = "customers.edit.sitemove", CustomersDeleteSite = "customers.delete.site";
     public const string CustomersSetupArm = "customers.setup.arm", CustomersSetupDisarm = "customers.setup.disarm";
-    /// <summary>Verbundene Microsoft 365 je Kunde (ab 0.115.0). Alles nur lesend.</summary>
+    /// <summary>Verbundene Microsoft 365 je Kunde (ab 0.115.0).</summary>
     public const string M365View = "m365.view", M365Read = "m365.read", M365Connect = "m365.connect", M365Disconnect = "m365.disconnect";
+    /// <summary>Etwas in einem Microsoft 365 ändern (ab 0.116.0). Geht nur, wo „Verwalten“ eingeschaltet ist.</summary>
+    public const string M365Users = "m365.users", M365Passwords = "m365.passwords", M365Licenses = "m365.licenses", M365Mailboxes = "m365.mailboxes", M365Devices = "m365.devices", M365Templates = "m365.templates", M365Delete = "m365.delete", M365Protect = "m365.protect", M365Trace = "m365.trace";
     public const string DevicesViewReports = "devices.view.reports";
 
     // ---- Chat & Nachrichten ----

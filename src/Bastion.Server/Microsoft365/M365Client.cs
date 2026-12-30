@@ -22,12 +22,14 @@ public sealed class M365Exception(string message, HttpStatusCode status = 0, str
     /// <summary>Dem Verzeichnis fehlt die Lizenz dafür, z. B. Entra ID P1.</summary>
     public bool License => status == HttpStatusCode.Forbidden && (code.Contains("NonPremium", StringComparison.OrdinalIgnoreCase) || Says("premium") || Says("license") || Says("subscription")) || Says("tenant is not licensed") || Says("not applicable to target tenant");
     public bool Forbidden => status == HttpStatusCode.Forbidden;
+    /// <summary>Was Microsoft selbst dazu sagt, meist auf Englisch.</summary>
+    public string Detail => detail;
     /// <summary>Die Anmeldung selbst geht nicht, dann braucht es keinen weiteren Versuch.</summary>
     public bool SignIn { get; init; }
     private bool Says(string word) => detail.Contains(word, StringComparison.OrdinalIgnoreCase);
 }
 
-/// <summary>Spricht mit Microsoft Graph und Exchange Online als die Anwendung eines verbundenen Microsoft 365. Es gibt hier nur Lesezugriffe.</summary>
+/// <summary>Spricht mit Microsoft Graph und Exchange Online als die Anwendung eines verbundenen Microsoft 365. Geändert wird nur über <see cref="ChangeAsync"/> und <see cref="ExchangeChangeAsync"/>, und die verlangen, dass „Verwalten“ hier eingeschaltet ist.</summary>
 public sealed class M365Client(IHttpClientFactory http, IDataProtectionProvider protection, IOptions<BastionOptions> options, TimeProvider time)
 {
     private const int BatchSize = 20, Tries = 4;
@@ -197,12 +199,47 @@ public sealed class M365Client(IHttpClientFactory http, IDataProtectionProvider 
         return Csv(text);
     }
 
-    /// <summary>Lesebefehl von Exchange Online. Etwas anderes als „Get-“ schickt Bastion nicht.</summary>
-    public async Task<List<JsonElement>> ExchangeAsync(M365TenantEntity t, string command, IReadOnlyDictionary<string, object> parameters, CancellationToken ct)
+    /// <summary>Ändert etwas in Microsoft Graph. Nach einem Abbruch wiederholt es nichts, sonst entstünde ein Konto womöglich doppelt.</summary>
+    public async Task<JsonElement> ChangeAsync(M365TenantEntity t, HttpMethod method, string path, object? body, CancellationToken ct)
     {
-        if (!command.StartsWith("Get-", StringComparison.Ordinal)) throw new ArgumentException(command);
+        Guard(t);
+        var token = await TokenAsync(t, false, ct);
+        return (await SendAsync(() =>
+        {
+            var request = new HttpRequestMessage(method, GraphBase + path);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            if (body is not null) request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+            return request;
+        }, ct, once: true)).Answer;
+    }
+
+    /// <summary>So verweist Microsoft Graph auf ein Objekt, z. B. auf ein neues Mitglied einer Gruppe.</summary>
+    public string Link(string id) => $"{GraphBase}/v1.0/directoryObjects/{id}";
+
+    private static void Guard(M365TenantEntity t) { if (!t.Manage) throw new M365Exception(ManageOff); }
+    public const string ManageOff = "Verwalten ist für dieses Microsoft 365 ausgeschaltet.";
+
+    /// <summary>Lesebefehl von Exchange Online.</summary>
+    /// <param name="select">Nur diese Angaben, das spart bei vielen Postfächern Zeit.</param>
+    public Task<List<JsonElement>> ExchangeAsync(M365TenantEntity t, string command, IReadOnlyDictionary<string, object?> parameters, CancellationToken ct, string select = "")
+        => command.StartsWith("Get-", StringComparison.Ordinal) ? InvokeAsync(t, command, parameters, select, false, ct) : throw new ArgumentException(command);
+
+    /// <summary>Nur diese Befehle ändern etwas in Exchange.</summary>
+    private static readonly HashSet<string> Writes = ["Set-Mailbox", "Add-MailboxPermission", "Remove-MailboxPermission", "Add-RecipientPermission", "Remove-RecipientPermission", "Add-DistributionGroupMember", "Remove-DistributionGroupMember"];
+    public Task ExchangeChangeAsync(M365TenantEntity t, string command, IReadOnlyDictionary<string, object?> parameters, CancellationToken ct)
+    {
+        Guard(t);
+        return Writes.Contains(command) ? InvokeAsync(t, command, parameters, "", true, ct) : throw new ArgumentException(command);
+    }
+
+    /// <summary>
+    /// Derselbe Zugang, den Microsofts eigenes PowerShell-Modul für Exchange Online benutzt. Die dokumentierte Schnittstelle (v2.0) kennt weder Weiterleitungen am Postfach
+    /// noch das Umwandeln oder Zugriffsrechte und verlangt ein anderes Recht.
+    /// </summary>
+    private async Task<List<JsonElement>> InvokeAsync(M365TenantEntity t, string command, IReadOnlyDictionary<string, object?> parameters, string select, bool once, CancellationToken ct)
+    {
         var body = JsonSerializer.Serialize(new { CmdletInput = new { CmdletName = command, Parameters = parameters } });
-        var next = $"{ExchangeBase}/adminapi/v2.0/{Uri.EscapeDataString(t.Directory)}/{command[4..]}";
+        var next = $"{ExchangeBase}/adminapi/beta/{Uri.EscapeDataString(t.Directory)}/InvokeCommand{(select.Length > 0 ? "?$select=" + select : "")}";
         List<JsonElement> all = [];
         for (var page = 0; next.Length > 0 && page < 200; page++)
         {
@@ -212,8 +249,11 @@ public sealed class M365Client(IHttpClientFactory http, IDataProtectionProvider 
                 var request = new HttpRequestMessage(HttpMethod.Post, address) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
                 request.Headers.TryAddWithoutValidation("X-AnchorMailbox", $"APP:SystemMailbox{{bb558c35-97f1-4cb9-8ff7-d53741dc928c}}@{t.Directory}");
+                request.Headers.TryAddWithoutValidation("X-ResponseFormat", "json");
+                request.Headers.TryAddWithoutValidation("X-CmdletName", command);
+                request.Headers.TryAddWithoutValidation("Prefer", "odata.maxpagesize=1000");
                 return request;
-            }, ct);
+            }, ct, once: once);
             all.AddRange(Items(answer));
             next = Next(answer, ExchangeBase);
         }
@@ -231,7 +271,8 @@ public sealed class M365Client(IHttpClientFactory http, IDataProtectionProvider 
         => Str(answer, "@odata.nextLink") is { Length: > 0 } next && Uri.TryCreate(next, UriKind.Absolute, out var to) && Uri.TryCreate(home, UriKind.Absolute, out var at) && to.Scheme == at.Scheme && to.Authority == at.Authority ? next : "";
 
     /// <summary>Schickt eine Abfrage und wartet, wenn Microsoft darum bittet.</summary>
-    private async Task<HttpResponseMessage> AskAsync(Func<HttpRequestMessage> make, CancellationToken ct)
+    /// <param name="once">Nur wiederholen, wenn Microsoft sie gar nicht erst angenommen hat.</param>
+    private async Task<HttpResponseMessage> AskAsync(Func<HttpRequestMessage> make, CancellationToken ct, bool once = false)
     {
         for (var round = 0; ; round++)
         {
@@ -243,20 +284,21 @@ public sealed class M365Client(IHttpClientFactory http, IDataProtectionProvider 
             }
             catch (Exception e) when (e is HttpRequestException or IOException || e is OperationCanceledException && !ct.IsCancellationRequested)
             {
+                if (once) throw new M365Exception("Microsoft hat nicht geantwortet. Vielleicht ist es trotzdem passiert, sieh nach, bevor du es noch einmal versuchst.");
                 if (round >= Tries - 1) throw new M365Exception(MicrosoftSetup.NoAnswer);
                 await Task.Delay(TimeSpan.FromSeconds(2 << round), time, ct);
                 continue;
             }
-            if (response.StatusCode != HttpStatusCode.TooManyRequests && (int)response.StatusCode < 500 || round >= Tries - 1) return response;
+            if (response.StatusCode != HttpStatusCode.TooManyRequests && (once || (int)response.StatusCode < 500) || round >= Tries - 1) return response;
             var wait = response.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(2 << round);
             response.Dispose();
             await Task.Delay(Shorter(wait, LongestWait), time, ct);
         }
     }
 
-    private async Task<(HttpStatusCode Status, JsonElement Answer, HttpResponseHeaders? Headers)> SendAsync(Func<HttpRequestMessage> make, CancellationToken ct, bool fail = true)
+    private async Task<(HttpStatusCode Status, JsonElement Answer, HttpResponseHeaders? Headers)> SendAsync(Func<HttpRequestMessage> make, CancellationToken ct, bool fail = true, bool once = false)
     {
-        using var response = await AskAsync(make, ct);
+        using var response = await AskAsync(make, ct, once);
         var answer = Parse(await response.Content.ReadAsByteArrayAsync(ct));
         if (fail && !response.IsSuccessStatusCode) throw Refused(response.StatusCode, answer);
         return (response.StatusCode, answer, response.Headers);

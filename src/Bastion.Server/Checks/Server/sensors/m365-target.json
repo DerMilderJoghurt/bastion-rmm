@@ -1,0 +1,87 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "m365-target",
+  "name": "Sollzustand eingehalten",
+  "version": "1.0.0",
+  "minServer": "0.116.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Microsoft 365",
+  "description": "Vergleicht die Einstellungen dieses Microsoft 365 mit dem Sollzustand. Was hier nicht zählen soll, schaltest du im Reiter „Sollzustand“ aus.",
+  "icon": "M4 12l5 5L20 6",
+  "tags": [],
+  "intervalSeconds": 3600,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": false,
+  "fields": [],
+  "values": [
+    {
+      "key": "count",
+      "label": "Abweichungen",
+      "decimals": 0
+    },
+    {
+      "key": "percent",
+      "label": "Eingehalten",
+      "unit": "%",
+      "decimals": 0
+    }
+  ],
+  "limits": [],
+  "view": {
+    "title": "Abweichungen vom Sollzustand",
+    "main": "count",
+    "lines": [
+      {
+        "value": "count",
+        "label": "Abweichungen"
+      },
+      {
+        "value": "percent",
+        "label": "Eingehalten"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Abweichungen",
+        "value": "count",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Microsoft 365": "Microsoft 365",
+      "Anzahl": "Count",
+      "Tage": "days",
+      "Neu": "New",
+      "{0} und {1} weitere": "{0} and {1} more",
+      "Microsoft hat das Recht {0} noch nicht freigeschaltet. Direkt nach dem Verbinden dauert das ein paar Minuten, sonst verbinde neu.": "Microsoft has not enabled the permission {0} yet. Right after connecting this takes a few minutes, otherwise connect again.",
+      "Dieser Bereich ist noch nicht gelesen.": "This area has not been read yet.",
+      "Dieser Sensor gehört zu einem Microsoft 365 und nicht zu einem Gerät.": "This sensor belongs to a Microsoft 365 and not to a device.",
+      "Mehrfaktor für alle Benutzer": "Multi-factor for all users",
+      "Jeder Administrator hat Mehrfaktor eingerichtet": "Every administrator has set up multi-factor",
+      "Alte Anmeldeverfahren gesperrt": "Legacy sign-in methods blocked",
+      "Senden mit Name und Kennwort aus (SMTP AUTH)": "Sending with name and password off (SMTP AUTH)",
+      "Fremde Apps nur mit Freigabe eines Administrators": "Third-party apps only with administrator approval",
+      "Benutzer dürfen keine Apps anlegen": "Users cannot create apps",
+      "Gäste laden keine weiteren Gäste ein": "Guests do not invite more guests",
+      "Gäste sehen weniger als Mitarbeiter": "Guests see less than employees",
+      "Genau {0} globale Administratoren": "Exactly {0} global administrators",
+      "{0} bis {1} globale Administratoren": "{0} to {1} global administrators",
+      "Globale Administratoren nur aus der Cloud": "Global administrators only from the cloud",
+      "Ein Notfall-Admin ist benannt": "An emergency admin is named",
+      "Freigaben nur für angemeldete Gäste": "Sharing only with signed-in guests",
+      "Sollzustand eingehalten": "Target state met",
+      "Vergleicht die Einstellungen dieses Microsoft 365 mit dem Sollzustand. Was hier nicht zählen soll, schaltest du im Reiter „Sollzustand“ aus.": "Compares the settings of this Microsoft 365 with the target state. Turn off what should not count on the “Target state” tab.",
+      "Abweichungen": "Deviations",
+      "Eingehalten": "Met",
+      "Abweichungen vom Sollzustand": "Deviations from the target state",
+      "Alles wie vorgesehen, {0} Punkte geprüft": "Everything as intended, {0} points checked",
+      "Weicht ab: {0}": "Deviates: {0}"
+    }
+  }
+}

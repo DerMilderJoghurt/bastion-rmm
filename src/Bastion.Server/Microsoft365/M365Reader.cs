@@ -19,22 +19,36 @@ public sealed class M365Reader(M365Client client, TimeProvider time)
     public const string GlobalAdmin = "62e90394-69f5-4237-9190-012177145e10";
     /// <summary>Vorlage „Globaler Leser“. Damit darf die Anwendung Exchange lesen und nichts ändern.</summary>
     public const string GlobalReader = "f2ef992c-3afb-46b9-b7cf-a126ee74c451";
+    /// <summary>Vorlagen „Benutzeradministrator“ und „Exchange-Administrator“. Ohne sie nimmt Microsoft Kennwörter und Änderungen an Postfächern nicht an.</summary>
+    public const string UserAdmin = "fe930be7-5e62-47db-91af-98c3a49a38b1", ExchangeAdmin = "29232cdf-9323-42fd-ade2-1d097af3e4de";
 
     /// <summary>Was ein Lauf schon weiß.</summary>
     public sealed class Known
     {
         public M365Users? Users { get; set; }
         public HashSet<string>? Domains { get; set; }
+        public (List<M365User> Boxes, (int Status, JsonElement Body)[] Answers)? Rules { get; set; }
     }
 
-    /// <summary>Rechte, die die Anwendung beim Kunden bekommt. Alle dürfen nur lesen.</summary>
-    public static IReadOnlyList<MicrosoftSetup.Permission> Permissions(bool exchange) =>
+    /// <summary>Rechte, die die Anwendung beim Kunden bekommt.</summary>
+    /// <param name="manage">Auch die zum Ändern. Ohne sie darf sie nur lesen.</param>
+        /// <param name="keys">Auch BitLocker-Schlüssel aus Entra holen.</param>
+    public static IReadOnlyList<MicrosoftSetup.Permission> Permissions(bool exchange, bool manage = false, bool keys = false) =>
     [
         .. new[] { "User.Read.All", "Group.Read.All", "Directory.Read.All", "RoleManagement.Read.Directory", "Organization.Read.All", "Domain.Read.All", "Device.Read.All", "Application.Read.All", "Reports.Read.All" }.Select(p => new MicrosoftSetup.Permission(MicrosoftSetup.Graph, p)),
-        .. new[] { "AuditLog.Read.All", "Policy.Read.All", "SecurityEvents.Read.All", "IdentityRiskEvent.Read.All", "IdentityRiskyUser.Read.All", "MailboxSettings.Read", "ReportSettings.Read.All", "SharePointTenantSettings.Read.All", "DeviceManagementManagedDevices.Read.All", "ServiceHealth.Read.All", "ServiceMessage.Read.All" }
+        .. new[] { "AuditLog.Read.All", "Policy.Read.All", "SecurityEvents.Read.All", "IdentityRiskEvent.Read.All", "IdentityRiskyUser.Read.All", "MailboxSettings.Read", "ReportSettings.Read.All", "SharePointTenantSettings.Read.All", "DeviceManagementManagedDevices.Read.All", "ServiceHealth.Read.All", "ServiceMessage.Read.All", AlertRight, TraceRight, BackupRight }
             .Select(p => new MicrosoftSetup.Permission(MicrosoftSetup.Graph, p, Optional: true)),
-        .. exchange ? new[] { new MicrosoftSetup.Permission(MicrosoftSetup.Exchange, ExchangeRight, Optional: true) } : [],
+        .. manage ? Changing : [],
+        .. keys ? new[] { new MicrosoftSetup.Permission(MicrosoftSetup.Graph, KeyRight, Optional: true) } : [],
+        .. exchange || manage ? new[] { new MicrosoftSetup.Permission(MicrosoftSetup.Exchange, ExchangeRight, Optional: true) } : [],
     ];
+    /// <summary>Rechte zum Ändern. Inhalte von E-Mails und Dateien gehören auch hier nicht dazu.</summary>
+    public static readonly IReadOnlyList<MicrosoftSetup.Permission> Changing =
+        [.. new[] { UserWrite, LicenseWrite, GroupWrite }.Select(p => new MicrosoftSetup.Permission(MicrosoftSetup.Graph, p)), .. new[] { PasswordWrite, SessionWrite, MfaWrite, ReplyWrite, IntuneWrite }.Select(p => new MicrosoftSetup.Permission(MicrosoftSetup.Graph, p, Optional: true))];
+    public const string UserWrite = "User.ReadWrite.All", LicenseWrite = "LicenseAssignment.ReadWrite.All", GroupWrite = "GroupMember.ReadWrite.All", PasswordWrite = "User-PasswordProfile.ReadWrite.All", SessionWrite = "User.RevokeSessions.All",
+        MfaWrite = "UserAuthenticationMethod.ReadWrite.All", ReplyWrite = "MailboxSettings.ReadWrite", IntuneWrite = "DeviceManagementManagedDevices.PrivilegedOperations.All", AlertRight = "SecurityAlert.Read.All";
+    /// <summary>Wohin eine E-Mail ging, nicht was darin steht. Welche Postfächer Microsoft 365 Backup sichert. BitLocker-Schlüssel in Entra.</summary>
+    public const string TraceRight = "ExchangeMessageTrace.Read.All", BackupRight = "BackupRestore-Configuration.Read.All", KeyRight = "BitlockerKey.Read.All";
     public const string ExchangeRight = "Exchange.ManageAsApp", SignInRight = "AuditLog.Read.All", RiskRight = "IdentityRiskEvent.Read.All", RiskyRight = "IdentityRiskyUser.Read.All", PolicyRight = "Policy.Read.All", ScoreRight = "SecurityEvents.Read.All",
         ReportRight = "Reports.Read.All", RuleRight = "MailboxSettings.Read", IntuneRight = "DeviceManagementManagedDevices.Read.All", HealthRight = "ServiceHealth.Read.All", NewsRight = "ServiceMessage.Read.All";
 
@@ -48,7 +62,11 @@ public sealed class M365Reader(M365Client client, TimeProvider time)
         M365Areas.Devices => await DevicesAsync(t, ct),
         M365Areas.Apps => await AppsAsync(t, ct),
         M365Areas.Health => await HealthAsync(t, ct),
+        M365Areas.Alerts => await AlertsAsync(t, ct),
+        M365Areas.Audit => await AuditAsync(t, ct),
         M365Areas.Domains => await DomainsAsync(t, known, ct),
+        M365Areas.Rules => await BadRulesAsync(t, known, ct),
+        M365Areas.Guard => await GuardAsync(t, ct),
         _ => throw new ArgumentException(area),
     };
 
@@ -65,11 +83,11 @@ public sealed class M365Reader(M365Client client, TimeProvider time)
 
     private async Task<M365Users> UsersAsync(M365TenantEntity t, CancellationToken ct)
     {
-        const string Fields = "id,displayName,userPrincipalName,mail,accountEnabled,userType,createdDateTime,onPremisesSyncEnabled,assignedLicenses,department,jobTitle";
+        const string Fields = "id,displayName,userPrincipalName,mail,accountEnabled,userType,createdDateTime,onPremisesSyncEnabled,assignedLicenses,department,jobTitle,usageLocation,onPremisesDomainName,onPremisesSamAccountName,onPremisesLastSyncDateTime,externalUserState";
         M365Users data = new() { SignIns = true };
         M365User Read(JsonElement u) => new(Str(u, "id"), Str(u, "displayName"), Str(u, "userPrincipalName"), Or(Str(u, "mail")), Flag(u, "accountEnabled"), Str(u, "userType") == "Guest", Flag(u, "onPremisesSyncEnabled"), At(u, "createdDateTime"),
             u.TryGetProperty("signInActivity", out var s) && s.ValueKind == JsonValueKind.Object ? Latest(At(s, "lastSuccessfulSignInDateTime"), At(s, "lastSignInDateTime"), At(s, "lastNonInteractiveSignInDateTime")) : null,
-            Or(Str(u, "department")), Or(Str(u, "jobTitle")), [.. M365Client.Items(u, "assignedLicenses").Select(l => Str(l, "skuId"))]);
+            Or(Str(u, "department")), Or(Str(u, "jobTitle")), [.. M365Client.Items(u, "assignedLicenses").Select(l => Str(l, "skuId"))]) { Location = Or(Str(u, "usageLocation")), AdDomain = Or(Str(u, "onPremisesDomainName")), AdName = Or(Str(u, "onPremisesSamAccountName")), AdSync = At(u, "onPremisesLastSyncDateTime"), Invited = Str(u, "externalUserState") == "PendingAcceptance" };
         try { data.Users = await client.AllAsync(t, $"/v1.0/users?$select={Fields},signInActivity&$top=100", Read, ct); }
         catch (M365Exception e) when (e.License || e.Forbidden)
         {
@@ -172,11 +190,25 @@ public sealed class M365Reader(M365Client client, TimeProvider time)
             r => new M365RiskyUser(Str(r, "userDisplayName"), Str(r, "userPrincipalName"), Str(r, "riskLevel"), Str(r, "riskState"), At(r, "riskLastUpdatedDateTime")), ct, most: 2000));
         data.Policies = await PartAsync(t, data, "Regeln für den Zugriff", PolicyRight, NeedsP1, () => client.AllAsync(t, "/v1.0/identity/conditionalAccess/policies", Policy, ct));
         data.Defaults = await PartAsync(t, data, "Sicherheitsstandards", PolicyRight, "", async () => (object)Flag(await client.GetAsync(t, "/v1.0/policies/identitySecurityDefaultsEnforcementPolicy?$select=isEnabled", ct), "isEnabled")) as bool?;
+        data.Basics = await PartAsync(t, data, "Vorgaben für Benutzer und Gäste", PolicyRight, "", async () => Basics(await client.GetAsync(t, "/v1.0/policies/authorizationPolicy", ct)));
+        if (t.Exchange) try { data.SmtpAuth = (await client.ExchangeAsync(t, "Get-TransportConfig", new Dictionary<string, object?>(), ct)).Select(c => c.TryGetProperty("SmtpClientAuthenticationDisabled", out var off) && off.ValueKind is JsonValueKind.True or JsonValueKind.False ? (bool?)(off.ValueKind == JsonValueKind.False) : null).FirstOrDefault(); }
+            // Ohne diese Angabe steht im Sollzustand „nicht bekannt“.
+            catch (M365Exception) { }
         data.Score = await PartAsync(t, data, "Sicherheitsbewertung (Secure Score)", ScoreRight, "", () => ScoreAsync(t, ct));
         return data;
     }
 
-    private static M365Policy Policy(JsonElement p)
+    /// <summary>Die Rolle, die Gäste mit Mitgliedern gleichstellt.</summary>
+    private const string MemberRole = "a0b1b346-4d3e-4e8b-98f8-753987be4970";
+    internal static M365Basics Basics(JsonElement policy)
+    {
+        // Je nach Version der Schnittstelle kommt die eine Richtlinie allein oder als Liste.
+        var p = M365Client.Items(policy).FirstOrDefault() is { ValueKind: JsonValueKind.Object } first ? first : policy;
+        var usual = p.ValueKind == JsonValueKind.Object && p.TryGetProperty("defaultUserRolePermissions", out var d) ? d : default;
+        return new(Texts(usual, "permissionGrantPoliciesAssigned").Any(g => g.StartsWith("ManagePermissionGrantsForSelf", StringComparison.OrdinalIgnoreCase)), Flag(usual, "allowedToCreateApps"), Str(p, "allowInvitesFrom"), Str(p, "guestUserRoleId").Equals(MemberRole, StringComparison.OrdinalIgnoreCase));
+    }
+
+    internal static M365Policy Policy(JsonElement p)
     {
         var conditions = p.TryGetProperty("conditions", out var c) ? c : default;
         var users = conditions.ValueKind == JsonValueKind.Object && conditions.TryGetProperty("users", out var u) ? u : default;
@@ -186,7 +218,8 @@ public sealed class M365Reader(M365Client client, TimeProvider time)
         List<string> controls = [.. Texts(grant, "builtInControls")];
         if (grant.ValueKind == JsonValueKind.Object && grant.TryGetProperty("authenticationStrength", out var strength) && strength.ValueKind == JsonValueKind.Object) controls.Add("strength");
         return new(Str(p, "displayName"), Str(p, "state") switch { "enabled" => "enabled", "enabledForReportingButNotEnforced" => "report", _ => "disabled" }, who.Contains("All"), who.Count(x => Guid.TryParse(x, out _)), Texts(users, "includeGroups").Count,
-            Texts(users, "excludeUsers").Count + Texts(users, "excludeGroups").Count, what.Contains("All"), what.Count(x => x is not ("All" or "None")), controls, At(p, "modifiedDateTime") ?? At(p, "createdDateTime"));
+            Texts(users, "excludeUsers").Count + Texts(users, "excludeGroups").Count, what.Contains("All"), what.Count(x => x is not ("All" or "None")), controls, At(p, "modifiedDateTime") ?? At(p, "createdDateTime"))
+        { Legacy = Texts(conditions, "clientAppTypes") is { Count: > 0 } types && types.Contains("other") && types.All(x => x is "other" or "exchangeActiveSync") };
     }
 
     private async Task<M365Score> ScoreAsync(M365TenantEntity t, CancellationToken ct)
@@ -217,7 +250,7 @@ public sealed class M365Reader(M365Client client, TimeProvider time)
             new M365Term(Str(s, "skuPartNumber"), M365Skus.Name(Str(s, "skuPartNumber")), (int)Number(s, "totalLicenses"), Str(s, "status"), Flag(s, "isTrial"), At(s, "nextLifecycleDateTime"), At(s, "createdDateTime")), ct)) ?? [];
         var paid = data.Skus.Where(s => !s.Gratis).ToDictionary(s => s.Id, s => s.Name);
         data.Skus = [.. data.Skus.OrderBy(s => s.Gratis).ThenBy(s => s.Name, StringComparer.OrdinalIgnoreCase)];
-        data.Idle = [.. (await KnownUsersAsync(t, known, ct)).Users.Where(u => !u.Enabled).Select(u => new M365Idle(u.Name, u.Upn, [.. u.Skus.Select(s => paid.GetValueOrDefault(s)).OfType<string>()])).Where(u => u.Licenses.Count > 0)];
+        data.Idle = [.. (await KnownUsersAsync(t, known, ct)).Users.Where(u => !u.Enabled).Select(u => new M365Idle(u.Name, u.Upn, [.. u.Skus.Select(s => paid.GetValueOrDefault(s)).OfType<string>()]) { Id = u.Id }).Where(u => u.Licenses.Count > 0)];
         return data;
     }
 
@@ -229,61 +262,103 @@ public sealed class M365Reader(M365Client client, TimeProvider time)
         catch (M365Exception e) when (!e.SignIn) { return false; }
     }
 
-    private const string HiddenNote = "Microsoft zeigt in den Berichten statt der Namen nur Platzhalter. Das änderst du beim Kunden im Microsoft 365 Admin Center unter Einstellungen › Organisationseinstellungen › Berichte: Haken bei den verborgenen Namen entfernen. Danach dauert es bis zu zwei Tage.";
+    internal const string HiddenNote = "Microsoft zeigt hier statt der Namen nur Platzhalter. Schalte die Namen ein, dafür meldet sich einmal ein Administrator des Kunden an. Danach dauert es bis zu zwei Tage, bis sie erscheinen. Von Hand geht es im Microsoft 365 Admin Center unter Einstellungen › Organisationseinstellungen › Berichte.";
 
     private async Task<M365Mailboxes> MailboxesAsync(M365TenantEntity t, Known known, CancellationToken ct)
     {
         M365Mailboxes data = new() { Hidden = await ConcealedAsync(t, ct) };
-        if (data.Hidden) data.Notes.Add(HiddenNote);
         var users = (await KnownUsersAsync(t, known, ct)).Users;
         var domains = await OwnDomainsAsync(t, known, ct);
-        var report = await PartAsync(t, data, "Größe der Postfächer", ReportRight, "", () => client.ReportAsync(t, "getMailboxUsageDetail(period='D7')", ct)) ?? [];
+        List<Box> own = [];
         // Exchange kennt die Art und die Weiterleitung am Postfach. Ohne diesen Zugang fragt Bastion die Art einzeln bei Graph ab.
         Dictionary<string, string> kinds = new(StringComparer.OrdinalIgnoreCase);
-        if (t.Exchange) await ExchangeAsync(t, data, domains, kinds, ct);
+        if (t.Exchange) own = await ExchangeAsync(t, data, domains, kinds, ct);
         else data.Notes.Add("Weiterleitungen, die ein Administrator am Postfach eingestellt hat, liest Bastion hier nicht. Beim Verbinden wurde das abgewählt.");
+        // Verbirgt der Bericht die Namen, fragt Bastion Exchange nach der Größe. Dort stehen sie immer.
+        if (data.Hidden && own.Count is > 0 and <= MostSizes && await SizesAsync(t, own, ct) is { } sizes) { (data.Boxes, data.Hidden) = (sizes, false); }
+        else if (data.Hidden) data.Notes.Add(HiddenNote);
+        var report = data.Boxes.Count > 0 ? [] : await PartAsync(t, data, "Größe der Postfächer", ReportRight, "", () => client.ReportAsync(t, "getMailboxUsageDetail(period='D7')", ct)) ?? [];
         var boxes = users.Where(u => !u.Guest && u.Mail is not null).Take(MostBoxes).ToList();
         if (kinds.Count == 0)
         {
             var purposes = await client.BatchAsync(t, [.. boxes.Select(u => $"/users/{u.Id}/mailboxSettings/userPurpose")], ct);
             for (var i = 0; i < boxes.Count; i++) if (purposes[i].Status == 200) kinds[boxes[i].Upn] = Str(purposes[i].Body, "value") switch { "user" or "linked" => "user", "shared" => "shared", "room" => "room", "equipment" => "equipment", _ => "" };
         }
-        data.Boxes = [.. report.Where(r => !Yes(r, "Is Deleted")).Select(r =>
+        if (data.Boxes.Count == 0) data.Boxes = [.. report.Where(r => !Yes(r, "Is Deleted")).Select(r =>
         {
             var upn = Cell(r, "User Principal Name");
             return new M365Mailbox(Cell(r, "Display Name") is { Length: > 0 } n ? n : upn, upn, kinds.GetValueOrDefault(upn, ""), Whole(r, "Storage Used (Byte)"), Whole(r, "Prohibit Send Quota (Byte)"), Whole(r, "Item Count"), Yes(r, "Has Archive"), Day(r, "Last Activity Date"), Day(r, "Created Date"));
         }).OrderByDescending(b => b.Percent ?? -1).ThenBy(b => b.Name, StringComparer.OrdinalIgnoreCase)];
-        await RulesAsync(t, data, boxes, domains, ct);
+        await RulesAsync(t, data, known, domains, ct);
+        await BackupAsync(t, data, users, ct);
         return data;
     }
 
-    private async Task ExchangeAsync(M365TenantEntity t, M365Mailboxes data, HashSet<string> domains, Dictionary<string, string> kinds, CancellationToken ct)
+    /// <summary>Ein Postfach, wie Exchange es kennt.</summary>
+    private sealed record Box(string Id, string Name, string Upn, string Kind, long Quota, bool Archive, DateOnly? Created);
+    /// <summary>Bei mehr Postfächern dauert es zu lange, Exchange nach jeder Größe zu fragen.</summary>
+    internal const int MostSizes = 500;
+
+    internal static string Kind(string type) => type switch { "UserMailbox" or "LinkedMailbox" => "user", "SharedMailbox" => "shared", "RoomMailbox" => "room", "EquipmentMailbox" => "equipment", _ => "" };
+
+    /// <summary>Wohin ein Postfach weiterleitet. Leer = nirgendwohin.</summary>
+    internal static string Forward(JsonElement mailbox) => Str(mailbox, "ForwardingSmtpAddress") is { Length: > 0 } smtp ? smtp.Replace("smtp:", "", StringComparison.OrdinalIgnoreCase) : Str(mailbox, "ForwardingAddress");
+
+    private async Task<List<Box>> ExchangeAsync(M365TenantEntity t, M365Mailboxes data, HashSet<string> domains, Dictionary<string, string> kinds, CancellationToken ct)
     {
+        List<Box> list = [];
         try
         {
-            var known = false;
-            foreach (var m in await client.ExchangeAsync(t, "Get-Mailbox", new Dictionary<string, object> { ["ResultSize"] = "Unlimited" }, ct))
+            foreach (var m in await client.ExchangeAsync(t, "Get-Mailbox", new Dictionary<string, object?> { ["ResultSize"] = "Unlimited" }, ct, "UserPrincipalName,DisplayName,RecipientTypeDetails,ForwardingSmtpAddress,ForwardingAddress,DeliverToMailboxAndForward,ProhibitSendQuota,ArchiveStatus,WhenMailboxCreated,ExternalDirectoryObjectId"))
             {
-                var upn = Str(m, "UserPrincipalName");
-                kinds[upn] = Str(m, "RecipientTypeDetails") switch { "UserMailbox" or "LinkedMailbox" => "user", "SharedMailbox" => "shared", "RoomMailbox" => "room", "EquipmentMailbox" => "equipment", _ => "" };
-                known |= m.TryGetProperty("ForwardingSmtpAddress", out _) || m.TryGetProperty("ForwardingAddress", out _);
-                var to = Str(m, "ForwardingSmtpAddress") is { Length: > 0 } smtp ? smtp.Replace("smtp:", "", StringComparison.OrdinalIgnoreCase) : Str(m, "ForwardingAddress");
-                if (to.Length > 0) data.Forwards.Add(new(Str(m, "DisplayName"), upn, to, "mailbox", External(to, domains), Flag(m, "DeliverToMailboxAndForward"), true));
+                var (upn, name) = (Str(m, "UserPrincipalName"), Str(m, "DisplayName"));
+                if (upn.Length == 0) continue;
+                kinds[upn] = Kind(Str(m, "RecipientTypeDetails"));
+                list.Add(new(Str(m, "ExternalDirectoryObjectId") is { Length: > 0 } id ? id : upn, name.Length > 0 ? name : upn, upn, kinds[upn], Bytes(Str(m, "ProhibitSendQuota")), Str(m, "ArchiveStatus") == "Active", At(m, "WhenMailboxCreated") is { } at ? DateOnly.FromDateTime(at.UtcDateTime) : null));
+                if (Forward(m) is { Length: > 0 } to) data.Forwards.Add(new(name, upn, to, "mailbox", External(to, domains), Flag(m, "DeliverToMailboxAndForward"), true));
             }
-            if (known || kinds.Count == 0) return;
-            data.Closed[ExchangeRight] = "other";
-            data.Notes.Add("Microsoft nennt die Weiterleitungen am Postfach hier nicht. Bastion zeigt nur die aus den Regeln im Posteingang.");
         }
         catch (M365Exception e) when (!e.SignIn || kinds.Count == 0)
         {
             data.Closed[ExchangeRight] = "other";
             data.Notes.Add("Exchange gibt die Weiterleitungen am Postfach nicht heraus. Direkt nach dem Verbinden kann das bis zu einem Tag dauern. Bleibt es dabei, fehlt der Anwendung die Rolle „Globaler Leser“, dann verbinde neu.");
         }
+        return list;
     }
 
-    private async Task RulesAsync(M365TenantEntity t, M365Mailboxes data, List<M365User> boxes, HashSet<string> domains, CancellationToken ct)
+    /// <returns>null = Exchange gibt die Größen nicht heraus.</returns>
+    private async Task<List<M365Mailbox>?> SizesAsync(M365TenantEntity t, List<Box> boxes, CancellationToken ct)
     {
-        var answers = await client.BatchAsync(t, [.. boxes.Select(u => $"/users/{u.Id}/mailFolders/inbox/messageRules?$select=isEnabled,actions")], ct);
+        System.Collections.Concurrent.ConcurrentBag<M365Mailbox> found = [];
+        try
+        {
+            await Parallel.ForEachAsync(boxes, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, async (b, stop) =>
+            {
+                JsonElement s;
+                // Ein Postfach, in dem noch nie etwas war, hat keine Zahlen.
+                try { s = (await client.ExchangeAsync(t, "Get-MailboxStatistics", new Dictionary<string, object?> { ["Identity"] = b.Id }, stop)).FirstOrDefault(); }
+                catch (M365Exception e) when ((int)e.Status is 400 or 404) { s = default; }
+                var used = At(s, "LastUserActionTime") ?? At(s, "LastLogonTime");
+                found.Add(new(b.Name, b.Upn, b.Kind, SizeOf(s), b.Quota, (long)Number(s, "ItemCount"), b.Archive, used is { } at ? DateOnly.FromDateTime(at.UtcDateTime) : null, b.Created));
+            });
+        }
+        catch (M365Exception e) when (!e.SignIn) { return null; }
+        return [.. found.OrderByDescending(b => b.Percent ?? -1).ThenBy(b => b.Name, StringComparer.OrdinalIgnoreCase)];
+    }
+
+    /// <summary>Größe eines Postfachs aus Exchange. Je nach Weg steht sie als Text da oder eine Ebene tiefer.</summary>
+    internal static long SizeOf(JsonElement statistics) => Str(statistics, "TotalItemSize") is { Length: > 0 } text ? Bytes(text) : statistics.ValueKind == JsonValueKind.Object && statistics.TryGetProperty("TotalItemSize", out var size) ? Bytes(Str(size, "Value")) : 0;
+
+    /// <summary>„49.5 GB (53,150,220,288 bytes)“</summary>
+    internal static long Bytes(string text)
+    {
+        var from = text.IndexOf('(', StringComparison.Ordinal);
+        return from >= 0 && long.TryParse(new string([.. text[from..].Where(char.IsAsciiDigit)]), NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : 0;
+    }
+
+    private async Task RulesAsync(M365TenantEntity t, M365Mailboxes data, Known known, HashSet<string> domains, CancellationToken ct)
+    {
+        var (boxes, answers) = await InboxRulesAsync(t, known, ct);
         // Konten ohne Postfach antworten mit 404, das allein heißt nichts.
         if (answers.Any(a => a.Status == 403) && !answers.Any(a => a.Status == 200))
         {
@@ -298,12 +373,103 @@ public sealed class M365Reader(M365Client client, TimeProvider time)
             {
                 if (!rule.TryGetProperty("actions", out var actions) || actions.ValueKind != JsonValueKind.Object) continue;
                 foreach (var (kind, keeps) in new[] { ("forwardTo", true), ("forwardAsAttachmentTo", true), ("redirectTo", false) })
-                    foreach (var to in M365Client.Items(actions, kind).Select(r => Str(r.TryGetProperty("emailAddress", out var e) ? e : default, "address")).Where(a => a.Length > 0))
+                    foreach (var to in M365RuleJudge.Targets(actions, kind))
                         data.Forwards.Add(new(boxes[i].Name, boxes[i].Upn, to, "rule", External(to, domains), keeps, Flag(rule, "isEnabled")));
             }
         }
         data.Forwards = [.. data.Forwards.OrderByDescending(f => f.External && f.Enabled).ThenBy(f => f.Name, StringComparer.OrdinalIgnoreCase)];
     }
+
+    /// <summary>Die Regeln aller Postfächer. Ein Lauf fragt sie nur einmal ab. Von den Bedingungen kommen nur die Wörter mit, nach denen sie suchen.</summary>
+    private async Task<(List<M365User> Boxes, (int Status, JsonElement Body)[] Answers)> InboxRulesAsync(M365TenantEntity t, Known known, CancellationToken ct)
+    {
+        if (known.Rules is { } done) return done;
+        // Zwischendurch reicht eine Liste der Konten, Gruppen und Rollen braucht es dafür nicht.
+        var users = known.Users?.Users ?? await client.AllAsync(t, "/v1.0/users?$select=id,displayName,userPrincipalName,mail,userType&$top=999", u => new M365User(Str(u, "id"), Str(u, "displayName"), Str(u, "userPrincipalName"), Or(Str(u, "mail")), true, Str(u, "userType") == "Guest", false, null, null, null, null, []), ct);
+        var boxes = users.Where(u => !u.Guest && u.Mail is not null).Take(MostBoxes).ToList();
+        var answers = await client.BatchAsync(t, [.. boxes.Select(u => $"/users/{u.Id}/mailFolders/inbox/messageRules?$select=id,displayName,isEnabled,conditions,actions")], ct);
+        known.Rules = (boxes, answers);
+        return (boxes, answers);
+    }
+
+    /// <summary>Microsoft 365 Backup kostet extra und ist meist nicht gebucht. Dann antwortet Microsoft mit einem Fehler, und das ist in Ordnung.</summary>
+    private async Task BackupAsync(M365TenantEntity t, M365Mailboxes data, List<M365User> users, CancellationToken ct)
+    {
+        try
+        {
+            var safe = (await client.AllAsync(t, "/v1.0/solutions/backupRestore/protectionUnits/microsoft.graph.mailboxProtectionUnit", u => (Id: Str(u, "directoryObjectId"), State: Str(u, "status")), ct)).Where(u => u.State == "protected").Select(u => u.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var names = users.Where(u => safe.Contains(u.Id)).Select(u => u.Upn).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var b in data.Boxes) b.Safe = names.Contains(b.Upn);
+        }
+        catch (M365Exception e) when (!e.SignIn) { if (e.Forbidden && client.Lacks(t.Id, BackupRight)) data.Closed[BackupRight] = "right"; }
+    }
+
+    // ---- Verdächtige Regeln ----
+
+    /// <summary>Ordner, die Graph nur mit einem Recht auf E-Mails beim Namen nennt. Exchange sagt ihn auch so.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(Guid Tenant, string Rule, string Folder), string> _folders = new();
+    private const int MostFolders = 100;
+
+    private async Task<M365Rules> BadRulesAsync(M365TenantEntity t, Known known, CancellationToken ct)
+    {
+        M365Rules data = new();
+        var domains = await OwnDomainsAsync(t, known, ct);
+        var (boxes, answers) = await InboxRulesAsync(t, known, ct);
+        if (answers.Any(a => a.Status == 403) && !answers.Any(a => a.Status == 200))
+        {
+            data.Closed[RuleRight] = client.Lacks(t.Id, RuleRight) ? "right" : "other";
+            return data;
+        }
+        var (asked, silent) = (0, !t.Exchange);
+        for (var i = 0; i < boxes.Count; i++)
+        {
+            if (answers[i].Status != 200) continue;
+            var rules = M365Client.Items(answers[i].Body).ToList();
+            List<JsonElement>? named = null;
+            foreach (var rule in rules)
+            {
+                string? folder = null;
+                if (Str(rule.TryGetProperty("actions", out var actions) ? actions : default, "moveToFolder") is { Length: > 0 } place)
+                {
+                    var key = (t.Id, Str(rule, "id"), place);
+                    if (!_folders.TryGetValue(key, out folder) && !silent && (named is not null || asked++ < MostFolders))
+                    {
+                        try { named ??= await client.ExchangeAsync(t, "Get-InboxRule", new Dictionary<string, object?> { ["Mailbox"] = boxes[i].Id }, ct); }
+                        catch (M365Exception e) when (!e.SignIn) { silent = e.Forbidden; named = []; }
+                        folder = named.Where(n => Str(n, "Name") == Str(rule, "displayName")).Select(n => Str(n, "MoveToFolder")).FirstOrDefault(n => n.Length > 0);
+                        if (folder is not null) _folders[key] = folder;
+                    }
+                }
+                if (M365RuleJudge.Judge(rule, boxes[i], folder, domains) is { } found) data.Rules.Add(found);
+            }
+        }
+        data.Rules = [.. data.Rules.OrderByDescending(r => r.Enabled).ThenByDescending(r => r.Weight).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase)];
+        return data;
+    }
+
+    /// <summary>Regel → Name des Ordners, in den sie verschiebt, für ein Postfach.</summary>
+    internal async Task<Dictionary<string, string>> RuleFoldersAsync(M365TenantEntity t, string user, CancellationToken ct)
+        => (await client.ExchangeAsync(t, "Get-InboxRule", new Dictionary<string, object?> { ["Mailbox"] = user }, ct)).Select(n => (Name: Str(n, "Name"), Folder: Str(n, "MoveToFolder"))).Where(n => n.Folder.Length > 0).GroupBy(n => n.Name).ToDictionary(g => g.Key, g => g.First().Folder);
+
+    // ---- Notfall-Admin ----
+
+    private async Task<M365Guard> GuardAsync(M365TenantEntity t, CancellationToken ct)
+    {
+        M365Guard data = new();
+        foreach (var id in M365Target.Emergency(t))
+            if (await PartAsync(t, data, "Anmeldungen", SignInRight, NeedsP1, () => SignInsAsync(t, id, 30, 50, ct)) is { } found) data.SignIns.AddRange(found); else break;
+        data.SignIns = [.. data.SignIns.OrderByDescending(s => s.At)];
+        return data;
+    }
+
+    /// <summary>Die letzten Anmeldungen eines Kontos.</summary>
+    internal Task<List<M365SignIn>> SignInsAsync(M365TenantEntity t, string user, int days, int most, CancellationToken ct)
+        => client.AllAsync(t, $"/v1.0/auditLogs/signIns?$filter=userId eq '{Uri.EscapeDataString(user)}' and createdDateTime ge {Time(time.GetUtcNow().AddDays(-days))}&$orderby=createdDateTime desc&$top={most}", s =>
+        {
+            var (status, place) = (s.TryGetProperty("status", out var x) ? x : default, s.TryGetProperty("location", out var l) ? l : default);
+            var ok = Number(status, "errorCode") == 0;
+            return new M365SignIn(Str(s, "id"), Str(s, "userId"), Str(s, "userDisplayName"), Str(s, "userPrincipalName"), At(s, "createdDateTime"), ok, ok ? null : Or(Str(status, "failureReason")), Or(Str(s, "appDisplayName")), Or(Str(s, "ipAddress")), Or(Str(place, "city")), Or(Str(place, "countryOrRegion")));
+        }, ct, most: most);
 
     /// <summary>Liegt das Ziel außerhalb? Eine Weiterleitung ohne @ zeigt auf einen Kontakt oder ein Postfach im Verzeichnis.</summary>
     internal static bool External(string address, IReadOnlySet<string> domains) => address.LastIndexOf('@') is var at and >= 0 && !domains.Contains(address[(at + 1)..].Trim().ToLowerInvariant());
@@ -354,7 +520,7 @@ public sealed class M365Reader(M365Client client, TimeProvider time)
                 Str(d, "trustType") switch { "AzureAd" => "entra", "ServerAd" => "hybrid", "Workplace" => "registered", _ => "" }, d.ValueKind != JsonValueKind.Object || Flag(d, "accountEnabled"), known || Flag(d, "isManaged"),
                 Latest(At(d, "approximateLastSignInDateTime"), At(m, "lastSyncDateTime")), known ? Str(m, "complianceState") switch { "compliant" => "compliant", "noncompliant" => "noncompliant", "inGracePeriod" => "grace", "conflict" => "conflict", "error" => "error", _ => "unknown" } : null,
                 Or(Str(m, "serialNumber")), Or(user), Or(Str(m, "manufacturer") is { Length: > 0 } maker ? maker : Str(d, "manufacturer")), Or(Str(m, "model") is { Length: > 0 } model ? model : Str(d, "model")), known && m.TryGetProperty("isEncrypted", out _) ? Flag(m, "isEncrypted") : null,
-                known ? Str(m, "managedDeviceOwnerType") == "personal" : null, At(d, "registrationDateTime") ?? At(m, "enrolledDateTime"));
+                known ? Str(m, "managedDeviceOwnerType") == "personal" : null, At(d, "registrationDateTime") ?? At(m, "enrolledDateTime")) { Intune = known ? Or(Str(m, "id")) : null, Upn = Or(Str(m, "userPrincipalName")) };
         }
         HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
         await foreach (var d in client.ListAsync(t, "/v1.0/devices?$select=id,deviceId,displayName,operatingSystem,operatingSystemVersion,isManaged,accountEnabled,approximateLastSignInDateTime,trustType,manufacturer,model,registrationDateTime&$top=999", ct))
@@ -441,7 +607,75 @@ public sealed class M365Reader(M365Client client, TimeProvider time)
         return data;
     }
 
-    // ---- 9. Domains ----
+    // ---- 9. Meldungen von Defender ----
+
+    private async Task<M365Alerts> AlertsAsync(M365TenantEntity t, CancellationToken ct)
+    {
+        M365Alerts data = new();
+        var since = Time(time.GetUtcNow().AddDays(-30));
+        data.Alerts = [.. (await PartAsync(t, data, "Meldungen von Defender", AlertRight, "", () => client.AllAsync(t, $"/v1.0/security/alerts_v2?$filter=createdDateTime ge {since}&$top=200",
+            a => new M365Alert(Str(a, "id"), Str(a, "title"), Or(Plain(Str(a, "description"), 1200)), Str(a, "severity"), Str(a, "status"), Or(Str(a, "category")), Source(Str(a, "serviceSource")), At(a, "createdDateTime"), At(a, "lastUpdateDateTime"), Or(Str(a, "assignedTo")), Or(Plain(Str(a, "recommendedActions"), 1500)), Link(Str(a, "alertWebUrl")), Who(a)), ct, most: 2000)) ?? [])
+            .DistinctBy(a => a.Id).OrderBy(a => !a.Open).ThenByDescending(a => a.Rank).ThenByDescending(a => a.At)];
+        return data;
+    }
+
+    private static string Source(string service) => service switch
+    {
+        "microsoftDefenderForEndpoint" => "Defender for Endpoint", "microsoftDefenderForIdentity" => "Defender for Identity", "microsoftDefenderForCloudApps" => "Defender for Cloud Apps", "microsoftDefenderForOffice365" => "Defender for Office 365", "microsoft365Defender" => "Defender XDR",
+        "azureAdIdentityProtection" => "Entra ID Protection", "microsoftAppGovernance" => "App Governance", "dataLossPrevention" or "microsoftDataLossPrevention" => "Purview", "microsoftDefenderForCloud" => "Defender for Cloud", "microsoftSentinel" => "Sentinel", "" or "unknown" or "unknownFutureValue" => "Microsoft", _ => service,
+    };
+
+    /// <summary>Benutzer und Geräte, um die es geht.</summary>
+    private static List<string> Who(JsonElement alert)
+    {
+        List<string> list = [];
+        foreach (var e in M365Client.Items(alert, "evidence"))
+        {
+            if (Str(e, "deviceDnsName") is { Length: > 0 } device) list.Add(device);
+            else if (Str(e, "primaryAddress") is { Length: > 0 } box) list.Add(box);
+            else if (e.TryGetProperty("userAccount", out var user) && (Str(user, "userPrincipalName") is { Length: > 0 } upn ? upn : Str(user, "accountName")) is { Length: > 0 } name) list.Add(name);
+        }
+        return [.. list.Distinct(StringComparer.OrdinalIgnoreCase).Take(10)];
+    }
+
+    // ---- 10. Änderungsprotokoll ----
+
+    /// <summary>Ohne Entra ID P1 behält Microsoft nur sieben Tage.</summary>
+    internal const int AuditDays = 30, MostChanges = 3000;
+
+    private async Task<M365Audit> AuditAsync(M365TenantEntity t, CancellationToken ct)
+    {
+        M365Audit data = new();
+        var since = Time(time.GetUtcNow().AddDays(-AuditDays));
+        data.Changes = await PartAsync(t, data, "Änderungsprotokoll", SignInRight, "", () => client.AllAsync(t, $"/v1.0/auditLogs/directoryAudits?$filter=activityDateTime ge {since}&$orderby=activityDateTime desc&$top=500", Change, ct, most: MostChanges)) ?? [];
+        if (data.Changes.Count >= MostChanges) data.Notes.Add($"Zu sehen sind die neuesten {MostChanges} Änderungen.");
+        return data;
+    }
+
+    private static M365Change Change(JsonElement a)
+    {
+        var by = a.TryGetProperty("initiatedBy", out var i) ? i : default;
+        var (user, app) = (Part(by, "user"), Part(by, "app"));
+        var name = Str(user, "displayName") is { Length: > 0 } n ? n : Str(user, "userPrincipalName") is { Length: > 0 } u ? u : Str(app, "displayName");
+        List<M365ChangeTarget> targets = [.. M365Client.Items(a, "targetResources").Take(20).Select(r => new M365ChangeTarget(Str(r, "displayName") is { Length: > 0 } d ? d : Str(r, "userPrincipalName") is { Length: > 0 } p ? p : Str(r, "id"), Str(r, "type"),
+            [.. M365Client.Items(r, "modifiedProperties").Select(m => new M365ChangeValue(Str(m, "displayName"), Value(Str(m, "oldValue")), Value(Str(m, "newValue")))).Where(m => Shown(m) && (m.Before ?? m.After) is not null).Take(20)]))];
+        return new(Str(a, "id"), At(a, "activityDateTime"), Str(a, "activityDisplayName"), Str(a, "category"), Str(a, "loggedByService"), Str(a, "result") is not "failure" and not "timeout", Or(Plain(Str(a, "resultReason"), 300)), name, Or(Str(user, "userPrincipalName")), user.ValueKind != JsonValueKind.Object, Or(Str(user, "ipAddress")), targets);
+
+        static JsonElement Part(JsonElement e, string key) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(key, out var v) ? v : default;
+        // Microsoft verpackt jeden Wert noch einmal als JSON.
+        static string? Value(string text)
+        {
+            if (text is "" or "null" or "[]" or "\"\"") return null;
+            text = text.Trim('"');
+            return text.Length > 300 ? text[..299] + "…" : text;
+        }
+        // Telefonnummern und Schlüssel aus der Anmeldung gehören nicht in Bastion.
+        static bool Shown(M365ChangeValue v) => !new[] { "StrongAuth", "Password", "Secret", "Key", "Credential", "TargetId", "Phone", "Included Updated Properties" }.Any(w => v.Name.Contains(w, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string Time(DateTimeOffset at) => at.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
+
+    // ---- 11. Domains ----
 
     private async Task<M365Domains> DomainsAsync(M365TenantEntity t, Known known, CancellationToken ct)
     {

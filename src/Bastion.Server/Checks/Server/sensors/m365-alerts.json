@@ -1,0 +1,97 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "m365-alerts",
+  "name": "Meldungen von Defender",
+  "version": "1.0.0",
+  "minServer": "0.116.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Microsoft 365",
+  "description": "Offene Meldungen von Microsoft Defender. Hoher Schweregrad ist kritisch, mittlerer eine Warnung. Braucht Defender beim Kunden.",
+  "icon": "M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM12 8v5M12 16v.5",
+  "tags": [],
+  "intervalSeconds": 600,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": false,
+  "fields": [
+    {
+      "key": "level",
+      "label": "Ab Schweregrad",
+      "type": "choice",
+      "default": "medium",
+      "choices": [
+        {
+          "value": "low",
+          "label": "Niedrig"
+        },
+        {
+          "value": "medium",
+          "label": "Mittel"
+        },
+        {
+          "value": "high",
+          "label": "Hoch"
+        }
+      ]
+    }
+  ],
+  "values": [
+    {
+      "key": "count",
+      "label": "Offene Meldungen",
+      "decimals": 0
+    },
+    {
+      "key": "high",
+      "label": "Hoher Schweregrad",
+      "decimals": 0
+    }
+  ],
+  "limits": [],
+  "view": {
+    "title": "Offene Meldungen",
+    "main": "count",
+    "lines": [
+      {
+        "value": "count",
+        "label": "Offene Meldungen"
+      },
+      {
+        "value": "high",
+        "label": "Hoher Schweregrad"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Offene Meldungen",
+        "value": "count",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Microsoft 365": "Microsoft 365",
+      "Anzahl": "Count",
+      "Tage": "days",
+      "Neu": "New",
+      "{0} und {1} weitere": "{0} and {1} more",
+      "Microsoft hat das Recht {0} noch nicht freigeschaltet. Direkt nach dem Verbinden dauert das ein paar Minuten, sonst verbinde neu.": "Microsoft has not enabled the permission {0} yet. Right after connecting this takes a few minutes, otherwise connect again.",
+      "Dieser Bereich ist noch nicht gelesen.": "This area has not been read yet.",
+      "Dieser Sensor gehört zu einem Microsoft 365 und nicht zu einem Gerät.": "This sensor belongs to a Microsoft 365 and not to a device.",
+      "Meldungen von Defender": "Defender alerts",
+      "Offene Meldungen von Microsoft Defender. Hoher Schweregrad ist kritisch, mittlerer eine Warnung. Braucht Defender beim Kunden.": "Open alerts from Microsoft Defender. High severity is critical, medium a warning. Requires Defender at the customer.",
+      "Ab Schweregrad": "From severity",
+      "Niedrig": "Low",
+      "Mittel": "Medium",
+      "Hoch": "High",
+      "Offene Meldungen": "Open alerts",
+      "Hoher Schweregrad": "High severity",
+      "Keine offene Meldung von Defender": "No open Defender alert",
+      "Microsoft gibt die Meldungen von Defender nicht heraus. Meist gibt es beim Kunden kein Defender.": "Microsoft does not provide the Defender alerts. Usually the customer does not have Defender."
+    }
+  }
+}

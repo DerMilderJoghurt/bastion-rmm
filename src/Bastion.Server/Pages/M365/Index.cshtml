@@ -1,0 +1,17 @@
+@page "/m365"
+@model Bastion.Server.Pages.M365.IndexModel
+@{
+    ViewData["Title"] = "Microsoft 365";
+}
+<div class="page-head">
+    <div>
+        <h1>Microsoft 365</h1>
+        <p class="summary">Alle verbundenen Kunden im Vergleich</p>
+    </div>
+    @if (Model.CanConnect) { <button type="button" class="button" data-m365-add><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> Kunden hinzufügen</button> }
+</div>
+<div class="ad m3" data-m365-all data-create="@(Model.CanCreate ? 1 : 0)" data-connect="@(Model.CanConnect ? 1 : 0)" data-fresh="own">
+    <div class="ad-view" data-m365-table><section class="card ad-empty"><p class="muted">Lade …</p></section></div>
+</div>
+<partial name="_M365Kit" />
+<script src="~/js/m365-all.js" asp-append-version="true"></script>

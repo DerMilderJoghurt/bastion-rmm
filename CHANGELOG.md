@@ -3,6 +3,36 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.116.0] - 2026-12-30
+
+Agent-Version: 0.108.0 (unverändert).
+
+Damit alles geht, verbinde jedes Microsoft 365 einmal neu (Menü „…“ → „Neu verbinden“). Ändern ist ab Werk aus, du schaltest es dabei mit „Verwalten“ je Microsoft 365 ein. Neue Rechte hat zuerst nur „Vollzugriff“.
+
+### Neu
+- **Microsoft 365 in der Seitenleiste:** Eine Seite zeigt alle Kunden im Vergleich. Ein Klick auf eine Zahl öffnet, was dahintersteht. „Kunden hinzufügen“ verbindet einen vorhandenen oder einen neuen Kunden.
+- **Microsoft 365 verwalten:** Benutzer sperren, überall abmelden, Kennwort und Mehrfaktor zurücksetzen, Lizenzen und Gruppen ändern, auch für mehrere auf einmal. Am Postfach Abwesenheit, Weiterleitung und Zugriff, dazu das Umwandeln in ein freigegebenes. Geräte über Intune abgleichen, sperren und zurücksetzen. Konten mit Admin-Rolle ändert Bastion nicht.
+- **Mitarbeiter geht:** Konto sperren, Postfach umwandeln und übergeben, Weiterleitung, Abwesenheit, Lizenzen und Gruppen in einem Durchgang. Kommt das Konto aus dem Active Directory, erledigt Bastion beide Seiten zusammen.
+- **Neuer Mitarbeiter:** Konto mit Lizenzen und Gruppen anlegen, auf Wunsch aus einer Vorlage.
+- **Konto gehackt:** Ein Knopf sperrt das Konto, setzt Kennwort und Mehrfaktor zurück, meldet überall ab und schaltet verdächtige Regeln und Weiterleitungen aus. Dazu siehst du die letzten Anmeldungen* und Apps mit Zugriff.
+- **Verdächtige Regeln im Posteingang** lösen einen Alarm aus, zum Beispiel wenn eine Regel Rechnungen nach außen leitet und versteckt.
+- **Sollzustand:** 12 Einstellungen, die bei jedem Microsoft 365 stimmen sollten, mit Erklärung und dem Ort bei Microsoft. Was bei einem Kunden nicht zählen soll, schaltest du aus.
+- **Notfall-Admin:** Markiere das Konto, das normalerweise niemand benutzt. Meldet sich jemand damit an*, kommt ein Alarm.
+- **Defender:** Meldungen von Microsoft Defender mit Alarm. **Änderungsprotokoll:** Wer bei Microsoft was geändert hat.
+- **E-Mail nicht angekommen?** Die Nachverfolgung zeigt, was aus einer E-Mail wurde, und erklärt den Grund.
+- **Aufräumen:** Lange unbenutzte Konten*, nie angenommene Einladungen und Gruppen ohne Mitglieder oder Besitzer.
+- **Backup der Postfächer:** Welche Postfächer „Microsoft 365 Backup“ sichert und ob ein anderes Backup-Programm verbunden ist.
+- **Benutzer und Gerät gehören zusammen:** Am Gerät steht das Konto in Microsoft 365, beim Benutzer stehen seine Geräte und sein Konto im Active Directory. In der Liste siehst du, ob ein Konto aus dem Active Directory kommt oder nur in der Cloud ist.
+- **BitLocker-Schlüssel aus Entra** stehen auf Wunsch am Gerät. Bastion speichert sie nicht und schreibt jeden Abruf mit.
+- **Workflows** starten jetzt auch bei Alarmen von Microsoft 365.
+- **KI-Anbieter bearbeiten:** Ein Stift in der Liste öffnet Modelle, Schlüssel und Preise.
+- **API und MCP** können dasselbe. Kennwörter und BitLocker-Schlüssel geben sie nicht heraus.
+- \* Dafür braucht der Kunde bei Microsoft Entra ID P1.
+
+### Geändert
+- Postfächer, OneDrive und SharePoint zeigen Namen statt Platzhalter. Bastion stellt das beim Verbinden auf Wunsch um, bei Microsoft dauert es bis zu zwei Tage.
+- Störungen bei Microsoft lösen keinen Alarm mehr aus. Zu sehen sind zuerst nur offene, „Auch behobene“ zeigt den Rest.
+
 ## [0.115.0] - 2026-12-30
 
 Agent-Version: 0.108.0 (unverändert).

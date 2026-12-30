@@ -40,14 +40,16 @@ public sealed class WorkflowWords(IReadOnlyDictionary<string, string> names, Ass
         if (kind is null) return ("Unbekannter Auslöser", t.Kind);
         string W(string key) => t.With.GetValueOrDefault(key) ?? "";
         var delay = W("delay") is { Length: > 0 } d && d != "0" ? $", erst nach {Minutes(d)}" : "";
+        var from = W(WorkflowCatalog.Source) switch { WorkflowCatalog.Cloud => "Nur Microsoft 365, ", "any" => "Geräte und Microsoft 365, ", _ => "" };
         var like = W("name") is { Length: > 0 } n ? $", Name enthält „{n}“" : "";
         return t.Kind switch
         {
             WorkflowCatalog.Schedule => (WorkflowSchedule.Parse(W("plan"))?.Text ?? "Zeitplan", W("for") == "none" ? "Einmal, ohne Gerät" : "Für jedes passende Gerät"),
             WorkflowCatalog.Offline => (kind.Label, (W("ignore") == "false" ? "Auch geplante Ausfälle" : "Ohne geplante Ausfälle") + delay),
             WorkflowCatalog.Unseen => (kind.Label, $"Seit {W("days")} Tagen nicht da"),
-            WorkflowCatalog.Alarm => (kind.Label, (W("level") == "critical" ? "Nur kritisch" : "Warnung oder kritisch") + like + delay),
-            WorkflowCatalog.Check => (kind.Label, (W("to") switch { "0" => "Auf OK", "1" => "Auf Warnung", "2" => "Auf Kritisch", _ => "Jeder Wechsel" }) + like),
+            WorkflowCatalog.Alarm => (kind.Label, from + (W("level") == "critical" ? "Nur kritisch" : "Warnung oder kritisch") + like + delay),
+            WorkflowCatalog.AlarmEnd when from.Length > 0 => (kind.Label, from[..^2] + like),
+            WorkflowCatalog.Check => (kind.Label, from + (W("to") switch { "0" => "Auf OK", "1" => "Auf Warnung", "2" => "Auf Kritisch", _ => "Jeder Wechsel" }) + like),
             WorkflowCatalog.Job => (W("result") switch { "ok" => "Job erfolgreich", "any" => "Job fertig", _ => "Job fehlgeschlagen" }, W("job").Length > 0 ? $"„{Name(W("job"))}“" : "Jeder Job"),
             WorkflowCatalog.Tag => (W("op") switch { "remove" => "Tag entfernt", "any" => "Tag geändert", _ => "Tag gesetzt" }, W("tag").Length > 0 ? $"Tag „{W("tag")}“" : "Jeder Tag"),
             WorkflowCatalog.Field => (kind.Label, $"„{Name(W("field"))}“" + (W("value").Length > 0 ? $" wird „{W("value")}“" : "")),

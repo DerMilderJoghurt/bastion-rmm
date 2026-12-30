@@ -6039,6 +6039,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("problem");
 
+                    b.Property<string>("SummaryJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("summary_json");
+
                     b.Property<DateTimeOffset>("TriedUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("tried_utc");
@@ -6047,6 +6051,104 @@ namespace Bastion.Server.Data.Migrations
                         .HasName("pk_m365_areas");
 
                     b.ToTable("m365_areas", (string)null);
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.M365RunEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("By")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("by");
+
+                    b.Property<DateTimeOffset?>("FinishedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("finished_utc");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("kind");
+
+                    b.Property<DateTimeOffset>("StartedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_utc");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("state");
+
+                    b.Property<string>("StepsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("steps_json");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("subject");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_m365_runs");
+
+                    b.HasIndex("TenantId", "StartedUtc")
+                        .HasDatabaseName("ix_m365_runs_tenant_id_started_utc");
+
+                    b.ToTable("m365_runs", (string)null);
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.M365TemplateEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("DataJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("data_json");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("UpdatedBy")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("updated_by");
+
+                    b.Property<DateTimeOffset>("UpdatedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_utc");
+
+                    b.HasKey("Id")
+                        .HasName("pk_m365_templates");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_m365_templates_tenant_id");
+
+                    b.ToTable("m365_templates", (string)null);
                 });
 
             modelBuilder.Entity("Bastion.Server.Data.M365TenantEntity", b =>
@@ -6061,6 +6163,14 @@ namespace Bastion.Server.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("app");
+
+                    b.Property<string>("BackupNote")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasDefaultValue("")
+                        .HasColumnName("backup_note");
 
                     b.Property<string>("ConnectedAs")
                         .IsRequired()
@@ -6098,6 +6208,13 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("domain");
 
+                    b.Property<string>("EmergencyJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValue("[]")
+                        .HasColumnName("emergency_json");
+
                     b.Property<string>("Error")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)")
@@ -6111,9 +6228,21 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("exchange");
 
+                    b.Property<bool>("Granted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("granted");
+
                     b.Property<int>("IntervalHours")
                         .HasColumnType("integer")
                         .HasColumnName("interval_hours");
+
+                    b.Property<bool>("Keys")
+                        .HasColumnType("boolean")
+                        .HasColumnName("keys");
+
+                    b.Property<bool>("Manage")
+                        .HasColumnType("boolean")
+                        .HasColumnName("manage");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -6145,6 +6274,13 @@ namespace Bastion.Server.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("service");
+
+                    b.Property<string>("TargetJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValue("{}")
+                        .HasColumnName("target_json");
 
                     b.HasKey("Id")
                         .HasName("pk_m365_tenants");
@@ -12287,6 +12423,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("uuid[]")
                         .HasColumnName("chain");
 
+                    b.Property<bool>("Cloud")
+                        .HasColumnType("boolean")
+                        .HasColumnName("cloud");
+
                     b.Property<Guid?>("CustomerId")
                         .HasColumnType("uuid")
                         .HasColumnName("customer_id");
@@ -13359,6 +13499,26 @@ namespace Bastion.Server.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_m365_areas_m365_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.M365RunEntity", b =>
+                {
+                    b.HasOne("Bastion.Server.Data.M365TenantEntity", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_m365_runs_m365_tenants_tenant_id");
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.M365TemplateEntity", b =>
+                {
+                    b.HasOne("Bastion.Server.Data.M365TenantEntity", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_m365_templates_m365_tenants_tenant_id");
                 });
 
             modelBuilder.Entity("Bastion.Server.Data.M365TenantEntity", b =>
