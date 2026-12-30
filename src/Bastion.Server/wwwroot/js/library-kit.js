@@ -3,7 +3,7 @@
 //   bastionScripts.editor(text, sprache, geändert)    dasselbe zum Schreiben
 //   bastionScripts.mask(asking, { sources, values })  Eingabemaske, read() liefert die Werte
 //   bastionScripts.view(teile, werte, stand, satz)    gestaltetes Ergebnis
-//   bastionScripts.run(gerät, name)                   Fenster „Skript ausführen“
+//   bastionScripts.run(gerät, name)                   Fenster „Skript ausführen“, siehe library-run.js
 //   bastionScripts.output(lauf, box)                  Stand und Ausgabe eines Laufs, bleibt dran, solange er läuft
 // Werte, Namen und Ausgaben stammen von Benutzern und Geräten: Sie kommen über raw() und werden nicht übersetzt.
 (() => {
@@ -46,6 +46,13 @@
     const number = v => Number(v).toLocaleString(bastionLang.numbers, { maximumFractionDigits: 6 });
     const withIcon = (d, text, cls, click) => { const b = button(text, cls, click); b.prepend(icon(d), ' '); return b; };
     const named = (tag, text, ...kids) => { const e = el(tag, null, ...kids); e.dataset.tip = text; e.setAttribute('aria-label', text); return e; };
+    /** Zwei oder mehr Knöpfe nebeneinander, einer ist gewählt. */
+    function segment(options, value, change, label) {
+        const box = el('div', 'lb-seg'); box.setAttribute('role', 'radiogroup'); if (label) box.setAttribute('aria-label', label);
+        const draw = () => { for (const b of box.children) { const on = b.dataset.value === String(value); b.classList.toggle('on', on); b.setAttribute('aria-checked', on); } };
+        for (const [v, t] of options) { const b = el('button', null, t); b.type = 'button'; b.dataset.value = v; b.setAttribute('role', 'radio'); b.addEventListener('click', () => { value = v; draw(); change(v); }); box.append(b); }
+        draw(); box.set = v => { value = v; draw(); }; return box;
+    }
     /** Fenster mit Kreuz oben rechts. Links unten ist Platz für weitere Knöpfe: f.left(knopf). */
     function dialog(title, cls = '') {
         const f = bastionDialog(title, 'wide lb-dialog ' + cls), gap = el('span', 'remote-spacer');
@@ -392,11 +399,18 @@
         return el('div', 'lb-vars', el('h4', null, 'Variablen nach dem Lauf'), rows.length ? el('div', 'table-scroll', el('table', 'devices lb-table lb-plain', el('thead', null, el('tr', null, ...['Name', 'Typ', 'Wert', ...(take ? [''] : [])].map(t => el('th', null, t)))), el('tbody', null, ...rows))) : el('p', 'muted', 'Das Skript hat keine Variablen gesetzt.'),
             el('small', 'muted', 'Diese Werte siehst nur du. Bastion speichert sie nicht.'));
     }
+    /** Text eines selbst eingegebenen Skripts. */
+    function typed(r, open) {
+        const d = el('details', 'lb-run-more lb-run-typed', el('summary', 'muted fine', 'Skript ansehen')); let done = false;
+        const fill = () => { if (done) return; done = true; d.append(code(r.typed.script, { shell: r.typed.shell }), el('div', 'lb-line', withIcon(Icons.copy, 'Kopieren', 'secondary small', () => copy(r.typed.script)), window.bastionMay('library.edit') && withIcon(Icons.lib, 'In der Bibliothek speichern …', 'secondary small', () => window.bastionScripts.keep(r.typed, r.name)))); };
+        d.addEventListener('toggle', () => { if (d.open) fill(); }); if (open) { fill(); d.open = true; }
+        return d;
+    }
     function paint(box, r, parts, take) {
-        const [cls, label] = States[r.state] ?? ['', r.state], closed = !box.querySelector('.lb-run-more')?.open, design = parts ?? r.view;
+        const [cls, label] = States[r.state] ?? ['', r.state], closed = !box.querySelector('.lb-run-more')?.open, shown = !!box.querySelector('.lb-run-typed')?.open, design = parts ?? r.view;
         const top = el('div', 'lb-run-top', badge(cls, label), r.exitCode !== null && r.exitCode !== undefined && el('span', 'muted', `Rückgabewert ${r.exitCode}`), r.finished && el('span', 'muted', seconds(r.milliseconds)));
         const more = el('details', 'lb-run-more', el('summary', 'muted fine', 'Einzelheiten'), el('div', 'lb-kv', ...[
-            ['Begonnen', when(r.started)], r.program && ['Ausgeführt mit', r.program], r.number > 0 && ['Fassung', String(r.number)], r.by && ['Von', r.by], ...r.values.map(v => [v.label, v.value || Dash]),
+            ['Begonnen', when(r.started)], r.program && ['Ausgeführt mit', r.program], r.own && ['Skript', `${bastionSay('Selbst eingegeben')}, ${r.own}`], r.number > 0 && ['Fassung', String(r.number)], r.by && ['Von', r.by], ...r.values.map(v => [v.label, v.value || Dash]),
         ].filter(Boolean).flatMap(([k, v]) => [el('span', null, k), raw('div', null, v)])));
         more.open = !closed;
         box.replaceChildren(top, ...[
@@ -405,7 +419,7 @@
             r.finished && design?.length ? view(design, r.result, r.state, r.summary) : r.finished && r.summary && r.summary !== r.text && raw('p', 'lb-say', r.summary),
             !design?.length && r.results.length > 0 && el('div', 'lb-kv', ...r.results.flatMap(v => [raw('span', null, v.label), v.problem ? el('div', 'muted', v.problem) : raw('div', null, v.value || Dash)])),
             r.output ? el('div', null, el('h4', null, 'Ausgabe'), plainCode(r.output)) : r.finished && !r.errors && !r.problem && el('p', 'muted', 'Das Skript hat nichts ausgegeben.'),
-            r.truncated && el('p', 'muted fine', 'Die Ausgabe war zu lang und wurde gekürzt.'), r.errors && el('div', null, el('h4', null, 'Fehlerausgabe'), plainCode(r.errors, 'bad')), r.finished && variables(r, take), more,
+            r.truncated && el('p', 'muted fine', 'Die Ausgabe war zu lang und wurde gekürzt.'), r.errors && el('div', null, el('h4', null, 'Fehlerausgabe'), plainCode(r.errors, 'bad')), r.finished && variables(r, take), more, r.typed && typed(r, shown),
         ].filter(Boolean));
     }
     async function output(id, box, parts, take) {
@@ -430,50 +444,12 @@
         return end;
     }
 
-    // ---------- Am Gerät ----------
     const inputsText = n => n === 1 ? '1 Eingabe' : `${n} Eingaben`;
-    async function run(device, name, done) {
-        const data = await get('Device', { agent: device });
-        if (!data) return;
-        const f = dialog('Skript ausführen', 'lb-m'), title = text => { f.head.replaceChildren(raw('span', null, text)); };
-        f.d.dataset.noDraft = f.d.dataset.noDirty = ''; f.head.after(raw('small', 'muted', name || data.hostname));
-        const back = button('Zurück', 'secondary', () => choose()); f.left(back);
-        let picked = null;
-        function choose() {
-            title(bastionSay('Skript ausführen')); back.hidden = true; f.cancel.textContent = bastionSay('Abbrechen'); f.ok.textContent = bastionSay('Weiter'); f.ok.disabled = !picked; f.ok.onclick = () => fill(picked); f.say('');
-            if (!data.scripts.length) { f.ok.hidden = true; f.content.replaceChildren(el('p', 'muted', 'Für dieses Betriebssystem gibt es noch kein freigegebenes Skript mit Einsatz „Job“.'), Object.assign(el('a', null, 'Zur Bibliothek'), { href: Page })); return; }
-            const q = input('', { type: 'search', placeholder: 'Skript suchen …', label: 'Skript suchen' }), list = el('div', 'lb-picks'), none = el('p', 'muted', 'Kein Skript passt zur Suche.');
-            const cards = data.scripts.map(s => {
-                const b = el('button', 'lb-pick', el('span', null, raw('strong', null, s.name), s.description && raw('small', 'muted', s.description)), el('span', 'ac-tags', badge('outline', s.language), s.asking.inputs.length > 0 && badge('info', inputsText(s.asking.inputs.length))));
-                b.type = 'button'; b.disabled = !!s.problem; if (s.problem) b.dataset.tip = s.problem;
-                const on = () => { picked = s; f.ok.disabled = false; for (const c of cards) c.b.classList.toggle('on', c.s === s); };
-                b.addEventListener('click', on); b.addEventListener('dblclick', () => fill(s)); b.classList.toggle('on', picked === s);
-                return { b, s };
-            });
-            const draw = () => { let n = 0; for (const c of cards) { c.b.hidden = !finds(`${c.s.name}\n${c.s.description}\n${c.s.category}\n${c.s.language}`, q.value); if (!c.b.hidden) n++; } none.hidden = n > 0; };
-            q.addEventListener('input', draw); list.append(...cards.map(c => c.b), none); draw();
-            f.content.replaceChildren(el('label', 'dev-search', icon(Icons.search), q), list, el('p', 'muted fine', 'Hier stehen freigegebene Skripte mit Einsatz „Job“, die zum Betriebssystem passen.'));
-            q.focus();
-        }
-        function fill(s) {
-            title(s.name); back.hidden = false; f.cancel.textContent = bastionSay('Schließen'); f.ok.textContent = bastionSay('Ausführen'); f.ok.disabled = !data.online; f.say(data.online ? '' : 'Das Gerät ist gerade nicht verbunden.');
-            const m = mask(s.asking), box = el('div', 'lb-box'); box.hidden = true;
-            f.content.replaceChildren(...[s.description && raw('p', 'muted', s.description), m.count > 0 && m.box, el('p', 'muted fine', s.user ? `Läuft als angemeldeter Benutzer, höchstens ${s.seconds} Sekunden.` : `Läuft mit vollen Rechten, höchstens ${s.seconds} Sekunden.`), box].filter(Boolean));
-            f.ok.onclick = async () => {
-                const wrong = m.problem(); f.say(wrong); if (wrong) return;
-                f.ok.disabled = back.disabled = true;
-                await follow(box, () => post('Run', { agent: device, script: s.id, values: JSON.stringify(m.read()), wait: 0 }));
-                f.ok.disabled = back.disabled = false; f.ok.textContent = bastionSay('Noch einmal ausführen'); done?.(); document.dispatchEvent(new CustomEvent('bastion:script', { detail: device }));
-            };
-        }
-        choose();
-    }
-    document.addEventListener('click', e => { const b = e.target.closest('[data-script-run]'); if (b) { b.closest('details')?.removeAttribute('open'); run(b.dataset.scriptRun, b.dataset.name); } });
     /** Ein Lauf in einem eigenen Fenster. */
     async function show(id, name) {
         const f = dialog(name || 'Skript', 'lb-m'), box = el('div', 'lb-box'); f.head.translate = false; f.d.dataset.noDraft = f.d.dataset.noDirty = ''; f.ok.hidden = true; f.cancel.textContent = bastionSay('Schließen'); f.content.append(box);
         await output(id, box);
     }
 
-    window.bastionScripts = { token, Page, Icons, Kinds, States, Stars, Dash, url, get, post, act, raw, badge, when, number, withIcon, named, dialog, code, jump, editor, mask, chooser, templates, view, pull, flat, paint, output, follow, run, show, inputsText, seconds };
+    window.bastionScripts = { token, Page, Icons, Kinds, States, Stars, Dash, url, get, post, act, raw, badge, when, number, withIcon, named, dialog, code, jump, editor, mask, chooser, templates, view, pull, flat, paint, output, follow, show, inputsText, seconds, segment };
 })();

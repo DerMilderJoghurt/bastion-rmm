@@ -127,6 +127,8 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<GitHubAccountEntity> GitHubAccounts => Set<GitHubAccountEntity>();
     public DbSet<ScriptSourceEntity> ScriptSources => Set<ScriptSourceEntity>();
     public DbSet<ScriptRunEntity> ScriptRuns => Set<ScriptRunEntity>();
+    public DbSet<ScriptBatchEntity> ScriptBatches => Set<ScriptBatchEntity>();
+    public DbSet<ScriptBatchDeviceEntity> ScriptBatchDevices => Set<ScriptBatchDeviceEntity>();
     public DbSet<SnmpTemplateEntity> SnmpTemplates => Set<SnmpTemplateEntity>();
     public DbSet<ConditionHoldEntity> ConditionHolds => Set<ConditionHoldEntity>();
     public DbSet<ConditionValueEntity> ConditionValues => Set<ConditionValueEntity>();
@@ -1053,6 +1055,24 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Program).HasMaxLength(400);
             e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<ScriptEntity>().WithMany().HasForeignKey(x => x.ScriptId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<ScriptBatchEntity>().WithMany().HasForeignKey(x => x.BatchId).OnDelete(DeleteBehavior.SetNull);
+        });
+        modelBuilder.Entity<ScriptBatchEntity>(e =>
+        {
+            e.ToTable("script_batches");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.CreatedUtc);
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.Actor).HasMaxLength(64);
+            e.HasOne<ScriptEntity>().WithMany().HasForeignKey(x => x.ScriptId).OnDelete(DeleteBehavior.SetNull);
+        });
+        modelBuilder.Entity<ScriptBatchDeviceEntity>(e =>
+        {
+            e.ToTable("script_batch_devices");
+            e.HasKey(x => new { x.BatchId, x.AgentId });
+            e.Property(x => x.Problem).HasMaxLength(1000);
+            e.HasOne<ScriptBatchEntity>().WithMany(b => b.Devices).HasForeignKey(x => x.BatchId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<SnmpTemplateEntity>(e =>
         {

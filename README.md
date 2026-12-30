@@ -339,6 +339,8 @@ Seite „Bibliothek“ (`Library/`, ab 0.111.0). Ein Skript hat Fassungen, nur d
 - **Sprachen:** Windows PowerShell 5.1 und PowerShell 7 (32 und 64 Bit), Eingabeaufforderung und Bash. Fehlt die gewählte am Gerät, startet nichts anderes.
 - **Eingaben** bekommt das Skript als Parameter und Umgebungsvariablen, nie als Text im Skript. Kennwörter liegen verschlüsselt in der Datenbank und erscheinen in der Ausgabe als `***`.
 - **Ausgabe:** Am Ende darf ein JSON-Objekt stehen: `{"status":"ok","summary":"…","output":{…}}`. Widersprechen sich `status` und Rückgabewert, gilt der schlechtere.
+- **Selbst eingeben** (ab 0.117.0): „Skript ausführen“ nimmt am Gerät auch ein eingetipptes Skript. Es kommt nicht in die Bibliothek, braucht aber zusätzlich das Recht für die Shell. Bastion hebt den Text beim Lauf auf, Kennwörter gehören also nicht hinein.
+- **Mehrere Geräte** (`Library/ScriptBatches.cs`, ab 0.117.0): Geräte in der Liste markieren, höchstens 1000. Jedes hat seinen eigenen Lauf, wo es nicht geht, steht der Grund.
 - **Rückgaben:** Ab Agent 0.108.0 genügt eine Variable mit dem Namen der Rückgabe, das JSON-Objekt geht vor. In der Eingabeaufforderung braucht es `exit /b` statt `exit` und kein `setlocal`, in Bash kein eigenes `trap … EXIT` zusammen mit `exit`.
 - **Quellen:** Repositories, einzelne Dateien und Gists von GitHub. Bastion lädt sie selbst und speichert die Fassung, Geräte holen nichts von GitHub.
 - **SNMP-Vorlagen** (`Library/SnmpTemplates.cs`) beschreiben Werte über ihre OID, der Check „SNMP-Vorlage“ prüft sie.

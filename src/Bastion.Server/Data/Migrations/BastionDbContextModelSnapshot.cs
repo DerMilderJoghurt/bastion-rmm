@@ -9673,6 +9673,81 @@ namespace Bastion.Server.Data.Migrations
                     b.ToTable("rustdesk_devices", (string)null);
                 });
 
+            modelBuilder.Entity("Bastion.Server.Data.ScriptBatchDeviceEntity", b =>
+                {
+                    b.Property<Guid>("BatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("batch_id");
+
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("agent_id");
+
+                    b.Property<string>("Problem")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("problem");
+
+                    b.Property<Guid?>("RunId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("run_id");
+
+                    b.HasKey("BatchId", "AgentId")
+                        .HasName("pk_script_batch_devices");
+
+                    b.HasIndex("AgentId")
+                        .HasDatabaseName("ix_script_batch_devices_agent_id");
+
+                    b.ToTable("script_batch_devices", (string)null);
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.ScriptBatchEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("actor");
+
+                    b.Property<DateTimeOffset>("CreatedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_utc");
+
+                    b.Property<string>("DefinitionJson")
+                        .HasColumnType("text")
+                        .HasColumnName("definition_json");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer")
+                        .HasColumnName("number");
+
+                    b.Property<Guid?>("ScriptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("script_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_script_batches");
+
+                    b.HasIndex("CreatedUtc")
+                        .HasDatabaseName("ix_script_batches_created_utc");
+
+                    b.HasIndex("ScriptId")
+                        .HasDatabaseName("ix_script_batches_script_id");
+
+                    b.ToTable("script_batches", (string)null);
+                });
+
             modelBuilder.Entity("Bastion.Server.Data.ScriptCategoryEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -9840,6 +9915,10 @@ namespace Bastion.Server.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("agent_id");
 
+                    b.Property<Guid?>("BatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("batch_id");
+
                     b.Property<string>("Block")
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)")
@@ -9946,6 +10025,9 @@ namespace Bastion.Server.Data.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_script_runs");
+
+                    b.HasIndex("BatchId")
+                        .HasDatabaseName("ix_script_runs_batch_id");
 
                     b.HasIndex("ScriptId")
                         .HasDatabaseName("ix_script_runs_script_id");
@@ -13970,6 +14052,32 @@ namespace Bastion.Server.Data.Migrations
                         .HasConstraintName("fk_rustdesk_devices_agents_agent_id");
                 });
 
+            modelBuilder.Entity("Bastion.Server.Data.ScriptBatchDeviceEntity", b =>
+                {
+                    b.HasOne("Bastion.Server.Data.AgentEntity", null)
+                        .WithMany()
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_script_batch_devices_agents_agent_id");
+
+                    b.HasOne("Bastion.Server.Data.ScriptBatchEntity", null)
+                        .WithMany("Devices")
+                        .HasForeignKey("BatchId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_script_batch_devices_script_batches_batch_id");
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.ScriptBatchEntity", b =>
+                {
+                    b.HasOne("Bastion.Server.Data.ScriptEntity", null)
+                        .WithMany()
+                        .HasForeignKey("ScriptId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_script_batches_scripts_script_id");
+                });
+
             modelBuilder.Entity("Bastion.Server.Data.ScriptEntity", b =>
                 {
                     b.HasOne("Bastion.Server.Data.ScriptCategoryEntity", "Category")
@@ -14013,6 +14121,12 @@ namespace Bastion.Server.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_script_runs_agents_agent_id");
+
+                    b.HasOne("Bastion.Server.Data.ScriptBatchEntity", null)
+                        .WithMany()
+                        .HasForeignKey("BatchId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_script_runs_script_batches_batch_id");
 
                     b.HasOne("Bastion.Server.Data.ScriptEntity", null)
                         .WithMany()
@@ -14322,6 +14436,11 @@ namespace Bastion.Server.Data.Migrations
             modelBuilder.Entity("Bastion.Server.Data.RoleEntity", b =>
                 {
                     b.Navigation("Users");
+                });
+
+            modelBuilder.Entity("Bastion.Server.Data.ScriptBatchEntity", b =>
+                {
+                    b.Navigation("Devices");
                 });
 
             modelBuilder.Entity("Bastion.Server.Data.SiteEntity", b =>

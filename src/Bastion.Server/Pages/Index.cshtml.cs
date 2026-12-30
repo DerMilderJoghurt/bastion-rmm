@@ -135,6 +135,7 @@ public sealed partial class IndexModel(
             ["site"] = access.HasAny(Permissions.DevicesEditSite),
             ["field"] = access.HasAny(Permissions.DevicesEditFields),
             ["workflow"] = access.HasAny(Permissions.WorkflowsRun),
+            ["script"] = access.HasAny(Permissions.LibraryRun),
             ["compare"] = access.HasAny(Permissions.DevicesViewCompare),
             ["remove"] = access.HasAny(Permissions.DevicesRemoveDevice) || access.HasAny(Permissions.AgentsUninstall),
             ["uninstall"] = access.HasAny(Permissions.AgentsUninstall),

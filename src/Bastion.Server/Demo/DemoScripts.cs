@@ -257,6 +257,26 @@ internal static class DemoScripts
         Run(space, "HAN-SRV-01", 1.4, """{"status":"ok","summary":"Überall genug Platz","output":{"frei_gb":214.6,"laufwerke":[{"name":"C:","frei":214.6,"belegt":72},{"name":"D:","frei":1120,"belegt":61}]}}""", values: """{"Grenze":"10"}""");
         Run(apt, "DO-DB-01", 6, """{"status":"ok","summary":"5 Pakete lassen sich aktualisieren","output":{"pakete":5}}""");
 
+        // Ein Start auf mehreren Geräten und ein selbst eingegebenes Skript (ab 0.117.0).
+        void Batch(ScriptEntity? s, string name, ScriptDefinition? own, double days, params (string Machine, string? Output, string? Problem)[] hits)
+        {
+            var at = w.Now.AddDays(-days);
+            var batch = new ScriptBatchEntity { Id = Guid.CreateVersion7(at), Name = name, ScriptId = s?.Id, Number = s is null ? 0 : 1, DefinitionJson = own?.ToJson(), Actor = "k.probe", CreatedUtc = at };
+            foreach (var (machine, output, problem) in hits)
+            {
+                ScriptRunEntity? run = output is null ? null : new()
+                {
+                    Id = Guid.NewGuid(), BatchId = batch.Id, ScriptId = s?.Id, Number = batch.Number, AgentId = w.Machine(machine).Id, Name = name, Actor = "k.probe", Seconds = 300, StartedUtc = at, FinishedUtc = at.AddSeconds(2.4), State = "ok", ExitCode = 0,
+                    Output = output, Message = output.Split('\n')[0], Program = @"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", Milliseconds = 2400,
+                };
+                if (run is not null) db.ScriptRuns.Add(run);
+                batch.Devices.Add(new() { AgentId = w.Machine(machine).Id, RunId = run?.Id, Problem = problem });
+            }
+            db.ScriptBatches.Add(batch);
+        }
+        Batch(queue, queue.Name, null, 2.1, ("HL-PC-EMPFANG", "2 hängende Aufträge entfernt", null), ("HAN-SRV-01", "Keine hängenden Aufträge", null), ("DO-DB-01", null, $"„{queue.Name}“ ist nicht für das Betriebssystem dieses Geräts gedacht."));
+        Batch(null, "Zeitzone nachsehen", new() { Script = "(Get-TimeZone).Id" }, 0.8, ("HAN-SRV-01", "W. Europe Standard Time", null));
+
         // Erfundene Vorlagen mit den Nummern der allgemeinen USV-MIB und einer Nummer, die es nicht gibt. Mitgeliefert wird davon nichts.
         void Template(string name, string category, string maker, string kind, string text, params SnmpTemplateItem[] items)
             => db.SnmpTemplates.Add(new() { Id = DemoData.Id("snmp:" + name), Name = name, Category = category, Maker = maker, DeviceClass = kind, Description = text, ItemsJson = SnmpTemplateItem.Write([.. items.Select(i => i with { Id = DemoData.Id($"snmp:{name}:{i.Name}:{i.Group}") })]), UpdatedUtc = w.Now.AddDays(-9), UpdatedBy = "k.probe" });

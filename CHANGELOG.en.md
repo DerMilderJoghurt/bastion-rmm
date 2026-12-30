@@ -3,6 +3,20 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.117.0] - 2026-12-30
+
+Agent version: 0.108.0 (unchanged).
+
+### Added
+- **Type your own script:** the “Run script” window now offers “Type your own” next to “From the library”. Type or paste a script, or drop a file, and run it right away. You can choose PowerShell 5.1 and 7 (32 and 64-bit), CMD and Bash, depending on the operating system. Bastion recognizes the language when you paste.
+- **Script on several devices:** select devices in the device list and choose “Run”, “Run script”. This works with scripts from the library and with ones you type in. Before the start you see where it runs. Devices that are offline or do not fit are skipped, with the reason. Afterwards the window shows status and output per device.
+- **Runs on several devices** can be found again later in the library and in the window under “Earlier runs”.
+- **Save to library:** a script you typed in can be added to the library before or after it runs.
+
+### Permissions and interfaces
+- Only people who may run scripts on the device and also use its shell can type in their own. Every run is in the activity feed; the text is only visible to people who could type one in themselves.
+- API and MCP: new are `run_library_script_on_devices`, `list_script_batches` and `get_script_batch`. Custom scripts still only run there through `run_script` in the MCP server.
+
 ## [0.116.1] - 2026-12-30
 
 Agent version: 0.108.0 (unchanged).

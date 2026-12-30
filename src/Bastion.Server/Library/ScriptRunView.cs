@@ -9,13 +9,15 @@ namespace Bastion.Server.Library;
 internal static class ScriptRunView
 {
     /// <param name="variables">Nur beim Test im Editor, siehe <see cref="ScriptFlights.Seen"/>.</param>
+    /// <param name="source">Den Text eines selbst eingegebenen Skripts mitgeben.</param>
     /// <param name="part">Höchstens so viele Zeichen der Ausgabe ab <paramref name="from"/>, null = alle.</param>
-    public static async Task<object> ShowAsync(BastionDbContext db, ScriptRunEntity r, string hostname, DateTimeOffset now, int from, int? part, CancellationToken ct, IReadOnlyList<Bastion.Shared.Contracts.ScriptVariableDto>? variables = null)
+    public static async Task<object> ShowAsync(BastionDbContext db, ScriptRunEntity r, string hostname, DateTimeOffset now, int from, int? part, CancellationToken ct, IReadOnlyList<Bastion.Shared.Contracts.ScriptVariableDto>? variables = null, bool source = false)
     {
         static Raw Say(string text) => new(text);
         var lost = ScriptLauncher.Lost(r, now);
         var version = r.ScriptId is { } id ? await db.ScriptVersions.AsNoTracking().Where(v => v.ScriptId == id && (r.Number == 0 ? v.Script!.CurrentId == v.Id : v.Number == r.Number)).Select(v => v.DefinitionJson).FirstOrDefaultAsync(ct) : null;
-        var d = Blocks.BlockCatalog.Find(r.Block)?.Script.Definition ?? (version is null ? null : ScriptDefinition.Parse(version));
+        var typed = await ScriptLauncher.OwnAsync(db, r, ct);
+        var d = typed ?? Blocks.BlockCatalog.Find(r.Block)?.Script.Definition ?? (version is null ? null : ScriptDefinition.Parse(version));
         var (text, root) = ScriptResults.Split(r.Output);
         var data = ScriptResults.DataOf(root);
         from = Math.Clamp(from, 0, r.Output.Length);
@@ -26,7 +28,8 @@ internal static class ScriptRunView
             output = part is { } n ? r.Output.Substring(from, Math.Min(n, r.Output.Length - from)) : r.Output, length = r.Output.Length, errors = Say(r.Errors), text = Say(text),
             values = JsonSerializer.Deserialize<Dictionary<string, string>>(r.ValuesJson)!.Select(v => new { key = v.Key, label = Say(d?.Inputs.FirstOrDefault(i => i.Name == v.Key)?.Label ?? v.Key), value = v.Value }),
             results = d is null || r.FinishedUtc is null ? [] : ScriptResults.Values(d, data).Select(v => new { key = v.Output.Name, label = Say(v.Output.Label), value = Say(v.Value is null ? "" : ScriptTypes.Show(v.Output.Type, v.Value)), problem = v.Problem }),
-            view = d?.View, result = data,
+            view = d?.View, result = data, own = typed?.Language,
+            typed = source && typed is not null ? new { typed.Shell, typed.Edition, typed.Bits, typed.User, typed.Seconds, script = Say(typed.Script) } : null,
             variables = variables?.Select(v => new { name = Say(v.Name), v.Type, value = Say(v.Type == Bastion.Shared.Contracts.ScriptVariableDto.List ? string.Join(", ", v.Items ?? []) : v.Value) }),
             noVariables = variables is null && r.Occasion == ScriptRunEntity.ByTest && r.FinishedUtc is not null && r.Problem is null ? await MissingAsync(db, r, now, ct) : null,
         };

@@ -29,6 +29,7 @@
         else
         {
             <partial name="_FromCommunity" model='"script"' />
+            <button type="button" class="button secondary" data-script-batches>@Html.Raw(Ico("M12 21a9 9 0 1 0-8.500-6M3 20v-5h5M12 8v5l3 2")) Läufe auf mehreren Geräten</button>
             <button type="button" class="button secondary" data-lb-act="import">@Html.Raw(Ico(Down)) Importieren</button>
             <button type="button" class="button" data-need="@Permissions.LibraryEdit" data-lb-act="new">@Html.Raw(Ico(Plus)) Neues Skript</button>
         }

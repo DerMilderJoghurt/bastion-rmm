@@ -27,6 +27,10 @@ public sealed record ScriptUse(Guid? Script, Guid Vault, string Name, int Number
 /// <param name="Shown">Werte zum Anzeigen, Kennwörter als ***.</param>
 public sealed record PreparedScript(ScriptUse Use, Dictionary<string, string> Args, Dictionary<string, string> Shown, IReadOnlyList<string> Secrets);
 
+/// <summary>Wer ein Skript gestartet hat, wenn der Start erst nach seiner Anfrage kommt.</summary>
+/// <param name="Own">Selbst eingegeben statt aus der Bibliothek.</param>
+public sealed record ScriptStarter(Guid? User, string Name, string Ip, bool Own);
+
 /// <summary>Kennwörter und Fassung der Läufe, die gerade unterwegs sind. Nur im Arbeitsspeicher.</summary>
 public sealed class ScriptFlights
 {
@@ -122,8 +126,9 @@ public sealed class ScriptLauncher(BastionDbContext db, ScriptIndex index, Scrip
     /// <summary>Startet ein Skript für sich allein, also ohne Job.</summary>
     /// <param name="actor">Wer im Protokoll steht, wenn niemand angemeldet ist, zum Beispiel ein Check.</param>
     /// <param name="done">Läuft nach dem Speichern des Ergebnisses.</param>
+    /// <param name="batch">Siehe <see cref="ScriptBatches"/>.</param>
     public async Task<(ScriptRunEntity? Run, string? Problem)> StartAsync(ScriptUse use, AgentEntity agent, IReadOnlyDictionary<string, ScriptValue>? values, string occasion, CancellationToken ct, string? actor = null, Guid? check = null,
-        Func<IServiceProvider, ScriptRunEntity, ScriptOutcome, Task>? done = null)
+        Func<IServiceProvider, ScriptRunEntity, ScriptOutcome, Task>? done = null, Guid? batch = null, ScriptStarter? by = null)
     {
         var (prepared, problem) = await PrepareAsync(use, agent, values, ct, occasion == ScriptRunEntity.ByTest);
         if (prepared is null) return (null, problem);
@@ -134,13 +139,15 @@ public sealed class ScriptLauncher(BastionDbContext db, ScriptIndex index, Scrip
         var run = new ScriptRunEntity
         {
             Id = Guid.NewGuid(), ScriptId = use.Script, Number = use.Number, AgentId = agent.Id, Name = use.Name, Occasion = occasion, Actor = actor.Length > 64 ? actor[..64] : actor, CheckId = check, Seconds = use.Definition.Seconds,
-            Block = use.Block?.Key, StartedUtc = now, ValuesJson = JsonSerializer.Serialize(prepared.Shown),
+            Block = use.Block?.Key, BatchId = batch, StartedUtc = now, ValuesJson = JsonSerializer.Serialize(prepared.Shown),
         };
         db.ScriptRuns.Add(run);
         // Vor dem Auftrag ans Gerät: Ein kurzes Skript ist fertig, bevor die Antwort hier ankommt.
         await db.SaveChangesAsync(CancellationToken.None);
+        if (batch is not null) await db.ScriptBatchDevices.Where(d => d.BatchId == batch && d.AgentId == agent.Id).ExecuteUpdateAsync(s => s.SetProperty(d => d.RunId, run.Id), CancellationToken.None);
         var detail = use.Number > 0 ? $"{use.Name}, Fassung {use.Number}" : use.Name;
-        if (occasion == ScriptRunEntity.ByHeal) await audit.WriteAsAsync(null, actor, "script.heal", agent, detail, CancellationToken.None, jobId: run.Id.ToString());
+        if (by is not null) await audit.WriteAsAsync(by.User, by.Name, by.Own ? "script.own" : "script.run", agent, by.Own ? $"{use.Name}, {use.Definition.Language}" : detail, CancellationToken.None, jobId: run.Id.ToString(), ip: by.Ip);
+        else if (occasion == ScriptRunEntity.ByHeal) await audit.WriteAsAsync(null, actor, "script.heal", agent, detail, CancellationToken.None, jobId: run.Id.ToString());
         else if (occasion is not (ScriptRunEntity.ByCheck or ScriptRunEntity.ByCondition or ScriptRunEntity.ByBaseline)) await audit.WriteAsync(occasion == ScriptRunEntity.ByTest ? "script.test" : "script.run", agent, detail, CancellationToken.None, jobId: run.Id.ToString());
         flights.Add(run.Id, new(use, prepared.Secrets, now.AddSeconds(run.Seconds).AddMinutes(30), done), now);
         prepared.Args["id"] = run.Id.ToString();
@@ -159,7 +166,7 @@ public sealed class ScriptLauncher(BastionDbContext db, ScriptIndex index, Scrip
         if (run.FinishedUtc is not null) return true;
         var flight = flights.Take(run.Id);
         // Nach einem Neustart des Servers ist nur noch die Fassung bekannt, Kennwörter hat dann der Agent schon verdeckt.
-        var definition = flight?.Use.Definition ?? Blocks.BlockCatalog.Find(run.Block)?.Script.Definition ?? ScriptDefinition.Parse(await db.ScriptVersions.AsNoTracking().Where(v => v.ScriptId == run.ScriptId && v.Number == run.Number).Select(v => v.DefinitionJson).FirstOrDefaultAsync(ct));
+        var definition = flight?.Use.Definition ?? Blocks.BlockCatalog.Find(run.Block)?.Script.Definition ?? await OwnAsync(db, run, ct) ?? ScriptDefinition.Parse(await db.ScriptVersions.AsNoTracking().Where(v => v.ScriptId == run.ScriptId && v.Number == run.Number).Select(v => v.DefinitionJson).FirstOrDefaultAsync(ct));
         result = Clean(result, flight?.Secrets ?? []);
         if (run.Occasion == ScriptRunEntity.ByTest) flights.Keep(run.Id, result.Variables, time.GetUtcNow());
         result = ScriptResults.WithVariables(definition, result);
@@ -179,6 +186,10 @@ public sealed class ScriptLauncher(BastionDbContext db, ScriptIndex index, Scrip
             catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogWarning(ex, "Ergebnis von „{Script}“ auf {AgentId} nicht weitergegeben", run.Name, agent); }
         return true;
     }
+
+    /// <summary>Selbst eingegebenes Skript eines Laufs, null = es kam aus der Bibliothek.</summary>
+    internal static async Task<ScriptDefinition?> OwnAsync(BastionDbContext db, ScriptRunEntity run, CancellationToken ct)
+        => run.BatchId is { } batch && await db.ScriptBatches.AsNoTracking().Where(b => b.Id == batch).Select(b => b.DefinitionJson).FirstOrDefaultAsync(ct) is { } json ? ScriptDefinition.Parse(json) : null;
 
     /// <summary>Kürzt, entfernt Nullzeichen und verdeckt Kennwörter.</summary>
     public static ScriptResultDto Clean(ScriptResultDto r, IReadOnlyList<string> secrets)

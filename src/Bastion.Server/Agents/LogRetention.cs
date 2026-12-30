@@ -105,7 +105,7 @@ public sealed class LogRetention(Users.AuditChain? chain = null)
             Logins => Run(db.LoginAttempts.Where(x => x.AtUtc < limit)),
             Updates => Both(Run(db.UpdateEvents.Where(x => x.AtUtc < limit)), () => Both(Run(db.PatchRuns.Where(x => x.FinishedUtc < limit)), () => Both(Run(db.PatchPlans.Where(x => x.State != PatchPlanEntity.Planned && x.CreatedUtc < limit)), () => Run(db.PackageJobs.Where(x => x.State != PackageJobEntity.Waiting && x.State != PackageJobEntity.Running && x.AtUtc < limit))))),
             InstallErrors => Run(db.InstallFailures.Where(x => x.AtUtc < limit)),
-            Commands => Both(Run(db.AiCommandRuns.Where(x => x.StartedUtc < limit)), () => Run(db.ScriptRuns.Where(x => x.StartedUtc < limit && x.CheckId == null))),
+            Commands => Both(Run(db.AiCommandRuns.Where(x => x.StartedUtc < limit)), () => Both(Run(db.ScriptRuns.Where(x => x.StartedUtc < limit && x.CheckId == null)), () => Run(db.ScriptBatches.Where(x => x.CreatedUtc < limit)))),
             Changes => Run(db.DeviceChanges.Where(x => x.AtUtc < limit && x.Area != DeviceChanges.BitLocker)),
             Speed => Run(db.SpeedTests.Where(x => x.AtUtc < limit)),
             Checks => Both(Run(db.CheckResults.Where(x => x.AtUtc < limit)), () => Run(db.ScriptRuns.Where(x => x.StartedUtc < limit && x.CheckId != null))),

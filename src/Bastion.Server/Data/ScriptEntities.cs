@@ -121,6 +121,8 @@ public sealed class ScriptRunEntity
     public Guid AgentId { get; set; }
     /// <summary>Baustein von Bastion statt eines Skripts aus der Bibliothek (ab 0.113.0).</summary>
     public string? Block { get; set; }
+    /// <summary>Selbst eingegebenes Skript oder Lauf auf mehreren Geräten (ab 0.117.0).</summary>
+    public Guid? BatchId { get; set; }
     public string Name { get; set; } = "";
     public string Occasion { get; set; } = ByHand;
     public string Actor { get; set; } = "";
@@ -175,4 +177,29 @@ public sealed class SnmpTemplateEntity
     public string ItemsJson { get; set; } = "[]";
     public DateTimeOffset UpdatedUtc { get; set; }
     public string UpdatedBy { get; set; } = "";
+}
+
+/// <summary>Ein Start auf mehreren Geräten oder ein selbst eingegebenes Skript (ab 0.117.0). Was herauskam, steht je Gerät in <see cref="ScriptRunEntity"/>.</summary>
+public sealed class ScriptBatchEntity
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = "";
+    /// <summary>null = selbst eingegeben, oder das Skript gibt es nicht mehr.</summary>
+    public Guid? ScriptId { get; set; }
+    public int Number { get; set; }
+    /// <summary>Selbst eingegebenes Skript samt Sprache als <see cref="Library.ScriptDefinition"/>, null = aus der Bibliothek. Zu sehen bekommt es nur, wer am Gerät die Shell benutzen darf.</summary>
+    public string? DefinitionJson { get; set; }
+    public string Actor { get; set; } = "";
+    public DateTimeOffset CreatedUtc { get; set; }
+    public List<ScriptBatchDeviceEntity> Devices { get; set; } = [];
+}
+
+public sealed class ScriptBatchDeviceEntity
+{
+    public Guid BatchId { get; set; }
+    public Guid AgentId { get; set; }
+    /// <summary>null = noch nicht gestartet oder übersprungen.</summary>
+    public Guid? RunId { get; set; }
+    /// <summary>Warum es hier nicht lief.</summary>
+    public string? Problem { get; set; }
 }

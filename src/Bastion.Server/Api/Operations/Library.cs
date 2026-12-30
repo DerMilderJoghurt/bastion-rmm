@@ -36,6 +36,11 @@ public static partial class Operations
         Script("GET", "/devices/{agent}", "list_device_scripts", "Freigegebene Skripte, die auf ein Gerät passen, mit ihren Eingaben", "Device", P.LibraryRun),
         Script("POST", "/run", "run_library_script", "Freigegebenes Skript sofort auf einem Gerät ausführen", "Run", P.LibraryRun).Json("values").Risky().Require("agent", "script")
             .About("values", "Werte der Eingaben als {\"name\":\"wert\"}. Was fehlt, kommt aus dem eigenen Feld oder der Vorgabe.").About("wait", "So viele Sekunden auf die Ausgabe warten, höchstens 45.").Hint(RunOutput),
+        Script("POST", "/run-many", "run_library_script_on_devices", "Freigegebenes Skript auf mehreren Geräten zugleich ausführen", "Many", P.LibraryRun).Risky().Require("agents", "script").Hide("check")
+            .About("agents", "Ids der Geräte, höchstens 1000.").About("values", "Werte der Eingaben als {\"name\":\"wert\"}, für alle Geräte gleich. Was fehlt, kommt aus dem eigenen Feld oder der Vorgabe.")
+            .Hint("Geräte, die offline sind oder nicht zum Skript passen, werden übersprungen und stehen mit dem Grund in der Antwort. Die Ergebnisse holt get_script_batch mit der Id aus „batch“."),
+        Script("GET", "/batches", "list_script_batches", "Starts auf mehreren Geräten, die neuesten zuerst", "Batches").About("take", "Höchstens so viele, bis 200. Vorgabe 50."),
+        Script("GET", "/batches/{id}", "get_script_batch", "Ergebnis je Gerät eines Starts auf mehreren Geräten", "Batch").About("wait", "So viele Sekunden warten, bis alle fertig sind, höchstens 45.").Hint("Die ganze Ausgabe eines Geräts holt get_script_output mit der Id aus „run“."),
         Script("GET", "/runs", "list_script_runs", "Läufe von Skripten ohne Job, die neuesten zuerst", "Runs").About("take", "Höchstens so viele, bis 500. Vorgabe 100."),
         Script("GET", "/runs/{id}", "get_script_output", "Ergebnis und Ausgabe eines Laufs", "Output").Optional("from").About("from", "Ausgabe ab diesem Zeichen, für lange Ausgaben.").About("wait", "So viele Sekunden warten, falls er noch läuft, höchstens 45."),
 

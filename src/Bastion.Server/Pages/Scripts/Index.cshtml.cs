@@ -20,7 +20,7 @@ namespace Bastion.Server.Pages.Scripts;
 /// Freigeben geht nur hier in der Oberfläche, nie über API oder MCP, siehe <see cref="ScriptLibrary"/>.
 /// </summary>
 [RequirePermission(Permissions.LibraryView)]
-public sealed partial class IndexModel(BastionDbContext db, UserAccess userAccess, ScriptLibrary library, ScriptIndex index, ScriptSources sources, ScriptLauncher launcher, RemoteGate gate, AgentConnectionTracker tracker, AuditLog audit, TimeProvider time) : PageModel
+public sealed partial class IndexModel(BastionDbContext db, UserAccess userAccess, ScriptLibrary library, ScriptIndex index, ScriptSources sources, ScriptLauncher launcher, ScriptBatches batches, RemoteGate gate, AgentConnectionTracker tracker, AuditLog audit, TimeProvider time) : PageModel
 {
     public static readonly IReadOnlyList<(string Key, string Label, string Icon)> Tabs =
     [

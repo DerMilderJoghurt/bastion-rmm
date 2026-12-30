@@ -3,6 +3,20 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.117.0] - 2026-12-30
+
+Agent-Version: 0.108.0 (unverändert).
+
+### Neu
+- **Skript selbst eingeben:** Im Fenster „Skript ausführen“ gibt es neben „Aus der Bibliothek“ jetzt „Selbst eingeben“. Du tippst ein Skript ein, fügst es ein oder ziehst eine Datei hinein und führst es sofort aus. Zur Wahl stehen PowerShell 5.1 und 7 (32 und 64 Bit), CMD und Bash, passend zum Betriebssystem. Die Sprache erkennt Bastion beim Einfügen.
+- **Skript auf mehreren Geräten:** Markiere Geräte in der Geräteliste und wähle „Ausführen“, „Skript ausführen“. Das geht mit Skripten aus der Bibliothek und mit selbst eingegebenen. Vor dem Start siehst du, wo es läuft. Geräte, die offline sind oder nicht passen, werden mit dem Grund übersprungen. Danach stehen Status und Ausgabe je Gerät im Fenster.
+- **Läufe auf mehreren Geräten** findest du später in der Bibliothek und im Fenster unter „Frühere Läufe“ wieder.
+- **In der Bibliothek speichern:** Ein selbst eingegebenes Skript lässt sich vor oder nach dem Lauf in die Bibliothek übernehmen.
+
+### Rechte und Schnittstellen
+- Selbst eingeben darf nur, wer am Gerät Skripte ausführen und zusätzlich die Shell benutzen darf. Jeder Lauf steht im Activity Feed, den Text sieht nur, wer selbst eines eingeben dürfte.
+- API und MCP: neu sind `run_library_script_on_devices`, `list_script_batches` und `get_script_batch`. Eigene Skripte laufen dort weiter nur über `run_script` im MCP-Server.
+
 ## [0.116.1] - 2026-12-30
 
 Agent-Version: 0.108.0 (unverändert).

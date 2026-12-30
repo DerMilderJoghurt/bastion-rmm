@@ -501,6 +501,7 @@ builder.Services.AddSingleton<Bastion.Server.Library.SnmpTemplates>();
 builder.Services.AddSingleton<Bastion.Server.Library.ScriptFlights>();
 builder.Services.AddSingleton<Bastion.Server.Library.ScriptChecks>();
 builder.Services.AddScoped<Bastion.Server.Library.ScriptLauncher>();
+builder.Services.AddScoped<Bastion.Server.Library.ScriptBatches>();
 builder.Services.AddScoped<Bastion.Server.Library.ScriptLibrary>();
 builder.Services.AddScoped<Bastion.Server.CustomFields.FieldImport>();
 builder.Services.AddMemoryCache();

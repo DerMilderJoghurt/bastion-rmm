@@ -17,12 +17,7 @@
         const l = el('label', 'lb-toggle', el('span', 'asg-switch small', i, el('span', 'asg-switch-track')), el('span', null, text, hint && el('small', 'muted block', hint))); l.input = i; return l;
     }
     /** Knöpfe nebeneinander, von denen einer gilt. */
-    function segment(options, value, change, label) {
-        const box = el('div', 'lb-seg'); box.setAttribute('role', 'radiogroup'); if (label) box.setAttribute('aria-label', label);
-        const draw = () => { for (const b of box.children) { const on = b.dataset.value === String(value); b.classList.toggle('on', on); b.setAttribute('aria-checked', on); } };
-        for (const [v, t] of options) { const b = el('button', null, t); b.type = 'button'; b.dataset.value = v; b.setAttribute('role', 'radio'); b.addEventListener('click', () => { value = v; draw(); change(v); }); box.append(b); }
-        draw(); box.set = v => { value = v; draw(); }; return box;
-    }
+    const { segment } = K;
     const categorySelect = (list, value) => { const s = select([['', 'Ohne Kategorie'], ...list.map(c => [c.id, c.name])], value ?? ''); s.dataset.search = ''; for (const o of [...s.options].slice(1)) o.translate = false; return s; };
     const card = (title, hint, on) => { const i = input('', { type: 'checkbox' }); i.checked = !!on; const l = el('label', 'ac-choice', i, el('span', null, el('strong', null, title), el('small', 'muted block', hint))); l.input = i; return l; };
     const numberField = (v, min, max) => { const i = input(v ?? '', { type: 'number' }); if (min != null) i.min = min; if (max != null) i.max = max; return i; };

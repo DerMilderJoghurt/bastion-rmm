@@ -312,7 +312,7 @@
         const run = $('[data-bulk-run]');
         run.classList.toggle('disabled', !n);
         if (!n) run.open = false;
-        run.querySelectorAll('[data-run]').forEach(b => b.disabled = !can[{ inventory: 'inventory', agentupdate: 'agentupdate', restart: 'restart', shutdown: 'shutdown', scan: 'scan', message: 'message', field: 'field', rdinstall: 'rustdesk', rdremove: 'rustdesk', workflow: 'workflow' }[b.dataset.run]]);
+        run.querySelectorAll('[data-run]').forEach(b => b.disabled = !can[{ inventory: 'inventory', agentupdate: 'agentupdate', restart: 'restart', shutdown: 'shutdown', scan: 'scan', message: 'message', field: 'field', rdinstall: 'rustdesk', rdremove: 'rustdesk', workflow: 'workflow', script: 'script' }[b.dataset.run]]);
     }
 
     function buildHead() {
@@ -477,6 +477,7 @@
         const op = b.dataset.run, n = selected.size;
         const chosen = rows.filter(r => selected.has(r.id));
         if (op === 'message') return window.bastionNotice(chosen);
+        if (op === 'script') return window.bastionScripts.runMany(chosen.map(r => ({ id: r.id, name: r.name, net: !!r.net })));
         if (op === 'workflow') return window.bastionWorkflows.start({ devices: chosen.map(r => ({ id: r.id, name: r.name })) });
         if (op === 'field') { if (await window.bastionFieldBulk(chosen.map(r => ({ id: r.id, name: r.name })))) await refresh(true); return; }
         if (op === 'restart' || op === 'shutdown') return power(op, chosen);
