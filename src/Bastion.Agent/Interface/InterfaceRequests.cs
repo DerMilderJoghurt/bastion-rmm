@@ -210,6 +210,82 @@ public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryC
         }
     }
 
+    // ---------- Übersicht (ab 0.108.0) ----------
+
+    /// <summary>Ab dieser Version zeigt Bastion Connect die Übersicht.</summary>
+    private static readonly Version HomeVersion = new(1, 24, 0);
+    private readonly SemaphoreSlim _homeGate = new(1, 1);
+    private readonly Dictionary<string, (DateTimeOffset At, WindowHomeDto Home)> _homes = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Ampel, Hinweise, Links und was hier erlaubt ist. Das weiß nur der Server, ohne Verbindung gilt der letzte Stand.</summary>
+    public async Task<InterfaceHome> HomeAsync(InterfaceCaller caller, CancellationToken ct)
+    {
+        if (!Shows(InterfaceSections.Home)) return new(false, Error: "denied");
+        await _homeGate.WaitAsync(ct);
+        try
+        {
+            var known = _homes.TryGetValue(caller.Account, out var last);
+            if (known && DateTimeOffset.UtcNow - last.At < TimeSpan.FromSeconds(5)) return Answer(last.Home);
+            if (ownComputer.Server is { State: HubConnectionState.Connected } server)
+            {
+                try
+                {
+                    if (await server.InvokeAsync<WindowHomeDto?>(nameof(IAgentHubServer.WindowHome), caller.Account, ct) is not { } home) return new(false, Error: "denied");
+                    _homes[caller.Account] = (DateTimeOffset.UtcNow, home);
+                    if (!home.Quiet && QuietTimes.Until(caller.Account) is not null) QuietTimes.Set(caller.Account, 0);
+                    return Answer(home);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested) { logger.LogWarning("Übersicht: Der Server antwortet nicht: {Message}", ex.Message); }
+            }
+            return known ? Answer(last.Home) with { Error = "offline" } : new(false, Error: "offline");
+        }
+        finally { _homeGate.Release(); }
+
+        InterfaceHome Answer(WindowHomeDto home) => new(true, home, home.Quiet ? QuietTimes.Until(caller.Account) : null);
+    }
+
+    /// <summary>Die Nachricht steht schon im Chat, der Server hängt den Stand des Geräts an.</summary>
+    public Task<InterfaceResult> ReportProblemAsync(InterfaceCaller caller, CancellationToken ct) => TellHomeAsync(nameof(IAgentHubServer.WindowReport), "Problem gemeldet", caller, ct);
+
+    public Task<InterfaceResult> PlanRestartAsync(InterfaceRequest request, InterfaceCaller caller, CancellationToken ct)
+    {
+        DateTimeOffset? at = null;
+        if (!string.IsNullOrEmpty(request.Id))
+        {
+            if (!DateTimeOffset.TryParse(request.Id, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var when)) return Task.FromResult(new InterfaceResult(false, "denied"));
+            at = when.ToUniversalTime();
+        }
+        return TellHomeAsync(nameof(IAgentHubServer.WindowRestart), at is null ? "Neustart abgesagt" : "Neustart geplant", caller, ct, at);
+    }
+
+    private async Task<InterfaceResult> TellHomeAsync(string method, string what, InterfaceCaller caller, CancellationToken ct, params object?[] more)
+    {
+        if (!Shows(InterfaceSections.Home)) return new(false, "denied");
+        if (ownComputer.Server is not { State: HubConnectionState.Connected } server) return new(false, "offline");
+        try
+        {
+            var problem = await server.InvokeCoreAsync<string?>(method, [caller.Account, .. more], ct);
+            logger.LogInformation("Übersicht: {Account}, {What}: {Result}", caller.Account, what, problem ?? "angenommen");
+            await _homeGate.WaitAsync(ct);
+            try { _homes.Remove(caller.Account); } finally { _homeGate.Release(); }
+            return new(problem is null, problem);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger.LogWarning("Übersicht: {What} ging nicht: {Message}", what, ex.Message);
+            return new(false, "offline");
+        }
+    }
+
+    /// <summary>„Bitte nicht stören“ für diesen Benutzer. Es endet immer von selbst.</summary>
+    public async Task<InterfaceResult> QuietAsync(InterfaceRequest request, InterfaceCaller caller, CancellationToken ct)
+    {
+        if (!int.TryParse(request.Id, out var minutes) || minutes != 0 && !QuietTimes.Choices.Contains(minutes) || (await HomeAsync(caller, ct)).Home is not { Quiet: true }) return new(false, "denied");
+        QuietTimes.Set(caller.Account, minutes);
+        logger.LogInformation("Bitte nicht stören: {Account}, {Minutes} Minuten", caller.Account, minutes);
+        return new(true);
+    }
+
     private static long Number(string? id) => long.TryParse(id, out var n) && n > 0 ? n : 0;
 
     public Task<InterfaceResult> SendChatAsync(InterfaceRequest request, InterfaceCaller caller, CancellationToken ct) => chat.SendAsync(caller, request.Id, request.Text, Enabled, ct);
@@ -245,7 +321,7 @@ public sealed class InterfaceRequests(IOptions<AgentOptions> options, InventoryC
         var config = Config!;
         var shared = DeviceHealth.TerminalServer() == true;
         var sections = config.Sections.Where(s => s != InterfaceSections.Kiosk || OwnComputer.IsAtLeast(AgentToolPaths.CurrentVersion("connect"), KioskVersion))
-            .Where(s => s != InterfaceSections.Actions || OwnComputer.IsAtLeast(AgentToolPaths.CurrentVersion("connect"), ActionsVersion)).Where(s => s != InterfaceSections.Vpn
+            .Where(s => s != InterfaceSections.Home || OwnComputer.IsAtLeast(AgentToolPaths.CurrentVersion("connect"), HomeVersion)).Where(s => s != InterfaceSections.Actions || OwnComputer.IsAtLeast(AgentToolPaths.CurrentVersion("connect"), ActionsVersion)).Where(s => s != InterfaceSections.Vpn
             || !shared && ownComputer.Load().Any(l => string.Equals(l.Account, caller.Account, StringComparison.OrdinalIgnoreCase))).ToList();
         if (chat.Shows(caller.Account, window: true) && OwnComputer.IsAtLeast(AgentToolPaths.CurrentVersion("connect"), ChatWindowService.ProgramVersion)) sections.Add(InterfaceSections.Chat);
         var u = updates.Peek();

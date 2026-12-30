@@ -58,6 +58,7 @@ public sealed class TagsModel(BastionDbContext db, TagStore store, AssignmentAct
             await audit.WriteAsync("tag.rename", $"Tag „{name}“", $"{old} → {name}", ct);
         }
         var painted = await store.ColorAsync(name, color, ct);
+        if (old.Length == 0) await db.Tags.Where(t => t.Key == TagEntity.KeyOf(name)).ExecuteUpdateAsync(s => s.SetProperty(t => t.Shared, true), ct);
         if (old.Length == 0) await audit.WriteAsync("tag.create", $"Tag „{name}“", color.Length == 0 ? "" : TagEndpoints.ColorName(color), ct);
         else if (painted) await audit.WriteAsync("tag.color", $"Tag „{name}“", color.Length == 0 ? "ohne Farbe" : TagEndpoints.ColorName(color), ct);
         var (done, denied) = await AssignAsync(name, string.IsNullOrEmpty(req.Mode) ? "here" : req.Mode, req.Targets ?? [], ct);

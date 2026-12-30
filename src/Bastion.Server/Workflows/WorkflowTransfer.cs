@@ -32,7 +32,7 @@ public static class WorkflowTransfer
             {
                 if (with.GetValueOrDefault(f.Key) is not { Length: > 0 } value) continue;
                 if (f.Type == "secret") { gone.Add($"{kind!.Label}: {f.Label}"); with.Remove(f.Key); }
-                else if (f.Type == "values") with[f.Key] = Values(value, share, gone);
+                else if (f.Type == "values") with[f.Key] = Values(value, share, gone, kind!.Ready);
                 else if (References.Contains(f.Type))
                 {
                     if (share && f.Type is "site" or "user" or "role" or "controller") { gone.Add($"{kind!.Label}: {f.Label}"); with.Remove(f.Key); }
@@ -40,7 +40,7 @@ public static class WorkflowTransfer
                 }
                 else if (share && kind!.Key == WorkflowCatalog.Web && f.Key == "url") { gone.Add("Webadresse"); with[f.Key] = "https://beispiel.example/" + PortableNames.Blank; }
                 else if (share && kind!.Key == WorkflowCatalog.Any && f.Key == "args") { gone.Add($"{kind.Label}: {f.Label}"); with.Remove(f.Key); }
-                else if (share && f.Type == "package" && value.StartsWith("own:", StringComparison.Ordinal)) { gone.Add($"{kind!.Label}: {f.Label}"); with.Remove(f.Key); }
+                else if (share && f.Type == "package" && (value.StartsWith("own:", StringComparison.Ordinal) || Packages.SoftwareSets.Is(value))) { gone.Add($"{kind!.Label}: {f.Label}"); with.Remove(f.Key); }
             }
         }
         foreach (var t in d.Triggers) Fields(WorkflowCatalog.TriggerOf(t.Kind), t.With);
@@ -56,11 +56,16 @@ public static class WorkflowTransfer
     }
 
     /// <summary>Kennwörter und beim Teilen auch feste Werte in den Eingaben eines Skripts.</summary>
-    internal static string Values(string json, bool share, List<string> gone)
+    internal static string Values(string json, bool share, List<string> gone, Blocks.DeviceBlock? block = null)
     {
         var values = Library.ScriptIndex.Parse(json);
         foreach (var (key, v) in values.ToList())
+        {
+            // Schalter und Auswahl einer fertigen Aktion verraten nichts, Freitext und Dateien schon.
+            if (block?.Script.Definition!.Inputs.FirstOrDefault(i => i.Name.Equals(key, StringComparison.OrdinalIgnoreCase)) is { Type: Library.ScriptTypes.Bool or Library.ScriptTypes.Choice or Library.ScriptTypes.Number }) continue;
+            if (block is not null && key.Equals("dateien", StringComparison.OrdinalIgnoreCase)) { gone.Add($"{block.Label}: {key}"); values.Remove(key); continue; }
             if (Library.ScriptVault.Sealed(v.Value) || v.Mode == Library.ScriptValue.Field || share && v.Value.Length > 0 && !v.Value.StartsWith('{')) { gone.Add($"Skript, Eingabe „{key}“"); values.Remove(key); }
+        }
         return values.Count == 0 ? "{}" : Library.ScriptIndex.Write(values);
     }
 

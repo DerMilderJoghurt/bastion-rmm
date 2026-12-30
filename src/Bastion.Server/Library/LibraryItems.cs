@@ -18,4 +18,8 @@ public sealed record SourceFile([property: AsIs] string Path, string Hash, long 
 }
 
 /// <summary>Angaben zu einem Skript der Community, so wie sie in deren Verzeichnis stehen. Geprüft hat sie niemand.</summary>
-public sealed record SourceMeta(Guid Key, [property: AsIs] string Name, [property: AsIs] string Description, [property: AsIs] string Author, string Category, string Language, bool Checks, bool Jobs, IReadOnlyList<string>? Os, string? Created, string? Changed);
+public sealed record SourceMeta(Guid Key, [property: AsIs] string Name, [property: AsIs] string Description, [property: AsIs] string Author, string Category, string Language, bool Checks, bool Jobs, IReadOnlyList<string>? Os, string? Created, string? Changed)
+{
+    /// <summary>Fehlt in älteren Dateien, dann gilt <see cref="Jobs"/>.</summary>
+    public bool? Workflows { get; init; }
+}

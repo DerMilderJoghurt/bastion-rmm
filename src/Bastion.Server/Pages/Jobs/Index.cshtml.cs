@@ -17,7 +17,7 @@ namespace Bastion.Server.Pages.Jobs;
 /// Jeder sieht nur Jobs, die mindestens eins seiner Geräte treffen, und darin nur diese Geräte. Was ein Job tut, braucht zusätzlich das Recht dafür, sonst käme man über einen Job an Befehle.
 /// </summary>
 [RequirePermission(Permissions.JobsView)]
-public sealed partial class IndexModel(BastionDbContext db, UserAccess userAccess, JobService service, JobSettings settings, RebootRules reboots, AgentConnectionTracker tracker, ScheduleZones zones, AuditLog audit, Library.ScriptIndex scripts, TimeProvider time) : PageModel
+public sealed partial class IndexModel(BastionDbContext db, UserAccess userAccess, JobService service, JobSettings settings, RebootRules reboots, AgentConnectionTracker tracker, ScheduleZones zones, AuditLog audit, Library.ScriptIndex scripts, Updates.ExtensionCatalog extensions, TimeProvider time) : PageModel
 {
     public const int MaxRuns = 5000, MaxDays = 365;
     public static readonly IReadOnlyList<(string Key, string Label, string Icon)> Tabs =
@@ -84,14 +84,16 @@ public sealed partial class IndexModel(BastionDbContext db, UserAccess userAcces
 
     // ---------- Läufe ----------
 
-    /// <summary>Ein Lauf ohne seine Ausgaben, die können groß sein.</summary>
-    private sealed record RunLine(Guid Id, Guid Job, Guid Device, string State, string Occasion, string By, DateTimeOffset Slot, DateTimeOffset Until, DateTimeOffset Created, DateTimeOffset? Started, DateTimeOffset? Finished, bool Late, string Message, int? Code, DateTimeOffset? Acked, string? AckedBy, string? AckNote)
+    /// <summary>Ein Lauf ohne seine Ausgaben, die können groß sein. <c>Output</c> und <c>Errors</c> sind nur der Anfang für die Spalte „Ausgabe“.</summary>
+    private sealed record RunLine(Guid Id, Guid Job, Guid Device, string State, string Occasion, string By, DateTimeOffset Slot, DateTimeOffset Until, DateTimeOffset Created, DateTimeOffset? Started, DateTimeOffset? Finished, bool Late, string Message, int? Code, DateTimeOffset? Acked, string? AckedBy, string? AckNote, string Output, string Errors)
     {
         public bool Open => State is JobRunEntity.Waiting or JobRunEntity.Running;
         /// <summary>Ein Fehler, um den sich noch niemand gekümmert hat.</summary>
         public bool Failed => State == JobRunEntity.Failed && Acked is null;
     }
-    private static readonly System.Linq.Expressions.Expression<Func<JobRunEntity, RunLine>> Line = r => new(r.Id, r.JobId, r.AgentId, r.State, r.Occasion, r.By, r.SlotUtc, r.UntilUtc, r.CreatedUtc, r.StartedUtc, r.FinishedUtc, r.Late, r.Message, r.Code, r.AckUtc, r.AckBy, r.AckNote);
+    private static readonly System.Linq.Expressions.Expression<Func<JobRunEntity, RunLine>> Line = r => new(r.Id, r.JobId, r.AgentId, r.State, r.Occasion, r.By, r.SlotUtc, r.UntilUtc, r.CreatedUtc, r.StartedUtc, r.FinishedUtc, r.Late, r.Message, r.Code, r.AckUtc, r.AckBy, r.AckNote, r.Output.Length > Peek ? r.Output.Substring(0, Peek) : r.Output, r.Errors.Length > Peek ? r.Errors.Substring(0, Peek) : r.Errors);
+    private const int Peek = 300;
+    private static string FirstLine(RunLine r) => (r.Output + "\n" + r.Errors).Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(l => l is not ("{" or "[")) is { } line ? line.Length > 160 ? line[..160] + "…" : line : "";
 
     /// <summary>Der letzte Lauf je Job und Gerät.</summary>
     private async Task<Dictionary<(Guid Job, Guid Device), RunLine>> LastAsync(Guid? job, Guid? device, CancellationToken ct)
@@ -188,7 +190,9 @@ public sealed partial class IndexModel(BastionDbContext db, UserAccess userAcces
             boot = j.AtBoot ? $"Ja, {JobSettings.DelayText(j.BootDelay ?? settings.BootDelay)} nach dem Start" : "Nein",
             catchUp = j.Schedule is JobPlan.None or JobPlan.Device ? "" : j.CatchUp == 0 ? "Werden nicht nachgeholt" : $"Werden bis zu {JobPlan.Span(j.CatchUp)} lang nachgeholt",
             hits = devices.Count, unfit = v.Book.Unfit.GetValueOrDefault(id),
+            holidays = j.Holidays.Length > 0 ? JobRules.Label(JobHolidays.Modes, j.Holidays) : "", secure = j.Secure.Length > 0 ? JobRules.Label(JobRules.Secures, j.Secure) : "", waves = JobWaves.Of(j)?.Text ?? "",
             alarm = j.Alarm switch { JobRules.Critical => "Alarm als kritisch", JobRules.Warning => "Alarm als Warnung", _ => "Kein Alarm" } + (j.RetryMinutes > 0 ? $", neuer Versuch nach {JobPlan.Span(j.RetryMinutes)}" : ""),
+            warnAlarm = j.WarnAlarm switch { JobRules.Critical => "Alarm als kritisch", JobRules.Warning => "Alarm als Warnung", _ => "Kein Alarm" },
             created = Ms(j.CreatedUtc), createdBy = new Raw(j.CreatedBy), updated = Ms(j.UpdatedUtc), updatedBy = new Raw(j.UpdatedBy), cancelled = Ms(j.CancelledUtc), cancelledBy = j.CancelledBy is { } who ? new Raw(who) : null,
             notice = next.State == "missed" ? new { title = "Der geplante Zeitpunkt ist vorbei, der Job ist aber nie gelaufen.", text = "Entweder war kein passendes Gerät erreichbar, oder Bastion lief zu der Zeit nicht. Wähl einen neuen Zeitpunkt oder führ den Job von Hand aus.", action = "Neuen Zeitpunkt wählen" }
                 : next.State == "empty" && Gone(j) ? new { title = "Seine Geräte gibt es nicht mehr", text = "Der Job läuft nirgends mehr. Gib ihm ein anderes Gerät oder lösche ihn.", action = "Bearbeiten" }
@@ -208,7 +212,7 @@ public sealed partial class IndexModel(BastionDbContext db, UserAccess userAcces
         return new
         {
             r.Id, job = r.Job, jobName = new Raw(job?.Name ?? ""), kind = job?.Kind, kindText = job is null ? "" : JobRules.KindText(job), device = r.Device, deviceName = new Raw(device?.Name ?? ""), customer = new Raw(device?.CustomerName ?? ""), customerId = device?.Customer, site = new Raw(device?.SiteName ?? ""),
-            zone = new Raw(device?.Zone.Id ?? ""), r.State, stateText = r.State == JobRunEntity.Waiting && service.Held(r.Id) ? "Wartet auf anderen Job" : StateText(r.State), stateName = StateText(r.State), r.Occasion, occasionText = JobRules.Label(JobRules.Occasions, r.Occasion), by = new Raw(r.By), slot = Ms(r.Slot), started = Ms(r.Started), finished = Ms(r.Finished), r.Late, message = Words(r, now), r.Code,
+            zone = new Raw(device?.Zone.Id ?? ""), r.State, stateText = r.State == JobRunEntity.Waiting && service.Held(r.Id) ? "Wartet auf anderen Job" : StateText(r.State), stateName = StateText(r.State), r.Occasion, occasionText = JobRules.Label(JobRules.Occasions, r.Occasion), by = new Raw(r.By), slot = Ms(r.Slot), started = Ms(r.Started), finished = Ms(r.Finished), r.Late, message = Words(r, now), output = new Raw(FirstLine(r)), r.Code, exit = r.Code is { } exit && job is not null && (job.Kind == JobKinds.Cmd || JobKinds.IsScript(job.Kind)) ? new Raw(InstallCauses.Show(exit)) : null,
             acked = r.Acked is null ? null : new { at = Ms(r.Acked), by = new Raw(r.AckedBy ?? ""), note = new Raw(r.AckNote ?? "") },
             run = job is not null && device is not null && v.Runs(job, device), ack = device is not null && r.State is JobRunEntity.Failed or JobRunEntity.Warning && r.Acked is null && v.Access.Has(Permissions.JobsRunConfirm, device!.Customer),
         };
@@ -246,10 +250,14 @@ public sealed partial class IndexModel(BastionDbContext db, UserAccess userAcces
         return new JsonResult(new
         {
             ok = true, run = Shown(v, Line.Compile()(run), time.GetUtcNow()), seconds = run is { StartedUtc: { } from, FinishedUtc: { } to } ? (int?)(int)(to - from).TotalSeconds : null, code = run.Code is { } c ? new Raw(InstallCauses.Show(c)) : null, cause = cause?.Text, hint = cause?.Advice,
-            output = new Raw(run.Output), errors = new Raw(run.Errors), log = new Raw(run.Log), alarm = alarm is null ? null : new { alarm.Level, since = Ms(alarm.StartedUtc) }, older, cancel = run.Open && v.Access.Has(Permissions.JobsRunCancel, f.Device.Customer),
+            rows = Finished(f.Job, run)?.Select(r => new { name = new Raw(r.Name), r.State, r.Text }), output = new Raw(Finished(f.Job, run) is null ? run.Output : Library.ScriptResults.Split(run.Output).Text), errors = new Raw(run.Errors), log = new Raw(run.Log), alarm = alarm is null ? null : new { alarm.Level, since = Ms(alarm.StartedUtc) }, older, cancel = run.Open && v.Access.Has(Permissions.JobsRunCancel, f.Device.Customer),
             enabled = f.Job.Enabled, manage = v.Manages(f.Job), devices = v.Of(f.Job).Count,
         });
     }
+
+    /// <summary>Was eine fertige Aktion im Einzelnen getan hat, sonst null.</summary>
+    private static List<Bastion.Server.Baselines.BaselineService.Row>? Finished(JobEntity job, JobRunEntity run)
+        => job.Kind == JobKinds.Block && Bastion.Server.Baselines.BaselineService.Rows(Library.ScriptResults.DataOf(Library.ScriptResults.Split(run.Output).Root)) is { Count: > 0 } rows ? rows : null;
 
     /// <summary>Alles zu einem Lauf als Textdatei.</summary>
     public async Task<IActionResult> OnGetRunTextAsync(Guid id, CancellationToken ct)
@@ -269,7 +277,7 @@ public sealed partial class IndexModel(BastionDbContext db, UserAccess userAcces
         Say("Begonnen", At(run.StartedUtc));
         Say("Abgeschlossen", At(run.FinishedUtc));
         Say("Auslöser", Texts.Say(JobRules.Label(JobRules.Occasions, run.Occasion)) + (run.By.Length > 0 ? $", {run.By}" : ""));
-        Say("Fehlercode", run.Code is { } code ? InstallCauses.Show(code) : null);
+        Say(f.Job is { } j && (j.Kind == JobKinds.Cmd || JobKinds.IsScript(j.Kind)) ? "Exit-Code" : "Fehlercode", run.Code is { } code ? InstallCauses.Show(code) : null);
         if (run.AckUtc is { } acked) Say("Erledigt", $"{At(acked)}, {run.AckBy}{(run.AckNote is { } note ? $": {note}" : "")}");
         Block("Meldung", Texts.Say(run.Message));
         if (JobCauses.Of(f.Job, run) is { } cause) { Block("Ursache", Texts.Say(cause.Text)); Block("Was hilft", Texts.Say(cause.Advice ?? "")); }
@@ -290,14 +298,16 @@ public sealed partial class IndexModel(BastionDbContext db, UserAccess userAcces
         var d = v.Book.Devices.GetValueOrDefault(device) ?? (await JobBook.DevicesAsync(db, zones, db.Agents.Where(a => a.Id == device), ct)).GetValueOrDefault(device);
         if (d is null || !v.Sees(d)) return Answer(false, "Dieses Gerät gibt es nicht mehr.");
         var (last, now) = (await LastAsync(null, device, ct), time.GetUtcNow());
+        // „Einmal je Gerät“ bleibt erledigt, auch wenn der Lauf aus dem Verlauf gelöscht ist.
+        var gone = (await JobService.Everything(db).Where(r => r.AgentId == device && r.Removed && r.Occasion == JobRunEntity.ByDevice).Select(r => r.JobId).ToListAsync(ct)).ToHashSet();
         return new JsonResult(new
         {
-            ok = true, zone = new Raw(d.Zone.Id), create = v.Access.Has(Permissions.JobsManageEdit, d.Customer),
+            ok = true, zone = new Raw(d.Zone.Id), create = v.Access.Has(Permissions.JobsManageEdit, d.Customer), forget = v.Access.Has(Permissions.JobsManageHistory, d.Customer),
             rows = v.Book.For(device).Concat(v.Book.Jobs.Values.Where(j => JobRules.OnlyOne(j) && j.Devices[0] == device)).DistinctBy(j => j.Id).OrderBy(j => j.Name, StringComparer.CurrentCultureIgnoreCase).Select(j => new
             {
                 j.Id, name = new Raw(j.Name), j.Kind, kindText = JobRules.KindText(j), what = JobRules.What(j), plan = JobPlan.Text(j), repeating = JobPlan.Repeating(j), j.Enabled, cancelled = Ms(j.CancelledUtc), own = JobRules.OnlyOne(j),
                 via = v.Book.Of(j.Id).GetValueOrDefault(device)?.Select(s => new { name = new Raw(v.Access.HasAny(Permissions.AssignmentsView) ? s.Name : ""), href = v.Access.HasAny(Permissions.AssignmentsView) ? s.Href : null }),
-                next = NextOf(j, [d], last.TryGetValue((j.Id, device), out var r) && Ran([r])), last = r is null ? null : Shown(v, r, now), manage = v.Manages(j), run = v.Runs(j, d),
+                next = NextOf(j, [d], last.TryGetValue((j.Id, device), out var r) && Ran([r]) || gone.Contains(j.Id)), last = r is null ? null : Shown(v, r, now), manage = v.Manages(j), run = v.Runs(j, d),
             }),
         });
     }

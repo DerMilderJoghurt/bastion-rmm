@@ -35,5 +35,5 @@ public static partial class Operations
         Route("DELETE", "/chats/{id}", "delete_chat", TagChat, "Chat samt Bildern und Dateien löschen, in Bastion und am Gerät", "/api/chat/{id:guid}/delete").Needs(P.ChatDelete),
     ];
 
-    private const string NoticeHint = "„timeout“ in Sekunden, 0 = bis jemand sie schließt. Mit „reply“ kann der Benutzer antworten. „later“ stellt sie zu, sobald das Gerät wieder da ist.";
+    private const string NoticeHint = "„timeout“ in Sekunden, 0 = bis jemand sie schließt. Mit „reply“ kann der Benutzer antworten. „later“ stellt sie zu, sobald das Gerät wieder da ist. „urgent“ zeigt sie auch, wenn der Benutzer „Bitte nicht stören“ gewählt hat (ab Agent 0.108.0).";
 }

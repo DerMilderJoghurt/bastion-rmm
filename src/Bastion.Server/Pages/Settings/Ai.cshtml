@@ -1,0 +1,91 @@
+@page "/settings/ai"
+@model Bastion.Server.Pages.Settings.AiModel
+@using Bastion.Server.Ai
+@using Bastion.Server.Users
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "KI-Chat";
+    var v = Model.Store.Current;
+    var dates = System.Globalization.CultureInfo.GetCultureInfo(Texts.Current.Language.Code == "de" ? "de-DE" : "en-GB");
+    static string Whole(decimal value) => ((long)value).ToString(System.Globalization.CultureInfo.InvariantCulture);
+    Microsoft.AspNetCore.Html.IHtmlContent Euro(decimal value) => Data(value.ToString("N2", dates) + " €");
+    Microsoft.AspNetCore.Html.IHtmlContent Number(long value) => Data(value.ToString("N0", dates));
+}
+@if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
+@if (Model.Failed is not null) { <div class="notice warn-box" data-toast="error">@Model.Failed</div> }
+<div class="page-head set-head"><div><h1>KI-Chat</h1><p>Fragen stellen und Änderungen vorschlagen lassen, mit dem Modell deiner Wahl.</p></div>
+    <div class="head-actions"><button type="button" class="button" data-need="@Permissions.SettingsAi" data-ai-new disabled="@Model.Demo">Anbieter hinzufügen</button></div></div>
+
+<section class="card">
+    @if (Model.Store.All.Count == 0) { <p class="empty">Noch kein Anbieter. Mit Ollama oder LM Studio bleibt alles in deinem Netz, die anderen antworten aus der Cloud.</p> }
+    else
+    {
+        <div class="table-scroll"><table class="devices dev-table" data-cols="ai-providers">
+            <thead><tr><th>Name</th><th>Daten gehen an</th><th>Modelle</th><th>Aktiv</th><th data-filter="off"></th></tr></thead>
+            <tbody>@foreach (var p in Model.Store.All)
+            {
+                var c = AiStore.Read(p);
+                <tr>
+                    <td><a href="/settings/ai/@p.Id">@Data(p.Name)</a><br /><span class="muted fine">@AiTemplate.Of(p.Template).Name</span></td>
+                    <td>@if (c.Local) { <span class="badge ok">Eigenes Netz</span> } else { @Data(Uri.TryCreate(c.Address, UriKind.Absolute, out var u) ? u.Host : c.Address) }</td>
+                    <td data-value="@c.Models.Count">@Data(string.Join(", ", c.Models.Take(3)))@if (c.Models.Count > 3) { <span class="muted"> +@(c.Models.Count - 3)</span> }</td>
+                    <td><span class="badge @(p.Enabled ? "ok" : "outline")">@(p.Enabled ? "Ein" : "Aus")</span></td>
+                    <td class="row-actions sso-actions">
+                        <form method="post" asp-page-handler="Switch" data-no-draft><input type="hidden" name="id" value="@p.Id" /><input type="hidden" name="on" value="@(p.Enabled ? "false" : "true")" /><button type="submit" class="icon-button" disabled="@Model.Demo" aria-label="@(p.Enabled ? "Ausschalten" : "Einschalten")" data-tip="@(p.Enabled ? "Ausschalten" : "Einschalten")"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.5 6.5a8 8 0 1 0 11 0" /></svg></button></form>
+                        <form method="post" asp-page-handler="Delete" data-no-draft data-ask="Anbieter löschen? Unterhaltungen bleiben, gehen aber erst mit einem anderen Modell weiter."><input type="hidden" name="id" value="@p.Id" /><button type="submit" class="icon-button danger" disabled="@Model.Demo" aria-label="Löschen" data-tip="Löschen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg></button></form>
+                    </td>
+                </tr>
+            }</tbody></table></div>
+    }
+</section>
+
+<form method="post" class="set-form" data-draft="ki-chat">
+    <section class="card set-sec">
+        <header><div><h2>Benutzung</h2><span class="explain"><p>Die KI sieht und plant nur, was der Benutzer selbst darf. Lesen darf sie sofort. Jede Änderung zeigt Bastion erst als Plan, und ausgeführt wird sie nur, wenn der Benutzer den Knopf darunter drückt. Das lässt sich unten bei „Rückfragen“ ändern.</p>
+            <p>Gespeicherte Kennwörter und BitLocker-Schlüssel bekommt sie nie. Alles andere, wonach sie sucht, geht an den Anbieter: Namen von Kunden und Geräten, Inventar, Protokolle und Ausgaben von Befehlen.</p></span>
+            <p>Wer das Recht „Mit der KI chatten“ hat, findet ihn links im Menü.</p></div></header>
+        <label class="ui-switch"><span><strong>KI-Chat einschalten</strong><span class="muted fine">Bei Anbietern in der Cloud verlassen Daten deiner Kunden dein Netz. Klär vorher, ob du das darfst</span></span>
+            <span class="asg-switch"><input type="checkbox" role="switch" name="enabled" value="true" checked="@v.Enabled" data-standard="0" /><span class="asg-switch-track"></span></span></label>
+        <label class="ui-switch"><span><strong>Internetsuche</strong><span class="muted fine">Die KI schlägt Fehlercodes und Updates im Internet nach. Suchbegriffe gehen dabei nach draußen. Das können nur die Anbieter Claude und OpenAI, und sie berechnen es extra</span></span>
+            <span class="asg-switch"><input type="checkbox" role="switch" name="web" value="true" checked="@v.Web" data-standard="0" /><span class="asg-switch-track"></span></span></label>
+        <label class="limit-row"><span><strong>Fragen je Benutzer und Tag</strong><span class="muted fine">0 = ohne Grenze. Schützt vor hohen Kosten</span></span><input type="number" name="daily" min="0" max="100000" value="@v.Daily" data-standard="200" required /></label>
+        <label class="limit-row"><span><strong>Unterhaltungen aufbewahren</strong><span class="muted fine">Tage nach der letzten Nachricht, dann kommen sie in den Papierkorb. Angepinnte bleiben</span></span><input type="number" name="days" min="1" max="3650" value="@v.Days" data-standard="30" required /></label>
+        <label class="limit-row"><span><strong>Papierkorb</strong><span class="muted fine">Tage, bis ein gelöschter Chat samt seinen Dateien endgültig weg ist</span></span><input type="number" name="trashDays" min="1" max="3650" value="@v.TrashDays" data-standard="30" required /></label>
+        <label class="limit-row"><span><strong>Grenze je Benutzer im Monat</strong><span class="muted fine">In Euro, 0 = ohne Grenze. Gerechnet wird mit den Preisen, die beim Anbieter eingetragen sind</span></span><input type="number" name="monthlyUser" min="0" max="1000000" value="@Whole(v.MonthlyUser)" data-standard="0" required /></label>
+        <label class="limit-row"><span><strong>Grenze für alle zusammen im Monat</strong><span class="muted fine">In Euro, 0 = ohne Grenze</span></span><input type="number" name="monthlyAll" min="0" max="1000000" value="@Whole(v.MonthlyAll)" data-standard="0" required /></label>
+        @if (Model.Unpriced.Count > 0 && (v.MonthlyUser > 0 || v.MonthlyAll > 0)) { <p class="notice warn-box">Ohne Preis zählen diese Modelle bei den Grenzen in Euro nicht mit: @Data(string.Join(", ", Model.Unpriced.Take(8)))</p> }
+    </section>
+</form>
+
+<form method="post" asp-page-handler="Direct" class="set-form" data-ai-direct data-no-draft data-no-dirty>
+    <section class="card set-sec">
+        <header><div><h2>Rückfragen</h2></div></header>
+        <label class="ui-switch"><span><strong>Änderungen ohne Rückfrage</strong><span class="muted fine">Aus: Jede Änderung zeigt Bastion erst als Plan, und der Benutzer gibt sie frei. An: Die KI führt sofort aus, was man von ihr verlangt, auch Löschen, Skripte und Eingriffe auf Geräten</span></span>
+            <span class="asg-switch"><input type="checkbox" role="switch" name="on" value="true" checked="@v.Direct" disabled="@Model.Demo" /><span class="asg-switch-track"></span></span></label>
+        @if (v.Direct) { <p class="notice warn-box">Ein Modell kann sich irren oder etwas falsch verstehen, und dann ist es schon passiert. Die Rechte des Benutzers gelten weiter, und jede Änderung steht im Chat und im Activity Feed.</p> }
+    </section>
+</form>
+
+<section class="card">
+    <header class="ai-usage-head"><div><h2>Verbrauch</h2><p class="muted fine">@(Model.Month == Model.Now ? "Dieser Monat" : "Monat") @Data(Model.Month.ToString("MM/yyyy", System.Globalization.CultureInfo.InvariantCulture)) · @Euro(Model.Usage.Sum(u => u.Cost)) · @Number(Model.Usage.Sum(u => u.Tokens)) Tokens</p></div>
+        <div class="head-actions"><a class="button secondary small" href="/settings/ai?month=@Model.Month.AddMonths(-1).ToString("yyyy-MM")#usage">Vormonat</a>@if (Model.Month < Model.Now) { <a class="button secondary small" href="/settings/ai?month=@Model.Month.AddMonths(1).ToString("yyyy-MM")#usage">Folgemonat</a> }</div></header>
+    @if (Model.Usage.Count == 0) { <p class="empty" id="usage">In diesem Monat hat noch niemand etwas gefragt.</p> }
+    else
+    {
+        <div class="table-scroll" id="usage"><table class="devices dev-table" data-cols="ai-usage">
+            <thead><tr><th>Benutzer</th><th>Modell</th><th class="num">Fragen</th><th class="num">Hinein</th><th class="num">Heraus</th><th class="num">Kosten</th></tr></thead>
+            <tbody>@foreach (var u in Model.Usage)
+            {
+                <tr><td>@Data(u.User)</td><td>@Data(u.Model)<br /><span class="muted fine">@Data(u.Provider)</span></td><td class="num" data-value="@u.Questions">@Number(u.Questions)</td><td class="num" data-value="@u.Input">@Number(u.Input)</td><td class="num" data-value="@u.Output">@Number(u.Output)</td>
+                    <td class="num" data-value="@u.Cost.ToString(System.Globalization.CultureInfo.InvariantCulture)">@if (u.Unpriced > 0 && u.Cost == 0) { <span class="muted" data-tip="Trag beim Anbieter einen Preis für dieses Modell ein">Kein Preis</span> } else { @Euro(u.Cost) }</td></tr>
+            }</tbody></table></div>
+    }
+</section>
+
+<dialog class="modal" data-ai-dialog aria-labelledby="ai-new-title" data-no-dirty>
+    <div class="modal-body">
+        <div class="modal-head"><h2 id="ai-new-title">Welcher Anbieter?</h2><button type="button" class="icon-button" data-close aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button></div>
+        <div class="sso-choices">@foreach (var t in AiTemplate.All) { <a class="button secondary" href="/settings/ai/new?template=@t.Key">@t.Name</a> }</div>
+    </div>
+</dialog>
+<script src="~/js/ai-settings.js" asp-append-version="true"></script>

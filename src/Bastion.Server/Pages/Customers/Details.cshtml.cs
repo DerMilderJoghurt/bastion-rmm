@@ -25,6 +25,7 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
         ("contacts", "Ansprechpartner", "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M18 8v6M15 11h6"),
         ("fields", "Eigene Felder", "M4 6h16M4 12h16M4 18h10"),
         ("assignments", "Zuweisungen", "M4 6h10M4 12h16M4 18h7M17 4l3 2-3 2"),
+        ("credentials", "Zugänge", "M8 15a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 11h9v4M17 11v3"),
         ("links", "Verknüpfungen", "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"),
         ("updates", "Updates", "M7 18a5 5 0 0 1-.6-10A7 7 0 0 1 19.5 9 4.5 4.5 0 0 1 18 18M12 12v7M9 16l3 3 3-3"),
         ("vulnerabilities", "Schwachstellen", "M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7zM12 8v5M12 16.5h.01"),
@@ -78,7 +79,6 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
     public CompanyData Company { get; private set; } = new();
     public IReadOnlyList<SiteRow> Sites { get; private set; } = [];
     public IReadOnlyList<DeviceRow> Devices { get; private set; } = [];
-    public IReadOnlyList<string> KnownTags { get; private set; } = [];
     public Bastion.Server.CustomFields.CustomFieldPanel? Fields { get; private set; }
     [TempData] public string? Message { get; set; }
     public string? Error { get; private set; }
@@ -175,6 +175,19 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
     public static string[] ParseTags(string? text) => (text ?? "").Split([',', ';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
         .Select(t => t.Length > 40 ? t[..40] : t).Where(t => t.Length > 0 && !t.Any(char.IsControl))
         .Distinct(StringComparer.OrdinalIgnoreCase).Take(30).ToArray();
+
+    /// <summary>Was die KI bei diesem Kunden beachten soll (ab 0.113.0).</summary>
+    public async Task<IActionResult> OnPostAiNotesAsync(Guid id, string? aiNotes, CancellationToken ct)
+    {
+        var (customer, denied) = await AuthorizeAsync(id, Permissions.CustomersEditNotes, true, ct);
+        if (customer is null) return denied!;
+        customer.AiNotes = Validation.Clean(aiNotes, 4000).Trim();
+        customer.UpdatedUtc = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("customer.update", customer, "Hinweise für die KI", ct);
+        Message = "Hinweise für die KI gespeichert.";
+        return RedirectToPage(new { id, tab = "overview" });
+    }
 
     public async Task<IActionResult> OnPostNotesAsync(Guid id, string? notes, CancellationToken ct)
     {
@@ -343,9 +356,6 @@ public sealed partial class DetailsModel(BastionDbContext db, SiteTokens tokens,
             Fields = await HttpContext.RequestServices.GetRequiredService<Bastion.Server.CustomFields.CustomFieldService>()
                 .PanelAsync("customer", customer.Id, "customer", access.Has(Permissions.CustomersEditFields, customer.Id), ct);
         if (Tab == "overview") Place = await Shared.PlaceCards.LoadAsync(HttpContext, db, access, customer, null, ct);
-        if (Tab == "overview")
-            KnownTags = (await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.CustomersView).Select(c => new { c.Tags, c.InheritedTags }).ToListAsync(ct))
-                .SelectMany(c => c.Tags.Concat(c.InheritedTags)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     public int DeviceCount { get; private set; }

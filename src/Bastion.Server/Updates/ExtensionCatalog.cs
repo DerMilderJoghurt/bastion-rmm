@@ -35,7 +35,7 @@ public sealed record SourceInfo(string Id, string Name, string? Icon, IReadOnlyL
 /// Erweiterungen (ab 0.68.5): signierte Dateien, die Bastion eine weitere Paketquelle hinzufügen. Sie liegen im Datenverzeichnis, überstehen
 /// also ein neues Image, und gehen beim Verbinden und nach jeder Änderung an die Agents. Server und Agent prüfen beide die Signatur.
 /// </summary>
-public sealed class ExtensionCatalog(IOptions<TlsOptions> tls, UpdateSigningKey updateKey, IHubContext<AgentHub, IAgentHubClient> hub, InventorySettings inventory, ILogger<ExtensionCatalog> logger)
+public sealed class ExtensionCatalog(IOptions<TlsOptions> tls, UpdateSigningKey updateKey, IHubContext<AgentHub, IAgentHubClient> hub, InventorySettings inventory, ServerAddresses addresses, ILogger<ExtensionCatalog> logger)
 {
     /// <summary>Die Einstellung fasst 4000 Zeichen.</summary>
     public const int Max = 6;
@@ -61,7 +61,7 @@ public sealed class ExtensionCatalog(IOptions<TlsOptions> tls, UpdateSigningKey 
     public IReadOnlyList<SourceInfo> Sources => [.. BuiltIn is { } own ? [own] : Array.Empty<SourceInfo>(), .. _all.Where(IsManager).Select(e => e.Package!.Manifest).Select(m => new SourceInfo(m.Id, m.Name, m.Icon, m.Always ?? [], m.SetupHint))];
     /// <summary>Bringt eine eigene Paketverwaltung mit, nicht nur eine weitere Quelle für eine vorhandene.</summary>
     private static bool IsManager(InstalledExtension e) => e.Active && e.Package!.Manifest.Kind == ExtensionPackage.PackageSourceKind;
-    public ServerInfoDto ServerInfo => new(AppInfo.Version, updateKey.PublicKeyBase64, Offers, inventory.Minutes, InventorySync: true, UninstallReports: true);
+    public ServerInfoDto ServerInfo => new(AppInfo.Version, updateKey.PublicKeyBase64, Offers, inventory.Minutes, InventorySync: true, UninstallReports: true, Addresses: addresses.Offer);
 
     /// <summary>Datei für den Download durch einen Agent, nur eingeschaltete.</summary>
     public string? FileFor(string id) => _all.Any(e => e.Active && e.State.Id == id) ? FileOf(id) : null;

@@ -25,6 +25,15 @@
     </section>
 </form>
 
+<form method="post" asp-page-handler="Reset" class="set-form" data-draft="passwort-vergessen">
+    <section class="card set-sec">
+        <header><div><h2>Passwort vergessen</h2><span class="explain"><p>Auf der Anmeldeseite steht dann „Passwort vergessen?“. Bastion schickt einen Link an die E-Mail-Adresse des Benutzers. Er gilt 30 Minuten und nur einmal, der zweite Faktor bleibt nötig.</p>
+            <p>Die Seite verrät nie, ob es ein Konto gibt. Gilt für alle Benutzer mit E-Mail-Adresse. Wer nur Single Sign-on nutzt, bekommt keinen Link.</p></span>
+            @if (Model.Ways.ResetMissing is { } missing) { <p class="warn-text">@missing</p> } else if (Model.Ways.Closed) { <p class="warn-text">Die Anmeldung mit Kennwort ist gesperrt, deshalb steht der Link gerade nicht auf der Anmeldeseite.</p> } else { <p>Der Benutzer setzt sein Kennwort selbst neu, mit einem Link per E-Mail.</p> }</div>
+            <div class="head-actions"><label class="asg-switch"><input type="checkbox" role="switch" name="reset" value="true" checked="@Model.Ways.Current.Reset" data-standard="0" aria-label="Passwort vergessen" /><span class="asg-switch-track"></span></label></div></header>
+    </section>
+</form>
+
 <form method="post" asp-page-handler="Lock" class="set-form" data-draft="kontosperre">
     <section class="card set-sec">
         <header><div><h2>Konto sperren</h2><span class="explain">Sperrt ein Konto nach zu vielen falschen Kennwörtern oder Codes, egal von welcher Adresse. Adressen sperrst du unter <a data-link-need="@Bastion.Server.Users.Permissions.SettingsAccessView" href="/settings/access">Zugriff</a>.</span><p>Nach zu vielen falschen Kennwörtern oder Codes.</p></div></header>
@@ -92,7 +101,7 @@
             <header><div><h2>In andere Seiten einbetten</h2><span class="explain"><p>Welche Seiten Bastion in einem Rahmen (iframe) zeigen dürfen, zum Beispiel ein Dashboard. Allen anderen verbietet es der Browser. So kann niemand Bastion unsichtbar über seine Seite legen und dich zu Klicks verleiten.</p>
                 <p>Anmelden kannst du dich im Rahmen nur, wenn die andere Seite dieselbe Hauptdomain hat und beide https benutzen. Sonst behält der Browser die Anmeldung nicht.</p></span><p>Welche Seiten Bastion in einem Rahmen (iframe) zeigen dürfen.</p></div></header>
             <label class="limit-row tall"><span><strong>Erlaubte Adressen</strong><span class="muted fine">Eine je Zeile</span></span>
-                <textarea name="embed" rows="3" maxlength="4000" spellcheck="false" class="mono" placeholder="https://dashboard.example.de&#10;https://*.example.de">@login.Embed.Replace(' ', '\n')</textarea></label>
+                <textarea name="embed" rows="3" maxlength="4000" spellcheck="false" class="mono" placeholder="https://dashboard.example.de&#10;https://*.example.de">@Data(login.Embed.Replace(' ', '\n'))</textarea></label>
         </section>
     </form>
 </details>

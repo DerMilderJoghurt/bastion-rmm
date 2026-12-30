@@ -32,7 +32,7 @@ internal static class DemoWorkflows
 
         var fresh = Add("new-pc", 40, true, d => Step(d, "job").With["job"] = DemoData.Id("job:Gruppenrichtlinien aktualisieren").ToString());
         var domain = Add("dc", 40, true);
-        var disk = Add("disk", 33, true, d => Step(d, C.Script).With["script"] = DemoScripts.Id("Temporäre Dateien aufräumen").ToString());
+        var disk = Add("disk", 33, true);
         var offline = Add("offline", 33, true);
         var admin = Add("admin", 21, true);
         var printer = Add("printer", 14, true);

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net.WebSockets;
+using Bastion.Shared.Contracts;
 
 namespace Bastion.Server.Remote;
 
@@ -10,6 +11,8 @@ public sealed class RemoteSession(Guid id, Guid agentId, string requestedBy, Dat
     public const string DesktopKind = "desktop";
     /// <summary>Hintergrundmodus: gleiches Protokoll, aber eine verborgene Arbeitsfläche (ab 0.70.0).</summary>
     public const string BackgroundKind = "background";
+    /// <summary>SSH im Browser mit einem gespeicherten Zugang (ab 0.113.0). SSH spricht der Server selbst, siehe <see cref="Credentials.SshTerminals"/>.</summary>
+    public const string SshKind = "ssh";
     /// <summary>Option eines Dateikanals, der nur Dateien annimmt (Hintergrundmodus, „Datei ausführen“).</summary>
     public const string UploadOnly = "upload-only";
 
@@ -28,6 +31,20 @@ public sealed class RemoteSession(Guid id, Guid agentId, string requestedBy, Dat
     public IReadOnlySet<string>? Files { get; init; }
     /// <summary>Entschlacken ist durch eine Regel gesperrt (ab 0.70.3). Das Relay verwirft die Nachricht.</summary>
     public bool NoDeclutter { get; init; }
+    /// <summary>Darf Maus und Tastatur am Gerät sperren (ab 0.113.0).</summary>
+    public bool InputLock { get; init; }
+    /// <summary>Darf den Bildschirm aufnehmen (ab 0.113.0).</summary>
+    public bool Record { get; init; }
+    /// <summary>Darf Bildschirmfotos machen (ab 0.113.0).</summary>
+    public bool Screenshot { get; init; }
+    /// <summary>Ende-zu-Ende verschlüsselt (ab 0.113.0). Das Relay sieht dann nicht mehr, was der Browser schickt. Die Verbote setzt der Agent durch.</summary>
+    public bool Sealed { get; init; }
+
+    /// <summary>Nachrichten der Fernwartung, die dieser Benutzer hier nicht schicken darf.</summary>
+    public IReadOnlyList<int> Deny => [
+        .. NoDeclutter ? [RemoteDesktopProtocol.Declutter] : Array.Empty<int>(),
+        .. InputLock ? Array.Empty<int>() : [RemoteDesktopProtocol.InputLock],
+        .. Record ? Array.Empty<int>() : [RemoteDesktopProtocol.Record]];
     public Guid Id { get; } = id;
     public Guid AgentId { get; } = agentId;
     public string RequestedBy { get; } = requestedBy;
@@ -85,13 +102,19 @@ public sealed class RemoteSessionStore(TimeProvider time, IHttpContextAccessor? 
     private readonly ConcurrentDictionary<Guid, RemoteSession> _sessions = new();
 
     public RemoteSession Create(Guid agentId, string requestedBy, Guid? userId = null, bool viewOnly = false,
-        string kind = RemoteSession.DesktopKind, string deviceName = "", string? option = null, string? mode = null, bool noDeclutter = false, IReadOnlySet<string>? files = null)
+        string kind = RemoteSession.DesktopKind, string deviceName = "", string? option = null, string? mode = null, bool noDeclutter = false, IReadOnlySet<string>? files = null,
+        bool inputLock = false, bool record = false, bool screenshot = false, bool e2e = false)
     {
         Cleanup();
-        var session = new RemoteSession(Guid.NewGuid(), agentId, requestedBy, time.GetUtcNow(), userId, viewOnly, kind) { DeviceName = deviceName, NoDeclutter = noDeclutter, Files = files, Option = option, Mode = mode, LoginId = Users.UserService.SessionId(http?.HttpContext?.User) };
+        var session = new RemoteSession(Guid.NewGuid(), agentId, requestedBy, time.GetUtcNow(), userId, viewOnly, kind) { DeviceName = deviceName, NoDeclutter = noDeclutter, InputLock = inputLock, Record = record, Screenshot = screenshot, Sealed = e2e, Files = files, Option = option, Mode = mode, LoginId = Users.UserService.SessionId(http?.HttpContext?.User) };
         Add(session);
         return session;
     }
+
+    private readonly ConcurrentDictionary<Guid, (RemoteSession Session, DateTimeOffset At)> _ended = new();
+
+    /// <summary>Auch gerade erst beendet: Der Agent meldet das Ende einer Aufnahme oder Eingabesperre oft erst danach.</summary>
+    internal RemoteSession? FindRecent(Guid id) => Find(id) ?? (_ended.TryGetValue(id, out var e) ? e.Session : null);
 
     internal void Add(RemoteSession session) => _sessions[session.Id] = session;
 
@@ -103,7 +126,7 @@ public sealed class RemoteSessionStore(TimeProvider time, IHttpContextAccessor? 
 
     public void Remove(RemoteSession session)
     {
-        _sessions.TryRemove(new KeyValuePair<Guid, RemoteSession>(session.Id, session));
+        if (_sessions.TryRemove(new KeyValuePair<Guid, RemoteSession>(session.Id, session))) _ended[session.Id] = (session, time.GetUtcNow());
         try { session.Ended.Cancel(); } catch (ObjectDisposedException) { }
     }
 
@@ -127,6 +150,7 @@ public sealed class RemoteSessionStore(TimeProvider time, IHttpContextAccessor? 
     private void Cleanup()
     {
         var limit = time.GetUtcNow() - PairingTimeout - TimeSpan.FromSeconds(5);
+        foreach (var (id, e) in _ended) if (e.At < limit) _ended.TryRemove(id, out _);
         foreach (var s in _sessions.Values)
         {
             var paired = s.Viewer.Task.IsCompleted && s.Agent.Task.IsCompleted;

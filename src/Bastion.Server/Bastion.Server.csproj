@@ -4,8 +4,13 @@
 
   <PropertyGroup>
     <!-- Version des Webdienstes und damit des Releases. Der Agent hat seine eigene in AgentVersion.props. -->
-    <Version>0.112.0</Version>
+    <Version>0.113.0</Version>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Eigenes NTLM von .NET: Der Container hat kein gss-ntlmssp. Gebraucht beim Testen eines RDP-Zugangs. -->
+    <RuntimeHostConfigurationOption Include="System.Net.Security.UseManagedNtlm" Value="true" />
+  </ItemGroup>
 
   <ItemGroup>
     <!-- Version der Agent-Pakete im selben Image, gelesen von AppInfo. -->
@@ -25,8 +30,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Anthropic" Version="13.25.0" />
+    <PackageReference Include="Certes" Version="4.1.0" />
+    <PackageReference Include="DnsClient" Version="1.8.0" />
     <PackageReference Include="EFCore.NamingConventions" Version="10.0.1" />
     <PackageReference Include="FluentFTP" Version="55.1.0" />
+    <PackageReference Include="ITfoxtec.Identity.Saml2" Version="4.23.1" />
+    <PackageReference Include="MailKit" Version="5.2.1" />
     <PackageReference Include="MaxMind.Db" Version="5.3.0" />
     <PackageReference Include="Microsoft.AspNetCore.DataProtection.EntityFrameworkCore" Version="10.0.16" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
@@ -35,6 +45,8 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" Version="10.0.16" />
+    <PackageReference Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="8.26.0" />
+    <PackageReference Include="Novell.Directory.Ldap.NETStandard" Version="4.1.0" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
     <PackageReference Include="QRCoder" Version="1.10.0" />
     <PackageReference Include="SMBLibrary" Version="1.5.8.1" />
@@ -55,9 +67,9 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Bastion.Tests" />
     <EmbeddedResource Include="Discovery\vendors.txt.gz" LogicalName="vendors.txt.gz" />
+    <EmbeddedResource Include="Blocks/Scripts/*" LogicalName="block/%(Filename)%(Extension)" />
     <EmbeddedResource Include="Background/tools.json" LogicalName="background-tools" />
     <EmbeddedResource Include="Languages/en.json" LogicalName="language-en" />
-    <EmbeddedResource Include="Community/categories.json" LogicalName="Bastion.Server.Community.categories.json" />
     <EmbeddedResource Include="Community/patterns.json" LogicalName="Bastion.Server.Community.patterns.json" />
     <EmbeddedResource Include="Demo/cves.json" LogicalName="demo-cves" />
     <EmbeddedResource Include="Demo/opnsense.json" LogicalName="demo-opnsense" />

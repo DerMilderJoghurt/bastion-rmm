@@ -133,7 +133,47 @@
     /** options.host: SSH oder RDP zu einem anderen Gerät im Netz des Agents. options.web: Seite, die nach dem Aufbau des VPN zum Öffnen angeboten wird. */
     async function start(id, name, mode, options = {}) {
         if (!await window.bastionPopup.ready(id, options.host ? null : name)) return;
-        if (mode === 'ssh') askSsh({ id, name, mode, ...options }); else if (mode === 'network' && window.bastionNetworks) askNetworks({ id, name, mode, ...options }); else choose({ id, name, mode, ...options });
+        if (mode === 'ssh' || mode === 'rdp') askLogin({ id, name, mode, ...options }); else if (mode === 'network' && window.bastionNetworks) askNetworks({ id, name, mode, ...options }); else choose({ id, name, mode, ...options });
+    }
+
+    // ---- Gespeicherte Zugänge (ab 0.113.0): vor dem Verbinden auswählen ----
+    const plain = target => target.mode === 'ssh' ? askSsh(target) : choose(target);
+    /** Gibt es für das Ziel keine gespeicherten Zugänge, geht es weiter wie früher. */
+    async function askLogin(target) {
+        const heading = `${Labels[target.mode]} zu ${target.name}`, mine = show(heading, [busy('Lade die Zugänge …')], [cancel()]);
+        let r;
+        try { r = await getJson(window.bastionCredentials.url('Choices', { device: target.id, kind: target.mode })); } catch { if (mine === job) plain(target); return; }
+        if (mine !== job) return;
+        // Ein Ziel aus dem Netzwerkscan bekommt nur, was fest für diese Adresse eingetragen ist.
+        const list = target.host ? r.list.filter(c => c.other && c.address === target.host) : r.list;
+        if (!list.length && !r.add) { plain(target); return; }
+        const rows = el('div', 'connect-logins'), search = el('input'), Scopes = { customer: 'vom Kunden', site: 'vom Standort' };
+        Object.assign(search, { type: 'search', placeholder: 'Zugang suchen …', autocomplete: 'off' }); search.setAttribute('aria-label', 'Zugang suchen');
+        const draw = () => rows.replaceChildren(...list.filter(c => window.bastionDom.finds(`${c.title} ${c.account} ${c.address} ${c.note}`, search.value)).map(c => {
+            const b = el('button', 'connect-login'), info = el('span', 'connect-login-text'), title = el('strong', '', c.title), sub = el('small', 'mono', [c.title === c.account ? null : c.account, c.other ? c.address : null].filter(Boolean).join(' · ')), more = el('small', 'muted');
+            b.type = 'button'; title.translate = sub.translate = false; b.disabled = !!c.locked;
+            const bits = [c.other && 'anderes Gerät im Netz', Scopes[c.from], !c.secret && 'ohne Kennwort', c.used && `zuletzt ${moment(c.used)}`].filter(Boolean);
+            bits.forEach((t, i) => more.append(i ? ' · ' : '', el('span', '', t)));
+            if (c.note) { const n = el('span', '', c.note); n.translate = false; more.append(bits.length ? ' · ' : '', n); }
+            info.append(title, ...(sub.textContent ? [sub] : []), ...(more.childNodes.length ? [more] : []));
+            if (c.locked) info.append(el('small', 'connect-warn', c.locked)); else if (c.days != null && c.days <= 14) info.append(el('small', 'connect-warn', window.bastionCredentials.later(c.days)));
+            b.append(withIcon(el('span', 'connect-login-icon'), KeyIcon), info);
+            b.addEventListener('click', () => login(target, c));
+            return b;
+        }));
+        const other = button(target.mode === 'ssh' ? 'Eigenes SSH-Programm' : 'Ohne Zugangsdaten verbinden', 'secondary', () => plain(target));
+        if (target.mode === 'ssh') other.dataset.tip = 'Ohne gespeicherte Zugangsdaten: SSH öffnet sich auf deinem PC und fragt nach dem Kennwort.';
+        const add = r.add ? [button('Zugang hinzufügen', 'secondary', () => { dialog.close(); window.bastionCredentials.edit({ scope: 'device', place: target.id, kind: target.mode, name: target.host ? '' : target.name, host: target.host }, () => askLogin(target)); })] : [];
+        const content = list.length ? [text(target.mode === 'ssh' ? 'Mit welchem Zugang? SSH öffnet sich gleich hier im Browser.' : 'Mit welchem Zugang? Das Remotedesktop-Programm auf deinem PC meldet sich damit an.'), ...(list.length > 7 ? [search] : []), rows]
+            : [text('Für dieses Gerät ist noch kein Zugang gespeichert.', 'muted')];
+        search.addEventListener('input', draw); draw();
+        show(heading, content, [cancel(), ...add, other]);
+        (list.length > 7 && system ? search : list.length ? rows.querySelector('button:not([disabled])') : other)?.focus();
+    }
+    function login(target, c) {
+        if (target.mode === 'rdp') { choose({ ...target, credential: c.id, ask: c.ask }); return; }
+        dialog.close();
+        window.bastionPopup.post(target.id, target.host ? null : target.name, `/devices/${target.id}/ssh`, `bastion-ssh-${target.id}-${c.id}`, '1100x700', { credential: c.id });
     }
 
     // ---- Weitere Netze (ab 0.80.0): vor dem Verbinden auswählen ----
@@ -230,7 +270,7 @@
     // ---- Eigene Computer ----
     /** Welcher PC das ist, zeigt der Link: Er geht dort auf, wo der Browser läuft. Danach merkt sich der Browser den Agent. */
     const choose = target => connect(target, read(WayKey)?.agent ? read(WayKey) : null);
-    const PcIcon = 'M3 4h18v12H3zM8 20h8M12 16v4', PlusIcon = 'M12 5v14M5 12h14', FindIcon = 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4';
+    const KeyIcon = 'M8 15a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 11h9v4M17 11v3', PcIcon = 'M3 4h18v12H3zM8 20h8M12 16v4', PlusIcon = 'M12 5v14M5 12h14', FindIcon = 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4';
     const symbol = path => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', path); s.append(p); return s; };
     const withIcon = (b, path) => { b.prepend(symbol(path)); return b; };
     /** „heute, 14:10“ oder „12.12.2026, 14:10“ */
@@ -413,14 +453,23 @@
         if (target.host) fields.set('host', target.host);
         if (target.nets) fields.set('nets', target.nets);
         if (way) fields.set('via', way.agent);
+        if (target.credential) { fields.delete('host'); fields.set('credential', target.credential); if (target.given) fields.set('given', target.given); }
         let r;
         try {
             const res = await fetch(`/devices/${target.id}?handler=Connect`, { method: 'POST', body: fields });
             r = res.ok && !res.redirected ? await res.json() : { ok: false, message: res.ok || res.status === 403 ? window.bastionDenied() : `Fehler ${res.status}` };
         } catch { r = { ok: false, message: 'Bastion ist nicht erreichbar.' }; }
         if (mine !== job) { if (r.ok) stop(r.id); return; }
-        const retry = (cls = '') => button('Noch einmal', cls, () => connect(target, null));
+        const retry = (cls = '') => button('Noch einmal', cls, () => connect({ ...target, given: null }, null));
         if (!r.ok) {
+            // Der Zugang verlangt eine Bestätigung. Ein falscher Code fragt gleich noch einmal.
+            if (r.ask) {
+                dialog.close();
+                if (target.given) window.bastionToast(r.message, 'error');
+                const given = await window.bastionCredentials.given(r.ask);
+                if (given !== null) connect({ ...target, given }, way);
+                return;
+            }
             // PC nicht mehr verknüpft oder sein Agent offline: neu erkennen.
             if (r.choose && way) { store(WayKey, null); updateWayLabels(); connect(target, null); return; }
             show(heading, [text(r.message, 'error')], [cancel('Schließen')]); return;
@@ -437,7 +486,7 @@
             if (s.computer?.allowed && s.computer.remember && !way) { way = { agent: s.computer.id, name: s.computer.name }; store(WayKey, way); updateWayLabels(); }
             const from = s.computer?.id ?? s.client;
             if (from && from !== told) { told = from; remember(s); }
-            if (s.state === 'connected') { refresh(); render('connected' + s.names + s.domains + s.program, connected(s, target), [button('Trennen', 'secondary', async () => { await stop(r.id); dialog.close(); refresh(); }), cancel('Schließen')]); }
+            if (s.state === 'connected') { refresh(); render('connected' + s.names + s.domains + s.program + s.note, connected(s, target), [button('Trennen', 'secondary', async () => { await stop(r.id); dialog.close(); refresh(); }), cancel('Schließen')]); }
             else if (s.state === 'error') { render('error', [text(s.message || 'Die Verbindung ist fehlgeschlagen.', 'error'), ...updateHint(s)], [...(way ? [] : [setupLink('secondary')]), retry(), cancel('Schließen')]); return; }
             else if (s.state === 'ended') { refresh(); render('ended', [text(s.message || 'Getrennt.')], [retry(), cancel('Schließen')]); return; }
             else if (s.state === 'waiting' && s.computer && !s.computer.allowed)
@@ -491,7 +540,7 @@
     function connected(s, target) {
         const out = [];
         const ok = el('p', 'connect-ok'); ok.append(el('span', 'status online', 'Verbunden')); out.push(ok);
-        if (s.mode === 'ssh' || s.mode === 'rdp') { out.push(text('Das Fenster ist auf deinem PC geöffnet. Schließt du es dort, endet auch die Verbindung.'), ...updateHint(s)); return out; }
+        if (s.mode === 'ssh' || s.mode === 'rdp') { if (s.note) out.push(text(s.note, 'connect-warn')); out.push(text('Das Fenster ist auf deinem PC geöffnet. Schließt du es dort, endet auch die Verbindung.'), ...updateHint(s)); return out; }
         if (target.web) out.push(...webLink(s, target));
         if (s.address) {
             const a = el('p', 'connect-address'); a.append(`${s.device} erreichst du unter `, copy(s.address)); out.push(a);

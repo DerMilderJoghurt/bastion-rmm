@@ -137,7 +137,7 @@
         if (n === shown) return;
         shown = n;
         // „Testen“ prüft, was gespeichert ist.
-        main.querySelectorAll('[data-when-saved]').forEach(b => { b.disabled = n > 0 || b.dataset.whenSaved === 'off'; b.title = n > 0 ? 'Erst speichern' : ''; });
+        main.querySelectorAll('[data-when-saved]').forEach(b => { b.disabled = n > 0 || b.dataset.whenSaved === 'off'; b.title = n > 0 ? 'Erst speichern' : b.dataset.whenSaved === 'off' ? 'Erst ausfüllen und speichern' : ''; });
         bar.hidden = !n; main.classList.toggle('has-bar', n > 0);
         // Am Handy steht nur die Zahl da, damit alles in eine Zeile passt.
         text.replaceChildren(Object.assign(make('b'), { innerHTML: n === 1 ? '1 Änderung<u> noch nicht gespeichert</u>' : `${n} Änderungen<u> noch nicht gespeichert</u>` }));
@@ -151,6 +151,7 @@
     async function send(form) {
         const r = await fetch(form.getAttribute('action') || location.href, { method: 'POST', body: new FormData(form), headers: { Accept: 'text/html' } });
         if (/^\/login/.test(new URL(r.url).pathname)) throw new Error('Du bist nicht mehr angemeldet. Lade die Seite neu und melde dich an.');
+        if (new URL(r.url).pathname === '/expired') throw new Error('Die Seite war nicht mehr aktuell, deshalb hat Bastion nichts geändert. Lade sie neu und versuch es noch einmal.');
         if (r.headers.get('content-type')?.includes('json')) { const a = await r.json(); return { ok: !!a.ok, text: a.message || `Fehler ${r.status}`, kind: a.ok ? 'ok' : 'info' }; }
         if (!r.ok) throw new Error(r.status === 403 ? window.bastionDenied() : r.status === 400 ? 'Der Server hat die Angaben nicht angenommen. Lade die Seite neu und versuch es noch einmal.' : `Fehler ${r.status}`);
         const page = new DOMParser().parseFromString(await r.text(), 'text/html');

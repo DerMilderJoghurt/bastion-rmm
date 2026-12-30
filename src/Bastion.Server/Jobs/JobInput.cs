@@ -22,11 +22,20 @@ public sealed record JobInput
     /// <summary>Gilt immer im Ganzen.</summary>
     public JobTime? Plan { get; init; }
     public string? Alarm { get; init; }
+    /// <summary>Alarm, wenn der Lauf mit einer Warnung endet.</summary>
+    public string? WarnAlarm { get; init; }
     public int? Retry { get; init; }
+    /// <summary>An Feiertagen: leer = egal, skip = nicht, only = nur dann.</summary>
+    public string? Holidays { get; init; }
+    /// <summary>Vorher absichern: leer = nein, point = Wiederherstellungspunkt, snapshot = Snapshot der VM.</summary>
+    public string? Secure { get; init; }
+    /// <summary>false = alle Geräte auf einmal, auch wenn <see cref="Waves"/> gesetzt ist.</summary>
+    public bool? InWaves { get; init; }
+    public JobWaves? Waves { get; init; }
 
     public static JobInput Of(JobEntity j) => new()
     {
-        Job = j.Id, Name = j.Name, Description = j.Description, Enabled = j.Enabled, Kind = j.Kind, Options = ScriptJobs.Mask(JobRules.Options(j)), Assignments = j.Rules, Devices = j.Devices, Plan = JobTime.Of(j), Alarm = j.Alarm, Retry = j.RetryMinutes,
+        Holidays = j.Holidays, Secure = j.Secure, InWaves = j.WavesJson is not null, Waves = JobWaves.Of(j), Job = j.Id, Name = j.Name, Description = j.Description, Enabled = j.Enabled, Kind = j.Kind, Options = ScriptJobs.Mask(JobRules.Options(j)), Assignments = j.Rules, Devices = j.Devices, Plan = JobTime.Of(j), Alarm = j.Alarm, WarnAlarm = j.WarnAlarm, Retry = j.RetryMinutes,
     };
 
     /// <summary>Überträgt die Angaben. Ob der Job danach gültig ist, prüft <see cref="JobRules.Problem"/>.</summary>
@@ -44,7 +53,11 @@ public sealed record JobInput
         if (Options is not null || j.OptionsJson == "{}") j.OptionsJson = JobRules.ToJson(JobRules.Clean(j.Kind, Options ?? new()));
         if (Assignments is not null) j.Rules = [.. Assignments.Distinct()];
         if (Devices is not null) j.Devices = [.. Devices.Distinct()];
-        (j.Alarm, j.RetryMinutes) = (Alarm ?? j.Alarm, Retry ?? j.RetryMinutes);
+        (j.Alarm, j.WarnAlarm, j.RetryMinutes) = (Alarm ?? j.Alarm, WarnAlarm ?? j.WarnAlarm, Retry ?? j.RetryMinutes);
+        (j.Holidays, j.Secure) = (Holidays ?? j.Holidays, Secure ?? j.Secure);
+        if (InWaves == false) j.WavesJson = null;
+        else if (Waves is not null) j.WavesJson = System.Text.Json.JsonSerializer.Serialize(Waves with { Devices = [.. (Waves.Devices ?? []).Distinct()] }, System.Text.Json.JsonSerializerOptions.Web);
+        else if (InWaves == true) j.WavesJson ??= System.Text.Json.JsonSerializer.Serialize(new JobWaves(), System.Text.Json.JsonSerializerOptions.Web);
         return Plan?.Apply(j, settings);
     }
 

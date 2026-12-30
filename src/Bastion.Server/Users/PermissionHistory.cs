@@ -171,7 +171,8 @@ public static class PermissionHistory
     };
 
     public static IEnumerable<string> Keys => Old.Keys;
-    public static string? Label(string key) => Old.GetValueOrDefault(key)?.Label;
+    /// <summary>„blocks“ gab es vorher nicht, es fasst die Rechte der Gruppe „Eingriffe“ zusammen (ab 0.113.0).</summary>
+    public static string? Label(string key) => Old.GetValueOrDefault(key)?.Label ?? (key == "blocks" ? "Eingriffe" : null);
     public static bool Global(string key) => Old[key].Global;
     /// <summary>Wie viele Rechte es bis zur 0.106.0 gab.</summary>
     public static int Count => Old.Count;

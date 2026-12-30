@@ -13,13 +13,17 @@ public static partial class Operations
         => Page(method, "/jobs" + path, id, TagJobs, summary, "/Jobs/Index", handler).Needs(permission ?? (method == "GET" ? P.JobsView : P.Any.JobsManage));
 
     private static Operation JobFields(Operation op) => op.OneOf("kind", [.. JobKinds.All.Select(k => k.Key)])
-        .About("kind", "cmd = CMD-Befehl, power = neu starten oder herunterfahren, service = Dienste, uninstall = Programme deinstallieren, wol = Wake-on-LAN, notice = Nachricht an Benutzer, maintenance = Wartungsmodus, scan = Schwachstellen-Scan. Jede Art braucht zusätzlich ihr eigenes Recht.")
+        .About("kind", "cmd = CMD-Befehl, power = neu starten oder herunterfahren, service = Dienste, uninstall = Programme deinstallieren, wol = Wake-on-LAN, notice = Nachricht an Benutzer, maintenance = Wartungsmodus, scan = Schwachstellen-Scan, script = Skript aus der Bibliothek, install = Software installieren, block = fertige Aktion von Bastion. Jede Art braucht zusätzlich ihr eigenes Recht.")
         .About("options", "Was der Job tut, ersetzt alles Bisherige. cmd: script, seconds. power: op (restart, shutdown), users (ask, warn, skip), warn (Minuten), asks, askEvery (Minuten), when (always, needed, uptime), days, force. service: op (restart, start, stop), services [{name,label}], onlyRunning. "
-            + "uninstall: source (windows, winget, brew, apt, dnf, own), programs [{id,name}], below (nur ältere Versionen). wol: macs (leer = die Geräte des Jobs), verify. notice: title, text, hours, close, reply. maintenance: title, minutes, quiet. scan: files.")
+            + "uninstall: source (windows, winget, brew, apt, dnf, flatpak, snap, own), programs [{id,name}], below (nur ältere Versionen). wol: macs (leer = die Geräte des Jobs), verify. notice: title, text, hours, close, reply. maintenance: title, minutes, quiet. scan: files. script: scriptId, values. install: source (aus list_job_choices, „packageSources“), programs [{id,name}], upgrade (Vorhandenes aktualisieren), runAs (system, user). "
+            + "block: block und values {\"name\": {\"mode\": \"fixed\", \"value\": \"…\"}}, beides aus list_job_choices („blocks“).")
         .About("plan", "Zeitplan in der Ortszeit der Geräte, ersetzt alles Bisherige. schedule: timed, every, once, device (einmal je Gerät, auch auf späteren) oder none. timed: times [\"03:00\"], repeat (daily, weekly, monthly, quarterly, yearly), days (Summe: Montag 1, Dienstag 2, Mittwoch 4, Donnerstag 8, Freitag 16, Samstag 32, Sonntag 64), "
             + "day, week (1 bis 4, 5 = der letzte), month. every: every (Minuten, ab 15), fromBoot, days. once: at. device: first, from, to. Dazu atBoot, bootDelay (Sekunden) und catchUp (Minuten, 0 = Verpasstes nicht nachholen).")
         .About("assignments", "Ids der Zuweisungen aus list_job_choices („targets“). Eine leere Liste entfernt alle. Das braucht die Rechte für alle Kunden.").About("devices", "Ids einzelner Geräte. Eine leere Liste entfernt alle.")
-        .OneOf("alarm", [.. JobRules.Alarms.Select(a => a.Key)]).About("alarm", "Alarm, wenn der Job scheitert: none, warn oder bad.").About("retry", "Nach so vielen Minuten noch einmal versuchen, 0 = nicht.");
+        .OneOf("alarm", [.. JobRules.Alarms.Select(a => a.Key)]).About("alarm", "Alarm, wenn der Job scheitert: none, warn oder bad.").OneOf("warnAlarm", [.. JobRules.Alarms.Select(a => a.Key)]).About("warnAlarm", "Alarm, wenn der Job mit einer Warnung endet: none, warn oder bad. Skripte und Befehle enden mit Exit-Code 0 = OK, 1 = Fehler, 2 = Warnung.").About("retry", "Nach so vielen Minuten noch einmal versuchen, 0 = nicht.")
+        .About("holidays", "Leer = egal, skip = an Feiertagen nicht, only = nur an Feiertagen. Welche Tage das sind, steht in den Vorgaben für Jobs.")
+        .About("secure", "Vorher absichern: leer = nein, point = Wiederherstellungspunkt von Windows, snapshot = Snapshot der virtuellen Maschine. Geht das nicht, läuft der Job nicht.")
+        .About("inWaves", "true = in Wellen, false = alle Geräte auf einmal.").About("waves", "devices (Testgeräte, sonst nimmt Bastion „first“ Geräte), first, percent (zweite Welle in Prozent), pause (Minuten dazwischen), stop (ab so viel Prozent Fehlern hält Bastion an).");
 
     private static IEnumerable<Operation> ForJobs() =>
     [
@@ -35,10 +39,14 @@ public static partial class Operations
         Job("DELETE", "", "delete_jobs", "Jobs mit allen Läufen und Alarmen löschen", "Delete").Needs(P.JobsManageDelete).Require("jobs").Risky(),
         Job("POST", "/run", "run_jobs", "Jobs sofort ausführen, der Zeitplan bleibt", "Run", P.JobsRunStart).Require("jobs").About("devices", "Nur auf diesen Geräten, Ids mit Komma getrennt. Leer = auf allen des Jobs.").About("outside", "true = auch auf genannten Geräten, die nicht zum Job gehören, ein einziges Mal.").Risky(),
 
+        Job("GET", "/{id}/compare", "compare_job_results", "Den letzten fertigen Lauf je Gerät vergleichen, mit den Rückgaben als Spalten", "Compare").Needs(P.JobsView),
+        Job("GET", "/{id}/compare/file", "download_job_results", "Den Vergleich eines Jobs als CSV-Tabelle", "CompareFile").Needs(P.JobsView).File(),
         Job("GET", "/runs", "list_job_runs", "Läufe von Jobs mit Ergebnis, die neuesten zuerst", "Runs").Needs(P.JobsView),
         Job("GET", "/runs/{id}", "get_job_run", "Ein Lauf mit Ursache in einfachen Worten, Fehlercode, Ausgabe und Ablauf", "Run").Needs(P.JobsView),
         Job("GET", "/runs/{id}/text", "download_job_run", "Alles zu einem Lauf als Textdatei", "RunText").Needs(P.JobsView).File(),
         Job("POST", "/runs/{run}/cancel", "cancel_job_run", "Einen wartenden oder laufenden Lauf abbrechen", "CancelRun", P.JobsRunCancel),
+        Job("DELETE", "/devices/{device}/runs", "delete_device_runs", "Verlauf von Jobs und Skripten auf einem Gerät löschen, einzelne Läufe oder alle", "Forget").Needs(P.JobsManageHistory).Risky().About("runs", "Ids von Läufen aus list_job_runs, mit Komma getrennt.").About("scripts", "Ids von Läufen aus list_script_runs, mit Komma getrennt.")
+            .OneOf("all", "jobs", "scripts", "both").About("all", "Statt einzelner Ids alles auf diesem Gerät: jobs, scripts oder both.").Hint("Der Zeitplan bleibt, gelöschte Läufe werden nicht nachgeholt. Das Protokoll behält seine Einträge."),
         Job("GET", "/devices/{device}", "list_device_jobs", "Jobs, die auf einem Gerät laufen, samt Verlauf", "Device").Needs(P.JobsView),
 
         Job("GET", "/alarms", "list_job_alarms", "Je Job und Gerät der letzte Lauf und ob ein Alarm offen ist", "Alarms").Needs(P.JobsView),
@@ -55,6 +63,7 @@ public static partial class Operations
         Job("POST", "/restarts/cancel", "cancel_restart", "Einmalig geplante Neustarts absagen", "CancelRestart").Needs(P.JobsManageRestarts).Require("devices").About("devices", JobDevices),
         Read("jobs", "get_job_settings", TagSettings, "Vorgaben für Jobs", "Jobs").Needs(P.SettingsJobsView),
         Page("PUT", "/settings/jobs", "set_job_settings", TagSettings, "Vorgaben für Jobs: Verzögerung nach dem Systemstart, Nachholen, Alarm und Verlauf", "/Settings/Jobs", "").Needs(P.SettingsJobs).Merge()
-            .About("bootDelay", "Sekunden nach dem Start des Geräts.").About("catchUp", "Minuten, nur für neue Jobs.").OneOf("alarm", [.. JobRules.Alarms.Select(a => a.Key)]).About("days", "So viele Tage bleibt der Verlauf, 0 = unbegrenzt."),
+            .About("bootDelay", "Sekunden nach dem Start des Geräts.").About("catchUp", "Minuten, nur für neue Jobs.").OneOf("alarm", [.. JobRules.Alarms.Select(a => a.Key)]).OneOf("warnAlarm", [.. JobRules.Alarms.Select(a => a.Key)]).About("warnAlarm", "Alarm bei einer Warnung, nur für neue Jobs.").About("days", "So viele Tage bleibt der Verlauf, 0 = unbegrenzt.")
+            .OneOf("region", [.. JobHolidays.Regions.Select(r => r.Key)]).About("region", "Feiertage dieser Region, leer = nur die eigenen.").About("ownDays", "Eigene freie Tage, je Zeile „24.12.“ oder „24.12.2027“."),
     ];
 }

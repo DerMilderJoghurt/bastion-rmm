@@ -26,6 +26,7 @@ public sealed partial class DetailsModel(
     InterfaceSettings interfaces,
     RustDesk.RustDeskService rustDesk,
     Chat.ChatService chats,
+    Ai.AiStore aiStore,
     RemoteRules remoteRules,
     AdminPasswords.PasswordRules passwordRules,
     Bastion.Server.Assignments.ScheduleZones zones,
@@ -45,6 +46,7 @@ public sealed partial class DetailsModel(
     Uninstalls uninstalls,
     OfficeVersions office,
     ExtensionCatalog extensions,
+    Packages.PackageMemory packageMemory,
     Queue.DeviceActions deviceActions,
     LocalGroups.GroupRules groupRules,
     Bastion.Server.Defender.DefenderRules defenderRules,
@@ -230,6 +232,8 @@ public sealed partial class DetailsModel(
     public bool CanRunScript { get; private set; }
     public bool CanWorkflows { get; private set; }
     public bool CanScripts { get; private set; }
+    /// <summary>Karte „Vorgaben“ im Reiter „Jobs“ (ab 0.113.0).</summary>
+    public bool CanBaselines { get; private set; }
     /// <summary>Ein eingeschalteter Job ist hier zuletzt gescheitert, und niemand hat sich darum gekümmert.</summary>
     public bool JobsFailed { get; private set; }
 
@@ -249,6 +253,7 @@ public sealed partial class DetailsModel(
         if (CanAssignments) AssignmentCount = await HttpContext.RequestServices.GetRequiredService<Bastion.Server.Assignments.AssignmentReview>().CountForDeviceAsync(id, ct);
         (CanJobs, CanNewJob) = (access.Has(Permissions.JobsView, agent.Site?.CustomerId), access.Has(Permissions.JobsManageEdit, agent.Site?.CustomerId));
         (CanScripts, CanWorkflows) = (access.HasAny(Permissions.LibraryView), access.HasGlobal(Permissions.WorkflowsView));
+        CanBaselines = access.Has(Permissions.BaselinesView, agent.Site?.CustomerId);
         CanRunScript = access.Has(Permissions.LibraryRun, agent.Site?.CustomerId) && Bastion.Server.Agents.SmallAgents.Can(agent, AgentActions.ScriptRun);
         if (CanJobs) JobsFailed = await HttpContext.RequestServices.GetRequiredService<Bastion.Server.Jobs.JobService>().FailedOnAsync(db, id, ct);
         // Eine feste Adresse für den Reiter, der Eintrag dahinter wechselt mit dem Zustand.
@@ -452,13 +457,16 @@ public sealed partial class DetailsModel(
         }
 
         var user = User.Identity?.Name ?? "unbekannt";
-        var viewOnly = !(await userAccess.GetAsync(ct)).Has(Permissions.RemoteControl, agent.Site?.CustomerId);
-        var session = remoteSessions.Create(id, user, userAccess.UserId, viewOnly, deviceName: agent.Hostname, noDeclutter: rule.Rule.Declutter == false);
+        var rights = await userAccess.GetAsync(ct);
+        var viewOnly = !rights.Has(Permissions.RemoteControl, agent.Site?.CustomerId);
+        var session = remoteSessions.Create(id, user, userAccess.UserId, viewOnly, deviceName: agent.Hostname, noDeclutter: rule.Rule.Declutter == false,
+            inputLock: !viewOnly && rights.Has(Permissions.RemoteInputLock, agent.Site?.CustomerId), record: rights.Has(Permissions.RemoteRecord, agent.Site?.CustomerId),
+            screenshot: rights.Has(Permissions.RemoteScreenshot, agent.Site?.CustomerId), e2e: AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.RemoteSealMinVersion));
         var client = hub.Clients.Group(AgentHub.GroupFor(id));
         // Für Frage und Meldung braucht das Gerät „Bastion Connect“. Hat es das schon, ändert das Angebot nichts.
         if ((rule.Ask || rule.Rule.Notice) && RemoteRules.Supports(agent) && AgentPackageCatalog.RidOf(agent) is { } rid && toolCatalog.Offer(AgentToolCatalog.Connect, rid) is { } tool)
             await client.OfferTools([tool]);
-        await client.StartRemoteDesktop(new RemoteDesktopRequest(session.Id, user, viewOnly, await remoteRules.ForUserAsync(db, agent, rule, ct)));
+        await client.StartRemoteDesktop(new RemoteDesktopRequest(session.Id, user, viewOnly, await remoteRules.ForUserAsync(db, agent, rule, ct), Sealed: session.Sealed, Deny: session.Deny));
         await audit.WriteAsync("remote.start", agent, (viewOnly ? "nur ansehen" : "mit Steuerung") + (rule.Ask ? ", mit Abfrage" : ""), ct);
         logger.LogInformation("Fernwartung {Session} für {Host} ({AgentId}) gestartet von {User}", session.Id, agent.Hostname, id, user);
         return RedirectToPage("Remote", new { id, session = session.Id, monitor = monitor is >= -1 and < 16 ? monitor : null, vm = vm ? "true" : null });
@@ -628,6 +636,7 @@ public sealed partial class DetailsModel(
         CanVpnNetwork = access.Has(Permissions.Any.VpnNetwork, customer);
         CanRegistry = access.Has(Permissions.RegistryView, customer);
         CanFiles = access.Has(Permissions.FilesView, customer);
+        CanAskAi = aiStore.Ready && access.HasAny(Permissions.AiChat);
         CanChat = access.Has(Permissions.ChatView, customer);
         CanEditFiles = access.Has(Permissions.Any.FilesEdit, customer);
         CanConfigBackup = ConfigBackups.Supports(agent) && access.Has(Permissions.Any.ConfigBackup, customer);

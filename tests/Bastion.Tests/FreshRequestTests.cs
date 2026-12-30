@@ -59,7 +59,7 @@ public sealed class FreshRequestTests
 
     /// <summary>Skripte mit eigener Uhr: Anzeigen, die nur zählen, und Aufträge oder Fenster, die gerade laufen. Alles andere nimmt bastionFresh.every, das stört niemanden.</summary>
     private static readonly string[] OwnClocks =
-        ["fresh.js", "admin-passwords.js", "audit.js", "device-search.js", "language-settings.js", "live.js", "opnsense.js", "popup.js", "remote.js", "session.js", "virt.js", "worktime.js"];
+        ["fresh.js", "admin-passwords.js", "audit.js", "device-search.js", "language-settings.js", "live.js", "opnsense.js", "popup.js", "remote-record.js", "remote.js", "session.js", "virt.js", "worktime.js"];
 
     [Fact]
     public void Seiten_laden_nicht_mit_eigener_Uhr_nach()

@@ -46,8 +46,17 @@ public sealed class JobEntity
     /// <summary>So viele Minuten lässt sich ein verpasster Lauf nachholen, 0 = gar nicht.</summary>
     public int CatchUp { get; set; }
 
+    /// <summary>Feiertage: leer = egal, skip = auslassen, only = nur dann (ab 0.113.0).</summary>
+    public string Holidays { get; set; } = "";
+    /// <summary>Vorher absichern: leer, point (Wiederherstellungspunkt) oder snapshot (VM).</summary>
+    public string Secure { get; set; } = "";
+    /// <summary>In Wellen: <see cref="Jobs.JobWaves"/> als JSON, null = alle auf einmal.</summary>
+    public string? WavesJson { get; set; }
+
     /// <summary>none, warn oder bad.</summary>
     public string Alarm { get; set; } = "warn";
+    /// <summary>Alarm, wenn der Lauf mit einer Warnung endet (ab 0.113.0), Werte wie bei <see cref="Alarm"/>.</summary>
+    public string WarnAlarm { get; set; } = "warn";
     /// <summary>Nach einem Fehler einmal erneut versuchen, 0 = nein.</summary>
     public int RetryMinutes { get; set; }
 
@@ -89,6 +98,8 @@ public sealed class JobRunEntity
     public DateTimeOffset? FinishedUtc { get; set; }
     /// <summary>Er begann, lange nachdem er dran war.</summary>
     public bool Late { get; set; }
+    /// <summary>Welle, zu der er gehört, 0 = keine. Spätere Wellen warten, bis die davor gut ausgegangen sind.</summary>
+    public int Wave { get; set; }
     /// <summary>1 = erster Versuch.</summary>
     public int Attempt { get; set; } = 1;
     public string Message { get; set; } = "";
@@ -105,6 +116,11 @@ public sealed class JobRunEntity
     public string? AckNote { get; set; }
     /// <summary>Worauf er wartet, je nach Art, siehe <see cref="Jobs.JobStep"/>.</summary>
     public string? StepJson { get; set; }
+    /// <summary>
+    /// Aus dem Verlauf gelöscht (ab 0.113.0): Ergebnis und Ausgaben sind weg, es bleibt nur, dass es diesen Lauf gab. Sonst holte der Zeitplan ihn nach, und
+    /// „einmal je Gerät“ liefe noch einmal. Abfragen sehen solche Läufe nicht, der Zeitplan nimmt <see cref="Jobs.JobService.Everything"/>.
+    /// </summary>
+    public bool Removed { get; set; }
 
     public bool Open => State is Waiting or Running;
 }

@@ -6,11 +6,12 @@
     'use strict';
     const root = document.querySelector('[data-cm]');
     if (!root) return;
-    const { el, icon, iconButton, button, field, check, finds, finder, input } = window.bastionDom, K = window.bastionScripts, C = window.bastionCommunity, { raw, badge, when, withIcon, Icons, Dash } = K, { get, post, act, hits, read, quiet, Names } = C;
+    const { el, icon, iconButton, button, field, check, finds, finder, input } = window.bastionDom, K = window.bastionScripts, C = window.bastionCommunity, { raw, badge, when, withIcon, Icons, Dash } = K, { get, post, act, hits, read, quiet, Names, tags } = C;
     const $ = s => root.querySelector(s), tab = root.dataset.cm, asked = new URLSearchParams(location.search), search = $('[data-cm-q]'), filters = Object.fromEntries([...root.querySelectorAll('[data-cm-f]')].map(s => [s.dataset.cmF, s])), chipBox = $('[data-cm-chips]'), order = $('[data-cm-order]'), note = $('[data-cm-note]');
     const may = right => window.bastionMay('community.' + right), has = (value, values) => window.bastionPick.has(value, values), item = (...a) => window.bastionMenu.item(...a);
     const Thumb = 'M7 11v9H4v-9zM7 11l4-8a2.500 2.500 0 0 1 2.500 2.500V9H19a2 2 0 0 1 2 2.300l-1.200 7A2 2 0 0 1 17.800 20H7';
     const mark = (td, filter, sort) => { if (filter !== undefined) td.dataset.filter = filter; if (sort !== undefined) td.dataset.sort = sort; return td; };
+    const tip = (n, text) => { if (text) n.dataset.tip = text; return n; };
     const cell = (...kids) => el('td', null, ...kids.some(k => k) ? kids : [el('span', 'muted', Dash)]);
     const Systems = { windows: 'Windows', linux: 'Linux', macos: 'macOS', opnsense: 'OPNsense', mikrotik: 'MikroTik', snmp: 'SNMP-Geräte' };
     const pairs = list => [...new Map(list.filter(([v]) => v)).entries()].sort((a, b) => bastionSay(String(a[1])).localeCompare(bastionSay(String(b[1])), bastionLang.numbers, { numeric: true }));
@@ -56,10 +57,11 @@
         const votes = new Set(d.votes ?? []), over = check('Meine Änderungen daran ersetzen', false, () => ready()), text = el('div', 'lb-side', d.imported?.diff ? K.code('', { rows: d.imported.diff }) : K.code(e.text));
         const kv = list => el('dl', 'cm-facts', ...list.filter(([, v]) => v).flatMap(([k, v]) => [el('dt', null, k), el('dd', null, v instanceof Node ? v : raw('span', null, String(v)))]));
         const state = own ? own.same ? el('p', 'notice info-box', el('strong', null, 'Schon übernommen.'), ' ', el('span', null, 'Hier läuft genau dieser Inhalt.')) : el('p', 'notice info-box', el('strong', null, old ? 'Andere Fassung.' : 'Neue Fassung.'), ' ', el('span', null, 'Links siehst du, was sich gegenüber der Fassung bei dir ändert. Bis du sie übernimmst, läuft die alte weiter.'))
+            : d.approved ? el('p', 'notice info-box', el('strong', null, 'Geprüft.'), ' ', el('span', null, `Der Betreiber der Community hat diese Fassung am ${when(d.approved, true)} angesehen. Nach dem Übernehmen ist sie trotzdem ausgeschaltet und ohne Ziel, Skripte sind bis zur Freigabe gesperrt.`))
             : el('p', 'notice warn-box', el('strong', null, 'Ungeprüft.'), ' ', el('span', null, 'Lies den ganzen Inhalt, bevor du ihn übernimmst. Danach ist er ausgeschaltet und ohne Ziel, Skripte sind bis zur Freigabe gesperrt.'));
         const works = (d.works ?? []).slice(0, 8), list = el('div', 'cm-versions', ...(d.versions ?? []).map(v => { const b = el('button', 'link-button', `Fassung ${v.number}`); b.type = 'button'; b.disabled = v.number === e.version; b.addEventListener('click', () => { f.d.close(); open(r, v.number); }); return el('div', null, b, ' ', el('small', 'muted', when(v.at, true)), v.news && raw('small', 'block', v.news)); }));
-        const side = el('div', 'lb-side', el('div', 'lb-box', el('h3', null, 'Angaben'), kv([['Art', el('span', null, Names[e.kind])], ['Kategorie', d.category && el('span', null, d.category)], ['Von', d.author], ['Hersteller', e.vendor], ['Systeme', e.systems.map(s => Systems[s]).join(', ')], ['Tags', e.tags.join(', ')], ['Fassung', version_(e, d)], ['Für Bastion ab', e.bastion], ['Geändert', when(d.changed, true)]])),
-            e.parts.length > 0 && el('div', 'lb-box', el('h3', null, 'Kommt mit'), el('ul', 'cm-parts', ...e.parts.map(p => el('li', null, badge('outline', Names[p.kind]), ' ', raw('span', null, p.name))))),
+        const side = el('div', 'lb-side', el('div', 'lb-box', el('h3', null, 'Angaben'), kv([['Art', el('span', null, Names[e.kind])], ['Kategorie', d.category && raw('span', null, d.category)], ['Von', d.author], ['Hersteller', e.vendor], ['Systeme', e.systems.map(s => (Systems[s] ?? s)).join(', ')], ['Tags', e.tags.length && tags(e.tags)], ['Fassung', version_(e, d)], ['Für Bastion ab', e.bastion], ['Geändert', when(d.changed, true)]])),
+            e.parts.length > 0 && el('div', 'lb-box', el('h3', null, 'Kommt mit'), el('ul', 'cm-parts', ...e.parts.map(p => el('li', null, badge('outline', Names[p.kind]), ' ', part(p, r, f))))),
             el('div', 'lb-box', el('h3', null, 'Darauf achten'), ...hits(e.hints, 'Nichts Auffälliges gefunden.'), el('small', 'muted', 'Das ist nur eine Lesehilfe und kein Schutz.')),
             d.versions?.length > 0 && el('div', 'lb-box', el('h3', null, 'Fassungen'), list),
             works.length > 0 && el('div', 'lb-box', el('h3', null, 'Läuft bei anderen'), ...works.map(w => el('div', null, raw('span', null, [w.system, w.bastion && 'Bastion ' + w.bastion].filter(Boolean).join(', ')), ' ', el('span', 'muted', `${w.count}×`)))));
@@ -78,6 +80,11 @@
             const a = file ? await post('File', { text: file, check: false, overwrite: over.input.checked }, { json: true }) : await post('Import', { source: r.source, key: r.key, version, overwrite: over.input.checked }); if (!a.ok) { f.say(a.message); return; }
             f.d.close(); done(a); reload();
         });
+    }
+    /** Teil eines Pakets. Gibt es ihn auch einzeln, führt der Name dorthin. */
+    function part(p, r, f) {
+        const single = r && tab === 'find' && page.rows.find(x => x.id === p.id && x.source === r.source && x.kind !== 'bundle'); if (!single) return raw('span', null, p.name);
+        const b = el('button', 'link-button', ''); b.type = 'button'; b.append(raw('span', null, p.name)); b.addEventListener('click', () => { f.d.close(); open(single); }); return b;
     }
     const version_ = (e, d) => e.version > 0 ? d.latest > e.version ? el('span', null, `${e.version}, die neueste ist ${d.latest}`) : String(e.version) : '';
     async function report(issue) {
@@ -116,17 +123,17 @@
 
     // ---------- Entdecken ----------
     function find() {
-        const sort = r => r.kind !== 'script' ? '' : bastionSay(sorts.find(c => c.key === r.category)?.label ?? 'Ohne Kategorie'), Month = 30 * 86400000, state = r => r.newer ? 'Neue Fassung verfügbar' : r.imported ? 'Übernommen' : r.mine ? 'Von hier geteilt' : '';
-        const chip = chips([['fresh', 'Neu', r => Date.now() - (r.created ?? 0) < Month], ['newer', 'Neue Fassung verfügbar', r => r.newer], ['open', 'Noch nicht übernommen', r => !r.imported], ['own', 'Eigene Sammlungen', r => !!r.from]]);
+        const sort = r => sorts.find(c => c.key === r.category)?.label ?? bastionSay('Ohne Kategorie'), Month = 30 * 86400000, state = r => r.newer ? 'Neue Fassung verfügbar' : r.imported ? 'Übernommen' : r.mine ? 'Von hier geteilt' : '';
+        const chip = chips([['pinned', 'Empfohlen', r => r.pinned], ['approved', 'Geprüft', r => !!r.approved], ['bundle', 'Pakete', r => r.kind === 'bundle'], ['fresh', 'Neu', r => Date.now() - (r.created ?? 0) < Month], ['newer', 'Neue Fassung verfügbar', r => r.newer], ['open', 'Noch nicht übernommen', r => !r.imported], ['own', 'Eigene Sammlungen', r => !!r.from]]);
         const liked = r => r.up + r.works, items = r => [item('view', Icons.eye, r.newer ? 'Neue Fassung vergleichen' : 'Ansehen'), r.issue > 0 && may('vote') ? item('report', Icons.flag, 'Melden') : ''], run = r => k => k === 'report' ? report(r.issue) : open(r);
         page = table({
-            match: r => chip.fits(r) && has(filters.kind.value, r.kind) && has(filters.category.value, r.kind === 'script' ? r.category || 'none' : '') && has(filters.vendor.value, r.vendor) && has(filters.system.value, r.systems) && (!search.value.trim() || finds([r.name, r.description, r.vendor, r.author, r.from, ...r.tags, bastionSay(Names[r.kind]), sort(r), ...r.systems.map(s => Systems[s])].join(' '), search.value)),
-            arrange: list => order.value === 'name' ? list : [...list].sort((a, b) => order.value === 'new' ? (b.changed ?? 0) - (a.changed ?? 0) : liked(b) - liked(a)), none: 'Hier steht noch nichts. Teile selbst etwas, oder hol die Liste mit „Jetzt aktualisieren“.',
+            match: r => chip.fits(r) && has(filters.kind.value, r.kind) && has(filters.category.value, r.category || 'none') && has(filters.vendor.value, r.vendor) && has(filters.system.value, r.systems) && (!search.value.trim() || finds([r.name, r.description, r.vendor, r.author, r.from, ...r.tags, bastionSay(Names[r.kind]), sort(r), ...r.systems.map(s => (Systems[s] ?? s))].join(' '), search.value)),
+            arrange: list => [...list].sort((a, b) => b.pinned - a.pinned || (order.value === 'new' ? (b.changed ?? 0) - (a.changed ?? 0) : order.value === 'liked' ? liked(b) - liked(a) : 0)), none: 'Hier steht noch nichts. Teile selbst etwas, oder hol die Liste mit „Jetzt aktualisieren“.',
             sorts: { value: (r, k) => k === 'liked' ? liked(r) : r[k] ?? 0, kinds: { liked: 'number', version: 'number', changed: 'date' } },
             row(r) {
                 const open_ = el('button', 'link-button', ''); open_.type = 'button'; open_.append(raw('span', null, r.name)); open_.addEventListener('click', () => open(r)); const kind = kinds.find(k => k.key === r.kind), s = state(r);
-                const tr = el('tr', null, mark(el('td', 'host', el('div', 'lb-n', icon(kind?.icon ?? Icons.file), el('div', null, open_, ' ', r.risky && badge('warn', 'Auffällig'), r.reports > 0 && badge('warn', 'Gemeldet'), r.description && raw('small', null, r.description), r.parts > 0 && el('small', 'muted', `${r.parts} Teile kommen mit`)))), r.name), kindCell(r.kind), mark(cell(sort(r) && raw('span', null, sort(r))), sort(r)),
-                    mark(cell(s && badge(r.newer ? 'info' : r.imported ? 'ok' : 'outline', s)), bastionSay(s)), mark(cell(r.vendor && raw('span', null, r.vendor)), r.vendor), cell(r.systems.map(x => Systems[x]).join(', ')), mark(cell(...r.tags.flatMap((t, i) => [i ? ' ' : '', raw('span', 'badge outline', t)])), r.tags.join('\n')),
+                const tr = el('tr', null, mark(el('td', 'host', el('div', 'lb-n', icon(kind?.icon ?? Icons.file), el('div', null, open_, ' ', r.pinned && badge('brand', 'Empfohlen'), r.approved && tip(badge('ok', 'Geprüft'), `${bastionSay('Geprüft am')} ${when(r.approved, true)}`), r.risky && tip(badge('warn', 'Auffällig'), r.risks.map(x => bastionSay(x)).join('\n')), r.reports > 0 && badge('warn', 'Gemeldet'), r.description && raw('small', null, r.description), r.parts > 0 && el('small', 'muted', `${r.parts} Teile kommen mit`)))), r.name), kindCell(r.kind), mark(cell(raw('span', r.category ? null : 'muted', sort(r))), sort(r)),
+                    mark(cell(s && badge(r.newer ? 'info' : r.imported ? 'ok' : 'outline', s)), bastionSay(s)), mark(cell(r.vendor && raw('span', null, r.vendor)), r.vendor), mark(cell(r.systems.length > 0 && tags(r.systems.map(x => bastionSay(Systems[x] ?? x)))), r.systems.map(x => Systems[x] ?? x).join('\n')), mark(cell(r.tags.length > 0 && tags(r.tags)), r.tags.join('\n')),
                     mark(cell(raw('span', null, r.from || r.author)), r.from || r.author), mark(cell(liked(r) > 0 && el('span', 'cm-likes', icon(Thumb), String(r.up), r.works > 0 && el('small', 'muted', `läuft bei ${r.works}`))), String(liked(r)), liked(r)), mark(cell(version(r.version)), version(r.version), r.version), mark(cell(when(r.changed, true)), when(r.changed, true), r.changed ?? 0),
                     el('td', 'asg-actions', withIcon(Icons.eye, r.newer ? 'Vergleichen' : 'Ansehen', 'secondary small', () => open(r)), dots(r.name, () => items(r), run(r))));
                 tr.sortItem = r; tr.dataset.rowDetails = ''; tr.addEventListener('click', e => { if (!e.target.closest('a, button, input, label')) open(r); }); menu(tr, r.name, () => items(r), run(r)); return tr;
@@ -134,11 +141,17 @@
             load: async () => {
                 const r = await get('List'); if (!r) return null;
                 return { all: r, rows: r.entries.sort((a, b) => a.name.localeCompare(b.name, bastionLang.numbers)), after() {
-                    kinds = r.kinds; sorts = r.categories; chip.count(r.entries); fill('category', pairs(r.entries.filter(e => e.kind === 'script').map(e => [e.category || 'none', sort(e)]))); fill('kind', pairs(r.entries.map(e => [e.kind, r.kinds.find(k => k.key === e.kind).many]).concat(wanted.kind ? [[wanted.kind, r.kinds.find(k => k.key === wanted.kind)?.many ?? wanted.kind]] : []))); fill('vendor', pairs(r.entries.map(e => [e.vendor, e.vendor]))); fill('system', pairs(r.entries.flatMap(e => e.systems.map(s => [s, Systems[s]]))));
-                    checked(r.sources);
+                    kinds = r.kinds; sorts = r.categories; chip.count(r.entries); fill('category', pairs(r.entries.map(e => [e.category || 'none', sort(e)]))); fill('kind', pairs(r.entries.map(e => [e.kind, r.kinds.find(k => k.key === e.kind).many]).concat(wanted.kind ? [[wanted.kind, r.kinds.find(k => k.key === wanted.kind)?.many ?? wanted.kind]] : []))); fill('vendor', pairs(r.entries.map(e => [e.vendor, e.vendor]))); fill('system', pairs(r.entries.flatMap(e => e.systems.map(s => [s, (Systems[s] ?? s)]))));
+                    checked(r.sources); announce(r.notice);
                 } };
             },
         });
+    }
+    /** Nur Text, nie HTML. Weggeklickt bleibt sie weg, bis eine neue kommt. */
+    function announce(n) {
+        const box = $('[data-cm-notice]'), id = n && `${n.at}|${n.text}`; let seen = ''; try { seen = localStorage.getItem('bastion.community.notice') ?? ''; } catch { /* geht auch ohne */ }
+        box.hidden = !n || seen === id; if (box.hidden) return;
+        box.replaceChildren(raw('p', 'cm-pre', n.text), iconButton('M6 6l12 12M18 6L6 18', 'Schließen', () => { box.hidden = true; try { localStorage.setItem('bastion.community.notice', id); } catch { /* geht auch ohne */ } }));
     }
     function checked(sources) {
         const bad = sources.find(s => s.error), last = Math.min(...sources.map(s => s.checked ?? 0)); note.hidden = false; note.classList.toggle('av-error', !!bad); note.translate = false;
@@ -175,15 +188,20 @@
     function shared() {
         const States = { sent: ['info', 'Wird geprüft'], published: ['ok', 'Veröffentlicht'], refused: ['bad', 'Abgelehnt'], withdrawn: ['', 'Zurückgezogen'] };
         const Text = 'Es verschwindet aus der Community und wird auf GitHub gelöscht. Darf dein GitHub-Konto dort nichts löschen, wird es geschlossen. Wer es schon übernommen hat, behält es.', live = r => r.may && r.state !== 'withdrawn';
+        // Löschen entfernt nur die Zeile hier. Was noch geprüft wird oder veröffentlicht ist, erst zurückziehen.
+        const Forget = 'Der Eintrag verschwindet nur aus dieser Liste. Deine Vorlage in Bastion bleibt, und wer es übernommen hat, behält es.', over = r => r.state === 'withdrawn' || r.state === 'refused';
+        const many = (title, ok, text, handler) => async rows => { if (await bastionConfirm(text, { title: `${rows.length === 1 ? `„${rows[0].name}“` : `${rows.length} Einträge`} ${title}?`, ok, danger: true })) { await act(handler, { ids: rows.map(r => r.id).join(',') }); reload(); } };
+        const forget = many('aus der Liste löschen', 'Löschen', Forget, 'ForgetShare'), withdraw = many('zurückziehen', 'Zurückziehen', Text, 'Withdraw');
         const chip = chips(Object.entries(States).map(([k, [, text]]) => [k, text, r => r.state === k]));
-        const bulk = bastionBulk($('table.pm-table'), { need: 'community.share', take: true, one: 'Eintrag', many: 'Einträge', text: Text, remove: r => post('Withdraw', { ids: r.id }), done: reload });
+        const bulk = bastionBulk($('table.pm-table'), { one: 'Eintrag', many: 'Einträge', done: reload, actions: [
+            { label: 'Zurückziehen', need: 'community.share', when: rows => rows.every(live), run: withdraw }, { label: 'Löschen', need: 'community.share', when: rows => rows.every(over), run: forget }] });
         const again = r => r.kind === 'bundle' ? (get('List').then(l => { kinds = l?.kinds ?? []; bundle(r); })) : window.bastionShare(r.kind, r.local, r.name, { form: r.form, done: reload });
-        const items = r => [(may('share') && r.may && !r.gone ? item('again', Icons.share, r.state === 'withdrawn' ? 'Noch einmal teilen …' : 'Neue Fassung teilen …') : '') + (r.link ? item('github', Icons.open, 'Auf GitHub ansehen') : ''), may('share') && live(r) ? item('withdraw', Icons.bin, 'Zurückziehen', '', 'danger') : ''];
-        const run = r => async k => { if (k === 'again') again(r); else if (k === 'github') window.open(r.link, '_blank', 'noopener'); else if (k === 'withdraw' && await bastionConfirm(Text, { title: `„${r.name}“ zurückziehen?`, ok: 'Zurückziehen', danger: true })) { await act('Withdraw', { ids: r.id }); reload(); } };
+        const items = r => [(may('share') && r.may && !r.gone ? item('again', Icons.share, r.state === 'withdrawn' ? 'Noch einmal teilen …' : 'Neue Fassung teilen …') : '') + (r.link ? item('github', Icons.open, 'Auf GitHub ansehen') : ''), may('share') ? (live(r) ? item('withdraw', Icons.undo ?? Icons.bin, 'Zurückziehen', '', 'danger') : '') + (over(r) ? item('forget', Icons.bin, 'Löschen', '', 'danger') : '') : ''];
+        const run = r => async k => { if (k === 'again') again(r); else if (k === 'github') window.open(r.link, '_blank', 'noopener'); else if (k === 'withdraw') withdraw([r]); else if (k === 'forget') forget([r]); };
         page = table({
             match: r => chip.fits(r) && has(filters.kind.value, r.kind) && (!search.value.trim() || finds([r.name, r.login, bastionSay(Names[r.kind])].join(' '), search.value)), none: 'Du hast noch nichts geteilt.', bulk: () => bulk, sorts: { value: (r, k) => k === 'liked' ? r.up + r.works : r[k] ?? 0, kinds: { version: 'number', liked: 'number', at: 'date' } },
             row(r) {
-                const tr = el('tr', null, bulk.cell(may('share') && live(r) ? r.id : null, r.name, r), mark(el('td', 'host', raw('strong', null, r.name), r.gone && el('small', 'muted block', 'Hier gelöscht')), r.name), kindCell(r.kind), mark(cell(badge(...States[r.state]), r.reports > 0 && badge('warn', `${r.reports}× gemeldet`), r.note && el('small', r.state === 'refused' ? 'av-error block' : 'muted block', r.note)), bastionSay(States[r.state][1])),
+                const tr = el('tr', null, bulk.cell(may('share') && (live(r) || over(r)) ? r.id : null, r.name, r), mark(el('td', 'host', raw('strong', null, r.name), r.gone && el('small', 'muted block', 'Hier gelöscht')), r.name), kindCell(r.kind), mark(cell(badge(...States[r.state]), r.reports > 0 && badge('warn', `${r.reports}× gemeldet`), r.note && el('small', r.state === 'refused' ? 'av-error block' : 'muted block', r.note)), bastionSay(States[r.state][1])),
                     mark(cell(raw('span', null, r.login), !r.may && el('small', 'muted block', 'Ändern geht nur mit diesem Konto.')), r.login), mark(cell(version(r.version)), version(r.version), r.version), mark(cell(r.up + r.works > 0 && el('span', 'cm-likes', icon(Thumb), String(r.up), r.works > 0 && el('small', 'muted', `läuft bei ${r.works}`))), String(r.up + r.works), r.up + r.works), mark(cell(when(r.at), raw('small', 'muted block', r.by)), when(r.at, true), r.at), el('td', 'asg-actions', dots(r.name, () => items(r), run(r))));
                 menu(tr, r.name, () => items(r), run(r)); return tr;
             },
@@ -193,22 +211,51 @@
 
     // ---------- Wünsche und Fehler ----------
     function wishes() {
-        const States = { open: ['outline', 'Offen'], planned: ['info', 'Geplant'], done: ['ok', 'Fertig'] }, Kinds = { wish: ['outline', 'Wunsch'], bug: ['warn', 'Fehler'] };
-        const chip = chips([['wish', 'Wünsche', r => r.kind === 'wish'], ['bug', 'Fehler', r => r.kind === 'bug'], ['open', 'Offen', r => r.state === 'open'], ['planned', 'Geplant', r => r.state === 'planned'], ['done', 'Fertig', r => r.state === 'done'], ['mine', 'Von hier', r => r.mine]]);
+        const States = { open: ['outline', 'Offen'], planned: ['info', 'Geplant'], done: ['ok', 'Fertig'], refused: ['bad', 'Abgelehnt'], closed: ['outline', 'Geschlossen'] }, Kinds = { wish: ['outline', 'Wunsch'], bug: ['warn', 'Fehler'] };
+        const chip = chips([['wish', 'Wünsche', r => r.kind === 'wish'], ['bug', 'Fehler', r => r.kind === 'bug'], ['open', 'Offen', r => r.state === 'open'], ['planned', 'Geplant', r => r.state === 'planned'], ['done', 'Fertig', r => r.state === 'done'], ['mine', 'Von hier', r => r.mine], ['news', 'Neue Antwort', r => r.unread > 0]]);
+        const count = n => { const b = document.querySelector('[data-community-count]'); if (b) { b.hidden = !n; b.textContent = n > 99 ? '99+' : n; } };
         async function up(r) { const a = await act('Vote', { issue: r.issue, kind: 'up', on: !r.voted }); if (a.ok) reload(); }
-        function show(r) {
-            const f = quiet(K.dialog(r.title, 'lb-m')); f.head.translate = false; f.content.append(el('p', null, badge(...Kinds[r.kind]), ' ', badge(...States[r.state])), raw('p', 'cm-pre', r.text), raw('p', 'muted fine', [r.author, when(r.created, true), r.system, r.bastion && 'Bastion ' + r.bastion].filter(Boolean).join(' · ')));
-            f.cancel.textContent = 'Schließen'; f.ok.textContent = 'Auf GitHub ansehen'; f.ok.onclick = () => window.open(r.link, '_blank', 'noopener'); if (may('vote')) f.left(withIcon(Thumb, r.voted ? 'Daumen hoch zurücknehmen' : 'Daumen hoch', 'secondary', () => { f.d.close(); up(r); }));
+        const Turns = { open: 'Wieder offen', planned: 'Als geplant markiert', done: 'Als erledigt markiert', refused: 'Abgelehnt', closed: 'Geschlossen' };
+        /** Verlauf wie in einem Chat: Beschreibung, Antworten und jede Änderung des Stands. Alles darin ist fremder Text. */
+        async function show(r) {
+            const f = quiet(K.dialog(r.title, 'cm-talk')), log = el('div', 'cm-talk-log', el('p', 'muted', 'Wird geladen …')), state = el('span'), hint = el('div'); f.head.translate = false; log.setAttribute('role', 'log'); log.tabIndex = 0;
+            f.content.append(el('div', 'cm-talk-top', badge(...Kinds[r.kind]), ' ', state, raw('span', 'muted fine', [r.system, r.bastion && 'Bastion ' + r.bastion].filter(Boolean).join(' · '))), log);
+            state.append(badge(...States[r.state])); f.cancel.textContent = 'Schließen'; f.ok.textContent = 'Auf GitHub ansehen'; f.ok.classList.add('secondary'); f.ok.onclick = () => window.open(r.link, '_blank', 'noopener');
+            if (may('vote') && r.state !== 'refused' && r.state !== 'closed') f.left(withIcon(Thumb, r.voted ? 'Daumen hoch zurücknehmen' : 'Daumen hoch', 'secondary', () => { f.d.close(); up(r); }));
+            const said = (l, first) => el('div', 'cm-say' + (l.mine ? ' mine' : l.team ? ' team' : '') + (l.fresh ? ' fresh' : ''), el('div', 'cm-say-head', raw('strong', null, l.author || '?'), l.team ? badge('info', 'Bastion-Team') : null, l.fresh ? badge('ok', 'Neu') : null, raw('span', 'muted fine', when(l.at))), raw('div', 'cm-pre', l.text || (first ? '–' : '')));
+            const turn = l => el('div', 'cm-turn' + (l.fresh ? ' fresh' : ''), badge(States[l.state][0], Turns[l.state]), ' ', raw('span', 'muted fine', when(l.at)), l.fresh ? ' ' : null, l.fresh ? badge('ok', 'Neu') : null);
+            let seen = '';
+            async function load(jump) {
+                const t = await fetch(C.url('Talk', { issue: r.issue })).then(x => x.json()).catch(() => ({ ok: false, message: 'Der Server ist nicht erreichbar.' })); if (!f.d.isConnected) return;
+                if (!t.ok) { if (!seen) log.replaceChildren(raw('p', 'cm-pre', r.text), el('p', 'muted', t.message)); return; }
+                count(t.unread); if (jump) reload();
+                const now = JSON.stringify([t.state, t.lines.length, t.lines.at(-1)?.at]); if (now === seen) return; const was = seen; seen = now;
+                state.replaceChildren(badge(...States[t.state]));
+                log.replaceChildren(...[said({ author: t.author, text: t.text, at: t.created }, true), ...t.lines.map(l => l.state ? turn(l) : said(l)), t.lines.length ? null : el('p', 'muted cm-turn', 'Noch keine Antwort.'), t.problem ? el('p', 'muted cm-turn', t.problem) : null].filter(Boolean));
+                if (was || !t.lines.some(l => l.fresh)) log.scrollTop = log.scrollHeight; else log.querySelector('.fresh').scrollIntoView({ block: 'nearest' });
+            }
+            if (may('wish')) {
+                const text = input('', { lines: 3, max: 4000, placeholder: 'Antworten …' }), found = el('div'), who = el('span', 'muted fine'), fine = check('Die gefundenen Stellen dürfen öffentlich werden.', false, () => ready()); let now = null, timer = 0;
+                const send = button('Antworten', '', () => f.busy(async () => { const a = await post('Reply', { issue: r.issue, text: text.value, fine: fine.input.checked }); if (!a.ok) { f.say(a.message); return; } f.say(''); text.value = ''; now = null; found.replaceChildren(); ready(); bastionToast(a.message, 'ok'); await load(true); }));
+                const ready = () => { send.disabled = text.value.trim().length < 2 || !now?.account || now.account.problem || now.hints.some(h => h.block) || now.hints.length > 0 && !fine.input.checked; };
+                const look = async () => {
+                    const a = await post('CheckWish', { title: '', text: text.value }); if (!f.d.isConnected) return; if (!a.ok) { f.say(a.message); return; } now = a.extra;
+                    found.replaceChildren(...C.hits(now.hints), ...(now.hints.length && !now.hints.some(h => h.block) ? [fine] : []));
+                    who.replaceChildren(...(!now.account ? ['Zum Antworten brauchst du ein GitHub-Konto. Verbinden kannst du es unten auf der Seite „Community“.'] : now.account.problem ? ['Die Verbindung zu GitHub ist abgelaufen. Bitte neu verbinden.'] : [el('span', null, 'Das ist öffentlich. Du schreibst als'), ' ', raw('strong', null, now.account.login)])); ready();
+                };
+                text.setAttribute('aria-label', 'Antwort'); text.addEventListener('input', () => { clearTimeout(timer); now = null; ready(); timer = setTimeout(look, 400); }); ready(); hint.className = 'cm-talk-reply'; hint.append(who, el('div', 'field', text), found, el('div', 'cm-talk-send', send)); f.content.append(hint); look();
+            }
+            await load(true); const beat = bastionFresh.every(() => f.d.isConnected ? load(false) : beat.stop(), { seconds: 60, always: true });
         }
-        const items = r => [item('view', Icons.eye, 'Ansehen') + (may('vote') ? item('up', Thumb, r.voted ? 'Daumen hoch zurücknehmen' : 'Daumen hoch') : '') + item('github', Icons.open, 'Auf GitHub ansehen')], run = r => k => k === 'view' ? show(r) : k === 'up' ? up(r) : window.open(r.link, '_blank', 'noopener');
+        const items = r => [item('view', Icons.eye, 'Ansehen und antworten') + (may('vote') ? item('up', Thumb, r.voted ? 'Daumen hoch zurücknehmen' : 'Daumen hoch') : '') + item('github', Icons.open, 'Auf GitHub ansehen')], run = r => k => k === 'view' ? show(r) : k === 'up' ? up(r) : window.open(r.link, '_blank', 'noopener');
         page = table({
-            match: r => chip.fits(r) && (!search.value.trim() || finds([r.title, r.text, r.author].join(' '), search.value)), none: 'Noch hat niemand etwas gemeldet.', sorts: { value: (r, k) => k === 'liked' ? r.up : r[k] ?? 0, kinds: { liked: 'number', created: 'date' } },
+            match: r => chip.fits(r) && (!search.value.trim() || finds([r.title, r.text, r.author].join(' '), search.value)), none: 'Noch hat niemand etwas gemeldet.', sorts: { value: (r, k) => k === 'liked' ? r.up : r[k] ?? 0, kinds: { liked: 'number', answers: 'number', created: 'date' } },
             row(r) {
-                const b = el('button', 'link-button', ''); b.type = 'button'; b.append(raw('span', null, r.title)); b.addEventListener('click', () => show(r)); const thumb = el('button', 'cm-thumb' + (r.voted ? ' on' : ''), icon(Thumb), ' ', String(r.up)); thumb.type = 'button'; thumb.disabled = !may('vote'); thumb.dataset.tip = r.voted ? 'Daumen hoch zurücknehmen' : 'Daumen hoch'; thumb.setAttribute('aria-pressed', r.voted); thumb.addEventListener('click', () => up(r));
-                const tr = el('tr', null, mark(el('td', 'host', b, r.text && raw('small', 'muted block cm-short', r.text)), r.title), mark(cell(badge(...Kinds[r.kind])), bastionSay(Kinds[r.kind][1])), mark(cell(badge(...States[r.state])), bastionSay(States[r.state][1])), mark(el('td', null, thumb), String(r.up), r.up), mark(cell(raw('span', null, r.author)), r.author), mark(cell(when(r.created, true)), when(r.created, true), r.created ?? 0), el('td', 'asg-actions', dots(r.title, () => items(r), run(r))));
+                const b = el('button', 'link-button', ''); b.type = 'button'; b.append(raw('span', null, r.title)); b.addEventListener('click', () => show(r)); const news = r.unread ? badge('ok', 'Neue Antwort') : null; const thumb = el('button', 'cm-thumb' + (r.voted ? ' on' : ''), icon(Thumb), ' ', String(r.up)); thumb.type = 'button'; thumb.disabled = !may('vote'); thumb.dataset.tip = r.voted ? 'Daumen hoch zurücknehmen' : 'Daumen hoch'; thumb.setAttribute('aria-pressed', r.voted); thumb.addEventListener('click', () => up(r));
+                const tr = el('tr', null, mark(el('td', 'host', b, news && ' ', news, r.text && raw('small', 'muted block cm-short', r.text)), r.title), mark(cell(badge(...Kinds[r.kind])), bastionSay(Kinds[r.kind][1])), mark(cell(badge(...States[r.state])), bastionSay(States[r.state][1])), mark(cell(r.answers == null ? null : raw('span', r.answers ? null : 'muted', String(r.answers))), String(r.answers ?? ''), r.answers ?? 0), mark(el('td', null, thumb), String(r.up), r.up), mark(cell(raw('span', null, r.author)), r.author), mark(cell(when(r.created, true)), when(r.created, true), r.created ?? 0), el('td', 'asg-actions', dots(r.title, () => items(r), run(r))));
                 tr.dataset.rowDetails = ''; tr.addEventListener('click', e => { if (!e.target.closest('a, button, input, label')) show(r); }); menu(tr, r.title, () => items(r), run(r)); return tr;
             },
-            load: async () => { const r = await get('Wishes'); return r && { all: r, rows: r.wishes.sort((a, b) => b.up - a.up), after() { chip.count(r.wishes); } }; },
+            load: async () => { const r = await get('Wishes'); return r && { all: r, rows: r.wishes.sort((a, b) => (b.unread > 0) - (a.unread > 0) || b.up - a.up), after() { chip.count(r.wishes); count(r.wishes.reduce((n, w) => n + w.unread, 0)); } }; },
         });
     }
 

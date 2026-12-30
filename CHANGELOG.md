@@ -3,6 +3,79 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.113.0] - 2026-12-30
+
+Agent-Version: 0.108.0 (neu). Sie ist nötig für die Ende-zu-Ende-Verschlüsselung, Aufnahme und Eingabesperre der Fernwartung, die zweite Adresse und ein neues Zertifikat des Servers, die „Übersicht“ im Agent-Fenster, die Rückgaben aus Variablen und die Umlaute in Ausgaben. Alles andere läuft weiter mit allen Agents ab 0.78.0. Dazu gehört Bastion Connect 1.24.0.
+
+Neue Rechte hat zuerst nur „Vollzugriff“. Eingriffe wie Isolieren, Aufräumen oder Umbenennen brauchen je ein eigenes. KI-Chat, „Kennwort vergessen“ und Single Sign-on sind ab Werk aus.
+
+### Neu
+- **Fernwartung, Ende-zu-Ende verschlüsselt:** Bild, Zwischenablage und Eingaben kann der Server nicht mitlesen. Browser und Gerät zeigen denselben Sicherheitscode.
+- **Fernwartung, Eingabe sperren:** Maus und Tastatur am Gerät reagieren nicht, solange du arbeitest (Windows und Linux). Strg+Alt+Entf hebt die Sperre auf, nach einem Abbruch endet sie von selbst.
+- **Fernwartung, Bildschirmfoto und Aufnahme:** Beides landet nur auf deinem Computer. Während der Aufnahme steht das am Gerät.
+- **Single Sign-on:** Anmelden über Microsoft Entra ID, Google, Authentik, Keycloak, Authelia, Okta, jeden anderen Anbieter mit OpenID, GitHub, SAML 2.0, LDAP oder Active Directory. Auf Wunsch entsteht das Konto beim ersten Anmelden von selbst, die Rolle kommt aus der Gruppe.
+- **Nur noch Single Sign-on:** Hat das einmal geklappt, sperrst du die Anmeldung mit Kennwort. Ein Notfall-Konto bleibt, dazu der Notausgang `BASTION_PASSWORD_LOGIN=on`.
+- **Kennwort vergessen:** Link per E-Mail, kurz gültig und nur einmal. Ein Schalter für alle.
+- **KI-Chat** mit dem Anbieter und Modell deiner Wahl: Claude, OpenAI, viele andere Anbieter und eigene Modelle über Ollama oder LM Studio. Die KI darf nur, was du darfst. Jede Änderung zeigt sie dir als Plan, erst deine Freigabe führt sie aus. Wer das nicht will, schaltet „Änderungen ohne Rückfrage“ ein (ab Werk aus).
+  - Die Antwort läuft weiter, wenn du die Seite wechselst. Eine Meldung und die Zahl am Menü zeigen, dass sie fertig ist. Auf Wunsch steht der Chat an der Seite.
+  - Meine Chats und öffentliche Chats, Suche in beiden und über Strg+K, Anpinnen, Papierkorb mit Frist.
+  - Bilder, PDFs und Textdateien anhängen. „KI fragen“ gibt es an Gerät, Alarm, Check und Job.
+  - Vorlagen, feste Anweisungen, Hinweise je Kunde und Fragen nach Zeitplan, die nur lesen dürfen.
+  - Frage ändern, neu antworten lassen, Änderung rückgängig machen lassen, Tabellen als CSV oder Diagramm, Antwort als Notiz, Skript oder KI-Befehl übernehmen.
+  - Verbrauch und Kosten je Benutzer mit Grenze im Monat, Suche im Internet (ab Werk aus) und Kundendaten nur als Platzhalter schicken.
+- **Zugänge für SSH und RDP** je Kunde, Standort oder Gerät. Sie vererben sich nach unten, die IP-Adresse kommt aus dem Inventar, und „Gilt für“ trennt Geräte in der Domäne von denen ohne. Beim Verbinden wählst du einen aus und bist angemeldet, SSH geht auch direkt im Browser.
+  - Testen, Kennwort zentral tauschen, Ablaufdatum mit Erinnerung, Bestätigung vor dem Verbinden und eine Übersicht aller Zugänge.
+  - Bastion speichert Kennwörter und Schlüssel verschlüsselt und zeigt sie nie wieder an.
+- **Zertifikat des Servers** (Einstellungen → System): eigenes hochladen oder von Let's Encrypt holen, über den Webserver oder über DNS. Bastion prüft es, stellt ohne Neustart um, verlängert von selbst und kann zurück. Die Seite zeigt vorher, welche Geräte die Verbindung verlieren würden.
+- **Agent-Fenster, Übersicht:** Ampel für Sicherung, Virenschutz, Updates und Speicher, Hinweise und Links der IT, „Problem melden“ mit Bildschirmfoto, Neustart selbst planen und „Bitte nicht stören“. Jeder Teil lässt sich ausschalten. Wer schon eigene Regeln hat, schaltet den Bereich in „Agent-Oberfläche“ ein.
+  - Nachrichten mit dem Haken „Dringend“ erscheinen trotz „Bitte nicht stören“.
+- **Softwarepakete:** mehrere Programme unter einem Namen, zum Beispiel „Standardsoftware“, auch aus verschiedenen Quellen. Du wählst sie in Konfigurationen, Zuweisungen, Jobs und Workflows wie ein einzelnes Programm.
+- **E-Mail über Microsoft 365** ohne eigene App-Registrierung: „Verbinden“ klicken und als Administrator anmelden, den Rest richtet Bastion ein. Dazu Absendername, eigene Texte mit Bausteinen, eine Testmail mit genauer Fehlersuche und die Befehle, mit denen du die App auf ein Postfach beschränkst.
+- **Skripte, Rückgaben aus Variablen:** Es genügt `$knr = "12345"`. „Auf Gerät testen“ zeigt danach alle Variablen, und mit einem Klick landet eine in einem eigenen Feld.
+- **Skripte:** eigener Einsatz „Workflow“, Selbstheilung auch mit Monitoring-Skripten, Kennung für den Austausch neu erzeugen und ein Skript als KI-Befehl speichern.
+- **Shell:** Screenshot und Aufzeichnung wie in der Fernwartung, der Verlauf auf Wunsch auch als Textdatei.
+- **Vorgaben:** Der Sollzustand deiner Geräte über Zuweisungen, je Vorgabe aus, nur melden oder durchsetzen. Die Seite „Vorgaben“ zeigt Abweichungen je Kunde. Fällt eine Vorgabe weg, stellt Bastion den alten Wert zurück.
+  - Windows-Einstellungen, Browser, Dienste, Drucker, Netzlaufwerke, WLAN, Zertifikate, unerwünschte Programme, Microsoft Defender, Windows-Firewall, BitLocker und verteilte Dateien.
+  - Zuweisungen bekommen auf Wunsch ein Enddatum („Gilt bis“).
+- **Jobs:** Ein Assistent fragt, was passieren soll, und zeigt vorher, welche Geräte es trifft.
+  - Neu sind Software installieren aus allen Paketquellen, Dateien verteilen (auf Wunsch reicht ein Gerät am Standort sie weiter), Aufräumen, Windows reparieren, Wiederherstellungspunkt, Umbenennen mit Domänenbeitritt und Isolieren.
+  - Wellen: erst die Testgeräte, dann ein Teil, dann der Rest. Bei zu vielen Fehlern hält der Job an.
+  - Feiertage auslassen, vorher absichern (Wiederherstellungspunkt oder Snapshot) und Ergebnisse aller Geräte in einer Tabelle vergleichen.
+  - Exit-Code 2 gilt als Warnung, mit eigenem Alarm. Die Spalte „Ausgabe“ zeigt die erste Zeile, ein Klick alles.
+- **Workflows:** Die neuen Aktionen gibt es auch als Schritte, zum Beispiel ein Gerät isolieren. Es bleibt für Bastion erreichbar, und die Isolierung endet von selbst.
+  - Neue Auslöser: eine E-Mail und mehrere Ereignisse zusammen. Der Inhalt der E-Mail ist nie ein Befehl.
+  - KI-Schritt: fasst einen Fehler zusammen und schlägt eine Lösung vor, ausführen darf er nichts.
+  - Freigabe über Telegram für verknüpfte Benutzer, einmal gültig und mit Ablauf.
+  - Vorlagen, mit denen sich Geräte selbst reparieren.
+- **Flathub und Snap im Patchmanagement**, mit Konfigurationen, Ausnahmen, Kiosk und History, dazu in Jobs und Workflows. Gesucht wird über ein Gerät. Fehlt Flathub am Gerät, richtet der Agent es ein.
+- **Paketsuche mit Reitern** je Quelle in Workflows, Jobs und Zuweisungen. Treffer merkt sich Bastion sechs Stunden.
+- **Zweite Adresse des Servers** (Einstellungen → System → „Adresse des Servers“): Ist die Hauptadresse nicht erreichbar, nehmen die Agents die andere. Zum Umziehen tauschst du beide, die Geräte wechseln ohne Neuinstallation. Eine Liste zeigt, wer noch fehlt.
+- **Fälschungssicheres Protokoll:** Jeder Eintrag im Activity Feed hängt am vorigen. Ändert oder löscht jemand etwas in der Datenbank, zeigt Bastion die Stelle und warnt.
+- **Community:** Empfohlenes, Geprüftes, Risiken, Pakete und Ankündigungen.
+  - Kategorien und Systeme legt jeder beim Teilen selbst an, bei allen Arten von Einträgen. Danach sehen sie alle. Eine Kategorie ist keine Pflicht mehr.
+  - Tags stehen als Schildchen da, vorhandene werden vorgeschlagen.
+  - Die Liste holt Bastion auf Wunsch alle paar Minuten, frühestens alle fünf.
+  - Antworten auf deine Wünsche und Fehler liest und schreibst du direkt in Bastion. Jede Änderung des Stands steht dabei, die Zahl am Menü zeigt Neues.
+  - Zurückgezogene und abgelehnte Einträge lassen sich aus „Von hier geteilt“ löschen.
+- **Vorgaben, Jobs am Gerät:** Die Seite „Vorgaben“ erklärt sich selbst. Im Reiter „Jobs“ eines Geräts fehlen leere Bereiche, und du kannst den Verlauf löschen (eigenes Recht).
+- **Tags vorschlagen:** Wo du einen Tag einträgst, wählst du aus den vorhandenen, auch aus denen, die du in den Einstellungen angelegt hast.
+
+### Geändert
+- „Einstellungen“ steht im Menü wieder unter „Verwaltung“.
+- CMD-Jobs, die mit Exit-Code 2 enden, sind jetzt eine Warnung und kein Fehler mehr.
+- Einstellungen → „Adresse des Servers“ zeigt die Adresse aus `BASTION_PUBLIC_URL`. Was du dort änderst, geht vor und bleibt gespeichert.
+- „Teilen“ und „Wunsch oder Fehler melden“ sagen, was noch fehlt, statt nur einen grauen Knopf zu zeigen.
+- Trägst du an einem Gerät einen Tag ein, bleibt die Seite an ihrer Stelle. Das gilt auch für andere Formulare.
+
+### Behoben
+- Umlaute in der Ausgabe von Skripten und Befehlen kamen unter Windows falsch an.
+- Proxmox Backup Server: Haben Gäste aus zwei Datenspeichern denselben Namen, vermischte Bastion ihre Läufe und zeigte ein gutes Backup als fehlgeschlagen.
+- Das Suchfeld im Fenster „Skript ausführen“ war zu hoch.
+- Einstellungen → Benachrichtigungen → Kanäle: Die Seite meldete „Gespeichert.“, speicherte aber nichts.
+- Auswahllisten in Fenstern waren unten abgeschnitten, zum Beispiel bei „Neues Tag“.
+- Ein gespeichertes Kennwort in den Eingaben eines Skripts ging beim Bearbeiten verloren.
+- Rund 250 Texte standen auch in der englischen Oberfläche auf Deutsch.
+
 ## [0.112.0] - 2026-12-29
 
 Agent-Version: 0.106.0 (unverändert).

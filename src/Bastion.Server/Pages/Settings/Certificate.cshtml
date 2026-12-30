@@ -1,0 +1,126 @@
+@page "/settings/certificate"
+@model Bastion.Server.Pages.Settings.CertificateModel
+@using Bastion.Server.Agents
+@using Bastion.Server.Tls
+@using Bastion.Server.Users
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "Zertifikat des Servers";
+    var off = !Model.Https;
+    static string From(string source) => source switch { "upload" => "Eigenes Zertifikat", "acme" => "Let's Encrypt", "folder" => "Aus dem Ordner /certs", _ => "Selbstsigniert" };
+    var fields = Model.Fields;
+    var names = Model.AcmeNames.Count > 0 ? string.Join(", ", Model.AcmeNames) : "";
+}
+@functions {
+    static string Finger(string s) => string.Join(':', s.Chunk(2).Select(c => new string(c)));
+}
+@if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
+@if (Model.Failed is not null) { <div class="notice warn-box" data-toast="error">@Model.Failed</div> }
+<div class="page-head set-head"><div><h1>Zertifikat des Servers</h1><p>Mit welchem Zertifikat sich Bastion im Browser und bei den Agents ausweist.</p></div></div>
+
+@if (off)
+{
+    <section class="card set-sec"><header><div><h2>Hier gibt es nichts zu tun</h2></div></header>
+        <div class="set-body prose"><p>Bastion läuft ohne eigenes HTTPS (<code>Bastion__Tls__Mode=Off</code>). Um das Zertifikat kümmert sich der Reverse Proxy davor, z. B. Caddy. Trage ein eigenes Zertifikat dort ein.</p>
+            <p>Soll Bastion HTTPS selbst übernehmen, setze den Modus auf <code>Auto</code> und leite Port 443 direkt auf Bastion.</p></div></section>
+    return;
+}
+
+@{ void Facts(Bastion.Server.Pages.Settings.CertificateModel.View v)
+    {
+        <div class="limit-row"><span><strong>Herkunft</strong></span><span class="set-value">@From(v.Source)</span></div>
+        <div class="limit-row"><span><strong>Gilt für</strong></span><span class="set-value">@Data(v.Names.Count > 0 ? string.Join(", ", v.Names) : v.Subject)</span></div>
+        <div class="limit-row"><span><strong>Ausgestellt von</strong></span><span class="set-value">@Data(v.Issuer)</span></div>
+        <div class="limit-row"><span><strong>Gültig bis</strong></span><span class="set-value">@v.Until.ToLocalTime().ToString("dd.MM.yyyy") <span class="badge @(v.Days < (v.Source == "acme" ? 2 : 7) ? "bad" : v.Days < ServerCertificates.WarnDays && v.Source != "acme" ? "warn" : "ok")">@(v.Days < 0 ? "abgelaufen" : v.Days == 1 ? "noch 1 Tag" : $"noch {v.Days} Tage")</span></span></div>
+        <div class="limit-row"><span><strong>Fingerabdruck</strong><span class="muted fine">SHA-256</span></span><span class="set-value mono fine">@Data(Finger(v.Thumbprint))</span></div>
+        @if (v.Missing.Count > 0) { <p class="notice warn-box">Das Zertifikat gilt nicht für @Data(string.Join(", ", v.Missing)). Browser zeigen dort eine Warnung.</p> }
+        @if (v.ChainMissing) { <p class="notice warn-box">Es fehlt ein Zwischenzertifikat, oder das Zertifikat stammt von einer eigenen Zertifizierungsstelle. Bei einem gekauften Zertifikat lade die Datei mit der ganzen Kette hoch.</p> }
+        else if (!v.Trusted && v.Source != "self") { <p class="notice info">Diesem Zertifikat vertraut nur, wer die Zertifizierungsstelle kennt. Neue Agents bekommen deshalb seinen Fingerabdruck mit.</p> }
+    }
+}
+
+<section class="card set-sec">
+    <header><div><h2>In Benutzung</h2>@if (Model.RenewsFrom is { } from) { <p>Bastion verlängert es ab dem @from.ToLocalTime().ToString("dd.MM.yyyy") von selbst.</p> }</div>
+        <div class="head-actions">
+            @if (Model.CanGoBack) { <form method="post" asp-page-handler="Back" data-no-draft data-ask="Zurück zum vorherigen Zertifikat? Das gilt sofort."><button type="submit" class="button secondary small" data-need="@Permissions.SettingsCertificate">Zurück zum vorherigen</button></form> }
+            @if (Model.Shown is { Source: "upload" or "acme" } && !Model.Demo) { <form method="post" asp-page-handler="Standard" data-no-draft><button type="submit" class="button secondary small" data-need="@Permissions.SettingsCertificate">@(Model.Standard == "folder" ? "Das aus dem Ordner benutzen" : "Selbstsigniertes benutzen")</button></form> }
+        </div></header>
+    <div class="set-body">@{ if (Model.Shown is { } shown) Facts(shown); }
+        @if (Model.LastError.Length > 0) { <p class="notice warn-box"><strong>Let's Encrypt@(Model.LastTry is { } tried ? $", {tried.ToLocalTime():dd.MM.yyyy HH:mm}" : ""):</strong> @Model.LastError</p> }</div>
+</section>
+
+@if (Model.Waiting is { } next)
+{
+    <section class="card set-sec" id="cert-next">
+        <header><div><h2>Vorgemerkt</h2><p>Gilt erst, wenn du umstellst. Ein Neustart ist nicht nötig, und du kannst jederzeit zurück.</p></div>
+            <div class="head-actions"><form method="post" asp-page-handler="Drop" data-no-draft data-ask="Vorgemerktes Zertifikat verwerfen?"><button type="submit" class="button secondary small" data-need="@Permissions.SettingsCertificate">Verwerfen</button></form></div></header>
+        <div class="set-body">@{ Facts(next); }
+            @if (Model.Lost.Count == 0) { <p class="notice info">Alle Geräte bleiben verbunden. Agents ab Version @AgentFeatures.CertificateMinVersion lassen sich das neue Zertifikat vom Server nachweisen.</p> }
+            else
+            {
+                <p class="notice warn-box"><strong>Diese Geräte würden die Verbindung verlieren: @Model.Lost.Count.</strong> Ihr Agent ist älter als @AgentFeatures.CertificateMinVersion und nimmt kein anderes Zertifikat an. Aktualisiere ihn zuerst. Danach stellst du ohne Verlust um.</p>
+                <div class="table-scroll"><table class="devices dev-table" data-cols="certificate-devices"><thead><tr><th>Gerät</th><th>Kunde</th><th>Agent</th><th>Zuletzt gesehen</th></tr></thead>
+                    <tbody>@foreach (var d in Model.Lost) { <tr><td><a href="/devices/@d.Id">@Data(d.Name)</a></td><td>@Data(d.Customer)</td><td>@Data(d.Agent)</td><td data-value="@(d.Seen?.ToUnixTimeSeconds() ?? 0)">@(d.Seen is { } seen ? seen.ToLocalTime().ToString("dd.MM.yyyy HH:mm") : "–")</td></tr> }</tbody></table></div>
+            }
+            <form method="post" asp-page-handler="Use" class="cert-use" data-no-draft data-no-dirty data-ask="Jetzt umstellen? Neue Verbindungen benutzen sofort das neue Zertifikat.">
+                @if (Model.Lost.Count > 0 || next.Missing.Count > 0)
+                {
+                    <label class="ui-switch"><span><strong>Trotzdem umstellen</strong><span class="muted fine">@(Model.Lost.Count > 0 ? "Auf den Geräten oben installierst du den Agent danach neu" : "Browser warnen dann unter der Adresse, für die es nicht gilt")</span></span>
+                        <span class="asg-switch"><input type="checkbox" role="switch" name="anyway" value="true" /><span class="asg-switch-track"></span></span></label>
+                }
+                <div class="cert-go"><button type="submit" class="button" data-need="@Permissions.SettingsCertificate">Jetzt umstellen</button></div>
+            </form>
+        </div>
+    </section>
+}
+
+<section class="card set-sec">
+    <header><div><h2>Eigenes Zertifikat hochladen</h2><span class="explain"><p>PFX und P12 enthalten den Schlüssel schon. Bei PEM, CRT oder CER wählst du den privaten Schlüssel als zweite Datei, außer er steht mit in der ersten.</p>
+        <p>Der Schlüssel liegt verschlüsselt in der Datenbank. Bastion zeigt ihn nie wieder an.</p></span><p>Bastion prüft es zuerst und merkt es nur vor.</p></div></header>
+    <form method="post" asp-page-handler="Upload" enctype="multipart/form-data" class="set-body" data-no-draft data-no-dirty autocomplete="off">
+        <label class="limit-row"><span><strong>Zertifikat</strong><span class="muted fine">PFX, P12, PEM, CRT oder CER</span></span><input type="file" name="file" accept=".pfx,.p12,.pem,.crt,.cer,.der" required /></label>
+        <label class="limit-row"><span><strong>Privater Schlüssel</strong><span class="muted fine">Nur, wenn er in einer eigenen Datei liegt</span></span><input type="file" name="key" accept=".key,.pem,.der" /></label>
+        <label class="limit-row"><span><strong>Kennwort</strong><span class="muted fine">Der PFX-Datei oder des Schlüssels, leer = keins</span></span><input type="password" name="password" maxlength="500" autocomplete="new-password" /></label>
+        <div class="cert-go"><button type="submit" class="button" data-need="@Permissions.SettingsCertificate" disabled="@Model.Demo">Prüfen und vormerken</button></div>
+    </form>
+</section>
+
+<form method="post" class="set-form" data-draft="server-zertifikat">
+    <section class="card set-sec">
+        <header><div><h2>Let's Encrypt</h2><span class="explain"><p>Let's Encrypt stellt kostenlos Zertifikate aus, denen alle Browser vertrauen. Sie gelten 90 Tage oder kürzer, Bastion verlängert sie rechtzeitig von selbst.</p>
+            <p>Mit dem Probelauf siehst du gefahrlos, ob alles stimmt. Let's Encrypt lässt nur wenige Fehlversuche zu, der Probelauf zählt dabei nicht mit.</p>
+            <p>Klappt eine Verlängerung nicht, behält Bastion das alte, versucht es später wieder und meldet es über die Benachrichtigungen („Zertifikat läuft ab“).</p></span>
+            <p>Mit dem Holen stimmst du den <a href="https://letsencrypt.org/repository/" target="_blank" rel="noopener noreferrer">Nutzungsbedingungen</a> zu.</p></div>
+            <div class="head-actions"><button type="submit" form="cert-test" class="button secondary small" data-need="@Permissions.SettingsCertificate" data-when-saved="@(Model.Planned && !Model.Demo ? "" : "off")">Probelauf</button>
+                <button type="submit" form="cert-get" class="button small" data-need="@Permissions.SettingsCertificate" data-when-saved="@(Model.Planned && !Model.Demo ? "" : "off")">Zertifikat holen</button></div></header>
+        <div class="set-body">
+            <div data-cert-run @(Model.Run is null ? "hidden" : null)></div>
+            <label class="limit-row"><span><strong>Nachweis</strong><span class="muted fine">Wie du zeigst, dass dir der Name gehört</span></span>
+                <select name="way" class="select"><option value="http" selected="@(Model.Way == "http")">Über den Webserver (Port 80)</option><option value="dns" selected="@(Model.Way == "dns")">Über einen DNS-Eintrag</option></select></label>
+            <p class="muted" data-on="way=http" hidden="@(Model.Way != "http")">Port 80 muss aus dem Internet auf diesem Bastion ankommen, auch bei jeder Verlängerung.</p>
+            <p class="muted" data-on="way=dns" hidden="@(Model.Way != "dns")">Bastion muss dafür nicht aus dem Internet erreichbar sein. Es setzt den Eintrag selbst und löscht ihn danach wieder.</p>
+            <label class="limit-row tall"><span><strong>Namen</strong><span class="muted fine">Mehrere mit Komma. Platzhalter wie *.example.de gehen nur über DNS</span></span>
+                <textarea name="names" rows="2" maxlength="4000" spellcheck="false" autocapitalize="off" placeholder="@Data(Model.Suggested)">@Data(names)</textarea></label>
+            <div data-on="way=dns" hidden="@(Model.Way != "dns")">
+                <label class="limit-row"><span><strong>DNS-Anbieter</strong><span class="muted fine">Wo die Nameserver deiner Domain liegen</span></span>
+                    <select name="provider" class="select"><option value="">Auswählen</option>@foreach (var p in DnsProvider.All) { <option value="@p.Key" selected="@(Model.Provider == p.Key)">@p.Name</option> }</select></label>
+                @foreach (var p in DnsProvider.All)
+                {
+                    <div data-on="provider=@p.Key" hidden="@(Model.Provider != p.Key)">
+                        <p class="muted">@p.Help</p>
+                        @foreach (var f in p.Fields)
+                        {
+                            var has = Model.Provider == p.Key && fields.ContainsKey(f.Key);
+                            <label class="limit-row sub"><span><strong>@f.Label</strong>@if (!f.Needed) { <span class="muted fine">@f.Hint</span> }</span>
+                                @if (f.Secret) { <input type="password" name="secrets[@p.Key-@f.Key]" maxlength="2000" autocomplete="new-password" placeholder="@(has ? "Gespeichert, leer = behalten" : "")" /> }
+                                else { <input name="secrets[@p.Key-@f.Key]" value="@Data(has ? fields[f.Key] : "")" maxlength="2000" autocomplete="off" spellcheck="false" placeholder="@(f.Needed ? Data(f.Hint) : null)" /> }</label>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    </section>
+</form>
+<form method="post" asp-page-handler="Obtain" id="cert-test" data-no-draft><input type="hidden" name="test" value="true" /></form>
+<form method="post" asp-page-handler="Obtain" id="cert-get" data-no-draft><input type="hidden" name="test" value="false" /></form>
+<script src="~/js/server-certificate.js" asp-append-version="true"></script>

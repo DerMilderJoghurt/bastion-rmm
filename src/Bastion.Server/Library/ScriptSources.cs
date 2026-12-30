@@ -231,17 +231,17 @@ public sealed class ScriptSources(BastionDbContext db, IHttpClientFactory http, 
         catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException || ex is OperationCanceledException && !ct.IsCancellationRequested) { throw new ScriptSourceException("GitHub ist gerade nicht erreichbar. Versuche es in ein paar Minuten noch einmal."); }
     }
 
-    private async Task<(ScriptEntity? Script, bool Fresh, bool Changed, string? Problem)> ImportAsync(ScriptSourceEntity s, SourceFile file, byte[]? data, Guid? category, bool? checks, bool? jobs, CancellationToken ct, bool reload = true)
+    private async Task<(ScriptEntity? Script, bool Fresh, bool Changed, string? Problem)> ImportAsync(ScriptSourceEntity s, SourceFile file, byte[]? data, Guid? category, bool? checks, bool? jobs, CancellationToken ct, bool reload = true, bool? workflows = null)
     {
         var text = Decode(data ?? await FileAsync(s, s.Commit, file.Path, ct));
         var read = Describe(file, text);
         var from = new ImportOrigin(s.Id, "repo", s.Kind == ScriptSourceEntity.Gist ? "Gist " + s.Repository : s.Repository, file.Path,
             s.License.Length > 0 ? s.License : read.Meta?.License ?? "", read.Author.Length > 0 ? read.Author : s.Kind == ScriptSourceEntity.Gist ? "" : s.Repository.Split('/')[0], s.Commit, s.CommitUtc);
-        return await library.ImportAsync(read, text, from, category, checks, jobs, ct, reload);
+        return await library.ImportAsync(read, text, from, category, checks, jobs, ct, reload, workflows);
     }
 
     /// <summary>Nimmt ausgewählte Skripte in die Bibliothek auf, ungeprüft und gesperrt.</summary>
-    public async Task<(int Fresh, int Known, List<string> Problems, Guid? Last)> ImportAsync(Guid source, IReadOnlyCollection<string> paths, Guid? category, bool? checks, bool? jobs, CancellationToken ct)
+    public async Task<(int Fresh, int Known, List<string> Problems, Guid? Last)> ImportAsync(Guid source, IReadOnlyCollection<string> paths, Guid? category, bool? checks, bool? jobs, CancellationToken ct, bool? workflows = null)
     {
         if (paths.Count > MaxImport) throw new ScriptSourceException($"Auf einmal gehen höchstens {MaxImport} Skripte.");
         var s = await db.ScriptSources.AsNoTracking().FirstOrDefaultAsync(x => x.Id == source, ct) ?? throw new ScriptSourceException("Diese Quelle gibt es nicht mehr.");
@@ -264,7 +264,7 @@ public sealed class ScriptSources(BastionDbContext db, IHttpClientFactory http, 
             {
                 try
                 {
-                    var (script, added, changed, problem) = await ImportAsync(s, f, data[f.Path], category, checks, jobs, ct, reload: false);
+                    var (script, added, changed, problem) = await ImportAsync(s, f, data[f.Path], category, checks, jobs, ct, reload: false, workflows);
                     if (problem is not null) problems.Add($"{f.Path}: {problem}");
                     else { if (added || changed) fresh++; else known++; last = script?.Id; }
                 }

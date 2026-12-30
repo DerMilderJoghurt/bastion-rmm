@@ -9,12 +9,13 @@ namespace Bastion.Server.Pages.Settings;
 
 /// <summary>Automatisches Abmelden (ab 0.70.3), 2FA-Pflicht (ab 0.76.1), dazu ab 0.89.0 Kontosperre, Kennwortregeln, Meldungen, Einbetten und Passkey-Adresse. Alles gilt für alle.</summary>
 [RequirePermission(Permissions.SettingsSigninView, global: true, Change = Permissions.SettingsSignin)]
-public sealed class SignInModel(BastionDbContext db, SignOutSettings settings, TwoFactorSettings twoFactor, LoginRules rules, Notifier notifier, UserAccess access, AuditLog audit) : PageModel
+public sealed class SignInModel(BastionDbContext db, SignOutSettings settings, TwoFactorSettings twoFactor, LoginRules rules, Notifier notifier, SignIn.SignInWays ways, UserAccess access, AuditLog audit) : PageModel
 {
     public SignOutRule Rule => settings.Current;
     public string TwoFactor => twoFactor.Mode;
     /// <summary>Was in den Feldern steht: gespeichert oder, nach einem Fehler, eben eingegeben.</summary>
     public LoginRules.Values Login { get; private set; } = new();
+    public SignIn.SignInWays Ways => ways;
     public bool CanNotify => notifier.Settings.Any;
     /// <summary>Adresse, unter der man Bastion gerade geöffnet hat, wenn Passkeys mit ihr gehen.</summary>
     public string? Here => LoginRules.CheckAddress($"{Request.Scheme}://{Request.Host}").Text;
@@ -93,6 +94,19 @@ public sealed class SignInModel(BastionDbContext db, SignOutSettings settings, T
     {
         var demand = new PasswordDemand { MinLength = minLength, Upper = upper, Lower = lower, Digits = digits, Special = special };
         return SaveAsync(rules.Current with { Password = demand }, demand.Error, "settings.password", v => v.Demand.Text, "Gespeichert. Gilt für jedes neue Kennwort, vorhandene bleiben gültig.", ct);
+    }
+
+    /// <summary>„Passwort vergessen“ (ab 0.113.0): für alle oder für niemanden.</summary>
+    public async Task<IActionResult> OnPostResetAsync(bool reset, CancellationToken ct)
+    {
+        if (reset && !ways.Current.Reset && ways.ResetMissing is { } missing) { Error = missing; await LoadAsync(rules.Current, ct); return Page(); }
+        if (reset != ways.Current.Reset)
+        {
+            await ways.SaveAsync(db, ways.Current with { Reset = reset }, ct);
+            await audit.WriteAsync("settings.reset", null, reset ? "eingeschaltet" : "ausgeschaltet", ct);
+        }
+        Message = reset ? "Gespeichert. „Passwort vergessen?“ steht jetzt auf der Anmeldeseite." : "Gespeichert. Neue Kennwörter setzt nur noch, wer Benutzer verwaltet.";
+        return RedirectToPage();
     }
 
     public Task<IActionResult> OnPostAlertsAsync(string? alerts, int alertMinutes, CancellationToken ct)

@@ -46,13 +46,15 @@ public sealed partial class NotificationsModel
         var places = await db.Customers.AsNoTracking().Select(c => new { c.Tags, c.InheritedTags }).ToListAsync(ct);
         var sites = await db.Sites.AsNoTracking().Select(x => x.InheritedTags).ToListAsync(ct);
         var own = (await db.Agents.AsNoTracking().Where(a => a.RemovalRequestedUtc == null).Select(a => a.Tags).ToListAsync(ct)).Concat(await db.NetworkDevices.AsNoTracking().Select(d => d.Tags).ToListAsync(ct));
+        // Wer hier etwas einstellt, sieht ohnehin alle Kunden.
+        var offered = await db.Tags.AsNoTracking().Select(t => t.Name).ToListAsync(ct);
         static List<Raw> Sorted(IEnumerable<string> tags) => [.. tags.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase).Select(Say)];
         return new JsonResult(new
         {
             ok = true, customers = customers.Select(c => new { c.Id, name = Say(c.Name), contact = c.Contact }),
             events = NotifyEvents.All.Select(e => new { e.Key, label = e.Label }), sensors = sensors.Active.Select(v => v.Package.Manifest).Select(m => new { m.Id, label = m.Name, category = m.Category }),
             scripts = scripts.All.OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase).Select(x => new { x.Id, name = Say(x.Name), check = x.ForChecks }),
-            customerTags = Sorted(places.SelectMany(p => TagInheritance.Join(p.Tags, p.InheritedTags))), deviceTags = Sorted([.. own.SelectMany(t => t), .. sites.SelectMany(t => t), .. places.SelectMany(p => p.InheritedTags)]),
+            customerTags = Sorted(places.SelectMany(p => TagInheritance.Join(p.Tags, p.InheritedTags)).Concat(offered)), deviceTags = Sorted([.. own.SelectMany(t => t), .. sites.SelectMany(t => t), .. places.SelectMany(p => p.InheritedTags), .. offered]),
             channels = NotifyChannels.All.Select(c => new { c.Key, label = c.Key == NotifyChannels.Mail ? "E-Mail (SMTP)" : c.Name, on = s.On(c.Key), hint = c.To }),
             tokens = NotifyText.Tokens, fallback = s.Fallback, remind = timing.Remind ? timing.RemindHours : 0,
         });
@@ -135,7 +137,7 @@ public sealed partial class NotificationsModel
         // Der Hauptkontakt eines Kunden soll keine Probe bekommen.
         var now = time.GetUtcNow();
         var sample = new NotifyDeliveryEntity { Event = NotifyEvents.Offline, Level = 2, Title = "Gerät offline", Detail = "Das ist eine Probe. Es ist nichts passiert.", Device = "SRV-BEISPIEL", Site = "Zentrale", Customer = "Musterfirma", AtUtc = now.AddMinutes(-5), CreatedUtc = now };
-        var text = notifier.InDefault(() => NotifyText.Of(new([sample], false), next.Channel, next, options.Value.PublicUrl, now)) with { Event = "test" };
+        var text = notifier.InDefault(() => NotifyText.Of(new([sample], false), next.Channel, next, options.Value.PublicUrl, now, notifier.Settings)) with { Event = "test" };
         List<string> bad = [];
         foreach (var to in NotifyChannels.Targets(next.Channel, next.To)) if ((await notifier.DeliverAsync(next.Channel, to, text, ct)).Error is { } failed) bad.Add(failed);
         await audit.WriteAsync("settings.notifications.test", null, $"{NotifyChannels.NameOf(next.Channel)}: {bad.FirstOrDefault() ?? "zugestellt"}", ct);

@@ -76,6 +76,12 @@ public sealed class RestartQuestions(ILogger<RestartQuestions> logger, TimeProvi
     /// <summary>true = jetzt neu starten, false = verschieben oder „OK“, null = keine Antwort.</summary>
     public async Task<bool?> AskAsync(NoticeScreen screen, RestartQuestion question, TimeSpan limit)
     {
+        // „Bitte nicht stören“ verschiebt, solange das noch geht. Der späteste Zeitpunkt bleibt.
+        if (!question.Due && QuietTimes.Until(screen.Account) is not null)
+        {
+            logger.LogInformation("{Title}: {Account} will nicht gestört werden, das zählt als verschoben", TitleOf(question), screen.Account);
+            return false;
+        }
         // Die nächste Vorwarnung ersetzt die vorige, auch wenn deren Fenster noch offen ist.
         if (_asking.TryRemove(screen.Key, out var before)) End(before, "bekommt stattdessen die nächste Frage");
         var pending = _asking[screen.Key] = new Pending(question, screen.Account, _clock.GetUtcNow() + limit, limit);

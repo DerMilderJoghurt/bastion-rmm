@@ -14,7 +14,7 @@ public sealed record LogArea(string Key, string Label, string Description, strin
 }
 
 /// <summary>Wie lange Verläufe aufbewahrt werden (ab 0.69.0, vorher fest). 0 = unbegrenzt.</summary>
-public sealed class LogRetention
+public sealed class LogRetention(Users.AuditChain? chain = null)
 {
     public const string Activity = "activity", Changes = "changes", Speed = "speedtests", Availability = "availability", Updates = "updates", InstallErrors = "installerrors", Commands = "commands", Traffic = "traffic", Logins = "logins", Vulnerabilities = "vulnerabilities", Chat = "chat", Notices = "notices", Checks = "checks", AgentLogs = "agentlogs", Jobs = "jobs";
     // Cockpit und Geräteseite rechnen mit 30 Tagen, kürzer geht es deshalb nicht.
@@ -79,7 +79,12 @@ public sealed class LogRetention
     public async Task<int> PruneAsync(BastionDbContext db, DateTimeOffset now, CancellationToken ct = default)
     {
         var n = 0;
-        foreach (var area in Areas) if (Limit(area.Key, now) is { } limit) n += await OlderAsync(db, area.Key, limit, delete: true, ct);
+        foreach (var area in Areas) if (Limit(area.Key, now) is { } limit)
+        {
+            // Der Activity Feed ist versiegelt, seine Kette muss wissen, was hier wegfällt.
+            if (area.Key == Activity && chain is not null) n += await chain.PruneAsync(db, limit, ct);
+            n += await OlderAsync(db, area.Key, limit, delete: true, ct);
+        }
         // Die Seite „Alarme“ zählt über 30 Tage, auch wenn die Messwerte kürzer bleiben.
         if (Limit(Checks, now) is { } old) n += await db.CheckAlarms.Where(a => a.EndedUtc != null && a.EndedUtc < (old < now.AddDays(-31) ? old : now.AddDays(-31))).ExecuteDeleteAsync(ct);
         await Server.Notices.NoticeService.PruneAsync(db, now, ct);

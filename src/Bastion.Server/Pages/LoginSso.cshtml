@@ -1,0 +1,20 @@
+@page "/login/sso/{id:guid}"
+@model LoginSsoModel
+@{
+    ViewData["Title"] = "Anmelden";
+}
+<form method="post" class="login">
+    <div class="login-brand">
+        <partial name="_BrandLogo" model="32" />
+        <strong>@Brand.Name</strong>
+    </div>
+    <h1>@(Model.Mode switch { "link" => "Konto verbinden", "test" => "Anbieter testen", _ => "Anmelden" })</h1>
+    <p class="muted">Mit deinem Konto bei <strong>@Data(Model.Provider.Name)</strong>.</p>
+    @if (Model.Error is not null) { <p class="error">@Model.Error</p> }
+    <input type="hidden" name="mode" value="@Model.Mode" />
+    <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+    <label>Benutzername <input asp-for="Username" autocomplete="username" autofocus required maxlength="256" /></label>
+    <label>Passwort <input name="password" type="password" autocomplete="current-password" required maxlength="1024" /></label>
+    <button type="submit">Anmelden</button>
+    <p class="login-forgot"><a href="@(Model.Mode switch { "link" => "/account?tab=signin", "test" => "/settings/sso", _ => "/login" })">Zurück</a></p>
+</form>

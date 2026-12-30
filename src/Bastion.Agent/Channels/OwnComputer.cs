@@ -97,7 +97,7 @@ public sealed class OwnComputer(IOptions<AgentOptions> options, AgentStateStore 
         if (!OperatingSystem.IsWindows()) return;
         try
         {
-            var own = string.Equals(ConnectLink.ServerOf(link), stateStore.Load()?.ServerUrl.TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
+            var own = Services.AddressBook.Knows(stateStore.Load(), ConnectLink.ServerOf(link));
             if (!own && await HandOverAsync(link, session)) return;
             if (!IsAtLeast(AgentToolPaths.CurrentVersion("connect"), KeysVersion) && Server is { State: HubConnectionState.Connected } server)
                 await server.InvokeAsync(nameof(IAgentHubServer.ConnectProgramWanted));
@@ -248,7 +248,7 @@ public sealed class OwnComputer(IOptions<AgentOptions> options, AgentStateStore 
         var state = stateStore.Load() ?? throw new InvalidOperationException("Agent ist nicht registriert.");
         var order = JsonSerializer.SerializeToUtf8Bytes(new
         {
-            server = state.ServerUrl.TrimEnd('/'), mode, ticket, thumbprint = ServerCertificateValidator.Normalize(options.Value.ServerCertificateThumbprint).ToLowerInvariant(),
+            server = state.ServerUrl.TrimEnd('/'), mode, ticket, thumbprint = new ServerCertificateValidator(options, stateStore).Pinned.ToLowerInvariant(),
         });
         if (mode is "device" or "network") await StartVpnAsync(tool, order, session);
         else await session.RunAsync(tool, ["direct", Convert.ToBase64String(order)], null);

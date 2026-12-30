@@ -41,14 +41,20 @@ public static class RelayEndpoints
         session.Viewer.TrySetResult(socket);
         var allow = session.Kind switch
         {
-            // Nur zusehen: Maus, Tastatur und Strg+Alt+Entf vom Browser kommen nicht beim Agent an.
-            RemoteSession.DesktopKind when session.ViewOnly => (Func<ArraySegment<byte>, bool>)(m => IsAllowedForViewer(m[0])),
-            RemoteSession.DesktopKind when session.NoDeclutter => m => m[0] != RemoteDesktopProtocol.Declutter,
+            RemoteSession.DesktopKind => (Func<ArraySegment<byte>, bool>)(m => AllowsDesktop(session, m[0])),
             RemoteChannelKinds.Files => FilesFilter(session, http.RequestServices.GetRequiredService<IServiceScopeFactory>(), logger),
             _ => null,
         };
         await RunAsync(session, socket, session.Agent.Task, "Browser", store, http.RequestServices.GetRequiredService<IServiceScopeFactory>(), logger, allow);
     }
+
+    /// <summary>
+    /// Fernwartung: Was ein fehlendes Recht oder eine Regel verbietet, kommt nicht beim Agent an, bei „nur zusehen“ also weder Maus noch Tastatur.
+    /// In verschlüsselte Nachrichten kann der Server nicht hineinsehen, dort prüft der Agent dasselbe (<see cref="RemoteDesktopRequest.Allows"/>).
+    /// </summary>
+    internal static bool AllowsDesktop(RemoteSession session, byte type)
+        => type is RemoteDesktopProtocol.Handshake or RemoteDesktopProtocol.Sealed ? session.Sealed
+            : (!session.ViewOnly || IsAllowedForViewer(type)) && !session.Deny.Contains(type);
 
     /// <summary>
     /// Dateibrowser: Ohne Recht „Dateien bearbeiten“ nur Lesen durchlassen. Schreibende Anfragen und Downloads
@@ -183,7 +189,7 @@ public static class RelayEndpoints
         RemoteChannelKinds.Files => "files.end",
         RemoteChannelKinds.Console => "proxmox.console.end",
         RemoteChannelKinds.Tunnel => "tunnel.close",
-        RemoteChannelKinds.Net => "connect.end",
+        RemoteChannelKinds.Net or RemoteSession.SshKind => "connect.end",
         RemoteSession.BackgroundKind => "background.end",
         _ => "remote.end",
     };

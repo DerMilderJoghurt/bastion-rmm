@@ -3,6 +3,79 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.113.0] - 2026-12-30
+
+Agent version: 0.108.0 (new). It is required for end-to-end encryption, recording and locking input in remote control, the second address and a new certificate of the server, the “Overview” in the agent window, return values from variables and special characters in output. Everything else keeps working with all agents from 0.78.0. It comes with Bastion Connect 1.24.0.
+
+At first only “Full access” has the new permissions. Actions such as isolating, cleaning up or renaming each need their own. AI chat, “Forgot password” and single sign-on are off by default.
+
+### Added
+- **Remote control, end-to-end encrypted:** The server cannot read the screen, clipboard or input. Browser and device show the same security code.
+- **Remote control, lock input:** Mouse and keyboard on the device do not respond while you work (Windows and Linux). Ctrl+Alt+Del lifts the lock, and it ends by itself after a disconnect.
+- **Remote control, screenshot and recording:** Both are stored only on your computer. The device shows when it is being recorded.
+- **Single sign-on:** Sign in via Microsoft Entra ID, Google, Authentik, Keycloak, Authelia, Okta, any other OpenID provider, GitHub, SAML 2.0, LDAP or Active Directory. If you wish, the account is created at first sign-in and the role comes from the group.
+- **Single sign-on only:** Once it has worked, you can block sign-in with a password. An emergency account remains, plus the emergency exit `BASTION_PASSWORD_LOGIN=on`.
+- **Forgot password:** Link by email, valid for a short time and only once. One switch for everyone.
+- **AI chat** with the provider and model of your choice: Claude, OpenAI, many other providers and your own models via Ollama or LM Studio. The AI may only do what you may do. It shows every change as a plan, and only your approval carries it out. If you do not want that, switch on “Changes without asking” (off by default).
+  - The answer keeps running when you change pages. A message and the number in the menu show that it is ready. If you like, the chat stays at the side.
+  - My chats and public chats, search in both and via Ctrl+K, pinning, recycle bin with a time limit.
+  - Attach images, PDFs and text files. “Ask AI” is available on devices, alerts, checks and jobs.
+  - Templates, standing instructions, notes per customer and scheduled questions that may only read.
+  - Edit a question, get a new answer, have a change undone, tables as CSV or chart, use an answer as a note, script or AI command.
+  - Usage and cost per user with a monthly limit, internet search (off by default) and sending customer data only as placeholders.
+- **Logins for SSH and RDP** per customer, site or device. They are inherited downwards, the IP address comes from the inventory, and “Applies to” separates devices in the domain from those without. When connecting you choose one and are signed in, SSH also works right in the browser.
+  - Test, replace the password centrally, expiry date with a reminder, confirmation before connecting and an overview of all logins.
+  - Bastion stores passwords and keys encrypted and never shows them again.
+- **Server certificate** (Settings → System): upload your own or get one from Let's Encrypt, via the web server or DNS. Bastion checks it, switches without a restart, renews it by itself and can go back. The page shows beforehand which devices would lose the connection.
+- **Agent window, overview:** status light for backup, antivirus, updates and free space, notes and links from IT, “Report a problem” with a screenshot, planning a restart yourself and “Do not disturb”. Each part can be switched off. If you already have your own rules, switch the section on under “Agent interface”.
+  - Messages marked “Urgent” appear despite “Do not disturb”.
+- **Software packages:** several programs under one name, for example “Standard software”, also from different sources. You choose them in configurations, assignments, jobs and workflows like a single program.
+- **Email via Microsoft 365** without registering an app yourself: click “Connect” and sign in as an administrator, Bastion sets up the rest. Also a sender name, your own texts with placeholders, a test mail with detailed troubleshooting and the commands that restrict the app to one mailbox.
+- **Scripts, return values from variables:** `$knr = "12345"` is enough. “Test on device” then shows all variables, and one click puts one into a custom field.
+- **Scripts:** a separate use “Workflow”, self-healing with monitoring scripts too, a new exchange identifier on request and saving a script as an AI command.
+- **Shell:** screenshot and recording as in remote control, the history also as a text file on request.
+- **Baselines:** The target state of your devices via assignments, each one off, report only or enforce. The “Baselines” page shows deviations per customer. If a baseline is removed, Bastion restores the old value.
+  - Windows settings, browsers, services, printers, network drives, Wi-Fi, certificates, unwanted programs, Microsoft Defender, Windows Firewall, BitLocker and distributed files.
+  - Assignments can have an end date (“Valid until”).
+- **Jobs:** An assistant asks what should happen and shows beforehand which devices are affected.
+  - New: install software from all package sources, distribute files (if you wish, one device at the site passes them on), clean up, repair Windows, restore point, rename with domain join, and isolate.
+  - Waves: first the test devices, then a part, then the rest. The job stops if there are too many errors.
+  - Skip holidays, take a safeguard first (restore point or snapshot) and compare the results of all devices in one table.
+  - Exit code 2 counts as a warning, with its own alert. The “Output” column shows the first line, a click shows everything.
+- **Workflows:** The new actions are also available as steps, for example isolating a device. It stays reachable for Bastion, and the isolation ends by itself.
+  - New triggers: an email, and several events together. The content of the email is never a command.
+  - AI step: summarizes an error and suggests a solution, but may not carry anything out.
+  - Approval via Telegram for linked users, valid once and with an expiry.
+  - Templates that let devices repair themselves.
+- **Flathub and Snap in patching**, with configurations, exceptions, kiosk and history, and in jobs and workflows. The search runs via a device. If Flathub is missing on the device, the agent sets it up.
+- **Package search with tabs** per source in workflows, jobs and assignments. Bastion remembers results for six hours.
+- **Second server address** (Settings → System → “Server address”): If the main address cannot be reached, the agents use the other one. To move, you swap the two, and the devices follow without reinstalling. A list shows which ones are still missing.
+- **Tamper-evident log:** Every entry in the activity feed is chained to the previous one. If someone changes or deletes something in the database, Bastion shows the place and warns you.
+- **Community:** Recommended and checked entries, risks, packages and announcements.
+  - Everyone can create categories and systems when sharing, for all types of entries. Everyone then sees them. A category is no longer mandatory.
+  - Tags are shown as labels, and existing ones are suggested.
+  - If you wish, Bastion fetches the list every few minutes, every five at the earliest.
+  - You read and write replies to your requests and bugs directly in Bastion. Every change of status is shown, the number in the menu shows what is new.
+  - Withdrawn and rejected entries can be deleted from “Shared from here”.
+- **Baselines, jobs on the device:** The “Baselines” page explains itself. The “Jobs” tab of a device leaves out empty sections, and you can delete the history (separate permission).
+- **Suggested tags:** Wherever you enter a tag, you can choose from the existing ones, including those created in the settings.
+
+### Changed
+- “Settings” is back under “Administration” in the menu.
+- CMD jobs that end with exit code 2 are now a warning and no longer an error.
+- Settings → “Server address” shows the address from `BASTION_PUBLIC_URL`. What you change there takes precedence and stays saved.
+- “Share” and “Report a request or bug” say what is still missing instead of only showing a grey button.
+- When you add a tag to a device, the page stays where it is. This also applies to other forms.
+
+### Fixed
+- Special characters such as umlauts in the output of scripts and commands arrived incorrectly on Windows.
+- Proxmox Backup Server: if guests from two datastores have the same name, Bastion mixed up their runs and showed a good backup as failed.
+- The search field in the “Run script” window was too high.
+- Settings → Notifications → Channels: The page reported “Saved.” but saved nothing.
+- Selection lists in windows were cut off at the bottom, for example in “New tag”.
+- A saved password in the inputs of a script was lost when editing.
+- Around 250 texts were still German in the English interface.
+
 ## [0.112.0] - 2026-12-29
 
 Agent version: 0.106.0 (unchanged).

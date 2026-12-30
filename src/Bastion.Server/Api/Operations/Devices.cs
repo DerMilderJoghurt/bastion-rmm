@@ -147,8 +147,8 @@ public static partial class Operations
         Page("PUT", "/backups/exempt", "exempt_from_backup", TagBackups, "Festlegen, dass Server kein Backup brauchen, oder das zurücknehmen", "/Backups", "Exempt").Needs(P.BackupExempt).Require("ids").Optional("reason")
             .About("ids", "Ids der Geräte.").About("reason", "Warum sie kein Backup brauchen. Ohne Grund stehen sie wieder in der Liste der Server ohne Backup."),
         OnDevice("GET", "/backups", "device_backups", TagBackups, "Backup-Jobs und letzte Läufe eines Geräts", "Backups").Needs(P.ServicesViewBackups).Optional("refresh").About("refresh", "true fragt das Gerät, sonst kommt der gespeicherte Stand."),
-        OnDevice("GET", "/system/backup-run", "backup_run", TagBackups, "Einzelheiten eines Laufs der Datensicherung", "BackupRun").Needs(P.ServicesViewBackups)
-            .About("product", "Programm aus device_backups.").About("title", "Name des Jobs.").About("start", "Beginn des Laufs in Millisekunden seit 1970, wie in device_backups."),
+        OnDevice("GET", "/system/backup-run", "backup_run", TagBackups, "Einzelheiten eines Laufs der Datensicherung", "BackupRun").Needs(P.ServicesViewBackups).Optional("job")
+            .About("job", "Kennung (id) des Laufs aus device_backups. Nötig, wenn zwei Jobs gleich heißen.").About("product", "Programm aus device_backups.").About("title", "Name des Jobs.").About("start", "Beginn des Laufs in Millisekunden seit 1970, wie in device_backups."),
         BackupJob("POST", "/start", "start_backup", "start", "Backup-Job jetzt starten", P.BackupStart, "„mode“ ist normal, full oder standalone, je nachdem, was unter „modes“ steht. „only“ nennt bei Proxmox VE einzelne Gäste, durch Komma getrennt.").Risky(),
         BackupJob("POST", "/stop", "stop_backup", "stop", "Laufenden Backup-Job abbrechen", P.BackupStop, "„mode“ ist soft (nach der aktuellen Maschine) oder now (sofort), je nachdem, was unter „stops“ steht.").Risky(),
         BackupJob("POST", "/prune-preview", "preview_backup_prune", "preview", "Vorschau: Welche alten Sicherungen das Aufräumen löschen würde", P.BackupPrune, "Löscht noch nichts."),

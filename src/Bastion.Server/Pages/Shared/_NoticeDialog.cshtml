@@ -48,6 +48,10 @@
                 <label class="check"><input type="checkbox" name="reply" checked /> Antworten erlauben</label>
                 <p class="muted fine" data-notice-reply>@(Model.Customer ? "Jede Antwort wird ein eigener Chat mit diesem Benutzer. Wo der Chat ausgeschaltet ist, fehlt der Knopf „Antworten“." : "Die Antwort erscheint als Chat mit diesem Benutzer.")</p>
             </div>
+            <div>
+                <label class="check"><input type="checkbox" name="urgent" /> Dringend</label>
+                <p class="muted fine">Geht auch auf, wenn jemand im Agent-Fenster „Bitte nicht stören“ gewählt hat. Ohne Haken erscheint sie danach.</p>
+            </div>
             @if (Model.Customer)
             {
                 <div>

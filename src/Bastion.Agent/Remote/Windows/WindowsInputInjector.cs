@@ -12,6 +12,16 @@ public sealed class WindowsInputInjector : IInputInjector
 {
     private static readonly int InputSize = Marshal.SizeOf<Native.INPUT>();
 
+    private const int AccessDenied = 5;
+    private bool _refused;
+
+    public bool TakeRefused()
+    {
+        var refused = _refused;
+        _refused = false;
+        return refused;
+    }
+
     public void MouseMove(int x, int y) => Mouse(x, y, 0, 0);
 
     public void MouseButton(int button, bool down, int x, int y)
@@ -131,7 +141,7 @@ public sealed class WindowsInputInjector : IInputInjector
         u = new Native.InputUnion { ki = new Native.KEYBDINPUT { wVk = vk, wScan = scan, dwFlags = flags } },
     };
 
-    private static void Mouse(int x, int y, uint extraFlags, uint data)
+    private void Mouse(int x, int y, uint extraFlags, uint data)
     {
         var w = Math.Max(2, Native.GetSystemMetrics(Native.SM_CXVIRTUALSCREEN));
         var h = Math.Max(2, Native.GetSystemMetrics(Native.SM_CYVIRTUALSCREEN));
@@ -148,5 +158,8 @@ public sealed class WindowsInputInjector : IInputInjector
         u = new Native.InputUnion { mi = new Native.MOUSEINPUT { dx = dx, dy = dy, dwFlags = flags, mouseData = data } },
     };
 
-    private static void Send(Native.INPUT input) => Native.SendInput(1, [input], InputSize);
+    private void Send(Native.INPUT input)
+    {
+        if (Native.SendInput(1, [input], InputSize) == 0 && Marshal.GetLastWin32Error() == AccessDenied) _refused = true;
+    }
 }

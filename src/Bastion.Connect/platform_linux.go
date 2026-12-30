@@ -109,6 +109,9 @@ func launch(ctx context.Context, c Config, addr *net.TCPAddr) error {
 		_ = cmd.Run()
 		return nil
 	}
+	if path := findFreeRDP(); path != "" && c.hasLogin() {
+		return runFreeRDP(ctx, path, c, addr)
+	}
 	for _, viewer := range [][]string{{"remmina", "-c", "rdp://" + addr.String()}, {"krdc", "rdp://" + addr.String()}, {"gnome-connections", "rdp://" + addr.String()}} {
 		if path, err := exec.LookPath(viewer[0]); err == nil {
 			if err := startDetached(path, viewer[1:]...); err != nil {

@@ -74,7 +74,7 @@ public static class JobPlan
             Quarterly => $"{InMonthText(j)} im {j.Month}. Monat des Quartals um {Clock(j)} Uhr",
             _ => $"{InMonthText(j)} im {Months[Math.Clamp(j.Month, 1, 12) - 1]} um {Clock(j)} Uhr",
         },
-    } + (j.AtBoot && j.Schedule != None ? " und beim Systemstart" : "");
+    } + (j.AtBoot && j.Schedule != None ? " und beim Systemstart" : "") + (j.Holidays switch { JobHolidays.Skip => ", nicht an Feiertagen", JobHolidays.Only => ", nur an Feiertagen", _ => "" });
 
     private static string InMonthText(JobEntity j)
         => j.MonthWeek > 0 ? $"Am {Timetable.Weeks.FirstOrDefault(w => w.Key == j.MonthWeek.ToString()).Label} {DayNames[Math.Min(6, int.TrailingZeroCount(j.Days))]}" : j.MonthDay == 31 ? "Am letzten Tag" : $"Am {j.MonthDay}.";
@@ -106,7 +106,9 @@ public static class JobPlan
         public int MonthWeek => j.MonthWeek;
     }
 
-    private static bool OnDay(JobEntity j, DateTime day)
+    private static bool OnDay(JobEntity j, DateTime day) => InPlan(j, day) && JobHolidays.Fits(j, day);
+
+    private static bool InPlan(JobEntity j, DateTime day)
     {
         bool Weekday() => (j.Days & 1 << ((int)day.DayOfWeek + 6) % 7) != 0;
         if (j.Repeat == Daily) return true;
@@ -119,7 +121,13 @@ public static class JobPlan
     /// <summary>Der nächste Termin nach diesem Zeitpunkt, ohne Systemstart und ohne „einmal je Gerät“.</summary>
     public static DateTimeOffset? Next(JobEntity j, TimeZoneInfo zone, DateTimeOffset after, DateTimeOffset? boot)
     {
-        if (j.Schedule == Every) return Timetable.Next(new Shape(j), zone, after, boot);
+        if (j.Schedule == Every)
+        {
+            var next = Timetable.Next(new Shape(j), zone, after, boot);
+            // Nur an Feiertagen: Bis zum nächsten kann es ein paar Monate dauern.
+            for (var i = 0; next is { } slot && j.Holidays.Length > 0 && i < 40_000 && !JobHolidays.Fits(j, TimeZoneInfo.ConvertTime(slot, zone).Date); i++) next = Timetable.Next(new Shape(j), zone, slot, boot);
+            return next;
+        }
         if (j.Schedule == Once) return At(j, zone) is { } at && at > after ? at : null;
         if (j.Schedule != Timed) return null;
         var today = TimeZoneInfo.ConvertTime(after, zone).Date;

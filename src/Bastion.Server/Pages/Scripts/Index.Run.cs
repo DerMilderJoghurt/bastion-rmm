@@ -30,14 +30,13 @@ public sealed partial class IndexModel
     internal static object Asking(ScriptDefinition d) => new { inputs = d.Shown().Inputs, mask = d.Mask };
 
     /// <summary>Freigegebene Skripte für das Formular eines Jobs oder Checks und die eigenen Felder, aus denen Werte kommen können.</summary>
-    /// <param name="use">job oder check.</param>
+    /// <param name="use">job, check oder workflow.</param>
     public async Task<IActionResult> OnGetPickAsync(string? use, CancellationToken ct)
     {
-        var check = use == "check";
         return new JsonResult(new
         {
             ok = true, allowed = (await userAccess.GetAsync(ct)).HasAny(Permissions.LibraryRun),
-            scripts = index.All.Where(s => ScriptIndex.Unusable(s, check) is null).OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase)
+            scripts = index.All.Where(s => (use == "workflow" ? ScriptIndex.UnusableInWorkflow(s) : ScriptIndex.Unusable(s, use == "check")) is null).OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase)
                 .Select(s => new { s.Id, s.Name, description = Say(s.Description), s.Category, s.Definition!.Language, platforms = s.Definition.Platforms, s.Definition.Seconds, s.Definition.User, asking = Asking(s.Definition) }),
             fields = (await db.CustomFields.AsNoTracking().OrderBy(f => f.Name).Select(f => new { f.TechName, f.Name }).ToListAsync(ct)).Select(f => new { key = f.TechName, f.Name }),
         });
@@ -129,7 +128,7 @@ public sealed partial class IndexModel
     /// <summary>Mehr Ausgabe auf einmal bringt ein KI-Programm nicht unter.</summary>
     private const int Part = 40_000;
 
-    private Task<object> ShowAsync(ScriptRunEntity r, string hostname, int from, CancellationToken ct) => ScriptRunView.ShowAsync(db, r, hostname, time.GetUtcNow(), from, library.ByKey ? Part : null, ct);
+    private Task<object> ShowAsync(ScriptRunEntity r, string hostname, int from, CancellationToken ct) => ScriptRunView.ShowAsync(db, r, hostname, time.GetUtcNow(), from, library.ByKey ? Part : null, ct, launcher.Seen(r));
 
     public async Task<IActionResult> OnGetOutputAsync(Guid id, int? wait, int from, CancellationToken ct)
     {

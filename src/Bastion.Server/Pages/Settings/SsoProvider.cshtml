@@ -1,0 +1,104 @@
+@page "/settings/sso/{id}"
+@model Bastion.Server.Pages.Settings.SsoProviderModel
+@using Bastion.Server.SignIn
+@{
+    Layout = "_AdminLayout";
+    var (c, t) = (Model.Config, Model.Template);
+    ViewData["Title"] = Model.Id is null ? "Neuer Anbieter" : "Anbieter";
+    var web = t.Kind is ProviderKinds.OpenId or ProviderKinds.GitHub;
+    var ldap = t.Kind == ProviderKinds.Ldap;
+    var kept = Model.HasSecret ? "Gespeichert, leer lassen zum Behalten" : "";
+    Microsoft.AspNetCore.Html.IHtmlContent Role(string name, Guid? chosen)
+    {
+        var html = new Microsoft.AspNetCore.Html.HtmlContentBuilder();
+        html.AppendHtml($"<select class=\"select\" name=\"{name}\" aria-label=\"Rolle\"><option value=\"\">Bitte wählen</option>");
+        foreach (var r in Model.Roles) html.AppendHtml($"<option value=\"{r.Id}\"{(r.Id == chosen ? " selected" : "")}>").AppendHtml(Data(r.Name)).AppendHtml("</option>");
+        return html.AppendHtml("</select>");
+    }
+}
+@if (Model.Error is not null) { <div class="notice warn-box" data-toast="error">@Model.Error</div> }
+<div class="page-head set-head"><div><h1>@(Model.Id is null ? "Neuer Anbieter" : "Anbieter bearbeiten")</h1><p><a href="/settings/sso">Single Sign-on</a> · @t.Name</p></div></div>
+@if (!Model.Full) { <p class="notice info-box">@Bastion.Server.Pages.Settings.SsoModel.FullOnly</p> }
+@if (t.Hint.Length > 0) { <p class="notice info-box">@t.Hint</p> }
+
+@if (!ldap && (Model.Id is not null || t.Kind != ProviderKinds.Saml))
+{
+    <section class="card set-sec">
+        <header><div><h2>Beim Anbieter eintragen</h2><p>Genau so, mit https und ohne Schrägstrich am Ende.</p></div></header>
+        @if (web)
+        {
+            <div class="limit-row keep"><span><strong>Umleitungsadresse</strong><span class="muted fine">Auch „Redirect URI“ oder „Callback URL“</span></span><code class="set-value">@(Model.Root + SignInEndpoints.Callback)</code></div>
+        }
+        else if (Model.Id is { } sp)
+        {
+            <div class="limit-row keep"><span><strong>Entity ID</strong><span class="muted fine">Auch „Audience“, hier stehen zugleich die Metadaten</span></span><code class="set-value">@SamlClient.EntityId(Model.Root, sp)</code></div>
+            <div class="limit-row keep"><span><strong>Antwortadresse (ACS)</strong><span class="muted fine">Bindung HTTP-POST</span></span><code class="set-value">@SamlClient.Consumer(Model.Root, sp)</code></div>
+        }
+    </section>
+}
+<form method="post" class="set-form" data-draft="sso-anbieter" autocomplete="off">
+    <input type="hidden" name="template" value="@t.Key" />
+    <section class="card set-sec">
+        <header><div><h2>Verbindung</h2>@if (t.Kind == ProviderKinds.Saml && Model.Id is null) { <p>Die Adressen für den Anbieter stehen nach dem Speichern hier.</p> }</div></header>
+        <label class="limit-row"><span><strong>Name</strong><span class="muted fine">Steht auf dem Knopf der Anmeldeseite</span></span><input name="name" value="@Model.Name" maxlength="60" required placeholder="Firmenkonto" /></label>
+        @if (web)
+        {
+            <label class="limit-row"><span><strong>@(t.Kind == ProviderKinds.GitHub ? "Adresse" : "Aussteller (Issuer)")</strong><span class="muted fine">@(t.Kind == ProviderKinds.GitHub ? "Bei GitHub Enterprise die Adresse eures Servers" : "Ohne /.well-known am Ende")</span></span><input name="address" value="@c.Address" maxlength="2000" required spellcheck="false" inputmode="url" placeholder="@t.Address" readonly="@(t.Key == "google")" /></label>
+            <label class="limit-row"><span><strong>Client-ID</strong></span><input name="clientId" value="@c.ClientId" maxlength="300" required spellcheck="false" autocomplete="off" /></label>
+            <label class="limit-row"><span><strong>Clientschlüssel</strong><span class="muted fine">Verschlüsselt gespeichert</span></span><input type="password" name="secret" maxlength="1000" autocomplete="new-password" spellcheck="false" placeholder="@kept" /></label>
+            <label class="limit-row"><span><strong>Bereiche (Scopes)</strong></span><input name="scopes" value="@c.Scopes" maxlength="500" spellcheck="false" /></label>
+            @if (t.Kind == ProviderKinds.OpenId && t.Key != "google") { <label class="limit-row"><span><strong>Feld mit den Gruppen</strong><span class="muted fine">Meist „groups“</span></span><input name="groupClaim" value="@c.GroupClaim" maxlength="200" spellcheck="false" /></label> }
+        }
+        else if (ldap)
+        {
+            <div class="limit-row"><span><strong>Server</strong><span class="muted fine">Der Name muss zum Zertifikat passen. LDAPS meist 636, StartTLS 389</span></span><span class="set-ctl"><input class="nt-host" name="address" value="@c.Address" maxlength="253" required spellcheck="false" placeholder="@t.Address" aria-label="Server" /><input type="number" name="port" value="@c.Port" min="1" max="65535" aria-label="Port" /></span></div>
+            <label class="ui-switch"><span><strong>StartTLS statt LDAPS</strong><span class="muted fine">Unverschlüsselt gibt es nicht, sonst ginge das Kennwort offen durchs Netz</span></span><span class="asg-switch"><input type="checkbox" role="switch" name="startTls" value="true" checked="@c.StartTls" /><span class="asg-switch-track"></span></span></label>
+            <label class="limit-row"><span><strong>Suchkonto</strong><span class="muted fine">Darf nur lesen. Voller DN, beim AD auch name@domäne</span></span><input name="bindDn" value="@c.BindDn" maxlength="500" required spellcheck="false" autocomplete="off" placeholder="cn=bastion,ou=dienste,dc=example,dc=de" /></label>
+            <label class="limit-row"><span><strong>Kennwort des Suchkontos</strong><span class="muted fine">Verschlüsselt gespeichert</span></span><input type="password" name="secret" maxlength="1000" autocomplete="new-password" placeholder="@kept" /></label>
+            <label class="limit-row"><span><strong>Suchbasis</strong></span><input name="baseDn" value="@c.BaseDn" maxlength="500" required spellcheck="false" placeholder="dc=example,dc=de" /></label>
+            <label class="limit-row"><span><strong>Filter</strong><span class="muted fine">{0} ist der eingegebene Name</span></span><input name="userFilter" value="@c.UserFilter" maxlength="1000" required spellcheck="false" class="mono" /></label>
+            <label class="limit-row tall"><span><strong>Eigene Zertifizierungsstelle</strong><span class="muted fine">Ihr Zertifikat als PEM. Leer = nur öffentlich anerkannte</span></span><textarea name="certificate" rows="3" spellcheck="false" class="mono" placeholder="-----BEGIN CERTIFICATE-----">@Data(c.Certificate)</textarea></label>
+        }
+        else
+        {
+            <label class="limit-row"><span><strong>Adresse der Metadaten</strong><span class="muted fine">Bastion holt sie alle 12 Stunden neu und bekommt so ein neues Zertifikat mit</span></span><input name="address" value="@c.Address" maxlength="2000" spellcheck="false" inputmode="url" placeholder="https://sso.example.de/metadata" /></label>
+            <label class="limit-row tall"><span><strong>Oder Metadaten einfügen</strong><span class="muted fine">Geht vor, wenn hier etwas steht</span></span><textarea name="metadata" rows="3" spellcheck="false" class="mono" placeholder="&lt;EntityDescriptor …&gt;">@Data(c.Metadata)</textarea></label>
+            <label class="limit-row"><span><strong>Feld mit dem Benutzernamen</strong><span class="muted fine">Leer = die üblichen Namen, sonst die NameID</span></span><input name="nameClaim" value="@c.NameClaim" maxlength="200" spellcheck="false" /></label>
+            <label class="limit-row"><span><strong>Feld mit der E-Mail</strong><span class="muted fine">Leer = die üblichen Namen</span></span><input name="mailClaim" value="@c.MailClaim" maxlength="200" spellcheck="false" /></label>
+            <label class="limit-row"><span><strong>Feld mit den Gruppen</strong><span class="muted fine">Leer = die üblichen Namen</span></span><input name="groupClaim" value="@c.GroupClaim" maxlength="200" spellcheck="false" /></label>
+        }
+    </section>
+
+    <section class="card set-sec">
+        <header><div><h2>Wer darf herein</h2><p>Gilt für jede Anmeldung über diesen Anbieter. Leer heißt alle, die er kennt.</p></div></header>
+        @if (t.Key == "entra") { <label class="limit-row tall"><span><strong>Verzeichnisse</strong><span class="muted fine">Verzeichnis-ID, eine je Zeile. Nur nötig bei Adressen für mehrere Verzeichnisse</span></span><textarea name="tenants" rows="2" spellcheck="false" class="mono">@Data(string.Join('\n', c.Tenants))</textarea></label> }
+        <label class="limit-row tall"><span><strong>Domänen</strong><span class="muted fine">Zum Beispiel example.de, eine je Zeile. Es zählen nur Adressen, für die der Anbieter bürgt</span></span><textarea name="domains" rows="2" spellcheck="false" placeholder="example.de">@Data(string.Join('\n', c.Domains))</textarea></label>
+        @if (t.Key != "google") { <label class="limit-row tall"><span><strong>Gruppen</strong><span class="muted fine">Eine davon genügt, eine je Zeile. So geschrieben, wie der Anbieter sie nennt, das zeigt „Testen“</span></span><textarea name="groups" rows="2" spellcheck="false">@Data(string.Join('\n', c.Groups))</textarea></label> }
+    </section>
+
+    <section class="card set-sec">
+        <header><div><h2>Benutzer selbst anlegen</h2><span class="explain"><p>Beim ersten Anmelden legt Bastion den Benutzer an, ohne Kennwort. Rolle und Gruppen gleicht es bei jeder Anmeldung neu ab. Wer in keiner passenden Gruppe mehr ist, kommt nicht mehr hinein und wird überall abgemeldet.</p>
+            <p>Einen Benutzer, den es schon gibt, übernimmt Bastion nie von selbst, auch nicht bei gleicher E-Mail-Adresse. Er verbindet sich einmal unter „Mein Konto“, behält seine Rolle und sein Kennwort.</p>
+            <p>API-Keys eines Benutzers laufen weiter, bis du ihn deaktivierst.</p></span><p>Dann muss niemand vorher in Bastion angelegt sein.</p></div>
+            <div class="head-actions"><label class="asg-switch"><input type="checkbox" role="switch" name="create" value="true" checked="@c.Create" aria-label="Benutzer selbst anlegen" /><span class="asg-switch-track"></span></label></div></header>
+        <div class="set-body" data-on="create" hidden="@(!c.Create)">
+            <label class="limit-row"><span><strong>Rolle</strong></span><select class="select" name="roleMode"><option value="fixed" selected="@(!c.ByGroup)">Für alle dieselbe</option>@if (t.Key != "google") { <option value="group" selected="@c.ByGroup">Nach Gruppe</option> }</select></label>
+            <div class="limit-row sub" data-on="roleMode=fixed" hidden="@c.ByGroup"><span><strong>Diese Rolle bekommen alle</strong></span>@Role("role", c.Role)</div>
+            <div class="sso-roles" data-on="roleMode=group" hidden="@(!c.ByGroup)">
+                <p class="muted fine">Die erste passende Zeile zählt. Wer in keiner dieser Gruppen ist, kommt nicht hinein.</p>
+                <div data-sso-roles>
+                    @foreach (var r in c.Roles) { <div class="sso-role"><input name="roleGroups" value="@r.Group" maxlength="300" spellcheck="false" placeholder="Gruppe" aria-label="Gruppe" />@Role("groupRoles", r.Role)<button type="button" class="icon-button" data-sso-drop aria-label="Zeile entfernen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button></div> }
+                    <template><div class="sso-role"><input name="roleGroups" maxlength="300" spellcheck="false" placeholder="Gruppe" aria-label="Gruppe" />@Role("groupRoles", null)<button type="button" class="icon-button" data-sso-drop aria-label="Zeile entfernen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button></div></template>
+                </div>
+                <button type="button" class="button secondary small" data-sso-add>Gruppe hinzufügen</button>
+            </div>
+        </div>
+    </section>
+
+    <section class="card set-sec">
+        <header><div><h2>Sitzung</h2></div></header>
+        <label class="ui-switch"><span><strong>Der Anbieter prüft den zweiten Faktor</strong><span class="muted fine">Bastion fragt dann nicht noch einmal. Nur einschalten, wenn 2FA dort Pflicht ist</span></span><span class="asg-switch"><input type="checkbox" role="switch" name="trustTwoFactor" value="true" checked="@c.TrustTwoFactor" /><span class="asg-switch-track"></span></span></label>
+        <label class="limit-row"><span><strong>Neu anmelden nach</strong><span class="muted fine">Stunden, 0 = nie. Wer beim Anbieter gesperrt ist, ist spätestens dann auch hier draußen</span></span><input type="number" name="hours" value="@c.Hours" min="0" max="720" /></label>
+    </section>
+</form>
+<script src="~/js/sso.js" asp-append-version="true"></script>

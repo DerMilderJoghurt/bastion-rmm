@@ -13,11 +13,13 @@
     const mark = (td, filter, sort) => { if (filter !== undefined) td.dataset.filter = filter; if (sort !== undefined) td.dataset.sort = sort; return td; };
 
     /** Eine der drei Tabellen mit Filter, Sortieren und Seiten. */
-    function table(key, none, items, row) {
-        const t = $(`[data-jd-table="${key}"]`), foot = bastionPaging.footerAfter(t.closest('.table-scroll'), 'device-jobs-' + key, () => draw());
+    function table(key, none, items, row, some = () => items().length) {
+        const t = $(`[data-jd-table="${key}"]`), part = $(`[data-jd-part="${key}"]`), foot = bastionPaging.footerAfter(t.closest('.table-scroll'), 'device-jobs-' + key, () => draw());
         const filter = bastionFilter.attach(t, { items, row, change: () => { foot.reset(); draw(); } });
         function draw(fresh) {
             if (fresh) filter.refresh();
+            // Wo nichts ist, stört der Bereich nur.
+            part.hidden = !some(); $('[data-jd-nothing]').hidden = !!root.querySelector('.jb-card:not([hidden])');
             const all = items(), page = foot.slice(filter.apply(all)), out = page.map(row);
             if (!out.length) { const td = el('td', 'empty-row', all.length ? 'Nichts passt zum Filter.' : typeof none === 'function' ? none() : none); td.colSpan = t.tHead.rows[0].cells.length; out.push(el('tr', null, td)); }
             t.tBodies[0].replaceChildren(...out);
@@ -36,10 +38,25 @@
         const n = j.enabled ? j.next : {}, at = r => r && (r.started ?? r.slot);
         return [mark(cell('nowrap', n.at ? when(n.at, zone) : n.text && el('span', ['missed', 'empty'].includes(n.state) ? 'pm-cause' : 'muted', n.text)), undefined, n.at ?? 0), mark(cell('nowrap', at(j.last) && when(at(j.last), zone)), undefined, at(j.last) ?? 0)];
     };
+    const some = own => () => (rows ?? []).some(j => j.own === own);
+    /** Kästchen vor den Zeilen, gelöscht wird alles mit einer Rückfrage und einer Anfrage. */
+    const Final = 'Das lässt sich nicht rückgängig machen.', picker = (key, one, many, run) => { const t = $(`[data-jd-table="${key}"]`); return t && window.bastionBulk(t, { one, many, actions: [{ label: 'Löschen …', run }] }); };
+    async function forget(what, n, all) {
+        const text = `${all ? 'Ergebnisse und Ausgaben aller Läufe auf diesem Gerät verschwinden, auch ältere, die hier nicht stehen.' : 'Ergebnis und Ausgabe verschwinden.'}\n\nDer Zeitplan bleibt, und nichts davon läuft noch einmal. Was gerade läuft, bleibt stehen. ${Final}`;
+        if (await bastionConfirm(text, { title: all ? 'Ganzen Verlauf löschen?' : n === 1 ? 'Diesen Lauf löschen?' : `${n} Läufe löschen?`, ok: 'Löschen', danger: true }) && await J.act('Forget', { device: me.id, ...what })) load();
+    }
+    const ownPick = picker('own', 'Job', 'Jobs', async list => {
+        if (await bastionConfirm(`Alle Läufe und offenen Alarme dieser Jobs verschwinden mit. ${Final}`, { title: list.length === 1 ? '1 Job löschen?' : `${list.length} Jobs löschen?`, ok: 'Löschen', danger: true, items: list.map(j => j.name) }) && await J.act('Delete', { jobs: list.map(j => j.id).join(',') })) load();
+    });
+    const runPick = picker('runs', 'Lauf', 'Läufe', list => forget({ runs: list.map(r => r.id).join(',') }, list.length));
+    const scriptPick = picker('scripts', 'Lauf', 'Läufe', list => forget({ scripts: list.map(r => r.id).join(',') }, list.length));
+    let mayForget = false;
+    const closed = r => !['running', 'waiting'].includes(r.state);
+    for (const b of root.querySelectorAll('[data-jd-clear]')) b.addEventListener('click', () => forget({ all: b.dataset.jdClear === 'runs' ? 'jobs' : 'scripts' }, 0, true));
     const play = j => { const b = iconButton(Icons.run, 'Jetzt hier ausführen', () => J.run(j, { only: me, done: load }), 'ck-run'); b.disabled = !j.run; return b; };
     const hist = j => iconButton(Icons.hist, 'Verlauf', () => J.history(j.id, me.id, load));
     function line(j, ...cells) {
-        const tr = el('tr', j.enabled || j.cancelled ? null : 'faded', mark(el('td', 'host', named(j)), j.name), mark(el('td', null, state(j)), stateText(j)), el('td', null, j.kindText), ...cells);
+        const tr = el('tr', j.enabled || j.cancelled ? null : 'faded', j.own && (j.manage && window.bastionMay('jobs.manage.delete') ? ownPick.cell(j.id, j.name, j) : ownPick.cell()), mark(el('td', 'host', named(j)), j.name), mark(el('td', null, state(j)), stateText(j)), el('td', null, j.kindText), ...cells);
         tr.sortItem = j;
         tr.addEventListener('contextmenu', e => { if (e.shiftKey) return; e.preventDefault(); menu(j, e.clientX, e.clientY); });
         return tr;
@@ -53,13 +70,13 @@
         const tr = line(j, mark(places, via.length ? via.map(v => v.name).join('\n') : bastionSay('Einzeln gewählt')), el('td', null, j.plan), ...times(j));
         tr.append(el('td', 'ck-acts', el('span', null, play(j), hist(j), dots(j))));
         return tr;
-    });
+    }, some(false));
     const own = table('own', () => hidden(true) ? 'Hier sind alle Jobs ausgeschaltet.' : 'Noch kein Job nur für dieses Gerät.', shown(true), j => {
         const acts = el('span', null, play(j));
         if (j.manage && window.bastionMay('jobs.manage.switch') && live(j)) { const b = button('Abbrechen', 'secondary small', () => J.cancel(j, me.name, load)); acts.append(b); }
         acts.append(hist(j), dots(j));
         return Object.assign(line(j, el('td', null, j.plan), ...times(j), el('td', 'ck-acts', acts)));
-    });
+    }, some(true));
     function menu(j, x, y) {
         const { item } = window.bastionMenu, on = j.enabled;
         window.bastionMenu(x, y, j.name, [
@@ -85,8 +102,9 @@
         const acts = el('span', null, iconButton(Icons.log, 'Log anzeigen', log));
         if (r.state === 'bad' || r.state === 'warn') { const t = el('a', 'icon-button', icon(Icons.load)); t.href = J.url('RunText', { id: r.id }); t.download = ''; t.dataset.tip = 'Fehlerdetails als Textdatei'; t.setAttribute('aria-label', 'Fehlerdetails als Textdatei'); acts.append(t); }
         if (r.ack) acts.append(iconButton(Icons.done, 'Als erledigt markieren', () => J.settle([J.asItem(r)], load)));
+        const gone = mayForget && closed(r); if (gone) acts.append(iconButton(Icons.bin, 'Löschen …', () => forget({ runs: r.id }, 1), 'danger-text'));
         const message = el('td', 'pm-wide', text || el('span', 'muted', Dash)); if (r.acked?.note) message.append(raw('small', 'muted pm-under', `${r.acked.by}: ${r.acked.note}`));
-        const tr = el('tr', null, mark(el('td', 'host', named(r)), r.jobName), mark(el('td', null, status(r)), bastionSay(r.stateText)), el('td', null, r.kindText), mark(el('td', 'nowrap', when(r.slot, r.zone)), undefined, r.slot), mark(cell('nowrap', J.until(r.slot, r.finished, r.zone)), undefined, r.finished ?? 0), message, el('td', 'ck-acts', acts));
+        const tr = el('tr', null, gone ? runPick.cell(r.id, r.jobName, r) : runPick.cell(), mark(el('td', 'host', named(r)), r.jobName), mark(el('td', null, status(r)), bastionSay(r.stateText)), el('td', null, r.kindText), mark(el('td', 'nowrap', when(r.slot, r.zone)), undefined, r.slot), mark(cell('nowrap', J.until(r.slot, r.finished, r.zone)), undefined, r.finished ?? 0), message, J.output(r, log), el('td', 'ck-acts', acts));
         tr.sortItem = r; tr.dataset.rowDetails = ''; tr.dataset.newTab = `/jobs?open=${r.job}&view=runs`;
         tr.addEventListener('click', e => { if (!e.target.closest('a, button')) log(); });
         return J.menu(tr, r, load, { device: false });
@@ -98,7 +116,7 @@
     const byHand = $('[data-jd-scripts]') && table('scripts', 'Auf diesem Gerät ist noch kein Skript von Hand gelaufen.', () => scripts, r => {
         const open = el('button', 'link-button', r.name), [cls, label] = S.States[r.state] ?? ['', r.state], why = Occasions[r.occasion] ?? r.occasion;
         open.type = 'button'; open.translate = false; open.addEventListener('click', e => { e.stopPropagation(); S.show(r.id, r.name).then(load); });
-        const tr = el('tr', null, mark(el('td', 'host', el('span', 'jb-name', el('span', 'jb-i', icon(S.Icons.code)), open)), r.name), mark(el('td', null, badge(cls, label)), bastionSay(label)), mark(cell('nowrap', when(r.started, zone)), undefined, r.started),
+        const tr = el('tr', null, mayForget && closed(r) ? scriptPick.cell(r.id, r.name, r) : scriptPick.cell(), mark(el('td', 'host', el('span', 'jb-name', el('span', 'jb-i', icon(S.Icons.code)), open)), r.name), mark(el('td', null, badge(cls, label)), bastionSay(label)), mark(cell('nowrap', when(r.started, zone)), undefined, r.started),
             mark(cell('nowrap', r.finished && S.seconds(r.milliseconds)), undefined, r.milliseconds), el('td', null, r.by && raw('span', null, r.by), raw('small', 'muted pm-under', bastionSay(why))), el('td', 'pm-wide', r.problem || r.summary ? raw('span', r.problem ? 'pm-cause' : null, r.problem || r.summary) : el('span', 'muted', Dash)));
         tr.sortItem = r; tr.dataset.rowDetails = '';
         tr.addEventListener('click', e => { if (!e.target.closest('a, button')) open.click(); });
@@ -148,7 +166,7 @@
     async function load() {
         loadScripts();
         const [r, h] = await Promise.all([J.get('Device', { device: me.id }), J.get('Runs', { device: me.id, days: Days }, 'device-runs')]);
-        if (r) { rows = r.rows; zone = r.zone; if (add) add.hidden = !r.create; assigned(true); own(true); }
+        if (r) { rows = r.rows; zone = r.zone; mayForget = r.forget; for (const b of root.querySelectorAll('[data-jd-clear]')) b.hidden = !r.forget; if (byHand) byHand(true); if (add) add.hidden = !r.create; assigned(true); own(true); }
         if (h) { runs = h.rows; $('[data-jd-more]').hidden = !h.more; old(true); }
         const dot = document.querySelector('[data-jobs-dot]');
         if (dot && r) dot.hidden = !rows.some(j => j.enabled && j.last?.state === 'bad' && !j.last.acked);

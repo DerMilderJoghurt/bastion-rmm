@@ -77,10 +77,10 @@ builder.WebHost.ConfigureKestrel(kestrel =>
     if (tls.Enabled)
     {
         certificates.GetCertificate(); // beim Start laden bzw. erzeugen, damit der Fingerabdruck im Log steht
-        // Überladung mit fertigen Optionen: liest keine Zertifikate aus der Konfiguration.
-        kestrel.ListenAnyIP(tls.HttpsPort, listen => listen.UseHttps(new HttpsConnectionAdapterOptions
+        // Überladung mit fertigen Optionen: liest keine Zertifikate aus der Konfiguration. Das Zertifikat wechselt im Betrieb und geht mit seinen Zwischenzertifikaten raus.
+        kestrel.ListenAnyIP(tls.HttpsPort, listen => listen.UseHttps(new TlsHandshakeCallbackOptions
         {
-            ServerCertificateSelector = (_, _) => certificates.GetCertificate(),
+            OnConnection = _ => ValueTask.FromResult(new System.Net.Security.SslServerAuthenticationOptions { ServerCertificateContext = certificates.GetContext() }),
         }));
     }
 });
@@ -211,14 +211,20 @@ builder.Services.AddSingleton<Bastion.Server.Packages.CatalogPlan>();
 builder.Services.AddSingleton<Bastion.Server.Packages.PackageCatalog>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Packages.PackageCatalog>());
 builder.Services.AddHttpClient(Bastion.Server.Packages.PackageCatalog.HttpClientName, Bastion.Server.Packages.PackageCatalog.Configure);
+builder.Services.AddScoped<Bastion.Server.Blocks.BlockService>();
+builder.Services.AddSingleton<Bastion.Server.Blocks.BlockNeighbours>();
 builder.Services.AddSingleton<Bastion.Server.Jobs.JobSettings>();
 builder.Services.AddSingleton<Bastion.Server.Jobs.JobService>();
+builder.Services.AddSingleton<Bastion.Server.Baselines.BaselineService>();
+builder.Services.AddHostedService(s => s.GetRequiredService<Bastion.Server.Baselines.BaselineService>());
 builder.Services.AddHostedService<Bastion.Server.Jobs.JobClock>();
 builder.Services.AddSingleton<BitLockerKeys>();
 builder.Services.AddSingleton<BitLockerControl>();
 builder.Services.AddSingleton<ConfigBackups>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ConfigBackups>());
 builder.Services.AddSingleton<InterfaceSettings>();
+builder.Services.AddSingleton<WindowPosts>();
+builder.Services.AddScoped<WindowHome>();
 builder.Services.AddSingleton<Bastion.Server.Chat.ChatRules>();
 builder.Services.AddSingleton<Bastion.Server.Chat.ChatStore>();
 builder.Services.AddSingleton<Bastion.Server.Chat.ChatLive>();
@@ -293,9 +299,29 @@ builder.Services.AddSingleton<SignOutSettings>();
 builder.Services.AddSingleton<TwoFactorSettings>();
 builder.Services.AddSingleton<LoginRules>();
 builder.Services.AddSingleton<LoginAlerts>();
+builder.Services.AddSingleton<Bastion.Server.SignIn.ProviderStore>();
+builder.Services.AddSingleton<Bastion.Server.Ai.AiStore>();
+builder.Services.AddSingleton<Bastion.Server.Ai.AiNames>();
+builder.Services.AddSingleton<Bastion.Server.Ai.AiClient>();
+builder.Services.AddSingleton<Bastion.Server.Ai.AiMeter>();
+builder.Services.AddSingleton<Bastion.Server.Ai.AiRuns>();
+builder.Services.AddSingleton<Bastion.Server.Ai.AiChats>();
+// Ohne Weiterleitung: Sonst ginge der Schlüssel an eine andere Adresse mit.
+builder.Services.AddHttpClient(Bastion.Server.Ai.AiClient.HttpClientName, Bastion.Server.Ai.AiClient.Configure).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
+builder.Services.AddSingleton<Bastion.Server.SignIn.SignInWays>();
+builder.Services.AddSingleton<Bastion.Server.SignIn.SignInStates>();
+// Ohne Log des HttpClient: In Antworten und Adressen stehen Codes und Tokens.
+builder.Services.AddHttpClient(Bastion.Server.SignIn.OidcClient.HttpClientName, Bastion.Server.SignIn.OidcClient.Configure).RemoveAllLoggers();
+builder.Services.AddSingleton<Bastion.Server.SignIn.OidcClient>();
+builder.Services.AddSingleton<Bastion.Server.SignIn.SamlClient>();
+builder.Services.AddSingleton<Bastion.Server.SignIn.LdapClient>();
+builder.Services.AddScoped<Bastion.Server.SignIn.ExternalSignIn>();
+builder.Services.AddSingleton<Bastion.Server.SignIn.PasswordResets>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.SignIn.PasswordResets>());
 // Ohne Log des HttpClient: In den Adressen stecken Geheimnisse, bei Telegram das Token des Bots.
 builder.Services.AddHttpClient(Bastion.Server.Notifications.Notifier.HttpClientName, Bastion.Server.Notifications.Notifier.Configure).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
 builder.Services.AddSingleton<Bastion.Server.Notifications.Notifier>();
+builder.Services.AddSingleton<Bastion.Server.Notifications.GraphConnect>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Notifications.Notifier>());
 builder.Services.AddHostedService<Bastion.Server.Notifications.NotifyWatch>();
 builder.Services.AddSingleton<AccessGuard>();
@@ -308,6 +334,10 @@ builder.Services.AddSingleton<WorkTimes>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<WorkTimes>());
 builder.Services.AddSingleton<TunnelStore>();
 builder.Services.AddSingleton<ConnectStore>();
+builder.Services.AddSingleton<Bastion.Server.Credentials.CredentialSecrets>();
+builder.Services.AddSingleton<Bastion.Server.Credentials.SshTerminals>();
+builder.Services.AddScoped<Bastion.Server.Credentials.CredentialBook>();
+builder.Services.AddScoped<Bastion.Server.Credentials.CredentialOpener>();
 builder.Services.AddSingleton<ConnectSetup>();
 builder.Services.AddSingleton<ConnectClaims>();
 builder.Services.AddSingleton<UpdateSigningKey>();
@@ -322,12 +352,27 @@ builder.Services.AddSingleton<OfficeVersions>();
 builder.Services.AddHttpClient(Bastion.Server.Background.ToolCatalog.HttpClientName, Bastion.Server.Background.ToolCatalog.Configure);
 builder.Services.AddSingleton<Bastion.Server.Background.ToolSettings>();
 builder.Services.AddHttpClient(Bastion.Server.Workflows.WorkflowSteps.HttpClientName, Bastion.Server.Workflows.WorkflowSteps.Configure).ConfigurePrimaryHttpMessageHandler(Bastion.Server.Workflows.WorkflowSteps.Handler).RemoveAllLoggers();
+builder.Services.AddSingleton<Bastion.Server.Agents.ServerAddresses>();
+builder.Services.AddSingleton<AcmeOrder>();
+builder.Services.AddSingleton<ServerCertificates>();
+if (!demo.Enabled) builder.Services.AddHostedService<CertificateRenewal>();
+builder.Services.AddHttpClient(AcmeOrder.HttpClientName, c => { c.Timeout = TimeSpan.FromSeconds(60); c.DefaultRequestHeaders.UserAgent.ParseAdd("Bastion"); }).RemoveAllLoggers();
+// Manche Anbieter wollen den Schlüssel in der Adresse, deshalb kommt davon nichts ins Log.
+builder.Services.AddHttpClient(AcmeOrder.DnsClientName, c => { c.Timeout = TimeSpan.FromSeconds(30); c.MaxResponseContentBufferSize = 8 * 1024 * 1024; }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
+builder.Services.AddHttpClient(Bastion.Server.Agents.ServerAddresses.HttpClientName, c => { c.Timeout = TimeSpan.FromSeconds(10); c.MaxResponseContentBufferSize = 64 * 1024; }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(8) });
 builder.Services.AddSingleton<Bastion.Server.Workflows.WorkflowSettings>();
 builder.Services.AddSingleton<Bastion.Server.Workflows.WorkflowVault>();
 builder.Services.AddSingleton<Bastion.Server.Workflows.WorkflowEngine>();
 builder.Services.AddSingleton<Bastion.Server.Workflows.WorkflowButtons>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Workflows.WorkflowEngine>());
 builder.Services.AddHostedService<Bastion.Server.Workflows.WorkflowWatch>();
+builder.Services.AddSingleton<Bastion.Server.Workflows.WorkflowAi>();
+builder.Services.AddSingleton<Bastion.Server.Workflows.WorkflowInboxStore>();
+builder.Services.AddHttpClient(Bastion.Server.Workflows.WorkflowMail.HttpClientName, c => { c.Timeout = TimeSpan.FromSeconds(30); c.MaxResponseContentBufferSize = 20 * 1024 * 1024; }).RemoveAllLoggers();
+builder.Services.AddSingleton<Bastion.Server.Workflows.WorkflowMail>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Workflows.WorkflowMail>());
+builder.Services.AddSingleton<Bastion.Server.Workflows.WorkflowTelegram>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Workflows.WorkflowTelegram>());
 builder.Services.AddScoped<Bastion.Server.Workflows.WorkflowSteps>();
 builder.Services.AddScoped<Bastion.Server.Workflows.WorkflowStore>();
 builder.Services.AddSingleton<Bastion.Server.Snmp.MibLibrary>();
@@ -353,6 +398,7 @@ ExtensionSource.Register(builder.Services);
 Bastion.Server.Library.ScriptSources.Register(builder.Services);
 Bastion.Server.Community.CommunityService.Register(builder.Services);
 builder.Services.AddSingleton<PackageRepositories>();
+builder.Services.AddSingleton<Bastion.Server.Packages.PackageMemory>();
 if (!demo.Enabled) builder.Services.AddHostedService<PackageRepositoryService>();
 builder.Services.AddSingleton<Bastion.Server.Sensors.SensorStarts>();
 builder.Services.AddSingleton<Bastion.Server.Sensors.SensorSchedule>();
@@ -413,6 +459,8 @@ builder.Services.AddScoped<Bastion.Server.Assignments.AssignmentTransfer>();
 builder.Services.AddSingleton<Bastion.Server.Assignments.AssignmentActions>();
 builder.Services.AddHostedService<Bastion.Server.Assignments.AssignmentClock>();
 builder.Services.AddHostedService<ScheduledRestartService>();
+builder.Services.AddSingleton<Bastion.Server.Ai.AiSchedules>();
+builder.Services.AddHostedService(s => s.GetRequiredService<Bastion.Server.Ai.AiSchedules>());
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<UserAccess>();
 builder.Services.AddScoped<Bastion.Server.Favorites.FavoriteStars>();
@@ -426,6 +474,8 @@ builder.Services.AddScoped<Bastion.Server.Infrastructure.InfraSearch>();
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<UserAdmin>();
 builder.Services.AddScoped<AuditLog>();
+builder.Services.AddSingleton<AuditChain>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<AuditChain>());
 builder.Services.AddScoped<Bastion.Server.CustomFields.CustomFieldService>();
 builder.Services.AddSingleton<Bastion.Server.CustomFields.FieldScripts>();
 builder.Services.AddSingleton<Bastion.Server.Commands.CommandSignals>();
@@ -502,13 +552,19 @@ await using (var scope = app.Services.CreateAsyncScope())
     await app.Services.GetRequiredService<SignOutSettings>().LoadAsync(db);
     await app.Services.GetRequiredService<TwoFactorSettings>().LoadAsync(db);
     await app.Services.GetRequiredService<LoginRules>().LoadAsync(db);
+    await app.Services.GetRequiredService<Bastion.Server.SignIn.ProviderStore>().LoadAsync(db);
+    await app.Services.GetRequiredService<Bastion.Server.Ai.AiStore>().LoadAsync(db);
     await app.Services.GetRequiredService<ProxySettings>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.Notifications.Notifier>().LoadAsync(db);
+    await app.Services.GetRequiredService<Bastion.Server.SignIn.SignInWays>().LoadAsync(db);
     await app.Services.GetRequiredService<AccessGuard>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.Api.McpRules>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.Branding.BrandSettings>().LoadAsync(db);
     await app.Services.GetRequiredService<RebootRules>().LoadAsync(db);
+    await app.Services.GetRequiredService<Bastion.Server.Agents.ServerAddresses>().LoadAsync(db);
+    await app.Services.GetRequiredService<ServerCertificates>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.Workflows.WorkflowSettings>().LoadAsync(db);
+    await app.Services.GetRequiredService<Bastion.Server.Workflows.WorkflowInboxStore>().LoadAsync(db);
     await app.Services.GetRequiredService<InventorySettings>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.Packages.CatalogPlan>().LoadAsync(db);
     await app.Services.GetRequiredService<InventorySync>().LoadAsync(db);
@@ -529,6 +585,7 @@ await using (var scope = app.Services.CreateAsyncScope())
     await serverLogs.LoadAsync(db);
     await WorkTimes.CloseLeftoversAsync(db);
     await app.Services.GetRequiredService<InterfaceSettings>().LoadAsync(db);
+    await app.Services.GetRequiredService<WindowPosts>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.Chat.ChatRules>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.AdminPasswords.PasswordRules>().LoadAsync(db);
     await app.Services.GetRequiredService<Bastion.Server.LocalGroups.GroupRules>().LoadAsync(db);
@@ -641,6 +698,8 @@ app.Use(async (ctx, next) =>
 app.MapHealthChecks("/healthz").AllowAnonymous();
 if (demo.Enabled) DemoReset.Map(app);
 app.MapSessions();
+Bastion.Server.SignIn.SignInEndpoints.MapSignIn(app);
+Bastion.Server.Ai.AiEndpoints.MapAi(app);
 app.MapUpkeep();
 Bastion.Server.Branding.BrandSettings.Map(app);
 WorkTimes.Map(app);

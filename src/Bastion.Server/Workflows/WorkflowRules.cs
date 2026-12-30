@@ -3,7 +3,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Bastion.Server.Api;
 using Bastion.Server.Assignments;
+using Bastion.Server.Blocks;
 using Bastion.Server.Data;
+using Bastion.Server.Library;
 using Bastion.Server.Users;
 using Microsoft.AspNetCore.DataProtection;
 using P = Bastion.Server.Users.Permissions;
@@ -29,7 +31,7 @@ public sealed class WorkflowVault(IDataProtectionProvider protection)
 /// <summary>Prüft und bereinigt Workflows aus Browser, API und Dateien und sagt, welche Rechte sie brauchen.</summary>
 public static class WorkflowRules
 {
-    public const int MaxTriggers = 20, MaxSteps = 100, MaxDepth = 5, MaxText = 4000, MaxName = 120, MaxVariables = 50, MaxQuestions = 20, MaxDevices = 5000, MaxPause = 60 * 24 * 365;
+    public const int MaxTriggers = 20, MaxSteps = 100, MaxDepth = 5, MaxText = 4000, MaxName = 120, MaxVariables = 50, MaxQuestions = 20, MaxDevices = 5000, MaxPause = 60 * 24 * 365, MaxTogether = 60 * 24 * 7;
 
     /// <summary>Diese Funktionen bietet „Andere Funktion“ nicht an: Sie ändern Zugänge, geben Geheimes heraus oder starten wieder Workflows.</summary>
     private static readonly string[] Barred = ["/users", "/roles", "/api-keys", "/mcp", "/workflows", "/community", "/settings", "/maintenance", "/library", "/account", "/ai-commands", "/passwords", "/admin-passwords", "/install-tokens", "/me", "/agents", "/server", "/extensions", "/package-sources", "/sensors", "/activity", "/community", "/connect"];
@@ -53,7 +55,7 @@ public static class WorkflowRules
             foreach (var f in kind.Fields)
             {
                 var value = given?.GetValueOrDefault(f.Key)?.Replace("\0", "") ?? "";
-                if (value.Length > (f.Type is "values" or "area" ? MaxText * 2 : MaxText)) throw new ArgumentException($"„{kind.Label}“: „{f.Label}“ ist zu lang.");
+                if (value.Length > (f.Type == "values" && kind.Ready is not null ? BlockCatalog.MaxValue * 4 : f.Type is "values" or "area" ? MaxText * 2 : MaxText)) throw new ArgumentException($"„{kind.Label}“: „{f.Label}“ ist zu lang.");
                 if (f.Type is not ("area" or "values" or "secret")) value = value.Trim();
                 if (!Shown(f, result)) continue;
                 if (f.Type == "secret")
@@ -111,7 +113,7 @@ public static class WorkflowRules
         {
             Triggers = block ? [] : [.. d.Triggers.Select(t => WorkflowCatalog.TriggerOf(t.Kind) is { } kind ? new WorkflowTrigger { Id = Id(t.Id), Kind = t.Kind, With = With(kind, t.With, null) } : throw new ArgumentException($"Den Auslöser „{t.Kind}“ gibt es nicht."))],
             If = block ? null : AssignmentFilter.Sanitize(d.If, fields, holds: false), Then = Steps(d.Then, 0), Else = block ? [] : Steps(d.Else, 0),
-            MaxDevices = Math.Clamp(d.MaxDevices, 1, MaxDevices), PauseMinutes = Math.Clamp(d.PauseMinutes, 0, MaxPause), OnError = d.OnError == WorkflowStep.Continue ? WorkflowStep.Continue : WorkflowStep.Stop, ReportErrors = d.ReportErrors,
+            MaxDevices = Math.Clamp(d.MaxDevices, 1, MaxDevices), PauseMinutes = Math.Clamp(d.PauseMinutes, 0, MaxPause), Together = block ? 0 : Math.Clamp(d.Together, 0, MaxTogether), OnError = d.OnError == WorkflowStep.Continue ? WorkflowStep.Continue : WorkflowStep.Stop, ReportErrors = d.ReportErrors,
             Variables = [.. d.Variables.Take(MaxVariables).Where(v => v.Name.Trim().Length > 0).Select(v => new WorkflowVariable { Name = Key(v.Name), Value = WorkflowText.Clip(v.Value, MaxText), Customers = v.Customers.Where(c => c.Value.Length > 0).ToDictionary(c => c.Key, c => WorkflowText.Clip(c.Value, MaxText)) })],
             Questions = block ? [] : [.. d.Questions.Take(MaxQuestions).Select(q => new WorkflowQuestion
             {
@@ -121,6 +123,9 @@ public static class WorkflowRules
             })],
         };
         if (confirm && !block && (clean.Triggers.Count == 0 || clean.Then.Count + clean.Else.Count == 0)) throw new ArgumentException(clean.Triggers.Count == 0 ? "Es fehlt ein Auslöser." : "Es fehlt ein Schritt.");
+        if (clean.Together > 0 && clean.Triggers.Exists(t => t.Kind == WorkflowCatalog.Schedule)) throw new ArgumentException("Zusammen gehen nur Ereignisse, kein Zeitplan.");
+        if (clean.Together > 0 && clean.Triggers.Count(t => !WorkflowCatalog.Direct.Contains(t.Kind)) < 2) clean.Together = 0;
+        foreach (var t in clean.Triggers.Where(t => t.Kind == WorkflowCatalog.Mail)) if (WorkflowMail.Problem(t.With.GetValueOrDefault("from")) is { } wrong) throw new ArgumentException(wrong);
         if (clean.Variables.GroupBy(v => v.Name, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice) throw new ArgumentException($"Die Variable „{twice.Key}“ gibt es zweimal.");
         if (clean.Questions.GroupBy(q => q.Key, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } same) throw new ArgumentException($"Die Eingabe „{same.Key}“ gibt es zweimal.");
         if (clean.Questions.Find(q => q is { Type: WorkflowQuestion.Choice, Choices.Count: 0 }) is { } none) throw new ArgumentException($"Die Eingabe „{none.Label}“ braucht eine Auswahl.");
@@ -139,6 +144,8 @@ public static class WorkflowRules
     {
         "power" => with.GetValueOrDefault("op") != "wake", "service" => with.GetValueOrDefault("op") != "start",
         WorkflowCatalog.Any => OperationOf(with.GetValueOrDefault("operation"))?.Danger == true,
+        // Nur nachsehen ändert nichts.
+        _ when kind.Ready is not null => kind.Disturbs && ScriptIndex.Parse(with.GetValueOrDefault("values")).GetValueOrDefault(BlockModes.Input)?.Value != BlockModes.Check,
         _ => kind.Disturbs,
     };
 

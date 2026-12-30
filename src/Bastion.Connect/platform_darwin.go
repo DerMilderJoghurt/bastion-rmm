@@ -139,6 +139,9 @@ func launch(ctx context.Context, c Config, addr *net.TCPAddr) error {
 	if c.Mode == "ssh" {
 		return runInTerminal(ctx, append([]string{"/usr/bin/ssh"}, sshArgs(c, addr)...))
 	}
+	if path := findFreeRDP(); path != "" && c.hasLogin() {
+		return runFreeRDP(ctx, path, c, addr)
+	}
 	// Das Format versteht die „Windows App“ von Microsoft, früher „Microsoft Remote Desktop“.
 	if exec.Command("/usr/bin/open", "rdp://full%20address=s%3A"+addr.IP.String()+"%3A"+fmt.Sprint(addr.Port)).Run() != nil {
 		return errors.New("Auf diesem Mac fehlt ein Programm für Remotedesktop. Installiere die kostenlose „Windows App“ von Microsoft aus dem App Store.")

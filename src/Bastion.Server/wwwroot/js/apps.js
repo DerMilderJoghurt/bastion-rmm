@@ -390,5 +390,5 @@
         if (offline) search(); else if (!$('[data-apps-results]').hidden && found.length) showHits();
     }));
     $('[data-apps-refresh]').addEventListener('click', () => post({ op: 'appscan' }).then(r => { toast(r.message, r.ok); setTimeout(load, 800); }));
-    $('[data-apps-q]').addEventListener('input', e => { $('[data-apps-hint]').hidden = !offline && e.target.value.trim().length >= 2; clearTimeout(searchTimer); searchTimer = setTimeout(search, 500); });
+    $('[data-apps-q]').addEventListener('input', e => { $('[data-apps-hint]').hidden = !offline && e.target.value.trim().length >= 2; clearTimeout(searchTimer); searchTimer = setTimeout(search, 800); });
 })();

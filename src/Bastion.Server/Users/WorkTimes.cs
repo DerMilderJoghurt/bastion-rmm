@@ -33,6 +33,7 @@ public static class WorkTypes
         RemoteChannelKinds.Tunnel => Url,
         RemoteChannelKinds.Net => mode switch { ConnectModes.Ssh => Ssh, ConnectModes.Rdp => Rdp, null => Connect, _ => Vpn },
         RemoteSession.BackgroundKind => Background,
+        RemoteSession.SshKind => Ssh,
         RemoteSession.DesktopKind => Remote,
         _ => null,
     };

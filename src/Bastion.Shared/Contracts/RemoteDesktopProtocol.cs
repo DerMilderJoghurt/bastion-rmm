@@ -40,6 +40,27 @@ public static class RemoteDesktopProtocol
     /// <summary>Kurzer Hinweis als UTF-8-Text (Browser zeigt ihn kurz an, das Bild bleibt sichtbar).</summary>
     public const byte Notice = 0x08;
 
+    /// <summary>
+    /// Eingabe am Gerät: u8 Zustand (<see cref="InputLockFree"/>, <see cref="InputLockOn"/>), danach optional der Grund als UTF-8-Text.
+    /// Kommt nur, wenn das Gerät Maus und Tastatur des Benutzers sperren kann. Solange gesperrt ist, kommt die Nachricht alle paar
+    /// Sekunden, und der Browser antwortet mit <see cref="InputLock"/> und <see cref="InputLockAlive"/>. Bleibt die Antwort aus, gibt
+    /// der Agent die Eingabe von selbst frei.
+    /// </summary>
+    public const byte InputLockState = 0x09;
+
+    public const byte InputLockFree = 1, InputLockOn = 2;
+
+    /// <summary>Aufnahme: u8 1 = der Hinweis am Gerät steht, der Browser darf anfangen, 0 = Hinweis ist weg.</summary>
+    public const byte RecordState = 0x0A;
+
+    // ---- Beide Richtungen: Ende-zu-Ende-Verschlüsselung (ab Agent 0.107.0), siehe docs/FERNWARTUNG-VERSCHLUESSELUNG.md ----
+
+    /// <summary>Schlüsselaustausch als UTF-8-JSON. Kommt vor allem anderen, wenn <see cref="RemoteDesktopRequest.Sealed"/> gesetzt ist.</summary>
+    public const byte Handshake = 0x7E;
+
+    /// <summary>Verschlüsselte Nachricht: u64 Zähler, danach AES-256-GCM über die eigentliche Nachricht samt Typ.</summary>
+    public const byte Sealed = 0x7F;
+
     // ---- Browser → Agent ----
 
     /// <summary>Browser hat ein Bild fertig gezeichnet (Flusssteuerung).</summary>
@@ -104,6 +125,14 @@ public static class RemoteDesktopProtocol
     /// </summary>
     public const byte TypeKeys = 0x20;
 
+    /// <summary>Maus und Tastatur am Gerät für den Benutzer sperren: u8 0 = freigeben, 1 = sperren, 2 = Antwort auf <see cref="InputLockState"/>.</summary>
+    public const byte InputLock = 0x21;
+
+    public const byte InputLockAlive = 2;
+
+    /// <summary>Der Techniker nimmt den Bildschirm auf: u8 an/aus. Der Benutzer am Gerät sieht so lange einen Hinweis.</summary>
+    public const byte Record = 0x22;
+
     /// <summary>Höchstlänge für Text, der als Tastenanschläge getippt wird (Zeichen).</summary>
     public const int MaxTypeKeysChars = 10_000;
 
@@ -112,7 +141,7 @@ public static class RemoteDesktopProtocol
 
     /// <summary>Nachrichten, die ein Betrachter ohne Steuerrecht schicken darf.</summary>
     public static bool IsViewOnlyAllowed(byte type)
-        => type is FrameAck or Settings or RefreshFull or SelectMonitor or SelectSession;
+        => type is FrameAck or Settings or RefreshFull or SelectMonitor or SelectSession or Record;
 
     /// <summary>Kantenlänge der Kacheln für die Erkennung geänderter Bereiche.</summary>
     public const int TileSize = 64;

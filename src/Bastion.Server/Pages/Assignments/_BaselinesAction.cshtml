@@ -1,0 +1,15 @@
+@model Bastion.Server.Assignments.BaselinesAction.Form
+@inherits TextView<TModel>
+@using Bastion.Server.Baselines
+@if (Model.All.Count == 0)
+{
+    <p class="muted">Es ist noch keine Vorgabe angelegt. Das geht unter Automation, „Vorgaben“.</p>
+}
+<div class="bl-choice">
+    @foreach (var b in Model.All)
+    {
+        <label><input type="checkbox" name="baseline" value="@b.Id" checked="@Model.Chosen.Contains(b.Id)" />
+            <span><strong>@Data(b.Name)</strong><small>@(Bastion.Server.Blocks.BlockCatalog.Find(b.Block)?.Label), @BaselineService.LevelText(b.Level)</small></span></label>
+    }
+</div>
+<p class="muted fine">Fällt die Zuweisung weg oder läuft sie ab, stellt Bastion zurück, was es geändert hat.</p>

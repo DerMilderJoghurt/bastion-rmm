@@ -53,6 +53,8 @@
 
         @if (Model.Contacts is { } contacts) { <div class="top-gap"><partial name="_Contacts" model="contacts" /></div> }
 
+        @if (Model.May(Bastion.Server.Users.Permissions.CredentialsView)) { <div class="top-gap"><partial name="_Credentials" model='("site", (Guid?)Model.Id)' /></div> }
+
         @if (Model.CanAssignments)
         {
         <section class="card top-gap">

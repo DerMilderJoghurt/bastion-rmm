@@ -11,7 +11,7 @@
     async function more(r, device) {
         if (!r.more) return [];
         let d;
-        try { d = await call(`/devices/${device}?handler=BackupRun&${new URLSearchParams({ product: r.product, title: r.title, start: r.start })}`); }
+        try { d = await call(`/devices/${device}?handler=BackupRun&${new URLSearchParams({ product: r.product, title: r.title, start: r.start, job: r.id ?? '' })}`); }
         catch { window.bastionToast('Die Einzelheiten konnten nicht geladen werden.', 'error'); return []; }
         const objects = (d.objects || '').split('\n').filter(Boolean).map(line => {
             const [name, result, processed, read, sent, seconds, note] = line.split('\t'), size = (label, n) => n && `${label}: ${format('bytes', n)}`;

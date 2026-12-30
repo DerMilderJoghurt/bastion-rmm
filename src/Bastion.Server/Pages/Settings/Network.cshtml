@@ -36,7 +36,7 @@
         <section class="card set-sec">
             <header><div><h2>Ports für den Netzwerkscan</h2><p>Diese TCP-Ports prüft der Scan bei jedem gefundenen Gerät. Du startest ihn am Gerät im Menü „VPN“.</p></div></header>
             <label class="limit-row tall"><span><strong>Ports</strong><span class="muted fine">Höchstens @Bastion.Server.Discovery.ScanPorts.Max, durch Komma getrennt</span></span>
-                <textarea name="ports" class="mono" rows="4" autocomplete="off" spellcheck="false" required data-standard="@Model.StandardPorts" data-standard-name="Liste von Bastion">@Model.Ports</textarea></label>
+                <textarea name="ports" class="mono" rows="4" autocomplete="off" spellcheck="false" required data-standard="@Model.StandardPorts" data-standard-name="Liste von Bastion">@Data(Model.Ports)</textarea></label>
         </section>
     </form>
 </div>

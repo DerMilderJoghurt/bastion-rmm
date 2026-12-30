@@ -28,7 +28,7 @@ public sealed record StepResult(string State, string Message = "", WorkflowPendi
 }
 
 /// <summary>Führt die einzelnen Schritte aus. Fast alles läuft über dieselben Funktionen wie in der Oberfläche, mit denselben Prüfungen und demselben Protokoll.</summary>
-public sealed class WorkflowSteps(WorkflowEngine engine, AgentConnectionTracker tracker, ScriptLauncher launcher, ScriptVault scripts, Notifier notifier, IHttpClientFactory clients, DemoMode demo, TimeProvider time)
+public sealed class WorkflowSteps(WorkflowEngine engine, AgentConnectionTracker tracker, ScriptLauncher launcher, ScriptVault scripts, Notifier notifier, WorkflowAi ai, IHttpClientFactory clients, DemoMode demo, TimeProvider time)
 {
     public const string HttpClientName = "workflows";
     private const string NeedsDevice = "Dieser Schritt braucht ein Gerät, dieser Lauf hat keins.", NeedsAgent = "Dieser Schritt geht nur bei Geräten mit Agent.";
@@ -67,6 +67,7 @@ public sealed class WorkflowSteps(WorkflowEngine engine, AgentConnectionTracker 
                 : new(StepResult.Waits, message.Length > 0 ? message : "Läuft am Gerät.", new("audit", null, now.AddMinutes(minutes), now, Text: string.Join(',', jobs)), now.AddSeconds(5));
         }
 
+        if (kind.Ready is { } ready) return await ScriptAsync(c, ready.Id.ToString(), W("values"), ready.Right, ct);
         switch (s.Kind)
         {
             // ---- Am Gerät ----
@@ -80,7 +81,7 @@ public sealed class WorkflowSteps(WorkflowEngine engine, AgentConnectionTracker 
                 var run = await c.Db.JobRuns.AsNoTracking().Where(r => r.JobId == job && r.AgentId == c.Device!.Id).OrderByDescending(r => r.CreatedUtc).Select(r => (Guid?)r.Id).FirstOrDefaultAsync(ct);
                 return run is { } r ? new(StepResult.Waits, "Job läuft.", new("job", [r], now.AddMinutes(Math.Max(1, N("minutes", 60)))), now.AddSeconds(5)) : StepResult.Bad("Der Job wurde für dieses Gerät nicht gestartet.");
             }
-            case WorkflowCatalog.Script: return await ScriptAsync(c, W("script"), W("values"), ct);
+            case WorkflowCatalog.Script: return await ScriptAsync(c, W("script"), W("values"), Permissions.LibraryRun, ct);
             case "maintenance":
                 engine.Touch(c.Device!.Id, "maintenance", c.Run);
                 return await Call(net ? "set_network_device_maintenance" : "set_device_maintenance", W("op") == "end" ? "Wartung beendet." : "Wartung gestartet.", ("id", id), ("hours", W("op") == "end" ? 0 : Math.Clamp(N("hours", 1), 1, Maintenance.MaxHours)), ("note", F("note")));
@@ -130,6 +131,7 @@ public sealed class WorkflowSteps(WorkflowEngine engine, AgentConnectionTracker 
             // ---- Melden ----
             case WorkflowCatalog.Notify: return await NotifyAsync(c, s, F("title"), F("text"), ct);
             case WorkflowCatalog.Web: return await WebAsync(c, s, ct);
+            case WorkflowCatalog.Ai: return ai.Start(c, W("model"), F("ask"), F("facts"));
 
             // ---- Ablauf ----
             case WorkflowCatalog.Wait: return new(StepResult.Waits, "", new("time", null, now.AddMinutes(N("minutes", 10))), now.AddMinutes(N("minutes", 10)));
@@ -211,6 +213,13 @@ public sealed class WorkflowSteps(WorkflowEngine engine, AgentConnectionTracker 
                 Results(c, s.Save, run);
                 return run.State == ScriptOutcome.Bad ? StepResult.Bad(run.Problem ?? run.Message) : StepResult.Ok(run.Message);
             }
+            case "ai":
+            {
+                if (ai.Take(c.Run.Id) is not { } answer) return Again(2);
+                if (answer.Problem is { } wrong) return StepResult.Bad(wrong);
+                if (s.Save.Length > 0) c.Data.Results[s.Save] = WorkflowText.Clip(answer.Text, 4000);
+                return StepResult.Ok(answer.Text);
+            }
             case "audit":
             {
                 var ids = w.Text!.Split(',').Select(long.Parse).ToList();
@@ -242,11 +251,11 @@ public sealed class WorkflowSteps(WorkflowEngine engine, AgentConnectionTracker 
 
     // ---- Einzelne Schritte ----
 
-    private async Task<StepResult> ScriptAsync(WorkflowContext c, string script, string valuesJson, CancellationToken ct)
+    private async Task<StepResult> ScriptAsync(WorkflowContext c, string script, string valuesJson, string right, CancellationToken ct)
     {
         var known = launcher.Index.Find(script);
-        if (ScriptIndex.Unusable(known, false) is { } unusable) return StepResult.Bad(unusable);
-        if (!c.Access.Has(Permissions.LibraryRun, c.Device!.CustomerId)) return StepResult.Bad(Api.ApiRunner.Denied);
+        if (ScriptIndex.UnusableInWorkflow(known) is { } unusable) return StepResult.Bad(unusable);
+        if (!c.Access.Has(right, c.Device!.CustomerId)) return StepResult.Bad(Api.ApiRunner.Denied);
         var agent = await c.Db.Agents.AsNoTracking().FirstAsync(a => a.Id == c.Device!.Id, ct);
         Dictionary<string, ScriptValue> values = new(StringComparer.OrdinalIgnoreCase);
         foreach (var (key, value) in ScriptIndex.Parse(valuesJson))
@@ -254,6 +263,8 @@ public sealed class WorkflowSteps(WorkflowEngine engine, AgentConnectionTracker 
             if (value.Mode != ScriptValue.Fixed) { values[key] = value; continue; }
             var input = known!.Definition!.Inputs.FirstOrDefault(i => i.Name.Equals(key, StringComparison.OrdinalIgnoreCase));
             if (input is null) continue;
+            // Der Befehl nach dem Verteilen von Dateien läuft in einer Shell. Text aus Mails, Webadressen oder Meldungen hat dort nichts verloren.
+            if (known.Block?.Key == "files" && input.Name == "danach") { values[key] = value; continue; }
             if (input.Type != ScriptTypes.Password) { values[key] = new(ScriptValue.Fixed, c.Fill(value.Value)); continue; }
             var plain = ScriptVault.Sealed(value.Value) ? value.Value : c.Secret(value.Value);
             if (plain is null) return StepResult.Bad($"Für „{input.Label}“ fehlt das Kennwort aus dem Formular.");

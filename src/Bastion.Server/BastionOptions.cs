@@ -14,6 +14,9 @@ public sealed class BastionOptions
     /// </summary>
     public string PublicUrl { get; set; } = "";
 
+    /// <summary>Zweite Adresse aus den Einstellungen, siehe <see cref="Agents.ServerAddresses"/>. Leer = keine.</summary>
+    internal string SecondUrl { get; set; } = "";
+
     /// <summary>Verzeichnis mit den Agent-Paketen. Leer: Ordner <c>agents</c> neben dem Server.</summary>
     public string AgentPackagesPath { get; set; } = "";
     /// <summary>Ordner für hochgeladene Agent-Pakete (ab 0.59.0). Leer: agent-packages im Datenverzeichnis.</summary>
@@ -24,6 +27,11 @@ public sealed class BastionOptions
     public string ScriptSourceRaw { get; set; } = "https://raw.githubusercontent.com";
     /// <summary>Anmeldung bei GitHub zum Teilen (ab 0.111.0). Nur für Tests ändern.</summary>
     public string GitHubWeb { get; set; } = "https://github.com";
+    /// <summary>Anmeldung bei Microsoft 365. Nur für Tests oder eine eigene Cloud von Microsoft ändern.</summary>
+    public string MicrosoftLogin { get; set; } = "https://login.microsoftonline.com";
+    public string MicrosoftGraph { get; set; } = "https://graph.microsoft.com";
+    /// <summary>Verzeichnis einer anderen Zertifizierungsstelle mit ACME, z. B. einer eigenen. Leer = Let's Encrypt.</summary>
+    public string AcmeDirectory { get; set; } = "";
     /// <summary>Repository der Community.</summary>
     public string Community { get; set; } = "DerMilderJoghurt/bastion-community";
     /// <summary>Öffentliche Kennung der GitHub-App, mit der sich Bastion zum Teilen anmeldet. Ein Geheimnis gibt es dazu nicht. Leer = Anmelden geht nicht, teilen nur als Datei.</summary>
@@ -47,6 +55,8 @@ public sealed class BastionOptions
 
     /// <summary>Notausgang (ab 0.89.0): „off“ schaltet Länderregel, Erlaubt- und Sperrliste ab, wenn man sich ausgesperrt hat. Text statt bool, damit ein Tippfehler den Start nicht verhindert.</summary>
     public string AccessRules { get; set; } = "on";
+    /// <summary>BASTION_PASSWORD_LOGIN: „on“ = Notausgang, die Anmeldung mit Kennwort geht auch, wenn sie in den Einstellungen gesperrt ist.</summary>
+    public string PasswordLogin { get; set; } = "";
     public bool AccessRulesOff => (AccessRules ?? "").Trim().ToLowerInvariant() is "off" or "false" or "0" or "no";
 
     public AdminOptions Admin { get; set; } = new();

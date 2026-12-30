@@ -65,6 +65,8 @@ type (
 		Color    string    `json:"color"`
 		Logo     *string   `json:"logo"`
 		AtUtc    time.Time `json:"atUtc"`
+		// Urgent geht auch bei „Bitte nicht stören“ auf.
+		Urgent bool `json:"urgent"`
 	}
 	noticeState struct {
 		Id       string     `json:"id"`
@@ -232,7 +234,11 @@ func (b *noticeBoard) set(p *receiver, state string) {
 
 func (b *noticeBoard) find(account string) (*entry, *receiver) {
 	b.load()
+	silent := quiet.until(account) != nil
 	for _, e := range b.entries {
+		if silent && !e.Notice.Urgent {
+			continue
+		}
 		for _, p := range e.People {
 			if p.open() && !p.plain && same(p.Account, account) {
 				return e, p
@@ -417,9 +423,10 @@ func (b *noticeBoard) show(ctx context.Context, user desk.User) {
 	}
 	b.Lock()
 	defer b.Unlock()
+	silent := quiet.until(user.Account) != nil
 	for _, e := range b.entries {
 		for _, p := range e.People {
-			if p.open() && !p.plain && same(p.Account, user.Account) {
+			if p.open() && !p.plain && same(p.Account, user.Account) && (!silent || e.Notice.Urgent) {
 				p.plain = true // Jede Nachricht nur einmal.
 				logs.Info(source, "Nachricht an %s zeigt das Betriebssystem, das eigene Fenster ging nicht auf", user.Account)
 				go b.showPlain(ctx, user, e.Notice, p)

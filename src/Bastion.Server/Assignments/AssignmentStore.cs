@@ -9,7 +9,7 @@ namespace Bastion.Server.Assignments;
 
 /// <summary>Stand des Editors (ab 0.70.2): die Zuweisung mit allem, was ihre Regeln auslösen. So gehen auch Verlauf und Testphase damit um.</summary>
 public sealed record AssignmentState(string? Name, int Priority, string? Type, bool Active, bool AllCustomers, List<Guid>? CustomerIds, List<Guid>? SiteIds,
-    List<AssignmentState.Rule>? Rules, AssignmentState.Other? Else = null, List<AssignmentException>? Exceptions = null, List<string>? Tags = null, bool SkipGlobals = false, List<string>? InheritedTags = null)
+    List<AssignmentState.Rule>? Rules, AssignmentState.Other? Else = null, List<AssignmentException>? Exceptions = null, List<string>? Tags = null, bool SkipGlobals = false, List<string>? InheritedTags = null, DateTimeOffset? Ends = null)
 {
     /// <param name="Summary">Nur zum Anzeigen, zählt beim Speichern nicht.</param>
     public sealed record Action(string Json, string? Summary = null);
@@ -55,7 +55,7 @@ public sealed class AssignmentStore(BastionDbContext db, AssignmentActions actio
         var branches = AssignmentBranches.Of(rule);
         return new(rule.Name, rule.Priority, rule.Type, rule.Active, rule.AllCustomers, rule.CustomerIds, rule.SiteIds,
             [.. branches.Rules.Select(r => new AssignmentState.Rule(r.Id, r.Name, r.Filter, r.Off, r.Until, Of(r.Id)))], branches.Else is { } other ? new(other, Of(other)) : null,
-            AssignmentException.Parse(rule.ExceptionsJson), rule.Tags, rule.SkipGlobals, rule.InheritedTags);
+            AssignmentException.Parse(rule.ExceptionsJson), rule.Tags, rule.SkipGlobals, rule.InheritedTags, rule.EndsUtc);
     }
 
     /// <summary>Läuft gerade eine Testphase, zeigt der Editor die neue Fassung.</summary>
@@ -113,6 +113,7 @@ public sealed class AssignmentStore(BastionDbContext db, AssignmentActions actio
             if (filter.Descendants().Any(n => n.Field == "rule" && n.Value == id.ToString())) return (null, "Eine Zuweisung kann nicht Mitglied von sich selbst sein.");
             rules.Add(new(Own(rule.Id), Validation.Clean(rule.Name, 100) is { Length: > 0 } n ? n : null, filter, rule.Off, rule.Until, Actions(rule.Actions, label)));
         }
+        if (input is { Active: true, Ends: { } end } && end <= time.GetUtcNow()) return (null, "Das Ende der Zuweisung liegt schon in der Vergangenheit.");
         if (await guard.ProblemAsync(rules.SelectMany(r => r.Filter!.Descendants()), await guard.OfAssignmentAsync(id, ct), ct) is { } denied) return (null, denied);
         var other = input.Else is null ? null : new AssignmentState.Other(Own(input.Else.Id), Actions(input.Else.Actions, "Sonst"));
         if (problem is not null) return (null, problem);
@@ -122,7 +123,7 @@ public sealed class AssignmentStore(BastionDbContext db, AssignmentActions actio
         List<string> CleanTags(IEnumerable<string>? list) => (list ?? []).Select(x => Validation.Clean(x, 40)).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(30).ToList();
         var tags = CleanTags(input.Tags);
         List<string> passing = [.. TagBox.Match(tags, CleanTags(input.InheritedTags))];
-        return (new(name, input.Priority, input.Type is { } t && AssignmentFilter.Types.ContainsKey(t) ? t : "all", input.Active, input.AllCustomers, customers, sites, rules, other, exceptions, tags, input.SkipGlobals, passing), null);
+        return (new(name, input.Priority, input.Type is { } t && AssignmentFilter.Types.ContainsKey(t) ? t : "all", input.Active, input.AllCustomers, customers, sites, rules, other, exceptions, tags, input.SkipGlobals, passing, input.Ends?.ToUniversalTime()), null);
     }
 
     /// <summary>Bereinigt Ausnahmen aus dem Browser. Wer und wann bleiben stehen, neue bekommen beides.</summary>
@@ -161,6 +162,7 @@ public sealed class AssignmentStore(BastionDbContext db, AssignmentActions actio
     public static AssignmentRuleEntity Apply(AssignmentRuleEntity rule, AssignmentState state)
     {
         (rule.Name, rule.Priority, rule.Type, rule.Active, rule.AllCustomers) = (state.Name ?? "", state.Priority, state.Type ?? "all", state.Active, state.AllCustomers);
+        rule.EndsUtc = state.Ends;
         rule.CustomerIds = [.. state.CustomerIds ?? []];
         rule.SiteIds = [.. state.SiteIds ?? []];
         new AssignmentBranches([.. (state.Rules ?? []).Select(r => new AssignmentBranch(r.Id, r.Name, r.Filter ?? FilterNode.EmptyGroup(), r.Off, r.Until))], state.Else?.Id).Store(rule);
@@ -359,6 +361,7 @@ public sealed class AssignmentStore(BastionDbContext db, AssignmentActions actio
         if (a.Priority != b.Priority) parts.Add($"Priorität: {a.Priority} → {b.Priority}");
         if (a.Type != b.Type) parts.Add($"Typ: {TypeOf(a)} → {TypeOf(b)}");
         if (a.Active != b.Active) parts.Add(b.Active ? "eingeschaltet" : "ausgeschaltet");
+        if (a.Ends != b.Ends) parts.Add(b.Ends is { } end ? $"gilt bis {end.ToLocalTime():dd.MM.yyyy HH:mm}" : "gilt ohne Ende");
         static bool Same(List<Guid>? x, List<Guid>? y) => (x ?? []).Order().SequenceEqual((y ?? []).Order());
         if (a.AllCustomers != b.AllCustomers || !Same(a.CustomerIds, b.CustomerIds) || !Same(a.SiteIds, b.SiteIds))
             parts.Add(b.AllCustomers ? "Kunden: alle" : $"Kunden: {Some(b.CustomerIds!, words)}{(b.SiteIds is { Count: > 0 } sites ? $", Standorte: {Some(sites, words)}" : "")}");
@@ -443,6 +446,15 @@ public sealed class AssignmentClock(IServiceScopeFactory scopes, TimeProvider ti
         {
             var rule = await db.AssignmentRules.FirstAsync(r => r.Id == pilot.PilotOf, ct);
             await scope.ServiceProvider.GetRequiredService<AssignmentStore>().EndPilotAsync(rule, true, null, AuditLog.SystemActor, ct);
+        }
+        // Zeitlich begrenzte: Danach gilt wieder, was vorher galt. Vorgaben stellt Bastion dabei zurück.
+        foreach (var rule in rules.Where(r => r is { Active: true, EndsUtc: { } end } && end <= time.GetUtcNow()))
+        {
+            var ended = await db.AssignmentRules.FirstAsync(r => r.Id == rule.Id, ct);
+            (ended.Active, ended.UpdatedUtc, rule.Active) = (false, time.GetUtcNow(), false);
+            await db.SaveChangesAsync(ct);
+            _last ??= "";
+            if (ended.PilotOf is null) await scope.ServiceProvider.GetRequiredService<AuditLog>().WriteAsAsync(null, AuditLog.SystemActor, "assignment.active", ended, "Zeit abgelaufen, ausgeschaltet", ct);
         }
         var changed = false;
         foreach (var rule in await db.AssignmentRules.Where(r => r.ExceptionsJson != null).ToListAsync(ct))

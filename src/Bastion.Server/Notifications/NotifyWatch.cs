@@ -157,6 +157,14 @@ public sealed class NotifyWatch(IServiceScopeFactory scopes, Notifier notifier, 
                 list.Add(found with { Check = c.Name, Sensor = c.Sensor, Script = c.Json is { } json && Guid.TryParse(CheckEntity.Read<string>(json).GetValueOrDefault(ScriptChecks.ScriptField), out var script) ? script : null, Handled = a.Handled(now), RemindFrom = 1 });
         }
         foreach (var f in slow) if (At(f.Event, f.Key, f.Key, f.Level, f.Title, f.Detail, f.At, true, f.Device) is { } i) list.Add(i with { RemindFrom = f.Event == NotifyEvents.Backup ? 24 : 0 });
+        // Gehört zu keinem Gerät und keinem Kunden.
+        if (services.GetService<Users.AuditChain>()?.Report is { Broken: true } report && Hears(rules, NotifyEvents.Activity))
+        {
+            var key = NotifyPlan.Key($"activity:{report.Problems[0].Key}");
+            list.Add(new(NotifyEvents.Activity, key, key, 2, "Activity Feed verändert", string.Join('\n', report.Problems.Take(Math.Min(report.Fresh, 5)).Select(p => p.Text)), report.At, true));
+        }
+        if (Hears(rules, NotifyEvents.Certificate) && services.GetService<Tls.ServerCertificates>() is { } own) list.AddRange(own.Due());
+        if (Hears(rules, NotifyEvents.Credential)) list.AddRange(await Credentials.CredentialExpiry.DueAsync(db, now, ct));
         foreach (var f in once) if (At(f.Event, f.Key, f.Key, f.Level, f.Title, f.Detail, f.At, false, f.Device) is { } i) list.Add(i);
         foreach (var (id, s) in sites.Where(s => s.Value.Sure))
         {
@@ -190,8 +198,8 @@ public sealed class NotifyWatch(IServiceScopeFactory scopes, Notifier notifier, 
     /// <summary>Sicherungen und Zertifikate. Beides ändert sich selten und ist viel zu lesen.</summary>
     private async Task<List<Found>> SlowAsync(IServiceProvider services, BastionDbContext db, List<(NotifyRuleEntity Entity, NotifyRule Rule)> rules, Dictionary<string, NotifyMarkEntity> marks, DateTimeOffset now, CancellationToken ct)
     {
-        var (backup, cert) = (Hears(rules, NotifyEvents.Backup), Hears(rules, NotifyEvents.Certificate));
-        var heard = $"{backup} {cert}";
+        var (backup, cert, wanted) = (Hears(rules, NotifyEvents.Backup), Hears(rules, NotifyEvents.Certificate), Hears(rules, NotifyEvents.Baseline));
+        var heard = $"{backup} {cert} {wanted}";
         if (_slow is { } fresh && fresh.Heard == heard && now - fresh.At < Slow) return fresh.List;
         List<Found> list = [];
         if (backup)
@@ -205,8 +213,11 @@ public sealed class NotifyWatch(IServiceScopeFactory scopes, Notifier notifier, 
         if (cert)
             foreach (var c in (await certificates.RowsAsync(db, new EffectiveAccess([(Permissions.FullAccess, null)]), null, ct)).Where(c => c.Trouble))
                 list.Add(new(NotifyEvents.Certificate, $"cert:{c.Id}", c.Agent, (short)(c.Tone == "bad" ? 2 : 1), c.Days < 0 ? "Zertifikat ist abgelaufen" : c.Days == 0 ? "Zertifikat läuft heute ab" : c.Days == 1 ? "Zertifikat läuft morgen ab" : $"Zertifikat läuft in {c.Days} Tagen ab", c.Subject, now));
+        if (wanted)
+            foreach (var x in await (from b in db.BaselineStates.AsNoTracking() where b.State == BaselineStateEntity.Differs || b.State == BaselineStateEntity.Failed join v in db.Baselines on b.BaselineId equals v.Id select new { b.AgentId, b.BaselineId, b.Message, v.Name }).ToListAsync(ct))
+                list.Add(new(NotifyEvents.Baseline, $"baseline:{x.AgentId:N}:{x.BaselineId:N}", x.AgentId, 1, "Vorgabe weicht ab", $"{x.Name}: {x.Message}", now));
         // Seit wann es so ist, steht nirgends. Was beim ersten Blick schon so war, meldet keine Regel.
-        foreach (var (kind, on) in new[] { (NotifyEvents.Backup, backup), (NotifyEvents.Certificate, cert) })
+        foreach (var (kind, on) in new[] { (NotifyEvents.Backup, backup), (NotifyEvents.Certificate, cert), (NotifyEvents.Baseline, wanted) })
         {
             if (!on) { Write(db, marks, kind, null); continue; }
             var before = Read<Dictionary<string, First>>(marks, kind);
@@ -261,6 +272,7 @@ public sealed class NotifyWatch(IServiceScopeFactory scopes, Notifier notifier, 
         var states = checks.Count == 0 ? [] : (await db.CheckStates.AsNoTracking().Where(s => checks.Contains(s.CheckId) && devices.Contains(s.DeviceId)).Select(s => new { s.CheckId, s.DeviceId, s.Status }).ToListAsync(ct)).ToDictionary(s => (s.CheckId, s.DeviceId), s => s.Status);
         var agents = devices.Count == 0 ? [] : (await db.Agents.AsNoTracking().Where(a => devices.Contains(a.Id) && a.RemovalRequestedUtc == null).Select(a => a.Id).ToListAsync(ct)).ToHashSet();
         var networks = devices.Count == 0 ? [] : await db.NetworkDevices.AsNoTracking().Where(d => devices.Contains(d.Id)).Select(d => new { d.Id, d.Online }).ToDictionaryAsync(d => d.Id, d => d.Online, ct);
+        var credentials = gone.Exists(d => d.Event == NotifyEvents.Credential) ? (await db.Credentials.AsNoTracking().Select(c => c.Id).ToListAsync(ct)).ConvertAll(Credentials.CredentialExpiry.Key) : [];
         return d =>
         {
             var maintained = d.DeviceId is { } id && look.Maintained.Contains(id);
@@ -271,8 +283,11 @@ public sealed class NotifyWatch(IServiceScopeFactory scopes, Notifier notifier, 
                 var missing = look.Ended.GetValueOrDefault(site) is { } old ? look.Contacts.Where(c => !c.Connected && old.Devices.Contains(c.Id)).Select(c => c.Name).Order(StringComparer.OrdinalIgnoreCase).ToList() : [];
                 return new(false, false, missing.Count == 0 ? "" : missing.Count == 1 ? $"1 Gerät fehlt noch: {missing[0]}" : $"{missing.Count} Geräte fehlen noch: {string.Join(", ", missing.Take(20))}");
             }
+            if (d.Event == NotifyEvents.Activity) return Hears(rules, d.Event) ? new(false, false, "") : silent;
+            // Gelöscht ist nicht erneuert.
+            if (d.Event == NotifyEvents.Credential) return Hears(rules, d.Event) && credentials.Contains(d.Incident) ? new(false, false, "") : silent;
             if (d.DeviceId is not { } device || !agents.Contains(device) && !networks.ContainsKey(device)) return silent;
-            if (d.Event is NotifyEvents.Backup or NotifyEvents.Certificate) return Hears(rules, d.Event) ? new(false, maintained, "") : silent;
+            if (d.Event is NotifyEvents.Backup or NotifyEvents.Certificate or NotifyEvents.Baseline) return Hears(rules, d.Event) ? new(false, maintained, "") : silent;
             if (!alarms.TryGetValue(long.Parse(d.Incident["alarm:".Length..], System.Globalization.CultureInfo.InvariantCulture), out var alarm) || alarm.EndReason is not null) return silent;
             if (alarm.EndedUtc is not { } ended) return null;
             // Ein ausgeschalteter Check schließt seinen Alarm auch, in Ordnung ist damit nichts.
@@ -297,7 +312,7 @@ public sealed class NotifyWatch(IServiceScopeFactory scopes, Notifier notifier, 
             // Ein Kanal, der gerade nicht geht, hält die anderen nicht auf.
             if (broken.Contains(first.Channel)) continue;
             var rule = first.RuleId is { } id ? rules.GetValueOrDefault(id) : null;
-            var text = notifier.InDefault(() => NotifyText.Of(message, first.Channel, rule, options.Value.PublicUrl, now.At));
+            var text = notifier.InDefault(() => NotifyText.Of(message, first.Channel, rule, options.Value.PublicUrl, now.At, notifier.Settings));
             if (first is { Attempts: > 0, Subject: { } subject, Body: { } body }) text = text with { Title = subject, Message = body };
             else
             {

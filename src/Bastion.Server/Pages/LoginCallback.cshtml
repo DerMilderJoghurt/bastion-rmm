@@ -1,0 +1,32 @@
+@page "/login/callback"
+@model LoginCallbackModel
+@{
+    ViewData["Title"] = "Anmelden";
+}
+<div class="login">
+    <div class="login-brand">
+        <partial name="_BrandLogo" model="32" />
+        <strong>@Brand.Name</strong>
+    </div>
+    @if (Model.Seen is { } who)
+    {
+        <h1>Das schickt der Anbieter</h1>
+        <p>@Model.Verdict</p>
+        @if (who.Note is not null) { <p class="notice info-box">@who.Note</p> }
+        <dl class="login-seen">
+            <dt>Benutzername</dt><dd>@Data(who.UserName)</dd>
+            <dt>Name</dt><dd>@Data(who.Name)</dd>
+            <dt>E-Mail</dt><dd>@if (who.Mail.Length > 0) { @Data(who.Mail) } else { <span>keine, für die er bürgt</span> }</dd>
+            <dt>Domäne</dt><dd>@Data(who.Domain)</dd>
+            @if (who.Tenant.Length > 0) { <dt>Verzeichnis</dt><dd>@Data(who.Tenant)</dd> }
+            <dt>Kennung</dt><dd class="mono">@Data(who.Subject)</dd>
+            <dt>Gruppen</dt><dd>@if (who.Groups.Count == 0) { <span>keine</span> } @foreach (var g in who.Groups) { <div class="mono">@Data(g)</div> }</dd>
+        </dl>
+    }
+    else
+    {
+        <h1>Das hat nicht geklappt</h1>
+        <p class="error">@Model.Error</p>
+    }
+    <a class="button" href="@Model.Back">Zurück</a>
+</div>

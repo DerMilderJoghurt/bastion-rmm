@@ -202,7 +202,7 @@ public static class ApiQueries
         var links = await db.CustomerLinks.AsNoTracking().Where(x => x.CustomerId == id).OrderBy(x => x.Title).ToListAsync(ct);
         return Json(new
         {
-            id, name = c.Name, number = c.Number, matchcode = c.Matchcode, email = c.Email, phone = c.Phone, website = c.Website, street = c.Street, zip = c.Zip, city = c.City, country = c.Country, notes = c.Notes, tags = c.Tags,
+            id, name = c.Name, number = c.Number, matchcode = c.Matchcode, email = c.Email, phone = c.Phone, website = c.Website, street = c.Street, zip = c.Zip, city = c.City, country = c.Country, notes = c.Notes, aiNotes = c.AiNotes, tags = c.Tags,
             inheritedTags = c.InheritedTags, inSetup = c.InSetup, deletionRequested = c.DeletionRequestedUtc, maintenance = Maintained(c, null, null), created = c.CreatedUtc, updated = c.UpdatedUtc, company = Operations.Json(c.CompanyJson), sites = c.Sites.Where(_ => access.Has(Permissions.CustomersViewSites, id)).OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).Select(Site),
             contacts = contacts.Select(Contact), links = links.Select(Of),
         });

@@ -30,7 +30,7 @@
         const lock = (fn, other = '') => locked.has(fn) ? `disabled data-tip="${esc(locked.get(fn))}"` : other;
         const win = r.platform === 'windows', on = r.online, net = r.net;
         const off = on ? '' : 'disabled data-tip="Gerät ist offline"', has = (act, make) => acts.has(act) ? make() : '';
-        const sections = [item('open', P.open, 'Gerät öffnen') + item('tab', P.tab, 'In neuem Tab öffnen') + window.bastionFavorite.item(net ? 'network' : 'device', r.id)];
+        const sections = [item('open', P.open, 'Gerät öffnen') + item('tab', P.tab, 'In neuem Tab öffnen') + (!net && window.bastionAiAsk ? item('ai', window.bastionAiAsk.icon, 'KI fragen') : '') + window.bastionFavorite.item(net ? 'network' : 'device', r.id)];
         if (net) {
             const away = net.monitorOnline ? '' : 'disabled data-tip="Das überwachende Gerät ist offline"';
             sections.push(has('web', () => item('net:tunnel', P.tunnel, 'URL im Agentennetz öffnen', lock('web', away)))
@@ -89,6 +89,7 @@
     function run({ id, name, site, net }, act) {
         const n = id.replace(/-/g, ''), href = net?.href ?? `/devices/${id}`;
         if (act === 'remote') bastionPopup.post(id, name, `/devices/${id}?handler=Remote`, 'bastion-remote-' + n, 'max');
+        else if (act === 'ai') { const ask = `#ask=device:${id}`; if (window.bastionAiDock) window.bastionAiDock(ask); else location.href = '/assistant' + ask; }
         else if (act === 'rustdesk') bastionRustDesk(id);
         else if (act === 'files') bastionPopup.post(id, name, `/devices/${id}?handler=Files`, 'bastion-files-' + n, '1200x800');
         else if (act.startsWith('shell:')) bastionPopup.post(id, name, `/devices/${id}/shell`, 'bastion-shell-' + n, '1100x700', { shell: act.slice(6) });

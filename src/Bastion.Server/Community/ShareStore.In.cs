@@ -139,13 +139,15 @@ public sealed partial class ShareStore
     {
         var d = Read<ScriptDefinition>(content["definition"]) ?? throw Gone();
         var key = Guid.TryParse(content["key"]?.ToString(), out var k) ? k : Guid.NewGuid();
-        // Der Schlüssel aus der Community passt zur gleichnamigen Kategorie hier, auf Deutsch oder Englisch.
-        List<string> wanted = content["category"]?.ToString().Trim().ToLowerInvariant() is { Length: > 0 } text ? CommunityCategories.All.FirstOrDefault(c => c.Key == CommunityCategories.Find(text)) is { } known ? [text, .. known.Names.Select(n => n.ToLowerInvariant())] : [text] : [];
+        // Der Schlüssel aus der Community passt zur gleichnamigen Kategorie hier, auf Deutsch oder Englisch. Neu angelegt wird hier keine.
+        var sorts = CommunityCategories.Read(await db.Settings.AsNoTracking().Where(s => s.Key == CommunityCategories.Key).Select(s => s.Value).FirstOrDefaultAsync(ct));
+        List<string> wanted = content["category"]?.ToString().Trim().ToLowerInvariant() is { Length: > 0 } text ? sorts.Match(text) is { } known ? [text, .. known.Names.Select(n => n.ToLowerInvariant())] : [text] : [];
         var category = wanted.Count > 0 ? await db.ScriptCategories.AsNoTracking().Where(c => wanted.Contains(c.Name.ToLower())).Select(c => (Guid?)c.Id).FirstOrDefaultAsync(ct) : null;
         var (bySensor, byJob) = (content["checks"]?.GetValue<bool>() ?? true, content["jobs"]?.GetValue<bool>() ?? true);
+        var byFlow = content["workflows"]?.GetValue<bool>() ?? byJob;
         var author = content["author"]?.ToString() ?? "";
         var read = new ReadScript(name, about, d, true, author) { Meta = new(key, name, about, "", author, content["license"]?.ToString() ?? "", bySensor, byJob, d) };
-        var (script, _, _, problem) = await library.ImportAsync(read, d.ToJson(), new(null, "community", origin, "", content["license"]?.ToString() ?? "", author, "", null), category, bySensor, byJob, ct);
+        var (script, _, _, problem) = await library.ImportAsync(read, d.ToJson(), new(null, "community", origin, "", content["license"]?.ToString() ?? "", author, "", null), category, bySensor, byJob, ct, forWorkflows: byFlow);
         if (script is null) throw new ShareException(problem ?? "Das Skript ließ sich nicht übernehmen.");
         if (problem is not null) notes.Add(problem);
         else if (script.ReleasedId != script.CurrentId) notes.Add($"Das Skript „{script.Name}“ läuft erst, wenn es geprüft und freigegeben ist.");
@@ -190,11 +192,15 @@ public sealed partial class ShareStore
             if (before?.ScriptId == Id(found)) foreach (var (key, value) in before.Values ?? new Dictionary<string, ScriptValue>()) given[key] = value;
             options = options with { ScriptId = Id(found), ScriptName = known?.Name, ScriptOs = known?.Definition?.Platforms ?? options.ScriptOs, Values = given.Count > 0 ? given : null };
         }
+        // Kennwörter und Dateien, die hier schon eingetragen waren, bleiben.
+        if (options.Block is not null && before?.Block == options.Block && before?.Values is { } had) options = options with { Values = had.Concat(options.Values ?? new Dictionary<string, ScriptValue>()).GroupBy(v => v.Key).ToDictionary(g => g.Key, g => g.Last().Value) };
         if (before?.Macs is { Count: > 0 } macs) options = options with { Macs = macs };
         var fresh = j is null;
-        j ??= new() { Id = Guid.CreateVersion7(), Name = await FreeAsync(db.Jobs.Select(x => x.Name), name, JobRules.MaxName, ct), CreatedUtc = now, CreatedBy = By, Alarm = jobSettings.Alarm, Repeat = JobPlan.Weekly, CatchUp = jobSettings.CatchUp };
-        var input = new JobInput { Description = about, Enabled = false, Kind = content["kind"]?.ToString(), Options = options, Plan = Read<JobTime>(content["plan"]), Alarm = content["alarm"]?.ToString(), Retry = content["retry"]?.GetValue<int>() };
+        j ??= new() { Id = Guid.CreateVersion7(), Name = await FreeAsync(db.Jobs.Select(x => x.Name), name, JobRules.MaxName, ct), CreatedUtc = now, CreatedBy = By, Alarm = jobSettings.Alarm, WarnAlarm = jobSettings.WarnAlarm, Repeat = JobPlan.Weekly, CatchUp = jobSettings.CatchUp };
+        var input = new JobInput { Description = about, Enabled = false, Kind = content["kind"]?.ToString(), Options = options, Plan = Read<JobTime>(content["plan"]), Alarm = content["alarm"]?.ToString(), Retry = content["retry"]?.GetValue<int>(),
+            Holidays = content["holidays"]?.ToString(), Secure = content["secure"]?.ToString(), InWaves = content["waves"] is not null, Waves = Read<JobWaves>(content["waves"]) };
         if ((input.Apply(j, jobSettings) ?? JobRules.Problem(j)) is { } wrong && !(options.Macs is null && j.Kind == JobKinds.Wol)) throw new ShareException(wrong);
+        if (j.Kind == JobKinds.Block) scripts.FillJob(j, null, false);
         (j.PlanUtc, j.UpdatedUtc, j.UpdatedBy, j.UserId) = (now, now, By, userAccess.UserId);
         if (fresh) db.Jobs.Add(j);
         await db.SaveChangesAsync(ct);

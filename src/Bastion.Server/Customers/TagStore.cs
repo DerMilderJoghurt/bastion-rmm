@@ -167,7 +167,7 @@ public sealed partial class TagStore(BastionDbContext db, AssignmentActions acti
         else
         {
             if (tag is not null) db.Tags.Remove(tag);
-            db.Tags.Add(new() { Key = TagEntity.KeyOf(name), Name = name, Color = tag?.Color, CreatedUtc = tag?.CreatedUtc ?? time.GetUtcNow() });
+            db.Tags.Add(new() { Key = TagEntity.KeyOf(name), Name = name, Color = tag?.Color, Shared = tag?.Shared == true, CreatedUtc = tag?.CreatedUtc ?? time.GetUtcNow() });
         }
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);

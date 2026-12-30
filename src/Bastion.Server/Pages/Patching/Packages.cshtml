@@ -7,11 +7,12 @@
     const string Glass = "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5", Again = "M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5", Load = "M12 3v11M7 10l5 5 5-5M4 20h16", Plus = "M12 5v14M5 12h14", Dots = "M5 12h.01M12 12h.01M19 12h.01";
     const string Funnel = "M4 5h16l-6 8v5l-4 2v-7z";
     var s = Model.Source;
-    var system = s.Key is "apt" or "dnf";
+    var system = s.FromDevices;
     var about = Model.Tab switch
     {
         "catalog" when s.Own => "Eigene MSI- und EXE-Dateien, die Bastion ohne Fenster installiert und aktuell hält. Verteilt wird eine Version erst, wenn sie freigegeben ist. Installierte Programme erkennt Bastion auch dann, wenn sie jemand von Hand installiert hat.",
         "catalog" when system => "Alle Pakete aus den Paketquellen deiner Linux-Geräte, auch aus eigenen. Wähle Geräte aus und installiere ein Paket dort direkt. Offline-Geräte kommen dran, sobald sie wieder da sind.",
+        "catalog" when s.Slow => "Gib einen Namen ein, dann sucht Bastion über ein Gerät, das diese Quelle hat und gerade online ist. Wähle Geräte aus und installiere ein Paket dort direkt. Offline-Geräte kommen dran, sobald sie wieder da sind.",
         "catalog" => "Alle Pakete dieser Quelle. Wähle Geräte aus und installiere ein Paket dort direkt. Offline-Geräte kommen dran, sobald sie wieder da sind.",
         "configs" => "Eine Konfiguration legt fest, welche Pakete Bastion wann installiert und aktuell hält oder im Kiosk anbietet. Für welche Geräte sie gilt, sagen ihre Zuweisungen. Treffen mehrere ein Gerät, gelten alle zusammen.",
         "exceptions" => "Pakete auf dieser Liste installiert und aktualisiert Bastion nicht, auch nicht von Hand oder im Kiosk. Sie zählen nicht als ausstehend.",
@@ -20,11 +21,11 @@
 }
 @functions
 {
-    private static string Tip(string source) => source switch { "apt" or "dnf" => "Name, Beschreibung oder Paketquelle suchen …", "brew" => "Name oder Beschreibung suchen …", _ => "Name, Hersteller, Schlagwort oder Befehl suchen …" };
+    private static string Tip(string source) => source switch { "apt" or "dnf" => "Name, Beschreibung oder Paketquelle suchen …", "brew" or "flatpak" or "snap" => "Name oder Beschreibung suchen …", _ => "Name, Hersteller, Schlagwort oder Befehl suchen …" };
 }
 @Html.AntiForgeryToken()
 <div class="page-head pm-page-head"><h1>Patchmanagement</h1><partial name="_Sources" model="@s.Key" /></div>
-<div class="pm-main" data-pk="@Model.Tab" data-source="@s.Key" data-label="@s.Label" data-many="@s.Many" data-system="@(system ? "1" : "0")" data-user="@(s.AsUser ? "1" : "0")" data-windows="@(s.Windows ? "1" : "0")" data-manage="@(Model.CanManage ? "1" : "0")" data-install="@(Model.CanInstall ? "1" : "0")" data-own="@(Model.CanOwn ? "1" : "0")" data-parameters="@(Model.CanParameters ? "1" : "0")" data-allowed="@(PackageRules.Allowed.TryGetValue(s.Key, out var allowed) ? string.Join(", ", allowed) : null)"
+<div class="pm-main" data-pk="@Model.Tab" data-source="@s.Key" data-label="@s.Label" data-many="@s.Many" data-system="@(system ? "1" : "0")" data-user="@(s.AsUser ? "1" : "0")" data-latest="@(s.Latest ? "1" : "0")" data-windows="@(s.Windows ? "1" : "0")" data-manage="@(Model.CanManage ? "1" : "0")" data-install="@(Model.CanInstall ? "1" : "0")" data-own="@(Model.CanOwn ? "1" : "0")" data-parameters="@(Model.CanParameters ? "1" : "0")" data-allowed="@(PackageRules.Allowed.TryGetValue(s.Key, out var allowed) ? string.Join(", ", allowed) : null)"
      data-within="@System.Text.Json.JsonSerializer.Serialize(Bastion.Server.Pages.Patching.PackagesModel.SearchIn(s).Select(x => new[] { x.Key, x.Label }))">
     <nav class="tabs wrap pm-tabs" aria-label="Bereich">
         @foreach (var t in Model.Shown)
@@ -70,7 +71,7 @@
         </div>
         <div class="dev-row pm-filters" id="pm-filters" data-pm-more hidden>
             @if (system) { <select class="select" data-pick data-pm-f="system" aria-label="Verfügbar für"><option value="">Alle Systeme</option></select> }
-            else if (s.Key != "brew") { <select class="select" data-pick data-pm-f="publisher" aria-label="Hersteller"><option value="">Alle Hersteller</option></select> }
+            else if (!s.Latest) { <select class="select" data-pick data-pm-f="publisher" aria-label="Hersteller"><option value="">Alle Hersteller</option></select> }
             <select class="select" data-pick data-pm-f="stand" aria-label="Stand auf den gewählten Geräten"><option value="">Jeder Stand</option><option value="installed">Installiert</option><option value="missing">Nicht installiert</option><option value="update">Update verfügbar</option></select>
             <select class="select" data-pick data-pm-f="config" aria-label="Konfiguration"><option value="">Jede Konfiguration</option></select>
             <select class="select" data-pick data-pm-f="exception" aria-label="Ausnahme"><option value="">Mit und ohne Ausnahme</option><option value="with">Mit Ausnahme</option><option value="without">Ohne Ausnahme</option></select>
@@ -79,7 +80,7 @@
         <section class="card"><div class="table-scroll"><table class="devices dev-table pm-table pkg-fit" data-cols="packages-catalog@(system ? "-system" : "")" data-filter="own">
             <thead><tr><th data-sort="name" data-pk-col="name">Name</th>
                 @if (system) { <th data-sort="off">Beschreibung</th><th data-sort="off" data-pk-col="system">Verfügbar für</th> }
-                else if (s.Key == "brew") { <th data-sort="off">Beschreibung</th> }
+                else if (s.Latest) { <th data-sort="off">Beschreibung</th> }
                 else { <th data-sort="id" data-pk-col="package">Paket-ID</th><th data-sort="publisher" data-pk-col="publisher">Hersteller</th> }
                 <th data-sort="off">Version</th><th data-sort="off">Auf den Geräten</th>@if (Model.CanInstall) { <th data-sort="off">Installieren</th> }</tr></thead><tbody></tbody></table></div></section>
     }

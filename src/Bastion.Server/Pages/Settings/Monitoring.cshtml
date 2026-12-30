@@ -55,7 +55,7 @@
             <header><div><h2>Ausgenommene Dienste</h2><p>Diese Dienste prüft der Dienste-Check später nicht, bei allen Kunden.</p></div></header>
             <div class="notice warn">Den Dienste-Check gibt es noch nicht. Du kannst die Liste schon anlegen, sie gilt, sobald er da ist.</div>
             <label class="limit-row tall"><span><strong>Dienste</strong><span class="muted fine">Ein Eintrag pro Zeile. Kurzname oder Anzeigename, Groß- und Kleinschreibung ist egal.</span><span class="muted fine">* und % stehen für beliebige Zeichen, zum Beispiel <code>edgeupdate*</code> oder <code>%Updater%</code></span></span>
-                <textarea name="entries" class="mono" rows="9" spellcheck="false" autocomplete="off" maxlength="@(ServiceExclusions.MaxEntries * ServiceExclusions.MaxLength)">@("\n" + Model.Excluded)</textarea></label>
+                <textarea name="entries" class="mono" rows="9" spellcheck="false" autocomplete="off" maxlength="@(ServiceExclusions.MaxEntries * ServiceExclusions.MaxLength)">@Data("\n" + Model.Excluded)</textarea></label>
         </section>
     </form>
     <section class="card set-list" data-svc-hits hidden>

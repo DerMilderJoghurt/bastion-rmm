@@ -19,6 +19,7 @@ public sealed record PackageDevice(Guid Id, string Name, string Platform, string
 public sealed class PackageBook
 {
     public IReadOnlyList<PackageConfigEntity> Configs { get; init; } = [];
+    public IReadOnlyList<SoftwareSetEntity> Sets { get; init; } = [];
     public IReadOnlyList<PackageExceptionEntity> Exceptions { get; init; } = [];
     /// <summary>Alle zutreffenden Konfigurationen je Gerät, auch ausgeschaltete. Es gelten alle eingeschalteten zusammen.</summary>
     public IReadOnlyDictionary<Guid, IReadOnlyList<PackageHit>> Hits { get; init; } = new Dictionary<Guid, IReadOnlyList<PackageHit>>();

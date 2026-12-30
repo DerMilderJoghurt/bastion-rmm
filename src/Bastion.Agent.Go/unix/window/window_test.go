@@ -928,3 +928,32 @@ func TestEigenerComputerNachInstallation(t *testing.T) {
 		t.Fatal("abgelehnt")
 	}
 }
+
+func TestBitteNichtStoeren(t *testing.T) {
+	f, later := at(t, &desk.User{Key: 1001, Account: "erika"})
+	staff := conversation(f, true)
+	quiet.set("Erika", 60)
+	t.Cleanup(func() { quiet.set("erika", 0) })
+	staff(erika, 5, "Passt es Ihnen gerade?")
+	say(t, func(n *notice) { n.Accounts = []string{"erika"} })
+	user := who(context.Background())
+	if chat.needsNotice("erika", 1001) || board.check(user) || !board.view(erika).Quit {
+		t.Fatal("gestört")
+	}
+	if quiet.until("max") != nil {
+		t.Fatal("gilt für alle")
+	}
+	board.Lock()
+	board.entries[0].Notice.Urgent = true
+	board.Unlock()
+	if !board.check(user) {
+		t.Fatal("Dringendes kommt nicht durch")
+	}
+	board.Lock()
+	board.entries[0].Notice.Urgent = false
+	board.Unlock()
+	later(61 * time.Minute) // endet von selbst
+	if quiet.until("erika") != nil || !chat.needsNotice("erika", 1001) || !board.check(user) {
+		t.Fatal("endet nicht")
+	}
+}

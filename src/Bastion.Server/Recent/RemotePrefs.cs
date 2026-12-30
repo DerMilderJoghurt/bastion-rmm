@@ -17,11 +17,15 @@ public sealed record RemotePrefs
     public static readonly IReadOnlyList<(string Value, string Label)> Codecs = [("auto", "Automatisch"), ("jpeg", "JPEG (Kacheln)"), ("h264", "H.264"), ("vp9", "VP9"), ("av1", "AV1")];
     public static readonly IReadOnlyList<(string Value, string Label)> Bitrates = [("0", "Automatisch"), .. new[] { 1, 2, 4, 8, 16, 30 }.Select(n => ($"{n}000", $"{n} Mbit/s"))];
 
+    /// <summary>Qualität einer Aufnahme (ab 0.113.0), siehe remote-record.js.</summary>
+    public static readonly IReadOnlyList<(string Value, string Label)> Records = [("small", "Klein"), ("normal", "Normal"), ("high", "Hoch")];
+
     public string Size { get; init; } = "0";
     public string Quality { get; init; } = "60";
     public string Fps { get; init; } = "20";
     public string Codec { get; init; } = "auto";
     public string Bitrate { get; init; } = "0";
+    public string Record { get; init; } = "normal";
     public bool OneToOne { get; init; }
     public bool Clipboard { get; init; } = true;
     public bool HideCursor { get; init; }
@@ -89,7 +93,7 @@ public sealed record RemotePrefs
         return this with
         {
             Size = Known(Sizes, Size, standard.Size), Quality = Known(Qualities, Quality, standard.Quality), Fps = Known(Rates, Fps, standard.Fps),
-            Codec = Known(Codecs, Codec, standard.Codec), Bitrate = Known(Bitrates, Bitrate, standard.Bitrate),
+            Codec = Known(Codecs, Codec, standard.Codec), Bitrate = Known(Bitrates, Bitrate, standard.Bitrate), Record = Known(Records, Record, standard.Record),
             OpenRemote = Known(Places, OpenRemote, standard.OpenRemote), OpenShell = Known(Places, OpenShell, standard.OpenShell), OpenFiles = Known(Places, OpenFiles, standard.OpenFiles),
             OpenEvents = Known(Places, OpenEvents, standard.OpenEvents), OpenRegistry = Known(Places, OpenRegistry, standard.OpenRegistry), OpenAutostart = Known(Places, OpenAutostart, standard.OpenAutostart),
             OpenScan = Known(Places, OpenScan, standard.OpenScan), OpenTunnel = Known(Places, OpenTunnel, standard.OpenTunnel),

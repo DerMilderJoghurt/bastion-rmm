@@ -40,6 +40,44 @@ public static class ScriptResults
         return new(state, line, text, data);
     }
 
+    /// <summary>
+    /// Rückgaben, zu denen das Skript nichts ausgibt, kommen aus der Variable mit demselben Namen (ab Agent 0.108.0). Sie stehen danach als JSON am Ende der Ausgabe,
+    /// so als hätte das Skript sie selbst geschrieben. Was es wirklich ausgibt, geht vor. Andere Variablen fallen hier weg.
+    /// </summary>
+    public static ScriptResultDto WithVariables(ScriptDefinition d, ScriptResultDto r)
+    {
+        var variables = r.Variables ?? [];
+        r = r with { Variables = null };
+        if (d.Outputs.Count == 0 || variables.Count == 0) return r;
+        var (text, root) = Split(r.Output);
+        var data = DataOf(root);
+        if (data is { ValueKind: not JsonValueKind.Object }) return r;
+        System.Text.Json.Nodes.JsonObject values = [];
+        foreach (var o in d.Outputs.Where(o => Get(data, o.Name) is null))
+            if (variables.FirstOrDefault(v => v.Name.Equals(o.Name, StringComparison.OrdinalIgnoreCase)) is { } found && NodeOf(found) is { } value) values[o.Name] = value;
+        if (values.Count == 0) return r;
+        if (data is { } had) foreach (var p in had.EnumerateObject().Where(p => !values.ContainsKey(p.Name))) values[p.Name] = System.Text.Json.Nodes.JsonNode.Parse(p.Value.GetRawText());
+        System.Text.Json.Nodes.JsonObject all = [];
+        foreach (var key in new[] { "status", "summary" }) if (Get(root, key) is { ValueKind: JsonValueKind.String } own) all[key] = own.GetString();
+        all["output"] = values;
+        var json = all.ToJsonString(Readable);
+        if (json.Length > ScriptResultDto.MaxOutput / 2) return r;
+        if (text.Length + json.Length + 1 > ScriptResultDto.MaxOutput) (text, r) = (text[..(ScriptResultDto.MaxOutput - json.Length - 1)], r with { Truncated = true });
+        return r with { Output = text.Length == 0 ? json : $"{text}\n{json}" };
+    }
+
+    private static readonly JsonSerializerOptions Readable = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    private static System.Text.Json.Nodes.JsonNode? NodeOf(ScriptVariableDto v) => v.Type switch
+    {
+        ScriptVariableDto.Secret or ScriptVariableDto.Object => null,
+        ScriptVariableDto.Null => "",
+        ScriptVariableDto.List => new System.Text.Json.Nodes.JsonArray([.. (v.Items ?? []).Select(i => (System.Text.Json.Nodes.JsonNode?)i)]),
+        ScriptVariableDto.Bool => v.Value == "true",
+        ScriptVariableDto.Number when decimal.TryParse(v.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) => n,
+        _ => v.Value,
+    };
+
     /// <summary>Die Werte darin: „output“, sonst das ganze Objekt.</summary>
     public static JsonElement? DataOf(JsonElement? root) => root is { } o && Get(o, "output") is { ValueKind: JsonValueKind.Object or JsonValueKind.Array } inner ? inner : root;
 
@@ -111,8 +149,8 @@ public static class ScriptResults
     public static List<(ScriptOutput Output, string? Value, string? Problem)> Values(ScriptDefinition d, JsonElement? data) =>
         [.. d.Outputs.Select(o =>
         {
-            if (data is null) return (o, (string?)null, (string?)"Das Skript hat am Ende kein JSON-Objekt ausgegeben.");
-            if (Get(data, o.Name) is not { } found) return (o, null, $"„{o.Name}“ steht nicht in der Ausgabe.");
+            if (data is null) return (o, (string?)null, (string?)$"„{o.Name}“ hat keinen Wert. Das Skript setzt keine Variable mit diesem Namen und gibt am Ende auch kein JSON aus.");
+            if (Get(data, o.Name) is not { } found) return (o, null, $"„{o.Name}“ hat keinen Wert. Das Skript setzt keine Variable mit diesem Namen, und in der Ausgabe steht er auch nicht.");
             // Eine Liste aus einfachen Werten wird zu einer Aufzählung.
             var raw = found.ValueKind == JsonValueKind.Array && found.EnumerateArray().All(x => Plain(x) is not null) ? string.Join(", ", found.EnumerateArray().Select(Plain)) : Plain(found) ?? (o.Type == ScriptTypes.Text ? found.GetRawText() : null);
             if (raw is null) return (o, null, $"„{o.Name}“ ist kein einzelner Wert.");

@@ -59,7 +59,7 @@ public sealed partial class IndexModel
         var name = when is { } w ? $"Neustart am {w:dd.MM.yyyy} um {w:HH:mm} Uhr" : $"Neustart sofort, {TimeZoneInfo.ConvertTime(now, TimeZoneInfo.Local):dd.MM.yyyy HH:mm}";
         var j = new JobEntity
         {
-            Id = Guid.CreateVersion7(), Kind = JobKinds.Power, Devices = [.. found.Keys], Schedule = when is null ? JobPlan.None : JobPlan.Once, OnceAt = when, CatchUp = when is null ? 0 : catchUp ?? 0, Alarm = settings.Alarm,
+            Id = Guid.CreateVersion7(), Kind = JobKinds.Power, Devices = [.. found.Keys], Schedule = when is null ? JobPlan.None : JobPlan.Once, OnceAt = when, CatchUp = when is null ? 0 : catchUp ?? 0, Alarm = settings.Alarm, WarnAlarm = settings.WarnAlarm,
             OptionsJson = JobRules.ToJson(JobRules.Clean(JobKinds.Power, new() { Op = JobRules.Restart, Users = users, Warn = warn, Asks = asks, Force = force })), PlanUtc = now, CreatedUtc = now, CreatedBy = By, UpdatedUtc = now, UpdatedBy = By, UserId = userAccess.UserId,
         };
         // Der Name steht allein in der Liste, deshalb gibt es ihn nur einmal.

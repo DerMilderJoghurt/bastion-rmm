@@ -74,6 +74,8 @@ public sealed class WorkflowDefinition
     public int MaxDevices { get; set; } = 25;
     /// <summary>Dasselbe Gerät frühestens nach so vielen Minuten wieder, 0 = immer.</summary>
     public int PauseMinutes { get; set; } = 60;
+    /// <summary>0 = jeder Auslöser startet für sich. Sonst müssen alle am selben Gerät innerhalb dieser Minuten zusammenkommen (ab 0.113.0).</summary>
+    public int Together { get; set; }
     public string OnError { get; set; } = WorkflowStep.Stop;
     public bool ReportErrors { get; set; } = true;
     public List<WorkflowVariable> Variables { get; set; } = [];

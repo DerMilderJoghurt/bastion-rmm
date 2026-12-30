@@ -153,7 +153,7 @@
         inside.hidden = true;
         const source = script && window.bastionMay('library.view') && row.edit.settings.script && el('a', 'button secondary small', icon(window.bastionScripts.Icons.code), ' Skript ansehen');
         if (source) source.href = `/library?open=${row.edit.settings.script}`;
-        const plotTitle = el('h3', null, view.title), mainBox = el('section', 'card cd-box', el('div', 'cd-box-head', plotTitle, legend), plot), d = C.dialog('cd', el('div', 'modal-head cd-head', C.sensorIcon(s, true), el('div', 'cd-title', title, sub), el('span', 'remote-spacer'), on, visit, source, o.canEdit && may('run') && run, o.canEdit && may('change') && iconButton(Icons.edit, 'Bearbeiten', () => o.edit()), o.canEdit && may('delete') && iconButton(Icons.trash, 'Löschen', () => o.remove(), 'danger'), iconButton(Icons.close, 'Schließen', () => d.close())),
+        const plotTitle = el('h3', null, view.title), mainBox = el('section', 'card cd-box', el('div', 'cd-box-head', plotTitle, legend), plot), d = C.dialog('cd', el('div', 'modal-head cd-head', C.sensorIcon(s, true), el('div', 'cd-title', title, sub), el('span', 'remote-spacer'), on, visit, o.ask && window.bastionAiAsk?.('check', o.ask), source, o.canEdit && may('run') && run, o.canEdit && may('change') && iconButton(Icons.edit, 'Bearbeiten', () => o.edit()), o.canEdit && may('delete') && iconButton(Icons.trash, 'Löschen', () => o.remove(), 'danger'), iconButton(Icons.close, 'Schließen', () => d.close())),
             el('div', 'cd-body', notes, now, pinned, inside, el('div', 'cd-range', chips, custom), tiles, mainBox, seriesBox, ...others.map(c => el('section', 'card cd-box', el('div', 'cd-box-head', el('h3', null, c.title), legendOf(c.lines)), c.plot)), el('section', 'card cd-box', el('div', 'cd-box-head', el('h3', null, 'Status-Verlauf'), counted), bars), notices, tableBox, more));
         if (!o.canEdit || !may('switch')) box.disabled = true;
 
@@ -314,7 +314,7 @@
         let detail = null;
         const change = async (handler, args) => { const answer = await C.post(at(handler), args); if (handler === 'CheckRun') C.ran(answer); else say(answer); reload(); const next = await row(); if (next) detail?.update(next); else detail?.close(); };
         detail = open({
-            row: now, sensor, device: { name: r.device, customer: r.customer }, href: tabOf(r), canEdit: r.edit, closed: () => { detail = null; },
+            row: now, sensor, device: { name: r.device, customer: r.customer }, href: tabOf(r), ask: /^\/devices\//.test(base) ? `${base.split('/')[2]}.${r.id}` : null, canEdit: r.edit, closed: () => { detail = null; },
             url: (from, to, hours) => at('CheckResults', { check: r.id, hours, ...(hours ? {} : { from: from.toISOString(), to: to.toISOString() }) }),
             run: () => change('CheckRun', { ids: r.id }), toggle: on => change('CheckToggle', { ids: r.id, on }), certify: certificate => change('CheckCertificate', { check: r.id, certificate }), edit: () => C.edit(current ?? now, sensor, {
                 zone, url: at, done: async answer => {

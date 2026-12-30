@@ -1,0 +1,60 @@
+@page "/settings/sso"
+@model Bastion.Server.Pages.Settings.SsoModel
+@using Bastion.Server.SignIn
+@using Bastion.Server.Users
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "Single Sign-on";
+    var w = Model.Ways;
+    var proved = w.Proved.Any();
+}
+@if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
+@if (Model.Failed is not null) { <div class="notice warn-box" data-toast="error">@Model.Failed</div> }
+<div class="page-head set-head"><div><h1>Single Sign-on</h1><p>Anmelden mit dem Konto, das es in der Firma schon gibt.</p></div>
+    <div class="head-actions"><button type="button" class="button" data-need="@Permissions.SettingsSso" data-sso-new disabled="@(!Model.Full)">Anbieter hinzufügen</button></div></div>
+@if (!Model.Full) { <p class="notice info-box">@Bastion.Server.Pages.Settings.SsoModel.FullOnly</p> }
+
+<section class="card">
+    @if (Model.Rows.Count == 0) { <p class="empty">Noch kein Anbieter. Nach dem Hinzufügen steht für jeden ein eigener Knopf auf der Anmeldeseite.</p> }
+    else
+    {
+        <div class="table-scroll"><table class="devices dev-table" data-cols="sso">
+            <thead><tr><th>Name</th><th>Benutzer</th><th>Neue Benutzer</th><th>Zuletzt geprüft</th><th>Aktiv</th><th data-filter="off"></th></tr></thead>
+            <tbody>@foreach (var r in Model.Rows)
+            {
+                var p = r.Provider;
+                <tr>
+                    <td><a href="/settings/sso/@p.Id">@Data(p.Name)</a><br /><span class="muted fine">@ProviderTemplate.Of(p.Template).Name</span></td>
+                    <td data-value="@r.Links">@r.Links</td>
+                    <td>@(r.Config.Create ? r.Config.ByGroup ? "Rolle nach Gruppe" : "Feste Rolle" : "Nein")</td>
+                    <td>@if (p.ProvedUtc is { } at) { @at.ToLocalTime().ToString("dd.MM.yyyy HH:mm") } else { <span class="muted">Noch nie</span> }</td>
+                    <td><span class="badge @(p.Enabled ? "ok" : "outline")">@(p.Enabled ? "Ein" : "Aus")</span></td>
+                    <td class="row-actions sso-actions">
+                        <form method="post" action="/login/sso/@p.Id?handler=Start&mode=test" data-no-draft>@Html.AntiForgeryToken()<button type="submit" class="icon-button" disabled="@(!Model.Full || Model.Demo)" aria-label="Testen" data-tip="Testen: beim Anbieter anmelden und ansehen, was er schickt. Deine Anmeldung hier bleibt."><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z" /></svg></button></form>
+                        <form method="post" asp-page-handler="Switch" data-no-draft><input type="hidden" name="id" value="@p.Id" /><input type="hidden" name="on" value="@(p.Enabled ? "false" : "true")" /><button type="submit" class="icon-button" disabled="@(!Model.Full)" aria-label="@(p.Enabled ? "Ausschalten" : "Einschalten")" data-tip="@(p.Enabled ? "Ausschalten" : "Einschalten")"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 7a8 8 0 1 0 11.4 0" /></svg></button></form>
+                        <form method="post" asp-page-handler="Delete" data-no-draft data-ask="Anbieter löschen? Die Verbindungen der Benutzer zu ihm gehen verloren, die Benutzer selbst bleiben."><input type="hidden" name="id" value="@p.Id" /><button type="submit" class="icon-button danger" disabled="@(!Model.Full)" aria-label="Löschen" data-tip="Löschen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></svg></button></form>
+                    </td>
+                </tr>
+            }</tbody></table></div>
+    }
+</section>
+
+<form method="post" asp-page-handler="Ways" class="set-form" data-draft="sso-wege">
+    <section class="card set-sec">
+        <header><div><h2>Anmeldung mit Kennwort</h2><span class="explain"><p>Gesperrt sind dann Kennwort, Passkey und „Passwort vergessen“, auch bei direkten Aufrufen. API-Keys und verbundene KI-Programme laufen weiter.</p>
+            <p>Falls der Anbieter ausfällt: Das Notfall-Konto kommt weiter hinein. Hilft auch das nicht, setze <code>BASTION_PASSWORD_LOGIN=on</code> beim Container und starte ihn neu.</p></span>
+            <p>@(w.Forced && w.Current.Closed ? "Gesperrt, aber BASTION_PASSWORD_LOGIN=on lässt sie gerade trotzdem zu." : "Wer sich ohne Single Sign-on anmelden darf.")</p></div></header>
+        <label class="ui-switch"><span><strong>Nur noch Single Sign-on</strong><span class="muted fine">@(proved || w.Current.Closed ? "Alle außer dem Notfall-Konto melden sich über einen Anbieter an" : "Geht erst, wenn sich jemand mit Vollzugriff über einen Anbieter angemeldet hat")</span></span>
+            <span class="asg-switch"><input type="checkbox" role="switch" name="closed" value="true" checked="@w.Current.Closed" disabled="@(!Model.Full || !proved && !w.Current.Closed)" /><span class="asg-switch-track"></span></span></label>
+        <label class="limit-row"><span><strong>Notfall-Konto</strong><span class="muted fine">Kommt immer mit Kennwort hinein. Nimm eins mit langem Kennwort und 2FA</span></span>
+            <select name="emergency" class="select" disabled="@(!Model.Full)"><option value="">Keins</option>@foreach (var (id, name) in Model.Admins) { <option value="@id" selected="@(id == w.Current.Emergency)">@Data(name)</option> }</select></label>
+    </section>
+</form>
+
+<dialog class="modal" data-sso-dialog aria-labelledby="sso-new-title" data-no-dirty>
+    <div class="modal-body">
+        <div class="modal-head"><h2 id="sso-new-title">Welcher Anbieter?</h2><button type="button" class="icon-button" data-close aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button></div>
+        <div class="sso-choices">@foreach (var t in ProviderTemplate.All) { <a class="button secondary" href="/settings/sso/new?template=@t.Key">@t.Name</a> }</div>
+    </div>
+</dialog>
+<script src="~/js/sso.js" asp-append-version="true"></script>

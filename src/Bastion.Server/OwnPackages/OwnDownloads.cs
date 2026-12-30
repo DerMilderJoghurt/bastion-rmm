@@ -41,15 +41,21 @@ public sealed class OwnDownloads(OwnSettings settings, ILogger<OwnDownloads> log
             downloads._log.LogWarning("Eigene Pakete: {Agent} fragt nach {File}, dazu gibt es keinen laufenden Auftrag", agent, sha.Length > 12 ? CleanText.Of(sha[..12]) : "einer Datei");
             return Results.NotFound();
         }
+        return await downloads.SendAsync(http, db, files, agent, sha, () => downloads._log.LogInformation("Eigene Pakete: {Agent} lädt „{File}“ von „{Package}“{From}", agent, name, item.Name, http.Request.Headers.Range.Count > 0 ? $", Fortsetzung {http.Request.Headers.Range}" : ""), ct);
+    }
+
+    /// <summary>Schickt eine Datei aus dem Speicher oder bittet das Gerät zu warten. Wer fragen darf, ist vorher geprüft.</summary>
+    internal async Task<IResult> SendAsync(HttpContext http, BastionDbContext db, OwnFiles files, Guid agent, string sha, Action started, CancellationToken ct)
+    {
         var ready = await files.ReadyAsync(db, sha, ct);
         if (ready.Error is { } error) return Results.Text(error, "text/plain", System.Text.Encoding.UTF8, StatusCodes.Status502BadGateway);
         if (ready.Path is null) return Later(http, 10, "Der Server holt die Datei gerade vom Speicherort.");
         if (new FileInfo(ready.Path).Length > Small)
         {
-            if (downloads.Enter(agent) is not { } lease) return Later(http, 15, "Es laden gerade schon genug andere Geräte.");
+            if (Enter(agent) is not { } lease) return Later(http, 15, "Es laden gerade schon genug andere Geräte.");
             http.Response.RegisterForDispose(lease);
         }
-        downloads._log.LogInformation("Eigene Pakete: {Agent} lädt „{File}“ von „{Package}“{From}", agent, name, item.Name, http.Request.Headers.Range.Count > 0 ? $", Fortsetzung {http.Request.Headers.Range}" : "");
+        started();
         return Results.File(ready.Path, "application/octet-stream", enableRangeProcessing: true);
     }
 

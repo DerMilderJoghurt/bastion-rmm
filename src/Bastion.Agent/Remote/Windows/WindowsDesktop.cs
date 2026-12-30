@@ -49,7 +49,7 @@ internal sealed class WindowsDesktop : IDisposable
     /// <summary>Nächstes <see cref="Sync"/> wechselt sicher neu (z. B. nach "Zugriff verweigert" beim Aufnehmen).</summary>
     public void Invalidate() => _name = null;
 
-    private static string NameOf(IntPtr desktop)
+    internal static string NameOf(IntPtr desktop)
     {
         var buffer = new char[256];
         return Native.GetUserObjectInformation(desktop, Native.UOI_NAME, buffer, buffer.Length * 2, out _)

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using Bastion.Server.Agents;
+using Bastion.Server.Credentials;
 using Bastion.Server.Recent;
 using Bastion.Server.Remote;
 using Bastion.Server.Users;
@@ -19,9 +20,10 @@ public sealed partial class DetailsModel
     public bool VpnNames { get; private set; } = true;
 
     /// <summary>Stellt ein Ticket aus. Der Link damit öffnet auf dem PC den Agent oder „Bastion Connect“, je nachdem, was dort ist. Kennt der Browser den Agent schon, bekommt der es mit <paramref name="via"/> direkt.</summary>
-    public async Task<IActionResult> OnPostConnectAsync(Guid id, string? mode, string? user, int? port, string? host, Guid? via, string? nets, CancellationToken ct)
+    public async Task<IActionResult> OnPostConnectAsync(Guid id, string? mode, string? user, int? port, string? host, Guid? via, string? nets, Guid? credential, string? given, CancellationToken ct)
     {
         if (!ConnectModes.IsValid(mode)) return BadRequest();
+        if (credential is { } saved) return mode == ConnectModes.Rdp ? await WithCredentialAsync(id, saved, given, via, ct) : BadRequest();
         // Ziel aus dem Netzwerkscan. Ob es wirklich im Netz des Geräts liegt, prüft der Agent.
         if (host is not null && (ConnectModes.IsVpn(mode!) || !IPAddress.TryParse(host, out var ip) || ip.AddressFamily != AddressFamily.InterNetwork || ip.ToString() != host)) return BadRequest();
         var (agent, denied) = await AuthorizeAsync(id, host is null ? ConnectModes.Permission(mode!) : Permissions.VpnNetworkTunnel, track: false, ct);
@@ -46,6 +48,34 @@ public sealed partial class DetailsModel
         }
         if (error is not null || userAccess.UserId is not { } uid) return new JsonResult(new { ok = false, message = error ?? "Bitte neu anmelden." });
 
+        if (await ViaProblemAsync(via, id, uid, ct) is { } away) return away;
+
+        var store = HttpContext.RequestServices.GetRequiredService<ConnectStore>();
+        var session = store.Create(mode!, target, mode == ConnectModes.Ssh ? user : null, id, agent.Site?.CustomerId, agent.Hostname, uid, CurrentUser, host, scope);
+        await session.SwitchNamesAsync(await RemotePrefs.VpnNamesAsync(db, uid, ct));
+        return Begin(session, via);
+    }
+
+    /// <summary>Remotedesktop mit einem gespeicherten Zugang (ab 0.113.0). SSH damit läuft im Browser, siehe <see cref="SshModel"/>.</summary>
+    private async Task<IActionResult> WithCredentialAsync(Guid id, Guid credential, string? given, Guid? via, CancellationToken ct)
+    {
+        var (agent, denied) = await AuthorizeAsync(id, Permissions.CredentialsUse, track: false, ct);
+        if (agent is null || userAccess.UserId is not { } uid) return denied ?? Forbid();
+        // Zuerst: Ein Code zur Bestätigung gilt nur einmal.
+        if (await ViaProblemAsync(via, id, uid, ct) is { } away) return away;
+        var (ready, problem, ask) = await HttpContext.RequestServices.GetRequiredService<CredentialOpener>().OpenAsync(agent, credential, ConnectModes.Rdp, given, HttpContext, ct);
+        if (problem is not null) await audit.WriteAsync("connect.rdp", agent, "", ct, problem);
+        if (ready is null) return new JsonResult(new { ok = false, message = Languages.Texts.Say(problem), ask });
+        var (c, secret) = (ready.Credential, ready.Secrets);
+        var session = HttpContext.RequestServices.GetRequiredService<ConnectStore>().Create(ConnectModes.Rdp, c.Port, null, id, agent.Site?.CustomerId, agent.Hostname, uid, CurrentUser, ready.Host, ready.Scope,
+            secret.Password is { } password ? new(c.User, c.Domain, password) : null, ready.Details);
+        await HttpContext.RequestServices.GetRequiredService<CredentialBook>().UsedAsync(c, agent, uid, CurrentUser, DateTimeOffset.UtcNow, ct);
+        return Begin(session, via);
+    }
+
+    /// <summary>Kann der eigene Computer, von dem aus es losgehen soll, gerade?</summary>
+    private async Task<IActionResult?> ViaProblemAsync(Guid? via, Guid id, Guid uid, CancellationToken ct)
+    {
         if (via is { } computer)
         {
             var own = await db.UserComputers.AsNoTracking().Where(c => c.UserId == uid && c.AgentId == computer).Select(c => c.Agent.Hostname).FirstOrDefaultAsync(ct);
@@ -53,16 +83,17 @@ public sealed partial class DetailsModel
             if (computer == id) return new JsonResult(new { ok = false, message = "Das ist der PC, an dem du gerade sitzt." });
             if (!tracker.IsConnected(computer)) return new JsonResult(new { ok = false, choose = true, message = $"Der Agent auf {own} ist offline." });
         }
+        return null;
+    }
 
-        var store = HttpContext.RequestServices.GetRequiredService<ConnectStore>();
-        var session = store.Create(mode!, target, mode == ConnectModes.Ssh ? user : null, id, agent.Site?.CustomerId, agent.Hostname, uid, CurrentUser, host, scope);
-        await session.SwitchNamesAsync(await RemotePrefs.VpnNamesAsync(db, uid, ct));
+    private JsonResult Begin(ConnectSession session, Guid? via)
+    {
         if (via is { } pc)
         {
             HttpContext.RequestServices.GetRequiredService<ConnectLauncher>().Start(session, pc);
             return new JsonResult(new { ok = true, id = session.Id });
         }
         var server = Uri.EscapeDataString(ConnectEndpoints.ServerUrl(HttpContext, options.Value));
-        return new JsonResult(new { ok = true, id = session.Id, url = $"bastion-connect://open?server={server}&mode={mode}&ticket={session.Ticket}" });
+        return new JsonResult(new { ok = true, id = session.Id, url = $"bastion-connect://open?server={server}&mode={session.Mode}&ticket={session.Ticket}" });
     }
 }

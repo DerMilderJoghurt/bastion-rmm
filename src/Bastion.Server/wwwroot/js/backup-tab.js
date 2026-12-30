@@ -9,6 +9,7 @@
     const asked = new URLSearchParams(location.search);
     let data = null, view = asked.get('view') === 'runs' ? 'runs' : 'jobs', runs = null, wait = 0, timer = 0, late = false;
     const cards = new Map(), can = new Set();
+    const keyOf = j => j.on ? `${j.on.id}:${j.id}` : j.id ?? '';
     const ctx = { id: root.dataset.id, name: root.dataset.name, online: false, can: op => can.has('sys.backup:' + op), runs: showRuns, done: after };
 
     // ---------------- Laden ----------------
@@ -126,19 +127,20 @@
         const tone = select([['', 'Alle Ergebnisse'], ['bad', 'Fehlgeschlagen'], ['warn', 'Mit Warnung'], ['ok', 'Erfolgreich']], ''), find = input('', { type: 'search', placeholder: 'Job, Maschine oder Meldung suchen …' }), one = el('button', 'button secondary small'), more = el('span', 'muted bk-about', 'Bastion hebt sie bis zu 400 Tage auf');
         table.dataset.cols = 'backup-runs'; tone.className = 'select live-select'; tone.dataset.pick = ''; tone.setAttribute('aria-label', 'Ergebnis'); find.className = 'live-filter'; find.dataset.noDirty = ''; one.type = 'button'; one.hidden = true;
         let job = null;
-        const mine = r => !job || (r.job ?? r.title) === job.title || r.title === job.title;
+        // Zwei Aufträge können gleich heißen, deshalb zählt zuerst die Kennung.
+        const mine = r => !job || (keyOf(job) && (r.owner ?? r.id) ? keyOf(job) === (r.owner ?? r.id) || !job.on && job.id === r.id : (r.job ?? r.title) === job.title || r.title === job.title);
         const hits = () => data.runs.filter(r => mine(r) && window.bastionPick.has(tone.value, r.tone) && window.bastionDom.finds([r.title, r.job, r.mode, r.target, r.why, r.note, r.product].filter(Boolean).join(' '), find.value));
         const filter = window.bastionFilter.attach(table, { items: hits, row, change: () => again() }), foot = window.bastionPaging.footerAfter(wrap, 'backup-runs', () => drawRows()), again = () => { foot.reset(); drawRows(); };
         tone.addEventListener('change', again); find.addEventListener('input', again); one.addEventListener('click', () => { job = null; showJob(); again(); });
         const showJob = () => { one.hidden = !job; one.textContent = job ? `Nur „${job.title}“ ✕` : ''; one.dataset.tip = 'Wieder alle Läufe zeigen'; };
-        const jobOf = r => data.jobs.find(j => j.title === (r.job ?? r.title) && (j.product === r.product || j.on));
+        const jobOf = r => data.jobs.find(j => keyOf(j) && keyOf(j) === (r.owner ?? r.id)) ?? data.jobs.find(j => !r.id && j.title === (r.job ?? r.title) && (j.product === r.product || j.on));
         function row(r) {
             const tr = el('tr'), j = jobOf(r), open = () => B.details(r, ctx, ctx, j), [cls, text] = B.Results[r.tone] ?? ['outline', r.state || 'Unbekannt'];
             const name = B.cell('bk-job', r.job ?? r.title, r.job ?? r.title, B.raw('strong', null, r.job ?? r.title), B.under([r.job ? r.title : null, r.mode].filter(Boolean).map(window.bastionSay).join(' · ')));
             const more = B.wire(tr, r.job ?? r.title, () => [
                 { key: 'open', icon: B.Icon.list, label: 'Einzelheiten ansehen', run: open },
                 j && { key: 'start', icon: B.Icon.play, label: r.tone === 'bad' ? 'Noch einmal starten …' : 'Jetzt starten …', off: j.running ? 'Der Job läuft gerade.' : B.locked(j, ctx) === null ? 'Dafür fehlt dir das Recht.' : B.locked(j, ctx), run: () => B.start(j, ctx, { failed: r.tone === 'bad' && !!B.only(j) }) },
-                { group: 1, key: 'runs', icon: B.Icon.list, label: 'Alle Läufe dieses Jobs', run: () => showRuns({ title: r.job ?? r.title }) },
+                { group: 1, key: 'runs', icon: B.Icon.list, label: 'Alle Läufe dieses Jobs', run: () => showRuns(j ?? { title: r.job ?? r.title, id: r.id }) },
                 (r.why || r.note) && { group: 1, key: 'copy', icon: B.Icon.copy, label: 'Meldung kopieren', run: () => window.bastionDom.copy([`${r.job ?? r.title}, ${B.when(r.start)}`, B.say(r.why), r.note !== r.why && r.note].filter(Boolean).join('\n')) },
             ].filter(Boolean));
             tr.append(B.date(r.start), name, B.cell(null, B.rank(r.tone), window.bastionSay(text), B.badge(cls, text)), B.cell('nowrap', r.end ? r.end - r.start : 0, r.duration ? undefined : '', r.duration || B.none()), B.amount(r.size), el('td', 'bk-what ' + (r.tone === 'bad' ? 'bad' : r.tone === 'warn' ? 'warn' : ''), r.why || B.none()), el('td', 'live-actions', more));
@@ -192,6 +194,6 @@
     }
 
     refresh.addEventListener('click', () => load(true));
-    show(view); load().then(() => { if (data && view === 'runs' && asked.get('job')) showRuns({ title: asked.get('job') }); });
+    show(view); load().then(() => { if (data && view === 'runs' && asked.get('job')) showRuns(data.jobs.find(j => keyOf(j) && keyOf(j) === asked.get('jobid')) ?? { title: asked.get('job') }); });
     window.bastionFresh.every(() => load());
 })();

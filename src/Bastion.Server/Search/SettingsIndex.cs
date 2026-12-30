@@ -29,17 +29,17 @@ public sealed record SettingEntry(string Title, string Path, string Control, str
 }
 
 /// <summary>Alle Einstellungen, die die Suche kennt. Ein Test prüft, dass es die Ziele auf den Seiten gibt.</summary>
-public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inventory, InventorySync sync, PublicIpSettings publicIp, RebootRules reboots, LogRetention retention, AgentLogs agentLogs, VulnFeeds feeds, VulnScans scans, ScanPlans plans,
-    Community.CommunitySettings community, InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, Sensors.SensorUpdates sensorUpdates, ToolUpdates toolUpdates, SignOutSettings signOut, TwoFactorSettings twoFactor, LoginRules login, AccessGuard guard, ProxySettings proxies, Notifications.Notifier notifier, Branding.BrandSettings brand, Queue.QueueSettings queue, Geo.GeoData geo, Background.ToolSettings tools, AutomaticReturn returns, Api.McpRules mcp, Checks.StartDelay startDelay, Defender.DefenderRules defender, OwnPackages.OwnSettings own, Packages.CatalogPlan catalogs)
+public sealed class SettingsIndex(Agents.ServerAddresses addresses, Workflows.WorkflowInboxStore inbox, OfflineSettings offline, InventorySettings inventory, InventorySync sync, PublicIpSettings publicIp, RebootRules reboots, LogRetention retention, AgentLogs agentLogs, VulnFeeds feeds, VulnScans scans, ScanPlans plans,
+    Community.CommunitySettings community, InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, Sensors.SensorUpdates sensorUpdates, ToolUpdates toolUpdates, SignOutSettings signOut, TwoFactorSettings twoFactor, LoginRules login, AccessGuard guard, ProxySettings proxies, Notifications.Notifier notifier, Branding.BrandSettings brand, Queue.QueueSettings queue, Geo.GeoData geo, Background.ToolSettings tools, AutomaticReturn returns, Api.McpRules mcp, Checks.StartDelay startDelay, Defender.DefenderRules defender, OwnPackages.OwnSettings own, Packages.CatalogPlan catalogs, SignIn.SignInWays ways, Ai.AiStore ai)
 {
     private static string Minutes(TimeSpan time) => $"{(int)time.TotalMinutes} Minuten";
     private static string Access(string value) => value switch { RemoteRule.Unattended => "Ohne Abfrage", RemoteRule.Ask => "Mit Abfrage", _ => "Aus" };
     private static string Every(int days) => days == 0 ? "Nie" : days == 1 ? "Täglich" : string.Create(CultureInfo.InvariantCulture, $"Alle {days} Tage");
 
-    public IReadOnlyList<SettingEntry> All { get; } = Build(offline, inventory, sync, publicIp, reboots, retention, agentLogs, feeds, scans, plans, community, interfaces, passwords, chat, groups, remote, rustDesk, rustDeskVersions, rollout, sensorUpdates, toolUpdates, signOut, twoFactor, login, guard, proxies, notifier, brand, queue, geo, tools, returns, mcp, startDelay, defender, own, catalogs);
+    public IReadOnlyList<SettingEntry> All { get; } = Build(addresses, inbox, offline, inventory, sync, publicIp, reboots, retention, agentLogs, feeds, scans, plans, community, interfaces, passwords, chat, groups, remote, rustDesk, rustDeskVersions, rollout, sensorUpdates, toolUpdates, signOut, twoFactor, login, guard, proxies, notifier, brand, queue, geo, tools, returns, mcp, startDelay, defender, own, catalogs, ways, ai);
 
-    private static List<SettingEntry> Build(OfflineSettings offline, InventorySettings inventory, InventorySync sync, PublicIpSettings publicIp, RebootRules reboots, LogRetention retention, AgentLogs agentLogs, VulnFeeds feeds, VulnScans scans, ScanPlans plans,
-        Community.CommunitySettings community, InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, Sensors.SensorUpdates sensorUpdates, ToolUpdates toolUpdates, SignOutSettings signOut, TwoFactorSettings twoFactor, LoginRules login, AccessGuard guard, ProxySettings proxies, Notifications.Notifier notifier, Branding.BrandSettings brand, Queue.QueueSettings queue, Geo.GeoData geo, Background.ToolSettings tools, AutomaticReturn returns, Api.McpRules mcp, Checks.StartDelay startDelay, Defender.DefenderRules defender, OwnPackages.OwnSettings own, Packages.CatalogPlan catalogs)
+    private static List<SettingEntry> Build(Agents.ServerAddresses addresses, Workflows.WorkflowInboxStore inbox, OfflineSettings offline, InventorySettings inventory, InventorySync sync, PublicIpSettings publicIp, RebootRules reboots, LogRetention retention, AgentLogs agentLogs, VulnFeeds feeds, VulnScans scans, ScanPlans plans,
+        Community.CommunitySettings community, InterfaceSettings interfaces, PasswordRules passwords, ChatRules chat, LocalGroups.GroupRules groups, RemoteRules remote, RustDeskService rustDesk, RustDeskVersions rustDeskVersions, AgentRollout rollout, Sensors.SensorUpdates sensorUpdates, ToolUpdates toolUpdates, SignOutSettings signOut, TwoFactorSettings twoFactor, LoginRules login, AccessGuard guard, ProxySettings proxies, Notifications.Notifier notifier, Branding.BrandSettings brand, Queue.QueueSettings queue, Geo.GeoData geo, Background.ToolSettings tools, AutomaticReturn returns, Api.McpRules mcp, Checks.StartDelay startDelay, Defender.DefenderRules defender, OwnPackages.OwnSettings own, Packages.CatalogPlan catalogs, SignIn.SignInWays ways, Ai.AiStore ai)
     {
         var list = new List<SettingEntry>();
         void Page(string path, string permission, params (string Title, string Control, string Words, Func<object?>? Value)[] entries)
@@ -76,8 +76,30 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Dauer der Kontosperre", "lockMinutes", "Lockout Freigabe entsperren", () => login.Current.Minutes == 0 ? "Bis zur Freigabe" : AccessRules.Span(login.Current.Minutes)),
             ("Mindestlänge der Kennwörter", "minLength", "Kennwortregeln Passwort Richtlinie Großbuchstaben Zahlen Sonderzeichen", () => $"{login.Current.Demand.MinLength} Zeichen"),
             ("Fehlgeschlagene Anmeldungen melden", "alerts", "Nachricht Telegram E-Mail Webhook Alarm Sperre", () => login.Current.Alerts switch { LoginRules.AlertsOff => "Nichts", LoginRules.AlertsLocks => "Nur Sperren", _ => "Fehlversuche und Sperren" }),
+            ("Passwort vergessen", "reset", "Kennwort zurücksetzen Link E-Mail", () => ways.Current.Reset),
             ("Öffentliche Adresse für Passkeys", "address", "WebAuthn Domain RP-ID", () => login.Current.Address.Length > 0 ? login.Current.Address : "Automatisch"),
             ("In andere Seiten einbetten", "embed", "iframe Rahmen Dashboard Clickjacking", () => login.Current.Embed.Length > 0));
+        Page("/settings/sso", Permissions.SettingsSsoView,
+            ("Anbieter für Single Sign-on", "Anmeldung mit Kennwort", "Single Sign-on SSO OpenID Entra Microsoft Google GitHub SAML LDAP Active Directory", null),
+            ("Nur noch Single Sign-on", "closed", "Anmeldung mit Kennwort sperren Passwort Passkey Notfall-Konto", () => ways.Current.Closed));
+        Page("/settings/address", Permissions.SettingsAddressView,
+            ("Hauptadresse", "main", "URL Domain Server Umzug BASTION_PUBLIC_URL", () => addresses.Main),
+            ("Zweite Adresse", "second", "URL Domain alternativ Ausweichadresse Umzug tauschen", () => addresses.Second));
+        Page("/settings/certificate", Permissions.SettingsCertificateView,
+            ("Eigenes Zertifikat hochladen", "file", "HTTPS TLS SSL PFX PEM Schlüssel", null),
+            ("Zertifikat von Let's Encrypt", "way", "HTTPS TLS SSL ACME DNS-Challenge Wildcard Cloudflare Hetzner IONOS netcup", null));
+        Page("/settings/workflows", Permissions.SettingsWorkflowsView,
+            ("E-Mails starten Workflows", "mail", "Postfach IMAP Microsoft 365 Auslöser Mail", () => inbox.Current.Mail),
+            ("Freigaben über Telegram", "telegram", "Workflow zustimmen Bot Handy", () => inbox.Current.Telegram));
+        Page("/settings/ai", Permissions.SettingsAiView,
+            ("KI-Chat", "enabled", "Künstliche Intelligenz Assistent Claude OpenAI ChatGPT Gemini Ollama einschalten", () => ai.Current.Enabled),
+            ("Internetsuche der KI", "web", "KI-Chat Web googeln Fehlercodes", () => ai.Current.Web),
+            ("Fragen je Benutzer und Tag", "daily", "KI-Chat Grenze Kosten Limit", () => ai.Current.Daily == 0 ? "Ohne Grenze" : $"{ai.Current.Daily}"),
+            ("Unterhaltungen mit der KI aufbewahren", "days", "KI-Chat löschen Tage", () => $"{ai.Current.Days} Tage"),
+            ("Papierkorb für Unterhaltungen mit der KI", "trashDays", "KI-Chat gelöscht wiederherstellen Tage", () => $"{ai.Current.TrashDays} Tage"),
+            ("Grenze je Benutzer im Monat", "monthlyUser", "KI-Chat Kosten Euro Verbrauch Limit", () => ai.Current.MonthlyUser == 0 ? "Ohne Grenze" : $"{ai.Current.MonthlyUser:0} €"),
+            ("Grenze für alle zusammen im Monat", "monthlyAll", "KI-Chat Kosten Euro Verbrauch Limit", () => ai.Current.MonthlyAll == 0 ? "Ohne Grenze" : $"{ai.Current.MonthlyAll:0} €"),
+            ("Änderungen ohne Rückfrage", "on", "KI-Chat Freigabe Plan bestätigen direkt sofort", () => ai.Current.Direct));
         Page("/settings/access", Permissions.SettingsAccessView,
             ("Aus welchen Ländern man Zugriff hat", "countryMode", "Länderregel Land GeoIP Länder sperren erlauben Geoblocking", () => guard.Rules.CountryMode switch { AccessRules.Allow => "Nur bestimmte", AccessRules.Block => "Außer bestimmten", _ => "Alle" }),
             ("Erlaubt-Liste für Adressen", "allowList", "IP Whitelist Allowlist Ausnahme DynDNS Hostname", () => $"{AccessRules.Lines(guard.Rules.AllowList).Count()} Einträge"),
@@ -112,7 +134,7 @@ public sealed class SettingsIndex(OfflineSettings offline, InventorySettings inv
             ("Ort über die Adresse bestimmen", "address", "karte postleitzahl plz standort", () => geo.Rules.Address), ("Ort über die öffentliche IP bestimmen", "ip", "karte geoip ungefähr", () => geo.Rules.Ip),
             ("Notebooks unterwegs", "roaming", "karte ort laptop mobil", () => geo.Rules.Roaming), ("Straßen von OpenStreetMap", "streets", "karte straßenkarte osm", () => geo.Rules.Streets), ("Internetanbieter zur öffentlichen IP zeigen", "provider", "isp provider asn telekom netz", () => geo.Rules.Provider), ("Ortsdatenbank", "Ortsdatenbank", "karte dbip geonames postleitzahlen aktualisieren", null));
         Page("/settings/community", Permissions.SettingsCommunityView,
-            ("GitHub-Konto dieses Bastion", "GitHub-Konto dieses Bastion", "teilen verbinden anmelden", null), ("Benutzer dürfen ihr eigenes GitHub-Konto verbinden", "own", "teilen", () => community.OwnAccounts), ("Liste von GitHub holen", "hours", "abgleich aktualisieren abstand", null), ("Eigene Sammlungen", "Eigene Sammlungen", "Repository privat Lese-Token", null));
+            ("GitHub-Konto dieses Bastion", "GitHub-Konto dieses Bastion", "teilen verbinden anmelden", null), ("Benutzer dürfen ihr eigenes GitHub-Konto verbinden", "own", "teilen", () => community.OwnAccounts), ("Liste von GitHub holen", "minutes", "abgleich aktualisieren abstand", null), ("Eigene Sammlungen", "Eigene Sammlungen", "Repository privat Lese-Token", null));
         Page("/settings/network", Permissions.SettingsNetworkView,
             ("Gerätekategorien", "Gerätekategorien", "Netzwerkgeräte Gerätetyp Symbol Farbe Icon", null));
         Page("/settings/network?tab=ports", Permissions.SettingsNetworkView,

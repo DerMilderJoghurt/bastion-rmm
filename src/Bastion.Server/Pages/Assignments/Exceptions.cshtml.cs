@@ -31,6 +31,7 @@ public sealed class ExceptionsModel(BastionDbContext db, UserAccess userAccess, 
             .Concat(await network.Select(d => new { id = d.Id, name = d.Name, sub = d.Customer == null ? null : d.Customer.Name }).ToListAsync(ct)).OrderBy(d => d.name, StringComparer.CurrentCultureIgnoreCase);
         IEnumerable<string> tags = await Bastion.Server.Customers.TagInheritance.NamesAsync(db, agents, network, ct);
         if (customerTags) tags = tags.Concat((await customers.Select(c => c.Tags).ToListAsync(ct)).SelectMany(t => t)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase);
+        tags = await Bastion.Server.Customers.TagEndpoints.WithOfferedAsync(db, access, tags, ct);
         return new
         {
             device = devices,

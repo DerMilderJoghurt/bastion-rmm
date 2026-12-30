@@ -1,0 +1,47 @@
+@page "/settings/ai/{id}"
+@model Bastion.Server.Pages.Settings.AiProviderModel
+@{
+    Layout = "_AdminLayout";
+    var (c, t) = (Model.Config, Model.Template);
+    ViewData["Title"] = Model.Id is null ? "Neuer Anbieter" : "Anbieter";
+    var local = t.Key is "ollama" or "lmstudio";
+}
+@if (Model.Error is not null) { <div class="notice warn-box" data-toast="error">@Model.Error</div> }
+<div class="page-head set-head"><div><h1>@(Model.Id is null ? "Neuer Anbieter" : "Anbieter bearbeiten")</h1><p><a href="/settings/ai">KI-Chat</a> · @t.Name</p></div></div>
+@if (t.Hint.Length > 0) { <p class="notice info-box">@t.Hint</p> }
+<form method="post" class="set-form" data-draft="ki-anbieter" autocomplete="off" data-ai-provider>
+    <input type="hidden" name="template" value="@t.Key" />
+    <section class="card set-sec">
+        <header><div><h2>Verbindung</h2>@if (!local) { <p>Was die KI in Bastion nachsieht, geht an diesen Anbieter, auch Namen von Kunden und Geräten.</p> }</div></header>
+        <label class="limit-row"><span><strong>Name</strong></span><input name="name" value="@Model.Name" maxlength="60" required /></label>
+        @if (!t.Fixed) { <label class="limit-row"><span><strong>Adresse</strong><span class="muted fine">@(local ? "Bastion läuft im Container, „localhost“ meint dort ihn selbst. Nimm die IP des Rechners" : "Ohne /chat/completions am Ende")</span></span><input name="address" value="@c.Address" maxlength="500" required spellcheck="false" placeholder="https://example.com/v1" /></label> }
+        <label class="limit-row"><span><strong>Schlüssel</strong><span class="muted fine">@(local ? "Nur wenn der Server einen verlangt" : "Verschlüsselt gespeichert")</span></span><input type="password" name="secret" maxlength="2000" autocomplete="new-password" placeholder="@(c.Secret.Length > 0 ? "Gespeichert, leer lassen zum Behalten" : "")" /></label>
+        @if (!local)
+        {
+            <label class="ui-switch"><span><strong>Kundendaten verbergen</strong><span class="muted fine">Statt Namen von Kunden, Ansprechpartnern und Benutzern sowie IP- und E-Mail-Adressen bekommt der Anbieter Platzhalter wie „Kunde_1“. Du siehst weiter die echten. Ein vollständiger Schutz ist das nicht: Gerätenamen, Protokolle, Bilder und Dateien können trotzdem Namen enthalten</span></span>
+                <span class="asg-switch"><input type="checkbox" role="switch" name="hide" value="true" checked="@c.Hide" data-standard="0" /><span class="asg-switch-track"></span></span></label>
+        }
+    </section>
+    <section class="card set-sec">
+        <header><div><h2>Modelle</h2><p>Zwischen ihnen wählt der Benutzer im Chat. Das erste ist vorausgewählt.</p></div><div class="head-actions"><button type="button" class="button secondary small" data-ai-load>Vom Anbieter holen</button></div></header>
+        <label class="limit-row tall"><span><strong>Erlaubte Modelle</strong><span class="muted fine">Eins je Zeile, genau wie beim Anbieter</span></span><textarea name="models" rows="5" maxlength="20000" spellcheck="false" required>@Data(string.Join('\n', c.Models))</textarea></label>
+        <label class="limit-row"><span><strong>Platz im Gespräch</strong><span class="muted fine">Tokens, die das Modell auf einmal verarbeitet. Passt nicht mehr alles hinein, vergisst die KI die ältesten Fragen</span></span><input type="number" name="room" min="4000" max="2000000" step="1000" value="@c.Room" required /></label>
+    </section>
+    @if (!c.Local && !local)
+    {
+    <section class="card set-sec">
+        <header><div><h2>Preise</h2><p>Für Verbrauch und Grenzen in Euro. Bastion rät keine Preise: Trag ein, was der Anbieter dir je 1 Million Tokens berechnet. Leer = es zählen nur die Tokens.</p></div></header>
+        <input type="hidden" name="prices" value="@Data(System.Text.Json.JsonSerializer.Serialize(c.Prices, System.Text.Json.JsonSerializerOptions.Web))" />
+        <div class="ai-prices" data-ai-prices></div>
+    </section>
+    }
+</form>
+<dialog class="modal" data-ai-models aria-labelledby="ai-models-title" data-no-dirty>
+    <div class="modal-body">
+        <div class="modal-head"><h2 id="ai-models-title">Modelle auswählen</h2><button type="button" class="icon-button" data-close aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button></div>
+        <label class="tokens-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg><input type="search" placeholder="Modell suchen" aria-label="Modell suchen" /></label>
+        <div class="ai-model-list" data-list></div>
+        <div class="modal-actions"><button type="button" class="button secondary" data-close>Abbrechen</button><button type="button" class="button" data-take>Übernehmen</button></div>
+    </div>
+</dialog>
+<script src="~/js/ai-settings.js" asp-append-version="true"></script>

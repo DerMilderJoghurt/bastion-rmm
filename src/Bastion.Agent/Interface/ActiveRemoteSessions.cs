@@ -13,6 +13,11 @@ public sealed class ActiveRemoteSessions
         /// <summary>Erst wenn die Verbindung erlaubt ist, steht sie in der Liste.</summary>
         public volatile bool Shown = true;
         public volatile bool EndedByUser;
+        /// <summary>Der Techniker nimmt auf oder hat Maus und Tastatur gesperrt. Das steht immer in der Meldung, auch wenn sie sonst aus ist.</summary>
+        public volatile bool Recording, InputLocked;
+        /// <summary>Sicherheitscode der Verschlüsselung, leer = unverschlüsselt.</summary>
+        public volatile string Code = "";
+        public bool Noticed => Rules?.Notice == true || Recording || InputLocked;
     }
 
     private readonly ConcurrentDictionary<Guid, Entry> _entries = new();

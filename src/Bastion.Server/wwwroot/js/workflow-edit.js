@@ -26,7 +26,7 @@
         const p = payload(), scripts = new Map(data.lists.script.map(s => [s.id, s.secrets]));
         for (const s of [...every(p.definition.then), ...every(p.definition.else)]) {
             for (const f of kindOf.step(s.kind)?.fields ?? []) if (f.type === 'secret' && s.with[f.key] !== '***') delete s.with[f.key];
-            const hide = scripts.get(s.with.script) ?? []; if (!hide.length || !s.with.values) continue;
+            const hide = scripts.get(s.with.script) ?? (kindOf.step(s.kind)?.asking?.inputs ?? []).filter(i => i.type === 'password').map(i => i.name); if (!hide.length || !s.with.values) continue;
             try { const v = JSON.parse(s.with.values); for (const k of hide) delete v[k]; s.with.values = JSON.stringify(v); } catch { delete s.with.values; }
         }
         return p;
@@ -56,7 +56,7 @@
         out.push(...def.questions.map(q => ({ key: `Eingabe.${q.key}`, text: q.label, raw: true })), ...def.variables.map(v => ({ key: `Variable.${v.name}`, text: bastionSay('Variable') })), ...data.customFields.map(f => ({ key: `Feld.${f.name}`, text: bastionSay('Eigenes Feld') })));
         for (const s of steps().filter(x => x.save)) {
             out.push({ key: `Ergebnis.${s.save}`, text: bastionSay(kindOf.step(s.kind)?.label ?? '') });
-            if (s.kind !== 'script') continue;
+            if (s.kind !== 'script' && !s.kind.startsWith('do.')) continue;
             for (const [k, t] of [['status', 'Status'], ['meldung', 'Meldung'], ['ausgabe', 'Ausgabe']]) out.push({ key: `Ergebnis.${s.save}.${k}`, text: bastionSay(t) });
             for (const o of data.lists.script.find(x => x.id === s.with.script)?.outputs ?? []) out.push({ key: `Ergebnis.${s.save}.${o.name}`, text: o.label || o.name, raw: true });
         }
@@ -125,12 +125,23 @@
     }
     function pickTrigger() { F.picker(data.triggers, 'Auslöser hinzufügen', Colors.when, k => { const t = { id: newId(), kind: k.key, with: {} }; triggerDialog(t, k, () => { def.triggers.push(t); touched(); }, true); }); }
 
+    /** Auslöser, die auf etwas am Gerät warten. Alle anderen starten immer für sich. */
+    const events = () => def.triggers.filter(t => !data.direct.includes(t.kind)).length;
+    function together() {
+        if (events() < 2) return null;
+        const how = select([['one', 'Eines der Ereignisse genügt'], ['all', 'Alle müssen am selben Gerät zusammenkommen']], def.together > 0 ? 'all' : 'one'), n = input(String(def.together || 60), { type: 'number' }), within = el('span', 'wf-row', el('span', null, 'innerhalb von'), n, el('span', null, 'Minuten'));
+        n.min = 1; n.max = 1440; n.setAttribute('aria-label', 'Minuten'); within.hidden = !def.together; how.disabled = n.disabled = !canEdit;
+        const take = () => { def.together = how.value === 'all' ? Math.min(1440, Math.max(1, Math.round(Number(n.value)) || 60)) : 0; touched(); };
+        how.addEventListener('change', take); n.addEventListener('change', take);
+        return el('div', 'wf-row wf-together', how, within);
+    }
+
     function drawFlow() {
         const parts = [];
         if (!block) {
             const box = el('div', 'wf-list'), rows = def.triggers.map((t, i) => { const kind = kindOf.trigger(t.kind), { row, grip } = line(t, kind, null, def.triggers, i, () => triggerDialog(t, kind, touched)); box.append(row); return { outer: row, grip }; });
             if (canEdit) sortable(box, def.triggers, rows);
-            parts.push(card('', Colors.when, 'WANN', 'Auslöser', 'Einer davon genügt', box, !def.triggers.length && !canEdit && el('p', 'muted', 'Kein Auslöser'), canEdit && el('div', 'wf-add', withIcon(Icons.plus, 'Auslöser hinzufügen', 'secondary small', pickTrigger))), link(),
+            parts.push(card('', Colors.when, 'WANN', 'Auslöser', def.together > 0 && events() > 1 ? 'Alle zusammen' : 'Einer davon genügt', box, together(), !def.triggers.length && !canEdit && el('p', 'muted', 'Kein Auslöser'), canEdit && el('div', 'wf-add', withIcon(Icons.plus, 'Auslöser hinzufügen', 'secondary small', pickTrigger))), link(),
                 card('if', Colors.if, 'WENN', 'Bedingungen', 'Dieselben Filter wie bei den Zuweisungen', ifArea), link());
         }
         parts.push(card('then', Colors.then, block ? 'BAUSTEIN' : 'DANN', 'Schritte', block ? 'Sie laufen dort, wo ein Workflow den Baustein benutzt' : 'Der Reihe nach, wenn alles zutrifft', stepList(def.then, '', Colors.then, 'Schritt hinzufügen')));
@@ -186,7 +197,8 @@
         if (kind.key === 'hook') f.content.append(el('p', 'notice', data.id ? 'Die Adresse erstellst du am Auslöser mit dem Knopf „Webadresse“.' : 'Die Adresse erstellst du nach dem Speichern am Auslöser.'));
         f.ok.onclick = () => { const p = form.problem(); if (p) { f.say(p); return; } t.with = form.read(); f.d.close(); done(); };
     }
-    const disturbs = (kind, w) => kind.key === 'power' ? w.op !== 'wake' : kind.key === 'service' ? w.op !== 'start' : kind.key === 'any' ? !!data.lists.operation.find(o => o.id === w.operation)?.danger : kind.disturbs;
+    const onlyLooks = w => { try { return JSON.parse(w.values || '{}').was?.value === 'check'; } catch { return false; } };
+    const disturbs = (kind, w) => kind.key === 'power' ? w.op !== 'wake' : kind.key === 'service' ? w.op !== 'start' : kind.key === 'any' ? !!data.lists.operation.find(o => o.id === w.operation)?.danger : kind.disturbs && !(kind.asking && onlyLooks(w));
     function stepDialog(s, kind, done, isNew) {
         if (!kind) { bastionToast('Diesen Schritt gibt es in dieser Bastion-Version nicht.', 'error'); return; }
         const f = K.dialog(kind.label, 'lb-m wf-stepdialog'), form = F.form(kind, s.with), flowing = ['branch', 'block', 'end'].includes(kind.key); f.content.classList.add('wf'); f.ok.textContent = isNew ? 'Hinzufügen' : 'Übernehmen';
@@ -223,14 +235,15 @@
     // ---------- Seite rechts ----------
     const words = el('section', 'card'), limits = el('section', 'card'), about = el('section', 'card'), rights = el('section', 'card');
     function drawAbout() {
-        const name = input(meta.name, { max: 120, placeholder: block ? 'Name des Bausteins' : 'Name des Workflows' }), text = input(meta.description, { lines: 2, max: 1000 }), tags = el('div', 'wf-tags'), next = input('', { max: 40, placeholder: 'Tag hinzufügen' }), known = el('datalist'), minutes = input(String(meta.minutes || ''), { type: 'number', placeholder: '0' });
-        known.id = 'we-own-tags'; known.append(...data.ownTags.map(t => new Option(t))); next.setAttribute('list', known.id); minutes.min = 0; name.dataset.weName = '';
+        const name = input(meta.name, { max: 120, placeholder: block ? 'Name des Bausteins' : 'Name des Workflows' }), text = input(meta.description, { lines: 2, max: 1000 }), tags = el('div', 'wf-tags'), next = input('', { max: 40, placeholder: 'Tag hinzufügen' }), minutes = input(String(meta.minutes || ''), { type: 'number', placeholder: '0' });
+        minutes.min = 0; name.dataset.weName = '';
         for (const i of [name, text, next, minutes]) i.disabled = !canEdit;
         name.addEventListener('input', () => { meta.name = name.value; changed(false); }); text.addEventListener('input', () => { meta.description = text.value; changed(false); }); minutes.addEventListener('input', () => { meta.minutes = Math.max(0, Number(minutes.value) || 0); changed(false); });
         const draw = () => tags.replaceChildren(...meta.tags.map(t => { const b = raw('span', 'badge outline', t); if (canEdit) { const x = el('button', 'wf-x', '×'); x.type = 'button'; x.setAttribute('aria-label', bastionSay('Entfernen')); x.addEventListener('click', () => { meta.tags = meta.tags.filter(o => o !== t); draw(); changed(false); }); b.append(x); } return b; }));
         const add = () => { const t = next.value.trim(); next.value = ''; if (t && !meta.tags.some(o => o.toLowerCase() === t.toLowerCase())) { meta.tags.push(t); draw(); changed(false); } };
-        next.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(); } }); next.addEventListener('change', add); draw();
-        about.replaceChildren(...[el('h3', null, 'Angaben'), field('Name', name), field('Beschreibung', text), el('div', 'field', el('span', null, 'Tags'), tags, canEdit && next, known), !block && field('Gesparte Minuten je Gerät', minutes, 'Für die Auswertung: So lange hättest du von Hand gebraucht.')].filter(Boolean));
+        next.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(); } }); next.addEventListener('blur', add); draw();
+        window.bastionTags.suggest(next, { extra: data.ownTags, taken: () => meta.tags, pick: t => { next.value = t; add(); next.focus(); } });
+        about.replaceChildren(...[el('h3', null, 'Angaben'), field('Name', name), field('Beschreibung', text), el('div', 'field', el('span', null, 'Tags'), tags, canEdit && next), !block && field('Gesparte Minuten je Gerät', minutes, 'Für die Auswertung: So lange hättest du von Hand gebraucht.')].filter(Boolean));
     }
     const Pauses = [[0, 'Sofort, ohne Pause'], [15, '15 Minuten'], [60, '1 Stunde'], [240, '4 Stunden'], [1440, '1 Tag'], [10080, '1 Woche'], [43200, '30 Tage']];
     function drawLimits() {

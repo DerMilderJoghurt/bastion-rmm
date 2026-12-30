@@ -28,6 +28,10 @@ const (
 	nobodyConnected  = "nobody.connected"
 	nobodyDeclined   = "nobody.declined"
 	askFailed        = "failed"
+	inputLocked      = "input.locked"
+	inputFree        = "input.free"
+	recordStarted    = "record.started"
+	recordStopped    = "record.stopped"
 
 	// grace: Lädt der Techniker die Seite neu oder öffnet einen weiteren Monitor, wird nicht noch einmal gefragt.
 	grace = time.Minute
@@ -56,7 +60,12 @@ type (
 		// End beendet sie auf Wunsch des Benutzers.
 		End func()
 
+		// Code ist der Sicherheitscode der Verschlüsselung, leer = unverschlüsselt.
+		Code string
+
 		shown, endedByUser bool
+		// recording, locked: Der Techniker nimmt auf oder hat Maus und Tastatur gesperrt. Das steht immer in der Meldung, auch wenn sie sonst aus ist.
+		recording, locked bool
 	}
 	pending struct {
 		visit  *Visit
@@ -89,6 +98,10 @@ type (
 		User     string    `json:"user"`
 		Since    time.Time `json:"since"`
 		ViewOnly bool      `json:"viewOnly"`
+		// Seit Bastion Connect 1.23.0.
+		Recording bool   `json:"recording"`
+		Locked    bool   `json:"locked"`
+		Code      string `json:"code"`
 	}
 	visitorState struct {
 		Ask          *question   `json:"ask"`
@@ -151,6 +164,40 @@ func (d *visitorDesk) Others(v *Visit) bool {
 	d.Lock()
 	defer d.Unlock()
 	return slices.ContainsFunc(d.visits, func(x *Visit) bool { return x != v && x.shown && !x.ViewOnly })
+}
+
+func (v *Visit) noticed() bool {
+	return v.shown && (v.recording || v.locked || v.Rules != nil && v.Rules.Notice)
+}
+
+// Recording und Locked halten fest, was der Techniker macht: für die Meldung am Gerät und für das Protokoll am Server.
+func (d *visitorDesk) Recording(v *Visit, on bool) {
+	if d.flag(&v.recording, on) {
+		logs.Info("Fernwartung", "%s: Aufnahme %s", v.Id, pick(on, "gestartet", "beendet"))
+		report(v.Id, pick(on, recordStarted, recordStopped), "")
+	}
+}
+
+func (d *visitorDesk) Locked(v *Visit, on bool, reason string) {
+	if d.flag(&v.locked, on) {
+		logs.Info("Fernwartung", "%s: Eingabe am Gerät %s. %s", v.Id, pick(on, "gesperrt", "wieder frei"), reason)
+		report(v.Id, pick(on, inputLocked, inputFree), reason)
+	}
+}
+
+func (d *visitorDesk) flag(flag *bool, on bool) bool {
+	d.Lock()
+	defer d.Unlock()
+	changed := *flag != on
+	*flag = on
+	return changed
+}
+
+func pick(first bool, a, b string) string {
+	if first {
+		return a
+	}
+	return b
 }
 
 func allowedKey(user string, who uint32) string {
@@ -349,7 +396,7 @@ var report = func(id, answer, account string) {
 // noticed sind die Fernwartungen, die der Benutzer am Bildschirm sehen soll.
 func (d *visitorDesk) noticed() (list []*Visit) {
 	for _, v := range d.visits {
-		if v.shown && v.Rules != nil && v.Rules.Notice {
+		if v.noticed() {
 			list = append(list, v)
 		}
 	}
@@ -396,8 +443,8 @@ func (d *visitorDesk) stateFor(ctx context.Context, c caller) visitorState {
 	var rules *VisitRules
 	if here {
 		for _, v := range d.noticed() {
-			s.Visits = append(s.Visits, visitInfo{v.Id, v.User, v.Since, v.ViewOnly})
-			s.ShowDuration = s.ShowDuration || v.Rules.ShowDuration
+			s.Visits = append(s.Visits, visitInfo{v.Id, v.User, v.Since, v.ViewOnly, v.recording, v.locked, v.Code})
+			s.ShowDuration = s.ShowDuration || v.Rules != nil && v.Rules.ShowDuration
 			rules = v.Rules
 		}
 	}
@@ -435,7 +482,7 @@ func (d *visitorDesk) logoFor(ctx context.Context, c caller) *string {
 	if p := d.askingFor(c); p != nil {
 		return p.visit.Rules.Logo
 	}
-	if list := d.noticed(); len(list) > 0 && u != nil && u.Key == c.key {
+	if list := d.noticed(); len(list) > 0 && u != nil && u.Key == c.key && list[len(list)-1].Rules != nil {
 		return list[len(list)-1].Rules.Logo
 	}
 	return nil
@@ -479,7 +526,10 @@ func (d *visitorDesk) end(ctx context.Context, id string, c caller, window bool)
 		if v.Id != id {
 			continue
 		}
-		if !window && (v.Rules == nil || !v.Rules.Notice) {
+		d.Lock()
+		noticed := v.noticed()
+		d.Unlock()
+		if !window && !noticed {
 			return no("denied")
 		}
 		logs.Info("Fernwartung", "%s am Gerät beendet von %s", v.Id, c.account)

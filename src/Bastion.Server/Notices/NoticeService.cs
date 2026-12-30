@@ -32,10 +32,10 @@ public sealed class NoticeService(IServiceScopeFactory scopes, ChatService chats
 
     /// <param name="accounts">Nur diese Konten, leer = alle Angemeldeten.</param>
     /// <param name="later">Geräte, die offline sind, bekommen sie, sobald sie sich melden.</param>
-    public async Task<NoticeEntity> SendAsync(BastionDbContext db, IReadOnlyList<AgentEntity> agents, Guid? customer, Guid userId, string author, string title, string text, int timeout, bool reply, IReadOnlyList<string> accounts, bool later, CancellationToken ct)
+    public async Task<NoticeEntity> SendAsync(BastionDbContext db, IReadOnlyList<AgentEntity> agents, Guid? customer, Guid userId, string author, string title, string text, int timeout, bool reply, IReadOnlyList<string> accounts, bool later, CancellationToken ct, bool urgent = false)
     {
         var now = time.GetUtcNow();
-        var notice = new NoticeEntity { Id = Guid.CreateVersion7(), CustomerId = customer, UserId = userId, Author = Clip(author, 100), Title = title, Text = text, Timeout = Math.Clamp(timeout, 0, NoticeLimits.Timeout), Reply = reply, SentUtc = now };
+        var notice = new NoticeEntity { Id = Guid.CreateVersion7(), CustomerId = customer, UserId = userId, Author = Clip(author, 100), Title = title, Text = text, Timeout = Math.Clamp(timeout, 0, NoticeLimits.Timeout), Reply = reply, Urgent = urgent, SentUtc = now };
         db.Notices.Add(notice);
         foreach (var agent in agents)
             db.NoticeRecipients.Add(tracker.IsConnected(agent.Id) ? new() { NoticeId = notice.Id, AgentId = agent.Id, State = NoticeStates.Waiting, AtUtc = now }
@@ -83,7 +83,7 @@ public sealed class NoticeService(IServiceScopeFactory scopes, ChatService chats
         {
             var rule = await chats.RuleAsync(db, agentId, CancellationToken.None);
             var (company, color, logo) = await chats.LookAsync(db, agent.Site?.Customer, CancellationToken.None);
-            var dto = new NoticeDto(notice.Id, notice.Title, notice.Text, notice.Timeout, notice.Reply && rule.AppliesTo(agent), accounts, rule.ShowName ? notice.Author : rule.Provider, company, color, logo, notice.SentUtc);
+            var dto = new NoticeDto(notice.Id, notice.Title, notice.Text, notice.Timeout, notice.Reply && rule.AppliesTo(agent), accounts, rule.ShowName ? notice.Author : rule.Provider, company, color, logo, notice.SentUtc, notice.Urgent);
             // Das Fenster gehört zu Bastion Connect. Fehlt es, holt der Agent es gleich und zeigt die Nachricht so lange noch nicht.
             if (AgentPackageCatalog.RidOf(agent) is { } rid && tools.Offer(AgentToolCatalog.Connect, rid) is { } offer) await hub.Clients.Group(AgentHub.GroupFor(agentId)).OfferTools([offer]);
             result = await actions.RunAsync(agentId, AgentActions.Notice, new Dictionary<string, string> { ["notice"] = JsonSerializer.Serialize(dto, JsonSerializerOptions.Web) }, user, CancellationToken.None);

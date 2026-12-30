@@ -9,7 +9,10 @@ namespace Bastion.Agent.Services;
 /// Öffentlicher Update-Schlüssel des Servers (Base64), beim ersten Verbinden gemerkt. Danach werden nur
 /// Updates angenommen, die mit genau diesem Schlüssel signiert sind.
 /// </param>
-public sealed record AgentState(Guid AgentId, string AgentSecret, string ServerUrl, string? UpdatePublicKey = null);
+/// <param name="ServerUrl">Adresse, über die der Agent zuletzt verbunden war.</param>
+/// <param name="Addresses">Adressen des Servers, die Hauptadresse zuerst (ab 0.107.0), siehe <see cref="AddressBook"/>.</param>
+/// <param name="ServerCertificate">Fingerabdruck des Zertifikats, das der Server zuletzt nachgewiesen hat (ab 0.108.0), siehe <see cref="ServerCertificateValidator"/>.</param>
+public sealed record AgentState(Guid AgentId, string AgentSecret, string ServerUrl, string? UpdatePublicKey = null, IReadOnlyList<string>? Addresses = null, string? ServerCertificate = null);
 
 /// <summary>Liest und schreibt state.json im Datenverzeichnis. Die Datei ist nur für SYSTEM/root lesbar.</summary>
 public sealed class AgentStateStore(IOptions<AgentOptions> options, ILogger<AgentStateStore> logger)

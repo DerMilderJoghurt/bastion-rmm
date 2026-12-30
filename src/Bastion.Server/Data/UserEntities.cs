@@ -105,6 +105,48 @@ public sealed class UserEntity
     public string Label => DisplayName.Length > 0 ? DisplayName : Username;
 }
 
+/// <summary>Offener Link aus „Kennwort vergessen“ (ab 0.113.0). Vom Link selbst steht hier nur die Prüfsumme.</summary>
+public sealed class PasswordResetEntity
+{
+    public Guid Id { get; set; }
+    public Guid UserId { get; set; }
+    public byte[] TokenHash { get; set; } = [];
+    public DateTimeOffset CreatedUtc { get; set; }
+    public DateTimeOffset ExpiresUtc { get; set; }
+    public string Ip { get; set; } = "";
+}
+
+/// <summary>Anbieter für Single Sign-on (ab 0.113.0), siehe SignIn.ProviderConfig.</summary>
+public sealed class LoginProviderEntity
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = "";
+    /// <summary>oidc, github, saml oder ldap</summary>
+    public string Kind { get; set; } = "";
+    public string Template { get; set; } = "";
+    public bool Enabled { get; set; }
+    public int Order { get; set; }
+    public string ConfigJson { get; set; } = "{}";
+    public DateTimeOffset CreatedUtc { get; set; }
+    /// <summary>Zuletzt hat sich hierüber jemand mit Vollzugriff angemeldet. Leer nach jeder Änderung an der Verbindung.</summary>
+    public DateTimeOffset? ProvedUtc { get; set; }
+}
+
+/// <summary>Verbindet ein Konto beim Anbieter mit einem Benutzer.</summary>
+public sealed class LoginLinkEntity
+{
+    public Guid Id { get; set; }
+    public Guid ProviderId { get; set; }
+    public Guid UserId { get; set; }
+    public string Subject { get; set; } = "";
+    /// <summary>Wie das Konto beim Anbieter heißt, nur zur Anzeige.</summary>
+    public string Name { get; set; } = "";
+    /// <summary>Der Anbieter hat das Konto angelegt und bestimmt seine Rolle.</summary>
+    public bool Managed { get; set; }
+    public DateTimeOffset CreatedUtc { get; set; }
+    public DateTimeOffset? LastUsedUtc { get; set; }
+}
+
 /// <summary>Rolle mit Rechten (ab 0.46.0, vorher Gruppe).</summary>
 public sealed class RoleEntity
 {
@@ -210,6 +252,28 @@ public sealed class AuditEntity
     /// <summary>Vorher und nachher je Angabe (ab 0.70.3), siehe <see cref="Users.AuditChanges"/>.</summary>
     public string? ChangesJson { get; set; }
     public string Ip { get; set; } = "";
+
+    public const short Waiting = 0, Open = 1, Closed = 2;
+    /// <summary>Schon in der Kette (ab 0.113.0)? <see cref="Open"/> = der Eintrag ja, das Ergebnis des Auftrags noch nicht. Siehe <see cref="Users.AuditChain"/>.</summary>
+    public short Sealed { get; set; }
+}
+
+/// <summary>Kette der Prüfsummen über den Activity Feed (ab 0.113.0), siehe <see cref="Users.AuditChain"/>.</summary>
+public sealed class AuditChainEntity
+{
+    public const short Entry = 1, Result = 2;
+
+    /// <summary>Lückenlos fortlaufend.</summary>
+    public long Seq { get; set; }
+    public long EntryId { get; set; }
+    /// <summary><see cref="Entry"/> oder <see cref="Result"/>, das nachgetragene Ergebnis eines Auftrags.</summary>
+    public short Kind { get; set; }
+    /// <summary>Zeitpunkt des Eintrags, nach ihm richtet sich die Aufbewahrung.</summary>
+    public DateTimeOffset TimeUtc { get; set; }
+    /// <summary>SHA-256 über den Inhalt.</summary>
+    public byte[] Hash { get; set; } = [];
+    /// <summary>HMAC über den Vorgänger und diese Zeile.</summary>
+    public byte[] Mac { get; set; } = [];
 }
 
 /// <summary>Wie lange jemand mit einem Werkzeug an einem Gerät war (ab 0.70.3, Activity Feed → „Zeiten“). Überlebt Gerät, Kunde und Benutzer.</summary>

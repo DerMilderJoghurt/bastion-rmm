@@ -1,0 +1,34 @@
+@page "/login/reset"
+@model LoginResetModel
+@using Bastion.Server.Users
+@{
+    ViewData["Title"] = "Neues Passwort";
+}
+<form method="post" class="login" data-login-reset>
+    <div class="login-brand">
+        <partial name="_BrandLogo" model="32" />
+        <strong>@Brand.Name</strong>
+    </div>
+    <h1>Neues Passwort</h1>
+    @if (Model.Gone)
+    {
+        <p class="error">Dieser Link gilt nicht mehr. Fordere einen neuen an.</p>
+        <a class="button" href="/login/forgot">Neuen Link anfordern</a>
+    }
+    else
+    {
+        @if (Model.Error is not null) { <p class="error">@Model.Error</p> }
+        <input type="hidden" name="token" value="@Model.Token" />
+        <label>Neues Passwort <input name="password" type="password" autocomplete="new-password" minlength="@PasswordPolicy.Current.MinLength" required autofocus /></label>
+        <label>Passwort wiederholen <input name="password2" type="password" autocomplete="new-password" required /></label>
+        <p class="muted fine">@(PasswordPolicy.Current.Text). Alle offenen Anmeldungen enden danach.</p>
+        <button type="submit">Passwort setzen</button>
+    }
+    <p class="login-forgot"><a href="/login">Zurück zur Anmeldung</a></p>
+</form>
+<script>
+    // Der Schlüssel steht hinter dem # und kommt erst beim Absenden zum Server. Danach verschwindet er aus der Adresse und dem Verlauf.
+    const token = document.querySelector('[data-login-reset] input[name="token"]');
+    if (token && location.hash.length > 1) token.value = location.hash.slice(1);
+    if (location.hash) history.replaceState(null, '', location.pathname);
+</script>

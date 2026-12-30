@@ -1,4 +1,5 @@
 using Bastion.Server.Assignments;
+using Bastion.Server.Library;
 using C = Bastion.Server.Workflows.WorkflowCatalog;
 
 namespace Bastion.Server.Workflows;
@@ -9,6 +10,7 @@ public sealed record WorkflowTemplate(string Key, string Icon, string Name, stri
 /// <summary>Fertige Anfänge für häufige Abläufe. Sie nennen nie einen Job, ein Skript oder ein Feld, das wählt der Benutzer selbst.</summary>
 public static class WorkflowTemplates
 {
+    private const string Repair = "Selbst reparieren";
     private static FilterNode All(params FilterNode[] items) => new() { Op = "and", Items = [.. items] };
     private static FilterNode Is(string field, string value, string cmp = "eq") => new() { Field = field, Cmp = cmp, Value = value };
     private static WorkflowTrigger When(string kind, params (string Key, string Value)[] with) => new() { Id = "t-" + kind, Kind = kind, With = with.ToDictionary(w => w.Key, w => w.Value) };
@@ -22,6 +24,10 @@ public static class WorkflowTemplates
     }
     private static WorkflowStep Named(WorkflowStep s, string name) { s.Save = name; return s; }
     private static WorkflowStep Quiet(WorkflowStep s) { s.When = WorkflowStep.Strict; return s; }
+    /// <summary>Schritt aus einer fertigen Aktion.</summary>
+    private static WorkflowStep Ready(string block, params (string Key, string Value)[] values)
+        => Do(C.Do + block, ("values", ScriptIndex.Write(values.ToDictionary(v => v.Key, v => new ScriptValue(ScriptValue.Fixed, v.Value)))));
+    private static WorkflowStep Ask(string facts) => Named(Do(C.Ai, ("ask", C.StepOf(C.Ai)!.Fields.First(f => f.Key == "ask").Usual), ("facts", facts)), "ki");
     private static string Every(int minutes) => new WorkflowSchedule("every", minutes).Json();
     private static string Morning => new WorkflowSchedule("times", Times: ["07:00"]).Json();
 
@@ -44,12 +50,35 @@ public static class WorkflowTemplates
             Questions = [new() { Key = "grund", Label = "Grund", Type = WorkflowQuestion.Choice, Choices = ["Defekt", "Ersetzt", "Verkauft", "Mitarbeiter ausgeschieden"] }],
             Then = [Do(C.Note, ("title", "Ausgemustert am {Datum}: {Eingabe.grund}")), Do(C.Remove, ("uninstall", "true")), Tell("PC ausgemustert", "{Gerät} bei {Kunde} ist entfernt. Grund: {Eingabe.grund}")],
         }),
-        new("disk", "field", "Platte voll", "Startet bei wenig Speicherplatz ein Skript zum Aufräumen, prüft danach noch einmal und meldet sich nur, wenn es nicht gereicht hat.", "Wähle das Skript zum Aufräumen.", 20, ["Alarme"], new()
+        new("disk", "field", "Platte voll", "Räumt bei wenig Speicherplatz auf, prüft danach noch einmal und meldet sich nur, wenn es nicht gereicht hat.", "Bestätige den Schritt „Aufräumen“.", 20, [Repair, "Alarme"], new()
         {
             Triggers = [When(C.Alarm, ("level", "any"), ("name", "Speicher"))], PauseMinutes = 1440,
-            Then = [Named(Do(C.Script), "putz"), Do("scan", ("what", "checks")), Do(C.Wait, ("minutes", "15"), ("again", "false")), Tell("Platte immer noch voll", "{Gerät} bei {Kunde}: {Meldung}. Das Aufräumen hat ergeben: {Ergebnis.putz}")],
+            Then = [Named(Ready("cleanup"), "putz"), Do("scan", ("what", "checks")), Do(C.Wait, ("minutes", "15"), ("again", "false")), Tell("Platte immer noch voll", "{Gerät} bei {Kunde}: {Meldung}. Das Aufräumen hat ergeben: {Ergebnis.putz.meldung}")],
         }),
-        new("service", "gear", "Dienst steht", "Startet den Dienst neu. Beim dritten Mal am selben Tag gibt es stattdessen eine Meldung.", "Trage den Namen des Dienstes ein und bestätige den Schritt.", 10, ["Alarme"], new()
+        new("fix-updates", "again", "Updates scheitern", "Setzt Windows Update zurück, repariert Windows und versucht die Updates danach noch einmal. Klappt es wieder nicht, kommt eine Meldung.", "Bestätige den Schritt „Updates installieren“.", 30, [Repair, "Updates"], new()
+        {
+            Triggers = [When(C.UpdateFail)], If = All(Is("os", "Windows", "contains")), PauseMinutes = 4320,
+            Then = [Named(Ready("repair", ("updateDienst", "true")), "reparatur"), Again()],
+        }),
+        new("fix-services", "gear", "Wichtige Dienste laufen lassen", "Sieht stündlich nach, ob deine Dienste laufen, und startet, was steht.", "Trage die Dienste ein, wähle die Geräte und bestätige den Schritt.", 5, [Repair], new()
+        {
+            Triggers = [When(C.Schedule, ("plan", Every(60)), ("for", "devices"))], If = All(Is("class", "Server")), PauseMinutes = 0, MaxDevices = 500, Then = [Ready("services")],
+        }),
+        new("isolate", "shield", "Verdächtiges Gerät isolieren", "Kommen eine Meldung des Virenscanners und ein neuer Administrator am selben Gerät zusammen, fragt er nach und trennt es dann vom Netz. Bastion bleibt erreichbar.", "Trage ein, wie der Alarm deines Virenscanners heißt, und bestätige den Schritt „Gerät isolieren“.", 30, ["Sicherheit"], new()
+        {
+            Triggers = [When(C.Alarm, ("level", "any"), ("name", "Defender")), When(C.Admin)], Together = 60, PauseMinutes = 240, MaxDevices = 3,
+            Then = [Do(C.Approve, ("text", "{Gerät} bei {Kunde} vom Netz trennen? {Meldung}"), ("hours", "4")), Ready("isolate", ("minuten", "240")), Tell("Gerät isoliert", "{Gerät} bei {Kunde} ist vom Netz getrennt. Es endet nach vier Stunden von selbst.")],
+        }),
+        new("explain", "bell", "Alarm erklären lassen", "Die KI fasst einen kritischen Alarm zusammen und schlägt eine Lösung vor. Sie führt nichts aus.", "Richte zuerst den KI-Chat ein.", 10, ["Alarme"], new()
+        {
+            Triggers = [When(C.Alarm, ("level", "critical"))], PauseMinutes = 60, OnError = WorkflowStep.Continue,
+            Then = [Ask("{Gerät} ({Betriebssystem}): {Auslöser}\n{Meldung}"), Tell("Alarm mit Vorschlag", "{Gerät} bei {Kunde}: {Meldung}\n\n{Ergebnis.ki}")],
+        }),
+        new("mail", "bell", "E-Mail wird zur Meldung", "Bekommt Bastion eine E-Mail von einem bekannten Absender, landet sie als Meldung beim Team.", "Trage die Absender ein.", 5, ["E-Mail"], new()
+        {
+            Triggers = [When(C.Mail, ("device", "false"))], PauseMinutes = 0, Then = [Tell("{Mail.Betreff}", "Von {Mail.Von}: {Mail.Text}")],
+        }),
+        new("service", "gear", "Dienst steht", "Startet den Dienst neu. Beim dritten Mal am selben Tag gibt es stattdessen eine Meldung.", "Trage den Namen des Dienstes ein und bestätige den Schritt.", 10, [Repair, "Alarme"], new()
         {
             Triggers = [When(C.Alarm, ("level", "any"), ("name", "Dienst"))], PauseMinutes = 5,
             Then = [If("{Lauf.HeuteAmGerät}", "lt", "3", [Do("service", ("op", "restart"))], [Tell("Dienst steht schon wieder", "{Gerät} bei {Kunde}: zum {Lauf.HeuteAmGerät}. Mal heute. {Meldung}")])],
@@ -125,6 +154,13 @@ public static class WorkflowTemplates
         var each = Do(C.Each, ("max", "100"), ("wave", "5"), ("stop", "true"));
         (each.If, each.Then) = (All(Is("class", "Workstation")), [Do("updates", ("what", "critical"))]);
         return new() { Triggers = [When(C.Schedule, ("plan", new WorkflowSchedule("times", Times: ["12:00"], Days: 31).Json()), ("for", "none")), When(C.Hand)], PauseMinutes = 0, Then = [each, Tell("Kritische Lücken", "Alle Wellen sind durch.")] };
+    }
+
+    private static WorkflowStep Again()
+    {
+        var updates = Do("updates", ("what", "system"));
+        (updates.OnError, updates.Failed) = (WorkflowStep.Other, [Tell("Updates scheitern weiter", "{Gerät} bei {Kunde}: {Fehler}. Die Reparatur hat ergeben: {Ergebnis.reparatur.meldung}")]);
+        return updates;
     }
 
     private static WorkflowStep Retry()

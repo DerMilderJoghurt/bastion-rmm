@@ -98,16 +98,16 @@
         let width = 0;
         new ResizeObserver(() => { if (rows.offsetWidth !== width) { width = rows.offsetWidth; clamp(); } }).observe(box);
         if (mode) mode.replaceChildren(...Modes.map(([key, name]) => new Option(name, key)));
-        input?.addEventListener('keydown', e => {
-            if (e.key !== 'Enter' && e.key !== ',') return;
-            e.preventDefault();
-            const added = input.value.split(/[,;]/).map(t => t.trim()).filter(Boolean), how = mode.value;
+        function add(text) {
+            const added = text.split(/[,;]/).map(t => t.trim()).filter(Boolean), how = mode.value;
             if (!added.length) return;
             // Das nächste Tag gilt wieder nur hier, vererbt wird nie aus Versehen.
             input.value = ''; mode.value = 'here';
             // Gibt es das Tag schon, bleibt seine Stufe, außer man wählt ausdrücklich eine andere.
             save(d => added.reduce((x, t) => how === 'here' && (has(x.tags, t) || has(x.inherited, t)) ? x : withMode(x, t, how), d), `„${added.join('“, „')}“ hinzugefügt${how === 'here' ? '' : how === 'both' ? ' und vererbt' : ', wird nur vererbt'}.`);
-        });
+        }
+        if (input) window.bastionTags.suggest(input, { extra: opts.known, taken: () => [...data.tags, ...data.inherited], pick: add });
+        input?.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(input.value); } });
         render();
         return { set(next) { data = next; close(); render(); } };
     };

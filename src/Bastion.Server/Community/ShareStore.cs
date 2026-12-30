@@ -44,7 +44,7 @@ public sealed partial class ShareStore(BastionDbContext db, UserAccess userAcces
     private static readonly Dictionary<string, string> Views = new() { ["device"] = "Geräteliste", ["alarm"] = "Alarme", ["package"] = "Check-Pakete", ["infra"] = "Inventar", ["columns"] = "Spalten der Geräteliste" };
     private const string Columns = "columns", LocalKey = "$local";
     /// <summary>Quellen, die jedes Bastion hat. Eigene Pakete und Quellen aus Erweiterungen gehen nicht hinaus.</summary>
-    private static readonly Dictionary<string, string> Sources = new() { ["winget"] = "windows", ["brew"] = "macos", ["apt"] = "linux", ["dnf"] = "linux" };
+    private static readonly Dictionary<string, string> Sources = new() { ["winget"] = "windows", ["brew"] = "macos", ["apt"] = "linux", ["dnf"] = "linux", ["flatpak"] = "linux", ["snap"] = "linux" };
 
     private string By => userAccess.UserName;
     private static JsonObject Json(object value) => JsonSerializer.SerializeToNode(value, ShareEntry.Json)!.AsObject();
@@ -114,7 +114,7 @@ public sealed partial class ShareStore(BastionDbContext db, UserAccess userAcces
             needs.Add((to, value));
             return name;
         }
-        ShareDraft Done(string name, string about, string vendor, IEnumerable<string> systems, JsonObject content) => new(name, about, vendor, [.. systems.Where(ShareKinds.Systems.ContainsKey).Distinct()], content, [.. gone.Distinct()], [.. needs.Distinct()]);
+        ShareDraft Done(string name, string about, string vendor, IEnumerable<string> systems, JsonObject content) => new(name, about, vendor, ShareKinds.CleanSystems(systems), content, [.. gone.Distinct()], [.. needs.Distinct()]);
         ShareException Gone() => new("Diesen Eintrag gibt es hier nicht mehr.");
         switch (kind)
         {
@@ -125,7 +125,7 @@ public sealed partial class ShareStore(BastionDbContext db, UserAccess userAcces
                 if (d.Inputs.Any(i => i.Type == ScriptTypes.Password && i.Default.Length > 0)) gone.Add("Vorgaben von Kennwörtern");
                 if (d.Inputs.Any(i => i.Field.Length > 0) || d.Outputs.Any(o => o.Field.Length > 0)) gone.Add("Verbindungen zu eigenen Feldern");
                 if (d.Heal != new ScriptHeal()) gone.Add("Selbstheilung");
-                return Done(s.Name, s.Description, "", d.Platforms, Json(new { key = s.Key, category = s.Category?.Name ?? "", author = s.Author, license = s.License, checks = s.ForChecks, jobs = s.ForJobs, definition = ScriptLibrary.Strip(d) }));
+                return Done(s.Name, s.Description, "", d.Platforms, Json(new { key = s.Key, category = s.Category?.Name ?? "", author = s.Author, license = s.License, checks = s.ForChecks, jobs = s.ForJobs, workflows = s.ForWorkflows, definition = ScriptLibrary.Strip(d) }));
             }
             case ShareKinds.Workflow:
             {
@@ -148,9 +148,18 @@ public sealed partial class ShareStore(BastionDbContext db, UserAccess userAcces
                     options["script"] = Ref(ShareKinds.Script, script.ToString());
                     if (o.Values is { Count: > 0 } values) options["values"] = JsonNode.Parse(WorkflowTransfer.Values(ScriptIndex.Write(values), true, gone));
                 }
+                if (o is { Block: { } block, Values: { Count: > 0 } given } && Blocks.BlockCatalog.Find(block)?.Script.Definition is { } made)
+                {
+                    // Schalter, Auswahl und Zahlen verraten nichts. Freie Texte, Kennwörter und hochgeladene Dateien bleiben hier.
+                    bool Plain(string key) => made.Inputs.FirstOrDefault(i => i.Name.Equals(key, StringComparison.OrdinalIgnoreCase)) is { } i && i.Type is ScriptTypes.Bool or ScriptTypes.Choice or ScriptTypes.Number;
+                    foreach (var (key, _) in given.Where(v => !Plain(v.Key) && v.Value.Value.Length > 0)) gone.Add($"Eingabe „{made.Inputs.FirstOrDefault(i => i.Name == key)?.Label ?? key}“");
+                    options["values"] = JsonNode.Parse(ScriptIndex.Write(given.Where(v => Plain(v.Key)).ToDictionary(v => v.Key, v => v.Value)));
+                }
+                if (o.Source == SoftwareSets.Key) throw new ShareException("Softwarepakete gibt es nur auf diesem Server. Nimm im Job einzelne Programme, dann kannst du ihn teilen.");
+                if (o.Source == OwnPackaging.Manager) throw new ShareException("Eigene Pakete gibt es nur auf diesem Server. Einen Job damit kannst du nicht teilen.");
                 if (o.Macs is { Count: > 0 }) { gone.Add("MAC-Adressen"); options.Remove("macs"); }
                 if (j.Rules.Count + j.Devices.Count > 0) gone.Add("Zuweisungen und Geräte");
-                return Done(j.Name, j.Description, "", o.ScriptOs ?? [], Json(new { kind = j.Kind, options, plan = form.Plan, alarm = form.Alarm, retry = form.Retry }));
+                return Done(j.Name, j.Description, "", o.ScriptOs ?? [], Json(new { kind = j.Kind, options, plan = form.Plan, alarm = form.Alarm, warnAlarm = form.WarnAlarm, retry = form.Retry, holidays = form.Holidays, secure = form.Secure, waves = form.Waves is { } w ? w with { Devices = [] } : null }));
             }
             case ShareKinds.CheckPackage:
             {
@@ -232,6 +241,8 @@ public sealed partial class ShareStore(BastionDbContext db, UserAccess userAcces
             {
                 var c = await db.PackageConfigs.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw Gone();
                 if (!Sources.TryGetValue(c.Source, out var system)) throw new ShareException("Eigene Pakete und Pakete aus Erweiterungen lassen sich nicht teilen.");
+                // Was aus Softwarepaketen kommt, geht als einzelne Programme mit.
+                c.FromSets = packages.Book.Configs.FirstOrDefault(x => x.Id == c.Id)?.FromSets ?? [];
                 var list = PackageRules.Packages(c);
                 if (list.Any(p => p.Parameters is { Length: > 0 })) gone.Add("Parameter der Programme");
                 if (c.Rules.Count > 0) gone.Add("Zuweisungen");

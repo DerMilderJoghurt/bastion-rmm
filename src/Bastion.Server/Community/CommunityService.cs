@@ -115,15 +115,21 @@ public sealed partial class CommunityService(BastionDbContext db, ShareStore sto
     private async Task LoadAsync(CommunitySourceEntity s, CancellationToken ct)
     {
         var token = TokenOf(s);
-        var branch = s.Branch;
-        if (branch.Length == 0) branch = (await JsonAsync($"/repos/{s.Repository}", token, ct)).GetProperty("default_branch").GetString()!;
+        // HEAD ist der Hauptzweig. Eine Anfrage je Liste, denn ohne Token zählt GitHub mit.
+        var branch = s.Branch.Length == 0 ? "HEAD" : s.Branch;
         var sha = (await JsonAsync($"/repos/{s.Repository}/commits/{Uri.EscapeDataString(branch)}", token, ct)).GetProperty("sha").GetString()!;
         if (sha.Length is < 40 or > 64 || !sha.All(char.IsAsciiHexDigit)) throw new JsonException();
-        if (sha == s.Commit) return;
+        if (sha == s.Commit && (!s.Main || await db.Settings.AnyAsync(x => x.Key == CommunityCategories.Key, ct))) return;
         if (s.Main)
         {
             var entries = CommunityLists.Items(await TextAsync(s, sha, "index.json", token, ct) ?? "[]");
             var wishes = CommunityLists.Wishes(await TextAsync(s, sha, "wishes.json", token, ct) ?? "[]");
+            var notice = await db.Settings.FirstOrDefaultAsync(x => x.Key == CommunityNotice.Key, ct);
+            if (notice is null) db.Settings.Add(notice = new() { Key = CommunityNotice.Key });
+            notice.Value = JsonSerializer.Serialize(CommunityNotice.Read(await TextAsync(s, sha, "notice.json", token, ct)), JsonSerializerOptions.Web);
+            var sorts = await db.Settings.FirstOrDefaultAsync(x => x.Key == CommunityCategories.Key, ct);
+            if (sorts is null) db.Settings.Add(sorts = new() { Key = CommunityCategories.Key });
+            sorts.Value = CommunityCategories.Read(await TextAsync(s, sha, "categories.json", token, ct)).Write();
             (s.EntriesJson, s.WishesJson, s.Commit) = (CommunityLists.Write(entries), CommunityLists.Write(wishes), sha);
             return;
         }
@@ -146,7 +152,7 @@ public sealed partial class CommunityService(BastionDbContext db, ShareStore sto
             try
             {
                 var e = ShareEntry.Parse(text);
-                list.Add(new(f.Path, e.Id, e.Kind, e.Name, e.Description, e.Vendor, e.Systems, e.Tags, "", 0, e.Version, ShareEntry.HashOf(text), e.Bastion, e.News, 0, null, time.GetUtcNow(), 0, [], [], [.. e.Parts.Select(p => p.Kind)], Sent: f.Blob));
+                list.Add(new(f.Path, e.Id, e.Kind, e.Name, e.Description, e.Vendor, e.Systems, e.Tags, "", 0, e.Version, ShareEntry.HashOf(text), e.Bastion, e.News, 0, null, time.GetUtcNow(), 0, [], [], [.. e.Parts.Select(p => p.Kind)], Sent: f.Blob, Category: e.Category ?? ""));
             }
             catch (ShareException) { }
         });
@@ -222,7 +228,8 @@ public sealed partial class CommunityService(BastionDbContext db, ShareStore sto
         if (hash != (wanted?.Hash ?? item.Hash)) throw new ShareException("Der Inhalt passt nicht zum Verzeichnis. Hol die Liste neu und versuche es noch einmal.");
         var entry = ShareEntry.Parse(text);
         if (entry.Id != item.Id || entry.Kind != item.Kind) throw new ShareException("Der Inhalt passt nicht zum Verzeichnis. Hol die Liste neu und versuche es noch einmal.");
-        return (entry with { Version = wanted?.Number ?? item.Version }, item, s, hash);
+        // Kategorie und eigene Systeme stehen nur im Verzeichnis, dort lassen sie sich umbenennen.
+        return (entry with { Version = wanted?.Number ?? item.Version, Systems = item.Systems, Category = item.Category.Length > 0 ? item.Category : entry.Category }, item, s, hash);
     }
 
     // ---------- Übernehmen ----------
@@ -269,6 +276,7 @@ public sealed partial class CommunityService(BastionDbContext db, ShareStore sto
             {
                 // Manches gibt es nur einmal, zum Beispiel die Kategorien im Netzwerkscan. Dann ist der Stand davor deiner.
                 var before = fresh ? await SingleAsync(e.Kind, e.Content, ct) : await store.RawAsync(main.Kind, main.Local, ct);
+                if (e.Kind == ShareKinds.Script && e.Category is not null) e.Content["category"] = e.Category;
                 (main.Local, main.Name) = await store.InAsync(e.Kind, fresh ? null : main.Local, e.Name, e.Description, e.Content, origin, names, notes, ct);
                 if (before is not null) main.BeforeJson = before.ToJsonString();
                 main.Mark = ShareStore.MarkOf(await store.RawAsync(e.Kind, main.Local, ct));
@@ -374,7 +382,7 @@ public sealed class CommunityWatch(IServiceScopeFactory scopes, CommunitySetting
         try
         {
             await Task.Delay(TimeSpan.FromMinutes(3), time, stoppingToken);
-            using var timer = new PeriodicTimer(TimeSpan.FromMinutes(15), time);
+            using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1), time);
             do await RunAsync(stoppingToken); while (await timer.WaitForNextTickAsync(stoppingToken));
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
@@ -382,19 +390,23 @@ public sealed class CommunityWatch(IServiceScopeFactory scopes, CommunitySetting
 
     internal async Task RunAsync(CancellationToken ct)
     {
-        if (settings.Hours == 0) return;
+        if (settings.Minutes == 0) return;
         try
         {
-            var limit = time.GetUtcNow().AddHours(-settings.Hours);
             List<Guid> due;
             await using (var scope = scopes.CreateAsyncScope())
-                due = await scope.ServiceProvider.GetRequiredService<BastionDbContext>().CommunitySources.Where(s => s.CheckedUtc == null || s.CheckedUtc < limit).Select(s => s.Id).ToListAsync(ct);
+            {
+                var all = await scope.ServiceProvider.GetRequiredService<BastionDbContext>().CommunitySources.Select(s => new { s.Id, s.CheckedUtc, Free = s.Token == null }).ToListAsync(ct);
+                var limit = time.GetUtcNow() - CommunitySettings.Pace(settings.Minutes, all.Count(s => s.Free));
+                due = [.. all.Where(s => s.CheckedUtc is null || s.CheckedUtc <= limit).Select(s => s.Id)];
+            }
             foreach (var id in due)
             {
                 await using var scope = scopes.CreateAsyncScope();
                 try { await scope.ServiceProvider.GetRequiredService<CommunityService>().RefreshAsync(id, ct); }
                 catch (ShareException e) { logger.LogInformation("Community: {Message}", e.Message); }
             }
+            await using (var scope = scopes.CreateAsyncScope()) await scope.ServiceProvider.GetRequiredService<CommunityService>().WatchTalksAsync(ct);
         }
         catch (Exception e) when (e is not OperationCanceledException) { logger.LogWarning(e, "Community nicht abgefragt"); }
     }

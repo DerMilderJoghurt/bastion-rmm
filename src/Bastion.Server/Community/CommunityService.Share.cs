@@ -29,6 +29,9 @@ public sealed partial class CommunityService
 
     // ---------- Zusammenstellen ----------
 
+    /// <summary>Kategorien aus dem letzten Abruf der Community.</summary>
+    public async Task<CommunityCategories> CategoriesAsync(CancellationToken ct) => CommunityCategories.Read(await db.Settings.AsNoTracking().Where(s => s.Key == CommunityCategories.Key).Select(s => s.Value).FirstOrDefaultAsync(ct));
+
     /// <summary>Baut den Eintrag samt allem, was er braucht. Namen, Adressen und Zugangsdaten bleiben hier.</summary>
     public async Task<ShareView> BuildAsync(string kind, string local, ShareForm form, CancellationToken ct)
     {
@@ -61,24 +64,24 @@ public sealed partial class CommunityService
             removed.AddRange(draft.Removed);
         }
         var entry = new ShareEntry(ShareEntry.FormatName, ShareEntry.SchemaNow, id, kind, ShareEntry.Line(string.IsNullOrWhiteSpace(form.Name) ? name : form.Name, ShareEntry.MaxName), ShareEntry.Block(form.Description ?? description, ShareEntry.MaxDescription),
-            ShareEntry.Line(form.Vendor ?? vendor, 60), [.. (form.Systems ?? systems).Where(ShareKinds.Systems.ContainsKey).Distinct()], ShareEntry.CleanTags(form.Tags), ShareEntry.Block(form.News, ShareEntry.MaxNews), AppInfo.Version.Split('+')[0], content, parts);
+            ShareEntry.Line(form.Vendor ?? vendor, 60), ShareKinds.CleanSystems(form.Systems ?? systems), ShareEntry.CleanTags(form.Tags), ShareEntry.Block(form.News, ShareEntry.MaxNews), AppInfo.Version.Split('+')[0], content, parts);
         if (entry.Name.Length == 0) throw new ShareException("Gib dem Eintrag einen Namen.");
+        var sorts = await CategoriesAsync(ct);
         foreach (var p in parts.Where(p => p.Kind == ShareKinds.Script)) p.Content["category"] = Sort(p.Name, p.Description, [], p.Content, null);
-        var (category, doubt) = ("", "");
-        if (kind == ShareKinds.Script)
-        {
-            content["category"] = category = Sort(entry.Name, entry.Description, entry.Tags, content, form.Category);
-            doubt = CommunityCategories.Doubt(category, entry.Name, entry.Description, entry.Tags, CommunityCategories.TextOf(content));
-        }
+        var category = Sort(entry.Name, entry.Description, entry.Tags, content, form.Category);
+        var doubt = sorts.Doubt(category, entry.Name, entry.Description, entry.Tags, CommunityCategories.TextOf(content));
+        // Im Inhalt eines Skripts stünde sonst der Name aus der eigenen Bibliothek.
+        if (kind == ShareKinds.Script) content.Remove("category");
+        entry = entry with { Category = category.Length > 0 ? category : null };
         if (Encoding.UTF8.GetByteCount(entry.Write()) > ShareEntry.MaxBytes) throw new ShareException("Der Eintrag ist zu groß zum Teilen.");
         return new(entry, [.. removed.Distinct()], ShareCheck.Inspect(entry, [.. names.Private()]), Seen(entry), category, doubt);
 
-        // Ohne Auswahl zählt, wonach das Skript aussieht, danach die Kategorie in der Bibliothek. Deren eigener Name geht nie hinaus.
-        static string Sort(string name, string about, IEnumerable<string> tags, JsonObject content, string? chosen)
+        // Ohne Auswahl zählt, wonach der Eintrag aussieht, bei Skripten danach die Kategorie in der Bibliothek. Deren eigener Name geht nie hinaus.
+        string Sort(string name, string about, IEnumerable<string> tags, JsonObject content, string? chosen)
         {
-            var own = CommunityCategories.Find(content["category"]?.ToString());
-            if (chosen is not null) return CommunityCategories.Find(chosen);
-            return CommunityCategories.Guess(name, about, tags, CommunityCategories.TextOf(content)) is { Length: > 0 } guess ? guess : own;
+            var own = content["definition"] is JsonObject ? sorts.Find(content["category"]?.ToString()) : "";
+            if (chosen is not null) return sorts.Choose(chosen);
+            return sorts.Guess(name, about, tags, CommunityCategories.TextOf(content)) is { Length: > 0 } guess ? guess : own;
         }
 
         async Task<ShareDraft> ReadAsync(string k, string l)
@@ -130,7 +133,6 @@ public sealed partial class CommunityService
         if (await db.CommunityImports.AnyAsync(i => i.Kind == kind && i.Local == local && i.SourceId == main.Id, ct)) throw new ShareException("Das kommt selbst aus der Community. Teilen lässt sich nur, was von dir ist.");
         var view = await BuildAsync(kind, local, form, ct);
         if (view.Seen != seen) throw new ShareException("Der Inhalt hat sich gerade geändert. Sieh ihn dir noch einmal an.");
-        if (kind == ShareKinds.Script && view.Category.Length == 0) throw new ShareException("Wähle eine Kategorie, damit andere das Skript finden.");
         if (view.Hints.Any(h => h.Block)) throw new ShareException("Darin steht noch ein Kennwort oder Schlüssel. Entferne es zuerst.");
         if (view.Hints.Count > 0 && !fine) throw new ShareException("Bestätige zuerst, dass die gefundenen Stellen öffentlich werden dürfen.");
         if (kind == ShareKinds.Bundle && local.Length == 0) local = view.Entry.Id.ToString();
@@ -231,6 +233,19 @@ public sealed partial class CommunityService
         (row.State, row.Note) = (CommunityShareEntity.Withdrawn, null);
         await db.SaveChangesAsync(CancellationToken.None);
         await audit.WriteAsync("community.withdraw", new AuditTarget("community", row.Name), $"Konto {account.Login}, Issue auf GitHub {(gone ? "gelöscht" : "geschlossen")}", ct);
+    }
+
+    /// <summary>Entfernt eigene Einträge nur aus der Liste hier. Veröffentlichtes und was noch geprüft wird, muss zuerst zurückgezogen werden.</summary>
+    public async Task<int> ForgetAsync(IReadOnlyList<Guid> ids, CancellationToken ct)
+    {
+        await NeedAsync(Permissions.CommunityShare, ct);
+        if (demo.Enabled) throw new ShareException(DemoMode.Refused);
+        var rows = await db.CommunityShares.Where(s => ids.Contains(s.Id)).ToListAsync(ct);
+        if (rows.Find(r => r.State is not (CommunityShareEntity.Withdrawn or CommunityShareEntity.Refused)) is { } live) throw new ShareException($"„{live.Name}“ steht noch in der Community oder wird geprüft. Zieh den Eintrag zuerst zurück.");
+        db.CommunityShares.RemoveRange(rows);
+        await db.SaveChangesAsync(ct);
+        foreach (var row in rows) await audit.WriteAsync("community.forget", new AuditTarget("community", row.Name), "Nur aus der Liste „Von hier geteilt“", ct);
+        return rows.Count;
     }
 
     /// <summary>Gleicht ab, was aus den eigenen Einträgen geworden ist: angenommen, abgelehnt oder entfernt.</summary>

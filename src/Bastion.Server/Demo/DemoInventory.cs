@@ -7,7 +7,7 @@ namespace Bastion.Server.Demo;
 internal static class DemoInventory
 {
     /// <summary>Die Demo zeigt Geräte mit der Agent-Version, die zu diesem Server gehört. Nur dann ist alles freigeschaltet.</summary>
-    public const string AgentVersion = "0.106.0";
+    public const string AgentVersion = "0.108.0";
     internal const long MB = 1L << 20, GB = 1L << 30;
 
     private sealed record Release(string Version, string Build, string? Kb);
@@ -158,7 +158,7 @@ internal static class DemoInventory
         }
         else foreach (var p in Packages)
             if (software.FirstOrDefault(s => s.Name == p.Name) is { } s && m is { Behind: > 0, Os: "ubuntu" } && p.Old != p.Version) available.Add(new(p.Name, p.Name, null, "Sicherheit", null, null, "available", now.AddDays(-4), p.Name == "systemd", "apt", s.Version, p.Version));
-        return new(now.AddMinutes(-40 - m.Index), m.Windows ? "Windows Update" : m.Mac ? "macOS" : "apt", available, history, null, 0, null, null, m is { Behind: 2 } || m.Index % 9 == 5, true, apps, m.Windows ? ["winget"] : m.Mac ? ["brew", "cask"] : ["apt"], [], Optional: optional, Extras: extras,
+        return new(now.AddMinutes(-40 - m.Index), m.Windows ? "Windows Update" : m.Mac ? "macOS" : "apt", available, history, null, 0, null, null, m is { Behind: 2 } || m.Index % 9 == 5, true, apps, m.Windows ? ["winget"] : m.Mac ? ["brew", "cask"] : m.Os == "ubuntu" ? ["apt", "snap", "flatpak"] : ["apt"], [], Optional: optional, Extras: extras,
             Compared: m.Mac ? software.Select(s => s.Id).ToList() : null, Failures: Busy.Contains(m.Name) ? [new("winget:7zip.7zip", Newest("7zip.7zip").Title, "winget", Newest("7zip.7zip").Version, now.AddHours(-26), "Es lief gerade eine andere Installation.", null, true)] : null, Categories: m.Windows ? Categories : null);
     }
 
@@ -296,6 +296,7 @@ internal static class DemoInventory
     internal static List<AppVersionDto> Search(string manager, string q)
         => manager == "winget" ? [.. Found.Where(a => (a.Name + a.Id).Contains(q, StringComparison.OrdinalIgnoreCase))]
             : manager is "brew" or "cask" ? [.. Brew.Where(b => b.Cask == (manager == "cask") && b.Id.Contains(q, StringComparison.OrdinalIgnoreCase)).Select(b => new AppVersionDto(b.Id, b.Id, "", null, manager))]
+            : manager is "flatpak" or "snap" ? [.. DemoPackages.Store(manager, q)]
             : [.. Packages.Where(p => p.Name.Contains(q, StringComparison.OrdinalIgnoreCase)).Select(p => new AppVersionDto(p.Name, p.Name, p.Version, null, manager, Description: p.Text))];
 
     internal static string[] Versions(string id) => Apps.FirstOrDefault(a => a.Winget == id) is { } app ? [.. app.Versions.Distinct()] : Packages.FirstOrDefault(p => p.Name == id) is { Name: not null } package ? [package.Version, package.Old] : [];

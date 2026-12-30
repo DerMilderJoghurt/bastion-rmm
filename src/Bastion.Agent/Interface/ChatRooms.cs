@@ -461,7 +461,7 @@ public sealed class ChatRooms(OwnComputer ownComputer, ILogger<ChatRooms> logger
     public bool Waiting(string account) { lock (_gate) return _config is { Enabled: true } && _rooms.TryGetValue(Key(account), out var room) && Wanted(room); }
     public bool AnyWaiting { get { lock (_gate) return _config is { Enabled: true } && _rooms.Values.Any(Wanted); } }
 
-    public bool NeedsNotice(uint session, string account) { lock (_gate) return Waiting(account) && !Recent(_active, session) && !Recent(_notices, session); }
+    public bool NeedsNotice(uint session, string account) { lock (_gate) return QuietTimes.Until(account) is null && Waiting(account) && !Recent(_active, session) && !Recent(_notices, session); }
     public bool NeedsLockNotice(uint session, string account) { lock (_gate) return Waiting(account) && !Recent(_locks, session); }
 
     /// <summary>Meldung auf dem Sperrbildschirm. Sie zeigt nur, dass es etwas gibt, darum bekommt sie auch nicht mehr.</summary>

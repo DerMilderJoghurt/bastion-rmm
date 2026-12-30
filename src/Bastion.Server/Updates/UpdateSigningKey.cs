@@ -76,6 +76,13 @@ public sealed class UpdateSigningKey
         return Convert.ToBase64String(Ed25519.Sign(key, UpdateSignature.OwnPackagePayload(order)));
     }
 
+    /// <summary>Nachweis für ein neues Zertifikat, siehe <see cref="ServerCertificateProof"/>.</summary>
+    public string SignCertificate(string nonce, string thumbprint)
+    {
+        var key = _privateKey ?? throw new InvalidOperationException("Update-Schlüssel ist nicht geladen.");
+        return Convert.ToBase64String(Ed25519.Sign(key, ServerCertificateProof.Payload(nonce, thumbprint)));
+    }
+
     public string SignTool(string name, string runtimeIdentifier, string version, string sha256)
     {
         var key = _privateKey ?? throw new InvalidOperationException("Update-Schlüssel ist nicht geladen.");

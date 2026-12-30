@@ -76,7 +76,7 @@ public sealed partial class IndexModel
                 var own = mine.Find(m => f.Meta is { } meta && m.Key == meta.Key) ?? mine.Find(m => m.SourceId == s.Id && m.Path == f.Path);
                 return new
                 {
-                    path = f.Path, f.Size, title = Say(f.Meta?.Name ?? ScriptReader.NameOf(f.Path)), description = Say(f.Meta?.Description ?? ""), author = Say(f.Meta?.Author ?? ""), category = f.Meta?.Category, checks = f.Meta?.Checks, jobs = f.Meta?.Jobs, os = f.Meta?.Os,
+                    path = f.Path, f.Size, title = Say(f.Meta?.Name ?? ScriptReader.NameOf(f.Path)), description = Say(f.Meta?.Description ?? ""), author = Say(f.Meta?.Author ?? ""), category = f.Meta?.Category, checks = f.Meta?.Checks, jobs = f.Meta?.Jobs, workflows = f.Meta?.Workflows ?? f.Meta?.Jobs, os = f.Meta?.Os,
                     language = f.Meta?.Language is { Length: > 0 } l ? l : ScriptReader.Extensions.GetValueOrDefault(Path.GetExtension(f.Path)) switch { ScriptShells.Bash => "Bash", ScriptShells.Cmd => "CMD", ScriptShells.PowerShell => "PowerShell", _ => "" },
                     created = f.Meta?.Created, changed = f.Meta?.Changed, known = own?.Id, newer = own is not null && own.ReleasedId is not null && own.ReleasedId != own.CurrentId,
                 };
@@ -94,7 +94,7 @@ public sealed partial class IndexModel
             var known = await db.Scripts.AsNoTracking().Where(x => read.Meta != null && x.Key == read.Meta.Key || x.SourceId == s.Id && x.Path == file.Path).Select(x => (Guid?)x.Id).FirstOrDefaultAsync(ct);
             return new JsonResult(new
             {
-                ok = true, source = s.Id, type = s.Kind, repository = s.Repository, path = file.Path, read.Name, description = Say(read.Description), author = Say(read.Author), category = file.Meta?.Category, license = Say(s.License), checks = read.Meta?.Checks, jobs = read.Meta?.Jobs,
+                ok = true, source = s.Id, type = s.Kind, repository = s.Repository, path = file.Path, read.Name, description = Say(read.Description), author = Say(read.Author), category = file.Meta?.Category, license = Say(s.License), checks = read.Meta?.Checks, jobs = read.Meta?.Jobs, workflows = read.Meta?.Workflows ?? read.Meta?.Jobs,
                 created = file.Meta?.Created, changed = file.Meta?.Changed, s.Commit, committed = Ms(s.CommitUtc), link = SourceAddress.Link(s, file.Path), definition = d, d.Language, hints = ScriptReview.Hints(d.Script).Select(h => new { h.Line, h.Text, more = Say(h.More) }), known,
                 mayRelease = await library.MayReleaseAsync(ct),
             });
@@ -104,14 +104,14 @@ public sealed partial class IndexModel
 
     /// <param name="paths">Dateien aus der Quelle, je Zeile eine.</param>
     /// <param name="category">Leer = nach den Angaben der Datei, sonst die Id.</param>
-    public async Task<IActionResult> OnPostImportAsync(Guid source, string? paths, Guid? category, bool? checks, bool? jobs, CancellationToken ct)
+    public async Task<IActionResult> OnPostImportAsync(Guid source, string? paths, Guid? category, bool? checks, bool? jobs, bool? workflows, CancellationToken ct)
     {
         if (!await MayAsync(Permissions.LibraryImport, ct)) return Denied(Permissions.LibraryImport);
         var wanted = (paths ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.Ordinal).ToList();
         if (wanted.Count == 0) return Answer(false, "Wähle mindestens ein Skript.");
         try
         {
-            var (fresh, known, problems, last) = await sources.ImportAsync(source, wanted, category, checks, jobs, ct);
+            var (fresh, known, problems, last) = await sources.ImportAsync(source, wanted, category, checks, jobs, ct, workflows);
             var text = fresh == 1 ? "Ein Skript importiert. Es ist gesperrt, bis du es geprüft und freigegeben hast." : fresh > 1 ? $"{fresh} Skripte importiert. Sie sind gesperrt, bis du sie geprüft und freigegeben hast." : known > 0 ? "Schon importiert, es gibt nichts Neues." : "Es wurde kein Skript importiert.";
             return Answer(fresh > 0 || known > 0, text, new { fresh, known, problems = problems.Select(Say), id = last });
         }

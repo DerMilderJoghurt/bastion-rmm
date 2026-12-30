@@ -73,6 +73,13 @@ public sealed record ScriptDefinition
     public IReadOnlyList<ViewPart> View { get; init; } = [];
     public ScriptHeal Heal { get; init; } = new();
 
+    /// <summary>Fassung für Linux und macOS. Nur Bausteine haben sie, siehe <see cref="Blocks.BlockCatalog"/>.</summary>
+    [JsonIgnore] public ScriptDefinition? Unix { get; init; }
+    /// <summary>Eingaben, die nur der Server füllt.</summary>
+    [JsonIgnore] public IReadOnlyList<ScriptInput> System { get; init; } = [];
+    /// <summary>Die Fassung für dieses Betriebssystem.</summary>
+    public ScriptDefinition For(string? platform) => platform != "windows" && Unix is { } unix ? unix : this;
+
     [JsonIgnore] public string Language => Shell switch { ScriptShells.Bash => "Bash", ScriptShells.Cmd => "CMD", _ => (Edition == ScriptSetupDto.Seven ? "PowerShell 7" : "PowerShell 5.1") + (Bits == 32 ? " (32 Bit)" : "") };
     [JsonIgnore] public bool HasSecrets => Inputs.Any(i => i.Type == ScriptTypes.Password);
 
@@ -128,7 +135,7 @@ public static class ScriptTypes
 /// <summary>Regeln für ein Skript, gleich für Oberfläche, API und Import.</summary>
 public static partial class ScriptRules
 {
-    public const int MaxName = 100, MaxDescription = 1000, MaxItems = 40, MaxValue = 2000, MaxLabel = 100, MaxParts = 40;
+    public const int MaxName = 100, MaxDescription = 1000, MaxItems = 40, MaxValue = Blocks.BlockCatalog.MaxValue, MaxLabel = 100, MaxParts = 40;
     public static readonly IReadOnlyList<string> AllPlatforms = ["windows", "linux", "macos"];
     public static readonly IReadOnlyDictionary<string, string> ViewKinds = new Dictionary<string, string>
     {
@@ -224,5 +231,5 @@ public static partial class ScriptRules
         _ => false,
     };
     /// <summary>Läuft das Skript auf diesem Betriebssystem?</summary>
-    public static bool Runs(ScriptDefinition d, string? platform) => d.Platforms.Contains(platform) && Fits(d, platform);
+    public static bool Runs(ScriptDefinition d, string? platform) => d.Platforms.Contains(platform) && Fits(d.For(platform), platform);
 }

@@ -38,6 +38,9 @@ type Config struct {
 	DeviceID string `json:"deviceId"`
 	Port     int    `json:"port"`
 	User     string `json:"user"`
+	// Gespeicherter Zugang für Remotedesktop (ab Server 0.113.0).
+	Domain   string `json:"domain"`
+	Password string `json:"password"`
 	// Eigene Namen der Geräte beim Kunden: Zone, darin je Gerät seine Adressen (ab Server 0.65.0).
 	Zone  string              `json:"zone"`
 	Names map[string][]string `json:"names"`

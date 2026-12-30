@@ -1,3 +1,15 @@
+Neu in 0.108.0: Das Agent-Fenster hat einen Bereich „Übersicht“. Er zeigt dem Benutzer auf einen Blick, ob mit Sicherung, Virenschutz, Updates und Speicherplatz alles in Ordnung ist, dazu Hinweise und Links der IT. Dafür braucht der Server mindestens Version 0.113.0 und das Gerät Bastion Connect 1.24.0.
+Mit „Problem melden“ schreibt der Benutzer in den Chat, auf Wunsch mit einem Bildschirmfoto. Das Foto entsteht nur auf Klick, und er sieht es vor dem Absenden. Einen Neustart kann er selbst planen, höchstens 7 Tage im Voraus und nie auf Servern.
+„Bitte nicht stören“ hält Meldungen 1, 2, 4 oder 8 Stunden zurück und endet von selbst. Fernwartung, dringende Nachrichten und erzwungene Neustarts kommen trotzdem.
+Skripte aus der Bibliothek geben ihre Variablen zurück: Es genügt, im Skript zum Beispiel $knr zu setzen. Kennwörter überträgt der Agent dabei nicht.
+Umlaute in der Ausgabe von Skripten und Befehlen kommen richtig an.
+Bekommt der Server ein neues Zertifikat, nimmt der Agent es an, sobald der Server nachweist, dass er der eigene ist. Bisher ging das bei einem fest hinterlegten Zertifikat nur mit einer neuen Installation.
+Neu in 0.107.0: Die Fernwartung ist zwischen Browser und Gerät Ende-zu-Ende verschlüsselt, der Server kann Bild und Eingaben nicht mehr mitlesen. Dafür braucht der Server mindestens Version 0.113.0. Mit einem älteren Server läuft alles wie bisher.
+Beide Seiten zeigen denselben Sicherheitscode: im Browser am Schild-Symbol, am Gerät in der Meldung zur Fernwartung. Dafür legt der Agent einen eigenen Schlüssel an, die Datei „remote.key“ in seinem Datenordner. Nach einer Neuinstallation fragt der Browser deshalb einmal nach.
+Techniker mit dem neuen Recht können Maus und Tastatur am Gerät sperren (Windows und Linux). Strg+Alt+Entf hebt die Sperre auf. Reißt die Verbindung ab, gibt der Agent die Eingabe nach spätestens 34 Sekunden von selbst frei. Am Mac geht das nicht.
+Nimmt der Techniker den Bildschirm auf, steht das so lange in der Meldung am Gerät, auch wenn die Meldung sonst ausgeschaltet ist. Die Meldung kommt mit Bastion Connect 1.23.0.
+Der Agent kennt jetzt beide Adressen des Servers. Geht seine nicht, nimmt er nach zwei Versuchen die andere und kehrt zurück, sobald die Hauptadresse wieder antwortet. Vor jedem Wechsel muss der Server nachweisen, dass er der eigene ist. Die Adressen stehen in Bastion unter Einstellungen, Adresse des Servers.
+Verteilt Bastion unter Linux ein Programm aus Flathub, richtet der Agent Flathub vorher selbst als Quelle ein. Flatpak muss dafür schon installiert sein.
 Neu in 0.106.0: Der Agent führt Skripte aus der neuen Bibliothek aus. Dafür braucht der Server mindestens Version 0.111.0.
 Unter Windows laufen sie in Windows PowerShell 5.1 oder PowerShell 7, jeweils in 32 oder 64 Bit, auf Wunsch als angemeldeter Benutzer. Fehlt die gewählte PowerShell am Gerät, startet nichts anderes, und Bastion nennt den Grund. Unter Linux und auf dem Mac geht neben bash auch PowerShell 7.
 Eingaben bekommt das Skript erst beim Start. Kennwörter darunter ersetzt der Agent in der Ausgabe durch ***.

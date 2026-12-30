@@ -21,6 +21,7 @@ public static partial class Operations
         OnCustomer("PUT", "", "update_customer", "Stammdaten eines Kunden ändern", "Save").Needs(P.CustomersEditDetails).Merge("overview"),
         OnCustomer("PUT", "/company", "update_customer_company", "Firmendaten und Texte für Berichte ändern", "Company").Needs(P.CustomersEditCompany).Merge("company"),
         OnCustomer("PUT", "/tags", "set_customer_tags", "Tags eines Kunden ersetzen", "Tags").Needs(P.CustomersEditNotes).Require("tags").About("tags", TagList).About("inherited", "Welche davon an Standorte und Geräte vererbt werden, durch Komma getrennt."),
+        OnCustomer("PUT", "/ai-notes", "set_customer_ai_notes", "Hinweise für die KI bei einem Kunden ersetzen", "AiNotes").Needs(P.CustomersEditNotes).Require("aiNotes"),
         OnCustomer("PUT", "/notes", "set_customer_notes", "Notizen eines Kunden ersetzen", "Notes").Needs(P.CustomersEditNotes).Require("notes"),
         OnCustomer("PUT", "/maintenance", "set_customer_maintenance", "Wartungsmodus für einen Kunden mit allen Geräten setzen oder beenden", "Maintenance").Needs(P.DevicesMaintenanceSwitch).About("hours", MaintenanceHours),
         OnCustomer("PUT", "/armed", "arm_customer", "Kunden scharfschalten oder in Einrichtung nehmen", "Arm").Needs(P.Any.CustomersSetup).About("armed", "true = scharf: Checks laufen und lösen Alarme aus."),

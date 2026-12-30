@@ -154,9 +154,9 @@
     <form method="dialog" class="modal-body" data-bulk-form="tags">
         <div class="modal-head"><h2 id="bulk-tags-title">Tags vergeben</h2><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
         <p class="muted" data-bulk-count></p>
-        <label class="field">Hinzufügen <input name="add" maxlength="400" placeholder="Mehrere mit Komma trennen" list="dev-tag-list" /></label>
-        <label class="field">Entfernen <input name="remove" maxlength="400" placeholder="Mehrere mit Komma trennen" list="dev-tag-list" /></label>
-        <datalist id="dev-tag-list">@foreach (var t in allTags) { <option value="@t"></option> }</datalist>
+        <label class="field">Hinzufügen <input name="add" maxlength="400" placeholder="Mehrere mit Komma trennen" autocomplete="off" /></label>
+        <label class="field">Entfernen <input name="remove" maxlength="400" placeholder="Mehrere mit Komma trennen" autocomplete="off" /></label>
+        <script type="application/json" data-bulk-tags>@Html.Raw(Texts.JsonExact(allTags))</script>
         <div class="modal-actions"><button type="button" class="button secondary" data-close-dialog>Abbrechen</button><button type="submit" class="button">Übernehmen</button></div>
     </form>
 </dialog>

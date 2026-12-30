@@ -131,6 +131,7 @@ public sealed class EmergencySheet(BastionDbContext db, BackupService backups, U
             Heading(S("Ausgesperrt, obwohl Bastion läuft"));
             Paragraph(S("Kennwort oder zweiter Faktor verloren: Trage in der .env unter BASTION_ADMIN_USER deinen Benutzer und unter BASTION_ADMIN_PASSWORD ein neues Kennwort ein, setze BASTION_ADMIN_RECOVER=true und starte neu. Danach stellst du BASTION_ADMIN_RECOVER auf false und leerst das Kennwort wieder."), Ink);
             Paragraph(S("Von den Regeln unter Einstellungen, Zugriff ausgesperrt: Setze BASTION_ACCESS_RULES=off, starte neu, berichtige die Regeln und setze es wieder auf on."), Ink);
+            Paragraph(S("Nur noch Single Sign-on erlaubt und der Anbieter antwortet nicht: Setze BASTION_PASSWORD_LOGIN=on, starte neu und öffne die Anmeldung mit Kennwort unter Einstellungen, Single Sign-on. Danach leerst du die Variable wieder."), Ink);
             Code(["docker compose up -d"], Left);
 
             Heading(S("Notizen"), 3 * 24);

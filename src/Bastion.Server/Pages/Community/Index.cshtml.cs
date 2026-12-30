@@ -48,6 +48,16 @@ public sealed class IndexModel(BastionDbContext db, CommunityService community, 
     private bool Mine(CommunityImportEntity i) => i.Kind != ShareKinds.View || i.Local.StartsWith($"{userAccess.UserId}|", StringComparison.Ordinal);
     private static string PlaceOf(string kind, string local) => ShareKinds.Find(kind) is { Place.Length: > 0 } k ? string.Format(System.Globalization.CultureInfo.InvariantCulture, k.Place, Uri.EscapeDataString(local)) : "";
 
+    /// <summary>Tags und eigene Systeme, die es in der Community schon gibt, das Häufigste zuerst.</summary>
+    private async Task<object> KnownAsync(CancellationToken ct)
+    {
+        var entries = CommunityLists.Items(await db.CommunitySources.AsNoTracking().Where(s => s.Main).Select(s => s.EntriesJson).FirstOrDefaultAsync(ct));
+        static IEnumerable<Raw> Often(IEnumerable<string> all) => all.GroupBy(t => t, StringComparer.OrdinalIgnoreCase).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase).Take(500).Select(g => Say(g.First()));
+        return new { tags = Often(entries.SelectMany(e => e.Tags)), systems = Often(entries.SelectMany(e => e.Systems).Where(x => !ShareKinds.Systems.ContainsKey(x))) };
+    }
+
+    private static IEnumerable<object> Listed(CommunityCategories sorts) => sorts.All.Select(c => new { c.Key, label = Say(sorts.NameOf(c.Key)) });
+
     // ---------- Entdecken ----------
 
     /// <summary>Alles aus der Community und den eigenen Sammlungen.</summary>
@@ -59,17 +69,19 @@ public sealed class IndexModel(BastionDbContext db, CommunityService community, 
         var votes = (await VotesAsync(ct)).ToLookup(v => v.Issue, v => v.Kind);
         var shares = await db.CommunityShares.AsNoTracking().Where(s => s.State != CommunityShareEntity.Withdrawn).Select(s => s.Issue).ToListAsync(ct);
         var access = await userAccess.GetAsync(ct);
+        var notice = CommunityNotice.Read(await db.Settings.AsNoTracking().Where(s => s.Key == CommunityNotice.Key).Select(s => s.Value).FirstOrDefaultAsync(ct));
+        var sorts = await community.CategoriesAsync(ct);
         return new JsonResult(new
         {
-            ok = true, kinds = ShareKinds.All.Select(k => new { k.Key, k.One, k.Many, k.Icon, allowed = k.Edit.Length == 0 || access.HasGlobal(k.Edit), shares = k.View.Length == 0 || access.HasGlobal(k.View) }), systems = ShareKinds.Systems.Select(s => new { s.Key, label = s.Value }), categories = CommunityCategories.Listed(),
+            ok = true, notice = notice.IsOpen(DateOnly.FromDateTime(DateTime.UtcNow)) ? new { text = Say(notice.Text), notice.At, notice.Until } : null, kinds = ShareKinds.All.Select(k => new { k.Key, k.One, k.Many, k.Icon, allowed = k.Edit.Length == 0 || access.HasGlobal(k.Edit), shares = k.View.Length == 0 || access.HasGlobal(k.View) }), systems = ShareKinds.Systems.Select(s => new { s.Key, label = s.Value }), categories = Listed(sorts),
             sources = sources.Select(s => new { s.Id, s.Main, s.Name, s.Repository, count = CommunityLists.Items(s.EntriesJson).Count, @checked = Ms(s.CheckedUtc), s.Error }),
             entries = sources.SelectMany(s => CommunityLists.Items(s.EntriesJson).Select(e =>
             {
                 var own = imports.GetValueOrDefault((s.Id, e.Key));
                 return new
                 {
-                    source = s.Id, from = s.Main ? "" : s.Name, key = Say(e.Key), e.Kind, e.Name, description = Say(e.Description), vendor = Say(e.Vendor), e.Systems, tags = e.Tags.Select(Say), e.Category, author = Say(e.Author), e.Version, e.Bastion, e.Issue, created = Ms(e.Created), changed = Ms(e.Changed), e.Up,
-                    works = e.Works.Sum(w => w.Count), parts = e.Parts.Count, e.Reports, e.Risky, imported = own?.Id, own?.Local, newer = own is not null && (e.Version > own.Version || e.Version == 0 && own.Hash != e.Hash), mine = e.Issue > 0 && shares.Contains(e.Issue), votes = votes[e.Issue],
+                    source = s.Id, from = s.Main ? "" : s.Name, key = Say(e.Key), e.Id, e.Kind, e.Name, description = Say(e.Description), vendor = Say(e.Vendor), systems = e.Systems.Select(Say), tags = e.Tags.Select(Say), category = sorts.Find(e.Category), author = Say(e.Author), e.Version, e.Bastion, e.Issue, created = Ms(e.Created), changed = Ms(e.Changed), e.Up,
+                    works = e.Works.Sum(w => w.Count), parts = e.Parts.Count, e.Reports, e.Risky, e.Risks, e.Pinned, approved = Ms(e.CheckedUtc), imported = own?.Id, own?.Local, newer = own is not null && (e.Version > own.Version || e.Version == 0 && own.Hash != e.Hash), mine = e.Issue > 0 && shares.Contains(e.Issue), votes = votes[e.Issue],
                 };
             })),
         });
@@ -100,14 +112,14 @@ public sealed class IndexModel(BastionDbContext db, CommunityService community, 
         var own = (await db.CommunityImports.AsNoTracking().Where(i => i.ParentId == null && i.SourceId == source && i.Entry == key).ToListAsync(ct)).Find(Mine);
         return new JsonResult(new
         {
-            ok = true, entry = Shown(e), latest = item.Version, author = Say(item.Author), created = Ms(item.Created), changed = Ms(item.Changed), category = item.Kind == ShareKinds.Script ? CommunityCategories.NameOf(item.Category) : "", item.Up, works = item.Works, item.Reports, item.Issue, link = item.Issue > 0 ? $"https://github.com/{s.Repository}/issues/{item.Issue}" : null,
+            ok = true, entry = Shown(e), latest = item.Version, author = Say(item.Author), created = Ms(item.Created), changed = Ms(item.Changed), category = Say((await community.CategoriesAsync(ct)).NameOf(item.Category)), item.Up, works = item.Works, item.Reports, item.Pinned, approved = e.Version == item.Version ? Ms(item.CheckedUtc) : null, item.Issue, link = item.Issue > 0 ? $"https://github.com/{s.Repository}/issues/{item.Issue}" : null,
             versions = item.Versions.Select(v => new { v.Number, at = Ms(v.At), news = Say(v.News), v.Bastion }), imported = await OwnAsync(own, e, ct), votes = item.Issue > 0 ? (await VotesAsync(ct)).Where(v => v.Issue == item.Issue).Select(v => v.Kind) : [],
         });
     });
 
     private static object Shown(ShareEntry e) => new
     {
-        e.Kind, e.Name, description = Say(e.Description), vendor = Say(e.Vendor), e.Systems, tags = e.Tags.Select(Say), news = Say(e.News), e.Bastion, e.Version, text = Say(e.Readable()), parts = e.Parts.Select(p => new { p.Kind, p.Name, description = Say(p.Description) }), hints = Hints(ShareCheck.Inspect(e, [])),
+        e.Kind, e.Name, description = Say(e.Description), vendor = Say(e.Vendor), systems = e.Systems.Select(Say), tags = e.Tags.Select(Say), news = Say(e.News), e.Bastion, e.Version, text = Say(e.Readable()), parts = e.Parts.Select(p => new { p.Id, p.Kind, p.Name, description = Say(p.Description) }), hints = Hints(ShareCheck.Inspect(e, [])),
         newerBastion = e.Bastion.Length > 0 && UpdateSignature.CompareVersions(e.Bastion, AppInfo.Version.Split('+')[0]) > 0,
     };
     private static IEnumerable<object> Hints(IEnumerable<ShareHint> hints) => hints.Select(h => new { h.Block, part = Say(h.Part), place = Say(h.Place), h.Line, h.Text, value = Say(h.Value) });
@@ -119,7 +131,7 @@ public sealed class IndexModel(BastionDbContext db, CommunityService community, 
         var gone = own.Kind != ShareKinds.Bundle && await store.NameAsync(own.Kind, own.Local, ct) is null;
         return new
         {
-            own.Id, own.Version, at = Ms(own.ImportedUtc), by = Say(own.ImportedBy), gone, adapted = !gone && await community.AdaptedAsync(own, ct), place = PlaceOf(own.Kind, own.Local), same = before is not null && before.Hash() == e.Hash(),
+            own.Id, own.Version, at = Ms(own.ImportedUtc), by = Say(own.ImportedBy), gone, adapted = !gone && await community.AdaptedAsync(own, ct), place = PlaceOf(own.Kind, own.Local), same = before is not null && before.Hash() == (e with { Systems = before.Systems, Category = before.Category }).Hash(),
             diff = before is null || before.Hash() == e.Hash() ? null : ScriptReview.Diff(before.Readable(), e.Readable()).Select(l => new { l.Kind, old = l.Old, @new = l.New, text = Say(l.Text) }),
         };
     }
@@ -233,7 +245,7 @@ public sealed class IndexModel(BastionDbContext db, CommunityService community, 
         var account = await accounts.ForAsync(userAccess.UserId, await userAccess.GetAsync(ct), ct);
         return new JsonResult(new
         {
-            ok = true, message = "", entry = Shown(v.Entry), hints = Hints(v.Hints), v.Removed, v.Seen, v.Category, v.Doubt, categories = v.Entry.Kind == ShareKinds.Script ? CommunityCategories.Listed() : null, account = account is null ? null : new { login = Say(account.Login), own = account.UserId is not null, problem = account.Problem is not null },
+            ok = true, message = "", entry = Shown(v.Entry), hints = Hints(v.Hints), v.Removed, v.Seen, category = Say(v.Category), v.Doubt, categories = Listed(await community.CategoriesAsync(ct)), known = await KnownAsync(ct), account = account is null ? null : new { login = Say(account.Login), own = account.UserId is not null, problem = account.Problem is not null },
             shared = share is null || share.State == CommunityShareEntity.Withdrawn ? null : new { share.Version, share.State, share.Issue, form = JsonDocument.Parse(share.FormJson).RootElement }, foreign = await db.CommunityImports.AnyAsync(i => i.Kind == input.Kind && i.Local == input.Local && i.SourceId != null, ct),
         });
     });
@@ -257,6 +269,13 @@ public sealed class IndexModel(BastionDbContext db, CommunityService community, 
         return Answer(list.Count > 0, list.Count == 0 ? "Diesen Eintrag gibt es hier nicht mehr." : "Zurückgezogen. In ein paar Minuten verschwindet es aus der Community. Wer es schon übernommen hat, behält es.");
     });
 
+    /// <summary>Löscht zurückgezogene und abgelehnte Einträge aus der Liste „Von hier geteilt“. In der Community ändert das nichts.</summary>
+    public Task<IActionResult> OnPostForgetShareAsync(string? ids, CancellationToken ct) => TryAsync(async () =>
+    {
+        var gone = await community.ForgetAsync(Ids(ids), ct);
+        return Answer(gone > 0, gone == 0 ? "Diesen Eintrag gibt es hier nicht mehr." : gone == 1 ? "Eintrag gelöscht." : $"{gone} Einträge gelöscht.");
+    });
+
     /// <param name="on">false = zurücknehmen.</param>
     public Task<IActionResult> OnPostVoteAsync(int issue, string? kind, bool on, string? system, string? text, CancellationToken ct) => TryAsync(async () =>
     {
@@ -270,10 +289,17 @@ public sealed class IndexModel(BastionDbContext db, CommunityService community, 
     {
         var main = await db.CommunitySources.AsNoTracking().FirstAsync(s => s.Main, ct);
         var votes = await VotesAsync(ct);
+        var me = votes.FirstOrDefault()?.GitHubId ?? 0;
+        var (talks, read) = await community.TalksAsync(ct);
+        bool Own(int issue) => votes.Any(v => v.Issue == issue && v.Kind == CommunityVoteEntity.Wish);
+        var list = CommunityLists.Wishes(main.WishesJson);
+        // Abgelehntes und Geschlossenes fehlt in der Liste der Community. Wer es gemeldet hat, sieht es hier weiter.
+        list.AddRange(talks.Values.Where(t => Own(t.Issue) && !list.Any(w => w.Issue == t.Issue)).Select(t => new CommunityWish(t.Issue, t.Kind, t.Title, t.Text, t.State, 0, t.Author, t.Created)).ToList());
         return new JsonResult(new
         {
-            ok = true, @checked = Ms(main.CheckedUtc), wishes = CommunityLists.Wishes(main.WishesJson).Select(w => new
+            ok = true, @checked = Ms(main.CheckedUtc), wishes = list.Select(w => talks.TryGetValue(w.Issue, out var t) ? w with { State = t.State } : w).Select(w => new
             {
+                answers = talks.GetValueOrDefault(w.Issue)?.Answers, unread = Own(w.Issue) ? talks.GetValueOrDefault(w.Issue)?.Unread(read.TryGetValue(w.Issue, out var at) ? at : null, me) ?? 0 : 0, last = Ms(talks.GetValueOrDefault(w.Issue)?.Lines.LastOrDefault()?.At),
                 w.Issue, w.Kind, w.Title, text = Say(w.Text), w.State, w.Up, author = Say(w.Author), created = Ms(w.Created), system = Say(w.System), w.Bastion, link = $"https://github.com/{main.Repository}/issues/{w.Issue}",
                 voted = votes.Any(v => v.Issue == w.Issue && v.Kind == CommunityVoteEntity.Up), mine = votes.Any(v => v.Issue == w.Issue && v.Kind == CommunityVoteEntity.Wish),
             }),
@@ -292,6 +318,23 @@ public sealed class IndexModel(BastionDbContext db, CommunityService community, 
     {
         var (issue, link) = await community.WishAsync(kind ?? "", title, text, system, fine, ct);
         return Answer(true, "Danke! Dein Eintrag steht jetzt auf GitHub.", new { issue, link });
+    });
+
+    /// <summary>Antworten und jede Änderung des Stands. Danach gilt es als gelesen.</summary>
+    public Task<IActionResult> OnGetTalkAsync(int issue, CancellationToken ct) => TryAsync(async () =>
+    {
+        var (t, me, read, problem) = await community.TalkAsync(issue, ct);
+        return new JsonResult(new
+        {
+            ok = true, t.Issue, t.Kind, title = Say(t.Title), text = Say(t.Text), t.State, author = Say(t.Author), created = Ms(t.Created), link = $"https://github.com/{community.Repository}/issues/{t.Issue}", problem = problem is null ? null : Texts.Say(problem),
+            unread = await community.UnreadAsync(ct), lines = t.Lines.Select(l => new { l.Id, author = Say(l.Author), text = Say(l.Text), at = Ms(l.At), l.Team, l.State, mine = me != 0 && l.AuthorId == me, fresh = (me == 0 || l.AuthorId != me) && (read is null || l.At > read) }),
+        });
+    });
+
+    public Task<IActionResult> OnPostReplyAsync(int issue, string? text, bool fine, CancellationToken ct) => TryAsync(async () =>
+    {
+        await community.ReplyAsync(issue, text, fine, ct);
+        return Answer(true, "Deine Antwort steht jetzt auf GitHub.");
     });
 
     // ---------- Eigenes GitHub-Konto ----------

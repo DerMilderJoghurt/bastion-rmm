@@ -53,6 +53,7 @@ services:
       Bastion__TrustedProxies: ${BASTION_TRUSTED_PROXIES:-}
       # Notausgang: „off“ schaltet Länderregel, Erlaubt- und Sperrliste ab, wenn sich alle ausgesperrt haben.
       Bastion__AccessRules: ${BASTION_ACCESS_RULES:-on}
+      Bastion__PasswordLogin: ${BASTION_PASSWORD_LOGIN:-}
       # Öffentliche Adresse für die Installationsbefehle der Agents, z. B. https://rmm.example.de.
       # Leer: wird aus der Anfrage abgeleitet.
       Bastion__PublicUrl: ${BASTION_PUBLIC_URL:-}

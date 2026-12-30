@@ -1,0 +1,71 @@
+@page "/devices/{id:guid}/ssh"
+@model Bastion.Server.Pages.Devices.SshModel
+@{
+    ViewData["Title"] = $"SSH · {Model.Device.Hostname}";
+    ViewData["Bare"] = true;
+}
+@if (Model.SessionId is not { } session)
+{
+    <main class="window-note">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11V8a6 6 0 0 1 12 0v3M5 11h14v9H5zM12 14v3" /></svg>
+        <h1>Bestätige, dass du es bist</h1>
+        <p class="muted">@(Model.Ask == "code" ? "Dieser Zugang verlangt vor jedem Verbinden den Code aus deiner Authenticator-App." : "Dieser Zugang verlangt vor jedem Verbinden dein Kennwort für Bastion.")</p>
+        <form method="post" asp-page="Ssh" asp-route-id="@Model.Device.Id" autocomplete="off" data-no-draft data-no-dirty>
+            <input type="hidden" name="credential" value="@Model.Credential" />
+            @if (Model.Ask == "code")
+            {
+                <input name="given" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="Code" aria-label="Code" required autofocus data-no-dirty />
+            }
+            else
+            {
+                <input name="given" type="password" autocomplete="current-password" maxlength="200" placeholder="Kennwort für Bastion" aria-label="Kennwort für Bastion" autofocus data-no-dirty />
+            }
+            <button type="submit" class="button">Verbinden</button>
+        </form>
+        @if (Model.Problem is not null) { <p class="error" role="alert">@Model.Problem</p> }
+    </main>
+    return;
+}
+<link rel="stylesheet" href="~/lib/xterm/xterm.css" asp-append-version="true" />
+
+<div class="term" data-shell data-host="@Data(Model.Device.Hostname)" data-session="@session.ToString("N")" data-windows="0" data-user="" data-device="@Model.Device.Id" data-shell-kind="ssh">
+    @Html.AntiForgeryToken()
+    <div class="remote-bar">
+        <svg class="term-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8l4 4-4 4M11 16h8" /></svg>
+        <strong class="remote-host">@Data(Model.Device.Hostname)</strong>
+        <span class="badge">SSH</span>
+        <span class="badge" data-shell-as>@Data(Model.Shown)</span>
+        <span class="remote-spacer"></span>
+        <partial name="_ShellRecord" model="new CaptureRights(Model.CanScreenshot, Model.CanRecord)" />
+        <button type="button" class="icon-button" data-shell-restart data-tip="Neu anmelden" aria-label="Neu anmelden">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg>
+        </button>
+        <button type="button" class="icon-button" data-shell-tab data-tip="In eigenem Tab öffnen. Dort meldet sich Bastion neu an, diese Verbindung hier endet." aria-label="In eigenem Tab öffnen" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
+        </button>
+        <details class="remote-menu" data-shell-menu>
+            <summary class="icon-button" data-tip="Einstellungen" aria-label="Einstellungen">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
+            </summary>
+            <div class="remote-popover term-menu">
+                <div class="term-menu-head">Text</div>
+                <button type="button" class="menu-item term-all" data-shell-all><span>Alles markieren</span><span class="muted">Strg+Umschalt+A</span></button>
+                <div class="term-menu-head">Schriftgröße</div>
+                <div class="term-font">
+                    <button type="button" class="button secondary" data-shell-font="-1" aria-label="Kleiner">A−</button>
+                    <span data-shell-font-size>14</span>
+                    <button type="button" class="button secondary" data-shell-font="1" aria-label="Größer">A+</button>
+                </div>
+            </div>
+        </details>
+        <button type="button" class="button danger" data-shell-close data-overlay-close>Trennen</button>
+    </div>
+    <div class="term-screen" data-shell-screen></div>
+    <div class="term-status"><span class="status" data-shell-state>Verbinde …</span><span class="muted" data-shell-info></span></div>
+</div>
+
+<script src="~/lib/xterm/xterm.js" asp-append-version="true"></script>
+<script src="~/lib/xterm/addon-fit.js" asp-append-version="true"></script>
+<script src="~/js/remote-record.js" asp-append-version="true"></script>
+<script src="~/js/shell-record.js" asp-append-version="true"></script>
+<script src="~/js/shell.js" asp-append-version="true"></script>

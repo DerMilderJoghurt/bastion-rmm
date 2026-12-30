@@ -12,19 +12,19 @@ public static partial class DemoGuard
     private const long MaxBody = 2 * 1024 * 1024;
 
     /// <summary>Wege für Agents, Verbindungen und Downloads. In der Demo gibt es keine Gegenstelle.</summary>
-    private static readonly string[] Closed = ["/api/agent", "/hubs", "/relay", "/tunnel", "/connect", "/api/connect", "/download", "/install/", "/uninstall/", "/setup", "/api/setup", "/api/maintenance/backups/"];
+    private static readonly string[] Closed = ["/api/agent", "/api/ai", "/hubs", "/relay", "/tunnel", "/connect", "/login/sso", "/login/saml", "/login/callback", "/api/connect", "/download", "/install/", "/uninstall/", "/setup", "/api/setup", "/api/maintenance/backups/"];
 
     /// <summary>Hier darf man alles ansehen, aber nichts speichern.</summary>
     private static readonly string[] ReadOnly =
-        ["/settings/users", "/settings/roles", "/settings/branding", "/settings/extensions", "/settings/package-sources", "/settings/package-storage", "/settings/maintenance", "/settings/agent-version", "/settings/agent-tools", "/settings/sensors", "/settings/mibs", "/settings/language", "/settings/signin", "/settings/access", "/settings/api", "/settings/notifications", "/api/chat/file", "/api/maintenance", "/account"];
+        ["/settings/sso", "/settings/address", "/settings/certificate", "/settings/ai", "/settings/workflows", "/settings/users", "/settings/roles", "/settings/branding", "/settings/extensions", "/settings/package-sources", "/settings/package-storage", "/settings/maintenance", "/settings/agent-version", "/settings/agent-tools", "/settings/sensors", "/settings/mibs", "/settings/language", "/settings/signin", "/settings/access", "/settings/api", "/settings/notifications", "/api/chat/file", "/api/maintenance", "/account"];
 
-    [GeneratedRegex(@"^/devices/[0-9a-f-]{36}/(remote|shell|console|files|background|tunnel)/?$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^/devices/[0-9a-f-]{36}/(remote|shell|ssh|console|files|background|tunnel)/?$", RegexOptions.IgnoreCase)]
     private static partial Regex LivePage();
 
     /// <summary>Seiten, die eine Verbindung zum Gerät aufbauen, und Downloads, mit ihrem Namen im vierten Fall.</summary>
     public static string? Feature(string? key) => key?.ToLowerInvariant() switch
     {
-        "remote" => "Die Fernwartung", "shell" => "Das Terminal", "console" => "Die Konsole", "files" => "Den Dateibrowser", "background" => "Den Hintergrundmodus", "tunnel" => "Den Tunnel zum Gerät", "download" => "Downloads", _ => null,
+        "remote" => "Die Fernwartung", "shell" => "Das Terminal", "ssh" => "SSH im Browser", "console" => "Die Konsole", "files" => "Den Dateibrowser", "background" => "Den Hintergrundmodus", "tunnel" => "Den Tunnel zum Gerät", "download" => "Downloads", _ => null,
     };
 
     public static Answer Check(string method, string path, string? handler)

@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/x509roots/fallback/bundle"
@@ -41,6 +42,8 @@ type config struct {
 	dir, file string
 	once      sync.Once
 	http      *http.Client
+	proven    atomic.Pointer[string] // Zertifikat, das der Server nachgewiesen hat, siehe certificate.go
+	refused   atomic.Bool
 }
 
 // loadConfig sucht die Daten im Ordner BASTION_DATA_DIR, sonst neben der Programmdatei oder dort, wo die Installation sie anlegt.
@@ -171,6 +174,17 @@ func (s *serverTransport) to(host string) *http.Transport {
 }
 
 func (c *config) verify(host string, state tls.ConnectionState) error {
+	err := c.check(host, state)
+	if err != nil && len(state.PeerCertificates) > 0 {
+		if c.isProven(thumbprintOf(state)) {
+			return nil
+		}
+		c.refused.Store(true)
+	}
+	return err
+}
+
+func (c *config) check(host string, state tls.ConnectionState) error {
 	if len(state.PeerCertificates) == 0 {
 		return errors.New("der Server zeigt kein Zertifikat")
 	}
@@ -225,6 +239,10 @@ type agentState struct {
 	AgentSecret     string
 	ServerURL       string  `json:"ServerUrl"`
 	UpdatePublicKey *string `json:",omitempty"`
+	// Adressen des Servers, die Hauptadresse zuerst, siehe address.go.
+	Addresses []string `json:",omitempty"`
+	// Fingerabdruck des Zertifikats, das der Server zuletzt nachgewiesen hat, siehe certificate.go.
+	ServerCertificate *string `json:",omitempty"`
 }
 
 func (c *config) loadState() *agentState {

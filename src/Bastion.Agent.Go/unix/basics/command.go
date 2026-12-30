@@ -42,6 +42,8 @@ type commandResult struct {
 	TimedOut     bool    `json:"timedOut"`
 	Truncated    bool    `json:"truncated"`
 	Program      string  `json:"program,omitempty"`
+	// Variables fehlt, wenn niemand danach gefragt hat oder das Skript nicht dazu kam (ab 0.108.0).
+	Variables []scriptVariable `json:"variables,omitzero"`
 }
 
 var (
@@ -91,8 +93,12 @@ func runCommand(_ context.Context, r sys.Request) sys.Result {
 func command(id, shell, text string, limit time.Duration, setup *scriptSetup) (result commandResult) {
 	start := time.Now()
 	result.Id = id
-	output, errs := &head{max: commandOutput}, &head{max: commandErrors}
+	output, errs := &catcher{head: &head{max: commandOutput}}, &head{max: commandErrors}
+	mark := ""
 	defer func() {
+		if mark != "" {
+			result.Variables = output.take(setup, mark)
+		}
 		result.Milliseconds = time.Since(start).Milliseconds()
 		result.Output, result.Errors = setup.mask(output.String()), setup.mask(errs.String())
 		result.Truncated = output.cut() || errs.cut()
@@ -119,14 +125,23 @@ func command(id, shell, text string, limit time.Duration, setup *scriptSetup) (r
 			result.Problem = sys.Ptr("PowerShell 7 ist auf diesem Gerät nicht installiert. Installiere sie dort (Paket „powershell“) und starte das Skript noch einmal.")
 			return result
 		}
-		args = []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-EncodedCommand", libraryStart}
+		args = []string{"-NoLogo", "-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-EncodedCommand", startPowerShell(setup.wants())}
 		added = append(added, "BASTION_VALUES="+setup.encoded())
+		if setup.wants() {
+			mark = newMark()
+			added = append(added, "BASTION_RETURN="+sys.JSON(map[string]any{"mark": mark, "all": setup.All, "names": setup.Return}))
+		}
 	} else {
 		if result.Program = "/bin/sh"; sys.IsFile("/bin/bash") {
 			result.Program = "/bin/bash"
 		}
 		args = []string{"-c", "s=${" + strings.Join(names, "}${") + "}; unset " + strings.Join(names, " ") + `; eval "$s"`}
 		added = append(added, setup.variables()...)
+		if setup.wants() && result.Program == "/bin/bash" {
+			mark = newMark()
+			args[1] = "__bastion_s=${" + strings.Join(names, "}${") + "}; __bastion_h=$BASTION_HEAD; unset BASTION_HEAD " + strings.Join(names, " ") + `; eval "$__bastion_h"; eval "$__bastion_s"; __bastion_e=$?; __bastion_return; exit $__bastion_e`
+			added = append(added, "BASTION_HEAD="+strings.ReplaceAll(returnShell, "\r\n", "\n"), "BASTION_MARK="+mark, "BASTION_NAMES="+strings.Join(setup.names(), " "), "BASTION_ALL="+map[bool]string{true: "1"}[setup.All])
+		}
 	}
 	cmd := exec.CommandContext(ctx, result.Program, args...)
 	cmd.Dir = "/"

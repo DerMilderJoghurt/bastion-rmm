@@ -7,7 +7,7 @@
     const { el, icon, button, iconButton, field, input, select, check, finds, copy } = window.bastionDom;
     const Page = '/patch-management/packages', kit = window.bastionPatchKit(Page), { get, post, act, quietly, raw, link, cell, when, swatch, menu, errorLine, say } = kit;
     const page = kit.page(root), { $, all, manage, asked, has, filters, search, countFilters, fill, names, pairs, empty, table } = page;
-    const { source, label: Label, many: Many } = root.dataset, System = root.dataset.system === '1', AsUser = root.dataset.user === '1', Windows = root.dataset.windows === '1', Brew = source === 'brew', Own = source === 'own', mayInstall = root.dataset.install === '1';
+    const { source, label: Label, many: Many } = root.dataset, System = root.dataset.system === '1', AsUser = root.dataset.user === '1', Windows = root.dataset.windows === '1', Brew = root.dataset.latest === '1', Own = source === 'own', mayInstall = root.dataset.install === '1';
     const Icons = {
         pen: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', bin: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', plus: 'M12 5v14M5 12h14', close: 'M6 6l12 12M18 6L6 18', tick: 'M5 13l4 4L19 7', load: 'M12 3v11M7 10l5 5 5-5M4 20h16', pc: 'M4 5h16v11H4zM9 20h6M12 16v4',
         cube: 'M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9', glass: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.500-3.500', ban: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM5.700 5.700l12.600 12.600', open: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6', again: 'M20 12a8 8 0 1 1-2.300-5.700M20 4v5h-5',
@@ -22,11 +22,13 @@
     const finder = placeholder => { const q = input('', { type: 'search', placeholder }), box = el('label', 'dev-search', icon(Icons.glass), q); box.dataset.noDraft = box.dataset.noDirty = ''; q.dataset.noDraft = q.dataset.noDirty = ''; q.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); }); return { box, q }; };
     /** Springt in die History und sucht dort. */
     const past = q => { location.href = `${Page}?source=${encodeURIComponent(source)}&tab=history&q=${encodeURIComponent(q)}`; };
-    const later = (run, ms = 300) => { let t = 0; return () => { clearTimeout(t); t = setTimeout(run, ms); }; };
+    const later = (run, ms = 300) => { let t = 0; return () => { clearTimeout(t); t = setTimeout(run, typeof ms === 'function' ? ms() : ms); }; };
+    /** Ohne Katalog geht jede Suche über ein Gerät, und manche Quelle erlaubt nur wenige Abfragen. */
+    const Slow = 800;
     const count = n => n.toLocaleString(bastionLang.numbers);
     /** „Ausführen als“ mit Erklärung. Pakete des Systems laufen immer mit root-Rechten. */
     function account(value) {
-        if (!AsUser) return { box: el('p', 'muted fine', System ? 'Läuft immer mit root-Rechten.' : Brew ? 'Läuft als der Benutzer, dem Homebrew gehört.' : Accounts.system[1]), value: 'system' };
+        if (!AsUser) return { box: el('p', 'muted fine', System ? 'Läuft immer mit root-Rechten.' : source === 'brew' ? 'Läuft als der Benutzer, dem Homebrew gehört.' : Brew ? 'Gilt für alle Benutzer des Geräts.' : Accounts.system[1]), value: 'system' };
         const s = select(Object.entries(Accounts).map(([k, [t]]) => [k, t]), value), hint = el('small', 'muted'), draw = () => { hint.textContent = Accounts[s.value][1]; };
         s.addEventListener('change', draw); draw();
         return { box: el('label', 'field', el('span', null, 'Ausführen als'), s, hint), get value() { return s.value; } };
@@ -64,11 +66,11 @@
         f.content.append(el('div', 'pkg-bar', within, box), scroll, info);
         const foot = bastionPaging.footerAfter(scroll, 'packages-pick', () => load());
         f.ok.textContent = 'Fertig'; f.ok.type = 'submit'; f.cancel.remove();
-        let last = 0;
+        let last = 0, slow = false;
         async function load() {
             const mine = ++last, r = await get('Catalog', { source, q: q.value.trim(), within: within.value, page: foot.page, size: foot.size });
             if (!r || mine !== last) return;
-            foot.show(r.total);
+            foot.show(r.total); slow = !r.state.count;
             info.textContent = r.problem ?? ''; info.hidden = !r.problem;
             body.replaceChildren(...r.rows.map(p => {
                 const what = System ? p.systems.join(', ') : Brew ? p.description : p.publisher, b = button('', 'small', () => {
@@ -86,7 +88,7 @@
             if (!r.rows.length) { const td = el('td', 'empty-row', 'Nichts passt zur Suche.'); td.colSpan = 4; body.append(el('tr', null, td)); }
         }
         const again = () => { foot.reset(); load(); };
-        q.addEventListener('input', later(again)); within.addEventListener('change', () => { if (q.value.trim()) again(); }); load(); q.focus();
+        q.addEventListener('input', later(again, () => slow ? Slow : 300)); within.addEventListener('change', () => { if (q.value.trim()) again(); }); load(); q.focus();
         f.d.querySelector('form').addEventListener('submit', () => f.d.close());
     }
     /** Pakete, für die Geräte gerade ein Update melden. */
@@ -240,6 +242,7 @@
             if (Windows && p.versions.length < 2) vcell.addEventListener('pointerenter', versionsOf(version, p.id, vs => { if (!p.versions.length) p.versions = vs; for (const o of [...version.options]) if (o.value === vs[0]) o.remove(); }), { once: true });
             const there = !n ? cell(null) : el('td', null, p.updates ? el('span', 'badge warn', n === 1 ? 'Update verfügbar' : p.updates === 1 ? 'Update auf 1 Gerät' : `Update auf ${p.updates} Geräten`) : null, p.updates ? ' ' : null, p.installed ? el('span', 'badge ok', n === 1 ? 'Installiert' : `Auf ${p.installed} von ${n}`) : el('span', 'muted', 'Nicht installiert'));
             const first = el('td', 'host', raw('strong', null, p.name)), marks = [p.excepted && el('span', 'badge outline', 'Ausnahme'), ...p.configs.map(c => { const b = raw('span', 'badge outline', c); b.dataset.tip = 'Steht in dieser Konfiguration'; return b; })].filter(Boolean);
+            if (p.classic) { const b = el('span', 'badge warn', 'Ohne Abschottung'); b.dataset.tip = 'Dieser Snap hat vollen Zugriff auf das System. Trag beim Installieren den Parameter --classic ein.'; marks.push(b); }
             if (marks.length) first.append(el('div', 'pkg-marks', ...marks));
             const go = withIcon(button('Installieren', 'secondary small', () => install(p, version.value, version.selectedOptions[0]?.text)), Icons.load);
             if (p.excepted) { go.disabled = true; go.dataset.tip = 'Das Paket steht auf der Liste der Ausnahmen.'; } else if (!n) { go.disabled = true; go.dataset.tip = 'Zuerst oben Geräte auswählen.'; }
@@ -273,7 +276,7 @@
             if (filters.system) fill('system', r.systems.map(s => [s, s]));
             fill('config', [['none', bastionSay('In keiner Konfiguration')], ...r.configs.map(c => [c.id, c.name])]);
         }
-        search.addEventListener('input', later(restart)); where.addEventListener('change', () => { if (search.value.trim()) restart(); });
+        search.addEventListener('input', later(restart, () => feed && !feed.count ? Slow : 300)); where.addEventListener('change', () => { if (search.value.trim()) restart(); });
         for (const s of Object.values(filters)) s.addEventListener('change', restart);
         $('[data-pm-reload]').addEventListener('click', () => { choices(); load(); });
         for (const b of refresh) b.addEventListener('click', async () => { b.closest('details')?.removeAttribute('open'); b.disabled = true; await act('Refresh', { source }); load(); });
@@ -369,15 +372,31 @@
             const what = el('div', 'pm-choices', ...What.map(([v, t, h]) => { const r = el('input'); Object.assign(r, { type: 'radio', name: 'what', value: v, checked: v === c.what }); return el('label', 'pm-choice', r, el('span', null, el('strong', null, t), el('small', 'muted', h))); }));
             const modes = Brew ? null : el('div', 'pm-choices pkg-modes', ...[['latest', 'Immer neueste Version', Own ? 'Bastion nimmt die neueste freigegebene Version.' : 'Bastion nimmt, was die Paketquelle gerade anbietet.'], ['fixed', 'Ausgewählte Version', 'Die Version steht je Paket in der Liste. Bastion geht nicht darüber hinaus.']].map(([v, t, h]) => { const r = el('input'); Object.assign(r, { type: 'radio', name: 'mode', value: v, checked: (v === 'fixed') === c.packages.some(p => p.version) }); return el('label', 'pm-choice', r, el('span', null, el('strong', null, t), el('small', 'muted', h))); }));
             const fixed = () => modes?.querySelector('input:checked').value === 'fixed';
-            modes?.addEventListener('change', () => { if (fixed()) for (const p of items) p.version ||= p.versions?.[0] ?? ''; drawPackages(); });
+            modes?.addEventListener('change', () => { if (fixed()) for (const p of items.filter(p => !isSet(p))) p.version ||= p.versions?.[0] ?? ''; drawPackages(); });
             const kind = () => what.querySelector('input:checked').value, items = c.packages.map(p => ({ ...p })), { box: findBox, q } = finder('Pakete durchsuchen …');
             const body = el('tbody'), t = el('table', 'devices pm-table pkg-table', el('thead', null, el('tr', null, manage && el('th', 'sel'), el('th', null, 'Paket'), !Brew && el('th', null, 'Version'), el('th', null, 'Parameter'), Windows && el('th', null, 'Installiert als'), manage && el('th'))), body), scroll = el('div', 'table-scroll', t);
             t.dataset.cols = 'packages-config' + (Windows ? '' : Brew ? '-brew' : '-system'); scroll.dataset.noFit = ''; if (manage) t.tHead.rows[0].lastChild.dataset.filter = 'off';
             const more = withIcon(button('Pakete zuweisen', 'secondary', () => pick('Pakete zuweisen', ['Zuweisen', 'Zugewiesen'], new Set(items.map(p => p.id)), p => { items.push({ id: p.id, package: p.package, name: p.name, version: fixed() ? p.versions[0] ?? '' : '', parameters: '', installedAs: '', versions: p.versions }); drawPackages(); change(); }, p => { items.splice(items.findIndex(x => x.id === p.id), 1); drawPackages(); change(); }, chosen.map(a => a.id))), Icons.plus);
             const bulk = manage ? bastionBulk(t, { one: 'Paket', many: 'Pakete', take: true, final: false, text: () => 'Auf den Geräten bleiben die Programme installiert. Die Änderung gilt erst nach dem Speichern.', remove: async p => { items.splice(items.indexOf(p), 1); return { ok: true, message: 'Entfernt.' }; }, done: () => { drawPackages(); change(); } }) : null;
+            // Mehrere Programme auf einmal. Welche davon über diese Quelle gehen, steht dabei.
+            const isSet = p => p.id.startsWith('set:');
+            const addSet = manage && button('Softwarepaket hinzufügen', 'secondary', e => {
+                const at = e.currentTarget.getBoundingClientRect(), free = (known.sets ?? []).filter(s => !items.some(p => p.id === s.id));
+                if (!free.length) { bastionToast(known.sets?.length ? 'Alle Softwarepakete sind schon dabei.' : 'Es gibt noch kein Softwarepaket. Anlegen kannst du es links unter „Softwarepakete“.', 'warn'); return; }
+                const { item } = window.bastionMenu;
+                window.bastionMenu(at.left, at.bottom + 4, 'Softwarepaket hinzufügen', [free.map(s => item(s.id, Icons.cube, s.name)).join('')], id => { const s = free.find(x => x.id === id); items.push({ id: s.id, name: s.name, package: s.package, version: '', parameters: '', installedAs: '' }); drawPackages(); change(); });
+            });
             const drop = p => { items.splice(items.indexOf(p), 1); drawPackages(); change(); };
             function drawPackages() {
                 body.replaceChildren(...items.map(p => {
+                    if (isSet(p)) {
+                        const wide = el('td', 'muted', 'Neueste Version, ohne Parameter'), href = `/patch-management/software-sets?open=${p.id.slice(4)}`;
+                        wide.colSpan = t.tHead.rows[0].cells.length - 1 - (manage ? 2 : 0);
+                        const tr = el('tr', null, bulk && bulk.cell(p.id, p.name, p), named(p.name, p.package), wide, manage && el('td', 'asg-actions', iconButton(Icons.bin, 'Entfernen', () => drop(p), 'danger')));
+                        menu(tr, p.name, () => [[[Icons.cube, 'Softwarepaket ansehen', async () => { if (await leave()) location.href = href; }]], [manage && [Icons.bin, 'Entfernen', () => drop(p), '', true]]]);
+                        tr.hidden = !!q.value.trim() && !finds(p.name, q.value);
+                        return tr;
+                    }
                     const version = select([['', 'Neueste'], ...[...new Set([...(p.versions ?? []), p.version].filter(Boolean))].map(v => [v, v])], p.version), vcell = el('td', null, fixed() ? version : el('span', 'muted', 'Immer neueste')), extra = input(p.parameters, { mono: true, max: Own ? 4000 : 300, placeholder: bastionSay(Own ? 'wie im Paket' : 'optional'), label: 'Parameter' }), as = input(p.installedAs, { max: 200, placeholder: bastionSay(Own ? 'wie im Paket' : 'wie Paketname'), label: 'Installiert als' });
                     version.setAttribute('aria-label', 'Version');
                     if (!(p.versions?.length > 1)) {
@@ -398,7 +417,7 @@
                 bulk?.sync();
             }
             q.addEventListener('input', e => { e.stopPropagation(); drawPackages(); }); findBox.addEventListener('change', e => e.stopPropagation());
-            const packagesBox = el('div', 'pm-stack', modes, el('div', 'pkg-bar', findBox, manage && more), scroll, el('small', 'muted', Own ? '„Neueste“ ist immer die neueste freigegebene Version. Eigene Parameter ersetzen hier die aus dem Paket, Platzhalter für eigene Felder gehen auch hier.' : 'Parameter gehen unverändert an die Paketverwaltung. Bastion schreibt sie in kein Protokoll und merkt sich ungespeicherte nicht im Browser.'), Given && el('small', 'muted', Given));
+            const packagesBox = el('div', 'pm-stack', modes, el('div', 'pkg-bar', findBox, manage && more, addSet), scroll, el('small', 'muted', Own ? '„Neueste“ ist immer die neueste freigegebene Version. Eigene Parameter ersetzen hier die aus dem Paket, Platzhalter für eigene Felder gehen auch hier.' : 'Parameter gehen unverändert an die Paketverwaltung. Bastion schreibt sie in kein Protokoll und merkt sich ungespeicherte nicht im Browser.'), Given && el('small', 'muted', Given));
 
             const allBox = what.querySelector('[value=all]');
             function sync() {
@@ -415,7 +434,8 @@
             const drawTags = () => { tagChips.replaceChildren(...tags.map(x => { const b = chip(x, manage ? () => { tags.splice(tags.indexOf(x), 1); drawTags(); change(); } : null); b.classList.add('tag'); return b; })); tagChips.hidden = !tags.length; };
             const addTags = () => { const found = tagInput.value.split(/[,;]/).map(x => x.trim()).filter(x => x && !tags.some(y => y.toLowerCase() === x.toLowerCase())); tagInput.value = ''; if (!found.length) return; tags.push(...new Set(found)); drawTags(); change(); };
             tagInput.translate = false; tagInput.dataset.noDraft = '';
-            tagInput.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTags(); } }); tagInput.addEventListener('change', e => { e.stopPropagation(); addTags(); }); drawTags();
+            tagInput.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTags(); } }); tagInput.addEventListener('change', e => e.stopPropagation()); tagInput.addEventListener('blur', addTags); drawTags();
+            window.bastionTags.suggest(tagInput, { taken: () => tags, pick: x => { tagInput.value = x; addTags(); tagInput.focus(); } });
             const error = errorLine(), save = button('Speichern', '', send), undo = button('Verwerfen', 'secondary', async () => { if (await leave()) { if (c.id) show(by(c.id)); else { current = null; load(); } } }), gone = c.id && button('Löschen', 'secondary danger-text', () => removeConfig(c));
             async function send() {
                 const bad = [...form.querySelectorAll('input')].find(i => !i.closest('[hidden]') && !i.checkValidity());

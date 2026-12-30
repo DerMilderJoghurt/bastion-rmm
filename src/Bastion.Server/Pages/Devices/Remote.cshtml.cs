@@ -26,6 +26,13 @@ public sealed class RemoteModel(
     /// <summary>„Desktop entschlacken“ ist durch eine Regel gesperrt.</summary>
     public bool NoDeclutter { get; private set; }
 
+    public bool CanInputLock { get; private set; }
+    public bool CanScreenshot { get; private set; }
+    /// <summary>Aufnehmen geht erst, wenn der Agent den Hinweis am Gerät zeigen kann.</summary>
+    public bool CanRecord { get; private set; }
+    /// <summary>Ende-zu-Ende verschlüsselt, siehe remote-seal.js.</summary>
+    public bool Sealed { get; private set; }
+
     public AgentEntity Device { get; private set; } = new();
     public Guid SessionId { get; private set; }
     /// <summary>Über „Konsole“ einer Hyper-V-VM geöffnet (ab 0.76.1). Dann tippt Strg+V die Zwischenablage, denn vmconnect kennt sonst kein Einfügen.</summary>
@@ -59,9 +66,20 @@ public sealed class RemoteModel(
         CanChat = rights.Has(Permissions.ChatView, agent.Site?.CustomerId);
         Device = agent;
         SessionId = s.Id;
-        (ViewOnly, NoDeclutter) = (s.ViewOnly, s.NoDeclutter);
+        (ViewOnly, NoDeclutter, CanInputLock, CanScreenshot, Sealed) = (s.ViewOnly, s.NoDeclutter, s.InputLock, s.Screenshot, s.Sealed);
+        CanRecord = s.Record && AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.RemoteSealMinVersion);
         PrefsJson = Recent.RemotePrefs.Parse(await db.Users.Where(u => u.Id == access.UserId).Select(u => u.RemotePrefsJson).FirstOrDefaultAsync(ct))?.ToJson() ?? "";
         return Page();
+    }
+
+    /// <summary>Hält ein Bildschirmfoto im Protokoll fest. Das Bild selbst bleibt im Browser.</summary>
+    public async Task<IActionResult> OnPostScreenshotAsync(Guid id, Guid session, bool file, CancellationToken ct)
+    {
+        var s = sessions.Find(session);
+        if (s is null || s.AgentId != id || s.UserId != access.UserId || await db.Agents.AsNoTracking().Include(a => a.Site).FirstOrDefaultAsync(a => a.Id == id, ct) is not { } agent) return NotFound();
+        if (!s.Screenshot || !(await access.GetAsync(ct)).Has(Permissions.RemoteScreenshot, agent.Site?.CustomerId)) return Forbid();
+        await audit.WriteAsync("remote.screenshot", agent, file ? "als Datei" : "in die Zwischenablage", ct);
+        return new JsonResult(new { ok = true });
     }
 
     /// <summary>Dateiübertragung im Fernwartungsfenster: eigener Dateikanal, Antwort als JSON.</summary>

@@ -57,6 +57,12 @@ public sealed class UserService(LanguageStore languages, BastionDbContext db, ID
         var now = time.GetUtcNow();
         if (user.LockedUntilUtc > now) return (LoginResult.Locked, user);
 
+        if (user.PasswordHash.Length == 0)
+        {
+            // Nur über Single Sign-on. Gleiche Rechenzeit, und kein Zähler: So sperrt niemand ein Konto aus, das gar kein Kennwort hat.
+            Hasher.VerifyHashedPassword(Dummy, DummyHash, password);
+            return (LoginResult.Invalid, user);
+        }
         var verified = Hasher.VerifyHashedPassword(user, user.PasswordHash, password);
         if (verified == PasswordVerificationResult.Failed)
         {
@@ -88,6 +94,16 @@ public sealed class UserService(LanguageStore languages, BastionDbContext db, ID
 
     public bool VerifyPassword(UserEntity user, string? password)
         => !string.IsNullOrEmpty(password) && Hasher.VerifyHashedPassword(user, user.PasswordHash, password) != PasswordVerificationResult.Failed;
+
+    /// <summary>
+    /// Bestätigung vor etwas Heiklem. Wer über Single Sign-on angelegt ist, hat kein Kennwort: Dann zählt, dass die Anmeldung beim Anbieter gerade erst war.
+    /// </summary>
+    /// <returns>Warum nicht, null = bestätigt.</returns>
+    public string? Confirm(UserEntity user, string? password, HttpContext http)
+        => user.PasswordHash.Length > 0 ? VerifyPassword(user, password) ? null : "Das Passwort stimmt nicht."
+            : SessionOf(http, sessions) is { External: not null } session && time.GetUtcNow() - session.CreatedUtc < FreshFor ? null
+            : "Dein Konto hat kein Passwort. Melde dich ab, über Single Sign-on neu an und mach es dann innerhalb von 10 Minuten.";
+    private static readonly TimeSpan FreshFor = TimeSpan.FromMinutes(10);
 
     public static bool HasTwoFactor(UserEntity user) => user.TotpEnabled || user.Passkeys.Count > 0;
 
@@ -133,14 +149,15 @@ public sealed class UserService(LanguageStore languages, BastionDbContext db, ID
             new Claim(RunClaim, Run),
         ], scheme));
 
-    public async Task SignInAsync(HttpContext http, UserEntity user, CancellationToken ct)
+    /// <param name="external">Angemeldet über einen Anbieter; null = mit Kennwort oder Passkey, oder die Anmeldung läuft schon und bleibt, wie sie ist.</param>
+    public async Task SignInAsync(HttpContext http, UserEntity user, CancellationToken ct, ExternalLogin? external = null)
     {
         user.FailedLogins = 0;
         user.LockedUntilUtc = null;
         user.LastLoginUtc = time.GetUtcNow();
         await db.SaveChangesAsync(ct);
         await http.SignOutAsync(TwoFactorScheme);
-        var session = sessions.Start(SessionId(http.User), user, http.Connection.RemoteIpAddress?.ToString() ?? "", LoginSessions.BrowserName(http.Request.Headers.UserAgent.ToString()));
+        var session = sessions.Start(SessionId(http.User), user, http.Connection.RemoteIpAddress?.ToString() ?? "", LoginSessions.BrowserName(http.Request.Headers.UserAgent.ToString()), external);
         var principal = Principal(user, CookieAuthenticationDefaults.AuthenticationScheme);
         ((ClaimsIdentity)principal.Identity!).AddClaim(new(SessionClaim, session.Id.ToString()));
         // Nur bei „Unbegrenzt“ überlebt das Cookie das Schließen des Browsers.
@@ -210,7 +227,7 @@ public sealed class UserService(LanguageStore languages, BastionDbContext db, ID
         }
         if (user.MustChangePassword)
             context.HttpContext.Items[PendingAction] = "password";
-        else if (!user.TotpEnabled && user.Passkeys == 0 && context.HttpContext.RequestServices.GetRequiredService<TwoFactorSettings>().Applies(user.RequireTwoFactor, user.TwoFactorExempt))
+        else if (!user.TotpEnabled && user.Passkeys == 0 && context.HttpContext.RequestServices.GetRequiredService<LoginSessions>().Find(SessionId(context.Principal))?.External is not { TrustTwoFactor: true } && context.HttpContext.RequestServices.GetRequiredService<TwoFactorSettings>().Applies(user.RequireTwoFactor, user.TwoFactorExempt))
             context.HttpContext.Items[PendingAction] = "2fa";
     }
 

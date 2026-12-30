@@ -18,6 +18,7 @@ namespace Bastion.Agent.Services;
 public sealed class AgentConnectionService(
     IOptions<AgentOptions> options,
     AgentStateStore stateStore,
+    AddressBook addresses,
     RegistrationClient registration,
     InventoryCollector inventory,
     ServerCertificateValidator certificateValidator,
@@ -73,11 +74,14 @@ public sealed class AgentConnectionService(
                 if (!uninstaller.IsUninstalling) uninstaller.ForgetLocal();
                 continue;
             }
+            AgentState? saved = null, state = null;
+            var stood = false;
             try
             {
-                var state = await EnsureRegisteredAsync(stoppingToken);
+                saved = await EnsureRegisteredAsync(stoppingToken);
+                state = addresses.Target(saved);
                 guard.Beat();
-                await RunConnectionAsync(state, () => attempt = 0, stoppingToken);
+                await RunConnectionAsync(state, () => { (attempt, stood) = (0, true); addresses.Arrived(state); }, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -85,12 +89,23 @@ public sealed class AgentConnectionService(
             }
             catch (AgentRejectedException)
             {
-                logger.LogWarning("Server kennt diesen Agent nicht mehr. Zugangsdaten werden verworfen, Neuregistrierung folgt.");
-                stateStore.Delete();
+                var elsewhere = await addresses.RejectedAsync(saved!, state!, stoppingToken);
+                if (stoppingToken.IsCancellationRequested) break;
+                if (!elsewhere)
+                {
+                    logger.LogWarning("Server kennt diesen Agent nicht mehr. Zugangsdaten werden verworfen, Neuregistrierung folgt.");
+                    _registerAt = state!.ServerUrl;
+                    stateStore.Delete();
+                }
             }
             catch (Exception ex)
             {
                 logger.LogWarning("Verbindung fehlgeschlagen: {Message}", ex.Message);
+                if (!stood && saved is not null && state is not null)
+                {
+                    guard.Beat();
+                    await addresses.MissedAsync(saved, state, stoppingToken);
+                }
             }
 
             adminAccount.Disconnected();
@@ -122,7 +137,8 @@ public sealed class AgentConnectionService(
             return existing;
 
         var opts = options.Value;
-        var serverUrl = ValidateServerUrl(opts.ServerUrl);
+        // Nach einem Umzug kennt die Konfiguration nur die Adresse von damals.
+        var serverUrl = ValidateServerUrl(_registerAt ?? opts.ServerUrl);
         if (string.IsNullOrWhiteSpace(opts.EnrollmentToken))
             throw new InvalidOperationException("Kein EnrollmentToken konfiguriert und noch nicht registriert.");
 
@@ -134,13 +150,15 @@ public sealed class AgentConnectionService(
             InventoryCollector.AgentVersion,
             AgentProtocol.Version), ct);
 
-        var state = new AgentState(response.AgentId, response.AgentSecret, serverUrl.ToString());
+        var state = new AgentState(response.AgentId, response.AgentSecret, serverUrl.ToString(), ServerCertificate: certificateValidator.Proven);
         stateStore.Save(state);
         logger.LogInformation("Registrierung erfolgreich, Agent-ID {AgentId}", state.AgentId);
         ownComputer.Registered();
         return state;
     }
 
+    /// <summary>Hier war der Agent zuletzt angemeldet, bevor der Server ihn nicht mehr kannte.</summary>
+    private string? _registerAt;
     private int _inventoryMinutes = IntervalOf(null);
 
     /// <summary>Vorgabe des Servers für den Abstand der Inventarisierung (ab 0.72.0), in Grenzen gehalten.</summary>
@@ -185,6 +203,7 @@ public sealed class AgentConnectionService(
         {
             Received("Angaben zum Server");
             updater.PinServerKey(info);
+            addresses.Learn(info);
             extensions.Apply(info.Extensions, ct);
             _compare = info.InventorySync;
             _uninstallReports = info.UninstallReports;
@@ -273,6 +292,7 @@ public sealed class AgentConnectionService(
         _ = InstallReports.SendAsync(report => connection.InvokeAsync(nameof(IAgentHubServer.ReportInstall), report, uploading.Token), logger, uploading.Token);
         _ = ReportInstallsAsync(connection, uploading.Token);
         _ = ownComputer.ClaimAsync(connection, uploading.Token);
+        _ = MoveHomeAsync(closed, uploading.Token);
         try
         {
             var lastInventory = DateTime.UtcNow;
@@ -329,6 +349,14 @@ public sealed class AgentConnectionService(
             throw;
         }
         finally { uploading.Cancel(); }
+    }
+
+    /// <summary>Beendet die Verbindung, wenn der Agent zur Hauptadresse wechseln soll (ab 0.107.0).</summary>
+    private async Task MoveHomeAsync(TaskCompletionSource closed, CancellationToken ct)
+    {
+        if (!await addresses.HomewardAsync(ct)) return;
+        Volatile.Write(ref _rejoining, true);
+        closed.TrySetResult();
     }
 
     private AgentActionResult RestartService(AgentActionRequest request)

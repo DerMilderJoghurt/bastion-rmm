@@ -141,6 +141,8 @@ public static class StartupRestore
             foreach (var entry in Directory.EnumerateFileSystemEntries(folders.NewFiles).ToList()) Move(entry, Path.Combine(folders.Data, Path.GetFileName(entry)));
             Directory.Delete(folders.NewFiles, recursive: true);
         }
+        // Die Sicherung liest erst die Datenbank und dann die Dateien. Das gemerkte Ende des Activity Feeds kann deshalb neuer sein als sein Inhalt.
+        if (Directory.Exists(Path.Combine(folders.Data, "keys"))) File.Delete(Path.Combine(folders.Data, "keys", Users.AuditChain.EndFileName));
         if (Directory.Exists(folders.OldFiles)) Directory.Delete(folders.OldFiles, recursive: true);
         File.Delete(folders.Swapped);
     }

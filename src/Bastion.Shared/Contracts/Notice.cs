@@ -5,7 +5,7 @@ namespace Bastion.Shared.Contracts;
 /// <param name="Reply">Der Benutzer darf im Chat antworten.</param>
 /// <param name="Accounts">Nur diese Konten, leer = alle Angemeldeten.</param>
 /// <param name="Author">So nennt sich der Absender beim Benutzer.</param>
-public sealed record NoticeDto(Guid Id, string Title, string Text, int Timeout, bool Reply, IReadOnlyList<string> Accounts, string Author, string Company, string Color, string? Logo, DateTimeOffset AtUtc);
+public sealed record NoticeDto(Guid Id, string Title, string Text, int Timeout, bool Reply, IReadOnlyList<string> Accounts, string Author, string Company, string Color, string? Logo, DateTimeOffset AtUtc, bool Urgent = false);
 
 /// <summary>Was aus der Nachricht bei einem Benutzer geworden ist. Der Agent meldet jede Änderung und nach einer Unterbrechung alles, was der Server noch nicht weiß.</summary>
 /// <param name="Account">Leer = kein einzelner Benutzer, sondern alle Terminals unter Linux.</param>

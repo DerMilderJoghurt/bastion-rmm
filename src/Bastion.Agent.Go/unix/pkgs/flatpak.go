@@ -354,10 +354,13 @@ func flatpakCommand(ctx context.Context, name, verb string, extra []string) (Com
 			}
 		}
 		if user == nil && !slices.Contains(remotes, remote) {
-			if remote == flathub {
-				return Command{}, fmt.Errorf("Flathub ist auf diesem Gerät noch nicht eingerichtet.")
+			if remote != flathub {
+				return Command{}, fmt.Errorf("Die Quelle „%s“ gibt es auf diesem Gerät nicht.", remote)
 			}
-			return Command{}, fmt.Errorf("Die Quelle „%s“ gibt es auf diesem Gerät nicht.", remote)
+			// Ab 0.107.0 wie bei einem einzelnen Benutzer: Wer ein Programm aus Flathub verteilt, muss die Quelle nicht erst an jedem Gerät einrichten.
+			if err := addFlathub(ctx, nil); err != nil {
+				return Command{}, err
+			}
 		}
 		// Für einen Benutzer zählen nur dessen eigene Quellen.
 		if user != nil && !slices.Contains(flatpakRemotes(ctx, user), remote) {

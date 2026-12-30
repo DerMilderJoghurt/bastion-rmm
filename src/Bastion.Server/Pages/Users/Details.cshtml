@@ -84,7 +84,11 @@
                 <dt>Authenticator-App</dt><dd>@(u.TotpEnabled ? "eingerichtet" : "nein")</dd>
                 <dt>Passkeys</dt><dd>@(u.Passkeys.Count == 0 ? "keine" : string.Join(", ", u.Passkeys.Select(p => p.Name)))</dd>
                 <dt>Wiederherstellung</dt><dd>@u.RecoveryCodeHashes.Length Codes übrig</dd>
-                <dt>Passwort geändert</dt><dd>@u.PasswordChangedUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</dd>
+                <dt>Passwort geändert</dt><dd>@if (u.PasswordHash.Length == 0) { <text>hat kein Passwort</text> } else { @u.PasswordChangedUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm") }</dd>
+                @foreach (var (link, provider) in Model.Links)
+                {
+                    <dt>Single Sign-on</dt><dd>@Data(provider): @Data(link.Name)@if (link.Managed) { <text> (vom Anbieter angelegt, Rolle kommt von dort)</text> }</dd>
+                }
             </dl>
             @if (Model.May(Permissions.UsersManageReset))
             {

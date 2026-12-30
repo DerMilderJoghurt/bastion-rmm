@@ -16,11 +16,11 @@ public static class ScriptJobs
     public static string? FillJob(this ScriptIndex index, JobEntity job, string? before, bool strict)
     {
         var o = JobRules.Options(job);
-        if (o.ScriptId is null) return strict ? "Bitte ein Skript wählen." : null;
-        var script = index.Find(o.ScriptId);
+        if (o.Runs is null) return strict ? job.Kind == JobKinds.Block ? "Bitte wählen, was passieren soll." : "Bitte ein Skript wählen." : null;
+        var script = index.Find(o.Runs);
         if (ScriptIndex.Unusable(script, check: false) is { } unusable) return strict ? unusable : null;
         var old = before is null ? null : JobRules.Options(new JobEntity { OptionsJson = before });
-        var (values, problem) = index.Clean(script!, o.Values, old?.ScriptId == o.ScriptId ? old?.Values : null);
+        var (values, problem) = index.Clean(script!, o.Values, old?.Runs == o.Runs ? old?.Values : null);
         if (problem is not null && strict) return problem;
         job.OptionsJson = JobRules.ToJson(o with { Values = values.Count == 0 ? null : values, ScriptName = script!.Name, ScriptOs = script.Definition!.Platforms });
         return null;

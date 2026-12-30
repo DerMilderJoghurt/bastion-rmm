@@ -60,6 +60,9 @@ public sealed class PackageService(IServiceScopeFactory scopes, ScheduleZones zo
             await own.LoadAsync(db, ct);
             var configs = await db.PackageConfigs.AsNoTracking().OrderBy(c => c.Name).ToListAsync(ct);
             var exceptions = await db.PackageExceptions.AsNoTracking().OrderBy(e => e.Name).ToListAsync(ct);
+            var sets = await db.SoftwareSets.AsNoTracking().OrderBy(s => s.Name).ToListAsync(ct);
+            foreach (var c in configs)
+                if (PackageRules.Find(extensions, c.Source) is { } source) c.FromSets = SoftwareSets.For(c, source, sets);
             Dictionary<Guid, IReadOnlyList<PackageHit>> hits = [];
             Dictionary<Guid, HashSet<Guid>> exceptionDevices = [];
             List<PackageDevice> devices = [];
@@ -81,7 +84,7 @@ public sealed class PackageService(IServiceScopeFactory scopes, ScheduleZones zo
                 foreach (var e in scoped)
                     if (targets.TryGetValue(e.RuleId!.Value, out var target)) exceptionDevices[e.Id] = facts.Where(f => evaluator.Matches(target, f)).Select(f => f.Id).ToHashSet();
             }
-            PackageBook book = new() { Configs = configs, Exceptions = exceptions, Hits = hits, ExceptionDevices = exceptionDevices };
+            PackageBook book = new() { Configs = configs, Sets = sets, Exceptions = exceptions, Hits = hits, ExceptionDevices = exceptionDevices };
             Changed(_book, book);
             _book = book;
             guard.Packages.Set(devices.Select(d => (d.Id, Excepted: (IReadOnlySet<string>)book.Excepted(d))).Where(x => x.Excepted.Count > 0).ToDictionary(x => x.Id, x => x.Excepted));
@@ -100,6 +103,18 @@ public sealed class PackageService(IServiceScopeFactory scopes, ScheduleZones zo
             if (old != fresh) Say(id, $"Es gelten jetzt: {fresh}. Vorher: {old}");
         }
         static string Names(PackageBook b, Guid id) => string.Join(", ", b.Active(id).Select(h => $"„{h.Config.Name}“")) is { Length: > 0 } n ? n : "keine Konfiguration";
+    }
+
+    /// <summary>
+    /// Die einzelnen Programme zu einer Auswahl. Ein Softwarepaket liefert nur, was auf dieses System passt, der Rest ist dort kein Fehler. null = das Softwarepaket gibt es nicht mehr.
+    /// </summary>
+    /// <param name="stand">Fehlt die Paketverwaltung am Gerät, fällt das Programm auch weg.</param>
+    public IReadOnlyList<(ConfigPackage Package, PackageSource Source)>? Unfold(ConfigPackage chosen, string platform, PackageStand? stand = null)
+    {
+        var sources = PackageRules.Sources(extensions);
+        if (SoftwareSets.Of(chosen.Id) is not { } id) return sources.FirstOrDefault(s => s.Has(chosen.Id)) is { } one ? [(chosen, one)] : [];
+        if (_book.Sets.FirstOrDefault(s => s.Id == id) is not { } set) return null;
+        return [.. SoftwareSets.Items(set).Select(p => (p, sources.FirstOrDefault(s => s.Has(p.Id))!)).Where(x => x.Item2 is { } s && s.Platform == platform && (stand is null || stand.Unknown || s.Own || stand.Managers.Contains(x.p.Id.Split(':')[0]) || stand.Setup.Contains(x.p.Id.Split(':')[0])))];
     }
 
     /// <summary>Installierte Pakete eines Geräts aus der Datenbank, ohne es zu fragen.</summary>
@@ -353,7 +368,7 @@ public sealed class PackageService(IServiceScopeFactory scopes, ScheduleZones zo
                     continue;
                 }
                 var job = JobOf(device.Id, config, p, pass.Occasion, now);
-                (job.Action, job.FromVersion, job.Version, job.Pinned, job.Parameters, job.Custom) = (verdict.Action, ClipOrNull(verdict.From, 128), ClipOrNull(verdict.To, 128), p.Version is not null, p.Parameters, p.Parameters is not null);
+                (job.Action, job.FromVersion, job.Version, job.Pinned, job.Parameters, job.Custom) = (verdict.Action, ClipOrNull(verdict.From, 128), ClipOrNull(verdict.To, 128), p.Version is not null, PackageRules.ParametersFor(p.Id, verdict.Action, p.Parameters), PackageRules.ParametersFor(p.Id, verdict.Action, p.Parameters) is not null);
                 db.PackageJobs.Add(job);
                 busy.Add(p.Id);
                 started.Add(Text(job));
@@ -690,7 +705,8 @@ public sealed class PackageService(IServiceScopeFactory scopes, ScheduleZones zo
     /// <summary>Welche Konfigurationen eine Regel verwendet. Danach wertet <see cref="SyncAsync"/> aus.</summary>
     public static async Task AssignAsync(BastionDbContext db, Guid rule, IReadOnlyCollection<Guid> configs, DateTimeOffset now, CancellationToken ct)
     {
-        foreach (var c in await db.PackageConfigs.ToListAsync(ct))
+        // Die Konfigurationen zu Softwarepaketen führt SoftwareSets.AssignAsync.
+        foreach (var c in await db.PackageConfigs.Where(c => c.SetId == null).ToListAsync(ct))
         {
             var wanted = configs.Contains(c.Id);
             if (c.Rules.Contains(rule) == wanted) continue;

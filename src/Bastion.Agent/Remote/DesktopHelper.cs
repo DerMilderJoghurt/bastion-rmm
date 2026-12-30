@@ -50,7 +50,7 @@ public static class DesktopHelper
             else
             {
                 var (display, tweaks, clipboard) = CreateExtras(capture, input);
-                try { new HelperSession(framed, capture, input, display, tweaks, clipboard).Run(); }
+                try { new HelperSession(framed, capture, input, display, tweaks, clipboard, blocker: Blocker(capture)).Run(); }
                 catch (Mac.ScreenGoneException) { code = ChildProcessLauncher.RestartCode; }
             }
             if (code != 0 && OperatingSystem.IsMacOS()) framed.WriteAsync(new[] { RestartMessage }, CancellationToken.None).GetAwaiter().GetResult();
@@ -173,6 +173,10 @@ public static class DesktopHelper
         return (null, null, null);
     }
 
+    /// <summary>Linux sperrt der Dienst selbst (Bastion.Agent.Go/unix/screen). Auf dem Mac geht es nicht verlässlich: Kennwortfelder umgehen jede Sperre.</summary>
+    private static IInputBlocker? Blocker(IScreenCapture capture)
+        => OperatingSystem.IsWindows() ? new WindowsInputBlocker() : capture is TestPatternCapture ? new TestPatternBlocker() : null;
+
     internal static string? ArgValue(string[] args, string name)
     {
         var i = Array.IndexOf(args, name);
@@ -188,10 +192,14 @@ internal sealed class HelperSession(
     IDisplayControl? display = null,
     IDesktopTweaks? tweaks = null,
     IClipboardAccess? clipboard = null,
-    Background.IBackgroundDesktop? background = null)
+    Background.IBackgroundDesktop? background = null,
+    IInputBlocker? blocker = null)
 {
     /// <summary>So viele Bilder dürfen unbestätigt unterwegs sein. Verhindert Stau bei langsamer Leitung.</summary>
     private const int MaxInFlight = 2;
+
+    private readonly InputLockKeeper? _lock = blocker is null ? null : new(blocker);
+    private TimeSpan _refusedAt = TimeSpan.FromSeconds(-10);
 
     private readonly ConcurrentQueue<byte[]> _inputQueue = new();
     private readonly AutoResetEvent _wake = new(false);
@@ -276,6 +284,9 @@ internal sealed class HelperSession(
                         Interlocked.Exchange(ref _inFlight, 0);
                         _attached = true;
                         break;
+                    case RemoteDesktopProtocol.InputLock when msg.Length >= 2 && msg[1] == RemoteDesktopProtocol.InputLockAlive:
+                        _lock?.Alive();
+                        break;
                     default:
                         _inputQueue.Enqueue(msg);
                         break;
@@ -302,23 +313,38 @@ internal sealed class HelperSession(
         var captures = 0;
         var lastError = "";
         int width = 0, height = 0;
+        // Hängt dieser Thread, etwa weil die Leitung steht, kann nur ein anderer die Sperre lösen. Reicht das Abbrechen nicht, endet der
+        // Prozess, und Windows gibt die Eingabe selbst frei.
+        using var guard = _lock is null ? null : new Timer(_ =>
+        {
+            if (_lock.Hangs(InputLockKeeper.Overdue)) _stop.Cancel();
+            if (_lock.Hangs(InputLockKeeper.Hopeless)) Environment.Exit(1);
+        }, null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
         try
         {
+            if (_lock is not null) SendLock(_lock.State());
             while (!_stop.IsCancellationRequested)
             {
                 try
                 {
-                    if (capture.SyncDesktop())
+                    var switched = capture.SyncDesktop();
+                    if (switched)
                     {
                         _refresh = true;
                         _displayInfoDirty = true;
                     }
+                    if (_lock?.Tick(switched) is { } state) SendLock(state);
 
                     while (_inputQueue.TryDequeue(out var msg))
                     {
                         // Im Hintergrundmodus fragt jede Mausbewegung das Fenster darunter, deshalb zählt von mehreren hintereinander nur die letzte.
                         if (background is not null && msg[0] == RemoteDesktopProtocol.MouseMove && _inputQueue.TryPeek(out var next) && next[0] == RemoteDesktopProtocol.MouseMove) continue;
                         ApplyInput(msg);
+                        if (input.TakeRefused() && _clock.Elapsed - _refusedAt > TimeSpan.FromSeconds(10))
+                        {
+                            _refusedAt = _clock.Elapsed;
+                            TrySend(TextMessage(RemoteDesktopProtocol.Notice, "Maus und Tastatur kommen gerade nicht an. Vermutlich hat eine andere Fernwartung oder ein anderes Fenster die Eingabe am Gerät gesperrt."));
+                        }
                         lastInput.Restart();
                     }
 
@@ -450,6 +476,7 @@ internal sealed class HelperSession(
         }
         finally
         {
+            _lock?.End();
             _video?.Dispose();
             // Änderungen am Gerät immer zurücknehmen, auch wenn der Browser einfach weg ist.
             try { display?.RestoreModes(); } catch (Exception) { }
@@ -623,10 +650,23 @@ internal sealed class HelperSession(
                 Send(TextMessage(Background.BackgroundPipe.Started, JsonSerializer.Serialize(new Background.BackgroundStarted(start.Id, error))));
                 break;
             }
+            case RemoteDesktopProtocol.CtrlAltDel:
+                _lock?.OwnKeys();
+                break;
+            case RemoteDesktopProtocol.InputLock when m.Length >= 2 && _lock is not null:
+                SendLock(m[1] != 0 ? _lock.Lock() : _lock.Unlock(null));
+                break;
             case RemoteDesktopProtocol.LockScreen when background is null:
                 if (!input.LockScreen()) TrySend(FrameEncoder.StatusMessage("Das Gerät ließ sich nicht sperren."));
                 break;
         }
+    }
+
+    private void SendLock(InputLockKeeper.Report report)
+    {
+        var message = TextMessage(RemoteDesktopProtocol.InputLockState, " " + report.Reason);
+        message[1] = report.On ? RemoteDesktopProtocol.InputLockOn : RemoteDesktopProtocol.InputLockFree;
+        Send(message);
     }
 
     private void PollClipboard()

@@ -31,6 +31,15 @@
                 </div>
             }
         </div>
+        <div class="ui-parts">
+            <strong>In der „Übersicht“</strong>
+            <div class="ui-areas">
+                @foreach (var p in AgentInterfaceModel.Parts)
+                {
+                    <div class="ui-area"><label><input type="checkbox" name="home" value="@p.Key" checked="@Model.Rule.Clean().Home!.Contains(p.Key)" /><span><strong>@p.Label</strong><span class="muted fine">@p.Hint</span></span></label></div>
+                }
+            </div>
+        </div>
         <label class="ui-switch"><span><strong>Benutzer dürfen System-Updates installieren</strong><span class="explain">Installiert alle ausstehenden Updates von Windows oder der Linux-Distribution. Neu starten muss der Benutzer selbst, falls das nötig ist. Auf dem Mac geht es über die Systemeinstellungen.</span><span class="muted fine">Nie auf Servern und nicht auf dem Mac</span></span>
             <span class="asg-switch"><input type="checkbox" role="switch" name="userUpdates" value="true" checked="@Model.Rule.UserUpdates" /><span class="asg-switch-track"></span></span></label>
     </section>

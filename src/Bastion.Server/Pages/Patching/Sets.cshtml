@@ -1,0 +1,23 @@
+@page "/patch-management/software-sets"
+@model Bastion.Server.Pages.Patching.SetsModel
+@{
+    ViewData["Title"] = "Patchmanagement";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+}
+@Html.AntiForgeryToken()
+<div class="page-head pm-page-head"><h1>Patchmanagement</h1><partial name="_Sources" model="@("sets")" /></div>
+<div class="pm-main" data-software-sets data-fresh="own" data-sources="@Data(Model.Sources)">
+    <section class="card dev-filters">
+        <p class="muted">Ein Softwarepaket fasst mehrere Programme unter einem Namen zusammen, zum Beispiel „Standardsoftware“. Du wählst es in Konfigurationen, Zuweisungen, Jobs und Workflows wie ein einzelnes Programm. Jedes Gerät bekommt daraus, was es für sein System gibt.</p>
+        <div class="dev-row">
+            <label class="dev-search">@Html.Raw(Ico("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5"))<input type="search" placeholder="Name oder Programm suchen …" autocomplete="off" spellcheck="false" data-q data-no-draft data-no-dirty /></label>
+            @if (Model.CanManage) { <button type="button" class="button" data-new>@Html.Raw(Ico("M12 5v14M5 12h14")) Neues Softwarepaket</button> }
+        </div>
+    </section>
+    <section class="card"><div class="table-scroll"><table class="devices dev-table pm-table" data-cols="software-sets">
+        <thead><tr>@if (Model.CanManage) { <th class="sel"></th> }<th>Name</th><th>Programme</th><th>Paketquellen</th><th>Wird benutzt in</th><th>Geräte</th><th>Geändert</th><th class="live-actions" aria-label="Aktionen" data-filter="off"></th></tr></thead>
+        <tbody><tr><td class="empty-row" colspan="8">Lade …</td></tr></tbody></table></div></section>
+</div>
+<script src="~/js/package-pick.js" asp-append-version="true"></script>
+<script src="~/js/patch-kit.js" asp-append-version="true"></script>
+<script src="~/js/software-sets.js" asp-append-version="true"></script>

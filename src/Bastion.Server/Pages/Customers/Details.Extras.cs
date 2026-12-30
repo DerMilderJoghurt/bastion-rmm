@@ -62,6 +62,7 @@ public sealed partial class DetailsModel
         "sites" => May(Permissions.CustomersViewSites),
         "contacts" => May(Permissions.CustomersViewContacts),
         "assignments" => CanAssignments,
+        "credentials" => May(Permissions.CredentialsView),
         "vulnerabilities" => CanVulnerabilities,
         "updates" => CanSeeSoftwareUpdates || CanSeeWindowsUpdates,
         _ => true,

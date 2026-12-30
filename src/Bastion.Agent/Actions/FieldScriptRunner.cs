@@ -66,12 +66,12 @@ public sealed class FieldScriptRunner(ILogger<FieldScriptRunner> logger)
         var psi = new ProcessStartInfo(windows ? Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe") : "/bin/sh")
         {
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true,
-            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8, WorkingDirectory = windows ? Environment.SystemDirectory : "/",
+            StandardOutputEncoding = ConsoleText.Encoding, StandardErrorEncoding = ConsoleText.Encoding, WorkingDirectory = windows ? Environment.SystemDirectory : "/",
         };
         psi.Environment[Variable] = script.ReplaceLineEndings("\n");
         if (windows)
         {
-            const string start = $"$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8\n$s=[scriptblock]::Create($env:{Variable}); Remove-Item env:{Variable}\n. $s";
+            const string start = $"$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; {ConsoleText.PowerShellOutput}\n$s=[scriptblock]::Create($env:{Variable}); Remove-Item env:{Variable}\n. $s";
             foreach (var a in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(start)) }) psi.ArgumentList.Add(a);
         }
         else
@@ -91,6 +91,7 @@ public sealed class FieldScriptRunner(ILogger<FieldScriptRunner> logger)
         int read;
         while ((read = await reader.ReadAsync(buffer, ct)) > 0)
             if (text.Length < max) text.Append(buffer, 0, Math.Min(read, max - text.Length));
-        return text.Replace("\0", "").ToString().Trim();
+        var said = text.Replace("\0", "").ToString().Trim();
+        return OperatingSystem.IsWindows() ? ConsoleText.Repair(said) : said;
     }
 }

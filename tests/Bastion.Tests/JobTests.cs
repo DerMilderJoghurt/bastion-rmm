@@ -213,6 +213,21 @@ public class JobTests
     [InlineData(120, 240, "egal", false)]
     public void Vorgaben_haben_Grenzen(int delay, int catchUp, string alarm, bool ok) => Assert.Equal(ok, JobSettings.Problem(delay, catchUp, alarm) is null);
 
+    [Theory]
+    [InlineData(0, "ok"), InlineData(1, "bad"), InlineData(2, "warn"), InlineData(3, "bad"), InlineData(null, "bad")]
+    public void Befehle_enden_wie_Skripte(int? code, string state)
+        => Assert.Equal(state, JobService.CommandState(new(Guid.NewGuid(), code, "", "", null, 5)));
+
+    [Fact]
+    public void Ein_Skript_gilt_je_Einsatz()
+    {
+        Bastion.Server.Library.IndexedScript Of(bool jobs, bool checks, bool flows) => new(Guid.NewGuid(), "Probe", "", "", jobs, checks, "released", "own", 1, new()) { ForWorkflows = flows };
+        Assert.Null(Bastion.Server.Library.ScriptIndex.UnusableInWorkflow(Of(false, false, true)));
+        Assert.NotNull(Bastion.Server.Library.ScriptIndex.UnusableInWorkflow(Of(true, true, false)));
+        Assert.Null(Bastion.Server.Library.ScriptIndex.UnusableForHealing(Of(false, true, false)));
+        Assert.NotNull(Bastion.Server.Library.ScriptIndex.UnusableForHealing(Of(false, false, true)));
+    }
+
     // ---- Ursachen ----
 
     private static JobRunEntity Run(string message, int? code = null, string errors = "", string state = JobRunEntity.Failed) => new() { State = state, Message = message, Code = code, Errors = errors };
@@ -236,7 +251,7 @@ public class JobTests
     [Fact]
     public void Jede_Art_braucht_ihr_eigenes_Recht()
     {
-        Assert.All(JobKinds.All, k => Assert.True(FinerPermissionTests.Asks(k.Permission), k.Key));
+        Assert.All(JobKinds.All, k => Assert.True(k.Permission.StartsWith("any:", StringComparison.Ordinal) || FinerPermissionTests.Asks(k.Permission), k.Key));
         Assert.True(FinerPermissionTests.Asks(Bastion.Server.Users.Permissions.JobsRunStart));
     }
 

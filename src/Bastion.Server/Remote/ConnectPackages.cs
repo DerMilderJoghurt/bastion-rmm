@@ -19,8 +19,14 @@ public static class ConnectPackages
     public static readonly IReadOnlyList<string> Architectures = ["amd64", "arm64"];
 
     /// <param name="claim">Nur aus dem eigenen Profil, siehe <see cref="ConnectClaims"/>.</param>
-    internal static byte[] ServerJson(string serverUrl, string? thumbprint, string? claim = null)
-        => claim is null ? JsonSerializer.SerializeToUtf8Bytes(new { url = serverUrl, thumbprint = thumbprint ?? "" }) : JsonSerializer.SerializeToUtf8Bytes(new { url = serverUrl, thumbprint = thumbprint ?? "", claim });
+    internal static byte[] ServerJson(string serverUrl, string? thumbprint, string? claim = null, string? sign = null)
+    {
+        var json = new Dictionary<string, string> { ["url"] = serverUrl, ["thumbprint"] = thumbprint ?? "" };
+        if (claim is not null) json["claim"] = claim;
+        // Öffentlicher Schlüssel des Servers (ab 1.24): Damit zeigt er dem Programm, dass ein neues Zertifikat seines ist.
+        if (sign is { Length: > 0 }) json["sign"] = sign;
+        return JsonSerializer.SerializeToUtf8Bytes(json);
+    }
 
     /// <param name="files">Ordner connect/ im Image: linux/, linux-{arch}/bastion-connect, icon.png.</param>
     public static byte[] Deb(string files, string version, string arch, byte[] serverJson)

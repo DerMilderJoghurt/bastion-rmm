@@ -90,6 +90,7 @@ public sealed partial class DetailsModel
         if (CanAssignments) yield return ("assignments", $"Zuweisungen ({AssignmentCount})");
         if (May(Permissions.DevicesViewActivity)) yield return ("changes", "Activity Feed");
         if (May(Permissions.DevicesViewFields)) yield return ("custom", "Eigene Felder");
+        if (May(Permissions.CredentialsView)) yield return ("credentials", "Zugänge");
         yield return ("links", $"Verknüpfungen ({LinkCount})");
     }
 
@@ -99,7 +100,7 @@ public sealed partial class DetailsModel
     /// <summary>Vorn steht, was man am häufigsten braucht, der Rest in der gewohnten Reihenfolge.</summary>
     public IEnumerable<(string Key, string Title)> TabsByUse() => VisibleTabs().OrderBy(t => Array.IndexOf(MostUsed, ServerRoleBook.Find(t.Key) is null ? t.Key : ServerRoleBook.AnyKey) is >= 0 and var at ? at : MostUsed.Length);
 
-    internal static string NormalizeTab(string? tab) => tab is "hardware" or "checks" or "jobs" or "maintenance" or "custom" or "links" or "assignments" or "vulnerabilities" or ServerRoleBook.AnyKey || LiveTabs.Contains(tab) || ServerRoleBook.Find(tab) is not null ? tab! : "overview";
+    internal static string NormalizeTab(string? tab) => tab is "hardware" or "checks" or "jobs" or "maintenance" or "custom" or "links" or "credentials" or "assignments" or "vulnerabilities" or ServerRoleBook.AnyKey || LiveTabs.Contains(tab) || ServerRoleBook.Find(tab) is not null ? tab! : "overview";
     /// <summary>Reiter, aus dem eine Aktion kam (ab 0.44.0): dorthin geht es danach zurück. Null = Übersicht.</summary>
     private string? ReturnTab => NormalizeTab(Request.Query["tab"]) is var t && t != "overview" ? t : null;
 
@@ -379,7 +380,20 @@ public sealed partial class DetailsModel
         var (agent, denied) = await AuthorizeAsync(id, Permissions.SoftwareInstallNew, track: false, ct);
         if (agent is null) return denied!;
         if (manager is not ("winget" or "apt" or "dnf" or "zypper" or "pacman" or "brew" or "cask" or "flatpak" or "snap" or "apk" or "opkg" or "pkg" or "opnsense") && (manager is null || !extensions.IsSource(manager)) || string.IsNullOrWhiteSpace(q) || q.Length > 64) return BadRequest();
-        return await LiveAsync(agent.Id, AgentActions.AppSearch, new() { ["manager"] = manager, ["q"] = q.Trim() }, ct);
+        if (!tracker.IsConnected(agent.Id)) return Json(new AgentActionResult(false, "Das Gerät ist offline."), null);
+        var key = await packageMemory.KeyAsync(db, agent.Id, manager, q, extensions.IsSource(manager), ct);
+        if (packageMemory.Find(key) is { } known)
+        {
+            var stored = await db.AgentSnapshots.AsNoTracking().Where(s => s.AgentId == agent.Id && s.Kind == AgentActions.Updates).Select(s => s.DataJson).FirstOrDefaultAsync(ct);
+            UpdateStateDto? state = null;
+            try { if (stored is not null) state = JsonSerializer.Deserialize<UpdateStateDto>(stored, JsonSerializerOptions.Web); } catch (JsonException) { }
+            return Json(new AgentActionResult(true, ""), JsonSerializer.SerializeToNode(Packages.PackageMemory.For(known, manager, state), JsonSerializerOptions.Web));
+        }
+        return await LiveAsync(agent.Id, AgentActions.AppSearch, new() { ["manager"] = manager, ["q"] = q.Trim() }, ct, live =>
+        {
+            try { if (JsonSerializer.Deserialize<List<AppVersionDto>>(live.Output!, JsonSerializerOptions.Web) is { } hits) packageMemory.Remember(key, hits); } catch (JsonException) { }
+            return Task.CompletedTask;
+        });
     }
 
     public async Task<IActionResult> OnPostAppsAsync(Guid id, string? op, string? package, string? name, string? version, string? runAs, string? job, string? extra, string? from, bool classic, CancellationToken ct)

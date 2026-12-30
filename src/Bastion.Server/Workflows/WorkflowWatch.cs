@@ -96,16 +96,28 @@ public sealed class WorkflowWatch(IServiceScopeFactory scopes, WorkflowEngine en
         // ---- Verteilen ----
         var late = (Read<List<Late>>("late") ?? []).Where(l => all.Exists(w => w.Entity.Id == l.Workflow && w.Definition.Triggers.Exists(t => t.Id == l.Trigger))).ToList();
         Dictionary<WorkflowEntity, List<WorkflowTarget>> targets = [];
-        void Give(WorkflowEntity w, WorkflowEvent e) => (targets.TryGetValue(w, out var list) ? list : targets[w] = []).Add(new(e.Device, e.Kind, e.Reason, e.Values, e.Alarms, e.Group, engine.ChainOf(e.Device, e.Kind)));
+        Dictionary<Guid, WorkflowTogether> pairs = [];
+        void Give(WorkflowEntity w, WorkflowDefinition d, WorkflowTrigger t, WorkflowEvent e)
+        {
+            if (WorkflowTogether.Counts(d, t))
+            {
+                if (!pairs.TryGetValue(w.Id, out var pair)) pairs[w.Id] = pair = Read<WorkflowTogether>($"together:{w.Id:N}") ?? new();
+                if (pair.Add(d, t, e, now) is not { } whole) return;
+                e = whole;
+            }
+            Start(w, e);
+        }
+        void Start(WorkflowEntity w, WorkflowEvent e) => (targets.TryGetValue(w, out var list) ? list : targets[w] = []).Add(new(e.Device, e.Kind, e.Reason, e.Values, e.Alarms, e.Group, engine.ChainOf(e.Device, e.Kind)));
         foreach (var (w, d) in all)
             foreach (var t in d.Triggers)
                 foreach (var e in events.Where(e => e.Kind == t.Kind && Fits(t, e)))
                     if (int.TryParse(t.With.GetValueOrDefault("delay"), out var minutes) && minutes > 0) late.Add(new(w.Id, t.Id, now.AddMinutes(minutes), e));
-                    else Give(w, e);
+                    else Give(w, d, t, e);
         foreach (var l in late.Where(l => l.Due <= now).ToList())
         {
             late.Remove(l);
-            if (await StillAsync(db, l.Event, ct)) Give(all.First(w => w.Entity.Id == l.Workflow).Entity, l.Event);
+            var (w, d) = all.First(x => x.Entity.Id == l.Workflow);
+            if (await StillAsync(db, l.Event, ct)) Give(w, d, d.Triggers.First(t => t.Id == l.Trigger), l.Event);
         }
         if (late.Count > 0 || marks.ContainsKey("late")) { keep.Add("late"); Write("late", late.TakeLast(MaxEvents)); }
 
@@ -117,7 +129,7 @@ public sealed class WorkflowWatch(IServiceScopeFactory scopes, WorkflowEngine en
                 if (key.Length > 200) key = key[..200];
                 keep.Add(key);
                 var hits = t.Kind == WorkflowCatalog.Unseen ? await UnseenAsync(db, t, now, ct) : await DatesAsync(db, t, ct);
-                if (Read<HashSet<string>>(key) is { } known) foreach (var e in hits.Where(e => !known.Contains(e.Key))) Give(w, e);
+                if (Read<HashSet<string>>(key) is { } known) foreach (var e in hits.Where(e => !known.Contains(e.Key))) Give(w, d, t, e);
                 Write(key, hits.Select(e => e.Key).Order(StringComparer.Ordinal));
             }
             if (d.Triggers.FindAll(t => t.Kind == WorkflowCatalog.Schedule) is { Count: > 0 } plans)
@@ -127,6 +139,12 @@ public sealed class WorkflowWatch(IServiceScopeFactory scopes, WorkflowEngine en
                 Write(key, await ScheduleAsync(db, w, plans, Read<Dictionary<string, DateTimeOffset>>(key), now, x => (targets.TryGetValue(w, out var list) ? list : targets[w] = []).Add(x), ct));
             }
             else w.NextUtc = null;
+            if (d.Together > 0 && $"together:{w.Id:N}" is var both && (pairs.ContainsKey(w.Id) || marks.ContainsKey(both)))
+            {
+                var pair = pairs.GetValueOrDefault(w.Id) ?? Read<WorkflowTogether>(both) ?? new();
+                pair.Trim(d, now);
+                if (pair.Open.Count > 0) { keep.Add(both); Write(both, pair); }
+            }
         }
 
         var started = false;

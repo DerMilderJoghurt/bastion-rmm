@@ -13,7 +13,9 @@ public sealed record ScriptValueDto(string Name, string Type, string Value);
 /// <param name="Edition">Nur bei PowerShell: „5“ = Windows PowerShell 5.1, „7“ = PowerShell 7.</param>
 /// <param name="Bits">64 oder 32, zählt nur bei PowerShell unter Windows.</param>
 /// <param name="User">Mit den Rechten des angemeldeten Benutzers statt als SYSTEM oder root.</param>
-public sealed record ScriptSetupDto(string Edition = ScriptSetupDto.Five, int Bits = 64, bool User = false, IReadOnlyList<ScriptValueDto>? Values = null)
+/// <param name="Return">Variablen, deren Wert nach dem Lauf zurückkommen soll (ab Agent 0.108.0). Ältere übergehen das.</param>
+/// <param name="All">Beim Test: alle Variablen, die das Skript selbst gesetzt hat.</param>
+public sealed record ScriptSetupDto(string Edition = ScriptSetupDto.Five, int Bits = 64, bool User = false, IReadOnlyList<ScriptValueDto>? Values = null, IReadOnlyList<string>? Return = null, bool All = false)
 {
     public const string Key = "setup", Five = "5", Seven = "7";
     /// <summary>So lang darf ein Skript mit diesen Angaben sein. Es reist in Stücken.</summary>
@@ -21,7 +23,10 @@ public sealed record ScriptSetupDto(string Edition = ScriptSetupDto.Five, int Bi
 
     /// <summary>Ohne eine dieser Angaben kann das Skript auch ein älterer Agent ausführen.</summary>
     public static bool Plain(string shell, string script, ScriptSetupDto setup)
-        => (shell != ScriptShells.PowerShell || setup is { Edition: Five, Bits: 64 }) && !setup.User && setup.Values is not { Count: > 0 } && script.Length <= ScriptResultDto.MaxScript;
+        => (shell != ScriptShells.PowerShell || setup is { Edition: Five, Bits: 64 }) && !setup.User && !setup.Wants && setup.Values is not { Count: > 0 } && script.Length <= ScriptResultDto.MaxScript;
+
+    /// <summary>Soll der Agent nach dem Lauf Variablen lesen?</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool Wants => All || Return is { Count: > 0 };
 
     public static ScriptSetupDto? Parse(string? json)
     {
@@ -41,6 +46,15 @@ public sealed record ScriptSetupDto(string Edition = ScriptSetupDto.Five, int Bi
             at += length;
         }
     }
+}
+
+/// <summary>Variable, die ein Skript gesetzt hat.</summary>
+/// <param name="Type">text, number, bool, date, list, object, null oder secret. Zu „secret“ kommt nie ein Wert mit, „object“ nennt nur eine Beschreibung.</param>
+/// <param name="Items">Nur bei „list“.</param>
+public sealed record ScriptVariableDto(string Name, string Type, string Value, IReadOnlyList<string>? Items = null)
+{
+    public const string Text = "text", Number = "number", Bool = "bool", Date = "date", List = "list", Object = "object", Null = "null", Secret = "secret";
+    public const int MaxCount = 300, MaxItems = 200, MaxValue = 16_000;
 }
 
 /// <summary>Namen von Eingaben und Rückgaben.</summary>

@@ -60,7 +60,7 @@ public sealed partial class McpRules(IHttpClientFactory clients, IOptions<Bastio
     /// <summary>Adresse von Bastion, unter der die Anmeldung läuft; null = sie ist aus oder geht hier nicht, weil die Verbindung nicht verschlüsselt ist.</summary>
     /// <param name="connected">Für Programme, die schon verbunden sind: Sie behalten ihren Zugriff, auch wenn sich keine neuen mehr verbinden dürfen.</param>
     public string? ServerFor(HttpRequest request, bool connected = false)
-        => (_current.On || connected) && !demo.Enabled && PublicServerUrl.Resolve(options, request).Url is var url && Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.IsLoopback) ? url : null;
+        => (_current.On || connected) && !demo.Enabled && PublicServerUrl.Here(options.Value, request) is var url && Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.IsLoopback) ? url : null;
 
     // ---- Ziele ----
     [GeneratedRegex(@"^(?<host>[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+(?::\d{1,5})?)(?<path>/[A-Za-z0-9._~!$&'()+,;=:@/-]*\*?)?$", RegexOptions.CultureInvariant)] private static partial Regex Target();

@@ -5,8 +5,8 @@ namespace Bastion.Agent.Interface;
 /// <summary>Wer am anderen Ende der Pipe sitzt. Das sagt Windows, nicht das Fenster.</summary>
 public sealed record InterfaceCaller(uint? Session, string Account);
 
-/// <summary>Anfrage des Fensters, eine JSON-Zeile. Op: state, device, software, updates, inventory, scan, install, kiosk, kioskstart, actions, actionstart, endremote, remote, remotelogo, answer, chat, chatread, chatsend, chatwait, chattyping, chatfile, chatget, chatopen, chatnotice, chatlater, chatlock, notice, noticelogo, noticeok, restart, restartlogo, restartanswer, noticereply.</summary>
-/// <param name="Id">Bei kioskstart die Gruppe aus der Liste, bei actionstart der Knopf.</param>
+/// <summary>Anfrage des Fensters, eine JSON-Zeile. Op: state, device, software, updates, inventory, scan, install, kiosk, kioskstart, actions, actionstart, home, report, restartplan, quiet, endremote, remote, remotelogo, answer, chat, chatread, chatsend, chatwait, chattyping, chatfile, chatget, chatopen, chatnotice, chatlater, chatlock, notice, noticelogo, noticeok, restart, restartlogo, restartanswer, noticereply.</summary>
+/// <param name="Id">Bei kioskstart die Gruppe aus der Liste, bei actionstart der Knopf, bei restartplan der Zeitpunkt (leer = absagen), bei quiet die Minuten (0 = beenden).</param>
 /// <param name="Text">Bei kioskstart Aktion und Paket („install winget:Mozilla.Firefox“), bei actionstart die Antworten als JSON, bei chatsend die Nachricht, bei chatfile der Name der Datei.</param>
 /// <param name="Size">Bei chatfile: So viele Bytes folgen, sobald der Agent mit ok geantwortet hat.</param>
 public sealed record InterfaceRequest(string? Op, string? Id = null, string? Text = null, long Size = 0);
@@ -16,6 +16,10 @@ public sealed record InterfaceKiosk(bool Ok, IReadOnlyList<KioskGroupDto>? Group
 
 /// <summary>Knöpfe für den Benutzer (ab 0.106.0). Error wie bei <see cref="InterfaceResult"/>.</summary>
 public sealed record InterfaceActionList(bool Ok, IReadOnlyList<UserActionDto>? Actions = null, string? Error = null);
+
+/// <summary>Bereich „Übersicht“ (ab 0.108.0). Error wie bei <see cref="InterfaceResult"/>, bei offline kommt dazu der letzte bekannte Stand.</summary>
+/// <param name="Quiet">Bis dahin gilt „Bitte nicht stören“, null = aus.</param>
+public sealed record InterfaceHome(bool Ok, WindowHomeDto? Home = null, DateTimeOffset? Quiet = null, string? Error = null);
 
 /// <summary>Antwort auf „chatget“. Ist sie ok, folgen genau so viele Bytes.</summary>
 public sealed record InterfaceFile(bool Ok, long Size = 0, string? Error = null);

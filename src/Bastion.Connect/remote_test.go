@@ -73,6 +73,25 @@ func TestNoticeStates(t *testing.T) {
 	}
 }
 
+func TestNoticeSaysWhatTheTechnicianDoes(t *testing.T) {
+	visit := remoteVisit{ID: "1", User: "Erika Muster", Since: time.Now(), Recording: true, Locked: true, Code: "012345"}
+	for _, english := range []bool{false, true} {
+		n := &notice{u: &remoteUser{light: true, english: english}, state: remoteState{Visits: []remoteVisit{visit}}}
+		full := n.draw(Pointer{Hover: hitNone}, 2, false)
+		save(t, "remote-meldung-aufnahme", full.Image)
+		n.state.Visits = []remoteVisit{{ID: "1", User: "Erika Muster", Since: visit.Since}}
+		if plain := n.draw(Pointer{Hover: hitNone}, 2, false); full.Image.Bounds().Dy()-plain.Image.Bounds().Dy() != 4*2*noticeLine {
+			t.Error("Vier Zeilen fehlen", full.Image.Bounds(), plain.Image.Bounds())
+		}
+		if !full.Buttons[0].In(full.Image.Bounds()) {
+			t.Error("„Beenden“ liegt außerhalb")
+		}
+	}
+	if lines := (&remoteUser{}).lines(visit); lines[3].text != "Sicherheitscode 012 345" {
+		t.Error(lines)
+	}
+}
+
 func save(t *testing.T, name string, img image.Image) {
 	if out := os.Getenv("BASTION_UI_OUT"); out != "" {
 		f, err := os.Create(filepath.Join(out, name+".png"))

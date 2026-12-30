@@ -82,5 +82,42 @@
     document.addEventListener('scroll', e => { if (!menu.contains(e.target)) close(); }, true);
     menu.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); close(true); } });
 
-    window.bastionTags = { colorOf, swatches, picker, reload };
+    // ---- Vorschläge: Jedes Feld für Tags bietet an, was es schon gibt, auch Tags, die nur in den Einstellungen stehen ----
+    let known = [], asked = 0;
+    async function load() {
+        if (Date.now() - asked < 10000) return false;
+        asked = Date.now();
+        const r = await fetch('/tags/known', { cache: 'no-store', headers: { Accept: 'application/json' } }).catch(() => null);
+        if (!r?.ok || r.redirected) return false;
+        known = await r.json();
+        return true;
+    }
+    /**
+     * @param list eigene Namen statt der Tags von Bastion, extra = zusätzliche. taken = was schon dasteht.
+     * @param pick bekommt den Namen. Ohne pick steht er danach im Feld, bei several hinter dem letzten Komma.
+     */
+    function suggest(input, { list = null, extra = [], taken = () => [], pick = null, several = false } = {}) {
+        input.autocomplete = 'off'; input.removeAttribute('list');
+        const last = () => several ? input.value.slice(input.value.lastIndexOf(',') + 1).trim() : input.value.trim();
+        const menu = window.bastionSuggest(input, {
+            free: true,
+            items() {
+                const q = last().toLowerCase(), gone = new Set([...taken(), ...(several ? input.value.split(',').slice(0, -1) : [])].map(t => t.trim().toLowerCase())), seen = new Set();
+                return (list ? list() : [...known, ...extra].sort((a, b) => a.localeCompare(b, bastionLang.numbers))).filter(t => { const k = t.toLowerCase(); if (gone.has(k) || seen.has(k) || k === q || q && !k.includes(q)) return false; seen.add(k); return true; })
+                    .map(t => { const chip = el('span', 'tag tag-chip', t); chip.translate = false; chip.dataset.tagName = t; return { label: chip, value: t }; });
+            },
+            pick(t) {
+                if (pick) { input.value = ''; pick(t); return; }
+                input.value = several ? [...input.value.split(',').slice(0, -1).map(x => x.trim()).filter(Boolean), t].join(', ') : t;
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+            },
+        });
+        if (!list) input.addEventListener('focus', async () => { if (await load()) menu.redraw(); });
+    }
+    addEventListener('DOMContentLoaded', () => window.bastionFresh.each('.tag-add input[name=tag]', input => suggest(input, {
+        taken: () => [...(input.closest('.card') ?? document).querySelectorAll('[data-tag-menu]')].map(e => e.dataset.tagName),
+        pick(t) { input.value = t; input.form.requestSubmit(); },
+    })));
+
+    window.bastionTags = { colorOf, swatches, picker, reload, suggest };
 })();

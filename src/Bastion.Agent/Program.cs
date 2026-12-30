@@ -104,6 +104,7 @@ builder.Services.AddSingleton(PlatformInfoFactory.Create());
 builder.Services.AddSingleton<InventoryCollector>();
 builder.Services.AddSingleton<PublicIpLookup>();
 builder.Services.AddSingleton<AgentStateStore>();
+builder.Services.AddSingleton<AddressBook>();
 builder.Services.AddSingleton<ServerCertificateValidator>();
 builder.Services.AddHttpClient<RegistrationClient>()
     .ConfigurePrimaryHttpMessageHandler(sp => sp.GetRequiredService<ServerCertificateValidator>().CreateHandler());

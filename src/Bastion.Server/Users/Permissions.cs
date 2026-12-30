@@ -27,7 +27,8 @@ public static class Permissions
         TokensRenewRevoke = "tokens.renew.revoke";
 
     // ---- Fernzugriff ----
-    public const string RemoteView = "remote.view", RemoteControl = "remote.control", RemoteBackground = "remote.background";
+    public const string RemoteView = "remote.view", RemoteControl = "remote.control", RemoteBackground = "remote.background", RemoteInputLock = "remote.inputlock",
+        RemoteScreenshot = "remote.screenshot", RemoteRecord = "remote.record";
     public const string RustDeskConnect = "rustdesk.connect", RustDeskPasswords = "rustdesk.passwords", RustDeskManageInstall = "rustdesk.manage.install",
         RustDeskManageAccess = "rustdesk.manage.access", RustDeskManageAdopt = "rustdesk.manage.adopt";
     public const string RemoteShell = "remote.shell";
@@ -35,6 +36,7 @@ public static class Permissions
         FilesEditFolders = "files.edit.folders", FilesEditDelete = "files.edit.delete", FilesSession = "files.session";
     public const string VpnDevicePorts = "vpn.device.ports", VpnDeviceTunnel = "vpn.device.tunnel", VpnNetworkTunnel = "vpn.network.tunnel", VpnNetworkScan = "vpn.network.scan", VpnOwnChoose = "vpn.own.choose",
         NetworksEdit = "networks.edit";
+    public const string CredentialsView = "credentials.view", CredentialsUse = "credentials.use", CredentialsEdit = "credentials.edit", CredentialsDelete = "credentials.delete";
     public const string RemoteTunnel = "remote.tunnel";
 
     // ---- Werkzeuge am Gerät ----
@@ -193,7 +195,10 @@ public static class Permissions
         AssignmentsEditExceptions = "assignments.edit.exceptions";
     public const string AssignmentsEditTemplatelist = "assignments.edit.templatelist", AssignmentsEditTemplates = "assignments.edit.templates";
     public const string JobsView = "jobs.view", JobsRunStart = "jobs.run.start", JobsRunCancel = "jobs.run.cancel", JobsRunConfirm = "jobs.run.confirm", JobsManageEdit = "jobs.manage.edit",
-        JobsManageSwitch = "jobs.manage.switch", JobsManageDelete = "jobs.manage.delete", JobsManageRestarts = "jobs.manage.restarts";
+        JobsManageSwitch = "jobs.manage.switch", JobsManageDelete = "jobs.manage.delete", JobsManageRestarts = "jobs.manage.restarts", JobsManageHistory = "jobs.manage.history";
+    /// <summary>Fertige Eingriffe in Jobs, Workflows und Vorgaben (ab 0.113.0), je Gruppe eins.</summary>
+    public const string BlocksCare = "blocks.care", BlocksSettings = "blocks.settings", BlocksProtect = "blocks.protect", BlocksFiles = "blocks.files", BlocksJoin = "blocks.join", BlocksIsolate = "blocks.isolate";
+    public const string BaselinesView = "baselines.view", BaselinesEdit = "baselines.edit";
     public const string CommandsView = "commands.run.view", CommandsRunStart = "commands.run.start", CommandsScript = "commands.script", CommandsManageEdit = "commands.manage.edit",
         CommandsManageShare = "commands.manage.share", CommandsManageDelete = "commands.manage.delete";
     public const string CommunityView = "community.view", CommunityImport = "community.import", CommunityShare = "community.share", CommunityVote = "community.vote", CommunityWish = "community.wish", CommunityAccount = "community.account",
@@ -201,7 +206,7 @@ public static class Permissions
     public const string LibraryView = "library.view", LibraryEdit = "library.edit", LibraryDelete = "library.delete", LibraryCategories = "library.categories", LibraryRelease = "library.release",
         LibraryImport = "library.import", LibrarySources = "library.sources", LibraryRun = "library.run", LibrarySnmp = "library.snmp";
     public const string WorkflowsView = "workflows.view", WorkflowsRun = "workflows.run", WorkflowsApprove = "workflows.approve", WorkflowsEdit = "workflows.edit", WorkflowsSwitch = "workflows.switch", WorkflowsDelete = "workflows.delete",
-        WorkflowsStop = "workflows.stop", WorkflowsWeb = "workflows.web", WorkflowsHook = "workflows.hook", WorkflowsButton = "workflows.button";
+        WorkflowsStop = "workflows.stop", WorkflowsWeb = "workflows.web", WorkflowsHook = "workflows.hook", WorkflowsButton = "workflows.button", WorkflowsMail = "workflows.mail", SettingsAddressView = "settings.address.view", SettingsAddress = "settings.address", SettingsCertificateView = "settings.certificate.view", SettingsCertificate = "settings.certificate", SettingsWorkflowsView = "settings.workflows.view", SettingsWorkflows = "settings.workflows";
 
     // ---- Kunden & Standorte ----
     public const string CustomersView = "customers.view.list", CustomersViewContacts = "customers.view.contacts", CustomersCreate = "customers.create",
@@ -224,6 +229,9 @@ public static class Permissions
         CustomFieldsScripts = "customfields.scripts";
     public const string TagsManageView = "tags.manage.view", TagsManageEdit = "tags.manage.edit", TagsManageDelete = "tags.manage.delete";
     public const string SettingsSigninView = "settings.signin.view", SettingsSignin = "settings.signin";
+    /// <summary>KI-Chat in der Oberfläche (ab 0.113.0).</summary>
+    public const string AiChat = "ai.chat", AiPromptsShared = "ai.prompts.shared", SettingsAiView = "settings.ai.view", SettingsAi = "settings.ai";
+    public const string SettingsSsoView = "settings.sso.view", SettingsSso = "settings.sso";
     public const string SettingsAccessView = "settings.access.view", SettingsAccessBlock = "settings.access.block", SettingsAccess = "settings.access";
     public const string SettingsMonitoringView = "settings.monitoring.view", SettingsMonitoring = "settings.monitoring";
     public const string SettingsSensorsView = "settings.sensors.view", SettingsSensors = "settings.sensors", AgentsReleaseSensorcheck = "agents.release.sensorcheck",
@@ -259,7 +267,7 @@ public static class Permissions
     public const string UsersViewRoles = "users.view.roles", UsersManageRoles = "users.manage.roles";
     public const string ApiManageKeysView = "api.manage.keys.view", ApiManageKeysRevoke = "api.manage.keys.revoke", ApiManageKeys = "api.manage.keys";
     public const string ApiManageMcpView = "api.manage.mcp.view", ApiManageMcp = "api.manage.mcp", ApiManageMcpManage = "api.manage.mcp.manage";
-    public const string AuditView = "audit.view.feed", AuditViewTimes = "audit.view.times", AuditViewExport = "audit.view.export";
+    public const string AuditView = "audit.view.feed", AuditViewTimes = "audit.view.times", AuditViewExport = "audit.view.export", AuditVerify = "audit.verify", AuditAccept = "audit.accept";
     public const string ErrorsView = "errors.view.list", ErrorsViewDelete = "errors.view.delete";
     public const string SystemMaintainView = "system.maintain.view", SystemMaintainLogs = "system.maintain.logs", SystemMaintainBackup = "system.maintain.backup",
         SystemMaintainCheck = "system.maintain.check", SystemMaintainRestart = "system.maintain.restart", SystemMaintainUpdate = "system.maintain.update",
@@ -292,7 +300,7 @@ public static class Permissions
             LocalGroupsManage = Prefix + "localgroups.manage", ChatWrite = Prefix + "chat.write", UpdatesView = Prefix + "updates.view", UpdatesInstall = Prefix + "updates.install",
             PatchingManage = Prefix + "patching.manage", PackagesManage = Prefix + "packages.manage", CustomersView = Prefix + "customers.view", CustomersEdit = Prefix + "customers.edit",
             CustomersSetup = Prefix + "customers.setup", CustomersDelete = Prefix + "customers.delete", TokensView = Prefix + "tokens.view", TokensRenew = Prefix + "tokens.renew",
-            AssignmentsEdit = Prefix + "assignments.edit", JobsRun = Prefix + "jobs.run", JobsManage = Prefix + "jobs.manage", CommandsRun = Prefix + "commands.run",
+            AssignmentsEdit = Prefix + "assignments.edit", JobsRun = Prefix + "jobs.run", JobsManage = Prefix + "jobs.manage", Blocks = Prefix + "blocks", CommandsRun = Prefix + "commands.run",
             CommandsManage = Prefix + "commands.manage", SettingsManage = Prefix + "settings.manage", AgentsRelease = Prefix + "agents.release",
             CustomFieldsManage = Prefix + "customfields.manage", TagsManage = Prefix + "tags.manage", UsersView = Prefix + "users.view", UsersManage = Prefix + "users.manage",
             SystemMaintain = Prefix + "system.maintain", ApiManage = Prefix + "api.manage", ErrorsView = Prefix + "errors.view", AuditView = Prefix + "audit.view",

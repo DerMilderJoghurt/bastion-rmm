@@ -284,6 +284,8 @@ type serverInfo struct {
 	InventoryMinutes *int   `json:"inventoryMinutes"`
 	InventorySync    bool   `json:"inventorySync"`
 	UninstallReports bool   `json:"uninstallReports"`
+
+	Addresses []string `json:"addresses"`
 }
 
 type channelRequest struct {

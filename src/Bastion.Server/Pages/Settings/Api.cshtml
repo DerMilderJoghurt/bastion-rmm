@@ -85,7 +85,7 @@
             <label class="ui-switch"><span><strong>Verbinden über die Bastion-Anmeldung</strong><span class="explain">@($"Zustimmen kann nur, wer das Recht „KI-Programme (MCP): Verbinden“ hat. Erlaubt sind {string.Join(", ", McpRules.Known.Select(k => k.Name))} und Programme auf deinem eigenen PC.")</span><span class="muted fine">Sonst geht es nur mit einem API-Key</span></span>
                 <span class="asg-switch"><input type="checkbox" role="switch" name="on" value="true" checked="@Model.Joining.On" data-standard="@(mcpStandard.On ? "1" : "0")" /><span class="asg-switch-track"></span></span></label>
             <label class="limit-row tall sub" data-on="on"><span><strong>Weitere erlaubte Adressen</strong><span class="muted fine">Eine je Zeile</span></span>
-                <textarea name="targets" rows="3" maxlength="8000" spellcheck="false" class="mono" placeholder="ki.example.com">@Model.Joining.Targets</textarea></label>
+                <textarea name="targets" rows="3" maxlength="8000" spellcheck="false" class="mono" placeholder="ki.example.com">@Data(Model.Joining.Targets)</textarea></label>
         </section>
     </form>
     <details class="card set-adv" data-plain>

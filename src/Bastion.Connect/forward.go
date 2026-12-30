@@ -56,7 +56,7 @@ func runForward(ctx context.Context, link *Link) error {
 	}()
 
 	addr := listener.Addr().(*net.TCPAddr)
-	link.Report(State{State: "connected", Address: addr.String()})
+	link.Report(State{State: "connected", Address: addr.String(), Message: loginHint(c)})
 	runCtx, stop := context.WithCancel(ctx)
 	defer stop()
 	go func() {

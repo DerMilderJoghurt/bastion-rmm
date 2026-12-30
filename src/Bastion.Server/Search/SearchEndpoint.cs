@@ -145,6 +145,7 @@ public static class SearchEndpoint
                 .Select(g => new Hit("role", g.Name, "Rolle", $"/settings/roles/{g.Id}")));
         if (On(SearchAreas.Tag)) hits.AddRange(await SearchMore.TagsAsync(s, ct));
         if (On(SearchAreas.Field)) hits.AddRange(await SearchMore.FieldsAsync(s, ct));
+        if (On(SearchAreas.Talk)) hits.AddRange(await SearchMore.TalksAsync(s, ct));
         if (On(SearchAreas.Token)) hits.AddRange(await SearchMore.TokensAsync(s, ct));
         if (On(SearchAreas.Inventory)) hits.AddRange(await SearchMore.InventoryAsync(s, ct));
         if (On(SearchAreas.Feed)) hits.AddRange(await SearchMore.FeedAsync(s, ct));

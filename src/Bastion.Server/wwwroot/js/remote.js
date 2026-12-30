@@ -7,11 +7,11 @@
 
     const T = {
         ScreenInfo: 0x01, Frame: 0x02, Status: 0x03, Clipboard: 0x04, DisplayInfo: 0x05, Sessions: 0x06,
-        VideoFrame: 0x07, Notice: 0x08,
+        VideoFrame: 0x07, Notice: 0x08, InputState: 0x09, RecordState: 0x0A,
         FrameAck: 0x10, MouseMove: 0x11, MouseButton: 0x12, MouseWheel: 0x13,
         Key: 0x14, CtrlAltDel: 0x15, Settings: 0x16, RefreshFull: 0x17,
         ClipboardSet: 0x18, TypeText: 0x19, SelectMonitor: 0x1A, SetResolution: 0x1B,
-        Declutter: 0x1C, SelectSession: 0x1D, ClipboardSync: 0x1E, LockScreen: 0x1F, TypeKeys: 0x20,
+        Declutter: 0x1C, SelectSession: 0x1D, ClipboardSync: 0x1E, LockScreen: 0x1F, TypeKeys: 0x20, InputLock: 0x21, Record: 0x22,
     };
     const MaxText = 256 * 1024;
 
@@ -47,7 +47,7 @@
 
     // ---- Einstellungen (ab 0.64.0 im Profil, vorher nur im Browser) ----
     const StoreKey = 'bastion-remote-settings';
-    const defaults = { size: '0', quality: '60', fps: '20', codec: 'auto', bitrate: '0', oneToOne: false, clipboard: true, hideCursor: false, declutter: false, shortcuts: false };
+    const defaults = { size: '0', quality: '60', fps: '20', codec: 'auto', bitrate: '0', oneToOne: false, clipboard: true, hideCursor: false, declutter: false, shortcuts: false, record: 'normal' };
     let prefs = { ...defaults };
     let saveTimer = 0;
     function savePrefs() {
@@ -92,11 +92,11 @@
 
     // Nur zusehen (Recht „Bildschirm ansehen“): keine Eingaben schicken. Der Server filtert sie ohnehin.
     const viewOnly = root.dataset.viewOnly === '1';
-    const viewOnlyAllowed = new Set([T.FrameAck, T.Settings, T.RefreshFull, T.SelectMonitor, T.SelectSession]);
+    const viewOnlyAllowed = new Set([T.FrameAck, T.Settings, T.RefreshFull, T.SelectMonitor, T.SelectSession, T.Record]);
     function send(buf) {
         const first = new Uint8Array(buf instanceof ArrayBuffer ? buf : buf.buffer, 0, 1)[0];
         if (viewOnly && !viewOnlyAllowed.has(first)) return;
-        if (open && ws.readyState === WebSocket.OPEN) ws.send(buf);
+        if (open && ws.readyState === WebSocket.OPEN) seal ? seal.send(buf instanceof ArrayBuffer ? buf : buf.buffer) : ws.send(buf);
     }
     function msg(type, size) {
         const view = new DataView(new ArrayBuffer(1 + size));
@@ -206,6 +206,7 @@
             ctx.drawImage(p.img, p.x, p.y, p.w, p.h);
             p.img.close();
         }
+        recording?.drawn();
         frames++;
         bytes += data.byteLength;
         simple(T.FrameAck);
@@ -264,6 +265,7 @@
                     output: frame => {
                         ctx.drawImage(frame, 0, 0);
                         frame.close();
+                        recording?.drawn();
                         if (unacked > 0) { unacked--; simple(T.FrameAck); }
                         decodeErrors = 0;
                     },
@@ -285,8 +287,7 @@
     const decodeText = data => new TextDecoder().decode(new Uint8Array(data, 1));
     const decodeJson = data => { try { return JSON.parse(decodeText(data)); } catch { return null; } };
 
-    function onMessage(ev) {
-        const data = ev.data;
+    function onMessage(data) {
         if (!(data instanceof ArrayBuffer) || data.byteLength === 0) return;
         const view = new DataView(data);
         switch (view.getUint8(0)) {
@@ -315,6 +316,12 @@
                 break;
             case T.Notice:
                 { const text = decodeText(data); toast(text, Math.max(2500, text.length * 80)); } // lange Anleitungen länger zeigen
+                break;
+            case T.InputState:
+                inputLock.state(view.byteLength > 1 && view.getUint8(1) === 2, view.byteLength > 2 ? new TextDecoder().decode(new Uint8Array(data, 2)) : '');
+                break;
+            case T.RecordState:
+                recording?.state(view.byteLength > 1 && view.getUint8(1) === 1);
                 break;
             case T.Status:
                 lastStatus = { text: decodeText(data), at: Date.now() };
@@ -430,6 +437,7 @@
     }
 
     function applySessions(list) {
+        inputLock.reset(); // neuer Helfer, er meldet sich gleich selbst
         const sessions = list.sessions || [];
         const sel = set('session');
         const current = list.current ?? null;
@@ -466,7 +474,54 @@
         try { return await navigator.clipboard.readText(); } catch { return null; }
     }
 
+    // ---- Maus und Tastatur am Gerät sperren ----
+    // Der Agent bietet es an, sobald es geht. Solange gesperrt ist, fragt er alle paar Sekunden nach. Ohne Antwort gibt er die Eingabe frei.
+    const inputLock = (() => {
+        const button = $('[data-remote-inputlock]');
+        let on = false;
+        const ask = value => { const v = msg(T.InputLock, 1); v.setUint8(1, value); send(v.buffer); };
+        function show() {
+            button.classList.toggle('on', on);
+            button.setAttribute('aria-pressed', on);
+            button.dataset.tip = on
+                ? 'Maus und Tastatur am Gerät sind gesperrt. Klicken gibt sie frei. Strg+Alt+Entf am Gerät hebt die Sperre ebenfalls auf.'
+                : 'Maus und Tastatur am Gerät für den Benutzer sperren. Deine Eingaben gehen weiter.';
+            button.setAttribute('aria-label', on ? 'Maus und Tastatur am Gerät freigeben' : 'Maus und Tastatur am Gerät sperren');
+        }
+        button?.addEventListener('click', () => ask(on ? 0 : 1));
+        return {
+            state(now, reason) {
+                if (!button) return;
+                if (now) ask(2);
+                if (reason) toast(bastionSay(reason), Math.max(4000, reason.length * 80));
+                else if (now !== on) toast(now ? 'Maus und Tastatur am Gerät sind gesperrt' : 'Maus und Tastatur am Gerät sind wieder frei');
+                on = now;
+                button.hidden = false;
+                show();
+            },
+            reset() { if (button) { on = false; button.hidden = true; show(); } },
+        };
+    })();
+
+    // ---- Ende-zu-Ende-Verschlüsselung und Aufnahme ----
+    const lockMenu = $('[data-remote-seal]');
+    /** Leer = nicht verschlüsselt. */
+    function showSeal(code) {
+        if (!lockMenu) return;
+        lockMenu.hidden = false;
+        lockMenu.classList.toggle('sealed', !!code);
+        lockMenu.querySelector('[data-seal-on]').hidden = !code;
+        lockMenu.querySelector('[data-seal-off]').hidden = !!code;
+        lockMenu.querySelector('[data-seal-code]').textContent = code && `${code.slice(0, 3)} ${code.slice(3)}`;
+        lockMenu.querySelector('summary').dataset.tip = code ? 'Ende-zu-Ende verschlüsselt' : 'Nicht Ende-zu-Ende verschlüsselt';
+    }
+    const recording = window.bastionRemoteRecord?.({
+        root, canvas, toast, prefs, savePrefs,
+        tell(on) { const v = msg(T.Record, 1); v.setUint8(1, on ? 1 : 0); send(v.buffer); },
+    });
+
     // ---- Verbindung ----
+    let seal = null;
     let lastStatus = { text: '', at: 0 };
     function connect() {
         const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -474,12 +529,23 @@
         ws.binaryType = 'arraybuffer';
         setState('Verbinde …', 'connecting');
         showOverlay('Warte auf das Gerät …');
-        ws.onopen = () => { open = true; sendSettings(); shortcuts.update?.(); };
-        ws.onmessage = onMessage;
+        const begin = () => { open = true; sendSettings(); shortcuts.update?.(); };
+        const end = text => { lastStatus = { text, at: Date.now() }; showOverlay(text); ws.close(1000, 'Verschlüsselung'); };
+        seal = root.dataset.sealed !== '1' ? null : window.bastionRemoteSeal({
+            session: root.dataset.session, device: root.dataset.device, deliver: onMessage, failed: end,
+            raw: data => { if (ws.readyState === WebSocket.OPEN) ws.send(data); },
+            ready: code => { showSeal(code); begin(); },
+            changed: () => window.bastionConfirm('Der Schlüssel dieses Geräts ist ein anderer als beim letzten Mal. Das ist normal, wenn der Agent oder das System neu installiert wurde. Sonst könnte jemand zwischen dir und dem Gerät mitlesen. Trenne dann die Verbindung und frag beim Gerät nach.',
+                { title: 'Schlüssel des Geräts geändert', ok: 'Vertrauen und weiter', cancel: 'Trennen', danger: true }),
+        });
+        ws.onopen = () => { if (seal) seal.start(); else { showSeal(''); begin(); } };
+        ws.onmessage = ev => { if (!(ev.data instanceof ArrayBuffer) || !ev.data.byteLength) return; if (seal) seal.receive(ev.data); else onMessage(ev.data); };
         ws.onclose = ev => {
             open = false;
+            recording?.stop();
             shortcuts.update?.();
             connectedAt = 0;
+            inputLock.reset();
             setState('Getrennt', '');
             if (background) { showOverlay(''); if (!closedByUser) background.disconnected(bastionSay(ev.reason), Date.now() - lastStatus.at < 3000 ? bastionSay(lastStatus.text) : ''); return; }
             // Hat das Gerät gerade noch gesagt, warum Schluss ist, bleibt das stehen.
@@ -859,6 +925,7 @@
     $('[data-remote-close]').addEventListener('click', async () => {
         if (background && !await background.end()) return;
         closedByUser = true;
+        if (recording?.active()) { await recording.stop(); await new Promise(r => setTimeout(r, 1500)); } // dem Browser Zeit zum Speichern lassen
         ws?.close(1000, 'Vom Benutzer beendet');
         leave();
     });

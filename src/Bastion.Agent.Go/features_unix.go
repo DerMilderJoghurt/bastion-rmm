@@ -39,7 +39,7 @@ func init() {
 	window.Uninstalling = func() bool { a := running.Load(); return a != nil && tool.Exists(a.cfg.path(uninstallMark)) }
 	window.Thumbprint = func() string {
 		if a := running.Load(); a != nil {
-			return hexOnly(a.cfg.ServerCertificateThumbprint)
+			return a.cfg.pinned()
 		}
 		return ""
 	}

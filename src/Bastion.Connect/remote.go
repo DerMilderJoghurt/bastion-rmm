@@ -40,6 +40,10 @@ type remoteVisit struct {
 	User     string    `json:"user"`
 	Since    time.Time `json:"since"`
 	ViewOnly bool      `json:"viewOnly"`
+	// Ab Agent 0.107.0: Der Techniker nimmt auf oder hat Maus und Tastatur gesperrt. Code: Sicherheitscode der Verschlüsselung, sechs Ziffern.
+	Recording bool   `json:"recording"`
+	Locked    bool   `json:"locked"`
+	Code      string `json:"code"`
 }
 
 type remoteUser struct {
@@ -170,8 +174,29 @@ type notice struct {
 const (
 	noticeWidth                = 316.0
 	noticeRow                  = 40.0
+	noticeLine                 = 18.0
 	noticeTabWidth, noticeTabH = 30.0, 72.0
 )
+
+type visitLine struct {
+	text string
+	bad  bool
+}
+
+// lines ist, was zu einer Verbindung zusätzlich in der Meldung steht.
+func (u *remoteUser) lines(v remoteVisit) (lines []visitLine) {
+	if v.Recording {
+		lines = append(lines, visitLine{u.t("Ihr Bildschirm wird aufgenommen", "Your screen is being recorded"), true})
+	}
+	if v.Locked {
+		lines = append(lines, visitLine{u.t("Maus und Tastatur sind gesperrt", "Mouse and keyboard are locked"), true},
+			visitLine{u.t("Strg+Alt+Entf gibt sie wieder frei", "Ctrl+Alt+Del unlocks them"), false})
+	}
+	if len(v.Code) == 6 {
+		lines = append(lines, visitLine{fmt.Sprintf(u.t("Sicherheitscode %s %s", "Security code %s %s"), v.Code[:3], v.Code[3:]), false})
+	}
+	return
+}
 
 func (n *notice) draw(p Pointer, scale float64, border bool) Picture {
 	n.mu.Lock()
@@ -189,6 +214,9 @@ func (n *notice) draw(p Pointer, scale float64, border bool) Picture {
 		}
 	default:
 		height = 82 + noticeRow*float64(len(names)) + 58
+		for _, v := range names {
+			height += noticeLine * float64(len(n.u.lines(v)))
+		}
 	}
 	c := &canvas{image.NewRGBA(image.Rect(0, 0, int(math.Round(width*scale)), int(math.Round(height*scale)))), scale}
 	c.box(l.line, 0, 0, width, height, 0)
@@ -202,7 +230,11 @@ func (n *notice) draw(p Pointer, scale float64, border bool) Picture {
 	}
 	pic := Picture{Image: c.img}
 	if n.folded && !n.ended {
-		c.box(l.ok, width/2-4, 14, 8, 8, 4)
+		dot := l.ok
+		if slices.ContainsFunc(names, func(v remoteVisit) bool { return v.Recording }) {
+			dot = l.bad
+		}
+		c.box(dot, width/2-4, 14, 8, 8, 4)
 		if len(names) > 1 {
 			t := fmt.Sprint(len(names))
 			c.text((width-c.width(t, true, 12))/2, 40, t, true, 12, l.ink)
@@ -250,6 +282,14 @@ func (n *notice) draw(p Pointer, scale float64, border bool) Picture {
 		c.text(pad, y+16, c.clip(v.User, width-2*pad-w-12, true, 13.5), true, 13.5, l.ink)
 		c.text(width-pad-w, y+16, lasts, true, 13.5, l.ink)
 		c.text(pad, y+32, since, false, 12, l.muted)
+		for _, line := range n.u.lines(v) {
+			col := l.muted
+			if line.bad {
+				col = l.bad
+			}
+			y += noticeLine
+			c.text(pad, y+32, c.clip(line.text, width-2*pad, line.bad, 12), line.bad, 12, col)
+		}
 		y += noticeRow
 	}
 	label := n.u.t("Beenden", "End")
@@ -363,9 +403,12 @@ func (u *remoteUser) notice(state remoteState) (ok bool) {
 			}
 			n.mu.Lock()
 			over := len(now.Visits) == 0
-			changed := over || !slices.EqualFunc(now.Visits, n.state.Visits, func(a, b remoteVisit) bool { return a.ID == b.ID })
-			if len(now.Visits) > len(n.state.Visits) {
-				n.folded = false // Ein weiterer Techniker soll nicht unbemerkt dazukommen.
+			changed := over || !slices.EqualFunc(now.Visits, n.state.Visits, func(a, b remoteVisit) bool {
+				return a.ID == b.ID && a.Recording == b.Recording && a.Locked == b.Locked && a.Code == b.Code
+			})
+			on := func(v remoteVisit) bool { return v.Recording || v.Locked }
+			if len(now.Visits) > len(n.state.Visits) || changed && slices.ContainsFunc(now.Visits, on) {
+				n.folded = false // Ein weiterer Techniker, eine Aufnahme oder eine Sperre soll nicht unbemerkt bleiben.
 			}
 			if over && n.state.ShowDuration {
 				n.lasted = u.lasted(first, time.Now())

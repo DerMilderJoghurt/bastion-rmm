@@ -57,9 +57,14 @@ public static partial class Operations
             entries = m.Entries.Select(e => new { id = e.Id, time = e.TimeUtc, user = e.UserName, ip = e.Ip, action = e.Action, target = e.Target, type = e.TargetType, targetId = e.TargetId, device = e.AgentId, customer = e.CustomerName, details = e.Details, success = e.Success, error = e.Error, finished = e.FinishedUtc, changes = Json(e.ChangesJson) }),
         }),
         Page("GET", "/activity/export", "export_activity", TagAudit, "Activity Feed als CSV", "/Audit/Index", "Export").Needs(P.AuditViewExport).Hide("ctag", "dtag", "area", "p", "per").File(),
+        Page("GET", "/activity/integrity", "activity_integrity", TagAudit, "Activity Feed: Wurde er außerhalb von Bastion verändert? Stand der letzten Prüfung", "/Audit/Index", "Chain").Needs(P.AuditView).Hide(AuditFilters),
+        Page("POST", "/activity/integrity/check", "check_activity_integrity", TagAudit, "Activity Feed jetzt auf Veränderungen prüfen", "/Audit/Index", "Verify").Needs(P.AuditVerify).Hide(AuditFilters),
+        Page("POST", "/activity/integrity/accept", "accept_activity_integrity", TagAudit, "Gefundene Abweichungen im Activity Feed bestätigen", "/Audit/Index", "Accept").Needs(P.AuditAccept).Hide(AuditFilters).Require("keys").About("keys", "„key“ der Abweichungen aus der letzten Prüfung.").Risky(),
         Page("GET", "/work-times", "list_work_times", TagAudit, "Zeiten der Fernwartungen und Terminals", "/Audit/Times").Needs(P.AuditViewTimes).Hide("ctag", "dtag", "fcustomer", "fdevice", "fuser", "ftype", "start", "end", "length").Optional("p", "per").Show<Pages.Audit.TimesModel>(m => new { total = m.Total, page = m.PageNo, pages = m.Pages, sum = m.Sum, rows = m.Rows }),
         Page("GET", "/work-times/export", "export_work_times", TagAudit, "Zeiten der Fernwartungen als CSV", "/Audit/Times", "Export").Needs(P.AuditViewExport).Hide("ctag", "dtag", "fcustomer", "fdevice", "fuser", "ftype", "start", "end", "length", "p", "per").File(),
     ];
+
+    private static readonly string[] AuditFilters = ["ctag", "dtag", "area", "class", "q", "actor", "type", "action", "result", "day", "severity", "ip", "from", "to", "customer", "device", "user", "sort", "dir", "per", "p"];
 
     private const string KeyHint = "„expires“ ist der letzte gültige Tag. „ips“ sind erlaubte Adressen oder Netze, mit Komma getrennt. In „windows“ stehen Zeitfenster aus „days“ (1 = Montag bis 7 = Sonntag), „from“ und „to“.";
 }

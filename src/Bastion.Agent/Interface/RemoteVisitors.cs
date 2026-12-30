@@ -10,7 +10,7 @@ namespace Bastion.Agent.Interface;
 public sealed record RemoteWindowState(RemoteQuestion? Ask, IReadOnlyList<RemoteVisit> Visits, string Company, string Color, string LogoId, bool ShowDuration = false);
 /// <param name="Left">Restzeit in Millisekunden.</param>
 public sealed record RemoteQuestion(Guid Id, string User, bool ViewOnly, int Left, int Total, bool Connect);
-public sealed record RemoteVisit(Guid Id, string User, DateTimeOffset Since, bool ViewOnly);
+public sealed record RemoteVisit(Guid Id, string User, DateTimeOffset Since, bool ViewOnly, bool Recording = false, bool Locked = false, string Code = "");
 
 /// <summary>
 /// Fragt den Benutzer am Gerät, ob er eine Fernwartung erlaubt, und zeigt ihm, wer verbunden ist (ab 0.61.0). Ob gefragt wird,
@@ -123,7 +123,8 @@ public sealed class RemoteVisitors(ActiveRemoteSessions active, Bastion.Agent.Ch
         }
     }
 
-    private void Report(ActiveRemoteSessions.Entry entry, string answer, string account)
+    /// <summary>Meldet dem Server eine Antwort des Benutzers oder was der Techniker gerade macht, siehe <see cref="RemoteAnswers"/>.</summary>
+    internal void Report(ActiveRemoteSessions.Entry entry, string answer, string account)
     {
         Reported?.Invoke(entry.Id, answer, account);
         if (ownComputer?.Server is not { State: HubConnectionState.Connected } server) return;
@@ -140,7 +141,7 @@ public sealed class RemoteVisitors(ActiveRemoteSessions active, Bastion.Agent.Ch
     public IReadOnlyList<uint> MissingWindows()
     {
         var keys = _asking.Values.Select(p => p.Who.Key).ToHashSet();
-        var shown = active.All.Where(e => e.Rules?.Notice == true).Select(e => e.Screen()).ToList();
+        var shown = active.All.Where(e => e.Noticed).Select(e => e.Screen()).ToList();
         if (shown.Count > 0)
             foreach (var screen in shown.Distinct())
                 if (Who(screen) is { } who) keys.Add(who.Key);
@@ -150,7 +151,7 @@ public sealed class RemoteVisitors(ActiveRemoteSessions active, Bastion.Agent.Ch
 
     private List<ActiveRemoteSessions.Entry> NoticesFor(uint key)
     {
-        var entries = active.All.Where(e => e.Rules?.Notice == true).ToList();
+        var entries = active.All.Where(e => e.Noticed).ToList();
         if (entries.Count == 0) return entries;
         var console = entries.Any(e => e.Screen() is null) ? Who(null)?.Key : null;
         return entries.Where(e => (e.Screen() ?? console) == key).ToList();
@@ -170,7 +171,7 @@ public sealed class RemoteVisitors(ActiveRemoteSessions active, Bastion.Agent.Ch
         var visits = NoticesFor(key);
         var rules = pending?.Rules ?? visits.LastOrDefault()?.Rules;
         return new(pending is null ? null : new(pending.Entry.Id, pending.Entry.User, pending.Entry.ViewOnly, Math.Max(0, (int)(pending.Until - _clock.GetUtcNow()).TotalMilliseconds), Math.Clamp(pending.Rules.Seconds, 5, 600) * 1000, pending.Rules.ConnectAfter),
-            visits.Select(e => new RemoteVisit(e.Id, e.User, e.Since, e.ViewOnly)).ToList(), rules?.Company ?? "", rules?.Color ?? "",
+            visits.Select(e => new RemoteVisit(e.Id, e.User, e.Since, e.ViewOnly, e.Recording, e.InputLocked, e.Code)).ToList(), rules?.Company ?? "", rules?.Color ?? "",
             rules?.Logo is { Length: > 0 } logo ? Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(logo)))[..16] : "", visits.Any(e => e.Rules?.ShowDuration == true));
     }
 

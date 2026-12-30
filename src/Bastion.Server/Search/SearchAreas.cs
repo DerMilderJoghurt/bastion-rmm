@@ -29,7 +29,7 @@ public static class SearchAreas
 {
     public const string Device = "device", Customer = "customer", Site = "site", Contact = "contact", Favorite = "favorite", Assignment = "assignment", Package = "package", Alarm = "alarm", Check = "check",
         Vm = "vm", Software = "software", Service = "service", Failure = "failure", Vulnerability = "vulnerability", Inventory = "inventory", Setting = "setting", Page = "page", User = "user", Role = "role",
-        Permission = "permission", Tag = "tag", Field = "field", Token = "token", Feed = "feed";
+        Permission = "permission", Tag = "tag", Field = "field", Token = "token", Feed = "feed", Talk = "talk";
     private const string Type = "Tippe mindestens zwei Zeichen.";
 
     /// <summary>In dieser Reihenfolge stehen sie im Menü nach „/“ und im Profil.</summary>
@@ -45,6 +45,7 @@ public static class SearchAreas
         new(Check, "Checks", "M4 6l1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17M12 6h8M12 12h8M12 18h8", 2, a => a.HasAny(Permissions.ChecksView), 2),
         new(Package, "Check-Pakete", "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5", 1, a => a.HasGlobal(Permissions.ChecksViewPackages)),
         new(Assignment, "Zuweisungen", "M4 6h10M4 12h16M4 18h7M17 4l3 2-3 2", 1, a => a.HasGlobal(Permissions.AssignmentsView)),
+        new(Talk, "KI-Chats", "M4 5h16v11H9l-5 4zM8 9h8M8 12.5h5", 2, a => a.HasAny(Permissions.AiChat), 3, Hint: Type),
         new(Vm, "VMs und Container", "M3 3h18v7H3zM3 14h18v7H3zM7 6.5h.01M7 17.5h.01", 2, a => a.HasAny(Permissions.HyperVView) || a.HasAny(Permissions.ProxmoxView) || a.HasAny(Permissions.DockerView), 2),
         new(Software, "Software", "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5", 2, a => InfraSection.Find("software")!.Allowed(a), 3, Hint: Type),
         new(Service, "Dienste", "M4 5h16v5H4zM4 14h16v5H4zM8 7.5h.01M8 16.5h.01", 2, a => InfraSection.Find("services")!.Allowed(a), 3, Hint: Type),

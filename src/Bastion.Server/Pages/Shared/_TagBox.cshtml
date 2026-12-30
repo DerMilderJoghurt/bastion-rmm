@@ -6,10 +6,9 @@
     @if (Model.CanEdit)
     {
         <div class="tag-new">
-            <input type="text" list="tag-box-known" maxlength="40" placeholder="Tag eingeben, Enter zum Hinzufügen" aria-label="Neuer Tag" data-tag-input />
+            <input type="text" autocomplete="off" maxlength="40" placeholder="Tag eingeben, Enter zum Hinzufügen" aria-label="Neuer Tag" data-tag-input />
             <select class="select" data-tag-mode aria-label="Wo das neue Tag gilt"></select>
         </div>
-        <datalist id="tag-box-known">@foreach (var t in Model.Known) { <option value="@t"></option> }</datalist>
     }
     <partial name="_InheritedTags" model="(Model.Inherited, Model.Links, false)" />
     @Html.AntiForgeryToken()

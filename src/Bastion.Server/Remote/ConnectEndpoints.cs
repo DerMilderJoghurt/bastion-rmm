@@ -26,6 +26,7 @@ public static class ConnectEndpoints
     {
         // Ohne Cookie: Das Ticket ist die Anmeldung, einmal gültig und 256 Bit lang.
         app.Map("/connect/ws", SocketAsync).AllowAnonymous();
+        app.MapGet(ServerAddresses.KnowsPath, ServerAddresses.KnowsEndpoint).AllowAnonymous().RequireRateLimiting(RateLimits.Install);
         app.MapGet(SetupPath + "{token}/{file}", ScriptFileAsync).AllowAnonymous().RequireRateLimiting(RateLimits.Download);
 
         var api = app.MapGroup("/api/connect").RequireAuthorization();
@@ -63,7 +64,7 @@ public static class ConnectEndpoints
 
     private static object View(ConnectSession s, ConnectSetup setup) => new
     {
-        s.Id, s.Mode, label = ConnectModes.Label(s.Mode), device = s.Target, deviceId = s.AgentId, state = s.State, message = s.Message,
+        s.Id, s.Mode, label = ConnectModes.Label(s.Mode), device = s.Target, deviceId = s.AgentId, state = s.State, message = s.Message, note = s.Note,
         computer = s.Computer, address = s.Client?.Address, routes = s.Client?.Routes ?? [], skipped = s.Client?.Skipped ?? [],
         domains = s.Client?.Domains ?? [], name = s.Client?.Domains?.Any(d => s.HostName?.EndsWith("." + d, StringComparison.Ordinal) == true) == true ? s.HostName : null,
         names = s.CanSwitchNames ? s.NamesOn : (bool?)null, update = setup.UpdateFor(s),
@@ -171,9 +172,9 @@ public static class ConnectEndpoints
         return Results.NotFound();
     }
 
-    /// <summary>Adresse, unter der das Programm Bastion erreicht: die öffentliche, sonst die aus der Anfrage.</summary>
+    /// <summary>Adresse, unter der das Programm Bastion erreicht: die zweite, wenn der Benutzer über sie da ist, sonst die Hauptadresse.</summary>
     internal static string ServerUrl(HttpContext http, BastionOptions options)
-        => (string.IsNullOrWhiteSpace(options.PublicUrl) ? $"{http.Request.Scheme}://{http.Request.Host}" : options.PublicUrl).TrimEnd('/');
+        => PublicServerUrl.Here(options, http.Request);
 
     private static async Task SocketAsync(HttpContext http, ConnectStore store, RemoteSessionStore relays, AgentConnectionTracker tracker,
         IHubContext<AgentHub, IAgentHubClient> hub, IServiceScopeFactory scopes, ILogger<ConnectSession> logger)
@@ -195,6 +196,7 @@ public static class ConnectEndpoints
         var ip = http.Connection.RemoteIpAddress?.ToString() ?? "";
         var details = session.Mode switch
         {
+            ConnectModes.Ssh or ConnectModes.Rdp when session.Details is { } own => own,
             ConnectModes.Ssh or ConnectModes.Rdp => session.Host is { } host ? $"{host}, Port {session.Port}" : $"Port {session.Port}",
             ConnectModes.Network when session.Scope is { } nets && ExtraNets.In(nets) is { Count: > 0 } more => "Weitere Netze: " + string.Join(", ", more),
             _ => "",
@@ -219,7 +221,8 @@ public static class ConnectEndpoints
         {
             var names = ConnectModes.IsVpn(session.Mode) ? await NamesAsync(scopes, session, http.RequestAborted) : null;
             session.HostName = names?.Own;
-            var config = JsonSerializer.SerializeToUtf8Bytes(new ConnectConfig(session.Mode, session.Target, session.Host is null ? session.AgentId.ToString() : $"{session.AgentId}-{session.Host}", session.Port, session.SshUser, names?.Zone, names?.Hosts, !session.NamesOn), JsonSerializerOptions.Web);
+            var login = session.ClientVersion >= ConnectLogin.MinVersion ? session.Login : null;
+            var config = JsonSerializer.SerializeToUtf8Bytes(new ConnectConfig(session.Mode, session.Target, session.Host is null ? session.AgentId.ToString() : $"{session.AgentId}-{session.Host}", session.Port, login?.User ?? session.SshUser, names?.Zone, names?.Hosts, !session.NamesOn, Domain: login?.Domain, Password: login?.Password), JsonSerializerOptions.Web);
             byte[] frame = [RemoteNetProtocol.Config, 0, 0, 0, 0, .. config];
             await socket.SendAsync(frame, WebSocketMessageType.Binary, true, http.RequestAborted);
             session.SendNames = async on =>
@@ -284,7 +287,7 @@ public static class ConnectEndpoints
         if (!await db.Users.AnyAsync(u => u.Id == session.UserId && !u.Disabled)) return false;
         var device = await db.Agents.AsNoTracking().Where(a => a.Id == session.AgentId).Select(a => new { Customer = a.Site != null ? (Guid?)a.Site.CustomerId : null }).FirstOrDefaultAsync();
         return device is not null && new EffectiveAccess(await UserAccess.LoadGrantsAsync(db, session.UserId, CancellationToken.None))
-            .Has(session.Permission, device.Customer);
+            is var access && access.Has(session.Permission, device.Customer) && (session.Login is null || access.Has(Permissions.CredentialsUse, device.Customer));
     }
 
     /// <summary>Zwischen dem Klick und dem Einlösen des Tickets kann eine Regel dazugekommen sein. Laufende Verbindungen bleiben.</summary>

@@ -23,6 +23,9 @@ func (p *Panel) limit() int {
 	if p.section == "actions" {
 		return 100
 	}
+	if p.section == "home" {
+		return homeLimit
+	}
 	return inputLimit
 }
 
@@ -76,9 +79,9 @@ func (p *Panel) textChanged() {
 	p.search[p.field()] = string(p.input0().text)
 	if p.section == "actions" {
 		p.actions.wrong = ""
-	} else if p.section != "chat" {
+	} else if p.section != "chat" && p.section != "home" {
 		p.scroll[p.section] = 0
-	} else {
+	} else if p.section == "chat" {
 		p.tellTyping()
 	}
 	p.searchChanged()

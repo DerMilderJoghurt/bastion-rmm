@@ -1,8 +1,15 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -108,6 +115,40 @@ func TestLinks(t *testing.T) {
 		if _, err := parseLink(bad); err == nil {
 			t.Error(bad)
 		}
+	}
+}
+
+func TestSecondAddress(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/connect/knows" {
+			t.Errorf("unerwartet: %s", r.URL.Path)
+		}
+		answer := "no"
+		if r.URL.Query().Get("address") == "https://zweite.example" {
+			answer = "yes"
+		}
+		_, _ = w.Write([]byte(answer))
+	}))
+	defer server.Close()
+	file := filepath.Join(t.TempDir(), "config.json")
+	t.Setenv("BASTION_CONNECT_CONFIG", file)
+	sum := fmt.Sprintf("%x", sha256.Sum256(server.Certificate().Raw))
+	data, _ := json.Marshal(settings{Servers: []Server{{URL: server.URL, Thumbprint: sum, Key: "k"}}})
+	if err := os.WriteFile(file, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := findServer("https://boese.example"); err == nil {
+		t.Error("fremde Adresse angenommen")
+	}
+	if _, err := findServer("http://zweite.example"); err == nil {
+		t.Error("Adresse ohne Verschlüsselung angenommen")
+	}
+	if s, err := findServer("https://zweite.example"); err != nil || s.Thumbprint != sum || s.Key != "k" {
+		t.Errorf("zweite Adresse: %+v, %v", s, err)
+	}
+	server.Close()
+	if _, err := findServer("https://zweite.example"); err != nil || len(loadSettings().Servers) != 2 {
+		t.Errorf("nicht gemerkt: %v", err)
 	}
 }
 

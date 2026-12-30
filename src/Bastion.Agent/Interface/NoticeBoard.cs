@@ -154,7 +154,8 @@ public sealed class NoticeBoard(IOptions<AgentOptions> options, OwnComputer ownC
 
     private (Entry Entry, Person Person)? For(string account)
     {
-        foreach (var entry in Entries)
+        var quiet = QuietTimes.Until(account) is not null;
+        foreach (var entry in Entries.Where(e => !quiet || e.Notice.Urgent))
             if (entry.People.FirstOrDefault(p => p is { Open: true, Plain: false } && Same(p.Account, account)) is { } person) return (entry, person);
         return null;
     }
@@ -251,7 +252,8 @@ public sealed class NoticeBoard(IOptions<AgentOptions> options, OwnComputer ownC
         lock (_gate)
         {
             var list = new List<(NoticeDto, Action<string>)>();
-            foreach (var entry in Entries)
+            var quiet = QuietTimes.Until(account) is not null;
+            foreach (var entry in Entries.Where(e => !quiet || e.Notice.Urgent))
                 foreach (var p in entry.People.Where(p => p is { Open: true, Plain: false } && Same(p.Account, account)))
                 {
                     p.Plain = true;

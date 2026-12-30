@@ -83,4 +83,28 @@ public class CommunityTests
         Assert.All(ShareKinds.All.Where(k => k.Key != "bundle"), k => Assert.NotNull(Bastion.Server.Users.Permissions.Find(k.View)));
         Assert.All(ShareKinds.All.Where(k => k.Key != "bundle"), k => Assert.NotNull(Bastion.Server.Users.Permissions.Find(k.Edit)));
     }
+
+    /// <summary>„checked“ ist im Verzeichnis leer, solange niemand geprüft hat. Der Eintrag darf deshalb nicht verschwinden.</summary>
+    [Fact]
+    public void Recommended_checked_and_risks_come_from_the_list()
+    {
+        static string Entry(string key, string more) => $$"""{"key":"1/{{key}}","id":"{{Guid.NewGuid()}}","kind":"script","name":"{{key}}","hash":"{{new string('a', 64)}}"{{more}}}""";
+        var list = CommunityLists.Items($$"""{"entries":[{{Entry("a", ",\"pinned\":true,\"checked\":\"2026-12-29T10:00:00Z\",\"risks\":[\"läuft in einem versteckten Fenster\",\"\"]")}},{{Entry("b", ",\"checked\":\"\",\"risks\":[]")}},{{Entry("c", "")}}]}""");
+        Assert.Equal(3, list.Count);
+        Assert.True(list[0].Pinned);
+        Assert.Equal(new DateTimeOffset(2026, 12, 29, 10, 0, 0, TimeSpan.Zero), list[0].CheckedUtc);
+        Assert.Equal(["läuft in einem versteckten Fenster"], list[0].Risks);
+        Assert.Null(list[1].CheckedUtc);
+        Assert.False(list[2].Pinned);
+        Assert.Equal(list[0].CheckedUtc, CommunityLists.Items(CommunityLists.Write(list))[0].CheckedUtc);
+    }
+
+    [Theory]
+    [InlineData("""{"text":"Hallo","at":"x","until":"2026-12-29"}""", true)]
+    [InlineData("""{"text":"Hallo","until":"2026-12-28"}""", false)]
+    [InlineData("""{"text":"Hallo","until":""}""", true)]
+    [InlineData("""{"text":"","until":""}""", false)]
+    [InlineData("kaputt", false)]
+    [InlineData(null, false)]
+    public void The_last_day_of_a_notice_still_counts(string? json, bool open) => Assert.Equal(open, CommunityNotice.Read(json).IsOpen(new(2026, 12, 29)));
 }

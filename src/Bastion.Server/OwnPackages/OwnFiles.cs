@@ -310,7 +310,7 @@ public sealed class OwnFiles(IServiceScopeFactory scopes, TlsOptions tls, IDataP
     private async Task CleanAsync(BastionDbContext db, DateTimeOffset now, CancellationToken ct)
     {
         var before = now.AddMinutes(-10);
-        foreach (var f in await db.OwnFiles.Where(f => f.CreatedUtc < before && !db.OwnVersionFiles.Any(v => v.Sha256 == f.Sha256)).OrderBy(f => f.CreatedUtc).Take(100).ToListAsync(ct))
+        foreach (var f in await db.OwnFiles.Where(f => f.CreatedUtc < before && !db.OwnVersionFiles.Any(v => v.Sha256 == f.Sha256) && !db.BlockFiles.Any(b => b.Sha256 == f.Sha256)).OrderBy(f => f.CreatedUtc).Take(100).ToListAsync(ct))
         {
             if (f.TriedUtc is { } tried && now - tried < Wait(f.Tries)) continue;
             try

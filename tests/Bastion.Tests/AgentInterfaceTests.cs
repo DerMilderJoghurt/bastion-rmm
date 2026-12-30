@@ -66,8 +66,8 @@ public class AgentInterfaceTests : IDisposable
         string[] order = ["vpn", "remote", "unbekannt", "vpn", "device"];
         var rule = InterfaceRule.Parse(new InterfaceRule { Enabled = true, Sections = ["device", "vpn", "search"], Order = order }.ToJson())!;
         Assert.Equal(["vpn", "device", "search"], rule.Sections);
-        // Bereiche, die es beim Speichern noch nicht gab, stehen am Ende.
-        Assert.Equal(["vpn", "remote", "device", .. InterfaceSections.All.Except(["vpn", "remote", "device"])], rule.Order!);
+        // Bereiche, die es beim Speichern noch nicht gab, stehen am Ende, nur die Übersicht vorn.
+        Assert.Equal(["home", "vpn", "remote", "device", .. InterfaceSections.All.Except(["home", "vpn", "remote", "device"])], rule.Order!);
         Assert.Equal(InterfaceSections.All, InterfaceRule.Parse("{}")!.Order!);
         Assert.Equal(["device", "vpn"], InterfaceRule.Parse("""{"enabled":true,"sections":["device","vpn"]}""")!.Sections);
     }

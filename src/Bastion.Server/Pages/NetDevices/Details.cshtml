@@ -341,12 +341,12 @@
                 @foreach (var tag in d.Tags)
                 {
                     if (!Model.CanTags) { <span class="tag tag-chip" data-tag-name="@tag">@Data(tag)</span> continue; }
-                    <form method="post" asp-page-handler="RemoveTag" data-ask="Tag „@tag“ entfernen?"><input type="hidden" name="tag" value="@tag" /><button type="button" class="tag tag-chip" data-tag-menu data-tag-name="@tag" aria-haspopup="dialog" aria-expanded="false">@Data(tag)</button></form>
+                    <form method="post" asp-page-handler="RemoveTag" data-stay data-ask="Tag „@tag“ entfernen?"><input type="hidden" name="tag" value="@tag" /><button type="button" class="tag tag-chip" data-tag-menu data-tag-name="@tag" aria-haspopup="dialog" aria-expanded="false">@Data(tag)</button></form>
                 }
             </div>
             @if (Model.CanTags && d.Tags.Count < Bastion.Server.Pages.Devices.DetailsModel.MaxTags)
             {
-                <form method="post" asp-page-handler="AddTag" class="tag-add"><input name="tag" maxlength="200" placeholder="Tag eingeben, Enter zum Hinzufügen" autocomplete="off" /></form>
+                <form method="post" asp-page-handler="AddTag" data-stay class="tag-add"><input name="tag" maxlength="200" placeholder="Tag eingeben, Enter zum Hinzufügen" autocomplete="off" /></form>
                 <p class="muted fine">Mehrere Tags mit Komma trennen.</p>
             }
             else if (d.Tags.Count + Model.InheritedTags.Count == 0) { <p class="muted fine">Keine Tags.</p> }

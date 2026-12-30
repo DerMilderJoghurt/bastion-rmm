@@ -1,0 +1,62 @@
+@page "/assistant"
+@model Bastion.Server.Pages.AssistantModel
+@using Bastion.Server.Ai
+@{ ViewData["Title"] = "KI-Chat"; if (Model.Side) { ViewData["Bare"] = true; } }
+@if (Model.Side) { <base target="_top" /> }
+@Html.AntiForgeryToken()
+@if (!Model.Store.Ready)
+{
+    <div class="page-head"><div><h1>KI-Chat</h1></div></div>
+    <section class="card"><p class="empty">Der KI-Chat ist ausgeschaltet. Einrichten lässt er sich unter <a href="/settings/ai">Einstellungen › KI-Chat</a>.</p></section>
+}
+else
+{
+<section class="card ai-chat" data-ai-chat data-side="@(Model.Side ? "1" : "")" data-fresh="own" data-direct="@(Model.Store.Current.Direct ? "1" : "")" data-notes="@(Model.Notes ? "1" : "")" data-library="@(Model.Library ? "1" : "")" data-commands="@(Model.Commands ? "1" : "")">
+    <aside class="ai-side" data-ai-side>
+        <button type="button" class="button" data-ai-fresh><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Neuer Chat</button>
+        <div class="ai-tabs" role="tablist"><button type="button" role="tab" class="active" data-ai-tab="mine" aria-selected="true">Meine Chats</button><button type="button" role="tab" data-ai-tab="public" aria-selected="false">Öffentliche Chats</button></div>
+        <label class="dev-search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5" /></svg><input type="search" placeholder="Chats durchsuchen …" aria-label="Chats durchsuchen" autocomplete="off" spellcheck="false" data-ai-find data-no-draft data-no-dirty /></label>
+        <div class="ai-picks" data-ai-bar hidden></div>
+        <div class="ai-list" data-ai-list></div>
+        <div class="ai-foot" data-ai-foot>
+            <button type="button" class="link-button" data-ai-trash hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg><span>Papierkorb</span><b class="muted"></b></button>
+            <button type="button" class="link-button" data-ai-prompts><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10" /></svg><span>Vorlagen und Anweisungen</span></button>
+            <button type="button" class="link-button" data-ai-schedules><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2" /></svg><span>Fragen nach Zeitplan</span></button>
+            <span class="muted fine" data-ai-usage></span>
+        </div>
+    </aside>
+    <div class="ai-main">
+        <header class="ai-head">
+            <button type="button" class="icon-button ai-menu" data-ai-menu aria-label="Chats" data-tip="Chats"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10" /></svg></button>
+            <h1 data-ai-title>KI-Chat</h1><span data-ai-state></span>
+            <select class="select" data-ai-model aria-label="Modell">
+                @foreach (var p in Model.Store.Active)
+                {
+                    var c = AiStore.Read(p);
+                    <optgroup label="@Data(p.Name)">@foreach (var m in c.Models) { <option value="@p.Id|@m" data-where="@(c.Local ? "" : Data(new Uri(c.Address).Host))" data-hide="@(c.Hide ? "1" : "")">@Data(m)</option> }</optgroup>
+                }
+            </select>
+            <button type="button" class="icon-button" data-ai-more aria-label="Mehr" data-tip="Mehr" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" /></svg></button>
+            @if (Model.Side)
+            {
+                <a class="icon-button" href="/assistant" data-ai-big aria-label="Groß öffnen" data-tip="Groß öffnen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-8 8M10 4H4v16h16v-6" /></svg></a>
+                <button type="button" class="icon-button" data-ai-close aria-label="Schließen" data-tip="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+            }
+        </header>
+        @if (Model.Store.Current.Direct) { <p class="notice warn-box ai-direct">„Änderungen ohne Rückfrage“ ist an: Die KI ändert und löscht sofort, was du von ihr verlangst.</p> }
+        <div class="ai-flow" data-ai-flow aria-live="polite"></div>
+        <div class="ai-locked" data-ai-locked hidden></div>
+        <form class="ai-write" data-ai-form data-no-draft>
+            <div class="ai-chips" data-ai-chips hidden></div>
+            <button type="button" class="icon-button" data-ai-attach aria-label="Bild oder Datei anhängen" data-tip="Bild oder Datei anhängen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11l-8.500 8.500a5 5 0 0 1-7-7L13 4a3.300 3.300 0 0 1 4.700 4.700L9.200 17.200a1.700 1.700 0 0 1-2.400-2.400L14 7.500" /></svg></button>
+            <input type="file" multiple hidden data-ai-file accept="image/*,.pdf,.txt,.log,.csv,.json,.xml,.yml,.yaml,.ini,.conf,.cfg,.md,.ps1,.psm1,.sh,.cmd,.bat,.reg,.sql,text/*" />
+            <textarea rows="1" maxlength="@AiChats.MaxText" placeholder="Frage stellen" aria-label="Nachricht" data-ai-text></textarea>
+            <button type="submit" class="button" data-ai-send aria-label="Senden"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg></button>
+            <p class="muted fine"><span data-ai-where></span> <span data-ai-sends hidden>Auch deine Dateien gehen dorthin.</span></p>
+        </form>
+    </div>
+</section>
+<script src="~/js/ai-text.js" asp-append-version="true"></script>
+<script src="~/js/ai-table.js" asp-append-version="true"></script>
+<script src="~/js/ai-chat.js" asp-append-version="true"></script>
+}

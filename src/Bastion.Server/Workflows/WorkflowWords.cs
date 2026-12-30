@@ -23,6 +23,7 @@ public sealed class WorkflowWords(IReadOnlyDictionary<string, string> names, Ass
         foreach (var x in await db.AssignmentRules.AsNoTracking().Select(x => new { x.Id, x.Name }).ToListAsync(ct)) names[x.Id.ToString()] = x.Name;
         foreach (var x in await db.Agents.AsNoTracking().Select(x => new { x.Id, x.Hostname }).ToListAsync(ct)) names[x.Id.ToString()] = x.Hostname;
         foreach (var x in await db.OwnPackages.AsNoTracking().Select(x => new { x.Slug, x.Name }).ToListAsync(ct)) names["own:" + x.Slug] = x.Name;
+        foreach (var x in await db.SoftwareSets.AsNoTracking().Select(x => new { x.Id, x.Name }).ToListAsync(ct)) names[Packages.SoftwareSets.IdOf(x.Id)] = x.Name;
         return new(names, await AssignmentWords.LoadAsync(db, ct));
     }
 
@@ -56,6 +57,7 @@ public sealed class WorkflowWords(IReadOnlyDictionary<string, string> names, Ass
             WorkflowCatalog.Vuln => (kind.Label, "Ab Schwere " + Label(kind, "level", W("level")) + (W("exploited") == "true" ? ", nur schon ausgenutzte" : "")),
             WorkflowCatalog.Maintenance => (W("op") switch { "end" => "Wartung endet", "any" => "Wartung beginnt oder endet", _ => "Wartung beginnt" }, kind.Text),
             WorkflowCatalog.Button => (kind.Label, $"„{W("label")}“"),
+            WorkflowCatalog.Mail => (kind.Label, $"Von {string.Join(", ", WorkflowMail.Senders(W("from")))}{(W("subject").Length > 0 ? $", Betreff enthält „{W("subject")}“" : "")}"),
             _ => (kind.Label, like.Length > 0 ? $"Name enthält „{W("name")}“" : kind.Text + delay),
         };
     }
@@ -100,6 +102,8 @@ public sealed class WorkflowWords(IReadOnlyDictionary<string, string> names, Ass
             "adGroups" => (W("op") == "remove" ? "Aus Gruppen entfernen" : "In Gruppen aufnehmen", $"{W("user")}: {W("groups")}"),
             "netRestart" => (kind.Label, W("backup") == "false" ? "Ohne Sicherung" : "Vorher die Konfiguration sichern"),
             WorkflowCatalog.Any => (kind.Label, W("operation")),
+            WorkflowCatalog.Ai => (kind.Label, $"„{W("ask")}“"),
+            _ when kind.Ready is not null => (kind.Label, Library.ScriptIndex.Parse(W("values")).GetValueOrDefault(Blocks.BlockModes.Input)?.Value switch { Blocks.BlockModes.Check => "Nur nachsehen, nichts ändern", Blocks.BlockModes.Revert => "Zurückstellen, was Bastion geändert hat", _ => kind.Text }),
             _ => (kind.Label, kind.Text),
         };
         if (s.When == WorkflowStep.Window) more = Join(more, "in der nächsten Wartung");
@@ -128,7 +132,7 @@ public sealed class WorkflowWords(IReadOnlyDictionary<string, string> names, Ass
     {
         string Steps(IReadOnlyList<WorkflowStep> list) => string.Join(", ", list.Take(8).Select(s => Step(s) is var (t, m) && m.Length is > 0 and < 60 ? $"{t} ({m})" : t)) + (list.Count > 8 ? $" und {list.Count - 8} weitere" : "");
         if (block) return d.Then.Count == 0 ? "Noch keine Schritte." : Steps(d.Then) + ".";
-        var when = d.Triggers.Count == 0 ? "Noch kein Auslöser" : string.Join(" oder ", d.Triggers.Select(t => Trigger(t) is var (a, b) && b.Length is > 0 and < 70 ? $"{a} ({b})" : a));
-        return $"Wann: {when}. Wenn: {Filter(d.If)}. Dann: {(d.Then.Count == 0 ? "nichts" : Steps(d.Then))}." + (d.Else.Count > 0 ? $" Sonst: {Steps(d.Else)}." : "");
+        var when = d.Triggers.Count == 0 ? "Noch kein Auslöser" : string.Join(d.Together > 0 ? " und " : " oder ", d.Triggers.Select(t => Trigger(t) is var (a, b) && b.Length is > 0 and < 70 ? $"{a} ({b})" : a));
+        return $"Wann: {when}{(d.Together > 0 ? $", am selben Gerät innerhalb von {Minutes(d.Together.ToString(System.Globalization.CultureInfo.InvariantCulture))}" : "")}. Wenn: {Filter(d.If)}. Dann: {(d.Then.Count == 0 ? "nichts" : Steps(d.Then))}." + (d.Else.Count > 0 ? $" Sonst: {Steps(d.Else)}." : "");
     }
 }

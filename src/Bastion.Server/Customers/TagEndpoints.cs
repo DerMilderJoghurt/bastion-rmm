@@ -23,6 +23,15 @@ public static class TagEndpoints
             return http.Request.Headers.IfNoneMatch == etag ? Results.StatusCode(304) : Results.Text(css, "text/css; charset=utf-8");
         }).RequireAuthorization();
 
+        app.MapGet("/tags/known", async (HttpContext http, UserAccess users, TagStore store, BastionDbContext db, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "private, no-store";
+            var access = await users.GetAsync(ct);
+            var names = await OfferedAsync(db, access, ct);
+            if (!SeesAll(access)) names.AddRange((await store.UsesAsync(ct)).Where(await VisibleAsync(db, access, ct)).Select(u => u.Tag));
+            return Results.Json(names.DistinctBy(TagEntity.KeyOf).Order(StringComparer.CurrentCultureIgnoreCase));
+        }).RequireAuthorization();
+
         app.MapPost("/api/tags/color", async (ColorRequest req, HttpContext http, IAntiforgery antiforgery, UserAccess users, TagStore store, AuditLog audit, CancellationToken ct) =>
         {
             try { await antiforgery.ValidateRequestAsync(http); }
@@ -35,16 +44,26 @@ public static class TagEndpoints
         }).RequireAuthorization();
     }
 
+    /// <summary>Tags zur Auswahl, auch wenn sie gerade niemand hat: für jeden, was in den Einstellungen angelegt wurde, sonst nur mit Sicht auf alles.</summary>
+    public static async Task<List<string>> OfferedAsync(BastionDbContext db, EffectiveAccess access, CancellationToken ct)
+    {
+        var all = SeesAll(access);
+        return await db.Tags.AsNoTracking().Where(t => all || t.Shared).OrderBy(t => t.Key).Select(t => t.Name).ToListAsync(ct);
+    }
+    /// <summary>Dasselbe zu einer Liste, die schon da ist.</summary>
+    public static async Task<List<string>> WithOfferedAsync(BastionDbContext db, EffectiveAccess access, IEnumerable<string> names, CancellationToken ct)
+        => [.. names.Concat(await OfferedAsync(db, access, ct)).DistinctBy(TagEntity.KeyOf).Order(StringComparer.CurrentCultureIgnoreCase)];
+
     /// <summary>Farben aller Tags, die dieser Benutzer sehen darf. Steht seit 0.76.2 gleich in der Seite, die Adresse oben braucht nur noch eine geänderte Farbe.</summary>
     public static async Task<string> CssAsync(BastionDbContext db, TagStore store, EffectiveAccess access, CancellationToken ct)
     {
-        var tags = await db.Tags.AsNoTracking().Where(t => t.Color != null).OrderBy(t => t.Key).Select(t => new { t.Key, t.Name, t.Color }).ToListAsync(ct);
+        var tags = await db.Tags.AsNoTracking().Where(t => t.Color != null).OrderBy(t => t.Key).Select(t => new { t.Key, t.Name, t.Color, t.Shared }).ToListAsync(ct);
         if (tags.Count > 0 && !SeesAll(access))
         {
             // Namen von Tags fremder Kunden gehen niemanden etwas an.
             var seen = await VisibleAsync(db, access, ct);
             var names = (await store.UsesAsync(ct)).Where(seen).Select(u => TagEntity.KeyOf(u.Tag)).ToHashSet();
-            tags = [.. tags.Where(t => names.Contains(t.Key))];
+            tags = [.. tags.Where(t => t.Shared || names.Contains(t.Key))];
         }
         return TagStore.Css(tags.Select(t => (t.Name, t.Color!)));
     }

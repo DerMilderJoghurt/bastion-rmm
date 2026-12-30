@@ -52,6 +52,8 @@ else if (Model.Required == "2fa")
 </div>
 
 <div data-panel="signin" hidden="@tabs.Closed("signin")">
+    @if (me.PasswordHash.Length > 0)
+    {
     <section class="card set-sec" id="password">
         <header><div><h2>Passwort ändern</h2><p>@(PasswordPolicy.Current.Text). Andere Sitzungen werden danach abgemeldet.</p></div></header>
         <form method="post" asp-page-handler="Password">
@@ -63,6 +65,47 @@ else if (Model.Required == "2fa")
             <div class="account-go"><button type="submit" class="button">Passwort ändern</button></div>
         </form>
     </section>
+    }
+
+    @if (Model.Links.Count > 0 || Model.Linkable.Count > 0)
+    {
+        <section class="card set-sec" id="sso">
+            <header><div><h2>Verbundene Konten</h2><p>@(me.PasswordHash.Length > 0 ? "Damit meldest du dich ohne dein Passwort in Bastion an." : "Dein Konto meldet sich darüber an und hat kein eigenes Passwort.")</p></div></header>
+            @if (ErrorFor("sso") is { } se) { <p class="error">@se</p> }
+            @foreach (var (link, provider) in Model.Links)
+            {
+                <form method="post" asp-page-handler="Unlink" class="limit-row" data-ask="Verbindung wirklich trennen? Danach meldest du dich darüber nicht mehr an.">
+                    <span><strong>@Data(provider)</strong><span class="muted fine">@Data(link.Name)</span></span>
+                    @if (me.PasswordHash.Length > 0 || Model.Links.Count > 1) { <span class="set-ctl"><button type="submit" name="link" value="@link.Id" class="button secondary small">Trennen</button></span> }
+                </form>
+            }
+            @foreach (var provider in Model.Linkable)
+            {
+                <form method="post" action="/login/sso/@provider.Id?handler=Start&amp;mode=link" class="limit-row">
+                    @Html.AntiForgeryToken()
+                    <span><strong>@Data(provider.Name)</strong><span class="muted fine">Nicht verbunden</span></span>
+                    <span class="set-ctl"><button type="submit" class="button secondary small">Verbinden</button></span>
+                    @Html.AntiForgeryToken()
+                </form>
+            }
+        </section>
+    }
+
+    @if (Model.Telegram is { } tg)
+    {
+        <section class="card set-sec" id="telegram">
+            <header><div><h2>Freigaben über Telegram</h2><p>Wartet ein Workflow auf deine Zustimmung, fragt dich der Bot von Bastion. Mit deinem Telegram meldet sich niemand in Bastion an.</p></div></header>
+            @if (tg.Code is { } code)
+            {
+                <div class="limit-row"><span><strong>Diesen Code an den Bot schicken</strong><span class="muted fine">Gilt zehn Minuten und nur einmal. Danach diese Seite neu laden</span></span>
+                    <span class="set-ctl"><code class="mono">@code</code>@if (tg.Link is { } link) { <a class="button small" href="@link" target="_blank" rel="noopener noreferrer">In Telegram öffnen</a> }</span></div>
+            }
+            <form method="post" asp-page-handler="Telegram" class="limit-row" data-ask="@(tg.Linked ? "Verknüpfung trennen? Offene Fragen bei Telegram gelten dann nicht mehr." : null)">
+                <span><strong>@if (tg.Linked) { @Data(tg.Name) } else { <text>Nicht verknüpft</text> }</strong></span>
+                <span class="set-ctl"><button type="submit" name="on" value="@(tg.Linked ? "false" : "true")" class="button secondary small">@(tg.Linked ? "Trennen" : tg.Code is null ? "Verknüpfen" : "Neuer Code")</button></span>
+            </form>
+        </section>
+    }
 
     <section class="card set-sec" id="totp">
         <header><div><h2>Authenticator-App</h2><span class="explain">Nach dem Passwort fragt Bastion nach einem zweiten Faktor. Du kannst eine Authenticator-App, Passkeys (z. B. Windows Hello, Face ID, Sicherheitsschlüssel) oder beides nutzen. Bei der Anmeldung reicht dann einer davon.</span><p>Codes aus einer App wie Microsoft Authenticator, Google Authenticator, Aegis oder 2FAS.</p></div>
@@ -71,7 +114,7 @@ else if (Model.Required == "2fa")
         @if (me.TotpEnabled)
         {
             <form method="post" asp-page-handler="TotpDisable" data-ask="App entfernen? Die Anmeldung fragt danach nicht mehr nach einem Code.">
-                <div class="limit-row"><span><strong>App entfernen</strong></span><span class="set-ctl"><input name="current" type="password" autocomplete="current-password" required placeholder="Passwort zur Bestätigung" aria-label="Passwort zur Bestätigung" /><button type="submit" class="button danger">App entfernen</button></span></div>
+                <div class="limit-row"><span><strong>App entfernen</strong></span><span class="set-ctl">@if (me.PasswordHash.Length > 0) { <input name="current" type="password" autocomplete="current-password" required placeholder="Passwort zur Bestätigung" aria-label="Passwort zur Bestätigung" /> }<button type="submit" class="button danger">App entfernen</button></span></div>
             </form>
         }
         else if (Model.TotpQrSvg is not null)
@@ -133,7 +176,7 @@ else if (Model.Required == "2fa")
                 <span class="badge @(me.RecoveryCodeHashes.Length > 2 ? "ok" : "warn")">@me.RecoveryCodeHashes.Length übrig</span></header>
             @if (ErrorFor("recovery") is { } re) { <p class="error">@re</p> }
             <form method="post" asp-page-handler="Recovery">
-                <div class="limit-row"><span><strong>Neue Codes</strong></span><span class="set-ctl"><input name="current" type="password" autocomplete="current-password" required placeholder="Passwort zur Bestätigung" aria-label="Passwort zur Bestätigung" /><button type="submit" class="button secondary">Neue Codes erzeugen</button></span></div>
+                <div class="limit-row"><span><strong>Neue Codes</strong></span><span class="set-ctl">@if (me.PasswordHash.Length > 0) { <input name="current" type="password" autocomplete="current-password" required placeholder="Passwort zur Bestätigung" aria-label="Passwort zur Bestätigung" /> }<button type="submit" class="button secondary">Neue Codes erzeugen</button></span></div>
             </form>
         </section>
     }
@@ -204,7 +247,7 @@ else if (Model.Required == "2fa")
                 var picks = new (string Label, string Name, string Value, IReadOnlyList<(string Value, string Label)> List)[]
                 {
                     ("Übertragungsgröße", "Size", r.Size, RemotePrefs.Sizes), ("Qualität (JPEG)", "Quality", r.Quality, RemotePrefs.Qualities), ("Bildrate", "Fps", r.Fps, RemotePrefs.Rates),
-                    ("Codec", "Codec", r.Codec, RemotePrefs.Codecs), ("Bitrate", "Bitrate", r.Bitrate, RemotePrefs.Bitrates),
+                    ("Codec", "Codec", r.Codec, RemotePrefs.Codecs), ("Bitrate", "Bitrate", r.Bitrate, RemotePrefs.Bitrates), ("Qualität der Aufnahme", "Record", r.Record, RemotePrefs.Records),
                 };
                 var checks = new (string Label, string Hint, string Name, bool Value)[]
                 {

@@ -122,7 +122,7 @@
         const code = t => el('code', null, t), step = (...k) => list.append(el('li', null, ...k));
         if (d.windows) {
             step('Am Anmeldebildschirm unten links das Konto ', code(d.account), ' anklicken. Steht dort „Anderer Benutzer“, gib ', code(name), ' als Benutzernamen ein.');
-            step('Fragt Windows bei einer Änderung nach einem Administrator, wähle ', code(d.account), ' oder gib ', code(name), ' ein.');
+            step('Fragt Windows bei einer Änderung nach einem Administrator, wähle ', code(d.account), ' oder gib diesen Namen ein: ', code(name), '.');
             step('Das Kennwort mit den Strichen eingeben.');
             if (d.access?.supported) step('Fehlt das Konto noch, sperre den Bildschirm einmal mit Windows+L oder starte das Gerät neu.');
         } else {

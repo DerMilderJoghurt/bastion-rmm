@@ -17,6 +17,14 @@ Bastion RMM steht unter der [AGPL-3.0](LICENSE). Die folgenden Teile stammen von
 | SkiaSharp (enthält Skia) | MIT, Skia BSD-3-Clause |
 | SSH.NET | MIT |
 | FluentFTP | MIT |
+| Microsoft.IdentityModel (OpenID Connect, SAML) | MIT |
+| Anthropic (SDK für den KI-Chat) | Apache-2.0 |
+| Certes (Let's Encrypt) | MIT |
+| DnsClient.NET | Apache-2.0 |
+| MailKit und MimeKit (Postfach für Workflows) | MIT |
+| Microsoft.Extensions.AI.Abstractions | MIT |
+| ITfoxtec.Identity.Saml2 | BSD-3-Clause |
+| Novell.Directory.Ldap.NETStandard | MIT |
 | SMBLibrary | LGPL-3.0-or-later, Quelltext: [github.com/TalAloni/SMBLibrary](https://github.com/TalAloni/SMBLibrary) |
 | Microsoft.Data.Sqlite (enthält SQLite) | MIT, SQLite gemeinfrei |
 | SQLitePCLRaw | Apache-2.0 |

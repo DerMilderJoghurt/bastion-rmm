@@ -29,7 +29,7 @@
 
     // --- Kopf und Grundfelder ---
     const $ = s => document.querySelector(s);
-    const nameIn = $('[data-asg-name]'), prioIn = $('[data-asg-prio]'), typeSel = editor.querySelector('[data-asg-type]'), typeDesc = $('[data-asg-type-desc]'), activeIn = $('[data-asg-active]');
+    const nameIn = $('[data-asg-name]'), prioIn = $('[data-asg-prio]'), typeSel = editor.querySelector('[data-asg-type]'), typeDesc = $('[data-asg-type-desc]'), activeIn = $('[data-asg-active]'), endsIn = $('[data-asg-ends]');
     const allCust = $('[data-asg-allcust]'), allSites = $('[data-asg-allsites]'), custBox = $('[data-asg-customers]'), siteBox = $('[data-asg-sites]'), filterBox = $('[data-asg-filter]'), tagBox = $('[data-asg-tags]'), globalsIn = $('[data-asg-globals]');
     const { nameOf, uuid, prepare, strip, known, emptyGroup, renderGroup, enhance, groupText, sortable } = window.bastionConditions({
         area: filterBox, data, canEdit, emptyText: 'Keine Bedingungen: Die Regel trifft alle Geräte.', roots: () => rules.map(r => r.root), render: renderRules, changed,
@@ -87,6 +87,7 @@
 
     function load(s) {
         nameIn.value = s.name; prioIn.value = s.priority; typeSel.value = data.types.some(t => t.key === s.type) ? s.type : 'all'; activeIn.checked = s.active; allCust.checked = s.allCustomers;
+        endsIn.value = s.ends ? new Date(new Date(s.ends) - new Date(s.ends).getTimezoneOffset() * 6e4).toISOString().slice(0, 16) : '';
         state.customerIds = new Set(s.customerIds || []); state.siteIds = new Set(s.siteIds || []);
         allSites.checked = state.siteIds.size === 0;
         state.tags = [...s.tags || []]; state.pass = [...s.inheritedTags || []]; globalsIn.checked = !s.skipGlobals;
@@ -100,7 +101,7 @@
     function payload() {
         const json = list => Object.fromEntries(Object.entries(list).map(([k, a]) => [k, { json: a.json, summary: a.summary }]));
         return {
-            name: nameIn.value, priority: parseInt(prioIn.value, 10) || 0, type: typeSel.value, active: activeIn.checked,
+            name: nameIn.value, priority: parseInt(prioIn.value, 10) || 0, type: typeSel.value, active: activeIn.checked, ends: endsIn.value ? new Date(endsIn.value).toISOString() : null,
             allCustomers: allCust.checked, customerIds: [...state.customerIds], siteIds: allSites.checked ? [] : [...state.siteIds],
             rules: rules.map(r => ({ id: r.id, name: r.name.trim() || null, off: r.off, until: r.until || null, filter: strip(r.root), actions: json(r.actions) })),
             else: other ? { id: other.id, actions: json(other.actions) } : null, exceptions, tags: [...state.tags], inheritedTags: [...state.pass], skipGlobals: !globalsIn.checked,
@@ -111,6 +112,7 @@
     prioIn.addEventListener('input', () => changed());
     typeSel.addEventListener('change', () => { typeInfo(); changed(false); });
     activeIn.addEventListener('change', () => changed());
+    endsIn.addEventListener('change', () => changed(false));
     // „Für alle Kunden“ / „Für alle Standorte“ einschalten leert die Auswahl darunter.
     allCust.addEventListener('change', () => {
         if (allCust.checked) { state.customerIds.clear(); state.siteIds.clear(); allSites.checked = true; }
@@ -142,7 +144,6 @@
     }
 
     // Drei Stufen je Tag: nur die Zuweisung, sie und alle betroffenen Geräte, oder nur die Geräte.
-    document.getElementById('asg-tags-known')?.replaceChildren(...data.ownTags.map(t => new Option('', t)));
     const tags = window.bastionTagBox(tagBox, {
         data: { tags: [], inherited: [] }, canEdit, here: 'die Zuweisung', below: 'alle betroffenen Geräte',
         save(next) { state.tags = next.tags; state.pass = next.inherited; changed(false); return next; },

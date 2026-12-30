@@ -1,0 +1,68 @@
+@page "/settings/workflows"
+@model Bastion.Server.Pages.Settings.WorkflowsModel
+@using Bastion.Server.Users
+@using Bastion.Server.Workflows
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "Workflows";
+    var v = Model.Current;
+    var graph = v.Way == WorkflowInbox.Graph;
+}
+@if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
+@if (Model.Failed is not null) { <div class="notice warn-box" data-toast="error">@Model.Failed</div> }
+<div class="page-head set-head"><div><h1>Workflows</h1><p>E-Mails als Auslöser und Freigaben vom Handy.</p></div></div>
+
+<form method="post" asp-page-handler="Test" id="wf-mail-test" data-no-draft></form>
+<form method="post" class="set-form" data-draft="workflow-postfach">
+    <section class="card set-sec">
+        <header><div><h2>E-Mails starten Workflows</h2><span class="explain"><p>Bastion sieht jede Minute im Postfach nach. Was schon da liegt, zählt nicht, und an den E-Mails ändert Bastion nichts.</p>
+            <p>Wer etwas auslösen darf, steht im Auslöser „E-Mail kommt an“. Der Text der E-Mail ist für Bastion nur Text und nie ein Befehl.</p></span>
+            <p>@if (v.Mail && Model.LastMail is { } last) { if (last.Error is null) { <span class="badge ok">Zuletzt gelesen: @last.At.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</span> } else { <span class="badge bad">@last.Error</span> } }
+               else { <text>Nimm ein eigenes Postfach nur für Bastion.</text> }</p></div>
+            <div class="head-actions"><button type="submit" form="wf-mail-test" class="button secondary small" data-on="mail" data-when-saved="@(v.Mail && !Model.Demo ? "" : "off")">Postfach prüfen</button>
+                <label class="asg-switch"><input type="checkbox" role="switch" name="mail" value="true" checked="@v.Mail" data-standard="0" aria-label="E-Mails starten Workflows" /><span class="asg-switch-track"></span></label></div></header>
+        <div class="set-body" data-on="mail" hidden="@(!v.Mail)">
+            <label class="limit-row"><span><strong>Postfach bei</strong></span><select class="select" name="way"><option value="imap" selected="@(!graph)">Mailserver mit IMAP</option><option value="graph" selected="@graph">Microsoft 365</option></select></label>
+            <div data-on="way=imap" hidden="@graph">
+                <div class="limit-row"><span><strong>Server</strong><span class="muted fine">IMAP-Adresse und Port</span></span>
+                    <span class="set-ctl"><input class="nt-host" name="host" value="@v.Host" maxlength="253" spellcheck="false" autocomplete="off" placeholder="imap.example.de" aria-label="IMAP-Server" /><input type="number" name="port" value="@v.Port" min="1" max="65535" aria-label="Port" /></span></div>
+                <label class="limit-row"><span><strong>Verschlüsselung</strong><span class="muted fine">Ohne geht es nicht</span></span><select class="select" name="security"><option value="tls" selected="@(v.Security == WorkflowInbox.Tls)">TLS (Port 993)</option><option value="starttls" selected="@(v.Security == WorkflowInbox.StartTls)">STARTTLS (Port 143)</option></select></label>
+                <label class="limit-row"><span><strong>Benutzername</strong></span><input name="mailUser" value="@v.User" maxlength="254" spellcheck="false" autocomplete="off" /></label>
+                <label class="limit-row"><span><strong>Kennwort</strong><span class="muted fine">Verschlüsselt gespeichert. Viele Anbieter verlangen ein App-Kennwort</span></span><input type="password" name="password" maxlength="500" autocomplete="new-password" placeholder="@(v.Password.Length > 0 ? "Gespeichert, leer lassen zum Behalten" : "")" /></label>
+            </div>
+            <div data-on="way=graph" hidden="@(!graph)">
+                <label class="limit-row"><span><strong>Postfach</strong><span class="muted fine">Darf ein freigegebenes Postfach sein</span></span><input type="email" name="box" value="@v.Box" maxlength="254" autocomplete="off" placeholder="bastion@example.de" /></label>
+                <p class="notice @(Model.HasGraph ? "" : "warn-box")">@(Model.HasGraph ? "Bastion meldet sich mit der Anwendung aus den Benachrichtigungen an. Sie braucht zusätzlich die Anwendungsberechtigung Mail.Read mit Zustimmung eines Administrators. Grenze sie in Exchange Online auf dieses Postfach ein, sonst gilt sie für alle." : "Trage zuerst unter Einstellungen › Benachrichtigungen die Anwendung für Microsoft 365 ein.")</p>
+            </div>
+            <label class="limit-row"><span><strong>Ordner</strong><span class="muted fine">Leer = Posteingang</span></span><input name="folder" value="@v.Folder" maxlength="200" autocomplete="off" placeholder="Bastion" /></label>
+            <label class="ui-switch"><span><strong>Absender muss bestätigt sein</strong><span class="explain">Einen Absender kann jeder fälschen. Dein Mailserver prüft das mit DMARC und schreibt das Ergebnis in die E-Mail. Mit diesem Schalter zählen nur E-Mails, bei denen die Prüfung bestanden ist. E-Mails aus dem eigenen Netz haben oft kein Ergebnis und fallen dann aus.</span></span>
+                <span class="asg-switch"><input type="checkbox" role="switch" name="proven" value="true" checked="@v.Proven" data-standard="1" /><span class="asg-switch-track"></span></span></label>
+        </div>
+    </section>
+
+    <section class="card set-sec">
+        <header><div><h2>Freigaben über Telegram</h2><span class="explain"><p>Wartet ein Workflow auf eine Freigabe, bekommt jeder, der zustimmen darf und sein Telegram verknüpft hat, die Frage mit zwei Knöpfen. Es gelten seine Rechte in Bastion.</p>
+            <p>Ein Knopf gilt einmal und nur, bis die Freigabe abläuft oder ein anderer geantwortet hat. Nach einem zweiten Faktor fragt Bastion dabei nicht: Wer das entsperrte Handy hat, kann zustimmen. Name des Geräts und des Kunden stehen in der Nachricht.</p></span>
+            <p>Verknüpfen macht jeder selbst unter „Mein Konto“.</p></div>
+            <div class="head-actions"><label class="asg-switch"><input type="checkbox" role="switch" name="telegram" value="true" checked="@v.Telegram" data-standard="0" aria-label="Freigaben über Telegram" /><span class="asg-switch-track"></span></label></div></header>
+        <div class="set-body" data-on="telegram" hidden="@(!v.Telegram)">
+            @if (!Model.HasBot) { <p class="notice warn-box">Trage zuerst unter Einstellungen › Benachrichtigungen das Token deines Bots ein.</p> }
+            else if (Model.TelegramProblem is { } p) { <p class="notice warn-box">@p</p> }
+            <p class="muted">Der Bot darf nicht gleichzeitig von einem anderen Programm abgefragt werden, zum Beispiel von einem Telegram-Auslöser in n8n. Nur Nachrichten verschicken dürfen andere damit weiter.</p>
+        </div>
+    </section>
+</form>
+
+@if (Model.Links.Count > 0)
+{
+    <section class="card set-list">
+        <header><div><h2>Verknüpfte Benutzer</h2></div></header>
+        <div class="table-scroll"><table class="devices dev-table" data-cols="telegram-links">
+            <thead><tr><th>Benutzer</th><th>Telegram</th><th>Seit</th><th data-filter="off"></th></tr></thead>
+            <tbody>@foreach (var l in Model.Links)
+            {
+                <tr><td>@Data(l.Name)</td><td>@Data(l.Telegram)</td><td data-value="@l.At.ToUnixTimeSeconds()">@l.At.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td>
+                    <td class="row-actions"><form method="post" asp-page-handler="Unlink" data-no-draft data-ask="Verknüpfung trennen? Offene Fragen bei Telegram gelten dann nicht mehr."><input type="hidden" name="user" value="@l.User" /><button type="submit" class="button secondary small" data-need="@Permissions.SettingsWorkflows">Trennen</button></form></td></tr>
+            }</tbody></table></div>
+    </section>
+}

@@ -15,6 +15,9 @@
     { "text": "löscht ganze Laufwerke", "pattern": "\\bFormat-Volume|Clear-Disk|\\bmkfs|\\bdd\\s+if=|Remove-Partition|diskpart", "ignoreCase": true },
     { "text": "löscht Dateien samt Unterordnern", "pattern": "Remove-Item\\b.*-Recurse|\\brm\\s+(?:-\\w*r\\w*|--recursive)|\\brmdir\\s+/s|\\brd\\s+/s", "ignoreCase": true },
     { "text": "ändert den Schutz des Geräts", "pattern": "Set-MpPreference|Add-MpPreference|DisableRealtimeMonitoring|netsh\\s+advfirewall\\s+set|Set-NetFirewallProfile|\\bufw\\s+disable", "ignoreCase": true },
-    { "text": "ändert Benutzer oder Gruppen", "pattern": "New-LocalUser|Add-LocalGroupMember|\\buseradd\\b|Set-LocalUser|\\bchpasswd\\b", "ignoreCase": true }
+    { "text": "ändert Benutzer oder Gruppen", "pattern": "New-LocalUser|Add-LocalGroupMember|\\buseradd\\b|Set-LocalUser|\\bchpasswd\\b", "ignoreCase": true },
+    { "text": "baut Text aus einzelnen Zeichen zusammen", "pattern": "(?:\\[char\\]\\s*(?:0x)?[0-9a-f]+.*){4}|(?:\\\\x[0-9a-f]{2}){8}|-bxor\\b", "ignoreCase": true },
+    { "text": "enthält einen langen, unlesbaren Text", "pattern": "[A-Za-z0-9+/]{240,}={0,2}" },
+    { "text": "läuft in einem versteckten Fenster", "pattern": "-(?:w|windowstyle)\\s+hidden\\b", "ignoreCase": true }
   ]
 }

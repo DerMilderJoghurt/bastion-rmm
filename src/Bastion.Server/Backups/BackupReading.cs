@@ -63,12 +63,12 @@ public static class BackupReading
     public static BackupState Read(string? jobs, string? runs, DateTimeOffset now)
     {
         var (at, all) = (now.ToUnixTimeMilliseconds(), AreaRows.Read(runs).Where(r => Number(r, "start") is not null).ToList());
-        var byJob = all.ToLookup(r => (Text(r, "product"), Text(r, "title")));
+        var byProduct = all.ToLookup(r => Text(r, "product"));
         var machines = new HashSet<string>(StringComparer.Ordinal);
         foreach (var run in all.Where(r => at - Number(r, "start") < MachineDays))
             foreach (var line in Text(run, BackupAreas.Objects)?.Split('\n') ?? [])
                 if (Plain(line.Split('\t')[0]) is { Length: > 0 } name) machines.Add(name);
-        return new([.. AreaRows.Read(jobs).Select(j => Job(j, [.. byJob[(Text(j, "product"), Text(j, "title"))].OrderByDescending(r => Number(r, "start"))], at))], machines);
+        return new([.. AreaRows.Read(jobs).Select(j => Job(j, [.. byProduct[Text(j, "product")].Where(r => BackupRuns.Same(j, r)).OrderByDescending(r => Number(r, "start"))], at))], machines);
     }
 
     /// <summary>„DO-EX-01.firma.example (VM 103)“ → „do-ex-01“, so lassen sich Rechner mit Geräten vergleichen.</summary>
@@ -159,14 +159,32 @@ public static class BackupReading
 /// <summary>Eine Zeile unter „Letzte Läufe“.</summary>
 /// <param name="Title">Name, unter dem der Lauf gespeichert ist. Damit holt die Seite seine Einzelheiten.</param>
 /// <param name="Job">Auftrag, zu dem er gehört, falls das ein anderer Name ist.</param>
+/// <param name="Id">Kennung des Auftrags am Gerät. Zwei Aufträge können gleich heißen.</param>
+/// <param name="Owner">Gerät und Kennung des Auftrags in <paramref name="Job"/>.</param>
 /// <param name="More">Es gibt Maschinen oder ein Protokoll dazu.</param>
-public sealed record BackupRunRow([property: AsIs] string Title, [property: AsIs] string? Job, string Product, long Start, long? End, string Tone, string State, string? Mode, string? Duration, long? Size, string? Why, string? Note,
+public sealed record BackupRunRow([property: AsIs] string Title, [property: AsIs] string? Job, [property: AsIs] string? Id, [property: AsIs] string? Owner, string Product, long Start, long? End, string Tone, string State, string? Mode, string? Duration, long? Size, string? Why, string? Note,
     [property: AsIs] string? Target, string? Version, long? Processed, long? Read, long? Sent, double? Speed, string? Neck, bool More);
 
 public static class BackupRuns
 {
     private static string? Text(Dictionary<string, object> row, string key) => row.GetValueOrDefault(key) is string { Length: > 0 } s ? s : null;
     private static long? Number(Dictionary<string, object> row, string key) => row.GetValueOrDefault(key) switch { long n => n, double d => (long)d, _ => null };
+
+    /// <summary>
+    /// Gehört der Lauf zu diesem Auftrag? Sonst entscheidet der Name. Bei Proxmox heißen zwei verschiedene Aufträge aber leicht gleich, zum Beispiel „VM 100“ von zwei Servern
+    /// in zwei Datenspeichern, dort zählt die Kennung. Läufe von früher haben keine, bei ihnen muss das Ziel passen.
+    /// </summary>
+    public static bool Same(Dictionary<string, object> job, Dictionary<string, object> run)
+    {
+        if (Text(job, "product") != Text(run, "product")) return false;
+        if (!Strict(Text(job, "product"))) return Text(job, "title") == Text(run, "title");
+        if (Text(job, "id") is { } a && Text(run, "id") is { } b) return a == b;
+        return Text(job, "title") == Text(run, "title") && (Text(job, "target") is not { } to || Text(run, "target") is not { } at || to == at);
+    }
+    internal static bool Strict(string? product) => product is BackupAreas.ProxmoxVe or BackupAreas.ProxmoxBackup;
+
+    /// <summary>Store eines Auftrags von Proxmox VE: Server|Datenspeicher|Namensraum.</summary>
+    private static (string, string) Space(string? store) => store?.Split('|') is { Length: > 1 } p ? (p[1], p.Length > 2 ? p[2] : "") : ("", "");
 
     /// <param name="jobs">Aufträge des Geräts. Am Proxmox Backup Server kommt jeder Gast einzeln an, der Auftrag dazu steht am Proxmox VE.</param>
     public static IEnumerable<BackupRunRow> Of(string? runs, IReadOnlyList<BackupJob> jobs)
@@ -175,9 +193,12 @@ public static class BackupRuns
         return AreaRows.Read(runs).Where(r => Number(r, "start") is not null).Select(r =>
         {
             var (note, tone, target, title) = (Text(r, "note"), Text(r, "tone") ?? "", Text(r, "target"), Text(r, "title") ?? "");
-            var guest = sent.Count > 0 && Text(r, "product") == BackupAreas.ProxmoxBackup && Text(r, "id") is { } id && id.StartsWith(BackupAreas.Guest + ":", StringComparison.Ordinal) ? id[(id.LastIndexOf('/') + 1)..] : null;
-            var owners = guest is null ? [] : sent.Where(j => j.Guests.Contains(guest)).Select(j => j.Title).Distinct().ToList();
-            return new BackupRunRow(title, owners.Count == 1 ? owners[0] : null, Text(r, "product") ?? "", Number(r, "start")!.Value, Number(r, "end"), tone, Text(r, "state") ?? "", Text(r, "mode"), Text(r, "duration"), Number(r, "size"), BackupAdvice.For(note, tone, target)?.Cause ?? note, note, target,
+            var id = Text(r, "id");
+            // guest:<Datenspeicher>:<Namensraum>:vm/100
+            var parts = sent.Count > 0 && Text(r, "product") == BackupAreas.ProxmoxBackup && id is not null && id.StartsWith(BackupAreas.Guest + ":", StringComparison.Ordinal) ? id.Split(':') : [];
+            var owners = parts.Length < 4 ? [] : sent.Where(j => Space(j.Store) == (parts[1], string.Join(':', parts[2..^1])) && j.Guests.Contains(parts[^1][(parts[^1].IndexOf('/') + 1)..])).ToList();
+            var owner = owners.Count == 1 ? owners[0] : null;
+            return new BackupRunRow(title, owner?.Title, id, owner is null ? null : $"{owner.On!.Id}:{owner.Id}", Text(r, "product") ?? "", Number(r, "start")!.Value, Number(r, "end"), tone, Text(r, "state") ?? "", Text(r, "mode"), Text(r, "duration"), Number(r, "size"), BackupAdvice.For(note, tone, target)?.Cause ?? note, note, target,
                 Text(r, "version"), Number(r, "processed"), Number(r, "read"), Number(r, "sent"), Number(r, "speed"), Text(r, "neck"), r.ContainsKey(BackupAreas.Objects) || r.ContainsKey(BackupAreas.Log));
         });
     }

@@ -67,16 +67,17 @@ public sealed partial class DetailsModel
     }
 
     /// <summary>Maschinen und Protokoll zu einem Lauf im Sicherungsverlauf (ab 0.74.0).</summary>
-    public async Task<IActionResult> OnGetBackupRunAsync(Guid id, string? product, string? title, long start, CancellationToken ct)
+    public async Task<IActionResult> OnGetBackupRunAsync(Guid id, string? product, string? title, long start, string? job, CancellationToken ct)
     {
         var (agent, denied) = await AuthorizeAsync(id, Permissions.ServicesViewBackups, track: false, ct);
         if (agent is null) return denied!;
         var json = await db.AgentSnapshots.AsNoTracking().Where(s => s.AgentId == agent.Id && s.Kind == BackupAreas.Runs).Select(s => s.DataJson).FirstOrDefaultAsync(ct);
-        var run = AreaRows.Read(json).FirstOrDefault(r => r.GetValueOrDefault("start") is long at && at == start && r.GetValueOrDefault("product") as string == product && r.GetValueOrDefault("title") as string == title);
+        var run = AreaRows.Read(json).FirstOrDefault(r => r.GetValueOrDefault("start") is long at && at == start && r.GetValueOrDefault("product") as string == product && r.GetValueOrDefault("title") as string == title
+            && (string.IsNullOrEmpty(job) || r.GetValueOrDefault("id") is not string own || own == job));
         if (run is null) return NotFound();
         var (note, tone) = (run.GetValueOrDefault("note") as string, run.GetValueOrDefault("tone") as string);
         // Bei einem Fehler zählt, von wann die letzte brauchbare Sicherung davor ist.
-        var good = tone is "bad" ? AreaRows.Read(json).Where(r => r.GetValueOrDefault("start") is long at && at < start && r.GetValueOrDefault("product") as string == product && r.GetValueOrDefault("title") as string == title && r.GetValueOrDefault("tone") is "ok" or "warn").Select(r => (long)r["start"]).DefaultIfEmpty().Max() : 0;
+        var good = tone is "bad" ? AreaRows.Read(json).Where(r => r.GetValueOrDefault("start") is long at && at < start && Backups.BackupRuns.Same(run, r) && r.GetValueOrDefault("tone") is "ok" or "warn").Select(r => (long)r["start"]).DefaultIfEmpty().Max() : 0;
         var row = Backups.BackupRuns.Of(JsonSerializer.Serialize(new[] { run }), []).First();
         return new JsonResult(new { run = row, objects = run.GetValueOrDefault(BackupAreas.Objects) as string, log = run.GetValueOrDefault(BackupAreas.Log) as string, help = Backups.BackupAdvice.For(note, tone, run.GetValueOrDefault("target") as string), good = good > 0 ? good : (long?)null });
     }

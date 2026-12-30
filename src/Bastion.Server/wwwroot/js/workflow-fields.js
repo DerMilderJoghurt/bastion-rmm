@@ -7,8 +7,8 @@
     const Days = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 
     window.bastionWorkflowFields = (data, { places, me }) => {
-        const Lists = new Set(['job', 'field', 'script', 'site', 'role', 'user', 'workflow', 'block', 'assignment', 'controller', 'operation']);
-        const Empty = { job: 'Job wählen …', field: 'Feld wählen …', site: 'Standort wählen …', role: 'Rolle wählen …', user: 'Benutzer wählen …', workflow: 'Workflow wählen …', block: 'Baustein wählen …', assignment: 'Zuweisung wählen …', controller: 'Domänencontroller wählen …', operation: 'Funktion wählen …' };
+        const Lists = new Set(['job', 'field', 'script', 'site', 'role', 'user', 'workflow', 'block', 'assignment', 'controller', 'operation', 'model']);
+        const Empty = { model: 'Das erste aus den Einstellungen', job: 'Job wählen …', field: 'Feld wählen …', site: 'Standort wählen …', role: 'Rolle wählen …', user: 'Benutzer wählen …', workflow: 'Workflow wählen …', block: 'Baustein wählen …', assignment: 'Zuweisung wählen …', controller: 'Domänencontroller wählen …', operation: 'Funktion wählen …' };
 
         /** Text mit einem Knopf für Platzhalter. */
         function text(value, { lines, placeholder, max = 4000 } = {}) {
@@ -33,29 +33,19 @@
             return { box, read: () => JSON.stringify(mode.value === 'every' ? { mode: 'every', minutes: Math.round(Number(n.value) * Number(unit.value)) || 0 } : { mode: mode.value, times: times.value.split(/[,;\s]+/).filter(Boolean).map(t => t.length === 4 ? '0' + t : t), days, day: Number(day.value) || 1 }) };
         }
 
-        /** Paket suchen: WinGet, Homebrew oder ein eigenes. */
+        /** Paket suchen, je Paketquelle ein Reiter. */
         function pack(value) {
-            const source = select([['winget', 'WinGet'], ['brew', 'Homebrew'], ['own', 'Eigene Pakete']], value.startsWith('own:') ? 'own' : value.startsWith('brew') ? 'brew' : 'winget'), q = input('', { type: 'search', placeholder: 'Programm suchen …' }), list = el('div', 'wf-found'), now = raw('code', null, value), chosen = el('p', 'wf-chosen', el('span', 'muted', 'Gewählt: '), now); let own = null, timer = 0, run = 0; q.dataset.noDirty = ''; chosen.hidden = !value;
-            async function find() {
-                const mine = ++run; let rows = [];
-                try {
-                    if (source.value === 'own') { own ??= (await call('/patch-management/packages?handler=OwnList')).rows; rows = own.filter(p => finds(`${p.name} ${p.description}`, q.value)).map(p => ({ id: p.package, name: p.name, sub: p.version })); }
-                    else if (q.value.trim().length > 1) rows = (await call(`/patch-management/packages?${new URLSearchParams({ handler: 'Catalog', source: source.value, q: q.value, size: 30 })}`)).rows.map(p => ({ id: p.id, name: p.name, sub: p.package }));
-                } catch (e) { list.replaceChildren(el('p', 'muted', e.message)); return; }
-                if (mine !== run) return;
-                list.replaceChildren(...rows.slice(0, 30).map(p => { const b = el('button', null, raw('span', null, p.name), raw('small', 'muted', p.sub ?? '')); b.type = 'button'; b.addEventListener('click', () => { value = p.id; now.textContent = `${p.name} (${p.id})`; chosen.hidden = false; list.replaceChildren(); q.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); }); return b; }));
-                if (!rows.length && q.value.trim().length > 1) list.append(el('p', 'muted', 'Nichts gefunden.'));
-            }
-            q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(find, 250); }); source.addEventListener('change', find);
-            const box = el('div', 'wf-pack', chosen, el('div', 'wf-row', source, q), list); return { box, read: () => value };
+            const p = window.bastionPackagePick(data.packageSources, value ? [{ id: value, name: '' }] : []);
+            return { box: p.box, read: () => p.items()[0]?.id ?? '' };
         }
 
         function tag(value) {
-            const i = input(value, { max: 40, placeholder: 'Tag' }), d = el('datalist'); d.id = 'wf-tags-' + Math.random().toString(36).slice(2); d.append(...data.tags.map(t => new Option(t))); i.setAttribute('list', d.id);
-            return { box: el('div', null, i, d), read: () => i.value.trim() };
+            const i = input(value, { max: 40, placeholder: 'Tag' }), box = el('div', null, i);
+            window.bastionTags.suggest(i, { extra: data.tags });
+            return { box, read: () => i.value.trim() };
         }
 
-        function control(f, value, all) {
+        function control(f, value, all, kind) {
             switch (f.type) {
                 case 'choice': { const s = select(f.choices, value || f.usual); return { node: s, read: () => s.value }; }
                 case 'number': { const i = input(value || f.usual, { type: 'number' }); i.min = 0; return { node: i, read: () => i.value }; }
@@ -67,10 +57,16 @@
                 case 'script': {
                     let had = {}; try { had = JSON.parse(all.values || '{}'); } catch { }
                     // Der Baustein für Jobs, hier zusätzlich mit Platzhaltern je Eingabe.
-                    const c = K.chooser('job', { script: value || null, values: had }, () => c.box.dispatchEvent(new Event('input', { bubbles: true })), { fill: v => text(v) });
+                    const c = K.chooser('workflow', { script: value || null, values: had }, () => c.box.dispatchEvent(new Event('input', { bubbles: true })), { fill: v => text(v) });
                     return { node: c.box, own: true, wide: true, read: () => c.read().script ?? '', more: () => ({ values: JSON.stringify(c.read().values ?? {}) }), problem: c.problem };
                 }
-                case 'values': return null;
+                case 'values': {
+                    if (!kind.asking) return null;
+                    // Eingaben einer fertigen Aktion (ab 0.113.0)
+                    let had = {}; try { had = JSON.parse(value || '{}'); } catch { }
+                    const m = K.mask(kind.asking, { sources: [], values: had, fill: v => text(v) });
+                    return { node: m.box, own: true, wide: true, read: () => JSON.stringify(m.read()), problem: m.problem };
+                }
                 default: {
                     if (!Lists.has(f.type)) return null;
                     const list = data.lists[f.type] ?? [], s = select([['', bastionSay(Empty[f.type])], ...list.map(x => [x.id, x.name])], value); s.dataset.search = ''; s.translate = false;
@@ -84,7 +80,7 @@
             const box = el('div', 'wf-form'), rows = [];
             const values = () => Object.fromEntries(rows.map(r => [r.f.key, r.c.read()]));
             for (const f of kind.fields) {
-                const c = control(f, given[f.key] ?? f.usual ?? '', given); if (!c) continue;
+                const c = control(f, given[f.key] ?? f.usual ?? '', given, kind); if (!c) continue;
                 let row;
                 if (f.type === 'switch') { const on = check(f.label, (given[f.key] ?? f.usual) === 'true', null, f.hint); row = on; c.read = () => on.input.checked ? 'true' : 'false'; }
                 else if (c.own) row = c.node;
@@ -111,7 +107,7 @@
             const draw = () => {
                 const hits = kinds.filter(k => finds(`${k.label} ${k.text} ${k.group}`, q.value));
                 box.replaceChildren(...[...new Set(hits.map(k => k.group))].flatMap(g => [el('h4', null, g), el('div', 'wf-pick', ...hits.filter(k => k.group === g).map(k => {
-                    const b = el('button', null, icon(k.icon), el('div', null, el('b', null, k.label), el('small', null, k.text), k.locked && el('small', 'r', `Dafür fehlt dir das Recht „${k.locked}“.`))); b.type = 'button'; b.disabled = !!k.locked; b.addEventListener('click', () => { f.d.close(); done(k); }); return b;
+                    const b = el('button', null, icon(k.icon), el('div', null, el('b', null, k.label), el('small', null, k.text), k.locked ? el('small', 'r', `Dafür fehlt dir das Recht „${k.locked}“.`) : k.missing && raw('small', 'r', k.missing))); b.type = 'button'; b.disabled = !!(k.locked || k.missing); b.addEventListener('click', () => { f.d.close(); done(k); }); return b;
                 }))]), ...(hits.length ? [] : [el('p', 'muted', 'Nichts passt zur Suche.')]));
                 box.style.setProperty('--c', color);
             };

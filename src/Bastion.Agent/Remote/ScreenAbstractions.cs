@@ -35,6 +35,27 @@ public interface IInputInjector
 
     /// <summary>Sperrt das Gerät. Liefert false, wenn das nicht geht.</summary>
     bool LockScreen() => false;
+
+    /// <summary>True, wenn das System seit dem letzten Aufruf Eingaben abgewiesen hat, weil sie ein anderes Programm sperrt.</summary>
+    bool TakeRefused() => false;
+}
+
+/// <summary>
+/// Sperrt Maus und Tastatur des Benutzers am Gerät. Die Sperre muss am Prozess hängen: Endet er, gleich aus welchem Grund, ist die Eingabe wieder
+/// frei. Wird immer vom selben Thread wie <see cref="IInputInjector"/> aufgerufen.
+/// </summary>
+public interface IInputBlocker
+{
+    /// <summary>Sperrt oder erneuert die Sperre. Liefert den Grund, wenn es nicht geht.</summary>
+    string? Block(bool renew);
+    void Release();
+
+    /// <summary>
+    /// Der Desktop hat gewechselt (Sperrbildschirm, UAC, Strg+Alt+Entf). False = die Sperre soll fallen, weil der Benutzer am Gerät
+    /// Strg+Alt+Entf gedrückt hat oder der Bildschirm gesperrt wurde.
+    /// </summary>
+    /// <param name="ownKeys">Der Techniker hat gerade selbst Strg+Alt+Entf ausgelöst.</param>
+    bool KeepsAfterSwitch(bool ownKeys);
 }
 
 public sealed class NoInput : IInputInjector

@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -39,6 +40,8 @@ const (
 	msgCtrlAltDel    = 0x15
 	msgSelectSession = 0x1D
 	msgLockScreen    = 0x1F
+	msgRecordState   = 0x0A
+	msgRecord        = 0x22
 	// msgRestart sagt dasselbe wie restartCode. Auf dem Mac kommt der Rückgabewert hier nicht an.
 	msgRestart = 0xFF
 )
@@ -51,6 +54,10 @@ type (
 		ViewOnly    bool               `json:"viewOnly"`
 		User        *window.VisitRules `json:"user"`
 		Background  bool               `json:"background"`
+		// Sealed: Der Browser beginnt mit dem Schlüsselaustausch.
+		Sealed bool `json:"sealed"`
+		// Deny sind Nachrichten, die der Browser nicht schicken darf. Der Server kann verschlüsselte nicht mehr selbst filtern.
+		Deny []int `json:"deny"`
 	}
 	relay interface {
 		Relay(ctx context.Context, session string, limit int64) (feature.Channel, func(), error)
@@ -69,12 +76,21 @@ type (
 		viewer feature.Channel
 		visit  *window.Visit
 		pipe   atomic.Pointer[frames]
+		// block sperrt die Eingabe am Gerät, nil = geht hier nicht oder der Helfer macht es selbst.
+		block *blocker
 		// gone schließt sich, wenn der Browser weg ist.
 		gone chan struct{}
 		// again verlangt einen neuen Helfer.
 		again chan struct{}
 	}
 )
+
+// watching sind die Nachrichten, die auch schicken darf, wer nur zusieht (IsViewOnlyAllowed).
+var watching = []byte{0x10, 0x16, 0x17, 0x1A, msgSelectSession, msgRecord}
+
+func (r *order) allows(kind byte) bool {
+	return (!r.ViewOnly || slices.Contains(watching, kind)) && !slices.Contains(r.Deny, int(kind))
+}
 
 var (
 	active atomic.Int32
@@ -130,17 +146,36 @@ func init() {
 			return
 		}
 		defer end()
-		serve(ctx, r, viewer)
+		code := ""
+		if r.Sealed {
+			key, err := identity(sys.DataDir())
+			if err == nil {
+				// Zeigt der Browser dem Techniker erst eine Warnung, braucht der Zeit zum Lesen.
+				wait, stop := context.WithTimeout(ctx, 5*time.Minute)
+				viewer, code, err = handshake(wait, r.SessionId, key, viewer)
+				stop()
+			}
+			if err != nil {
+				logs.Warn(source, "%s: Verschlüsselung nicht aufgebaut: %v", r.SessionId, err)
+				return
+			}
+			if code == "" {
+				logs.Info(source, "%s: ohne Ende-zu-Ende-Verschlüsselung, der Browser kann es nicht", r.SessionId)
+			} else {
+				logs.Info(source, "%s: Ende-zu-Ende verschlüsselt", r.SessionId)
+			}
+		}
+		serve(ctx, r, viewer, code)
 		logs.Info(source, "%s beendet", r.SessionId)
 	})
 }
 
-func serve(ctx context.Context, r order, viewer feature.Channel) {
+func serve(ctx context.Context, r order, viewer feature.Channel, code string) {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	s := &session{order: r, viewer: viewer, gone: make(chan struct{}), again: make(chan struct{}, 1)}
 	// Der Benutzer am Gerät kann die Fernwartung im Agent-Fenster beenden.
-	s.visit = &window.Visit{Id: r.SessionId, User: r.RequestedBy, Since: time.Now().UTC(), ViewOnly: r.ViewOnly, Rules: r.User, End: func() {
+	s.visit = &window.Visit{Id: r.SessionId, User: r.RequestedBy, Since: time.Now().UTC(), ViewOnly: r.ViewOnly, Rules: r.User, Code: code, End: func() {
 		go func() {
 			defer stop()
 			said := make(chan struct{})
@@ -153,6 +188,14 @@ func serve(ctx context.Context, r order, viewer feature.Channel) {
 	}}
 	window.Visitors.Add(s.visit)
 	defer window.Visitors.Remove(s.visit)
+	defer window.Visitors.Recording(s.visit, false)
+	if r.allows(msgInputLock) && inputsThere() {
+		s.block = &blocker{
+			tell:    func(state byte, reason string) { _ = s.viewer.Send(msgInputState, append([]byte{state}, reason...)) },
+			changed: func(on bool, reason string) { window.Visitors.Locked(s.visit, on, reason) },
+		}
+		defer s.block.end()
+	}
 	go func() { defer close(s.gone); s.read(ctx) }()
 	for ctx.Err() == nil && !s.left() {
 		// Vor jedem Start, auch nach einem Benutzerwechsel.
@@ -203,9 +246,14 @@ func (s *session) read(ctx context.Context) {
 			return
 		}
 		switch {
-		case len(data) == 0 || data[0] == msgCtrlAltDel: // das gibt es nur unter Windows
+		case len(data) == 0 || data[0] == msgCtrlAltDel || !s.allows(data[0]): // Strg+Alt+Entf gibt es so nur unter Windows
+		case data[0] == msgRecord && len(data) >= 2:
+			window.Visitors.Recording(s.visit, data[1] != 0)
+			_ = s.viewer.Send(msgRecordState, []byte{min(data[1], 1)})
 		case data[0] == msgSelectSession && len(data) >= 5:
 			s.renew()
+		case data[0] == msgInputLock && s.block != nil:
+			s.block.message(data)
 		default:
 			if pipe := s.pipe.Load(); pipe != nil {
 				_ = pipe.write(data) // der Helfer startet vielleicht gerade neu
@@ -251,6 +299,9 @@ func (s *session) show(ctx context.Context) (again bool) {
 	}
 	pipe := &frames{stream: h}
 	s.pipe.Store(pipe)
+	if s.block != nil {
+		s.block.announce()
+	}
 	ended := make(chan bool, 1)
 	go func() { ended <- s.pump(pipe) }()
 	select {

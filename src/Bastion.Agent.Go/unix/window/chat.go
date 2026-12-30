@@ -655,6 +655,9 @@ func (c *chatRooms) wanted(t *talk) bool { return t.state.LastStaffId > c.known(
 
 // needsNotice: Wartet auf diesen Benutzer eine Nachricht, von der er noch nichts weiß?
 func (c *chatRooms) needsNotice(account string, who uint32) bool {
+	if quiet.until(account) != nil {
+		return false
+	}
 	c.Lock()
 	defer c.Unlock()
 	t := c.rooms[key(account)]

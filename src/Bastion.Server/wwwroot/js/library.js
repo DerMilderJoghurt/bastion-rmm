@@ -14,8 +14,8 @@
         const b = click ? raw('button', 'link-button', name) : raw('strong', null, name); if (click) { b.type = 'button'; b.addEventListener('click', click); }
         return el('td', 'host', el('div', 'lb-n', icon(d), el('div', null, b, about && raw('small', null, about))));
     };
-    const uses = r => [r.checks && badge('mon', 'Monitoring'), r.checks && r.jobs && ' ', r.jobs && badge('job', 'Job')];
-    const useKeys = r => [r.checks && 'checks', r.jobs && 'jobs'].filter(Boolean), Systems = { windows: 'Windows', linux: 'Linux', macos: 'macOS' };
+    const uses = r => [r.checks && badge('mon', 'Monitoring'), ' ', r.jobs && badge('job', 'Job'), ' ', r.workflows && badge('flow', 'Workflow')];
+    const useKeys = r => [r.checks && 'checks', r.jobs && 'jobs', r.workflows && 'workflows'].filter(Boolean), Systems = { windows: 'Windows', linux: 'Linux', macos: 'macOS' };
     const pairs = list => [...new Map(list.filter(([v]) => v)).entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1]), bastionLang.numbers, { numeric: true }));
     function fill(key, entries) {
         const s = filters[key], old = s.value, first = s.options[0];
@@ -79,18 +79,18 @@
             f.ok.onclick = () => f.busy(async () => { const r = await post('Arrange', { ids: items.map(i => i.id).join(','), category: s.value || 'none' }); if (!r.ok) { f.say(r.message); return; } f.d.close(); bastionToast(r.message, 'ok'); bulk.clear?.(); reload(); });
         }
         async function place(items) {
-            const f = K.dialog(items.length === 1 ? 'Einsatz ändern' : `Einsatz von ${items.length} Skripten ändern`, 'lb-s'), checks = check('Monitoring', items.every(i => i.checks), null, 'Läuft als Check.'), jobs = check('Job', items.every(i => i.jobs), null, 'Läuft nach Plan, von Hand am Gerät oder zur Selbstheilung.');
-            f.content.append(checks, jobs); f.ok.textContent = 'Speichern';
-            f.ok.onclick = () => f.busy(async () => { const r = await post('Arrange', { ids: items.map(i => i.id).join(','), checks: checks.input.checked, jobs: jobs.input.checked }); if (!r.ok) { f.say(r.message); return; } f.d.close(); bastionToast(r.message, 'ok'); reload(); });
+            const f = K.dialog(items.length === 1 ? 'Einsatz ändern' : `Einsatz von ${items.length} Skripten ändern`, 'lb-s'), checks = check('Monitoring', items.every(i => i.checks), null, 'Läuft als Check oder zur Selbstheilung.'), jobs = check('Job', items.every(i => i.jobs), null, 'Läuft nach Plan, von Hand am Gerät oder zur Selbstheilung.'), flows = check('Workflow', items.every(i => i.workflows), null, 'Läuft als Schritt in einem Workflow.');
+            f.content.append(checks, jobs, flows); f.ok.textContent = 'Speichern';
+            f.ok.onclick = () => f.busy(async () => { const r = await post('Arrange', { ids: items.map(i => i.id).join(','), checks: checks.input.checked, jobs: jobs.input.checked, workflows: flows.input.checked }); if (!r.ok) { f.say(r.message); return; } f.d.close(); bastionToast(r.message, 'ok'); reload(); });
         }
 
         const items = r => [
             (r.state === 'unchecked' ? item('review', Icons.eye, may('release') ? 'Prüfen und freigeben' : 'Prüfen') : r.state === 'newer' ? item('review', Icons.eye, 'Neue Fassung vergleichen') : '') + item('open', Icons.pen, may('edit') ? 'Bearbeiten' : 'Ansehen') + (may('edit') ? item('copy', Icons.copy, 'Duplizieren') : '') + item('versions', Icons.hist, 'Frühere Fassungen'),
-            (may('edit') ? item('category', Icons.folder, 'Kategorie ändern') + item('place', Icons.set, 'Einsatz ändern') : '') + (r.origin === 'own' && window.bastionMay('community.share') ? item('share', Icons.share, 'Mit der Community teilen') : '') + (r.state !== 'unchecked' && may('release') ? item('lock', Icons.lock, 'Freigabe zurücknehmen') : ''),
+            (may('edit') ? item('category', Icons.folder, 'Kategorie ändern') + item('place', Icons.set, 'Einsatz ändern') : '') + (r.origin === 'own' && window.bastionMay('community.share') ? item('share', Icons.share, 'Mit der Community teilen') : '') + (r.state !== 'unchecked' && window.bastionMay('commands.manage.edit') ? item('command', Icons.keep, 'Als KI-Befehl speichern') : '') + (r.state !== 'unchecked' && may('release') ? item('lock', Icons.lock, 'Freigabe zurücknehmen') : ''),
             may('delete') && item('delete', Icons.bin, 'Löschen', '', 'danger'),
         ];
         const pick = r => what => ({
-            open: () => E.open(r.id, reload), review: () => E.review(r.id, reload), copy: () => E.open(r.id, reload, { copy: true }), versions: () => E.versions(r.id, reload), category: () => arrange([r]), place: () => place([r]), share: () => window.bastionShare('script', r.id, r.name),
+            open: () => E.open(r.id, reload), review: () => E.review(r.id, reload), copy: () => E.open(r.id, reload, { copy: true }), versions: () => E.versions(r.id, reload), category: () => arrange([r]), place: () => place([r]), share: () => window.bastionShare('script', r.id, r.name), command: () => window.bastionScripts.command(r.id),
             async lock() { if (await bastionConfirm(used(r) ? 'Jobs, Checks und Selbstheilungen mit diesem Skript laufen dann nicht mehr, bis es wieder jemand freigibt.' : 'Es läuft dann nirgends mehr, bis es wieder jemand freigibt.', { title: `Freigabe von „${r.name}“ zurücknehmen?`, ok: 'Zurücknehmen', danger: true }) && (await act('Lock', { id: r.id })).ok) reload(); },
             async delete() { if (await bastionConfirm('Alle Fassungen verschwinden mit.', { title: `„${r.name}“ löschen?`, ok: 'Löschen', danger: true }) && (await act('Delete', { ids: r.id })).ok) reload(); },
         })[what]();
@@ -108,7 +108,7 @@
                 if (where) where.dataset.tip = [...r.usedJobs, ...r.usedChecks, ...r.usedHeals].slice(0, 12).join('\n');
                 const first = r.state === 'unchecked' ? withIcon(Icons.eye, 'Prüfen', 'secondary small', () => E.review(r.id, reload)) : r.state === 'newer' ? withIcon(Icons.eye, 'Vergleichen', 'secondary small', () => E.review(r.id, reload)) : iconButton(may('edit') ? Icons.pen : Icons.eye, may('edit') ? 'Bearbeiten' : 'Ansehen', () => E.open(r.id, reload));
                 const tr = el('tr', null, bulk.cell(r.id, r.name, r), title(Icons.code, r.name, r.description, () => openRow(r)), mark(cell(state), bastionSay(r.state === 'unchecked' ? 'Ungeprüft' : r.state === 'newer' ? 'Neue Fassung' : 'Freigegeben')), cell(r.category ? raw('span', null, nameOf(r.category)) : el('span', 'muted', 'Ohne Kategorie')), 
-                    mark(cell(...(r.checks || r.jobs ? uses(r) : [el('span', 'muted', 'Nicht gewählt')])), [r.checks && bastionSay('Monitoring'), r.jobs && bastionSay('Job')].filter(Boolean).join(', ') || bastionSay('Nicht gewählt')), cell(badge('outline', r.language)),
+                    mark(cell(...(r.checks || r.jobs || r.workflows ? uses(r) : [el('span', 'muted', 'Nicht gewählt')])), [r.checks && bastionSay('Monitoring'), r.jobs && bastionSay('Job'), r.workflows && bastionSay('Workflow')].filter(Boolean).join(', ') || bastionSay('Nicht gewählt')), cell(badge('outline', r.language)),
                     mark(cell(el('span', 'lb-src', icon(r.origin === 'own' ? Icons.pen : r.origin === 'community' ? Icons.people : Icons.git), r.origin === 'own' || r.origin === 'community' ? el('span', null, originText(r)) : raw('span', null, r.originName))), bastionSay(originText(r))),
                     mark(cell(where), where ? usedIn(r) : Dash, used(r)), mark(cell(el('span', 'nowrap', when(r.updated)), raw('small', 'muted block', r.by)), undefined, r.updated),
                     el('td', 'asg-actions', first, dots(r.name, () => items(r), pick(r))));
@@ -148,10 +148,16 @@
             addEventListener('dragover', e => { if (files(e)) e.preventDefault(); });
             addEventListener('drop', e => { if (!files(e)) return; e.preventDefault(); hide(); if (!document.querySelector('dialog:modal')) E.drop([...e.dataTransfer.files], reload, categories, current || null); });
         }
+        /** Ein Skript aus dem KI-Chat, siehe ai-chat.js. */
+        function fromAi() {
+            let preset = null;
+            try { preset = JSON.parse(sessionStorage.getItem('bastion.library.new')); sessionStorage.removeItem('bastion.library.new'); } catch { /* dann eben leer */ }
+            E.open(null, reload, { preset });
+        }
         reload().then(() => {
             const id = asked.get('open'), look = asked.get('review');
             if (id || look) history.replaceState(null, '', location.pathname);
-            if (look) E.review(look, reload); else if (id) E.open(id, reload); else if (asked.has('new') || asked.has('add')) { history.replaceState(null, '', location.pathname); if (asked.has('add')) E.drop([], reload, categories); else actions.new(); }
+            if (look) E.review(look, reload); else if (id) E.open(id, reload); else if (asked.has('new') || asked.has('add')) { history.replaceState(null, '', location.pathname); if (asked.get('new') === 'ai') fromAi(); else if (asked.has('add')) E.drop([], reload, categories); else actions.new(); }
         });
         every(reload);
     }

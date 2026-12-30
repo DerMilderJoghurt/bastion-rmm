@@ -10,7 +10,13 @@ namespace Bastion.Server.Library;
 
 /// <summary>Skript, wie es Jobs, Checks und Geräte sehen.</summary>
 /// <param name="Definition">Freigegebene Fassung, null = gesperrt.</param>
-public sealed record IndexedScript(Guid Id, string Name, string Description, string Category, bool ForJobs, bool ForChecks, string State, string Origin, int Number, ScriptDefinition? Definition);
+public sealed record IndexedScript(Guid Id, string Name, string Description, string Category, bool ForJobs, bool ForChecks, string State, string Origin, int Number, ScriptDefinition? Definition)
+{
+    /// <summary>Bausteine von Bastion gehen in beidem.</summary>
+    public bool ForWorkflows { get; init; } = ForJobs;
+    /// <summary>Gesetzt bei einem Baustein von Bastion. Der steht nicht in der Bibliothek.</summary>
+    public Blocks.DeviceBlock? Block { get; init; }
+}
 
 /// <summary>Woher ein Wert kommt.</summary>
 /// <param name="Mode">fixed (hier eingetragen) oder field (eigenes Feld). Alles andere heißt: wie im Skript festgelegt.</param>
@@ -41,20 +47,28 @@ public sealed class ScriptIndex(ScriptVault vault)
 {
     private volatile IReadOnlyDictionary<Guid, IndexedScript> _all = new Dictionary<Guid, IndexedScript>();
     public IEnumerable<IndexedScript> All => _all.Values;
-    public IndexedScript? Find(Guid? id) => id is { } x ? _all.GetValueOrDefault(x) : null;
+    public IndexedScript? Find(Guid? id) => id is { } x ? _all.GetValueOrDefault(x) ?? Blocks.BlockCatalog.Find(x)?.Script : null;
     public IndexedScript? Find(string? id) => Guid.TryParse(id, out var x) ? Find(x) : null;
 
     public async Task LoadAsync(BastionDbContext db, CancellationToken ct = default)
     {
-        var rows = await db.Scripts.AsNoTracking().Select(s => new { s.Id, s.Name, s.Description, Category = s.Category == null ? "" : s.Category.Name, s.ForJobs, s.ForChecks, s.CurrentId, s.ReleasedId, s.Origin,
+        var rows = await db.Scripts.AsNoTracking().Select(s => new { s.Id, s.Name, s.Description, Category = s.Category == null ? "" : s.Category.Name, s.ForJobs, s.ForChecks, s.ForWorkflows, s.CurrentId, s.ReleasedId, s.Origin,
             Number = s.Release == null ? 0 : s.Release.Number, Json = s.Release == null ? null : s.Release.DefinitionJson }).ToListAsync(ct);
         _all = rows.ToDictionary(r => r.Id, r => new IndexedScript(r.Id, r.Name, r.Description, r.Category, r.ForJobs, r.ForChecks, r.ReleasedId is null ? ScriptEntity.Unchecked : r.ReleasedId == r.CurrentId ? ScriptEntity.Released : ScriptEntity.Newer,
-            r.Origin, r.Number, r.Json is null ? null : ScriptDefinition.Parse(r.Json)));
+            r.Origin, r.Number, r.Json is null ? null : ScriptDefinition.Parse(r.Json)) { ForWorkflows = r.ForWorkflows });
     }
 
     /// <summary>Warum sich das Skript nicht für diesen Zweck nehmen lässt, null = es geht.</summary>
     public static string? Unusable(IndexedScript? script, bool check) => script is null ? "Das Skript gibt es nicht mehr." : script.Definition is null ? $"„{script.Name}“ ist noch nicht geprüft und freigegeben."
         : check ? script.ForChecks ? null : $"„{script.Name}“ ist nicht für Checks gedacht. Schalte im Skript den Einsatz „Monitoring“ ein." : script.ForJobs ? null : $"„{script.Name}“ ist nicht für Jobs gedacht. Schalte im Skript den Einsatz „Job“ ein.";
+
+    /// <summary>Warum es nicht zur Selbstheilung taugt, null = es geht. Dafür reicht „Monitoring“ oder „Job“.</summary>
+    public static string? UnusableForHealing(IndexedScript? script)
+        => script is { Definition: not null } ? script.ForChecks || script.ForJobs ? null : $"„{script.Name}“ ist nicht zur Selbstheilung gedacht. Schalte im Skript den Einsatz „Monitoring“ oder „Job“ ein." : Unusable(script, check: false);
+
+    /// <summary>Warum es in einem Workflow nicht geht, null = es geht.</summary>
+    public static string? UnusableInWorkflow(IndexedScript? script)
+        => script is { Definition: not null } ? script.ForWorkflows ? null : $"„{script.Name}“ ist nicht für Workflows gedacht. Schalte im Skript den Einsatz „Workflow“ ein." : Unusable(script, check: false);
 
     // ---- Checks ----
     public const string NeedsRun = "Einen Check mit einem Skript darfst du nur mit dem Recht „Skripte am Gerät ausführen“ anlegen oder ändern.";
@@ -117,7 +131,7 @@ public sealed class ScriptIndex(ScriptVault vault)
                     break;
             }
         }
-        return (result, null);
+        return (result, script.Block is { } block ? Blocks.BlockCatalog.Problem(block, result) : null);
     }
 
     /// <summary>Für API und Protokoll: Kennwörter als ***.</summary>

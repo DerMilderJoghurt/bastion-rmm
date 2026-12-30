@@ -7,7 +7,7 @@ namespace Bastion.Tests;
 public sealed partial class RowMenuTests
 {
     /// <summary>Kleine Tabellen in Fenstern, die nur Werte nebeneinander stellen.</summary>
-    private static readonly string[] Plain = ["rr-table", "connect-routes", "power-table"];
+    private static readonly string[] Plain = ["rr-table", "connect-routes", "power-table", "ai-grid"];
 
     [Fact]
     public void The_menu_is_loaded_before_the_scripts_of_a_page()

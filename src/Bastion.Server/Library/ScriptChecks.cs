@@ -102,6 +102,8 @@ public sealed class ScriptSensor(ScriptChecks checks, ScriptIndex index, AgentCo
     private async Task<bool> HealAsync(IServiceProvider services, ScriptUse use, AgentEntity agent, Guid check, SensorStatus status)
     {
         var heal = use.Definition.Heal;
+        // Der Lauf der Selbstheilung löst selbst nie eine aus, und sich selbst heilt kein Skript, auch nicht nach einem Import.
+        if (heal.Script is { } self && self == use.Script) return false;
         if (!heal.Enabled || status == SensorStatus.Warning && heal.On != "warn") return false;
         var db = services.GetRequiredService<BastionDbContext>();
         var now = time.GetUtcNow();
@@ -110,7 +112,7 @@ public sealed class ScriptSensor(ScriptChecks checks, ScriptIndex index, AgentCo
         var name = heal.Script is { } id ? index.Find(id)?.Name : $"Selbstheilung von „{use.Name}“";
         ScriptUse? second = heal.Script is null
             ? new(null, use.Vault, name!, 0, new() { Shell = heal.Shell, Script = heal.Code, Seconds = use.Definition.Seconds, Platforms = use.Definition.Platforms, Edition = use.Definition.Edition, Bits = use.Definition.Bits })
-            : ScriptIndex.Unusable(index.Find(heal.Script), check: false) is null ? ScriptUse.Of(index.Find(heal.Script)) : null;
+            : ScriptIndex.UnusableForHealing(index.Find(heal.Script)) is null ? ScriptUse.Of(index.Find(heal.Script)) : null;
         if (second is null) return false;
         var good = await db.CheckResults.AsNoTracking().Where(r => r.CheckId == check && r.DeviceId == agent.Id && r.Status == (short)SensorStatus.Ok).OrderByDescending(r => r.AtUtc).Select(r => (DateTimeOffset?)r.AtUtc).FirstOrDefaultAsync();
         var (run, _) = await services.GetRequiredService<ScriptLauncher>().StartAsync(second, agent, null, ScriptRunEntity.ByHeal, CancellationToken.None, actor: "Selbstheilung", check: check, done: (_, _, _) =>

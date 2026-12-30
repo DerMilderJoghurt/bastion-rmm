@@ -35,12 +35,12 @@ public sealed class CommunityModel(BastionDbContext db, CommunityService communi
         catch (ShareException e) { return Answer(false, e.Message); }
     }
 
-    /// <param name="hours">Abstand in Stunden, 0 = nur von Hand.</param>
+    /// <param name="minutes">Abstand in Minuten, mindestens 5, 0 = nur von Hand.</param>
     /// <param name="own">Benutzer dürfen ihr eigenes GitHub-Konto verbinden.</param>
-    public async Task<IActionResult> OnPostAsync(int hours, bool own, CancellationToken ct)
+    public async Task<IActionResult> OnPostAsync(int minutes, bool own, CancellationToken ct)
     {
-        await settings.SaveAsync(db, hours, own, ct);
-        await audit.WriteAsync("settings.general", null, $"Community: Liste {(settings.Hours == 0 ? "nur von Hand holen" : $"alle {settings.Hours} Stunden holen")}, eigene GitHub-Konten {(own ? "erlaubt" : "aus")}", ct);
+        await settings.SaveAsync(db, minutes, own, ct);
+        await audit.WriteAsync("settings.general", null, $"Community: Liste {(settings.Minutes == 0 ? "nur von Hand holen" : settings.Minutes % 60 == 0 ? $"alle {settings.Minutes / 60} Stunden holen" : $"alle {settings.Minutes} Minuten holen")}, eigene GitHub-Konten {(own ? "erlaubt" : "aus")}", ct);
         Message = "Gespeichert.";
         return RedirectToPage();
     }

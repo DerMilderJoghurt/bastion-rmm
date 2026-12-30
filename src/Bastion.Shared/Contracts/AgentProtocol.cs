@@ -17,6 +17,12 @@ public static class AgentProtocol
     /// <summary>SignalR-Hub, zu dem der Agent eine dauerhafte, ausgehende Verbindung aufbaut.</summary>
     public const string HubPath = "/hubs/agent";
 
+    /// <summary>Hier zeigt der Server, dass er es wirklich ist, bevor ein Agent die Adresse wechselt (ab Agent 0.107.0), siehe <see cref="ServerProof"/>.</summary>
+    public const string ProofPath = "/api/agent/proof";
+
+    /// <summary>Hier zeigt der Server, dass ein neues Zertifikat seines ist (ab Agent 0.108.0), siehe <see cref="ServerCertificateProof"/>.</summary>
+    public const string CertificatePath = "/api/server/certificate";
+
     /// <summary>Hub für die Probeverbindung einer neuen Agent-Version neben der laufenden (ab 0.59.0).</summary>
     public const string TrialHubPath = "/hubs/agent-trial";
 
@@ -188,6 +194,18 @@ public interface IAgentHubServer
     /// <param name="session">Windows-Sitzung des Benutzers, null = unbekannt oder kein Windows.</param>
     /// <returns>null = angenommen, sonst denied, busy oder ein Text.</returns>
     Task<string?> KioskStart(string account, int? session, Guid group, string package, string action);
+
+    /// <summary>Inhalt des Bereichs „Übersicht“ im Agent-Fenster (ab Agent 0.108.0), null = hier ausgeschaltet.</summary>
+    Task<WindowHomeDto?> WindowHome(string account);
+
+    /// <summary>Hängt an eine eben gemeldete Störung die offenen Warnungen und letzten Fehler des Geräts an.</summary>
+    /// <returns>null = erledigt, sonst denied oder ein Text.</returns>
+    Task<string?> WindowReport(string account);
+
+    /// <summary>Ein Benutzer plant den Neustart seines Computers oder sagt seinen eigenen wieder ab.</summary>
+    /// <param name="at">null = absagen.</param>
+    /// <returns>null = erledigt, sonst denied oder ein Text.</returns>
+    Task<string?> WindowRestart(string account, DateTimeOffset? at);
 
     /// <summary>Workflows, die Benutzer an diesem Gerät selbst starten dürfen (ab Agent 0.106.0).</summary>
     Task<IReadOnlyList<UserActionDto>> ActionList();

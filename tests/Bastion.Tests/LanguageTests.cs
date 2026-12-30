@@ -56,7 +56,10 @@ public partial class LanguageTests
     [InlineData("Noch {0} Geräte", "Some devices left", false)]
     public void Uploaded_texts_bring_no_html(string german, string other, bool ok) => Assert.Equal(ok, LanguageStore.IsSafe(german, other));
 
-    [GeneratedRegex("[äöüß]|(?<![A-Za-z])(der|die|das|und|nicht|kein|keine|wird|werden|für|mit|bitte|wurde|noch|auf|ist)(?![A-Za-z])", RegexOptions.IgnoreCase)] private static partial Regex LooksGerman();
+    [GeneratedRegex("[äöüß]|(?<![A-Za-z])(der|die|das|und|nicht|kein|keine|wird|werden|für|mit|bitte|wurde|noch|auf|ist|alle|aus|neu|neue|neuen|zuerst|jeder|nur|bei|beim|zum|zur|von|ohne|keins|eigenes?|ein|eine|einen|einmal|danach|liste)(?![A-Za-z])", RegexOptions.IgnoreCase)] private static partial Regex LooksGerman();
+
+    // Stehen im Code, nicht auf der Seite.
+    private static readonly HashSet<string> NoText = ["ohne.", "nur"];
 
     /// <summary>Neue Texte in Skripten brauchen eine englische Fassung in Languages/en.json.</summary>
     [Fact]
@@ -68,7 +71,7 @@ public partial class LanguageTests
             if (Path.GetFileName(file) is "language.js") continue;
             ScriptTexts.Replace(System.IO.File.ReadAllText(file), t =>
             {
-                if (LooksGerman().IsMatch(t) && !LanguageStore.Known.Contains(t)) missing.Add($"{Path.GetFileName(file)}: {t}");
+                if (LooksGerman().IsMatch(t) && !NoText.Contains(t) && !LanguageStore.Known.Contains(t)) missing.Add($"{Path.GetFileName(file)}: {t}");
                 return null;
             });
         }
@@ -81,16 +84,18 @@ public partial class LanguageTests
     {
         var missing = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var file in Directory.EnumerateFiles(Path.Combine(Server, "Pages"), "*.cshtml", SearchOption.AllDirectories))
-            foreach (Match m in FixedText().Matches(RazorComment().Replace(System.IO.File.ReadAllText(file), "")))
+            foreach (Match m in FixedText().Matches(RazorIcon().Replace(RazorComment().Replace(System.IO.File.ReadAllText(file), ""), "")))
             {
                 var (from, to) = HtmlTexts.Core(m.Groups[1].Value);
                 var text = HtmlTexts.Clean(System.Net.WebUtility.HtmlDecode(m.Groups[1].Value[from..to]));
-                if (from < to && LooksGerman().IsMatch(text) && !LanguageStore.Known.Contains(text)) missing.Add($"{Path.GetFileName(file)}: {text}");
+                if (from < to && text.IndexOfAny(['=', '[']) < 0 && LooksGerman().IsMatch(text) && !LanguageStore.Known.Contains(text)) missing.Add($"{Path.GetFileName(file)}: {text}");
             }
         Assert.True(missing.Count == 0, string.Join("\n", missing));
     }
 
-    [GeneratedRegex(@"<(?:h[1-4]|p|span|strong|button|label|legend|dt|th|a|li|small)(?: [^<>@]*)?>([^<>@{}]+)</")] private static partial Regex FixedText();
+    [GeneratedRegex(@"(?:</?[a-z][a-z0-9]*(?: [^<>]*)?>|(?:placeholder|title|aria-label)="")([^<>@{}""]+)(?=</?[a-z]|"")")] private static partial Regex FixedText();
+    // Ein Symbol vor dem Text: der Text dahinter ist trotzdem fest.
+    [GeneratedRegex(@"@Html\.Raw\((?:[^()""]|""[^""]*""|\((?:[^()""]|""[^""]*"")*\))*\)")] private static partial Regex RazorIcon();
     [GeneratedRegex(@"@\*.*?\*@", RegexOptions.Singleline)] private static partial Regex RazorComment();
 
     [Fact]
@@ -240,6 +245,36 @@ public partial class LanguageTests
         var (file, error, _) = LanguageStore.Check(Encoding.UTF8.GetBytes(json));
         Assert.Null(file);
         Assert.Contains(part, error);
+    }
+
+    /// <summary>Auswahl in Workflows, Zuweisungen, fertigen Aktionen und Jobs steht nur als Daten im Code, nicht in einer Seite.</summary>
+    [Fact]
+    public void Choices_from_the_catalogs_are_translated()
+    {
+        IEnumerable<string?> texts =
+        [
+            .. Bastion.Server.Workflows.WorkflowCatalog.Triggers.SelectMany(t => new[] { t.Label, t.Group }),
+            .. Bastion.Server.Workflows.WorkflowCatalog.Steps.SelectMany(t => new[] { t.Label, t.Group }),
+            .. Bastion.Server.Jobs.JobHolidays.Modes.Select(m => m.Label), Bastion.Server.Jobs.JobHolidays.Regions[1].Label,
+            .. Bastion.Server.Assignments.AssignmentFilter.Fields.SelectMany(f => new[] { f.Label, f.Group }),
+        ];
+        Assert.Empty(texts.OfType<string>().Where(t => t.Length > 0 && NeedsWords(t) && English.Say(t) == t).Distinct());
+        static bool NeedsWords(string t) => System.Text.RegularExpressions.Regex.IsMatch(t, @"\b(und|oder|der|die|das|mit|für|nicht|ist|läuft|jedes|Gerät|neues|eigenes)\b|[äöüß]", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    }
+
+    /// <summary>Was in einem mehrzeiligen Feld steht, kommt beim Speichern zurück. Übersetzt wäre „24.12.“ danach „24/12“.</summary>
+    [Fact]
+    public void Text_fields_show_what_was_saved()
+    {
+        List<string> wrong = [];
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(Server, "Pages"), "*.cshtml", SearchOption.AllDirectories))
+        {
+            // Fertige Vorschläge auf Deutsch dürfen übersetzt werden.
+            if (Path.GetFileName(file) is "_ChatRule.cshtml" or "Outages.cshtml") continue;
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(System.IO.File.ReadAllText(file), "<textarea[^<]*?>@(?!Data\\()[^<\n]+</textarea>"))
+                wrong.Add($"{Path.GetFileName(file)}: {m.Value}");
+        }
+        Assert.Empty(wrong);
     }
 
     [Fact]

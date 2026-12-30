@@ -113,6 +113,8 @@ internal static class DemoData
         await DemoErrors.CreateAsync(db, w);
         await DemoJobs.CreateAsync(services, db, w);
         await DemoWorkflows.CreateAsync(db, w);
+        await DemoBaselines.CreateAsync(db, w);
+        DemoCredentials.Create(services, db, w);
         await DemoNotify.CreateAsync(services, db, w);
         Guid nas = (await db.NetworkDevices.OrderBy(d => d.Name).FirstAsync(d => d.Kind == "nas")).Id;
         foreach (var (kind, id) in new[] { ("customer", w.CustomerOf(w.Machine("HL-SRV-01")).Id), ("customer", w.CustomerOf(w.Machine("HAN-SRV-01")).Id), ("device", w.Machine("HL-SRV-01").Id), ("device", w.Machine("DO-DC-01").Id), ("device", w.Machine("HL-KASSE-01").Id),

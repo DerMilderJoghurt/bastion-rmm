@@ -12,12 +12,15 @@ namespace Bastion.Server.Pages;
 /// <summary>Anmeldung mit Benutzername und Passwort. Mit 2FA geht es danach auf /login/2fa weiter. Ein Passkey, der die Person selbst prüft, ersetzt beides (ab 0.68.8).</summary>
 [AllowAnonymous]
 [EnableRateLimiting(RateLimits.Login)]
-public sealed class LoginModel(UserService users, LoginLog log, BastionDbContext db, SetupState setup, WebAuthn webAuthn, Demo.DemoMode demo, ILogger<LoginModel> logger) : PageModel
+public sealed class LoginModel(UserService users, LoginLog log, BastionDbContext db, SetupState setup, WebAuthn webAuthn, Demo.DemoMode demo, SignIn.SignInWays ways, SignIn.ProviderStore providers, ILogger<LoginModel> logger) : PageModel
 {
     public string ReturnUrl { get; private set; } = "/";
     [BindProperty] public string Username { get; set; } = "";
     [BindProperty] public string Password { get; set; } = "";
     public string? Error { get; private set; }
+
+    public SignIn.SignInWays Ways => ways;
+    public IReadOnlyList<LoginProviderEntity> Providers => demo.Enabled ? [] : [.. providers.Active];
 
     /// <summary>In der öffentlichen Demo steht das Kennwort schon im Feld, sonst nie.</summary>
     public string? Prefill => demo.Enabled ? Demo.DemoMode.Password : null;
@@ -44,6 +47,14 @@ public sealed class LoginModel(UserService users, LoginLog log, BastionDbContext
         (Username, Password) = (Username ?? "", Password ?? "");
         var (result, user) = await users.CheckPasswordAsync(Username, Password, ct);
         Password = "";
+        // Bei gesperrter Anmeldung klingt jede Absage gleich, sonst verriete sie, welches das Notfall-Konto ist.
+        if (ways.Closed && (user is null || !ways.Local(user) || result != UserService.LoginResult.Ok))
+        {
+            logger.LogWarning("Fehlgeschlagene Anmeldung für {User} von {Ip}", Username, HttpContext.Connection.RemoteIpAddress);
+            await log.WriteAsync(user?.Id, Username, "login.failed", Username, error: user is not null && !ways.Local(user) ? "Anmeldung mit Kennwort ist gesperrt" : "Benutzername oder Passwort falsch");
+            Error = Bastion.Server.SignIn.SignInWays.ClosedText;
+            return Page();
+        }
         switch (result)
         {
             case UserService.LoginResult.Locked:
@@ -98,6 +109,11 @@ public sealed class LoginModel(UserService users, LoginLog log, BastionDbContext
         {
             await log.WriteAsync(user.Id, user.Username, "login.locked", user, "Passkey", error: "Zu viele Fehlversuche");
             return Denied(UserService.LockedText(user));
+        }
+        if (!ways.Local(user))
+        {
+            await log.WriteAsync(user.Id, user.Username, "login.failed", user, "Passkey", error: "Nur über Single Sign-on", counts: false);
+            return Denied("Dieses Konto meldet sich über Single Sign-on an.");
         }
         var checkedKey = webAuthn.FinishLogin(input.RequestId, passkey.PublicKey, passkey.SignCount, input.ClientDataJson, input.AuthenticatorData, input.Signature, WebAuthn.OriginCheck(Request));
         if (checkedKey is not { } result || user.Disabled)

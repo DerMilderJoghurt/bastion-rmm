@@ -38,7 +38,7 @@ public sealed record CatalogPick(IReadOnlyList<string> In, IReadOnlyList<string>
 /// Welche Repositorys es für APT und DNF gibt, sagen die Geräte, von ihnen kommen auch die Listen. So stehen private und fremde Repositorys mit darin.
 /// Wie oft das geschieht, steht in <see cref="CatalogPlan"/>, von Hand geht es jederzeit.
 /// </summary>
-public sealed class PackageCatalog(IServiceScopeFactory scopes, IHttpClientFactory http, AgentConnectionTracker tracker, AgentActionService actions, ExtensionCatalog extensions, CatalogPlan plan, Demo.DemoMode demo, TimeProvider time, ILogger<PackageCatalog> logger) : BackgroundService
+public sealed class PackageCatalog(IServiceScopeFactory scopes, IHttpClientFactory http, AgentConnectionTracker tracker, AgentActionService actions, ExtensionCatalog extensions, PackageMemory memory, CatalogPlan plan, Demo.DemoMode demo, TimeProvider time, ILogger<PackageCatalog> logger) : BackgroundService
 {
     public const string HttpClientName = "package-catalog";
     /// <summary>Der Index von WinGet, dieselbe Adresse nimmt auch winget selbst.</summary>
@@ -363,10 +363,15 @@ public sealed class PackageCatalog(IServiceScopeFactory scopes, IHttpClientFacto
         {
             var device = devices.Find(d => Has(d, manager));
             if (device == default) { problem ??= $"Auf keinem Gerät, das gerade online ist, gibt es {source.Label}."; continue; }
-            var result = await actions.RunAsync(device, AgentActions.AppSearch, new Dictionary<string, string> { ["manager"] = manager, ["q"] = q }, AuditLog.SystemActor, ct);
-            List<AppVersionDto>? hits = null;
-            try { if (result is { Ok: true, Output: { } json }) hits = JsonSerializer.Deserialize<List<AppVersionDto>>(json, JsonSerializerOptions.Web); } catch (JsonException) { }
-            if (hits is null) { problem = result.Message; continue; }
+            var key = await memory.KeyAsync(db, device, manager, q, extensions.IsSource(manager), ct);
+            var hits = memory.Find(key);
+            if (hits is null)
+            {
+                var result = await actions.RunAsync(device, AgentActions.AppSearch, new Dictionary<string, string> { ["manager"] = manager, ["q"] = q }, AuditLog.SystemActor, ct);
+                try { if (result is { Ok: true, Output: { } json }) hits = JsonSerializer.Deserialize<List<AppVersionDto>>(json, JsonSerializerOptions.Web); } catch (JsonException) { }
+                if (hits is null) { problem = result.Message; continue; }
+                memory.Remember(key, hits);
+            }
             problem = null;
             var valid = hits.Where(h => PackageRules.ValidId($"{manager}:{h.Id}")).DistinctBy(h => h.Id).ToList();
             var ids = valid.Select(h => h.Id).ToList();
@@ -375,6 +380,8 @@ public sealed class PackageCatalog(IServiceScopeFactory scopes, IHttpClientFacto
             {
                 if (!known.TryGetValue(h.Id, out var p)) db.PackageCatalog.Add(p = new() { Manager = manager, PackageId = h.Id, Publisher = manager == "winget" ? Clip(PackageLists.Publisher(h.Id), 200) : "" });
                 p.Name = Clip(CleanText.Of(h.Name) ?? h.Id, 300);
+                // Der Kurzname merkt sich bei Snaps, dass sie ohne Abschottung laufen. Der Herausgeber steht hinter „Snap Store“.
+                if (manager == "snap") (p.Moniker, p.Publisher) = (h.Classic == true ? "classic" : "", Clip(CleanText.Of(h.Origin?.Split(", ", 2) is [_, var who] ? who : "") ?? "", 200));
                 if (!string.IsNullOrEmpty(h.Description)) p.Description = Clip(CleanText.Of(h.Description)!, 500);
                 // Ist das Paket dort installiert, nennt manche Quelle statt der neuesten die installierte Version.
                 if (p.Versions.Count == 0 && h.Installed != true && PackageRules.ValidVersion(h.Version)) p.Versions = [h.Version];

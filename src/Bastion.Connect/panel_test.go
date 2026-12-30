@@ -35,6 +35,7 @@ func (h *fakeHost) reveal(path string) error            { h.launched = path; ret
 func (h *fakeHost) saveLook(bool, bool)                 {}
 func (h *fakeHost) active() (bool, bool)                { return true, true }
 func (h *fakeHost) raise()                              { h.raised = true }
+func (h *fakeHost) hide()                               { h.raised = false }
 func (h *fakeHost) branded()                            { h.brands++ }
 func (h *fakeHost) notify(title, text string)           { h.told = append(h.told, text) }
 func (h *fakeHost) pickFiles(f func([]string))          { f(h.files) }

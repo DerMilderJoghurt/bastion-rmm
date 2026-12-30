@@ -71,16 +71,34 @@ public sealed class RemoteDesktopHost(
         var state = stateStore.Load() ?? throw new InvalidOperationException("Agent ist nicht registriert.");
         logger.LogInformation("Fernwartung {Session} angefordert von {User}", request.SessionId, request.RequestedBy);
 
-        using var ws = new ClientWebSocket();
-        ws.Options.SetRequestHeader(AgentProtocol.AgentIdHeader, state.AgentId.ToString());
-        ws.Options.SetRequestHeader(AgentProtocol.AgentSecretHeader, state.AgentSecret);
-        ws.Options.RemoteCertificateValidationCallback = certificateValidator.Callback;
-        ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(15);
+        using var socket = new ClientWebSocket();
+        socket.Options.SetRequestHeader(AgentProtocol.AgentIdHeader, state.AgentId.ToString());
+        socket.Options.SetRequestHeader(AgentProtocol.AgentSecretHeader, state.AgentSecret);
+        socket.Options.RemoteCertificateValidationCallback = certificateValidator.Callback;
+        socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(15);
         using (var connectTimeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken))
         {
             connectTimeout.CancelAfter(TimeSpan.FromSeconds(30));
-            await ws.ConnectAsync(RelayUri(state.ServerUrl, request.SessionId), connectTimeout.Token);
+            await socket.ConnectAsync(RelayUri(state.ServerUrl, request.SessionId), connectTimeout.Token);
         }
+
+        using var ws = new ViewerLink(socket, MaxViewerMessage);
+        if (request.Sealed)
+            try
+            {
+                using var identity = RemoteSeal.Identity(options.Value.DataDirectory);
+                using var patience = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+                // Zeigt der Browser dem Techniker erst eine Warnung, braucht der Zeit zum Lesen.
+                patience.CancelAfter(TimeSpan.FromMinutes(5));
+                await ws.HandshakeAsync(request.SessionId, identity, patience.Token);
+                logger.LogInformation("Fernwartung {Session}: {State}", request.SessionId, ws.Code.Length > 0 ? "Ende-zu-Ende verschlüsselt" : "ohne Ende-zu-Ende-Verschlüsselung, der Browser kann es nicht");
+            }
+            catch (Exception ex) when (ex is CryptographicException or WebSocketException or OperationCanceledException or InvalidDataException)
+            {
+                logger.LogWarning("Fernwartung {Session}: Verschlüsselung nicht aufgebaut: {Message}", request.SessionId, ex.Message);
+                await CloseAsync(socket);
+                return;
+            }
 
         using var session = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         var ct = session.Token;
@@ -92,9 +110,9 @@ public sealed class RemoteDesktopHost(
             entry!.EndedByUser = true;
             entry.Shown = false;
             _ = EndByUserAsync(ws, session);
-        }, request.ViewOnly, request.User) { Shown = false });
+        }, request.ViewOnly, request.User) { Shown = false, Code = ws.Code });
         // Ein Leser für den Browser über alle Helfer hinweg: Beim Sitzungswechsel startet nur der Helfer neu.
-        var fromViewer = SocketToHelperAsync(ws, link, ct);
+        var fromViewer = SocketToHelperAsync(ws, link, request, entry, ct);
         try
         {
             while (!ct.IsCancellationRequested && !fromViewer.IsCompleted)
@@ -103,7 +121,7 @@ public sealed class RemoteDesktopHost(
                 // Vor jedem Start, auch beim Wechsel in die Sitzung eines anderen Benutzers.
                 if (!await AllowedAsync(entry, ws, fromViewer, ct)) break;
                 entry.Shown = true;
-                if (!await RunHelperAsync(request, ws, link, fromViewer, ct)) break;
+                if (!await RunHelperAsync(request, ws, link, entry, fromViewer, ct)) break;
                 if (!link.Restart.Task.IsCompleted) break; // Helfer beendet, nicht wegen Sitzungswechsel
             }
             logger.LogInformation("Fernwartung {Session} beendet", request.SessionId);
@@ -111,17 +129,19 @@ public sealed class RemoteDesktopHost(
         finally
         {
             session.Cancel();
+            Recording(entry, false);
+            Locked(entry, false, "");
             active.Remove(entry);
             visitors.Ended(entry);
-            await CloseAsync(ws);
+            await CloseAsync(socket);
         }
     }
 
     /// <summary>Fragt den Benutzer am Gerät, falls es der Server verlangt. Schließt der Techniker vorher die Seite, verschwindet die Frage.</summary>
-    private async Task<bool> AllowedAsync(ActiveRemoteSessions.Entry entry, ClientWebSocket ws, Task fromViewer, CancellationToken ct)
+    private async Task<bool> AllowedAsync(ActiveRemoteSessions.Entry entry, ViewerLink ws, Task fromViewer, CancellationToken ct)
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var asking = visitors.AllowAsync(entry, text => SendAsync(ws, FrameEncoder.StatusMessage(text), ct), stop.Token);
+        var asking = visitors.AllowAsync(entry, text => ws.TrySendAsync(FrameEncoder.StatusMessage(text), ct), stop.Token);
         if (await Task.WhenAny(asking, fromViewer) != asking)
         {
             await stop.CancelAsync();
@@ -129,16 +149,16 @@ public sealed class RemoteDesktopHost(
             return false;
         }
         if (await asking is not { } reason) return true;
-        await SendAsync(ws, FrameEncoder.StatusMessage(reason), ct);
+        await ws.TrySendAsync(FrameEncoder.StatusMessage(reason), ct);
         return false;
     }
 
-    private static async Task EndByUserAsync(ClientWebSocket ws, CancellationTokenSource session)
+    private static async Task EndByUserAsync(ViewerLink ws, CancellationTokenSource session)
     {
         try
         {
             using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-            await SendAsync(ws, FrameEncoder.StatusMessage("Der Benutzer am Gerät hat die Fernwartung beendet."), limit.Token);
+            await ws.TrySendAsync(FrameEncoder.StatusMessage("Der Benutzer am Gerät hat die Fernwartung beendet."), limit.Token);
             await session.CancelAsync();
         }
         catch (ObjectDisposedException) { } // war gerade schon zu Ende
@@ -153,7 +173,7 @@ public sealed class RemoteDesktopHost(
     }
 
     /// <summary>Startet einen Helfer in der Zielsitzung und pumpt dessen Nachrichten zum Browser.</summary>
-    private async Task<bool> RunHelperAsync(RemoteDesktopRequest request, ClientWebSocket ws, HelperLink link, Task fromViewer, CancellationToken ct)
+    private async Task<bool> RunHelperAsync(RemoteDesktopRequest request, ViewerLink ws, HelperLink link, ActiveRemoteSessions.Entry entry, Task fromViewer, CancellationToken ct)
     {
         var pipeName = PipePrefix + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
         await using var pipe = HelperDoor.Open(pipeName);
@@ -166,7 +186,7 @@ public sealed class RemoteDesktopHost(
         catch (Exception ex)
         {
             logger.LogWarning("Sitzungs-Helfer ließ sich nicht starten: {Message}", ex.Message);
-            await SendAsync(ws, FrameEncoder.StatusMessage(ex is Mac.NobodyThereException ? ex.Message : $"Fernwartung konnte nicht gestartet werden: {ex.Message}"), ct);
+            await ws.TrySendAsync(FrameEncoder.StatusMessage(ex is Mac.NobodyThereException ? ex.Message : $"Fernwartung konnte nicht gestartet werden: {ex.Message}"), ct);
             await SendSessionsAsync(ws, link, ct);
             if (OperatingSystem.IsMacOS() && ex is Mac.NobodyThereException)
             {
@@ -191,10 +211,10 @@ public sealed class RemoteDesktopHost(
                 var framed = new FramedStream(pipe.Stream);
                 link.Pipe = framed;
                 await SendSessionsAsync(ws, link, ct);
-                await Task.WhenAny(PipeToSocketAsync(framed, ws, helper, ct), fromViewer, link.Restart.Task);
+                await Task.WhenAny(PipeToSocketAsync(framed, ws, helper, entry, ct), fromViewer, link.Restart.Task);
                 if (!fromViewer.IsCompleted && !link.Restart.Task.IsCompleted && await helper.WaitForExitAsync(TimeSpan.FromSeconds(2)) && helper.WantsRestart)
                 {
-                    await SendAsync(ws, FrameEncoder.StatusMessage("Der Bildschirm wechselt, einen Moment …"), ct);
+                    await ws.TrySendAsync(FrameEncoder.StatusMessage("Der Bildschirm wechselt, einen Moment …"), ct);
                     await Task.WhenAny(Task.Delay(TimeSpan.FromSeconds(2), ct), fromViewer);
                     link.Restart.TrySetResult();
                 }
@@ -202,13 +222,14 @@ public sealed class RemoteDesktopHost(
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                await SendAsync(ws, FrameEncoder.StatusMessage("Der Sitzungs-Helfer hat sich nicht gemeldet."), CancellationToken.None);
+                await ws.TrySendAsync(FrameEncoder.StatusMessage("Der Sitzungs-Helfer hat sich nicht gemeldet."), CancellationToken.None);
                 return false;
             }
             finally
             {
                 if (!link.Restart.Task.IsCompleted || fromViewer.IsCompleted) await LockAfterAsync(request, link.Pipe);
                 link.Pipe = null;
+                Locked(entry, false, ""); // die Sperre endet mit dem Helfer
                 // Erst die Pipe schließen: Der Helfer merkt das, stellt Auflösung, Hintergrundbild und
                 // Animationen zurück und beendet sich. Nur wenn er hängt, wird er abgeschossen.
                 await pipe.DisposeAsync();
@@ -240,54 +261,69 @@ public sealed class RemoteDesktopHost(
         }
     }
 
-    private static async Task SendSessionsAsync(ClientWebSocket ws, HelperLink link, CancellationToken ct)
+    private static async Task SendSessionsAsync(ViewerLink ws, HelperLink link, CancellationToken ct)
     {
         if (!OperatingSystem.IsWindows()) return;
         try
         {
             var list = new RemoteSessionList(WindowsSessions.List(), link.TargetSession);
-            await SendAsync(ws, HelperSession.TextMessage(RemoteDesktopProtocol.Sessions,
+            await ws.TrySendAsync(HelperSession.TextMessage(RemoteDesktopProtocol.Sessions,
                 System.Text.Json.JsonSerializer.Serialize(list, HelperSession.JsonOptions)), ct);
         }
         catch (Exception) { }
     }
 
-    private static async Task PipeToSocketAsync(FramedStream pipe, ClientWebSocket ws, IHelperProcess helper, CancellationToken ct)
+    private async Task PipeToSocketAsync(FramedStream pipe, ViewerLink ws, IHelperProcess helper, ActiveRemoteSessions.Entry entry, CancellationToken ct)
     {
         try
         {
             while (await pipe.ReadAsync(ct) is { } message)
             {
                 if (OperatingSystem.IsMacOS() && helper is Mac.MacHelper mac && message is [DesktopHelper.RestartMessage]) { mac.WantsRestart = true; return; }
-                await ws.SendAsync(message, WebSocketMessageType.Binary, true, ct);
+                if (message is [RemoteDesktopProtocol.InputLockState, var state, ..])
+                    Locked(entry, state == RemoteDesktopProtocol.InputLockOn, System.Text.Encoding.UTF8.GetString(message.AsSpan(2)));
+                await ws.SendAsync(message, ct);
             }
         }
         catch (Exception ex) when (ex is IOException or WebSocketException or OperationCanceledException) { }
     }
 
-    private async Task SocketToHelperAsync(ClientWebSocket ws, HelperLink link, CancellationToken ct)
+    /// <summary>Hält fest, was der Techniker macht: für die Meldung am Gerät und für das Protokoll am Server.</summary>
+    private void Recording(ActiveRemoteSessions.Entry entry, bool on)
     {
-        var buffer = new byte[MaxViewerMessage];
+        if (entry.Recording == on) return;
+        entry.Recording = on;
+        logger.LogInformation("Fernwartung {Session}: Aufnahme {State}", entry.Id, on ? "gestartet" : "beendet");
+        visitors.Report(entry, on ? RemoteAnswers.RecordStarted : RemoteAnswers.RecordStopped, "");
+    }
+
+    private void Locked(ActiveRemoteSessions.Entry entry, bool on, string reason)
+    {
+        if (entry.InputLocked == on) return;
+        entry.InputLocked = on;
+        logger.LogInformation("Fernwartung {Session}: Eingabe am Gerät {State}. {Reason}", entry.Id, on ? "gesperrt" : "wieder frei", reason);
+        visitors.Report(entry, on ? RemoteAnswers.InputLocked : RemoteAnswers.InputFree, reason);
+    }
+
+    private async Task SocketToHelperAsync(ViewerLink ws, HelperLink link, RemoteDesktopRequest request, ActiveRemoteSessions.Entry entry, CancellationToken ct)
+    {
         try
         {
             while (!ct.IsCancellationRequested)
             {
-                var count = 0;
-                ValueWebSocketReceiveResult result;
-                do
-                {
-                    if (count == buffer.Length)
-                        throw new InvalidDataException("Nachricht vom Browser zu groß.");
-                    result = await ws.ReceiveAsync(buffer.AsMemory(count), ct);
-                    if (result.MessageType == WebSocketMessageType.Close) return;
-                    count += result.Count;
-                } while (!result.EndOfMessage);
-
-                if (count == 0) continue;
+                if (await ws.ReceiveAsync(ct) is not { } buffer) return;
+                var count = buffer.Count;
+                if (count == 0 || !request.Allows(buffer[0])) continue;
                 switch (buffer[0])
                 {
                     case RemoteDesktopProtocol.CtrlAltDel:
+                        // Der Helfer erfährt es vorher: Dann hält er eine Eingabesperre, statt sie für einen Hilferuf des Benutzers zu halten.
+                        if (link.Pipe is { } helper) try { await helper.WriteAsync(buffer[..1], ct); } catch (IOException) { }
                         SendCtrlAltDel();
+                        continue;
+                    case RemoteDesktopProtocol.Record when count >= 2:
+                        Recording(entry, buffer[1] != 0);
+                        await ws.SendAsync([RemoteDesktopProtocol.RecordState, buffer[1] != 0 ? (byte)1 : (byte)0], ct);
                         continue;
                     case RemoteDesktopProtocol.SelectSession when count >= 5:
                     {
@@ -300,12 +336,13 @@ public sealed class RemoteDesktopHost(
                 }
                 if (link.Pipe is { } pipe)
                 {
-                    try { await pipe.WriteAsync(buffer.AsMemory(0, count), ct); }
+                    try { await pipe.WriteAsync(buffer, ct); }
                     catch (IOException) { } // Helfer startet gerade neu
                 }
             }
         }
         catch (Exception ex) when (ex is IOException or WebSocketException or OperationCanceledException or InvalidDataException) { }
+        catch (CryptographicException ex) { logger.LogWarning("Fernwartung {Session} abgebrochen: {Message}", entry.Id, ex.Message); }
     }
 
     private void SendCtrlAltDel()
@@ -332,11 +369,6 @@ public sealed class RemoteDesktopHost(
             Scheme = server.Scheme == Uri.UriSchemeHttps ? "wss" : "ws",
         };
         return builder.Uri;
-    }
-
-    private static async Task SendAsync(ClientWebSocket ws, byte[] message, CancellationToken ct)
-    {
-        try { await ws.SendAsync(message, WebSocketMessageType.Binary, true, ct); } catch (Exception) { }
     }
 
     private static async Task CloseAsync(ClientWebSocket ws)

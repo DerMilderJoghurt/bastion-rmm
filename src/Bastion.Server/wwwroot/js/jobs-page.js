@@ -1,5 +1,5 @@
 // Die Seite „Jobs“ (ab 0.100.0): Liste mit Einzelheiten und Formular, alle Ausführungen und Neustarts. Fenster und Aufträge stehen in jobs.js, das Formular in jobs-form.js.
-//   /jobs?open=Kennung            diesen Job zeigen, dazu &view=runs = seine Geräte, &edit=1 = Formular
+//   /jobs?open=Kennung            diesen Job zeigen, dazu &view=runs = seine Geräte, &view=compare = Vergleich, &edit=1 = Formular
 //   /jobs?new=1                   neuer Job
 (() => {
     'use strict';
@@ -33,7 +33,7 @@
         const Numbers = [['total', 'Gesamt', ''], ['open', 'Ausstehend', 'info'], ['ok', 'Erfolgreich', 'ok'], ['warn', 'Warnung', 'warn'], ['bad', 'Fehlgeschlagen', 'bad'], ['expired', 'Verfallen', ''], ['cancelled', 'Abgebrochen', ''], ['skipped', 'Übersprungen', '']];
         const StateOf = { open: ['waiting', 'running'], ok: ['ok'], warn: ['warn'], bad: ['bad'], expired: ['expired'], cancelled: ['cancelled'], skipped: ['skipped'] };
         const one = root.dataset.jb === 'single';
-        let rows = [], elsewhere = 0, loaded = null, current = asked.get('open'), view = asked.get('view') === 'runs' ? 'runs' : 'info', choices = null, form = null, dirty = false, draft = null, may = { manage: false, run: false };
+        let rows = [], elsewhere = 0, loaded = null, current = asked.get('open'), view = ['runs', 'compare'].includes(asked.get('view')) ? asked.get('view') : 'info', choices = null, form = null, dirty = false, draft = null, may = { manage: false, run: false };
         // Filter unter „Ausführungen“ eines Jobs, gelten beim Wechsel zum nächsten nicht weiter.
         let sub = { q: '', state: '', flat: false, gone: false, closed: new Set(), open: new Map() };
         const by = id => rows.find(j => j.id === id), stuck = j => j.enabled && !j.next.at && ['missed', 'empty', 'done'].includes(j.next.state);
@@ -47,7 +47,7 @@
             ],
         });
         const ids = items => items.map(j => j.id).join(',');
-        const place = () => { const q = new URLSearchParams(); if (one) q.set('tab', 'single'); if (current) q.set('open', current); if (view === 'runs') q.set('view', 'runs'); window.history.replaceState(null, '', q.size ? `/jobs?${q}` : '/jobs'); };
+        const place = () => { const q = new URLSearchParams(); if (one) q.set('tab', 'single'); if (current) q.set('open', current); if (view !== 'info') q.set('view', view); window.history.replaceState(null, '', q.size ? `/jobs?${q}` : '/jobs'); };
 
         async function leave() {
             if (!form) return true;
@@ -62,7 +62,7 @@
                 rows = r.rows.filter(j => j.single === one); elsewhere = r.rows.length - rows.length; may = r;
                 // Ein Job kann den Reiter wechseln, zum Beispiel wenn er ein zweites Gerät bekommt.
                 const wanted = open ?? current;
-                if (!form && !by(wanted) && r.rows.some(j => j.id === wanted)) { location.replace(`/jobs?open=${wanted}${view === 'runs' ? '&view=runs' : ''}`); return; }
+                if (!form && !by(wanted) && r.rows.some(j => j.id === wanted)) { location.replace(`/jobs?open=${wanted}${view === 'info' ? '' : `&view=${view}`}`); return; }
                 for (const [key, n] of [['single', one ? rows.length : elsewhere], ['jobs', one ? elsewhere : rows.length]]) { const b = root.querySelector(`[data-jb-n="${key}"]`); if (b) b.textContent = n; }
                 fill('kind', r.kinds.filter(k => rows.some(j => j.kind === k.key)).map(k => [k.key, bastionSay(k.label)]));
                 draw();
@@ -140,12 +140,13 @@
             detail.removeAttribute('aria-busy');
             if (id !== current || form) return;
             if (r) loaded = r;
-            if (loaded?.job.id === id && (r || fresh)) paint();
+            // Der Vergleich bleibt stehen, solange jemand darin liest.
+            if (loaded?.job.id === id && (r || fresh) && (fresh || view !== 'compare' || detail.querySelector('.jb-in-tabs')?.dataset.job !== id)) paint();
         }
         function paint() {
             const { job: j } = loaded, tabs = el('nav', 'tabs jb-in-tabs'), stats = el('div', 'jb-stats'), body = el('div', 'jb-body');
-            tabs.setAttribute('aria-label', 'Ansicht');
-            for (const [key, text, path] of [['info', 'Übersicht', Icons.list], ['runs', 'Ausführungen', Icons.hist]]) { const a = el('a', view === key ? 'active' : null, icon(path), ' ', el('span', null, text)); a.href = `/jobs?open=${j.id}${key === 'runs' ? '&view=runs' : ''}`; a.addEventListener('click', e => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); view = key; place(); paint(); }); tabs.append(a); }
+            tabs.dataset.job = j.id; tabs.setAttribute('aria-label', 'Ansicht');
+            for (const [key, text, path] of [['info', 'Übersicht', Icons.list], ['runs', 'Ausführungen', Icons.hist], ['compare', 'Vergleich', Icons.list]]) { const a = el('a', view === key ? 'active' : null, icon(path), ' ', el('span', null, text)); a.href = `/jobs?open=${j.id}${key === 'info' ? '' : `&view=${key}`}`; a.addEventListener('click', e => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); view = key; place(); paint(); }); tabs.append(a); }
             for (const [key, text, cls] of Numbers) {
                 const n = j.counts[key];
                 if (key === 'skipped' && !n) continue;
@@ -157,7 +158,7 @@
             const plan = el('p', 'muted', el('span', null, j.kindText), ' · ', el('span', null, j.plan));
             if (j.single) plan.append(' · ', raw('span', null, j.device));
             detail.replaceChildren(el('div', 'jb-head', el('span', 'asg-icon', icon(KindIcons[j.kind] ?? Icons.job)), el('div', 'jb-h', el('div', 'jb-name', raw('h2', null, j.name), window.bastionFavorite.button('job', j.id)), plan), j.run && action(Icons.run, 'Jetzt ausführen', 'secondary', () => runNow(j.id)), j.manage && window.bastionMay('jobs.manage.edit') && action(Icons.pen, 'Bearbeiten', 'secondary', () => edit(j.id)), more), stats, tabs, body);
-            if (view === 'runs') devices(body); else info(body);
+            if (view === 'runs') devices(body); else if (view === 'compare') compare(body, j); else info(body);
         }
         function info(body) {
             const r = loaded, { job: j } = r, facts = el('dl', 'jb-kv'), put = (name, ...value) => { if (value.some(v => v)) facts.append(el('dt', null, name), el('dd', null, ...value)); };
@@ -173,17 +174,48 @@
             const reach = el('button', 'link-button', r.hits === 1 ? '1 Gerät' : `${r.hits} Geräte`); reach.type = 'button'; reach.addEventListener('click', () => { view = 'runs'; sub.state = ''; place(); paint(); });
             put('Läuft auf', reach, r.unfit > 0 && el('small', 'muted pm-under', r.unfit === 1 ? '1 weiteres passt zur Auswahl, dort geht diese Art nicht.' : `${r.unfit} weitere passen zur Auswahl, dort geht diese Art nicht.`));
             put('Was er tut', el('span', null, r.what.text), r.what.script && raw('pre', 'jb-script', r.what.script));
-            put('Bei einem Fehler', el('span', null, r.alarm));
+            put('In Wellen', r.waves && el('span', null, r.waves)); put('Feiertage', r.holidays && el('span', null, r.holidays)); put('Vorher absichern', r.secure && el('span', null, r.secure));
+            put('Bei einem Fehler', el('span', null, r.alarm)); put('Bei einer Warnung', el('span', null, r.warnAlarm));
             put('Angelegt', raw('span', null, `${when(r.created)}, ${r.createdBy}`)); put('Zuletzt geändert', r.updated !== r.created && raw('span', null, `${when(r.updated)}, ${r.updatedBy}`));
             put('Beschreibung', j.description && raw('span', 'jb-desc', j.description));
             body.append(facts);
+        }
+
+        /** Der letzte fertige Lauf je Gerät nebeneinander. Was von den meisten abweicht, ist hervorgehoben. */
+        async function compare(body, j) {
+            const wait = el('p', 'muted', 'Lade …'); body.append(wait);
+            const r = await J.get('Compare', { id: j.id }, 'compare');
+            wait.remove();
+            if (!r || current !== j.id || view !== 'compare') return;
+            if (!r.rows.length) { body.append(el('p', 'muted', 'Hier steht der Vergleich, sobald der Job auf einem Gerät gelaufen ist.')); return; }
+            const q = input('', { type: 'search', placeholder: 'Gerät oder Wert suchen …', label: 'Gerät oder Wert suchen' }), other = J.swatch(false, () => { pager.reset(); fillRows(); }, '', el('span', null, 'Nur Abweichungen')), save = el('a', 'button secondary small', icon(Icons.load), ' ', el('span', null, 'Als Tabelle speichern'));
+            q.dataset.noDraft = q.dataset.noDirty = ''; save.href = J.url('CompareFile', { id: j.id }); save.download = '';
+            const plain = r.columns.length === 0, heads = ['Gerät', 'Status', 'Rückgabewert', ...plain ? ['Ausgabe'] : r.columns.map(c => c.label), 'Meldung', 'Abgeschlossen'];
+            const t = el('table', 'devices dev-table pm-table jb-compare', el('thead', null, el('tr', null, ...heads.map((h, i) => { const th = el('th', null, h); if (!plain && i > 2 && i < 3 + r.columns.length) th.translate = false; return th; }))), el('tbody')), scroll = el('div', 'table-scroll', t);
+            t.dataset.cols = `job-compare-${j.id}`; scroll.dataset.noFit = '';
+            // Üblich ist ein Wert, den mehr als die Hälfte hat. Erst ab drei Geräten sagt das etwas aus.
+            const usual = list => { const n = new Map(); for (const x of list) n.set(x ?? '', (n.get(x ?? '') ?? 0) + 1); const [v, c] = [...n].sort((a, b) => b[1] - a[1])[0] ?? []; return list.length > 2 && c * 2 > list.length ? v : null; };
+            const cellsOf = x => plain ? [x.text] : x.values, most = (plain ? [0] : r.columns).map((_, i) => usual(r.rows.map(x => cellsOf(x)[i]))), odd = x => cellsOf(x).some((v, i) => most[i] !== null && (v ?? '') !== most[i]);
+            const row = x => {
+                const tr = el('tr', null, el('td', 'host', link(`/devices/${x.device}?tab=jobs`, x.name, 'host-link'), raw('small', 'muted pm-under', [x.customer, x.site].filter(Boolean).join(' · '))), el('td', null, status(x)), cell('nowrap', x.code === null ? null : raw('span', null, String(x.code))),
+                    ...cellsOf(x).map((v, i) => { const strange = most[i] !== null && (v ?? '') !== most[i], td = cell('pm-wide' + (strange ? ' jb-odd' : ''), v && raw('span', null, v)); if (strange) td.dataset.tip = 'Anders als auf den meisten Geräten'; return td; }), cell('pm-wide', x.message && el('span', null, x.message)), mark(cell('nowrap', when(x.at, x.zone)), undefined, x.at));
+                tr.sortItem = x; tr.dataset.rowDetails = '';
+                tr.addEventListener('click', e => { if (!e.target.closest('a, button')) J.log(x.run, load); });
+                return tr;
+            };
+            const found = () => r.rows.filter(x => (!other.input.checked || odd(x)) && (!q.value.trim() || finds([x.name, x.customer, x.site, x.text, ...x.values].filter(Boolean).join('\n'), q.value)));
+            body.append(el('div', 'jb-sub', el('label', 'dev-search', icon('M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5'), q), other, el('span', 'remote-spacer'), save), scroll);
+            const pager = bastionPaging.footerAfter(scroll, 'job-compare', () => fillRows()), filter = bastionFilter.attach(t, { items: found, row, change: () => { pager.reset(); fillRows(); } });
+            function fillRows() { const hits = filter.apply(found()), page = pager.slice(hits); t.tBodies[0].replaceChildren(...page.length ? page.map(row) : [full(t, 'Nichts passt zum Filter.')]); }
+            q.addEventListener('input', () => { pager.reset(); fillRows(); });
+            fillRows();
         }
 
         /** Alle Geräte des Jobs mit ihrem letzten Lauf, nach Kunde und Standort. */
         function devices(body) {
             const { job: j } = loaded, q = input(sub.q, { type: 'search', placeholder: 'Gerät, Kunde oder Standort suchen …', label: 'Gerät suchen' }), state = select([['', 'Jeder Status'], ...Numbers.slice(1).map(n => [n[0], n[1]]), ['never', 'Noch nicht gelaufen']], sub.state), flat = select([['', 'Nach Kunde und Standort'], ['1', 'Ohne Gruppen']], sub.flat ? '1' : '');
             const lost = loaded.devices.filter(d => !d.assigned).length, gone = J.swatch(sub.gone, () => { sub.gone = gone.input.checked; fillRows(); }, '', el('span', null, lost === 1 ? '1 nicht mehr zugewiesenes Gerät anzeigen' : `${lost} nicht mehr zugewiesene Geräte anzeigen`));
-            const t = el('table', 'devices dev-table pm-table jb-runs', el('thead', null, el('tr', null, ...['Gerät', 'Status', 'Letzter Lauf', 'Meldung', 'Läufe', ''].map((h, i) => { const th = el('th', null, h); if (i > 4) th.dataset.filter = 'off'; return th; }))), el('tbody'));
+            const t = el('table', 'devices dev-table pm-table jb-runs', el('thead', null, el('tr', null, ...['Gerät', 'Status', 'Letzter Lauf', 'Meldung', 'Ausgabe', 'Läufe', ''].map((h, i) => { const th = el('th', null, h); if (i > 5) th.dataset.filter = 'off'; return th; }))), el('tbody'));
             for (const s of [q, state, flat]) s.dataset.noDraft = s.dataset.noDirty = '';
             t.dataset.cols = 'job-devices'; state.setAttribute('aria-label', 'Status'); flat.setAttribute('aria-label', 'Gruppen');
             const scroll = el('div', 'table-scroll', t), box = el('label', 'dev-search', icon('M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5'), q); scroll.dataset.noFit = '';
@@ -196,7 +228,7 @@
                 n.addEventListener('click', async e => { e.stopPropagation(); if (sub.open.delete(d.id)) { fillRows(); return; } const h = await J.get('Runs', { job: j.id, device: d.id }, 'old'); if (h) { sub.open.set(d.id, h.rows); fillRows(); } });
                 const message = r?.message ? el('button', 'link-button jb-res' + (r.state === 'bad' ? ' pm-cause' : ''), r.message) : null; if (message) { message.type = 'button'; message.addEventListener('click', e => { e.stopPropagation(); J.log(r.id, load); }); }
                 acts.append(iconButton(Icons.hist, 'Verlauf', () => J.history(j.id, d.id, load))); if (d.run && d.assigned) acts.append(iconButton(Icons.run, 'Hier ausführen', () => J.run(j, { only: d, done: load })));
-                const tr = el('tr', d.assigned ? null : 'faded', el('td', 'host', dot, link(`/devices/${d.id}?tab=jobs`, d.name, 'host-link'), !d.assigned && el('small', 'muted pm-under', 'Nicht mehr zugewiesen'), sub.flat && raw('small', 'muted pm-under', [d.customer, d.site].filter(Boolean).join(' · '))), mark(el('td', null, status(r)), bastionSay(r?.stateText ?? 'Noch nicht gelaufen')), mark(cell('nowrap', r && when(r.started ?? r.slot, d.zone)), undefined, r ? r.slot : 0), cell('pm-wide', message), mark(el('td', null, n), undefined, d.runs), acts);
+                const tr = el('tr', d.assigned ? null : 'faded', el('td', 'host', dot, link(`/devices/${d.id}?tab=jobs`, d.name, 'host-link'), !d.assigned && el('small', 'muted pm-under', 'Nicht mehr zugewiesen'), sub.flat && raw('small', 'muted pm-under', [d.customer, d.site].filter(Boolean).join(' · '))), mark(el('td', null, status(r)), bastionSay(r?.stateText ?? 'Noch nicht gelaufen')), mark(cell('nowrap', r && when(r.started ?? r.slot, d.zone)), undefined, r ? r.slot : 0), cell('pm-wide', message), J.output(r, () => J.log(r.id, load)), mark(el('td', null, n), undefined, d.runs), acts);
                 tr.sortItem = d;
                 tr.dataset.rowDetails = '';
                 tr.addEventListener('click', e => { if (!e.target.closest('a, button, input, label') && r) J.log(r.id, load); });
@@ -210,7 +242,7 @@
                 });
                 return tr;
             };
-            const old = r => { const tr = el('tr', 'jb-old', el('td', 'nowrap', el('span', null, r.occasionText)), el('td', null, status(r)), el('td', 'nowrap', when(r.started ?? r.slot, r.zone)), el('td', 'pm-wide', r.message || Dash), el('td'), el('td', 'asg-actions', iconButton(Icons.log, 'Log anzeigen', () => J.log(r.id, load)))); tr.dataset.part = ''; tr.addEventListener('click', e => { if (!e.target.closest('button')) J.log(r.id, load); }); return J.menu(tr, r, load); };
+            const old = r => { const tr = el('tr', 'jb-old', el('td', 'nowrap', el('span', null, r.occasionText)), el('td', null, status(r)), el('td', 'nowrap', when(r.started ?? r.slot, r.zone)), el('td', 'pm-wide', r.message || Dash), J.output(r, () => J.log(r.id, load)), el('td'), el('td', 'asg-actions', iconButton(Icons.log, 'Log anzeigen', () => J.log(r.id, load)))); tr.dataset.part = ''; tr.addEventListener('click', e => { if (!e.target.closest('button')) J.log(r.id, load); }); return J.menu(tr, r, load); };
             const filter = bastionFilter.attach(t, { items: found, row, change: () => { pager.reset(); fillRows(); } });
             function fillRows() {
                 const hits = filter.apply(found()), page = pager.slice(hits), out = [];
@@ -255,7 +287,7 @@
             draft.offer();
             if (fresh) f.name.focus({ preventScroll: true });
             async function store() {
-                if (!f.valid()) return;
+                if (!f.valid() || !await f.sure()) return;
                 save.disabled = back.disabled = true;
                 const r = await J.send('Save', { ...form.read(), job: fresh ? null : id });
                 save.disabled = back.disabled = false;
@@ -319,7 +351,7 @@
             row(r) {
                 const s = seconds(r), log = () => J.log(r.id, t.reload), text = r.message && el('button', 'link-button jb-res' + (r.state === 'bad' ? ' pm-cause' : ''), r.message); if (text) { text.type = 'button'; text.addEventListener('click', e => { e.stopPropagation(); log(); }); }
                 const by = el('td', null, el('span', null, r.occasionText), r.by && raw('small', 'muted pm-under', r.by));
-                const tr = el('tr', null, mark(el('td', 'nowrap', when(r.started ?? r.slot, r.zone)), undefined, r.started ?? r.slot), host({ id: r.device, name: r.deviceName }, 'jobs'), cell(null, r.customer && raw('span', null, r.customer)), el('td', null, link(`/jobs?open=${r.job}`, r.jobName), under(r.kindText)), mark(el('td', null, status(r)), bastionSay(r.stateText)), mark(cell('nowrap', short(s)), undefined, s ?? -1), cell('pm-wide', text), by);
+                const tr = el('tr', null, mark(el('td', 'nowrap', when(r.started ?? r.slot, r.zone)), undefined, r.started ?? r.slot), host({ id: r.device, name: r.deviceName }, 'jobs'), cell(null, r.customer && raw('span', null, r.customer)), el('td', null, link(`/jobs?open=${r.job}`, r.jobName), under(r.kindText)), mark(el('td', null, status(r)), bastionSay(r.stateText)), mark(cell('nowrap', short(s)), undefined, s ?? -1), cell('pm-wide', text), J.output(r, log), by);
                 tr.sortItem = r; tr.dataset.rowDetails = '';
                 tr.addEventListener('click', e => { if (!e.target.closest('a, button')) log(); });
                 return J.menu(tr, r, t.reload);

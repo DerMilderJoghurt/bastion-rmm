@@ -43,11 +43,15 @@ type agent struct {
 	reset   atomic.Bool                   // gleich neu verbinden, ohne Pause
 	beats   atomic.Uint64                 // zählt mit, solange die Verbindung vorankommt
 	leaving time.Time                     // seit wann er sich deinstalliert
+	learned chan struct{}                 // der Server hat andere Adressen gemeldet
+	next    string                        // Adresse für den nächsten Versuch, leer = die gespeicherte
+	avoid   time.Time                     // bis dahin kein neuer Umzug, der letzte kam nicht zustande
+	misses  int                           // vergebliche Versuche hintereinander
 	removal atomic.Pointer[removalTicket] // Home Assistant entfernt die App gerade
 }
 
 func newAgent(cfg *config) *agent {
-	a := &agent{cfg: cfg, reports: make(chan string, 4)}
+	a := &agent{cfg: cfg, reports: make(chan string, 4), learned: make(chan struct{}, 1)}
 	a.minutes.Store(60)
 	a.updater = newUpdater(cfg, a)
 	a.channels = &channelHost{agent: a}
@@ -109,27 +113,36 @@ func sleep(ctx context.Context, d time.Duration) bool {
 func (a *agent) connect(ctx context.Context) (connected bool, err error) {
 	state := a.cfg.loadState()
 	if state == nil {
-		if state, err = register(ctx, a.cfg); err != nil {
+		if state, err = register(ctx, a.cfg, a.cfg.ServerURL); err != nil {
 			return false, fmt.Errorf("Anmeldung am Server gescheitert: %w", err)
 		}
 	}
 	a.beats.Add(1)
+	saved := state
+	state = a.target(saved)
 	h, err := dialHub(ctx, a.cfg, state, hubPath, a.handle)
 	if errors.Is(err, errRejected) {
+		// Antwortet unter der anderen Adresse der eigene Server, stimmt mit dieser hier etwas nicht. Die Zugangsdaten bleiben dann.
+		if address := a.other(ctx, saved, state.ServerURL); address != "" {
+			a.goTo(address)
+			return false, fmt.Errorf("unter %s: %w, der Agent nimmt %s", state.ServerURL, err, address)
+		}
 		if a.cfg.EnrollmentToken == "" {
 			return false, err
 		}
 		logs.Warn("Verbindung", "%v, das Gerät meldet sich neu an", err)
 		// Der Server erkennt das Gerät an den alten Zugangsdaten wieder, wenn es sie noch gibt.
-		if _, err = register(ctx, a.cfg); err == nil {
+		if _, err = register(ctx, a.cfg, state.ServerURL); err == nil {
 			a.reset.Store(true)
 		}
 		return false, err
 	}
 	if err != nil {
+		a.missed(ctx, saved, state)
 		return false, fmt.Errorf("Server nicht erreichbar: %w", err)
 	}
 	defer h.close()
+	a.arrived(state)
 	a.mu.Lock()
 	a.hub = h
 	a.mu.Unlock()
@@ -148,6 +161,7 @@ func (a *agent) connect(ctx context.Context) (connected bool, err error) {
 	a.updater.connected()
 	a.wantInventory(reasonConnect)
 	go a.uploadLog(h)
+	go a.homeward(h)
 	feature.Connected(h.ctx, a)
 
 	beat := time.NewTicker(30 * time.Second)
@@ -214,8 +228,8 @@ func (a *agent) announce(h *hub, kind string) {
 
 // ---- Anmeldung ----
 
-func register(ctx context.Context, c *config) (*agentState, error) {
-	base, err := c.server(c.ServerURL)
+func register(ctx context.Context, c *config, address string) (*agentState, error) {
+	base, err := c.server(address)
 	if err != nil {
 		return nil, err
 	}
@@ -253,8 +267,8 @@ func register(ctx context.Context, c *config) (*agentState, error) {
 		return nil, errors.New("unverständliche Antwort des Servers")
 	}
 	s := &agentState{AgentID: ids.AgentID, AgentSecret: ids.AgentSecret, ServerURL: base.String()}
-	if old != nil && old.ServerURL == s.ServerURL {
-		s.UpdatePublicKey = old.UpdatePublicKey
+	if old != nil && old.knows(s.ServerURL) {
+		s.UpdatePublicKey, s.Addresses, s.ServerCertificate = old.UpdatePublicKey, old.Addresses, old.ServerCertificate
 	}
 	if err := c.saveState(s); err != nil {
 		return nil, fmt.Errorf("Zugangsdaten nicht gespeichert: %w", err)
@@ -342,7 +356,9 @@ func (a *agent) serverInfo(info *serverInfo) {
 		}
 	case *state.UpdatePublicKey != info.UpdatePublicKey:
 		logs.Warn("Update", "Der Server meldet einen anderen Update-Schlüssel als gemerkt. Updates bleiben aus, bis der Agent neu installiert ist.")
+		return
 	}
+	a.learn(info.Addresses)
 }
 
 func (a *agent) serverSyncs() bool {

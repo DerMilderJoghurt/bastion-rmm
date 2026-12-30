@@ -63,7 +63,7 @@ public sealed partial class IndexModel(BastionDbContext db, UserAccess userAcces
                 var p = places.GetValueOrDefault(s.Id);
                 return new
                 {
-                    s.Id, s.Name, description = Say(s.Description), category = s.CategoryId, d.Shell, d.Language, platforms = d.Platforms, checks = s.ForChecks, jobs = s.ForJobs, inputs = d.Inputs.Count, s.Origin, originName = Say(s.OriginName), s.State,
+                    s.Id, s.Name, description = Say(s.Description), category = s.CategoryId, d.Shell, d.Language, platforms = d.Platforms, checks = s.ForChecks, jobs = s.ForJobs, workflows = s.ForWorkflows, inputs = d.Inputs.Count, s.Origin, originName = Say(s.OriginName), s.State,
                     author = Say(s.Author), license = Say(s.License), usedJobs = p?.Jobs.Select(Say) ?? [], usedChecks = p?.Checks.Select(Say) ?? [], usedHeals = p?.Heals.Select(Say) ?? [], updated = Ms(s.UpdatedUtc), by = s.UpdatedBy,
                 };
             }),
@@ -97,7 +97,8 @@ public sealed partial class IndexModel(BastionDbContext db, UserAccess userAcces
         var places = (await library.PlacesAsync(ct)).GetValueOrDefault(id);
         return new JsonResult(new
         {
-            ok = true, s.Id, identity = s.Key, s.Name, description = Say(s.Description), category = s.CategoryId, checks = s.ForChecks, jobs = s.ForJobs, s.Origin, originName = Say(s.OriginName), path = s.Path, license = Say(s.License), author = Say(s.Author),
+            ok = true, s.Id, identity = s.Key, s.Name, description = Say(s.Description), category = s.CategoryId, checks = s.ForChecks, jobs = s.ForJobs, workflows = s.ForWorkflows, s.Origin, originName = Say(s.OriginName), path = s.Path, license = Say(s.License), author = Say(s.Author),
+            shared = await db.CommunityShares.AnyAsync(x => x.Kind == "script" && x.Local == id.ToString() && x.State == CommunityShareEntity.Published, ct),
             link = s.Source is { } from ? SourceAddress.Link(from, s.Path) : null, s.State, updated = Ms(s.UpdatedUtc), by = s.UpdatedBy, definition = ScriptDefinition.Parse(shown.DefinitionJson).Shown(), version = shown.Id, shown.Number,
             versions = versions.Select(v => VersionOf(v, s)), places = places is null ? [] : places.Jobs.Concat(places.Checks).Concat(places.Heals).Select(Say),
         });
@@ -149,7 +150,7 @@ public sealed partial class IndexModel(BastionDbContext db, UserAccess userAcces
         {
             ok = true,
             fields = fields.Select(f => new { key = f.TechName, f.Name, f.Type, f.Targets, fill = FieldScripts.Allowed(f.Type) && f.Targets.Exists(t => t is not ("customer" or "site")) }),
-            heals = index.All.Where(s => ScriptIndex.Unusable(s, check: false) is null).OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).Select(s => new { s.Id, s.Name, s.Category, s.Definition!.Language, platforms = s.Definition.Platforms }),
+            heals = index.All.Where(s => ScriptIndex.UnusableForHealing(s) is null).OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).Select(s => new { s.Id, s.Name, s.Category, s.Definition!.Language, platforms = s.Definition.Platforms, checks = s.ForChecks, jobs = s.ForJobs }),
             categories = await db.ScriptCategories.AsNoTracking().OrderBy(c => c.Name).Select(c => new { c.Id, c.Name }).ToListAsync(ct),
         });
     }
@@ -158,7 +159,7 @@ public sealed partial class IndexModel(BastionDbContext db, UserAccess userAcces
 
     /// <param name="Script">Vorhandenes Skript, leer = neues.</param>
     /// <param name="Definition">Beim Ändern reicht, was sich ändert.</param>
-    public sealed record ScriptInputForm(Guid? Script, string? Name, string? Description, JsonElement? Category, bool? Checks, bool? Jobs, JsonObject? Definition, string? Note, Guid? Identity);
+    public sealed record ScriptInputForm(Guid? Script, string? Name, string? Description, JsonElement? Category, bool? Checks, bool? Jobs, JsonObject? Definition, string? Note, Guid? Identity, bool? Workflows = null);
 
     public async Task<IActionResult> OnPostSaveAsync([FromBody] ScriptInputForm input, CancellationToken ct)
     {
@@ -177,7 +178,7 @@ public sealed partial class IndexModel(BastionDbContext db, UserAccess userAcces
         try { wanted = definition.Deserialize<ScriptDefinition>(JsonSerializerOptions.Web) ?? new(); }
         catch (JsonException) { return (null, "Die Angaben zum Skript lassen sich nicht lesen."); }
         Guid? category = input.Category is { ValueKind: JsonValueKind.String } text ? Guid.TryParse(text.GetString(), out var g) ? g : null : input.Category is null ? before?.CategoryId : null;
-        return await library.SaveAsync(input.Script, new(input.Name ?? before?.Name, input.Description ?? before?.Description, category, input.Checks ?? before?.ForChecks ?? false, input.Jobs ?? before?.ForJobs ?? false, wanted, input.Note, input.Identity), ct);
+        return await library.SaveAsync(input.Script, new(input.Name ?? before?.Name, input.Description ?? before?.Description, category, input.Checks ?? before?.ForChecks ?? false, input.Jobs ?? before?.ForJobs ?? false, wanted, input.Note, input.Identity, input.Workflows), ct);
     }
 
     public async Task<IActionResult> OnPostDeleteAsync(string? ids, CancellationToken ct)
@@ -189,12 +190,12 @@ public sealed partial class IndexModel(BastionDbContext db, UserAccess userAcces
 
     /// <summary>Kategorie oder Einsatz mehrerer Skripte.</summary>
     /// <param name="category">Leer = ändern lassen, „none“ = ohne Kategorie.</param>
-    public async Task<IActionResult> OnPostArrangeAsync(string? ids, string? category, bool? checks, bool? jobs, CancellationToken ct)
+    public async Task<IActionResult> OnPostArrangeAsync(string? ids, string? category, bool? checks, bool? jobs, bool? workflows, CancellationToken ct)
     {
         if (!await MayAsync(Permissions.LibraryEdit, ct)) return Denied(Permissions.LibraryEdit);
         var to = Guid.TryParse(category, out var id) ? id : (Guid?)null;
         if (to is null && category is { Length: > 0 } and not "none") return Answer(false, "Die Kategorie gibt es nicht mehr.");
-        var count = await library.ArrangeAsync(Ids(ids), !string.IsNullOrEmpty(category), to, checks, jobs, ct);
+        var count = await library.ArrangeAsync(Ids(ids), !string.IsNullOrEmpty(category), to, checks, jobs, ct, workflows);
         return count == 0 ? Answer(false, ScriptLibrary.Missing) : Answer(true, "Gespeichert.");
     }
 
@@ -249,7 +250,7 @@ public sealed partial class IndexModel(BastionDbContext db, UserAccess userAcces
             list.Add(new
             {
                 file = name, read.Name, description = Say(read.Description), definition = ScriptLibrary.Strip(read.Definition), sure = read.Sure, how, first = how == "Erste Zeile" ? Say(first.Length > 60 ? first[..60] : first) : null, identity = read.Meta?.Key,
-                checks = read.Meta?.Checks, jobs = read.Meta?.Jobs, category = read.Meta is { } m ? categories.Find(c => c.Name.Equals(m.Category, StringComparison.OrdinalIgnoreCase))?.Id : null, known = same?.Id, knownName = same is null ? null : Say(same.Name),
+                checks = read.Meta?.Checks, jobs = read.Meta?.Jobs, workflows = read.Meta?.Workflows ?? read.Meta?.Jobs, category = read.Meta is { } m ? categories.Find(c => c.Name.Equals(m.Category, StringComparison.OrdinalIgnoreCase))?.Id : null, known = same?.Id, knownName = same is null ? null : Say(same.Name),
             });
         }
         return new JsonResult(new { ok = true, files = list });

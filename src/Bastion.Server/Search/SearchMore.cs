@@ -135,6 +135,16 @@ internal static class SearchMore
             .Select(t => new Hit("token", t.Note.Length > 0 ? t.Note : "Ohne Bezeichnung", Sub([t.Customer, t.Site]), "/install-tokens", Badges: t.ExpiresUtc < now ? [new("ABGELAUFEN", "off")] : null)).ToList();
     }
 
+    /// <summary>Unterhaltungen mit der KI: die eigenen und die öffentlichen, nie fremde private und nichts aus dem Papierkorb.</summary>
+    public static async Task<List<Hit>> TalksAsync(Request s, CancellationToken ct)
+    {
+        if (s.Words.Count == 0 || s.Services.GetRequiredService<UserAccess>().UserId is not { } me || !s.Services.GetRequiredService<Ai.AiStore>().Ready) return [];
+        var found = await Ai.AiEndpoints.Find(s.Db, s.Db.AiChats.AsNoTracking().Where(c => c.DeletedUtc == null && (c.UserId == me || c.Public)), s.Likes)
+            .OrderByDescending(c => c.ActiveUtc).Take(s.Single ? s.Take : 4).Select(c => new { c.Id, c.Title, c.UserId, c.Public, Owner = s.Db.Users.Where(u => u.Id == c.UserId).Select(u => u.DisplayName != "" ? u.DisplayName : u.Username).FirstOrDefault() }).ToListAsync(ct);
+        var places = await Ai.AiEndpoints.PlacesAsync(s.Db, [.. found.Select(c => c.Id)], s.Words, ct);
+        return [.. found.Select(c => new Hit("talk", c.Title, places.TryGetValue(c.Id, out var p) ? p.Text : c.UserId == me ? null : c.Owner, $"/assistant#{c.Id}" + (p.Message > 0 ? $":{p.Message}" : ""), Badges: c.Public ? [new("Öffentlich", "info")] : null))];
+    }
+
     public static async Task<List<Hit>> FeedAsync(Request s, CancellationToken ct)
     {
         var entries = s.Db.AuditLog.AsNoTracking().OrderByDescending(a => a.Id).Take(FeedRows);

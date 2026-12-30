@@ -70,6 +70,7 @@
                 ? shown.map((i, n) => `<button type="button" class="asg-picker-opt ${selected.has(i.id) ? 'on' : ''} ${n === active ? 'active' : ''}" data-id="${esc(i.id)}" role="option">
                     <span class="asg-dd-check">${selected.has(i.id) ? ico(Icons.check) : ''}</span>${esc(i.name)}${i.sub ? ` <span class="muted fine">${esc(i.sub)}</span>` : ''}</button>`).join('') + (all.length > shown.length ? `<p class="muted fine">${all.length - shown.length} weitere, bitte tippen.</p>` : '')
                 : `<p class="muted fine">${opts.free && !t ? 'Eintippen und mit Enter übernehmen.' : 'Nichts gefunden.'}</p>`;
+            window.bastionFloat(menu, field);
         }
         const open = () => { box._open = true; menu.hidden = false; fill(); };
         if (box._open) fill();

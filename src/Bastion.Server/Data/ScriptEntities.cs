@@ -26,6 +26,8 @@ public sealed class ScriptEntity
     /// <summary>Einsatz „Monitoring“ und „Job“.</summary>
     public bool ForChecks { get; set; }
     public bool ForJobs { get; set; }
+    /// <summary>Einsatz „Workflow“ (ab 0.113.0), vorher zählte dort „Job“.</summary>
+    public bool ForWorkflows { get; set; }
 
     /// <summary>Woher es stammt, null = selbst geschrieben oder die Quelle gibt es nicht mehr.</summary>
     public Guid? SourceId { get; set; }
@@ -108,7 +110,7 @@ public sealed class ScriptSourceEntity
 /// <summary>Ein Lauf eines Skripts auf einem Gerät: von Hand, als Test, als Check oder zur Selbstheilung. Läufe eines Jobs stehen bei <see cref="JobRunEntity"/>.</summary>
 public sealed class ScriptRunEntity
 {
-    public const string ByHand = "manual", ByTest = "test", ByCheck = "check", ByHeal = "heal", ByCondition = "condition";
+    public const string ByHand = "manual", ByTest = "test", ByCheck = "check", ByHeal = "heal", ByCondition = "condition", ByBaseline = "baseline";
 
     /// <summary>Zugleich die Auftragsnummer am Gerät.</summary>
     public Guid Id { get; set; }
@@ -117,6 +119,8 @@ public sealed class ScriptRunEntity
     /// <summary>Welche Fassung lief, bleibt auch ohne das Skript stehen.</summary>
     public int Number { get; set; }
     public Guid AgentId { get; set; }
+    /// <summary>Baustein von Bastion statt eines Skripts aus der Bibliothek (ab 0.113.0).</summary>
+    public string? Block { get; set; }
     public string Name { get; set; } = "";
     public string Occasion { get; set; } = ByHand;
     public string Actor { get; set; } = "";

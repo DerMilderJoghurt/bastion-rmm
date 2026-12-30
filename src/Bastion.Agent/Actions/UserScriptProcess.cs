@@ -22,7 +22,7 @@ internal sealed class UserScriptProcess : IDisposable
     public StreamReader Errors { get; }
 
     private UserScriptProcess(Process process, Stream output, Stream errors)
-        => (Process, Output, Errors) = (process, new(output, Encoding.UTF8), new(errors, Encoding.UTF8));
+        => (Process, Output, Errors) = (process, new(output, ConsoleText.Encoding), new(errors, ConsoleText.Encoding));
 
     /// <param name="file">Nur bei der Eingabeaufforderung: Diese Datei muss der Benutzer lesen dürfen.</param>
     public static UserScriptProcess Start(ProcessStartInfo command, uint session, string? file)

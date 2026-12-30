@@ -9,13 +9,13 @@ namespace Bastion.Server.Users;
 /// <summary>Warum eine Anmeldung endet.</summary>
 public static class SignOutReasons
 {
-    public const string Manual = "manual", Idle = "idle", Close = "close", Lock = "lock", Revoked = "revoked", Changed = "changed", Blocked = "blocked";
+    public const string Manual = "manual", Idle = "idle", Close = "close", Lock = "lock", Revoked = "revoked", Changed = "changed", Blocked = "blocked", Renew = "renew";
 
     /// <summary>Für den Activity Feed.</summary>
     public static string Feed(string reason, SignOutRule rule) => reason switch
     {
         Idle => $"{rule.TimeText} ohne Eingabe", Close => "Bastion war in keinem Tab mehr geöffnet", Lock => "PC wurde gesperrt",
-        Blocked => "Adresse nicht mehr erlaubt", Changed => "Passwort, Zwei-Faktor-Anmeldung oder Konto geändert", _ => "",
+        Blocked => "Adresse nicht mehr erlaubt", Changed => "Passwort, Zwei-Faktor-Anmeldung oder Konto geändert", Renew => "Zeit für Single Sign-on abgelaufen", _ => "",
     };
 
     /// <summary>Für die Anmeldeseite; null = nichts dazu sagen.</summary>
@@ -25,6 +25,9 @@ public static class SignOutReasons
         Close => "Bastion war in keinem Tab mehr geöffnet, deshalb bist du abgemeldet.",
         Lock => "Dein PC wurde gesperrt, deshalb hat Bastion dich abgemeldet.",
         Revoked => "Diese Anmeldung wurde beendet.",
+        Renew => "Deine Zeit ist abgelaufen. Bitte melde dich beim Anbieter neu an.",
+        "sso" => "Diese Anmeldung ist abgelaufen oder wurde in einem anderen Browser begonnen. Bitte fang noch einmal an.",
+        "reset" => "Dein neues Kennwort gilt. Melde dich jetzt damit an.",
         "restored" => "Die Sicherung ist eingespielt. Melde dich mit einem Benutzer und dem Kennwort aus der Sicherung an.",
         "updated" => "Bastion ist wieder da. Ob das Update geklappt hat, steht nach dem Anmelden unter Wartung.",
         "restarted" => "Bastion ist neu gestartet. Bitte melde dich wieder an.",
@@ -32,6 +35,11 @@ public static class SignOutReasons
         _ => null,
     };
 }
+
+/// <summary>Angemeldet über einen Anbieter (ab 0.113.0).</summary>
+/// <param name="TrustTwoFactor">Er hat den zweiten Faktor schon geprüft.</param>
+/// <param name="Hours">Danach muss man sich dort neu anmelden, 0 = nie.</param>
+public sealed record ExternalLogin(Guid Provider, bool TrustTwoFactor, int Hours);
 
 /// <summary>Ein angemeldeter Browser. Mehrere Tabs und Fenster gehören zur selben Anmeldung.</summary>
 public sealed class LoginSession(Guid id, Guid userId, string userName, DateTimeOffset now)
@@ -46,6 +54,8 @@ public sealed class LoginSession(Guid id, Guid userId, string userName, DateTime
     public DateTimeOffset LastSeenUtc { get; internal set; } = now;
     public string? Ended { get; internal set; }
     public DateTimeOffset EndedUtc { get; internal set; }
+
+    public ExternalLogin? External { get; internal set; }
 
     /// <summary>Laufende Anfragen, die eine Datei hochladen.</summary>
     internal int Uploads;
@@ -67,18 +77,19 @@ public sealed class LoginSessions(SignOutSettings settings, RemoteSessionStore r
     public static readonly TimeSpan CloseAfter = TimeSpan.FromMinutes(2);
     /// <summary>Der Browser hat sich nicht verabschiedet: Absturz, Standby, Netz weg oder ein schlafen gelegter Tab.</summary>
     public static readonly TimeSpan SilentAfter = TimeSpan.FromMinutes(30);
+    internal static readonly TimeSpan BusyGrace = TimeSpan.FromHours(2);
     private const int MaxTabs = 200;
 
     private readonly ConcurrentDictionary<Guid, LoginSession> _sessions = new();
 
     public SignOutRule RuleOf(LoginSession session) => settings.Current.With(session.Own);
 
-    public LoginSession Start(Guid? existing, UserEntity user, string ip, string browser)
+    public LoginSession Start(Guid? existing, UserEntity user, string ip, string browser, ExternalLogin? external = null)
     {
         var now = time.GetUtcNow();
         // Nach einem geänderten Passwort bleibt derselbe Browser dieselbe Anmeldung.
-        if (existing is not { } id || !_sessions.TryGetValue(id, out var session) || session.UserId != user.Id || session.Ended is not null)
-            _sessions[(session = new(Guid.NewGuid(), user.Id, user.Username, now)).Id] = session;
+        if (external is not null || existing is not { } id || !_sessions.TryGetValue(id, out var session) || session.UserId != user.Id || session.Ended is not null)
+            _sessions[(session = new(Guid.NewGuid(), user.Id, user.Username, now) { External = external }).Id] = session;
         lock (session)
         {
             (session.Stamp, session.Own) = (user.SecurityStamp, SignOutRule.Parse(user.SignOutJson));
@@ -125,6 +136,8 @@ public sealed class LoginSessions(SignOutSettings settings, RemoteSessionStore r
         var (now, rule) = (time.GetUtcNow(), RuleOf(session));
         lock (session)
         {
+            // Eine laufende Fernwartung bekommt noch etwas Zeit, aber nicht beliebig viel.
+            if (session.External is { Hours: > 0 } external && now - session.CreatedUtc - TimeSpan.FromHours(external.Hours) is var over && over >= (Busy(session, now) ? BusyGrace : TimeSpan.Zero)) return SignOutReasons.Renew;
             if (Busy(session, now)) { session.LastInputUtc = now; return null; }
             if (!rule.Unlimited && now - session.LastInputUtc >= TimeSpan.FromMinutes(rule.Minutes)) return SignOutReasons.Idle;
             if (!rule.Close) return null;

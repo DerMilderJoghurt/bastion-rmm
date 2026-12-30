@@ -12,7 +12,7 @@ namespace Bastion.Server.Pages;
 /// <summary>Zweiter Schritt der Anmeldung: Code aus der Authenticator-App, Passkey oder Wiederherstellungscode.</summary>
 [AllowAnonymous]
 [EnableRateLimiting(RateLimits.Login)]
-public sealed class LoginTwoFactorModel(BastionDbContext db, UserService users, WebAuthn webAuthn, LoginLog log, Demo.DemoMode demo) : PageModel
+public sealed class LoginTwoFactorModel(BastionDbContext db, UserService users, WebAuthn webAuthn, LoginLog log, Demo.DemoMode demo, SignIn.ExternalSignIn external, SignIn.SignInWays ways) : PageModel
 {
     public bool HasTotp { get; private set; }
     public bool HasPasskey { get; private set; }
@@ -97,10 +97,14 @@ public sealed class LoginTwoFactorModel(BastionDbContext db, UserService users, 
 
     private async Task<IActionResult> CompleteAsync(UserEntity user, string? returnUrl, string method, string action, CancellationToken ct)
     {
-        await users.SignInAsync(HttpContext, user, ct);
+        if (_provider is { } provider) await external.CompleteAsync(HttpContext, user, provider, ct);
+        else await users.SignInAsync(HttpContext, user, ct);
         await log.WriteAsync(user.Id, user.Username, action, user, method);
         return LocalRedirect(LoginModel.Target(Url, returnUrl));
     }
+
+    /// <summary>Der erste Schritt lief über diesen Anbieter.</summary>
+    private Guid? _provider;
 
     private void Fill(UserEntity user, string? returnUrl)
     {
@@ -117,6 +121,9 @@ public sealed class LoginTwoFactorModel(BastionDbContext db, UserService users, 
         var id = UserAccess.GetUserId(result.Principal);
         if (!result.Succeeded || id is null) return null;
         var user = await db.Users.Include(u => u.Passkeys).FirstOrDefaultAsync(u => u.Id == id, ct);
+        _provider = Guid.TryParse(result.Principal?.FindFirst(Bastion.Server.SignIn.ExternalSignIn.ProviderClaim)?.Value, out var provider) ? provider : null;
+        // Seit dem ersten Schritt kann jemand den Anbieter abgeschaltet oder die Anmeldung mit Kennwort gesperrt haben.
+        if (user is not null && (_provider is { } p ? !await db.LoginProviders.AnyAsync(x => x.Id == p && x.Enabled, ct) : !ways.Local(user) && !demo.Enabled)) return null;
         return user is null || user.Disabled || !UserService.HasTwoFactor(user) ? null : user;
     }
 }

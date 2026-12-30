@@ -25,6 +25,14 @@ public sealed record PackageSource(string Key, string Label, string Platform, IR
     /// <summary>Eigene Pakete: Die Dateien liegen in Bastion, einen Katalog dazu gibt es nicht.</summary>
     public bool Own => Key == OwnPackaging.Manager;
     public bool Windows => Platform == "windows";
+    /// <summary>Alle Pakete der Systemquellen von Linux stehen im Katalog, den die Geräte schicken.</summary>
+    public bool FromDevices => Key is "apt" or "dnf";
+    /// <summary>Diese Verwalter liefern immer die neueste Version, eine ältere lässt sich nicht wählen.</summary>
+    public bool Latest => Key is "brew" or "flatpak" or "snap";
+    /// <summary>Ohne Katalog geht jede Suche über ein Gerät.</summary>
+    public bool Slow => !Own && !CatalogPlan.Has(Key);
+    /// <summary>Was am Gerät fehlt, wenn es diese Quelle dort nicht gibt.</summary>
+    public string Tool => Key == "flatpak" ? "Flatpak" : Label;
     /// <summary>Name in der Mitte eines Worts, zum Beispiel „WinGet-Pakete“.</summary>
     public string Many => Own ? Label : Label + "-Pakete";
 }
@@ -60,12 +68,19 @@ public static partial class PackageRules
         new("brew", "Homebrew", "macos", ["cask", "brew"]),
         new("apt", "APT", "linux", ["apt"]),
         new("dnf", "DNF", "linux", ["dnf"]),
+        new("flatpak", "Flathub", "linux", ["flatpak"]),
+        new("snap", "Snap", "linux", ["snap"]),
         new(OwnPackaging.Manager, "Eigene Pakete", "windows", [OwnPackaging.Manager]),
     ];
 
     /// <summary>Alle Quellen, dazu die Paketverwaltungen aus Erweiterungen, solange sie eingeschaltet sind.</summary>
     public static IReadOnlyList<PackageSource> Sources(Updates.ExtensionCatalog extensions)
         => [Own[0], .. extensions.Sources.Where(s => !Own.Any(o => o.Key == s.Id)).Select(s => new PackageSource(s.Id, s.Name, "windows", [s.Id])), .. Own.Skip(1)];
+
+    /// <summary>Alle Quellen für eine Auswahl mit Reitern, siehe package-pick.js.</summary>
+    /// <remarks>slow: Ohne Katalog geht jede Suche über ein Gerät.</remarks>
+    public static IEnumerable<object> Shown(Updates.ExtensionCatalog extensions) => Sources(extensions).Select(s => new { s.Key, s.Label, s.Platform, s.Managers, s.Own, s.AsUser, s.Slow, Set = false })
+            .Append(new { SoftwareSets.Key, Label = "Softwarepakete", Platform = "", Managers = (IReadOnlyList<string>)[SoftwareSets.Key], Own = false, AsUser = false, Slow = false, Set = true });
 
     public static PackageSource? Find(Updates.ExtensionCatalog extensions, string? key) => Sources(extensions).FirstOrDefault(s => s.Key == key);
     /// <summary>Quelle zur Kennung eines Pakets.</summary>
@@ -97,7 +112,17 @@ public static partial class PackageRules
     public static bool ValidId(string? id) => id?.Split(':', 2) is [{ Length: > 0 and <= 32 }, var name] && PackageName().IsMatch(name);
     public static bool ValidVersion(string? version) => version is not null && VersionText().IsMatch(version);
 
+    /// <summary>Alle Programme einer Konfiguration, auch die aus ihren Softwarepaketen. Ein einzeln eingetragenes Programm geht vor, dort stehen Version und Parameter.</summary>
     public static List<ConfigPackage> Packages(PackageConfigEntity c)
+    {
+        var own = Lines(c).Where(p => !SoftwareSets.Is(p.Id)).ToList();
+        if (c.FromSets.Count == 0) return own;
+        var known = own.Select(p => p.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return [.. own, .. c.FromSets.Where(p => known.Add(p.Id))];
+    }
+
+    /// <summary>Was in der Konfiguration selbst steht: einzelne Programme und Softwarepakete („set:…“).</summary>
+    public static List<ConfigPackage> Lines(PackageConfigEntity c)
     {
         try { return JsonSerializer.Deserialize<List<ConfigPackage>>(c.PackagesJson, JsonSerializerOptions.Web) ?? []; }
         catch (JsonException) { return []; }
@@ -132,15 +157,20 @@ public static partial class PackageRules
         if (!Kinds.Any(k => k.Key == c.What)) return "Diese Einstellung gibt es nicht.";
         if (c.What == All && source.Own) return "Eigene Pakete bitte einzeln auswählen.";
         if (c.What == All && c.Kiosk) return "Für den Kiosk bitte einzelne Pakete auswählen.";
-        var packages = Packages(c);
+        var packages = Lines(c);
         if (c.What != All && packages.Count == 0) return "Bitte mindestens ein Paket hinzufügen.";
         if (packages.Count > MaxPackages) return $"Eine Konfiguration fasst höchstens {MaxPackages} Pakete.";
         foreach (var p in packages)
         {
+            if (SoftwareSets.Is(p.Id))
+            {
+                if (p.Version is null && p.Parameters is null && p.InstalledAs is null && p.Name.Length <= 300) continue;
+                return "Version und Parameter gehören zu einem einzelnen Programm, nicht zu einem Softwarepaket.";
+            }
             if (!ValidId(p.Id) || !source.Has(p.Id)) return $"„{p.Name}“ ist kein Paket dieser Quelle.";
             if (p.Name.Length > 300) return "Der Name eines Pakets ist zu lang.";
             if (p.Version is not null && !ValidVersion(p.Version)) return $"Bei „{p.Name}“ ist die Version ungültig.";
-            if (p.Version is not null && source.Key == "brew") return "Homebrew kennt nur die neueste Version.";
+            if (p.Version is not null && source.Latest) return OnlyLatest(source);
             if (ParameterProblem(p.Parameters, source) is { } problem) return $"{p.Name}: {problem}";
             if (p.InstalledAs is { } name && (name.Length > MaxInstalledAs || name.Trim('*', ' ').Length < 3)) return $"Bei „{p.Name}“ braucht „Installiert als“ mindestens drei Zeichen.";
         }
@@ -151,6 +181,11 @@ public static partial class PackageRules
         if (c.Schedule == Timetable.None && !c.AtBoot) return "Ohne Zeitplan bitte „Beim Systemstart durchführen“ einschalten.";
         return c.Schedule == Timetable.Now ? "Diesen Zeitplan gibt es nicht." : Timetable.Problem(c, MaxTimes, 0);
     }
+
+    public static string OnlyLatest(PackageSource source) => $"{source.Label} kennt nur die neueste Version.";
+
+    /// <summary>Snap und Flatpak nehmen weitere Parameter nur beim Installieren an.</summary>
+    public static string? ParametersFor(string id, string? action, string? parameters) => action != Install && (id.StartsWith("snap:", StringComparison.Ordinal) || id.StartsWith("flatpak:", StringComparison.Ordinal)) ? null : parameters;
 
     /// <summary>Zeichen, mit denen sich an winget vorbei etwas anderes starten ließe, nimmt der Agent nicht an.</summary>
     public static string? ParameterProblem(string? parameters, PackageSource source)
@@ -168,6 +203,8 @@ public static partial class PackageRules
     {
         ["apt"] = ["--no-install-recommends", "--install-recommends", "--install-suggests", "--allow-downgrades", "--allow-change-held-packages", "--reinstall", "--fix-missing", "-t=", "--target-release="],
         ["dnf"] = ["--best", "--nobest", "--allowerasing", "--skip-broken", "--refresh", "--enablerepo=", "--disablerepo=", "--exclude=", "--setopt=install_weak_deps=False", "--setopt=install_weak_deps=True"],
+        ["flatpak"] = ["--from="],
+        ["snap"] = ["--classic"],
     };
     public const int MaxTags = 20;
 
@@ -178,13 +215,14 @@ public static partial class PackageRules
     public static IReadOnlyList<string> Extras(PackageConfigEntity c) => [.. new[]
     {
         c.Auto && c.AtBoot && c.Schedule != Timetable.None ? "Auch beim Systemstart" : null, c.Auto && c.Schedule is Timetable.Timed or Timetable.Once && c.Missed != Timetable.Skip ? "Holt Verpasstes nach" : null, c.Auto && c.Kiosk ? "Auch im Kiosk" : null,
-        c.What == All ? "Alle Pakete" : Packages(c).Count is var n && n == 1 ? "1 Paket" : $"{n} Pakete", c.What == Update ? "Nur Updates" : null,
+        c.What == All ? "Alle Pakete" : Lines(c).Count(p => !SoftwareSets.Is(p.Id)) is var n && n == 1 ? "1 Paket" : n > 0 || Lines(c).Count == 0 ? $"{n} Pakete" : null,
+        c.What == All ? null : Lines(c).Count(p => SoftwareSets.Is(p.Id)) is var sets && sets == 1 ? "1 Softwarepaket" : sets > 0 ? $"{sets} Softwarepakete" : null, c.What == Update ? "Nur Updates" : null,
     }.OfType<string>()];
 
     /// <summary>Für das Protokoll, ohne die Werte der Parameter.</summary>
     public static string Details(PackageConfigEntity c)
     {
-        var packages = Packages(c);
+        var packages = Lines(c);
         return $"{Label(Kinds, c.What)}, {Text(c)}{(c.Auto && c.AtBoot ? ", auch beim Systemstart" : "")}{(c.Kiosk ? c.KioskRemove ? ", im Kiosk mit Deinstallieren" : ", im Kiosk" : "")}, läuft als {(c.RunAs == User ? "angemeldeter Benutzer" : "System")}"
             + (c.What == All ? "" : ": " + string.Join(", ", packages.Take(10).Select(p => p.Name + (p.Version is null ? "" : $" {p.Version}") + (p.Parameters is null ? "" : " mit Parametern"))) + (packages.Count > 10 ? $" und {packages.Count - 10} weitere" : ""));
     }
@@ -276,7 +314,7 @@ public sealed class PackageStand
         Dictionary<string, InstalledPackage> packages = new(StringComparer.OrdinalIgnoreCase);
         // Unter Linux und auf dem Mac nennt der Agent in den Updates nur, was ein Update hat. Alles übrige steht in der Software-Liste.
         foreach (var s in software ?? [])
-            if (s.Id.Split('|', 2) is [var kind, var name] && kind switch { "dpkg" => "apt", "rpm" => "dnf", "brew" => "brew", "cask" => "cask", _ => null } is { } manager)
+            if (s.Id.Split('|', 2) is [var kind, var name] && kind switch { "dpkg" => "apt", "rpm" => "dnf", "brew" or "cask" or "flatpak" or "snap" => kind, _ => null } is { } manager)
                 packages[$"{manager}:{name}"] = new($"{manager}:{name}", s.Name, s.Version ?? "", null);
         var names = (software ?? []).ToLookup(s => s.Name, StringComparer.OrdinalIgnoreCase);
         foreach (var a in state?.Apps ?? [])

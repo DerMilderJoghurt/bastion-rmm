@@ -56,7 +56,7 @@ else
     </section>
     @if (Model.Rows.Count >= LoginLog.MaxRows) { <p class="muted fine">Hier stehen die neuesten @Numbers.Here(LoginLog.MaxRows) Einträge. Ältere findest du im <a data-link-need="@Bastion.Server.Users.Permissions.AuditView" href="/audit">Activity Feed</a>.</p> }
 }
-<p class="muted fine">Unbestätigte Fehlversuche zeigt die Zahl neben „Einstellungen“ in der Seitenleiste. Wie lange Einträge bleiben, stellst du unter <a data-link-need="@Bastion.Server.Users.Permissions.SettingsDataView" href="/settings/data">Daten &amp; Aufbewahrung</a> ein.</p>
+<p class="muted fine">Unbestätigte Fehlversuche zeigt die Zahl neben „Einstellungen“ in der Seitenleiste. Wie lange Einträge bleiben, steht unter <a data-link-need="@Bastion.Server.Users.Permissions.SettingsDataView" href="/settings/data">Daten &amp; Aufbewahrung</a>.</p>
 @if (Model.CanBlock)
 {
     <dialog class="modal" data-block-dialog aria-labelledby="block-title">

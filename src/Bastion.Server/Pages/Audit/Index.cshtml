@@ -18,6 +18,7 @@
         <p class="summary">Alles, was Benutzer, Agents und der Server in den letzten 12 Monaten getan haben.</p>
     </div>
     <div class="head-actions">
+        <button type="button" class="button ghost audit-chain" data-audit-chain data-tip="Ob jemand den Activity Feed außerhalb von Bastion verändert hat">@Html.Raw(Ico("M12 3l7 3v5.5c0 4.4-2.9 7.7-7 9.5-4.1-1.8-7-5.1-7-9.5V6z M9 12l2.2 2.2L15.2 10")) <span></span></button>
         <button type="button" class="button ghost" data-audit-reset>@Html.Raw(Ico("M3 5h18l-7 8v6l-4 2v-8zM16 3l5 5M21 3l-5 5")) Filter zurücksetzen</button>
         <details class="menu" data-audit-views>
             <summary class="button secondary">@Html.Raw(Ico("M6 3h12v18l-6-4-6 4z")) <span data-views-name>Vorlagen</span> <svg class="caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></summary>
@@ -147,8 +148,26 @@
     </div>
     <partial name="_AuditFoot" model="Model" />
 </section>
+<dialog class="modal" data-audit-chain-dialog aria-labelledby="audit-chain-title" data-no-dirty>
+    <div class="modal-body">
+        <div class="modal-head">
+            <h2 id="audit-chain-title">Schutz vor Veränderungen</h2>
+            <button type="button" class="icon-button" data-close aria-label="Schließen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+        </div>
+        <p data-chain-state></p>
+        <p class="muted">Jeder Eintrag bekommt eine Prüfsumme, in der auch die des vorigen steckt. Ändert oder löscht jemand Einträge direkt in der Datenbank, passt die Kette nicht mehr. Bastion prüft das alle 6 Stunden. Was die Aufbewahrung löscht, ist keine Veränderung.</p>
+        <p class="muted" data-chain-since></p>
+        <ul class="audit-chain-list" data-chain-problems hidden></ul>
+        <div class="modal-actions">
+            <button type="button" class="button secondary" data-need="@Permissions.AuditVerify" data-chain-verify>Jetzt prüfen</button>
+            <button type="button" class="button danger" data-need="@Permissions.AuditAccept" data-chain-accept hidden>Abweichungen bestätigen</button>
+        </div>
+    </div>
+</dialog>
+<script type="application/json" id="audit-chain">@Html.Raw(Texts.Json(Model.ChainView))</script>
 <script type="application/json" id="audit-views">@Html.Raw(Texts.Json(Model.Views))</script>
 <script src="~/js/views.js" asp-append-version="true"></script>
 <script src="~/js/ai-command-run.js" asp-append-version="true"></script>
 <script src="~/js/audit-entry.js" asp-append-version="true"></script>
+<script src="~/js/audit-chain.js" asp-append-version="true"></script>
 <script src="~/js/audit.js" asp-append-version="true"></script>

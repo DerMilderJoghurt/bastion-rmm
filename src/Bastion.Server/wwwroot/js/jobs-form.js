@@ -1,6 +1,6 @@
 // Formular für einen Job (ab 0.100.0), auf der Seite „Jobs“ und als Fenster am Gerät.
 //   const f = bastionJobForm(job, auswahl, { device, change })   job = Angaben wie JobInput in C#, null = neu. auswahl = Antwort von „Choices“
-//   f.box = Element, f.read() = Angaben zum Speichern, f.valid() zeigt die erste falsche Eingabe, f.say(text) zeigt einen Fehler
+//   f.box = Element, f.read() = Angaben zum Speichern, f.valid() zeigt die erste falsche Eingabe, await f.sure() fragt bei Eingriffen nach, f.say(text) zeigt einen Fehler
 // device = { id, name }: Der Job läuft nur dort, Zuweisungen und Vorschau fehlen dann.
 (() => {
     'use strict';
@@ -170,6 +170,33 @@
         },
     };
 
+    Object.assign(Kinds, {
+        install(o, c, change) {
+            const pick = window.bastionPackagePick(c.packageSources, (o.programs ?? []).map(p => ({ ...p })), { many: true, source: o.source, change }), upgrade = check('Vorhandenes aktualisieren', o.upgrade, null, 'Ist ein Programm schon da, bringt der Job es auf die neueste Version. Ohne den Haken bleibt es, wie es ist.');
+            const who = select([['system', 'SYSTEM'], ['user', 'Angemeldeter Benutzer']], o.runAs ?? 'system'), whoField = field('Installieren als', who, 'Manche Programme gibt es nur für einzelne Benutzer. Dann muss jemand angemeldet sein.');
+            return {
+                box: group('Software installieren', pick.box, upgrade, whoField), missing: pick.problem, sync() { whoField.hidden = !pick.source()?.asUser; },
+                read: () => { const s = pick.source(); return { source: s?.key ?? o.source ?? 'winget', programs: pick.items(), upgrade: upgrade.input.checked, runAs: s?.asUser ? who.value : 'system' }; },
+            };
+        },
+        block(o, c, change) {
+            const b = c.blocks.find(x => x.key === o.block), part = window.bastionScripts.mask(b.ask, { sources: [], values: o.values ?? {}, change });
+            return {
+                box: group(b.label, el('p', 'muted fine', b.text), part.box, b.disturbs && el('div', 'notice warn-box', 'Diese Aktion greift spürbar ins Gerät ein. Probier sie erst an einem einzelnen Gerät aus.')),
+                missing: () => part.problem() ?? '', read: () => ({ block: b.key, values: part.read() }),
+            };
+        },
+    });
+    /** Kurz gesagt, was jede Art tut, für die Kacheln „Was soll passieren?“. */
+    const About = {
+        script: ['Programme und Befehle', 'Ein eigenes oder übernommenes Skript, mit Eingaben.'], cmd: ['Programme und Befehle', 'Ein paar Zeilen für die Eingabeaufforderung von Windows.'], install: ['Programme und Befehle', 'Aus jeder eingerichteten Paketquelle oder als eigenes Paket.'], uninstall: ['Programme und Befehle', 'Ohne Fenster auf dem Gerät.'],
+        power: ['Gerät', 'Mit Vorwarnung oder Rückfrage beim Benutzer.'], service: ['Gerät', 'Dienste starten, beenden oder neu starten.'], wol: ['Gerät', 'Weckt Geräte über das Netzwerk.'], notice: ['Gerät', 'Zeigt eine Nachricht, auf Wunsch mit Antwort.'], maintenance: ['Gerät', 'Hält Alarme oder Checks für eine Weile an.'], scan: ['Gerät', 'Sucht nach bekannten Schwachstellen.'],
+    };
+    const tilesOf = c => [
+        ...c.kinds.filter(k => k.key !== 'block').map(k => ({ key: k.key, label: k.label, text: About[k.key]?.[1] ?? '', group: About[k.key]?.[0] ?? 'Gerät', icon: J.KindIcons[k.key], disturbs: k.key === 'power' || k.key === 'uninstall', allowed: k.allowed, needs: k.needs })),
+        ...c.blocks.map(b => ({ ...b, key: `block:${b.key}` })),
+    ];
+
     // ---------- Zeitplan ----------
     function plan(p, c, device, touched) {
         const kind = radios([['timed', 'Feste Uhrzeiten', 'Eine oder mehrere Uhrzeiten, täglich bis jährlich.'], ['every', 'In festem Abstand', 'Jede Stunde, alle paar Stunden oder ein eigener Abstand.'], ['once', 'Einmalig', 'Zu einem einzigen Termin.'], ...device ? [] : [['device', 'Einmal je Gerät', 'Auch auf Geräten, die später dazukommen.']], ['none', 'Kein Zeitplan', 'Nur von Hand oder beim Systemstart.']], p.schedule);
@@ -238,15 +265,26 @@
         };
     }
 
+    /** „Trifft 14 Geräte, 2 davon Server.“ */
+    const hitsText = r => { const n = r.devices.length, all = bastionSay(n === 1 ? 'Trifft 1 Gerät' : `Trifft ${n} Geräte`); return `${all}${r.servers ? `, ${bastionSay(r.servers === 1 ? '1 davon Server' : `${r.servers} davon Server`)}` : ''}.`; };
+
     // ---------- Das ganze Formular ----------
     window.bastionJobForm = (job, c, { device, change } = {}) => {
-        const v = job ?? { enabled: true, name: '', description: '', kind: c.kinds.find(k => k.allowed)?.key, options: {}, assignments: [], devices: device ? [device.id] : [], plan: { schedule: device ? 'once' : 'timed', repeat: 'weekly', days: 64 }, alarm: c.defaults.alarm, retry: 0 };
+        const v = job ?? { enabled: true, name: '', description: '', kind: null, options: {}, assignments: [], devices: device ? [device.id] : [], plan: { schedule: device ? 'once' : 'timed', repeat: 'weekly', days: 64 }, alarm: c.defaults.alarm, warnAlarm: c.defaults.warnAlarm, retry: 0 };
         const on = J.swatch(v.enabled, () => true, 'Job aktiv'), name = input(v.name, { max: 100 }), about = input(v.description, { max: 1000 });
         name.required = true; name.translate = about.translate = false;
-        const kind = select(c.kinds.map(k => [k.key, k.label]), v.kind);
-        for (const o of kind.options) { const k = c.kinds.find(x => x.key === o.value); if (!k.allowed) { o.disabled = true; o.text = `${bastionSay(k.label)} (${bastionSay('dafür fehlt das Recht')})`; } }
-        const parts = new Map(), slot = el('div', 'jb-slot'), error = J.errorLine();
-        const part = () => { const k = kind.value; if (!parts.has(k)) parts.set(k, Kinds[k](k === v.kind ? v.options ?? {} : {}, c, touched, device)); return parts.get(k); };
+        // ---- Was passieren soll: „power“ oder „block:files“ ----
+        const all = tilesOf(c), first = v.kind === 'block' ? `block:${v.options?.block}` : v.kind, kind = { key: first ?? '', get value() { return this.key.split(':')[0]; } };
+        const parts = new Map(), slot = el('div', 'jb-slot'), error = J.errorLine(), what = el('div', 'jb-what');
+        const part = () => {
+            if (!parts.has(kind.key)) parts.set(kind.key, Kinds[kind.value](kind.key === first ? v.options ?? {} : { block: kind.key.split(':')[1] }, c, touched, device));
+            return parts.get(kind.key);
+        };
+        function drawWhat(choose) {
+            const t = all.find(x => x.key === kind.key);
+            if (choose || !t) { what.replaceChildren(el('h3', null, 'Was soll passieren?'), window.bastionBlocks.tiles(all, kind.key, key => { kind.key = key; drawWhat(false); touched(); if (!name.value.trim()) name.focus({ preventScroll: true }); })); return; }
+            what.replaceChildren(el('div', 'bs-what', el('span', 'bk-icon', icon(t.icon)), el('span', null, el('strong', null, t.label), el('small', 'muted', t.text)), J.action(Icons.pen, 'Ändern', 'secondary small', () => drawWhat(true))));
+        }
 
         // ---- Wo er läuft ----
         const rules = [...v.assignments ?? []], devices = [...v.devices ?? []], rows = el('div', 'pm-assignments'), add = select([]), byId = new Map(c.devices.map(d => [d.id, d]));
@@ -280,7 +318,7 @@
             if (mine !== asked) return;
             const n = time.next;
             if (!r.ok) { n.hidden = true; info.textContent = r.message; return; }
-            found = r.devices; total.textContent = `${found.length} von ${r.total} Geräten`; total.className = 'badge ' + (found.length ? 'info' : 'warn');
+            found = r.devices; total.textContent = `${found.length} von ${r.total} Geräten`; if (r.servers) total.textContent = `${bastionSay(total.textContent)}, ${bastionSay(r.servers === 1 ? '1 davon Server' : `${r.servers} davon Server`)}`; total.translate = !r.servers; total.className = 'badge ' + (found.length ? 'info' : 'warn');
             info.hidden = !r.unfit; info.textContent = r.unfit ? `${r.unfit === 1 ? '1 weiteres Gerät passt zur Auswahl, dort geht diese Art nicht.' : `${r.unfit} weitere Geräte passen zur Auswahl, dort geht diese Art nicht.`} ${r.unfitText ?? ''}` : '';
             drawHits();
             const day = ms => J.when(ms, r.zone, { weekday: 'short' });
@@ -291,33 +329,60 @@
 
         // ---- Zeitplan und danach ----
         const time = plan({ ...v.plan, known: !!job, catchUp: job ? v.plan.catchUp : v.kind === 'power' ? 0 : c.defaults.catchUp }, c, device, touched);
-        const alarm = select([['none', 'Nein'], ['warn', 'Als Warnung'], ['bad', 'Als kritisch']], v.alarm), retry = duration('minutes', [[0, 'Nein'], [15, 'Nach 15 Minuten'], [60, 'Nach 1 Stunde']], v.retry ?? 0, 0, 1440);
-        const after = group('Bei einem Fehler', el('div', 'form-row', field('Alarm auslösen', alarm, 'Steht unter „Alarme“. Der nächste erfolgreiche Lauf schließt ihn.'), field('Noch einmal versuchen', retry.box)));
+        const alarm = select([['none', 'Nein'], ['warn', 'Als Warnung'], ['bad', 'Als kritisch']], v.alarm), warnAlarm = select([['none', 'Nein'], ['warn', 'Als Warnung'], ['bad', 'Als kritisch']], v.warnAlarm ?? 'warn'), retry = duration('minutes', [[0, 'Nein'], [15, 'Nach 15 Minuten'], [60, 'Nach 1 Stunde']], v.retry ?? 0, 0, 1440);
+        const after = group('Nach dem Lauf', el('div', 'form-row', field('Alarm bei einem Fehler', alarm, 'Steht unter „Alarme“. Der nächste erfolgreiche Lauf schließt ihn.'), field('Alarm bei einer Warnung', warnAlarm, 'Skripte und Befehle enden mit Exit-Code 0 = OK, 1 = Fehler, 2 = Warnung.')), field('Bei einem Fehler noch einmal versuchen', retry.box));
 
+        // ---- Wellen, Feiertage, Absichern ----
+        const w = v.waves ?? { devices: [], first: 5, percent: 10, pause: 60, stop: 20 }, testers = [...w.devices ?? []], tester = chips(testers, id => [byId.get(id)?.name ?? bastionSay('Gelöschtes Gerät'), byId.get(id)?.customer], touched);
+        const inWaves = check('In Wellen verteilen', !!v.inWaves, null, 'Erst wenige Geräte, dann ein Teil, dann der Rest. Geht zu viel schief, hält Bastion an.'), firstBy = segment([['count', 'Irgendwelche'], ['pick', 'Bestimmte Testgeräte']], testers.length ? 'pick' : 'count', 'Womit es beginnt');
+        const number = (value, min, max) => { const i = input(String(value), { type: 'number' }); Object.assign(i, { min, max, required: true }); return i; };
+        const firstN = number(w.first ?? 5, 1, 1000), percent = number(w.percent ?? 10, 0, 90), stopAt = number(w.stop ?? 20, 1, 100), pause = duration('minutes', [[0, 'Sofort'], [60, '1 Stunde'], [240, '4 Stunden'], [1440, '1 Tag'], [4320, '3 Tage'], [10080, '7 Tage']], w.pause ?? 60, 0, 43200);
+        const firstField = field('Geräte in der ersten Welle', firstN, 'Bastion nimmt zuerst Geräte, die gerade online sind.'), testField = block('Testgeräte', tester.box, el('div', 'jb-line', J.action(Icons.pc, 'Geräte wählen', 'secondary small', () => pickDevices(c.devices, testers, list => { testers.splice(0, testers.length, ...list); tester.draw(); touched(); }))));
+        const waveMore = el('div', 'pm-sub pm-stack', firstBy.box, firstField, testField, el('div', 'form-row', field('Zweite Welle in Prozent', percent, '0 = gleich der Rest.'), field('Pause zwischen den Wellen', pause.box)), field('Anhalten ab so viel Prozent Fehlern', stopAt));
+        const holidays = select(c.holidays.map(h => [h.key, h.label]), v.holidays ?? ''), secure = select(c.secures.map(s => [s.key, s.label]), v.secure ?? ''), noDays = el('p', 'fine muted');
+        noDays.append(el('span', null, 'Es sind noch keine Feiertage eingerichtet.'), ' ', window.bastionMay('settings.jobs.view') ? link('/settings/jobs', bastionSay('Feiertage einrichten')) : '');
+        const holidayField = field('Feiertage', holidays), secureField = field('Vorher absichern', secure, 'Geht das nicht, läuft der Job auf diesem Gerät nicht.'), careful = group('Vorsicht und Ausnahmen', !device && inWaves, !device && waveMore, el('div', 'form-row', holidayField, secureField), noDays);
+        const Unsafe = ['wol', 'notice', 'maintenance', 'scan'];
+
+        const rest = el('div', 'jb-rest', el('div', 'pm-active', on, el('span', null, el('strong', null, 'Job aktiv'), hint('Ausgeschaltet läuft er nicht nach Plan, von Hand geht es weiter.'))), el('div', 'form-row', field('Name', name), field('Beschreibung (optional)', about)), slot, where, where && prev, time.box, careful, after);
         const box = el('div', 'pm-body jb-form', device && el('div', 'notice info-box jb-only', el('span', null, 'Läuft nur auf diesem Gerät:'), ' ', raw('strong', null, device.name), '. ', el('span', null, 'Für mehrere Geräte leg den Job unter „Jobs“ an.')),
-            el('div', 'pm-active', on, el('span', null, el('strong', null, 'Job aktiv'), hint('Ausgeschaltet läuft er nicht nach Plan, von Hand geht es weiter.'))), el('div', 'form-row', field('Name', name), field('Beschreibung (optional)', about)), field('Art', kind), where, where && prev, slot, time.box, after, error);
-        function sync() { const p = part(); if (slot.firstChild !== p.box) slot.replaceChildren(p.box); p.sync?.(); time.sync(kind.value); }
+            what, rest, error);
+        function sync() {
+            rest.hidden = !kind.key;
+            if (!kind.key) return;
+            const p = part(); if (slot.firstChild !== p.box) slot.replaceChildren(p.box); p.sync?.(); time.sync(kind.value);
+            waveMore.hidden = !inWaves.input.checked; firstField.hidden = firstBy.value !== 'count'; testField.hidden = firstBy.value !== 'pick'; secureField.hidden = Unsafe.includes(kind.value); noDays.hidden = !holidays.value || c.hasHolidays;
+        }
         function read() {
-            return { job: job?.job ?? null, enabled: on.input.checked, name: name.value, description: about.value, kind: kind.value, options: part().read(), assignments: [...rules], devices: [...devices], plan: time.read(), alarm: alarm.value, retry: retry.value };
+            return { job: job?.job ?? null, enabled: on.input.checked, name: name.value, description: about.value, kind: kind.value || null, options: kind.key ? part().read() : {}, assignments: [...rules], devices: [...devices], plan: time.read(), alarm: alarm.value, warnAlarm: warnAlarm.value, retry: retry.value,
+                holidays: holidays.value, secure: secureField.hidden ? '' : secure.value, inWaves: !device && inWaves.input.checked, waves: !device && inWaves.input.checked ? { devices: firstBy.value === 'pick' ? [...testers] : [], first: Number(firstN.value), percent: Number(percent.value), pause: pause.value, stop: Number(stopAt.value) } : null };
         }
         let seen = '';
         function touched() {
             sync(); J.say(error, ''); change?.();
-            const { name: _, description: __, enabled: ___, alarm: ____, retry: _____, ...rest } = read(), now = JSON.stringify({ k: rest.kind, s: rest.options.source ?? rest.options.scriptId, a: rest.assignments, d: rest.devices, p: rest.plan });
-            if (now === seen) return;
+            const { name: _, description: __, enabled: ___, alarm: ____, warnAlarm: ______, retry: _____, ...rest } = read(), now = JSON.stringify({ k: rest.kind, s: rest.options.source ?? rest.options.scriptId ?? rest.options.block, w: rest.options.values?.was, a: rest.assignments, d: rest.devices, p: rest.plan, h: rest.holidays });
+            if (now === seen || !kind.key) return;
             seen = now; clearTimeout(timer); timer = setTimeout(preview, 400);
         }
-        drawRules(); sync(); drawHits();
+        drawWhat(false); drawRules(); sync(); drawHits();
         for (const n of ['input', 'change']) box.addEventListener(n, touched);
-        seen = ''; timer = setTimeout(preview, 0);
+        seen = ''; if (kind.key) timer = setTimeout(preview, 0);
         return {
             box, read, say: text => J.say(error, text), name,
             valid() {
+                if (!kind.key) { J.say(error, 'Bitte wählen, was passieren soll.'); return false; }
                 const bad = [...box.querySelectorAll('input, textarea, select')].find(i => !i.closest('[hidden]') && !i.checkValidity());
                 if (bad) { bad.scrollIntoView({ block: 'center' }); bad.reportValidity(); return false; }
-                const missing = !device && !rules.length && !devices.length ? 'Bitte mindestens eine Zuweisung oder ein Gerät wählen.' : part().missing?.();
+                const missing = !device && !rules.length && !devices.length ? 'Bitte mindestens eine Zuweisung oder ein Gerät wählen.' : part().missing?.() || (inWaves.input.checked && firstBy.value === 'pick' && !testers.length && !device ? 'Bitte mindestens ein Testgerät wählen.' : '');
                 if (missing) { J.say(error, missing); return false; }
                 return true;
+            },
+            /** Fragt bei Eingriffen auf mehreren Geräten noch einmal nach und nennt, wen es trifft. */
+            async sure() {
+                if (device || !on.input.checked) return true;
+                const r = await J.send('Preview', read());
+                if (!r.ok || !r.disturbs || r.devices.length < 2) return true;
+                return bastionConfirm(`${hitsText(r)} ${bastionSay('Der Job greift dort spürbar ein.')}`, { title: 'Job so speichern?', ok: 'Speichern', danger: true });
             },
         };
     };

@@ -42,12 +42,20 @@ public sealed partial class PackagesModel
             {
                 c.Id, name = new Raw(c.Name), c.Enabled, c.Auto, c.Kiosk, c.KioskRemove, c.RunAs, c.What, tags = c.Tags.Select(t => new Raw(t)), c.Schedule, times = c.Times.Order().Select(MaintenanceWindows.TimeText), c.Missed, c.AtBoot, c.Every, c.FromBoot, once = c.OnceAt?.ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture),
                 c.Repeat, c.Days, day = c.MonthDay, week = c.MonthWeek,
-                packages = PackageRules.Packages(c).Select(p => new { id = new Raw(p.Id), package = new Raw(from.Own ? KindOf(p) : PackageRules.Bare(p.Id)), name = new Raw(p.Name), version = new Raw(p.Version ?? ""), parameters = new Raw(p.Parameters is null ? "" : open ? p.Parameters : Kept), installedAs = new Raw(p.InstalledAs ?? "") }),
+                packages = PackageRules.Lines(c).Select(p => (p, Set: SoftwareSets.Of(p.Id) is { } id ? packages.Book.Sets.FirstOrDefault(s => s.Id == id) : null)).Select(x => new { id = new Raw(x.p.Id), package = new Raw(x.Set is { } set ? SetText(set, from) : from.Own ? KindOf(x.p) : PackageRules.Bare(x.p.Id)), name = new Raw(x.Set?.Name ?? x.p.Name), version = new Raw(x.p.Version ?? ""), parameters = new Raw(x.p.Parameters is null ? "" : open ? x.p.Parameters : Kept), installedAs = new Raw(x.p.InstalledAs ?? "") }),
                 assignments = c.Rules.Select(r => (Id: r, Target: targets.Find(t => t.Id == r))).Select(t => new { id = t.Id, name = new Raw(!names ? "" : t.Target?.Name ?? Texts.Say("Gelöschte Zuweisung")), href = names ? t.Target?.Href : null, active = t.Target?.Active == true }),
                 devices = counts.GetValueOrDefault(c.Id), text = PackageRules.Text(c), extras = PackageRules.Extras(c).Select(x => new Extra(x)), updated = Ms(c.UpdatedUtc), updatedBy = new Raw(c.UpdatedBy),
             }),
+            sets = packages.Book.Sets.Select(s => new { id = SoftwareSets.IdOf(s.Id), name = new Raw(s.Name), package = new Raw(SetText(s, from)) }),
             targets = names ? targets.Where(Fits).Select(t => new { t.Id, name = new Raw(t.Name), t.Href, t.Active }) : [],
         });
+    }
+
+    /// <summary>„3 von 4 Programmen aus dieser Quelle“.</summary>
+    private static string SetText(SoftwareSetEntity set, PackageSource from)
+    {
+        var items = SoftwareSets.Items(set);
+        return Texts.Say($"Softwarepaket, {items.Count(i => from.Has(i.Id))} von {items.Count} Programmen aus dieser Quelle");
     }
 
     /// <summary>Bei eigenen Paketen steht statt der Kennung der Installer-Typ.</summary>
@@ -55,7 +63,7 @@ public sealed partial class PackagesModel
 
     /// <summary>Leere Angaben lassen beim Ändern alles, wie es ist, und nehmen beim Anlegen die Vorgabe.</summary>
     /// <param name="config">Leer = neu anlegen.</param>
-    /// <param name="source">Nur beim Anlegen: winget, brew, apt, dnf oder die Kennung einer weiteren Paketquelle.</param>
+    /// <param name="source">Nur beim Anlegen: winget, brew, apt, dnf, flatpak, snap oder die Kennung einer weiteren Paketquelle.</param>
     /// <param name="assignments">Kennungen der Zuweisungen, mit Komma getrennt. „none“ = keine.</param>
     /// <param name="auto">Nach dem Zeitplan verteilen.</param>
     /// <param name="kiosk">Im Agent-Fenster zum Selbstinstallieren anbieten.</param>
@@ -90,10 +98,11 @@ public sealed partial class PackagesModel
             List<ConfigPackage> wanted;
             try { wanted = [.. (JsonSerializer.Deserialize<List<ConfigPackage>>(list, JsonSerializerOptions.Web) ?? []).OfType<ConfigPackage>().Select(PackageRules.Clean)]; }
             catch (JsonException) { return Answer(false, "Die Liste der Pakete ist nicht lesbar."); }
-            var before = PackageRules.Packages(c).ToDictionary(p => p.Id, StringComparer.OrdinalIgnoreCase);
+            var before = PackageRules.Lines(c).ToDictionary(p => p.Id, StringComparer.OrdinalIgnoreCase);
             wanted = [.. wanted.Select(p => p.Parameters == Kept ? p with { Parameters = before.GetValueOrDefault(p.Id)?.Parameters } : p)];
             // Über die Parameter lässt sich jedes Programm mit allen Rechten starten.
             if (wanted.Exists(p => p.Parameters is not null && p.Parameters != before.GetValueOrDefault(p.Id)?.Parameters) && !(await userAccess.GetAsync(ct)).HasGlobal(Permissions.RemoteShell)) return Denied(Permissions.RemoteShell);
+            if (wanted.Find(p => SoftwareSets.Of(p.Id) is { } set && !packages.Book.Sets.Any(s => s.Id == set) && !before.ContainsKey(p.Id)) is { } lost) return Answer(false, $"Das Softwarepaket „{lost.Name}“ gibt es nicht mehr.");
             c.PackagesJson = PackageRules.ToJson(wanted);
         }
         if (PackageRules.Problem(c, from) is { } why) return Answer(false, why);

@@ -16,7 +16,7 @@ public static partial class Operations
     private static Operation Script(string method, string path, string id, string summary, string handler, string? permission = null)
         => Page(method, "/library" + path, id, TagLibrary, summary, "/Scripts/Index", handler).Needs(permission ?? (method == "GET" ? P.LibraryView : P.LibraryEdit));
 
-    private static Operation ScriptBody(Operation op) => op.About("definition", ScriptFields).About("checks", "In Checks verwendbar.").About("jobs", "In Jobs, in Workflows und direkt am Gerät verwendbar.").About("category", "Id aus list_script_choices.")
+    private static Operation ScriptBody(Operation op) => op.About("definition", ScriptFields).About("checks", "In Checks verwendbar.").About("jobs", "In Jobs und direkt am Gerät verwendbar.").About("workflows", "In Workflows verwendbar. Fehlt es bei einem neuen Skript, gilt „jobs“.").About("category", "Id aus list_script_choices.")
         .About("note", "Was sich geändert hat, steht bei der Fassung.").Hide("identity").Hint(ScriptHint);
 
     private static IEnumerable<Operation> ForLibrary() =>
@@ -62,7 +62,7 @@ public static partial class Operations
     private static IEnumerable<Operation> ForCommunity() =>
     [
         Common("GET", "", "list_community", "Alles, was die Community und die eigenen Sammlungen anbieten: Skripte, Workflows, Jobs, Checks, Vorlagen und mehr", "List").Hint(CommunityHint),
-        Common("GET", "/{source}/entry", "get_community_entry", "Einen Eintrag ganz ansehen, mit Kategorie, Hinweisen, Fassungen und dem Vergleich mit der Fassung hier", "Entry").Require("key").About("key", "Aus list_community.").About("version", "Frühere Fassung. Leer = die neueste.").Hint(CommunityHint),
+        Common("GET", "/{source}/entry", "get_community_entry", "Einen Eintrag ganz ansehen, mit Hinweisen, Fassungen und dem Vergleich mit der Fassung hier", "Entry").Require("key").About("key", "Aus list_community.").About("version", "Frühere Fassung. Leer = die neueste.").Hint(CommunityHint),
         Common("POST", "/{source}/import", "import_community_entry", "Eintrag aus der Community übernehmen oder auf seine neue Fassung bringen", "Import", P.CommunityImport).Require("key").About("key", "Aus list_community.").About("version", "Frühere Fassung. Leer = die neueste.")
             .About("overwrite", "true = auch ersetzen, was hier angepasst wurde.").Risky().Hint("Danach ist der Eintrag aus und ohne Ziel. Skripte gibt ein Mensch in der Oberfläche frei."),
         Common("POST", "/file", "import_community_file", "Datei übernehmen, die jemand aus Bastion exportiert hat", "File", P.CommunityImport).Require("text").About("text", "Inhalt der Datei.").About("check", "true = nur ansehen, nichts übernehmen.").About("overwrite", "true = auch ersetzen, was hier angepasst wurde.").Risky(),
@@ -70,6 +70,7 @@ public static partial class Operations
         Common("POST", "/imports/{id}/back", "revert_community_import", "Übernommenen Eintrag auf den Stand vor der letzten neuen Fassung setzen", "Back", P.CommunityImport).Risky(),
         Common("GET", "/shared", "list_community_shared", "Was von hier in der Community steht", "Shared"),
         Common("GET", "/wishes", "list_community_wishes", "Wünsche und Fehler, die andere gemeldet haben, mit ihrem Stand", "Wishes").Hint(CommunityHint),
+        Common("GET", "/wishes/{issue}", "get_community_wish", "Antworten auf einen Wunsch oder Fehler und jede Änderung seines Stands. Danach gilt er für dich als gelesen", "Talk").About("issue", "Aus list_community_wishes.").Hint(CommunityHint),
         Common("POST", "/refresh", "refresh_community", "Liste jetzt von GitHub holen", "Refresh").About("source", "Id einer Sammlung. Leer = alle."),
     ];
 

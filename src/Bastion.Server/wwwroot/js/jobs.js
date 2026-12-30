@@ -16,6 +16,7 @@
     };
     const KindIcons = {
         powershell: 'M4 5h16v14H4zM7 9l3 3-3 3M12 15h5', bash: 'M4 5h16v14H4zM7 9l3 3-3 3M12 15h5', cmd: 'M4 5h16v14H4zM7 9l3 3-3 3M12 15h5', power: 'M20 12a8 8 0 1 1-2.300-5.700M20 4v5h-5', service: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M4.900 4.900L7 7M17 17l2.100 2.100M2 12h3M19 12h3M4.900 19.100L7 17M17 7l2.100-2.100',
+        script: 'M8 6l-5 6 5 6M16 6l5 6-5 6', block: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 16.500h7M16.500 13v7', install: 'M12 4v11M7 11l5 5 5-5M5 20h14',
         uninstall: 'M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9', wol: 'M5 12.500a10 10 0 0 1 14 0M8.500 16a5 5 0 0 1 7 0M12 19.500h.01', notice: 'M4 5h16v11H8l-4 4z', maintenance: Icons.wrench, scan: 'M12 3l8 4v5c0 5-3.500 8-8 9-4.500-1-8-4-8-9V7zM12 8v5M12 16.500h.01',
     };
     const Colors = { bad: 'bad', warn: 'warn', running: 'info', waiting: 'outline', ok: 'ok', expired: 'outline', cancelled: 'outline', skipped: 'outline', '': 'outline' };
@@ -67,8 +68,16 @@
     const status = r => {
         const box = el('span', 'jb-states', badge(r?.state ?? '', r?.stateText ?? 'Noch nicht gelaufen'));
         if (r?.acked) { const b = el('span', 'badge outline', 'Erledigt'); b.dataset.tip = `${bastionSay('Von')} ${r.acked.by}, ${when(r.acked.at)}${r.acked.note ? `\n${r.acked.note}` : ''}`; box.append(b); }
+        if (r?.exit != null) { const c = raw('span', 'badge outline', `Exit ${r.exit}`); c.dataset.tip = 'Exit-Code'; box.append(c); }
         if (r?.late && r.state === 'ok') box.append(el('span', 'badge warn', 'Nachgeholt'));
         return box;
+    };
+    /** Spalte „Ausgabe“: die erste Zeile, ein Klick zeigt die ganze. Sie kommt vom Gerät und wird nicht übersetzt. */
+    const output = (r, open) => {
+        const td = el('td', 'pm-wide');
+        if (!r?.output) { td.append(el('span', 'muted', Dash)); return td; }
+        const b = raw('button', 'link-button jb-res jb-out', r.output); b.type = 'button'; b.dataset.tip = 'Ganze Ausgabe zeigen'; b.addEventListener('click', e => { e.stopPropagation(); open(); }); td.append(b);
+        return td;
     };
     /** Wann ein Job wieder läuft, als Text. */
     const next = (n, zone) => n.at ? when(n.at, zone) : bastionSay(n.text);
@@ -175,6 +184,9 @@
             const b = action(Icons.copy, 'Kopieren', 'secondary small', () => copy(text));
             return el('section', 'vl-block', el('div', 'vl-b', el('strong', null, title), b), raw('pre', null, text));
         };
+        /** Eine Zeile aus dem Ergebnis einer fertigen Aktion. */
+        const Said = { ok: ['Stimmt', 'ok'], changed: ['Geändert', 'info'], diff: ['Weicht ab', 'warn'], failed: ['Fehler', 'bad'] };
+        const done1 = x => el('div', 'bs-row', el('span', 'badge ' + (Said[x.state]?.[1] ?? 'outline'), Said[x.state]?.[0] ?? x.state), raw('strong', null, x.name), raw('span', 'muted', x.text));
         const redo = () => { load(); done?.(); };
         async function load() {
             const r = await get('Run', { id }, 'run-' + id);
@@ -184,15 +196,15 @@
             open = ['running', 'waiting'].includes(r.run.state); last = JSON.stringify(r);
             const { run: x } = r, chip = t => el('span', 'badge outline', t);
             s.head.replaceChildren(titled('Log', x.jobName, x.deviceName));
-            const chips = el('div', 'vl-chips', status(x), el('span', null, when(x.started ?? x.slot, x.zone, { second: '2-digit' })), r.code != null && chip(`Fehlercode ${r.code}`), r.seconds != null && chip(`Laufzeit ${span(r.seconds)}`), chip(x.occasionText), x.by && raw('span', 'badge outline', x.by));
+            const chips = el('div', 'vl-chips', status(x), el('span', null, when(x.started ?? x.slot, x.zone, { second: '2-digit' })), r.code != null && chip(x.exit != null ? `Exit-Code ${r.code}` : `Fehlercode ${r.code}`), r.seconds != null && chip(`Laufzeit ${span(r.seconds)}`), chip(x.occasionText), x.by && raw('span', 'badge outline', x.by));
             const notes = [];
             if (r.cause) notes.push(el('div', 'notice ' + (x.state === 'bad' ? 'error-box' : 'warn-box'), el('strong', null, r.cause), r.hint && el('p', null, el('strong', null, 'Was hilft:'), ' ', el('span', null, r.hint))));
             if (r.alarm) notes.push(el('p', 'fine muted', `${bastionSay(r.alarm.level === 'bad' ? 'Alarm offen, kritisch, seit' : 'Alarm offen, Warnung, seit')} ${when(r.alarm.since, x.zone)}`));
             if (x.acked) notes.push(el('p', 'fine muted', el('span', null, 'Erledigt'), `: ${when(x.acked.at, x.zone)}, `, raw('span', null, x.acked.by + (x.acked.note ? `: ${x.acked.note}` : ''))));
             // Die Meldung ist ein Text von Bastion und wird übersetzt, die Ausgaben kommen vom Gerät.
-            s.content.replaceChildren(chips, ...notes, ...[block('Meldung', bastionSay(x.message)), block('Fehlerausgabe', r.errors), block('Ausgabe', r.output), block('Ablauf', r.log)].filter(Boolean));
+            s.content.replaceChildren(chips, ...notes, ...[block('Meldung', bastionSay(x.message)), r.rows && el('section', 'vl-block', el('div', 'vl-b', el('strong', null, 'Im Einzelnen')), el('div', 'bs-rows', ...r.rows.map(done1))), block('Fehlerausgabe', r.errors), block('Ausgabe', r.output), block('Ablauf', r.log)].filter(Boolean));
             const text = el('a', 'button secondary', icon(Icons.load), ' ', el('span', null, 'Als Textdatei')); text.href = url('RunText', { id }); text.download = '';
-            s.foot.replaceChildren(...[text, el('span', 'remote-spacer'), r.cancel && action(Icons.stop, 'Lauf abbrechen', 'secondary danger-text', async () => { if (await bastionConfirm('Was das Gerät schon getan hat, bleibt.', { title: 'Diesen Lauf abbrechen?', ok: 'Lauf abbrechen', cancel: 'Nicht abbrechen', danger: true }) && await act('CancelRun', { run: id })) redo(); }),
+            s.foot.replaceChildren(...[text, window.bastionAiAsk?.('job', id, 'button secondary'), el('span', 'remote-spacer'), r.cancel && action(Icons.stop, 'Lauf abbrechen', 'secondary danger-text', async () => { if (await bastionConfirm('Was das Gerät schon getan hat, bleibt.', { title: 'Diesen Lauf abbrechen?', ok: 'Lauf abbrechen', cancel: 'Nicht abbrechen', danger: true }) && await act('CancelRun', { run: id })) redo(); }),
                 x.ack && action(Icons.done, 'Als erledigt markieren', 'secondary', () => settle([asItem(x)], redo, r.older)), x.run && !['running', 'waiting'].includes(x.state) && action(Icons.run, 'Noch einmal ausführen', '', () => run({ id: x.job, name: x.jobName, kind: x.kind }, { only: { id: x.device, name: x.deviceName }, done: () => { s.d.close(); done?.(); } }))].filter(Boolean));
         }
         await load();
@@ -225,13 +237,13 @@
                 if (r.state === 'bad' || r.state === 'warn') { const t = el('a', 'icon-button', icon(Icons.load)); t.href = url('RunText', { id: r.id }); t.download = ''; t.dataset.tip = 'Fehlerdetails als Textdatei'; t.setAttribute('aria-label', 'Fehlerdetails als Textdatei'); acts.append(t); }
                 if (r.ack) acts.append(iconButton(Icons.done, 'Als erledigt markieren', () => settle([asItem(r)], redo)));
                 const message = el('td', null, el('span', null, r.message || Dash)); if (r.acked?.note) message.append(raw('small', null, `${r.acked.by}: ${r.acked.note}`));
-                const cells = [el('td', null, status(r)), el('td', 'nowrap', when(r.slot, r.zone)), el('td', 'nowrap', until(r.slot, r.finished, r.zone) || Dash), message, acts];
-                ['', 'Geplant für', 'Abgeschlossen', '', ''].forEach((t, i) => { if (t) cells[i].dataset.label = bastionSay(t); });
+                const cells = [el('td', null, status(r)), el('td', 'nowrap', when(r.slot, r.zone)), el('td', 'nowrap', until(r.slot, r.finished, r.zone) || Dash), message, output(r, () => log(r.id, redo)), acts];
+                ['', 'Geplant für', 'Abgeschlossen', '', '', ''].forEach((t, i) => { if (t) cells[i].dataset.label = bastionSay(t); });
                 return menu(el('tr', null, ...cells), r, redo, { history: false });
             });
             const table = el('table', 'devices vl-t'), body = el('tbody', null, ...rows); table.dataset.filter = 'own';
-            table.append(el('thead', null, el('tr', null, ...['Status', 'Geplant für', 'Abgeschlossen', 'Meldung', ''].map(t => el('th', null, t)))), body);
-            if (!rows.length) body.append(el('tr', null, Object.assign(el('td', 'empty-row', 'Auf diesem Gerät noch nicht gelaufen.'), { colSpan: 5 })));
+            table.append(el('thead', null, el('tr', null, ...['Status', 'Geplant für', 'Abgeschlossen', 'Meldung', 'Ausgabe', ''].map(t => el('th', null, t)))), body);
+            if (!rows.length) body.append(el('tr', null, Object.assign(el('td', 'empty-row', 'Auf diesem Gerät noch nicht gelaufen.'), { colSpan: 6 })));
             s.content.replaceChildren(...[top, h.rows.length > 0 && bars, h.rows.length > 0 && el('div', 'vl-leg', el('span', null, 'Links der älteste, rechts der neueste Lauf'), el('span', null, `${h.rows.length === 1 ? '1 Lauf' : `${h.rows.length} Läufe`}, ${failed} fehlgeschlagen`)), el('div', 'vl-scroll', table),
                 h.rows.length > shown && button(`Ältere zeigen (${h.rows.length - shown})`, 'secondary small', () => { shown += 50; load(); })].filter(Boolean));
             const every = el('a', 'button secondary', el('span', null, 'Alle Geräte dieses Jobs')); every.href = `${Page}?open=${job}&view=runs`;
@@ -261,5 +273,5 @@
         return tr;
     }
 
-    window.bastionJobs = { menu, Page, Icons, KindIcons, Colors, Dash, url, get, post, act, send, quietly, raw, link, cell, under, when, clock, until, badge, status, next, swatch, action, errorLine, say, sheet, run, remove, toggle, cancel, settle, asItem, log, history };
+    window.bastionJobs = { menu, Page, Icons, KindIcons, Colors, Dash, url, get, post, act, send, quietly, raw, link, cell, under, when, clock, until, badge, status, output, next, swatch, action, errorLine, say, sheet, run, remove, toggle, cancel, settle, asItem, log, history };
 })();

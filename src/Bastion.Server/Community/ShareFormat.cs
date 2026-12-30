@@ -30,9 +30,11 @@ public sealed record SharePart(Guid Id, string Kind, [property: AsIs] string Nam
 /// <param name="Id">Bleibt über alle Fassungen gleich.</param>
 /// <param name="News">„Was ist neu“ in dieser Fassung.</param>
 /// <param name="Content">Inhalt je nach Art. Verweise stehen als „@art:Name“ darin.</param>
+/// <param name="Systems">Schlüssel aus <see cref="ShareKinds.Systems"/> oder der Name eines Systems, das jemand in der Community angelegt hat. Damit wird nur beschrieben und gefiltert.</param>
+/// <param name="Category">Schlüssel einer Kategorie der Community oder der Name einer neuen, null = keine.</param>
 /// <param name="Parts">Mitgelieferte Teile, was andere brauchen, steht vor ihnen.</param>
 public sealed record ShareEntry(string Format, int Schema, Guid Id, string Kind, [property: AsIs] string Name, [property: AsIs] string Description, [property: AsIs] string Vendor, IReadOnlyList<string> Systems, [property: AsIs] IReadOnlyList<string> Tags,
-    [property: AsIs] string News, string Bastion, JsonObject Content, IReadOnlyList<SharePart> Parts, int Version = 0)
+    [property: AsIs] string News, string Bastion, JsonObject Content, IReadOnlyList<SharePart> Parts, int Version = 0, [property: AsIs] string? Category = null)
 {
     public const string FormatName = "bastion-community";
     public const int SchemaNow = 1, MaxBytes = 3_000_000, MaxParts = 40, MaxName = 120, MaxDescription = 2000, MaxNews = 500;
@@ -59,7 +61,7 @@ public sealed record ShareEntry(string Format, int Schema, Guid Id, string Kind,
         if (e.Parts?.Count > MaxParts) throw new ShareException($"Ein Paket kann höchstens {MaxParts} Teile haben.");
         e = e with
         {
-            Name = Line(e.Name, MaxName), Description = Block(e.Description, MaxDescription), Vendor = Line(e.Vendor, 60), News = Block(e.News, MaxNews), Bastion = Line(e.Bastion, 20), Systems = [.. (e.Systems ?? []).Where(ShareKinds.Systems.ContainsKey).Distinct()],
+            Name = Line(e.Name, MaxName), Description = Block(e.Description, MaxDescription), Vendor = Line(e.Vendor, 60), News = Block(e.News, MaxNews), Bastion = Line(e.Bastion, 20), Systems = ShareKinds.CleanSystems(e.Systems), Category = CommunityCategories.CleanName(e.Category),
             Tags = CleanTags(e.Tags), Content = e.Content ?? [], Version = Math.Max(0, e.Version),
             Parts = [.. (e.Parts ?? []).Select(p => p with { Name = Line(p.Name, MaxName), Description = Block(p.Description, MaxDescription), Content = p.Content ?? [] })],
         };
@@ -132,4 +134,7 @@ public static class ShareKinds
     {
         ["windows"] = "Windows", ["linux"] = "Linux", ["macos"] = "macOS", ["opnsense"] = "OPNsense", ["mikrotik"] = "MikroTik", ["snmp"] = "SNMP-Geräte",
     };
+    public const int MaxSystems = 12;
+    /// <summary>Feste Systeme als Schlüssel, eigene mit ihrem Namen. Was kein gültiger Name ist, fällt weg.</summary>
+    public static List<string> CleanSystems(IEnumerable<string>? systems) => [.. (systems ?? []).Select(s => CommunityCategories.CleanName(s) is { Length: <= 30 } n ? Systems.FirstOrDefault(k => k.Key.Equals(n, StringComparison.OrdinalIgnoreCase) || k.Value.Equals(n, StringComparison.OrdinalIgnoreCase)).Key ?? n : null).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Take(MaxSystems)];
 }

@@ -186,7 +186,7 @@
                 method: 'POST', headers: { 'Content-Type': 'application/json', RequestVerificationToken: form.elements.__RequestVerificationToken.value },
                 body: JSON.stringify({
                     title: form.elements.title.value, text: form.elements.text.value, timeout: +form.elements.timeout.value, reply: replyBox.checked,
-                    accounts: chosen.length === boxes.length ? [] : chosen, site: form.elements.site?.value || null, target: form.elements.target?.value || null, devices: many ? chosenDevices : null, later: !!form.elements.later?.checked,
+                    accounts: chosen.length === boxes.length ? [] : chosen, site: form.elements.site?.value || null, target: form.elements.target?.value || null, devices: many ? chosenDevices : null, later: !!form.elements.later?.checked, urgent: !!form.elements.urgent?.checked,
                 }),
             });
             if (!r.ok) throw new Error(`Fehler ${r.status}`);

@@ -366,7 +366,7 @@ public class NotifyTests
 
     private static Notifier With(Net net, Func<Func<string, string>, NotifySettings> make)
     {
-        var n = new Notifier(net, new EphemeralDataProtectionProvider(), new LanguageStore(), new DemoMode(false), new BrandSettings(), TimeProvider.System, NullLogger<Notifier>.Instance);
+        var n = new Notifier(net, new EphemeralDataProtectionProvider(), Microsoft.Extensions.Options.Options.Create(new Bastion.Server.BastionOptions()), new LanguageStore(), new DemoMode(false), new BrandSettings(), TimeProvider.System, NullLogger<Notifier>.Instance);
         typeof(Notifier).GetField("_settings", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(n, make(n.Seal));
         return n;
     }
@@ -452,7 +452,7 @@ public class NotifyTests
     [Fact]
     public void Kopfzeilen_lassen_sich_nicht_einschleusen()
     {
-        var mime = NotifyChannels.Mime("a@example.de", ["b@example.de"], "Gerät\r\nBcc: x@example.de", "Text", "<1@example.de>", null, Now);
+        var mime = NotifyChannels.Mime("a@example.de", "IT\r\nBcc: y@example.de", ["b@example.de"], "Gerät\r\nBcc: x@example.de", "Text", "<1@example.de>", null, Now);
         Assert.DoesNotContain("\nBcc", mime);
         Assert.True(mime.All(c => c < 128));
     }
@@ -474,16 +474,37 @@ public class NotifyTests
     public void Kategorien_schlagen_vor_und_fragen_nach_wie_im_Community_Repo()
     {
         const string name = "Backup prüfen", about = "Meldet, wenn die letzte Sicherung zu alt ist.", script = "Get-WBSummary";
-        Assert.Equal("backup", CommunityCategories.Guess(name, about, ["veeam"], script));
-        Assert.Equal("backup", CommunityCategories.Doubt("services", name, about, ["veeam"], script));
-        Assert.Equal("", CommunityCategories.Doubt("backup", name, about, ["veeam"], script));
-        Assert.Equal("", CommunityCategories.Doubt("", name, about, [], script));
-        Assert.Equal("", CommunityCategories.Guess("Shopping Mapping", "", [], ""));
-        Assert.Equal(("backup", "services", ""), (CommunityCategories.Find("Datensicherung"), CommunityCategories.Find(" dienste "), CommunityCategories.Find("Meine Sachen")));
-        Assert.Equal("other", CommunityCategories.All[^1].Key);
-        Assert.Equal(CommunityCategories.All.Count, CommunityCategories.All.Select(c => c.Key).Distinct().Count());
-        var english = new LanguageStore().Find("en")!;
-        Assert.All(CommunityCategories.All, c => Assert.True(c.En == c.De || english.Say(c.De) != c.De, c.De));
+        var sorts = CommunityCategories.Read("""
+            [{"key":"backup","name":"Backup","en":"Backup","aliases":["Datensicherung"],"words":["backup","sicherung","veeam","get-wbsummary"],"count":3},
+             {"key":"services","name":"Dienste","en":"Services","aliases":[],"words":["dienst"],"count":1},
+             {"key":"meine-sachen","name":"Meine  Sachen"},{"key":"../x","name":"Pfad"},{"key":"boese","name":"<b>x</b>"},{"key":"services","name":"Doppelt"}]
+            """);
+        Assert.Equal(["backup", "services", "meine-sachen"], sorts.All.Select(c => c.Key));
+        Assert.Equal("backup", sorts.Guess(name, about, ["veeam"], script));
+        Assert.Equal("backup", sorts.Doubt("services", name, about, ["veeam"], script));
+        Assert.Equal("", sorts.Doubt("backup", name, about, ["veeam"], script));
+        Assert.Equal("", sorts.Doubt("", name, about, [], script));
+        Assert.Equal("", sorts.Doubt("Ganz neu", name, about, [], script));
+        Assert.Equal("", sorts.Guess("Shopping Mapping", "", [], ""));
+        Assert.Equal(("backup", "services", "meine-sachen", ""), (sorts.Find("Datensicherung"), sorts.Find(" DIENSTE "), sorts.Find("meine sachen"), sorts.Find("Ganz neu")));
+        // Vorhandenes gibt den Schlüssel, Neues den aufgeräumten Namen.
+        Assert.Equal(("services", "Ganz neu", ""), (sorts.Choose("services "), sorts.Choose(" Ganz   neu "), sorts.Choose(" ")));
+        foreach (var bad in new[] { "x", "12", "<script>", "a\u0000b", new string('a', 41), "https://example.com" }) Assert.Throws<ShareException>(() => sorts.Choose(bad));
+        Assert.Equal(sorts.Write(), CommunityCategories.Read(sorts.Write()).Write());
+        Assert.Empty(CommunityCategories.Read(null).All);
+        Assert.Empty(CommunityCategories.Read("kein json").All);
+    }
+
+    [Fact]
+    public void Eigene_Systeme_und_Namen_von_Kategorien_werden_geprueft()
+    {
+        Assert.Equal(["windows", "Proxmox VE"], ShareKinds.CleanSystems([" Windows ", "Proxmox  VE", "proxmox ve", "<b>", "x", new string('a', 31)]));
+        Assert.Equal(ShareKinds.MaxSystems, ShareKinds.CleanSystems(Enumerable.Range(1, 40).Select(i => $"System {i}")).Count);
+        Assert.Empty(ShareKinds.CleanSystems(null));
+        Assert.Equal("Büro & Druck", CommunityCategories.CleanName("  Büro  &  Druck "));
+        Assert.Null(CommunityCategories.CleanName("a"));
+        Assert.Null(CommunityCategories.CleanName("<script>"));
+        Assert.Null(CommunityCategories.CleanName(new string('a', 41)));
     }
 
     [Fact]
@@ -492,7 +513,65 @@ public class NotifyTests
         string Entry(string more) => $$"""{"entries":[{"key":"1/a","id":"{{Guid.NewGuid()}}","kind":"script","name":"X","description":"","vendor":"","systems":[],"tags":[],"author":"a","authorId":1,"version":1,"hash":"{{new string('a', 64)}}","bastion":"0.111.0","news":"","issue":1,"up":0,"works":[],"versions":[],"parts":[]{{more}}}]}""";
         Assert.Equal("", Assert.Single(CommunityLists.Items(Entry(""))).Category);
         Assert.Equal("backup", Assert.Single(CommunityLists.Items(Entry(",\"category\":\"backup\",\"suggested\":\"\""))).Category);
-        Assert.Equal("", Assert.Single(CommunityLists.Items(Entry(",\"category\":\"kommt-spaeter\""))).Category);
+        Assert.Equal("kommt-spaeter", Assert.Single(CommunityLists.Items(Entry(",\"category\":\"kommt-spaeter\""))).Category);
         Assert.Equal("", Assert.Single(CommunityLists.Items(Entry(",\"category\":null"))).Category);
+    }
+
+    // ---- Ab 0.113.0: eigener Text, Fehlersuche, Microsoft 365 ----
+
+    private static Notification Mail(NotifySettings own, string channel = NotifyChannels.Mail, string kind = NotifyDeliveryEntity.Open, string site = "Zentrale", NotifyRule? rule = null)
+        => NotifyText.Of(new([new NotifyDeliveryEntity { Event = NotifyEvents.Offline, Kind = kind, Level = 2, Title = "Gerät offline", Detail = "Seit dem Morgen.", Device = "PC-1", Site = site, Customer = "Muster GmbH", AtUtc = Now.AddMinutes(-20), ClosedUtc = kind == NotifyDeliveryEntity.End ? Now : null }], false), channel, rule, "", Now, own);
+
+    [Fact]
+    public void OwnTextIsOnlyForMail()
+    {
+        NotifySettings own = new() { TextSubject = "{Gerät} ({Standort})", TextBody = "Hallo,\n{Standort}\n{Meldung}", EndBody = "Wieder da nach {Dauer}" };
+        Assert.Equal(("PC-1 (Zentrale)", "Hallo,\nZentrale\nGerät offline"), (Mail(own).Title, Mail(own).Message));
+        Assert.Equal(("PC-1", "Hallo,\nGerät offline"), (Mail(own, site: "").Title, Mail(own, site: "").Message));
+        Assert.Equal("Wieder da nach 20 Minuten", Mail(own, kind: NotifyDeliveryEntity.End).Message);
+        Assert.Equal(Mail(new(), NotifyChannels.Telegram).Message, Mail(own, NotifyChannels.Telegram).Message);
+        Assert.Equal("Aus der Regel", Mail(own, rule: new() { Text = "Aus der Regel" }).Message);
+    }
+
+    [Fact]
+    public void TheStandardTemplateSaysTheSameAsNoTemplate()
+    {
+        NotifySettings own = new() { TextSubject = NotifyText.MailSubject, TextBody = NotifyText.MailBody };
+        Assert.Equal(Mail(new()).Title, Mail(own).Title);
+        Assert.Equal(Mail(new()).Message, Mail(own).Message);
+    }
+
+    [Theory]
+    [InlineData(404, "ErrorInvalidUser", "Postfach"), InlineData(403, "ErrorAccessDenied", "Recht"), InlineData(400, "MailboxNotEnabledForRESTAPI", "Postfach"), InlineData(400, "ErrorInvalidRecipients", "Senden")]
+    public void MicrosoftSaysWhereItFailed(int status, string code, string step) => Assert.Equal(step, MailCheck.Graph(status, code, "a@example.de").Step);
+
+    [Fact]
+    public void BlockedSignInPointsToTheOtherWay()
+    {
+        Assert.Contains("bedingter Zugriff", GraphConnect.Problem("invalid_grant", "AADSTS53003: Access has been blocked"));
+        Assert.Contains("Globaler Administrator", GraphConnect.Problem("invalid_grant", "AADSTS90094: consent"));
+    }
+
+    [Fact]
+    public void QuotesCannotLeaveTheExchangeCommand() => Assert.Contains("'o''brien@example.de'", GraphConnect.Limit("app", "", "o'brien@example.de"));
+
+    [Fact]
+    public async Task MailCheckNamesTheStep()
+    {
+        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        var server = Task.Run(async () =>
+        {
+            using var client = await listener.AcceptTcpClientAsync();
+            using var stream = client.GetStream();
+            using var reader = new StreamReader(stream);
+            await using var writer = new StreamWriter(stream) { NewLine = "\r\n", AutoFlush = true };
+            await writer.WriteLineAsync("220 da");
+            while (await reader.ReadLineAsync() is { } line) await writer.WriteLineAsync(line.StartsWith("RCPT", StringComparison.Ordinal) ? "554 5.7.1 Relay access denied" : "250 ok");
+        });
+        var steps = await MailCheck.SmtpAsync("127.0.0.1", ((System.Net.IPEndPoint)listener.LocalEndpoint).Port, false, "", "", "a@example.de", ["b@example.org"], default);
+        await server;
+        Assert.Equal([true, true, true, true, false], steps.Select(s => s.Ok));
+        Assert.Contains("leitet an „b@example.org“ nichts weiter", steps[4].Text);
     }
 }

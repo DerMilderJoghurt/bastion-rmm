@@ -49,7 +49,7 @@
                 <section class="card dev-filters">
                     <div class="dev-row">
                         <label class="dev-search">@Html.Raw(Ico(Glass))<input type="search" placeholder="Name, Beschreibung oder Skript suchen …" autocomplete="off" spellcheck="false" data-lb-q /></label>
-                        <select class="select" data-pick data-lb-f="use" aria-label="Einsatz"><option value="">Jeder Einsatz</option><option value="checks">Monitoring</option><option value="jobs">Job</option><option value="none">Nicht gewählt</option></select>
+                        <select class="select" data-pick data-lb-f="use" aria-label="Einsatz"><option value="">Jeder Einsatz</option><option value="checks">Monitoring</option><option value="jobs">Job</option><option value="workflows">Workflow</option><option value="none">Nicht gewählt</option></select>
                         <select class="select" data-pick data-lb-f="language" aria-label="Sprache"><option value="">Alle Sprachen</option></select>
                         <select class="select" data-pick data-lb-f="origin" aria-label="Quelle"><option value="">Alle Quellen</option></select>
                     </div>
@@ -82,5 +82,6 @@
 <script src="~/js/library-edit.js" asp-append-version="true"></script>
 <script src="~/js/library-build.js" asp-append-version="true"></script>
 <script src="~/js/library-flow.js" asp-append-version="true"></script>
+<script src="~/js/library-command.js" asp-append-version="true"></script>
 <script src="~/js/library.js" asp-append-version="true"></script>
 @if (Model.Tab == "snmp") { <script src="~/js/library-snmp.js" asp-append-version="true"></script> }

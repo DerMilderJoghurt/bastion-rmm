@@ -40,20 +40,20 @@ public sealed class WorkflowStore(BastionDbContext db, WorkflowEngine engine, Wo
     }
 
     /// <summary>Eingaben von Skripten: Kennwörter verschlüsseln, Platzhalter stehen lassen, den Rest prüfen.</summary>
-    private void Scripts(WorkflowDefinition d, WorkflowDefinition? before)
+    private void Scripts(WorkflowDefinition d, WorkflowDefinition? before, bool confirm)
     {
-        var known = (before?.Steps ?? []).Where(s => s.Kind == WorkflowCatalog.Script).GroupBy(s => s.Id).ToDictionary(g => g.Key, g => g.First());
-        foreach (var s in d.Steps.Where(s => s.Kind == WorkflowCatalog.Script))
+        var known = (before?.Steps ?? []).Where(s => WorkflowCatalog.ScriptOf(s) is not null).GroupBy(s => s.Id).ToDictionary(g => g.Key, g => g.First());
+        foreach (var s in d.Steps.Where(s => s.Kind == WorkflowCatalog.Script || WorkflowCatalog.ScriptOf(s) is not null))
         {
-            if (scripts.Find(s.With.GetValueOrDefault("script")) is not { Definition: { } definition } script) { s.With.Remove("values"); continue; }
+            if (scripts.Find(WorkflowCatalog.ScriptOf(s)) is not { Definition: { } definition } script) { s.With.Remove("values"); continue; }
             var given = ScriptIndex.Parse(s.With.GetValueOrDefault("values"));
-            var old = known.GetValueOrDefault(s.Id) is { } o && o.With.GetValueOrDefault("script") == s.With["script"] ? ScriptIndex.Parse(o.With.GetValueOrDefault("values")) : [];
+            var old = known.GetValueOrDefault(s.Id) is { } o && WorkflowCatalog.ScriptOf(o) == WorkflowCatalog.ScriptOf(s) ? ScriptIndex.Parse(o.With.GetValueOrDefault("values")) : [];
             Dictionary<string, ScriptValue> result = [];
             foreach (var input in definition.Inputs)
             {
                 if (!given.TryGetValue(input.Name, out var value) || value.Mode is not (ScriptValue.Fixed or ScriptValue.Field)) continue;
                 var filled = value.Mode == ScriptValue.Fixed && WorkflowText.Names(value.Value).Any();
-                if (value.Mode == ScriptValue.Field || filled && input.Type != ScriptTypes.Password) { result[input.Name] = value with { Value = WorkflowText.Clip(value.Value, WorkflowRules.MaxText) }; continue; }
+                if (value.Mode == ScriptValue.Field || filled && input.Type != ScriptTypes.Password) { result[input.Name] = value with { Value = WorkflowText.Clip(value.Value, script.Block is null ? WorkflowRules.MaxText : Blocks.BlockCatalog.MaxValue) }; continue; }
                 if (input.Type == ScriptTypes.Password)
                 {
                     var text = value.Value == ScriptMask.Stars ? old.GetValueOrDefault(input.Name)?.Value ?? "" : value.Value;
@@ -66,6 +66,11 @@ public sealed class WorkflowStore(BastionDbContext db, WorkflowEngine engine, Wo
                 if (problem is not null) throw new ArgumentException($"„{script.Name}“: {problem}");
                 result[input.Name] = new(ScriptValue.Fixed, clean);
             }
+            if (confirm && script.Block is { } block)
+            {
+                if (block.Inputs.FirstOrDefault(i => i.Required && i.Default.Length == 0 && !(result.GetValueOrDefault(i.Name)?.Value.Length > 0)) is { } empty) throw new ArgumentException($"„{block.Label}“: „{empty.Label}“ fehlt.");
+                if (Blocks.BlockCatalog.Problem(block, result) is { } wrong) throw new ArgumentException($"„{block.Label}“: {wrong}");
+            }
             s.With["values"] = ScriptIndex.Write(result);
         }
     }
@@ -74,8 +79,8 @@ public sealed class WorkflowStore(BastionDbContext db, WorkflowEngine engine, Wo
     public WorkflowDefinition Shown(string json)
     {
         var d = WorkflowRules.Masked(WorkflowDefinition.Parse(json));
-        foreach (var s in d.Steps.Where(s => s.Kind == WorkflowCatalog.Script && s.With.ContainsKey("values")))
-            s.With["values"] = ScriptIndex.Write(ScriptIndex.Mask(scripts.Find(s.With.GetValueOrDefault("script"))?.Definition, ScriptIndex.Parse(s.With["values"])));
+        foreach (var s in d.Steps.Where(s => s.With.ContainsKey("values")))
+            s.With["values"] = ScriptIndex.Write(ScriptIndex.Mask(scripts.Find(WorkflowCatalog.ScriptOf(s))?.Definition, ScriptIndex.Parse(s.With["values"])));
         return d;
     }
 
@@ -107,7 +112,7 @@ public sealed class WorkflowStore(BastionDbContext db, WorkflowEngine engine, Wo
         var before = secrets ?? (id is null ? null : WorkflowDefinition.Parse(w.DefinitionJson));
         var enabled = w.Enabled && draft is null;
         var clean = WorkflowRules.Clean(input.Definition ?? new(), w.Kind == WorkflowEntity.Block, before, vault, await AssignmentLoader.CustomTypesAsync(db, ct), enabled || w.Kind == WorkflowEntity.Block);
-        Scripts(clean, before);
+        Scripts(clean, before, enabled || w.Kind == WorkflowEntity.Block);
         await AllowAsync(clean, access, ct);
         await CircleAsync(w.Id, clean, ct);
         var json = clean.Json();
@@ -221,7 +226,7 @@ public sealed class WorkflowStore(BastionDbContext db, WorkflowEngine engine, Wo
             var missing = WorkflowTransfer.In(item.Definition, names, inside);
             var block = item.Kind == WorkflowEntity.Block;
             var d = WorkflowRules.Clean(item.Definition, block, null, vault, fields, false);
-            Scripts(d, null);
+            Scripts(d, null, false);
             var w = new WorkflowEntity
             {
                 Id = ids[i], Key = item.Key == Guid.Empty || await db.Workflows.AnyAsync(x => x.Key == item.Key, ct) ? Guid.NewGuid() : item.Key, Kind = block ? WorkflowEntity.Block : WorkflowEntity.Whole, Name = await FreeAsync(WorkflowText.Clip(item.Name.Trim(), WorkflowRules.MaxName), ct), Description = WorkflowText.Clip(item.Description, 1000),
@@ -353,14 +358,14 @@ public sealed class WorkflowStore(BastionDbContext db, WorkflowEngine engine, Wo
         switch (s.Kind)
         {
             case "tag" when W("op") != "remove" == agent.Tags.Contains(W("tag"), StringComparer.OrdinalIgnoreCase): return (W("op") == "remove" ? "Das Gerät hat den Tag nicht." : "Der Tag ist schon gesetzt.", false);
-            case WorkflowCatalog.Script:
-                var script = scripts.Find(W("script"));
-                if (ScriptIndex.Unusable(script, false) is { } unusable) return (unusable, true);
+            case var _ when s.Kind == WorkflowCatalog.Script || kind.Ready is not null:
+                var script = scripts.Find(WorkflowCatalog.ScriptOf(s));
+                if (ScriptIndex.UnusableInWorkflow(script) is { } unusable) return (unusable, true);
                 if (ScriptLauncher.Unable(script!.Definition!, script.Name, agent) is { } unable) return (unable, true);
                 break;
             case WorkflowCatalog.Remove: return ("Fragt vorher nach.", false);
         }
-        if (!online && s.Kind is WorkflowCatalog.Script or "service" or "uninstall" or "updates" or "netScan") return ("Das Gerät ist gerade offline, der Schritt würde fehlschlagen.", true);
+        if (!online && (kind.Ready is not null || s.Kind is WorkflowCatalog.Script or "service" or "uninstall" or "updates" or "netScan")) return ("Das Gerät ist gerade offline, der Schritt würde fehlschlagen.", true);
         if (!online && s.Kind is "job" or "install") return ("Das Gerät ist gerade offline, das startet, sobald es wieder da ist.", false);
         return (WorkflowRules.Disturbs(kind, s.With) ? "Stört den Benutzer oder löscht etwas." : null, false);
     }
@@ -379,11 +384,17 @@ public sealed class WorkflowStore(BastionDbContext db, WorkflowEngine engine, Wo
         var from = now.AddDays(-Math.Clamp(days, 1, 30));
         List<WorkflowEvent> events = [];
         List<string> unknown = [];
+        Dictionary<string, List<WorkflowTrigger>> kinds = d.Triggers.GroupBy(t => t.Kind).ToDictionary(g => g.Key, g => g.ToList());
         foreach (var group in d.Triggers.GroupBy(t => t.Kind))
         {
-            if (group.Key is WorkflowCatalog.Hand or WorkflowCatalog.Hook or WorkflowCatalog.Button) continue;
+            if (WorkflowCatalog.Direct.Contains(group.Key)) continue;
             if (!WorkflowWatch.Recorded.Contains(group.Key)) { unknown.Add(words.Trigger(group.First()).Title); continue; }
             events.AddRange((await WorkflowWatch.RecordedAsync(db, group.Key, from, now, ct)).Where(e => group.Any(t => WorkflowWatch.Fits(t, e))));
+        }
+        if (d.Together > 0)
+        {
+            WorkflowTogether pair = new();
+            events = [.. events.OrderBy(e => e.At).SelectMany(e => kinds[e.Kind].Where(t => WorkflowWatch.Fits(t, e)).Select(t => pair.Add(d, t, e, e.At))).OfType<WorkflowEvent>()];
         }
         var filter = d.If ?? new FilterNode { Op = "and", Items = [] };
         var ids = events.Select(e => e.Device).Distinct().ToList();

@@ -22,7 +22,13 @@
     {
         <p class="error" id="login-error" hidden></p>
     }
-    <label>Benutzername <input asp-for="Username" autocomplete="@(Demo.Enabled ? "off" : "username")" autofocus /></label>
+    @if (Model.Ways.Closed)
+    {
+        <div class="login-ways">@foreach (var p in Model.Providers) { <a class="button login-way" href="/login/sso/@p.Id?returnUrl=@Uri.EscapeDataString(Model.ReturnUrl)">@Data(p.Name)</a> }</div>
+    }
+    <details class="login-inner login-local" open="@(!Model.Ways.Closed || Model.Error is not null)" data-always="@(!Model.Ways.Closed)">
+    <summary>Notfall-Konto</summary>
+    <label>Benutzername <input asp-for="Username" autocomplete="@(Demo.Enabled ? "off" : "username")" autofocus="@(!Model.Ways.Closed)" /></label>
     <label>Passwort <input asp-for="Password" type="password" value="@Model.Prefill" autocomplete="@(Demo.Enabled ? "off" : "current-password")" /></label>
     <button type="submit">Anmelden</button>
     <div class="login-passkey" id="passkey-area" hidden>
@@ -32,6 +38,13 @@
             Mit Passkey anmelden
         </button>
     </div>
+    @if (Model.Ways.ResetOpen) { <p class="login-forgot"><a href="/login/forgot">Passwort vergessen?</a></p> }
+    </details>
+    @if (!Model.Ways.Closed && Model.Providers.Count > 0)
+    {
+        <div class="login-or">oder</div>
+        <div class="login-ways">@foreach (var p in Model.Providers) { <a class="button secondary login-way" href="/login/sso/@p.Id?returnUrl=@Uri.EscapeDataString(Model.ReturnUrl)">@Data(p.Name)</a> }</div>
+    }
     <p class="login-languages muted fine">@foreach (var l in Languages.All) { if (l == Texts.Current.Language) { <strong>@Data(l.Name)</strong> } else { <a href="/login?lang=@l.Code&returnUrl=@Uri.EscapeDataString(Model.ReturnUrl ?? "")">@Data(l.Name)</a> } }</p>
 </form>
 

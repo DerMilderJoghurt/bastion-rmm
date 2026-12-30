@@ -14,7 +14,7 @@ namespace Bastion.Server.Pages.Workflows;
 
 /// <summary>Ein Workflow oder Baustein im Editor. „/workflows/new“ legt einen neuen an, auf Wunsch aus einer Vorlage. Gezeichnet wird in workflow-edit.js.</summary>
 [RequirePermission(Permissions.WorkflowsView)]
-public sealed class EditModel(BastionDbContext db, UserAccess userAccess, WorkflowStore store, WorkflowVault vault, ScriptIndex scripts, ConditionLists lists, AuditLog audit, TimeProvider time) : PageModel
+public sealed class EditModel(BastionDbContext db, UserAccess userAccess, WorkflowStore store, WorkflowVault vault, ScriptIndex scripts, ConditionLists lists, Updates.ExtensionCatalog extensions, AuditLog audit, TimeProvider time, Ai.AiStore ai, WorkflowInboxStore inbox) : PageModel
 {
     public Guid? Id { get; private set; }
     public bool Block { get; private set; }
@@ -49,6 +49,9 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, Workfl
         object KindOf(WorkflowKind k) => new
         {
             k.Key, label = Texts.Say(k.Label), text = Texts.Say(k.Text), group = Texts.Say(k.Group), k.Icon, k.Disturbs, k.Device, locked = k.Rights?.FirstOrDefault(r => !access.HasAny(r)) is { } right ? Texts.Say(Permissions.LabelOf(right)) : null,
+            // Ohne Anbieter lässt sich der KI-Schritt nicht wählen, ohne Postfach der Auslöser nicht.
+            missing = k.Key == WorkflowCatalog.Ai && !ai.Ready ? Texts.Say("Dafür muss der KI-Chat eingerichtet sein.") : k.Key == WorkflowCatalog.Mail && !inbox.Current.Mail ? Texts.Say("Dafür muss unter Einstellungen › Workflows ein Postfach eingerichtet sein.") : null,
+            asking = k.Ready is { } b ? Blocks.BlockCatalog.Asking(b) : null,
             fields = k.Fields.Select(f => new { f.Key, label = Texts.Say(f.Label), f.Type, f.Required, hint = Texts.Say(f.Hint), f.Usual, @if = f.If, choices = f.Choices?.Select(c => new[] { c.Value, Texts.Say(c.Label) }) }),
         };
         var jobs = await db.Jobs.AsNoTracking().Where(j => j.Name != "").OrderBy(j => j.Name).Select(j => new { j.Id, j.Name }).ToListAsync(ct);
@@ -67,11 +70,12 @@ public sealed class EditModel(BastionDbContext db, UserAccess userAccess, Workfl
                 job = jobs, field = options.CustomFields.Select(f => new { f.Id, f.Name, f.Type, f.Options }), assignment = options.Rules.Select(r => new { r.Id, r.Name }), site = options.Customers.SelectMany(c => c.Sites.Select(s => new { s.Id, Name = $"{c.Name}, {s.Name}" })),
                 role = await db.Roles.AsNoTracking().OrderBy(r => r.Name).Select(r => new { r.Id, r.Name }).ToListAsync(ct), user = await db.Users.AsNoTracking().OrderBy(u => u.Username).Select(u => new { u.Id, Name = u.Username }).ToListAsync(ct),
                 workflow = others.Where(x => x.Kind == WorkflowEntity.Whole).Select(x => new { x.Id, x.Name }), block = others.Where(x => x.Kind == WorkflowEntity.Block).Select(x => new { x.Id, x.Name }),
-                script = scripts.All.Where(s => ScriptIndex.Unusable(s, false) is null).Select(s => new { s.Id, s.Name, outputs = s.Definition!.Outputs.Select(x => new { x.Name, x.Label }), secrets = s.Definition.Inputs.Where(x => x.Type == ScriptTypes.Password).Select(x => x.Name) }),
+                script = scripts.All.Where(s => ScriptIndex.UnusableInWorkflow(s) is null).Select(s => new { s.Id, s.Name, outputs = s.Definition!.Outputs.Select(x => new { x.Name, x.Label }), secrets = s.Definition.Inputs.Where(x => x.Type == ScriptTypes.Password).Select(x => x.Name) }),
+                model = ai.Active.SelectMany(p => Ai.AiStore.Read(p).Models.Select(m => new { Id = $"{p.Id}|{m}", Name = $"{p.Name}: {m}" })),
                 controller = (await db.Agents.AsNoTracking().Where(a => a.RemovalRequestedUtc == null && a.RolesJson != null).OrderBy(a => a.Hostname).Select(a => new { a.Id, Name = a.Hostname, a.RolesJson }).ToListAsync(ct)).Where(a => a.RolesJson!.Contains("AD-Domain-Services")).Select(a => new { a.Id, a.Name }),
                 operation = access.HasGlobal(Permissions.WorkflowsEdit) ? Api.Operations.Rest.Where(WorkflowRules.Offers).Where(x => x.Permission is null || access.HasAny(x.Permission)).Select(x => new { Id = x.Id, Name = Texts.Say(x.Summary), danger = x.Danger }).OrderBy(x => x.Name).ToList() : [],
             },
-            ownTags = others.SelectMany(x => x.Tags).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase), zone = TimeZoneInfo.Local.Id,
+            ownTags = others.SelectMany(x => x.Tags).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase), zone = TimeZoneInfo.Local.Id, direct = WorkflowCatalog.Direct, packageSources = Packages.PackageRules.Shown(extensions),
         }, WorkflowDefinition.Options);
         return Page();
     }

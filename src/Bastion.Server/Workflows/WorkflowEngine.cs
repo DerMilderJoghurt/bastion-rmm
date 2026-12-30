@@ -291,7 +291,7 @@ public sealed class WorkflowEngine(IServiceScopeFactory scopes, WorkflowSettings
                     var fresh = asks && run.State != WorkflowRunEntity.Approval;
                     (run.State, run.WakeUtc) = (asks ? WorkflowRunEntity.Approval : WorkflowRunEntity.Waiting, result.Wake);
                     await Keep();
-                    if (fresh) await AskAsync(services, run, result.Wait, ct);
+                    if (fresh) await AskAsync(services, run, result.Wait, item.Number, ct);
                     return;
                 case StepResult.Fine:
                     Note("ok", result.Message);
@@ -369,7 +369,7 @@ public sealed class WorkflowEngine(IServiceScopeFactory scopes, WorkflowSettings
         await steps.SendAsync(db, "team", title, text, "", null, ct);
     }
 
-    private static async Task AskAsync(IServiceProvider services, WorkflowRunEntity run, WorkflowPending wait, CancellationToken ct)
+    private static async Task AskAsync(IServiceProvider services, WorkflowRunEntity run, WorkflowPending wait, string step, CancellationToken ct)
     {
         var db = services.GetRequiredService<BastionDbContext>();
         var users = await db.Users.AsNoTracking().Where(u => !u.Disabled && (wait.Role == null || u.RoleId == wait.Role)).Select(u => u.Id).ToListAsync(ct);
@@ -379,6 +379,7 @@ public sealed class WorkflowEngine(IServiceScopeFactory scopes, WorkflowSettings
                 list.Add(new() { Id = Guid.NewGuid(), UserId = user, Title = "Freigabe nötig", Text = wait.Text ?? run.Name, Link = $"/workflows?run={run.Id}", AtUtc = DateTimeOffset.UtcNow });
         db.WorkflowNotices.AddRange(list);
         await db.SaveChangesAsync(ct);
+        await services.GetRequiredService<WorkflowTelegram>().AskAsync(db, run, step, wait.Text ?? run.Name, [.. list.Select(n => n.UserId)], wait.Until, ct);
         services.GetRequiredService<Notifications.Notifier>().Send(new("workflow.approval", "Freigabe nötig", $"{run.Name}: {wait.Text}"));
     }
 

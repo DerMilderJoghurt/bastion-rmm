@@ -243,6 +243,13 @@ func launch(ctx context.Context, c Config, addr *net.TCPAddr) error {
 		return err
 	}
 	if c.Mode == "rdp" {
+		if c.hasLogin() {
+			back, err := lendLogin(c, addr)
+			if err != nil {
+				return err
+			}
+			defer back()
+		}
 		cmd := exec.CommandContext(ctx, filepath.Join(system, "mstsc.exe"), "/v:"+addr.String())
 		if err := cmd.Start(); err != nil {
 			return err

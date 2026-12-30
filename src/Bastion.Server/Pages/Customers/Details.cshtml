@@ -1,5 +1,6 @@
 @page "/customers/{id:guid}"
 @model Bastion.Server.Pages.Customers.DetailsModel
+@inject Bastion.Server.Ai.AiStore AiStore
 @inject Bastion.Server.Assignments.ScheduleZones Zones
 @{
     var c = Model.Customer;
@@ -156,7 +157,7 @@
                 </section>
                 <section class="card block">
                     <h2 class="block-title"><span class="block-icon">@Html.Raw(Ico("M3 12V4h8l10 10-8 8zM7.5 7.5h.01"))</span>Tags</h2>
-                    <partial name="_TagBox" model='new Bastion.Server.Customers.TagBox($"/customers/{c.Id}?handler=Tags", c.Tags, c.InheritedTags, [], Model.KnownTags, Model.May(Permissions.CustomersEditNotes),
+                    <partial name="_TagBox" model='new Bastion.Server.Customers.TagBox($"/customers/{c.Id}?handler=Tags", c.Tags, c.InheritedTags, [], Model.May(Permissions.CustomersEditNotes),
                         "In den Zuweisungen als „Kunden-Tags“ nutzbar. Vererbte Tags stehen auch an allen Standorten und Geräten dieses Kunden.", "der Kunde", "alle seine Standorte, Geräte und Netzwerkgeräte", false)' />
                 </section>
                 <section class="card block">
@@ -164,6 +165,14 @@
                         @if (Model.May(Permissions.CustomersEditNotes)) { <button type="button" class="icon-button" data-open-dialog="cust-notes" data-tip="Bearbeiten" aria-label="Bearbeiten">@Html.Raw(Ico(Pencil))</button> }</div>
                     @if (c.Notes.Length > 0) { <p class="cust-notes">@Data(c.Notes)</p> } else { <p class="muted">Keine Notiz hinterlegt.</p> }
                 </section>
+                @if (AiStore.Ready || c.AiNotes.Length > 0)
+                {
+                <section class="card block">
+                    <div class="block-head"><h2 class="block-title"><span class="block-icon">@Html.Raw(Ico("M12 3l1.8 4.7L18.5 9.5 13.8 11.3 12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15v6M16 18h6"))</span>Hinweise für die KI</h2>
+                        @if (Model.May(Permissions.CustomersEditNotes)) { <button type="button" class="icon-button" data-open-dialog="cust-ai-notes" data-tip="Bearbeiten" aria-label="Bearbeiten">@Html.Raw(Ico(Pencil))</button> }</div>
+                    @if (c.AiNotes.Length > 0) { <p class="cust-notes">@Data(c.AiNotes)</p> } else { <p class="muted">Zum Beispiel „Der Server darf nur nachts neu starten“. Die KI beachtet es bei diesem Kunden.</p> }
+                </section>
+                }
             </aside>
         </div>
         @if (Model.May(Permissions.CustomersEditDetails))
@@ -190,6 +199,14 @@
                         <label class="field">Ort <input name="City" value="@c.City" maxlength="100" /></label>
                         <label class="field">Land <partial name="_CountrySelect" model='("Country", c.Country, (string?)null)' /></label>
                     </div>
+                    <div class="modal-actions"><button type="button" class="button secondary" data-close-dialog>Abbrechen</button><button type="submit" class="button">Speichern</button></div>
+                </form>
+            </dialog>
+            <dialog class="modal" id="cust-ai-notes" aria-labelledby="cust-ai-notes-title">
+                <form method="post" asp-page-handler="AiNotes" asp-route-id="@c.Id" class="modal-body">
+                    <div class="modal-head"><h2 id="cust-ai-notes-title">Hinweise für die KI</h2><button type="button" class="icon-button" data-close-dialog aria-label="Schließen">@Html.Raw(Ico("M6 6l12 12M18 6L6 18"))</button></div>
+                    <p class="muted fine">Sie gehen bei jeder Frage an den KI-Anbieter mit. Ein sicherer Schutz sind sie nicht: Die KI kann einen Hinweis übersehen. Trag keine Kennwörter ein.</p>
+                    <textarea name="aiNotes" rows="8" maxlength="4000">@Data(c.AiNotes)</textarea>
                     <div class="modal-actions"><button type="button" class="button secondary" data-close-dialog>Abbrechen</button><button type="submit" class="button">Speichern</button></div>
                 </form>
             </dialog>
@@ -283,7 +300,7 @@
                             <div class="md-bar" role="toolbar" aria-label="Formatierung">
                                 @foreach (var (cmd, label, tip) in MdButtons) { <button type="button" data-md-cmd="@cmd" data-tip="@tip" aria-label="@tip">@label</button> }
                             </div>
-                            <textarea id="text-@n" name="Text@(n)" rows="5" maxlength="@Bastion.Server.Customers.CompanyData.MaxText">@body</textarea>
+                            <textarea id="text-@n" name="Text@(n)" rows="5" maxlength="@Bastion.Server.Customers.CompanyData.MaxText">@Data(body)</textarea>
                         </div>
                     </div>
                 }
@@ -429,6 +446,10 @@
 
     case "links":
         <partial name="_Links" model='new Bastion.Server.Customers.WebLinks.View(c.Id, Model.Links, Model.May(Permissions.CustomersEditNotes), "Noch keine Verknüpfungen für diesen Kunden.")' />
+        break;
+
+    case "credentials":
+        <partial name="_Credentials" model='("customer", (Guid?)c.Id)' />
         break;
 
     case "assignments":

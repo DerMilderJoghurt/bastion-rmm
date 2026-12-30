@@ -40,7 +40,8 @@ public static class AreaRows
     public static string KeepRuns(string? old, string now, DateTimeOffset at)
     {
         var since = at.AddDays(-BackupAreas.KeepDays).ToUnixTimeMilliseconds();
-        static string Key(Dictionary<string, object> r) => string.Join('\n', new[] { "product", "title", "start" }.Select(k => r.GetValueOrDefault(k)?.ToString()));
+        // Bei Proxmox können zwei Gäste in zwei Datenspeichern gleich heißen und zur selben Zeit laufen.
+        static string Key(Dictionary<string, object> r) => string.Join('\n', (Backups.BackupRuns.Strict(r.GetValueOrDefault("product") as string) ? new[] { "product", "title", "start", "target" } : ["product", "title", "start"]).Select(k => r.GetValueOrDefault(k)?.ToString()));
         // Die ausführlichen Angaben schickt der Agent nur zu den neuesten Läufen. Was von früher da ist, bleibt am Lauf.
         var before = Read(old).DistinctBy(Key).ToDictionary(Key);
         Dictionary<string, object> With(Dictionary<string, object> r)

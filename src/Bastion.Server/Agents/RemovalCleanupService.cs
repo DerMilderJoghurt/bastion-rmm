@@ -46,6 +46,19 @@ public sealed class RemovalCleanupService(
             scope.ServiceProvider.GetRequiredService<RemovedAgents>().Remember(placed.Select(a => (a, $"{a.Site!.Customer?.Name} · {a.Site.Name}")), a => a.Site!.DeletionBy ?? a.Site.Customer?.DeletionBy ?? "");
             await db.SaveChangesAsync(ct);
         }
+        if (scope.ServiceProvider.GetService<Ai.AiStore>() is { } ai)
+        {
+            var (now, old) = (time.GetUtcNow(), time.GetUtcNow().AddDays(-ai.Current.Days));
+            // Alte Chats kommen erst in den Papierkorb, angepinnte bleiben. Endgültig weg ist etwas nur von dort aus.
+            await db.AiChats.Where(c => c.DeletedUtc == null && !c.Pinned && c.ActiveUtc < old).ExecuteUpdateAsync(s => s.SetProperty(c => c.DeletedUtc, now).SetProperty(c => c.Unread, 0), ct);
+            var gone = now.AddDays(-ai.Current.TrashDays);
+            await db.AiChats.Where(c => c.DeletedUtc < gone).ExecuteDeleteAsync(ct);
+            // Hochgeladen, aber nie abgeschickt.
+            var yesterday = now.AddDays(-1);
+            await db.AiFiles.Where(f => f.MessageId == null && f.CreatedUtc < yesterday).ExecuteDeleteAsync(ct);
+            var year = DateOnly.FromDateTime(now.UtcDateTime).AddMonths(-13);
+            await db.AiUsage.Where(u => u.Day < year).ExecuteDeleteAsync(ct);
+        }
         var deleted = ids.Count == 0 ? 0 : await db.Agents.Where(a => ids.Contains(a.Id) && a.RemovalRequestedUtc != null).ExecuteDeleteAsync(ct);
         foreach (var agent in deleted > 0 ? expired : [])
             await scope.ServiceProvider.GetRequiredService<AuditLog>().WriteAsAsync(null, AuditLog.SystemActor, "device.remove.expired", agent, agent.UninstallFailedUtc is null ? "Agent hat sich nicht gemeldet" : UninstallFailure.Parse(agent.UninstallFailureJson)?.Label ?? "Deinstallation fehlgeschlagen", ct);

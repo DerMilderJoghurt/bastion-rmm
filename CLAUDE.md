@@ -29,8 +29,14 @@ Gar nicht lesen oder durchsuchen: `Data/Migrations/` (28 MB, erzeugt), `wwwroot/
 | `src/Bastion.Server/Api/` | REST in `Operations/`, MCP in `Mcp*.cs` |
 | `src/Bastion.Server/Library/` | Skriptbibliothek und SNMP-Vorlagen, Seiten in `Pages/Scripts/` |
 | `src/Bastion.Server/Workflows/` | Workflows: Auslöser und Schritte in `WorkflowCatalog.cs`, Ablauf in `WorkflowEngine.cs` |
+| `src/Bastion.Server/Blocks/` | Fertige Aktionen: mitgelieferte Skripte in `Scripts/`, Felder und Systeme in `BlockCatalog.cs`; laufen in Jobs, Workflows und Vorgaben |
+| `src/Bastion.Server/Baselines/` | Vorgaben: Aktionen über Zuweisungen prüfen, durchsetzen, zurückstellen |
 | `src/Bastion.Server/Notifications/` | Benachrichtigungen: Regeln `NotifyRule.cs`, was wann rausgeht `NotifyPlan.cs`, Ablauf `NotifyWatch.cs`, Versand `Notifier.cs` |
+| `src/Bastion.Server/SignIn/` | Single Sign-on (OpenID, GitHub, SAML, LDAP), Kennwort vergessen, welche Wege der Anmeldung offen sind |
 | `src/Bastion.Server/Community/`, `Sharing/` | Teilen über das Repo bastion-community, Export und Import mit Namen statt Kennungen |
+| `src/Bastion.Server/Ai/` | KI-Chat: Anbieter, Gespräch, Freigabe. Ändern darf die KI nur über einen Plan (`AiChats.Offered`), außer der Schalter „Änderungen ohne Rückfrage“ ist an |
+| `src/Bastion.Server/Credentials/` | Zugänge für SSH und RDP: Vererbung, Test, Anmeldung |
+| `src/Bastion.Server/Tls/` | Zertifikat des Servers und Let's Encrypt (`Certificates/` sind die der Geräte) |
 | `src/Bastion.Server/Demo/` | Beispieldaten und Sperren der Demo |
 | `src/Bastion.Shared/Contracts/` | DTOs und Protokoll zwischen Server und Agent |
 | `src/Bastion.Agent/` | Windows-Agent: `Actions/`, `Platform/` (Inventar), `Channels/` (Shell, Dateien, Tunnel), `Remote/` (Bildschirm, auch Linux/macOS) |
@@ -44,13 +50,17 @@ Gar nicht lesen oder durchsuchen: `Data/Migrations/` (28 MB, erzeugt), `wwwroot/
 - **Texte:** Deutsch im Code ist der Schlüssel, jeder neue Text braucht einen Eintrag in `en.json`. Namen von Kunden, Geräten und Benutzern in `@Data(…)`.
 - **Neuer Seiten-Handler:** Zeile in `Api/Operations/` oder begründeter Eintrag in `Api/ApiLeftOut.cs`.
 - **Neue Einstellungsseite:** ins Einstellungsmenü, mit eigenem Recht.
+- **Oberfläche:** Formular mit festem `action` braucht `@Html.AntiForgeryToken()`. Tag-Felder über `bastionTags.suggest`, Auswahllisten in Fenstern über `bastionFloat`, `data-stay` hält die Seite nach dem Speichern an ihrer Stelle.
+- **Adresse des Servers** nie aus der Konfiguration lesen, sondern über `PublicServerUrl`. Es kann zwei geben.
 - **Neuer Inventarbereich:** Beispieldaten in `Demo/`.
-- **Workflows, Skripte, Community:** Ein Workflow darf nur, was sein Verfasser darf. Skripte freigeben geht nur in der Oberfläche. Übernommenes ist aus und ohne Ziel. `Community/patterns.json` und `categories.json` müssen mit den Kopien in bastion-community übereinstimmen.
+- **Workflows, Skripte, Community:** Ein Workflow darf nur, was sein Verfasser darf. Skripte freigeben geht nur in der Oberfläche. Übernommenes ist aus und ohne Ziel. `Community/patterns.json` muss mit der Kopie in bastion-community übereinstimmen. Die Kategorien der Community kommen aus deren Repo (`categories.json`), nicht aus dem Code.
 - **Neuer Sensor:** zuerst `docs/SENSOREN.md` lesen. Er kommt als eigenes Paket, ohne Änderung und ohne Update am Server.
 - **Neue Agent-Funktion:** Mindestversion in `AgentFeatures.cs`. Ältere Agents müssen weiter funktionieren.
 - **Windows und Unix:** Agent-Funktionen gibt es oft doppelt (C# und Go). Prüfen, ob beide betroffen sind.
 - **Datenbank:** Migration mit `dotnet ef` erzeugen, von Hand höchstens Datenübernahme per `migrationBuilder.Sql` ergänzen.
 - Warnungen sind Fehler. `.ps1` in UTF-8 mit BOM.
+- **Anmeldung:** Ein vorhandenes Konto nie wegen gleichem Namen oder gleicher E-Mail mit einem Anbieter verbinden. Neue Wege zur Anmeldung fragen `SignInWays.Local`.
+- **Rückgabe eines Laufs:** Exit-Code 0 = OK, 1 = Fehler, 2 = Warnung, überall gleich.
 - Kennwörter und Schlüssel nie in API, MCP, Log oder Protokoll ausgeben. Steht ein Geheimnis in der Adresse, den HttpClient mit `RemoveAllLoggers()` anmelden.
 
 ## Befehle

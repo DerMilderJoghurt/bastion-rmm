@@ -88,7 +88,7 @@ function Install-BastionAgent([string] $ServerUrl, [string] $EnrollmentToken, [s
     function Get-Address([string] $Url) { try { ([uri] $Url).AbsoluteUri.TrimEnd('/').ToLowerInvariant() } catch { $Url } }
     function Get-Hex([string] $Text) { ($Text -replace '[^0-9A-Fa-f]').ToUpperInvariant() }
     # Angemeldet am selben Server? Vor der Anmeldung gibt es die Datei nicht.
-    function Test-SameServer { $s = Read-Json $state; [bool] ($s -and $s.ServerUrl -and (Get-Address $s.ServerUrl) -eq (Get-Address $ServerUrl)) }
+    function Test-SameServer { $s = Read-Json $state; [bool] ($s -and (@($s.ServerUrl) + @($s.Addresses) | Where-Object { $_ } | Where-Object { (Get-Address $_) -eq (Get-Address $ServerUrl) })) }
     # Der Kunde oder Standort des alten Agents wurde gelöscht. Mit seinen Zugangsdaten würde er sich gleich wieder deinstallieren.
     function Test-Forgotten {
         if (-not (Test-SameServer)) { return $false }

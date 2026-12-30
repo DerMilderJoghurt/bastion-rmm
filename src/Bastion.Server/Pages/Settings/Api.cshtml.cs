@@ -171,7 +171,7 @@ public sealed class ApiModel(BastionDbContext db, ApiKeys keys, McpConnections c
     {
         if (await MeAsync(ct) is not { } me) return Forbid();
         if (me.LockedUntilUtc > time.GetUtcNow()) return Answer(UserService.LockedText(me));
-        if (!users.VerifyPassword(me, input.Password)) return await RevealAsync(id, me, "Das Passwort stimmt nicht.", ct);
+        if (users.Confirm(me, input.Password, HttpContext) is { } wrong) return me.PasswordHash.Length > 0 ? await RevealAsync(id, me, wrong, ct) : Answer(wrong);
         if (me.TotpEnabled)
         {
             var code = input.Code?.Trim();

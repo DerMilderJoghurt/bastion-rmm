@@ -36,6 +36,7 @@ const (
 	partChat     = "chat"
 	partKiosk    = "kiosk"
 	partActions  = "actions"
+	partHome     = "home"
 )
 
 type (
@@ -244,6 +245,14 @@ func handle(ctx context.Context, r request, c caller) any {
 		return kiosk(c)
 	case "kioskstart":
 		return startKiosk(c, r.Id, r.Text)
+	case "home":
+		return home(c)
+	case "report":
+		return reportProblem(c)
+	case "restartplan":
+		return planRestart(c, r.Id)
+	case "quiet":
+		return setQuiet(c, r.Id)
 	case "actions":
 		return actions()
 	case "actionstart":
@@ -305,7 +314,8 @@ func state(ctx context.Context, c caller) windowState {
 	r := rule()
 	sections := []string{}
 	for _, s := range r.Sections {
-		if s == partVpn && !own.linked(c.account) || s == partKiosk && !tools.AtLeast(tools.Version(tools.Connect), 1, 19, 0) || s == partActions && !tools.AtLeast(tools.Version(tools.Connect), 1, 22, 0) {
+		if s == partVpn && !own.linked(c.account) || s == partKiosk && !tools.AtLeast(tools.Version(tools.Connect), 1, 19, 0) || s == partActions && !tools.AtLeast(tools.Version(tools.Connect), 1, 22, 0) ||
+			s == partHome && !tools.AtLeast(tools.Version(tools.Connect), 1, 24, 0) {
 			continue
 		}
 		sections = append(sections, s)

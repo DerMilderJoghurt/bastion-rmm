@@ -4,7 +4,7 @@ namespace Bastion.Server.Data;
 public sealed class PackageConfigEntity : Patching.ITimetable
 {
     public Guid Id { get; set; }
-    /// <summary>winget, brew, apt, dnf oder die Kennung einer weiteren Paketquelle, siehe <see cref="Packages.PackageRules"/>.</summary>
+    /// <summary>winget, brew, apt, dnf, flatpak, snap oder die Kennung einer weiteren Paketquelle, siehe <see cref="Packages.PackageRules"/>.</summary>
     public string Source { get; set; } = "";
     public string Name { get; set; } = "";
     public bool Enabled { get; set; }
@@ -22,6 +22,11 @@ public sealed class PackageConfigEntity : Patching.ITimetable
     public string What { get; set; } = "keep";
     /// <summary>Liste von <see cref="Packages.ConfigPackage"/> als JSON.</summary>
     public string PackagesJson { get; set; } = "[]";
+    /// <summary>Für dieses Softwarepaket hat Bastion die Konfiguration angelegt, als jemand es in einer Zuweisung ausgewählt hat.</summary>
+    public Guid? SetId { get; set; }
+    /// <summary>Programme aus den Softwarepaketen. Nicht gespeichert, <see cref="Packages.PackageService"/> füllt es beim Laden.</summary>
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped, System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<Packages.ConfigPackage> FromSets { get; set; } = [];
     /// <summary>Nur zum Ordnen und Suchen, sie gelten für keine Geräte.</summary>
     public List<string> Tags { get; set; } = [];
     public string Schedule { get; set; } = "timed";

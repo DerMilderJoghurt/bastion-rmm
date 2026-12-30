@@ -1,0 +1,35 @@
+@* Screenshot und Aufzeichnung in der Leiste eines Terminals. Model: welche der beiden Rechte der Benutzer hat. *@
+@model Bastion.Server.Pages.Devices.CaptureRights
+@inherits TextView<TModel>
+@Html.AntiForgeryToken()
+@if (Model.Screenshot)
+{
+    <details class="remote-menu" data-close-outside>
+        <summary class="icon-button" data-tip="Screenshot" aria-label="Screenshot">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l1.6-2.5h6.8L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" /><circle cx="12" cy="13" r="3.5" /></svg>
+        </summary>
+        <div class="remote-popover menu-list">
+            <button type="button" class="menu-item" data-remote-shot="clipboard">In die Zwischenablage</button>
+            <button type="button" class="menu-item" data-remote-shot="file">Als Datei speichern (PNG)</button>
+        </div>
+    </details>
+}
+@if (Model.Record)
+{
+    <details class="remote-menu" data-close-outside data-remote-record-menu>
+        <summary class="icon-button" data-tip="Shell aufzeichnen" aria-label="Shell aufzeichnen">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none" /></svg>
+        </summary>
+        <div class="remote-popover remote-settings">
+            <h3>Shell aufzeichnen</h3>
+            <label>Qualität der Aufnahme
+                <select data-record-quality>@foreach (var (value, label) in Bastion.Server.Recent.RemotePrefs.Records) { <option value="@value">@label</option> }</select>
+            </label>
+            <label class="check"><input type="checkbox" data-record-text checked /> <span>Verlauf auch als Textdatei speichern</span></label>
+            <small class="muted">Aufgezeichnet wird alles, was zu sehen ist, auch Kennwörter im Klartext. Verdeckte Eingaben sind nicht dabei. Die Dateien bleiben auf deinem Computer, Anfang und Ende stehen im Activity Feed.</small>
+            <small class="muted" data-record-format></small>
+            <button type="button" class="button" data-remote-record-start>Aufnahme starten</button>
+        </div>
+    </details>
+    <button type="button" class="button danger small remote-recording" data-remote-record-stop data-tip="Aufnahme beenden und speichern" aria-label="Aufnahme beenden" hidden><i></i><span class="mono"></span></button>
+}

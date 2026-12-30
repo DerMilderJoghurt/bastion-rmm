@@ -71,8 +71,21 @@ public static class AgentFeatures
     public const string OwnComputerMinVersion = "0.104.0";
     public const string SnmpTrapsMinVersion = "0.105.0";
 
+    /// <summary>Sperrt bei der Fernwartung Maus und Tastatur am Gerät. Der Mac kann es nicht verlässlich.</summary>
+    public const string InputLockMinVersion = "0.107.0";
+    /// <summary>Kennt beide Adressen des Servers, weicht aus und zieht um.</summary>
+    public const string AddressesMinVersion = "0.107.0";
+    /// <summary>Lässt sich ein neues Zertifikat vom Server nachweisen und bleibt so verbunden.</summary>
+    public const string CertificateMinVersion = "0.108.0";
+    /// <summary>Verschlüsselt die Fernwartung bis zum Browser, prüft dabei selbst die Verbote und zeigt am Gerät, dass aufgenommen wird.</summary>
+    public const string RemoteSealMinVersion = "0.107.0";
+
     /// <summary>Skripte aus der Bibliothek mit Eingaben, PowerShell 7, 32 Bit oder als angemeldeter Benutzer.</summary>
     public const string LibraryScriptsMinVersion = "0.106.0";
+    /// <summary>Liest nach einem Skript dessen Variablen aus, für Rückgaben und den Test im Editor.</summary>
+    public const string ScriptVariablesMinVersion = "0.108.0";
+    /// <summary>Bereich „Übersicht“ im Agent-Fenster.</summary>
+    public const string WindowHomeMinVersion = "0.108.0";
     /// <summary>Knöpfe für freigegebene Workflows im Agent-Fenster.</summary>
     public const string UserActionsMinVersion = "0.106.0";
     /// <summary>Dateien und Werte der Registrierung für Bedingungen.</summary>
@@ -147,6 +160,7 @@ public static class AgentFeatures
         new("Neustart aus Jobs mit Rückfrage beim Benutzer", JobRestartMinVersion, [], Applies: Windows),
         new("Eigene Pakete installieren", OwnPackagesMinVersion, [AgentActions.OwnPackage], Applies: Windows),
         new("Kiosk mit freigegebenen Programmen", PackagesMinVersion, [], Applies: a => !Linux(a)),
+        new("Übersicht im Agent-Fenster mit Ampel, Hinweisen und „Problem melden“", WindowHomeMinVersion, []),
         new("Knöpfe für Benutzer aus Workflows", UserActionsMinVersion, []),
         new("Bedingungen zu Dateien und zur Registrierung", ConditionPathsMinVersion, [AgentActions.ConditionPaths]),
         new("Paketlisten aus APT und DNF für den Katalog", PackagesMinVersion, [AgentActions.AppCatalog], Applies: a => Linux(a)),
@@ -185,6 +199,10 @@ public static class AgentFeatures
         new("Benutzerprofile löschen und Standardprogramme vorgeben", ManageMinVersion, [], Applies: Windows),
         new("Cronjobs anlegen und bearbeiten", ManageMinVersion, [], Applies: a => Linux(a) || Mac(a)),
         new("Nach der Fernwartung sperren und die Dauer zeigen", FoldersMinVersion, [], Applies: a => Windows(a) || Mac(a) || HasRemoteDesktop(a)),
+        new("Maus und Tastatur bei der Fernwartung sperren", InputLockMinVersion, [], Applies: a => Windows(a) || Linux(a) && HasRemoteDesktop(a)),
+        new("Fernwartung Ende-zu-Ende verschlüsseln und aufnehmen", RemoteSealMinVersion, [], Applies: a => Windows(a) || Mac(a) || HasRemoteDesktop(a)),
+        new("Zweite Adresse des Servers", AddressesMinVersion, []),
+        new("Neues Zertifikat des Servers von selbst annehmen", CertificateMinVersion, []),
         new("Agent-Log auf dem Server, auch bei ausgeschaltetem Gerät", LogUploadMinVersion, []),
         new("Ausführliches Agent-Log", LogPagesMinVersion, [AgentActions.LogVerbose]),
         new("Chat mit Benutzern", ChatMinVersion, [AgentActions.ChatPeople]),
@@ -214,6 +232,7 @@ public static class AgentFeatures
         new("Container und Art der virtuellen Maschine selbst erkennen", VirtualKindMinVersion, [], Applies: Linux),
         new("KI-Befehle", ScriptsMinVersion, [AgentActions.ScriptRun]),
         new("Skripte aus der Bibliothek mit Eingaben, PowerShell 7, 32 Bit oder als angemeldeter Benutzer", LibraryScriptsMinVersion, []),
+        new("Rückgaben aus den Variablen eines Skripts", ScriptVariablesMinVersion, []),
         new("Active Directory und Entra Connect", AdMinVersion, [AgentActions.AdRead, AgentActions.AdAction, AgentActions.EntraAction], Applies: a => Windows(a) && Server(a)),
         new("Gruppenrichtlinien neu laden und den Grund sehen, warum eine nicht ankommt", AdMinVersion, [AgentActions.GpoRefresh], Applies: Windows),
         new("Checks", ChecksMinVersion, [AgentActions.Check]),

@@ -44,14 +44,16 @@ type (
 		Bits    int           `json:"bits"`
 		User    bool          `json:"user"`
 		Values  []scriptValue `json:"values"`
+		// Return sind Variablen, deren Wert zurückkommen soll, All meint alle, die das Skript selbst setzt (ab 0.108.0).
+		Return []string `json:"return"`
+		All    bool     `json:"all"`
 	}
 )
 
 var (
 	//go:embed library_start.ps1
-	startScript  string
-	libraryStart = encodedCommand(strings.ReplaceAll(startScript, "\r\n", "\n"))
-	inputName    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
+	startScript string
+	inputName   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 	// Damit ließe sich ändern, wie das Skript startet. Der Server lehnt noch mehr Namen ab (ScriptNames).
 	reservedNames = []string{"PATH", "HOME", "USER", "LOGNAME", "SHELL", "IFS", "ENV", "BASH_ENV", "BASHOPTS", "SHELLOPTS", "PS4", "PROMPT_COMMAND", "PSMODULEPATH"}
 )

@@ -31,6 +31,8 @@ public sealed record NotifySettings
     public string MailUser { get; init; } = "";
     public string MailPassword { get; init; } = "";
     public string MailFrom { get; init; } = "";
+    /// <summary>Name, der neben der Adresse steht (ab 0.113.0). Leer = nur die Adresse.</summary>
+    public string MailName { get; init; } = "";
     /// <summary>Empfänger, mit Komma getrennt.</summary>
     public string MailTo { get; init; } = "";
 
@@ -41,7 +43,10 @@ public sealed record NotifySettings
     public string GraphSecret { get; init; } = "";
     /// <summary>Bis dahin gilt der Clientschlüssel, leer = unbekannt. Microsoft sagt es der Anwendung nicht.</summary>
     public DateOnly? GraphUntil { get; init; }
+    /// <summary>Objekt-ID der Unternehmensanwendung, wenn Bastion sie selbst angelegt hat (ab 0.113.0, siehe <see cref="GraphConnect"/>).</summary>
+    public string GraphObject { get; init; } = "";
     public string GraphFrom { get; init; } = "";
+    public string GraphName { get; init; } = "";
     public string GraphTo { get; init; } = "";
 
     /// <summary>Eigener Apprise-Server (ab 0.112.0).</summary>
@@ -51,6 +56,12 @@ public sealed record NotifySettings
     public string AppriseTags { get; init; } = "";
     public string AppriseUser { get; init; } = "";
     public string ApprisePassword { get; init; } = "";
+
+    /// <summary>Eigener Wortlaut der E-Mails (ab 0.113.0), leer = Standardtext. Ein Text in der Regel geht vor.</summary>
+    public string TextSubject { get; init; } = "";
+    public string TextBody { get; init; } = "";
+    public string EndSubject { get; init; } = "";
+    public string EndBody { get; init; } = "";
 
     /// <summary>Kanal, der einspringt, wenn eine Nachricht zweimal nicht ankam. Leer = keiner.</summary>
     public string Fallback { get; init; } = "";
@@ -97,15 +108,20 @@ public sealed record Notification(string Event, string Title, string Message)
 }
 
 /// <summary>Schickt Nachrichten im Hintergrund, damit keine Anmeldung auf einen Mailserver wartet.</summary>
-public sealed class Notifier(IHttpClientFactory http, IDataProtectionProvider protection, LanguageStore languages, DemoMode demo, Branding.BrandSettings brand, TimeProvider time, ILogger<Notifier> logger) : BackgroundService
+public sealed class Notifier(IHttpClientFactory http, IDataProtectionProvider protection, Microsoft.Extensions.Options.IOptions<BastionOptions> options, LanguageStore languages, DemoMode demo, Branding.BrandSettings brand, TimeProvider time, ILogger<Notifier> logger) : BackgroundService
 {
     public const string HttpClientName = "notify";
     private const string Key = "notifications";
+    /// <summary>So beginnt das Geheimnis, wenn sich die App mit einem Zertifikat anmeldet statt mit einem Clientschlüssel.</summary>
+    internal const string CertificateMark = "pfx:";
+    private string MicrosoftLogin => options.Value.MicrosoftLogin.TrimEnd('/');
+    private string MicrosoftGraph => options.Value.MicrosoftGraph.TrimEnd('/');
     private readonly Channel<Notification> _queue = Channel.CreateBounded<Notification>(new BoundedChannelOptions(200) { FullMode = BoundedChannelFullMode.DropOldest });
     private volatile NotifySettings _settings = new();
     private IDataProtector Protector => protection.CreateProtector("Bastion.Notifications.v1");
 
     public NotifySettings Settings => _settings;
+    internal string BrandName => brand.Name;
     /// <summary>Letztes Ergebnis je Weg; Text = Fehler, null = zugestellt.</summary>
     public IReadOnlyDictionary<string, (DateTimeOffset At, string? Error)> Last => _last;
     private volatile Dictionary<string, (DateTimeOffset, string?)> _last = [];
@@ -251,7 +267,7 @@ public sealed class Notifier(IHttpClientFactory http, IDataProtectionProvider pr
     {
         using var client = new SmtpClient(s.MailHost, s.MailPort) { EnableSsl = s.MailTls, Timeout = 20_000 };
         if (s.MailUser.Length > 0) client.Credentials = new NetworkCredential(s.MailUser, Open(s.MailPassword));
-        using var mail = new MailMessage { From = new MailAddress(s.MailFrom), Subject = Cut(m.Title.ReplaceLineEndings(" "), 250), Body = m.Message };
+        using var mail = new MailMessage { From = s.MailName.Length > 0 ? new MailAddress(s.MailFrom, s.MailName, System.Text.Encoding.UTF8) : new MailAddress(s.MailFrom), Subject = Cut(m.Title.ReplaceLineEndings(" "), 250), Body = m.Message };
         foreach (var address in to.Length > 0 ? NotifyChannels.Split(to) : s.Receivers) mail.To.Add(address);
         var id = NewId(s.MailFrom);
         mail.Headers.Add("Message-ID", id);
@@ -264,13 +280,24 @@ public sealed class Notifier(IHttpClientFactory http, IDataProtectionProvider pr
 
     private static string NewId(string from) => $"<{Guid.NewGuid():N}@{new MailAddress(from).Host}>";
 
+    /// <summary>Token des Bots, auch für Freigaben in Workflows. null = keins oder nicht mehr lesbar.</summary>
+    internal string? TelegramToken { get { try { return Open(_settings.TelegramToken) is { Length: > 0 } token ? token : null; } catch (InvalidOperationException) { return null; } } }
+
     // ---- Microsoft 365 ----
+
+    /// <summary>Anmeldung als dieselbe Anwendung, auch zum Lesen des Postfachs für Workflows.</summary>
+    internal Task<string> GraphTokenAsync(CancellationToken ct)
+        => _settings.GraphSecret.Length == 0 ? throw new InvalidOperationException("Trage zuerst unter Einstellungen › Benachrichtigungen die Anwendung für Microsoft 365 ein.") : GraphTokenAsync(_settings, ct);
 
     private async Task<string> GraphTokenAsync(NotifySettings s, CancellationToken ct)
     {
         if (_graph is { } known && ReferenceEquals(known.For, s) && known.Until > time.GetUtcNow()) return known.Token;
-        using var response = await http.CreateClient(HttpClientName).PostAsync($"https://login.microsoftonline.com/{Uri.EscapeDataString(s.GraphTenant)}/oauth2/v2.0/token",
-            new FormUrlEncodedContent(new Dictionary<string, string> { ["client_id"] = s.GraphApp, ["client_secret"] = Open(s.GraphSecret), ["scope"] = "https://graph.microsoft.com/.default", ["grant_type"] = "client_credentials" }), ct);
+        var secret = Open(s.GraphSecret);
+        var address = $"{MicrosoftLogin}/{Uri.EscapeDataString(s.GraphTenant)}/oauth2/v2.0/token";
+        Dictionary<string, string> form = new() { ["client_id"] = s.GraphApp, ["scope"] = "https://graph.microsoft.com/.default", ["grant_type"] = "client_credentials" };
+        if (secret.StartsWith(CertificateMark, StringComparison.Ordinal)) (form["client_assertion_type"], form["client_assertion"]) = ("urn:ietf:params:oauth:client-assertion-type:jwt-bearer", Assertion(secret[CertificateMark.Length..], s.GraphApp, address, time.GetUtcNow()));
+        else form["client_secret"] = secret;
+        using var response = await http.CreateClient(HttpClientName).PostAsync(address, new FormUrlEncodedContent(form), ct);
         var answer = await ReadAsync(response, ct);
         if (response.IsSuccessStatusCode && answer?.TryGetProperty("access_token", out var token) == true)
         {
@@ -280,24 +307,58 @@ public sealed class Notifier(IHttpClientFactory http, IDataProtectionProvider pr
         throw new InvalidOperationException(NotifyChannels.SignInProblem(answer?.TryGetProperty("error_description", out var text) == true ? text.GetString() ?? "" : ""));
     }
 
+    /// <summary>Ausweis der App, unterschrieben mit ihrem Zertifikat.</summary>
+    internal static string Assertion(string pfx, string app, string address, DateTimeOffset now)
+    {
+        using var certificate = System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadPkcs12(Convert.FromBase64String(pfx), null);
+        using var key = System.Security.Cryptography.X509Certificates.RSACertificateExtensions.GetRSAPrivateKey(certificate) ?? throw new CryptographicException();
+        static string Part(object value) => System.Buffers.Text.Base64Url.EncodeToString(JsonSerializer.SerializeToUtf8Bytes(value));
+        var text = Part(new Dictionary<string, string> { ["alg"] = "PS256", ["typ"] = "JWT", ["x5t#S256"] = System.Buffers.Text.Base64Url.EncodeToString(SHA256.HashData(certificate.RawData)) })
+            + "." + Part(new { aud = address, iss = app, sub = app, jti = Guid.NewGuid().ToString(), nbf = now.AddMinutes(-1).ToUnixTimeSeconds(), exp = now.AddMinutes(8).ToUnixTimeSeconds() });
+        return $"{text}.{System.Buffers.Text.Base64Url.EncodeToString(key.SignData(System.Text.Encoding.ASCII.GetBytes(text), HashAlgorithmName.SHA256, RSASignaturePadding.Pss))}";
+    }
+
+    /// <summary>Schickt eine Testmail und sagt bei einem Fehler, an welchem Schritt es lag (ab 0.113.0).</summary>
+    public async Task<(string? Error, List<MailStep> Steps)> ProbeAsync(string channel, CancellationToken ct)
+    {
+        var results = await SendNowAsync(new("test", "Probe", "Diese Nachricht hat jemand in den Einstellungen von Hand ausgelöst."), ct, channel);
+        var s = _settings;
+        if (results.Count == 0) return ("Dieser Weg ist nicht eingeschaltet.", []);
+        var error = results.Values.First();
+        if (channel == NotifyChannels.Mail)
+        {
+            if (error is null) return (null, []);
+            string password;
+            try { password = Open(s.MailPassword); } catch (InvalidOperationException e) { return (e.Message, []); }
+            return (error, demo.Enabled ? [] : await MailCheck.SmtpAsync(s.MailHost, s.MailPort, s.MailTls, s.MailUser, password, s.MailFrom, s.Receivers, ct));
+        }
+        if (error is null || demo.Enabled) return (error, []);
+        string[] names = ["Anmeldung", "Recht", "Postfach", "Senden"];
+        var at = _graph is { } login && ReferenceEquals(login.For, s) || _failed is not null ? Array.IndexOf(names, _failed ?? "Senden") : 0;
+        return (error, [.. names.Select((n, i) => new MailStep(n, i < at ? true : i == at ? false : null, i == at ? error : ""))]);
+    }
+
+    /// <summary>Schritt, an dem Microsoft die letzte Mail ablehnte. null = schon die Anmeldung ging nicht.</summary>
+    private volatile string? _failed;
+
+    private static string? ErrorCode(JsonElement? answer) => answer?.TryGetProperty("error", out var e) == true && e.ValueKind == JsonValueKind.Object && e.TryGetProperty("code", out var c) ? c.GetString() : null;
+
     private async Task<string?> GraphAsync(NotifySettings s, string to, Notification m, CancellationToken ct)
     {
+        _failed = null;
         var token = await GraphTokenAsync(s, ct);
         var id = NewId(s.GraphFrom);
-        var mime = NotifyChannels.Mime(s.GraphFrom, to.Length > 0 ? NotifyChannels.Split(to) : NotifyChannels.Split(s.GraphTo), Cut(m.Title.ReplaceLineEndings(" "), 250), m.Message, id, m.ReplyTo, time.GetUtcNow());
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"https://graph.microsoft.com/v1.0/users/{Uri.EscapeDataString(s.GraphFrom)}/sendMail") { Content = new StringContent(Convert.ToBase64String(System.Text.Encoding.ASCII.GetBytes(mime)), System.Text.Encoding.ASCII, "text/plain") };
+        var mime = NotifyChannels.Mime(s.GraphFrom, s.GraphName, to.Length > 0 ? NotifyChannels.Split(to) : NotifyChannels.Split(s.GraphTo), Cut(m.Title.ReplaceLineEndings(" "), 250), m.Message, id, m.ReplyTo, time.GetUtcNow());
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{MicrosoftGraph}/v1.0/users/{Uri.EscapeDataString(s.GraphFrom)}/sendMail") { Content = new StringContent(Convert.ToBase64String(System.Text.Encoding.ASCII.GetBytes(mime)), System.Text.Encoding.ASCII, "text/plain") };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var response = await http.CreateClient(HttpClientName).SendAsync(request, ct);
         if (response.IsSuccessStatusCode) return id;
         // Eine gerade erteilte Berechtigung steht erst in einer neuen Anmeldung.
         _graph = null;
-        throw response.StatusCode switch
-        {
-            HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized => new InvalidOperationException("Microsoft lässt das Senden nicht zu. Der App fehlt die Anwendungsberechtigung „Mail.Send“ mit Zustimmung eines Administrators, oder sie darf dieses Postfach nicht benutzen. Neue Berechtigungen gelten oft erst nach einigen Minuten."),
-            HttpStatusCode.NotFound => new InvalidOperationException("Das Absender-Postfach gibt es in Microsoft 365 nicht."),
-            HttpStatusCode.TooManyRequests => new InvalidOperationException("Microsoft nimmt gerade nichts mehr an. Bastion versucht es später noch einmal."),
-            _ => new HttpRequestException(null, null, response.StatusCode),
-        };
+        if ((int)response.StatusCode >= 500) throw new HttpRequestException(null, null, response.StatusCode);
+        var (step, why) = MailCheck.Graph((int)response.StatusCode, ErrorCode(await ReadAsync(response, ct)) ?? "", s.GraphFrom);
+        _failed = step;
+        throw new InvalidOperationException(why);
     }
 
     // ---- Apprise ----

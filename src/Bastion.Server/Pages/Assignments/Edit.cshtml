@@ -92,10 +92,9 @@
             @if (Model.CanEdit)
             {
                 <div class="tag-new">
-                    <input type="text" list="asg-tags-known" maxlength="40" placeholder="Tag eingeben, Enter zum Hinzufügen" aria-label="Neues Tag" autocomplete="off" data-tag-input />
+                    <input type="text" maxlength="40" placeholder="Tag eingeben, Enter zum Hinzufügen" aria-label="Neues Tag" autocomplete="off" data-tag-input />
                     <select class="select" data-tag-mode aria-label="Wo das neue Tag gilt"></select>
                 </div>
-                <datalist id="asg-tags-known"></datalist>
             }
         </div>
     </div>
@@ -109,6 +108,11 @@
             <input type="checkbox" role="switch" data-asg-active disabled="@dis" />
             <span class="asg-switch-track"></span> Aktiv
         </label>
+    </div>
+    <div class="asg-field">
+        <span class="asg-label">Gilt bis (optional)</span>
+        <span class="muted fine">Zu diesem Zeitpunkt schaltet Bastion die Zuweisung aus. Vorgaben stellt es dann zurück. Leer heißt: ohne Ende.</span>
+        <input type="datetime-local" class="input" data-asg-ends aria-label="Gilt bis" disabled="@dis" />
     </div>
 
     <label class="asg-switch">

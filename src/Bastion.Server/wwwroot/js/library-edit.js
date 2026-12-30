@@ -44,10 +44,11 @@
 
         // ---- Allgemein ----
         const name = input(name0, { max: 100 }), group = categorySelect(choices.categories, fresh && !copy ? category ?? from.category : from.category), about = input(from.description ?? '', { max: 1000, lines: 2 });
-        const checks = card('Monitoring', 'Läuft als Check. Der Rückgabewert entscheidet über OK, Warnung oder Fehler.', from.checks), jobs = card('Job', 'Läuft nach Plan, von Hand am Gerät oder zur Selbstheilung.', from.jobs);
+        const checks = card('Monitoring', 'Läuft als Check oder zur Selbstheilung. Der Rückgabewert entscheidet über OK, Warnung oder Fehler.', from.checks), jobs = card('Job', 'Läuft nach Plan, von Hand am Gerät oder zur Selbstheilung.', from.jobs), flows = card('Workflow', 'Läuft als Schritt „Skript ausführen“ in einem Workflow.', from.workflows ?? from.jobs);
         const shell = select(Shells, def.shell), edition = select([['5', 'Windows PowerShell 5.1'], ['7', 'PowerShell 7']], def.edition), bits = select([['64', '64 Bit'], ['32', '32 Bit']], String(def.bits));
         const minutes = def.seconds % 60 === 0, time = numberField(minutes ? def.seconds / 60 : def.seconds, 1), unit = select([['60', 'Minuten'], ['1', 'Sekunden']], minutes ? '60' : '1'), user = select([['', 'SYSTEM'], ['1', 'Angemeldeter Benutzer']], def.user ? '1' : '');
         const systems = Systems.map(([k, t]) => { const c = check(t, def.platforms.includes(k), () => fits()); c.key = k; return c; }), ok = numberField(def.ok), warning = numberField(def.warning), bad = numberField(def.bad), identity = input(fresh ? '' : from.identity, { mono: true }); identity.readOnly = true;
+        const renew = button('Neu erzeugen', 'secondary', () => { identity.value = crypto.randomUUID?.() ?? '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (+c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> +c / 4).toString(16)); identity.dispatchEvent(new Event('change', { bubbles: true })); renewed.hidden = false; }), renewed = el('div', 'notice warn', el('span', null, 'Gilt erst mit „Speichern“. Danach ist es für Bastion beim Import ein anderes Skript.'), data?.shared && el('span', null, ' Das Skript ist in der Community geteilt: Wer es dort schon übernommen hat, bekommt die nächste Fassung als zweites Skript.'), data?.origin && data?.origin !== 'own' && el('span', null, ' Das Skript wurde übernommen: Die nächste Fassung von dort kommt als zweites Skript, dieses hier bleibt, wie es ist.')); renewed.hidden = true;
         const editionField = field('PowerShell-Version', edition), bitsField = field('Architektur', bits), note = el('p', 'muted fine');
         /** Was sich ausschließt, lässt sich gar nicht erst wählen. */
         function fits() {
@@ -60,11 +61,11 @@
         }
         const general = el('div', 'lb-side',
             el('div', 'lb-2', field('Name', name), field('Kategorie', group)), field('Beschreibung', about),
-            el('div', 'field', el('span', null, 'Einsatz'), el('div', 'lb-2', checks, jobs)),
+            el('div', 'field', el('span', null, 'Einsatz'), el('div', 'lb-3', checks, jobs, flows)),
             el('div', 'lb-3', field('Sprache', shell), editionField, bitsField), note,
             el('div', 'lb-3', el('div', 'field', el('span', null, 'Höchstdauer'), el('div', 'lb-pair', time, unit), el('small', 'muted', 'Danach bricht der Agent ab.')), field('Läuft als', user, 'SYSTEM heißt unter Linux und macOS root.'), el('div', 'field', el('span', null, 'Betriebssystem'), el('div', 'lb-checks', ...systems))),
             el('div', 'lb-3', field('Rückgabewert für OK', ok), field('Rückgabewert für Warnung', warning), field('Rückgabewert für Fehler', bad, 'Alles andere zählt auch als Fehler.')),
-            !fresh && field('Kennung für den Austausch', identity, 'Daran erkennt Bastion dasselbe Skript beim Import wieder und legt es nicht doppelt an.'),
+            !fresh && field('Kennung für den Austausch', el('div', 'lb-renew', identity, renew), 'Daran erkennt Bastion dasselbe Skript beim Import wieder und legt es nicht doppelt an.'), !fresh && renewed,
             !fresh && data.origin !== 'own' && el('p', 'muted fine', 'Herkunft: ', raw('span', null, `${data.originName}${data.path ? ` / ${data.path}` : ''}${data.license ? ` · ${data.license}` : ''}`)),
             !fresh && data.places.length > 0 && el('p', 'muted fine', 'Verwendet in: ', raw('span', null, data.places.slice(0, 20).join(', '))));
 
@@ -135,25 +136,50 @@
         function drawOutputs() {
             const sample = Object.fromEntries(def.outputs.slice(0, 4).map(o => [o.name.split('.')[0], { number: 8.4, bool: true, date: '2026-12-31' }[o.type] ?? 'Text']));
             const example = raw('pre', 'ac-code', JSON.stringify({ status: 'ok', summary: bastionSay('Alles in Ordnung'), output: Object.keys(sample).length ? sample : { frei_gb: 8.4 } }, null, 2));
+            const simple = shell.value === 'bash' ? 'knr="00123"' : shell.value === 'cmd' ? 'set "knr=00123"' : '$knr = "00123"';
             const power = '@{ status = "ok"; summary = "Alles in Ordnung"; output = @{ frei_gb = 8.4 } } | ConvertTo-Json -Depth 6 -Compress', other = shell.value === 'bash' ? 'echo \'{"status":"ok","summary":"Alles in Ordnung","output":{"frei_gb":8.4}}\'' : shell.value === 'cmd' ? 'echo {"status":"ok","summary":"Alles in Ordnung","output":{"frei_gb":8.4}}' : power;
-            outputBox.replaceChildren(el('div', 'lb-line', el('p', 'muted', 'Was das Skript zurückgibt. Bastion trägt die Werte in eigene Felder ein oder zeigt sie nur im Ergebnis.'), el('span', 'lb-sp'), edit && withIcon(Icons.plus, 'Rückgabe', 'small', () => editOutput(null))),
+            outputBox.replaceChildren(el('div', 'lb-line', el('p', 'muted', 'Was das Skript zurückgibt. Es genügt, im Skript die Variable mit diesem Namen zu setzen, Bastion liest sie danach aus.'), el('span', 'lb-sp'), edit && withIcon(Icons.plus, 'Rückgabe', 'small', () => editOutput(null))),
                 table(['Name', 'Typ', 'Wenn leer', 'Ziel', ''], def.outputs.map(o => el('tr', null, el('td', null, raw('strong', null, o.label), raw('small', 'muted block mono', o.name)), el('td', null, badge('outline', OutputTypes[o.type])), el('td', null, o.empty ? raw('span', null, o.empty) : el('span', 'muted', Dash)),
                     el('td', null, o.field ? el('span', null, 'Eigenes Feld ', raw('span', null, `„${fieldName(o.field)}“`)) : 'Nur im Ergebnis zeigen'), edit ? tools(() => editOutput(o), async () => { if (await bastionConfirm('Das eigene Feld behält seinen letzten Wert.', { title: `Rückgabe „${o.label}“ löschen?`, ok: 'Löschen', danger: true })) { def.outputs = def.outputs.filter(x => x !== o); drawOutputs(); changed(); } }) : el('td'))), 'Noch keine Rückgabe.'),
-                el('div', 'lb-box', el('h3', null, 'So endet die Ausgabe'), el('p', 'muted', 'Am Ende schreibt das Skript ein JSON-Objekt. Text davor ist erlaubt. „status“ ist ok, warning oder error, „summary“ die kurze Meldung, in „output“ stehen die Werte, auch Listen für Tabellen.'), el('div', 'ac-code-box', example),
+                el('div', 'lb-box', el('h3', null, 'So geht es am einfachsten'), el('p', 'muted', 'Setze im Skript die Variable und trag hier ihren Namen ein. Oder klick auf „Auf Gerät testen“: Danach siehst du alle Variablen mit ihrem Wert und wählst, welche in ein eigenes Feld gehen.'), el('div', 'ac-code-box', raw('pre', 'ac-code', simple)),
+                    el('small', 'muted', 'Das geht ab Agent 0.108.0, auch wenn das Skript mit „exit“ endet. Kennwörter überträgt Bastion dabei nicht.')),
+                el('div', 'lb-box', el('h3', null, 'Oder das Skript gibt JSON aus'), el('p', 'muted', 'Am Ende darf das Skript ein JSON-Objekt schreiben. Was darin steht, geht vor. Text davor ist erlaubt. „status“ ist ok, warning oder error, „summary“ die kurze Meldung, in „output“ stehen die Werte, auch Listen für Tabellen.'), el('div', 'ac-code-box', example),
                     el('p', 'muted', 'Zum Beispiel so:'), el('div', 'ac-code-box', raw('pre', 'ac-code', other), iconButton(Icons.copy, 'Kopieren', () => window.bastionDom.copy(other))),
                     el('small', 'muted', 'Fehlt ein Wert oder passt er nicht zum Typ, bleibt das Feld, wie es war, und der Lauf nennt den Grund. Sagen „status“ und Rückgabewert etwas Verschiedenes, gilt das Schlechtere.')));
         }
-        function editOutput(o) {
-            const g = K.dialog(o ? 'Rückgabe bearbeiten' : 'Neue Rückgabe', 'lb-m'), tech = input(o?.name ?? '', { max: 200, mono: true }), label = input(o?.label ?? '', { max: 100 }), type = select(Object.entries(OutputTypes), o?.type ?? 'text'), empty = input(o?.empty ?? '', { max: 200 }), target = fieldSelect(choices.fields.filter(x => x.fill), o?.field, 'Nur im Ergebnis zeigen'); g.d.dataset.noDraft = '';
-            g.content.append(el('div', 'lb-2', field('Technischer Name', tech, 'Name in „output“, mit Punkten auch darin: speicher.frei'), field('Anzeigename', label)), el('div', 'lb-2', field('Typ', type), field('Wenn leer', empty, 'Das trägt Bastion ein, wenn der Wert leer ist.')), field('Ziel', target, 'Zur Wahl stehen eigene Felder von Geräten.'));
-            g.ok.textContent = 'Übernehmen';
-            g.ok.onclick = () => {
-                const n = tech.value.trim();
+        /** Aus dem Test: eine Variable wird zur Rückgabe. */
+        const take = {
+            known: n => { const o = def.outputs.find(x => x.name.toLowerCase() === n.toLowerCase()); return o && (o.field ? `→ ${fieldName(o.field)}` : null); },
+            add: v => editOutput(def.outputs.find(x => x.name.toLowerCase() === v.name.toLowerCase()) ?? null, v),
+        };
+        const NewField = '+';
+        async function newField(key, label, type) {
+            const targets = { windows: ['server', 'client'], linux: ['linux'], macos: ['mac'] }, body = new URLSearchParams({ TechName: key, Name: label, Type: type });
+            for (const t of systems.filter(c => c.input.checked).flatMap(c => targets[c.key] ?? [])) body.append('Targets', t);
+            try {
+                const r = await fetch('/settings/fields?handler=Save', { method: 'POST', body, headers: { RequestVerificationToken: K.token() } }), a = r.ok ? await r.json() : {};
+                if (!a.error && !a.message) return 'Das Feld ließ sich nicht anlegen.'; if (a.error) return a.error;
+            } catch { return 'Der Server ist nicht erreichbar.'; }
+            choices.fields.push({ key, name: label, type, targets: [], fill: true }); return null;
+        }
+        function editOutput(o, seen) {
+            const guess = seen && ({ number: 'number', bool: 'bool', date: 'date' }[seen.type] ?? 'text'), fill = choices.fields.filter(x => x.fill), own = seen && fill.find(x => x.key.toLowerCase() === seen.name.toLowerCase());
+            const g = K.dialog(seen ? 'In eigenes Feld schreiben' : o ? 'Rückgabe bearbeiten' : 'Neue Rückgabe', 'lb-m'), tech = input(o?.name ?? seen?.name ?? '', { max: 200, mono: true }), label = input(o?.label ?? own?.name ?? seen?.name ?? '', { max: 100 }), type = select(Object.entries(OutputTypes), o?.type ?? guess ?? 'text'), empty = input(o?.empty ?? '', { max: 200 }), target = fieldSelect(fill, o?.field || own?.key, 'Nur im Ergebnis zeigen'); g.d.dataset.noDraft = '';
+            const creates = window.bastionMay('customfields.manage.edit') && (!seen || !own); if (creates) target.add(new Option(bastionSay('Neues Feld anlegen'), NewField), 1);
+            if (seen && creates && !o?.field) target.value = NewField;
+            if (seen) g.content.append(el('p', 'muted', 'Wert beim Test: ', raw('strong', null, seen.value || Dash)));
+            g.content.append(el('div', 'lb-2', field('Technischer Name', tech, 'So heißt die Variable im Skript, oder der Name in „output“ (dort mit Punkten auch darin: speicher.frei).'), field('Anzeigename', label)), el('div', 'lb-2', field('Typ', type, 'Bei Text bleiben führende Nullen stehen.'), field('Wenn leer', empty, 'Das trägt Bastion ein, wenn der Wert leer ist.')), field('Ziel', target, 'Zur Wahl stehen eigene Felder von Geräten.'));
+            g.ok.textContent = 'Übernehmen'; if (seen) tech.readOnly = true;
+            g.ok.onclick = () => g.busy(async () => {
+                const n = tech.value.trim(), shown = label.value.trim() || n;
                 if (!n) { g.say('Der technische Name fehlt.'); return; }
                 if (def.outputs.some(x => x !== o && x.name.toLowerCase() === n.toLowerCase())) { g.say(`Die Rückgabe „${n}“ gibt es schon.`); return; }
-                const next = { name: n, label: label.value.trim() || n, type: type.value, empty: empty.value.trim(), field: target.value };
-                def.outputs = o ? def.outputs.map(x => x === o ? next : x) : [...def.outputs, next]; g.d.close(); drawOutputs(); changed();
-            };
+                let into = target.value;
+                if (into === NewField) { into = n.replace(/\W+/g, '_').replace(/^[^A-Za-z]+/, ''); const wrong = await newField(into, shown, type.value); if (wrong) { g.say(wrong); return; } }
+                const next = { name: n, label: shown, type: type.value, empty: empty.value.trim(), field: into };
+                def.outputs = o ? def.outputs.map(x => x === o ? next : x) : [...def.outputs, next]; g.d.close(); drawOutputs(); changed(); counts();
+                if (seen) { take.again?.(); bastionToast('Die Rückgabe ist angelegt. Sie gilt, sobald du das Skript speicherst.', 'ok'); }
+            });
         }
 
         // ---- Selbstheilung ----
@@ -161,11 +187,11 @@
         function drawHeal() {
             const h = def.heal, body = el('div', 'lb-side'), own = el('div', 'lb-side'), lib = el('div'); let mode = h.script || !h.code ? 'library' : 'own';
             const on = toggle(el('strong', null, 'Selbstheilung einschalten'), h.enabled, v => { body.hidden = !v; }); body.hidden = !h.enabled;
-            const script = select([['', 'Bitte wählen …'], ...choices.heals.filter(x => x.id !== id).map(x => [x.id, `${x.name} (${x.language})`])], h.script ?? ''); script.dataset.search = ''; script.translate = false;
+            const script = select([['', 'Bitte wählen …'], ...choices.heals.filter(x => x.id !== id).map(x => [x.id, `${x.name} (${x.language}, ${[x.checks && bastionSay('Monitoring'), x.jobs && bastionSay('Job')].filter(Boolean).join(' + ')})`])], h.script ?? ''); script.dataset.search = ''; script.translate = false;
             if (h.script && script.value !== h.script) { script.add(new Option(bastionSay('Nicht mehr verfügbar'), h.script)); script.value = h.script; }
             const kind = select(Shells, h.shell), when2 = select([['bad', 'Fehler'], ['warn', 'Warnung und Fehler']], h.on), max = numberField(h.max, 1, 100), hours = numberField(h.hours, 1, 720), recheck = numberField(h.recheck, 1, 1440), alarm = select([['', 'Erst, wenn die Heilung nicht hilft'], ['1', 'Sofort']], h.alarmNow ? '1' : '');
             healCode = K.editor(h.code, h.shell, null, !edit); kind.addEventListener('change', () => healCode.shell(kind.value));
-            lib.append(field('Skript', script, 'Nur freigegebene Skripte mit Einsatz „Job“. Es läuft mit seinen eigenen Vorgaben.')); own.append(field('Sprache', kind), healCode.box);
+            lib.append(field('Skript', script, 'Nur freigegebene Skripte mit Einsatz „Monitoring“ oder „Job“. Es läuft mit seinen eigenen Vorgaben.')); own.append(field('Sprache', kind), healCode.box);
             const show = () => { lib.hidden = mode !== 'library'; own.hidden = mode !== 'own'; }; show();
             body.append(segment([['library', 'Skript aus der Bibliothek'], ['own', 'Eigenes Skript']], mode, v => { mode = v; show(); }, 'Womit heilen?'), lib, own,
                 el('div', 'lb-2', field('Starten bei', when2), field('Alarm', alarm)),
@@ -180,7 +206,7 @@
 
         // ---- Zusammen ----
         const readGeneral = () => ({ shell: shell.value, edition: edition.value, bits: Number(bits.value), seconds: Math.round(Number(time.value) * Number(unit.value)) || 0, user: !!user.value, platforms: systems.filter(c => c.input.checked).map(c => c.key), ok: Number(ok.value) || 0, warning: Number(warning.value) || 0, bad: Number(bad.value) || 0 });
-        const collect = () => ({ name: name.value.trim(), description: about.value.trim(), category: group.value, checks: checks.input.checked, jobs: jobs.input.checked, definition: { ...def, ...readGeneral(), script: code.value, heal: readHeal() } });
+        const collect = () => ({ name: name.value.trim(), description: about.value.trim(), category: group.value, checks: checks.input.checked, jobs: jobs.input.checked, workflows: flows.input.checked, definition: { ...def, ...readGeneral(), script: code.value, heal: readHeal() } });
         const Tabs = { general: ['Allgemein', Icons.set, general], code: ['Skript', Icons.code, codeTab], inputs: ['Eingaben', Icons.into, inputBox, () => def.inputs.length], outputs: ['Rückgaben', Icons.out, outputBox, () => def.outputs.length], heal: ['Selbstheilung', Icons.heal, healBox], view: ['Anzeige', Icons.ui, ui.box] };
         const nav = el('nav', 'tabs wrap'), badges = {}; nav.setAttribute('aria-label', 'Bereich');
         const buttons = Object.fromEntries(Object.entries(Tabs).map(([key, [text, d, , n]]) => { const b = el('button', null, icon(d), ' ', el('span', null, text)); b.type = 'button'; if (n) b.append(' ', badges[key] = el('span', 'count-badge')); b.addEventListener('click', () => go(key)); return [key, b]; }));
@@ -201,14 +227,14 @@
         f.d.bastionState = {
             dirty: () => edit && !Same(collect(), started), read: () => ({ ...safe(collect()), tab }),
             apply(s) {
-                def = Object.assign(def, structuredClone(s.definition)); name.value = s.name; about.value = s.description; set(group, s.category); checks.input.checked = s.checks; jobs.input.checked = s.jobs;
+                def = Object.assign(def, structuredClone(s.definition)); name.value = s.name; about.value = s.description; set(group, s.category); checks.input.checked = s.checks; jobs.input.checked = s.jobs; flows.input.checked = s.workflows ?? s.jobs;
                 set(shell, def.shell); set(edition, def.edition); set(bits, String(def.bits)); const m = def.seconds % 60 === 0; time.value = m ? def.seconds / 60 : def.seconds; set(unit, m ? '60' : '1'); set(user, def.user ? '1' : ''); for (const c of systems) c.input.checked = def.platforms.includes(c.key);
                 ok.value = def.ok; warning.value = def.warning; bad.value = def.bad; code.value = def.script; drawInputs(); drawOutputs(); drawHeal(); fits(); counts(); go(s.tab in Tabs ? s.tab : tab);
             },
         };
 
         // ---- Knöpfe ----
-        const testing = may('release') && withIcon(Icons.run, 'Auf Gerät testen', 'secondary', () => { const now = collect(); E.test({ script: fresh ? null : id, name: now.name, definition: now.definition }); });
+        const testing = may('release') && withIcon(Icons.run, 'Auf Gerät testen', 'secondary', () => { const now = collect(); E.test({ script: fresh ? null : id, name: now.name, definition: now.definition, take: edit && take }); });
         f.left(testing, !fresh && data.origin === 'own' && window.bastionMay('community.share') && withIcon(Icons.share, 'Teilen', 'secondary', () => window.bastionShare('script', id, data.name)), !fresh && data.state !== 'released' && withIcon(Icons.eye, data.state === 'newer' ? 'Neue Fassung vergleichen' : 'Prüfen', 'secondary', () => { f.d.close(); E.review(id, done); }));
         if (!edit) { f.ok.hidden = true; f.cancel.textContent = 'Schließen'; return f; }
         f.ok.textContent = 'Speichern';
@@ -217,7 +243,7 @@
             if (!now.name) { go('general'); f.say('Gib dem Skript einen Namen.'); name.focus(); return; }
             if (!now.definition.script.trim()) { go('code'); f.say('Das Skript ist noch leer.'); return; }
             const stray = ui.problem(); if (stray) { go('view'); f.say(stray); return; }
-            const r = await post('Save', { script: fresh ? null : id, ...now, identity: fresh ? preset?.identity : null }, true);
+            const r = await post('Save', { script: fresh ? null : id, ...now, identity: fresh ? preset?.identity : identity.value }, true);
             if (!r.ok) { f.say(r.message); return; }
             bastionDialogSaved(f.d); f.d.close(); bastionToast(r.message, 'ok', r.extra?.state === 'released' ? undefined : 8000); done?.(r.extra);
         });

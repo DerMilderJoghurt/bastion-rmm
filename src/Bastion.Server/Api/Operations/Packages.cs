@@ -8,8 +8,9 @@ namespace Bastion.Server.Api;
 public static partial class Operations
 {
     private const string TagSoftwarePackages = "Programmpakete";
-    private const string PackageSources = "winget, brew, apt, dnf, own für eigene Pakete oder die Kennung einer weiteren Paketquelle.";
-    private const string PackageIdHelp = "Kennung aus search_packages („id“), zum Beispiel winget:Mozilla.Firefox, oder „package“ aus list_own_packages.";
+    private const string PackageSources = "winget, brew, apt, dnf, flatpak (Flathub), snap, own für eigene Pakete oder die Kennung einer weiteren Paketquelle.";
+    private const string PackageIdHelp = "Kennung aus search_packages („id“), zum Beispiel winget:Mozilla.Firefox, „package“ aus list_own_packages oder „package“ aus list_software_sets.";
+    private const string SetItemsHelp = "JSON-Liste, die alle Programme ersetzt, auch aus verschiedenen Quellen: [{\"id\":\"winget:Mozilla.Firefox\",\"name\":\"Mozilla Firefox\"},{\"id\":\"cask:firefox\",\"name\":\"Firefox\"}].";
 
     private static Operation Pack(string method, string path, string id, string summary, string handler)
         => Page(method, "/packages" + path, id, TagSoftwarePackages, summary, "/Patching/Packages", handler).Needs(method == "GET" ? P.UpdatesView : P.Any.PatchingManage);
@@ -19,7 +20,7 @@ public static partial class Operations
         .OneOf("runAs", PackageRules.System, PackageRules.User).About("runAs", "system = Dienstkonto, user = angemeldeter Benutzer mit erhöhten Rechten (nur Windows).")
         .OneOf("what", [.. PackageRules.Kinds.Select(k => k.Key)]).About("what", "keep = installieren und aktuell halten, update = nur aktualisieren, wo es schon installiert ist, all = alles aktualisieren, was über diese Quelle geht. „all“ geht nicht zusammen mit dem Kiosk.")
         .About("packages", "JSON-Liste, die alle Pakete ersetzt: [{\"id\":\"winget:Mozilla.Firefox\",\"name\":\"Mozilla Firefox\",\"version\":\"\",\"parameters\":\"\",\"installedAs\":\"\"}]. Ohne „version“ gilt die neueste. „parameters“ braucht das Recht für die Remote-Shell. "
-            + "„installedAs“ ist der Name in der Programmliste, wenn er vom Paketnamen abweicht, Sterne stehen für beliebigen Text.")
+            + "„installedAs“ ist der Name in der Programmliste, wenn er vom Paketnamen abweicht, Sterne stehen für beliebigen Text. Ein Softwarepaket steht mit „package“ aus list_software_sets als „id“ in der Liste.")
         .About("tags", "Tags zum Ordnen und Suchen, mit Komma getrennt. „none“ entfernt alle.")
         .OneOf("schedule", "timed", "every", "once", "none").About("schedule", "timed = zu den Uhrzeiten in „times“, every = in dem Abstand aus „every“, once = einmal zum Zeitpunkt in „once“, none = nur beim Systemstart.")
         .About("times", "Bis zu zwölf Uhrzeiten in der Ortszeit des Geräts, mit Komma getrennt, zum Beispiel 09:00,12:30,16:00.").About("every", "Nur mit „every“: Abstand in Minuten, 15 bis 44640. 60 = jede Stunde.")
@@ -31,7 +32,7 @@ public static partial class Operations
 
     private static IEnumerable<Operation> ForPackages() =>
     [
-        Pack("GET", "/{source}/catalog", "search_packages", "Pakete einer Quelle suchen: WinGet, Homebrew, APT, DNF oder eine weitere Paketquelle", "Catalog").Needs(P.UpdatesViewCatalog).About("source", "winget, brew, apt, dnf oder die Kennung einer weiteren Paketquelle.").About("q", "Jedes Wort muss vorkommen. Leer = alle Pakete.")
+        Pack("GET", "/{source}/catalog", "search_packages", "Pakete einer Quelle suchen: WinGet, Homebrew, APT, DNF, Flathub, Snap oder eine weitere Paketquelle", "Catalog").Needs(P.UpdatesViewCatalog).About("source", "winget, brew, apt, dnf oder die Kennung einer weiteren Paketquelle.").About("q", "Jedes Wort muss vorkommen. Leer = alle Pakete.")
             .OneOf("within", "all", "name", "id", "moniker", "publisher", "tag", "command", "description", "origin").About("within", "Worin gesucht wird. Vorgabe all.").OneOf("stand", "installed", "missing", "update").About("stand", "Bezogen auf die Geräte in „devices“.")
             .About("devices", "Ids von Geräten, mit Komma getrennt. Dann steht je Paket dabei, wo es installiert ist.").About("config", "Id einer Konfiguration, none = in keiner.").OneOf("exception", "with", "without"),
         Pack("GET", "/versions", "list_package_versions", "Alle Versionen eines Pakets, die neueste zuerst", "Versions").Needs(P.UpdatesViewCatalog).Require("package").About("package", PackageIdHelp),
@@ -50,6 +51,10 @@ public static partial class Operations
         PackConfig(Pack("PUT", "/configs/{config}", "update_package_config", "Konfiguration für Programmpakete ändern", "SaveConfig").Needs(P.PatchingManageConfigs)).Hide("source").Hint("Was fehlt, bleibt wie gespeichert."),
         Pack("PUT", "/configs/{config}/enabled", "toggle_package_config", "Konfiguration für Programmpakete ein- oder ausschalten", "ToggleConfig").Needs(P.PatchingManageConfigs),
         Pack("DELETE", "/configs/{config}", "delete_package_config", "Konfiguration für Programmpakete löschen. Installierte Programme bleiben.", "DeleteConfig").Needs(P.PatchingManageConfigs).Risky(),
+        Page("GET", "/software-sets", "list_software_sets", TagSoftwarePackages, "Softwarepakete: mehrere Programme unter einem Namen, mit den Stellen, an denen sie benutzt werden", "/Patching/Sets", "List").Needs(P.UpdatesViewCatalog),
+        Page("POST", "/software-sets", "create_software_set", TagSoftwarePackages, "Softwarepaket anlegen", "/Patching/Sets", "Save").Needs(P.PatchingManageConfigs).Hide("set").Require("name", "items").About("items", SetItemsHelp),
+        Page("PUT", "/software-sets/{set}", "update_software_set", TagSoftwarePackages, "Softwarepaket ändern. Die Änderung gilt überall, wo es benutzt wird. Ein herausgenommenes Programm wird nicht deinstalliert.", "/Patching/Sets", "Save").Needs(P.PatchingManageConfigs).About("items", SetItemsHelp).Hint("Was fehlt, bleibt wie gespeichert."),
+        Page("DELETE", "/software-sets/{set}", "delete_software_set", TagSoftwarePackages, "Softwarepaket löschen. Das geht erst, wenn es nirgends mehr benutzt wird.", "/Patching/Sets", "Delete").Needs(P.PatchingManageConfigs).Risky(),
         Pack("GET", "/{source}/exceptions", "list_package_exceptions", "Pakete, die Bastion nicht installiert und nicht aktualisiert", "Exceptions").Needs(P.UpdatesViewCatalog).About("source", PackageSources),
         Pack("POST", "/exceptions", "create_package_exceptions", "Pakete von Installation und Aktualisierung ausnehmen", "SaveException").Needs(P.PatchingManageExceptions).Hide("exception").Require("items", "scope")
             .About("items", "JSON-Liste, je Paket entsteht eine Ausnahme: [{\"id\":\"winget:Mozilla.Firefox\",\"name\":\"Mozilla Firefox\"}].").OneOf("scope", "global", "customer", "assignment").About("target", "Id des Kunden oder der Zuweisung, bei „global“ leer."),

@@ -215,7 +215,7 @@ internal static class DemoScripts
             var meta = Files.GetValueOrDefault(path).Meta;
             var s = new ScriptEntity
             {
-                Id = Id(name), Key = Key(name), Name = name, Description = text, CategoryId = category is null ? null : categories[category], ForChecks = checks, ForJobs = jobs, CreatedUtc = at, CreatedBy = "k.probe", UpdatedUtc = newer is null ? at : w.Now.AddHours(-5), UpdatedBy = newer is null ? "k.probe" : "Bastion",
+                Id = Id(name), Key = Key(name), Name = name, Description = text, CategoryId = category is null ? null : categories[category], ForChecks = checks, ForJobs = jobs, ForWorkflows = jobs, CreatedUtc = at, CreatedBy = "k.probe", UpdatedUtc = newer is null ? at : w.Now.AddHours(-5), UpdatedBy = newer is null ? "k.probe" : "Bastion",
                 SourceId = source?.Id, Origin = source?.Kind ?? (path.Length > 0 ? "community" : "own"), OriginName = source?.Name ?? (path.Length > 0 ? "Community" : ""), Path = source is null ? "" : path, License = path.Length == 0 ? "" : "MIT", Author = meta?.Author ?? "",
             };
             ScriptVersionEntity Version(int number, ScriptDefinition x, DateTimeOffset when, string commit, string by) => new() { Id = Guid.CreateVersion7(), ScriptId = s.Id, Number = number, DefinitionJson = (x with { Script = x.Script.ReplaceLineEndings("\n") }).ToJson(), Commit = commit, CommitUtc = commit.Length > 0 ? when : null, CreatedUtc = when, CreatedBy = by };

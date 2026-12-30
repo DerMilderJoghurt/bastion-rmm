@@ -44,26 +44,125 @@ public sealed partial class JobService
         Set(run, new() { Since = now });
         Note(run, job, $"Der Job beginnt ({JobRules.KindText(job)}{(run.Late ? ", nachgeholt" : "")})");
         await db.SaveChangesAsync();
-        var options = JobRules.Options(job);
         try
         {
-            await (job.Kind switch
-            {
-                JobKinds.Cmd => CommandAsync(db, run, job, options, agent),
-                JobKinds.Script => ScriptAsync(scope, db, run, job, options, agent),
-                JobKinds.Power => PowerAsync(scope, db, run, job, options, agent),
-                JobKinds.Service => ServicesAsync(db, run, job, options),
-                JobKinds.Uninstall => UninstallAsync(scope, db, run, job, options, agent),
-                JobKinds.Wol => WakeAsync(db, run, job, options, agent),
-                JobKinds.Scan => ScanAsync(db, run, job, options),
-                _ => FinishAsync(db, run, JobRunEntity.Failed, "Diese Art kennt Bastion nicht.", CancellationToken.None),
-            });
+            if (job.Secure.Length > 0) await SecureAsync(scope, db, run, job, agent);
+            else await WorkAsync(scope, db, run, job, agent);
         }
         catch (Exception ex) when (ex is not DbUpdateException)
         {
             logger.LogWarning(ex, "Jobs: „{Job}“ auf {AgentId} mit Fehler beendet", job.Name, run.AgentId);
             await FinishAsync(db, run, JobRunEntity.Failed, "In Bastion ist ein Fehler aufgetreten. Einzelheiten stehen im Log des Servers.", CancellationToken.None);
         }
+    }
+
+    private Task WorkAsync(AsyncServiceScope scope, BastionDbContext db, JobRunEntity run, JobEntity job, AgentEntity agent)
+    {
+        var options = JobRules.Options(job);
+            return job.Kind switch
+            {
+                JobKinds.Install => InstallAsync(db, run, job, options, agent),
+                JobKinds.Cmd => CommandAsync(db, run, job, options, agent),
+                JobKinds.Script or JobKinds.Block => ScriptAsync(scope, db, run, job, options, agent),
+                JobKinds.Power => PowerAsync(scope, db, run, job, options, agent),
+                JobKinds.Service => ServicesAsync(db, run, job, options),
+                JobKinds.Uninstall => UninstallAsync(scope, db, run, job, options, agent),
+                JobKinds.Wol => WakeAsync(db, run, job, options, agent),
+                JobKinds.Scan => ScanAsync(db, run, job, options),
+                _ => FinishAsync(db, run, JobRunEntity.Failed, "Diese Art kennt Bastion nicht.", CancellationToken.None),
+            };
+    }
+
+    // ---------- Vorher absichern ----------
+
+    /// <summary>Legt erst einen Wiederherstellungspunkt oder einen Snapshot an. Geht das nicht, läuft der Job nicht.</summary>
+    private async Task SecureAsync(AsyncServiceScope scope, BastionDbContext db, JobRunEntity run, JobEntity job, AgentEntity agent)
+    {
+        Set(run, new() { Phase = JobStep.Securing, Since = time.GetUtcNow(), Until = time.GetUtcNow() + WorkLimit });
+        Note(run, job, job.Secure == JobRules.SecurePoint ? "Erst kommt ein Wiederherstellungspunkt" : "Erst kommt ein Snapshot der virtuellen Maschine");
+        await db.SaveChangesAsync();
+        if (job.Secure == JobRules.SecurePoint)
+        {
+            if (agent.OsPlatform != JobRules.Windows || agent.ServerLike) { await FinishAsync(db, run, JobRunEntity.Failed, "Wiederherstellungspunkte gibt es nur unter Windows 10 und 11. Der Job lief nicht.", CancellationToken.None); return; }
+            var block = Bastion.Server.Blocks.BlockCatalog.Find("restorepoint")!;
+            var id = run.Id;
+            var (_, problem) = await scope.ServiceProvider.GetRequiredService<ScriptLauncher>().StartAsync(ScriptUse.Of(block.Script)!, agent, new Dictionary<string, ScriptValue> { ["text"] = new(ScriptValue.Fixed, job.Name) }, ScriptRunEntity.ByBaseline, CancellationToken.None, User(run),
+                done: (_, made, outcome) => SecuredAsync(id, outcome.State == ScriptOutcome.Ok, made.Problem ?? outcome.Message));
+            if (problem is not null) await SecuredAsync(run.Id, false, problem);
+            return;
+        }
+        var (ok, message) = await SnapshotAsync(scope, db, job, agent, User(run));
+        await SecuredAsync(run.Id, ok, message);
+    }
+
+    private async Task<(bool Ok, string Message)> SnapshotAsync(AsyncServiceScope scope, BastionDbContext db, JobEntity job, AgentEntity agent, string by)
+    {
+        var guests = await scope.ServiceProvider.GetRequiredService<Virtual.VmLinks>().ForAsync(agent.Site?.CustomerId, CancellationToken.None);
+        if (guests.ByDevice.GetValueOrDefault(agent.Id)?.Best is not { } vm) return (false, "Bastion kennt zu diesem Gerät keine virtuelle Maschine auf einem Hyper-V- oder Proxmox-Host.");
+        var name = $"Bastion {time.GetUtcNow().ToLocalTime():yyyy-MM-dd HH-mm}";
+        var result = vm.Kind == Virtual.VmGuests.HyperV
+            ? await actions.RunAsync(vm.HostId, AgentActions.HyperVAction, new Dictionary<string, string> { ["id"] = vm.Id, ["op"] = "checkpoint", ["name"] = name }, by, CancellationToken.None)
+            : await actions.RunAsync(vm.HostId, AgentActions.ProxmoxAction, new Dictionary<string, string> { ["id"] = vm.Id, ["node"] = vm.Node ?? "", ["op"] = "snapshot", ["name"] = name.Replace(' ', '-').Replace('.', '-'), ["description"] = $"Vor dem Job „{job.Name}“" }, by, CancellationToken.None);
+        return (result.Ok, result.Ok ? $"Snapshot „{name}“ auf {vm.Host} angelegt" : result.Message);
+    }
+
+    /// <summary>Ist gesichert, geht es mit dem Job weiter.</summary>
+    private async Task SecuredAsync(Guid id, bool ok, string message)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
+        if (await db.JobRuns.FirstOrDefaultAsync(r => r.Id == id && r.State == JobRunEntity.Running) is not { } run || Step(run).Phase != JobStep.Securing || _book.Jobs.GetValueOrDefault(run.JobId) is not { } job
+            || await db.Agents.AsNoTracking().Include(a => a.Site!.Customer).FirstOrDefaultAsync(a => a.Id == run.AgentId) is not { } agent) return;
+        if (!ok) { await FinishAsync(db, run, JobRunEntity.Failed, $"Das Absichern ging nicht, der Job lief nicht. {message}", CancellationToken.None); return; }
+        Note(run, job, message.Length > 0 ? message : "Abgesichert");
+        Set(run, new() { Since = time.GetUtcNow() });
+        await db.SaveChangesAsync();
+        await WorkAsync(scope, db, run, job, agent);
+    }
+
+    // ---------- Software installieren ----------
+
+    /// <summary>Reiht die Pakete im Patchmanagement ein und wartet auf das Ergebnis. Ausnahmen und Freigaben gelten wie dort.</summary>
+    private async Task InstallAsync(BastionDbContext db, JobRunEntity run, JobEntity job, JobOptions o, AgentEntity agent)
+    {
+        var device = (await packages.DevicesAsync(db, db.Agents.Where(a => a.Id == agent.Id), CancellationToken.None)).FirstOrDefault();
+        var stand = (await packages.StandsAsync(db, [agent.Id], CancellationToken.None))[agent.Id];
+        if (device is null) { await FinishAsync(db, run, JobRunEntity.Failed, "Das Gerät gibt es nicht mehr.", CancellationToken.None); return; }
+        List<JobStepItem> items = [];
+        List<(ConfigPackage Package, PackageSource Source)> programs = [];
+        foreach (var chosen in o.Programs ?? [])
+            if (packages.Unfold(new(chosen.Id, chosen.Name), device.Platform, stand) is not { } some) items.Add(new(chosen.Name, null, false, "Das Softwarepaket gibt es nicht mehr."));
+            else if (some.Count == 0 && SoftwareSets.Is(chosen.Id)) Note(run, job, $"Im Softwarepaket „{chosen.Name}“ ist nichts für dieses Gerät");
+            else if (some.Count == 0) items.Add(new(chosen.Name, null, false, "Die Paketquelle dazu ist nicht mehr eingerichtet."));
+            else programs.AddRange(some);
+        foreach (var (program, source) in programs.DistinctBy(p => p.Package.Id, StringComparer.OrdinalIgnoreCase))
+        {
+            var package = program;
+            var there = stand.Find(program.Id);
+            if (packages.Book.Excepted(device).Contains(program.Id)) { Note(run, job, $"„{program.Name}“ bleibt wegen einer Ausnahme außen vor"); continue; }
+            if (source.Own && stand.Own.Problem(package) is { } unfit) { items.Add(new(program.Name, null, false, PackageRules.Label(PackageRules.Skips, unfit))); continue; }
+            if (there is not null && o.Upgrade != true) { Note(run, job, $"„{program.Name}“ {there.Version} ist schon installiert"); continue; }
+            var (queued, already) = await packages.QueueAsync(db, [agent.Id], package, there is null ? PackageRules.Install : PackageRules.Upgrade, source.Key, source.AsUser ? o.RunAs ?? PackageRules.System : PackageRules.System, $"Job „{job.Name}“", CancellationToken.None);
+            if (queued.Count > 0) items.Add(new(program.Name, queued[0].Id.ToString()));
+            else if (already > 0) Note(run, job, $"„{program.Name}“ steht auf diesem Gerät schon an");
+        }
+        if (items.Count == 0) { await FinishAsync(db, run, JobRunEntity.Skipped, "Schon installiert, nichts zu tun.", CancellationToken.None); return; }
+        Set(run, new() { Phase = JobStep.Installing, Since = time.GetUtcNow(), Until = time.GetUtcNow() + RemoveLimit * Math.Max(1, items.Count), Items = items });
+        Note(run, job, $"Installation eingereiht: {string.Join(", ", items.Where(i => i.Job is not null).Select(i => i.Name))}");
+        await db.SaveChangesAsync();
+        _ = Task.Run(() => packages.RunAsync(CancellationToken.None), CancellationToken.None);
+    }
+
+    private async Task WatchInstallAsync(BastionDbContext db, JobRunEntity run, JobStep step, DateTimeOffset now, CancellationToken ct)
+    {
+        var ids = step.Items!.Where(i => i.Ok is null).Select(i => Guid.Parse(i.Job!)).ToList();
+        var ended = await db.PackageJobs.AsNoTracking().Where(j => ids.Contains(j.Id) && j.State != PackageJobEntity.Waiting && j.State != PackageJobEntity.Running).ToDictionaryAsync(j => j.Id.ToString(), ct);
+        var items = step.Items!.Select(i => i.Ok is null && ended.GetValueOrDefault(i.Job!) is { } e ? i with { Ok = e.State is PackageJobEntity.Ok or PackageJobEntity.Reboot or PackageJobEntity.Skipped, Message = e.Message, Cause = e.Cause, Code = e.Code } : i.Ok is null && now > step.Until ? i with { Ok = false, Message = "Keine Rückmeldung vom Gerät." } : i).ToList();
+        if (items.Any(i => i.Ok is null)) { if (ended.Count > 0) { Set(run, step with { Items = items }); await db.SaveChangesAsync(ct); } return; }
+        var (good, bad) = (items.Where(i => i.Ok == true).Select(i => i.Name).ToList(), items.Where(i => i.Ok == false).ToList());
+        run.Code = bad.Select(i => i.Code).FirstOrDefault(c => c is not null);
+        run.Errors = string.Join('\n', bad.Select(i => $"{i.Name}: {i.Message}"));
+        await FinishAsync(db, run, bad.Count > 0 ? JobRunEntity.Failed : JobRunEntity.Ok, bad.Count > 0 ? $"{Names([.. bad.Select(b => b.Name)])} nicht installiert" + (good.Count > 0 ? $", {Names(good)} schon" : "") : $"{Names(good)} installiert", ct);
     }
 
     /// <summary>Nahm das Gerät den Auftrag nicht an, weil es gerade wegging, wartet der Lauf weiter, solange er darf.</summary>
@@ -109,16 +208,18 @@ public sealed partial class JobService
     /// <summary>Skript aus der Bibliothek, immer in der freigegebenen Fassung.</summary>
     private async Task ScriptAsync(AsyncServiceScope scope, BastionDbContext db, JobRunEntity run, JobEntity job, JobOptions o, AgentEntity agent)
     {
-        var script = scriptIndex.Find(o.ScriptId);
+        var script = scriptIndex.Find(o.Runs);
         if (ScriptIndex.Unusable(script, check: false) is { } unusable) { await FinishAsync(db, run, JobRunEntity.Failed, unusable, CancellationToken.None); return; }
         if (await LockedAsync(db, run, agent)) return;
         var (prepared, problem) = await scope.ServiceProvider.GetRequiredService<ScriptLauncher>().PrepareAsync(ScriptUse.Of(script)!, agent, o.Values, CancellationToken.None);
         if (prepared is null) { await FinishAsync(db, run, JobRunEntity.Failed, problem!, CancellationToken.None); return; }
         var (now, seconds) = (time.GetUtcNow(), prepared.Use.Definition.Seconds);
         Set(run, new() { Phase = JobStep.Script, Since = now, Until = now.AddSeconds(seconds).AddMinutes(5) });
-        Note(run, job, $"Skript „{prepared.Use.Name}“, Fassung {prepared.Use.Number}, an das Gerät geschickt, Höchstdauer {JobSettings.DelayText(seconds)}");
+        Note(run, job, (prepared.Use.Block is null ? $"Skript „{prepared.Use.Name}“, Fassung {prepared.Use.Number}," : $"„{prepared.Use.Name}“") + $" an das Gerät geschickt, Höchstdauer {JobSettings.DelayText(seconds)}");
         if (prepared.Shown.Count > 0) Note(run, job, "Eingaben: " + string.Join(", ", prepared.Shown.Select(v => $"{v.Key} = {ScriptResults.OneLine(v.Value)}")));
         await db.SaveChangesAsync();
+        if (o.Block == "files" && prepared.Shown.GetValueOrDefault("weiterreichen") == "true" && agent is { SiteId: { } site, OsPlatform: JobRules.Windows } && !prepared.Args.GetValueOrDefault(ScriptSetupDto.Key, "").Contains("\"nachbarn\"", StringComparison.Ordinal))
+            _sharing.TryAdd((job.Id, site), (agent.Id, now.AddSeconds(seconds)));
         flights.Add(run.Id, new(prepared.Use, prepared.Secrets, now.AddSeconds(seconds).AddMinutes(30)), now);
         prepared.Args["id"] = run.Id.ToString();
         var answer = await actions.RunAsync(agent.Id, AgentActions.ScriptRun, prepared.Args, User(run), CancellationToken.None);
@@ -129,9 +230,10 @@ public sealed partial class JobService
     {
         var flight = flights.Take(run.Id);
         // Nach einem Neustart des Servers ist nicht mehr bekannt, welche Fassung lief.
-        var definition = flight?.Use.Definition ?? (job is null ? null : scriptIndex.Find(JobRules.Options(job).ScriptId)?.Definition) ?? new();
-        result = ScriptLauncher.Clean(result, flight?.Secrets ?? []);
+        var definition = flight?.Use.Definition ?? (job is null ? null : scriptIndex.Find(JobRules.Options(job).Runs)?.Definition) ?? new();
+        result = ScriptResults.WithVariables(definition, ScriptLauncher.Clean(result, flight?.Secrets ?? []));
         var outcome = ScriptResults.Read(definition, result);
+        if (flight?.Use.Block?.Key == "files" && _book.Devices.GetValueOrDefault(agent) is { Site: { } site }) neighbours.Take(agent, site, outcome.Data);
         (run.Output, run.Errors, run.Code) = (result.Output, result.Errors, result.ExitCode);
         if (result.Program is { Length: > 0 } program) Note(run, job, $"Gelaufen mit {program}, {Seconds(result.Milliseconds)}, Rückgabewert {result.ExitCode?.ToString(CultureInfo.InvariantCulture) ?? "keiner"}");
         if (string.IsNullOrWhiteSpace(result.Problem))
@@ -148,13 +250,17 @@ public sealed partial class JobService
     {
         if (await db.JobRuns.FirstOrDefaultAsync(r => r.Id == result.Id && r.AgentId == agent, ct) is not { } run) return false;
         if (run.State != JobRunEntity.Running) return true;
-        if (_book.Jobs.GetValueOrDefault(run.JobId) is var job && (job?.Kind == JobKinds.Script || flights.Has(run.Id))) { await ScriptDoneAsync(db, run, job, agent, result, ct); return true; }
+        if (_book.Jobs.GetValueOrDefault(run.JobId) is var job && (JobKinds.IsScript(job?.Kind) || flights.Has(run.Id))) { await ScriptDoneAsync(db, run, job, agent, result, ct); return true; }
         (run.Output, run.Errors, run.Code) = (result.Output ?? "", result.Errors ?? "", result.ExitCode);
-        var ok = string.IsNullOrWhiteSpace(result.Problem) && result.ExitCode is 0;
-        await FinishAsync(db, run, ok ? JobRunEntity.Ok : JobRunEntity.Failed,
-            result.TimedOut ? "Der Befehl wurde nicht rechtzeitig fertig, Bastion hat ihn abgebrochen." : !string.IsNullOrWhiteSpace(result.Problem) ? result.Problem : ok ? $"Fertig nach {Seconds(result.Milliseconds)}" : $"Der Befehl endete mit Code {result.ExitCode}.", ct);
+        var state = CommandState(result);
+        await FinishAsync(db, run, state,
+            result.TimedOut ? "Der Befehl wurde nicht rechtzeitig fertig, Bastion hat ihn abgebrochen." : !string.IsNullOrWhiteSpace(result.Problem) ? result.Problem
+                : state == JobRunEntity.Ok ? $"Fertig nach {Seconds(result.Milliseconds)}" : state == JobRunEntity.Warning ? "Der Befehl endete mit einer Warnung (Exit-Code 2)." : $"Der Befehl endete mit Exit-Code {result.ExitCode?.ToString(CultureInfo.InvariantCulture) ?? "unbekannt"}.", ct);
         return true;
     }
+
+    /// <summary>Wie bei Skripten ab Werk: 0 = in Ordnung, 2 = Warnung, alles andere = Fehler (ab 0.113.0).</summary>
+    internal static string CommandState(ScriptResultDto r) => r.TimedOut || !string.IsNullOrWhiteSpace(r.Problem) ? JobRunEntity.Failed : r.ExitCode switch { 0 => JobRunEntity.Ok, 2 => JobRunEntity.Warning, _ => JobRunEntity.Failed };
 
     private static string Seconds(long milliseconds) => milliseconds < 1000 ? "unter einer Sekunde" : milliseconds < 120_000 ? Count((int)(milliseconds / 1000), "1 Sekunde", "Sekunden") : $"{milliseconds / 60_000} Minuten";
 
@@ -473,6 +579,8 @@ public sealed partial class JobService
                     else if (now > step.Until) await FinishAsync(db, run, JobRunEntity.Failed, "Der Scan wurde nicht fertig.", ct);
                     break;
                 case JobStep.Telling when step.Notice is { } notice: await WatchNoticeAsync(db, run, notice, step, now, ct); break;
+                case JobStep.Installing when step.Items is not null: await WatchInstallAsync(db, run, step, now, ct); break;
+                case JobStep.Securing when now > step.Until: await FinishAsync(db, run, JobRunEntity.Failed, "Das Absichern wurde nicht fertig, der Job lief nicht.", ct); break;
                 case JobStep.Working when now - step.Since > WorkLimit: await FinishAsync(db, run, JobRunEntity.Failed, "Bastion wurde während des Laufs neu gestartet. Ob er fertig wurde, ist nicht bekannt.", ct); break;
             }
         }

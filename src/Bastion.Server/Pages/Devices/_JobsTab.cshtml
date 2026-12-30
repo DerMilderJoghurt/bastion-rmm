@@ -10,36 +10,49 @@
         <label class="asg-switch"><input type="checkbox" role="switch" data-jd-off data-no-draft data-no-dirty /><span class="asg-switch-track"></span> Ausgeschaltete Jobs anzeigen</label>
         <span class="remote-spacer"></span>
         @if (Model.CanWorkflows) { <button type="button" class="button secondary" data-workflows="@Model.Device.Id" data-name="@Model.Device.Hostname">@Html.Raw(Ico("M4 4h6v6H4zM14 14h6v6h-6zM7 10v4a3 3 0 0 0 3 3h4")) Workflows an diesem Gerät</button> }
+        @if (Model.CanScripts && Model.CanRunScript) { <button type="button" class="button secondary" data-script-run="@Model.Device.Id" data-name="@Model.Device.Hostname">@Html.Raw(Ico(Play)) Skript ausführen …</button> }
         @if (Model.CanNewJob) { <a class="button" href="/devices/@Model.Device.Id?tab=jobs&amp;new=1" data-job-new data-jd-new>@Html.Raw(Ico(Plus)) Neuer Job</a> }
     </div>
-    <section class="card block jb-card">
+    @if (Model.CanBaselines)
+    {
+        <section class="card block jb-card" data-bs-device="@Model.Device.Id" hidden>
+            <div class="block-head"><h2 class="block-title"><span class="block-icon">@Html.Raw(Ico("M4 5h16v14H4zM8 10l2 2 4-4M8 16h8"))</span> Vorgaben</h2><button type="button" class="button secondary small" data-bs-check hidden>Jetzt nachsehen</button></div>
+            <p class="muted fine mt-intro">Was hier gelten soll und woher es kommt. Bei mehreren gleicher Art gilt die Zuweisung mit der höheren Priorität. Ein Klick zeigt die Einzelheiten.</p>
+            <p class="notice info-box" data-bs-leaving hidden></p>
+            <div class="table-scroll" data-no-fit><table class="devices dev-table pm-table" data-cols="device-baselines">
+                <thead><tr><th>Name der Vorgabe</th><th>Art</th><th>Stufe</th><th>Zuweisung</th><th>Stand</th><th>Geprüft</th></tr></thead><tbody><tr><td class="empty-row" colspan="6">Lade …</td></tr></tbody></table></div>
+        </section>
+        <script src="~/js/baselines.js" asp-append-version="true"></script>
+    }
+    <section class="card block jb-card" hidden data-jd-part="assigned">
         <h2 class="block-title"><span class="block-icon">@Html.Raw(Ico(Bolt))</span> Jobs aus Zuweisungen</h2>
         <p class="muted fine mt-intro">Ein Klick öffnet den Job auf der Seite „Jobs“.</p>
         <div class="table-scroll" data-no-fit><table class="devices dev-table pm-table acts-fixed" data-cols="device-jobs" data-jd-table="assigned">
             <thead><tr><th>Name</th><th>Status</th><th>Art</th><th>Zuweisung</th><th>Zeitplan</th><th>Nächster Lauf</th><th>Letzter Lauf</th><th class="ck-acts" data-filter="off"></th></tr></thead><tbody><tr><td class="empty-row" colspan="8">Lade …</td></tr></tbody></table></div>
     </section>
-    <section class="card block jb-card">
+    <section class="card block jb-card" hidden data-jd-part="own">
         <h2 class="block-title"><span class="block-icon">@Html.Raw(Ico(Screen))</span> Nur auf diesem Gerät</h2>
         <p class="muted fine mt-intro">Hier angelegt, für kein anderes Gerät.</p>
         <div class="table-scroll" data-no-fit><table class="devices dev-table pm-table acts-fixed" data-cols="device-own-jobs" data-jd-table="own">
-            <thead><tr><th>Name</th><th>Status</th><th>Art</th><th>Zeitplan</th><th>Nächster Lauf</th><th>Letzter Lauf</th><th class="ck-acts" data-filter="off"></th></tr></thead><tbody><tr><td class="empty-row" colspan="7">Lade …</td></tr></tbody></table></div>
+            <thead><tr><th class="sel" data-filter="off"></th><th>Name</th><th>Status</th><th>Art</th><th>Zeitplan</th><th>Nächster Lauf</th><th>Letzter Lauf</th><th class="ck-acts" data-filter="off"></th></tr></thead><tbody><tr><td class="empty-row" colspan="8">Lade …</td></tr></tbody></table></div>
     </section>
-    <section class="card block jb-card">
-        <h2 class="block-title"><span class="block-icon">@Html.Raw(Ico(Past))</span> Verlauf</h2>
+    <section class="card block jb-card" hidden data-jd-part="runs">
+        <div class="block-head"><h2 class="block-title"><span class="block-icon">@Html.Raw(Ico(Past))</span> Verlauf</h2><button type="button" class="button secondary small danger-text" data-jd-clear="runs" hidden>Verlauf löschen …</button></div>
         <p class="muted fine mt-intro">Alle Läufe auf diesem Gerät aus den letzten 90 Tagen. Ein Klick öffnet das Log.</p>
         <p class="muted fine" data-jd-more hidden>Es gibt noch mehr Läufe. Alle zu einem Job zeigt das Fenster „Verlauf“.</p>
         <div class="table-scroll" data-no-fit><table class="devices dev-table pm-table acts-fixed" data-cols="device-job-runs" data-jd-table="runs">
-            <thead><tr><th>Name</th><th>Status</th><th>Art</th><th>Geplant für</th><th>Fertig</th><th>Meldung</th><th class="ck-acts" data-filter="off"></th></tr></thead><tbody><tr><td class="empty-row" colspan="7">Lade …</td></tr></tbody></table></div>
+            <thead><tr><th class="sel" data-filter="off"></th><th>Name</th><th>Status</th><th>Art</th><th>Geplant für</th><th>Fertig</th><th>Meldung</th><th>Ausgabe</th><th class="ck-acts" data-filter="off"></th></tr></thead><tbody><tr><td class="empty-row" colspan="9">Lade …</td></tr></tbody></table></div>
     </section>
     @if (Model.CanScripts)
     {
-        <section class="card block jb-card" data-jd-scripts>
-            <div class="block-head"><h2 class="block-title"><span class="block-icon">@Html.Raw(Ico(Code))</span> Skripte von Hand</h2>@if (Model.CanRunScript) { <button type="button" class="button secondary small" data-script-run="@Model.Device.Id" data-name="@Model.Device.Hostname">@Html.Raw(Ico(Play)) Skript ausführen …</button> }</div>
+        <section class="card block jb-card" hidden data-jd-part="scripts" data-jd-scripts>
+            <div class="block-head"><h2 class="block-title"><span class="block-icon">@Html.Raw(Ico(Code))</span> Skripte von Hand</h2><button type="button" class="button secondary small danger-text" data-jd-clear="scripts" hidden>Verlauf löschen …</button></div>
             <p class="muted fine mt-intro">Aus der Bibliothek gestartet, ohne Job. Auch Tests und Selbstheilungen stehen hier. Ein Klick zeigt die Ausgabe.</p>
             <div class="table-scroll" data-no-fit><table class="devices dev-table pm-table" data-cols="device-script-runs" data-jd-table="scripts">
-                <thead><tr><th>Name</th><th>Status</th><th>Gestartet</th><th>Dauer</th><th>Von</th><th>Meldung</th></tr></thead><tbody><tr><td class="empty-row" colspan="6">Lade …</td></tr></tbody></table></div>
+                <thead><tr><th class="sel" data-filter="off"></th><th>Name</th><th>Status</th><th>Gestartet</th><th>Dauer</th><th>Von</th><th>Meldung</th></tr></thead><tbody><tr><td class="empty-row" colspan="7">Lade …</td></tr></tbody></table></div>
         </section>
     }
+    <p class="card empty" data-jd-nothing hidden>Auf diesem Gerät gibt es noch keine Jobs, Vorgaben oder Läufe.</p>
 </div>
 <script src="~/js/jobs.js" asp-append-version="true"></script>
 <script src="~/js/jobs-form.js" asp-append-version="true"></script>

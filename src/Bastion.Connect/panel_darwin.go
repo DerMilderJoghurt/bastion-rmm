@@ -129,6 +129,8 @@ func (m *macPanel) active() (shown, front bool) {
 
 func (m *macPanel) raise() { m.show() }
 
+func (m *macPanel) hide() { m.window.Send(sel("orderOut:"), objc.ID(0)) }
+
 func (m *macPanel) notify(title, text string) { macNotify(title, text) }
 
 func startForUser(call []string) error { return exec.Command(call[0], call[1:]...).Start() }

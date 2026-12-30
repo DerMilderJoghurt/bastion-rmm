@@ -122,7 +122,7 @@ internal sealed class InterfaceAction(InterfaceSettings settings) : AssignmentAc
     protected override int Rank(InterfaceRule rule) => rule.Enabled ? 1 : 0;
     protected override object View(InterfaceRule rule) => new AgentInterfaceModel.Switches(rule);
     protected override string Text(InterfaceRule rule) => rule.Enabled ? $"Agent-Fenster an, {rule.Sections.Count} {(rule.Sections.Count == 1 ? "Bereich" : "Bereiche")}" : "Agent-Fenster aus";
-    protected override InterfaceRule Read(IFormCollection form, InterfaceRule before) => AgentInterfaceModel.Rule(On(form, "enabled"), On(form, "servers"), On(form, "terminals"), On(form, "userUpdates"), On(form, "pinned"), On(form, "desktop"), On(form, "startMenu"), form["sections"].OfType<string>().ToArray(), form["order"].OfType<string>().ToArray());
+    protected override InterfaceRule Read(IFormCollection form, InterfaceRule before) => AgentInterfaceModel.Rule(On(form, "enabled"), On(form, "servers"), On(form, "terminals"), On(form, "userUpdates"), On(form, "pinned"), On(form, "desktop"), On(form, "startMenu"), form["sections"].OfType<string>().ToArray(), form["order"].OfType<string>().ToArray(), form["home"].OfType<string>().ToArray());
     protected override Task SaveAsync(BastionDbContext db, Guid target, InterfaceRule? rule, CancellationToken ct) => settings.SaveAssignmentAsync(db, target, rule, ct);
 }
 
@@ -314,27 +314,33 @@ public sealed class PatchAction(PatchService patching, TimeProvider time) : Assi
 }
 
 /// <summary>Konfigurationen für Programmpakete, die für die Geräte gelten (ab 0.99.0).</summary>
-public sealed record PackagesChoice(IReadOnlyList<Guid> Configs);
+/// <param name="Sets">Softwarepakete (ab 0.113.0). Bastion führt dafür je Paketquelle eine eigene Konfiguration.</param>
+public sealed record PackagesChoice(IReadOnlyList<Guid> Configs, IReadOnlyList<Guid>? Sets = null);
 
 public sealed class PackagesAction(PackageService packages, ExtensionCatalog extensions, TimeProvider time) : AssignmentAction<PackagesChoice>("software", "Programmpakete", "Welche Programme Bastion installiert, aktuell hält oder im Kiosk anbietet", "patch", Permissions.PatchingManageConfigs, "/patch-management/packages")
 {
-    public sealed record Form(IReadOnlyList<(PackageConfigEntity Config, string Source)> All, IReadOnlyList<Guid> Chosen);
+    public sealed record Form(IReadOnlyList<(PackageConfigEntity Config, string Source)> All, IReadOnlyList<Guid> Chosen, IReadOnlyList<(SoftwareSetEntity Set, string Text)> Sets, IReadOnlyList<Guid> ChosenSets);
     public override string Partial => "/Pages/Assignments/_PackagesAction.cshtml";
-    protected override IEnumerable<(Guid, PackagesChoice)> Rules => packages.Book.Configs.SelectMany(c => c.Rules.Select(rule => (Rule: rule, c.Id))).GroupBy(x => x.Rule).Select(g => (g.Key, new PackagesChoice([.. g.Select(x => x.Id)])));
+    protected override IEnumerable<(Guid, PackagesChoice)> Rules => packages.Book.Configs.SelectMany(c => c.Rules.Select(rule => (Rule: rule, Config: c))).GroupBy(x => x.Rule)
+        .Select(g => (g.Key, new PackagesChoice([.. g.Where(x => x.Config.SetId is null).Select(x => x.Config.Id)], [.. g.Select(x => x.Config.SetId).OfType<Guid>().Distinct()])));
     protected override PackagesChoice Fresh => new([]);
     public override bool Adds => true;
-    protected override object View(PackagesChoice rule) => new Form([.. PackageRules.Sources(extensions).SelectMany(s => packages.Book.Configs.Where(c => c.Source == s.Key).Select(c => (c, s.Label)))], rule.Configs);
+    protected override object View(PackagesChoice rule) => new Form([.. PackageRules.Sources(extensions).SelectMany(s => packages.Book.Configs.Where(c => c.Source == s.Key && c.SetId is null).Select(c => (c, s.Label)))], rule.Configs,
+        [.. packages.Book.Sets.Select(s => (s, string.Join(", ", SoftwareSets.Items(s).Take(6).Select(p => p.Name)) + (SoftwareSets.Items(s).Count > 6 ? " …" : "")))], rule.Sets ?? []);
     public override string Plural => "Programmpakete";
     public override string ViewPermission => Permissions.UpdatesViewCatalog;
     private IEnumerable<PackageConfigEntity> Find(PackagesChoice rule) => packages.Book.Configs.Where(c => rule.Configs.Contains(c.Id));
-    public override IEnumerable<(string, string?)> Places(string json) => Parse(json) is { } rule ? Find(rule).Select(c => (c.Name, (string?)$"{Href}?source={Uri.EscapeDataString(c.Source)}&tab=configs&open={c.Id}")) : [];
-    protected override PackagesChoice Clean(PackagesChoice rule) => new([.. (rule.Configs ?? []).Distinct()]);
-    protected override string Text(PackagesChoice rule) => string.Join(", ", Find(rule).Select(c => c.Name));
-    protected override string? Problem(PackagesChoice rule) => Find(rule).Any() ? null : "Bitte mindestens eine Konfiguration auswählen.";
-    protected override PackagesChoice Read(IFormCollection form, PackagesChoice before) => new([.. form["packageConfig"].Select(v => Guid.TryParse(v, out var id) ? id : Guid.Empty).Where(id => id != Guid.Empty)]);
+    private IEnumerable<SoftwareSetEntity> FindSets(PackagesChoice rule) => packages.Book.Sets.Where(s => rule.Sets?.Contains(s.Id) == true);
+    public override IEnumerable<(string, string?)> Places(string json) => Parse(json) is { } rule ? Find(rule).Select(c => (c.Name, (string?)$"{Href}?source={Uri.EscapeDataString(c.Source)}&tab=configs&open={c.Id}")).Concat(FindSets(rule).Select(s => (s.Name, (string?)$"/patch-management/software-sets?open={s.Id}"))) : [];
+    protected override PackagesChoice Clean(PackagesChoice rule) => new([.. (rule.Configs ?? []).Distinct()], [.. (rule.Sets ?? []).Distinct()]);
+    protected override string Text(PackagesChoice rule) => string.Join(", ", Find(rule).Select(c => c.Name).Concat(FindSets(rule).Select(s => s.Name)));
+    protected override string? Problem(PackagesChoice rule) => Find(rule).Any() || FindSets(rule).Any() ? null : "Bitte mindestens eine Konfiguration oder ein Softwarepaket auswählen.";
+    protected override PackagesChoice Read(IFormCollection form, PackagesChoice before) => new(Ids(form, "packageConfig"), Ids(form, "packageSet"));
+    private static List<Guid> Ids(IFormCollection form, string field) => [.. form[field].Select(v => Guid.TryParse(v, out var id) ? id : Guid.Empty).Where(id => id != Guid.Empty)];
     protected override async Task SaveAsync(BastionDbContext db, Guid target, PackagesChoice? rule, CancellationToken ct)
     {
         await PackageService.AssignAsync(db, target, rule?.Configs ?? [], time.GetUtcNow(), ct);
+        await SoftwareSets.AssignAsync(db, extensions, target, rule?.Sets ?? [], "Bastion", time.GetUtcNow(), ct);
         await db.SaveChangesAsync(ct);
         await packages.SyncAsync(db, ct);
     }
@@ -369,14 +375,48 @@ public sealed class JobsAction(JobService jobs, TimeProvider time) : AssignmentA
     }
 }
 
+/// <summary>Vorgaben für Einstellungen (ab 0.113.0).</summary>
+public sealed record BaselinesChoice(IReadOnlyList<Guid> Baselines);
+
+public sealed class BaselinesAction(IServiceScopeFactory scopes, Bastion.Server.Baselines.BaselineService service, TimeProvider time) : AssignmentAction<BaselinesChoice>("baseline", "Vorgaben", "Einstellungen, die auf den Geräten gelten sollen", "all", Permissions.BaselinesEdit, "/baselines")
+{
+    public sealed record Form(IReadOnlyList<BaselineEntity> All, IReadOnlyList<Guid> Chosen);
+    public override string Partial => "/Pages/Assignments/_BaselinesAction.cshtml";
+    // Zuweisungen ändert nur ein Mensch, da darf jedes Mal nachgesehen werden.
+    private List<BaselineEntity> Stored()
+    {
+        using var scope = scopes.CreateScope();
+        return [.. scope.ServiceProvider.GetRequiredService<BastionDbContext>().Baselines.AsNoTracking().ToList().OrderBy(b => b.Name, StringComparer.CurrentCultureIgnoreCase)];
+    }
+    protected override IEnumerable<(Guid, BaselinesChoice)> Rules => Stored().SelectMany(b => b.Rules.Select(rule => (Rule: rule, b.Id))).GroupBy(x => x.Rule).Select(g => (g.Key, new BaselinesChoice([.. g.Select(x => x.Id)]))).ToList();
+    protected override BaselinesChoice Fresh => new([]);
+    public override bool Adds => true;
+    protected override object View(BaselinesChoice rule) => new Form(Stored(), rule.Baselines);
+    public override string Plural => "Vorgaben";
+    public override string ViewPermission => Permissions.BaselinesView;
+    private IEnumerable<BaselineEntity> Find(BaselinesChoice rule) => Stored().Where(b => rule.Baselines.Contains(b.Id));
+    public override IEnumerable<(string, string?)> Places(string json) => Parse(json) is { } rule ? Find(rule).Select(b => (b.Name, (string?)$"{Href}?open={b.Id}")) : [];
+    protected override BaselinesChoice Clean(BaselinesChoice rule) => new([.. (rule.Baselines ?? []).Distinct()]);
+    protected override string Text(BaselinesChoice rule) => string.Join(", ", Find(rule).Select(b => b.Name));
+    protected override string? Problem(BaselinesChoice rule) => Find(rule).Any() ? null : "Bitte mindestens eine Vorgabe auswählen.";
+    protected override BaselinesChoice Read(IFormCollection form, BaselinesChoice before) => new([.. form["baseline"].Select(v => Guid.TryParse(v, out var id) ? id : Guid.Empty).Where(id => id != Guid.Empty)]);
+    protected override async Task SaveAsync(BastionDbContext db, Guid target, BaselinesChoice? rule, CancellationToken ct)
+    {
+        await Bastion.Server.Baselines.BaselineService.AssignAsync(db, target, rule?.Baselines ?? [], time.GetUtcNow(), ct);
+        await db.SaveChangesAsync(ct);
+        service.Wake();
+    }
+}
+
 /// <summary>Alles, was eine Zuweisung auslösen kann.</summary>
 public sealed class AssignmentActions(InterfaceSettings interfaces, RemoteRules remote, Bastion.Server.RustDesk.RustDeskService rustDesk, PasswordRules passwords, AdminPasswordService passwordService, AgentRollout rollout, PackageRepositories packages,
     GroupRules groups, LocalGroupService groupService, ScanPlans plans, ScanFolders folders, CheckService checks, Bastion.Server.Sensors.SensorUpdates sensorUpdates, ToolUpdates toolUpdates, MaintenanceService maintenance,
-    PatchService patching, PackageService software, ExtensionCatalog extensions, JobService jobs, TimeProvider time)
+    PatchService patching, PackageService software, ExtensionCatalog extensions, JobService jobs, Bastion.Server.Baselines.BaselineService baselines, IServiceScopeFactory scopes, TimeProvider time)
 {
     public IReadOnlyList<AssignmentAction> Kinds { get; } =
     [
         new InterfaceAction(interfaces), new RemoteAction(remote, rustDesk), new PasswordAction(passwords, passwordService), new UpdateAction(rollout), new SensorUpdateAction(sensorUpdates), new ToolUpdateAction(toolUpdates), new PackageAction(packages), new CheckAction(checks), new MaintenanceAction(maintenance), new PatchAction(patching, time), new PackagesAction(software, extensions, time), new JobsAction(jobs, time),
+        new BaselinesAction(scopes, baselines, time),
         new ScopedAction<GroupRule>("groups", "Lokale Gruppen", "all", Permissions.LocalGroupsManageRules, "/infrastructure/groups", groups, r => r.ModeText, r => r.Enabled ? 1 : 0),
         new ScopedAction<ScanPlan>("scan", "Schwachstellen-Scan", "all", Permissions.VulnerabilitiesManageRules, "/security#vorgaben", plans, r => r.Text, r => r.Enabled ? 1 : 0),
         new ScopedAction<ScanFolderList>("folders", "Ignorierte Ordner beim Schwachstellen-Scan", "all", Permissions.VulnerabilitiesManageRules, "/security#vorgaben", folders, r => r.Folders.Count == 1 ? "1 Ordner" : $"{r.Folders.Count} Ordner", _ => 0, adds: true),
@@ -417,5 +457,6 @@ public sealed class AssignmentActions(InterfaceSettings interfaces, RemoteRules 
         await checks.RefreshAsync(db, ct);
         if (passwords.Assignments.Count > 0) passwordService.Wake();
         if (groups.Assignments.Count > 0) groupService.Wake();
+        baselines.Wake();
     }
 }

@@ -51,6 +51,23 @@ internal static class DemoPackages
         ("nginx", "2:1.26.3-2.fc42", "A high performance web server and reverse proxy server"), ("htop", "3.4.1-1.fc42", "Interactive process viewer"), ("podman", "5:5.8.1-1.fc42", "Manage Pods, Containers and Container Images"), ("cockpit", "351-1.fc42", "Web Console for Linux servers"), ("vim-enhanced", "2:9.1.2005-1.fc42", "A version of the VIM editor which includes recent enhancements"),
     ];
 
+    private static readonly (string Id, string Name, string Version, string Description)[] Flathub =
+    [
+        ("org.libreoffice.LibreOffice", "LibreOffice", "26.2.4.2", "The LibreOffice productivity suite"), ("org.mozilla.firefox", "Firefox", "162.0", "Fast, Private & Safe Web Browser"), ("org.gimp.GIMP", "GNU Image Manipulation Program", "3.2.4", "High-end image creation and manipulation"),
+        ("org.videolan.VLC", "VLC", "3.0.23", "VLC media player, the open-source multimedia player"), ("org.keepassxc.KeePassXC", "KeePassXC", "2.7.14", "Community-driven port of the Windows application KeePass"),
+    ];
+
+    private static readonly (string Id, string Name, string Version, string Publisher, bool Classic, string Description)[] Snaps =
+    [
+        ("firefox", "Firefox", "162.0-1", "Mozilla", false, "Mozilla Firefox web browser"), ("code", "Visual Studio Code", "1.128.0", "Visual Studio Code", true, "Code editing. Redefined."), ("nextcloud", "Nextcloud Server", "33.0.2snap1", "Nextcloud", false, "Nextcloud Server, a safe home for all your data"),
+        ("certbot", "certbot", "5.4.0", "Certbot Project", true, "Automatically configure HTTPS using Let's Encrypt"), ("thunderbird", "Mozilla Thunderbird", "150.0-2", "Canonical", false, "Mozilla Thunderbird email application"),
+    ];
+
+    /// <summary>Was die Suche über ein Gerät findet.</summary>
+    internal static IEnumerable<AppVersionDto> Store(string manager, string q) => manager == "flatpak"
+        ? Flathub.Where(p => (p.Id + p.Name).Contains(q, StringComparison.OrdinalIgnoreCase)).Select(p => new AppVersionDto(p.Name, p.Id, p.Version, null, manager, false, p.Description, Origin: "flathub"))
+        : Snaps.Where(p => (p.Id + p.Name).Contains(q, StringComparison.OrdinalIgnoreCase)).Select(p => new AppVersionDto(p.Name, p.Id, p.Version, null, manager, false, p.Description, Origin: "Snap Store, " + p.Publisher, Classic: p.Classic ? true : null));
+
     public static async Task CreateAsync(IServiceProvider services, BastionDbContext db, DemoData.World w)
     {
         await CatalogAsync(db, w);
@@ -71,6 +88,8 @@ internal static class DemoPackages
         await PackageCatalog.StoreAsync(db, "apt", [.. DemoInventory.AptCatalog().Concat(Apt).DistinctBy(p => p.Name).Select(p => new PackageCatalogEntity { Manager = "apt", PackageId = p.Name, Name = p.Name, Description = p.Description, Versions = [p.Version], Systems = ["Debian 13", "Ubuntu 24.04"], Origin = "Debian trixie/main, Ubuntu noble/main" }),
             new() { Manager = "apt", PackageId = "docker-ce", Name = "docker-ce", Description = "Docker: the open-source application container engine", Versions = ["5:29.2.1-1~ubuntu.24.04~noble", "5:29.2.0-1~ubuntu.24.04~noble"], Systems = ["Ubuntu 24.04"], Origin = "Docker noble/stable" }], default);
         await PackageCatalog.StoreAsync(db, "dnf", [.. Dnf.Select(p => new PackageCatalogEntity { Manager = "dnf", PackageId = p.Name, Name = p.Name, Description = p.Description, Versions = [p.Version], Systems = ["Fedora 42"], Origin = "Fedora 42 - x86_64" })], default);
+        db.PackageCatalog.AddRange(Flathub.Select(p => new PackageCatalogEntity { Manager = "flatpak", PackageId = p.Id, Name = p.Name, Description = p.Description, Versions = [p.Version] }));
+        db.PackageCatalog.AddRange(Snaps.Select(p => new PackageCatalogEntity { Manager = "snap", PackageId = p.Id, Name = p.Name, Description = p.Description, Versions = [p.Version], Publisher = p.Publisher, Moniker = p.Classic ? "classic" : "" }));
         void Feed(string id, string manager, string label, params string[] systems) => db.PackageFeeds.Add(new() { Id = id, Manager = manager, Label = label, Systems = [.. systems], FetchedUtc = w.Now.AddMinutes(-95), CheckedUtc = w.Now.AddMinutes(-35), SeenUtc = w.Now, Count = 1, Foreign = label == "Docker" });
         Feed("winget", "winget", "WinGet"); Feed("brew", "brew", "Homebrew"); Feed("cask", "cask", "Homebrew (Apps)");
         Feed("apt|Ubuntu|noble|main", "apt", "Ubuntu", "Ubuntu 24.04"); Feed("apt|Debian|trixie|main", "apt", "Debian", "Debian 13"); Feed("apt|Docker|noble|stable", "apt", "Docker", "Ubuntu 24.04"); Feed("dnf|fedora", "dnf", "Fedora", "Fedora 42");
@@ -103,6 +122,7 @@ internal static class DemoPackages
         Except("winget", "winget:TeamViewer.TeamViewer", "TeamViewer", "Fernwartung läuft nur über Bastion.");
         Except("winget", "winget:TheDocumentFoundation.LibreOffice", "LibreOffice", "Die Vorlagen der Verwaltung laufen erst mit 25.8. Nach der Umstellung wieder freigeben.", w.Customers.First(c => c.Name == "Demo Logistik AG").Id);
         Except("winget", "winget:PuTTY.PuTTY", "PuTTY", "Auf Domänencontrollern nichts installieren.", rule: "Domänencontroller");
+        Config("snap", "Certbot aus Snap", "Linux-Server", c => (c.What, c.Times, c.AtBoot) = (PackageRules.Keep, [4 * 60], false), new ConfigPackage("snap:certbot", "certbot", Parameters: "--classic"));
         Except("apt", "apt:postgresql-16", "postgresql-16", "Die Datenbank aktualisiert der Hersteller der Warenwirtschaft.");
     }
 

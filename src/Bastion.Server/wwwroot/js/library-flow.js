@@ -47,7 +47,7 @@
     // ---------- Auf einem Gerät testen ----------
     let devices = null, last = '';
     /** what() liefert { script, name, definition, asking, view } im Augenblick des Starts. */
-    async function testPanel(box, what) {
+    async function testPanel(box, what, take) {
         box.append(el('h3', null, 'Erst ausprobieren'));
         devices ??= get('Devices'); const every = (await devices)?.devices; if (!every) { devices = null; return; }
         const systems = what().platforms ?? [], list = every.filter(d => d.online && (!systems.length || systems.includes(d.platform)));
@@ -56,15 +56,15 @@
         const go = withIcon(Icons.run, 'Auf diesem Gerät testen', 'secondary small', async () => {
             const wrong = !pick.value ? 'Wähle ein Gerät.' : m.problem(); say.hidden = !wrong; say.textContent = wrong ?? ''; if (wrong) return;
             last = pick.value; go.disabled = true; const now = what();
-            await K.follow(out, () => post('Test', { agent: pick.value, script: now.script, name: now.name, definition: now.definition, values: m.read() }, true), now.view); go.disabled = false;
+            await K.follow(out, () => post('Test', { agent: pick.value, script: now.script, name: now.name, definition: now.definition, values: m.read() }, true), now.view, take); go.disabled = false;
         });
         if (!list.length) { box.append(el('p', 'muted', 'Gerade ist kein passendes Gerät verbunden.')); return; }
         box.append(pick, ...(m.count ? [m.box] : []), el('div', null, go), say, el('small', 'muted', 'Läuft einmal, mit vollen Rechten. Die Ausgabe erscheint hier.'), out);
     }
-    function test({ script, name, definition }) {
+    function test({ script, name, definition, take }) {
         const f = quiet(K.dialog('Auf Gerät testen', 'lb-m')), box = el('div', 'lb-side lb-test'); f.head.after(raw('small', 'muted', name || bastionSay('Neues Skript'))); f.ok.hidden = true; f.cancel.textContent = 'Schließen';
         f.content.append(el('p', 'muted', 'Es läuft, was gerade im Editor steht, auch ohne Speichern.'), box);
-        testPanel(box, () => ({ script, name, definition, platforms: definition.platforms, asking: { inputs: definition.inputs, mask: definition.mask }, view: definition.view }));
+        testPanel(box, () => ({ script, name, definition, platforms: definition.platforms, asking: { inputs: definition.inputs, mask: definition.mask }, view: definition.view }), take);
     }
 
     // ---------- Ansehen und importieren ----------
@@ -72,7 +72,7 @@
         bastionToast('Wird geladen …'); const r = await get('File', { source: source.id, path }); if (!r) return;
         const d = r.definition, f = quiet(K.dialog(r.name, 'lb-edit')); f.head.translate = false;
         const text = K.code(d.script, { shell: d.shell, marks: marks(r.hints) });
-        const uses = el('span', null, r.checks && badge('mon', 'Monitoring'), ' ', r.jobs && badge('job', 'Job'));
+        const uses = el('span', null, r.checks && badge('mon', 'Monitoring'), ' ', r.jobs && badge('job', 'Job'), ' ', r.workflows && badge('flow', 'Workflow'));
         f.content.append(el('p', 'notice warn-box', el('strong', null, 'Ungeprüft, von GitHub.'), ' ', el('span', null, 'Vor dem Import siehst du hier den ganzen Code. Bastion übernimmt genau diese Fassung.')), ...[r.description && raw('p', 'muted', r.description)].filter(Boolean),
             el('div', 'lb-rev', el('div', 'lb-side', text, healCode(d)), el('div', 'lb-side', el('div', 'lb-box', el('h3', null, 'Angaben'), kv([['Autor', r.author], ['Datei', r.path], ['Lizenz', r.license || bastionSay('Keine Angabe')], ['Einsatz', (r.checks || r.jobs) && uses], ...setup(d), ['Erstellt', when(Date.parse(r.created) || null, true)], ['Geändert', when(Date.parse(r.changed) || r.committed, true)], ['Fassung', short(r.commit)]]), r.link && github(r.link)), hintsBox(r.hints, text))));
         f.cancel.textContent = 'Schließen'; 
@@ -97,13 +97,13 @@
     /** Mehrere auf einmal: Kategorie und Einsatz gelten für alle. */
     async function take(source, files, done) {
         const choices = await get('Choices'); if (!choices) return;
-        const own = files.some(x => x.category || x.checks || x.jobs), f = quiet(K.dialog(files.length === 1 ? 'Skript importieren' : `${files.length} Skripte importieren`, 'lb-m')), group = E.categorySelect(choices.categories, ''), checks = check('Monitoring', false), jobs = check('Job', false), keep = E.toggle('Kategorie und Einsatz aus den Angaben übernehmen', own, on => { bySelf.hidden = on; });
+        const own = files.some(x => x.category || x.checks || x.jobs), f = quiet(K.dialog(files.length === 1 ? 'Skript importieren' : `${files.length} Skripte importieren`, 'lb-m')), group = E.categorySelect(choices.categories, ''), checks = check('Monitoring', false), jobs = check('Job', false), flows = check('Workflow', false), keep = E.toggle('Kategorie und Einsatz aus den Angaben übernehmen', own, on => { bySelf.hidden = on; });
         if (own) group.options[0].textContent = 'Ohne Kategorie';
-        const bySelf = el('div', 'lb-2', field('Kategorie', group), el('div', 'field', el('span', null, 'Einsatz'), el('div', 'lb-checks', checks, jobs))); bySelf.hidden = own;
+        const bySelf = el('div', 'lb-2', field('Kategorie', group), el('div', 'field', el('span', null, 'Einsatz'), el('div', 'lb-checks', checks, jobs, flows))); bySelf.hidden = own;
         f.content.append(...[files.length <= 12 && raw('p', 'muted', files.map(x => x.title).join(', ')), own && keep, bySelf, el('p', 'notice warn-box', el('strong', null, 'Importierte Skripte sind erst gesperrt.'), ' ', el('span', null, 'Sie stehen danach als „Ungeprüft“ in der Bibliothek und lassen sich weder in Jobs noch in Checks auswählen, bis du sie gelesen und freigegeben hast.'))].filter(Boolean));
         f.ok.textContent = 'Importieren';
         f.ok.onclick = () => f.busy(async () => {
-            const r = await post('Import', { source: source.id, paths: files.map(x => x.path).join('\n'), ...(own && keep.input.checked ? {} : { category: group.value || null, checks: checks.input.checked, jobs: jobs.input.checked }) });
+            const r = await post('Import', { source: source.id, paths: files.map(x => x.path).join('\n'), ...(own && keep.input.checked ? {} : { category: group.value || null, checks: checks.input.checked, jobs: jobs.input.checked, workflows: flows.input.checked }) });
             if (!r.ok) { f.say([r.message, ...r.extra?.problems ?? []].join(' ')); return; }
             f.d.close(); bastionToast(r.message, 'ok', 8000); if (r.extra.problems.length) bastionToast(r.extra.problems.join('\n'), 'error', 12000); done?.();
         });
@@ -180,14 +180,14 @@
             if (!list.length) return; f.say('');
             const big = list.filter(x => x.size > 1_000_000); list = list.filter(x => x.size <= 1_000_000).slice(0, 100 - rows.length); if (big.length) f.say(`Zu groß für ein Skript: ${big.map(x => x.name).join(', ')}`);
             wait.hidden = false;
-            try { const raws = await Promise.all(list.map(async x => ({ name: x.name, data: await E.base64(x) }))), got = raws.length ? await readAll(raws) : []; got?.forEach((r, i) => rows.push({ ...r, raw: raws[i], group: r.category ?? category ?? '', checks: r.checks ?? false, jobs: r.jobs ?? false })); } catch { f.say('Die Datei lässt sich nicht lesen.'); }
+            try { const raws = await Promise.all(list.map(async x => ({ name: x.name, data: await E.base64(x) }))), got = raws.length ? await readAll(raws) : []; got?.forEach((r, i) => rows.push({ ...r, raw: raws[i], group: r.category ?? category ?? '', checks: r.checks ?? false, jobs: r.jobs ?? false, workflows: r.workflows ?? r.jobs ?? false })); } catch { f.say('Die Datei lässt sich nicht lesen.'); }
             wait.hidden = true; draw();
         }
         function draw() {
             body.replaceChildren(...rows.map(r => {
                 const away = el('td', 'asg-actions', iconButton(Icons.bin, 'Entfernen', () => { rows = rows.filter(x => x !== r); draw(); }, 'danger'));
                 if (r.problem) return el('tr', null, el('td', null, raw('strong', null, r.file)), Object.assign(el('td', 'av-error', r.problem), { colSpan: 5 }), away);
-                const name = input(r.name, { max: 100, label: 'Name' }), language = select(Languages, langKey(r.definition)), group = E.categorySelect(categories, r.group), checks = check('Monitoring', r.checks, on => { r.checks = on; }), jobs = check('Job', r.jobs, on => { r.jobs = on; }), d = r.definition;
+                const name = input(r.name, { max: 100, label: 'Name' }), language = select(Languages, langKey(r.definition)), group = E.categorySelect(categories, r.group), checks = check('Monitoring', r.checks, on => { r.checks = on; }), jobs = check('Job', r.jobs, on => { r.jobs = on; }), flows = check('Workflow', r.workflows, on => { r.workflows = on; }), d = r.definition;
                 name.addEventListener('input', () => { r.name = name.value; }); group.addEventListener('change', () => { r.group = group.value; });
                 language.addEventListener('change', async () => {
                     const [shell, edition, bits] = language.value.split('|');
@@ -197,13 +197,13 @@
                 });
                 const found = [d.inputs.length && K.inputsText(d.inputs.length), r.description && 'Beschreibung', d.outputs.length && (d.outputs.length === 1 ? '1 Rückgabe' : `${d.outputs.length} Rückgaben`)].filter(Boolean);
                 return el('tr', null, el('td', null, name, raw('small', 'muted block mono', r.file), r.known && el('small', 'muted block', 'Das Skript gibt es schon, daraus wird eine neue Fassung: ', raw('span', null, r.knownName))), el('td', null, language), el('td', null, r.sure ? el('span', null, r.how) : badge('warn', r.how), r.first && raw('small', 'muted block mono', r.first)),
-                    el('td', null, found.length ? el('span', null, ...found.flatMap((t, i) => [i ? ', ' : '', el('span', null, t)])) : el('span', 'muted', 'Nichts, bitte ergänzen')), el('td', null, group), el('td', null, el('div', 'lb-checks', checks, jobs)), away);
+                    el('td', null, found.length ? el('span', null, ...found.flatMap((t, i) => [i ? ', ' : '', el('span', null, t)])) : el('span', 'muted', 'Nichts, bitte ergänzen')), el('td', null, group), el('td', null, el('div', 'lb-checks', checks, jobs, flows)), away);
             }));
             count();
         }
         f.ok.onclick = () => f.busy(async () => {
             const list = rows.filter(r => !r.problem), nameless = list.find(r => !r.name.trim()); if (nameless) { f.say(`Gib „${nameless.file}“ einen Namen.`); return; }
-            const r = await post('Add', list.map(x => ({ script: x.known ?? null, name: x.name, description: x.description, category: x.group, checks: x.checks, jobs: x.jobs, definition: x.definition, identity: x.identity })), true), bad = r.extra?.problems ?? [];
+            const r = await post('Add', list.map(x => ({ script: x.known ?? null, name: x.name, description: x.description, category: x.group, checks: x.checks, jobs: x.jobs, workflows: x.workflows, definition: x.definition, identity: x.identity })), true), bad = r.extra?.problems ?? [];
             if (r.ok) { bastionToast(r.message, 'ok', 8000); done?.(); }
             if (!bad.length) { if (r.ok) f.d.close(); else f.say(r.message); return; }
             // Stehen bleibt nur, was nicht ging.

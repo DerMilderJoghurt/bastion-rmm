@@ -27,6 +27,7 @@ public sealed class EffectiveAccess
         // Nicht beschränkbare Rechte gelten nur, wenn sie global vergeben sind.
         if (customerId is not null && info is not { CustomerScoped: true }) return;
         Mark(permission, customerId);
+        if (permission.StartsWith("blocks.", StringComparison.Ordinal)) Mark(Permissions.Any.Blocks, customerId);
         if (info is { Old.Length: > 0 }) Mark(Permissions.Any.Prefix + info.Old, customerId);
     }
 

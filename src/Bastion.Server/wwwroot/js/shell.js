@@ -3,7 +3,8 @@
     'use strict';
     const root = document.querySelector('[data-shell]');
     if (!root || !window.Terminal) return;
-    const T = { Input: 0x60, Restart: 0x61, Resize: 0x62, Stdout: 0x70, Exited: 0x72, Info: 0x73, Sessions: 0x74 };
+    const T = { Input: 0x60, Restart: 0x61, Resize: 0x62, Stdout: 0x70, Exited: 0x72, Info: 0x73, Sessions: 0x74, HostKey: 0x75 };
+    const ssh = root.dataset.shellKind === 'ssh';
     const $ = s => root.querySelector(s);
     const stateEl = $('[data-shell-state]'), infoEl = $('[data-shell-info]'), screen = $('[data-shell-screen]');
     const enc = new TextEncoder(), dec = new TextDecoder();
@@ -11,15 +12,16 @@
     let ws = null, open = false, closedByUser = false, exited = false;
     let fontSize = Math.min(28, Math.max(9, Number(localStorage.getItem(StoreKey)) || 14));
 
+    const theme = {
+        background: '#0c0c0c', foreground: '#cccccc', cursor: '#ffffff', selectionBackground: '#264f78',
+        black: '#0c0c0c', red: '#c50f1f', green: '#13a10e', yellow: '#c19c00', blue: '#0037da', magenta: '#881798',
+        cyan: '#3a96dd', white: '#cccccc', brightBlack: '#767676', brightRed: '#e74856', brightGreen: '#16c60c',
+        brightYellow: '#f9f1a5', brightBlue: '#3b78ff', brightMagenta: '#b4009e', brightCyan: '#61d6d6', brightWhite: '#f2f2f2',
+    };
     const term = new window.Terminal({
         fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, "DejaVu Sans Mono", ui-monospace, monospace',
         fontSize, cursorBlink: true, scrollback: 10000, allowProposedApi: false,
-        theme: {
-            background: '#0c0c0c', foreground: '#cccccc', cursor: '#ffffff', selectionBackground: '#264f78',
-            black: '#0c0c0c', red: '#c50f1f', green: '#13a10e', yellow: '#c19c00', blue: '#0037da', magenta: '#881798',
-            cyan: '#3a96dd', white: '#cccccc', brightBlack: '#767676', brightRed: '#e74856', brightGreen: '#16c60c',
-            brightYellow: '#f9f1a5', brightBlue: '#3b78ff', brightMagenta: '#b4009e', brightCyan: '#61d6d6', brightWhite: '#f2f2f2',
-        },
+        theme,
     });
     const fit = new window.FitAddon.FitAddon();
     term.loadAddon(fit);
@@ -113,6 +115,18 @@
         }
     }
 
+    /** Der SSH-Server zeigt einen anderen Schlüssel als beim letzten Mal. Weiter geht es erst, wenn der Benutzer ihn annimmt. */
+    async function otherKey({ known, seen }) {
+        const text = seen ? `Bisher:\n${known}\n\nJetzt:\n${seen}` : `Bisher:\n${known}`;
+        const ok = await window.bastionConfirm(`${bastionSay('Das ist normal, wenn der Server neu aufgesetzt wurde. Weißt du davon nichts, gibt sich vielleicht jemand als dieser Server aus. Dann brich ab.')}\n\n${text}`, { ok: 'Neuen Schlüssel annehmen', title: 'Der Server hat einen neuen Schlüssel', danger: true });
+        if (!ok) { term.focus(); return; }
+        const body = new FormData(); body.append('session', root.dataset.session); body.append('known', known); body.append('seen', seen);
+        body.append('__RequestVerificationToken', root.querySelector('input[name="__RequestVerificationToken"]').value);
+        const done = await fetch('?handler=Trust', { method: 'POST', body }).then(r => r.ok, () => false);
+        if (done) send(T.Restart); else window.bastionToast?.('Der neue Schlüssel ließ sich nicht speichern.', 'error');
+        term.focus();
+    }
+
     function connect() {
         const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
         ws = new WebSocket(`${proto}//${location.host}/relay/${root.dataset.session}/viewer`);
@@ -127,7 +141,9 @@
                 case T.Stdout: term.write(body); break;
                 case T.Info: infoEl.textContent = dec.decode(body); setState('Verbunden', 'online'); break;
                 case T.Sessions: try { fillUsers(JSON.parse(dec.decode(body))); } catch { /* ignorieren */ } break;
+                case T.HostKey: try { otherKey(JSON.parse(dec.decode(body))); } catch { /* ignorieren */ } break;
                 case T.Exited: {
+                    if (ssh) { term.write(`\r\n\x1b[36m— ${bastionSay('Abgemeldet. Taste drücken, um dich neu anzumelden.')} —\x1b[0m\r\n`); exited = true; setState('Abgemeldet', ''); break; }
                     const code = new DataView(body.buffer, body.byteOffset, 4).getInt32(0, true);
                     term.write(`\r\n\x1b[36m— Shell beendet (Code ${code}). Taste drücken, um sie neu zu starten. —\x1b[0m\r\n`);
                     exited = true;
@@ -156,6 +172,9 @@
     const menu = $('[data-shell-menu]');
     document.addEventListener('click', ev => { if (menu.open && !menu.contains(ev.target)) menu.open = false; });
     menu.addEventListener('toggle', () => { if (!menu.open) term.focus(); });
+
+    const recording = window.bastionShellRecord?.({ root, term, theme, toast: (text, ms) => window.bastionToast?.(text, 'info', ms) });
+    document.addEventListener('click', ev => { for (const d of root.querySelectorAll('[data-close-outside][open]')) if (!d.contains(ev.target)) d.open = false; });
 
     // KI-Befehle (ab 0.96.0) landen als Text in der Shell und laufen erst mit Enter.
     const picker = $('[data-shell-commands]');
@@ -196,7 +215,8 @@
     }
 
     $('[data-shell-restart]').addEventListener('click', () => { exited = false; send(T.Restart); term.focus(); });
-    $('[data-shell-close]').addEventListener('click', () => {
+    $('[data-shell-close]').addEventListener('click', async () => {
+        await recording?.stop();
         closedByUser = true; ws?.close(1000);
         bastionPopup.leave(() => history.back());
     });

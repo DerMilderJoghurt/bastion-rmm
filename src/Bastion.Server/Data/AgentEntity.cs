@@ -50,6 +50,8 @@ public sealed class AgentEntity : Customers.IMaintainable
     /// <summary>Warnung und Störung zeigen, wenn das Gerät ohne Ankündigung fehlt (ab 0.47.0 für Server, ab 0.76.1 für alle); null = Vorgabe, siehe <see cref="Watched"/>.</summary>
     public bool? OfflineMonitoring { get; set; }
     public string? LastRemoteIp { get; set; }
+    /// <summary>Über welche Adresse von Bastion der Agent zuletzt da war (ab 0.113.0), siehe <see cref="Agents.ServerAddresses"/>. null = seitdem nicht verbunden.</summary>
+    public string? ServerHost { get; set; }
     /// <summary>Vom Agent erfragte öffentliche IPv4, wenn <see cref="LastRemoteIp"/> keine ist (ab 0.51.0).</summary>
     public string? PublicIp { get; set; }
 

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Bastion.Agent.Platform.Inventory;
+using Bastion.Server.Agents;
 using Bastion.Server.Backups;
 using Bastion.Server.Languages;
 using Bastion.Shared.Contracts;
@@ -160,6 +161,29 @@ public class BackupTests
         // Ein anderer Server bekommt nichts davon.
         Assert.Equal(5, BackupBook.Join(pbs, ["198.51.100.99"], [pve]).Jobs.Count);
         Assert.DoesNotContain(BackupBook.Join(pbs, ["198.51.100.99"], [pve]).Jobs, j => j.On is not null);
+    }
+
+    /// <summary>Zwei Proxmox VE sichern je eine VM 100 in zwei Datenspeicher. Beide heißen gleich, gehören aber nicht zusammen.</summary>
+    [Fact]
+    public void Guests_with_the_same_number_keep_their_own_runs()
+    {
+        static object Job(string store) => new { title = "VM 100", product = BackupAreas.ProxmoxBackup, type = BackupAreas.Guest, id = $"guest:{store}::vm/100", store, target = store, guests = "100" };
+        static object Run(string store, double hours, string tone, bool id = true) => new { title = "VM 100", product = BackupAreas.ProxmoxBackup, tone, start = Ms(hours), end = Ms(hours + 0.1), target = store, id = id ? $"guest:{store}::vm/100" : null };
+        var runs = Json(new[] { Run("lager", -60, "bad"), Run("lager", -90, "ok", id: false), Run("zweites", -8, "ok"), Run("zweites", -60, "ok") });
+        var jobs = BackupReading.Read(Json(new[] { Job("lager"), Job("zweites") }), runs, Now).Jobs;
+        Assert.Equal(["ok", "bad"], jobs[0].Marks.Select(m => m.Tone));
+        Assert.Equal(Ms(-89.9), jobs[0].Good);
+        Assert.Equal(["ok", "ok"], jobs[1].Marks.Select(m => m.Tone));
+
+        // Der Verlauf behält beide, auch wenn sie zur selben Zeit liefen.
+        Assert.Equal(4, AreaRows.Read(AreaRows.KeepRuns(runs, runs, Now)).Count());
+
+        // Nur der Lauf im Datenspeicher des Auftrags gehört zu ihm.
+        var pbs = new BackupDevice(Guid.NewGuid(), "PBS-01", "PBS-01", "linux", "server", true, Now, null, null, null, Now, new(jobs, new HashSet<string>()));
+        var pve = Device("PVE-01", [new { title = "Alle Gäste", id = "backup-1", product = BackupAreas.ProxmoxVe, store = "PBS-01|zweites", guests = "100", target = "pbs" }]);
+        var rows = BackupRuns.Of(runs, BackupBook.Join(pbs, ["PBS-01"], [pve]).Jobs).ToList();
+        Assert.Equal([null, null, "Alle Gäste", "Alle Gäste"], rows.Select(r => r.Job));
+        Assert.Equal($"{pve.Id}:backup-1", rows[2].Owner);
     }
 
     [Fact]

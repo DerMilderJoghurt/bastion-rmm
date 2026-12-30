@@ -62,6 +62,9 @@ func (p *Panel) field() string {
 	if p.section == "actions" && p.actions.field != "" {
 		return actionPrefix + p.actions.field
 	}
+	if p.section == "home" {
+		return homeField
+	}
 	return p.section
 }
 

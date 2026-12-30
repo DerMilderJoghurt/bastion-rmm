@@ -198,7 +198,9 @@ public sealed record DriveDto(string Name, string? Label, string? Format, long T
 /// <param name="InventoryMinutes">Abstand der Inventarisierung (ab 0.68.8), null = <see cref="AgentProtocol.InventoryInterval"/>.</param>
 /// <param name="InventorySync">Der Server vergleicht Prüfsummen und nimmt nur, was sich geändert hat (ab 0.70.4).</param>
 /// <param name="UninstallReports">Der Server wartet nach <see cref="IAgentHubServer.UninstallStarted"/> auf das Ende der Deinstallation (ab 0.98.0).</param>
-public sealed record ServerInfoDto(string ServerVersion, string UpdatePublicKey, IReadOnlyList<ExtensionOfferDto>? Extensions = null, int? InventoryMinutes = null, bool InventorySync = false, bool UninstallReports = false);
+/// <param name="Addresses">Adressen des Servers, die Hauptadresse zuerst (ab 0.113.0). null = der Agent bleibt bei seiner.</param>
+public sealed record ServerInfoDto(string ServerVersion, string UpdatePublicKey, IReadOnlyList<ExtensionOfferDto>? Extensions = null, int? InventoryMinutes = null, bool InventorySync = false, bool UninstallReports = false,
+    IReadOnlyList<string>? Addresses = null);
 
 /// <summary>Erweiterung, die der Agent beim Server holen und laden soll. Was hier fehlt, entfernt er wieder.</summary>
 public sealed record ExtensionOfferDto(string Id, string Version, string MinAgent, string Sha256);
@@ -223,7 +225,13 @@ public sealed record PackageMatchDto(string Source, string App, string Package, 
 /// <param name="ViewOnly">Der Techniker sieht nur zu (ab 0.61.0 für den Text der Frage).</param>
 /// <param name="User">Frage und Meldung am Gerät (ab Agent 0.61.0), null = beides nicht.</param>
 /// <param name="Background">Hintergrundmodus statt des Bildschirms (ab Agent 0.74.0). Ältere Agents dürfen das nie bekommen, sie zeigten sonst den echten Bildschirm.</param>
-public sealed record RemoteDesktopRequest(Guid SessionId, string RequestedBy, bool ViewOnly = false, RemoteUserDto? User = null, bool Background = false);
+/// <param name="Sealed">Der Browser beginnt mit dem Schlüsselaustausch (ab Agent 0.107.0). Der Server sieht dann keine Eingaben mehr und kann nichts filtern, das macht der Agent.</param>
+/// <param name="Deny">Arten von Nachrichten, die der Agent vom Browser nicht annehmen darf (ab Agent 0.107.0), siehe <see cref="RemoteDesktopProtocol"/>.</param>
+public sealed record RemoteDesktopRequest(Guid SessionId, string RequestedBy, bool ViewOnly = false, RemoteUserDto? User = null, bool Background = false, bool Sealed = false, IReadOnlyList<int>? Deny = null)
+{
+    /// <summary>Darf der Browser diese Nachricht schicken?</summary>
+    public bool Allows(byte type) => (!ViewOnly || RemoteDesktopProtocol.IsViewOnlyAllowed(type)) && Deny?.Contains(type) != true;
+}
 
 /// <summary>Was der Benutzer am Gerät von einer Fernwartung mitbekommt.</summary>
 /// <param name="Ask">Erst verbinden, wenn er zustimmt. Das setzt der Agent durch.</param>
@@ -241,6 +249,9 @@ public static class RemoteAnswers
 {
     public const string Accepted = "accepted", Declined = "declined", TimeoutConnected = "timeout.connected", TimeoutDeclined = "timeout.declined",
         NobodyConnected = "nobody.connected", NobodyDeclined = "nobody.declined", Failed = "failed";
+
+    /// <summary>Ab Agent 0.107.0: was der Techniker in der laufenden Sitzung macht. Mit Verschlüsselung erfährt es der Server nur so.</summary>
+    public const string InputLocked = "input.locked", InputFree = "input.free", RecordStarted = "record.started", RecordStopped = "record.stopped";
 }
 
 /// <summary>Angebot einer neuen Agent-Version. Die Signatur deckt Plattform, Version und SHA-256 des Pakets ab.</summary>
@@ -901,6 +912,8 @@ public static class OwnComputerResults
 /// <summary>Bereiche des Agent-Fensters (ab 0.53.0), in der Reihenfolge der Leiste.</summary>
 public static class InterfaceSections
 {
+    /// <summary>Übersicht mit Ampel, Hinweisen, Links, „Problem melden“, Neustart und „Bitte nicht stören“ (ab Agent 0.108.0), siehe <see cref="WindowHomeDto"/>.</summary>
+    public const string Home = "home";
     public const string Device = "device", Hardware = "hardware", Software = "software", Search = "search", Tools = "tools", Updates = "updates", Remote = "remote", Vpn = "vpn";
     /// <summary>Gehört zur Regel für den Chat, nicht zum Agent-Fenster (ab 0.70.0).</summary>
     public const string Chat = "chat";
@@ -908,7 +921,7 @@ public static class InterfaceSections
     public const string Kiosk = "kiosk";
     /// <summary>Knöpfe, mit denen Benutzer freigegebene Workflows starten (ab Agent 0.106.0). Erscheint von selbst, sobald es für das Gerät einen gibt.</summary>
     public const string Actions = "actions";
-    public static readonly IReadOnlyList<string> All = [Device, Hardware, Software, Search, Tools, Updates, Remote, Vpn];
+    public static readonly IReadOnlyList<string> All = [Home, Device, Hardware, Software, Search, Tools, Updates, Remote, Vpn];
 }
 
 /// <summary>Regel für das Agent-Fenster samt Firmenangaben, vom Server für genau dieses Gerät berechnet (ab 0.53.0).</summary>
@@ -999,7 +1012,8 @@ public static class ScriptShells
 /// <param name="Problem">Warum es nicht zu Ende lief, null = in Ordnung.</param>
 /// <param name="Truncated">Es gab mehr Ausgabe, als hier steht.</param>
 /// <param name="Program">Womit es lief, zum Beispiel der Pfad der PowerShell (ab Agent 0.106.0).</param>
-public sealed record ScriptResultDto(Guid Id, int? ExitCode, string Output, string Errors, string? Problem, long Milliseconds, bool TimedOut = false, bool Truncated = false, string? Program = null)
+/// <param name="Variables">Variablen des Skripts (ab Agent 0.108.0). null = niemand hat danach gefragt, oder das Skript kam nicht dazu.</param>
+public sealed record ScriptResultDto(Guid Id, int? ExitCode, string Output, string Errors, string? Problem, long Milliseconds, bool TimedOut = false, bool Truncated = false, string? Program = null, IReadOnlyList<ScriptVariableDto>? Variables = null)
 {
     /// <summary>Unter Windows fasst eine Umgebungsvariable höchstens 32.767 Zeichen.</summary>
     public const int MaxScript = 30_000;

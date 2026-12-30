@@ -11,7 +11,7 @@ namespace Bastion.Server.Library;
 
 /// <summary>Angaben aus dem Editor oder der API.</summary>
 /// <param name="Key">Kennung für den Austausch, nur beim Anlegen.</param>
-public sealed record ScriptForm(string? Name, string? Description, Guid? CategoryId, bool ForChecks, bool ForJobs, ScriptDefinition? Definition, string? Note = null, Guid? Key = null);
+public sealed record ScriptForm(string? Name, string? Description, Guid? CategoryId, bool ForChecks, bool ForJobs, ScriptDefinition? Definition, string? Note = null, Guid? Key = null, bool? ForWorkflows = null);
 
 /// <summary>Wo ein Skript benutzt wird.</summary>
 public sealed record ScriptPlaces(IReadOnlyList<string> Jobs, IReadOnlyList<string> Checks, IReadOnlyList<string> Heals)
@@ -80,7 +80,7 @@ public sealed class ScriptLibrary(BastionDbContext db, ScriptIndex index, Script
         if (d.Heal is { Enabled: true, Script: { } heal })
         {
             if (heal == id) return "Ein Skript kann sich nicht selbst heilen. Wähle ein anderes.";
-            if (ScriptIndex.Unusable(index.Find(heal), check: false) is { } why) return why;
+            if (ScriptIndex.UnusableForHealing(index.Find(heal)) is { } why) return why;
         }
         return null;
     }
@@ -104,7 +104,12 @@ public sealed class ScriptLibrary(BastionDbContext db, ScriptIndex index, Script
             if (await db.Scripts.AnyAsync(s => s.Key == key, ct)) return (null, "Ein Skript mit dieser Kennung gibt es schon.");
             db.Scripts.Add(script = new() { Id = target, Key = key, CreatedUtc = now, CreatedBy = Actor });
         }
-        (script.Name, script.Description, script.CategoryId, script.ForChecks, script.ForJobs) = (name, about, form.CategoryId, form.ForChecks, form.ForJobs);
+        else if (form.Key is { } other && other != Guid.Empty && other != script.Key)
+        {
+            if (await db.Scripts.AnyAsync(s => s.Key == other, ct)) return (null, "Ein Skript mit dieser Kennung gibt es schon.");
+            script.Key = other;
+        }
+        (script.Name, script.Description, script.CategoryId, script.ForChecks, script.ForJobs, script.ForWorkflows) = (name, about, form.CategoryId, form.ForChecks, form.ForJobs, form.ForWorkflows ?? (fresh ? form.ForJobs : script.ForWorkflows));
         (script.UpdatedUtc, script.UpdatedBy) = (now, Actor);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.SaveChangesAsync(ct);
@@ -194,7 +199,7 @@ public sealed class ScriptLibrary(BastionDbContext db, ScriptIndex index, Script
     /// <summary>Nimmt eine Datei von außen auf. Gibt es das Skript schon, wird daraus eine neue Fassung.</summary>
     /// <param name="original">Text der Datei, so wie sie dort liegt.</param>
     /// <returns>Fresh: neu, Changed: neue Fassung. Beides false = es war schon da.</returns>
-    public async Task<(ScriptEntity? Script, bool Fresh, bool Changed, string? Problem)> ImportAsync(ReadScript read, string original, ImportOrigin from, Guid? category, bool? forChecks, bool? forJobs, CancellationToken ct, bool reload = true)
+    public async Task<(ScriptEntity? Script, bool Fresh, bool Changed, string? Problem)> ImportAsync(ReadScript read, string original, ImportOrigin from, Guid? category, bool? forChecks, bool? forJobs, CancellationToken ct, bool reload = true, bool? forWorkflows = null)
     {
         var (definition, problem) = ScriptRules.Check(Strip(read.Definition), strict: false);
         if (definition is null) return (null, false, false, problem);
@@ -220,7 +225,7 @@ public sealed class ScriptLibrary(BastionDbContext db, ScriptIndex index, Script
         script = new()
         {
             Id = Guid.CreateVersion7(), Key = read.Meta?.Key ?? Guid.NewGuid(), Name = name, Description = Clip(read.Description.Trim(), ScriptRules.MaxDescription), CategoryId = category, ForChecks = forChecks ?? read.Meta?.Checks ?? false,
-            ForJobs = forJobs ?? read.Meta?.Jobs ?? false, SourceId = from.Source, Origin = from.Kind, OriginName = Clip(from.Name, 200), Path = Clip(from.Path, 400), License = Clip(from.License, 100),
+            ForJobs = forJobs ?? read.Meta?.Jobs ?? false, ForWorkflows = forWorkflows ?? forJobs ?? read.Meta?.Workflows ?? read.Meta?.Jobs ?? false, SourceId = from.Source, Origin = from.Kind, OriginName = Clip(from.Name, 200), Path = Clip(from.Path, 400), License = Clip(from.License, 100),
             Author = Line(from.Author.Length > 0 ? from.Author : read.Author, 100), CreatedUtc = now, CreatedBy = Actor, UpdatedUtc = now, UpdatedBy = Actor,
         };
         db.Scripts.Add(script);
@@ -264,14 +269,14 @@ public sealed class ScriptLibrary(BastionDbContext db, ScriptIndex index, Script
     }
 
     /// <summary>Ändert Kategorie oder Einsatz mehrerer Skripte.</summary>
-    public async Task<int> ArrangeAsync(IReadOnlyCollection<Guid> ids, bool setCategory, Guid? category, bool? forChecks, bool? forJobs, CancellationToken ct)
+    public async Task<int> ArrangeAsync(IReadOnlyCollection<Guid> ids, bool setCategory, Guid? category, bool? forChecks, bool? forJobs, CancellationToken ct, bool? forWorkflows = null)
     {
         if (setCategory && category is { } c && !await db.ScriptCategories.AnyAsync(x => x.Id == c, ct)) return 0;
         var scripts = await db.Scripts.Where(s => ids.Contains(s.Id)).ToListAsync(ct);
         foreach (var s in scripts)
         {
             if (setCategory) s.CategoryId = category;
-            (s.ForChecks, s.ForJobs) = (forChecks ?? s.ForChecks, forJobs ?? s.ForJobs);
+            (s.ForChecks, s.ForJobs, s.ForWorkflows) = (forChecks ?? s.ForChecks, forJobs ?? s.ForJobs, forWorkflows ?? s.ForWorkflows);
         }
         await db.SaveChangesAsync(ct);
         await ReloadAsync(ct);

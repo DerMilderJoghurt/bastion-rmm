@@ -28,6 +28,8 @@ public sealed partial class DetailsModel
     /// <summary>KI-Befehle an diesem Gerät ausführen (ab 0.96.0).</summary>
     public bool CanCommands { get; private set; }
     public bool CanFiles { get; private set; }
+    /// <summary>„KI fragen“ zu diesem Gerät (ab 0.113.0).</summary>
+    public bool CanAskAi { get; private set; }
     public bool CanChat { get; private set; }
     public bool CanEditFiles { get; private set; }
 
@@ -62,7 +64,7 @@ public sealed partial class DetailsModel
     public HardwareDto? Hardware { get; private set; }
 
     /// <summary>Gibt es überhaupt etwas im „…“-Menü?</summary>
-    public bool HasMenu => CanRemove || CanInventory || CanPower || CanMessage || CanComputerName || CanConfigure || CanMaintenance || CanUpdateAgent || CanLog || CanEdit || CanBitLocker || CanRustDeskManage || CanRustDeskPasswords;
+    public bool HasMenu => CanAskAi || CanRemove || CanInventory || CanPower || CanMessage || CanComputerName || CanConfigure || CanMaintenance || CanUpdateAgent || CanLog || CanEdit || CanBitLocker || CanRustDeskManage || CanRustDeskPasswords;
 
     public static readonly (string Value, string Label)[] DeviceTypes =
         [("", "Automatisch erkennen"), ("Server", "Server"), ("Workstation", "Workstation"), (NetworkDevices.NetworkDeviceKinds.AgentClass, NetworkDevices.NetworkDeviceKinds.AgentClass)];

@@ -10,6 +10,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Bastion.Server.Pages.Devices;
 
+/// <summary>Was die Leiste eines Terminals anbietet, siehe <c>_ShellRecord.cshtml</c>.</summary>
+public sealed record CaptureRights(bool Screenshot, bool Record);
+
 /// <summary>Remote-Shell im eigenen Fenster. POST startet eine neue Sitzung (auch beim Wechsel der Shell).</summary>
 public sealed class ShellModel(
     BastionDbContext db,
@@ -46,6 +49,10 @@ public sealed class ShellModel(
     /// <summary>KI-Befehle zum Einfügen anbieten (ab 0.96.0).</summary>
     public bool CanCommands { get; private set; }
 
+    /// <summary>Screenshot und Aufzeichnung (ab 0.113.0), dieselben Rechte wie in der Fernwartung.</summary>
+    public bool CanScreenshot { get; private set; }
+    public bool CanRecord { get; private set; }
+
     /// <summary>Windows: als angemeldeter Benutzer dieser Sitzung statt als SYSTEM.</summary>
     public uint? UserSession { get; private set; }
 
@@ -68,12 +75,20 @@ public sealed class ShellModel(
         Shell = shell ?? "";
         UserSession = user is > 0 ? user : null;
         Container = ct2 is > 0 ? ct2 : null;
-        CanCommands = Container is null && (await userAccess.GetAsync(ct)).Has(Permissions.CommandsRunStart, agent.Site?.CustomerId);
+        var rights = await userAccess.GetAsync(ct);
+        (CanScreenshot, CanRecord) = (rights.Has(Permissions.RemoteScreenshot, agent.Site?.CustomerId), rights.Has(Permissions.RemoteRecord, agent.Site?.CustomerId));
+        CanCommands = Container is null && rights.Has(Permissions.CommandsRunStart, agent.Site?.CustomerId);
         // Sitzung gehört zu genau einem Ziel: Container-Konsole nicht als Host-Shell weiterverwenden und umgekehrt.
         var isContainer = s.Option?.StartsWith("pct:", StringComparison.Ordinal) == true;
         if (Container is { } c ? s.Option != $"pct:{c}" : isContainer) return NotFound();
         return Page();
     }
+
+    /// <summary>Hält einen Screenshot im Protokoll fest. Das Bild selbst bleibt im Browser.</summary>
+    public Task<IActionResult> OnPostScreenshotAsync(Guid id, Guid session, bool file, CancellationToken ct) => ShellCapture.ScreenshotAsync(db, sessions, userAccess, audit, id, session, file, ct);
+
+    /// <summary>Anfang und Ende einer Aufzeichnung. Erst nach der Antwort nimmt der Browser auf.</summary>
+    public Task<IActionResult> OnPostRecordAsync(Guid id, Guid session, bool on, CancellationToken ct) => ShellCapture.RecordAsync(db, sessions, userAccess, audit, id, session, on, ct);
 
     public async Task<IActionResult> OnPostAsync(Guid id, string? shell, uint? user, uint? ct2, string? name, CancellationToken ct)
     {

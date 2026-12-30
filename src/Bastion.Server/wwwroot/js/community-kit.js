@@ -42,20 +42,69 @@
     const from = a => a ? el('span', null, el('span', null, a.own ? 'Geteilt wird mit deinem GitHub-Konto' : 'Geteilt wird mit dem GitHub-Konto dieses Bastion:'), ' ', raw('strong', null, a.login)) : null;
     const missing = () => { const a = el('a', 'plain', 'GitHub verbinden'); a.href = window.bastionMay('settings.community') ? '/settings/community' : '/community?connect=1'; return el('span', null, el('span', null, 'Noch ist kein GitHub-Konto verbunden. Als Datei geht es auch ohne.'), ' ', a); };
 
+    /** Tags als Schildchen. */
+    const tags = list => el('span', 'cm-tags', ...list.map(t => raw('span', 'tag cm-tag', t)));
+    /** Eingabe für Tags: Jeder wird ein Schildchen, das sich einzeln entfernen lässt. */
+    function tagInput(changed, { max = 8, hint = 'Tag', held = () => false } = {}) {
+        const text = input('', { max: 200, placeholder: hint, label: hint }), box = el('div', 'cm-tagbox', text); let all = [], known = [];
+        const draw = () => {
+            box.replaceChildren(...all.map(t => { const x = el('button', null, '×'); x.type = 'button'; x.title = 'Entfernen'; x.setAttribute('aria-label', `${bastionSay('Entfernen')}: ${t}`); x.addEventListener('click', () => { all = all.filter(o => o !== t); draw(); text.focus(); changed(); }); return el('span', 'tag', raw('span', null, t), x); }), text);
+            text.hidden = all.length >= max;
+        };
+        window.bastionTags.suggest(text, { list: () => known, taken: () => all, pick: t => { if (add(t)) { draw(); changed(); } text.focus(); } });
+        const add = value => { let before = all.length; for (const t of value.split(',').map(v => v.trim().slice(0, 30)).filter(Boolean)) if (held(t)) before = -1; else if (all.length < max && !all.some(o => o.toLowerCase() === t.toLowerCase())) all.push(t); return all.length > before; };
+        const take = () => { const had = text.value.trim(), more = add(text.value); text.value = ''; if (had) draw(); if (more) changed(); };
+        text.addEventListener('keydown', e => {
+            if (e.key === 'Enter' && text.value.trim()) { e.preventDefault(); take(); text.focus(); }
+            else if (e.key === 'Backspace' && !text.value && all.length) { e.preventDefault(); all.pop(); draw(); text.focus(); changed(); }
+        });
+        text.addEventListener('input', () => { if (text.value.includes(',')) { take(); text.focus(); } });
+        text.addEventListener('blur', () => { if (text.isConnected) take(); });
+        box.addEventListener('mousedown', e => { if (e.target === box) { e.preventDefault(); text.focus(); } });
+        return { box, list: () => [...all], know(list) { known = list; }, fill(list) { all = []; add(list.join(',')); draw(); } };
+    }
+
+    /** Zeile über den Knöpfen: warum sich der Eintrag noch nicht abschicken lässt. */
+    function lacking(f) {
+        const line = el('p', 'cm-lack'); line.setAttribute('role', 'status'); line.hidden = true;
+        const say = reasons => { const list = reasons.filter(Boolean); f.ok.disabled = list.length > 0; line.hidden = !list.length; line.replaceChildren(...(list.length > 1 ? [el('span', null, 'Es fehlt noch:'), el('ul', null, ...list.map(t => el('li', null, t)))] : list.map(t => el('span', null, t)))); };
+        return { line, say };
+    }
+    const Reasons = { looking: 'Bastion prüft gerade …', account: 'Es ist kein GitHub-Konto verbunden.', problem: 'Die Verbindung zu GitHub ist abgelaufen. Bitte neu verbinden.', block: 'Kennwörter und Schlüssel verhindern das Teilen. Entferne sie zuerst.', fine: 'Bestätige, dass die gefundenen Stellen öffentlich werden dürfen.' };
+    /** Hinweis direkt am Feld, solange der Text zu kurz ist. */
+    function atLeast(control, min) {
+        const note = el('small', 'cm-short');
+        control.after(note);
+        return () => { const n = min - control.value.trim().length; note.hidden = n <= 0; note.textContent = n === 1 ? 'Noch mindestens 1 Zeichen.' : `Noch mindestens ${n} Zeichen.`; return n > 0; };
+    }
+
     // ---------- Teilen ----------
     async function share(kind, local, name, { form = {}, done } = {}) {
         const f = K.dialog(kind === 'bundle' ? 'Paket teilen' : 'Teilen', 'cm-share'); let now = null, first = true, timer = 0;
-        const title = input('', { max: 120 }), about = input('', { lines: 3, max: 2000 }), vendor = input('', { max: 60, placeholder: 'z. B. Microsoft' }), tags = input('', { max: 200, placeholder: 'server, speicher' }), news = input('', { lines: 2, max: 500 });
-        const Systems = { windows: 'Windows', linux: 'Linux', macos: 'macOS', opnsense: 'OPNsense', mikrotik: 'MikroTik', snmp: 'SNMP-Geräte' }, systems = Object.entries(Systems).map(([key, label]) => { const c = check(label, false, () => later()); c.dataset.key = key; return c; });
-        const found = el('div', 'lb-box'), inside = el('div', 'lb-box'), account = el('p', 'muted fine'), sort = el('select', 'select'), doubt = el('p', 'notice warn-box cm-doubt'), sortBox = field('Kategorie', sort), newsBox = field('Was ist neu', news, 'Steht bei der neuen Fassung und in ihrem Verlauf.');
+        const title = input('', { max: 120 }), about = input('', { lines: 3, max: 2000 }), vendor = input('', { max: 60, placeholder: 'z. B. Microsoft' }), tags = tagInput(() => later()), news = input('', { lines: 2, max: 500 });
+        const Systems = { windows: 'Windows', linux: 'Linux', macos: 'macOS', opnsense: 'OPNsense', mikrotik: 'MikroTik', snmp: 'SNMP-Geräte' }, systems = Object.entries(Systems).map(([key, label]) => { const c = check(label, false, () => later()); c.dataset.key = key; return c; }), more = tagInput(() => later(), { max: 6, hint: 'Weiteres System', held: t => { const c = systems.find(c => [c.dataset.key, Systems[c.dataset.key].toLowerCase()].includes(t.toLowerCase())); if (c) c.input.checked = true; return !!c; } });
+        const found = el('div', 'lb-box'), inside = el('div', 'lb-box'), account = el('p', 'muted fine'), sort = el('select', 'select'), fresh = input('', { max: 40, placeholder: 'z. B. Backup', label: 'Neue Kategorie' }), doubt = el('p', 'notice warn-box cm-doubt'), sortBox = field('Kategorie', el('div', 'cm-sort', sort, fresh), 'Gibt es noch keine passende, leg eine neue an. Danach sehen sie alle.'), newsBox = field('Was ist neu', news, 'Steht bei der neuen Fassung und in ihrem Verlauf.');
         const fine = check('Die gefundenen Stellen dürfen öffentlich werden.', false, () => ready()), rights = check('Ich habe das selbst erstellt oder darf es veröffentlichen. Andere dürfen es frei benutzen und ändern.', false, () => ready());
-        const values = () => first ? { ...form } : { name: title.value.trim(), description: about.value.trim(), vendor: vendor.value.trim(), systems: systems.filter(c => c.input.checked).map(c => c.dataset.key), tags: tags.value.split(',').map(t => t.trim()).filter(Boolean), news: news.value.trim(), items: form.items ?? null, category: sort.options.length && kind === 'script' ? sort.value : null };
-        function ready() { f.ok.disabled = !now || now.foreign || !now.account || now.account.problem || !rights.input.checked || kind === 'script' && !now.category || now.hints.some(h => h.block) || now.hints.length > 0 && !fine.input.checked || !!now.shared && now.shared.state !== 'refused' && !news.value.trim(); }
+        const values = () => first ? { ...form } : { name: title.value.trim(), description: about.value.trim(), vendor: vendor.value.trim(), systems: [...systems.filter(c => c.input.checked).map(c => c.dataset.key), ...more.list()], tags: tags.list(), news: news.value.trim(), items: form.items ?? null, category: sort.options.length ? sort.value === '+' ? fresh.value.trim() : sort.value : null };
+        const lack = lacking(f);
+        function ready() {
+            lack.say(!now ? [Reasons.looking] : now.foreign ? ['Das kommt selbst aus der Community. Teilen lässt sich nur, was von dir ist.'] : [
+                !now.account ? Reasons.account : now.account.problem && Reasons.problem, now.hints.some(h => h.block) ? Reasons.block : now.hints.length > 0 && !fine.input.checked && Reasons.fine,
+                sort.value === '+' && !now.category && 'Gib der neuen Kategorie einen Namen.', !!now.shared && now.shared.state !== 'refused' && !news.value.trim() && 'Schreib kurz, was sich geändert hat.',
+                !rights.input.checked && 'Bestätige, dass du das veröffentlichen darfst.']);
+        }
         async function look() {
             const r = await post('Preview', { kind, local, form: values() }, { json: true }); if (!f.d.isConnected) return; if (!r.ok) { f.say(r.message); now = null; ready(); return; } f.say(''); now = r;
             if (first) {
-                first = false; const e = r.entry, old = r.shared?.form ?? {}; title.value = old.name || e.name; about.value = old.description ?? e.description; vendor.value = old.vendor ?? e.vendor; tags.value = (old.tags ?? e.tags).join(', '); const on = old.systems ?? e.systems; for (const c of systems) c.input.checked = on.includes(c.dataset.key);
-                if (r.categories) { sort.replaceChildren(new Option(bastionSay('Bitte wählen'), ''), ...r.categories.map(c => new Option(bastionSay(c.label), c.key))); sort.value = old.category || r.category; sort.dispatchEvent(new Event('change')); sort.addEventListener('change', later); }
+                first = false; const e = r.entry, old = r.shared?.form ?? {}; title.value = old.name || e.name; about.value = old.description ?? e.description; vendor.value = old.vendor ?? e.vendor; tags.fill(old.tags ?? e.tags); const on = old.systems ?? e.systems; for (const c of systems) c.input.checked = on.includes(c.dataset.key); more.fill(on.filter(x => !Systems[x])); tags.know(r.known.tags); more.know(r.known.systems);
+                if (r.categories) {
+                    const pick = () => { fresh.hidden = sort.value !== '+'; };
+                    // Ein Name, den es beim letzten Teilen noch nicht gab, steht inzwischen vielleicht in der Liste.
+                    const last = old.category ?? r.category, same = r.categories.find(c => c.key === last || c.label.toLowerCase() === last.toLowerCase());
+                    sort.replaceChildren(new Option('Ohne Kategorie', ''), ...r.categories.map(c => { const o = new Option(c.label, c.key); o.translate = false; return o; }), new Option('Neue Kategorie …', '+'));
+                    sort.value = same ? same.key : last ? '+' : ''; if (last && !same) fresh.value = last; pick(); sort.dispatchEvent(new Event('change'));
+                    sort.addEventListener('change', () => { pick(); later(); if (sort.value === '+') fresh.focus(); }); fresh.addEventListener('input', later);
+                }
                 if (r.shared) return look();
             }
             found.replaceChildren(el('h3', null, 'Prüfung'), ...hits(r.hints, 'Keine Kennwörter, keine Namen und keine internen Adressen gefunden.'), ...(r.hints.some(h => h.block) ? [el('p', 'av-error', 'Kennwörter und Schlüssel verhindern das Teilen. Entferne sie zuerst.')] : r.hints.length ? [fine] : []), el('small', 'muted', 'Bastion findet nicht alles. Lies den Inhalt vor dem Teilen durch.'));
@@ -63,12 +112,12 @@
                 ...(r.removed.length ? [el('small', 'muted', 'Hier geblieben ist:'), el('ul', 'cm-gone', ...r.removed.map(t => el('li', null, t)))] : []));
             account.replaceChildren(r.foreign ? el('span', 'av-error', 'Das kommt selbst aus der Community. Teilen lässt sich nur, was von dir ist. Als Datei weitergeben geht.') : from(r.account) ?? missing()); if (r.account?.problem) account.append(' ', el('span', 'av-error', 'Die Verbindung zu GitHub ist abgelaufen. Bitte neu verbinden.'));
             const other = r.doubt && r.categories?.find(c => c.key === r.doubt); doubt.hidden = !other;
-            if (other) doubt.replaceChildren(el('span', null, 'Das sieht eher nach dieser Kategorie aus:'), ' ', el('strong', null, other.label), ' ', button('Ändern', 'secondary small', () => { sort.value = other.key; sort.dispatchEvent(new Event('change')); }));
+            if (other) doubt.replaceChildren(el('span', null, 'Das sieht eher nach dieser Kategorie aus:'), ' ', raw('strong', null, other.label), ' ', button('Ändern', 'secondary small', () => { sort.value = other.key; sort.dispatchEvent(new Event('change')); }));
             newsBox.hidden = !r.shared; f.ok.textContent = r.shared ? 'Neue Fassung teilen' : 'Mit der Community teilen'; ready();
         }
         const later = () => { clearTimeout(timer); now = null; ready(); timer = setTimeout(look, 500); };
-        for (const i of [title, about, vendor, tags, news]) i.addEventListener('input', later);
-        f.content.append(hidden(), el('div', 'cm-two', el('div', 'cm-col', field('Name', title), field('Beschreibung', about, 'Was es tut und worauf man achten muss.'), kind === 'script' ? el('div', null, sortBox, doubt) : '', el('div', 'lb-2', field('Hersteller', vendor), field('Tags', tags, 'Mit Komma getrennt.')), kind === 'language' || kind === 'message' ? '' : el('fieldset', 'cm-sys', el('legend', null, 'Systeme'), ...systems), newsBox), el('div', 'cm-col', found, inside)), rights, account);
+        for (const i of [title, about, vendor, news]) i.addEventListener('input', later);
+        f.content.append(hidden(), el('div', 'cm-two', el('div', 'cm-col', field('Name', title), field('Beschreibung', about, 'Was es tut und worauf man achten muss.'), el('div', null, sortBox, doubt), el('div', 'lb-2', field('Hersteller', vendor), field('Tags', tags.box, 'Enter oder Komma macht aus dem Wort einen Tag.')), kind === 'language' || kind === 'message' ? '' : el('fieldset', 'cm-sys', el('legend', null, 'Systeme'), ...systems, more.box, el('small', 'muted', 'Fehlt eines, trag es ein. Danach sehen es alle.')), newsBox), el('div', 'cm-col', found, inside)), rights, account, lack.line);
         f.left(withIcon(Icons.down, 'Als Datei speichern', 'secondary', () => f.busy(async () => {
             if (now?.hints.length && !await bastionConfirm('In der Datei stehen die Stellen, die Bastion gefunden hat. Gib sie nur an jemanden weiter, der das sehen darf.', { title: 'Trotzdem speichern?', ok: 'Speichern' })) return;
             const r = await post('Export', { kind, local, form: values() }, { json: true }); if (!r.ok) f.say(r.message); else save(r.extra.name, r.extra.text);
@@ -103,7 +152,11 @@
     async function wish(list, done) {
         const f = K.dialog('Wunsch oder Fehler melden', 'cm-wish'), kind = select([['wish', 'Wunsch'], ['bug', 'Fehler']], 'wish'), title = input('', { max: 120, placeholder: 'Kurz und knapp' }), text = input('', { lines: 7, max: 4000, placeholder: 'Was soll Bastion können, oder was geht nicht? Bei einem Fehler: Was hast du gemacht, was ist passiert?' }), system = input('', { max: 60, placeholder: 'z. B. Windows 11' });
         const like = el('div', 'lb-box'), found = el('div'), out = el('div', 'lb-box'), fine = check('Die gefundenen Stellen dürfen öffentlich werden.', false, () => ready()); like.hidden = true; let now = null, timer = 0;
-        const ready = () => { f.ok.disabled = !now?.account || now.account.problem || title.value.trim().length < 5 || text.value.trim().length < 10 || now.hints.some(h => h.block) || now.hints.length > 0 && !fine.input.checked; };
+        const lack = lacking(f); let shortTitle = () => true, shortText = shortTitle;
+        const ready = () => {
+            const short = [shortTitle() && 'Der Titel ist zu kurz.', shortText() && 'Die Beschreibung ist zu kurz.'];
+            lack.say([...short, ...(!now ? short.some(Boolean) ? [] : [Reasons.looking] : [!now.account ? Reasons.account : now.account.problem && Reasons.problem, now.hints.some(h => h.block) ? Reasons.block : now.hints.length > 0 && !fine.input.checked && Reasons.fine])]);
+        };
         async function look() {
             const r = await post('CheckWish', { title: title.value, text: text.value }); if (!f.d.isConnected) return; if (!r.ok) { f.say(r.message); return; } now = r.extra;
             found.replaceChildren(...hits(now.hints), ...(now.hints.length && !now.hints.some(h => h.block) ? [fine] : []));
@@ -112,7 +165,8 @@
             out.replaceChildren(el('h3', null, 'Das geht hinaus'), raw('div', null, `[${bastionSay(kind.value === 'bug' ? 'Fehler' : 'Wunsch')}] ${title.value.trim() || '…'}`), raw('div', 'cm-pre', text.value.trim() || '…'), raw('small', 'muted', ['Bastion ' + now.bastion, system.value.trim()].filter(Boolean).join(', ')), from(now.account) ?? missing()); ready();
         }
         for (const i of [kind, title, text, system]) i.addEventListener('input', () => { clearTimeout(timer); now = null; ready(); timer = setTimeout(look, 400); });
-        f.content.append(hidden(), el('div', 'lb-2', field('Art', kind), field('System', system, 'Nur wenn es daran liegen kann.')), field('Titel', title), like, field('Beschreibung', text), found, out);
+        f.content.append(hidden(), el('div', 'lb-2', field('Art', kind), field('System', system, 'Nur wenn es daran liegen kann.')), field('Titel', title), like, field('Beschreibung', text), found, out, lack.line);
+        [shortTitle, shortText] = [atLeast(title, 5), atLeast(text, 10)]; ready();
         f.ok.textContent = 'Auf GitHub veröffentlichen'; f.ok.disabled = true;
         f.ok.onclick = () => f.busy(async () => {
             const r = await post('Wish', { kind: kind.value, title: title.value, text: text.value, system: system.value, fine: fine.input.checked }); if (!r.ok) { f.say(r.message); return; }
@@ -126,5 +180,5 @@
     /** „Mit der Community teilen“ für ein Rechtsklickmenü. Wer nicht teilen darf, sieht es nicht. Listen ohne eigenes Menü setzen nur data-share="art:kennung" an die Zeile (row-menu.js). */
     window.bastionShare.item = () => window.bastionMay('community.share') ? window.bastionMenu.item('community', window.bastionShare.icon, 'Mit der Community teilen') : '';
     window.bastionShare.icon = 'M12 15V4M7.500 8.500L12 4l4.500 4.500M5 13v7h14v-7';
-    window.bastionCommunity = { get, post, act, url, hits, read, connect, wish, Names, quiet };
+    window.bastionCommunity = { get, post, act, url, hits, read, connect, wish, Names, quiet, tags };
 })();

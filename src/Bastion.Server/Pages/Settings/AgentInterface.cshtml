@@ -5,7 +5,8 @@
     Layout = "_AdminLayout";
     ViewData["Title"] = "Agent-Oberfläche";
     string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
-    var tabs = new SetTabs(HttpContext, "standard", "regeln");
+    var tabs = new SetTabs(HttpContext, "standard", "regeln", "hinweise");
+    string Local(DateTimeOffset t) => t.ToLocalTime().ToString("dd.MM.yyyy HH:mm");
     var own = Model.Rows.Count(r => r.Own) + Model.Assigned.Count;
     var tools = new RuleTools(Model.AllTags, "Eine eigene Regel legst du am Gerät im Menü „…“ unter „Agent-Oberfläche“ an.", RuleTools.Usual);
 }
@@ -16,6 +17,7 @@
     <nav class="tabs" data-set-tabs aria-label="Agent-Oberfläche">
         <a href="/settings/agent-interface" data-tab="standard" class="@tabs.Active("standard")">Standard</a>
         <a href="/settings/agent-interface?tab=regeln" data-tab="regeln" class="@tabs.Active("regeln")">Eigene Regeln @if (own > 0) {<em>@own</em>}</a>
+        <a href="/settings/agent-interface?tab=hinweise" data-tab="hinweise" class="@tabs.Active("hinweise")">Hinweise und Links @if (Model.Notes.Count + Model.Links.Count > 0) {<em>@(Model.Notes.Count + Model.Links.Count)</em>}</a>
     </nav>
 </div>
 
@@ -76,6 +78,48 @@
         <p class="muted set-empty" data-ui-empty hidden></p>
     </section>
     <div hidden data-rule-more>@foreach (var r in Model.Available) { <span data-scope="assignment" data-id="@r.Id" data-name="@r.Name" data-rule="@((Model.Global with { Enabled = true }).ToJson())"></span> }</div>
+</div>
+
+<div data-panel="hinweise" hidden="@tabs.Closed("hinweise")" data-window-posts data-stay>
+    @if (!Model.Global.Sections.Contains("home")) { <p class="notice info">Benutzer sehen Hinweise und Links im Bereich „Übersicht“ des Agent-Fensters. Er ist im Standard noch ausgeschaltet.</p> }
+    @foreach (var (kind, title, about, add, rows) in new[] { ("note", "Hinweise", "Zum Beispiel eine geplante Wartung. Einen neuen Hinweis meldet das Symbol neben der Uhr einmal.", "Hinweis", Model.Notes), ("link", "Links", "Webseite, E-Mail oder Telefon. Sie öffnen sich mit den Programmen des Benutzers.", "Link", Model.Links) })
+    {
+        <section class="card set-list">
+            <header class="set-list-head"><div><h2>@title</h2><p class="muted fine">@about</p></div><button type="button" class="button small" data-need="@Permissions.SettingsAgentui" data-post-new="@kind">@Html.Raw(Ico("M12 5v14M5 12h14")) @add</button></header>
+            <div class="table-scroll">
+                <table class="devices live-table" data-cols="set-window-@kind" data-bulk="@(kind == "note" ? "Hinweis|Hinweise" : "Link|Links")">
+                    <thead><tr><th class="sel"></th><th>@(kind == "note" ? "Überschrift" : "Beschriftung")</th><th>Gilt für</th><th>@(kind == "note" ? "Text" : "Adresse")</th>@if (kind == "note") { <th>Status</th><th>Bis</th> }<th>Geändert</th><th class="num" aria-label="Aktionen"></th></tr></thead>
+                    <tbody>
+                    @foreach (var r in rows)
+                    {
+                        <tr data-post="@System.Text.Json.JsonSerializer.Serialize(new { id = r.Post.Id, kind = r.Post.Kind, customer = r.Post.CustomerId, title = r.Post.Title, text = r.Post.Text, level = r.Post.Level, from = r.Post.From.ToLocalTime().ToString("yyyy-MM-dd'T'HH:mm"), until = r.Post.Until?.ToLocalTime().ToString("yyyy-MM-dd'T'HH:mm") })">
+                            <td class="sel"></td>
+                            <td class="host"><button type="button" class="link-button" data-row-link data-post-edit>@Data(r.Post.Title)</button> @if (kind == "note" && r.Post.Level == "warn") { <span class="badge warn">Wichtig</span> }</td>
+                            <td>@if (r.Customer is null) { <span>Alle Kunden</span> } else { @Data(r.Customer) }</td>
+                            <td class="set-clip">@Data(r.Post.Text)</td>
+                            @if (kind == "note")
+                            {
+                                <td>@switch (r.State) { case "on": <span class="badge ok">Sichtbar</span> break; case "soon": <span class="badge info">Ab @Local(r.Post.From)</span> break; default: <span class="badge outline">Abgelaufen</span> break; }</td>
+                                <td>@if (r.Post.Until is { } end) { @Local(end) } else { <span class="muted">–</span> }</td>
+                            }
+                            <td>@Local(r.Post.At) <span class="muted fine">@Data(r.Post.By)</span></td>
+                            <td class="num ui-row-actions">
+                                <button type="button" class="icon-button" data-post-edit data-need="@Permissions.SettingsAgentui" aria-label="Bearbeiten" data-tip="Bearbeiten">@Html.Raw(Ico("M4 20h4L19 9l-4-4L4 16zM14 6l4 4"))</button>
+                                <form method="post" asp-page-handler="PostDelete" data-need="@Permissions.SettingsAgentui" data-bulk-name="@r.Post.Title" data-ask="„@r.Post.Title“ löschen? Benutzer sehen es dann nicht mehr.">
+                                    <input type="hidden" name="id" value="@r.Post.Id" />
+                                    <button type="submit" class="icon-button danger" aria-label="Löschen" data-tip="Löschen">@Html.Raw(Ico("M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"))</button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+            @if (rows.Count == 0) { <p class="muted set-empty">@(kind == "note" ? "Noch kein Hinweis." : "Noch kein Link.")</p> }
+        </section>
+    }
+    <script type="application/json" data-post-customers>@Json.Serialize(Model.Customers.Select(c => new { id = c.Id, name = c.Name }))</script>
+    <script src="~/js/window-posts.js" asp-append-version="true"></script>
 </div>
 
 <partial name="_RuleNew" model="tools" />

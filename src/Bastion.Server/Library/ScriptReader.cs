@@ -14,7 +14,11 @@ public sealed record ReadScript(string Name, string Description, ScriptDefinitio
 }
 
 /// <summary>Angaben für Bastion am Anfang einer geteilten Datei.</summary>
-public sealed record ScriptMeta(Guid Key, string Name, string Description, string Category, string Author, string License, bool Checks, bool Jobs, ScriptDefinition Definition);
+public sealed record ScriptMeta(Guid Key, string Name, string Description, string Category, string Author, string License, bool Checks, bool Jobs, ScriptDefinition Definition)
+{
+    /// <summary>Fehlt in Dateien von vor der 0.113.0, dann gilt der Einsatz „Job“ auch hier.</summary>
+    public bool? Workflows { get; init; }
+}
 
 /// <summary>Erkennt Sprache, Name, Beschreibung und Eingaben einer Skriptdatei.</summary>
 public static partial class ScriptReader

@@ -78,11 +78,16 @@ public sealed class ScriptRunner(ILogger<ScriptRunner> logger)
         var clock = Stopwatch.StartNew();
         var (output, errors) = (new Head(ScriptResultDto.MaxOutput), new Head(ScriptResultDto.MaxErrors));
         string? file = null, program = null;
+        // Zwischen diesen Marken stehen am Ende die Variablen.
+        var mark = setup?.Wants == true && shell != ScriptShells.Bash ? $"#bastion-{Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16))}#" : null;
         ScriptResultDto Result(int? code, string? problem, bool late = false)
         {
-            var text = errors.Text;
+            var before = mark is null || shell != ScriptShells.Cmd ? null : ScriptVariables.Environment(output.Take(ScriptVariables.Before(mark)));
+            var found = mark is null ? null : output.Take(mark);
+            var (said, text) = (output.Text, errors.Text);
+            if (OperatingSystem.IsWindows() && shell == ScriptShells.PowerShell) (said, text) = (ConsoleText.Repair(said), ConsoleText.Repair(text));
             if (text.StartsWith("#< CLIXML", StringComparison.Ordinal)) text = PowerShellRunner.ErrorText(text);
-            return new(id, code, ScriptMask.Apply(output.Text, secrets), ScriptMask.Apply(text, secrets), problem is null ? null : ScriptMask.Apply(problem, secrets), clock.ElapsedMilliseconds, late, output.Cut || errors.Cut, program);
+            return new(id, code, ScriptMask.Apply(said, secrets), ScriptMask.Apply(text, secrets), problem is null ? null : ScriptMask.Apply(problem, secrets), clock.ElapsedMilliseconds, late, output.Cut || errors.Cut, program, found is null ? null : ScriptVariables.Read(found, setup!, before));
         }
         Process? process = null;
         IDisposable? own = null;
@@ -90,24 +95,24 @@ public sealed class ScriptRunner(ILogger<ScriptRunner> logger)
         {
             if (shell == ScriptShells.PowerShell) { if (Missing(setup, out program) is { } missing) return Result(null, missing); }
             else program = shell == ScriptShells.Cmd ? Path.Combine(Environment.SystemDirectory, "cmd.exe") : File.Exists("/bin/bash") ? "/bin/bash" : "/bin/sh";
-            if (shell == ScriptShells.Cmd) file = WriteBatch(id, script);
-            var command = Command(shell, program!, script, file, setup);
-            StreamReader said, wrong;
+            if (shell == ScriptShells.Cmd) file = WriteBatch(id, mark is null ? Batch(script) : ScriptVariables.Batch(script, mark));
+            var command = Command(shell, program!, script, file, setup, mark);
+            StreamReader heard, wrong;
             if (setup?.User == true)
             {
                 if (!OperatingSystem.IsWindows()) return Result(null, "Als angemeldeter Benutzer läuft ein Skript mit diesem Agent nur unter Windows.");
                 if (InstallJobs.SessionFor(null) is not { } session) return Result(null, "Niemand ist angemeldet. Das Skript soll als angemeldeter Benutzer laufen.");
                 var started = UserScriptProcess.Start(command, session, file);
-                (own, process, said, wrong) = (started, started.Process, started.Output, started.Errors);
+                (own, process, heard, wrong) = (started, started.Process, started.Output, started.Errors);
             }
             else
             {
                 process = VerboseLog.Start(command) ?? throw new InvalidOperationException("Das Skript ließ sich nicht starten.");
                 process.StandardInput.Close();
-                (said, wrong) = (process.StandardOutput, process.StandardError);
+                (heard, wrong) = (process.StandardOutput, process.StandardError);
             }
             using var timeout = new CancellationTokenSource(limit);
-            var reading = Task.WhenAll(output.ReadAsync(said), errors.ReadAsync(wrong));
+            var reading = Task.WhenAll(output.ReadAsync(heard), errors.ReadAsync(wrong));
             try { await process.WaitForExitAsync(timeout.Token).WaitAsync(timeout.Token); }
             catch (OperationCanceledException) when (!process.HasExited)
             {
@@ -138,7 +143,7 @@ public sealed class ScriptRunner(ILogger<ScriptRunner> logger)
         foreach (var old in new DirectoryInfo(folder).EnumerateFiles("*.cmd").Where(f => f.LastWriteTimeUtc < DateTime.UtcNow.AddDays(-1)))
             try { old.Delete(); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         var file = Path.Combine(folder, $"{id:N}.cmd");
-        File.WriteAllText(file, Batch(script), new UTF8Encoding(false));
+        File.WriteAllText(file, script, new UTF8Encoding(false));
         return file;
     }
 
@@ -181,13 +186,13 @@ public sealed class ScriptRunner(ILogger<ScriptRunner> logger)
             : "PowerShell 7 ist auf diesem Gerät nicht installiert. Installiere sie dort, zum Beispiel über WinGet mit „Microsoft.PowerShell“, oder stell das Skript auf Windows PowerShell 5.1 um.";
     }
 
-    private static ProcessStartInfo Command(string shell, string program, string script, string? file, ScriptSetupDto? setup)
+    private static ProcessStartInfo Command(string shell, string program, string script, string? file, ScriptSetupDto? setup, string? mark)
     {
         var windows = OperatingSystem.IsWindows();
         var psi = new ProcessStartInfo(program)
         {
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true,
-            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8, WorkingDirectory = windows ? Environment.SystemDirectory : "/",
+            StandardOutputEncoding = ConsoleText.Encoding, StandardErrorEncoding = ConsoleText.Encoding, WorkingDirectory = windows ? Environment.SystemDirectory : "/",
         };
         string[] arguments;
         // Der Dienst startet mit einem kurzen Suchpfad, auf dem Mac ohne Homebrew.
@@ -203,9 +208,10 @@ public sealed class ScriptRunner(ILogger<ScriptRunner> logger)
             if (shell == ScriptShells.PowerShell && setup is not null)
                 // Base64, weil PowerShell 7 aus JSON sonst von selbst Datumswerte macht.
                 psi.Environment[ValuesVariable] = JsonSerializer.Serialize((setup.Values ?? []).Select(v => new { n = v.Name, t = v.Type, v = Convert.ToBase64String(Encoding.UTF8.GetBytes(v.Value)) }));
+            if (mark is not null) psi.Environment[ScriptVariables.Variable] = JsonSerializer.Serialize(new { mark, all = setup!.All, names = setup.Return ?? [] });
             var names = Enumerable.Range(0, parts.Count).Select(Name).ToList();
             arguments = shell == ScriptShells.PowerShell
-                ? ["-NoLogo", "-NoProfile", "-NonInteractive", .. windows ? ["-ExecutionPolicy", "Bypass"] : (string[])[], "-OutputFormat", "Text", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(setup is null ? PowerShellStart : LibraryStart))]
+                ? ["-NoLogo", "-NoProfile", "-NonInteractive", .. windows ? ["-ExecutionPolicy", "Bypass"] : (string[])[], "-OutputFormat", "Text", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(setup is null ? PowerShellStart : mark is null ? LibraryStart : ScriptVariables.Start(LibraryStart)))]
                 : ["-c", $"s={string.Concat(names.Select(n => $"${{{n}}}"))}; unset {string.Join(' ', names)}; eval \"$s\""];
         }
         foreach (var a in arguments) psi.ArgumentList.Add(a);
@@ -214,7 +220,7 @@ public sealed class ScriptRunner(ILogger<ScriptRunner> logger)
 
     /// <summary>Ein breites Fenster, sonst kürzt PowerShell Tabellen auf 80 Zeichen. Am Ende zählt der Code des letzten Programms.</summary>
     private const string PowerShellStart = $$"""
-        $ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8
+        $ProgressPreference='SilentlyContinue'; {{ConsoleText.PowerShellOutput}}
         try { $b=$Host.UI.RawUI.BufferSize; $b.Width=240; $Host.UI.RawUI.BufferSize=$b } catch { }
         Remove-Variable b -ErrorAction SilentlyContinue; $global:LASTEXITCODE=0
         $s=[scriptblock]::Create($env:{{Variable}}); Remove-Item env:{{Variable}}
@@ -225,8 +231,7 @@ public sealed class ScriptRunner(ILogger<ScriptRunner> logger)
     /// <summary>
     /// Skripte aus der Bibliothek: Eingaben, die im param-Block stehen, kommen als Parameter an, die übrigen als Variable mit demselben Namen. Kennwörter werden zu SecureString, wenn das Skript einen erwartet.
     /// </summary>
-    internal const string LibraryStart = """
-        $ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8
+    internal const string LibraryStart = "$ProgressPreference='SilentlyContinue'; " + ConsoleText.PowerShellOutput + "\n" + """
         try { $bastionB=$Host.UI.RawUI.BufferSize; $bastionB.Width=240; $Host.UI.RawUI.BufferSize=$bastionB } catch { }
         $global:LASTEXITCODE=0
         $bastionS=$env:BASTION_SCRIPT; Remove-Item env:BASTION_SCRIPT
@@ -250,9 +255,33 @@ public sealed class ScriptRunner(ILogger<ScriptRunner> logger)
     /// <summary>Liest bis zum Ende, merkt sich aber nur den Anfang. Sonst füllte ein Skript in einer Schleife den Speicher.</summary>
     private sealed class Head(int max)
     {
-        private readonly StringBuilder _text = new();
+        /// <summary>Damit das Skript auch nach sehr viel Ausgabe noch seine Variablen melden kann.</summary>
+        private const int MaxTail = 4_000_000;
+        private readonly StringBuilder _text = new(), _tail = new();
+        private long _size;
         public bool Cut { get; private set; }
         public string Text { get { lock (_text) return _text.ToString().Trim('\r', '\n', ' ', '\uFEFF'); } }
+
+        /// <summary>Nimmt den Abschnitt zwischen den Marken aus der Ausgabe, null = es gibt keinen.</summary>
+        public string? Take(string mark)
+        {
+            lock (_text)
+            {
+                var tail = _tail.ToString();
+                if (tail.LastIndexOf(mark, StringComparison.Ordinal) is not (> 0 and var last) || tail.LastIndexOf(mark, last - 1, StringComparison.Ordinal) is not (>= 0 and var first)) return null;
+                var from = (int)Math.Min(int.MaxValue, _size - tail.Length + first);
+                var rest = tail[(last + mark.Length)..].TrimStart('\r', '\n');
+                _tail.Clear().Append(tail, 0, first).Append(rest);
+                _size -= tail.Length - _tail.Length;
+                if (from <= _text.Length)
+                {
+                    _text.Length = from;
+                    Cut = rest.Length > max - from;
+                    _text.Append(rest, 0, Math.Min(rest.Length, max - from));
+                }
+                return tail[(first + mark.Length)..last];
+            }
+        }
 
         public async Task ReadAsync(StreamReader reader)
         {
@@ -264,6 +293,9 @@ public sealed class ScriptRunner(ILogger<ScriptRunner> logger)
                     lock (_text)
                     {
                         var part = new string(buffer, 0, read).Replace("\0", "");
+                        _size += part.Length;
+                        _tail.Append(part);
+                        if (_tail.Length > 2 * MaxTail) _tail.Remove(0, _tail.Length - MaxTail);
                         if (part.Length > max - _text.Length) (part, Cut) = (part[..(max - _text.Length)], true);
                         _text.Append(part);
                     }

@@ -106,7 +106,7 @@ public sealed class AgentUninstaller(
 
         var installed = Environment.ProcessPath;
         var (installDir, dataDir) = (Path.GetDirectoryName(installed) ?? "", options.Value.DataDirectory);
-        var job = new UninstallReporter.Job(state.ServerUrl, options.Value.ServerCertificateThumbprint, state.AgentId, ticket.Ticket, installDir, dataDir, await ReleaseAsync());
+        var job = new UninstallReporter.Job(state.ServerUrl, state.ServerCertificate ?? options.Value.ServerCertificateThumbprint, state.AgentId, ticket.Ticket, installDir, dataDir, await ReleaseAsync());
         if (!IsInstalled(installed))
         {
             logger.LogWarning("Agent läuft nicht als installierte Programmdatei, nur Zugangsdaten gelöscht und beendet");

@@ -9,6 +9,7 @@
     string IconOf(string key) => key switch
     {
         "winget" => "M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9", "brew" => "M6 7h10v13H6zM16 10h3v6h-3M8 4h6v3H8z", "apt" => "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12h8M12 8v8", "dnf" => "M4 17h16M6 17c0-7 3-10 6-10s6 3 6 10M4 20h16",
+        "flatpak" => "M5 5h6v6H5zM13 5h6v6h-6zM5 13h6v6H5zM16 13v6M13 16h6", "snap" => "M4 5l8 8M4 5h12l4 5h-8M12 13l-5 7M12 10v10",
         "own" => "M4 8l8-4 8 4v8l-8 4-8-4z",
         _ => "M12 3l8 4.500v9L12 21l-8-4.500v-9zM12 12l8-4.500M12 12v9M12 12L4 7.500",
     };
@@ -17,6 +18,10 @@
     @if (Bastion.Server.Pages.Patching.IndexModel.Tabs.Any(t => access.HasAny(Bastion.Server.Pages.Patching.IndexModel.RightOf(t.Key))))
     {
         <a class="@(Model == "windows" ? "active" : null)" href="/patch-management" aria-current="@(Model == "windows" ? "page" : null)">@Html.Raw(Ico("M3 5l8-1v8H3zM13 3.700l8-1.200V12h-8zM3 13.500h8v7l-8-1zM13 13.500h8v8.500l-8-1.200z")) Windows Updates</a>
+    }
+    @if (access.HasAny(Bastion.Server.Users.Permissions.UpdatesViewCatalog))
+    {
+        <a class="@(Model == "sets" ? "active" : null)" href="/patch-management/software-sets" aria-current="@(Model == "sets" ? "page" : null)">@Html.Raw(Ico("M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM16.500 13v7M13 16.500h7")) Softwarepakete</a>
     }
     @foreach (var s in Bastion.Server.Packages.PackageRules.Sources(Extensions).Where(s => Bastion.Server.Pages.Patching.PackagesModel.Tabs.Any(t => access.HasAny(Bastion.Server.Pages.Patching.PackagesModel.RightOf(s, t.Key)))))
     {

@@ -13,6 +13,8 @@ public sealed class AssignmentRuleEntity
     /// <summary>Schlüssel aus <see cref="Assignments.AssignmentFilter.Types"/>.</summary>
     public string Type { get; set; } = "all";
     public bool Active { get; set; } = true;
+    /// <summary>Danach schaltet Bastion die Zuweisung aus (ab 0.113.0), null = ohne Ende.</summary>
+    public DateTimeOffset? EndsUtc { get; set; }
 
     /// <summary>Gilt für alle Kunden (auch Geräte ohne Standort). Sonst nur für <see cref="CustomerIds"/>.</summary>
     public bool AllCustomers { get; set; } = true;

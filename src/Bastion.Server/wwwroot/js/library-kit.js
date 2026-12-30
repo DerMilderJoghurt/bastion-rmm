@@ -17,7 +17,7 @@
         copy: 'M9 9h11v11H9zM5 15H4V4h11v1', close: 'M6 6l12 12M18 6L6 18', dots: 'M5 12h.01M12 12h.01M19 12h.01', run: 'M7 4l12 8-12 8z', ok: 'M5 13l4 4L19 7', warn: 'M12 4l9 16H3zM12 10v4M12 17h.01', hist: 'M12 21a9 9 0 1 0-8.500-6M3 20v-5h5M12 8v5l3 2',
         share: 'M12 15V4M8 8l4-4 4 4M5 12v8h14v-8', open: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.500-3.500', file: 'M6 3h8l4 4v14H6zM14 3v5h4', again: 'M20 12a8 8 0 1 1-2.300-5.700M20 4v5h-5', grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
         set: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M4.900 4.900L7 7M17 17l2.100 2.100M2 12h3M19 12h3M4.900 19.100L7 17M17 7l2.100-2.100', into: 'M14 4h5v16h-5M4 12h11M11 8l4 4-4 4', out: 'M10 4H5v16h5M9 12h11M16 8l4 4-4 4', heal: 'M12 20s-7-4.500-7-10a4 4 0 0 1 7-2.500A4 4 0 0 1 19 10c0 5.500-7 10-7 10zM12 9v5M9.500 11.500h5',
-        ui: 'M4 5h16v14H4zM4 10h16M10 10v9', lock: 'M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z', skip: 'M5 5l8 7-8 7zM17 5v14', folder: 'M4 6h6l2 2h8v11H4z', flag: 'M6 21V4h11l-2 4 2 4H6',
+        ui: 'M4 5h16v14H4zM4 10h16M10 10v9', lock: 'M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z', skip: 'M5 5l8 7-8 7zM17 5v14', folder: 'M4 6h6l2 2h8v11H4z', keep: 'M12 3l1.800 4.700L18.500 9.500 13.800 11.300 12 16l-1.800-4.700L5.500 9.500l4.700-1.800zM19 15v6M16 18h6', flag: 'M6 21V4h11l-2 4 2 4H6',
     };
 
     // ---------- Server ----------
@@ -164,9 +164,10 @@
 
     // ---------- Eingabemaske ----------
     const nice = (i, v) => i.type === 'password' ? Stars : i.type === 'bool' ? bastionSay(v === 'true' ? 'Ja' : 'Nein') : i.type === 'date' ? new Date(v + 'T00:00').toLocaleDateString(bastionLang.dates) : i.type === 'number' ? number(v) : v;
-    function control(i, kind, m) {
+    function control(i, kind, m, files) {
         const base = { label: i.label };
-        if (i.type === 'choice') return select([...(i.required && i.default ? [] : [['', 'Nichts gewählt']]), ...i.options.map(o => [o, o])], '');
+        if (files && i.name === 'dateien') return window.bastionBlocks.files();
+        if (i.type === 'choice') return select([...(i.required && i.default ? [] : [['', 'Nichts gewählt']]), ...i.options.map((o, n) => [o, i.titles?.[n] ?? o])], '');
         if (i.type === 'bool') return select([['', 'Nichts gewählt'], ['true', 'Ja'], ['false', 'Nein']], '');
         if (i.type === 'password') { const p = input('', { ...base, type: 'password' }); p.autocomplete = 'new-password'; return p; }
         if (i.type === 'date') return input('', { ...base, type: 'date' });
@@ -175,35 +176,38 @@
             if (m?.min != null) n.min = m.min; if (m?.max != null) n.max = m.max;
             return n;
         }
-        return input('', { ...base, max: 2000, lines: kind === 'long' ? 4 : 0 });
+        return input('', { ...base, max: files ? 16000 : 2000, lines: kind === 'long' ? 4 : 0 });
     }
     /**
      * asking = { inputs, mask }. Mit sources (eigene Felder) lässt sich je Eingabe wählen, woher der Wert kommt, wie bei Jobs und Checks. Ohne sources zählt nur, was jemand hier einträgt.
      * fill(wert) = { box, input } ergibt ein Textfeld für Platzhalter, nur in Workflows.
      * values = { name: { mode, value } }. read() liefert dasselbe, ohne sources { name: wert }.
      */
-    function mask(asking, { sources, values = {}, change, readOnly, fill } = {}) {
+    function mask(asking, { sources: offered, values = {}, change, readOnly, fill } = {}) {
+        // Fertige Aktionen fragen einfach nach dem Wert. Nur im Workflow gibt es dazu Platzhalter.
+        const ready = !!asking.block, out = v => ready && v !== undefined ? { mode: 'fixed', value: v } : v;
         const inputs = asking.inputs ?? [], by = new Map(inputs.map(i => [i.name.toLowerCase(), i])), fields = asking.mask ?? [];
         const stray = fields.some(m => !by.has(m.input.toLowerCase())), use = stray ? [] : fields, placed = new Set(use.map(m => m.input.toLowerCase()));
         const box = el('div', 'lb-mask'), rows = [];
         const at = name => Object.entries(values).find(([k]) => k.toLowerCase() === name.toLowerCase())?.[1];
         function one(i, m) {
-            const had = at(i.name), own = control(i, m?.kind, m), label = el('span', null, raw('span', null, m?.label || i.label), i.required && el('span', 'lb-must', ' *')), given = i.type !== 'password' && i.default ? nice(i, i.default) : '';
+            const sources = ready && !(fill && ['text', 'password'].includes(i.type)) ? undefined : offered;
+            const had = at(i.name), own = control(i, m?.kind, m, !!asking.block), label = el('span', null, raw('span', null, m?.label || i.label), i.required && el('span', 'lb-must', ' *')), given = i.type !== 'password' && i.default ? nice(i, i.default) : '';
             const stored = i.type === 'password' && had?.value && !(fill && /\{[^{}]+\}/.test(had.value));
             const set = v => { if (own.bastionSet) own.bastionSet(v); else own.value = v; };
             const hint = m?.hint || i.hint, notes = [];
-            const templated = fill && had?.mode === 'fixed' && /\{[^{}]+\}/.test(had.value), text = fill && fill(templated ? had.value : '');
+            const templated = fill && had?.mode === 'fixed' && /\{[^{}]+\}/.test(had.value), text = sources && fill && fill(templated ? had.value : '');
             let mode = null, pick = null, slide = null;
             if (sources) {
                 const auto = i.field ? `${bastionSay('Eigenes Feld')} „${sources.find(f => f.key.toLowerCase() === i.field.toLowerCase())?.name ?? i.field}“${i.default ? `, ${bastionSay('sonst Vorgabe')}${given ? ` (${given})` : ''}` : ''}`
-                    : i.default ? `${bastionSay('Vorgabe des Skripts')}${given ? ` (${given})` : ''}` : bastionSay(i.required ? 'Bitte wählen …' : 'Nichts mitgeben');
-                mode = select([['auto', auto], ['fixed', bastionSay('Fester Wert')], ['field', bastionSay('Aus eigenem Feld')], ...(fill ? [['fill', bastionSay('Mit Platzhaltern')]] : [])], templated ? 'fill' : had?.mode ?? (i.required && !i.default && !i.field ? 'fixed' : 'auto')); mode.translate = false;
+                    : i.default ? `${bastionSay(asking.block ? 'Üblich' : 'Vorgabe des Skripts')}${given ? ` (${given})` : ''}` : bastionSay(i.required ? 'Bitte wählen …' : 'Nichts mitgeben');
+                mode = select([...(ready ? [] : [['auto', auto]]), ['fixed', bastionSay('Fester Wert')], ...(!ready ? [['field', bastionSay('Aus eigenem Feld')]] : []), ...(fill ? [['fill', bastionSay('Mit Platzhaltern')]] : [])], templated ? 'fill' : had?.mode ?? (ready || i.required && !i.default && !i.field ? 'fixed' : 'auto')); mode.translate = false;
                 pick = select([['', bastionSay('Feld wählen …')], ...sources.map(f => [f.key, `${f.name} (${f.key})`])], had?.mode === 'field' ? had.value : ''); pick.translate = false; pick.dataset.search = '';
                 if (had?.mode === 'field' && !sources.some(f => f.key === had.value)) { pick.add(new Option(had.value, had.value)); pick.value = had.value; }
             }
             if (stored) own.placeholder = 'Gespeichert, zum Ändern neu eingeben';
             else if (had?.mode === 'fixed' && !templated || !sources && had) own.value = had.value ?? had;
-            else if (!sources) {
+            else if (!sources || ready && !templated) {
                 if (i.type !== 'password' && i.default) own.value = i.default;
                 if (i.type === 'password' && i.default) own.placeholder = 'Vorgabe des Skripts';
                 if (i.field) { own.value = ''; own.placeholder = i.default ? 'Leer = eigenes Feld, sonst Vorgabe' : 'Leer = eigenes Feld'; notes.push(`${bastionSay('Leer heißt: Der Wert kommt aus dem eigenen Feld')} „${i.field}“.`); }
@@ -220,11 +224,12 @@
             requestAnimationFrame(show); show();
             rows.push({
                 i, read() {
-                    if (!sources) return own.value === '' ? (stored ? Stars : undefined) : own.value;
+                    if (!sources) return out(own.value === '' ? (stored ? Stars : undefined) : own.value);
                     if (mode.value === 'auto') return undefined;
                     if (mode.value === 'field') return { mode: 'field', value: pick.value };
+                    if (ready && mode.value === 'fixed' && own.value === '' && !stored) return undefined;
                     if (mode.value === 'fill') return { mode: 'fixed', value: text.input.value };
-                    return { mode: 'fixed', value: own.value === '' && stored ? stored : own.value };
+                    return { mode: 'fixed', value: own.value === '' && stored ? had.value : own.value };
                 },
                 problem() {
                     if (own.validity?.badInput) return `„${i.label}“ erwartet eine Zahl.`;
@@ -280,14 +285,14 @@
     }
 
     /**
-     * Skript und Werte im Formular eines Jobs (use = 'job') oder Checks ('check'). had = { script, values }.
+     * Skript und Werte im Formular eines Jobs (use = 'job'), Checks ('check') oder Workflows ('workflow'). had = { script, values }.
      * read() liefert genau das Alte, bis jemand etwas ändert. So gilt ein nur geöffnetes Formular nicht als geändert.
      */
     function chooser(use, had, change, { fill } = {}) {
         const pickScript = select([[had.script ?? '', had.script ? bastionSay('Wird geladen …') : bastionSay('Skript wählen …')]], had.script ?? ''), about = el('div', 'lb-chosen'), slot = el('div', 'lb-chosen-in'), error = el('p', 'av-error'), box = el('div', 'lb lb-chooser');
         let data = null, form = null, touched = false;
         Object.assign(pickScript, { name: 'script', required: true, translate: false }); pickScript.dataset.search = ''; error.hidden = true;
-        box.append(field('Skript', pickScript, use === 'check' ? 'Nur freigegebene Skripte mit Einsatz „Monitoring“. Änderst du das Skript in der Bibliothek, gilt das auch hier.' : 'Nur freigegebene Skripte mit Einsatz „Job“. Änderst du das Skript in der Bibliothek, gilt das auch hier.'), error, about, slot);
+        box.append(field('Skript', pickScript, use === 'check' ? 'Nur freigegebene Skripte mit Einsatz „Monitoring“. Änderst du das Skript in der Bibliothek, gilt das auch hier.' : use === 'workflow' ? 'Nur freigegebene Skripte mit Einsatz „Workflow“. Änderst du das Skript in der Bibliothek, gilt das auch hier.' : 'Nur freigegebene Skripte mit Einsatz „Job“. Änderst du das Skript in der Bibliothek, gilt das auch hier.'), error, about, slot);
         const found = () => data?.scripts.find(s => s.id === pickScript.value);
         function draw(values) {
             const s = found();
@@ -307,7 +312,7 @@
             const now = pickScript.value;
             pickScript.replaceChildren(...options.map(([v, t]) => new Option(t, v))); pickScript.value = now; pickScript.bastionSet?.(now);
             const text = !r.allowed ? 'Dir fehlt das Recht „Skripte am Gerät ausführen“. Ändern lässt sich hier deshalb nichts.' : gone ? 'Dieses Skript gibt es nicht mehr, oder es ist nicht mehr freigegeben. Bitte wähle ein anderes.'
-                : r.scripts.length ? '' : use === 'check' ? 'Es gibt noch kein freigegebenes Skript mit Einsatz „Monitoring“. Leg es unter „Bibliothek“ an.' : 'Es gibt noch kein freigegebenes Skript mit Einsatz „Job“. Leg es unter „Bibliothek“ an.';
+                : r.scripts.length ? '' : use === 'check' ? 'Es gibt noch kein freigegebenes Skript mit Einsatz „Monitoring“. Leg es unter „Bibliothek“ an.' : use === 'workflow' ? 'Es gibt noch kein freigegebenes Skript mit Einsatz „Workflow“. Leg es unter „Bibliothek“ an.' : 'Es gibt noch kein freigegebenes Skript mit Einsatz „Job“. Leg es unter „Bibliothek“ an.';
             error.hidden = !text; error.textContent = text;
             draw(had.values ?? {});
         });
@@ -374,7 +379,20 @@
     const seconds = ms => `${(ms / 1000).toLocaleString(bastionLang.numbers, { maximumFractionDigits: 1 })} s`;
     const plainCode = (text, cls = '') => { const pre = raw('pre', 'ac-code ' + cls, text); pre.tabIndex = 0; return el('div', 'ac-code-box', pre, iconButton(Icons.copy, 'Kopieren', () => copy(text))); };
     /** parts ersetzt die Anzeige aus der Bibliothek, zum Beispiel beim Testen im Editor. */
-    function paint(box, r, parts) {
+    /** Variablen aus dem Test. take(v) legt eine Rückgabe an und meldet, wohin sie schreibt. */
+    const VariableTypes = { text: 'Text', number: 'Zahl', bool: 'Ja/Nein', date: 'Datum', list: 'Liste', object: 'Objekt', null: 'Leer', secret: 'Verdeckt' };
+    function variables(r, take) {
+        if (!r.variables) return r.noVariables && el('p', 'muted fine', r.noVariables);
+        const rows = r.variables.map(v => {
+            const known = take?.known(v.name), able = !['object', 'secret'].includes(v.type) && /^[A-Za-z_]\w{0,63}$/.test(v.name);
+            return el('tr', null, el('td', 'mono', raw('span', null, v.name)), el('td', null, badge('outline', VariableTypes[v.type] ?? v.type)),
+                el('td', 'lb-value', v.type === 'secret' ? el('span', 'muted', 'Sieht nach einem Kennwort aus') : v.value ? raw('span', v.type === 'object' ? 'muted' : null, v.value) : el('span', 'muted', Dash)),
+                take && el('td', 'lb-take', known ? raw('span', 'lb-taken', known) : able && withIcon(Icons.into, 'In eigenes Feld schreiben', 'secondary small', () => take.add(v))));
+        });
+        return el('div', 'lb-vars', el('h4', null, 'Variablen nach dem Lauf'), rows.length ? el('div', 'table-scroll', el('table', 'devices lb-table lb-plain', el('thead', null, el('tr', null, ...['Name', 'Typ', 'Wert', ...(take ? [''] : [])].map(t => el('th', null, t)))), el('tbody', null, ...rows))) : el('p', 'muted', 'Das Skript hat keine Variablen gesetzt.'),
+            el('small', 'muted', 'Diese Werte siehst nur du. Bastion speichert sie nicht.'));
+    }
+    function paint(box, r, parts, take) {
         const [cls, label] = States[r.state] ?? ['', r.state], closed = !box.querySelector('.lb-run-more')?.open, design = parts ?? r.view;
         const top = el('div', 'lb-run-top', badge(cls, label), r.exitCode !== null && r.exitCode !== undefined && el('span', 'muted', `Rückgabewert ${r.exitCode}`), r.finished && el('span', 'muted', seconds(r.milliseconds)));
         const more = el('details', 'lb-run-more', el('summary', 'muted fine', 'Einzelheiten'), el('div', 'lb-kv', ...[
@@ -387,27 +405,29 @@
             r.finished && design?.length ? view(design, r.result, r.state, r.summary) : r.finished && r.summary && r.summary !== r.text && raw('p', 'lb-say', r.summary),
             !design?.length && r.results.length > 0 && el('div', 'lb-kv', ...r.results.flatMap(v => [raw('span', null, v.label), v.problem ? el('div', 'muted', v.problem) : raw('div', null, v.value || Dash)])),
             r.output ? el('div', null, el('h4', null, 'Ausgabe'), plainCode(r.output)) : r.finished && !r.errors && !r.problem && el('p', 'muted', 'Das Skript hat nichts ausgegeben.'),
-            r.truncated && el('p', 'muted fine', 'Die Ausgabe war zu lang und wurde gekürzt.'), r.errors && el('div', null, el('h4', null, 'Fehlerausgabe'), plainCode(r.errors, 'bad')), more,
+            r.truncated && el('p', 'muted fine', 'Die Ausgabe war zu lang und wurde gekürzt.'), r.errors && el('div', null, el('h4', null, 'Fehlerausgabe'), plainCode(r.errors, 'bad')), r.finished && variables(r, take), more,
         ].filter(Boolean));
     }
-    async function output(id, box, parts) {
+    async function output(id, box, parts, take) {
         for (let first = true, bad = 0; first || box.isConnected; first = false) {
             let r;
             try { r = await call(url('Output', { id, wait: first ? 0 : 25 })); bad = 0; }
             catch (e) { if (++bad > 3) { box.replaceChildren(el('p', 'muted', e.message)); return null; } await new Promise(done => setTimeout(done, 2000 * bad)); continue; }
             if (r.ok === false) { box.replaceChildren(el('p', 'av-error', r.message)); return null; }
-            paint(box, r, parts);
+            paint(box, r, parts, take);
             if (r.state !== 'running') return r;
         }
         return null;
     }
     /** Startet über start() und zeigt alles bis zum Ende in box. */
-    async function follow(box, start, parts) {
+    async function follow(box, start, parts, take) {
         box.hidden = false; box.replaceChildren(el('p', 'muted ac-wait', 'Wird gestartet …'));
         const r = await start();
         if (!r.ok) { box.replaceChildren(el('p', 'av-error', r.message)); return null; }
-        paint(box, r, parts);
-        return r.state === 'running' ? output(r.id, box, parts) : r;
+        paint(box, r, parts, take);
+        const end = r.state === 'running' ? await output(r.id, box, parts, take) : r;
+        if (take && end) take.again = () => paint(box, end, parts, take);
+        return end;
     }
 
     // ---------- Am Gerät ----------
@@ -455,5 +475,5 @@
         await output(id, box);
     }
 
-    window.bastionScripts = { Page, Icons, Kinds, States, Stars, Dash, url, get, post, act, raw, badge, when, number, withIcon, named, dialog, code, jump, editor, mask, chooser, templates, view, pull, flat, paint, output, follow, run, show, inputsText, seconds };
+    window.bastionScripts = { token, Page, Icons, Kinds, States, Stars, Dash, url, get, post, act, raw, badge, when, number, withIcon, named, dialog, code, jump, editor, mask, chooser, templates, view, pull, flat, paint, output, follow, run, show, inputsText, seconds };
 })();

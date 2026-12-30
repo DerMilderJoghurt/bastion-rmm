@@ -105,7 +105,7 @@ func stage(t *testing.T) chan *actor {
 
 func begin(b *browser, r order) chan struct{} {
 	done := make(chan struct{})
-	go func() { serve(context.Background(), r, b); close(done) }()
+	go func() { serve(context.Background(), r, b, ""); close(done) }()
 	return done
 }
 

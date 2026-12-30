@@ -19,8 +19,41 @@ namespace Bastion.Server.Pages.Audit;
 /// </summary>
 [RequirePermission(Permissions.AuditView, global: true)]
 [HandlerPermission(Permissions.AuditViewExport, "Export")]
-public sealed class IndexModel(BastionDbContext db, UserAccess access) : AuditPage(db, access)
+[HandlerPermission(Permissions.AuditVerify, "Verify")]
+[HandlerPermission(Permissions.AuditAccept, "Accept")]
+public sealed class IndexModel(BastionDbContext db, UserAccess access, AuditChain chain, AuditLog audit) : AuditPage(db, access)
 {
+    /// <summary>Stand der Prüfung auf Veränderungen (ab 0.113.0).</summary>
+    public object ChainView => new
+    {
+        at = chain.Report?.At, since = chain.Since, count = chain.Report?.Count ?? 0, broken = chain.Report?.Broken == true || chain.Trouble is not null, trouble = chain.Trouble,
+        fresh = chain.Report?.Fresh ?? 0, problems = chain.Report?.Problems.Select((p, i) => new { p.Key, p.Kind, p.Text, p.Entry, p.At, Accepted = i >= chain.Report.Fresh }) ?? [],
+    };
+
+    /// <summary>Stand der letzten Prüfung.</summary>
+    public IActionResult OnGetChain()
+    {
+        Response.Headers.CacheControl = "no-store";
+        return new JsonResult(ChainView);
+    }
+
+    /// <summary>Prüft die ganze Kette noch einmal.</summary>
+    public async Task<IActionResult> OnPostVerifyAsync(CancellationToken ct)
+    {
+        await chain.VerifyAsync(ct);
+        return new JsonResult(ChainView);
+    }
+
+    /// <summary>Bestätigt die Abweichungen, die der Benutzer gesehen hat. Kommt inzwischen eine dazu, warnt sie weiter.</summary>
+    public async Task<IActionResult> OnPostAcceptAsync(string[] keys, CancellationToken ct)
+    {
+        var seen = (chain.Report?.Problems ?? []).Take(chain.Report?.Fresh ?? 0).Where(p => keys.Contains(p.Key)).ToList();
+        if (seen.Count == 0) return BadRequest(new { error = "Es gibt nichts zu bestätigen." });
+        await chain.AcceptAsync(seen.ConvertAll(p => p.Key), ct);
+        await audit.WriteAsync("audit.accept", null, $"{seen.Count} Abweichungen: {string.Join(" ", seen.Select(p => p.Text))}", ct);
+        return new JsonResult(ChainView);
+    }
+
     public const int MaxExport = 50_000;
     /// <summary>So lange gilt ein Auftrag ohne Rückmeldung als laufend, danach ist sein Ergebnis unbekannt.</summary>
     public static readonly TimeSpan JobPatience = TimeSpan.FromHours(6);

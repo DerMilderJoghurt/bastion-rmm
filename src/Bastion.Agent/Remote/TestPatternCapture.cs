@@ -115,3 +115,12 @@ public sealed class TestPatternInput(TestPatternCapture capture) : IInputInjecto
     public void Key(string code, bool down) { }
     public void TypeText(string text) => capture.SetText("Getippt: " + text);
 }
+
+/// <summary>Eingabesperre fürs Testbild: tut nichts, zeigt aber den ganzen Ablauf.</summary>
+public sealed class TestPatternBlocker : IInputBlocker
+{
+    public bool Blocked { get; private set; }
+    public string? Block(bool renew) { Blocked = true; return null; }
+    public void Release() => Blocked = false;
+    public bool KeepsAfterSwitch(bool ownKeys) => ownKeys;
+}

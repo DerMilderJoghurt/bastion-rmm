@@ -56,6 +56,18 @@ public sealed class WindowsFindings2Tests
 
     // ---- Umlaute ----
 
+    /// <summary>winget schreibt UTF-8, PowerShell liest es in der Codepage der Konsole. Umlaute aus ipconfig, gezeichnete Rahmen und Balken bleiben, wie sie sind.</summary>
+    [Theory]
+    [InlineData(850)]
+    [InlineData(437)]
+    public void Utf8_read_as_the_console_code_page_comes_back(int number)
+    {
+        var page = System.Text.CodePagesEncodingProvider.Instance.GetEncoding(number)!;
+        foreach (var text in new[] { "Verfügbar für Größe: 3 „Pakete“ …", "██▒▒ 40 %" })
+            Assert.Equal(text, ConsoleText.Repair(page.GetString(System.Text.Encoding.UTF8.GetBytes(text)), page));
+        foreach (var text in new[] { "Primäres DNS-Suffix: größer", "├──┬──┐ │ ═╗ ┴ ┼", "├─ für", "" }) Assert.Equal(text, ConsoleText.Repair(text, page));
+    }
+
     [Fact]
     public void Alte_Zeichensaetze_und_geteilte_Zeichen()
     {

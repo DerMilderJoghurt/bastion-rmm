@@ -97,7 +97,7 @@ func install(server, token, thumbprint, dir string, force bool) error {
 	old, _ := loadConfigFrom(p.data)
 	state := c.loadState()
 	existed := tool.Exists(p.program) && service.exists()
-	sameServer := state != nil && sameAddress(state.ServerURL, base.String())
+	sameServer := state != nil && state.knows(base.String())
 	fresh := false
 	if sameServer {
 		if fresh, err = forgotten(state, base, thumbprint); err != nil {

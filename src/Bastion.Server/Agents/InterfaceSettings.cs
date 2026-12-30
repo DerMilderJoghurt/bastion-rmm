@@ -25,6 +25,9 @@ public sealed record InterfaceRule
     /// <summary>Verknüpfung im Startmenü von Windows. Unter Linux steht das Fenster dort immer (ab 0.70.3).</summary>
     public bool StartMenu { get; init; }
     public IReadOnlyList<string> Sections { get; init; } = InterfaceSections.All;
+    /// <summary>Teile der „Übersicht“ (ab 0.113.0), siehe <see cref="WindowParts"/>. null = alle.</summary>
+    public IReadOnlyList<string>? Home { get; init; }
+    public bool Shows(string part) => Sections.Contains(InterfaceSections.Home) && (Home ?? WindowParts.All).Contains(part);
     /// <summary>Reihenfolge aller Bereiche, auch der ausgeblendeten (ab 0.68.6). null = Standard.</summary>
     public IReadOnlyList<string>? Order { get; init; }
 
@@ -39,14 +42,23 @@ public sealed record InterfaceRule
     public InterfaceRule Clean()
     {
         List<string> order = [.. (Order ?? []).Where(InterfaceSections.All.Contains).Distinct()];
+        // Die Übersicht steht oben, bis sie jemand verschiebt.
+        if (!order.Contains(InterfaceSections.Home)) order.Insert(0, InterfaceSections.Home);
         order.AddRange(InterfaceSections.All.Except(order).ToList());
-        return this with { Order = order, Sections = order.Where(s => Sections?.Contains(s) == true).ToList() };
+        return this with { Order = order, Sections = order.Where(s => Sections?.Contains(s) == true).ToList(), Home = WindowParts.All.Where((Home ?? WindowParts.All).Contains).ToList() };
     }
     public string ToJson() => JsonSerializer.Serialize(Clean(), JsonSerializerOptions.Web);
 
     public bool AppliesTo(AgentEntity agent) => Enabled && Sections.Count > 0 && (IsTerminal(agent) ? Terminals && AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.InterfaceTerminalMinVersion) : Servers || !agent.ServerLike);
     public bool AllowsUpdates(AgentEntity agent) => UserUpdates && Sections.Contains(InterfaceSections.Updates) && !agent.ServerLike && !IsTerminal(agent);
     private static bool IsTerminal(AgentEntity agent) => HealthStore.Parse(agent.HealthJson)?.TerminalServer == true;
+}
+
+/// <summary>Teile des Bereichs „Übersicht“ im Agent-Fenster.</summary>
+public static class WindowParts
+{
+    public const string Lights = "lights", Notes = "notes", Links = "links", Report = "report", Photo = "photo", Restart = "restart", Quiet = "quiet";
+    public static readonly IReadOnlyList<string> All = [Lights, Notes, Links, Report, Photo, Restart, Quiet];
 }
 
 /// <summary>Regel für alle Geräte, die eine Zuweisung auswählt (ab 0.64.0).</summary>
@@ -161,6 +173,7 @@ public sealed class InterfaceSettings(AgentToolCatalog tools, AgentConnectionTra
         var icons = AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.BrandingMinVersion);
         // Ältere Agents kennen die Dateisuche nicht und zeigten einen leeren Bereich.
         IReadOnlyList<string> sections = AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.StorageMinVersion) ? rule.Sections : [.. rule.Sections.Where(s => s != InterfaceSections.Search)];
+        if (!AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.WindowHomeMinVersion) || rule.Home is { Count: 0 }) sections = [.. sections.Where(s => s != InterfaceSections.Home)];
         // Der Kiosk ist kein Schalter: Er erscheint, sobald eine Konfiguration hier etwas anbietet.
         if (AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.PackagesMinVersion) && packages.Book.Active(agent.Id).Any(h => h.Config.Kiosk)) sections = [.. sections, InterfaceSections.Kiosk];
         // Ebenso die Knöpfe: Sie erscheinen, sobald ein eingeschalteter Workflow hier einen hat.

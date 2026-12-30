@@ -169,7 +169,7 @@
     /** run = { title, product, start }, den Rest holt der Klick. device = Gerät, bei dem der Lauf gespeichert ist. */
     async function details(item, device, ctx, job) {
         let d;
-        try { d = await call(`/devices/${device.id}?handler=BackupRun&${new URLSearchParams({ product: item.product, title: item.title, start: item.start })}`); }
+        try { d = await call(`/devices/${device.id}?handler=BackupRun&${new URLSearchParams({ product: item.product, title: item.title, start: item.start, job: item.id ?? '' })}`); }
         catch { window.bastionToast('Die Einzelheiten konnten nicht geladen werden.', 'error'); return; }
         const r = d.run, w = window.bastionDialog(`${job?.title ?? item.title}, ${when(r.start)}`, 'wide bk-dialog bk-run'), [cls, text] = Results[r.tone] ?? ['outline', r.state || 'Unbekannt'];
         w.d.dataset.noDraft = '';
@@ -194,7 +194,7 @@
         w.actions.prepend(...[button('Meldung kopieren', 'secondary', () => copy(all)), d.log && button('Protokoll speichern', 'secondary', () => save(`${item.title} ${new Date(r.start).toISOString().slice(0, 16).replace(/[T:]/g, '-')}`, `${all}\n\n${d.log}`)), el('span', 'remote-spacer')].filter(Boolean));
         if (job && !job.running && locked(job, ctx) === '') w.actions.append(button(r.tone === 'bad' ? 'Noch einmal starten …' : 'Jetzt starten …', '', () => { w.d.close(); start(job, ctx, { failed: r.tone === 'bad' && !!only(job) }); }));
     }
-    const mark = (job, ctx) => m => details({ title: job.title, product: job.product, start: m.start }, hostOf(job, ctx), ctx, job);
+    const mark = (job, ctx) => m => details({ title: job.title, product: job.product, start: m.start, id: job.id }, hostOf(job, ctx), ctx, job);
 
     // ---------------- Menü und Zeile ----------------
     /** Was sich mit einem Auftrag machen lässt, für den Rechtsklick und die drei Punkte. */

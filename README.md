@@ -91,6 +91,12 @@ Auf der Geräteseite startet **Fernwartung** eine Sitzung im Browser (Bild, Maus
 
 **Mac** (ab Agent 0.61.0): macOS verlangt einmalig zwei Freigaben, die nur jemand mit Administrator-Kennwort am Mac selbst geben kann. Unter Systemeinstellungen → „Datenschutz & Sicherheit“ braucht **„Bastion Fernwartung“** „Bildschirmaufnahme“ für das Bild und für Maus und Tastatur „Bedienungshilfen“. Ab macOS 27.3 heißt die zweite Freigabe „System- und App-Schutz außer Kraft setzen“: auf + klicken, „Bastion Fernwartung“ wählen (notfalls über ⌘⇧G im Ordner `/usr/local/bastion-agent`) und den ganzen Schutz außer Kraft setzen, nicht einzelne Apps auswählen. Fehlt eine Freigabe, steht die Anleitung in der Fernwartung, und das Bild erscheint danach von allein. Damit die Freigaben Updates überstehen, gehören sie einem kleinen Startprogramm (`src/Bastion.Connect/macos/remote`), das sich mit neuen Agents nicht ändert. Das Anmeldefenster des Macs lässt sich nicht übertragen, es muss jemand angemeldet sein. In der Leiste lässt sich einstellen, dass Strg wie ⌘ wirkt. Code: `src/Bastion.Agent/Remote/Mac`.
 
+**Verschlüsselung, Eingabesperre, Aufnahme** (ab 0.113.0, Agent ab 0.107.0):
+
+- Browser und Agent verschlüsseln Ende zu Ende, der Server reicht nur weiter. Ablauf und Grenzen stehen in [docs/FERNWARTUNG-VERSCHLUESSELUNG.md](docs/FERNWARTUNG-VERSCHLUESSELUNG.md).
+- Die Eingabesperre gibt es für Windows und Linux, nicht für den Mac. Schweigt der Browser 20 Sekunden, endet sie von selbst.
+- Bildschirmfoto und Aufnahme entstehen im Browser und werden nie auf dem Server gespeichert. Firefox kann nur WebM.
+
 Zum Entwickeln zeigt `BASTION_REMOTE_TESTPATTERN=1` ein bewegtes Testbild.
 
 ### Hintergrundmodus
@@ -163,7 +169,8 @@ Was die Hersteller über SNMP melden, steht in `snmp.json`. Geprüft ist alles a
 Einstellungen → Benachrichtigungen (`/settings/notifications`, `Notifications/`, Regeln ab 0.112.0). Alle zehn Sekunden vergleicht `NotifyWatch` offene Alarme und Ereignisse mit den Regeln und schreibt daraus Nachrichten, die Tabelle `notify_deliveries` ist zugleich Warteschlange und Verlauf (90 Tage).
 
 - **Kanäle:** SMTP, Microsoft 365, Telegram, Apprise und Webhook. Jeder lässt sich testen, Kennwörter und Tokens liegen verschlüsselt in der Datenbank.
-  - Microsoft 365 braucht eine App-Registrierung in Entra mit der Anwendungsberechtigung `Mail.Send`, der Zustimmung des Administrators und einem geheimen Clientschlüssel. Schränke die App in Exchange Online auf das Postfach ein, sonst darf sie im Namen aller Postfächer senden.
+  - Microsoft 365 verbindest du per Anmeldung eines Globalen Administrators (`Notifications/`, Anmeldung mit Code über „Microsoft Graph Command Line Tools“). Bastion legt die App selbst an und meldet sich mit einem eigenen Zertifikat an. Sperrt der bedingte Zugriff die Anmeldung mit Code, bleibt der Weg von Hand.
+  - Von Hand braucht Microsoft 365 eine App-Registrierung in Entra mit der Anwendungsberechtigung `Mail.Send`, der Zustimmung des Administrators und einem geheimen Clientschlüssel. Schränke die App in Exchange Online auf das Postfach ein, sonst darf sie im Namen aller Postfächer senden.
   - Apprise braucht einen eigenen Apprise-API-Server, Bastion bringt keinen mit.
 - **Regeln** gelten von oben nach unten. „Senden“ hält nichts auf, „Nichts senden“ nimmt die Meldung allen Regeln darunter weg. Eine neue Regel meldet nichts, was schon vorher offen war.
 - **System:** Linux mit grafischer Oberfläche ist ein Linux-Client, ohne ein Linux-Server. Ein von Hand gesetzter Gerätetyp geht vor.
@@ -254,6 +261,8 @@ Für Windows-Updates ab 0.98.0 mit Agent ab 0.94.0, für Programmpakete siehe un
 - **Treiber, Firmware, Funktionsupdates und optionale Updates** haben je eine Kategorie, die Bastion selbst anlegt (`PatchRules.Standing`), ab Werk mit dem Schweregrad „Andere“. Für sie zählt nur diese Kategorie, auch wenn Microsoft einen anderen Schweregrad nennt (`PatchRules.KindOf`). Treiber, Firmware und Funktionsupdates gehören auch dann dazu, wenn Windows sie nicht als optional anbietet, und gehen „Optionale Updates“ vor. Treiber erkennt Bastion an der Klasse oder am Typ, Firmware an der Treiberklasse „Firmware“ (`DriverClass`, ab Agent 0.94.4, ersatzweise am Titel). Firmware, die ein Hersteller in einen gewöhnlichen Treiber packt, kennzeichnet Windows nicht, sie bleibt bei „Treiber“. Funktionsupdates erkennt Bastion an der Klasse „Upgrades“ oder am Titel.
 - **Sperr-Regeln** gelten für jeden Weg über Bastion: Richtlinie, von Hand, API und MCP. Was jemand am Gerät selbst installiert, verhindern sie nicht.
 
+**Softwarepakete** (ab 0.113.0) fassen mehrere Programme unter einem Namen zusammen, auch aus verschiedenen Quellen. Sie gelten in Konfigurationen, Zuweisungen, Jobs und Workflows. Ein einzeln eingetragenes Programm geht vor, und was du aus dem Paket nimmst, bleibt installiert.
+
 #### Programmpakete
 
 Ab 0.99.0 mit Agent ab 0.96.0 für WinGet, Homebrew, APT und DNF. `Packages/PackageRules.cs` rechnet, `Packages/PackageService.cs` legt alle 20 Sekunden fällige Durchgänge an und schickt sie über die Warteschlange für Installationen an die Geräte. Den Zeitplan teilen sich Windows-Updates und Pakete (`Patching/Timetable.cs`).
@@ -264,6 +273,7 @@ Ab 0.99.0 mit Agent ab 0.96.0 für WinGet, Homebrew, APT und DNF. `Packages/Pack
 - **Von Hand Installiertes** erkennt Bastion am Software-Inventar, über die Paket-ID oder den Namen. Konfigurationen mit Zeitplan lassen es in Ruhe, von Hand und im Kiosk lässt es sich unter Windows aktualisieren und deinstallieren.
 - **Zusätzliche Parameter** brauchen das Recht „Remote-Shell“ und müssen auf der Liste der Quelle stehen, das prüfen Server und Agent. Sie kommen nie ins Log.
 - **Kiosk** (`Packages/PackageKiosk.cs`, in Bastion Connect `kiosk.go`): Der Server prüft bei jedem Klick noch einmal, ob das Paket für dieses Gerät freigegeben ist. Unter Linux gibt es ihn nur auf Geräten mit grafischer Oberfläche.
+- **Flathub und Snap** (ab 0.113.0, Agent ab 0.107.0) haben keinen Katalog. Gesucht wird über ein Gerät, das online ist (`Packages/PackageMemory.cs` merkt sich Treffer sechs Stunden). Eine feste Version lässt sich nicht wählen. `flatpak` und `snapd` müssen am Gerät installiert sein.
 
 #### Eigene Pakete
 
@@ -292,6 +302,18 @@ Ab 0.100.0, für Rückfragen beim Benutzer mit Agent ab 0.97.0. `Jobs/JobPlan.cs
 - **Neustart:** Fertig ist der Lauf erst, wenn das Gerät mit neuer Startzeit wieder da ist. Verpasste Neustarts holt Bastion ab Werk nicht nach.
 - **Rechte:** Jede Art braucht zusätzlich ihr eigenes Recht (`JobKinds.All`). Jobs mit Zuweisungen brauchen beide für alle Kunden, weil auch später dazukommende Geräte mitmachen.
 - **Alarme** (`job_alarms`) gibt es je Job und Gerät einen. Geräte in Wartung lösen keinen aus.
+- **Exit-Code:** 0 = OK, 1 und alles andere = Fehler, 2 = Warnung. Bei Skripten geht deren eigene Einstellung vor. Wellen und Workflows zählen eine Warnung als Erfolg.
+- **Wellen** (`Jobs/JobWaves.cs`): Die nächste Welle startet erst, wenn die vorige fertig ist und nicht zu viele Fehler hatte.
+- **Feiertage** (`Jobs/JobHolidays.cs`) rechnet Bastion je Bundesland oder Land aus. Tage einzelner Gemeinden trägst du selbst ein.
+
+### Fertige Aktionen und Vorgaben
+
+Ab 0.113.0. Eine fertige Aktion ist ein mitgeliefertes Skript (`Blocks/Scripts/`, beschrieben in `Blocks/BlockCatalog.cs`). Es läuft als Job, als Schritt in einem Workflow oder als Vorgabe.
+
+- **Vorgaben** (`Baselines/`) sind Aktionen über Zuweisungen: prüfen, durchsetzen, zurückstellen. Je Vorgabe gilt „Aus“, „Nur melden“ oder „Durchsetzen“, je Einstellung gewinnt die genaueste Zuweisung. Den alten Wert merkt sich das Gerät.
+- **Isolieren** lässt nur Bastion durch und endet nach der gewählten Zeit von selbst. Für den Mac gibt es das nicht. Firewallregeln aus Gruppenrichtlinien gelten weiter.
+- **Grenzen:** Defender, Firewall, BitLocker, Netzlaufwerke, Windows-Einstellungen und Windows reparieren gehen nur unter Windows. Browser am Mac lassen sich nur über eine Geräteverwaltung vorgeben. Wiederherstellungspunkte kennt Windows Server nicht.
+- **Dateien weiterreichen:** Auf Wunsch lädt ein Windows-Gerät am Standort die Datei und gibt sie eine Stunde lang im lokalen Netz weiter (Port 47130). Jedes Gerät prüft die Prüfsumme.
 
 ### Skriptbibliothek
 
@@ -300,6 +322,7 @@ Seite „Bibliothek“ (`Library/`, ab 0.111.0). Ein Skript hat Fassungen, nur d
 - **Sprachen:** Windows PowerShell 5.1 und PowerShell 7 (32 und 64 Bit), Eingabeaufforderung und Bash. Fehlt die gewählte am Gerät, startet nichts anderes.
 - **Eingaben** bekommt das Skript als Parameter und Umgebungsvariablen, nie als Text im Skript. Kennwörter liegen verschlüsselt in der Datenbank und erscheinen in der Ausgabe als `***`.
 - **Ausgabe:** Am Ende darf ein JSON-Objekt stehen: `{"status":"ok","summary":"…","output":{…}}`. Widersprechen sich `status` und Rückgabewert, gilt der schlechtere.
+- **Rückgaben:** Ab Agent 0.108.0 genügt eine Variable mit dem Namen der Rückgabe, das JSON-Objekt geht vor. In der Eingabeaufforderung braucht es `exit /b` statt `exit` und kein `setlocal`, in Bash kein eigenes `trap … EXIT` zusammen mit `exit`.
 - **Quellen:** Repositories, einzelne Dateien und Gists von GitHub. Bastion lädt sie selbst und speichert die Fassung, Geräte holen nichts von GitHub.
 - **SNMP-Vorlagen** (`Library/SnmpTemplates.cs`) beschreiben Werte über ihre OID, der Check „SNMP-Vorlage“ prüft sie.
 
@@ -311,16 +334,19 @@ Seite „Workflows“ (`Workflows/`, ab 0.111.0). Ein Workflow läuft im Server 
 - **Rechte:** Schritte laufen über dieselben Funktionen wie die API, mit den Rechten dessen, der den Workflow zuletzt geändert hat. Verliert er ein Recht, hält der Schritt an.
 - **Schutz:** Störende Schritte brauchen eine Bestätigung, Ketten enden nach fünf Workflows, dazu Obergrenze und Pause je Gerät und der Not-Aus. „Gerät entfernen“ fragt bei jedem Lauf.
 - **Entwürfe** aus API, MCP und Dateien sind ausgeschaltet und ungeprüft.
+- **E-Mail als Auslöser** (`WorkflowMail.cs`): Bastion liest ein Postfach über IMAP oder Microsoft 365 (`Mail.Read`). Der Inhalt der Nachricht ist nur Text und nie ein Befehl.
+- **Freigabe über Telegram** (`WorkflowTelegram.cs`) geht nur für verknüpfte Benutzer mit deren Rechten. Derselbe Bot kann nicht zugleich einen Webhook haben, zum Beispiel in n8n.
+- **KI-Schritt** (`WorkflowAi.cs`) braucht einen Anbieter aus dem [KI-Chat](#ki-chat), liefert Text und führt nichts aus.
 
 ### Community
 
 Seite „Community“ (`Community/`, `Sharing/`, ab 0.111.0). Einträge liegen im öffentlichen Repository [bastion-community](https://github.com/DerMilderJoghurt/bastion-community).
 
-- **Lesen** geht ohne Konto. Bastion holt die Liste einmal am Tag von `raw.githubusercontent.com`, der Abstand ist einstellbar.
+- **Lesen** geht ohne Konto. Bastion holt die Liste einmal am Tag von `raw.githubusercontent.com`, der Abstand ist einstellbar (ab fünf Minuten).
 - **Teilen:** Unter Einstellungen → Community verbindest du ein GitHub-Konto (Device Flow). Bastion legt je Eintrag ein Issue an, ein Workflow im Repository prüft es und schreibt die Datei in den Ordner des Kontos. Fremde Einträge kann niemand ändern.
-- **Kategorien** der Skripte stehen fest in `Community/categories.json`, dieselbe Datei prüft im Repository (ab 0.112.0).
 - **Prüfung:** `Community/patterns.json` liegt auch im Repository. Kennwörter und Schlüssel blockieren, gefährliche Befehle warnen nur.
 - **Übernommenes** ist ausgeschaltet und ohne Ziel, Skripte sind bis zur Freigabe gesperrt. Neue Fassungen übernimmt Bastion nie von selbst.
+- **Kategorien und Systeme** kommen aus `categories.json` und `systems.json` im Repository. Beim Teilen legt jeder neue an, nach dem nächsten Abruf sehen sie alle.
 
 ### Virenscanner und Windows Defender
 
@@ -364,6 +390,8 @@ Eine Erweiterung fügt Bastion eine weitere Paketquelle für Windows hinzu (ab A
 Öffnet die Weboberfläche eines Geräts im Netz des Agents (Router, Drucker, NAS) im Browser. Der Server nimmt die Anfragen unter `/tunnel/<token>/…` an und schickt sie über das Relay an den Agent, der sie im lokalen Netz stellt. HTML und CSS werden auf den Tunnel umgeschrieben, die Seiten laufen per `Content-Security-Policy: sandbox` in einem eigenen Ursprung, damit ihr JavaScript nicht an die Bastion-Anmeldung kommt. In Skripten ersetzt der Server `window.top` (`Remote/TunnelFrame.cs`), damit Oberflächen den Rahmen nicht bemerken und vollständig erscheinen. Dateien und Daten sonst bleiben unverändert.
 
 ### SSH, RDP und VPN
+
+**Gespeicherte Zugänge** (ab 0.113.0, `Credentials/`) hinterlegst du am Kunden, Standort oder Gerät, sie vererben sich nach unten. Kennwörter und Schlüssel liegen verschlüsselt in der Datenbank, keine Seite und keine Schnittstelle gibt sie wieder heraus. SSH läuft damit auch im Browser. RDP braucht Bastion Connect ab 1.24.0, unter Linux und auf dem Mac dazu FreeRDP. Ein Test meldet sich genau einmal an, damit kein Konto gesperrt wird.
 
 Das Menü „VPN“ verbindet den PC des Technikers mit einem Gerät (SSH, RDP, VPN zum Gerät) oder mit dem Netz dahinter (VPN ins Agent-Netzwerk). Alles läuft über den HTTPS-Port des Servers, der Agent öffnet am Ziel gewöhnliche Verbindungen. Beim Kunden sind weder offene Ports noch Treiber nötig.
 
@@ -489,6 +517,8 @@ Im Code und in der Datenbank steht alles auf Deutsch, der deutsche Text ist der 
 ### Agent-Fenster
 
 Unter Einstellungen → „Agent-Oberfläche“ schaltet man ein Fenster für die Benutzer am Gerät ein, für Windows x64, Mac und Linux mit grafischer Oberfläche (Standard: aus). Es gibt Regeln global, je Kunde, je Standort, je Gerät (Menü „…“) und über Zuweisungen. Die genauere gewinnt: Gerät, Zuweisung, Standort, Kunde, global. Server und Terminalserver haben je einen eigenen Schalter, die Reihenfolge der Bereiche lässt sich in jeder Regel ziehen. Der Agent-Dienst startet dafür `bastion-connect panel` in jeder angemeldeten Sitzung. Das Fenster fragt den Dienst über die Pipe `bastion-agent-ui` und läuft nur mit den Rechten des Benutzers. Was sichtbar und erlaubt ist, prüft der Dienst bei jeder Anfrage (`src/Bastion.Agent/Interface`). Ist auf dem PC auch Bastion Connect installiert, hält es sich zurück. Auf dem Mac ist es dasselbe Programm mit Symbol in der Menüleiste, unter Linux mit Symbol im Infobereich. Beide fragen den Dienst über einen Unix-Socket (`ui.sock`). Zeigt ein Linux-Desktop keine Symbole, zum Beispiel GNOME ohne Erweiterung, öffnet „Bastion Agent“ im Startmenü das Fenster. Die Dateisuche (ab Agent 0.66.0, `panel_search.go`) läuft im Fenster selbst, nicht im Dienst, und findet deshalb nur, was der Benutzer auch sonst öffnen darf.
+
+Der Bereich „Übersicht“ (ab 0.113.0, Agent ab 0.108.0, Bastion Connect ab 1.24.0) zeigt Ampel, Hinweise und Links, dazu „Problem melden“, „Neustart planen“ und „Bitte nicht stören“. Jeder Teil hat einen Schalter. Bei Regeln aus älteren Versionen ist er aus. „Problem melden“ braucht den Chat. Das Bildschirmfoto entsteht nur auf Klick, unter Linux mit Wayland braucht es gnome-screenshot, spectacle oder grim.
 
 ### Aktionen auf der Geräteseite
 
@@ -709,7 +739,33 @@ Ein Gerät gilt als **online**, wenn es eine offene Verbindung hat und der letzt
 - **Anmeldungen** (`/settings/users/logins`, Reiter bei „Benutzer“): jede Anmeldung und jeder Fehlversuch mit Adresse, Land und Browser. Fehlversuche bestätigst du dort, oder du sperrst die Adresse. Die eigenen letzten Anmeldungen stehen unter „Mein Konto“.
 - **Benachrichtigungen** (`/settings/notifications`): Fehlversuche und Sperren meldet Bastion über die eingeschalteten Kanäle, siehe [Benachrichtigungen](#benachrichtigungen).
 - **Einbetten**: Andere Seiten dürfen Bastion nur dann in einem Rahmen zeigen, wenn sie unter „Anmeldung“ eingetragen sind.
-- Das **Protokoll** (`/audit`) zeigt Anmeldungen, Fehlversuche und Änderungen an Benutzern, Rechten, Geräten und Kunden (12 Monate).
+- Das **Protokoll** (`/audit`) zeigt Anmeldungen, Fehlversuche und Änderungen an Benutzern, Rechten, Geräten und Kunden (12 Monate). Ab 0.113.0 hängt jeder Eintrag über eine Prüfsumme am vorigen (`Users/AuditChain.cs`). Der Schlüssel liegt als Datei im Datenverzeichnis: Wer nur die Datenbank ändern kann, fällt auf.
+
+### Single Sign-on und Kennwort vergessen
+
+Ab 0.113.0 (`SignIn/`), beides ab Werk aus. Einstellungen → Sicherheit & Zugang → „Single Sign-on“.
+
+- **Anbieter:** OpenID Connect (mit Vorlagen), GitHub, SAML 2.0 und LDAP oder Active Directory (nur LDAPS oder StartTLS). Die Rückadresse zeigt Bastion auf der Seite des Anbieters.
+- **Konten:** Ein vorhandenes Konto verknüpft der Benutzer selbst, nie Bastion wegen gleicher E-Mail. Neue Konten entstehen nur, wenn du es je Anbieter erlaubst. Google schickt keine Gruppen mit.
+- **Anmeldung mit Kennwort sperren** geht erst, wenn sich jemand mit Vollzugriff über einen Anbieter angemeldet hat. Notausgang: `BASTION_PASSWORD_LOGIN=on`. API-Keys gelten weiter, bis das Konto deaktiviert wird.
+- **Kennwort vergessen** braucht einen Kanal für E-Mail. Die Seite verrät nicht, ob es ein Konto gibt, und die Zwei-Faktor-Anmeldung bleibt nötig.
+
+### KI-Chat
+
+Ab 0.113.0 (`Ai/`), ab Werk aus. Unter Einstellungen → „KI-Chat“ hinterlegst du Anbieter: Claude oder alles mit der Schnittstelle von OpenAI, auch Ollama und LM Studio im eigenen Netz. Fragen und die dafür gelesenen Daten gehen an den gewählten Anbieter. Die KI hat die Funktionen des [MCP-Servers](#mcp-server) mit den Rechten des Benutzers. Ändern kann sie nur über einen Plan, den ein Mensch freigibt. Der Schalter „Änderungen ohne Rückfrage“ hebt das für alle auf, er ist ab Werk aus und geht nur in der Oberfläche.
+
+- **Antworten** laufen auf dem Server weiter, auch wenn der Benutzer die Seite wechselt. Ein Neustart von Bastion bricht sie ab.
+- **Öffentliche Chats** liest jeder mit dem Recht für den KI-Chat, weiterführen kann er nur eine Kopie.
+- **Fragen nach Zeitplan** dürfen nur lesen, unabhängig vom Schalter.
+- **Kundendaten verbergen** ersetzt je Anbieter Namen, IP- und E-Mail-Adressen durch Platzhalter. Ein vollständiger Schutz ist das nicht.
+- **Kosten** rechnet Bastion mit den Preisen, die beim Anbieter eingetragen sind.
+
+### Adresse des Servers
+
+Ab 0.113.0, Agent ab 0.107.0. Unter Einstellungen → System → „Adresse des Servers“ stehen Hauptadresse und zweite Adresse (`Agents/ServerAddresses.cs`). Agents nehmen eine neue Adresse nur an, wenn dort nachweislich derselbe Server antwortet.
+
+- **Umziehen:** neue Adresse als zweite eintragen, prüfen, tauschen. Die alte erst abschalten, wenn die Liste keine fehlenden Geräte mehr zeigt.
+- **Selbst nachziehen:** Passkeys gelten je Domain und müssen neu angelegt werden. Beim Anbieter für Single Sign-on gehören beide Rückadressen eingetragen.
 
 ### API
 
@@ -775,7 +831,7 @@ Die Datenbank-Migrationen laufen beim Start des Servers automatisch. Die Datenba
 
 ### HTTPS
 
-Agents sprechen nur per `https://` mit dem Server. Es gibt drei Möglichkeiten:
+Agents sprechen nur per `https://` mit dem Server. Es gibt vier Möglichkeiten:
 
 1. **Reverse Proxy (empfohlen, z. B. Caddy auf der OPNsense).** Der Proxy holt das Let's-Encrypt-Zertifikat und leitet an den Server per HTTP weiter. In der `.env`:
    ```
@@ -783,8 +839,9 @@ Agents sprechen nur per `https://` mit dem Server. Es gibt drei Möglichkeiten:
    BASTION_TRUSTED_PROXIES=192.168.1.1   # IP, mit der der Proxy beim Server ankommt
    ```
    Der Proxy zeigt auf `http://<docker-host>:80` (bzw. `BASTION_HTTP_PORT`). WebSockets müssen durchgereicht werden, Caddy macht das automatisch. Nur der vertrauten Proxy-IP werden `X-Forwarded-For/-Proto/-Host` geglaubt; der HTTP-Port des Servers sollte nur für den Proxy erreichbar sein. Statt in der `.env` geht das auch unter Einstellungen → „Zugriff“, dort meldet sich Bastion, wenn ein Proxy davorsteht, dem es noch nicht vertraut.
-2. **Eigenes Zertifikat.** `fullchain.pem` und `privkey.pem` (PEM) nach `./certs` legen. Der Server lädt sie bei Änderung automatisch neu (z. B. nach `certbot renew`).
-3. **Selbstsigniert.** Liegt kein Zertifikat in `./certs`, erzeugt der Server beim ersten Start ein selbstsigniertes Zertifikat (gespeichert im Volume `server-data`, bleibt also gleich). Die Weboberfläche und das Server-Log zeigen den SHA-256-Fingerabdruck. Den gibt man den Agents bei der Installation mit, dann vertrauen sie genau diesem Zertifikat. Mit `BASTION_HOSTNAME` kommen zusätzliche Namen/IPs ins Zertifikat.
+2. **Zertifikat in Bastion** (ab 0.113.0, `Tls/`). Einstellungen → System → „Zertifikat des Servers“: hochladen (PFX oder PEM) oder von Let's Encrypt holen, über Port 80 oder über DNS. Ein neues Zertifikat ist erst vorgemerkt, du stellst dann ohne Neustart um und kannst zurück. Agents ab 0.108.0 nehmen es an, wenn der Server nachweist, dass er der eigene ist. Ältere mit festem Fingerabdruck zeigt die Seite vorher an.
+3. **Dateien.** `fullchain.pem` und `privkey.pem` (PEM) nach `./certs` legen. Der Server lädt sie bei Änderung automatisch neu (z. B. nach `certbot renew`).
+4. **Selbstsigniert.** Liegt kein Zertifikat in `./certs`, erzeugt der Server beim ersten Start ein selbstsigniertes Zertifikat (gespeichert im Volume `server-data`, bleibt also gleich). Die Weboberfläche und das Server-Log zeigen den SHA-256-Fingerabdruck. Den gibt man den Agents bei der Installation mit, dann vertrauen sie genau diesem Zertifikat. Mit `BASTION_HOSTNAME` kommen zusätzliche Namen/IPs ins Zertifikat.
 
 #### Caddy auf der OPNsense
 
@@ -809,7 +866,8 @@ Plugin `os-caddy`, Anleitung: [docs.opnsense.org: Caddy](https://docs.opnsense.o
 | `BASTION_TLS_MODE` | `Auto` (eigenes oder selbstsigniertes Zertifikat) oder `Off` (nur HTTP, hinter Reverse Proxy) |
 | `BASTION_TRUSTED_PROXIES` | IPs/Netze des Reverse Proxys, z. B. `192.168.1.1` oder `192.168.1.0/24` |
 | `BASTION_ACCESS_RULES` | `off` = Notausgang: Länderregel, Erlaubt- und Sperrliste gelten nicht, falls du dich ausgesperrt hast. Danach wieder herausnehmen |
-| `BASTION_PUBLIC_URL` | Öffentliche Adresse für die Installationsbefehle, z. B. `https://rmm.example.de` (leer: aus der Anfrage) |
+| `BASTION_PASSWORD_LOGIN` | `on` = Notausgang: Die Anmeldung mit Kennwort geht auch, wenn unter „Single Sign-on“ alles andere gesperrt ist. Danach wieder herausnehmen |
+| `BASTION_PUBLIC_URL` | Öffentliche Adresse für die Installationsbefehle, z. B. `https://rmm.example.de` (leer: aus der Anfrage). Was unter Einstellungen → „Adresse des Servers“ steht, geht vor, dort gibt es auch eine zweite Adresse |
 | `BASTION_HOSTNAME` | Zusätzliche Namen/IPs für das selbstsignierte Zertifikat |
 | `BASTION_AGENT_AUTO_UPDATE` | Agents aktualisieren sich auf die freigegebene Version (Standard `true`) |
 | `BASTION_SOURCE_URL` | Ziel des Links „Quellcode“ in der Weboberfläche. Wer Bastion ändert und anderen bereitstellt, trägt sein Repository ein |

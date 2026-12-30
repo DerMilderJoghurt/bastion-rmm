@@ -1,0 +1,24 @@
+@page "/login/forgot"
+@model LoginForgotModel
+@{
+    ViewData["Title"] = "Passwort vergessen";
+}
+<form method="post" class="login">
+    <div class="login-brand">
+        <partial name="_BrandLogo" model="32" />
+        <strong>@Brand.Name</strong>
+    </div>
+    <h1>Passwort vergessen</h1>
+    @if (Model.Sent)
+    {
+        <p>Gibt es ein Konto mit diesen Angaben und einer E-Mail-Adresse, ist jetzt ein Link dorthin unterwegs. Er gilt 30 Minuten und nur einmal.</p>
+        <p class="muted fine">Kommt nichts an, sieh im Spam-Ordner nach oder frag deinen Administrator.</p>
+    }
+    else
+    {
+        <p class="muted">Bastion schickt dir einen Link, mit dem du ein neues Passwort setzt.</p>
+        <label>Benutzername oder E-Mail <input name="who" autocomplete="username" autofocus required maxlength="254" /></label>
+        <button type="submit">Link schicken</button>
+    }
+    <p class="login-forgot"><a href="/login">Zurück zur Anmeldung</a></p>
+</form>

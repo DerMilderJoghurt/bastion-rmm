@@ -44,6 +44,10 @@ public sealed class PackageRepositories
     /// <summary>Was jedes Gerät zuletzt bekommen hat, als Prüfsumme.</summary>
     private readonly ConcurrentDictionary<Guid, string> _sent = new();
     private volatile IReadOnlyList<PackageRepository> _stored = [];
+    private int _version;
+
+    /// <summary>Steigt mit jeder Änderung an den Paketquellen. Gemerkte Suchen gelten danach nicht mehr.</summary>
+    public int Version => _version;
 
     public PackageRepositories(ExtensionCatalog extensions, AgentConnectionTracker tracker, IHubContext<AgentHub, IAgentHubClient> hub, IDataProtectionProvider dataProtection, ILogger<PackageRepositories> logger)
     {
@@ -152,6 +156,7 @@ public sealed class PackageRepositories
 
     private async Task ChangedAsync(BastionDbContext db, CancellationToken ct)
     {
+        Interlocked.Increment(ref _version);
         _extensions.BuiltIn = Enabled ? Info : null;
         await _extensions.CleanAsync(db, ct);
         await RefreshAsync(db, ct);

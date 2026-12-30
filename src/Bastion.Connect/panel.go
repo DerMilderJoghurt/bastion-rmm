@@ -36,6 +36,7 @@ type panelHost interface {
 	saveLook(english, light bool)
 	active() (shown, front bool) // zu sehen und im Vordergrund
 	raise()                      // nach vorn holen
+	hide()                       // ausblenden, für ein Bildschirmfoto
 	branded()                    // Titel oder Symbol sind neu
 	notify(title, text string)   // Meldung am Symbol
 }
@@ -131,7 +132,11 @@ type Panel struct {
 	chat             chatPane
 	kiosk            kioskPane
 	actions          actionPane
-	chatGate         sync.Mutex // eine Abfrage nach der anderen
+	home             homePane
+	web              func(url string) error // öffnet einen Link
+	shoot            func() ([]byte, error) // Bildschirmfoto als JPEG
+	blink            time.Duration          // so lange braucht das Fenster zum Verschwinden
+	chatGate         sync.Mutex             // eine Abfrage nach der anderen
 	viewer           *pictureView
 	wish             string        // Bereich, mit dem sich das Fenster als Nächstes zeigen soll
 	downloads        func() string // Ordner für Dateien aus dem Chat
@@ -161,7 +166,7 @@ type Panel struct {
 }
 
 func newPanel(host panelHost, client *agentClient) *Panel {
-	return &Panel{places: searchRoots, downloads: downloadFolder, mac: runtime.GOOS == "darwin", linux: runtime.GOOS == "linux", tools: platformTools(), host: host, client: client, section: "device", search: map[string]string{}, inputs: map[string]*textInput{}, order: savedOrder(), scroll: map[string]float64{}, look: look(false, "")}
+	return &Panel{web: openURL, shoot: screenPhoto, blink: 500 * time.Millisecond, places: searchRoots, downloads: downloadFolder, mac: runtime.GOOS == "darwin", linux: runtime.GOOS == "linux", tools: platformTools(), host: host, client: client, section: "device", search: map[string]string{}, inputs: map[string]*textInput{}, order: savedOrder(), scroll: map[string]float64{}, look: look(false, "")}
 }
 
 // ---- Bedienung ----
@@ -257,7 +262,7 @@ func (p *Panel) scrolled() {
 }
 
 func (p *Panel) searching() bool {
-	return p.section == "actions" && p.actions.field != "" || p.section == "chat" || p.section == "kiosk" || p.section == "software" || p.section == "updates" || p.section == "search"
+	return p.section == "actions" && p.actions.field != "" || p.section == "home" && p.home.writing || p.section == "chat" || p.section == "kiosk" || p.section == "software" || p.section == "updates" || p.section == "search"
 }
 
 func (p *Panel) focusSearch() {
@@ -359,6 +364,10 @@ func (p *Panel) refresh() (state AgentState, ok bool) {
 		if !slices.Contains(sections, p.section) && len(sections) > 0 {
 			p.section = sections[0]
 		}
+		if shown, _ := p.host.active(); old == nil && !shown && p.mode == "" && p.wish == "" {
+			p.section = p.firstSection()
+		}
+		p.watchHome()
 		if old == nil || old.LogoID != state.LogoID {
 			go p.loadLogo(state.LogoID)
 		}
@@ -426,6 +435,8 @@ func (p *Panel) load(section string, again bool) {
 		p.loadKiosk()
 	case "actions":
 		p.loadActions()
+	case "home":
+		p.loadHome()
 	case "chat":
 		p.host.post(func() {
 			if shown, front := p.host.active(); shown {
@@ -643,7 +654,7 @@ func (p *Panel) sectionTitle(section string) string {
 	if p.mac && section == "updates" {
 		return "macOS-Updates"
 	}
-	return map[string]string{"device": "Ihr Gerät", "hardware": "Hardware", "software": "Software", "kiosk": "Kiosk", "actions": "Aktionen", "search": "Dateisuche", "tools": "Tools", "updates": "Windows Updates", "remote": "Fernwartung", "chat": "Chat", "vpn": "VPN"}[section]
+	return map[string]string{"home": "Übersicht", "device": "Ihr Gerät", "hardware": "Hardware", "software": "Software", "kiosk": "Kiosk", "actions": "Aktionen", "search": "Dateisuche", "tools": "Tools", "updates": "Windows Updates", "remote": "Fernwartung", "chat": "Chat", "vpn": "VPN"}[section]
 }
 
 func (p *Panel) sidebar(sections []string) {
@@ -702,6 +713,8 @@ func (p *Panel) badge(section string) string {
 		n = len(p.state.Remote)
 	case section == "vpn":
 		n = len(p.vpns)
+	case section == "home" && p.section != "home":
+		n = p.home.unread()
 	case section == "chat" && p.section != "chat":
 		n = p.state.Unread
 	}
@@ -736,6 +749,8 @@ func (p *Panel) body(x, y, w float64) (end float64) {
 		return p.kioskBody(x, y, w)
 	case "actions":
 		return p.actionsBody(x, y, w)
+	case "home":
+		return p.homeBody(x, y, w)
 	case "search":
 		return p.searchBody(x, y, w)
 	case "tools":

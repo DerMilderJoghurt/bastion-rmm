@@ -58,6 +58,7 @@ public class RemoteViewTests
     [InlineData(RemoteDesktopProtocol.Declutter, false)]
     [InlineData(RemoteDesktopProtocol.ClipboardSync, false)]
     [InlineData(RemoteDesktopProtocol.LockScreen, false)]
+    [InlineData(RemoteDesktopProtocol.InputLock, false)]
     public void ViewOnlyFilter(byte type, bool allowed) => Assert.Equal(allowed, RemoteDesktopProtocol.IsViewOnlyAllowed(type));
 
     /// <summary>Kommt links ein Monitor dazu, rückt der gezeigte in der Liste weiter. Das Bild bleibt trotzdem bei ihm.</summary>

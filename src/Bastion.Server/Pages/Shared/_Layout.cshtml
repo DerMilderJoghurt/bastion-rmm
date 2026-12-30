@@ -1,4 +1,6 @@
 @using Microsoft.EntityFrameworkCore
+@inject Bastion.Server.Ai.AiStore AiStore
+@inject Bastion.Server.Community.CommunityService Community
 @inject Bastion.Server.Users.UserAccess UserAccessService
 @inject Bastion.Server.Data.BastionDbContext Db
 @inject Bastion.Server.Updates.AgentReleases AgentReleases
@@ -9,6 +11,7 @@
 @inject Bastion.Server.Updates.ExtensionCatalog Extensions
 @inject Bastion.Server.Remote.ConnectSetup ConnectSetup
 @inject Bastion.Server.Demo.DemoMode Demo
+@inject Bastion.Server.Users.AuditChain AuditChain
 @inject Bastion.Server.Customers.TagStore TagColors
 @inject Microsoft.Extensions.Options.IOptions<Bastion.Server.BastionOptions> BastionConfig
 @{
@@ -34,11 +37,17 @@
     var open = signedIn ? await UserAccessService.GetRemotePrefsAsync(Context.RequestAborted) : null;
     // Seitenleiste. „Kunden & Geräte“, „Netzwerk“ und „Updates & Sicherheit“ sind getrennt, damit keine Gruppe zu lang wird.
     // Href null = Seite folgt noch (sichtbar, aber nicht anklickbar).
+    var settingsItem = new NavItem("Einstellungen", Bastion.Server.Search.SettingsMenu.Home, "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4", ActiveAny("/settings"), Bastion.Server.Search.SettingsMenu.Any(access),
+        // Unbestätigte Fehlversuche, sie stehen dort bei „Benutzer“.
+        Count: Global(Bastion.Server.Users.Permissions.UsersViewLogins) ? await Bastion.Server.Users.LoginLog.OpenAsync(Db, Context.RequestAborted) : 0);
+    // Antworten auf Wünsche und Fehler, die von hier kamen.
+    var wishNews = signedIn && !bare && Has(Bastion.Server.Users.Permissions.CommunityView) ? await Community.UnreadAsync(Context.RequestAborted) : 0;
     var navGroups = new[]
     {
         new NavGroup("overview", "Überblick", "M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z", [
             new("Cockpit", "/cockpit", "M12 13l4-4M4 18a8 8 0 1 1 16 0", ActiveAny("/cockpit"), devices),
             new("Favoriten", "/favorites", Bastion.Server.Favorites.FavoriteStars.Icon, ActiveAny("/favorites"), devices || Has(Bastion.Server.Users.Permissions.CustomersView)),
+            new("KI-Chat", "/assistant", "M12 3l1.8 4.7L18.5 9.5 13.8 11.3 12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z", ActiveAny("/assistant"), AiStore.Ready && Has(Bastion.Server.Users.Permissions.AiChat), Ai: true),
             new("Alarme", "/alarms", "M12 3l9 16H3zM12 10v4M12 17h.01", ActiveAny("/alarms"), Has(Bastion.Server.Users.Permissions.ChecksViewAlarms) || Has(Bastion.Server.Users.Permissions.JobsView)),
             new("Activity Feed", "/audit", "M3 12h4l3-8 4 16 3-8h4", ActiveAny("/audit"), Global(Bastion.Server.Users.Permissions.AuditView)),
         ]),
@@ -52,6 +61,7 @@
         new NavGroup("network", "Netzwerk", "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4", [
             new("Topologie", "/topology", "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4", ActiveAny("/topology"), Has(Bastion.Server.Users.Permissions.DevicesViewTopology)),
             new("Weltkarte", "/map", "M9 4l6 2 5-2v14l-5 2-6-2-5 2V6zM9 4v14M15 6v14", ActiveAny("/map"), Has(Bastion.Server.Users.Permissions.DevicesViewMap)),
+            new("Zugänge", "/credentials", "M8 15a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 11h9v4M17 11v3", ActiveAny("/credentials"), Has(Bastion.Server.Users.Permissions.CredentialsView)),
             new("MikroTik", "/mikrotik", "M4 13h16v6H4zM8 16h.01M12 16h.01M8 13V9M16 13V9M5.5 6.5a4 4 0 0 1 5 0M13.5 6.5a4 4 0 0 1 5 0", ActiveAny("/mikrotik"), Has(Bastion.Server.Users.Permissions.DevicesViewMikrotik) && await Db.MikroTiks.AnyAsync(m => m.DataJson != null, Context.RequestAborted)),
             new("OPNsense", "/opnsense", "M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6zM8 11h8M8 14.5h5", ActiveAny("/opnsense"), Has(Bastion.Server.Users.Permissions.DevicesViewOpnsense) && await Db.Firewalls.AnyAsync(f => f.DataJson != null, Context.RequestAborted)),
         ]),
@@ -66,25 +76,24 @@
             new("Zuweisungen", "/assignments", "M4 6h10M4 12h16M4 18h7M17 4l3 2-3 2", ActiveAny("/assignments", "/check-packages", "/templates"), Has(Bastion.Server.Users.Permissions.AssignmentsView)),
             // Mit dem Recht auf Zuweisungen sind sie dort ein Reiter.
             new("Check-Pakete", "/check-packages", "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5", ActiveAny("/check-packages"), !Has(Bastion.Server.Users.Permissions.AssignmentsView) && access.HasGlobal(Bastion.Server.Users.Permissions.ChecksViewPackages)),
+            new("Vorgaben", "/baselines", "M4 5h16v14H4zM8 10l2 2 4-4M8 16h8", ActiveAny("/baselines"), Has(Bastion.Server.Users.Permissions.BaselinesView)),
             new("Jobs", "/jobs", "M13 2L4 14h7l-1 8 9-12h-7z", ActiveAny("/jobs"), Has(Bastion.Server.Users.Permissions.JobsView)),
             new("Workflows", "/workflows", "M4 4h6v6H4zM14 14h6v6h-6zM7 10v4a3 3 0 0 0 3 3h4", ActiveAny("/workflows"), Has(Bastion.Server.Users.Permissions.WorkflowsView), Approvals: Has(Bastion.Server.Users.Permissions.WorkflowsApprove)),
             new("KI-Befehle", "/ai-commands", "M12 3l1.8 4.7L18.5 9.5 13.8 11.3 12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z", ActiveAny("/ai-commands"), Has(Bastion.Server.Users.Permissions.CommandsView)),
             new("Bibliothek", "/library", "M5 4h4v16H5zM10 4h4v16h-4zM15.5 4.5l3.8 1 -3.6 15-3.8-1", ActiveAny("/library"), Has(Bastion.Server.Users.Permissions.LibraryView)),
-            new("Community", "/community", "M9 5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM3 20c0-4 3-6 6-6s6 2 6 6M16 5.5a3 3 0 0 1 0 6M17 14c2.5.5 4 2.5 4 6", ActiveAny("/community"), Has(Bastion.Server.Users.Permissions.CommunityView)),
+            new("Community", "/community", "M9 5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM3 20c0-4 3-6 6-6s6 2 6 6M16 5.5a3 3 0 0 1 0 6M17 14c2.5.5 4 2.5 4 6", ActiveAny("/community"), Has(Bastion.Server.Users.Permissions.CommunityView), Community: true),
             new("Übernahme", "/software-takeover", "M12 3v10M8 9l4 4 4-4M4 15v5h16v-5", ActiveAny("/software-takeover"), Extensions.Sources.Count > 0 && Has(Bastion.Server.Users.Permissions.SoftwareView)),
         ]),
         new NavGroup("admin", "Verwaltung", "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z", [
+            settingsItem,
             new("Installations-Tokens", "/install-tokens", "M21 2l-2 2M15.5 7.5l3 3L22 7l-3-3M11.4 11.6a5 5 0 1 1-7 7 5 5 0 0 1 7-7zM11.4 11.6L15.5 7.5", ActiveAny("/install-tokens"), Has(Bastion.Server.Users.Permissions.TokensView)),
             new("Berichte", null, "M4 20V10M10 20V4M16 20v-7M22 20H2", "", devices),
         ]),
     };
-    // Steht fest unter der Liste und bleibt beim Scrollen sichtbar (ab 0.98.0).
-    var settingsItem = new NavItem("Einstellungen", Bastion.Server.Search.SettingsMenu.Home, "M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4", ActiveAny("/settings"), Bastion.Server.Search.SettingsMenu.Any(access),
-        // Unbestätigte Fehlversuche, sie stehen dort bei „Benutzer“.
-        Count: Global(Bastion.Server.Users.Permissions.UsersViewLogins) ? await Bastion.Server.Users.LoginLog.OpenAsync(Db, Context.RequestAborted) : 0);
+
 }
 @functions {
-    private sealed record NavItem(string Title, string? Href, string Icon, string Active, bool Show, bool Unread = false, int Count = 0, bool Approvals = false);
+    private sealed record NavItem(string Title, string? Href, string Icon, string Active, bool Show, bool Unread = false, int Count = 0, bool Approvals = false, bool Ai = false, bool Community = false);
     private sealed record NavGroup(string Key, string Title, string Icon, NavItem[] Items);
 }
 <!DOCTYPE html>
@@ -115,6 +124,8 @@
     <script src="~/js/dom.js" asp-append-version="true"></script>
     @if (signedIn)
     {
+        <script src="~/js/blocks.js" asp-append-version="true"></script>
+        <script src="~/js/package-pick.js" asp-append-version="true"></script>
         <script src="~/js/library-kit.js" asp-append-version="true"></script>
         <script src="~/js/workflow-kit.js" asp-append-version="true"></script>
         <script src="~/js/community-kit.js" asp-append-version="true"></script>
@@ -196,7 +207,7 @@ else if (signedIn)
                                 continue;
                             }
                             <a class="@item.Active" href="@item.Href" data-tip-side="@item.Title">
-                                @Html.Raw(Icon(item.Icon))<span class="nav-label">@item.Title</span>@if (item.Unread) { <b class="nav-count" data-chat-count hidden></b> }@if (item.Approvals) { <b class="nav-count" data-wf-approvals data-tip="Workflows warten auf eine Freigabe" hidden></b> }
+                                @Html.Raw(Icon(item.Icon))<span class="nav-label">@item.Title</span>@if (item.Unread) { <b class="nav-count" data-chat-count hidden></b> }@if (item.Ai) { <b class="nav-count" data-ai-count hidden></b> }@if (item.Community) { <b class="nav-count" data-community-count data-tip="Neues zu deinen Wünschen und Fehlern" hidden="@(wishNews == 0)">@wishNews</b> }@if (item.Approvals) { <b class="nav-count" data-wf-approvals data-tip="Workflows warten auf eine Freigabe" hidden></b> }@if (item.Count > 0) { <b class="nav-count" data-tip="Unbestätigte Fehlversuche bei „Benutzer“">@(item.Count > 99 ? "99+" : item.Count)</b> }
                             </a>
                         }
                     </div>
@@ -218,10 +229,6 @@ else if (signedIn)
         </nav>
 
         <div class="side-foot">
-            @if (settingsItem.Show)
-            {
-                <a class="side-settings @settingsItem.Active" href="@settingsItem.Href" data-tip-side="@settingsItem.Title">@Html.Raw(Icon(settingsItem.Icon))<span class="nav-label">@settingsItem.Title</span>@if (settingsItem.Count > 0) { <b class="nav-count" data-tip="Unbestätigte Fehlversuche bei „Benutzer“">@(settingsItem.Count > 99 ? "99+" : settingsItem.Count)</b> }</a>
-            }
             @if (access.HasAny(Bastion.Server.Users.Permissions.TokensViewCreate))
             {
                 <button type="button" class="button side-install" data-install-open data-tip-side="Agent installieren">
@@ -249,7 +256,7 @@ else if (signedIn)
         </div>
         <div class="search-results" data-search-results>
             <div class="search-head">Springe zu</div>
-            @foreach (var item in navGroups.SelectMany(g => g.Items).Append(settingsItem).Where(i => i.Show))
+            @foreach (var item in navGroups.SelectMany(g => g.Items).Where(i => i.Show))
             {
                 <a class="search-item" href="@item.Href" data-search-jump>@Html.Raw(Icon(item.Icon))<span class="search-title">@item.Title</span></a>
             }
@@ -287,6 +294,10 @@ else if (signedIn)
             {
                 <a class="icon-button chat-top @ActiveAny("/chat")" href="/chat" aria-label="Chat" data-tip="Chat mit Benutzern" data-chat-toggle data-chat-write="@(Has(Bastion.Server.Users.Permissions.Any.ChatWrite) ? "true" : "false")" aria-expanded="false">@Html.Raw(Icon("M4 5h16v11H9l-5 4zM8 9h8M8 12.5h5"))<b data-chat-count hidden></b></a>
             }
+            @if (AiStore.Ready && Has(Bastion.Server.Users.Permissions.AiChat) && !Context.Request.Path.StartsWithSegments("/assistant"))
+            {
+                <a class="icon-button chat-top" href="/assistant" aria-label="KI-Chat an der Seite" data-tip="KI-Chat an der Seite" data-ai-dock aria-expanded="false">@Html.Raw(Icon("M12 3l1.8 4.7L18.5 9.5 13.8 11.3 12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"))</a>
+            }
             <details class="menu wf-bell" data-wf-bell hidden>
                 <summary class="icon-button chat-top" aria-label="Meldungen" data-tip="Meldungen aus Workflows">@Html.Raw(Icon("M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20h4"))<b data-wf-unread hidden></b></summary>
                 <div class="menu-list" data-wf-notices></div>
@@ -323,6 +334,10 @@ else if (signedIn)
         @* Die Antwort auf ein Formular, etwa mit einer Fehlermeldung, gibt es beim erneuten Holen nicht mehr. *@
         <main class="content" data-fresh="@(HttpMethods.IsGet(Context.Request.Method) ? null : "off")">
             @if (TempData[Bastion.Server.Web.GoneEntries.Key] is string gone) { <div class="notice info" data-toast="info">@gone</div> }
+            @if (AuditChain.Report?.Broken == true && Global(Bastion.Server.Users.Permissions.AuditView) && !path.StartsWith("/audit", StringComparison.OrdinalIgnoreCase))
+            {
+                <div class="notice error-box">Jemand hat den Activity Feed außerhalb von Bastion verändert. <a href="/audit">Ansehen</a></div>
+            }
             @RenderBody()
         </main>
     </div>
@@ -343,6 +358,7 @@ else
     <script src="~/js/vuln-scan.js" asp-append-version="true"></script>
     <script src="~/js/fit.js" asp-append-version="true"></script>
     <script src="~/js/ask.js" asp-append-version="true"></script>
+    <script src="~/js/stay.js" asp-append-version="true"></script>
     <script src="~/js/dialogs.js" asp-append-version="true"></script>
     <script src="~/js/duration.js" asp-append-version="true"></script>
     <script src="~/js/info.js" asp-append-version="true"></script>
@@ -358,7 +374,9 @@ else
     {
         <script src="~/js/preload.js" asp-append-version="true"></script>
         <script src="~/js/search.js" asp-append-version="true"></script>
+        <script src="~/js/credentials.js" asp-append-version="true"></script>
         <script src="~/js/connect.js" asp-append-version="true"></script>
+        @if (AiStore.Ready && Has(Bastion.Server.Users.Permissions.AiChat)) { <script src="~/js/ai-news.js" asp-append-version="true"></script> <script src="~/js/ai-dock.js" asp-append-version="true"></script> }
         @if (Has(Bastion.Server.Users.Permissions.ChatView)) { <script src="~/js/chat.js" asp-append-version="true"></script> }
         <script src="~/js/network-device.js" asp-append-version="true"></script>
         @if (devices)

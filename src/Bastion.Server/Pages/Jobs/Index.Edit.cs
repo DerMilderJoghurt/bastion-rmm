@@ -33,16 +33,18 @@ public sealed partial class IndexModel
         {
             ok = true, all = access.HasGlobal(Permissions.JobsManageEdit),
             kinds = JobKinds.All.Select(k => new { k.Key, k.Label, allowed = access.HasAny(k.Permission), needs = Permissions.LabelOf(k.Permission) }),
+            blocks = Blocks.BlockCatalog.All.Select(b => new { b.Key, b.Label, b.Text, b.Group, b.Icon, b.Platforms, b.Disturbs, allowed = access.HasAny(b.Right), needs = Permissions.LabelOf(b.Right), ask = Blocks.BlockCatalog.Asking(b) }),
             targets = (targets?.Values ?? Enumerable.Empty<AssignmentTarget>()).Where(Fits).OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase).Select(t => new { t.Id, name = new Raw(t.Name), t.Href, t.Active }),
             devices = devices.Values.OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).Select(d => new { id = d.Id, name = new Raw(d.Name), customer = new Raw(d.CustomerName), site = new Raw(d.SiteName), d.Type, d.Platform, manage = access.Has(Permissions.JobsManageEdit, d.Customer) }),
             templates = JobRules.Templates.Select(t => new { t.Label, script = new Raw(t.Script), t.Seconds }), sources = JobRules.Sources.Select(s => new { s.Key, s.Label }),
-            defaults = new { bootDelay = settings.BootDelay, bootText = JobSettings.DelayText(settings.BootDelay), catchUp = settings.CatchUp, alarm = settings.Alarm },
+            packageSources = PackageRules.Shown(extensions), holidays = JobHolidays.Modes.Select(m => new { m.Key, m.Label }), hasHolidays = settings.Holidays, secures = JobRules.Secures.Select(s => new { s.Key, s.Label }),
+            defaults = new { bootDelay = settings.BootDelay, bootText = JobSettings.DelayText(settings.BootDelay), catchUp = settings.CatchUp, alarm = settings.Alarm, warnAlarm = settings.WarnAlarm },
         });
     }
 
     /// <summary>Dienste oder Programme aus dem Inventar, mit der Zahl der Geräte.</summary>
     /// <param name="what">services oder programs.</param>
-    /// <param name="source">Nur bei Programmen: windows, winget, brew, apt oder dnf.</param>
+    /// <param name="source">Nur bei Programmen: windows, winget, brew, apt, dnf, flatpak oder snap.</param>
     public async Task<IActionResult> OnGetFindAsync(string? what, string? source, string? q, [FromServices] PackageService packages, CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
@@ -84,7 +86,7 @@ public sealed partial class IndexModel
         var access = await userAccess.GetAsync(ct);
         if (!access.HasAny(Permissions.JobsManageEdit)) return Denied();
         var j = input.Job is { } id && service.Book.Jobs.TryGetValue(id, out var before) ? JsonSerializer.Deserialize<JobEntity>(JsonSerializer.Serialize(before))! : new JobEntity { Kind = input.Kind ?? "" };
-        var problem = input.Apply(j, settings) ?? (j.Kind == JobKinds.Script ? scripts.FillJob(j, null, false) : null);
+        var problem = input.Apply(j, settings) ?? (JobKinds.IsScript(j.Kind) ? scripts.FillJob(j, null, false) : null);
         var known = (await AssignmentTargets.LoadAsync(db, ct)).Where(Fits).Select(t => t.Id).ToHashSet();
         j.Rules = access.HasGlobal(Permissions.JobsManageEdit) ? [.. j.Rules.Where(known.Contains)] : [];
         var v = new Viewer(access, await JobBook.BuildAsync(db, zones, [j], ct));
@@ -98,6 +100,7 @@ public sealed partial class IndexModel
             ok = true, problem = problem ?? JobPlan.Problem(j), text = problem is null && JobPlan.Problem(j) is null ? JobPlan.Text(j) : null, next, zone = new Raw(zone.Id), zones = hits.Select(d => d.Zone.Id).Distinct().Count(), total = v.Book.Devices.Values.Count(v.Sees), unfit = v.Book.Unfit.GetValueOrDefault(j.Id),
             unfitText = v.Book.Unfit.GetValueOrDefault(j.Id) > 0 ? new[] { "windows", "macos", "linux" }.Select(p => JobRules.Unfit(j, JobRules.Options(j), p)).FirstOrDefault(x => x is not null) : null,
             devices = hits.OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).Select(d => new { id = d.Id, name = new Raw(d.Name), customer = new Raw(d.CustomerName), site = new Raw(d.SiteName), d.Type, online = tracker.IsConnected(d.Id) }),
+            servers = hits.Count(d => AgentEntity.IsServerLike(d.Type)), disturbs = JobRules.Disturbs(j),
         });
     }
 
@@ -110,11 +113,11 @@ public sealed partial class IndexModel
         var before = input.Job is { } id ? await db.Jobs.FirstOrDefaultAsync(x => x.Id == id, ct) : null;
         if (input.Job is not null && (before is null || !v.Sees(before))) return Answer(false, NoJob);
         if (before is not null && !v.Manages(before, Permissions.JobsManageEdit)) return Denied(Missing(before, Permissions.JobsManageEdit));
-        var j = before ?? new JobEntity { Id = Guid.CreateVersion7(), CreatedUtc = now, CreatedBy = By, Alarm = settings.Alarm, Repeat = JobPlan.Weekly, CatchUp = input.Kind == JobKinds.Power ? 0 : settings.CatchUp };
+        var j = before ?? new JobEntity { Id = Guid.CreateVersion7(), CreatedUtc = now, CreatedBy = By, Alarm = settings.Alarm, WarnAlarm = settings.WarnAlarm, Repeat = JobPlan.Weekly, CatchUp = input.Kind == JobKinds.Power ? 0 : settings.CatchUp };
         var (old, plan, was) = (before is null ? null : Say(j), JsonSerializer.Serialize(JobTime.Of(j)), j.Enabled);
         var options = j.OptionsJson;
         if (input.Apply(j, settings) is { } wrong) return Answer(false, wrong);
-        if (j.Kind == JobKinds.Script && input.Options is not null && scripts.FillJob(j, options, true) is { } script) return Answer(false, script);
+        if (JobKinds.IsScript(j.Kind) && input.Options is not null && scripts.FillJob(j, options, true) is { } script) return Answer(false, script);
         if (JobRules.Problem(j) is { } why) return Answer(false, why);
         var targets = (await AssignmentTargets.LoadAsync(db, ct)).ToDictionary(t => t.Id);
         // Was es nicht mehr gibt, fällt beim nächsten Speichern heraus.
@@ -164,7 +167,7 @@ public sealed partial class IndexModel
         // Ein übernommener Job hat noch kein Ziel, und sein Skript ist vielleicht noch nicht freigegeben.
         if (on)
             foreach (var j in list)
-                if ((j.Rules.Count == 0 && j.Devices.Count == 0 ? JobRules.NoTarget : j.Kind == JobKinds.Script ? Library.ScriptIndex.Unusable(scripts.Find(JobRules.Options(j).ScriptId), check: false) : null) is { } why) return Answer(false, list.Count > 1 ? $"„{j.Name}“: {why}" : why);
+                if ((j.Rules.Count == 0 && j.Devices.Count == 0 ? JobRules.NoTarget : JobKinds.IsScript(j.Kind) ? Library.ScriptIndex.Unusable(scripts.Find(JobRules.Options(j).Runs), check: false) : null) is { } why) return Answer(false, list.Count > 1 ? $"„{j.Name}“: {why}" : why);
         foreach (var j in list)
         {
             (j.Enabled, j.UpdatedUtc, j.UpdatedBy) = (on, now, By);
@@ -239,6 +242,31 @@ public sealed partial class IndexModel
         if (await service.CancelAsync(db, f.Run, By, ct) is { } why) return Answer(false, why);
         await audit.WriteAsync("job.cancel", AuditTarget.Device(f.Device.Id, f.Device.Name, f.Device.Site), $"Lauf von „{f.Job.Name}“", ct);
         return Answer(true, "Lauf abgebrochen.");
+    }
+
+    /// <summary>Löscht Läufe eines Geräts aus dem Verlauf (ab 0.113.0), auf Wunsch auch die Läufe von Skripten ohne Job. Der Zeitplan und das Protokoll bleiben, wie sie sind.</summary>
+    /// <param name="runs">Läufe von Jobs, leer = keine.</param>
+    /// <param name="scripts">Läufe von Skripten ohne Job, leer = keine.</param>
+    /// <param name="all">jobs, scripts oder both: alles davon auf diesem Gerät.</param>
+    public async Task<IActionResult> OnPostForgetAsync(Guid device, string? runs, string? scripts, string? all, CancellationToken ct)
+    {
+        var v = await ViewerAsync(ct);
+        if (all is not (null or "" or "jobs" or "scripts" or "both")) return Answer(false, "Diese Angabe gibt es nicht.");
+        var d = await db.Agents.AsNoTracking().Where(a => a.Id == device).Select(a => new { a.Id, a.Hostname, Site = a.Site!.Name, Customer = (Guid?)a.Site!.CustomerId, CustomerName = a.Site!.Customer!.Name }).FirstOrDefaultAsync(ct);
+        if (d is null || !v.Access.Has(Permissions.JobsView, d.Customer)) return Answer(false, "Dieses Gerät gibt es nicht mehr.");
+        if (!v.Access.Has(Permissions.JobsManageHistory, d.Customer)) return Denied($"Dafür fehlt das Recht „{Permissions.LabelOf(Permissions.JobsManageHistory)}“.");
+        var (jobs, own) = (Ids(runs), Ids(scripts));
+        var count = all is "jobs" or "both" ? await service.ForgetRunsAsync(db, device, null, By, ct) : jobs.Count > 0 ? await service.ForgetRunsAsync(db, device, jobs, By, ct) : 0;
+        if ((all is "scripts" or "both" || own.Count > 0) && v.Access.Has(Permissions.LibraryView, d.Customer))
+        {
+            var whole = all is "scripts" or "both";
+            var lost = time.GetUtcNow().AddDays(-1);
+            // Läufe von Checks und Vorgaben gehören dorthin. Was noch läuft, bleibt.
+            count += await db.ScriptRuns.Where(r => r.AgentId == device && (whole || own.Contains(r.Id)) && r.Occasion != ScriptRunEntity.ByCheck && r.Occasion != ScriptRunEntity.ByBaseline && (r.FinishedUtc != null || r.StartedUtc < lost)).ExecuteDeleteAsync(ct);
+        }
+        if (count == 0) return Answer(false, "Hier gibt es nichts zu löschen. Was noch läuft, bleibt stehen.");
+        await audit.WriteAsync("job.history", AuditTarget.Device(d.Id, d.Hostname), count == 1 ? "1 Lauf" : $"{count} Läufe", ct);
+        return Answer(true, count == 1 ? "1 Lauf gelöscht." : $"{count} Läufe gelöscht.");
     }
 
     /// <summary>„Abbrechen“ am Gerät: Ein Job nur für dieses Gerät läuft nicht mehr, auch kein weiterer Termin. Er bleibt mit seinem Verlauf stehen.</summary>

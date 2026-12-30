@@ -56,6 +56,7 @@ public sealed class AgentHub(
     Packages.PackageService programs,
     Packages.PackageKiosk kiosk,
     Workflows.WorkflowButtons buttons,
+    WindowHome home,
     Jobs.JobService jobs,
     IHostApplicationLifetime lifetime,
     ILogger<AgentHub> logger) : Hub<IAgentHubClient>, IAgentHubServer
@@ -86,6 +87,7 @@ public sealed class AgentHub(
         await AvailabilityLog.OpenAsync(db, id, DateTimeOffset.UtcNow);
 
         var ip = Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString();
+        var host = Context.GetHttpContext()?.Request is { } request ? Clip(ServerAddresses.HostOf(request), 300) : null;
         var now = DateTimeOffset.UtcNow;
         var back = await db.Agents.AsNoTracking().AnyAsync(a => a.Id == id && (a.ShutdownKind == ShutdownKind.Shutdown || a.ShutdownKind == ShutdownKind.Restart));
         await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s
@@ -93,6 +95,7 @@ public sealed class AgentHub(
             .SetProperty(a => a.StartedUtc, a => a.ShutdownKind == ShutdownKind.Shutdown || a.ShutdownKind == ShutdownKind.Restart ? now : a.StartedUtc)
             .SetProperty(a => a.LastSeenUtc, DateTimeOffset.UtcNow)
             .SetProperty(a => a.LastRemoteIp, ip)
+            .SetProperty(a => a.ServerHost, host)
             .SetProperty(a => a.ShutdownKind, (string?)null)
             .SetProperty(a => a.ShutdownUtc, (DateTimeOffset?)null));
 
@@ -459,6 +462,12 @@ public sealed class AgentHub(
 
     public Task<string?> KioskStart(string account, int? session, Guid group, string package, string action) => kiosk.StartAsync(db, AgentId, Clip(account, 200), session, group, Clip(package, 200), Clip(action, 16), Context.ConnectionAborted);
 
+    public Task<WindowHomeDto?> WindowHome(string account) => home.ForAsync(db, AgentId, Clip(account, ChatLimits.Account), Context.ConnectionAborted);
+
+    public Task<string?> WindowReport(string account) => home.ReportAsync(db, AgentId, Clip(account, ChatLimits.Account), audit, Context.ConnectionAborted);
+
+    public Task<string?> WindowRestart(string account, DateTimeOffset? at) => home.RestartAsync(db, AgentId, Clip(account, ChatLimits.Account), at, audit, Context.ConnectionAborted);
+
     public Task<IReadOnlyList<UserActionDto>> ActionList() => buttons.ListAsync(db, AgentId, Context.ConnectionAborted);
 
     public Task<string?> ActionStart(string account, Guid id, IReadOnlyDictionary<string, string> answers) => buttons.StartAsync(db, AgentId, Clip(account, 200), id, answers, Context.ConnectionAborted);
@@ -540,11 +549,18 @@ public sealed class AgentHub(
             RemoteAnswers.NobodyConnected => ("remote.accepted", "niemand angemeldet, ohne Frage verbunden"),
             RemoteAnswers.NobodyDeclined => ("remote.declined", "niemand angemeldet"),
             RemoteAnswers.Failed => ("remote.declined", "die Frage ließ sich nicht anzeigen"),
+            // Was der Techniker selbst macht (ab 0.113.0). Der Agent meldet es, weil der Server in eine verschlüsselte Fernwartung nicht hineinsieht.
+            RemoteAnswers.InputLocked => ("remote.inputlock", ""),
+            RemoteAnswers.InputFree => ("remote.inputfree", Clip(account, 200)),
+            RemoteAnswers.RecordStarted => ("remote.record.start", ""),
+            RemoteAnswers.RecordStopped => ("remote.record.stop", ""),
             _ => ("", ""),
         };
         // Nur für eine eigene, laufende Sitzung, sonst könnte ein Gerät beliebige Einträge schreiben.
-        if (action.Length == 0 || remoteSessions.Find(sessionId) is not { } session || session.AgentId != id || await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id) is not { } agent) return;
-        await audit.WriteAsAsync(null, AuditLog.AgentActor, action, agent, $"Techniker: {session.RequestedBy}, {text}");
+        if (action.Length == 0 || remoteSessions.FindRecent(sessionId) is not { } session || session.AgentId != id || await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id) is not { } agent) return;
+        if (answer is RemoteAnswers.InputLocked or RemoteAnswers.InputFree or RemoteAnswers.RecordStarted or RemoteAnswers.RecordStopped)
+            await audit.WriteAsAsync(session.UserId, session.RequestedBy, action, agent, text);
+        else await audit.WriteAsAsync(null, AuditLog.AgentActor, action, agent, $"Techniker: {session.RequestedBy}, {text}");
     }
 
     public async Task ReportRustDesk(RustDeskStatusDto status)

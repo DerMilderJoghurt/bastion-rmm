@@ -24,6 +24,16 @@ public static class AgentEndpoints
             .AllowAnonymous() // Prüfung selbst: Id und Geheimnis eines gelöschten Geräts
             .RequireRateLimiting(RateLimits.Install);
 
+        app.MapGet(AgentProtocol.ProofPath, ServerAddresses.ProofEndpoint)
+            .AllowAnonymous() // Der Agent schickt hier absichtlich kein Geheimnis: Er weiß noch nicht, wer antwortet
+            .RequireRateLimiting(RateLimits.Install);
+        app.MapGet(ServerAddresses.EchoPath, ServerAddresses.EchoEndpoint).AllowAnonymous().RequireRateLimiting(RateLimits.Install);
+
+        app.MapGet(AgentProtocol.CertificatePath, Tls.ServerCertificates.ProofEndpoint)
+            .AllowAnonymous() // Agents und Bastion Connect fragen hier, bevor sie dem Zertifikat vertrauen, und schicken nur eine Zufallszahl
+            .RequireRateLimiting(RateLimits.Install);
+        app.MapGet(Tls.AcmeOrder.ChallengePath + "/{token}", Tls.AcmeOrder.Endpoint).AllowAnonymous();
+
         app.MapHub<AgentHub>(AgentProtocol.HubPath);
         app.MapHub<AgentTrialHub>(AgentProtocol.TrialHubPath);
 
@@ -59,6 +69,8 @@ public static class AgentEndpoints
             .RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute { AuthenticationSchemes = AgentAuthenticationHandler.SchemeName });
         app.MapGet("/api/agent/packages/{job:guid}/{sha}", Bastion.Server.OwnPackages.OwnDownloads.Endpoint)
             .RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute { AuthenticationSchemes = AgentAuthenticationHandler.SchemeName });
+        // Das Skript am Gerät hat keine eigene Anmeldung, sein Link ist verschlüsselt, gilt für eine Datei und verfällt.
+        app.MapGet(Bastion.Server.Blocks.BlockFiles.Path + "{token}", Bastion.Server.Blocks.BlockFiles.DownloadAsync).AllowAnonymous();
         SshFiles.Map(app);
         SpeedTests.Map(app);
         return app;

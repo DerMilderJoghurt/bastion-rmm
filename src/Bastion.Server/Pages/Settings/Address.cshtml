@@ -1,0 +1,73 @@
+@page "/settings/address"
+@model Bastion.Server.Pages.Settings.AddressModel
+@using Bastion.Server.Agents
+@using Bastion.Server.Users
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "Adresse des Servers";
+    var a = Model.Addresses;
+    var (main, second) = (a.Main, a.Second);
+    // Ist noch nichts festgelegt, steht hier die Adresse, über die der Benutzer gerade da ist.
+    var shown = main.Length > 0 ? main : ServerAddresses.Clean(Model.Here).Url ?? "";
+    var where = a.Saved ? a.Variable.Length > 0 && !ServerAddresses.Same(a.Variable, main) ? "Hier gespeichert, geht der Umgebungsvariablen BASTION_PUBLIC_URL vor" : "Hier gespeichert, gilt auch nach Neustart und Update"
+        : a.Variable.Length > 0 ? "Aus der Umgebungsvariablen BASTION_PUBLIC_URL. Eine Änderung hier geht vor und bleibt gespeichert"
+        : shown.Length > 0 ? "Noch nicht festgelegt. Über diese Adresse bist du gerade hier" : "Mit https://, ohne Pfad";
+    var otherWay = Model.Devices - Model.OnMain - Model.OnSecond;
+}
+@if (Model.Message is not null) { <div class="notice info" data-toast="ok">@Model.Message</div> }
+@if (Model.Failed is not null) { <div class="notice warn-box" data-toast="error">@Model.Failed</div> }
+<div class="page-head set-head"><div><h1>Adresse des Servers</h1><p>Unter welcher Adresse Bastion erreichbar ist, und wie du sie wechselst.</p></div></div>
+
+<form method="post" asp-page-handler="Check" id="ad-check" data-no-draft></form>
+<form method="post" asp-page-handler="Swap" id="ad-swap" data-no-draft data-ask="Adressen tauschen? Alle Geräte ziehen dann von selbst zur neuen Hauptadresse um. Links, Installationsbefehle und Nachrichten nennen ab sofort die neue."></form>
+<form method="post" class="set-form" data-draft="server-adresse">
+    <section class="card set-sec">
+        <header><div><h2>Adressen</h2><span class="explain"><p>Die Hauptadresse steht in Installationsbefehlen, Links und Nachrichten. Die zweite ist für den Notfall und für einen Umzug.</p>
+            <p>Die Agents kennen beide. Geht die eine nicht, nehmen sie nach zwei Versuchen die andere. Ist die Hauptadresse wieder da, kehren sie zurück.</p>
+            <p>Vor jedem Wechsel lässt sich der Agent zeigen, dass dort wirklich dieses Bastion antwortet. Eine fremde Adresse nimmt er nicht an.</p></span>
+            <p>@if (a.Saved) { <text>Alle Agents ab Version @AgentFeatures.AddressesMinVersion kennen diese Adressen.</text> } else { <text>Solange du hier nichts speicherst, bleibt jedes Gerät bei der Adresse, mit der es installiert wurde.</text> }</p></div>
+            <div class="head-actions">@if (!a.Saved && shown.Length > 0 && !Model.Demo) { <button type="submit" class="button secondary small" data-need="@Permissions.SettingsAddress" data-when-saved="">So festlegen</button> }
+                <button type="submit" form="ad-check" class="button secondary small" data-need="@Permissions.SettingsAddress" data-when-saved="@(main.Length > 0 && !Model.Demo ? "" : "off")">Adressen prüfen</button>
+                @if (second.Length > 0) { <button type="submit" form="ad-swap" class="button secondary small" data-need="@Permissions.SettingsAddress" data-when-saved="">Adressen tauschen</button> }</div></header>
+        <div class="set-body">
+            <label class="limit-row"><span><strong>Hauptadresse</strong><span class="muted fine">@where</span></span>
+                <input name="main" value="@Data(shown)" maxlength="300" spellcheck="false" autocomplete="off" inputmode="url" placeholder="@Data(Model.Here)" /></label>
+            <label class="limit-row"><span><strong>Zweite Adresse</strong><span class="muted fine">Leer = keine</span></span>
+                <input name="second" value="@second" maxlength="300" spellcheck="false" autocomplete="off" inputmode="url" placeholder="https://rmm2.example.de" /></label>
+            <label class="ui-switch"><span><strong>Trotzdem speichern</strong><span class="explain">Beim Speichern ruft sich Bastion unter der Adresse selbst auf. Manche Router lassen das nicht zu, obwohl die Adresse von außen geht. Dann schalte das hier für das eine Mal ein. Antwortet dort etwas anderes als dieses Bastion, speichert es auch damit nicht.</span></span>
+                <span class="asg-switch"><input type="checkbox" role="switch" name="anyway" value="true" /><span class="asg-switch-track"></span></span></label>
+        </div>
+    </section>
+</form>
+
+@if (a.Saved)
+{
+    <section class="card set-list" id="ad-devices">
+        <header><div><h2>Geräte</h2><p class="ad-count"><span class="badge ok">Hauptadresse: @Model.OnMain von @Model.Devices</span> @if (second.Length > 0) { <span class="badge @(Model.OnSecond > 0 ? "warn" : "")">Zweite Adresse: @Model.OnSecond</span> } @if (otherWay > 0) { <span class="badge">Andere oder noch keine: @otherWay</span> }</p></div></header>
+        @if (Model.Rows.Count == 0) { <p class="empty">Alle Geräte benutzen die Hauptadresse.</p> }
+        else
+        {
+            <p class="muted fine">Eingeschaltete Geräte ziehen in wenigen Minuten um, die anderen nach dem Einschalten. Schalte die alte Adresse erst ab, wenn diese Liste leer ist.</p>
+            <div class="table-scroll"><table class="devices dev-table" data-cols="address-devices">
+                <thead><tr><th>Gerät</th><th>Kunde</th><th>Standort</th><th>Zuletzt über</th><th>Agent</th><th>Zuletzt gesehen</th></tr></thead>
+                <tbody>@foreach (var r in Model.Rows)
+                {
+                    <tr data-fresh-key="@r.Id"><td><a href="/devices/@r.Id">@Data(r.Name)</a></td><td>@Data(r.Customer)</td><td>@Data(r.Site)</td><td>@if (r.Via is null) { <span class="muted">Noch nicht bekannt</span> } else { @Data(r.Via) }</td>
+                        <td>@Data(r.Agent) @if (r.Old) { <span class="badge warn" title="Kennt nur eine Adresse. Aktualisiere zuerst den Agent.">zu alt</span> }</td>
+                        <td data-value="@(r.Seen?.ToUnixTimeSeconds() ?? 0)">@(r.Seen is { } seen ? seen.ToLocalTime().ToString("dd.MM.yyyy HH:mm") : "–")</td></tr>
+                }</tbody></table></div>
+            @if (Model.Rows.Count == Bastion.Server.Pages.Settings.AddressModel.MostRows) { <p class="muted fine">Gezeigt werden die ersten @Model.Rows.Count Geräte.</p> }
+        }
+    </section>
+}
+
+<section class="card set-sec">
+    <header><div><h2>Das machst du selbst</h2><p>Darum kann sich Bastion bei einer neuen Adresse nicht kümmern.</p></div></header>
+    <div class="set-body prose"><ul>
+        <li><strong>DNS, Zertifikat und Reverse Proxy</strong>: Beide Adressen müssen auf dieses Bastion zeigen und ein gültiges Zertifikat haben. Agents mit festem Fingerabdruck wechseln nur, wenn an der neuen Adresse dasselbe Zertifikat steht.</li>
+        <li><strong>Passkeys</strong>: Sie gelten je Domain. Unter einer Adresse mit anderer Domain meldet sich jeder einmal mit Kennwort an und legt einen neuen an.</li>
+        <li><strong>Single Sign-on</strong>: Trage bei deinem Anbieter die Rückadressen für beide Adressen ein.</li>
+        <li><strong>KI-Programme und API</strong>: Verbindungen über MCP und eigene Skripte rufen die Adresse auf, die du dort eingetragen hast.</li>
+        <li><strong>Bastion Connect</strong>: Es lernt die neue Adresse beim ersten Link von dort, solange auch die alte noch antwortet. Danach installierst du es neu.</li>
+    </ul></div>
+</section>

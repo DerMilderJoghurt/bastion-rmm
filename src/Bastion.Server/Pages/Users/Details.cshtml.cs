@@ -8,9 +8,11 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Pages.Users;
 
 [RequirePermission(Permissions.UsersView, global: true)]
-public sealed class DetailsModel(BastionDbContext db, UserService users, UserAdmin admin, UserAccess access, AuditLog audit, LoginSessions sessions, TwoFactorSettings twoFactor, TimeProvider time) : PageModel
+public sealed class DetailsModel(BastionDbContext db, UserService users, UserAdmin admin, UserAccess access, AuditLog audit, LoginSessions sessions, TwoFactorSettings twoFactor, SignIn.ProviderStore providers, TimeProvider time) : PageModel
 {
     public UserEntity User2 { get; private set; } = new();
+    /// <summary>Konten bei Anbietern für Single Sign-on (ab 0.113.0).</summary>
+    public IReadOnlyList<(LoginLinkEntity Link, string Provider)> Links { get; private set; } = [];
     public IReadOnlyList<RoleEntity> AllRoles { get; private set; } = [];
     public PermissionEditorView Editor { get; private set; } = new();
     public IReadOnlyList<(string Label, string Scope)> Effective { get; private set; } = [];
@@ -162,6 +164,7 @@ public sealed class DetailsModel(BastionDbContext db, UserService users, UserAdm
         CanEdit = await admin.StrongerAsync(user, ct) is null;
         IsSelf = user.Id == access.UserId;
         Locked = user.LockedUntilUtc > time.GetUtcNow();
+        Links = (await db.LoginLinks.AsNoTracking().Where(l => l.UserId == id).OrderBy(l => l.CreatedUtc).ToListAsync(ct)).Select(l => (l, providers.Find(l.ProviderId)?.Name ?? "")).ToList();
         AllRoles = await db.Roles.AsNoTracking().OrderByDescending(r => r.IsSystem).ThenBy(r => r.Name).ToListAsync(ct);
         Editor = await GrantEditor.LoadAsync(db, id, null, scope, May(Permissions.UsersManageRoles), ct);
 

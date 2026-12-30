@@ -48,7 +48,19 @@ public sealed record ConnectRoute(string Remote, string Local);
 /// <summary>Auftrag an das Programm, erste Nachricht über den WebSocket.</summary>
 /// <param name="Zone">Eigene Namen der Geräte im VPN, siehe <see cref="ConnectNames"/>.</param>
 public sealed record ConnectConfig(string Mode, string Device, string DeviceId, int Port, string? User,
-    string? Zone = null, IReadOnlyDictionary<string, IReadOnlyList<string>>? Names = null, bool NamesOff = false);
+    string? Zone = null, IReadOnlyDictionary<string, IReadOnlyList<string>>? Names = null, bool NamesOff = false, string? Domain = null, string? Password = null)
+{
+    /// <summary>Das Kennwort darf in keinem Log auftauchen.</summary>
+    public override string ToString() => $"{Mode} {Device}";
+}
+
+/// <summary>Gespeicherter Zugang für Remotedesktop. Steht nur im Speicher und geht erst an das Programm, wenn es das Ticket einlöst (ab 0.113.0).</summary>
+public sealed record ConnectLogin(string User, string Domain, string Password)
+{
+    /// <summary>Ab dieser Version kann Bastion Connect damit etwas anfangen.</summary>
+    internal static readonly Version MinVersion = new(1, 24, 0);
+    public override string ToString() => "***";
+}
 
 /// <param name="Remember">Danach geht es ohne Link. Unter Linux und macOS nicht: Dort erreicht der Agent die Sitzung des Benutzers nur über den Link.</param>
 public sealed record ConnectComputer(Guid Id, string Name, bool Allowed, bool Remember = true);
@@ -70,6 +82,12 @@ public sealed partial class ConnectSession
     public string? Host { get; init; }
     /// <summary>Was der Agent zulassen soll, wenn weitere Netze im Spiel sind (ab 0.80.0), siehe <see cref="ExtraNets.Scope"/>. null = wie bisher.</summary>
     public string? Scope { get; init; }
+    /// <summary>Womit sich das Programm auf dem PC anmeldet, null = der Benutzer gibt es selbst ein.</summary>
+    internal ConnectLogin? Login { get; init; }
+    /// <summary>Für das Protokoll, zum Beispiel der Name des Zugangs.</summary>
+    internal string? Details { get; init; }
+    /// <summary>Was auf der Webseite neben „Verbunden“ stehen soll.</summary>
+    public string? Note => Login is not null && ClientVersion is { } old && old < ConnectLogin.MinVersion ? $"Bastion Connect {old} auf diesem Computer kann das gespeicherte Kennwort noch nicht übernehmen, das geht ab Version {ConnectLogin.MinVersion}." : State == "connected" ? Message : null;
     public string Permission => Host is null ? ConnectModes.Permission(Mode) : Permissions.VpnNetworkTunnel;
     /// <summary>Wohin die Verbindung geht, für Programm und Webseite.</summary>
     public string Target => Host ?? DeviceName;
@@ -192,13 +210,13 @@ public sealed class ConnectStore(TimeProvider time)
     public static readonly TimeSpan TicketLifetime = TimeSpan.FromMinutes(2), MaxLifetime = TimeSpan.FromHours(12), KeepFinished = TimeSpan.FromMinutes(5);
     private readonly ConcurrentDictionary<Guid, ConnectSession> _sessions = new();
 
-    public ConnectSession Create(string mode, int port, string? sshUser, Guid agentId, Guid? customerId, string deviceName, Guid userId, string userName, string? host = null, string? scope = null)
+    public ConnectSession Create(string mode, int port, string? sshUser, Guid agentId, Guid? customerId, string deviceName, Guid userId, string userName, string? host = null, string? scope = null, ConnectLogin? login = null, string? details = null)
     {
         Cleanup();
         var session = new ConnectSession
         {
             Id = Guid.NewGuid(), Ticket = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)), Mode = mode, Port = port, SshUser = sshUser,
-            AgentId = agentId, CustomerId = customerId, DeviceName = deviceName, UserId = userId, UserName = userName, CreatedUtc = time.GetUtcNow(), Host = host, Scope = scope,
+            AgentId = agentId, CustomerId = customerId, DeviceName = deviceName, UserId = userId, UserName = userName, CreatedUtc = time.GetUtcNow(), Host = host, Scope = scope, Login = login, Details = details,
         };
         _sessions[session.Id] = session;
         return session;

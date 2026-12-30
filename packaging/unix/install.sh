@@ -100,8 +100,19 @@ value() { sed -n "s/.*\"$2\": *\"\([^\"]*\)\".*/\1/p" "$1" 2>/dev/null | head -n
 address() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -e 's:/*$::' -e 's/^\(https:.*\):443$/\1/'; }
 hex() { printf '%s' "$1" | tr '[:lower:]' '[:upper:]' | tr -cd '0-9A-F'; }
 
+# Alle Adressen des Servers, die der Agent kennt, eine je Zeile
+addresses() {
+    value "$data/state.json" ServerUrl
+    tr -d '\r\n' < "$data/state.json" 2>/dev/null | sed -n 's/.*"Addresses": *\[\([^]]*\)\].*/\1/p' | tr ',' '\n' | tr -d ' "'
+    echo
+}
+
 # Angemeldet am selben Server? Vor der Anmeldung gibt es die Datei nicht.
-same_server() { [ -s "$data/state.json" ] && [ "$(address "$(value "$data/state.json" ServerUrl)")" = "$(address "$server")" ]; }
+same_server() {
+    [ -s "$data/state.json" ] || return 1
+    for known in $(addresses); do [ "$(address "$known")" = "$(address "$server")" ] && return 0; done
+    return 1
+}
 same_certificate() { [ "$(hex "$(value "$data/config.json" ServerCertificateThumbprint)")" = "$(hex "$thumbprint")" ]; }
 
 # forgotten: Der Kunde oder Standort des alten Agents wurde gelöscht. Mit seinen Zugangsdaten würde er sich gleich wieder deinstallieren.

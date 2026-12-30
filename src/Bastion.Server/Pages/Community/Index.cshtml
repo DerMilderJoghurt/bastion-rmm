@@ -30,7 +30,8 @@
     </nav>
     @if (Model.Tab == "find")
     {
-        <p class="notice warn-box"><strong>Diese Einträge hat niemand geprüft.</strong> Jeder mit einem GitHub-Konto kann hier etwas teilen. Sieh dir den ganzen Inhalt an, bevor du ihn übernimmst.</p>
+        <p class="notice warn-box"><strong>Geprüft ist nur, was das Zeichen „Geprüft“ trägt.</strong> Jeder mit einem GitHub-Konto kann hier etwas teilen. Sieh dir den ganzen Inhalt an, bevor du ihn übernimmst.</p>
+        <div class="notice info-box cm-notice" data-cm-notice hidden></div>
     }
     <section class="card dev-filters">
         <div class="dev-row">
@@ -58,7 +59,7 @@
             case "find": <th>Name</th><th>Art</th><th>Kategorie</th><th>Stand</th><th>Hersteller</th><th>System</th><th>Tags</th><th>Von</th><th data-sort="liked">Bewertung</th><th data-sort="version">Fassung</th><th data-sort="changed">Geändert</th><th data-filter="off"></th> break;
             case "mine": <th class="sel"></th><th>Name</th><th>Art</th><th>Stand</th><th>Quelle</th><th data-sort="version">Fassung</th><th data-sort="at">Übernommen</th><th data-filter="off"></th> break;
             case "shared": <th class="sel"></th><th>Name</th><th>Art</th><th>Stand</th><th>GitHub-Konto</th><th data-sort="version">Fassung</th><th data-sort="liked">Bewertung</th><th data-sort="at">Geteilt</th><th data-filter="off"></th> break;
-            default: <th>Titel</th><th>Art</th><th>Stand</th><th data-sort="liked">Daumen hoch</th><th>Von</th><th data-sort="created">Erstellt</th><th data-filter="off"></th> break;
+            default: <th>Titel</th><th>Art</th><th>Stand</th><th data-sort="answers">Antworten</th><th data-sort="liked">Daumen hoch</th><th>Von</th><th data-sort="created">Erstellt</th><th data-filter="off"></th> break;
         }
         </tr></thead><tbody></tbody></table></div></section>
     <p class="cm-foot muted fine" data-cm-account></p>

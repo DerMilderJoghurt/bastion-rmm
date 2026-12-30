@@ -57,9 +57,10 @@
 <div data-panel="kanaele" hidden="@tabs.Closed("kanaele")">
 <form method="post" asp-page-handler="Test" id="probe" data-no-draft hidden></form>
 <form method="post" class="set-form" action="/settings/notifications" data-draft="benachrichtigungen" autocomplete="off">
+    @Html.AntiForgeryToken()
     <section class="card set-sec">
         <header><div><h2>E-Mail (SMTP)</h2><p>Über deinen Mailserver. @State("E-Mail")</p></div>
-            <div class="head-actions"><button type="submit" form="probe" name="way" value="mail" class="button secondary small" data-when-saved="@(s.Mail && !Model.Demo ? "" : "off")" data-on="mail">@Html.Raw(send)Testen</button>
+            <div class="head-actions"><button type="button" data-nt-probe="mail" class="button secondary small" data-when-saved="@(s.Mail && !Model.Demo ? "" : "off")" data-on="mail">@Html.Raw(send)Testen</button>
                 <label class="asg-switch"><input type="checkbox" role="switch" name="mail" value="true" checked="@s.Mail" aria-label="Per E-Mail senden" /><span class="asg-switch-track"></span></label></div></header>
         <div class="set-body" data-on="mail" hidden="@(!s.Mail)">
             <div class="limit-row"><span><strong>Server</strong><span class="muted fine">SMTP-Adresse und Port</span></span>
@@ -69,21 +70,38 @@
             <label class="limit-row"><span><strong>Benutzername</strong></span><input name="mailUser" value="@s.MailUser" maxlength="254" spellcheck="false" autocomplete="off" /></label>
             <label class="limit-row"><span><strong>Kennwort</strong><span class="muted fine">Verschlüsselt gespeichert</span></span><input type="password" name="mailPassword" maxlength="500" autocomplete="new-password" placeholder="@(s.MailPassword.Length > 0 ? Kept : "")" /></label>
             <label class="limit-row"><span><strong>Absender</strong></span><input type="email" name="mailFrom" value="@s.MailFrom" maxlength="254" autocomplete="off" placeholder="bastion@example.de" /></label>
+            <label class="limit-row"><span><strong>Absendername</strong><span class="muted fine">Steht im Postfach neben der Adresse. Leer = nur die Adresse</span></span><input name="mailName" value="@s.MailName" maxlength="100" autocomplete="off" placeholder="IT-Support" /></label>
             <label class="limit-row"><span><strong>Empfänger ab Werk</strong><span class="muted fine">Mehrere mit Komma. Jede Regel kann eigene haben</span></span><input name="mailTo" value="@s.MailTo" maxlength="2000" autocomplete="off" placeholder="technik@example.de" /></label>
         </div>
     </section>
     <section class="card set-sec">
         <header><div><h2>Microsoft 365</h2><p>Über Microsoft Graph, ohne SMTP und ohne Kennwort eines Postfachs. @State("Microsoft 365")</p></div>
-            <div class="head-actions"><button type="submit" form="probe" name="way" value="graph" class="button secondary small" data-when-saved="@(s.Graph && !Model.Demo ? "" : "off")" data-on="graph">@Html.Raw(send)Testen</button>
+            <div class="head-actions"><button type="button" data-nt-probe="graph" class="button secondary small" data-when-saved="@(s.Graph && !Model.Demo ? "" : "off")" data-on="graph">@Html.Raw(send)Testen</button>
                 <label class="asg-switch"><input type="checkbox" role="switch" name="graph" value="true" checked="@s.Graph" aria-label="Über Microsoft 365 senden" /><span class="asg-switch-track"></span></label></div></header>
         <div class="set-body" data-on="graph" hidden="@(!s.Graph)">
+            <div class="limit-row"><span><strong>@(s.GraphObject.Length > 0 ? "Verbunden" : "Mit Anmeldung verbinden")</strong><span class="muted fine">@(s.GraphObject.Length > 0 ? s.GraphUntil is { } end ? $"Bastion hat die App selbst angelegt. Das Zertifikat gilt bis {end:dd.MM.yyyy}, 30 Tage vorher erinnert Bastion." : "Bastion hat die App selbst angelegt." : "Ein Administrator meldet sich bei Microsoft an, den Rest richtet Bastion ein.")</span></span>
+                <button type="button" class="button @(s.GraphObject.Length > 0 ? "secondary" : null)" data-nt-connect data-keep="@(s.GraphObject.Length > 0 ? "1" : "")" disabled="@Model.Demo">@(s.GraphObject.Length > 0 ? "Neu verbinden" : "Mit Microsoft 365 verbinden")</button></div>
             <label class="limit-row"><span><strong>Verzeichnis-ID (Mandant)</strong></span><input name="graphTenant" value="@s.GraphTenant" maxlength="253" spellcheck="false" autocomplete="off" placeholder="00000000-0000-0000-0000-000000000000" /></label>
             <label class="limit-row"><span><strong>Anwendungs-ID</strong></span><input name="graphApp" value="@s.GraphApp" maxlength="60" spellcheck="false" autocomplete="off" placeholder="00000000-0000-0000-0000-000000000000" /></label>
-            <label class="limit-row"><span><strong>Geheimer Clientschlüssel</strong><span class="muted fine">Verschlüsselt gespeichert</span></span><input type="password" name="graphSecret" maxlength="500" autocomplete="new-password" spellcheck="false" placeholder="@(s.GraphSecret.Length > 0 ? Kept : "")" /></label>
+            <label class="limit-row"><span><strong>Geheimer Clientschlüssel</strong><span class="muted fine">@(s.GraphObject.Length > 0 ? "Nicht nötig, die App meldet sich mit dem Zertifikat an" : "Verschlüsselt gespeichert")</span></span><input type="password" name="graphSecret" maxlength="500" autocomplete="new-password" spellcheck="false" placeholder="@(s.GraphSecret.Length > 0 ? Kept : "")" /></label>
             <label class="limit-row"><span><strong>Läuft ab am</strong><span class="muted fine">Bastion erinnert 30 Tage vorher</span></span><input type="date" name="graphUntil" value="@(s.GraphUntil?.ToString("yyyy-MM-dd"))" /></label>
-            <label class="limit-row"><span><strong>Absender-Postfach</strong></span><input type="email" name="graphFrom" value="@s.GraphFrom" maxlength="254" autocomplete="off" placeholder="technik@example.de" /></label>
+            <label class="limit-row"><span><strong>Absender-Postfach</strong><span class="muted fine">Auch ein freigegebenes Postfach geht. Es braucht weder einen Benutzer noch ein Kennwort</span></span><input type="email" name="graphFrom" value="@s.GraphFrom" maxlength="254" autocomplete="off" placeholder="technik@example.de" /></label>
+            <label class="limit-row"><span><strong>Absendername</strong><span class="muted fine">Exchange Online zeigt meist trotzdem den Anzeigenamen des Postfachs. Den änderst du im Microsoft 365 Admin Center</span></span><input name="graphName" value="@s.GraphName" maxlength="100" autocomplete="off" placeholder="IT-Support" /></label>
             <label class="limit-row"><span><strong>Empfänger ab Werk</strong><span class="muted fine">Mehrere mit Komma. Jede Regel kann eigene haben</span></span><input name="graphTo" value="@s.GraphTo" maxlength="2000" autocomplete="off" placeholder="technik@example.de" /></label>
-            <details class="nt-steps"><summary>Die App in Entra ID braucht die Anwendungsberechtigung Mail.Send mit Zustimmung eines Administrators. <span class="link-button">Schritt für Schritt</span></summary>
+            @if (Guid.TryParse(s.GraphApp, out _) && s.GraphFrom.Length > 0)
+            {
+                <details class="nt-steps"><summary>Die App darf sonst aus jedem Postfach senden. <span class="link-button">Auf dieses Postfach beschränken</span></summary>
+                    <p class="muted">Freiwillig. Bastion ändert dabei selbst nichts, du führst es in PowerShell als Exchange-Administrator aus:</p>
+                    <pre class="nt-text" data-nt-limit translate="no">@Data(GraphConnect.Limit(s.GraphApp, s.GraphObject, s.GraphFrom))</pre>
+                    <button type="button" class="button secondary small" data-nt-copy>Kopieren</button>
+                    <ol>
+                        @if (s.GraphObject.Length == 0) { <li>Die Objekt-ID steht im Entra Admin Center unter „Unternehmensanwendungen“ bei der App, nicht unter „App-Registrierungen“.</li> }
+                        <li>Der letzte Befehl prüft es: Bei „Application Mail.Send“ muss unter „InScope“ „True“ stehen.</li>
+                        <li>Erst danach im Entra Admin Center unter „Unternehmensanwendungen“ bei der App, „Berechtigungen“, die Zustimmung für „Mail.Send“ widerrufen. Solange sie besteht, gilt die Beschränkung nicht.</li>
+                        <li>Bis Microsoft alles übernommen hat, vergehen bis zu 2 Stunden. Schick danach eine Testmail.</li>
+                    </ol></details>
+            }
+            <details class="nt-steps"><summary>Von Hand: Die App in Entra ID braucht die Anwendungsberechtigung Mail.Send mit Zustimmung eines Administrators. <span class="link-button">Schritt für Schritt</span></summary>
                 <ol>
                     <li>Im Entra Admin Center unter „App-Registrierungen“ eine neue Registrierung anlegen, nur für dieses Verzeichnis und ohne Umleitungs-URI.</li>
                     <li>Aus der Übersicht die Verzeichnis-ID und die Anwendungs-ID hier eintragen.</li>
@@ -93,6 +111,22 @@
                 </ol></details>
         </div>
     </section>
+    @if (s.Mail || s.Graph)
+    {
+        <section class="card set-sec" data-nt-texts>
+            <header><div><h2>Text der E-Mails</h2><p>Gilt für E-Mail (SMTP) und Microsoft 365. Ein eigener Text in einer Regel geht vor, Sammelnachrichten behalten den Standardtext.</p></div>
+                <div class="head-actions"><button type="button" class="button secondary small" data-nt-standard>Zurücksetzen</button></div></header>
+            <div class="set-body">
+                <p class="nt-tokens" data-nt-tokens>@foreach (var token in NotifyText.Tokens) { <button type="button" class="chip" data-token="{@token}" translate="no">@Data($"{{{token}}}")</button> }</p>
+                <label class="field"><span>Betreff einer Meldung</span><input name="textSubject" maxlength="250" value="@Data(s.TextSubject.Length > 0 ? s.TextSubject : NotifyText.Say(NotifyText.MailSubject))" data-standard="@Data(NotifyText.Say(NotifyText.MailSubject))" autocomplete="off" /></label>
+                <label class="field"><span>Text einer Meldung</span><textarea name="textBody" maxlength="4000" rows="7" data-standard="@Data(NotifyText.Say(NotifyText.MailBody))">@Data(s.TextBody.Length > 0 ? s.TextBody : NotifyText.Say(NotifyText.MailBody))</textarea></label>
+                <label class="field"><span>Betreff der Entwarnung</span><input name="endSubject" maxlength="250" value="@Data(s.EndSubject.Length > 0 ? s.EndSubject : NotifyText.Say(NotifyText.MailSubject))" data-standard="@Data(NotifyText.Say(NotifyText.MailSubject))" autocomplete="off" /></label>
+                <label class="field"><span>Text der Entwarnung</span><textarea name="endBody" maxlength="4000" rows="7" data-standard="@Data(NotifyText.Say(NotifyText.EndBody))">@Data(s.EndBody.Length > 0 ? s.EndBody : NotifyText.Say(NotifyText.EndBody))</textarea></label>
+                <p class="muted fine">Ist ein Baustein leer, etwa der Standort, fällt er samt Zeile weg.</p>
+            </div>
+        </section>
+    }
+    else { <input type="hidden" name="textSubject" value="@Data(s.TextSubject)" /><input type="hidden" name="textBody" value="@Data(s.TextBody)" /><input type="hidden" name="endSubject" value="@Data(s.EndSubject)" /><input type="hidden" name="endBody" value="@Data(s.EndBody)" /> }
     <section class="card set-sec">
         <header><div><h2>Telegram</h2><span class="explain">Leg mit BotFather einen Bot an. Schreib ihm danach selbst eine Nachricht oder nimm ihn in eine Gruppe auf, sonst darf er dir nicht schreiben.</span><p>Über einen eigenen Bot. @State("Telegram")</p></div>
             <div class="head-actions"><button type="submit" form="probe" name="way" value="telegram" class="button secondary small" data-when-saved="@(s.Telegram && !Model.Demo ? "" : "off")" data-on="telegram">@Html.Raw(send)Testen</button>

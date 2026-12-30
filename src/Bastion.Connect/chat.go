@@ -126,8 +126,8 @@ func (p *Panel) answerNotice() {
 	p.host.post(func() { p.wish = "" })
 }
 
-// firstSection ist der Bereich, mit dem sich das Fenster nach dem Schließen wieder zeigt (ab 1.13.0): immer „Ihr Gerät“, egal, wo
-// der Benutzer zuletzt war. Ist der Bereich ausgeschaltet, der erste vorhandene. Eine Meldung bringt ihren eigenen Bereich mit.
+// firstSection ist der Bereich, mit dem sich das Fenster nach dem Schließen wieder zeigt (ab 1.13.0): immer „Übersicht“ oder „Ihr
+// Gerät“, egal, wo der Benutzer zuletzt war. Ist der Bereich ausgeschaltet, der erste vorhandene. Eine Meldung bringt ihren eigenen Bereich mit.
 func (p *Panel) firstSection() string {
 	if p.wish != "" {
 		return p.wish
@@ -135,7 +135,11 @@ func (p *Panel) firstSection() string {
 	if p.mode != "" { // eigenes Fenster nur mit dem Chat
 		return p.section
 	}
-	if sections := p.sections(); len(sections) > 0 && !slices.Contains(sections, "device") {
+	sections := p.sections()
+	if slices.Contains(sections, "home") {
+		return "home"
+	}
+	if len(sections) > 0 && !slices.Contains(sections, "device") {
 		return sections[0]
 	}
 	return "device"

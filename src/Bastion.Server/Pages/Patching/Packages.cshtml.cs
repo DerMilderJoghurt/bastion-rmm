@@ -47,7 +47,7 @@ public sealed partial class PackagesModel(BastionDbContext db, UserAccess userAc
     public static IReadOnlyList<(string Key, string Label)> SearchIn(PackageSource source) => source.Key switch
     {
         "apt" or "dnf" => [("all", "Überall"), ("name", "Name"), ("description", "Beschreibung"), ("origin", "Paketquelle")],
-        "brew" => [("all", "Überall"), ("name", "Name"), ("id", "Paket-ID"), ("description", "Beschreibung")],
+        "brew" or "flatpak" or "snap" => [("all", "Überall"), ("name", "Name"), ("id", "Paket-ID"), ("description", "Beschreibung")],
         _ => [("all", "Überall"), ("name", "Name"), ("id", "Paket-ID"), ("moniker", "Kurzname"), ("publisher", "Hersteller"), ("tag", "Schlagwort"), ("command", "Befehl")],
     };
 
@@ -109,11 +109,11 @@ public sealed partial class PackagesModel(BastionDbContext db, UserAccess userAc
     /// <summary>Warum dort nichts geht oder was vorher noch passiert, null = die Paketverwaltung ist da.</summary>
     private static string? NoteOf(PackageSource from, PackageDevice d, PackageStand stand)
         => stand.Unknown || from.Managers.Any(stand.Managers.Contains) ? null : from.Managers.Any(stand.Setup.Contains) ? $"{from.Label} wird dort zuerst eingerichtet"
-            : from.Key is "winget" or "brew" ? $"Dort fehlt {from.Label}"
+            : from.Key == "winget" || from.Latest ? $"Dort fehlt {from.Tool}"
             : !AgentFeatures.Supports(d.Agent, AgentFeatures.PackageSetupMinVersion) ? $"Dort fehlt {from.Label}, zum Einrichten braucht das Gerät mindestens Agent {AgentFeatures.PackageSetupMinVersion}"
             : $"Dort fehlt {from.Label}, und für das Gerät gilt keine Paketquelle";
 
-    /// <param name="source">winget, brew, apt, dnf oder die Kennung einer weiteren Paketquelle.</param>
+    /// <param name="source">winget, brew, apt, dnf, flatpak, snap oder die Kennung einer weiteren Paketquelle.</param>
     public async Task<IActionResult> OnGetDevicesAsync(string? source, CancellationToken ct)
     {
         if (Of(source) is not { } from) return Answer(false, NoSource);
@@ -123,7 +123,7 @@ public sealed partial class PackagesModel(BastionDbContext db, UserAccess userAc
         return new JsonResult(new
         {
             ok = true,
-            rows = devices.Where(d => from.Key is not ("apt" or "dnf") || stands[d.Id].Unknown || stands[d.Id].Managers.Contains(from.Key)).Select(d => new DeviceRow(d.Id, d.Name, d.Type, d.Os, d.Customer is null ? null : d.CustomerName, d.Customer, tracker.IsConnected(d.Id), d.LastSeen is { } seen ? Ms(seen) : null,
+            rows = devices.Where(d => from.Platform != "linux" || stands[d.Id].Unknown || stands[d.Id].Managers.Contains(from.Key)).Select(d => new DeviceRow(d.Id, d.Name, d.Type, d.Os, d.Customer is null ? null : d.CustomerName, d.Customer, tracker.IsConnected(d.Id), d.LastSeen is { } seen ? Ms(seen) : null,
                 access.Has(Permissions.SoftwareInstallNew, d.Customer), stands[d.Id].Unknown && !from.Own ? null : from.Managers.Any(stands[d.Id].Managers.Contains), from.Managers.Any(stands[d.Id].Setup.Contains), NoteOf(from, d, stands[d.Id]))),
         });
     }
@@ -134,7 +134,7 @@ public sealed partial class PackagesModel(BastionDbContext db, UserAccess userAc
     /// <param name="Updates">Auf so vielen davon gibt es ein Update.</param>
     /// <param name="Excepted">Eine Ausnahme gilt überall.</param>
     public sealed record CatalogRow([property: AsIs] string Id, [property: AsIs] string Package, [property: AsIs] string Name, [property: AsIs] string Publisher, [property: AsIs] string Description, [property: AsIs] IReadOnlyList<string> Versions, [property: AsIs] IReadOnlyList<string> Systems, [property: AsIs] string Origin,
-        int Installed, int Updates, bool Excepted, [property: AsIs] IReadOnlyList<string> Configs);
+        int Installed, int Updates, bool Excepted, [property: AsIs] IReadOnlyList<string> Configs, bool Classic);
 
     /// <summary>Filter des Katalogs. Je Feld ein Wert pro Zeile, ein Ausrufezeichen davor schließt ihn aus.</summary>
     /// <param name="Q">Jedes Wort muss vorkommen, Groß- und Kleinschreibung sind egal.</param>
@@ -188,7 +188,7 @@ public sealed partial class PackagesModel(BastionDbContext db, UserAccess userAc
     private async Task<List<InstalledPackage>> ByHandAsync(PackageSource from, List<PackageStand> stands, CancellationToken ct)
     {
         // Unter Linux kommt alles aus derselben Paketverwaltung.
-        if (from.Key is "apt" or "dnf") return [];
+        if (from.FromDevices) return [];
         var foreign = stands.ConvertAll(s => s.Foreign().SelectMany(x => x.Names).ToHashSet());
         var names = foreign.SelectMany(n => n).Distinct().ToList();
         if (names.Count == 0) return [];
@@ -205,8 +205,8 @@ public sealed partial class PackagesModel(BastionDbContext db, UserAccess userAc
         query = query with { Sort = sort?.TrimStart('-'), Down = sort?.StartsWith('-') == true, Skip = (Math.Clamp(page ?? 1, 1, 1_000_000) - 1) * take, Take = take };
         var state = await StateAsync(from, ct);
         string? problem = null;
-        // Quellen aus Erweiterungen haben keinen eigenen Katalog, und ohne Internet am Server ist der von WinGet leer: Dann sucht ein Gerät.
-        if (state.Count == 0 && (from.Windows || from.Key == "brew") && query.Skip == 0 && !string.IsNullOrWhiteSpace(q) && query.Only is null) problem = await catalog.AskDeviceAsync(db, from, q, chosen, ct);
+        // Flathub, Snap und Quellen aus Erweiterungen haben keinen eigenen Katalog, und ohne Internet am Server ist der von WinGet leer: Dann sucht ein Gerät.
+        if (state.Count == 0 && !from.FromDevices && query.Skip == 0 && !string.IsNullOrWhiteSpace(q) && query.Only is null) problem = await catalog.AskDeviceAsync(db, from, q, chosen, ct);
         var (list, total) = await PackageCatalog.SearchAsync(db, from, query, ct);
         return new JsonResult(new
         {
@@ -215,7 +215,7 @@ public sealed partial class PackagesModel(BastionDbContext db, UserAccess userAc
             {
                 var id = $"{p.Manager}:{p.PackageId}";
                 var there = here[id].ToList();
-                return new CatalogRow(id, p.PackageId, p.Name, p.Publisher, p.Description, p.Versions, p.Systems, p.Origin, there.Count, there.Count(x => x.Available is not null), everywhere.Contains(id), [.. used[id].Distinct()]);
+                return new CatalogRow(id, p.PackageId, p.Name, p.Publisher, p.Description, p.Versions, p.Systems, p.Origin, there.Count, there.Count(x => x.Available is not null), everywhere.Contains(id), [.. used[id].Distinct()], p is { Manager: "snap", Moniker: "classic" });
             }),
         });
     }
@@ -303,11 +303,12 @@ public sealed partial class PackagesModel(BastionDbContext db, UserAccess userAc
     /// <param name="parameters">Weitere Parameter für das Installationsprogramm. Sie brauchen zusätzlich das Recht für die Remote-Shell.</param>
     public async Task<IActionResult> OnPostInstallAsync(string? package, string? name, string? devices, string? version, string? runAs, string? parameters, CancellationToken ct)
     {
+        if (SoftwareSets.Of(package) is { } set) return await InstallSetAsync(set, devices, ct);
         if (!PackageRules.ValidId(package) || PackageRules.SourceOf(extensions, package) is not { } from) return Answer(false, "Dieses Paket gibt es nicht.");
         var wanted = PackageRules.Clean(new(package!, name ?? "", version, parameters));
         if (wanted.Name.Length > 300) return Answer(false, "Der Name eines Pakets ist zu lang.");
         if (wanted.Version is not null && !PackageRules.ValidVersion(wanted.Version)) return Answer(false, "Diese Version gibt es nicht.");
-        if (wanted.Version is not null && from.Key == "brew") return Answer(false, "Homebrew kennt nur die neueste Version.");
+        if (wanted.Version is not null && from.Latest) return Answer(false, PackageRules.OnlyLatest(from));
         if (PackageRules.ParameterProblem(wanted.Parameters, from) is { } problem) return Answer(false, problem);
         runAs ??= PackageRules.System;
         if (runAs is not (PackageRules.System or PackageRules.User) || runAs == PackageRules.User && !from.AsUser) return Answer(false, "Dieses Konto gibt es hier nicht.");
@@ -339,6 +340,32 @@ public sealed partial class PackagesModel(BastionDbContext db, UserAccess userAc
         if (blocked.Count > 0) said.Add(blocked.Count == 1 ? "1 Gerät bleibt wegen einer Ausnahme außen vor." : $"{blocked.Count} Geräte bleiben wegen einer Ausnahme außen vor.");
         if (unfit.Count > 0) said.Add($"{(unfit.Count == 1 ? "1 Gerät bleibt" : $"{unfit.Count} Geräte bleiben")} außen vor: {PackageRules.Label(PackageRules.Skips, unfit[0])}.");
         return new JsonResult(new { ok = jobs.Count > 0, message = string.Join(" ", said.Select(s => Texts.Say(s))) });
+    }
+
+    /// <summary>Ein Softwarepaket: Jedes Gerät bekommt daraus, was es für sein System gibt und was dort noch fehlt.</summary>
+    private async Task<IActionResult> InstallSetAsync(Guid id, string? devices, CancellationToken ct)
+    {
+        if (packages.Book.Sets.FirstOrDefault(s => s.Id == id) is not { } set) return Answer(false, "Dieses Softwarepaket gibt es nicht mehr.");
+        var ids = Split(devices).Select(d => Guid.TryParse(d, out var g) ? g : default).Where(d => d != default).ToList();
+        if (ids.Count == 0) return Answer(false, "Bitte mindestens ein Gerät auswählen.");
+        if (ids.Count > PackageRules.MaxDevices) return Answer(false, $"Auf einmal gehen höchstens {PackageRules.MaxDevices} Geräte.");
+        var access = await userAccess.GetAsync(ct);
+        var all = await packages.DevicesAsync(db, UserAccess.FilterDevices(db.Agents.Where(a => ids.Contains(a.Id)), access, Permissions.UpdatesView), ct);
+        if (all.Count == 0) return Answer(false, "Diese Geräte gibt es nicht mehr.");
+        if (all.Exists(d => !access.Has(Permissions.SoftwareInstallNew, d.Customer))) return Denied(Permissions.SoftwareInstallNew);
+        var stands = await packages.StandsAsync(db, [.. all.Select(d => d.Id)], ct);
+        var (queued, reached) = (0, 0);
+        foreach (var d in all)
+        {
+            var (stand, excepted, before) = (stands[d.Id], packages.Book.Excepted(d), queued);
+            foreach (var (wanted, source) in packages.Unfold(new(SoftwareSets.IdOf(id), set.Name), d.Platform, stand) ?? [])
+                if (!excepted.Contains(wanted.Id) && stand.Find(wanted) is null && stand.Elsewhere(wanted) is null && !(source.Own && stand.Own.Problem(wanted) is not null))
+                    queued += (await packages.QueueAsync(db, [d.Id], wanted, PackageRules.Install, source.Key, PackageRules.System, By, ct)).Jobs.Count;
+            if (queued > before) reached++;
+        }
+        await audit.WriteAsync("package.install", set.Name, $"Softwarepaket, {(queued == 1 ? "1 Programm" : $"{queued} Programme")} auf {(reached == 1 ? "1 Gerät" : $"{reached} Geräten")}", ct);
+        _ = Task.Run(() => packages.RunAsync(CancellationToken.None), CancellationToken.None);
+        return Answer(true, queued == 0 ? "Schon installiert, nichts zu tun." : $"{(queued == 1 ? "1 Programm" : $"{queued} Programme")} auf {(reached == 1 ? "1 Gerät" : $"{reached} Geräten")} eingereiht.");
     }
 
     // ---------- History ----------

@@ -116,6 +116,9 @@ public static class PermissionCatalog
             [
                 new(RemoteView, View, "Bildschirm ansehen", "remote.view", [DevicesView]),
                 new(RemoteControl, Use, "Gerät steuern", "remote.control", [RemoteView, DevicesView]) { Danger = true },
+                new(RemoteInputLock, Use, "Maus und Tastatur am Gerät sperren", "", [RemoteControl, RemoteView, DevicesView]) { Danger = true },
+                new(RemoteScreenshot, Use, "Bildschirmfotos machen", "", [RemoteView, DevicesView]),
+                new(RemoteRecord, Use, "Bildschirm aufnehmen", "", [RemoteView, DevicesView]) { Danger = true },
                 new(RemoteBackground, Use, "Hintergrundmodus", "remote.background", [DevicesView]) { Danger = true },
             ]),
             new("RustDesk",
@@ -148,6 +151,13 @@ public static class PermissionCatalog
                 new(VpnNetworkScan, Use, "Netzwerkscan", "vpn.network", [DevicesView]),
                 new(VpnOwnChoose, Use, "Eigenen Computer aus der Geräteliste wählen", "", [DevicesView]),
                 new(NetworksEdit, Change, "Weitere Netze eintragen", "networks.edit", [DevicesView]),
+            ]),
+            new("Gespeicherte Zugänge für SSH und RDP",
+            [
+                new(CredentialsView, View, "Zugänge ansehen, ohne Kennwörter", "", [DevicesView]),
+                new(CredentialsUse, Use, "Mit gespeicherten Zugängen verbinden", "", [VpnDevicePorts, DevicesView]) { Danger = true },
+                new(CredentialsEdit, Change, "Zugänge anlegen und ändern", "", [CredentialsView, DevicesView]) { Danger = true },
+                new(CredentialsDelete, Change, "Zugänge löschen", "", [CredentialsView, DevicesView]) { Danger = true },
             ]),
             new("Webseiten im Netz des Geräts",
             [
@@ -768,6 +778,18 @@ public static class PermissionCatalog
                 new(JobsManageSwitch, Use, "Jobs ein- und ausschalten", "jobs.manage", [JobsView, DevicesView]),
                 new(JobsManageDelete, Change, "Jobs löschen", "jobs.manage", [JobsView, DevicesView]),
                 new(JobsManageRestarts, Use, "Neustarts planen und absagen", "jobs.manage", [JobsView, DevicesView]),
+                new(JobsManageHistory, Change, "Verlauf von Jobs und Skripten löschen", "", [JobsView, DevicesView]),
+            ]),
+            new("Eingriffe",
+            [
+                new(BlocksCare, Use, "Aufräumen, reparieren, absichern", "", [DevicesView]) { Danger = true },
+                new(BlocksSettings, Change, "Einstellungen, Drucker, WLAN und Zertifikate verteilen", "", [DevicesView]) { Danger = true },
+                new(BlocksProtect, Change, "Virenscanner, Firewall, BitLocker und unerwünschte Programme", "", [DevicesView]) { Danger = true },
+                new(BlocksFiles, Use, "Dateien verteilen", "", [DevicesView]) { Danger = true },
+                new(BlocksJoin, Change, "Geräte umbenennen und in die Domäne aufnehmen", "", [DevicesView]) { Danger = true },
+                new(BlocksIsolate, Use, "Geräte isolieren", "", [DevicesView]) { Danger = true },
+                new(BaselinesView, View, "Vorgaben ansehen", "", [DevicesView]),
+                new(BaselinesEdit, Change, "Vorgaben anlegen und ändern", "", [BaselinesView, DevicesView]) { Danger = true, Global = true },
             ]),
             new("KI-Befehle",
             [
@@ -811,6 +833,7 @@ public static class PermissionCatalog
                 new(WorkflowsWeb, Change, "Workflows dürfen Webadressen aufrufen", "", [WorkflowsEdit]) { Danger = true, Global = true },
                 new(WorkflowsHook, Change, "Workflows von außen starten lassen", "", [WorkflowsEdit]) { Danger = true, Global = true },
                 new(WorkflowsButton, Change, "Workflows im Agent-Fenster anbieten", "", [WorkflowsEdit]) { Danger = true, Global = true },
+                new(WorkflowsMail, Change, "Workflows durch E-Mails starten lassen", "", [WorkflowsEdit]) { Danger = true, Global = true },
             ]),
         ]),
         new("Kunden & Standorte", "M4 20V8l6-4 6 4v12M16 11h4v9M4 20h16M8 10h4M8 14h4",
@@ -856,6 +879,11 @@ public static class PermissionCatalog
                 new(ChatWriteFiles, Use, "Dateien senden", "chat.write", [ChatView, DevicesView]),
                 new(ChatDelete, Change, "Chats löschen", "", [ChatView, DevicesView]) { Danger = true },
             ]),
+            new("KI-Chat",
+            [
+                new(AiChat, Use, "Mit der KI chatten (sie darf nur, was der Benutzer selbst darf)", "", []),
+                new(AiPromptsShared, Change, "Vorlagen und feste Anweisungen für alle ändern", "", [AiChat]) { Global = true },
+            ]),
             new("Nachrichten auf den Bildschirm",
             [
                 new(DevicesMessageView, View, "Gesendete Nachrichten ansehen", "devices.message", [DevicesView]),
@@ -892,6 +920,31 @@ public static class PermissionCatalog
             [
                 new(SettingsSigninView, View, "Ansehen", "settings.manage", []) { Global = true },
                 new(SettingsSignin, Change, "Ändern", "settings.manage", [SettingsSigninView]) { Danger = true, Global = true },
+            ]),
+            new("Single Sign-on",
+            [
+                new(SettingsSsoView, View, "Ansehen", "", []) { Global = true },
+                new(SettingsSso, Change, "Ändern (nur zusammen mit Vollzugriff)", "", [SettingsSsoView]) { Danger = true, Global = true },
+            ]),
+            new("Adresse des Servers",
+            [
+                new(SettingsAddressView, View, "Ansehen", "", []) { Global = true },
+                new(SettingsAddress, Change, "Adressen ändern und tauschen", "", [SettingsAddressView]) { Danger = true, Global = true },
+            ]),
+            new("Zertifikat des Servers",
+            [
+                new(SettingsCertificateView, View, "Ansehen", "", []) { Global = true },
+                new(SettingsCertificate, Change, "Hochladen, holen und umstellen", "", [SettingsCertificateView]) { Danger = true, Global = true },
+            ]),
+            new("Workflows",
+            [
+                new(SettingsWorkflowsView, View, "Ansehen", "", []) { Global = true },
+                new(SettingsWorkflows, Change, "Postfach und Freigaben über Telegram ändern", "", [SettingsWorkflowsView]) { Danger = true, Global = true },
+            ]),
+            new("KI-Chat",
+            [
+                new(SettingsAiView, View, "Ansehen", "", []) { Global = true },
+                new(SettingsAi, Change, "Anbieter und Schlüssel ändern", "", [SettingsAiView]) { Danger = true, Global = true },
             ]),
             new("Zugriff",
             [
@@ -1057,6 +1110,8 @@ public static class PermissionCatalog
                 new(AuditView, View, "Activity Feed ansehen", "audit.view", []) { Global = true },
                 new(AuditViewTimes, View, "Arbeitszeiten ansehen", "audit.view", [AuditView]) { Global = true },
                 new(AuditViewExport, Use, "Als Datei laden", "audit.view", [AuditView]) { Global = true },
+                new(AuditVerify, Use, "Auf Veränderungen prüfen", "", [AuditView]) { Global = true },
+                new(AuditAccept, Use, "Abweichungen bestätigen", "", [AuditView, AuditVerify]) { Global = true, Danger = true },
             ]),
             new("Fehler-Protokoll",
             [

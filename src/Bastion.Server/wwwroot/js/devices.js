@@ -455,6 +455,12 @@
         f.closest('dialog').close();
         await bulk(f.dataset.bulkForm, params);
     }));
+    const bulkTags = document.querySelector('[data-bulk-form="tags"]');
+    if (bulkTags) {
+        const used = JSON.parse(bulkTags.querySelector('[data-bulk-tags]').textContent);
+        window.bastionTags.suggest(bulkTags.elements.add, { several: true });
+        window.bastionTags.suggest(bulkTags.elements.remove, { several: true, list: () => used });
+    }
     // Neustart und Herunterfahren zeigen vorher, welche Geräte es trifft (ab 0.70.2).
     function power(op, chosen) {
         const d = document.getElementById('bulk-power-dialog'), form = d.querySelector('form'), restart = op === 'restart';

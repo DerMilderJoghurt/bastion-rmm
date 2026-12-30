@@ -247,9 +247,8 @@ public sealed class DetailsModel(
         Fields = await HttpContext.RequestServices.GetRequiredService<Bastion.Server.CustomFields.CustomFieldService>()
             .PanelAsync("site", site.Id, "site", access.Has(Permissions.CustomersEditFields, site.CustomerId), ct);
 
-        var known = await UserAccess.FilterCustomers(db.Customers.AsNoTracking(), access, Permissions.CustomersView).Select(c => new { c.Tags, c.InheritedTags, Sites = c.Sites.Select(s => s.Tags).ToList(), Passing = c.Sites.Select(s => s.InheritedTags).ToList() }).ToListAsync(ct);
         Tags = new($"/sites/{site.Id}?handler=Tags", site.Tags, site.InheritedTags, [.. (await TagInheritance.LoadAsync(db, "site", [site.Id], ct))[site.Id]],
-            [.. known.SelectMany(c => c.Tags.Concat(c.InheritedTags).Concat(c.Sites.Concat(c.Passing).SelectMany(t => t))).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase)], CanEdit,
+            CanEdit,
             "Vererbte Tags stehen auch an allen Geräten dieses Standorts.", "der Standort", "alle seine Geräte und Netzwerkgeräte", true);
 
         Maintenances = Maintenance.For(null, site, site.Customer, DateTimeOffset.UtcNow);

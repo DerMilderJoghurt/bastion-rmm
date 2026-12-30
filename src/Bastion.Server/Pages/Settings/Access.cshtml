@@ -62,7 +62,7 @@
             <header><div><h2>Erlaubt-Liste</h2><span class="explain"><p>Diese Adressen kommen immer herein, auch aus einem gesperrten Land, und werden nie automatisch gesperrt. Nur eine Sperre von Hand geht vor.</p>
                 <p>Bastion speichert nichts, womit du dich selbst aussperren würdest. Kommt trotzdem niemand mehr hinein, startest du den Container einmal mit <code>BASTION_ACCESS_RULES=off</code>.</p></span><p>Diese Adressen kommen immer herein, auch aus einem gesperrten Land.</p></div></header>
             <div class="limit-row tall"><span><strong>Adressen</strong><span class="muted fine">Eine Zeile je IP-Adresse, Netz oder Hostname (auch DynDNS), nach # steht ein Kommentar.</span></span>
-                <span class="set-area"><textarea name="allowList" aria-label="Erlaubt-Liste" rows="6" maxlength="40000" spellcheck="false" class="mono" placeholder="192.168.1.0/24  # Büro&#10;203.0.113.7&#10;buero.example.de" data-allow-list>@r.AllowList</textarea>
+                <span class="set-area"><textarea name="allowList" aria-label="Erlaubt-Liste" rows="6" maxlength="40000" spellcheck="false" class="mono" placeholder="192.168.1.0/24  # Büro&#10;203.0.113.7&#10;buero.example.de" data-allow-list>@Data(r.AllowList)</textarea>
                     <span class="button-row"><button type="button" class="button secondary small" data-need="@Permissions.SettingsAccess" data-add-lines="@Model.LocalText">Lokale Netze eintragen</button> <button type="button" class="button secondary small" data-need="@Permissions.SettingsAccess" data-add-lines="@Model.Ip">Meine Adresse eintragen</button></span></span></div>
             @if (Model.Hosts.Count > 0)
             {
@@ -95,7 +95,7 @@
             <section class="set-sec">
                 <header><div><h2>Reverse Proxy</h2><span class="explain">Steht Bastion hinter einem Proxy wie Caddy, nginx oder Traefik, erfährt es die Adresse des Besuchers nur von ihm. Trag hier die Adresse ein, von der aus der Proxy Bastion erreicht. Allen anderen glaubt Bastion diese Angabe nicht.</span><p>Wem Bastion glaubt, von welcher Adresse ein Besucher kommt.</p></div></header>
                 <label class="limit-row tall"><span><strong>Vertraute Adressen und Netze</strong><span class="muted fine">Eine je Zeile</span>@if (Model.Proxies.Fixed.Length > 0) { <span class="muted fine">Zusätzlich gilt <code>@Data(Model.Proxies.Fixed)</code> (<code>BASTION_TRUSTED_PROXIES</code>).</span> }</span>
-                    <textarea name="proxyList" rows="3" maxlength="4000" spellcheck="false" class="mono" placeholder="192.168.1.1">@Model.ProxyText</textarea></label>
+                    <textarea name="proxyList" rows="3" maxlength="4000" spellcheck="false" class="mono" placeholder="192.168.1.1">@Data(Model.ProxyText)</textarea></label>
             </section>
         </form>
         <section class="set-sec" id="laender" data-geo data-running="@(loading ? "1" : "")" data-missing="@(!ready && r.CountryMode != AccessRules.Off ? "1" : "")">

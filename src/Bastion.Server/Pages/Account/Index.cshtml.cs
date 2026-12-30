@@ -11,10 +11,15 @@ using QRCoder;
 namespace Bastion.Server.Pages.Account;
 
 /// <summary>Eigenes Konto: Profil, Passwort, Authenticator-App, Passkeys und Wiederherstellungscodes.</summary>
-public sealed class IndexModel(BastionDbContext db, UserService users, UserAccess access, WebAuthn webAuthn, AuditLog audit, SignOutSettings signOut, TwoFactorSettings twoFactor, LanguageStore languages, Bastion.Server.Demo.DemoMode demo, LoginSessions sessions, Bastion.Server.Branding.BrandSettings brand, AccessGuard guard, TimeProvider time) : PageModel
+public sealed class IndexModel(Bastion.Server.Workflows.WorkflowTelegram telegram, BastionDbContext db, UserService users, UserAccess access, WebAuthn webAuthn, AuditLog audit, SignOutSettings signOut, TwoFactorSettings twoFactor, LanguageStore languages, Bastion.Server.Demo.DemoMode demo, LoginSessions sessions, Bastion.Server.Branding.BrandSettings brand, AccessGuard guard, SignIn.ProviderStore providers, SignIn.SignInWays ways, TimeProvider time) : PageModel
 {
     public UserEntity Me { get; private set; } = new();
     public string? RoleName { get; private set; }
+    /// <summary>Verbundene Konten bei Anbietern und solche, die sich noch verbinden lassen (ab 0.113.0).</summary>
+    public IReadOnlyList<(LoginLinkEntity Link, string Provider)> Links { get; private set; } = [];
+    public IReadOnlyList<LoginProviderEntity> Linkable { get; private set; } = [];
+    /// <summary>Freigaben über Telegram (ab 0.113.0): null = hier nicht zu haben.</summary>
+    public (bool Linked, string Name, string? Code, string? Link)? Telegram { get; private set; }
     public string? Required { get; private set; }
     /// <summary>Die letzten Anmeldungen an diesem Konto, auch vergebliche (ab 0.89.0).</summary>
     public IReadOnlyList<LoginLog.Row> Logins { get; private set; } = [];
@@ -180,9 +185,44 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
         return RedirectToPage(null, null, "open");
     }
 
+    /// <summary>Verknüpft oder trennt das eigene Telegram für Freigaben in Workflows.</summary>
+    public async Task<IActionResult> OnPostTelegramAsync(bool on, CancellationToken ct)
+    {
+        if (!await LoadAsync(ct)) return Forbid();
+        if (Telegram is null) return RedirectToPage(new { tab = "signin" });
+        if (on)
+        {
+            var (code, link) = await telegram.CodeAsync(Me.Id, ct);
+            (TempData["TelegramCode"], TempData["TelegramLink"]) = (code, link ?? "");
+        }
+        else
+        {
+            await db.TelegramAsks.Where(a => a.UserId == Me.Id).ExecuteDeleteAsync(ct);
+            await db.TelegramLinks.Where(l => l.UserId == Me.Id).ExecuteDeleteAsync(ct);
+            await audit.WriteAsync("account.telegram", Me, "getrennt", ct);
+            Message = "Verknüpfung getrennt.";
+        }
+        return RedirectToPage(null, null, new { tab = "signin" }, "telegram");
+    }
+
+    /// <summary>Trennt ein Konto beim Anbieter. Der letzte Weg hinein bleibt.</summary>
+    public async Task<IActionResult> OnPostUnlinkAsync(Guid link, CancellationToken ct)
+    {
+        if (!await LoadAsync(ct)) return Forbid();
+        if (await db.LoginLinks.FirstOrDefaultAsync(l => l.Id == link && l.UserId == Me.Id, ct) is not { } row) return RedirectToPage(new { tab = "signin" });
+        if (!ways.Local(Me) && await db.LoginLinks.CountAsync(l => l.UserId == Me.Id, ct) == 1) return Fail("sso", "Das ist dein einziger Weg in Bastion.");
+        db.LoginLinks.Remove(row);
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("account.sso.unlink", Me, $"{providers.Find(row.ProviderId)?.Name}: {row.Name}", ct);
+        Message = "Verbindung getrennt.";
+        return RedirectToPage(new { tab = "signin" });
+    }
+
     public async Task<IActionResult> OnPostPasswordAsync(string? current, string? password, string? password2, CancellationToken ct)
     {
         if (!await LoadAsync(ct)) return Forbid();
+        // Ein Kennwort wäre hier ein Weg am Anbieter vorbei. Vergeben kann es nur, wer Benutzer verwaltet.
+        if (Me.PasswordHash.Length == 0) return Fail("password", "Dein Konto meldet sich über Single Sign-on an und hat kein Passwort.");
         var error = !users.VerifyPassword(Me, current) ? "Das aktuelle Passwort stimmt nicht."
             : password != password2 ? "Die neuen Passwörter stimmen nicht überein."
             : current == password ? "Das neue Passwort muss sich vom alten unterscheiden."
@@ -240,7 +280,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
     public async Task<IActionResult> OnPostTotpDisableAsync(string? current, CancellationToken ct)
     {
         if (!await LoadAsync(ct)) return Forbid();
-        if (!users.VerifyPassword(Me, current)) return Fail("totp", "Das Passwort stimmt nicht.");
+        if (users.Confirm(Me, current, HttpContext) is { } wrong) return Fail("totp", wrong);
         if (twoFactor.Applies(Me) && Me.Passkeys.Count == 0)
             return Fail("totp", "Für dein Konto ist 2FA Pflicht. Richte erst einen Passkey ein, dann kannst du die App entfernen.");
         Me.TotpEnabled = false;
@@ -309,7 +349,7 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
     {
         if (!await LoadAsync(ct)) return Forbid();
         if (!UserService.HasTwoFactor(Me)) return RedirectToPage();
-        if (!users.VerifyPassword(Me, current)) return Fail("recovery", "Das Passwort stimmt nicht.");
+        if (users.Confirm(Me, current, HttpContext) is { } wrong) return Fail("recovery", wrong);
         var codes = RecoveryCodes.Generate();
         Me.RecoveryCodeHashes = codes.Select(RecoveryCodes.Hash).ToArray();
         await db.SaveChangesAsync(ct);
@@ -369,7 +409,13 @@ public sealed class IndexModel(BastionDbContext db, UserService users, UserAcces
         var rights = await access.GetAsync(ct);
         SearchAreas = Search.SearchAreas.All.Where(a => a.May(rights)).ToList();
         RoleName = await db.Roles.Where(r => r.Id == me.RoleId).Select(r => r.Name).FirstOrDefaultAsync(ct);
+        var links = await db.LoginLinks.AsNoTracking().Where(l => l.UserId == me.Id).OrderBy(l => l.CreatedUtc).ToListAsync(ct);
+        Links = links.Select(l => (l, providers.Find(l.ProviderId)?.Name ?? "")).ToList();
+        Linkable = demo.Enabled ? [] : providers.Active.Where(p => links.All(l => l.ProviderId != p.Id)).ToList();
         Logins = await LoginLog.ReadAsync(db.LoginAttempts.Where(a => a.UserId == me.Id), guard, 10, ct);
+        var chat = await db.TelegramLinks.AsNoTracking().Where(l => l.UserId == me.Id).Select(l => l.Name).FirstOrDefaultAsync(ct);
+        if (chat is not null || telegram.On && rights.HasAny(Permissions.WorkflowsApprove))
+            Telegram = (chat is not null, chat ?? "", HttpMethods.IsGet(Request.Method) ? TempData["TelegramCode"] as string : null, HttpMethods.IsGet(Request.Method) && TempData["TelegramLink"] is string { Length: > 0 } open ? open : null);
         if (TempData.Peek("RecoveryCodes") is string stored && NewRecoveryCodes is null)
         {
             NewRecoveryCodes = stored.Split(' ');

@@ -67,7 +67,7 @@ func (s Server) talk(ctx context.Context, method, ticket string, body, answer an
 	if ticket != "" {
 		request.Header.Set("Authorization", "Bearer "+ticket)
 	}
-	client := http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, TLSClientConfig: tlsConfig(s.Thumbprint), DisableKeepAlives: true},
+	client := http.Client{Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, TLSClientConfig: tlsConfig(s), DisableKeepAlives: true},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(request)
 	if err != nil {

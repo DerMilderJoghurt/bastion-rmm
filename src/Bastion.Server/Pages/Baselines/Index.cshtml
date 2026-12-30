@@ -1,0 +1,67 @@
+@page "/baselines"
+@model Bastion.Server.Pages.Baselines.IndexModel
+@{
+    ViewData["Title"] = "Vorgaben";
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+    const string Glass = "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5", Plus = "M12 5v14M5 12h14", Load = "M12 4v11M7 11l5 5 5-5M5 20h14";
+}
+@Html.AntiForgeryToken()
+<div class="page-head">
+    <div class="asg-title">
+        <span class="asg-icon">@Html.Raw(Ico("M4 5h16v14H4zM8 10l2 2 4-4M8 16h8"))</span>
+        <div>
+            <h1>Vorgaben</h1>
+            <p class="summary">Was auf Geräten gelten soll: Einstellungen, Programme, Dienste, Netzlaufwerke und mehr. Bastion sieht alle paar Stunden nach, meldet Abweichungen oder stellt sie richtig.</p>
+        </div>
+    </div>
+    <div class="head-actions">
+        @if (Model is { CanEdit: true, Tab: "list" }) { <button type="button" class="button" data-bs-new>@Html.Raw(Ico(Plus)) Neue Vorgabe</button> }
+    </div>
+</div>
+<div class="pm-main" data-bs="@Model.Tab" data-fresh="own">
+    <nav class="tabs wrap pm-tabs" aria-label="Bereich">
+        <a href="/baselines" class="@(Model.Tab == "list" ? "active" : null)">Vorgaben</a>
+        <a href="/baselines?tab=report" class="@(Model.Tab == "report" ? "active" : null)">Bericht</a>
+    </nav>
+    @if (Model.Tab == "report")
+    {
+        <section class="card dev-filters"><div class="dev-row">
+            <label class="dev-field">Kunde <select class="select" data-pick data-bs-customer data-no-dirty><option value="">Alle Kunden</option></select></label>
+            <span class="remote-spacer"></span>
+            <button type="button" class="button secondary" data-bs-file>@Html.Raw(Ico(Load)) Als Tabelle speichern</button>
+        </div></section>
+        <section class="card"><h2 class="block-title">Stand je Kunde</h2><div class="table-scroll"><table class="devices dev-table pm-table" data-cols="baseline-customers">
+            <thead><tr><th>Kunde</th><th>Geräte</th><th>Erfüllt</th><th>Stimmt</th><th>Weicht ab</th><th>Fehler</th><th>Noch offen</th></tr></thead><tbody><tr><td class="empty-row" colspan="7">Lade …</td></tr></tbody></table></div></section>
+        <section class="card"><h2 class="block-title">Abweichungen</h2><div class="table-scroll"><table class="devices dev-table pm-table" data-cols="baseline-differs">
+            <thead><tr><th>Gerät</th><th>Kunde</th><th>Name der Vorgabe</th><th>Stand</th><th>Meldung</th><th>Seit</th></tr></thead><tbody><tr><td class="empty-row" colspan="6">Lade …</td></tr></tbody></table></div></section>
+    }
+    else
+    {
+        @* Solange es noch keine Vorgabe gibt, ist die Hilfe offen. baselines.js klappt sie zu, sobald eine da ist. *@
+        <details class="card set-adv bs-help" data-plain data-bs-help><summary>So funktionieren Vorgaben<span>Kurz erklärt, mit Beispiel</span></summary>
+            <p>Eine Vorgabe sagt, wie ein Gerät eingestellt sein soll, zum Beispiel „Die Windows-Firewall ist an“. Bastion sieht alle vier Stunden nach.</p>
+            <ul>
+                <li><strong>Nur melden</strong> zeigt dir, welche Geräte abweichen, und ändert nichts.</li>
+                <li><strong>Durchsetzen</strong> stellt Abweichungen selbst richtig. Nimmst du die Vorgabe wieder weg, stellt Bastion den alten Wert zurück, soweit die Vorgabe das kann.</li>
+            </ul>
+            <p><strong>So fängst du an:</strong></p>
+            <ol>
+                <li>Oben rechts auf „Neue Vorgabe“ klicken und eine Art auswählen, zum Beispiel die Windows-Firewall.</li>
+                <li>Als Stufe „Nur melden“ stehen lassen.</li>
+                <li>Unter „Zuweisungen“ eine Zuweisung hinzufügen, die nur dein Testgerät trifft, und speichern. Die Zuweisung legst du vorher unter <a href="/assignments">Automation › Zuweisungen</a> an. Dort lässt sich die Vorgabe auch später auswählen.</li>
+                <li>Nach einer Weile steht hier in der Spalte „Stand“, ob das Gerät abweicht. Alles auf einen Blick zeigt der Reiter <a href="/baselines?tab=report">Bericht</a>.</li>
+                <li>Passt das Ergebnis, stellst du die Stufe auf „Durchsetzen“ und nimmst weitere Geräte dazu.</li>
+            </ol>
+        </details>
+        <section class="card dev-filters"><div class="dev-row">
+            <label class="dev-search">@Html.Raw(Ico(Glass))<input type="search" placeholder="Name, Art oder Zuweisung suchen …" autocomplete="off" spellcheck="false" data-bs-q data-no-draft data-no-dirty /></label>
+        </div></section>
+        <div class="card bs-bulk" data-bs-bulk hidden><span></span>
+            <button type="button" class="button secondary small" data-bs-do="report">Nur melden</button><button type="button" class="button secondary small" data-bs-do="enforce">Durchsetzen</button><button type="button" class="button secondary small" data-bs-do="off">Aus</button>
+            <button type="button" class="button danger small" data-bs-do="delete">Löschen</button></div>
+        <section class="card"><div class="table-scroll"><table class="devices dev-table pm-table" data-cols="baselines">
+            <thead><tr><th class="sel"></th><th>Name</th><th>Art</th><th>Stufe</th><th>Zuweisungen</th><th>Geräte</th><th>Stand</th><th class="live-actions" aria-label="Aktionen" data-filter="off"></th></tr></thead>
+            <tbody><tr><td class="empty-row" colspan="8">Lade …</td></tr></tbody></table></div></section>
+    }
+</div>
+<script src="~/js/baselines.js" asp-append-version="true"></script>

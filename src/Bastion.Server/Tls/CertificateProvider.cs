@@ -1,71 +1,92 @@
 using System.Net;
+using System.Net.Security;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
 namespace Bastion.Server.Tls;
 
 /// <summary>
-/// Liefert das Server-Zertifikat. Bevorzugt ein eigenes PEM-Zertifikat und lädt es neu, wenn sich
-/// die Datei ändert (z. B. nach certbot renew). Fehlt es, wird einmalig ein selbstsigniertes
-/// Zertifikat erzeugt und im Datenverzeichnis gespeichert.
+/// Liefert das Server-Zertifikat. Zuerst zählt, was jemand unter Einstellungen gewählt hat (<see cref="ServerCertificates"/>), dann ein eigenes PEM-Zertifikat aus dem
+/// Ordner, das neu geladen wird, wenn sich die Datei ändert (z. B. nach certbot renew). Fehlt beides, wird einmalig ein selbstsigniertes erzeugt und im
+/// Datenverzeichnis gespeichert.
 /// </summary>
 public sealed class CertificateProvider(TlsOptions options, ILogger logger)
 {
+    /// <param name="Leaf">Zertifikat mit Schlüssel.</param>
+    /// <param name="Chain">Zwischenzertifikate, die der Server mitschickt.</param>
+    /// <param name="Pinned">true = Geräte vertrauen ihm nicht von allein und brauchen seinen Fingerabdruck.</param>
+    public sealed record Shown(X509Certificate2 Leaf, X509Certificate2Collection Chain, bool Pinned)
+    {
+        internal SslStreamCertificateContext Context { get; } = SslStreamCertificateContext.Create(Leaf, Chain, offline: true);
+    }
+
     private readonly Lock _lock = new();
-    private X509Certificate2? _current;
+    private Shown? _standard, _chosen;
+    private bool _fromFile;
     private DateTime _loadedFileStamp;
     private DateTime _lastCheckUtc;
 
-    /// <summary>true, wenn gerade ein selbstsigniertes Zertifikat verwendet wird.</summary>
-    public bool IsSelfSigned { get; private set; }
+    /// <summary>true, wenn Geräte dem Zertifikat nur mit seinem Fingerabdruck vertrauen, vor allem bei einem selbstsignierten.</summary>
+    public bool IsSelfSigned => Now()?.Pinned ?? false;
 
     /// <summary>SHA-256-Fingerabdruck des aktuellen Zertifikats (Hex, Großbuchstaben).</summary>
-    public string Thumbprint => _current is null ? "" : _current.GetCertHashString(HashAlgorithmName.SHA256);
+    public string Thumbprint => Now() is { } now ? now.Leaf.GetCertHashString(HashAlgorithmName.SHA256) : "";
 
-    public X509Certificate2 GetCertificate()
+    /// <summary>Liegt ein eigenes Zertifikat im Ordner?</summary>
+    public bool FromFile => _fromFile;
+    public bool Enabled => options.Enabled;
+    /// <summary>Was ohne eine Wahl in den Einstellungen gilt.</summary>
+    public Shown Standard { get { lock (_lock) return LoadStandard(); } }
+
+    private Shown? Now() => _chosen ?? _standard;
+
+    public X509Certificate2 GetCertificate() => Get().Leaf;
+    public SslStreamCertificateContext GetContext() => Get().Context;
+
+    /// <summary>Stellt ohne Neustart um. Bestehende Verbindungen laufen weiter. null = zurück zu Ordner oder selbstsigniertem.</summary>
+    public void Use(Shown? chosen)
     {
-        lock (_lock)
-        {
-            // Höchstens alle 30 Sekunden auf eine neue Zertifikatsdatei prüfen.
-            if (_current is not null && DateTime.UtcNow - _lastCheckUtc < TimeSpan.FromSeconds(30))
-                return _current;
-            _lastCheckUtc = DateTime.UtcNow;
-
-            if (File.Exists(options.CertificatePath) && File.Exists(options.KeyPath))
-            {
-                var stamp = File.GetLastWriteTimeUtc(options.CertificatePath);
-                if (_current is null || IsSelfSigned || stamp != _loadedFileStamp)
-                {
-                    try
-                    {
-                        _current = LoadPem(options.CertificatePath, options.KeyPath);
-                        _loadedFileStamp = stamp;
-                        IsSelfSigned = false;
-                        logger.LogInformation("TLS-Zertifikat geladen: {Subject}, gültig bis {NotAfter:d}",
-                            _current.Subject, _current.NotAfter);
-                    }
-                    catch (Exception ex) when (_current is not null)
-                    {
-                        logger.LogError(ex, "Neues Zertifikat konnte nicht geladen werden, behalte das bisherige");
-                    }
-                }
-                return _current;
-            }
-
-            if (_current is null)
-            {
-                _current = LoadOrCreateSelfSigned();
-                IsSelfSigned = true;
-            }
-            return _current;
-        }
+        lock (_lock) _chosen = chosen;
+        if (chosen is not null) logger.LogInformation("TLS-Zertifikat aus den Einstellungen: {Subject}, gültig bis {NotAfter:d}, SHA-256 {Thumbprint}", chosen.Leaf.Subject, chosen.Leaf.NotAfter, Thumbprint);
     }
 
-    private static X509Certificate2 LoadPem(string certPath, string keyPath)
+    private Shown Get() => _chosen ?? Standard;
+
+    private Shown LoadStandard()
+    {
+        // Höchstens alle 30 Sekunden auf eine neue Zertifikatsdatei prüfen.
+        if (_standard is not null && DateTime.UtcNow - _lastCheckUtc < TimeSpan.FromSeconds(30)) return _standard;
+        _lastCheckUtc = DateTime.UtcNow;
+
+        if (File.Exists(options.CertificatePath) && File.Exists(options.KeyPath))
+        {
+            var stamp = File.GetLastWriteTimeUtc(options.CertificatePath);
+            if (_standard is null || !_fromFile || stamp != _loadedFileStamp)
+            {
+                try
+                {
+                    _standard = LoadPem(options.CertificatePath, options.KeyPath);
+                    (_loadedFileStamp, _fromFile) = (stamp, true);
+                    logger.LogInformation("TLS-Zertifikat geladen: {Subject}, gültig bis {NotAfter:d}", _standard.Leaf.Subject, _standard.Leaf.NotAfter);
+                }
+                catch (Exception ex) when (_standard is not null)
+                {
+                    logger.LogError(ex, "Neues Zertifikat konnte nicht geladen werden, behalte das bisherige");
+                }
+            }
+            return _standard;
+        }
+        return _standard ??= new(LoadOrCreateSelfSigned(), [], Pinned: true);
+    }
+
+    private static Shown LoadPem(string certPath, string keyPath)
     {
         using var pem = X509Certificate2.CreateFromPemFile(certPath, keyPath);
         // Unter Linux muss der Schlüssel für SslStream exportierbar importiert werden.
-        return X509CertificateLoader.LoadPkcs12(pem.Export(X509ContentType.Pkcs12), null);
+        var leaf = X509CertificateLoader.LoadPkcs12(pem.Export(X509ContentType.Pkcs12), null);
+        var all = new X509Certificate2Collection();
+        all.ImportFromPemFile(certPath);
+        return new(leaf, [.. all.Where(c => c.Thumbprint != leaf.Thumbprint)], Pinned: false);
     }
 
     private X509Certificate2 LoadOrCreateSelfSigned()

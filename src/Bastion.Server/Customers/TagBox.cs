@@ -5,7 +5,7 @@ namespace Bastion.Server.Customers;
 /// <param name="Here">Um wen es geht, zum Beispiel „der Kunde“.</param>
 /// <param name="Below">Wer erbt, für die Hinweise.</param>
 /// <param name="Links">Die Herkunft geerbter Tags verlinken.</param>
-public sealed record TagBox(string Url, IReadOnlyList<string> Own, IReadOnlyList<string> Passing, IReadOnlyList<InheritedTag> Inherited, IReadOnlyList<string> Known, bool CanEdit, string Hint, string Here, string Below, bool Links)
+public sealed record TagBox(string Url, IReadOnlyList<string> Own, IReadOnlyList<string> Passing, IReadOnlyList<InheritedTag> Inherited, bool CanEdit, string Hint, string Here, string Below, bool Links)
 {
     /// <summary>Prüft die Angaben aus dem Browser. Vererbtes übernimmt die Schreibweise des eigenen Tags.</summary>
     public static (string[] Tags, string[] Passing) Parse(string? tags, string? inherited)

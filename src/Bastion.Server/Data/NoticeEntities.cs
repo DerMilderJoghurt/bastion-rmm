@@ -14,6 +14,8 @@ public sealed class NoticeEntity
     public int Timeout { get; set; }
     /// <summary>Der Benutzer darf im Chat antworten.</summary>
     public bool Reply { get; set; }
+    /// <summary>Geht auch auf, wenn der Benutzer „Bitte nicht stören“ gewählt hat.</summary>
+    public bool Urgent { get; set; }
     public DateTimeOffset SentUtc { get; set; }
 }
 

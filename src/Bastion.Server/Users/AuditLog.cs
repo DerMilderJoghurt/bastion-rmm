@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bastion.Server.Users;
 
 /// <summary>Schreibt ins Protokoll (Activity Feed). Wer und von wo kommt aus der aktuellen Anfrage. Kennwörter gehören nie hinein.</summary>
-public sealed class AuditLog(BastionDbContext db, IHttpContextAccessor http, TimeProvider time, ILogger<AuditLog> logger)
+public sealed class AuditLog(BastionDbContext db, IHttpContextAccessor http, TimeProvider time, ILogger<AuditLog> logger, AuditChain? chain = null)
 {
     /// <summary>Akteur für alles, was ein Agent von sich aus meldet, und für Aufgaben des Servers.</summary>
     public const string AgentActor = "Agent", SystemActor = "System";
@@ -61,6 +61,7 @@ public sealed class AuditLog(BastionDbContext db, IHttpContextAccessor http, Tim
             // Aufrufer schreiben ins Protokoll, nachdem ihre eigenen Änderungen gespeichert sind.
             db.AuditLog.Add(entry);
             await db.SaveChangesAsync(CancellationToken.None);
+            chain?.Wake();
         }
         catch (Exception ex)
         {

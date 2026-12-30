@@ -8,13 +8,14 @@ namespace Bastion.Server.Library;
 /// <summary>Ein Lauf, wie ihn die Fenster in der Bibliothek, am Gerät und im Check zeigen. Kennwörter stehen schon in der Datenbank nur als ***.</summary>
 internal static class ScriptRunView
 {
+    /// <param name="variables">Nur beim Test im Editor, siehe <see cref="ScriptFlights.Seen"/>.</param>
     /// <param name="part">Höchstens so viele Zeichen der Ausgabe ab <paramref name="from"/>, null = alle.</param>
-    public static async Task<object> ShowAsync(BastionDbContext db, ScriptRunEntity r, string hostname, DateTimeOffset now, int from, int? part, CancellationToken ct)
+    public static async Task<object> ShowAsync(BastionDbContext db, ScriptRunEntity r, string hostname, DateTimeOffset now, int from, int? part, CancellationToken ct, IReadOnlyList<Bastion.Shared.Contracts.ScriptVariableDto>? variables = null)
     {
         static Raw Say(string text) => new(text);
         var lost = ScriptLauncher.Lost(r, now);
         var version = r.ScriptId is { } id ? await db.ScriptVersions.AsNoTracking().Where(v => v.ScriptId == id && (r.Number == 0 ? v.Script!.CurrentId == v.Id : v.Number == r.Number)).Select(v => v.DefinitionJson).FirstOrDefaultAsync(ct) : null;
-        var d = version is null ? null : ScriptDefinition.Parse(version);
+        var d = Blocks.BlockCatalog.Find(r.Block)?.Script.Definition ?? (version is null ? null : ScriptDefinition.Parse(version));
         var (text, root) = ScriptResults.Split(r.Output);
         var data = ScriptResults.DataOf(root);
         from = Math.Clamp(from, 0, r.Output.Length);
@@ -26,7 +27,17 @@ internal static class ScriptRunView
             values = JsonSerializer.Deserialize<Dictionary<string, string>>(r.ValuesJson)!.Select(v => new { key = v.Key, label = Say(d?.Inputs.FirstOrDefault(i => i.Name == v.Key)?.Label ?? v.Key), value = v.Value }),
             results = d is null || r.FinishedUtc is null ? [] : ScriptResults.Values(d, data).Select(v => new { key = v.Output.Name, label = Say(v.Output.Label), value = Say(v.Value is null ? "" : ScriptTypes.Show(v.Output.Type, v.Value)), problem = v.Problem }),
             view = d?.View, result = data,
+            variables = variables?.Select(v => new { name = Say(v.Name), v.Type, value = Say(v.Type == Bastion.Shared.Contracts.ScriptVariableDto.List ? string.Join(", ", v.Items ?? []) : v.Value) }),
+            noVariables = variables is null && r.Occasion == ScriptRunEntity.ByTest && r.FinishedUtc is not null && r.Problem is null ? await MissingAsync(db, r, now, ct) : null,
         };
+    }
+
+    /// <summary>Warum nach einem Test keine Variablen da sind.</summary>
+    private static async Task<string?> MissingAsync(BastionDbContext db, ScriptRunEntity r, DateTimeOffset now, CancellationToken ct)
+    {
+        var version = await db.Agents.AsNoTracking().Where(a => a.Id == r.AgentId).Select(a => a.AgentVersion).FirstOrDefaultAsync(ct);
+        if (!Agents.AgentFeatures.Supports(version, Agents.AgentFeatures.ScriptVariablesMinVersion)) return $"Variablen und ihre Werte zeigt Bastion ab Agent {Agents.AgentFeatures.ScriptVariablesMinVersion}, installiert ist {version}.";
+        return now - r.FinishedUtc > TimeSpan.FromMinutes(14) ? null : "Das Skript hat seine Variablen nicht gemeldet. In der Eingabeaufforderung passiert das nach „exit“ ohne /b, in Bash nach „exit“ mit einem eigenen „trap … EXIT“.";
     }
 
     /// <summary>Was die Einzelansicht eines Checks mit Skript zusätzlich zeigt: Rückgabewerte, Selbstheilungen und Vermerke zum Alarm.</summary>

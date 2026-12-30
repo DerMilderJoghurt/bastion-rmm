@@ -2,17 +2,13 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"crypto/tls"
 	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/netip"
-	"strings"
 	"sync"
 	"time"
 
@@ -36,7 +32,7 @@ type Link struct {
 
 // Dial löst das Ticket ein und wartet, bis sich der Agent gemeldet hat.
 func Dial(parent context.Context, server Server, ticket string) (*Link, error) {
-	transport := &http.Transport{Proxy: http.ProxyFromEnvironment, TLSClientConfig: tlsConfig(server.Thumbprint)}
+	transport := &http.Transport{Proxy: http.ProxyFromEnvironment, TLSClientConfig: tlsConfig(server)}
 	ctx, cancel := context.WithTimeout(parent, 70*time.Second)
 	defer cancel()
 	header := http.Header{"Authorization": {"Bearer " + ticket}, "User-Agent": {"Bastion-Connect/" + version}}
@@ -67,25 +63,6 @@ func Dial(parent context.Context, server Server, ticket string) (*Link, error) {
 	}
 	l.Close()
 	return nil, errors.New("Das Gerät hat sich nicht gemeldet.")
-}
-
-// tlsConfig: Ein selbstsigniertes Zertifikat gilt nur mit genau dem Fingerabdruck, der im Setup steckt.
-func tlsConfig(thumbprint string) *tls.Config {
-	if thumbprint == "" {
-		return &tls.Config{MinVersion: tls.VersionTLS12}
-	}
-	want := strings.ToLower(thumbprint)
-	return &tls.Config{
-		MinVersion:         tls.VersionTLS12,
-		InsecureSkipVerify: true,
-		VerifyConnection: func(cs tls.ConnectionState) error {
-			sum := sha256.Sum256(cs.PeerCertificates[0].Raw)
-			if hex.EncodeToString(sum[:]) != want {
-				return errors.New("Das Zertifikat des Servers ist nicht das erwartete.")
-			}
-			return nil
-		},
-	}
 }
 
 func (l *Link) expect(ctx context.Context, kind byte, into any) error {

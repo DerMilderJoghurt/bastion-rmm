@@ -409,6 +409,10 @@ else if (d.RemovalRequestedUtc is { } requested)
             </summary>
             @* Oben das Tägliche, dahinter gruppiert, was man seltener braucht (ab 0.98.0). Hat eine Gruppe nur einen Eintrag, steht er direkt da (site.css). *@
             <div class="menu-list">
+                @if (Model.CanAskAi)
+                {
+                    <a class="menu-item" href="/assistant#ask=device:@d.Id"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9.5 13.8 11.3 12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" /></svg> KI fragen</a>
+                }
                 @if (Model.CanInventory)
                 {
                     <form method="post" asp-page-handler="Inventory" data-inventory="@d.Hostname"><button type="submit" class="menu-item"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v4H4zM4 10h16v4H4zM4 16h16v4H4z" /></svg> Jetzt inventarisieren</button></form>
@@ -638,6 +642,9 @@ else if (d.RemovalRequestedUtc is { } requested)
                 case "custom":
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10" /></svg>
                     break;
+                case "credentials":
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 15a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 11h9v4M17 11v3" /></svg>
+                    break;
                 case "links":
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></svg>
                     break;
@@ -720,6 +727,10 @@ else if (Model.Tab == "maintenance")
 else if (Model.Tab == "assignments")
 {
     <partial name="_AssignmentsPanel" model='("device", d.Id, (Guid?)null)' />
+}
+else if (Model.Tab == "credentials")
+{
+    <partial name="_Credentials" model='("device", (Guid?)d.Id)' />
 }
 else if (Model.Tab == "links")
 {
@@ -1280,7 +1291,7 @@ else
                 @foreach (var tag in d.Tags)
                 {
                     if (!Model.May(Permissions.DevicesEditTags)) { <span class="tag tag-chip" data-tag-name="@tag">@Data(tag)</span> continue; }
-                    <form method="post" asp-page-handler="RemoveTag" asp-route-tab="@Model.Tab" data-ask="Tag „@tag“ entfernen?">
+                    <form method="post" asp-page-handler="RemoveTag" data-stay asp-route-tab="@Model.Tab" data-ask="Tag „@tag“ entfernen?">
                         <input type="hidden" name="tag" value="@tag" />
                         <button type="button" class="tag tag-chip" data-tag-menu data-tag-name="@tag" aria-haspopup="dialog" aria-expanded="false">@Data(tag)</button>
                     </form>
@@ -1288,7 +1299,7 @@ else
             </div>
             @if (Model.May(Permissions.DevicesEditTags) && d.Tags.Count < Bastion.Server.Pages.Devices.DetailsModel.MaxTags)
             {
-                <form method="post" asp-page-handler="AddTag" asp-route-tab="@Model.Tab" class="tag-add">
+                <form method="post" asp-page-handler="AddTag" data-stay asp-route-tab="@Model.Tab" class="tag-add">
                     <input name="tag" maxlength="200" placeholder="Tag eingeben, Enter zum Hinzufügen" autocomplete="off" />
                 </form>
                 <p class="muted fine">Mehrere Tags mit Komma trennen.</p>

@@ -40,7 +40,8 @@
     /** Handgriffe an einem Server, wie sie die Bausteine brauchen. */
     const ctxOf = s => ({ id: s.id, name: s.name, online: s.online, can: op => ({ start: s.start, stop: s.stop, prune: s.prune })[op] ?? false, runs: job => { location.href = runsOf(s.id, job); }, done: id => after([id]) });
     function after(ids) { ids.forEach(id => touched.add(id)); wait = Fail; watch(); }
-    const home = id => `/devices/${id}?tab=backup`, runsOf = (id, job) => `${home(id)}&view=runs${job ? `&job=${encodeURIComponent(job.title)}` : ''}`;
+    const keyOf = j => j.on ? `${j.on.id}:${j.id}` : j.id ?? '';
+    const home = id => `/devices/${id}?tab=backup`, runsOf = (id, job) => `${home(id)}&view=runs${job ? `&job=${encodeURIComponent(job.title)}&jobid=${encodeURIComponent(keyOf(job))}` : ''}`;
 
     // ---------------- Was die Filter übrig lassen ----------------
     const kind = s => filters.device.value === '' || (filters.device.value === 'server') === s.isServer;
@@ -112,7 +113,7 @@
             failed.length && { group: 1, key: 'failed', icon: Icon.play, label: 'Fehlgeschlagene starten …', off, run: () => startMany([s]) },
             { group: 1, key: 'start', icon: Icon.play, label: 'Jobs starten …', off, run: () => startMany([s], true) },
             { group: 1, key: 'live', icon: Icon.live, label: 'Live abfragen', off: s.online ? '' : B.Offline, run: () => refresh([s]) },
-            last && { group: 2, key: 'error', icon: Icon.warn, label: 'Letzten Fehler ansehen', run: () => B.details({ title: worst.title, product: worst.product, start: last.start }, B.hostOf(worst, ctxOf(s)), ctxOf(s), worst) },
+            last && { group: 2, key: 'error', icon: Icon.warn, label: 'Letzten Fehler ansehen', run: () => B.details({ title: worst.title, product: worst.product, start: last.start, id: worst.id }, B.hostOf(worst, ctxOf(s)), ctxOf(s), worst) },
             { group: 2, key: 'runs', icon: Icon.list, label: 'Letzte Läufe', run: () => { location.href = runsOf(s.id); } },
             s.why && { group: 2, key: 'copy', icon: Icon.copy, label: 'Meldung kopieren', run: () => window.bastionDom.copy([s.name, [s.job, B.say(s.why)].filter(Boolean).join(': '), worst?.note !== s.why && worst?.note].filter(Boolean).join('\n')) },
         ].filter(Boolean);

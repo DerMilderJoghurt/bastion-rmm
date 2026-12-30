@@ -53,13 +53,14 @@ public static class NotifyChannels
         "AADSTS7000222" => "Der geheime Clientschlüssel ist abgelaufen. Leg in Entra ID einen neuen an und trag ihn hier ein.",
         "AADSTS700016" => "Die Anwendungs-ID gibt es in diesem Verzeichnis nicht.",
         "AADSTS90002" or "AADSTS900023" => "Die Verzeichnis-ID stimmt nicht.",
+        "AADSTS700027" => "Microsoft kennt das Zertifikat dieser App nicht. Direkt nach dem Verbinden dauert das ein paar Minuten. Bleibt es dabei, verbinde Microsoft 365 neu.",
         "AADSTS7000112" => "Die App ist in Entra ID ausgeschaltet.",
         { Length: > 6 and < 20 } code when code.StartsWith("AADSTS", StringComparison.Ordinal) && code.AsSpan(6).IndexOfAnyExceptInRange('0', '9') < 0 => $"Microsoft lehnt die Anmeldung ab ({code}).",
         _ => "Microsoft lehnt die Anmeldung ab.",
     };
 
     /// <summary>Fertige E-Mail als Text. Graph nimmt eigene Kopfzeilen wie „In-Reply-To“ nur so an.</summary>
-    public static string Mime(string from, IEnumerable<string> to, string subject, string body, string id, string? reply, DateTimeOffset at)
+    public static string Mime(string from, string name, IEnumerable<string> to, string subject, string body, string id, string? reply, DateTimeOffset at)
     {
         static string Coded(string text)
         {
@@ -75,7 +76,7 @@ public static class NotifyChannels
             return string.Join("\r\n ", words.Select(w => $"=?utf-8?B?{Convert.ToBase64String(Encoding.UTF8.GetBytes(w))}?="));
         }
         var text = new StringBuilder()
-            .Append(CultureInfo.InvariantCulture, $"From: <{new MailAddress(from).Address}>\r\n").Append(CultureInfo.InvariantCulture, $"To: {string.Join(",\r\n ", to.Select(t => $"<{new MailAddress(t).Address}>"))}\r\n")
+            .Append(CultureInfo.InvariantCulture, $"From: {(name.Length > 0 ? Coded(name) + " " : "")}<{new MailAddress(from).Address}>\r\n").Append(CultureInfo.InvariantCulture, $"To: {string.Join(",\r\n ", to.Select(t => $"<{new MailAddress(t).Address}>"))}\r\n")
             .Append(CultureInfo.InvariantCulture, $"Subject: {Coded(subject)}\r\n").Append(CultureInfo.InvariantCulture, $"Date: {at.UtcDateTime:ddd, dd MMM yyyy HH:mm:ss} +0000\r\n").Append(CultureInfo.InvariantCulture, $"Message-ID: {id}\r\n");
         if (reply is not null) text.Append(CultureInfo.InvariantCulture, $"In-Reply-To: {reply}\r\nReferences: {reply}\r\n");
         return text.Append("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n")

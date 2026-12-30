@@ -22,8 +22,8 @@ namespace Bastion.Server.Jobs;
 /// Führt Jobs aus (ab 0.100.0): legt zu jedem Termin je Gerät einen Lauf an, startet ihn, sobald das Gerät da ist, und wartet auf das Ergebnis.
 /// Läufe stehen in der Datenbank, deshalb geht es nach einem Neustart des Servers weiter. Was je Art passiert, steht in JobService.Kinds.cs.
 /// </summary>
-public sealed partial class JobService(IServiceScopeFactory scopes, ScheduleZones zones, AgentConnectionTracker tracker, AgentActionService actions, InstallQueues installs, RebootRules reboots, RemoteRules remote,
-    IHubContext<AgentHub, IAgentHubClient> hub, VulnScans scans, NoticeService notices, MaintenanceService maintenance, JobSettings settings, ScriptIndex scriptIndex, ScriptFlights flights, TimeProvider time, ILogger<JobService> logger)
+public sealed partial class JobService(IServiceScopeFactory scopes, ScheduleZones zones, AgentConnectionTracker tracker, AgentActionService actions, InstallQueues installs, Bastion.Server.Packages.PackageService packages, RebootRules reboots, RemoteRules remote,
+    IHubContext<AgentHub, IAgentHubClient> hub, VulnScans scans, NoticeService notices, MaintenanceService maintenance, JobSettings settings, Bastion.Server.Notifications.Notifier notifier, ScriptIndex scriptIndex, ScriptFlights flights, Blocks.BlockNeighbours neighbours, TimeProvider time, ILogger<JobService> logger)
 {
     /// <summary>Gleichzeitig angesprochene Geräte.</summary>
     private const int AtOnce = 16;
@@ -38,6 +38,8 @@ public sealed partial class JobService(IServiceScopeFactory scopes, ScheduleZone
     private readonly ConcurrentDictionary<Guid, DateTimeOffset> _tried = new();
     /// <summary>Ergebnisse, die schneller da waren als die Nummer des Auftrags.</summary>
     private readonly ConcurrentDictionary<string, (JobResultDto Result, DateTimeOffset At)> _early = new();
+    /// <summary>Je Job und Standort das Gerät, das gerade als erstes die Dateien holt.</summary>
+    private readonly ConcurrentDictionary<(Guid Job, Guid Site), (Guid Agent, DateTimeOffset Until)> _sharing = new();
     private volatile JobBook _book = new();
     /// <summary>Bis hierhin sind alle Termine angelegt. Steht auch in der Datenbank, damit nach einem Ausfall nichts fehlt und nichts doppelt läuft.</summary>
     private DateTimeOffset? _tick, _saved;
@@ -113,6 +115,7 @@ public sealed partial class JobService(IServiceScopeFactory scopes, ScheduleZone
             await DropAsync(db, book, open, now, ct);
             await PlanAsync(db, book, open, now, ct);
             await ExpireAsync(db, book, open, now, ct);
+            await WavesAsync(db, book, open, now, ct);
             await WatchAsync(db, book, open, now, ct);
             await GroupsAsync(db, book, open, now, ct);
             await SaveTickAsync(db, now, ct);
@@ -180,6 +183,8 @@ public sealed partial class JobService(IServiceScopeFactory scopes, ScheduleZone
         // Geweckt wird, wer nicht da ist.
         if (job.Kind == JobKinds.Wol && JobRules.Options(job).Macs is null) return true;
         if (tracker.ConnectedSince(run.AgentId) is not { } since || now - since < SettleOf(run.Occasion, job.Kind) || _tried.TryGetValue(run.AgentId, out var tried) && now - tried < Retry) return false;
+        // Im Standort weiterreichen: Erst lädt einer, dann holen die anderen die Dateien bei ihm.
+        if (_sharing.TryGetValue((run.JobId, book.Devices.GetValueOrDefault(run.AgentId)?.Site ?? Guid.Empty), out var first) && first.Agent != run.AgentId && now < first.Until) return false;
         // Mitten in einer Installation startet kein Gerät neu.
         return job.Kind != JobKinds.Power || !installs.Of(run.AgentId).Any(j => j.Status is "queued" or "running");
     }
@@ -196,13 +201,14 @@ public sealed partial class JobService(IServiceScopeFactory scopes, ScheduleZone
         await db.SaveChangesAsync(ct);
         // Ein Alarm gehört zu einem Job, der dort noch läuft.
         foreach (var alarm in await db.JobAlarms.Where(a => a.EndedUtc == null).ToListAsync(ct))
-            if (book.Jobs.TryGetValue(alarm.JobId, out var job) && (!job.Enabled ? "Der Job ist ausgeschaltet." : job.Alarm == JobRules.NoAlarm ? "Der Job löst keinen Alarm mehr aus." : !book.Of(job.Id).ContainsKey(alarm.AgentId) ? "Das Gerät gehört nicht mehr zu diesem Job." : null) is { } reason)
+            if (book.Jobs.TryGetValue(alarm.JobId, out var job) && (!job.Enabled ? "Der Job ist ausgeschaltet." : job.Alarm == JobRules.NoAlarm && job.WarnAlarm == JobRules.NoAlarm ? "Der Job löst keinen Alarm mehr aus." : !book.Of(job.Id).ContainsKey(alarm.AgentId) ? "Das Gerät gehört nicht mehr zu diesem Job." : null) is { } reason)
                 (alarm.EndedUtc, alarm.EndReason) = (now, reason);
         await db.SaveChangesAsync(ct);
     }
 
     private void Close(JobRunEntity run, JobEntity? job, string state, string message, DateTimeOffset now)
     {
+        foreach (var mine in _sharing.Where(s => s.Value.Agent == run.AgentId && s.Key.Job == run.JobId)) _sharing.TryRemove(mine);
         (run.State, run.Message, run.FinishedUtc) = (state, Clip(message, 1000), now);
         Note(run, job, message);
     }
@@ -251,6 +257,7 @@ public sealed partial class JobService(IServiceScopeFactory scopes, ScheduleZone
         }
         if (due.Count == 0) return;
         await KnownAsync(db, due, now, ct);
+        var waves = due.Where(d => d.Occasion == JobRunEntity.BySlot).GroupBy(d => (d.Job.Id, d.Slot)).ToDictionary(g => g.Key, g => JobWaves.Of(g.First().Job)?.Split([.. g.Select(d => d.Device.Id)], tracker.IsConnected));
         foreach (var d in due)
         {
             var before = open.Find(r => r.JobId == d.Job.Id && r.AgentId == d.Device.Id && r.Open);
@@ -265,6 +272,7 @@ public sealed partial class JobService(IServiceScopeFactory scopes, ScheduleZone
                 await db.SaveChangesAsync(ct);
             }
             var run = Create(d.Job, d.Device.Id, d.Occasion, d.Slot, d.At, d.Until, now);
+            if (d.Occasion == JobRunEntity.BySlot) Hold(run, d.Job, waves[(d.Job.Id, d.Slot)]);
             db.JobRuns.Add(run);
             open.Add(run);
             Note(run, d.Job, d.Occasion switch
@@ -275,6 +283,52 @@ public sealed partial class JobService(IServiceScopeFactory scopes, ScheduleZone
         await db.SaveChangesAsync(ct);
     }
 
+    // ---------- Wellen ----------
+
+    /// <summary>So lange dürfen spätere Wellen warten.</summary>
+    private static readonly TimeSpan WaveLimit = TimeSpan.FromDays(90);
+
+    /// <summary>Ordnet den Lauf in eine Welle ein. Ab der zweiten wartet er, bis <see cref="WavesAsync"/> ihn freigibt.</summary>
+    private void Hold(JobRunEntity run, JobEntity job, Dictionary<Guid, int>? waves)
+    {
+        if (waves?.GetValueOrDefault(run.AgentId) is not (> 0 and var wave)) return;
+        run.Wave = wave;
+        if (wave == waves.Values.Min()) { Note(run, job, "Welle 1, dieses Gerät ist gleich dran"); return; }
+        run.DueUtc = run.UntilUtc = run.CreatedUtc + WaveLimit;
+        Note(run, job, $"Welle {wave}, wartet auf die Geräte davor");
+    }
+
+    /// <summary>Gibt die nächste Welle frei oder hält den Rest an.</summary>
+    private async Task WavesAsync(BastionDbContext db, JobBook book, List<JobRunEntity> open, DateTimeOffset now, CancellationToken ct)
+    {
+        foreach (var group in open.Where(r => r is { State: JobRunEntity.Waiting, Wave: > 1 } && r.DueUtc > now && r.UntilUtc == r.DueUtc).GroupBy(r => (r.JobId, r.SlotUtc)).ToList())
+        {
+            if (book.Jobs.GetValueOrDefault(group.Key.JobId) is not { } job) continue;
+            var next = group.Min(r => r.Wave);
+            var before = await Everything(db).Where(r => r.JobId == group.Key.JobId && r.SlotUtc == group.Key.SlotUtc && r.Wave > 0 && r.Wave < next).ToListAsync(ct);
+            var last = before.Count == 0 ? 0 : before.Max(r => r.Wave);
+            var (go, halt) = (JobWaves.Of(job) ?? new() { Pause = 0, Stop = 100 }).Judge([.. before.Where(r => r.Wave == last)], tracker.IsConnected, now);
+            if (halt is not null)
+            {
+                foreach (var run in group) Close(run, job, JobRunEntity.Cancelled, halt, now);
+                await db.SaveChangesAsync(ct);
+                await using var scope = scopes.CreateAsyncScope();
+                await scope.ServiceProvider.GetRequiredService<AuditLog>().WriteAsAsync(null, AuditLog.SystemActor, "job.waves", new AuditTarget("job", job.Name) { Id = job.Id }, $"{halt} {group.Count()} Geräte kommen nicht mehr dran", ct);
+                try { await notifier.SendNowAsync(new("job", $"Job „{job.Name}“ angehalten", $"{halt} Die übrigen {group.Count()} Geräte bleiben, wie sie sind.") { Level = 2 }, ct); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogWarning("Jobs: Meldung zur angehaltenen Welle ging nicht hinaus ({Message})", ex.GetType().Name); }
+            }
+            else if (go)
+            {
+                foreach (var run in group.Where(r => r.Wave == next))
+                {
+                    (run.DueUtc, run.UntilUtc) = (now, run.Occasion == JobRunEntity.ByHand ? now + ByHandLimit : JobPlan.Until(job, now, job.Kind == JobKinds.Power ? PowerGrace : Grace));
+                    Note(run, job, $"Welle {next} beginnt");
+                }
+                await db.SaveChangesAsync(ct);
+            }
+        }
+    }
+
     private static JobRunEntity Create(JobEntity job, Guid agent, string occasion, DateTimeOffset slot, DateTimeOffset due, DateTimeOffset until, DateTimeOffset now)
         => new() { Id = Guid.CreateVersion7(), JobId = job.Id, AgentId = agent, Occasion = occasion, SlotUtc = slot, DueUtc = due, UntilUtc = until, CreatedUtc = now };
 
@@ -282,7 +336,7 @@ public sealed partial class JobService(IServiceScopeFactory scopes, ScheduleZone
     private async Task KnownAsync(BastionDbContext db, List<Due> due, DateTimeOffset now, CancellationToken ct)
     {
         var (jobs, agents) = (due.Select(d => d.Job.Id).Distinct().ToList(), due.Select(d => d.Device.Id).Distinct().ToList());
-        var runs = db.JobRuns.AsNoTracking().Where(r => jobs.Contains(r.JobId) && agents.Contains(r.AgentId));
+        var runs = Everything(db).AsNoTracking().Where(r => jobs.Contains(r.JobId) && agents.Contains(r.AgentId));
         if (due.Exists(d => d.Occasion != JobRunEntity.ByDevice))
         {
             var oldest = due.Where(d => d.Occasion != JobRunEntity.ByDevice).Min(d => d.Slot);
@@ -360,9 +414,18 @@ public sealed partial class JobService(IServiceScopeFactory scopes, ScheduleZone
             (alarm.EndedUtc, alarm.EndReason) = (now, "Der Job lief wieder erfolgreich.");
             Note(run, job, "Alarm geschlossen, der Job lief wieder erfolgreich");
         }
-        else if (state is JobRunEntity.Failed or JobRunEntity.Warning && job.Alarm != JobRules.NoAlarm)
+        else if (state is JobRunEntity.Failed or JobRunEntity.Warning)
         {
-            var level = state == JobRunEntity.Warning ? JobRules.Warning : job.Alarm;
+            var level = state == JobRunEntity.Warning ? job.WarnAlarm : job.Alarm;
+            if (level == JobRules.NoAlarm)
+            {
+                // Aus dem Fehler ist eine Warnung geworden, und die soll keinen Alarm auslösen.
+                if (alarm is null || state == JobRunEntity.Failed) return;
+                (alarm.EndedUtc, alarm.EndReason) = (now, "Der Job lief wieder, aber mit einer Warnung.");
+                Note(run, job, "Alarm geschlossen, der Job lief wieder, aber mit einer Warnung");
+                await db.SaveChangesAsync(ct);
+                return;
+            }
             if (alarm is not null) { if (level == JobRules.Critical) alarm.Level = level; }
             else if ((await CheckService.MaintainedAsync(db, [run.AgentId], now, ct)).Count > 0) Note(run, job, "Kein Alarm, das Gerät ist in Wartung");
             else if ((await Commissioning.DevicesAsync(db, null, ct)).Contains(run.AgentId)) Note(run, job, "Kein Alarm, der Kunde oder Standort wird gerade eingerichtet");
@@ -387,11 +450,13 @@ public sealed partial class JobService(IServiceScopeFactory scopes, ScheduleZone
         foreach (var old in open.Where(r => r.State == JobRunEntity.Waiting)) Close(old, job, JobRunEntity.Cancelled, $"{by} hat den Job von Hand gestartet.", now);
         await db.SaveChangesAsync(ct);
         var started = 0;
+        var waves = agents.Count > 1 ? JobWaves.Of(job)?.Split([.. agents.Where(a => !running.Contains(a))], tracker.IsConnected) : null;
         foreach (var agent in agents.Distinct().Where(a => !running.Contains(a)))
         {
             var run = Create(job, agent, JobRunEntity.ByHand, now, now, now + (job.Kind == JobKinds.Power ? PowerGrace : ByHandLimit), now);
             run.By = Clip(by, 255);
             Note(run, job, $"Von Hand gestartet von {by}" + (tracker.IsConnected(agent) ? "" : ", das Gerät ist offline"));
+            Hold(run, job, waves);
             db.JobRuns.Add(run);
             _tried.TryRemove(agent, out _);
             started++;
@@ -502,10 +567,34 @@ public sealed partial class JobService(IServiceScopeFactory scopes, ScheduleZone
         return (await db.JobAlarms.AsNoTracking().Where(a => a.EndedUtc == null).ToListAsync(ct)).Count(a => !a.Handled(now) && book.Jobs.TryGetValue(a.JobId, out var j) && j.Enabled && book.Of(j.Id).ContainsKey(a.AgentId) && sees(book.Devices[a.AgentId]));
     }
 
+    /// <summary>Auch Läufe, die jemand aus dem Verlauf gelöscht hat.</summary>
+    internal static IQueryable<JobRunEntity> Everything(BastionDbContext db) => db.JobRuns.IgnoreQueryFilters();
+
+    /// <summary>Löscht Läufe aus dem Verlauf. Was noch wartet oder läuft, bleibt. Der Alarm zu einem Job endet, wenn sein letzter Lauf mit verschwindet.</summary>
+    /// <param name="ids">null = alle dieses Geräts.</param>
+    public async Task<int> ForgetRunsAsync(BastionDbContext db, Guid agent, IReadOnlyCollection<Guid>? ids, string by, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        await using var all = await db.Database.BeginTransactionAsync(ct);
+        var last = await db.JobRuns.AsNoTracking().Where(r => r.AgentId == agent).GroupBy(r => r.JobId).Select(g => g.OrderByDescending(r => r.CreatedUtc).ThenByDescending(r => r.Id).Select(r => new { r.JobId, r.Id }).First()).ToListAsync(ct);
+        var count = await db.JobRuns.Where(r => r.AgentId == agent && (ids == null || ids.Contains(r.Id)) && r.State != JobRunEntity.Waiting && r.State != JobRunEntity.Running)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.Removed, true).SetProperty(r => r.Message, "").SetProperty(r => r.Log, "").SetProperty(r => r.Output, "").SetProperty(r => r.Errors, "").SetProperty(r => r.By, "")
+                .SetProperty(r => r.AckBy, (string?)null).SetProperty(r => r.AckNote, (string?)null).SetProperty(r => r.StepJson, (string?)null), ct);
+        if (count > 0)
+        {
+            var left = await db.JobRuns.AsNoTracking().Where(r => r.AgentId == agent).Select(r => r.Id).ToListAsync(ct);
+            var gone = last.Where(l => !left.Contains(l.Id)).Select(l => l.JobId).ToList();
+            var reason = Clip($"Verlauf gelöscht von {by}.", 200);
+            if (gone.Count > 0) await db.JobAlarms.Where(a => a.AgentId == agent && gone.Contains(a.JobId) && a.EndedUtc == null).ExecuteUpdateAsync(s => s.SetProperty(a => a.EndedUtc, now).SetProperty(a => a.EndReason, reason), ct);
+        }
+        await all.CommitAsync(ct);
+        return count;
+    }
+
     /// <summary>Alte Läufe, ohne den letzten je Gerät und ohne „einmal je Gerät“, sonst liefe der Job dort noch einmal.</summary>
     public static IQueryable<JobRunEntity> Old(BastionDbContext db, DateTimeOffset before)
-        => db.JobRuns.Where(r => r.SlotUtc < before && r.State != JobRunEntity.Waiting && r.State != JobRunEntity.Running && r.Occasion != JobRunEntity.ByDevice
-            && db.JobRuns.Any(n => n.JobId == r.JobId && n.AgentId == r.AgentId && n.SlotUtc > r.SlotUtc));
+        => Everything(db).Where(r => r.SlotUtc < before && r.State != JobRunEntity.Waiting && r.State != JobRunEntity.Running && r.Occasion != JobRunEntity.ByDevice
+            && db.JobRuns.IgnoreQueryFilters().Any(n => n.JobId == r.JobId && n.AgentId == r.AgentId && n.SlotUtc > r.SlotUtc));
 
     // ---------- Schritte ----------
 
@@ -524,7 +613,7 @@ public sealed partial class JobService(IServiceScopeFactory scopes, ScheduleZone
 public sealed record JobStep
 {
     /// <summary>asked: Der Benutzer wird gefragt oder vorgewarnt. restart: Das Gerät ist dabei, neu zu starten. waking: Das Weckpaket ist unterwegs.</summary>
-    public const string Asked = "asked", Restarting = "restart", Waking = "waking", Removing = "remove", Telling = "notice", Scanning = "scan", Script = "script", Working = "work";
+    public const string Asked = "asked", Restarting = "restart", Waking = "waking", Removing = "remove", Telling = "notice", Scanning = "scan", Script = "script", Working = "work", Securing = "secure", Installing = "install";
     public string Phase { get; init; } = Working;
     public DateTimeOffset Since { get; init; }
     public DateTimeOffset? Until { get; init; }

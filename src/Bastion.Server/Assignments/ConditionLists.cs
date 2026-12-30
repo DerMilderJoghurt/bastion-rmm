@@ -38,7 +38,7 @@ public sealed class ConditionLists(BastionDbContext db, UserAccess userAccess, I
             [.. devices.OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).Select(d => new Device(d.Id, d.Name, d.Sub))],
             [.. rules.Select(r => new Rule(r.Id, r.Name, r.Active))],
             [.. fields.Select(f => new Field(f.Id, f.Name, f.Type, f.Options))],
-            [.. await TagInheritance.NamesAsync(db, visible, others, ct)],
+            await TagEndpoints.WithOfferedAsync(db, access, await TagInheritance.NamesAsync(db, visible, others, ct), ct),
             [.. scripts.All.Where(s => ConditionGuard.Unusable(s) is null).OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).Select(s => new Script(s.Id, s.Name))]);
     }
 
@@ -92,7 +92,7 @@ public sealed class ConditionLists(BastionDbContext db, UserAccess userAccess, I
         {
             var customers = await UserAccess.FilterCustomers(db.Customers, access, Permissions.CustomersView).AsNoTracking()
                 .Select(c => new { c.Number, c.Tags }).ToListAsync(ct);
-            return field == "customerNumber" ? D(customers.Select(c => c.Number)) : D(customers.SelectMany(c => c.Tags));
+            return field == "customerNumber" ? D(customers.Select(c => c.Number)) : D(await TagEndpoints.WithOfferedAsync(db, access, customers.SelectMany(c => c.Tags), ct));
         }
         var agents = UserAccess.FilterDevices(db.Agents, access, Permissions.DevicesView);
         var devices = await AssignmentLoader.DevicesAsync(db, agents, new HashSet<string> { field }, ct);
@@ -105,7 +105,7 @@ public sealed class ConditionLists(BastionDbContext db, UserAccess userAccess, I
             "model" => D(devices.Select(d => d.Model)),
             "domain" => D(devices.Select(d => d.Domain)),
             "ou" => D(devices.Select(d => d.AdOu)),
-            "tags" => D(devices.SelectMany(d => d.Tags)),
+            "tags" => D(await TagEndpoints.WithOfferedAsync(db, access, devices.SelectMany(d => d.Tags), ct)),
             "customer" => D(devices.Select(d => d.Customer)),
             "site" => D(devices.Select(d => d.Site)),
             "software" or "softwareVersion" => D(devices.SelectMany(d => d.Software).Select(s => s.Name)),

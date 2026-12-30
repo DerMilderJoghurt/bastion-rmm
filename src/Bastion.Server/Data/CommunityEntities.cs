@@ -111,3 +111,22 @@ public sealed class CommunityVoteEntity
     public DateTimeOffset AtUtc { get; set; }
     [MaxLength(64)] public string By { get; set; } = "";
 }
+
+/// <summary>Verlauf eines Wunsches oder Fehlers auf GitHub, wie er zuletzt war.</summary>
+public sealed class CommunityTalkEntity
+{
+    public int Issue { get; set; }
+    public string Json { get; set; } = "";
+    /// <summary>Letzte Antwort oder Änderung des Stands.</summary>
+    public DateTimeOffset? LastUtc { get; set; }
+    public DateTimeOffset CheckedUtc { get; set; }
+}
+
+/// <summary>Bis wohin ein Benutzer den Verlauf gelesen hat.</summary>
+public sealed class CommunityReadEntity
+{
+    public Guid UserId { get; set; }
+    public UserEntity? User { get; set; }
+    public int Issue { get; set; }
+    public DateTimeOffset AtUtc { get; set; }
+}

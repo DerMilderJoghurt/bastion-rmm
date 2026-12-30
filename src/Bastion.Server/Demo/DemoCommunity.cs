@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Bastion.Server.Community;
 using Bastion.Server.Data;
@@ -10,6 +11,11 @@ internal static class DemoCommunity
 {
     private sealed record Sample(string Kind, string Name, string Text, string Author, string Vendor, string[] Systems, string[] Tags, int Up, int Works, int Version, int Age, string News, string Content, (string Kind, string Name, string Content)[]? Parts = null, bool Own = false);
 
+    private static readonly CommunityCategories Sorts = new(
+    [
+        new("backup", "Backup", "Backup", ["Sicherung"], ["backup", "sicherung", "restore"]), new("services", "Dienste", "Services", [], ["dienst", "get-service", "systemctl"]), new("network", "Netzwerk", "Network", [], ["netzwerk", "ping", "dns"]),
+        new("storage", "Speicher und Laufwerke", "Storage and drives", [], ["speicher", "laufwerk", "get-volume", "platte"]), new("security", "Sicherheit", "Security", [], ["sicherheit", "firewall", "defender"]), new("drucker", "Drucker"),
+    ]);
     private static readonly Sample[] All =
     [
         new("script", "Freien Speicher prüfen", "Meldet Laufwerke unter der Grenze und zeigt, wie voll alle sind.", "beispieladmin", "Microsoft", ["windows"], ["speicher", "server"], 41, 17, 3, 27, "USB-Laufwerke zählen nicht mehr mit.",
@@ -40,16 +46,33 @@ internal static class DemoCommunity
             var hash = ShareEntry.HashOf(entry.Write());
             return new(s.Own ? $"dienste/{s.Name}.bastion.json" : $"{author}/{entry.Id}", entry.Id, s.Kind, s.Name, s.Text, s.Vendor, s.Systems, s.Tags, s.Author, author, s.Version, hash, "0.111.0", s.News, s.Own ? 0 : issue, w.Now.AddDays(-s.Age - 14), w.Now.AddDays(-s.Age), s.Up,
                 s.Works == 0 ? [] : [new("Windows 11", "0.111.0", (s.Works + 1) / 2), new("Windows Server 2022", "0.111.0", s.Works / 2)], [.. Enumerable.Range(1, s.Version).Reverse().Select(n => new CommunityVersion(n, w.Now.AddDays(-s.Age - (s.Version - n) * 5), n == s.Version ? s.News : n == 1 ? "" : "Kleine Verbesserungen.", hash, "0.111.0"))], [.. entry.Parts.Select(p => p.Kind)],
-                Category: s.Kind == ShareKinds.Script ? CommunityCategories.Guess(s.Name, s.Text, s.Tags, CommunityCategories.TextOf(entry.Content)) : "");
+                Category: Sorts.Guess(s.Name, s.Text, s.Tags, CommunityCategories.TextOf(entry.Content)),
+                Pinned: s.Name is "Grundschutz Windows-Server" or "Praxis-Paket für kleine Büros", Checked: s.Name is "Grundschutz Windows-Server" or "Freien Speicher prüfen" or "Drucker, Toner und Papier" ? w.Now.AddDays(-Math.Min(s.Age, 2)).ToString("O") : "");
         }
+        db.Settings.Add(new() { Key = CommunityCategories.Key, Value = Sorts.Write() });
         var main = await db.CommunitySources.FirstAsync(s => s.Main);
         (main.EntriesJson, main.CheckedUtc, main.Commit) = (CommunityLists.Write(All.Where(s => !s.Own).Select((s, i) => Item(s, 20 + i * 3))), w.Now.AddHours(-4), "c07be51d3f");
         main.WishesJson = CommunityLists.Write<CommunityWish>(
         [
             new(61, CommunityWish.Wish, "Drucker auf mehreren Geräten auf einmal einrichten", "Schön wäre ein Job, der einen Netzwerkdrucker samt Treiber auf alle markierten Geräte bringt.", "planned", 18, "druckfuchs", w.Now.AddDays(-19), "", "0.111.0"),
-            new(64, CommunityWish.Bug, "Suche findet Umlaute nur in genauer Schreibweise", "Die Suche nach „muller“ findet „Müller“ nicht.", "done", 7, "beispieladmin", w.Now.AddDays(-13), "Windows Server 2022", "0.110.0"),
+            new(64, CommunityWish.Bug, "Suche findet Umlaute nur in genauer Schreibweise", "Die Suche nach „muller“ findet „Müller“ nicht.", "done", 7, "muster-it", w.Now.AddDays(-13), "Windows Server 2022", "0.110.0"),
             new(70, CommunityWish.Wish, "Bericht als PDF an den Kunden", "Einmal im Monat eine Übersicht mit Updates, Checks und Alarmen.", "open", 24, "muster-it", w.Now.AddDays(-8), "", "0.111.0"),
         ]);
+        // Zwei Wünsche kamen von hier, einer hat neue Antworten.
+        const long Me = 990_001, Team = 990_002, Other = 990_003;
+        db.GitHubAccounts.Add(new() { Id = Guid.CreateVersion7(), GitHubId = Me, Login = "muster-it", ConnectedUtc = w.Now.AddDays(-20), ConnectedBy = w.Admin.Username });
+        foreach (var issue in new[] { 64, 70 }) db.CommunityVotes.Add(new() { Id = Guid.CreateVersion7(), Issue = issue, GitHubId = Me, Kind = CommunityVoteEntity.Wish, AtUtc = w.Now.AddDays(-13), By = w.Admin.Username });
+        foreach (var (issue, state, lines) in new (int, string, List<TalkLine>)[]
+        {
+            (61, CommunityTalk.Planned, [new(1, "bastion-team", Team, "Gute Idee, das kommt mit einer der nächsten Versionen.", w.Now.AddDays(-15), true), new(0, "bastion-team", Team, "", w.Now.AddDays(-15).AddMinutes(4), true, CommunityTalk.Planned)]),
+            (64, CommunityTalk.Done, [new(2, "bastion-team", Team, "Danke, das ist ein Fehler. Die nächste Version behebt ihn.", w.Now.AddDays(-12), true), new(3, "muster-it", Me, "Super, ich probiere es dann aus.", w.Now.AddDays(-11), false), new(0, "bastion-team", Team, "", w.Now.AddDays(-5), true, CommunityTalk.Done)]),
+            (70, CommunityTalk.Open, [new(4, "druckfuchs", Other, "Das könnten wir auch gebrauchen, am liebsten mit eigenem Logo.", w.Now.AddDays(-2), false), new(5, "bastion-team", Team, "Welche Angaben sollen auf die erste Seite?", w.Now.AddHours(-5), true)]),
+        })
+        {
+            var wish = CommunityLists.Wishes(main.WishesJson).First(x => x.Issue == issue);
+            db.CommunityTalks.Add(new() { Issue = issue, CheckedUtc = w.Now, LastUtc = lines[^1].At, Json = JsonSerializer.Serialize(new CommunityTalk(issue, wish.Kind, wish.Title, wish.Text, state, wish.Author, issue == 61 ? Other : Me, wish.Created!.Value, lines), JsonSerializerOptions.Web) });
+        }
+        db.CommunityReads.Add(new() { UserId = w.Admin.Id, Issue = 64, AtUtc = w.Now.AddDays(-5) });
         db.CommunitySources.Add(new() { Id = Guid.CreateVersion7(), Name = "Unsere Sammlung", Repository = "beispiel-it/bastion-sammlung", CreatedUtc = w.Now.AddDays(-15), CreatedBy = w.Admin.Username, CheckedUtc = w.Now.AddHours(-4), Commit = "4f1c9ab27e", EntriesJson = CommunityLists.Write(All.Where(s => s.Own).Select(s => Item(s, 0))) });
         await db.SaveChangesAsync();
     }

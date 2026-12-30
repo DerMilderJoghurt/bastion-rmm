@@ -3,6 +3,7 @@ using AppManagers = Bastion.Agent.Actions.AppManagers;
 using PackageCommand = Bastion.Agent.Actions.PackageCommand;
 using Bastion.Server.Data;
 using Bastion.Server.Languages;
+using Bastion.Server.Jobs;
 using Bastion.Server.Packages;
 using Bastion.Server.Patching;
 using Bastion.Shared.Contracts;
@@ -68,6 +69,29 @@ public class PackageTests
         Assert.Equal("Homebrew kennt nur die neueste Version.", PackageRules.Problem(Config(null, new ConfigPackage("cask:firefox", "Firefox", "162.0")), Brew));
         Assert.NotNull(PackageRules.Problem(Config(null, new ConfigPackage(Firefox, "Firefox", InstalledAs: "**a*")), Winget));
         Assert.Null(PackageRules.Problem(Config(null, new ConfigPackage(Firefox, "Firefox", InstalledAs: "Mozilla Firefox*")), Winget));
+    }
+
+    [Fact]
+    public void Flathub_und_Snap_sind_eigene_Quellen()
+    {
+        PackageSource flathub = new("flatpak", "Flathub", "linux", ["flatpak"]), snap = new("snap", "Snap", "linux", ["snap"]);
+        Assert.Contains(JobRules.Sources, s => s.Key == "flatpak");
+        Assert.Contains(JobRules.Sources, s => s.Key == "snap");
+        Assert.True(flathub is { Latest: true, Slow: true, FromDevices: false, AsUser: false });
+        Assert.True(Apt is { Latest: false, Slow: false, FromDevices: true });
+        Assert.Null(PackageRules.Problem(Config(null, new ConfigPackage("flatpak:org.videolan.VLC", "VLC", Parameters: "--from=flathub")), flathub));
+        Assert.Equal("Flathub kennt nur die neueste Version.", PackageRules.Problem(Config(null, new ConfigPackage("flatpak:org.videolan.VLC", "VLC", "3.0")), flathub));
+        Assert.Null(PackageRules.Problem(Config(null, new ConfigPackage("snap:code", "Code", Parameters: "--classic")), snap));
+        Assert.NotNull(PackageRules.Problem(Config(null, new ConfigPackage("snap:code", "Code", Parameters: "--dangerous")), snap));
+        // Beim Aktualisieren lehnt der Agent weitere Parameter ab.
+        Assert.Equal("--classic", PackageRules.ParametersFor("snap:code", PackageRules.Install, "--classic"));
+        Assert.Null(PackageRules.ParametersFor("snap:code", PackageRules.Upgrade, "--classic"));
+        Assert.Equal("--best", PackageRules.ParametersFor("dnf:nginx", PackageRules.Upgrade, "--best"));
+        // Installiertes steht in der Software-Liste, auch wenn es kein Update gibt.
+        var stand = Stand(null, [Program("snap|code", "code", "1.0"), Program("flatpak|org.videolan.VLC", "VLC", "3.0.23"), Program("flatpak|org.gimp.GIMP@max", "GIMP", "3.2")]);
+        Assert.Equal("1.0", stand.Find("snap:code")?.Version);
+        Assert.Equal("3.0.23", stand.Find("flatpak:org.videolan.VLC")?.Version);
+        Assert.Null(stand.Find("flatpak:org.gimp.GIMP")); // nur im Profil eines Benutzers
     }
 
     [Fact]
@@ -377,4 +401,73 @@ public class PackageTests
     [InlineData("Alle 2 Stunden, Samstag", "Every 2 hours, Saturday")]
     [InlineData("Von 150.0 aktualisiert", "Updated from 150.0")]
     public void Zusammengesetzte_Texte_gibt_es_auf_Englisch(string german, string expected) => Assert.Equal(expected, new LanguageStore().Find("en")!.Say(german));
+}
+
+/// <summary>Softwarepakete (ab 0.113.0): mehrere Programme unter einem Namen, auch aus verschiedenen Quellen.</summary>
+public sealed class SoftwareSetTests
+{
+    private static readonly PackageSource Winget = new("winget", "WinGet", "windows", ["winget"]), Brew = new("brew", "Homebrew", "macos", ["brew", "cask"]);
+    private const string Firefox = "winget:Mozilla.Firefox", Chrome = "winget:Google.Chrome", MacFirefox = "cask:firefox";
+
+    private static SoftwareSetEntity Set(params ConfigPackage[] items) => new() { Id = Guid.NewGuid(), Name = "Standardsoftware", ItemsJson = PackageRules.ToJson(items) };
+    private static PackageConfigEntity Config(string source, params ConfigPackage[] lines)
+    {
+        var c = PackageRules.Fresh(source);
+        (c.Name, c.PackagesJson) = ("Test", PackageRules.ToJson(lines));
+        return c;
+    }
+
+    [Fact]
+    public void Eine_Konfiguration_bekommt_nur_die_Programme_ihrer_Quelle()
+    {
+        var set = Set(new(Firefox, "Firefox"), new(Chrome, "Chrome"), new(MacFirefox, "Firefox"));
+        ConfigPackage line = new(SoftwareSets.IdOf(set.Id), set.Name);
+        var (windows, mac) = (Config("winget", line), Config("brew", line));
+        windows.FromSets = SoftwareSets.For(windows, Winget, [set]);
+        mac.FromSets = SoftwareSets.For(mac, Brew, [set]);
+        Assert.Equal([Firefox, Chrome], PackageRules.Packages(windows).Select(p => p.Id));
+        Assert.Equal([MacFirefox], PackageRules.Packages(mac).Select(p => p.Id));
+        Assert.Equal(line.Id, Assert.Single(PackageRules.Lines(windows)).Id);
+        Assert.Null(PackageRules.Problem(windows, Winget));
+        // Gelöschtes Softwarepaket: nichts tun statt raten.
+        Assert.Empty(SoftwareSets.For(windows, Winget, []));
+    }
+
+    [Fact]
+    public void Ein_einzelner_Eintrag_geht_dem_Softwarepaket_vor()
+    {
+        var set = Set(new(Firefox, "Firefox"), new(Chrome, "Chrome"));
+        var c = Config("winget", new(SoftwareSets.IdOf(set.Id), set.Name), new(Firefox.ToLowerInvariant(), "Firefox ESR", "128.0"));
+        c.FromSets = SoftwareSets.For(c, Winget, [set]);
+        var all = PackageRules.Packages(c);
+        Assert.Equal(2, all.Count);
+        Assert.Equal("128.0", all.Single(p => p.Id.Equals(Firefox, StringComparison.OrdinalIgnoreCase)).Version);
+    }
+
+    [Fact]
+    public void Version_und_Parameter_gibt_es_nur_am_einzelnen_Programm()
+        => Assert.Contains("einzelnen Programm", PackageRules.Problem(Config("winget", new ConfigPackage(SoftwareSets.IdOf(Guid.NewGuid()), "Standardsoftware", "1.0")), Winget));
+
+    [Fact]
+    public void Ein_Softwarepaket_braucht_Namen_und_Programme_aus_eingerichteten_Quellen()
+    {
+        Assert.Null(SoftwareSets.Problem(Set(new(Firefox, "Firefox"), new(MacFirefox, "Firefox")), [Winget, Brew]));
+        Assert.Contains("mindestens ein Programm", SoftwareSets.Problem(Set(), [Winget]));
+        Assert.Contains("keiner eingerichteten Paketquelle", SoftwareSets.Problem(Set(new ConfigPackage(MacFirefox, "Firefox")), [Winget]));
+        // Ein Softwarepaket im Softwarepaket gibt es nicht, sonst ginge es im Kreis.
+        Assert.NotNull(SoftwareSets.Problem(Set(new ConfigPackage(SoftwareSets.IdOf(Guid.NewGuid()), "Anderes")), [Winget, Brew]));
+        var nameless = Set(new ConfigPackage(Firefox, "Firefox"));
+        nameless.Name = "";
+        Assert.Contains("Name", SoftwareSets.Problem(nameless, [Winget]));
+    }
+
+    [Fact]
+    public void Ein_Job_merkt_sich_nur_die_Kennung()
+    {
+        var id = SoftwareSets.IdOf(Guid.NewGuid());
+        var o = JobRules.Clean(JobKinds.Install, new() { Source = SoftwareSets.Key, Programs = [new(id, "Standardsoftware")] });
+        Assert.Equal(id, Assert.Single(o.Programs!).Id);
+        Assert.True(SoftwareSets.Is(id));
+        Assert.False(SoftwareSets.Is("set:quatsch") || SoftwareSets.Is(Firefox) || SoftwareSets.Is(null));
+    }
 }

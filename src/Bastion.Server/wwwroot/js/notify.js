@@ -101,7 +101,7 @@
         };
         const show = () => {
             const left = list.filter(([v, t]) => !chosen.some(c => c.toLowerCase() === v.toLowerCase()) && finds(t, q.value));
-            pop.replaceChildren(...left.slice(0, 100).map(([v, t]) => { const b = raw('button', null, t); b.type = 'button'; b.addEventListener('mousedown', e => { e.preventDefault(); chosen.push(v); q.value = ''; draw(); changed(); q.focus(); show(); }); return b; }), ...(left.length ? [] : [el('p', 'muted', list.length ? 'Nichts gefunden.' : 'Hier gibt es noch nichts.')])); pop.hidden = false;
+            pop.replaceChildren(...left.slice(0, 100).map(([v, t]) => { const b = raw('button', null, t); b.type = 'button'; b.addEventListener('mousedown', e => { e.preventDefault(); chosen.push(v); q.value = ''; draw(); changed(); q.focus(); show(); }); return b; }), ...(left.length ? [] : [el('p', 'muted', list.length ? 'Nichts gefunden.' : 'Hier gibt es noch nichts.')])); pop.hidden = false; window.bastionFloat(pop, box);
         };
         q.addEventListener('focus', show); q.addEventListener('input', show); q.addEventListener('blur', () => { pop.hidden = true; q.value = ''; });
         q.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const first = pop.querySelector('button'); if (!pop.hidden && first && q.value) first.dispatchEvent(new MouseEvent('mousedown', { cancelable: true })); } else if (e.key === 'Escape' && !pop.hidden) { e.preventDefault(); e.stopPropagation(); pop.hidden = true; } else if (e.key === 'Backspace' && !q.value && chosen.length) { chosen.pop(); draw(); q.focus(); changed(); } });
@@ -205,6 +205,62 @@
             },
         });
         logs[key].load = load; if (!open) days.addEventListener('change', () => { logs[key].restart(); load(); });
+    }
+
+    // ---------- Kanäle: Testmail, Microsoft 365, eigener Text ----------
+    /** Schritte einer Prüfung: was ging, woran es lag, und wie weit es nicht mehr kam. */
+    const steps = list => el('ul', 'nt-check', ...list.map(s => el('li', s.ok === true ? 'ok' : s.ok === false ? 'bad' : 'skip', icon(s.ok === true ? 'M5 12l5 5 9-10' : s.ok === false ? 'M6 6l12 12M18 6L6 18' : 'M7 12h10'), el('span', null, raw('strong', null, s.name), s.text && raw('small', null, s.text)))));
+    async function probe(way) {
+        const f = K.dialog('Testmail', 'lb-m'), state = el('p', 'muted', 'Wird verschickt …'); f.d.dataset.noDraft = ''; f.content.append(state); f.ok.hidden = true; f.cancel.textContent = 'Schließen';
+        const r = await post('Probe', { way }); if (!f.d.isConnected) return;
+        f.content.replaceChildren(el('p', 'notice ' + (r.ok ? 'info-box' : 'warn-box'), r.message), r.ok && r.to ? el('p', 'muted', el('span', null, 'An:'), ' ', raw('span', null, r.to)) : '', r.steps?.length ? steps(r.steps) : '');
+        f.ok.hidden = false; f.ok.textContent = 'Noch einmal'; f.ok.onclick = () => { f.d.close(); probe(way); };
+    }
+    for (const b of root.querySelectorAll('[data-nt-probe]')) b.addEventListener('click', () => probe(b.dataset.ntProbe));
+    $('[data-nt-copy]')?.addEventListener('click', () => window.bastionDom.copy($('[data-nt-limit]').textContent));
+
+    async function connect(again) {
+        const f = K.dialog('Mit Microsoft 365 verbinden', 'cm-connect'), read = check('Auch E-Mails lesen, für den Workflow-Auslöser „E-Mail kommt an“', false); f.d.dataset.noDraft = '';
+        f.content.append(el('p', null, 'Bastion legt in eurem Microsoft 365 die App „Bastion RMM“ an, die nur E-Mails senden darf. Dafür meldet sich einmal ein Globaler Administrator bei Microsoft an.'),
+            el('ul', 'nt-list', el('li', null, 'Microsoft fragt nach der Zustimmung für „Microsoft Graph Command Line Tools“. Das ist die App von Microsoft, mit der Bastion einrichtet.'), el('li', null, 'Bastion sieht das Kennwort nicht und speichert die Anmeldung nicht. Angemeldet bleibt nur die neue App, mit einem eigenen Zertifikat.'),
+                again && el('li', null, 'Die vorhandene App bleibt und bekommt ein neues Zertifikat.')), read);
+        f.ok.textContent = 'Weiter'; f.ok.onclick = () => f.busy(async () => {
+            const r = await post('Connect', { read: read.input.checked }); if (!r.ok) { f.say(r.message); return; } if (!f.d.isConnected) return;
+            const open = el('a', 'button', 'Microsoft öffnen'), code = raw('strong', 'cm-code', r.code), state = el('p', 'muted', 'Bastion wartet auf die Anmeldung …'); open.href = r.address; open.target = '_blank'; open.rel = 'noopener noreferrer'; state.setAttribute('role', 'status');
+            f.content.replaceChildren(el('ol', 'cm-steps', el('li', null, el('span', null, 'Kopiere diesen Code:'), el('div', 'cm-codeline', code, K.withIcon(Icons.copy, 'Kopieren', 'secondary small', () => window.bastionDom.copy(r.code)))), el('li', null, el('span', null, 'Öffne Microsoft, gib den Code ein und melde dich als Globaler Administrator an.'), el('div', null, open)), el('li', null, 'Stimme den Rechten zu. Danach geht es hier von selbst weiter.')), state,
+                el('p', 'muted fine', 'Meldet Microsoft „Sie können von hier aus nicht darauf zugreifen“ oder eine gesperrte Anmeldung, verbietet euer bedingter Zugriff die Anmeldung mit Code. Dann nimm den Weg von Hand.'));
+            f.ok.hidden = true; f.d.addEventListener('close', () => post('ConnectStop', {}), { once: true }); wait(state);
+        });
+        async function wait(state) {
+            while (f.d.isConnected) {
+                await new Promise(go => setTimeout(go, 3000)); if (!f.d.isConnected) return;
+                const a = await post('Connected', {}); if (!f.d.isConnected) { if (a.ok && !a.waiting) location.reload(); return; }
+                if (!a.ok) { state.className = 'av-error'; state.textContent = a.message; return; }
+                if (!a.waiting) { finish(a); return; }
+            }
+        }
+        function finish(a) {
+            const from = input(a.from, { type: 'email', max: 254, placeholder: 'technik@example.de' }), name = input(a.name, { max: 100, placeholder: 'IT-Support' }), to = input(a.to, { max: 2000, placeholder: 'technik@example.de' }), field = window.bastionDom.field;
+            f.content.replaceChildren(el('p', 'notice info-box', el('span', null, 'Verbunden. Angemeldet war'), ' ', raw('strong', null, a.account)), field('Absender-Postfach', from, 'Auch ein freigegebenes Postfach geht. Es braucht weder einen Benutzer noch ein Kennwort.'),
+                field('Absendername', name, 'Exchange Online zeigt meist trotzdem den Anzeigenamen des Postfachs.'), field('Empfänger ab Werk', to, 'Mehrere mit Komma. Jede Regel kann eigene haben.'));
+            f.ok.hidden = false; f.ok.textContent = 'Speichern und Testmail schicken'; f.d.addEventListener('close', () => location.assign('/settings/notifications?tab=kanaele')); from.focus();
+            f.ok.onclick = () => f.busy(async () => {
+                const r = await post('ConnectSave', { from: from.value, name: name.value, to: to.value }); if (!r.ok) { f.say(r.message); return; }
+                f.ok.textContent = 'Testmail …'; let p;
+                // Eine neue App kennt Microsoft nicht sofort überall.
+                for (let i = 0; i < 6 && f.d.isConnected; i++) { p = await post('Probe', { way: 'graph' }); if (p.ok || !p.steps?.[0] || p.steps[2]?.ok === false) break; await new Promise(go => setTimeout(go, 10000)); }
+                f.content.replaceChildren(el('p', 'notice ' + (p.ok ? 'info-box' : 'warn-box'), p.message), p.steps?.length ? steps(p.steps) : ''); f.ok.hidden = true; f.cancel.textContent = 'Fertig';
+            });
+        }
+    }
+    $('[data-nt-connect]')?.addEventListener('click', e => connect(!!e.currentTarget.dataset.keep));
+
+    const texts = $('[data-nt-texts]');
+    if (texts) {
+        const fields = [...texts.querySelectorAll('input[data-standard], textarea[data-standard]')]; let last = fields[1];
+        for (const i of fields) i.addEventListener('focus', () => { last = i; });
+        texts.querySelector('[data-nt-tokens]').addEventListener('click', e => { const t = e.target.closest('[data-token]')?.dataset.token; if (!t) return; last.setRangeText(t, last.selectionStart, last.selectionEnd, 'end'); last.dispatchEvent(new Event('input', { bubbles: true })); last.focus(); });
+        texts.querySelector('[data-nt-standard]').addEventListener('click', async () => { if (!await bastionConfirm('Betreff und Text werden wieder so, wie Bastion sie mitbringt. Gespeichert ist es erst mit „Speichern“.', { title: 'Texte zurücksetzen?', ok: 'Zurücksetzen' })) return; for (const i of fields) { i.value = i.dataset.standard; i.dispatchEvent(new Event('input', { bubbles: true })); } });
     }
 
     // ---------- Laden ----------

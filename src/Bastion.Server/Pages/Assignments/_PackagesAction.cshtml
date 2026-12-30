@@ -1,10 +1,22 @@
 @model Bastion.Server.Assignments.PackagesAction.Form
 @inherits TextView<TModel>
 @using Bastion.Server.Packages
-@if (Model.All.Count == 0)
+@if (Model.All.Count + Model.Sets.Count == 0)
 {
-    <p class="muted">Es ist noch keine Konfiguration für Programmpakete angelegt. Das geht unter Automation, „Patchmanagement“.</p>
+    <p class="muted">Es ist noch keine Konfiguration und kein Softwarepaket angelegt. Das geht unter Automation, „Patchmanagement“.</p>
 }
+@if (Model.Sets.Count > 0)
+{
+    <p class="muted fine">Softwarepakete: Bastion installiert alle Programme darin, soweit es sie für das System gibt, und hält sie aktuell. Uhrzeit und Konto stellst du danach im Patchmanagement ein.</p>
+    <div class="bl-choice">
+        @foreach (var (set, text) in Model.Sets)
+        {
+            <label><input type="checkbox" name="packageSet" value="@set.Id" checked="@Model.ChosenSets.Contains(set.Id)" />
+                <span><strong>@Data(set.Name)</strong><small>@Data(text)</small></span></label>
+        }
+    </div>
+}
+@if (Model.Sets.Count > 0 && Model.All.Count > 0) { <p class="muted fine">Konfigurationen:</p> }
 <div class="bl-choice">
     @foreach (var (config, source) in Model.All)
     {

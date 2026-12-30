@@ -11,7 +11,7 @@
 }
 <link rel="stylesheet" href="~/lib/xterm/xterm.css" asp-append-version="true" />
 
-<div class="term" data-shell data-session="@Model.SessionId.ToString("N")" data-windows="@(Model.Windows ? "1" : "0")"
+<div class="term" data-shell data-host="@Data(Model.Device.Hostname)" data-session="@Model.SessionId.ToString("N")" data-windows="@(Model.Windows ? "1" : "0")"
      data-user="@(Model.UserSession?.ToString() ?? "")" data-device="@Model.Device.Id" data-shell-kind="@current.Item1">
     <div class="remote-bar">
         <svg class="term-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9l3 3-3 3M12 15h5" /></svg>
@@ -19,6 +19,7 @@
         <span class="badge">@(Model.Container is { } cId ? $"Proxmox-Container {cId}" : current.Item2)</span>
         <span class="badge" data-shell-as>@(Model.UserSession is { } us ? $"Benutzer (Sitzung {us})" : Model.Windows ? "SYSTEM" : "root")</span>
         <span class="remote-spacer"></span>
+        <partial name="_ShellRecord" model="new CaptureRights(Model.CanScreenshot, Model.CanRecord)" />
         @if (Model.CanCommands)
         {
             <details class="remote-menu" data-shell-commands>
@@ -77,4 +78,6 @@
 
 <script src="~/lib/xterm/xterm.js" asp-append-version="true"></script>
 <script src="~/lib/xterm/addon-fit.js" asp-append-version="true"></script>
+<script src="~/js/remote-record.js" asp-append-version="true"></script>
+<script src="~/js/shell-record.js" asp-append-version="true"></script>
 <script src="~/js/shell.js" asp-append-version="true"></script>

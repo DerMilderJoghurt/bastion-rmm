@@ -6,6 +6,8 @@ public sealed class CustomerEntity : Customers.IMaintainable, Customers.ICommiss
     public Guid Id { get; set; }
     public string Name { get; set; } = "";
     public string Notes { get; set; } = "";
+    /// <summary>Was die KI bei diesem Kunden beachten soll (ab 0.113.0). Ein Hinweis, kein Schutz.</summary>
+    public string AiNotes { get; set; } = "";
     public DateTimeOffset CreatedUtc { get; set; }
     /// <summary>Zuletzt geändert (ab 0.40.0).</summary>
     public DateTimeOffset? UpdatedUtc { get; set; }

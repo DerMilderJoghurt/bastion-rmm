@@ -190,4 +190,11 @@
     apply();
     const wanted = commands.get(new URLSearchParams(location.search).get('open'));
     if (wanted) addEventListener('load', () => open(wanted));
+    // Ein Skript aus dem KI-Chat oder aus der Bibliothek, siehe ai-chat.js und library-command.js.
+    if (new URLSearchParams(location.search).get('new') === 'ai') {
+        let given = null;
+        try { given = JSON.parse(sessionStorage.getItem('bastion.command.new')); sessionStorage.removeItem('bastion.command.new'); } catch { /* dann eben leer */ }
+        history.replaceState(null, '', location.pathname);
+        if (given && may('edit')) addEventListener('load', () => { open({ description: '', seconds: 60, windows: '', linux: '', mac: '', changes: true, aiAllowed: false, ...given }, false, { key: null }); template = null; releaseRow.hidden = false; if (given.note) bastionToast(given.note, 'warn', 12000); edit.querySelector('[data-ac-title]').textContent = bastionSay('Neuer KI-Befehl'); });
+    }
 })();
