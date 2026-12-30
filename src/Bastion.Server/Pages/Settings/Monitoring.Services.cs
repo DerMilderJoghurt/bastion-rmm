@@ -39,7 +39,7 @@ public sealed partial class MonitoringModel
 
     private IQueryable<AgentEntity> DevicesWithAsync(EffectiveAccess access, string[] names, string? title)
         => UserAccess.FilterDevices(db.Agents.FromSql($"""
-            SELECT * FROM agents WHERE EXISTS (SELECT 1 FROM jsonb_path_query(services_json, '$[*]') p WHERE jsonb_typeof(p) = 'object' AND p->>'name' = ANY({names}) AND ({title}::text IS NULL OR coalesce(p->>'displayName', '') = {title}::text))
+            SELECT * FROM agents WHERE archived_utc IS NULL AND EXISTS (SELECT 1 FROM jsonb_path_query(services_json, '$[*]') p WHERE jsonb_typeof(p) = 'object' AND p->>'name' = ANY({names}) AND ({title}::text IS NULL OR coalesce(p->>'displayName', '') = {title}::text))
             """).AsNoTracking(), access, Permissions.ServicesView).Where(a => a.RemovalRequestedUtc == null);
 
     public async Task<IActionResult> OnGetServiceDevicesAsync(string name, string? title, CancellationToken ct)

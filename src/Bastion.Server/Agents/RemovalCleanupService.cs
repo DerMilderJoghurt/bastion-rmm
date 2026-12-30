@@ -65,14 +65,14 @@ public sealed class RemovalCleanupService(
         if (placed.Count > 0) await scope.ServiceProvider.GetRequiredService<Customers.PlaceDeletion>().FinishAsync(ct);
         await retention.PruneAsync(db, time.GetUtcNow(), ct);
         await scope.ServiceProvider.GetRequiredService<Chat.ChatService>().PruneFilesAsync(db, ct);
-        // Werte eigener Felder an Geräten, die es nicht mehr gibt (Geräte werden an mehreren Stellen gelöscht).
-        await db.CustomFieldValues.Where(v => v.Scope == "device" && !db.Agents.Any(a => a.Id == v.TargetId) && !db.NetworkDevices.Any(d => d.Id == v.TargetId)).ExecuteDeleteAsync(ct);
-        await db.CustomFieldChanges.Where(v => !db.Agents.Any(a => a.Id == v.TargetId) && !db.NetworkDevices.Any(d => d.Id == v.TargetId) && !db.Sites.Any(s => s.Id == v.TargetId) && !db.Customers.Any(c => c.Id == v.TargetId)).ExecuteDeleteAsync(ct);
-        await db.CheckOverrides.Where(s => !db.Agents.Any(a => a.Id == s.AgentId) && !db.NetworkDevices.Any(d => d.Id == s.AgentId)).ExecuteDeleteAsync(ct);
-        await db.CheckMemories.Where(s => !db.Agents.Any(a => a.Id == s.DeviceId) && !db.NetworkDevices.Any(d => d.Id == s.DeviceId)).ExecuteDeleteAsync(ct);
-        await db.CheckStates.Where(s => !db.Agents.Any(a => a.Id == s.DeviceId) && !db.NetworkDevices.Any(d => d.Id == s.DeviceId)).ExecuteDeleteAsync(ct);
-        await db.CheckAlarms.Where(s => !db.Agents.Any(a => a.Id == s.DeviceId) && !db.NetworkDevices.Any(d => d.Id == s.DeviceId)).ExecuteDeleteAsync(ct);
-        await db.CheckResults.Where(s => !db.Agents.Any(a => a.Id == s.DeviceId) && !db.NetworkDevices.Any(d => d.Id == s.DeviceId)).ExecuteDeleteAsync(ct);
+        // Werte eigener Felder an Geräten, die es nicht mehr gibt (Geräte werden an mehreren Stellen gelöscht). Archivierte gibt es noch.
+        await db.CustomFieldValues.IgnoreQueryFilters().Where(v => v.Scope == "device" && !db.Agents.Any(a => a.Id == v.TargetId) && !db.NetworkDevices.Any(d => d.Id == v.TargetId)).ExecuteDeleteAsync(ct);
+        await db.CustomFieldChanges.IgnoreQueryFilters().Where(v => !db.Agents.Any(a => a.Id == v.TargetId) && !db.NetworkDevices.Any(d => d.Id == v.TargetId) && !db.Sites.Any(s => s.Id == v.TargetId) && !db.Customers.Any(c => c.Id == v.TargetId)).ExecuteDeleteAsync(ct);
+        await db.CheckOverrides.IgnoreQueryFilters().Where(s => !db.Agents.Any(a => a.Id == s.AgentId) && !db.NetworkDevices.Any(d => d.Id == s.AgentId)).ExecuteDeleteAsync(ct);
+        await db.CheckMemories.IgnoreQueryFilters().Where(s => !db.Agents.Any(a => a.Id == s.DeviceId) && !db.NetworkDevices.Any(d => d.Id == s.DeviceId)).ExecuteDeleteAsync(ct);
+        await db.CheckStates.IgnoreQueryFilters().Where(s => !db.Agents.Any(a => a.Id == s.DeviceId) && !db.NetworkDevices.Any(d => d.Id == s.DeviceId)).ExecuteDeleteAsync(ct);
+        await db.CheckAlarms.IgnoreQueryFilters().Where(s => !db.Agents.Any(a => a.Id == s.DeviceId) && !db.NetworkDevices.Any(d => d.Id == s.DeviceId)).ExecuteDeleteAsync(ct);
+        await db.CheckResults.IgnoreQueryFilters().Where(s => !db.Agents.Any(a => a.Id == s.DeviceId) && !db.NetworkDevices.Any(d => d.Id == s.DeviceId)).ExecuteDeleteAsync(ct);
         foreach (var job in await Jobs.JobService.ForgetDevicesAsync(db, ct))
         {
             logger.LogInformation("Job „{Job}“: Seine Geräte gibt es nicht mehr. Er bleibt stehen, läuft aber nirgends", job.Name);

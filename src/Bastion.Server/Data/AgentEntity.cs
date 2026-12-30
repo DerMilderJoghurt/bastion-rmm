@@ -202,4 +202,13 @@ public sealed class AgentEntity : Customers.IMaintainable
     public UserEntity? ContactUser { get; set; }
     public string Notes { get; set; } = "";
     public List<string> Tags { get; set; } = [];
+
+    /// <summary>
+    /// Archiviert (ab 0.114.0): Das Gerät bleibt samt Verlauf erhalten, kommt aber nirgends mehr vor. Abfragen lassen es von selbst weg, siehe <see cref="Agents.DeviceArchive"/>.
+    /// Meldet sich der Agent wieder, ist das Gerät zurück.
+    /// </summary>
+    public DateTimeOffset? ArchivedUtc { get; set; }
+    public string? ArchivedBy { get; set; }
+    /// <summary>Warum, zum Beispiel „Ersetzt durch PC-07“.</summary>
+    public string? ArchivedNote { get; set; }
 }

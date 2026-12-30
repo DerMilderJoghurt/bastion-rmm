@@ -356,3 +356,18 @@ func TestAgentClientReconnects(t *testing.T) {
 		t.Fatal(err, dials)
 	}
 }
+
+// Jeder Bereich des Fensters steht auch im Menü des Symbols, in derselben Reihenfolge.
+func TestMenuKnowsEverySection(t *testing.T) {
+	p, _ := samplePanel(t)
+	p.state.Sections = []string{"home", "device", "hardware", "software", "kiosk", "actions", "search", "tools", "updates", "remote", "vpn", "chat"}
+	m := agentMenu(p, nil)
+	if len(m) != 4+len(p.state.Sections) || m[4].Label != "Übersicht" || sectionOf(m[4].ID) != "home" {
+		t.Fatal(m)
+	}
+	for i, s := range p.state.Sections {
+		if sectionOf(m[4+i].ID) != s || glyphs[m[4+i].Icon] == "" {
+			t.Error(s, m[4+i])
+		}
+	}
+}

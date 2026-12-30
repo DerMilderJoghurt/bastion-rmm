@@ -136,6 +136,18 @@ public sealed class CustomFieldService(BastionDbContext db, IDataProtectionProvi
         return row;
     }
 
+    /// <summary>Übernimmt den Wert eines anderen Geräts. Ein Passwort bleibt dabei verschlüsselt, wie es ist (ab 0.114.0).</summary>
+    public async Task CopyAsync(CustomFieldEntity field, CustomFieldValueEntity value, Guid targetId, string by, CancellationToken ct)
+    {
+        var secret = field.Type == "password";
+        if (!secret) { await SetAsync(field, value.Scope, targetId, value.Value, by, ct); return; }
+        if (await db.CustomFieldValues.AnyAsync(v => v.FieldId == field.Id && v.TargetId == targetId, ct)) return;
+        var now = DateTimeOffset.UtcNow;
+        db.CustomFieldValues.Add(new() { FieldId = field.Id, Scope = value.Scope, TargetId = targetId, Value = value.Value, UpdatedBy = Clip(by, 200), UpdatedUtc = now });
+        db.CustomFieldChanges.Add(new() { FieldId = field.Id, TargetId = targetId, AtUtc = now, By = Clip(by, 200), Before = null, After = "" });
+        await db.SaveChangesAsync(ct);
+    }
+
     private static string Clip(string text, int max) => text.Length <= max ? text : text[..max];
 
     /// <summary>Verlauf eines Felds an einer Stelle, das Neueste zuerst.</summary>

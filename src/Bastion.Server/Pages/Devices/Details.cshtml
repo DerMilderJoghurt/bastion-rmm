@@ -523,7 +523,7 @@ else if (d.RemovalRequestedUtc is { } requested)
                         </div>
                     </div>
                 }
-                @if (Model.CanComputerName || Model.CanConfigure || Model.CanEdit)
+                @if (Model.CanComputerName || Model.CanConfigure || Model.CanEdit || Model.CanReplace)
                 {
                     <div class="menu-sub">
                         <button type="button" class="menu-item has-sub" data-menu-sub aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4" /></svg> <span>Gerät ändern</span><span class="sub-arrow" aria-hidden="true">▸</span></button>
@@ -542,6 +542,10 @@ else if (d.RemovalRequestedUtc is { } requested)
                             @if (Model.CanEdit)
                             {
                                 <button type="button" class="menu-item" data-need="@Permissions.DevicesEditSite" data-move-device><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg> Zu anderem Kunden verschieben</button>
+                            }
+                            @if (Model.CanReplace)
+                            {
+                                <button type="button" class="menu-item" data-replace-device="@d.Id" data-tip="Dieses Gerät ist das neue und übernimmt vom alten Tags, Felder, Notizen, Zuweisungen und Programme"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-3-3M20 16H7l3 3" /></svg> Altes Gerät ersetzen</button>
                             }
                         </div>
                     </div>
@@ -1425,6 +1429,7 @@ else
     <partial name="_AppsDialog" model="Model" />
 }
 <script src="~/js/device-search.js" asp-append-version="true"></script>
+@if (Model.CanReplace) { <script src="~/js/device-replace.js" asp-append-version="true"></script> }
 <script src="~/js/queue.js" asp-append-version="true"></script>
 <script src="~/js/ai-command-run.js" asp-append-version="true"></script>
 <script src="~/js/extra-networks.js" asp-append-version="true"></script>

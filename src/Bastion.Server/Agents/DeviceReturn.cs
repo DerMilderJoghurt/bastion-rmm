@@ -33,14 +33,14 @@ public sealed class DeviceReturn(BastionDbContext db, AgentConnectionTracker tra
         byte[] newSecretHash, CancellationToken ct)
     {
         if (previous is null || string.IsNullOrEmpty(previous.AgentSecret)) return null;
-        var agent = await db.Agents.AsNoTracking().Include(a => a.Site).FirstOrDefaultAsync(a => a.Id == previous.AgentId, ct);
+        var agent = await DeviceArchive.All(db).AsNoTracking().Include(a => a.Site).FirstOrDefaultAsync(a => a.Id == previous.AgentId, ct);
         if (agent is null || !SecretHasher.Verify(previous.AgentSecret, agent.SecretHash)) return null;
         if (agent.RemovalRequestedUtc is not null || tracker.IsConnected(agent.Id)) return null;
         if (siteId is not null && agent.Site is { } site && !await db.Sites.AnyAsync(s => s.Id == siteId && s.CustomerId == site.CustomerId, ct)) return null;
 
         // Die Bedingung auf das alte Geheimnis lässt von zwei gleichzeitigen Klonen nur einen durch.
         var target = siteId ?? agent.SiteId;
-        var updated = await db.Agents.Where(a => a.Id == agent.Id && a.SecretHash == agent.SecretHash && a.RemovalRequestedUtc == null)
+        var updated = await DeviceArchive.All(db).Where(a => a.Id == agent.Id && a.SecretHash == agent.SecretHash && a.RemovalRequestedUtc == null)
             .ExecuteUpdateAsync(s => s.SetProperty(a => a.SecretHash, newSecretHash).SetProperty(a => a.SiteId, target), ct);
         if (updated == 0) return null;
         (agent.SiteId, agent.Site) = (target, null);
@@ -59,11 +59,11 @@ public sealed class DeviceReturn(BastionDbContext db, AgentConnectionTracker tra
         var serial = Serial(agent.SerialNumber)?.ToLowerInvariant();
         var twins = await SameMachineAsync(agent, ct);
         // Die allermeisten neuen Geräte gab es noch nicht. Dafür nicht alle Einträge laden.
-        if (twins.Count == 0 && (serial is null || !await db.Agents.AnyAsync(a => a.Id != agent.Id && a.SerialNumber != null && a.SerialNumber.Trim().ToLower() == serial, ct))) return null;
+        if (twins.Count == 0 && (serial is null || !await DeviceArchive.All(db).AnyAsync(a => a.Id != agent.Id && a.SerialNumber != null && a.SerialNumber.Trim().ToLower() == serial, ct))) return null;
         var sure = (await AllAsync(agent, null, twins, ct)).Where(c => Proven(c.Reasons)).ToList();
         if (sure is not [var old]) return null;
         var customer = await CustomerAsync(agent, ct);
-        var others = (await db.Agents.AsNoTracking().Where(a => a.Id != agent.Id && a.Id != old.Id && a.RemovalRequestedUtc == null)
+        var others = (await DeviceArchive.All(db).AsNoTracking().Where(a => a.Id != agent.Id && a.Id != old.Id && a.RemovalRequestedUtc == null)
             .Select(a => new { a.Id, Customer = a.Site == null ? (Guid?)null : a.Site.CustomerId, a.SerialNumber, a.NetworkJson, a.LastSeenUtc }).ToListAsync(ct))
             .Where(a => a.Customer == customer || a.LastSeenUtc >= agent.CreatedUtc || tracker.IsConnected(a.Id)).Select(a => new Traits("", a.SerialNumber, a.NetworkJson, twins.Contains(a.Id) ? MachineOf(agent) : null));
         return Shared(TraitsOf(agent), others) ? null : old;
@@ -97,7 +97,7 @@ public sealed class DeviceReturn(BastionDbContext db, AgentConnectionTracker tra
     {
         if (agent.PredecessorDismissed || agent.RemovalRequestedUtc is not null || !AgentFeatures.Supports(agent.AgentVersion, AgentFeatures.RejoinMinVersion)) return [];
         var customer = await CustomerAsync(agent, ct);
-        var list = await db.Agents.AsNoTracking()
+        var list = await DeviceArchive.All(db).AsNoTracking()
             .Where(a => a.Id != agent.Id && (only == null || a.Id == only) && a.OsPlatform == agent.OsPlatform && a.RemovalRequestedUtc == null
                         && a.CreatedUtc < agent.CreatedUtc && (a.LastSeenUtc == null || a.LastSeenUtc < agent.CreatedUtc)
                         && (customer == null ? a.SiteId == null : a.Site!.CustomerId == customer))
@@ -182,7 +182,7 @@ public sealed class DeviceReturn(BastionDbContext db, AgentConnectionTracker tra
         var secret = SecretHasher.NewSecret();
         var hash = SecretHasher.Hash(secret);
         // Zuerst am Server: Sobald der Agent die Daten hat, verbindet er sich damit.
-        await db.Agents.Where(a => a.Id == previousId).ExecuteUpdateAsync(s => s.SetProperty(a => a.SecretHash, hash), CancellationToken.None);
+        await DeviceArchive.All(db).Where(a => a.Id == previousId).ExecuteUpdateAsync(s => s.SetProperty(a => a.SecretHash, hash), CancellationToken.None);
         var result = await actions.RunAsync(agent.Id, AgentActions.Rejoin, new Dictionary<string, string> { ["id"] = previousId.ToString(), ["secret"] = secret }, user, CancellationToken.None);
         if (!result.Ok) return result;
         await MergeAsync(db, agent.Id, previousId);
@@ -202,7 +202,8 @@ public sealed class DeviceReturn(BastionDbContext db, AgentConnectionTracker tra
                 tags = o.tags || ARRAY(SELECT t FROM unnest(n.tags) t WHERE t <> ALL (o.tags)),
                 contact_user_id = COALESCE(o.contact_user_id, n.contact_user_id),
                 hostname = CASE WHEN o.system_hostname IS NULL AND n.system_hostname IS NOT NULL THEN n.hostname ELSE o.hostname END,
-                system_hostname = COALESCE(o.system_hostname, n.system_hostname)
+                system_hostname = COALESCE(o.system_hostname, n.system_hostname),
+                archived_utc = NULL, archived_by = NULL, archived_note = NULL
             FROM agents n WHERE o.id = {to} AND n.id = {from};
             UPDATE maintenance_periods SET agent_id = {to} WHERE agent_id = {from};
             UPDATE maintenance_window_devices d SET agent_id = {to} WHERE d.agent_id = {from}

@@ -12,6 +12,7 @@ using Bastion.Server.NetworkDevices;
 using Bastion.Server.Customers;
 using Bastion.Server.Users;
 using Bastion.Server.Workflows;
+using Bastion.Shared.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -24,6 +25,8 @@ namespace Bastion.Server.Notifications;
 public sealed class NotifyWatch(IServiceScopeFactory scopes, Notifier notifier, AgentConnectionTracker tracker, OfflineSettings offline, CertificateBoard certificates, DemoMode demo, IOptions<BastionOptions> options, TimeProvider time, ILogger<NotifyWatch> logger) : BackgroundService
 {
     public const int KeepDays = 90;
+    /// <summary>So viel vom Text eines Benutzers steht in der Nachricht.</summary>
+    private const int MaxReport = 1500;
     private static readonly TimeSpan Every = TimeSpan.FromSeconds(10), Overlap = TimeSpan.FromMinutes(1), Slow = TimeSpan.FromMinutes(5);
     /// <summary>Nach einem Neustart von Bastion verbinden sich erst alle Geräte wieder.</summary>
     private static readonly TimeSpan Settle = TimeSpan.FromMinutes(4);
@@ -34,6 +37,8 @@ public sealed class NotifyWatch(IServiceScopeFactory scopes, Notifier notifier, 
     private static readonly Dictionary<string, string> Recorded = new() { [NotifyEvents.Job] = WorkflowCatalog.Job, [NotifyEvents.Update] = WorkflowCatalog.UpdateFail, [NotifyEvents.Vulnerability] = WorkflowCatalog.Vuln };
 
     private sealed record Cursor(DateTimeOffset At, Dictionary<string, DateTimeOffset> Seen);
+    /// <summary>VMs, die beim letzten Blick gesichert waren.</summary>
+    private HashSet<string> _saved = [];
     private sealed record First(DateTimeOffset At, short Level);
     private sealed record Found(string Event, string Key, Guid Device, short Level, string Title, string Detail, DateTimeOffset At);
     private sealed record Place(string Name, bool Network, Guid? SiteId, string Site, Guid? CustomerId, string Customer, IReadOnlyList<string> CustomerTags, NotifyMember Member);
@@ -199,7 +204,8 @@ public sealed class NotifyWatch(IServiceScopeFactory scopes, Notifier notifier, 
     private async Task<List<Found>> SlowAsync(IServiceProvider services, BastionDbContext db, List<(NotifyRuleEntity Entity, NotifyRule Rule)> rules, Dictionary<string, NotifyMarkEntity> marks, DateTimeOffset now, CancellationToken ct)
     {
         var (backup, cert, wanted) = (Hears(rules, NotifyEvents.Backup), Hears(rules, NotifyEvents.Certificate), Hears(rules, NotifyEvents.Baseline));
-        var heard = $"{backup} {cert} {wanted}";
+        var vms = Hears(rules, NotifyEvents.VmBackup);
+        var heard = $"{backup} {cert} {wanted} {vms}";
         if (_slow is { } fresh && fresh.Heard == heard && now - fresh.At < Slow) return fresh.List;
         List<Found> list = [];
         if (backup)
@@ -216,8 +222,19 @@ public sealed class NotifyWatch(IServiceScopeFactory scopes, Notifier notifier, 
         if (wanted)
             foreach (var x in await (from b in db.BaselineStates.AsNoTracking() where b.State == BaselineStateEntity.Differs || b.State == BaselineStateEntity.Failed join v in db.Baselines on b.BaselineId equals v.Id select new { b.AgentId, b.BaselineId, b.Message, v.Name }).ToListAsync(ct))
                 list.Add(new(NotifyEvents.Baseline, $"baseline:{x.AgentId:N}:{x.BaselineId:N}", x.AgentId, 1, "Vorgabe weicht ab", $"{x.Name}: {x.Message}", now));
+        HashSet<string> saved = [];
+        if (vms)
+            foreach (var v in await services.GetRequiredService<VmBackups>().LoadAsync(null, ct))
+            {
+                if (v.State == "ok") saved.Add(NotifyPlan.Key(v.Key));
+                // Was aus ist und noch nie gesichert wurde, steht nur auf der Seite „Backups“.
+                if (!v.Open || v.State == "none" && !v.Running) continue;
+                list.Add(new(NotifyEvents.VmBackup, v.Key, v.HostId, (short)(v.State == "gone" ? 2 : 1), v.State == "gone" ? "VM wird nicht mehr gesichert" : "VM ohne Backup",
+                    string.Join('\n', new[] { $"{v.Name} ({v.GuestId.Split('/')[^1]})", v.Why, v.Good is { } last ? $"Zuletzt gesichert: {TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeMilliseconds(last), TimeZoneInfo.Local):dd.MM.yyyy HH:mm}" : null }.OfType<string>()), now));
+            }
+        _saved = saved;
         // Seit wann es so ist, steht nirgends. Was beim ersten Blick schon so war, meldet keine Regel.
-        foreach (var (kind, on) in new[] { (NotifyEvents.Backup, backup), (NotifyEvents.Certificate, cert), (NotifyEvents.Baseline, wanted) })
+        foreach (var (kind, on) in new[] { (NotifyEvents.Backup, backup), (NotifyEvents.Certificate, cert), (NotifyEvents.Baseline, wanted), (NotifyEvents.VmBackup, vms) })
         {
             if (!on) { Write(db, marks, kind, null); continue; }
             var before = Read<Dictionary<string, First>>(marks, kind);
@@ -249,12 +266,37 @@ public sealed class NotifyWatch(IServiceScopeFactory scopes, Notifier notifier, 
             foreach (var e in found) seen[e.Key] = now;
             Write(db, marks, kind, new Cursor(now, seen));
         }
+        if (!Hears(rules, NotifyEvents.Report)) Write(db, marks, NotifyEvents.Report, null);
+        else if (Read<Cursor>(marks, NotifyEvents.Report) is not { } cursor) Write(db, marks, NotifyEvents.Report, new Cursor(now, []));
+        else
+        {
+            var found = (await ReportsAsync(db, cursor.At - Overlap, ct)).Where(f => !cursor.Seen.ContainsKey(f.Key)).ToList();
+            var seen = cursor.Seen.Where(s => s.Value > now - 5 * Overlap).ToDictionary();
+            foreach (var f in found) seen[f.Key] = now;
+            Write(db, marks, NotifyEvents.Report, new Cursor(now, seen));
+            list.AddRange(found);
+        }
         if (!Hears(rules, NotifyEvents.Device)) Write(db, marks, NotifyEvents.Device, null);
         else
         {
             var all = await db.Agents.AsNoTracking().Where(a => a.LastInventoryUtc != null && a.RemovalRequestedUtc == null).Select(a => new { a.Id, a.OsDescription }).ToListAsync(ct);
             if (Read<HashSet<Guid>>(marks, NotifyEvents.Device) is { } known) list.AddRange(all.Where(a => !known.Contains(a.Id)).Select(a => new Found(NotifyEvents.Device, $"device:{a.Id:N}", a.Id, 0, "Neues Gerät", a.OsDescription ?? "", now)));
             Write(db, marks, NotifyEvents.Device, all.Select(a => a.Id).Order());
+        }
+        return list;
+    }
+
+    /// <summary>Über „Problem melden“ Geschriebenes. Text und Bild kommen kurz davor als eigene Nachrichten, der angehängte Stand des Geräts bleibt im Chat.</summary>
+    private static async Task<List<Found>> ReportsAsync(BastionDbContext db, DateTimeOffset since, CancellationToken ct)
+    {
+        List<Found> list = [];
+        foreach (var r in await db.ChatMessages.AsNoTracking().Where(m => m.AtUtc > since && m.Kind == ChatKinds.Auto && m.Author == Chat.ChatService.FactsAuthor).OrderBy(m => m.Id).Select(m => new { m.Id, m.AtUtc, m.Chat }).Take(200).ToListAsync(ct))
+        {
+            var from = r.AtUtc.AddMinutes(-2);
+            var said = await db.ChatMessages.AsNoTracking().Where(m => m.ChatId == r.Chat!.Id && m.Id < r.Id && m.AtUtc >= from && m.Kind == ChatKinds.User).OrderBy(m => m.Id).Select(m => new { m.Text, File = m.FileId != null, Image = m.FileImage != "" }).ToListAsync(ct);
+            var text = string.Join('\n', said.Where(m => !m.File).Select(m => m.Text.Trim()));
+            var files = said.Count(m => m.File) switch { 0 => null, 1 => said.Exists(m => m.Image) ? "Mit einem Bild, zu sehen im Chat." : "Mit einer Datei, zu sehen im Chat.", var n => $"Mit {n} Dateien, zu sehen im Chat." };
+            list.Add(new(NotifyEvents.Report, $"report:{r.Chat!.Id:N}:{r.Id}", r.Chat.AgentId, 1, "Benutzer meldet ein Problem", string.Join('\n', new[] { Chat.ChatViews.NameOf(r.Chat), text.Length > MaxReport ? text[..MaxReport].TrimEnd() + " …" : text, files }.Where(x => !string.IsNullOrWhiteSpace(x))), r.AtUtc));
         }
         return list;
     }
@@ -287,6 +329,8 @@ public sealed class NotifyWatch(IServiceScopeFactory scopes, Notifier notifier, 
             // Gelöscht ist nicht erneuert.
             if (d.Event == NotifyEvents.Credential) return Hears(rules, d.Event) && credentials.Contains(d.Incident) ? new(false, false, "") : silent;
             if (d.DeviceId is not { } device || !agents.Contains(device) && !networks.ContainsKey(device)) return silent;
+            // Gelöscht, ausgeblendet oder nicht mehr zu erkennen ist nicht gesichert.
+            if (d.Event == NotifyEvents.VmBackup) return Hears(rules, d.Event) && _saved.Contains(d.Incident) ? new(false, maintained, "") : silent;
             if (d.Event is NotifyEvents.Backup or NotifyEvents.Certificate or NotifyEvents.Baseline) return Hears(rules, d.Event) ? new(false, maintained, "") : silent;
             if (!alarms.TryGetValue(long.Parse(d.Incident["alarm:".Length..], System.Globalization.CultureInfo.InvariantCulture), out var alarm) || alarm.EndReason is not null) return silent;
             if (alarm.EndedUtc is not { } ended) return null;

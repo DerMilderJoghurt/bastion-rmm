@@ -165,6 +165,17 @@ public sealed class PlaceDeletion(BastionDbContext db, Uninstalls uninstalls, Re
             var (agentIds, deviceIds, siteIds) = (agents.ConvertAll(a => a.Id), devices.ConvertAll(d => d.Id), sites.ConvertAll(s => s.Id));
             monitors = [.. devices.Select(d => d.MonitorId).Where(m => m is { } id && !agentIds.Contains(id)).Distinct()];
             await db.NetworkDevices.Where(d => deviceIds.Contains(d.Id)).ExecuteDeleteAsync(ct);
+            // Was im Archiv liegt, geht mit. Meldet sich so ein Agent doch noch, deinstalliert er sich.
+            var archived = await DeviceArchive.Archived(db).AsNoTracking().Include(a => a.Site).Where(a => siteIds.Contains(a.SiteId!.Value)).WithoutInventory().ToListAsync(ct);
+            if (archived.Count > 0)
+            {
+                removed.Remember(archived.Select(a => (a, $"{place.Customer} · {a.Site?.Name}")), _ => by);
+                await db.SaveChangesAsync(ct);
+                db.ChangeTracker.Clear();
+                var old = archived.ConvertAll(a => a.Id);
+                await DeviceArchive.Archived(db).Where(a => old.Contains(a.Id)).ExecuteDeleteAsync(ct);
+                await CustomFields.CustomFieldService.RemoveTargetsAsync(db, [.. old], ct);
+            }
             await db.Agents.Where(a => agentIds.Contains(a.Id)).ExecuteDeleteAsync(ct);
             await db.Sites.Where(s => siteIds.Contains(s.Id)).ExecuteDeleteAsync(ct);
             if (!place.IsSite) await db.Customers.Where(c => c.Id == place.CustomerId).ExecuteDeleteAsync(ct);

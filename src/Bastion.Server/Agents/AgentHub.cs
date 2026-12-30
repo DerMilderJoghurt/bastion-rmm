@@ -22,6 +22,7 @@ public sealed class AgentHub(
     AgentSwitches switches,
     InstallQueues installs,
     Uninstalls uninstalls,
+    DeviceArchive archive,
     OwnPackages.OwnOrders ownPackages,
     AuditLog audit,
     ConnectLauncher connect,
@@ -81,6 +82,7 @@ public sealed class AgentHub(
             await base.OnConnectedAsync();
             return;
         }
+        await archive.ConnectedAsync(id);
         tracker.Connected(id, Context);
         tracker.InventoryStarted(id, DateTimeOffset.UtcNow); // Nach dem Verbinden inventarisiert der Agent von sich aus.
         await Groups.AddToGroupAsync(Context.ConnectionId, GroupFor(id));

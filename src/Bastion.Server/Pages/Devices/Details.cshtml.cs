@@ -244,6 +244,12 @@ public sealed partial class DetailsModel(
     {
         Tab = NormalizeTab(tab);
         var (agent, denied) = await AuthorizeAsync(id, Permissions.DevicesView, track: false, ct);
+        // Ein Link auf ein archiviertes Gerät führt ins Archiv.
+        if (denied is NotFoundResult && await UserAccess.FilterDevices(DeviceArchive.Archived(db).AsNoTracking(), await userAccess.GetAsync(ct), Permissions.DevicesView).Where(a => a.Id == id).Select(a => a.Hostname).FirstOrDefaultAsync(ct) is { } archived)
+        {
+            TempData[Web.GoneEntries.Key] = "Dieses Gerät ist im Archiv. Hol es zurück, um es zu öffnen.";
+            return Redirect($"/devices/old?view=archive&q={Uri.EscapeDataString(archived)}");
+        }
         if (agent is null) return denied!;
         SiteId = agent.SiteId;
         await LoadAsync(agent, ct);

@@ -3,6 +3,26 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.114.0] - 2026-12-30
+
+Agent version: 0.108.0 (unchanged). It goes with Bastion Connect 1.24.1, which updates by itself.
+
+At first only "Full access" has the new permissions: archive devices, replace a device with a new one, write down solutions to alarms.
+
+### New
+- **Reported problems straight to your phone:** When a user reports a problem in the agent window, it can also go out by Telegram, email or any other channel, with name, device and text. The notifications have a new event "User reports a problem" for it. It is sent on its own and also during maintenance.
+- **VMs without backup:** The "Backups" page has a "VMs" tab. It shows which VM is in no backup job, which one suddenly stopped being backed up, and what backs up the others. You can get a notification as well, also when it works again.
+  - Proxmox VE: Bastion reads the jobs with their VMs and containers, so the result is certain.
+  - Hyper-V and VMware: Bastion can tell when a backup program names the VM in its runs or when the VM backs itself up. If that is not enough, it says "unknown" instead of raising a warning.
+  - If a VM needs no backup, enter the reason and it stays quiet.
+- **"What happened just before?" next to the alarm:** Updates, installed and removed programs, restarts, lost connections, jobs, other alarms and changes from the hours before are shown right beside it. The period goes from 6 hours to 7 days.
+- **Remember the solution:** When you finish an alarm, write down what helped. The next time the same alarm comes up, the note is there, also when the same check triggers on another device. This works for checks, jobs and devices without contact.
+- **Replace a device:** A new PC takes over tags, custom fields, notes, contact, links, assignments, exceptions, jobs, its own checks and programs from the old one. You see beforehand what comes along and untick what does not fit. It is in the menu of the new device under "Change device".
+- **Tidy up old devices:** The page "Old devices" (device list) shows what has not reported for a long time. Archived devices disappear from lists, alarms and jobs, but stay stored with their history and keys and can be brought back. If one reports again, it returns by itself. You can also delete them there, after a confirmation.
+
+### Fixed
+- **Agent icon:** The menu lacked the areas "Overview", "Actions" and "Kiosk".
+
 ## [0.113.0] - 2026-12-30
 
 Agent version: 0.108.0 (new). It is required for end-to-end encryption, recording and locking input in remote control, the second address and a new certificate of the server, the “Overview” in the agent window, return values from variables and special characters in output. Everything else keeps working with all agents from 0.78.0. It comes with Bastion Connect 1.24.0.

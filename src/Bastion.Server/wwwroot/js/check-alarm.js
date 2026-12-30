@@ -56,18 +56,19 @@
         const d = C.dialog('al-handle', C.head(items.length === 1 ? 'Alarm zurückstellen' : 'Alarme zurückstellen', () => d.close()), body);
         note.focus();
     }
-    const alarm = { ack: (items, done) => send('Ack', items, {}, done), reopen: (items, done) => send('Reopen', items, {}, done), snooze };
+    const alarm = { ack: (items, done) => send('Ack', items, {}, done), reopen: (items, done) => send('Reopen', items, {}, done), snooze, solve: (items, done, run) => window.bastionAlarm.finish(items, { run, done }) };
 
     /** Die beiden Einträge fürs Menü. handled = bestätigt oder zurückgestellt, hot = es gibt einen Alarm. */
     function menu(hot, handled) {
         if (!window.bastionMay('checks.edit.alarms')) return '';
         const { item } = window.bastionMenu, off = hot ? '' : `disabled data-tip="${bastionSay('Es gibt gerade keinen Alarm')}"`;
-        return (handled?.kind === 'ack' ? item('reopen', Path.undo, 'Bestätigung zurücknehmen') : item('ack', Path.ack, 'Bestätigen', off)) + (handled?.kind === 'snoozed' ? item('reopen', Path.bell, 'Zurückstellen aufheben') : item('snooze', Path.snooze, 'Zurückstellen', off));
+        return item('solve', window.bastionAlarm.Icons.bulb, 'Erledigen …', off) + (handled?.kind === 'ack' ? item('reopen', Path.undo, 'Bestätigung zurücknehmen') : item('ack', Path.ack, 'Bestätigen', off)) + (handled?.kind === 'snoozed' ? item('reopen', Path.bell, 'Zurückstellen aufheben') : item('snooze', Path.snooze, 'Zurückstellen', off));
     }
     /** Knöpfe für die Mehrfachauswahl. of(zeile) = { check, device, name, hot, handled } */
     function bulk(of, done) {
         const list = (items, fits) => items.map(of).filter(fits), hot = x => x.hot, is = kind => x => x.handled?.kind === kind;
         return [
+            { label: 'Erledigen …', need: 'checks.edit.alarms', when: items => list(items, hot).length > 0, run: items => alarm.solve(list(items, hot), done) },
             { label: 'Bestätigen', need: 'checks.edit.alarms', when: items => list(items, x => x.hot && x.handled?.kind !== 'ack').length > 0, run: items => alarm.ack(list(items, x => x.hot && x.handled?.kind !== 'ack'), done) },
             { label: 'Zurückstellen', need: 'checks.edit.alarms', when: items => list(items, hot).length > 0, run: items => { const l = list(items, hot); snooze(l, l.length === 1 ? l[0].name : null, done); } },
             { label: 'Bestätigung zurücknehmen', need: 'checks.edit.alarms', when: items => list(items, is('ack')).length > 0, run: items => alarm.reopen(list(items, is('ack')), done) },

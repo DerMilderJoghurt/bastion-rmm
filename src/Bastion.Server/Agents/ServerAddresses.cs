@@ -92,7 +92,7 @@ public sealed class ServerAddresses(IOptions<BastionOptions> options, IHttpClien
     {
         http.Response.Headers.CacheControl = "no-store";
         if (!Guid.TryParse(agent, out var id) || !ServerProof.IsNonce(nonce) || !addresses.Knows(address)) return Results.NotFound();
-        return await db.Agents.AsNoTracking().Where(a => a.Id == id).Select(a => a.SecretHash).FirstOrDefaultAsync(ct) is { } key ? Results.Text(ServerProof.Of(key, nonce!, address!)) : Results.NotFound();
+        return await DeviceArchive.All(db).AsNoTracking().Where(a => a.Id == id).Select(a => a.SecretHash).FirstOrDefaultAsync(ct) is { } key ? Results.Text(ServerProof.Of(key, nonce!, address!)) : Results.NotFound();
     }
 
     public static IResult EchoEndpoint(string? nonce, ServerAddresses addresses, HttpContext http)

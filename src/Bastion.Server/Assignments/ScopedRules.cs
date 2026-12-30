@@ -48,7 +48,7 @@ public abstract class ScopedRules<T>(string kind) where T : class, IScopedRule<T
     public async Task LoadAsync(BastionDbContext db, CancellationToken ct = default)
     {
         // Regeln gelöschter Kunden, Standorte, Geräte und Zuweisungen räumt erst der nächste Start weg, bis dahin fragt niemand nach ihnen.
-        await db.ScopeRules.Where(r => r.Kind == kind && (r.Scope == Customer && !db.Customers.Any(c => c.Id == r.Target) || r.Scope == Site && !db.Sites.Any(s => s.Id == r.Target)
+        await db.ScopeRules.IgnoreQueryFilters().Where(r => r.Kind == kind && (r.Scope == Customer && !db.Customers.Any(c => c.Id == r.Target) || r.Scope == Site && !db.Sites.Any(s => s.Id == r.Target)
             || r.Scope == Device && !db.Agents.Any(a => a.Id == r.Target))).ExecuteDeleteAsync(ct);
         var rows = await db.ScopeRules.AsNoTracking().Where(r => r.Kind == kind).ToListAsync(ct);
         if (rows.Any(r => r.Scope == Assignment))

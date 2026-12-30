@@ -95,6 +95,8 @@ public static class PermissionCatalog
                 new(DevicesComputerName, Change, "Computername im System ändern", "devices.computername", [DevicesView]),
                 new(DevicesRemoveDevice, Change, "Gerät aus Bastion entfernen", "devices.remove", [DevicesView]) { Danger = true },
                 new(DevicesRemoveCancel, Change, "Vorgemerktes Entfernen abbrechen", "devices.remove", [DevicesView]),
+                new(DevicesArchive, Change, "Geräte archivieren und zurückholen", "", [DevicesView]),
+                new(DevicesReplace, Change, "Gerät durch ein neues ersetzen", "", [DevicesView]) { Danger = true },
             ]),
             new("Speedtest",
             [
@@ -647,7 +649,7 @@ public static class PermissionCatalog
             new("Einrichtung",
             [
                 new(BackupLogin, Change, "Anmeldung für Backup-Programme hinterlegen", "backup.login", [ServicesViewBackups, DevicesView]) { Danger = true },
-                new(BackupExempt, Change, "Server ohne Backup ausblenden", "backup.exempt", [ServicesViewBackuppage, DevicesView]),
+                new(BackupExempt, Change, "Server und VMs ohne Backup ausblenden", "backup.exempt", [ServicesViewBackuppage, DevicesView]),
                 new(BackupWarnings, Change, "Veeam-Platzwarnungen ändern", "backup.warnings", [ServicesViewBackups, DevicesView]),
             ]),
             new("Konfiguration von Firewalls und Routern",
@@ -726,6 +728,7 @@ public static class PermissionCatalog
             [
                 new(ChecksViewAlarms, View, "Alarme ansehen", "checks.view", [DevicesView]),
                 new(ChecksEditAlarms, Use, "Alarme bestätigen und stummschalten", "checks.edit", [ChecksViewAlarms, DevicesView]),
+                new(ChecksEditSolutions, Use, "Lösungen zu Alarmen schreiben", "", [ChecksViewAlarms, DevicesView]),
             ]),
             new("Checks",
             [

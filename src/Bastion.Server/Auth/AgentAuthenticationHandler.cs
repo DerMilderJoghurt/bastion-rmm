@@ -31,7 +31,8 @@ public sealed class AgentAuthenticationHandler(
         if (!Guid.TryParse(idValue, out var agentId) || string.IsNullOrEmpty(secretValue))
             return AuthenticateResult.Fail("Ungültige Agent-Zugangsdaten");
 
-        var hash = await db.Agents.AsNoTracking()
+        // Auch aus dem Archiv: Meldet sich der Agent wieder, kommt das Gerät zurück.
+        var hash = await DeviceArchive.All(db).AsNoTracking()
             .Where(a => a.Id == agentId)
             .Select(a => a.SecretHash)
             .FirstOrDefaultAsync(Context.RequestAborted);

@@ -57,10 +57,11 @@
             <div class="menu-list right views-menu" data-dev-views-list></div>
         </details>
         <details class="menu" data-dev-more>
-            <summary class="icon-button" aria-label="Weitere Aktionen" data-tip="Spalten und Export">@Html.Raw(Ico("M5 12h.01M12 12h.01M19 12h.01"))</summary>
+            <summary class="icon-button" aria-label="Weitere Aktionen" data-tip="Spalten, Export und alte Geräte">@Html.Raw(Ico("M5 12h.01M12 12h.01M19 12h.01"))</summary>
             <div class="menu-list right">
                 <button type="button" class="menu-item" data-dev-columns-open>@Html.Raw(Ico("M4 5h4v14H4zM10 5h4v14h-4zM16 5h4v14h-4z")) Spalten</button>
                 <button type="button" class="menu-item" data-need="@Permissions.DevicesViewExport" data-dev-export>@Html.Raw(Ico("M12 4v11M7 10l5 5 5-5M5 20h14")) Export (CSV)</button>
+                <a class="menu-item" href="/devices/old">@Html.Raw(Ico("M4 5h16v5H4zM4 10v9h16v-9M9 14h6")) Alte Geräte aufräumen</a>
             </div>
         </details>
     </div>

@@ -15,10 +15,12 @@ public static class NotifyEvents
     /// <summary>Alarm eines Checks. Steht nicht in der Auswahl, dort stehen die Sensoren.</summary>
     public const string Check = "check";
     public const string Offline = "offline", Site = "site", Backup = "backup", Job = "job", Update = "update", Certificate = "certificate", Vulnerability = "vulnerability", Device = "device", Activity = "activity", Baseline = "baseline", Credential = "credential";
+    /// <summary>Jemand hat am Gerät „Problem melden“ gedrückt; eine VM, die kein Backup sichert (beide ab 0.114.0).</summary>
+    public const string Report = "report", VmBackup = "vm-backup";
 
     public static readonly IReadOnlyList<NotifyEvent> All =
     [
-        new(Offline, "Gerät offline", true), new(Site, "Standort nicht erreichbar", false), new(Backup, "Sicherung fehlgeschlagen", false), new(Job, "Job fehlgeschlagen", false), new(Update, "Update fehlgeschlagen", false),
+        new(Report, "Benutzer meldet ein Problem", false), new(Offline, "Gerät offline", true), new(Site, "Standort nicht erreichbar", false), new(Backup, "Sicherung fehlgeschlagen", false), new(VmBackup, "VM ohne Backup", false), new(Job, "Job fehlgeschlagen", false), new(Update, "Update fehlgeschlagen", false),
         new(Certificate, "Zertifikat läuft ab", true), new(Vulnerability, "Neue kritische Schwachstelle", false), new(Device, "Neues Gerät", false), new(Activity, "Activity Feed verändert", false), new(Baseline, "Vorgabe weicht ab", false), new(Credential, "Gespeicherter Zugang läuft ab", true),
     ];
     public static bool Graded(string key) => key == Check || All.Any(e => e.Key == key && e.Graded);

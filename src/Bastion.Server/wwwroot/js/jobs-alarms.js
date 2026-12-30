@@ -101,10 +101,14 @@
         });
         note.focus();
     }
+    const target = r => ({ check: r.run.job, device: r.run.device, kind: 'job', name: `${r.run.jobName}: ${r.run.deviceName}` });
+    /** Ein gescheiterter Lauf gilt danach als erledigt, eine Warnung wird bestätigt. */
+    const solve = items => { const ack = items.every(r => r.run.ack), one = items.length === 1 ? items[0] : null; window.bastionAlarm.finish(items.map(target), { page: '/jobs', handler: ack ? 'Acknowledge' : 'Confirm', run: one && again(one) ? () => rerun(one) : null, done: load }); };
     const table = $('table.aj-table'), bulk = bastionBulk(table, {
         one: 'Eintrag', many: 'Einträge',
         actions: [
             { label: 'Noch einmal ausführen', when: items => items.some(again), run: items => rerunAll(items.filter(again)) },
+            { label: 'Erledigen …', when: items => items.some(alarmed), run: items => solve(items.filter(alarmed)) },
             { label: 'Bestätigen', when: items => items.some(r => alarmed(r) && r.alarm.state !== 'ack'), run: items => send('Confirm', items.filter(r => alarmed(r) && r.alarm.state !== 'ack')) },
             { label: 'Zurückstellen', when: items => items.some(alarmed), run: items => snooze(items.filter(alarmed)) },
             { label: 'Wieder öffnen', when: items => items.some(r => alarmed(r) && r.alarm.state !== 'open'), run: items => send('Reopen', items.filter(r => alarmed(r) && r.alarm.state !== 'open')) },
@@ -124,11 +128,11 @@
     function menu(r, x, y) {
         const { item } = window.bastionMenu, state = r.alarm?.state;
         window.bastionMenu(x, y, r.run.jobName, [
-            item('history', Icons.hist, 'Verlauf') + item('log', Icons.log, 'Log anzeigen') + (again(r) ? item('run', Icons.run, 'Noch einmal ausführen') : ''),
-            [alarmed(r) && (state === 'ack' ? item('reopen', Path.undo, 'Bestätigung zurücknehmen') : item('ack', Path.ack, 'Bestätigen')) + (state === 'snoozed' ? item('reopen', Path.bell, 'Zurückstellen aufheben') : item('snooze', Path.snooze, 'Zurückstellen')), r.run.ack && item('done', Icons.done, 'Als erledigt markieren')].filter(Boolean).join(''),
+            item('history', Icons.hist, 'Verlauf') + item('log', Icons.log, 'Log anzeigen') + item('story', window.bastionAlarm.Icons.past, 'Was war kurz vorher?') + (again(r) ? item('run', Icons.run, 'Noch einmal ausführen') : ''),
+            [alarmed(r) && item('solve', window.bastionAlarm.Icons.bulb, 'Erledigen …') + (state === 'ack' ? item('reopen', Path.undo, 'Bestätigung zurücknehmen') : item('ack', Path.ack, 'Bestätigen')) + (state === 'snoozed' ? item('reopen', Path.bell, 'Zurückstellen aufheben') : item('snooze', Path.snooze, 'Zurückstellen')), r.run.ack && item('done', Icons.done, 'Als erledigt markieren')].filter(Boolean).join(''),
             item('job', Icons.job, 'Job öffnen') + item('device', Icons.pc, 'Gerät öffnen'),
         ].filter(Boolean), what => ({
-            history: () => history(r), log: () => J.log(r.run.id, load), run: () => rerun(r), ack: () => send('Confirm', [r]), snooze: () => snooze([r]), reopen: () => send('Reopen', [r]), done: () => settle([r]),
+            solve: () => solve([r]), story: () => window.bastionAlarm.story(target(r), load), history: () => history(r), log: () => J.log(r.run.id, load), run: () => rerun(r), ack: () => send('Confirm', [r]), snooze: () => snooze([r]), reopen: () => send('Reopen', [r]), done: () => settle([r]),
             job: () => { location.href = `/jobs?open=${r.run.job}&view=runs`; }, device: () => { location.href = `/devices/${r.run.device}?tab=jobs`; },
         })[what]?.());
     }
@@ -145,6 +149,7 @@
         return el('div', 'al-state', b, el('small', 'muted', a.until ? `bis ${when(a.until)}` : el('span', null, 'von ', raw('span', null, a.by))));
     }
     function row(r) {
+        const lage = () => { const s = situation(r.alarm, r.times); if (r.solved) s.append(window.bastionAlarm.known(target(r), load)); return s; };
         const x = r.run, dot = el('i', 'al-dot' + (r.online ? ' on' : '')), n = r.next, a = r.alarm, acts = el('span'); dot.dataset.tip = r.online ? 'Online' : 'Offline';
         const name = el('button', 'ck-open', raw('strong', null, x.jobName)), text = el('button', 'ck-msg', x.message || J.Dash); name.type = text.type = 'button'; name.dataset.rowToggle = '';
         name.addEventListener('click', () => history(r)); text.addEventListener('click', () => J.log(x.id, load));
@@ -157,7 +162,7 @@
         const more = iconButton(Icons.dots, 'Weitere Aktionen', () => { const b = more.getBoundingClientRect(); menu(r, b.right - 240, b.bottom + 4); }); acts.append(more);
         const tr = el('tr', r.enabled ? null : 'ck-off', bulk.cell(pair(r), `${x.jobName} (${x.deviceName})`, r), mark(el('td', null, status(x)), bastionSay(x.stateText)), el('td', 'al-customer', x.customer ? raw('span', null, x.customer) : el('span', 'muted', 'Ohne Kunde')),
             mark(el('td', null, el('div', 'al-device', dot, el('span', null, link(`/devices/${x.device}?tab=jobs`, x.deviceName, 'host-link'), x.site && raw('small', 'muted', x.site)))), x.deviceName), mark(el('td', null, el('div', 'ck-name', el('span', 'ck-ico', icon(KindIcons[x.kind] ?? Icons.job)), el('span', null, name, el('small', 'muted', x.kindText)))), x.jobName),
-            el('td', 'ck-msg-cell', text), mark(el('td', 'nowrap', when(at(r), x.zone)), undefined, at(r)), mark(el('td', 'nowrap', n.at ? when(n.at, x.zone) : el('span', 'muted', n.text)), undefined, n.at ?? 0), mark(el('td', null, situation(a, r.times)), bastionSay(a ? State[a.state] : 'Kein Alarm')), el('td', 'ck-acts', acts));
+            el('td', 'ck-msg-cell', text), mark(el('td', 'nowrap', when(at(r), x.zone)), undefined, at(r)), mark(el('td', 'nowrap', n.at ? when(n.at, x.zone) : el('span', 'muted', n.text)), undefined, n.at ?? 0), mark(el('td', null, lage()), bastionSay(a ? State[a.state] : 'Kein Alarm')), el('td', 'ck-acts', acts));
         tr.sortItem = r; tr.dataset.newTab = `/jobs?open=${x.job}&view=runs`;
         tr.addEventListener('contextmenu', e => { if (e.shiftKey) return; e.preventDefault(); menu(r, e.clientX, e.clientY); });
         return tr;

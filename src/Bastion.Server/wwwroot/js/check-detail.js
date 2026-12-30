@@ -125,7 +125,7 @@
     }
 
     /**
-     * o = { row, sensor, device, href: Seite des Geräts (nur, wo man nicht schon dort ist), url(from, to, hours), canEdit, run(), edit(), remove(), toggle(on), certify(fingerprint), closed() }. Liefert { update(row) } für neue Ergebnisse aus der Liste.
+     * o = { row, sensor, agent: Id des Geräts, device, href: Seite des Geräts (nur, wo man nicht schon dort ist), url(from, to, hours), canEdit, run(), edit(), remove(), toggle(on), certify(fingerprint), closed() }. Liefert { update(row) } für neue Ergebnisse aus der Liste.
      */
     function open(o) {
         const may = what => window.bastionMay('checks.edit.' + what);
@@ -151,10 +151,11 @@
         const visit = o.href && el('a', 'button secondary small', icon('M3 5h18v11H3zM9 20h6M12 16v4'), ' Zum Gerät');
         if (visit) visit.href = o.href;
         inside.hidden = true;
+        const past = window.bastionAlarm.box({ check: row.id, device: o.agent });
         const source = script && window.bastionMay('library.view') && row.edit.settings.script && el('a', 'button secondary small', icon(window.bastionScripts.Icons.code), ' Skript ansehen');
         if (source) source.href = `/library?open=${row.edit.settings.script}`;
         const plotTitle = el('h3', null, view.title), mainBox = el('section', 'card cd-box', el('div', 'cd-box-head', plotTitle, legend), plot), d = C.dialog('cd', el('div', 'modal-head cd-head', C.sensorIcon(s, true), el('div', 'cd-title', title, sub), el('span', 'remote-spacer'), on, visit, o.ask && window.bastionAiAsk?.('check', o.ask), source, o.canEdit && may('run') && run, o.canEdit && may('change') && iconButton(Icons.edit, 'Bearbeiten', () => o.edit()), o.canEdit && may('delete') && iconButton(Icons.trash, 'Löschen', () => o.remove(), 'danger'), iconButton(Icons.close, 'Schließen', () => d.close())),
-            el('div', 'cd-body', notes, now, pinned, inside, el('div', 'cd-range', chips, custom), tiles, mainBox, seriesBox, ...others.map(c => el('section', 'card cd-box', el('div', 'cd-box-head', el('h3', null, c.title), legendOf(c.lines)), c.plot)), el('section', 'card cd-box', el('div', 'cd-box-head', el('h3', null, 'Status-Verlauf'), counted), bars), notices, tableBox, more));
+            el('div', 'cd-body', notes, now, pinned, past.el, inside, el('div', 'cd-range', chips, custom), tiles, mainBox, seriesBox, ...others.map(c => el('section', 'card cd-box', el('div', 'cd-box-head', el('h3', null, c.title), legendOf(c.lines)), c.plot)), el('section', 'card cd-box', el('div', 'cd-box-head', el('h3', null, 'Status-Verlauf'), counted), bars), notices, tableBox, more));
         if (!o.canEdit || !may('switch')) box.disabled = true;
 
         const line = m => {
@@ -293,8 +294,8 @@
         watch.observe(plot); watch.observe(table);
         d.addEventListener('close', () => { watch.disconnect(); o.closed(); });
         if (row.live) range = -1; else if (range < 0) range = 24;
-        draw(); rows(); load(); look();
-        return { id: row.id, close: () => d.close(), update(next) { const fresh = next.at !== row.at; row = next; draw(); if (fresh) look(); if (fresh || JSON.stringify(next.edit.limits) !== JSON.stringify(o.row.edit.limits)) { o.row = next; if (range) load(); } } };
+        draw(); rows(); load(); look(); past.load();
+        return { id: row.id, close: () => d.close(), update(next) { const fresh = next.at !== row.at; row = next; draw(); if (fresh) { look(); past.load(); } if (fresh || JSON.stringify(next.edit.limits) !== JSON.stringify(o.row.edit.limits)) { o.row = next; if (range) load(); } } };
     }
 
     // ---------- Zeile einer Alarmliste (ab 0.76.1): Seite „Alarme“ und Karte im Cockpit ----------
@@ -314,7 +315,7 @@
         let detail = null;
         const change = async (handler, args) => { const answer = await C.post(at(handler), args); if (handler === 'CheckRun') C.ran(answer); else say(answer); reload(); const next = await row(); if (next) detail?.update(next); else detail?.close(); };
         detail = open({
-            row: now, sensor, device: { name: r.device, customer: r.customer }, href: tabOf(r), ask: /^\/devices\//.test(base) ? `${base.split('/')[2]}.${r.id}` : null, canEdit: r.edit, closed: () => { detail = null; },
+            row: now, sensor, agent: r.agent, device: { name: r.device, customer: r.customer }, href: tabOf(r), ask: /^\/devices\//.test(base) ? `${base.split('/')[2]}.${r.id}` : null, canEdit: r.edit, closed: () => { detail = null; },
             url: (from, to, hours) => at('CheckResults', { check: r.id, hours, ...(hours ? {} : { from: from.toISOString(), to: to.toISOString() }) }),
             run: () => change('CheckRun', { ids: r.id }), toggle: on => change('CheckToggle', { ids: r.id, on }), certify: certificate => change('CheckCertificate', { check: r.id, certificate }), edit: () => C.edit(current ?? now, sensor, {
                 zone, url: at, done: async answer => {

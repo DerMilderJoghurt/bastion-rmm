@@ -129,6 +129,7 @@ public sealed partial class IndexModel
         var since = now.AddDays(-30);
         var often = await db.JobRuns.AsNoTracking().Where(r => r.State == JobRunEntity.Failed && r.CreatedUtc >= since).GroupBy(r => new { r.JobId, r.AgentId }).Select(g => new { g.Key.JobId, g.Key.AgentId, N = g.Count() }).ToDictionaryAsync(g => (g.JobId, g.AgentId), g => g.N, ct);
         var tags = await TagsAsync([.. last.Select(r => r.Device).Distinct()], ct);
+        var solved = await Checks.AlarmSolutions.KnownAsync(db, c => v.Access.Has(Permissions.JobsView, c), ct);
         return new JsonResult(new
         {
             ok = true, rows = last.Select(r =>
@@ -137,7 +138,7 @@ public sealed partial class IndexModel
                 return new
                 {
                     run = Shown(v, r, now), act = v.Access.Has(Permissions.JobsRunConfirm, d.Customer), d.Type, online = tracker.IsConnected(d.Id), enabled = j.Enabled, repeating = JobPlan.Repeating(j), next = NextOf(j, [d], Ran([r])), times = often.GetValueOrDefault((r.Job, r.Device)),
-                    tags = tags.Of(d), customerTags = tags.OfCustomer(d),
+                    tags = tags.Of(d), customerTags = tags.OfCustomer(d), solved = alarm is not null && solved(new(null, r.Job, Checks.AlarmSolutions.Job, j.Name, r.Device)),
                     alarm = alarm is null ? null : new
                     {
                         alarm.Id, alarm.Level, since = Ms(alarm.StartedUtc), state = !alarm.Handled(now) ? "open" : alarm.SnoozeUntilUtc is null ? "ack" : "snoozed", by = alarm.Handled(now) ? new Raw(alarm.HandledBy ?? "") : null, note = alarm.Handled(now) && alarm.HandledNote is { } note ? new Raw(note) : null,

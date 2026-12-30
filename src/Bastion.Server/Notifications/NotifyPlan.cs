@@ -30,7 +30,7 @@ public static class NotifyPlan
 
         foreach (var i in incidents)
         {
-            if (i.Maintained && now.Timing.Maintenance || i.Behind is not null || i.Handled) continue;
+            if (i.Maintained && now.Timing.Maintenance && i.Event != NotifyEvents.Report || i.Behind is not null || i.Handled) continue;
             var walk = NotifyRule.Walk(rules, i).ToList();
             // Wer sonst jedes Gerät einzeln gemeldet bekäme, bekommt stattdessen den Standort, außer eine Regel verschweigt ihn.
             if (i.Event == NotifyEvents.Site && behind.Contains(i.Key) && !rules.Any(r => !r.Rule.Send && r.Rule.Matches(i))) walk = [.. walk.Union(behind[i.Key].SelectMany(b => NotifyRule.Walk(rules, b))).OrderBy(r => r.Order)];
@@ -95,7 +95,7 @@ public static class NotifyPlan
                 made.Add(new()
                 {
                     RuleId = entity.Id, Rule = entity.Name, Event = i.Event, Kind = kind, Incident = Key(i.Key), Source = Key(i.Source), Level = i.Level, Channel = rule.Channel, Recipient = target, DeviceId = i.DeviceId, Network = i.Network, SiteId = i.SiteId, CustomerId = i.CustomerId,
-                    Device = i.Device, Site = i.Site, Customer = i.Customer, Check = i.Check, Title = i.Title, Detail = i.Detail, AtUtc = i.At, State = quiet is null ? NotifyDeliveryEntity.Waiting : NotifyDeliveryEntity.Held, CreatedUtc = now.At, DueUtc = quiet ?? now.At + Window(now),
+                    Device = i.Device, Site = i.Site, Customer = i.Customer, Check = i.Check, Title = i.Title, Detail = i.Detail, AtUtc = i.At, State = quiet is null ? NotifyDeliveryEntity.Waiting : NotifyDeliveryEntity.Held, CreatedUtc = now.At, DueUtc = quiet ?? (i.Event == NotifyEvents.Report ? now.At : now.At + Window(now)),
                     ClosedUtc = kind == NotifyDeliveryEntity.Once ? now.At : null,
                 });
         }
@@ -108,13 +108,14 @@ public static class NotifyPlan
     public static List<NotifyMessage> Due(NotifyNow now, IReadOnlyCollection<NotifyDeliveryEntity> waiting)
     {
         List<NotifyMessage> messages = [];
+        // Wer ein Problem meldet, wartet. Das geht einzeln und sofort raus.
         // Ein neuer Versuch bleibt, wie er war.
         foreach (var again in waiting.Where(d => d.State == NotifyDeliveryEntity.Waiting && d.Attempts > 0 && d.DueUtc <= now.At).GroupBy(d => d.BatchId?.ToString() ?? $"#{d.Id}")) messages.Add(new([.. again.OrderBy(d => d.AtUtc)], false));
-        foreach (var group in waiting.Where(d => d.State == NotifyDeliveryEntity.Waiting && d.Attempts == 0).GroupBy(d => (d.RuleId, d.Channel, d.Recipient, Kind: d.Kind is NotifyDeliveryEntity.End or NotifyDeliveryEntity.Remind ? d.Kind : "")))
+        foreach (var group in waiting.Where(d => d.State == NotifyDeliveryEntity.Waiting && d.Attempts == 0).GroupBy(d => (d.RuleId, d.Channel, d.Recipient, Kind: d.Event == NotifyEvents.Report ? NotifyEvents.Report : d.Kind is NotifyDeliveryEntity.End or NotifyDeliveryEntity.Remind ? d.Kind : "")))
         {
             if (group.Min(d => d.DueUtc) > now.At) continue;
             var list = group.OrderBy(d => d.AtUtc).ToList();
-            if (now.Timing.Collect && list.Count >= now.Timing.CollectFrom) messages.Add(new(list, false)); else messages.AddRange(list.Select(d => new NotifyMessage([d], false)));
+            if (now.Timing.Collect && group.Key.Kind != NotifyEvents.Report && list.Count >= now.Timing.CollectFrom) messages.Add(new(list, false)); else messages.AddRange(list.Select(d => new NotifyMessage([d], false)));
         }
         // Nach der Ruhezeit eine Nachricht je Empfänger, egal aus welcher Regel.
         foreach (var group in waiting.Where(d => d.State == NotifyDeliveryEntity.Held && (d.DueUtc <= now.At || now.QuietUntil is null)).GroupBy(d => (d.Channel, d.Recipient)))

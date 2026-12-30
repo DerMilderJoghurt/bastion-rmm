@@ -31,6 +31,8 @@ public sealed record AlarmRow(Guid Id, Guid Agent, string Name, string Sensor, s
     public string? Every { get; init; }
     public string? Rhythm { get; init; }
     public bool Live { get; init; }
+    /// <summary>Beim gleichen Alarm hat schon jemand notiert, was geholfen hat (ab 0.114.0).</summary>
+    public bool Solved { get; init; }
     /// <summary>Abstand in Sekunden zum Sortieren, „Live“ zuerst.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public int Interval { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public IReadOnlyList<string> CustomerTags { get; init; } = [];

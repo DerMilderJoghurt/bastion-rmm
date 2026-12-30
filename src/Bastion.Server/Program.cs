@@ -85,7 +85,9 @@ builder.WebHost.ConfigureKestrel(kestrel =>
     }
 });
 
-builder.Services.AddDbContext<BastionDbContext>(o => o.UseNpgsql(connectionString).UseSnakeCaseNamingConvention().AddInterceptors(new CleanTextInterceptor()));
+builder.Services.AddDbContext<BastionDbContext>(o => o.UseNpgsql(connectionString).UseSnakeCaseNamingConvention().AddInterceptors(new CleanTextInterceptor())
+    // Archivierte Geräte fehlen absichtlich auch dort, wo ein Eintrag eins braucht.
+    .ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.CoreEventId.PossibleIncorrectRequiredNavigationWithQueryFilterInteractionWarning)));
 
 builder.Services.AddDataProtection()
     .SetApplicationName("BastionRMM")
@@ -434,6 +436,8 @@ builder.Services.AddSingleton<ConnectLauncher>();
 builder.Services.AddHostedService<RemovalCleanupService>();
 builder.Services.AddScoped<Uninstalls>();
 builder.Services.AddScoped<RemovedAgents>();
+builder.Services.AddScoped<DeviceArchive>();
+builder.Services.AddScoped<DeviceReplace>();
 builder.Services.AddScoped<Bastion.Server.Customers.PlaceDeletion>();
 builder.Services.AddHostedService<UninstallWatch>();
 builder.Services.AddSingleton<SnapshotRefresh>();
@@ -467,6 +471,7 @@ builder.Services.AddScoped<Bastion.Server.Favorites.FavoriteStars>();
 builder.Services.AddSingleton<Bastion.Server.Virtual.VmLinkCache>();
 builder.Services.AddScoped<Bastion.Server.Virtual.VmLinks>();
 builder.Services.AddScoped<Bastion.Server.Backups.BackupBook>();
+builder.Services.AddScoped<Bastion.Server.Backups.VmBackups>();
 builder.Services.AddScoped<Bastion.Server.Dashboard.CockpitMetrics>();
 builder.Services.AddScoped<Bastion.Server.Infrastructure.InfraDevices>();
 builder.Services.AddScoped<Bastion.Server.Infrastructure.InfraGroups>();

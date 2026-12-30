@@ -3,6 +3,26 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.114.0] - 2026-12-30
+
+Agent-Version: 0.108.0 (unverändert). Dazu gehört Bastion Connect 1.24.1, das Update kommt von selbst.
+
+Neue Rechte hat zuerst nur „Vollzugriff“: Geräte archivieren, Gerät durch ein neues ersetzen, Lösungen zu Alarmen notieren.
+
+### Neu
+- **Problem gemeldet, sofort aufs Handy:** Meldet ein Benutzer im Agent-Fenster ein Problem, geht es auf Wunsch auch per Telegram, E-Mail oder über jeden anderen Kanal raus, mit Name, Gerät und Text. Dafür gibt es in den Benachrichtigungen die Meldung „Benutzer meldet ein Problem“. Sie kommt einzeln und auch während einer Wartung.
+- **VMs ohne Backup:** Die Seite „Backups“ hat einen Reiter „VMs“. Er zeigt, welche VM in keinem Backup-Job steckt, welche plötzlich nicht mehr gesichert wird und wer die anderen sichert. Auf Wunsch kommt dazu eine Benachrichtigung, auch wenn es wieder klappt.
+  - Proxmox VE: Bastion liest die Jobs samt ihren VMs und Containern, die Aussage ist sicher.
+  - Hyper-V und VMware: Bastion erkennt es daran, dass ein Backup-Programm die VM in seinen Läufen nennt oder dass sie sich selbst sichert. Reicht das nicht, steht dort „unbekannt“ statt einer Warnung.
+  - Braucht eine VM kein Backup, trägst du den Grund ein. Danach ist Ruhe.
+- **„Was war kurz vorher?“ am Alarm:** Updates, neue und entfernte Programme, Neustarts, Verbindungsabbrüche, Jobs, andere Alarme und Änderungen aus den Stunden davor stehen direkt daneben. Der Zeitraum geht von 6 Stunden bis 7 Tage.
+- **Lösung merken:** Beim Erledigen eines Alarms schreibst du auf, was geholfen hat. Beim nächsten gleichen Alarm steht es dabei, auch wenn derselbe Check auf einem anderen Gerät anschlägt. Das gilt für Checks, Jobs und Geräte ohne Kontakt.
+- **Gerät ersetzen:** Ein neuer PC übernimmt vom alten Tags, eigene Felder, Notizen, Ansprechpartner, Links, Zuweisungen, Ausnahmen, Jobs, eigene Checks und Programme. Vorher siehst du, was mitkommt, und wählst ab, was nicht passt. Es steht im Menü des neuen Geräts unter „Gerät ändern“.
+- **Alte Geräte aufräumen:** Die Seite „Alte Geräte“ (Geräteliste) zeigt, was sich lange nicht gemeldet hat. Archivierte Geräte verschwinden aus Listen, Alarmen und Jobs, bleiben aber samt Verlauf und Schlüsseln gespeichert und lassen sich zurückholen. Meldet sich eins wieder, kommt es von selbst zurück. Löschen geht dort auch, mit Rückfrage.
+
+### Behoben
+- **Agent-Symbol:** Im Menü fehlten die Bereiche „Übersicht“, „Aktionen“ und „Kiosk“.
+
 ## [0.113.0] - 2026-12-30
 
 Agent-Version: 0.108.0 (neu). Sie ist nötig für die Ende-zu-Ende-Verschlüsselung, Aufnahme und Eingabesperre der Fernwartung, die zweite Adresse und ein neues Zertifikat des Servers, die „Übersicht“ im Agent-Fenster, die Rückgaben aus Variablen und die Umlaute in Ausgaben. Alles andere läuft weiter mit allen Agents ab 0.78.0. Dazu gehört Bastion Connect 1.24.0.

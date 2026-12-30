@@ -224,3 +224,28 @@ public sealed class DeviceSensorEntity
     public string? Note { get; set; }
     public DateTimeOffset AtUtc { get; set; }
 }
+
+/// <summary>Was bei einem Alarm geholfen hat (ab 0.114.0). Beim nächsten gleichen Alarm steht es dabei, siehe <see cref="Checks.AlarmSolutions"/>.</summary>
+public sealed class AlarmSolutionEntity
+{
+    public const int MaxText = 2000;
+
+    public Guid Id { get; set; }
+    /// <summary>Check oder Job des Alarms. Beide leer = das Gerät war offline, oder den Check gibt es nicht mehr.</summary>
+    public Guid? CheckId { get; set; }
+    public Guid? JobId { get; set; }
+    /// <summary>Art und Name, damit derselbe Check auf einem anderen Gerät passt: Kennung des Sensors, „job“ oder „contact“.</summary>
+    public string Sensor { get; set; } = "";
+    public string Name { get; set; } = "";
+    public Guid DeviceId { get; set; }
+    /// <summary>Name des Geräts von damals, er überlebt das Gerät.</summary>
+    public string Device { get; set; } = "";
+    public Guid? CustomerId { get; set; }
+    public string Text { get; set; } = "";
+    public string By { get; set; } = "";
+    public DateTimeOffset AtUtc { get; set; }
+    /// <summary>Beginn des Alarms.</summary>
+    public DateTimeOffset AlarmUtc { get; set; }
+    public string? ChangedBy { get; set; }
+    public DateTimeOffset? ChangedUtc { get; set; }
+}

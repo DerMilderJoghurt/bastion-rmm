@@ -106,6 +106,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<CheckMemoryEntity> CheckMemories => Set<CheckMemoryEntity>();
     public DbSet<CheckStateEntity> CheckStates => Set<CheckStateEntity>();
     public DbSet<CheckAlarmEntity> CheckAlarms => Set<CheckAlarmEntity>();
+    public DbSet<AlarmSolutionEntity> AlarmSolutions => Set<AlarmSolutionEntity>();
     public DbSet<CheckResultEntity> CheckResults => Set<CheckResultEntity>();
     public DbSet<SensorPackageEntity> SensorPackages => Set<SensorPackageEntity>();
     public DbSet<DeviceSensorEntity> DeviceSensors => Set<DeviceSensorEntity>();
@@ -142,6 +143,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<InstallFailureEntity> InstallFailures => Set<InstallFailureEntity>();
     public DbSet<FavoriteEntity> Favorites => Set<FavoriteEntity>();
     public DbSet<VmLinkEntity> VmLinks => Set<VmLinkEntity>();
+    public DbSet<VmBackupExemptEntity> VmBackupExempts => Set<VmBackupExemptEntity>();
     public DbSet<QueuedActionEntity> QueuedActions => Set<QueuedActionEntity>();
     public DbSet<PackageTakeoverEntity> PackageTakeovers => Set<PackageTakeoverEntity>();
     public DbSet<PackageMappingEntity> PackageMappings => Set<PackageMappingEntity>();
@@ -335,6 +337,10 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.RemoteRuleJson).HasMaxLength(2000);
             e.Property(x => x.Notes).HasMaxLength(8000);
             e.HasIndex(x => x.Tags).HasMethod("gin");
+            // Archiviertes kommt in keiner Abfrage vor, außer sie verlangt es mit IgnoreQueryFilters.
+            e.HasQueryFilter(x => x.ArchivedUtc == null);
+            e.Property(x => x.ArchivedBy).HasMaxLength(255);
+            e.Property(x => x.ArchivedNote).HasMaxLength(300);
             e.HasIndex(x => x.Hostname);
             e.HasIndex(x => x.SiteId);
             // Standort mit Geräten lässt sich nicht löschen, die Geräte müssen erst umziehen.
@@ -787,6 +793,18 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.GuestName).HasMaxLength(200);
             e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
         });
+        modelBuilder.Entity<VmBackupExemptEntity>(e =>
+        {
+            e.ToTable("vm_backup_exempts");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.CustomerId, x.Kind, x.GuestId });
+            e.Property(x => x.Kind).HasMaxLength(16);
+            e.Property(x => x.GuestId).HasMaxLength(64);
+            e.Property(x => x.Name).HasMaxLength(200);
+            e.Property(x => x.Reason).HasMaxLength(300);
+            e.Property(x => x.By).HasMaxLength(255);
+            e.HasOne<CustomerEntity>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
+        });
         modelBuilder.Entity<AiCommandEntity>(e =>
         {
             e.ToTable("ai_commands");
@@ -1148,6 +1166,24 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.HandledNote).HasMaxLength(500);
             e.Property(x => x.EndReason).HasMaxLength(200);
             e.HasOne<CheckEntity>().WithMany().HasForeignKey(x => x.CheckId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<AlarmSolutionEntity>(e =>
+        {
+            e.ToTable("alarm_solutions");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.CheckId);
+            e.HasIndex(x => x.JobId);
+            e.HasIndex(x => new { x.Sensor, x.Name });
+            e.HasIndex(x => x.DeviceId);
+            e.Property(x => x.Sensor).HasMaxLength(64);
+            e.Property(x => x.Name).HasMaxLength(200);
+            e.Property(x => x.Device).HasMaxLength(255);
+            e.Property(x => x.Text).HasMaxLength(AlarmSolutionEntity.MaxText);
+            e.Property(x => x.By).HasMaxLength(255);
+            e.Property(x => x.ChangedBy).HasMaxLength(255);
+            e.HasOne<CheckEntity>().WithMany().HasForeignKey(x => x.CheckId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<JobEntity>().WithMany().HasForeignKey(x => x.JobId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<CustomerEntity>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<CheckResultEntity>(e =>
         {

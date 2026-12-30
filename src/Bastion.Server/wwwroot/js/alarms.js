@@ -128,10 +128,10 @@
         const { item } = window.bastionMenu, sections = [];
         const why = !r.enabled ? 'Der Check ist ausgeschaltet' : r.problem || (!r.online ? r.net ? 'Das Überwachungsgerät ist gerade nicht verbunden' : 'Das Gerät ist gerade nicht verbunden' : running.has(keyOf(r)) ? 'Ausführung angefordert …' : null);
         if (r.edit && may('alarms')) sections.push(C.alarmMenu(ref(r).hot, r.state));
-        sections.push((r.contact ? '' : item('check', Icons.eye, 'Check-Ergebnis öffnen') + (r.edit && may('run') ? item('run', Icons.play, 'Jetzt ausführen', window.bastionMenu.off(why)) : '')) + (r.message ? item('message', Path.message, 'Ganze Meldung anzeigen') : '') + item('device', Path.screen, 'Gerät öffnen'));
+        sections.push((r.contact ? '' : item('check', Icons.eye, 'Check-Ergebnis öffnen') + (r.edit && may('run') ? item('run', Icons.play, 'Jetzt ausführen', window.bastionMenu.off(why)) : '')) + (r.message ? item('message', Path.message, 'Ganze Meldung anzeigen') : '') + (hot(r) || r.times ? item('story', window.bastionAlarm.Icons.past, 'Was war kurz vorher?') : '') + item('device', Path.screen, 'Gerät öffnen'));
         if (r.edit && !r.contact && may('alarms')) sections.push(r.silent ? item('loud', Path.bell, 'Wieder Alarm auslösen', r.silentInPackage ? `disabled data-tip="${bastionSay('Im Paket ist der Alarm ausgeschaltet')}"` : '') : item('silent', Path.snooze, 'Keinen Alarm mehr auslösen'));
         window.bastionMenu(x, y, bastionSay('Alarme & Checks'), sections, what => ({
-            check: () => open(r), run: () => run([r]), message: () => tell(r), device: () => { location.href = pageOf(r); },
+            solve: () => C.alarm.solve([ref(r)], again, r.enabled && runs(r) && may('run') ? () => run([r]) : null), story: () => window.bastionAlarm.story(ref(r), again), check: () => open(r), run: () => run([r]), message: () => tell(r), device: () => { location.href = pageOf(r); },
             ack: () => C.alarm.ack([ref(r)], again), snooze: () => C.alarm.snooze([ref(r)], ref(r).name, again), reopen: () => C.alarm.reopen([ref(r)], again), silent: () => silence(r, true), loud: () => silence(r, false),
         })[what]());
     }
@@ -202,7 +202,7 @@
     const mark = r => running.has(keyOf(r)) ? el('span', 'badge info ck-status', 'Ausführung angefordert …') : C.state({ status: r.status, reason: r.reason });
     const rhythm = r => { const s = r.live ? el('span', 'ck-live', 'Live') : el('span', r.every ? null : 'muted', r.every || '–'); if (r.rhythm) s.dataset.tip = r.rhythm; return s; };
     /** Offen, bestätigt oder zurückgestellt, darunter seit wann. Nur wo es einen Alarm gibt. */
-    const situation = r => hot(r) ? el('div', 'al-state', r.state ? C.alarmMark(r.state) : el('span', null, 'Offen'), el('small', 'muted', `seit ${when(r.since, false)}`, r.times > 1 && ` · ${r.times}× in 30 Tagen`)) : el('span', 'muted', '–');
+    const situation = r => hot(r) ? el('div', 'al-state', r.state ? C.alarmMark(r.state) : el('span', null, 'Offen'), el('small', 'muted', `seit ${when(r.since, false)}`, r.times > 1 && ` · ${r.times}× in 30 Tagen`), r.solved && window.bastionAlarm.known(ref(r), again)) : el('span', 'muted', '–');
     const Draw = {
         list(r) {
             const s = sensors.get(r.sensor), name = el('button', 'ck-open', el('strong', null, r.contact ? bastionSay(r.name) : r.name)), text = el('button', 'ck-msg', r.problem && !r.message ? r.problem : r.message || (r.at ? '–' : 'Noch nicht gemessen'));

@@ -46,7 +46,8 @@ public sealed record AssignmentException(Guid Id = default, string? Note = null,
     {
         if (list.Count == 0) return [];
         var ids = list.Select(e => e.Id).ToList();
-        var known = (await db.Agents.Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, Kind = "device" })
+        // Auch archivierte Geräte: Kommt eins zurück, soll seine Ausnahme noch gelten.
+        var known = (await Agents.DeviceArchive.All(db).Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, Kind = "device" })
             .Concat(db.NetworkDevices.Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, Kind = "device" }))
             .Concat(db.Customers.Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, Kind = "customer" }))
             .Concat(db.Sites.Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, Kind = "site" }))

@@ -21,7 +21,7 @@ public static class Permissions
         DevicesPowerWake = "devices.power.wake";
     public const string AgentsLogView = "agents.log.view", AgentsLogDownload = "agents.log.download", AgentsLogVerbose = "agents.log.verbose", AgentsUpdateInstall = "agents.update.install",
         AgentsUpdateRestart = "agents.update.restart", AgentsUpdateSwitch = "agents.update.switch", AgentsUninstall = "agents.uninstall";
-    public const string DevicesComputerName = "devices.computername", DevicesRemoveDevice = "devices.remove.device", DevicesRemoveCancel = "devices.remove.cancel";
+    public const string DevicesComputerName = "devices.computername", DevicesRemoveDevice = "devices.remove.device", DevicesRemoveCancel = "devices.remove.cancel", DevicesArchive = "devices.archive", DevicesReplace = "devices.replace";
     public const string DevicesSpeedTestView = "devices.speedtest.view", DevicesSpeedTestRun = "devices.speedtest.run";
     public const string TokensView = "tokens.view.list", TokensViewDownload = "tokens.view.download", TokensViewCreate = "tokens.view.create", TokensRenewRenew = "tokens.renew.renew",
         TokensRenewRevoke = "tokens.renew.revoke";
@@ -181,7 +181,7 @@ public static class Permissions
         OpnSenseManageVpn = "opnsense.manage.vpn", OpnSenseManageShaper = "opnsense.manage.shaper";
 
     // ---- Überwachung ----
-    public const string ChecksViewAlarms = "checks.view.alarms", ChecksEditAlarms = "checks.edit.alarms";
+    public const string ChecksViewAlarms = "checks.view.alarms", ChecksEditAlarms = "checks.edit.alarms", ChecksEditSolutions = "checks.edit.solutions";
     public const string ChecksView = "checks.view.list", ChecksEditRun = "checks.edit.run", ChecksEditSwitch = "checks.edit.switch", ChecksEditChange = "checks.edit.change",
         ChecksEditDelete = "checks.edit.delete";
     public const string ChecksViewPackages = "checks.view.packages", ChecksEditPackages = "checks.edit.packages", ChecksEditPackageswitch = "checks.edit.packageswitch",

@@ -123,6 +123,8 @@ Ein Check gehört zu einem Gerät, einem Netzwerkgerät oder einem Check-Paket (
 - **Takt**: von einer Minute bis zu 7 Tagen, zu bis zu 24 festen Uhrzeiten am Tag oder „Live“. Uhrzeiten gelten in der Zeitzone des Geräts, die Umstellung auf Sommerzeit rechnet der Server vor (`Bastion.Shared/Sensors/DailyClock.cs`). Live misst ständig, beim Ping etwa alle 5 Sekunden. Im Verlauf steht davon ein Ergebnis je Minute, einen Alarm gibt es erst nach drei schlechten Messungen in Folge.
 - **Alarme**: Warnung und Kritisch öffnen einen Alarm, OK schließt ihn. Lässt sich nichts messen, zählt erst das zweite Mal. In Wartung öffnet sich keiner. Meldet sich ein überwachtes Gerät nicht mehr, öffnet „Letzter Kontakt“ einen Alarm (`Checks/ContactAlarms.cs`), bei Netzwerkgeräten nur ohne Ping-Check. Der Schalter dafür steht am Gerät auf der Karte „Überwachung“: bei Servern und Netzwerkgeräten an, bei Clients aus.
 - **Bestätigt und zurückgestellt**: Solche Alarme zählen nirgends mehr, weder in Kacheln noch in Zahlen oder Punkten. Ist die Frist beim Zurückstellen vorbei und das Problem noch da, zählen sie wieder.
+- **Was war kurz vorher?** (ab 0.114.0, `Checks/AlarmStory.cs`): Updates, Programme, Neustarts, Verbindung, Jobs, andere Alarme und Änderungen aus den 6 Stunden bis 7 Tagen vor dem Alarm. Jeder sieht nur Bereiche, für die er das Recht hat.
+- **Lösungen** (ab 0.114.0, `Checks/AlarmSolutions.cs`): Beim Erledigen lässt sich notieren, was geholfen hat. Die Notiz steht beim nächsten gleichen Alarm: derselbe Check oder Job, oder ein Check mit gleichem Sensor und Namen auf einem anderen Gerät. Beim Alarm „Letzter Kontakt“ zählen nur die des Geräts selbst.
 - **Papierkorb** (ab 0.79.0): Gelöschte Checks liegen ohne zeitliche Grenze im Papierkorb ihres Geräts, alle zusammen unter Einstellungen → „Sensoren & Checks“ (`Checks/CheckTrash.cs`). Sie messen nichts, bis jemand sie wiederherstellt. Ein Check aus einem Paket koppelt sich erst ab, wenn die Bearbeitung gespeichert ist.
 - **Inbetriebnahme** (ab 0.80.0, `Customers/Commissioning.cs`): Ist ein Kunde oder Standort „In Einrichtung“, bekommen seine Geräte keine Checks, und offene Alarme schließen. Nach dem Scharfschalten beginnt jeder Check von vorn. Dafür gibt es ein eigenes Recht.
 - **Ausnahmen**: Kunden, Standorte, Geräte, Zuweisungen und Tags nimmt man je Check-Paket aus oder für alle Pakete und Zuweisungen unter Zuweisungen → „Globale Ausnahmen“.
@@ -546,6 +548,8 @@ Einzelne Karten am Gerät fragt der Knopf im Kopf der Karte live ab (ab Agent 0.
 
 **Seite „Backups“** (ab 0.102.0, `Backups/`): `BackupBook.cs` sammelt den Stand aller Geräte, `BackupReading.cs` bewertet ihn, `BackupAdvice.cs` übersetzt Fehlermeldungen in Ursache und Rat. „Zu alt“ heißt: Die letzte gute Sicherung ist älter als das Zweieinhalbfache des üblichen Abstands, mindestens zwei Tage.
 
+**VMs ohne Backup** (ab 0.114.0, `Backups/VmBackups.cs`): Der Reiter „VMs“ vergleicht die VMs von Proxmox VE, Hyper-V und VMware mit den Backups. Bei Proxmox VE sind Jobs und ihre Gäste bekannt, die Aussage ist sicher. Bei Hyper-V und VMware zählt nur, was ein Backup-Programm in seinen Läufen nennt, oder ein Backup in der VM selbst. Nennt kein Programm einzelne VMs, steht dort „unbekannt“.
+
 **Reiter „Serverrollen“** (ab 0.102.0, `ServerRoles/ServerRoleBook.cs`): Dort steht, welcher Dienst wann erscheint, in welcher Gruppe und mit welchem Zustand. Neue Dienste kommen nur dort dazu. Auf Geräten, die kein Server sind, wird aus jedem Eintrag ein eigener Reiter (`Tabs`).
 
 **Active Directory und Gruppenrichtlinien** (ab 0.103.0 mit Agent ab 0.100.0): Der Agent liest das Verzeichnis per LDAP auf dem Domänencontroller (`src/Bastion.Agent/ActiveDirectory/`), höchstens 30.000 Objekte. Der Server hält den Baum fertig aufgebaut bereit (`ActiveDirectory/AdTree.cs`, `AdDesk.cs`), `AdViews.cs` bewertet Konten und Replikation, `GpoLogic.cs` rechnet aus, wo eine Richtlinie gilt. Welche an einem Gerät wirklich ankommt, sagt dort `gpresult /x`. Jede Änderung prüft der Server (`AdChanges.cs`, `Contracts/AdChangeCheck.cs`) und danach der Agent noch einmal, samt der Frage, ob ein Admin-Konto betroffen ist. LAPS-Kennwörter, BitLocker-Schlüssel und andere Geheimnisse liest der Agent nie aus (`AdDetails.cs`).
@@ -713,6 +717,12 @@ Auf der Geräteseite unter **Gerät entfernen**. Mit Deinstallation startet der 
 - **Nur ein Rest geblieben**: Gibt es keinen Dienst des Agents mehr, nur noch Dateien, gilt er als weg. „Erneut versuchen“ entfällt dann, der Eintrag lässt sich löschen. Unter Windows löscht die einmalige Aufgabe `BastionAgentCleanup` die Ordner beim nächsten Neustart, außer der Agent ist bis dahin neu installiert (`Uninstall/RestartCleanup.cs`, ab Agent 0.95.1).
 - **Agents vor 0.95.0** melden nur, dass sie anfangen. Bei ihnen verschwindet das Gerät wie früher sofort.
 
+### Alte Geräte, Archiv und Gerät ersetzen
+
+**Alte Geräte** (ab 0.114.0, Knopf in der Geräteliste) zeigt, was sich seit einer wählbaren Zeit nicht gemeldet hat. Von dort geht es ins **Archiv** oder endgültig weg. Archivierte Geräte bleiben samt Verlauf, Notizen und Schlüsseln in der Datenbank, kommen aber nirgends mehr vor: Ein Filter an der Datenbank lässt sie überall weg (`Agents/DeviceArchive.cs`). Offene Alarme enden dabei still. Meldet sich der Agent wieder, kommt das Gerät von selbst zurück.
+
+**Altes Gerät ersetzen** steht im Menü des neuen Geräts unter „Gerät ändern“. Es übernimmt Tags, eigene Felder, Notizen, Ansprechpartner, Links, Zuweisungen und Ausnahmen, in denen das alte Gerät namentlich steht, Jobs, eigene Checks, die Überwachung von Netzwerkgeräten und Programme aus den Paketquellen (`Agents/DeviceReplace.cs`). Was es am neuen Gerät schon gibt, bleibt. Verlauf, gespeicherte Zugänge, Admin-Kennwörter und BitLocker-Schlüssel gehören zum alten Gerät und bleiben dort. Nach einer Neuinstallation desselben Geräts brauchst du das nicht, dafür gibt es „Gab es dieses Gerät schon?“.
+
 ### Kunden und Standorte löschen
 
 Auch wenn noch Geräte darin sind (`Customers/PlaceDeletion.cs`). Die Rückfrage nennt alle Geräte und verlangt dann das Wort „entfernen“. Auf jedem Gerät deinstalliert sich der Agent, Netzwerkgeräte verschwinden nur aus Bastion. Dafür braucht es neben „Kunden löschen“ auch „Geräte entfernen“ und „Agent deinstallieren“.
@@ -876,7 +886,7 @@ Plugin `os-caddy`, Anleitung: [docs.opnsense.org: Caddy](https://docs.opnsense.o
 
 ### Demo
 
-Mit `DEMO_MODE=true` in der `.env` zeigt Bastion sich selbst: sieben erfundene Firmen, 46 Geräte mit Inventar, Schwachstellen, Netzwerkgeräte und Verlauf. Das ist für einen öffentlichen Server gedacht, auf dem jeder Bastion ausprobieren darf.
+Mit `DEMO_MODE=true` in der `.env` zeigt Bastion sich selbst: sieben erfundene Firmen, 48 Geräte mit Inventar, Schwachstellen, Netzwerkgeräte und Verlauf. Das ist für einen öffentlichen Server gedacht, auf dem jeder Bastion ausprobieren darf.
 
 1. Einen eigenen Server mit leerer Datenbank nehmen. 2 GB Arbeitsspeicher reichen, wenn das Image nicht dort gebaut wird (`docker compose pull` statt `--build`).
 2. In der `.env` setzen: `DEMO_MODE=true`, `POSTGRES_PASSWORD` und HTTPS wie unter [HTTPS](#https). Steht ein Reverse Proxy davor, muss er in `BASTION_TRUSTED_PROXIES` stehen, sonst teilen sich alle Besucher dieselbe Begrenzung der Zugriffe.

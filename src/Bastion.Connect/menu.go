@@ -33,7 +33,7 @@ const (
 )
 
 // menuSections gibt jedem Bereich seine feste Nummer, egal, welche gerade zu sehen sind.
-var menuSections = []string{"device", "hardware", "software", "search", "tools", "updates", "remote", "chat", "vpn"}
+var menuSections = []string{"device", "hardware", "software", "search", "tools", "updates", "remote", "chat", "vpn", "home", "actions", "kiosk"}
 
 // sectionOf ist der Bereich zu einem Menüpunkt, sonst leer.
 func sectionOf(id int) string {

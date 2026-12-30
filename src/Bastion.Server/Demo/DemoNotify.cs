@@ -30,8 +30,9 @@ internal static class DemoNotify
         }
         Rule("Austauschgeräte still", "Stehen ohnehin auf der Liste", new() { Send = false, DeviceTags = ["Austausch geplant"] });
         var servers = Rule("Server und Firewalls", "Bereitschaft, Erinnerung alle 4 Stunden", new() { Classes = [NotifyRule.Server, NotifyRule.Network], Events = [NotifyEvents.Offline, NotifyEvents.Site], Sensors = ["ping", "hardware", "storage", ScriptChecks.SensorId], Scripts = [DemoScripts.Id(DemoScripts.Speicher)], Channel = NotifyChannels.Telegram, Fallback = NotifyChannels.Mail, FallbackTo = "bereitschaft@beispiel.example", Remind = 4, Level = 2 });
-        var backups = Rule("Sicherung und Zertifikate", "", new() { Events = [NotifyEvents.Backup, NotifyEvents.Certificate], Channel = NotifyChannels.Graph, To = "technik@beispiel.example" });
+        var backups = Rule("Sicherung und Zertifikate", "", new() { Events = [NotifyEvents.Backup, NotifyEvents.VmBackup, NotifyEvents.Certificate], Channel = NotifyChannels.Graph, To = "technik@beispiel.example" });
         var vulns = Rule("Schwachstellen", "Nur kritische", new() { Systems = [NotifyRule.Windows, NotifyRule.Mac, NotifyRule.LinuxServer], Events = [NotifyEvents.Vulnerability], Channel = NotifyChannels.Graph, To = "sicherheit@beispiel.example" });
+        var reports = Rule("Problem gemeldet", "Sofort aufs Handy", new() { Events = [NotifyEvents.Report], Channel = NotifyChannels.Telegram, To = "-1001234567890" });
         var customer = Rule($"{first.Name}, Hauptkontakt", "Der Kunde bekommt sie selbst", new() { Customers = [first.Id], Events = [NotifyEvents.Offline], Sensors = ["ups"], Channel = NotifyChannels.Mail, Contact = true });
         Rule("Neue Geräte ins Ticketsystem", "", new() { Events = [NotifyEvents.Device], Channel = NotifyChannels.Webhook, To = "https://n8n.beispiel.example/webhook/neues-geraet" }, on: false);
 
@@ -69,6 +70,7 @@ internal static class DemoNotify
         Write([.. w.Machines.Where(m => m.Windows).Take(4).Select((m, i) => Row(backups, m.Name, NotifyEvents.Certificate, NotifyDeliveryEntity.Open, 1, $"Zertifikat läuft in {14 + i} Tagen ab", "CN=intern.beispiel.example", today.AddHours(-8)))]);
         var held = Row(backups, "HL-SRV-01", NotifyEvents.Certificate, NotifyDeliveryEntity.Open, 1, "Zertifikat läuft in 21 Tagen ab", "CN=portal.beispiel.example", today.AddMinutes(-20), NotifyDeliveryEntity.Held);
         (held.DueUtc, held.ClosedUtc) = (today.AddHours(9), null);
+        Write(Row(reports, "HL-SRV-01", NotifyEvents.Report, NotifyDeliveryEntity.Once, 1, "Benutzer meldet ein Problem", "Der Drucker im Büro druckt nur leere Seiten.", today.AddHours(-3), to: "-1001234567890"));
         var stuck = Row(servers, "HAN-SRV-01", NotifyEvents.Offline, NotifyDeliveryEntity.Open, 2, "Gerät offline", "", today.AddHours(-7), NotifyDeliveryEntity.Failed);
         (stuck.Attempts, stuck.Error) = (6, "Telegram kann an diese Chat-ID nicht senden. Schreib dem Bot zuerst selbst eine Nachricht oder nimm ihn in die Gruppe auf.");
         Write(stuck);

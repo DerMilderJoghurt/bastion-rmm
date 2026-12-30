@@ -19,7 +19,7 @@ public static class NotifyText
     /// <summary>Überschrift der Entwarnung.</summary>
     public static string Solved(string kind, string check) => kind switch
     {
-        NotifyEvents.Offline => "Gerät wieder online", NotifyEvents.Site => "Standort wieder da", NotifyEvents.Backup => "Sicherung wieder in Ordnung", NotifyEvents.Certificate => "Zertifikat wieder in Ordnung", NotifyEvents.Baseline => "Vorgabe stimmt wieder", NotifyEvents.Credential => "Zugang ist wieder gültig", NotifyEvents.Activity => "Abweichungen im Activity Feed bestätigt", _ => $"{check} wieder in Ordnung",
+        NotifyEvents.Offline => "Gerät wieder online", NotifyEvents.Site => "Standort wieder da", NotifyEvents.Backup => "Sicherung wieder in Ordnung", NotifyEvents.Certificate => "Zertifikat wieder in Ordnung", NotifyEvents.VmBackup => "VM wird wieder gesichert", NotifyEvents.Baseline => "Vorgabe stimmt wieder", NotifyEvents.Credential => "Zugang ist wieder gültig", NotifyEvents.Activity => "Abweichungen im Activity Feed bestätigt", _ => $"{check} wieder in Ordnung",
     };
 
     public static string Status(NotifyDeliveryEntity d) => d.Kind == NotifyDeliveryEntity.End ? "Entwarnung" : d.Level switch { 0 => "Hinweis", 1 => "Warnung", _ => "Kritisch" };
@@ -38,6 +38,7 @@ public static class NotifyText
     {
         if (address.Length == 0) return "";
         var root = address.TrimEnd('/');
+        if (rows is [{ Event: NotifyEvents.Report } said] && said.Incident.Split(':') is [_, var chat, _] && Guid.TryParse(chat, out var talk)) return $"{root}/chat?id={talk}";
         if (rows is [{ DeviceId: { } device } one]) return $"{root}/{(one.Network ? "network-devices" : "devices")}/{device}";
         if (rows.All(r => r.Event == NotifyEvents.Activity)) return $"{root}/audit";
         if (rows.All(r => r.Event == NotifyEvents.Credential)) return $"{root}/credentials";

@@ -5,7 +5,7 @@
     if (!root) return;
     const { el, button, call, input, field, check } = window.bastionDom, B = window.bastionBackups, { notice, send } = window.bastionAreas, { item } = window.bastionMenu, $ = s => root.querySelector(s), all = s => [...root.querySelectorAll(s)];
     const Area = 'sys.backup', Fail = 7, Icon = B.Icon, Edit = 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4';
-    const views = ['servers', 'jobs', 'none'], links = all('[data-bk-view]'), panes = Object.fromEntries(all('[data-bk-pane]').map(p => [p.dataset.bkPane, p])), tiles = all('[data-bk-tile]');
+    const views = ['servers', 'jobs', 'none', 'vms'], links = all('[data-bk-view]'), panes = Object.fromEntries(all('[data-bk-pane]').map(p => [p.dataset.bkPane, p])), tiles = all('[data-bk-tile]');
     const search = $('[data-bk-q]'), filters = Object.fromEntries(all('[data-bk-f]').map(s => [s.dataset.bkF, s])), hidden = $('[data-bk-hidden]'), stand = $('[data-bk-stand]'), live = $('[data-bk-live]');
     const has = (f, v) => window.bastionPick.has(filters[f].value, v), finds = (...texts) => window.bastionDom.finds(texts.flat().filter(Boolean).join(' '), search.value);
     let data = null, view = new URLSearchParams(location.search).get('view'), asking = 0, wait = 0, timer = 0;
@@ -34,7 +34,7 @@
             if ([...s.options].slice(1).map(o => o.value).join('\n') === names.join('\n')) return;
             s.replaceChildren(s.options[0], ...names.map(n => { const o = new Option(n, n); o.translate = false; return o; })); s.value = old;
         };
-        put('customer', [...data.servers, ...data.missing].map(s => s.customer));
+        put('customer', [...data.servers, ...data.missing, ...data.vms].map(s => s.customer));
         put('program', data.servers.flatMap(s => s.jobs.filter(j => !j.on).map(j => j.product)));
     }
     /** Handgriffe an einem Server, wie sie die Bausteine brauchen. */
@@ -54,6 +54,9 @@
     const wantedJobs = () => jobsOf().filter(j => has('program', j.product) && has('state', j.state) && finds(j.title, j.category, j.server.name, place(j.server), j.target, B.say(j.why), j.note)).sort((a, b) => B.rank(a.state) - B.rank(b.state));
     const showHidden = () => hidden.querySelector('input').checked;
     const wantedMissing = () => (data?.missing ?? []).filter(s => (showHidden() || !s.reason) && has('customer', s.customer ?? '') && finds(s.name, place(s), B.say(s.why), s.system, s.reason));
+
+    const vmOpen = v => !v.reason && (v.state === 'gone' || v.state === 'none');
+    const wantedVms = () => (data?.vms ?? []).filter(v => (showHidden() || !v.reason) && has('customer', v.customer ?? '') && has('vm', v.state) && finds(v.name, v.host, v.customer, v.device, B.say(v.why), v.by, v.reason));
 
     // ---------------- Tabellen ----------------
     function list(pane, { items, row, none, key, bulk }) {
@@ -105,6 +108,20 @@
         return tr;
     }
 
+    const VmState = { gone: ['bad', 'Nicht mehr gesichert'], none: ['warn', 'Ohne Backup'], new: ['info', 'Noch kein Lauf'], unknown: ['outline', 'Unbekannt'], ok: ['ok', 'Gesichert'] };
+    function vmRow(v, picks) {
+        const tr = el('tr', v.reason ? 'bk-hidden' : null), more = B.wire(tr, v.name, () => vmMenu(v)), [cls, label] = VmState[v.state];
+        const name = B.raw('a', 'plain', v.name), host = B.raw('a', 'plain', v.host); name.href = v.deviceId ? `/devices/${v.deviceId}` : v.hostUrl; host.href = v.hostUrl;
+        const dot = el('span', 'map-dot mta-dot' + (v.running ? ' on' : '')); dot.dataset.tip = v.running ? 'Eingeschaltet' : 'Ausgeschaltet';
+        const badge = el('td', 'nowrap', v.reason ? B.badge('outline', 'Braucht keins') : B.badge(cls, label)); badge.dataset.filter = window.bastionSay(v.reason ? 'Braucht keins' : label);
+        const why = v.reason ? el('td', 'bk-what', B.raw('span', null, v.reason), B.under(v.reasonBy && `${v.reasonBy}, ${B.when(new Date(v.reasonAt).getTime())}`))
+            : el('td', 'bk-what ' + (v.state === 'gone' ? 'bad' : v.state === 'none' ? 'warn' : ''), el('span', null, v.why), v.by && B.raw('small', 'muted bk-under', v.by));
+        tr.append(v.change ? picks.cell(v.key, v.name, v) : picks.cell(), B.cell('host', v.name, v.name, dot, ' ', el('strong', null, name), el('small', 'muted bk-under', v.type)), badge,
+            B.cell('host', v.host, v.host, host, B.raw('small', 'muted bk-under', v.program)), el('td', 'nowrap', v.customer ? B.raw('span', null, v.customer) : B.none()), why, B.date(v.good, null, v.state === 'gone' ? 'bk-late' : null),
+            el('td', 'live-actions', v.change && (v.reason ? button('Wieder anzeigen', 'secondary small', () => exempt([v], null)) : vmOpen(v) ? button('Braucht keins', 'secondary small', () => ask([v])) : null), more));
+        return tr;
+    }
+
     // ---------------- Menüs ----------------
     const open = (s, url) => [{ key: 'open', icon: Icon.go, label: 'Backups des Geräts öffnen', run: () => { location.href = url; } }, { key: 'tab', icon: Icon.tab, label: 'In neuem Tab öffnen', run: () => window.open(url, '_blank', 'noopener') }];
     function serverMenu(s) {
@@ -123,6 +140,13 @@
             { group: 1, key: 'live', icon: Icon.live, label: 'Live abfragen', off: s.online ? '' : B.Offline, run: () => refresh([s]) },
             root.dataset.exempt === '1' && { group: 2, key: 'exempt', icon: s.reason ? Icon.live : Icon.off, label: s.reason ? 'Wieder anzeigen' : 'Braucht keins …', off: s.change ? '' : 'Dafür fehlt dir das Recht.', run: () => s.reason ? exempt([s], null) : ask([s]) },
             s.reason && { group: 2, key: 'reason', icon: Edit, label: 'Grund ändern …', off: s.change ? '' : 'Dafür fehlt dir das Recht.', run: () => ask([s]) }].filter(Boolean);
+    }
+
+    function vmMenu(v) {
+        const go = (key, label, url) => ({ key, icon: Icon.go, label, run: () => { location.href = url; } });
+        return [go('host', 'Host öffnen', v.hostUrl), v.deviceId && go('open', 'Gerät öffnen', `/devices/${v.deviceId}`), v.deviceId && go('backup', 'Backups des Geräts öffnen', home(v.deviceId)),
+            root.dataset.exempt === '1' && { group: 2, key: 'exempt', icon: v.reason ? Icon.live : Icon.off, label: v.reason ? 'Wieder anzeigen' : 'Braucht keins …', off: v.change ? '' : v.fromDevice ? 'Das steht am Gerät. Ändern kannst du es unter „Ohne Backup“.' : 'Dafür fehlt dir das Recht.', run: () => v.reason ? exempt([v], null) : ask([v]) },
+            v.reason && !v.fromDevice && { group: 2, key: 'reason', icon: Edit, label: 'Grund ändern …', off: v.change ? '' : 'Dafür fehlt dir das Recht.', run: () => ask([v]) }].filter(Boolean);
     }
 
     // ---------------- Live abfragen ----------------
@@ -194,14 +218,14 @@
 
     // ---------------- Braucht keins ----------------
     async function exempt(list, reason) {
-        const r = await call('?handler=Exempt', { ids: list.map(s => s.id).join(','), reason: reason ?? '' }).catch(e => ({ ok: false, message: e.message }));
+        const r = await (list[0].key ? call('?handler=ExemptVms', { keys: list.map(v => v.key).join(','), reason: reason ?? '' }) : call('?handler=Exempt', { ids: list.map(s => s.id).join(','), reason: reason ?? '' })).catch(e => ({ ok: false, message: e.message }));
         window.bastionToast(r.message, r.ok ? 'ok' : 'error');
         if (r.ok) await load();
         return r.ok;
     }
     function ask(list) {
-        const w = window.bastionDialog(list.length === 1 ? `${list[0].name} braucht kein Backup` : `${list.length} Server brauchen kein Backup`), why = input(list.length === 1 ? list[0].reason ?? '' : '', { max: 300, placeholder: 'Zum Beispiel: Testserver ohne eigene Daten' });
-        w.content.append(field('Grund', why), notice('info-box', 'Der Server verschwindet aus der Liste. Über „Ausgeblendete zeigen“ holst du ihn jederzeit zurück.'));
+        const w = window.bastionDialog(list.length === 1 ? `${list[0].name} braucht kein Backup` : list[0].key ? `${list.length} VMs brauchen kein Backup` : `${list.length} Server brauchen kein Backup`), why = input(list.length === 1 ? list[0].reason ?? '' : '', { max: 300, placeholder: 'Zum Beispiel: Testserver ohne eigene Daten' });
+        w.content.append(field('Grund', why), notice('info-box', list[0].key ? 'Die VM verschwindet aus der Liste. Über „Ausgeblendete zeigen“ holst du sie jederzeit zurück.' : 'Der Server verschwindet aus der Liste. Über „Ausgeblendete zeigen“ holst du ihn jederzeit zurück.'));
         w.ok.textContent = 'Ausblenden'; w.ok.type = 'submit';
         w.ok.addEventListener('click', async e => {
             e.preventDefault();
@@ -223,22 +247,29 @@
         }),
     };
 
+    lists.vms = list(panes.vms, {
+        items: wantedVms, row: vmRow, key: 'backups-vms', none: () => data.vms.length ? 'Nichts passt zum Filter.' : 'Noch kein Host mit VMs bekannt.',
+        bulk: { one: 'VM', many: 'VMs', actions: root.dataset.exempt === '1' ? [{ label: 'Braucht keins …', when: l => l.every(v => !v.reason), run: l => ask(l) }, { label: 'Wieder anzeigen', when: l => l.every(v => v.reason), run: l => exempt(l, null) }] : [] },
+    });
+
     // ---------------- Kopf ----------------
     function draw() {
         if (!data) return;
-        const seen = data.servers.filter(s => kind(s)), missing = data.missing.filter(s => !s.reason).length, unit = filters.device.value === 'server' ? 'Server' : 'Geräte';
+        const seen = data.servers.filter(s => kind(s)), open = data.vms.filter(vmOpen).length, missing = data.missing.filter(s => !s.reason).length, unit = filters.device.value === 'server' ? 'Server' : 'Geräte';
         for (const t of tiles) {
             const key = t.dataset.bkTile;
-            t.querySelector('b').textContent = key === 'none' ? missing : seen.filter(s => inTile(s, key)).length;
-            t.querySelector('small').textContent = key === 'none' ? 'Server' : unit;
-            t.setAttribute('aria-pressed', key === 'none' ? view === 'none' : view !== 'none' && filters.state.value === key);
+            t.querySelector('b').textContent = key === 'none' ? missing : key === 'vms' ? open : seen.filter(s => inTile(s, key)).length;
+            t.querySelector('small').textContent = key === 'none' ? 'Server' : key === 'vms' ? 'VMs' : unit;
+            t.setAttribute('aria-pressed', key === 'none' || key === 'vms' ? view === key : view !== 'none' && view !== 'vms' && filters.state.value === key);
         }
         const put = (i, n, cls = '') => { const b = links[i].querySelector('.count-badge'); b.textContent = n; b.hidden = !n; b.className = 'count-badge ' + cls; };
-        put(0, seen.length); put(1, jobsOf().length); put(2, missing, 'warn');
-        hidden.hidden = view !== 'none' || !data.missing.some(s => s.reason);
-        for (const f of ['program', 'state', 'device']) (filters[f].closest('.pk-field, .asg-combo') ?? filters[f]).hidden = view === 'none';
+        put(0, seen.length); put(1, jobsOf().length); put(2, missing, 'warn'); put(3, open, 'warn');
+        hidden.hidden = !(view === 'none' ? data.missing : view === 'vms' ? data.vms : []).some(s => s.reason);
+        for (const f of ['program', 'state', 'device']) boxOf(f).hidden = view === 'none' || view === 'vms';
+        boxOf('vm').hidden = view !== 'vms'; live.hidden = view === 'vms';
         lists[view].draw(); showStand();
     }
+    const boxOf = f => filters[f].closest('.pk-field, .asg-combo') ?? filters[f];
     function showStand() {
         if (asking || !data) return;
         const at = Math.max(0, ...data.servers.map(s => s.at ? new Date(s.at).getTime() : 0));
@@ -248,7 +279,7 @@
         view = next;
         for (const a of links) { const on = a.dataset.bkView === view; a.classList.toggle('active', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
         for (const [key, pane] of Object.entries(panes)) pane.hidden = key !== view;
-        search.placeholder = window.bastionSay(view === 'jobs' ? 'Job, Server oder Meldung suchen …' : view === 'none' ? 'Server oder Kunde suchen …' : 'Server, Kunde, Job oder Meldung suchen …');
+        search.placeholder = window.bastionSay(view === 'jobs' ? 'Job, Server oder Meldung suchen …' : view === 'none' ? 'Server oder Kunde suchen …' : view === 'vms' ? 'VM, Host oder Kunde suchen …' : 'Server, Kunde, Job oder Meldung suchen …');
         if (push) history.replaceState(history.state, '', links.find(a => a.dataset.bkView === view).href);
         draw(); dispatchEvent(new Event('resize'));
     }
@@ -256,11 +287,11 @@
     for (const a of links) a.addEventListener('click', e => { if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) return; e.preventDefault(); show(a.dataset.bkView, true); });
     for (const t of tiles) t.addEventListener('click', () => {
         const key = t.dataset.bkTile;
-        if (key === 'none') { show(view === 'none' ? 'servers' : 'none', true); return; }
-        const same = filters.state.value === key && view !== 'none';
+        if (key === 'none' || key === 'vms') { show(view === key ? 'servers' : key, true); return; }
+        const same = filters.state.value === key && view !== 'none' && view !== 'vms';
         filters.state.value = same ? '' : key;
         filters.state.dispatchEvent(new Event('change', { bubbles: true }));
-        if (view === 'none') show('servers', true);
+        if (view === 'none' || view === 'vms') show('servers', true);
     });
     search.addEventListener('input', again); hidden.querySelector('input').addEventListener('change', again);
     for (const s of Object.values(filters)) s.addEventListener('change', again);

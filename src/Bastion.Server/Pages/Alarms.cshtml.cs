@@ -14,7 +14,7 @@ using Microsoft.Extensions.Options;
 namespace Bastion.Server.Pages;
 
 /// <summary>Seite „Alarme“ (ab 0.76.0): alle Checks aller Geräte, die der Benutzer sehen darf. Filter und Seiten rechnet der Server.</summary>
-public sealed class AlarmsModel(BastionDbContext db, UserAccess userAccess, AlarmBoard board, CheckService checks, JobService jobs, AuditLog audit, TimeProvider time, IOptions<JsonOptions> json) : PageModel
+public sealed partial class AlarmsModel(BastionDbContext db, UserAccess userAccess, AlarmBoard board, CheckService checks, JobService jobs, AuditLog audit, TimeProvider time, IOptions<JsonOptions> json) : PageModel
 {
     public const int MaxItems = 1000, MaxValues = 2000;
     /// <summary>Ab so vielen Alarmen in 30 Tagen gilt ein Check als wiederkehrend gestört.</summary>
@@ -140,6 +140,7 @@ public sealed class AlarmsModel(BastionDbContext db, UserAccess userAccess, Alar
         var narrow = Narrow(all, zone).ToList();
         var rows = Chosen(narrow).ToList();
         var (counted, situation) = (Counted(narrow).ToList(), Picks("z"));
+        var known = await SolvedAsync(ct);
         var counts = counted.Where(r => !r.Bad || situation.Fits(r.Situation)).GroupBy(r => r.Severity).ToDictionary(g => g.Key, g => g.Count());
         counts["devices"] = counted.Select(r => r.Agent).Distinct().Count();
         var states = narrow.Where(r => r.Bad).GroupBy(r => r.Situation).ToDictionary(g => g.Key, g => g.Count());
@@ -157,7 +158,7 @@ public sealed class AlarmsModel(BastionDbContext db, UserAccess userAccess, Alar
                 "online" => By(r => (r.Net, !r.Online)), "state" => By(r => r.Situation switch { "open" => 0, "ack" => 1, "snoozed" => 2, _ => 3 }), _ => By(r => Rank(r.Severity)),
             };
             var (page, part) = Part(sorted.ThenBy(r => Rank(r.Severity)).ThenBy(r => r.State is not null).ThenByDescending(r => r.Since).ThenBy(r => r.Device, text).ThenBy(r => r.Id), rows.Count, p, size);
-            return new JsonResult(new { ok = true, counts, states, any = all.Count > 0, page, size, total = rows.Count, sort, desc, rows = part });
+            return new JsonResult(new { ok = true, counts, states, any = all.Count > 0, page, size, total = rows.Count, sort, desc, rows = part.Select(r => known(r) ? r with { Solved = true } : r) });
         }
 
         var devices = rows.GroupBy(r => r.Agent).Select(g => new

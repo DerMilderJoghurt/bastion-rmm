@@ -370,7 +370,7 @@ public sealed class GeoData(IServiceScopeFactory scopes, IHttpClientFactory http
         _zipError = await TryAsync("zip", () => LoadZipsAsync(force, ct), ct);
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<BastionDbContext>();
-        await db.GeoPins.Where(p => p.Scope == "site" ? !db.Sites.Any(s => s.Id == p.TargetId) : !db.Agents.Any(a => a.Id == p.TargetId) && !db.NetworkDevices.Any(d => d.Id == p.TargetId)).ExecuteDeleteAsync(ct);
+        await db.GeoPins.IgnoreQueryFilters().Where(p => p.Scope == "site" ? !db.Sites.Any(s => s.Id == p.TargetId) : !db.Agents.Any(a => a.Id == p.TargetId) && !db.NetworkDevices.Any(d => d.Id == p.TargetId)).ExecuteDeleteAsync(ct);
     }
 
     private async Task<string?> TryAsync(string what, Func<Task> load, CancellationToken ct)

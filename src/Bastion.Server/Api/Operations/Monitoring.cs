@@ -21,6 +21,12 @@ public static partial class Operations
         Alarm("/snooze", "snooze_alarms", "Alarme bis zu einem Zeitpunkt zurückstellen", "Snooze").Needs(P.ChecksEditAlarms).Require("until"),
         Alarm("/reopen", "reopen_alarms", "Bestätigte oder zurückgestellte Alarme wieder öffnen", "Reopen").Needs(P.ChecksEditAlarms),
         Alarm("/silent", "silence_alarms", "Checks stumm schalten oder wieder melden lassen", "Silent").Needs(P.ChecksEditAlarms),
+        Page("GET", "/alarms/{check}/{device}/story", "alarm_story", TagAlarms, "Was vor einem Alarm am Gerät passiert ist und welche Lösungen dazu notiert sind", "/Alarms", "Story").Needs(P.ChecksViewAlarms).Optional("kind", "hours")
+            .About("check", "Id des Checks aus list_alarms, bei „kind“ job die Id des Jobs.").About("device", "Id des Geräts.").About("kind", "job für einen Job, sonst leer.").About("hours", "Stunden vor dem Alarm: 6, 24, 72 oder 168.")
+            .Hint("„events“ nennt das Neueste zuerst. „solutions“ sagt, was beim gleichen Alarm schon geholfen hat, „here“ heißt am selben Gerät."),
+        Page("POST", "/alarms/solutions", "save_alarm_solution", TagAlarms, "Notieren, was bei einem Alarm geholfen hat, oder eine Notiz ändern", "/Alarms", "Solve").Needs(P.ChecksEditSolutions).Require("text").Optional("items", "kind", "id")
+            .About("items", AlarmItems + " Zum Ändern leer lassen.").About("kind", "job, wenn „items“ Jobs statt Checks nennt.").About("id", "Id der Lösung aus alarm_story, um sie zu ändern.").About("text", "Was geholfen hat, höchstens 2.000 Zeichen."),
+        Page("DELETE", "/alarms/solutions/{id}", "delete_alarm_solution", TagAlarms, "Notierte Lösung zu einem Alarm löschen", "/Alarms", "SolutionDelete").Needs(P.ChecksEditSolutions).Risky(),
         Page("GET", "/cockpit", "get_cockpit", TagAlarms, "Zahlen aus dem Cockpit: Geräte, Ausfälle und offene Software-Updates", "/Cockpit").Needs(P.DevicesView)
             .Show<Pages.CockpitModel>(m => new { devices = new { total = m.Total, online = m.Online, down = m.Down, removed = m.Removed, neverSeen = m.NeverSeen }, software = m.SoftwareUpdates is null ? null : new { updates = m.SoftwareUpdates, programs = m.SoftwarePrograms, devices = m.SoftwareDevices }, onlineByHour = m.Heartbeats.Select(h => new { hour = h.Hour, online = h.Online }) }),
 

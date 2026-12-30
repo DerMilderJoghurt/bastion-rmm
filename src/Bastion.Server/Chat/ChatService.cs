@@ -142,13 +142,16 @@ public sealed class ChatService(ChatRules rules, LogRetention retention, AgentCo
         return (new(true, Page: await PageAsync(db, agent.Id, account, 0, ct)), false);
     }
 
+    /// <summary>Daran erkennt Bastion eine Meldung über „Problem melden“ im Verlauf wieder.</summary>
+    internal const string FactsAuthor = "Stand des Geräts";
+
     /// <summary>Hängt an die Meldung eines Benutzers an, was Bastion über das Gerät weiß. Es zählt nicht als Antwort eines Technikers.</summary>
     public async Task<bool> AddFactsAsync(BastionDbContext db, AgentEntity agent, string account, string text, CancellationToken ct)
     {
         var key = KeyOf(account);
         var now = time.GetUtcNow();
         if (ChatLimits.Clean(text) is not { } clean || await db.Chats.FirstOrDefaultAsync(c => c.AgentId == agent.Id && c.AccountKey == key && !c.Done, ct) is not { } chat || !(now - chat.LastUtc < TimeSpan.FromMinutes(2))) return false;
-        var message = new ChatMessageEntity { ChatId = chat.Id, Kind = ChatKinds.Auto, Author = "Stand des Geräts", Text = clean, AtUtc = now, ClientId = Guid.NewGuid() };
+        var message = new ChatMessageEntity { ChatId = chat.Id, Kind = ChatKinds.Auto, Author = FactsAuthor, Text = clean, AtUtc = now, ClientId = Guid.NewGuid() };
         db.ChatMessages.Add(message);
         await db.SaveChangesAsync(ct);
         chat.LastId = message.Id;

@@ -37,6 +37,7 @@ Gar nicht lesen oder durchsuchen: `Data/Migrations/` (28 MB, erzeugt), `wwwroot/
 | `src/Bastion.Server/Ai/` | KI-Chat: Anbieter, Gespräch, Freigabe. Ändern darf die KI nur über einen Plan (`AiChats.Offered`), außer der Schalter „Änderungen ohne Rückfrage“ ist an |
 | `src/Bastion.Server/Credentials/` | Zugänge für SSH und RDP: Vererbung, Test, Anmeldung |
 | `src/Bastion.Server/Tls/` | Zertifikat des Servers und Let's Encrypt (`Certificates/` sind die der Geräte) |
+| `src/Bastion.Server/Backups/` | Sicherungen der Geräte und VMs ohne Backup |
 | `src/Bastion.Server/Demo/` | Beispieldaten und Sperren der Demo |
 | `src/Bastion.Shared/Contracts/` | DTOs und Protokoll zwischen Server und Agent |
 | `src/Bastion.Agent/` | Windows-Agent: `Actions/`, `Platform/` (Inventar), `Channels/` (Shell, Dateien, Tunnel), `Remote/` (Bildschirm, auch Linux/macOS) |
@@ -57,6 +58,7 @@ Gar nicht lesen oder durchsuchen: `Data/Migrations/` (28 MB, erzeugt), `wwwroot/
 - **Neuer Sensor:** zuerst `docs/SENSOREN.md` lesen. Er kommt als eigenes Paket, ohne Änderung und ohne Update am Server.
 - **Neue Agent-Funktion:** Mindestversion in `AgentFeatures.cs`. Ältere Agents müssen weiter funktionieren.
 - **Windows und Unix:** Agent-Funktionen gibt es oft doppelt (C# und Go). Prüfen, ob beide betroffen sind.
+- **Archivierte Geräte:** `db.Agents` blendet sie aus. Wer Verwaistes löscht oder Einträge mit Gerätekennung prüft, fragt mit `DeviceArchive.All(db)`, sonst gehen ihre Daten verloren.
 - **Datenbank:** Migration mit `dotnet ef` erzeugen, von Hand höchstens Datenübernahme per `migrationBuilder.Sql` ergänzen.
 - Warnungen sind Fehler. `.ps1` in UTF-8 mit BOM.
 - **Anmeldung:** Ein vorhandenes Konto nie wegen gleichem Namen oder gleicher E-Mail mit einem Anbieter verbinden. Neue Wege zur Anmeldung fragen `SignInWays.Local`.

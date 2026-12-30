@@ -98,7 +98,7 @@
         if (may('delete')) sections.push(item('delete', Icons.trash, 'Löschen', '', 'danger'));
         const why = blocked(r), first = whole && [item('open', Icons.eye, 'Check-Ergebnis öffnen') + (edit ? (may('run') ? item('run', Icons.play, 'Jetzt ausführen', window.bastionMenu.off(why)) : '') + (may('change') ? item('change', r.package ? Icons.unlink : Icons.edit, r.package ? 'Vom Paket abkoppeln und bearbeiten' : 'Bearbeiten') : '')
             + (may('switch') ? item('toggle', 'M12 4v8M7.5 7a7 7 0 1 0 9 0', r.enabled ? 'Ausschalten' : 'Einschalten', off(r.locked, bastionSay('Im Paket ausgeschaltet'))) : '') : '')];
-        window.bastionMenu(x, y, whole ? r.name : bastionSay('Alarme & Checks'), edit ? [...(first || []), C.alarmMenu(r.alarmed, r.alarm), ...sections] : first, what => ({ open: () => open(r.id), run: () => run([r.id]), change: () => change(r), toggle: () => toggle([r], !r.enabled), ack: () => C.alarm.ack([ref(r)], () => load(true)), reopen: () => C.alarm.reopen([ref(r)], () => load(true)), snooze: () => C.alarm.snooze([ref(r)], ref(r).name, () => load(true)), inside: () => inPackage(r), packages: () => { location.href = '/assignments?section=packages'; }, detach: () => detach(r), attach: () => attach(r), delete: () => remove(r) })[what]());
+        window.bastionMenu(x, y, whole ? r.name : bastionSay('Alarme & Checks'), edit ? [...(first || []), C.alarmMenu(r.alarmed, r.alarm), item('story', window.bastionAlarm.Icons.past, 'Was war kurz vorher?'), ...sections] : first, what => ({ solve: () => C.alarm.solve([ref(r)], () => load(true), may('run') && !blocked(r) ? () => run([r.id]) : null), story: () => window.bastionAlarm.story(ref(r), () => load(true)), open: () => open(r.id), run: () => run([r.id]), change: () => change(r), toggle: () => toggle([r], !r.enabled), ack: () => C.alarm.ack([ref(r)], () => load(true)), reopen: () => C.alarm.reopen([ref(r)], () => load(true)), snooze: () => C.alarm.snooze([ref(r)], ref(r).name, () => load(true)), inside: () => inPackage(r), packages: () => { location.href = '/assignments?section=packages'; }, detach: () => detach(r), attach: () => attach(r), delete: () => remove(r) })[what]());
     }
     function source(r) {
         if (r.package) {
@@ -173,7 +173,7 @@
         const r = list.find(x => x.id === id), s = r && sensors.get(r.sensor);
         if (!s) { link(null); return; }
         const mine = view = C.open({
-            row: r, sensor: s, device: data.device, canEdit: edit, closed: () => { if (view === mine) { view = null; link(null); } }, run: () => run([id]), remove: () => remove(list.find(x => x.id === id)), toggle: on => toggle([list.find(x => x.id === id)], on),
+            row: r, sensor: s, agent: data.device.id, device: data.device, canEdit: edit, closed: () => { if (view === mine) { view = null; link(null); } }, run: () => run([id]), remove: () => remove(list.find(x => x.id === id)), toggle: on => toggle([list.find(x => x.id === id)], on),
             certify: async certificate => { say(await act('CheckCertificate', { check: id, certificate })); },
             url: (from, to, hours) => url('CheckResults', { check: id, hours, ...(hours ? {} : { from: from.toISOString(), to: to.toISOString() }) }),
             edit: () => change(list.find(x => x.id === id)),

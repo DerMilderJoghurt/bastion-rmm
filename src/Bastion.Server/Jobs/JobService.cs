@@ -524,7 +524,7 @@ public sealed partial class JobService(IServiceScopeFactory scopes, ScheduleZone
     /// <returns>Jobs, die dadurch kein Gerät mehr haben.</returns>
     public static async Task<List<JobEntity>> ForgetDevicesAsync(BastionDbContext db, CancellationToken ct)
     {
-        var known = (await db.Agents.AsNoTracking().Select(a => a.Id).ToListAsync(ct)).ToHashSet();
+        var known = (await DeviceArchive.All(db).AsNoTracking().Select(a => a.Id).ToListAsync(ct)).ToHashSet();
         List<JobEntity> empty = [];
         foreach (var j in (await db.Jobs.Where(j => j.Devices.Any()).ToListAsync(ct)).Where(j => !j.Devices.All(known.Contains)))
         {

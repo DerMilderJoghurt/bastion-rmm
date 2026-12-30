@@ -1,0 +1,33 @@
+@page "/devices/old"
+@model Bastion.Server.Pages.Devices.OldModel
+@{
+    ViewData["Title"] = "Alte Geräte";
+    static Microsoft.AspNetCore.Html.IHtmlContent Ico(string path) => new Microsoft.AspNetCore.Html.HtmlString($"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{path}\" /></svg>");
+}
+@Html.AntiForgeryToken()
+<div class="page-head">
+    <div>
+        <h1>Alte Geräte</h1>
+        <p class="muted">Geräte mit Agent, die sich lange nicht gemeldet haben. Archivierte bleiben samt Verlauf gespeichert, zählen aber nirgends mehr mit. Meldet sich eins wieder, ist es von selbst zurück.</p>
+    </div>
+    <a class="button secondary" href="/devices">@Ico("M19 12H5M11 6l-6 6 6 6") Alle Geräte</a>
+</div>
+<div data-old-devices data-fresh="own">
+    <nav class="tabs bk-sub" aria-label="Ansicht">
+        <a href="/devices/old" data-old-view="old">Lange nicht gemeldet <span class="count-badge" hidden></span></a>
+        <a href="/devices/old?view=archive" data-old-view="archive">Archiv <span class="count-badge" hidden></span></a>
+    </nav>
+    <section class="card block">
+        <div class="dev-row">
+            <label class="dev-search">@Ico("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.5-3.5")<input type="search" placeholder="Name, Kunde, Modell oder Seriennummer suchen …" autocomplete="off" spellcheck="false" data-old-q data-no-draft data-no-dirty aria-label="Suchen" /></label>
+            <label class="old-days" data-old-days-box>Ohne Kontakt seit
+                <select class="select" data-old-days data-no-draft data-no-dirty aria-label="Ohne Kontakt seit">
+                    @foreach (var d in Bastion.Server.Pages.Devices.OldModel.Choices) { <option value="@d" selected="@(d == Bastion.Server.Pages.Devices.OldModel.DefaultDays)">@($"{d} Tagen")</option> }
+                </select></label>
+        </div>
+        <div class="table-scroll"><table class="devices" data-cols="old-devices">
+            <thead><tr><th class="sel"></th><th>Gerät</th><th>Kunde</th><th>System</th><th>Modell</th><th>Letzter Benutzer</th><th>Letzter Kontakt</th><th>Hinweis</th><th class="live-actions" aria-label="Aktionen" data-filter="off" data-sort="off"></th></tr></thead>
+            <tbody><tr><td class="empty-row" colspan="9">Lade …</td></tr></tbody></table></div>
+    </section>
+</div>
+<script src="~/js/old-devices.js" asp-append-version="true"></script>

@@ -37,10 +37,20 @@ public sealed record BackupJob([property: AsIs] string Title, string Product, [p
     [JsonIgnore] public bool IsManual => Type == BackupAreas.Manual;
 }
 
+/// <summary>Letzte gute Sicherung einer Maschine.</summary>
+/// <param name="Good">Null = kommt nur in fehlgeschlagenen Läufen vor.</param>
+/// <param name="Usual">Üblicher Abstand in Millisekunden, null bei nur einer Sicherung.</param>
+public sealed record BackupSeen(long? Good, long? Usual, string Product, string? Title);
+
 /// <summary>Alles, was Bastion über die Sicherungen eines Geräts weiß.</summary>
 /// <param name="Machines">Namen aller Rechner und Gäste, die in den letzten Läufen vorkamen, klein und ohne Domäne.</param>
 public sealed record BackupState(IReadOnlyList<BackupJob> Jobs, IReadOnlySet<string> Machines)
 {
+    /// <summary>Wann jede Maschine zuletzt gut gesichert wurde. Schlüssel ist der Name wie in <see cref="Machines"/>, bei Proxmox VE dazu „#103“.</summary>
+    [JsonIgnore] public IReadOnlyDictionary<string, BackupSeen> Seen { get; init; } = new Dictionary<string, BackupSeen>();
+    /// <summary>Mindestens ein Lauf hat mehr Maschinen, als der Agent aufzählt.</summary>
+    [JsonIgnore] public bool Cut { get; init; }
+
     public static readonly BackupState None = new([], new HashSet<string>());
 }
 
@@ -68,8 +78,41 @@ public static class BackupReading
         foreach (var run in all.Where(r => at - Number(r, "start") < MachineDays))
             foreach (var line in Text(run, BackupAreas.Objects)?.Split('\n') ?? [])
                 if (Plain(line.Split('\t')[0]) is { Length: > 0 } name) machines.Add(name);
-        return new([.. AreaRows.Read(jobs).Select(j => Job(j, [.. byProduct[Text(j, "product")].Where(r => BackupRuns.Same(j, r)).OrderByDescending(r => Number(r, "start"))], at))], machines);
+        return new([.. AreaRows.Read(jobs).Select(j => Job(j, [.. byProduct[Text(j, "product")].Where(r => BackupRuns.Same(j, r)).OrderByDescending(r => Number(r, "start"))], at))], machines)
+        {
+            Seen = SeenIn(all), Cut = all.Any(r => at - Number(r, "start") < MachineDays && Text(r, BackupAreas.Objects) is { Length: > CutFrom }),
+        };
     }
+
+    /// <summary>Der Agent kürzt die Liste der Maschinen eines Laufs bei 3.900 Zeichen.</summary>
+    private const int CutFrom = 3600;
+
+    private static Dictionary<string, BackupSeen> SeenIn(IEnumerable<Dictionary<string, object>> runs)
+    {
+        var found = new Dictionary<string, List<(long At, bool Good, string Product, string? Title)>>(StringComparer.Ordinal);
+        foreach (var run in runs)
+        {
+            var (tone, product, end) = (Tone(run), Text(run, "product") ?? "", Number(run, "end") ?? Number(run, "start")!.Value);
+            foreach (var line in Text(run, BackupAreas.Objects)?.Split('\n') ?? [])
+            {
+                var parts = line.Split('\t');
+                var result = parts.Length > 1 && parts[1].Length > 0 ? parts[1] : tone;
+                var keys = new[] { Plain(parts[0]), product == BackupAreas.ProxmoxVe ? Number(parts[0]) : null };
+                foreach (var key in keys) if (key is { Length: > 0 }) (found.TryGetValue(key, out var list) ? list : found[key] = []).Add((end, result is "ok" or "warn", product, Text(run, "title")));
+            }
+        }
+        return found.ToDictionary(f => f.Key, f =>
+        {
+            var good = f.Value.Where(r => r.Good).OrderByDescending(r => r.At).ToList();
+            var gaps = good.Zip(good.Skip(1), (a, b) => a.At - b.At).Where(d => d > 0).Order().ToList();
+            var last = good.Count > 0 ? good[0] : f.Value.MaxBy(r => r.At);
+            return new BackupSeen(good.Count > 0 ? good[0].At : null, gaps.Count == 0 ? null : gaps[gaps.Count / 2], last.Product, last.Title);
+        }, StringComparer.Ordinal);
+    }
+
+    /// <summary>„DO-EX-01 (VM 103)“ → „#103“.</summary>
+    private static string? Number(string name)
+        => name.TrimEnd() is var t && t.EndsWith(')') && t.LastIndexOf(' ') is > 0 and var cut && t[(cut + 1)..^1] is { Length: > 0 } id && id.All(char.IsAsciiDigit) ? "#" + id : null;
 
     /// <summary>„DO-EX-01.firma.example (VM 103)“ → „do-ex-01“, so lassen sich Rechner mit Geräten vergleichen.</summary>
     internal static string Plain(string name)

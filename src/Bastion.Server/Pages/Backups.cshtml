@@ -13,7 +13,7 @@
 </div>
 <div class="bk" data-backup-page data-fresh="own" data-exempt="@(Model.CanExempt ? 1 : 0)" data-start="@(Model.CanStart ? 1 : 0)">
     <div class="bk-tiles" role="group" aria-label="Nach Status filtern">
-        @foreach (var (key, cls, name) in new[] { ("bad", "bad", "Fehlgeschlagen"), ("old", "bad", "Zu alt"), ("warn", "warn", "Mit Warnung"), ("run", "info", "Läuft"), ("ok", "ok", "In Ordnung"), ("none", "outline", "Ohne Backup") })
+        @foreach (var (key, cls, name) in new[] { ("bad", "bad", "Fehlgeschlagen"), ("old", "bad", "Zu alt"), ("warn", "warn", "Mit Warnung"), ("run", "info", "Läuft"), ("ok", "ok", "In Ordnung"), ("none", "outline", "Ohne Backup"), ("vms", "outline", "VMs ohne Backup") })
         {
             <button type="button" class="card stat" data-bk-tile="@key" aria-pressed="false"><span class="badge @cls nowrap">@name</span><b>–</b><small></small></button>
         }
@@ -22,6 +22,7 @@
         <a href="/backups" data-bk-view="servers">Server <span class="count-badge" hidden></span></a>
         <a href="/backups?view=jobs" data-bk-view="jobs">Jobs <span class="count-badge" hidden></span></a>
         <a href="/backups?view=none" data-bk-view="none">Ohne Backup <span class="count-badge" hidden></span></a>
+        <a href="/backups?view=vms" data-bk-view="vms">VMs <span class="count-badge" hidden></span></a>
         <span class="remote-spacer"></span>
         <span class="status" data-bk-stand>Lade …</span>
         <button type="button" class="button secondary small" data-bk-live disabled data-tip="Alle Geräte der Liste, die online sind, direkt abfragen">@Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5") Live abfragen</button>
@@ -32,6 +33,7 @@
         <select class="select" data-pick data-bk-f="program" aria-label="Programm"><option value="">Alle Programme</option></select>
         <select class="select" data-pick data-bk-f="state" aria-label="Status"><option value="">Jeder Status</option><option value="bad">Fehlgeschlagen</option><option value="old">Zu alt</option><option value="warn">Mit Warnung</option><option value="run">Läuft</option><option value="ok">In Ordnung</option><option value="off">Ausgeschaltet</option></select>
         <select class="select" data-bk-f="device" aria-label="Geräte"><option value="server">Nur Server</option><option value="">Server und PCs</option><option value="pc">Nur PCs</option></select>
+        <select class="select" data-pick data-bk-f="vm" aria-label="Backup" hidden><option value="">Jede VM</option><option value="gone">Nicht mehr gesichert</option><option value="none">Ohne Backup</option><option value="new">Noch kein Lauf</option><option value="unknown">Unbekannt</option><option value="ok">Gesichert</option></select>
         <label class="check" data-bk-hidden hidden><input type="checkbox" /> Ausgeblendete zeigen</label>
     </section>
     <section class="card" data-bk-pane="servers">
@@ -51,6 +53,15 @@
             </table></div>
         </section>
         <div class="notice info-box">VMs, die über ihren Host gesichert werden, stehen hier nicht. Server, die absichtlich kein Backup haben, kannst du mit „Braucht keins“ und einem Grund ausblenden.</div>
+    </div>
+    <div class="bk" data-bk-pane="vms" hidden>
+        <section class="card">
+            <div class="table-scroll"><table class="devices live-table bk-table bk-missing" data-cols="backups-vms">
+                <thead><tr><th class="sel"></th><th>VM</th><th>Backup</th><th>Host</th><th>Kunde</th><th>Was los ist</th><th data-tip="Letzte gute Sicherung">Letzte gute</th><th class="live-actions" aria-label="Aktionen" data-filter="off" data-sort="off"></th></tr></thead>
+                <tbody></tbody>
+            </table></div>
+        </section>
+        <div class="notice info-box">Bei Proxmox VE zählt, ob die VM in einem Backup-Job steckt. Bei Hyper-V und VMware zählt, ob ein Backup-Programm die VM in seinen Läufen nennt oder ob in der VM selbst eine Sicherung läuft. Weiß Bastion es nicht, steht hier „Unbekannt“. Eine Nachricht bekommst du mit dem Ereignis „VM ohne Backup“ in den <a href="/settings/notifications">Benachrichtigungen</a>.</div>
     </div>
 </div>
 <script src="~/js/area-actions.js" asp-append-version="true"></script>
