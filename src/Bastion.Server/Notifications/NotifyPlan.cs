@@ -74,7 +74,7 @@ public static class NotifyPlan
                 made.Add(new()
                 {
                     RuleId = key.Rule, Rule = r.Entity.Name, Event = told.Event, Kind = NotifyDeliveryEntity.End, Incident = told.Incident, Source = told.Source, Level = known.Max(t => t.Level), Channel = told.Channel, Recipient = told.Recipient,
-                    DeviceId = told.DeviceId, Network = told.Network, SiteId = told.SiteId, CustomerId = told.CustomerId, Device = told.Device, Site = told.Site, Customer = told.Customer, Check = told.Check, Title = NotifyText.Solved(told.Event, told.Check), Detail = end.Detail,
+                    DeviceId = told.DeviceId, Network = told.Network, Cloud = told.Cloud, SiteId = told.SiteId, CustomerId = told.CustomerId, Device = told.Device, Site = told.Site, Customer = told.Customer, Check = told.Check, Title = NotifyText.Solved(told.Event, told.Check), Detail = end.Detail,
                     AtUtc = told.AtUtc, State = quiet is null ? NotifyDeliveryEntity.Waiting : NotifyDeliveryEntity.Held, CreatedUtc = now.At, DueUtc = quiet ?? now.At + Window(now), ClosedUtc = now.At, Reference = r.Rule.Recovery == NotifyRule.Reply && told.Via is null ? told.Reference : null,
                 });
             }
@@ -94,7 +94,7 @@ public static class NotifyPlan
             foreach (var target in NotifyChannels.Targets(rule.Channel, to))
                 made.Add(new()
                 {
-                    RuleId = entity.Id, Rule = entity.Name, Event = i.Event, Kind = kind, Incident = Key(i.Key), Source = Key(i.Source), Level = i.Level, Channel = rule.Channel, Recipient = target, DeviceId = i.DeviceId, Network = i.Network, SiteId = i.SiteId, CustomerId = i.CustomerId,
+                    RuleId = entity.Id, Rule = entity.Name, Event = i.Event, Kind = kind, Incident = Key(i.Key), Source = Key(i.Source), Level = i.Level, Channel = rule.Channel, Recipient = target, DeviceId = i.DeviceId, Network = i.Network, Cloud = i.Cloud, SiteId = i.SiteId, CustomerId = i.CustomerId,
                     Device = i.Device, Site = i.Site, Customer = i.Customer, Check = i.Check, Title = i.Title, Detail = i.Detail, AtUtc = i.At, State = quiet is null ? NotifyDeliveryEntity.Waiting : NotifyDeliveryEntity.Held, CreatedUtc = now.At, DueUtc = quiet ?? (i.Event == NotifyEvents.Report ? now.At : now.At + Window(now)),
                     ClosedUtc = kind == NotifyDeliveryEntity.Once ? now.At : null,
                 });

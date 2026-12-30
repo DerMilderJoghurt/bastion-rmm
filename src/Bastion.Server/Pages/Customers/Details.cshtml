@@ -78,7 +78,7 @@
     {
         if (!Model.TabVisible(key)) { continue; }
         var count = key switch { "devices" => $" ({Model.DeviceCount})", "sites" => $" ({Model.Sites.Count})",
-            "contacts" when Model.ContactCount > 0 => $" ({Model.ContactCount})", "links" => $" ({Model.LinkCount})", "assignments" => $" ({Model.AssignmentCount})", _ => "" };
+            "contacts" when Model.ContactCount > 0 => $" ({Model.ContactCount})", "links" => $" ({Model.LinkCount})", "m365" when Model.M365Count > 0 => $" ({Model.M365Count})", "assignments" => $" ({Model.AssignmentCount})", _ => "" };
         <a class="@(Model.Tab == key ? "active" : "")" href="/customers/@c.Id?tab=@key">@Html.Raw(Ico(icon)) @title@count</a>
     }
     <partial name="@(Model.OneRowTabs ? "_TabArrows" : "_TabMore")" />
@@ -450,6 +450,10 @@
 
     case "credentials":
         <partial name="_Credentials" model='("customer", (Guid?)c.Id)' />
+        break;
+
+    case "m365":
+        <partial name="_M365" model="Model" />
         break;
 
     case "assignments":

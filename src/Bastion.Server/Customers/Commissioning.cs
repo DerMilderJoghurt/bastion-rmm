@@ -34,8 +34,9 @@ public sealed class Commissioning(CheckService checks, TimeProvider time)
     {
         var agents = db.Agents.Where(a => a.Site!.InSetup || a.Site.Customer!.InSetup).Select(a => a.Id);
         var networks = db.NetworkDevices.Where(d => d.Customer!.InSetup || d.Site != null && d.Site.InSetup).Select(d => d.Id);
-        if (devices is not null) (agents, networks) = (agents.Where(id => devices.Contains(id)), networks.Where(id => devices.Contains(id)));
-        return [.. await agents.ToListAsync(ct), .. await networks.ToListAsync(ct)];
+        var tenants = db.M365Tenants.Where(t => t.Customer!.InSetup).Select(t => t.Id);
+        if (devices is not null) (agents, networks, tenants) = (agents.Where(id => devices.Contains(id)), networks.Where(id => devices.Contains(id)), tenants.Where(id => devices.Contains(id)));
+        return [.. await agents.ToListAsync(ct), .. await networks.ToListAsync(ct), .. await tenants.ToListAsync(ct)];
     }
 
     /// <summary>Wo die Einrichtung herkommt, für den Hinweis am Gerät. null = scharfgeschaltet.</summary>
@@ -56,12 +57,14 @@ public sealed class Commissioning(CheckService checks, TimeProvider time)
         var (agents, networks) = Of(db, customer, site);
         var own = await checks.ForAsync(db, agents, ct);
         var more = await checks.ForNetworkAsync(db, networks, ct);
-        var all = own.Values.SelectMany(c => c).Concat(more.Values.SelectMany(n => n.Checks)).Where(c => !c.Removed).ToList();
+        // Ein Microsoft 365 hängt am Kunden, nicht an einem Standort.
+        var cloud = site is not null ? [] : (await checks.ForTenantsAsync(db, db.M365Tenants.Where(t => t.CustomerId == customer), ct)).Values.SelectMany(c => c).ToList();
+        var all = own.Values.SelectMany(c => c).Concat(more.Values.SelectMany(n => n.Checks)).Concat(cloud).Where(c => !c.Removed).ToList();
         // Bleibt eine andere Ebene in Einrichtung, laufen ihre Checks auch danach nicht.
         var above = site is not null && await db.Customers.AnyAsync(c => c.Id == customer && c.InSetup, ct);
         var below = site is null ? (await db.Sites.Where(s => s.CustomerId == customer && s.InSetup).Select(s => s.Id).ToListAsync(ct)).ToHashSet() : [];
         var stay = below.Count == 0 ? [] : (await agents.Where(a => below.Contains(a.SiteId!.Value)).Select(a => a.Id).Concat(networks.Where(d => d.SiteId != null && below.Contains(d.SiteId.Value)).Select(d => d.Id)).ToListAsync(ct)).ToHashSet();
-        var ready = above ? 0 : own.Where(d => !stay.Contains(d.Key)).SelectMany(d => d.Value).Concat(more.Where(d => !stay.Contains(d.Key)).SelectMany(d => d.Value.Checks)).Count(c => c is { Removed: false, Enabled: true, Setup: true, Problem: null });
+        var ready = above ? 0 : own.Where(d => !stay.Contains(d.Key)).SelectMany(d => d.Value).Concat(more.Where(d => !stay.Contains(d.Key)).SelectMany(d => d.Value.Checks)).Concat(cloud).Count(c => c is { Removed: false, Enabled: true, Setup: true, Problem: null });
         return new(own.Count + more.Count, all.Count(c => !c.Enabled || c.Setup), ready);
     }
 
@@ -76,6 +79,7 @@ public sealed class Commissioning(CheckService checks, TimeProvider time)
         await db.SaveChangesAsync(ct);
         var (agents, networks) = Of(db, customer, site);
         var ids = (await agents.Select(a => a.Id).Concat(networks.Select(d => d.Id)).ToListAsync(ct)).ToHashSet();
+        if (site is null) ids.UnionWith(await db.M365Tenants.Where(t => t.CustomerId == customer).Select(t => t.Id).ToListAsync(ct));
         var closed = 0;
         if (!armed)
         {

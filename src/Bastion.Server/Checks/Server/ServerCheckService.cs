@@ -49,6 +49,7 @@ public sealed class ServerCheckService(IServiceScopeFactory scopes, CheckService
             ports.Wanted = agents.Where(a => a.Value.Any(c => (c.Runs || c.Waits) && Has(c.Check.Sensor))).Select(a => a.Key).ToHashSet();
             foreach (var (id, list) in agents) Add(id, false, list);
             foreach (var n in (await checks.ForNetworkAsync(db, db.NetworkDevices, ct)).Values) Add(n.Device, true, n.Checks);
+            foreach (var (id, list) in await checks.ForTenantsAsync(db, db.M365Tenants, ct)) Add(id, false, list);
         }
         await System.Threading.Tasks.Parallel.ForEachAsync(due, new ParallelOptions { MaxDegreeOfParallelism = Parallel, CancellationToken = ct }, async (d, token) =>
         {

@@ -1,0 +1,100 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "m365-mfa",
+  "name": "Ohne Mehrfaktor",
+  "version": "1.0.0",
+  "minServer": "0.115.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Microsoft 365",
+  "description": "Administratoren und Benutzer, die keine zweite Bestätigung für die Anmeldung eingerichtet haben. Braucht Entra ID P1 beim Kunden.",
+  "icon": "M7 2h10v20H7zM11 18h2",
+  "tags": [],
+  "intervalSeconds": 3600,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": false,
+  "fields": [
+    {
+      "key": "allowed",
+      "label": "Ausgenommene Konten",
+      "type": "text",
+      "hint": "Anmeldenamen, durch Komma getrennt, zum Beispiel ein Notfallkonto.",
+      "placeholder": "notfall@example.com"
+    }
+  ],
+  "values": [
+    {
+      "key": "admins",
+      "label": "Administratoren",
+      "decimals": 0
+    },
+    {
+      "key": "users",
+      "label": "Benutzer",
+      "decimals": 0
+    }
+  ],
+  "limits": [
+    {
+      "key": "usersWarning",
+      "label": "Warnung ab Benutzern",
+      "value": "users",
+      "level": "warning",
+      "min": 1,
+      "max": 100000
+    }
+  ],
+  "view": {
+    "title": "Ohne Mehrfaktor",
+    "main": "users",
+    "lines": [
+      {
+        "value": "admins",
+        "label": "Administratoren"
+      },
+      {
+        "value": "users",
+        "label": "Benutzer"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Administratoren",
+        "value": "admins",
+        "of": "last"
+      },
+      {
+        "label": "Benutzer",
+        "value": "users",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Microsoft 365": "Microsoft 365",
+      "Anzahl": "Count",
+      "Tage": "days",
+      "Neu": "New",
+      "{0} und {1} weitere": "{0} and {1} more",
+      "Microsoft hat das Recht {0} noch nicht freigeschaltet. Direkt nach dem Verbinden dauert das ein paar Minuten, sonst verbinde neu.": "Microsoft has not enabled the permission {0} yet. Right after connecting this takes a few minutes, otherwise connect again.",
+      "Dieser Bereich ist noch nicht gelesen.": "This area has not been read yet.",
+      "Dieser Sensor gehört zu einem Microsoft 365 und nicht zu einem Gerät.": "This sensor belongs to a Microsoft 365 and not to a device.",
+      "Ohne Mehrfaktor": "Without multi-factor",
+      "Administratoren und Benutzer, die keine zweite Bestätigung für die Anmeldung eingerichtet haben. Braucht Entra ID P1 beim Kunden.": "Administrators and users who have not set up a second confirmation for signing in. Requires Entra ID P1 at the customer.",
+      "Administratoren": "Administrators",
+      "Benutzer": "Users",
+      "Warnung ab Benutzern": "Warning from users",
+      "Ausgenommene Konten": "Excluded accounts",
+      "Anmeldenamen, durch Komma getrennt, zum Beispiel ein Notfallkonto.": "Sign-in names, separated by commas, for example an emergency account.",
+      "Mehrfaktor je Benutzer zeigt Microsoft nur mit Entra ID P1 beim Kunden.": "Microsoft only shows multi-factor per user with Entra ID P1 at the customer.",
+      "Administrator ohne Mehrfaktor: {0}": "Administrator without multi-factor: {0}",
+      "Alle haben Mehrfaktor eingerichtet": "Everyone has set up multi-factor",
+      "1 Benutzer ohne Mehrfaktor": "1 user without multi-factor",
+      "{0} Benutzer ohne Mehrfaktor": "{0} users without multi-factor"
+    }
+  }
+}

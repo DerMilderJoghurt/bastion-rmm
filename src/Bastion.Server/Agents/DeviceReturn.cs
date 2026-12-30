@@ -129,7 +129,7 @@ public sealed class DeviceReturn(BastionDbContext db, AgentConnectionTracker tra
     }
 
     /// <summary>Viele Mainboards und VMs tragen nur einen Platzhalter ein.</summary>
-    private static string? Serial(string? value)
+    internal static string? Serial(string? value)
     {
         var text = value?.Trim() ?? "";
         string[] placeholders = ["o.e.m.", "to be filled", "default", "system serial", "not specified", "not applicable", "none", "unknown", "123456789", "chassis serial",

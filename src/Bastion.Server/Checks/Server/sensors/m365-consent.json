@@ -1,0 +1,89 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "m365-consent",
+  "name": "Neue App mit weitreichenden Rechten",
+  "version": "1.0.0",
+  "minServer": "0.115.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Microsoft 365",
+  "description": "Meldet, wenn eine App dazukommt, die zum Beispiel alle Postfächer oder Dateien lesen darf.",
+  "icon": "M4 4h7v7H4zM13 13h7v7h-7zM17 4v7M13.5 7.5h7",
+  "tags": [],
+  "intervalSeconds": 3600,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": false,
+  "fields": [
+    {
+      "key": "days",
+      "label": "Neues so lange melden",
+      "type": "number",
+      "default": "7",
+      "min": 1,
+      "max": 90,
+      "unit": "Tage"
+    }
+  ],
+  "values": [
+    {
+      "key": "count",
+      "label": "Mit weitreichenden Rechten",
+      "decimals": 0
+    },
+    {
+      "key": "new",
+      "label": "Neu",
+      "decimals": 0
+    }
+  ],
+  "limits": [],
+  "view": {
+    "title": "Apps mit weitreichenden Rechten",
+    "main": "count",
+    "lines": [
+      {
+        "value": "count",
+        "label": "Mit weitreichenden Rechten"
+      },
+      {
+        "value": "new",
+        "label": "Neu"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Mit weitreichenden Rechten",
+        "value": "count",
+        "of": "last"
+      },
+      {
+        "label": "Neu",
+        "value": "new",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Microsoft 365": "Microsoft 365",
+      "Anzahl": "Count",
+      "Tage": "days",
+      "Neu": "New",
+      "{0} und {1} weitere": "{0} and {1} more",
+      "Dieser Bereich ist noch nicht gelesen.": "This area has not been read yet.",
+      "Dieser Sensor gehört zu einem Microsoft 365 und nicht zu einem Gerät.": "This sensor belongs to a Microsoft 365 and not to a device.",
+      "Neue App mit weitreichenden Rechten": "New app with far-reaching permissions",
+      "Meldet, wenn eine App dazukommt, die zum Beispiel alle Postfächer oder Dateien lesen darf.": "Reports when an app is added that may, for example, read all mailboxes or files.",
+      "Mit weitreichenden Rechten": "With far-reaching permissions",
+      "Neues so lange melden": "Report new entries for",
+      "Apps mit weitreichenden Rechten": "Apps with far-reaching permissions",
+      "Neue App mit weitreichenden Rechten: {0}": "New app with far-reaching permissions: {0}",
+      "Keine App mit weitreichenden Rechten": "No app with far-reaching permissions",
+      "1 App mit weitreichenden Rechten, keine neue": "1 app with far-reaching permissions, no new one",
+      "{0} Apps mit weitreichenden Rechten, keine neue": "{0} apps with far-reaching permissions, no new one"
+    }
+  }
+}

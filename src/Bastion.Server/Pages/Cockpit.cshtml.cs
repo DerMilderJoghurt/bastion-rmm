@@ -69,7 +69,7 @@ public sealed class CockpitModel(BastionDbContext db, UserAccess userAccess, Coc
         var values = await metrics.ComputeAsync(devices, Layout.Tiles, access, ct);
         Tiles = Layout.Tiles.Where(values.ContainsKey).Select(k => (CockpitCatalog.Find(k)!, values[k])).ToList();
         if (access.HasAny(Permissions.ChecksView))
-            AlarmsJson = Texts.Json(new { card = Layout.Sections.Contains("current-alarms") ? await AlarmsAsync(access, ct) : null, sensors = CheckViews.Sensors(checks, null) });
+            AlarmsJson = Texts.Json(new { card = Layout.Sections.Contains("current-alarms") ? await AlarmsAsync(access, ct) : null, sensors = CheckViews.Sensors(checks, null, null) });
         await HeartbeatsAsync(devices.Select(d => d.Id).ToHashSet(), ct);
         return Page();
     }

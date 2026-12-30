@@ -29,7 +29,7 @@ public static class NotifyEvents
 /// <summary>Was eine Regel trifft und was dann passiert. Leere Listen heißen „alle“.</summary>
 public sealed record NotifyRule
 {
-    public const string Server = "server", Workstation = "workstation", Network = "network";
+    public const string Server = "server", Workstation = "workstation", Network = "network", Cloud = "m365";
     public const string Windows = "windows", Mac = "mac", LinuxServer = "linux-server", LinuxClient = "linux-client";
     public static readonly IReadOnlyList<string> AllSystems = [Windows, Mac, LinuxServer, LinuxClient];
     public const string Reply = "reply", Fresh = "new", Never = "none";
@@ -89,7 +89,7 @@ public sealed record NotifyRule
     public string? Problem(NotifySettings settings)
     {
         if (Events.Find(e => NotifyEvents.All.All(x => x.Key != e)) is { } unknown) return $"Die Meldung „{unknown}“ gibt es nicht.";
-        if (Classes.Exists(c => c is not (Server or Workstation or Network))) return "Geräteklassen sind Server, Workstation und Netzwerkgerät.";
+        if (Classes.Exists(c => c is not (Server or Workstation or Network or Cloud))) return "Geräteklassen sind Server, Workstation, Netzwerkgerät und Microsoft 365.";
         if (Systems.Exists(s => !AllSystems.Contains(s))) return "Systeme sind Windows, Mac, Linux-Server und Linux-Client.";
         if (Scripts.Count > 0 && !Sensors.Contains(ScriptChecks.SensorId, StringComparer.OrdinalIgnoreCase)) return "Einzelne Skripte gehen nur zusammen mit dem Check „Skript“.";
         if (Level is not (1 or 2)) return "Ab Zustand: Möglich sind Warnung und Kritisch.";
@@ -167,6 +167,7 @@ public sealed record NotifyIncident(string Event, string Key, string Source, sho
     public int RemindFrom { get; init; }
     public Guid? DeviceId { get; init; }
     public bool Network { get; init; }
+    public bool Cloud { get; init; }
     public Guid? SiteId { get; init; }
     public Guid? CustomerId { get; init; }
     public string Device { get; init; } = "";

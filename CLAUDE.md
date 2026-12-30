@@ -38,6 +38,7 @@ Gar nicht lesen oder durchsuchen: `Data/Migrations/` (28 MB, erzeugt), `wwwroot/
 | `src/Bastion.Server/Credentials/` | Zugänge für SSH und RDP: Vererbung, Test, Anmeldung |
 | `src/Bastion.Server/Tls/` | Zertifikat des Servers und Let's Encrypt (`Certificates/` sind die der Geräte) |
 | `src/Bastion.Server/Backups/` | Sicherungen der Geräte und VMs ohne Backup |
+| `src/Bastion.Server/Microsoft365/` | Microsoft 365 je Kunde, nur lesend: Einrichten `MicrosoftSetup.cs` (auch für E-Mail), Abfragen `M365Reader.cs`, Checks `M365Sensors.cs` |
 | `src/Bastion.Server/Demo/` | Beispieldaten und Sperren der Demo |
 | `src/Bastion.Shared/Contracts/` | DTOs und Protokoll zwischen Server und Agent |
 | `src/Bastion.Agent/` | Windows-Agent: `Actions/`, `Platform/` (Inventar), `Channels/` (Shell, Dateien, Tunnel), `Remote/` (Bildschirm, auch Linux/macOS) |

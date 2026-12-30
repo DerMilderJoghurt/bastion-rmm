@@ -171,13 +171,23 @@ Was die Hersteller über SNMP melden, steht in `snmp.json`. Geprüft ist alles a
 Einstellungen → Benachrichtigungen (`/settings/notifications`, `Notifications/`, Regeln ab 0.112.0). Alle zehn Sekunden vergleicht `NotifyWatch` offene Alarme und Ereignisse mit den Regeln und schreibt daraus Nachrichten, die Tabelle `notify_deliveries` ist zugleich Warteschlange und Verlauf (90 Tage).
 
 - **Kanäle:** SMTP, Microsoft 365, Telegram, Apprise und Webhook. Jeder lässt sich testen, Kennwörter und Tokens liegen verschlüsselt in der Datenbank.
-  - Microsoft 365 verbindest du per Anmeldung eines Globalen Administrators (`Notifications/`, Anmeldung mit Code über „Microsoft Graph Command Line Tools“). Bastion legt die App selbst an und meldet sich mit einem eigenen Zertifikat an. Sperrt der bedingte Zugriff die Anmeldung mit Code, bleibt der Weg von Hand.
+  - Microsoft 365 verbindest du per Anmeldung eines Globalen Administrators (`Microsoft365/MicrosoftSetup.cs`, Anmeldung mit Code über „Microsoft Graph Command Line Tools“). Bastion legt die App selbst an und meldet sich mit einem eigenen Zertifikat an. Sperrt der bedingte Zugriff die Anmeldung mit Code, bleibt der Weg von Hand.
   - Von Hand braucht Microsoft 365 eine App-Registrierung in Entra mit der Anwendungsberechtigung `Mail.Send`, der Zustimmung des Administrators und einem geheimen Clientschlüssel. Schränke die App in Exchange Online auf das Postfach ein, sonst darf sie im Namen aller Postfächer senden.
   - Apprise braucht einen eigenen Apprise-API-Server, Bastion bringt keinen mit.
 - **Regeln** gelten von oben nach unten. „Senden“ hält nichts auf, „Nichts senden“ nimmt die Meldung allen Regeln darunter weg. Eine neue Regel meldet nichts, was schon vorher offen war.
 - **System:** Linux mit grafischer Oberfläche ist ein Linux-Client, ohne ein Linux-Server. Ein von Hand gesetzter Gerätetyp geht vor.
 - **Folgen:** Liegt ein Ausfall an einem übergeordneten Gerät oder am Standort, kommt dafür eine Meldung statt vieler.
 - **Fehler:** Klappt der Versand nicht, versucht Bastion es mit wachsendem Abstand noch einmal, ab dem zweiten Mal über den Ersatzkanal.
+
+### Microsoft 365 je Kunde
+
+Ab 0.115.0, `Microsoft365/`, beim Kunden im Reiter „Microsoft 365“. Ein Kunde kann mehrere haben.
+
+- **Verbinden:** Ein Globaler Administrator des Kunden meldet sich einmal mit einem Code an. Bastion legt in dessen Entra die App „Bastion RMM (nur lesen)“ mit eigenem Zertifikat an und vergisst die Anmeldung des Administrators. Sperrt eine Richtlinie die Anmeldung mit Code, geht es von Hand mit eigener App-Registrierung.
+- **Rechte:** Alle Berechtigungen sind nur zum Lesen, die Liste steht in `M365Reader.Permissions`. Inhalte von E-Mails und Dateien gehören nicht dazu. Für Weiterleitungen am Postfach bekommt die App auf Wunsch die Rolle „Globaler Leser“, denn Microsoft Graph nennt sie nicht. Neue Rechte kommen bei Microsoft erst nach und nach an. Bastion wartet darauf kurz, liest in der ersten Stunde alle fünf Minuten nach und nennt solange, welches Recht noch fehlt.
+- **Zusatzlizenzen:** Mehrfaktor je Benutzer, letzte Anmeldung, verdächtige Anmeldungen und Regeln für den Zugriff gibt Microsoft nur mit Entra ID P1 oder P2 heraus, Richtlinien der Geräte nur mit Intune. Fehlt etwas, steht das im Bereich, der Rest wird trotzdem gelesen.
+- **Checks:** 17 Sensoren (`Checks/Server/sensors/m365-*.json`) werten den zuletzt gelesenen Stand aus. Beim Verbinden entstehen die üblichen von selbst.
+- **Trennen:** Bastion löscht seine Daten. Die App im Entra des Kunden löscht man dort von Hand, weil Bastion nur lesen darf.
 
 ### RustDesk
 

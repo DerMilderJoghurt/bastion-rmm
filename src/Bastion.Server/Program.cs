@@ -323,6 +323,13 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Sig
 // Ohne Log des HttpClient: In den Adressen stecken Geheimnisse, bei Telegram das Token des Bots.
 builder.Services.AddHttpClient(Bastion.Server.Notifications.Notifier.HttpClientName, Bastion.Server.Notifications.Notifier.Configure).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
 builder.Services.AddSingleton<Bastion.Server.Notifications.Notifier>();
+// Berichte leitet Microsoft auf eine Adresse mit Geheimnis um, deshalb ohne Log und ohne blindes Folgen.
+builder.Services.AddHttpClient(Bastion.Server.Microsoft365.MicrosoftSetup.HttpClientName, Bastion.Server.Microsoft365.MicrosoftSetup.Configure).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
+builder.Services.AddSingleton<Bastion.Server.Microsoft365.MicrosoftSetup>();
+builder.Services.AddSingleton<Bastion.Server.Microsoft365.M365Client>();
+builder.Services.AddSingleton<Bastion.Server.Microsoft365.M365Reader>();
+builder.Services.AddSingleton<Bastion.Server.Microsoft365.M365Tenants>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Microsoft365.M365Tenants>());
 builder.Services.AddSingleton<Bastion.Server.Notifications.GraphConnect>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Bastion.Server.Notifications.Notifier>());
 builder.Services.AddHostedService<Bastion.Server.Notifications.NotifyWatch>();

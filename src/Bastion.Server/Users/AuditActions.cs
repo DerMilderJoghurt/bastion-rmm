@@ -188,6 +188,11 @@ public static class AuditActions
         ["connect.link"] = "Eigener Computer hinzugefügt",
         ["connect.unlink"] = "Eigener Computer entfernt",
         ["connect.hostkey"] = "Neuen SSH-Schlüssel eines Servers angenommen",
+        ["m365.connect"] = "Microsoft 365 verbunden",
+        ["m365.renew"] = "Microsoft 365 neu verbunden",
+        ["m365.disconnect"] = "Microsoft 365 getrennt",
+        ["m365.update"] = "Microsoft 365 geändert",
+        ["m365.read"] = "Microsoft 365 neu gelesen",
         ["credential.save"] = "Zugang gespeichert",
         ["credential.delete"] = "Zugang gelöscht",
         ["credential.hide"] = "Geerbter Zugang ausgeblendet",
@@ -780,6 +785,7 @@ public static class AuditActions
         "apikey" => "apikey",
         "mcp" => "mcp",
         "netdevice" => "network",
+        "m365" => "m365",
         "access" => action == "access.denied" ? "page" : "settings",
         "certificate" => action == "certificate.rules" ? "settings" : "device",
         "system" or "errors" or "settings" or "agentversion" or "extension" or "packages" or "sensor" => "settings",
@@ -794,7 +800,7 @@ public static class AuditActions
 
     public static readonly (string Key, string Label)[] Types =
     [
-        ("device", "Gerät"), ("network", "Netzwerkgerät"), ("customer", "Kunde"), ("site", "Standort"), ("user", "Benutzer"), ("role", "Rolle"),
+        ("device", "Gerät"), ("network", "Netzwerkgerät"), ("m365", "Microsoft 365"), ("customer", "Kunde"), ("site", "Standort"), ("user", "Benutzer"), ("role", "Rolle"),
         ("assignment", "Zuweisung"), ("customfield", "Eigenes Feld"), ("checkpackage", "Check-Paket"), ("job", "Job"), ("aicommand", "KI-Befehl"), ("script", "Bibliothek"), ("workflow", "Workflow"), ("token", "Token"), ("apikey", "API-Key"), ("mcp", "KI-Programm"), ("page", "Seite"), ("settings", "Einstellungen"),
     ];
 

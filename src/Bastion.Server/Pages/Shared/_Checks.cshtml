@@ -6,8 +6,8 @@
     <div class="notice warn-box" data-ck-note hidden></div>
     <section class="card">
         <div class="card-head live-head ck-head">
-            <h2>@(Model.Network ? "Aktive Checks" : "Monitoring-Checks")</h2>
-            <span class="hint" tabindex="0" data-tip="@(Model.Network ? "Gemessen wird vom Überwachungsgerät aus. Ergebnis und Alarm gehören nur zu diesem Netzwerkgerät." : "Checks messen direkt am Gerät und laufen dort auch weiter, wenn es Bastion gerade nicht erreicht.\nSie kommen aus Check-Paketen oder du legst sie nur für dieses Gerät an.")">i</span>
+            <h2>@(Model.Network || Model.Cloud ? "Aktive Checks" : "Monitoring-Checks")</h2>
+            <span class="hint" tabindex="0" data-tip="@(Model.Cloud ? "Bastion wertet sie immer dann aus, wenn es dieses Microsoft 365 neu gelesen hat." : Model.Network ? "Gemessen wird vom Überwachungsgerät aus. Ergebnis und Alarm gehören nur zu diesem Netzwerkgerät." : "Checks messen direkt am Gerät und laufen dort auch weiter, wenn es Bastion gerade nicht erreicht.\nSie kommen aus Check-Paketen oder du legst sie nur für dieses Gerät an.")">i</span>
             <span class="ck-sum" data-ck-sum></span>
             <span class="remote-spacer"></span>
             <input type="search" class="live-filter" placeholder="Check suchen …" data-ck-search aria-label="Suchen" />
@@ -15,11 +15,11 @@
             @if (Model.CanEdit)
             {
                 <button type="button" class="button secondary small" data-need="@Permissions.ChecksEditRun" data-ck-all disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l11 7-11 7z" /></svg> Alle ausführen</button>
-                <button type="button" class="button small" data-need="@Permissions.ChecksEditChange" data-ck-new><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> @(Model.Network ? "Check hinzufügen" : "Neuen Check erstellen")</button>
+                <button type="button" class="button small" data-need="@Permissions.ChecksEditChange" data-ck-new><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> @(Model.Network || Model.Cloud ? "Check hinzufügen" : "Neuen Check erstellen")</button>
             }
         </div>
         <div class="table-scroll ck-scroll">
-            <table class="devices ck-table" data-cols="@(Model.Network ? "net-checks" : "checks")">
+            <table class="devices ck-table" data-cols="@(Model.Cloud ? "m365-checks" : Model.Network ? "net-checks" : "checks")">
                 <thead><tr>
                     @if (Model.CanEdit) { <th class="sel"></th> }<th>Sensor</th><th>Status</th><th>Meldung</th><th>Letzte Messung</th><th>Intervall</th><th>Quelle</th><th>Aktiv</th><th data-filter="off" class="ck-acts">Aktionen</th>
                 </tr></thead>

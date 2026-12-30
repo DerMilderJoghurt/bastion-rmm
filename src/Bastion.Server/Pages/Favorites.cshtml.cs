@@ -52,7 +52,7 @@ public sealed class FavoritesModel(BastionDbContext db, UserAccess userAccess, F
     {
         var (customerIds, deviceIds, networkIds) = (await favorites.IdsAsync(FavoriteKinds.Customer, ct), await favorites.IdsAsync(FavoriteKinds.Device, ct), await favorites.IdsAsync(FavoriteKinds.Network, ct));
         var alarms = CanAlarms && customerIds.Count + deviceIds.Count + networkIds.Count > 0
-            ? (await board.RowsAsync(db, UserAccess.FilterDevices(db.Agents, access, Permissions.ChecksView), NetworkDeviceService.Filter(db.NetworkDevices, access, Permissions.ChecksView), _ => false, ct)).Where(r => r.Situation == "open").ToList()
+            ? (await board.RowsAsync(db, UserAccess.FilterDevices(db.Agents, access, Permissions.ChecksView), NetworkDeviceService.Filter(db.NetworkDevices, access, Permissions.ChecksView), _ => false, ct, Bastion.Server.Microsoft365.M365Tenants.Filter(db.M365Tenants, access, Permissions.ChecksView))).Where(r => r.Situation == "open").ToList()
             : [];
         Alarms Count(Func<AlarmRow, bool> of) => new(alarms.Count(r => of(r) && r.Severity == "bad"), alarms.Count(r => of(r) && r.Severity == "warn"));
         var now = DateTimeOffset.UtcNow;

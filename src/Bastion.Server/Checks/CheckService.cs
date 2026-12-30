@@ -7,6 +7,7 @@ using Bastion.Server.Agents;
 using Bastion.Server.Assignments;
 using Bastion.Server.Data;
 using Bastion.Server.Library;
+using Bastion.Server.Microsoft365;
 using Bastion.Server.Sensors;
 using Bastion.Shared.Contracts;
 using Microsoft.AspNetCore.SignalR;
@@ -139,6 +140,7 @@ public sealed class CheckService(SensorCatalog sensors, ScriptIndex scripts, Snm
     /// <param name="monitor">Name des überwachenden Geräts, wenn der Check zu einem Netzwerkgerät gehört.</param>
     private string? ProblemOf(CheckEntity c, string? platform, string? version, string? small, string? monitor)
     {
+        if (M365Sensor.Is(c.Sensor)) return M365Sensor.WrongPlace;
         if (c.Sensor == ScriptChecks.SensorId)
         {
             var script = scripts.Find(c.Settings.GetValueOrDefault(ScriptChecks.ScriptField));
@@ -151,6 +153,18 @@ public sealed class CheckService(SensorCatalog sensors, ScriptIndex scripts, Snm
         if (!sensor.Runs(platform)) return monitor is null ? $"Der Sensor „{sensor.Name}“ läuft auf diesem Betriebssystem nicht." : $"Der Sensor „{sensor.Name}“ läuft auf dem Betriebssystem von „{monitor}“ nicht.";
         var min = UpdateSignature.CompareVersions(sensor.MinAgent, AgentFeatures.ChecksMinVersion) > 0 ? sensor.MinAgent : AgentFeatures.ChecksMinVersion;
         return AgentFeatures.Supports(version, min) ? null : monitor is null ? $"Dafür braucht das Gerät mindestens Agent {min}." : $"Dafür braucht „{monitor}“ mindestens Agent {min}.";
+    }
+
+    /// <summary>Checks der verbundenen Microsoft 365 (ab 0.115.0). Sie gehören immer nur einem, Pakete gibt es dafür nicht.</summary>
+    public async Task<Dictionary<Guid, List<DeviceCheck>>> ForTenantsAsync(BastionDbContext db, IQueryable<M365TenantEntity> tenants, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var places = await tenants.AsNoTracking().Select(t => new { t.Id, Setup = t.Customer!.InSetup, Held = t.Customer.MaintenancePaused && t.Customer.MaintenanceUntilUtc > now }).ToListAsync(ct);
+        if (places.Count == 0) return [];
+        var ids = places.ConvertAll(p => p.Id);
+        var own = (await db.Checks.AsNoTracking().Where(c => c.M365TenantId != null && ids.Contains(c.M365TenantId.Value)).ToListAsync(ct)).ToLookup(c => c.M365TenantId!.Value);
+        return places.ToDictionary(p => p.Id, p => own[p.Id].OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase)
+            .Select(c => new DeviceCheck(c, null, null, null, sensors.Find(c.Sensor) is null ? $"Der Sensor „{c.Sensor}“ fehlt." : M365Sensor.Is(c.Sensor) ? null : M365Sensor.OnlyHere, p.Setup, p.Held)).ToList());
     }
 
     // ---------- Netzwerkgeräte ----------
@@ -477,7 +491,7 @@ public sealed class CheckService(SensorCatalog sensors, ScriptIndex scripts, Snm
                 foreach (var r in fresh) if (slots.TryGetValue(r.CheckId, out var slot)) (r.CheckId, r.DeviceId) = slot;
             }
             var ids = fresh.Select(r => r.CheckId).Distinct().ToList();
-            var known = (await db.Checks.AsNoTracking().Where(c => ids.Contains(c.Id) && (c.AgentId == agent || c.PackageId != null && c.Rollout || c.NetworkDeviceId != null && (server ? c.NetworkDeviceId == agent : db.NetworkDevices.Any(d => d.Id == c.NetworkDeviceId && d.MonitorId == agent))))
+            var known = (await db.Checks.AsNoTracking().Where(c => ids.Contains(c.Id) && (c.AgentId == agent || c.PackageId != null && c.Rollout || server && c.M365TenantId == agent || c.NetworkDeviceId != null && (server ? c.NetworkDeviceId == agent : db.NetworkDevices.Any(d => d.Id == c.NetworkDeviceId && d.MonitorId == agent))))
                 .Select(c => new { c.Id, Confirm = c.Live ? 1 : c.Confirm, c.Auto, c.NetworkDeviceId, c.Sensor, c.SettingsJson, c.UpdatedUtc, Quiet = c.Silent || !c.Enabled }).ToListAsync(ct)).ToDictionary(c => c.Id);
             fresh.RemoveAll(r => !known.ContainsKey(r.CheckId));
             foreach (var r in fresh) r.DeviceId = known[r.CheckId].NetworkDeviceId ?? r.DeviceId;
@@ -614,8 +628,9 @@ public sealed class CheckService(SensorCatalog sensors, ScriptIndex scripts, Snm
     {
         var agents = db.Agents.Where(a => a.MaintenanceUntilUtc > now || a.Site!.MaintenanceUntilUtc > now || a.Site.Customer!.MaintenanceUntilUtc > now).Select(a => a.Id);
         var networks = db.NetworkDevices.Where(d => d.MaintenanceUntilUtc > now || d.Site!.MaintenanceUntilUtc > now || d.Customer!.MaintenanceUntilUtc > now).Select(d => d.Id);
-        if (devices is not null) (agents, networks) = (agents.Where(id => devices.Contains(id)), networks.Where(id => devices.Contains(id)));
-        return [.. await agents.ToListAsync(ct), .. await networks.ToListAsync(ct)];
+        var tenants = db.M365Tenants.Where(t => t.Customer!.MaintenanceUntilUtc > now).Select(t => t.Id);
+        if (devices is not null) (agents, networks, tenants) = (agents.Where(id => devices.Contains(id)), networks.Where(id => devices.Contains(id)), tenants.Where(id => devices.Contains(id)));
+        return [.. await agents.ToListAsync(ct), .. await networks.ToListAsync(ct), .. await tenants.ToListAsync(ct)];
     }
 
     /// <summary>Schließt Alarme von Checks, die es am Gerät nicht mehr gibt, die ausgeschaltet sind oder keinen Alarm mehr auslösen sollen. Eine Wartung ändert daran nichts.</summary>
@@ -627,6 +642,7 @@ public sealed class CheckService(SensorCatalog sensors, ScriptIndex scripts, Snm
         var devices = open.Select(a => a.DeviceId).Distinct().ToList();
         var alive = (await ForAsync(db, db.Agents.Where(a => devices.Contains(a.Id)), ct)).Select(d => (d.Key, d.Value))
             .Concat((await ForNetworkAsync(db, db.NetworkDevices.Where(d => devices.Contains(d.Id)), ct)).Select(d => (d.Key, Value: d.Value.Checks)))
+            .Concat((await ForTenantsAsync(db, db.M365Tenants.Where(t => devices.Contains(t.Id)), ct)).Select(d => (d.Key, d.Value)))
             .SelectMany(d => d.Value.Where(c => c is { Counts: true, Silent: false }).Select(c => (c.Check.Id, d.Key))).ToHashSet();
         var over = open.Where(a => !alive.Contains((a.Check, a.DeviceId))).Select(a => a.Id).ToList();
         var now = time.GetUtcNow();
@@ -699,6 +715,7 @@ public sealed class CheckService(SensorCatalog sensors, ScriptIndex scripts, Snm
     public string? Fill(CheckEntity check, Input input)
     {
         if (sensors.Find(input.Sensor ?? check.Sensor) is not { } sensor) return "Diesen Sensor gibt es nicht.";
+        if (M365Sensor.Is(sensor.Id) != (check.M365TenantId is not null)) return check.M365TenantId is null ? M365Sensor.WrongPlace : M365Sensor.OnlyHere;
         if (!CheckSecrets.Any(sensor)) return Fill(sensor, check, input);
         // Ein ausgeschalteter Check darf auf ein Skript warten, das noch niemand freigegeben hat, zum Beispiel aus der Community.
         var waits = !input.Enabled && sensor.Id == ScriptChecks.SensorId && scripts.Find(input.Settings?.GetValueOrDefault(ScriptChecks.ScriptField)) is { Definition: null };

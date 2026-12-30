@@ -41,7 +41,7 @@ public sealed class NotifyWatch(IServiceScopeFactory scopes, Notifier notifier, 
     private HashSet<string> _saved = [];
     private sealed record First(DateTimeOffset At, short Level);
     private sealed record Found(string Event, string Key, Guid Device, short Level, string Title, string Detail, DateTimeOffset At);
-    private sealed record Place(string Name, bool Network, Guid? SiteId, string Site, Guid? CustomerId, string Customer, IReadOnlyList<string> CustomerTags, NotifyMember Member);
+    private sealed record Place(string Name, bool Network, Guid? SiteId, string Site, Guid? CustomerId, string Customer, IReadOnlyList<string> CustomerTags, NotifyMember Member, bool Cloud = false);
     private sealed record Look(List<NotifyIncident> Incidents, IReadOnlyDictionary<Guid, NotifySite> Ended, List<NotifyContact> Contacts, HashSet<Guid> Maintained);
 
     private (DateTimeOffset At, string Heard, List<Found> List)? _slow;
@@ -147,7 +147,7 @@ public sealed class NotifyWatch(IServiceScopeFactory scopes, Notifier notifier, 
             if (setup.Contains(device) || !places.TryGetValue(device, out var p)) return null;
             return new(kind, NotifyPlan.Key(key), NotifyPlan.Key(source), level, title, detail, since, lasting)
             {
-                DeviceId = device, Network = p.Network, Device = p.Name, SiteId = p.SiteId, Site = p.Site, CustomerId = p.CustomerId, Customer = p.Customer, CustomerTags = p.CustomerTags, Members = [p.Member], Maintained = maintained.Contains(device),
+                DeviceId = device, Network = p.Network, Cloud = p.Cloud, Device = p.Name, SiteId = p.SiteId, Site = p.Site, CustomerId = p.CustomerId, Customer = p.Customer, CustomerTags = p.CustomerTags, Members = [p.Member], Maintained = maintained.Contains(device),
                 Behind = kind is NotifyEvents.Offline or NotifyEvents.Check && p.SiteId is { } site && sites.TryGetValue(site, out var lost) && since >= lost.From ? SiteKey(site) : null,
             };
         }
@@ -197,6 +197,9 @@ public sealed class NotifyWatch(IServiceScopeFactory scopes, Notifier notifier, 
         if (result.Count == ids.Count) return result;
         foreach (var d in await db.NetworkDevices.AsNoTracking().Where(d => ids.Contains(d.Id)).Select(d => new { d.Id, d.Name, d.Tags, d.SiteId, Site = d.Site!.Name, SiteTags = d.Site.InheritedTags, d.CustomerId, CustomerName = d.Customer!.Name, CustomerTags = d.Customer.InheritedTags, Own = d.Customer.Tags }).ToListAsync(ct))
             result[d.Id] = new(d.Name, true, d.SiteId, d.Site ?? "", d.CustomerId, d.CustomerName ?? "", TagInheritance.Join(d.CustomerTags, d.Own), new(NotifyRule.Network, TagInheritance.Join(d.Tags, d.SiteTags, d.CustomerTags)));
+        if (result.Count == ids.Count) return result;
+        foreach (var t in await db.M365Tenants.AsNoTracking().Where(t => ids.Contains(t.Id)).Select(t => new { t.Id, t.Name, t.CustomerId, CustomerName = t.Customer!.Name, CustomerTags = t.Customer.InheritedTags, Own = t.Customer.Tags }).ToListAsync(ct))
+            result[t.Id] = new(t.Name, false, null, "", t.CustomerId, t.CustomerName ?? "", TagInheritance.Join(t.CustomerTags, t.Own), new(NotifyRule.Cloud, t.CustomerTags), true);
         return result;
     }
 
@@ -314,6 +317,7 @@ public sealed class NotifyWatch(IServiceScopeFactory scopes, Notifier notifier, 
         var states = checks.Count == 0 ? [] : (await db.CheckStates.AsNoTracking().Where(s => checks.Contains(s.CheckId) && devices.Contains(s.DeviceId)).Select(s => new { s.CheckId, s.DeviceId, s.Status }).ToListAsync(ct)).ToDictionary(s => (s.CheckId, s.DeviceId), s => s.Status);
         var agents = devices.Count == 0 ? [] : (await db.Agents.AsNoTracking().Where(a => devices.Contains(a.Id) && a.RemovalRequestedUtc == null).Select(a => a.Id).ToListAsync(ct)).ToHashSet();
         var networks = devices.Count == 0 ? [] : await db.NetworkDevices.AsNoTracking().Where(d => devices.Contains(d.Id)).Select(d => new { d.Id, d.Online }).ToDictionaryAsync(d => d.Id, d => d.Online, ct);
+        var clouds = devices.Count == 0 ? [] : await db.M365Tenants.AsNoTracking().Where(t => devices.Contains(t.Id)).Select(t => t.Id).ToListAsync(ct);
         var credentials = gone.Exists(d => d.Event == NotifyEvents.Credential) ? (await db.Credentials.AsNoTracking().Select(c => c.Id).ToListAsync(ct)).ConvertAll(Credentials.CredentialExpiry.Key) : [];
         return d =>
         {
@@ -328,7 +332,7 @@ public sealed class NotifyWatch(IServiceScopeFactory scopes, Notifier notifier, 
             if (d.Event == NotifyEvents.Activity) return Hears(rules, d.Event) ? new(false, false, "") : silent;
             // Gelöscht ist nicht erneuert.
             if (d.Event == NotifyEvents.Credential) return Hears(rules, d.Event) && credentials.Contains(d.Incident) ? new(false, false, "") : silent;
-            if (d.DeviceId is not { } device || !agents.Contains(device) && !networks.ContainsKey(device)) return silent;
+            if (d.DeviceId is not { } device || !agents.Contains(device) && !networks.ContainsKey(device) && !clouds.Contains(device)) return silent;
             // Gelöscht, ausgeblendet oder nicht mehr zu erkennen ist nicht gesichert.
             if (d.Event == NotifyEvents.VmBackup) return Hears(rules, d.Event) && _saved.Contains(d.Incident) ? new(false, maintained, "") : silent;
             if (d.Event is NotifyEvents.Backup or NotifyEvents.Certificate or NotifyEvents.Baseline) return Hears(rules, d.Event) ? new(false, maintained, "") : silent;

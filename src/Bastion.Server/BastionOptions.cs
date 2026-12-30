@@ -30,6 +30,8 @@ public sealed class BastionOptions
     /// <summary>Anmeldung bei Microsoft 365. Nur für Tests oder eine eigene Cloud von Microsoft ändern.</summary>
     public string MicrosoftLogin { get; set; } = "https://login.microsoftonline.com";
     public string MicrosoftGraph { get; set; } = "https://graph.microsoft.com";
+    /// <summary>Verwaltung von Exchange Online, für die Weiterleitungen an Postfächern.</summary>
+    public string MicrosoftExchange { get; set; } = "https://outlook.office365.com";
     /// <summary>Verzeichnis einer anderen Zertifizierungsstelle mit ACME, z. B. einer eigenen. Leer = Let's Encrypt.</summary>
     public string AcmeDirectory { get; set; } = "";
     /// <summary>Repository der Community.</summary>

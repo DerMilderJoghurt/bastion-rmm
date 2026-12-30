@@ -39,7 +39,7 @@ public static class NotifyText
         if (address.Length == 0) return "";
         var root = address.TrimEnd('/');
         if (rows is [{ Event: NotifyEvents.Report } said] && said.Incident.Split(':') is [_, var chat, _] && Guid.TryParse(chat, out var talk)) return $"{root}/chat?id={talk}";
-        if (rows is [{ DeviceId: { } device } one]) return $"{root}/{(one.Network ? "network-devices" : "devices")}/{device}";
+        if (rows is [{ DeviceId: { } device } one]) return $"{root}/{(one.Cloud ? "m365" : one.Network ? "network-devices" : "devices")}/{device}";
         if (rows.All(r => r.Event == NotifyEvents.Activity)) return $"{root}/audit";
         if (rows.All(r => r.Event == NotifyEvents.Credential)) return $"{root}/credentials";
         return rows.Select(r => r.CustomerId).Distinct().ToList() is [{ } customer] ? $"{root}/customers/{customer}" : $"{root}/alarms";

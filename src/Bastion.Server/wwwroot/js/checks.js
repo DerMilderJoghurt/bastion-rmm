@@ -30,7 +30,7 @@
     // ---------- Aktionen ----------
     async function run(ids) {
         const mine = ids.length ? ids : list.filter(r => r.enabled && !r.problem).map(r => r.id);
-        if (!mine.length) { window.bastionToast('Auf diesem Gerät ist kein Check eingeschaltet.', 'info'); return; }
+        if (!mine.length) { window.bastionToast(data.cloud ? 'Hier ist kein Check eingeschaltet.' : 'Auf diesem Gerät ist kein Check eingeschaltet.', 'info'); return; }
         mine.forEach(id => running.add(id)); render();
         const r = await C.post(url('CheckRun'), { ids: ids.join(',') });
         mine.forEach(id => running.delete(id));
@@ -142,7 +142,7 @@
     function render() {
         const q = $('search').value.trim().toLowerCase(), hits = list.filter(r => !q || [r.name, r.sensorTitle, r.address, r.message, r.package?.name, r.detached?.name].some(t => t?.toLowerCase().includes(q)));
         body.replaceChildren(...hits.map(row));
-        if (!hits.length) { const td = el('td', 'empty-row', list.length ? 'Kein Check passt zur Suche.' : via === null ? 'Ohne Überwachungsgerät kann hier nichts messen.' : 'Für dieses Gerät gibt es noch keine Checks.'); td.colSpan = 9; body.append(el('tr', null, td)); }
+        if (!hits.length) { const td = el('td', 'empty-row', list.length ? 'Kein Check passt zur Suche.' : via === null ? 'Ohne Überwachungsgerät kann hier nichts messen.' : data.cloud ? 'Für dieses Microsoft 365 gibt es noch keine Checks.' : 'Für dieses Gerät gibt es noch keine Checks.'); td.colSpan = 9; body.append(el('tr', null, td)); }
         // Bestätigte und zurückgestellte stehen für sich, sie zählen nicht mehr als Alarm.
         const count = kind => list.filter(r => r.alarm ? r.alarm.kind === kind : r.status === kind || kind === 'warn' && r.status === 'unknown').length;
         $('sum').replaceChildren(...[['bad', 'Kritisch'], ['warn', 'Warnung'], ['ack', 'Bestätigt'], ['snoozed', 'Zurückgestellt'], ['ok', 'OK'], ['quiet', 'Ohne Alarm'], ['unchecked', 'Nicht geprüft'], ['setup', 'In Einrichtung'], ['held', 'Pausiert'], ['starting', 'Wartet nach Start']].filter(([k]) => count(k)).map(([k, t]) => el('span', k, el('i'), el('b', null, count(k)), ` ${t}`)));

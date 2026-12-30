@@ -862,6 +862,13 @@ public static class PermissionCatalog
                 new(CustomersEditSitemove, Change, "Standorte zu anderem Kunden verschieben", "customers.edit", [CustomersViewSites, CustomersView]),
                 new(CustomersDeleteSite, Change, "Standorte löschen", "customers.delete", [CustomersViewSites, CustomersView]) { Danger = true },
             ]),
+            new("Microsoft 365",
+            [
+                new(M365View, View, "Microsoft 365 der Kunden ansehen", "", [CustomersView]),
+                new(M365Read, Use, "Sofort neu lesen", "", [M365View, CustomersView]),
+                new(M365Connect, Change, "Verbinden, erneuern und umbenennen", "", [M365View, CustomersView]) { Danger = true },
+                new(M365Disconnect, Change, "Trennen", "", [M365View, CustomersView]) { Danger = true },
+            ]),
             new("Inbetriebnahme",
             [
                 new(CustomersSetupArm, Use, "Scharfschalten", "customers.setup", [CustomersView]),

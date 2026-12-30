@@ -1,0 +1,36 @@
+@page "/m365/{id:guid}"
+@model Bastion.Server.Pages.M365.DetailsModel
+@{
+    var t = Model.Tenant;
+    ViewData["Title"] = t.Name;
+    string Ico(string d) => $"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{d}\" /></svg>";
+}
+<nav class="breadcrumb"><a href="/customers">Kunden</a> / <a href="/customers/@t.CustomerId?tab=m365">@Data(t.Customer?.Name)</a> / <span>@Data(t.Name)</span></nav>
+<div class="ad m3" data-m365 data-id="@t.Id" data-customer="@t.CustomerId" data-area="@Model.Tab" data-fresh="own">
+    <script type="application/json" data-m365-state>@Html.Raw(Model.Json.Replace("</", "<\\/"))</script>
+    <section class="device-head card">
+        <div class="device-icon m3-icon">@Html.Raw(Ico("M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"))</div>
+        <div class="device-title">
+            <div class="device-name"><h1 data-m365-name>@Data(t.Name)</h1><span data-m365-status></span></div>
+            <div class="device-sub" data-m365-sub></div>
+        </div>
+        <div class="device-actions">
+            <a class="button secondary" href="/customers/@t.CustomerId?tab=m365">@Html.Raw(Ico("M19 12H5M11 6l-6 6 6 6")) Zurück</a>
+            @if (Model.CanRead) { <button type="button" class="button secondary" data-m365-read>@Html.Raw(Ico("M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5")) Jetzt lesen</button> }
+            @if (Model.CanConnect || Model.CanDisconnect) { <button type="button" class="button secondary icon-only" data-m365-more aria-label="Weitere Aktionen" data-tip="Weitere Aktionen">@Html.Raw(Ico("M5 12h.01M12 12h.01M19 12h.01"))</button> }
+        </div>
+    </section>
+    <div data-m365-error></div>
+    <nav class="tabs" data-tab-row="@(Model.OneRowTabs ? "all" : "more")">
+        @foreach (var (key, title, icon) in Model.Tabs) { <a class="@(Model.Tab == key ? "active" : "")" href="/m365/@t.Id?tab=@key">@Html.Raw(Ico(icon)) @title</a> }
+        <partial name="@(Model.OneRowTabs ? "_TabArrows" : "_TabMore")" />
+    </nav>
+    <script src="~/js/tab-row.js" asp-append-version="true"></script>
+    @if (Model.Tab == Bastion.Server.Pages.M365.DetailsModel.ChecksTab)
+    {
+        <partial name="_Checks" model='new Bastion.Server.Checks.ChecksPanel($"/m365/{t.Id}", Model.ChecksJson, Model.CanEditChecks, false, true)' />
+    }
+    else { <div class="ad-view" data-m365-main><section class="card ad-empty"><p class="muted">Lade …</p></section></div> }
+</div>
+<partial name="_M365Kit" />
+<script src="~/js/m365.js" asp-append-version="true"></script>

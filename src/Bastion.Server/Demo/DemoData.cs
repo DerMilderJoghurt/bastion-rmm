@@ -109,6 +109,7 @@ internal static class DemoData
         await DemoScripts.CreateAsync(services, db, w);
         await DemoCommunity.CreateAsync(db, w);
         await DemoChecks.CreateAsync(services, db, w);
+        await DemoM365.CreateAsync(services, db, w);
         await DemoScripts.UseAsync(services, db, w);
         await DemoErrors.CreateAsync(db, w);
         await DemoJobs.CreateAsync(services, db, w);

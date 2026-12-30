@@ -33,6 +33,12 @@ public sealed record AlarmRow(Guid Id, Guid Agent, string Name, string Sensor, s
     public bool Live { get; init; }
     /// <summary>Beim gleichen Alarm hat schon jemand notiert, was geholfen hat (ab 0.114.0).</summary>
     public bool Solved { get; init; }
+    /// <summary>Gehört zu einem Microsoft 365 und nicht zu einem Gerät (ab 0.115.0). <see cref="Agent"/> ist dann dessen Kennung.</summary>
+    public bool Cloud { get; init; }
+    /// <summary>Seite des Geräts, des Netzwerkgeräts oder des Microsoft 365.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public string Page => $"{(Cloud ? "/m365" : Net ? "/network-devices" : "/devices")}/{Agent}";
+    /// <summary>Öffnet dort gleich den Check.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public string Href => Contact ? Page : Net ? $"{Page}?check={Id}" : $"{Page}?tab=checks&check={Id}";
     /// <summary>Abstand in Sekunden zum Sortieren, „Live“ zuerst.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public int Interval { get; init; }
     [System.Text.Json.Serialization.JsonIgnore] public IReadOnlyList<string> CustomerTags { get; init; } = [];
@@ -93,7 +99,8 @@ public sealed class AlarmBoard(CheckService checks, AgentConnectionTracker track
     }
 
     /// <param name="edit">Darf der Benutzer die Checks dieses Kunden ändern?</param>
-    public async Task<List<AlarmRow>> RowsAsync(BastionDbContext db, IQueryable<AgentEntity> agents, IQueryable<NetworkDeviceEntity> networks, Func<Guid?, bool> edit, CancellationToken ct)
+    /// <param name="clouds">Diese Microsoft 365 auch, null = keins.</param>
+    public async Task<List<AlarmRow>> RowsAsync(BastionDbContext db, IQueryable<AgentEntity> agents, IQueryable<NetworkDeviceEntity> networks, Func<Guid?, bool> edit, CancellationToken ct, IQueryable<M365TenantEntity>? clouds = null)
     {
         var all = await ChecksAsync(db, ct);
         var now = time.GetUtcNow();
@@ -106,7 +113,8 @@ public sealed class AlarmBoard(CheckService checks, AgentConnectionTracker track
         // Über einzelne Geräte nur bei wenigen, sonst ist die ganze Tabelle schneller.
         networks = networks.Where(n => n.Online == false || db.Checks.Any(c => c.NetworkDeviceId == n.Id));
         var network = await networks.AsNoTracking().Select(n => new { n.Id, n.Name, n.Online, n.LastSeenUtc, Asked = n.Ping || n.Snmp || n.Tr064 || n.Ssh || n.Rest || n.Vmware, n.OfflineMonitoring, n.Tags, n.SiteId, Site = n.Site == null ? null : n.Site.Name, n.CustomerId, Customer = n.Customer!.Name, CustomerTags = n.Customer.Tags }).ToListAsync(ct);
-        var ids = devices.Select(d => d.Id).Concat(network.Select(n => n.Id)).ToHashSet();
+        var tenants = clouds is null ? [] : await clouds.AsNoTracking().Select(t => new { t.Id, t.Name, t.CustomerId, Customer = t.Customer!.Name, CustomerTags = t.Customer.Tags }).ToListAsync(ct);
+        var ids = devices.Select(d => d.Id).Concat(network.Select(n => n.Id)).Concat(tenants.Select(t => t.Id)).ToHashSet();
         var states = (await db.CheckStates.AsNoTracking().Select(s => new { s.CheckId, s.DeviceId, s.Status, s.Measured, s.Message, s.AtUtc, s.SinceUtc, s.Streak }).ToListAsync(ct))
             .Where(s => ids.Contains(s.DeviceId)).ToDictionary(s => (s.CheckId, s.DeviceId), s => new CheckStateEntity { CheckId = s.CheckId, DeviceId = s.DeviceId, Status = s.Status, Measured = s.Measured, Message = s.Message, AtUtc = s.AtUtc, SinceUtc = s.SinceUtc, Streak = s.Streak });
         var open = (await db.CheckAlarms.AsNoTracking().Where(a => a.EndedUtc == null).ToListAsync(ct)).ToDictionary(a => (a.CheckId ?? Contact, a.DeviceId));
@@ -155,6 +163,9 @@ public sealed class AlarmBoard(CheckService checks, AgentConnectionTracker track
             }
             foreach (var c in list.Checks) rows.Add(Row(c, n.Id, n.Name, n.Customer, n.CustomerId, n.Site, n.SiteId, Network, online, away, edit(n.CustomerId), n.CustomerTags, n.Tags));
         }
+        var cloud = tenants.Count == 0 ? [] : await checks.ForTenantsAsync(db, clouds!, ct);
+        foreach (var t in tenants)
+            foreach (var c in cloud.GetValueOrDefault(t.Id) ?? []) rows.Add(Row(c, t.Id, t.Name, t.Customer, t.CustomerId, null, null, Cloud, true, null, edit(t.CustomerId), t.CustomerTags, []) with { Cloud = true });
         return rows;
 
         AlarmRow Row(DeviceCheck c, Guid device, string name, string? customer, Guid? customerId, string? site, Guid? siteId, string kind, bool online, string? away, bool may, IReadOnlyList<string>? customerTags, IReadOnlyList<string> tags)
@@ -207,7 +218,7 @@ public sealed class AlarmBoard(CheckService checks, AgentConnectionTracker track
         return result;
     }
 
-    public static readonly IReadOnlyList<string> Kinds = ["server", "client", Network, CustomFieldRules.AgentNetwork, "linux", "mac"];
-    private const string Network = "network";
-    public static string KindTitle(string kind) => kind switch { "server" => "Server", "client" => "Workstation", "linux" => "Linux", "mac" => "Mac", CustomFieldRules.AgentNetwork => NetworkDevices.NetworkDeviceKinds.AgentClass, _ => "Netzwerkgerät" };
+    public static readonly IReadOnlyList<string> Kinds = ["server", "client", Network, CustomFieldRules.AgentNetwork, "linux", "mac", Cloud];
+    private const string Network = "network", Cloud = "m365";
+    public static string KindTitle(string kind) => kind switch { "server" => "Server", "client" => "Workstation", "linux" => "Linux", "mac" => "Mac", Cloud => "Microsoft 365", CustomFieldRules.AgentNetwork => NetworkDevices.NetworkDeviceKinds.AgentClass, _ => "Netzwerkgerät" };
 }

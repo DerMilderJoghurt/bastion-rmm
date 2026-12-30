@@ -1,0 +1,86 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "m365-inactive",
+  "name": "Unbenutzte Konten",
+  "version": "1.0.0",
+  "minServer": "0.115.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Microsoft 365",
+  "description": "Aktive Konten mit Lizenz, die sich lange nicht angemeldet haben. Braucht Entra ID P1 beim Kunden.",
+  "icon": "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-8 16-8 16 0M17 3l4 4M21 3l-4 4",
+  "tags": [],
+  "intervalSeconds": 3600,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": false,
+  "fields": [
+    {
+      "key": "days",
+      "label": "Nicht angemeldet seit",
+      "type": "number",
+      "default": "90",
+      "min": 7,
+      "max": 730,
+      "unit": "Tage"
+    }
+  ],
+  "values": [
+    {
+      "key": "count",
+      "label": "Konten",
+      "decimals": 0
+    }
+  ],
+  "limits": [
+    {
+      "key": "countWarning",
+      "label": "Warnung ab Anzahl",
+      "value": "count",
+      "level": "warning",
+      "default": 1,
+      "min": 1,
+      "max": 100000
+    }
+  ],
+  "view": {
+    "title": "Unbenutzte Konten",
+    "main": "count",
+    "lines": [
+      {
+        "value": "count",
+        "label": "Konten"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Konten",
+        "value": "count",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Microsoft 365": "Microsoft 365",
+      "Anzahl": "Count",
+      "Tage": "days",
+      "Neu": "New",
+      "{0} und {1} weitere": "{0} and {1} more",
+      "Microsoft hat das Recht {0} noch nicht freigeschaltet. Direkt nach dem Verbinden dauert das ein paar Minuten, sonst verbinde neu.": "Microsoft has not enabled the permission {0} yet. Right after connecting this takes a few minutes, otherwise connect again.",
+      "Dieser Bereich ist noch nicht gelesen.": "This area has not been read yet.",
+      "Dieser Sensor gehört zu einem Microsoft 365 und nicht zu einem Gerät.": "This sensor belongs to a Microsoft 365 and not to a device.",
+      "Unbenutzte Konten": "Unused accounts",
+      "Aktive Konten mit Lizenz, die sich lange nicht angemeldet haben. Braucht Entra ID P1 beim Kunden.": "Active accounts with a license that have not signed in for a long time. Requires Entra ID P1 at the customer.",
+      "Konten": "Accounts",
+      "Warnung ab Anzahl": "Warning from count",
+      "Nicht angemeldet seit": "Not signed in for",
+      "Die letzte Anmeldung zeigt Microsoft nur mit Entra ID P1 beim Kunden.": "Microsoft only shows the last sign-in with Entra ID P1 at the customer.",
+      "Alle waren in den letzten {0} Tagen angemeldet": "Everyone has signed in within the last {0} days",
+      "1 Benutzer war seit {0} Tagen nicht angemeldet": "1 user has not signed in for {0} days",
+      "{0} Benutzer waren seit {1} Tagen nicht angemeldet": "{0} users have not signed in for {1} days"
+    }
+  }
+}

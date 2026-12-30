@@ -1,0 +1,98 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "m365-admins",
+  "name": "Neuer globaler Admin",
+  "version": "1.0.0",
+  "minServer": "0.115.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Microsoft 365",
+  "description": "Meldet, wenn jemand globaler Administrator wird, und zählt alle.",
+  "icon": "M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z",
+  "tags": [],
+  "intervalSeconds": 3600,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": false,
+  "fields": [
+    {
+      "key": "days",
+      "label": "Neues so lange melden",
+      "type": "number",
+      "default": "7",
+      "min": 1,
+      "max": 90,
+      "unit": "Tage"
+    }
+  ],
+  "values": [
+    {
+      "key": "count",
+      "label": "Globale Administratoren",
+      "decimals": 0
+    },
+    {
+      "key": "new",
+      "label": "Neu",
+      "decimals": 0
+    }
+  ],
+  "limits": [
+    {
+      "key": "countWarning",
+      "label": "Warnung ab Anzahl",
+      "value": "count",
+      "level": "warning",
+      "min": 1,
+      "max": 1000
+    }
+  ],
+  "view": {
+    "title": "Globale Administratoren",
+    "main": "count",
+    "lines": [
+      {
+        "value": "count",
+        "label": "Globale Administratoren"
+      },
+      {
+        "value": "new",
+        "label": "Neu"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Globale Administratoren",
+        "value": "count",
+        "of": "last"
+      },
+      {
+        "label": "Neu",
+        "value": "new",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Microsoft 365": "Microsoft 365",
+      "Anzahl": "Count",
+      "Tage": "days",
+      "Neu": "New",
+      "{0} und {1} weitere": "{0} and {1} more",
+      "Dieser Bereich ist noch nicht gelesen.": "This area has not been read yet.",
+      "Dieser Sensor gehört zu einem Microsoft 365 und nicht zu einem Gerät.": "This sensor belongs to a Microsoft 365 and not to a device.",
+      "Neuer globaler Admin": "New global admin",
+      "Meldet, wenn jemand globaler Administrator wird, und zählt alle.": "Reports when someone becomes a global administrator, and counts all of them.",
+      "Globale Administratoren": "Global administrators",
+      "Warnung ab Anzahl": "Warning from count",
+      "Neues so lange melden": "Report new entries for",
+      "Microsoft nennt keine Admin-Rollen.": "Microsoft does not report any admin roles.",
+      "Neuer globaler Administrator: {0}": "New global administrator: {0}",
+      "1 globaler Administrator": "1 global administrator",
+      "{0} globale Administratoren": "{0} global administrators"
+    }
+  }
+}

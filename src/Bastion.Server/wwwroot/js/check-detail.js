@@ -301,7 +301,7 @@
     // ---------- Zeile einer Alarmliste (ab 0.76.1): Seite „Alarme“ und Karte im Cockpit ----------
     const Contact = '00000000-0000-0000-0000-0000000c0de0';
     /** Seite des Geräts, dort liegen auch die Handler für seine Checks. */
-    const pageOf = r => (r.net ? '/network-devices/' : '/devices/') + r.agent, tabOf = r => pageOf(r) + (r.net ? '' : '?tab=checks');
+    const pageOf = r => (r.cloud ? '/m365/' : r.net ? '/network-devices/' : '/devices/') + r.agent, tabOf = r => pageOf(r) + (r.net ? '' : '?tab=checks');
     const say = r => { if (r.message) window.bastionToast(r.message, r.ok ? { bad: 'error', warn: 'warn', unknown: 'warn' }[r.extra?.status] || 'ok' : 'error'); return r.ok; };
     /** Öffnet den Verlauf. „Letzter Kontakt“ hat keinen, dafür kommt das Gerät. reload() läuft, sobald sich etwas geändert hat. */
     async function show(r, sensor, reload) {

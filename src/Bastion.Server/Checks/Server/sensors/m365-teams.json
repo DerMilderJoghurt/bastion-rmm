@@ -1,0 +1,76 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "m365-teams",
+  "name": "Teams ohne Besitzer",
+  "version": "1.0.0",
+  "minServer": "0.115.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Microsoft 365",
+  "description": "Teams, die niemand mehr verwaltet. Dann kann auch niemand Mitglieder aufnehmen oder entfernen.",
+  "icon": "M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2 20c0-8 12-8 12 0M16 11a3 3 0 1 0 0-6M17 14c3 0 5 2 5 6",
+  "tags": [],
+  "intervalSeconds": 3600,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": false,
+  "fields": [],
+  "values": [
+    {
+      "key": "count",
+      "label": "Ohne Besitzer",
+      "decimals": 0
+    },
+    {
+      "key": "teams",
+      "label": "Teams",
+      "decimals": 0
+    }
+  ],
+  "limits": [],
+  "view": {
+    "title": "Teams ohne Besitzer",
+    "main": "count",
+    "lines": [
+      {
+        "value": "count",
+        "label": "Ohne Besitzer"
+      },
+      {
+        "value": "teams",
+        "label": "Teams"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Ohne Besitzer",
+        "value": "count",
+        "of": "last"
+      },
+      {
+        "label": "Teams",
+        "value": "teams",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Microsoft 365": "Microsoft 365",
+      "Anzahl": "Count",
+      "Tage": "days",
+      "Neu": "New",
+      "{0} und {1} weitere": "{0} and {1} more",
+      "Dieser Bereich ist noch nicht gelesen.": "This area has not been read yet.",
+      "Dieser Sensor gehört zu einem Microsoft 365 und nicht zu einem Gerät.": "This sensor belongs to a Microsoft 365 and not to a device.",
+      "Teams ohne Besitzer": "Teams without owner",
+      "Teams, die niemand mehr verwaltet. Dann kann auch niemand Mitglieder aufnehmen oder entfernen.": "Teams that nobody manages any more. Then nobody can add or remove members either.",
+      "Ohne Besitzer": "Without owner",
+      "Teams": "Teams",
+      "Jedes Team hat einen Besitzer": "Every team has an owner",
+      "Team ohne Besitzer: {0}": "Team without owner: {0}"
+    }
+  }
+}

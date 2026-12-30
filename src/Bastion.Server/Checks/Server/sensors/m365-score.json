@@ -1,0 +1,86 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "m365-score",
+  "name": "Sicherheitsbewertung",
+  "version": "1.0.0",
+  "minServer": "0.115.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Microsoft 365",
+  "description": "Secure Score von Microsoft: wie gut der Kunde die Empfehlungen umsetzt.",
+  "icon": "M4 19a9 9 0 1 1 16 0M12 15l4-5",
+  "tags": [],
+  "intervalSeconds": 3600,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": false,
+  "fields": [],
+  "values": [
+    {
+      "key": "percent",
+      "label": "Bewertung",
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "key": "points",
+      "label": "Punkte",
+      "decimals": 0
+    }
+  ],
+  "limits": [
+    {
+      "key": "percentWarning",
+      "label": "Warnung bis Bewertung",
+      "value": "percent",
+      "level": "warning",
+      "default": 30,
+      "below": true,
+      "min": 0,
+      "max": 100
+    }
+  ],
+  "view": {
+    "title": "Bewertung",
+    "main": "percent",
+    "lines": [
+      {
+        "value": "percent",
+        "label": "Bewertung"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Bewertung",
+        "value": "percent",
+        "of": "last"
+      },
+      {
+        "label": "Punkte",
+        "value": "points",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Microsoft 365": "Microsoft 365",
+      "Anzahl": "Count",
+      "Tage": "days",
+      "Neu": "New",
+      "{0} und {1} weitere": "{0} and {1} more",
+      "Microsoft hat das Recht {0} noch nicht freigeschaltet. Direkt nach dem Verbinden dauert das ein paar Minuten, sonst verbinde neu.": "Microsoft has not enabled the permission {0} yet. Right after connecting this takes a few minutes, otherwise connect again.",
+      "Dieser Bereich ist noch nicht gelesen.": "This area has not been read yet.",
+      "Dieser Sensor gehört zu einem Microsoft 365 und nicht zu einem Gerät.": "This sensor belongs to a Microsoft 365 and not to a device.",
+      "Sicherheitsbewertung": "Secure Score",
+      "Secure Score von Microsoft: wie gut der Kunde die Empfehlungen umsetzt.": "Microsoft's Secure Score: how well the customer implements the recommendations.",
+      "Bewertung": "Score",
+      "Punkte": "Points",
+      "Warnung bis Bewertung": "Warning down to score",
+      "Microsoft nennt keine Sicherheitsbewertung.": "Microsoft does not report a Secure Score.",
+      "Sicherheitsbewertung {0} % ({1} von {2} Punkten)": "Secure Score {0} % ({1} of {2} points)"
+    }
+  }
+}

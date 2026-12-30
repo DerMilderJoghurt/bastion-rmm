@@ -1,0 +1,84 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "m365-domains",
+  "name": "Domains für E-Mails",
+  "version": "1.0.0",
+  "minServer": "0.115.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Microsoft 365",
+  "description": "Prüft SPF, DKIM und DMARC der Domains. Ohne sie landen eigene E-Mails eher im Spam, und andere können leichter in fremdem Namen schreiben.",
+  "icon": "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18",
+  "tags": [],
+  "intervalSeconds": 3600,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": false,
+  "fields": [
+    {
+      "key": "strict",
+      "label": "Auch Schwächen melden",
+      "type": "switch",
+      "default": "false",
+      "hint": "Zum Beispiel, wenn DMARC nur beobachtet und nichts ablehnt."
+    },
+    {
+      "key": "skip",
+      "label": "Diese Domains auslassen",
+      "type": "text",
+      "hint": "Durch Komma getrennt.",
+      "placeholder": "example.org"
+    }
+  ],
+  "values": [
+    {
+      "key": "count",
+      "label": "Hinweise",
+      "decimals": 0
+    }
+  ],
+  "limits": [],
+  "view": {
+    "title": "Hinweise zu den Domains",
+    "main": "count",
+    "lines": [
+      {
+        "value": "count",
+        "label": "Hinweise"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Hinweise",
+        "value": "count",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Microsoft 365": "Microsoft 365",
+      "Anzahl": "Count",
+      "Tage": "days",
+      "Neu": "New",
+      "{0} und {1} weitere": "{0} and {1} more",
+      "Dieser Bereich ist noch nicht gelesen.": "This area has not been read yet.",
+      "Dieser Sensor gehört zu einem Microsoft 365 und nicht zu einem Gerät.": "This sensor belongs to a Microsoft 365 and not to a device.",
+      "Domains für E-Mails": "E-mail domains",
+      "Prüft SPF, DKIM und DMARC der Domains. Ohne sie landen eigene E-Mails eher im Spam, und andere können leichter in fremdem Namen schreiben.": "Checks SPF, DKIM and DMARC of the domains. Without them, your own e-mails end up in spam more often, and others can more easily write under a false name.",
+      "Hinweise": "Notes",
+      "Auch Schwächen melden": "Also report weaknesses",
+      "Zum Beispiel, wenn DMARC nur beobachtet und nichts ablehnt.": "For example, when DMARC only monitors and rejects nothing.",
+      "Diese Domains auslassen": "Skip these domains",
+      "Durch Komma getrennt.": "Separated by commas.",
+      "Hinweise zu den Domains": "Notes on the domains",
+      "{0}: {1} fehlt": "{0}: {1} missing",
+      "{0}: {1} nicht in Ordnung": "{0}: {1} not in order",
+      "Keine eigene Domain für E-Mails": "No own domain for e-mails",
+      "1 Domain, SPF und DMARC in Ordnung": "1 domain, SPF and DMARC in order",
+      "{0} Domains, SPF und DMARC in Ordnung": "{0} domains, SPF and DMARC in order"
+    }
+  }
+}

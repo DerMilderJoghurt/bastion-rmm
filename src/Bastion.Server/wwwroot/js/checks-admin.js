@@ -6,7 +6,7 @@
     if (!card) return;
     const { el, icon, iconButton, button } = window.bastionDom, C = window.bastionChecks, { Icons, when } = C, edit = card.dataset.edit === '1';
     const table = card.querySelector('table'), body = table.tBodies[0], search = card.querySelector('[data-ca-search]'), Open = 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6';
-    const num = n => n.toLocaleString(bastionLang.numbers), page = r => (r.net ? '/network-devices/' : '/devices/') + r.device;
+    const num = n => n.toLocaleString(bastionLang.numbers), page = r => (r.cloud ? '/m365/' : r.net ? '/network-devices/' : '/devices/') + r.device;
     const url = (handler, args = {}) => `/settings/checks?${new URLSearchParams({ handler, ...args })}`;
     const Order = ['bad', 'warn', 'unknown', 'ack', 'snoozed', 'quiet', 'unchecked', 'setup', 'held', 'starting', 'pending', 'ok', 'na', 'off'];
     // Bestätigte und zurückgestellte Alarme stehen für sich, sie zählen nicht mehr als Alarm.
@@ -117,7 +117,7 @@
         if (!answer.rows.length) { const td = el('td', 'empty-row', 'Dieser Check läuft gerade auf keinem Gerät.'); td.colSpan = 6; rows.append(el('tr', null, td)); }
     }
 
-    const trash = () => C.trash.open({ load: () => C.get(url('Trash')), edit, device: true, base: r => (r.device.net ? '/network-devices/' : '/devices/') + r.device.id, done: load });
+    const trash = () => C.trash.open({ load: () => C.get(url('Trash')), edit, device: true, base: r => (r.device.cloud ? '/m365/' : r.device.net ? '/network-devices/' : '/devices/') + r.device.id, done: load });
     document.querySelector('[data-ca-trash]').addEventListener('click', trash);
     search.addEventListener('input', () => { foot.reset(); render(); });
     // Aus der Suche: gleich mit dem Papierkorb öffnen, auch wenn die Seite schon offen ist.

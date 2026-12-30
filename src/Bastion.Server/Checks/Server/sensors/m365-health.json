@@ -1,0 +1,92 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "m365-health",
+  "name": "Störung bei Microsoft",
+  "version": "1.0.0",
+  "minServer": "0.115.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Microsoft 365",
+  "description": "Störungen, die Microsoft für die Dienste dieses Kunden meldet.",
+  "icon": "M3 12h4l3-8 4 16 3-8h4",
+  "tags": [],
+  "intervalSeconds": 3600,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": false,
+  "fields": [
+    {
+      "key": "kind",
+      "label": "Was zählt",
+      "type": "choice",
+      "default": "incidents",
+      "choices": [
+        {
+          "value": "incidents",
+          "label": "Nur Ausfälle"
+        },
+        {
+          "value": "all",
+          "label": "Auch Hinweise und kleine Fehler"
+        }
+      ]
+    },
+    {
+      "key": "services",
+      "label": "Nur diese Dienste",
+      "type": "text",
+      "hint": "Durch Komma getrennt, zum Beispiel Exchange, Teams. Leer heißt alle.",
+      "placeholder": "Exchange, Teams"
+    }
+  ],
+  "values": [
+    {
+      "key": "count",
+      "label": "Anzahl",
+      "decimals": 0
+    }
+  ],
+  "limits": [],
+  "view": {
+    "title": "Offene Störungen",
+    "main": "count",
+    "lines": [
+      {
+        "value": "count",
+        "label": "Anzahl"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Anzahl",
+        "value": "count",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Microsoft 365": "Microsoft 365",
+      "Anzahl": "Count",
+      "Tage": "days",
+      "Neu": "New",
+      "{0} und {1} weitere": "{0} and {1} more",
+      "Microsoft hat das Recht {0} noch nicht freigeschaltet. Direkt nach dem Verbinden dauert das ein paar Minuten, sonst verbinde neu.": "Microsoft has not enabled the permission {0} yet. Right after connecting this takes a few minutes, otherwise connect again.",
+      "Microsoft gibt die Störungen nicht heraus.": "Microsoft does not hand out the outages.",
+      "Dieser Bereich ist noch nicht gelesen.": "This area has not been read yet.",
+      "Dieser Sensor gehört zu einem Microsoft 365 und nicht zu einem Gerät.": "This sensor belongs to a Microsoft 365 and not to a device.",
+      "Störung bei Microsoft": "Outage at Microsoft",
+      "Störungen, die Microsoft für die Dienste dieses Kunden meldet.": "Outages that Microsoft reports for this customer's services.",
+      "Was zählt": "What counts",
+      "Nur Ausfälle": "Outages only",
+      "Auch Hinweise und kleine Fehler": "Also advisories and minor faults",
+      "Nur diese Dienste": "Only these services",
+      "Durch Komma getrennt, zum Beispiel Exchange, Teams. Leer heißt alle.": "Separated by commas, for example Exchange, Teams. Empty means all.",
+      "Offene Störungen": "Open outages",
+      "Microsoft meldet keine Störung": "Microsoft reports no outage",
+      "{0}: {1}": "{0}: {1}"
+    }
+  }
+}

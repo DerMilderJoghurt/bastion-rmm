@@ -1,0 +1,116 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "m365-licenses",
+  "name": "Lizenzen",
+  "version": "1.0.0",
+  "minServer": "0.115.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Microsoft 365",
+  "description": "Abos, die abgelaufen oder gesperrt sind, Testversionen vor dem Ende, zu viel vergebene Lizenzen und solche an gesperrten Konten.",
+  "icon": "M4 5h16v14H4zM8 10h8M8 14h5",
+  "tags": [],
+  "intervalSeconds": 3600,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": false,
+  "fields": [
+    {
+      "key": "trial",
+      "label": "Ende einer Testversion melden",
+      "type": "number",
+      "default": "14",
+      "min": 1,
+      "max": 90,
+      "unit": "Tage"
+    }
+  ],
+  "values": [
+    {
+      "key": "free",
+      "label": "Frei",
+      "decimals": 0
+    },
+    {
+      "key": "idle",
+      "label": "An gesperrten Konten",
+      "decimals": 0
+    }
+  ],
+  "limits": [
+    {
+      "key": "idleWarning",
+      "label": "Warnung ab gesperrten Konten mit Lizenz",
+      "value": "idle",
+      "level": "warning",
+      "min": 1,
+      "max": 100000
+    },
+    {
+      "key": "freeWarning",
+      "label": "Warnung bis freie Lizenzen",
+      "value": "free",
+      "level": "warning",
+      "below": true,
+      "min": 0,
+      "max": 100000
+    }
+  ],
+  "view": {
+    "title": "Lizenzen",
+    "main": "free",
+    "lines": [
+      {
+        "value": "free",
+        "label": "Frei"
+      },
+      {
+        "value": "idle",
+        "label": "An gesperrten Konten"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Frei",
+        "value": "free",
+        "of": "last"
+      },
+      {
+        "label": "An gesperrten Konten",
+        "value": "idle",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Microsoft 365": "Microsoft 365",
+      "Anzahl": "Count",
+      "Tage": "days",
+      "Neu": "New",
+      "{0} und {1} weitere": "{0} and {1} more",
+      "Dieser Bereich ist noch nicht gelesen.": "This area has not been read yet.",
+      "Dieser Sensor gehört zu einem Microsoft 365 und nicht zu einem Gerät.": "This sensor belongs to a Microsoft 365 and not to a device.",
+      "Lizenzen": "Licenses",
+      "Abos, die abgelaufen oder gesperrt sind, Testversionen vor dem Ende, zu viel vergebene Lizenzen und solche an gesperrten Konten.": "Subscriptions that have expired or been locked, trials about to end, over-assigned licenses and those on blocked accounts.",
+      "Frei": "Free",
+      "An gesperrten Konten": "On blocked accounts",
+      "Warnung ab gesperrten Konten mit Lizenz": "Warning from blocked accounts with a license",
+      "Warnung bis freie Lizenzen": "Warning down to free licenses",
+      "Ende einer Testversion melden": "Report the end of a trial",
+      "{0}: {1} mehr vergeben als gekauft": "{0}: {1} more assigned than bought",
+      "{0}: Abo abgelaufen, läuft in der Frist weiter": "{0}: subscription expired, still running in the grace period",
+      "{0}: Abo gesperrt": "{0}: subscription locked",
+      "{0}: Abo gesperrt, Microsoft löscht es am {1}": "{0}: subscription locked, Microsoft deletes it on {1}",
+      "{0}: Testversion endet heute": "{0}: trial ends today",
+      "{0}: Testversion endet morgen": "{0}: trial ends tomorrow",
+      "{0}: Testversion endet in {1} Tagen": "{0}: trial ends in {1} days",
+      "1 gesperrtes Konto mit bezahlter Lizenz": "1 blocked account with a paid license",
+      "{0} gesperrte Konten mit bezahlter Lizenz": "{0} blocked accounts with a paid license",
+      "1 Lizenz frei": "1 license free",
+      "{0} Lizenzen frei": "{0} licenses free"
+    }
+  }
+}

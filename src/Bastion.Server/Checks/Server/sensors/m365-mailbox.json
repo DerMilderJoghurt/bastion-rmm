@@ -1,0 +1,98 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "m365-mailbox",
+  "name": "Postfach fast voll",
+  "version": "1.0.0",
+  "minServer": "0.115.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Microsoft 365",
+  "description": "Wie voll die Postfächer sind, gemessen an ihrer Grenze für das Senden.",
+  "icon": "M3 6h18v12H3zM3 7l9 7 9-7",
+  "tags": [],
+  "intervalSeconds": 3600,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": false,
+  "fields": [],
+  "values": [
+    {
+      "key": "percent",
+      "label": "Vollstes Postfach",
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "key": "count",
+      "label": "Über der Grenze",
+      "decimals": 0
+    }
+  ],
+  "limits": [
+    {
+      "key": "percentWarning",
+      "label": "Warnung ab Belegung",
+      "value": "percent",
+      "level": "warning",
+      "default": 90,
+      "min": 1,
+      "max": 200
+    },
+    {
+      "key": "percentError",
+      "label": "Kritisch ab Belegung",
+      "value": "percent",
+      "level": "error",
+      "default": 98,
+      "min": 1,
+      "max": 200
+    }
+  ],
+  "view": {
+    "title": "Belegung",
+    "main": "percent",
+    "lines": [
+      {
+        "value": "percent",
+        "label": "Vollstes Postfach"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Vollstes Postfach",
+        "value": "percent",
+        "of": "last"
+      },
+      {
+        "label": "Über der Grenze",
+        "value": "count",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Microsoft 365": "Microsoft 365",
+      "Anzahl": "Count",
+      "Tage": "days",
+      "Neu": "New",
+      "{0} und {1} weitere": "{0} and {1} more",
+      "Microsoft hat das Recht {0} noch nicht freigeschaltet. Direkt nach dem Verbinden dauert das ein paar Minuten, sonst verbinde neu.": "Microsoft has not enabled the permission {0} yet. Right after connecting this takes a few minutes, otherwise connect again.",
+      "Microsoft gibt die Größe der Postfächer nicht heraus.": "Microsoft does not hand out the size of the mailboxes.",
+      "Microsoft nennt noch keine Größe der Postfächer. Ein neues Microsoft 365 braucht dafür bis zu zwei Tage.": "Microsoft does not state the size of the mailboxes yet. A new Microsoft 365 needs up to two days for that.",
+      "Dieser Bereich ist noch nicht gelesen.": "This area has not been read yet.",
+      "Dieser Sensor gehört zu einem Microsoft 365 und nicht zu einem Gerät.": "This sensor belongs to a Microsoft 365 and not to a device.",
+      "Postfach fast voll": "Mailbox almost full",
+      "Wie voll die Postfächer sind, gemessen an ihrer Grenze für das Senden.": "How full the mailboxes are, measured against their sending limit.",
+      "Vollstes Postfach": "Fullest mailbox",
+      "Über der Grenze": "Above the limit",
+      "Warnung ab Belegung": "Warning from usage",
+      "Kritisch ab Belegung": "Critical from usage",
+      "Belegung": "Usage",
+      "Am vollsten: {0} mit {1} %": "Fullest: {0} at {1} %",
+      "{0}: Postfach zu {1} % voll": "{0}: mailbox {1} % full"
+    }
+  }
+}

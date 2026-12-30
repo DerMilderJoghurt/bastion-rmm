@@ -193,6 +193,17 @@ public static class ApiQueries
     private static async Task<bool> SeesAsync(BastionDbContext db, UserAccess users, Guid customer, CancellationToken ct, string right = Permissions.CustomersView)
         => (await users.GetAsync(ct)).Has(right, customer) && await db.Customers.AnyAsync(c => c.Id == customer, ct);
 
+    public static async Task<IResult> M365Async(Guid? customer, BastionDbContext db, UserAccess users, Microsoft365.M365Tenants clouds, CancellationToken ct)
+    {
+        var access = await users.GetAsync(ct);
+        var query = Microsoft365.M365Tenants.Filter(db.M365Tenants.AsNoTracking().Include(t => t.Customer), access, Permissions.CustomersView);
+        if (customer is not null) query = query.Where(t => t.CustomerId == customer);
+        return Json((await query.OrderBy(t => t.Customer!.Name).ThenBy(t => t.Name).ToListAsync(ct)).Select(t => new
+        {
+            id = t.Id, name = t.Name, customer = Of(t.Customer), organization = t.Organization, domain = t.Domain, directory = t.Directory, intervalHours = t.IntervalHours, read = t.ReadUtc, reading = clouds.Reading(t.Id) is not null, error = t.Error is { } e ? Texts.Say(e) : null, errorSince = t.ErrorSinceUtc, secretUntil = t.SecretUntil,
+        }).ToList());
+    }
+
     public static async Task<IResult> CustomerAsync(Guid id, BastionDbContext db, UserAccess users, CancellationToken ct)
     {
         if (!await SeesAsync(db, users, id, ct)) return Missing();
@@ -307,7 +318,7 @@ public static class ApiQueries
 
     // ---- Verzeichnisse ----
     public static async Task<IResult> SensorsAsync(string? platform, CheckService checks, UserAccess users, CancellationToken ct)
-        => (await users.GetAsync(ct)).HasAny(Permissions.ChecksView) ? Results.Json(CheckViews.Sensors(checks, platform), Texts.Web) : Denied();
+        => (await users.GetAsync(ct)).HasAny(Permissions.ChecksView) ? Results.Json(CheckViews.Sensors(checks, platform, null), Texts.Web) : Denied();
 
     public static async Task<IResult> SectionsAsync(UserAccess users, CancellationToken ct)
     {

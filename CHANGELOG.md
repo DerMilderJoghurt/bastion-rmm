@@ -3,6 +3,27 @@
 Alle nennenswerten Änderungen an Bastion RMM. Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionen nach [SemVer](https://semver.org/lang/de/).
 English version: [CHANGELOG.en.md](CHANGELOG.en.md)
 
+## [0.115.0] - 2026-12-30
+
+Agent-Version: 0.108.0 (unverändert).
+
+Neue Rechte hat zuerst nur „Vollzugriff“: Microsoft 365 ansehen, neu lesen, verbinden und trennen.
+
+### Neu
+- **Microsoft 365 je Kunde:** Beim Kunden gibt es den Reiter „Microsoft 365“. „Verbinden“ klicken, ein Globaler Administrator des Kunden meldet sich einmal an, den Rest richtet Bastion ein. Ein Kunde kann mehrere Microsoft 365 haben, jedes mit eigenem Namen und eigenen Checks. Bastion liest nur, und nie die Inhalte von E-Mails und Dateien.
+  - Benutzer: aktiv, gesperrt, Gäste, Gruppen, Admin-Rollen und letzte Anmeldung*.
+  - Sicherheit: Sicherheitsbewertung mit Empfehlungen, Benutzer ohne Mehrfaktor*, verdächtige Anmeldungen* und Regeln für den Zugriff*.
+  - Lizenzen: gekauft, vergeben, frei, Laufzeit der Abos und was für gesperrte Konten bezahlt wird. Ein altes Abo, das ein neues abgelöst hat, steht als „Ersetzt“ da und löst keinen Alarm aus.
+  - Postfächer: Größe, wie voll, freigegebene Postfächer und Weiterleitungen nach außen.
+  - Speicher und Teams: SharePoint, OneDrive, Teams ohne Besitzer und die Vorgabe für Freigaben nach außen.
+  - Geräte aus Entra und Intune*, verknüpft mit den Geräten in Bastion. So siehst du, auf welchem PC der Agent fehlt.
+  - Apps: wer worauf Zugriff hat und wann Schlüssel ablaufen.
+  - Störungen bei Microsoft und geplante Änderungen.
+  - Domains mit SPF, DKIM und DMARC, jeweils mit Erklärung.
+  - \* Dafür braucht der Kunde bei Microsoft eine Zusatzlizenz (Entra ID P1 oder P2, Intune). Fehlt sie, steht das an der Stelle, alles andere geht trotzdem.
+- **17 neue Checks für Microsoft 365** mit Alarm und Benachrichtigung, zum Beispiel neuer globaler Admin, Administrator ohne Mehrfaktor, Weiterleitung nach außen, Postfach fast voll, ablaufende App-Schlüssel und Störung bei Microsoft. Elf davon legt Bastion beim Verbinden an.
+- **API und MCP** lesen und verwalten die Verbindungen ebenso. Die Demo zeigt drei Beispiele.
+
 ## [0.114.0] - 2026-12-30
 
 Agent-Version: 0.108.0 (unverändert). Dazu gehört Bastion Connect 1.24.1, das Update kommt von selbst.

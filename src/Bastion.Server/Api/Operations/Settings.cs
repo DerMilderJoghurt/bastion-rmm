@@ -15,7 +15,7 @@ public static partial class Operations
 
     private const string NotifyWays = "mail, graph, telegram, apprise oder webhook";
     private const string NotifyOrder = "Regeln gelten von oben nach unten. „Nichts senden“ hält alles darunter still, „Senden“ nicht.";
-    private const string NotifyFields = "Leere Listen heißen alle. customers: Ids, classes: server, workstation, network, systems: windows, mac, linux-server, linux-client, events und sensors: Schlüssel aus list_notification_rule_choices, scripts: Ids der Skripte, nur mit script in sensors, customerTags, deviceTags, level: 1 = ab Warnung, 2 = nur kritisch, send: false = nichts senden, channel: "
+    private const string NotifyFields = "Leere Listen heißen alle. customers: Ids, classes: server, workstation, network, m365, systems: windows, mac, linux-server, linux-client, events und sensors: Schlüssel aus list_notification_rule_choices, scripts: Ids der Skripte, nur mit script in sensors, customerTags, deviceTags, level: 1 = ab Warnung, 2 = nur kritisch, send: false = nichts senden, channel: "
         + NotifyWays + ", to: Empfänger mit Komma (leer = wie im Kanal), contact: true = Hauptkontakt des Kunden, fallback: Ersatzkanal (leer = wie eingestellt, none = keiner), fallbackTo, recovery: reply, new oder none, remind: Stunden (0 = nie), wait: Minuten, quiet: true = Ruhezeiten gelten, subject, text.";
     private static Operation Notify(string method, string path, string id, string summary, string handler, string permission) => Page(method, "/settings/notifications/" + path, id, TagSettings, summary, "/Settings/Notifications", handler).Needs(permission);
     /// <summary>Eine Einstellung ändern: Was der Aufruf nicht nennt, bleibt wie auf der Seite.</summary>

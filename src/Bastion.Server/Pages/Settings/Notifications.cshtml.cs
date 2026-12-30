@@ -98,7 +98,7 @@ public sealed partial class NotificationsModel(BastionDbContext db, Notifier not
         if (demo.Enabled) return Answer(false, Bastion.Server.Demo.DemoMode.Refused);
         if (users.UserId is not { } user) return Forbid();
         try { return await run(user); }
-        catch (GraphConnectException e) { return Answer(false, e.Message); }
+        catch (Bastion.Server.Microsoft365.MicrosoftSetupException e) { return Answer(false, e.Message); }
     }
 
     /// <param name="read">Auch E-Mails lesen, für den Auslöser in Workflows.</param>

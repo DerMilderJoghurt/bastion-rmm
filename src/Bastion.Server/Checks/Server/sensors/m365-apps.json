@@ -1,0 +1,111 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "m365-apps",
+  "name": "App-Schlüssel läuft ab",
+  "version": "1.0.0",
+  "minServer": "0.115.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Microsoft 365",
+  "description": "Geheimnisse und Zertifikate, mit denen sich eigene Apps bei Microsoft anmelden.",
+  "icon": "M15 7a4 4 0 1 0-3.5 6L10 15H8v2H6v2H3v-3l6-6",
+  "tags": [],
+  "intervalSeconds": 3600,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": false,
+  "fields": [
+    {
+      "key": "forget",
+      "label": "Abgelaufene vergessen nach",
+      "type": "number",
+      "default": "30",
+      "min": 1,
+      "max": 3650,
+      "unit": "Tage"
+    }
+  ],
+  "values": [
+    {
+      "key": "days",
+      "label": "Nächster Ablauf",
+      "unit": "Tage",
+      "decimals": 0
+    },
+    {
+      "key": "count",
+      "label": "Laufen bald ab",
+      "decimals": 0
+    }
+  ],
+  "limits": [
+    {
+      "key": "daysWarning",
+      "label": "Warnung bis Tage",
+      "value": "days",
+      "level": "warning",
+      "default": 30,
+      "below": true,
+      "min": 0,
+      "max": 730
+    },
+    {
+      "key": "daysError",
+      "label": "Kritisch bis Tage",
+      "value": "days",
+      "level": "error",
+      "default": 7,
+      "below": true,
+      "min": 0,
+      "max": 730
+    }
+  ],
+  "view": {
+    "title": "Nächster Ablauf",
+    "main": "days",
+    "lines": [
+      {
+        "value": "days",
+        "label": "Nächster Ablauf"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Nächster Ablauf",
+        "value": "days",
+        "of": "last"
+      },
+      {
+        "label": "Laufen bald ab",
+        "value": "count",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Microsoft 365": "Microsoft 365",
+      "Anzahl": "Count",
+      "Tage": "days",
+      "Neu": "New",
+      "{0} und {1} weitere": "{0} and {1} more",
+      "Dieser Bereich ist noch nicht gelesen.": "This area has not been read yet.",
+      "Dieser Sensor gehört zu einem Microsoft 365 und nicht zu einem Gerät.": "This sensor belongs to a Microsoft 365 and not to a device.",
+      "App-Schlüssel läuft ab": "App key expires",
+      "Geheimnisse und Zertifikate, mit denen sich eigene Apps bei Microsoft anmelden.": "Secrets and certificates that your own apps use to sign in to Microsoft.",
+      "Nächster Ablauf": "Next expiry",
+      "Laufen bald ab": "Expiring soon",
+      "Warnung bis Tage": "Warning down to days",
+      "Kritisch bis Tage": "Critical down to days",
+      "Abgelaufene vergessen nach": "Forget expired ones after",
+      "Kein App-Schlüssel, der abläuft": "No app key that expires",
+      "Als Nächstes läuft der Schlüssel von {0} ab, in {1} Tagen": "The key of {0} expires next, in {1} days",
+      "{0}: App-Schlüssel abgelaufen": "{0}: app key expired",
+      "{0}: App-Schlüssel läuft heute ab": "{0}: app key expires today",
+      "{0}: App-Schlüssel läuft morgen ab": "{0}: app key expires tomorrow",
+      "{0}: App-Schlüssel läuft in {1} Tagen ab": "{0}: app key expires in {1} days"
+    }
+  }
+}

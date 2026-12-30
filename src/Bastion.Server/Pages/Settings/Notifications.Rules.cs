@@ -154,7 +154,7 @@ public sealed partial class NotificationsModel
         query = open ? query.Where(d => d.State == NotifyDeliveryEntity.Waiting || d.State == NotifyDeliveryEntity.Held || d.State == NotifyDeliveryEntity.Failed) : query.Where(d => d.CreatedUtc > from);
         var rows = await query.OrderByDescending(d => d.Id).Take(MostRows).Select(d => new
         {
-            d.Id, d.BatchId, d.Rule, d.Event, d.Kind, d.Level, d.Channel, d.Recipient, d.Via, d.Device, d.DeviceId, d.Network, d.Site, d.Customer, d.CustomerId, d.Title, d.State, d.CreatedUtc, d.SentUtc, d.DueUtc, d.Attempts, d.Error, d.Subject, d.Reference,
+            d.Id, d.BatchId, d.Rule, d.Event, d.Kind, d.Level, d.Channel, d.Recipient, d.Via, d.Device, d.DeviceId, d.Network, d.Cloud, d.Site, d.Customer, d.CustomerId, d.Title, d.State, d.CreatedUtc, d.SentUtc, d.DueUtc, d.Attempts, d.Error, d.Subject, d.Reference,
         }).ToListAsync(ct);
         // Was zusammen rausging, steht auch zusammen da.
         return new JsonResult(new
@@ -162,7 +162,7 @@ public sealed partial class NotificationsModel
             ok = true, more = rows.Count == MostRows, rows = rows.GroupBy(d => d.BatchId?.ToString() ?? $"#{d.Id}").Select(g => (List: g.ToList(), First: g.First())).OrderByDescending(x => x.First.SentUtc ?? x.First.CreatedUtc).Select(x => new
             {
                 x.First.Id, ids = x.List.Select(d => d.Id), count = x.List.Count, at = Ms(x.First.SentUtc ?? x.First.CreatedUtc), rules = x.List.Select(d => d.Rule).Distinct().Select(Say), kind = x.List.Count > 1 ? "many" : x.First.Kind, level = x.List.Max(d => d.Level),
-                title = Texts.Say(x.List.Count > 1 ? $"{x.List.Count} Meldungen in einer Nachricht" : x.First.Title), device = Say(x.List.Count == 1 ? x.First.Device : ""), link = x.List.Count == 1 && x.First.DeviceId is { } device ? $"{(x.First.Network ? "/network-devices" : "/devices")}/{device}" : null,
+                title = Texts.Say(x.List.Count > 1 ? $"{x.List.Count} Meldungen in einer Nachricht" : x.First.Title), device = Say(x.List.Count == 1 ? x.First.Device : ""), link = x.List.Count == 1 && x.First.DeviceId is { } device ? $"{(x.First.Cloud ? "/m365" : x.First.Network ? "/network-devices" : "/devices")}/{device}" : null,
                 site = Say(x.List.Count == 1 ? x.First.Site : ""), customers = x.List.Select(d => d.Customer).Where(c => c.Length > 0).Distinct().Select(Say), x.First.Channel, to = Say(NotifyChannels.Shown(x.First.Channel, x.First.Recipient)), x.First.Via, x.First.State, due = Ms(x.First.DueUtc), x.First.Attempts, x.First.Error, reply = x.First.Kind == NotifyDeliveryEntity.End && x.First.Reference != null && x.First.Channel != NotifyChannels.Webhook,
                 text = x.First.Subject != null,
             }),

@@ -8,7 +8,7 @@ namespace Bastion.Server.Api;
 /// </summary>
 public static partial class Operations
 {
-    private static readonly Lazy<IReadOnlyList<Operation>> Built = new(() => [.. ForDevices(), .. ForDeviceTools(), .. ForServerServices(), .. ForDeviceChecks(), .. ForDirectory(), .. ForNetworkDevices(), .. ForCustomers(), .. ForMonitoring(), .. ForPatching(), .. ForPackages(), .. ForOwnPackages(), .. ForPackageStorage(), .. ForJobs(), .. ForBaselines(), .. ForCredentials(), .. ForLibrary(), .. ForCommunity(), .. ForWorkflows(), .. ForCommands(), .. ForInventory(), .. ForSecurity(), .. ForDefender(), .. ForSoftware(), .. ForMessages(), .. ForUsers(), .. ForSettings(), .. ForAgents(), .. ForServer()]);
+    private static readonly Lazy<IReadOnlyList<Operation>> Built = new(() => [.. ForDevices(), .. ForDeviceTools(), .. ForServerServices(), .. ForDeviceChecks(), .. ForDirectory(), .. ForNetworkDevices(), .. ForCustomers(), .. ForMicrosoft365(), .. ForMonitoring(), .. ForPatching(), .. ForPackages(), .. ForOwnPackages(), .. ForPackageStorage(), .. ForJobs(), .. ForBaselines(), .. ForCredentials(), .. ForLibrary(), .. ForCommunity(), .. ForWorkflows(), .. ForCommands(), .. ForInventory(), .. ForSecurity(), .. ForDefender(), .. ForSoftware(), .. ForMessages(), .. ForUsers(), .. ForSettings(), .. ForAgents(), .. ForServer()]);
     public static IReadOnlyList<Operation> All => Built.Value;
     /// <summary>Was unter /api/v1 erreichbar ist.</summary>
     public static IEnumerable<Operation> Rest => All.Where(o => !o.Mcp);

@@ -54,7 +54,7 @@ public sealed partial class AlarmsModel(BastionDbContext db, UserAccess userAcce
         DataJson = Texts.Json(new
         {
             prefs,
-            sensors = CheckViews.Sensors(checks, null), canEdit = access.HasAny(Permissions.ChecksEditAlarms), customers = customers.Select(c => new { id = c.Id, name = c.Name }),
+            sensors = CheckViews.Sensors(checks, null, null), canEdit = access.HasAny(Permissions.ChecksEditAlarms), customers = customers.Select(c => new { id = c.Id, name = c.Name }),
             kinds = AlarmBoard.Kinds.Select(k => new { id = k, label = AlarmBoard.KindTitle(k) }),
             views = Views(saved?.AlarmViewsJson),
         });
@@ -66,7 +66,7 @@ public sealed partial class AlarmsModel(BastionDbContext db, UserAccess userAcce
     private async Task<List<AlarmRow>?> RowsAsync(CancellationToken ct)
     {
         var access = await userAccess.GetAsync(ct);
-        return access.HasAny(Permissions.ChecksViewAlarms) ? await board.RowsAsync(db, UserAccess.FilterDevices(db.Agents, access, Permissions.ChecksViewAlarms), NetworkDeviceService.Filter(db.NetworkDevices, access, Permissions.ChecksViewAlarms), customer => access.Has(Permissions.ChecksEditAlarms, customer), ct) : null;
+        return access.HasAny(Permissions.ChecksViewAlarms) ? await board.RowsAsync(db, UserAccess.FilterDevices(db.Agents, access, Permissions.ChecksViewAlarms), NetworkDeviceService.Filter(db.NetworkDevices, access, Permissions.ChecksViewAlarms), customer => access.Has(Permissions.ChecksEditAlarms, customer), ct, Bastion.Server.Microsoft365.M365Tenants.Filter(db.M365Tenants, access, Permissions.ChecksViewAlarms)) : null;
     }
 
     // ---------- Filter ----------
@@ -84,7 +84,7 @@ public sealed partial class AlarmsModel(BastionDbContext db, UserAccess userAcce
         "device" => [(r.Agent.ToString(), r.Device)],
         "check" => [(r.Name, r.Name)],
         "status" => [(r.Status, Texts.Say(CheckViews.StatusText(r.Status)))],
-        "online" => r.Net ? [(r.Online ? "net" : "net-off", Texts.Say(r.Online ? "Wird geprüft" : "Nicht geprüft"))] : [(r.Online ? "1" : "0", r.Online ? "Online" : "Offline")],
+        "online" => r.Cloud ? [("cloud", "Microsoft 365")] : r.Net ? [(r.Online ? "net" : "net-off", Texts.Say(r.Online ? "Wird geprüft" : "Nicht geprüft"))] : [(r.Online ? "1" : "0", r.Online ? "Online" : "Offline")],
         "state" => [(r.Situation, r.Situation switch { "open" => Texts.Say("Offen"), "ack" => Texts.Say("Bestätigt"), "snoozed" => Texts.Say("Zurückgestellt"), _ => Texts.Say("Kein Alarm") })],
         "reason" => r.Reason is { } why ? [(why, Texts.Say(why))] : [],
         "message" => [(r.Message, r.Message.Length == 0 ? Texts.Say("(leer)") : Texts.Say(r.Message))],
@@ -186,7 +186,7 @@ public sealed partial class AlarmsModel(BastionDbContext db, UserAccess userAcce
                     .ToDictionary(g => g.Key, g => g.GroupBy(x => x.r.Sensor).ToDictionary(s => s.Key, s => { var worst = s.MinBy(x => (Rank(x.r.Severity), x.r.State is not null)).r; return new { severity = worst.Severity, handled = worst.State is not null, count = s.Count(x => x.r.Severity == worst.Severity) }; })),
                 ok = true, counts, states, any = all.Count > 0, page, size, total = devices.Count, sort, desc,
                 sensors = rows.Select(r => (r.Sensor, r.SensorTitle)).Distinct().OrderBy(x => x.SensorTitle, text).Select(x => new { id = x.Sensor, title = x.SensorTitle }),
-                rows = part.Select(d => new DeviceLine(d.Row.Agent, d.Row.Device, d.Row.Customer, d.Row.CustomerId, d.Row.Site, d.Row.SiteId, d.Row.Kind, d.Row.KindTitle, d.Row.Online, d.Row.Net, d.Row.Edit, d.Counts,
+                rows = part.Select(d => new DeviceLine(d.Row.Agent, d.Row.Device, d.Row.Customer, d.Row.CustomerId, d.Row.Site, d.Row.SiteId, d.Row.Kind, d.Row.KindTitle, d.Row.Online, d.Row.Net, d.Row.Cloud, d.Row.Edit, d.Counts,
                     view == "table" ? d.Checks.Select(c => new { id = c.Id, name = c.Name, sensor = c.Sensor, severity = c.Severity, reason = c.Reason, handled = c.Handled }) : null,
                     inCustomer[d.Row.CustomerId ?? Guid.Empty], inSite[(d.Row.CustomerId, d.Row.SiteId)], inKind[(d.Row.CustomerId, d.Row.SiteId, d.Row.Kind)])),
             });
@@ -196,7 +196,7 @@ public sealed partial class AlarmsModel(BastionDbContext db, UserAccess userAcce
     /// <summary>Kunde, Standort und Geräteart, unter denen das Gerät in der Tabelle steht. Dieselben Schlüssel wie in alarms.js.</summary>
     private static string[] Groups(AlarmRow r) => [$"c{r.CustomerId}", $"s{r.CustomerId}/{r.SiteId}", $"k{r.CustomerId}/{r.SiteId}/{r.Kind}"];
 
-    private sealed record DeviceLine(Guid Agent, [property: AsIs] string Device, string? Customer, Guid? CustomerId, string? Site, Guid? SiteId, string Kind, string KindTitle, bool Online, bool Net, bool Edit, Dictionary<string, int> Counts, object? Checks, int InCustomer, int InSite, int InKind);
+    private sealed record DeviceLine(Guid Agent, [property: AsIs] string Device, string? Customer, Guid? CustomerId, string? Site, Guid? SiteId, string Kind, string KindTitle, bool Online, bool Net, bool Cloud, bool Edit, Dictionary<string, int> Counts, object? Checks, int InCustomer, int InSite, int InKind);
 
     private static (int Page, IEnumerable<T> Part) Part<T>(IEnumerable<T> list, int total, int page, int size)
     {
@@ -229,7 +229,7 @@ public sealed partial class AlarmsModel(BastionDbContext db, UserAccess userAcce
         var wanted = (items ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Take(MaxItems + 1).Select(i => i.Split(':')).Where(i => i.Length == 2).Select(i => (Guid.TryParse(i[0], out var c) ? c : default, Guid.TryParse(i[1], out var a) ? a : default)).ToHashSet();
         if (wanted.Count is 0 or > MaxItems) return (null, BadRequest());
         var agents = wanted.Select(w => w.Item2).Distinct().ToList();
-        var rows = (await board.RowsAsync(db, UserAccess.FilterDevices(db.Agents, access, Permissions.ChecksEditAlarms).Where(a => agents.Contains(a.Id)), NetworkDeviceService.Filter(db.NetworkDevices, access, Permissions.ChecksEditAlarms).Where(d => agents.Contains(d.Id)), _ => true, ct)).Where(r => wanted.Contains((r.Id, r.Agent))).ToList();
+        var rows = (await board.RowsAsync(db, UserAccess.FilterDevices(db.Agents, access, Permissions.ChecksEditAlarms).Where(a => agents.Contains(a.Id)), NetworkDeviceService.Filter(db.NetworkDevices, access, Permissions.ChecksEditAlarms).Where(d => agents.Contains(d.Id)), _ => true, ct, Bastion.Server.Microsoft365.M365Tenants.Filter(db.M365Tenants, access, Permissions.ChecksEditAlarms).Where(t => agents.Contains(t.Id)))).Where(r => wanted.Contains((r.Id, r.Agent))).ToList();
         return rows.Count == 0 ? (null, Answer(false, "Diesen Check gibt es nicht mehr.")) : (rows, null);
     }
 
@@ -254,8 +254,9 @@ public sealed partial class AlarmsModel(BastionDbContext db, UserAccess userAcce
         var ids = rows.Select(r => r.Agent).Distinct().ToList();
         var agents = await db.Agents.AsNoTracking().Include(a => a.Site).Where(a => ids.Contains(a.Id)).ToDictionaryAsync(a => a.Id, ct);
         var networks = await db.NetworkDevices.AsNoTracking().Where(d => ids.Contains(d.Id)).ToDictionaryAsync(d => d.Id, ct);
+        var clouds = await db.M365Tenants.AsNoTracking().Where(t => ids.Contains(t.Id)).ToDictionaryAsync(t => t.Id, ct);
         foreach (var group in rows.GroupBy(r => r.Agent))
-            if ((agents.TryGetValue(group.Key, out var agent) ? agent : networks.TryGetValue(group.Key, out var network) ? network : (AuditTarget?)null) is { } target) await audit.WriteAsync(action, target, string.Join(", ", group.Select(r => r.Name)) + details, ct);
+            if ((agents.TryGetValue(group.Key, out var agent) ? agent : networks.TryGetValue(group.Key, out var network) ? network : clouds.TryGetValue(group.Key, out var cloud) ? cloud : (AuditTarget?)null) is { } target) await audit.WriteAsync(action, target, string.Join(", ", group.Select(r => r.Name)) + details, ct);
     }
 
     private static string? Note(string? note) => Bastion.Server.Customers.Validation.Clean(note, 500) is { Length: > 0 } text ? text : null;

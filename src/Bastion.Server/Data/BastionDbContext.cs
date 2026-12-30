@@ -147,6 +147,8 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
     public DbSet<QueuedActionEntity> QueuedActions => Set<QueuedActionEntity>();
     public DbSet<PackageTakeoverEntity> PackageTakeovers => Set<PackageTakeoverEntity>();
     public DbSet<PackageMappingEntity> PackageMappings => Set<PackageMappingEntity>();
+    public DbSet<M365TenantEntity> M365Tenants => Set<M365TenantEntity>();
+    public DbSet<M365AreaEntity> M365Areas => Set<M365AreaEntity>();
     public DbSet<AgentSnapshotEntity> AgentSnapshots => Set<AgentSnapshotEntity>();
     public DbSet<PermissionGrantEntity> PermissionGrants => Set<PermissionGrantEntity>();
     public DbSet<PasskeyEntity> Passkeys => Set<PasskeyEntity>();
@@ -632,6 +634,32 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.Description).HasMaxLength(1000);
             e.HasIndex(x => x.Name).IsUnique();
         });
+        modelBuilder.Entity<M365TenantEntity>(e =>
+        {
+            e.ToTable("m365_tenants");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.CustomerId);
+            e.HasIndex(x => x.Directory).IsUnique();
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.Directory).HasMaxLength(64);
+            e.Property(x => x.Organization).HasMaxLength(255);
+            e.Property(x => x.Domain).HasMaxLength(255);
+            e.Property(x => x.App).HasMaxLength(64);
+            e.Property(x => x.Service).HasMaxLength(64);
+            e.Property(x => x.CreatedBy).HasMaxLength(64);
+            e.Property(x => x.ConnectedAs).HasMaxLength(255);
+            e.Property(x => x.Error).HasMaxLength(1000);
+            e.HasOne(x => x.Customer).WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<M365AreaEntity>(e =>
+        {
+            e.ToTable("m365_areas");
+            e.HasKey(x => new { x.TenantId, x.Kind });
+            e.Property(x => x.Kind).HasMaxLength(32);
+            e.Property(x => x.DataJson).HasColumnType("jsonb").IsRequired();
+            e.Property(x => x.Problem).HasMaxLength(1000);
+            e.HasOne<M365TenantEntity>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Cascade);
+        });
         modelBuilder.Entity<AgentSnapshotEntity>(e =>
         {
             e.ToTable("agent_snapshots");
@@ -1105,7 +1133,7 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
         });
         modelBuilder.Entity<CheckEntity>(e =>
         {
-            e.ToTable("checks", t => t.HasCheckConstraint("ck_checks_owner", "num_nonnulls(agent_id, network_device_id, package_id) = 1"));
+            e.ToTable("checks", t => t.HasCheckConstraint("ck_checks_owner", "num_nonnulls(agent_id, network_device_id, m365_tenant_id, package_id) = 1"));
             e.HasKey(x => x.Id);
             e.HasIndex(x => x.AgentId);
             e.HasIndex(x => x.PackageId);
@@ -1126,6 +1154,9 @@ public sealed class BastionDbContext(DbContextOptions<BastionDbContext> options)
             e.Property(x => x.UpdatedBy).HasMaxLength(64);
             e.HasOne<AgentEntity>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<NetworkDeviceEntity>().WithMany().HasForeignKey(x => x.NetworkDeviceId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => x.M365TenantId);
+            e.Property(x => x.M365TenantId).HasColumnName("m365_tenant_id");
+            e.HasOne<M365TenantEntity>().WithMany().HasForeignKey(x => x.M365TenantId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<CheckPackageEntity>().WithMany().HasForeignKey(x => x.PackageId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<CheckOverrideEntity>(e =>

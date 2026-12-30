@@ -63,6 +63,7 @@ public sealed partial class DetailsModel
         "contacts" => May(Permissions.CustomersViewContacts),
         "assignments" => CanAssignments,
         "credentials" => May(Permissions.CredentialsView),
+        "m365" => May(Permissions.M365View),
         "vulnerabilities" => CanVulnerabilities,
         "updates" => CanSeeSoftwareUpdates || CanSeeWindowsUpdates,
         _ => true,
@@ -71,6 +72,7 @@ public sealed partial class DetailsModel
     private async Task LoadExtrasAsync(Guid customer, IReadOnlyList<AgentEntity> agents, IReadOnlyDictionary<Guid, string> siteNames, EffectiveAccess access, CancellationToken ct)
     {
         ContactCount = await db.CustomerContacts.CountAsync(c => c.CustomerId == customer, ct);
+        if (May(Permissions.M365View)) M365Count = await db.M365Tenants.CountAsync(t => t.CustomerId == customer, ct);
         LinkCount = await db.CustomerLinks.CountAsync(l => l.CustomerId == customer, ct);
         if (CanAssignments) AssignmentCount = (await HttpContext.RequestServices.GetRequiredService<Bastion.Server.Assignments.AssignmentReview>().ForCustomerAsync(customer, [.. siteNames.Keys], null, ct)).Count;
         switch (Tab)

@@ -3,7 +3,7 @@ using Bastion.Server.Assignments;
 
 namespace Bastion.Server.Data;
 
-/// <summary>Ein Check (ab 0.76.0): von Hand an einem Gerät angelegt oder Teil eines Check-Pakets. Genau eins von <see cref="AgentId"/>, <see cref="NetworkDeviceId"/> und <see cref="PackageId"/> ist gesetzt.</summary>
+/// <summary>Ein Check (ab 0.76.0): von Hand an einem Gerät angelegt oder Teil eines Check-Pakets. Genau eins von <see cref="AgentId"/>, <see cref="NetworkDeviceId"/>, <see cref="M365TenantId"/> und <see cref="PackageId"/> ist gesetzt.</summary>
 public sealed class CheckEntity
 {
     public Guid Id { get; set; }
@@ -13,6 +13,8 @@ public sealed class CheckEntity
     public Guid? AgentId { get; set; }
     /// <summary>Gehört zu einem Netzwerkgerät. Gemessen wird von dessen überwachendem Gerät, dort taucht der Check aber nirgends auf.</summary>
     public Guid? NetworkDeviceId { get; set; }
+    /// <summary>Gehört zu einem verbundenen Microsoft 365 (ab 0.115.0). Gemessen wird am Server, aus dem zuletzt gelesenen Stand.</summary>
+    public Guid? M365TenantId { get; set; }
     /// <summary>Kommt vom Haken „Ping“ am Netzwerkgerät und geht mit ihm.</summary>
     public bool Auto { get; set; }
     public Guid? PackageId { get; set; }
@@ -113,7 +115,7 @@ public sealed class CheckStateEntity
     public const short Pending = -1;
 
     public Guid CheckId { get; set; }
-    /// <summary>Gerät oder Netzwerkgerät, zu dem der Check gehört, nicht das messende.</summary>
+    /// <summary>Gerät, Netzwerkgerät oder Microsoft 365, zu dem der Check gehört, nicht das messende Gerät.</summary>
     public Guid DeviceId { get; set; }
     /// <summary>Gemeldeter Status, siehe <see cref="CheckEntity.Confirm"/>.</summary>
     public short Status { get; set; }

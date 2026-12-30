@@ -16,18 +16,19 @@ public sealed partial class AlarmsModel
     public const string JobKind = "job";
 
     /// <summary>Gerät oder Netzwerkgerät, an dem der Alarm hängt.</summary>
-    private sealed record Place(Guid Id, string Name, bool Network, Guid? CustomerId, Guid? SiteId);
+    private sealed record Place(Guid Id, string Name, bool Network, Guid? CustomerId, Guid? SiteId, bool Cloud = false);
 
     private async Task<(Place Place, SolutionTarget Target)?> TargetAsync(EffectiveAccess access, string? kind, Guid check, Guid device, CancellationToken ct)
     {
         var right = kind == JobKind ? Permissions.JobsView : Permissions.ChecksViewAlarms;
-        var place = await UserAccess.FilterDevices(UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView), access, right).Where(a => a.Id == device).Select(a => new Place(a.Id, a.Hostname, false, a.Site == null ? null : a.Site.CustomerId, a.SiteId)).FirstOrDefaultAsync(ct);
+        var place = await UserAccess.FilterDevices(UserAccess.FilterDevices(db.Agents.AsNoTracking(), access, Permissions.DevicesView), access, right).Where(a => a.Id == device).Select(a => new Place(a.Id, a.Hostname, false, a.Site == null ? null : a.Site.CustomerId, a.SiteId, false)).FirstOrDefaultAsync(ct);
         if (kind == JobKind)
         {
             if (place is null || await db.Jobs.AsNoTracking().Where(j => j.Id == check && db.JobRuns.Any(r => r.JobId == j.Id && r.AgentId == device)).Select(j => j.Name).FirstOrDefaultAsync(ct) is not { } job) return null;
             return (place, new(null, check, AlarmSolutions.Job, job, device));
         }
-        place ??= await NetworkDeviceService.Filter(db.NetworkDevices.AsNoTracking(), access, right).Where(d => d.Id == device).Select(d => new Place(d.Id, d.Name, true, d.CustomerId, d.SiteId)).FirstOrDefaultAsync(ct);
+        place ??= await NetworkDeviceService.Filter(db.NetworkDevices.AsNoTracking(), access, right).Where(d => d.Id == device).Select(d => new Place(d.Id, d.Name, true, d.CustomerId, d.SiteId, false)).FirstOrDefaultAsync(ct);
+        place ??= await Bastion.Server.Microsoft365.M365Tenants.Filter(db.M365Tenants.AsNoTracking(), access, right).Where(t => t.Id == device).Select(t => new Place(t.Id, t.Name, false, t.CustomerId, null, true)).FirstOrDefaultAsync(ct);
         if (place is null) return null;
         if (check == AlarmBoard.Contact) return (place, new(null, null, AlarmBoard.ContactSensor, "Letzter Kontakt", device));
         return await db.Checks.AsNoTracking().Where(c => c.Id == check).Select(c => new { c.Sensor, c.Name }).FirstOrDefaultAsync(ct) is { } found ? (place, new(check, null, found.Sensor, found.Name, device)) : null;
@@ -124,6 +125,6 @@ public sealed partial class AlarmsModel
         return Answer(true, "Lösung gelöscht.");
     }
 
-    private AuditTarget Target(AlarmSolutionEntity s) => db.NetworkDevices.Any(d => d.Id == s.DeviceId) ? new AuditTarget("network", s.Device) { Id = s.DeviceId, CustomerId = s.CustomerId } : AuditTarget.Device(s.DeviceId, s.Device);
+    private AuditTarget Target(AlarmSolutionEntity s) => db.NetworkDevices.Any(d => d.Id == s.DeviceId) ? new AuditTarget("network", s.Device) { Id = s.DeviceId, CustomerId = s.CustomerId } : db.M365Tenants.Any(t => t.Id == s.DeviceId) ? new AuditTarget("m365", s.Device) { Id = s.DeviceId, CustomerId = s.CustomerId } : AuditTarget.Device(s.DeviceId, s.Device);
     private static string Short(string text) => text.Length <= 200 ? text : text[..199] + "…";
 }

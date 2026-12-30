@@ -4,4 +4,5 @@ namespace Bastion.Server.Checks;
 /// <param name="Base">Adresse der Seite mit den Handlern „Checks“, „CheckSave“ und so weiter.</param>
 /// <param name="Json">Alles, was sich auf der Seite nicht ändert.</param>
 /// <param name="Network">Gemessen wird von einem anderen Gerät aus, Pakete gibt es dort nicht.</param>
-public sealed record ChecksPanel(string Base, string Json, bool CanEdit, bool Network);
+/// <param name="Cloud">Microsoft 365 eines Kunden (ab 0.115.0).</param>
+public sealed record ChecksPanel(string Base, string Json, bool CanEdit, bool Network, bool Cloud = false);

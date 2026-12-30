@@ -1,0 +1,97 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "m365-storage",
+  "name": "OneDrive und SharePoint fast voll",
+  "version": "1.0.0",
+  "minServer": "0.115.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Microsoft 365",
+  "description": "Wie voll die OneDrives und die Seiten in SharePoint sind.",
+  "icon": "M4 6c0-2 16-2 16 0v12c0 2-16 2-16 0zM4 6c0 2 16 2 16 0M4 12c0 2 16 2 16 0",
+  "tags": [],
+  "intervalSeconds": 3600,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": false,
+  "fields": [],
+  "values": [
+    {
+      "key": "percent",
+      "label": "Am vollsten",
+      "unit": "%",
+      "decimals": 0
+    },
+    {
+      "key": "count",
+      "label": "Über der Grenze",
+      "decimals": 0
+    }
+  ],
+  "limits": [
+    {
+      "key": "percentWarning",
+      "label": "Warnung ab Belegung",
+      "value": "percent",
+      "level": "warning",
+      "default": 90,
+      "min": 1,
+      "max": 200
+    },
+    {
+      "key": "percentError",
+      "label": "Kritisch ab Belegung",
+      "value": "percent",
+      "level": "error",
+      "default": 98,
+      "min": 1,
+      "max": 200
+    }
+  ],
+  "view": {
+    "title": "Belegung",
+    "main": "percent",
+    "lines": [
+      {
+        "value": "percent",
+        "label": "Am vollsten"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Am vollsten",
+        "value": "percent",
+        "of": "last"
+      },
+      {
+        "label": "Über der Grenze",
+        "value": "count",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Microsoft 365": "Microsoft 365",
+      "Anzahl": "Count",
+      "Tage": "days",
+      "Neu": "New",
+      "{0} und {1} weitere": "{0} and {1} more",
+      "Microsoft hat das Recht {0} noch nicht freigeschaltet. Direkt nach dem Verbinden dauert das ein paar Minuten, sonst verbinde neu.": "Microsoft has not enabled the permission {0} yet. Right after connecting this takes a few minutes, otherwise connect again.",
+      "Dieser Bereich ist noch nicht gelesen.": "This area has not been read yet.",
+      "Dieser Sensor gehört zu einem Microsoft 365 und nicht zu einem Gerät.": "This sensor belongs to a Microsoft 365 and not to a device.",
+      "OneDrive und SharePoint fast voll": "OneDrive and SharePoint almost full",
+      "Wie voll die OneDrives und die Seiten in SharePoint sind.": "How full the OneDrives and the SharePoint sites are.",
+      "Am vollsten": "Fullest",
+      "Über der Grenze": "Above the limit",
+      "Warnung ab Belegung": "Warning from usage",
+      "Kritisch ab Belegung": "Critical from usage",
+      "Belegung": "Usage",
+      "Microsoft nennt keinen belegten Speicher.": "Microsoft does not report any used storage.",
+      "Am vollsten: {0} mit {1} %": "Fullest: {0} at {1} %",
+      "{0}: zu {1} % voll": "{0}: {1} % full"
+    }
+  }
+}

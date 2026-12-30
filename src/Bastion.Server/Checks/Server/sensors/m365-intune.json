@@ -1,0 +1,64 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "m365-intune",
+  "name": "Richtlinien von Intune",
+  "version": "1.0.0",
+  "minServer": "0.115.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Microsoft 365",
+  "description": "Geräte, die die Richtlinien aus Intune nicht einhalten.",
+  "icon": "M4 4h16v11H4zM8 20h8M9 9l2 2 4-4",
+  "tags": [],
+  "intervalSeconds": 3600,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": false,
+  "fields": [],
+  "values": [
+    {
+      "key": "count",
+      "label": "Geräte",
+      "decimals": 0
+    }
+  ],
+  "limits": [],
+  "view": {
+    "title": "Geräte mit Verstoß",
+    "main": "count",
+    "lines": [
+      {
+        "value": "count",
+        "label": "Geräte"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Geräte",
+        "value": "count",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Microsoft 365": "Microsoft 365",
+      "Anzahl": "Count",
+      "Tage": "days",
+      "Neu": "New",
+      "{0} und {1} weitere": "{0} and {1} more",
+      "Microsoft hat das Recht {0} noch nicht freigeschaltet. Direkt nach dem Verbinden dauert das ein paar Minuten, sonst verbinde neu.": "Microsoft has not enabled the permission {0} yet. Right after connecting this takes a few minutes, otherwise connect again.",
+      "Dieser Bereich ist noch nicht gelesen.": "This area has not been read yet.",
+      "Dieser Sensor gehört zu einem Microsoft 365 und nicht zu einem Gerät.": "This sensor belongs to a Microsoft 365 and not to a device.",
+      "Richtlinien von Intune": "Intune policies",
+      "Geräte, die die Richtlinien aus Intune nicht einhalten.": "Devices that do not comply with the policies from Intune.",
+      "Geräte": "Devices",
+      "Geräte mit Verstoß": "Non-compliant devices",
+      "Hier gibt es keine Geräte aus Intune.": "There are no devices from Intune here.",
+      "Alle Geräte halten die Richtlinien von Intune ein": "All devices comply with the Intune policies",
+      "{0} hält die Richtlinien nicht ein": "{0} does not comply with the policies"
+    }
+  }
+}

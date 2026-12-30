@@ -10,8 +10,9 @@ public static partial class Operations
 
     private static Operation OnNetwork(string method, string path, string id, string summary, string handler, string tag = TagNetwork) => Page(method, "/network-devices/{id}" + path, id, tag, summary, NetDevice, handler);
 
-    /// <summary>Checks gibt es an Geräten und an Netzwerkgeräten, mit denselben Knöpfen.</summary>
-    private static IEnumerable<Operation> ChecksOf(string place, string page, string prefix, string what)
+    /// <summary>Checks gibt es an Geräten, an Netzwerkgeräten und an einem Microsoft 365, mit denselben Knöpfen.</summary>
+    /// <param name="packages">Checks können dort auch aus einem Paket kommen.</param>
+    private static IEnumerable<Operation> ChecksOf(string place, string page, string prefix, string what, bool packages = true)
     {
         Operation At(string method, string path, string id, string summary, string handler) => Page(method, $"/{place}/{{id}}/checks{path}", prefix + id, TagChecks, summary, page, handler);
         return
@@ -27,12 +28,15 @@ public static partial class Operations
             At("POST", "/restore", "restore_checks", "Gelöschte Checks zurückholen", "CheckRestore").Needs(P.ChecksEditDelete).Require("ids"),
             At("DELETE", "/trash", "purge_checks", "Gelöschte Checks endgültig entfernen", "CheckPurge").Needs(P.ChecksEditDelete).Require("ids").Risky(),
             At("GET", "/{check}/results", "check_results", "Messwerte und Zustände eines Checks im Verlauf", "CheckResults").Needs(P.ChecksView).Optional("hours").About("from", "Anfang des Zeitraums statt „hours“.").About("to", "Ende des Zeitraums.").About("at", "Ein einzelnes Ergebnis mit allen Einzelheiten."),
-            At("POST", "/{check}/detach", "detach_check", $"Check aus einem Paket an diesem {what} selbst einstellen", "CheckDetach").Needs(P.ChecksEditChange),
-            At("POST", "/{check}/attach", "attach_check", "Check wieder an sein Paket hängen", "CheckAttach").Needs(P.ChecksEditChange),
-            At("GET", "/{check}/attach", "check_attach_preview", "Was sich ändert, wenn der Check wieder an sein Paket kommt", "CheckAttach").Needs(P.ChecksEditChange),
-            At("GET", "/{check}/in-package", "get_package_check", "Check so, wie er im Paket steht", "CheckInPackage").Needs(P.ChecksEditPackages),
-            At("PUT", "/{check}/in-package", "update_package_check", "Check im Paket ändern, das gilt für alle Geräte mit dem Paket", "CheckInPackage").Needs(P.ChecksEditPackages).Into<Guid>("check", "id").Hide("detach", "sensor").CurrentJson("CheckInPackage", (answer, _) => answer["edit"]).Hint(CheckHint).Risky(),
-            At("POST", "/{check}/certificate", "confirm_check_certificate", "Neues Zertifikat einer Serverkarte bestätigen", "CheckCertificate").Needs(P.ChecksEditChange),
+            .. packages ? new[]
+            {
+                At("POST", "/{check}/detach", "detach_check", $"Check aus einem Paket an diesem {what} selbst einstellen", "CheckDetach").Needs(P.ChecksEditChange),
+                At("POST", "/{check}/attach", "attach_check", "Check wieder an sein Paket hängen", "CheckAttach").Needs(P.ChecksEditChange),
+                At("GET", "/{check}/attach", "check_attach_preview", "Was sich ändert, wenn der Check wieder an sein Paket kommt", "CheckAttach").Needs(P.ChecksEditChange),
+                At("GET", "/{check}/in-package", "get_package_check", "Check so, wie er im Paket steht", "CheckInPackage").Needs(P.ChecksEditPackages),
+                At("PUT", "/{check}/in-package", "update_package_check", "Check im Paket ändern, das gilt für alle Geräte mit dem Paket", "CheckInPackage").Needs(P.ChecksEditPackages).Into<Guid>("check", "id").Hide("detach", "sensor").CurrentJson("CheckInPackage", (answer, _) => answer["edit"]).Hint(CheckHint).Risky(),
+                At("POST", "/{check}/certificate", "confirm_check_certificate", "Neues Zertifikat einer Serverkarte bestätigen", "CheckCertificate").Needs(P.ChecksEditChange),
+            } : [],
         ];
     }
 

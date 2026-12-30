@@ -1,0 +1,89 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "m365-connection",
+  "name": "Verbindung zu Microsoft 365",
+  "version": "1.0.0",
+  "minServer": "0.115.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Microsoft 365",
+  "description": "Kann Bastion noch lesen, und wie lange gilt die Anmeldung von Bastion noch?",
+  "icon": "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
+  "tags": [],
+  "intervalSeconds": 3600,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": false,
+  "fields": [],
+  "values": [
+    {
+      "key": "days",
+      "label": "Gültig noch",
+      "unit": "Tage",
+      "decimals": 0
+    }
+  ],
+  "limits": [
+    {
+      "key": "daysWarning",
+      "label": "Warnung bis Tage",
+      "value": "days",
+      "level": "warning",
+      "default": 30,
+      "below": true,
+      "min": 0,
+      "max": 730
+    },
+    {
+      "key": "daysError",
+      "label": "Kritisch bis Tage",
+      "value": "days",
+      "level": "error",
+      "default": 7,
+      "below": true,
+      "min": 0,
+      "max": 730
+    }
+  ],
+  "view": {
+    "title": "Gültigkeit der Anmeldung",
+    "main": "days",
+    "lines": [
+      {
+        "value": "days",
+        "label": "Gültig noch"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Gültig noch",
+        "value": "days",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Microsoft 365": "Microsoft 365",
+      "Anzahl": "Count",
+      "Tage": "days",
+      "Neu": "New",
+      "{0} und {1} weitere": "{0} and {1} more",
+      "Dieser Bereich ist noch nicht gelesen.": "This area has not been read yet.",
+      "Dieser Sensor gehört zu einem Microsoft 365 und nicht zu einem Gerät.": "This sensor belongs to a Microsoft 365 and not to a device.",
+      "Verbindung zu Microsoft 365": "Connection to Microsoft 365",
+      "Kann Bastion noch lesen, und wie lange gilt die Anmeldung von Bastion noch?": "Can Bastion still read, and how long is Bastion's sign-in still valid?",
+      "Gültig noch": "Still valid",
+      "Warnung bis Tage": "Warning down to days",
+      "Kritisch bis Tage": "Critical down to days",
+      "Gültigkeit der Anmeldung": "Validity of the sign-in",
+      "Verbunden": "Connected",
+      "Dieses Microsoft 365 ist noch nicht gelesen.": "This Microsoft 365 has not been read yet.",
+      "Die Anmeldung von Bastion ist abgelaufen. Verbinde neu.": "Bastion's sign-in has expired. Connect again.",
+      "Die Anmeldung von Bastion gilt noch 1 Tag": "Bastion's sign-in is valid for 1 more day",
+      "Die Anmeldung von Bastion gilt noch {0} Tage": "Bastion's sign-in is valid for {0} more days"
+    }
+  }
+}

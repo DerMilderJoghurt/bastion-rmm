@@ -216,6 +216,8 @@ public static class Permissions
     public const string CustomersViewSites = "customers.view.sites", CustomersEditSitecreate = "customers.edit.sitecreate", CustomersEditSites = "customers.edit.sites",
         CustomersEditSitemove = "customers.edit.sitemove", CustomersDeleteSite = "customers.delete.site";
     public const string CustomersSetupArm = "customers.setup.arm", CustomersSetupDisarm = "customers.setup.disarm";
+    /// <summary>Verbundene Microsoft 365 je Kunde (ab 0.115.0). Alles nur lesend.</summary>
+    public const string M365View = "m365.view", M365Read = "m365.read", M365Connect = "m365.connect", M365Disconnect = "m365.disconnect";
     public const string DevicesViewReports = "devices.view.reports";
 
     // ---- Chat & Nachrichten ----

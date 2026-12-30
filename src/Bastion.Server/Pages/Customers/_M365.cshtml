@@ -1,0 +1,7 @@
+@model Bastion.Server.Pages.Customers.DetailsModel
+@inherits TextView<TModel>
+@* Reiter „Microsoft 365“ (ab 0.115.0), gezeichnet von m365-connect.js *@
+<div class="ad m3" data-m365-list data-customer="@Model.Customer.Id" data-can="@string.Join(' ', new[] { (Permissions.M365Connect, "connect"), (Permissions.M365Read, "read"), (Permissions.M365Disconnect, "disconnect") }.Where(r => Model.May(r.Item1)).Select(r => r.Item2))" data-fresh="own">
+    <div class="m3-list" data-m365-rows><section class="card ad-empty"><p class="muted">Lade …</p></section></div>
+</div>
+<partial name="_M365Kit" />

@@ -1,0 +1,99 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "m365-risk",
+  "name": "Verdächtige Anmeldungen",
+  "version": "1.0.0",
+  "minServer": "0.115.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Microsoft 365",
+  "description": "Konten, die Microsoft für gefährdet hält. Braucht Entra ID P1 oder P2 beim Kunden.",
+  "icon": "M12 3 2 21h20zM12 10v5M12 18v.5",
+  "tags": [],
+  "intervalSeconds": 3600,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": false,
+  "fields": [
+    {
+      "key": "level",
+      "label": "Ab Gefahr",
+      "type": "choice",
+      "default": "medium",
+      "choices": [
+        {
+          "value": "low",
+          "label": "Niedrig"
+        },
+        {
+          "value": "medium",
+          "label": "Mittel"
+        },
+        {
+          "value": "high",
+          "label": "Hoch"
+        }
+      ]
+    },
+    {
+      "key": "days",
+      "label": "Aus den letzten",
+      "type": "number",
+      "default": "7",
+      "min": 1,
+      "max": 30,
+      "unit": "Tage"
+    }
+  ],
+  "values": [
+    {
+      "key": "count",
+      "label": "Betroffene Konten",
+      "decimals": 0
+    }
+  ],
+  "limits": [],
+  "view": {
+    "title": "Betroffene Konten",
+    "main": "count",
+    "lines": [
+      {
+        "value": "count",
+        "label": "Betroffene Konten"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Betroffene Konten",
+        "value": "count",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Microsoft 365": "Microsoft 365",
+      "Anzahl": "Count",
+      "Tage": "days",
+      "Neu": "New",
+      "{0} und {1} weitere": "{0} and {1} more",
+      "Microsoft hat das Recht {0} noch nicht freigeschaltet. Direkt nach dem Verbinden dauert das ein paar Minuten, sonst verbinde neu.": "Microsoft has not enabled the permission {0} yet. Right after connecting this takes a few minutes, otherwise connect again.",
+      "Dieser Bereich ist noch nicht gelesen.": "This area has not been read yet.",
+      "Dieser Sensor gehört zu einem Microsoft 365 und nicht zu einem Gerät.": "This sensor belongs to a Microsoft 365 and not to a device.",
+      "Verdächtige Anmeldungen": "Suspicious sign-ins",
+      "Konten, die Microsoft für gefährdet hält. Braucht Entra ID P1 oder P2 beim Kunden.": "Accounts that Microsoft considers at risk. Requires Entra ID P1 or P2 at the customer.",
+      "Betroffene Konten": "Affected accounts",
+      "Ab Gefahr": "From risk",
+      "Niedrig": "Low",
+      "Mittel": "Medium",
+      "Hoch": "High",
+      "Aus den letzten": "From the last",
+      "Verdächtige Anmeldungen zeigt Microsoft nur mit Entra ID P1 beim Kunden.": "Microsoft only shows suspicious sign-ins with Entra ID P1 at the customer.",
+      "Keine verdächtigen Anmeldungen": "No suspicious sign-ins",
+      "{0}: Konto stark gefährdet": "{0}: account at high risk",
+      "{0}: verdächtige Anmeldung": "{0}: suspicious sign-in"
+    }
+  }
+}

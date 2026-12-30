@@ -3,6 +3,27 @@
 All notable changes to Bastion RMM. Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 Deutsche Fassung: [CHANGELOG.md](CHANGELOG.md)
 
+## [0.115.0] - 2026-12-30
+
+Agent version: 0.108.0 (unchanged).
+
+At first only “Full access” has the new permissions: view, re-read, connect and disconnect Microsoft 365.
+
+### Added
+- **Microsoft 365 per customer:** customers have a new “Microsoft 365” tab. Click “Connect”, a Global Administrator of the customer signs in once, and Bastion sets up the rest. A customer can have several Microsoft 365 tenants, each with its own name and its own checks. Bastion only reads, and never the contents of emails and files.
+  - Users: active, blocked, guests, groups, admin roles and last sign-in*.
+  - Security: secure score with recommendations, users without multifactor*, risky sign-ins* and conditional access policies*.
+  - Licences: bought, assigned, free, subscription terms and what is being paid for blocked accounts. An old subscription that a new one has taken over is shown as “Replaced” and raises no alarm.
+  - Mailboxes: size, how full they are, shared mailboxes and external forwarding.
+  - Storage and Teams: SharePoint, OneDrive, teams without an owner and the default for external sharing.
+  - Devices from Entra and Intune*, linked to the devices in Bastion, so you can see which PC is missing the agent.
+  - Apps: who has access to what and when keys expire.
+  - Microsoft service issues and planned changes.
+  - Domains with SPF, DKIM and DMARC, each explained.
+  - \* This needs an extra Microsoft licence at the customer (Entra ID P1 or P2, Intune). If it is missing, that place says so and everything else still works.
+- **17 new checks for Microsoft 365** with alarms and notifications, for example new global admin, administrator without multifactor, external forwarding, mailbox almost full, expiring app keys and Microsoft service issues. Bastion creates eleven of them when connecting.
+- **API and MCP** read and manage the connections too. The demo shows three examples.
+
 ## [0.114.0] - 2026-12-30
 
 Agent version: 0.108.0 (unchanged). It goes with Bastion Connect 1.24.1, which updates by itself.

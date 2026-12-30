@@ -8306,3 +8306,57 @@ dialog.nt-dialog { width: min(940px, calc(100vw - 32px)); max-width: none; }
 .rep-pick li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 0; }
 .rep-hand p { overflow-wrap: anywhere; }
 @media (max-width: 640px) { .rep-parts > li > p, .rep-pick { margin-left: 0; } .rep-device { flex-wrap: wrap; } }
+
+/* ---------- Microsoft 365 eines Kunden (ab 0.115.0) ---------- */
+.m3-list, .m3 .ad-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.m3-list > .card, .m3-list > *, .m3 .ad-view > * { margin: 0; }
+.m3 .ad-card > header .dev-search { flex: 0 1 320px; }
+.m3-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; }
+.m3-bar p { margin: 0; font-size: 13.5px; }
+.m3-bar .button svg, .m3 .ad-empty .button svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.m3-card { padding: 16px 18px; }
+.m3-card > header { display: flex; align-items: center; gap: 14px; }
+.m3-card > header > div { min-width: 0; }
+.m3-card h2 { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; margin: 0; font-size: 16.5px; overflow-wrap: anywhere; }
+.m3-card header p { margin: 3px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+.m3-card > .notice { margin: 14px 0 0; }
+.m3-card > .m3-tiles { margin-top: 14px; }
+.m3-icon { background: var(--brand-soft); color: var(--brand-hi); }
+.m3-card .m3-icon { width: 42px; height: 42px; }
+.m3-card .m3-icon svg { width: 22px; height: 22px; }
+.m3-icon::after { display: none; }
+.m3-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+.card.m3-tile { display: grid; gap: 2px; align-content: start; margin: 0; padding: 12px 15px; color: var(--ink); text-decoration: none; box-shadow: none; }
+.m3-card .m3-tile { background: var(--elevated); }
+.m3-tile:hover { border-color: var(--brand); }
+.m3-tile span, .m3-tile small { font-size: 12.5px; line-height: 1.4; }
+.m3-tile strong { font-size: 21px; line-height: 1.3; overflow-wrap: anywhere; }
+.card.m3-tile.warn { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+.card.m3-tile.bad { border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); }
+.m3-tile.warn .m3-hot { color: var(--warn); }
+.m3-tile.bad .m3-hot, .m3-problem { color: var(--bad); }
+.m3-sums { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.m3-sums > .card { display: grid; gap: 2px; margin: 0; padding: 12px 16px; }
+.m3-sums span { font-size: 12.5px; }
+.m3-sums strong { font-size: 18px; overflow-wrap: anywhere; }
+.m3-sums .warn strong { color: var(--warn); }
+.m3-sums .bad strong { color: var(--bad); }
+.m3-notes { display: grid; gap: 8px; }
+.m3-notes .notice, [data-m365-error] .notice { margin: 0; }
+[data-m365-error]:not(:empty) { margin-bottom: 14px; }
+.m3 .ad-view > .tabs.sub { margin: 0; }
+.m3-facts { padding: 0 18px 18px; }
+.m3-facts .ad-kv { margin-top: 0; }
+.ad-table td.m3-wide { min-width: 280px; }
+.ad-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.m3-help { margin-bottom: 14px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; }
+.m3-help summary { cursor: pointer; font-weight: 600; }
+.m3-help .cm-steps { margin-top: 12px; }
+.m3-help .button { margin-top: 8px; }
+.m3-rights { display: block; max-height: 150px; margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: var(--elevated); font-size: 12px; line-height: 1.6; overflow: auto; white-space: pre; }
+@media (max-width: 640px) {
+    .m3-tiles { grid-template-columns: 1fr 1fr; gap: 8px; }
+    .card.m3-tile { padding: 10px 12px; }
+    .m3-card { padding: 14px; }
+    .m3-card .m3-icon { display: none; }
+}

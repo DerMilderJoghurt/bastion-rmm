@@ -46,6 +46,8 @@ public sealed class NotifyDeliveryEntity
 
     public Guid? DeviceId { get; set; }
     public bool Network { get; set; }
+    /// <summary>Microsoft 365 eines Kunden, kein Gerät (ab 0.115.0).</summary>
+    public bool Cloud { get; set; }
     public Guid? SiteId { get; set; }
     public Guid? CustomerId { get; set; }
     public string Device { get; set; } = "";

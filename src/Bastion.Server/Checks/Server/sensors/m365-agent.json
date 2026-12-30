@@ -1,0 +1,88 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "m365-agent",
+  "name": "Agent fehlt",
+  "version": "1.0.0",
+  "minServer": "0.115.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Microsoft 365",
+  "description": "PCs aus Entra und Intune, auf denen kein Agent von Bastion läuft.",
+  "icon": "M4 4h16v11H4zM8 20h8M12 7v3M12 12v.5",
+  "tags": [],
+  "intervalSeconds": 3600,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": false,
+  "fields": [
+    {
+      "key": "days",
+      "label": "Nur PCs, die sich gemeldet haben in den letzten",
+      "type": "number",
+      "default": "30",
+      "min": 1,
+      "max": 365,
+      "unit": "Tage"
+    }
+  ],
+  "values": [
+    {
+      "key": "count",
+      "label": "Ohne Agent",
+      "decimals": 0
+    },
+    {
+      "key": "pcs",
+      "label": "PCs",
+      "decimals": 0
+    }
+  ],
+  "limits": [],
+  "view": {
+    "title": "PCs ohne Agent",
+    "main": "count",
+    "lines": [
+      {
+        "value": "count",
+        "label": "Ohne Agent"
+      },
+      {
+        "value": "pcs",
+        "label": "PCs"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Ohne Agent",
+        "value": "count",
+        "of": "last"
+      },
+      {
+        "label": "PCs",
+        "value": "pcs",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Microsoft 365": "Microsoft 365",
+      "Anzahl": "Count",
+      "Tage": "days",
+      "Neu": "New",
+      "{0} und {1} weitere": "{0} and {1} more",
+      "Dieser Bereich ist noch nicht gelesen.": "This area has not been read yet.",
+      "Dieser Sensor gehört zu einem Microsoft 365 und nicht zu einem Gerät.": "This sensor belongs to a Microsoft 365 and not to a device.",
+      "Agent fehlt": "Agent missing",
+      "PCs aus Entra und Intune, auf denen kein Agent von Bastion läuft.": "PCs from Entra and Intune on which no Bastion agent is running.",
+      "Ohne Agent": "Without agent",
+      "PCs": "PCs",
+      "Nur PCs, die sich gemeldet haben in den letzten": "Only PCs that have reported within the last",
+      "PCs ohne Agent": "PCs without agent",
+      "Auf allen PCs läuft der Agent": "The agent is running on all PCs",
+      "{0}: Agent fehlt": "{0}: agent missing"
+    }
+  }
+}

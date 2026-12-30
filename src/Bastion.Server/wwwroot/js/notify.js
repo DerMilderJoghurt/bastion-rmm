@@ -16,7 +16,7 @@
         mail: ['E-Mail (SMTP)', 'M3 6h18v12H3zM3 7l9 7 9-7'], graph: ['Microsoft 365', 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z'], telegram: ['Telegram', Send],
         apprise: ['Apprise', 'M4 12a8 8 0 0 1 16 0M8 12a4 4 0 0 1 8 0M12 12v8'], webhook: ['Webhook', 'M9 8a4 4 0 1 1 6 3l3 5M6 13a4 4 0 1 0 5 5h6M12 8l-4 8M17 20a3 3 0 1 0 0-5'],
     };
-    const Classes = { server: 'Server', workstation: 'Workstation', network: 'Netzwerkgerät' }, Systems = { windows: 'Windows', mac: 'Mac', 'linux-server': 'Linux-Server', 'linux-client': 'Linux-Client' };
+    const Classes = { server: 'Server', workstation: 'Workstation', network: 'Netzwerkgerät', m365: 'Microsoft 365' }, Systems = { windows: 'Windows', mac: 'Mac', 'linux-server': 'Linux-Server', 'linux-client': 'Linux-Client' };
     const mark = (td, filter, sort) => { if (filter !== undefined) td.dataset.filter = filter; if (sort !== undefined) td.dataset.sort = sort; return td; };
     const label = (cls, text, data) => data ? raw('span', 'nt-l ' + cls, text) : el('span', 'nt-l ' + cls, text);
     const menu = (tr, name, items, run) => tr.addEventListener('contextmenu', e => { if (e.shiftKey || e.target.closest('input')) return; e.preventDefault(); window.bastionMenu(e.clientX, e.clientY, name, items(), run); });

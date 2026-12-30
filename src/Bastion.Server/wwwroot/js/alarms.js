@@ -126,9 +126,9 @@
     /** Hinter den drei Punkten und mit der rechten Maustaste auf der Zeile. */
     function menu(r, x, y) {
         const { item } = window.bastionMenu, sections = [];
-        const why = !r.enabled ? 'Der Check ist ausgeschaltet' : r.problem || (!r.online ? r.net ? 'Das Überwachungsgerät ist gerade nicht verbunden' : 'Das Gerät ist gerade nicht verbunden' : running.has(keyOf(r)) ? 'Ausführung angefordert …' : null);
+        const why = !r.enabled ? 'Der Check ist ausgeschaltet' : r.problem || (!r.online && !r.cloud ? r.net ? 'Das Überwachungsgerät ist gerade nicht verbunden' : 'Das Gerät ist gerade nicht verbunden' : running.has(keyOf(r)) ? 'Ausführung angefordert …' : null);
         if (r.edit && may('alarms')) sections.push(C.alarmMenu(ref(r).hot, r.state));
-        sections.push((r.contact ? '' : item('check', Icons.eye, 'Check-Ergebnis öffnen') + (r.edit && may('run') ? item('run', Icons.play, 'Jetzt ausführen', window.bastionMenu.off(why)) : '')) + (r.message ? item('message', Path.message, 'Ganze Meldung anzeigen') : '') + (hot(r) || r.times ? item('story', window.bastionAlarm.Icons.past, 'Was war kurz vorher?') : '') + item('device', Path.screen, 'Gerät öffnen'));
+        sections.push((r.contact ? '' : item('check', Icons.eye, 'Check-Ergebnis öffnen') + (r.edit && may('run') ? item('run', Icons.play, 'Jetzt ausführen', window.bastionMenu.off(why)) : '')) + (r.message ? item('message', Path.message, 'Ganze Meldung anzeigen') : '') + (hot(r) || r.times ? item('story', window.bastionAlarm.Icons.past, 'Was war kurz vorher?') : '') + item('device', Path.screen, r.cloud ? 'Microsoft 365 öffnen' : 'Gerät öffnen'));
         if (r.edit && !r.contact && may('alarms')) sections.push(r.silent ? item('loud', Path.bell, 'Wieder Alarm auslösen', r.silentInPackage ? `disabled data-tip="${bastionSay('Im Paket ist der Alarm ausgeschaltet')}"` : '') : item('silent', Path.snooze, 'Keinen Alarm mehr auslösen'));
         window.bastionMenu(x, y, bastionSay('Alarme & Checks'), sections, what => ({
             solve: () => C.alarm.solve([ref(r)], again, r.enabled && runs(r) && may('run') ? () => run([r]) : null), story: () => window.bastionAlarm.story(ref(r), again), check: () => open(r), run: () => run([r]), message: () => tell(r), device: () => { location.href = pageOf(r); },
@@ -147,9 +147,9 @@
     // ---------- Ansichten ----------
     const hot = r => r.severity === 'bad' || r.severity === 'warn';
     /** Bei Netzwerkgeräten zählt, ob das überwachende Gerät gerade messen kann. */
-    const status = r => { const s = el('span', null, r.net ? r.online ? 'Wird geprüft' : 'Nicht geprüft' : r.online ? 'Online' : 'Offline'); if (r.net && !r.online) s.dataset.tip = 'Das Überwachungsgerät ist nicht verbunden'; return s; };
+    const status = r => { if (r.cloud) return el('span', null, 'Microsoft 365'); const s = el('span', null, r.net ? r.online ? 'Wird geprüft' : 'Nicht geprüft' : r.online ? 'Online' : 'Offline'); if (r.net && !r.online) s.dataset.tip = 'Das Überwachungsgerät ist nicht verbunden'; return s; };
     const device = r => { const a = el('a', 'host-link', r.device); a.href = tabOf(r); return a; };
-    const presence = r => { const i = el('i', 'al-dot' + (r.online ? ' on' : '')); i.dataset.tip = r.net ? r.online ? 'Wird geprüft' : 'Das Überwachungsgerät ist nicht verbunden' : r.online ? 'Online' : 'Offline'; return i; };
+    const presence = r => { const i = el('i', 'al-dot' + (r.online ? ' on' : '')); i.dataset.tip = r.cloud ? 'Microsoft 365' : r.net ? r.online ? 'Wird geprüft' : 'Das Überwachungsgerät ist nicht verbunden' : r.online ? 'Online' : 'Offline'; return i; };
     /** Spalte zum Sortieren, Beschriftung, Filter, immer sichtbar. */
     const Heads = {
         list: [['severity', 'Schwere', 'status'], ['customer', 'Kunde', 'customer'], ['device', 'Gerät', 'device', true], ['sensor', 'Sensor', 'check'], ['message', 'Nachricht', 'message'], ['at', 'Letzter Lauf', 'day'], ['every', 'Intervall', 'every'], ['online', 'Gerätestatus', 'online'], ['state', 'Lage', 'state']],

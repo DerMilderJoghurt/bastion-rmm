@@ -78,7 +78,7 @@ public sealed partial class CockpitMetrics(BastionDbContext db, AgentConnectionT
     /// <summary>Alarme für die Kachel und die Karte darunter, je Aufruf nur einmal gelesen.</summary>
     public async Task<List<Checks.AlarmRow>> AlarmRowsAsync(EffectiveAccess access, CancellationToken ct)
         => _alarmRows ??= await alarms.RowsAsync(db, UserAccess.FilterDevices(db.Agents, access, Permissions.ChecksViewAlarms), NetworkDevices.NetworkDeviceService.Filter(db.NetworkDevices, access, Permissions.ChecksViewAlarms),
-            customer => access.Has(Permissions.ChecksEditAlarms, customer), ct);
+            customer => access.Has(Permissions.ChecksEditAlarms, customer), ct, Microsoft365.M365Tenants.Filter(db.M365Tenants, access, Permissions.ChecksViewAlarms));
 
     public async Task<Dictionary<string, TileValue>> ComputeAsync(IReadOnlyList<CockpitDevice> devices, IEnumerable<string> keys, EffectiveAccess access, CancellationToken ct)
     {

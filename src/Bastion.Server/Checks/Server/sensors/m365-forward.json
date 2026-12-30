@@ -1,0 +1,74 @@
+{
+  "format": 1,
+  "api": 1,
+  "id": "m365-forward",
+  "name": "Weiterleitung nach außen",
+  "version": "1.0.0",
+  "minServer": "0.115.0",
+  "minAgent": "0.81.0",
+  "entry": "server",
+  "category": "Microsoft 365",
+  "description": "Postfächer, die E-Mails an eine Adresse außerhalb weiterleiten.",
+  "icon": "M3 6h18v12H3zM12 12h7M16 9l3 3-3 3",
+  "tags": [],
+  "intervalSeconds": 3600,
+  "timeoutSeconds": 60,
+  "liveSeconds": 60,
+  "server": true,
+  "network": false,
+  "fields": [
+    {
+      "key": "allowed",
+      "label": "Erlaubte Ziele",
+      "type": "text",
+      "hint": "Adressen oder Domains, durch Komma getrennt. Sie lösen nichts aus.",
+      "placeholder": "example.com"
+    }
+  ],
+  "values": [
+    {
+      "key": "count",
+      "label": "Anzahl",
+      "decimals": 0
+    }
+  ],
+  "limits": [],
+  "view": {
+    "title": "Weiterleitungen nach außen",
+    "main": "count",
+    "lines": [
+      {
+        "value": "count",
+        "label": "Anzahl"
+      }
+    ],
+    "tiles": [
+      {
+        "label": "Anzahl",
+        "value": "count",
+        "of": "last"
+      }
+    ]
+  },
+  "texts": {
+    "en": {
+      "Microsoft 365": "Microsoft 365",
+      "Anzahl": "Count",
+      "Tage": "days",
+      "Neu": "New",
+      "{0} und {1} weitere": "{0} and {1} more",
+      "Microsoft hat das Recht {0} noch nicht freigeschaltet. Direkt nach dem Verbinden dauert das ein paar Minuten, sonst verbinde neu.": "Microsoft has not enabled the permission {0} yet. Right after connecting this takes a few minutes, otherwise connect again.",
+      "Microsoft gibt die Regeln im Posteingang nicht heraus.": "Microsoft does not hand out the inbox rules.",
+      "Keine Regel leitet nach außen weiter. Weiterleitungen am Postfach gibt Exchange nicht heraus.": "No rule forwards externally. Exchange does not hand out forwardings set on the mailbox.",
+      "Dieser Bereich ist noch nicht gelesen.": "This area has not been read yet.",
+      "Dieser Sensor gehört zu einem Microsoft 365 und nicht zu einem Gerät.": "This sensor belongs to a Microsoft 365 and not to a device.",
+      "Weiterleitung nach außen": "Forwarding to outside",
+      "Postfächer, die E-Mails an eine Adresse außerhalb weiterleiten.": "Mailboxes that forward e-mails to an external address.",
+      "Erlaubte Ziele": "Allowed targets",
+      "Adressen oder Domains, durch Komma getrennt. Sie lösen nichts aus.": "Addresses or domains, separated by commas. They do not trigger anything.",
+      "Weiterleitungen nach außen": "External forwarding",
+      "Keine Weiterleitung nach außen": "No external forwarding",
+      "{0} leitet an {1} weiter": "{0} forwards to {1}"
+    }
+  }
+}

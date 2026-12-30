@@ -22,7 +22,7 @@ internal static class SearchMore
 
     public static async Task<List<Hit>> ChecksAsync(Request s, bool alarms, bool checks, CancellationToken ct)
     {
-        var rows = await s.Services.GetRequiredService<AlarmBoard>().RowsAsync(s.Db, UserAccess.FilterDevices(s.Db.Agents, s.Access, Permissions.ChecksViewAlarms), NetworkDeviceService.Filter(s.Db.NetworkDevices, s.Access, Permissions.ChecksViewAlarms), _ => false, ct);
+        var rows = await s.Services.GetRequiredService<AlarmBoard>().RowsAsync(s.Db, UserAccess.FilterDevices(s.Db.Agents, s.Access, Permissions.ChecksViewAlarms), NetworkDeviceService.Filter(s.Db.NetworkDevices, s.Access, Permissions.ChecksViewAlarms), _ => false, ct, Bastion.Server.Microsoft365.M365Tenants.Filter(s.Db.M365Tenants, s.Access, Permissions.ChecksViewAlarms));
         var found = rows.Where(r => All(s.Words, r.Name, r.SensorTitle, r.Device, r.Customer, r.Site, r.Bad ? r.Message : null))
             .OrderBy(r => r.Severity switch { "bad" => 0, "warn" => 1, _ => 2 }).ThenBy(r => r.Situation == "open" ? 0 : 1).ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(r => r.Device, StringComparer.OrdinalIgnoreCase).ToList();
         var hits = new List<Hit>();
@@ -32,7 +32,7 @@ internal static class SearchMore
         return hits;
 
         static Hit Row(string kind, AlarmRow r) => new(kind, r.Name, Sub([r.Device, r.Customer, r.Bad ? r.Message : null]),
-            r.Contact ? $"{(r.Net ? "/network-devices/" : "/devices/")}{r.Agent}" : r.Net ? $"/network-devices/{r.Agent}?check={r.Id}" : $"/devices/{r.Agent}?tab=checks&check={r.Id}",
+            r.Href,
             Badges: r.Severity switch { "bad" => [new("KRITISCH", "critical")], "warn" => [new("WARNUNG", "high")], "ok" => [new("OK", "on")], _ => null });
     }
 
