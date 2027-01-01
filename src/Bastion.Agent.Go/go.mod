@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	github.com/andybalholm/brotli v1.3.0
 	github.com/coder/websocket v1.8.17
-	github.com/creack/pty v1.1.24
+	github.com/creack/pty v1.1.25
 	github.com/ebitengine/purego v0.11.3
 	github.com/gosnmp/gosnmp v1.47.0
 	github.com/pkg/sftp v1.13.13
